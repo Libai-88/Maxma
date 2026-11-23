@@ -211,6 +211,12 @@ if (Test-Path $CustomStickerDir) {
 Copy-Item -LiteralPath (Join-Path $ProjectRoot "version.py") -Destination $RuntimeDir -Force
 New-Item -ItemType Directory -Force -Path (Join-Path $RuntimeDir "bun-sidecar") | Out-Null
 Copy-Item -LiteralPath (Join-Path $ProjectRoot "bun-sidecar\package.json") -Destination (Join-Path $RuntimeDir "bun-sidecar\package.json") -Force
+# 桌面壳通过 bundleDir\bun.exe 启动 server.js（desktop/electron/main.cjs）。
+# 这个运行时必须随包落地；只拷 package.json 会生成一个“能打包但不能启动”的 zip。
+Copy-Item -LiteralPath $BunExe -Destination (Join-Path $RuntimeDir "bun.exe") -Force
+if (-not (Test-Path (Join-Path $RuntimeDir "bun.exe"))) {
+    throw "桌面运行目录缺少 Bun 运行时：$(Join-Path $RuntimeDir 'bun.exe')"
+}
 New-Item -ItemType Directory -Force -Path (Join-Path $RuntimeDir "macros") | Out-Null
 New-Item -ItemType Directory -Force -Path (Join-Path $RuntimeDir ".maxma\skills"), (Join-Path $RuntimeDir "web\dist") | Out-Null
 Copy-Item -Path (Join-Path $ProjectRoot ".maxma\skills\*") -Destination (Join-Path $RuntimeDir ".maxma\skills") -Recurse -Force
@@ -296,8 +302,10 @@ try {
 } finally { Pop-Location }
 
 $unpackedDir = Join-Path $OutputDir "win-unpacked"
-if (-not (Test-Path (Join-Path $unpackedDir "MaxmaHere.exe")) -or -not (Test-Path (Join-Path $unpackedDir "resources\maxma\server.js"))) {
-    throw "桌面运行目录缺少程序或后端资源。"
+if (-not (Test-Path (Join-Path $unpackedDir "MaxmaHere.exe")) -or
+    -not (Test-Path (Join-Path $unpackedDir "resources\maxma\server.js")) -or
+    -not (Test-Path (Join-Path $unpackedDir "resources\maxma\bun.exe"))) {
+    throw "桌面运行目录缺少程序或后端资源（server.js / bun.exe）。"
 }
 $dataSeedDir = Join-Path $unpackedDir "data\api\data"
 New-Item -ItemType Directory -Force -Path $dataSeedDir | Out-Null
@@ -376,6 +384,7 @@ try {
     $zipEntryNames = @($zip.Entries | ForEach-Object { $_.FullName.Replace('\', '/') })
     $exeEntry = $zipEntryNames | Where-Object { $_ -match "MaxmaHere\.exe$" } | Select-Object -First 1
     $runtimeEntry = $zipEntryNames | Where-Object { $_ -match "resources/maxma/server\.js$" } | Select-Object -First 1
+    $bunEntry = $zipEntryNames | Where-Object { $_ -eq "resources/maxma/bun.exe" } | Select-Object -First 1
     $personaEntries = @($BuiltInPersonaNames | ForEach-Object {
         $entryName = "resources/maxma/config/personas/$_"
         $zipEntryNames | Where-Object { $_ -eq $entryName } | Select-Object -First 1
@@ -384,7 +393,7 @@ try {
         $entryName = "resources/maxma/.maxma/skills/$_/SKILL.md"
         $zipEntryNames | Where-Object { $_ -eq $entryName } | Select-Object -First 1
     })
-    if (-not $exeEntry -or -not $runtimeEntry) { throw "便携 ZIP 缺少桌面程序或 Maxma 后端资源。" }
+    if (-not $exeEntry -or -not $runtimeEntry -or -not $bunEntry) { throw "便携 ZIP 缺少桌面程序或 Maxma 后端资源（server.js / bun.exe）。" }
     foreach ($forbiddenLog in @("debug.log", "chrome_debug.log")) {
         if ($zipEntryNames -contains $forbiddenLog) {
             throw "便携 ZIP 混入运行日志：$forbiddenLog（构建目录未清干净）"
