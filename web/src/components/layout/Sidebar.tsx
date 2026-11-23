@@ -1,15 +1,16 @@
 import { NavLink, useLocation } from 'react-router-dom'
-import { MessageSquare, Cpu, Brain, Compass, BarChart3, Blocks, Puzzle, Activity, Settings2, PanelLeft, Moon, ClipboardList } from 'lucide-react'
+import { MessageSquare, Cpu, Brain, Compass, BarChart3, Blocks, Puzzle, Activity, Settings2, PanelLeft, Moon, ClipboardList, Search } from 'lucide-react'
 import { useCapabilitiesStore } from '@/stores/capabilities'
 import { useChatStore } from '@/stores/chat'
 import { cn } from '@/lib/utils'
 import { focusRing, interactive } from '@/lib/ui'
 import { useScrollFade } from '@/lib/useScrollFade'
 
-interface NavItem { to: string; label: string; icon: typeof MessageSquare; feature?: string }
-interface NavGroup { key: string; label: string; items: NavItem[] }
+export interface NavItem { to: string; label: string; icon: typeof MessageSquare; feature?: string }
+export interface NavGroup { key: string; label: string; items: NavItem[] }
 
-const NAV_GROUPS: NavGroup[] = [
+/** Sidebar and the global command palette read the same navigation model. */
+export const NAV_GROUPS: NavGroup[] = [
   {
     key: 'work', label: '工作', items: [
       { to: '/', label: '对话', icon: MessageSquare },
@@ -66,7 +67,7 @@ function NavRow({ to, label, icon: Icon, active, trailing }: {
   )
 }
 
-export function Sidebar({ onToggleSessions }: { onToggleSessions: () => void }) {
+export function Sidebar({ onToggleSessions, onOpenPalette }: { onToggleSessions: () => void; onOpenPalette: () => void }) {
   const capabilities = useCapabilitiesStore((s) => s.capabilities)
   const channels = useChatStore((s) => s.channels)
   const version = useChatStore((s) => s.version)
@@ -127,6 +128,22 @@ export function Sidebar({ onToggleSessions }: { onToggleSessions: () => void }) 
 
       <div className="flex flex-col border-t border-[var(--nd-rule-strong)] py-3" role="group" aria-label="系统">
         <p className="px-4 pb-1.5 font-mono text-micro text-muted-foreground">系统</p>
+        <button
+          type="button"
+          onClick={onOpenPalette}
+          aria-label="打开命令面板"
+          aria-keyshortcuts="Control+K Meta+K"
+          title="命令面板（Ctrl/⌘+K）"
+          className={cn(
+            'flex items-center gap-2.5 px-4 py-2 text-left text-ui text-muted-foreground',
+            interactive, focusRing,
+            'hover:bg-foreground/[0.04] hover:text-foreground',
+          )}
+        >
+          <Search className="size-3.5 shrink-0" />
+          <span className="truncate">命令</span>
+          <kbd className="ml-auto shrink-0 font-mono text-micro text-muted-foreground/70">Ctrl K</kbd>
+        </button>
         {/* 会话不是路由，是一个抽屉，所以它不是一个 NavRow：同样的形状，
             同样的焦点环，只是没有“当前页”。 */}
         <button

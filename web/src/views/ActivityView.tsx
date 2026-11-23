@@ -1,13 +1,15 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Info, List } from 'lucide-react'
+import { Info, List, RefreshCw, Trash2 } from 'lucide-react'
 import { useActivityStore } from '@/stores/activity'
 import type { ActivityStatsResponse } from '@/types'
 import { cn } from '@/lib/utils'
 import { confirmAction } from '@/components/common/ConfirmDialog'
+import { Button } from '@/components/ui/button'
+import { Disclosure, PageFrame, PageHeader } from '@/components/layout/PageFrame'
 
 const CATEGORY_LABELS: Record<string, string> = {
-  turn: 'Turn',
+  turn: '对话',
   tool: '工具',
   plan: '计划',
   compression: '压缩',
@@ -29,7 +31,7 @@ const STATUS_TITLES: Record<string, string> = {
 }
 
 const INTRO_CATS: { cat: string; label: string; meaning: string; color: string }[] = [
-  { cat: 'turn', label: 'Turn', meaning: 'AI 对话的一轮交互（用户提问 + AI 回复）', color: 'text-success' },
+  { cat: 'turn', label: '对话', meaning: 'AI 对话的一轮交互（用户提问 + AI 回复）', color: 'text-success' },
   { cat: 'tool', label: '工具', meaning: 'AI 调用了一个工具（如文件读写、MCP、搜索等）', color: 'text-link' },
   { cat: 'plan', label: '计划', meaning: 'AI 制定或更新了执行计划', color: '' },
   { cat: 'compression', label: '压缩', meaning: '上下文超长时被自动压缩以节省 Token', color: 'text-status-interrupted' },
@@ -94,96 +96,67 @@ export default function ActivityView() {
   }
 
   return (
-    <div className="mx-auto flex h-full max-w-[1120px] flex-col overflow-hidden px-6 py-5">
-      <header className="mb-5 flex flex-wrap items-start justify-between gap-4 border-b border-[var(--nd-rule-strong)] pb-4">
-        <div className="min-w-0 flex-1">
-          <span className="nd-eyebrow">activity / live</span>
-          <h1 className="nd-title mt-1.5 text-foreground">活动中心</h1>
-          <p className="mt-2 max-w-[68ch] text-body leading-relaxed text-muted-foreground">实时查看 Maxma 内部发生的事件——AI 对话轮次、工具调用、计划、审批等都会在这里出现。</p>
-        </div>
-        <div className="flex items-center gap-3">
-          <span
-            title={statusTitle}
-            className={cn(
-              'inline-flex items-center gap-1.5 font-mono text-micro text-muted-foreground',
-              activity.connectionState === 'online' && 'text-success',
-              activity.connectionState === 'connecting' && 'text-status-interrupted',
-            )}
-          >
-            <span className={cn(
-              'inline-block size-1.5 shrink-0 rounded-full',
-              activity.connectionState === 'online' && 'bg-success',
-              activity.connectionState === 'connecting' && 'bg-status-interrupted',
-              activity.connectionState === 'offline' && 'border border-muted-foreground',
-            )} />
-            {statusLabel}
-            {recentPulse && <span className="text-link">· 新事件</span>}
-          </span>
-          <button onClick={() => void activity.fetchRecent(100)} className="border-b border-[var(--nd-rule)] pb-2 text-micro text-muted-foreground transition-colors duration-fast ease-standard hover:border-brand hover:text-foreground">刷新</button>
-          <button onClick={handleClear} className="text-micro text-destructive underline-offset-2 hover:underline">清空</button>
-        </div>
-      </header>
+    <PageFrame className="activity-frame">
+      <PageHeader
+        eyebrow="activity / live"
+        title="活动中心"
+        description="实时查看 Maxma 内部发生的事件——AI 对话轮次、工具调用、计划、审批等都会在这里出现。"
+        actions={
+          <>
+            <span
+              title={statusTitle}
+              className={cn(
+                'inline-flex items-center gap-1.5 font-mono text-micro text-muted-foreground',
+                activity.connectionState === 'online' && 'text-success',
+                activity.connectionState === 'connecting' && 'text-status-interrupted',
+              )}
+            >
+              <span className={cn(
+                'inline-block size-1.5 shrink-0 rounded-full',
+                activity.connectionState === 'online' && 'bg-success',
+                activity.connectionState === 'connecting' && 'bg-status-interrupted',
+                activity.connectionState === 'offline' && 'border border-muted-foreground',
+              )} />
+              {statusLabel}
+              {recentPulse && <span className="text-link">· 新事件</span>}
+            </span>
+            <Button variant="ghost" size="sm" onClick={() => void activity.fetchRecent(100)}>
+              <RefreshCw /> 刷新
+            </Button>
+            <Button variant="ghost" size="sm" className="text-destructive" onClick={() => void handleClear()}>
+              <Trash2 /> 清空
+            </Button>
+          </>
+        }
+      />
 
-      <details open className="mb-4 border-y border-[var(--nd-rule)]">
-        <summary className="cursor-pointer select-none py-2.5 text-ui font-medium text-foreground">这是什么页面？事件类别含义说明</summary>
-        <div className="pb-3 text-caption leading-relaxed text-muted-foreground">
-          <p className="mb-2 max-w-[68ch]">活动中心聚合了 Maxma 运行时的所有内部事件，便于排查问题或了解 AI 实际做了什么。每条记录显示：时间、类别、消息内容、（若涉及）工具名与会话 ID。</p>
-          <div className="mb-2 flex flex-col border-t border-[var(--nd-rule)]">
-            {INTRO_CATS.map(c => (
-              <div key={c.cat} className="flex items-center gap-2 border-b border-[var(--nd-rule)] py-1.5">
-                <span className={cn('w-16 shrink-0 font-mono text-micro text-muted-foreground', c.color)}>{c.label}</span>
-                <span>{c.meaning}</span>
-              </div>
-            ))}
-          </div>
-          <p>
-            右上角状态有三种：<strong className="text-foreground">连接中</strong>（正在建立 SSE 推送）→ <strong className="text-foreground">实时</strong>（事件发生时立即出现）→ <strong className="text-foreground">离线</strong>（连接断开，每 5 秒轮询一次）。
-          </p>
-        </div>
-      </details>
-
-      {statsTotal > 0 && (
-        <div className="mb-4 flex flex-wrap gap-x-8 gap-y-2 border-y border-[var(--nd-rule)] py-3">
-          <div className="flex items-baseline gap-2">
-            <span className="font-mono text-xl tabular-nums text-link">{statsTotal}</span>
-            <span className="text-micro text-muted-foreground">总事件</span>
-          </div>
+      <div className="activity-toolbar">
+        <div className="activity-filters" role="group" aria-label="按类别筛选活动">
+          <button type="button" className={cn('activity-filter', categoryFilter === 'all' && 'is-active')} onClick={() => setCategoryFilter('all')}>
+            全部 <span>{statsTotal}</span>
+          </button>
           {Object.entries(statsByCategory).map(([cat, count]) => (
-            <div key={cat} className="flex items-baseline gap-2">
-              <span className="font-mono text-xl tabular-nums text-link">{count}</span>
-              <span className="text-micro text-muted-foreground">{CATEGORY_LABELS[cat] ?? cat}</span>
-            </div>
+            <button key={cat} type="button" className={cn('activity-filter', categoryFilter === cat && 'is-active')} onClick={() => setCategoryFilter(cat)}>
+              {CATEGORY_LABELS[cat] ?? cat} <span>{count}</span>
+            </button>
           ))}
         </div>
-      )}
-
-      <div className="mb-2.5">
-        <select
-          value={categoryFilter}
-          onChange={e => setCategoryFilter(e.target.value)}
-          aria-label="按类别筛选活动"
-          className="border-0 border-y border-[var(--nd-rule-strong)] bg-[var(--nd-paper-sunken)] px-0 py-2 text-ui text-foreground outline-none focus:border-brand"
-        >
-          <option value="all">全部类别</option>
-          {Object.entries(statsByCategory).map(([cat, count]) => (
-            <option key={cat} value={cat}>{CATEGORY_LABELS[cat] ?? cat} ({count})</option>
-          ))}
-        </select>
+        <span className="nd-meta">{displayRecords.length} / {activity.records.length} 条</span>
       </div>
 
-      <div className="flex-1 overflow-y-auto border-y border-[var(--nd-rule)] scrollbar-thin">
+      <div className={cn('activity-log', displayRecords.length < 12 && 'is-short')} aria-live="polite" aria-label="活动记录">
         {displayRecords.map(record => (
           <div
             key={`${record.timestamp}-${record.event_type}-${record.session_id || record.turn_id || ''}`}
             className={cn(
-              'flex items-center gap-3 border-b border-[var(--nd-rule)] px-1 py-2.5 text-ui last:border-b-0',
-              record.level === 'warn' && 'bg-foreground/[0.03]',
-              record.level === 'error' && 'border-l-2 border-l-destructive bg-destructive/5',
+              'activity-row',
+              record.level === 'warn' && 'is-warn',
+              record.level === 'error' && 'is-error',
             )}
           >
-            <div className="whitespace-nowrap font-mono text-micro text-muted-foreground">{formatTime(record.timestamp)}</div>
+            <div className="activity-time">{formatTime(record.timestamp)}</div>
             <div className={cn(
-              'w-14 shrink-0 whitespace-nowrap font-mono text-micro text-muted-foreground',
+              'activity-category',
               record.category === 'tool' && 'text-link',
               record.category === 'turn' && 'text-success',
               record.category === 'compression' && 'text-status-interrupted',
@@ -191,29 +164,59 @@ export default function ActivityView() {
             )}>
               {CATEGORY_LABELS[record.category] ?? record.category}
             </div>
-            <div className="flex min-w-0 flex-1 items-center gap-2">
-              <span className="truncate text-foreground">{record.message}</span>
-              {record.tool_name && <span className="border-b border-[var(--nd-rule)] px-2 py-1.5 font-mono text-micro text-muted-foreground">{record.tool_name}</span>}
-              {record.session_id && <span className="font-mono text-micro text-muted-foreground">{record.session_id.slice(0, 8)}</span>}
+            <div className="activity-copy">
+              <span className="activity-message" title={record.message}>{record.message}</span>
+              {(record.tool_name || record.session_id) && (
+                <span className="activity-meta">
+                  {record.tool_name ? <span>{record.tool_name}</span> : null}
+                  {record.session_id ? <span>{record.session_id.slice(0, 8)}</span> : null}
+                </span>
+              )}
             </div>
           </div>
         ))}
+        {displayRecords.length > 0 && (
+          <div className="activity-tail" aria-hidden="true">
+            <span className="activity-tail-dot" />
+            <span>已到达当前末尾</span>
+            <span>{displayRecords.length} 条 · 新事件会自动追加</span>
+          </div>
+        )}
         {activity.records.length === 0 && (
-          <div className="py-8">
-            <div className="flex items-center gap-2 border-b border-[var(--nd-rule)] pb-2 font-mono text-micro text-muted-foreground">
-              {activity.connectionState === 'connecting' ? <Info className="size-3.5" /> : <List className="size-3.5" />}
-              {activity.connectionState === 'connecting' ? '正在建立实时连接' : '暂无活动记录'}
+          <div className="activity-empty">
+            <div className="activity-empty-icon">
+              {activity.connectionState === 'connecting' ? <Info className="size-4" /> : <List className="size-4" />}
             </div>
-            <div className="mt-4 max-w-[52ch] text-caption leading-relaxed text-muted-foreground">
-              {activity.connectionState === 'connecting' ? (
-                <>首次进入页面时正在与后端建立 SSE 推送连接，通常 1-2 秒内完成。连接成功后，AI 的内部活动会实时出现在这里。</>
-              ) : (
-                <>开始一段对话或让 AI 执行任务后，这里会实时显示 AI 的内部活动。<Link to="/" className="ml-1 font-semibold text-link hover:underline">→ 返回对话</Link></>
+            <div>
+              <p className="activity-empty-title">
+                {activity.connectionState === 'connecting' ? '正在建立实时连接' : '还没有活动记录'}
+              </p>
+              <p className="activity-empty-copy">
+                {activity.connectionState === 'connecting'
+                  ? '首次进入页面时会与后端建立 SSE 推送，通常 1–2 秒内完成。'
+                  : '开始一段对话或让 AI 执行任务后，内部活动会实时出现在这里。'}
+              </p>
+              {activity.connectionState !== 'connecting' && (
+                <Link to="/" className="activity-empty-link">返回对话 →</Link>
               )}
             </div>
           </div>
         )}
       </div>
-    </div>
+
+      <Disclosure title="事件类型与连接状态" summary="7 类事件；实时 / 连接中 / 离线三种状态的含义" className="mt-4 shrink-0">
+        <p className="mb-3 max-w-[72ch] text-meta leading-relaxed text-muted-foreground">
+          活动中心聚合运行时事件：时间、类别、消息，以及（若涉及）工具名与会话 ID。顶部状态从「连接中」进入「实时」；断线后会退回每 5 秒轮询。
+        </p>
+        <div className="activity-legend">
+          {INTRO_CATS.map(c => (
+            <div key={c.cat} className="activity-legend-row">
+              <span className={cn('activity-legend-name', c.color)}>{c.label}</span>
+              <span>{c.meaning}</span>
+            </div>
+          ))}
+        </div>
+      </Disclosure>
+    </PageFrame>
   )
 }

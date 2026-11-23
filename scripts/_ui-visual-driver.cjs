@@ -43,8 +43,8 @@ app.whenReady().then(async () => {
   fs.mkdirSync(OUT, { recursive: true });
   const win = new BrowserWindow({
     show: false,
-    width: 1280,
-    height: 800,
+    width: Number(process.env.DRIVE_WIDTH ?? 1280),
+    height: Number(process.env.DRIVE_HEIGHT ?? 800),
     useContentSize: true,
     webPreferences: { sandbox: true, contextIsolation: true },
   });
@@ -102,6 +102,17 @@ app.whenReady().then(async () => {
       await win.loadURL(BASE + page.path);
       // 等首屏与玻璃层稳定（字体、主题、图标的异步加载都在 2 秒内落定）。
       await sleep(Number(process.env.DRIVE_SETTLE_MS ?? 5000));
+      if (page.openPalette) {
+        await win.webContents
+          .executeJavaScript(
+            `(() => {
+              window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true }));
+              return true;
+            })()`,
+          )
+          .catch(() => null);
+        await sleep(500);
+      }
       // 诊断：路由是否真的落在这页、页面上有没有字。截图空白时先看这两个。
       const probe = await win.webContents
         .executeJavaScript(
@@ -134,7 +145,19 @@ app.whenReady().then(async () => {
           })()`,
         )
         .catch(() => ({ path: "?", text: "<probe failed>" }));
+      if (page.openPalette) {
+        // 隐藏窗口不会重绘后加载的浮层，直接 capturePage 会拿到旧帧。
+        // 用近乎全透明的窗口强制合成器出帧；1% 不透明度在屏幕上几乎不可见。
+        win.setSkipTaskbar(true);
+        win.setOpacity(0.01);
+        win.show();
+        await sleep(500);
+      }
       const image = await win.webContents.capturePage();
+      if (page.openPalette) {
+        win.hide();
+        win.setOpacity(1);
+      }
       const file = path.join(OUT, `${page.name}.png`);
       const png = image.toPNG();
       fs.writeFileSync(file, png);

@@ -1,17 +1,17 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { ExternalLink } from 'lucide-react'
+import { ExternalLink, RefreshCw } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
 import { confirmAction } from '@/components/common/ConfirmDialog'
-import { useScrollFade } from '@/lib/useScrollFade'
 import { api } from '@/api'
 import type { MCPServerConfig, MCPServerCreateBody, MCPTransport, DiscoveredServer } from '@/types'
 import { McpMarket } from '@/components/mcp/McpMarket'
 import { ExtensionsPanel } from '@/components/extensions/ExtensionsPanel'
 import { emptyForm, linesToArray, linesToObj, objToLines, type McpForm } from '@/components/extensions/mcpForm'
+import { Disclosure, PageFrame, PageHeader, PageSection } from '@/components/layout/PageFrame'
 
 /** 扩展管理：MCP 服务器 CRUD 与已加载 Skills。 */
 
@@ -27,6 +27,21 @@ interface ToolInfo {
   builtin?: boolean
   source?: string
 }
+
+const TOOL_CATEGORY_LABELS: Record<string, string> = {
+  file: '文件操作',
+  code: '代码',
+  web: '网络',
+  system: '系统',
+  interactive: '交互',
+  memory: '记忆',
+  skills: '技能',
+  office: '办公文件',
+  doc: '文档',
+  fun: '趣味',
+}
+
+const TOOL_CATEGORY_ORDER = ['file', 'code', 'web', 'memory', 'office', 'doc', 'system', 'interactive', 'skills', 'fun']
 
 interface McpServerInfo {
   id?: string
@@ -65,7 +80,7 @@ interface DiscoveredSkill {
 export default function ExtensionView() {
   const location = useLocation()
   const navigate = useNavigate()
-  const scrollRef = useScrollFade()
+  const [toolQuery, setToolQuery] = useState('')
 
   const tabParam = new URLSearchParams(location.search).get('tab')
   const activeTab: ExtensionTab = VALID_TABS.includes(tabParam as ExtensionTab)
@@ -100,6 +115,35 @@ export default function ExtensionView() {
 
   const builtinTools = useMemo(() => tools.filter((t) => t.source !== 'custom'), [tools])
   const customTools = useMemo(() => tools.filter((t) => t.source === 'custom'), [tools])
+
+  const visibleCustomTools = useMemo(() => {
+    const q = toolQuery.trim().toLowerCase()
+    if (!q) return customTools
+    return customTools.filter((t) =>
+      [t.name, t.label, t.description, t.category].filter(Boolean).some((v) => String(v).toLowerCase().includes(q)),
+    )
+  }, [customTools, toolQuery])
+
+  const customToolGroups = useMemo(() => {
+    const groups = new Map<string, ToolInfo[]>()
+    for (const tool of visibleCustomTools) {
+      const key = tool.category || 'other'
+      const list = groups.get(key) ?? []
+      list.push(tool)
+      groups.set(key, list)
+    }
+    return Array.from(groups.entries())
+      .sort(([a], [b]) => {
+        const ai = TOOL_CATEGORY_ORDER.indexOf(a)
+        const bi = TOOL_CATEGORY_ORDER.indexOf(b)
+        return (ai < 0 ? 999 : ai) - (bi < 0 ? 999 : bi)
+      })
+      .map(([category, items]) => ({
+        category,
+        label: TOOL_CATEGORY_LABELS[category] ?? category,
+        items,
+      }))
+  }, [visibleCustomTools])
 
   // 已安装技能名（name / base_dir 末段 / file_path 倒数第二段）——运行时构建的集合
   const installedSkillNames = useMemo(() => {
@@ -196,15 +240,15 @@ export default function ExtensionView() {
   }
 
   return (
-    <div ref={scrollRef} className="ds-view scroll-fade flex flex-1 min-h-0 flex-col overflow-y-auto scrollbar-thin">
-      <div className="view-header mb-4 border-b border-[var(--nd-rule-strong)] pb-4">
-        <span className="nd-eyebrow">extensions / registry</span>
-        <h2 className="nd-title">插件与工具</h2>
-        <p className="nd-prose mt-1 max-w-[64ch]">管理外部工具连接，查看已加载的 Skills</p>
-      </div>
+    <PageFrame>
+      <PageHeader
+        eyebrow="extensions / registry"
+        title="插件与工具"
+        description="管理外部工具连接、MCP 服务与已加载的 Skills。工具按职责分组，先看目录，再逐项展开细节。"
+        actions={<Button variant="ghost" size="sm" onClick={() => void load()} disabled={loading}>{loading ? <RefreshCw className="size-3.5" /> : <RefreshCw className="size-3.5" />} {loading ? '刷新中…' : '刷新'}</Button>}
+      />
 
-      {/* Tabs */}
-      <div role="tablist" aria-label="插件类别" className="mb-4 flex gap-1 border-b border-[var(--nd-rule)]">
+      <div role="tablist" aria-label="插件类别" className="mb-5 flex flex-wrap gap-1 border-b border-[var(--nd-rule)]">
         {([
           { id: 'tools', label: '工具' },
           { id: 'skills', label: 'Skills' },
@@ -213,6 +257,7 @@ export default function ExtensionView() {
         ] as { id: ExtensionTab; label: string }[]).map((t) => (
           <button
             key={t.id}
+            type="button"
             role="tab"
             aria-selected={activeTab === t.id}
             className={cn(
@@ -247,57 +292,78 @@ export default function ExtensionView() {
       ) : error ? (
         <div className="border-l-2 border-destructive py-3 pl-4 text-left">
           <div className="mb-1 font-mono text-micro text-destructive">插件列表暂时不可用</div>
-          <p className="mb-3 max-w-[60ch] text-meta text-muted-foreground">
+          <p className="mb-3 max-w-[60ch] text-meta leading-relaxed text-muted-foreground">
             {error.includes('操作过于频繁') ? '请求过于频繁，稍后重试即可；页面上的其它功能不受影响。' : error}
           </p>
           <Button variant="outline" onClick={() => void load()}>重试</Button>
         </div>
       ) : (
         <>
-          {/* 系统状态（工具 tab） */}
           {activeTab === 'tools' && (
-            <div className="mb-6 border-y border-[var(--nd-rule)] py-1">
-              <div className="grid grid-cols-[repeat(auto-fit,minmax(140px,1fr))] divide-x divide-[var(--nd-rule)]">
-                <div className="flex items-center gap-2 px-3 py-2 font-mono text-micro text-foreground">
+            <div className="cap-stat-strip mb-6">
+              <div className="cap-stat">
+                <div className="cap-stat-label">Pi Agent</div>
+                <div className="cap-stat-value flex items-center gap-2">
                   <span className={cn('size-1.5', systemStatus.sidecar_available ? 'bg-status-done' : 'bg-muted-foreground')} />
-                  Pi Agent {systemStatus.sidecar_available ? '运行中' : '离线'}
+                  {systemStatus.sidecar_available ? '运行中' : '离线'}
                 </div>
-                <StatItem value={tools.length} label="工具" />
-                <StatItem value={mcpServers.length} label="已配置 MCP 服务" />
-                <StatItem value={customTools.length} label="自定义工具" />
+              </div>
+              <div className="cap-stat">
+                <div className="cap-stat-label">可用工具</div>
+                <div className="cap-stat-value">{tools.length}</div>
+              </div>
+              <div className="cap-stat">
+                <div className="cap-stat-label">已配置 MCP</div>
+                <div className="cap-stat-value">{mcpServers.length}</div>
+              </div>
+              <div className="cap-stat">
+                <div className="cap-stat-label">自定义工具</div>
+                <div className="cap-stat-value">{customTools.length}</div>
               </div>
             </div>
           )}
 
-          {/* 自定义工具 */}
           {activeTab === 'tools' && customTools.length > 0 && (
-            <div className="mb-6 border-b border-[var(--nd-rule)] pb-4">
-              <SectionHeading>自定义工具 ({customTools.length})</SectionHeading>
-              <div className="flex flex-col border-t border-[var(--nd-rule)]">
-                {customTools.map((t) => (
-                  <ExtCard key={t.name} name={t.label || t.name} source={t.category} description={t.description} />
-                ))}
-              </div>
-            </div>
+            <PageSection
+              title="自定义工具"
+              description="按职责分组；搜索会同时匹配名称、描述与分类。"
+              actions={<Input value={toolQuery} onChange={(e) => setToolQuery(e.target.value)} placeholder="搜索工具…" className="w-[220px] max-sm:w-full" aria-label="搜索自定义工具" />}
+            >
+              {customToolGroups.length === 0 ? (
+                <p className="border-y border-[var(--nd-rule)] py-6 font-mono text-micro text-muted-foreground">没有匹配「{toolQuery}」的工具。</p>
+              ) : (
+                <div className="ext-tool-groups">
+                  {customToolGroups.map((group) => (
+                    <section key={group.category} className="ext-tool-group">
+                      <div className="ext-tool-group-head">
+                        <h3>{group.label}</h3>
+                        <span>{group.items.length}</span>
+                      </div>
+                      <div className="ext-tool-group-list">
+                        {group.items.map((t) => (
+                          <ExtCard key={t.name} name={t.label || t.name} description={t.description} />
+                        ))}
+                      </div>
+                    </section>
+                  ))}
+                </div>
+              )}
+            </PageSection>
           )}
 
-          {/* Pi 默认工具 */}
           {activeTab === 'tools' && builtinTools.length > 0 && (
-            <div className="mb-6 border-b border-[var(--nd-rule)] pb-4">
-              <SectionHeading>Pi 默认工具 ({builtinTools.length})</SectionHeading>
-              <div className="flex flex-wrap gap-x-5 gap-y-1 border-t border-[var(--nd-rule)] pt-2">
+            <Disclosure title="Pi 默认工具" summary={`${builtinTools.length} 个内置工具；按名称扫描，详情在能力清单`} className="mt-4">
+              <div className="flex flex-wrap gap-2">
                 {builtinTools.map((t) => (
-                  <div key={t.name} title={t.description} className="font-mono text-micro text-foreground">
-                    {t.label || t.name}
-                  </div>
+                  <span key={t.name} className="cap-tool-chip" title={t.description}>{t.label || t.name}</span>
                 ))}
               </div>
-            </div>
+            </Disclosure>
           )}
 
           {/* Skills tab */}
           {activeTab === 'skills' && (
-            <div className="mb-6 border-b border-[var(--nd-rule)] pb-4">
+            <div className="mb-6">
               <SkillMarket
                 skillQuery={skillQuery}
                 setSkillQuery={setSkillQuery}
@@ -314,58 +380,39 @@ export default function ExtensionView() {
                 onInstall={(s) => void installSkill(s)}
               />
 
-              <SectionHeading>已发现的 Skills ({skills.length})</SectionHeading>
-              <div className="flex flex-col gap-2">
-                {skills.map((sk) => (
-                  <ExtCard
-                    key={sk.name}
-                    name={sk.name}
-                    source={sk.source}
-                    sourceWarn={sk.source === 'auto'}
-                    description={sk.description}
-                  />
-                ))}
-              </div>
-              {skills.length === 0 && (
-                <div className="border-t border-[var(--nd-rule)] py-6">
-                  <div className="font-mono text-micro text-foreground">未发现 Skills</div>
-                  <div className="mt-1 text-meta text-muted-foreground">Pi 会从当前配置的技能目录自动加载可用技能。</div>
+              <PageSection title={`已发现的 Skills`} description={`${skills.length} 个技能已加载；来源会标注在每项右侧。`}>
+                <div className="flex flex-col gap-2">
+                  {skills.map((sk) => (
+                    <ExtCard
+                      key={sk.name}
+                      name={sk.name}
+                      source={sk.source}
+                      sourceWarn={sk.source === 'auto'}
+                      description={sk.description}
+                    />
+                  ))}
                 </div>
-              )}
+                {skills.length === 0 && (
+                  <div className="border-y border-[var(--nd-rule)] py-6">
+                    <div className="font-mono text-micro text-foreground">未发现 Skills</div>
+                    <div className="mt-1 text-meta text-muted-foreground">Pi 会从当前配置的技能目录自动加载可用技能。</div>
+                  </div>
+                )}
+              </PageSection>
             </div>
           )}
 
           {/* 工具 tab 空态 */}
           {activeTab === 'tools' && builtinTools.length === 0 && customTools.length === 0 && (
-            <div className="border-y border-[var(--nd-rule)] py-8">
+            <div className="border-y border-[var(--nd-rule)] py-10">
               <span className="nd-eyebrow">tools / 00</span>
               <div className="nd-title-sm mt-1">暂无可用工具</div>
             </div>
           )}
-
-          {/* 刷新 */}
-          <div className="mb-6 flex border-t border-[var(--nd-rule)] pt-3">
-            <Button variant="ghost" disabled={loading} onClick={() => void load()}>
-              {loading ? '刷新中…' : '刷新'}
-            </Button>
-          </div>
         </>
       )}
-    </div>
+    </PageFrame>
   )
-}
-
-function StatItem({ value, label }: { value: number; label: string }) {
-  return (
-    <div className="flex flex-col px-3 py-2">
-      <span className="font-mono text-body font-medium text-foreground">{value}</span>
-      <span className="font-mono text-micro text-muted-foreground">{label}</span>
-    </div>
-  )
-}
-
-function SectionHeading({ children }: { children: React.ReactNode }) {
-  return <h3 className="mb-2 font-mono text-micro text-muted-foreground">{children}</h3>
 }
 
 function ExtCard({

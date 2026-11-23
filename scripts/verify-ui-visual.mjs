@@ -343,11 +343,14 @@ try {
   console.log(`\n截图目录：${path.relative(REPO, outDir)}`);
   // 窗口尺寸是 DIP，截图是物理像素：Windows 150% 缩放时 1280×800 会变成 1920×1203。
   // 所以按「宽高比 + 一页渲染出文字」判定，而不是钉死像素。
+  const viewportW = Number(process.env.DRIVE_WIDTH ?? 1280);
+  const viewportH = Number(process.env.DRIVE_HEIGHT ?? 800);
+  const expectedRatio = viewportW / viewportH;
   for (const r of result.results) {
     const ratio = r.width / r.height;
     console.log(`  ${r.name.padEnd(14)} ${r.width}x${r.height}  ${(r.bytes / 1024).toFixed(1)}KB  luma ${r.meanLuma}  轮次 ${r.turns ?? "-"}  页头 ${JSON.stringify(r.header ?? "")}  路由 ${r.landed}  文字 ${String(r.text ?? "").slice(0, 40)}`);
     if (r.landed !== r.path) failures.push(`${r.name} 没有落到 ${r.path}（实际 ${r.landed}）`);
-    if (ratio < 1.5 || ratio > 1.65) failures.push(`${r.name} 宽高比异常：${r.width}x${r.height}（1280×800 经 DPI 缩放应约为 1.6）`);
+    if (Math.abs(ratio / expectedRatio - 1) > 0.03) failures.push(`${r.name} 宽高比异常：${r.width}x${r.height}（${viewportW}×${viewportH} 经 DPI 缩放应约为 ${expectedRatio.toFixed(3)}）`);
     if (r.meanLuma < 4 || r.meanLuma > 250) failures.push(`${r.name} 平均亮度异常：${r.meanLuma}（页面可能是空白或全黑）`);
     if (!r.text || r.text.length < 12) failures.push(`${r.name} 页面上几乎没有文字：${r.text ?? ""}`);
     // 这两页都挂在 "/"，唯一的区别是有没有会话内容：只靠亮度和文字长度判不出来

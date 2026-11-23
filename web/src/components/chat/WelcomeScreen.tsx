@@ -1,3 +1,4 @@
+import { ArrowUpRight } from 'lucide-react'
 import { DotLoader } from '@/components/ui/dot-loader'
 
 const SUGGESTIONS: Array<{ title: string; prompt: string }> = [
@@ -10,38 +11,38 @@ const SUGGESTIONS: Array<{ title: string; prompt: string }> = [
 /** 空态欢迎屏。建议项走 onStart（预填输入框，不直发——用户需要补充项目名与时间范围）。 */
 export function WelcomeScreen({ onStart }: { onStart: (message: string) => void }) {
   return (
-    <div className="flex flex-1 items-start justify-start p-6 pt-10 md:p-8">
-      <div className="w-full max-w-2xl">
-        <div className="flex items-center gap-2 border-b border-[var(--nd-rule-strong)] pb-2">
-          <span className="nd-eyebrow">对话 / 01</span>
-          <span className="h-px flex-1 bg-[var(--nd-rule)]" aria-hidden />
-        </div>
-        <h2 className="nd-title mt-6">今天想弄清楚什么？</h2>
-        <p className="mt-3 max-w-[46ch] text-body leading-relaxed text-muted-foreground">
-          先结论再过程，不确定的地方如实标注。建议点击后会填入输入框，你可以先补充上下文。
+    <div className="flex flex-1 items-center justify-center px-6 py-10 md:px-8">
+      <div className="w-full max-w-[760px]">
+        <span className="nd-eyebrow">start a thread</span>
+        <h2 className="mt-3 max-w-[16ch] font-heading text-hero font-medium leading-[1.04] tracking-[-0.035em] text-foreground">
+          今天想弄清楚什么？
+        </h2>
+        <p className="mt-4 max-w-[52ch] text-body leading-relaxed text-muted-foreground">
+          先给出判断，再展开过程；不确定的地方如实标注。选一个起点，内容会填入输入框，你可以先补充上下文。
         </p>
-        <div className="mt-8 grid grid-cols-1 gap-x-8 sm:grid-cols-2">
+
+        <div className="mt-9 grid grid-cols-1 gap-3 sm:grid-cols-2">
           {SUGGESTIONS.map((s, index) => (
             <button
               key={s.title}
               type="button"
               onClick={() => onStart(s.prompt)}
-              className="group grid grid-cols-[2rem_minmax(0,1fr)] gap-2 border-t border-[var(--nd-rule)] py-3 text-left"
+              className="group flex min-h-[132px] flex-col rounded-lg border border-[var(--nd-rule)] bg-[var(--nd-paper)] p-4 text-left transition-colors duration-fast ease-standard hover:border-[var(--nd-rule-strong)] hover:bg-[var(--nd-paper-raised)]"
             >
-              <span className="nd-index pt-0.5">0{index + 1}</span>
-              <span className="min-w-0">
-                <span className="flex items-baseline justify-between gap-2">
-                  <span className="text-ui font-medium text-foreground group-hover:text-primary">{s.title}</span>
-                  <span className="font-mono text-micro text-muted-foreground opacity-0 transition-opacity duration-fast ease-standard group-hover:opacity-100">填入 →</span>
-                </span>
-                <span className="mt-1 line-clamp-2 block text-caption leading-relaxed text-muted-foreground">{s.prompt}</span>
+              <span className="flex items-center justify-between gap-2">
+                <span className="nd-index">0{index + 1}</span>
+                <ArrowUpRight className="size-3.5 text-muted-foreground opacity-0 transition-opacity duration-fast ease-standard group-hover:opacity-100" aria-hidden />
               </span>
+              <span className="mt-3 text-ui font-medium text-foreground group-hover:text-primary">{s.title}</span>
+              <span className="mt-1.5 line-clamp-2 block text-caption leading-relaxed text-muted-foreground">{s.prompt}</span>
             </button>
           ))}
         </div>
-        <div className="mt-8 flex items-center gap-3 border-t border-[var(--nd-rule)] pt-3 font-mono text-micro text-muted-foreground">
+
+        <div className="mt-8 flex flex-wrap items-center gap-3 border-t border-[var(--nd-rule)] pt-3 font-mono text-micro text-muted-foreground">
           <DotLoader />
           <span>输入 / 查看全部命令</span>
+          <span className="ml-auto hidden sm:inline">Enter 发送 · Shift + Enter 换行</span>
         </div>
       </div>
     </div>

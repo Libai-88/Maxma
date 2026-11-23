@@ -1,0 +1,242 @@
+import { useEffect, useRef, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import {
+  Activity,
+  BarChart3,
+  Blocks,
+  Brain,
+  Compass,
+  Cpu,
+  HelpCircle,
+  Layers,
+  Lock,
+  MessageSquare,
+  Moon,
+  PanelLeft,
+  Plus,
+  Puzzle,
+  Search,
+  Settings2,
+  SquarePen,
+  ClipboardList,
+} from 'lucide-react'
+
+import { useCapabilitiesStore } from '@/stores/capabilities'
+import { useSessionStore } from '@/stores/session'
+import { cn } from '@/lib/utils'
+
+interface LauncherCommand {
+  id: string
+  label: string
+  hint: string
+  group: string
+  icon: typeof Search
+  feature?: string
+  run: () => void
+}
+
+const PAGE_COMMANDS: Array<Omit<LauncherCommand, 'run'> & { to: string }> = [
+  { id: 'chat', label: '对话', hint: '回到当前对话', group: '工作', icon: MessageSquare, to: '/' },
+  { id: 'cowork', label: '任务', hint: '任务与执行计划', group: '工作', icon: ClipboardList, to: '/cowork', feature: 'cowork' },
+  { id: 'providers', label: '模型', hint: '渠道、路由与密钥', group: '工作', icon: Cpu, to: '/providers' },
+  { id: 'memory', label: '记忆', hint: '人格、项目与会话事实', group: '工作', icon: Brain, to: '/memory', feature: 'memory' },
+  { id: 'evolution', label: '偏好', hint: '行为规则与自进化', group: '工作', icon: Compass, to: '/evolution', feature: 'memory' },
+  { id: 'metrics', label: '运行指标', hint: '延迟、状态码与错误', group: '工具', icon: BarChart3, to: '/metrics' },
+  { id: 'extensions', label: '扩展', hint: '工具、MCP 与社区技能', group: '工具', icon: Blocks, to: '/extensions' },
+  { id: 'plugins', label: '插件', hint: '安装、启停与卸载', group: '工具', icon: Puzzle, to: '/plugins', feature: 'plugins' },
+  { id: 'activity', label: '活动', hint: '实时的事件流', group: '工具', icon: Activity, to: '/activity' },
+  { id: 'capabilities', label: '能力清单', hint: '系统规模与工具目录', group: '系统', icon: Layers, to: '/capabilities' },
+  { id: 'privacy', label: '隐私', hint: '本地数据与审计', group: '系统', icon: Lock, to: '/privacy' },
+  { id: 'settings', label: '设置', hint: '运行参数与维护', group: '系统', icon: Settings2, to: '/settings' },
+  { id: 'appearance', label: '外观', hint: '主题、密度与阅读皮肤', group: '系统', icon: Moon, to: '/appearance' },
+  { id: 'help', label: '帮助', hint: '能力边界与对比', group: '系统', icon: HelpCircle, to: '/help' },
+]
+
+function isFeatureAvailable(
+  feature: string | undefined,
+  capabilities: ReturnType<typeof useCapabilitiesStore.getState>['capabilities'],
+): boolean {
+  if (!feature) return true
+  if (!capabilities) return feature !== 'cowork'
+  const cfg = capabilities.features?.[feature]
+  return !cfg || cfg.enabled !== false
+}
+
+export function GlobalCommandPalette({
+  onClose,
+  onOpenSessions,
+}: {
+  onClose: () => void
+  onOpenSessions: () => void
+}) {
+  const navigate = useNavigate()
+  const capabilities = useCapabilitiesStore((state) => state.capabilities)
+  const [query, setQuery] = useState('')
+  const [index, setIndex] = useState(0)
+  const inputRef = useRef<HTMLInputElement>(null)
+  const listRef = useRef<HTMLDivElement>(null)
+
+  const commands: LauncherCommand[] = [
+    {
+      id: 'new-session',
+      label: '新建会话',
+      hint: 'Ctrl N',
+      group: '快捷操作',
+      icon: Plus,
+      run: () => {
+        void useSessionStore
+          .getState()
+          .createSession()
+          .then(() => {
+            void navigate('/')
+            window.setTimeout(() => window.dispatchEvent(new CustomEvent('maxma:focus-composer')), 80)
+          })
+      },
+    },
+    {
+      id: 'focus-composer',
+      label: '回到输入框',
+      hint: 'Ctrl L',
+      group: '快捷操作',
+      icon: SquarePen,
+      run: () => {
+        void navigate('/')
+        window.setTimeout(() => window.dispatchEvent(new CustomEvent('maxma:focus-composer')), 120)
+      },
+    },
+    {
+      id: 'sessions',
+      label: '打开会话列表',
+      hint: '浏览全部对话',
+      group: '快捷操作',
+      icon: PanelLeft,
+      run: onOpenSessions,
+    },
+    ...PAGE_COMMANDS.filter((command) => isFeatureAvailable(command.feature, capabilities)).map((command) => ({
+      ...command,
+      group: command.group,
+      run: () => { void navigate(command.to) },
+    })),
+  ]
+
+  const normalized = query.trim().toLowerCase()
+  const filtered = commands.filter((command) =>
+    `${command.label} ${command.hint} ${command.group}`.toLowerCase().includes(normalized),
+  )
+  const visibleGroups = Array.from(new Set(filtered.map((command) => command.group)))
+
+  useEffect(() => {
+    inputRef.current?.focus()
+  }, [])
+
+  useEffect(() => {
+    setIndex(0)
+  }, [query])
+
+  useEffect(() => {
+    const item = listRef.current?.querySelector<HTMLElement>(`[data-command-index="${index}"]`)
+    item?.scrollIntoView({ block: 'nearest' })
+  }, [index])
+
+  const choose = (command: LauncherCommand | undefined) => {
+    if (!command) return
+    onClose()
+    command.run()
+  }
+
+  return (
+    <div
+      className="fixed inset-0 z-[90] flex items-start justify-center bg-black/30 px-4 pt-[12vh] backdrop-blur-md"
+      onPointerDown={onClose}
+      role="presentation"
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="全局命令面板"
+        className="w-[min(560px,calc(100vw-2rem))] overflow-hidden rounded-xl border border-[var(--nd-rule-strong)] bg-popover/95 text-foreground elev-3"
+        onPointerDown={(event) => event.stopPropagation()}
+        onKeyDown={(event) => {
+          if (event.key === 'Escape') {
+            event.preventDefault()
+            event.stopPropagation()
+            onClose()
+          }
+        }}
+      >
+        <div className="flex items-center gap-2.5 border-b border-[var(--nd-rule)] px-4 py-3">
+          <Search className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+          <input
+            ref={inputRef}
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') {
+                event.preventDefault()
+                event.stopPropagation()
+                onClose()
+              } else if (event.key === 'ArrowDown') {
+                event.preventDefault()
+                if (filtered.length) setIndex((current) => (current + 1) % filtered.length)
+              } else if (event.key === 'ArrowUp') {
+                event.preventDefault()
+                if (filtered.length) setIndex((current) => (current - 1 + filtered.length) % filtered.length)
+              } else if (event.key === 'Enter') {
+                event.preventDefault()
+                choose(filtered[index])
+              }
+            }}
+            aria-label="搜索页面或操作"
+            aria-controls="global-command-list"
+            placeholder="搜索页面或操作…"
+            className="h-7 min-w-0 flex-1 bg-transparent text-ui outline-none placeholder:text-muted-foreground"
+          />
+          <kbd className="rounded border border-[var(--nd-rule)] px-2 py-1.5 font-mono text-micro text-muted-foreground">Esc</kbd>
+        </div>
+
+        <div ref={listRef} id="global-command-list" role="listbox" className="max-h-[min(440px,58vh)] overflow-y-auto scrollbar-thin p-1.5">
+          {filtered.length === 0 ? (
+            <p className="px-3 py-8 text-center text-meta text-muted-foreground">没有匹配的页面或操作</p>
+          ) : (
+            visibleGroups.map((group) => (
+              <div key={group} role="group" aria-label={group}>
+                <div className="px-2 pb-1 pt-2 font-mono text-micro text-muted-foreground first:pt-1">{group}</div>
+                {filtered.filter((command) => command.group === group).map((command) => {
+                  const commandIndex = filtered.indexOf(command)
+                  const selected = commandIndex === index
+                  const Icon = command.icon
+                  return (
+                    <button
+                      key={command.id}
+                      type="button"
+                      role="option"
+                      aria-selected={selected}
+                      data-command-index={commandIndex}
+                      onMouseEnter={() => setIndex(commandIndex)}
+                      onClick={() => choose(command)}
+                      className={cn(
+                        'flex w-full items-center gap-2.5 rounded-md px-2 py-2 text-left text-ui',
+                        selected ? 'bg-foreground/[0.07] text-foreground' : 'text-muted-foreground hover:bg-foreground/[0.04] hover:text-foreground',
+                      )}
+                    >
+                      <Icon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+                      <span className="min-w-0 flex-1 truncate">{command.label}</span>
+                      <span className={cn('shrink-0 font-mono text-micro', selected ? 'text-muted-foreground' : 'text-muted-foreground/70')}>
+                        {command.hint}
+                      </span>
+                    </button>
+                  )
+                })}
+              </div>
+            ))
+          )}
+        </div>
+
+        <div className="flex items-center justify-between gap-3 border-t border-[var(--nd-rule)] px-3 py-2 font-mono text-micro text-muted-foreground">
+          <span>↑↓ 选择 · Enter 执行</span>
+          <span>Ctrl K 切换 · Esc 关闭</span>
+        </div>
+      </div>
+    </div>
+  )
+}

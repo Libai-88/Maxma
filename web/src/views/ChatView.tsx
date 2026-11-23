@@ -125,16 +125,15 @@ export default function ChatView() {
     if (taskBrief?.status === 'ready') setTaskBriefPrompt(taskBrief.executionPrompt ?? '')
   }, [taskBrief])
 
-  // 全局快捷键：Ctrl/Cmd+K 私密模式、Esc 停止生成、Ctrl/Cmd+L 聚焦输入框
+  // 全局快捷键：Esc 停止生成、Ctrl/Cmd+L 聚焦输入框；Ctrl/Cmd+K 保留给命令面板。
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setPrivateMode(!privateMode) }
-      else if (e.key === 'Escape' && isStreaming) cancel()
+      if (e.key === 'Escape' && isStreaming) cancel()
       else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'l') { e.preventDefault(); window.dispatchEvent(new CustomEvent('maxma:focus-composer')) }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [privateMode, setPrivateMode, isStreaming, cancel])
+  }, [isStreaming, cancel])
 
   const onModelChange = (providerId: string, modelName: string) => {
     safeSetItem(SELECTED_PROVIDER_KEY, providerId)

@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom'
 import type { ReactNode } from 'react'
 import { Brain, Layers, Lock, MessageSquare, UserRound, Wrench, type LucideIcon } from 'lucide-react'
+import { Disclosure, PageFrame, PageHeader, PageSection } from '@/components/layout/PageFrame'
 
 interface Capability {
   icon: LucideIcon
@@ -184,15 +185,6 @@ const steps: Step[] = [
   },
 ]
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section className="border-t border-[var(--nd-rule-strong)] pt-4">
-      <h3 className="mb-3 nd-section-title text-foreground">{title}</h3>
-      {children}
-    </section>
-  )
-}
-
 function renderSegment(seg: FaqSegment, i: number) {
   if (seg.strong) return <strong key={i} className="text-foreground font-semibold">{seg.text}</strong>
   if (seg.code) return <code key={i} className="border-b border-[var(--nd-rule)] px-2 py-1.5 font-mono text-micro">{seg.text}</code>
@@ -207,15 +199,14 @@ function CompareCellView({ cell }: { cell: CompareCell }) {
 
 export default function HelpView() {
   return (
-    <div className="h-full overflow-y-auto scrollbar-thin">
-      <div className="flex flex-col mx-auto w-full max-w-3xl gap-4 p-6">
-        <div className="border-b border-[var(--nd-rule-strong)] pb-5">
-          <span className="nd-eyebrow">help / about</span>
-          <h2 className="nd-title mt-2 text-foreground">帮助与关于</h2>
-          <p className="mt-2 max-w-[62ch] text-body leading-relaxed text-muted-foreground">了解 Maxma 是什么、能做什么、如何开始。</p>
-        </div>
+    <PageFrame width="reading">
+      <PageHeader
+        eyebrow="help / about"
+        title="帮助与关于"
+        description="了解 Maxma 是什么、能做什么、如何开始；常见问题与能力对比按需展开。"
+      />
 
-        <Section title="Maxma 是什么？">
+        <PageSection title="Maxma 是什么？">
           <p className="mb-2.5 max-w-[68ch] text-body leading-relaxed text-muted-foreground">
             <strong className="text-foreground font-semibold">Maxma</strong> 是一款 <strong className="text-foreground font-semibold">本地优先</strong> 的 AI 桌面工作站。它把大模型对话、工具调用、MCP 生态、
             可复用 Skills、长期记忆与人设系统整合在一个应用中，所有数据都保存在你的电脑上，无需注册账号、无需上云。
@@ -226,9 +217,9 @@ export default function HelpView() {
             自由扩展工具（通过 MCP 协议接入文件、数据库、命令行、Web 服务）、
             自由定义工作方式（通过 Skills 沉淀你的流程规范）。
           </p>
-        </Section>
+        </PageSection>
 
-        <Section title="核心能力一览">
+        <PageSection title="核心能力一览">
           <div className="grid grid-cols-1 gap-x-8 sm:grid-cols-2">
             {capabilities.map((cap) => {
               const Icon = cap.icon
@@ -243,9 +234,9 @@ export default function HelpView() {
               )
             })}
           </div>
-        </Section>
+        </PageSection>
 
-        <Section title="三步开始使用">
+        <PageSection title="三步开始使用">
           <ol className="flex list-none flex-col p-0">
             {steps.map((step, idx) => (
               <li key={idx} className="grid grid-cols-[2rem_minmax(0,1fr)] gap-3 border-t border-[var(--nd-rule)] py-3">
@@ -258,9 +249,9 @@ export default function HelpView() {
               </li>
             ))}
           </ol>
-        </Section>
+        </PageSection>
 
-        <Section title="常见问题 FAQ">
+        <PageSection title="常见问题 FAQ">
           <div className="flex flex-col border-t border-[var(--nd-rule)]">
             {faqs.map((faq, idx) => (
               <details key={idx} className="group border-b border-[var(--nd-rule)]">
@@ -273,28 +264,30 @@ export default function HelpView() {
               </details>
             ))}
           </div>
-        </Section>
+        </PageSection>
 
-        <Section title="与 Claude Desktop / ChatGPT Desktop 的区别">
-          <div className="flex flex-col overflow-hidden border-y border-[var(--nd-rule)]">
-            <div className="grid grid-cols-4 border-b border-[var(--nd-rule)] bg-[var(--nd-paper-sunken)] text-caption font-medium text-foreground">
-              <div className="min-w-0 break-words border-r border-[var(--nd-rule)] px-3 py-2.5">能力</div>
-              <div className="min-w-0 break-words border-r border-[var(--nd-rule)] px-3 py-2.5">Maxma</div>
-              <div className="min-w-0 break-words border-r border-[var(--nd-rule)] px-3 py-2.5">Claude Desktop</div>
-              <div className="min-w-0 break-words px-3 py-2.5">ChatGPT Desktop</div>
-            </div>
-            {comparison.map((row) => (
-              <div key={row.cap} className="grid grid-cols-4 border-b border-[var(--nd-rule)] last:border-b-0">
-                <div className="min-w-0 break-words border-r border-[var(--nd-rule)] px-3 py-2.5 text-caption font-medium text-foreground">{row.cap}</div>
-                <div className="min-w-0 break-words border-r border-[var(--nd-rule)] px-3 py-2.5 text-caption text-muted-foreground"><CompareCellView cell={row.maxma} /></div>
-                <div className="min-w-0 break-words border-r border-[var(--nd-rule)] px-3 py-2.5 text-caption text-muted-foreground"><CompareCellView cell={row.claude} /></div>
-                <div className="min-w-0 break-words px-3 py-2.5 text-caption text-muted-foreground"><CompareCellView cell={row.chatgpt} /></div>
+        <PageSection title="与 Claude Desktop / ChatGPT Desktop 的区别">
+          <Disclosure title="七项能力对比" summary="模型选择、数据存储、工具扩展、工作流、记忆、本地模型、开源">
+            <div className="flex flex-col overflow-hidden border-y border-[var(--nd-rule)]">
+              <div className="grid grid-cols-4 border-b border-[var(--nd-rule)] bg-[var(--nd-paper-sunken)] text-caption font-medium text-foreground">
+                <div className="min-w-0 break-words border-r border-[var(--nd-rule)] px-3 py-2.5">能力</div>
+                <div className="min-w-0 break-words border-r border-[var(--nd-rule)] px-3 py-2.5">Maxma</div>
+                <div className="min-w-0 break-words border-r border-[var(--nd-rule)] px-3 py-2.5">Claude Desktop</div>
+                <div className="min-w-0 break-words px-3 py-2.5">ChatGPT Desktop</div>
               </div>
-            ))}
-          </div>
-        </Section>
+              {comparison.map((row) => (
+                <div key={row.cap} className="grid grid-cols-4 border-b border-[var(--nd-rule)] last:border-b-0">
+                  <div className="min-w-0 break-words border-r border-[var(--nd-rule)] px-3 py-2.5 text-caption font-medium text-foreground">{row.cap}</div>
+                  <div className="min-w-0 break-words border-r border-[var(--nd-rule)] px-3 py-2.5 text-caption text-muted-foreground"><CompareCellView cell={row.maxma} /></div>
+                  <div className="min-w-0 break-words border-r border-[var(--nd-rule)] px-3 py-2.5 text-caption text-muted-foreground"><CompareCellView cell={row.claude} /></div>
+                  <div className="min-w-0 break-words px-3 py-2.5 text-caption text-muted-foreground"><CompareCellView cell={row.chatgpt} /></div>
+                </div>
+              ))}
+            </div>
+          </Disclosure>
+        </PageSection>
 
-        <Section title="关于">
+        <PageSection title="关于">
           <p className="mb-2.5 max-w-[68ch] text-body leading-relaxed text-muted-foreground">
             Maxma 是一个开源项目，遵循本地优先、隐私优先、可扩展的设计理念。
             所有数据保存在本地（<code className="border-b border-[var(--nd-rule)] px-2 py-1.5 font-mono text-micro text-foreground">{dataPath}</code>），不上传任何对话内容到第三方服务器（仅在你调用模型时直接与模型提供商通信）。
@@ -306,8 +299,7 @@ export default function HelpView() {
             <span className="text-muted-foreground">·</span>
             <Link to="/user" className={inlineLink}>用户偏好</Link>
           </p>
-        </Section>
-      </div>
-    </div>
+        </PageSection>
+    </PageFrame>
   )
 }

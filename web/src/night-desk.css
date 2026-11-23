@@ -204,7 +204,7 @@ body {
 
 .nd-eyebrow {
   font-family: var(--font-mono);
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
   line-height: 1.4;
   letter-spacing: 0.06em;
   color: var(--nd-quiet);
@@ -212,7 +212,7 @@ body {
 
 .nd-meta {
   font-family: var(--font-mono);
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
   line-height: 1.5;
   letter-spacing: 0.02em;
   color: var(--nd-quiet);
@@ -221,33 +221,33 @@ body {
 
 .nd-title {
   font-family: var(--font-heading);
-  font-size: 1.75rem;
-  line-height: 1.12;
-  letter-spacing: -0.02em;
+  font-size: 2rem;
+  line-height: 1.1;
+  letter-spacing: -0.025em;
   color: var(--foreground);
   text-wrap: balance;
 }
 
 .nd-title-sm {
   font-family: var(--font-heading);
-  font-size: 1.25rem;
+  font-size: 1.375rem;
   line-height: 1.18;
-  letter-spacing: -0.012em;
+  letter-spacing: -0.014em;
   color: var(--foreground);
 }
 
 .nd-section-title {
   font-family: var(--font-heading);
-  font-size: 1rem;
+  font-size: 1.125rem;
   line-height: 1.25;
-  letter-spacing: -0.008em;
+  letter-spacing: -0.01em;
   color: var(--foreground);
 }
 
 .nd-prose {
   max-width: 68ch;
-  font-size: 0.875rem;
-  line-height: 1.65;
+  font-size: 0.9375rem;
+  line-height: 1.7;
 }
 
 .nd-link {

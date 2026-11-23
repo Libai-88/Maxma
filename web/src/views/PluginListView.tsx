@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
 import { confirmAction } from '@/components/common/ConfirmDialog'
-import { useScrollFade } from '@/lib/useScrollFade'
+import { PageFrame, PageHeader } from '@/components/layout/PageFrame'
 import { usePluginStore } from '@/stores/plugin'
 import { useCapabilitiesStore } from '@/stores/capabilities'
 import type { Plugin, PluginCategory } from '@/types/plugin'
@@ -50,7 +50,6 @@ export default function PluginListView() {
   const navigate = useNavigate()
   const store = usePluginStore()
   const caps = useCapabilitiesStore()
-  const scrollRef = useScrollFade()
 
   const [installSpec, setInstallSpec] = useState('')
   const [localError, setLocalError] = useState('')
@@ -148,12 +147,12 @@ export default function PluginListView() {
   }
 
   return (
-    <div ref={scrollRef} className="ds-view scroll-fade flex flex-1 min-h-0 flex-col overflow-y-auto scrollbar-thin">
-      <div className="view-header mb-5 border-b border-[var(--nd-rule-strong)] pb-4">
-        <span className="nd-eyebrow">plugins / registry</span>
-        <h2 className="nd-title">插件</h2>
-        <p className="nd-prose mt-1 max-w-[64ch]">管理随 Maxma 分发的插件——启用、配置与卸载</p>
-      </div>
+    <PageFrame>
+      <PageHeader
+        eyebrow="plugins / registry"
+        title="插件"
+        description="管理随 Maxma 分发的插件——启用、配置与卸载。安装、启停与卸载集中在一页，搜索和筛选放在列表上方。"
+      />
 
       {/* 安装 / 启用框 */}
       <div className="mb-4 border-y border-[var(--nd-rule)] py-3">
@@ -279,7 +278,7 @@ export default function PluginListView() {
           ))}
         </div>
       )}
-    </div>
+    </PageFrame>
   )
 }
 

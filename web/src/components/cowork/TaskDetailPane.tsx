@@ -47,7 +47,6 @@ import {
   baseName,
   ConnectBadge,
   parseCoworkJson,
-  SectionCard,
   StatusPill,
   StepIcon,
 } from './taskUi'
@@ -484,6 +483,7 @@ export function TaskDetail({ onDownload, onOpenApprovals }: {
   const requestArtifactExport = useCoworkStore((state) => state.requestArtifactExport)
   const requestArtifactDelete = useCoworkStore((state) => state.requestArtifactDelete)
   const [studio, setStudio] = useState<CoworkArtifact | null>(null)
+  const [detailTab, setDetailTab] = useState<'steps' | 'artifacts' | 'backups' | 'logs'>('steps')
   const [acceptOpen, setAcceptOpen] = useState(false)
   const [memoryDraft, setMemoryDraft] = useState('')
   const [writeMemory, setWriteMemory] = useState(true)
@@ -717,27 +717,70 @@ export function TaskDetail({ onDownload, onOpenApprovals }: {
         />
       ))}
 
-      <div className="grid gap-8 xl:grid-cols-[minmax(0,1fr)_340px]">
-        <div className="flex min-w-0 flex-col gap-6">
-          <SectionCard title="执行步骤" extra={<span className="nd-meta">{steps.length} 步</span>}>
-            <StepsTimeline steps={steps} />
-          </SectionCard>
-          <SectionCard title="交付物" extra={<span className="nd-meta">{artifacts.length} 个</span>}>
-            <ArtifactsList
-              artifacts={artifacts}
-              onDownload={onDownload}
-              onPreview={setStudio}
-              onExport={(artifact) => void exportArtifact(artifact)}
-              onDelete={(artifact) => void deleteArtifact(artifact)}
-            />
-          </SectionCard>
-          <FileBackupsSection backups={fileBackups} busy={busy} onRestore={(backup) => void restore(backup)} />
-        </div>
-        <div className="flex min-w-0 flex-col gap-6">
-          <SectionCard title="运行日志">
+      <div className="detail-tabs" role="tablist" aria-label="任务详情分区">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={detailTab === 'steps'}
+          className={detailTab === 'steps' ? 'detail-tab is-active' : 'detail-tab'}
+          onClick={() => setDetailTab('steps')}
+        >
+          执行步骤 <span className="detail-tab-count">{steps.filter((step) => step.status === 'completed').length}/{steps.length}</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={detailTab === 'artifacts'}
+          className={detailTab === 'artifacts' ? 'detail-tab is-active' : 'detail-tab'}
+          onClick={() => setDetailTab('artifacts')}
+        >
+          交付物 <span className="detail-tab-count">{artifacts.length}</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={detailTab === 'backups'}
+          className={detailTab === 'backups' ? 'detail-tab is-active' : 'detail-tab'}
+          onClick={() => setDetailTab('backups')}
+        >
+          文件备份 <span className="detail-tab-count">{fileBackups.length}</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={detailTab === 'logs'}
+          className={detailTab === 'logs' ? 'detail-tab is-active' : 'detail-tab'}
+          onClick={() => setDetailTab('logs')}
+        >
+          运行日志 <span className="detail-tab-count">{events.length}</span>
+        </button>
+      </div>
+
+      <div className="detail-tab-panel" role="tabpanel">
+        {detailTab === 'steps' && (
+          steps.length > 0
+            ? <StepsTimeline steps={steps} />
+            : <p className="py-8 text-body text-muted-foreground">还没有执行步骤。开始执行后，计划与每一步的状态会出现在这里。</p>
+        )}
+        {detailTab === 'artifacts' && (
+          <ArtifactsList
+            artifacts={artifacts}
+            onDownload={onDownload}
+            onPreview={setStudio}
+            onExport={(artifact) => void exportArtifact(artifact)}
+            onDelete={(artifact) => void deleteArtifact(artifact)}
+          />
+        )}
+        {detailTab === 'backups' && (
+          fileBackups.length > 0
+            ? <FileBackupsSection backups={fileBackups} busy={busy} onRestore={(backup) => void restore(backup)} hideTitle />
+            : <p className="py-8 text-body text-muted-foreground">还没有写入备份。Agent 修改或删除工作区文件前，会在这里留一份可恢复的副本。</p>
+        )}
+        {detailTab === 'logs' && (
+          <div className="detail-log">
             <EventLog events={events} />
-          </SectionCard>
-        </div>
+          </div>
+        )}
       </div>
       <Dialog open={acceptOpen} onOpenChange={setAcceptOpen}>
         <DialogContent className="sm:max-w-lg">

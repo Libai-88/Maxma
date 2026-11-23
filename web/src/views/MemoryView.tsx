@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { toast } from 'sonner'
-import { Download, Pencil, Upload, X } from 'lucide-react'
+import { Download, Pencil, Search, Upload, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { Skeleton } from '@/components/ui/skeleton'
 import { confirmAction } from '@/components/common/ConfirmDialog'
+import { PageFrame, PageHeader } from '@/components/layout/PageFrame'
 import { api } from '@/api'
 import { createLogger } from '@/utils/logger'
 import { toErrorMessage } from '@/utils/error'
@@ -222,14 +223,32 @@ export default function MemoryView() {
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-4xl flex-col gap-4 px-6 py-5">
-      <div className="flex flex-col gap-1 border-b border-[var(--nd-rule-strong)] pb-4">
-        <span className="nd-eyebrow">memory / long-term</span>
-        <h2 className="nd-title">记忆</h2>
-        <p className="nd-prose max-w-[68ch]">你明确要求记住的长期事实——偏好、背景、历史决策；由 Agent 调用 remember_memory 或你在此编辑。人格/项目/会话三层可分别查看，支持 JSON 导出与导入。</p>
-      </div>
+    <PageFrame>
+      <PageHeader
+        eyebrow="memory"
+        title="记忆"
+        description="你明确要求记住的长期事实：偏好、背景与历史决策。人格 / 项目 / 会话三层分别可见；每条记忆都该像一张可管理的卡片，而不是一行日志。"
+        actions={
+          <>
+            <input
+              ref={importRef}
+              type="file"
+              accept="application/json,.json"
+              className="hidden"
+              aria-label="导入记忆 JSON"
+              onChange={(e) => void handleImport(e.target.files?.[0])}
+            />
+            <Button variant="ghost" size="sm" onClick={() => void handleExport()}>
+              <Download className="mr-1.5 size-3.5" /> 导出
+            </Button>
+            <Button variant="ghost" size="sm" disabled={importing} onClick={() => importRef.current?.click()}>
+              <Upload className="mr-1.5 size-3.5" /> {importing ? '导入中…' : '导入'}
+            </Button>
+          </>
+        }
+      />
 
-      <div className="flex flex-wrap items-center gap-1">
+      <div className="flex flex-wrap items-center gap-1 border-b border-[var(--nd-rule)] pb-2">
         {(['all', 'persona', 'project', 'session'] as MemoryScopeFilter[]).map((item) => (
           <button
             key={item}
@@ -241,46 +260,36 @@ export default function MemoryView() {
             {SCOPE_LABELS[item]}
           </button>
         ))}
-        <div className="ml-auto flex items-center gap-1">
-          <input
-            ref={importRef}
-            type="file"
-            accept="application/json,.json"
-            className="hidden"
-            aria-label="导入记忆 JSON"
-            onChange={(e) => void handleImport(e.target.files?.[0])}
-          />
-          <Button variant="ghost" size="sm" onClick={() => void handleExport()}>
-            <Download className="mr-1.5 size-3.5" /> 导出
-          </Button>
-          <Button variant="ghost" size="sm" disabled={importing} onClick={() => importRef.current?.click()}>
-            <Upload className="mr-1.5 size-3.5" /> {importing ? '导入中…' : '导入'}
-          </Button>
-        </div>
       </div>
 
       {!loading && (
-        <div className="flex flex-wrap items-baseline gap-x-7 gap-y-2 border-y border-[var(--nd-rule)] py-3 font-mono text-meta text-muted-foreground">
-          <span><span className="mr-1.5 text-title text-foreground">{stats.total}</span>总条数</span>
-          {Object.entries(stats.categories ?? {}).map(([cat, count]) => (
-            <span key={cat}><span className="mr-1.5 text-body text-foreground">{count}</span>{categoryLabel(cat)}</span>
+        <div className="memory-summary">
+          <span className="memory-summary__item"><strong>{stats.total}</strong> 条记忆</span>
+          {Object.entries(stats.categories ?? {}).filter(([, count]) => count > 0).map(([cat, count]) => (
+            <span key={cat} className="memory-summary__item">{categoryLabel(cat)} <strong>{count}</strong></span>
           ))}
+          {facts.length !== stats.total ? <span className="memory-summary__item">当前列表 <strong>{facts.length}</strong></span> : null}
         </div>
       )}
 
-      <div className="flex flex-wrap items-end gap-3 border-b border-[var(--nd-rule)] py-2">
-        <input
-          value={searchQuery}
-          placeholder="搜索记忆内容"
-          className="min-w-[160px] flex-1 border-y border-[var(--nd-rule-strong)] bg-[var(--nd-paper)] px-2 py-2 text-ui text-foreground outline-none focus-visible:border-brand"
-          onChange={(e) => {
-            setSearchQuery(e.target.value)
-            filtersRef.current.searchQuery = e.target.value
-            debouncedSearch()
-          }}
-        />
+      <div className="memory-toolbar border-b border-[var(--nd-rule)] pb-3">
+        <label className="relative min-w-[200px] flex-1">
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
+          <input
+            value={searchQuery}
+            placeholder="搜索记忆内容"
+            aria-label="搜索记忆内容"
+            className="w-full border-y border-[var(--nd-rule-strong)] bg-[var(--nd-paper)] py-2 pl-8 pr-2 text-ui text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-brand"
+            onChange={(e) => {
+              setSearchQuery(e.target.value)
+              filtersRef.current.searchQuery = e.target.value
+              debouncedSearch()
+            }}
+          />
+        </label>
         <select
           value={categoryFilter}
+          aria-label="按分类筛选记忆"
           className={selectCls}
           onChange={(e) => {
             setCategoryFilter(e.target.value)
@@ -317,86 +326,81 @@ export default function MemoryView() {
           </button>
         </div>
       ) : facts.length === 0 ? (
-        <div className="py-10">
+        <div className="memory-empty">
           <span className="nd-eyebrow">memory / 00</span>
-          <div className="nd-title-sm mt-1">{searchQuery ? '未匹配到记忆' : '暂无记忆数据'}</div>
-          <p className="nd-prose mt-2 max-w-[60ch]">
+          <div className="nd-title-sm">{searchQuery ? '未匹配到记忆' : '暂无记忆数据'}</div>
+          <p className="memory-empty__copy">
             {!searchQuery ? '记忆只在你明确要求（“记住……”）或 Agent 调用 remember_memory 时写入，不会自行推断。' : '尝试其他搜索词或清除筛选条件。'}
           </p>
-          <Link to="/" className="mt-3 inline-block font-mono text-micro text-brand underline underline-offset-4">
+          <Link to="/" className="memory-empty__link">
             返回对话 →
           </Link>
         </div>
       ) : (
         <>
-          <div className="flex max-h-[600px] flex-col overflow-y-auto scrollbar-thin">
-            {displayFacts.map((fact) => (
-              <div
-                key={fact.id}
-                className="border-b border-[var(--nd-rule)] py-3.5 transition-colors duration-fast ease-standard hover:bg-[var(--nd-paper-sunken)]"
-              >
-                {editingId === fact.id ? (
-                  <div className="flex flex-col gap-2">
-                    <Textarea rows={3} value={editContent} onChange={(e) => setEditContent(e.target.value)} />
-                    <div className="flex flex-wrap items-center gap-2">
-                      <select
-                        value={editCategory}
-                        className={selectCls}
-                        onChange={(e) => setEditCategory(e.target.value)}
-                      >
-                        {categoryOptions.map((cat) => (
-                          <option key={cat} value={cat}>
-                            {categoryLabel(cat)}
-                          </option>
-                        ))}
-                      </select>
-                      <Button onClick={() => void saveEdit(fact.id)}>保存</Button>
-                      <Button variant="ghost" onClick={cancelEdit}>
-                        取消
-                      </Button>
+          <div className="memory-list">
+            {displayFacts.map((fact) => {
+              const scopeLabel = fact.scope === 'persona' ? '人格' : fact.scope === 'project' ? '项目' : fact.scope === 'session' ? '会话' : ''
+              return (
+                <article key={fact.id} className="memory-card group">
+                  <div className="memory-card-head">
+                    <div className="memory-card-tags">
+                      <span className="cap-tool-chip text-foreground">{categoryLabel(fact.category)}</span>
+                      {scopeLabel ? <span className="cap-tool-chip">{scopeLabel}</span> : null}
+                      {fact.source ? <span className="nd-meta">{fact.source}</span> : null}
                     </div>
+                    {editingId !== fact.id && (
+                      <div className="memory-actions">
+                        <button
+                          type="button"
+                          aria-label="编辑记忆"
+                          title="编辑"
+                          onClick={() => startEdit(fact)}
+                          className="rounded-sm p-1.5 text-muted-foreground transition-colors hover:bg-[var(--nd-paper-sunken)] hover:text-foreground"
+                        >
+                          <Pencil className="size-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          aria-label="删除记忆"
+                          title="删除"
+                          onClick={() => void handleDelete(fact.id)}
+                          className="rounded-sm p-1.5 text-muted-foreground transition-colors hover:bg-[var(--nd-paper-sunken)] hover:text-destructive"
+                        >
+                          <X className="size-3.5" />
+                        </button>
+                      </div>
+                    )}
                   </div>
-                ) : (
-                  <>
-                    <div
-                      className="cursor-pointer break-words text-ui leading-relaxed text-foreground"
-                      onDoubleClick={() => startEdit(fact)}
-                    >
-                      {fact.content}
+
+                  {editingId === fact.id ? (
+                    <div className="mt-3 flex flex-col gap-2">
+                      <Textarea rows={4} value={editContent} onChange={(e) => setEditContent(e.target.value)} aria-label="编辑记忆内容" />
+                      <div className="flex flex-wrap items-center gap-2">
+                        <select value={editCategory} className={selectCls} onChange={(e) => setEditCategory(e.target.value)} aria-label="记忆分类">
+                          {categoryOptions.map((cat) => (
+                            <option key={cat} value={cat}>{categoryLabel(cat)}</option>
+                          ))}
+                        </select>
+                        <Button size="sm" onClick={() => void saveEdit(fact.id)}>保存</Button>
+                        <Button size="sm" variant="ghost" onClick={cancelEdit}>取消</Button>
+                      </div>
                     </div>
-                    <div className="mt-2 flex flex-wrap items-baseline gap-3 font-mono text-micro text-muted-foreground">
-                      {fact.scope && (
-                        <span>
-                          {fact.scope === 'persona' ? '人格' : fact.scope === 'project' ? '项目' : '会话'}
-                          {fact.source ? ` · ${fact.source}` : ''}
-                        </span>
-                      )}
-                      <span className="text-foreground">{categoryLabel(fact.category)}</span>
-                      <span className="ml-auto">{formatTime(fact.updatedAt)}</span>
-                      <button
-                        type="button"
-                        title="编辑"
-                        onClick={() => startEdit(fact)}
-                        className="p-1 text-muted-foreground hover:text-foreground"
-                      >
-                        <Pencil className="size-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        title="删除"
-                        onClick={() => void handleDelete(fact.id)}
-                        className="p-1 text-muted-foreground hover:text-destructive"
-                      >
-                        <X className="size-3.5" />
-                      </button>
-                    </div>
-                  </>
-                )}
-              </div>
-            ))}
+                  ) : (
+                    <>
+                      <div className="memory-content cursor-text" onDoubleClick={() => startEdit(fact)}>{fact.content}</div>
+                      <div className="memory-meta">
+                        <span>更新于 {formatTime(fact.updatedAt)}</span>
+                        <span>双击正文可编辑</span>
+                      </div>
+                    </>
+                  )}
+                </article>
+              )
+            })}
           </div>
           {displayFacts.length < facts.length && (
-            <div className="flex pt-1">
+            <div className="mt-4 flex">
               <Button variant="ghost" onClick={() => setVisibleCount((c) => c + PAGE_SIZE)}>
                 加载更多（{facts.length - displayFacts.length} 条）
               </Button>
@@ -404,7 +408,7 @@ export default function MemoryView() {
           )}
         </>
       )}
-    </div>
+    </PageFrame>
   )
 }
 

@@ -1,8 +1,9 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { Loader2 } from 'lucide-react'
+import { Loader2, RefreshCw, Search } from 'lucide-react'
 import { api } from '@/api'
 import { Button } from '@/components/ui/button'
 import type { CapabilitiesResponse, ToolItem } from '@/types'
+import { Disclosure, PageFrame, PageHeader, PageSection } from '@/components/layout/PageFrame'
 
 interface McpServerItem {
   server_id?: string
@@ -27,6 +28,11 @@ const categoryLabels: Record<string, string> = {
   interactive: '交互',
   memory: '记忆',
   skills: '技能',
+  office: '办公文件',
+  doc: '文档',
+  fun: '趣味',
+  agent: '子 Agent',
+  other: '其他',
 }
 
 const extensionLabels: Record<string, string> = {
@@ -37,21 +43,21 @@ const extensionLabels: Record<string, string> = {
   'request-telemetry': '请求观测',
 }
 
-function Section({ title, desc, children }: { title: ReactNode; desc?: string; children: ReactNode }) {
+function CapStat({ value, label, className }: { value: number | string; label: string; className?: string }) {
   return (
-    <section className="border-t border-[var(--nd-rule-strong)] pt-4">
-      <h3 className="nd-section-title">{title}</h3>
-      {desc && <p className="nd-prose mb-3 max-w-[72ch]">{desc}</p>}
-      <div>{children}</div>
-    </section>
+    <div className={['cap-stat', className].filter(Boolean).join(' ')}>
+      <div className="cap-stat-label">{label}</div>
+      <div className="cap-stat-value tabular-nums">{value}</div>
+    </div>
   )
 }
 
-function StatCell({ value, label }: { value: number; label: string }) {
+function CompactRow({ name, meta, status }: { name: ReactNode; meta?: ReactNode; status?: ReactNode }) {
   return (
-    <div className="bg-[var(--nd-paper)] px-3 py-2">
-      <div className="font-mono text-title font-medium tabular-nums text-foreground">{value}</div>
-      <div className="mt-0.5 font-mono text-micro text-muted-foreground">{label}</div>
+    <div className="flex items-baseline gap-3 border-b border-[var(--nd-rule)] py-2 last:border-0">
+      <span className="min-w-0 flex-1 truncate text-ui text-foreground">{name}</span>
+      {meta ? <span className="shrink-0 font-mono text-micro text-muted-foreground">{meta}</span> : null}
+      {status}
     </div>
   )
 }
@@ -60,6 +66,7 @@ export default function CapabilitiesView() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [data, setData] = useState<CapabilitiesResponse | null>(null)
+  const [toolQuery, setToolQuery] = useState('')
 
   async function load() {
     setLoading(true)
@@ -94,191 +101,225 @@ export default function CapabilitiesView() {
   const bundledExtensions: string[] = Array.isArray(extRaw?.bundled)
     ? (extRaw?.bundled as unknown[]).filter((n): n is string => typeof n === 'string')
     : []
+  const normalizedQuery = toolQuery.trim().toLowerCase()
+  const categoryEntries = Object.entries(toolCategories).filter(([cat, catTools]) => {
+    if (!normalizedQuery) return true
+    if ((categoryLabels[cat] ?? cat).toLowerCase().includes(normalizedQuery)) return true
+    return catTools.some((tool) => `${tool.label ?? ''} ${tool.name} ${tool.description ?? ''}`.toLowerCase().includes(normalizedQuery))
+  })
+  const filteredToolCount = categoryEntries.reduce((sum, [, catTools]) => sum + catTools.length, 0)
 
   return (
-    <div className="h-full overflow-y-auto scrollbar-thin">
-      <div className="mx-auto flex w-full max-w-4xl flex-col gap-4 px-6 py-6">
-        <div className="border-b border-[var(--nd-rule-strong)] pb-4">
-          <span className="nd-eyebrow">capabilities / inventory</span>
-          <h2 className="nd-title">能力清单</h2>
-          <p className="nd-prose mt-1 max-w-[68ch]">Pi Agent 可用工具、接入能力与运行配置</p>
-        </div>
-
-        {loading ? (
-          <div className="flex items-center gap-2 border-y border-[var(--nd-rule)] py-4 font-mono text-micro text-muted-foreground">
-            <Loader2 className="size-3.5 animate-spin" />
-            <span>加载中...</span>
-          </div>
-        ) : error ? (
-          <div className="border-l-2 border-destructive py-2 pl-3">
-            <p className="text-ui text-destructive">加载失败: {error}</p>
-            <Button variant="ghost" size="sm" className="mt-2" onClick={load}>重试</Button>
-          </div>
-        ) : (
+    <PageFrame>
+      <PageHeader
+        eyebrow="capabilities"
+        title="能力清单"
+        description="先看系统规模，再按类别扫读工具；运行配置与配置来源收在页尾，只有在排查环境或接入问题时才展开。"
+        actions={
           <>
-            <Section title="系统概览">
-              <div className="grid grid-cols-2 divide-x divide-[var(--nd-rule)] border-y border-[var(--nd-rule)] sm:grid-cols-3 lg:grid-cols-5">
-                <StatCell value={Number(system.session_count) || 0} label="活跃会话" />
-                <StatCell value={tools.length} label="可用工具" />
-                <StatCell value={providers.length} label="模型提供商" />
-                <StatCell value={mcpServers.length + (discoveredMcp?.length ?? 0)} label="MCP 服务器" />
-                <StatCell value={memory?.total ?? 0} label="记忆条数" />
+            {data ? <span className="nd-meta">{tools.length} 个工具 · {providers.length} 个提供商 · {mcpServers.length} 个 MCP</span> : null}
+            <Button variant="ghost" size="sm" disabled={loading} onClick={() => void load()}>
+              {loading ? <Loader2 className="size-3.5 animate-spin" /> : <RefreshCw className="size-3.5" />}
+              刷新
+            </Button>
+          </>
+        }
+      />
+
+      {loading ? (
+        <div className="flex items-center gap-2 rounded-lg border border-[var(--nd-rule)] bg-[var(--nd-paper)] px-4 py-6 font-mono text-micro text-muted-foreground">
+          <Loader2 className="size-3.5 animate-spin" />
+          <span>正在读取能力清单…</span>
+        </div>
+      ) : error ? (
+        <div className="rounded-lg border border-[var(--nd-rule)] bg-[var(--nd-paper)] px-5 py-6">
+          <p className="text-ui text-destructive">加载失败：{error}</p>
+          <Button variant="ghost" size="sm" className="mt-3" onClick={() => void load()}>重试</Button>
+        </div>
+      ) : (
+        <>
+          <div className="cap-stat-strip">
+            <CapStat value={Number(system.session_count) || 0} label="活跃会话" />
+            <CapStat value={tools.length} label="可用工具" />
+            <CapStat value={providers.length} label="模型提供商" />
+            <CapStat value={mcpServers.length + (discoveredMcp?.length ?? 0)} label="MCP 服务器" />
+            <CapStat value={memory?.total ?? 0} label="记忆条数" className="cap-stat--wide" />
+          </div>
+
+          {(env.cwd || env.platform) && (
+            <p className="mt-3 truncate font-mono text-micro text-muted-foreground" title={`${env.cwd ?? ''} · ${env.platform ?? ''}`}>
+              {env.cwd ? `工作目录 ${env.cwd}` : ''}{env.cwd && env.platform ? ' · ' : ''}{env.platform ? `平台 ${env.platform}` : ''}
+            </p>
+          )}
+
+          <PageSection
+            title={`工具能力${normalizedQuery ? ` · 匹配 ${filteredToolCount}` : ''}`}
+            description="按职责分组，而不是把工具名平铺成一张长名单。悬停工具名可看完整说明；搜索会同时匹配名称、标签和描述。"
+            actions={
+              <label className="relative block">
+                <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
+                <input
+                  value={toolQuery}
+                  onChange={(event) => setToolQuery(event.target.value)}
+                  placeholder="搜索工具…"
+                  aria-label="搜索工具"
+                  className="h-8 w-52 border-y border-[var(--nd-rule-strong)] bg-[var(--nd-paper)] pl-8 pr-2 font-mono text-caption text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-brand"
+                />
+              </label>
+            }
+          >
+            {categoryEntries.length === 0 ? (
+              <div className="rounded-lg border border-[var(--nd-rule)] bg-[var(--nd-paper)] px-5 py-8 text-body text-muted-foreground">
+                没有匹配「{toolQuery.trim()}」的工具。换一个关键词，或清空搜索。
               </div>
-              {env.cwd && (
-                <div className="mt-2 grid grid-cols-1 gap-x-6 sm:grid-cols-2">
-                  <div className="flex gap-2 border-b border-[var(--nd-rule)] py-1.5 font-mono text-micro">
-                    <span className="min-w-20 text-muted-foreground">会话工作目录</span>
-                    <span className="break-all text-foreground">{env.cwd}</span>
-                  </div>
-                  <div className="flex gap-2 border-b border-[var(--nd-rule)] py-1.5 font-mono text-micro">
-                    <span className="min-w-20 text-muted-foreground">平台</span>
-                    <span className="break-all text-foreground">{env.platform}</span>
-                  </div>
-                </div>
-              )}
-            </Section>
-
-            <Section title="运行时配置">
-              {Object.keys(settings).length === 0 ? (
-                <p className="font-mono text-micro text-muted-foreground">暂无可用的配置项</p>
-              ) : (
-                <div className="grid max-h-90 grid-cols-1 gap-x-6 overflow-y-auto border-t border-[var(--nd-rule)] scrollbar-thin sm:grid-cols-2">
-                  {Object.entries(settings).map(([key, value]) => (
-                    <div key={key} className="flex items-center justify-between gap-2 border-b border-[var(--nd-rule)] py-1.5 font-mono text-micro">
-                      <span className="max-w-[55%] truncate text-muted-foreground">{key}</span>
-                      <span className="max-w-[40%] truncate text-foreground">{formatValue(value)}</span>
+            ) : (
+              <div className={`cap-tool-grid${categoryEntries.length <= 2 ? ' is-sparse' : ''}`}>
+                {categoryEntries.map(([cat, catTools]) => (
+                  <section key={cat} className="cap-tool-card">
+                    <div className="cap-tool-head">
+                      <h3 className="cap-tool-name">{categoryLabels[cat] ?? cat}</h3>
+                      <span className="cap-tool-count">{catTools.length} 个</span>
                     </div>
-                  ))}
-                </div>
-              )}
-            </Section>
-
-            {Object.keys(toolCategories).length > 0 && (
-              <Section title={`工具清单 (${tools.length})`}>
-                {Object.entries(toolCategories).map(([cat, catTools]) => (
-                  <div key={cat} className="mb-3">
-                    <h4 className="mb-1.5 font-mono text-micro text-muted-foreground">{categoryLabels[cat] ?? cat} ({catTools.length})</h4>
-                    <div className="flex max-h-60 flex-wrap gap-x-5 gap-y-1 overflow-y-auto border-t border-[var(--nd-rule)] pt-2 scrollbar-thin">
-                      {catTools.map((t) => (
-                        <span key={t.name} title={t.description} className="inline-flex items-center font-mono text-micro text-foreground">
-                          {t.label ?? t.name}
+                    <div className="cap-tool-chips">
+                      {catTools.map((tool) => (
+                        <span key={tool.name} className="cap-tool-chip" title={tool.description}>
+                          {tool.label ?? tool.name}
                         </span>
                       ))}
                     </div>
-                  </div>
+                  </section>
                 ))}
-              </Section>
+              </div>
             )}
+          </PageSection>
 
-            {extensionsEnabled && (
-              <Section title="内置扩展" desc="随 Maxma 启用的 Pi 扩展，用于安全控制与运行观测。">
-                <div className="flex flex-wrap gap-x-5 gap-y-1 border-t border-[var(--nd-rule)] pt-2">
-                  {bundledExtensions.map((name) => (
-                    <span key={name} className="font-mono text-micro text-foreground">
-                      {extensionLabels[name] ?? name}
-                    </span>
-                  ))}
-                </div>
-              </Section>
-            )}
-
-            {providers.length > 0 && (
-              <Section title={`模型提供商 (${providers.length})`}>
-                <div className="flex max-h-80 flex-col overflow-y-auto border-t border-[var(--nd-rule)] scrollbar-thin">
-                  {providers.map((p) => (
-                    <div key={p.id} className="flex flex-wrap items-baseline gap-x-3 gap-y-1 border-b border-[var(--nd-rule)] py-2 text-ui">
-                      <span className="flex-1 font-medium text-foreground">{p.name ?? p.id}</span>
-                      <span className="font-mono text-micro text-muted-foreground">{p.model}</span>
-                      <span className="font-mono text-micro text-muted-foreground">{p.provider}</span>
-                      <span className={'font-mono text-micro ' + (p.enabled ? 'text-primary' : 'text-muted-foreground')}>
-                        {p.enabled ? '启用' : '禁用'}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </Section>
-            )}
-
-            {(mcpServers.length > 0 || (discoveredMcp?.length ?? 0) > 0) && (
-              <Section title="MCP 服务器">
-                {mcpServers.length > 0 && (
-                  <>
-                    <h4 className="mb-1.5 font-mono text-micro text-muted-foreground">已配置</h4>
-                    <div className="flex max-h-72 flex-col overflow-y-auto border-t border-[var(--nd-rule)] scrollbar-thin">
-                      {mcpServers.map((s, idx) => (
-                        <div key={s.server_id ?? idx} className="flex items-baseline gap-3 border-b border-[var(--nd-rule)] py-2 text-ui">
-                          <span className="flex-1 truncate font-medium text-foreground">{s.name ?? s.server_id}</span>
-                          <span className="font-mono text-micro text-muted-foreground">{s.transport ?? 'stdio'}</span>
-                          <span className={'font-mono text-micro ' + (s.enabled !== false ? 'text-primary' : 'text-muted-foreground')}>
-                            {s.enabled !== false ? '启用' : '禁用'}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  </>
-                )}
-                {discoveredMcp && discoveredMcp.length > 0 && (
-                  <>
-                    <h4 className="mb-1.5 mt-4 font-mono text-micro text-muted-foreground">自动发现</h4>
-                    <div className="flex max-h-72 flex-col overflow-y-auto border-t border-[var(--nd-rule)] scrollbar-thin">
-                      {discoveredMcp.map((s, idx) => (
-                        <div key={s.name ?? idx} className="flex items-baseline gap-3 border-b border-[var(--nd-rule)] py-2 text-ui">
-                          <span className="flex-1 truncate font-medium text-foreground">{s.name}</span>
-                          <span className="font-mono text-micro text-muted-foreground">{s.transport}</span>
-                          <span className="font-mono text-micro text-muted-foreground">{s.status}</span>
-                        </div>
-                      ))}
-                    </div>
-                  </>
-                )}
-              </Section>
-            )}
-
-            {configSources && (
-              <Section
-                title={`配置来源 (${configSources.active_count}/${configSources.total_count} 活跃)`}
-                desc="只列出代码里真的有读取方的位置。「存在」指文件/目录在磁盘上，「读取方」是消费它的模块。"
+          {(providers.length > 0 || extensionsEnabled || mcpServers.length > 0 || (discoveredMcp?.length ?? 0) > 0) && (
+            <PageSection title="接入与扩展" description="模型渠道、MCP 服务器和随包扩展；这些是“能连到哪里、被什么守着”的清单。">
+              <Disclosure
+                title="连接清单"
+                summary={`${providers.length} 个提供商 · ${mcpServers.length + (discoveredMcp?.length ?? 0)} 个 MCP${extensionsEnabled ? ` · ${bundledExtensions.length} 个扩展` : ''}`}
               >
-                <div className="flex max-h-96 flex-col overflow-y-auto border-t border-[var(--nd-rule)] scrollbar-thin">
-                  {configSources.sources.map((s) => (
-                    <div key={s.name} className={'flex items-baseline gap-3 border-b border-[var(--nd-rule)] py-2 text-meta ' + (s.exists ? '' : 'opacity-45')}>
-                      <span className="min-w-6 shrink-0 font-mono text-micro text-muted-foreground">#{s.priority}</span>
-                      <div className="min-w-0 flex-1 overflow-hidden">
-                        <span className="block truncate text-ui font-medium text-foreground">{s.name}</span>
-                        <span className="block truncate text-meta text-muted-foreground">{s.description}</span>
-                        {/* 路径是本页的核心信息：用户要靠它找到/修改文件。
-                            不显示路径的话，"存在/未发现"只是一个无法核实的断言。 */}
-                        <span className="block truncate font-mono text-micro text-muted-foreground/80" title={s.path}>{s.path}</span>
-                        {s.reader ? (
-                          <span className="block truncate font-mono text-micro text-muted-foreground/60">读取方：{s.reader}</span>
-                        ) : null}
-                      </div>
-                      <span className="shrink-0 font-mono text-micro text-muted-foreground">{s.scope}</span>
-                      <span className={'shrink-0 font-mono text-micro ' + (s.exists ? 'text-primary' : 'text-muted-foreground')}>
-                        {s.exists ? '存在' : '未发现'}
-                      </span>
+                <div className="grid gap-3 lg:grid-cols-2">
+                {providers.length > 0 && (
+                  <div className="rounded-lg border border-[var(--nd-rule)] bg-[var(--nd-paper)] px-4 py-3">
+                    <div className="mb-1 flex items-baseline justify-between gap-3">
+                      <h3 className="font-heading text-section font-medium text-foreground">模型提供商</h3>
+                      <span className="font-mono text-micro text-muted-foreground">{providers.length} 个</span>
                     </div>
-                  ))}
+                    {providers.map((p) => (
+                      <CompactRow
+                        key={p.id}
+                        name={p.name ?? p.id}
+                        meta={<>{p.model} · {p.provider}</>}
+                        status={
+                          <span className={'shrink-0 font-mono text-micro ' + (p.enabled ? 'text-primary' : 'text-muted-foreground')}>
+                            {p.enabled ? '启用' : '禁用'}
+                          </span>
+                        }
+                      />
+                    ))}
+                  </div>
+                )}
+
+                {extensionsEnabled && (
+                  <div className="rounded-lg border border-[var(--nd-rule)] bg-[var(--nd-paper)] px-4 py-3">
+                    <div className="mb-1 flex items-baseline justify-between gap-3">
+                      <h3 className="font-heading text-section font-medium text-foreground">内置扩展</h3>
+                      <span className="font-mono text-micro text-muted-foreground">已启用</span>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5 pt-2">
+                      {bundledExtensions.map((name) => (
+                        <span key={name} className="cap-tool-chip">{extensionLabels[name] ?? name}</span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {(mcpServers.length > 0 || (discoveredMcp?.length ?? 0) > 0) && (
+                <div className="mt-3">
+                  <Disclosure title="MCP 服务器" summary={`${mcpServers.length} 个已配置 · ${discoveredMcp?.length ?? 0} 个自动发现`}>
+                    {mcpServers.length > 0 && (
+                      <>
+                        <h4 className="mb-1 font-mono text-micro text-muted-foreground">已配置</h4>
+                        {mcpServers.map((s, idx) => (
+                          <CompactRow
+                            key={s.server_id ?? idx}
+                            name={s.name ?? s.server_id}
+                            meta={s.transport ?? 'stdio'}
+                            status={<span className={'shrink-0 font-mono text-micro ' + (s.enabled !== false ? 'text-primary' : 'text-muted-foreground')}>{s.enabled !== false ? '启用' : '禁用'}</span>}
+                          />
+                        ))}
+                      </>
+                    )}
+                    {discoveredMcp && discoveredMcp.length > 0 && (
+                      <>
+                        <h4 className="mb-1 mt-4 font-mono text-micro text-muted-foreground">自动发现</h4>
+                        {discoveredMcp.map((s, idx) => (
+                          <CompactRow key={s.name ?? idx} name={s.name} meta={s.transport} status={<span className="shrink-0 font-mono text-micro text-muted-foreground">{s.status}</span>} />
+                        ))}
+                      </>
+                    )}
+                  </Disclosure>
                 </div>
-                {configSources.conflicts && configSources.conflicts.length > 0 ? (
-                  <div className="mt-4">
-                    <h4 className="mb-1.5 font-mono text-micro text-muted-foreground">配置覆盖与叠加</h4>
-                    {configSources.conflicts.map((c) => (
-                      <div key={c.scope} className="border-l-2 border-[var(--nd-rule-strong)] py-1.5 pl-3">
-                        <div className="font-mono text-micro text-foreground">
-                          {c.severity === 'warning' ? '注意 · ' : ''}{c.scope}
-                        </div>
-                        <div className="mt-1 break-words text-ui text-muted-foreground">{c.sources.join(' ↔ ')}</div>
-                        <div className="mt-1 text-meta text-muted-foreground">{c.note}</div>
+              )}
+              </Disclosure>
+            </PageSection>
+          )}
+
+          <PageSection title="运行配置" description="排查环境、路径或配置来源时再展开。这里的内容不会影响日常使用。">
+            <div className="flex flex-col gap-2.5">
+              <Disclosure title="运行时设置" summary={`${Object.keys(settings).length} 个配置项`}>
+                {Object.keys(settings).length === 0 ? (
+                  <p className="font-mono text-micro text-muted-foreground">暂无可用的配置项</p>
+                ) : (
+                  <div className="grid grid-cols-1 gap-x-8 border-t border-[var(--nd-rule)] sm:grid-cols-2">
+                    {Object.entries(settings).map(([key, value]) => (
+                      <div key={key} className="flex items-center justify-between gap-3 border-b border-[var(--nd-rule)] py-2 font-mono text-caption">
+                        <span className="max-w-[55%] truncate text-muted-foreground" title={key}>{key}</span>
+                        <span className="max-w-[42%] truncate text-foreground" title={formatValue(value)}>{formatValue(value)}</span>
                       </div>
                     ))}
                   </div>
-                ) : null}
-              </Section>
-            )}
-          </>
-        )}
-      </div>
-    </div>
+                )}
+              </Disclosure>
+
+              {configSources && (
+                <Disclosure title="配置来源" summary={`${configSources.active_count}/${configSources.total_count} 活跃 · 只列真的有读取方的位置`}>
+                  <p className="mb-3 max-w-[72ch] font-mono text-micro leading-relaxed text-muted-foreground">「存在」指文件或目录在磁盘上；「读取方」是消费它的模块。</p>
+                  {configSources.sources.map((s) => (
+                    <div key={s.name} className={'flex items-baseline gap-3 border-b border-[var(--nd-rule)] py-2.5 text-meta ' + (s.exists ? '' : 'opacity-45')}>
+                      <span className="min-w-6 shrink-0 font-mono text-micro text-muted-foreground">#{s.priority}</span>
+                      <div className="min-w-0 flex-1">
+                        <span className="block truncate text-ui font-medium text-foreground">{s.name}</span>
+                        <span className="mt-0.5 block truncate text-meta text-muted-foreground">{s.description}</span>
+                        <span className="mt-0.5 block truncate font-mono text-micro text-muted-foreground/80" title={s.path}>{s.path}</span>
+                        {s.reader ? <span className="block truncate font-mono text-micro text-muted-foreground/60">读取方：{s.reader}</span> : null}
+                      </div>
+                      <span className="shrink-0 font-mono text-micro text-muted-foreground">{s.scope}</span>
+                      <span className={'shrink-0 font-mono text-micro ' + (s.exists ? 'text-primary' : 'text-muted-foreground')}>{s.exists ? '存在' : '未发现'}</span>
+                    </div>
+                  ))}
+                  {configSources.conflicts && configSources.conflicts.length > 0 ? (
+                    <div className="mt-4">
+                      <h4 className="mb-1 font-mono text-micro text-muted-foreground">配置覆盖与叠加</h4>
+                      {configSources.conflicts.map((c) => (
+                        <div key={c.scope} className="border-l-2 border-[var(--nd-rule-strong)] py-1.5 pl-3">
+                          <div className="font-mono text-micro text-foreground">
+                            {c.severity === 'warning' ? '注意 · ' : ''}{c.scope}
+                          </div>
+                          <div className="mt-1 break-words text-ui text-muted-foreground">{c.sources.join(' ↔ ')}</div>
+                          <div className="mt-1 text-meta text-muted-foreground">{c.note}</div>
+                        </div>
+                      ))}
+                    </div>
+                  ) : null}
+                </Disclosure>
+              )}
+            </div>
+          </PageSection>
+        </>
+      )}
+    </PageFrame>
   )
 }

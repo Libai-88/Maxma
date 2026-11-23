@@ -109,35 +109,40 @@ export function ArtifactsList({ artifacts, onDownload, onPreview, onExport, onDe
   )
 }
 
-export function FileBackupsSection({ backups, busy, onRestore }: {
+export function FileBackupsSection({ backups, busy, onRestore, hideTitle = false }: {
   backups: CoworkFileBackup[]
   busy: boolean
   onRestore: (backup: CoworkFileBackup) => void
+  hideTitle?: boolean
 }) {
   if (backups.length === 0) return null
+  const list = (
+    <ul className="divide-y divide-border">
+      {backups.slice(0, 12).map((backup) => (
+        <li key={backup.id} className="flex items-start gap-3 px-4 py-3">
+          <HardDrive className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-sm text-foreground" title={backup.original_path}>{baseName(backup.original_path)}</p>
+            <p className="mt-0.5 break-all font-mono text-caption text-muted-foreground">{backup.original_path}</p>
+            <p className="mt-1 text-caption text-muted-foreground">
+              {backup.reason === 'pre_restore' ? '恢复前自动备份' : '导出前备份'}
+              <span className="mx-1.5" aria-hidden>·</span>
+              {new Date(backup.created_at).toLocaleString('zh-CN')}
+              {backup.restored_at && <><span className="mx-1.5" aria-hidden>·</span>已恢复</>}
+            </p>
+          </div>
+          <Button size="sm" variant="outline" disabled={busy} onClick={() => onRestore(backup)}>
+            <RotateCcw className="size-3.5" aria-hidden />
+            恢复
+          </Button>
+        </li>
+      ))}
+    </ul>
+  )
+  if (hideTitle) return list
   return (
     <SectionCard title="写入备份与恢复" extra={<span className="text-caption text-muted-foreground">{backups.length} 份</span>}>
-      <ul className="divide-y divide-border">
-        {backups.slice(0, 12).map((backup) => (
-          <li key={backup.id} className="flex items-start gap-3 px-4 py-3">
-            <HardDrive className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-sm text-foreground" title={backup.original_path}>{baseName(backup.original_path)}</p>
-              <p className="mt-0.5 break-all font-mono text-caption text-muted-foreground">{backup.original_path}</p>
-              <p className="mt-1 text-caption text-muted-foreground">
-                {backup.reason === 'pre_restore' ? '恢复前自动备份' : '导出前备份'}
-                <span className="mx-1.5" aria-hidden>·</span>
-                {new Date(backup.created_at).toLocaleString('zh-CN')}
-                {backup.restored_at && <><span className="mx-1.5" aria-hidden>·</span>已恢复</>}
-              </p>
-            </div>
-            <Button size="sm" variant="outline" disabled={busy} onClick={() => onRestore(backup)}>
-              <RotateCcw className="size-3.5" aria-hidden />
-              恢复
-            </Button>
-          </li>
-        ))}
-      </ul>
+      {list}
     </SectionCard>
   )
 }

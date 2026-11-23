@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { api } from '@/api'
 import { Button } from '@/components/ui/button'
-import { cn } from '@/lib/utils'
+import { Input } from '@/components/ui/input'
+import { Disclosure, PageFrame, PageHeader, PageSection } from '@/components/layout/PageFrame'
 
 interface EvolutionStats {
   total: number
@@ -141,155 +142,134 @@ export default function EvolutionView() {
   useEffect(() => { void load() }, [])
 
   return (
-    <div className="flex-1 overflow-y-auto scrollbar-thin text-foreground">
-      <div className="mx-auto flex w-full max-w-4xl flex-col gap-5 px-6 py-6">
-        <header className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--nd-rule-strong)] pb-4">
-          <div>
-            <span className="nd-eyebrow">preferences / learned</span>
-            <h1 className="nd-title">行为偏好</h1>
-            <p className="nd-prose mt-1 max-w-[64ch]">
-              把你说过的明确长期要求存成可验证、可暂停的规则；只有命中关键词时才注入到当次请求，不额外调用模型。
-            </p>
+    <PageFrame>
+      <PageHeader
+        eyebrow="preferences / learned"
+        title="行为偏好"
+        description="把你明确说出的长期要求，做成可验证、可暂停、只在命中关键词时注入的规则。普通对话不会被拿来猜性格。"
+        actions={<Button variant="ghost" size="sm" onClick={() => void load()} disabled={loading}>{loading ? '读取中…' : '刷新'}</Button>}
+      />
+
+      <div className="metric-overview">
+        {[
+          { label: '生效规则', value: stats.active },
+          { label: '规则总数', value: stats.total },
+          { label: '平均置信度', value: `${Math.round(stats.avg_confidence * 100)}%` },
+          { label: '已暂停', value: stats.paused },
+        ].map((s) => (
+          <div key={s.label} className="metric-kpi">
+            <div className="metric-kpi-label">{s.label}</div>
+            <div className="metric-kpi-value">{s.value}</div>
           </div>
-          <Button variant="ghost" size="sm" onClick={() => void load()} disabled={loading}>{loading ? '读取中…' : '刷新'}</Button>
-        </header>
+        ))}
+      </div>
 
-        <section className="grid grid-cols-2 divide-x divide-[var(--nd-rule)] border-y border-[var(--nd-rule)] sm:grid-cols-4">
-          {[
-            { label: '生效规则', value: stats.active },
-            { label: '规则总数', value: stats.total },
-            { label: '平均置信度', value: `${Math.round(stats.avg_confidence * 100)}%` },
-            { label: '已暂停', value: stats.paused },
-          ].map((s) => (
-            <div key={s.label} className="bg-[var(--nd-paper)] px-3 py-2">
-              <div className="font-mono text-title font-medium tabular-nums text-foreground">{s.value}</div>
-              <div className="mt-0.5 font-mono text-micro text-muted-foreground">{s.label}</div>
-            </div>
-          ))}
-        </section>
+      <PageSection
+        title="预览会带进什么"
+        description="先输入一句话，查看会命中哪些偏好、最终追加到消息末尾的内容。预览不会修改任何记录。"
+      >
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <Input
+            value={previewQuery}
+            onChange={(e) => setPreviewQuery(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Enter') void runPreview() }}
+            placeholder="例如：帮我写一个 Python 脚本"
+          />
+          <Button size="sm" className="sm:shrink-0" onClick={() => void runPreview()} disabled={!previewQuery.trim() || previewing}>
+            {previewing ? '预览中…' : '预览注入'}
+          </Button>
+        </div>
+        {preview && (
+          <div className="mt-3">
+            {preview.matches.length === 0 ? (
+              <p className="evolution-empty">这句话不会命中任何偏好，注入内容为空。</p>
+            ) : (
+              <div className="evolution-preview">
+                <div className="flex flex-wrap gap-2">
+                  {preview.matches.map((m) => (
+                    <span key={m.id} className="cap-tool-chip">
+                      {m.matched_keywords.slice(0, 2).join(' / ') || m.scope} · score {m.score}
+                    </span>
+                  ))}
+                </div>
+                <pre>{preview.injection}</pre>
+              </div>
+            )}
+          </div>
+        )}
+      </PageSection>
 
-        <section className="border-t border-[var(--nd-rule-strong)] pt-3">
-          <h2 className="nd-section-title">它具体怎么工作</h2>
-          <ul className="mt-1 list-disc space-y-1.5 pl-5 text-meta leading-relaxed text-muted-foreground">
-            <li>只从<strong className="text-foreground">你明确说出的</strong>四种句式里提炼，普通对话不会被拿来猜性格：
-              <ul className="mt-1 list-[circle] space-y-0.5 pl-4">
-                {TRIGGER_PATTERNS.map((p) => <li key={p}><code className="font-mono text-micro text-foreground">{p}</code></li>)}
-              </ul>
-            </li>
-            <li>每条规则由「一句话 + 作用域 + 自动切词得到的关键词」组成；命中判断是<strong className="text-foreground">字符串包含</strong>，不是模型判断。</li>
-            <li>只有 <code className="font-mono text-micro text-foreground">active</code> 且关键词命中的规则才会进入上下文，一次最多 3 条、总长不超过 900 字符。</li>
-            <li>「有效 / 降低权重」直接改这条规则的置信度；置信度低于 0.25 会自动暂停。全程不产生额外模型调用。</li>
+      <PageSection
+        title="加一条长期偏好"
+        description="与自动提炼使用同一套句式：写清楚动作与边界，避免「尽量好一点」这种无法验证的描述。"
+      >
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <Input
+            value={learnText}
+            onChange={(e) => setLearnText(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Enter') void learn() }}
+            maxLength={4000}
+            placeholder="例如：以后回答代码时先给出最小可运行示例"
+          />
+          <Input
+            value={scope}
+            onChange={(e) => setScope(e.target.value)}
+            maxLength={80}
+            placeholder="作用域：global / 编程"
+            className="font-mono sm:w-[190px] sm:shrink-0"
+            aria-label="作用域"
+          />
+          <Button size="sm" className="sm:shrink-0" onClick={() => void learn()} disabled={!learnText.trim() || saving}>{saving ? '保存中…' : '记录'}</Button>
+        </div>
+        {notice && <p className="mt-3 border-l-2 border-brand py-0.5 pl-3 font-mono text-micro text-foreground">{notice}</p>}
+        <Disclosure title="允许的四种句式与注入边界" summary="明确说出的长期要求才会被提炼；字符串匹配，不额外调用模型" className="mt-4">
+          <ul className="evolution-explainer">
+            {TRIGGER_PATTERNS.map((p) => <li key={p}><code>{p}</code></li>)}
+            <li>每条规则由「一句话 + 作用域 + 关键词」组成；命中判断是字符串包含，不是模型判断。</li>
+            <li>只有 <code>active</code> 且关键词命中的规则进入上下文，一次最多 3 条、总长不超过 900 字符。</li>
+            <li>「有效 / 降低权重」改变置信度；低于 0.25 会自动暂停。全程不产生额外模型调用。</li>
           </ul>
-        </section>
+        </Disclosure>
+      </PageSection>
 
-        <section className="border-t border-[var(--nd-rule-strong)] pt-3">
-          <h2 className="nd-section-title">预览：这句话会带进哪些偏好</h2>
-          <p className="nd-prose max-w-[72ch]">逐字显示会被追加到消息末尾的内容；预览不会修改任何记录。</p>
-          <div className="mt-2 flex items-end gap-2">
-            <input
-              value={previewQuery}
-              onChange={(e) => setPreviewQuery(e.target.value)}
-              onKeyDown={(e) => { if (e.key === 'Enter') void runPreview() }}
-              placeholder="输入一句话，例如：帮我写一个 Python 脚本"
-              className="min-w-[180px] flex-1 border-y border-[var(--nd-rule-strong)] bg-[var(--nd-paper)] px-2 py-1.5 text-ui text-foreground outline-none focus-visible:border-brand"
-            />
-            <Button size="sm" onClick={() => void runPreview()} disabled={!previewQuery.trim() || previewing}>
-              {previewing ? '预览中…' : '预览注入'}
-            </Button>
-          </div>
-          {preview && (
-            <div className="mt-3 flex flex-col gap-2 border-y border-[var(--nd-rule)] py-2">
-              {preview.matches.length === 0 ? (
-                <p className="font-mono text-micro text-muted-foreground">这句话不会命中任何偏好，注入内容为空。</p>
-              ) : (
-                <>
-                  <div className="flex flex-wrap gap-x-4 gap-y-1">
-                    {preview.matches.map((m) => (
-                      <span key={m.id} className="inline-flex items-baseline gap-1.5 font-mono text-micro">
-                        <span className="text-foreground">{m.matched_keywords.slice(0, 2).join(' / ') || m.scope}</span>
-                        <span className="text-muted-foreground">score {m.score}</span>
-                      </span>
-                    ))}
+      <PageSection
+        title="生效中的偏好"
+        description="只有 active 状态参与注入；可随时暂停或降低权重。"
+        actions={<span className="nd-meta">{rules.length} 条生效</span>}
+      >
+        {loading ? (
+          <p className="evolution-empty">正在读取…</p>
+        ) : rules.length === 0 ? (
+          <p className="evolution-empty">还没有行为偏好。说一句「以后……」或「请记住……」即可开始。</p>
+        ) : (
+          <div className="memory-list">
+            {rules.map((rule) => (
+              <article key={rule.id} className="memory-card">
+                <div className="memory-card-head">
+                  <div className="memory-card-tags">
+                    <span className="cap-tool-chip">{rule.scope}</span>
+                    <span className="cap-tool-chip">置信度 {Math.round(rule.confidence * 100)}%</span>
+                    <span className="cap-tool-chip">证据 {rule.evidence_count}</span>
                   </div>
-                  <pre className="max-h-40 overflow-auto border-t border-[var(--nd-rule)] bg-[var(--nd-paper-sunken)] px-2 py-2 font-mono text-micro leading-relaxed whitespace-pre-wrap text-muted-foreground">{preview.injection}</pre>
-                </>
-              )}
-            </div>
-          )}
-        </section>
-
-        <section className="border-t border-[var(--nd-rule-strong)] pt-3">
-          <h2 className="nd-section-title">添加一条长期偏好</h2>
-          <p className="nd-prose max-w-[72ch]">与自动提炼用同一套句式；写清楚动作与边界，避免含糊。</p>
-          <div className="mt-2 flex flex-wrap items-end gap-2">
-            <input
-              value={learnText}
-              onChange={(e) => setLearnText(e.target.value)}
-              onKeyDown={(e) => { if (e.key === 'Enter') void learn() }}
-              maxLength={4000}
-              placeholder="例如：以后回答代码时先给出最小可运行示例"
-              className="min-w-[180px] flex-1 border-y border-[var(--nd-rule-strong)] bg-[var(--nd-paper)] px-2 py-1.5 text-ui text-foreground outline-none focus-visible:border-brand"
-            />
-            <input
-              value={scope}
-              onChange={(e) => setScope(e.target.value)}
-              maxLength={80}
-              placeholder="作用域：global / 编程"
-              className="w-[170px] border-y border-[var(--nd-rule-strong)] bg-[var(--nd-paper)] px-2 py-1.5 font-mono text-micro text-foreground outline-none focus-visible:border-brand"
-            />
-            <Button size="sm" onClick={() => void learn()} disabled={!learnText.trim() || saving}>{saving ? '保存中…' : '记录'}</Button>
-          </div>
-          {notice && <p className="mt-2.5 border-l-2 border-brand py-0.5 pl-3 font-mono text-micro text-foreground">{notice}</p>}
-        </section>
-
-        <section className="border-t border-[var(--nd-rule-strong)] pt-3">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <h2 className="nd-section-title">生效中的偏好</h2>
-              <p className="nd-prose max-w-[72ch]">只有 active 状态会参与注入；可随时暂停或降低权重。</p>
-            </div>
-          </div>
-          {loading ? (
-            <p className="py-6 font-mono text-micro text-muted-foreground">正在读取…</p>
-          ) : rules.length === 0 ? (
-            <p className="border-y border-[var(--nd-rule)] py-6 font-mono text-micro text-muted-foreground">还没有行为偏好。说一句「以后……」或「请记住……」即可开始。</p>
-          ) : (
-            <div className="mt-1 flex flex-col border-t border-[var(--nd-rule)]">
-              {rules.map((rule) => (
-                <article key={rule.id} className="border-b border-[var(--nd-rule)] py-3">
-                  <div className="flex items-start gap-2.5">
-                    <span className={cn('mt-1.5 size-1.5 shrink-0', rule.status === 'active' ? 'bg-primary' : 'bg-muted-foreground')} />
-                    <p className="min-w-0 break-words text-ui text-foreground">{rule.rule_text}</p>
-                  </div>
-                  <div className="mt-1.5 flex flex-wrap items-baseline gap-x-4 gap-y-1 pl-4 font-mono text-micro text-muted-foreground">
-                    <span className="text-foreground">{rule.scope}</span>
-                    <span>置信度 {Math.round(rule.confidence * 100)}%</span>
-                    <span>证据 {rule.evidence_count}（+{rule.positive_count} / −{rule.negative_count}）</span>
-                    <span>最近使用 {fmtTime(rule.last_used_at)}</span>
-                  </div>
-                  {rule.keywords.length > 0 && (
-                    <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-0.5 pl-4">
-                      {rule.keywords.slice(0, 6).map((k) => (
-                        <span key={k} className="font-mono text-micro text-muted-foreground">{k}</span>
-                      ))}
-                      {rule.keywords.length > 6 && <span className="font-mono text-micro text-muted-foreground">+{rule.keywords.length - 6}</span>}
-                    </div>
-                  )}
-                  <div className="mt-1.5 flex flex-wrap justify-end gap-1">
+                  <div className="memory-actions">
                     <Button variant="ghost" size="xs" onClick={() => void feedback(rule.id, 'positive')}>有效</Button>
                     <Button variant="ghost" size="xs" onClick={() => void feedback(rule.id, 'negative')}>降低权重</Button>
                     <Button variant="ghost" size="xs" className="text-destructive" onClick={() => void pause(rule.id)}>暂停</Button>
                   </div>
-                </article>
-              ))}
-            </div>
-          )}
-        </section>
+                </div>
+                <p className="memory-content">{rule.rule_text}</p>
+                <div className="memory-meta">
+                  <span>证据 {rule.evidence_count}（+{rule.positive_count} / −{rule.negative_count}）</span>
+                  <span>最近使用 {fmtTime(rule.last_used_at)}</span>
+                  {rule.keywords.length > 0 ? <span>关键词 {rule.keywords.slice(0, 6).join(' / ')}{rule.keywords.length > 6 ? ` +${rule.keywords.length - 6}` : ''}</span> : null}
+                </div>
+              </article>
+            ))}
+          </div>
+        )}
+      </PageSection>
 
-        <p className="border-t border-[var(--nd-rule)] pt-3 text-meta leading-relaxed text-muted-foreground">
-          边界：行为偏好只影响提示词，不改变工具权限、审批门与拒止锚的拦截结果；它也不会在后台自己“成长”——没有你的明确句子，规则数量不会增加。
-        </p>
-      </div>
-    </div>
+      <p className="page-footnote">边界：行为偏好只影响提示词，不改变工具权限、审批门与拒止锚的拦截结果；没有你的明确句子，规则数量不会增加。</p>
+    </PageFrame>
   )
 }
