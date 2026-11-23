@@ -3,7 +3,7 @@
   "suite": "cowork-baseline-v2.7.0",
   "baseline_commit": "9aee7a4a",
   "baseline_version": "2.7.0",
-  "notes": "M0 只建立基准套件骨架。v2.7.0 没有任务对象/交付物层，这三条任务在基线里无法作为 Cowork 任务执行；结果见 results-v2.7.0.json。",
+  "notes": "M0 只建立基准套件骨架。v2.7.0 没有任务对象/交付物层，这三条任务在基线里无法作为 Cowork 任务执行；结果由 record 模式生成。",
   "tasks": [
     {
       "id": "student-report",

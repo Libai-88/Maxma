@@ -8,7 +8,6 @@
 
 - [README](README.md) — 用户视角的上手
 - [docs/00-当前架构.md](docs/00-当前架构.md) — 架构唯一总览
-- [HANDOFF.md](HANDOFF.md) — 当前状态、闸门、已知缺陷
 - [docs/security-contract.md](docs/security-contract.md) — 安全边界（改动必读）
 
 ## 工作区布局
@@ -116,7 +115,6 @@ web/src/main.tsx
 - `dev_docs/typecheck-baseline.json` — 类型债基线（`scripts/check-type-budget.mjs` 消费，只准降）
 - `dev_docs/file-size-baseline.json` — 巨型文件体量基线（`scripts/check-file-size-budget.mjs` 消费，只准降）
 - [dev_docs/adr/0007-dependency-pinning-and-prereleases.md](dev_docs/adr/0007-dependency-pinning-and-prereleases.md) — 依赖口径：`@deepseek-ai/dsh-*` 预发布钉死、`@types/bun` 对齐运行时、未用依赖清零
-- [dev_docs/quality-audit-2026-11-17.md](dev_docs/quality-audit-2026-11-17.md) — 全量开发质量诊断（分维度评分、三条 P0 死检查的复现证据）+ 同日修复执行记录（闸门前后对照）
 
 ## 开发命令
 
@@ -167,8 +165,6 @@ bash scripts/verify-all-gates.sh             # 交付前全部闸门
 `bun-backend/tests/script-encoding.test.ts` 的「界面验证脚本的钩子契约」组会校验
 脚本引用的钩子在 `web/src` 里真实存在——2026-11-11 前端重写后，
 `_ui-chat-driver.cjs` 曾因沿用 Vue 时代的 `.input-area` / `.btn-send` 静默失效两周。
-
-> 当前测试基线、闸门清单、已知缺陷、引擎版本差等**易变状态**一律看 [HANDOFF.md](HANDOFF.md)；本文不复制会过期的数字。
 
 ## 打包
 

@@ -1,3 +1,0 @@
-$ node scripts/check-spacing.mjs
-✓ 间距守卫通过：125 个 TSX，自绘边框/底色容器均有内边距
-SPACING_EXIT=0

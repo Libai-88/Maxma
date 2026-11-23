@@ -1,3 +1,0 @@
-$ node scripts/check-hardcoded-colors.mjs
-✓ No hardcoded colors in 125 TSX files.
-COLORS_EXIT=0

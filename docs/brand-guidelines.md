@@ -107,7 +107,7 @@ House palette 是 **Flexoki**，默认 `flexoki-dark`；Everforest / Kanagawa / 
 - 中性色占正常屏幕面积 ≥90%；品牌青只用于可交互、当前、聚焦，不做装饰。
 - **禁止紫色、蓝紫渐变、环境径向光晕**；禁止硬编码 `#hex` / `oklch()` / `rgb()`，颜色只从语义 token 来。
 - 状态是 **6px 语义圆点 + 12px 文字**：圆点带颜色，文字用 `--foreground`；不铺状态底色，不做多色胶囊。
-- 语义色文字必须可读：11px 与正文阈值 4.5:1，大字号 3:1。当前 16 个主题×路由组合的实测最低值为 4.56:1（`artifacts/ui-refresh/audit/contrast.json`）。
+- 语义色文字必须可读：11px 与正文阈值 4.5:1，大字号 3:1。当前 16 个主题×路由组合的实测最低值为 4.56:1。
 - 五套主题的 `--nd-quiet` 按各自墨/纸亮度单独定标，不用一个百分比硬套五套主题。
 
 ### 2.4 字体
@@ -275,26 +275,18 @@ House palette 是 **Flexoki**，默认 `flexoki-dark`；Everforest / Kanagawa / 
 ### 5.2 验收方式
 
 - 外部 `ai-design-tells` 在真实页面上跑，深/浅两态分别计分；不以静态稿代替。
-- 当前结果：`/`、`/cowork`、`/appearance`、`/help`、`/providers` × 深/浅全部 **score 0.0，fired 0，grade A**。
-- 27 条逐条处置见 `artifacts/ui-refresh/audit/tells-27-disposition.md`。
 - 分数只是下限：不得为了分数加第三种圆角、假 KPI、假悬浮层。修的是设计，不是检测器。
 
 ### 5.3 可执行守卫
 
-| 守卫 | 命令 | 当前 |
-| --- | --- | --- |
-| 硬编码颜色 | `node web/scripts/check-hardcoded-colors.mjs` | 0 |
-| 间距/贴边 | `node web/scripts/check-spacing.mjs` | 126 TSX 通过 |
-| 字号/动效/阴影 | `node web/scripts/check-type-scale.mjs` | 0 存量 |
-| 类型 | `bun run typecheck` | 通过 |
-| 测试 | `bun test` | 115 pass / 0 fail / 1018 expect |
-| 构建 | `bun run build` | 通过（21.76s） |
-| 对比度 | `bun D:\Temp\maxma-contrast.mjs` | 默认 16 组 + 五主题 30 组，0 失败 |
-| Tell | `scripts/audit-maxma-tells.py` | 5 路由 × 深/浅，10/10 score 0.0、fired 0 |
-| 键盘 | `bun D:\Temp\maxma-keyboard.mjs` | 84/84 `:focus-visible` |
-| 200% / reduced media | `bun D:\Temp\maxma-a11y-media.mjs` | 720×450 @2× 无横滚；0 动画；dialog/overlay 无 blur |
-| 性能 | `bun D:\Temp\maxma-perf.mjs` | cold -8.2%、路由 -7.9%、页面级 blur 9→0 |
-| 便携包 | `build-desktop-portable.ps1` + `build/portable-smoke-test.ps1` | 244.1 MB；启动与核心 API PASS |
+| 守卫 | 命令 |
+| --- | --- |
+| 硬编码颜色 | `node web/scripts/check-hardcoded-colors.mjs` |
+| 间距/贴边 | `node web/scripts/check-spacing.mjs` |
+| 字号/动效/阴影 | `node web/scripts/check-type-scale.mjs` |
+| 类型 | `bun run typecheck` |
+| 测试 | `bun test` |
+| 构建 | `bun run build` |
 
 ---
 

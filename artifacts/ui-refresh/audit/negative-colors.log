@@ -1,4 +1,0 @@
-__ui_negative_probe.tsx:3: bg-purple-500
-__ui_negative_probe.tsx:4: #8B5CF6
-
-✗ 2 hardcoded color(s) found — use Solid Glass semantic tokens (docs/brand-guidelines.md).
