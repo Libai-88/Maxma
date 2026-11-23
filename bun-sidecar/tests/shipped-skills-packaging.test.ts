@@ -1,7 +1,7 @@
 /**
  * tests/shipped-skills-packaging.test.ts — 「随包技能根」一致性回归锁。
  *
- * 背景（HANDOFF 遗留问题 #5）：上一代引擎把技能放在 `.omp/skills/`，引擎换代到
+ * 背景（上一代技能目录遗留问题）：上一代引擎把技能放在 `.omp/skills/`，引擎换代到
  * pi 后，`maxmaSkillPaths()` 只加载 `.agents/skills`（工作区 + 用户）与
  * `.maxma/skills`（随包），`.omp/skills` 再没有任何读取方——但两种便携包脚本
  * （build-portable.bat、build-desktop-portable.ps1）仍在拷贝它，`health.ts` 还在

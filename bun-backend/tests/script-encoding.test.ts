@@ -72,10 +72,10 @@ describe("文档现行性契约", () => {
   test("文档内的相对链接不得悬空", () => {
     const offenders: string[] = [];
     const roots = ["docs", "dev_docs"];
-    // 根目录文档（README / PROJECT_INDEX / HANDOFF）同样必须无悬空链接
+    // 根目录文档（README / PROJECT_INDEX / PRODUCT / CLAUDE）同样必须无悬空链接
     const files = [
       ...roots.flatMap((r) => filesWithExt(path.join(REPO, r), ".md")),
-      ...["README.md", "PROJECT_INDEX.md", "HANDOFF.md", "PRODUCT.md", "CLAUDE.md"]
+      ...["README.md", "PROJECT_INDEX.md", "PRODUCT.md", "CLAUDE.md"]
         .map((f) => path.join(REPO, f))
         .filter((f) => fs.existsSync(f)),
     ];
@@ -132,7 +132,7 @@ describe("界面验证脚本的钩子契约", () => {
   /**
    * 事故形状：`scripts/_ui-chat-driver.cjs` 用 `.input-area` / `.btn-send` 找元素，
    * 那是 Vue 时代的类名。2026-11-11 前端重写为 React + shadcn 后这些类全没了，
-   * 脚本永远停在「输入框始终没出现」——而它被 HANDOFF 当作**现役**的真实验证手段。
+   * 脚本永远停在「输入框始终没出现」——而它被当作**现役**的真实验证手段。
    * 失效近两周无人察觉，因为没有任何闸门/CI 调用它，也没有任何测试断言它引用的钩子存在。
    *
    * 本锁只查一件事：驱动脚本里写死的选择器，必须在 web/src 里真的能找到。

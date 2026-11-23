@@ -166,7 +166,7 @@ VISUAL_THEME=flexoki-light bun scripts/verify-ui-visual.mjs # 亮色抽查（完
 - 侧栏当前项与选中卡片都落在 `.glass-chosen`，浅色下靠亮度差 + 勾号区分，可辨。
 
 **"浅色 muted 偏淡"这个判断是错的，已用测量推翻。** 当轮目检时我把
-`--muted-foreground: oklch(0.47 0 0)` 判成"对比度临界"，写进了本文件与 HANDOFF；
+`--muted-foreground: oklch(0.47 0 0)` 判成"对比度临界"，写进了本文件；
 `scripts/check-contrast.mjs` 实测是 **5.47:1**（背景 0.925），早已过 WCAG AA 的 4.5:1。
 目测在浅色上尤其不可靠——低了看不出来，高了也看不出来。
 
