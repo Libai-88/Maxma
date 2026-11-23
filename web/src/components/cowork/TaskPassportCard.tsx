@@ -40,12 +40,14 @@ function downloadText(content: string, filename: string, type: string): void {
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
-function PassportStat({ label, value, detail, wrap = false }: { label: string; value: string; detail?: string; wrap?: boolean }) {
+function PassportRow({ label, value, detail, wrap = false }: { label: string; value: string; detail?: string; wrap?: boolean }) {
   return (
-    <div className="min-w-0 rounded-md border border-border bg-panel/40 px-3 py-2">
-      <dt className="text-caption text-muted-foreground">{label}</dt>
-      <dd className={`mt-0.5 font-mono text-xs text-foreground ${wrap ? 'break-words' : 'truncate'}`} title={value}>{value}</dd>
-      {detail && <dd className="mt-0.5 break-words text-caption text-muted-foreground" title={detail}>{detail}</dd>}
+    <div className="grid grid-cols-[92px_minmax(0,1fr)] gap-4 border-b border-[var(--nd-rule)] py-2.5 last:border-b-0">
+      <dt className="nd-eyebrow">{label}</dt>
+      <dd className="min-w-0">
+        <span className={`block font-mono text-micro text-foreground ${wrap ? 'break-words' : 'truncate'}`} title={value}>{value}</span>
+        {detail && <span className="mt-0.5 block break-words font-mono text-micro text-muted-foreground" title={detail}>{detail}</span>}
+      </dd>
     </div>
   )
 }
@@ -119,8 +121,8 @@ export function TaskPassportCard({
 
   if (loading) {
     return (
-      <section className="flex items-center gap-3 rounded-lg border border-border bg-card p-4 text-sm text-muted-foreground" aria-label="Maxma 任务护照">
-        <Loader2 className="size-4 animate-spin" aria-hidden />
+      <section className="flex items-center gap-3 border-y border-[var(--nd-rule)] py-3 font-mono text-micro text-muted-foreground" aria-label="Maxma 任务护照">
+        <Loader2 className="size-3.5 animate-spin" aria-hidden />
         正在生成任务护照
       </section>
     )
@@ -128,10 +130,10 @@ export function TaskPassportCard({
 
   if (error || !bundle) {
     return (
-      <section className="rounded-lg border border-border bg-card p-4" aria-label="Maxma 任务护照">
+      <section className="border-y border-[var(--nd-rule)] py-3" aria-label="Maxma 任务护照">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2 text-sm text-muted-foreground">
-            <Fingerprint className="size-4" aria-hidden />
+          <div className="flex items-center gap-2 font-mono text-micro text-muted-foreground">
+            <Fingerprint className="size-3.5" aria-hidden />
             任务护照暂不可用
           </div>
           <Button size="sm" variant="outline" onClick={retry}>
@@ -139,7 +141,7 @@ export function TaskPassportCard({
             重试
           </Button>
         </div>
-        {error && <p className="mt-2 break-words text-caption text-destructive">{error}</p>}
+        {error && <p className="mt-2 break-words font-mono text-micro text-destructive">{error}</p>}
       </section>
     )
   }
@@ -172,63 +174,44 @@ export function TaskPassportCard({
 
   return (
     <>
-      {/* 窄窗口只保留可点的护照摘要，完整护照在弹窗中查看，避免 318px 卡片被任务面板裁切。 */}
+      {/* 窄窗口只保留一行凭证摘要，完整凭证在弹窗中查看。 */}
       <button
         type="button"
-        className="group flex w-full items-center gap-3 rounded-lg border border-border bg-card p-3 text-left transition-colors duration-fast ease-standard hover:bg-accent/20 xl:hidden"
+        className="group flex w-full items-center gap-2.5 border-y border-[var(--nd-rule-strong)] px-0 py-3 text-left transition-colors duration-fast ease-standard hover:bg-foreground/[0.04] xl:hidden"
         aria-label="打开 Maxma 任务护照"
         onClick={() => setOpen(true)}
       >
-        <div className="relative grid size-9 shrink-0 place-items-center rounded-full border border-success/40 bg-success/5 font-mono text-xs font-semibold text-success" aria-hidden>
-          M
-          <span className="absolute inset-1 rounded-full border border-success/20" />
-        </div>
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">Maxma / Passport</p>
-            <span className={localOnly
-              ? 'inline-flex items-center gap-1 rounded-full border border-success/30 bg-success/10 px-2 py-0.5 text-caption text-success'
-              : 'inline-flex items-center gap-1 rounded-full border border-border bg-panel px-2 py-0.5 text-caption text-muted-foreground'}
-            >
-              <ShieldCheck className="size-3" aria-hidden />
-              {localOnly ? 'LOCAL-ONLY' : 'CLOUD-ALLOWED'}
-            </span>
-          </div>
-          <p className="mt-0.5 truncate text-sm font-semibold text-foreground">任务护照 · {digestShort}</p>
-          <p className="mt-0.5 truncate text-caption text-muted-foreground">{route} · 审批 {approvalText} · {passport.artifacts.count} 件交付物</p>
-        </div>
-        <span className="flex shrink-0 items-center gap-1 text-caption text-primary group-hover:text-foreground">
+        <span className="shrink-0 font-heading text-ui font-medium text-foreground">交付凭证</span>
+        <span className="min-w-0 truncate font-mono text-micro text-muted-foreground">NO. {digestShort}</span>
+        <span className={localOnly
+          ? 'shrink-0 font-mono text-micro text-success'
+          : 'shrink-0 font-mono text-micro text-muted-foreground'}
+        >
+          <ShieldCheck className="mr-1 inline size-3" aria-hidden />
+          {localOnly ? '仅本地' : '允许云端'}
+        </span>
+        <span className="ml-auto flex shrink-0 items-center gap-1 font-mono text-micro text-primary group-hover:text-foreground">
           查看
           <FileCheck2 className="size-3.5" aria-hidden />
         </span>
       </button>
 
-      <section className="hidden rounded-lg border border-border bg-card p-4 xl:block" aria-label="Maxma 任务护照">
-        <div className="flex flex-wrap items-start justify-between gap-3">
+      <section className="hidden border-y border-[var(--nd-rule-strong)] py-4 xl:block" aria-label="Maxma 任务护照">
+        <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="flex min-w-0 items-start gap-3">
-            <div className="relative grid size-11 shrink-0 place-items-center rounded-full border border-success/40 bg-success/5 font-mono text-sm font-semibold text-success" aria-hidden>
+            <div className="grid size-11 shrink-0 -rotate-2 place-items-center border border-success/60 font-heading text-base font-semibold text-success" aria-hidden>
               M
-              <span className="absolute inset-1 rounded-full border border-success/20" />
             </div>
             <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-muted-foreground">Maxma / Passport</p>
-                <span className={localOnly
-                  ? 'inline-flex items-center gap-1 rounded-full border border-success/30 bg-success/10 px-2 py-1 text-caption text-success'
-                  : 'inline-flex items-center gap-1 rounded-full border border-border bg-panel px-2 py-1 text-caption text-muted-foreground'}
-                >
-                  <ShieldCheck className="size-3" aria-hidden />
-                  {localOnly ? 'LOCAL-ONLY' : 'CLOUD-ALLOWED'}
-                </span>
-              </div>
-              <h2 className="mt-1 text-sm font-semibold tracking-tight text-foreground">每个交付，都有一张护照</h2>
-              <p className="mt-1 text-caption leading-relaxed text-muted-foreground">模型路由、审批、产物 SHA-256 与数据边界，收在一张本地凭证里。</p>
+              <p className="nd-eyebrow">Maxma / passport</p>
+              <h2 className="nd-title-sm mt-1">交付凭证</h2>
+              <p className="mt-1 font-mono text-micro text-muted-foreground">NO. {digestShort} · 签发于 {new Date(passport.issued_at).toLocaleString('zh-CN')}</p>
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-1.5">
             <Button size="sm" variant="outline" onClick={() => setOpen(true)}>
               <FileCheck2 className="size-3.5" aria-hidden />
-              查看护照
+              查看凭证
             </Button>
             <Button size="sm" variant="ghost" onClick={() => downloadText(JSON.stringify(passport, null, 2), filenames.json, 'application/json')}>
               <Download className="size-3.5" aria-hidden />
@@ -236,12 +219,20 @@ export function TaskPassportCard({
             </Button>
           </div>
         </div>
-        <dl className="mt-3 grid gap-2 border-t border-border pt-3 grid-cols-2 lg:grid-cols-4">
-          <PassportStat label="模型路由" value={route} detail={passport.route?.reason || undefined} wrap />
-          <PassportStat label="审批" value={approvalText} detail={`${passport.approvals.pending} 待处理`} />
-          <PassportStat label="交付物" value={`${passport.artifacts.count} 件`} detail={formatBytes(passport.artifacts.total_bytes)} />
-          <PassportStat label="护照指纹" value={digestShort} detail={passport.passport_id} />
+        <dl className="mt-4 border-t border-[var(--nd-rule-strong)] pt-2.5">
+          <PassportRow label="模型路由" value={route} detail={passport.route?.reason || undefined} wrap />
+          <PassportRow label="审批" value={approvalText} detail={`${passport.approvals.pending} 待处理`} />
+          <PassportRow label="交付物" value={`${passport.artifacts.count} 件`} detail={formatBytes(passport.artifacts.total_bytes)} />
+          <PassportRow label="数据边界" value={passport.task.data_policy} detail={localOnly ? '仅本机文件与工具，无云端请求' : '允许按既有策略调用云端模型'} />
+          <PassportRow label="指纹" value={digestShort} detail={passport.integrity.digest} />
         </dl>
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--nd-rule)] pt-2.5">
+          <span className="inline-flex items-center gap-1.5 font-mono text-micro text-success">
+            <ShieldCheck className="size-3" aria-hidden />
+            本地核验 · SHA-256
+          </span>
+          <span className="font-mono text-micro text-muted-foreground">签发后内容与指纹一同存档</span>
+        </div>
       </section>
 
       <Dialog open={open} onOpenChange={setOpen}>
@@ -249,32 +240,22 @@ export function TaskPassportCard({
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <Fingerprint className="size-4 text-success" aria-hidden />
-              Maxma 任务护照
+              交付凭证
             </DialogTitle>
-            <DialogDescription>
-              {passport.passport_id} · 签发于 {new Date(passport.issued_at).toLocaleString('zh-CN')}
+            <DialogDescription className="font-mono text-micro">
+              NO. {digestShort} · 签发于 {new Date(passport.issued_at).toLocaleString('zh-CN')}
             </DialogDescription>
           </DialogHeader>
-          <div className="grid grid-cols-2 gap-2 text-sm">
-            <div className="rounded-md border border-border bg-panel/40 px-3 py-2">
-              <p className="text-caption text-muted-foreground">模型路由</p>
-              <p className="mt-0.5 truncate font-mono text-xs" title={route}>{route}</p>
-            </div>
-            <div className="rounded-md border border-border bg-panel/40 px-3 py-2">
-              <p className="text-caption text-muted-foreground">审批</p>
-              <p className="mt-0.5 font-mono text-xs">{approvalText}</p>
-            </div>
-            <div className="rounded-md border border-border bg-panel/40 px-3 py-2">
-              <p className="text-caption text-muted-foreground">交付物</p>
-              <p className="mt-0.5 font-mono text-xs">{passport.artifacts.count} 件 · {formatBytes(passport.artifacts.total_bytes)}</p>
-            </div>
-            <div className="rounded-md border border-border bg-panel/40 px-3 py-2">
-              <p className="text-caption text-muted-foreground">数据策略</p>
-              <p className="mt-0.5 font-mono text-xs">{passport.task.data_policy}</p>
-            </div>
-          </div>
-          <div className="max-h-[46vh] overflow-auto rounded-md border border-border bg-panel/40 p-3">
-            <pre className="whitespace-pre-wrap break-words font-mono text-xs leading-relaxed text-foreground">{markdown}</pre>
+          <dl className="border-y border-[var(--nd-rule-strong)]">
+            <PassportRow label="模型路由" value={route} detail={passport.route?.reason || undefined} wrap />
+            <PassportRow label="审批" value={approvalText} detail={`${passport.approvals.pending} 待处理`} />
+            <PassportRow label="交付物" value={`${passport.artifacts.count} 件 · ${formatBytes(passport.artifacts.total_bytes)}`} />
+            <PassportRow label="数据边界" value={passport.task.data_policy} detail={localOnly ? '仅本机文件与工具，无云端请求' : '允许按既有策略调用云端模型'} />
+            <PassportRow label="指纹" value={digestShort} detail={passport.integrity.digest} />
+            <PassportRow label="签发时间" value={new Date(passport.issued_at).toLocaleString('zh-CN')} />
+          </dl>
+          <div className="max-h-[30vh] overflow-auto border-y border-[var(--nd-rule)] bg-[var(--nd-paper)] px-3 py-2.5">
+            <pre className="whitespace-pre-wrap break-words font-mono text-micro leading-relaxed text-foreground">{markdown}</pre>
           </div>
           {note && <p role="status" aria-live="polite" className={`flex items-center gap-1.5 text-caption ${noteOk ? 'text-success' : 'text-destructive'}`}>{noteOk && <Check className="size-3.5" aria-hidden />}{note}</p>}
           <DialogFooter className="flex-wrap gap-2 sm:justify-between">

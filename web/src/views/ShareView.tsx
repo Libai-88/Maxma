@@ -65,8 +65,8 @@ export default function ShareView() {
           <p className="py-16 text-center text-sm text-muted-foreground">该会话暂无消息</p>
         )}
         {data.messages.map((msg, idx) => (
-          <div key={idx} className="rounded-xl border border-border bg-card p-4">
-            <p className="mb-2 text-caption font-semibold uppercase tracking-widest text-muted-foreground">{msg.role === 'user' ? '用户' : 'AI'}</p>
+          <div key={idx} className="border-b border-[var(--nd-rule)] py-4">
+            <p className="mb-2 font-mono text-micro text-muted-foreground">{msg.role === 'user' ? 'user' : 'maxma'}</p>
             {msg.role === 'user'
               ? <InlineStickers text={msg.content} className="whitespace-pre-wrap text-sm leading-relaxed" />
               : <Markdown content={msg.content} className="text-sm leading-relaxed" />}

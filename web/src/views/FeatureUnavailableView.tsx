@@ -39,10 +39,6 @@ export default function FeatureUnavailableView() {
     featureKey,
   ) as { kind: string; reason: string }
 
-  const availabilityIcon =
-    availability.kind === 'engine_unsupported' ? '🚫' :
-    availability.kind === 'user_disabled' ? '🔌' : '🚧'
-
   // 重新拉取能力清单；若该特性其实已启用，则返回原页面。
   async function retry() {
     await refreshCapabilities()
@@ -57,37 +53,37 @@ export default function FeatureUnavailableView() {
   }
 
   const actionCls =
-    'flex w-full items-center gap-3 rounded-lg border p-4 no-underline transition-colors duration-fast ease-standard hover:border-primary hover:bg-accent cursor-pointer'
+    'flex w-full items-center gap-3 border-b border-[var(--nd-rule)] py-2.5 no-underline transition-colors duration-fast ease-standard hover:border-brand cursor-pointer'
 
   return (
     <div className="flex h-full items-center justify-center p-6">
-      <div className="w-full max-w-md rounded-lg bg-card p-8 text-center">
-        <div className="mb-2 text-3xl leading-none">{availabilityIcon}</div>
-        <h1 className="m-0 text-2xl font-bold tracking-tight text-primary">功能不可用</h1>
-        <p className="mb-2 mt-2 font-semibold text-foreground">
+      <div className="w-full max-w-md border-y border-[var(--nd-rule-strong)] py-8">
+        <span className="nd-eyebrow">feature / unavailable</span>
+        <h1 className="nd-title mt-1">功能不可用</h1>
+        <p className="mb-1 mt-2 text-ui font-medium text-foreground">
           {featureTitle ? `「${featureTitle}」` : '该功能'}当前未启用。
         </p>
-        <p className="mb-5 text-sm leading-relaxed text-muted-foreground">
+        <p className="mb-4 max-w-[52ch] text-meta leading-relaxed text-muted-foreground">
           {availability.reason}
         </p>
         {availability.kind === 'engine_unsupported' && (
-          <p className="mb-5 rounded-lg border border-border bg-panel p-4 text-left text-xs leading-relaxed text-muted-foreground">
+          <p className="mb-4 border-l-2 border-[var(--nd-rule-strong)] py-1 pl-3 text-meta leading-relaxed text-muted-foreground">
             这一条由 Agent 引擎的能力清单报告，调整本地设置不会改变结果；引擎支持后重新检测即可恢复入口。
           </p>
         )}
         {availability.kind === 'user_disabled' && (
-          <p className="mb-5 rounded-lg border border-border bg-panel p-4 text-left text-xs leading-relaxed text-muted-foreground">
+          <p className="mb-4 border-l-2 border-[var(--nd-rule-strong)] py-1 pl-3 text-meta leading-relaxed text-muted-foreground">
             前往「运行设置」或能力仪表盘可以重新开启。
           </p>
         )}
-        <div className="flex flex-col gap-2 text-left">
-          <Link to="/" className={actionCls + ' border-primary bg-accent'}>
+        <div className="flex flex-col border-t border-[var(--nd-rule)] text-left">
+          <Link to="/" className={actionCls}>
             <ActionShell icon={<MessageCircle className="size-4" />} title="返回对话" desc="继续与 AI 聊天" />
           </Link>
-          <Link to="/capabilities" className={actionCls + ' border-border bg-panel'}>
+          <Link to="/capabilities" className={actionCls}>
             <ActionShell icon={<LayoutDashboard className="size-4" />} title="能力仪表盘" desc="查看当前启用的特性" />
           </Link>
-          <button type="button" className={actionCls + ' border-border bg-panel'} onClick={retry}>
+          <button type="button" className={actionCls} onClick={retry}>
             <ActionShell icon={<RefreshCw className="size-4" />} title="重新检测" desc="刷新能力清单后返回" />
           </button>
         </div>

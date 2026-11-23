@@ -93,19 +93,19 @@ function AskUserBlock({ interaction, onAction }: { interaction: AskUserInteracti
   if (interaction.mode === 'approval') {
     const responded = interaction.responded
     return (
-      <div className="glass-panel rounded-md px-3.5 py-3">
-        <p className="text-meta text-status-interrupted">需要你的确认{interaction.risk_level ? ` · 风险 ${interaction.risk_level === 'high' ? '高' : interaction.risk_level === 'medium' ? '中' : '低'}` : ''}</p>
-        <p className="mt-1 text-body whitespace-pre-wrap">{interaction.question}</p>
-        {interaction.code && <pre className="mt-2 max-h-48 overflow-auto scrollbar-thin rounded-md bg-muted/40 p-2.5 font-mono text-caption text-muted-foreground">{interaction.code}</pre>}
+      <div className="border-l-2 border-status-interrupted bg-[var(--nd-paper)] py-3 pl-4 pr-3">
+        <p className="nd-eyebrow text-status-interrupted">需要确认{interaction.risk_level ? ` · 风险 ${interaction.risk_level === 'high' ? '高' : interaction.risk_level === 'medium' ? '中' : '低'}` : ''}</p>
+        <p className="mt-1.5 text-body whitespace-pre-wrap">{interaction.question}</p>
+        {interaction.code && <pre className="mt-2 max-h-48 overflow-auto scrollbar-thin border-y border-[var(--nd-rule)] bg-[var(--nd-paper-sunken)] p-2.5 font-mono text-micro leading-relaxed text-muted-foreground">{interaction.code}</pre>}
         {interaction.tool_input && (
-          <pre className="mt-2 max-h-48 overflow-auto scrollbar-thin rounded-md bg-muted/40 p-2.5 font-mono text-caption text-muted-foreground">{JSON.stringify(interaction.tool_input, null, 2)}</pre>
+          <pre className="mt-2 max-h-48 overflow-auto scrollbar-thin border-y border-[var(--nd-rule)] bg-[var(--nd-paper-sunken)] p-2.5 font-mono text-micro leading-relaxed text-muted-foreground">{JSON.stringify(interaction.tool_input, null, 2)}</pre>
         )}
         {responded ? (
-          <p className="mt-2 flex items-center gap-2 text-xs text-muted-foreground"><Check className="size-3.5" /> {responded === 'yes' ? '已批准' : '已拒绝'}</p>
+          <p className="mt-2 flex items-center gap-2 font-mono text-micro text-muted-foreground"><Check className="size-3.5" /> {responded === 'yes' ? '已批准' : '已拒绝'}</p>
         ) : interaction.submitted ? (
-          <p className="mt-2 text-xs text-muted-foreground">已提交，等待结果…</p>
+          <p className="mt-2 font-mono text-micro text-muted-foreground">已提交，等待结果…</p>
         ) : (
-          <div className="mt-2.5 flex flex-wrap items-center gap-2">
+          <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
             <Button size="sm" onClick={() => onAction({ action: 'user_response', data: { interactionId: interaction.interactionId, response: 'yes' } })}>批准</Button>
             <Button size="sm" variant="outline" title="批准这次，并把本会话切到自动执行（不再逐次询问）" onClick={() => onAction({ action: 'approve_and_auto', data: { interactionId: interaction.interactionId } })}>批准并自动执行</Button>
             <Button size="sm" variant="destructive" onClick={() => onAction({ action: 'user_response', data: { interactionId: interaction.interactionId, response: 'no' } })}>拒绝</Button>
@@ -134,9 +134,9 @@ function MultiChoiceCard({ interaction, options, onAction }: { interaction: AskU
   const [picked, setPicked] = useState<string[]>([])
   const disabled = interaction.submitted || interaction.responded != null
   return (
-    <div className="glass-panel rounded-md px-3.5 py-3">
-      <p className="text-meta text-status-interrupted">可多选</p>
-      <p className="mt-1 text-body whitespace-pre-wrap">{interaction.question}</p>
+    <div className="border-l-2 border-status-interrupted bg-[var(--nd-paper)] py-3 pl-4 pr-3">
+      <p className="nd-eyebrow text-status-interrupted">可多选</p>
+      <p className="mt-1.5 text-body whitespace-pre-wrap">{interaction.question}</p>
       <div className="mt-2.5 flex flex-col gap-2">
         {options.map((o) => (
           <label key={o} className="flex cursor-pointer items-center gap-2 text-ui">
@@ -199,7 +199,8 @@ function TurnBlock({ turn, isLast, onAction, onCite, onPin }: {
     <article className={cn('group/turn flex flex-col gap-2', !isLast && 'turn-virtual')} aria-label={turn.userMessage ? '对话轮次' : undefined}>
       {turn.userMessage && (
         <div className="flex items-start justify-end gap-2">
-          <div className="max-w-[85%] rounded-xl rounded-br-sm bg-primary px-3.5 py-2.5 text-sm leading-relaxed text-primary-foreground">
+          <div className="max-w-[78%] rounded-[8px] border border-[var(--nd-rule)] bg-[var(--nd-paper-raised)] px-4 py-3 text-body leading-relaxed text-foreground">
+            <p className="nd-eyebrow mb-1.5">you</p>
             <StickerRichText content={turn.userMessage} markdown={false} />
           </div>
         </div>
@@ -222,16 +223,17 @@ function TurnBlock({ turn, isLast, onAction, onCite, onPin }: {
       {systemNotes.length > 0 && <TaskNotice notices={systemNotes} />}
 
       {planCard && (
-        <div className="glass-panel rounded-md px-3.5 py-3">
-          <p className="text-meta text-status-interrupted">执行计划 · {planCard.status === 'approved' ? '已完成' : planCard.status === 'running' ? '执行中' : planCard.status === 'pending' ? '待确认' : planCard.status}</p>
-          <ol className="mt-2 list-decimal space-y-1 pl-5 text-ui">
+        <div className="border-l-2 border-primary bg-[var(--nd-paper)] py-3 pl-4 pr-3">
+          <p className="nd-eyebrow">执行计划 · {planCard.status === 'approved' ? '已完成' : planCard.status === 'running' ? '执行中' : planCard.status === 'pending' ? '待确认' : planCard.status}</p>
+          <ol className="mt-2 space-y-1.5 text-ui">
             {planCard.steps.map((st, i) => (
-              <li key={i} className={cn(planCard.stepStatuses?.[String(i)] === 'done' && 'text-muted-foreground line-through')}>
-                {typeof st === 'string' ? st : (st as { description?: string }).description ?? JSON.stringify(st)}
+              <li key={i} className={cn('grid grid-cols-[1.5rem_minmax(0,1fr)] gap-1', planCard.stepStatuses?.[String(i)] === 'done' && 'text-muted-foreground line-through')}>
+                <span className="nd-index pt-0.5">{String(i + 1).padStart(2, '0')}</span>
+                <span>{typeof st === 'string' ? st : (st as { description?: string }).description ?? JSON.stringify(st)}</span>
               </li>
             ))}
           </ol>
-          {planCard.planText && <pre className="mt-2 max-h-56 overflow-auto scrollbar-thin rounded-md bg-muted/40 p-2.5 font-mono text-caption text-muted-foreground">{planCard.planText}</pre>}
+          {planCard.planText && <pre className="mt-2 max-h-56 overflow-auto scrollbar-thin border-y border-[var(--nd-rule)] bg-[var(--nd-paper-sunken)] p-2.5 font-mono text-micro leading-relaxed text-muted-foreground">{planCard.planText}</pre>}
         </div>
       )}
 
@@ -240,8 +242,9 @@ function TurnBlock({ turn, isLast, onAction, onCite, onPin }: {
       )}
 
       {answerText && (
-        <div className="group/answer flex max-w-[92%] flex-col gap-2 rounded-xl rounded-bl-sm border border-border bg-card px-4 py-3">
-          <div className="text-sm leading-relaxed">
+        <div className="group/answer flex w-full max-w-[92%] flex-col gap-2 border-t border-[var(--nd-rule)] pt-2">
+          <p className="nd-eyebrow">Maxma</p>
+          <div className="nd-prose text-body leading-relaxed">
             <StickerRichText content={answerText} />
           </div>
           {turn.stickerUrl && <Sticker src={turn.stickerUrl} className="mt-1" />}
@@ -382,10 +385,10 @@ export function ChatWindow(props: ChatWindowProps) {  const { turns, currentTurn
       )}
 
       {error && (
-        <div role="alert" className={cn('mx-4 mb-3 flex items-start justify-between gap-3 rounded-xl border p-4 text-sm', errCls)}>
+        <div role="alert" className={cn('mx-4 mb-3 flex items-start justify-between gap-3 border-l-2 p-3 font-mono text-micro', errCls)}>
           <div className="min-w-0">
-            <p>{error}</p>
-            {errorTraceId && <p className="mt-1 font-mono text-caption opacity-70">trace: {errorTraceId}</p>}
+            <p className="font-sans text-meta">{error}</p>
+            {errorTraceId && <p className="mt-1 text-micro opacity-70">trace: {errorTraceId}</p>}
           </div>
           <div className="flex shrink-0 items-center gap-1">
             <Button variant="outline" size="sm" onClick={onRetry}>重试</Button>
@@ -394,7 +397,7 @@ export function ChatWindow(props: ChatWindowProps) {  const { turns, currentTurn
         </div>
       )}
       {!connected && !error && (
-        <div className="mx-4 mb-3 rounded-xl border border-border bg-card px-3.5 py-2.5 text-xs text-muted-foreground" role="status">
+        <div className="mx-4 mb-3 border-l-2 border-[var(--nd-rule-strong)] px-3 py-2 font-mono text-micro text-muted-foreground" role="status">
           连接已断开，正在重连…
         </div>
       )}

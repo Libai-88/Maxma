@@ -1,0 +1,419 @@
+{
+  "baseline": {
+    "base": "http://127.0.0.1:5175",
+    "cold": [
+      {
+        "responseEnd": 8,
+        "dcl": 95,
+        "load": 98,
+        "fcp": 92,
+        "readyAt": 578,
+        "nodes": 610,
+        "wallMs": 2400
+      },
+      {
+        "responseEnd": 6,
+        "dcl": 84,
+        "load": 85,
+        "fcp": 64,
+        "readyAt": 526,
+        "nodes": 610,
+        "wallMs": 2346
+      },
+      {
+        "responseEnd": 7,
+        "dcl": 95,
+        "load": 97,
+        "fcp": 72,
+        "readyAt": 570,
+        "nodes": 610,
+        "wallMs": 2400
+      }
+    ],
+    "warm": [
+      {
+        "responseEnd": 7,
+        "dcl": 44,
+        "load": 49,
+        "fcp": 64,
+        "readyAt": 476,
+        "nodes": 245,
+        "wallMs": 2282
+      },
+      {
+        "responseEnd": 6,
+        "dcl": 39,
+        "load": 41,
+        "fcp": 60,
+        "readyAt": 439,
+        "nodes": 245,
+        "wallMs": 2250
+      },
+      {
+        "responseEnd": 7,
+        "dcl": 46,
+        "load": 50,
+        "fcp": 60,
+        "readyAt": 458,
+        "nodes": 610,
+        "wallMs": 2279
+      }
+    ],
+    "transitions": [
+      {
+        "ok": true,
+        "ms": 40,
+        "path": "/cowork"
+      },
+      {
+        "ok": true,
+        "ms": 38,
+        "path": "/cowork"
+      },
+      {
+        "ok": true,
+        "ms": 19,
+        "path": "/cowork"
+      }
+    ],
+    "backdrop": {
+      "count": 9,
+      "pageLevel": 9,
+      "samples": [
+        {
+          "tag": "BUTTON",
+          "cls": "group/button inline-flex shrink-0 items-center justify-center border border-tran",
+          "blur": "blur(14px)"
+        },
+        {
+          "tag": "HEADER",
+          "cls": "rounded-lg border border-border bg-card p-4",
+          "blur": "blur(26px)"
+        },
+        {
+          "tag": "BUTTON",
+          "cls": "group/button inline-flex shrink-0 items-center justify-center border border-tran",
+          "blur": "blur(14px)"
+        },
+        {
+          "tag": "SECTION",
+          "cls": "rounded-lg border border-border bg-card",
+          "blur": "blur(26px)"
+        },
+        {
+          "tag": "SECTION",
+          "cls": "rounded-lg border border-border bg-card",
+          "blur": "blur(26px)"
+        },
+        {
+          "tag": "SECTION",
+          "cls": "rounded-lg border border-border bg-card",
+          "blur": "blur(26px)"
+        },
+        {
+          "tag": "BUTTON",
+          "cls": "group/button inline-flex shrink-0 items-center justify-center border bg-clip-pad",
+          "blur": "blur(14px)"
+        },
+        {
+          "tag": "BUTTON",
+          "cls": "group/button inline-flex shrink-0 items-center justify-center border bg-clip-pad",
+          "blur": "blur(14px)"
+        },
+        {
+          "tag": "SECTION",
+          "cls": "rounded-lg border border-border bg-card",
+          "blur": "blur(26px)"
+        }
+      ]
+    },
+    "fontPayload": {
+      "files": [
+        {
+          "file": "geist-latin-wght-normal-BgDaEnEv.woff2",
+          "bytes": 29400,
+          "transfer": 0
+        },
+        {
+          "file": "geist-mono-latin-wght-normal-XN7g48iV.woff2",
+          "bytes": 23128,
+          "transfer": 0
+        }
+      ],
+      "totalEncodedBytes": 52528,
+      "totalTransferBytes": 0
+    },
+    "loadedFaces": [
+      {
+        "family": "Geist Variable",
+        "weight": "100 900",
+        "style": "normal",
+        "status": "unloaded"
+      },
+      {
+        "family": "Geist Variable",
+        "weight": "100 900",
+        "style": "normal",
+        "status": "unloaded"
+      },
+      {
+        "family": "Geist Variable",
+        "weight": "100 900",
+        "style": "normal",
+        "status": "unloaded"
+      },
+      {
+        "family": "Geist Variable",
+        "weight": "100 900",
+        "style": "normal",
+        "status": "unloaded"
+      },
+      {
+        "family": "Geist Variable",
+        "weight": "100 900",
+        "style": "normal",
+        "status": "loaded"
+      },
+      {
+        "family": "Geist Mono Variable",
+        "weight": "100 900",
+        "style": "normal",
+        "status": "unloaded"
+      },
+      {
+        "family": "Geist Mono Variable",
+        "weight": "100 900",
+        "style": "normal",
+        "status": "unloaded"
+      },
+      {
+        "family": "Geist Mono Variable",
+        "weight": "100 900",
+        "style": "normal",
+        "status": "unloaded"
+      },
+      {
+        "family": "Geist Mono Variable",
+        "weight": "100 900",
+        "style": "normal",
+        "status": "unloaded"
+      },
+      {
+        "family": "Geist Mono Variable",
+        "weight": "100 900",
+        "style": "normal",
+        "status": "unloaded"
+      },
+      {
+        "family": "Geist Mono Variable",
+        "weight": "100 900",
+        "style": "normal",
+        "status": "loaded"
+      }
+    ],
+    "cjkInstalled": {
+      "notoSerifSC": true,
+      "notoSansSC": true,
+      "songtiSC": true
+    },
+    "headingFont": "\"Geist Variable\", ui-sans-serif, system-ui, -apple-system, \"PingFang SC\", \"Hiragino Sans GB\", \"Microsoft YaHei\", sans-serif",
+    "bodyFont": "\"Geist Variable\", ui-sans-serif, system-ui, -apple-system, \"PingFang SC\", \"Hiragino Sans GB\", \"Microsoft YaHei\", sans-serif"
+  },
+  "after": {
+    "base": "http://127.0.0.1:5176",
+    "cold": [
+      {
+        "responseEnd": 7,
+        "dcl": 85,
+        "load": 86,
+        "fcp": 68,
+        "readyAt": 502,
+        "nodes": 219,
+        "wallMs": 2322
+      },
+      {
+        "responseEnd": 8,
+        "dcl": 91,
+        "load": 93,
+        "fcp": 64,
+        "readyAt": 523,
+        "nodes": 626,
+        "wallMs": 2342
+      },
+      {
+        "responseEnd": 6,
+        "dcl": 92,
+        "load": 94,
+        "fcp": 64,
+        "readyAt": 528,
+        "nodes": 626,
+        "wallMs": 2340
+      }
+    ],
+    "warm": [
+      {
+        "responseEnd": 7,
+        "dcl": 44,
+        "load": 49,
+        "fcp": 56,
+        "readyAt": 452,
+        "nodes": 219,
+        "wallMs": 2263
+      },
+      {
+        "responseEnd": 7,
+        "dcl": 43,
+        "load": 48,
+        "fcp": 52,
+        "readyAt": 448,
+        "nodes": 259,
+        "wallMs": 2265
+      },
+      {
+        "responseEnd": 6,
+        "dcl": 40,
+        "load": 42,
+        "fcp": 52,
+        "readyAt": 475,
+        "nodes": 662,
+        "wallMs": 2293
+      }
+    ],
+    "transitions": [
+      {
+        "ok": true,
+        "ms": 47,
+        "path": "/cowork"
+      },
+      {
+        "ok": true,
+        "ms": 32,
+        "path": "/cowork"
+      },
+      {
+        "ok": true,
+        "ms": 35,
+        "path": "/cowork"
+      }
+    ],
+    "backdrop": {
+      "count": 0,
+      "pageLevel": 0,
+      "samples": []
+    },
+    "fontPayload": {
+      "files": [
+        {
+          "file": "geist-latin-wght-normal-BgDaEnEv.woff2",
+          "bytes": 29400,
+          "transfer": 0
+        },
+        {
+          "file": "geist-mono-latin-wght-normal-XN7g48iV.woff2",
+          "bytes": 23128,
+          "transfer": 0
+        },
+        {
+          "file": "newsreader-latin-wght-normal-CCVVNp6i.woff2",
+          "bytes": 58084,
+          "transfer": 0
+        }
+      ],
+      "totalEncodedBytes": 110612,
+      "totalTransferBytes": 0
+    },
+    "loadedFaces": [
+      {
+        "family": "Geist Variable",
+        "weight": "100 900",
+        "style": "normal",
+        "status": "unloaded"
+      },
+      {
+        "family": "Geist Variable",
+        "weight": "100 900",
+        "style": "normal",
+        "status": "unloaded"
+      },
+      {
+        "family": "Geist Variable",
+        "weight": "100 900",
+        "style": "normal",
+        "status": "unloaded"
+      },
+      {
+        "family": "Geist Variable",
+        "weight": "100 900",
+        "style": "normal",
+        "status": "unloaded"
+      },
+      {
+        "family": "Geist Variable",
+        "weight": "100 900",
+        "style": "normal",
+        "status": "loaded"
+      },
+      {
+        "family": "Geist Mono Variable",
+        "weight": "100 900",
+        "style": "normal",
+        "status": "unloaded"
+      },
+      {
+        "family": "Geist Mono Variable",
+        "weight": "100 900",
+        "style": "normal",
+        "status": "unloaded"
+      },
+      {
+        "family": "Geist Mono Variable",
+        "weight": "100 900",
+        "style": "normal",
+        "status": "unloaded"
+      },
+      {
+        "family": "Geist Mono Variable",
+        "weight": "100 900",
+        "style": "normal",
+        "status": "unloaded"
+      },
+      {
+        "family": "Geist Mono Variable",
+        "weight": "100 900",
+        "style": "normal",
+        "status": "unloaded"
+      },
+      {
+        "family": "Geist Mono Variable",
+        "weight": "100 900",
+        "style": "normal",
+        "status": "loaded"
+      },
+      {
+        "family": "Newsreader Variable",
+        "weight": "200 800",
+        "style": "normal",
+        "status": "unloaded"
+      },
+      {
+        "family": "Newsreader Variable",
+        "weight": "200 800",
+        "style": "normal",
+        "status": "unloaded"
+      },
+      {
+        "family": "Newsreader Variable",
+        "weight": "200 800",
+        "style": "normal",
+        "status": "loaded"
+      }
+    ],
+    "cjkInstalled": {
+      "notoSerifSC": true,
+      "notoSansSC": true,
+      "songtiSC": true
+    },
+    "headingFont": "\"Newsreader Variable\", \"Noto Serif SC\", \"Songti SC\", Georgia, serif",
+    "bodyFont": "\"Geist Variable\", \"Noto Sans SC\", \"PingFang SC\", \"Hiragino Sans GB\", \"Microsoft YaHei\", sans-serif"
+  }
+}

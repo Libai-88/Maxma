@@ -58,7 +58,7 @@ export function DocSearchPanel({
         <p className="text-micro text-muted-foreground">还没有可用索引；先点文档索引按钮建一次。</p>
       )}
       {hits.length > 0 && (
-        <ul className="max-h-44 overflow-y-auto rounded-md border border-border bg-card/40">
+        <ul className="max-h-44 overflow-y-auto border-y border-[var(--nd-rule)] bg-[var(--nd-paper)]">
           {hits.map((hit) => (
             <li key={`${hit.chunkId}-${hit.path}`} className="border-b border-border/60 last:border-b-0">
               <button type="button" className="flex w-full items-start gap-2 px-2 py-1.5 text-left hover:bg-accent/40" onClick={() => onOpenHit(hit)} title={hit.path}>

@@ -2,7 +2,6 @@ import { useCallback, useEffect, useState } from 'react'
 import { Globe, Loader2, Download, ShieldCheck } from 'lucide-react'
 import { api } from '@/api'
 import { Button } from '@/components/ui/button'
-import { Badge } from '@/components/ui/badge'
 import { Spinner } from '@/components/ui/spinner'
 import { showToast } from '@/lib/toast'
 import type { ModelScopeMcpServer, OAuthStatusResponse, RegistryServer } from '@/types/mcp'
@@ -119,25 +118,25 @@ export function McpMarket({ onInstalled }: { onInstalled: () => void }) {
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE))
 
   return (
-    <div className="glass-panel rounded-lg border border-border p-4">
-      <div className="mb-3 flex flex-wrap items-center gap-2">
-        <Globe className="size-4 text-muted-foreground" />
-        <span className="text-sm font-semibold text-foreground">MCP 市场</span>
-        <div className="ml-auto flex items-center gap-1">
-          <Button size="xs" variant={source === 'smithery' ? 'secondary' : 'ghost'} onClick={() => { setSource('smithery'); setPage(1) }}>Smithery</Button>
-          <Button size="xs" variant={source === 'modelscope' ? 'secondary' : 'ghost'} onClick={() => { setSource('modelscope'); setPage(1) }}>ModelScope</Button>
+    <div className="border-y border-[var(--nd-rule)] py-3">
+      <div className="mb-2 flex flex-wrap items-baseline gap-2 border-b border-[var(--nd-rule-strong)] pb-2 pt-2">
+        <Globe className="size-3.5 text-muted-foreground" />
+        <span className="nd-section-title">MCP 市场</span>
+        <div className="ml-auto flex items-center gap-0.5">
+          <Button size="xs" variant="ghost" className={source === 'smithery' ? 'border-b-2 border-brand' : ''} onClick={() => { setSource('smithery'); setPage(1) }}>Smithery</Button>
+          <Button size="xs" variant="ghost" className={source === 'modelscope' ? 'border-b-2 border-brand' : ''} onClick={() => { setSource('modelscope'); setPage(1) }}>ModelScope</Button>
         </div>
       </div>
 
       <form
-        className="mb-3 flex gap-2"
+        className="mb-3 flex items-end gap-2"
         onSubmit={(e) => { e.preventDefault(); setPage(1); void load(source, query, 1) }}
       >
         <input
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder={source === 'smithery' ? '搜索 Registry（如 filesystem、github）' : '搜索 ModelScope MCP'}
-          className="min-w-0 flex-1 rounded-lg border border-border bg-background px-3.5 py-2.5 text-sm outline-none focus-visible:border-ring"
+          className="min-w-0 flex-1 border-y border-[var(--nd-rule-strong)] bg-[var(--nd-paper)] px-2 py-1.5 text-ui outline-none focus-visible:border-brand"
           aria-label="搜索 MCP 市场"
         />
         <Button size="sm" type="submit" variant="outline" disabled={loading}>
@@ -145,12 +144,12 @@ export function McpMarket({ onInstalled }: { onInstalled: () => void }) {
         </Button>
       </form>
 
-      {error && <p className="mb-2 rounded-md border border-destructive/40 px-3 py-2.5 text-xs text-destructive">市场不可用：{error}</p>}
+      {error && <p className="mb-2 border-l-2 border-destructive py-1.5 pl-3 font-mono text-micro text-destructive">市场不可用：{error}</p>}
 
-      <div className="flex flex-col gap-2">
-        {loading && <div className="flex justify-center py-6"><Spinner /></div>}
+      <div className="flex flex-col border-t border-[var(--nd-rule)]">
+        {loading && <div className="py-6"><Spinner /></div>}
         {!loading && items.length === 0 && !error && (
-          <p className="py-6 text-center text-xs text-muted-foreground">没有匹配的条目</p>
+          <p className="border-b border-[var(--nd-rule)] py-6 font-mono text-micro text-muted-foreground">没有匹配的条目</p>
         )}
         {!loading && (items as Array<RegistryServer | ModelScopeMcpServer>).map((item) => {
           const isRegistry = 'display_name' in item
@@ -160,29 +159,29 @@ export function McpMarket({ onInstalled }: { onInstalled: () => void }) {
           const author = item.author || ''
           const status = isRegistry ? oauth[(item as RegistryServer).name] : undefined
           return (
-            <div key={key} className="rounded-lg border border-border bg-card p-4">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-sm font-medium text-foreground">{title}</span>
-                {isRegistry && (item as RegistryServer).verified && <Badge variant="secondary" className="text-caption">已验证</Badge>}
-                {author && <span className="text-caption text-muted-foreground">by {author}</span>}
+            <div key={key} className="border-b border-[var(--nd-rule)] py-2.5">
+              <div className="flex flex-wrap items-baseline gap-2">
+                <span className="text-ui font-medium text-foreground">{title}</span>
+                {isRegistry && (item as RegistryServer).verified && <span className="font-mono text-micro text-muted-foreground">已验证</span>}
+                {author && <span className="font-mono text-micro text-muted-foreground">by {author}</span>}
                 {status && (
-                  <Badge variant={status.authorized ? 'secondary' : 'outline'} className="text-caption">
-                    <ShieldCheck className="mr-1 size-3" />{status.authorized ? `已授权（${status.status}）` : '未授权'}
-                  </Badge>
+                  <span className="inline-flex items-center gap-1 font-mono text-micro text-muted-foreground">
+                    <ShieldCheck className="size-3" />{status.authorized ? `已授权（${status.status}）` : '未授权'}
+                  </span>
                 )}
                 {isRegistry && typeof (item as RegistryServer).downloads === 'number' && (
-                  <span className="ml-auto text-caption text-muted-foreground">
+                  <span className="ml-auto font-mono text-micro text-muted-foreground">
                     {((item as RegistryServer).downloads / 1000).toFixed(1)}k 次下载
                   </span>
                 )}
               </div>
-              <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">{desc}</p>
-              <div className="mt-2 flex gap-2">
+              <p className="mt-1 line-clamp-2 text-meta text-muted-foreground">{desc}</p>
+              <div className="mt-1.5 flex gap-1">
                 <Button size="xs" disabled={installing !== null} onClick={() => void install(item)}>
                   {installing === key ? <Spinner className="size-3" /> : <Download className="size-3" />} 安装
                 </Button>
                 {isRegistry && (
-                  <Button size="xs" variant="outline" disabled={authorizing !== null} onClick={() => void authorize(item as RegistryServer)}>
+                  <Button size="xs" variant="ghost" disabled={authorizing !== null} onClick={() => void authorize(item as RegistryServer)}>
                     {authorizing === key ? <Spinner className="size-3" /> : null} 授权
                   </Button>
                 )}
@@ -193,10 +192,10 @@ export function McpMarket({ onInstalled }: { onInstalled: () => void }) {
       </div>
 
       {pages > 1 && (
-        <div className="mt-3 flex items-center justify-center gap-2 text-xs text-muted-foreground">
-          <Button size="xs" variant="outline" disabled={page <= 1 || loading} onClick={() => setPage((p) => p - 1)}>上一页</Button>
+        <div className="mt-3 flex items-center justify-center gap-2 font-mono text-micro text-muted-foreground">
+          <Button size="xs" variant="ghost" disabled={page <= 1 || loading} onClick={() => setPage((p) => p - 1)}>上一页</Button>
           <span>{page} / {pages}</span>
-          <Button size="xs" variant="outline" disabled={page >= pages || loading} onClick={() => setPage((p) => p + 1)}>下一页</Button>
+          <Button size="xs" variant="ghost" disabled={page >= pages || loading} onClick={() => setPage((p) => p + 1)}>下一页</Button>
         </div>
       )}
     </div>

@@ -149,10 +149,10 @@ export default function SettingsView() {
   }
 
   const Row = ({ label, desc, children }: { label: string; desc?: string; children: React.ReactNode }) => (
-    <div className="flex items-center justify-between gap-4 border-b border-border/60 px-4 py-3.5 last:border-0">
+    <div className="flex items-center justify-between gap-4 border-b border-[var(--nd-rule)] px-3.5 py-3 last:border-0">
       <div className="min-w-0">
-        <p className="text-sm">{label}</p>
-        {desc && <p className="mt-0.5 text-xs text-muted-foreground">{desc}</p>}
+        <p className="text-ui">{label}</p>
+        {desc && <p className="mt-0.5 text-meta text-muted-foreground">{desc}</p>}
       </div>
       {children}
     </div>
@@ -167,27 +167,30 @@ export default function SettingsView() {
   )
 
   return (
-    <div className="app-scroll mx-auto w-full max-w-2xl px-6 py-8">
-      <header className="mb-6"><h2 className="text-lg font-semibold">设置</h2></header>
+    <div className="app-scroll mx-auto w-full max-w-2xl px-6 py-6">
+      <header className="mb-5 border-b border-[var(--nd-rule-strong)] pb-4">
+        <span className="nd-eyebrow">settings / all</span>
+        <h2 className="nd-title">设置</h2>
+      </header>
 
       {panelLoadError && (
-        <div role="alert" className="mb-4 flex items-center justify-between rounded-lg border border-border bg-card px-3.5 py-2.5 text-xs text-muted-foreground">
+        <div role="alert" className="mb-4 flex items-center justify-between border-l-2 border-destructive py-1.5 pl-3 font-mono text-micro text-muted-foreground">
           <span>{panelLoadError}</span>
           <Button variant="ghost" size="sm" onClick={() => window.location.reload()}>重试面板</Button>
         </div>
       )}
 
       {loading ? (
-        <div className="py-16 text-center text-sm text-muted-foreground">正在读取设置…</div>
+        <div className="py-16 font-mono text-micro text-muted-foreground">正在读取设置…</div>
       ) : loadError ? (
-        <div className="py-16 text-center">
-          <p className="text-sm text-destructive">加载失败: {loadError}</p>
-          <Button variant="outline" size="sm" className="mt-3" onClick={() => void loadSettings()}>重试</Button>
+        <div className="py-16">
+          <p className="text-ui text-destructive">加载失败: {loadError}</p>
+          <Button variant="ghost" size="sm" className="mt-3" onClick={() => void loadSettings()}>重试</Button>
         </div>
       ) : (
         <>
           <Tabs value={activeSection} onValueChange={setActiveSection}>
-            <TabsList className="mb-5 flex-wrap">
+            <TabsList variant="line" className="mb-5 flex-wrap border-b border-[var(--nd-rule)]">
               {SECTIONS.map((s) => <TabsTrigger key={s.key} value={s.key}>{s.label}</TabsTrigger>)}
             </TabsList>
           </Tabs>
@@ -211,7 +214,7 @@ export default function SettingsView() {
 
           <Panel title="模型行为" className={activeSection === 'model' ? '' : 'hidden'}>
             <Row label="缓存预热" desc="在跑或空闲时保持模型侧提示缓存的热度，减少重复计费。仅全局生效。">
-              <select className="rounded-lg border border-border bg-background px-3 py-2.5 text-sm" aria-label="缓存预热"
+              <select className="border-y border-[var(--nd-rule-strong)] bg-[var(--nd-paper)] px-2 py-1.5 font-mono text-micro" aria-label="缓存预热"
                 value={String(settings['cacheWarming'] ?? 'streaming')} onChange={(e) => set('cacheWarming', e.target.value)}>
                 <option value="streaming">运行中预热</option>
                 <option value="idle">空闲也预热</option>
@@ -219,7 +222,7 @@ export default function SettingsView() {
               </select>
             </Row>
             <Row label="默认思考档位" desc="新会话使用的推理强度。已有会话不受影响。">
-              <select className="rounded-lg border border-border bg-background px-3 py-2.5 text-sm" aria-label="默认思考档位"
+              <select className="border-y border-[var(--nd-rule-strong)] bg-[var(--nd-paper)] px-2 py-1.5 font-mono text-micro" aria-label="默认思考档位"
                 value={String(settings['defaultThinkingLevel'] ?? 'medium')} onChange={(e) => set('defaultThinkingLevel', e.target.value)}>
                 <option value="off">关闭</option>
                 <option value="minimal">最简</option>
@@ -260,7 +263,7 @@ export default function SettingsView() {
             <Field>
               <FieldLabel>转向模式</FieldLabel>
               <FieldDescription>连续发送多条消息时的处理方式。</FieldDescription>
-              <select className="mt-1 w-56 rounded-lg border border-border bg-background px-3 py-2.5 text-sm" aria-label="转向模式"
+              <select className="mt-1 w-56 border-y border-[var(--nd-rule-strong)] bg-[var(--nd-paper)] px-2 py-1.5 font-mono text-micro" aria-label="转向模式"
                 value={String(settings['steeringMode'] ?? 'all')} onChange={(e) => set('steeringMode', e.target.value)}>
                 <option value="all">全部接受</option>
                 <option value="one-at-a-time">逐条处理</option>
@@ -269,7 +272,7 @@ export default function SettingsView() {
             <Field>
               <FieldLabel>追补模式</FieldLabel>
               <FieldDescription>轮次进行中发出的补充要求如何处理。</FieldDescription>
-              <select className="mt-1 w-56 rounded-lg border border-border bg-background px-3 py-2.5 text-sm" aria-label="追补模式"
+              <select className="mt-1 w-56 border-y border-[var(--nd-rule-strong)] bg-[var(--nd-paper)] px-2 py-1.5 font-mono text-micro" aria-label="追补模式"
                 value={String(settings['followUpMode'] ?? 'queue')} onChange={(e) => set('followUpMode', e.target.value)}>
                 <option value="queue">排入下一步</option>
                 <option value="steer">立即调整</option>
@@ -286,7 +289,7 @@ export default function SettingsView() {
                   : '影响 send 时的 thinking 参数（引擎侧预算）。'
               }
             >
-              <select className="w-32 rounded-lg border border-border bg-background px-3 py-2.5 text-sm" aria-label="思考档位"
+              <select className="w-32 border-y border-[var(--nd-rule-strong)] bg-[var(--nd-paper)] px-2 py-1.5 font-mono text-micro" aria-label="思考档位"
                 value={thinkingLevel} onChange={(e) => setThinkingLevel(e.target.value)}>
                 {THINKING_LEVELS.map((l) => {
                   // 引擎没报告可用档位时不标注（宁可不标也不要标错）；
@@ -302,11 +305,11 @@ export default function SettingsView() {
             </Row>
             <Row label="输出上限" desc="单轮 max_tokens（本地发送参数）。">
               <input type="number" min={1} value={maxTokens} onChange={(e) => setMaxTokens(Number((e.target as HTMLInputElement).value))}
-                className="w-28 rounded-lg border border-border bg-background px-3 py-2.5 text-sm" aria-label="输出上限" />
+                className="w-28 border-y border-[var(--nd-rule-strong)] bg-[var(--nd-paper)] px-2 py-1.5 font-mono text-micro" aria-label="输出上限" />
             </Row>
             <Row label="温度" desc="0 更确定，1 更多样。">
               <input type="number" min={0} max={2} step={0.1} value={temperature} onChange={(e) => setTemperature(Number((e.target as HTMLInputElement).value))}
-                className="w-24 rounded-lg border border-border bg-background px-3 py-2.5 text-sm" aria-label="温度" />
+                className="w-24 border-y border-[var(--nd-rule-strong)] bg-[var(--nd-paper)] px-2 py-1.5 font-mono text-micro" aria-label="温度" />
             </Row>
             <Row label="思考预算 · 极简">
               <Slider k="thinkingBudgets.minimal" min={0} max={32000} step={512} fallback={1024} suffix="tokens" />
@@ -363,7 +366,7 @@ export default function SettingsView() {
               </div>
             </Row>
             {logs && (
-              <div className="flex flex-col mt-1 gap-1.5 rounded-lg border border-border bg-background/40 p-3 text-caption text-muted-foreground">
+              <div className="flex flex-col mt-1 gap-1.5 border-y border-[var(--nd-rule)] py-2 font-mono text-micro text-muted-foreground">
                 <p className="truncate font-mono">{logs.logs_dir}</p>
                 {logs.files.slice(0, 8).map((f) => (
                   <p key={f.name} className="flex justify-between gap-2"><span className="truncate font-mono">{f.name}</span><span>{f.size_mb.toFixed(2)} MB</span></p>
@@ -391,7 +394,7 @@ export default function SettingsView() {
                 type="number" min={1} max={8} value={subagent.max_concurrent}
                 onChange={(e) => setSubAgent({ ...subagent, max_concurrent: Number(e.target.value) })}
                 onBlur={() => void api.updateSubAgentConfig(subagent)}
-                className="w-20 rounded-lg border border-border bg-background px-3 py-2.5 text-sm outline-none focus-visible:border-ring"
+                className="w-20 border-y border-[var(--nd-rule-strong)] bg-[var(--nd-paper)] px-2 py-1.5 font-mono text-micro outline-none focus-visible:border-ring"
                 aria-label="最大并行"
               />
             </Row>
@@ -400,7 +403,7 @@ export default function SettingsView() {
                 type="number" min={30} max={1800} value={subagent.timeout_seconds}
                 onChange={(e) => setSubAgent({ ...subagent, timeout_seconds: Number(e.target.value) })}
                 onBlur={() => void api.updateSubAgentConfig(subagent)}
-                className="w-24 rounded-lg border border-border bg-background px-3 py-2.5 text-sm outline-none focus-visible:border-ring"
+                className="w-24 border-y border-[var(--nd-rule-strong)] bg-[var(--nd-paper)] px-2 py-1.5 font-mono text-micro outline-none focus-visible:border-ring"
                 aria-label="单任务超时"
               />
             </Row>

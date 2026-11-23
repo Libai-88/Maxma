@@ -44,7 +44,7 @@ function Section({ title, children, action }: { title: string; children: ReactNo
   return (
     <section className="border-b border-border/50 px-3 py-3">
       <div className="mb-2 flex items-center justify-between gap-2">
-        <h3 className="text-caption font-medium uppercase tracking-[0.12em] text-muted-foreground">{title}</h3>
+        <h3 className="font-mono text-micro text-muted-foreground">{title}</h3>
         {action}
       </div>
       {children}
@@ -364,7 +364,7 @@ export function CanvasInspector({
     <div className="flex h-full flex-col overflow-y-auto scrollbar-thin">
       <div className="flex items-center justify-between gap-2 border-b border-border/50 px-3 py-2.5">
         <div className="min-w-0">
-          <div className="text-caption uppercase tracking-[0.12em] text-muted-foreground">当前元素</div>
+          <div className="font-mono text-micro text-muted-foreground">当前元素</div>
           <div className="mt-0.5 text-xs font-medium text-foreground">{TYPE_LABELS[element.type]}</div>
         </div>
         <div className="flex items-center gap-1">

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { FolderOpen, HardDrive, Loader2, Plus, ShieldCheck, Sparkles } from 'lucide-react'
+import { FolderOpen, HardDrive, Loader2, Plus, ShieldCheck } from 'lucide-react'
 
 import { api } from '@/api'
 import { Button } from '@/components/ui/button'
@@ -141,33 +141,39 @@ export function NewTaskDialog({ open, onOpenChange, projectId, projectTitle, pro
 
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!next) reset(); onOpenChange(next) }}>
-      <DialogContent className="sm:max-w-xl">
+      <DialogContent className="sm:max-w-2xl">
         <DialogHeader>
-          <DialogTitle>新建任务</DialogTitle>
-          <DialogDescription>
+          <DialogTitle className="nd-title-sm">新建任务</DialogTitle>
+          <DialogDescription className="max-w-[56ch] text-body leading-relaxed">
             {projectTitle
               ? `任务会归入「${projectTitle}」，并使用项目的指令、默认模板和资产。`
               : '源工作区只读；产物写入任务自己的 staging 目录，验收后才算交付。'}
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-3">
-          <div className="flex flex-wrap gap-1.5">
-            {TASK_TEMPLATES.map((template) => (
-              <button
-                key={template.label}
-                type="button"
-                onClick={() => { setTitle(template.title); setObjective(template.objective) }}
-                className="inline-flex items-center gap-1.5 rounded-full border border-border bg-panel px-2.5 py-1.5 text-caption text-muted-foreground transition-colors duration-fast ease-standard hover:bg-accent/50 hover:text-foreground"
-              >
-                <Sparkles className="size-3" aria-hidden />
-                {template.label}
-              </button>
-            ))}
+        <div className="space-y-5">
+          <div>
+            <span className="nd-eyebrow">templates / 03</span>
+            <div className="mt-2 border-t border-[var(--nd-rule)]">
+              {TASK_TEMPLATES.map((template, index) => (
+                <button
+                  key={template.label}
+                  type="button"
+                  onClick={() => { setTitle(template.title); setObjective(template.objective) }}
+                  className="group flex w-full items-center gap-3 border-b border-[var(--nd-rule)] py-2.5 text-left text-ui text-foreground transition-colors duration-fast ease-standard hover:text-brand"
+                >
+                  <span className="nd-index">0{index + 1}</span>
+                  <span className="min-w-0 flex-1">{template.label}</span>
+                  <span className="font-mono text-micro text-muted-foreground opacity-0 transition-opacity duration-fast ease-standard group-hover:opacity-100 group-focus-visible:opacity-100">填入 →</span>
+                </button>
+              ))}
+            </div>
           </div>
-          <label className="block space-y-1.5">
-            <span className="text-sm font-medium text-foreground">标题</span>
+
+          <label className="block">
+            <span className="text-caption text-muted-foreground">标题</span>
             <Input
+              className="mt-1.5"
               value={title}
               onChange={(event) => setTitle(event.target.value)}
               placeholder="例如：整理本周实验记录"
@@ -175,20 +181,22 @@ export function NewTaskDialog({ open, onOpenChange, projectId, projectTitle, pro
               autoFocus
             />
           </label>
-          <label className="block space-y-1.5">
-            <span className="text-sm font-medium text-foreground">目标</span>
+          <label className="block">
+            <span className="text-caption text-muted-foreground">目标</span>
             <Textarea
-              className="min-h-24"
+              className="mt-1.5 min-h-24"
               value={objective}
               onChange={(event) => setObjective(event.target.value)}
               placeholder="要完成什么、交付什么格式、有哪些约束"
             />
+            <span className="mt-1.5 block font-mono text-micro text-muted-foreground">目标会作为任务正文保存；行宽按 56ch 阅读。</span>
           </label>
-          <div className="space-y-1.5">
-            <span className="text-sm font-medium text-foreground">源工作区</span>
-            <div className="flex gap-2">
+
+          <div>
+            <span className="text-caption text-muted-foreground">源工作区</span>
+            <div className="mt-1.5 flex gap-2">
               <Input
-                className="font-mono text-xs"
+                className="font-mono text-micro"
                 value={workspace}
                 onChange={(event) => setWorkspace(event.target.value)}
                 placeholder="绝对路径，例如 D:\\项目\\资料"
@@ -198,16 +206,17 @@ export function NewTaskDialog({ open, onOpenChange, projectId, projectTitle, pro
                 选择
               </Button>
             </div>
-            <p className="text-caption text-muted-foreground">
+            <p className="mt-1.5 text-caption text-muted-foreground">
               {projectTitle ? '必须位于项目的工作区根内；任务只能读取这里。' : '任务只能读取这里；不能直接改源文件。'}
             </p>
           </div>
-          <label className="block space-y-1.5">
-            <span className="text-sm font-medium text-foreground">权限</span>
+
+          <label className="block">
+            <span className="text-caption text-muted-foreground">权限</span>
             <select
               value={permission}
               onChange={(event) => setPermission(event.target.value)}
-              className="h-9 w-full rounded-lg border border-border bg-background px-3 text-sm text-foreground outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+              className="mt-1.5 h-9 w-full border-0 border-y border-[var(--nd-rule-strong)] bg-[var(--nd-paper-sunken)] px-0 text-ui text-foreground outline-none focus-visible:border-brand"
             >
               {MODE_ORDER.map((mode) => (
                 <option key={mode} value={mode}>{MODE_LABELS[mode]}</option>
@@ -215,39 +224,41 @@ export function NewTaskDialog({ open, onOpenChange, projectId, projectTitle, pro
             </select>
           </label>
 
-          <div className="rounded-lg border border-border bg-panel/50 p-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 text-sm font-medium text-foreground">
-                {effectivePolicy === 'local_only' ? <HardDrive className="size-4" aria-hidden /> : <ShieldCheck className="size-4" aria-hidden />}
-                模型路由与数据边界
+          <section className="border-t border-[var(--nd-rule-strong)] pt-4">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <div className="flex items-center gap-2">
+                {effectivePolicy === 'local_only' ? <HardDrive className="size-3.5 text-muted-foreground" aria-hidden /> : <ShieldCheck className="size-3.5 text-muted-foreground" aria-hidden />}
+                <span className="nd-eyebrow">routing</span>
+                <h3 className="nd-section-title">模型路由与数据边界</h3>
               </div>
-              <span className={effectivePolicy === 'local_only'
-                ? 'rounded-full border border-success/30 bg-success/10 px-2 py-1.5 text-micro text-success'
-                : 'rounded-full border border-border bg-card px-2 py-1.5 text-micro text-muted-foreground'}>
-                {effectivePolicy === 'local_only' ? '仅本地 · 0 次云端请求' : '允许云端'}
+              <span className="font-mono text-micro text-muted-foreground">
+                {effectivePolicy === 'local_only' ? '仅本地 · 0 次云端请求' : '允许云端 · 发送前确认'}
               </span>
             </div>
-            <div className="mt-2 grid gap-1.5 sm:grid-cols-3">
+            <div className="mt-3 grid gap-0 border-t border-[var(--nd-rule)] sm:grid-cols-3">
               {PROFILE_OPTIONS.map((option) => {
                 const disabled = effectivePolicy === 'local_only' && option.value !== 'private'
+                const active = effectiveProfile === option.value
                 return (
                   <button
                     key={option.value}
                     type="button"
                     disabled={disabled}
-                    aria-pressed={effectiveProfile === option.value}
+                    aria-pressed={active}
                     onClick={() => setProfile(option.value)}
-                    className={effectiveProfile === option.value
-                      ? 'rounded-md border border-primary/40 bg-primary/5 px-2.5 py-2 text-left'
-                      : 'rounded-md border border-border bg-card px-2.5 py-2 text-left transition-colors hover:bg-accent/40 disabled:cursor-not-allowed disabled:opacity-45'}
+                    className={[
+                      'border-b border-[var(--nd-rule)] px-0 py-3 text-left transition-colors duration-fast ease-standard',
+                      active ? 'border-t-2 border-t-brand' : 'border-t border-t-[var(--nd-rule)]',
+                      disabled ? 'cursor-not-allowed opacity-45' : 'hover:text-brand',
+                    ].join(' ')}
                   >
-                    <span className="block text-sm font-medium text-foreground">{option.label}</span>
-                    <span className="mt-0.5 block text-caption leading-relaxed text-muted-foreground">{option.detail}</span>
+                    <span className="block text-ui font-medium text-foreground">{option.label}</span>
+                    <span className="mt-1 block text-caption leading-relaxed text-muted-foreground">{option.detail}</span>
                   </button>
                 )
               })}
             </div>
-            <p className="mt-2 text-caption text-muted-foreground" aria-live="polite">
+            <p className="mt-3 font-mono text-micro leading-relaxed text-muted-foreground" aria-live="polite">
               {routeLoading
                 ? '正在检查可用模型…'
                 : routeError
@@ -257,24 +268,24 @@ export function NewTaskDialog({ open, onOpenChange, projectId, projectTitle, pro
                     : '还没有可用的模型渠道；创建后需要先配置模型。'}
             </p>
             {route?.fallback && (
-              <p className="mt-1 text-caption text-muted-foreground">已回退：{route.fallback.from_model} → {route.model}（{route.fallback.reason}）</p>
+              <p className="mt-1 font-mono text-micro text-muted-foreground">已回退：{route.fallback.from_model} → {route.model}（{route.fallback.reason}）</p>
             )}
             {effectivePolicy === 'cloud' && (
-              <label className="mt-2.5 flex items-start gap-2 border-t border-border pt-2.5 text-sm text-foreground">
+              <label className="mt-3 flex items-start gap-2 border-t border-[var(--nd-rule)] pt-3 text-meta text-foreground">
                 <input
                   type="checkbox"
-                  className="mt-0.5 size-4 rounded border-border"
+                  className="mt-0.5 size-4 shrink-0"
                   checked={cloudConsent}
                   onChange={(event) => setCloudConsent(event.target.checked)}
                 />
                 我确认这个任务的资料可能发送到云端模型；本机可用时不会发送。
               </label>
             )}
-          </div>
+          </section>
         </div>
 
         {error && (
-          <p className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
+          <p className="border-l-2 border-destructive pl-3 text-meta leading-relaxed text-destructive">
             {error}
           </p>
         )}

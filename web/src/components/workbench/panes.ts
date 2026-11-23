@@ -17,7 +17,7 @@ import {
   GitCompareArrows,
   Globe2,
   ListChecks,
-  Sparkles,
+  Brain,
   SquareTerminal,
   type LucideIcon,
 } from 'lucide-react'
@@ -64,7 +64,7 @@ export const WORKBENCH_PANES: readonly WorkbenchPaneMeta[] = [
     label: '推理',
     group: 'conversation',
     summary: '查看思考过程与工具时间线',
-    icon: Sparkles,
+    icon: Brain,
     requires: 'none',
     keepAlive: true,
     bodyClassName: 'overflow-y-auto scrollbar-thin p-2',

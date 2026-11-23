@@ -1,0 +1,5 @@
+✗ src\__ui_negative_probe.tsx:3  带边框容器留白不足（p=0 px=0 py=0）
+    border p-0 rounded-[16px] bg-card bg-purple-500 text-[10px] shadow-lg transition
+
+共 1 处。修法：带边框容器的 floor 是 p≥2 / px≥2 / py≥1.5（推荐 p-3 / px-3.5 / py-2.5）；
+行内 code 与状态胶囊至少要 py-0.5（推荐 py-1）。

@@ -11,7 +11,7 @@ export function ReasoningPane({ allTurns }: WorkbenchPaneProps) {
       {allTurns.flatMap((turn, ti) => turn.events
         .filter((ev) => ev.kind === 'thinking')
         .map((ev, ei) => (
-          <div key={`${ti}-${ei}`} className="rounded-lg border border-border bg-card p-3 text-xs text-muted-foreground">
+          <div key={`${ti}-${ei}`} className="border-b border-[var(--nd-rule)] py-2.5 font-mono text-micro leading-relaxed text-muted-foreground">
             {ev.kind === 'thinking' ? ev.tokens.slice(0, 200) : null}
           </div>
         )))}

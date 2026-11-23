@@ -127,7 +127,7 @@ function CodeView({ content, name }: { content: string; name: string }) {
   const lines = useMemo(() => content.split('\n'), [content])
   const shown = lines.slice(0, 5000)
   return (
-    <div className="min-h-0 flex-1 overflow-auto scrollbar-thin rounded-md border border-border bg-card/40">
+    <div className="min-h-0 flex-1 overflow-auto scrollbar-thin border-y border-[var(--nd-rule)] bg-[var(--nd-paper)]">
       <div className="min-w-max py-2 font-mono text-caption leading-5">
         {shown.map((line, index) => (
           <div key={index} className="flex">
@@ -181,7 +181,7 @@ function PreviewBody({
     return <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto scrollbar-thin p-3"><img src={preview.url} alt={tab.name} className="max-h-full max-w-full object-contain" /></div>
   }
   if (preview.kind === 'pdf') {
-    return <iframe src={preview.url} title={tab.name} className="min-h-0 flex-1 rounded-md border border-border bg-card" />
+    return <iframe src={preview.url} title={tab.name} className="min-h-0 flex-1 border-y border-[var(--nd-rule)] bg-[var(--nd-paper)]" />
   }
   if (preview.kind === 'office') {
     return <OfficePreview format={preview.format} blob={preview.blob} name={tab.name} />
@@ -200,7 +200,7 @@ function PreviewBody({
   }
   if (preview.kind === 'markdown') {
     return (
-      <div className="min-h-0 flex-1 overflow-y-auto scrollbar-thin rounded-md border border-border bg-card/40 p-3">
+      <div className="min-h-0 flex-1 overflow-y-auto scrollbar-thin border-y border-[var(--nd-rule)] bg-[var(--nd-paper)] p-3">
         <Markdown content={preview.content} />
         {preview.truncated && <p className="mt-2 text-caption text-muted-foreground">内容过长，仅显示前 2 MiB。</p>}
       </div>
@@ -244,7 +244,7 @@ export function FilePreview({
   const active = tabs.find((tab) => tab.path === activePath) ?? null
   if (!active) {
     return (
-      <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border p-6 text-center">
+      <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 border-y border-dashed border-[var(--nd-rule)] p-6 text-center">
         <FolderOpen className="size-6 text-muted-foreground" />
         <p className="text-caption text-muted-foreground">从左侧文件树选一个文件；文本文件可编辑。</p>
       </div>
@@ -255,7 +255,7 @@ export function FilePreview({
     <div className="flex min-h-0 flex-1 flex-col gap-1.5">
       <div className="flex min-h-8 items-center gap-1 overflow-x-auto scrollbar-thin border-b border-border pb-2">
         {tabs.map((tab) => (
-          <span key={tab.path} className={cn('flex shrink-0 items-center rounded-md border border-border text-caption', tab.path === activePath ? 'bg-accent text-foreground' : 'bg-card/40 text-muted-foreground')}>
+          <span key={tab.path} className={cn('flex shrink-0 items-center border-b-2 border-transparent text-caption', tab.path === activePath ? 'border-brand text-foreground' : 'text-muted-foreground')}>
             <button type="button" className="max-w-40 truncate px-2 py-1 text-left" title={tab.path} onClick={() => onSelect(tab.path)}>
               {dirtyPaths.has(tab.path) && <span className="mr-1 inline-block size-1.5 rounded-full bg-primary align-middle" aria-label="有未保存修改" />}
               {tab.name}

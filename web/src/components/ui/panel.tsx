@@ -34,11 +34,11 @@ function Panel({
     <section
       data-slot="panel"
       aria-label={title}
-      className={cn("glass-panel flex min-h-0 flex-col overflow-hidden rounded-md", className)}
+      className={cn("glass-panel flex min-h-0 flex-col overflow-hidden rounded-[4px]", className)}
       {...props}
     >
-      <header data-slot="panel-header" className={cn("flex h-9 shrink-0 items-center gap-1 pr-1.5", bar ? "pl-1.5" : "pl-3.5")}>
-        {bar ?? <h2 className="mr-auto truncate text-ui font-medium text-foreground/90">{title}</h2>}
+      <header data-slot="panel-header" className={cn("flex h-9 shrink-0 items-center gap-1 border-b border-[var(--nd-rule)] pr-1.5", bar ? "pl-1.5" : "pl-3.5")}>
+        {bar ?? <h2 className="mr-auto truncate font-mono text-micro text-muted-foreground">{title}</h2>}
         {actions}
         {onClose && (
           <Button

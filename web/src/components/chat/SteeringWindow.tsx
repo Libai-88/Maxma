@@ -131,7 +131,7 @@ export function SteeringWindow({
         title="实时调整"
         onClose={() => setDismissed(true)}
         closeLabel="关闭实时调整"
-        className="glass-panel"
+        className="nd-float"
         actions={
           <Button
             variant="ghost"

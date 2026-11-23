@@ -619,7 +619,7 @@ export function FilesPane({ sessionId }: WorkbenchPaneProps) {
 
   if (!activeRoot) {
     return (
-      <div className="flex flex-1 flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-border p-6 text-center">
+      <div className="flex flex-1 flex-col items-center justify-center gap-3 border-y border-dashed border-[var(--nd-rule)] p-6 text-center">
         <FolderOpen className="size-7 text-muted-foreground" />
         <div>
           <p className="text-caption text-foreground">还没有工作区</p>
@@ -649,7 +649,7 @@ export function FilesPane({ sessionId }: WorkbenchPaneProps) {
                   aria-label="切换工作区"
                   value={activeRoot.id}
                   onChange={(event) => switchRoot(event.target.value)}
-                  className="h-7 w-full appearance-none truncate rounded-md border border-border bg-card/50 pl-2 pr-7 text-caption outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="h-7 w-full appearance-none truncate border-y border-[var(--nd-rule-strong)] bg-[var(--nd-paper)] pl-2 pr-7 font-mono text-micro outline-none focus-visible:border-brand"
                 >
                   {roots.map((root) => <option key={root.id} value={root.id}>{root.label}{root.available === false ? '（不可用）' : ''}</option>)}
                 </select>

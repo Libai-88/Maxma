@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { Puzzle, AlertTriangle, Server, ExternalLink } from 'lucide-react'
+import { ExternalLink } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { Badge } from '@/components/ui/badge'
 import { cn } from '@/lib/utils'
 import { confirmAction } from '@/components/common/ConfirmDialog'
 import { useScrollFade } from '@/lib/useScrollFade'
@@ -198,13 +197,14 @@ export default function ExtensionView() {
 
   return (
     <div ref={scrollRef} className="ds-view scroll-fade flex flex-1 min-h-0 flex-col overflow-y-auto scrollbar-thin">
-      <div className="view-header mb-4">
-        <h2 className="text-xl font-semibold text-foreground">插件与工具</h2>
-        <p className="mt-1 text-sm text-muted-foreground">管理外部工具连接，查看已加载的 Skills</p>
+      <div className="view-header mb-4 border-b border-[var(--nd-rule-strong)] pb-4">
+        <span className="nd-eyebrow">extensions / registry</span>
+        <h2 className="nd-title">插件与工具</h2>
+        <p className="nd-prose mt-1 max-w-[64ch]">管理外部工具连接，查看已加载的 Skills</p>
       </div>
 
       {/* Tabs */}
-      <div role="tablist" aria-label="插件类别" className="mb-4 flex gap-2 rounded-lg border border-border bg-card p-2">
+      <div role="tablist" aria-label="插件类别" className="mb-4 flex gap-1 border-b border-[var(--nd-rule)]">
         {([
           { id: 'tools', label: '工具' },
           { id: 'skills', label: 'Skills' },
@@ -216,8 +216,8 @@ export default function ExtensionView() {
             role="tab"
             aria-selected={activeTab === t.id}
             className={cn(
-              'min-h-9 flex-1 rounded-lg text-sm text-muted-foreground transition-colors duration-fast ease-standard',
-              activeTab === t.id && 'bg-background text-foreground shadow-sm',
+              'min-h-9 border-b-2 px-4 font-mono text-micro transition-colors duration-fast ease-standard first:pl-0',
+              activeTab === t.id ? 'border-brand text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground',
             )}
             onClick={() => setTab(t.id)}
           >
@@ -236,19 +236,18 @@ export default function ExtensionView() {
           <span className="sr-only">正在扫描插件与 Skills…</span>
           <div className="grid grid-cols-2 gap-3 max-md:grid-cols-1" aria-hidden="true">
             {Array.from({ length: 6 }).map((_, n) => (
-              <div key={n} className="grid gap-2 rounded-lg border border-border bg-card p-4">
-                <span className="block h-2.5 rounded-full bg-muted" />
-                <span className="block h-2.5 w-[78%] rounded-full bg-muted" />
-                <span className="block h-2.5 w-[46%] rounded-full bg-muted" />
+              <div key={n} className="grid gap-2 border-b border-[var(--nd-rule)] py-4">
+                <span className="block h-2.5 w-[88%] bg-muted" />
+                <span className="block h-2.5 w-[78%] bg-muted" />
+                <span className="block h-2.5 w-[46%] bg-muted" />
               </div>
             ))}
           </div>
         </div>
       ) : error ? (
-        <div className="glass-panel flex flex-col items-center rounded-lg border border-border px-4 py-10 text-center">
-          <div className="mb-3 text-destructive"><AlertTriangle className="size-7" /></div>
-          <div className="mb-1 text-base font-semibold text-foreground">插件列表暂时不可用</div>
-          <p className="mb-4 text-sm text-muted-foreground">
+        <div className="border-l-2 border-destructive py-3 pl-4 text-left">
+          <div className="mb-1 font-mono text-micro text-destructive">插件列表暂时不可用</div>
+          <p className="mb-3 max-w-[60ch] text-meta text-muted-foreground">
             {error.includes('操作过于频繁') ? '请求过于频繁，稍后重试即可；页面上的其它功能不受影响。' : error}
           </p>
           <Button variant="outline" onClick={() => void load()}>重试</Button>
@@ -257,10 +256,10 @@ export default function ExtensionView() {
         <>
           {/* 系统状态（工具 tab） */}
           {activeTab === 'tools' && (
-            <div className="glass-panel mb-6 rounded-lg border border-border p-4">
-              <div className="grid grid-cols-[repeat(auto-fit,minmax(140px,1fr))] gap-4">
-                <div className="flex items-center gap-2 text-sm text-foreground">
-                  <span className={cn('size-2 rounded-full', systemStatus.sidecar_available ? 'bg-primary' : 'bg-muted-foreground')} />
+            <div className="mb-6 border-y border-[var(--nd-rule)] py-1">
+              <div className="grid grid-cols-[repeat(auto-fit,minmax(140px,1fr))] divide-x divide-[var(--nd-rule)]">
+                <div className="flex items-center gap-2 px-3 py-2 font-mono text-micro text-foreground">
+                  <span className={cn('size-1.5', systemStatus.sidecar_available ? 'bg-status-done' : 'bg-muted-foreground')} />
                   Pi Agent {systemStatus.sidecar_available ? '运行中' : '离线'}
                 </div>
                 <StatItem value={tools.length} label="工具" />
@@ -272,9 +271,9 @@ export default function ExtensionView() {
 
           {/* 自定义工具 */}
           {activeTab === 'tools' && customTools.length > 0 && (
-            <div className="mb-6 border-b border-border pb-6">
+            <div className="mb-6 border-b border-[var(--nd-rule)] pb-4">
               <SectionHeading>自定义工具 ({customTools.length})</SectionHeading>
-              <div className="flex flex-col gap-2">
+              <div className="flex flex-col border-t border-[var(--nd-rule)]">
                 {customTools.map((t) => (
                   <ExtCard key={t.name} name={t.label || t.name} source={t.category} description={t.description} />
                 ))}
@@ -284,11 +283,11 @@ export default function ExtensionView() {
 
           {/* Pi 默认工具 */}
           {activeTab === 'tools' && builtinTools.length > 0 && (
-            <div className="mb-6 border-b border-border pb-6">
+            <div className="mb-6 border-b border-[var(--nd-rule)] pb-4">
               <SectionHeading>Pi 默认工具 ({builtinTools.length})</SectionHeading>
-              <div className="flex flex-wrap gap-2">
+              <div className="flex flex-wrap gap-x-5 gap-y-1 border-t border-[var(--nd-rule)] pt-2">
                 {builtinTools.map((t) => (
-                  <div key={t.name} title={t.description} className="rounded-lg border border-border bg-card px-3.5 py-2.5 text-sm text-foreground">
+                  <div key={t.name} title={t.description} className="font-mono text-micro text-foreground">
                     {t.label || t.name}
                   </div>
                 ))}
@@ -298,7 +297,7 @@ export default function ExtensionView() {
 
           {/* Skills tab */}
           {activeTab === 'skills' && (
-            <div className="mb-6 border-b border-border pb-6">
+            <div className="mb-6 border-b border-[var(--nd-rule)] pb-4">
               <SkillMarket
                 skillQuery={skillQuery}
                 setSkillQuery={setSkillQuery}
@@ -328,9 +327,9 @@ export default function ExtensionView() {
                 ))}
               </div>
               {skills.length === 0 && (
-                <div className="rounded-lg border border-border py-8 text-center">
-                  <div className="mb-1 text-sm font-medium text-foreground">未发现 Skills</div>
-                  <div className="text-sm text-muted-foreground">Pi 会从当前配置的技能目录自动加载可用技能。</div>
+                <div className="border-t border-[var(--nd-rule)] py-6">
+                  <div className="font-mono text-micro text-foreground">未发现 Skills</div>
+                  <div className="mt-1 text-meta text-muted-foreground">Pi 会从当前配置的技能目录自动加载可用技能。</div>
                 </div>
               )}
             </div>
@@ -338,16 +337,16 @@ export default function ExtensionView() {
 
           {/* 工具 tab 空态 */}
           {activeTab === 'tools' && builtinTools.length === 0 && customTools.length === 0 && (
-            <div className="glass-panel flex flex-col items-center rounded-lg border border-border px-4 py-10 text-center">
-              <div className="mb-3 text-muted-foreground"><Puzzle className="size-7" /></div>
-              <div className="text-base font-semibold text-foreground">暂无可用工具</div>
+            <div className="border-y border-[var(--nd-rule)] py-8">
+              <span className="nd-eyebrow">tools / 00</span>
+              <div className="nd-title-sm mt-1">暂无可用工具</div>
             </div>
           )}
 
           {/* 刷新 */}
-          <div className="mb-6 flex">
-            <Button variant="outline" disabled={loading} onClick={() => void load()}>
-              {loading ? '刷新中…' : '⟳ 刷新'}
+          <div className="mb-6 flex border-t border-[var(--nd-rule)] pt-3">
+            <Button variant="ghost" disabled={loading} onClick={() => void load()}>
+              {loading ? '刷新中…' : '刷新'}
             </Button>
           </div>
         </>
@@ -358,15 +357,15 @@ export default function ExtensionView() {
 
 function StatItem({ value, label }: { value: number; label: string }) {
   return (
-    <div className="flex flex-col">
-      <span className="text-lg font-semibold text-foreground">{value}</span>
-      <span className="text-xs text-muted-foreground">{label}</span>
+    <div className="flex flex-col px-3 py-2">
+      <span className="font-mono text-body font-medium text-foreground">{value}</span>
+      <span className="font-mono text-micro text-muted-foreground">{label}</span>
     </div>
   )
 }
 
 function SectionHeading({ children }: { children: React.ReactNode }) {
-  return <h3 className="mb-3 text-base font-semibold text-foreground">{children}</h3>
+  return <h3 className="mb-2 font-mono text-micro text-muted-foreground">{children}</h3>
 }
 
 function ExtCard({
@@ -381,14 +380,14 @@ function ExtCard({
   description?: string
 }) {
   return (
-    <div className="rounded-lg border border-border bg-card p-4">
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-sm font-medium text-foreground">{name}</span>
+    <div className="border-b border-[var(--nd-rule)] py-2.5">
+      <div className="flex items-baseline justify-between gap-2">
+        <span className="text-ui font-medium text-foreground">{name}</span>
         {source && (
-          <Badge variant={sourceWarn ? 'destructive' : 'secondary'} className="text-xs">{source}</Badge>
+          <span className={cn('shrink-0 font-mono text-micro', sourceWarn ? 'text-destructive' : 'text-muted-foreground')}>{source}</span>
         )}
       </div>
-      {description && <div className="mt-1 text-sm text-muted-foreground">{description}</div>}
+      {description && <div className="mt-0.5 text-meta leading-relaxed text-muted-foreground">{description}</div>}
     </div>
   )
 }
@@ -425,23 +424,23 @@ function SkillMarket({
 }) {
   const totalPages = Math.ceil(marketTotal / marketPageSize)
   return (
-    <div className="glass-panel mb-6 rounded-lg border border-border p-4">
-      <div className="mb-4 flex flex-col gap-2 rounded-lg border border-primary/30 bg-primary/5 p-4">
-        <strong className="text-sm text-foreground">Maxma 随包 Skills</strong>
-        <span className="text-xs leading-relaxed text-muted-foreground">
+    <div className="mb-6 border-y border-[var(--nd-rule)] py-3">
+      <div className="mb-4 border-l-2 border-brand py-1.5 pl-3">
+        <strong className="font-mono text-micro text-foreground">Maxma 随包 Skills</strong>
+        <span className="mt-1 block text-meta leading-relaxed text-muted-foreground">
           编码、调试、执行流程、研究、文档、表格和安全审计能力已内置，无需下载或额外服务。
         </span>
       </div>
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-wrap items-baseline justify-between gap-3 border-b border-[var(--nd-rule)] pb-2">
         <div>
-          <h3 className="m-0 text-base font-semibold text-foreground">可选社区技能市场</h3>
-          <p className="mb-0 mt-1 text-xs text-muted-foreground">按需搜索并安装社区共享的 Agent Skills</p>
+          <h3 className="m-0 font-mono text-micro text-foreground">可选社区技能市场</h3>
+          <p className="mb-0 mt-1 text-meta text-muted-foreground">按需搜索并安装社区共享的 Agent Skills</p>
         </div>
-        <a href="https://skillhub.cn" target="_blank" rel="noreferrer" className="flex items-center gap-1 text-xs text-primary hover:underline">
+        <a href="https://skillhub.cn" target="_blank" rel="noreferrer" className="flex items-center gap-1 font-mono text-micro text-foreground underline underline-offset-4">
           打开市场 <ExternalLink className="size-3" />
         </a>
       </div>
-      <div className="my-3 flex gap-2">
+      <div className="my-3 flex items-end gap-2">
         <Input
           value={skillQuery}
           placeholder="搜索中文或英文技能"
@@ -450,36 +449,36 @@ function SkillMarket({
             if (e.key === 'Enter') onSearch()
           }}
         />
-        <Button disabled={skillMarketLoading} onClick={onSearch} className="shrink-0">
+        <Button variant="outline" disabled={skillMarketLoading} onClick={onSearch} className="shrink-0">
           {skillMarketLoading ? '搜索中…' : '搜索'}
         </Button>
       </div>
       {skillMarketError ? (
-        <p className="text-sm text-destructive">{skillMarketError}</p>
+        <p className="border-l-2 border-destructive py-1.5 pl-3 font-mono text-micro text-destructive">{skillMarketError}</p>
       ) : skillMarketLoading ? (
-        <div className="py-6 text-center text-sm text-muted-foreground">正在搜索 SkillHub…</div>
+        <div className="py-6 font-mono text-micro text-muted-foreground">正在搜索 SkillHub…</div>
       ) : (
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-2.5">
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] border-t border-[var(--nd-rule)]">
           {marketSkills.map((item) => {
             const installed = installedSkillNames.has(item.slug)
             return (
-              <article key={item.slug} className="min-w-0 rounded-lg border border-border bg-background p-4">
-                <div className="flex items-center justify-between gap-2">
-                  <strong className="truncate text-sm text-foreground">{item.name || item.slug}</strong>
-                  <span className="shrink-0 text-xs text-muted-foreground">{item.source === 'official' ? '官方' : '社区'}</span>
+              <article key={item.slug} className="min-w-0 border-b border-r border-[var(--nd-rule)] py-3 pr-3 sm:pr-4">
+                <div className="flex items-baseline justify-between gap-2">
+                  <strong className="truncate text-ui text-foreground">{item.name || item.slug}</strong>
+                  <span className="shrink-0 font-mono text-micro text-muted-foreground">{item.source === 'official' ? '官方' : '社区'}</span>
                 </div>
-                <p className="my-2 min-h-[3.4em] text-xs leading-relaxed text-muted-foreground">
+                <p className="my-1.5 min-h-[3.4em] text-meta leading-relaxed text-muted-foreground">
                   {item.description_zh || item.description || '暂无简介'}
                 </p>
-                <div className="flex gap-2.5 text-xs text-muted-foreground">
+                <div className="flex gap-2.5 font-mono text-micro text-muted-foreground">
                   <span>{item.ownerName || 'SkillHub'}</span>
                   <span>↓ {Number(item.downloads || 0).toLocaleString()}</span>
                   <span>★ {Number(item.stars || 0).toLocaleString()}</span>
                 </div>
                 <Button
                   size="sm"
-                  variant={installed ? 'secondary' : 'default'}
-                  className="mt-2.5 w-full"
+                  variant={installed ? 'ghost' : 'default'}
+                  className="mt-2 w-full"
                   disabled={installingSkill === item.slug || installed}
                   onClick={() => onInstall(item)}
                 >
@@ -489,17 +488,17 @@ function SkillMarket({
             )
           })}
           {marketSkills.length === 0 && (
-            <div className="col-span-full py-6 text-center text-sm text-muted-foreground">输入关键词搜索 SkillHub 中的技能。</div>
+            <div className="col-span-full py-6 font-mono text-micro text-muted-foreground">输入关键词搜索 SkillHub 中的技能。</div>
           )}
           {marketTotal > marketPageSize && (
-            <div className="col-span-full flex items-center justify-center gap-3 pt-1 text-xs text-muted-foreground">
-              <Button size="xs" variant="outline" disabled={marketPage <= 1 || skillMarketLoading} onClick={() => onChangePage(-1)}>
+            <div className="col-span-full flex items-center justify-center gap-3 pt-3 font-mono text-micro text-muted-foreground">
+              <Button size="xs" variant="ghost" disabled={marketPage <= 1 || skillMarketLoading} onClick={() => onChangePage(-1)}>
                 上一页
               </Button>
               <span>第 {marketPage} 页，共 {totalPages} 页</span>
               <Button
                 size="xs"
-                variant="outline"
+                variant="ghost"
                 disabled={marketPage * marketPageSize >= marketTotal || skillMarketLoading}
                 onClick={() => onChangePage(1)}
               >
@@ -751,24 +750,27 @@ function McpSection() {
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex items-center justify-between gap-3">
-        <h2 className="text-lg font-semibold text-foreground">MCP 服务</h2>
+      <div className="flex items-baseline justify-between gap-3 border-b border-[var(--nd-rule-strong)] pb-2">
+        <div>
+          <span className="nd-eyebrow">mcp / servers</span>
+          <h2 className="mt-0.5 font-heading text-title text-foreground">MCP 服务</h2>
+        </div>
         {mode === 'list' ? (
-          <Button onClick={startAdd}>+ 添加 MCP 服务器</Button>
+          <Button variant="outline" size="sm" onClick={startAdd}>添加 MCP 服务器</Button>
         ) : (
-          <Button variant="outline" onClick={cancelForm}>← 返回列表</Button>
+          <Button variant="ghost" size="sm" onClick={cancelForm}>← 返回列表</Button>
         )}
       </div>
 
       {globalMessage && (
-        <div className="rounded-lg border border-border bg-card px-3.5 py-2.5 text-sm text-muted-foreground">{globalMessage}</div>
+        <div className="border-y border-[var(--nd-rule)] px-2 py-1.5 font-mono text-micro text-muted-foreground">{globalMessage}</div>
       )}
 
       {mode === 'list' ? (
         serversLoading ? (
-          <div className="py-10 text-center text-sm text-muted-foreground">加载中...</div>
+          <div className="py-10 font-mono text-micro text-muted-foreground">加载中...</div>
         ) : loadError ? (
-          <div className="rounded-lg border border-destructive/40 px-3.5 py-2.5 text-sm text-destructive">
+          <div className="border-l-2 border-destructive py-2 pl-3 font-mono text-micro text-destructive">
             加载失败: {loadError}
             <div className="mt-2"><Button size="sm" onClick={() => void loadServers()}>重试</Button></div>
           </div>
@@ -779,43 +781,43 @@ function McpSection() {
             {servers.length === 0 ? (
               <McpEmptyState onAdd={startAdd} onExample={startAddWithExample} />
             ) : (
-              <div className="grid grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-3">
+              <div className="grid grid-cols-[repeat(auto-fill,minmax(280px,1fr))] border-t border-l border-[var(--nd-rule)]">
                 {servers.map((s) => (
-                  <div key={s.server_id} className="glass-panel flex flex-col gap-2 rounded-lg border border-border p-4">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="truncate text-sm font-medium text-foreground">{s.server_id}</span>
+                  <div key={s.server_id} className="flex flex-col gap-2 border-b border-r border-[var(--nd-rule)] p-3">
+                    <div className="flex items-baseline justify-between gap-2">
+                      <span className="truncate text-ui font-medium text-foreground">{s.server_id}</span>
                       <div className="flex shrink-0 items-center gap-2">
-                        <Badge variant="secondary" className="text-xs">{s.transport === 'streamable_http' ? 'HTTP' : s.transport === 'stdio' ? 'stdio' : s.transport}</Badge>
+                        <span className="font-mono text-micro text-muted-foreground">{s.transport === 'streamable_http' ? 'HTTP' : s.transport === 'stdio' ? 'stdio' : s.transport}</span>
                         <button
                           type="button"
                           title={s.enabled ? '已启用' : '已停用'}
-                          className={cn('size-4 rounded-full border', s.enabled ? 'border-primary bg-primary' : 'border-border bg-muted')}
+                          className={cn('size-3 border', s.enabled ? 'border-brand bg-brand' : 'border-[var(--nd-rule-strong)] bg-transparent')}
                           disabled={toggling.includes(s.server_id)}
                           onClick={() => void toggleServer(s.server_id, !s.enabled)}
                         />
                       </div>
                     </div>
-                    {s.description && <div className="text-xs text-muted-foreground">{s.description}</div>}
-                    <div className="font-mono text-xs text-muted-foreground">
+                    {s.description && <div className="text-meta text-muted-foreground">{s.description}</div>}
+                    <div className="font-mono text-micro text-muted-foreground">
                       {s.transport === 'stdio' ? (s.command || '-') : (s.url || '-')}
                     </div>
-                    <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                    <div className="flex items-center gap-2 font-mono text-micro text-muted-foreground">
                       <span>{s.tool_count} 个工具</span>
-                      {!s.enabled && <Badge variant="outline" className="text-xs">已停用</Badge>}
+                      {!s.enabled && <span>已停用</span>}
                     </div>
                     {testResultMap[s.server_id] && (
-                      <div className={cn('text-xs', testResultMap[s.server_id].success ? 'text-primary' : 'text-destructive')}>
+                      <div className={cn('font-mono text-micro', testResultMap[s.server_id].success ? 'text-primary' : 'text-destructive')}>
                         {testResultMap[s.server_id].success ? '✓ 连接正常' : `✗ ${testResultMap[s.server_id].error}`}
                       </div>
                     )}
-                    <div className="mt-1 flex gap-2">
-                      <Button size="xs" variant="outline" disabled={testingId !== null} onClick={() => void testServer(s)}>
+                    <div className="mt-1 flex gap-1">
+                      <Button size="xs" variant="ghost" disabled={testingId !== null} onClick={() => void testServer(s)}>
                         {testingId === s.server_id ? '测试中...' : '测试连接'}
                       </Button>
-                      <Button size="xs" variant="outline" disabled={loadingDetailId === s.server_id} onClick={() => void startEdit(s)}>
+                      <Button size="xs" variant="ghost" disabled={loadingDetailId === s.server_id} onClick={() => void startEdit(s)}>
                         {loadingDetailId === s.server_id ? '加载...' : '编辑'}
                       </Button>
-                      <Button size="xs" variant="destructive" disabled={deletingId === s.server_id} onClick={() => void deleteServer(s.server_id)}>
+                      <Button size="xs" variant="ghost" className="text-destructive" disabled={deletingId === s.server_id} onClick={() => void deleteServer(s.server_id)}>
                         {deletingId === s.server_id ? '删除中...' : '删除'}
                       </Button>
                     </div>
@@ -826,19 +828,19 @@ function McpSection() {
 
             {/* OMP 自动发现 */}
             {discoveredServers.length > 0 && (
-              <div className="glass-panel rounded-lg border border-border p-4">
-                <div className="mb-3 text-sm font-semibold text-foreground">OMP 自动发现</div>
-                <div className="flex flex-col gap-2">
+              <div className="border-y border-[var(--nd-rule)] py-3">
+                <div className="mb-2 font-mono text-micro text-muted-foreground">OMP 自动发现</div>
+                <div className="flex flex-col border-t border-[var(--nd-rule)]">
                   {discoveredServers.map((s) => (
-                    <div key={s.id} className="rounded-lg border border-border bg-card p-4">
-                      <div className="flex items-center gap-2">
-                        <span className="text-sm font-medium text-foreground">{s.name}</span>
-                        <Badge variant={s.status === 'connected' ? 'secondary' : 'destructive'} className="text-xs">{s.status}</Badge>
-                        <Badge variant="outline" className="text-xs">自动</Badge>
+                    <div key={s.id} className="border-b border-[var(--nd-rule)] py-2">
+                      <div className="flex items-baseline gap-2">
+                        <span className="text-ui font-medium text-foreground">{s.name}</span>
+                        <span className={cn('font-mono text-micro', s.status === 'connected' ? 'text-primary' : 'text-destructive')}>{s.status}</span>
+                        <span className="font-mono text-micro text-muted-foreground">自动</span>
                       </div>
                       {s.tools && s.tools.length > 0 && (
-                        <div className="mt-2 flex flex-wrap gap-1">
-                          {s.tools.map((t) => <Badge key={t} variant="secondary" className="text-xs">{t}</Badge>)}
+                        <div className="mt-1 flex flex-wrap gap-x-4 gap-y-0.5">
+                          {s.tools.map((t) => <span key={t} className="font-mono text-micro text-muted-foreground">{t}</span>)}
                         </div>
                       )}
                     </div>
@@ -867,32 +869,31 @@ function McpSection() {
 
 function McpEmptyState({ onAdd, onExample }: { onAdd: () => void; onExample: () => void }) {
   return (
-    <div className="glass-panel flex flex-col items-center gap-4 rounded-lg border border-border px-6 py-10 text-center">
-      <Server className="size-10 text-muted-foreground" />
-      <div>
-        <h3 className="text-base font-semibold text-foreground">开始使用 MCP 服务器</h3>
-        <p className="mt-1 max-w-xl text-sm text-muted-foreground">
-          MCP 是一种让 Maxma 与外部工具和服务安全连接的通用方式。通过添加 MCP 服务器，你的 AI 就能读取文件、查询信息、运行命令，能力大幅扩展。
-        </p>
+    <div className="border-y border-[var(--nd-rule)] py-8">
+      <span className="nd-eyebrow">mcp / 00</span>
+      <h3 className="nd-title-sm mt-1">开始使用 MCP 服务器</h3>
+      <p className="nd-prose mt-2 max-w-[64ch]">
+        MCP 是一种让 Maxma 与外部工具和服务安全连接的通用方式。通过添加 MCP 服务器，你的 AI 就能读取文件、查询信息、运行命令，能力大幅扩展。
+      </p>
+      <div className="mt-4 grid grid-cols-3 border-t border-[var(--nd-rule)] max-md:grid-cols-1">
+        <GuideCard index="01" title="什么是 MCP？" text={'MCP 相当于 AI 与各种工具之间的"翻译官"。有了 MCP 服务器，Maxma 就能跟你的文件、数据库、网页等各种工具和服务"对话"，就像跟人交流一样自然。'} />
+        <GuideCard index="02" title="常见用途" text="例如：读写和搜索本地文件、运行代码查看结果、获取网页内容、查询数据、管理代码版本、处理图片等。只要有命令行接口的工具或服务，都可以变成 MCP 服务器为 AI 所用。" />
+        <GuideCard index="03" title="快速开始" text="1. 点击下方按钮添加服务器 2. 给服务器取个名字、选好连接方式 3. 填好必要信息，保存后即可启用" />
       </div>
-      <div className="grid w-full grid-cols-3 gap-3 max-md:grid-cols-1">
-        <GuideCard title="什么是 MCP？" text={'MCP 相当于 AI 与各种工具之间的"翻译官"。有了 MCP 服务器，Maxma 就能跟你的文件、数据库、网页等各种工具和服务"对话"，就像跟人交流一样自然。'} />
-        <GuideCard title="常见用途" text="例如：读写和搜索本地文件、运行代码查看结果、获取网页内容、查询数据、管理代码版本、处理图片等。只要有命令行接口的工具或服务，都可以变成 MCP 服务器为 AI 所用。" />
-        <GuideCard title="快速开始" text="1. 点击下方按钮添加服务器 2. 给服务器取个名字、选好连接方式 3. 填好必要信息，保存后即可启用" />
-      </div>
-      <div className="flex gap-2">
-        <Button onClick={onAdd}>+ 添加 MCP 服务器</Button>
-        <Button variant="outline" onClick={onExample}>添加示例服务器</Button>
+      <div className="mt-4 flex gap-2">
+        <Button onClick={onAdd}>添加 MCP 服务器</Button>
+        <Button variant="ghost" onClick={onExample}>添加示例服务器</Button>
       </div>
     </div>
   )
 }
 
-function GuideCard({ title, text }: { title: string; text: string }) {
+function GuideCard({ index, title, text }: { index: string; title: string; text: string }) {
   return (
-    <div className="rounded-lg border border-border bg-card p-4 text-left">
-      <h4 className="mb-1 text-sm font-semibold text-foreground">{title}</h4>
-      <p className="m-0 text-xs leading-relaxed text-muted-foreground">{text}</p>
+    <div className="border-r border-b border-[var(--nd-rule)] py-3 pr-4 text-left last:border-r-0">
+      <span className="font-mono text-micro text-muted-foreground">{index}</span>
+      <h4 className="mb-1 mt-0.5 text-ui font-medium text-foreground">{title}</h4>
+      <p className="m-0 text-meta leading-relaxed text-muted-foreground">{text}</p>
     </div>
   )
 }
@@ -921,9 +922,9 @@ function McpFormView({
   function patch(p: Partial<McpForm>) {
     setForm({ ...form, ...p })
   }
-  const fieldClass = 'h-9 w-full rounded-lg border border-input bg-transparent px-3.5 text-sm text-foreground outline-none focus-visible:border-ring'
+  const fieldClass = 'h-8 w-full border-y border-[var(--nd-rule-strong)] bg-[var(--nd-paper)] px-2 font-mono text-micro text-foreground outline-none focus-visible:border-brand'
   return (
-    <div className="glass-panel flex flex-col gap-4 rounded-lg border border-border p-4">
+    <div className="flex flex-col gap-4 border-y border-[var(--nd-rule)] py-3">
       <div className="grid grid-cols-2 gap-4 max-md:grid-cols-1">
         <FormField label="服务器 ID" hint="唯一标识，创建后不可改">
           <Input value={form.server_id} disabled={editing} onChange={(e) => patch({ server_id: e.target.value })} />

@@ -1,19 +1,20 @@
 import { Link } from 'react-router-dom'
 import type { ReactNode } from 'react'
+import { Brain, Layers, Lock, MessageSquare, UserRound, Wrench, type LucideIcon } from 'lucide-react'
 
 interface Capability {
-  icon: string
+  icon: LucideIcon
   title: string
   desc: string
 }
 
 const capabilities: Capability[] = [
-  { icon: '💬', title: '多模型对话', desc: '支持 40+ 提供商（OpenAI / DeepSeek / Qwen / Ollama 等），可随时切换、fallback、对比' },
-  { icon: '🛠️', title: 'MCP 工具生态', desc: '通过 Model Context Protocol 接入文件、数据库、命令行、Web 服务等任意工具' },
-  { icon: '⚡', title: 'Skills 技能', desc: '用 Markdown 沉淀工作流与规范，AI 会根据上下文自动加载相关 Skill' },
-  { icon: '🧠', title: '长期记忆', desc: '记住你的偏好、项目背景、历史决策；可私密模式临时关闭' },
-  { icon: '🎨', title: '人设系统', desc: '为 AI 设定角色、语气、专业领域，适配不同场景' },
-  { icon: '🔒', title: '本地优先', desc: '所有数据保存在本地，无需注册账号；拒止锚强制阻断 + 工具调用逐次确认' },
+  { icon: MessageSquare, title: '多模型对话', desc: '支持 40+ 提供商（OpenAI / DeepSeek / Qwen / Ollama 等），可随时切换、fallback、对比' },
+  { icon: Wrench, title: 'MCP 工具生态', desc: '通过 Model Context Protocol 接入文件、数据库、命令行、Web 服务等任意工具' },
+  { icon: Layers, title: 'Skills 技能', desc: '用 Markdown 沉淀工作流与规范，AI 会根据上下文自动加载相关 Skill' },
+  { icon: Brain, title: '长期记忆', desc: '记住你的偏好、项目背景、历史决策；可私密模式临时关闭' },
+  { icon: UserRound, title: '人设系统', desc: '为 AI 设定角色、语气、专业领域，适配不同场景' },
+  { icon: Lock, title: '本地优先', desc: '所有数据保存在本地，无需注册账号；拒止锚强制阻断 + 工具调用逐次确认' },
 ]
 
 interface FaqSegment {
@@ -154,7 +155,7 @@ interface Step {
   desc: ReactNode
 }
 
-const inlineLink = 'text-primary font-semibold no-underline hover:underline'
+const inlineLink = 'nd-link'
 
 const steps: Step[] = [
   {
@@ -185,8 +186,8 @@ const steps: Step[] = [
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section className="rounded-lg bg-card p-4">
-      <h3 className="mb-3 text-base font-bold text-foreground">{title}</h3>
+    <section className="border-t border-[var(--nd-rule-strong)] pt-4">
+      <h3 className="mb-3 nd-section-title text-foreground">{title}</h3>
       {children}
     </section>
   )
@@ -194,7 +195,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 
 function renderSegment(seg: FaqSegment, i: number) {
   if (seg.strong) return <strong key={i} className="text-foreground font-semibold">{seg.text}</strong>
-  if (seg.code) return <code key={i} className="rounded-sm bg-muted px-1.5 py-1.5 font-mono text-xs">{seg.text}</code>
+  if (seg.code) return <code key={i} className="border-b border-[var(--nd-rule)] px-2 py-1.5 font-mono text-micro">{seg.text}</code>
   return <span key={i}>{seg.text}</span>
 }
 
@@ -208,17 +209,18 @@ export default function HelpView() {
   return (
     <div className="h-full overflow-y-auto scrollbar-thin">
       <div className="flex flex-col mx-auto w-full max-w-3xl gap-4 p-6">
-        <div>
-          <h2 className="text-xl font-semibold text-foreground">帮助 &amp; 关于 HELP</h2>
-          <p className="mt-1 text-sm text-muted-foreground">了解 Maxma 是什么、能做什么、如何开始</p>
+        <div className="border-b border-[var(--nd-rule-strong)] pb-5">
+          <span className="nd-eyebrow">help / about</span>
+          <h2 className="nd-title mt-2 text-foreground">帮助与关于</h2>
+          <p className="mt-2 max-w-[62ch] text-body leading-relaxed text-muted-foreground">了解 Maxma 是什么、能做什么、如何开始。</p>
         </div>
 
         <Section title="Maxma 是什么？">
-          <p className="mb-2.5 text-sm leading-relaxed text-muted-foreground">
+          <p className="mb-2.5 max-w-[68ch] text-body leading-relaxed text-muted-foreground">
             <strong className="text-foreground font-semibold">Maxma</strong> 是一款 <strong className="text-foreground font-semibold">本地优先</strong> 的 AI 桌面工作站。它把大模型对话、工具调用、MCP 生态、
             可复用 Skills、长期记忆与人设系统整合在一个应用中，所有数据都保存在你的电脑上，无需注册账号、无需上云。
           </p>
-          <p className="text-sm leading-relaxed text-muted-foreground">
+          <p className="max-w-[68ch] text-body leading-relaxed text-muted-foreground">
             和 Claude Desktop / ChatGPT Desktop 等云端方案不同，Maxma 让你 <strong className="text-foreground font-semibold">掌控自己的 AI</strong>：
             自由选择模型（DeepSeek / OpenAI / Qwen / Ollama 本地模型等 40+ 提供商）、
             自由扩展工具（通过 MCP 协议接入文件、数据库、命令行、Web 服务）、
@@ -227,30 +229,31 @@ export default function HelpView() {
         </Section>
 
         <Section title="核心能力一览">
-          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-            {capabilities.map((cap) => (
-              <div key={cap.title} className="flex items-start gap-3 rounded-lg border border-border bg-panel p-4">
-                <span className="text-2xl leading-none">{cap.icon}</span>
-                <div>
-                  <div className="text-sm font-bold text-foreground">{cap.title}</div>
-                  <div className="mt-1 text-sm leading-relaxed text-muted-foreground">{cap.desc}</div>
+          <div className="grid grid-cols-1 gap-x-8 sm:grid-cols-2">
+            {capabilities.map((cap) => {
+              const Icon = cap.icon
+              return (
+                <div key={cap.title} className="flex items-start gap-3 border-t border-[var(--nd-rule)] py-3">
+                  <Icon className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
+                  <div>
+                    <div className="text-ui font-medium text-foreground">{cap.title}</div>
+                    <div className="mt-1 text-caption leading-relaxed text-muted-foreground">{cap.desc}</div>
+                  </div>
                 </div>
-              </div>
-            ))}
+              )
+            })}
           </div>
         </Section>
 
         <Section title="三步开始使用">
-          <ol className="flex list-none flex-col gap-3 p-0">
+          <ol className="flex list-none flex-col p-0">
             {steps.map((step, idx) => (
-              <li key={idx} className="flex items-start gap-3 rounded-lg border border-border bg-panel p-4">
-                <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-bold text-primary-foreground">
-                  {idx + 1}
-                </span>
+              <li key={idx} className="grid grid-cols-[2rem_minmax(0,1fr)] gap-3 border-t border-[var(--nd-rule)] py-3">
+                <span className="nd-index pt-1">0{idx + 1}</span>
                 {/* min-w-0 + break-words：flex 子项默认 min-width:auto，长英文串会顶穿右边框 */}
                 <div className="min-w-0 flex-1 break-words">
-                  <div className="text-sm font-bold text-foreground">{step.title}</div>
-                  <div className="mt-1 text-sm leading-relaxed text-muted-foreground">{step.desc}</div>
+                  <div className="text-ui font-medium text-foreground">{step.title}</div>
+                  <div className="mt-1 text-caption leading-relaxed text-muted-foreground">{step.desc}</div>
                 </div>
               </li>
             ))}
@@ -258,13 +261,13 @@ export default function HelpView() {
         </Section>
 
         <Section title="常见问题 FAQ">
-          <div className="flex flex-col gap-2">
+          <div className="flex flex-col border-t border-[var(--nd-rule)]">
             {faqs.map((faq, idx) => (
-              <details key={idx} className="rounded-md border border-border bg-panel">
-                <summary className="cursor-pointer select-none break-words px-4 py-3 text-sm font-semibold text-foreground">
+              <details key={idx} className="group border-b border-[var(--nd-rule)]">
+                <summary className="cursor-pointer select-none break-words px-0 py-3 text-ui font-medium text-foreground list-none">
                   {faq.q}
                 </summary>
-                <p className="break-words px-4 pb-3.5 text-sm leading-relaxed text-muted-foreground">
+                <p className="break-words pb-3.5 text-caption leading-relaxed text-muted-foreground">
                   {faq.segments.map(renderSegment)}
                 </p>
               </details>
@@ -273,30 +276,30 @@ export default function HelpView() {
         </Section>
 
         <Section title="与 Claude Desktop / ChatGPT Desktop 的区别">
-          <div className="flex flex-col overflow-hidden rounded-md border border-border">
-            <div className="grid grid-cols-4 border-b border-border bg-muted text-sm font-bold text-foreground">
-              <div className="min-w-0 break-words border-r border-border px-3.5 py-2.5">能力</div>
-              <div className="min-w-0 break-words border-r border-border px-3.5 py-2.5">Maxma</div>
-              <div className="min-w-0 break-words border-r border-border px-3.5 py-2.5">Claude Desktop</div>
-              <div className="min-w-0 break-words px-3.5 py-2.5">ChatGPT Desktop</div>
+          <div className="flex flex-col overflow-hidden border-y border-[var(--nd-rule)]">
+            <div className="grid grid-cols-4 border-b border-[var(--nd-rule)] bg-[var(--nd-paper-sunken)] text-caption font-medium text-foreground">
+              <div className="min-w-0 break-words border-r border-[var(--nd-rule)] px-3 py-2.5">能力</div>
+              <div className="min-w-0 break-words border-r border-[var(--nd-rule)] px-3 py-2.5">Maxma</div>
+              <div className="min-w-0 break-words border-r border-[var(--nd-rule)] px-3 py-2.5">Claude Desktop</div>
+              <div className="min-w-0 break-words px-3 py-2.5">ChatGPT Desktop</div>
             </div>
             {comparison.map((row) => (
-              <div key={row.cap} className="grid grid-cols-4 border-b border-border last:border-b-0">
-                <div className="min-w-0 break-words border-r border-border px-3.5 py-2.5 text-sm font-semibold text-foreground">{row.cap}</div>
-                <div className="min-w-0 break-words border-r border-border px-3.5 py-2.5 text-sm text-muted-foreground"><CompareCellView cell={row.maxma} /></div>
-                <div className="min-w-0 break-words border-r border-border px-3.5 py-2.5 text-sm text-muted-foreground"><CompareCellView cell={row.claude} /></div>
-                <div className="min-w-0 break-words px-3.5 py-2.5 text-sm text-muted-foreground"><CompareCellView cell={row.chatgpt} /></div>
+              <div key={row.cap} className="grid grid-cols-4 border-b border-[var(--nd-rule)] last:border-b-0">
+                <div className="min-w-0 break-words border-r border-[var(--nd-rule)] px-3 py-2.5 text-caption font-medium text-foreground">{row.cap}</div>
+                <div className="min-w-0 break-words border-r border-[var(--nd-rule)] px-3 py-2.5 text-caption text-muted-foreground"><CompareCellView cell={row.maxma} /></div>
+                <div className="min-w-0 break-words border-r border-[var(--nd-rule)] px-3 py-2.5 text-caption text-muted-foreground"><CompareCellView cell={row.claude} /></div>
+                <div className="min-w-0 break-words px-3 py-2.5 text-caption text-muted-foreground"><CompareCellView cell={row.chatgpt} /></div>
               </div>
             ))}
           </div>
         </Section>
 
         <Section title="关于">
-          <p className="mb-2.5 text-sm leading-relaxed text-muted-foreground">
+          <p className="mb-2.5 max-w-[68ch] text-body leading-relaxed text-muted-foreground">
             Maxma 是一个开源项目，遵循本地优先、隐私优先、可扩展的设计理念。
-            所有数据保存在本地（<code className="rounded-sm bg-muted px-1.5 py-1.5 font-mono text-xs">{dataPath}</code>），不上传任何对话内容到第三方服务器（仅在你调用模型时直接与模型提供商通信）。
+            所有数据保存在本地（<code className="border-b border-[var(--nd-rule)] px-2 py-1.5 font-mono text-micro text-foreground">{dataPath}</code>），不上传任何对话内容到第三方服务器（仅在你调用模型时直接与模型提供商通信）。
           </p>
-          <p className="flex flex-wrap items-center gap-2 text-sm">
+          <p className="flex flex-wrap items-center gap-2 text-ui">
             <Link to="/privacy" className={inlineLink}>隐私仪表盘</Link>
             <span className="text-muted-foreground">·</span>
             <Link to="/appearance" className={inlineLink}>外观设置</Link>

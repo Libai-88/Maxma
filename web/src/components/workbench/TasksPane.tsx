@@ -47,15 +47,16 @@ export function TasksPane({
       )}
 
       {goalState?.goal && (
-        <section className="rounded-lg border border-border bg-card/40 p-2.5">
-          <div className="flex items-center gap-1.5 text-caption font-medium"><Target className="size-3.5" />目标</div>
-          <p className="mt-1.5 text-caption text-foreground">{goalState.goal.objective}</p>
-          <p className="mt-1 flex flex-wrap items-center gap-2 text-micro text-muted-foreground">
+        <section className="border-y border-[var(--nd-rule)] py-2">
+          <div className="flex items-center gap-1.5 font-mono text-micro text-muted-foreground"><Target className="size-3.5" />目标</div>
+          <p className="mt-1 text-ui text-foreground">{goalState.goal.objective}</p>
+          <p className="mt-1 flex flex-wrap items-center gap-2 font-mono text-micro text-muted-foreground">
             <span className={cn(
-              'rounded px-1 py-0.5',
-              goalState.goal.status === 'active' && 'bg-primary/10 text-foreground',
-              goalState.goal.status === 'complete' && 'bg-accent text-foreground',
+              'inline-flex items-center gap-1',
+              goalState.goal.status === 'active' && 'text-foreground',
+              goalState.goal.status === 'complete' && 'text-foreground',
             )}>
+              <span className={cn('size-1', goalState.goal.status === 'active' ? 'bg-primary' : 'bg-muted-foreground')} />
               {goalState.goal.status === 'active' ? '进行中' : goalState.goal.status === 'complete' ? '已完成' : goalState.goal.status}
             </span>
             <span>已用 {goalState.goal.tokensUsed ?? 0} tokens</span>
@@ -65,19 +66,19 @@ export function TasksPane({
       )}
 
       {tasks.length > 0 && (
-        <section className="flex min-h-0 flex-col gap-1">
-          <h3 className="px-1 text-caption font-medium text-muted-foreground">任务（{tasks.length}）</h3>
-          <div className="overflow-y-auto scrollbar-thin rounded-lg border border-border bg-card/40">
+        <section className="flex min-h-0 flex-col">
+          <h3 className="nd-eyebrow border-b border-[var(--nd-rule-strong)] pb-2">任务（{tasks.length}）</h3>
+          <div className="overflow-y-auto scrollbar-thin border-t border-[var(--nd-rule)]">
             {tasks.map((task) => (
-              <div key={task.id} className="flex items-start gap-2 border-b border-border/60 px-2 py-1.5 last:border-b-0">
+              <div key={task.id} className="flex items-start gap-2 border-b border-[var(--nd-rule)] px-2 py-1.5">
                 <span className={cn('mt-0.5', task.status === 'completed' && 'text-primary', task.status === 'failed' && 'text-destructive', task.status !== 'completed' && task.status !== 'failed' && 'text-muted-foreground')}>
                   {statusIcon(task.status)}
                 </span>
                 <div className="min-w-0 flex-1">
-                  <p className="text-caption text-foreground">{task.subject}</p>
-                  {task.description && <p className="text-micro text-muted-foreground">{task.description}</p>}
+                  <p className="text-ui text-foreground">{task.subject}</p>
+                  {task.description && <p className="text-meta text-muted-foreground">{task.description}</p>}
                 </div>
-                <span className="shrink-0 text-micro text-muted-foreground">{statusText(task.status)}</span>
+                <span className="shrink-0 font-mono text-micro text-muted-foreground">{statusText(task.status)}</span>
               </div>
             ))}
           </div>
@@ -85,19 +86,19 @@ export function TasksPane({
       )}
 
       {plans.length > 0 && (
-        <section className="flex min-h-0 flex-col gap-1">
-          <h3 className="px-1 text-caption font-medium text-muted-foreground">最近计划</h3>
+        <section className="flex min-h-0 flex-col">
+          <h3 className="nd-eyebrow border-b border-[var(--nd-rule-strong)] pb-2">最近计划</h3>
           {plans.map(({ turn, plan }) => (
-            <div key={`${turn.id}-${plan.planId}`} className="rounded-lg border border-border bg-card/40 p-2.5">
-              <div className="flex items-center justify-between gap-2 text-caption">
-                <span className="font-medium">计划 {plan.steps.length} 步</span>
-                <span className="text-micro text-muted-foreground">{plan.status === 'running' ? '执行中' : plan.status === 'approved' ? '已确认' : plan.status}</span>
+            <div key={`${turn.id}-${plan.planId}`} className="border-b border-[var(--nd-rule)] py-2">
+              <div className="flex items-center justify-between gap-2 font-mono text-micro">
+                <span className="text-foreground">计划 {plan.steps.length} 步</span>
+                <span className="text-muted-foreground">{plan.status === 'running' ? '执行中' : plan.status === 'approved' ? '已确认' : plan.status}</span>
               </div>
               <ol className="mt-1.5 space-y-1">
                 {plan.steps.map((step, index) => {
                   const stepStatus = plan.stepStatuses?.[String(index)] ?? (index < (plan.currentStepIndex ?? -1) ? 'done' : 'pending')
                   return (
-                    <li key={index} className="flex items-start gap-2 text-caption">
+                    <li key={index} className="flex items-start gap-2 text-meta">
                       <span className={cn('mt-0.5', stepStatus === 'done' && 'text-primary', stepStatus === 'failed' && 'text-destructive', stepStatus !== 'done' && stepStatus !== 'failed' && 'text-muted-foreground')}>
                         {stepStatus === 'done' ? <CheckCircle2 className="size-3.5" /> : stepStatus === 'failed' ? <XCircle className="size-3.5" /> : <Circle className="size-3.5" />}
                       </span>

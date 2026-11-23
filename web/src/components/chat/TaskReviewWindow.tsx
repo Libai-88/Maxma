@@ -119,7 +119,7 @@ export function TaskReviewWindow({
     >
       <Panel
         title="完成后验收"
-        className="glass-panel"
+        className="nd-float"
         actions={
           <Button
             variant="ghost"

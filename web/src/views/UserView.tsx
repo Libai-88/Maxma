@@ -75,24 +75,24 @@ export default function UserView() {
   }
 
   return (
-    <div className="app-scroll mx-auto w-full max-w-3xl px-6 py-8">
-      <header className="mb-5 flex items-baseline gap-3">
-        <h2 className="text-lg font-semibold">用户</h2>
-        <span className="text-xs uppercase tracking-widest text-muted-foreground">USER</span>
+    <div className="app-scroll mx-auto w-full max-w-3xl px-6 py-6">
+      <header className="mb-5 border-b border-[var(--nd-rule-strong)] pb-4">
+        <span className="nd-eyebrow">profile / user</span>
+        <h2 className="nd-title">用户</h2>
       </header>
 
-      <div className="mb-4 rounded-xl border border-border bg-card p-4 text-sm text-muted-foreground">
+      <div className="mb-4 border-l-2 border-[var(--nd-rule-strong)] py-1.5 pl-3 text-meta leading-relaxed text-muted-foreground">
         <p><strong className="text-foreground">USER.md</strong> 是你的「用户档案」，AI 在每次对话时会自动读取这里的内容，用来理解你是谁、喜欢什么、关心什么。写得越具体，AI 越能给你贴心的回答。建议写称呼/身份、偏好、兴趣与禁忌。留空也可以——AI 会基于对话逐步学习你。</p>
       </div>
 
-      <div className="mb-3 flex flex-wrap gap-2">
+      <div className="mb-3 flex flex-wrap gap-1">
         {USER_TEMPLATES.map((t) => (
-          <Button key={t.label} variant="outline" size="xs" onClick={() => { setContent(t.content); editorRef.current?.focus() }}>{t.label}</Button>
+          <Button key={t.label} variant="ghost" size="xs" onClick={() => { setContent(t.content); editorRef.current?.focus() }}>{t.label}</Button>
         ))}
       </div>
 
       {loading ? (
-        <div className="py-16 text-center text-sm text-muted-foreground">加载中…</div>
+        <div className="py-16 font-mono text-micro text-muted-foreground">加载中…</div>
       ) : (
         <>
           <textarea
@@ -101,19 +101,19 @@ export default function UserView() {
             onChange={(e) => setContent(e.target.value)}
             rows={20}
             placeholder="编辑用户描述…"
-            className="w-full rounded-xl border border-border bg-card p-4 font-mono text-ui leading-relaxed outline-none focus:border-ring"
+            className="w-full border-y border-[var(--nd-rule-strong)] bg-[var(--nd-paper)] px-3 py-3 font-mono text-ui leading-relaxed outline-none focus:border-brand"
             aria-label="用户档案编辑器"
           />
           <div className="mt-3 flex items-center justify-between">
-            <p className="text-xs text-muted-foreground">{content === saved ? '与已保存版本一致' : '有未保存的修改'}</p>
+            <p className="font-mono text-micro text-muted-foreground">{content === saved ? '与已保存版本一致' : '有未保存的修改'}</p>
             <Button size="sm" disabled={saving || content === saved} onClick={() => void save()}>
               {saving ? '保存中…' : '保存'}
             </Button>
           </div>
           {content && (
-            <details className="mt-6">
-              <summary className="cursor-pointer text-sm text-muted-foreground hover:text-foreground">预览渲染效果</summary>
-              <div className="mt-3 rounded-xl border border-border bg-card p-4">
+            <details className="mt-6 border-t border-[var(--nd-rule)] pt-3">
+              <summary className="cursor-pointer font-mono text-micro text-muted-foreground hover:text-foreground">预览渲染效果</summary>
+              <div className="mt-3 border-y border-[var(--nd-rule)] py-3">
                 <Markdown content={content} />
               </div>
             </details>

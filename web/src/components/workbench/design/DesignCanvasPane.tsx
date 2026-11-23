@@ -698,14 +698,14 @@ export function DesignCanvasPane({
 
         {busy && (
           <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center bg-background/40">
-            <span className="elev-2 inline-flex items-center gap-2 rounded-full border border-border bg-popover px-3 py-1.5 text-caption text-foreground">
+            <span className="elev-2 inline-flex items-center gap-2 border border-[var(--nd-rule)] bg-[var(--nd-paper)] px-3 py-1.5 text-caption text-foreground">
               <Loader2 className="size-3.5 animate-spin" /> 处理中…
             </span>
           </div>
         )}
 
         {notice && (
-          <div role="status" className="elev-2 absolute left-1/2 top-12 z-30 -translate-x-1/2 rounded-full border border-border bg-popover px-3 py-1.5 text-caption text-popover-foreground">
+          <div role="status" className="elev-2 absolute left-1/2 top-12 z-30 -translate-x-1/2 border border-[var(--nd-rule)] bg-[var(--nd-paper)] px-3 py-1.5 font-mono text-micro text-foreground">
             {notice}
           </div>
         )}

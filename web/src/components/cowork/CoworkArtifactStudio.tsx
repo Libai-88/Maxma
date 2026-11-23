@@ -6,7 +6,7 @@
  * 用 edit_office_file 精确修改并生成新版本。
  */
 
-import { Loader2, MousePointer2, Send, Sparkles } from 'lucide-react'
+import { FilePenLine, Loader2, MousePointer2, Send } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 
 import { api } from '@/api'
@@ -90,8 +90,8 @@ export function CoworkArtifactStudio({ taskId, artifact, onClose }: {
     <Dialog open onOpenChange={(open) => { if (!open) onClose() }}>
       <DialogContent className="flex h-[86vh] w-[min(1120px,calc(100vw-2rem))] max-w-none flex-col gap-3 p-0 sm:max-w-none">
         <DialogHeader className="shrink-0 border-b border-border px-5 py-4">
-          <DialogTitle className="flex items-center gap-2">
-            <Sparkles className="size-4 text-primary" aria-hidden />
+          <DialogTitle className="nd-title-sm flex items-center gap-2">
+            <FilePenLine className="size-4 text-primary" aria-hidden />
             {baseName(artifact.path)}
             <span className="text-caption font-normal text-muted-foreground">v{artifact.version}</span>
           </DialogTitle>
@@ -101,9 +101,9 @@ export function CoworkArtifactStudio({ taskId, artifact, onClose }: {
         </DialogHeader>
 
         <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 px-5 pb-4 lg:grid-cols-[minmax(0,1fr)_320px]">
-          <div className="flex min-h-0 flex-col rounded-lg border border-border bg-card/30 p-3">
-            {loading && <div className="flex flex-1 items-center justify-center gap-2 text-caption text-muted-foreground"><Loader2 className="size-3.5 animate-spin" />正在读取产物预览…</div>}
-            {error && <div className="flex flex-1 items-center justify-center p-4 text-caption text-destructive">{error}</div>}
+          <div className="flex min-h-0 flex-col border-y border-[var(--nd-rule-strong)] bg-[var(--nd-paper)] p-3">
+            {loading && <div className="flex flex-1 items-center justify-center gap-2 font-mono text-micro text-muted-foreground"><Loader2 className="size-3.5 animate-spin" />正在读取产物预览…</div>}
+            {error && <div className="flex flex-1 items-center justify-center p-4 font-mono text-micro text-destructive">{error}</div>}
             {!loading && !error && blob && format && (
               <OfficePreview format={format} blob={blob} name={baseName(artifact.path)} onSelection={setSelection} />
             )}
@@ -112,9 +112,9 @@ export function CoworkArtifactStudio({ taskId, artifact, onClose }: {
             )}
           </div>
 
-          <div className="flex min-h-0 flex-col gap-3">
-            <div className="rounded-lg border border-border bg-card/40 p-3">
-              <p className="flex items-center gap-1.5 text-caption font-medium text-foreground">
+          <div className="flex min-h-0 flex-col gap-3 border-l border-[var(--nd-rule)] pl-4">
+            <div className="border-b border-[var(--nd-rule)] pb-3">
+              <p className="flex items-center gap-1.5 font-mono text-micro text-muted-foreground">
                 <MousePointer2 className="size-3.5 text-primary" aria-hidden />
                 当前选区
               </p>

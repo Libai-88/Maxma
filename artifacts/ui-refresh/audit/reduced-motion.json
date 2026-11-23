@@ -1,0 +1,13 @@
+{
+  "media": "prefers-reduced-motion: reduce",
+  "viewport": { "width": 1440, "height": 900 },
+  "route": "/cowork",
+  "theme": "flexoki-dark",
+  "animatedElements": 0,
+  "transitionedElements": 0,
+  "thresholdSeconds": 0.1,
+  "samples": [],
+  "screenshot": "reduced-motion-dark.png",
+  "source": "a11y-media.json",
+  "note": "index.css 在 reduce 下将 animation/transition 全部设为 none；状态文字与语义圆点保持可见。"
+}

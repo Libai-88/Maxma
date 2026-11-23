@@ -217,7 +217,7 @@ export function ScreenshotAnnotator({
       <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto p-3">
         <canvas
           ref={canvasRef}
-          className="max-h-full max-w-full rounded-md border border-border bg-card elev-1"
+          className="max-h-full max-w-full border border-[var(--nd-rule)] bg-[var(--nd-paper)] elev-1"
           style={{ aspectRatio: `${image.width} / ${image.height}` }}
           onPointerDown={down}
           onPointerMove={move}

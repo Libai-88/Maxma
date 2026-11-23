@@ -1,21 +1,24 @@
-# Maxma 品牌指南 v2.0
+# Maxma 品牌指南 v3.0 · Night Desk
 
-> **唯一事实源（Source of Truth）**：本文档定义 Maxma 的品牌身份、视觉规范与声音准则。
-> 代码侧的活规范是 `web/src/solid-glass.css`（全部颜色 / 三层玻璃材质 / 圆角 / 动效）
-> 与 `web/src/index.css`（全局基座）。本文档与代码不一致时，以代码为准并回头修订本文档。
+> **唯一事实源**：本文档定义 Maxma 的品牌身份、视觉规范与声音准则。
+> 代码侧的活规范是 `web/src/night-desk.css`（材质、排版、`nd-*` 结构原语）、
+> `web/src/index.css`（字号与基座）、`web/src/theme-palettes.css`（五套主题）、
+> `web/src/solid-glass.css`（语义 token 与浮层材质）。本文档与代码不一致时，以代码为准并回头修订本文档。
 >
-> **v2.0（2026-11-11）**：视觉身份由「宣纸白 + 朱砂印」整站切换为 **Solid Glass 烟熏玻璃材质**
-> （见 §2）。品牌定位、声音三特质与文案纪律（§1）保持不变。
+> **v3.0（2026-11-23）**：视觉身份由 Solid Glass 整站玻璃切换为 **Night Desk 夜色工作台**：
+> 墨做骨架，纸做内容，玻璃只给浮层。品牌定位、声音三特质与文案纪律（§1）保持不变。
 
 ## 快速参考
 
 - **品牌定位**：本地优先的 AI Agent 桌面客户端 · 用户的首席思维伙伴
 - **Tagline**：Agent workspace
-- **材质**：Solid Glass —— 远看是实体，近看才是玻璃；厚度即层级
-- **基底**：`--background` 深冷灰（dark 是设计基准），面板为烟熏玻璃
-- **主色**：中性灰阶 + 单一状态色；颜色与动效只用于有意义的反馈
-- **字体**：Geist / Geist Mono（`@fontsource-variable`），中文回落 PingFang SC / Microsoft YaHei
-- **形态**：圆角 `--radius` 0.875rem，控件 0.7rem
+- **视觉命题**：夜色工作台 —— 一张被作者摆过的书桌，不是一套默认组件
+- **材质**：Ink（墨）/ Paper（纸）/ Glass（浮层玻璃），三层，不混用
+- **基底**：Flexoki `#100F0F` 深墨；内容纸面从当前主题混合，不写死第二套灰
+- **主色**：中性墨与纸占 90% 以上；品牌青只给可交互、当前、聚焦
+- **字体**：Newsreader + Noto Serif SC（标题）/ Geist + Noto Sans SC（正文）/ Geist Mono（数据）
+- **形态**：4px 纸面、6px 控件、12px 浮层；999px 只给圆点、头像、开关
+- **状态**：6px 语义圆点 + 12px 文字；文字用前景色，不靠彩色胶囊
 - **声音三特质**：克制 · 有分量 · 有温度
 
 ---
@@ -64,99 +67,234 @@ Maxma 不只交出结果，也把“结果怎么来的”一起交出：模型�
 
 ---
 
-## 2. 视觉体系：Solid Glass
+## 2. 视觉体系：Night Desk
 
-### 材质四律（改样式前必读）
+### 2.1 命题
 
-Solid Glass 是 shadcn/ui 的主题样式表，材质规则只有四条（`solid-glass.css` 头注释即其原文）：
+AI 感的根源不是紫色、Inter 或玻璃本身，而是**每一个选择都是默认值，页面上没有作者意图**。Night Desk 用三件材料把意图写死：
 
-1. **饰面在边缘**：顶边一线光（`--glass-rim`）、内部第二道细线（`--glass-inner`）、外圈发丝边（`--glass-edge`）、脚下阴影（`--glass-shade`）。**不在表面铺渐变**。
-2. **厚重，不飘**：中性灰，模糊只柔化身后内容、不放大它的颜色。
-3. **厚度即层级**：`panel`（最薄）< `card` < `popover`（最厚）。越厚越不透明。
-4. **单一状态**：hover / 选中 / 展开都穿同一件小块清玻璃（`.glass-chosen` / `.glass-held`）。
+| 材料 | 是什么 | 用在哪 | 不用在哪 |
+| --- | --- | --- | --- |
+| **Ink 墨** | 不透明页底、侧栏、顶栏、工具条 | 应用骨架、留白、分隔 | 不铺渐变、不做发光 |
+| **Paper 纸** | 从当前主题混出的平纸面，1px 细线，无阴影 | 任务卷宗、表单、列表、聊天阅读面 | 不做玻璃、不做四边框卡片墙 |
+| **Glass 玻璃** | 18px 模糊 + 单层浮起阴影 | Dialog、Popover、Dropdown、命令面板、浮动工具条 | **页面级表面一律禁止** |
 
-### 颜色
+### 2.2 材质四律（改样式前必读）
 
-- 全部颜色来自 `solid-glass.css` 的 CSS 变量，经 Tailwind v4 `@theme inline` 暴露为语义类：
-  `bg-background` / `bg-card` / `bg-panel` / `bg-popover` / `text-foreground` / `text-muted-foreground` /
-  `border-border` / `ring-ring` / `bg-primary` / `text-destructive` / `text-status-done` /
-  `text-status-running` / `text-status-interrupted`。
-- **禁止**硬编码 `#hex` / `oklch()` / `rgb()`，**禁止**使用 Tailwind 默认调色板类（`bg-red-500`、`text-emerald-300` 等）。
-  守卫脚本：`web/scripts/check-hardcoded-colors.mjs`（`npm run lint:colors`，豁免 `components/ui/` 框架源码）。
-- 暗色是设计基准；light 是同一批面板在白天下。**不再有 6 套主题**：只有 light / dark 两态。
+1. **页面是墨，工作是纸**：页面级面板平铺、有 1px 发丝线、无投影；不得出现整页卡片墙。
+2. **玻璃只给真正浮起来的层**：只有 `.nd-float`、popover、dialog、dropdown、command 可用 `backdrop-filter`；其余位置强制 `none`。
+3. **选中用线，不用填充胶囊**：当前行是 2px 品牌左线 + 主文字；不是圆角高亮块。
+4. **层级靠尺寸、留白和线，不靠模糊与阴影堆积**：纸面层级由 92% / 87% / 97% 的墨纸混合与 14% / 24% 的线完成。
 
-### 字体
+### 2.3 颜色
 
-- `--font-sans: "Geist Variable"`，`--font-mono: "Geist Mono Variable"`，中文回落 PingFang SC / Microsoft YaHei。
-- 代码、日志、diff、命令一律 `font-mono`；数据列开 `tabular-nums`。
+House palette 是 **Flexoki**，默认 `flexoki-dark`；Everforest / Kanagawa / Primrose / Sakura 是「阅读皮肤」，统一收在 `/appearance` 的折叠区，功能与持久化全部保留。
 
-### 圆角与阴影
+| 角色 | Dark | Light | 用途 |
+| --- | --- | --- | --- |
+| Ink / background | `#100F0F` | `#FFFCF0` | 页面底、侧栏、顶栏 |
+| Paper / surface | `color-mix(background 92%, foreground 8%)` | 同式 | 任务卷宗、表单、列表 |
+| Paper raised | `color-mix(background 87%, foreground 13%)` | 同式 | 浮起的纸、输入底 |
+| Text | `#CECDC3` | `#100F0F` | 主文字 |
+| Muted | `#878580` | `#6F6E69` | 次级文字，最低 4.5:1 |
+| Brand / action | `#3AA99F` | `#24837B` | 主操作、当前、聚焦 |
+| Success | `#879A39` | `#66800B` | 完成、通过 |
+| Attention | `#D0A215` | `#AD8301` | 等待、暂停、警示 |
+| Failure | `#D14D41` | `#AF3029` | 失败、拒绝、破坏性操作 |
 
-- `--radius: 0.875rem`；控件 `--radius-control: 0.7rem`。
-- 阴影只来自 `--glass-shade` / `--glass-contact`（脚下联系阴影），不做大范围柔光。
+规则：
 
----
+- 中性色占正常屏幕面积 ≥90%；品牌青只用于可交互、当前、聚焦，不做装饰。
+- **禁止紫色、蓝紫渐变、环境径向光晕**；禁止硬编码 `#hex` / `oklch()` / `rgb()`，颜色只从语义 token 来。
+- 状态是 **6px 语义圆点 + 12px 文字**：圆点带颜色，文字用 `--foreground`；不铺状态底色，不做多色胶囊。
+- 语义色文字必须可读：11px 与正文阈值 4.5:1，大字号 3:1。当前 16 个主题×路由组合的实测最低值为 4.56:1（`artifacts/ui-refresh/audit/contrast.json`）。
+- 五套主题的 `--nd-quiet` 按各自墨/纸亮度单独定标，不用一个百分比硬套五套主题。
 
+### 2.4 字体
 
-## 2.5 密度与内边距（文字永不贴边）
-
-Solid Glass 的组件用 `--card-spacing` 驱动卡片留白（官方示例在 `card-spacing` 里把同一个
-变量切到 `--spacing(4/5/6/8)`）。Maxma 沿用这条约定，并把它写成了可执行的下限：
-
-| 形态 | 内边距下限 | 说明 |
+| 角色 | 字体栈 | 用途 |
 | --- | --- | --- |
-| 页面级卡片（`rounded-xl border p-*`） | `p-4`（16px） | 标题 + 正文 + 控件的面板 |
-| 列表行 / 紧凑卡片 | `px-3.5 py-2.5`（14/10px） | provider 卡片、JetHub 行、设置行（`px-4`） |
-| 小按钮（`Button size="sm"`） | `h-8` + `px-3` | 高度由基元保证，文字垂直居中 |
-| 徽标 / 胶囊（`Badge` 或手写 chip） | `px-2.5 py-1`（10/4px） | 状态、分类、版本号 |
-| 行内 `code` | `px-1.5 py-0.5` | 正文里的等宽片段 |
-| 输入 / 下拉 | `h-9` + `px-3.5 py-2` | 与按钮同高 |
+| Heading | `"Newsreader Variable", "Noto Serif SC", "Songti SC", Georgia, serif` | 页面标题、卷宗标题、凭证标题 |
+| Sans | `"Geist Variable", "Noto Sans SC", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif` | 导航、按钮、正文、表单 |
+| Mono | `"Geist Mono Variable", "Noto Sans Mono", ui-monospace, SFMono-Regular, Menlo, monospace` | 编号、时间、路径、日志、指纹 |
 
-**硬规则**：任何自绘边框（`border`）或自绘底色（`bg-*` + `rounded`）的容器里，
-文字到边缘的距离不得小于 4px。`web/scripts/check-spacing.mjs` 在闸门里静态检查这条
-（带边框容器 p≥2 / px≥2 / py≥1.5；底色圆角块有水平内边距就必须有垂直内边距），
-`npm run lint:spacing` 可单独跑。
+字号阶（`web/src/index.css`）：
 
-长内容一律 `min-w-0` + `break-words`（flex/grid 子项默认 `min-width:auto`，
-长英文串/路径会把文字顶穿边框）；确需截断时用 `truncate` 并把全文放进 `title`。
+| Token | 尺寸 / 行高 | 角色 |
+| --- | --- | --- |
+| `--text-micro` / `--text-caption` | 11 / 16 | 脚注、单位、极短标签 |
+| `--text-meta` | 12 / 18 | 时间、计数、路径、状态词 |
+| `--text-ui` | 13 / 20 | 导航、按钮、表格单元 |
+| `--text-body` | 14 / 23 | 正文、聊天、表单值 |
+| `--text-subtitle` | 16 / 22 | 小节头、卡头 |
+| `--text-display` | 20 / 23 | 卷宗分节标题、凭证标题 |
+| `--text-title` | 28 / 31 | 页面标题、任务标题 |
+| `--text-hero` | 40 / 41 | 欢迎屏唯一大字 |
 
-## 3. Agent 语义组件
+规则：
 
-聊天与工具界面不再手搓，一律用 Solid Glass 的 agent 组件（`web/src/components/ui/`）：
+- 正文行宽 62–68ch；任务目标 62ch，聊天 68ch，表单帮助 56ch。
+- Display 级拉丁字距 `-0.02em`；中文不加字距。
+- 计数、大小、哈希、ID 用 `font-variant-numeric: tabular-nums`。
+- **最低 11px**；`text-[10px]` 为 0，未定义 `text-micro` 为 0。
+- CJK 用系统 Noto Sans SC / Noto Serif SC 可变字体；不许把中文交给无语义的默认回退。
 
-| 组件 | 用途 |
-|------|------|
-| `Composer` / `ComposerFooter` / `ComposerPick` | 输入框、附注行、模型/模式选择 |
-| `StatusGlyph` / `DotLoader` | 回合进行中在做什么 |
-| `Reasoning` | 模型思考，默认折叠 |
-| `StepGroup` / `StepRow` / `OutputBlock` | 工具调用步骤与输出 |
-| `DiffView` / `DiffStats` | 补丁 |
-| `AskCard` | Agent 向人提问与选项 |
-| `ContextRing` | 上下文窗口占用 |
-| `TaskNotice` | 任务结束通知 |
-| `Panel` / `Tag` | 容器与标签 |
-| `TurnStatus` | 回合状态行 |
+### 2.5 空间、圆角、高度
 
-新增界面优先复用上表；确无对应时，用 shadcn 原语（`Button` / `Card` / `Dialog` / `Select` / `Tabs` / `Field` …）+ 语义类组合。
+- 间距阶：4 / 8 / 12 / 16 / 24 / 32 / 48 / 64。
+- 页面沟槽：宽屏 32px，829px 为 20px。
+- 分节间距：32–40px，用线或足够留白分隔，不靠卡片。
+- 纸面内边距：20–24px；列表行：10–14px。
+- 圆角：`4px` 纸面 / 段控件外框、`6px` 控件与按钮、`12px` 浮层；`999px` 只给圆点、头像、开关、圆形图标底。
+- 高度：
+  - L0 页面与线：无阴影。
+  - L1 纸面：1px 发丝线 + 可选 1px 顶边；无大柔光。
+  - L2 浮动工具条 / popover：轻模糊 + 8–16px 单层阴影。
+  - L3 模态：更深模糊 + 24–60px 单层阴影。
+
+### 2.6 状态与反馈
+
+- 状态 = 圆点 + 词；词用前景色，圆点用语义色。**不要**把整词染成绿色/红色，也不要用状态胶囊。
+- 成功/失败/审批提示 = 2px 语义左线 + 文本；文本用前景色，语义只留在线上。
+- 运行中 = 圆点 loader 或 2px 进度线；不做 shimmer、流光、循环高亮。
+- 链接 = 前景色 + 细下划线；悬停加深。正文链接不靠低对比品牌色。
+
+### 2.7 动效
+
+- 时长：120ms 颜色，180ms 小位移，240ms 浮层进入。
+- 只动 `transform` 与 `opacity`；不做整页 fade-up、不做 section 级入场。
+- 必须尊重 `prefers-reduced-motion: reduce`（全局 kill switch）。
+- 必须尊重 `prefers-reduced-transparency: reduce`：玻璃退回不透明纸/墨，层级不丢。
+- 过渡统一 `--nd-ease: cubic-bezier(0.2, 0, 0, 1)`。
+
+### 2.8 密度
+
+密度只切纵向节奏（导航行高、页面留白、列表间距），**不动字号与控件尺寸**。`comfortable` / `compact` 两档由 `data-density` 驱动，避免“更紧凑”顺手牺牲可读性与触控尺寸。
 
 ---
 
-## 4. 动效体系
+## 3. 页面解剖
 
-- 时长与缓动来自 Solid Glass（`--ease-out` 等），过渡只用 `transform` / `opacity`。
-- 颜色与运动只用于**有意义的反馈**（流式光标、状态点、面板展开），不做装饰性循环动画。
-- **必须**支持 `prefers-reduced-motion: reduce`（`index.css` 全局 kill switch）。
-- 已下线：Inspira UI 的 32 个光效/流光/极光装饰件与页面转场体系（与「无渐变、克制」材质冲突）。
+### 3.1 壳与侧栏
+
+- 232px 不透明墨侧栏，1px 右线；品牌标记为定制 M 笔画 + `Maxma` 字标，不用圆角方块。
+- 分组标签 11–12px 中文，不做全大写 + 宽字距。
+- 当前页 = 2px 品牌左线 + 前景文字；不做圆角填充行。
+- 快捷键在 tooltip，不做导航徽标。
+- 829px 下导航可用、无横向滚动、每一项焦点可见。
+
+### 3.2 对话：摊开的笔记本
+
+- 欢迎态左对齐：`今天想弄清楚什么？`，一行解释，2×2 编号建议，底部纸面 composer。
+- 助手回答是无边框正文，68ch；用户消息是右对齐墨块。
+- 工具步骤在 2px 线后的边注，不做卡片。
+- 计划/审批通知是纸片 + 顶线 + 2px 语义左线。
+- 输入框是纸面 + 1px 发丝线，6px 内控件；浮起的审阅窗才用 12px 玻璃。
+
+### 3.3 任务工作台：卷宗
+
+- 宽屏三栏：项目索引 220 / 任务目录 300 / 卷宗余量；829px 项目索引收为顶部下拉，任务目录 220，卷宗 337。
+- 任务行 56px 高：标题 13/14，状态圆点 + 12px 词，时间 12。
+- 当前行 = 2px 品牌左线 + 4% 中性洗；不做圆角卡片行。
+- 项目 tab 是下划线 tab，不是圆角托盘。
+- 任务头 0 胶囊；任务内容 0 嵌套 `bg-card`。
+- 任务详情是一份文件：编号、标题、目标、元信息、执行记录、产物、写回备份、凭证；分节用线，不用卡片。
+
+### 3.4 交付凭证：收据
+
+- 标题 `交付凭证` 20px display；编号 `NO. …` 12px mono；无全大写 eyebrow。
+- 6 行账本：模型路由、审批、交付物、数据边界、指纹、签发时间；行间 1px 线。
+- 44px M 印章，单圈 1px 墨线，`-rotate-2`；无双圈、无圆头像底。
+- 底部 `本地核验通过` + 勾 + 指纹前缀，是文字不是绿胶囊。
+- 窄屏摘要是一行：`交付凭证 / NO. … / 仅本地 / 查看`。
+- 弹窗内不嵌套 `rounded border bg-panel` 卡片；markdown 阅读区用上下线 + 内部滚动。
+- 所有字段、核验规则、导出文件名保持不变。
+
+### 3.5 外观：材料样本册
+
+- 主块是正典 Night Desk（Flexoki）大预览 + 一句说明 + 浅/深切换 + 当前标记。
+- 密度是分段控件，不是两张卡。
+- 其余四套阅读皮肤收进 `<details>`，每行有色条、名称、en、描述、浅/深文字切换。
+- 预览用真实 `data-theme` token，不另抄色值。
+
+### 3.6 长尾页面
+
+- 审批中心：账本行、状态词、筛选文字；无胶囊无卡片。
+- 活动中心：按日期分组的竖排时间线；1px 线；类别是文字。
+- Onboarding：单列编号步骤 + 进度线；无三卡布局。
+- 工作台 pane：32px pane 头、下划线 tab、平内容。
+- 扩展/插件/能力/指标：列表和表格优先；只有独立对象才用卡。
+- `Sparkles` 结构性图标为 0；HelpView emoji 换成线性图标。
 
 ---
 
-## 5. 反参照（Anti-references）
+## 4. 组件契约
 
-- **不要 SaaS 模板感**：不做大白卡 + 品牌色左边条 + 渐变背景。
-- **不要液体玻璃**：不做近乎全透明、读者要与背景抢字的浮层。Solid Glass 只透轮廓。
-- **不要 AI 克隆界面**：不追随 ChatGPT/Claude 的 chat UI 范式，保持自己的视觉识别度。
-- **不要紫蓝 AI 渐变**。
-- **不要 emoji 当结构图标**：用 `lucide-react` 图标。
+### 4.1 原语
+
+| 原语 | 规则 |
+| --- | --- |
+| `Button` | 6px；默认 `backdrop-filter:none`；主按钮实心品牌色 + 自色 1px 边，无四层高光；hover 混 14% foreground，active 压暗 |
+| `Input` / `Textarea` / `Select` | 6px；上下 1px 发丝线纸面；focus 2px 品牌线，不做灰色 glow |
+| `Badge` | 4px；只在确有分类/版本身份时使用；不做状态胶囊 |
+| `Panel` / `Card` | 4px；平纸面、1px 线、无阴影；页面级不复用玻璃 |
+| `.nd-page` / `.nd-well` | 4px；纸面/凹面；整页只用一处主纸面 |
+| `.nd-row` | 无圆角；下 1px 线；选中 2px 品牌左线 |
+| `.nd-button` | 6px；与 Button 同材质 |
+| `.nd-float` / `.glass-panel.nd-float` | 12px；唯一允许 `blur(18px) saturate(115%)` 的页面元素 |
+| `.nd-count` | 4px 数字章；计数用，不是状态胶囊 |
+
+### 4.2 结构类
+
+`.nd-eyebrow`、`.nd-meta`、`.nd-title`、`.nd-title-sm`、`.nd-section-title`、`.nd-prose`、`.nd-status`、`.nd-index`、`.nd-case`、`.nd-page`、`.nd-well`、`.nd-row`、`.nd-section`、`.nd-section-head`、`.nd-button`、`.nd-button-primary`、`.nd-link`、`.nd-count`。
+
+其中 `.nd-eyebrow` / `.nd-meta` / `.nd-index` / `.nd-count` 的颜色为 `--nd-quiet`，按主题定标保证 11px ≥4.5:1；不要改回 `--nd-faint`。
+
+### 4.3 交互与可访问性
+
+- 键盘路径、ARIA 角色/标签、test hook 全部保持；视觉改造不得重命名业务按钮。
+- 焦点可见：2px 品牌线或同色 outline，对比 ≥3:1。
+- 200% 缩放不裁主操作、不重叠元信息。
+- 触控目标不小于 32px（紧凑场景），主操作不小于 36px。
+- 任何自绘边框/底色容器必须有内边距（`web/scripts/check-spacing.mjs`）。
+- 长内容 `min-w-0` + `break-words`；路径/哈希可截断但必须有全文 `title`。
+
+---
+
+## 5. 反参照与 AI Tell 纪律
+
+### 5.1 不做什么
+
+- 不做「hero + 三张功能卡」的 SaaS 模板。
+- 不做整页玻璃、发光边、彩色柔光、紫蓝渐变。
+- 不做全大写宽字距的小标题、10px 微字、四格 KPI 假仪表盘。
+- 不做 sparkle 当魔法、emoji 当结构图标、渐变文字、循环 shimmer。
+- 不做「所有卡 24px 内边距 + 同一圆角」的自动生成节奏。
+- 不把状态做成多色胶囊；不把按钮做成玻璃药丸。
+
+### 5.2 验收方式
+
+- 外部 `ai-design-tells` 在真实页面上跑，深/浅两态分别计分；不以静态稿代替。
+- 当前结果：`/`、`/cowork`、`/appearance`、`/help`、`/providers` × 深/浅全部 **score 0.0，fired 0，grade A**。
+- 27 条逐条处置见 `artifacts/ui-refresh/audit/tells-27-disposition.md`。
+- 分数只是下限：不得为了分数加第三种圆角、假 KPI、假悬浮层。修的是设计，不是检测器。
+
+### 5.3 可执行守卫
+
+| 守卫 | 命令 | 当前 |
+| --- | --- | --- |
+| 硬编码颜色 | `node web/scripts/check-hardcoded-colors.mjs` | 0 |
+| 间距/贴边 | `node web/scripts/check-spacing.mjs` | 126 TSX 通过 |
+| 字号/动效/阴影 | `node web/scripts/check-type-scale.mjs` | 0 存量 |
+| 类型 | `bun run typecheck` | 通过 |
+| 测试 | `bun test` | 115 pass / 0 fail / 1018 expect |
+| 构建 | `bun run build` | 通过（21.76s） |
+| 对比度 | `bun D:\Temp\maxma-contrast.mjs` | 默认 16 组 + 五主题 30 组，0 失败 |
+| Tell | `scripts/audit-maxma-tells.py` | 5 路由 × 深/浅，10/10 score 0.0、fired 0 |
+| 键盘 | `bun D:\Temp\maxma-keyboard.mjs` | 84/84 `:focus-visible` |
+| 200% / reduced media | `bun D:\Temp\maxma-a11y-media.mjs` | 720×450 @2× 无横滚；0 动画；dialog/overlay 无 blur |
+| 性能 | `bun D:\Temp\maxma-perf.mjs` | cold -8.2%、路由 -7.9%、页面级 blur 9→0 |
+| 便携包 | `build-desktop-portable.ps1` + `build/portable-smoke-test.ps1` | 244.1 MB；启动与核心 API PASS |
 
 ---
 
@@ -165,8 +303,6 @@ Solid Glass 的组件用 `--card-spacing` 驱动卡片留白（官方示例在 `
 **铁律：永不替换引擎原生 prompt**，只通过官方 `appendSystemPrompt` 追加。
 实现在 `bun-sidecar/src/kernel/persona-prompt.ts` 的 `loadPersonaSystemPrompt()`，
 由 `kernel/bridge-pi.ts` 在 `create_session` 时追加到引擎原生 system prompt 之后。
-
-### 组成
 
 | 块 | 来源 | 说明 |
 |----|------|------|
@@ -186,4 +322,6 @@ Solid Glass 的组件用 `--card-spacing` 驱动卡片留白（官方示例在 `
 |------|------|------|
 | v1.0 | 2026-10-28 | 初版（宣纸 + 朱砂），34-Token 契约 |
 | v1.1 | 2026-11-07 | 新增 §9 页面级规范：共享类契约、token 化圆角/阴影/断点、动效密度开关 |
-| v2.0 | 2026-11-11 | 前端重写为 React 19 + Tailwind 4 + shadcn(base-nova) + Solid Glass；视觉身份整体切换为烟熏玻璃材质；6 主题收敛为 light/dark；字体换 Geist；新增 §3 Agent 语义组件 |
+| v2.0 | 2026-11-11 | 重写为 React 19 + Tailwind 4 + shadcn(base-nova) + Solid Glass；视觉身份为烟熏玻璃；6 主题收敛 light/dark；Geist |
+| v3.0 | 2026-11-23 | Night Desk：Ink/Paper/Glass 三层，玻璃只给浮层；Newsreader/Noto Serif SC + Geist/Noto Sans SC + Geist Mono；4/6/12 圆角；状态点+词；五套主题改为阅读皮肤；27 Tell 全绿；对比度 0 失败 |
+| v3.1 | 2026-11-23 | P4 收口：106 张矩阵 0 溢出；10/10 Tell 0.0；84/84 键盘；720×450 @2× 无裁切；reduced motion 0 动画、reduced transparency 无 blur；页面级 blur 9→0，cold -8.2%；便携包 244.1MB 冒烟 PASS |

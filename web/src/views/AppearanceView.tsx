@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Check, Maximize2, Minimize2, Moon, Sun } from 'lucide-react'
+import { Check, Moon, Sun } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import {
   applyTheme,
@@ -25,10 +25,78 @@ const DENSITIES: DensityMeta[] = [
 ]
 
 const MODES: ThemeMode[] = ['light', 'dark']
+const CANON = 'flexoki'
+
+function modeOf(theme: ThemeId): ThemeMode {
+  return theme.endsWith('-light') ? 'light' : 'dark'
+}
+
+function modeLabel(mode: ThemeMode) {
+  return mode === 'light' ? '浅色' : '深色'
+}
+
+/** One miniature workbench rendered with the real `data-theme` tokens, so the
+ *  sample book never keeps a second copy of the palette in TSX. */
+function CanonPreview({ mode }: { mode: ThemeMode }) {
+  return (
+    <div className={cn('nd-preview border border-[var(--nd-rule)]', mode === 'dark' && 'dark')} data-theme={themeId(CANON, mode)}>
+      <div className="grid grid-cols-1 sm:grid-cols-[104px_minmax(0,1fr)]">
+        <aside className="hidden flex-col gap-1 border-r border-[var(--nd-rule)] bg-[var(--background)] p-3 sm:flex" aria-hidden="true">
+          <div className="flex items-center gap-1.5 pb-2">
+            <span className="block size-2 border border-[var(--primary)]" />
+            <span className="font-heading text-meta font-semibold text-[var(--foreground)]">Maxma</span>
+          </div>
+          <span className="border-l-2 border-[var(--primary)] py-1.5 pl-2 font-mono text-micro text-[var(--foreground)]">对话</span>
+          <span className="border-l-2 border-transparent py-1.5 pl-2 font-mono text-micro text-[var(--muted-foreground)]">任务</span>
+          <span className="border-l-2 border-transparent py-1.5 pl-2 font-mono text-micro text-[var(--muted-foreground)]">项目</span>
+        </aside>
+
+        <div className="bg-[var(--background)] p-4">
+          <div className="flex items-baseline justify-between gap-3 border-b border-[var(--nd-rule-strong)] pb-2">
+            <span className="font-mono text-micro text-[var(--muted-foreground)]">case / 014</span>
+            <span className="font-mono text-micro text-[var(--muted-foreground)]">2026-11-23</span>
+          </div>
+          <h3 className="mt-3 font-heading text-section leading-tight tracking-[-0.02em] text-[var(--foreground)]">
+            五份 PDF 热导率摘要
+          </h3>
+          <p className="mt-2 max-w-[52ch] text-meta leading-relaxed text-[var(--muted-foreground)]">
+            逐份阅读并标记页码，摘要里每一次引用都要写出文件名与页号。
+          </p>
+          <div className="mt-3 flex items-center gap-3">
+            <span className="inline-flex h-7 items-center border border-[var(--primary)] bg-[var(--primary)] px-2.5 text-micro font-medium text-[var(--primary-foreground)]">
+              开始执行
+            </span>
+            <span className="font-mono text-micro text-[var(--muted-foreground)]">仅本地 · 0 云端请求</span>
+          </div>
+          <div className="mt-4 border border-[var(--nd-rule)] bg-[var(--card)] p-3">
+            <div className="flex items-baseline justify-between gap-3">
+              <span className="font-mono text-micro text-[var(--muted-foreground)]">01 执行记录</span>
+              <span className="font-mono text-micro text-[var(--muted-foreground)]">2 / 5</span>
+            </div>
+            <div className="mt-2 flex items-center gap-2 border-t border-[var(--nd-rule)] pt-2">
+              <span className="size-1.5 rounded-full bg-[var(--brand)]" />
+              <span className="text-meta text-[var(--foreground)]">读取 paper-1.pdf</span>
+              <span className="ml-auto font-mono text-micro text-[var(--muted-foreground)]">done</span>
+            </div>
+            <div className="mt-1 flex items-center gap-2">
+              <span className="size-1.5 rounded-full bg-[var(--muted-foreground)]" />
+              <span className="text-meta text-[var(--muted-foreground)]">读取 paper-2.pdf</span>
+              <span className="ml-auto font-mono text-micro text-[var(--muted-foreground)]">run</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
 
 export default function AppearanceView() {
   const [theme, setThemeState] = useState<ThemeId>(readStoredTheme)
   const [density, setDensityState] = useState<DensityId>(readDensity)
+  const currentMode = modeOf(theme)
+  const currentFamily = getThemeFamily(theme)
+  const canonMode: ThemeMode = currentFamily === CANON ? currentMode : 'dark'
+  const skins = THEME_FAMILIES.filter((family) => family.id !== CANON)
 
   useEffect(() => {
     applyTheme(theme)
@@ -46,103 +114,71 @@ export default function AppearanceView() {
 
   return (
     <div className="h-full overflow-y-auto scrollbar-thin">
-      <div className="flex flex-col mx-auto w-full max-w-3xl gap-4 p-6">
+      <div className="mx-auto flex w-full max-w-3xl flex-col gap-8 p-6">
         <div>
-          <h2 className="text-xl font-semibold text-foreground">外观</h2>
-          <p className="mt-1 text-sm text-muted-foreground">
-            五套主题，每套都有浅色与深色。改动立即生效并保存在本机。
+          <div className="flex items-center gap-2 border-b border-[var(--nd-rule-strong)] pb-2">
+            <span className="nd-eyebrow">settings / appearance</span>
+            <span className="h-px flex-1 bg-[var(--nd-rule)]" aria-hidden />
+          </div>
+          <h2 className="nd-title mt-4 text-foreground">外观</h2>
+          <p className="mt-2 max-w-[62ch] text-meta leading-relaxed text-muted-foreground">
+            墨做骨架，纸做内容，玻璃只留给浮层。暖纸是品牌正典；其余四套作为阅读皮肤折叠保留。
+            改动立即生效并保存在本机。
           </p>
         </div>
 
-        <section className="rounded-lg bg-card p-4">
-          <h3 className="text-base font-semibold text-foreground">主题</h3>
-          <p className="mb-4 mt-1 text-xs text-muted-foreground">
-            Solid Glass 的五套材质基调，全部不含紫色；每套都能单独切换明暗。
+        <section className="border-t border-[var(--nd-rule-strong)] pt-3">
+          <div className="flex items-baseline justify-between gap-3">
+            <h3 className="nd-section-title text-foreground">正典 · Night Desk</h3>
+            <span className="nd-meta">Flexoki</span>
+          </div>
+          <p className="mt-1.5 mb-4 max-w-[62ch] text-caption leading-relaxed text-muted-foreground">
+            同一套骨架换纸色。下面是真实 token 渲染的工作台缩影，不是另一套配色。
           </p>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            {THEME_FAMILIES.map((family) => {
-              const active = getThemeFamily(theme) === family.id
-              return (
-                <div
-                  key={family.id}
-                  className={cn(
-                    'group flex flex-col gap-3 rounded-lg border p-4 transition-colors duration-fast ease-standard',
-                    active
-                      // 选中态用主题自己的「the one state」：.glass-chosen 画的是
-                      // 一块被点亮的玻璃。原来这里写 border-primary + bg-card，
-                      // 而 .bg-card 会把 border-width 归零——那圈边框从来没被画出来过。
-                      ? 'glass-chosen'
-                      : 'border-border bg-panel hover:border-primary/40',
-                  )}
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                        <span className="text-sm font-medium text-foreground">{family.name}</span>
-                        <span className="text-meta text-muted-foreground">{family.en}</span>
-                      </div>
-                      <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{family.desc}</p>
-                    </div>
-                    {active && <Check className="mt-0.5 size-4 shrink-0 text-primary" aria-label="当前主题" />}
-                  </div>
 
-                  {/* 预览使用真实的 data-theme token，不在 TSX 里另抄一份色值。 */}
-                  <div className="grid grid-cols-2 gap-2" aria-hidden="true">
-                    {MODES.map((mode) => (
-                      <div
-                        key={mode}
-                        data-theme={themeId(family.id, mode)}
-                        className={cn(
-                          'relative h-20 overflow-hidden rounded-md border border-border bg-background',
-                          mode === 'dark' && 'dark',
-                        )}
-                      >
-                        <span className="absolute left-0 top-0 h-full w-1/3 border-r border-border bg-panel" />
-                        <span className="absolute left-2 top-2 size-2.5 rounded-full bg-primary" />
-                        <span className="absolute bottom-2 right-2 text-sm font-semibold text-foreground">Aa</span>
-                        <span className="absolute bottom-2 left-2 text-caption text-muted-foreground">
-                          {mode === 'light' ? '浅' : '深'}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
+          <CanonPreview mode={canonMode} />
 
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {MODES.map((mode) => {
-                      const id = themeId(family.id, mode)
-                      const selected = theme === id
-                      return (
-                        <button
-                          key={mode}
-                          type="button"
-                          onClick={() => selectTheme(id)}
-                          aria-pressed={selected}
-                          className={cn(
-                            'inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-meta transition-colors duration-fast ease-standard',
-                            selected
-                              ? 'border-ring bg-secondary text-foreground'
-                              : 'border-border text-muted-foreground hover:bg-secondary',
-                          )}
-                        >
-                          {mode === 'light' ? <Sun className="size-3.5" /> : <Moon className="size-3.5" />}
-                          {mode === 'light' ? '浅色' : '深色'}
-                        </button>
-                      )
-                    })}
-                  </div>
-                </div>
-              )
-            })}
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-4">
+              {MODES.map((mode) => {
+                const id = themeId(CANON, mode)
+                const selected = theme === id
+                return (
+                  <button
+                    key={mode}
+                    type="button"
+                    onClick={() => selectTheme(id)}
+                    aria-pressed={selected}
+                    className={cn(
+                      'inline-flex items-center gap-1.5 border-b pb-1 font-mono text-micro transition-colors duration-fast ease-standard',
+                      selected
+                        ? 'border-brand text-foreground'
+                        : 'border-transparent text-muted-foreground hover:text-foreground',
+                    )}
+                  >
+                    {mode === 'light' ? <Sun className="size-3" /> : <Moon className="size-3" />}
+                    {modeLabel(mode)}
+                  </button>
+                )
+              })}
+            </div>
+            {currentFamily === CANON ? (
+              <span className="inline-flex items-center gap-1 font-mono text-micro text-foreground">
+                <Check className="size-3" />
+                当前使用
+              </span>
+            ) : (
+              <span className="font-mono text-micro text-muted-foreground">当前是阅读皮肤</span>
+            )}
           </div>
         </section>
 
-        <section className="rounded-lg bg-card p-4">
-          <h3 className="text-base font-semibold text-foreground">密度</h3>
-          <p className="mb-4 mt-1 text-xs text-muted-foreground">
-            只调整纵向节奏（导航行高、页面留白、列表间距）。字号与控件尺寸不随之变化，
-            所以「紧凑」不会牺牲可读性，也不会把点击区压到误触的程度。
+        <section className="border-t border-[var(--nd-rule-strong)] pt-3">
+          <h3 className="nd-section-title text-foreground">密度</h3>
+          <p className="mt-1.5 max-w-[62ch] text-caption leading-relaxed text-muted-foreground">
+            只调整纵向节奏（导航行高、页面留白、列表间距），字号与控件尺寸不随之变化。
           </p>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="mt-4 inline-flex rounded-[6px] border border-[var(--nd-rule)] bg-[var(--nd-paper-sunken)] px-2 py-1.5">
             {DENSITIES.map((d) => {
               const active = density === d.id
               return (
@@ -150,35 +186,86 @@ export default function AppearanceView() {
                   key={d.id}
                   type="button"
                   onClick={() => selectDensity(d.id)}
-                  className={cn(
-                    'flex flex-col gap-2 rounded-lg border p-4 text-left transition-colors duration-fast ease-standard',
-                    active ? 'glass-chosen' : 'border-border bg-panel hover:border-primary/40',
-                  )}
                   aria-pressed={active}
+                  className={cn(
+                    'inline-flex h-8 items-center gap-1.5 rounded-[4px] px-3 text-meta transition-colors duration-fast ease-standard',
+                    active
+                      ? 'bg-[var(--nd-paper-raised)] font-medium text-foreground'
+                      : 'text-muted-foreground hover:text-foreground',
+                  )}
                 >
-                  {/* 两行示意：行高差就是这档密度唯一的差别 */}
-                  <div
-                    className={cn(
-                      'flex w-full flex-col justify-center overflow-hidden rounded-md border border-border bg-muted px-2',
-                      d.id === 'compact' ? 'gap-1 py-1.5' : 'gap-2 py-2.5',
-                    )}
-                    aria-hidden="true"
-                  >
-                    <span className="h-1.5 w-full rounded-sm bg-foreground/25" />
-                    <span className="h-1.5 w-2/3 rounded-sm bg-foreground/25" />
-                  </div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="flex items-center gap-2 text-sm font-medium text-foreground">
-                      {d.id === 'compact' ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
-                      {d.name}
-                    </span>
-                    {active && <Check className="size-4 text-primary" />}
-                  </div>
-                  <p className="text-xs leading-relaxed text-muted-foreground">{d.desc}</p>
+                  {active ? <Check className="size-3 text-foreground" /> : <span className="size-3" aria-hidden />}
+                  {d.name}
                 </button>
               )
             })}
           </div>
+          <p className="mt-2 max-w-[62ch] text-caption leading-relaxed text-muted-foreground">
+            {DENSITIES.find((d) => d.id === density)?.desc}
+          </p>
+        </section>
+
+        <section className="border-t border-[var(--nd-rule-strong)] pt-3">
+          <details className="group">
+            <summary className="flex cursor-pointer list-none items-baseline justify-between gap-3 py-1 [&::-webkit-details-marker]:hidden">
+              <span className="nd-section-title text-foreground">阅读皮肤</span>
+              <span className="font-mono text-micro text-muted-foreground">
+                {skins.length} 套 · <span className="group-open:hidden">展开</span>
+                <span className="hidden group-open:inline">收起</span>
+              </span>
+            </summary>
+            <div className="mt-3 border-t border-[var(--nd-rule)]">
+              {skins.map((family) => {
+                const activeFamily = currentFamily === family.id
+                return (
+                  <div key={family.id} className="flex flex-wrap items-center gap-4 border-b border-[var(--nd-rule)] py-3">
+                    <div className="flex h-4 w-7 shrink-0 overflow-hidden" aria-hidden="true">
+                      {MODES.map((mode) => (
+                        <div
+                          key={mode}
+                          data-theme={themeId(family.id, mode)}
+                          className={cn('relative flex-1 bg-[var(--background)]', mode === 'dark' && 'dark')}
+                        >
+                          <span className="absolute bottom-1 left-1 size-1 bg-[var(--primary)]" />
+                        </div>
+                      ))}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-baseline gap-x-2">
+                        <span className="text-ui font-medium text-foreground">{family.name}</span>
+                        <span className="font-mono text-micro text-muted-foreground">{family.en}</span>
+                        {activeFamily && <span className="font-mono text-micro text-foreground">使用中</span>}
+                      </div>
+                      <p className="mt-0.5 max-w-[56ch] text-caption leading-relaxed text-muted-foreground">{family.desc}</p>
+                    </div>
+                    <div className="flex items-center gap-3">
+                      {MODES.map((mode) => {
+                        const id = themeId(family.id, mode)
+                        const selected = theme === id
+                        return (
+                          <button
+                            key={mode}
+                            type="button"
+                            onClick={() => selectTheme(id)}
+                            aria-pressed={selected}
+                            className={cn(
+                              'inline-flex items-center gap-1 border-b pb-0.5 font-mono text-micro transition-colors duration-fast ease-standard',
+                              selected
+                                ? 'border-brand text-foreground'
+                                : 'border-transparent text-muted-foreground hover:text-foreground',
+                            )}
+                          >
+                            {mode === 'light' ? <Sun className="size-3" /> : <Moon className="size-3" />}
+                            {modeLabel(mode)}
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+          </details>
         </section>
       </div>
     </div>

@@ -9,6 +9,7 @@ import { CoworkProjectsRail } from '@/components/cowork/CoworkProjectsRail'
 import { NewProjectDialog } from '@/components/cowork/NewProjectDialog'
 import { NewTaskDialog } from '@/components/cowork/NewTaskDialog'
 import { ProjectTasksPane } from '@/components/cowork/ProjectTasksPane'
+import { ProjectSwitcher } from '@/components/cowork/ProjectSwitcher'
 import { ProjectWorkspace, type ProjectTab } from '@/components/cowork/ProjectWorkspace'
 import { baseName, EmptyState, TaskListItem } from '@/components/cowork/taskUi'
 import { TaskDetail } from '@/components/cowork/TaskDetailPane'
@@ -147,16 +148,30 @@ export default function CoworkView() {
     />
   )
   const projectRoots = project ? parseRoots(project.workspace_roots_json) : []
+  const projectSwitcher = (
+    <ProjectSwitcher
+      projects={projects}
+      tasks={tasks}
+      projectId={projectId}
+      onSelectProject={selectProject}
+      onSelectAll={() => { setProjectId(null); setProjectTab('tasks'); setNotice(''); void selectTask(null) }}
+      onCreateProject={() => setCreatingProject(true)}
+      onOpenActivity={() => setActivityOpen(true)}
+      activityCount={activityCount}
+      onOpenApprovals={() => setApprovalOpen(true)}
+      approvalCount={approvals.length}
+    />
+  )
 
   return (
     <div className="flex h-full min-h-0 flex-col">
       {projectsError && (
-        <div className="mx-4 mt-3 flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2.5 text-sm text-destructive">
-          <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
+        <div className="mx-4 mt-3 flex items-start gap-2 border-l-2 border-destructive bg-destructive/[0.06] px-3 py-2.5 font-mono text-micro text-destructive">
+          <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden />
           <span className="min-w-0 break-words">项目列表读取失败：{projectsError}</span>
         </div>
       )}
-      <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[248px_minmax(0,1fr)]">
+      <div className="grid min-h-0 flex-1 grid-cols-1 xl:grid-cols-[220px_minmax(0,1fr)]">
         <CoworkProjectsRail
           projects={projects}
           tasks={tasks}
@@ -183,6 +198,7 @@ export default function CoworkView() {
             onToggleNotify={toggleNotify}
             notice={notice}
             onNoticeClose={() => setNotice('')}
+            navigation={projectSwitcher}
           >
             <ProjectTasksPane
               tasks={visibleTasks}
@@ -196,22 +212,21 @@ export default function CoworkView() {
           </ProjectWorkspace>
         ) : (
           <div className="flex min-h-0 flex-col">
-            <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-3">
+            <header className="flex shrink-0 flex-wrap items-end justify-between gap-4 border-b border-[var(--nd-rule-strong)] px-5 pb-3 pt-4">
               <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <h1 className="text-lg font-semibold tracking-tight text-foreground">全部任务</h1>
-                  {health && (
-                    <span className="text-caption text-muted-foreground">{health.active_sessions} 个运行中会话</span>
-                  )}
-                  <span className="rounded-full border border-border bg-panel px-2 py-1.5 text-micro text-muted-foreground">
-                    {projects.length} 个项目
-                  </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="nd-eyebrow hidden xl:inline">workspace / all</span>
+                  <span className="hidden h-px w-8 bg-[var(--nd-rule-strong)] xl:block" aria-hidden />
+                  <span className="xl:hidden">{projectSwitcher}</span>
+                  {health && <span className="font-mono text-micro text-muted-foreground">{health.active_sessions} 个运行中会话</span>}
+                  <span className="font-mono text-micro text-muted-foreground">{projects.length} 个项目</span>
                 </div>
-                <p className="mt-0.5 text-sm text-muted-foreground">
+                <h1 className="nd-title-sm mt-1.5 text-foreground">全部任务</h1>
+                <p className="mt-1 max-w-[68ch] text-meta leading-relaxed text-muted-foreground">
                   先计划、再执行；过程可审阅、可暂停、可恢复。项目内的任务共享指令、资产与定时。
                 </p>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1">
                 <Button variant="ghost" size="icon-sm" aria-label={notifyOn ? '关闭桌面通知' : '开启桌面通知'} onClick={toggleNotify}>
                   {notifyOn ? <Bell className="size-4" aria-hidden /> : <BellOff className="size-4 text-muted-foreground" aria-hidden />}
                 </Button>
@@ -226,22 +241,22 @@ export default function CoworkView() {
               </div>
             </header>
 
-            <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[320px_minmax(0,1fr)]">
-              <aside className="flex min-h-0 flex-col border-b border-border lg:border-r lg:border-b-0">
-                <div className="flex shrink-0 items-center justify-between px-4 py-2.5">
-                  <span className="text-caption font-medium uppercase tracking-widest text-muted-foreground">全部任务</span>
-                  <span className="text-caption text-muted-foreground">{tasks.length}</span>
+            <div className="grid min-h-0 flex-1 grid-cols-1 md:grid-cols-[220px_minmax(0,1fr)] xl:grid-cols-[300px_minmax(0,1fr)]">
+              <aside className="flex min-h-0 flex-col border-b border-[var(--nd-rule)] md:border-b-0 md:border-r">
+                <div className="flex shrink-0 items-center justify-between px-4 pb-2 pt-3">
+                  <span className="nd-eyebrow">任务队列</span>
+                  <span className="nd-count">{String(tasks.length).padStart(2, '0')}</span>
                 </div>
-                <div className="min-h-0 flex-1 overflow-y-auto scrollbar-thin px-2 pb-3">
+                <div className="min-h-0 flex-1 overflow-y-auto scrollbar-thin">
                   {loading && tasks.length === 0 ? (
-                    <div className="flex items-center gap-2 px-2 py-6 text-sm text-muted-foreground">
-                      <Loader2 className="size-4 animate-spin" aria-hidden />
+                    <div className="flex items-center gap-2 px-4 py-6 font-mono text-micro text-muted-foreground">
+                      <Loader2 className="size-3.5 animate-spin" aria-hidden />
                       正在读取任务
                     </div>
                   ) : tasks.length === 0 ? (
-                    <p className="px-2 py-6 text-sm text-muted-foreground">还没有任务。新建一个开始。</p>
+                    <p className="px-4 py-6 text-caption leading-relaxed text-muted-foreground">还没有任务。新建一个开始。</p>
                   ) : (
-                    <div className="space-y-1">
+                    <div>
                       {tasks.map((task) => (
                         <TaskListItem key={task.id} task={task} active={task.id === selectedId} onSelect={() => void selectTask(task.id)} />
                       ))}
@@ -252,8 +267,8 @@ export default function CoworkView() {
 
               <main className="min-h-0 overflow-y-auto scrollbar-thin">
                 {error && (
-                  <div className="mx-5 mt-4 flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2.5 text-sm text-destructive">
-                    <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
+                  <div className="mx-5 mt-4 flex items-start gap-2 border-l-2 border-destructive bg-destructive/[0.06] px-3 py-2.5 font-mono text-micro text-destructive">
+                    <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden />
                     <span className="min-w-0 break-words">{error}</span>
                   </div>
                 )}

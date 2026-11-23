@@ -52,27 +52,27 @@ export function SessionDrawer({ open, onClose }: { open: boolean; onClose: () =>
   }
 
   return (
-    <div className="flex h-full w-64 shrink-0 flex-col border-r border-border bg-card/50" aria-label="会话列表">
-      <div className="flex h-14 items-center justify-between border-b border-border px-3">
-        <span className="text-body font-medium">会话</span>
+    <div className="flex h-full w-64 shrink-0 flex-col border-r border-[var(--nd-rule-strong)] bg-background" aria-label="会话列表">
+      <div className="flex h-14 items-center justify-between border-b border-[var(--nd-rule-strong)] px-3">
+        <span className="font-mono text-micro text-muted-foreground">sessions</span>
         <div className="flex items-center gap-1">
           <Button variant="ghost" size="icon-sm" onClick={() => void handleCreate()} aria-label="新建会话"><Plus /></Button>
           <Button variant="ghost" size="icon-sm" onClick={onClose} aria-label="关闭会话列表"><X /></Button>
         </div>
       </div>
-      <div className="flex flex-1 flex-col gap-1 overflow-y-auto scrollbar-thin p-2">
-        {sessions.length === 0 && <p className="px-2 py-6 text-center text-meta text-muted-foreground">暂无会话</p>}
+      <div className="flex flex-1 flex-col overflow-y-auto scrollbar-thin">
+        {sessions.length === 0 && <p className="px-3 py-6 font-mono text-micro text-muted-foreground">暂无会话</p>}
         {sessions.map((s) => {
           const active = s.session_id === sessionId
           const status = statusOf(s.session_id)
           return (
-            <div key={s.session_id} className={cn('group flex items-center gap-1 rounded-lg px-1.5 py-1.5 transition-colors duration-fast ease-standard', active ? 'bg-accent text-accent-foreground' : 'hover:bg-accent/50')}>
+            <div key={s.session_id} className={cn('group flex items-center gap-1 border-b border-[var(--nd-rule)] py-1.5 pl-2 pr-1 transition-colors duration-fast ease-standard', active ? 'border-l-2 border-l-brand text-foreground' : 'border-l-2 border-l-transparent hover:bg-[var(--nd-paper-sunken)]')}>
               <button className="flex min-w-0 flex-1 items-center gap-2 text-left" onClick={() => handleSwitch(s.session_id)}>
-                <MessageSquare className="size-3.5 shrink-0 opacity-60" />
+                <MessageSquare className="size-3.5 shrink-0 text-muted-foreground" />
                 <span className="min-w-0 flex-1 truncate text-ui" title={s.name || s.preview || s.session_id}>
                   {s.name || s.const_name || s.preview || s.session_id.slice(0, 8)}
                 </span>
-                {status && <span className="shrink-0 text-caption text-muted-foreground">{status}</span>}
+                {status && <span className="shrink-0 font-mono text-micro text-muted-foreground">{status}</span>}
               </button>
               <div className="flex shrink-0 items-center opacity-0 transition-opacity duration-fast ease-standard group-hover:opacity-100 focus-within:opacity-100">
                 <Button variant="ghost" size="icon-sm" onClick={() => void handleDelete(s.session_id)} aria-label="删除会话"><Trash2 /></Button>

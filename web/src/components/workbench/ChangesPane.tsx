@@ -36,7 +36,7 @@ function PatchView({ diff }: { diff: GitDiffResult }) {
     return <div className="flex flex-1 items-center justify-center p-6 text-caption text-muted-foreground">这个范围没有差异。</div>
   }
   return (
-    <div className="min-h-0 flex-1 overflow-auto scrollbar-thin rounded-md border border-border bg-card/40">
+    <div className="min-h-0 flex-1 overflow-auto scrollbar-thin border-y border-[var(--nd-rule)] bg-[var(--nd-paper)]">
       <pre className="min-w-max py-2 font-mono text-caption leading-5">
         {diff.patch.split('\n').map((line, index) => (
           <div
@@ -234,7 +234,7 @@ export function ChangesPane() {
             aria-label="变更面板工作区"
             value={activeRoot.id}
             onChange={(event) => setRootId(event.target.value)}
-            className="h-7 w-full appearance-none truncate rounded-md border border-border bg-card/50 pl-2 pr-7 text-caption outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="h-7 w-full appearance-none truncate border-y border-[var(--nd-rule)] bg-[var(--nd-paper)] pl-2 pr-7 text-caption outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             {roots.map((root) => <option key={root.id} value={root.id}>{root.label}</option>)}
           </select>
@@ -265,7 +265,7 @@ export function ChangesPane() {
           </div>
           {status.truncated && <p className="px-1 text-micro text-muted-foreground">变更过多，仅显示前 500 项。</p>}
 
-          <div className="max-h-[30%] min-h-24 overflow-y-auto scrollbar-thin rounded-md border border-border bg-card/30">
+          <div className="max-h-[30%] min-h-24 overflow-y-auto scrollbar-thin border-y border-[var(--nd-rule)] bg-[var(--nd-paper)]">
             {status.files.length === 0 && <p className="px-3 py-4 text-center text-caption text-muted-foreground">工作区是干净的。</p>}
             {status.files.map((file) => (
               <div key={`${file.path}-${file.oldPath ?? ''}`} className="border-b border-border/60 last:border-b-0">
@@ -307,7 +307,7 @@ export function ChangesPane() {
             {diff ? <PatchView diff={diff} /> : <div className="flex flex-1 items-center justify-center rounded-md border border-dashed border-border p-4 text-caption text-muted-foreground">选一个变更查看 diff。</div>}
           </div>
 
-          <div className="flex flex-col gap-1 rounded-md border border-border bg-card/40 p-2">
+          <div className="flex flex-col gap-1 border-y border-[var(--nd-rule)] bg-[var(--nd-paper)] p-2">
             <div className="flex items-center justify-between text-micro text-muted-foreground">
               <span>本地提交（不 push）</span>
               <span>{status.files.filter((file) => file.staged).length} 个已暂存</span>
@@ -326,7 +326,7 @@ export function ChangesPane() {
             </div>
           </div>
 
-          <div className="flex flex-col gap-1 rounded-md border border-border bg-card/40 p-2">
+          <div className="flex flex-col gap-1 border-y border-[var(--nd-rule)] bg-[var(--nd-paper)] p-2">
             <div className="flex items-center justify-between gap-2 text-micro text-muted-foreground">
               <span className="min-w-0 truncate" title={remote?.remote ?? ''}>
                 {remote?.remote ? `origin：${remote.remote}` : '未配置 origin 远端'}
@@ -354,7 +354,7 @@ export function ChangesPane() {
                   placeholder="PR 正文（可选）"
                   maxLength={10000}
                   aria-label="PR 正文"
-                  className="min-h-16 resize-y rounded-md border border-border bg-card/60 px-2 py-1.5 text-caption outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="min-h-16 resize-y border-y border-[var(--nd-rule)] bg-[var(--nd-paper)] px-2 py-1.5 text-caption outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 />
                 <div className="flex justify-end">
                   <Button size="xs" disabled={busy || !prTitle.trim()} onClick={() => void createPr()}>创建 PR</Button>

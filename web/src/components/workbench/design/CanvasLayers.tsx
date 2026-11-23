@@ -55,7 +55,7 @@ export function CanvasLayers({
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex items-center justify-between border-b border-border/50 px-3 py-2">
-        <h3 className="text-caption font-medium uppercase tracking-[0.12em] text-muted-foreground">图层</h3>
+        <h3 className="font-mono text-micro text-muted-foreground">图层</h3>
         <span className="text-caption tabular-nums text-muted-foreground">{layers.length}</span>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto scrollbar-thin">

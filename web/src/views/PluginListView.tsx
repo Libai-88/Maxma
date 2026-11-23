@@ -1,10 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Puzzle, X, Settings, Search } from 'lucide-react'
+import { X, Settings, Search } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { Badge } from '@/components/ui/badge'
 import { cn } from '@/lib/utils'
 import { confirmAction } from '@/components/common/ConfirmDialog'
 import { useScrollFade } from '@/lib/useScrollFade'
@@ -150,18 +149,19 @@ export default function PluginListView() {
 
   return (
     <div ref={scrollRef} className="ds-view scroll-fade flex flex-1 min-h-0 flex-col overflow-y-auto scrollbar-thin">
-      <div className="view-header mb-6">
-        <h2 className="text-xl font-semibold text-foreground">插件</h2>
-        <p className="mt-1 text-sm text-muted-foreground">管理随 Maxma 分发的插件——启用、配置与卸载</p>
+      <div className="view-header mb-5 border-b border-[var(--nd-rule-strong)] pb-4">
+        <span className="nd-eyebrow">plugins / registry</span>
+        <h2 className="nd-title">插件</h2>
+        <p className="nd-prose mt-1 max-w-[64ch]">管理随 Maxma 分发的插件——启用、配置与卸载</p>
       </div>
 
       {/* 安装 / 启用框 */}
-      <div className="glass-panel mb-4 rounded-lg border border-border p-4">
+      <div className="mb-4 border-y border-[var(--nd-rule)] py-3">
         <div className="flex flex-col gap-2">
-          <label htmlFor="plugin-install-spec" className="text-ui font-semibold text-muted-foreground">
+          <label htmlFor="plugin-install-spec" className="font-mono text-micro text-muted-foreground">
             {installBoxTitle}
           </label>
-          <div className="flex gap-2">
+          <div className="flex items-end gap-2">
             <Input
               id="plugin-install-spec"
               value={installSpec}
@@ -174,6 +174,7 @@ export default function PluginListView() {
               }}
             />
             <Button
+              variant="outline"
               onClick={() => void handleInstall()}
               disabled={store.installing || !installSpec.trim()}
               className="shrink-0"
@@ -181,17 +182,12 @@ export default function PluginListView() {
               {store.installing ? '处理中...' : installActionLabel}
             </Button>
           </div>
-          <p className="m-0 text-xs leading-relaxed text-muted-foreground">{installNote}</p>
-          {localError && <p className="m-0 text-xs text-destructive">{localError}</p>}
+          <p className="m-0 text-meta leading-relaxed text-muted-foreground">{installNote}</p>
+          {localError && <p className="m-0 font-mono text-micro text-destructive">{localError}</p>}
         </div>
         {store.installProgress && (
-          <div className="mt-3 rounded-lg border border-border bg-card px-3.5 py-2.5 text-sm text-muted-foreground">
-            {store.installProgress.status === 'success'
-              ? '✓'
-              : store.installProgress.status === 'error'
-                ? '✗'
-                : '⏳'}{' '}
-            {store.installProgress.spec} -{' '}
+          <div className="mt-3 border-l-2 border-[var(--nd-rule-strong)] py-1 pl-3 font-mono text-micro text-muted-foreground">
+            {store.installProgress.spec} —{' '}
             {store.installProgress.status === 'success'
               ? '已启用'
               : store.installProgress.status === 'error'
@@ -222,9 +218,9 @@ export default function PluginListView() {
             </button>
           )}
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-2 border-b border-[var(--nd-rule)] pb-2">
           <select
-            className="h-9 rounded-lg border border-input bg-transparent px-3.5 text-sm text-foreground outline-none focus-visible:border-ring"
+            className="h-8 border-y border-[var(--nd-rule-strong)] bg-[var(--nd-paper)] px-2 font-mono text-micro text-foreground outline-none focus-visible:border-brand"
             value={category}
             onChange={(e) => emitFilter(query, e.target.value as PluginCategory | '', enabled)}
           >
@@ -235,7 +231,7 @@ export default function PluginListView() {
             ))}
           </select>
           <select
-            className="h-9 rounded-lg border border-input bg-transparent px-3.5 text-sm text-foreground outline-none focus-visible:border-ring"
+            className="h-8 border-y border-[var(--nd-rule-strong)] bg-[var(--nd-paper)] px-2 font-mono text-micro text-foreground outline-none focus-visible:border-brand"
             value={enabled}
             onChange={(e) => emitFilter(query, category, e.target.value as '' | 'true' | 'false')}
           >
@@ -248,9 +244,9 @@ export default function PluginListView() {
 
       {/* 错误提示 */}
       {store.error && (
-        <div className="mb-4 flex items-center justify-between rounded-lg border border-destructive/40 bg-destructive/10 px-3.5 py-2.5 text-sm text-destructive">
+        <div className="mb-4 flex items-center justify-between border-l-2 border-destructive py-1.5 pl-3 font-mono text-micro text-destructive">
           <span>{store.error}</span>
-          <button type="button" aria-label="关闭" onClick={() => store.clearError()} className="text-base leading-none">
+          <button type="button" aria-label="关闭" onClick={() => store.clearError()} className="leading-none">
             ✕
           </button>
         </div>
@@ -258,21 +254,19 @@ export default function PluginListView() {
 
       {/* 加载状态 */}
       {store.loading ? (
-        <div className="py-12 text-center text-sm text-muted-foreground">加载中...</div>
+        <div className="py-12 font-mono text-micro text-muted-foreground">加载中...</div>
       ) : filteredPlugins.length === 0 ? (
-        <div className="glass-panel flex flex-col items-center rounded-lg border border-border px-4 py-12 text-center">
-          <div className="mb-3 text-muted-foreground">
-            <Puzzle className="size-8" />
-          </div>
-          <div className="mb-1.5 text-base font-semibold text-foreground">
+        <div className="border-y border-[var(--nd-rule)] py-10">
+          <span className="nd-eyebrow">plugins / 00</span>
+          <div className="nd-title-sm mt-1">
             {store.plugins.length === 0 ? '没有可启用的插件' : '没有匹配的插件'}
           </div>
-          <div className="text-sm text-muted-foreground">
+          <div className="mt-1.5 max-w-[60ch] text-meta text-muted-foreground">
             {store.plugins.length === 0 ? emptyListDesc : '尝试调整搜索条件或过滤器。'}
           </div>
         </div>
       ) : (
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(320px,1fr))] gap-4 max-md:grid-cols-1">
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(320px,1fr))] border-t border-l border-[var(--nd-rule)] max-md:grid-cols-1">
           {filteredPlugins.map((plugin) => (
             <PluginCardView
               key={plugin.name}
@@ -306,23 +300,20 @@ function PluginCardView({
   return (
     <div
       className={cn(
-        'glass-panel flex cursor-pointer flex-col gap-2 rounded-lg border border-border p-4 text-foreground transition-colors duration-fast ease-standard hover:border-primary/40',
+        'flex cursor-pointer flex-col gap-2 border-b border-r border-[var(--nd-rule)] py-3 pl-3 pr-3 text-foreground transition-colors duration-fast ease-standard hover:bg-[var(--nd-paper-sunken)]',
         !plugin.enabled && 'opacity-60',
       )}
       onClick={onOpen}
     >
-      <div className="flex items-center gap-3">
-        <div className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-border bg-card text-muted-foreground">
-          <Puzzle className="size-5" />
-        </div>
+      <div className="flex items-center gap-2">
         <div className="min-w-0 flex-1">
-          <div className="truncate text-subtitle font-semibold">{plugin.name}</div>
-          {plugin.version && <div className="font-mono text-xs text-muted-foreground">v{plugin.version}</div>}
+          <div className="truncate text-ui font-medium">{plugin.name}</div>
+          {plugin.version && <div className="font-mono text-micro text-muted-foreground">v{plugin.version}</div>}
         </div>
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex shrink-0 items-center gap-1">
           <Button
             size="xs"
-            variant={plugin.enabled ? 'default' : 'outline'}
+            variant={plugin.enabled ? 'ghost' : 'outline'}
             title={plugin.enabled ? '禁用' : '启用'}
             onClick={(e) => {
               e.stopPropagation()
@@ -333,7 +324,7 @@ function PluginCardView({
           </Button>
           <Button
             size="icon-xs"
-            variant="outline"
+            variant="ghost"
             title="配置"
             onClick={(e) => {
               e.stopPropagation()
@@ -344,7 +335,7 @@ function PluginCardView({
           </Button>
           <Button
             size="icon-xs"
-            variant="outline"
+            variant="ghost"
             title="卸载"
             onClick={(e) => {
               e.stopPropagation()
@@ -355,22 +346,22 @@ function PluginCardView({
           </Button>
         </div>
       </div>
-      {plugin.description && <div className="text-sm leading-relaxed text-muted-foreground">{plugin.description}</div>}
+      {plugin.description && <div className="text-meta leading-relaxed text-muted-foreground">{plugin.description}</div>}
       {plugin.tags && plugin.tags.length > 0 && (
-        <div className="flex flex-wrap gap-1">
+        <div className="flex flex-wrap gap-x-3 gap-y-0.5">
           {plugin.tags.map((tag) => (
-            <Badge key={tag} variant="secondary" className="text-caption">
+            <span key={tag} className="font-mono text-micro text-muted-foreground">
               {tag}
-            </Badge>
+            </span>
           ))}
         </div>
       )}
       {plugin.features && plugin.features.length > 0 && (
-        <div className="flex flex-wrap gap-1">
+        <div className="flex flex-wrap gap-x-3 gap-y-0.5">
           {plugin.features.map((feature) => (
-            <Badge key={feature} variant="outline" className="text-caption">
+            <span key={feature} className="font-mono text-micro text-muted-foreground">
               {feature}
-            </Badge>
+            </span>
           ))}
         </div>
       )}

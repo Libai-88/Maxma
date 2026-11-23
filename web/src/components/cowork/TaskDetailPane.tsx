@@ -69,14 +69,15 @@ function PlanApprovalCard({ approval, busy, onDecide }: {
   const [draft, setDraft] = useState(planText)
 
   return (
-    <div className="rounded-lg border border-primary/30 bg-primary/5 p-4">
+    <div className="border-l-2 border-primary bg-[var(--nd-paper)] py-3 pl-4 pr-3">
       <div className="flex items-start gap-3">
-        <div className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-md bg-primary/10">
-          <ClipboardList className="size-4 text-primary" aria-hidden />
+        <div className="mt-0.5 flex size-7 shrink-0 items-center justify-center border border-[var(--nd-rule)]">
+          <ClipboardList className="size-3.5 text-primary" aria-hidden />
         </div>
         <div className="min-w-0 flex-1">
-          <h3 className="text-sm font-semibold text-foreground">计划等待批准</h3>
-          <p className="mt-0.5 text-caption text-muted-foreground">
+          <p className="nd-eyebrow">plan / awaiting</p>
+          <h3 className="mt-1 text-ui font-medium text-foreground">计划等待批准</h3>
+          <p className="mt-1 font-mono text-micro text-muted-foreground">
             批准后才会开始写产物。计划 10 分钟内有效。
           </p>
         </div>
@@ -107,13 +108,13 @@ function PlanApprovalCard({ approval, busy, onDecide }: {
             {showRaw ? '收起原始计划' : '查看原始计划'}
           </button>
           {showRaw && (
-            <div className="mt-2 whitespace-pre-wrap rounded-md border border-border bg-background/60 px-3 py-2.5 text-xs leading-relaxed text-muted-foreground">
+            <div className="mt-2 whitespace-pre-wrap border-y border-[var(--nd-rule)] bg-[var(--nd-paper-sunken)] px-3 py-2.5 font-mono text-micro leading-relaxed text-muted-foreground">
               {planText}
             </div>
           )}
         </div>
       ) : (
-        <div className="mt-3 whitespace-pre-wrap rounded-md border border-border bg-background/60 px-3 py-2.5 text-sm leading-relaxed text-foreground">
+        <div className="mt-3 whitespace-pre-wrap border-y border-[var(--nd-rule)] bg-[var(--nd-paper-sunken)] px-3 py-2.5 text-body leading-relaxed text-foreground">
           模型没有附带计划正文；步骤见下方。
         </div>
       )}
@@ -177,16 +178,17 @@ function ToolApprovalCard({ approval, busy, onDecide }: {
   const [reason, setReason] = useState('')
 
   return (
-    <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-4">
+    <div className="border-l-2 border-destructive bg-[var(--nd-paper)] py-3 pl-4 pr-3">
       <div className="flex items-start gap-3">
-        <div className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-md bg-destructive/10">
-          <AlertTriangle className="size-4 text-destructive" aria-hidden />
+        <div className="mt-0.5 flex size-7 shrink-0 items-center justify-center border border-[var(--nd-rule)]">
+          <AlertTriangle className="size-3.5 text-destructive" aria-hidden />
         </div>
         <div className="min-w-0 flex-1">
-          <h3 className="text-sm font-semibold text-foreground">操作等待批准</h3>
-          <p className="mt-1 whitespace-pre-wrap text-sm leading-relaxed text-foreground">{question}</p>
-          <p className="mt-1.5 text-caption text-muted-foreground">
-            工具 <code className="rounded bg-panel px-1 py-0.5 font-mono text-foreground">{toolName}</code>
+          <p className="nd-eyebrow">tool / awaiting</p>
+          <h3 className="mt-1 text-ui font-medium text-foreground">操作等待批准</h3>
+          <p className="mt-1 whitespace-pre-wrap text-body leading-relaxed text-foreground">{question}</p>
+          <p className="mt-1.5 font-mono text-micro text-muted-foreground">
+            工具 <code className="border-b border-[var(--nd-rule)] px-2 py-1.5 font-mono text-foreground">{toolName}</code>
             <span className="mx-1.5" aria-hidden>·</span>
             风险 {risk}
             <span className="mx-1.5" aria-hidden>·</span>
@@ -225,28 +227,28 @@ function StepsTimeline({ steps }: { steps: CoworkStep[] }) {
     return <p className="px-4 py-6 text-sm text-muted-foreground">Agent 还没有提交步骤。</p>
   }
   return (
-    <ol className="divide-y divide-border">
+    <ol>
       {steps.map((step, index) => {
         const detail = parseCoworkJson(step.detail_json)
         const detailText = typeof detail.detail === 'string' ? detail.detail : ''
         return (
-          <li key={step.id} className="flex gap-3 px-4 py-3">
-            <div className="flex flex-col items-center">
+          <li key={step.id} className="flex gap-3 border-b border-[var(--nd-rule)] py-3 last:border-b-0">
+            <div className="flex w-5 flex-col items-center pt-0.5">
               <StepIcon status={step.status} />
-              {index < steps.length - 1 && <span className="mt-1 h-full w-px flex-1 bg-border" aria-hidden />}
+              {index < steps.length - 1 && <span className="mt-1 h-full w-px flex-1 bg-[var(--nd-rule)]" aria-hidden />}
             </div>
-            <div className="min-w-0 flex-1 pb-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="font-mono text-caption text-muted-foreground">{String(step.seq).padStart(2, '0')}</span>
+            <div className="min-w-0 flex-1 pb-0.5">
+              <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+                <span className="nd-index">{String(step.seq).padStart(2, '0')}</span>
                 <span className={cn(
-                  'text-sm',
-                  step.status === 'completed' ? 'text-muted-foreground line-through decoration-border' : 'text-foreground',
+                  'text-ui',
+                  step.status === 'completed' ? 'text-muted-foreground line-through decoration-[var(--nd-rule-strong)]' : 'text-foreground',
                 )}>
                   {step.label}
                 </span>
-                <span className="text-caption text-muted-foreground">{coworkStepLabel(step.status)}</span>
+                <span className="font-mono text-micro text-muted-foreground">{coworkStepLabel(step.status)}</span>
               </div>
-              {detailText && <p className="mt-1 whitespace-pre-wrap text-caption text-muted-foreground">{detailText}</p>}
+              {detailText && <p className="mt-1 whitespace-pre-wrap text-caption leading-relaxed text-muted-foreground">{detailText}</p>}
             </div>
           </li>
         )
@@ -324,13 +326,13 @@ function EventLog({ events }: { events: CoworkEvent[] }) {
   if (events.length === 0) return <p className="px-4 py-5 text-sm text-muted-foreground">还没有运行事件。</p>
   const last = events.slice(-20)
   return (
-    <ul className="divide-y divide-border">
+    <ul>
       {last.map((event) => (
-        <li key={event.id} className="flex items-start gap-3 px-4 py-2.5">
-          <History className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+        <li key={event.id} className="flex items-start gap-2.5 border-b border-[var(--nd-rule)] py-2.5 last:border-b-0">
+          <History className="mt-0.5 size-3 shrink-0 text-muted-foreground" aria-hidden />
           <div className="min-w-0 flex-1">
-            <p className="text-sm text-foreground">{describeEvent(event)}</p>
-            <p className="mt-0.5 font-mono text-caption text-muted-foreground">
+            <p className="text-meta leading-relaxed text-foreground">{describeEvent(event)}</p>
+            <p className="mt-0.5 font-mono text-micro text-muted-foreground">
               #{event.id} <span aria-hidden>·</span> {new Date(event.created_at).toLocaleTimeString('zh-CN')}
             </p>
           </div>
@@ -435,7 +437,7 @@ function DetailActions({ onAccept, onPackage, hasArtifacts }: {
                 : '确认后开始运行。'}
             </DialogDescription>
           </DialogHeader>
-          <div className="rounded-lg border border-border bg-panel/50 p-3 text-sm">
+          <div className="border-y border-[var(--nd-rule)] bg-[var(--nd-paper)] py-3 text-ui">
             <p className="font-medium text-foreground">{route ? routeBadgeText({
               location: route.location,
               provider_label: route.provider_label,
@@ -619,64 +621,60 @@ export function TaskDetail({ onDownload, onOpenApprovals }: {
   const busy = Boolean(action)
 
   return (
-    <div className="flex flex-col gap-4 p-5">
-      <header className="rounded-lg border border-border bg-card p-4">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <StatusPill status={task.status} />
-              <ConnectBadge connection={connection} />
-              <span className={
-                task.data_policy === 'local_only'
-                  ? 'inline-flex items-center gap-1 rounded-full border border-success/30 bg-success/10 px-2 py-1 text-caption text-success'
-                  : 'inline-flex items-center gap-1 rounded-full border border-border bg-panel px-2 py-1 text-caption text-muted-foreground'
-              }>
-                {task.data_policy === 'local_only' ? <HardDrive className="size-3" aria-hidden /> : <ShieldCheck className="size-3" aria-hidden />}
-                {task.data_policy === 'local_only' ? '仅本地 · 0 云端请求' : '允许云端'}
-              </span>
-              {latestRun && (
-                <span className="text-caption text-muted-foreground">
-                  第 {latestRun.attempt} 次运行
-                </span>
-              )}
+    <div className="flex min-h-full flex-col gap-5 bg-[var(--nd-paper)] p-5">
+      <header className="nd-case">
+        <div className="nd-case-head">
+          <div className="nd-case-kicker">
+            <StatusPill status={task.status} />
+            <ConnectBadge connection={connection} />
+            <span className="inline-flex items-center gap-1.5">
+              {task.data_policy === 'local_only' ? <HardDrive className="size-3" aria-hidden /> : <ShieldCheck className="size-3" aria-hidden />}
+              {task.data_policy === 'local_only' ? '仅本地 · 0 云端请求' : '允许云端'}
+            </span>
+            {latestRun && <span>第 {latestRun.attempt} 次运行</span>}
+          </div>
+          <div className="mt-4 flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
+            <div className="min-w-0 flex-1">
+              <h1 className="nd-title">{task.title}</h1>
+              <p className="nd-prose mt-3 whitespace-pre-wrap text-muted-foreground">{task.objective}</p>
             </div>
-            <h1 className="mt-2 text-xl font-semibold tracking-tight text-foreground">{task.title}</h1>
-            <p className="mt-1.5 whitespace-pre-wrap text-sm leading-relaxed text-muted-foreground">{task.objective}</p>
+            <DetailActions
+              onAccept={openAccept}
+              onPackage={() => void downloadPackage()}
+              hasArtifacts={artifacts.length > 0 && !packageBusy}
+            />
           </div>
-          <DetailActions
-            onAccept={openAccept}
-            onPackage={() => void downloadPackage()}
-            hasArtifacts={artifacts.length > 0 && !packageBusy}
-          />
         </div>
-        <dl className="mt-4 grid gap-2 border-t border-border pt-3 text-caption sm:grid-cols-2">
-          <div className="flex min-w-0 gap-2">
-            <dt className="shrink-0 text-muted-foreground">源工作区</dt>
-            <dd className="truncate font-mono text-foreground" title={task.workspace_root}>{task.workspace_root}</dd>
+
+        <dl className="mt-4 grid gap-x-8 gap-y-2.5 font-mono text-micro xl:grid-cols-2">
+          <div className="flex min-w-0 gap-3 border-b border-[var(--nd-rule)] pb-2">
+            <dt className="w-16 shrink-0 text-muted-foreground">源工作区</dt>
+            <dd className="truncate text-foreground" title={task.workspace_root}>{task.workspace_root}</dd>
           </div>
-          <div className="flex min-w-0 gap-2">
-            <dt className="shrink-0 text-muted-foreground">产物目录</dt>
-            <dd className="truncate font-mono text-foreground" title={task.staging_root}>{task.staging_root}</dd>
+          <div className="flex min-w-0 gap-3 border-b border-[var(--nd-rule)] pb-2">
+            <dt className="w-16 shrink-0 text-muted-foreground">产物目录</dt>
+            <dd className="truncate text-foreground" title={task.staging_root}>{task.staging_root}</dd>
           </div>
-          <div className="flex gap-2">
-            <dt className="shrink-0 text-muted-foreground">权限</dt>
+          <div className="flex gap-3 border-b border-[var(--nd-rule)] pb-2">
+            <dt className="w-16 shrink-0 text-muted-foreground">权限</dt>
             <dd className="text-foreground">{task.permission_mode}</dd>
           </div>
-          <div className="flex gap-2">
-            <dt className="shrink-0 text-muted-foreground">更新时间</dt>
+          <div className="flex gap-3 border-b border-[var(--nd-rule)] pb-2">
+            <dt className="w-16 shrink-0 text-muted-foreground">更新时间</dt>
             <dd className="text-foreground">{new Date(task.updated_at).toLocaleString('zh-CN')}</dd>
           </div>
         </dl>
+
         {routeEvent && (
-          <p className="mt-3 rounded-md border border-border bg-panel/50 px-3 py-2 text-caption text-muted-foreground">
-            <span className="font-medium text-foreground">本次模型路由</span>
+          <p className="mt-3 border-l-2 border-[var(--brand)] pl-3 font-mono text-micro leading-relaxed text-muted-foreground">
+            <span className="text-foreground">本次模型路由</span>
             <span className="mx-1.5" aria-hidden>·</span>
             {routeBadgeText(routeEvent)}
             {typeof routeEvent.reason === 'string' && <><br />{routeEvent.reason}</>}
           </p>
         )}
         {latestRun?.error && (
-          <p className="mt-3 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
+          <p className="mt-3 border-l-2 border-destructive pl-3 font-mono text-micro leading-relaxed text-foreground">
             {latestRun.error}
           </p>
         )}
@@ -687,19 +685,19 @@ export function TaskDetail({ onDownload, onOpenApprovals }: {
       )}
 
       {acceptNote && (
-        <p className="rounded-md border border-success/30 bg-success/10 px-3 py-2 text-sm text-success">{acceptNote}</p>
+        <p className="border-l-2 border-success pl-3 font-mono text-micro text-foreground">{acceptNote}</p>
       )}
       {actionNote && (
-        <p className="rounded-md border border-border bg-panel/50 px-3 py-2 text-sm text-foreground">{actionNote}</p>
+        <p className="border-l-2 border-[var(--nd-rule-strong)] pl-3 font-mono text-micro text-foreground">{actionNote}</p>
       )}
       {artifactApprovals.length > 0 && (
         <button
           type="button"
           onClick={onOpenApprovals}
-          className="flex items-center justify-between gap-3 rounded-md border border-primary/30 bg-primary/5 px-3 py-2 text-left text-sm text-foreground transition-colors duration-fast ease-standard hover:bg-primary/10"
+          className="flex items-center justify-between gap-3 border-y border-[var(--nd-rule-strong)] px-0 py-2.5 text-left text-ui text-foreground transition-colors duration-fast ease-standard hover:bg-foreground/[0.04]"
         >
           <span>{artifactApprovals.length} 个导出/删除审批等待确认；确认后才会改动工作区文件。</span>
-          <span className="shrink-0 text-caption text-primary">打开审批中心 →</span>
+          <span className="shrink-0 font-mono text-micro nd-link">打开审批中心 →</span>
         </button>
       )}
 
@@ -719,12 +717,12 @@ export function TaskDetail({ onDownload, onOpenApprovals }: {
         />
       ))}
 
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
-        <div className="flex min-w-0 flex-col gap-4">
-          <SectionCard title="执行步骤" extra={<span className="text-caption text-muted-foreground">{steps.length} 步</span>}>
+      <div className="grid gap-8 xl:grid-cols-[minmax(0,1fr)_340px]">
+        <div className="flex min-w-0 flex-col gap-6">
+          <SectionCard title="执行步骤" extra={<span className="nd-meta">{steps.length} 步</span>}>
             <StepsTimeline steps={steps} />
           </SectionCard>
-          <SectionCard title="交付物" extra={<span className="text-caption text-muted-foreground">{artifacts.length} 个</span>}>
+          <SectionCard title="交付物" extra={<span className="nd-meta">{artifacts.length} 个</span>}>
             <ArtifactsList
               artifacts={artifacts}
               onDownload={onDownload}
@@ -735,7 +733,7 @@ export function TaskDetail({ onDownload, onOpenApprovals }: {
           </SectionCard>
           <FileBackupsSection backups={fileBackups} busy={busy} onRestore={(backup) => void restore(backup)} />
         </div>
-        <div className="flex min-w-0 flex-col gap-4">
+        <div className="flex min-w-0 flex-col gap-6">
           <SectionCard title="运行日志">
             <EventLog events={events} />
           </SectionCard>

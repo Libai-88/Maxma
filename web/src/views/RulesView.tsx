@@ -6,6 +6,8 @@ import { Switch } from '@/components/ui/switch'
 import { Spinner } from '@/components/ui/spinner'
 import { confirmAction } from '@/components/common/ConfirmDialog'
 import { showToast } from '@/lib/toast'
+import { cn } from '@/lib/utils'
+import { X } from 'lucide-react'
 
 interface QualityRule {
   id: string
@@ -72,64 +74,66 @@ export default function RulesView() {
   }
 
   return (
-    <div className="app-scroll mx-auto w-full max-w-2xl px-6 py-8">
-      <header className="mb-6">
-        <h2 className="text-lg font-semibold">质量规则</h2>
-        <p className="mt-1 text-sm text-muted-foreground">约束 Agent 产出的校验规则：命中即按严重度提示或拦截。</p>
+    <div className="app-scroll mx-auto w-full max-w-2xl px-6 py-6">
+      <header className="mb-5 border-b border-[var(--nd-rule-strong)] pb-4">
+        <span className="nd-eyebrow">quality / rules</span>
+        <h2 className="nd-title">质量规则</h2>
+        <p className="nd-prose mt-1 max-w-[64ch]">约束 Agent 产出的校验规则：命中即按严重度提示或拦截。</p>
       </header>
 
       {loading ? (
-        <div className="flex justify-center py-16"><Spinner /></div>
+        <div className="py-16"><Spinner /></div>
       ) : (
         <>
-          <section className="flex flex-col gap-3">
+          <section className="flex flex-col border-t border-[var(--nd-rule)]">
             {rules.map((rule) => (
-              <div key={rule.id} className="rounded-xl border border-border bg-card px-4 py-3">
+              <div key={rule.id} className="border-b border-[var(--nd-rule)] py-2.5">
                 <div className="flex items-center gap-3">
+                  <span className={cn('size-1.5 shrink-0', rule.enabled ? 'bg-primary' : 'bg-muted-foreground')} />
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-medium">
+                    <p className="truncate text-ui font-medium">
                       {rule.name}
-                      <span className="ml-2 text-xs text-muted-foreground">{rule.language} · {rule.severity}{rule.source === 'builtin' ? ' · 内置' : ''}</span>
+                      <span className="ml-2 font-mono text-micro text-muted-foreground">{rule.language} · {rule.severity}{rule.source === 'builtin' ? ' · 内置' : ''}</span>
                     </p>
-                    <p className="truncate text-xs text-muted-foreground">{rule.description}</p>
-                    {!rule.editable && <p className="mt-1 text-caption text-muted-foreground">内置规则不可编辑</p>}
+                    <p className="truncate text-meta text-muted-foreground">{rule.description}</p>
+                    {!rule.editable && <p className="mt-0.5 font-mono text-micro text-muted-foreground">内置规则不可编辑</p>}
                   </div>
                   <Switch checked={rule.enabled} onCheckedChange={() => void toggleRule(rule)} disabled={!rule.editable} aria-label={`启用 ${rule.name}`} />
                   {rule.editable && (
-                    <Button variant="ghost" size="sm" onClick={() => { setEditingId(rule.id); setForm({ name: rule.name, description: rule.description, language: rule.language, severity: (rule.severity === 'error' || rule.severity === 'info' ? rule.severity : 'warning'), pattern: rule.pattern }) }}>
+                    <Button variant="ghost" size="xs" onClick={() => { setEditingId(rule.id); setForm({ name: rule.name, description: rule.description, language: rule.language, severity: (rule.severity === 'error' || rule.severity === 'info' ? rule.severity : 'warning'), pattern: rule.pattern }) }}>
                       编辑
                     </Button>
                   )}
-                  {rule.editable && <Button variant="ghost" size="icon-sm" aria-label="删除规则" onClick={() => void deleteRule(rule.id)}>✕</Button>}
+                  {rule.editable && <Button variant="ghost" size="icon-sm" aria-label="删除规则" onClick={() => void deleteRule(rule.id)}><X /></Button>}
                 </div>
               </div>
             ))}
-            {rules.length === 0 && <p className="py-10 text-center text-sm text-muted-foreground">暂无规则</p>}
+            {rules.length === 0 && <p className="border-b border-[var(--nd-rule)] py-8 font-mono text-micro text-muted-foreground">暂无规则</p>}
           </section>
 
-          <section className="mt-8">
-            <h3 className="mb-3 text-sm font-medium">{editingId ? '编辑规则' : '新建规则'}</h3>
-            <div className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4">
+          <section className="mt-5 border-t border-[var(--nd-rule-strong)] pt-3">
+            <h3 className="nd-section-title">{editingId ? '编辑规则' : '新建规则'}</h3>
+            <div className="mt-2 flex flex-col gap-3">
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                <label className="text-xs text-muted-foreground">名称
+                <label className="font-mono text-micro text-muted-foreground">名称
                   <Input className="mt-1" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
                 </label>
-                <label className="text-xs text-muted-foreground">语言
-                  <select className="mt-1 h-9 w-full rounded-lg border border-border bg-background px-3.5 text-sm" value={form.language} onChange={(e) => setForm({ ...form, language: e.target.value })} aria-label="语言">
+                <label className="font-mono text-micro text-muted-foreground">语言
+                  <select className="mt-1 h-8 w-full border-y border-[var(--nd-rule-strong)] bg-[var(--nd-paper)] px-2 font-mono text-micro" value={form.language} onChange={(e) => setForm({ ...form, language: e.target.value })} aria-label="语言">
                     {['markdown', 'python', 'typescript', 'javascript'].map((l) => <option key={l} value={l}>{l}</option>)}
                   </select>
                 </label>
-                <label className="text-xs text-muted-foreground">严重度
-                  <select className="mt-1 h-9 w-full rounded-lg border border-border bg-background px-3.5 text-sm" value={form.severity} onChange={(e) => setForm({ ...form, severity: e.target.value as 'error' | 'warning' | 'info' })} aria-label="严重度">
+                <label className="font-mono text-micro text-muted-foreground">严重度
+                  <select className="mt-1 h-8 w-full border-y border-[var(--nd-rule-strong)] bg-[var(--nd-paper)] px-2 font-mono text-micro" value={form.severity} onChange={(e) => setForm({ ...form, severity: e.target.value as 'error' | 'warning' | 'info' })} aria-label="严重度">
                     {['info', 'warning', 'error'].map((l) => <option key={l} value={l}>{l}</option>)}
                   </select>
                 </label>
               </div>
-              <label className="block text-xs text-muted-foreground">描述
+              <label className="block font-mono text-micro text-muted-foreground">描述
                 <Input className="mt-1" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
               </label>
-              <label className="block text-xs text-muted-foreground">匹配模式（正则）
-                <textarea className="mt-1 w-full rounded-lg border border-border bg-background p-3 font-mono text-xs" rows={3} value={form.pattern} onChange={(e) => setForm({ ...form, pattern: e.target.value })} />
+              <label className="block font-mono text-micro text-muted-foreground">匹配模式（正则）
+                <textarea className="mt-1 w-full border-y border-[var(--nd-rule-strong)] bg-[var(--nd-paper)] px-2 py-2 font-mono text-micro" rows={3} value={form.pattern} onChange={(e) => setForm({ ...form, pattern: e.target.value })} />
               </label>
               <div className="flex justify-end gap-2">
                 {editingId && <Button variant="ghost" size="sm" onClick={() => { setEditingId(null); setForm({ name: '', description: '', language: 'markdown', severity: 'warning', pattern: '' }) }}>取消</Button>}

@@ -1,0 +1,8 @@
+✗ 排版/动效/阴影守卫：新增 3 处违规（存量 0 条已在基线内）
+
+  __ui_negative_probe.tsx:3  text-[10px]  → text-caption
+  __ui_negative_probe.tsx:3  transition  → 颜色/背景用 duration-fast ease-standard，位移用 duration-base ease-out-quint
+  __ui_negative_probe.tsx:3  shadow-lg  → 玻璃面删掉（材质自带阴影）；其余用 elev-1/2/3
+
+档位：caption 11 / meta 12 / ui 13 / body 14 / subtitle 16 / display 22
+高度：elev-1（贴在页面上）/ elev-2（页面由它铺开）/ elev-3（浮在上面）

@@ -49,17 +49,15 @@ export function ArtifactsList({ artifacts, onDownload, onPreview, onExport, onDe
         const older = versions.slice(1)
         const open = Boolean(expanded[current.path])
         return (
-          <li key={current.path} className="px-4 py-3">
+          <li key={current.path} className="border-b border-[var(--nd-rule)] py-2.5">
             <div className="flex flex-wrap items-center gap-2">
-              <div className="flex size-9 shrink-0 items-center justify-center rounded-md border border-border bg-panel">
-                <FileText className="size-4 text-muted-foreground" aria-hidden />
-              </div>
+              <FileText className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
               <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-medium text-foreground">{baseName(current.path)}</p>
-                <p className="mt-0.5 text-caption text-muted-foreground">
+                <p className="truncate text-ui font-medium text-foreground">{baseName(current.path)}</p>
+                <p className="mt-0.5 font-mono text-micro text-muted-foreground">
                   v{current.version} <span aria-hidden>·</span> {formatBytes(current.size_bytes)}
                   <span className="mx-1.5" aria-hidden>·</span>
-                  <code className="font-mono">{current.sha256.slice(0, 10)}</code>
+                  <code>{current.sha256.slice(0, 10)}</code>
                   {older.length > 0 && <span className="ml-1.5">· {older.length} 个历史版本</span>}
                 </p>
               </div>
@@ -87,11 +85,11 @@ export function ArtifactsList({ artifacts, onDownload, onPreview, onExport, onDe
               </Button>
             </div>
             {open && older.length > 0 && (
-              <ul className="mt-2 ml-12 divide-y divide-border rounded-md border border-border bg-muted/25">
+              <ul className="ml-5 mt-1.5 border-l border-[var(--nd-rule)]">
                 {older.map((version) => (
-                  <li key={version.id} className="flex items-center gap-2 px-3 py-2">
-                    <span className="shrink-0 rounded-sm border border-border bg-card px-2 py-1.5 font-mono text-caption text-muted-foreground">v{version.version}</span>
-                    <span className="min-w-0 flex-1 truncate text-caption text-muted-foreground">
+                  <li key={version.id} className="flex items-center gap-2 border-b border-[var(--nd-rule)] py-1.5 pl-3">
+                    <span className="shrink-0 font-mono text-micro text-muted-foreground">v{version.version}</span>
+                    <span className="min-w-0 flex-1 truncate font-mono text-micro text-muted-foreground">
                       {formatBytes(version.size_bytes)} <span aria-hidden>·</span> {new Date(version.created_at).toLocaleString('zh-CN')}
                     </span>
                     <Button variant="ghost" size="icon-xs" aria-label={`预览 v${version.version}`} onClick={() => onPreview(version)}>

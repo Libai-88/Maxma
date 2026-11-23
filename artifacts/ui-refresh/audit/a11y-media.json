@@ -1,0 +1,61 @@
+{
+  "zoom": [
+    {
+      "theme": "flexoki-dark",
+      "out": "D:\\Maxma\\MaxmaHere\\artifacts\\ui-refresh\\audit\\zoom-200-dark.png",
+      "w": 720,
+      "h": 450,
+      "scrollW": 720,
+      "bodyW": 720,
+      "overflow": false,
+      "clipped": [],
+      "taskButton": {
+        "x": 356,
+        "right": 444,
+        "w": 88,
+        "h": 32
+      }
+    },
+    {
+      "theme": "flexoki-light",
+      "out": "D:\\Maxma\\MaxmaHere\\artifacts\\ui-refresh\\audit\\zoom-200-light.png",
+      "w": 720,
+      "h": 450,
+      "scrollW": 720,
+      "bodyW": 720,
+      "overflow": false,
+      "clipped": [],
+      "taskButton": {
+        "x": 356,
+        "right": 444,
+        "w": 88,
+        "h": 32
+      }
+    }
+  ],
+  "media": {
+    "reducedMotion": true,
+    "reducedTransparency": true,
+    "animated": 0,
+    "animatedSamples": [],
+    "transitioned": 0,
+    "transitionSamples": [],
+    "dialogOpened": true,
+    "dialogButton": true,
+    "dialog": {
+      "open": true,
+      "backdropFilter": "none",
+      "background": "oklab(0.257585 0.00102242 0.00217638)",
+      "boxShadow": "oklab(0 none none / 0.72) 0px 18px 50px -24px, rgba(255, 255, 255, 0.08) 0px 1px 0px 0px inset",
+      "opacity": "1",
+      "overlayBackdropFilter": "none",
+      "overlayBackground": "oklab(0 none none / 0.36)",
+      "rect": {
+        "x": 384,
+        "y": 81,
+        "w": 672,
+        "h": 738
+      }
+    }
+  }
+}

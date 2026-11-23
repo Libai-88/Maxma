@@ -425,7 +425,7 @@ export function WorkbenchHost({ isOpen, onArtifactAction, allTurns, sessionId, t
       <aside
         className={cn(
           'flex min-w-0 flex-col border-l border-border',
-          fullBleed ? 'absolute inset-0 z-20 w-auto bg-background' : 'relative shrink-0 bg-card/40',
+          fullBleed ? 'absolute inset-0 z-20 w-auto bg-background' : 'relative shrink-0 bg-[var(--nd-paper-sunken)]',
           dragWidth !== null && 'select-none',
           !isOpen && 'hidden',
         )}

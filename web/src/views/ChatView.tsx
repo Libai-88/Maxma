@@ -29,7 +29,7 @@ import { safeGetItem, safeSetItem } from '@/lib/storage'
 import { showToast } from '@/lib/toast'
 import type { ParsedRef } from '@/utils/references'
 import type { ThinkPathId } from '@/utils/thinkPath'
-import { Settings2, PanelRight, AlertTriangle, RotateCcw, GitBranch } from 'lucide-react'
+import { Settings2, PanelRight, AlertTriangle, RotateCcw, GitBranch, Lock } from 'lucide-react'
 
 const SELECTED_PROVIDER_KEY = 'maxma_selected_provider'
 const SELECTED_MODEL_KEY = 'maxma_selected_model'
@@ -328,7 +328,7 @@ export default function ChatView() {
               '云端服务填入 API Key；Ollama 等本地服务无需 Key，保存后拉取模型',
             ].map((text, i) => (
               <li key={i} className="flex gap-3 text-sm">
-                <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-accent text-caption font-medium tabular-nums">{i + 1}</span>
+                <span className="flex size-6 shrink-0 items-center justify-center border-l-2 border-brand pl-3 font-mono text-micro text-foreground tabular-nums">{i + 1}</span>
                 <span className="text-muted-foreground">{text}</span>
               </li>
             ))}
@@ -363,7 +363,7 @@ export default function ChatView() {
         <div className="relative">
           <Button variant="ghost" size="icon-sm" aria-label="更多会话操作" aria-expanded={moreMenuOpen} onClick={() => { setMoreMenuOpen((v) => !v); setNameDraft(currentSession?.name ?? '') }}>···</Button>
           {moreMenuOpen && (
-            <div role="menu" aria-label="更多会话操作" className="absolute right-0 top-9 z-40 w-72 rounded-xl bg-popover p-4">
+            <div role="menu" aria-label="更多会话操作" className="absolute right-0 top-9 z-40 w-72 rounded-[12px] border border-[var(--nd-rule-strong)] bg-popover p-4 elev-3">
               <p className="mb-2 text-meta font-medium">会话设置</p>
               {/* 会话名此前只有 API、没有入口：每个会话的标题都是「会话 e941c2cb」。 */}
               <label className="mb-1 block text-caption text-muted-foreground" htmlFor="session-name-input">会话名称</label>
@@ -421,7 +421,7 @@ export default function ChatView() {
                 模型参数 <span className="ml-auto text-xs text-muted-foreground">{modelSettingsOpen ? '收起' : '展开'}</span>
               </Button>
               {modelSettingsOpen && <ModelSettings />}
-              {taskTrackerData && <div className="mb-2 rounded-lg border border-border p-3 text-xs text-muted-foreground">任务状态：{JSON.stringify(taskTrackerData).slice(0, 120)}</div>}
+              {taskTrackerData && <div className="mb-2 border-l-2 border-[var(--nd-rule-strong)] py-2 pl-3 font-mono text-micro text-muted-foreground">任务状态：{JSON.stringify(taskTrackerData).slice(0, 120)}</div>}
               <div className="flex items-center justify-between px-1 py-1.5 text-sm">
                 <span>自动执行（策略内免确认）</span>
                 <Switch checked={autoApprove} onCheckedChange={setAutoApprove} aria-label="自动执行" />
@@ -464,9 +464,9 @@ export default function ChatView() {
           ) : <WelcomeScreen onStart={handleQuickStart} />}
 
           {taskBrief && (
-            <section aria-live="polite" className="mx-4 mb-3 rounded-xl border border-border bg-card p-4">
+            <section aria-live="polite" className="mx-4 mb-3 border-l-2 border-brand bg-[var(--nd-paper)] py-3 pl-4 pr-3">
               <div className="mb-2 flex items-center justify-between">
-                <div><span className="text-caption uppercase tracking-widest text-muted-foreground">执行前确认</span><strong className="block text-sm">把任务说清楚，Agent 才能一次做对</strong></div>
+                <div><span className="nd-eyebrow">brief / confirm</span><strong className="mt-0.5 block text-ui">把任务说清楚，Agent 才能一次做对</strong></div>
                 <Button variant="ghost" size="sm" onClick={cancelTaskBrief}>取消</Button>
               </div>
               {taskBrief.status === 'thinking' && <p className="flex items-center gap-2 text-sm text-muted-foreground"><Spinner /> 正在提取目标、约束和验收标准…</p>}
@@ -474,14 +474,14 @@ export default function ChatView() {
                 <div className="flex flex-col gap-2">
                   <p className="text-xs text-muted-foreground">当前执行准备度 {Math.round((taskBrief.confidence ?? 0.5) * 100)}%</p>
                   <ol className="list-decimal space-y-1 pl-5 text-sm">{taskBrief.questions?.map((q: string, i: number) => <li key={i}>{q}</li>)}</ol>
-                  <textarea value={taskBriefAnswer} onChange={(e) => setTaskBriefAnswer(e.target.value)} rows={4} maxLength={4000} placeholder="按问题编号回答即可，也可以写成一段话" className="w-full rounded-lg border border-border bg-background p-3 text-sm outline-none" />
+                  <textarea value={taskBriefAnswer} onChange={(e) => setTaskBriefAnswer(e.target.value)} rows={4} maxLength={4000} placeholder="按问题编号回答即可，也可以写成一段话" className="w-full border-x-0 border-y border-[var(--nd-rule-strong)] bg-[var(--nd-paper)] px-2 py-2 text-ui outline-none focus-visible:border-brand" />
                   <Button size="sm" disabled={!taskBriefAnswer.trim()} onClick={submitTaskBriefAnswer}>继续对齐 →</Button>
                 </div>
               )}
               {taskBrief.status === 'ready' && (
                 <div className="flex flex-col gap-2">
                   <p className="text-xs text-muted-foreground">执行准备度 {Math.round((taskBrief.confidence ?? 0.9) * 100)}%</p>
-                  <textarea value={taskBriefPrompt} onChange={(e) => setTaskBriefPrompt(e.target.value)} rows={6} maxLength={20000} className="w-full rounded-lg border border-border bg-background p-3 text-sm outline-none" />
+                  <textarea value={taskBriefPrompt} onChange={(e) => setTaskBriefPrompt(e.target.value)} rows={6} maxLength={20000} className="w-full border-x-0 border-y border-[var(--nd-rule-strong)] bg-[var(--nd-paper)] px-2 py-2 text-ui outline-none focus-visible:border-brand" />
                   <Button size="sm" disabled={!taskBriefPrompt.trim()} onClick={() => executeTaskBrief(taskBriefPrompt.trim())}>确认并开始执行 →</Button>
                 </div>
               )}
@@ -492,7 +492,7 @@ export default function ChatView() {
           )}
 
           {isSubagent
-            ? <div className="border-t border-border p-3 text-center text-xs text-muted-foreground">🔒 子 Agent 会话 — 只读</div>
+            ? <div className="flex items-center justify-center gap-1.5 border-t border-[var(--nd-rule)] py-3 font-mono text-micro text-muted-foreground"><Lock className="size-3" />子 Agent 会话 — 只读</div>
             : (
               <ChatInput
                 sessionId={sessionId}
@@ -555,10 +555,10 @@ export default function ChatView() {
 function ModelSettings() {
   const { currentModel, maxTokens, thinkingEnabled, setMaxTokens, toggleThinking } = useChatStore()
   return (
-    <div className="flex flex-col gap-2 rounded-lg border border-border p-3 text-xs">
+    <div className="flex flex-col gap-2 border-y border-[var(--nd-rule)] py-3 text-meta">
       <p className="text-muted-foreground">当前模型：{currentModel || '默认'}</p>
       <label className="block">输出上限
-        <input type="number" min={1} value={maxTokens ?? 0} onChange={(e) => setMaxTokens(Number(e.target.value))} className="mt-1 w-full rounded border border-border bg-background px-3 py-2.5" />
+        <input type="number" min={1} value={maxTokens ?? 0} onChange={(e) => setMaxTokens(Number(e.target.value))} className="mt-1 w-full border-x-0 border-y border-[var(--nd-rule-strong)] bg-[var(--nd-paper)] px-2 py-2 font-mono text-meta" />
       </label>
       <label className="flex items-center gap-2">思考模式
         <input type="checkbox" checked={thinkingEnabled} onChange={() => toggleThinking(!thinkingEnabled)} />

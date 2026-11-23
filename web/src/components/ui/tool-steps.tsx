@@ -44,11 +44,11 @@ function OutputBlock({
   className?: string
 }) {
   return (
-    <div data-slot="output-block" className={cn("glass-panel overflow-hidden rounded-md", className)}>
-      <div className="border-b border-border/70 px-3.5 py-2.5 text-caption text-muted-foreground">{label}</div>
+    <div data-slot="output-block" className={cn("overflow-hidden border-y border-[var(--nd-rule)] bg-[var(--nd-paper-sunken)]", className)}>
+      <div className="border-b border-[var(--nd-rule)] px-3 py-2 text-caption text-muted-foreground">{label}</div>
       <pre
         className={cn(
-          "scrollbar-thin max-h-64 overflow-auto px-3.5 py-2.5 font-mono text-meta leading-[1.6] whitespace-pre-wrap",
+          "scrollbar-thin max-h-64 overflow-auto px-3 py-2 font-mono text-meta leading-[1.6] whitespace-pre-wrap",
           tone === "error" && "text-destructive"
         )}
       >
@@ -104,9 +104,9 @@ const defaultLabels: StepLabels = { detail: "Input", output: "Output", error: "E
 /** Calls as a list of what each one did; a row opens to the call itself. */
 function StepList({ steps, labels, className }: { steps: Step[]; labels?: Partial<StepLabels>; className?: string }) {
   return (
-    <div data-slot="step-list" className={cn("glass-panel flex flex-col divide-y divide-border rounded-md", className)}>
+    <div data-slot="step-list" className={cn("flex flex-col border-l-2 border-[var(--nd-rule-strong)] pl-3", className)}>
       {steps.map((step) => (
-        <div key={step.id} className="px-3.5 py-2.5">
+        <div key={step.id} className="border-b border-[var(--nd-rule)] py-2 last:border-b-0">
           <StepRow step={step} labels={labels} />
         </div>
       ))}

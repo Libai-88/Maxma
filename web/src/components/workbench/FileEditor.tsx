@@ -122,5 +122,5 @@ export function FileEditor({ path, name, value, autoFocus, onChange, onSave }: F
     suppressRef.current = false
   }, [value])
 
-  return <div ref={hostRef} className="min-h-0 flex-1 overflow-hidden rounded-md border border-border bg-card/40" />
+  return <div ref={hostRef} className="min-h-0 flex-1 overflow-hidden border-y border-[var(--nd-rule)] bg-[var(--nd-paper)]" />
 }

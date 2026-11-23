@@ -1,0 +1,452 @@
+/*
+ * Night Desk — the material layer above the palettes.
+ *
+ * The old surface system made every `bg-card` a pane of blur(26px) glass with
+ * three shadows. That is a coherent material, but it is also the default one:
+ * a page made entirely of glowing cards has no hierarchy, because nothing is
+ * allowed to be quieter than anything else.
+ *
+ * Here the page is ink, the work is paper, and glass is reserved for things
+ * that genuinely float: menus, dialogs, popovers, command surfaces. Paper is
+ * flat, has a hairline, and casts no shadow. A selected row is marked by a
+ * 2px rule, not by a filled capsule. Numbers are set in mono; titles are set
+ * in a serif face. The result should feel authored rather than generated.
+ */
+
+:root {
+  /* Paper is mixed from the active palette, so every family keeps its own
+     temperature without any family needing a second set of surface tokens. */
+  --nd-paper: color-mix(in oklab, var(--background) 92%, var(--foreground) 8%);
+  --nd-paper-raised: color-mix(in oklab, var(--background) 87%, var(--foreground) 13%);
+  --nd-paper-sunken: color-mix(in oklab, var(--background) 97%, var(--foreground) 3%);
+  --nd-rule: color-mix(in oklab, var(--foreground) 14%, transparent);
+  --nd-rule-strong: color-mix(in oklab, var(--foreground) 24%, transparent);
+  /* Quiet metadata still has to pass AA at 11px. The strength is per palette
+     because the five families have very different ink/ground luminance. */
+  --nd-quiet-strength: 68%;
+  --nd-quiet: color-mix(in oklab, var(--foreground) var(--nd-quiet-strength), var(--background));
+  --nd-faint: color-mix(in oklab, var(--foreground) 38%, var(--background));
+  --nd-brand-wash: color-mix(in oklab, var(--brand) 9%, transparent);
+  --nd-ease: cubic-bezier(0.2, 0, 0, 1);
+}
+
+/* The Appearance sample book renders real theme tokens inside a nested
+   `data-theme` subtree. Material variables must be recomputed there too. */
+.nd-preview {
+  --nd-paper: color-mix(in oklab, var(--background) 92%, var(--foreground) 8%);
+  --nd-paper-raised: color-mix(in oklab, var(--background) 87%, var(--foreground) 13%);
+  --nd-rule: color-mix(in oklab, var(--foreground) 14%, transparent);
+  --nd-rule-strong: color-mix(in oklab, var(--foreground) 24%, transparent);
+  background: var(--background);
+}
+
+/* Ink does not have the same weight on every ground. These are the measured
+   minimum mixes that keep 11px metadata at 4.5:1 on `--nd-paper`. */
+[data-theme="flexoki-dark"] { --nd-quiet-strength: 66%; }
+[data-theme="everforest-dark"] { --nd-quiet-strength: 84%; }
+[data-theme="primrose-dark"] { --nd-quiet-strength: 70%; }
+[data-theme="sakura-dark"] { --nd-quiet-strength: 60%; }
+[data-theme="kanagawa-dark"] { --nd-quiet-strength: 70%; }
+[data-theme="flexoki-light"] { --nd-quiet-strength: 60%; }
+[data-theme="everforest-light"] { --nd-quiet-strength: 90%; }
+[data-theme="primrose-light"] { --nd-quiet-strength: 74%; }
+[data-theme="sakura-light"] { --nd-quiet-strength: 84%; }
+[data-theme="kanagawa-light"] { --nd-quiet-strength: 84%; }
+
+/* ---- Ground and material -------------------------------------------------- */
+
+html,
+body {
+  background-color: var(--background);
+}
+
+body {
+  background-image: none !important;
+}
+
+.bg-card,
+.bg-sidebar {
+  background-color: var(--nd-paper) !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  border: 1px solid var(--nd-rule) !important;
+  box-shadow: none !important;
+}
+
+.glass-panel {
+  background-color: var(--nd-paper) !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  border: 1px solid var(--nd-rule) !important;
+  box-shadow: none !important;
+  border-radius: 4px;
+}
+
+/* Controls sit on paper; they are not panes of glass. The old material gave
+   buttons, fields and message bubbles their own blur, which left two glowing
+   spots on an otherwise flat page. Only genuinely floating layers keep blur. */
+:is(button, a[role="button"], input, textarea, select,
+    [data-slot="button"], [data-slot="input"], [data-slot="textarea"],
+    [data-slot="select-trigger"], [data-slot="native-select"],
+    [data-slot="badge"], [data-slot="bubble-content"], [data-slot="tabs-trigger"]) {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+/* The one action that matters is solid brand, with a hairline of its own
+   colour. The old glass primary carried four inset highlights and a coloured
+   glow; on a desktop of paper that reads as a sticker. */
+:is(button, a[role="button"]).bg-primary:not([data-slot="badge"]),
+.glass-primary {
+  background-color: var(--primary) !important;
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--primary) 62%, var(--background)) !important;
+}
+:is(button, a[role="button"]).bg-primary:not([data-slot="badge"]):hover,
+.glass-primary:hover {
+  background-color: color-mix(in oklab, var(--primary) 86%, var(--foreground)) !important;
+}
+:is(button, a[role="button"]).bg-primary:not([data-slot="badge"]):active,
+.glass-primary:active {
+  background-color: color-mix(in oklab, var(--primary) 78%, var(--background)) !important;
+  box-shadow: none !important;
+}
+
+/* Paper is cut, not rounded. Components may still opt into a circle (dots,
+   avatars) or explicitly no radius; everything else lands on the 4px paper edge. */
+.bg-card:not(.rounded-full):not(.rounded-none) {
+  border-radius: 4px;
+}
+
+/* The two draggable review windows are the only page-level things that truly
+   float above a conversation. They keep glass; every other panel is paper. */
+.glass-panel.nd-float {
+  background-color: color-mix(in oklab, var(--popover) 88%, transparent) !important;
+  -webkit-backdrop-filter: blur(20px) saturate(120%) !important;
+  backdrop-filter: blur(20px) saturate(120%) !important;
+  border: 1px solid var(--nd-rule-strong) !important;
+  border-radius: 12px;
+  box-shadow:
+    0 22px 60px -28px color-mix(in oklab, #000 78%, transparent),
+    0 1px 0 color-mix(in oklab, #fff 7%, transparent) inset !important;
+}
+
+/* Only a surface that is actually in the air keeps the glass. */
+.bg-popover,
+[data-slot="dialog-content"],
+[data-slot="popover-content"],
+[data-slot="dropdown-menu-content"],
+[data-slot="select-content"],
+[data-slot="command-dialog"] {
+  -webkit-backdrop-filter: blur(18px) saturate(115%) !important;
+  backdrop-filter: blur(18px) saturate(115%) !important;
+  background-color: color-mix(in oklab, var(--popover) 94%, var(--background) 6%) !important;
+  border: 1px solid var(--nd-rule-strong) !important;
+  box-shadow:
+    0 18px 50px -24px color-mix(in oklab, #000 72%, transparent),
+    0 1px 0 color-mix(in oklab, #fff 8%, transparent) inset !important;
+}
+
+/* Reduced transparency wins over the two decorative blur rules above. The
+   floating layer becomes opaque paper; radius and shadow keep the hierarchy. */
+@media (prefers-reduced-transparency: reduce) {
+  .glass-panel.nd-float,
+  .bg-popover,
+  [data-slot="dialog-content"],
+  [data-slot="dialog-overlay"],
+  [data-slot="alert-dialog-overlay"],
+  [data-slot="sheet-overlay"],
+  [data-slot="popover-content"],
+  [data-slot="dropdown-menu-content"],
+  [data-slot="select-content"],
+  [data-slot="command-dialog"] {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+    background-color: var(--nd-paper-raised) !important;
+  }
+  [data-slot="dialog-overlay"],
+  [data-slot="alert-dialog-overlay"],
+  [data-slot="sheet-overlay"] {
+    background-color: color-mix(in oklab, #000 36%, transparent) !important;
+  }
+}
+
+.glass-control,
+[data-slot="input"],
+[data-slot="textarea"],
+[data-slot="select-trigger"],
+[data-slot="native-select"] {
+  background-color: var(--nd-paper-sunken) !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+/* A paper field is drawn by its top rule and its foot, not by a glowing capsule. */
+[data-slot="input"],
+[data-slot="textarea"],
+[data-slot="select-trigger"],
+[data-slot="native-select"] {
+  border: 0 !important;
+  border-top: 1px solid var(--nd-rule-strong) !important;
+  border-bottom: 1px solid var(--nd-rule) !important;
+  border-radius: 6px !important;
+  box-shadow: none !important;
+}
+
+[data-slot="input"]:focus-visible,
+[data-slot="textarea"]:focus-visible,
+[data-slot="select-trigger"]:focus-visible,
+[data-slot="native-select"]:focus-visible {
+  border-top-color: var(--brand) !important;
+  border-bottom-color: var(--brand) !important;
+}
+
+/* ---- Type ----------------------------------------------------------------- */
+
+.nd-eyebrow {
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  line-height: 1.4;
+  letter-spacing: 0.06em;
+  color: var(--nd-quiet);
+}
+
+.nd-meta {
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  line-height: 1.5;
+  letter-spacing: 0.02em;
+  color: var(--nd-quiet);
+  font-variant-numeric: tabular-nums;
+}
+
+.nd-title {
+  font-family: var(--font-heading);
+  font-size: 1.75rem;
+  line-height: 1.12;
+  letter-spacing: -0.02em;
+  color: var(--foreground);
+  text-wrap: balance;
+}
+
+.nd-title-sm {
+  font-family: var(--font-heading);
+  font-size: 1.25rem;
+  line-height: 1.18;
+  letter-spacing: -0.012em;
+  color: var(--foreground);
+}
+
+.nd-section-title {
+  font-family: var(--font-heading);
+  font-size: 1rem;
+  line-height: 1.25;
+  letter-spacing: -0.008em;
+  color: var(--foreground);
+}
+
+.nd-prose {
+  max-width: 68ch;
+  font-size: 0.875rem;
+  line-height: 1.65;
+}
+
+.nd-link {
+  color: var(--foreground);
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-color: var(--nd-rule-strong);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.22em;
+}
+
+.nd-link:hover {
+  text-decoration-color: var(--foreground);
+}
+
+.nd-rule {
+  border-color: var(--nd-rule);
+}
+
+.nd-rule-strong {
+  border-color: var(--nd-rule-strong);
+}
+
+/* ---- Structure ------------------------------------------------------------ */
+
+.nd-case {
+  background: transparent;
+}
+
+.nd-case-head {
+  padding: 0 0 1.25rem;
+  border-bottom: 1px solid var(--nd-rule-strong);
+}
+
+.nd-case-kicker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.875rem;
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  letter-spacing: 0.035em;
+  color: var(--nd-quiet);
+}
+
+.nd-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  line-height: 1.4;
+  letter-spacing: 0.03em;
+  color: var(--foreground);
+}
+
+.nd-status-dot {
+  width: 0.4rem;
+  height: 0.4rem;
+  flex: none;
+  border-radius: 999px;
+  background: currentColor;
+}
+
+.nd-index {
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  line-height: 1;
+  color: var(--nd-quiet);
+  font-variant-numeric: tabular-nums;
+}
+
+/* A numeric stamp, not a status pill: it counts rows and belongs to the sheet. */
+.nd-count {
+  display: inline-flex;
+  min-width: 1.75em;
+  justify-content: center;
+  padding: 0.1rem 0.3rem;
+  border: 1px solid var(--nd-rule-strong);
+  border-radius: 4px;
+  color: var(--nd-quiet);
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+}
+
+.nd-page {
+  background: var(--nd-paper);
+  border: 1px solid var(--nd-rule);
+  border-radius: 4px;
+  box-shadow: none;
+}
+
+.nd-well {
+  background: var(--nd-paper-sunken);
+  border: 1px solid var(--nd-rule);
+  border-radius: 4px;
+}
+
+.nd-hairline {
+  height: 1px;
+  background: var(--nd-rule);
+}
+
+/* A row is a row: no card, no radius, no shadow. The selected row is marked by
+   a rule at its left edge, the way a margin mark works in a printed document. */
+.nd-row {
+  position: relative;
+  border: 0;
+  border-bottom: 1px solid var(--nd-rule);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  text-align: left;
+  transition: background-color 120ms var(--nd-ease), color 120ms var(--nd-ease);
+}
+
+.nd-row:hover {
+  background: color-mix(in oklab, var(--foreground) 4%, transparent);
+}
+
+.nd-row[data-selected="true"],
+.nd-row[aria-current="page"] {
+  background: color-mix(in oklab, var(--foreground) 5%, transparent);
+}
+
+.nd-row[data-selected="true"]::before,
+.nd-row[aria-current="page"]::before {
+  content: "";
+  position: absolute;
+  inset-block: 0.5rem;
+  inset-inline-start: 0;
+  width: 2px;
+  background: var(--brand);
+}
+
+/* Section headings are a rule and a line of type, not a card. */
+.nd-section {
+  border: 0;
+  border-top: 1px solid var(--nd-rule-strong);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.nd-section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.7rem 0 0.6rem;
+}
+
+/* ---- Interactive paper ---------------------------------------------------- */
+
+.nd-button {
+  display: inline-flex;
+  height: 2rem;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  border: 1px solid var(--nd-rule);
+  border-radius: 6px;
+  padding-inline: 0.75rem;
+  background: transparent;
+  color: var(--foreground);
+  font-size: 0.8125rem;
+  line-height: 1;
+  transition: background-color 120ms var(--nd-ease), border-color 120ms var(--nd-ease);
+}
+
+.nd-button:hover {
+  background: color-mix(in oklab, var(--foreground) 5%, transparent);
+  border-color: var(--nd-rule-strong);
+}
+
+.nd-button-primary {
+  border-color: var(--brand);
+  background: var(--brand);
+  color: var(--brand-foreground);
+}
+
+.nd-button-primary:hover {
+  background: color-mix(in oklab, var(--brand) 88%, var(--foreground) 12%);
+}
+
+/* ---- Scrollbars ----------------------------------------------------------- */
+
+.app-scroll,
+.scrollbar-thin {
+  scrollbar-color: color-mix(in oklab, var(--foreground) 22%, transparent) transparent;
+  scrollbar-width: thin;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nd-row,
+  .nd-button,
+  .app-scroll {
+    transition: none !important;
+  }
+}

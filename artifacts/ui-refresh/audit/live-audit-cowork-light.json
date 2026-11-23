@@ -1,0 +1,68 @@
+{
+  "route": "/cowork",
+  "theme": "flexoki-light",
+  "bodyFont": "\"Geist Variable\", \"Noto Sans SC\", \"PingFang SC\", \"Hiragino Sans GB\", \"Microsoft YaHei\", sans-serif",
+  "headingFont": "\"Newsreader Variable\", \"Noto Serif SC\", \"Songti SC\", Georgia, serif",
+  "bodyBg": "rgb(255, 252, 240)",
+  "distinctSizes": 8,
+  "sizeHist": {
+    "11": 114,
+    "12": 27,
+    "13": 7,
+    "14": 3,
+    "15": 1,
+    "16": 34,
+    "20": 1,
+    "31.68": 1
+  },
+  "minFontPx": 11,
+  "below12Distinct": [
+    11
+  ],
+  "radii": {
+    "0px": 515,
+    "3px": 8,
+    "999px": 1,
+    "3.35544e+07px": 1
+  },
+  "shadows": 2,
+  "shadowSamples": [
+    {
+      "cls": "group/button inline-flex shrink-0 items-center justify-center border border-tran",
+      "shadow": "oklab(0.719974 -0.0536683 -0.000187751) 0px 0px 0px 1px inset"
+    },
+    {
+      "cls": "group/button inline-flex shrink-0 items-center justify-center border border-tran",
+      "shadow": "oklab(0.719974 -0.0536683 -0.000187751) 0px 0px 0px 1px inset"
+    }
+  ],
+  "glass": 0,
+  "glassSamples": [],
+  "roundedFull": 2,
+  "roundedFullBorder": 0,
+  "purpleColorUses": 0,
+  "nestedCards": 0,
+  "classCount": {
+    "bg-card": 0,
+    "bg-sidebar": 0,
+    "bg-popover": 0,
+    "glass-panel": 0,
+    "nd-float": 0,
+    "nd-row": 6,
+    "nd-case": 1,
+    "text-micro": 49,
+    "bg-background": 2
+  },
+  "emojiCount": 0,
+  "emojiSamples": [],
+  "focusVisibleRules": 3,
+  "mainTopBlocks": 1,
+  "mainCenteredBlocks": 0,
+  "gradients": [],
+  "viewport": {
+    "w": 1440,
+    "h": 900,
+    "scrollW": 1440,
+    "hasHScroll": false
+  }
+}

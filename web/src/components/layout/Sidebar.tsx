@@ -1,5 +1,5 @@
 import { NavLink, useLocation } from 'react-router-dom'
-import { MessageSquare, Cpu, Brain, Sparkles, BarChart3, Blocks, Puzzle, Activity, Settings2, PanelLeft, Moon, ClipboardList } from 'lucide-react'
+import { MessageSquare, Cpu, Brain, Compass, BarChart3, Blocks, Puzzle, Activity, Settings2, PanelLeft, Moon, ClipboardList } from 'lucide-react'
 import { useCapabilitiesStore } from '@/stores/capabilities'
 import { useChatStore } from '@/stores/chat'
 import { cn } from '@/lib/utils'
@@ -16,7 +16,7 @@ const NAV_GROUPS: NavGroup[] = [
       { to: '/cowork', label: '任务', icon: ClipboardList, feature: 'cowork' },
       { to: '/providers', label: '模型', icon: Cpu },
       { to: '/memory', label: '记忆', icon: Brain, feature: 'memory' },
-      { to: '/evolution', label: '偏好', icon: Sparkles, feature: 'memory' },
+      { to: '/evolution', label: '偏好', icon: Compass, feature: 'memory' },
     ],
   },
   {
@@ -42,11 +42,11 @@ function NavRow({ to, label, icon: Icon, active, trailing }: {
       to={to}
       aria-current={active ? 'page' : undefined}
       className={cn(
-        'group relative flex items-center gap-2.5 rounded-lg px-3.5 density-row text-ui',
+        'group relative flex items-center gap-2.5 px-4 density-row text-ui',
         interactive, focusRing,
         active
-          ? 'bg-accent text-accent-foreground'
-          : 'text-muted-foreground hover:bg-accent/50 hover:text-foreground',
+          ? 'text-foreground'
+          : 'text-muted-foreground hover:bg-foreground/[0.04] hover:text-foreground',
       )}
     >
       {/* The one state: a line of ink down the left edge of where you are.
@@ -54,12 +54,12 @@ function NavRow({ to, label, icon: Icon, active, trailing }: {
       <span
         aria-hidden="true"
         className={cn(
-          'absolute inset-y-1.5 left-0 w-0.5 rounded-full bg-brand',
+          'absolute inset-y-1.5 left-0 w-0.5 bg-brand',
           interactive,
-          active ? 'opacity-100' : 'opacity-0 group-hover:opacity-40',
+          active ? 'opacity-100' : 'opacity-0 group-hover:opacity-30',
         )}
       />
-      <Icon className="size-4 shrink-0" />
+      <Icon className="size-3.5 shrink-0" />
       <span className="truncate">{label}</span>
       {trailing}
     </NavLink>
@@ -91,23 +91,23 @@ export function Sidebar({ onToggleSessions }: { onToggleSessions: () => void }) 
   const isActive = (to: string) => to === '/' ? location.pathname === '/' : location.pathname === to || location.pathname.startsWith(`${to}/`)
 
   return (
-    <aside className="flex h-full w-56 shrink-0 flex-col border-r border-border bg-background/60" aria-label="主导航">
-      <div className="flex h-14 items-center gap-2 border-b border-border px-4">
+    <aside className="flex h-full w-[232px] shrink-0 flex-col border-r border-[var(--nd-rule)] bg-background" aria-label="主导航">
+      <div className="flex h-16 items-center gap-2.5 border-b border-[var(--nd-rule)] px-4">
         {/* The mark, not a placeholder square: the ink of the brand, a stroke
             that reads as an M at 24px and as a glyph at 16px. */}
-        <div className="flex size-6 shrink-0 items-center justify-center rounded-md bg-brand/12 ring-1 ring-brand/25">
+        <div className="flex size-7 shrink-0 items-center justify-center border border-brand/45">
           <svg viewBox="0 0 16 16" className="size-3.5 text-brand" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round">
             <path d="M3.5 12V4.5l4.5 4 4.5-4V12" />
           </svg>
         </div>
-        <span className="text-subtitle font-semibold tracking-tight">Maxma</span>
+        <span className="font-heading text-section font-semibold tracking-[-0.02em]">Maxma</span>
       </div>
 
-      <nav ref={navScrollRef} className="flex flex-col flex-1 density-stack overflow-y-auto scrollbar-thin scroll-fade px-2 py-4" aria-label="页面导航">
+      <nav ref={navScrollRef} className="flex flex-col flex-1 density-stack overflow-y-auto scrollbar-thin scroll-fade px-0 py-4" aria-label="页面导航">
         {visibleGroups.map((group) => (
           <div key={group.key} role="group" aria-label={group.label}>
-            <p className="px-3.5 pb-1.5 text-caption font-medium uppercase tracking-widest text-muted-foreground">{group.label}</p>
-            <div className="flex flex-col gap-0.5">
+            <p className="px-4 pb-1.5 font-mono text-micro text-muted-foreground">{group.label}</p>
+            <div className="flex flex-col">
               {group.items.map((item) => (
                 <NavRow
                   key={item.to}
@@ -125,8 +125,8 @@ export function Sidebar({ onToggleSessions }: { onToggleSessions: () => void }) 
         ))}
       </nav>
 
-      <div className="flex flex-col gap-0.5 border-t border-border px-2 py-3" role="group" aria-label="系统">
-        <p className="px-3.5 pb-1.5 text-caption font-medium uppercase tracking-widest text-muted-foreground">系统</p>
+      <div className="flex flex-col border-t border-[var(--nd-rule-strong)] py-3" role="group" aria-label="系统">
+        <p className="px-4 pb-1.5 font-mono text-micro text-muted-foreground">系统</p>
         {/* 会话不是路由，是一个抽屉，所以它不是一个 NavRow：同样的形状，
             同样的焦点环，只是没有“当前页”。 */}
         <button
@@ -134,12 +134,12 @@ export function Sidebar({ onToggleSessions }: { onToggleSessions: () => void }) 
           onClick={onToggleSessions}
           aria-label="会话列表"
           className={cn(
-            'flex items-center gap-2.5 rounded-lg px-3.5 py-2 text-left text-ui text-muted-foreground',
+            'flex items-center gap-2.5 px-4 py-2 text-left text-ui text-muted-foreground',
             interactive, focusRing,
-            'hover:bg-accent/50 hover:text-foreground',
+            'hover:bg-foreground/[0.04] hover:text-foreground',
           )}
         >
-          <PanelLeft className="size-4 shrink-0" />
+          <PanelLeft className="size-3.5 shrink-0" />
           <span className="truncate">会话</span>
         </button>
         <NavRow to="/settings" label="设置" icon={Settings2} active={isActive('/settings')} />

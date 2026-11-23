@@ -15,15 +15,16 @@ export function EmptyState({ icon, title, hint, action, className }: {
   className?: string
 }) {
   return (
-    <div className={cn('flex flex-col items-center justify-center gap-1.5 px-6 py-10 text-center', className)}>
+    <div className={cn('flex flex-col items-start gap-1.5 border-y border-[var(--nd-rule)] px-1 py-8 text-left', className)}>
+      <span className="nd-eyebrow">empty</span>
       {icon && (
-        <div className="mb-1 flex size-10 items-center justify-center rounded-xl bg-muted/50 text-muted-foreground" aria-hidden="true">
+        <div className="mt-1 text-muted-foreground" aria-hidden="true">
           {icon}
         </div>
       )}
       <p className="text-body font-medium text-foreground">{title}</p>
-      {hint && <p className="max-w-xs text-meta text-muted-foreground">{hint}</p>}
-      {action && <div className="mt-2.5">{action}</div>}
+      {hint && <p className="max-w-[60ch] text-meta text-muted-foreground">{hint}</p>}
+      {action && <div className="mt-2">{action}</div>}
     </div>
   )
 }

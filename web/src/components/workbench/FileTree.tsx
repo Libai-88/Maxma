@@ -212,7 +212,7 @@ export function FileTree({ root, showIgnored, filter, refreshToken, currentPath,
       role="tree"
       tabIndex={0}
       aria-label="工作区文件树"
-      className="min-h-0 flex-1 overflow-y-auto scrollbar-thin rounded-lg border border-border bg-card/30 py-2 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      className="min-h-0 flex-1 overflow-y-auto scrollbar-thin border-y border-[var(--nd-rule)] bg-[var(--nd-paper)] py-2 outline-none focus-visible:ring-2 focus-visible:ring-ring"
       onKeyDown={handleKeyDown}
     >
       {rootNode?.loading && <div className="flex items-center gap-2 px-3 py-2 text-caption text-muted-foreground"><Loader2 className="size-3.5 animate-spin" />加载中…</div>}

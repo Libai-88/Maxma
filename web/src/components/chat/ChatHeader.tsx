@@ -1,5 +1,4 @@
 import { useSessionStore } from '@/stores/session'
-import { Tag } from '@/components/ui/tag'
 
 /**
  * 对话页头：会话标题 + 右侧操作插槽（工作台开关、更多菜单）。
@@ -20,10 +19,13 @@ export function ChatHeader({ children }: { children?: React.ReactNode }) {
   const title = current?.name?.trim() || current?.const_name || current?.preview?.trim() || fallback
 
   return (
-    <header className="flex h-14 shrink-0 items-center gap-3 border-b border-border px-4">
+    <header className="flex h-16 shrink-0 items-end gap-3 border-b border-[var(--nd-rule-strong)] px-5 pb-2">
       <div className="flex min-w-0 items-center gap-2.5">
-        <h1 className="truncate text-body font-medium">{title}</h1>
-        {current?.is_const && <Tag>固定</Tag>}
+        <div className="min-w-0">
+          <span className="nd-eyebrow">session</span>
+          <h1 className="mt-0.5 truncate text-body font-medium leading-tight">{title}</h1>
+        </div>
+        {current?.is_const && <span className="font-mono text-micro text-muted-foreground">固定</span>}
       </div>
       <div className="ml-auto flex items-center gap-1">{children}</div>
     </header>

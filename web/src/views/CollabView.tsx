@@ -4,7 +4,6 @@ import { useSessionStore } from '@/stores/session'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
-import { Tag } from '@/components/ui/tag'
 import { confirmAction } from '@/components/common/ConfirmDialog'
 import { showToast } from '@/lib/toast'
 import { Trash2, Plus } from 'lucide-react'
@@ -99,51 +98,52 @@ export default function CollabView() {
   }
 
   return (
-    <div className="app-scroll mx-auto w-full max-w-2xl px-6 py-8">
-      <header className="mb-6">
-        <h2 className="text-lg font-semibold">协作</h2>
-        <p className="mt-1 text-sm text-muted-foreground">管理会话分享、快照与协作访问。</p>
+    <div className="app-scroll mx-auto w-full max-w-2xl px-6 py-6">
+      <header className="mb-5 border-b border-[var(--nd-rule-strong)] pb-4">
+        <span className="nd-eyebrow">collab / session</span>
+        <h2 className="nd-title">协作</h2>
+        <p className="nd-prose mt-1 max-w-[64ch]">管理会话分享、快照与协作访问。</p>
       </header>
 
       {loading ? (
-        <div className="flex justify-center py-16"><Spinner /></div>
+        <div className="py-16"><Spinner /></div>
       ) : (
         <>
           <section>
-            <div className="mb-3 flex items-center justify-between">
-              <h3 className="text-sm font-medium">分享链接</h3>
-              <Button size="sm" disabled={creating} onClick={() => void createShare()}>{creating ? <Spinner className="size-3" /> : <Plus />} 创建分享</Button>
+            <div className="mb-2 flex items-baseline justify-between border-b border-[var(--nd-rule-strong)] pb-2">
+              <h3 className="nd-section-title">分享链接</h3>
+              <Button variant="ghost" size="xs" disabled={creating} onClick={() => void createShare()}>{creating ? <Spinner className="size-3" /> : <Plus />} 创建分享</Button>
             </div>
-            <div className="flex flex-col gap-3">
-              {shares.length === 0 && <p className="py-8 text-center text-sm text-muted-foreground">暂无活跃的分享链接</p>}
+            <div className="flex flex-col border-t border-[var(--nd-rule)]">
+              {shares.length === 0 && <p className="border-b border-[var(--nd-rule)] py-6 font-mono text-micro text-muted-foreground">暂无活跃的分享链接</p>}
               {shares.map((share) => (
-                <div key={share.id} className="flex items-center gap-3 rounded-xl border border-border bg-card px-4 py-3">
+                <div key={share.id} className="flex items-center gap-3 border-b border-[var(--nd-rule)] py-2.5">
                   <div className="min-w-0 flex-1">
-                    <p className="truncate font-mono text-xs">{share.id}</p>
-                    <p className="mt-0.5 text-xs text-muted-foreground">
+                    <p className="truncate font-mono text-micro">{share.id}</p>
+                    <p className="mt-0.5 font-mono text-micro text-muted-foreground">
                       创建于 {formatDate(share.created_at)}
                       {share.expires_at ? ` · 过期于 ${formatDate(share.expires_at)}` : ''}
                     </p>
                   </div>
-                  <Tag>{share.access_mode}</Tag>
+                  <span className="font-mono text-micro text-muted-foreground">{share.access_mode}</span>
                   <Button variant="ghost" size="icon-sm" aria-label="撤销分享" onClick={() => void revokeShare(share.id)}><Trash2 /></Button>
                 </div>
               ))}
             </div>
           </section>
 
-          <section className="mt-8">
-            <div className="mb-3 flex items-center justify-between">
-              <h3 className="text-sm font-medium">快照</h3>
-              <Button size="sm" disabled={snapshotting} onClick={() => void createSnapshot()}>{snapshotting ? <Spinner className="size-3" /> : <Plus />} 创建快照</Button>
+          <section className="mt-5">
+            <div className="mb-2 flex items-baseline justify-between border-b border-[var(--nd-rule-strong)] pb-2">
+              <h3 className="nd-section-title">快照</h3>
+              <Button variant="ghost" size="xs" disabled={snapshotting} onClick={() => void createSnapshot()}>{snapshotting ? <Spinner className="size-3" /> : <Plus />} 创建快照</Button>
             </div>
-            <div className="flex flex-col gap-3">
-              {snapshots.length === 0 && <p className="py-8 text-center text-sm text-muted-foreground">暂无快照</p>}
+            <div className="flex flex-col border-t border-[var(--nd-rule)]">
+              {snapshots.length === 0 && <p className="border-b border-[var(--nd-rule)] py-6 font-mono text-micro text-muted-foreground">暂无快照</p>}
               {snapshots.map((snap) => (
-                <div key={snap.id} className="flex items-center gap-3 rounded-xl border border-border bg-card px-4 py-3">
+                <div key={snap.id} className="flex items-center gap-3 border-b border-[var(--nd-rule)] py-2.5">
                   <div className="min-w-0 flex-1">
-                    <p className="truncate font-mono text-xs">{snap.id}</p>
-                    <p className="mt-0.5 text-xs text-muted-foreground">
+                    <p className="truncate font-mono text-micro">{snap.id}</p>
+                    <p className="mt-0.5 font-mono text-micro text-muted-foreground">
                       创建于 {formatDate(snap.created_at)}{typeof snap.message_count === 'number' ? ` · ${snap.message_count} 条消息` : ''}
                     </p>
                   </div>

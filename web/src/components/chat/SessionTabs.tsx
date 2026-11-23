@@ -52,7 +52,7 @@ export function SessionTabs() {
   }
 
   return (
-    <div className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-border px-3 py-1.5 scrollbar-none" role="tablist" aria-label="并行会话">
+    <div className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-[var(--nd-rule)] px-2 py-1.5 scrollbar-none" role="tablist" aria-label="并行会话">
       {ids.map((id) => {
         const active = id === sessionId
         const status = statuses[id]
@@ -60,7 +60,7 @@ export function SessionTabs() {
           <span
             key={id}
             className={cn(
-              'flex min-w-0 shrink-0 items-center rounded-md border text-caption',
+              'flex min-w-0 shrink-0 items-center border-b-2 text-caption',
               active ? 'border-border bg-accent text-foreground' : 'border-transparent text-muted-foreground hover:bg-accent/30',
             )}
           >
@@ -72,11 +72,11 @@ export function SessionTabs() {
               title={id}
               onClick={() => { if (!active) void switchSession(id) }}
             >
-              {status?.isStreaming && <span className="size-1.5 shrink-0 animate-pulse rounded-full bg-primary" aria-label="后台输出中" />}
+              {status?.isStreaming && <span className="size-1.5 shrink-0 rounded-full bg-primary" aria-label="后台输出中" />}
               {!status?.isStreaming && status?.isAwaitingUser && <span className="size-1.5 shrink-0 rounded-full bg-destructive" aria-label="等待审批" />}
               <span className="truncate">{titleOf(id)}</span>
               {(status?.unreadEvents ?? 0) > 0 && !active && (
-                <span className="shrink-0 rounded bg-primary/15 px-1 py-0.5 text-micro text-foreground">{status?.unreadEvents}</span>
+                <span className="shrink-0 font-mono text-micro text-primary">{status?.unreadEvents}</span>
               )}
             </button>
             <button type="button" className="px-1 py-1 hover:text-foreground" aria-label={`关闭会话 ${titleOf(id)}`} onClick={() => void close(id)}>
@@ -86,7 +86,7 @@ export function SessionTabs() {
         )
       })}
       {ids.length < MAX_SESSION_TABS && (
-        <button type="button" className="flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-caption text-muted-foreground hover:bg-accent/30 hover:text-foreground" onClick={() => void add()}>
+        <button type="button" className="flex shrink-0 items-center gap-1 border-b-2 border-transparent px-2 py-1 text-caption text-muted-foreground hover:text-foreground" onClick={() => void add()}>
           <Plus className="size-3.5" />新会话
         </button>
       )}

@@ -1,0 +1,242 @@
+[
+  {
+    "route": "/cowork",
+    "theme": "flexoki-dark",
+    "sampled": 84,
+    "minNormal": 4.64,
+    "minLarge": 10.76,
+    "failures": []
+  },
+  {
+    "route": "/help",
+    "theme": "flexoki-dark",
+    "sampled": 78,
+    "minNormal": 5.17,
+    "minLarge": 11.98,
+    "failures": []
+  },
+  {
+    "route": "/appearance",
+    "theme": "flexoki-dark",
+    "sampled": 55,
+    "minNormal": 5.17,
+    "minLarge": 11.98,
+    "failures": []
+  },
+  {
+    "route": "/cowork",
+    "theme": "flexoki-light",
+    "sampled": 84,
+    "minNormal": 4.68,
+    "minLarge": 15.32,
+    "failures": []
+  },
+  {
+    "route": "/help",
+    "theme": "flexoki-light",
+    "sampled": 78,
+    "minNormal": 5.69,
+    "minLarge": 18.62,
+    "failures": []
+  },
+  {
+    "route": "/appearance",
+    "theme": "flexoki-light",
+    "sampled": 55,
+    "minNormal": 4.56,
+    "minLarge": 18.62,
+    "failures": []
+  },
+  {
+    "route": "/cowork",
+    "theme": "everforest-dark",
+    "sampled": 84,
+    "minNormal": 4.7,
+    "minLarge": 6.32,
+    "failures": []
+  },
+  {
+    "route": "/help",
+    "theme": "everforest-dark",
+    "sampled": 78,
+    "minNormal": 5.49,
+    "minLarge": 7.38,
+    "failures": []
+  },
+  {
+    "route": "/appearance",
+    "theme": "everforest-dark",
+    "sampled": 57,
+    "minNormal": 5.19,
+    "minLarge": 7.38,
+    "failures": []
+  },
+  {
+    "route": "/cowork",
+    "theme": "everforest-light",
+    "sampled": 84,
+    "minNormal": 4.87,
+    "minLarge": 6.45,
+    "failures": []
+  },
+  {
+    "route": "/help",
+    "theme": "everforest-light",
+    "sampled": 78,
+    "minNormal": 5.74,
+    "minLarge": 7.33,
+    "failures": []
+  },
+  {
+    "route": "/appearance",
+    "theme": "everforest-light",
+    "sampled": 57,
+    "minNormal": 5.19,
+    "minLarge": 7.33,
+    "failures": []
+  },
+  {
+    "route": "/cowork",
+    "theme": "primrose-dark",
+    "sampled": 84,
+    "minNormal": 4.94,
+    "minLarge": 9.24,
+    "failures": []
+  },
+  {
+    "route": "/help",
+    "theme": "primrose-dark",
+    "sampled": 78,
+    "minNormal": 5.99,
+    "minLarge": 11.19,
+    "failures": []
+  },
+  {
+    "route": "/appearance",
+    "theme": "primrose-dark",
+    "sampled": 57,
+    "minNormal": 5.19,
+    "minLarge": 11.19,
+    "failures": []
+  },
+  {
+    "route": "/cowork",
+    "theme": "primrose-light",
+    "sampled": 84,
+    "minNormal": 5.05,
+    "minLarge": 10.46,
+    "failures": []
+  },
+  {
+    "route": "/help",
+    "theme": "primrose-light",
+    "sampled": 78,
+    "minNormal": 5.9,
+    "minLarge": 12.21,
+    "failures": []
+  },
+  {
+    "route": "/appearance",
+    "theme": "primrose-light",
+    "sampled": 57,
+    "minNormal": 5.19,
+    "minLarge": 12.21,
+    "failures": []
+  },
+  {
+    "route": "/cowork",
+    "theme": "sakura-dark",
+    "sampled": 84,
+    "minNormal": 4.78,
+    "minLarge": 12.81,
+    "failures": []
+  },
+  {
+    "route": "/help",
+    "theme": "sakura-dark",
+    "sampled": 78,
+    "minNormal": 5.71,
+    "minLarge": 15.29,
+    "failures": []
+  },
+  {
+    "route": "/appearance",
+    "theme": "sakura-dark",
+    "sampled": 57,
+    "minNormal": 5.19,
+    "minLarge": 15.29,
+    "failures": []
+  },
+  {
+    "route": "/cowork",
+    "theme": "sakura-light",
+    "sampled": 84,
+    "minNormal": 4.72,
+    "minLarge": 6.93,
+    "failures": []
+  },
+  {
+    "route": "/help",
+    "theme": "sakura-light",
+    "sampled": 78,
+    "minNormal": 5.4,
+    "minLarge": 7.92,
+    "failures": []
+  },
+  {
+    "route": "/appearance",
+    "theme": "sakura-light",
+    "sampled": 57,
+    "minNormal": 5.19,
+    "minLarge": 7.92,
+    "failures": []
+  },
+  {
+    "route": "/cowork",
+    "theme": "kanagawa-dark",
+    "sampled": 84,
+    "minNormal": 4.99,
+    "minLarge": 9.67,
+    "failures": []
+  },
+  {
+    "route": "/help",
+    "theme": "kanagawa-dark",
+    "sampled": 78,
+    "minNormal": 5.82,
+    "minLarge": 11.27,
+    "failures": []
+  },
+  {
+    "route": "/appearance",
+    "theme": "kanagawa-dark",
+    "sampled": 57,
+    "minNormal": 5.19,
+    "minLarge": 11.27,
+    "failures": []
+  },
+  {
+    "route": "/cowork",
+    "theme": "kanagawa-light",
+    "sampled": 84,
+    "minNormal": 4.66,
+    "minLarge": 6.96,
+    "failures": []
+  },
+  {
+    "route": "/help",
+    "theme": "kanagawa-light",
+    "sampled": 78,
+    "minNormal": 5.32,
+    "minLarge": 7.94,
+    "failures": []
+  },
+  {
+    "route": "/appearance",
+    "theme": "kanagawa-light",
+    "sampled": 57,
+    "minNormal": 5.19,
+    "minLarge": 7.94,
+    "failures": []
+  }
+]

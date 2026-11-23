@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { AlertTriangle, FileText, GitPullRequest, Tag } from 'lucide-react'
+import { GitPullRequest, Tag } from 'lucide-react'
 import { api } from '@/api'
 import { Skeleton } from '@/components/ui/skeleton'
 import type { NewsEntry } from '@/types'
@@ -22,41 +22,41 @@ function NewsCard({ entry }: { entry: NewsEntry }) {
     .filter(s => s.trim())
     .map(s => s.trim() + '。')
   return (
-    <article className="bg-card border border-border rounded-lg p-5 flex flex-col gap-2.5 transition-colors duration-fast ease-standard hover:border-ring">
+    <article className="flex flex-col gap-2.5 border-b border-[var(--nd-rule)] py-4 transition-colors duration-fast ease-standard">
       <div className="flex items-start justify-between gap-3">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <span className="text-caption font-semibold tracking-wide px-2.5 py-1.5 rounded-full bg-secondary text-muted-foreground whitespace-nowrap shrink-0">
+        <div className="flex min-w-0 items-baseline gap-2.5">
+          <span className="shrink-0 whitespace-nowrap font-mono text-micro text-muted-foreground">
             {TYPE_LABELS[entry.type] ?? entry.type}
           </span>
-          <span className="text-subtitle font-bold text-foreground leading-tight truncate">
+          <span className="truncate font-heading text-body leading-tight text-foreground">
             {entry.en_title || entry.title}
           </span>
         </div>
         {entry.version && (
-          <span className="text-caption font-semibold px-2.5 py-1 rounded-md bg-foreground text-background font-mono shrink-0">
+          <span className="shrink-0 font-mono text-micro text-muted-foreground">
             {entry.version}
           </span>
         )}
       </div>
       {entry.en_title && (
-        <div className="text-ui text-muted-foreground -mt-0.5">{entry.title}</div>
+        <div className="-mt-0.5 text-ui text-muted-foreground">{entry.title}</div>
       )}
-      <div className="flex flex-col gap-2">
+      <div className="flex flex-col gap-1.5">
         {paragraphs.map((p, i) => (
-          <p key={i} className="text-ui text-muted-foreground leading-relaxed m-0">{p}</p>
+          <p key={i} className="m-0 max-w-[72ch] text-meta leading-relaxed text-muted-foreground">{p}</p>
         ))}
       </div>
       {entry.tags.length > 0 && (
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-x-3 gap-y-1">
           {entry.tags.map(tag => (
-            <span key={tag} className="inline-flex items-center gap-1 text-caption px-2.5 py-1.5 rounded-md bg-secondary text-muted-foreground font-mono">
-              <Tag className="size-3" />{tag}
+            <span key={tag} className="inline-flex items-center gap-1 font-mono text-micro text-muted-foreground">
+              <Tag className="size-2.5" />{tag}
             </span>
           ))}
         </div>
       )}
       <div className="flex items-center gap-2">
-        <span className="inline-flex items-center gap-1 text-xs font-semibold text-muted-foreground font-mono">
+        <span className="inline-flex items-center gap-1 font-mono text-micro text-muted-foreground">
           <GitPullRequest className="size-3" />#{entry.pr_number}
         </span>
       </div>
@@ -66,9 +66,9 @@ function NewsCard({ entry }: { entry: NewsEntry }) {
 
 function SkeletonCard() {
   return (
-    <div className="p-4 border border-border rounded-lg bg-card">
-      <Skeleton className="h-[18px] w-3/5 mb-3" />
-      <Skeleton className="h-3 w-full mb-2" />
+    <div className="border-b border-[var(--nd-rule)] py-4">
+      <Skeleton className="mb-3 h-[18px] w-3/5" />
+      <Skeleton className="mb-2 h-3 w-full" />
       <Skeleton className="h-3 w-[70%]" />
     </div>
   )
@@ -109,58 +109,63 @@ export default function NewsView() {
 
   return (
     <div ref={scrollRef} className="flex-1 overflow-y-auto scrollbar-thin scroll-fade density-page">
-      <div className="flex items-center justify-between gap-4 mb-6">
-        <h2 className="text-xl font-semibold text-foreground">更新动态</h2>
-        {!loading && !loadError && (
-          <span className="text-ui text-muted-foreground">共 {news.length} 条更新</span>
-        )}
-      </div>
-      <div className="max-w-3xl mx-auto flex flex-col gap-8">
-        <div className="flex flex-col gap-5">
-          {loading ? (
-            <div className="flex flex-col gap-5">
-              {[0, 1, 2].map(i => <SkeletonCard key={i} />)}
-            </div>
-          ) : loadError ? (
-            <div className="flex flex-col items-center text-center py-10">
-              <AlertTriangle className="size-6 text-muted-foreground mb-3" />
-              <div className="font-semibold text-foreground mb-1.5">加载失败</div>
-              <div className="text-sm text-muted-foreground leading-relaxed">
-                无法获取更新动态，可能是后端未启动或网络异常。<br />
+      <div className="mx-auto flex w-full max-w-3xl flex-col gap-5 px-6 py-6">
+        <div className="flex items-end justify-between gap-4 border-b border-[var(--nd-rule-strong)] pb-4">
+          <div>
+            <span className="nd-eyebrow">changelog / updates</span>
+            <h2 className="nd-title">更新动态</h2>
+          </div>
+          {!loading && !loadError && (
+            <span className="font-mono text-micro text-muted-foreground">共 {news.length} 条更新</span>
+          )}
+        </div>
+        <div className="flex flex-col gap-8">
+          <div className="flex flex-col">
+            {loading ? (
+              <div className="flex flex-col">
+                {[0, 1, 2].map(i => <SkeletonCard key={i} />)}
+              </div>
+            ) : loadError ? (
+              <div className="border-y border-[var(--nd-rule)] py-10">
+                <span className="nd-eyebrow">changelog / 00</span>
+                <div className="nd-title-sm mt-1">加载失败</div>
+                <p className="mt-1.5 max-w-[60ch] text-meta leading-relaxed text-muted-foreground">
+                  无法获取更新动态，可能是后端未启动或网络异常。
+                </p>
                 <button
                   onClick={() => void loadNews()}
-                  className="mt-3 px-4 py-2.5 text-sm border border-border rounded-lg bg-card text-foreground hover:border-ring transition-colors duration-fast ease-standard"
+                  className="mt-3 border-b border-[var(--nd-rule-strong)] pb-2 font-mono text-micro text-foreground hover:border-brand"
                 >
                   重试
                 </button>
               </div>
-            </div>
-          ) : news.length === 0 ? (
-            <div className="flex flex-col items-center text-center py-10">
-              <FileText className="size-6 text-muted-foreground mb-3" />
-              <div className="font-semibold text-foreground mb-1.5">暂无更新动态</div>
-              <div className="text-sm text-muted-foreground leading-relaxed">Maxma 新版本与功能更新会在这里展示。</div>
-            </div>
-          ) : (
-            <div className="flex flex-col gap-5">
-              {news.map(entry => <NewsCard key={entry.id} entry={entry} />)}
+            ) : news.length === 0 ? (
+              <div className="border-y border-[var(--nd-rule)] py-10">
+                <span className="nd-eyebrow">changelog / 00</span>
+                <div className="nd-title-sm mt-1">暂无更新动态</div>
+                <div className="mt-1.5 text-meta text-muted-foreground">Maxma 新版本与功能更新会在这里展示。</div>
+              </div>
+            ) : (
+              <div className="flex flex-col border-t border-[var(--nd-rule)]">
+                {news.map(entry => <NewsCard key={entry.id} entry={entry} />)}
+              </div>
+            )}
+          </div>
+
+          {timelineItems.length > 0 && (
+            <div className="border-y border-[var(--nd-rule)] py-3">
+              <div className="mb-2 font-mono text-micro text-muted-foreground">版本时间轴</div>
+              <div className="flex flex-wrap gap-x-5 gap-y-1">
+                {timelineItems.map(version => (
+                  <div key={version} className="flex items-center gap-2 font-mono text-micro text-foreground">
+                    <span className="size-1 shrink-0 bg-primary" />
+                    {version}
+                  </div>
+                ))}
+              </div>
             </div>
           )}
         </div>
-
-        {timelineItems.length > 0 && (
-          <div className="border border-border rounded-lg bg-card p-4">
-            <div className="text-xs font-semibold text-muted-foreground mb-3">版本时间轴</div>
-            <div className="flex flex-col gap-2">
-              {timelineItems.map(version => (
-                <div key={version} className="flex items-center gap-2 text-sm text-foreground">
-                  <span className="size-1.5 rounded-full bg-primary shrink-0" />
-                  {version}
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
       </div>
     </div>
   )

@@ -100,7 +100,7 @@ function Composer({
     <div
       data-slot="composer"
       className={cn(
-        "group/composer relative rounded-xl bg-card py-2 pr-1 pl-2 transition-colors duration-fast ease-standard focus-within:border-ring/60",
+        "group/composer relative rounded-[12px] border border-[var(--nd-rule-strong)] bg-[var(--nd-paper)] py-2 pr-1 pl-2 transition-colors duration-fast ease-standard focus-within:border-brand/70",
         className
       )}
       {...props}

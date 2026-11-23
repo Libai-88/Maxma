@@ -24,45 +24,46 @@ function parseList(json: string): string[] {
 }
 
 function ConnectorsList({ list }: { list: CoworkConnectorList | null }) {
-  if (!list) return <p className="px-4 py-5 text-sm text-muted-foreground">正在读取连接器…</p>
+  if (!list) return <p className="px-4 py-5 font-mono text-micro text-muted-foreground">正在读取连接器…</p>
   return (
     <div className="space-y-3 p-4">
-      <ul className="grid gap-2 sm:grid-cols-2">
+      <ul className="grid gap-x-6 border-t border-[var(--nd-rule)] sm:grid-cols-2">
         {list.connectors.map((connector) => (
-          <li key={connector.id} className="rounded-lg border border-border bg-panel px-3 py-2.5">
+          <li key={connector.id} className="border-b border-[var(--nd-rule)] py-2.5">
             <div className="flex items-center justify-between gap-2">
-              <span className="flex items-center gap-2 text-sm font-medium text-foreground">
+              <span className="flex items-center gap-2 text-ui font-medium text-foreground">
                 <Link2 className="size-3.5 text-muted-foreground" aria-hidden />
                 {connector.label}
               </span>
               <span className={cn(
-                'rounded-full border px-2 py-0.5 text-micro',
+                'inline-flex items-center gap-1 font-mono text-micro',
                 connector.status === 'connected'
-                  ? 'border-success/30 bg-success/10 text-success'
+                  ? 'text-success'
                   : connector.status === 'error'
-                    ? 'border-destructive/30 bg-destructive/10 text-destructive'
-                    : 'border-border bg-card text-muted-foreground',
+                    ? 'text-destructive'
+                    : 'text-muted-foreground',
               )}>
+                <span className={cn('size-1', connector.status === 'connected' ? 'bg-success' : connector.status === 'error' ? 'bg-destructive' : 'bg-muted-foreground')} />
                 {connector.status === 'connected' ? '已连接' : connector.status === 'error' ? '配置错误' : '未连接'}
               </span>
             </div>
-            <p className="mt-1 text-caption text-muted-foreground">{connector.detail}</p>
-            <p className="mt-1 text-micro text-muted-foreground">
+            <p className="mt-0.5 text-meta text-muted-foreground">{connector.detail}</p>
+            <p className="mt-0.5 font-mono text-micro text-muted-foreground">
               {connector.read ? '只读' : '不可读'} · {connector.write === 'approval' ? '写入需审批' : '不开放写入'}
             </p>
           </li>
         ))}
       </ul>
-      <div className="rounded-lg border border-border bg-card p-3">
-        <h3 className="text-sm font-semibold text-foreground">只读 MCP 配方</h3>
-        <ul className="mt-2 space-y-1.5">
+      <div className="border-y border-[var(--nd-rule)] py-3">
+        <h3 className="nd-section-title">只读 MCP 配方</h3>
+        <ul className="mt-1 space-y-1">
           {list.recipes.map((recipe) => (
-            <li key={recipe.id} className="text-caption text-muted-foreground">
-              <span className="text-foreground">{recipe.title}</span> · {recipe.mode} · <span className="font-mono">{recipe.doc}</span>
+            <li key={recipe.id} className="text-meta text-muted-foreground">
+              <span className="text-foreground">{recipe.title}</span> · {recipe.mode} · <span className="font-mono text-micro">{recipe.doc}</span>
             </li>
           ))}
         </ul>
-        <p className="mt-2 text-caption text-muted-foreground">配方文档在仓库 docs/connectors/mcp-recipes/；v1 不做原生 OAuth。</p>
+        <p className="mt-1.5 font-mono text-micro text-muted-foreground">配方文档在仓库 docs/connectors/mcp-recipes/；v1 不做原生 OAuth。</p>
       </div>
     </div>
   )
@@ -147,27 +148,27 @@ export function ProjectSettingsPane({ project, onProjectUpdated, onNotice }: {
     <div className="space-y-4 p-4">
       <SectionCard title="项目设置">
         <div className="space-y-3 p-4">
-          <label className="block space-y-1.5">
-            <span className="text-sm font-medium text-foreground">项目名称</span>
+          <label className="block space-y-1">
+            <span className="font-mono text-micro text-muted-foreground">项目名称</span>
             <Input value={title} onChange={(event) => setTitle(event.target.value)} maxLength={200} />
           </label>
-          <label className="block space-y-1.5">
-            <span className="text-sm font-medium text-foreground">项目指令</span>
+          <label className="block space-y-1">
+            <span className="font-mono text-micro text-muted-foreground">项目指令</span>
             <Textarea className="min-h-28" value={instructions} onChange={(event) => setInstructions(event.target.value)} placeholder="引用格式、必须附页码、样品编号等长期约束。" />
           </label>
-          <div className="space-y-1.5">
+          <div className="space-y-1">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-sm font-medium text-foreground">工作区根</span>
-              <Button variant="outline" size="sm" onClick={() => void addRoot()}>
+              <span className="font-mono text-micro text-muted-foreground">工作区根</span>
+              <Button variant="ghost" size="xs" onClick={() => void addRoot()}>
                 <FolderOpen className="size-3.5" aria-hidden />
                 添加
               </Button>
             </div>
-            {roots.length === 0 ? <p className="text-caption text-muted-foreground">未绑定；项目任务需要落在某个根内才能创建。</p> : (
-              <ul className="space-y-1">
+            {roots.length === 0 ? <p className="text-meta text-muted-foreground">未绑定；项目任务需要落在某个根内才能创建。</p> : (
+              <ul className="border-t border-[var(--nd-rule)]">
                 {roots.map((root) => (
-                  <li key={root} className="flex items-center gap-2 rounded-md border border-border bg-panel px-2.5 py-1.5">
-                    <span className="min-w-0 flex-1 truncate font-mono text-caption text-muted-foreground" title={root}>{root}</span>
+                  <li key={root} className="flex items-center gap-2 border-b border-[var(--nd-rule)] py-1.5">
+                    <span className="min-w-0 flex-1 truncate font-mono text-micro text-muted-foreground" title={root}>{root}</span>
                     <Button variant="ghost" size="icon-xs" aria-label={`移除 ${root}`} onClick={() => setRoots(roots.filter((item) => item !== root))}>
                       <X className="size-3.5" aria-hidden />
                     </Button>
@@ -176,15 +177,15 @@ export function ProjectSettingsPane({ project, onProjectUpdated, onNotice }: {
               </ul>
             )}
           </div>
-          <div className="space-y-1.5">
-            <span className="text-sm font-medium text-foreground">数据策略</span>
-            <select value={dataPolicy} onChange={(event) => setDataPolicy(event.target.value)} className="h-9 w-full rounded-lg border border-border bg-background px-3 text-sm text-foreground">
+          <div className="space-y-1">
+            <span className="font-mono text-micro text-muted-foreground">数据策略</span>
+            <select value={dataPolicy} onChange={(event) => setDataPolicy(event.target.value)} className="h-8 w-full border-y border-[var(--nd-rule-strong)] bg-[var(--nd-paper)] px-2 font-mono text-micro text-foreground">
               <option value="local_only">仅本地模型（local_only）</option>
               <option value="cloud">允许云端模型（cloud）</option>
             </select>
-            <p className="text-caption text-muted-foreground">任务继承项目策略；local_only 在模型路由层阻断云端，新建任务会先显示模型与预估成本。</p>
+            <p className="text-meta text-muted-foreground">任务继承项目策略；local_only 在模型路由层阻断云端，新建任务会先显示模型与预估成本。</p>
           </div>
-          {error && <p className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">{error}</p>}
+          {error && <p className="border-l-2 border-destructive py-1.5 pl-3 font-mono text-micro text-destructive">{error}</p>}
           <div className="flex justify-end">
             <Button size="sm" disabled={busy || !title.trim()} onClick={() => void save()}>
               {busy ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : null}
@@ -196,7 +197,7 @@ export function ProjectSettingsPane({ project, onProjectUpdated, onNotice }: {
 
       <SectionCard title="项目记忆">
         <div className="p-4">
-          <div className="flex gap-2">
+          <div className="flex items-end gap-2">
             <Input
               value={memoryQuery}
               onChange={(event) => setMemoryQuery(event.target.value)}
@@ -208,13 +209,13 @@ export function ProjectSettingsPane({ project, onProjectUpdated, onNotice }: {
               搜索
             </Button>
           </div>
-          <p className="mt-1.5 text-caption text-muted-foreground">任务完成摘要只在你验收时确认后写入；不会自动总结。</p>
-          {memory.length === 0 ? <p className="mt-3 text-sm text-muted-foreground">没有匹配的项目记忆。</p> : (
-            <ul className="mt-3 space-y-2">
+          <p className="mt-1.5 text-meta text-muted-foreground">任务完成摘要只在你验收时确认后写入；不会自动总结。</p>
+          {memory.length === 0 ? <p className="mt-3 border-y border-[var(--nd-rule)] py-3 font-mono text-micro text-muted-foreground">没有匹配的项目记忆。</p> : (
+            <ul className="mt-2 border-t border-[var(--nd-rule)]">
               {memory.map((fact) => (
-                <li key={fact.id} className="rounded-md border border-border bg-panel px-3 py-2">
-                  <p className="text-sm text-foreground">{fact.content}</p>
-                  <p className="mt-1 text-caption text-muted-foreground">{fact.category} · {fact.updatedAt || '—'}</p>
+                <li key={fact.id} className="border-b border-[var(--nd-rule)] py-2">
+                  <p className="text-ui text-foreground">{fact.content}</p>
+                  <p className="mt-0.5 font-mono text-micro text-muted-foreground">{fact.category} · {fact.updatedAt || '—'}</p>
                 </li>
               ))}
             </ul>
@@ -225,8 +226,8 @@ export function ProjectSettingsPane({ project, onProjectUpdated, onNotice }: {
       <SectionCard title="通知">
         <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
           <div>
-            <p className="text-sm text-foreground">任务完成、失败与待审批的系统通知</p>
-            <p className="text-caption text-muted-foreground">只在本应用后台时弹出；同一条事件不会重复通知。</p>
+            <p className="text-ui text-foreground">任务完成、失败与待审批的系统通知</p>
+            <p className="text-meta text-muted-foreground">只在本应用后台时弹出；同一条事件不会重复通知。</p>
           </div>
           <Button variant={notifyOn ? 'default' : 'outline'} size="sm" onClick={() => {
             const next = !notifyOn

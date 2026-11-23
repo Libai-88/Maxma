@@ -55,7 +55,7 @@ function DiffView({ patch, className }: { patch: string; className?: string }) {
   return (
     <div
       data-slot="diff-view"
-      className={cn("glass-panel scrollbar-thin max-h-80 overflow-auto rounded-md py-1 font-mono text-meta leading-[1.6]", className)}
+      className={cn("scrollbar-thin max-h-80 overflow-auto border-y border-[var(--nd-rule)] bg-[var(--nd-paper-sunken)] py-1 font-mono text-meta leading-[1.6]", className)}
     >
       {lines.map((line, index) => (
         <div

@@ -77,7 +77,7 @@ export function CommandPane() {
 
   if (!enabled) {
     return (
-      <div className="flex flex-1 flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-border p-6 text-center">
+      <div className="flex flex-1 flex-col items-center justify-center gap-3 border-y border-dashed border-[var(--nd-rule)] p-6 text-center">
         <CircleAlert className="size-7 text-muted-foreground" />
         <div>
           <p className="text-caption text-foreground">命令运行器默认关闭</p>
@@ -97,7 +97,7 @@ export function CommandPane() {
             aria-label="命令运行器工作区"
             value={activeRoot.id}
             onChange={(event) => setRootId(event.target.value)}
-            className="h-7 w-full appearance-none truncate rounded-md border border-border bg-card/50 pl-2 pr-7 text-caption outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="h-7 w-full appearance-none truncate border-y border-[var(--nd-rule)] bg-[var(--nd-paper)] pl-2 pr-7 text-caption outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             {roots.map((root) => <option key={root.id} value={root.id}>{root.label}</option>)}
           </select>
@@ -120,7 +120,7 @@ export function CommandPane() {
           aria-label="超时"
           value={timeoutMs}
           onChange={(event) => setTimeoutMs(Number(event.target.value))}
-          className="h-8 shrink-0 rounded-md border border-border bg-card/50 px-2 text-micro text-muted-foreground"
+          className="h-8 shrink-0 border-y border-[var(--nd-rule)] bg-[var(--nd-paper)] px-2 text-micro text-muted-foreground"
         >
           <option value={30000}>30s</option>
           <option value={60000}>60s</option>
@@ -134,7 +134,7 @@ export function CommandPane() {
       {error && <p className="rounded-md border border-destructive/40 bg-destructive/10 px-2 py-1.5 text-caption text-destructive">{error}</p>}
 
       {result && (
-        <div className="flex min-h-0 flex-1 flex-col rounded-md border border-border bg-card/40">
+        <div className="flex min-h-0 flex-1 flex-col border-y border-[var(--nd-rule)] bg-[var(--nd-paper)]">
           <div className="flex flex-wrap items-center gap-2 border-b border-border px-2 py-1.5 text-micro text-muted-foreground">
             <span className={cn('font-mono', result.exitCode === 0 ? 'text-foreground' : 'text-destructive')}>
               exit {result.exitCode ?? result.signal ?? '?'}

@@ -59,13 +59,13 @@ function SheetTable({ sheet, onSelection }: { sheet: SheetPreview; onSelection?:
   const colCount = Math.min(MAX_PREVIEW_COLS, Math.max(1, ...rows.map((row) => row.length)))
   const [selected, setSelected] = useState('')
   return (
-    <div className="min-h-0 flex-1 overflow-auto scrollbar-thin rounded-md border border-border bg-card/40">
+    <div className="min-h-0 flex-1 overflow-auto scrollbar-thin border-y border-[var(--nd-rule)] bg-[var(--nd-paper)]">
       <table className="min-w-max border-collapse text-caption">
-        <thead className="sticky top-0 z-10 bg-card">
+        <thead className="sticky top-0 z-10 bg-[var(--nd-paper)]">
           <tr>
-            <th className="sticky left-0 z-20 w-10 border-b border-r border-border bg-card px-2 py-1.5 text-right font-normal text-muted-foreground">#</th>
+            <th className="sticky left-0 z-20 w-10 border-b border-r border-border bg-[var(--nd-paper)] px-2 py-1.5 text-right font-normal text-muted-foreground">#</th>
             {Array.from({ length: colCount }, (_, index) => (
-              <th key={index} className="min-w-24 border-b border-r border-border bg-card px-2 py-1.5 text-left font-normal text-muted-foreground">
+              <th key={index} className="min-w-24 border-b border-r border-border bg-[var(--nd-paper)] px-2 py-1.5 text-left font-normal text-muted-foreground">
                 {columnLetter(index)}
               </th>
             ))}
@@ -74,7 +74,7 @@ function SheetTable({ sheet, onSelection }: { sheet: SheetPreview; onSelection?:
         <tbody>
           {rows.map((row, rowIndex) => (
             <tr key={rowIndex} className="even:bg-accent/20">
-              <td className="sticky left-0 z-10 border-b border-r border-border bg-card px-2 py-1.5 text-right tabular-nums text-muted-foreground">{rowIndex + 1}</td>
+              <td className="sticky left-0 z-10 border-b border-r border-border bg-[var(--nd-paper)] px-2 py-1.5 text-right tabular-nums text-muted-foreground">{rowIndex + 1}</td>
               {Array.from({ length: colCount }, (_, colIndex) => {
                 const reference = `${columnLetter(colIndex)}${rowIndex + 1}`
                 const text = cellText(row[colIndex])
@@ -146,7 +146,7 @@ function XlsxPreview({ blob, onSelection }: { blob: Blob; onSelection?: (selecti
             <button
               key={sheet.name}
               type="button"
-              className={`rounded-md border px-2 py-1.5 text-caption ${index === active ? 'border-primary/50 bg-accent text-foreground' : 'border-border bg-card/40 text-muted-foreground hover:text-foreground'}`}
+              className={`border-b-2 px-2 py-1.5 text-caption ${index === active ? 'border-brand text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'}`}
               onClick={() => setActive(index)}
             >
               {sheet.name}
@@ -198,7 +198,7 @@ function DocxPreview({ blob, onSelection }: { blob: Blob; onSelection?: (selecti
   }, [blob])
 
   return (
-    <div className="relative min-h-0 flex-1 overflow-auto scrollbar-thin rounded-md border border-border bg-muted/30 p-3">
+    <div className="relative min-h-0 flex-1 overflow-auto scrollbar-thin border-y border-[var(--nd-rule)] bg-[var(--nd-paper-sunken)] p-3">
       {loading && <div className="absolute inset-0 z-10 flex items-center justify-center gap-2 bg-background/60 text-caption text-muted-foreground"><Loader2 className="size-3.5 animate-spin" />正在排版文档…</div>}
       {error && <div className="flex items-center gap-2 p-4 text-caption text-destructive"><FileWarning className="size-4" />{error}</div>}
       <div
@@ -305,7 +305,7 @@ function PptxPreview({ blob, name, onSelection }: { blob: Blob; name: string; on
           </div>
         </div>
       )}
-      <div className="relative min-h-0 flex-1 overflow-auto scrollbar-thin rounded-md border border-border bg-muted/30 p-3">
+      <div className="relative min-h-0 flex-1 overflow-auto scrollbar-thin border-y border-[var(--nd-rule)] bg-[var(--nd-paper-sunken)] p-3">
         {loading && <div className="absolute inset-0 z-10 flex items-center justify-center gap-2 bg-background/60 text-caption text-muted-foreground"><Loader2 className="size-3.5 animate-spin" />正在解析演示文稿…</div>}
         {!loading && !error && total === 0 && <div className="absolute inset-0 z-10 flex items-center justify-center text-caption text-muted-foreground">演示文稿没有可显示的幻灯片</div>}
         {error && <div className="absolute inset-0 z-10 flex items-center gap-2 bg-background/80 p-4 text-caption text-destructive"><FileWarning className="size-4" />{error}</div>}

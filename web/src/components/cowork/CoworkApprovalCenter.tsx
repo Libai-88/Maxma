@@ -74,22 +74,20 @@ export function CoworkApprovalCenter({ open, onOpenChange, onOpenTask }: {
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-2xl">
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            审批中心
+          <div className="flex flex-wrap items-baseline gap-3">
+            <DialogTitle className="nd-title-sm">审批中心</DialogTitle>
             {approvals.length > 0 && (
-              <span className="rounded-full border border-border bg-panel px-2 py-1.5 text-micro font-normal text-muted-foreground">
-                {approvals.length} 项待处理
-              </span>
+              <span className="font-mono text-micro text-muted-foreground">{approvals.length} 项待处理</span>
             )}
-          </DialogTitle>
-          <DialogDescription>
+          </div>
+          <DialogDescription className="max-w-[56ch] text-body leading-relaxed">
             跨任务查看所有待批准操作。只有低风险只读工具可以批量批准；计划、写入、导出和删除必须逐项确认。
           </DialogDescription>
         </DialogHeader>
 
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="text-caption text-muted-foreground">
-            {batchable.length > 0 ? `${batchable.length} 项可批量批准` : '当前没有可批量批准的安全项'}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-y border-[var(--nd-rule)] py-2">
+          <p className="font-mono text-micro text-muted-foreground">
+            {approvals.length} 项待处理 · {batchable.length > 0 ? `${batchable.length} 项可批量` : '无可批量项'}
           </p>
           <div className="flex items-center gap-2">
             <Button variant="ghost" size="sm" disabled={loading || busy} onClick={() => void fetchApprovals('pending')}>
@@ -104,50 +102,49 @@ export function CoworkApprovalCenter({ open, onOpenChange, onOpenTask }: {
         </div>
 
         {note && (
-          <p className="rounded-md border border-success/30 bg-success/10 px-3 py-2 text-sm text-success">{note}</p>
+          <p className="border-l-2 border-success pl-3 text-meta text-success">{note}</p>
         )}
 
-        <div className="max-h-[55vh] space-y-2 overflow-y-auto scrollbar-thin pr-1">
+        <div className="max-h-[55vh] overflow-y-auto scrollbar-thin border-t border-[var(--nd-rule)]">
           {approvals.length === 0 && !loading ? (
-            <div className="rounded-lg border border-border bg-panel/40 px-4 py-8 text-center">
-              <ClipboardList className="mx-auto size-5 text-muted-foreground" aria-hidden />
-              <p className="mt-2 text-sm text-foreground">没有待批准的操作</p>
-              <p className="mt-1 text-caption text-muted-foreground">任务需要你确认时会出现在这里。</p>
+            <div className="py-8">
+              <div className="flex items-center gap-2 border-b border-[var(--nd-rule)] pb-2">
+                <ClipboardList className="size-3.5 text-muted-foreground" aria-hidden />
+                <span className="nd-eyebrow">queue / empty</span>
+              </div>
+              <p className="nd-title-sm mt-4">没有待批准的操作</p>
+              <p className="mt-2 max-w-[52ch] text-caption leading-relaxed text-muted-foreground">任务需要你确认时会出现在这里。</p>
             </div>
           ) : (
             approvals.map((approval) => (
-              <article key={approval.id} className="rounded-lg border border-border bg-card p-3">
+              <article key={approval.id} className="border-b border-[var(--nd-rule)] py-3 last:border-b-0">
                 <div className="flex items-start gap-3">
                   {approval.batchable ? (
                     <input
                       type="checkbox"
-                      className="mt-1 size-4 shrink-0 rounded border-border"
+                      className="mt-1 size-4 shrink-0"
                       aria-label={`选择 ${approval.title}`}
                       checked={selected.includes(approval.id)}
                       onChange={() => toggle(approval.id)}
                     />
                   ) : (
-                    <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-md border border-border bg-panel">
+                    <span className="mt-0.5 shrink-0">
                       <KindIcon kind={approval.kind} />
                     </span>
                   )}
                   <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="rounded-full border border-border bg-panel px-2 py-1.5 text-micro text-muted-foreground">
-                        {COWORK_APPROVAL_LABELS[approval.kind] ?? approval.kind}
-                      </span>
-                      {approval.batchable && (
-                        <span className="rounded-full border border-success/30 bg-success/10 px-2 py-1.5 text-micro text-success">可批量</span>
-                      )}
-                      <span className="text-caption text-muted-foreground">{approval.task_title}</span>
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-micro text-muted-foreground">
+                      <span>{COWORK_APPROVAL_LABELS[approval.kind] ?? approval.kind}</span>
+                      {approval.batchable && <span className="text-success">可批量</span>}
+                      <span className="truncate">{approval.task_title}</span>
                     </div>
-                    <h3 className="mt-1.5 text-sm font-semibold text-foreground">{approval.title}</h3>
+                    <h3 className="mt-1 text-ui font-medium text-foreground">{approval.title}</h3>
                     {approval.detail && (
                       <p className="mt-0.5 whitespace-pre-wrap break-words text-caption leading-relaxed text-muted-foreground">
                         {approval.detail}
                       </p>
                     )}
-                    <p className="mt-1 text-caption text-muted-foreground">
+                    <p className="mt-1 font-mono text-micro text-muted-foreground">
                       风险 {approval.risk_level}
                       {approval.expires_at && <> · {new Date(approval.expires_at).toLocaleString('zh-CN')} 前有效</>}
                     </p>

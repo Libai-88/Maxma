@@ -10,20 +10,19 @@ import { createLogger } from '@/utils/logger'
 const log = createLogger('PrivacyView')
 
 interface StorageItem {
-  icon: string
   label: string
   path: string
 }
 
 const storageItems: StorageItem[] = [
-  { icon: '🧠', label: '长期记忆', path: 'config/personas/memory.yaml' },
-  { icon: '💬', label: '对话历史', path: 'api/data/const-sessions/' },
-  { icon: '🔑', label: '提供商配置', path: 'api/data/providers.yaml' },
-  { icon: '🔧', label: 'MCP 配置', path: 'api/data/mcp_servers.yaml' },
-  { icon: '📋', label: '环境变量', path: '.env' },
-  { icon: '🛡️', label: '拒止锚配置', path: 'api/data/maxma_blocker.yaml' },
-  { icon: '📝', label: '审计日志', path: 'logs/audit.jsonl' },
-  { icon: '📊', label: '上传文件', path: 'uploads/' },
+  { label: '长期记忆', path: 'config/personas/memory.yaml' },
+  { label: '对话历史', path: 'api/data/const-sessions/' },
+  { label: '提供商配置', path: 'api/data/providers.yaml' },
+  { label: 'MCP 配置', path: 'api/data/mcp_servers.yaml' },
+  { label: '环境变量', path: '.env' },
+  { label: '拒止锚配置', path: 'api/data/maxma_blocker.yaml' },
+  { label: '审计日志', path: 'logs/audit.jsonl' },
+  { label: '上传文件', path: 'uploads/' },
 ]
 
 const emptyStats: AuditLogStats = { total: 0, by_type: {}, by_status: {}, top_targets: [] }
@@ -40,9 +39,9 @@ function formatTime(ts: string): string {
 
 function Section({ title, desc, children }: { title: string; desc: React.ReactNode; children: React.ReactNode }) {
   return (
-    <section className="rounded-lg bg-card p-4">
-      <h3 className="mb-3 text-base font-semibold text-foreground">{title}</h3>
-      <p className="mb-3 text-xs leading-relaxed text-muted-foreground">{desc}</p>
+    <section className="border-t border-[var(--nd-rule-strong)] pt-4">
+      <h3 className="nd-section-title">{title}</h3>
+      <p className="nd-prose mb-3 max-w-[72ch]">{desc}</p>
       {children}
     </section>
   )
@@ -185,19 +184,20 @@ export default function PrivacyView() {
 
   return (
     <div className="h-full overflow-y-auto scrollbar-thin">
-      <div className="flex flex-col mx-auto w-full max-w-4xl gap-4 p-6">
-        <div>
-          <h2 className="text-xl font-semibold text-foreground">隐私仪表盘</h2>
-          <p className="mt-1 text-sm text-muted-foreground">
+      <div className="mx-auto flex w-full max-w-4xl flex-col gap-4 px-6 py-6">
+        <div className="border-b border-[var(--nd-rule-strong)] pb-4">
+          <span className="nd-eyebrow">privacy / local</span>
+          <h2 className="nd-title">隐私仪表盘</h2>
+          <p className="nd-prose mt-1 max-w-[68ch]">
             查看 Maxma 把数据存在哪里、监控了哪些网络活动，并执行清除 / 加密等数据管理操作。
           </p>
         </div>
 
-        <details open className="rounded-lg border border-border bg-card">
-          <summary className="cursor-pointer select-none px-4 py-3 text-sm font-semibold text-foreground">
+        <details open className="border-y border-[var(--nd-rule)]">
+          <summary className="cursor-pointer select-none px-3 py-2.5 font-mono text-micro text-muted-foreground">
             这个页面能帮你做什么？
           </summary>
-          <div className="px-4 pb-3 text-xs leading-relaxed text-muted-foreground">
+          <div className="px-3 pb-3 text-meta leading-relaxed text-muted-foreground">
             <ol className="my-1.5 list-decimal space-y-0.5 pl-5">
               <li><strong className="text-foreground">数据存储位置</strong>：列出所有本地数据文件，了解你的对话 / 配置 / 密钥 / 日志分别保存在哪里。</li>
               <li><strong className="text-foreground">网络活动统计</strong>：当后端审计能力可用时，展示按类型聚合的请求总数与高频目标。</li>
@@ -209,14 +209,14 @@ export default function PrivacyView() {
         </details>
 
         {disabled && (
-          <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-4 text-sm leading-relaxed text-foreground">
-            <div className="mb-1 text-base font-bold text-destructive">审计日志功能在 OMP 模式下不可用</div>
-            <div className="text-muted-foreground">
+          <div className="border-l-2 border-destructive py-2 pl-3 text-ui leading-relaxed text-foreground">
+            <div className="mb-1 font-medium text-destructive">审计日志功能在 OMP 模式下不可用</div>
+            <div className="text-meta text-muted-foreground">
               后端已切换到 OMP（oh-my-pi）架构，审计日志子系统被移除。隐私仪表盘的审计统计与日志区域已隐藏。
               数据存储位置与数据管理仍可用，请直接查看下方区域。
             </div>
             {disabledReason && (
-              <div title={disabledReason} className="mt-2 truncate font-mono text-xs text-muted-foreground">
+              <div title={disabledReason} className="mt-2 truncate font-mono text-micro text-muted-foreground">
                 后端响应：{disabledReason}
               </div>
             )}
@@ -227,13 +227,13 @@ export default function PrivacyView() {
           title="数据存储位置"
           desc={<>Maxma 采用本地优先架构——所有数据都保存在你自己的机器上，不会上传到任何云端。</>}
         >
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-            {storageItems.map((item) => (
-              <div key={item.label} className="flex min-w-0 items-center gap-2.5 rounded-md border border-border bg-panel px-3.5 py-3">
-                <span className="text-xl">{item.icon}</span>
+          <div className="grid grid-cols-1 gap-x-6 border-y border-[var(--nd-rule)] sm:grid-cols-2">
+            {storageItems.map((item, index) => (
+              <div key={item.label} className="flex min-w-0 items-baseline gap-3 border-b border-[var(--nd-rule)] py-2">
+                <span className="shrink-0 font-mono text-micro text-muted-foreground">{String(index + 1).padStart(2, '0')}</span>
                 <div className="min-w-0">
-                  <div className="text-sm font-medium text-foreground">{item.label}</div>
-                  <div className="truncate font-mono text-xs text-muted-foreground" title={item.path}>{item.path}</div>
+                  <div className="text-ui text-foreground">{item.label}</div>
+                  <div className="truncate font-mono text-micro text-muted-foreground" title={item.path}>{item.path}</div>
                 </div>
               </div>
             ))}
@@ -247,31 +247,25 @@ export default function PrivacyView() {
               desc={<>展示按事件类型聚合的请求总数与高频目标，帮助确认 AI 行为是否符合预期。</>}
             >
               {statsLoading ? (
-                <div className="text-sm text-muted-foreground">加载中...</div>
+                <div className="font-mono text-micro text-muted-foreground">加载中...</div>
               ) : auditStats.total === 0 ? (
-                <div className="text-sm text-muted-foreground">暂无审计记录</div>
+                <div className="font-mono text-micro text-muted-foreground">暂无审计记录</div>
               ) : (
                 <>
-                  <div className="flex flex-wrap gap-3">
-                    <div className="min-w-20 rounded-md border border-border bg-panel px-4 py-3 text-center">
-                      <div className="text-xl font-bold text-foreground">{auditStats.total}</div>
-                      <div className="mt-0.5 text-xs text-muted-foreground">总请求数</div>
-                    </div>
+                  <div className="flex flex-wrap items-baseline gap-x-7 gap-y-2 border-y border-[var(--nd-rule)] py-2.5 font-mono text-meta text-muted-foreground">
+                    <span><span className="mr-1.5 text-title text-foreground">{auditStats.total}</span>总请求数</span>
                     {Object.entries(auditStats.by_type).map(([type, count]) => (
-                      <div key={type} className="min-w-20 rounded-md border border-border bg-panel px-4 py-3 text-center">
-                        <div className="text-xl font-bold text-foreground">{count}</div>
-                        <div className="mt-0.5 text-xs text-muted-foreground">{type}</div>
-                      </div>
+                      <span key={type}><span className="mr-1.5 text-body text-foreground">{count}</span>{type}</span>
                     ))}
                   </div>
                   {auditStats.top_targets?.length > 0 && (
-                    <div className="mt-3">
-                      <h4 className="mb-2 mt-3 text-sm font-semibold text-muted-foreground">高频目标</h4>
-                      <div className="flex flex-col gap-1">
+                    <div className="mt-4">
+                      <h4 className="mb-1.5 font-mono text-micro text-muted-foreground">高频目标</h4>
+                      <div className="flex flex-col border-t border-[var(--nd-rule)]">
                         {auditStats.top_targets.map((t) => (
-                          <div key={t.target} className="flex justify-between rounded-sm bg-panel px-2.5 py-1.5 text-xs">
+                          <div key={t.target} className="flex justify-between border-b border-[var(--nd-rule)] py-1.5 text-meta">
                             <span className="font-mono text-foreground">{t.target}</span>
-                            <span className="text-muted-foreground">{t.count} 次</span>
+                            <span className="font-mono text-muted-foreground">{t.count} 次</span>
                           </div>
                         ))}
                       </div>
@@ -285,9 +279,9 @@ export default function PrivacyView() {
               title="最近审计日志"
               desc={<>按事件类型筛选并查看最近 50 条审计记录。点击「刷新」获取最新数据。</>}
             >
-              <div className="mb-2 flex gap-2">
+              <div className="mb-2 flex items-center gap-2 border-b border-[var(--nd-rule)] pb-2">
                 <select
-                  className="rounded-md border border-border bg-card px-3 py-2.5 text-xs text-foreground"
+                  className="border-y border-[var(--nd-rule-strong)] bg-[var(--nd-paper)] px-2 py-1.5 font-mono text-micro text-foreground outline-none focus-visible:border-brand"
                   value={logFilter}
                   onChange={(e) => { setLogFilter(e.target.value); void loadAuditLogWithFilter(e.target.value) }}
                 >
@@ -298,24 +292,24 @@ export default function PrivacyView() {
                 </select>
                 <button
                   type="button"
-                  className="rounded-md border border-border bg-card px-3.5 py-2.5 text-xs text-muted-foreground hover:border-primary hover:text-foreground"
+                  className="border-b border-[var(--nd-rule-strong)] pb-2 font-mono text-micro text-muted-foreground transition-colors duration-fast ease-standard hover:border-brand hover:text-foreground"
                   onClick={() => void loadAuditLog()}
                 >
                   刷新
                 </button>
               </div>
               {logLoading ? (
-                <div className="text-sm text-muted-foreground">加载中...</div>
+                <div className="font-mono text-micro text-muted-foreground">加载中...</div>
               ) : auditLog.length === 0 ? (
-                <div className="text-sm text-muted-foreground">暂无日志</div>
+                <div className="font-mono text-micro text-muted-foreground">暂无日志</div>
               ) : (
-                <div className="flex max-h-72 flex-col gap-0.5 overflow-y-auto scrollbar-thin">
+                <div className="flex max-h-72 flex-col overflow-y-auto border-t border-[var(--nd-rule)] scrollbar-thin">
                   {auditLog.map((entry, idx) => (
-                    <div key={idx} className="flex items-center gap-2 rounded-sm bg-panel px-2.5 py-1.5 text-xs">
-                      <span className="shrink-0 font-mono text-muted-foreground">{formatTime(entry.timestamp)}</span>
-                      <span className="shrink-0 rounded-sm bg-muted px-2 py-1.5 text-caption">{entry.type}</span>
+                    <div key={idx} className="flex items-center gap-3 border-b border-[var(--nd-rule)] py-1.5 text-meta">
+                      <span className="shrink-0 font-mono text-micro text-muted-foreground">{formatTime(entry.timestamp)}</span>
+                      <span className="shrink-0 font-mono text-micro">{entry.type}</span>
                       <span className="flex-1 truncate text-foreground">{entry.target}</span>
-                      <span className="shrink-0 font-semibold text-muted-foreground">{entry.status}</span>
+                      <span className="shrink-0 font-mono text-micro text-muted-foreground">{entry.status}</span>
                     </div>
                   ))}
                 </div>
@@ -341,13 +335,13 @@ export default function PrivacyView() {
               加密 API 密钥
             </Button>
           </div>
-          <div className="mt-2.5 flex flex-col gap-1">
-            <div className="border-l-2 border-border bg-panel px-3.5 py-2.5 text-xs leading-relaxed text-muted-foreground"><strong className="text-foreground">清除所有对话历史</strong>：删除全部会话（含临时与已固定）及其消息记录，但保留审计日志、配置、密钥。</div>
-            <div className="border-l-2 border-border bg-panel px-3.5 py-2.5 text-xs leading-relaxed text-muted-foreground"><strong className="text-foreground">清除审计日志</strong>：仅清空审计数据库（事件记录），不影响对话历史或密钥。</div>
-            <div className="border-l-2 border-border bg-panel px-3.5 py-2.5 text-xs leading-relaxed text-muted-foreground"><strong className="text-foreground">加密 API 密钥</strong>：将 <code className="rounded-sm bg-muted px-1.5 py-1.5 font-mono text-caption">providers.yaml</code> 中明文存储的 API Key 转为加密形式，重启后仍可正常使用。</div>
+          <div className="mt-3 flex flex-col gap-1">
+            <div className="border-l-2 border-[var(--nd-rule-strong)] py-1 pl-3 text-meta leading-relaxed text-muted-foreground"><strong className="text-foreground">清除所有对话历史</strong>：删除全部会话（含临时与已固定）及其消息记录，但保留审计日志、配置、密钥。</div>
+            <div className="border-l-2 border-[var(--nd-rule-strong)] py-1 pl-3 text-meta leading-relaxed text-muted-foreground"><strong className="text-foreground">清除审计日志</strong>：仅清空审计数据库（事件记录），不影响对话历史或密钥。</div>
+            <div className="border-l-2 border-[var(--nd-rule-strong)] py-1 pl-3 text-meta leading-relaxed text-muted-foreground"><strong className="text-foreground">加密 API 密钥</strong>：将 <code className="font-mono text-micro text-foreground">providers.yaml</code> 中明文存储的 API Key 转为加密形式，重启后仍可正常使用。</div>
           </div>
           {actionMessage && (
-            <div className={'mt-2 rounded-md px-3 py-1.5 text-sm ' + (actionMessageType === 'ok' ? 'bg-primary/10 text-primary' : 'bg-destructive/10 text-destructive')}>
+            <div className={'mt-2 border-l-2 py-1 pl-3 font-mono text-micro ' + (actionMessageType === 'ok' ? 'border-primary text-foreground' : 'border-destructive text-destructive')}>
               {actionMessage}
             </div>
           )}

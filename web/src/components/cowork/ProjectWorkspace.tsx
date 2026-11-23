@@ -30,7 +30,7 @@ function parseRoots(json: string): string[] {
 export function ProjectNotice({ message, onClose }: { message: string; onClose: () => void }) {
   if (!message) return null
   return (
-    <div className="mx-4 mt-3 flex items-center justify-between gap-2 rounded-md border border-success/30 bg-success/10 px-3 py-2 text-sm text-success">
+    <div className="mx-4 mt-3 flex items-center justify-between gap-2 border-l-2 border-success bg-success/[0.06] px-3 py-2 font-mono text-micro text-success">
       <span>{message}</span>
       <Button variant="ghost" size="icon-xs" aria-label="关闭提示" onClick={onClose}>
         <X className="size-3.5" aria-hidden />
@@ -39,7 +39,7 @@ export function ProjectNotice({ message, onClose }: { message: string; onClose: 
   )
 }
 
-export function ProjectWorkspace({ project, tasks, tab, onTabChange, onProjectUpdated, onNewTask, notifyOn, onToggleNotify, notice, onNoticeClose, children }: {
+export function ProjectWorkspace({ project, tasks, tab, onTabChange, onProjectUpdated, onNewTask, notifyOn, onToggleNotify, notice, onNoticeClose, navigation, children }: {
   project: CoworkProject
   tasks: CoworkTask[]
   tab: ProjectTab
@@ -50,6 +50,7 @@ export function ProjectWorkspace({ project, tasks, tab, onTabChange, onProjectUp
   onToggleNotify: () => void
   notice: string
   onNoticeClose: () => void
+  navigation?: ReactNode
   children: ReactNode
 }) {
   const [busy, setBusy] = useState(false)
@@ -71,21 +72,24 @@ export function ProjectWorkspace({ project, tasks, tab, onTabChange, onProjectUp
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <header className="shrink-0 border-b border-border px-5 pt-3 pb-2">
-        <div className="flex flex-wrap items-start justify-between gap-3">
+      <header className="shrink-0 border-b border-[var(--nd-rule-strong)] px-5 pb-2 pt-4">
+        <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <h1 className="truncate text-lg font-semibold tracking-tight text-foreground">{project.title}</h1>
-              <span className="shrink-0 rounded-full border border-border bg-panel px-2 py-1.5 text-micro text-muted-foreground">项目</span>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="nd-eyebrow hidden xl:inline">project</span>
+              <span className="hidden h-px w-6 bg-[var(--nd-rule-strong)] xl:block" aria-hidden />
+              {navigation ? <span className="min-w-0 xl:hidden">{navigation}</span> : null}
+              <span className="hidden font-mono text-micro text-muted-foreground xl:inline">项目</span>
             </div>
-            <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">
+            <h1 className="nd-title-sm mt-1.5 truncate text-foreground">{project.title}</h1>
+            <p className="mt-1.5 line-clamp-2 max-w-[68ch] text-meta leading-relaxed text-muted-foreground">
               {project.instructions.trim() || '还没有项目指令；在设置里补上引用与交付约束。'}
             </p>
-            <p className="mt-1 text-caption text-muted-foreground">
+            <p className="mt-2 font-mono text-micro text-muted-foreground">
               {roots.length > 0 ? `${roots.length} 个工作区根` : '未绑定工作区根'} · {project.data_policy === 'cloud' ? '允许云端模型（发送前确认）' : '仅本地模型 · 0 云端请求'}
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1">
             <Button variant="ghost" size="icon-sm" aria-label={notifyOn ? '关闭桌面通知' : '开启桌面通知'} title={notifyOn ? '桌面通知已开启' : '桌面通知已关闭'} onClick={onToggleNotify}>
               {notifyOn ? <Bell className="size-4" aria-hidden /> : <BellOff className="size-4 text-muted-foreground" aria-hidden />}
             </Button>
@@ -99,7 +103,7 @@ export function ProjectWorkspace({ project, tasks, tab, onTabChange, onProjectUp
             </Button>
           </div>
         </div>
-        <div role="tablist" aria-label="项目视图" className="mt-3 flex gap-1">
+        <div role="tablist" aria-label="项目视图" className="mt-4 flex gap-5 border-b border-[var(--nd-rule)]">
           {(Object.keys(TAB_LABELS) as ProjectTab[]).map((item) => (
             <button
               key={item}
@@ -108,10 +112,10 @@ export function ProjectWorkspace({ project, tasks, tab, onTabChange, onProjectUp
               aria-selected={tab === item}
               onClick={() => onTabChange(item)}
               className={cn(
-                'rounded-t-md px-3 py-2 text-sm transition-colors',
+                '-mb-px border-b-2 px-0 pb-2 pt-1 text-ui transition-colors',
                 tab === item
-                  ? 'bg-accent/60 font-medium text-foreground'
-                  : 'text-muted-foreground hover:bg-accent/30 hover:text-foreground',
+                  ? 'border-brand text-foreground'
+                  : 'border-transparent text-muted-foreground hover:text-foreground',
               )}
             >
               {TAB_LABELS[item]}

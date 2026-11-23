@@ -1,0 +1,157 @@
+bun test v1.3.14 (0d9b296a)
+
+tests\canvasSvg.test.ts:
+(pass) 画布 SVG 与模板 > 导出包含画板背景、文字与形状，并转义文本 [1.69ms]
+(pass) 画布 SVG 与模板 > 导入常见 SVG 子集并报告不支持项 [2.20ms]
+(pass) 画布 SVG 与模板 > 导出再导入能保留元素数量与基本位置 [0.42ms]
+(pass) 画布 SVG 与模板 > 内置模板都有正尺寸与元素，且不含紫色 [0.19ms]
+
+tests\capabilities.test.ts:
+(pass) 能力清单诚实性判定 > 清单未加载时不猜原因 [0.10ms]
+(pass) 能力清单诚实性判定 > 清单没有该特性时说明当前部署未包含 [0.03ms]
+(pass) 能力清单诚实性判定 > 引擎不支持时原样透传后端原因 [0.03ms]
+(pass) 能力清单诚实性判定 > 版本能力默认关闭时不能说成“去设置开启” [0.03ms]
+(pass) 能力清单诚实性判定 > 用户关闭的能力才提供可操作提示 [0.02ms]
+(pass) 能力清单诚实性判定 > 启用中的能力不再解释为不可用 [0.02ms]
+
+tests\chatTurns.test.ts:
+(pass) isValidSessionId（RACE-002 前置守卫，后端 uuid4().hex = 32 hex） > 接受 32 位 hex（大小写均可） [0.09ms]
+(pass) isValidSessionId（RACE-002 前置守卫，后端 uuid4().hex = 32 hex） > 拒绝 uuid 带连字符的常见误用、长度不符、非 hex [0.05ms]
+(pass) getReconnectDelay（指数退避 1s→2s→4s…封顶 30s，±25% jitter） > 第 0 次在 750–1250ms，第 3 次在 6s–10s [0.19ms]
+(pass) getReconnectDelay（指数退避 1s→2s→4s…封顶 30s，±25% jitter） > 封顶：第 5 次起不再增长，永远落在 22500–37500ms [0.23ms]
+(pass) getReconnectDelay（指数退避 1s→2s→4s…封顶 30s，±25% jitter） > 带 jitter：同一 attempts 多次取样不完全相同（不返回常量） [0.28ms]
+(pass) mapLimit（PERF-HYDRATE-001 限并发） > 结果按下标保序，且并发不超过 limit [47.77ms]
+(pass) mapLimit（PERF-HYDRATE-001 限并发） > limit 大于条目数 / 空数组 都不炸，空数组返回 [] [0.29ms]
+(pass) mapLimit（PERF-HYDRATE-001 限并发） > 单条抛错会让整体 reject（不吞错） [0.24ms]
+(pass) migrateLegacyTurn（COMPAT/TIME-SUFFIX 迁移） > 新格式（已有 refs 数组）原样保留，只补 memoryEvents [0.13ms]
+(pass) migrateLegacyTurn（COMPAT/TIME-SUFFIX 迁移） > 旧格式：剥掉时间尾缀 [0.15ms]
+(pass) migrateLegacyTurn（COMPAT/TIME-SUFFIX 迁移） > 旧格式带 __refs__ 标记：解析出 refs 并只留干净正文 [0.09ms]
+(pass) migrateLegacyTurn（COMPAT/TIME-SUFFIX 迁移） > 无尾缀无标记：正文不变，refs 为空 [0.04ms]
+(pass) backendMessagesToTurns（HISTORY-REFS-001：后端历史 → 轮次） > 一轮 = 1 human + 后续 ai/tool；id 带会话前缀与 human 下标 [0.28ms]
+(pass) backendMessagesToTurns（HISTORY-REFS-001：后端历史 → 轮次） > human 的时间尾缀被剥掉（否则气泡露出 "（2026-…）"） [0.05ms]
+(pass) backendMessagesToTurns（HISTORY-REFS-001：后端历史 → 轮次） > human 的 __refs__ 标记被解析成 refs，chip 不再丢 [0.06ms]
+(pass) backendMessagesToTurns（HISTORY-REFS-001：后端历史 → 轮次） > 没有前置 human 的孤儿消息被跳过，不产生空轮次 [0.04ms]
+(pass) backendMessagesToTurns（HISTORY-REFS-001：后端历史 → 轮次） > 整轮没有任何文字回复 → 给占位，不让用户以为对话被吞掉 [0.03ms]
+(pass) backendMessagesToTurns（HISTORY-REFS-001：后端历史 → 轮次） > 用量按轮汇总：同轮多请求相加，provider/model 取最后一条，时长取最后 ai 时间戳 [0.21ms]
+(pass) backendMessagesToTurns（HISTORY-REFS-001：后端历史 → 轮次） > 无缓存字段 → cacheStatus 为 null；缺 usage 的 ai 消息不产生 usage 块 [0.10ms]
+(pass) backendMessagesToTurns（HISTORY-REFS-001：后端历史 → 轮次） > 时间戳缺失时 durationMs 为 null（不臆造 0） [0.08ms]
+(pass) backendMessagesToTurns（HISTORY-REFS-001：后端历史 → 轮次） > 空历史 → 空轮次数组 [0.02ms]
+(pass) TIME_SUFFIX_RE 本身 > 只匹配结尾的中文括号日期，不动正文中间的时间串 [0.03ms]
+(pass) 事件扫描 finders（THINK-SPLIT-001 / approval 归属） > findLastThinking 取最后一个 thinking（含已变成答案块的） [0.12ms]
+(pass) 事件扫描 finders（THINK-SPLIT-001 / approval 归属） > findLastPureThinking 跳过 becameAnswer 块（否则思考转圈永不消失） [0.07ms]
+(pass) 事件扫描 finders（THINK-SPLIT-001 / approval 归属） > findRunningTool 只认同名且 running，取最后一个 [0.08ms]
+(pass) 事件扫描 finders（THINK-SPLIT-001 / approval 归属） > findToolCallByCallId 按 id 定位（同轮两次 bash 不会互相覆盖） [0.08ms]
+(pass) 事件扫描 finders（THINK-SPLIT-001 / approval 归属） > toolBufferKey 按 callId 分开，无 callId 时退化为工具名，键用 \0 分隔 [0.04ms]
+(pass) 事件扫描 finders（THINK-SPLIT-001 / approval 归属） > findTurnByBackendId 先找 currentTurn，再找历史 turns [0.15ms]
+(pass) 事件扫描 finders（THINK-SPLIT-001 / approval 归属） > findRunningMemoryTool 只认同名且 running，取最后一个 [0.09ms]
+(pass) backendMessagesToTurns 的轮次满足 ChatTurn 必需字段 [0.12ms]
+
+tests\contextItems.test.ts:
+(pass) 上下文条目归一化 > 缺来源或缺正文的条目不进对话 [0.52ms]
+(pass) 上下文条目归一化 > 同内容生成同一 id；合并去重且最多 20 条 [1.29ms]
+(pass) 上下文条目归一化 > 超长正文截断并留下提示 [0.40ms]
+(pass) 转成对话引用 > 文件保持原生 file 引用；网页与画布变成 context 引用并带正文 [0.57ms]
+(pass) 转成对话引用 > contextItemsToRefs 去掉重复引用 [0.18ms]
+(pass) 会话级快照 > 保存/恢复；不同会话互不串 [0.36ms]
+(pass) 会话级快照 > 损坏快照或版本不对返回空，不抛错 [0.62ms]
+(pass) 会话级快照 > 空列表会删除快照；移除条目按 id [0.17ms]
+
+tests\density.test.ts:
+(pass) normalizeDensity > 认得出两个已知档位 [0.06ms]
+(pass) normalizeDensity > 未设置 / 空值回落到默认 [0.04ms]
+(pass) normalizeDensity > 未知字符串与类型一律回落 [0.04ms]
+
+tests\designCanvas.test.ts:
+(pass) 设计画布纯模型 > 默认项目是 1080×1080 白底、空元素、版本 1 [0.07ms]
+(pass) 设计画布纯模型 > 六个画板预设都有正尺寸与独立 id，默认项目能匹配社媒方图 [0.18ms]
+(pass) 设计画布纯模型 > 应用画板预设只改画板尺寸，底色和元素保留 [0.11ms]
+(pass) 设计画布纯模型 > normalizeDesignProject 夹紧画板尺寸、丢弃无 assetId 的图片、去重 id [0.66ms]
+(pass) 设计画布纯模型 > normalizeDesignProject 对垃圾输入回退到默认项目，而不是抛错 [0.09ms]
+(pass) 设计画布纯模型 > normalizeDesignAsset 只接受 data:image 资源，尺寸夹在 1–8192 [0.21ms]
+(pass) 设计画布纯模型 > computeFitView 按短边适配并居中；缩放永远落在允许区间 [0.24ms]
+(pass) 设计画布纯模型 > snapElementRect 吸画板左边缘并只返回命中的参考线 [0.35ms]
+(pass) 设计画布纯模型 > snapElementRect 吸其它元素边缘，忽略隐藏元素 [0.13ms]
+(pass) 设计画布纯模型 > reorderElements 上移下移一层，越界返回原顺序副本 [0.73ms]
+(pass) 设计画布纯模型 > fitImageRect 的 cover 裁切与 contain 留边几何正确 [0.16ms]
+(pass) 设计画布纯模型 > createImageElement 按画板 64% 上限等比缩放并居中 [0.36ms]
+(pass) 设计画布纯模型 > formatZoom 四舍五入成百分比，且没有浮点尾巴 [0.09ms]
+
+tests\designCanvasAgent.test.ts:
+(pass) Agent 画布操作模型 > 一批 add_text/add_shape/rename 顺序执行，并选中最后新增元素 [1.43ms]
+(pass) Agent 画布操作模型 > add_image 只给宽度时按原图比例算高度，并写出 assetId [0.16ms]
+(pass) Agent 画布操作模型 > update/remove/reorder 在同一个项目快照上继续生效，且不改变元素 type [1.01ms]
+(pass) Agent 画布操作模型 > 坐标夹紧在画板内，超长文本与未知操作被明确拒绝 [0.32ms]
+(pass) Agent 画布操作模型 > read 摘要只保留长文本预览，并带出选中元素 [0.38ms]
+
+tests\fileTreeModel.test.ts:
+(pass) 文件树纯模型 > 展开目录才把子项铺平，目录排在前面 [0.37ms]
+(pass) 文件树纯模型 > 过滤大小写不敏感，名称和相对路径都参与匹配 [0.18ms]
+(pass) 文件树纯模型 > 面包屑段与祖先目录由同一份路径规则推导 [0.19ms]
+(pass) 文件树纯模型 > 键盘移动在两端夹住，不越界 [0.26ms]
+(pass) 文件树纯模型 > 键盘展开/折叠/打开与回到父级 [0.18ms]
+(pass) 文件树纯模型 > 空树不产生任何动作 [0.04ms]
+
+tests\floatingWindow.test.ts:
+(pass) floatingWindow > 默认停靠右下、输入框上方，且不出视口 [1.24ms]
+(pass) floatingWindow > 窗口比视口还高时贴住上边而不是负数 [0.06ms]
+(pass) floatingWindow > 拖到左上/右下越界都被钳回，且留出边距 [0.11ms]
+(pass) floatingWindow > 小视口下不会算出比边距更小的值（钳制的上下界不交叉） [0.04ms]
+(pass) floatingWindow > 存储内容损坏/缺失时返回 null，调用方回退默认锚点 [0.26ms]
+(pass) floatingWindow > 写入失败不抛出（隐私模式/配额满时拖动仍要能用） [0.10ms]
+
+tests\passport.test.ts:
+(pass) Maxma 护照本地核验（M4.1） > 规范 JSON 递归排序键、数组保序 [0.38ms]
+(pass) Maxma 护照本地核验（M4.1） > 指纹正文剔除 passport_id 与 integrity，不修改原对象 [0.25ms]
+(pass) Maxma 护照本地核验（M4.1） > 本地重算与外部 SHA-256 结果一致，且键顺序无关 [1.49ms]
+(pass) Maxma 护照本地核验（M4.1） > 正文或编号被改动时核验失败 [0.44ms]
+
+tests\scrollFade.test.ts:
+(pass) computeScrollEdges > 停在顶部且下方还有内容：只渐隐底部 [0.11ms]
+(pass) computeScrollEdges > 滚过阈值才出现顶部渐隐 [0.06ms]
+(pass) computeScrollEdges > 贴底时底部渐隐关闭 [0.05ms]
+(pass) computeScrollEdges > 内容不足一屏：两侧都不渐隐 [0.05ms]
+(pass) computeScrollEdges > 内容远长于一屏且停在中间：两侧都渐隐 [0.04ms]
+
+tests\sessionTabs.test.ts:
+(pass) 并行会话 tab > 最近打开的会话排第一，重复打开不新增 [0.13ms]
+(pass) 并行会话 tab > 最多保留三个 live tab，超出淘汰最旧 [0.05ms]
+(pass) 并行会话 tab > 持久化只接受非空字符串，损坏数据回退为空 [0.10ms]
+
+tests\stickerProtocol.test.ts:
+(pass) sticker protocol > caption 精确优先于 tag [0.29ms]
+(pass) sticker protocol > 旧 [表情包:开心] 走 tag；未命中保留原文 [0.32ms]
+(pass) sticker protocol > 新 [表情: 描述] 半角/全角冒号都识别；不随机塞图 [0.17ms]
+(pass) sticker protocol > 检测与移除指令 [0.19ms]
+
+tests\tasksModel.test.ts:
+(pass) 任务面板投影 > 没有负载时不伪造任务 [0.13ms]
+(pass) 任务面板投影 > subject 优先，title 兜底；缺 id 用序号，缺 status 记待办 [0.43ms]
+(pass) 任务面板投影 > 只保留最后 3 个计划且最新在前 [0.21ms]
+
+tests\theme.test.ts:
+(pass) theme ids > 五套家族都有浅色与深色 [0.25ms]
+(pass) theme ids > 旧两态值不是新 ID，由读取层迁移 [0.06ms]
+
+tests\themeColor.test.ts:
+(pass) deriveAltHue > 蓝色与青绿强调色不会派生到紫色带 [0.49ms]
+(pass) deriveAltHue > 粉色强调色仍保持邻近色关系 [0.08ms]
+
+tests\workbenchPanes.test.ts:
+(pass) Workbench Pane 注册表 > 桌面 + 浏览器桥：七类 Pane 顺序固定，且每个都有中文名 [0.18ms]
+(pass) Workbench Pane 注册表 > 纯 Web：不出现文件/变更/命令/浏览器死入口 [0.05ms]
+(pass) Workbench Pane 注册表 > 有桌面桥但浏览器桥缺失时不放浏览器入口 [0.04ms]
+(pass) Workbench Pane 注册表 > 持久化的旧 tab 失效时回退到第一个可用 Pane [0.05ms]
+(pass) Workbench Pane 注册表 > 已访问 Pane 只增不减，切换回来不丢状态 [0.04ms]
+(pass) Workbench Pane 注册表 > 每个 Pane 都自带加载器与布局策略，宿主不许再维护第二份 tab 分支 [0.15ms]
+(pass) Workbench Pane 注册表 > 面板选择器按用途分组，且只列出当前运行时真实可用的 Pane [0.24ms]
+
+tests\workbenchUiState.test.ts:
+(pass) Workbench UI 状态迁移 > v2 键优先，合法 tab/宽度/最大化原样恢复 [0.09ms]
+(pass) Workbench UI 状态迁移 > v2 缺失时读旧 v1 键 [0.07ms]
+(pass) Workbench UI 状态迁移 > 未知 tab、损坏 JSON、false 值都回退到安全默认 [0.10ms]
+(pass) Workbench UI 状态迁移 > 宽度按 320–860 夹紧，NaN 回落默认 [0.07ms]
+
+ 115 pass
+ 0 fail
+ 1018 expect() calls
+Ran 115 tests across 18 files. [248.00ms]

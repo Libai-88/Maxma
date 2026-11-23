@@ -1,10 +1,8 @@
 import { useEffect, useState } from 'react'
 import { useParams } from 'react-router-dom'
-import { Puzzle } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { Badge } from '@/components/ui/badge'
 import { cn } from '@/lib/utils'
 import { confirmAction } from '@/components/common/ConfirmDialog'
 import { useScrollFade } from '@/lib/useScrollFade'
@@ -559,8 +557,9 @@ export default function JetHubView() {
       {/* 页头 */}
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold text-foreground">Jet Hub</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
+          <p className="nd-eyebrow">plugin / jet hub</p>
+          <h1 className="nd-title mt-2">Jet Hub</h1>
+          <p className="mt-2 font-mono text-micro text-muted-foreground">
             多账号与渠道管理 · {store.routes?.length ?? 0} 个渠道 · 账号 {store.accountEnabled()}/{store.accountTotal()} 已启用
           </p>
         </div>
@@ -576,10 +575,10 @@ export default function JetHubView() {
 
       {/* 备份与迁移 */}
       {showBackup && (
-        <section className="glass-panel rounded-lg border border-border p-4">
+        <section className="border-t border-[var(--nd-rule)] pt-5">
           <div className="mb-3">
-            <h2 className="text-base font-semibold text-foreground">备份 / 迁移</h2>
-            <span className="text-xs text-muted-foreground">账号池 + 凭据 + 模型黑名单的快照</span>
+            <h2 className="nd-section-title">备份 / 迁移</h2>
+            <span className="font-mono text-micro text-muted-foreground">账号池 + 凭据 + 模型黑名单的快照</span>
           </div>
           <KVList items={[
             ['当前账号', `${store.backupStatus?.accounts ?? '—'} 个`],
@@ -591,7 +590,7 @@ export default function JetHubView() {
             <Button size="sm" variant="outline" disabled={Boolean(store.backupBusy)} onClick={() => void doExportBackup()}>
               {store.backupBusy ? '处理中…' : '导出备份'}
             </Button>
-            <label className="inline-flex h-9 cursor-pointer items-center rounded-lg border border-border bg-transparent px-3.5 text-sm text-foreground">
+            <label className="inline-flex h-9 cursor-pointer items-center border-y border-[var(--nd-rule-strong)] bg-[var(--nd-paper)] px-3 text-ui text-foreground">
               选择备份文件
               <input type="file" accept="application/json,.json" className="hidden" onChange={(e) => void onBackupFile(e)} />
             </label>
@@ -599,7 +598,7 @@ export default function JetHubView() {
               {pendingImport ? '导入（整体替换）' : '导入（先选文件）'}
             </Button>
           </div>
-          {pendingImport && <p className="mt-2 text-xs text-muted-foreground">已读取备份文件，等待确认。</p>}
+          {pendingImport && <p className="mt-2 font-mono text-micro text-muted-foreground">已读取备份文件，等待确认。</p>}
           {store.backupWarnings?.length > 0 && (
             <KVList items={store.backupWarnings.map((w, idx) => [`导出提示 ${idx + 1}`, w] as [string, string])} />
           )}
@@ -617,16 +616,16 @@ export default function JetHubView() {
 
       {/* Token 用量（直接 callJetHub） */}
       {showUsage && (
-        <section className="glass-panel rounded-lg border border-border p-4">
+        <section className="border-t border-[var(--nd-rule)] pt-5">
           <div className="mb-3">
-            <h2 className="text-base font-semibold text-foreground">Token 用量</h2>
-            <span className="text-xs text-muted-foreground">来自插件账本（90 天日聚合）</span>
+            <h2 className="nd-section-title">Token 用量</h2>
+            <span className="font-mono text-micro text-muted-foreground">来自插件账本（90 天日聚合）</span>
           </div>
           {usageLoading ? (
-            <p className="text-sm text-muted-foreground">读取中…</p>
+            <p className="text-meta text-muted-foreground">读取中…</p>
           ) : usageTotals ? (
             <>
-              <div className="grid grid-cols-[repeat(auto-fit,minmax(110px,1fr))] gap-3">
+              <div className="mt-3 grid grid-cols-[repeat(auto-fit,minmax(110px,1fr))] divide-x divide-[var(--nd-rule)] border-y border-[var(--nd-rule)]">
                 <Stat value={fmtNumber(usageTotals.requests)} label="请求" />
                 <Stat value={fmtNumber(usageTotals.inputTokens)} label="输入 Tokens" />
                 <Stat value={fmtNumber(usageTotals.outputTokens)} label="输出 Tokens" />
@@ -639,9 +638,9 @@ export default function JetHubView() {
                   {usageChannels.map((channel, idx) => {
                     const totals = channel.totals as { requests?: number; inputTokens?: number; outputTokens?: number } | undefined
                     return (
-                      <li key={idx} className="flex items-center justify-between gap-2 rounded-lg border border-border bg-card px-3.5 py-2.5 text-sm">
+                      <li key={idx} className="flex items-center justify-between gap-2 border-b border-[var(--nd-rule)] py-2.5 text-ui">
                         <span className="text-foreground">{String(channel.provider || channel.channel || `渠道 ${idx + 1}`)}</span>
-                        <span className="text-xs text-muted-foreground">
+                        <span className="font-mono text-micro text-muted-foreground">
                           {fmtNumber(totals?.requests)} 次 · 输入 {fmtNumber(totals?.inputTokens)} · 输出 {fmtNumber(totals?.outputTokens)}
                         </span>
                       </li>
@@ -649,25 +648,25 @@ export default function JetHubView() {
                   })}
                 </ul>
               ) : (
-                <p className="mt-3 text-sm text-muted-foreground">账本里还没有记录。等 Maxma 里用这些渠道跑过对话后，这里会出现按渠道的用量。</p>
+                <p className="mt-3 text-meta text-muted-foreground">账本里还没有记录。等 Maxma 里用这些渠道跑过对话后，这里会出现按渠道的用量。</p>
               )}
-              <p className="mt-2 text-xs text-muted-foreground">历史采样点：{usageHistory.length} 条</p>
+              <p className="mt-2 font-mono text-micro text-muted-foreground">历史采样点：{usageHistory.length} 条</p>
             </>
           ) : (
-            <p className="text-sm text-muted-foreground">暂无用量数据。</p>
+            <p className="text-meta text-muted-foreground">暂无用量数据。</p>
           )}
         </section>
       )}
 
       {/* 本机网关 */}
       {showGateway && (
-        <section className="glass-panel rounded-lg border border-border p-4">
+        <section className="border-t border-[var(--nd-rule)] pt-5">
           <div className="mb-3">
-            <h2 className="text-base font-semibold text-foreground">本机 OpenAI 网关</h2>
-            <span className="text-xs text-muted-foreground">让其它客户端复用已登录账号</span>
+            <h2 className="nd-section-title">本机 OpenAI 网关</h2>
+            <span className="font-mono text-micro text-muted-foreground">让其它客户端复用已登录账号</span>
           </div>
           {store.gatewayLoading ? (
-            <p className="text-sm text-muted-foreground">读取中…</p>
+            <p className="text-meta text-muted-foreground">读取中…</p>
           ) : store.gateway ? (
             <>
               <KVList items={[
@@ -678,7 +677,7 @@ export default function JetHubView() {
                 ['可选模型', `${store.gateway.models?.length ?? 0} 个`],
               ]} />
               {store.gateway.blockedByEnv && (
-                <p className="mt-2 rounded-lg border border-border bg-card p-3 text-xs text-muted-foreground">
+                <p className="mt-2 border-l-2 border-[var(--nd-rule-strong)] py-2 pl-3 text-meta text-muted-foreground">
                   插件报告「已被环境变量停用」。Maxma 在装配插件时按上面的设置注入网关开关 —— 所以在这里启用后需要<strong>重启后端</strong>，插件才会真正开始监听端口。
                 </p>
               )}
@@ -693,17 +692,17 @@ export default function JetHubView() {
       )}
 
       {store.error ? (
-        <p className="rounded-lg border border-destructive/40 bg-destructive/10 px-3.5 py-2.5 text-sm text-destructive">{String(store.error)}</p>
+        <p className="border-l-2 border-destructive py-2.5 pl-3 text-meta text-destructive">{String(store.error)}</p>
       ) : store.notReady ? (
-        <p className="rounded-lg border border-border bg-card px-3.5 py-2.5 text-sm text-muted-foreground">{String(store.notReady)}</p>
+        <p className="border-l-2 border-[var(--nd-rule-strong)] py-2.5 pl-3 text-meta text-muted-foreground">{String(store.notReady)}</p>
       ) : null}
 
       {/* 渠道 rail + 面板 */}
       <section className="grid flex-1 grid-cols-[220px_1fr] gap-4 max-md:grid-cols-1">
-        <nav aria-label="渠道列表" className="glass-panel flex min-h-0 flex-col gap-2 overflow-y-auto scrollbar-thin rounded-lg border border-border p-3">
+        <nav aria-label="渠道列表" className="flex min-h-0 flex-col overflow-y-auto scrollbar-thin border-r border-[var(--nd-rule)] bg-[var(--nd-paper-sunken)] py-3 pr-3">
           {store.openProviders().length > 0 && (
             <>
-              <div className="px-2 py-1 text-xs font-medium text-muted-foreground">已打开 ({store.openProviders().length})</div>
+              <div className="px-2 py-1 font-mono text-micro text-muted-foreground">已打开 ({store.openProviders().length})</div>
               {store.openProviders().map((item) => (
                 <RailRow
                   key={item.id}
@@ -717,7 +716,7 @@ export default function JetHubView() {
           )}
           {store.closedProviders().length > 0 && (
             <>
-              <div className="px-2 py-1 text-xs font-medium text-muted-foreground">已关闭 ({store.closedProviders().length})</div>
+              <div className="px-2 py-1 font-mono text-micro text-muted-foreground">已关闭 ({store.closedProviders().length})</div>
               {store.closedProviders().map((item) => (
                 <RailRow
                   key={item.id}
@@ -730,19 +729,19 @@ export default function JetHubView() {
               ))}
             </>
           )}
-          {!(store.routes?.length) && !store.loading && <p className="px-2 py-4 text-sm text-muted-foreground">暂无可用渠道</p>}
+          {!(store.routes?.length) && !store.loading && <p className="px-2 py-4 text-meta text-muted-foreground">暂无可用渠道</p>}
         </nav>
 
-        <div className="glass-panel flex min-h-0 flex-col gap-3 overflow-y-auto scrollbar-thin rounded-lg border border-border p-4">
+        <div className="flex min-h-0 flex-col gap-3 overflow-y-auto scrollbar-thin border-y border-[var(--nd-rule)] py-4">
           {current && currentStatus ? (
             <>
               {/* 面板头 */}
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
-                  <h2 className="text-lg font-semibold text-foreground">{current.name}</h2>
-                  <p className="mt-1 text-xs text-muted-foreground">
+                  <h2 className="nd-title-sm">{current.name}</h2>
+                  <p className="mt-1 font-mono text-micro text-muted-foreground">
                     模型 {currentStatus.models.total}（停用 {currentStatus.models.disabled}）· 账号 {currentStatus.accounts.enabled}/{currentStatus.accounts.total}
-                    {currentStatus.closed && <Badge variant="secondary" className="ml-2 text-xs">已关闭</Badge>}
+                    {currentStatus.closed && <span className="ml-2 font-mono text-micro text-muted-foreground">已关闭</span>}
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-2">
@@ -799,11 +798,11 @@ export default function JetHubView() {
               {(store.models?.length ?? 0) > 0 && (
                 <ul className="flex flex-col gap-1">
                   {store.models.map((model) => (
-                    <li key={model.id} className={cn('flex items-center justify-between gap-2 rounded-lg border border-border bg-card px-3.5 py-2.5 text-sm', (model.disabled || model.dead) && 'opacity-60')}>
+                    <li key={model.id} className={cn('flex items-center justify-between gap-2 border-b border-[var(--nd-rule)] py-2.5 text-ui', (model.disabled || model.dead) && 'opacity-60')}>
                       <span className="text-foreground">{model.name || model.id}</span>
                       <span className="flex items-center gap-2">
-                        {model.disabled && <Badge variant="secondary" className="text-xs">已停用</Badge>}
-                        {model.dead && <Badge variant="destructive" className="text-xs">上游失效</Badge>}
+                        {model.disabled && <span className="font-mono text-micro text-muted-foreground">已停用</span>}
+                        {model.dead && <span className="font-mono text-micro text-destructive">上游失效</span>}
                         <ActButton disabled={store.pending === `model:${model.id}`} onClick={() => toggleModel(model.id, !model.disabled)}>
                           {model.disabled ? '启用' : '停用'}
                         </ActButton>
@@ -813,13 +812,13 @@ export default function JetHubView() {
                 </ul>
               )}
 
-              <h3 className="text-sm font-semibold text-foreground">账号 ({currentAccounts.length})</h3>
+              <h3 className="nd-section-title">账号 ({currentAccounts.length})</h3>
 
               {/* Cline 订阅额度 */}
               {isCline && (
-                <div className="rounded-lg border border-border bg-card p-4">
+                <div className="border-t border-[var(--nd-rule)] pt-4">
                   <div className="mb-2 flex items-center justify-between">
-                    <h3 className="text-sm font-semibold text-foreground">订阅额度</h3>
+                    <h3 className="nd-section-title">订阅额度</h3>
                     <ActButton disabled={Boolean(store.clineQuotaLoading)} onClick={openClineQuota}>{store.clineQuotaLoading ? '读取中…' : '读取额度'}</ActButton>
                   </div>
                   {store.clineQuota?.accounts?.length ? (
@@ -828,25 +827,25 @@ export default function JetHubView() {
                       clineQuotaLine(row),
                     ] as [string, string])} />
                   ) : (
-                    <p className="text-xs text-muted-foreground">暂无额度读数（需要该渠道已登录账号，且插件已拉到订阅信息）。</p>
+                    <p className="font-mono text-micro text-muted-foreground">暂无额度读数（需要该渠道已登录账号，且插件已拉到订阅信息）。</p>
                   )}
                 </div>
               )}
 
               {/* Cline 请求日志 */}
               {isCline && (store.clineRequestLog?.length || store.clineRequestLogAccount) && (
-                <div className="rounded-lg border border-border bg-card p-4">
+                <div className="border-t border-[var(--nd-rule)] pt-4">
                   <div className="mb-2 flex items-center justify-between">
-                    <h3 className="text-sm font-semibold text-foreground">请求日志 · {store.clineRequestLogAccount}</h3>
+                    <h3 className="nd-section-title">请求日志 · {store.clineRequestLogAccount}</h3>
                     <ActButton onClick={() => store.clearAccountDetail()}>关闭</ActButton>
                   </div>
-                  <p className="mb-2 text-xs text-muted-foreground">
+                  <p className="mb-2 font-mono text-micro text-muted-foreground">
                     这是<strong>插件自己发出的请求流水</strong>（进程内存，重启即丢），不是官方用量接口 —— 请勿用它对外对账。失败行会与成功行一起列出，那是排查「为什么没回复」的第一线索。
                   </p>
                   {store.clineRequestLog?.length ? (
                     <ul className="flex flex-col gap-1">
                       {store.clineRequestLog.map((row, idx) => (
-                        <li key={idx} className={cn('flex flex-wrap justify-between gap-2 rounded-lg border border-border px-3.5 py-2.5 text-xs', Boolean(row.error) && 'text-destructive')}>
+                        <li key={idx} className={cn('flex flex-wrap justify-between gap-2 border-b border-[var(--nd-rule)] py-2.5 font-mono text-micro', Boolean(row.error) && 'text-destructive')}>
                           <span>{fmtTs(row.ts)}</span>
                           <span>{String(row.upstream || row.model || '—')}</span>
                           <span>{clineLogTail(row)}</span>
@@ -854,16 +853,16 @@ export default function JetHubView() {
                       ))}
                     </ul>
                   ) : (
-                    <p className="text-xs text-muted-foreground">该账号还没有请求记录。</p>
+                    <p className="font-mono text-micro text-muted-foreground">该账号还没有请求记录。</p>
                   )}
                 </div>
               )}
 
               {/* Loomy / Raccoon 新人任务 · 登录奖励 */}
               {canOnboarding && store.onboarding && (
-                <div className="rounded-lg border border-border bg-card p-4">
+                <div className="border-t border-[var(--nd-rule)] pt-4">
                   <div className="mb-2 flex items-center justify-between">
-                    <h3 className="text-sm font-semibold text-foreground">
+                    <h3 className="nd-section-title">
                       {current?.id === 'raccoon' ? '登录奖励' : '新人任务'} · {store.onboarding.accountId}
                     </h3>
                     <ActButton onClick={() => store.clearAccountDetail()}>关闭</ActButton>
@@ -874,10 +873,10 @@ export default function JetHubView() {
                       `${task.claimed ? '已领取' : '可领取'}${typeof task.points === 'number' ? ` · ${task.points} 分` : ''}`,
                     ] as [string, string])} />
                   ) : (
-                    <p className="text-xs text-muted-foreground">该账号暂无可展示的任务。</p>
+                    <p className="font-mono text-micro text-muted-foreground">该账号暂无可展示的任务。</p>
                   )}
                   {typeof store.onboarding.earned === 'number' && (
-                    <p className="mt-1 text-xs text-muted-foreground">
+                    <p className="mt-1 font-mono text-micro text-muted-foreground">
                       累计已领：{store.onboarding.earned}{typeof store.onboarding.total === 'number' ? ` / ${store.onboarding.total}` : ''}
                     </p>
                   )}
@@ -886,17 +885,17 @@ export default function JetHubView() {
 
               {/* OpenCode 手动粘贴 API key */}
               {isOpencode && (
-                <div className="rounded-lg border border-border bg-card p-4">
+                <div className="border-t border-[var(--nd-rule)] pt-4">
                   <div className="flex flex-wrap gap-2">
                     <Input type="password" value={ocApiKey} placeholder="粘贴 API key（sk- 开头，20 位以上）" onChange={(e) => setOcApiKey(e.target.value)} className="max-w-xs" />
                     <Input value={ocNickname} placeholder="备注名（可选）" onChange={(e) => setOcNickname(e.target.value)} className="max-w-[160px]" />
                     <Button size="sm" disabled={store.pending === 'opencode:add'} onClick={() => void submitOpencodeAccount()}>添加账号</Button>
                   </div>
-                  <p className="mt-2 text-xs text-muted-foreground">
+                  <p className="mt-2 font-mono text-micro text-muted-foreground">
                     key 在 <a href="https://opencode.ai/console/account" target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">opencode.ai/console/account</a> 生成。
                     <strong>同一个 key 重复添加会复用同一账号</strong>（不会变成两个额度桶）。手动粘贴的 key 没有续期概念，插件如实标为不可续期。
                   </p>
-                  <p className="mt-1 text-xs text-muted-foreground">
+                  <p className="mt-1 font-mono text-micro text-muted-foreground">
                     匿名通道按<strong>出口 IP</strong> 限额：换 key、换指纹都<strong>不</strong>增加配额，指纹分离只用于防关联。要多份额度得给不同匿名通道配不同代理。
                   </p>
                 </div>
@@ -904,9 +903,9 @@ export default function JetHubView() {
 
               {/* 积分 */}
               {(canCreditBalance || canDailyCheckin) && (
-                <div className="rounded-lg border border-border bg-card p-4">
+                <div className="border-t border-[var(--nd-rule)] pt-4">
                   <div className="mb-2 flex items-center justify-between gap-2">
-                    <h3 className="text-sm font-semibold text-foreground">积分</h3>
+                    <h3 className="nd-section-title">积分</h3>
                     <div className="flex gap-2">
                       {canCreditBalance && <ActButton disabled={Boolean(store.creditsLoading)} onClick={refreshCredits}>{store.creditsLoading ? '读取中…' : '刷新积分'}</ActButton>}
                       {canDailyCheckin && (
@@ -922,12 +921,12 @@ export default function JetHubView() {
                       creditLine(entry as Record<string, unknown>),
                     ] as [string, string])} />
                   ) : (
-                    <p className="text-xs text-muted-foreground">
+                    <p className="font-mono text-micro text-muted-foreground">
                       暂无可展示的余额{currentCredits?.windowDays ? `（统计窗口 ${currentCredits.windowDays} 天）` : ''}。该渠道还没有登录账号，或插件侧尚未统计到。
                     </p>
                   )}
                   {claimSummary && (
-                    <p className="mt-2 text-xs text-muted-foreground">
+                    <p className="mt-2 font-mono text-micro text-muted-foreground">
                       上次领取：{String(claimSummary.claimed)} 个账号 · 已领 {String(claimSummary.alreadyClaimed)} · 不适用 {String(claimSummary.inactive)} · 失败 {String(claimSummary.failed)}
                     </p>
                   )}
@@ -936,17 +935,17 @@ export default function JetHubView() {
 
               {/* 浏览器授权登录会话 */}
               {store.login && store.login.provider === current.id && (
-                <div className="rounded-lg border border-primary/40 bg-primary/5 p-4">
+                <div className="border-l-2 border-primary bg-[var(--nd-brand-wash)] py-3 pl-4">
                   <div className="mb-2 flex items-center justify-between">
                     <span className="text-sm font-semibold text-foreground">{store.login.status === 'waiting' ? '等待浏览器授权…' : '登录会话'}</span>
-                    {store.login.status === 'waiting' && <span className="text-xs text-muted-foreground">已轮询 {store.login.polls} 次</span>}
+                    {store.login.status === 'waiting' && <span className="font-mono text-micro text-muted-foreground">已轮询 {store.login.polls} 次</span>}
                   </div>
-                  <p className="text-xs text-muted-foreground">插件可能已自动打开系统浏览器。若没有，请手动打开下面的链接完成授权；授权成功后该账号会自动出现在列表里。</p>
+                  <p className="font-mono text-micro text-muted-foreground">插件可能已自动打开系统浏览器。若没有，请手动打开下面的链接完成授权；授权成功后该账号会自动出现在列表里。</p>
                   <div className="mt-2 flex items-center gap-2">
-                    <a href={store.login.loginUrl} target="_blank" rel="noopener noreferrer" className="min-w-0 flex-1 truncate text-xs text-primary hover:underline">{store.login.loginUrl}</a>
+                    <a href={store.login.loginUrl} target="_blank" rel="noopener noreferrer" className="min-w-0 flex-1 truncate font-mono text-micro text-primary hover:underline">{store.login.loginUrl}</a>
                     <ActButton onClick={() => void copyLoginUrl()}>复制</ActButton>
                   </div>
-                  {store.login.message && <p className="mt-1 text-xs text-muted-foreground">{store.login.message}</p>}
+                  {store.login.message && <p className="mt-1 font-mono text-micro text-muted-foreground">{store.login.message}</p>}
                   <div className="mt-2 flex gap-2">
                     {store.login.status === 'waiting' ? (
                       <ActButton onClick={cancelLogin}>取消登录</ActButton>
@@ -961,15 +960,15 @@ export default function JetHubView() {
               {currentAccounts.length ? (
                 <ul className="flex flex-col gap-2">
                   {currentAccounts.map((account) => (
-                    <li key={account.id} className="rounded-lg border border-border bg-card p-4">
+                    <li key={account.id} className="border-t border-[var(--nd-rule)] pt-4">
                       <div className="mb-1 flex flex-wrap items-center gap-2">
-                        <span className="text-sm font-medium text-foreground">{account.nickname || account.id}</span>
-                        <span className="font-mono text-xs text-muted-foreground">{account.id}</span>
+                        <span className="text-ui font-medium text-foreground">{account.nickname || account.id}</span>
+                        <span className="font-mono text-micro text-muted-foreground">{account.id}</span>
                       </div>
-                      <div className="mb-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                      <div className="mb-2 flex flex-wrap items-center gap-2 font-mono text-micro text-muted-foreground">
                         <span>有效期：{fmtExpiry(account as unknown as Record<string, unknown>)}</span>
-                        {account.enabled === false && <Badge variant="secondary" className="text-xs">已停用</Badge>}
-                        {account.refreshable === false && <Badge variant="destructive" className="text-xs">不可续期</Badge>}
+                        {account.enabled === false && <span className="font-mono text-micro text-muted-foreground">已停用</span>}
+                        {account.refreshable === false && <span className="font-mono text-micro text-destructive">不可续期</span>}
                       </div>
                       <div className="flex flex-wrap gap-2">
                         {canRateLimit && (
@@ -1009,14 +1008,14 @@ export default function JetHubView() {
                           <Input value={proxyDraft} placeholder="http://user:pass@host:port 或 socks5://host:port（留空 = 直连）" onChange={(e) => setProxyDraft(e.target.value)} className="max-w-sm" />
                           <Button size="xs" onClick={() => void saveProxy(account.id)}>保存</Button>
                           <ActButton disabled={store.pending === `opencode:test:${proxyDraft}`} onClick={() => void testProxy(account.id)}>测试</ActButton>
-                          {proxyTestResult[account.id] && <span className="text-xs text-muted-foreground">{proxyTestResult[account.id]}</span>}
+                          {proxyTestResult[account.id] && <span className="font-mono text-micro text-muted-foreground">{proxyTestResult[account.id]}</span>}
                         </div>
                       )}
                     </li>
                   ))}
                 </ul>
               ) : (
-                <p className="text-sm text-muted-foreground">
+                <p className="text-meta text-muted-foreground">
                   {store.canLogin(current.id) ? (
                     <>该渠道还没有登录账号。点上方<strong>新建账号</strong>，插件会打开浏览器完成授权。</>
                   ) : (
@@ -1026,15 +1025,14 @@ export default function JetHubView() {
               )}
             </>
           ) : (
-            <p className="py-10 text-center text-sm text-muted-foreground">{store.loading ? '正在读取插件状态…' : '未选择渠道'}</p>
+            <p className="py-10 text-center text-meta text-muted-foreground">{store.loading ? '正在读取插件状态…' : '未选择渠道'}</p>
           )}
         </div>
       </section>
 
-      {notice && <p className="rounded-lg border border-border bg-card px-3.5 py-2.5 text-sm text-muted-foreground">{notice}</p>}
+      {notice && <p className="border-l-2 border-[var(--nd-rule-strong)] py-2.5 pl-3 text-meta text-muted-foreground">{notice}</p>}
 
-      <p className="flex items-center gap-2 text-xs text-muted-foreground">
-        <Puzzle className="size-3.5" />
+      <p className="flex items-center gap-2 font-mono text-micro text-muted-foreground">
         数据来自插件自身的 RPC（<code>provider.status</code> / <code>account.list</code> / <code>model.list</code>），经 Maxma 后端 <code>POST /api/jet-hub</code> 转发。
       </p>
     </div>
@@ -1070,14 +1068,14 @@ function RailRow({ name, meta, active, closed, onClick }: { name: string; meta: 
     <button
       type="button"
       className={cn(
-        'flex w-full flex-col items-start gap-0.5 rounded-lg px-2.5 py-1.5 text-left text-sm transition-colors duration-fast ease-standard',
-        active ? 'bg-accent text-foreground' : 'text-foreground/85 hover:bg-accent',
+        'flex w-full flex-col items-start border-l-2 border-transparent py-2 pl-2.5 text-left text-ui transition-colors duration-fast ease-standard',
+        active ? 'border-l-primary bg-[var(--nd-brand-wash)] text-foreground' : 'text-foreground/85 hover:bg-[var(--nd-brand-wash)]',
         closed && 'opacity-60',
       )}
       onClick={onClick}
     >
       <span className="truncate">{name}</span>
-      <span className="text-xs text-muted-foreground">{meta}</span>
+      <span className="font-mono text-micro text-muted-foreground">{meta}</span>
     </button>
   )
 }
@@ -1086,7 +1084,7 @@ function KVList({ items }: { items: Array<[string, string]> }) {
   return (
     <ul className="mb-2 flex flex-col gap-1">
       {items.map(([k, v], idx) => (
-        <li key={idx} className="flex items-center justify-between gap-3 rounded-lg border border-border bg-card px-3.5 py-2.5 text-sm">
+        <li key={idx} className="flex items-center justify-between gap-3 border-b border-[var(--nd-rule)] py-2.5 text-ui">
           <span className="shrink-0 text-muted-foreground">{k}</span>
           <span className="text-right text-foreground">{v}</span>
         </li>
@@ -1097,7 +1095,7 @@ function KVList({ items }: { items: Array<[string, string]> }) {
 
 function WarnBanner({ children }: { children: React.ReactNode }) {
   return (
-    <p className="my-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3.5 py-2.5 text-xs leading-relaxed text-muted-foreground">
+    <p className="my-2 border-l-2 border-destructive py-2 pl-3 text-meta leading-relaxed text-muted-foreground">
       {children}
     </p>
   )
@@ -1105,9 +1103,9 @@ function WarnBanner({ children }: { children: React.ReactNode }) {
 
 function Stat({ value, label }: { value: string; label: string }) {
   return (
-    <div className="rounded-lg border border-border bg-card p-4">
-      <div className="text-lg font-semibold text-foreground">{value}</div>
-      <div className="text-xs text-muted-foreground">{label}</div>
+    <div className="border-t border-[var(--nd-rule)] pt-4">
+      <div className="font-mono text-section tabular-nums text-foreground">{value}</div>
+      <div className="font-mono text-micro text-muted-foreground">{label}</div>
     </div>
   )
 }

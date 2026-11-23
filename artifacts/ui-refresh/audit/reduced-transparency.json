@@ -1,0 +1,17 @@
+{
+  "media": "prefers-reduced-transparency: reduce",
+  "viewport": { "width": 1440, "height": 900 },
+  "route": "/cowork",
+  "theme": "flexoki-dark",
+  "surface": "passport dialog",
+  "dialog": {
+    "backdropFilter": "none",
+    "overlayBackdropFilter": "none",
+    "background": "oklab(0.257585 0.00102242 0.00217638)",
+    "boxShadow": "oklab(0 none none / 0.72) 0px 18px 50px -24px, rgba(255, 255, 255, 0.08) 0px 1px 0px 0px inset",
+    "opacity": "1"
+  },
+  "screenshot": "reduced-transparency-dark.png",
+  "source": "a11y-media.json",
+  "note": "浮层退回不透明 --nd-paper-raised；边框、12px 圆角与阴影保留，遮罩不再模糊背景。"
+}

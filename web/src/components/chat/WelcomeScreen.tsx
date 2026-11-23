@@ -1,7 +1,4 @@
 import { DotLoader } from '@/components/ui/dot-loader'
-import { StatusGlyph } from '@/components/ui/status-glyph'
-import { cn } from '@/lib/utils'
-import { focusRing, interactive } from '@/lib/ui'
 
 const SUGGESTIONS: Array<{ title: string; prompt: string }> = [
   { title: '周报起草', prompt: '帮我起草本周工作周报：覆盖进度、风险与下周计划，语气克制、先结论后过程。' },
@@ -13,32 +10,36 @@ const SUGGESTIONS: Array<{ title: string; prompt: string }> = [
 /** 空态欢迎屏。建议项走 onStart（预填输入框，不直发——用户需要补充项目名与时间范围）。 */
 export function WelcomeScreen({ onStart }: { onStart: (message: string) => void }) {
   return (
-    <div className="flex flex-1 items-center justify-center p-6">
-      <div className="w-full max-w-xl text-center">
-        {/* A pane, not a square: the material already draws the rim of light
-            along its top edge, so the hand-written inset shadow was a second
-            rim a pixel inside the first. */}
-        <div className="mx-auto mb-5 flex size-12 items-center justify-center rounded-xl bg-card">
-          <StatusGlyph activity="thinking" className="size-6" />
+    <div className="flex flex-1 items-start justify-start p-6 pt-10 md:p-8">
+      <div className="w-full max-w-2xl">
+        <div className="flex items-center gap-2 border-b border-[var(--nd-rule-strong)] pb-2">
+          <span className="nd-eyebrow">对话 / 01</span>
+          <span className="h-px flex-1 bg-[var(--nd-rule)]" aria-hidden />
         </div>
-        <h2 className="text-xl font-semibold tracking-tight">有什么可以帮你想清楚的？</h2>
-        <p className="mt-2 text-body text-muted-foreground">
+        <h2 className="nd-title mt-6">今天想弄清楚什么？</h2>
+        <p className="mt-3 max-w-[46ch] text-body leading-relaxed text-muted-foreground">
           先结论再过程，不确定的地方如实标注。建议点击后会填入输入框，你可以先补充上下文。
         </p>
-        <div className="mt-7 grid grid-cols-1 gap-2 sm:grid-cols-2">
-          {SUGGESTIONS.map((s) => (
+        <div className="mt-8 grid grid-cols-1 gap-x-8 sm:grid-cols-2">
+          {SUGGESTIONS.map((s, index) => (
             <button
               key={s.title}
               type="button"
               onClick={() => onStart(s.prompt)}
-              className={cn('glass-panel rounded-lg px-3.5 py-3 text-left hover:bg-foreground/[0.06]', interactive, focusRing)}
+              className="group grid grid-cols-[2rem_minmax(0,1fr)] gap-2 border-t border-[var(--nd-rule)] py-3 text-left"
             >
-              <span className="block text-ui font-medium">{s.title}</span>
-              <span className="mt-1 line-clamp-2 block text-meta text-muted-foreground">{s.prompt}</span>
+              <span className="nd-index pt-0.5">0{index + 1}</span>
+              <span className="min-w-0">
+                <span className="flex items-baseline justify-between gap-2">
+                  <span className="text-ui font-medium text-foreground group-hover:text-primary">{s.title}</span>
+                  <span className="font-mono text-micro text-muted-foreground opacity-0 transition-opacity duration-fast ease-standard group-hover:opacity-100">填入 →</span>
+                </span>
+                <span className="mt-1 line-clamp-2 block text-caption leading-relaxed text-muted-foreground">{s.prompt}</span>
+              </span>
             </button>
           ))}
         </div>
-        <div className="mt-8 flex items-center justify-center gap-2 text-meta text-muted-foreground">
+        <div className="mt-8 flex items-center gap-3 border-t border-[var(--nd-rule)] pt-3 font-mono text-micro text-muted-foreground">
           <DotLoader />
           <span>输入 / 查看全部命令</span>
         </div>

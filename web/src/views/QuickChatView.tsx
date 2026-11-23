@@ -99,14 +99,14 @@ export function QuickChatView() {
             )}
             {mergedTurns.map((turn) => (
               <div key={turn.id} className="flex flex-col gap-2">
-                <div className="ml-auto max-w-[85%] rounded-xl bg-primary px-3 py-2 text-sm text-primary-foreground">{turn.userMessage}</div>
+                <div className="ml-auto max-w-[85%] border-r-2 border-brand bg-[var(--nd-paper-sunken)] px-3 py-2 text-ui text-foreground">{turn.userMessage}</div>
                 {turn.finalAnswer && (
-                  <div className="max-w-[85%] rounded-xl border border-border bg-card px-3.5 py-2.5 text-sm">
+                  <div className="max-w-[85%] border-l border-[var(--nd-rule-strong)] py-2 pl-3 text-ui">
                     <Markdown content={turn.finalAnswer} />
                   </div>
                 )}
                 {error && turn.id === mergedTurns[mergedTurns.length - 1]?.id && (
-                  <div role="alert" className="flex flex-col max-w-[85%] gap-1.5 rounded-xl border border-destructive/40 bg-destructive/10 px-3.5 py-2.5 text-xs text-destructive">
+                  <div role="alert" className="flex max-w-[85%] flex-col gap-1.5 border-l-2 border-destructive py-1.5 pl-3 font-mono text-micro text-destructive">
                     <button type="button" className="text-left" onClick={() => dismissError()}>{error}</button>
                     {errorTraceId && <p className="break-all font-mono text-caption opacity-80">trace: {errorTraceId}</p>}
                   </div>
@@ -122,8 +122,8 @@ export function QuickChatView() {
             )}
           </div>
 
-          <div className="shrink-0 border-t border-border p-3">
-            <div className="flex items-end gap-2 rounded-xl border border-border bg-card p-3">
+          <div className="shrink-0 border-t border-[var(--nd-rule-strong)] p-3">
+            <div className="flex items-end gap-2 border-y border-[var(--nd-rule)] bg-[var(--nd-paper)] px-2 py-2 focus-within:border-brand">
               <textarea
                 ref={textareaRef}
                 value={inputText}
@@ -140,7 +140,7 @@ export function QuickChatView() {
               <select
                 value={selectedSessionId}
                 onChange={(e) => { setSelectedSessionId(e.target.value); void switchSession(e.target.value) }}
-                className="min-w-0 flex-1 rounded-lg border border-border bg-card px-3 py-2.5 text-xs outline-none"
+                className="min-w-0 flex-1 border-y border-[var(--nd-rule-strong)] bg-[var(--nd-paper)] px-2 py-1.5 font-mono text-micro outline-none"
                 aria-label="选择会话"
               >
                 {sessions.map((s) => <option key={s.session_id} value={s.session_id}>{s.name || s.const_name || s.preview || s.session_id.slice(0, 8)}</option>)}

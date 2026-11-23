@@ -4,7 +4,6 @@ import { ArrowLeft } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { Badge } from '@/components/ui/badge'
 import { confirmAction } from '@/components/common/ConfirmDialog'
 import { useScrollFade } from '@/lib/useScrollFade'
 import { api } from '@/api'
@@ -102,23 +101,24 @@ export default function PluginDetailView() {
 
   return (
     <div ref={scrollRef} className="ds-view ds-view--narrow mx-auto scroll-fade flex flex-1 min-h-0 flex-col overflow-y-auto scrollbar-thin">
-      <div className="view-header mb-6">
-        <Button variant="outline" size="sm" className="mb-3" onClick={() => navigate('/plugins')}>
+      <div className="view-header mb-5 border-b border-[var(--nd-rule-strong)] pb-4">
+        <Button variant="ghost" size="sm" className="mb-2 -ml-2" onClick={() => navigate('/plugins')}>
           <ArrowLeft className="size-3.5" />
           返回插件市场
         </Button>
-        <h2 className="text-xl font-semibold text-foreground">{pluginName}</h2>
-        <p className="mt-1 text-sm text-muted-foreground">插件详情与配置</p>
+        <span className="nd-eyebrow">plugin / detail</span>
+        <h2 className="nd-title">{pluginName}</h2>
+        <p className="nd-prose mt-1">插件详情与配置</p>
       </div>
 
       {loading ? (
-        <div className="py-12 text-center text-sm text-muted-foreground">加载中...</div>
+        <div className="py-12 font-mono text-micro text-muted-foreground">加载中...</div>
       ) : error ? (
-        <div className="rounded-lg border border-destructive/40 bg-destructive/10 px-3.5 py-2.5 text-sm text-destructive">{error}</div>
+        <div className="border-l-2 border-destructive py-1.5 pl-3 font-mono text-micro text-destructive">{error}</div>
       ) : detail ? (
         <>
           {/* 基本信息 */}
-          <div className="mb-6 border-b border-border pb-6">
+          <div className="mb-6 border-b border-[var(--nd-rule)] pb-5">
             <div className="grid grid-cols-[repeat(auto-fill,minmax(200px,1fr))] gap-3">
               {detail.version && <InfoItem label="版本" value={detail.version} />}
               {detail.author && <InfoItem label="作者" value={detail.author} />}
@@ -131,21 +131,21 @@ export default function PluginDetailView() {
 
           {/* 描述 */}
           {detail.description && (
-            <div className="mb-6 border-b border-border pb-6">
+            <div className="mb-6 border-b border-[var(--nd-rule)] pb-5">
               <SectionTitle>描述</SectionTitle>
-              <p className="m-0 text-sm leading-relaxed text-muted-foreground">{detail.description}</p>
+              <p className="nd-prose m-0 max-w-[72ch]">{detail.description}</p>
             </div>
           )}
 
           {/* 功能特性 */}
           {detail.features && detail.features.length > 0 && (
-            <div className="mb-6 border-b border-border pb-6">
+            <div className="mb-6 border-b border-[var(--nd-rule)] pb-5">
               <SectionTitle>功能特性</SectionTitle>
-              <div className="flex flex-wrap gap-2">
+              <div className="flex flex-wrap gap-x-4 gap-y-1">
                 {detail.features.map((f) => (
-                  <Badge key={f} variant="secondary" className="text-xs">
+                  <span key={f} className="font-mono text-micro text-muted-foreground">
                     {f}
-                  </Badge>
+                  </span>
                 ))}
               </div>
             </div>
@@ -153,13 +153,13 @@ export default function PluginDetailView() {
 
           {/* 依赖 */}
           {detail.dependencies && Object.keys(detail.dependencies).length > 0 && (
-            <div className="mb-6 border-b border-border pb-6">
+            <div className="mb-6 border-b border-[var(--nd-rule)] pb-5">
               <SectionTitle>依赖</SectionTitle>
-              <div className="flex flex-col gap-2">
+              <div className="flex flex-col border-t border-[var(--nd-rule)]">
                 {Object.entries(detail.dependencies).map(([dep, ver]) => (
-                  <div key={dep} className="flex items-center justify-between rounded-lg border border-border bg-card px-3.5 py-2.5 text-sm">
-                    <span className="font-mono text-foreground">{dep}</span>
-                    <span className="font-mono text-muted-foreground">{ver}</span>
+                  <div key={dep} className="flex items-center justify-between border-b border-[var(--nd-rule)] py-1.5 font-mono text-micro">
+                    <span className="text-foreground">{dep}</span>
+                    <span className="text-muted-foreground">{ver}</span>
                   </div>
                 ))}
               </div>
@@ -168,17 +168,17 @@ export default function PluginDetailView() {
 
           {/* README */}
           {detail.readme && (
-            <div className="mb-6 border-b border-border pb-6">
+            <div className="mb-6 border-b border-[var(--nd-rule)] pb-5">
               <SectionTitle>README</SectionTitle>
               <div
-                className="rounded-lg border border-border bg-card p-4 text-sm leading-relaxed text-muted-foreground"
+                className="border-y border-[var(--nd-rule)] bg-[var(--nd-paper)] px-3 py-3 text-meta leading-relaxed text-muted-foreground"
                 dangerouslySetInnerHTML={{ __html: renderReadme(detail.readme) }}
               />
             </div>
           )}
 
           {/* 配置 */}
-          <div className="mb-6 border-b border-border pb-6">
+          <div className="mb-6 border-b border-[var(--nd-rule)] pb-5">
             <SectionTitle>配置</SectionTitle>
             {detail.config_schema ? (
               <PluginConfigPanelView
@@ -187,12 +187,12 @@ export default function PluginDetailView() {
                 onUpdate={(c) => void handleConfigUpdate(c)}
               />
             ) : (
-              <p className="m-0 text-sm text-muted-foreground">此插件没有可配置的选项。</p>
+              <p className="m-0 font-mono text-micro text-muted-foreground">此插件没有可配置的选项。</p>
             )}
           </div>
 
           {/* 操作 */}
-          <div className="mb-6 flex flex-wrap gap-3">
+          <div className="mb-6 flex flex-wrap gap-2">
             {detail.enabled && hasManagementUi && (
               <Button onClick={() => navigate(`/plugins/${encodeURIComponent(pluginName)}/jet-hub`)}>
                 打开管理界面
@@ -212,15 +212,15 @@ export default function PluginDetailView() {
 }
 
 function SectionTitle({ children }: { children: React.ReactNode }) {
-  return <h3 className="mb-3 text-base font-semibold text-foreground">{children}</h3>
+  return <h3 className="nd-section-title mb-2">{children}</h3>
 }
 
 function InfoItem({ label, value, link }: { label: string; value?: string; link?: string }) {
   return (
     <div className="flex flex-col gap-0.5">
-      <span className="text-xs uppercase tracking-wide text-muted-foreground">{label}</span>
+      <span className="font-mono text-micro text-muted-foreground">{label}</span>
       {link ? (
-        <a href={link} target="_blank" rel="noreferrer" className="text-sm text-primary hover:underline">
+        <a href={link} target="_blank" rel="noreferrer" className="break-all text-ui text-primary hover:underline">
           {link}
         </a>
       ) : (
@@ -311,7 +311,7 @@ function ConfigField({
       {prop.enum && (
         <select
           id={id}
-          className="h-9 w-full rounded-lg border border-input bg-transparent px-3.5 text-sm text-foreground outline-none focus-visible:border-ring"
+          className="h-8 w-full border-y border-[var(--nd-rule-strong)] bg-[var(--nd-paper)] px-2 font-mono text-micro text-foreground outline-none focus-visible:border-brand"
           value={value === undefined || value === null ? '' : String(value)}
           onChange={(e) => onChange(e.target.value)}
         >

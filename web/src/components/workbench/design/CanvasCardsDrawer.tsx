@@ -68,10 +68,10 @@ export function CanvasCardsDrawer({
               还没有资料卡片。对话里点「固定到画布」，代码、表格或结果会出现在这里。
             </p>
           ) : cards.map((card) => (
-            <article key={card.id} className="mb-2 rounded-lg border border-border/60 bg-card/70 p-2.5">
+            <article key={card.id} className="border-b border-[var(--nd-rule)] py-2">
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
-                  <span className="rounded bg-muted/60 px-1.5 py-0.5 text-caption uppercase tracking-wide text-muted-foreground">
+                  <span className="border-b border-[var(--nd-rule)] pb-2 font-mono text-micro text-muted-foreground">
                     {TYPE_LABELS[card.type]}
                   </span>
                   <h4 className="mt-1 truncate text-caption font-medium text-foreground">{card.title}</h4>

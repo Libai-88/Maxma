@@ -88,27 +88,29 @@ export function ProjectSchedulesPane({ projectId, tasks, onNotice }: {
 
   return (
     <div className="space-y-3 p-4">
-      <div className="flex flex-wrap items-start justify-between gap-2">
+      <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[var(--nd-rule-strong)] pb-2">
         <div>
-          <h2 className="text-sm font-semibold text-foreground">定时任务</h2>
-          <p className="text-caption text-muted-foreground">只在 Maxma 应用运行时执行；关闭应用不会运行。</p>
+          <span className="nd-eyebrow">schedules / cron</span>
+          <h2 className="nd-section-title mt-0.5">定时任务</h2>
+          <p className="text-meta text-muted-foreground">只在 Maxma 应用运行时执行；关闭应用不会运行。</p>
         </div>
         <span className={cn(
-          'rounded-full border px-2.5 py-1 text-caption',
-          running ? 'border-success/30 bg-success/10 text-success' : 'border-border bg-panel text-muted-foreground',
+          'inline-flex items-center gap-1.5 font-mono text-micro',
+          running ? 'text-success' : 'text-muted-foreground',
         )}>
+          <span className={cn('size-1.5', running ? 'bg-success' : 'bg-muted-foreground')} />
           {running ? '调度器运行中' : '调度器未启动'}
         </span>
       </div>
 
-      {note && <p className="rounded-md border border-border bg-panel px-3 py-2 text-caption text-muted-foreground">{note}</p>}
+      {note && <p className="border-l-2 border-[var(--nd-rule-strong)] py-1 pl-3 font-mono text-micro text-muted-foreground">{note}</p>}
 
-      <div className="grid gap-2 rounded-lg border border-border bg-card p-3 sm:grid-cols-2 lg:grid-cols-[1.2fr_1.2fr_1fr_1fr_auto]">
+      <div className="grid gap-2 border-y border-[var(--nd-rule)] py-2 sm:grid-cols-2 lg:grid-cols-[1.2fr_1.2fr_1fr_1fr_auto]">
         <select
           value={taskId}
           onChange={(event) => setTaskId(event.target.value)}
           aria-label="定时触发的任务"
-          className="h-9 min-w-0 rounded-md border border-border bg-background px-2 text-sm text-foreground"
+          className="h-8 min-w-0 border-y border-[var(--nd-rule-strong)] bg-[var(--nd-paper)] px-2 font-mono text-micro text-foreground"
         >
           {tasks.length === 0 ? <option value="">先建任务</option> : tasks.map((task) => (
             <option key={task.id} value={task.id}>{task.title}</option>
@@ -118,17 +120,17 @@ export function ProjectSchedulesPane({ projectId, tasks, onNotice }: {
           value={cron}
           onChange={(event) => setCron(event.target.value)}
           aria-label="触发频率"
-          className="h-9 min-w-0 rounded-md border border-border bg-background px-2 text-sm text-foreground"
+          className="h-8 min-w-0 border-y border-[var(--nd-rule-strong)] bg-[var(--nd-paper)] px-2 font-mono text-micro text-foreground"
         >
           {presets.map((preset) => <option key={preset.id} value={preset.cron}>{preset.label}</option>)}
           {!presets.some((preset) => preset.cron === cron) && <option value={cron}>{cron}</option>}
         </select>
-        <Input value={cron} onChange={(event) => setCron(event.target.value)} aria-label="cron 表达式" className="h-9 font-mono text-xs" />
+        <Input value={cron} onChange={(event) => setCron(event.target.value)} aria-label="cron 表达式" className="h-8 font-mono text-micro" />
         <select
           value={missed}
           onChange={(event) => setMissed(event.target.value)}
           aria-label="错过策略"
-          className="h-9 min-w-0 rounded-md border border-border bg-background px-2 text-sm text-foreground"
+          className="h-8 min-w-0 border-y border-[var(--nd-rule-strong)] bg-[var(--nd-paper)] px-2 font-mono text-micro text-foreground"
         >
           <option value="skip">超过 24h 跳过</option>
           <option value="run_once">重启补跑一次</option>
@@ -138,37 +140,37 @@ export function ProjectSchedulesPane({ projectId, tasks, onNotice }: {
           添加
         </Button>
       </div>
-      <div className="flex flex-wrap items-center gap-2 text-caption text-muted-foreground">
+      <div className="flex flex-wrap items-center gap-2 font-mono text-micro text-muted-foreground">
         <span>时区</span>
-        <Input value={timezone} onChange={(event) => setTimezone(event.target.value)} className="h-8 w-44 font-mono text-xs" aria-label="时区" />
+        <Input value={timezone} onChange={(event) => setTimezone(event.target.value)} className="h-7 w-44 font-mono text-micro" aria-label="时区" />
         <span>每周一 9 点是 <code className="font-mono">0 9 * * 1</code></span>
       </div>
 
-      {error && <p className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">{error}</p>}
+      {error && <p className="border-l-2 border-destructive py-1.5 pl-3 font-mono text-micro text-destructive">{error}</p>}
       {loading && schedules.length === 0 ? (
-        <div className="flex items-center gap-2 py-8 text-sm text-muted-foreground">
-          <Loader2 className="size-4 animate-spin" aria-hidden />
+        <div className="flex items-center gap-2 py-6 font-mono text-micro text-muted-foreground">
+          <Loader2 className="size-3.5 animate-spin" aria-hidden />
           正在读取定时任务
         </div>
       ) : schedules.length === 0 ? (
-        <div className="rounded-lg border border-dashed border-border px-4 py-10 text-center text-sm text-muted-foreground">还没有定时任务。</div>
+        <div className="border-y border-[var(--nd-rule)] py-8 font-mono text-micro text-muted-foreground">还没有定时任务。</div>
       ) : (
-        <ul className="divide-y divide-border rounded-lg border border-border bg-card">
+        <ul className="border-t border-[var(--nd-rule)]">
           {schedules.map((schedule) => (
-            <li key={schedule.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
+            <li key={schedule.id} className="flex flex-wrap items-center gap-3 border-b border-[var(--nd-rule)] py-2.5">
               <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-medium text-foreground">{schedule.task_title}</p>
-                <p className="font-mono text-caption text-muted-foreground">
+                <p className="truncate text-ui font-medium text-foreground">{schedule.task_title}</p>
+                <p className="font-mono text-micro text-muted-foreground">
                   {schedule.cron} · {schedule.timezone} · {schedule.missed_policy === 'run_once' ? '补跑一次' : '超过 24h 跳过'}
                 </p>
-                <p className="mt-0.5 text-caption text-muted-foreground">
+                <p className="mt-0.5 font-mono text-micro text-muted-foreground">
                   下次 {schedule.next_run_at ? new Date(schedule.next_run_at).toLocaleString('zh-CN') : '—'}
                   {schedule.last_status && <span> · 上次 {schedule.last_status}</span>}
                   {schedule.last_error && <span className="text-destructive"> · {schedule.last_error}</span>}
                 </p>
               </div>
               <StatusPill status={schedule.task_status} />
-              <Button variant="outline" size="sm" onClick={() => void toggle(schedule)}>
+              <Button variant="ghost" size="xs" onClick={() => void toggle(schedule)}>
                 {schedule.enabled === 1 ? '停用' : '启用'}
               </Button>
               <Button variant="ghost" size="icon-sm" aria-label="删除定时" onClick={() => void remove(schedule)}>
