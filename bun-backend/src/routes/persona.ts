@@ -34,13 +34,18 @@ function personasTemplatesDir(): string {
 function activePersonaPath(): string {
   return path.join(getPersonasDataDir(), "active_persona.yaml");
 }
+function bundledActivePersonaPath(): string {
+  // 随包默认人格选择（只读 bundle）。便携版首次启动 data 侧没有标记时必须读它，
+  // 否则面板显示「SOUL.md 活跃」而系统提示词其实用的是内置人格，两边打架。
+  return path.join(personasTemplatesDir(), "active_persona.yaml");
+}
 
 // ── agent/prompts.py persona 函数直译 ──
 
 /** 返回当前活跃人格文件名；声明文件不存在时回退 SOUL.md（防御）。 */
 export function getActivePersonaFile(): string {
-  const file = activePersonaPath();
-  if (fs.existsSync(file)) {
+  for (const file of [activePersonaPath(), bundledActivePersonaPath()]) {
+    if (!fs.existsSync(file)) continue;
     try {
       const data = Bun.YAML.parse(fs.readFileSync(file, "utf8")) as Record<string, unknown> | null;
       if (data && typeof data.file === "string") {
@@ -48,10 +53,10 @@ export function getActivePersonaFile(): string {
         for (const base of [personasDir(), personasTemplatesDir()]) {
           if (fs.existsSync(path.join(base, candidate))) return candidate;
         }
-        console.warn(`[persona] active_persona.yaml 指向不存在的文件 ${JSON.stringify(candidate)}，回退到 SOUL.md`);
+        console.warn(`[persona] ${path.basename(file)} 指向不存在的文件 ${JSON.stringify(candidate)}，回退到 SOUL.md`);
       }
     } catch {
-      console.warn("[persona] active_persona.yaml 解析失败，回退到 SOUL.md");
+      console.warn(`[persona] ${path.basename(file)} 解析失败，回退到 SOUL.md`);
     }
   }
   return "SOUL.md";

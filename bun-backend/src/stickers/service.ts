@@ -180,8 +180,16 @@ export function initStickerSystem(): void {
         buildBuiltinPack(builtinPackDir());
       }
     } catch (err) {
-      initError = `内置表情索引生成失败: ${err instanceof Error ? err.message : String(err)}`;
-      console.error("[stickers]", initError);
+      const msg = err instanceof Error ? err.message : String(err);
+      // 安装到只读位置（Program Files、只读盘符）时重建索引会写失败，但包里
+      // 预生成的 index.db 仍然能读。以前这里一律置 initError → /api/stickers/index
+      // 直接 500，整块表情面板变「表情库加载失败」。只有连索引都没有时才真算失败。
+      if (!fs.existsSync(path.join(builtinPackDir(), "index.db"))) {
+        initError = `内置表情索引生成失败: ${msg}`;
+        console.error("[stickers]", initError);
+      } else {
+        console.warn("[stickers] 内置表情索引重建失败，沿用随包索引：", msg);
+      }
     }
     ensurePackAt(userPackDir(), {
       id: USER_PACK_ID,

@@ -59,9 +59,11 @@ function stickerPrompt(dataDir: string, bundleDir: string): string {
   return [
     "## 表情贴纸",
     "需要表情时先调用 send_meme 拿候选；候选里的 [表情: 描述] 必须原样抄，不要自己编描述。",
+    "也可以不调工具，直接写情绪标签：[表情: 开心]（分类见下方，中文情绪词也认），系统会按情绪自动配一张；这条路不发图片路径。",
     "发图标记用半角冒号：[表情: 描述]；不要把图片路径贴进回复，也不要写 markdown 图片。",
     "用户只是发表情不算收藏请求；只有明确要求收藏/收录图片时才调用 learn_meme。",
     "可用分类（来自当前启用图库）：" + (tags || "happy angry sad shy confused daily"),
+    "情绪词别名：开心/得意/爱心/撒娇→happy，生气→angry，难过/委屈/无语→sad，害羞→shy，困惑/惊讶/尴尬→confused，日常→daily",
     gearLine,
   ].join("\n");
 }
@@ -84,17 +86,25 @@ function defaultProjectRoot(): string {
 }
 
 function activePersonaFile(dataDir: string, bundleDir: string): string {
-  const activePath = path.join(dataDir, "config", "personas", "active_persona.yaml");
-  try {
-    const parsed = Bun.YAML.parse(fs.readFileSync(activePath, "utf8")) as { file?: unknown } | null;
-    if (typeof parsed?.file === "string" && path.basename(parsed.file) === parsed.file) {
-      for (const base of [path.join(dataDir, "config", "personas"), path.join(bundleDir, "config", "personas")]) {
-        const candidate = path.join(base, parsed.file);
-        if (fs.existsSync(candidate)) return candidate;
+  // 用户目录的选择优先；随包默认选择（config/personas/active_persona.yaml）兜底。
+  // 便携/安装版首次启动时 data/config/personas 是空的，只读用户目录会退回
+  // SOUL.md（模板人格），随包内置人格（如 SOUL.饱饱.md）就永远选不中。
+  const markerDirs = [
+    path.join(dataDir, "config", "personas", "active_persona.yaml"),
+    path.join(bundleDir, "config", "personas", "active_persona.yaml"),
+  ];
+  for (const activePath of markerDirs) {
+    try {
+      const parsed = Bun.YAML.parse(fs.readFileSync(activePath, "utf8")) as { file?: unknown } | null;
+      if (typeof parsed?.file === "string" && path.basename(parsed.file) === parsed.file) {
+        for (const base of [path.join(dataDir, "config", "personas"), path.join(bundleDir, "config", "personas")]) {
+          const candidate = path.join(base, parsed.file);
+          if (fs.existsSync(candidate)) return candidate;
+        }
       }
+    } catch {
+      // 该处没有/解析失败标记时继续看下一处。
     }
-  } catch {
-    // Fall back to the default persona when the active-persona marker is absent or invalid.
   }
   for (const base of [path.join(dataDir, "config", "personas"), path.join(bundleDir, "config", "personas")]) {
     const candidate = path.join(base, "SOUL.md");

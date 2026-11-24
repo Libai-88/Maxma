@@ -51,12 +51,25 @@ function normalize(value: string): string {
   return value.trim().toLocaleLowerCase().replace(/\s+/g, ' ')
 }
 
+/**
+ * 只给了情绪（没有具体 caption）时，从该 tag 里**稳定地**挑一张：
+ * 同一个情绪词每次渲染都命中同一张（不会因为 React 重渲染换图），
+ * 不同情绪词落到不同图（`开心` / `撒娇` / `爱心` 都是 happy 桶，但不会永远同一张）。
+ */
+function pickInTag(value: string, tag: string, memes: StickerMeme[]): StickerMeme | null {
+  const pool = memes.filter((m) => m.tag === tag)
+  if (pool.length === 0) return null
+  let hash = 0
+  for (let i = 0; i < value.length; i++) hash = (hash * 31 + value.charCodeAt(i)) >>> 0
+  return pool[hash % pool.length] ?? null
+}
+
 function resolveOne(token: string, memes: StickerMeme[]): StickerMeme | null {
   const value = normalize(token)
   if (!value) return null
   const exact = memes.find((m) => normalize(m.caption) === value)
   if (exact) return exact
-  const byTag = memes.find((m) => m.tag === (EMOTION_MAP[value] ?? value))
+  const byTag = pickInTag(value, EMOTION_MAP[value] ?? value, memes)
   if (byTag) return byTag
   const byKeyword = memes.find((m) => normalize(m.keywords).split(/\s+/).includes(value))
   if (byKeyword) return byKeyword

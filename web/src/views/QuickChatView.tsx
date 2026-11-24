@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useSessionStore } from '@/stores/session'
 import { useChat } from '@/hooks/useChat'
-import { Markdown } from '@/components/common/Markdown'
+import { StickerRichText } from '@/components/common/StickerRichText'
 import { Button } from '@/components/ui/button'
 import { X } from 'lucide-react'
 
@@ -99,10 +99,10 @@ export function QuickChatView() {
             )}
             {mergedTurns.map((turn) => (
               <div key={turn.id} className="flex flex-col gap-2">
-                <div className="ml-auto max-w-[85%] border-r-2 border-brand bg-[var(--nd-paper-sunken)] px-3 py-2 text-ui text-foreground">{turn.userMessage}</div>
+                <div className="ml-auto max-w-[85%] border-r-2 border-brand bg-[var(--nd-paper-sunken)] px-3 py-2 text-ui text-foreground"><StickerRichText content={turn.userMessage} markdown={false} /></div>
                 {turn.finalAnswer && (
                   <div className="max-w-[85%] border-l border-[var(--nd-rule-strong)] py-2 pl-3 text-ui">
-                    <Markdown content={turn.finalAnswer} />
+                    <StickerRichText content={turn.finalAnswer} />
                   </div>
                 )}
                 {error && turn.id === mergedTurns[mergedTurns.length - 1]?.id && (

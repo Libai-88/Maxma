@@ -173,6 +173,11 @@ foreach ($name in $BuiltInPersonaNames) {
 # SOUL.md 是用户本地人设（gitignore），绝不进产物：用已提交的示例生成
 # 默认人设，避免把开发者/用户的私人设定打进安装包。
 Copy-Item -LiteralPath (Join-Path $BuiltInPersonaSourceDir "SOUL.example.md") -Destination (Join-Path $PersonaDir "SOUL.md") -Force
+# 随包默认人格选择。便携/安装版首次启动时 data\config\personas 是空的，
+# 缺这个标记就只能退回 SOUL.md（模板人格），内置人格（如 SOUL.饱饱.md）永远选不中——
+# 表现是「换了包人格就丢了」。用户在 /soul 页切换后会写入 data 侧的
+# active_persona.yaml，那个优先级更高（见 bun-sidecar persona-prompt.ts）。
+Set-Content -LiteralPath (Join-Path $PersonaDir "active_persona.yaml") -Value "file: SOUL.饱饱.md`n" -Encoding utf8 -NoNewline
 $BundledSkillNames = @(
     "coding-starter",
     "office-starter",
