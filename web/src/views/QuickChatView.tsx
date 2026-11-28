@@ -3,6 +3,7 @@ import { useSessionStore } from '@/stores/session'
 import { useChat } from '@/hooks/useChat'
 import { StickerRichText } from '@/components/common/StickerRichText'
 import { Button } from '@/components/ui/button'
+import { sessionTitle } from '@/lib/sessionMeta'
 import { X } from 'lucide-react'
 
 /** 独立轻量聊天页（/quick-chat.html），与主应用共享 Pinia→zustand store、主题与后端 API。 */
@@ -143,7 +144,7 @@ export function QuickChatView() {
                 className="min-w-0 flex-1 border-y border-[var(--nd-rule-strong)] bg-[var(--nd-paper)] px-2 py-1.5 font-mono text-micro outline-none"
                 aria-label="选择会话"
               >
-                {sessions.map((s) => <option key={s.session_id} value={s.session_id}>{s.name || s.const_name || s.preview || s.session_id.slice(0, 8)}</option>)}
+                {sessions.map((s) => <option key={s.session_id} value={s.session_id}>{sessionTitle(s)}</option>)}
               </select>
               <Button variant="outline" size="icon-sm" onClick={() => void createNewSession()} aria-label="新会话">+</Button>
             </div>

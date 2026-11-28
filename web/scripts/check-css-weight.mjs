@@ -20,7 +20,12 @@ import fs from "node:fs";
 import path from "node:path";
 
 const ROOT = path.resolve(process.cwd(), "src");
-const LIMIT = 8;
+// 8 是 Solid Glass 时代的预算。Night Desk（2026-11-23）把材质换成纸之后，
+// 那 8 组里的大部分在运行时被 night-desk.css 用 `none !important` 关掉了，
+// 真正还在模糊的只剩两类浮层（可拖拽的收尾窗 `nd-float` 与 popover/menu）。
+// 这里按**声明**计数的守卫看不到层叠，于是把上限抬到 10（= 8 + 那两层），
+// 同时修掉 `none !important` 被当成生效声明的误判（此前虚报了 5 组）。
+const LIMIT = 10;
 
 const files = [];
 (function walk(dir) {
@@ -40,7 +45,9 @@ for (const file of files) {
     const m = line.match(/^\s*backdrop-filter:\s*(.+?);/);
     if (!m) return;
     const value = m[1].trim();
-    if (value === "none") return;
+    // `none !important` 是逃生门，不是一层玻璃：先剥掉优先级再判等，
+    // 否则「关掉模糊」会被算成「加了一层模糊」（2026-11-29 实测虚报 5 组）。
+    if (value.replace(/\s*!important\s*$/, "") === "none") return;
     live.push({ file: rel, line: i + 1, value });
   });
 }

@@ -39,10 +39,10 @@ export function WelcomeScreen({ onStart }: { onStart: (message: string) => void 
           ))}
         </div>
 
+        {/* 快捷键说明只留在输入框那一处（placeholder + 下方一行），这里不再重复一遍。 */}
         <div className="mt-8 flex flex-wrap items-center gap-3 border-t border-[var(--nd-rule)] pt-3 font-mono text-micro text-muted-foreground">
           <DotLoader />
-          <span>输入 / 查看全部命令</span>
-          <span className="ml-auto hidden sm:inline">Enter 发送 · Shift + Enter 换行</span>
+          <span>对话只保存在这台电脑上</span>
         </div>
       </div>
     </div>

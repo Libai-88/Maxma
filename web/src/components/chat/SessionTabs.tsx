@@ -11,6 +11,7 @@ import { useNavigate } from 'react-router-dom'
 import { useChatStore } from '@/stores/chat'
 import { useSessionStore } from '@/stores/session'
 import { MAX_SESSION_TABS, useSessionTabs } from '@/stores/sessionTabs'
+import { sessionTitle } from '@/lib/sessionMeta'
 import { cn } from '@/lib/utils'
 
 export function SessionTabs() {
@@ -28,10 +29,10 @@ export function SessionTabs() {
     if (sessionId) openTab(sessionId)
   }, [openTab, sessionId])
 
+  // 与页头、会话抽屉同一口径：没名字的会话显示首条消息，没聊过的显示「新会话」，
+  // 不再把裸 id 摆到标签上（空会话曾经「页头新会话、标签一串 id」）。
   function titleOf(id: string): string {
-    const info = sessions.find((session) => session.session_id === id)
-    if (info?.name) return info.name
-    return `会话 ${id.slice(0, 6)}`
+    return sessionTitle(sessions.find((session) => session.session_id === id) ?? { session_id: id })
   }
 
   async function close(id: string) {

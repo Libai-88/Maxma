@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
@@ -194,6 +195,11 @@ function ComposerFooterEnd({ className, ...props }: React.ComponentProps<"div">)
  * hard it thinks. Held lit while its menu is open, like every other control
  * that has one. With a `hint`, an option says under its name what choosing it
  * means.
+ *
+ * Options may carry a `group`: consecutive options sharing the same group are
+ * drawn under one heading. The model list uses this so the provider name is
+ * said once per channel instead of repeated under every model (with two
+ * channels the list read like a wall of "Maxma 免费模型 / tao" rows).
  */
 function ComposerPick<T extends string>({
   label,
@@ -205,13 +211,41 @@ function ComposerPick<T extends string>({
 }: {
   label: string
   value: T
-  options: { value: T; label: string; hint?: string }[]
+  options: { value: T; label: string; hint?: string; group?: string }[]
   onValueChange: (value: T) => void
   /** What the trigger says. Defaults to the chosen option's label. */
   shown?: string
   align?: "start" | "end"
 }) {
   const explained = options.some((option) => option.hint)
+  const grouped = options.some((option) => option.group)
+  // 相邻且同组才并到一块：调用方只要按组排好，这里不重排、不猜测。
+  const sections: { group?: string; options: typeof options }[] = []
+  for (const option of options) {
+    const last = sections[sections.length - 1]
+    if (!last || !grouped || last.group !== option.group) {
+      sections.push({ group: option.group, options: [option] })
+    } else {
+      last.options.push(option)
+    }
+  }
+  const renderItem = (option: (typeof options)[number]) => (
+    <DropdownMenuRadioItem
+      key={option.value}
+      value={option.value}
+      closeOnClick
+      className={cn("text-ui", option.hint && "items-start py-1.5")}
+    >
+      {option.hint ? (
+        <span className="flex min-w-0 flex-col gap-0.5">
+          <span>{option.label}</span>
+          <span className="text-meta leading-snug whitespace-normal text-muted-foreground">{option.hint}</span>
+        </span>
+      ) : (
+        option.label
+      )}
+    </DropdownMenuRadioItem>
+  )
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -221,26 +255,24 @@ function ComposerPick<T extends string>({
         <span className="max-w-40 truncate">{shown ?? options.find((option) => option.value === value)?.label}</span>
         <ChevronDown className="size-3 opacity-60" />
       </DropdownMenuTrigger>
-      <DropdownMenuContent side="top" align={align} className={explained ? "w-72" : "min-w-36"}>
+      {/* 模型名普遍比选项长（nvidia/nemotron-3.5-super-vl-free 这类），给分组留宽一点，
+          少让名字折成两行；只有「思考 / 权限」这类短选项仍用最小宽度。
+          分组后条目可能二三十个，限高让菜单别吞掉整屏，滚轮与方向键照常。 */}
+      <DropdownMenuContent
+        side="top"
+        align={align}
+        className={cn(grouped ? "w-72 max-h-[min(60vh,22rem)] overflow-y-auto scrollbar-thin" : explained ? "w-72" : "min-w-36")}
+      >
         <DropdownMenuRadioGroup value={value} onValueChange={(next) => onValueChange(next as T)}>
           {/* Inside the group: a label outside one has nothing to name. */}
           <DropdownMenuLabel className="text-caption">{label}</DropdownMenuLabel>
-          {options.map((option) => (
-            <DropdownMenuRadioItem
-              key={option.value}
-              value={option.value}
-              closeOnClick
-              className={cn("text-ui", option.hint && "items-start py-1.5")}
-            >
-              {option.hint ? (
-                <span className="flex min-w-0 flex-col gap-0.5">
-                  <span>{option.label}</span>
-                  <span className="text-meta leading-snug whitespace-normal text-muted-foreground">{option.hint}</span>
-                </span>
-              ) : (
-                option.label
+          {sections.map((section) => (
+            <DropdownMenuGroup key={section.group ?? "__all"} className={cn(section.group && "pt-1")}>
+              {section.group && (
+                <DropdownMenuLabel className="text-caption text-muted-foreground/80">{section.group}</DropdownMenuLabel>
               )}
-            </DropdownMenuRadioItem>
+              {section.options.map(renderItem)}
+            </DropdownMenuGroup>
           ))}
         </DropdownMenuRadioGroup>
       </DropdownMenuContent>

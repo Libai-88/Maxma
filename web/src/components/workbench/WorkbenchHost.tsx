@@ -432,7 +432,7 @@ export function WorkbenchHost({ isOpen, onArtifactAction, allTurns, sessionId, t
         style={fullBleed ? undefined : { width }}
         aria-label="工作台"
         aria-hidden={isOpen ? undefined : 'true'}
-        aria-maximized={maximized}
+        /* 状态交给 data 属性：`aria-maximized` 不是合法 aria 属性（React 会在控制台告警）。 */
         data-maximized={maximized ? 'true' : 'false'}
         data-narrow-overlay={narrowOverlay ? 'true' : 'false'}
       >

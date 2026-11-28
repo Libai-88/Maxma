@@ -5,6 +5,7 @@ import type { ModelInfo } from '@/types/chat'
 import type { ParsedRef } from '@/utils/references'
 import type { ThinkPathId } from '@/utils/thinkPath'
 import { safeCopyText } from '@/lib/clipboard'
+import { buildModelOptions } from '@/lib/modelOptions'
 import { api } from '@/api'
 import { MODE_SHORT_LABELS, useSessionPermissionMode } from '@/hooks/useSessionPermissionMode'
 import { Paperclip, X, FileText, FolderOpen, Link2, Sticker, Mic, Layers } from 'lucide-react'
@@ -464,10 +465,8 @@ export function ChatInput(props: ChatInputProps) {
     else setNotice('消息发送失败，请检查连接后重试')
   }
 
-  const modelOptions = useMemo(
-    () => models.map((m) => ({ value: `${m.provider}::${m.name}` as string, label: m.displayName || m.name, hint: m.providerLabel })),
-    [models],
-  )
+  // 选择器按渠道分组：渠道名做小标题，模型名不再逐行重复渠道名。
+  const modelOptions = useMemo(() => buildModelOptions(models), [models])
   const modelKey = providerId && modelName ? `${providerId}::${modelName}` : (modelOptions[0]?.value ?? '')
 
   return (

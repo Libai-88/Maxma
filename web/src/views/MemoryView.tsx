@@ -356,7 +356,7 @@ export default function MemoryView() {
                           aria-label="编辑记忆"
                           title="编辑"
                           onClick={() => startEdit(fact)}
-                          className="rounded-sm p-1.5 text-muted-foreground transition-colors hover:bg-[var(--nd-paper-sunken)] hover:text-foreground"
+                          className="rounded-sm p-1.5 text-muted-foreground transition-colors duration-fast ease-standard hover:bg-[var(--nd-paper-sunken)] hover:text-foreground"
                         >
                           <Pencil className="size-3.5" />
                         </button>
@@ -365,7 +365,7 @@ export default function MemoryView() {
                           aria-label="删除记忆"
                           title="删除"
                           onClick={() => void handleDelete(fact.id)}
-                          className="rounded-sm p-1.5 text-muted-foreground transition-colors hover:bg-[var(--nd-paper-sunken)] hover:text-destructive"
+                          className="rounded-sm p-1.5 text-muted-foreground transition-colors duration-fast ease-standard hover:bg-[var(--nd-paper-sunken)] hover:text-destructive"
                         >
                           <X className="size-3.5" />
                         </button>

@@ -235,8 +235,8 @@ VISUAL_THEME=flexoki-light bun scripts/verify-ui-visual.mjs # 亮色抽查（完
   不回读它，重命名过的会话**一重启**就退回 id。
 - `bun-backend/src/routes/sessions.ts`：`firstUserText()` 算 `preview`；活会话的列表与
   详情都带 `name` + `preview`。
-- `web/src/components/chat/ChatHeader.tsx` 三档回退；`SessionDrawer` /
-  `QuickChatView` 的下拉同口径（`name → const_name → preview → id`）。
+- `web/src/lib/sessionMeta.ts`：三档回退的唯一实现 `sessionTitle()`，页头、并行标签、
+  会话抽屉、Quick Chat 下拉都从这里取（此前四处各写一套，口径互相打架）。
 - `web/src/views/ChatView.tsx`：更多菜单顶部一个 `#session-name-input` + 保存，
   Enter 亦可提交；空串即清除，提示写明"没设名字时标题取首条消息"。
 
@@ -245,6 +245,22 @@ VISUAL_THEME=flexoki-light bun scripts/verify-ui-visual.mjs # 亮色抽查（完
 `RENAME_PROBE`（`page.probeAfter`）——真的点开菜单、填名字、按保存、读回页头，
 所以"入口存在但保存无效"也会红。负向验证做过一次：把 `ChatHeader` 里的 `name`
 去掉重跑，断言立刻点名失败（页头退回首条消息），证明守卫生效而不是摆设。
+
+### 11.1 收口（2026-11-29）
+
+重做页层级时加的**并行会话标签**（`SessionTabs`）漏了这一档：只认 `name`，没有就
+直接露 `会话 <id 前 6 位>`。于是新建的空会话，页头写「新会话」、旁边的标签却写
+「会话 7ea009」——同一次对话两个名字，人第一反应是串台。
+
+现在三档回退收进纯函数 `web/src/lib/sessionMeta.ts`，标签也走同一条路；单位测在
+`web/tests/sessionMeta.test.ts`（命名、压缩换行、空会话、聊过却没名字四种情形）。
+同一份文件还带两个列表工具：
+
+- `filterSessions(sessions, query)`：抽屉顶部搜索，名字 / 内置名 / 首条消息 / id
+  都能命中；没命中时给出"没有匹配…"与清除入口，而不是一张空列表。
+- `formatSessionWhen(ms)`：抽屉右侧时间，刚刚 / N 分钟前 / N 小时前 / 昨天 /
+  11-12 / 2025-12-14。同一条模板问出来的会话（预览一模一样）靠它区分。时间与
+  删除按钮共用一个格子，悬停时时间让位，行宽不跳。
 
 ## 十二、收尾浮窗：完成后验收常驻（2026-11-18）
 

@@ -32,9 +32,13 @@ export function resolveBun(opts = {}) {
   const candidates = [];
   if (process.env.MAXMA_BUN) candidates.push(process.env.MAXMA_BUN);
   if (process.env.BUN_BIN) candidates.push(process.env.BUN_BIN);
-  candidates.push("bun");
   candidates.push(path.join(root, "bun-sidecar", "bun.exe"));
   candidates.push(path.join(root, "bun-sidecar", "bun"));
+  // PATH 放到最后：Windows 上通过 npm 装的 bun 只有 `bun.cmd`/`bun.ps1` 壳，
+  // `execFileSync("bun", …)` 能过（走 PATHEXT），但之后 `spawn("bun", …)` 直接
+  // ENOENT —— 于是 6 个 verify-ui 脚本在本机全挂。仓内的 bun.exe 是绝对路径、
+  // 可直接 spawn，优先用它；CI（无仓内运行时）再退回 PATH。
+  candidates.push("bun");
 
   for (const c of candidates) {
     try {
