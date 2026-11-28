@@ -151,7 +151,7 @@ export default function PluginListView() {
       <PageHeader
         eyebrow="plugins / registry"
         title="插件"
-        description="管理随 Maxma 分发的插件——启用、配置与卸载。安装、启停与卸载集中在一页，搜索和筛选放在列表上方。"
+        description="随 Maxma 一起发布的插件：可以按需启用、配置或卸载。要找某个插件，用列表上方的搜索和分类。"
       />
 
       {/* 安装 / 启用框 */}

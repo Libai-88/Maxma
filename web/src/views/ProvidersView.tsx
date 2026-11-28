@@ -209,7 +209,7 @@ export default function ProvidersView() {
       <PageHeader
         eyebrow="models"
         title="模型提供商"
-        description="先把渠道当作对象来管理：看名称、状态、地址与模型数量；测试之外的拉取、检测和删除放在「更多」里。本地接入和自定义表单按需展开。"
+        description="你要用哪个模型、它现在通不通，都在这儿。可以换地址、测连通，也可以接本地模型或自己的接口。"
         actions={
           <>
             {!loading ? <span className="nd-meta">{providers.length} 个渠道 · {pluginModels.length} 个插件模型</span> : null}

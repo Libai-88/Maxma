@@ -23,7 +23,7 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     key: 'tools', label: '工具', items: [
       { to: '/metrics', label: '运行指标', icon: BarChart3 },
-      { to: '/extensions', label: '扩展', icon: Blocks },
+      { to: '/extensions', label: '工具与扩展', icon: Blocks },
       { to: '/plugins', label: '插件', icon: Puzzle, feature: 'plugins' },
       { to: '/activity', label: '活动', icon: Activity },
     ],

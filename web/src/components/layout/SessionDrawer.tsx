@@ -6,6 +6,8 @@ import { useChatStore } from '@/stores/chat'
 import { confirmAction } from '@/components/common/ConfirmDialog'
 import { Button } from '@/components/ui/button'
 import { filterSessions, formatSessionWhen, sessionTitle, sessionWhen } from '@/lib/sessionMeta'
+import { focusComposer, isEmptySession } from '@/lib/newSession'
+import { showToast } from '@/lib/toast'
 import { cn } from '@/lib/utils'
 
 /**
@@ -47,6 +49,14 @@ export function SessionDrawer({ open, onClose }: { open: boolean; onClose: () =>
   if (!open) return null
 
   const handleCreate = async () => {
+    const current = sessions.find((s) => s.session_id === sessionId)
+    if (isEmptySession(current, Boolean(sessionId && channels.get(sessionId)?.isStreaming))) {
+      showToast('当前会话还没开始，直接写就好')
+      onClose()
+      void navigate('/')
+      focusComposer()
+      return
+    }
     await createSession()
     onClose()
     void navigate('/')

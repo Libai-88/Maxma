@@ -13,7 +13,7 @@ import { ExtensionsPanel } from '@/components/extensions/ExtensionsPanel'
 import { emptyForm, linesToArray, linesToObj, objToLines, type McpForm } from '@/components/extensions/mcpForm'
 import { Disclosure, PageFrame, PageHeader, PageSection } from '@/components/layout/PageFrame'
 
-/** 扩展管理：MCP 服务器 CRUD 与已加载 Skills。 */
+/** 工具与扩展：MCP 服务器 CRUD、已加载 Skills 与工具清单。 */
 
 const VALID_TABS = ['tools', 'skills', 'mcp', 'extensions'] as const
 type ExtensionTab = (typeof VALID_TABS)[number]
@@ -242,18 +242,18 @@ export default function ExtensionView() {
   return (
     <PageFrame>
       <PageHeader
-        eyebrow="extensions / registry"
-        title="插件与工具"
-        description="管理外部工具连接、MCP 服务与已加载的 Skills。工具按职责分组，先看目录，再逐项展开细节。"
+        eyebrow="tools / skills / mcp"
+        title="工具与扩展"
+        description="Maxma 现在能用的工具、技能、MCP 服务和用户扩展都在这里。不能用的会写明原因，停用与改地址都在原处。"
         actions={<Button variant="ghost" size="sm" onClick={() => void load()} disabled={loading}>{loading ? <RefreshCw className="size-3.5" /> : <RefreshCw className="size-3.5" />} {loading ? '刷新中…' : '刷新'}</Button>}
       />
 
-      <div role="tablist" aria-label="插件类别" className="mb-5 flex flex-wrap gap-1 border-b border-[var(--nd-rule)]">
+      <div role="tablist" aria-label="工具类别" className="mb-5 flex flex-wrap gap-1 border-b border-[var(--nd-rule)]">
         {([
           { id: 'tools', label: '工具' },
           { id: 'skills', label: 'Skills' },
           { id: 'mcp', label: 'MCP 服务' },
-          { id: 'extensions', label: '扩展' },
+          { id: 'extensions', label: '用户扩展' },
         ] as { id: ExtensionTab; label: string }[]).map((t) => (
           <button
             key={t.id}

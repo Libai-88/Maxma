@@ -192,7 +192,7 @@ export default function SettingsView() {
       <PageHeader
         eyebrow="settings"
         title="设置"
-        description="改动即时保存。左侧按议题分组；每一屏只展开一个面板，先看标题与一句说明，再决定要不要往下调。"
+        description="改完就生效，不用重启。按议题找到要调的那一项，每一项下面都写了它影响什么；拿不准就先保持默认。"
         actions={<span className="nd-meta">11 个分区 · 自动保存</span>}
       />
 

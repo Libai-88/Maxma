@@ -22,7 +22,10 @@ import {
 } from 'lucide-react'
 
 import { useCapabilitiesStore } from '@/stores/capabilities'
+import { useChatStore } from '@/stores/chat'
 import { useSessionStore } from '@/stores/session'
+import { focusComposer, isEmptySession } from '@/lib/newSession'
+import { showToast } from '@/lib/toast'
 import { cn } from '@/lib/utils'
 
 interface LauncherCommand {
@@ -42,7 +45,7 @@ const PAGE_COMMANDS: Array<Omit<LauncherCommand, 'run'> & { to: string }> = [
   { id: 'memory', label: '记忆', hint: '人格、项目与会话事实', group: '工作', icon: Brain, to: '/memory', feature: 'memory' },
   { id: 'evolution', label: '偏好', hint: '行为规则与自进化', group: '工作', icon: Compass, to: '/evolution', feature: 'memory' },
   { id: 'metrics', label: '运行指标', hint: '延迟、状态码与错误', group: '工具', icon: BarChart3, to: '/metrics' },
-  { id: 'extensions', label: '扩展', hint: '工具、MCP 与社区技能', group: '工具', icon: Blocks, to: '/extensions' },
+  { id: 'extensions', label: '工具与扩展', hint: '工具、Skills、MCP 与用户扩展', group: '工具', icon: Blocks, to: '/extensions' },
   { id: 'plugins', label: '插件', hint: '安装、启停与卸载', group: '工具', icon: Puzzle, to: '/plugins', feature: 'plugins' },
   { id: 'activity', label: '活动', hint: '实时的事件流', group: '工具', icon: Activity, to: '/activity' },
   { id: 'capabilities', label: '能力清单', hint: '系统规模与工具目录', group: '系统', icon: Layers, to: '/capabilities' },
@@ -84,13 +87,19 @@ export function GlobalCommandPalette({
       group: '快捷操作',
       icon: Plus,
       run: () => {
-        void useSessionStore
-          .getState()
-          .createSession()
-          .then(() => {
-            void navigate('/')
-            window.setTimeout(() => window.dispatchEvent(new CustomEvent('maxma:focus-composer')), 80)
-          })
+        const { sessionId, sessions, createSession } = useSessionStore.getState()
+        const current = sessions.find((s) => s.session_id === sessionId)
+        const streaming = Boolean(sessionId && useChatStore.getState().channels.get(sessionId)?.isStreaming)
+        if (isEmptySession(current, streaming)) {
+          showToast('当前会话还没开始，直接写就好')
+          void navigate('/')
+          focusComposer()
+          return
+        }
+        void createSession().then(() => {
+          void navigate('/')
+          focusComposer()
+        })
       },
     },
     {

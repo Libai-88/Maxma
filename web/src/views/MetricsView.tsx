@@ -161,7 +161,7 @@ export default function MetricsView() {
       <PageHeader
         eyebrow="metrics"
         title="运行指标"
-        description="先看四个健康信号，再按需展开 HTTP、工具、模型和历史趋势。这里的数字来自后端进程本身，不用估算值补齐缺口。"
+        description="想确认 Maxma 现在健不健康：响应快不快、模型有没有出错、工具卡在哪一步。数字都来自后端实时统计。"
         actions={
           <>
             <span className="nd-meta">

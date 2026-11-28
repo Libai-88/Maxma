@@ -115,7 +115,7 @@ const faqs: Faq[] = [
     segments: [
       { text: '创建一个 ' },
       { text: 'Skill', strong: true },
-      { text: '（Markdown 文档），描述该任务的步骤、规范、格式要求。当你说出相关指令时（如"帮我写周报"），Maxma 会自动加载该 Skill 并让 AI 遵循。前往「扩展管理」页面查看已发现的 Skills。' },
+      { text: '（Markdown 文档），描述该任务的步骤、规范、格式要求。当你说出相关指令时（如"帮我写周报"），Maxma 会自动加载该 Skill 并让 AI 遵循。前往「工具与扩展」页面查看已发现的 Skills。' },
     ],
   },
   {
