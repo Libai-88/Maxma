@@ -200,7 +200,7 @@ function TurnBlock({ turn, isLast, onAction, onCite, onPin }: {
       {turn.userMessage && (
         <div className="flex items-start justify-end gap-2">
           <div className="max-w-[78%] rounded-[8px] border border-[var(--nd-rule)] bg-[var(--nd-paper-raised)] px-4 py-3 text-body leading-relaxed text-foreground">
-            <p className="nd-eyebrow mb-1.5">you</p>
+            <p className="nd-eyebrow mb-1.5">你</p>
             <StickerRichText content={turn.userMessage} markdown={false} />
           </div>
         </div>

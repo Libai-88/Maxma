@@ -28,7 +28,15 @@ export function SessionTabs() {
   const statuses = useChatStore((state) => state.allSessionStatuses)
 
   useEffect(() => {
-    if (sessionId) openTab(sessionId)
+    if (!sessionId) return
+    // 打开第 4 个会话时，最早的那个标签会被悄悄挤掉。不解释一句，人会以为它崩了。
+    const before = useSessionTabs.getState().ids
+    openTab(sessionId)
+    const after = useSessionTabs.getState().ids
+    if (before.length >= MAX_SESSION_TABS && !before.includes(sessionId) && after.includes(sessionId)) {
+      const evicted = before.find((id) => !after.includes(id))
+      if (evicted) showToast(`最多 ${MAX_SESSION_TABS} 个并行会话，已收起「${titleOf(evicted)}」`)
+    }
   }, [openTab, sessionId])
 
   // 与页头、会话抽屉同一口径：没名字的会话显示首条消息，没聊过的显示「新会话」，
