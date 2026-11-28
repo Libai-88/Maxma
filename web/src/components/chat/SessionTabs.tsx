@@ -50,6 +50,11 @@ export function SessionTabs() {
   }
 
   async function add() {
+    // 满了就先说清楚：按钮一直在，点了给一句解释，比让它凭空消失更像"能用"。
+    if (ids.length >= MAX_SESSION_TABS) {
+      showToast(`最多同时开 ${MAX_SESSION_TABS} 个会话，先关一个再开`)
+      return
+    }
     // 当前这块本来就空着，再开一块只多出一个同名的「新会话」标签。
     const current = sessions.find((session) => session.session_id === sessionId)
     if (isEmptySession(current, Boolean(sessionId && statuses[sessionId]?.isStreaming))) {
@@ -80,7 +85,7 @@ export function SessionTabs() {
               role="tab"
               aria-selected={active}
               className="flex min-w-0 max-w-44 items-center gap-1.5 px-2 py-1 text-left"
-              title={id}
+              title={titleOf(id)}
               onClick={() => { if (!active) void switchSession(id) }}
             >
               {status?.isStreaming && <span className="size-1.5 shrink-0 rounded-full bg-primary" aria-label="后台输出中" />}
@@ -96,11 +101,18 @@ export function SessionTabs() {
           </span>
         )
       })}
-      {ids.length < MAX_SESSION_TABS && (
-        <button type="button" className="flex shrink-0 items-center gap-1 border-b-2 border-transparent px-2 py-1 text-caption text-muted-foreground hover:text-foreground" onClick={() => void add()}>
-          <Plus className="size-3.5" />新会话
-        </button>
-      )}
+      <button
+        type="button"
+        aria-disabled={ids.length >= MAX_SESSION_TABS}
+        title={ids.length >= MAX_SESSION_TABS ? `最多 ${MAX_SESSION_TABS} 个并行会话` : '新建会话'}
+        className={cn(
+          'flex shrink-0 items-center gap-1 border-b-2 border-transparent px-2 py-1 text-caption',
+          ids.length >= MAX_SESSION_TABS ? 'cursor-not-allowed text-muted-foreground/60' : 'text-muted-foreground hover:text-foreground',
+        )}
+        onClick={() => void add()}
+      >
+        <Plus className="size-3.5" />新会话
+      </button>
     </div>
   )
 }

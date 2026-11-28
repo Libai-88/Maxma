@@ -178,7 +178,7 @@ export default function PrivacyView() {
       <PageHeader
         eyebrow="privacy / local"
         title="隐私仪表盘"
-        description="查看 Maxma 把数据存在哪里、监控了哪些网络活动，并执行清除 / 加密等数据管理操作。"
+        description="数据存在哪、发出过哪些网络请求、怎么清掉或加密——都在这页。删除不可撤销，动手前先看清范围。"
         actions={<span className="nd-meta">本地优先 · 不上传云端</span>}
       />
 

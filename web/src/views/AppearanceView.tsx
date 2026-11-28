@@ -118,7 +118,7 @@ export default function AppearanceView() {
       <PageHeader
         eyebrow="appearance"
         title="外观"
-        description="墨做骨架，纸做内容，玻璃只留给浮层。正典是暖纸 Flexoki；其余四套是阅读皮肤。预览与选择放在同一屏，改动立即生效并保存在本机。"
+        description="先挑一套配色，再定深色还是浅色。改完当屏就能看到效果，选择会留在本机，下次打开还是它。"
         actions={<span className="nd-meta">{currentFamilyMeta?.name ?? 'Flexoki'} · {modeLabel(currentMode)} · 本机保存</span>}
       />
 

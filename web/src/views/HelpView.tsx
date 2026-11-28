@@ -203,7 +203,7 @@ export default function HelpView() {
       <PageHeader
         eyebrow="help / about"
         title="帮助与关于"
-        description="了解 Maxma 是什么、能做什么、如何开始；常见问题与能力对比按需展开。"
+        description="第一次用、或者想弄清某个功能怎么开，从这里查。常见问题按需展开，不用从头读到尾。"
       />
 
         <PageSection title="Maxma 是什么？">

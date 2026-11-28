@@ -80,7 +80,7 @@ export default function UserView() {
       <PageHeader
         eyebrow="profile / user"
         title="用户"
-        description="USER.md 是 AI 每次对话都会读取的用户档案：越具体，回答越贴近你。留空也可以，AI 会从对话里逐步理解你。"
+        description="AI 每次对话都会先读这份档案：写清你是谁、在意什么，回答就更贴你。不知道写什么可以先留空，它会从聊天里慢慢了解你。"
         actions={
           <>
             {USER_TEMPLATES.map((t) => (

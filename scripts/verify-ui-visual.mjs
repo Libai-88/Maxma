@@ -68,8 +68,37 @@ const after = (document.querySelector('header h1')?.textContent ?? '').trim();
 return { ok: after === '重命名自检', before, after, draft: input.value };
 `;
 
-const updateBaseline = process.argv.includes("--update-baseline");
-const stamp = new Date().toISOString().slice(0, 10);
+/**
+ * 空会话自检：在**已经是空会话**的界面上连点两次「+ 新会话」，标签数量不应增加，
+ * 且要出现「还没开始」的提示。以前这里会并排堆出好几个同名标签；单测只覆盖了纯函数，
+ * 入口是否真的接上了，只有真点一次才知道。
+ */
+const EMPTY_TAB_PROBE = `
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const bar = document.querySelector('[aria-label="并行会话"]');
+if (!bar) return { ok: false, why: 'no-tabbar' };
+const tabsBefore = bar.querySelectorAll('[role="tab"]').length;
+const plus = Array.from(bar.querySelectorAll('button')).find(
+  (b) => b.getAttribute('role') !== 'tab' && (b.textContent ?? '').trim() === '新会话',
+);
+if (!plus) return { ok: false, why: 'no-new-session-button', tabsBefore };
+plus.click();
+await sleep(200);
+plus.click();
+await sleep(900);
+const tabsAfter = bar.querySelectorAll('[role="tab"]').length;
+const toastText = Array.from(document.querySelectorAll('[data-sonner-toast]'))
+  .map((n) => (n.innerText || '').trim())
+  .join(' | ');
+return {
+  ok: tabsBefore === tabsAfter && /还没开始/.test(toastText),
+  tabsBefore,
+  tabsAfter,
+  toastText,
+};
+`;
+
+const updateBaseline = process.argv.includes("--update-baseline");const stamp = new Date().toISOString().slice(0, 10);
 const outDir = updateBaseline
   ? path.join(REPO, "dev_docs", "visual", "baseline")
   : path.join(REPO, "dev_docs", "visual", stamp);
@@ -86,7 +115,7 @@ const outDir = updateBaseline
 const PAGES = process.env.VISUAL_PAGES
   ? JSON.parse(process.env.VISUAL_PAGES)
   : [
-    { name: "chat-empty", path: "/", session: "empty" },
+    { name: "chat-empty", path: "/", session: "empty", probeAfter: EMPTY_TAB_PROBE },
     { name: "chat-session", path: "/", session: true, probeAfter: RENAME_PROBE },
     { name: "metrics", path: "/metrics" },
     { name: "settings", path: "/settings" },
@@ -362,6 +391,12 @@ try {
     }
     if (r.name === "chat-empty" && r.turns !== 0) {
       failures.push(`chat-empty 出现了 ${r.turns} 个轮次（期望 0，空态页拿错会话了）`);
+    }
+    // 空会话连点「+ 新会话」：标签数必须不变，且要给出提示（纯函数单测管不到入口）。
+    if (r.name === "chat-empty" && r.extra && !r.extra.ok) {
+      failures.push(`空会话连点「+ 新会话」没守住：${JSON.stringify(r.extra)}`);
+    } else if (r.name === "chat-empty" && r.extra?.ok) {
+      console.log(`  空会话「+ 新会话」自检：标签 ${r.extra.tabsBefore} → ${r.extra.tabsAfter}，提示「${r.extra.toastText}」`);
     }
     // 标题链路（name → 首条消息 → id）的端到端证据：页头必须等于灌会话时起的名字。
     // 以前这里恒为「会话 <id 前 8 位>」，因为后端没暴露 name、页头也不读它。

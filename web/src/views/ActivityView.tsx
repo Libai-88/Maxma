@@ -100,7 +100,7 @@ export default function ActivityView() {
       <PageHeader
         eyebrow="activity / live"
         title="活动中心"
-        description="实时查看 Maxma 内部发生的事件——AI 对话轮次、工具调用、计划、审批等都会在这里出现。"
+        description="Maxma 每做一步都留了痕：对话轮次、调了哪个工具、计划与审批。想弄清刚才到底发生了什么，就从上往下翻。"
         actions={
           <>
             <span

@@ -227,7 +227,7 @@ export default function MemoryView() {
       <PageHeader
         eyebrow="memory"
         title="记忆"
-        description="你明确要求记住的长期事实：偏好、背景与历史决策。人格 / 项目 / 会话三层分别可见；每条记忆都该像一张可管理的卡片，而不是一行日志。"
+        description="你让它记住的事都在这儿：偏好、背景、做过的决定。人格 / 项目 / 会话三层分开看，每条都能改、能删。"
         actions={
           <>
             <input

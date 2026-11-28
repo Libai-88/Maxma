@@ -114,7 +114,7 @@ export default function CapabilitiesView() {
       <PageHeader
         eyebrow="capabilities"
         title="能力清单"
-        description="先看系统规模，再按类别扫读工具；运行配置与配置来源收在页尾，只有在排查环境或接入问题时才展开。"
+        description="这页回答两件事：Maxma 现在有多少能耐、这些能耐从哪来。工具按职责分类；页尾的运行配置只在排查环境时才需要打开。"
         actions={
           <>
             {data ? <span className="nd-meta">{tools.length} 个工具 · {providers.length} 个提供商 · {mcpServers.length} 个 MCP</span> : null}

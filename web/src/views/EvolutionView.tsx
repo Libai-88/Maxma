@@ -146,7 +146,7 @@ export default function EvolutionView() {
       <PageHeader
         eyebrow="preferences / learned"
         title="行为偏好"
-        description="把你明确说出的长期要求，做成可验证、可暂停、只在命中关键词时注入的规则。普通对话不会被拿来猜性格。"
+        description="把你反复说过的要求固化成规则：什么时候生效、怎么验证、随时可以暂停。普通闲聊不会被拿去猜你的性格。"
         actions={<Button variant="ghost" size="sm" onClick={() => void load()} disabled={loading}>{loading ? '读取中…' : '刷新'}</Button>}
       />
 
