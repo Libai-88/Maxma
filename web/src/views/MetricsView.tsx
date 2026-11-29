@@ -28,7 +28,7 @@ function MetricKpi({ value, label, hint, error }: { value: string | number; labe
 }
 
 function BarChart({ items, maxValue, height = 140 }: { items: BarItem[]; maxValue?: number; height?: number }) {
-  if (items.length === 0) return <div className="py-3 text-center font-mono text-micro text-muted-foreground">无数据</div>
+  if (items.length === 0) return <div className="py-3 text-center font-mono text-micro text-muted-foreground">还没有样本，跑一次对话后这里开始统计</div>
   const maxVal = maxValue !== undefined && maxValue > 0 ? maxValue : Math.max(...items.map((i) => i.value), 1)
   return (
     <div className="flex flex-col gap-1 overflow-y-auto scrollbar-thin" style={{ maxHeight: height }}>
@@ -49,7 +49,7 @@ function BarChart({ items, maxValue, height = 140 }: { items: BarItem[]; maxValu
 }
 
 function SparkBars({ data, height = 60 }: { data: number[]; height?: number }) {
-  if (data.length < 2) return <div className="py-3 text-center font-mono text-micro text-muted-foreground">无足够数据</div>
+  if (data.length < 2) return <div className="py-3 text-center font-mono text-micro text-muted-foreground">还需要一个采样点才能画出走势</div>
   const max = Math.max(...data, 1)
   return (
     <div className="flex items-end gap-px" style={{ height }}>

@@ -271,7 +271,7 @@ export default function CapabilitiesView() {
             <div className="flex flex-col gap-2.5">
               <Disclosure title="运行时设置" summary={`${Object.keys(settings).length} 个配置项`}>
                 {Object.keys(settings).length === 0 ? (
-                  <p className="font-mono text-micro text-muted-foreground">暂无可用的配置项</p>
+                  <p className="text-caption text-muted-foreground">后端没有上报运行时设置项，通常是刚启动还没读到配置。</p>
                 ) : (
                   <div className="grid grid-cols-1 gap-x-8 border-t border-[var(--nd-rule)] sm:grid-cols-2">
                     {Object.entries(settings).map(([key, value]) => (

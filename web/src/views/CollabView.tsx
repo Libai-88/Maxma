@@ -115,7 +115,9 @@ export default function CollabView() {
               <Button variant="ghost" size="xs" disabled={creating} onClick={() => void createShare()}>{creating ? <Spinner className="size-3" /> : <Plus />} 创建分享</Button>
             </div>
             <div className="flex flex-col border-t border-[var(--nd-rule)]">
-              {shares.length === 0 && <p className="border-b border-[var(--nd-rule)] py-6 font-mono text-micro text-muted-foreground">暂无活跃的分享链接</p>}
+              {shares.length === 0 && (
+                <p className="border-b border-[var(--nd-rule)] py-6 text-caption text-muted-foreground">还没有分享链接。点右上角「创建分享」，把这段对话发给别人看。</p>
+              )}
               {shares.map((share) => (
                 <div key={share.id} className="flex items-center gap-3 border-b border-[var(--nd-rule)] py-2.5">
                   <div className="min-w-0 flex-1">
@@ -138,7 +140,9 @@ export default function CollabView() {
               <Button variant="ghost" size="xs" disabled={snapshotting} onClick={() => void createSnapshot()}>{snapshotting ? <Spinner className="size-3" /> : <Plus />} 创建快照</Button>
             </div>
             <div className="flex flex-col border-t border-[var(--nd-rule)]">
-              {snapshots.length === 0 && <p className="border-b border-[var(--nd-rule)] py-6 font-mono text-micro text-muted-foreground">暂无快照</p>}
+              {snapshots.length === 0 && (
+                <p className="border-b border-[var(--nd-rule)] py-6 text-caption text-muted-foreground">还没有快照。快照是这一刻对话的完整留档，改动前先存一份。</p>
+              )}
               {snapshots.map((snap) => (
                 <div key={snap.id} className="flex items-center gap-3 border-b border-[var(--nd-rule)] py-2.5">
                   <div className="min-w-0 flex-1">

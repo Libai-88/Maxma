@@ -274,7 +274,10 @@ export default function PrivacyView() {
             {logLoading ? (
               <p className="privacy-empty">加载中…</p>
             ) : auditLog.length === 0 ? (
-              <p className="privacy-empty">暂无日志</p>
+              // 带筛选时「暂无日志」会被读成「一条都没发生过」，其实只是这一类没有。
+              <p className="privacy-empty">
+                {logFilter ? '这个类型还没有请求记录。换个类型，或把筛选改回「全部类型」再看看。' : '还没有请求记录。发起一次对话后，这里会逐条列出每一次调用。'}
+              </p>
             ) : (
               <div className="privacy-log-list">
                 {auditLog.map((entry, idx) => (

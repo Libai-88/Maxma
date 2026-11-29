@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
 import { confirmAction } from '@/components/common/ConfirmDialog'
+import { EmptyState } from '@/components/common/EmptyState'
 import { api } from '@/api'
 import type { MCPServerConfig, MCPServerCreateBody, MCPTransport, DiscoveredServer } from '@/types'
 import { McpMarket } from '@/components/mcp/McpMarket'
@@ -402,12 +403,13 @@ export default function ExtensionView() {
             </div>
           )}
 
-          {/* 工具 tab 空态 */}
+          {/* 工具 tab 空态：整块空态走 canonical EmptyState，眉标仍沿用本页的 tools / 00 */}
           {activeTab === 'tools' && builtinTools.length === 0 && customTools.length === 0 && (
-            <div className="border-y border-[var(--nd-rule)] py-10">
-              <span className="nd-eyebrow">tools / 00</span>
-              <div className="nd-title-sm mt-1">暂无可用工具</div>
-            </div>
+            <EmptyState
+              eyebrow="tools / 00"
+              title="还没有可用的工具"
+              hint="内置工具随版本发布；自己写的工具放进扩展目录后，刷新这一页就会出现。"
+            />
           )}
         </>
       )}

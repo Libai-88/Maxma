@@ -108,7 +108,11 @@ export default function RulesView() {
                 </div>
               </div>
             ))}
-            {rules.length === 0 && <p className="border-b border-[var(--nd-rule)] py-8 font-mono text-micro text-muted-foreground">暂无规则</p>}
+            {rules.length === 0 && (
+              <p className="border-b border-[var(--nd-rule)] py-8 text-caption text-muted-foreground">
+                还没有规则。把反复交代的要求写成一条（比如「回答先给结论」），以后就不必每轮再说。
+              </p>
+            )}
           </section>
 
           <section className="mt-5 border-t border-[var(--nd-rule-strong)] pt-3">

@@ -7,8 +7,10 @@ import { cn } from '@/lib/utils'
  *
  * 这不是装饰：空态最容易让人以为程序出错，所以它必须回答"下一步在哪"。
  */
-export function EmptyState({ icon, title, hint, action, className }: {
+export function EmptyState({ icon, eyebrow = 'empty', title, hint, action, className }: {
   icon?: React.ReactNode
+  /** 眉标沿用所在页面的口径（如 `tools / 00`）；不给就是 `empty`。 */
+  eyebrow?: string
   title: string
   hint?: string
   action?: React.ReactNode
@@ -16,7 +18,7 @@ export function EmptyState({ icon, title, hint, action, className }: {
 }) {
   return (
     <div className={cn('flex flex-col items-start gap-1.5 border-y border-[var(--nd-rule)] px-1 py-8 text-left', className)}>
-      <span className="nd-eyebrow">empty</span>
+      <span className="nd-eyebrow">{eyebrow}</span>
       {icon && (
         <div className="mt-1 text-muted-foreground" aria-hidden="true">
           {icon}
