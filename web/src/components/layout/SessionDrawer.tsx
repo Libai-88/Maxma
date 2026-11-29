@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Plus, Search, Trash2, X, MessageSquare } from 'lucide-react'
 import { useSessionStore } from '@/stores/session'
@@ -6,6 +6,7 @@ import { useChatStore } from '@/stores/chat'
 import { confirmAction } from '@/components/common/ConfirmDialog'
 import { Button } from '@/components/ui/button'
 import { filterSessions, formatSessionWhen, sessionTitle, sessionWhen } from '@/lib/sessionMeta'
+import { clampCursor, moveCursor } from '@/lib/listCursor'
 import { startNewSession } from '@/lib/sessionIntent'
 import { cn } from '@/lib/utils'
 
@@ -24,9 +25,27 @@ export function SessionDrawer({ open, onClose }: { open: boolean; onClose: () =>
   const channels = useChatStore((s) => s.channels)
   const version = useChatStore((s) => s.version)
   const [query, setQuery] = useState('')
+  const [cursor, setCursor] = useState(0)
+  const listRef = useRef<HTMLDivElement>(null)
   void version
 
   const visible = useMemo(() => filterSessions(sessions, query), [sessions, query])
+
+  // 换了搜索词、或刚打开时，游标回到第一行；行数变少时也不能停在不存在的那一行。
+  useEffect(() => {
+    setCursor((current) => clampCursor(current, visible.length))
+  }, [visible.length, open])
+  useEffect(() => {
+    setCursor(0)
+  }, [query])
+
+  // 游标走动时把那一行拉进视口：列表比抽屉高时，↑↓ 才看得见选到哪。
+  useEffect(() => {
+    if (!open) return
+    listRef.current
+      ?.querySelector<HTMLElement>(`[data-session-index="${cursor}"]`)
+      ?.scrollIntoView({ block: 'nearest' })
+  }, [cursor, open])
 
   useEffect(() => {
     if (!open) return
@@ -91,6 +110,23 @@ export function SessionDrawer({ open, onClose }: { open: boolean; onClose: () =>
               className="w-full rounded-sm border-y border-[var(--nd-rule-strong)] bg-[var(--nd-paper)] py-1.5 pr-7 pl-7 text-ui text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-brand"
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={(e) => {
+                if (e.key === 'ArrowDown') {
+                  e.preventDefault()
+                  setCursor((current) => moveCursor(current, 1, visible.length))
+                  return
+                }
+                if (e.key === 'ArrowUp') {
+                  e.preventDefault()
+                  setCursor((current) => moveCursor(current, -1, visible.length))
+                  return
+                }
+                if (e.key === 'Enter') {
+                  const target = visible[cursor]
+                  if (!target) return
+                  e.preventDefault()
+                  handleSwitch(target.session_id)
+                  return
+                }
                 if (e.key !== 'Escape') return
                 e.stopPropagation()
                 setQuery('')
@@ -107,11 +143,19 @@ export function SessionDrawer({ open, onClose }: { open: boolean; onClose: () =>
               </button>
             )}
           </label>
+          {/* 搜索时把「命中几条 / 一共几条」摆出来：只看到三五条命中，人不知道是筛出来了还是丢了几条。 */}
+          {query.trim() && (
+            <div className="mt-1 px-0.5 font-mono text-micro text-muted-foreground tabular-nums">
+              匹配 {visible.length} / 共 {sessions.length}
+            </div>
+          )}
         </div>
       )}
 
-      <div className="flex flex-1 flex-col overflow-y-auto scrollbar-thin">
-        {sessions.length === 0 && <p className="px-3 py-6 font-mono text-micro text-muted-foreground">暂无会话</p>}
+      <div ref={listRef} className="flex flex-1 flex-col overflow-y-auto scrollbar-thin">
+        {sessions.length === 0 && (
+          <p className="px-3 py-6 text-caption text-muted-foreground">还没有会话。按 Ctrl N，或点上面的 + 开始第一条。</p>
+        )}
         {sessions.length > 0 && visible.length === 0 && (
           <div className="px-3 py-6 text-ui text-muted-foreground">
             没有匹配「{query.trim()}」的会话
@@ -120,12 +164,21 @@ export function SessionDrawer({ open, onClose }: { open: boolean; onClose: () =>
             </button>
           </div>
         )}
-        {visible.map((s) => {
+        {visible.map((s, index) => {
           const active = s.session_id === sessionId
+          const onCursor = index === cursor
           const status = statusOf(s.session_id)
           const when = formatSessionWhen(sessionWhen(s))
           return (
-            <div key={s.session_id} className={cn('group flex items-center gap-1 border-b border-[var(--nd-rule)] py-1.5 pl-2 pr-1 transition-colors duration-fast ease-standard', active ? 'border-l-2 border-l-brand text-foreground' : 'border-l-2 border-l-transparent hover:bg-[var(--nd-paper-sunken)]')}>
+            <div
+              key={s.session_id}
+              data-session-index={index}
+              className={cn(
+                'group flex items-center gap-1 border-b border-[var(--nd-rule)] py-1.5 pl-2 pr-1 transition-colors duration-fast ease-standard',
+                active ? 'border-l-2 border-l-brand text-foreground' : 'border-l-2 border-l-transparent hover:bg-[var(--nd-paper-sunken)]',
+                onCursor && !active && 'bg-foreground/[0.04]',
+              )}
+            >
               <button className="flex min-w-0 flex-1 items-center gap-2 text-left" onClick={() => handleSwitch(s.session_id)} title={sessionTitle(s)}>
                 <MessageSquare className="size-3.5 shrink-0 text-muted-foreground" />
                 <span className="min-w-0 flex-1 truncate text-ui">{sessionTitle(s)}</span>

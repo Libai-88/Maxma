@@ -35,7 +35,11 @@ export function SessionTabs() {
     const after = useSessionTabs.getState().ids
     if (before.length >= MAX_SESSION_TABS && !before.includes(sessionId) && after.includes(sessionId)) {
       const evicted = before.find((id) => !after.includes(id))
-      if (evicted) showToast(`最多 ${MAX_SESSION_TABS} 个并行会话，已收起「${titleOf(evicted)}」`)
+      if (evicted) {
+        // 会话名现取现用：这个 effect 不跟着 sessions 重跑，闭包里的列表可能已经旧了。
+        const evictedSession = useSessionStore.getState().sessions.find((session) => session.session_id === evicted)
+        showToast(`最多 ${MAX_SESSION_TABS} 个并行会话，已收起「${sessionTitle(evictedSession ?? { session_id: evicted })}」`)
+      }
     }
   }, [openTab, sessionId])
 

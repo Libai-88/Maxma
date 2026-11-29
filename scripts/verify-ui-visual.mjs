@@ -49,23 +49,50 @@ const SEED_NAME = "排版与空态的收口";
  */
 const RENAME_PROBE = `
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+
+// 一、会话抽屉的键盘路径：打开 → 搜一个会话名 → 读「匹配 N / 共 M」 → 回车打开并收起。
+//    只验鼠标点击证明不了「不用鼠标」这条路。
+let drawer = { ok: false, why: 'skipped' };
+const opener = document.querySelector('button[aria-label="会话列表"]');
+if (!opener) drawer = { ok: false, why: 'no-drawer-button' };
+else {
+  opener.click();
+  await sleep(500);
+  const panel = document.querySelector('div[aria-label="会话列表"]');
+  const search = panel?.querySelector('input[aria-label="搜索会话"]');
+  if (!panel || !search) drawer = { ok: false, why: 'drawer-not-open' };
+  else {
+    setter.call(search, ${JSON.stringify(SEED_NAME)});
+    search.dispatchEvent(new Event('input', { bubbles: true }));
+    await sleep(400);
+    const countText = (panel.textContent || '').match(/匹配\\s*(\\d+)\\s*\\/\\s*共\\s*(\\d+)/);
+    const matched = countText ? Number(countText[1]) : -1;
+    const total = countText ? Number(countText[2]) : -1;
+    search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await sleep(900);
+    const stillOpen = !!document.querySelector('div[aria-label="会话列表"]');
+    drawer = { ok: matched === 1 && total >= 2 && !stillOpen, matched, total, stillOpen };
+  }
+}
+
+// 二、重命名：打开「更多会话操作」→ 在「会话名称」里输入新名字 → 点保存 → 读回页头标题。
 const open = document.querySelector('[aria-label="更多会话操作"]');
-if (!open) return { ok: false, why: 'no-more-button' };
+if (!open) return { ok: false, why: 'no-more-button', drawer };
 open.click();
 await sleep(600);
-const input = document.querySelector('#session-name-input');
-if (!input) return { ok: false, why: 'no-name-input' };
+const nameInput = document.querySelector('#session-name-input');
+if (!nameInput) return { ok: false, why: 'no-name-input', drawer };
 const before = (document.querySelector('header h1')?.textContent ?? '').trim();
-const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
-setter.call(input, '重命名自检');
-input.dispatchEvent(new Event('input', { bubbles: true }));
+setter.call(nameInput, '重命名自检');
+nameInput.dispatchEvent(new Event('input', { bubbles: true }));
 await sleep(300);
 const save = Array.from(document.querySelectorAll('[role="menu"] button')).find((b) => (b.textContent ?? '').trim() === '保存');
-if (!save) return { ok: false, why: 'no-save-button', before };
+if (!save) return { ok: false, why: 'no-save-button', before, drawer };
 save.click();
 await sleep(1500);
 const after = (document.querySelector('header h1')?.textContent ?? '').trim();
-return { ok: after === '重命名自检', before, after, draft: input.value };
+return { ok: after === '重命名自检', before, after, draft: nameInput.value, drawer };
 `;
 
 /**
@@ -425,6 +452,11 @@ try {
       failures.push(`空会话「+ 新会话 / Ctrl+N」没守住：${JSON.stringify(r.extra)}`);
     } else if (r.name === "chat-empty" && r.extra?.ok) {
       console.log(`  空会话自检：标签 ${r.extra.tabsBefore} → ${r.extra.tabsAfter}，同名提示 ${r.extra.hintCount} 条`);
+    }
+    // 会话抽屉的键盘路径：搜出 1 条、给出「匹配 N / 共 M」、回车直接打开并收起抽屉。
+    if (r.name === "chat-session" && r.extra?.drawer) {
+      if (!r.extra.drawer.ok) failures.push(`会话抽屉键盘路径没走通：${JSON.stringify(r.extra.drawer)}`);
+      else console.log(`  会话抽屉键盘自检：匹配 ${r.extra.drawer.matched} / 共 ${r.extra.drawer.total}，回车后抽屉${r.extra.drawer.stillOpen ? "仍在" : "已收起"}`);
     }
     // 命令面板「最近使用」：执行过一次后重开，第一组必须是「最近使用」。
     if (r.name === "metrics" && r.extra && !r.extra.ok) {
