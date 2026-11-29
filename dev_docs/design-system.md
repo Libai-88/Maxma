@@ -294,7 +294,19 @@ VISUAL_THEME=flexoki-light bun scripts/verify-ui-visual.mjs # 亮色抽查（完
 在视口内；再滚动聊天区，窗口位移必须 ≤1px；等 1.5 秒仍在。截图存证
 [task-review-floating.png](visual/task-review-floating.png)。
 
-## 十三、新页面自查清单
+## 十三、命令面板：最近使用（2026-11-29）
+
+面板打开的第二次，多半是想把刚才那个动作再来一次，而不是去别的地方。空查询时
+顶部固定一组「最近使用」，记最近三次；一旦开始输入，这组就让位给搜索结果，不抢
+首屏的注意力。
+
+只存命令 id（`maxmahere.command-recents.v1`），不存文案：命令改名或下线后，
+老 id 找不到对应项就自然跳过，面板里不会留下一条点不动的死项。纯函数在
+`web/src/lib/commandRecents.ts`，单测 `web/tests/commandRecents.test.ts`。
+入口是否真接上由 `verify-ui-visual.mjs` 的 `PALETTE_RECENTS_PROBE` 在真实窗口验收：
+打开面板 → 搜「运行指标」→ 回车执行 → 重开面板，首组必须是「最近使用」。
+
+## 十四、新页面自查清单
 
 - [ ] 字号只用六档 token（`text-caption/meta/ui/body/subtitle/display`）
 - [ ] 段落用 `text-body`，表格与行内信息用 `text-meta`，导航与按钮用 `text-ui`

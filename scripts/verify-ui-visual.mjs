@@ -98,6 +98,31 @@ return {
 };
 `;
 
+/**
+ * 命令面板的「最近使用」：打开面板 → 搜「运行指标」→ 回车执行 → 再打开面板，
+ * 第一组必须是「最近使用」，且第一条就是刚执行的命令。纯函数单测管不到
+ * 「执行完有没有记账」和「重开面板有没有读回来」这两步。
+ */
+const PALETTE_RECENTS_PROBE = `
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const openPalette = () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true }));
+openPalette();
+await sleep(700);
+const input = document.querySelector('[aria-label="搜索页面或操作"]');
+if (!input) return { ok: false, why: 'no-palette' };
+const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+setter.call(input, '运行指标');
+input.dispatchEvent(new Event('input', { bubbles: true }));
+await sleep(400);
+input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+await sleep(1500);
+openPalette();
+await sleep(800);
+const groups = Array.from(document.querySelectorAll('#global-command-list [role="group"]')).map((g) => g.getAttribute('aria-label'));
+const first = (document.querySelector('#global-command-list [role="option"]')?.textContent ?? '').trim();
+return { ok: groups[0] === '最近使用' && first.includes('运行指标'), groups, first };
+`;
+
 const updateBaseline = process.argv.includes("--update-baseline");const stamp = new Date().toISOString().slice(0, 10);
 const outDir = updateBaseline
   ? path.join(REPO, "dev_docs", "visual", "baseline")
@@ -117,7 +142,7 @@ const PAGES = process.env.VISUAL_PAGES
   : [
     { name: "chat-empty", path: "/", session: "empty", probeAfter: EMPTY_TAB_PROBE },
     { name: "chat-session", path: "/", session: true, probeAfter: RENAME_PROBE },
-    { name: "metrics", path: "/metrics" },
+    { name: "metrics", path: "/metrics", probeAfter: PALETTE_RECENTS_PROBE },
     { name: "settings", path: "/settings" },
     { name: "extensions", path: "/extensions" },
     { name: "appearance", path: "/appearance" },
@@ -397,6 +422,12 @@ try {
       failures.push(`空会话连点「+ 新会话」没守住：${JSON.stringify(r.extra)}`);
     } else if (r.name === "chat-empty" && r.extra?.ok) {
       console.log(`  空会话「+ 新会话」自检：标签 ${r.extra.tabsBefore} → ${r.extra.tabsAfter}，提示「${r.extra.toastText}」`);
+    }
+    // 命令面板「最近使用」：执行过一次后重开，第一组必须是「最近使用」。
+    if (r.name === "metrics" && r.extra && !r.extra.ok) {
+      failures.push(`命令面板「最近使用」没接上：${JSON.stringify(r.extra)}`);
+    } else if (r.name === "metrics" && r.extra?.ok) {
+      console.log(`  命令面板「最近使用」自检：首组「${r.extra.groups?.[0]}」，首条「${r.extra.first}」`);
     }
     // 标题链路（name → 首条消息 → id）的端到端证据：页头必须等于灌会话时起的名字。
     // 以前这里恒为「会话 <id 前 8 位>」，因为后端没暴露 name、页头也不读它。

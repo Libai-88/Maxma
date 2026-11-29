@@ -24,9 +24,14 @@ import {
 import { useCapabilitiesStore } from '@/stores/capabilities'
 import { useChatStore } from '@/stores/chat'
 import { useSessionStore } from '@/stores/session'
+import { parseRecents, pushRecent, withRecents } from '@/lib/commandRecents'
 import { focusComposer, isEmptySession } from '@/lib/newSession'
+import { safeGetItem, safeSetItem } from '@/lib/storage'
 import { showToast } from '@/lib/toast'
 import { cn } from '@/lib/utils'
+
+/** 最近用过的命令存在本机：面板重新打开时，先给出去过的地方。 */
+const RECENTS_KEY = 'maxmahere.command-recents.v1'
 
 interface LauncherCommand {
   id: string
@@ -76,6 +81,7 @@ export function GlobalCommandPalette({
   const capabilities = useCapabilitiesStore((state) => state.capabilities)
   const [query, setQuery] = useState('')
   const [index, setIndex] = useState(0)
+  const [recents, setRecents] = useState<string[]>(() => parseRecents(safeGetItem(RECENTS_KEY)))
   const inputRef = useRef<HTMLInputElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
 
@@ -132,7 +138,9 @@ export function GlobalCommandPalette({
   const filtered = commands.filter((command) =>
     `${command.label} ${command.hint} ${command.group}`.toLowerCase().includes(normalized),
   )
-  const visibleGroups = Array.from(new Set(filtered.map((command) => command.group)))
+  // 空查询时把最近用过的三次提到最前；一旦开始打字，就让位给搜索结果。
+  const display = normalized ? filtered : withRecents(filtered, recents)
+  const visibleGroups = Array.from(new Set(display.map((command) => command.group)))
 
   useEffect(() => {
     inputRef.current?.focus()
@@ -149,6 +157,9 @@ export function GlobalCommandPalette({
 
   const choose = (command: LauncherCommand | undefined) => {
     if (!command) return
+    const next = pushRecent(recents, command.id)
+    setRecents(next)
+    safeSetItem(RECENTS_KEY, JSON.stringify(next))
     onClose()
     command.run()
   }
@@ -186,13 +197,13 @@ export function GlobalCommandPalette({
                 onClose()
               } else if (event.key === 'ArrowDown') {
                 event.preventDefault()
-                if (filtered.length) setIndex((current) => (current + 1) % filtered.length)
+                if (display.length) setIndex((current) => (current + 1) % display.length)
               } else if (event.key === 'ArrowUp') {
                 event.preventDefault()
-                if (filtered.length) setIndex((current) => (current - 1 + filtered.length) % filtered.length)
+                if (display.length) setIndex((current) => (current - 1 + display.length) % display.length)
               } else if (event.key === 'Enter') {
                 event.preventDefault()
-                choose(filtered[index])
+                choose(display[index])
               }
             }}
             aria-label="搜索页面或操作"
@@ -204,14 +215,14 @@ export function GlobalCommandPalette({
         </div>
 
         <div ref={listRef} id="global-command-list" role="listbox" className="max-h-[min(440px,58vh)] overflow-y-auto scrollbar-thin p-1.5">
-          {filtered.length === 0 ? (
+          {display.length === 0 ? (
             <p className="px-3 py-8 text-center text-meta text-muted-foreground">没有匹配的页面或操作</p>
           ) : (
             visibleGroups.map((group) => (
               <div key={group} role="group" aria-label={group}>
                 <div className="px-2 pb-1 pt-2 font-mono text-micro text-muted-foreground first:pt-1">{group}</div>
-                {filtered.filter((command) => command.group === group).map((command) => {
-                  const commandIndex = filtered.indexOf(command)
+                {display.filter((command) => command.group === group).map((command) => {
+                  const commandIndex = display.indexOf(command)
                   const selected = commandIndex === index
                   const Icon = command.icon
                   return (
