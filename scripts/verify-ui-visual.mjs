@@ -69,9 +69,10 @@ return { ok: after === '重命名自检', before, after, draft: input.value };
 `;
 
 /**
- * 空会话自检：在**已经是空会话**的界面上连点两次「+ 新会话」，标签数量不应增加，
- * 且要出现「还没开始」的提示。以前这里会并排堆出好几个同名标签；单测只覆盖了纯函数，
- * 入口是否真的接上了，只有真点一次才知道。
+ * 空会话自检：在**已经是空会话**的界面上连点「+ 新会话」、再按 Ctrl+N，
+ * 标签数量都不应增加，且提示只应出现一条（同一句话不再叠两条）。
+ * 以前这里会并排堆出好几个同名标签，Ctrl+N 更是完全绕过「空着就复用」；
+ * 单测只覆盖了纯函数，入口是否真的接上、提示会不会重复，只有真按一次才知道。
  */
 const EMPTY_TAB_PROBE = `
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -83,18 +84,20 @@ const plus = Array.from(bar.querySelectorAll('button')).find(
 );
 if (!plus) return { ok: false, why: 'no-new-session-button', tabsBefore };
 plus.click();
-await sleep(200);
+await sleep(250);
+window.dispatchEvent(new KeyboardEvent('keydown', { key: 'n', ctrlKey: true, bubbles: true }));
+await sleep(450);
 plus.click();
 await sleep(900);
 const tabsAfter = bar.querySelectorAll('[role="tab"]').length;
-const toastText = Array.from(document.querySelectorAll('[data-sonner-toast]'))
-  .map((n) => (n.innerText || '').trim())
-  .join(' | ');
+const toasts = Array.from(document.querySelectorAll('[data-sonner-toast]')).map((n) => (n.innerText || '').trim());
+const hintCount = toasts.filter((t) => /还没开始/.test(t)).length;
 return {
-  ok: tabsBefore === tabsAfter && /还没开始/.test(toastText),
+  ok: tabsBefore === tabsAfter && hintCount === 1,
   tabsBefore,
   tabsAfter,
-  toastText,
+  hintCount,
+  toasts,
 };
 `;
 
@@ -417,11 +420,11 @@ try {
     if (r.name === "chat-empty" && r.turns !== 0) {
       failures.push(`chat-empty 出现了 ${r.turns} 个轮次（期望 0，空态页拿错会话了）`);
     }
-    // 空会话连点「+ 新会话」：标签数必须不变，且要给出提示（纯函数单测管不到入口）。
+    // 空会话连点「+ 新会话」+ Ctrl+N：标签数必须不变，提示只该有一条（纯函数单测管不到入口）。
     if (r.name === "chat-empty" && r.extra && !r.extra.ok) {
-      failures.push(`空会话连点「+ 新会话」没守住：${JSON.stringify(r.extra)}`);
+      failures.push(`空会话「+ 新会话 / Ctrl+N」没守住：${JSON.stringify(r.extra)}`);
     } else if (r.name === "chat-empty" && r.extra?.ok) {
-      console.log(`  空会话「+ 新会话」自检：标签 ${r.extra.tabsBefore} → ${r.extra.tabsAfter}，提示「${r.extra.toastText}」`);
+      console.log(`  空会话自检：标签 ${r.extra.tabsBefore} → ${r.extra.tabsAfter}，同名提示 ${r.extra.hintCount} 条`);
     }
     // 命令面板「最近使用」：执行过一次后重开，第一组必须是「最近使用」。
     if (r.name === "metrics" && r.extra && !r.extra.ok) {

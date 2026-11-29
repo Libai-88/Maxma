@@ -22,12 +22,10 @@ import {
 } from 'lucide-react'
 
 import { useCapabilitiesStore } from '@/stores/capabilities'
-import { useChatStore } from '@/stores/chat'
-import { useSessionStore } from '@/stores/session'
 import { parseRecents, pushRecent, withRecents } from '@/lib/commandRecents'
-import { focusComposer, isEmptySession } from '@/lib/newSession'
+import { focusComposer } from '@/lib/newSession'
+import { startNewSession } from '@/lib/sessionIntent'
 import { safeGetItem, safeSetItem } from '@/lib/storage'
-import { showToast } from '@/lib/toast'
 import { cn } from '@/lib/utils'
 
 /** 最近用过的命令存在本机：面板重新打开时，先给出去过的地方。 */
@@ -93,19 +91,8 @@ export function GlobalCommandPalette({
       group: '快捷操作',
       icon: Plus,
       run: () => {
-        const { sessionId, sessions, createSession } = useSessionStore.getState()
-        const current = sessions.find((s) => s.session_id === sessionId)
-        const streaming = Boolean(sessionId && useChatStore.getState().channels.get(sessionId)?.isStreaming)
-        if (isEmptySession(current, streaming)) {
-          showToast('当前会话还没开始，直接写就好')
-          void navigate('/')
-          focusComposer()
-          return
-        }
-        void createSession().then(() => {
-          void navigate('/')
-          focusComposer()
-        })
+        // 空会话复用 / 满额解释都在 sessionIntent 一处，和标签栏、抽屉、Ctrl+N 同步。
+        void startNewSession().then(() => { void navigate('/') })
       },
     },
     {
@@ -116,7 +103,7 @@ export function GlobalCommandPalette({
       icon: SquarePen,
       run: () => {
         void navigate('/')
-        window.setTimeout(() => window.dispatchEvent(new CustomEvent('maxma:focus-composer')), 120)
+        focusComposer()
       },
     },
     {

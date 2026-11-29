@@ -8,6 +8,7 @@ import { MediaViewer } from '@/components/common/MediaViewer'
 import { Sidebar } from '@/components/layout/Sidebar'
 import { SessionDrawer } from '@/components/layout/SessionDrawer'
 import { GlobalCommandPalette } from '@/components/layout/GlobalCommandPalette'
+import { startNewSession } from '@/lib/sessionIntent'
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const [sessionDrawerOpen, setSessionDrawerOpen] = useState(false)
@@ -15,27 +16,39 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const location = useLocation()
   const navigate = useNavigate()
 
-  // Ctrl/Cmd+N 建造的会话需要导航回对话页；useAppInit 派发此事件。
-  useEffect(() => {
-    const onNavigate = (e: Event) => {
-      const path = (e as CustomEvent<string>).detail
-      if (path) void navigate(path)
-    }
-    window.addEventListener('maxma:navigate', onNavigate)
-    return () => window.removeEventListener('maxma:navigate', onNavigate)
-  }, [navigate])
-
-  // Ctrl/Cmd+K 是全局入口：页面很多，但导航不必永远占着侧栏。
+  // 全局键都在这一处：Ctrl+K 开命令面板、Ctrl+N 新会话、Ctrl+L 回到输入框。
+  // 三个都要导航，所以放在 Router 内层，而不是启动编排里。
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (!(e.ctrlKey || e.metaKey) || e.altKey) return
-      if (e.key.toLowerCase() !== 'k') return
-      e.preventDefault()
-      setPaletteOpen((open) => !open)
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.repeat) return
+      const key = e.key.toLowerCase()
+      if (key === 'k') {
+        e.preventDefault()
+        setPaletteOpen((open) => !open)
+      } else if (key === 'n') {
+        // 当前这块本来就空着时不再开新的，与标签栏 / 抽屉 / 命令面板同一口径。
+        e.preventDefault()
+        void startNewSession().then(() => { void navigate('/') })
+      } else if (key === 'l') {
+        e.preventDefault()
+        navigateThenFocus()
+      }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [navigate, location.pathname])
+
+  /** 输入框只在对话页挂载；从别的页按 Ctrl+L 得先把人带到对话页再聚焦。 */
+  function navigateThenFocus() {
+    const focus = () => window.dispatchEvent(new CustomEvent('maxma:focus-composer'))
+    if (location.pathname === '/') {
+      focus()
+      return
+    }
+    void navigate('/')
+    window.setTimeout(focus, 160)
+  }
 
   return (
     <TooltipProvider>

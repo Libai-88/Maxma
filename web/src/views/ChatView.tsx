@@ -125,11 +125,11 @@ export default function ChatView() {
     if (taskBrief?.status === 'ready') setTaskBriefPrompt(taskBrief.executionPrompt ?? '')
   }, [taskBrief])
 
-  // 全局快捷键：Esc 停止生成、Ctrl/Cmd+L 聚焦输入框；Ctrl/Cmd+K 保留给命令面板。
+  // 全局快捷键只剩 Esc 停生成：Ctrl/Cmd+L、Ctrl/Cmd+N、Ctrl/Cmd+K 由 AppShell 统一接管
+  // （它们都要导航，放在 Router 里才不会一开始就派发失效事件）。
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && isStreaming) cancel()
-      else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'l') { e.preventDefault(); window.dispatchEvent(new CustomEvent('maxma:focus-composer')) }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)

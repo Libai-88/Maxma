@@ -12,7 +12,7 @@ import { useChatStore } from '@/stores/chat'
 import { useSessionStore } from '@/stores/session'
 import { MAX_SESSION_TABS, useSessionTabs } from '@/stores/sessionTabs'
 import { sessionTitle } from '@/lib/sessionMeta'
-import { focusComposer, isEmptySession } from '@/lib/newSession'
+import { startNewSession } from '@/lib/sessionIntent'
 import { showToast } from '@/lib/toast'
 import { cn } from '@/lib/utils'
 
@@ -64,14 +64,8 @@ export function SessionTabs() {
       return
     }
     // 当前这块本来就空着，再开一块只多出一个同名的「新会话」标签。
-    const current = sessions.find((session) => session.session_id === sessionId)
-    if (isEmptySession(current, Boolean(sessionId && statuses[sessionId]?.isStreaming))) {
-      showToast('当前会话还没开始，直接写就好')
-      focusComposer()
-      void navigate('/')
-      return
-    }
-    await createSession()
+    // 「空着就复用」只写在一处（sessionIntent），四个入口共用。
+    await startNewSession()
     void navigate('/')
   }
 

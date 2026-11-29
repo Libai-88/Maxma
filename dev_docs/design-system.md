@@ -264,9 +264,9 @@ VISUAL_THEME=flexoki-light bun scripts/verify-ui-visual.mjs # 亮色抽查（完
 
 标签栏这一格也有两条边界：悬停提示改用会话名（不再把裸 id 弹出来）；三个标签
 满时「+ 新会话」不消失，只是变灰，点一下说明「最多同时开 3 个会话，先关一个再开」
-——按钮凭空不见最容易让人以为界面坏了。空会话上连点两次「+」则不应多出标签，
-`scripts/verify-ui-visual.mjs` 的 `EMPTY_TAB_PROBE` 在真实窗口里点两下验收：
-标签数不变 + 出现「当前会话还没开始，直接写就好」。
+——按钮凭空不见最容易让人以为界面坏了。空会话上连点「+」、再按 `Ctrl+N`，都不该
+多出标签；`scripts/verify-ui-visual.mjs` 的 `EMPTY_TAB_PROBE` 在真实窗口里走完这
+三步验收：标签数不变 + 提示只出现一条（口径见第十四节）。
 
 ## 十二、收尾浮窗：完成后验收常驻（2026-11-18）
 
@@ -306,7 +306,29 @@ VISUAL_THEME=flexoki-light bun scripts/verify-ui-visual.mjs # 亮色抽查（完
 入口是否真接上由 `verify-ui-visual.mjs` 的 `PALETTE_RECENTS_PROBE` 在真实窗口验收：
 打开面板 → 搜「运行指标」→ 回车执行 → 重开面板，首组必须是「最近使用」。
 
-## 十四、新页面自查清单
+## 十四、全局键的归属，与「同一个动作不产生两份结果」（2026-11-29）
+
+三个全局键现在都归 `AppShell` 管：`Ctrl/Cmd+K` 开命令面板、`Ctrl/Cmd+N` 新会话、
+`Ctrl/Cmd+L` 回到输入框。原因不复杂——这三个动作都要导航，而 `useNavigate` 只有
+Router 里才有；此前它们散在启动编排 `useAppInit` 里，靠自定义事件通知导航，其中
+`Ctrl+L` 派发的还是 `maxma:focus-input`（真正的监听在 `maxma:focus-composer`），
+在非对话页按下去等于按了个空气。
+
+同一个教训还落在「新会话」上：标签栏、会话抽屉、命令面板三个入口都学会了「当前
+这块本来就空着就别再开」，唯独 `Ctrl+N` 还在无条件 `createSession()`，连按两次
+就多出两个同名的「新会话」标签。判断现在只有一份：
+`web/src/lib/sessionIntent.ts` 的 `planNewSession`（纯决策，可单测）与
+`startNewSession`（取 store 现状），四个入口都调它，文案
+`EMPTY_SESSION_HINT` 也只在这里写一次。
+
+提示也不再叠：一份内容连点两次，往往说明「上一次好像没反应」，此时再盖一条相同
+的只会加深这个错觉。全局 toast 用 `maxma:<message>` 作 sonner 的 `id`，同一句话
+第二次到达时替换原条，而不是并排两条。
+
+验收（`EMPTY_TAB_PROBE`，真实窗口）：空会话页连点「+ 新会话」→ 按 `Ctrl+N` →
+再点一次「+」，标签数必须仍是 2 → 2，且「还没开始」的提示**只出现 1 条**。
+
+## 十五、新页面自查清单
 
 - [ ] 字号只用六档 token（`text-caption/meta/ui/body/subtitle/display`）
 - [ ] 段落用 `text-body`，表格与行内信息用 `text-meta`，导航与按钮用 `text-ui`
