@@ -92,7 +92,40 @@ if (!save) return { ok: false, why: 'no-save-button', before, drawer };
 save.click();
 await sleep(1500);
 const after = (document.querySelector('header h1')?.textContent ?? '').trim();
-return { ok: after === '重命名自检', before, after, draft: nameInput.value, drawer };
+
+// 三、输入框的斜杠菜单：以前候选只会跟着鼠标高亮，方向键在输入框里什么都不做。
+//    打一个斜杠 → ↑↓ 应当真的移动选中项 → Esc 收起菜单但保留已经打下的字。
+const ta = document.querySelector('#composer-textarea');
+let composerMenu = { ok: false, why: 'no-textarea' };
+if (ta) {
+  // textarea 的 value setter 在 HTMLTextAreaElement 上，拿 input 那个会报 Illegal invocation。
+  const taSetter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
+  const setV = (v) => { taSetter.call(ta, v); ta.dispatchEvent(new Event('input', { bubbles: true })); };
+  setV('/');
+  await sleep(600);
+  const list = document.getElementById('composer-slash-list');
+  const firstId = ta.getAttribute('aria-activedescendant');
+  const count = list ? list.querySelectorAll('[role="option"]').length : -1;
+  ta.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+  await sleep(150);
+  const oneDown = ta.getAttribute('aria-activedescendant');
+  ta.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+  await sleep(150);
+  const twoDown = ta.getAttribute('aria-activedescendant');
+  const selectedNow = document.getElementById(twoDown ?? '')?.getAttribute('aria-selected');
+  ta.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  await sleep(300);
+  const closed = !document.getElementById('composer-slash-list');
+  const textKept = ta.value;
+  setV('');
+  composerMenu = {
+    ok: count > 2 && firstId === 'composer-slash-0' && oneDown === 'composer-slash-1'
+      && twoDown === 'composer-slash-2' && selectedNow === 'true' && closed && textKept === '/',
+    count, firstId, oneDown, twoDown, selectedNow, closed, textKept,
+  };
+}
+
+return { ok: after === '重命名自检', before, after, draft: nameInput.value, drawer, composerMenu };
 `;
 
 /**
@@ -527,6 +560,12 @@ try {
     // 重命名入口：截图之后再点一次真实的保存，读回页头。
     if (seedEnabled && r.name === "chat-session" && r.extra?.ok !== true) {
       failures.push(`重命名入口未生效：${JSON.stringify(r.extra)}`);
+    }
+    // 斜杠菜单的键盘路径：↑↓ 必须真的移动选中项，Esc 收起菜单但不吃掉已打的字。
+    if (seedEnabled && r.name === "chat-session" && r.extra?.composerMenu) {
+      const cm = r.extra.composerMenu;
+      if (!cm.ok) failures.push(`输入框斜杠菜单键盘路径没走通：${JSON.stringify(cm)}`);
+      else console.log(`  斜杠菜单键盘自检：${cm.count} 条候选，↑↓ 走到 ${cm.twoDown}，Esc 后菜单已收起、字还在（${JSON.stringify(cm.textKept)}）`);
     }
   }
 

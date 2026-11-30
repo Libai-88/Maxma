@@ -15,6 +15,7 @@ import { useChatStore } from '@/stores/chat'
 import { THINKING_LEVELS, thinkingLevelLabel } from '@/utils/thinkingLevels'
 import { cn } from '@/lib/utils'
 import { focusRing, interactive } from '@/lib/ui'
+import { clampCursor, moveCursor } from '@/lib/listCursor'
 import {
   clearContextSnapshot,
   contextItemsToRefs,
@@ -86,6 +87,7 @@ export function ChatInput(props: ChatInputProps) {
   const [modelName, setModelName] = useState(initialModelName || models[0]?.name || '')
   const [atOpen, setAtOpen] = useState(false)
   const [atFilter, setAtFilter] = useState('')
+  const [atActive, setAtActive] = useState(0)
   const [tools, setTools] = useState<Array<{ name: string; label?: string; description?: string }>>([])
   const toolsRequested = useRef(false)
   const [slashOpen, setSlashOpen] = useState(false)
@@ -229,6 +231,7 @@ export function ChatInput(props: ChatInputProps) {
 
   const openAtMenu = async (filter: string) => {
     setAtOpen(true)
+    setAtActive(0)
     setAtFilter(filter)
     // 只请求一次：逐字输入 @xxx 时不再重复打 /tools
     if (!toolsRequested.current) {
@@ -320,6 +323,50 @@ export function ChatInput(props: ChatInputProps) {
     if (!onSlashCommand) return
     const feedback = await onSlashCommand(name, args)
     if (typeof feedback === 'string' && feedback) setNotice(feedback)
+  }
+
+  // 补全菜单里也可能有候选被过滤掉：行数变少时把游标夹回合法行，别停在不存在的那条上。
+  useEffect(() => { setAtActive((current) => clampCursor(current, atMatches.length)) }, [atMatches.length])
+  useEffect(() => { setSlashActive((current) => clampCursor(current, slashMatches.length)) }, [slashMatches.length])
+
+  /**
+   * `/` 与 `@` 两个菜单的键盘路径（以前只有鼠标：候选在高亮，方向键却什么都不做）。
+   * 返回 true 表示这个键已经被菜单用掉，不再落到「Enter 发送」上。
+   */
+  const handleComposerKey = (event: React.KeyboardEvent<HTMLTextAreaElement>): boolean => {
+    const atMenu = atOpen && atMatches.length > 0
+    const slashMenu = !atMenu && slashOpen && slashMatches.length > 0
+    if (!atMenu && !slashMenu) return false
+
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      const delta = event.key === 'ArrowDown' ? 1 : -1
+      if (atMenu) setAtActive((current) => moveCursor(current, delta, atMatches.length))
+      else setSlashActive((current) => moveCursor(current, delta, slashMatches.length))
+      return true
+    }
+    if (event.key === 'Escape') {
+      if (atMenu) setAtOpen(false)
+      else setSlashOpen(false)
+      return true
+    }
+    if (event.key === 'Tab') {
+      // 菜单开着时 Tab 的默认行为是把焦点挪走，等于把没写完的那半句丢掉；
+      // 这里让它等同于「采用当前候选」。
+      if (atMenu) {
+        const pick = atMatches[atActive]
+        if (pick) insertToolMention(pick.name)
+      } else {
+        const pick = slashMatches[slashActive]
+        if (pick) void runSlash(pick.name, '')
+      }
+      return true
+    }
+    if (event.key === 'Enter' && atMenu) {
+      const pick = atMatches[atActive]
+      if (pick) insertToolMention(pick.name)
+      return true
+    }
+    return false
   }
 
   const addFileRefs = async (kind: 'file' | 'folder') => {
@@ -469,6 +516,13 @@ export function ChatInput(props: ChatInputProps) {
   const modelOptions = useMemo(() => buildModelOptions(models), [models])
   const modelKey = providerId && modelName ? `${providerId}::${modelName}` : (modelOptions[0]?.value ?? '')
 
+  // 同一时刻只认一个补全菜单：`/goal @xxx` 这种输入里两个都想开，
+  // 叠在一起会挡住候选，谁也说不出 Tab 会选哪个。`@` 更具体，优先它。
+  const atMenuOpen = atOpen && atMatches.length > 0
+  const slashMenuOpen = !atMenuOpen && slashOpen && slashMatches.length > 0
+  const activeMenuId = atMenuOpen ? 'composer-at-list' : slashMenuOpen ? 'composer-slash-list' : undefined
+  const activeOptionId = atMenuOpen ? `composer-at-${atActive}` : slashMenuOpen ? `composer-slash-${slashActive}` : undefined
+
   return (
     <div className="shrink-0 px-4 pb-4">
       {notice && (
@@ -527,14 +581,17 @@ export function ChatInput(props: ChatInputProps) {
           </div>
         )}
         {atOpen && atMatches.length > 0 && (
-          <div role="listbox" aria-label="工具提及" className="absolute bottom-full left-0 right-0 z-30 mb-2 max-h-56 overflow-y-auto scrollbar-thin rounded-xl bg-popover p-2">
-            {atMatches.map((t) => (
+          <div role="listbox" id="composer-at-list" aria-label="工具提及" className="absolute bottom-full left-0 right-0 z-30 mb-2 max-h-56 overflow-y-auto scrollbar-thin rounded-xl bg-popover p-2">
+            {atMatches.map((t, i) => (
               <button
                 key={t.name}
                 type="button"
                 role="option"
-                aria-selected={false}
-                className={cn('flex w-full items-baseline gap-2 rounded-lg px-2.5 py-1.5 text-left text-ui', interactive, focusRing, 'hover:bg-accent/50')}
+                id={`composer-at-${i}`}
+                aria-selected={i === atActive}
+                data-active={i === atActive ? 'true' : undefined}
+                className={cn('flex w-full items-baseline gap-2 rounded-lg px-2.5 py-1.5 text-left text-ui', interactive, focusRing, 'hover:bg-accent/50 aria-selected:bg-accent')}
+                onMouseEnter={() => setAtActive(i)}
                 onClick={() => insertToolMention(t.name)}
               >
                 <span className="font-mono text-meta">@{t.name}</span>
@@ -543,13 +600,14 @@ export function ChatInput(props: ChatInputProps) {
             ))}
           </div>
         )}
-        {slashOpen && slashMatches.length > 0 && (
-          <div role="listbox" aria-label="斜杠命令" className="absolute bottom-full left-0 right-0 z-30 mb-2 max-h-64 overflow-y-auto scrollbar-thin rounded-xl bg-popover p-2">
+        {slashMenuOpen && (
+          <div role="listbox" id="composer-slash-list" aria-label="斜杠命令" className="absolute bottom-full left-0 right-0 z-30 mb-2 max-h-64 overflow-y-auto scrollbar-thin rounded-xl bg-popover p-2">
             {slashMatches.map((c, i) => (
               <button
                 key={c.name}
                 type="button"
                 role="option"
+                id={`composer-slash-${i}`}
                 aria-selected={i === slashActive}
                 className={cn('flex w-full items-baseline gap-2 rounded-lg px-2.5 py-1.5 text-left text-ui', interactive, focusRing, 'hover:bg-accent/50 aria-selected:bg-accent')}
                 onMouseEnter={() => setSlashActive(i)}
@@ -562,6 +620,7 @@ export function ChatInput(props: ChatInputProps) {
                 ) : null}
               </button>
             ))}
+            <div className="px-2 pt-1 font-mono text-micro text-muted-foreground">↑↓ 选择 · Tab 采用 · Esc 收起</div>
           </div>
         )}
         <Composer
@@ -582,11 +641,19 @@ export function ChatInput(props: ChatInputProps) {
           }}
           onSubmit={submit}
           onStop={onStop}
+          onKeyDownBeforeSend={handleComposerKey}
           running={isStreaming}
           canSubmit={canSend && connected && text.trim().length > 0}
           placeholder={connected ? '输入消息…（Enter 发送，Shift+Enter 换行）' : '连接已断开…'}
           className="bg-card"
-          textareaProps={{ 'aria-label': '消息输入框', id: 'composer-textarea' }}
+          textareaProps={{
+            'aria-label': '消息输入框',
+            id: 'composer-textarea',
+            role: 'combobox',
+            'aria-expanded': Boolean(activeMenuId),
+            'aria-controls': activeMenuId,
+            'aria-activedescendant': activeOptionId,
+          }}
           leading={
             <>
               <input ref={fileRef} type="file" accept="image/*" multiple className="hidden" onChange={(e) => void onPickFiles(e.target.files)} aria-label="添加附件" />

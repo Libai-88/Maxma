@@ -378,7 +378,32 @@ Router 里才有；此前它们散在启动编排 `useAppInit` 里，靠自定�
 两次都变 → 连按 12 次 Tab，`document.activeElement` 必须仍是面板输入框 → `Esc`，
 面板消失且焦点回到 `main`。
 
-## 十七、新页面自查清单
+## 十七、补全菜单：候选要能用方向键走到（2026-11-30）
+
+输入框上悬着两个菜单：打 `/` 出斜杠命令，打 `@` 出工具提及。它们此前只认鼠标——
+候选的 `onMouseEnter` 会跟着走、`onClick` 会执行，可方向键按下去什么都不发生；
+`Enter` 只会认第一条（`slashMatches[slashActive]` 恒为 0），`@` 菜单更是连「当前选中哪条」
+都没记录，`aria-selected` 写死成 `false`。
+
+现在按键先过菜单：`Composer` 多了 `onKeyDownBeforeSend`，返回 `true` 表示这个键被菜单用掉了，
+不再落到「Enter 发送」上。菜单里的行为：
+
+- `↑` / `↓` 走候选，到头回绕（和会话抽屉同一条 `moveCursor`）；行数变少时用 `clampCursor` 夹回合法行；
+- `Tab` 等于「采用当前候选」——菜单开着时 Tab 的默认行为是把焦点挪走，等于把没写完的半句丢掉；
+- `/` 菜单的 `Enter` 仍按「执行选中的命令」处理；`@` 菜单的 `Enter` 是「插入这个名字」；
+- `Esc` 只收起菜单，不动已经打下的字。
+
+两个菜单都想开时只认一个（`/goal @xxx` 这种输入）：`@` 更具体，优先它，斜杠菜单让位——
+两层浮层叠在同一位置，谁也说不清 Tab 会选到哪一层。
+
+读屏这一侧：`textarea` 挂 `role="combobox"` 与 `aria-expanded` / `aria-controls` /
+`aria-activedescendant`，候选带 `id="composer-slash-<i>"`、`id="composer-at-<i>"`。
+
+验收在 `scripts/verify-ui-visual.mjs` 的 `RENAME_PROBE` 末段（真实窗口）：在对话页打一个 `/`，
+读到 11 条候选 → 按两次 `↓`，`aria-activedescendant` 必须落到 `composer-slash-2` 且该行
+`aria-selected="true"` → `Esc`，菜单消失而输入框里的 `/` 还在。
+
+## 十八、新页面自查清单
 
 - [ ] 字号只用六档 token（`text-caption/meta/ui/body/subtitle/display`）
 - [ ] 段落用 `text-body`，表格与行内信息用 `text-meta`，导航与按钮用 `text-ui`
@@ -391,3 +416,4 @@ Router 里才有；此前它们散在启动编排 `useAppInit` 里，靠自定�
 - [ ] 主题相关一律走 `lib/theme.ts`，密度相关走 `lib/density.ts`，不要自己碰 `localStorage` 或 `document.documentElement`
 - [ ] 纵向节奏用 `.density-row` / `.density-stack` / `.density-page`，不要写死 `py-*`、`gap-*`、`p-6`（否则密度开关对这块无效）
 - [ ] 模态面板：`Esc` 关闭后焦点回到打开它的元素（见第十六节）；`Tab` 不把焦点带出面板；受控选中项挂 `aria-activedescendant`
+- [ ] 输入框上的补全菜单（`/`、`@`）支持 ↑↓ / Tab / Esc，选中行 `aria-selected` 跟随（见第十七节）

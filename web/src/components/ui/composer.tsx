@@ -25,6 +25,10 @@ import {
  *
  * Enter sends, Shift+Enter breaks the line. Backspace at the very start of
  * the text is handed to `onBackspaceAtStart`, for reaching the tag before it.
+ *
+ * A menu hanging above the line (`/` commands, `@` mentions) can claim a key
+ * first through `onKeyDownBeforeSend`: return true and the key is spent there,
+ * so Enter picks a candidate instead of sending half a command.
  */
 function Composer({
   value,
@@ -39,6 +43,7 @@ function Composer({
   above,
   canSubmit,
   onBackspaceAtStart,
+  onKeyDownBeforeSend,
   sendLabel = "Send",
   stopLabel = "Stop",
   className,
@@ -51,7 +56,10 @@ function Composer({
   running?: boolean
   placeholder?: string
   /** Names and describes the input; other HTML attributes belong to the wrapper. */
-  textareaProps?: Pick<React.ComponentProps<"textarea">, "id" | "aria-label" | "aria-labelledby" | "aria-describedby">
+  textareaProps?: Pick<
+    React.ComponentProps<"textarea">,
+    "id" | "role" | "aria-label" | "aria-labelledby" | "aria-describedby" | "aria-expanded" | "aria-controls" | "aria-activedescendant"
+  >
   leading?: React.ReactNode
   tags?: React.ReactNode
   /** Stands above the line of text: pictures going with the message. */
@@ -60,6 +68,8 @@ function Composer({
   canSubmit?: boolean
   /** Return true when the key was used, so it does not also reach the text. */
   onBackspaceAtStart?: () => boolean
+  /** Claims a key before sending: ↑↓ in a menu, Enter to pick a candidate. */
+  onKeyDownBeforeSend?: (event: React.KeyboardEvent<HTMLTextAreaElement>) => boolean
   sendLabel?: string
   stopLabel?: string
 }) {
@@ -130,6 +140,10 @@ function Composer({
               // input method, not to sending. Safari reports that key after
               // composition has ended, with keyCode 229 as the only sign.
               if (event.nativeEvent.isComposing || event.keyCode === 229) return
+              if (onKeyDownBeforeSend?.(event)) {
+                event.preventDefault()
+                return
+              }
               if (
                 event.key === "Backspace" &&
                 event.currentTarget.selectionStart === 0 &&
