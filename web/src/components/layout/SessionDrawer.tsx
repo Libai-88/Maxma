@@ -139,7 +139,11 @@ export function SessionDrawer({ open, onClose }: { open: boolean; onClose: () =>
                 }
                 if (e.key !== 'Escape') return
                 e.stopPropagation()
-                setQuery('')
+                // 两级 Esc：有搜索词时先清词，词已空就直接收起抽屉。
+                // 以前光标在搜索框里时 Esc 只会清词，第二次按下去什么都不发生——
+                // 键盘用户打开抽屉后就再也关不掉它，只能去点右上角的 ×。
+                if (query) setQuery('')
+                else onClose()
               }}
             />
             {query && (

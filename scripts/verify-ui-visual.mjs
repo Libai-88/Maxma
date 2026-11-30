@@ -204,6 +204,113 @@ return {
 `;
 
 /**
+ * 窄窗（960 宽）下的输入区键盘路径。
+ *
+ * 宽屏那趟的 RENAME_PROBE 会改名、会删会话，跑在窄窗上会把后面宽屏那趟的会话毁掉；
+ * 所以窄窗单独一支只读的：抽屉开合、`/` 菜单、`@` 菜单。顺带补上一个一直没验过的
+ * 入口——`@` 菜单的方向键与 Tab 采用（批次二只验了 `/`）。
+ */
+const NARROW_CHAT_PROBE = `
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const setTextarea = (el, value) => {
+  const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
+  setter.call(el, value);
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+};
+const box = document.querySelector('textarea') || document.querySelector('[role="textbox"]');
+if (!box) return { ok: false, why: 'no-composer' };
+
+// 1) 会话抽屉：打开即聚焦搜索框；Esc 是两级——先清搜索词，词空了才收起。
+//    抽屉不是 role=dialog（它是布局里的侧栏面板，div[aria-label="会话列表"]）；
+//    注意侧栏那个「打开抽屉」的按钮用同一个 aria-label，选择器必须带 div/button 前缀。
+const drawerBtn = document.querySelector('button[aria-label="会话列表"]');
+let drawer = { ok: false, why: 'no-drawer-button' };
+if (drawerBtn) {
+  drawerBtn.click();
+  await sleep(600);
+  const panel = document.querySelector('div[aria-label="会话列表"]');
+  const search = panel?.querySelector('input[aria-label="搜索会话"]');
+  const opened = !!panel;
+  const focused = !!search && document.activeElement === search;
+  let firstEsc = { keptOpen: false, cleared: false };
+  let closedByEsc = false;
+  if (search) {
+    const setInput = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+    setInput.call(search, '重命名');
+    search.dispatchEvent(new Event('input', { bubbles: true }));
+    await sleep(300);
+    search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await sleep(400);
+    firstEsc = {
+      keptOpen: !!document.querySelector('div[aria-label="会话列表"]'),
+      cleared: (document.querySelector('input[aria-label="搜索会话"]')?.value ?? 'x') === '',
+    };
+    search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await sleep(500);
+    closedByEsc = !document.querySelector('div[aria-label="会话列表"]');
+  }
+  if (document.querySelector('div[aria-label="会话列表"]')) {
+    document.querySelector('button[aria-label="关闭会话列表"]')?.click();
+    await sleep(600);
+  }
+  const closed = !document.querySelector('div[aria-label="会话列表"]');
+  drawer = { ok: opened && focused && firstEsc.keptOpen && firstEsc.cleared && closedByEsc, opened, focused, firstEsc, closedByEsc, closed };
+}
+
+// 2) 斜杠菜单：↑↓ 移动选中项，Esc 收起但字还在
+box.focus();
+setTextarea(box, '/');
+await sleep(450);
+const slashOptions = Array.from(document.querySelectorAll('#composer-slash-list [role="option"]'));
+const slashId = () => box.getAttribute('aria-activedescendant');
+const slash0 = slashId();
+box.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+await sleep(120);
+box.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+await sleep(120);
+const slash2 = slashId();
+const slashSelected = (document.getElementById(slash2 ?? '')?.getAttribute('aria-selected')) === 'true';
+box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+await sleep(300);
+const slash = {
+  ok: slashOptions.length > 2 && slash0 === 'composer-slash-0' && slash2 === 'composer-slash-2' && slashSelected && !document.querySelector('#composer-slash-list') && box.value === '/',
+  count: slashOptions.length,
+  slash0,
+  slash2,
+  slashSelected,
+  text: box.value,
+};
+
+// 3) @ 菜单：↑↓ 走到第二项，Tab 采用（把工具名写进输入框）
+setTextarea(box, '');
+await sleep(150);
+setTextarea(box, '@');
+await sleep(900);
+const atOptions = Array.from(document.querySelectorAll('#composer-at-list [role="option"]'));
+let at = { ok: false, why: 'no-at-menu', count: atOptions.length };
+if (atOptions.length > 1) {
+  const at0 = box.getAttribute('aria-activedescendant');
+  box.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+  await sleep(150);
+  const at1 = box.getAttribute('aria-activedescendant');
+  const label = (document.getElementById(at1 ?? '')?.textContent ?? '').trim();
+  box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }));
+  await sleep(350);
+  at = {
+    // 采用后是「@工具名 + 一个空格」：@ 是提及语法本身，不能被吃掉。
+    ok: at0 === 'composer-at-0' && at1 === 'composer-at-1' && !document.querySelector('#composer-at-list') && box.value.trim().startsWith('@') && box.value.trim().length > 1 && box.value.endsWith(' '),
+    count: atOptions.length,
+    at0,
+    at1,
+    label: label.slice(0, 24),
+    adopted: box.value.trim().slice(0, 24),
+  };
+}
+setTextarea(box, '');
+return { ok: drawer.ok && slash.ok && at.ok, drawer, slash, at };
+`;
+
+/**
  * 空会话自检：在**已经是空会话**的界面上连点「+ 新会话」、再按 Ctrl+N，
  * 标签数量都不应增加，且提示只应出现一条（同一句话不再叠两条）。
  * 以前这里会并排堆出好几个同名标签，Ctrl+N 更是完全绕过「空着就复用」；
@@ -594,7 +701,12 @@ try {
   if (process.env.VISUAL_NARROW !== "0") {
     const narrowW = Number(process.env.VISUAL_NARROW_WIDTH ?? 960);
     const narrowH = Number(process.env.VISUAL_NARROW_HEIGHT ?? 720);
-    const narrowPages = PAGES.map((p) => ({ ...p, name: `${p.name}-narrow`, probeAfter: undefined }));
+    // 探针照跑，但把这支会改名/删会话的换掉——否则宽屏那趟的会话就没了。
+    const narrowPages = PAGES.map((p) => ({
+      ...p,
+      name: `${p.name}-narrow`,
+      probeAfter: p.name === "chat-session" ? NARROW_CHAT_PROBE : p.probeAfter,
+    }));
     const narrow = await launchDriver(narrowPages, narrowW, narrowH);
     console.log(`\n窄窗巡检（${narrowW}×${narrowH}）：`);
     if (!narrow.result) {
@@ -620,6 +732,22 @@ try {
         }
         if (r.name === "chat-empty-narrow" && r.turns !== 0) {
           failures.push(`chat-empty-narrow 出现了 ${r.turns} 个轮次（期望 0）`);
+        }
+        // 窄窗也要能只靠键盘走完：抽屉 / 斜杠菜单 / @ 菜单
+        if (r.name === "chat-session-narrow" && r.extra) {
+          const e = r.extra;
+          if (!e.ok) failures.push(`窄窗输入区键盘路径没走通：${JSON.stringify(e)}`);
+          else console.log(`  窄窗键盘自检：抽屉${e.drawer.ok ? "开合正常、打开即聚焦、Esc 两级" : "异常"}；斜杠 ${e.slash.count} 条候选、↑↓ 到 ${e.slash.slash2}；@ 菜单 ${e.at.count} 条、Tab 采用「${e.at.adopted}」`);
+        }
+        if (r.name === "chat-empty-narrow" && r.extra && !r.extra.ok) {
+          failures.push(`窄窗空会话「+ 新会话 / Ctrl+N」没守住：${JSON.stringify(r.extra)}`);
+        }
+        if (r.name === "metrics-narrow" && r.extra) {
+          if (!r.extra.ok) failures.push(`窄窗命令面板「最近使用」没接上：${JSON.stringify(r.extra)}`);
+          if (r.extra.keyboard && !r.extra.keyboard.ok) failures.push(`窄窗命令面板键盘闭环没走通：${JSON.stringify(r.extra.keyboard)}`);
+        }
+        if (r.name === "extensions-narrow" && r.extra && !r.extra.ok) {
+          failures.push(`窄窗 MCP 表单没接上：${JSON.stringify(r.extra)}`);
         }
       }
       const narrowErrors = (narrow.result.consoleErrors ?? []).filter((m) => !/favicon|Failed to fetch|WebSocket/i.test(m));
