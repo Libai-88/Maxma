@@ -27,9 +27,18 @@ export function SessionDrawer({ open, onClose }: { open: boolean; onClose: () =>
   const [query, setQuery] = useState('')
   const [cursor, setCursor] = useState(0)
   const listRef = useRef<HTMLDivElement>(null)
+  const searchRef = useRef<HTMLInputElement>(null)
   void version
 
   const visible = useMemo(() => filterSessions(sessions, query), [sessions, query])
+
+  // 打开就把光标放进搜索框：↑↓ 选行、回车打开这些键盘路径，此前得先用鼠标点进去
+  // 才能用；对一抽屉会话来说，先点一下等于白给了一套快捷键。
+  useEffect(() => {
+    if (!open) return
+    const timer = window.setTimeout(() => searchRef.current?.focus(), 0)
+    return () => window.clearTimeout(timer)
+  }, [open, sessions.length])
 
   // 换了搜索词、或刚打开时，游标回到第一行；行数变少时也不能停在不存在的那一行。
   useEffect(() => {
@@ -104,6 +113,7 @@ export function SessionDrawer({ open, onClose }: { open: boolean; onClose: () =>
           <label className="relative flex items-center">
             <Search className="pointer-events-none absolute left-2 size-3.5 text-muted-foreground" aria-hidden />
             <input
+              ref={searchRef}
               value={query}
               placeholder="搜索会话…"
               aria-label="搜索会话"

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 
-import { MAX_SESSION_TABS, parseTabIds, pushTabId } from '../src/stores/sessionTabs.ts'
+import { MAX_SESSION_TABS, dropTabIds, parseTabIds, pushTabId } from '../src/stores/sessionTabs.ts'
 
 describe('并行会话 tab', () => {
   test('最近打开的会话排第一，重复打开不新增', () => {
@@ -18,5 +18,13 @@ describe('并行会话 tab', () => {
     expect(parseTabIds(JSON.stringify(['a', '', 1, 'b']))) .toEqual(['a', 'b'])
     expect(parseTabIds('{broken')).toEqual([])
     expect(parseTabIds(null)).toEqual([])
+  })
+
+  test('会话被删后对应标签一起收掉，顺序与其他标签不变', () => {
+    expect(dropTabIds(['a', 'b', 'c'], ['b'])).toEqual(['a', 'c'])
+    expect(dropTabIds(['a', 'b'], ['a', 'b'])).toEqual([])
+    // 删的 id 不在标签里时原样返回：不要因为一次无关删除把标签栏洗一遍。
+    expect(dropTabIds(['a', 'b'], ['zzz'])).toEqual(['a', 'b'])
+    expect(dropTabIds([], ['a'])).toEqual([])
   })
 })

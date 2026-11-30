@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { api } from '@/api'
 import { useChatStore } from '@/stores/chat'
+import { useSessionTabs } from '@/stores/sessionTabs'
 import { safeGetItem, safeKeys, safeRemoveItem, safeSetItem } from '@/lib/storage'
 import { createLogger } from '@/utils/logger'
 import type { SessionInfo } from '@/types'
@@ -226,6 +227,8 @@ export const useSessionStore = create<SessionState>()((set, get) => {
     // 修复 DELETE-SESSION-001：先断开被删会话的 WS（终止后台 agent 任务、
     // 防止事件继续到达把已删缓存重新写回），再删缓存。
     invalidateChatSession(id)
+    // 标签栏只认 id：不在这里收掉，删完会留一条点上去只得到空白的死标签。
+    useSessionTabs.getState().closeMany([id])
     if (get().sessionId === id) {
       await refreshSessions().catch((err) => log.warn('refreshSessions after delete failed:', err))
       // 兜底优先选主会话——subagent 会话是只读的，不应被自动切入
@@ -254,6 +257,7 @@ export const useSessionStore = create<SessionState>()((set, get) => {
       // 修复 DELETE-SESSION-001：批量删除同样先断开再删缓存
       invalidateChatSession(id)
     })
+    useSessionTabs.getState().closeMany(ids)
     // 若当前会话被删，切到剩余第一个主会话（subagent 只读，不自动切入）
     if (get().sessionId && ids.includes(get().sessionId)) {
       await refreshSessions().catch((err) => log.warn('refreshSessions after batchDelete failed:', err))
@@ -276,6 +280,8 @@ export const useSessionStore = create<SessionState>()((set, get) => {
       return
     }
     await refreshSessions().catch((err) => log.warn('refreshSessions after clearTemp failed:', err))
+    // 临时会话被清掉了，标签栏里对应的那几条也一样不能留。
+    useSessionTabs.getState().closeMissing(get().sessions.map((s) => s.session_id))
     if (get().sessionId && !get().sessions.some((s) => s.session_id === get().sessionId)) {
       const fallback = get().sessions.find((s) => !s.is_subagent) ?? get().sessions[0]
       if (fallback) {

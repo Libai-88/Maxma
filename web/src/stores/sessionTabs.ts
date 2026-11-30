@@ -27,6 +27,18 @@ export function pushTabId(ids: string[], id: string): string[] {
   return [id, ...ids.filter((item) => item !== id)].slice(0, MAX_SESSION_TABS)
 }
 
+/**
+ * 会话被删掉之后，标签栏里那一条也得跟着消失。
+ *
+ * 删会话走的是 store 里的 deleteSession，标签栏只认 id、不认会话是否存在，
+ * 于是删掉的会话会留一条「点上去打不开」的死标签——切过去只会得到一块空白，
+ * 因为 switchSession 找不到这个 id，什么也恢复不了。
+ */
+export function dropTabIds(ids: string[], gone: Iterable<string>): string[] {
+  const dead = new Set(gone)
+  return ids.filter((id) => !dead.has(id))
+}
+
 function readInitial(): string[] {
   return parseTabIds(safeGetItem(STORAGE_KEY))
 }
@@ -39,6 +51,10 @@ interface SessionTabsState {
   ids: string[]
   open: (id: string) => void
   close: (id: string) => void
+  /** 会话被删（含批量删除）时收掉对应标签。 */
+  closeMany: (ids: Iterable<string>) => void
+  /** 清临时会话后按「还活着的 id」收尾，留下仍在的。 */
+  closeMissing: (liveIds: Iterable<string>) => void
 }
 
 export const useSessionTabs = create<SessionTabsState>()((set, get) => ({
@@ -53,6 +69,19 @@ export const useSessionTabs = create<SessionTabsState>()((set, get) => ({
   },
   close: (id) => {
     const next = get().ids.filter((item) => item !== id)
+    persist(next)
+    set({ ids: next })
+  },
+  closeMany: (ids) => {
+    const next = dropTabIds(get().ids, ids)
+    if (next.length === get().ids.length) return
+    persist(next)
+    set({ ids: next })
+  },
+  closeMissing: (liveIds) => {
+    const live = new Set(liveIds)
+    const next = dropTabIds(get().ids, get().ids.filter((id) => !live.has(id)))
+    if (next.length === get().ids.length) return
     persist(next)
     set({ ids: next })
   },
