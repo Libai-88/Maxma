@@ -61,6 +61,8 @@ else {
   await sleep(500);
   const panel = document.querySelector('div[aria-label="会话列表"]');
   const search = panel?.querySelector('input[aria-label="搜索会话"]');
+  // 打开抽屉就该能直接按 ↑↓：光标要已经在搜索框里，而不是等人先用鼠标点一下。
+  const focusedOnOpen = !!search && document.activeElement === search;
   if (!panel || !search) drawer = { ok: false, why: 'drawer-not-open' };
   else {
     setter.call(search, ${JSON.stringify(SEED_NAME)});
@@ -72,7 +74,7 @@ else {
     search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
     await sleep(900);
     const stillOpen = !!document.querySelector('div[aria-label="会话列表"]');
-    drawer = { ok: matched === 1 && total >= 2 && !stillOpen, matched, total, stillOpen };
+    drawer = { ok: matched === 1 && total >= 2 && !stillOpen && focusedOnOpen, matched, total, stillOpen, focusedOnOpen };
   }
 }
 
@@ -125,7 +127,80 @@ if (ta) {
   };
 }
 
-return { ok: after === '重命名自检', before, after, draft: nameInput.value, drawer, composerMenu };
+// 四、删掉当前会话，标签栏里属于它的那一条也得消失。
+//    以前 deleteSession 只动会话列表，标签栏只认 id，删完那条还挂着；点上去只会得到一块空白。
+//    这里用刚改过名的会话，名字唯一，不会误点到同名的空会话。
+const tabBar = document.querySelector('[aria-label="并行会话"]');
+let deadTab = { ok: false, why: 'no-tabbar' };
+if (tabBar) {
+  const titlesOf = () => Array.from(tabBar.querySelectorAll('[role="tab"]')).map((t) => (t.textContent ?? '').trim());
+  const before = titlesOf();
+  document.querySelector('button[aria-label="会话列表"]')?.click();
+  await sleep(700);
+  const del = document.querySelector('[aria-label="删除会话 重命名自检"]');
+  if (!del) deadTab = { ok: false, why: 'no-delete-button', before };
+  else {
+    del.click();
+    await sleep(700);
+    const confirm = Array.from(document.querySelectorAll('[role="alertdialog"] button')).find(
+      (b) => (b.textContent ?? '').trim() === '删除',
+    );
+    confirm?.click();
+    await sleep(2200);
+    const after = titlesOf();
+    deadTab = { ok: before.includes('重命名自检') && !after.includes('重命名自检') && after.length >= 1, before, after };
+  }
+}
+
+return { ok: after === '重命名自检', before, after, draft: nameInput.value, drawer, composerMenu, deadTab };
+`;
+
+/**
+ * 扩展页的 MCP 表单：表单是从 `ExtensionView.tsx` 搬到 `McpFormPanel.tsx` 的，
+ * 纯搬家最容易出的错是「页面还在、按钮点开是空的」，或者搬完把 stdio / HTTP
+ * 两套字段的条件渲染弄丢一半。所以真点一次：读字段名、切连接方式、再退回去。
+ */
+const EXTENSIONS_FORM_PROBE = `
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const byText = (tag, text) => Array.from(document.querySelectorAll(tag)).find((n) => (n.textContent ?? '').trim() === text);
+const labelTexts = () => Array.from(document.querySelectorAll('label')).map((n) => (n.textContent ?? '').trim());
+const has = (list, needle) => list.some((t) => t.includes(needle));
+// 页面上有「工具 / Skills / MCP 服务 / 用户扩展」四个分栏，表单在「MCP 服务」里。
+const mcpTab = Array.from(document.querySelectorAll('[role="tab"], button')).find((n) => (n.textContent ?? '').trim() === 'MCP 服务');
+if (!mcpTab) return { ok: false, why: 'no-mcp-tab' };
+mcpTab.click();
+await sleep(500);
+const add = Array.from(document.querySelectorAll('button')).find((n) => (n.textContent ?? '').includes('添加 MCP'));
+if (!add) return { ok: false, why: 'no-add-button', buttons: Array.from(document.querySelectorAll('button')).map((n) => (n.textContent ?? '').trim()).slice(0, 30) };
+add.click();
+await sleep(400);
+const labelsStdio = labelTexts();
+const stdio = has(labelsStdio, '服务器 ID') && has(labelsStdio, '连接方式') && has(labelsStdio, '命令') && has(labelsStdio, '参数（每行一个）') && has(labelsStdio, '环境变量（每行 KEY=VALUE）');
+const select = document.querySelector('select');
+const options = select ? select.options.length : 0;
+if (select) {
+  const setSelect = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set;
+  setSelect.call(select, 'streamable_http');
+  select.dispatchEvent(new Event('change', { bubbles: true }));
+  await sleep(300);
+}
+const labelsHttp = labelTexts();
+const http = has(labelsHttp, 'URL') && has(labelsHttp, '超时（毫秒，可选）') && has(labelsHttp, '请求头（每行 KEY=VALUE）') && has(labelsHttp, 'TLS 校验') && !has(labelsHttp, '命令');
+const stdioGone = !has(labelsHttp, '命令');
+const save = byText('button', '创建服务器');
+const back = byText('button', '返回列表');
+if (back) back.click();
+await sleep(400);
+const closed = !has(labelTexts(), '服务器 ID') && !!byText('button', '添加 MCP 服务器');
+return {
+  ok: stdio && options === 2 && http && stdioGone && !!save && closed,
+  stdio,
+  options,
+  http,
+  stdioGone,
+  hasSave: !!save,
+  closed,
+};
 `;
 
 /**
@@ -252,7 +327,7 @@ const PAGES = process.env.VISUAL_PAGES
     { name: "chat-session", path: "/", session: true, probeAfter: RENAME_PROBE },
     { name: "metrics", path: "/metrics", probeAfter: PALETTE_RECENTS_PROBE },
     { name: "settings", path: "/settings" },
-    { name: "extensions", path: "/extensions" },
+    { name: "extensions", path: "/extensions", probeAfter: EXTENSIONS_FORM_PROBE },
     { name: "appearance", path: "/appearance" },
   ];
 
@@ -534,7 +609,7 @@ try {
     // 会话抽屉的键盘路径：搜出 1 条、给出「匹配 N / 共 M」、回车直接打开并收起抽屉。
     if (r.name === "chat-session" && r.extra?.drawer) {
       if (!r.extra.drawer.ok) failures.push(`会话抽屉键盘路径没走通：${JSON.stringify(r.extra.drawer)}`);
-      else console.log(`  会话抽屉键盘自检：匹配 ${r.extra.drawer.matched} / 共 ${r.extra.drawer.total}，回车后抽屉${r.extra.drawer.stillOpen ? "仍在" : "已收起"}`);
+      else console.log(`  会话抽屉键盘自检：打开即聚焦「${r.extra.drawer.focusedOnOpen ? "是" : "否"}」，匹配 ${r.extra.drawer.matched} / 共 ${r.extra.drawer.total}，回车后抽屉${r.extra.drawer.stillOpen ? "仍在" : "已收起"}`);
     }
     // 命令面板「最近使用」：执行过一次后重开，第一组必须是「最近使用」。
     if (r.name === "metrics" && r.extra && !r.extra.ok) {
@@ -566,6 +641,17 @@ try {
       const cm = r.extra.composerMenu;
       if (!cm.ok) failures.push(`输入框斜杠菜单键盘路径没走通：${JSON.stringify(cm)}`);
       else console.log(`  斜杠菜单键盘自检：${cm.count} 条候选，↑↓ 走到 ${cm.twoDown}，Esc 后菜单已收起、字还在（${JSON.stringify(cm.textKept)}）`);
+    }
+    // 删会话后标签栏收尾：删掉的那条不能还挂在标签上（点上去只会是一块空白）。
+    if (seedEnabled && r.name === "chat-session" && r.extra?.deadTab) {
+      const dt = r.extra.deadTab;
+      if (!dt.ok) failures.push(`删除会话后标签栏没收回：${JSON.stringify(dt)}`);
+      else console.log(`  删会话标签自检：删除后标签 ${JSON.stringify(dt.after)}，里面已经没有「重命名自检」`);
+    }
+    // 扩展页表单：拆出去的 McpFormPanel 必须还能打开、两套字段都在、能退回列表。
+    if (r.name === "extensions" && r.extra) {
+      if (!r.extra.ok) failures.push(`MCP 表单没接上：${JSON.stringify(r.extra)}`);
+      else console.log(`  MCP 表单自检：stdio 字段齐（${r.extra.stdio}），连接方式 ${r.extra.options} 项，切 HTTP 后专属字段齐（${r.extra.http}）且 stdio 字段已收（${r.extra.stdioGone}），返回列表已收起（${r.extra.closed}）`);
     }
   }
 

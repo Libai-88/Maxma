@@ -403,7 +403,25 @@ Router 里才有；此前它们散在启动编排 `useAppInit` 里，靠自定�
 读到 11 条候选 → 按两次 `↓`，`aria-activedescendant` 必须落到 `composer-slash-2` 且该行
 `aria-selected="true"` → `Esc`，菜单消失而输入框里的 `/` 还在。
 
-## 十八、新页面自查清单
+## 十八、删掉的会话，不能留下一条点不开的标签（2026-11-30）
+
+标签栏只记 id（`maxmahere.session-tabs.v1`），不记会话还在不在；`deleteSession` 也只动
+会话列表。于是删掉一个会话之后，标签栏里那一条还挂着——点上去 `switchSession` 找不到
+这个 id，什么也恢复不了，人得到的是一块空白，还以为是刚才那个会话坏了。
+
+收尾放在删除动作里，而不是标签栏的渲染里：`stores/session.ts` 在 `deleteSession` /
+`batchDelete` 之后调 `useSessionTabs.closeMany(ids)`，`clearTempSessions` 之后调
+`closeMissing(liveIds)`。判断本身是纯函数 `dropTabIds(ids, gone)`
+（单测 `web/tests/sessionTabs.test.ts`）。不在标签栏里「拿 sessions 列表反推」，
+是因为刚建好的会话在 `refreshSessions` 回来之前还不在列表里，反推会把它误收掉。
+
+同一处还补了抽屉的入口：抽屉一打开就把光标放进搜索框。上一轮加的 ↑↓ 选行、回车打开
+此前要先用鼠标点一下搜索框才生效——对一抽屉会话来说，等于白给了一套快捷键。
+
+验收（`RENAME_PROBE` 末段，真实窗口）：把灌入的会话改名成「重命名自检」→ 打开抽屉点它的
+删除 → 确认 → 标签栏里不能再出现「重命名自检」；抽屉段同时读 `focusedOnOpen`，必须是 `true`。
+
+## 十九、新页面自查清单
 
 - [ ] 字号只用六档 token（`text-caption/meta/ui/body/subtitle/display`）
 - [ ] 段落用 `text-body`，表格与行内信息用 `text-meta`，导航与按钮用 `text-ui`
@@ -417,3 +435,5 @@ Router 里才有；此前它们散在启动编排 `useAppInit` 里，靠自定�
 - [ ] 纵向节奏用 `.density-row` / `.density-stack` / `.density-page`，不要写死 `py-*`、`gap-*`、`p-6`（否则密度开关对这块无效）
 - [ ] 模态面板：`Esc` 关闭后焦点回到打开它的元素（见第十六节）；`Tab` 不把焦点带出面板；受控选中项挂 `aria-activedescendant`
 - [ ] 输入框上的补全菜单（`/`、`@`）支持 ↑↓ / Tab / Esc，选中行 `aria-selected` 跟随（见第十七节）
+- [ ] 删除/清空会话后，标签栏里不留下点不开的 id（`closeMany` / `closeMissing`，见第十八节）
+- [ ] 单文件不越过 800 行；已过线的文件再往里加东西，先拆出去（`node scripts/check-file-size-budget.mjs` 只许收紧，不许用 `--write` 给新越界开绿灯）

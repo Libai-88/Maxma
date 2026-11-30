@@ -155,6 +155,14 @@ describe("LLM usage ledger", () => {
     });
 
     expect(ledger.pruneExpiredLlmUsage(new Date("2026-10-02T00:00:00.000Z"))).toBe(1);
-    expect(ledger.getRecentLlmUsageCalls({ windowSeconds: 90 * 86_400 })).toHaveLength(1);
+    // now 必须钉死：这条用例按「90 天窗口」取近期记录，用真实时钟的话，
+    // 跑到第 90 天前后（2026-11-30 就是）那条 2026-09-01 的记录会重新落进窗口，
+    // 用例随日期变红。窗口是相对 now 算的，就该把 now 一起给出来。
+    expect(
+      ledger.getRecentLlmUsageCalls({
+        now: new Date("2026-10-02T00:00:00.000Z"),
+        windowSeconds: 90 * 86_400,
+      }),
+    ).toHaveLength(1);
   });
 });
