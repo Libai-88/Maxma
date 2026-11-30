@@ -22,6 +22,7 @@ import {
 } from 'lucide-react'
 
 import { useCapabilitiesStore } from '@/stores/capabilities'
+import { moveCursor } from '@/lib/listCursor'
 import { parseRecents, pushRecent, withRecents } from '@/lib/commandRecents'
 import { focusComposer } from '@/lib/newSession'
 import { startNewSession } from '@/lib/sessionIntent'
@@ -82,6 +83,7 @@ export function GlobalCommandPalette({
   const [recents, setRecents] = useState<string[]>(() => parseRecents(safeGetItem(RECENTS_KEY)))
   const inputRef = useRef<HTMLInputElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
+  const restoreFocusRef = useRef<HTMLElement | null>(null)
 
   const commands: LauncherCommand[] = [
     {
@@ -130,7 +132,14 @@ export function GlobalCommandPalette({
   const visibleGroups = Array.from(new Set(display.map((command) => command.group)))
 
   useEffect(() => {
+    // 从哪儿按的 Ctrl+K，关掉就回哪儿。否则 Esc 之后焦点掉到 body，
+    // 键盘用户得从头 Tab 一遍才能接着写。
+    restoreFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
     inputRef.current?.focus()
+    return () => {
+      const previous = restoreFocusRef.current
+      if (previous?.isConnected) previous.focus()
+    }
   }, [])
 
   useEffect(() => {
@@ -188,6 +197,11 @@ export function GlobalCommandPalette({
               } else if (event.key === 'ArrowUp') {
                 event.preventDefault()
                 if (display.length) setIndex((current) => (current - 1 + display.length) % display.length)
+              } else if (event.key === 'Tab') {
+                // 模态面板里的 Tab 不再把人带出面板：它和 ↑↓ 一样在候选之间走。
+                // 以前 Tab 会一路跑到底下的页面，面板还开着、焦点已经跑到后面去了。
+                event.preventDefault()
+                if (display.length) setIndex((current) => moveCursor(current, event.shiftKey ? -1 : 1, display.length))
               } else if (event.key === 'Enter') {
                 event.preventDefault()
                 choose(display[index])
@@ -195,6 +209,7 @@ export function GlobalCommandPalette({
             }}
             aria-label="搜索页面或操作"
             aria-controls="global-command-list"
+            aria-activedescendant={display[index] ? `command-${display[index].id}` : undefined}
             placeholder="搜索页面或操作…"
             className="h-7 min-w-0 flex-1 bg-transparent text-ui outline-none placeholder:text-muted-foreground"
           />
@@ -217,6 +232,7 @@ export function GlobalCommandPalette({
                       key={command.id}
                       type="button"
                       role="option"
+                      id={`command-${command.id}`}
                       aria-selected={selected}
                       data-command-index={commandIndex}
                       onMouseEnter={() => setIndex(commandIndex)}
@@ -240,7 +256,7 @@ export function GlobalCommandPalette({
         </div>
 
         <div className="flex items-center justify-between gap-3 border-t border-[var(--nd-rule)] px-3 py-2 font-mono text-micro text-muted-foreground">
-          <span>↑↓ 选择 · Enter 执行</span>
+          <span>↑↓ 或 Tab 选择 · Enter 执行</span>
           <span>Ctrl K 切换 · Esc 关闭</span>
         </div>
       </div>

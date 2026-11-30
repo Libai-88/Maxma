@@ -355,7 +355,30 @@ Router 里才有；此前它们散在启动编排 `useAppInit` 里，靠自定�
 `tools / 00`）；**列表行内**的空态保持一行句子，别再外套一层卡片——行内空态跟着
 列表的边框走，加卡片只会把一张空表撑成两截。
 
-## 十六、新页面自查清单
+## 十六、模态面板的键盘闭环：焦点从哪来、回哪去（2026-11-30）
+
+命令面板是全键盘入口（`Ctrl+K`），但它自己有两个说不通的地方：
+
+一是**关掉之后光标不知道去哪**。面板由 `AppShell` 条件渲染，关掉即卸载；以前卸载时
+浏览器把焦点丢回 `body`，从输入框按 `Ctrl+K` 进来、按 `Esc` 退出去的人，得从头 Tab
+一遍才能接着写。现在面板挂载时记住 `document.activeElement`，卸载时若它还在文档里
+就还给它（`restoreFocusRef`）。命令真的要跳走页面时，原元素已经卸载，`isConnected`
+为假就安静跳过，不会把焦点塞进一个死的节点。
+
+二是**Tab 会把焦点带出面板**。面板是 `aria-modal` 的对话框，后面还有整页可聚焦元素；
+以前按 Tab，焦点一路跑到背后的页面上，对话框还开着。现在 Tab / Shift+Tab 在候选之间
+走（和 ↑↓ 同一条 `moveCursor`，到头回绕），焦点始终留在输入框里。
+
+读屏也要能知道选中了哪条：候选带 `id="command-<id>"`，输入框挂
+`aria-activedescendant`。这条不是装饰——方向键在输入框里移动的是「虚拟选中」，
+不写这个属性，读屏只会听到「输入框」。
+
+验收在 `scripts/verify-ui-visual.mjs` 的 `PALETTE_RECENTS_PROBE` 里（真实窗口）：
+先记住 `main` 为来源焦点 → 开面板 → ↑ 一下、Tab 一下，`aria-activedescendant` 必须
+两次都变 → 连按 12 次 Tab，`document.activeElement` 必须仍是面板输入框 → `Esc`，
+面板消失且焦点回到 `main`。
+
+## 十七、新页面自查清单
 
 - [ ] 字号只用六档 token（`text-caption/meta/ui/body/subtitle/display`）
 - [ ] 段落用 `text-body`，表格与行内信息用 `text-meta`，导航与按钮用 `text-ui`
@@ -367,3 +390,4 @@ Router 里才有；此前它们散在启动编排 `useAppInit` 里，靠自定�
 - [ ] 可滚动长列表加 `scroll-fade` + `useScrollFade`
 - [ ] 主题相关一律走 `lib/theme.ts`，密度相关走 `lib/density.ts`，不要自己碰 `localStorage` 或 `document.documentElement`
 - [ ] 纵向节奏用 `.density-row` / `.density-stack` / `.density-page`，不要写死 `py-*`、`gap-*`、`p-6`（否则密度开关对这块无效）
+- [ ] 模态面板：`Esc` 关闭后焦点回到打开它的元素（见第十六节）；`Tab` 不把焦点带出面板；受控选中项挂 `aria-activedescendant`

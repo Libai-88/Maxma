@@ -136,6 +136,9 @@ return {
 const PALETTE_RECENTS_PROBE = `
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const openPalette = () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true }));
+// 先把焦点放到一个已知元素上：等一下要验「关掉面板，焦点回得来」。
+const origin = document.querySelector('main');
+origin?.focus();
 openPalette();
 await sleep(700);
 const input = document.querySelector('[aria-label="搜索页面或操作"]');
@@ -150,7 +153,49 @@ openPalette();
 await sleep(800);
 const groups = Array.from(document.querySelectorAll('#global-command-list [role="group"]')).map((g) => g.getAttribute('aria-label'));
 const first = (document.querySelector('#global-command-list [role="option"]')?.textContent ?? '').trim();
-return { ok: groups[0] === '最近使用' && first.includes('运行指标'), groups, first };
+
+// 键盘闭环：读屏要能念出当前选中的是哪条（aria-activedescendant），
+// Tab 不能把焦点漏到面板后面的页面上，Esc 之后光标要回到按 Ctrl+K 之前的位置。
+// 注意：执行一次命令后旧面板已卸载，必须重新取节点——对着脱离文档的 input 派发事件等于没按。
+const kbInput = document.querySelector('[aria-label="搜索页面或操作"]');
+if (!kbInput) return { ok: false, why: 'palette-not-reopened', groups, first };
+const idAt = () => kbInput.getAttribute('aria-activedescendant');
+const focusInside = () => document.activeElement === kbInput;
+const startId = idAt();
+const startFocused = focusInside();
+kbInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+await sleep(150);
+const afterDown = idAt();
+kbInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }));
+await sleep(150);
+const afterTab = idAt();
+let escaped = false;
+for (let i = 0; i < 12; i++) {
+  kbInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }));
+  await sleep(40);
+  if (!focusInside()) { escaped = true; break; }
+}
+const selectedText = (document.getElementById(idAt() ?? '')?.textContent ?? '').trim();
+kbInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+await sleep(400);
+const focusBack = document.activeElement === origin;
+const paletteGone = !document.querySelector('[aria-label="搜索页面或操作"]');
+return {
+  ok: groups[0] === '最近使用' && first.includes('运行指标'),
+  groups,
+  first,
+  keyboard: {
+    ok: startFocused && !!startId && startId !== afterDown && afterDown !== afterTab && !escaped && focusBack && paletteGone,
+    startId,
+    afterDown,
+    afterTab,
+    startFocused,
+    escaped,
+    selectedText,
+    focusBack,
+    paletteGone,
+  },
+};
 `;
 
 const updateBaseline = process.argv.includes("--update-baseline");const stamp = new Date().toISOString().slice(0, 10);
@@ -463,6 +508,12 @@ try {
       failures.push(`命令面板「最近使用」没接上：${JSON.stringify(r.extra)}`);
     } else if (r.name === "metrics" && r.extra?.ok) {
       console.log(`  命令面板「最近使用」自检：首组「${r.extra.groups?.[0]}」，首条「${r.extra.first}」`);
+    }
+    // 命令面板的键盘闭环：选中项有 activedescendant、Tab 不漏焦点、Esc 后焦点回原处。
+    if (r.name === "metrics" && r.extra?.keyboard) {
+      const kb = r.extra.keyboard;
+      if (!kb.ok) failures.push(`命令面板键盘闭环没走通：${JSON.stringify(kb)}`);
+      else console.log(`  命令面板键盘自检：选中「${kb.selectedText}」，Tab 未漏焦点，Esc 后焦点已回到原处`);
     }
     // 标题链路（name → 首条消息 → id）的端到端证据：页头必须等于灌会话时起的名字。
     // 以前这里恒为「会话 <id 前 8 位>」，因为后端没暴露 name、页头也不读它。
