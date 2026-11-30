@@ -106,6 +106,18 @@ VISUAL_THEME=flexoki-light bun scripts/verify-ui-visual.mjs # 亮色抽查（完
 
 像素级 diff 没有做：要自己解 PNG（zlib + filter），维护成本高于收益。改动前后人工对照这两组图即可。
 
+**窄窗巡检（960×720，2026-11-30 起）。** 同一次运行会先跑一趟 960×720，再跑宽屏那趟，
+产物是同名的 `-narrow` 后缀（`dev_docs/visual/<日期>/chat-empty-narrow.png` 等）。
+理由很直白：宽屏六页全绿不代表窄窗不挤，而此前窄窗一次都没看过。这一趟只做结构检查
+（路由、宽高比、亮度、文字量、`overflowX`、两张对话图的轮次数），不跑交互探针。
+
+`overflowX`（`documentElement.scrollWidth - clientWidth`）由驱动回传：整页被撑出横向
+滚动条时，多出来的部分在截图之外，光看图看不出来。
+
+顺序不能反：宽屏那趟的探针会删会话、改标题。起初把窄窗放在宽屏之后，灌入的会话已经
+被删掉，`chat-empty-narrow` 与 `chat-session-narrow` 落成同一张图（字节数完全相同），
+亮度、尺寸、路由全部照样"通过"。现在窄窗先跑，并且对这两页各自断言轮次数（0 / ≥3）。
+
 ## 七、滚动边缘
 
 滚动容器加 `scroll-fade` 类 + `ref={useScrollFade()}`（`web/src/lib/useScrollFade.ts`）。
@@ -437,3 +449,4 @@ Router 里才有；此前它们散在启动编排 `useAppInit` 里，靠自定�
 - [ ] 输入框上的补全菜单（`/`、`@`）支持 ↑↓ / Tab / Esc，选中行 `aria-selected` 跟随（见第十七节）
 - [ ] 删除/清空会话后，标签栏里不留下点不开的 id（`closeMany` / `closeMissing`，见第十八节）
 - [ ] 单文件不越过 800 行；已过线的文件再往里加东西，先拆出去（`node scripts/check-file-size-budget.mjs` 只许收紧，不许用 `--write` 给新越界开绿灯）
+- [ ] 新页面要在 960 宽下也看一眼（`verify-ui-visual.mjs` 的窄窗那趟会存证）；整页不许出现横向滚动条

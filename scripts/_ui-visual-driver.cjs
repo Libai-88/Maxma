@@ -139,6 +139,10 @@ app.whenReady().then(async () => {
               skipped: skipped.length,
               scrollTop: (document.querySelector('.app-scroll') || {}).scrollTop ?? -1,
               scrollHeight: (document.querySelector('.app-scroll') || {}).scrollHeight ?? -1,
+              // 横向溢出：documentElement 的 scrollWidth 比 clientWidth 大多少。
+              // 窄窗口下侧栏 + 表格最容易把页面撑出横向滚动条，而截图本身看不出来
+              // （多出来的部分在画面外）。
+              overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
               // 页头标题：会话名/首条消息的兜底效果在这里落地（以前恒为「会话 <id 前 8 位>」）。
               header: (document.querySelector('header h1')?.textContent ?? '').trim(),
             };
@@ -191,6 +195,7 @@ app.whenReady().then(async () => {
         skipped: probe.skipped,
         scrollTop: probe.scrollTop,
         scrollHeight: probe.scrollHeight,
+        overflowX: probe.overflowX,
         header: probe.header,
         width: size.width,
         height: size.height,

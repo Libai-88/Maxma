@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '@/api'
 import { Button } from '@/components/ui/button'
@@ -50,7 +50,7 @@ export default function ProvidersView() {
 
   // 渠道列表先出来，插件模型和硬件探测在后台补齐。旧实现把三条网络请求串成
   // 一个 loading；只要插件服务慢，整页就只剩一个转圈，用户既看不到渠道也不能操作。
-  const loadAux = async () => {
+  const loadAux = useCallback(async () => {
     const models = await api.listPluginModels('codearts-auth').catch(() => ({ providers: [] }))
     const flat = (('providers' in models ? models.providers : []) as Array<{ id: string; name: string; models: Array<{ id: string; name?: string }> }>)
       .flatMap((p) => (p.models ?? []).map((m) => ({ provider: p.id, name: m.id, displayName: m.name })))
@@ -61,9 +61,9 @@ export default function ProvidersView() {
     ])
     setHardware(probe)
     setRouting(route)
-  }
+  }, [])
 
-  const load = async (withAux = true) => {
+  const load = useCallback(async (withAux = true) => {
     setLoading(true)
     try {
       const res = await api.listProviders()
@@ -72,9 +72,9 @@ export default function ProvidersView() {
     } catch (e) {
       showToast('读取模型渠道失败: ' + (e instanceof Error ? e.message : String(e)), 'error')
     } finally { setLoading(false) }
-  }
+  }, [loadAux])
 
-  useEffect(() => { void load() }, [])
+  useEffect(() => { void load() }, [load])
 
   const refreshHardware = async () => {
     setProbing(true)

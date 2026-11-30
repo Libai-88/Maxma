@@ -326,13 +326,16 @@ export function FilesPane({ sessionId }: WorkbenchPaneProps) {
     void loadPreview(nextTab, true)
   }
 
+  // 订阅键只取「根 + 文件路径」这两样：activeTab 是对象，size/mtime 一变就是新对象，
+  // 直接依赖它会每落盘一次就重连一次 SSE。先提成字符串再进依赖，语义一样且不会空转。
+  const watchRootId = activeRoot?.id ?? ''
+  const watchFilePath = activeTab && activeTab.type === 'file' ? activeTab.path : ''
+
   useEffect(() => {
-    const rootId = activeRoot?.id
-    const tab = activeTab
-    if (!rootId || !tab || tab.type !== 'file') return
+    if (!watchRootId || !watchFilePath) return
     let source: EventSource | null = null
     let disposed = false
-    void api.prepareWorkspaceWatch(rootId, tab.path).then((url) => {
+    void api.prepareWorkspaceWatch(watchRootId, watchFilePath).then((url) => {
       if (disposed) return
       source = new EventSource(url)
       source.addEventListener('file', (event) => {
@@ -347,7 +350,7 @@ export function FilesPane({ sessionId }: WorkbenchPaneProps) {
       disposed = true
       source?.close()
     }
-  }, [activeRoot?.id, activeTab?.path, activeTab?.type])
+  }, [watchRootId, watchFilePath])
 
   function openFile(entry: WorkspaceTreeEntry) {
     if (!activeRoot || entry.type !== 'file') return

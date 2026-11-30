@@ -544,35 +544,93 @@ try {
   const driverPath = path.join(REPO, "scripts", "_ui-visual-driver.cjs");
   if (!fs.existsSync(driverPath)) throw new Error(`缺少截图驱动脚本：${driverPath}`);
 
-  const driverEnv = {
-    ...process.env,
-    DRIVE_BASE: base,
-    DRIVE_OUT: outDir,
-    DRIVE_SESSION_ID: sessionId,
-    DRIVE_EMPTY_SESSION_ID: emptySessionId,
-    DRIVE_PAGES: JSON.stringify(PAGES),
-    DRIVE_THEME: process.env.VISUAL_THEME ?? "",
-    DRIVE_DENSITY: process.env.VISUAL_DENSITY ?? "",
-  };
-  delete driverEnv.ELECTRON_RUN_AS_NODE;
-  delete driverEnv.ELECTRON_NO_ATTACH_CONSOLE;
+  /**
+   * 起一次驱动，跑一趟页面（截图 + 探针都在驱动里完成）。
+   * 抽出成函数是为了能跑第二趟：宽屏绿了不代表 960 宽不挤，两趟共用同一套页面描述。
+   */
+  async function launchDriver(pages, width, height) {
+    const driverEnv = {
+      ...process.env,
+      DRIVE_BASE: base,
+      DRIVE_OUT: outDir,
+      DRIVE_SESSION_ID: sessionId,
+      DRIVE_EMPTY_SESSION_ID: emptySessionId,
+      DRIVE_PAGES: JSON.stringify(pages),
+      DRIVE_WIDTH: String(width),
+      DRIVE_HEIGHT: String(height),
+      DRIVE_THEME: process.env.VISUAL_THEME ?? "",
+      DRIVE_DENSITY: process.env.VISUAL_DENSITY ?? "",
+    };
+    delete driverEnv.ELECTRON_RUN_AS_NODE;
+    delete driverEnv.ELECTRON_NO_ATTACH_CONSOLE;
 
-  const driver = spawn(path.join(REPO, "desktop", "node_modules", "electron", "dist", "electron.exe"), [driverPath], {
-    env: driverEnv,
-    stdio: ["ignore", "pipe", "pipe"],
-  });
+    const driver = spawn(path.join(REPO, "desktop", "node_modules", "electron", "dist", "electron.exe"), [driverPath], {
+      env: driverEnv,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
 
-  let out = "";
-  driver.stdout.on("data", (c) => { out += String(c); });
-  driver.stderr.on("data", (c) => { out += String(c); });
+    let out = "";
+    driver.stdout.on("data", (c) => { out += String(c); });
+    driver.stderr.on("data", (c) => { out += String(c); });
 
-  const code = await new Promise((res) => {
-    const timer = setTimeout(() => { try { driver.kill(); } catch { /* */ } res(-1); }, Number(process.env.UI_TIMEOUT_MS ?? 240_000));
-    driver.on("exit", (c) => { clearTimeout(timer); res(c ?? -1); });
-  });
+    const code = await new Promise((res) => {
+      const timer = setTimeout(() => { try { driver.kill(); } catch { /* */ } res(-1); }, Number(process.env.UI_TIMEOUT_MS ?? 240_000));
+      driver.on("exit", (c) => { clearTimeout(timer); res(c ?? -1); });
+    });
 
-  const line = out.split("\n").find((l) => l.includes("VISUAL_RESULT "));
-  const result = line ? JSON.parse(line.slice(line.indexOf("VISUAL_RESULT ") + "VISUAL_RESULT ".length)) : null;
+    const line = out.split("\n").find((l) => l.includes("VISUAL_RESULT "));
+    const result = line ? JSON.parse(line.slice(line.indexOf("VISUAL_RESULT ") + "VISUAL_RESULT ".length)) : null;
+    return { code, out, result };
+  }
+
+  const mainWidth = Number(process.env.DRIVE_WIDTH ?? 1280);
+  const mainHeight = Number(process.env.DRIVE_HEIGHT ?? 800);
+
+  // 窄窗口巡检（960×720）：宽屏六页全绿，不代表 960 宽也不挤——侧栏、表格、
+  // 页头在窄窗里是否有横向溢出，此前一次都没验过。
+  // 必须跑在宽屏那趟**之前**：宽屏那趟的探针会删会话、改标题，跑在后面时
+  // 灌入的会话已经没了，两张对话图会一模一样（本轮真踩到过，字节数完全相同）。
+  // 这一趟不跑探针（探针要点击、会改状态，宽屏那趟已经验过），只做结构检查。
+  if (process.env.VISUAL_NARROW !== "0") {
+    const narrowW = Number(process.env.VISUAL_NARROW_WIDTH ?? 960);
+    const narrowH = Number(process.env.VISUAL_NARROW_HEIGHT ?? 720);
+    const narrowPages = PAGES.map((p) => ({ ...p, name: `${p.name}-narrow`, probeAfter: undefined }));
+    const narrow = await launchDriver(narrowPages, narrowW, narrowH);
+    console.log(`\n窄窗巡检（${narrowW}×${narrowH}）：`);
+    if (!narrow.result) {
+      failures.push(`窄窗驱动没有返回结果（exit ${narrow.code}）：${narrow.out.slice(-300)}`);
+    } else if (narrow.result.stage !== "done") {
+      failures.push(`窄窗截图失败：${narrow.result.error ?? "unknown"}`);
+    } else {
+      const narrowRatio = narrowW / narrowH;
+      for (const r of narrow.result.results) {
+        const ratio = r.width / r.height;
+        console.log(`  ${r.name.padEnd(21)} ${r.width}x${r.height}  ${(r.bytes / 1024).toFixed(1)}KB  luma ${r.meanLuma}  轮次 ${r.turns ?? "-"}  横向溢出 ${r.overflowX ?? "-"}px  文字 ${String(r.text ?? "").slice(0, 24)}`);
+        if (r.landed !== r.path) failures.push(`${r.name} 没有落到 ${r.path}（实际 ${r.landed}）`);
+        if (Math.abs(ratio / narrowRatio - 1) > 0.03) failures.push(`${r.name} 宽高比异常：${r.width}x${r.height}`);
+        if (r.meanLuma < 4 || r.meanLuma > 250) failures.push(`${r.name} 平均亮度异常：${r.meanLuma}`);
+        if (!r.text || r.text.length < 12) failures.push(`${r.name} 页面上几乎没有文字：${r.text ?? ""}`);
+        if (typeof r.overflowX === "number" && r.overflowX > 1) {
+          failures.push(`${r.name} 在 ${narrowW} 宽下横向溢出 ${r.overflowX}px`);
+        }
+        // 窄窗这两页更要点名验轮次：会话键失效时两张图会一模一样，
+        // 只看亮度和字节数抓不到（本轮就是这么被骗过一次）。
+        if (r.name === "chat-session-narrow" && !(r.turns >= SEED_ROUNDS.length)) {
+          failures.push(`chat-session-narrow 只有 ${r.turns ?? 0} 个轮次（期望 ≥ ${SEED_ROUNDS.length}）`);
+        }
+        if (r.name === "chat-empty-narrow" && r.turns !== 0) {
+          failures.push(`chat-empty-narrow 出现了 ${r.turns} 个轮次（期望 0）`);
+        }
+      }
+      const narrowErrors = (narrow.result.consoleErrors ?? []).filter((m) => !/favicon|Failed to fetch|WebSocket/i.test(m));
+      if (narrowErrors.length) failures.push(`窄窗页面 console error ${narrowErrors.length} 条：${narrowErrors.slice(0, 3).join(" | ")}`);
+      if (narrow.result.results.length !== PAGES.length) {
+        failures.push(`窄窗只截到 ${narrow.result.results.length} / ${PAGES.length} 页`);
+      }
+    }
+  }
+
+  const { code, out, result } = await launchDriver(PAGES, mainWidth, mainHeight);
 
   if (!result) throw new Error(`驱动没有返回结果（exit ${code}）：\n${out.slice(-600)}`);
   if (result.stage !== "done") throw new Error(`截图失败：${result.error ?? "unknown"}`);
@@ -580,8 +638,8 @@ try {
   console.log(`\n截图目录：${path.relative(REPO, outDir)}`);
   // 窗口尺寸是 DIP，截图是物理像素：Windows 150% 缩放时 1280×800 会变成 1920×1203。
   // 所以按「宽高比 + 一页渲染出文字」判定，而不是钉死像素。
-  const viewportW = Number(process.env.DRIVE_WIDTH ?? 1280);
-  const viewportH = Number(process.env.DRIVE_HEIGHT ?? 800);
+  const viewportW = mainWidth;
+  const viewportH = mainHeight;
   const expectedRatio = viewportW / viewportH;
   for (const r of result.results) {
     const ratio = r.width / r.height;
@@ -589,6 +647,9 @@ try {
     if (r.landed !== r.path) failures.push(`${r.name} 没有落到 ${r.path}（实际 ${r.landed}）`);
     if (Math.abs(ratio / expectedRatio - 1) > 0.03) failures.push(`${r.name} 宽高比异常：${r.width}x${r.height}（${viewportW}×${viewportH} 经 DPI 缩放应约为 ${expectedRatio.toFixed(3)}）`);
     if (r.meanLuma < 4 || r.meanLuma > 250) failures.push(`${r.name} 平均亮度异常：${r.meanLuma}（页面可能是空白或全黑）`);
+    if (typeof r.overflowX === "number" && r.overflowX > 1) {
+      failures.push(`${r.name} 横向溢出 ${r.overflowX}px（整页被撑出横向滚动条，多出来的部分在画面外）`);
+    }
     if (!r.text || r.text.length < 12) failures.push(`${r.name} 页面上几乎没有文字：${r.text ?? ""}`);
     // 这两页都挂在 "/"，唯一的区别是有没有会话内容：只靠亮度和文字长度判不出来
     //（这一版真出过两张图字节数完全相同）。所以直接按轮次数断言，堵住"假绿"。
