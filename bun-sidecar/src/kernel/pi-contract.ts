@@ -483,11 +483,6 @@ export const MAXMA_SETTINGS_KEYS: ReadonlyArray<{
   },
 ];
 
-/** 便利索引：点路径 → 是否引擎真实存在。 */
-export const MAXMA_SETTINGS_ENGINE_REAL_PATHS: ReadonlySet<string> = new Set(
-  MAXMA_SETTINGS_KEYS.filter((k) => k.engineReal).map((k) => k.path),
-);
-
 // ─────────────────────────────────────────────────────────────
 // 7. 引擎侧生产者对账（"我方期待但引擎不发"的登记处）
 // ─────────────────────────────────────────────────────────────

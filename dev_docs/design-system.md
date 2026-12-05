@@ -69,6 +69,7 @@ press       // active:translate-y-px duration-fast ease-out-quint
 | `web/scripts/check-spacing.mjs` | 自绘边框/底色容器的内边距下限 | 补 `p-2 / px-2 / py-1.5` |
 | `scripts/check-contrast.mjs` | 12 组主题 token 的 WCAG 比值（fg/bg ≥ 7、muted / 按钮 / 链接 ≥ 4.5） | 改 token，不要靠"看起来还行" |
 | `scripts/check-no-purple.mjs` | 两份主题 CSS 里没有 270°–325° 的紫罗兰色相 | 换成蓝/青/粉，不要用紫灰“显高级” |
+| `scripts/check-chroma.mjs` | 强调色 OKLCH chroma ≤ 0.12（不用 HSL 饱和度——它在浅色上会把柔和的淡樱粉误判成 54%） | 只降 chroma、不动色相与明度；“太鲜艳”是 chroma 问题，不是对比度问题 |
 
 全部挂在 `bash scripts/verify-all-gates.sh` 里。排版守卫是**棘轮**：存量记在
 `web/scripts/type-scale-baseline.json`，只准降不准涨；当前已降到 **0 条**（即硬约束）。

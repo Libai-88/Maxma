@@ -7,21 +7,10 @@
 
 import type { Context } from "hono";
 import { Hono } from "hono";
+import { requestIsLoopback } from "../middleware/loopback";
 
 import { getWorkspaceRoot } from "../services/workspace-store";
 import { GitError, gitCommit, gitCreatePullRequest, gitDiff, gitPush, gitRemoteStatus, gitStage, gitStatus, gitUnstage } from "../services/git-service";
-
-interface BunServerLike {
-  requestIP?: (req: Request) => { address?: string } | null;
-}
-
-const LOOPBACK_ADDRESSES = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1", "localhost"]);
-
-function requestIsLoopback(c: Context): boolean {
-  const server = (c.env as { server?: BunServerLike } | undefined)?.server;
-  const address = server?.requestIP?.(c.req.raw)?.address;
-  return Boolean(address && LOOPBACK_ADDRESSES.has(address));
-}
 
 function rootFor(c: Context, rootId: string) {
   if (!requestIsLoopback(c)) throw new GitError("PATH_INVALID", 403, "Git 接口只允许本机访问");

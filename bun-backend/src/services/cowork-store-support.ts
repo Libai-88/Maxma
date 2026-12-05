@@ -52,6 +52,11 @@ export function nowIso(): string {
   return new Date().toISOString();
 }
 
+/** 字符串入参清洗：非字符串→空串，其余 trim 后截断到 max 字符。 */
+export function trimText(value: unknown, max = 20_000): string {
+  return typeof value === "string" ? value.trim().slice(0, max) : "";
+}
+
 export function asString(value: unknown, fallback = ""): string {
   return typeof value === "string" ? value : fallback;
 }

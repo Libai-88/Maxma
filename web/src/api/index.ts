@@ -145,6 +145,9 @@ export function resetToken(): void {
  *  后端挂起（sidecar 死锁等）时 saving/loading 状态永久卡死无法恢复。 */
 const REQUEST_TIMEOUT_MS = 30000
 
+/** 会话级路由前缀（唯一编码点：会话 id 可能含 `/`、`+`、空格）。 */
+const sessPath = (id: string) => `/sessions/${encodeURIComponent(id)}`
+
 async function request<T>(url: string, options?: RequestInit): Promise<T> {
   // 桌面端始终以运行时 Token 为准，避免构建期 token 过期或串台。
   if (!tokenFetchedAtRuntime) {
@@ -285,7 +288,7 @@ export const api = {
   /** 把历史会话恢复到内核（id 不变，前端 turns 缓存/WS 直接接上）。 */
   resumeSession: (id: string) =>
     request<{ session_id: string, resumed: boolean, active: boolean }>(
-      `/sessions/${encodeURIComponent(id)}/resume`,
+      `${sessPath(id)}/resume`,
       { method: 'POST' },
     ),
 
@@ -303,10 +306,10 @@ export const api = {
       }>
       total?: number
       source?: string
-    }>(`/sessions/${encodeURIComponent(id)}/messages?limit=${limit}`),
+    }>(`${sessPath(id)}/messages?limit=${limit}`),
 
   deleteSession: (id: string) =>
-    request<{ status: string }>(`/sessions/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+    request<{ status: string }>(sessPath(id), { method: 'DELETE' }),
 
   batchDeleteSessions: (sessionIds: string[]) =>
     request<{ deleted: string[], count: number }>(`/sessions/batch-delete`, {
@@ -319,24 +322,24 @@ export const api = {
 
   // UX-CLEAR-001：清空会话消息（后端销毁 sidecar 会话 + 清空持久化历史）
   clearSessionMessages: (id: string) =>
-    request<{ status: string, cleared_turns: number }>(`/sessions/${encodeURIComponent(id)}/messages`, { method: 'DELETE' }),
+    request<{ status: string, cleared_turns: number }>(`${sessPath(id)}/messages`, { method: 'DELETE' }),
 
   // GAP-B3-001：会话闲置回顾（基于当前会话上下文生成简短进展总结）
   recapSession: (id: string) =>
-    request<{ answer: string, status: string }>(`/sessions/${encodeURIComponent(id)}/recap`, { method: 'POST' }),
+    request<{ answer: string, status: string }>(`${sessPath(id)}/recap`, { method: 'POST' }),
 
   // GAP-CMD-001：压缩上下文历史（斜杠命令 /compact）
   compactSession: (id: string, keepLast: number = 20) =>
-    request<{ compressed: boolean, removed_count: number, detail: string }>(`/sessions/${encodeURIComponent(id)}/compact?keep_last=${keepLast}`, { method: 'POST' }),
+    request<{ compressed: boolean, removed_count: number, detail: string }>(`${sessPath(id)}/compact?keep_last=${keepLast}`, { method: 'POST' }),
 
   getSessionPermissionMode: (sessionId: string) =>
     request<SessionPermissionModeResponse>(
-      `/sessions/${encodeURIComponent(sessionId)}/permission-mode`,
+      `${sessPath(sessionId)}/permission-mode`,
     ),
 
   setSessionPermissionMode: (sessionId: string, permissionMode: PermissionMode) =>
     request<SessionPermissionModeResponse>(
-      `/sessions/${encodeURIComponent(sessionId)}/permission-mode`,
+      `${sessPath(sessionId)}/permission-mode`,
       {
         method: 'PUT',
         body: JSON.stringify({ permission_mode: permissionMode }),
@@ -345,7 +348,7 @@ export const api = {
 
   // Server-side feature flag controls availability. No client-side opt-in is needed.
   undoMessages: (sessionId: string, n: number = 1) =>
-    request<{ deleted_count: number }>(`/sessions/${encodeURIComponent(sessionId)}/undo?n=${n}`, { method: 'POST' }),
+    request<{ deleted_count: number }>(`${sessPath(sessionId)}/undo?n=${n}`, { method: 'POST' }),
 
   // ── 会话树（TREE-001..004）──
   /** 整棵会话树（append-only entry 树 + 活动 leaf）。 */
@@ -366,46 +369,46 @@ export const api = {
         isLeaf: boolean
         children: Array<unknown>
       }>
-    }>(`/sessions/${encodeURIComponent(sessionId)}/tree`),
+    }>(`${sessPath(sessionId)}/tree`),
 
   /** 把 leaf 移到某个 entry（不删除任何条目）。 */
   navigateTree: (sessionId: string, targetId: string, summarize = false) =>
     request<{ cancelled: boolean; aborted?: boolean; leaf_id: string | null }>(
-      `/sessions/${encodeURIComponent(sessionId)}/tree/navigate`,
+      `${sessPath(sessionId)}/tree/navigate`,
       { method: 'POST', body: JSON.stringify({ target_id: targetId, summarize }) },
     ),
 
   /** 从某条 entry 分出新会话，返回新 session_id（已 resume 成活会话）。 */
   forkSession: (sessionId: string, entryId: string) =>
     request<{ session_id: string; source_session_id: string; entry_id: string; entry_count: number }>(
-      `/sessions/${encodeURIComponent(sessionId)}/tree/fork`,
+      `${sessPath(sessionId)}/tree/fork`,
       { method: 'POST', body: JSON.stringify({ entry_id: entryId }) },
     ),
 
   /** 会话重命名（空串 = 清除名称）。 */
   setSessionName: (sessionId: string, name: string) =>
     request<{ session_id: string; name: string | null }>(
-      `/sessions/${encodeURIComponent(sessionId)}/name`,
+      `${sessPath(sessionId)}/name`,
       { method: 'PUT', body: JSON.stringify({ name }) },
     ),
 
   /** 取消正在进行的压缩/分支摘要（provider 卡住时用）。 */
   abortCompaction: (sessionId: string, what?: 'branch_summary') =>
     request<{ session_id: string; ok: boolean; aborted: string; compacting: boolean }>(
-      `/sessions/${encodeURIComponent(sessionId)}/compact/abort`,
+      `${sessPath(sessionId)}/compact/abort`,
       { method: 'POST', body: JSON.stringify(what ? { what } : {}) },
     ),
 
   /** 当前模型实际支持的思考档位（pi 按模型裁剪）。 */
   getThinkingLevels: (sessionId: string) =>
     request<{ session_id: string; available: string[]; current: string }>(
-      `/sessions/${encodeURIComponent(sessionId)}/thinking-levels`,
+      `${sessPath(sessionId)}/thinking-levels`,
     ),
 
   /** 重新加载扩展/技能/模板，不重建会话（历史与分支保留）。 */
   reloadSessionResources: (sessionId: string) =>
     request<{ session_id: string; ok: boolean; templates: number; tools: number }>(
-      `/sessions/${encodeURIComponent(sessionId)}/reload`,
+      `${sessPath(sessionId)}/reload`,
       { method: 'POST' },
     ),
 
@@ -415,7 +418,7 @@ export const api = {
    */
   editContext: (sessionId: string, targetId: string, options?: { omit?: boolean; replacement?: string }) =>
     request<{ ok: boolean; edit_id: string; target_id: string; omitted: boolean }>(
-      `/sessions/${encodeURIComponent(sessionId)}/context-edit`,
+      `${sessPath(sessionId)}/context-edit`,
       {
         method: 'POST',
         body: JSON.stringify({
@@ -429,7 +432,7 @@ export const api = {
   /** 导出会话为 JSONL（pi 原始格式，可被 /import 读回）。 */
   exportSessionJsonl: (sessionId: string, outputPath?: string) =>
     request<{ session_id: string; path: string | null }>(
-      `/sessions/${encodeURIComponent(sessionId)}/export/jsonl`,
+      `${sessPath(sessionId)}/export/jsonl`,
       { method: 'POST', body: JSON.stringify(outputPath ? { output_path: outputPath } : {}) },
     ),
 
@@ -443,23 +446,23 @@ export const api = {
       is_streaming: boolean
       is_idle: boolean
       session_name: string | null
-    }>(`/sessions/${encodeURIComponent(sessionId)}/state`),
+    }>(`${sessPath(sessionId)}/state`),
 
   /** pi 发现的提示词模板（文件名即斜杠命令）。 */
   getPromptTemplates: (sessionId: string) =>
     request<{
       session_id: string
       templates: Array<{ name: string; description: string; argument_hint?: string; source: string }>
-    }>(`/sessions/${encodeURIComponent(sessionId)}/prompt-templates`),
+    }>(`${sessPath(sessionId)}/prompt-templates`),
 
   /** 会话统计（覆盖含被压缩历史在内的全部 entry）。 */
   getSessionStats: (sessionId: string) =>
-    request<Record<string, unknown>>(`/sessions/${encodeURIComponent(sessionId)}/stats`),
+    request<Record<string, unknown>>(`${sessPath(sessionId)}/stats`),
 
   /** 导出会话为 HTML。 */
   exportSessionHtml: (sessionId: string, outputPath?: string) =>
     request<{ session_id: string; path: string | null }>(
-      `/sessions/${encodeURIComponent(sessionId)}/export`,
+      `${sessPath(sessionId)}/export`,
       { method: 'POST', body: JSON.stringify(outputPath ? { output_path: outputPath } : {}) },
     ),
 
@@ -498,10 +501,7 @@ export const api = {
   },
 
   setSetting: (path: string, value: unknown) =>
-    request<{ ok: boolean }>('/settings', {
-      method: 'PUT',
-      body: JSON.stringify({ path, value }),
-    }),
+        request<{ ok: boolean }>('/settings', { method: 'PUT', body: JSON.stringify({ path, value }) }),
 
   // ── Panel Configs（TTS / Sub-agents） ──
 
@@ -509,19 +509,13 @@ export const api = {
     request<TtsConfig>('/settings/tts'),
 
   updateTtsConfig: (config: Partial<TtsConfig>) =>
-    request<TtsConfig>('/settings/tts', {
-      method: 'PUT',
-      body: JSON.stringify(config),
-    }),
+        request<TtsConfig>('/settings/tts', { method: 'PUT', body: JSON.stringify(config) }),
 
   getSubAgentConfig: () =>
     request<SubAgentConfig>('/settings/sub-agents'),
 
   updateSubAgentConfig: (config: Partial<SubAgentConfig>) =>
-    request<SubAgentConfig>('/settings/sub-agents', {
-      method: 'PUT',
-      body: JSON.stringify(config),
-    }),
+        request<SubAgentConfig>('/settings/sub-agents', { method: 'PUT', body: JSON.stringify(config) }),
 
   // ── Persona 人设 ──
 
@@ -538,16 +532,10 @@ export const api = {
     request<ListPersonasResponse>('/personas'),
 
   switchPersona: (file: string) =>
-    request<SwitchPersonaResponse>('/personas/active', {
-      method: 'PUT',
-      body: JSON.stringify({ file }),
-    }),
+        request<SwitchPersonaResponse>('/personas/active', { method: 'PUT', body: JSON.stringify({ file }) }),
 
   createPersona: (body: CreatePersonaBody) =>
-    request<CreatePersonaResponse>('/personas', {
-      method: 'POST',
-      body: JSON.stringify(body),
-    }),
+        request<CreatePersonaResponse>('/personas', { method: 'POST', body: JSON.stringify(body) }),
 
   // UX-SOUL-MANAGE-001：人设删除 / 重命名
   deletePersona: (file: string) =>
@@ -584,10 +572,7 @@ export const api = {
     request<ListBlockerResponse>('/maxma-blocker'),
 
   addBlocker: (entry: { path: string; description: string }) =>
-    request<BlockerEntry>('/maxma-blocker', {
-      method: 'POST',
-      body: JSON.stringify(entry),
-    }),
+        request<BlockerEntry>('/maxma-blocker', { method: 'POST', body: JSON.stringify(entry) }),
 
   deleteBlocker: (index: number) =>
     request<{ status: string }>(`/maxma-blocker/${index}`, { method: 'DELETE' }),
@@ -693,9 +678,7 @@ export const api = {
     request<{ status: string; deleted: number }>('/audit-log/clear', { method: 'POST' }),
 
   encryptApiKeys: () =>
-    request<{ status: string; encrypted: number }>('/providers/encrypt-keys', {
-      method: 'POST',
-    }),
+        request<{ status: string; encrypted: number }>('/providers/encrypt-keys', { method: 'POST' }),
 
   // ── 运行时指标 Metrics ──
 
@@ -806,15 +789,10 @@ export const api = {
     request<PluginDetail>(`/plugins/${encodeURIComponent(name)}`),
 
   installPlugin: (body: InstallPluginRequest) =>
-    request<InstallPluginResponse>('/plugins/install', {
-      method: 'POST',
-      body: JSON.stringify(body),
-    }),
+        request<InstallPluginResponse>('/plugins/install', { method: 'POST', body: JSON.stringify(body) }),
 
   uninstallPlugin: (name: string) =>
-    request<{ ok: boolean }>(`/plugins/${encodeURIComponent(name)}`, {
-      method: 'DELETE',
-    }),
+        request<{ ok: boolean }>(`/plugins/${encodeURIComponent(name)}`, { method: 'DELETE' }),
 
   togglePlugin: (name: string, enabled: boolean) =>
     request<{ ok: boolean }>(`/plugins/${encodeURIComponent(name)}/toggle`, {
@@ -845,32 +823,28 @@ export const api = {
   // ── Collaboration 协作 ──
 
   listSessionShares: (sessionId: string) =>
-    request<SessionShare[]>(`/sessions/${encodeURIComponent(sessionId)}/shares`),
+    request<SessionShare[]>(`${sessPath(sessionId)}/shares`),
 
   createSessionShare: (body: CreateShareRequest) =>
-    request<SessionShare>(`/sessions/${encodeURIComponent(body.session_id)}/shares`, {
+    request<SessionShare>(`${sessPath(body.session_id)}/shares`, {
       method: 'POST',
       body: JSON.stringify(body),
     }),
 
   revokeSessionShare: (shareId: string) =>
-    request<{ ok: boolean }>(`/shares/${encodeURIComponent(shareId)}`, {
-      method: 'DELETE',
-    }),
+        request<{ ok: boolean }>(`/shares/${encodeURIComponent(shareId)}`, { method: 'DELETE' }),
 
   listSessionSnapshots: (sessionId: string) =>
-    request<SessionSnapshot[]>(`/sessions/${encodeURIComponent(sessionId)}/snapshots`),
+    request<SessionSnapshot[]>(`${sessPath(sessionId)}/snapshots`),
 
   createSessionSnapshot: (sessionId: string, title: string) =>
-    request<SessionSnapshot>(`/sessions/${encodeURIComponent(sessionId)}/snapshots`, {
+    request<SessionSnapshot>(`${sessPath(sessionId)}/snapshots`, {
       method: 'POST',
       body: JSON.stringify({ title }),
     }),
 
   deleteSessionSnapshot: (snapshotId: string) =>
-    request<{ ok: boolean }>(`/snapshots/${encodeURIComponent(snapshotId)}`, {
-      method: 'DELETE',
-    }),
+        request<{ ok: boolean }>(`/snapshots/${encodeURIComponent(snapshotId)}`, { method: 'DELETE' }),
 
   // ── Rules 质量规则管理 ──
 
@@ -922,9 +896,7 @@ export const api = {
     }),
 
   deleteRule: (ruleId: string) =>
-    request<{ status: string; id: string }>(`/rules/${encodeURIComponent(ruleId)}`, {
-      method: 'DELETE',
-    }),
+        request<{ status: string; id: string }>(`/rules/${encodeURIComponent(ruleId)}`, { method: 'DELETE' }),
 
   toggleRule: (ruleId: string, enabled: boolean) =>
     request<{

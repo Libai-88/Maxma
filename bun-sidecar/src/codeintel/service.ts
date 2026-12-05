@@ -15,7 +15,7 @@ import type { Database } from "bun:sqlite";
 import * as ts from "typescript";
 
 import { codeIndexDbPath, deleteFile, getFileMeta, knownPathsForRoot, openCodeIndexDb, readRootRow, upsertFile, writeRootRow, type IndexRootRow } from "./store";
-import { extractSymbols, isCodeFile, isTypeScriptFile, type CodeSymbol } from "./symbols";
+import { extractSymbols, isTypeScriptFile, type CodeSymbol } from "./symbols";
 
 const IGNORED_DIRS = new Set([
   ".git", ".hg", ".svn", "node_modules", "dist", "build", "out", ".next", ".nuxt", ".svelte-kit",
@@ -478,9 +478,4 @@ export function syntaxDiagnostics(filePath: string): CodeDiagnostic[] {
       code: String(diagnostic.code),
     };
   });
-}
-
-/** 是否是代码文件（工具层用它给“不支持”的明确理由）。 */
-export function supportsSymbols(filePath: string): boolean {
-  return isCodeFile(filePath);
 }

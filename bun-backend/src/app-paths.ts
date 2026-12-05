@@ -51,17 +51,14 @@ export function isPortable(): boolean {
 
 /** 打包资源（只读） */
 export const getWebDistDir = (): string => path.join(bundleDir(), "web", "dist");
-export const getMacrosDir = (): string => path.join(bundleDir(), "macros");
 export const getConfigDir = (): string => path.join(bundleDir(), "config");
 export const getPersonasDir = (): string => path.join(getConfigDir(), "personas");
 
 /** 用户数据（可写） */
 export const getPersonasDataDir = (): string => path.join(dataDir(), "config", "personas");
-export const getMacrosDataDir = (): string => path.join(dataDir(), "macros");
 export const getApiDataDir = (): string => path.join(dataDir(), "api", "data");
 export const getLogsDir = (): string => path.join(dataDir(), "logs");
 export const getUploadsDir = (): string => path.join(dataDir(), "uploads");
-export const getVectorDbDir = (): string => path.join(dataDir(), "vector_db");
 
 /**
  * 用户级 skills 安装根。默认 `os.homedir()/.agents/skills`，可用
@@ -94,12 +91,6 @@ export const getOnboardingStatePath = (): string => path.join(dataDir(), "config
 
 /** 已安装插件的根目录。 */
 export const getPluginsDir = (): string => path.join(dataDir(), "plugins");
-
-/** 单个插件的数据目录（凭据、状态、缓存都落这里，随包走）。 */
-export const getPluginDataDir = (pluginId: string): string => {
-  const safe = String(pluginId).replace(/[^A-Za-z0-9._-]/g, "_");
-  return path.join(getPluginsDir(), safe);
-};
 
 /** 插件注册表（启用状态、安装来源等）。 */
 export const getPluginsRegistryPath = (): string => path.join(getPluginsDir(), "registry.json");

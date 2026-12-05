@@ -16,6 +16,7 @@ import { getConnection } from "../db/core";
 import { CoworkConflictError, CoworkNotFoundError, CoworkValidationError, type CoworkStore } from "./cowork-store";
 import { nextCronRun, parseCron, validateTimezone } from "./cowork-cron";
 import type { CoworkOrchestrator } from "./cowork-orchestrator";
+import { nowIso } from "./cowork-store-support";
 
 const MAX_ACTIVE_SCHEDULES = 20;
 const MISSED_SKIP_MS = 24 * 60 * 60_000;
@@ -47,10 +48,6 @@ export interface CoworkSchedulerDeps {
   ownsDb?: boolean;
   /** 测试可缩短；生产 30 秒。 */
   tickMs?: number;
-}
-
-function nowIso(): string {
-  return new Date().toISOString();
 }
 
 export class CoworkScheduler {

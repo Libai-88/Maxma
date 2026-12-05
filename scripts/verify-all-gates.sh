@@ -120,6 +120,13 @@ np_out=$(node scripts/check-no-purple.mjs 2>&1); np_rc=$?
 say "no purple guard" "$([ "$np_rc" = 0 ] && echo PASS || echo FAIL)  $(echo "$np_out" | grep -E '✓|✗' | tail -1)"
 [ "$np_rc" = 0 ] || FAILS=$((FAILS+1))
 
+# 饱和度守卫：强调色 OKLCH chroma ≤ 0.12。无紫守卫只拦色相、对比度守卫只拦
+# “看不清”，中间那格没人守——S 99% 的荧光橄榄与 S 84% 的霓虹粉能同时过前两道，
+# 却在屏幕上刺眼。这条把“太鲜艳”变成可判定的数。
+ch_out=$(node scripts/check-chroma.mjs 2>&1); ch_rc=$?
+say "chroma guard" "$([ "$ch_rc" = 0 ] && echo PASS || echo FAIL)  $(echo "$ch_out" | grep -E '✓|✗' | tail -1)"
+[ "$ch_rc" = 0 ] || FAILS=$((FAILS+1))
+
 # 判定优先用**退出码**，不是输出字符串匹配。
 # （第一版在这里踩过坑：budget 的 PASS 分支匹配的是"✓ bun-sidecar: 0"，
 #   于是 bun-backend 报 ✗ 时整个脚本仍然打「全部闸门通过」——我今天一路在修的

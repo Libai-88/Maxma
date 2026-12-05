@@ -47,7 +47,7 @@ import { MAXMA_PERMISSION_MODES } from "./pi-contract";
 import { maxmaProjectRoot } from "./project-paths";
 import { findPersistedSession, normalizeSessionId } from "./session-catalog";
 
-/** 与 src/events.ts MAX_TOOL_CALLS_PER_TURN 同值——引擎隔离各自持镜像，切换期单源收敛。 */
+/** 单回合工具调用上限（引擎隔离各自持镜像）。 */
 export const MAX_TOOL_CALLS_PER_TURN = 50;
 
 /** pi 引擎会话记录（与 OMP SessionRecord 平行，不混用）。 */

@@ -4,8 +4,8 @@
  * 只暴露本地调度器的配置面；实际触发由 CoworkScheduler 在应用进程内执行。
  */
 
-import type { Context } from "hono";
 import { Hono } from "hono";
+import { coworkErrorResponse } from "../services/cowork-errors";
 
 import {
   CoworkConflictError,
@@ -14,21 +14,11 @@ import {
 } from "../services/cowork-store";
 import { CRON_PRESETS } from "../services/cowork-cron";
 import type { CoworkScheduler } from "../services/cowork-scheduler";
+import { trimText } from "../services/cowork-store-support";
 
 export interface CoworkScheduleRoutesDeps {
   scheduler: () => CoworkScheduler;
   enabled: () => boolean;
-}
-
-function errorResponse(c: Context, err: unknown): Response {
-  if (err instanceof CoworkNotFoundError) return c.json({ detail: err.message }, 404);
-  if (err instanceof CoworkConflictError) return c.json({ detail: err.message }, 409);
-  if (err instanceof CoworkValidationError) return c.json({ detail: err.message }, 400);
-  return c.json({ detail: err instanceof Error ? err.message : String(err) }, 400);
-}
-
-function text(value: unknown, max: number): string {
-  return typeof value === "string" ? value.trim().slice(0, max) : "";
 }
 
 export function createCoworkScheduleRoutes(deps: CoworkScheduleRoutesDeps): Hono {
@@ -56,18 +46,18 @@ export function createCoworkScheduleRoutes(deps: CoworkScheduleRoutesDeps): Hono
   app.post("/api/cowork/schedules", async (c) => {
     try {
       const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
-      const taskId = text(body.task_id, 200);
+      const taskId = trimText(body.task_id, 200);
       if (!taskId) throw new CoworkValidationError("task_id 不能为空");
       const schedule = getScheduler().create({
         task_id: taskId,
-        cron: text(body.cron, 200),
-        timezone: text(body.timezone, 80) || "Asia/Shanghai",
-        missed_policy: text(body.missed_policy, 20),
+        cron: trimText(body.cron, 200),
+        timezone: trimText(body.timezone, 80) || "Asia/Shanghai",
+        missed_policy: trimText(body.missed_policy, 20),
         enabled: body.enabled !== false,
       });
       return c.json({ schedule }, 201);
     } catch (err) {
-      return errorResponse(c, err);
+      return coworkErrorResponse(c, err, 400);
     }
   });
 
@@ -75,14 +65,14 @@ export function createCoworkScheduleRoutes(deps: CoworkScheduleRoutesDeps): Hono
     try {
       const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
       const schedule = getScheduler().update(c.req.param("id"), {
-        cron: body.cron === undefined ? undefined : text(body.cron, 200),
-        timezone: body.timezone === undefined ? undefined : text(body.timezone, 80),
-        missed_policy: body.missed_policy === undefined ? undefined : text(body.missed_policy, 20),
+        cron: body.cron === undefined ? undefined : trimText(body.cron, 200),
+        timezone: body.timezone === undefined ? undefined : trimText(body.timezone, 80),
+        missed_policy: body.missed_policy === undefined ? undefined : trimText(body.missed_policy, 20),
         enabled: body.enabled === undefined ? undefined : Boolean(body.enabled),
       });
       return c.json({ schedule });
     } catch (err) {
-      return errorResponse(c, err);
+      return coworkErrorResponse(c, err, 400);
     }
   });
 
@@ -91,7 +81,7 @@ export function createCoworkScheduleRoutes(deps: CoworkScheduleRoutesDeps): Hono
       getScheduler().remove(c.req.param("id"));
       return c.json({ ok: true });
     } catch (err) {
-      return errorResponse(c, err);
+      return coworkErrorResponse(c, err, 400);
     }
   });
 

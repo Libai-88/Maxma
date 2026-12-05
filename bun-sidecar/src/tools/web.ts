@@ -14,7 +14,7 @@
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
 
-import type { MaxmaToolDescriptor, MaxmaToolResult } from "./descriptor";
+import { textResult, type MaxmaToolDescriptor, type MaxmaToolResult } from "./descriptor";
 
 const MAX_BYTES = 2 * 1024 * 1024;
 const MAX_REDIRECTS = 5;
@@ -27,10 +27,6 @@ const BLOCKED_HOSTS = new Set([
   "instance-data.ec2.internal",
 ]);
 const BLOCKED_PORTS = new Set([22, 23, 25, 135, 137, 138, 139, 445, 1433, 1521, 3306, 5432, 6379, 11211, 27017]);
-
-function result(text: string, details?: unknown): MaxmaToolResult {
-  return { content: [{ type: "text", text }], details };
-}
 
 function normalizeHostname(hostname: string): string {
   return hostname.replace(/^\[|\]$/g, "").replace(/\.+$/, "").toLowerCase();
@@ -343,10 +339,10 @@ export function webFetchTool(): MaxmaToolDescriptor {
     async execute(_toolCallId, params) {
       try {
         const url = String(params.url ?? "").trim();
-        if (!url) return result("url 不能为空。", { ok: false });
+        if (!url) return textResult("url 不能为空。", { ok: false });
         const page = await fetchPublicPage(url, { maxChars: Number(params.max_chars ?? 20_000) });
         const header = [page.title || "(无标题)", page.url, `抓取时间：${page.fetchedAt}`].join("\n");
-        return result(`${header}\n\n${page.text}`, {
+        return textResult(`${header}\n\n${page.text}`, {
           ok: true,
           url: page.url,
           title: page.title,
@@ -356,7 +352,7 @@ export function webFetchTool(): MaxmaToolDescriptor {
           links: page.links,
         });
       } catch (error) {
-        return result(`抓取失败：${error instanceof Error ? error.message : String(error)}`, { ok: false });
+        return textResult(`抓取失败：${error instanceof Error ? error.message : String(error)}`, { ok: false });
       }
     },
   };
@@ -380,21 +376,21 @@ export function webSearchTool(): MaxmaToolDescriptor {
     async execute(_toolCallId, params) {
       try {
         const query = String(params.query ?? "").trim();
-        if (!query) return result("query 不能为空。", { ok: false });
+        if (!query) return textResult("query 不能为空。", { ok: false });
         const limit = Math.min(Math.max(Number(params.limit ?? 8), 1), 10);
         const hits = await searchWeb(query, limit);
         if (hits.length === 0) {
-          return result(`没有搜到「${query}」的结果；可能是搜索端点限流，请稍后重试。`, { ok: true, query, results: [] });
+          return textResult(`没有搜到「${query}」的结果；可能是搜索端点限流，请稍后重试。`, { ok: true, query, results: [] });
         }
         const lines = hits.map((hit, index) => `${index + 1}. ${hit.title}\n   ${hit.url}${hit.snippet ? `\n   ${hit.snippet}` : ""}`);
-        return result(`搜索「${query}」返回 ${hits.length} 条：\n\n${lines.join("\n\n")}`, {
+        return textResult(`搜索「${query}」返回 ${hits.length} 条：\n\n${lines.join("\n\n")}`, {
           ok: true,
           query,
           fetchedAt: new Date().toISOString(),
           results: hits,
         });
       } catch (error) {
-        return result(`搜索失败：${error instanceof Error ? error.message : String(error)}`, { ok: false });
+        return textResult(`搜索失败：${error instanceof Error ? error.message : String(error)}`, { ok: false });
       }
     },
   };

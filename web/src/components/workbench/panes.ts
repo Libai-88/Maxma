@@ -90,7 +90,7 @@ export const WORKBENCH_PANES: readonly WorkbenchPaneMeta[] = [
     requires: 'none',
     keepAlive: true,
     bodyClassName: 'overflow-hidden',
-    load: () => import('./CanvasPane').then((module) => ({ default: module.CanvasPane })),
+    load: () => import('./design/DesignCanvasPane').then((module) => ({ default: module.DesignCanvasPane })),
   },
   {
     id: 'files',

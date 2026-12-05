@@ -2,17 +2,13 @@ import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 
-import type { MaxmaToolDescriptor, MaxmaToolResult } from "./descriptor";
+import { textResult, type MaxmaToolDescriptor, type MaxmaToolResult } from "./descriptor";
 import { editDocx, editPptx } from "./office-edit";
 import { pptxGenerate, pptxText, type PptxSlide } from "./pptx";
 
 const MAX_FILE_BYTES = 20 * 1024 * 1024;
 const DEFAULT_MAX_CHARS = 50_000;
 const TEXT_EXTENSIONS = new Set([".csv", ".tsv", ".txt", ".md", ".json", ".yaml", ".yml"]);
-
-function result(text: string, details?: unknown): MaxmaToolResult {
-  return { content: [{ type: "text", text }], details };
-}
 
 function resolveWorkspaceFile(cwd: string, requestedPath: string): string {
   const root = path.resolve(cwd);
@@ -582,17 +578,17 @@ export function readOfficeFileTool(cwd: string, writeRoots?: string[]): MaxmaToo
     async execute(_toolCallId, params) {
       try {
         const requestedPath = String(params.path ?? "").trim();
-        if (!requestedPath) return result("path 不能为空。", { ok: false });
+        if (!requestedPath) return textResult("path 不能为空。", { ok: false });
         const maxChars = Math.min(Math.max(Number(params.max_chars ?? DEFAULT_MAX_CHARS), 1000), 200000);
         const file = await readFileContent(cwd, requestedPath, writeRoots);
-        return result(limitText(file.text, maxChars), {
+        return textResult(limitText(file.text, maxChars), {
           ok: true,
           format: file.format,
           path: path.relative(cwd, file.path),
           truncated: file.text.length > maxChars,
         });
       } catch (error) {
-        return result(`读取失败：${error instanceof Error ? error.message : String(error)}`, { ok: false });
+        return textResult(`读取失败：${error instanceof Error ? error.message : String(error)}`, { ok: false });
       }
     },
   };
@@ -632,15 +628,15 @@ export function editOfficeFileTool(cwd: string, writeRoots?: string[]): MaxmaToo
     async execute(_toolCallId, params) {
       try {
         const requestedPath = String(params.path ?? "").trim();
-        if (!requestedPath) return result("path 不能为空。", { ok: false });
+        if (!requestedPath) return textResult("path 不能为空。", { ok: false });
         const absolutePath = resolveWritableFile(cwd, requestedPath, writeRoots);
         const extension = path.extname(absolutePath).toLowerCase();
         const edits = Array.isArray(params.edits) ? params.edits : [];
-        if (edits.length === 0) return result("edits 不能为空。", { ok: false });
-        if (edits.length > 30) return result("一次最多 30 处结构化编辑。", { ok: false });
+        if (edits.length === 0) return textResult("edits 不能为空。", { ok: false });
+        if (edits.length > 30) return textResult("一次最多 30 处结构化编辑。", { ok: false });
         const stat = await fs.stat(absolutePath);
-        if (!stat.isFile()) return result("目标不是文件。", { ok: false });
-        if (stat.size > MAX_FILE_BYTES) return result("文件超过 20 MB 限制。", { ok: false });
+        if (!stat.isFile()) return textResult("目标不是文件。", { ok: false });
+        if (stat.size > MAX_FILE_BYTES) return textResult("文件超过 20 MB 限制。", { ok: false });
         let bytes: Uint8Array<ArrayBufferLike> = new Uint8Array(await fs.readFile(absolutePath));
         let applied = 0;
         for (const [index, raw] of edits.entries()) {
@@ -672,9 +668,9 @@ export function editOfficeFileTool(cwd: string, writeRoots?: string[]): MaxmaToo
           applied += 1;
         }
         await fs.writeFile(absolutePath, bytes);
-        return result(`已对 ${applied} 处选区完成编辑：${absolutePath}`, { ok: true, path: absolutePath, edits: applied });
+        return textResult(`已对 ${applied} 处选区完成编辑：${absolutePath}`, { ok: true, path: absolutePath, edits: applied });
       } catch (error) {
-        return result(`编辑失败：${error instanceof Error ? error.message : String(error)}`, { ok: false });
+        return textResult(`编辑失败：${error instanceof Error ? error.message : String(error)}`, { ok: false });
       }
     },
   };
@@ -729,19 +725,19 @@ export function writeOfficeFileTool(cwd: string, writeRoots?: string[]): MaxmaTo
     async execute(_toolCallId, params) {
       try {
         const requestedPath = String(params.path ?? "").trim();
-        if (!requestedPath) return result("path 不能为空。", { ok: false });
+        if (!requestedPath) return textResult("path 不能为空。", { ok: false });
         const absolutePath = resolveWritableFile(cwd, requestedPath, writeRoots);
         const extension = path.extname(absolutePath).toLowerCase();
         const overwrite = params.overwrite === true;
         if (!overwrite && await fs.stat(absolutePath).then(() => true).catch(() => false)) {
-          return result("目标文件已存在；如需覆盖，请明确传入 overwrite=true。", { ok: false });
+          return textResult("目标文件已存在；如需覆盖，请明确传入 overwrite=true。", { ok: false });
         }
         let bytes: Uint8Array;
         if (extension === ".docx") {
           bytes = docxArchive(String(params.content ?? ""));
         } else if (extension === ".xlsx") {
           const rows = Array.isArray(params.rows) ? params.rows : [];
-          if (!rows.every((row) => Array.isArray(row))) return result("XLSX 的 rows 必须是二维数组。", { ok: false });
+          if (!rows.every((row) => Array.isArray(row))) return textResult("XLSX 的 rows 必须是二维数组。", { ok: false });
           bytes = xlsxArchive(rows as unknown[][], params.sheets);
         } else if (extension === ".pptx") {
           const deck = pptxDeckInput(
@@ -753,12 +749,12 @@ export function writeOfficeFileTool(cwd: string, writeRoots?: string[]): MaxmaTo
         } else if (TEXT_EXTENSIONS.has(extension)) {
           bytes = new TextEncoder().encode(String(params.content ?? ""));
         } else {
-          return result("支持的输出格式：DOCX、XLSX、PPTX、CSV、TSV、TXT、Markdown、JSON、YAML。", { ok: false });
+          return textResult("支持的输出格式：DOCX、XLSX、PPTX、CSV、TSV、TXT、Markdown、JSON、YAML。", { ok: false });
         }
         await fs.writeFile(absolutePath, bytes);
-        return result(`已写入 ${absolutePath}`, { ok: true, path: absolutePath, format: extension.slice(1) });
+        return textResult(`已写入 ${absolutePath}`, { ok: true, path: absolutePath, format: extension.slice(1) });
       } catch (error) {
-        return result(`写入失败：${error instanceof Error ? error.message : String(error)}`, { ok: false });
+        return textResult(`写入失败：${error instanceof Error ? error.message : String(error)}`, { ok: false });
       }
     },
   };

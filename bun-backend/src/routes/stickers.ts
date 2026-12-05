@@ -11,7 +11,6 @@ import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
-import { dataDir } from "../app-paths";
 import {
   activePackId,
   addRecent,
@@ -549,19 +548,4 @@ export function createLegacyStickerCompatRoutes(): Hono {
     return imageResponse(file, c.req.raw.headers);
   });
   return app;
-}
-
-/** 兼容旧 server 引用名；以后可删。 */
-export function createStickerFileRoutes(): Hono {
-  return createStickerRoutes();
-}
-
-export function stickersDir(): string {
-  return path.join(requireBundle(), "config", "stickers");
-}
-export function customStickersDir(): string {
-  return path.join(dataDir(), "config", "stickers", "custom");
-}
-function requireBundle(): string {
-  return path.resolve(process.env.MAXMA_BUNDLE_DIR ?? path.join(import.meta.dir, "..", "..", ".."));
 }

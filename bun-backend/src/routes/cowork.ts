@@ -5,8 +5,8 @@
  * SSE 先回放 DB 事件，再推实时事件；事件 id 是全局游标，断线重连不会丢任务状态。
  */
 
-import type { Context } from "hono";
 import { Hono } from "hono";
+import { coworkErrorResponse } from "../services/cowork-errors";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
@@ -33,6 +33,7 @@ import {
 import { getConnection } from "../db/core";
 import { CoworkOrchestrator } from "../services/cowork-orchestrator";
 import { normalizeModelProfile, resolveCoworkModelRoute, type CoworkModelRoute } from "../services/cowork-model";
+import { trimText } from "../services/cowork-store-support";
 
 export interface CoworkRoutesDeps {
   /** 懒加载：只有真正访问 Cowork 路由时才打开任务库连接。 */
@@ -56,17 +57,6 @@ function eventView(event: CoworkEvent): EventView {
     // 损坏事件不阻断流
   }
   return { ...event, payload };
-}
-
-function errorResponse(c: Context, err: unknown): Response {
-  if (err instanceof CoworkNotFoundError) return c.json({ detail: err.message }, 404);
-  if (err instanceof CoworkConflictError) return c.json({ detail: err.message }, 409);
-  if (err instanceof CoworkValidationError) return c.json({ detail: err.message }, 400);
-  return c.json({ detail: err instanceof Error ? err.message : String(err) }, 500);
-}
-
-function cleanText(value: unknown, max = 20_000): string {
-  return typeof value === "string" ? value.trim().slice(0, max) : "";
 }
 
 /** 对外只暴露路由解释与成本，绝不返回 `params`（其中可能含解密后的 api_key）。 */
@@ -107,12 +97,12 @@ export function createCoworkRoutes(deps: CoworkRoutesDeps): Hono {
     if (!enabled()) return c.json({ detail: "Cowork 任务层未启用" }, 503);
     try {
       const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
-      const taskId = cleanText(body.task_id, 200);
-      const projectId = cleanText(body.project_id, 200);
+      const taskId = trimText(body.task_id, 200);
+      const projectId = trimText(body.project_id, 200);
       const task = taskId ? getStore().getTask(taskId) : null;
       const project = !task && projectId ? getStore().getProject(projectId) : null;
       const dataPolicy = task?.data_policy
-        ?? (project?.data_policy === "local_only" ? "local_only" : cleanText(body.data_policy, 20) || "cloud");
+        ?? (project?.data_policy === "local_only" ? "local_only" : trimText(body.data_policy, 20) || "cloud");
       const rawPolicy = body.model_policy && typeof body.model_policy === "object" && !Array.isArray(body.model_policy)
         ? (body.model_policy as Record<string, unknown>)
         : {};
@@ -127,13 +117,13 @@ export function createCoworkRoutes(deps: CoworkRoutesDeps): Hono {
       });
       return c.json({ route: publicModelRoute(route), data_policy: dataPolicy });
     } catch (err) {
-      return errorResponse(c, err);
+      return coworkErrorResponse(c, err, 500);
     }
   });
 
   app.get("/api/cowork/approvals", (c) => {    if (!enabled()) return c.json({ detail: "Cowork 任务层未启用" }, 503);
-    const status = cleanText(c.req.query("status"), 20) || "pending";
-    const taskId = cleanText(c.req.query("task_id"), 200) || undefined;
+    const status = trimText(c.req.query("status"), 20) || "pending";
+    const taskId = trimText(c.req.query("task_id"), 200) || undefined;
     const approvals = listApprovals(getConnection(), { status, taskId });
     return c.json({ approvals, batchable_count: approvals.filter((item) => item.batchable).length });
   });
@@ -142,19 +132,19 @@ export function createCoworkRoutes(deps: CoworkRoutesDeps): Hono {
     if (!enabled()) return c.json({ detail: "Cowork 任务层未启用" }, 503);
     try {
       const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
-      const ids = Array.isArray(body.ids) ? body.ids.map((id) => cleanText(id, 200)).filter(Boolean) : [];
+      const ids = Array.isArray(body.ids) ? body.ids.map((id) => trimText(id, 200)).filter(Boolean) : [];
       const safe = batchableApprovals(getConnection(), ids);
       for (const approval of safe) {
         await getOrchestrator().decideTool(approval.id, true, "批量批准低风险只读操作");
         getStore().appendEvent(approval.task_id, approval.run_id, "cowork.approval.batch", {
           approval_id: approval.id,
-          tool_name: cleanText(approval.payload.tool_name, 100),
+          tool_name: trimText(approval.payload.tool_name, 100),
           message: "已批量批准低风险只读操作",
         });
       }
       return c.json({ approved: safe.length, approvals: safe });
     } catch (err) {
-      return errorResponse(c, err);
+      return coworkErrorResponse(c, err, 500);
     }
   });
 
@@ -181,12 +171,12 @@ export function createCoworkRoutes(deps: CoworkRoutesDeps): Hono {
     try {
       const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
       const task = getStore().createTask({
-        title: cleanText(body.title, 200),
-        objective: cleanText(body.objective, 20_000),
-        workspace_root: cleanText(body.workspace_root, 1000),
-        permission_mode: cleanText(body.permission_mode, 20),
-        project_id: cleanText(body.project_id, 200) || null,
-        data_policy: cleanText(body.data_policy, 20),
+        title: trimText(body.title, 200),
+        objective: trimText(body.objective, 20_000),
+        workspace_root: trimText(body.workspace_root, 1000),
+        permission_mode: trimText(body.permission_mode, 20),
+        project_id: trimText(body.project_id, 200) || null,
+        data_policy: trimText(body.data_policy, 20),
         model_policy: body.model_policy && typeof body.model_policy === "object" && !Array.isArray(body.model_policy)
           ? (body.model_policy as Record<string, unknown>)
           : undefined,
@@ -196,7 +186,7 @@ export function createCoworkRoutes(deps: CoworkRoutesDeps): Hono {
       });
       return c.json({ task }, 201);
     } catch (err) {
-      return errorResponse(c, err);
+      return coworkErrorResponse(c, err, 500);
     }
   });
 
@@ -204,7 +194,7 @@ export function createCoworkRoutes(deps: CoworkRoutesDeps): Hono {
     try {
       return c.json(getStore().getTaskDetail(c.req.param("id")));
     } catch (err) {
-      return errorResponse(c, err);
+      return coworkErrorResponse(c, err, 500);
     }
   });
 
@@ -216,7 +206,7 @@ export function createCoworkRoutes(deps: CoworkRoutesDeps): Hono {
     try {
       return c.json(buildCoworkTaskPassportBundle(getStore().getTaskDetail(c.req.param("id"))));
     } catch (err) {
-      return errorResponse(c, err);
+      return coworkErrorResponse(c, err, 500);
     }
   });
 
@@ -225,7 +215,7 @@ export function createCoworkRoutes(deps: CoworkRoutesDeps): Hono {
       const result = await getOrchestrator().startTask(c.req.param("id"));
       return c.json(result, 202);
     } catch (err) {
-      return errorResponse(c, err);
+      return coworkErrorResponse(c, err, 500);
     }
   });
 
@@ -234,7 +224,7 @@ export function createCoworkRoutes(deps: CoworkRoutesDeps): Hono {
       const task = await getOrchestrator().pauseTask(c.req.param("id"));
       return c.json({ task });
     } catch (err) {
-      return errorResponse(c, err);
+      return coworkErrorResponse(c, err, 500);
     }
   });
 
@@ -243,7 +233,7 @@ export function createCoworkRoutes(deps: CoworkRoutesDeps): Hono {
       const result = await getOrchestrator().resumeTask(c.req.param("id"));
       return c.json(result, 202);
     } catch (err) {
-      return errorResponse(c, err);
+      return coworkErrorResponse(c, err, 500);
     }
   });
 
@@ -252,7 +242,7 @@ export function createCoworkRoutes(deps: CoworkRoutesDeps): Hono {
       const task = await getOrchestrator().cancelTask(c.req.param("id"));
       return c.json({ task });
     } catch (err) {
-      return errorResponse(c, err);
+      return coworkErrorResponse(c, err, 500);
     }
   });
 
@@ -261,7 +251,7 @@ export function createCoworkRoutes(deps: CoworkRoutesDeps): Hono {
       const task = await getOrchestrator().acceptTask(c.req.param("id"));
       return c.json({ task });
     } catch (err) {
-      return errorResponse(c, err);
+      return coworkErrorResponse(c, err, 500);
     }
   });
 
@@ -269,8 +259,8 @@ export function createCoworkRoutes(deps: CoworkRoutesDeps): Hono {
     try {
       const task = getStore().getTask(c.req.param("id"));
       const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
-      const artifactId = cleanText(body.artifact_id, 200);
-      const instruction = cleanText(body.instruction, 20_000);
+      const artifactId = trimText(body.artifact_id, 200);
+      const instruction = trimText(body.instruction, 20_000);
       if (!artifactId) throw new CoworkValidationError("artifact_id 不能为空");
       if (!instruction) throw new CoworkValidationError("instruction 不能为空");
       const artifact = getStore().getTaskDetail(task.id).artifacts
@@ -292,7 +282,7 @@ export function createCoworkRoutes(deps: CoworkRoutesDeps): Hono {
       });
       return c.json(result, 202);
     } catch (err) {
-      return errorResponse(c, err);
+      return coworkErrorResponse(c, err, 500);
     }
   });
 
@@ -306,7 +296,7 @@ export function createCoworkRoutes(deps: CoworkRoutesDeps): Hono {
         events: getStore().listEvents(task.id, after, limit).map(eventView),
       });
     } catch (err) {
-      return errorResponse(c, err);
+      return coworkErrorResponse(c, err, 500);
     }
   });
 
@@ -344,7 +334,7 @@ export function createCoworkRoutes(deps: CoworkRoutesDeps): Hono {
         },
       });
     } catch (err) {
-      return errorResponse(c, err);
+      return coworkErrorResponse(c, err, 500);
     }
   });
 
@@ -355,7 +345,7 @@ export function createCoworkRoutes(deps: CoworkRoutesDeps): Hono {
         .find((item: CoworkArtifact) => item.id === c.req.param("artifactId"));
       if (!artifact) throw new CoworkNotFoundError("交付物不存在");
       const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
-      const target = previewExportTarget(task, artifact, cleanText(body.target_path, 1000));
+      const target = previewExportTarget(task, artifact, trimText(body.target_path, 1000));
       const approval = getStore().createApproval({
         taskId: task.id,
         runId: getStore().getLatestRun(task.id)?.id ?? null,
@@ -372,7 +362,7 @@ export function createCoworkRoutes(deps: CoworkRoutesDeps): Hono {
       });
       return c.json({ approval: approvalView(approval) }, 201);
     } catch (err) {
-      return errorResponse(c, err);
+      return coworkErrorResponse(c, err, 500);
     }
   });
 
@@ -395,7 +385,7 @@ export function createCoworkRoutes(deps: CoworkRoutesDeps): Hono {
       });
       return c.json({ approval: approvalView(approval) }, 201);
     } catch (err) {
-      return errorResponse(c, err);
+      return coworkErrorResponse(c, err, 500);
     }
   });
 
@@ -415,7 +405,7 @@ export function createCoworkRoutes(deps: CoworkRoutesDeps): Hono {
         },
       });
     } catch (err) {
-      return errorResponse(c, err);
+      return coworkErrorResponse(c, err, 500);
     }
   });
 
@@ -424,7 +414,7 @@ export function createCoworkRoutes(deps: CoworkRoutesDeps): Hono {
       const task = getStore().getTask(c.req.param("id"));
       return c.json({ backups: listFileBackups(getConnection(), task.id) });
     } catch (err) {
-      return errorResponse(c, err);
+      return coworkErrorResponse(c, err, 500);
     }
   });
 
@@ -439,7 +429,7 @@ export function createCoworkRoutes(deps: CoworkRoutesDeps): Hono {
       });
       return c.json({ backup });
     } catch (err) {
-      return errorResponse(c, err);
+      return coworkErrorResponse(c, err, 500);
     }
   });
 
@@ -448,7 +438,7 @@ export function createCoworkRoutes(deps: CoworkRoutesDeps): Hono {
     try {
       task = getStore().getTask(c.req.param("id"));
     } catch (err) {
-      return errorResponse(c, err);
+      return coworkErrorResponse(c, err, 500);
     }
     // EventSource 断线重连会带 Last-Event-ID；优先它，保证不丢事件。
     const after = Math.max(
@@ -514,13 +504,13 @@ export function createCoworkRoutes(deps: CoworkRoutesDeps): Hono {
       const approvalId = c.req.param("id");
       const approval = getStore().getApproval(approvalId);
       const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
-      const action = cleanText(body.action, 20);
-      const reason = cleanText(body.reason, 1000);
+      const action = trimText(body.action, 20);
+      const reason = trimText(body.reason, 1000);
       if (approval.kind === "plan") {
         if (!["approve", "reject", "modify"].includes(action)) {
           throw new CoworkValidationError("计划审批 action 必须是 approve/reject/modify");
         }
-        const modifiedPlan = action === "modify" ? cleanText(body.modified_plan, 20_000) : "";
+        const modifiedPlan = action === "modify" ? trimText(body.modified_plan, 20_000) : "";
         if (action === "modify" && !modifiedPlan) throw new CoworkValidationError("修改计划必须提供 modified_plan");
         await getOrchestrator().decidePlan(approvalId, action as "approve" | "reject" | "modify", reason, modifiedPlan);
       } else if (approval.kind === "export") {
@@ -580,7 +570,7 @@ export function createCoworkRoutes(deps: CoworkRoutesDeps): Hono {
       }
       return c.json(getStore().getTaskDetail(approval.task_id));
     } catch (err) {
-      return errorResponse(c, err);
+      return coworkErrorResponse(c, err, 500);
     }
   });
 

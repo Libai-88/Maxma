@@ -1,6 +1,4 @@
 import { create } from 'zustand'
-import { safeGetItem, safeKeys, safeRemoveItem, safeSetItem } from '@/lib/storage'
-export { safeGetItem, safeKeys, safeRemoveItem, safeSetItem }
 import type {
   ChatTurn, ContextUsage, CompactionReason, CompactionAction,
   TaskReviewState, PermissionMode,
@@ -8,12 +6,10 @@ import type {
 import type { ModelInfo, ChatContextUsage } from '@/types/chat'
 import { api } from '@/api'
 import { isLocalProvider } from '@/utils/provider'
-import { createLogger } from '@/utils/logger'
-import { parseReferences } from '@/utils/references'
+import { safeGetItem, safeKeys, safeRemoveItem } from '@/lib/storage'
 
 export type { ChatContextUsage, ModelInfo } from '@/types/chat'
 
-const log = createLogger('chat')
 
 export const TURNS_KEY_PREFIX = 'maxma_turns_'
 
@@ -538,171 +534,5 @@ export function getChatStore() { return useChatStore.getState() }
 /** 触发一次 React 重渲染（等价于 useChatStore.getState().bump()）。 */
 export function bump() { useChatStore.getState().bump() }
 
-/** Lazy export — 运行时才访问 Store（对齐旧版 getAllSessionStatuses）。 */
-export function getAllSessionStatuses(): Record<string, SessionStatus> {
-  return useChatStore.getState().allSessionStatuses
-}
 
-// ── localStorage turns 缓存 ─────────────────────────────────────
-/** 匹配旧格式尾缀（用于 localStorage 迁移） */
-export const TIME_SUFFIX_RE = /（\d{4}-\d{2}-\d{2} \w{3} \d{2}:\d{2}）$/
 
-/** 将旧格式 turn（userMessage 含 __refs__ 和时间尾缀）迁移为新格式 */
-export function migrateLegacyTurn(turn: Record<string, unknown>): ChatTurn {
-  if (Array.isArray(turn.refs)) {
-    return { memoryEvents: [], ...turn } as unknown as ChatTurn
-  }
-  const prevMsg = (turn.userMessage ?? '') as string
-  const { cleanText, refs } = parseReferences(prevMsg || '')
-  const text = refs.length > 0 ? cleanText : prevMsg.replace(TIME_SUFFIX_RE, '')
-  return { ...turn, userMessage: text, refs, memoryEvents: [] } as unknown as ChatTurn
-}
-
-// 从 localStorage 恢复所有会话的消息缓存（页面刷新后仍保留）
-export function loadAllTurnsFromStorage(): Map<string, ChatTurn[]> {
-  const map = new Map<string, ChatTurn[]>()
-  try {
-    const keysFound = safeKeys()
-    for (const key of keysFound) {
-      if (!key.startsWith(TURNS_KEY_PREFIX)) continue
-      const sid = key.slice(TURNS_KEY_PREFIX.length)
-      try {
-        const raw = safeGetItem(key) || '[]'
-        const data = JSON.parse(raw)
-        if (Array.isArray(data)) {
-          const migrated = data.map(migrateLegacyTurn)
-          log.debug(`从 localStorage 加载会话 ${sid}: ${data.length} 条 turn (迁移 ${migrated.length}), 序列化长度 ${raw.length}`)
-          map.set(sid, migrated)
-        } else {
-          log.warn(`键 ${key} 的数据不是数组，跳过`)
-        }
-      } catch (e) {
-        log.error(`解析 localStorage 键 ${key} 失败:`, e)
-      }
-    }
-    log.debug(`localStorage 中共 ${keysFound.length} 个 ${TURNS_KEY_PREFIX}* 键, 恢复 ${map.size} 个会话的缓存`)
-  } catch (e) {
-    log.warn('读取 localStorage 失败（存储不可用？），按空缓存启动:', e)
-  }
-  return map
-}
-
-/** PERF-PERSIST-CAP-001：localStorage 持久化轮次上限（与后端 get_messages limit=500 一致）。 */
-export const MAX_PERSISTED_TURNS = 500
-
-/** 模块级缓存：首次 import 时从 localStorage 恢复所有会话的历史消息。 */
-export const turnsCache: Map<string, ChatTurn[]> = loadAllTurnsFromStorage()
-
-export function saveTurnsToStorage(sid: string, data: ChatTurn[]): void {
-  const key = TURNS_KEY_PREFIX + sid
-  const toPersist = data.length > MAX_PERSISTED_TURNS ? data.slice(-MAX_PERSISTED_TURNS) : data
-  const tryWrite = () => {
-    const serialized = JSON.stringify(toPersist)
-    const size = new Blob([serialized]).size
-    if (!safeSetItem(key, serialized)) {
-      throw new DOMException('storage unavailable', 'QuotaExceededError')
-    }
-    return size
-  }
-  try {
-    const size = tryWrite()
-    log.debug(`保存会话 ${sid} 到 localStorage: ${data.length} 条 turn, 约 ${(size / 1024).toFixed(1)} KB, key=${key}`)
-  } catch (e) {
-    if (e instanceof DOMException && (e.name === 'QuotaExceededError' || e.name === 'NS_ERROR_DOM_QUOTA_REACHED')) {
-      log.warn(`localStorage 配额超限，尝试清理其他会话缓存后重试 (key=${key})`)
-      const otherKeys = safeKeys().filter(k => k.startsWith(TURNS_KEY_PREFIX) && k !== key)
-      const toEvict = otherKeys.slice(0, Math.max(1, Math.ceil(otherKeys.length / 2)))
-      for (const k of toEvict) {
-        safeRemoveItem(k)
-        const evictedSid = k.slice(TURNS_KEY_PREFIX.length)
-        turnsCache.delete(evictedSid)
-        log.warn(`配额压力下清理会话 ${evictedSid} 的缓存`)
-      }
-      try {
-        const size = tryWrite()
-        log.debug(`清理后重试成功: 会话 ${sid}, ${data.length} 条 turn, 约 ${(size / 1024).toFixed(1)} KB`)
-      } catch (e2) {
-        log.error(`清理后仍无法保存会话 ${sid} (key=${key}):`, e2)
-        safeRemoveItem(key)
-      }
-    } else {
-      log.error(`保存会话 ${sid} 到 localStorage 失败 (key=${key}):`, e)
-      let total = 0
-      for (const k of safeKeys()) {
-        total += k.length + (safeGetItem(k) || '').length
-      }
-      log.warn(`localStorage 当前总估算用量: ${(total * 2 / 1024).toFixed(1)} KB`)
-    }
-  }
-}
-
-// ── 持久化防抖（PERF-002） ──────────────────────────────────────
-const PERSIST_DEBOUNCE_MS = 800
-const _persistTimers = new Map<string, ReturnType<typeof setTimeout>>()
-
-export function persistTurns(sid: string): void {
-  const ch = useChatStore.getState().channels.get(sid)
-  if (!ch) {
-    log.warn(`跳过保存 sid="${sid}": 通道不存在`)
-    return
-  }
-  const snapshot = [...ch.turns]
-  log.debug(`持久化会话 ${sid}: ${snapshot.length} 条 turn (防抖 ${PERSIST_DEBOUNCE_MS}ms)`)
-  turnsCache.set(sid, snapshot)
-  const existing = _persistTimers.get(sid)
-  if (existing) clearTimeout(existing)
-  _persistTimers.set(sid, setTimeout(() => {
-    _persistTimers.delete(sid)
-    saveTurnsToStorage(sid, snapshot)
-  }, PERSIST_DEBOUNCE_MS))
-  bump()
-}
-
-/** 同步落盘：取消挂起的防抖定时器并立即写入（切会话/WS 断开/组件卸载前调用）。 */
-export function flushPersistTurns(sid: string): void {
-  const timer = _persistTimers.get(sid)
-  if (timer) {
-    clearTimeout(timer)
-    _persistTimers.delete(sid)
-  }
-  const ch = useChatStore.getState().channels.get(sid)
-  if (!ch) return
-  const snapshot = [...ch.turns]
-  turnsCache.set(sid, snapshot)
-  saveTurnsToStorage(sid, snapshot)
-  bump()
-}
-
-/**
- * 页面离开（刷新/关闭窗口）兜底落盘（PAGE-LEAVE-001）。
- * pagehide 在刷新/关闭前同步触发，localStorage 为同步 API 可安全写入。
- */
-export function flushAllTurnsOnPageLeave(): void {
-  const store = useChatStore.getState()
-  for (const [sid, ch] of store.channels) {
-    if (!ch.initialized) continue
-    if (ch.isStreaming && ch.currentTurn) {
-      const interrupted = ch.currentTurn
-      if (!interrupted.finalAnswer) {
-        interrupted.finalAnswer = '（连接中断，回复未完成）'
-      }
-      ch.turns.push(interrupted)
-      ch.currentTurn = null
-      ch.isStreaming = false
-      ch.streamPhase = ch.error ? 'error' : 'idle'
-      ch.streamStartedAt = null
-      ch.isAwaitingUser = false
-      ch._awaitingToolName = null
-      if (!ch.privateMode) {
-        flushPersistTurns(sid)
-      }
-    } else if (ch.turns.length > 0) {
-      flushPersistTurns(sid)
-    }
-  }
-}
-
-/** 清空会话时失效内存 turnsCache，防止切回会话后已清空的消息复活。 */
-export function invalidateTurnsCache(sid: string): void {
-  turnsCache.delete(sid)
-}

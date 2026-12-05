@@ -12,6 +12,3 @@ export const focusRing = "outline-none focus-visible:ring-2 focus-visible:ring-r
 
 /** 只变颜色/背景的过渡（hover、选中态）。 */
 export const interactive = "transition-colors duration-fast ease-standard"
-
-/** 按下时的 1px 下沉；只用于本来就有立体感的控件。 */
-export const press = "active:translate-y-px transition-transform duration-fast ease-out-quint"

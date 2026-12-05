@@ -1,6 +1,7 @@
 import * as crypto from "node:crypto";
 
 import { getConnection, initializeDatabase } from "./db/core";
+import { nowIso } from "./services/cowork-store-support";
 
 export type EvolutionRuleStatus = "candidate" | "active" | "paused" | "rejected";
 export type EvolutionFeedback = "positive" | "negative" | "correct";
@@ -31,10 +32,6 @@ const MAX_RULE_TEXT = 320;
 const MAX_ACTIVE_RULES = 128;
 const MAX_CONTEXT_RULES = 3;
 const MAX_CONTEXT_CHARS = 900;
-
-function nowIso(): string {
-  return new Date().toISOString();
-}
 
 function clamp(value: number): number {
   return Math.max(0, Math.min(1, Number.isFinite(value) ? value : 0));

@@ -13,7 +13,7 @@ import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
-import type { MaxmaToolDescriptor, MaxmaToolResult } from "./descriptor";
+import { textResult, type MaxmaToolDescriptor, type MaxmaToolResult } from "./descriptor";
 
 const MAX_FILES = 20;
 const MAX_FILE_BYTES = 8 * 1024 * 1024;
@@ -30,10 +30,6 @@ interface Backup {
   absolute: string;
   existed: boolean;
   bytes?: string;
-}
-
-function result(text: string, details?: unknown): MaxmaToolResult {
-  return { content: [{ type: "text", text }], details };
 }
 
 function resolveInside(cwd: string, requested: string): string {
@@ -160,7 +156,7 @@ export function applyPatchTool(cwd: string): MaxmaToolDescriptor {
       const backups: Backup[] = [];
       try {
         if (!Array.isArray(params.edits) || params.edits.length === 0 || params.edits.length > MAX_FILES) {
-          return result(`edits 必须是 1–${MAX_FILES} 项。`, { ok: false });
+          return textResult(`edits 必须是 1–${MAX_FILES} 项。`, { ok: false });
         }
         const allowCreate = params.allow_create === true;
         const allowOverwrite = params.allow_overwrite === true;
@@ -214,7 +210,7 @@ export function applyPatchTool(cwd: string): MaxmaToolDescriptor {
           verification = await typecheck(cwd);
           if (!verification.ok) {
             rollback(backups);
-            return result(`typecheck 失败，已回滚 ${planned.length} 个文件：\n${verification.output}`, {
+            return textResult(`typecheck 失败，已回滚 ${planned.length} 个文件：\n${verification.output}`, {
               ok: false,
               rolled_back: true,
               verification,
@@ -223,14 +219,14 @@ export function applyPatchTool(cwd: string): MaxmaToolDescriptor {
         }
 
         const summary = planned.map((item) => `${path.relative(cwd, item.absolute)} (${item.existed ? "修改" : "新建"})`);
-        return result(`已修改 ${planned.length} 个文件：\n${summary.join("\n")}`, {
+        return textResult(`已修改 ${planned.length} 个文件：\n${summary.join("\n")}`, {
           ok: true,
           files: summary,
           verification,
         });
       } catch (error) {
         if (backups.length > 0) rollback(backups);
-        return result(`多文件编辑失败，已回滚：${error instanceof Error ? error.message : String(error)}`, { ok: false });
+        return textResult(`多文件编辑失败，已回滚：${error instanceof Error ? error.message : String(error)}`, { ok: false });
       }
     },
   };

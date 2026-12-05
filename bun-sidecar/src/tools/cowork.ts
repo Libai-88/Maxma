@@ -5,7 +5,7 @@
  * 任务表由 orchestrator 收到事件后落库，UI 只读任务表/事件，不信任模型自报为完成。
  */
 
-import type { MaxmaToolDescriptor, MaxmaToolResult } from "./descriptor";
+import { textResult, type MaxmaToolDescriptor, type MaxmaToolResult } from "./descriptor";
 
 export interface CoworkStepToolContext {
   sessionId: string;
@@ -13,10 +13,6 @@ export interface CoworkStepToolContext {
 }
 
 const STEP_STATUSES = new Set(["pending", "running", "completed", "failed", "skipped"]);
-
-function result(text: string, details?: unknown): MaxmaToolResult {
-  return { content: [{ type: "text", text }], details };
-}
 
 export function coworkUpdateStepsTool(ctx: CoworkStepToolContext): MaxmaToolDescriptor {
   return {
@@ -50,7 +46,7 @@ export function coworkUpdateStepsTool(ctx: CoworkStepToolContext): MaxmaToolDesc
     async execute(_toolCallId, params) {
       const rawSteps = Array.isArray(params.steps) ? params.steps : [];
       if (rawSteps.length === 0 || rawSteps.length > 20) {
-        return result("steps 必须包含 1–20 项。", { ok: false });
+        return textResult("steps 必须包含 1–20 项。", { ok: false });
       }
       const steps: Array<{ seq: number; label: string; status: string; detail: string }> = [];
       for (const raw of rawSteps) {
@@ -67,12 +63,12 @@ export function coworkUpdateStepsTool(ctx: CoworkStepToolContext): MaxmaToolDesc
           detail: String(record.detail ?? "").slice(0, 1000),
         });
       }
-      if (steps.length === 0) return result("没有合法的步骤可更新。", { ok: false });
+      if (steps.length === 0) return textResult("没有合法的步骤可更新。", { ok: false });
       ctx.sendEvent(ctx.sessionId, {
         type: "cowork.steps.updated",
         payload: { steps },
       });
-      return result(`已更新 ${steps.length} 个步骤。`, { ok: true, steps });
+      return textResult(`已更新 ${steps.length} 个步骤。`, { ok: true, steps });
     },
   };
 }

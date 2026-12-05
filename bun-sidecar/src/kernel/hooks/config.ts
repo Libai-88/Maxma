@@ -37,7 +37,7 @@ export function hooksSecretPath(dataDir = maxmaDataRoot()): string {
 }
 
 /** 稳定 JSON：对象键递归排序、数组保持顺序；签名双方必须复刻同一算法。 */
-export function canonicalJson(value: unknown): string {
+function canonicalJson(value: unknown): string {
   const normalize = (input: unknown): unknown => {
     if (Array.isArray(input)) return input.map(normalize);
     if (input && typeof input === "object") {
@@ -51,7 +51,7 @@ export function canonicalJson(value: unknown): string {
   return JSON.stringify(normalize(value));
 }
 
-export function hooksPayload(config: Pick<HooksConfigFile, "version" | "hooks">): string {
+function hooksPayload(config: Pick<HooksConfigFile, "version" | "hooks">): string {
   return canonicalJson({ version: config.version, hooks: config.hooks });
 }
 

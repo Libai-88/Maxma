@@ -58,7 +58,7 @@ export function adaptDescriptorToPi(descriptor: MaxmaToolDescriptor): ToolDefini
 
 /**
  * pi 引擎的 Maxma 自定义工具集（不含已下线的 list_automations）。
- * remember_memory 的实现在 tools-remember-memory.ts（原 tools/index.ts 内联逻辑平移）。
+ * remember_memory 的实现在 tools/remember-memory.ts。
  */
 export function buildPiCustomTools(
   cwd?: string,

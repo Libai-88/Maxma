@@ -11,41 +11,6 @@ import type { Context, Next } from "hono";
 import { getMetrics } from "../metrics";
 import { getErrorCollector } from "../error-collector";
 
-export interface RequestMetric {
-  method: string;
-  path: string;
-  status: number;
-  durationMs: number;
-  at: number;
-}
-
-/** 内存环形缓冲（避免长跑进程内存无界增长）。 */
-const MAX_SAMPLES = 1000;
-const samples: RequestMetric[] = [];
-let requestCount = 0;
-let errorCount = 0;
-
-export function recordMetric(m: RequestMetric): void {
-  requestCount += 1;
-  if (m.status >= 400) errorCount += 1;
-  samples.push(m);
-  if (samples.length > MAX_SAMPLES) samples.shift();
-}
-
-export function metricsSnapshot() {
-  return {
-    requests: requestCount,
-    errors: errorCount,
-    samples: samples.slice(-100),
-  };
-}
-
-export function resetMetrics(): void {
-  samples.length = 0;
-  requestCount = 0;
-  errorCount = 0;
-}
-
 /** 不记录日志的路径（高频低价值，对齐 Python _SKIP_PATHS/_SKIP_PREFIXES）。 */
 const SKIP_PATHS = new Set(["/api/health", "/favicon.ico"]);
 const SKIP_PREFIXES = ["/assets/", "/static/"];

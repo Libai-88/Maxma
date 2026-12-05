@@ -13,10 +13,7 @@ import type {
   CoworkStep,
   CoworkTaskStatus,
 } from "./cowork-store";
-
-function nowIso(): string {
-  return new Date().toISOString();
-}
+import { nowIso } from "./cowork-store-support";
 
 export interface CoworkRecoveryContext {
   db: Database;
