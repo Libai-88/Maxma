@@ -8,12 +8,8 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 
-import type { MaxmaToolDescriptor, MaxmaToolResult } from "./descriptor";
+import { textResult, type MaxmaToolDescriptor, type MaxmaToolResult } from "./descriptor";
 import { docIndexHasRoot, readDoc, searchDocs } from "../docintel/search";
-
-function result(text: string, details?: unknown): MaxmaToolResult {
-  return { content: [{ type: "text", text }], details };
-}
 
 function clampLimit(value: unknown, fallback: number, max: number): number {
   const number = Number(value);
@@ -29,7 +25,7 @@ function workspaceRoot(cwd: string): string {
 }
 
 function noIndexHint(root: string): MaxmaToolResult {
-  return result(
+  return textResult(
     `当前工作区尚未建立文档索引：${root}\n\n请先在工作台触发一次文档索引（POST /api/doc-index/build，root_id 为对应工作区），再使用文档检索。`,
     { ok: false, reason: "DOC_INDEX_EMPTY" },
   );
@@ -54,12 +50,12 @@ export function docSearchTool(cwd: string): MaxmaToolDescriptor {
     async execute(_toolCallId, params) {
       try {
         const query = String(params.query ?? "").trim();
-        if (!query) return result("query 不能为空。", { ok: false });
+        if (!query) return textResult("query 不能为空。", { ok: false });
         const root = workspaceRoot(cwd);
         if (!docIndexHasRoot(root)) return noIndexHint(root);
         const hits = searchDocs(query, { root, limit: clampLimit(params.limit, 10, 50) });
         if (hits.length === 0) {
-          return result(`文档索引里没有命中「${query}」。可以换关键词，或重建索引后再试。`, {
+          return textResult(`文档索引里没有命中「${query}」。可以换关键词，或重建索引后再试。`, {
             ok: true,
             hits: [],
           });
@@ -68,12 +64,12 @@ export function docSearchTool(cwd: string): MaxmaToolDescriptor {
           const suffix = hit.locatorLabel ? ` · ${hit.locatorLabel}` : "";
           return `${index + 1}. ${hit.relPath}${suffix}\n${hit.snippet}`;
         });
-        return result(`文档检索命中 ${hits.length} 条（来源坐标可直接引用）：\n\n${lines.join("\n\n")}`, {
+        return textResult(`文档检索命中 ${hits.length} 条（来源坐标可直接引用）：\n\n${lines.join("\n\n")}`, {
           ok: true,
           hits,
         });
       } catch (error) {
-        return result(`文档检索失败：${error instanceof Error ? error.message : String(error)}`, { ok: false });
+        return textResult(`文档检索失败：${error instanceof Error ? error.message : String(error)}`, { ok: false });
       }
     },
   };
@@ -103,7 +99,7 @@ export function docReadTool(cwd: string): MaxmaToolDescriptor {
     async execute(_toolCallId, params) {
       try {
         const requestedPath = String(params.path ?? "").trim();
-        if (!requestedPath) return result("path 不能为空。", { ok: false });
+        if (!requestedPath) return textResult("path 不能为空。", { ok: false });
         const root = workspaceRoot(cwd);
         if (!docIndexHasRoot(root)) return noIndexHint(root);
         const doc = readDoc(requestedPath, {
@@ -116,20 +112,20 @@ export function docReadTool(cwd: string): MaxmaToolDescriptor {
           limit: clampLimit(params.limit, 4, 20),
         });
         if (!doc) {
-          return result(`文档索引里没有「${requestedPath}」。确认路径是否在当前工作区，或先重建索引。`, {
+          return textResult(`文档索引里没有「${requestedPath}」。确认路径是否在当前工作区，或先重建索引。`, {
             ok: false,
             reason: "DOC_NOT_INDEXED",
           });
         }
         if (doc.status === "unsupported") {
-          return result(`${doc.relPath} 未被识别：${doc.error ?? "没有可读文本"}`, {
+          return textResult(`${doc.relPath} 未被识别：${doc.error ?? "没有可读文本"}`, {
             ok: false,
             reason: "DOC_UNSUPPORTED",
             doc,
           });
         }
         if (doc.chunks.length === 0) {
-          return result(`${doc.relPath} 没有匹配该坐标的文本块。可以不带坐标读取前几块，或换页码/段落。`, {
+          return textResult(`${doc.relPath} 没有匹配该坐标的文本块。可以不带坐标读取前几块，或换页码/段落。`, {
             ok: true,
             doc,
           });
@@ -137,12 +133,12 @@ export function docReadTool(cwd: string): MaxmaToolDescriptor {
         const sections = doc.chunks.map(
           (chunk) => `【${chunk.locatorLabel || "未标注坐标"}】\n${chunk.text}`,
         );
-        return result(`${doc.relPath}（${doc.format}）读取 ${doc.chunks.length} 块：\n\n${sections.join("\n\n")}`, {
+        return textResult(`${doc.relPath}（${doc.format}）读取 ${doc.chunks.length} 块：\n\n${sections.join("\n\n")}`, {
           ok: true,
           doc,
         });
       } catch (error) {
-        return result(`文档读取失败：${error instanceof Error ? error.message : String(error)}`, { ok: false });
+        return textResult(`文档读取失败：${error instanceof Error ? error.message : String(error)}`, { ok: false });
       }
     },
   };

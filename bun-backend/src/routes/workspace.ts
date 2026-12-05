@@ -9,6 +9,7 @@
 
 import type { Context } from "hono";
 import { Hono } from "hono";
+import { requestIsLoopback } from "../middleware/loopback";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
@@ -31,19 +32,6 @@ import {
   WorkspaceError,
 } from "../services/workspace-fs";
 import { runWorkspaceCommand, CommandPolicyError } from "../services/command-runner";
-
-interface BunServerLike {
-  requestIP?: (req: Request) => { address?: string } | null;
-}
-
-const LOOPBACK_ADDRESSES = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1", "localhost"]);
-
-function requestIsLoopback(c: Context): boolean {
-  // 不信任 x-forwarded-for：那是可伪造的 header。只认 Bun 的套接字地址。
-  const server = (c.env as { server?: BunServerLike } | undefined)?.server;
-  const address = server?.requestIP?.(c.req.raw)?.address;
-  return Boolean(address && LOOPBACK_ADDRESSES.has(address));
-}
 
 function workspaceError(c: Context, error: unknown) {
   if (error instanceof WorkspaceError) {

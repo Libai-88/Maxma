@@ -321,6 +321,7 @@ if (failed) {
 console.log(`\n结论：升级到 ${target} 的自动段通过。仍需人工完成：`);
 console.log("  1. 运行时冒烟（真实链路）：发一条消息 → 流式回复 → 工具调用 → 审批 → 取消；");
 console.log("     类型与测试全绿不等于运行时可用（2026-08 的演练正是 tsc/测试/编译全过而 natives 崩）。");
-console.log("  2. bun run build-server.mjs + 便携包冒烟（pi 被内联进 server.js，换引擎=重打后端产物）。");
+console.log("  2. 便携包冒烟。pi 已外置（build-server.mjs 的 ENGINE_ROOTS），server.js 不含引擎，");
+console.log("     所以**不必重打 server.js**：只需把新版本的 pi 包目录重新拷进 node_modules（见 build-server.bat / electron-builder 照 externals.json 逐包暂存）。");
 console.log("  3. 核对 /api/capabilities 的 engine.version 与文档一致。");
 console.log("  4. 若 pi-contract.ts 有任何一条被引擎改动，先更新登记表并写清 breakMode，再提交。");

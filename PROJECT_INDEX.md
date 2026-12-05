@@ -85,7 +85,7 @@ web/src/main.tsx
 - 其他 `files.ts`、`upload.ts`、`collab.ts`、`deferred-runs.ts`、`restart.ts`、`maxma-blocker.ts`、`core.ts`
 - Workbench `workspace.ts` + `services/{workspace-store,workspace-fs}.ts`：工作区 roots/tree/file/blob/search + `PUT file`（`base_hash` 冲突保护）+ `POST run`（命令运行器）；`git.ts` + `services/git-service.ts`（status/diff/stage/unstage/commit，异步 Git，不 push）；`files.ts` 的 `select-file` 在无桌面壳时返回 501 `desktop_required`，不再静默 `{path:null}`
   （`workflows.ts` 已于 2026-11-02 作为死代码删除：空 deps 挂载 → sidecar 分支永不可达）
-- 安全 `auth.ts`、`middleware/{auth,rate-limit,request-log}.ts`、`security/credential-envelope.ts`
+- 安全 `auth.ts`、`middleware/{auth,rate-limit,request-log,loopback}.ts`、`security/credential-envelope.ts`（`loopback.ts` 是六条路由共用的本机来源判定）
 - 路径与存储 `app-paths.ts`、`config-settings.ts`、`cors-config.ts`、`app-version.ts`、`db/core.ts`（bun:sqlite，v1–v10 迁移）、`yaml-store.ts`
 
 ## 引擎（`bun-sidecar/src/`）
@@ -141,6 +141,7 @@ bash scripts/verify-all-gates.sh             # 交付前全部闸门
 | `check-file-size-budget.mjs` | 巨型文件体量棘轮（>800 行入基线，只准降），`--write` 收紧 |
 | `git-pr-flow.sh` | 分支 + PR squash 合并流程（Trunk-Based） |
 | `upgrade-pi.mjs` | 引擎升级：`--check` / `<version>`，两 workspace 同步 + 失败回滚 |
+| `swap-engine.mjs` | 已部署产物原地换引擎：pi 外置后不必重打 `server.js`（备份 + 版本校验 + 失败回滚） |
 | `smoke-e2e-roundtrip.mjs` | 端到端回合冒烟（本地假服务，零额度，需后端在跑） |
 | `smoke-compaction-reason.mjs` | 手动压缩 reason 不被钳成 `threshold` |
 | `verify-free-models.mjs` | 免费渠道模型可用性实测（白名单该不该扩的判据） |

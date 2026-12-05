@@ -165,12 +165,6 @@ function parseWarnings(value: unknown): string[] {
   }
 }
 
-export function listRootRows(db: Database): DocIndexRootRow[] {
-  return (db.query("SELECT root FROM doc_index_roots ORDER BY root").all() as Array<{ root: string }>)
-    .map((row) => readRootRow(db, row.root))
-    .filter((row): row is DocIndexRootRow => row !== null);
-}
-
 export function writeRootRow(db: Database, row: DocIndexRootRow): void {
   db.query(`
     INSERT INTO doc_index_roots
@@ -299,11 +293,6 @@ export function knownPathsForRoot(db: Database, root: string): string[] {
   return (
     db.query("SELECT path FROM doc_index_files WHERE root = ?").all(root) as Array<{ path: string }>
   ).map((row) => row.path);
-}
-
-export function clearRoot(db: Database, root: string): void {
-  for (const absolutePath of knownPathsForRoot(db, root)) deleteFile(db, absolutePath);
-  db.query("DELETE FROM doc_index_roots WHERE root = ?").run(root);
 }
 
 export function rootStats(db: Database, root: string): { fileCount: number; chunkCount: number; unsupportedCount: number } {

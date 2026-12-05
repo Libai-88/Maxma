@@ -35,11 +35,6 @@ export function registerPluginProviderRegistrar(registrar: PluginProviderRegistr
   };
 }
 
-/** 是否已装注册器（自检/诊断用）。 */
-export function hasPluginProviderRegistrar(): boolean {
-  return registrars.size > 0;
-}
-
 /**
  * 让已装的注册器依次尝试接管该 provider。
  *

@@ -3,7 +3,8 @@
  * 返回值是给用户的
  * 可见反馈（成功/失败原因），由 `ChatInput` 的提示条展示。 */
 import { api } from '@/api'
-import { useChatStore, invalidateTurnsCache } from '@/stores/chat'
+import { useChatStore } from '@/stores/chat'
+import { invalidateTurnsCache } from '@/hooks/useChat'
 import { SLASH_COMMANDS } from '@/components/chat/ChatInput'
 
 export interface SlashContext {

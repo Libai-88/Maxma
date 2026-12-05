@@ -9,24 +9,13 @@
 
 import type { Context } from "hono";
 import { Hono } from "hono";
+import { requestIsLoopback } from "../middleware/loopback";
 
 import {
   addPathAllowlistEntry,
   listPathAllowlist,
   removePathAllowlistEntry,
 } from "../services/path-allowlist";
-
-interface BunServerLike {
-  requestIP?: (req: Request) => { address?: string } | null;
-}
-
-const LOOPBACK_ADDRESSES = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1", "localhost"]);
-
-function requestIsLoopback(c: Context): boolean {
-  const server = (c.env as { server?: BunServerLike } | undefined)?.server;
-  const address = server?.requestIP?.(c.req.raw)?.address;
-  return Boolean(address && LOOPBACK_ADDRESSES.has(address));
-}
 
 function error(c: Context, message: string, status: 400 | 403 | 404 | 409 | 500 = 400) {
   return c.json({ error: { code: "PATH_ALLOWLIST_ERROR", message } }, status);

@@ -7,12 +7,8 @@
 
 import * as path from "node:path";
 
-import type { MaxmaToolDescriptor, MaxmaToolResult } from "./descriptor";
+import { textResult, type MaxmaToolDescriptor, type MaxmaToolResult } from "./descriptor";
 import { findDefinition, findReferences, listSymbols, searchCode, syntaxDiagnostics } from "../codeintel/service";
-
-function result(text: string, details?: unknown): MaxmaToolResult {
-  return { content: [{ type: "text", text }], details };
-}
 
 function clampLimit(value: unknown, fallback: number): number {
   const number = Number(value);
@@ -20,7 +16,7 @@ function clampLimit(value: unknown, fallback: number): number {
 }
 
 function noIndexHint(): MaxmaToolResult {
-  return result("代码索引尚未建立。请先在工作台触发一次工作区代码索引（POST /api/code-index/build），再使用代码检索。", {
+  return textResult("代码索引尚未建立。请先在工作台触发一次工作区代码索引（POST /api/code-index/build），再使用代码检索。", {
     ok: false,
     reason: "INDEX_EMPTY",
   });
@@ -44,15 +40,15 @@ export function codeSearchTool(): MaxmaToolDescriptor {
     async execute(_toolCallId, params) {
       try {
         const query = String(params.query ?? "").trim();
-        if (!query) return result("query 不能为空。", { ok: false });
+        if (!query) return textResult("query 不能为空。", { ok: false });
         const hits = searchCode(query, clampLimit(params.limit, 20));
         if (hits.length === 0) return noIndexHint();
         const lines = hits.map((hit, index) =>
           `${index + 1}. ${hit.relPath} · ${hit.language}\n${hit.snippet.replace(/<mark>/g, "[").replace(/<\/mark>/g, "]")}`,
         );
-        return result(`代码检索命中 ${hits.length} 条：\n\n${lines.join("\n\n")}`, { ok: true, hits });
+        return textResult(`代码检索命中 ${hits.length} 条：\n\n${lines.join("\n\n")}`, { ok: true, hits });
       } catch (error) {
-        return result(`代码检索失败：${error instanceof Error ? error.message : String(error)}`, { ok: false });
+        return textResult(`代码检索失败：${error instanceof Error ? error.message : String(error)}`, { ok: false });
       }
     },
   };
@@ -77,19 +73,19 @@ export function codeSymbolsTool(cwd: string): MaxmaToolDescriptor {
       try {
         const requestedPath = typeof params.path === "string" ? params.path.trim() : "";
         const query = typeof params.query === "string" ? params.query.trim() : "";
-        if (!requestedPath && !query) return result("path 或 query 至少给一个。", { ok: false });
+        if (!requestedPath && !query) return textResult("path 或 query 至少给一个。", { ok: false });
         const symbols = listSymbols({
           ...(requestedPath ? { path: path.resolve(cwd, requestedPath) } : {}),
           ...(query ? { query } : {}),
           limit: clampLimit(params.limit, 100),
         });
-        if (symbols.length === 0) return result("没有命中符号。确认文件已建立索引，或换一个符号名。", { ok: true, symbols: [] });
+        if (symbols.length === 0) return textResult("没有命中符号。确认文件已建立索引，或换一个符号名。", { ok: true, symbols: [] });
         const lines = symbols.map((symbol) =>
           `${symbol.relPath}:${symbol.line}:${symbol.column} · ${symbol.kind} ${symbol.container ? `${symbol.container}.` : ""}${symbol.name}`,
         );
-        return result(`符号 ${symbols.length} 个：\n\n${lines.join("\n")}`, { ok: true, symbols });
+        return textResult(`符号 ${symbols.length} 个：\n\n${lines.join("\n")}`, { ok: true, symbols });
       } catch (error) {
-        return result(`符号查询失败：${error instanceof Error ? error.message : String(error)}`, { ok: false });
+        return textResult(`符号查询失败：${error instanceof Error ? error.message : String(error)}`, { ok: false });
       }
     },
   };
@@ -112,15 +108,15 @@ export function codeDefinitionTool(): MaxmaToolDescriptor {
     async execute(_toolCallId, params) {
       try {
         const name = String(params.name ?? "").trim();
-        if (!name) return result("name 不能为空。", { ok: false });
+        if (!name) return textResult("name 不能为空。", { ok: false });
         const definitions = findDefinition(name);
-        if (definitions.length === 0) return result(`没有找到「${name}」的定义。`, { ok: true, definitions: [] });
+        if (definitions.length === 0) return textResult(`没有找到「${name}」的定义。`, { ok: true, definitions: [] });
         const lines = definitions.map((definition) =>
           `${definition.relPath}:${definition.line}:${definition.column} · ${definition.kind}${definition.container ? ` (${definition.container})` : ""}`,
         );
-        return result(`「${name}」定义候选 ${definitions.length} 个：\n\n${lines.join("\n")}`, { ok: true, definitions });
+        return textResult(`「${name}」定义候选 ${definitions.length} 个：\n\n${lines.join("\n")}`, { ok: true, definitions });
       } catch (error) {
-        return result(`定义查询失败：${error instanceof Error ? error.message : String(error)}`, { ok: false });
+        return textResult(`定义查询失败：${error instanceof Error ? error.message : String(error)}`, { ok: false });
       }
     },
   };
@@ -144,15 +140,15 @@ export function codeReferencesTool(): MaxmaToolDescriptor {
     async execute(_toolCallId, params) {
       try {
         const name = String(params.name ?? "").trim();
-        if (!name) return result("name 不能为空。", { ok: false });
+        if (!name) return textResult("name 不能为空。", { ok: false });
         const references = findReferences(name, clampLimit(params.limit, 50));
-        if (references.length === 0) return result(`没有找到「${name}」的引用。`, { ok: true, references: [] });
+        if (references.length === 0) return textResult(`没有找到「${name}」的引用。`, { ok: true, references: [] });
         const lines = references.map((reference) =>
           `${reference.relPath}:${reference.line}:${reference.column}${reference.isDefinition ? " [定义]" : ""} ${reference.preview}`,
         );
-        return result(`「${name}」引用 ${references.length} 条：\n\n${lines.join("\n")}`, { ok: true, references });
+        return textResult(`「${name}」引用 ${references.length} 条：\n\n${lines.join("\n")}`, { ok: true, references });
       } catch (error) {
-        return result(`引用查询失败：${error instanceof Error ? error.message : String(error)}`, { ok: false });
+        return textResult(`引用查询失败：${error instanceof Error ? error.message : String(error)}`, { ok: false });
       }
     },
   };
@@ -175,16 +171,16 @@ export function codeDiagnosticsTool(cwd: string): MaxmaToolDescriptor {
     async execute(_toolCallId, params) {
       try {
         const requestedPath = String(params.path ?? "").trim();
-        if (!requestedPath) return result("path 不能为空。", { ok: false });
+        if (!requestedPath) return textResult("path 不能为空。", { ok: false });
         const absolute = path.resolve(cwd, requestedPath);
         const diagnostics = syntaxDiagnostics(absolute);
-        if (diagnostics.length === 0) return result("语法诊断通过（0 条）；未做跨文件类型检查。", { ok: true, diagnostics });
+        if (diagnostics.length === 0) return textResult("语法诊断通过（0 条）；未做跨文件类型检查。", { ok: true, diagnostics });
         const lines = diagnostics.map((diagnostic) =>
           `${path.relative(cwd, diagnostic.file)}:${diagnostic.line}:${diagnostic.column} · ${diagnostic.severity} TS${diagnostic.code} ${diagnostic.message}`,
         );
-        return result(`语法诊断 ${diagnostics.length} 条：\n\n${lines.join("\n")}`, { ok: true, diagnostics });
+        return textResult(`语法诊断 ${diagnostics.length} 条：\n\n${lines.join("\n")}`, { ok: true, diagnostics });
       } catch (error) {
-        return result(`诊断失败：${error instanceof Error ? error.message : String(error)}`, { ok: false });
+        return textResult(`诊断失败：${error instanceof Error ? error.message : String(error)}`, { ok: false });
       }
     },
   };

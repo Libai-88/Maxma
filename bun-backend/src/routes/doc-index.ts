@@ -9,22 +9,11 @@
 
 import type { Context } from "hono";
 import { Hono } from "hono";
+import { requestIsLoopback } from "../middleware/loopback";
 
 import { getWorkspaceRoot, listWorkspaceRoots } from "../services/workspace-store";
 import { cancelDocIndex, getDocIndexStatus, startDocIndex } from "../../../bun-sidecar/src/docintel/index";
 import { searchDocs } from "../../../bun-sidecar/src/docintel/search";
-
-interface BunServerLike {
-  requestIP?: (req: Request) => { address?: string } | null;
-}
-
-const LOOPBACK_ADDRESSES = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1", "localhost"]);
-
-function requestIsLoopback(c: Context): boolean {
-  const server = (c.env as { server?: BunServerLike } | undefined)?.server;
-  const address = server?.requestIP?.(c.req.raw)?.address;
-  return Boolean(address && LOOPBACK_ADDRESSES.has(address));
-}
 
 function requireLoopback(c: Context): void {
   if (!requestIsLoopback(c)) throw new Error("文档索引接口只允许本机访问");

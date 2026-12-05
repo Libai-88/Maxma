@@ -18,15 +18,12 @@ import {
   CoworkValidationError,
 } from "./cowork-errors";
 import type { CoworkEvent, CoworkProject, CoworkProjectAsset, CoworkTask } from "./cowork-store";
+import { nowIso } from "./cowork-store-support";
 
 export interface CoworkProjectContext {
   db: Database;
   getTask: (taskId: string) => CoworkTask;
   appendEvent: (taskId: string, runId: string | null, type: string, payload: Record<string, unknown>) => CoworkEvent;
-}
-
-function nowIso(): string {
-  return new Date().toISOString();
 }
 
 export function coworkProjectAssetsRoot(projectId: string): string {

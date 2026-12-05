@@ -140,9 +140,9 @@ describe("依赖树可复现性", () => {
         drift.push(`${pkg}: backend=${back[pkg]} / sidecar=${side[pkg]}`);
       }
       if (back[pkg] && /[\^~]/.test(back[pkg])) drift.push(`${pkg} 不是精确锁定：${back[pkg]}`);
-      // 声明版本必须等于契约里的 PI_ENGINE_VERSION —— 便携包读不到 pi 的
-      // package.json（pi 被内联进 server.js），capabilities 展示的引擎版本
-      // 就靠这个常量兜底；它和真实锁定值漂移 = 界面上报假版本。
+      // 声明版本必须等于契约里的 PI_ENGINE_VERSION —— capabilities 展示的引擎
+      // 版本靠这个常量，它和真实锁定值漂移 = 界面上报假版本。（pi 自 2026-12 起
+      // 外置，不再内联进 server.js；常量仍保留为单一声明源与打包期核对点。）
       if (back[pkg] && back[pkg] !== PI_ENGINE_VERSION) {
         drift.push(`${pkg}: package.json=${back[pkg]} 但 PI_ENGINE_VERSION=${PI_ENGINE_VERSION}`);
       }

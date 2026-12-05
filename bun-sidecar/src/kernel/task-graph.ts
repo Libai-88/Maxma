@@ -245,10 +245,6 @@ export class TaskGraph {
     );
   }
 
-  get cancelReasonText(): string {
-    return this.cancelReason;
-  }
-
   private blockDependents(failedId: string): void {
     const queue = [failedId];
     while (queue.length > 0) {

@@ -9,11 +9,11 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { agentAuditDir } from "../agent-audit";
-import type { HookEventName, HookRunRecord } from "./hook-types";
+import type { HookRunRecord } from "./hook-types";
 
 const MAX_AUDIT_BYTES = 8 * 1024 * 1024;
 
-export function hooksAuditPath(): string {
+function hooksAuditPath(): string {
   return path.join(agentAuditDir(), "hooks_audit.jsonl");
 }
 
@@ -54,8 +54,4 @@ export function recordHookRun(input: {
   } catch (error) {
     console.warn("[hooks] audit write failed:", error);
   }
-}
-
-export function hookEventLabel(event: HookEventName): string {
-  return event;
 }

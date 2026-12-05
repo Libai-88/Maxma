@@ -70,50 +70,6 @@ export interface ContextRef {
 
 export type ParsedRef = FileRef | FolderRef | CiteRef | WebLinkRef | ToolRef | ImageRef | SelectionRef | ContextRef
 
-/**
- * 引用 chip 渲染配置，每种 type 自注册 icon 名与 tooltip 函数。
- * 添加新类型只需在此增加一条记录，ReferenceChip 组件无需改动。
- */
-export interface RefChipConfig {
-  icon: string
-  tooltip: (ref: ParsedRef) => string
-}
-
-export const REF_CHIP_CONFIG: Record<string, RefChipConfig> = {
-  file: {
-    icon: 'file',
-    tooltip: (r: ParsedRef) => (r as FileRef).path,
-  },
-  folder: {
-    icon: 'menu-folder',
-    tooltip: (r: ParsedRef) => (r as FolderRef).path,
-  },
-  cite: {
-    icon: 'cite-speech',
-    tooltip: (r: ParsedRef) => (r as CiteRef).text,
-  },
-  selection: {
-    icon: 'cite',
-    tooltip: (r: ParsedRef) => (r as SelectionRef).preview,
-  },
-  context: {
-    icon: 'cite-speech',
-    tooltip: (r: ParsedRef) => (r as ContextRef).text,
-  },
-  web_link: {
-    icon: 'link',
-    tooltip: (r: ParsedRef) => (r as WebLinkRef).url,
-  },
-  tool: {
-    icon: 'tool',
-    tooltip: (r: ParsedRef) => `工具: ${(r as ToolRef).name}`,
-  },
-  image: {
-    icon: 'image',
-    tooltip: (r: ParsedRef) => `图片: ${(r as ImageRef).label}`,
-  },
-}
-
 export interface ParseResult {
   cleanText: string
   refs: ParsedRef[]
@@ -150,7 +106,7 @@ export function parseReferences(text: string): ParseResult {
   return { cleanText, refs }
 }
 
-export function buildRefsBlock(refs: ParsedRef[]): string {
+function buildRefsBlock(refs: ParsedRef[]): string {
   if (refs.length === 0) return ''
   return `\n\n${REFS_START}${JSON.stringify(refs)}${REFS_END}`
 }

@@ -39,6 +39,7 @@ import {
   type PackMeta,
   walkPackImages,
 } from "../../../bun-shared/dsh-meme/memes";
+import * as shared from "../../../bun-shared/dsh-meme/memes";
 
 const IMAGE_EXTS = new Set([".webp", ".png", ".jpg", ".jpeg", ".gif"]);
 const MAX_UPLOAD = 8 * 1024 * 1024;
@@ -440,7 +441,7 @@ export function listPacks(): Array<PackMeta & { enabled: boolean }> {
 
 function scanPacksAll(): PackMeta[] {
   // 直接 import 的函数会读 module 位置；Maxma 必须显式传两个根。
-  const { scanPacks } = requireShared();
+  const { scanPacks } = shared;
   const packs = scanPacks(builtinPackDir(), packsDir());
   // 内置目录物理名是 config/stickers；对外稳定 id 必须是 maxma_builtin。
   return packs.map((pack) =>
@@ -448,12 +449,6 @@ function scanPacksAll(): PackMeta[] {
       ? { ...pack, id: BUILTIN_PACK_ID }
       : pack,
   );
-}
-
-// 避免循环依赖的薄封装；shared 模块是纯函数，不依赖本模块。
-import * as shared from "../../../bun-shared/dsh-meme/memes";
-function requireShared() {
-  return shared;
 }
 
 export function settingsEnabledIds(): string[] {

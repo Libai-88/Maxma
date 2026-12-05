@@ -116,12 +116,6 @@ export function readRootRow(db: Database, root: string): IndexRootRow | null {
   };
 }
 
-export function listRootRows(db: Database): IndexRootRow[] {
-  return (db.query("SELECT root FROM code_index_roots ORDER BY root").all() as Array<{ root: string }>)
-    .map((row) => readRootRow(db, row.root))
-    .filter((row): row is IndexRootRow => row !== null);
-}
-
 export function writeRootRow(db: Database, row: IndexRootRow): void {
   db.query(`
     INSERT INTO code_index_roots (root, label, indexed_at, status, file_count, error, progress)
@@ -213,9 +207,4 @@ export function deleteFile(db: Database, absolutePath: string): void {
 export function knownPathsForRoot(db: Database, root: string): string[] {
   return (db.query("SELECT path FROM code_index_files WHERE root = ?").all(root) as Array<{ path: string }>)
     .map((row) => row.path);
-}
-
-export function clearRoot(db: Database, root: string): void {
-  for (const absolutePath of knownPathsForRoot(db, root)) deleteFile(db, absolutePath);
-  db.query("DELETE FROM code_index_roots WHERE root = ?").run(root);
 }

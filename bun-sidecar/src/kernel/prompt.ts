@@ -9,9 +9,7 @@
  *     并等待 idle），与 cancel 语义一致。
  */
 
-export interface PiDoneGuard {
-  done: boolean;
-}
+import type { PiDoneGuard } from "./events";
 
 /** pi AgentSession 的 prompt/abort 最小结构面（官方签名）。 */
 export interface PiPromptCapableSession {

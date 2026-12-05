@@ -310,6 +310,22 @@ describe("后端打包契约", () => {
     expect(config).toContain("!node_modules/{**/*}");
   });
 
+  test("引擎必须外置：pi 不许再被内联进 server.js（一键换引擎的前提）", () => {
+    // 内联时 server.js 34.7MB、含 1210 处引擎符号，升级 pi 只能重打后端产物；
+    // 外置后 server.js 约 14.7MB，换引擎 = 换 node_modules/@earendil-works。
+    const build = fs.readFileSync(buildServerMjs, "utf8");
+    // 引擎根包必须在闭包求值的根清单里，否则会被内联
+    expect(build, "build-server.mjs 缺少 ENGINE_ROOTS，引擎会被内联").toContain("ENGINE_ROOTS");
+    expect(build).toContain("@earendil-works/pi-coding-agent");
+    // 并且要有“内联即报错”的标记词守卫（只在实现里出现、不在 import 行）
+    const engineMarker = build.match(/"@earendil-works\/pi-coding-agent":\s*"([^"]+)"/);
+    expect(engineMarker, "缺少引擎内联守卫的标记词").toBeTruthy();
+    // 换引擎脚本必须存在，且声明不改 server.js
+    const swap = fs.readFileSync(path.join(repoRoot, "scripts/swap-engine.mjs"), "utf8");
+    expect(swap).toContain("server.js 未改动");
+    expect(swap).toContain("@earendil-works");
+  });
+
   test("便携冒烟脚本能验两种布局（Web 便携包 / 桌面运行目录）", () => {
     // 两种布局同构（server.js + bun.exe + portable.flag + version.py + externals.json），
     // 所以一个脚本就该能验两者；默认配置位置不同，用 -SeedDefaults 兜住。

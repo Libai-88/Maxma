@@ -22,11 +22,12 @@ dist\bun-server\
   node_modules\
     sharp\ @img\ ... ← sharp 原生件（贴纸上传的图片转换）
     dsh-codearts-auth\ @deepseek-ai\ ... jose\ undici\   ← 插件栈
+    @earendil-works\ ...        ← **pi 引擎**（外置，见 §4.8）
 ```
 
 ⚠️ **`externals.json` 是构建链的关键契约**，别删也别手改：它由
-`bun-backend/build-server.mjs` 从插件栈的 `package.json` **递归求依赖闭包**得到
-（当前 23 个包），`build-server.bat`、`electron-builder.config.cjs`、
+`bun-backend/build-server.mjs` 从插件栈 + 引擎的 `package.json` **递归求依赖闭包**得到
+（当前 139 个包），`build-server.bat`、`electron-builder.config.cjs`、
 `portable-smoke-test.ps1` 三处都读它。
 
 ## 2. 依赖顺序
@@ -157,6 +158,25 @@ web\dist 必须先清后拷」。
 代码一字不动重跑一次，SHA-256 也会变（实测 `29e3…` → `ca4f…`）。所以 sha256 只能用于
 "确认对方拿到的是我这次给的同一个包"，不能用来判断"代码有没有变"。
 
+### 4.10 引擎（pi）也必须外置：一键换引擎的前提
+
+2026-12 之前 `@earendil-works/*` 被内联进 `server.js`（34.7MB、1210 处引擎符号），
+于是"升级 pi"只能重跑 `build-server` + 重打便携包，用户手里那份只能整体替换。
+
+现在 `build-server.mjs` 把引擎根包列进 `ENGINE_ROOTS`，与插件栈同一条 external 路径：
+
+- `server.js` 从 34.7MB 降到 **14.7MB**，只剩 Maxma 自己的代码；
+- 引擎在运行时从 `node_modules/@earendil-works/*` 解析（`import` 语句，不是内联）；
+- **换引擎 = 换那个目录**，`server.js` 一个字节都不用动：
+  `node scripts/swap-engine.mjs <产物目录>`（备份旧目录 → 拷新闭包 → 版本校验 → 失败回滚）；
+- 内联守卫：`INLINE_MARKERS` 里加了 `"@earendil-works/pi-coding-agent": "isBunBinary"`，
+  一旦有人把引擎从 external 里拿掉，构建当场报错（标记词取自 pi 实现内部，
+  不在 import 行或错误文案里出现——第一版用 `DefaultResourceLoader` 会误报，
+  因为它是具名导入、会出现在 `import { … }` 那一行）。
+
+升级流程因此变成两段：`upgrade-pi.mjs` 改版本 + 装依赖 + 跑契约测试（仓库内），
+`swap-engine.mjs` 把新引擎拷进已部署产物（现场），两者都不需要重打 `server.js`。
+
 ## 5. 回归测试
 
 ```text
@@ -222,7 +242,7 @@ git tag
 
 | 产物 | 体积 |
 | --- | --- |
-| `dist\bun-server\server.js` | 20.6 MB |
+| `dist\bun-server\server.js` | 14.7 MB（2026-12 引擎外置后；此前 34.7 MB 含内联引擎） |
 | `dist\bun-server\bun.exe` | 94 MB |
 | `dist\bun-server\node_modules\`（sharp + 插件栈） | 约 40 MB |
 | `..\MaxmaHere-Portable\` | 约 201 MB |

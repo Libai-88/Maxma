@@ -5,8 +5,8 @@
  * 项目记忆写入必须显式 confirmed=true，拒绝“验收后自动污染”。
  */
 
-import type { Context } from "hono";
 import { Hono } from "hono";
+import { coworkErrorResponse } from "../services/cowork-errors";
 
 import {
   CoworkConflictError,
@@ -18,21 +18,11 @@ import {
   addProjectMemory,
   searchProjectMemories,
 } from "../services/cowork-project-memory";
+import { trimText } from "../services/cowork-store-support";
 
 export interface CoworkProjectRoutesDeps {
   store: () => CoworkStore;
   enabled: () => boolean;
-}
-
-function errorResponse(c: Context, err: unknown): Response {
-  if (err instanceof CoworkNotFoundError) return c.json({ detail: err.message }, 404);
-  if (err instanceof CoworkConflictError) return c.json({ detail: err.message }, 409);
-  if (err instanceof CoworkValidationError) return c.json({ detail: err.message }, 400);
-  return c.json({ detail: err instanceof Error ? err.message : String(err) }, 400);
-}
-
-function text(value: unknown, max: number): string {
-  return typeof value === "string" ? value.trim().slice(0, max) : "";
 }
 
 export function createCoworkProjectRoutes(deps: CoworkProjectRoutesDeps): Hono {
@@ -56,19 +46,19 @@ export function createCoworkProjectRoutes(deps: CoworkProjectRoutesDeps): Hono {
     try {
       const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
       const project = getStore().createProject({
-        title: text(body.title, 200),
-        instructions: text(body.instructions, 20_000),
+        title: trimText(body.title, 200),
+        instructions: trimText(body.instructions, 20_000),
         workspace_roots: body.workspace_roots,
         default_template_ids: body.default_template_ids,
         model_policy: body.model_policy && typeof body.model_policy === "object"
           && !Array.isArray(body.model_policy)
           ? body.model_policy as Record<string, unknown>
           : {},
-        data_policy: text(body.data_policy, 20),
+        data_policy: trimText(body.data_policy, 20),
       });
       return c.json({ project }, 201);
     } catch (err) {
-      return errorResponse(c, err);
+      return coworkErrorResponse(c, err, 400);
     }
   });
 
@@ -84,7 +74,7 @@ export function createCoworkProjectRoutes(deps: CoworkProjectRoutesDeps): Hono {
         events: store.listProjectEvents(project.id, 50),
       });
     } catch (err) {
-      return errorResponse(c, err);
+      return coworkErrorResponse(c, err, 400);
     }
   });
 
@@ -92,19 +82,19 @@ export function createCoworkProjectRoutes(deps: CoworkProjectRoutesDeps): Hono {
     try {
       const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
       const project = getStore().updateProject(c.req.param("id"), {
-        title: body.title === undefined ? undefined : text(body.title, 200),
-        instructions: body.instructions === undefined ? undefined : text(body.instructions, 20_000),
+        title: body.title === undefined ? undefined : trimText(body.title, 200),
+        instructions: body.instructions === undefined ? undefined : trimText(body.instructions, 20_000),
         workspace_roots: body.workspace_roots,
         default_template_ids: body.default_template_ids,
         model_policy: body.model_policy && typeof body.model_policy === "object"
           && !Array.isArray(body.model_policy)
           ? body.model_policy as Record<string, unknown>
           : undefined,
-        data_policy: body.data_policy === undefined ? undefined : text(body.data_policy, 20),
+        data_policy: body.data_policy === undefined ? undefined : trimText(body.data_policy, 20),
       });
       return c.json({ project });
     } catch (err) {
-      return errorResponse(c, err);
+      return coworkErrorResponse(c, err, 400);
     }
   });
 
@@ -112,12 +102,12 @@ export function createCoworkProjectRoutes(deps: CoworkProjectRoutesDeps): Hono {
     try {
       const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
       const asset = getStore().addProjectAsset(c.req.param("id"), {
-        path: text(body.path, 2000),
-        label: text(body.label, 200),
+        path: trimText(body.path, 2000),
+        label: trimText(body.label, 200),
       });
       return c.json({ asset }, 201);
     } catch (err) {
-      return errorResponse(c, err);
+      return coworkErrorResponse(c, err, 400);
     }
   });
 
@@ -126,19 +116,19 @@ export function createCoworkProjectRoutes(deps: CoworkProjectRoutesDeps): Hono {
       getStore().removeProjectAsset(c.req.param("id"), c.req.param("assetId"));
       return c.json({ ok: true });
     } catch (err) {
-      return errorResponse(c, err);
+      return coworkErrorResponse(c, err, 400);
     }
   });
 
   app.post("/api/cowork/projects/:id/assets/:assetId/attach", async (c) => {
     try {
       const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
-      const taskId = text(body.task_id, 200);
+      const taskId = trimText(body.task_id, 200);
       if (!taskId) throw new CoworkValidationError("task_id 不能为空");
       const task = getStore().attachAssetToTask(c.req.param("id"), c.req.param("assetId"), taskId);
       return c.json({ task });
     } catch (err) {
-      return errorResponse(c, err);
+      return coworkErrorResponse(c, err, 400);
     }
   });
 
@@ -148,7 +138,7 @@ export function createCoworkProjectRoutes(deps: CoworkProjectRoutesDeps): Hono {
       const memory = searchProjectMemories(project.id, c.req.query("q") ?? "", Number(c.req.query("limit") ?? 20));
       return c.json({ memory });
     } catch (err) {
-      return errorResponse(c, err);
+      return coworkErrorResponse(c, err, 400);
     }
   });
 
@@ -159,12 +149,12 @@ export function createCoworkProjectRoutes(deps: CoworkProjectRoutesDeps): Hono {
         throw new CoworkValidationError("写入项目记忆需要用户确认（confirmed=true）");
       }
       const project = getStore().getProject(c.req.param("id"));
-      const content = text(body.content, 4000);
+      const content = trimText(body.content, 4000);
       if (!content) throw new CoworkValidationError("记忆内容不能为空");
-      const record = addProjectMemory(project.id, content, text(body.category, 40) || "任务摘要");
+      const record = addProjectMemory(project.id, content, trimText(body.category, 40) || "任务摘要");
       return c.json({ memory: record }, 201);
     } catch (err) {
-      return errorResponse(c, err);
+      return coworkErrorResponse(c, err, 400);
     }
   });
 

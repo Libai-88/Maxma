@@ -19,8 +19,8 @@
       "meaningful": 1194
     },
     "web/src/api/index.ts": {
-      "lines": 1095,
-      "meaningful": 943
+      "lines": 1024,
+      "meaningful": 879
     },
     "web/src/hooks/useChat.ts": {
       "lines": 2645,

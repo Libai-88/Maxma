@@ -180,7 +180,7 @@
   --card-foreground: #47535B;
   --popover: oklch(0.9522 0.0306 98.9 / 96%);
   --popover-foreground: #47535B;
-  --primary: #8DA101;
+  --primary: #909D5D;
   --primary-foreground: #16181A;
   --secondary: oklch(0.9101 0.0296 98.5 / 16%);
   --secondary-foreground: #47535B;
@@ -190,7 +190,7 @@
   --accent-foreground: #47535B;
   --border: oklch(0.9101 0.0296 98.5 / 55%);
   --input: oklch(0.9101 0.0296 98.5 / 70%);
-  --ring: #8DA101;
+  --ring: #909D5D;
 
   --glass-rim: oklch(1 0 0 / 90%);
   --glass-inner: oklch(1 0 0 / 35%);
@@ -202,38 +202,38 @@
   --glass-lift: oklch(0 0 0 / 14%);
   --glass-control: oklch(1 0 0 / 55%);
   --glass-control-rim: oklch(1 0 0 / 80%);
-  --glass-state: oklch(0.6697 0.1560 118.2 / 9%);
+  --glass-state: oklch(0.6697 0.0880 118.2 / 9%);
   --glass-state-rim: oklch(1 0 0 / 85%);
   --glass-state-edge: oklch(0.4348 0.0201 237.2 / 13%);
-  --glass-state-armed: oklch(0.6697 0.1560 118.2 / 26%);
+  --glass-state-armed: oklch(0.6697 0.0880 118.2 / 26%);
   --hover: oklch(0.4348 0.0201 237.2 / 10%);
   --hover-faint: oklch(0.4348 0.0201 237.2 / 5.5%);
   --primary-solid: 88%;
   --primary-rim: oklch(1 0 0 / 30%);
   --primary-under: oklch(0 0 0 / 45%);
   --primary-inner: oklch(1 0 0 / 7%);
-  --primary-edge: oklch(0.6697 0.1560 118.2 / 30%);
+  --primary-edge: oklch(0.6697 0.0880 118.2 / 30%);
   --field: oklch(1 0 0 / 60%);
   --field-rim: oklch(1 0 0);
   --field-edge: oklch(0.4348 0.0201 237.2 / 14%);
   --well-shade: oklch(0 0 0 / 14%);
   --well-rim: oklch(1 0 0 / 85%);
-  --focus-line: oklch(0.4875 0.1233 125.5 / 50%);
+  --focus-line: oklch(0.4875 0.0700 125.5 / 50%);
   --knob: oklch(1 0 0);
   --knob-shade: oklch(0 0 0 / 30%);
   --mark-solid: 84%;
   --mark-rim: oklch(1 0 0);
   --mark-edge: oklch(0.4348 0.0201 237.2 / 22%);
   --mark-line: oklch(0.4348 0.0201 237.2 / 30%);
-  --light-1: oklch(0.6697 0.1560 118.2 / 7%);
+  --light-1: oklch(0.6697 0.0880 118.2 / 7%);
   --light-2: oklch(0.6343 0.1118 236.3 / 10%);
-  --light-3: oklch(0.6697 0.1560 118.2 / 4%);
+  --light-3: oklch(0.6697 0.0880 118.2 / 4%);
 
-  --brand: #8DA101;
+  --brand: #909D5D;
   --brand-foreground: #16181A;
-  --brand-muted: oklch(0.6697 0.1560 118.2 / 12%);
+  --brand-muted: oklch(0.6697 0.0880 118.2 / 12%);
 
-  --link: #4F6B00;
+  --link: #56673A;
   --code-inline: var(--link);
   --syn-keyword: var(--link);
   --syn-string: var(--brand);
@@ -242,12 +242,12 @@
 
   --sidebar: oklch(0.9522 0.0306 98.9 / 44%);
   --sidebar-foreground: #47535B;
-  --sidebar-primary: #8DA101;
+  --sidebar-primary: #909D5D;
   --sidebar-primary-foreground: #16181A;
   --sidebar-accent: oklch(0.9101 0.0296 98.5 / 16%);
   --sidebar-accent-foreground: #47535B;
   --sidebar-border: oklch(0.9101 0.0296 98.5 / 55%);
-  --sidebar-ring: #8DA101;
+  --sidebar-ring: #909D5D;
 }
 
 /* 苔原 · 深色 — Everforest */
@@ -340,7 +340,7 @@
   --card-foreground: #46302C;
   --popover: oklch(0.9881 0.0067 53.4 / 96%);
   --popover-foreground: #46302C;
-  --primary: #B04E63;
+  --primary: #AA5365;
   --primary-foreground: #FFFFFF;
   --secondary: oklch(0.9212 0.0204 58.1 / 16%);
   --secondary-foreground: #46302C;
@@ -350,7 +350,7 @@
   --accent-foreground: #46302C;
   --border: oklch(0.9212 0.0204 58.1 / 55%);
   --input: oklch(0.9212 0.0204 58.1 / 70%);
-  --ring: #B04E63;
+  --ring: #AA5365;
 
   --glass-rim: oklch(1 0 0 / 90%);
   --glass-inner: oklch(1 0 0 / 35%);
@@ -389,11 +389,11 @@
   --light-2: oklch(0.6765 0.0853 192.4 / 10%);
   --light-3: oklch(0.5545 0.1290 8.9 / 4%);
 
-  --brand: #B04E63;
+  --brand: #AA5365;
   --brand-foreground: #FFFFFF;
   --brand-muted: oklch(0.5545 0.1290 8.9 / 12%);
 
-  --link: #B04E63;
+  --link: #AA5365;
   --code-inline: var(--link);
   --syn-keyword: var(--link);
   --syn-string: var(--brand);
@@ -402,12 +402,12 @@
 
   --sidebar: oklch(0.9881 0.0067 53.4 / 44%);
   --sidebar-foreground: #46302C;
-  --sidebar-primary: #B04E63;
+  --sidebar-primary: #AA5365;
   --sidebar-primary-foreground: #FFFFFF;
   --sidebar-accent: oklch(0.9212 0.0204 58.1 / 16%);
   --sidebar-accent-foreground: #46302C;
   --sidebar-border: oklch(0.9212 0.0204 58.1 / 55%);
-  --sidebar-ring: #B04E63;
+  --sidebar-ring: #AA5365;
 }
 
 /* 蜜桃 · 深色 — Primrose Peach */
@@ -420,7 +420,7 @@
   --card-foreground: #F0E6DC;
   --popover: oklch(0.2728 0.0178 165.6 / 96%);
   --popover-foreground: #F0E6DC;
-  --primary: #FFACBD;
+  --primary: #EAB8C0;
   --primary-foreground: #2B1A1F;
   --secondary: oklch(0.3689 0.0267 161.7 / 18%);
   --secondary-foreground: #F0E6DC;
@@ -430,7 +430,7 @@
   --accent-foreground: #F0E6DC;
   --border: oklch(0.3689 0.0267 161.7 / 45%);
   --input: oklch(0.3689 0.0267 161.7 / 60%);
-  --ring: #FFACBD;
+  --ring: #EAB8C0;
 
   --glass-rim: oklch(1 0 0 / 16%);
   --glass-inner: oklch(1 0 0 / 4%);
@@ -469,11 +469,11 @@
   --light-2: transparent;
   --light-3: transparent;
 
-  --brand: #FFACBD;
+  --brand: #EAB8C0;
   --brand-foreground: #2B1A1F;
-  --brand-muted: oklch(0.8291 0.0993 6.0 / 15%);
+  --brand-muted: oklch(0.8291 0.0580 8.0 / 15%);
 
-  --link: #FFACBD;
+  --link: #EAB8C0;
   --code-inline: var(--link);
   --syn-keyword: var(--link);
   --syn-string: var(--brand);
@@ -482,12 +482,12 @@
 
   --sidebar: oklch(0.2728 0.0178 165.6 / 32%);
   --sidebar-foreground: #F0E6DC;
-  --sidebar-primary: #FFACBD;
+  --sidebar-primary: #EAB8C0;
   --sidebar-primary-foreground: #2B1A1F;
   --sidebar-accent: oklch(0.3689 0.0267 161.7 / 18%);
   --sidebar-accent-foreground: #F0E6DC;
   --sidebar-border: oklch(0.3689 0.0267 161.7 / 45%);
-  --sidebar-ring: #FFACBD;
+  --sidebar-ring: #EAB8C0;
 }
 
 /* 樱花 · 浅色 — Light Pink */
@@ -500,7 +500,7 @@
   --card-foreground: #54494B;
   --popover: oklch(0.9598 0.0066 340.4 / 96%);
   --popover-foreground: #54494B;
-  --primary: #9D3C5E;
+  --primary: #96435F;
   --primary-foreground: #FFFFFF;
   --secondary: oklch(0.8729 0.0241 354.4 / 16%);
   --secondary-foreground: #54494B;
@@ -510,7 +510,7 @@
   --accent-foreground: #54494B;
   --border: oklch(0.8729 0.0241 354.4 / 55%);
   --input: oklch(0.8729 0.0241 354.4 / 70%);
-  --ring: #9D3C5E;
+  --ring: #96435F;
 
   --glass-rim: oklch(1 0 0 / 90%);
   --glass-inner: oklch(1 0 0 / 35%);
@@ -546,14 +546,14 @@
   --mark-edge: oklch(0.4171 0.0151 5.4 / 22%);
   --mark-line: oklch(0.4171 0.0151 5.4 / 30%);
   --light-1: oklch(0.4994 0.1331 1.4 / 7%);
-  --light-2: oklch(0.7495 0.1719 355.1 / 10%);
+  --light-2: oklch(0.7495 0.0900 355.1 / 10%);
   --light-3: oklch(0.4994 0.1331 1.4 / 4%);
 
-  --brand: #9D3C5E;
+  --brand: #96435F;
   --brand-foreground: #FFFFFF;
   --brand-muted: oklch(0.4994 0.1331 1.4 / 12%);
 
-  --link: #9D3C5E;
+  --link: #96435F;
   --code-inline: var(--link);
   --syn-keyword: var(--link);
   --syn-string: var(--brand);
@@ -562,12 +562,12 @@
 
   --sidebar: oklch(0.9598 0.0066 340.4 / 44%);
   --sidebar-foreground: #54494B;
-  --sidebar-primary: #9D3C5E;
+  --sidebar-primary: #96435F;
   --sidebar-primary-foreground: #FFFFFF;
   --sidebar-accent: oklch(0.8729 0.0241 354.4 / 16%);
   --sidebar-accent-foreground: #54494B;
   --sidebar-border: oklch(0.8729 0.0241 354.4 / 55%);
-  --sidebar-ring: #9D3C5E;
+  --sidebar-ring: #96435F;
 }
 
 /* 樱花 · 深色 — Light Pink */
@@ -580,7 +580,7 @@
   --card-foreground: #F5F5F5;
   --popover: oklch(0.2649 0 0 / 96%);
   --popover-foreground: #F5F5F5;
-  --primary: #F15FB4;
+  --primary: #C987A5;
   --primary-foreground: #221018;
   --secondary: oklch(0.3904 0.0000 89.9 / 18%);
   --secondary-foreground: #F5F5F5;
@@ -590,7 +590,7 @@
   --accent-foreground: #F5F5F5;
   --border: oklch(0.3904 0.0000 89.9 / 45%);
   --input: oklch(0.3904 0.0000 89.9 / 60%);
-  --ring: #F15FB4;
+  --ring: #C987A5;
 
   --glass-rim: oklch(1 0 0 / 16%);
   --glass-inner: oklch(1 0 0 / 4%);
@@ -629,11 +629,11 @@
   --light-2: transparent;
   --light-3: transparent;
 
-  --brand: #F15FB4;
+  --brand: #C987A5;
   --brand-foreground: #221018;
-  --brand-muted: oklch(0.6970 0.1994 347.5 / 15%);
+  --brand-muted: oklch(0.6970 0.0880 333.0 / 15%);
 
-  --link: #F15FB4;
+  --link: #C987A5;
   --code-inline: var(--link);
   --syn-keyword: var(--link);
   --syn-string: var(--brand);
@@ -642,12 +642,12 @@
 
   --sidebar: oklch(0.2649 0 0 / 32%);
   --sidebar-foreground: #F5F5F5;
-  --sidebar-primary: #F15FB4;
+  --sidebar-primary: #C987A5;
   --sidebar-primary-foreground: #221018;
   --sidebar-accent: oklch(0.3904 0.0000 89.9 / 18%);
   --sidebar-accent-foreground: #F5F5F5;
   --sidebar-border: oklch(0.3904 0.0000 89.9 / 45%);
-  --sidebar-ring: #F15FB4;
+  --sidebar-ring: #C987A5;
 }
 
 /* 墨浪 · 浅色 — Kanagawa */

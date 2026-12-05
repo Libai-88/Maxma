@@ -10,6 +10,7 @@ import type { Context } from "hono";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
+import { requestIsLoopback } from "../middleware/loopback";
 import { getApiDataDir } from "../app-paths";
 import { listWorkspaceRoots } from "../services/workspace-store";
 import { listPathAllowlist } from "../services/path-allowlist";
@@ -25,18 +26,6 @@ function agentLogPath(): string {
 
 function snapshotsDir(): string {
   return path.join(getApiDataDir(), "agent_snapshots");
-}
-
-interface BunServerLike {
-  requestIP?: (req: Request) => { address?: string } | null;
-}
-
-const LOOPBACK_ADDRESSES = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1", "localhost"]);
-
-function requestIsLoopback(c: Context): boolean {
-  const server = (c.env as { server?: BunServerLike } | undefined)?.server;
-  const address = server?.requestIP?.(c.req.raw)?.address;
-  return Boolean(address && LOOPBACK_ADDRESSES.has(address));
 }
 
 function loadAgentRecords(limit = 2000): AuditRecord[] {

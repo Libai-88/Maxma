@@ -46,6 +46,11 @@ if (fs.existsSync(outfile)) fs.rmSync(outfile, { force: true });
  *    且两边清单必须一致 —— 因此闭包会**写进一个清单文件**供 .bat 读取，
  *    避免「.mjs 里改了、.bat 没跟上」这种只在打包后才暴露的漂移。
  */
+/** 引擎根包：与插件栈同理必须外置 —— 让升级 pi 只换 node_modules，不必重打 server.js。 */
+const ENGINE_ROOTS = [
+  "@earendil-works/pi-coding-agent",
+];
+
 const PLUGIN_ROOTS = [
   // 插件本体（运行时按 specifier 动态 import）
   "dsh-codearts-auth",
@@ -84,7 +89,7 @@ function dependencyClosure(roots, nodeModulesDir) {
 }
 
 const { packages: EXTERNAL_PACKAGES, missingRoots } = dependencyClosure(
-  PLUGIN_ROOTS,
+  [...PLUGIN_ROOTS, ...ENGINE_ROOTS],
   path.join(root, "node_modules"),
 );
 if (missingRoots.length > 0) {
@@ -143,6 +148,9 @@ const INLINE_MARKERS = {
   "@deepseek-ai/dsh-typert-protocol": "dsh-typert-protocol",
   "@deepseek-ai/dsh-brand": "dsh-brand",
   "@deepseek-ai/dsh-util-crypto": "dsh-util-crypto",
+  // 引擎根包：必须外置，否则升级 pi 要重打 server.js（“一键升级”就不成立）。
+  // 标记词取自 pi 内部实现（不在错误文案里出现），命中即说明被内联了。
+  "@earendil-works/pi-coding-agent": "isBunBinary",
 };
 const leaked = EXTERNAL_PACKAGES.filter((pkg) => {
   const marker = INLINE_MARKERS[pkg];
