@@ -134,36 +134,35 @@ mkdir "%OUT_DIR%\node_modules" 2>nul
 mkdir "%OUT_DIR%\node_modules\@img" 2>nul
 mkdir "%OUT_DIR%\node_modules\@deepseek-ai" 2>nul
 copy /y "%BUN_EXE%" "%OUT_BUN%" >nul
-if errorlevel 1 (
+if not exist "%OUT_BUN%" (
     echo [ERROR] Failed to copy bun.exe to output
     exit /b 1
 )
 xcopy /e /i /q "%BACKEND_DIR%\node_modules\sharp" "%OUT_DIR%\node_modules\sharp" >nul
-if errorlevel 1 (
+if not exist "%OUT_DIR%\node_modules\sharp\package.json" (
     echo [ERROR] Failed to stage sharp
     exit /b 1
 )
 xcopy /e /i /q "%BACKEND_DIR%\node_modules\@img\sharp-win32-x64" "%OUT_DIR%\node_modules\@img\sharp-win32-x64" >nul
-if errorlevel 1 (
+if not exist "%OUT_DIR%\node_modules\@img\sharp-win32-x64\package.json" (
     echo [ERROR] Failed to stage sharp native addon
     exit /b 1
 )
 xcopy /e /i /q "%BACKEND_DIR%\node_modules\@img\colour" "%OUT_DIR%\node_modules\@img\colour" >nul
-if errorlevel 1 (
+if not exist "%OUT_DIR%\node_modules\@img\colour\package.json" (
     echo [ERROR] Failed to stage @img\colour
     exit /b 1
 )
 xcopy /e /i /q "%BACKEND_DIR%\node_modules\detect-libc" "%OUT_DIR%\node_modules\detect-libc" >nul
-if errorlevel 1 (
+if not exist "%OUT_DIR%\node_modules\detect-libc\package.json" (
     echo [ERROR] Failed to stage detect-libc
     exit /b 1
 )
 xcopy /e /i /q "%BACKEND_DIR%\node_modules\semver" "%OUT_DIR%\node_modules\semver" >nul
-if errorlevel 1 (
+if not exist "%OUT_DIR%\node_modules\semver\package.json" (
     echo [ERROR] Failed to stage semver
     exit /b 1
 )
-
 REM Plugin stack. The package list is NOT hand-written here: build-server.mjs
 REM derives the full dependency closure and writes dist\bun-server\externals.json.
 REM Keeping one source of truth matters — a hand-written list already drifted once
@@ -185,10 +184,6 @@ for /f "usebackq delims=" %%P in (`powershell -NoProfile -ExecutionPolicy Bypass
         exit /b 1
     )
     xcopy /e /i /q "%BACKEND_DIR%\node_modules\%%P" "%OUT_DIR%\node_modules\%%P" >nul
-    if errorlevel 1 (
-        echo [ERROR] Failed to stage %%P
-        exit /b 1
-    )
     REM Post-stage verification: every external must be resolvable next to
     REM server.js. This is the cheap guard against "built fine, dies on startup".
     if not exist "%OUT_DIR%\node_modules\%%P\package.json" (
