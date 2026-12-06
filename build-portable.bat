@@ -146,45 +146,15 @@ if not exist "%PORTABLE_DIR%\portable.flag" (
     exit /b 1
 )
 
-REM Launcher: runs the bundled backend with explicit path env vars so the
-REM flattened server.js resolves bundleDir()/dataDir() correctly.
-(
-    echo @echo off
-    echo chcp 65001 ^>nul
-    echo setlocal EnableExtensions
-    echo set "SCRIPT_DIR=%%~dp0"
-    echo set "MAXMA_BUNDLE_DIR=%%SCRIPT_DIR%%"
-    echo set "MAXMA_EXE_DIR=%%SCRIPT_DIR%%"
-    echo set "MAXMA_DATA_DIR=%%SCRIPT_DIR%%data"
-    echo set "PI_CODING_AGENT_DIR=%%SCRIPT_DIR%%data\pi"
-    echo set "MAXMA_ENV=production"
-    echo if "%%MAXMA_API_PORT%%"=="" set "MAXMA_API_PORT=8000"
-    echo set "MAXMA_BUN_PORT=%%MAXMA_API_PORT%%"
-    echo REM Single instance: if a healthy backend already answers, just open the browser.
-    echo REM Spawning a second one would only fail to bind the port and leave a
-    echo REM short-lived process behind on every launch.
-    echo curl -s --fail http://127.0.0.1:%%MAXMA_API_PORT%%/api/health ^>nul 2^>^&1
-    echo if not errorlevel 1 ^(
-    echo     echo MaxmaHere is already running on http://127.0.0.1:%%MAXMA_API_PORT%%/
-    echo     start "" "http://127.0.0.1:%%MAXMA_API_PORT%%/"
-    echo     exit /b 0
-    echo ^)
-    echo echo Starting MaxmaHere on http://127.0.0.1:%%MAXMA_API_PORT%% ...
-    echo echo Keep this window open while you use MaxmaHere. Closing it stops the app.
-    echo REM Open the browser first: the frontend retries until the backend answers,
-    echo REM so it tolerates the backend not answering for the first second or two.
-    echo start "" "http://127.0.0.1:%%MAXMA_API_PORT%%/"
-    echo REM Run the backend in THIS console on purpose. The old launcher used
-    echo REM   start "MaxmaHere" bun.exe run server.js
-    echo REM which detached the backend into its own console window: closing the
-    echo REM launcher, or the browser tab, never stopped it, so every launch left
-    echo REM a bun.exe running in the background. With a foreground child, closing
-    echo REM this window terminates the backend via CTRL_CLOSE_EVENT.
-    echo "%%SCRIPT_DIR%%bun.exe" run "%%SCRIPT_DIR%%server.js"
-    echo echo.
-    echo echo MaxmaHere stopped.
-    echo pause
-) > "%PORTABLE_DIR%\MaxmaHere.bat"
+REM Launcher comes from a template file rather than being echo-generated:
+REM the extraction logic has goto labels and nested blocks, which are
+REM painful to emit through echo escaping and easy to break silently.
+REM Template is ASCII-only on purpose (see the note inside it).
+copy /y "%PROJECT_ROOT%build\templates\MaxmaHere.bat" "%PORTABLE_DIR%\MaxmaHere.bat" >nul
+if errorlevel 1 (
+    echo [ERROR] Failed to copy launcher template.
+    exit /b 1
+)
 
 REM Stop script: kills the MaxmaHere backend listening on the portable port.
 REM Needed when the console window itself was force-killed (Task Manager) or
@@ -248,6 +218,39 @@ if exist "%MAGPIE_SRC%\magpie-windows-amd64.exe" (
     echo       To bundle it: node scripts\fetch-magpie-installer.mjs
 )
 
+REM Compress bun.exe with xz: 94MB -> ~25MB, expanded on first launch.
+REM UPX is not an option (JSC has self-modifying code; packed binary segfaults).
+REM tools\xz.exe (124KB) ships alongside so no external dependency is needed.
+echo [3/3] Compressing runtime (bun.exe -^> bun.exe.xz)...
+if not exist "%PORTABLE_DIR%\tools" mkdir "%PORTABLE_DIR%\tools"
+copy /y "%PROJECT_ROOT%resources\xz\xz.exe" "%PORTABLE_DIR%\tools\xz.exe" >nul
+if errorlevel 1 (
+    echo [ERROR] Failed to stage tools\xz.exe.
+    exit /b 1
+)
+copy /y "%PROJECT_ROOT%resources\xz\SOURCE.json" "%PORTABLE_DIR%\tools\SOURCE.json" >nul
+if not exist "%PORTABLE_DIR%\bun.exe" (
+    echo [ERROR] bun.exe missing before compression.
+    exit /b 1
+)
+"%PORTABLE_DIR%\tools\xz.exe" -9 -T0 -k -f -c "%PORTABLE_DIR%\bun.exe" > "%PORTABLE_DIR%\bun.exe.xz"
+if errorlevel 1 (
+    echo [ERROR] xz compression of bun.exe failed.
+    exit /b 1
+)
+if not exist "%PORTABLE_DIR%\bun.exe.xz" (
+    echo [ERROR] bun.exe.xz not produced.
+    exit /b 1
+)
+REM The expanded binary is regenerated at first launch into data\runtime\,
+REM so the 94MB original must not ship: it would defeat the compression.
+del /q "%PORTABLE_DIR%\bun.exe"
+if exist "%PORTABLE_DIR%\bun.exe" (
+    echo [ERROR] Failed to remove uncompressed bun.exe.
+    exit /b 1
+)
+echo       runtime compressed (bun.exe.xz)
+
 REM Strip git placeholders from the shipped tree.
 for /r "%PORTABLE_DIR%" %%F in (.gitkeep) do del "%%F" 2>nul
 
@@ -262,7 +265,7 @@ echo ========================================
 
 REM Post-build verification
 set "VERIFY_OK=1"
-for %%F in (server.js bun.exe portable.flag MaxmaHere.bat) do (
+for %%F in (server.js bun.exe.xz portable.flag MaxmaHere.bat tools\xz.exe) do (
     if not exist "%PORTABLE_DIR%\%%F" (
         echo [VERIFY FAIL] %%F is missing
         set "VERIFY_OK=0"

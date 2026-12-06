@@ -233,19 +233,41 @@ describe("后端打包契约", () => {
     //
     // 判据：启动器模板里不许出现 `start ... bun.exe` 这种脱离式启动，
     // 且必须存在前台执行的 bun 行。用户改回去就会红。
-    const bat = fs.readFileSync(path.join(repoRoot, "build-portable.bat"), "utf8");
-    const detached = /echo\s+start\s+"[^"]*"\s+"%%SCRIPT_DIR%%bun\.exe"/.test(bat);
+    // 2026-12-07 起启动器来自模板文件而非 echo 生成：解压逻辑有 goto 标签和
+    // 嵌套块，用 echo 转义既难写又容易静默坏掉。断言因此指向模板本身，
+    // 强度不变（仍查脱离式 start、前台执行、单实例、Stop 出口）。
+    const launcher = fs.readFileSync(
+      path.join(repoRoot, "build/templates/MaxmaHere.bat"),
+      "utf8",
+    );
+    // 构建脚本必须真的用这个模板，否则模板再对也没意义。
+    const buildBat = fs.readFileSync(path.join(repoRoot, "build-portable.bat"), "utf8");
+    expect(buildBat).toContain("build\\templates\\MaxmaHere.bat");
+
+    // 脱离式启动：start "xxx" bun.exe —— 关窗口会留后台进程。
+    // 匹配 `start "标题" <任意含 bun.exe 的命令行>`：标题可省，路径变量
+    // 可能是 %SCRIPT_DIR%bun.exe 也可能是 %BUN_EXE%，所以按 bun.exe 出现
+    // 在同一行且前面有 start 来判断，比逐字匹配路径稳。
     expect(
-      detached,
+      launcher
+        .split(/\r?\n/)
+        .some(
+          (line) =>
+            /^\s*start\b/i.test(line) && /bun\.exe|%BUN_EXE%/i.test(line),
+        ),
       "启动器又把 bun.exe 用 start 脱离了——关窗口会留后台进程",
     ).toBe(false);
     // 前台启动：不带 start，直接在当前控制台执行。
-    expect(bat).toMatch(/echo\s+"%%SCRIPT_DIR%%bun\.exe"\s+run/);
+    expect(launcher).toMatch(/"%BUN_EXE%"\s+run\s+"%SCRIPT_DIR%server\.js"/);
     // 单实例复用：已有健康后端时只开浏览器，不再叠一个进程。
-    expect(bat).toContain("/api/health");
-    expect(bat).toContain("already running");
-    // 强杀控制台后的兜底出口。
-    expect(bat).toContain("Stop MaxmaHere.bat");
+    expect(launcher).toContain("/api/health");
+    expect(launcher).toContain("already running");
+    // 强杀控制台后的兜底出口。Stop 脚本是独立文件，由构建脚本生成，
+    // 不在启动器模板里——所以这条查构建脚本。
+    expect(buildBat).toContain("Stop MaxmaHere.bat");
+    // 运行时解压：bun 以 .xz 分发，首启解出来再跑。
+    expect(launcher).toContain("bun.exe.xz");
+    expect(launcher).toContain("tools\\xz.exe");
   });
 
   test("Stop 脚本在端口空闲时必须明确报告，而不是抛参数绑定错误", () => {

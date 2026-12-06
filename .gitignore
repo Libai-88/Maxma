@@ -133,6 +133,13 @@ dev_docs/security/
 # 桌面首启模板属于产品资源，必须随仓库走（其余 resources/ 是下载产物）。
 !/resources/default-config/
 !/resources/default-config/mcp_servers.yaml
+# xz.exe 只有 124KB，是构建必需依赖（压缩 bun.exe）。直接入库比写下载脚本
+# 简单得多，也不会有"某台机器没网就构建不了"的问题。
+!/resources/xz/
+!/resources/xz/xz.exe
+!/resources/xz/SOURCE.json
+!/resources/xz/README.md
+
 # Magpie 第三方声明必须入库（MIT 署名义务）；安装包本体是下载产物，不入库。
 # /resources/* 会连目录一起排除，所以先放开目录本身，再逐个放开声明文件。
 !/resources/magpie/

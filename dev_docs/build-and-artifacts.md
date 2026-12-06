@@ -309,7 +309,7 @@ git tag
 | `dist\bun-server\server.js` | 14.7 MB（2026-12 引擎外置后；此前 34.7 MB 含内联引擎） |
 | `dist\bun-server\bun.exe` | 94 MB |
 | `dist\bun-server\node_modules\`（sharp + 插件栈） | 约 40 MB |
-| `dist\web-portable\` | **337 MB**（2026-12-07 裁剪后；裁剪前 395 MB，省 58 MB） |
+| `dist\web-portable\` | **269 MB**（2026-12-07 裁剪 + bun 压缩后；原始 395 MB） |
 | `dist\electron-portable\...zip` | 245.6 MB（清掉累积的旧 hash chunk 后） |
 
 插件带来的增量约 **+20MB**（Web 包）—— 插件本体 9.8MB + 23 个依赖。
@@ -320,10 +320,41 @@ git tag
 | --- | --- | --- |
 | `node_modules\` | **89 MB** | 裁剪后（原 147 MB）。sharp 原生件 + 各 provider SDK（`@earendil-works` 32M、`@img` 19M、`openai` 18M、`@google` 11M、`@anthropic-ai` 9.1M） |
 | `magpie\` | 113 MB | 随包 Magpie 安装包（第三方 MIT） |
-| `bun.exe` | 94 MB | Bun 运行时 |
+| `bun.exe.xz` | **25 MB** | Bun 运行时（压缩态，首启解压到 `data\runtime\`；原 94 MB） |
 | `config\stickers\` | 24 MB | 内置表情 329 张图 + `index.db` |
 | `server.js` | 15 MB | 后端 bundle |
 | `web\dist\` | 4.9 MB | 前端产物 |
+
+### 7.1.1 bun.exe 压缩：xz 运行时解压（2026-12-07）
+
+`bun.exe` 94 MB 是便携包第二大项。**UPX 不可用**，只能运行时解压：
+
+| 方案 | 大小 | 首启 | 结论 |
+| --- | --- | --- | --- |
+| 原样 | 94 MB | 0 | 基准 |
+| UPX `-9 --lzma` | 26 MB | — | ❌ 静默崩溃（`--version` 无输出） |
+| UPX NRV（`-1`） | 45 MB | — | ❌ `Segmentation fault` |
+| ZIP + `Expand-Archive` | 37 MB | 1.83s | 可用，但多占 12 MB |
+| **xz `-9` + 随包 `xz.exe`** | **25 MB** | **1.2s** | ✅ 采用 |
+
+**UPX 为什么不行**：Bun 用的 JavaScriptCore 引擎含自修改代码，UPX 解压后的
+stub 与 JIT 改写内存页冲突。这是引擎性质，换参数修不好——实测两种模式
+（lzma / NRV）都崩，`exit code 0xC0000005`。
+
+**实现**：
+
+- `build-portable.bat` 最后一步用 `tools\xz.exe -9 -T0` 把 `bun.exe` 压成
+  `bun.exe.xz`，然后**删掉原文件**（不删就等于没压）。
+- `tools\xz.exe`（124 KB，XZ Utils 5.8.3）随包分发，用户无需预装任何解压工具。
+  来源与校验见 `resources/xz/SOURCE.json`；它直接入库（124 KB 不值得写下载脚本，
+  也避免"构建机没网就构建不了"）。
+- 启动器 `MaxmaHere.bat` 首启解压到 `data\runtime\bun.exe`，之后复用。
+  重解条件用 **`.xz` 文件大小**做标记（`data\runtime\.xz-stamp`）——
+  cmd 的 `%%~tA LSS %%~tB` 是字符串比较，对时间戳格式不可靠，实测会导致每次
+  启动都重解。
+
+**改这块时必须实测**：解压后跑 `bun.exe --version` 和一次完整启动。
+UPX 那两种失败都是"构建成功、二进制是坏的"，静态检查看不出来。
 
 ### 7.2 决策记录：内置表情保持本地，不做线上化（2026-12-07 否决）
 
