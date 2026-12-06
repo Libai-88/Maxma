@@ -131,7 +131,7 @@ if ($BuildDesktop) {
     if ($LASTEXITCODE -ne 0) { throw "桌面便携包重建失败。" }
 }
 
-$portableDir = Join-Path (Split-Path -Parent $RepoRoot) "MaxmaHere-Portable"
+$portableDir = Join-Path $RepoRoot "dist\web-portable"
 if ($Smoke) {
     if (-not (Test-Path -LiteralPath (Join-Path $portableDir "server.js"))) {
         throw "找不到可冒烟的便携包：$portableDir；请先加 -Build 或手工恢复旧包。"

@@ -8,7 +8,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 
-const portableDir = process.argv[2] ?? path.resolve(import.meta.dir, "../../MaxmaHere-Portable");
+const portableDir = process.argv[2] ?? path.resolve(import.meta.dir, "../dist/web-portable");
 const bunExe = path.join(portableDir, "bun.exe");
 const serverJs = path.join(portableDir, "server.js");
 

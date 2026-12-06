@@ -86,7 +86,7 @@ start.bat
 
 ```bat
 build\build-server.bat    REM 产出 dist\bun-server（server.js + bun.exe + sharp 原生件 + 插件栈）
-build-portable.bat        REM 组装 Web 便携包到 ..\MaxmaHere-Portable
+build-portable.bat        REM 组装 Web 便携包到 dist\web-portable
 ```
 
 Windows 桌面便携版：

@@ -481,7 +481,7 @@ consoleErrors=[]`。截图：`workbench-design-canvas-blank.png`、`workbench-de
 ### 4.3 便携包
 
 2026-11-21 按 Agent 接管画布后的源码重建：桌面 `build-desktop-portable.ps1 -SkipDependencyInstall`；Web
-`build-portable.bat` 生成 `..\MaxmaHere-Portable\`，再打包为 zip。桌面包与 Web 包分别走
+`build-portable.bat` 生成 `dist\web-portable\`，再打包为 zip。桌面包与 Web 包分别走
 `build/portable-smoke-test.ps1`，桌面包另走 `scripts/verify-desktop-render.ps1`。
 
 | 包 | 体积 | SHA-256 | 验证 |

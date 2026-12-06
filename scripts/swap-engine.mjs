@@ -22,7 +22,7 @@
  *   node scripts/swap-engine.mjs <产物目录> --from bun-sidecar
  *   node scripts/swap-engine.mjs <产物目录> --dry-run   只打印要做什么
  *
- * 产物目录就是含 `server.js` 的那一层（便携包里 `MaxmaHere-Portable\` 的根，
+ * 产物目录就是含 `server.js` 的那一层（便携包里 `dist\web-portable\` 的根，
  * 或 `dist\bun-server\`）。引擎装到它下面的 `node_modules\@earendil-works\`。
  *
  * 退出码 0 = 引擎已替换且新版本可解析；1 = 失败（已回滚）。

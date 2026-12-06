@@ -148,7 +148,7 @@ cd ..; bun run scripts/build-sticker-pack.ts
 bun scripts/audit-sticker-licenses.ts --strict
 bun scripts/verify-ui-stickers.mjs
 cmd /c build-portable.bat
-.\build\portable-smoke-test.ps1 -PortableDir '..\MaxmaHere-Portable' -SeedDefaults -Port 8012
+.\build\portable-smoke-test.ps1 -PortableDir 'dist\web-portable' -SeedDefaults -Port 8012
 .\build\portable-smoke-test.ps1 -PortableDir 'dist\electron-portable\win-unpacked\resources\maxma' -SeedDefaults -Port 8011
 ```
 

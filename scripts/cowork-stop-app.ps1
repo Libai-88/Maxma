@@ -5,7 +5,7 @@
 
 $ErrorActionPreference = "Stop"
 $RepoRoot = (Resolve-Path -LiteralPath $RepoRoot).Path
-$portableRoot = Join-Path (Split-Path -Parent $RepoRoot) "MaxmaHere-Portable"
+$portableRoot = Join-Path $RepoRoot "dist\web-portable"
 $scopeRoots = @($RepoRoot, $portableRoot, (Join-Path $RepoRoot "dist")) + $ExtraPaths
 $scopeRoots = $scopeRoots | Where-Object { $_ } | ForEach-Object {
     try { (Resolve-Path -LiteralPath $_).Path } catch { $null }

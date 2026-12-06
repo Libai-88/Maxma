@@ -1,5 +1,5 @@
 ﻿param(
-    [string]$PortableDir = (Resolve-Path (Join-Path $PSScriptRoot "..\..\MaxmaHere-Portable")).Path,
+    [string]$PortableDir = (Resolve-Path (Join-Path $PSScriptRoot "..\dist\web-portable")).Path,
     [int]$Port = 8010,
     [int]$TimeoutSec = 120,
     # 预设数据目录：桌面便携版首次启动前 news.yaml 还没播种，
@@ -23,7 +23,7 @@ $ErrorActionPreference = "Stop"
 #   3. Stop the process and clean the runtime data the test produced.
 #
 # ⚠️ 这个脚本对**两种便携布局都适用**，因为它们同构：
-#      Web 便携包      ..\MaxmaHere-Portable
+#      Web 便携包      dist\web-portable
 #      桌面运行目录    dist\electron-portable\win-unpacked\resources\maxma
 #    两者的区别只有「数据目录里是否已经播种默认配置」——首次启动前桌面版还没有
 #    data\api\data\news.yaml，加 -SeedDefaults 可从随包 config 里补上。

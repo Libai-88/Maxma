@@ -17,7 +17,7 @@
 | 路径 | 定位 | 与本项目关系 |
 | --- | --- | --- |
 | `MaxmaHere/` | 主项目，本索引覆盖对象 | — |
-| `MaxmaHere-Portable/` | Web 便携包构建产物 | `build-portable.bat` 的输出，不进版本控制 |
+| `dist/web-portable/` | Web 便携包构建产物 | `build-portable.bat` 的输出，不进版本控制 |
 | `QQ-agent/` | 独立 QQ 机器人项目（自带 `.git`） | 无关，勿改 |
 | `data/` | Qzone 运行数据 | 无关，勿改 |
 
@@ -172,7 +172,7 @@ bash scripts/verify-all-gates.sh             # 交付前全部闸门
 | 形态 | 命令 | 产物 |
 | --- | --- | --- |
 | 后端 bundle | `build\build-server.bat` | `dist\bun-server\`（两条链的共同输入） |
-| Web 便携包 | `build-portable.bat` | `..\MaxmaHere-Portable\` |
+| Web 便携包 | `build-portable.bat` | `dist\web-portable\` |
 | Electron 桌面包 | `powershell -File build-desktop-portable.ps1` | `dist\electron-portable\MaxmaHere-<版本>-portable-x64.zip` + `.sha256` |
 
 产物结构、`externals.json` 契约、插件栈为何不进 bundle、踩坑与验证脚本见

@@ -9,7 +9,7 @@
 | # | 形态 | 命令 | 产物位置（固定） | 用户拿到什么 |
 | --- | --- | --- | --- | --- |
 | 1 | **后端 bundle**（中间产物） | `build\build-server.bat` | `dist\bun-server\` | 不直接分发 |
-| 2 | **Web 便携包** | `build-portable.bat` | `..\MaxmaHere-Portable\` | 整个目录（拷走即用） |
+| 2 | **Web 便携包** | `build-portable.bat` | `dist\web-portable\` | 整个目录（拷走即用） |
 | 3 | **Electron 桌面便携包** | `powershell -File build-desktop-portable.ps1` | `dist\electron-portable\MaxmaHere-<版本>-portable-x64.zip` + `.sha256` | zip + 校验文件 |
 
 ### 1.1 `dist\bun-server\` 的内容（1 与 2、3 的共同输入）
@@ -33,7 +33,7 @@ dist\bun-server\
 ## 2. 依赖顺序
 
 ```text
-build-server.bat  ──┬─→ dist\bun-server\ ──┬─→ build-portable.bat ──→ ..\MaxmaHere-Portable\
+build-server.bat  ──┬─→ dist\bun-server\ ──┬─→ build-portable.bat ──→ dist\web-portable\
                     │                      │
                     │                      └─→ build-desktop-portable.ps1 ──→ dist\electron-portable\*.zip
                     │
@@ -209,7 +209,7 @@ git tag
 | 产物 | 在 git 里？ | 原因 |
 | --- | --- | --- |
 | `dist/**` | ❌ 否（`.gitignore`） | 245MB 级二进制 + 每次构建都变的 hash 文件名；进仓库会让 clone 与 diff 都不可用 |
-| `..\MaxmaHere-Portable\` | ❌ 否（父仓 `.gitignore`） | 同上，且它在子模块**之外**（父仓跟踪数 0） |
+| `dist\web-portable\` | ❌ 否（`dist/` 在子模块 `.gitignore`） | 同上，且它在子模块**之外**（父仓跟踪数 0） |
 | 源码 + 构建脚本 + 守卫测试 | ✅ 是 | 交付物是"可复现地重建产物"的能力，而不是产物本身 |
 
 因此 **`git clone` 拿不到便携包**。要交付给别人，按下面顺序做（前两步决定产物是否
@@ -220,7 +220,7 @@ git tag
 2) 重建（顺序不能颠倒，产物链有依赖）
    build\build-server.bat           → dist\bun-server\（后端 bundle，两条链的共同输入）
    cd web && npm run build          → web\dist\（前端；build-portable.bat 会用）
-   build-portable.bat               → ..\MaxmaHere-Portable\          （Web 便携包）
+   build-portable.bat               → dist\web-portable\          （Web 便携包）
    powershell -File build-desktop-portable.ps1
                                     → dist\electron-portable\MaxmaHere-<版本>-portable-x64.zip + .sha256
 3) 验证（不要只确认"文件在"）
@@ -229,7 +229,7 @@ git tag
    powershell -File scripts\verify-desktop-render.ps1  # 桌面包：壳 + 渲染层真的在跑
    bun scripts\verify-ui-chat-roundtrip.mjs           # 真实前端界面：打字 → 发送 → 收到回复（零额度）
 4) 交付
-   - Web 便携包：整个 `..\MaxmaHere-Portable\` 目录拷走即用
+   - Web 便携包：整个 `dist\web-portable\` 目录拷走即用
    - 桌面包：分发 `MaxmaHere-<版本>-portable-x64.zip` **连同 `.sha256`**
 ```
 
@@ -245,7 +245,7 @@ git tag
 | `dist\bun-server\server.js` | 14.7 MB（2026-12 引擎外置后；此前 34.7 MB 含内联引擎） |
 | `dist\bun-server\bun.exe` | 94 MB |
 | `dist\bun-server\node_modules\`（sharp + 插件栈） | 约 40 MB |
-| `..\MaxmaHere-Portable\` | 约 201 MB |
+| `dist\web-portable\` | 约 201 MB |
 | `dist\electron-portable\...zip` | 245.6 MB（清掉累积的旧 hash chunk 后） |
 
 插件带来的增量约 **+20MB**（Web 包）—— 插件本体 9.8MB + 23 个依赖。

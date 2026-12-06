@@ -8,7 +8,7 @@ REM self-contained Web folder that runs `bun.exe run server.js` and serves the
 REM frontend from the same process (WEB-HOST-001).
 
 set "PROJECT_ROOT=%~dp0"
-set "PORTABLE_DIR=%PROJECT_ROOT%..\MaxmaHere-Portable"
+set "PORTABLE_DIR=%PROJECT_ROOT%dist\web-portable"
 set "SERVER_DIR=%PROJECT_ROOT%dist\bun-server"
 
 echo.
