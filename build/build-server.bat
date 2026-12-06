@@ -199,6 +199,18 @@ if %STAGED% LSS 20 (
 )
 echo       plugin stack staged (%STAGED% packages)
 
+REM Strip runtime-irrelevant files (.map / .d.ts / package docs & tests).
+REM Measured 2026-12-07: 146.2 MB -> 83.6 MB, ~63 MB off every portable build.
+REM Safe because bun never loads sourcemaps on its own and the runtime only
+REM resolves JS; the script self-checks that package.json survived and that
+REM node_modules did not shrink below a sane floor.
+echo [4/4] Pruning node_modules (sourcemaps / type declarations / package docs)...
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0prune-runtime-node-modules.ps1" -Root "%OUT_DIR%\node_modules"
+if errorlevel 1 (
+    echo [ERROR] node_modules pruning failed.
+    exit /b 1
+)
+
 echo.
 echo ============================================
 echo   Build complete

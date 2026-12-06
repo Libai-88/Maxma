@@ -74,6 +74,34 @@ xcopy macros\ / .maxma\skills\ / version.py
 - **`SOUL.md` 永不进包**：那是用户本地人设（`.gitignore` 忽略）。构建时用已提交的
   `SOUL.example.md` 生成默认值，否则会把开发者私人设定打进安装包。
 
+### 2.1.1 裁剪 node_modules（`build/prune-runtime-node-modules.ps1`）
+
+`build-server.bat` 的最后一步会调用它，删掉运行时**绝不会加载**的文件：
+
+| 删什么 | 实测省 | 为什么安全 |
+| --- | --- | --- |
+| `*.map`（sourcemap） | 31.9 MB | bun 不自动读；`server.js` 里那几处 `sourceMappingURL` 指向的 `.map` 从来就不存在 |
+| `*.d.ts` / `*.d.mts` / `*.d.cts` | 22.7 MB | 运行时只认 JS |
+| `docs/` `examples/` `test/` 等目录 | ~4 MB | 包自带的文档与测试 |
+| 包根 `CHANGELOG*.md` / `HISTORY*.md` | 少量 | 保留 `README` 与 `LICENSE`（后者法律要求） |
+
+**实测 146.2 MB → 88.5 MB，每次构建省约 58 MB。**
+
+⚠️ **两条踩过的坑**（都靠真实启动烟雾测试才抓到，静态检查看不出来）：
+
+1. **不能只按目录名删**。`yaml/dist/doc/` 是真实运行时代码目录，按 `doc` 删会直接打坏 yaml：
+   `Cannot find module '../doc/directives.js'`。所以规则加了内容检查——目录里只要还有
+   `.js/.mjs/.cjs/.node/.wasm/.dll/.json` 就整个跳过，且带 `package.json` 的（嵌套依赖）绝不删。
+2. **CHANGELOG 匹配必须限定 `.md`**。曾用 `^(CHANGELOG|HISTORY)` 前缀全树匹配，把
+   `pi-coding-agent/dist/utils/changelog.js` 删了——那是运行时模块：
+   `Cannot find module '../../utils/changelog.js'`。
+
+脚本自带两道自检：裁剪后 `node_modules` 小于 30 MB 视为规则误删；每个包目录必须仍能
+找到 `package.json`（scope 目录 `@scope/` 除外，它本身不是包）。
+
+**改这个脚本后必须跑一次真实启动**（`MaxmaHere.bat` → `/api/health` 200 →
+`/api/stickers/index` 返回 328 张），只看构建退出码不够——上面两个坑构建都是"成功"的。
+
 ### 2.2 调用方式：`cmd.exe /c`，不是 `cmd //c`
 
 Git-Bash 下 `cmd //c "build-portable.bat"` 会把参数吞掉、只回显 `Microsoft Windows [版本 ...]`
@@ -281,7 +309,7 @@ git tag
 | `dist\bun-server\server.js` | 14.7 MB（2026-12 引擎外置后；此前 34.7 MB 含内联引擎） |
 | `dist\bun-server\bun.exe` | 94 MB |
 | `dist\bun-server\node_modules\`（sharp + 插件栈） | 约 40 MB |
-| `dist\web-portable\` | **395 MB**（2026-12-07 实测，含随包 Magpie；此前 201 MB 时 Magpie 未随包） |
+| `dist\web-portable\` | **337 MB**（2026-12-07 裁剪后；裁剪前 395 MB，省 58 MB） |
 | `dist\electron-portable\...zip` | 245.6 MB（清掉累积的旧 hash chunk 后） |
 
 插件带来的增量约 **+20MB**（Web 包）—— 插件本体 9.8MB + 23 个依赖。
@@ -290,7 +318,7 @@ git tag
 
 | 项 | 占用 | 说明 |
 | --- | --- | --- |
-| `node_modules\` | 147 MB | sharp 原生件 + 各 provider SDK（`@earendil-works` 32M、`@img` 19M、`openai` 18M、`@google` 11M、`@anthropic-ai` 9.1M） |
+| `node_modules\` | **89 MB** | 裁剪后（原 147 MB）。sharp 原生件 + 各 provider SDK（`@earendil-works` 32M、`@img` 19M、`openai` 18M、`@google` 11M、`@anthropic-ai` 9.1M） |
 | `magpie\` | 113 MB | 随包 Magpie 安装包（第三方 MIT） |
 | `bun.exe` | 94 MB | Bun 运行时 |
 | `config\stickers\` | 24 MB | 内置表情 329 张图 + `index.db` |
