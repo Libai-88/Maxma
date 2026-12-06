@@ -133,6 +133,12 @@ dev_docs/security/
 # 桌面首启模板属于产品资源，必须随仓库走（其余 resources/ 是下载产物）。
 !/resources/default-config/
 !/resources/default-config/mcp_servers.yaml
+# Magpie 第三方声明必须入库（MIT 署名义务）；安装包本体是下载产物，不入库。
+# /resources/* 会连目录一起排除，所以先放开目录本身，再逐个放开声明文件。
+!/resources/magpie/
+/resources/magpie/*
+!/resources/magpie/THIRD-PARTY-NOTICE.md
+!/resources/magpie/README.md
 
 # Frontend test/debug residue
 web/dist_old*/

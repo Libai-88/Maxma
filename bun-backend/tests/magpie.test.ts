@@ -13,8 +13,10 @@ import * as os from "node:os";
 import * as path from "node:path";
 
 import {
+  discoverMagpieAddr,
   ensureMagpieProvider,
   fetchMagpieModels,
+  magpieBaseUrlFromAddr,
   probeMagpie,
   syncMagpieModels,
 } from "../src/services/magpie";
@@ -180,5 +182,74 @@ describe("magpie provider", () => {
     const persisted = readProvidersYaml().providers.find((p) => p.id === "magpie")!;
     expect(persisted.base_url).toBe("http://127.0.0.1:9999/v1");
     expect(persisted.label).toBe("我的 Magpie");
+  });
+
+  /**
+   * 端口发现的依据是 magpie 自己写的 `gateway.json`（`addr` 字段），
+   * **不是**文档所说的 settings.json —— 实测该文件没有 port 键。
+   * 写死 3425 会让改过端口的用户静默失效，所以这里锁住三条：
+   * 读到真实端口、异常内容不被拼进 URL、读不到时回落默认值。
+   */
+  describe("端口自动发现", () => {
+    let prevXdg: string | undefined;
+
+    beforeEach(() => {
+      prevXdg = process.env.XDG_CONFIG_HOME;
+      // 把 XDG 指到临时目录，避免读到开发机上真实的 magpie 配置。
+      process.env.XDG_CONFIG_HOME = dataDir;
+    });
+
+    afterEach(() => {
+      if (prevXdg === undefined) delete process.env.XDG_CONFIG_HOME;
+      else process.env.XDG_CONFIG_HOME = prevXdg;
+    });
+
+    function writeGateway(obj: unknown) {
+      const dir = path.join(dataDir, "magpie");
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, "gateway.json"), JSON.stringify(obj), "utf8");
+    }
+
+    test("读 gateway.json 的 addr 得到真实端口", () => {
+      writeGateway({ addr: "127.0.0.1:4567", pid: 1, serves: "app" });
+      expect(discoverMagpieAddr()).toBe("127.0.0.1:4567");
+      expect(magpieBaseUrlFromAddr(discoverMagpieAddr())).toBe("http://127.0.0.1:4567/v1");
+    });
+
+    test("0.0.0.0 监听改写为回环地址", () => {
+      writeGateway({ addr: "0.0.0.0:3425" });
+      expect(magpieBaseUrlFromAddr(discoverMagpieAddr())).toBe("http://127.0.0.1:3425/v1");
+    });
+
+    test("文件缺失或 addr 形状异常时回落默认端口", () => {
+      // 无文件
+      expect(discoverMagpieAddr()).toBeNull();
+      expect(magpieBaseUrlFromAddr(null)).toBe("http://127.0.0.1:3425/v1");
+
+      // addr 不是 host:port —— 绝不能拼进 URL
+      writeGateway({ addr: "javascript:alert(1)" });
+      expect(discoverMagpieAddr()).toBeNull();
+
+      // 损坏的 JSON
+      fs.writeFileSync(path.join(dataDir, "magpie", "gateway.json"), "{oops", "utf8");
+      expect(discoverMagpieAddr()).toBeNull();
+    });
+  });
+
+  test("magpie 后启动：同步时自动补注入（不必重启后端）", async () => {
+    // 起始没有任何 magpie 条目
+    writeProvidersYaml([]);
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url.endsWith("/api/hello")) {
+        return new Response(JSON.stringify({ name: "magpie", version: "0.1.0" }));
+      }
+      return new Response(JSON.stringify({ data: [{ id: "auto/late-start", context_window: 128000 }] }));
+    }) as unknown as typeof fetch;
+
+    const result = await syncMagpieModels();
+    expect(result.synced).toBe(true);
+    expect(result.models).toEqual(["auto/late-start"]);
+    expect(readProvidersYaml().providers.some((p) => p.id === "magpie")).toBe(true);
   });
 });

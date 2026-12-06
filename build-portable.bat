@@ -218,6 +218,36 @@ if exist "%PROJECT_ROOT%api\data\news.yaml" (
     if not exist "%API_DATA_DIR%\news.yaml" copy /y "%PROJECT_ROOT%api\data\news.yaml" "%API_DATA_DIR%\news.yaml" >nul 2>&1
 )
 
+REM Magpie: ship the OFFICIAL upstream installer unchanged, plus the MIT notice.
+REM We distribute it, we do not author it: no repack, no rename, no silent install.
+REM A missing installer must NOT fail the build -- Magpie is optional, and a
+REM user who already runs it needs nothing from us. The notice file is required
+REM though: dropping the attribution while shipping the binary is the one thing
+REM MIT does not allow.
+set "MAGPIE_SRC=%PROJECT_ROOT%resources\magpie"
+set "MAGPIE_OUT=%PORTABLE_DIR%\magpie"
+if exist "%MAGPIE_SRC%\magpie-windows-amd64.exe" (
+    echo [3/3] Bundling Magpie installer ^(third-party, MIT^)...
+    mkdir "%MAGPIE_OUT%" 2>nul
+    xcopy /e /i /q "%MAGPIE_SRC%\magpie-windows-amd64.exe" "%MAGPIE_OUT%" >nul
+    if not exist "%MAGPIE_OUT%\magpie-windows-amd64.exe" (
+        echo [ERROR] Magpie installer copy failed.
+        exit /b 1
+    )
+    xcopy /e /i /q "%MAGPIE_SRC%\THIRD-PARTY-NOTICE.md" "%MAGPIE_OUT%" >nul
+    if exist "%MAGPIE_SRC%\README.md" xcopy /e /i /q "%MAGPIE_SRC%\README.md" "%MAGPIE_OUT%" >nul
+    if not exist "%MAGPIE_OUT%\THIRD-PARTY-NOTICE.md" (
+        echo [ERROR] Magpie THIRD-PARTY-NOTICE.md missing from portable output.
+        echo         Refusing to ship a third-party binary without its MIT notice.
+        exit /b 1
+    )
+    if exist "%MAGPIE_SRC%\SOURCE.json" xcopy /e /i /q "%MAGPIE_SRC%\SOURCE.json" "%MAGPIE_OUT%" >nul
+    echo       magpie installer bundled
+) else (
+    echo [3/3] Magpie installer not present, skipping ^(optional^).
+    echo       To bundle it: node scripts\fetch-magpie-installer.mjs
+)
+
 REM Strip git placeholders from the shipped tree.
 for /r "%PORTABLE_DIR%" %%F in (.gitkeep) do del "%%F" 2>nul
 
@@ -257,6 +287,13 @@ if not exist "%PORTABLE_DIR%\node_modules\dsh-codearts-auth\package.json" (
 if not exist "%PORTABLE_DIR%\node_modules\@deepseek-ai\dsh-llm\package.json" (
     echo [VERIFY FAIL] node_modules\@deepseek-ai\dsh-llm is missing ^(reads its own ../package.json^)
     set "VERIFY_OK=0"
+)
+REM Magpie notice is required whenever its binary is shipped (MIT attribution).
+if exist "%PORTABLE_DIR%\magpie\magpie-windows-amd64.exe" (
+    if not exist "%PORTABLE_DIR%\magpie\THIRD-PARTY-NOTICE.md" (
+        echo [VERIFY FAIL] magpie\THIRD-PARTY-NOTICE.md is missing
+        set "VERIFY_OK=0"
+    )
 )
 if not exist "%PORTABLE_DIR%\web\dist\index.html" (
     echo [VERIFY FAIL] web\dist\index.html is missing

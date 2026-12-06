@@ -16,7 +16,14 @@
  *    返回未同步，绝不影响 Maxma 自身的其它渠道与启动。
  * 4. 模型 id 原样透传（形如 `auto/deepseek-v4.1-flash`、`group/never-stuck`），
  *    因为这些 id 在 magpie 侧已经是唯一寻址键，重命名只会让路由失配。
+ * 5. **端口自动发现**：magpie 的端口存在 `gateway.json` 的 `addr` 里（不是
+ *    文档所说的 settings.json —— 实测该文件没有 port 键）。用户改过端口时，
+ *    写死 3425 会静默失效，所以每次探测前都先读这个文件。
  */
+
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
 
 import {
   findProvider,
@@ -36,6 +43,50 @@ export const MAGPIE_DEFAULT_BASE_URL = "http://127.0.0.1:3425/v1";
  * 这样 magpie 的用量页与按 Agent 的路由规则里会记成 `maxma`。
  */
 export const MAGPIE_APP_KEY = "magpie-maxma";
+
+/**
+ * magpie 的配置目录（与它自己的解析顺序一致）：
+ * `$XDG_CONFIG_HOME/magpie` → `~/.config/magpie`。
+ * Windows 上同样落在用户目录下的 `.config`，这是 magpie 的既有行为。
+ */
+function magpieConfigDir(): string {
+  const xdg = process.env.XDG_CONFIG_HOME;
+  const base = xdg && xdg.trim() ? xdg : path.join(os.homedir(), ".config");
+  return path.join(base, "magpie");
+}
+
+/**
+ * 从 `gateway.json` 读出真实监听地址。
+ *
+ * 这是**端口的权威来源**：magpie 运行时会把自己的 `addr`（如 `127.0.0.1:3425`）
+ * 写在这里，改过端口的用户也据此被发现。文件不存在或格式不对时返回 null，
+ * 由调用方回落到默认端口——绝不因为读不到而让整个探测失败。
+ */
+export function discoverMagpieAddr(): string | null {
+  try {
+    const file = path.join(magpieConfigDir(), "gateway.json");
+    if (!fs.existsSync(file)) return null;
+    const raw = JSON.parse(fs.readFileSync(file, "utf8")) as Record<string, unknown>;
+    const addr = typeof raw.addr === "string" ? raw.addr.trim() : "";
+    // 只接受 host:port 形状，避免把异常内容拼进 URL。
+    return /^[\w.\-]+:\d+$/.test(addr) ? addr : null;
+  } catch {
+    return null;
+  }
+}
+
+/** 由监听地址拼出 OpenAI base URL（探测与渠道配置共用）。 */
+export function magpieBaseUrlFromAddr(addr: string | null): string {
+  if (!addr) return MAGPIE_DEFAULT_BASE_URL;
+  // 0.0.0.0 / :: 是本机监听的全部接口，客户端连回环地址。
+  const hostPort = addr.replace(/^0\.0\.0\.0:/, "127.0.0.1:").replace(/^\[::\]:/, "127.0.0.1:");
+  return `http://${hostPort}/v1`;
+}
+
+/** 当前应使用的 magpie base URL：优先配置发现的端口，其次默认值。 */
+export function resolveMagpieBaseUrl(): string {
+  return magpieBaseUrlFromAddr(discoverMagpieAddr());
+}
 
 const PROBE_TIMEOUT = 2_000;
 const SYNC_TIMEOUT = 8_000;
@@ -57,8 +108,9 @@ interface MagpieModel {
 }
 
 /** 探测本机 magpie 是否在跑（`/api/hello` 是它的身份探针）。 */
-export async function probeMagpie(baseUrl = MAGPIE_DEFAULT_BASE_URL): Promise<boolean> {
-  const origin = baseUrl.replace(/\/v1\/?$/, "");
+export async function probeMagpie(baseUrl?: string): Promise<boolean> {
+  const target = baseUrl ?? resolveMagpieBaseUrl();
+  const origin = target.replace(/\/v1\/?$/, "");
   try {
     const resp = await fetch(`${origin}/api/hello`, {
       redirect: "manual",
@@ -79,10 +131,11 @@ export async function probeMagpie(baseUrl = MAGPIE_DEFAULT_BASE_URL): Promise<bo
  * 图像/视频/嵌入需要显式 `?kind=`，所以这里不需要过滤。
  * 单个模型读不到 context_window 时给一个保守默认值，避免内核把它当 0 处理。
  */
-export async function fetchMagpieModels(baseUrl = MAGPIE_DEFAULT_BASE_URL): Promise<MagpieModel[]> {
+export async function fetchMagpieModels(baseUrl?: string): Promise<MagpieModel[]> {
+  const target = baseUrl ?? resolveMagpieBaseUrl();
   let data: unknown;
   try {
-    const resp = await fetch(`${baseUrl.replace(/\/$/, "")}/models`, {
+    const resp = await fetch(`${target.replace(/\/$/, "")}/models`, {
       headers: { Authorization: `Bearer ${MAGPIE_APP_KEY}` },
       redirect: "manual",
       signal: AbortSignal.timeout(SYNC_TIMEOUT),
@@ -120,13 +173,13 @@ export async function fetchMagpieModels(baseUrl = MAGPIE_DEFAULT_BASE_URL): Prom
 }
 
 /** 构造内置供应商条目（api_key 走加密信封，与 zen/kilo 同形状）。 */
-export function buildMagpieProviderEntry(baseUrl = MAGPIE_DEFAULT_BASE_URL): ProviderEntry {
+export function buildMagpieProviderEntry(baseUrl?: string): ProviderEntry {
   return {
     id: MAGPIE_PROVIDER_ID,
     provider_type: "openai",
     label: MAGPIE_LABEL,
     api_key: encryptApiKey(MAGPIE_APP_KEY, getCredentialKeyPath()),
-    base_url: baseUrl,
+    base_url: baseUrl ?? resolveMagpieBaseUrl(),
     models: [] as string[],
     enabled: true,
     // 保守默认；同步后每条模型各自带 context_window（见 magpieModelMeta）。
@@ -185,42 +238,44 @@ function dedupeMagpieEntries(items: ProviderEntry[]): boolean {
   return true;
 }
 
-export async function ensureMagpieProvider(): Promise<ProviderEntry | null> {
-  return withMagpieLock(async () => {
-    // 写前强制重读：绕过 3 秒缓存，避免基于旧快照做「检查-写入」。
-    const items = loadProviders();
+/** 注入主体（调用方必须已持锁）。 */
+async function ensureMagpieLocked(): Promise<ProviderEntry | null> {
+  const items = loadProviders();
 
-    // 无论注入与否，先清掉历史重复项 —— 这是上面那把锁要防的坏状态的修复。
-    if (dedupeMagpieEntries(items)) {
-      try {
-        saveProviders(items);
-        console.info("[magpie] removed duplicate provider entries");
-      } catch (err) {
-        console.error(`[magpie] failed to dedupe provider entries: ${String(err)}`);
-      }
-    }
-
-    const existing = findProvider(items, MAGPIE_PROVIDER_ID);
-    if (existing !== null) {
-      // 条目已在：不覆盖 base_url/api_key/模型（用户可能手工改过端口）。
-      // magpie 若此刻没跑也不删除——用户可能只是暂时关了它。
-      return existing;
-    }
-
-    if (!(await probeMagpie())) return null;
-
-    const provider = buildMagpieProviderEntry();
-    // 放在列表头：前端无历史选择时优先选第一个 enabled provider。
-    items.unshift(provider);
+  // 无论注入与否，先清掉历史重复项 —— 这是锁要防的坏状态的修复。
+  if (dedupeMagpieEntries(items)) {
     try {
       saveProviders(items);
+      console.info("[magpie] removed duplicate provider entries");
     } catch (err) {
-      console.error(`[magpie] failed to persist provider entry: ${String(err)}`);
-      return null;
+      console.error(`[magpie] failed to dedupe provider entries: ${String(err)}`);
     }
-    console.info("[magpie] provider injected");
-    return provider;
-  });
+  }
+
+  const existing = findProvider(items, MAGPIE_PROVIDER_ID);
+  if (existing !== null) {
+    // 条目已在：不覆盖 base_url/api_key/模型（用户可能手工改过端口）。
+    // magpie 若此刻没跑也不删除——用户可能只是暂时关了它。
+    return existing;
+  }
+
+  if (!(await probeMagpie())) return null;
+
+  const provider = buildMagpieProviderEntry();
+  // 放在列表头：前端无历史选择时优先选第一个 enabled provider。
+  items.unshift(provider);
+  try {
+    saveProviders(items);
+  } catch (err) {
+    console.error(`[magpie] failed to persist provider entry: ${String(err)}`);
+    return null;
+  }
+  console.info("[magpie] provider injected");
+  return provider;
+}
+
+export async function ensureMagpieProvider(): Promise<ProviderEntry | null> {
+  return withMagpieLock(() => ensureMagpieLocked());
 }
 
 /**
@@ -229,8 +284,8 @@ export async function ensureMagpieProvider(): Promise<ProviderEntry | null> {
  * 与 zen 的关键差异：**magpie 不可达时保留现有模型**，不清空。用户可能只是
  * 关掉了 magpie 去做别的事，把列表清空会让下一次启动的渠道选择器变成空的。
  */
-export async function syncMagpieModels(): Promise<MagpieSyncResult> {
-  return withMagpieLock(async () => {
+/** 同步主体（调用方必须已持锁）。 */
+async function syncMagpieLocked(): Promise<MagpieSyncResult> {
   const items = loadProviders();
   const target = findProvider(items, MAGPIE_PROVIDER_ID);
 
@@ -239,13 +294,13 @@ export async function syncMagpieModels(): Promise<MagpieSyncResult> {
       synced: false,
       models: [],
       provider_id: MAGPIE_PROVIDER_ID,
-      detail: "providers.yaml 里还没有 magpie 渠道（magpie 未运行或尚未注入）",
+      detail: "未检测到本机 magpie 网关（未安装、未运行，或端口不同）",
     };
   }
 
   const baseUrl = typeof target.base_url === "string" && target.base_url
     ? target.base_url
-    : MAGPIE_DEFAULT_BASE_URL;
+    : resolveMagpieBaseUrl();
 
   const remote = await fetchMagpieModels(baseUrl);
   if (remote.length === 0) {
@@ -284,6 +339,17 @@ export async function syncMagpieModels(): Promise<MagpieSyncResult> {
   }
   console.info(`[magpie] models synced: ${ids.length}`);
   return { synced: true, models: [...ids], provider_id: MAGPIE_PROVIDER_ID };
+}
+
+export async function syncMagpieModels(): Promise<MagpieSyncResult> {
+  return withMagpieLock(async () => {
+    // 「magpie 后启动」场景：用户先开 Maxma、再开 magpie。这里补一次探测注入，
+    // 让手动同步 / 前端轮询能自愈，不必重启整个后端。
+    // ⚠️ 用无锁的 ensureLocked，否则同一把锁重入会死等。
+    if (findProvider(loadProviders(), MAGPIE_PROVIDER_ID) === null) {
+      await ensureMagpieLocked();
+    }
+    return syncMagpieLocked();
   });
 }
 
