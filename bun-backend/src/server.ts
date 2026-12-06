@@ -78,6 +78,7 @@ import { CoworkScheduler } from "./services/cowork-scheduler";
 import { ConnectorRegistry } from "./services/connector-registry";
 import { startBackgroundSync, stopBackgroundSync } from "./services/opencode-zen";
 import { startKiloBackgroundSync, stopKiloBackgroundSync } from "./services/kilo-free";
+import { registerMagpieRoutes, startMagpieBootstrap } from "./services/magpie";
 import { initializeDatabase } from "./db/core";
 import { getMetrics } from "./metrics";
 import { getErrorCollector } from "./error-collector";
@@ -356,6 +357,8 @@ export function createApp(): Hono {
   app.route("/", createSessionCompressRoutes({ sessions: hubSessions, callRpc: callKernelRpc }));
 
   // 2.4：providers / balance
+  // ⚠️ 必须在 createProvidersRoutes 之前：它的 /:providerId 会抢走 magpie/status。
+  registerMagpieRoutes(app);
   app.route("/", createProvidersRoutes());
   app.route("/", createBalanceRoutes());
 
@@ -472,6 +475,7 @@ app.route("/", createExtensionsRoutes());
     console.warn(`[kilo-free] startup injection failed (non-fatal): ${String(err)}`);
   }
 
+  startMagpieBootstrap(); // Magpie 网关：探测到才注入，延迟执行避开测试的 fetch 计数
   // 启动事件（对齐 Python server.py record_activity("system","startup")）
   recordActivity("system", "startup", { message: `MaxmaHere 后端启动完成 (${VERSION})` });
 

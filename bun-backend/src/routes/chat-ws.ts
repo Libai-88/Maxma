@@ -40,6 +40,7 @@ import { createTaskBrief, type TaskBriefResult } from "../plugins/task-brief";
 import { enrichWithEvolutionContext } from "./chat-evolution";
 
 import { record as recordActivity } from "../activity-hub";
+import { modelTuning } from "../services/magpie";
 import { decryptProviderKey, findProvider, loadProviders } from "./providers";
 import { isPluginProvider } from "../plugins/dsh";
 import { getMetrics } from "../metrics";
@@ -1284,9 +1285,7 @@ export function handleChatMessage(hub: ChatWsHub, ws: ServerWebSocket<WsData>, r
                     baseUrl: typeof provider.base_url === "string" ? provider.base_url : undefined,
                     apiKey: decryptProviderKey(provider.api_key),
                     providerType: typeof provider.provider_type === "string" ? provider.provider_type : undefined,
-                    contextWindow: Number(provider.context_window) || undefined,
-                    // THINK-CAP-002：渠道是否支持思考档位（providers.yaml 的 reasoning）。
-                    reasoning: provider.reasoning === true,
+                    ...modelTuning(provider, modelName),
                   }
                 : {}),
               maxTokens: Number(payload.max_tokens) || undefined,

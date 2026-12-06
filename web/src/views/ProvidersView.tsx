@@ -26,6 +26,8 @@ const PRESETS: Array<{ id: string; label: string; baseUrl: string }> = [
   { id: 'x', label: 'xAI', baseUrl: 'https://api.x.ai/v1' },
   { id: 'xiaomimimo', label: 'MiMo', baseUrl: 'https://api.xiaomimimo.com/v1' },
   { id: 'anthropic', label: 'Anthropic', baseUrl: 'https://api.anthropic.com' },
+  // Magpie 本机网关：用户在 magpie 里配好各家订阅/key 后，这里一条就接入全部。
+  { id: 'magpie', label: 'Magpie 网关', baseUrl: 'http://127.0.0.1:3425/v1' },
 ]
 
 export default function ProvidersView() {
