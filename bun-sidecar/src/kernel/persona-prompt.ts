@@ -2,6 +2,13 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { MemesStore, scanPacks } from "../../../bun-shared/dsh-meme/memes";
+import {
+  GENERATED_CONDITIONAL_TOOLS,
+  GENERATED_CUSTOM_TOOLS,
+  GENERATED_ENABLED_TOOLS,
+  GENERATED_EXTRA_TOOLS,
+  GENERATED_PANES,
+} from "./capabilities.generated";
 
 function stickerPrompt(dataDir: string, bundleDir: string): string {
   let settings: {
@@ -65,6 +72,35 @@ function stickerPrompt(dataDir: string, bundleDir: string): string {
     "可用分类（来自当前启用图库）：" + (tags || "happy angry sad shy confused daily"),
     "情绪词别名：开心/得意/爱心/撒娇→happy，生气→angry，难过/委屈/无语→sad，害羞→shy，困惑/惊讶/尴尬→confused，日常→daily",
     gearLine,
+  ].join("\n");
+}
+
+/**
+ * 由代码生成的能力清单。
+ *
+ * 不再手写进 MAXMA.md：那份文档曾声明「没有内置浏览器/定时任务」，而两者都在
+ * 代码里存在，模型据此主动告诉用户「没有这个功能」。清单现在从
+ * `capabilities.generated.ts` 读，与 `panes.ts` / `pi-contract.ts` 同源，
+ * 由 tests/capabilities.test.ts 守住漂移。
+ */
+function capabilitiesBlock(): string {
+  const panes = GENERATED_PANES.map((p) => `- ${p.label}：${p.summary}`).join("\n");
+  const tools = [
+    ...GENERATED_ENABLED_TOOLS,
+    ...GENERATED_CUSTOM_TOOLS,
+    ...GENERATED_CONDITIONAL_TOOLS,
+    ...GENERATED_EXTRA_TOOLS,
+  ].join(", ");
+  return [
+    "## 本机实际能力（由代码生成，以此为准）",
+    "",
+    "工作台面板（右侧可直接打开）：",
+    panes,
+    "",
+    `可用工具：${tools}`,
+    "",
+    "以上清单就是你能做的事。不要在清单之外声称有能力，也不要否认清单里已有的能力——",
+    "用户会直接验证，说错就是错的。",
   ].join("\n");
 }
 
@@ -147,6 +183,7 @@ export function buildPersonaSystemPrompt(options: { dataDir: string; bundleDir?:
   }
   return [
     maxmaIdentity,
+    capabilitiesBlock(),
     behaviorRules,
     soul,
     user ? `## 用户档案\n${user}` : "",

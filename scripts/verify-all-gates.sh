@@ -131,6 +131,11 @@ say "chroma guard" "$([ "$ch_rc" = 0 ] && echo PASS || echo FAIL)  $(echo "$ch_o
 # （第一版在这里踩过坑：budget 的 PASS 分支匹配的是"✓ bun-sidecar: 0"，
 #   于是 bun-backend 报 ✗ 时整个脚本仍然打「全部闸门通过」——我今天一路在修的
 #   那种"会发绿灯的死检查"，我自己刚写了一个。）
+# 能力清单漂移：panes.ts / pi-contract.ts 改了却没重新生成 capabilities.generated.ts
+cap_out=$(node scripts/gen-capabilities.ts --check 2>&1); cap_rc=$?
+say "capabilities generated" "$([ "$cap_rc" = 0 ] && echo PASS || echo FAIL)  $(echo "$cap_out" | tail -1)"
+[ "$cap_rc" = 0 ] || FAILS=$((FAILS+1))
+
 budget_out=$(node scripts/check-type-budget.mjs 2>&1); budget_rc=$?
 if [ "$budget_rc" = "0" ]; then
   say "type budget ratchet" "PASS  $(echo "$budget_out" | tr '\n' ' ')"
