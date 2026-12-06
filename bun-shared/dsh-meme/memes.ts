@@ -10,6 +10,7 @@
  * 上游版权：Copyright (c) 2026 Selfloom contributors，MIT License。
  */
 import { Database } from "bun:sqlite";
+import { moodForWord } from "../sticker-moods";
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import {
   copyFileSync,
@@ -312,36 +313,24 @@ export function moodNames(): MoodName[] {
 }
 
 /**
- * Maxma 旧分类是中文；dsh-meme 的六桶是英文。这里给旧 prompt / 旧 URL 一个
- * 只读别名层，不改变磁盘 tag，也不把中文写进 index.db。
+ * 情绪词 → 六桶的唯一映射表在 `bun-shared/sticker-moods.ts`。
+ *
+ * 这里曾经自己留了一份 `TAG_ALIASES`（15 词），而前端另有一份 `EMOTION_MAP`
+ * （30 词），新增情绪词要改两处、漏一处就静默失配。现在两边都读那一份；
+ * 本文件只做委托，不再维护副本。
  */
-const TAG_ALIASES: Record<string, MoodName> = {
-  开心: "happy",
-  高兴: "happy",
-  得意: "happy",
-  爱心: "happy",
-  撒娇: "happy",
-  生气: "angry",
-  委屈: "sad",
-  悲伤: "sad",
-  难过: "sad",
-  无语: "sad",
-  害羞: "shy",
-  惊讶: "confused",
-  尴尬: "confused",
-  困惑: "confused",
-  日常: "daily",
-};
+export { EMOTION_TAG_ALIASES, MOOD_LABELS, MOOD_NAMES } from "../sticker-moods";
 
 /** 旧中文分类 -> dsh-meme 六桶；未知分类归 daily（不丢图，仍可用真实 tag 搜）。 */
 export function legacyTagForCategory(category: string): MoodName {
-  return TAG_ALIASES[String(category || "").trim()] || "daily";
+  return moodForWord(category);
 }
 
 function canonicalTag(tag?: string | null): string {
   const t = String(tag || "").trim().toLowerCase();
   if (!t) return "";
-  return TAG_ALIASES[t] || t;
+  // 已是桶名或已知别名 → 归一；否则保留原词，交给 resolveMood 的细粒度匹配。
+  return (MOODS as Record<string, readonly string[]>)[t] ? t : moodForWord(t) === "daily" && t !== "daily" ? t : moodForWord(t);
 }
 
 export function fineTagsFor(tag?: string | null): readonly string[] | null {

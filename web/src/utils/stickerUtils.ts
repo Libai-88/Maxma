@@ -8,19 +8,7 @@ import { request } from '@/api'
 import { getApiBase } from '@/utils/env'
 import type { StickerMeme } from '@/types/sticker'
 
-const EMOTION_MAP: Record<string, string> = {
-  开心: 'happy', 高兴: 'happy', 哈哈: 'happy', 嘻嘻: 'happy', 真好: 'happy',
-  委屈: 'sad', 难过: 'sad', 伤心: 'sad', 呜呜: 'sad', 哭: 'sad',
-  害羞: 'shy', 不好意思: 'shy', 羞: 'shy',
-  尴尬: 'confused', 无语: 'confused', 晕: 'confused', 服了: 'confused',
-  生气: 'angry', 气死: 'angry', 哼: 'angry',
-  惊讶: 'confused', 真的吗: 'confused', 哇: 'confused', 天哪: 'confused',
-  撒娇: 'happy', 好不好嘛: 'happy', 人家: 'happy',
-  悲伤: 'sad', 泪: 'sad',
-  得意: 'happy', 厉害吧: 'happy', 棒: 'happy',
-  爱心: 'happy', 爱你: 'happy', 想你: 'happy', 喜欢: 'happy', 亲: 'happy',
-  日常: 'daily',
-}
+
 
 const STICKER_DIRECTIVE_RE = /\[表情(?:包)?[:：]\s*([^\]\n]+)\]/g
 const MEME_DIRECTIVE_RE = /\[表情[:：]\s*([^\]\n]+)\]/g
@@ -56,6 +44,30 @@ function normalize(value: string): string {
  * 同一个情绪词每次渲染都命中同一张（不会因为 React 重渲染换图），
  * 不同情绪词落到不同图（`开心` / `撒娇` / `爱心` 都是 happy 桶，但不会永远同一张）。
  */
+/**
+ * 情绪词 → 六桶。**与 bun-shared/sticker-moods.ts 保持一致**。
+ *
+ * 为什么前端不能直接 import 那份共享模块：`layer-isolation` 规定前端只能走
+ * REST/WS，不许 import bun-shared/（会把前端钉死在后端内部形状上）。
+ * 所以这里是镜像副本，由 `bun-sidecar/tests/sticker-moods.test.ts` 对账：
+ * 两份表不一致就红，新增情绪词时两侧必须同步。
+ */
+const EMOTION_TAG_ALIASES: Record<string, string> = {
+  开心: 'happy', 高兴: 'happy', 哈哈: 'happy', 嘻嘻: 'happy', 真好: 'happy',
+  得意: 'happy', 厉害吧: 'happy', 棒: 'happy',
+  爱心: 'happy', 爱你: 'happy', 想你: 'happy', 喜欢: 'happy', 亲: 'happy',
+  撒娇: 'happy', 好不好嘛: 'happy', 人家: 'happy',
+  生气: 'angry', 气死: 'angry', 哼: 'angry',
+  委屈: 'sad', 难过: 'sad', 伤心: 'sad', 呜呜: 'sad', 哭: 'sad',
+  悲伤: 'sad', 泪: 'sad',
+  害羞: 'shy', 不好意思: 'shy', 羞: 'shy',
+  尴尬: 'confused', 无语: 'confused', 晕: 'confused', 服了: 'confused',
+  惊讶: 'confused', 真的吗: 'confused', 哇: 'confused', 天哪: 'confused',
+  困惑: 'confused',
+  日常: 'daily',
+}
+const MOOD_NAMES = ['happy', 'angry', 'sad', 'shy', 'confused', 'daily']
+
 function pickInTag(value: string, tag: string, memes: StickerMeme[]): StickerMeme | null {
   const pool = memes.filter((m) => m.tag === tag)
   if (pool.length === 0) return null
@@ -69,8 +81,13 @@ function resolveOne(token: string, memes: StickerMeme[]): StickerMeme | null {
   if (!value) return null
   const exact = memes.find((m) => normalize(m.caption) === value)
   if (exact) return exact
-  const byTag = pickInTag(value, EMOTION_MAP[value] ?? value, memes)
-  if (byTag) return byTag
+  // 只有**确实命中别名或桶名**时才按桶挑图；未知词回落到用原词匹配，
+  // 否则任何没收录的词都会静默落到 daily 池，把「未命中保留原文」变成「乱配一张」。
+  const known = EMOTION_TAG_ALIASES[value] ?? (MOOD_NAMES.includes(value) ? value : "")
+  if (known) {
+    const byTag = pickInTag(value, known, memes)
+    if (byTag) return byTag
+  }
   const byKeyword = memes.find((m) => normalize(m.keywords).split(/\s+/).includes(value))
   if (byKeyword) return byKeyword
   const byCaption = memes.find((m) => normalize(m.caption).includes(value))
@@ -114,18 +131,18 @@ export function detectEmotion(text: string): string | null {
   const explicit = text.match(MEME_DIRECTIVE_RE)
   if (explicit) {
     const token = explicit[1]?.trim() ?? ''
-    const mapped = EMOTION_MAP[token]
+    const mapped = EMOTION_TAG_ALIASES[token]
     if (mapped) return mapped
     const byCaption = cached?.memes.find((m) => normalize(m.caption) === normalize(token))
     if (byCaption) return byCaption.tag
   }
-  for (const [keyword, category] of Object.entries(EMOTION_MAP)) {
+  for (const [keyword, category] of Object.entries(EMOTION_TAG_ALIASES)) {
     if (text.includes(keyword)) return category
   }
   return null
 }
 
-export const EMOTION_TAG_RE = new RegExp(`\\[(${Object.keys(EMOTION_MAP).join('|')})\\]`, 'g')
+export const EMOTION_TAG_RE = new RegExp(`\\[(${Object.keys(EMOTION_TAG_ALIASES).join('|')})\\]`, 'g')
 
 /** 判断文本中是否含裸情感词标记（[爱心] 等）。 */
 export function hasEmotionTag(text: string): boolean {
