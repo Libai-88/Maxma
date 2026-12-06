@@ -2,7 +2,7 @@
 
 > **本文件是项目唯一索引**。代码导航，不是历史记录；与代码/测试冲突时以代码为准并回来改本文。
 > **维护约定**：改动触及目录结构、入口、契约、命令、版本或文档清单时，须在同一次改动里同步更新本文。
-> 更新时间：2026-11-21（`version.py` = v2.7.0）；Workbench 2.0 P0–P3 已接入文件/编辑器/变更/命令/浏览器/任务，画布已从产物卡片钉板纠偏为 Konva 设计画板并由 Agent 工具接管，浏览器 P1 已补齐多页签、下载落盘与网络 allowlist。
+> 更新时间：2026-12-07（`version.py` = v2.7.0）；Workbench 2.0 P0–P3 已接入文件/编辑器/变更/命令/浏览器/任务，画布已从产物卡片钉板纠偏为 Konva 设计画板并由 Agent 工具接管，浏览器 P1 已补齐多页签、下载落盘与网络 allowlist。表情情绪词映射已收敛到 `bun-shared/sticker-moods.ts` 单一来源，便携包构建流程与「内置表情保持本地」的决策记录见「打包」节。
 
 ## 入口
 
@@ -178,6 +178,47 @@ bash scripts/verify-all-gates.sh             # 交付前全部闸门
 产物结构、`externals.json` 契约、插件栈为何不进 bundle、踩坑与验证脚本见
 [dev_docs/build-and-artifacts.md](dev_docs/build-and-artifacts.md)。
 **构建产物不进版本控制**，交付靠"重建 + 拷走"。
+
+### 便携包构建流程（`build-portable.bat`）
+
+`build-portable.bat` 是**唯一**的 Web 便携包入口，内部三步：
+
+1. `build\build-server.bat` —— 产出 `dist\bun-server\`（`server.js` + `bun.exe` + `externals.json` + `node_modules\`，139 个运行时依赖）。
+2. 组装 `dist\web-portable\`：先删旧产物（**每次全量重建，不做增量**，避免旧文件残留），
+   再用 `dist\bun-server\bun.exe` 重建内置表情索引 `scripts\build-sticker-pack.ts` → `config\stickers\index.db`，
+   然后拷后端 bundle、`web\dist`、`config\personas` 模板、`macros`、`.maxma\skills`、`version.py`、`portable.flag`。
+3. 打 Magpie 安装包（第三方 MIT，随包分发但不改其源码）。
+
+**执行方式**：`cmd.exe /c "build-portable.bat"`。注意 Git-Bash 下 `cmd //c` 会把参数吞掉、只回显版本号——
+这是本机反复踩过的坑，用 `cmd.exe /c`。
+
+**已验证的产物结构**（v2.7.0，395M）：
+
+| 项 | 占用 | 说明 |
+| --- | --- | --- |
+| `node_modules/` | 147M | sharp native + 各 provider SDK |
+| `magpie/` | 113M | 随包 Magpie 安装包 |
+| `bun.exe` | 94M | Bun 运行时 |
+| `config/stickers/` | 24M | 内置表情（329 张图 + `index.db`） |
+| `server.js` | 15M | 后端 bundle |
+| `web/dist/` | 4.9M | 前端产物 |
+
+### 决策记录：内置表情**保持本地**，不做线上化
+
+2026-12-07 评估过「表情系统改成线上免费 CDN」以减重，**否决**。理由：
+
+- **收益可忽略**：表情只占便携包 6%（24M/395M），砍光也只从 395M 降到 371M，用户无感。
+- **功能倒退**：线上化后断网表情全空、每张图多一次网络往返、渲染依赖 jsdelivr 可用性
+  （被墙或限流即全废）、每次渲染都向外部域名发起请求。
+- **架构本就支持线上**：`bun-backend/src/stickers/market.ts` 已有远程市场
+  （jsdelivr + `raw.githubusercontent` + `ghfast.top` 等镜像兜底），用户可自行装远程包。
+  内置这 24M 是「开箱即用」的底线，与市场机制并存不冲突。
+- **许可**：内置包是自有 `LicenseRef-Maxma-Bundled`；线上托管不消除许可义务，只是把
+  责任从本机搬到 CDN。
+
+**减重优先级**（若将来要做）：`magpie` 113M ≫ `node_modules` 非必需 SDK ~60M ≫ 表情压缩 ~15M。
+其中 `magpie` 那 113M 是产品决策（随包安装换零配置），非技术优化——**2026-12-07 明确暂不动**，
+由负责人另行安排。改动 `magpie` 分发方式前先读本节，不要当成「顺手优化」处理。
 
 ## 版本事实
 
