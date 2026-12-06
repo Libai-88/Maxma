@@ -179,46 +179,22 @@ bash scripts/verify-all-gates.sh             # 交付前全部闸门
 [dev_docs/build-and-artifacts.md](dev_docs/build-and-artifacts.md)。
 **构建产物不进版本控制**，交付靠"重建 + 拷走"。
 
-### 便携包构建流程（`build-portable.bat`）
+### 便携包构建与体积基线
 
-`build-portable.bat` 是**唯一**的 Web 便携包入口，内部三步：
+**细节全部在 [dev_docs/build-and-artifacts.md](dev_docs/build-and-artifacts.md)**（唯一事实源），本节只留要点：
 
-1. `build\build-server.bat` —— 产出 `dist\bun-server\`（`server.js` + `bun.exe` + `externals.json` + `node_modules\`，139 个运行时依赖）。
-2. 组装 `dist\web-portable\`：先删旧产物（**每次全量重建，不做增量**，避免旧文件残留），
-   再用 `dist\bun-server\bun.exe` 重建内置表情索引 `scripts\build-sticker-pack.ts` → `config\stickers\index.db`，
-   然后拷后端 bundle、`web\dist`、`config\personas` 模板、`macros`、`.maxma\skills`、`version.py`、`portable.flag`。
-3. 打 Magpie 安装包（第三方 MIT，随包分发但不改其源码）。
+- 入口 `build-portable.bat`，三步：build-server → 组装 `dist\web-portable\` → 打 Magpie 包。
+  组装阶段**全量重建**（先删旧产物），并先重建表情索引再拷贝。
+- **调用方式必须是 `cmd.exe /c`**：Git-Bash 下 `cmd //c` 会吞参数、只回显版本号就返回 0。
+- 实测体积：`dist\web-portable\` 395 MB（node_modules 147 + magpie 113 + bun.exe 94 + 表情 24 + server.js 15）。
+- **内置表情保持本地，不做线上化**（2026-12-07 否决）：只占 6%，线上化是功能倒退，
+  且 `stickers/market.ts` 本就支持远程包。减重优先级 magpie ≫ node_modules ≫ 表情；
+  **magpie 113 MB 明确暂不动**，由负责人另行安排。
 
-**执行方式**：`cmd.exe /c "build-portable.bat"`。注意 Git-Bash 下 `cmd //c` 会把参数吞掉、只回显版本号——
-这是本机反复踩过的坑，用 `cmd.exe /c`。
-
-**已验证的产物结构**（v2.7.0，395M）：
-
-| 项 | 占用 | 说明 |
-| --- | --- | --- |
-| `node_modules/` | 147M | sharp native + 各 provider SDK |
-| `magpie/` | 113M | 随包 Magpie 安装包 |
-| `bun.exe` | 94M | Bun 运行时 |
-| `config/stickers/` | 24M | 内置表情（329 张图 + `index.db`） |
-| `server.js` | 15M | 后端 bundle |
-| `web/dist/` | 4.9M | 前端产物 |
-
-### 决策记录：内置表情**保持本地**，不做线上化
-
-2026-12-07 评估过「表情系统改成线上免费 CDN」以减重，**否决**。理由：
-
-- **收益可忽略**：表情只占便携包 6%（24M/395M），砍光也只从 395M 降到 371M，用户无感。
-- **功能倒退**：线上化后断网表情全空、每张图多一次网络往返、渲染依赖 jsdelivr 可用性
-  （被墙或限流即全废）、每次渲染都向外部域名发起请求。
-- **架构本就支持线上**：`bun-backend/src/stickers/market.ts` 已有远程市场
-  （jsdelivr + `raw.githubusercontent` + `ghfast.top` 等镜像兜底），用户可自行装远程包。
-  内置这 24M 是「开箱即用」的底线，与市场机制并存不冲突。
-- **许可**：内置包是自有 `LicenseRef-Maxma-Bundled`；线上托管不消除许可义务，只是把
-  责任从本机搬到 CDN。
-
-**减重优先级**（若将来要做）：`magpie` 113M ≫ `node_modules` 非必需 SDK ~60M ≫ 表情压缩 ~15M。
-其中 `magpie` 那 113M 是产品决策（随包安装换零配置），非技术优化——**2026-12-07 明确暂不动**，
-由负责人另行安排。改动 `magpie` 分发方式前先读本节，不要当成「顺手优化」处理。
+详见 [§2.1 构建三步](dev_docs/build-and-artifacts.md#21-build-portablebat-内部三步)、
+[§2.2 调用方式](dev_docs/build-and-artifacts.md#22-调用方式cmdexe-c不是-cmd-c)、
+[§7.1 体积构成](dev_docs/build-and-artifacts.md#71-distweb-portable-实测构成2026-12-07395-mb)、
+[§7.2 表情决策](dev_docs/build-and-artifacts.md#72-决策记录内置表情保持本地不做线上化2026-12-07-否决)。
 
 ## 版本事实
 

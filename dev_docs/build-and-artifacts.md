@@ -44,6 +44,42 @@ build-server.bat  ──┬─→ dist\bun-server\ ──┬─→ build-portabl
 `build-desktop-portable.ps1` 会自己调 `build-server.mjs`，**不会**调 `build-server.bat`
 —— 所以插件栈的暂存逻辑必须在 `.ps1` 里也有一份（见 §4 的踩坑记录）。
 
+### 2.1 `build-portable.bat` 内部三步
+
+| 步 | 动作 | 失败后果 |
+| --- | --- | --- |
+| 1 | `call build\build-server.bat` → `dist\bun-server\` | 后两步无输入，脚本 `exit /b 1` |
+| 2 | 组装 `dist\web-portable\`（详见下） | 布局不全，`[VERIFY]` 报缺件 |
+| 3 | 打 Magpie 安装包（第三方 MIT，随包分发、不改其源码） | 缺 `magpie\`，零配置渠道不可用 |
+
+第 2 步的顺序**不能调**：
+
+```text
+删旧产物 dist\web-portable\        ← 每次全量重建，不做增量
+  ↓
+重建内置表情索引（用 dist\bun-server\bun.exe 跑 scripts\build-sticker-pack.ts）
+  → config\stickers\index.db       ← 必须早于拷贝，否则打进旧索引
+  ↓
+xcopy dist\bun-server\             ← server.js / bun.exe / externals.json / node_modules\
+xcopy web\dist\ → web\dist\
+xcopy config\personas\{AGENTS,MAXMA,SOUL.example,USER.example}.md
+xcopy macros\ / .maxma\skills\ / version.py
+写 portable.flag
+```
+
+两条容易忽略的约束：
+
+- **全量重建，不增量**：先 `rmdir /s /q` 再重建。增量拷贝会让上一版的旧 hash chunk
+  留在 `web\dist\` 里（§4.8 就是这个坑）。
+- **`SOUL.md` 永不进包**：那是用户本地人设（`.gitignore` 忽略）。构建时用已提交的
+  `SOUL.example.md` 生成默认值，否则会把开发者私人设定打进安装包。
+
+### 2.2 调用方式：`cmd.exe /c`，不是 `cmd //c`
+
+Git-Bash 下 `cmd //c "build-portable.bat"` 会把参数吞掉、只回显 `Microsoft Windows [版本 ...]`
+就返回 0 —— 看起来"成功"，实际什么都没构建。必须写 `cmd.exe /c "build-portable.bat"`。
+排障提示：脚本正常会打印 `[1/3]`、`[2/3]`、`[3/3]`；只看到版本号就是参数没进去。
+
 ## 3. 验证（一个脚本验两种布局）
 
 ```powershell
@@ -245,10 +281,38 @@ git tag
 | `dist\bun-server\server.js` | 14.7 MB（2026-12 引擎外置后；此前 34.7 MB 含内联引擎） |
 | `dist\bun-server\bun.exe` | 94 MB |
 | `dist\bun-server\node_modules\`（sharp + 插件栈） | 约 40 MB |
-| `dist\web-portable\` | 约 201 MB |
+| `dist\web-portable\` | **395 MB**（2026-12-07 实测，含随包 Magpie；此前 201 MB 时 Magpie 未随包） |
 | `dist\electron-portable\...zip` | 245.6 MB（清掉累积的旧 hash chunk 后） |
 
 插件带来的增量约 **+20MB**（Web 包）—— 插件本体 9.8MB + 23 个依赖。
+
+### 7.1 `dist\web-portable\` 实测构成（2026-12-07，395 MB）
+
+| 项 | 占用 | 说明 |
+| --- | --- | --- |
+| `node_modules\` | 147 MB | sharp 原生件 + 各 provider SDK（`@earendil-works` 32M、`@img` 19M、`openai` 18M、`@google` 11M、`@anthropic-ai` 9.1M） |
+| `magpie\` | 113 MB | 随包 Magpie 安装包（第三方 MIT） |
+| `bun.exe` | 94 MB | Bun 运行时 |
+| `config\stickers\` | 24 MB | 内置表情 329 张图 + `index.db` |
+| `server.js` | 15 MB | 后端 bundle |
+| `web\dist\` | 4.9 MB | 前端产物 |
+
+### 7.2 决策记录：内置表情保持本地，不做线上化（2026-12-07 否决）
+
+评估过「表情系统改成线上免费 CDN」以减重，**否决**：
+
+- **收益可忽略**：表情占包体 6%（24/395 MB），砍光只降到 371 MB。
+- **功能倒退**：断网表情全空、每张图多一次往返、依赖 jsdelivr 可用性（被墙/限流即全废）、
+  每次渲染都向外部域名发起请求。
+- **架构本就支持线上**：`bun-backend/src/stickers/market.ts` 已有远程市场
+  （jsdelivr + `raw.githubusercontent` + `ghfast.top` 等镜像兜底），用户可自行装远程包。
+  内置这 24 MB 是「开箱即用」的底线，与市场机制并存不冲突。
+- **许可**：内置包是自有 `LicenseRef-Maxma-Bundled`；线上托管不消除许可义务，
+  只是把责任从本机搬到 CDN。
+
+**减重优先级**（若将来要做）：`magpie` 113 MB ≫ `node_modules` 非必需 SDK ~60 MB ≫ 表情压缩 ~15 MB。
+其中 `magpie` 那 113 MB 是产品决策（随包安装换零配置），非技术优化——**明确暂不动**，
+由负责人另行安排。改动 `magpie` 分发方式前先读本节，不要当成「顺手优化」处理。
 
 ## 产物里的人格文件
 
