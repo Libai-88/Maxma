@@ -14,6 +14,17 @@ export function createProvidersApi(request: Request) {
     listProviders: () =>
       request<ListProvidersResponse>('/providers'),
 
+    /** Magpie 本机网关是否在跑（后端探测 127.0.0.1 或 gateway.json 里的端口）。 */
+    magpieStatus: () =>
+      request<{ running: boolean; provider_id: string }>('/providers/magpie/status'),
+
+    /** 拉取 magpie 的模型目录并写回 providers.yaml；未运行时保留现有列表。 */
+    syncMagpieModels: () =>
+      request<{ status: string; synced: boolean; models: string[]; detail?: string }>(
+        '/providers/magpie/sync-models',
+        { method: 'POST' },
+      ),
+
     systemHardware: (refresh = false) =>
       request<{
         platform: string

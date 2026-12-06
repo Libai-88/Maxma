@@ -48,6 +48,9 @@ export default function ProvidersView() {
   const [probing, setProbing] = useState(false)
   const [localPreset, setLocalPreset] = useState<'ollama' | 'lmstudio'>('ollama')
   const [localSetupBusy, setLocalSetupBusy] = useState(false)
+  // Magpie 本机网关：未安装时给引导，装了但没开时给提示，两者都不阻塞其它渠道。
+  const [magpieRunning, setMagpieRunning] = useState<boolean | null>(null)
+  const [magpieBusy, setMagpieBusy] = useState(false)
   const [openActions, setOpenActions] = useState<Record<string, boolean>>({})
 
   // 渠道列表先出来，插件模型和硬件探测在后台补齐。旧实现把三条网络请求串成
@@ -70,6 +73,7 @@ export default function ProvidersView() {
     try {
       const res = await api.listProviders()
       setProviders(res.providers ?? [])
+      void api.magpieStatus().then((r) => setMagpieRunning(r.running)).catch(() => setMagpieRunning(false))
       if (withAux) void loadAux()
     } catch (e) {
       showToast('读取模型渠道失败: ' + (e instanceof Error ? e.message : String(e)), 'error')
@@ -104,6 +108,19 @@ export default function ProvidersView() {
         : ''
       showToast(message + extra, 'error')
     } finally { setLocalSetupBusy(false) }
+  }
+
+  /** Magpie 同步：未注入时后端会补探测注入，所以这也是「重新检测」的入口。 */
+  const syncMagpie = async () => {
+    setMagpieBusy(true)
+    try {
+      const res = await api.syncMagpieModels()
+      if (res.synced) showToast(`已接入 Magpie，${res.models.length} 个模型`)
+      else showToast(res.detail || '未检测到 Magpie 网关', 'warning')
+      await load(false)
+    } catch (e) {
+      showToast('同步 Magpie 失败: ' + (e instanceof Error ? e.message : String(e)), 'error')
+    } finally { setMagpieBusy(false) }
   }
 
   const createProvider = async () => {
@@ -314,6 +331,31 @@ export default function ProvidersView() {
 
           <PageSection title="本地与自定义接入" description="本地模型没有 API Key；自定义渠道只在需要时展开，不用先看一整排预设。">
             <div className="flex flex-col gap-2.5">
+              {/* Magpie 是可选的第三方网关：装了就自动接入，没装不影响任何现有渠道。
+                  这里只做引导与重新检测，不代装、不静默写入。 */}
+              <Disclosure
+                title="Magpie 网关（可选）"
+                summary={magpieRunning === true
+                  ? '已检测到本机 Magpie，可一键同步模型'
+                  : magpieRunning === false
+                    ? '未检测到 Magpie；装好后可自动接入'
+                    : '正在检测…'}
+              >
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button variant="outline" size="sm" disabled={magpieBusy} onClick={() => void syncMagpie()}>
+                    {magpieBusy ? <Spinner className="size-3" /> : <Download className="size-3.5" />} 同步 Magpie 模型
+                  </Button>
+                  {magpieRunning === true && (
+                    <span className="text-meta text-muted-foreground">Magpie 正在运行</span>
+                  )}
+                </div>
+                <p className="mt-3 max-w-[72ch] text-meta leading-relaxed text-muted-foreground">
+                  Magpie 把你在各家 AI 服务的订阅与 Key 汇总成一个本地网关，一条配置就能用上全部模型。
+                  它是独立开源项目（MIT），不属于 Maxma。便携包内附官方安装包，见
+                  <span className="font-mono"> magpie\README.md </span>；已在用的机器无需安装，Maxma 会自动识别。
+                </p>
+              </Disclosure>
+
               <Disclosure title="本地模型（Ollama / LM Studio）" summary="无需 API Key；检测到本机服务并有模型时才写入渠道">
                 <div className="flex flex-wrap items-center gap-2">
                   <select
