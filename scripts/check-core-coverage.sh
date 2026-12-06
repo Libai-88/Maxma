@@ -60,7 +60,7 @@ CORE_NAMES="events approval-gate mcp model bridge-pi plan goal pi-session pi-con
 prompt request-telemetry project-paths subagent extensions maxma-approval maxma-blocker
 extension-ui opencode-zen persona-prompt shell-health session-catalog extension-template
 path-policy command-policy agent-audit maxma-path-policy maxma-audit
-task-graph maxma-hooks hook-types config runner audit"
+task-graph maxma-hooks hook-types config runner audit capabilities.generated"
 
 # 2026-11-18 补：session-catalog 从 DEBT 升进 CORE。它此前是 DEBT（下限 11%），
 # 而"重启后会话名还在吗"这条路径只能靠回读会话文件验证——补上
@@ -78,13 +78,27 @@ TABLE=$(mktemp)
 trap 'rm -f "$TABLE"' EXIT
 
 # 覆盖率表的列序是 File | % Funcs | % Lines，第 3 列才是行覆盖。
-# 文件名同时兼容 \ 与 /（CI 是 ubuntu，本地是 Windows）。
-grep -E 'src[\\/]kernel[\\/]' "$COV_FILE" | grep -vE 'tests[\\/]' \
+#
+# 路径分隔符：先用 tr 把 \ 统一成 /，之后所有正则里**不出现反斜杠**。
+# 原因：`[\\/]` 在 POSIX awk 里是未定义行为——GNU awk 当作「反斜杠或斜杠」，
+# 而 mawk / 部分 BSD awk / omp 内置 awk 1.32 会直接报
+# `invalid regex "[\\\\": unterminated [`，于是整张表为空、
+# 每个 CORE 项都被判成「未出现在覆盖率表」。同一段代码在 CI（ubuntu+gawk）
+# 绿、在本地（mawk 系）红，就是这种跨 awk 差异。
+tr '\\' '/' < "$COV_FILE" \
+  | grep -E 'src/kernel/' | grep -vE 'tests/' \
   | awk -F'|' '{
-      n=$1; gsub(/^.*[\\/]/,"",n); gsub(/ /,"",n); sub(/\.ts$/,"",n);
+      n=$1; sub(/^.*\//,"",n); gsub(/ /,"",n); sub(/\.ts$/,"",n);
       c=$3; gsub(/ /,"",c);
       if (n!="" && c!="") print n, c
     }' > "$TABLE"
+
+# 判据自检：表为空说明解析链断了（路径写法变了、列序变了、awk 又吃了正则）。
+# 没有这一条，空表会让 35 个 CORE 项各自报「文件名漂移」，掩盖真正的原因。
+if [ ! -s "$TABLE" ]; then
+  echo "::error::覆盖率表解析为空——检查 ${COV_FILE} 的路径写法/列序，或 awk 正则兼容性"
+  exit 1
+fi
 
 cov_of() { awk -v k="$1" '$1==k{print $2; found=1} END{if(!found) exit 1}' "$TABLE"; }
 
