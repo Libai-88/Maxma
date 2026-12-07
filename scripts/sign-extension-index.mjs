@@ -80,6 +80,14 @@ const privateKeyB64 = (() => {
   return fs.readFileSync(keyPath, "utf8").trim();
 })();
 
+/** 包下载地址前缀。`MAXMA_MARKET_PACKAGE_BASE` 可覆盖（本地测试用）。 */
+function packageBaseUrl() {
+  return (
+    process.env.MAXMA_MARKET_PACKAGE_BASE ??
+    "https://github.com/Libai-88/Maxma/releases/download/extensions"
+  ).replace(/\/$/, "");
+}
+
 fs.mkdirSync(outDir, { recursive: true });
 
 /** 递归收集目录下所有文件，返回 posix 相对路径。 */
@@ -139,7 +147,8 @@ for (const entry of fs.readdirSync(sourceDir, { withFileTypes: true })) {
     description: description || `扩展 ${id}`,
     ...(author ? { author } : {}),
     ...(homepage ? { homepage } : {}),
-    url: `https://github.com/Libai-88/Maxma/releases/download/extensions/${fileName}`,
+    // 包地址前缀可覆盖：本地测试指向 http 服务，生产默认走 GitHub Release。
+    url: `${packageBaseUrl()}/${fileName}`,
     sha256,
     size: archive.length,
   });

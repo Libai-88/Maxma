@@ -26,10 +26,19 @@
  */
 
 import { Hono } from "hono";
+import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { defaultAgentDir, extensionsDirFor } from "../../../bun-sidecar/src/kernel/extensions";
+import {
+  compareVersions,
+  forgetInstall,
+  getInstallRecord,
+  listInstallRecords,
+  recordInstall,
+  recordUpdate,
+} from "../services/extension-installs";
 import {
   digestMatches,
   MARKET_PUBLIC_KEY_B64,
@@ -128,7 +137,10 @@ async function fetchIndex(force = false): Promise<CachedIndex> {
       cache = { at: Date.now(), index: null, error: "市场索引缺少签名，已拒绝" };
       return cache;
     }
-    if (!(await verifyIndexSignature(raw, signature))) {
+    // 公钥可被环境变量覆盖：测试要能在不碰发布私钥的前提下验签。
+    // 生产不设这个变量，走代码里的常量。
+    const publicKey = process.env.MAXMA_MARKET_PUBLIC_KEY || undefined;
+    if (!(await verifyIndexSignature(raw, signature, publicKey))) {
       cache = { at: Date.now(), index: null, error: "市场索引签名校验失败，已拒绝" };
       return cache;
     }
@@ -180,6 +192,43 @@ function installedIds(): Set<string> {
   }
 }
 
+
+/**
+ * 下载并校验一个市场条目，成功后原子落盘到 `target`。
+ *
+ * 顺序不能反：**先比摘要再解包**——摘要不对就根本不解它。
+ * 安装与更新共用这一条链，避免两份实现漂移（一处修了洞另一处没修）。
+ */
+async function downloadAndVerify(
+  entry: MarketEntry,
+  target: string,
+): Promise<{ ok: true } | { ok: false; status: 502 | 422 | 500; detail: string }> {
+  let archive: Uint8Array;
+  try {
+    const response = await fetch(entry.url, { signal: AbortSignal.timeout(60_000) });
+    if (!response.ok) return { ok: false, status: 502, detail: `下载失败（HTTP ${response.status}）` };
+    archive = new Uint8Array(await response.arrayBuffer());
+  } catch (err) {
+    return { ok: false, status: 502, detail: `下载失败：${(err as Error).message}` };
+  }
+
+  if (!digestMatches(entry.sha256, sha256Hex(archive))) {
+    return { ok: false, status: 502, detail: "包摘要与已验签清单不一致，已拒绝安装" };
+  }
+
+  try {
+    const entries = await readZipEntries(archive);
+    const indexFile = entries.find(([name]) => name === "index.ts" || name.endsWith("/index.ts"));
+    if (!indexFile) return { ok: false, status: 422, detail: "包内没有 index.ts，不是合法的 pi 扩展" };
+    const rootPrefix = indexFile[0].endsWith("/index.ts") ? indexFile[0].slice(0, -"index.ts".length) : "";
+    writeZipEntries(target, entries, rootPrefix);
+    return { ok: true };
+  } catch (err) {
+    if (err instanceof PackageIntegrityError) return { ok: false, status: 422, detail: err.message };
+    return { ok: false, status: 500, detail: `安装失败：${(err as Error).message}` };
+  }
+}
+
 export function createExtensionMarketRoutes(): Hono {
   const app = new Hono();
 
@@ -189,15 +238,33 @@ export function createExtensionMarketRoutes(): Hono {
     if (force) clearMarketCache();
     const { index, error } = await fetchIndex(force);
     const installed = installedIds();
+    const records = listInstallRecords();
     return c.json({
       enabled: Boolean(MARKET_PUBLIC_KEY_B64),
       signed: index !== null,
       error: error || null,
       /** 没有签名公钥时整个市场关闭，前端不渲染任何安装按钮。 */
-      extensions: (index?.extensions ?? []).map((entry) => ({
-        ...entry,
-        installed: installed.has(entry.id),
-      })),
+      extensions: (index?.extensions ?? []).map((entry) => {
+        const record = records[entry.id];
+        const onDisk = installed.has(entry.id);
+        // 三种「已装」状态要分开说，界面才不会撒谎：
+        //   installed        目录在，且是市场装的（有记录）
+        //   unmanaged        目录在，但没记录（用户手放的，我们不知道版本）
+        //   update_available 有记录，且索引里的版本更高或摘要变了
+        const versionDiff = record ? compareVersions(entry.version, record.version) : 0;
+        const digestChanged = record ? record.sha256 !== entry.sha256 : false;
+        return {
+          ...entry,
+          installed: onDisk && Boolean(record),
+          unmanaged: onDisk && !record,
+          installed_version: record?.version ?? null,
+          installed_at: record?.installed_at ?? null,
+          updated_at: record?.updated_at ?? null,
+          update_available: Boolean(record) && onDisk && (versionDiff > 0 || digestChanged),
+          /** 版本没变但包变了：作者只改代码没 bump 版本号。 */
+          digest_changed: Boolean(record) && onDisk && versionDiff <= 0 && digestChanged,
+        };
+      }),
     });
   });
 
@@ -221,33 +288,64 @@ export function createExtensionMarketRoutes(): Hono {
     const target = path.join(extensionsDirFor(defaultAgentDir()), id);
     if (fs.existsSync(target)) return c.json({ detail: `扩展已安装：${id}` }, 409);
 
-    // 下载 → 摘要比对 → 结构校验 → 原子落盘。任一步失败都不留半成品。
-    let archive: Uint8Array;
+    const result = await downloadAndVerify(entry, target);
+    if (!result.ok) return c.json({ detail: result.detail }, result.status);
+
+    // 记录版本与摘要：没有它就无法判断「有没有新版本」。
+    recordInstall(id, entry.version, entry.sha256);
+    return c.json({ status: "installed", id, version: entry.version, path: target });
+  });
+
+  /**
+   * 更新：把已装的扩展替换成索引里的新版本。
+   *
+   * 与安装的差别只有两点：目标目录已存在（要先挪走再落盘），以及记录保留
+   * 首次安装时间。下载/验签/摘要/结构校验全部复用同一条链。
+   */
+  app.post("/api/extensions/market/update", async (c) => {
+    let body: { id?: unknown };
     try {
-      const response = await fetch(entry.url, { signal: AbortSignal.timeout(60_000) });
-      if (!response.ok) return c.json({ detail: `下载失败（HTTP ${response.status}）` }, 502);
-      archive = new Uint8Array(await response.arrayBuffer());
-    } catch (err) {
-      return c.json({ detail: `下载失败：${(err as Error).message}` }, 502);
+      body = (await c.req.json()) as { id?: unknown };
+    } catch {
+      return c.json({ detail: "请求体必须是 JSON" }, 400);
+    }
+    const id = typeof body.id === "string" ? body.id.trim() : "";
+    if (!/^[a-z0-9][a-z0-9._-]{0,119}$/i.test(id)) return c.json({ detail: "无效的扩展标识" }, 400);
+
+    const { index, error } = await fetchIndex();
+    if (!index) return c.json({ detail: error || "市场索引不可用" }, 503);
+
+    const entry = index.extensions.find((item) => item.id === id);
+    if (!entry) return c.json({ detail: `市场中没有扩展 '${id}'` }, 404);
+
+    const record = getInstallRecord(id);
+    if (!record) {
+      return c.json({ detail: "这个扩展不是从市场安装的，无法更新（可能是手动放置的）" }, 403);
     }
 
-    // 摘要先于解压：包体不对就根本不解它。
-    if (!digestMatches(entry.sha256, sha256Hex(archive))) {
-      return c.json({ detail: "包摘要与已验签清单不一致，已拒绝安装" }, 502);
+    const target = path.join(extensionsDirFor(defaultAgentDir()), id);
+    if (!fs.existsSync(target)) {
+      return c.json({ detail: "扩展目录不存在，请重新安装" }, 404);
+    }
+
+    // 先落盘到临时目标，成功后再替换——避免更新失败把旧版本删没了。
+    const staging = `${target}.update-${crypto.randomUUID()}`;
+    const result = await downloadAndVerify(entry, staging);
+    if (!result.ok) {
+      fs.rmSync(staging, { recursive: true, force: true });
+      return c.json({ detail: result.detail }, result.status);
     }
 
     try {
-      const entries = await readZipEntries(archive);
-      const indexFile = entries.find(([name]) => name === "index.ts" || name.endsWith("/index.ts"));
-      if (!indexFile) return c.json({ detail: "包内没有 index.ts，不是合法的 pi 扩展" }, 422);
-      const rootPrefix = indexFile[0].endsWith("/index.ts") ? indexFile[0].slice(0, -"index.ts".length) : "";
-      writeZipEntries(target, entries, rootPrefix);
+      fs.rmSync(target, { recursive: true, force: true });
+      fs.renameSync(staging, target);
     } catch (err) {
-      if (err instanceof PackageIntegrityError) return c.json({ detail: err.message }, 422);
-      return c.json({ detail: `安装失败：${(err as Error).message}` }, 500);
+      fs.rmSync(staging, { recursive: true, force: true });
+      return c.json({ detail: `替换失败：${(err as Error).message}` }, 500);
     }
 
-    return c.json({ status: "installed", id, path: target });
+    recordUpdate(id, entry.version, entry.sha256);
+    return c.json({ status: "updated", id, version: entry.version, path: target });
   });
 
   /** 卸载：只允许删市场装出来的目录，不碰用户手放的其它扩展。 */
@@ -268,6 +366,7 @@ export function createExtensionMarketRoutes(): Hono {
 
     try {
       fs.rmSync(target, { recursive: true, force: true });
+      forgetInstall(id);
       return c.json({ status: "uninstalled", id });
     } catch (err) {
       return c.json({ detail: `卸载失败：${(err as Error).message}` }, 500);

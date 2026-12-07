@@ -40,6 +40,7 @@ beforeEach(() => {
 afterEach(() => {
   globalThis.fetch = originalFetch;
   clearMarketCache();
+  delete process.env.MAXMA_MARKET_PUBLIC_KEY;
   for (const [key, value] of [
     ["MAXMA_DATA_DIR", prevEnv.data],
     ["PI_CODING_AGENT_DIR", prevEnv.agent],
@@ -231,3 +232,170 @@ describe("端到端：签名索引 + 真实安装", () => {
     expect(digestMatches("0".repeat(64), sha256)).toBe(false);
   });
 });
+
+/**
+ * 更新检测：核心是「不误报」与「不撒谎」。
+ *
+ * 三种已装状态必须分开：
+ *   installed        目录在 + 有记录 → 我们知道自己装的是什么
+ *   unmanaged        目录在 + 没记录 → 用户手放的，不知道版本，**不能**说它旧
+ *   update_available 有记录 + 索引版本更高或摘要变了
+ */
+describe("更新检测", () => {
+  /**
+   * 造一份索引并签名。
+   *
+   * 用**测试专用密钥对**（下面两个常量，公开可见、只用于测试），不是发布私钥——
+   * 发布私钥已 gitignore，CI 上没有它，测试不该依赖秘密。
+   * 验签失败的分支由 `package-integrity.test.ts` 独立覆盖（那里能自由生成密钥）。
+   */
+  async function signedIndexFetch(extensions: unknown[]) {
+    // 让路由用测试公钥验签（生产不设这个变量）。
+    process.env.MAXMA_MARKET_PUBLIC_KEY = TEST_PUBLIC_KEY_B64;
+    const cryptoMod = await import("node:crypto");
+    const key = await cryptoMod.subtle.importKey(
+      "pkcs8",
+      Buffer.from(TEST_PRIVATE_KEY_B64, "base64"),
+      { name: "Ed25519" },
+      false,
+      ["sign"],
+    );
+    const payload = Buffer.from(JSON.stringify({ version: 1, extensions }, null, 2) + "\n", "utf8");
+    const sig = Buffer.from(
+      new Uint8Array(await cryptoMod.subtle.sign({ name: "Ed25519" }, key, new Uint8Array(payload))),
+    ).toString("base64");
+
+    globalThis.fetch = (async (input: Parameters<typeof fetch>[0]) => {
+      const url = String(input);
+      if (url.endsWith(".sig")) return new Response(sig);
+      if (url.endsWith("index.json")) return new Response(payload);
+      return new Response("not found", { status: 404 });
+    }) as unknown as typeof fetch;
+  }
+
+  function entry(id: string, version: string, sha256 = "a".repeat(64)) {
+    return { id, name: id, version, description: "x", url: `http://127.0.0.1:4599/${id}.zip`, sha256, size: 100 };
+  }
+
+  test("有记录且索引版本更高 → update_available", async () => {
+    await signedIndexFetch([entry("demo", "1.2.0")]);
+    const { recordInstall } = await import("../src/services/extension-installs");
+    recordInstall("demo", "1.0.0", "a".repeat(64));
+    // 目录必须存在，否则 installed 为 false
+    fs.mkdirSync(path.join(root, "pi", "extensions", "demo"), { recursive: true });
+
+    const app = createExtensionMarketRoutes();
+    const body = (await (await app.request("/api/extensions/market")).json()) as { extensions: Array<Record<string, unknown>> };
+    expect(body.extensions[0]!.installed).toBe(true);
+    expect(body.extensions[0]!.installed_version).toBe("1.0.0");
+    expect(body.extensions[0]!.update_available).toBe(true);
+  });
+
+  test("版本相同且摘要相同 → 不报更新", async () => {
+    await signedIndexFetch([entry("demo", "1.0.0")]);
+    const { recordInstall } = await import("../src/services/extension-installs");
+    recordInstall("demo", "1.0.0", "a".repeat(64));
+    fs.mkdirSync(path.join(root, "pi", "extensions", "demo"), { recursive: true });
+
+    const app = createExtensionMarketRoutes();
+    const body = (await (await app.request("/api/extensions/market")).json()) as { extensions: Array<Record<string, unknown>> };
+    expect(body.extensions[0]!.update_available).toBe(false);
+    expect(body.extensions[0]!.digest_changed).toBe(false);
+  });
+
+  test("版本没变但摘要变了 → digest_changed（作者只改代码没 bump 版本）", async () => {
+    await signedIndexFetch([entry("demo", "1.0.0", "b".repeat(64))]);
+    const { recordInstall } = await import("../src/services/extension-installs");
+    recordInstall("demo", "1.0.0", "a".repeat(64));
+    fs.mkdirSync(path.join(root, "pi", "extensions", "demo"), { recursive: true });
+
+    const app = createExtensionMarketRoutes();
+    const body = (await (await app.request("/api/extensions/market")).json()) as { extensions: Array<Record<string, unknown>> };
+    expect(body.extensions[0]!.update_available).toBe(true);
+    expect(body.extensions[0]!.digest_changed).toBe(true);
+  });
+
+  test("目录在但没记录 → unmanaged，且**不**报更新（不知道版本就不能说它旧）", async () => {
+    await signedIndexFetch([entry("handmade", "9.9.9")]);
+    fs.mkdirSync(path.join(root, "pi", "extensions", "handmade"), { recursive: true });
+
+    const app = createExtensionMarketRoutes();
+    const body = (await (await app.request("/api/extensions/market")).json()) as { extensions: Array<Record<string, unknown>> };
+    expect(body.extensions[0]!.installed).toBe(false);
+    expect(body.extensions[0]!.unmanaged).toBe(true);
+    expect(body.extensions[0]!.update_available).toBe(false);
+  });
+
+  test("记录在但目录被删了 → 不报更新", async () => {
+    await signedIndexFetch([entry("demo", "2.0.0")]);
+    const { recordInstall } = await import("../src/services/extension-installs");
+    recordInstall("demo", "1.0.0", "a".repeat(64));
+    // 故意不建目录
+
+    const app = createExtensionMarketRoutes();
+    const body = (await (await app.request("/api/extensions/market")).json()) as { extensions: Array<Record<string, unknown>> };
+    expect(body.extensions[0]!.installed).toBe(false);
+    expect(body.extensions[0]!.update_available).toBe(false);
+  });
+
+  test("更新一个手动放置的扩展 → 403（没有记录就不归市场管）", async () => {
+    await signedIndexFetch([entry("handmade", "2.0.0")]);
+    fs.mkdirSync(path.join(root, "pi", "extensions", "handmade"), { recursive: true });
+
+    const app = createExtensionMarketRoutes();
+    const res = await app.request("/api/extensions/market/update", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ id: "handmade" }),
+    });
+    expect(res.status).toBe(403);
+  });
+
+  test("卸载会清掉安装记录（避免下次误报更新）", async () => {
+    await signedIndexFetch([entry("demo", "1.0.0")]);
+    const { recordInstall, getInstallRecord } = await import("../src/services/extension-installs");
+    recordInstall("demo", "1.0.0", "a".repeat(64));
+    fs.mkdirSync(path.join(root, "pi", "extensions", "demo"), { recursive: true });
+
+    const app = createExtensionMarketRoutes();
+    const res = await app.request("/api/extensions/market/demo", { method: "DELETE" });
+    expect(res.status).toBe(200);
+    expect(getInstallRecord("demo")).toBeNull();
+  });
+});
+
+describe("compareVersions", () => {
+  test("数值比较而不是字符串比较", async () => {
+    const { compareVersions } = await import("../src/services/extension-installs");
+    expect(compareVersions("1.10.0", "1.9.0")).toBe(1);
+    expect(compareVersions("1.9.0", "1.10.0")).toBe(-1);
+    expect(compareVersions("1.0.0", "1.0.0")).toBe(0);
+    expect(compareVersions("2.0.0", "1.99.99")).toBe(1);
+  });
+
+  test("段数不足按 0 补齐", async () => {
+    const { compareVersions } = await import("../src/services/extension-installs");
+    expect(compareVersions("1.2", "1.2.0")).toBe(0);
+    expect(compareVersions("1.2", "1.2.1")).toBe(-1);
+  });
+
+  test("预发布后缀不参与比较", async () => {
+    const { compareVersions } = await import("../src/services/extension-installs");
+    expect(compareVersions("1.0.0-beta", "1.0.0")).toBe(0);
+  });
+
+  test("非数字段按 0 处理，不抛错", async () => {
+    const { compareVersions } = await import("../src/services/extension-installs");
+    expect(() => compareVersions("abc", "1.0.0")).not.toThrow();
+  });
+});
+
+/**
+ * 测试专用 Ed25519 密钥对。**公开可见、只用于测试。**
+ *
+ * 不能复用发布私钥：它已 gitignore，CI 上没有；测试也不该依赖秘密。
+ * 这组密钥签出来的索引在真实客户端里会被拒（公钥不匹配）——这正是我们要的：
+ * 测试验证的是「签名机制本身」，不是「官方签过这个包」。
+ */
+const TEST_PRIVATE_KEY_B64 = "MC4CAQAwBQYDK2VwBCIEIIrtovtZUy4SaEMIO2BLaicBL0nwKgpRyYn50nrsCVUf";
+const TEST_PUBLIC_KEY_B64 = "YRjSkbQRlt++DWA5qcCacYOHsk0C9Yj1Iz+BdyRJqlY=";

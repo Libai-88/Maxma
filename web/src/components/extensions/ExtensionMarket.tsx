@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { AlertTriangle, Check, Download, Package, Trash2 } from 'lucide-react'
+import { AlertTriangle, ArrowUpCircle, Check, Download, Package, Trash2 } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -28,6 +28,14 @@ interface MarketEntry {
   size?: number
   tags?: string[]
   installed: boolean
+  /** 目录在但没有安装记录（用户手放的）——我们不知道版本，不能说它旧。 */
+  unmanaged?: boolean
+  installed_version?: string | null
+  installed_at?: string | null
+  updated_at?: string | null
+  update_available?: boolean
+  /** 版本没变但包变了（作者只改代码没 bump 版本号）。 */
+  digest_changed?: boolean
 }
 
 interface MarketPayload {
@@ -80,6 +88,32 @@ export function ExtensionMarket({ onInstalled }: { onInstalled: () => void }) {
     setError('')
     try {
       await api.request('/extensions/market/install', {
+        method: 'POST',
+        body: JSON.stringify({ id: entry.id }),
+      })
+      await load()
+      onInstalled()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    } finally {
+      setBusyId('')
+    }
+  }
+
+  async function update(entry: MarketEntry) {
+    const from = entry.installed_version ?? '旧版'
+    const ok = await confirmAction({
+      message:
+        `把扩展「${entry.name}」从 ${from} 更新到 ${entry.version}？\n\n` +
+        (entry.digest_changed
+          ? '注意：版本号没变但包内容变了——作者只改了代码，没有 bump 版本。'
+          : '更新会替换整个扩展目录，旧文件不保留。'),
+    })
+    if (!ok) return
+    setBusyId(entry.id)
+    setError('')
+    try {
+      await api.request('/extensions/market/update', {
         method: 'POST',
         body: JSON.stringify({ id: entry.id }),
       })
@@ -193,10 +227,27 @@ export function ExtensionMarket({ onInstalled }: { onInstalled: () => void }) {
                 <div className="flex flex-wrap items-baseline gap-2">
                   <span className="text-ui font-medium text-foreground">{entry.name}</span>
                   {entry.version && <span className="font-mono text-micro text-muted-foreground">v{entry.version}</span>}
-                  {entry.installed && (
+                  {entry.installed && !entry.update_available && (
                     <span className="inline-flex items-center gap-1 font-mono text-micro text-status-done">
                       <Check className="size-3" />
-                      已安装
+                      已安装{entry.installed_version ? ` v${entry.installed_version}` : ''}
+                    </span>
+                  )}
+                  {entry.update_available && (
+                    <span className="inline-flex items-center gap-1 font-mono text-micro text-[var(--clash)]">
+                      <ArrowUpCircle className="size-3" />
+                      {entry.digest_changed && !entry.installed_version
+                        ? '内容有更新'
+                        : `可更新 ${entry.installed_version ?? '?'} → ${entry.version}`}
+                    </span>
+                  )}
+                  {entry.unmanaged && (
+                    <span
+                      className="inline-flex items-center gap-1 font-mono text-micro text-muted-foreground"
+                      title="这个目录不是从市场安装的，Maxma 不知道它的版本，因此不会提示更新"
+                    >
+                      <AlertTriangle className="size-3" />
+                      手动放置
                     </span>
                   )}
                   {formatSize(entry.size) && (
@@ -214,14 +265,38 @@ export function ExtensionMarket({ onInstalled }: { onInstalled: () => void }) {
               </div>
               <div className="flex shrink-0 items-center gap-1.5">
                 {entry.installed ? (
+                  <>
+                    {entry.update_available && (
+                      <Button
+                        variant="outline"
+                        size="xs"
+                        disabled={busyId === entry.id}
+                        onClick={() => void update(entry)}
+                      >
+                        <ArrowUpCircle className={cn('mr-1 size-3.5', busyId === entry.id && 'animate-pulse')} />
+                        {busyId === entry.id ? '更新中…' : '更新'}
+                      </Button>
+                    )}
+                    <Button
+                      variant="ghost"
+                      size="xs"
+                      disabled={busyId === entry.id}
+                      onClick={() => void uninstall(entry)}
+                    >
+                      <Trash2 className="mr-1 size-3.5" />
+                      {busyId === entry.id ? '卸载中…' : '卸载'}
+                    </Button>
+                  </>
+                ) : entry.unmanaged ? (
                   <Button
-                    variant="ghost"
+                    variant="outline"
                     size="xs"
                     disabled={busyId === entry.id}
-                    onClick={() => void uninstall(entry)}
+                    onClick={() => void install(entry)}
+                    title="目录已存在。安装会因重名失败——先手动移走那个目录，或直接把它当成你自己的扩展。"
                   >
-                    <Trash2 className="mr-1 size-3.5" />
-                    {busyId === entry.id ? '卸载中…' : '卸载'}
+                    <Download className="mr-1 size-3.5" />
+                    重新安装
                   </Button>
                 ) : (
                   <Button
