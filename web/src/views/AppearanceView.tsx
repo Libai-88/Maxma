@@ -79,6 +79,9 @@ function ThemePreview({ theme }: { theme: ThemeId }) {
             <span className="inline-flex h-7 items-center border border-[var(--primary)] bg-[var(--primary)] px-2.5 text-micro font-medium text-[var(--primary-foreground)]">
               开始执行
             </span>
+            <span className="inline-flex h-7 items-center border border-[var(--clash)] px-2.5 text-micro font-medium text-[var(--clash)]">
+              归档
+            </span>
             <span className="font-mono text-micro text-[var(--muted-foreground)]">仅本地 · 0 云端请求</span>
           </div>
           <div className="mt-4 border border-[var(--nd-rule)] bg-[var(--card)] p-3">
@@ -86,8 +89,11 @@ function ThemePreview({ theme }: { theme: ThemeId }) {
               <span className="font-mono text-micro text-[var(--muted-foreground)]">01 执行记录</span>
               <span className="font-mono text-micro text-[var(--muted-foreground)]">2 / 5</span>
             </div>
+            <div className="mt-2 h-0.5 w-full bg-[var(--nd-rule)]" aria-hidden="true">
+              <div className="h-full w-2/5 bg-[var(--clash)]" />
+            </div>
             <div className="mt-2 flex items-center gap-2 border-t border-[var(--nd-rule)] pt-2">
-              <span className="size-1.5 rounded-full bg-[var(--brand)]" />
+              <span className="size-1.5 rounded-full bg-[var(--clash)]" />
               <span className="text-meta text-[var(--foreground)]">读取 paper-1.pdf</span>
               <span className="ml-auto font-mono text-micro text-[var(--muted-foreground)]">done</span>
             </div>

@@ -32,7 +32,7 @@ const FILES = fs
 const MAX_CHROMA = 0.12; // OKLCH
 
 /** 只查这些“强调色” token；其余（背景、纸、前景）不在此列。 */
-const ACCENT_TOKEN = /^--(primary|brand|link|ring|destructive|sidebar-primary|sidebar-ring|code-inline|syn-[a-z]+|status-done|status-interrupted|success)$/;
+const ACCENT_TOKEN = /^--(primary|brand|link|ring|destructive|sidebar-primary|sidebar-ring|code-inline|syn-[a-z]+|status-done|status-interrupted|success|clash)$/;
 
 function srgbToLinear(v) {
   return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;

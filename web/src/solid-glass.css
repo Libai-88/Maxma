@@ -69,6 +69,12 @@
   --color-status-done: var(--status-done);
   --color-status-interrupted: var(--status-interrupted);
   --color-success: var(--success);
+  /* 撞色（clash）：目前只有 Kanagawa 家族定义，其余家族未定义——
+     未定义时 var() 的兜底让用到的地方回落到 --primary，
+     所以其他主题的外观完全不变。见 theme-palettes.css 的 Kanagawa 块。 */
+  --color-clash: var(--clash, var(--primary));
+  --color-clash-foreground: var(--clash-foreground, var(--primary-foreground));
+  --color-clash-muted: var(--clash-muted, var(--brand-muted));
 
   --color-chart-1: var(--chart-1);
   --color-chart-2: var(--chart-2);
