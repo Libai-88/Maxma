@@ -2,7 +2,7 @@
 
 > **本文件是项目唯一索引**。代码导航，不是历史记录；与代码/测试冲突时以代码为准并回来改本文。
 > **维护约定**：改动触及目录结构、入口、契约、命令、版本或文档清单时，须在同一次改动里同步更新本文。
-> 更新时间：2026-12-07（`version.py` = v2.7.0）；Workbench 2.0 P0–P3 已接入文件/编辑器/变更/命令/浏览器/任务，画布已从产物卡片钉板纠偏为 Konva 设计画板并由 Agent 工具接管，浏览器 P1 已补齐多页签、下载落盘与网络 allowlist。表情情绪词映射已收敛到 `bun-shared/sticker-moods.ts` 单一来源，便携包构建流程与「内置表情保持本地」的决策记录见「打包」节。
+> 更新时间：2026-12-07（`version.py` = v2.7.0）；前端新增可选「液态玻璃」材质层（`data-material="liquid"`，只作用于浮层，默认 paper 零影响）；Workbench 2.0 P0–P3 已接入文件/编辑器/变更/命令/浏览器/任务，画布已从产物卡片钉板纠偏为 Konva 设计画板并由 Agent 工具接管，浏览器 P1 已补齐多页签、下载落盘与网络 allowlist。表情情绪词映射已收敛到 `bun-shared/sticker-moods.ts` 单一来源，便携包构建流程与「内置表情保持本地」的决策记录见「打包」节。
 
 ## 入口
 
@@ -67,8 +67,23 @@ web/src/main.tsx
 - 类型 `src/types/`（原样沿用；设计画布模型见 `types/designCanvas.ts`）
 - 组件分组：`components/chat/`（对话核心与会话 tab）、`layout/`（AppShell/Sidebar/SessionDrawer；左侧全局路由）、`workbench/`（`WorkbenchHost` + `panes.ts` 注册表（含分组、说明、图标与懒加载器）+ `paneProps.ts` 统一上下文 + `WorkbenchPaneShell` 保活/错误边界 + 推理/任务/画布/文件/变更/命令/浏览器 Pane；工作台顶部只保留单主标签 + `+`，面板库按「对话/设计/工作区/网页」分组展开；`workbench/design/` 为 Konva 设计画布：`DesignCanvasPane`、`CanvasStage`、`CanvasLayers`、`CanvasInspector`、`CanvasCardsDrawer`、`canvasModel`、`designCanvasStorage`、`useDesignCanvas`、`useDesignImages`、`canvasAgentOperations`、`designCanvasAgentBridge`；文件树纯函数 `fileTreeModel.ts`、任务投影 `tasksModel.ts`、CodeMirror `FileEditor.tsx`、截图标注 `ScreenshotAnnotator.tsx`）、`common/`（Markdown/贴纸/错误边界/确认框/媒体查看器）、`ui/`（shadcn + Solid Glass）、`tools/_shared/`（工具中文名）
 - 页面 `src/views/`：对话（Chat / Share）、记忆角色（Memory / Soul / User）、配置（Providers / Mcp / Settings / Appearance / Privacy / MaxmaBlocker / Capabilities）、扩展（PluginList / PluginDetail / JetHub / Extension / Rules / Collab）、信息（News / Activity / Metrics / Help / Evolution）、流程（Onboarding / FeatureUnavailable / NotFound）
-- 样式：`src/solid-glass.css`（Solid Glass 主题：颜色 / 三层玻璃 / 圆角 / 动效，light/dark 两态）+ `src/index.css`（全局基座）；语义色守卫 `scripts/check-hardcoded-colors.mjs`
+- 样式分四层，顺序在 `index.css` 的 `@import` 里，**不可调换**：
+  1. `src/solid-glass.css` — 材质基座：颜色、三层玻璃、圆角、动效（light/dark 两态）
+  2. `src/theme-palettes.css` — 五套家族 × 浅/深共 10 组语义 token，只覆盖颜色不改材质
+  3. `src/night-desk.css` — 无条件覆盖层：把纸面材质盖在玻璃上，只留浮层是玻璃
+  4. `src/liquid-glass.css` — 可选材质层，仅在 `<html data-material="liquid">` 时命中
+- 材质与主题正交：主题（`lib/theme.ts`）只管颜色，材质（`lib/material.ts`，paper/liquid）管表面怎么画。任何配色可配任意材质。默认 paper **不写 `data-material`**，液态样式一条不命中。
 - 动效：只用 Solid Glass 时长/缓动；`prefers-reduced-motion` 全局降级。Inspira 装饰件与页面转场已下线
+- CSS 守卫（改动样式必跑）：`web/scripts/check-css-weight.mjs`（玻璃层数上限 10，**当前 10/10 已满**）、`scripts/check-chroma.mjs`（强调色 OKLCH chroma ≤ 0.12）、`scripts/check-no-purple.mjs`（禁 270°–325° 色相）、`scripts/check-contrast.mjs`（WCAG 84 项）、`scripts/check-hardcoded-colors.mjs`。后四个扫 `web/src` 下**全部** CSS，新样式表自动纳入
+
+### 液态玻璃材质的三条硬约束（改 `liquid-glass.css` 前必读）
+
+1. **玻璃层数额度已用满（10/10）**。`check-css-weight.mjs` 按**声明条数**计数，看不到层叠、也看不到 `data-material` 是否生效。要让浮层更湿，必须**改已有的 `backdrop-filter` 值**（或改变量 `--glass-blur` / `--glass-blur-control` / `--nd-float-blur` / `--nd-popover-blur`），不能新增声明。再加浮层前先合并既有声明。
+2. **极光基底靠覆盖 `--light-1/2/3`，不要新建元素**。`solid-glass.css` 的 `body` 背景光读的就是这三个变量，`night-desk.css` 用 `background-image: none !important` 关掉了它，液态层再打开。曾试过 `body::before` + `z-index: -1`：body 自身有实色背景，负 z-index 的伪元素被整片盖住，完全不可见。
+3. **`background-size` / `background-position` 不能与 gradient 的 `at X% Y%` 叠加**。两者相乘会把光团挤出画布——实测只有左上角一个能看见，其余消失（像素差分证实差异只集中在 3 个格子）。让 gradient 自己定位，尺寸用 `vmax`（`background-attachment: fixed` 下按视口解析，写死 `rem` 在大屏上偏小）。
+
+**已知风险**：液态材质的呼吸动画在 `body` 上用了 `filter`，会创建包含块。当前没有 `position: fixed` 子元素挂在 `body` 下，故无影响；若将来有组件直接挂在 `body` 下用 `fixed`，需复查这条。
+
 - Jet Hub 客户端工具：`src/utils/jetHub/`
 
 ## 后端（`bun-backend/src/`）
