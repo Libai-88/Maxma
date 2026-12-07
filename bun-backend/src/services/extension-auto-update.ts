@@ -83,7 +83,10 @@ export function isWithinScope(current: string, next: string, scope: "patch" | "a
 
 /** 一次自动更新运行的结果（供日志与界面展示）。 */
 export interface AutoUpdateOutcome {
+  /** 参与比对的条目数（0 表示没检查）。 */
   checked: number;
+  /** 检查发现的、未安装的新版本（无论是否自动装）。 */
+  available: Array<{ id: string; from: string; to: string }>;
   updated: Array<{ id: string; from: string; to: string }>;
   skipped: Array<{ id: string; reason: string }>;
   failed: Array<{ id: string; reason: string }>;
@@ -117,11 +120,11 @@ export interface AutoUpdateCandidate {
 
 export async function runAutoUpdate(deps: AutoUpdateDeps): Promise<AutoUpdateOutcome> {
   const settings = deps.settings ?? readUpdateSettings();
-  const outcome: AutoUpdateOutcome = { checked: 0, updated: [], skipped: [], failed: [] };
+  const outcome: AutoUpdateOutcome = { checked: 0, available: [], updated: [], skipped: [], failed: [] };
 
-  // 自动更新关闭时**什么都不做**，连检查都不做——
-  // 否则「关掉的开关」仍在后台发网络请求，是另一种形式的偷偷摸摸。
-  if (!settings.auto_update) return outcome;
+  // 两个开关都关时**什么都不做**，连网络请求都不发——
+  // 否则「关掉的开关」仍在后台发请求，是另一种形式的偷偷摸摸。
+  if (!settings.check_on_startup && !settings.auto_update) return outcome;
 
   const entries = await deps.list();
   outcome.checked = entries.length;
@@ -129,6 +132,10 @@ export async function runAutoUpdate(deps: AutoUpdateDeps): Promise<AutoUpdateOut
   for (const entry of entries) {
     if (!entry.update_available || !entry.installed) continue;
     const from = entry.installed_version ?? "?";
+    // 只要开了检查就记进 available：用户开「只检查」是为了知道有什么新版本。
+    outcome.available.push({ id: entry.id, from, to: entry.version });
+    // 只检查、不自动装：到此为止。
+    if (!settings.auto_update) continue;
     if (from === entry.version) {
       // 版本号没变但摘要变了：不算「新版本」，自动更新不碰它。
       // 这可能是作者重发了同一个版本号，值得用户自己看一眼。
@@ -163,10 +170,12 @@ export async function runAutoUpdate(deps: AutoUpdateDeps): Promise<AutoUpdateOut
 export function scheduleAutoUpdate(deps: Omit<AutoUpdateDeps, "settings">): { stop: () => void } {
   const settings = readUpdateSettings();
   let timer: ReturnType<typeof setInterval> | undefined;
+  let kick: ReturnType<typeof setTimeout> | undefined;
 
   if (settings.check_on_startup || settings.auto_update) {
     // 延迟 10s：让后端先完成启动（DB、插件、模型同步都在头几秒）。
-    const kick = setTimeout(() => {
+    kick = setTimeout(() => {
+      kick = undefined;
       void runAutoUpdate(deps).catch((err) => {
         console.warn(`[extension-auto-update] 运行失败（非致命）：${String(err)}`);
       });
@@ -190,6 +199,12 @@ export function scheduleAutoUpdate(deps: Omit<AutoUpdateDeps, "settings">): { st
     stop: () => {
       clearInterval(timer);
       timer = undefined;
+      // 启动定时器也要清：只清 interval 会让 stop() 之后仍跑一次，
+      // 测试里表现为「停了还在更新」，生产里是关闭设置后仍发请求。
+      if (kick !== undefined) {
+        clearTimeout(kick);
+        kick = undefined;
+      }
     },
   };
 }

@@ -7,9 +7,12 @@
  * 更新会替换磁盘上的可执行代码，误触发的代价远高于漏更新。
  */
 
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test, jest } from "bun:test";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
 
-import { isWithinScope, runAutoUpdate, type AutoUpdateCandidate } from "../src/services/extension-auto-update";
+import { isWithinScope, runAutoUpdate, scheduleAutoUpdate, type AutoUpdateCandidate } from "../src/services/extension-auto-update";
 
 const OFF = {
   check_on_startup: false,
@@ -192,5 +195,121 @@ describe("isWithinScope", () => {
   test("段数不足按 0 补齐", () => {
     expect(isWithinScope("1.0", "1.0.1", "patch")).toBe(true);
     expect(isWithinScope("1", "1.0.1", "patch")).toBe(true);
+  });
+});
+
+describe("check_on_startup 与 auto_update 分开", () => {
+  test("只开检查：列出可更新项但不安装", async () => {
+    let updated = 0;
+    const outcome = await runAutoUpdate({
+      settings: { check_on_startup: true, auto_update: false, auto_update_scope: "patch", check_interval_minutes: 0 },
+      list: async () => [
+        { id: "a", version: "1.0.1", installed: true, installed_version: "1.0.0", update_available: true },
+        { id: "b", version: "2.0.0", installed: true, installed_version: "1.0.0", update_available: true },
+      ],
+      update: async () => { updated++; },
+    });
+    expect(outcome.checked).toBe(2);
+    expect(outcome.available.length).toBe(2);
+    expect(outcome.updated.length).toBe(0);
+    expect(updated).toBe(0);
+  });
+
+  test("两个开关都关：不检查、不发请求", async () => {
+    let listed = 0;
+    const outcome = await runAutoUpdate({
+      settings: { check_on_startup: false, auto_update: false, auto_update_scope: "patch", check_interval_minutes: 0 },
+      list: async () => { listed++; return []; },
+      update: async () => {},
+    });
+    expect(listed).toBe(0);
+    expect(outcome.checked).toBe(0);
+    expect(outcome.available.length).toBe(0);
+  });
+
+  test("开自动更新：既报告也安装", async () => {
+    const done: string[] = [];
+    const outcome = await runAutoUpdate({
+      settings: { check_on_startup: false, auto_update: true, auto_update_scope: "patch", check_interval_minutes: 0 },
+      list: async () => [
+        { id: "a", version: "1.0.1", installed: true, installed_version: "1.0.0", update_available: true },
+      ],
+      update: async (id) => { done.push(id); },
+    });
+    expect(outcome.available.length).toBe(1);
+    expect(outcome.updated.length).toBe(1);
+    expect(done).toEqual(["a"]);
+  });
+});
+
+describe("scheduleAutoUpdate", () => {
+  function withSettings(check: boolean): { dir: string; restore: () => void } {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "maxma-au-"));
+    const prev = process.env.MAXMA_DATA_DIR;
+    process.env.MAXMA_DATA_DIR = dir;
+    fs.mkdirSync(path.join(dir, "api", "data"), { recursive: true });
+    fs.writeFileSync(
+      path.join(dir, "api", "data", "panel_configs.json"),
+      JSON.stringify({ extension_updates: { check_on_startup: check, auto_update: false } }),
+    );
+    return {
+      dir,
+      restore: () => {
+        if (prev === undefined) delete process.env.MAXMA_DATA_DIR;
+        else process.env.MAXMA_DATA_DIR = prev;
+        fs.rmSync(dir, { recursive: true, force: true });
+      },
+    };
+  }
+
+  test("stop 之后启动检查不再触发", async () => {
+    const ctx = withSettings(true);
+    jest.useFakeTimers();
+    try {
+      let listed = 0;
+      const handle = scheduleAutoUpdate({
+        list: async () => { listed++; return []; },
+        update: async () => {},
+      });
+      handle.stop();
+      jest.advanceTimersByTime(60_000);
+      await Promise.resolve();
+      expect(listed).toBe(0);
+    } finally {
+      jest.useRealTimers();
+      ctx.restore();
+    }
+  });
+
+  test("未 stop 时启动检查会触发（证明上一例的 0 不是假绿）", async () => {
+    const ctx = withSettings(true);
+    jest.useFakeTimers();
+    try {
+      let listed = 0;
+      const handle = scheduleAutoUpdate({
+        list: async () => { listed++; return []; },
+        update: async () => {},
+      });
+      jest.advanceTimersByTime(10_500);
+      await Promise.resolve();
+      handle.stop();
+      expect(listed).toBe(1);
+    } finally {
+      jest.useRealTimers();
+      ctx.restore();
+    }
+  });
+
+  test("stop 幂等", () => {
+    const ctx = withSettings(false);
+    jest.useFakeTimers();
+    try {
+      const handle = scheduleAutoUpdate({ list: async () => [], update: async () => {} });
+      handle.stop();
+      expect(() => handle.stop()).not.toThrow();
+    } finally {
+      jest.useRealTimers();
+      ctx.restore();
+    }
   });
 });

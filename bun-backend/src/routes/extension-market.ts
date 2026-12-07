@@ -32,6 +32,7 @@ import * as path from "node:path";
 
 import { defaultAgentDir, extensionsDirFor } from "../../../bun-sidecar/src/kernel/extensions";
 import { describeDepProblems, scanExtensionImports, verifyDeclaredDeps } from "../services/extension-deps";
+import { replaceDirectoryAtomically } from "../services/atomic-replace";
 import { probeExtensionsSnapshot } from "../../../bun-sidecar/src/kernel/pi-session";
 import { maxmaProjectRoot } from "../../../bun-sidecar/src/kernel/project-paths";
 import {
@@ -359,13 +360,7 @@ export async function updateExtensionSilently(id: string): Promise<void> {
     throw new Error(`新版本无法加载：${problems.join("；")}`);
   }
 
-  try {
-    fs.rmSync(target, { recursive: true, force: true });
-    fs.renameSync(staging, target);
-  } catch (err) {
-    fs.rmSync(staging, { recursive: true, force: true });
-    throw new Error(`替换失败：${(err as Error).message}`);
-  }
+  replaceDirectoryAtomically(staging, target);
 
   recordUpdate(id, entry.version, entry.sha256);
 }
