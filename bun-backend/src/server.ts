@@ -54,6 +54,7 @@ import { createMcpRoutes } from "./routes/mcp";
 import { createMcpTestRoutes } from "./routes/mcp-test";
 import { createToolsRoutes } from "./routes/tools";
 import { createExtensionsRoutes } from "./routes/extensions";
+import { createExtensionMarketRoutes } from "./routes/extension-market";
 import { createRestartRoutes } from "./routes/restart";
 import { createUploadRoutes } from "./routes/upload";
 import { createPluginsRoutes } from "./routes/plugins";
@@ -369,6 +370,7 @@ export function createApp(): Hono {
   // 2.5a：tools / restart / upload / plugins 桩 / files 桩
   app.route("/", createToolsRoutes());
 app.route("/", createExtensionsRoutes());
+app.route("/", createExtensionMarketRoutes());
   app.route("/", createRestartRoutes());
   app.route("/", createUploadRoutes());
   app.route("/", createPluginsRoutes());

@@ -68,7 +68,7 @@ describe("ModelScope MCP marketplace", () => {
     try {
       const app = createCapabilitiesRoutes({ sessionCount: () => 0, endpoints: () => [] });
       const response = await app.request("/api/skills/market/install", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ slug: "oversized-test-skill" }) });
-      expect(response.status).toBe(502);
+      expect(response.status).toBe(422);
       expect((await response.json() as { detail: string }).detail).toContain("20 MB");
     } finally { globalThis.fetch = originalFetch; }
   });
@@ -89,7 +89,7 @@ describe("ModelScope MCP marketplace", () => {
     try {
       const app = createCapabilitiesRoutes({ sessionCount: () => 0, endpoints: () => [] });
       const response = await app.request("/api/skills/market/install", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ slug: "forged-size-test-skill" }) });
-      expect(response.status).toBe(502);
+      expect(response.status).toBe(422);
       expect((await response.json() as { detail: string }).detail).toContain("20 MB");
     } finally { globalThis.fetch = originalFetch; }
   });

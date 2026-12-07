@@ -6,6 +6,7 @@ import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
 import { confirmAction } from '@/components/common/ConfirmDialog'
 import { api } from '@/api'
+import { ExtensionMarket } from './ExtensionMarket'
 
 /**
  * 扩展面板（EXT-VISIBLE-001 / EXT-TOGGLE-001）。
@@ -243,6 +244,9 @@ export function ExtensionsPanel() {
           {data?.extensions_dir ?? '~/.pi/agent/extensions'}
         </code>
       </div>
+
+      {/* 扩展市场：只分发官方签名过的包（未配置公钥时整体关闭） */}
+      <ExtensionMarket onInstalled={() => void load()} />
 
       {/* 新建扩展：让"从零写一个"变成"点一下就有能跑的骨架" */}
       <div className="mb-4 border-y border-[var(--nd-rule)] py-3">

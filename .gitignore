@@ -170,3 +170,7 @@ build-portable-run*.log
 # OS
 Thumbs.db
 .DS_Store
+
+# 扩展市场签名私钥：绝不能进版本控制。
+# 泄露 = 任何人可签发「官方」扩展包，整个信任模型归零。
+resources/market/private-key.pem

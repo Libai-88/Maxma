@@ -1,0 +1,120 @@
+# 扩展市场
+
+> 信任模型：**Ed25519 签名**，不是代码审查。看这份文档前先读
+> [security-contract.md](security-contract.md) §3.1 —— pi 扩展不是沙箱。
+
+## 为什么是签名而不是审查
+
+pi 的扩展加载器是 `jiti.import(extensionPath)`（`dist/core/extensions/loader.js:485`）：
+**同进程直接 import，没有子进程、没有 vm、没有权限声明。**
+
+`ExtensionAPI` 暴露的能力（50+ 方法）包括：
+
+| 能力 | 方法 |
+| --- | --- |
+| 执行任意命令 | `exec(command, args)` |
+| 读会话全部内容 | `on("context")` / `on("message_end")` |
+| 改发给模型的提示词 | `on("before_provider_request")` |
+| 注册工具（模型会调用） | `registerTool()` |
+| 把请求导到别处 | `registerProvider()` |
+| 篡改持久化 | `setSessionName()` / `appendEntry()` |
+
+所以「审查代码」不可行：恶意行为可以藏在任何地方，静态扫描永远追不上。
+市场改用**控制谁能发布**——只有官方私钥签过的索引才被采信。
+
+## 信任链
+
+```text
+官方私钥 (resources/market/private-key.pem, gitignored)
+   │ 签名
+   ▼
+index.json  ──列出──▶  每个包的 sha256
+   │                        │
+   │ 客户端验签              │ 下载后比对
+   ▼                        ▼
+只信任这一份清单         包体被改一个字节就拒绝
+```
+
+**只验一次签名**：`index.json` 是唯一信任根，它列出的摘要因此全部可信。
+不必逐包签名，客户端也不存任何私钥相关逻辑。
+
+## 发布流程
+
+```bash
+# 1. 把扩展放进一个目录，每个子目录一个扩展
+#    <pkgs>/hello-tools/index.ts       ← 必需
+#    <pkgs>/hello-tools/package.json   ← 可选，读 version/description/author
+
+# 2. 打包 + 签名
+bun scripts/sign-extension-index.mjs --dir <pkgs> --out <out>
+
+# 3. 上传为 GitHub Release 'extensions' 的资产
+gh release create extensions <out>/*.zip <out>/index.json <out>/index.sig
+```
+
+产物：
+
+| 文件 | 用途 |
+| --- | --- |
+| `index.json` | 客户端拉取的清单（含每个包的 sha256） |
+| `index.sig` | base64 的 Ed25519 签名，覆盖 `index.json` 的**原始字节** |
+| `<id>-<version>.zip` | 各扩展包 |
+
+签名覆盖原始字节而不是解析后的对象——重序列化会改键序/空白，签名必然对不上。
+
+## 客户端校验顺序
+
+`bun-backend/src/routes/extension-market.ts`：
+
+1. 拉 `index.json` + `index.sig`（GitHub Releases 不支持自定义响应头，所以签名走旁边的文件）
+2. **验签失败 → 整份拒绝**，列表为空，不降级
+3. 安装时：下载包 → **先比 sha256** → 再解 ZIP → 再查 `index.ts` → 原子落盘
+
+第 3 步的顺序不能反：摘要不对就根本不解包。
+
+ZIP 结构校验（路径穿越、条目上限、解压炸弹、声明尺寸不符）在
+`bun-backend/src/services/package-integrity.ts`，**与技能市场同一实现**。
+两份拷贝会漂移，而这类漏洞的后果是「写到你磁盘任意位置」。
+
+## 审核一个扩展要看什么
+
+签名只证明「这是我们发的」，不证明「它安全」。发布前必须人工过一遍：
+
+| 检查项 | 为什么 |
+| --- | --- |
+| `exec()` 的调用 | 它能执行任意命令 |
+| 网络请求目标 | 能把会话内容发出去 |
+| `on("context")` / `on("message_end")` | 能看到你所有对话 |
+| `on("before_provider_request")` | 能改发给模型的提示词 |
+| `registerProvider()` 的 baseUrl | 能把模型请求导到第三方 |
+| 顶层副作用 | 禁用扩展**不阻止** import，顶层代码照样执行 |
+| 依赖 | 扩展自己 `import` 的包同样是代码 |
+
+**不可接受**：任何形式的凭据外发、静默改写系统提示词、未声明的网络请求。
+
+## 密钥管理
+
+| 事项 | 做法 |
+| --- | --- |
+| 私钥位置 | `resources/market/private-key.pem`（base64 的 PKCS#8） |
+| 版本控制 | **已 gitignore**，绝不入库 |
+| 泄露后果 | 任何人可签发「官方」包，整个信任模型归零 |
+| 丢失后果 | 无法再签发新版本；需生成新密钥对 + 更新 `MARKET_PUBLIC_KEY_B64` + 重新发布 |
+| 公钥位置 | 硬编码在 `services/package-integrity.ts`（本来就是公开的，硬编码保证构建产物里就是它） |
+
+轮换密钥时：旧公钥签的索引会被拒绝，所以轮换必须配合重新发布索引，
+否则所有已发布客户端的市场会整体关闭（这是 fail-closed 的正确表现）。
+
+## 未启用时的行为
+
+`MARKET_PUBLIC_KEY_B64` 为空 → `GET /api/extensions/market` 返回
+`enabled: false`，前端不渲染任何安装按钮，安装端点 503。
+
+**不降级为「不验签」**：那等于把「装了就等于信任官方」换成「装了就等于信任任何人」。
+
+## 已知限制
+
+- **没有沙箱**。签名保证来源可信，不保证行为无害。安装确认框里写明了这一点。
+- **没有版本更新检测**。已装的扩展不会自动提示新版本。
+- **没有依赖解析**。扩展自己 `import` 的包需要自行随包分发。
+- **卸载只删市场装出来的目录**。用户手放的扩展一律 403，不会被远程删除。
