@@ -2,7 +2,7 @@
 
 > **本文件是项目唯一索引**。代码导航，不是历史记录；与代码/测试冲突时以代码为准并回来改本文。
 > **维护约定**：改动触及目录结构、入口、契约、命令、版本或文档清单时，须在同一次改动里同步更新本文。
-> 更新时间：2026-12-07（`version.py` = v2.7.0）；前端新增可选「液态玻璃」材质层（`data-material="liquid"`，只作用于浮层，默认 paper 零影响）；Workbench 2.0 P0–P3 已接入文件/编辑器/变更/命令/浏览器/任务，画布已从产物卡片钉板纠偏为 Konva 设计画板并由 Agent 工具接管，浏览器 P1 已补齐多页签、下载落盘与网络 allowlist。表情情绪词映射已收敛到 `bun-shared/sticker-moods.ts` 单一来源，便携包构建流程与「内置表情保持本地」的决策记录见「打包」节。
+> 更新时间：2026-12-07（`version.py` = v2.7.0）；前端新增可选「液态玻璃」材质层（`data-material="liquid"`，只作用于浮层，默认 paper 零影响）；十套主题各配撞色（`--clash`，小面积使用，与 `--status-interrupted` 同源）；Workbench 2.0 P0–P3 已接入文件/编辑器/变更/命令/浏览器/任务，画布已从产物卡片钉板纠偏为 Konva 设计画板并由 Agent 工具接管，浏览器 P1 已补齐多页签、下载落盘与网络 allowlist。表情情绪词映射已收敛到 `bun-shared/sticker-moods.ts` 单一来源，便携包构建流程与「内置表情保持本地」的决策记录见「打包」节。
 
 ## 入口
 
@@ -74,7 +74,7 @@ web/src/main.tsx
   4. `src/liquid-glass.css` — 可选材质层，仅在 `<html data-material="liquid">` 时命中
 - 材质与主题正交：主题（`lib/theme.ts`）只管颜色，材质（`lib/material.ts`，paper/liquid）管表面怎么画。任何配色可配任意材质。默认 paper **不写 `data-material`**，液态样式一条不命中。
 - 动效：只用 Solid Glass 时长/缓动；`prefers-reduced-motion` 全局降级。Inspira 装饰件与页面转场已下线
-- CSS 守卫（改动样式必跑）：`web/scripts/check-css-weight.mjs`（玻璃层数上限 10，**当前 10/10 已满**）、`scripts/check-chroma.mjs`（强调色 OKLCH chroma ≤ 0.12）、`scripts/check-no-purple.mjs`（禁 270°–325° 色相）、`scripts/check-contrast.mjs`（WCAG 84 项）、`scripts/check-hardcoded-colors.mjs`。后四个扫 `web/src` 下**全部** CSS，新样式表自动纳入
+- CSS 守卫（改动样式必跑）：`web/scripts/check-css-weight.mjs`（玻璃层数上限 10，**当前 10/10 已满**）、`scripts/check-chroma.mjs`（强调色 OKLCH chroma ≤ 0.12，含 `--clash`）、`scripts/check-no-purple.mjs`（禁 270°–325° 色相）、`scripts/check-contrast.mjs`（WCAG **104 项**，含 `clash vs background` 与 `clash-fg vs clash`）、`scripts/check-hardcoded-colors.mjs`。后四个扫 `web/src` 下**全部** CSS，新样式表自动纳入
 
 ### 液态玻璃材质的三条硬约束（改 `liquid-glass.css` 前必读）
 
@@ -83,6 +83,29 @@ web/src/main.tsx
 3. **`background-size` / `background-position` 不能与 gradient 的 `at X% Y%` 叠加**。两者相乘会把光团挤出画布——实测只有左上角一个能看见，其余消失（像素差分证实差异只集中在 3 个格子）。让 gradient 自己定位，尺寸用 `vmax`（`background-attachment: fixed` 下按视口解析，写死 `rem` 在大屏上偏小）。
 
 **已知风险**：液态材质的呼吸动画在 `body` 上用了 `filter`，会创建包含块。当前没有 `position: fixed` 子元素挂在 `body` 下，故无影响；若将来有组件直接挂在 `body` 下用 `fixed`，需复查这条。
+
+### 撞色（clash）：十套主题各自算出的「注意力色」
+
+主色相 + 162° 取撞色相，避开 270°–325° 紫禁区；贴边时退到 ±150 / ±140 / ±120。
+chroma 固定 **0.112**（守卫上限 0.12），亮度按背景反推（浅态 L=0.45、深态 L=0.78）。
+
+| 主题 | 主色相 | 撞色相 | 撞色 |
+| --- | --- | --- | --- |
+| Flexoki 暖纸 | 187° 青 | 349° | 品红 |
+| Everforest 苔原 | 118° 绿 | 358° / 6° | 玫瑰 |
+| Primrose 蜜桃 | 8° 粉 | 170° | 青绿 |
+| Sakura 樱花 | 1° / 351° 品红 | 163° / 153° | 青绿 |
+| Kanagawa 墨浪 | 262° 蓝 | 64° / 66° | 橘 |
+
+**三条约束（改撞色前必读）**：
+
+1. **只做小面积**。徽章、状态点、当前项竖线、图表第二系列、未读计数——不做大面积主色。理由与 night-desk 文件头那条「玻璃遍铺没有层级」相同：大面积撞色会与主色互相削弱，层级失焦。
+2. **`--status-interrupted` 已与 `--clash` 合并**（`var(--clash, <原固定值>)`）。「需要注意」在界面上只有一种颜色，且跟着主题走。**不要**再给某套主题单独定义 status-interrupted——改 `--clash` 一处即可。
+3. **`--syn-number` 必须与撞色无关**。它原本指向 `--status-interrupted`，合并后会让代码数字跟着撞色变（Flexoki 的代码数字变品红）。现已删掉主题层那 10 处覆写，回落到 `solid-glass.css` base 层自己的语法色（浅 `oklch(0.55 0.105 60)`、深 `oklch(0.80 0.12 80)`）。语法色属于代码配色，不属于「注意力」。
+
+**工具类**（`night-desk.css`）：`nd-clash` / `nd-clash-bg` / `nd-badge-clash` / `nd-dot-clash` / `nd-rule-clash` / `nd-progress-clash`。全部带 `var(--clash, var(--primary))` 兜底，未定义撞色时回落主色，不会失效。
+
+**为什么色值是算出来的而不是挑的**：Kanagawa 官方橙色（`#CC6D00` / `#E98A00` / `#FFA066`）chroma 全部 0.135–0.163，超过 0.12 上限，一个都不能用。所有撞色都按「守卫上限内 + WCAG AA 对比度」反推。
 
 - Jet Hub 客户端工具：`src/utils/jetHub/`
 
