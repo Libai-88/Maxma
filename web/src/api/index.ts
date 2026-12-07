@@ -37,6 +37,8 @@ import type { SessionShare, CreateShareRequest, SessionSnapshot } from '@/types/
 import { createWorkspaceApi } from './workspace'
 import { createProvidersApi } from './providers'
 import { createCoworkApi } from './cowork'
+import { createSettingsPanelsApi } from './settings-panels'
+export type { TtsConfig, SubAgentConfig, ExtensionUpdateConfig } from './settings-panels'
 import { getApiBase } from '@/utils/env'
 
 // ── Panel Config 类型 ──
@@ -44,20 +46,7 @@ import { getApiBase } from '@/utils/env'
 // GAP-A2-001：TTS 提供商收敛为 system（WebView2 speechSynthesis 系统语音，
 // 零 API 成本）。edge-tts/openai-tts 为历史假配置（从未接线），后端读取时
 // 会规范化为 system（见 settings_panels.py）。
-export interface TtsConfig {
-  enabled: boolean
-  provider: 'system' | 'custom'
-  voice: string
-  speed: number
-  pitch: number
-  auto_read: boolean
-}
 
-export interface SubAgentConfig {
-  enabled: boolean
-  max_concurrent: number
-  timeout_seconds: number
-}
 
 // getApiBase() 返回同源相对路径（/api），运行期恒定，模块加载时算一次即可。
 const BASE = getApiBase()
@@ -503,19 +492,7 @@ export const api = {
   setSetting: (path: string, value: unknown) =>
         request<{ ok: boolean }>('/settings', { method: 'PUT', body: JSON.stringify({ path, value }) }),
 
-  // ── Panel Configs（TTS / Sub-agents） ──
 
-  getTtsConfig: () =>
-    request<TtsConfig>('/settings/tts'),
-
-  updateTtsConfig: (config: Partial<TtsConfig>) =>
-        request<TtsConfig>('/settings/tts', { method: 'PUT', body: JSON.stringify(config) }),
-
-  getSubAgentConfig: () =>
-    request<SubAgentConfig>('/settings/sub-agents'),
-
-  updateSubAgentConfig: (config: Partial<SubAgentConfig>) =>
-        request<SubAgentConfig>('/settings/sub-agents', { method: 'PUT', body: JSON.stringify(config) }),
 
   // ── Persona 人设 ──
 
@@ -557,6 +534,7 @@ export const api = {
 
   // ── Workbench 工作区（只读文件面板） ──
   ...createWorkspaceApi({ request, getToken, ensureTokenLoaded }),
+  ...createSettingsPanelsApi({ request }),
   // ── Cowork 任务域 ──
   ...createCoworkApi({ request, getToken, ensureTokenLoaded }),
   // ── 路径安全检查 ──

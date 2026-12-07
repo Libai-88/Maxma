@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { api, type SubAgentConfig, type TtsConfig } from '@/api'
+import { api, type SubAgentConfig, type TtsConfig, type ExtensionUpdateConfig } from '@/api'
 import { useChatStore } from '@/stores/chat'
 import { useSessionStore } from '@/stores/session'
 import { THINKING_LEVELS } from '@/utils/thinkingLevels'
@@ -27,6 +27,7 @@ const SECTIONS = [
   { key: 'memory', label: '记忆', group: '工作', desc: '对话闲置一段时间后，自动生成简短的进展回顾。' },
   { key: 'skills', label: '技能包', group: '工作', desc: '是否从随包目录与用户目录加载 Agent 技能。' },
   { key: 'subagent', label: '子 Agent', group: '工作', desc: '把独立子任务并行委派出去，并限制并发与单任务时长。' },
+  { key: 'extension-updates', label: '扩展更新', group: '工作', desc: '市场安装的扩展是否自动升级，以及更新范围。' },
   { key: 'voice', label: '语音', group: '系统', desc: '使用系统语音朗读回复，或每轮完成后自动朗读。' },
   { key: 'maintenance', label: '维护', group: '系统', desc: '错误日志、日志轮转文件，以及后端服务的重启。' },
 ] as const
@@ -62,6 +63,7 @@ export default function SettingsView() {
   const [panelLoadError, setPanelLoadError] = useState('')
   const [activeSection, setActiveSection] = useState('compaction')
   const [subagent, setSubAgent] = useState<SubAgentConfig>({ enabled: false, max_concurrent: 4, timeout_seconds: 300 })
+  const [extUpdates, setExtUpdates] = useState<ExtensionUpdateConfig>({ check_on_startup: false, auto_update: false, auto_update_scope: 'patch', check_interval_minutes: 0 })
   const [tts, setTts] = useState<TtsConfig>({ enabled: false, provider: 'system', voice: '', speed: 1.0, pitch: 1.0, auto_read: false })
   const [logs, setLogs] = useState<{ files: Array<{ name: string; size_mb: number }>; count: number; total_mb: number; logs_dir: string } | null>(null)
   const [logsBusy, setLogsBusy] = useState<'load' | 'export' | 'clear' | 'restart' | null>(null)
@@ -99,6 +101,7 @@ export default function SettingsView() {
   useEffect(() => {
     void loadSettings()
     void api.getSubAgentConfig().then(setSubAgent).catch(() => setPanelLoadError('子代理面板配置读取失败'))
+    void api.getExtensionUpdateConfig().then(setExtUpdates).catch(() => setPanelLoadError('扩展自动更新配置读取失败'))
     void api.getTtsConfig().then(setTts).catch(() => setPanelLoadError('语音面板配置读取失败'))
   }, [])
 
@@ -422,6 +425,53 @@ export default function SettingsView() {
                 {logsBusy === 'restart' ? <Spinner className="size-3" /> : null} 重启
               </Button>
             </Row>
+          </SettingBlock>
+
+          <SettingBlock title="扩展自动更新" desc="市场安装的扩展是否自动升级。默认全关——更新会替换磁盘上的可执行代码。" active={activeSection === 'extension-updates'}>
+            <p className="settings-block-note">
+              「检查」与「更新」是两件事：只开检查不会改动任何文件，只会在扩展页标出可更新的项。
+              自动更新会走完整校验链（签名 → 摘要 → 依赖 → 试加载），任何一步失败都保留旧版本。
+            </p>
+            <Row label="启动时检查更新" desc="打开 Maxma 时拉一次市场索引比对版本；只读，不写盘。">
+              <Switch
+                checked={extUpdates.check_on_startup}
+                onCheckedChange={(v) => { const next = { ...extUpdates, check_on_startup: v }; setExtUpdates(next); void api.updateExtensionUpdateConfig(next) }}
+                aria-label="启动时检查更新"
+              />
+            </Row>
+            <Row label="自动安装更新" desc="发现新版本时直接安装。关闭时只会在扩展页提示。">
+              <Switch
+                checked={extUpdates.auto_update}
+                onCheckedChange={(v) => { const next = { ...extUpdates, auto_update: v }; setExtUpdates(next); void api.updateExtensionUpdateConfig(next) }}
+                aria-label="自动安装更新"
+              />
+            </Row>
+            <Row label="更新范围" desc="patch 只升补丁版（1.0.0 → 1.0.1）；all 任何新版本都升。">
+              <select
+                value={extUpdates.auto_update_scope}
+                onChange={(e) => { const next = { ...extUpdates, auto_update_scope: e.target.value as 'patch' | 'all' }; setExtUpdates(next); void api.updateExtensionUpdateConfig(next) }}
+                className="border-y border-[var(--nd-rule-strong)] bg-[var(--nd-paper)] px-2 py-1.5 font-mono text-caption outline-none focus-visible:border-ring"
+                aria-label="更新范围"
+                disabled={!extUpdates.auto_update}
+              >
+                <option value="patch">仅补丁版本</option>
+                <option value="all">任何新版本</option>
+              </select>
+            </Row>
+            <Row label="后台检查间隔（分钟）" desc="0 = 关闭周期性检查。只在开启了上面任一项时才生效。">
+              <input
+                type="number" min={0} max={1440} value={extUpdates.check_interval_minutes}
+                onChange={(e) => setExtUpdates({ ...extUpdates, check_interval_minutes: Number(e.target.value) })}
+                onBlur={() => void api.updateExtensionUpdateConfig(extUpdates)}
+                className="w-24 border-y border-[var(--nd-rule-strong)] bg-[var(--nd-paper)] px-2 py-1.5 font-mono text-caption outline-none focus-visible:border-ring"
+                aria-label="后台检查间隔"
+              />
+            </Row>
+            {extUpdates.auto_update && (
+              <p className="settings-block-note text-[var(--clash)]">
+                自动更新已开启：发现符合范围的新版本时会自动替换扩展目录。版本号未变但内容变化的情况不会被自动替换。
+              </p>
+            )}
           </SettingBlock>
 
           <SettingBlock title="子 Agent" desc="把独立子任务并行委派出去；每个子 Agent 有独立上下文，不能再继续委派。" active={activeSection === 'subagent'}>

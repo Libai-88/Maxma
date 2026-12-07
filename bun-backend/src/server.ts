@@ -54,7 +54,8 @@ import { createMcpRoutes } from "./routes/mcp";
 import { createMcpTestRoutes } from "./routes/mcp-test";
 import { createToolsRoutes } from "./routes/tools";
 import { createExtensionsRoutes } from "./routes/extensions";
-import { createExtensionMarketRoutes } from "./routes/extension-market";
+import { createExtensionMarketRoutes, listMarketEntriesForAutoUpdate, updateExtensionSilently } from "./routes/extension-market";
+import { scheduleAutoUpdate } from "./services/extension-auto-update";
 import { createRestartRoutes } from "./routes/restart";
 import { createUploadRoutes } from "./routes/upload";
 import { createPluginsRoutes } from "./routes/plugins";
@@ -469,6 +470,11 @@ app.route("/", createExtensionMarketRoutes());
     startBackgroundSync(); // 内置免费供应商 + 后台周期同步
     startKiloBackgroundSync(); // Kilo 免费池
     startMagpieBootstrap(); // Magpie 网关：探测到才注入
+  }
+
+  // 扩展自动更新：默认全关（更新权在用户手上）。测试期关掉（会打网络、可能替换代码）。
+  if (!process.env.MAXMA_TEST_NO_BOOTSTRAP) {
+    scheduleAutoUpdate({ list: listMarketEntriesForAutoUpdate, update: updateExtensionSilently });
   }
   // 启动事件（对齐 Python server.py record_activity("system","startup")）
   recordActivity("system", "startup", { message: `MaxmaHere 后端启动完成 (${VERSION})` });

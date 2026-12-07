@@ -290,6 +290,86 @@ async function verifyInstalledExtension(id: string, target: string): Promise<str
   return problems;
 }
 
+/**
+ * 供自动更新复用的入口：列出市场条目（含本地状态）。
+ *
+ * 与 `GET /api/extensions/market` 用同一份逻辑，只是不经过 HTTP。
+ * 自动更新必须走这里而不是自己拼，否则「检查」与「安装」看到的世界会不一样。
+ */
+export async function listMarketEntriesForAutoUpdate(): Promise<
+  Array<{
+    id: string;
+    version: string;
+    installed: boolean;
+    installed_version?: string | null;
+    update_available?: boolean;
+    digest_changed?: boolean;
+  }>
+> {
+  const { index } = await fetchIndex();
+  if (!index) return [];
+  const installed = installedIds();
+  const records = listInstallRecords();
+  return index.extensions.map((entry) => {
+    const record = records[entry.id];
+    const onDisk = installed.has(entry.id);
+    const versionDiff = record ? compareVersions(entry.version, record.version) : 0;
+    const digestChanged = record ? record.sha256 !== entry.sha256 : false;
+    return {
+      id: entry.id,
+      version: entry.version,
+      installed: onDisk && Boolean(record),
+      installed_version: record?.version ?? null,
+      update_available: Boolean(record) && onDisk && (versionDiff > 0 || digestChanged),
+      digest_changed: Boolean(record) && onDisk && versionDiff <= 0 && digestChanged,
+    };
+  });
+}
+
+/**
+ * 供自动更新复用的入口：静默更新一个扩展。
+ *
+ * 与 `POST /api/extensions/market/update` 走**完全相同**的链：
+ * 下载 → 验签摘要 → 结构校验 → 依赖扫描 → 真加载 → 临时目录替换。
+ * 任何一步失败都抛错，且旧版本保持不动。
+ */
+export async function updateExtensionSilently(id: string): Promise<void> {
+  const { index, error } = await fetchIndex();
+  if (!index) throw new Error(error || "市场索引不可用");
+
+  const entry = index.extensions.find((item) => item.id === id);
+  if (!entry) throw new Error(`市场中没有扩展 '${id}'`);
+
+  const record = getInstallRecord(id);
+  if (!record) throw new Error("不是从市场安装的扩展");
+
+  const target = path.join(extensionsDirFor(defaultAgentDir()), id);
+  if (!fs.existsSync(target)) throw new Error("扩展目录不存在");
+
+  const staging = `${target}.update-${crypto.randomUUID()}`;
+  const result = await downloadAndVerify(entry, staging);
+  if (!result.ok) {
+    fs.rmSync(staging, { recursive: true, force: true });
+    throw new Error(result.detail);
+  }
+
+  const problems = await verifyInstalledExtension(id, staging);
+  if (problems.length > 0) {
+    fs.rmSync(staging, { recursive: true, force: true });
+    throw new Error(`新版本无法加载：${problems.join("；")}`);
+  }
+
+  try {
+    fs.rmSync(target, { recursive: true, force: true });
+    fs.renameSync(staging, target);
+  } catch (err) {
+    fs.rmSync(staging, { recursive: true, force: true });
+    throw new Error(`替换失败：${(err as Error).message}`);
+  }
+
+  recordUpdate(id, entry.version, entry.sha256);
+}
+
 export function createExtensionMarketRoutes(): Hono {
   const app = new Hono();
 
@@ -388,51 +468,23 @@ export function createExtensionMarketRoutes(): Hono {
     const id = typeof body.id === "string" ? body.id.trim() : "";
     if (!/^[a-z0-9][a-z0-9._-]{0,119}$/i.test(id)) return c.json({ detail: "无效的扩展标识" }, 400);
 
-    const { index, error } = await fetchIndex();
-    if (!index) return c.json({ detail: error || "市场索引不可用" }, 503);
-
-    const entry = index.extensions.find((item) => item.id === id);
-    if (!entry) return c.json({ detail: `市场中没有扩展 '${id}'` }, 404);
-
     const record = getInstallRecord(id);
     if (!record) {
       return c.json({ detail: "这个扩展不是从市场安装的，无法更新（可能是手动放置的）" }, 403);
     }
 
-    const target = path.join(extensionsDirFor(defaultAgentDir()), id);
-    if (!fs.existsSync(target)) {
-      return c.json({ detail: "扩展目录不存在，请重新安装" }, 404);
-    }
-
-    // 先落盘到临时目标，成功后再替换——避免更新失败把旧版本删没了。
-    const staging = `${target}.update-${crypto.randomUUID()}`;
-    const result = await downloadAndVerify(entry, staging);
-    if (!result.ok) {
-      fs.rmSync(staging, { recursive: true, force: true });
-      return c.json({ detail: result.detail }, result.status);
-    }
-
-    // 先在临时目录验证：能加载才替换。更新失败必须保住旧版本。
-    const problems = await verifyInstalledExtension(id, staging);
-    if (problems.length > 0) {
-      fs.rmSync(staging, { recursive: true, force: true });
-      return c.json({ detail: `新版本无法加载，已保留旧版本：${problems.join("；")}` }, 422);
-    }
-
+    // 与自动更新走同一条链（updateExtensionSilently），只是错误映射成 HTTP 状态。
+    lastUnresolvable = [];
     try {
-      fs.rmSync(target, { recursive: true, force: true });
-      fs.renameSync(staging, target);
+      await updateExtensionSilently(id);
     } catch (err) {
-      fs.rmSync(staging, { recursive: true, force: true });
-      return c.json({ detail: `替换失败：${(err as Error).message}` }, 500);
+      return c.json({ detail: (err as Error).message }, 422);
     }
 
-    recordUpdate(id, entry.version, entry.sha256);
     return c.json({
       status: "updated",
       id,
-      version: entry.version,
-      path: target,
+      version: getInstallRecord(id)?.version ?? null,
       unresolvable_imports: lastUnresolvable,
     });
   });

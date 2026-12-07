@@ -43,9 +43,30 @@ const DEFAULT_SUB_AGENTS: Record<string, unknown> = {
   timeout_seconds: 120,
 };
 
+/**
+ * 扩展自动更新（EXT-MARKET-001）。
+ *
+ * **默认全关**：更新权在用户手上。自动更新会替换磁盘上的可执行代码，
+ * 在用户没明确同意前不该发生。
+ *
+ * `check_on_startup` 只做**检查**（拉索引比对版本，不发任何写操作），
+ * 与 `auto_update` 分开：用户可能只想被告知，不想被替换。
+ */
+const DEFAULT_EXTENSION_UPDATES: Record<string, unknown> = {
+  /** 打开 Maxma 时检查一次更新（只读，不写盘）。 */
+  check_on_startup: false,
+  /** 发现新版本时自动安装。默认关。 */
+  auto_update: false,
+  /** 自动更新的范围：patch 只更新补丁版本，all 任何新版本。 */
+  auto_update_scope: "patch",
+  /** 后台检查间隔（分钟）。0 = 关闭周期性检查。 */
+  check_interval_minutes: 0,
+};
+
 const DEFAULTS: Record<string, Record<string, unknown>> = {
   tts: DEFAULT_TTS,
   sub_agents: DEFAULT_SUB_AGENTS,
+  extension_updates: DEFAULT_EXTENSION_UPDATES,
 };
 
 const LEGACY_TTS_PROVIDERS = new Set(["edge-tts", "openai-tts"]);
@@ -120,6 +141,16 @@ function validatePanel(
       if (typeof v === "number" && (v < 0.5 || v > 2.0)) return `${key} must be between 0.5 and 2.0`;
     }
   }
+  if (panel === "extension_updates") {
+    const scope = updates.auto_update_scope;
+    if (scope !== undefined && scope !== null && scope !== "patch" && scope !== "all") {
+      return "auto_update_scope must be patch/all";
+    }
+    const interval = updates.check_interval_minutes;
+    if (typeof interval === "number" && (interval < 0 || interval > 1440)) {
+      return "check_interval_minutes must be between 0 and 1440";
+    }
+  }
   if (panel === "sub_agents") {
     const mc = updates.max_concurrent;
     if (typeof mc === "number" && (mc < 1 || mc > 10)) return "max_concurrent must be between 1 and 10";
@@ -147,6 +178,15 @@ export function createSettingsPanelRoutes(): Hono {
     const updates = { ...body };
     if (LEGACY_TTS_PROVIDERS.has(String(updates.provider))) updates.provider = "system";
     return c.json(putPanel("tts", updates));
+  });
+
+  // 扩展自动更新
+  app.get("/api/settings/extension-updates", (c) => c.json(getPanel("extension_updates")));
+  app.put("/api/settings/extension-updates", async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
+    const invalid = validatePanel("extension_updates", body);
+    if (invalid) return c.json({ detail: invalid }, 422);
+    return c.json(putPanel("extension_updates", body));
   });
 
   // 子代理
