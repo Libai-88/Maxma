@@ -267,7 +267,9 @@
   --status-running: oklch(0.52 0 0);
   --status-done: oklch(0.56 0.115 248);
   --success: oklch(0.58 0.110 152);
-  --status-interrupted: oklch(0.66 0.115 58);
+  /* 「需要注意」只有一种颜色：撞色。十套主题各自定义 --clash，
+     所以这个状态色会跟着主题走，不再是一个全局固定的橘。 */
+  --status-interrupted: var(--clash, oklch(0.66 0.115 58));
 
   /* Links, a name in running text, and the few colours code is set in. */
   --link: oklch(0.5 0.115 255);
@@ -377,7 +379,7 @@
   --status-running: oklch(0.72 0 0);
   --status-done: oklch(0.68 0.110 250);
   --success: oklch(0.74 0.115 152);
-  --status-interrupted: oklch(0.77 0.110 62);
+  --status-interrupted: var(--clash, oklch(0.77 0.110 62));
 
   --link: oklch(0.76 0.12 250);
   --code-inline: oklch(0.73 0.115 20);

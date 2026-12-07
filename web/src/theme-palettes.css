@@ -77,7 +77,6 @@
   --code-inline: var(--link);
   --syn-keyword: var(--link);
   --syn-string: var(--brand);
-  --syn-number: var(--status-interrupted);
   --syn-name: var(--link);
 
   --sidebar: oklch(0.9537 0.0147 98.3 / 44%);
@@ -165,7 +164,6 @@
   --code-inline: var(--link);
   --syn-keyword: var(--link);
   --syn-string: var(--brand);
-  --syn-number: var(--status-interrupted);
   --syn-name: var(--link);
 
   --sidebar: oklch(0.2228 0.0025 67.7 / 32%);
@@ -253,7 +251,6 @@
   --code-inline: var(--link);
   --syn-keyword: var(--link);
   --syn-string: var(--brand);
-  --syn-number: var(--status-interrupted);
   --syn-name: var(--link);
 
   --sidebar: oklch(0.9522 0.0306 98.9 / 44%);
@@ -341,7 +338,6 @@
   --code-inline: var(--link);
   --syn-keyword: var(--link);
   --syn-string: var(--brand);
-  --syn-number: var(--status-interrupted);
   --syn-name: var(--link);
 
   --sidebar: oklch(0.3597 0.0169 227.1 / 32%);
@@ -429,7 +425,6 @@
   --code-inline: var(--link);
   --syn-keyword: var(--link);
   --syn-string: var(--brand);
-  --syn-number: var(--status-interrupted);
   --syn-name: var(--link);
 
   --sidebar: oklch(0.9881 0.0067 53.4 / 44%);
@@ -517,7 +512,6 @@
   --code-inline: var(--link);
   --syn-keyword: var(--link);
   --syn-string: var(--brand);
-  --syn-number: var(--status-interrupted);
   --syn-name: var(--link);
 
   --sidebar: oklch(0.2728 0.0178 165.6 / 32%);
@@ -605,7 +599,6 @@
   --code-inline: var(--link);
   --syn-keyword: var(--link);
   --syn-string: var(--brand);
-  --syn-number: var(--status-interrupted);
   --syn-name: var(--link);
 
   --sidebar: oklch(0.9598 0.0066 340.4 / 44%);
@@ -693,7 +686,6 @@
   --code-inline: var(--link);
   --syn-keyword: var(--link);
   --syn-string: var(--brand);
-  --syn-number: var(--status-interrupted);
   --syn-name: var(--link);
 
   --sidebar: oklch(0.2649 0 0 / 32%);
@@ -781,7 +773,6 @@
   --code-inline: var(--link);
   --syn-keyword: var(--link);
   --syn-string: var(--brand);
-  --syn-number: var(--status-interrupted);
   --syn-name: var(--link);
 
   --sidebar: oklch(0.8927 0.0596 99.1 / 44%);
@@ -803,11 +794,13 @@
   /* ---- 撞色（clash）----------------------------------------------------
    * Kanagawa 的主题描述本来就写着「墨蓝、浪白与**橘**」，但橘色一直只以
    * 状态色（--status-interrupted）的形式存在，没被当成设计语言用。
+   * 现在 --status-interrupted 反过来指向 --clash，两者是同一个颜色——
+   * 「需要注意」这件事在界面上只有一种颜色，不再有两套橘/彩。
    * 这里把它提到强调层：主色是蓝（220°），撞色是橘（58°），相隔 162°，
    * 接近互补但不取满 180°——满互补在低饱和体系里会互相削弱。
    *
    * 数值不是随手挑的：
-   * - hue 58 与 --status-interrupted 同源，界面上的橘只有一种温度。
+   * - hue 58 与 --status-interrupted 同源（现已合并为同一个 token）。
    * - chroma 0.115 在守卫上限 0.12 内（官方 lotusOrange #CC6D00 是 0.152，超标）。
    * - 浅态 L=0.50 让对比度到 5.18（WCAG AA 需 4.5）；再高就掉到 4 以下。
    */
@@ -880,7 +873,6 @@
   --code-inline: var(--link);
   --syn-keyword: var(--link);
   --syn-string: var(--brand);
-  --syn-number: var(--status-interrupted);
   --syn-name: var(--link);
 
   --sidebar: oklch(0.2907 0.0208 257.3 / 32%);
