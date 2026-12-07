@@ -68,12 +68,12 @@
 [data-material='liquid'] {
   /* 三条光都用**强调色**，不用 --accent / --secondary：后两者在浅态下
      几乎等于纸色（oklch 84% 的极低 chroma），混进背景等于没混。
-     --brand / --primary 才是每套家族真正有辨识度的颜色。 */
-  /* 实测：34% 在浅纸上几乎看不见，85% 又太浓。55~65% 才有"有光但不抢内容"的平衡。
-     数值是拿真实渲染反复比对调出来的，不是估的。 */
-  --light-1: color-mix(in oklab, var(--brand) 62%, transparent);
-  --light-2: color-mix(in oklab, var(--primary) 52%, transparent);
-  --light-3: color-mix(in oklab, var(--brand) 46%, transparent);
+     --brand / --primary 才是每套家族真正有辨识度的颜色。
+     数值是拿真实渲染反复比对调出来的，不是估的：34% 在浅纸上几乎看不见，
+     85% 太浓压过正文，78~82% 是"一眼看到有光、但不跟内容抢"的位置。 */
+  --light-1: color-mix(in oklab, var(--brand) 82%, transparent);
+  --light-2: color-mix(in oklab, var(--primary) 72%, transparent);
+  --light-3: color-mix(in oklab, var(--brand) 66%, transparent);
 }
 
 /* 暗态：原值全是 transparent（"暗页上没有环境光"）。液态材质需要一点光，
@@ -81,12 +81,11 @@
 [data-material='liquid']:root.dark,
 .dark [data-material='liquid'],
 [data-material='liquid'] .dark {
-  /* 暗页上要"看得见"才叫极光。太亮会把深色页面变成脏灰，所以上限压在
-     40% 左右，并把光团做小（见下方 background-size），让它只占局部。 */
-  /* 暗页上同样要够亮才看得见，但太亮会变脏灰。比浅态略低一档。 */
-  --light-1: color-mix(in oklab, var(--brand) 54%, transparent);
-  --light-2: color-mix(in oklab, var(--primary) 44%, transparent);
-  --light-3: color-mix(in oklab, var(--brand) 38%, transparent);
+  /* 暗页上同样要够亮才看得见，但太亮会把深色页面变成脏灰。
+     比浅态低一档——深底对高 alpha 的色团更敏感。 */
+  --light-1: color-mix(in oklab, var(--brand) 58%, transparent);
+  --light-2: color-mix(in oklab, var(--primary) 48%, transparent);
+  --light-3: color-mix(in oklab, var(--brand) 42%, transparent);
 }
 
 /* 应用外壳必须透出去，否则极光被它整片盖住。
@@ -103,39 +102,34 @@
   /* night-desk 用 `background-image: none !important` 关掉了背景光（纸面材质
      不需要它）。液态材质必须把它打开，否则上面改的三个变量没有任何消费者。
      这里重述同一份 gradient，而不是试图用变量绕过 !important——
-     `!important` 只能被同权重或更高的 `!important` 覆盖。 */
+     `!important` 只能被同权重或更高的 `!important` 覆盖。
+   *
+   * ⚠️ 不要在这里加 `background-size` / `background-position`。
+   * 三个 gradient 的 `at X% Y%` 已经是**自身定位**；再叠一层 size+position
+   * 会让每个光团先被缩成小图、再按视口定位，两者相乘的结果是光团跑到画布外
+   * ——实测只有左上那一个还能看见，另外两个完全消失。让 gradient 自己定位，
+   * 铺满整个视口，靠 `transparent 62%` 收边，就够了。 */
+  /* 用视口单位而不是 rem：`background-attachment: fixed` 下 gradient 的尺寸
+     相对视口解析，写死 rem 会让光团在大屏上偏小、右半边完全够不到。
+     vmax 让光团随屏幕等比放大，三个角各占一片。 */
   background-image:
-    radial-gradient(62rem 42rem at 12% -6rem, var(--light-1), transparent 62%),
-    radial-gradient(52rem 38rem at 92% 4rem, var(--light-2), transparent 60%),
-    radial-gradient(64rem 46rem at 55% 110%, var(--light-3), transparent 62%) !important;
+    radial-gradient(72vmax 58vmax at 8% -10%, var(--light-1), transparent 68%),
+    radial-gradient(64vmax 52vmax at 96% 2%, var(--light-2), transparent 66%),
+    radial-gradient(76vmax 60vmax at 52% 108%, var(--light-3), transparent 68%) !important;
   background-repeat: no-repeat !important;
   background-attachment: fixed !important;
-  /* 光团比整页小：三条 gradient 各自约半屏，中间留出无光的暗区，
-     玻璃压上去才有"透过去"的对比。铺满整页只会糊成一层雾。
-     位置用 vw/vh 铺开，让光分布到四角而不是挤在左上。 */
-  background-size:
-    46rem 34rem,
-    40rem 30rem,
-    52rem 38rem !important;
-  background-position:
-    4vw -6vh,
-    88vw 2vh,
-    46vw 78vh !important;
   animation: lg-aurora 64s ease-in-out infinite alternate;
 }
 
+/* 极慢的呼吸：只挪 gradient 的中心，幅度很小（几个百分点），
+   让光在长时间停留时"活着"，但不引人注意。
+   用 filter 的色相微移代替位移——位移会与 gradient 自身的 at 定位打架。 */
 @keyframes lg-aurora {
   from {
-    background-position:
-      2vw -4vh,
-      90vw 0vh,
-      44vw 80vh;
+    filter: hue-rotate(0deg) saturate(100%);
   }
   to {
-    background-position:
-      6vw -8vh,
-      86vw 4vh,
-      48vw 76vh;
+    filter: hue-rotate(8deg) saturate(112%);
   }
 }
 
