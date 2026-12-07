@@ -1,0 +1,14 @@
+[test]
+# 测试期禁掉三条内置渠道的 3s 启动注入（zen / kilo / magpie）。
+#
+# 为什么需要：它们是 `setTimeout(..., 3000)` + `unref()`。`unref()` 只保证
+# 不吊住进程退出，**不阻止定时器触发**；而 `bun test` 在同一进程里跑完所有
+# 测试文件，定时器会在某个后续文件执行时才 fire。那时 `MAXMA_DATA_DIR` 已被
+# 前一个文件的 afterEach 还原，于是它去探测开发机真实运行的服务
+# （如 magpie 127.0.0.1:3425），把 243 个真实模型写进 providers.yaml，污染
+# tests/magpie.test.ts 的「不可达时保留现有列表」断言——单跑必过、全量必红。
+#
+# 用 bunfig.toml 而不是 package.json 的 `VAR=1 bun test`：后者是 POSIX 语法，
+# Windows 上 cmd.exe 不认，而 CI 又直接跑裸 `bun test`（不走 npm script）。
+# preload 脚本对 `bun test` 无条件生效，两个平台一致。
+preload = ["./tests/preload.ts"]

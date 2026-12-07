@@ -461,21 +461,13 @@ app.route("/", createExtensionsRoutes());
     console.warn(`[providers] startup migration failed (non-fatal): ${String(err)}`);
   }
 
-  // 2.4 内置免费供应商 + 后台周期同步（对齐 Python lifespan opencode-zen）
-  try {
-    startBackgroundSync();
-  } catch (err) {
-    console.warn(`[opencode-zen] startup injection failed (non-fatal): ${String(err)}`);
+  // 三条内置渠道的启动注入都是 3s 定时器；`unref()` 不阻止触发，`bun test`
+  // 同进程跑完所有文件时它会在后续文件里 fire 并探测真实服务（见 tests/preload.ts）。
+  if (!process.env.MAXMA_TEST_NO_BOOTSTRAP) {
+    startBackgroundSync(); // 内置免费供应商 + 后台周期同步
+    startKiloBackgroundSync(); // Kilo 免费池
+    startMagpieBootstrap(); // Magpie 网关：探测到才注入
   }
-
-  // 第二免费车道（Kilo 免费池）：同款节奏，失败不阻塞启动
-  try {
-    startKiloBackgroundSync();
-  } catch (err) {
-    console.warn(`[kilo-free] startup injection failed (non-fatal): ${String(err)}`);
-  }
-
-  startMagpieBootstrap(); // Magpie 网关：探测到才注入，延迟执行避开测试的 fetch 计数
   // 启动事件（对齐 Python server.py record_activity("system","startup")）
   recordActivity("system", "startup", { message: `MaxmaHere 后端启动完成 (${VERSION})` });
 

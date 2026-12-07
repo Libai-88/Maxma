@@ -29,7 +29,14 @@ export function isValidExtensionId(id: unknown): id is string {
   if (typeof id !== "string") return false;
   const trimmed = id.trim();
   if (trimmed.length === 0 || trimmed.length > 200) return false;
-  if (path.isAbsolute(trimmed)) return false;
+  // `path.isAbsolute` 只认**当前平台**的绝对路径：在 Linux 上
+  // `path.isAbsolute("C:\\x\\y.ts")` 返回 false，于是 Windows 盘符路径会被
+  // 当成合法相对 id 放行。CI 跑在 ubuntu、开发机是 Windows，这条 bug 在本地
+  // 永远复现不了（tests/extensions-route.test.ts 在 Linux runner 上红）。
+  // 所以两种平台的绝对形态都显式拒绝：POSIX `/…`、盘符 `C:…`、UNC `\\…`。
+  if (path.isAbsolute(trimmed) || path.win32.isAbsolute(trimmed) || path.posix.isAbsolute(trimmed)) {
+    return false;
+  }
   if (/^<|^builtin:/i.test(trimmed)) return false;
   const parts = trimmed.split(/[\\/]+/).filter(Boolean);
   if (parts.length === 0) return false;
