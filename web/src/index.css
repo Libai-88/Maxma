@@ -6,6 +6,9 @@
 @import "./solid-glass.css";
 @import "./theme-palettes.css";
 @import "./night-desk.css";
+/* 可选材质层：只在 <html data-material="liquid"> 时命中，默认零影响。
+   放在 night-desk 之后，才能覆盖它的浮层变量。 */
+@import "./liquid-glass.css";
 @import "./page-shell.css";
 @import "./markdown.css";
 

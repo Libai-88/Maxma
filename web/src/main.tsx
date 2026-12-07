@@ -5,6 +5,7 @@ import { request } from '@/api'
 import { waitForBackend } from '@/utils/env'
 import { restoreTheme } from '@/lib/theme'
 import { restoreDensity } from '@/lib/density'
+import { restoreMaterial } from '@/lib/material'
 
 /**
  * 前端运行时诊断上报（便携版无 DevTools 时的排查通道）。
@@ -62,6 +63,7 @@ async function boot() {
   // 都会先看到一屏默认外观（等后端就绪的这段时间不短，闪烁很明显）。
   restoreTheme()
   restoreDensity()
+  restoreMaterial()
   const splash = document.getElementById('app-loading')
   const setBootStatus = (text: string) => {
     const el = document.getElementById('boot-status-text')

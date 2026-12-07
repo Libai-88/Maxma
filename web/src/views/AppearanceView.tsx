@@ -12,6 +12,7 @@ import {
   type ThemeMode,
 } from '@/lib/theme'
 import { readDensity, setDensity, type DensityId } from '@/lib/density'
+import { readMaterial, setMaterial, type MaterialId } from '@/lib/material'
 import { PageFrame, PageHeader, PageSection } from '@/components/layout/PageFrame'
 
 interface DensityMeta {
@@ -23,6 +24,17 @@ interface DensityMeta {
 const DENSITIES: DensityMeta[] = [
   { id: 'comfortable', name: '舒适', desc: '导航行高与页面留白更松，适合长时间盯着看。' },
   { id: 'compact', name: '紧凑', desc: '同样的内容占用更少高度，适合小屏与并排窗口。' },
+]
+
+interface MaterialMeta {
+  id: MaterialId
+  name: string
+  desc: string
+}
+
+const MATERIALS: MaterialMeta[] = [
+  { id: 'paper', name: '纸面', desc: '静态表面是实色纸，玻璃只留给真正浮起来的菜单与弹窗。层级最清楚。' },
+  { id: 'liquid', name: '液态玻璃', desc: '浮层更厚更透，页面背后有一层随配色流动的极光。只作用于浮层，不铺满整页。' },
 ]
 
 const MODES: ThemeMode[] = ['light', 'dark']
@@ -94,6 +106,7 @@ function ThemePreview({ theme }: { theme: ThemeId }) {
 export default function AppearanceView() {
   const [theme, setThemeState] = useState<ThemeId>(readStoredTheme)
   const [density, setDensityState] = useState<DensityId>(readDensity)
+  const [material, setMaterialState] = useState<MaterialId>(readMaterial)
   const currentMode = modeOf(theme)
   const currentFamily = getThemeFamily(theme)
   const currentFamilyMeta = THEME_FAMILIES.find((family) => family.id === currentFamily)
@@ -111,6 +124,11 @@ export default function AppearanceView() {
   function selectDensity(next: DensityId) {
     setDensity(next)
     setDensityState(next)
+  }
+
+  function selectMaterial(next: MaterialId) {
+    setMaterial(next)
+    setMaterialState(next)
   }
 
   return (
@@ -190,6 +208,41 @@ export default function AppearanceView() {
             </div>
             <p className="mt-2 max-w-[58ch] text-caption leading-relaxed text-muted-foreground">
               {DENSITIES.find((d) => d.id === density)?.desc}
+            </p>
+          </section>
+
+          <section className="rounded-lg border border-[var(--nd-rule)] bg-[var(--nd-paper)] p-5">
+            <div className="flex items-baseline justify-between gap-3">
+              <h2 className="font-heading text-section font-medium text-foreground">材质</h2>
+              <span className="nd-meta">{material === 'liquid' ? '液态玻璃' : '纸面'}</span>
+            </div>
+            <p className="mt-1.5 max-w-[58ch] text-caption leading-relaxed text-muted-foreground">
+              只改变浮层的表面（菜单、弹窗、拖拽窗），不动配色与排版。与上面的主题、密度自由组合。
+            </p>
+            <div className="mt-4 inline-flex rounded-[6px] border border-[var(--nd-rule)] bg-[var(--nd-paper-sunken)] px-2 py-1.5">
+              {MATERIALS.map((m) => {
+                const active = material === m.id
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => selectMaterial(m.id)}
+                    aria-pressed={active}
+                    className={cn(
+                      'inline-flex h-8 items-center gap-1.5 rounded-[4px] px-3 text-meta transition-colors duration-fast ease-standard',
+                      active
+                        ? 'bg-[var(--nd-paper-raised)] font-medium text-foreground'
+                        : 'text-muted-foreground hover:text-foreground',
+                    )}
+                  >
+                    {active ? <Check className="size-3 text-foreground" /> : <span className="size-3" aria-hidden />}
+                    {m.name}
+                  </button>
+                )
+              })}
+            </div>
+            <p className="mt-2 max-w-[58ch] text-caption leading-relaxed text-muted-foreground">
+              {MATERIALS.find((m) => m.id === material)?.desc}
             </p>
           </section>
         </div>

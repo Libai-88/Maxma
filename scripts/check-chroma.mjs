@@ -21,10 +21,13 @@ import { fileURLToPath } from "node:url";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const WEB_SRC = path.join(path.resolve(HERE, ".."), "web", "src");
-const FILES = [
-  path.join(WEB_SRC, "solid-glass.css"),
-  path.join(WEB_SRC, "theme-palettes.css"),
-];
+// 扫全部 CSS，而不是点名两个文件：2026-12-07 加 liquid-glass.css 时发现
+// 点名单只覆盖 solid-glass / theme-palettes，night-desk 与新材料层从未被检查过。
+// 新文件一律自动纳入，不再需要每加一个样式表就回来改这里。
+const FILES = fs
+  .readdirSync(WEB_SRC)
+  .filter((name) => name.endsWith(".css"))
+  .map((name) => path.join(WEB_SRC, name));
 
 const MAX_CHROMA = 0.12; // OKLCH
 

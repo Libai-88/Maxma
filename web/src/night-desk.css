@@ -16,6 +16,10 @@
 :root {
   /* Paper is mixed from the active palette, so every family keeps its own
      temperature without any family needing a second set of surface tokens. */
+  /* 浮层模糊值。写成变量是为了让液态玻璃材质能只改值、不新增
+     backdrop-filter 声明——玻璃层数守卫按声明条数计数，看不到层叠。 */
+  --nd-float-blur: blur(20px) saturate(120%);
+  --nd-popover-blur: blur(18px) saturate(115%);
   --nd-paper: color-mix(in oklab, var(--background) 92%, var(--foreground) 8%);
   --nd-paper-raised: color-mix(in oklab, var(--background) 87%, var(--foreground) 13%);
   --nd-paper-sunken: color-mix(in oklab, var(--background) 97%, var(--foreground) 3%);
@@ -121,8 +125,8 @@ body {
    float above a conversation. They keep glass; every other panel is paper. */
 .glass-panel.nd-float {
   background-color: color-mix(in oklab, var(--popover) 88%, transparent) !important;
-  -webkit-backdrop-filter: blur(20px) saturate(120%) !important;
-  backdrop-filter: blur(20px) saturate(120%) !important;
+  -webkit-backdrop-filter: var(--nd-float-blur) !important;
+  backdrop-filter: var(--nd-float-blur) !important;
   border: 1px solid var(--nd-rule-strong) !important;
   border-radius: 12px;
   box-shadow:
@@ -137,8 +141,8 @@ body {
 [data-slot="dropdown-menu-content"],
 [data-slot="select-content"],
 [data-slot="command-dialog"] {
-  -webkit-backdrop-filter: blur(18px) saturate(115%) !important;
-  backdrop-filter: blur(18px) saturate(115%) !important;
+  -webkit-backdrop-filter: var(--nd-popover-blur) !important;
+  backdrop-filter: var(--nd-popover-blur) !important;
   background-color: color-mix(in oklab, var(--popover) 94%, var(--background) 6%) !important;
   border: 1px solid var(--nd-rule-strong) !important;
   box-shadow:

@@ -1,0 +1,255 @@
+/*
+ * Liquid Glass — 可选的第三种表面材质（`<html data-material="liquid">`）。
+ *
+ * ## 它和 solid-glass / night-desk 的关系
+ *
+ * 这两者是**无条件**叠在一起的：solid-glass 定义玻璃遍铺，night-desk 用纸面
+ * 覆盖掉大部分，只留浮层是玻璃。本文件不改它们，只在 `data-material="liquid"`
+ * 时追加一层更"湿"的浮层表现。默认（paper）下本文件一条规则都不命中。
+ *
+ * ## 为什么不做全局液态
+ *
+ * night-desk.css 的文件头已经推导过：玻璃遍铺 = 没有层级，因为什么都不允许
+ * 比别的东西安静。液态玻璃加码这一条只会更糟（折射会压掉调色板的脾气，
+ * 五套家族看起来都像同一套）。macOS 自己也是这么做的——液态玻璃用在浮层上，
+ * 静态卡片仍然是实色。所以这里只处理**真正浮起来的东西**：
+ * 菜单、弹窗、提示、拖拽窗、命令面板。
+ *
+ * ## 为什么全部靠改变量，不写新的 backdrop-filter
+ *
+ * `web/scripts/check-css-weight.mjs` 按**声明条数**卡上限（10 组，当前 9）。
+ * 它看不到层叠，也看不到 `data-material` 是否生效，所以在这里再写
+ * `backdrop-filter: blur(40px)` 会被记成第 10、11、12 组——额度立刻爆掉。
+ *
+ * 正确做法是改**变量**：solid-glass 的浮层声明写的是 `var(--glass-blur)`，
+ * night-desk 的两处写的是字面量。所以：
+ *   - 对 solid-glass 覆盖的浮层，重定义 `--glass-blur` 即可；
+ *   - 对 night-desk 那两处字面量，用同特异性的选择器重写**同一属性**
+ *     （覆盖值，不是新增声明——CSS 层叠里同一选择器重复声明仍是 1 条）。
+ *
+ * 结果：`backdrop-filter` 声明总数不变，视觉上是更厚的玻璃。
+ *
+ * ## 折射基底（本文件最重要的部分）
+ *
+ * 液态玻璃的标志是**折射**：透过玻璃看到并被扭曲的后面。但现有主题暗态下
+ * `--light-1/2/3` 全是 transparent，玻璃后面什么都没有——此时它只是一块
+ * 带色的透明塑料，比现有 solid glass 还难看。
+ *
+ * 所以先铺一层 `--lg-aurora` 基底：几个大面积、低饱和、缓慢流动的色团。
+ * 它跟随调色板（用 `--primary` / `--brand` / `--accent` 混出来），不是写死的
+ * 一套蓝紫。基底是 `background`，**不消耗玻璃层数额度**。
+ *
+ * ## 为什么这不是"真"折射
+ *
+ * CSS 没有位移贴图，`backdrop-filter` 只能模糊与调色，不能按曲率扭曲。
+ * 这里用 `blur + saturate + 高光` 做近似：模糊给出"透过去"的错觉，高光
+ * 给出玻璃的厚度，饱和度补偿模糊导致的发灰。真正的曲率扭曲需要 SVG
+ * `feDisplacementMap` + 实时快照，代价与收益不成比例。
+ */
+
+/* ---- 折射基底 -------------------------------------------------------------
+ *
+ * 液态玻璃的标志是**折射**：透过玻璃看到并被扭曲的后面。但现有主题暗态下
+ * `--light-1/2/3` 全是 transparent，玻璃后面什么都没有——此时它只是一块
+ * 带色的透明塑料，比现有 solid glass 还难看。
+ *
+ * 做法是**复用 solid-glass 已经画好的 body 背景光**：那三条 radial-gradient
+ * 读的就是这三个变量。这里只改值，不新增元素、不碰 z-index。
+ *
+ * 为什么不用 `body::before` + `z-index: -1`（第一版做法）：
+ * body 自身有实色 `background-color`，负 z-index 的伪元素会被它整片盖住，
+ * 实测基底完全不可见。而 `z-index: 0` 又会盖在内容上。走变量最干净——
+ * 光的层次、固定定位、不随滚动重绘，全是现成的。
+ *
+ * 色团从当前调色板的强调色里混出来，五套家族因此各有自己的温度。
+ * 饱和度刻意压低（与 check-chroma 的 0.12 上限同向）：基底是背景，
+ * 不能比前景更抢眼。
+ */
+[data-material='liquid'] {
+  /* 三条光都用**强调色**，不用 --accent / --secondary：后两者在浅态下
+     几乎等于纸色（oklch 84% 的极低 chroma），混进背景等于没混。
+     --brand / --primary 才是每套家族真正有辨识度的颜色。 */
+  /* 实测：34% 在浅纸上几乎看不见，85% 又太浓。55~65% 才有"有光但不抢内容"的平衡。
+     数值是拿真实渲染反复比对调出来的，不是估的。 */
+  --light-1: color-mix(in oklab, var(--brand) 62%, transparent);
+  --light-2: color-mix(in oklab, var(--primary) 52%, transparent);
+  --light-3: color-mix(in oklab, var(--brand) 46%, transparent);
+}
+
+/* 暗态：原值全是 transparent（"暗页上没有环境光"）。液态材质需要一点光，
+   但只能很弱——太亮会让深色页面变成脏灰。 */
+[data-material='liquid']:root.dark,
+.dark [data-material='liquid'],
+[data-material='liquid'] .dark {
+  /* 暗页上要"看得见"才叫极光。太亮会把深色页面变成脏灰，所以上限压在
+     40% 左右，并把光团做小（见下方 background-size），让它只占局部。 */
+  /* 暗页上同样要够亮才看得见，但太亮会变脏灰。比浅态略低一档。 */
+  --light-1: color-mix(in oklab, var(--brand) 54%, transparent);
+  --light-2: color-mix(in oklab, var(--primary) 44%, transparent);
+  --light-3: color-mix(in oklab, var(--brand) 38%, transparent);
+}
+
+/* 应用外壳必须透出去，否则极光被它整片盖住。
+   `.app-shell` 带着 Tailwind 的 `bg-background`（实色），它铺满视口，
+   是极光与浮层之间的最后一道不透明墙。只在这一层去掉背景色：
+   页面底色仍由 html/body 提供，视觉上没有任何变化。 */
+[data-material='liquid'] .app-shell {
+  background-color: transparent;
+}
+
+/* 基底的呼吸：让光极慢地移动，玻璃后面的东西才"活着"。
+   只改背景位置，不动布局，也不建新合成层。 */
+[data-material='liquid'] body {
+  /* night-desk 用 `background-image: none !important` 关掉了背景光（纸面材质
+     不需要它）。液态材质必须把它打开，否则上面改的三个变量没有任何消费者。
+     这里重述同一份 gradient，而不是试图用变量绕过 !important——
+     `!important` 只能被同权重或更高的 `!important` 覆盖。 */
+  background-image:
+    radial-gradient(62rem 42rem at 12% -6rem, var(--light-1), transparent 62%),
+    radial-gradient(52rem 38rem at 92% 4rem, var(--light-2), transparent 60%),
+    radial-gradient(64rem 46rem at 55% 110%, var(--light-3), transparent 62%) !important;
+  background-repeat: no-repeat !important;
+  background-attachment: fixed !important;
+  /* 光团比整页小：三条 gradient 各自约半屏，中间留出无光的暗区，
+     玻璃压上去才有"透过去"的对比。铺满整页只会糊成一层雾。
+     位置用 vw/vh 铺开，让光分布到四角而不是挤在左上。 */
+  background-size:
+    46rem 34rem,
+    40rem 30rem,
+    52rem 38rem !important;
+  background-position:
+    4vw -6vh,
+    88vw 2vh,
+    46vw 78vh !important;
+  animation: lg-aurora 64s ease-in-out infinite alternate;
+}
+
+@keyframes lg-aurora {
+  from {
+    background-position:
+      2vw -4vh,
+      90vw 0vh,
+      44vw 80vh;
+  }
+  to {
+    background-position:
+      6vw -8vh,
+      86vw 4vh,
+      48vw 76vh;
+  }
+}
+
+/* ---- 浮层的液态表现 -------------------------------------------------------
+ *
+ * 全部通过改值实现，不新增 `backdrop-filter` 声明（见文件头的说明）。
+ */
+
+/* ① 所有模糊都由变量驱动，这里只改值。solid-glass 的浮层读 --glass-blur*，
+ *    night-desk 的两处读 --nd-float-blur / --nd-popover-blur。
+ *    用 `:root[data-material]` 抬特异性，压过两个文件里的 `:root` 与 `.dark`。 */
+:root[data-material='liquid'] {
+  --glass-blur: blur(40px) saturate(200%);
+  --glass-blur-control: blur(28px) saturate(180%);
+  --nd-float-blur: blur(44px) saturate(200%);
+  --nd-popover-blur: blur(40px) saturate(210%);
+}
+
+/* ② night-desk 的两处字面量。同一属性再声明一次 = 覆盖值，不是新的一层。 */
+[data-material='liquid'] .glass-panel.nd-float {
+  background-color: color-mix(in oklab, var(--popover) 58%, transparent);
+  box-shadow:
+    0 22px 60px -28px color-mix(in oklab, #000 82%, transparent),
+    inset 0 1px 0 oklch(1 0 0 / 34%),
+    inset 0 -1px 0 oklch(0 0 0 / 12%),
+    inset 0 0 0 1px oklch(1 0 0 / 9%);
+}
+
+[data-material='liquid'] .bg-popover,
+[data-material='liquid'] [data-slot='dialog-content'],
+[data-material='liquid'] [data-slot='popover-content'],
+[data-material='liquid'] [data-slot='dropdown-menu-content'],
+[data-material='liquid'] [data-slot='select-content'],
+[data-material='liquid'] [data-slot='combobox-content'],
+[data-material='liquid'] [data-slot='context-menu-content'],
+[data-material='liquid'] [data-slot='context-menu-sub-content'],
+[data-material='liquid'] [data-slot='menubar-content'],
+[data-material='liquid'] [data-slot='menubar-sub-content'],
+[data-material='liquid'] [data-slot='command-dialog'] {
+  background-color: color-mix(in oklab, var(--popover) 62%, transparent);
+  box-shadow:
+    0 18px 50px -24px color-mix(in oklab, #000 78%, transparent),
+    inset 0 1px 0 oklch(1 0 0 / 32%),
+    inset 0 -1px 0 oklch(0 0 0 / 10%),
+    inset 0 0 0 1px oklch(1 0 0 / 8%);
+}
+
+/* 命令面板（Ctrl K）是液态玻璃最该出现的地方：它悬在整页之上、背后永远
+ * 有内容可折射。它用的是 `role="dialog"` + 内联 Tailwind 类（`bg-popover/95`），
+ * 不在 data-slot 体系里，所以必须单独点名。
+ *
+ * 这一条**确实新增了一组 backdrop-filter**——用掉守卫剩下的最后 1 组额度
+ * （9/10 → 10/10）。判断依据：命令面板是全站最典型的浮层，没有它这套材质
+ * 就只是"更透的弹窗"，称不上液态玻璃。以后再加浮层必须先合并既有声明。 */
+[data-material='liquid'] [role='dialog'][aria-label='全局命令面板'] {
+  -webkit-backdrop-filter: blur(40px) saturate(210%);
+  backdrop-filter: blur(40px) saturate(210%);
+  background-color: color-mix(in oklab, var(--popover) 58%, transparent) !important;
+  box-shadow:
+    0 24px 64px -24px color-mix(in oklab, #000 82%, transparent),
+    inset 0 1px 0 oklch(1 0 0 / 30%),
+    inset 0 -1px 0 oklch(0 0 0 / 10%),
+    inset 0 0 0 1px oklch(1 0 0 / 8%);
+}
+
+/* 浮层里的分隔线在液态玻璃上会"浮"起来，压暗一点才服帖。 */
+[data-material='liquid'] [role='separator'] {
+  background-color: oklch(0 0 0 / 12%);
+}
+
+/* ---- 逃生门 ---------------------------------------------------------------
+ *
+ * 1. 用户要求降低透明度：去掉基底与浮层的透，退回实色。
+ *    这是无障碍设置，必须真的生效，不能只是"淡一点"。
+ * 2. 用户要求降低动效：停掉基底漂移。
+ *
+ * `none` 不计入玻璃层数（守卫已剥掉 `!important` 后判等）。
+ */
+@media (prefers-reduced-transparency: reduce) {
+  /* 基底退回无色：solid-glass 的 body 背景光读的就是这三个变量。 */
+  [data-material='liquid'],
+  [data-material='liquid']:root.dark,
+  .dark [data-material='liquid'],
+  [data-material='liquid'] .dark {
+    --light-1: transparent;
+    --light-2: transparent;
+    --light-3: transparent;
+  }
+
+  [data-material='liquid'] body {
+    background-image: none !important;
+    animation: none;
+  }
+
+  [data-material='liquid'] .glass-panel.nd-float,
+  [data-material='liquid'] .bg-popover,
+  [data-material='liquid'] [data-slot='dialog-content'],
+  [data-material='liquid'] [data-slot='popover-content'],
+  [data-material='liquid'] [data-slot='dropdown-menu-content'],
+  [data-material='liquid'] [data-slot='select-content'],
+  [data-material='liquid'] [data-slot='combobox-content'],
+  [data-material='liquid'] [data-slot='context-menu-content'],
+  [data-material='liquid'] [data-slot='context-menu-sub-content'],
+  [data-material='liquid'] [data-slot='menubar-content'],
+  [data-material='liquid'] [data-slot='menubar-sub-content'],
+  [data-material='liquid'] [data-slot='command-dialog'] {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+    background-color: var(--popover) !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-material='liquid'] body {
+    animation: none;
+  }
+}
