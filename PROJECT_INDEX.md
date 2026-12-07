@@ -247,3 +247,24 @@ bash scripts/verify-all-gates.sh             # 交付前全部闸门
 3. `gh release create v<版本> <zip> --title ... --notes ...`
 
 **产物不进 git**（`dist/` 在 `.gitignore` 里）。发布走 GitHub Releases，与 v2.6.x 的历史做法一致——仓库 `size-pack` 已 159 MB，再塞 165 MB 的 zip 会让每次 clone 都付这个代价。
+
+### Tag 命名规范（2026-12-07 整理）
+
+三类 tag，**名字必须能看出语义**：
+
+| 前缀 | 语义 | 例子 |
+| --- | --- | --- |
+| `v<版本>` | 发布版本，**必须**与该提交的 `version.py` 一致 | `v2.7.0`、`v2.6.13` |
+| `checkpoint-<日期>` | 回滚锚点，不是版本 | `checkpoint-audit-2026-07-23` |
+| `milestone-<名>` | 里程碑完成 | `milestone-v3-plan-complete` |
+| `stage-<号>-<名>` | 迁移阶段 | `stage-2.5-backend-migration` |
+
+**禁止**用版本号形式命名非版本 tag。这次修掉的历史错位：
+
+- `v2.7.1` → `checkpoint-audit-2026-07-23`（原 tag 是 2026-07-23 审计修复的回滚锚点，那时 `version.py` 还是 v2.6.6）
+- `v3-stable` → `milestone-v3-plan-complete`（名为 v3，实际指向 v2.6.0）
+- `stage-2.5` / `stage-2.6` → 加后缀说明是迁移阶段（名字里的数字撞了版本号）
+- `release-v2.6.6` → 删除（与 `v2.6.6` 指向同一提交 `6f23a916`，纯重复）
+
+全部 `v2.6.x` / `v2.7.0` 版本 tag 经核对与各自提交的 `version.py` **一致**，未动。
+
