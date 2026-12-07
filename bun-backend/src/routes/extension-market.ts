@@ -31,7 +31,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { defaultAgentDir, extensionsDirFor } from "../../../bun-sidecar/src/kernel/extensions";
-import { describeDepProblems, findUnresolvedImports, verifyDeclaredDeps } from "../services/extension-deps";
+import { describeDepProblems, scanExtensionImports, verifyDeclaredDeps } from "../services/extension-deps";
 import { probeExtensionsSnapshot } from "../../../bun-sidecar/src/kernel/pi-session";
 import { maxmaProjectRoot } from "../../../bun-sidecar/src/kernel/project-paths";
 import {
@@ -240,8 +240,19 @@ async function downloadAndVerify(
  *
  * @returns 问题列表；空数组表示能正常加载。
  */
+/**
+ * 最近一次校验里「无法静态判定」的动态 import。
+ *
+ * 用模块级变量而不是改 verifyInstalledExtension 的返回类型：那个函数只该回答
+ * 「能不能装」，盲区是给界面看的附注，混进错误列表会让人以为装失败了。
+ * 安装/更新都是串行的（同一时刻只有一个 HTTP 请求在改扩展目录），
+ * 所以这个暂存不会串号。
+ */
+let lastUnresolvable: Array<{ expression: string; kind: "template" | "non-literal" }> = [];
+
 async function verifyInstalledExtension(id: string, target: string): Promise<string[]> {
   const problems: string[] = [];
+  lastUnresolvable = [];
 
   // 1) 声明的 dependencies 是否真的带在包里。
   problems.push(...describeDepProblems(verifyDeclaredDeps(target)));
@@ -252,12 +263,15 @@ async function verifyInstalledExtension(id: string, target: string): Promise<str
   //      import { missing } from "not-bundled-lib";   // 加载成功
   //    只有真正读到 missing 才抛 Cannot find package。而扩展常常在命令
   //    处理函数里才用到依赖——「装的时候没问题、模型真调用时才炸」。
-  const unresolved = findUnresolvedImports(target);
-  if (unresolved.length > 0) {
+  const scan = scanExtensionImports(target);
+  if (scan.unresolved.length > 0) {
     problems.push(
-      `代码 import 了但未随包的依赖：${unresolved.join("、")}（作者需要把这些包放进扩展的 node_modules）`,
+      `代码 import 了但未随包的依赖：${scan.unresolved.join("、")}（作者需要把这些包放进扩展的 node_modules）`,
     );
   }
+  // 无法静态判定的动态 import **不阻断安装**——它是合法写法，只是校验盲区。
+  // 但必须如实报告，否则用户会以为「没报错 = 依赖都查过了」。
+  lastUnresolvable = scan.unresolvable;
 
   // 3) 真加载一次：能捕获语法错误、顶层副作用抛错等静态扫描看不出的问题。
   //    注意它**不能**替代第 2 步——见上面的实测。
@@ -348,7 +362,14 @@ export function createExtensionMarketRoutes(): Hono {
 
     // 记录版本与摘要：没有它就无法判断「有没有新版本」。
     recordInstall(id, entry.version, entry.sha256);
-    return c.json({ status: "installed", id, version: entry.version, path: target });
+    return c.json({
+      status: "installed",
+      id,
+      version: entry.version,
+      path: target,
+      // 校验盲区：这些动态 import 无法在安装时判定，界面需要如实告诉用户。
+      unresolvable_imports: lastUnresolvable,
+    });
   });
 
   /**
@@ -407,7 +428,13 @@ export function createExtensionMarketRoutes(): Hono {
     }
 
     recordUpdate(id, entry.version, entry.sha256);
-    return c.json({ status: "updated", id, version: entry.version, path: target });
+    return c.json({
+      status: "updated",
+      id,
+      version: entry.version,
+      path: target,
+      unresolvable_imports: lastUnresolvable,
+    });
   });
 
   /** 卸载：只允许删市场装出来的目录，不碰用户手放的其它扩展。 */

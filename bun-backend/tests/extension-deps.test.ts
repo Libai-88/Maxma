@@ -22,6 +22,7 @@ import {
   describeDepProblems,
   findUnresolvedImports,
   readDeclaredDeps,
+  scanExtensionImports,
   scanStaticImports,
   verifyDeclaredDeps,
 } from "../src/services/extension-deps";
@@ -206,5 +207,121 @@ describe("verifyDeclaredDeps", () => {
       peerDependencies: { "host-provided": "^1.0.0" },
     });
     expect(verifyDeclaredDeps(dir).missing).toEqual([]);
+  });
+});
+
+/**
+ * 动态 import 扫描。
+ *
+ * 背景：静态 import 能被现有正则抓到，但 `import("x")` / `require("x")` /
+ * 模板字符串这些形态原先全部漏掉——一个扩展只要用动态 import 就能绕过
+ * 「依赖没随包」的校验。
+ *
+ * 三类必须分开处理：
+ *   字面量参数      → 当作依赖校验（能判定）
+ *   含 ${} 的模板   → **无法判定**，如实报告为盲区
+ *   非字面量参数    → 同上
+ */
+describe("动态 import 扫描", () => {
+  test("import(\"x\") 被当作依赖", () => {
+    expect(scanStaticImports(`const m = await import("dyn-a");`)).toEqual(["dyn-a"]);
+  });
+
+  test("require(\"x\") 被当作依赖", () => {
+    expect(scanStaticImports(`const m = require("dyn-b");`)).toEqual(["dyn-b"]);
+  });
+
+  test("纯字面量模板 import(`x`) 被当作依赖", () => {
+    expect(scanStaticImports("const m = await import(`dyn-c`);")).toEqual(["dyn-c"]);
+  });
+
+  test("动态 import 的缺失包会被 findUnresolvedImports 抓到", () => {
+    const dir = makeExtension({
+      "index.ts": `export default async function e() { await import("dyn-missing"); }`,
+    });
+    expect(findUnresolvedImports(dir)).toEqual(["dyn-missing"]);
+  });
+
+  test("动态 require 的缺失包也会被抓到", () => {
+    const dir = makeExtension({
+      "index.ts": `export default function e() { return require("req-missing"); }`,
+    });
+    expect(findUnresolvedImports(dir)).toEqual(["req-missing"]);
+  });
+
+  test("动态 import 的包在 node_modules 里 → 不报", () => {
+    const dir = makeExtension({
+      "index.ts": `export default async function e() { await import("dyn-ok"); }`,
+      "node_modules/dyn-ok/package.json": JSON.stringify({ name: "dyn-ok" }),
+    });
+    expect(findUnresolvedImports(dir)).toEqual([]);
+  });
+
+  test("含 ${} 的模板 import 报为盲区，不当成包名", () => {
+    const dir = makeExtension({
+      "index.ts": "export default async function e(n) { await import(`pkg-${n}`); }",
+    });
+    // 不能把 "pkg-${n}" 当依赖（那不是真实包名）
+    expect(findUnresolvedImports(dir)).toEqual([]);
+    const scan = scanExtensionImports(dir);
+    expect(scan.unresolvable).toHaveLength(1);
+    expect(scan.unresolvable[0]!.kind).toBe("template");
+    expect(scan.unresolvable[0]!.expression).toContain("pkg-");
+  });
+
+  test("非字面量 import(variable) 报为盲区", () => {
+    const dir = makeExtension({
+      "index.ts": `export default async function e(name) { await import(name); }`,
+    });
+    const scan = scanExtensionImports(dir);
+    expect(scan.unresolvable).toHaveLength(1);
+    expect(scan.unresolvable[0]!.kind).toBe("non-literal");
+    expect(scan.unresolvable[0]!.expression).toBe("import(name)");
+  });
+
+  test("require(expr) 也报为盲区", () => {
+    const dir = makeExtension({
+      "index.ts": `export default function e() { return require(getPath()); }`,
+    });
+    const scan = scanExtensionImports(dir);
+    expect(scan.unresolvable).toHaveLength(1);
+    expect(scan.unresolvable[0]!.kind).toBe("non-literal");
+  });
+
+  test("同一个盲区写法在多处出现只报一次", () => {
+    const dir = makeExtension({
+      "index.ts": `export default async function e(n) { await import(n); await import(n); }`,
+    });
+    const scan = scanExtensionImports(dir);
+    expect(scan.unresolvable.filter((x) => x.expression === "import(n)")).toHaveLength(1);
+  });
+
+  test("模板里含 ${} 不会被算成缺失依赖（避免误报）", () => {
+    const dir = makeExtension({
+      "index.ts": "export default async function e(x) { await import(`@scope/${x}`); }",
+    });
+    // 关键：不产生 "unresolved"，否则安装会被误判失败
+    expect(scanExtensionImports(dir).unresolved).toEqual([]);
+  });
+
+  test("动态 import 相对路径不算依赖", () => {
+    const dir = makeExtension({
+      "index.ts": `export default async function e() { await import("./local.js"); }`,
+    });
+    expect(scanExtensionImports(dir).unresolved).toEqual([]);
+  });
+
+  test("动态 import node: 内置不算依赖", () => {
+    const dir = makeExtension({
+      "index.ts": `export default async function e() { await import("node:fs"); }`,
+    });
+    expect(scanExtensionImports(dir).unresolved).toEqual([]);
+  });
+
+  test("动态 import 宿主虚拟模块不算依赖", () => {
+    const dir = makeExtension({
+      "index.ts": `export default async function e() { await import("@earendil-works/pi-coding-agent"); }`,
+    });
+    expect(scanExtensionImports(dir).unresolved).toEqual([]);
   });
 });

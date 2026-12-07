@@ -156,7 +156,8 @@ export function describeDepProblems(result: DepCheckResult): string[] {
  */
 export function scanStaticImports(source: string): string[] {
   const specs = new Set<string>();
-  // import ... from "x" / import "x" / export ... from "x"
+
+  // 1) 静态 import / export ... from
   const patterns = [
     /(?:^|[\s;])import\s+(?:[^'"]*?\sfrom\s+)?['"]([^'"]+)['"]/g,
     /(?:^|[\s;])export\s+[^'"]*?\sfrom\s+['"]([^'"]+)['"]/g,
@@ -167,7 +168,55 @@ export function scanStaticImports(source: string): string[] {
       if (spec) specs.add(spec);
     }
   }
+
+  // 2) 动态 import("x") / require("x") —— 字面量参数才算静态可判定。
+  //    反引号也收，但只收不含 ${} 的（纯字面量模板）。
+  const dynamicRe = /\b(?:import|require)\s*\(\s*(['"`])([^'"`$]*)\1\s*\)/g;
+  for (const match of source.matchAll(dynamicRe)) {
+    const spec = match[2];
+    if (spec) specs.add(spec);
+  }
+
   return [...specs];
+}
+
+/** 动态 import 里**无法静态判定**的用法（供报告，不是依赖错误）。 */
+export interface UnresolvableDynamicImport {
+  /** 源码片段：`import(\`pkg-${x}\`)` 或 `require(computed)`。 */
+  expression: string;
+  /** `template` = 模板里含变量；`non-literal` = 参数根本不是字面量。 */
+  kind: "template" | "non-literal";
+}
+
+/**
+ * 找出无法静态判定的动态 import。
+ *
+ * 为什么要单独列出来而不是忽略：`import(\`@scope/${name}\`)` 这种写法在
+ * 打包时无法知道要带哪个包，装完也校验不了。**静默跳过等于给了一个假保证**——
+ * 用户以为校验过了，其实这一处从没被检查过。所以把它如实报给界面。
+ *
+ * 注意这些**不是错误**：合法的扩展完全可以用运行时变量决定加载什么。
+ * 它们只是「校验的已知盲区」，让人知道边界在哪。
+ */
+export function findUnresolvableDynamicImports(source: string): UnresolvableDynamicImport[] {
+  const found: UnresolvableDynamicImport[] = [];
+
+  // 模板字符串里含 ${} 的
+  const templateRe = /\b(?:import|require)\s*\(\s*`([^`]*\$\{[^`]*)`\s*\)/g;
+  for (const match of source.matchAll(templateRe)) {
+    found.push({ expression: `import(\`${match[1]}\`)`, kind: "template" });
+  }
+
+  // 参数不是字符串/模板字面量（变量、表达式、拼接）
+  const nonLiteralRe = /\b(?:import|require)\s*\(\s*(?!['"`])([^)]*)\)/g;
+  for (const match of source.matchAll(nonLiteralRe)) {
+    const arg = match[1]!.trim();
+    // 排除已经被上面模板分支收走的（反引号开头的不在这里出现，但保险）
+    if (!arg || arg.startsWith("`")) continue;
+    found.push({ expression: `import(${arg})`, kind: "non-literal" });
+  }
+
+  return found;
 }
 
 /** 是否是相对/绝对路径（这类由文件系统解析，不是包依赖）。 */
@@ -220,18 +269,36 @@ function packageNameOf(spec: string): string {
  * 「作者有没有把顶层依赖带全」。
  */
 export function findUnresolvedImports(extensionDir: string): string[] {
+  return scanExtensionImports(extensionDir).unresolved;
+}
+
+/** 一次扫描的完整结果：缺失的包 + 无法判定的动态用法。 */
+export interface ImportScanResult {
+  /** import 了但既非宿主提供、也不在 node_modules 里的包。 */
+  unresolved: string[];
+  /** 无法静态判定的动态 import（不是错误，是校验盲区）。 */
+  unresolvable: UnresolvableDynamicImport[];
+}
+
+/**
+ * 扫描扩展目录，同时给出「缺失的包」与「无法判定的动态用法」。
+ *
+ * 两者必须一起返回：只报缺失会让人以为「没报就说明依赖都齐了」，
+ * 而动态用法那部分其实从没被检查过。
+ */
+export function scanExtensionImports(extensionDir: string): ImportScanResult {
   const nodeModules = path.join(extensionDir, "node_modules");
   const unresolved = new Set<string>();
+  const unresolvable: UnresolvableDynamicImport[] = [];
 
-  const files: string[] = [];
+  let files: string[] = [];
   try {
-    for (const entry of fs.readdirSync(extensionDir, { withFileTypes: true })) {
-      if (entry.isFile() && /\.(ts|js|mts|mjs|cjs|tsx|jsx)$/.test(entry.name)) {
-        files.push(path.join(extensionDir, entry.name));
-      }
-    }
+    files = fs
+      .readdirSync(extensionDir, { withFileTypes: true })
+      .filter((entry) => entry.isFile() && /\.(ts|js|mts|mjs|cjs|tsx|jsx)$/.test(entry.name))
+      .map((entry) => path.join(extensionDir, entry.name));
   } catch {
-    return [];
+    return { unresolved: [], unresolvable: [] };
   }
 
   for (const file of files) {
@@ -246,11 +313,13 @@ export function findUnresolvedImports(extensionDir: string): string[] {
       if (HOST_PROVIDED.has(spec)) continue;
       const pkg = packageNameOf(spec);
       if (HOST_PROVIDED.has(pkg)) continue;
-      if (!fs.existsSync(path.join(nodeModules, ...pkg.split("/")))) {
-        unresolved.add(pkg);
-      }
+      if (!fs.existsSync(path.join(nodeModules, ...pkg.split("/")))) unresolved.add(pkg);
+    }
+    for (const item of findUnresolvableDynamicImports(source)) {
+      // 同一写法在多处出现只报一次。
+      if (!unresolvable.some((x) => x.expression === item.expression)) unresolvable.push(item);
     }
   }
 
-  return [...unresolved].sort();
+  return { unresolved: [...unresolved].sort(), unresolvable };
 }

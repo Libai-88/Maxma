@@ -60,6 +60,8 @@ export function ExtensionMarket({ onInstalled }: { onInstalled: () => void }) {
   const [busyId, setBusyId] = useState('')
   const [error, setError] = useState('')
   const [query, setQuery] = useState('')
+  /** 最近一次安装/更新的校验盲区（无法静态判定的动态 import）。 */
+  const [blindSpots, setBlindSpots] = useState<Array<{ expression: string; kind: string }>>([])
 
   const load = useCallback(async (refresh = false) => {
     setLoading(true)
@@ -92,10 +94,11 @@ export function ExtensionMarket({ onInstalled }: { onInstalled: () => void }) {
     setBusyId(entry.id)
     setError('')
     try {
-      await api.request('/extensions/market/install', {
-        method: 'POST',
-        body: JSON.stringify({ id: entry.id }),
-      })
+      const result = await api.request<{ unresolvable_imports?: Array<{ expression: string; kind: string }> }>(
+        '/extensions/market/install',
+        { method: 'POST', body: JSON.stringify({ id: entry.id }) },
+      )
+      setBlindSpots(result.unresolvable_imports ?? [])
       await load()
       onInstalled()
     } catch (e) {
@@ -118,10 +121,11 @@ export function ExtensionMarket({ onInstalled }: { onInstalled: () => void }) {
     setBusyId(entry.id)
     setError('')
     try {
-      await api.request('/extensions/market/update', {
-        method: 'POST',
-        body: JSON.stringify({ id: entry.id }),
-      })
+      const result = await api.request<{ unresolvable_imports?: Array<{ expression: string; kind: string }> }>(
+        '/extensions/market/update',
+        { method: 'POST', body: JSON.stringify({ id: entry.id }) },
+      )
+      setBlindSpots(result.unresolvable_imports ?? [])
       await load()
       onInstalled()
     } catch (e) {
@@ -217,6 +221,29 @@ export function ExtensionMarket({ onInstalled }: { onInstalled: () => void }) {
       {error && (
         <div className="mb-3 border-l-2 border-destructive py-1.5 pl-3 font-mono text-micro text-destructive">
           {error}
+        </div>
+      )}
+
+      {/*
+        校验盲区：安装成功但有些动态 import 无法在安装时判定。
+        必须显示——否则用户会以为「没报错 = 依赖都查过了」。
+      */}
+      {blindSpots.length > 0 && (
+        <div className="mb-3 border-l-2 border-[var(--clash)] py-1.5 pl-3">
+          <div className="flex items-center gap-2 font-mono text-micro text-[var(--clash)]">
+            <AlertTriangle className="size-3.5" />
+            安装成功，但有 {blindSpots.length} 处动态 import 无法在安装时校验
+          </div>
+          <p className="mt-1 max-w-[70ch] text-meta leading-relaxed text-muted-foreground">
+            这些位置用运行时变量决定加载什么包，静态扫描看不到。如果扩展运行时报「找不到模块」，原因就在这里。
+          </p>
+          <div className="mt-1.5 flex flex-col gap-0.5">
+            {blindSpots.map((spot) => (
+              <code key={spot.expression} className="break-all font-mono text-micro text-foreground">
+                {spot.expression}
+              </code>
+            ))}
+          </div>
         </div>
       )}
 
