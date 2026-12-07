@@ -116,7 +116,9 @@ async function fetchIndex(force = false): Promise<CachedIndex> {
     let signature = response.headers.get("x-market-signature") ?? "";
     if (!signature) {
       try {
-        const sigResponse = await fetch(`${indexUrl}.sig`, { signal: AbortSignal.timeout(15_000) });
+        // 索引名是 index.json，签名名是 index.sig（去掉 .json 后缀再加 .sig）。
+        const sigUrl = indexUrl.replace(/\.json$/i, "") + ".sig";
+        const sigResponse = await fetch(sigUrl, { signal: AbortSignal.timeout(15_000) });
         if (sigResponse.ok) signature = (await sigResponse.text()).trim();
       } catch {
         /* 拉不到签名 = 下面按缺失处理 */
