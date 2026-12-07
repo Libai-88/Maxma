@@ -31,18 +31,10 @@ const LEVEL_PRIORITY: Record<LogLevel, number> = {
 const isDev = import.meta.env.DEV
 
 // 全局最低级别：开发环境 debug，生产环境 warn
-let globalMinLevel: LogLevel = isDev ? 'debug' : 'warn'
+const globalMinLevel: LogLevel = isDev ? 'debug' : 'warn'
 
 // 模块级别覆盖（可选）
 const moduleLevels = new Map<string, LogLevel>()
-
-export function setGlobalLogLevel(level: LogLevel) {
-  globalMinLevel = level
-}
-
-export function setModuleLogLevel(module: string, level: LogLevel) {
-  moduleLevels.set(module, level)
-}
 
 export interface Logger {
   debug: (...args: unknown[]) => void

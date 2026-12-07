@@ -101,10 +101,6 @@ async function ensureCachedImage(id: string): Promise<HTMLImageElement | null> {
   }
 }
 
-export function cachedDesignImage(id: string): HTMLImageElement | undefined {
-  return imageCache.get(id)
-}
-
 /** 项目里引用到的图片按 assetId 加载；新增元素后无需整页刷新。 */
 export function useDesignImages(project: DesignProject | null): Record<string, HTMLImageElement> {
   const ids = useMemo(() => {
@@ -140,8 +136,4 @@ export function useDesignImages(project: DesignProject | null): Record<string, H
   }, [idKey])
 
   return images
-}
-
-export function clearDesignImageCache(): void {
-  imageCache.clear()
 }

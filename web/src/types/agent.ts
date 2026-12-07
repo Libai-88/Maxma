@@ -23,27 +23,9 @@ export interface Agent {
   dependencies?: string[]
 }
 
-export interface AgentDependency {
-  from: string
-  to: string
-  type?: 'sequential' | 'parallel'
-}
-
 export type TimelineEventType = 'start' | 'progress' | 'complete' | 'error' | 'info'
 
 export interface TimelineEventAction {
   label: string
   type: string
-}
-
-export interface TimelineEvent {
-  id: string
-  type: TimelineEventType
-  status: AgentStatus
-  title: string
-  description?: string
-  timestamp: number
-  duration?: number
-  metadata?: Record<string, string | number>
-  actions?: TimelineEventAction[]
 }

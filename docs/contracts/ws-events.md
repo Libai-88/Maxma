@@ -23,7 +23,7 @@
 
 `ping` · `chat` · `cancel` · `user_response` · `update_auto_approve` · `plan_response` · `set_plan_mode` · `checkpoint_action` · `goal_action` · `artifact_action` · `steer` · `follow_up` · `task_review` · `task_brief_answer` · `task_brief_execute` · `task_brief_cancel` · `canvas_agent_result`
 
-要点：`chat` 携带 `message, turn_id, client_msg_id, private, auto_approve, provider_id, model_name, temperature, max_tokens, thinking, task_brief?, think_path_id?`；`client_msg_id` 做幂等去重；同会话单连接持有 turn（其他连接发 `chat` → `BUSY` error）；断开不销毁会话。
+要点：`chat` 携带 `message, turn_id, client_msg_id, private, auto_approve, provider_id, model_name, temperature, max_tokens, thinking, task_brief?`；`client_msg_id` 做幂等去重；同会话单连接持有 turn（其他连接发 `chat` → `BUSY` error）；断开不销毁会话。
 
 `canvas_agent_result` 是画布工具请求的**控制面回执**，不是聊天事件：渲染端执行完
 `canvas_command` 后发 `{ request_id, result? , error? }`，`chat-ws` 直接交给 `canvasCommandBroker`

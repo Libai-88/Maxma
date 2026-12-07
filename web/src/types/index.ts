@@ -303,18 +303,6 @@ export interface AskUserEvent {
   }
 }
 
-/** 审批请求事件 payload（mode='approval' 时 AskUserEvent.payload 的结构参考） */
-export interface ApprovalRequestPayload {
-  tool_name: string
-  interaction_id: string
-  mode: 'approval'
-  question: string
-  detail: string
-  risk_level: 'low' | 'medium' | 'high'
-  tool_input: Record<string, unknown>
-  options: { label: string; value: string }[]
-}
-
 /** 已接通：由后端 chat.py 透传 sidecar 的 plan_proposed 事件。 */
 export interface PlanProposedEvent {
   type: 'plan_proposed'
@@ -657,9 +645,6 @@ export interface ChatMessage {
      *  THINKING-LEVELS-001：多级字符串（off/minimal/low/medium/high/xhigh/max），
      *  兼容旧 bool（true → high / false → off）。 */
     thinking?: boolean | string
-    /** 前端 ThinkPathChooser 选择；sidecar 暂未接入，不发到 OMP（B2 纠正：
-     *  此前注释"the server validates it again"不实，服务端不读取此字段）。 */
-    think_path_id?: 'light' | 'standard' | 'deep'
   }
 }
 
@@ -920,21 +905,11 @@ export interface ChatTurn {
   usage?: TurnUsage
 }
 
-// === 会话叙事与时刻 ===
-
-export interface NarrativeResponse {
-  narrative: string
-}
-
 export interface MomentItem {
   id: string
   description: string
   theme: string
   history: Array<{ description: string; time: string }>
-}
-
-export interface MomentResponse {
-  moment: MomentItem | null
 }
 
 // === Vignette：记忆分区瀑布流 ===
@@ -955,10 +930,6 @@ export interface VignetteSection {
   items: VignetteMemoryItem[]
 }
 
-export interface VignetteResponse {
-  sections: VignetteSection[]
-}
-
 // === DeepSeek 余额 ===
 
 export interface BalanceInfo {
@@ -966,11 +937,6 @@ export interface BalanceInfo {
   total_balance: string
   topped_up_balance: string
   granted_balance: string
-}
-
-export interface DeepSeekBalanceResponse {
-  is_available: boolean
-  balance_infos: BalanceInfo[]
 }
 
 // === 上下文窗口用量 ===
@@ -1027,8 +993,6 @@ export interface HealthResponse {
   providers?: Record<string, ComponentHealth>
   ltm?: ComponentHealth & { provider_id?: string | null }
   provider_diagnostics_enabled?: boolean
-  /** Server-owned feature capability for the optional ThinkPath chooser. */
-  think_path_enabled?: boolean
   timestamp: number
 }
 
@@ -1040,10 +1004,6 @@ export interface ToolInfo {
   description: string
   category?: string
   builtin?: boolean
-}
-
-export interface ListToolsResponse {
-  tools: ToolInfo[]
 }
 
 // === MaxmaBlocker 拒止锚 ===
@@ -1066,16 +1026,6 @@ export interface EnvVarItem {
   apply_url: string
   value: string
   is_set: boolean
-}
-
-export interface ListEnvVarsResponse {
-  env_vars: EnvVarItem[]
-}
-
-export interface UpdateEnvVarResponse {
-  status: string
-  key: string
-  masked_value: string
 }
 
 // === Capabilities 能力仪表盘 ===
@@ -1126,14 +1076,6 @@ export interface CapabilityFeatures {
 export interface SidecarStatus {
   status: 'running' | 'stopped' | string
   version?: string | null
-}
-
-/** 能力发现清单（GET /api/capabilities 的 Phase 4 子集）。 */
-export interface CapabilityManifest {
-  version?: string
-  features: CapabilityFeatures
-  sidecar?: SidecarStatus
-  endpoints?: string[]
 }
 
 export interface ToolItem {

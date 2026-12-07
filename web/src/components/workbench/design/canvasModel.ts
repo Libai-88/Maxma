@@ -438,7 +438,3 @@ export function computeFitView(artboard: DesignArtboard, width: number, height: 
 export function formatZoom(scale: number): string {
   return `${Math.round(scale * 100)}%`
 }
-
-export function elementTypeLabel(type: DesignElement['type']): string {
-  return type === 'text' ? '文字' : type === 'image' ? '图片' : type === 'rect' ? '矩形' : type === 'ellipse' ? '椭圆' : '线条'
-}

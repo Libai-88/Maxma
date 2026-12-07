@@ -3,7 +3,6 @@ import { Composer, ComposerFooter, ComposerFooterEnd, ComposerPick } from '@/com
 import { Button } from '@/components/ui/button'
 import type { ModelInfo } from '@/types/chat'
 import type { ParsedRef } from '@/utils/references'
-import type { ThinkPathId } from '@/utils/thinkPath'
 import { safeCopyText } from '@/lib/clipboard'
 import { buildModelOptions } from '@/lib/modelOptions'
 import { api } from '@/api'
@@ -59,7 +58,7 @@ export interface ChatInputProps {
   models: ModelInfo[]
   initialProviderId?: string
   initialModelName?: string
-  onSend: (text: string, refs: ParsedRef[], providerId?: string, modelName?: string, thinkPathId?: ThinkPathId, clientMsgId?: string) => boolean
+  onSend: (text: string, refs: ParsedRef[], providerId?: string, modelName?: string, clientMsgId?: string) => boolean
   onStop: () => void
   onModelChange?: (providerId: string, modelName: string) => void
   onSlashCommand?: (name: string, args: string) => Promise<string | void>

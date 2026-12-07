@@ -1,6 +1,5 @@
 import type { ClientMessage, TaskBriefMessage, ServerEvent, ChatTurn, ToolCall, TurnEvent, ContextUsage, CompactionReason,  AskUserEvent, ArtifactEvent, PlanProposedEvent, PlanStepStartEvent, PlanStepEndEvent, PlanStepErrorEvent, PlanCompletedEvent, MemoryToolStartEvent, MemoryToolEndEvent, MemoryToolErrorEvent, MemoryStartEvent, MemoryDoneEvent, TurnUsage,
 } from '@/types'
-import type { ThinkPathId } from '@/utils/thinkPath'
 import { normalizeContextUsage, useChatStore, TURNS_KEY_PREFIX } from '@/stores/chat'
 import { useEffect, useRef } from 'react'
 import { useSessionStore } from '@/stores/session'
@@ -422,9 +421,6 @@ export function invalidateTurnsCache(sid: string) {
 
 // SessionChannel 定义在 stores/chat.ts，由 @/stores/chat 导出
 type SessionChannel = import('@/stores/chat').SessionChannel
-
-// Lazy export —— 运行时才访问 Store（模块加载期尚无 store 实例）
-export function getAllSessionStatuses() { return getChatStore().allSessionStatuses }
 
 function getOrCreateChannel(sid: string): SessionChannel {
   return getChatStore().getOrCreateChannel(sid) as SessionChannel
@@ -2219,7 +2215,7 @@ export function useChat(sessionId: string) {
     }
   }, [])
 
-  function send(text: string, refs: ParsedRef[] = [], providerId?: string, modelName?: string, thinkPathId?: ThinkPathId, clientMsgId?: string): boolean {
+  function send(text: string, refs: ParsedRef[] = [], providerId?: string, modelName?: string, clientMsgId?: string): boolean {
   touch()
     const ch = activeChannel.value
     if (!ch.ws || ch.ws.readyState !== WebSocket.OPEN) {
@@ -2333,7 +2329,6 @@ export function useChat(sessionId: string) {
         // 后端已支持字符串直传
         thinking: cs.thinkingLevel,
         ...(cs.taskBriefEnabled ? { task_brief: true } : {}),
-        ...(thinkPathId ? { think_path_id: thinkPathId } : {}),
       },
     }
     sendClientMessage(ch.ws, msg)

@@ -344,33 +344,3 @@ export function StatusGlyph({
     </svg>
   )
 }
-
-/**
- * A count that climbs to its new value instead of jumping to it: the figure
- * simply counts up over a moment, in place. Nothing moves but the digits.
- */
-export function RollingNumber({ value, className }: { value: number; className?: string }) {
-  const [shown, setShown] = React.useState(value)
-  const from = React.useRef(value)
-
-  React.useEffect(() => {
-    const start = from.current
-    if (start === value) return
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      from.current = value
-      setShown(value)
-      return
-    }
-    const began = performance.now()
-    let frame = requestAnimationFrame(function step(now) {
-      const t = Math.min(1, (now - began) / 350)
-      const next = Math.round(start + (value - start) * t)
-      from.current = next
-      setShown(next)
-      if (t < 1) frame = requestAnimationFrame(step)
-    })
-    return () => cancelAnimationFrame(frame)
-  }, [value])
-
-  return <span className={cn("tabular-nums", className)}>{shown.toLocaleString()}</span>
-}

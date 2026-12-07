@@ -84,4 +84,3 @@ export function maybeNotifyCowork(event: CoworkEvent): void {
 }
 
 /** 测试/诊断用：查看哪些事件类型会触发通知。 */
-export const COWORK_NOTIFY_EVENT_TYPES = Object.keys(NOTIFY_TYPES)

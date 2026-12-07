@@ -5,13 +5,9 @@
  * 不做随机取图：模型看到的 caption 就是最终渲染的那张，前端不再二次换图。
  */
 import { request } from '@/api'
-import { getApiBase } from '@/utils/env'
 import type { StickerMeme } from '@/types/sticker'
 
-
-
 const STICKER_DIRECTIVE_RE = /\[表情(?:包)?[:：]\s*([^\]\n]+)\]/g
-const MEME_DIRECTIVE_RE = /\[表情[:：]\s*([^\]\n]+)\]/g
 
 let cached: { at: number; memes: StickerMeme[] } | null = null
 let inflight: Promise<StickerMeme[]> | null = null
@@ -29,10 +25,6 @@ export async function loadStickerIndex(force = false): Promise<StickerMeme[]> {
     .catch(() => [])
     .finally(() => { inflight = null })
   return inflight
-}
-
-export function invalidateStickerIndexCache(): void {
-  cached = null
 }
 
 function normalize(value: string): string {
@@ -125,30 +117,7 @@ export function hasStickerDirective(text: string): boolean {
   return /\[表情(?:包)?[:：][^\]]+\]/.test(text)
 }
 
-/** 旧接口保留：从文本检测情绪并返回旧分类名。 */
-export function detectEmotion(text: string): string | null {
-  if (!text) return null
-  const explicit = text.match(MEME_DIRECTIVE_RE)
-  if (explicit) {
-    const token = explicit[1]?.trim() ?? ''
-    const mapped = EMOTION_TAG_ALIASES[token]
-    if (mapped) return mapped
-    const byCaption = cached?.memes.find((m) => normalize(m.caption) === normalize(token))
-    if (byCaption) return byCaption.tag
-  }
-  for (const [keyword, category] of Object.entries(EMOTION_TAG_ALIASES)) {
-    if (text.includes(keyword)) return category
-  }
-  return null
-}
-
 export const EMOTION_TAG_RE = new RegExp(`\\[(${Object.keys(EMOTION_TAG_ALIASES).join('|')})\\]`, 'g')
-
-/** 判断文本中是否含裸情感词标记（[爱心] 等）。 */
-export function hasEmotionTag(text: string): boolean {
-  EMOTION_TAG_RE.lastIndex = 0
-  return EMOTION_TAG_RE.test(text)
-}
 
 /** 移除 agent-only 指令（旧调用点保留）。 */
 export function stripStickerDirectives(text: string): string {
@@ -158,17 +127,4 @@ export function stripStickerDirectives(text: string): string {
     .replace(/\n{2,}/g, '\n')
     .trim()
   return cleaned
-}
-
-/** 裸情感词标记 → 内联贴纸标签（旧调用点保留）。 */
-export function replaceEmotionTags(text: string, emotion: string, stickerPath: string): string {
-  const tag = `<sticker:${stickerPath}>`
-  return text.includes(`[${emotion}]`)
-    ? text.replace(new RegExp(`\\[${emotion}\\]`, 'g'), tag)
-    : text
-}
-
-/** 旧随机接口保留给旧代码/测试；新 UI 不再调用。 */
-export function getStickerUrl(category: string): string {
-  return `${getApiBase()}/stickers/random/${encodeURIComponent(category)}`
 }

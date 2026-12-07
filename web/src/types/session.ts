@@ -43,12 +43,6 @@ export interface CreateSessionResponse {
   created_at: number
 }
 
-export interface ConstifyResponse {
-  session_id: string
-  is_const: boolean
-  const_name: string
-}
-
 export interface ListSessionsResponse {
   sessions: SessionInfo[]
 }

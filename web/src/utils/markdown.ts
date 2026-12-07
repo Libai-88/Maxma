@@ -316,12 +316,6 @@ export function renderMarkdownRaw(content: string): string {
   return getCachedRender(content, false)
 }
 
-/** 清空渲染缓存（供调试或主题切换时使用）。 */
-export function clearRenderCache(): void {
-  renderCache.clear()
-  rawRenderCache.clear()
-}
-
 /**
  * 检测 Markdown 原文是否包含需要沙箱隔离的原始 HTML/JS/CSS。
  * 跳过非 HTML 围栏代码块内的内容；HTML 代码块（```html）内的内容仍接受沙箱检测。
@@ -382,5 +376,3 @@ export function contentNeedsIsolation(markdown: string): boolean {
   return false
 }
 
-/** @deprecated 使用 contentNeedsIsolation */
-export const contentHasScripts = contentNeedsIsolation

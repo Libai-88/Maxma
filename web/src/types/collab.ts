@@ -37,27 +37,6 @@ export interface SessionSnapshot {
   }
 }
 
-/** 创建快照请求 */
-export interface CreateSnapshotRequest {
-  title: string
-}
-
-/** 协作事件（预留接口） */
-export interface CollabEvent {
-  type: 'user_joined' | 'user_left' | 'cursor_move' | 'selection_change'
-  user_id: string
-  timestamp: string
-  data: unknown
-}
-
-/** 协作会话状态 */
-export interface CollabSessionState {
-  session_id: string
-  active_users: CollabUser[]
-  share_links: SessionShare[]
-  snapshots: SessionSnapshot[]
-}
-
 /** 协作用户 */
 export interface CollabUser {
   user_id: string

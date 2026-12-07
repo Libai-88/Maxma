@@ -349,7 +349,6 @@ describe("health 四部件（阶段 2.5b）", () => {
     expect((body.native_tools as { detail: string }).detail).toBe("26 个工具");
     expect((body.mcp_tools as { detail: string }).detail).toBe("0 个工具（未配置 MCP 服务器）");
     expect(body.provider_diagnostics_enabled).toBe(false);
-    expect(body.think_path_enabled).toBe(false);
     expect(typeof body.timestamp).toBe("number");
     expect(body.ltm).toBeUndefined(); // Python 恒 None → exclude_none
   });
@@ -590,16 +589,14 @@ describe("CORS（阶段 2.5d）", () => {
 describe("config-settings（阶段 2.5a）", () => {
   test("env 覆盖默认值（大小写不敏感 + 布尔解析）", async () => {
     const { getAppSettings } = await import("../src/config-settings");
-    const prev = { web: process.env.MAXMA_WEB_PORT, think: process.env.THINK_PATH_ENABLED };
+    const prev = { web: process.env.MAXMA_WEB_PORT };
     process.env.MAXMA_WEB_PORT = "9999";
-    process.env.THINK_PATH_ENABLED = "yes";
     try {
       const s = getAppSettings();
       expect(s.maxma_web_port).toBe(9999);
-      expect(s.think_path_enabled).toBe(true);
       expect(s.maxma_api_port).toBe(8000);
     } finally {
-      for (const [k, v] of Object.entries({ MAXMA_WEB_PORT: prev.web, THINK_PATH_ENABLED: prev.think })) {
+      for (const [k, v] of Object.entries({ MAXMA_WEB_PORT: prev.web })) {
         if (v === undefined) delete process.env[k];
         else process.env[k] = v;
       }

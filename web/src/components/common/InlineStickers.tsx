@@ -36,8 +36,3 @@ export function InlineStickers({
     </span>
   )
 }
-
-/** 该文本是否含贴纸标记（用于决定是否需要富渲染）。 */
-export function hasStickerTag(text: string): boolean {
-  return /<sticker:[^<>]+>/.test(text)
-}

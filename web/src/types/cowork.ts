@@ -415,27 +415,3 @@ export interface CoworkFileBackup {
   created_at: string
   restored_at: string | null
 }
-
-export interface CoworkExportResult {
-  path: string
-  versioned: boolean
-  backup_id: string
-  sha256: string
-  size_bytes: number
-}
-
-export interface CoworkPlanPayload {
-  plan_id?: string
-  plan_text?: string
-  steps?: string[]
-}
-
-export interface CoworkToolPayload {
-  interaction_id?: string
-  tool_name?: string
-  tool_call_id?: string
-  question?: string
-  risk_level?: string
-  options?: unknown[]
-  tool_input?: string
-}

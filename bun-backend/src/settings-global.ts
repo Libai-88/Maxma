@@ -144,15 +144,6 @@ export function getGlobalSettingsSingleton(): SettingsManager {
   return singleton;
 }
 
-export function settingEntry(settingPath: string): SettingEntry | undefined {
-  return ENTRY_BY_PATH.get(settingPath);
-}
-
-/** 该键是否由引擎真实存在（登记表已按已安装 pi 的类型核对过）。 */
-export function isEngineSettingPath(settingPath: string): boolean {
-  return ENTRY_BY_PATH.get(settingPath)?.engineReal === true;
-}
-
 /**
  * 写一个设置项。校验 → 持久化 → 灌入单例。
  * 未登记的键与无人消费的键抛 `SettingRejectedError`，绝不返回假成功。

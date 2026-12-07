@@ -1,4 +1,4 @@
-import { CheckCircle2, AlertTriangle, Loader2 } from 'lucide-react'
+import { CheckCircle2, Loader2 } from 'lucide-react'
 import type { ReactNode } from 'react'
 
 import { Button } from '@/components/ui/button'
@@ -54,16 +54,6 @@ export function ProjectTasksPane({ tasks, selectedId, loading, onSelect, onNewTa
           </div>
         )}
       </div>
-    </div>
-  )
-}
-
-export function ProjectErrorBanner({ message }: { message: string }) {
-  if (!message) return null
-  return (
-    <div className="mx-4 mt-3 flex items-start gap-2 border-l-2 border-destructive bg-destructive/[0.06] px-3 py-2.5 text-meta text-destructive">
-      <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-      <span className="min-w-0 break-words">{message}</span>
     </div>
   )
 }

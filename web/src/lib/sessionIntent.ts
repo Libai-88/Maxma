@@ -40,14 +40,6 @@ export async function planNewSession(deps: NewSessionDeps): Promise<NewSessionOu
   return 'created'
 }
 
-/** 当前这一块是不是一块干净的空白（空会话且没在生成）。 */
-export function isCurrentSessionEmpty(): boolean {
-  const { sessionId, sessions } = useSessionStore.getState()
-  const current = sessions.find((session) => session.session_id === sessionId)
-  const streaming = Boolean(sessionId && useChatStore.getState().channels.get(sessionId)?.isStreaming)
-  return isEmptySession(current, streaming)
-}
-
 /**
  * 四个入口都调这一个：该复用就复用（附一句解释 + 光标回输入框），否则真的新建。
  * 返回 'reused' / 'created'，调用方据此决定要不要补一次导航。

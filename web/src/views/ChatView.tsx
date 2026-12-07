@@ -28,7 +28,6 @@ import { api } from '@/api'
 import { safeGetItem, safeSetItem } from '@/lib/storage'
 import { showToast } from '@/lib/toast'
 import type { ParsedRef } from '@/utils/references'
-import type { ThinkPathId } from '@/utils/thinkPath'
 import { Settings2, PanelRight, AlertTriangle, RotateCcw, GitBranch, Lock } from 'lucide-react'
 
 const SELECTED_PROVIDER_KEY = 'maxma_selected_provider'
@@ -140,10 +139,10 @@ export default function ChatView() {
     safeSetItem(SELECTED_MODEL_KEY, modelName)
   }
 
-  const onSend = (text: string, refs: ParsedRef[], providerId?: string, modelName?: string, thinkPathId?: ThinkPathId, clientMsgId?: string): boolean => {
+  const onSend = (text: string, refs: ParsedRef[], providerId?: string, modelName?: string, clientMsgId?: string): boolean => {
     // 选区引用作为 refs 的一部分发出（与旧 ChatView 一致）；发送成功才清空。
     const quoteRefs = quotes.map((q) => ({ type: 'selection', label: q.label, preview: q.preview }) as ParsedRef)
-    const sent = send(text, [...refs, ...quoteRefs], providerId, modelName, thinkPathId, clientMsgId)
+    const sent = send(text, [...refs, ...quoteRefs], providerId, modelName, clientMsgId)
     if (sent) setQuotes([])
     return sent
   }

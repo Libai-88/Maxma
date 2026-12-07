@@ -101,12 +101,6 @@ export interface RegistryListResponse {
   page_size: number
 }
 
-export interface RegistryServerDetail extends RegistryServer {
-  readme: string
-  config: Record<string, unknown>
-  connection: Record<string, unknown>
-}
-
 export interface RegistryInstallResponse {
   status: string
   server: Record<string, unknown>
@@ -138,13 +132,6 @@ export interface OAuthAuthorizeResponse {
   auth_url: string
   state: string
   server_name: string
-}
-
-export interface OAuthCallbackResponse {
-  status: string
-  server_name: string
-  token_type: string
-  expires_in: number
 }
 
 export interface OAuthStatusResponse {

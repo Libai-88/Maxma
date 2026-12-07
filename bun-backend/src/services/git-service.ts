@@ -217,14 +217,6 @@ export async function gitDiff(root: WorkspaceRoot, relative: string, staged: boo
   };
 }
 
-/** 确保仓库根仍在用户授权的工作区根内（防止 git -C 被目录联接带出边界）。 */
-export function assertRepoWithinRoot(root: WorkspaceRoot, repoRoot: string): void {
-  const inside = path.relative(root.realpath, repoRoot);
-  if (inside.startsWith("..") || path.isAbsolute(inside)) {
-    throw new GitError("PATH_INVALID", 403, "Git 仓库不在工作区内");
-  }
-}
-
 export interface GitCommitResult {
   commit: string | null;
   branch: string | null;

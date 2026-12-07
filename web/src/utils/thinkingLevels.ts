@@ -17,8 +17,6 @@ export const THINKING_LEVELS = [
   { value: 'max', label: '最高' },
 ] as const
 
-export type ThinkingLevelValue = (typeof THINKING_LEVELS)[number]['value']
-
 /** 档位值 → 中文短标签。未知档位回落到原值（不伪装成已知档位）。 */
 export function thinkingLevelLabel(value: string): string {
   return THINKING_LEVELS.find((l) => l.value === value)?.label ?? value

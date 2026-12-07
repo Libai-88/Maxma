@@ -2,7 +2,21 @@
 
 > **本文件是项目唯一索引**。代码导航，不是历史记录；与代码/测试冲突时以代码为准并回来改本文。
 > **维护约定**：改动触及目录结构、入口、契约、命令、版本或文档清单时，须在同一次改动里同步更新本文。
-> 更新时间：2026-12-07（`version.py` = v2.7.0，已发布 Release）；前端新增可选「液态玻璃」材质层（`data-material="liquid"`，只作用于浮层，默认 paper 零影响）；十套主题各配撞色（`--clash`，小面积使用，与 `--status-interrupted` 同源）；Workbench 2.0 P0–P3 已接入文件/编辑器/变更/命令/浏览器/任务，画布已从产物卡片钉板纠偏为 Konva 设计画板并由 Agent 工具接管，浏览器 P1 已补齐多页签、下载落盘与网络 allowlist。表情情绪词映射已收敛到 `bun-shared/sticker-moods.ts` 单一来源，便携包构建流程与「内置表情保持本地」的决策记录见「打包」节。
+> 更新时间：2026-12-08（`version.py` = v2.7.0，已发布 Release）；前端新增可选「液态玻璃」材质层（`data-material="liquid"`，只作用于浮层，默认 paper 零影响）；十套主题各配撞色（`--clash`，小面积使用，与 `--status-interrupted` 同源）；Workbench 2.0 P0–P3 已接入文件/编辑器/变更/命令/浏览器/任务，画布已从产物卡片钉板纠偏为 Konva 设计画板并由 Agent 工具接管，浏览器 P1 已补齐多页签、下载落盘与网络 allowlist。表情情绪词映射已收敛到 `bun-shared/sticker-moods.ts` 单一来源，便携包构建流程与「内置表情保持本地」的决策记录见「打包」节。
+
+## 死代码口径
+
+「导出但全仓零引用」即死代码，直接删；不留 `@deprecated` 别名、不留空文件、不留
+「将来可能要用」的占位。判断依据是**全仓**（含 tests/scripts/desktop），不是单目录。
+
+两个易漏的引用形态，扫描时必须算作「活」：
+
+| 形态 | 例子 |
+| --- | --- |
+| 展开 | `[...SUBAGENT_TOOL_NAMES]` |
+| 内联类型导入 | `import('./model-fallback').ModelFallbackEvent`（联合类型的一支） |
+
+删导出后要顺手清掉它独占的 import / 常量（`prefer-const` 也会因此报错）。
 
 ## 入口
 

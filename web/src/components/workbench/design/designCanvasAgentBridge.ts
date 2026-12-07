@@ -21,8 +21,6 @@ import { createDesignAssetFromDataUrl } from './useDesignImages'
 const CONTROLLER_WAIT_MS = 6_000
 const POLL_INTERVAL_MS = 50
 
-export type CanvasAgentAction = 'read' | 'apply' | 'export'
-
 export interface CanvasAgentController {
   getProject: () => DesignProject | null
   getSelectedId: () => string | null

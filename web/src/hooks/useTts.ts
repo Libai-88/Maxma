@@ -49,20 +49,8 @@ export async function loadTtsConfig(): Promise<TtsConfig> {
   return configPromise
 }
 
-/** 使缓存失效（设置页保存后调用，避免 60s 内读到旧配置） */
-export function invalidateTtsConfigCache(): void {
-  cachedConfig = null
-  cachedAt = 0
-}
-
 export function isSpeechSupported(): boolean {
   return typeof window !== 'undefined' && 'speechSynthesis' in window
-}
-
-/** 列出系统可用语音（含 voiceschanged 补载） */
-export function listSystemVoices(): SpeechSynthesisVoice[] {
-  if (!isSpeechSupported()) return []
-  return window.speechSynthesis.getVoices()
 }
 
 /** 等待系统语音列表就绪（WebView2/Chrome 首次异步加载）。

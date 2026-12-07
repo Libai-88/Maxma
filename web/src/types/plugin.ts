@@ -63,9 +63,6 @@ export interface InstallPluginResponse {
   message?: string
 }
 
-/** 插件列表响应 */
-export type ListPluginsResponse = Plugin[]
-
 /** 插件搜索过滤器 */
 export interface PluginFilter {
   query?: string

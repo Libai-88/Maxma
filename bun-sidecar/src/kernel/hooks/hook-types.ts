@@ -14,7 +14,6 @@ export const HOOK_EVENTS = ["PreToolUse", "PostToolUse", "SessionStart", "Sessio
 export type HookEventName = typeof HOOK_EVENTS[number];
 
 export const HOOK_HANDLER_TYPES = ["command", "http", "prompt"] as const;
-export type HookHandlerType = typeof HOOK_HANDLER_TYPES[number];
 
 export interface HookCommandHandler {
   type: "command";

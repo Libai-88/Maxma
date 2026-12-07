@@ -87,34 +87,8 @@ export function saveStickerSettings(patch: Partial<StickerSettings>) {
   })
 }
 
-export function updateStickerMeme(body: {
-  packId: string
-  path: string
-  tag?: string
-  caption?: string
-  keywords?: string
-}) {
-  return request<{ ok: boolean; meme?: unknown }>('/stickers/memes/update', {
-    method: 'POST',
-    body: JSON.stringify(body),
-  })
-}
-
-export function deleteStickerMeme(packId: string, path: string) {
-  return request<{ ok: boolean }>(`/stickers/memes?packId=${encodeURIComponent(packId)}&path=${encodeURIComponent(path)}`, {
-    method: 'DELETE',
-  })
-}
-
 export function scanStickerPack(packId: string) {
   return request<{ ok: boolean; pack?: StickerPack }>(`/stickers/packs/${encodeURIComponent(packId)}/scan`, {
     method: 'POST',
-  })
-}
-
-export function activateStickerPack(packId: string) {
-  return request<{ ok: boolean; settings?: StickerSettings }>(`/stickers/packs/${encodeURIComponent(packId)}/activate`, {
-    method: 'POST',
-    body: JSON.stringify({ packId }),
   })
 }

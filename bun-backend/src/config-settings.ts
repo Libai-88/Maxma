@@ -4,7 +4,7 @@
  *
  * pydantic BaseSettings 语义：字段默认值 + .env 文件 + 环境变量覆盖。
  * Bun 后端仅需迁移 health/capabilities/CORS 实际消费的字段：
- *   maxma_api_port(8000) / maxma_web_port(5173) / think_path_enabled(False)
+ *   maxma_api_port(8000) / maxma_web_port(5173)
  *   / provider_diagnostics_enabled(False)
  *
  * ⚠️ 每次调用重读（.env 可能变更；对齐 Python reload_settings 语义）。
@@ -73,7 +73,6 @@ function readInt(key: string, fileValues: Record<string, string>, dflt: number):
 export interface AppSettings {
   maxma_api_port: number;
   maxma_web_port: number;
-  think_path_enabled: boolean;
   provider_diagnostics_enabled: boolean;
 }
 
@@ -84,7 +83,6 @@ export function getAppSettings(): AppSettings {
     // env 名 = 字段名大写（pydantic-settings 默认大小写不敏感匹配）
     maxma_api_port: readInt("MAXMA_API_PORT", fileValues, 8000),
     maxma_web_port: readInt("MAXMA_WEB_PORT", fileValues, 5173),
-    think_path_enabled: readBool("THINK_PATH_ENABLED", fileValues, false),
     provider_diagnostics_enabled: readBool("PROVIDER_DIAGNOSTICS_ENABLED", fileValues, false),
   };
 }

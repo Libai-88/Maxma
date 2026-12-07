@@ -353,12 +353,6 @@ export async function syncMagpieModels(): Promise<MagpieSyncResult> {
   });
 }
 
-/** 当前 providers.yaml 里 magpie 渠道的模型列表（同步失败时前端仍能显示）。 */
-export function loadMagpieModels(): string[] {
-  const target = findProvider(loadProviders(), MAGPIE_PROVIDER_ID);
-  return target && Array.isArray(target.models) ? target.models.map(String) : [];
-}
-
 /**
  * 从 providers.yaml 的 magpie 条目里取出某模型的覆盖元数据。
  *

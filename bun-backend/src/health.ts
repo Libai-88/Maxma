@@ -148,7 +148,6 @@ export async function getHealthReport(deps: HealthDeps): Promise<Record<string, 
     mcp_tools: mcpTools,
     // ltm: Python 恒 None → exclude_none 省略
     provider_diagnostics_enabled: settings.provider_diagnostics_enabled,
-    think_path_enabled: settings.think_path_enabled,
     timestamp: Date.now() / 1000,
   };
 }

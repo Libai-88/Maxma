@@ -1,6 +1,4 @@
-/** 设计画布的数据模型。 */
 
-export type CanvasElementType = 'text' | 'image' | 'rect' | 'ellipse' | 'line'
 export type CanvasTool = 'select' | 'pan' | 'text' | 'image' | 'rect' | 'ellipse' | 'line'
 export type CanvasFontFamily = 'sans' | 'serif' | 'mono'
 export type CanvasFontWeight = 400 | 500 | 600 | 700

@@ -30,22 +30,6 @@ export function isNotificationSupported(): boolean {
   return typeof window !== 'undefined' && 'Notification' in window
 }
 
-export function getNotificationPermission(): NotificationPermission | 'unsupported' {
-  if (!isNotificationSupported()) return 'unsupported'
-  return Notification.permission
-}
-
-/** 请求通知权限（必须由用户手势调用）。返回授予与否。 */
-export async function requestNotifyPermission(): Promise<boolean> {
-  if (!isNotificationSupported()) return false
-  try {
-    const permission = await Notification.requestPermission()
-    return permission === 'granted'
-  } catch {
-    return false
-  }
-}
-
 /**
  * 弹出系统通知。仅在 开关开启 + 权限授予 + 窗口后台 时真正弹出；
  * 否则静默返回 false（不打扰、不报错）。

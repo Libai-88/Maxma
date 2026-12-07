@@ -74,12 +74,3 @@ export interface ProviderHealthCheckResponse {
 export interface DiscoverModelsResponse {
   models: string[]
 }
-
-/** Provider preset entry used by ProvidersView.tsx form dropdown. */
-export interface ProviderPreset {
-  id: string
-  label: string
-  base_url: string
-  /** 标记为推荐（用于新手引导）：DeepSeek/OpenAI/Qwen/Ollama 等 */
-  recommended?: boolean
-}

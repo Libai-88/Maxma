@@ -40,10 +40,6 @@ export function settingsPath(): string {
   return path.join(stickersDataRoot(), "settings.json");
 }
 
-export function cacheDir(): string {
-  return path.join(stickersDataRoot(), "cache");
-}
-
 export function tmpDir(): string {
   return path.join(stickersDataRoot(), "tmp");
 }
