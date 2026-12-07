@@ -220,7 +220,7 @@ export function ExtensionsPanel() {
         </div>
       )}
 
-      <div className="mb-4 flex flex-wrap items-baseline gap-3 border-b border-[var(--nd-rule-strong)] pb-2">
+      <div className="mb-2 flex flex-wrap items-baseline gap-3 border-b border-[var(--nd-rule-strong)] pb-2">
         <SectionTitle>扩展 ({extensions.length})</SectionTitle>
         <span className="font-mono text-micro text-muted-foreground">
           用户扩展 {userCount} · 可禁用 {extensions.filter((e) => e.disablable).length}
@@ -229,6 +229,19 @@ export function ExtensionsPanel() {
           <RefreshCw className={cn('mr-1 size-3.5', busyId === '__refresh__' && 'animate-spin')} />
           {busyId === '__refresh__' ? '探测中…' : '重新探测'}
         </Button>
+      </div>
+
+      {/*
+        扩展目录**始终显示**，不只在空状态。用户装了第三方扩展、或想再装一个时，
+        同样需要知道「放哪儿」——而这条路径在便携包里是 data\pi\extensions，
+        与 pi CLI 的 ~/.pi/agent/extensions 不同（Maxma 把 agentDir 重定向进包内，
+        会话/凭据/扩展都随包走）。只写在空状态里，等于「有扩展的人永远看不到」。
+      */}
+      <div className="mb-4">
+        <div className="font-mono text-micro text-muted-foreground">用户扩展目录（把扩展文件夹放进来）</div>
+        <code className="mt-1 block break-all font-mono text-micro text-foreground">
+          {data?.extensions_dir ?? '~/.pi/agent/extensions'}
+        </code>
       </div>
 
       {/* 新建扩展：让"从零写一个"变成"点一下就有能跑的骨架" */}
@@ -268,11 +281,8 @@ export function ExtensionsPanel() {
           <span className="nd-eyebrow">extensions / 00</span>
           <div className="nd-title-sm mt-1">未发现任何扩展</div>
           <p className="mt-1.5 max-w-[64ch] text-meta text-muted-foreground">
-            用上面的「新建扩展」生成一个能跑的骨架；也可以把已有扩展放进下面的目录，pi 会在下次会话创建时加载：
+            用上面的「新建扩展」生成一个能跑的骨架；也可以把已有扩展放进上面的用户扩展目录，pi 会在下次会话创建时加载。
           </p>
-          <code className="mt-2 block break-all font-mono text-micro text-foreground">
-            {data?.extensions_dir ?? '~/.pi/agent/extensions'}
-          </code>
         </div>
       ) : (
         <div className="flex flex-col border-t border-[var(--nd-rule)]">
