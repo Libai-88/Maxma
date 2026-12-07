@@ -27,6 +27,8 @@ interface MarketEntry {
   homepage?: string
   size?: number
   tags?: string[]
+  /** 该扩展声明的依赖包名（发布时由签名工具写入索引）。 */
+  dependencies?: string[]
   installed: boolean
   /** 目录在但没有安装记录（用户手放的）——我们不知道版本，不能说它旧。 */
   unmanaged?: boolean
@@ -81,7 +83,10 @@ export function ExtensionMarket({ onInstalled }: { onInstalled: () => void }) {
       message:
         `确认安装扩展「${entry.name}」${entry.version ? ` v${entry.version}` : ''}？\n\n` +
         '扩展以与本 Maxma 相同的系统权限运行，能执行命令、读取会话内容、修改发给模型的提示词。' +
-        '市场只保证这个包是官方审核并签名过的版本——它仍然是有权限的代码。',
+        '市场只保证这个包是官方审核并签名过的版本——它仍然是有权限的代码。' +
+        ((entry.dependencies?.length ?? 0) > 0
+          ? `\n\n它声明了 ${entry.dependencies!.length} 个依赖（${entry.dependencies!.join('、')}），这些包随扩展一起分发，安装后立即校验是否齐全。`
+          : ''),
     })
     if (!ok) return
     setBusyId(entry.id)
@@ -258,6 +263,11 @@ export function ExtensionMarket({ onInstalled }: { onInstalled: () => void }) {
                 <div className="mt-1 flex flex-wrap items-center gap-2 font-mono text-micro text-muted-foreground">
                   <span>{entry.id}</span>
                   {entry.author && <span>· {entry.author}</span>}
+                  {(entry.dependencies?.length ?? 0) > 0 && (
+                    <span title={entry.dependencies!.join("、")}>
+                      · 依赖 {entry.dependencies!.length} 个（随包分发）
+                    </span>
+                  )}
                   {(entry.tags ?? []).map((tag) => (
                     <span key={tag} className="nd-badge-clash">{tag}</span>
                   ))}

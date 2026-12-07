@@ -31,6 +31,9 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { defaultAgentDir, extensionsDirFor } from "../../../bun-sidecar/src/kernel/extensions";
+import { describeDepProblems, findUnresolvedImports, verifyDeclaredDeps } from "../services/extension-deps";
+import { probeExtensionsSnapshot } from "../../../bun-sidecar/src/kernel/pi-session";
+import { maxmaProjectRoot } from "../../../bun-sidecar/src/kernel/project-paths";
 import {
   compareVersions,
   forgetInstall,
@@ -229,6 +232,50 @@ async function downloadAndVerify(
   }
 }
 
+/**
+ * 安装/更新后的依赖校验：先静态核对声明，再真跑一次加载。
+ *
+ * 静态查得出「声明的包不在目录里」；动态 `require` 只有真加载才发现。
+ * 所以两条都跑——静态那条能给出精确的缺失包名，动态那条是最终裁判。
+ *
+ * @returns 问题列表；空数组表示能正常加载。
+ */
+async function verifyInstalledExtension(id: string, target: string): Promise<string[]> {
+  const problems: string[] = [];
+
+  // 1) 声明的 dependencies 是否真的带在包里。
+  problems.push(...describeDepProblems(verifyDeclaredDeps(target)));
+
+  // 2) **静态扫描 import**：这是唯一能在安装时发现「依赖没带」的手段。
+  //
+  //    实测 jiti 对未使用的缺失 import 完全不报错：
+  //      import { missing } from "not-bundled-lib";   // 加载成功
+  //    只有真正读到 missing 才抛 Cannot find package。而扩展常常在命令
+  //    处理函数里才用到依赖——「装的时候没问题、模型真调用时才炸」。
+  const unresolved = findUnresolvedImports(target);
+  if (unresolved.length > 0) {
+    problems.push(
+      `代码 import 了但未随包的依赖：${unresolved.join("、")}（作者需要把这些包放进扩展的 node_modules）`,
+    );
+  }
+
+  // 3) 真加载一次：能捕获语法错误、顶层副作用抛错等静态扫描看不出的问题。
+  //    注意它**不能**替代第 2 步——见上面的实测。
+  try {
+    const snapshot = await probeExtensionsSnapshot({
+      cwd: maxmaProjectRoot(),
+      agentDir: defaultAgentDir(),
+      disabledExtensions: [],
+    });
+    const mine = snapshot.errors.filter((entry) => entry.path.includes(target) || entry.path.includes(id));
+    for (const entry of mine) problems.push(`加载失败：${entry.error}`);
+  } catch (err) {
+    problems.push(`无法验证加载：${(err as Error).message}`);
+  }
+
+  return problems;
+}
+
 export function createExtensionMarketRoutes(): Hono {
   const app = new Hono();
 
@@ -291,6 +338,14 @@ export function createExtensionMarketRoutes(): Hono {
     const result = await downloadAndVerify(entry, target);
     if (!result.ok) return c.json({ detail: result.detail }, result.status);
 
+    // 装完立刻验证依赖与可加载性。失败就回滚——留一个装不上的扩展比装失败更糟：
+    // 用户会以为成功了，然后在扩展页看到一个他无法理解的错误。
+    const problems = await verifyInstalledExtension(id, target);
+    if (problems.length > 0) {
+      fs.rmSync(target, { recursive: true, force: true });
+      return c.json({ detail: `扩展无法加载，已回滚：${problems.join("；")}` }, 422);
+    }
+
     // 记录版本与摘要：没有它就无法判断「有没有新版本」。
     recordInstall(id, entry.version, entry.sha256);
     return c.json({ status: "installed", id, version: entry.version, path: target });
@@ -334,6 +389,13 @@ export function createExtensionMarketRoutes(): Hono {
     if (!result.ok) {
       fs.rmSync(staging, { recursive: true, force: true });
       return c.json({ detail: result.detail }, result.status);
+    }
+
+    // 先在临时目录验证：能加载才替换。更新失败必须保住旧版本。
+    const problems = await verifyInstalledExtension(id, staging);
+    if (problems.length > 0) {
+      fs.rmSync(staging, { recursive: true, force: true });
+      return c.json({ detail: `新版本无法加载，已保留旧版本：${problems.join("；")}` }, 422);
     }
 
     try {

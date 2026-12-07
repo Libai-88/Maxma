@@ -103,6 +103,8 @@ function walk(root, prefix = "") {
 }
 
 const extensions = [];
+/** 有扩展被跳过时置 true：退出码非零，CI 才不会把「索引不完整」当成功。 */
+let rejected = false;
 for (const entry of fs.readdirSync(sourceDir, { withFileTypes: true })) {
   if (!entry.isDirectory()) continue;
   const id = entry.name;
@@ -132,6 +134,22 @@ for (const entry of fs.readdirSync(sourceDir, { withFileTypes: true })) {
     }
   }
 
+  // 依赖完整性：声明的 dependencies 必须在 <ext>/node_modules 里。
+  //
+  // 为什么在打包时查而不是安装时查：作者自己发现问题，比用户装完看到
+  // 「无法加载」好得多。Maxma 不去拉依赖树——那棵树不在签名范围内，
+  // 等于绕过整个市场机制。
+  const deps = pkgFile ? (JSON.parse(fs.readFileSync(pkgFile[1], "utf8")).dependencies ?? {}) : {};
+  const depNames = Object.keys(deps);
+  const missingDeps = depNames.filter((name) => !fs.existsSync(path.join(dir, "node_modules", ...name.split("/"))));
+  if (missingDeps.length > 0) {
+    console.error(`\n[拒绝打包] ${id} 声明了但未随包的依赖：${missingDeps.join("、")}`);
+    console.error(`  请在 ${dir}/node_modules 下补齐，或从 dependencies 里删掉。`);
+    console.error(`  扩展的依赖必须随包分发：运行时去拉依赖树会绕过签名校验。\n`);
+    rejected = true;
+    continue;
+  }
+
   const archiveEntries = {};
   for (const [rel, abs] of files) archiveEntries[rel] = new Uint8Array(fs.readFileSync(abs));
   const archive = zipSync(archiveEntries, { level: 9 });
@@ -151,6 +169,7 @@ for (const entry of fs.readdirSync(sourceDir, { withFileTypes: true })) {
     url: `${packageBaseUrl()}/${fileName}`,
     sha256,
     size: archive.length,
+    ...(depNames.length > 0 ? { dependencies: depNames } : {}),
   });
   console.log(`打包 ${id} v${version} -> ${fileName} (${archive.length} 字节)`);
 }
@@ -171,7 +190,13 @@ const privateKey = await crypto.subtle.importKey(
 const signature = new Uint8Array(await crypto.subtle.sign({ name: "Ed25519" }, privateKey, new Uint8Array(payload)));
 fs.writeFileSync(path.join(outDir, "index.sig"), Buffer.from(signature).toString("base64") + "\n");
 
+if (rejected) {
+  console.error("\n有扩展因依赖不全被跳过，索引已生成但**不完整**——修好后重跑。");
+}
 console.log(`\n索引已签名：${extensions.length} 个扩展`);
 console.log(`  ${path.join(outDir, "index.json")}`);
 console.log(`  ${path.join(outDir, "index.sig")}`);
 console.log(`\n发布：把 index.json / index.sig / *.zip 作为 GitHub Release 'extensions' 的资产上传。`);
+
+// 显式退出：被跳过说明索引不完整，构建应当失败。
+if (rejected) process.exit(1);
