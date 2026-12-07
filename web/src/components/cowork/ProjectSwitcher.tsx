@@ -67,7 +67,7 @@ export function ProjectSwitcher({ projects, tasks, projectId, onSelectProject, o
                 onClick={() => choose(() => onSelectProject(project.id))}
                 className="nd-row flex w-full items-center gap-2.5 px-3 py-2.5"
               >
-                <FolderKanban className={cn('size-3.5 shrink-0', projectId === project.id ? 'text-brand' : 'text-muted-foreground')} aria-hidden />
+                <FolderKanban className={cn('size-3.5 shrink-0', projectId === project.id ? 'text-[var(--clash,var(--brand))]' : 'text-muted-foreground')} aria-hidden />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-left text-ui">{project.title}</span>
                   <span className="mt-0.5 block text-left font-mono text-micro text-muted-foreground">{count} 个任务</span>

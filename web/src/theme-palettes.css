@@ -88,6 +88,14 @@
   --sidebar-accent-foreground: #100F0F;
   --sidebar-border: oklch(0.8463 0.0137 102.1 / 55%);
   --sidebar-ring: #24837B;
+
+  /* 撞色：与主色相隔约 150°–170°，chroma 0.112（守卫上限 0.12），
+     对比 7.73（WCAG AA 需 4.5）。#81375F。
+     只在徽章/状态点/图表第二系列这类小面积用，不做大面积主色。 */
+  --clash: oklch(0.45 0.112 349);
+  --clash-foreground: #FFFFFF;
+  --clash-muted: oklch(0.45 0.112 349 / 12%);
+  --clash-rule: oklch(0.45 0.112 349 / 45%);
 }
 
 /* 暖纸 · 深色 — Flexoki */
@@ -168,6 +176,14 @@
   --sidebar-accent-foreground: #CECDC3;
   --sidebar-border: oklch(0.3651 0.0044 67.7 / 45%);
   --sidebar-ring: #3AA99F;
+
+  /* 撞色：与主色相隔约 150°–170°，chroma 0.112（守卫上限 0.12），
+     对比 9.06（WCAG AA 需 4.5）。#ED99C3。
+     只在徽章/状态点/图表第二系列这类小面积用，不做大面积主色。 */
+  --clash: oklch(0.78 0.112 349);
+  --clash-foreground: #1B2028;
+  --clash-muted: oklch(0.78 0.112 349 / 12%);
+  --clash-rule: oklch(0.78 0.112 349 / 45%);
 }
 
 /* 苔原 · 浅色 — Everforest */
@@ -248,6 +264,14 @@
   --sidebar-accent-foreground: #47535B;
   --sidebar-border: oklch(0.9101 0.0296 98.5 / 55%);
   --sidebar-ring: #909D5D;
+
+  /* 撞色：与主色相隔约 150°–170°，chroma 0.112（守卫上限 0.12），
+     对比 7.37（WCAG AA 需 4.5）。#843655。
+     只在徽章/状态点/图表第二系列这类小面积用，不做大面积主色。 */
+  --clash: oklch(0.45 0.112 358);
+  --clash-foreground: #FFFFFF;
+  --clash-muted: oklch(0.45 0.112 358 / 12%);
+  --clash-rule: oklch(0.45 0.112 358 / 45%);
 }
 
 /* 苔原 · 深色 — Everforest */
@@ -328,6 +352,14 @@
   --sidebar-accent-foreground: #D3C6AA;
   --sidebar-border: oklch(0.4312 0.0172 231.6 / 45%);
   --sidebar-ring: #A7C080;
+
+  /* 撞色：与主色相隔约 150°–170°，chroma 0.112（守卫上限 0.12），
+     对比 5.94（WCAG AA 需 4.5）。#F499AD。
+     只在徽章/状态点/图表第二系列这类小面积用，不做大面积主色。 */
+  --clash: oklch(0.78 0.112 6);
+  --clash-foreground: #1B2028;
+  --clash-muted: oklch(0.78 0.112 6 / 12%);
+  --clash-rule: oklch(0.78 0.112 6 / 45%);
 }
 
 /* 蜜桃 · 浅色 — Primrose Peach */
@@ -408,6 +440,14 @@
   --sidebar-accent-foreground: #46302C;
   --sidebar-border: oklch(0.9212 0.0204 58.1 / 55%);
   --sidebar-ring: #AA5365;
+
+  /* 撞色：与主色相隔约 150°–170°，chroma 0.112（守卫上限 0.12），
+     对比 6.81（WCAG AA 需 4.5）。#00684C。
+     只在徽章/状态点/图表第二系列这类小面积用，不做大面积主色。 */
+  --clash: oklch(0.45 0.112 171);
+  --clash-foreground: #FFFFFF;
+  --clash-muted: oklch(0.45 0.112 171 / 12%);
+  --clash-rule: oklch(0.45 0.112 171 / 45%);
 }
 
 /* 蜜桃 · 深色 — Primrose Peach */
@@ -488,6 +528,14 @@
   --sidebar-accent-foreground: #F0E6DC;
   --sidebar-border: oklch(0.3689 0.0267 161.7 / 45%);
   --sidebar-ring: #EAB8C0;
+
+  /* 撞色：与主色相隔约 150°–170°，chroma 0.112（守卫上限 0.12），
+     对比 7.26（WCAG AA 需 4.5）。#64CFAC。
+     只在徽章/状态点/图表第二系列这类小面积用，不做大面积主色。 */
+  --clash: oklch(0.78 0.112 170);
+  --clash-foreground: #1B2028;
+  --clash-muted: oklch(0.78 0.112 170 / 12%);
+  --clash-rule: oklch(0.78 0.112 170 / 45%);
 }
 
 /* 樱花 · 浅色 — Light Pink */
@@ -568,6 +616,14 @@
   --sidebar-accent-foreground: #54494B;
   --sidebar-border: oklch(0.8729 0.0241 354.4 / 55%);
   --sidebar-ring: #96435F;
+
+  /* 撞色：与主色相隔约 150°–170°，chroma 0.112（守卫上限 0.12），
+     对比 6.29（WCAG AA 需 4.5）。#006843。
+     只在徽章/状态点/图表第二系列这类小面积用，不做大面积主色。 */
+  --clash: oklch(0.45 0.112 163);
+  --clash-foreground: #FFFFFF;
+  --clash-muted: oklch(0.45 0.112 163 / 12%);
+  --clash-rule: oklch(0.45 0.112 163 / 45%);
 }
 
 /* 樱花 · 深色 — Light Pink */
@@ -648,6 +704,14 @@
   --sidebar-accent-foreground: #F5F5F5;
   --sidebar-border: oklch(0.3904 0.0000 89.9 / 45%);
   --sidebar-ring: #C987A5;
+
+  /* 撞色：与主色相隔约 150°–170°，chroma 0.112（守卫上限 0.12），
+     对比 8.69（WCAG AA 需 4.5）。#7DCC95。
+     只在徽章/状态点/图表第二系列这类小面积用，不做大面积主色。 */
+  --clash: oklch(0.78 0.112 153);
+  --clash-foreground: #1B2028;
+  --clash-muted: oklch(0.78 0.112 153 / 12%);
+  --clash-rule: oklch(0.78 0.112 153 / 45%);
 }
 
 /* 墨浪 · 浅色 — Kanagawa */
@@ -728,6 +792,14 @@
   --sidebar-accent-foreground: #3F4650;
   --sidebar-border: oklch(0.6282 0.0133 101.6 / 55%);
   --sidebar-ring: #4D699B;
+
+  /* 撞色：与主色相隔约 150°–170°，chroma 0.112（守卫上限 0.12），
+     对比 6.41（WCAG AA 需 4.5）。#7F4400。
+     只在徽章/状态点/图表第二系列这类小面积用，不做大面积主色。 */
+  --clash: oklch(0.45 0.112 64);
+  --clash-foreground: #FFFFFF;
+  --clash-muted: oklch(0.45 0.112 64 / 12%);
+  --clash-rule: oklch(0.45 0.112 64 / 45%);
   /* ---- 撞色（clash）----------------------------------------------------
    * Kanagawa 的主题描述本来就写着「墨蓝、浪白与**橘**」，但橘色一直只以
    * 状态色（--status-interrupted）的形式存在，没被当成设计语言用。
@@ -739,10 +811,6 @@
    * - chroma 0.115 在守卫上限 0.12 内（官方 lotusOrange #CC6D00 是 0.152，超标）。
    * - 浅态 L=0.50 让对比度到 5.18（WCAG AA 需 4.5）；再高就掉到 4 以下。
    */
-  --clash: oklch(0.50 0.112 58);
-  --clash-foreground: #FFFFFF;
-  --clash-muted: oklch(0.50 0.112 58 / 12%);
-  --clash-rule: oklch(0.50 0.112 58 / 45%);
 }
 
 /* 墨浪 · 深色 — Kanagawa */
@@ -823,13 +891,17 @@
   --sidebar-accent-foreground: #DCD7BA;
   --sidebar-border: oklch(0.4283 0.0281 258.4 / 45%);
   --sidebar-ring: #7E9CD8;
+
+  /* 撞色：与主色相隔约 150°–170°，chroma 0.112（守卫上限 0.12），
+     对比 7.97（WCAG AA 需 4.5）。#E8A867。
+     只在徽章/状态点/图表第二系列这类小面积用，不做大面积主色。 */
+  --clash: oklch(0.78 0.112 66);
+  --clash-foreground: #1B2028;
+  --clash-muted: oklch(0.78 0.112 66 / 12%);
+  --clash-rule: oklch(0.78 0.112 66 / 45%);
   /* 撞色：与浅态同 hue / chroma，只把 L 提到 0.75。
    * 深底上需要更高亮度才看得清——L=0.75 时对 #1B2028 对比度 7.15，
    * 而浅态那个 L=0.50 在深底上只有 1.9，完全不可读。 */
-  --clash: oklch(0.75 0.112 58);
-  --clash-foreground: #1B2028;
-  --clash-muted: oklch(0.75 0.112 58 / 14%);
-  --clash-rule: oklch(0.75 0.112 58 / 50%);
 }
 
 /* 减少透明度的系统偏好：base 的 :root/.dark 兜底会被上面的主题块按源码顺序覆盖，

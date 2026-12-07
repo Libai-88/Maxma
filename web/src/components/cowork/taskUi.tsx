@@ -51,7 +51,7 @@ export function statusColor(status: string): string {
   if (status === 'completed' || status === 'review') return 'text-success'
   if (status === 'running' || status === 'planning') return 'text-primary'
   if (status === 'failed') return 'text-destructive'
-  if (status === 'awaiting_plan' || status === 'awaiting_approval') return 'text-status-interrupted'
+  if (status === 'awaiting_plan' || status === 'awaiting_approval') return 'nd-clash'
   return 'text-muted-foreground'
 }
 
@@ -64,7 +64,7 @@ function statusDotColor(status: string): string {
   if (status === 'completed' || status === 'review') return 'bg-success'
   if (status === 'running' || status === 'planning') return 'bg-primary'
   if (status === 'failed') return 'bg-destructive'
-  if (status === 'awaiting_plan' || status === 'awaiting_approval') return 'bg-status-interrupted'
+  if (status === 'awaiting_plan' || status === 'awaiting_approval') return 'bg-[var(--clash,var(--primary))]'
   return 'bg-muted-foreground'
 }
 

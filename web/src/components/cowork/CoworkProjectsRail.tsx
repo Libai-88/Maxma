@@ -51,7 +51,7 @@ export function CoworkProjectsRail({ projects, tasks, projectId, onSelectProject
                   onClick={() => onSelectProject(project.id)}
                   className="nd-row flex w-full items-start gap-2.5 px-4 py-3"
                 >
-                  <FolderKanban className={cn('mt-0.5 size-3.5 shrink-0', projectId === project.id ? 'text-brand' : 'text-muted-foreground')} aria-hidden />
+                  <FolderKanban className={cn('mt-0.5 size-3.5 shrink-0', projectId === project.id ? 'text-[var(--clash,var(--brand))]' : 'text-muted-foreground')} aria-hidden />
                   <span className="min-w-0 flex-1">
                     <span className={cn('block truncate text-ui', projectId === project.id ? 'font-medium text-foreground' : 'text-foreground/85')}>
                       {project.title}

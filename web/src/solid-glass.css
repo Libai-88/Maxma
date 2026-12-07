@@ -281,7 +281,8 @@
      charts lead with and the second is what it is set against, so the first is a mid-tone that
      still reads on a card and the widest step is between those two; the rest close up from there. */
   --chart-1: oklch(0.7 0 0);
-  --chart-2: oklch(0.54 0 0);
+  /* 图表第二系列用撞色：与主色形成对照，又不会抢主色。 */
+  --chart-2: var(--clash, var(--chart-1));
   --chart-3: oklch(0.44 0 0);
   --chart-4: oklch(0.35 0 0);
   --chart-5: oklch(0.27 0 0);
@@ -386,7 +387,8 @@
   --syn-name: oklch(0.78 0.11 205);
 
   --chart-1: oklch(0.94 0 0);
-  --chart-2: oklch(0.83 0 0);
+  /* 图表第二系列用撞色：与主色形成对照，又不会抢主色。 */
+  --chart-2: var(--clash, var(--chart-1));
   --chart-3: oklch(0.69 0 0);
   --chart-4: oklch(0.56 0 0);
   --chart-5: oklch(0.44 0 0);

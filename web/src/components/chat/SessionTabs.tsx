@@ -95,10 +95,10 @@ export function SessionTabs() {
               onClick={() => { if (!active) void switchSession(id) }}
             >
               {status?.isStreaming && <span className="size-1.5 shrink-0 rounded-full bg-primary" aria-label="后台输出中" />}
-              {!status?.isStreaming && status?.isAwaitingUser && <span className="size-1.5 shrink-0 rounded-full bg-destructive" aria-label="等待审批" />}
+              {!status?.isStreaming && status?.isAwaitingUser && <span className="size-1.5 shrink-0 rounded-full bg-[var(--clash,var(--primary))]" aria-label="等待审批" />}
               <span className="truncate">{titleOf(id)}</span>
               {(status?.unreadEvents ?? 0) > 0 && !active && (
-                <span className="shrink-0 font-mono text-micro text-primary">{status?.unreadEvents}</span>
+                <span className="shrink-0 font-mono text-micro nd-clash">{status?.unreadEvents}</span>
               )}
             </button>
             <button type="button" className="px-1 py-1 hover:text-foreground" aria-label={`关闭会话 ${titleOf(id)}`} onClick={() => void close(id)}>

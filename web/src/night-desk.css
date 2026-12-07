@@ -223,6 +223,59 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+/* ---- 撞色（clash）工具类 ------------------------------------------------
+ *
+ * 撞色只在**小面积**用：徽章、状态点、图表第二系列、计数标记、选中指示。
+ * 不做大面积主色——大面积撞色会与主色互相削弱，也让层级失焦（这是
+ * night-desk 文件头那条"玻璃遍铺没有层级"的同一个道理）。
+ *
+ * 未定义 --clash 的场合（理论上现在十套都有，但保底）会回落到主色，
+ * 所以这些类在任何主题下都不会失效。
+ */
+.nd-clash {
+  color: var(--clash, var(--primary));
+}
+
+.nd-clash-bg {
+  background-color: var(--clash, var(--primary));
+  color: var(--clash-foreground, var(--primary-foreground));
+}
+
+/* 撞色徽章：小圆角块，字号压到 micro，只在需要"被注意到"的计数上使用。 */
+.nd-badge-clash {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0 0.375rem;
+  border-radius: 3px;
+  background-color: var(--clash-muted, var(--brand-muted));
+  color: var(--clash, var(--primary));
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  line-height: 1.6;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 撞色状态点：列表行首的 1.5px 圆点。 */
+.nd-dot-clash {
+  display: inline-block;
+  width: 0.375rem;
+  height: 0.375rem;
+  border-radius: 9999px;
+  background-color: var(--clash, var(--primary));
+}
+
+/* 撞色竖线：给当前项做左侧标记，替代整块高亮底色。 */
+.nd-rule-clash {
+  border-left: 2px solid var(--clash-rule, var(--brand));
+}
+
+/* 撞色进度条填充。 */
+.nd-progress-clash {
+  background-color: var(--clash, var(--primary));
+}
+
+
 .nd-title {
   font-family: var(--font-heading);
   font-size: 2rem;

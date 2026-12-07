@@ -55,7 +55,7 @@ function NavRow({ to, label, icon: Icon, active, trailing }: {
       <span
         aria-hidden="true"
         className={cn(
-          'absolute inset-y-1.5 left-0 w-0.5 bg-brand',
+          'absolute inset-y-1.5 left-0 w-0.5 bg-[var(--clash,var(--brand))]',
           interactive,
           active ? 'opacity-100' : 'opacity-0 group-hover:opacity-30',
         )}

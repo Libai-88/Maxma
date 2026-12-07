@@ -93,8 +93,8 @@ function AskUserBlock({ interaction, onAction }: { interaction: AskUserInteracti
   if (interaction.mode === 'approval') {
     const responded = interaction.responded
     return (
-      <div className="border-l-2 border-status-interrupted bg-[var(--nd-paper)] py-3 pl-4 pr-3">
-        <p className="nd-eyebrow text-status-interrupted">需要确认{interaction.risk_level ? ` · 风险 ${interaction.risk_level === 'high' ? '高' : interaction.risk_level === 'medium' ? '中' : '低'}` : ''}</p>
+      <div className="border-l-2 border-[var(--clash,var(--primary))] bg-[var(--nd-paper)] py-3 pl-4 pr-3">
+        <p className="nd-eyebrow nd-clash">需要确认{interaction.risk_level ? ` · 风险 ${interaction.risk_level === 'high' ? '高' : interaction.risk_level === 'medium' ? '中' : '低'}` : ''}</p>
         <p className="mt-1.5 text-body whitespace-pre-wrap">{interaction.question}</p>
         {interaction.code && <pre className="mt-2 max-h-48 overflow-auto scrollbar-thin border-y border-[var(--nd-rule)] bg-[var(--nd-paper-sunken)] p-2.5 font-mono text-micro leading-relaxed text-muted-foreground">{interaction.code}</pre>}
         {interaction.tool_input && (
@@ -134,8 +134,8 @@ function MultiChoiceCard({ interaction, options, onAction }: { interaction: AskU
   const [picked, setPicked] = useState<string[]>([])
   const disabled = interaction.submitted || interaction.responded != null
   return (
-    <div className="border-l-2 border-status-interrupted bg-[var(--nd-paper)] py-3 pl-4 pr-3">
-      <p className="nd-eyebrow text-status-interrupted">可多选</p>
+    <div className="border-l-2 border-[var(--clash,var(--primary))] bg-[var(--nd-paper)] py-3 pl-4 pr-3">
+      <p className="nd-eyebrow nd-clash">可多选</p>
       <p className="mt-1.5 text-body whitespace-pre-wrap">{interaction.question}</p>
       <div className="mt-2.5 flex flex-col gap-2">
         {options.map((o) => (

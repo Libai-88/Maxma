@@ -208,7 +208,9 @@
 }
 
 .settings-nav-item.is-active {
-  border-left-color: var(--brand);
+  /* 当前项用撞色竖线：这是"你在这里"的指示，不是操作按钮，
+     小面积、高辨识度正是撞色的用途。底色仍用主色系，避免两块颜色打架。 */
+  border-left-color: var(--clash, var(--brand));
   color: var(--foreground);
   background: color-mix(in oklab, var(--brand) 8%, transparent);
 }

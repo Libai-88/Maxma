@@ -117,6 +117,11 @@ function checkTheme(css, label, selector, limits) {
   const primary = parseColor(token(b, "primary"));
   const primaryFg = parseColor(token(b, "primary-foreground"));
   const link = parseColor(token(b, "link"));
+  // 撞色（clash）：一旦定义就必须达标——它用在徽章、状态点、当前项竖线上，
+  // 读不清就等于没做。未定义时跳过（理论上十套都已定义）。
+  const clashRaw = token(b, "clash");
+  const clash = clashRaw ? parseColor(clashRaw) : null;
+  const clashFg = parseColor(token(b, "clash-foreground") || token(b, "primary-foreground"));
   const card = composite(cardRaw, bg);
   const secondary = composite(secondaryRaw, bg);
 
@@ -129,6 +134,12 @@ function checkTheme(css, label, selector, limits) {
     { what: "secondary-fg vs secondary", value: contrast(secondaryFg, secondary), min: limits.mutedBg },
     { what: "primary-fg vs primary", value: contrast(primaryFg, primary), min: limits.mutedBg },
     { what: "link vs background", value: contrast(link, bg), min: limits.mutedBg },
+    ...(clash
+      ? [
+          { what: "clash vs background", value: contrast(clash, bg), min: limits.mutedBg },
+          { what: "clash-fg vs clash", value: contrast(clashFg, clash), min: limits.mutedBg },
+        ]
+      : []),
   ];
   let fail = false;
   console.log(`\n${label}`);
