@@ -218,6 +218,38 @@ runAutoUpdate()
   └ 汇总：updated / skipped / failed
 ```
 
+### 更新结果会通知到界面
+
+自动更新跑在后端启动后 10 秒，那时前端可能还没连上 WS。广播通道又是按会话的，
+没有「全局」出口。所以结果**落盘**，前端启动时读一次：
+
+```text
+<data>/api/data/extension-auto-update-last.json
+{
+  "at": "2026-12-07T16:50:43.284Z",
+  "checked": 3,
+  "available": [{ "id": "alpha", "from": "2.0.0", "to": "2.1.0" }],
+  "updated":   [{ "id": "alpha", "from": "2.0.0", "to": "2.1.0" }],
+  "skipped": [], "failed": [],
+  "seen": false
+}
+```
+
+| 情况 | 提示 |
+| --- | --- |
+| 有 `updated` | 「已自动更新 N 个扩展：id from → to」（8 秒） |
+| 有 `failed` | 失败原因逐条列出（10 秒） |
+| 只有 `available` | 「有 N 个扩展可更新，去工具与扩展查看」（6 秒） |
+| 只有 `skipped` | **不弹**。那是「看了但没动」，弹出来只会让人以为出事了 |
+| `checked = 0` | 不落盘、不弹。空跑没有信息量 |
+
+弹完立刻调 `POST /api/extensions/market/auto-update-result/ack` 标已读，
+避免每次刷新都弹同一句。后端写新记录时重置 `seen`，所以下一次真的更新还会弹。
+
+接口：
+- `GET /api/extensions/market/auto-update-result` → `{ log: {...} | null }`
+- `POST /api/extensions/market/auto-update-result/ack` → `{ ok: true }`
+
 ### 不自动删除
 
 自动更新只做升级，**从不卸载**、**从不降级**。市场里消失的扩展原样保留——

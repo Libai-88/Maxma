@@ -1,0 +1,21 @@
+{
+  "at": "2026-12-07T16:52:42.365Z",
+  "checked": 1,
+  "available": [
+    {
+      "id": "a",
+      "from": "1.0.0",
+      "to": "1.0.1"
+    }
+  ],
+  "updated": [
+    {
+      "id": "a",
+      "from": "1.0.0",
+      "to": "1.0.1"
+    }
+  ],
+  "skipped": [],
+  "failed": [],
+  "seen": false
+}

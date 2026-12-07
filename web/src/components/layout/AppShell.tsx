@@ -9,11 +9,13 @@ import { Sidebar } from '@/components/layout/Sidebar'
 import { SessionDrawer } from '@/components/layout/SessionDrawer'
 import { GlobalCommandPalette } from '@/components/layout/GlobalCommandPalette'
 import { startNewSession } from '@/lib/sessionIntent'
+import { useExtensionUpdateNotice } from '@/hooks/useExtensionUpdateNotice'
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const [sessionDrawerOpen, setSessionDrawerOpen] = useState(false)
   const [paletteOpen, setPaletteOpen] = useState(false)
   const location = useLocation()
+  useExtensionUpdateNotice()
   const navigate = useNavigate()
 
   // 全局键都在这一处：Ctrl+K 开命令面板、Ctrl+N 新会话、Ctrl+L 回到输入框。

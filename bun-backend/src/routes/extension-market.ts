@@ -33,6 +33,7 @@ import * as path from "node:path";
 import { defaultAgentDir, extensionsDirFor } from "../../../bun-sidecar/src/kernel/extensions";
 import { describeDepProblems, scanExtensionImports, verifyDeclaredDeps } from "../services/extension-deps";
 import { replaceDirectoryAtomically } from "../services/atomic-replace";
+import { markUpdateLogSeen, readUpdateLog } from "../services/extension-update-log";
 import { probeExtensionsSnapshot } from "../../../bun-sidecar/src/kernel/pi-session";
 import { maxmaProjectRoot } from "../../../bun-sidecar/src/kernel/project-paths";
 import {
@@ -369,6 +370,23 @@ export function createExtensionMarketRoutes(): Hono {
   const app = new Hono();
 
   /** 市场列表 + 本地已装状态。签名不可信时 `enabled:false`，前端据此隐藏安装入口。 */
+  /**
+   * 上次自动更新的结果。前端启动时读一次，seen=false 就提示。
+   *
+   * 为什么不是一个推送通道：自动更新跑在后端启动后 10 秒，那时前端
+   * 可能还没连上 WS；为一个低频事件造全局 WS 通道不值得。落盘 + 拉取
+   * 是最小的可靠方案。
+   */
+  app.get("/api/extensions/market/auto-update-result", (c) => {
+    return c.json({ log: readUpdateLog() });
+  });
+
+  /** 标记已读。前端展示过就调，避免每次刷新都弹同一句。 */
+  app.post("/api/extensions/market/auto-update-result/ack", (c) => {
+    markUpdateLogSeen();
+    return c.json({ ok: true });
+  });
+
   app.get("/api/extensions/market", async (c) => {
     const force = c.req.query("refresh") === "1";
     if (force) clearMarketCache();

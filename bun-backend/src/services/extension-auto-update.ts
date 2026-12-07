@@ -30,6 +30,7 @@
  */
 
 import { getPanel } from "../routes/settings-panels";
+import { recordUpdateRun } from "./extension-update-log";
 
 export interface ExtensionUpdateSettings {
   check_on_startup: boolean;
@@ -155,6 +156,18 @@ export async function runAutoUpdate(deps: AutoUpdateDeps): Promise<AutoUpdateOut
     } catch (err) {
       outcome.failed.push({ id: entry.id, reason: (err as Error).message });
     }
+  }
+
+  // 落盘供界面展示：自动更新发生在启动后 10s，前端可能还没连上 WS。
+  // 只在真的检查过（checked > 0）时写，空跑没有信息量。
+  if (outcome.checked > 0) {
+    recordUpdateRun({
+      checked: outcome.checked,
+      available: outcome.available,
+      updated: outcome.updated,
+      skipped: outcome.skipped,
+      failed: outcome.failed,
+    });
   }
 
   return outcome;

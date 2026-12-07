@@ -36,6 +36,17 @@ export interface ExtensionUpdateConfig {
   check_interval_minutes: number
 }
 
+/** 一次自动更新的落盘记录（与后端 `ExtensionUpdateLog` 对齐）。 */
+export interface AutoUpdateLog {
+  at: string
+  checked: number
+  available: Array<{ id: string; from: string; to: string }>
+  updated: Array<{ id: string; from: string; to: string }>
+  skipped: Array<{ id: string; reason: string }>
+  failed: Array<{ id: string; reason: string }>
+  seen: boolean
+}
+
 interface SettingsPanelsApiDeps {
   request: <T>(url: string, options?: RequestInit) => Promise<T>
 }
@@ -55,6 +66,17 @@ export function createSettingsPanelsApi({ request }: SettingsPanelsApiDeps) {
 
     updateSubAgentConfig: (config: Partial<SubAgentConfig>) =>
       request<SubAgentConfig>('/settings/sub-agents', { method: 'PUT', body: JSON.stringify(config) }),
+
+    /**
+     * 上次自动更新的结果。自动更新跑在后端启动后 10 秒，前端那时可能
+     * 还没连上 WS，所以结果落盘、这里拉取。
+     */
+    getAutoUpdateResult: () =>
+      request<{ log: AutoUpdateLog | null }>('/extensions/market/auto-update-result'),
+
+    /** 标记已读，避免每次刷新都弹同一句。 */
+    ackAutoUpdateResult: () =>
+      request<{ ok: boolean }>('/extensions/market/auto-update-result/ack', { method: 'POST' }),
 
     // ── 扩展自动更新 ──
     getExtensionUpdateConfig: () =>

@@ -673,5 +673,14 @@
     "target_id": "01a1d08398327465a69e425511765db4",
     "detail": "恢复历史会话",
     "status": "ok"
+  },
+  {
+    "timestamp": "2026-12-08T00:50:45+0800",
+    "epoch": 1796662245,
+    "type": "session",
+    "target": "resume",
+    "target_id": "01a1d08398327465a69e425511765db4",
+    "detail": "恢复历史会话",
+    "status": "ok"
   }
 ]

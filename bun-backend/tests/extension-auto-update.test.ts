@@ -313,3 +313,49 @@ describe("scheduleAutoUpdate", () => {
     }
   });
 });
+
+describe("runAutoUpdate 落盘", () => {
+  test("检查过就写记录，界面能读到 updated", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "maxma-au-log-"));
+    const prev = process.env.MAXMA_DATA_DIR;
+    process.env.MAXMA_DATA_DIR = dir;
+    try {
+      await runAutoUpdate({
+        settings: { check_on_startup: false, auto_update: true, auto_update_scope: "patch", check_interval_minutes: 0 },
+        list: async () => [
+          { id: "x", version: "1.0.1", installed: true, installed_version: "1.0.0", update_available: true },
+        ],
+        update: async () => {},
+      });
+      const { readUpdateLog } = await import("../src/services/extension-update-log");
+      const log = readUpdateLog();
+      expect(log).not.toBeNull();
+      expect(log!.checked).toBe(1);
+      expect(log!.updated).toEqual([{ id: "x", from: "1.0.0", to: "1.0.1" }]);
+      expect(log!.seen).toBe(false);
+    } finally {
+      if (prev === undefined) delete process.env.MAXMA_DATA_DIR;
+      else process.env.MAXMA_DATA_DIR = prev;
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("两个开关都关时不落盘", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "maxma-au-log-"));
+    const prev = process.env.MAXMA_DATA_DIR;
+    process.env.MAXMA_DATA_DIR = dir;
+    try {
+      await runAutoUpdate({
+        settings: { check_on_startup: false, auto_update: false, auto_update_scope: "patch", check_interval_minutes: 0 },
+        list: async () => [],
+        update: async () => {},
+      });
+      const { readUpdateLog } = await import("../src/services/extension-update-log");
+      expect(readUpdateLog()).toBeNull();
+    } finally {
+      if (prev === undefined) delete process.env.MAXMA_DATA_DIR;
+      else process.env.MAXMA_DATA_DIR = prev;
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
