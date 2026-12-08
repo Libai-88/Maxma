@@ -92,14 +92,6 @@ describe("doc-index routes", () => {
     expect(rows[0]?.fileCount).toBe(1);
     expect(rows[0]?.chunkCount).toBeGreaterThan(0);
 
-    const cancel = await call(app, "/api/doc-index/cancel", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ root_id: root.id }),
-    });
-    expect(cancel.status).toBe(200);
-    expect(((await cancel.json()) as { ok: boolean }).ok).toBe(false);
-
     const outside = await call(app, "/api/doc-index/status", undefined, "203.0.113.9");
     expect(outside.status).toBe(403);
   });

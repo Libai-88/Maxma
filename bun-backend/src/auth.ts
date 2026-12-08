@@ -56,16 +56,3 @@ export function loadOrCreateToken(): string {
     db.close();
   }
 }
-
-/** 轮换 Token（追加新行，返回新值）——与 Python rotate_token 同语义。 */
-export function rotateToken(): string {
-  const db = openAuthDb();
-  try {
-    const token = generateToken();
-    db.query("INSERT INTO auth_tokens (token) VALUES (?)").run(token);
-    console.info("[auth] Token rotated");
-    return token;
-  } finally {
-    db.close();
-  }
-}

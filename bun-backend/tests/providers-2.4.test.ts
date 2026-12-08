@@ -305,9 +305,4 @@ describe("providers CRUD（阶段 2.4）", () => {
     expect(providers.some((entry) => entry.id === "opencode-zen" && entry.enabled === true)).toBe(true);
   }, 20000);
 
-  test("balance：无 DEEPSEEK_API_KEY → 400", async () => {
-    const app = await makeApp();
-    const res = await app.request("/api/deepseek-balance", { headers: jsonH() });
-    expect(res.status).toBe(400);
-  }, 20000);
 });

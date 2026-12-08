@@ -12,7 +12,7 @@ import { Hono } from "hono";
 import { requestIsLoopback } from "../middleware/loopback";
 
 import { getWorkspaceRoot, listWorkspaceRoots } from "../services/workspace-store";
-import { cancelDocIndex, getDocIndexStatus, startDocIndex } from "../../../bun-sidecar/src/docintel/index";
+import { getDocIndexStatus, startDocIndex } from "../../../bun-sidecar/src/docintel/index";
 import { searchDocs } from "../../../bun-sidecar/src/docintel/search";
 
 function requireLoopback(c: Context): void {
@@ -72,18 +72,6 @@ export function createDocIndexRoutes(): Hono {
         ...(typeof body.max_files === "number" ? { maxFiles: body.max_files } : {}),
       });
       return c.json({ ok: true, status: { ...status, root_id: root.id } }, 202);
-    } catch (error) {
-      return errorResponse(c, error);
-    }
-  });
-
-  app.post("/api/doc-index/cancel", async (c) => {
-    try {
-      requireLoopback(c);
-      const body = await c.req.json<{ root_id?: string }>().catch(() => null);
-      const root = body && typeof body.root_id === "string" ? getWorkspaceRoot(body.root_id) : null;
-      if (!root) return c.json({ error: "DOC_INDEX_FAILED", message: "工作区根不存在或未授权" }, 404);
-      return c.json({ ok: cancelDocIndex(root.realpath) });
     } catch (error) {
       return errorResponse(c, error);
     }

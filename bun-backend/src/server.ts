@@ -49,7 +49,6 @@ import { createCollabRoutes } from "./routes/collab";
 import { createActivityRoutes } from "./routes/activity";
 import { createSessionCompressRoutes } from "./routes/session-compress";
 import { createProvidersRoutes, migratePlaintextKeysToEncrypted } from "./routes/providers";
-import { createBalanceRoutes } from "./routes/balance";
 import { createMcpRoutes } from "./routes/mcp";
 import { createMcpTestRoutes } from "./routes/mcp-test";
 import { createToolsRoutes } from "./routes/tools";
@@ -362,7 +361,6 @@ export function createApp(): Hono {
   // ⚠️ 必须在 createProvidersRoutes 之前：它的 /:providerId 会抢走 magpie/status。
   registerMagpieRoutes(app);
   app.route("/", createProvidersRoutes());
-  app.route("/", createBalanceRoutes());
 
   // 2.4b：MCP 系列（servers CRUD / registry / oauth / test-connection）
   app.route("/", createMcpRoutes({ sessions: hubSessions, callRpc: callKernelRpc }));

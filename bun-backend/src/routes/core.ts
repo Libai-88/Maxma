@@ -9,7 +9,7 @@
 
 import { Hono } from "hono";
 
-import { loadOrCreateToken, rotateToken } from "../auth";
+import { loadOrCreateToken } from "../auth";
 import { getHealthReport, type HealthDeps } from "../health";
 
 interface CoreDeps extends HealthDeps {
@@ -40,11 +40,6 @@ export function createCoreRoutes(deps: CoreDeps): Hono {
 
   app.get("/api/auth/token", (c) => {
     return c.json({ token: loadOrCreateToken() });
-  });
-
-  app.post("/api/auth/token/rotate", (c) => {
-    // 与 Python 侧 rotate_token 同语义（前端重新获取后生效）
-    return c.json({ token: rotateToken() });
   });
 
   return app;
