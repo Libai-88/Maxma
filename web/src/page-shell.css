@@ -571,12 +571,6 @@
   margin-top: 12px;
 }
 
-.provider-card-foot .nd-button {
-  height: 1.75rem;
-  padding-inline: 0.6rem;
-  font-size: 0.75rem;
-}
-
 .provider-more {
   display: flex;
   flex-wrap: wrap;
