@@ -36,13 +36,3 @@ export interface SessionSnapshot {
     capacity: number
   }
 }
-
-/** 协作用户 */
-export interface CollabUser {
-  user_id: string
-  username: string
-  avatar?: string
-  access_mode: 'read' | 'comment' | 'edit'
-  joined_at: string
-  cursor_position?: { line: number; column: number }
-}

@@ -104,15 +104,6 @@ export const PI_AI_DEEP_EXPORTS: ReadonlyArray<{ specifier: string; values: read
   { specifier: "@earendil-works/pi-ai/api/openai-completions.lazy", values: ["openAICompletionsApi"] },
 ];
 
-/**
- * Maxma 用到的 pi 类型**不在根面再导出**的那一类：靠包内 d.ts 存在性校验。
- * `Model` 曾从 pi-coding-agent 根面 import（kernel/types.ts:10），但 pi 并不从根面
- * 导出它——它是 pi-ai 的类型。这条历史教训由 tsc 探针兜住。
- */
-export const PI_NON_ROOT_TYPE_SOURCES: ReadonlyArray<{ package: string; types: readonly string[] }> = [
-  { package: "@earendil-works/pi-ai", types: ["Api", "Model", "ThinkingLevel"] },
-];
-
 // ─────────────────────────────────────────────────────────────
 // 2. pi 事件词表（kernel/events.ts 与 bridge-pi.ts 订阅层消费）
 // ─────────────────────────────────────────────────────────────

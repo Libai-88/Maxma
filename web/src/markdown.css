@@ -178,3 +178,32 @@
   margin: 0;
 }
 .markdown-body.md-inline > * + * { margin-left: 0.15em; }
+
+/* ── HtmlSandbox：LLM 输出的 HTML/JS/CSS 在 iframe 里跑 ── */
+.html-sandbox {
+  position: relative;
+  width: 100%;
+  min-height: 2.5rem;
+}
+.html-sandbox .sandbox-frame {
+  width: 100%;
+  display: block;
+  border: none;
+  overflow: hidden;
+  background: transparent;
+}
+/* 加载中先隐藏，避免看到 iframe 的空白闪一下 */
+.html-sandbox .sandbox-frame.is-loading { visibility: hidden; }
+.html-sandbox .sandbox-frame.is-loaded { visibility: visible; }
+.html-sandbox .sandbox-error-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  margin-bottom: 0.25rem;
+  padding: 0.25rem 0.625rem;
+  border: 1px solid color-mix(in srgb, var(--destructive) 30%, transparent);
+  border-radius: 0.375rem;
+  background: color-mix(in srgb, var(--destructive) 10%, var(--card));
+  color: var(--destructive);
+  font-size: var(--text-micro, 0.75rem);
+}

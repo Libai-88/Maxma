@@ -15,10 +15,13 @@ export function StickerRichText({
   content,
   markdown = true,
   className,
+  streaming = false,
 }: {
   content: string
   markdown?: boolean
   className?: string
+  /** 流式接收中：正文走内联渲染，不用 iframe 沙箱（避免逐 token 重载）。 */
+  streaming?: boolean
 }) {
   const [memes, setMemes] = useState<StickerMeme[]>([])
   const hasToken = TOKEN_RE.test(content)
@@ -51,7 +54,7 @@ export function StickerRichText({
       {parts.map((part, i) => {
         if (!part.token) {
           return markdown
-            ? <Markdown key={i} content={part.text} className="md-inline" />
+            ? <Markdown key={i} content={part.text} className="md-inline" streaming={streaming} />
             : <span key={i}>{part.text}</span>
         }
         const sticker = resolveStickerToken(part.token, memes)

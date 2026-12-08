@@ -28,13 +28,3 @@ export interface AuditLogStats {
 export interface AuditLogListResponse {
   records: AuditLogRecord[]
 }
-
-/** MCP 调用审计单条聚合统计（字段为渐进式契约，后端可能扩展） */
-export interface McpAuditSummaryEntry {
-  server_id?: string
-  tool_name?: string
-  call_count?: number
-  error_count?: number
-  last_called_at?: number
-  [key: string]: unknown
-}

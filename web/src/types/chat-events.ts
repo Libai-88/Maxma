@@ -725,10 +725,3 @@ export interface ChatTurn {
   usage?: TurnUsage
 }
 
-export interface MomentItem {
-  id: string
-  description: string
-  theme: string
-  history: Array<{ description: string; time: string }>
-}
-

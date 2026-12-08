@@ -1,7 +1,11 @@
 import { useEffect, useMemo, useRef } from 'react'
-import { renderMarkdown, renderMarkdownRaw } from '@/utils/markdown'
+import { renderMarkdown, renderMarkdownRaw, contentNeedsIsolation } from '@/utils/markdown'
 import { safeCopyText } from '@/lib/clipboard'
 import { useMediaViewer } from '@/components/common/MediaViewer'
+import { HtmlSandbox } from '@/components/common/HtmlSandbox'
+import { createLogger } from '@/utils/logger'
+
+const log = createLogger('Markdown')
 
 /**
  * Markdown 渲染（markdown-it + KaTeX + task lists）。
@@ -10,8 +14,35 @@ import { useMediaViewer } from '@/components/common/MediaViewer'
  * `<button>`，因此复制按钮不能进 markdown 字符串）：
  *  - 每个代码块包一层 `.md-code`，注入语言标签与「复制」按钮（事件委托）；
  *  - 点击图片打开全屏媒体查看器（同容器内图片可左右切换）。
+ *
+ * 分发：内容里出现需要隔离的原始 HTML（`<script>` / `<style>` / `<iframe>` /
+ * `onXxx=` / `javascript:` 伪协议）时改走 `HtmlSandbox`——消毒版会把这类标签
+ * 整个剥掉，用户只看到空白；沙箱版能让它在 iframe 里真的跑起来，且 CSS 不泄漏。
+ * 流式期间（`streaming`）一律内联渲染：iframe 会随每个 token 重载。
  */
-export function Markdown({ content, className, raw = false }: { content: string; className?: string; raw?: boolean }) {
+export function Markdown({
+  content,
+  className,
+  raw = false,
+  streaming = false,
+}: {
+  content: string
+  className?: string
+  raw?: boolean
+  /** 流式接收中：禁用沙箱，避免 iframe 因内容频繁变化而反复重载。 */
+  streaming?: boolean
+}) {
+  const useSandbox = useMemo(() => {
+    if (streaming || raw || !content) return false
+    try {
+      return contentNeedsIsolation(content)
+    } catch (e) {
+      // 检测本身异常时按「需要隔离」处理：宁可多一层沙箱，不要漏掉脚本。
+      log.error('[Markdown] contentNeedsIsolation 检测异常:', e)
+      return true
+    }
+  }, [content, streaming, raw])
+
   const html = useMemo(() => (raw ? renderMarkdownRaw(content) : renderMarkdown(content)), [content, raw])
   const ref = useRef<HTMLDivElement>(null)
   const openMedia = useMediaViewer((s) => s.open)
@@ -70,6 +101,12 @@ export function Markdown({ content, className, raw = false }: { content: string;
       const items = all.map((im) => ({ src: (im as HTMLImageElement).src, alt: (im as HTMLImageElement).alt }))
       openMedia(items, all.indexOf(img))
     }
+  }
+
+  if (useSandbox) {
+    // 沙箱分支：复制按钮与图片查看器在 iframe 内不生效（跨文档），
+    // 那两条增强只在消毒分支上做——这是 Vue 版就有的取舍。
+    return <HtmlSandbox html={html} className={className} />
   }
 
   return (
