@@ -4,6 +4,36 @@
 > **维护约定**：改动触及目录结构、入口、契约、命令、版本或文档清单时，须在同一次改动里同步更新本文。
 > 更新时间：2026-12-08（`version.py` = v2.7.0，已发布 Release；前后端两个巨型事件层均已拆分：`useChat.ts` 2618→683、`chat-ws.ts` 1431→123）；前端新增可选「液态玻璃」材质层（`data-material="liquid"`，只作用于浮层，默认 paper 零影响）；十套主题各配撞色（`--clash`，小面积使用，与 `--status-interrupted` 同源）；Workbench 2.0 P0–P3 已接入文件/编辑器/变更/命令/浏览器/任务，画布已从产物卡片钉板纠偏为 Konva 设计画板并由 Agent 工具接管，浏览器 P1 已补齐多页签、下载落盘与网络 allowlist。表情情绪词映射已收敛到 `bun-shared/sticker-moods.ts` 单一来源，便携包构建流程与「内置表情保持本地」的决策记录见「打包」节。
 
+## Jet Hub store 结构(stores/jetHub)
+
+`web/src/stores/jetHub.ts` 1333 -> 93 行,按主题拆到 `stores/jetHub/`。
+
+| 模块 | 行数 | 内容 |
+| --- | --- | --- |
+| `jetHub.ts` | 93 | 门面:类型 re-export + initializer 装配 + `useJetHubStore` |
+| `jetHub/types.ts` | 257 | 21 个类型 + `EMPTY_STATUS` + `LOGIN_CAPABLE_PROVIDERS` + `JetHubData` + `Set`/`Get` |
+| `jetHub/context.ts` | 184 | `JET_HUB_INITIAL_DATA` + `run` / `refresh` / `loadProviders` / `refreshChatModels` + `JetHubContext` |
+| `jetHub/core.ts` | 335 | 渠道/模型/排序/账号,29 个动作 |
+| `jetHub/session.ts` | 252 | 登录会话 + 徽标轮询,14 个动作 |
+| `jetHub/data.ts` | 355 | 用量/网关/积分/备份/opencode/签到/Cline/新人任务,21 个动作 |
+
+## 为什么不是纯搬家
+
+`jetHubInitializer` 是一个 1037 行的闭包,**无法原样搬**。拆法是把每个主题的动作变成
+`create*Actions(ctx)` 工厂,工厂顶部 `const { set, get, run, refresh, refreshChatModels } = ctx`
+之后,**动作体与拆分前逐字相同**。所以这次的改动是「每个动作过一道工厂封装」,不是搬家。
+
+装配顺序有依赖:`context` 先建(其余组都用它的 `run` / `refresh`),再 `core` / `session` / `data`(三组互不依赖)。
+`createContextActions` 的返回值要同时 spread 进 store 和 `ctx`——只解构进 `ctx` 会丢掉动作。
+
+## 两条纪律
+
+1. **闭包可变状态只允许一份。** `loginSeq` / `settleResolve` / `settlePromise`(登录世代号与终态信号)与
+   `badgeTimer`(60 秒轮询定时器)是 store 里唯一持有闭包状态的两组,因此放在同一个 `session.ts`,
+   **不导出、不另存副本**。拆成「状态模块 + 动作模块」会让类型系统看不见的缺陷上线:
+   取消登录后轮询还在跑、上一个登录会话的信号永远等不到。
+2. **`run` / `refresh` 单列在 `context.ts`。** 它们被 70 个动作里的绝大多数调用。放进任何一组
+   都会让另两组反向依赖那一组的内部实现。
 ## MCP 路由结构(routes/mcp)
 
 `bun-backend/src/routes/mcp.ts` 936 -> 58 行,按职责拆到 `routes/mcp/`。
