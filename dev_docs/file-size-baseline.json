@@ -13,10 +13,6 @@
     "web/src/views/ExtensionView.tsx": {
       "lines": 919,
       "meaningful": 861
-    },
-    "web/src/views/JetHubView.tsx": {
-      "lines": 1111,
-      "meaningful": 1055
     }
   }
 }
