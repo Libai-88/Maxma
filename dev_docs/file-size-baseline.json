@@ -9,10 +9,6 @@
     "web/src/types/index.ts": {
       "lines": 1108,
       "meaningful": 1000
-    },
-    "web/src/views/ExtensionView.tsx": {
-      "lines": 919,
-      "meaningful": 861
     }
   }
 }
