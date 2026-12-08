@@ -8,13 +8,8 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 
-import { textResult, type MaxmaToolDescriptor, type MaxmaToolResult } from "./descriptor";
+import { clampLimit, textResult, type MaxmaToolDescriptor, type MaxmaToolResult } from "./descriptor";
 import { docIndexHasRoot, readDoc, searchDocs } from "../docintel/search";
-
-function clampLimit(value: unknown, fallback: number, max: number): number {
-  const number = Number(value);
-  return Number.isFinite(number) ? Math.min(Math.max(Math.floor(number), 1), max) : fallback;
-}
 
 function workspaceRoot(cwd: string): string {
   try {

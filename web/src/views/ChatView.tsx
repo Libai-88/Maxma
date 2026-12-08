@@ -22,7 +22,6 @@ import { useChat } from '@/hooks/useChat'
 import { useChatStore } from '@/stores/chat'
 import { useSessionStore } from '@/stores/session'
 import { useProviderStore } from '@/stores/provider'
-import { usePersonaStore } from '@/stores/persona'
 import { useWorkbenchStore } from '@/stores/workbench'
 import { api } from '@/api'
 import { safeGetItem, safeSetItem } from '@/lib/storage'
@@ -105,7 +104,6 @@ export default function ChatView() {
   }
 
   useEffect(() => {
-    void usePersonaStore.getState().fetchProfile()
     void loadProvidersWithStatus().then(() => void fetchAvailableModels())
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 

@@ -7,13 +7,8 @@
 
 import * as path from "node:path";
 
-import { textResult, type MaxmaToolDescriptor, type MaxmaToolResult } from "./descriptor";
+import { clampLimit, textResult, type MaxmaToolDescriptor, type MaxmaToolResult } from "./descriptor";
 import { findDefinition, findReferences, listSymbols, searchCode, syntaxDiagnostics } from "../codeintel/service";
-
-function clampLimit(value: unknown, fallback: number): number {
-  const number = Number(value);
-  return Number.isFinite(number) ? Math.min(Math.max(Math.floor(number), 1), 100) : fallback;
-}
 
 function noIndexHint(): MaxmaToolResult {
   return textResult("代码索引尚未建立。请先在工作台触发一次工作区代码索引（POST /api/code-index/build），再使用代码检索。", {

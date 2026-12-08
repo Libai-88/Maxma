@@ -17,6 +17,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 
 import { getLogsDir, dataDir, isPortable } from "./app-paths";
+import { localTimestamp } from "./services/memory-store";
 import { appVersion } from "./app-version";
 
 export interface ErrorRecord {
@@ -37,11 +38,6 @@ export interface ErrorRecord {
 }
 
 /** 本地时间 "YYYY-MM-DD HH:MM:SS"（对齐 Python time.strftime + localtime）。 */
-function localTimestamp(d: Date): string {
-  const p = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
-}
-
 export class ErrorCollector {
   static readonly MAX_IN_MEMORY = 500;
   static readonly MAX_ARCHIVE_BYTES = 5 * 1024 * 1024;
@@ -87,7 +83,7 @@ export class ErrorCollector {
   ): void {
     const { trace_id, session_id, request_id, logger_name, exception, ...extra } = opts ?? {};
     this.add({
-      timestamp: localTimestamp(new Date()),
+      timestamp: localTimestamp(),
       level,
       category,
       message,
@@ -346,7 +342,7 @@ export class ErrorCollector {
     });
 
     return {
-      generated_at: localTimestamp(new Date()),
+      generated_at: localTimestamp(),
       system_info: systemInfo,
       autonomy_status: this.collectAutonomyStatus(),
       tauri_startup_log: this.readTauriStartupLog(),

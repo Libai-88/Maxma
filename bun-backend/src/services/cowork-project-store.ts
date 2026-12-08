@@ -41,7 +41,7 @@ export function normalizeWorkspaceRoots(raw: unknown): string[] {
 }
 
 export function isPathInside(root: string, candidate: string): boolean {
-  const rel = path.relative(root, candidate);
+  const rel = path.relative(path.resolve(root), path.resolve(candidate));
   return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
 }
 

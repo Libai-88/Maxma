@@ -35,6 +35,12 @@ export function textResult(text: string, details?: unknown): MaxmaToolResult {
   return { content: [{ type: "text", text }], details };
 }
 
+/** 工具参数里的条数上限：非有限数回落 fallback，否则夹到 [1, max]。 */
+export function clampLimit(value: unknown, fallback: number, max = 100): number {
+  const number = Number(value);
+  return Number.isFinite(number) ? Math.min(Math.max(Math.floor(number), 1), max) : fallback;
+}
+
 export interface MaxmaToolDescriptor {
   /** 工具名（LLM 调用标识）。 */
   name: string;

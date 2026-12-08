@@ -46,11 +46,6 @@ export interface MemeRow {
   keywords: string;
 }
 
-export interface MemeHit extends MemeRow {
-  packId?: string;
-  packName?: string;
-}
-
 export interface PackSettings {
   packId?: string;
   packsDir?: string;
@@ -199,26 +194,6 @@ export function scanPacks(bundledDir: string, packsDir: string): PackMeta[] {
   return [...byId.values()];
 }
 
-/**
- * 删除图库时该删哪个目录。只认两种路径，别的一律拒绝（防越界/防误删）：
- * - 内置包：bundledDir/<id>
- * - 用户包：packsDir 子树里一个真正的包目录
- */
-export function packDeleteDir(pack: PackMeta, packsDir: string, bundledDir: string): string {
-  const id = String(pack?.id || "").trim();
-  if (!pack?.path || !id) throw new Error("图库信息不完整");
-  const dir = resolve(pack.path);
-  if (pack.source === "bundled") {
-    if (dir !== resolve(join(bundledDir, id))) throw new Error("图库目录与预期不符，已拒绝删除");
-    return dir;
-  }
-  const root = resolve(String(packsDir || ""));
-  if (!root) throw new Error("图库目录无效，已拒绝删除");
-  if (dir === root) throw new Error("这个图库就是当前的「图库目录」本身，请先把它改到上级目录再删");
-  if (basename(dir) === id && dir.startsWith(root + sep)) return dir;
-  throw new Error("图库目录与预期不符，已拒绝删除");
-}
-
 /** 模型可用的图库 id 列表。没设置过 enabledPacks 时只算当前图库。 */
 export function enabledPackIds(
   settings: PackSettings = {},
@@ -231,57 +206,6 @@ export function enabledPackIds(
   if (saved === null) return activeId ? [activeId] : [];
   const alive = new Set(packs.map((p) => p.id));
   return saved.filter((id) => alive.has(id));
-}
-
-/** 设置 packId > memeRoot > configRoot > fallbackRoot。 */
-export function resolveActiveRoot(
-  settings: PackSettings,
-  packs: PackMeta[],
-  configRoot?: string,
-  fallbackRoot?: string,
-): string {
-  const packId = String(settings.packId || "").trim();
-  if (packId && packId !== "_custom") {
-    const hit = packs.find((p) => p.id === packId);
-    if (hit) return hit.path;
-  }
-  if (settings.memeRoot && isPackDir(String(settings.memeRoot))) {
-    return resolve(String(settings.memeRoot));
-  }
-  if (configRoot && isPackDir(configRoot)) return resolve(configRoot);
-  if (fallbackRoot && isPackDir(fallbackRoot)) return resolve(fallbackRoot);
-  throw new Error("没有可用的表情图库");
-}
-
-/** 热切换时工具闭包仍指向同一对象：replace 内部 store。 */
-export function liveStore(store: MemesStore) {
-  const box = {
-    get root(): string {
-      return box._s.root;
-    },
-    list(...a: Parameters<MemesStore["list"]>) {
-      return box._s.list(...a);
-    },
-    search(...a: Parameters<MemesStore["search"]>) {
-      return box._s.search(...a);
-    },
-    sampleMood(...a: Parameters<MemesStore["sampleMood"]>) {
-      return box._s.sampleMood(...a);
-    },
-    resolveStored(...a: Parameters<MemesStore["resolveStored"]>) {
-      return box._s.resolveStored(...a);
-    },
-    refresh() {
-      box._s.refresh();
-    },
-    replace(next: MemesStore) {
-      const prev = box._s;
-      box._s = next;
-      if (prev && prev !== next) prev.close();
-    },
-    _s: store,
-  };
-  return box;
 }
 
 /** 模型只认这 6 个情绪桶；磁盘上仍是细 tag（路径不改）。 */
@@ -424,36 +348,6 @@ export function pruneCommonKeywords(
       return keep.length === toks.length ? null : keep.join(" ");
     }),
   };
-}
-
-/** 对已落盘的图库做一次高频关键词清洗（导入/安装流程调用）。 */
-export function prunePackKeywords(
-  indexPath: string,
-  opts?: { threshold?: number; minRows?: number },
-): { drop: string[]; changed: number } {
-  const db = openWritable(indexPath);
-  try {
-    const rows = db
-      .prepare("SELECT rowid AS rid, COALESCE(keywords, '') AS keywords FROM memes")
-      .all() as Array<{ rid: number; keywords: string }>;
-    const { drop, cleaned } = pruneCommonKeywords(rows, opts);
-    if (drop.length === 0) return { drop: [], changed: 0 };
-    let changed = 0;
-    const update = db.prepare("UPDATE memes SET keywords = ? WHERE rowid = ?");
-    for (let i = 0; i < rows.length; i++) {
-      const value = cleaned[i];
-      if (value == null) continue;
-      update.run(value, rows[i]!.rid);
-      changed++;
-    }
-    return { drop, changed };
-  } finally {
-    try {
-      db.close();
-    } catch {
-      /* 已关闭 */
-    }
-  }
 }
 
 const rowHay = (row: MemeRow) =>
@@ -740,67 +634,6 @@ export function ensurePackAt(
   return dir;
 }
 
-/** 把 src 图库里的指定条目搬到 dst 图库的 memes/<tag>/ 下。 */
-export function movePackEntries(
-  srcRoot: string,
-  dstRoot: string,
-  paths: string[],
-): { moved: Array<{ from: string; to: string }>; missing: string[] } {
-  const moved: Array<{ from: string; to: string }> = [];
-  const missing: string[] = [];
-  const src = openIndexWriter(srcRoot);
-  const dst = openIndexWriter(dstRoot);
-  try {
-    for (const rel of paths || []) {
-      const row = src
-        .prepare("SELECT tag, file_name, caption, keywords FROM memes WHERE path = ?")
-        .get(String(rel)) as
-        | { tag?: string; file_name?: string; caption?: string; keywords?: string }
-        | null;
-      const from = join(resolve(srcRoot), String(rel));
-      if (!row || !existsSync(from)) {
-        missing.push(String(rel));
-        continue;
-      }
-      const tag = SCAN_TAG_RE.test(String(row.tag || "")) ? String(row.tag) : "misc";
-      let name = basename(String(rel));
-      let toRel = `memes/${tag}/${name}`;
-      if (existsSync(join(resolve(dstRoot), toRel))) {
-        const dot = name.lastIndexOf(".");
-        name = `${dot > 0 ? name.slice(0, dot) : name}_${Date.now()}${dot > 0 ? name.slice(dot) : ""}`;
-        toRel = `memes/${tag}/${name}`;
-      }
-      const to = join(resolve(dstRoot), toRel);
-      mkdirSync(dirname(to), { recursive: true });
-      try {
-        renameSync(from, to);
-      } catch {
-        copyFileSync(from, to);
-        unlinkSync(from);
-      }
-      dst
-        .prepare(
-          "INSERT OR REPLACE INTO memes (path, tag, file_name, caption, keywords, mtime, captioned_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-        )
-        .run(toRel, tag, name, row.caption || "", row.keywords || "", Date.now(), Date.now());
-      src.prepare("DELETE FROM memes WHERE path = ?").run(String(rel));
-      moved.push({ from: String(rel), to: toRel });
-    }
-  } finally {
-    try {
-      src.close();
-    } catch {
-      /* 已关闭 */
-    }
-    try {
-      dst.close();
-    } catch {
-      /* 已关闭 */
-    }
-  }
-  return { moved, missing };
-}
-
 // ---- 设置枚举（从上游 memes.js 移植） ----
 
 export const SEND_MODES = ["auto", "text", "image"] as const;
@@ -811,13 +644,6 @@ export function normalizeSendMode(value: unknown): SendMode {
 }
 
 export const DEFAULT_SEND_CHANCE = 30;
-
-export function normalizeSendChance(value: unknown): number {
-  if (value == null || value === "") return DEFAULT_SEND_CHANCE;
-  const n = typeof value === "number" ? value : Number(value);
-  if (!Number.isFinite(n)) return DEFAULT_SEND_CHANCE;
-  return Math.max(0, Math.min(100, Math.round(n)));
-}
 
 export const LAYOUT_MODES = ["inline", "stacked"] as const;
 export type LayoutMode = (typeof LAYOUT_MODES)[number];
