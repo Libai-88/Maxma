@@ -114,7 +114,7 @@ for %%P in (SOUL.md SOUL.饱饱.md) do (
 )
 xcopy /e /i /q "%PROJECT_ROOT%config\rules" "%PORTABLE_DIR%\config\rules" >nul
 xcopy /e /i /q "%PROJECT_ROOT%config\stickers" "%PORTABLE_DIR%\config\stickers" >nul
-REM custom stickers are user uploads — never ship them
+REM custom stickers are user uploads - never ship them
 if exist "%PORTABLE_DIR%\config\stickers\custom" rmdir /s /q "%PORTABLE_DIR%\config\stickers\custom"
 xcopy /e /i /q "%PROJECT_ROOT%.maxma\skills" "%PORTABLE_DIR%\.maxma\skills" >nul
 for %%S in (coding-starter office-starter debugging-starter document-starter spreadsheet-starter mcp-starter execution-playbook cost-aware research-evidence document-quality security-review clarify-before-action repo-onboarding release-notes meeting-notes writing-polish) do (
@@ -178,14 +178,32 @@ REM port, so a stop-script click must not destroy some unrelated server.
 ) > "%PORTABLE_DIR%\Stop MaxmaHere.bat"
 
 REM Pre-create the data root + seed default configs for first-run UX.
+REM
+REM Wipe data\ unconditionally first. The portable dir is rmdir'd above, but
+REM that step can fail (file lock, antivirus, a stray process holding the DB)
+REM and then a stale data\ from a previous run -- or the developer's own pi
+REM sessions, auth.json and dsh credentials -- would ship inside the package.
+REM Never trust the directory state: data\ is user state, and a build must
+REM always emit an empty one.
+if exist "%PORTABLE_DIR%\data\" (
+    echo [3/3] Clearing stale data directory from previous run...
+    rmdir /s /q "%PORTABLE_DIR%\data"
+    if exist "%PORTABLE_DIR%\data\" (
+        echo [ERROR] Cannot clear %PORTABLE_DIR%\data -- a file is locked.
+        echo         Refusing to ship a package that may contain local user data.
+        exit /b 1
+    )
+)
 if not exist "%PORTABLE_DIR%\data\" mkdir "%PORTABLE_DIR%\data"
 set "API_DATA_DIR=%PORTABLE_DIR%\data\api\data"
 if not exist "%API_DATA_DIR%" mkdir "%API_DATA_DIR%"
-REM pi 的用户扩展目录。启动器把 PI_CODING_AGENT_DIR 指到 data\pi，所以扩展
-REM 落在 data\pi\extensions，与 pi CLI 的 ~/.pi/agent/extensions 不是同一个
-REM 地方（Maxma 刻意让会话/凭据/扩展都随包走）。目录不预先建的话，用户拿到
-REM 包要自己猜路径才能装第三方扩展——扩展页虽会显示路径，但"开箱即用"不该
-REM 靠用户手动 mkdir。这里建空目录，让扩展页一打开就有一个真实存在的落点。
+REM pi user extension directory. The launcher points PI_CODING_AGENT_DIR at
+REM data\pi, so extensions land in data\pi\extensions -- NOT pi CLI's
+REM ~/.pi/agent/extensions. Maxma deliberately keeps sessions/credentials/
+REM extensions inside the package. Pre-create it so a user who installs a
+REM third-party extension has a real target directory from the first launch.
+REM
+REM ASCII-only on purpose: see the note above about chcp 65001 desync.
 if not exist "%PORTABLE_DIR%\data\pi\extensions" mkdir "%PORTABLE_DIR%\data\pi\extensions"
 if exist "%PROJECT_ROOT%resources\default-config\mcp_servers.yaml" (
     if not exist "%API_DATA_DIR%\mcp_servers.yaml" copy /y "%PROJECT_ROOT%resources\default-config\mcp_servers.yaml" "%API_DATA_DIR%\mcp_servers.yaml" >nul 2>&1
