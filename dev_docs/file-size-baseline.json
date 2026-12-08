@@ -10,10 +10,6 @@
       "lines": 918,
       "meaningful": 846
     },
-    "bun-sidecar/src/kernel/bridge-pi.ts": {
-      "lines": 1263,
-      "meaningful": 1191
-    },
     "web/src/api/index.ts": {
       "lines": 1002,
       "meaningful": 860

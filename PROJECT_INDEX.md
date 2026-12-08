@@ -4,6 +4,29 @@
 > **维护约定**：改动触及目录结构、入口、契约、命令、版本或文档清单时，须在同一次改动里同步更新本文。
 > 更新时间：2026-12-08（`version.py` = v2.7.0，已发布 Release；前后端两个巨型事件层均已拆分：`useChat.ts` 2618→683、`chat-ws.ts` 1431→123）；前端新增可选「液态玻璃」材质层（`data-material="liquid"`，只作用于浮层，默认 paper 零影响）；十套主题各配撞色（`--clash`，小面积使用，与 `--status-interrupted` 同源）；Workbench 2.0 P0–P3 已接入文件/编辑器/变更/命令/浏览器/任务，画布已从产物卡片钉板纠偏为 Konva 设计画板并由 Agent 工具接管，浏览器 P1 已补齐多页签、下载落盘与网络 allowlist。表情情绪词映射已收敛到 `bun-shared/sticker-moods.ts` 单一来源，便携包构建流程与「内置表情保持本地」的决策记录见「打包」节。
 
+## 引擎桥结构(kernel)
+
+`bun-sidecar/src/kernel/bridge-pi.ts` 1263 -> 571 行,36 个 RPC 按主题拆到 `kernel/bridge/`。
+分发器仍是 `handlePiSessionRpc` 里的 if 链,每个分支一行调用 `rpcX(ctx)`——**纯搬家**,没有改成表驱动。
+
+| 模块 | 职责 |
+| --- | --- |
+| `bridge-pi.ts` | 门面:类型 re-export + `subscribePiSession` + `handlePiCreateSession` + 分发器 |
+| `bridge/shared.ts` | `PiSessionRecord` / `PiBridgeIo` / `PiBridgeDeps` / `RpcContext` + `readDottedPath` / `buildNestedOverride` |
+| `bridge/permission-write.ts` | `writePermissionMode`——权限档位唯一写入点,`set_auto_approve` 与 `set_permission_mode` 共用 |
+| `bridge/session-lifecycle.ts` | prompt / steer / cancel / destroy_session / get_health / get_session_state |
+| `bridge/interaction.ts` | user_response / extension_ui_response / set_auto_approve / reload_mcp_for_session |
+| `bridge/settings-permission.ts` | get_settings / set_settings / set_permission_mode |
+| `bridge/plan-goal.ts` | checkpoint_action / set_plan_mode / plan_action / goal_action / get_goal_state |
+| `bridge/session-tree.ts` | undo / get_tree / navigate_tree / fork_session |
+| `bridge/context-export.ts` | 压缩/上下文/消息/导出/会话名/模板/统计 |
+
+约定:
+- 类型放 `shared.ts` 而不是 `bridge-pi.ts`,是为了打断 `bridge-pi -> bridge/x -> bridge-pi` 类型环。
+- 文件名不能叫 `bridge/types.ts`——`scripts/check-core-coverage.sh` 按 basename 分类,会与 `kernel/types.ts`(EXCLUDED 纯类型)撞名。
+- 新方法加在对应主题文件里,`handlePiSessionRpc` 里加一行 `if (method === "x") { return rpcX(ctx); }`。
+- `RpcContext` 带 `method` 字段:`steer` 与 `follow_up` 共用 `rpcSteer`,靠它区分。
+- `permission-mode-contract.test.ts` 与 `slash-passthrough.test.ts` 扫的是整个 bridge 层/chat 层目录,不再钉单个文件。
 ## 后端对话 WS 结构
 
 `routes/chat-ws.ts` 曾是 1431 行，现已拆为 `routes/chat/` 五个模块。

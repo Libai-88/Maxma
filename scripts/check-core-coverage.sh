@@ -56,11 +56,16 @@ fi
 #
 # 2026-11-18 补：subagent（并发上限/超时/取消此前零测试，"超时"只写在描述里、代码不计时）、
 # extensions（扩展过滤直接决定审批扩展是否被误伤）、session-catalog（会话目录的状态机）。
+# 2026-12-08 补：bridge-pi.ts 按职责拆到 kernel/bridge/（体量棘轮）。七个新模块
+# 都落在引擎边界上，且已由 bridge-pi-rpc / contract-snapshot 直接覆盖，
+# 所以进 CORE 而不是 DEBT——它们不是"还没测到位"，而是本来就测得到。
 CORE_NAMES="events approval-gate mcp model bridge-pi plan goal pi-session pi-contract skills tools
 prompt request-telemetry project-paths subagent extensions maxma-approval maxma-blocker
 extension-ui opencode-zen persona-prompt shell-health session-catalog extension-template
 path-policy command-policy agent-audit maxma-path-policy maxma-audit
-task-graph maxma-hooks hook-types config runner audit capabilities.generated"
+task-graph maxma-hooks hook-types config runner audit capabilities.generated
+shared interaction permission-write plan-goal session-lifecycle session-tree
+settings-permission context-export"
 
 # 2026-11-18 补：session-catalog 从 DEBT 升进 CORE。它此前是 DEBT（下限 11%），
 # 而"重启后会话名还在吗"这条路径只能靠回读会话文件验证——补上

@@ -61,6 +61,23 @@ import type { ToolAnnotations } from "../../bun-sidecar/src/kernel/types";
 
 const REPO = path.resolve(import.meta.dir, "../..");
 const read = (rel: string): string => fs.readFileSync(path.join(REPO, rel), "utf8");
+/**
+ * kernel 桥层源码聚合。
+ *
+ * 原先 `bridge-pi.ts` 一个文件装下 36 个 RPC，所以下面两条契约直接扫它。
+ * 按职责拆到 `kernel/bridge/` 后（体量棘轮），`writePermissionMode` 搬到了
+ * `bridge/permission-write.ts`。扫「整个目录」而不是「两个固定文件」，
+ * 是为了下次再拆时这两条契约不用再改一次（与前端 chat 层同处理）。
+ */
+function kernelBridgeSource(): string {
+  const dir = path.join(REPO, "bun-sidecar/src/kernel/bridge");
+  const rels = ["bun-sidecar/src/kernel/bridge-pi.ts"].concat(
+    fs.existsSync(dir)
+      ? fs.readdirSync(dir).map((name) => `bun-sidecar/src/kernel/bridge/${name}`)
+      : [],
+  );
+  return rels.filter((rel) => rel.endsWith(".ts")).map(read).join("\n");
+}
 
 // 会话创建会读人设/贴纸/技能等数据目录内容；不隔离就会碰到仓库根目录的真数据。
 let dataDir = "";
@@ -508,11 +525,11 @@ describe("档位写入必须广播（PERM-ANNOUNCE-001）", () => {
   test("事件的载荷字段名三侧逐字一致：kernel 广播、前端类型、前端分支", () => {
     // 这条锁的是"跨边界字符串契约"——字段名 tsc 看不见，两侧各写一份就会各漂各的
     // （`permission_modes_enabled` 那次事故就是这个形状：读的人换了个没人产出的键）。
-    const kernelSrc = stripComments(read("bun-sidecar/src/kernel/bridge-pi.ts"));
+    const kernelSrc = stripComments(kernelBridgeSource());
     const emitter = kernelSrc.match(
       /function writePermissionMode\([\s\S]*?io\.sendEvent\(sessionId,\s*\{\s*type:\s*"([a-z_]+)",\s*payload:\s*\{\s*([a-z_]+):\s*mode\s*\}/u,
     );
-    expect(emitter, "bridge-pi.ts 的 writePermissionMode 形状变了（事件名/载荷字段名）").not.toBeNull();
+    expect(emitter, "kernel 桥层的 writePermissionMode 形状变了（事件名/载荷字段名）").not.toBeNull();
     const [eventName, payloadKey] = [emitter![1]!, emitter![2]!];
     expect(eventName).toBe("permission_mode_updated");
     expect(payloadKey, "载荷字段名必须是 permission_mode（与 REST 视图同名）").toBe("permission_mode");
@@ -571,7 +588,7 @@ describe("档位写入必须广播（PERM-ANNOUNCE-001）", () => {
       "sessions.ts 不许自己写 record.permissionMode——单写者在 kernel，否则广播会漏",
     ).not.toMatch(/record\.permissionMode\s*=/);
 
-    const kernelSrc = stripComments(read("bun-sidecar/src/kernel/bridge-pi.ts"));
+    const kernelSrc = stripComments(kernelBridgeSource());
     const directWrites = [...kernelSrc.matchAll(/record\.permissionMode\s*=/g)].length;
     expect(directWrites, "record.permissionMode 的赋值只许出现在 writePermissionMode 里").toBe(1);
     expect(kernelSrc).toMatch(/function writePermissionMode\(/);
