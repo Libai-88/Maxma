@@ -2,7 +2,32 @@
 
 > **本文件是项目唯一索引**。代码导航，不是历史记录；与代码/测试冲突时以代码为准并回来改本文。
 > **维护约定**：改动触及目录结构、入口、契约、命令、版本或文档清单时，须在同一次改动里同步更新本文。
-> 更新时间：2026-12-08（`version.py` = v2.7.0，已发布 Release；`useChat.ts` 已拆分为 `hooks/chat/` 六模块，683 行）；前端新增可选「液态玻璃」材质层（`data-material="liquid"`，只作用于浮层，默认 paper 零影响）；十套主题各配撞色（`--clash`，小面积使用，与 `--status-interrupted` 同源）；Workbench 2.0 P0–P3 已接入文件/编辑器/变更/命令/浏览器/任务，画布已从产物卡片钉板纠偏为 Konva 设计画板并由 Agent 工具接管，浏览器 P1 已补齐多页签、下载落盘与网络 allowlist。表情情绪词映射已收敛到 `bun-shared/sticker-moods.ts` 单一来源，便携包构建流程与「内置表情保持本地」的决策记录见「打包」节。
+> 更新时间：2026-12-08（`version.py` = v2.7.0，已发布 Release；前后端两个巨型事件层均已拆分：`useChat.ts` 2618→683、`chat-ws.ts` 1431→123）；前端新增可选「液态玻璃」材质层（`data-material="liquid"`，只作用于浮层，默认 paper 零影响）；十套主题各配撞色（`--clash`，小面积使用，与 `--status-interrupted` 同源）；Workbench 2.0 P0–P3 已接入文件/编辑器/变更/命令/浏览器/任务，画布已从产物卡片钉板纠偏为 Konva 设计画板并由 Agent 工具接管，浏览器 P1 已补齐多页签、下载落盘与网络 allowlist。表情情绪词映射已收敛到 `bun-shared/sticker-moods.ts` 单一来源，便携包构建流程与「内置表情保持本地」的决策记录见「打包」节。
+
+## 后端对话 WS 结构
+
+`routes/chat-ws.ts` 曾是 1431 行，现已拆为 `routes/chat/` 五个模块。
+`chat-ws.ts` 只剩门面：`ChatWsHub` / `WsData` / `KernelRpcResult` 三个契约类型
+加 re-export，`server.ts` 与 4 个测试文件的 import 路径不变。
+
+| 模块 | 行数 | 职责 |
+| --- | --- | --- |
+| `routes/chat-ws.ts` | ~123 | 门面：契约类型 + re-export |
+| `routes/chat/kernel-events.ts` | ~622 | `onKernelEvent` → `processKernelEvent` → `finishTurn` |
+| `routes/chat/client-messages.ts` | ~594 | 白名单分发 + 16 分支 + chat 起轮 |
+| `routes/chat/turn-state.ts` | ~164 | 回合/简报/复核状态 + 事件串行链 |
+| `routes/chat/ws-registry.ts` | ~129 | 连接注册表 + 每会话限流 |
+| `routes/chat/turn-watchdog.ts` | ~71 | 30 分钟硬超时看门狗 |
+
+与前端的同一套纪律：**状态与操作它的函数同文件**。`turnStates` / `wsBuckets` /
+`turnWatchdogTimer` 都不导出 Map 本身，只导出访问器——拆成「状态模块 + 操作模块」
+会造出第二份 Map，线上表现为「cancel 收不到正在跑的轮次」，类型系统看不见。
+
+依赖方向单向：`turn-state` ← `kernel-events`/`ws-registry`/`turn-watchdog` ←
+`client-messages` ← `chat-ws`。
+
+`forwardLlmUsage`（37 行）没有独立成文件：它只被 `processKernelEvent` 的
+`llm_usage` 分支调用，单独成文件只会增加跳转。
 
 ## 聊天事件层结构
 

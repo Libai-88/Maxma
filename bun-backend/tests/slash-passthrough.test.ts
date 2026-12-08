@@ -23,7 +23,15 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 const REPO = path.resolve(import.meta.dir, "../..");
-const chatWs = fs.readFileSync(path.join(REPO, "bun-backend/src/routes/chat-ws.ts"), "utf8");
+// 实现已从 chat-ws.ts 拆到 routes/chat/（体量棘轮）。扫整个 chat 层而不是
+// 单个文件，下次再拆不用改这条契约。
+const chatDir = path.join(REPO, "bun-backend/src/routes/chat");
+const chatWs = [
+  path.join(REPO, "bun-backend/src/routes/chat-ws.ts"),
+  ...(fs.existsSync(chatDir)
+    ? fs.readdirSync(chatDir).filter((n) => n.endsWith(".ts")).map((n) => path.join(chatDir, n))
+    : []),
+].map((f) => fs.readFileSync(f, "utf8")).join("\n");
 const refs = fs.readFileSync(path.join(REPO, "web/src/utils/references.ts"), "utf8");
 
 /** 从源码里抽出 `isSlashCommand` / `SLASH_COMMAND_RE` 的正则字面量，两侧逐字对账。 */

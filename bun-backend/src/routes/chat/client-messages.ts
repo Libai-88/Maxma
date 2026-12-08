@@ -1,0 +1,594 @@
+/**
+ * routes/chat/client-messages.ts — 客户端消息分发。
+ *
+ * 从 `routes/chat-ws.ts` 拆出（体量棘轮）。**逻辑未改**，只是搬家。
+ *
+ * ## 契约（docs/contracts/ws-events.md）
+ *
+ * - 白名单外的 type 静默丢弃（`CLIENT_MESSAGE_TYPES`）
+ * - `client_msg_id` 幂等去重（IDEMPOTENCY-001）
+ * - 同会话单连接持有 turn（CONN-MUTEX-001，其他连接发 chat → BUSY error）
+ * - 断开不销毁会话（AG-CONTEXT-001）
+ *
+ * ## 为什么不按业务域再切
+ *
+ * 16 个轻量分支平均 15 行，`chat` 起轮分支 233 行。按域切成 4 个文件会让
+ * 「加一个消息类型」从改 1 处变成改 3 处（分发 + 域文件 + 导出），而每个
+ * 文件都远低于 800 行上限。文件数是手段，不是目标。
+ */
+
+import type { ServerWebSocket } from "bun";
+import * as crypto from "node:crypto";
+
+import type { PiSessionRecord } from "../../../../bun-sidecar/src/kernel/bridge-pi";
+import { canvasCommandBroker } from "../../../../bun-sidecar/src/tools/canvas-broker";
+import { resolvePiModel } from "../../../../bun-sidecar/src/kernel/model";
+import { createTaskBrief } from "../../plugins/task-brief";
+import { enrichWithEvolutionContext } from "../chat-evolution";
+
+import { record as recordActivity } from "../../activity-hub";
+import { modelTuning } from "../../services/magpie";
+import { decryptProviderKey, findProvider, loadProviders } from "../providers";
+import { isPluginProvider } from "../../plugins/dsh";
+import { recordLlmUsageCall } from "../../llm-usage-ledger";
+import { getErrorCollector } from "../../error-collector";
+import { newTurnId } from "../chat-turns";
+import { CLIENT_MESSAGE_TYPES } from "../client-message-types";
+import { applyLocalModelFallback } from "../chat-model-fallback";
+import type { ChatWsHub, KernelRpcResult, WsData } from "../chat-ws";
+import { onKernelEvent } from "./kernel-events";
+import { wsTryConsume } from "./ws-registry";
+import {
+  deleteTaskBriefState,
+  deleteTaskReviewState,
+  deleteTurnState,
+  getTaskBriefState,
+  getTaskReviewState,
+  getTurnState,
+  hasTurnState,
+  setTaskBriefState,
+  setTaskReviewState,
+  setTurnState,
+  updateTaskBrief,
+  type PendingTaskBrief,
+} from "./turn-state";
+
+/** ACTION-FAIL-001：会话级动作 RPC 的失败不再静默。
+ *
+ * callKernelRpc 永不 throw——失败解析为 `{ ok: false, error }`，所以
+ * `.catch(() => {})` 连兜底都算不上，`ok:false` 路径更是完全不可见：
+ * 乐观 UI（自动执行开关 / 计划卡 / 检查点）会停在错误值上，用户重试
+ * 也毫无反应。这里按 steer/follow_up 的既有模式（collaboration_update）
+ * 把失败广播回客户端，由前端 toast 呈现。cancel 类调用有意不走红：
+ * 本地记录即真相（浏览器看到的事实不变），见 server.ts 的注释。 */
+async function callRpcStrict(
+  hub: ChatWsHub,
+  sessionId: string,
+  method: string,
+  params: Record<string, unknown>,
+  actionLabel: string,
+): Promise<void> {
+  let result: KernelRpcResult;
+  try {
+    result = await hub.callRpc(method, params);
+  } catch (error) {
+    hub.broadcast(sessionId, {
+      type: "action_failed",
+      payload: { action: actionLabel, message: String(error) },
+    });
+    return;
+  }
+  if (!result.ok) {
+    hub.broadcast(sessionId, {
+      type: "action_failed",
+      payload: { action: actionLabel, message: result.error },
+    });
+  }
+}
+
+/** 处理一条 client 消息（server.ts websocket.message 调用）。 */
+export function handleChatMessage(hub: ChatWsHub, ws: ServerWebSocket<WsData>, raw: string | Buffer): void {
+  let msg: Record<string, unknown>;
+  try {
+    msg = JSON.parse(String(raw)) as Record<string, unknown>;
+  } catch {
+    return;
+  }
+  if (!msg || typeof msg !== "object") return;
+
+  const sessionId = ws.data.sessionId;
+  const msgType = String(msg.type ?? "");
+  const record = hub.sessions.get(sessionId);
+
+  // ── ping（SESSION-ACTIVE-001：刷新活跃）──
+  if (msgType === "ping") {
+    ws.send(JSON.stringify({ type: "pong" }));
+    return;
+  }
+
+  // 白名单外静默丢弃
+  if (!CLIENT_MESSAGE_TYPES.has(msgType)) return;
+
+  const payload = (msg.payload ?? {}) as Record<string, unknown>;
+
+  // ── cancel ──
+  if (msgType === "cancel") {
+    const pendingBrief = getTaskBriefState(sessionId);
+    if (pendingBrief) {
+      deleteTaskBriefState(sessionId);
+      void onKernelEvent(hub, sessionId, { type: "done", payload: { turn_id: pendingBrief.turnId, cancelled: true } });
+      return;
+    }
+    const state = getTurnState(sessionId);
+    if (record?.currentGuard && state) {
+      state.cancelled = true;
+      // AG-IDEMPOTENCY-001：cancel 前已产出最终回复 → 补发 answer(partial)
+      // 并登记幂等 id（在 done{cancelled} 之前送达，保持前端 answer→done 顺序）
+      void hub
+        .callRpc("get_messages", { session_id: sessionId, limit: 4 })
+        .then((result) => {
+          if (!result.ok) return;
+          const messages = (result.result as { messages?: Array<Record<string, unknown>> }).messages ?? [];
+          let lastAnswer = "";
+          for (const m of messages) {
+            if (m.role === "assistant" && String(m.content ?? "").trim()) lastAnswer = String(m.content);
+          }
+          if (lastAnswer) {
+            hub.broadcast(sessionId, {
+              type: "answer",
+              payload: { turn_id: state.turnId, content: lastAnswer, partial: true },
+            });
+            if (state.clientMsgId) {
+              const ids = hub.seenClientMsgIds.get(sessionId) ?? [];
+              if (!ids.includes(state.clientMsgId)) {
+                ids.push(state.clientMsgId);
+                hub.seenClientMsgIds.set(sessionId, ids);
+              }
+            }
+          }
+        })
+        .catch(() => {})
+        .finally(() => {
+          void hub.callRpc("cancel", { session_id: sessionId }).catch(() => {});
+        });
+      return;
+    }
+    if (record) {
+      void hub.callRpc("cancel", { session_id: sessionId }).catch(() => {});
+    }
+    return;
+  }
+
+  if (msgType === "task_brief_answer") {
+    const pending = getTaskBriefState(sessionId);
+    const answer = String(payload.answer ?? "").trim().slice(0, 4000);
+    if (!pending || pending.busy || pending.result?.status !== "clarify" || !answer) return;
+    pending.answers.push(answer);
+    pending.rounds += 1;
+    if (pending.rounds > 4) {
+      pending.result = null;
+      hub.broadcast(sessionId, { type: "task_brief_update", payload: { turn_id: pending.turnId, status: "fallback", error: "澄清轮次已达上限，可使用原始请求执行。" } });
+      return;
+    }
+    void updateTaskBrief(hub, sessionId, pending);
+    return;
+  }
+
+  if (msgType === "task_brief_execute") {
+    const pending = getTaskBriefState(sessionId);
+    if (!pending || pending.busy) return;
+    if (payload.use_original !== true && pending.result?.status !== "ready") return;
+    const message = payload.use_original === true
+      ? pending.originalRequest
+      : typeof payload.execution_prompt === "string" ? payload.execution_prompt.trim().slice(0, 20_000) : "";
+    if (!message) return;
+    deleteTaskBriefState(sessionId);
+    const enrichedMessage = enrichWithEvolutionContext(message, sessionId, pending.turnId);
+    void hub.callRpc("prompt", { session_id: sessionId, message: enrichedMessage, ...pending.promptOptions }).then((result) => {
+      if (!result.ok) {
+        void onKernelEvent(hub, sessionId, { type: "error", payload: { code: "TASK_BRIEF_EXECUTE_ERROR", message: result.error } });
+        void onKernelEvent(hub, sessionId, { type: "done", payload: { turn_id: pending.turnId } });
+      }
+    }).catch((error) => {
+      void onKernelEvent(hub, sessionId, { type: "error", payload: { code: "TASK_BRIEF_EXECUTE_ERROR", message: String(error) } });
+      void onKernelEvent(hub, sessionId, { type: "done", payload: { turn_id: pending.turnId } });
+    });
+    return;
+  }
+
+  if (msgType === "task_brief_cancel") {
+    const pending = getTaskBriefState(sessionId);
+    if (pending) {
+      deleteTaskBriefState(sessionId);
+      void onKernelEvent(hub, sessionId, { type: "done", payload: { turn_id: pending.turnId, cancelled: true } });
+    }
+    return;
+  }
+
+  if (msgType === "task_review") {
+    const review = getTaskReviewState(sessionId);
+    if (!review || hasTurnState(sessionId) || record?.currentGuard) return;
+    const action = payload.action === "accept" ? "accept" : payload.action === "revise" ? "revise" : "";
+    if (!action) return;
+    if (action === "accept") {
+      deleteTaskReviewState(sessionId);
+      hub.broadcast(sessionId, { type: "task_review_update", payload: { status: "accepted", turn_id: review.turnId } });
+      return;
+    }
+    const feedback = String(payload.feedback ?? "").trim().slice(0, 4000);
+    if (!feedback) return;
+    deleteTaskReviewState(sessionId);
+    const turnId = newTurnId();
+    const revisionMessage = `请根据用户对上一轮结果的反馈进行修订，并直接完成修订后的任务。\n用户反馈：${feedback}`;
+    hub.broadcast(sessionId, { type: "task_review_update", payload: { status: "revising", turn_id: turnId, message: revisionMessage } });
+    handleChatMessage(hub, ws, JSON.stringify({
+      type: "chat",
+      payload: { message: revisionMessage, turn_id: turnId, client_msg_id: `review-${turnId}` },
+    }));
+    return;
+  }
+
+  if (msgType === "steer" || msgType === "follow_up") {
+    const state = getTurnState(sessionId);
+    const message = String(payload.message ?? "").trim().slice(0, 4000);
+    if (!state || !record?.currentGuard || !message) return;
+    const mode = msgType === "steer" ? "steer" : "follow_up";
+    void hub.callRpc(mode, { session_id: sessionId, message }).then((result) => {
+      if (!result.ok) {
+        hub.broadcast(sessionId, { type: "collaboration_update", payload: { status: "error", mode, message: result.error } });
+        return;
+      }
+      hub.broadcast(sessionId, { type: "collaboration_update", payload: { status: "queued", mode, message } });
+    }).catch((error) => {
+      hub.broadcast(sessionId, { type: "collaboration_update", payload: { status: "error", mode, message: String(error) } });
+    });
+    return;
+  }
+
+  // ── user_response（ask_user 应答）──
+  if (msgType === "user_response") {
+    void callRpcStrict(hub, sessionId, "user_response", { session_id: sessionId, ...payload }, "应答");
+    return;
+  }
+
+  // ── extension_ui_response（扩展对话框应答，EXT-UI-001）──
+  if (msgType === "extension_ui_response") {
+    void callRpcStrict(hub, sessionId, "extension_ui_response", { session_id: sessionId, ...payload }, "扩展对话框应答");
+    return;
+  }
+
+  // ── update_auto_approve ──
+  if (msgType === "update_auto_approve") {
+    const autoApprove = Boolean(payload.auto_approve);
+    void callRpcStrict(hub, sessionId, "set_auto_approve", { session_id: sessionId, auto_approve: autoApprove }, "自动执行开关");
+    return;
+  }
+
+  // ── plan_response → plan_action ──
+  if (msgType === "plan_response") {
+    const planPayload: Record<string, unknown> = {
+      session_id: sessionId,
+      plan_id: String(payload.plan_id ?? ""),
+      action: String(payload.action ?? ""),
+    };
+    if (payload.modified_plan) planPayload.modified_plan = payload.modified_plan;
+    void callRpcStrict(hub, sessionId, "plan_action", planPayload, "计划操作");
+    return;
+  }
+
+  // ── set_plan_mode ──
+  if (msgType === "set_plan_mode") {
+    void callRpcStrict(hub, sessionId, "set_plan_mode", { session_id: sessionId, enabled: Boolean(payload.enabled) }, "计划模式");
+    return;
+  }
+
+  // ── checkpoint_action ──
+  if (msgType === "checkpoint_action") {
+    const checkpointPayload: Record<string, unknown> = {
+      session_id: sessionId,
+      action: String(payload.action ?? ""),
+    };
+    if (payload.goal) checkpointPayload.goal = payload.goal;
+    void callRpcStrict(hub, sessionId, "checkpoint_action", checkpointPayload, "检查点操作");
+    return;
+  }
+
+  // ── goal_action（回执带最新 goal 状态）──
+  if (msgType === "goal_action") {
+    const goalPayload: Record<string, unknown> = {
+      session_id: sessionId,
+      action: String(payload.action ?? ""),
+    };
+    if (payload.objective) goalPayload.objective = payload.objective;
+    if (payload.token_budget !== undefined && payload.token_budget !== null) {
+      goalPayload.token_budget = payload.token_budget;
+    }
+    void hub
+      .callRpc("goal_action", goalPayload)
+      .then((result) => {
+        if (result.ok) {
+          const state = (result.result as { state?: unknown }).state;
+          if (state) {
+            const goalState = state as { goal?: unknown };
+            hub.broadcast(sessionId, { type: "goal_updated", payload: { goal: goalState.goal, state } });
+          }
+        }
+      })
+      .catch(() => {});
+    return;
+  }
+
+  // ── canvas_agent_result（回执唤醒 canvas 工具，不进聊天事件流）──
+  if (msgType === "canvas_agent_result") {
+    canvasCommandBroker.resolve(sessionId, payload);
+    return;
+  }
+
+  // ── artifact_action（token=base64(路径) → 读文件 → artifact_result）──
+  if (msgType === "artifact_action") {
+    const artifactId = String(payload.artifact_id ?? "");
+    const actionId = String(payload.action_id ?? "");
+    const token = String(payload.token ?? "");
+    let fileContent: string | null = null;
+    let fileError: string | null = null;
+    if (token) {
+      try {
+        const filePath = Buffer.from(token, "base64").toString("utf8");
+        const fsMod = require("node:fs") as typeof import("node:fs");
+        if (fsMod.existsSync(filePath) && fsMod.statSync(filePath).isFile()) {
+          fileContent = fsMod.readFileSync(filePath, "utf8");
+        } else {
+          fileError = "File not found";
+        }
+      } catch (err) {
+        fileError = String(err);
+      }
+    }
+    ws.send(
+      JSON.stringify({
+        type: "artifact_result",
+        payload: {
+          artifact_id: artifactId,
+          action_id: actionId,
+          status: fileContent !== null ? "completed" : "error",
+          content: fileContent,
+          error: fileError,
+        },
+      }),
+    );
+    return;
+  }
+
+  // ── chat（发起 turn）──
+  if (msgType === "chat") {
+    const userMessage = String(payload.message ?? "").trim();
+    if (!userMessage) return;
+    deleteTaskReviewState(sessionId);
+
+    // IDEMPOTENCY-001：client_msg_id 幂等去重
+    const clientMsgId = payload.client_msg_id;
+    const seenIds = hub.seenClientMsgIds.get(sessionId) ?? [];
+    if (typeof clientMsgId === "string" && clientMsgId) {
+      if (seenIds.includes(clientMsgId)) {
+        console.info(`[ws] 重复 client_msg_id=${clientMsgId.slice(0, 12)} 已忽略（幂等去重）`);
+        return;
+      }
+    }
+
+    // CONN-MUTEX-001：运行中拒绝新 turn。turnStates 在 chat 接受时同步登记、
+    // done 时清除——比 kernel currentGuard（异步置位）更早，消除竞态窗口。
+    if (record?.currentGuard || hasTurnState(sessionId)) {
+      hub.broadcast(sessionId, {
+        type: "error",
+        payload: {
+          code: "BUSY",
+          message: "上一条消息仍在处理中，请稍后",
+          category: "system_error",
+          trace_id: crypto.randomUUID().replace(/-/g, ""),
+        },
+      });
+      return;
+    }
+
+    // WS per-session 限流（超限 → error{RATE_LIMITED} 仅回本连接）
+    const rl = wsTryConsume(sessionId);
+    if (!rl.allowed) {
+      ws.send(JSON.stringify({ type: "error", payload: rl.errorPayload }));
+      return;
+    }
+
+    // 回合状态登记（done 到达时闭合）
+    const turnId = newTurnId(payload.turn_id);
+    setTurnState(sessionId, {
+      turnId,
+      userMessage,
+      clientMsgId: typeof clientMsgId === "string" ? clientMsgId : "",
+      modelName: String(payload.model_name ?? ""),
+      providerId: String(payload.provider_id ?? ""),
+      maxTokens: 256_000,
+      startedAt: performance.now(),
+      approvalCount: 0,
+      approvalSignatures: new Map(),
+      priceStatus: "unknown",
+      cacheStatus: "unknown",
+      modelUsageRequests: [],
+      requestCount: 0,
+      finalAnswer: "",
+      memoryActivity: [],
+      cancelled: false,
+    });
+
+    recordActivity("turn", "turn_start", { session_id: sessionId, turn_id: turnId, message: userMessage });
+
+    void (async () => {
+      try {
+        let providerId = typeof payload.provider_id === "string" ? payload.provider_id : "";
+        let modelName = typeof payload.model_name === "string" ? payload.model_name : "";
+        let selectedModel = record?.session.model;
+        if (providerId && modelName) {
+          let provider = findProvider(loadProviders(), providerId);
+          // 插件提供的渠道**不在 providers.yaml 里**（凭据与端点在插件自己的适配器里），
+          // 所以「查不到就报错」会把插件模型整条链路挡在门外
+          //（pi 侧其实已经能解析 —— 见 kernel/model.ts 的 registerPluginProviderOn）。
+          const pluginProvided = !provider && isPluginProvider(providerId);
+          if (!provider && !pluginProvided) {
+            throw new Error(`所选提供商不可用：${providerId}`);
+          }
+          if (provider && provider.enabled === false) {
+            throw new Error(`所选提供商不可用：${providerId}`);
+          }
+          let resolved = await resolvePiModel(
+            {
+              model: modelName,
+              provider: providerId,
+              // 插件渠道没有 base_url / api_key / provider_type 可传：
+              // 这些都由插件适配器自己决定，传空值反而会覆盖它的配置。
+              ...(provider
+                ? {
+                    baseUrl: typeof provider.base_url === "string" ? provider.base_url : undefined,
+                    apiKey: decryptProviderKey(provider.api_key),
+                    providerType: typeof provider.provider_type === "string" ? provider.provider_type : undefined,
+                    ...modelTuning(provider, modelName),
+                  }
+                : {}),
+              maxTokens: Number(payload.max_tokens) || undefined,
+            },
+            record?.session.modelRuntime,
+          );
+          if (!record) throw new Error(`会话不存在：${sessionId}`);
+
+          // MOD-1：本地模型不可达时，先换到排序后的下一个候选，再开始本轮。
+          // 只做一次短路回退，且只对 providers.yaml 里的本机渠道预检。
+          if (provider) {
+            const switched = await applyLocalModelFallback({
+              provider,
+              providerId,
+              modelName,
+              maxTokens: Number(payload.max_tokens) || undefined,
+              modelRuntime: record.session.modelRuntime,
+              sessionId,
+              turnId,
+              broadcast: (id, event) => hub.broadcast(id, event),
+            });
+            if (switched) {
+              ({ providerId, modelName, resolved } = switched);
+            }
+          }
+
+          selectedModel = resolved.model;
+          record.modelPriceStatus = resolved.priceStatus;
+          record.modelCacheStatus = resolved.cacheStatus;
+          const activeTurn = getTurnState(sessionId);
+          if (activeTurn?.turnId === turnId) {
+            activeTurn.priceStatus = resolved.priceStatus;
+            activeTurn.cacheStatus = resolved.cacheStatus;
+            activeTurn.providerId = providerId;
+            activeTurn.modelName = modelName;
+          }
+          await record.session.setModel(resolved.model);
+        }
+        const promptOptions = {
+          ...(typeof payload.thinking === "string" && payload.thinking
+            ? { thinking_level: payload.thinking }
+            : typeof payload.thinking === "boolean"
+              ? { thinking_level: payload.thinking ? "high" : "off" }
+              : {}),
+          ...(providerId ? { provider_id: providerId } : {}),
+          ...(modelName ? { model_name: modelName } : {}),
+          ...(typeof payload.temperature === "number" && payload.temperature >= -1 && payload.temperature <= 2
+            ? { temperature: payload.temperature }
+            : {}),
+          ...(typeof payload.max_tokens === "number" && payload.max_tokens > 0 && payload.max_tokens <= 65536
+            ? { max_tokens: Math.floor(payload.max_tokens) }
+            : {}),
+        };
+        if (payload.task_brief === true) {
+          if (!record || !selectedModel) throw new Error("当前会话没有可用模型，无法进行需求对齐");
+          const pending: PendingTaskBrief = {
+            turnId,
+            originalRequest: userMessage,
+            answers: [],
+            model: selectedModel,
+            runtime: record.session.modelRuntime,
+            result: null,
+            busy: false,
+            rounds: 0,
+            promptOptions,
+          };
+          setTaskBriefState(sessionId, pending);
+          await updateTaskBrief(hub, sessionId, pending);
+          return { ok: true as const, result: null };
+        }
+        // SLASH-PASSTHROUGH-001：斜杠命令**不做行为偏好富化**。
+        //
+        // `enrichWithEvolutionContext` 会在消息**尾部追加**注入文本。而 pi 只把
+        // 「整条消息以 /name 开头且不含其他内容」识别为命令（`session.prompt` 的
+        // expandPromptTemplates）。一旦尾部被追加，命令就退化成普通文本发给模型——
+        // 实测症状：扩展的 /probe-confirm 变成了"（发生错误，回复未完成）"，
+        // 因为模型收到了 `/probe-confirm\n\n[Maxma 行为偏好…]`。
+        // 扩展命令与 prompt templates 是 pi 的能力面，不能被我们的富化挡掉。
+        const isSlashCommand = /^\/[a-z][\w-]*(\s[\s\S]*)?$/i.test(userMessage);
+        const enrichedMessage = isSlashCommand
+          ? userMessage
+          : enrichWithEvolutionContext(userMessage, sessionId, turnId);
+        return hub.callRpc("prompt", {
+          session_id: sessionId,
+          message: enrichedMessage,
+          ...promptOptions,
+        });
+      } catch (error) {
+        await onKernelEvent(hub, sessionId, {
+          type: "error",
+          payload: {
+            code: "MODEL_CONFIG_ERROR",
+            message: error instanceof Error ? error.message : String(error),
+            diagnostic: {
+              name: error instanceof Error ? error.name : typeof error,
+              stack: error instanceof Error ? error.stack ?? null : null,
+              stage: "model_resolution",
+            },
+          },
+        });
+        await onKernelEvent(hub, sessionId, { type: "done", payload: {} });
+        return { ok: true as const, result: null };
+      }
+    })()
+      .then((result) => {
+        if (!result.ok) {
+          deleteTurnState(sessionId);
+          // DIAG-WIRE-001：turn 级失败写入收集器（带 trace_id/session_id，
+          // 对齐 Python chat.py turn-task except 分支）
+          try {
+            getErrorCollector().addError("ERROR", "agent", `[SIDECAR_UNAVAILABLE] ${result.error}`, {
+              trace_id: crypto.randomUUID().replace(/-/g, ""),
+              session_id: sessionId,
+              logger_name: "chat.turn",
+            });
+          } catch {
+            /* 收集器故障不影响主流程 */
+          }
+          hub.broadcast(sessionId, {
+            type: "error",
+            payload: { message: result.error, category: "system_error" },
+          });
+        }
+      })
+      .catch((err) => {
+        deleteTurnState(sessionId);
+        try {
+          getErrorCollector().addError("ERROR", "agent", `[SIDECAR_UNAVAILABLE] ${String(err)}`, {
+            trace_id: crypto.randomUUID().replace(/-/g, ""),
+            session_id: sessionId,
+            logger_name: "chat.turn",
+          });
+        } catch {
+          /* 收集器故障不影响主流程 */
+        }
+        hub.broadcast(sessionId, {
+          type: "error",
+          payload: { message: String(err), category: "system_error" },
+        });
+      });
+    return;
+  }
+}
