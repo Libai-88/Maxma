@@ -2,7 +2,35 @@
 
 > **本文件是项目唯一索引**。代码导航，不是历史记录；与代码/测试冲突时以代码为准并回来改本文。
 > **维护约定**：改动触及目录结构、入口、契约、命令、版本或文档清单时，须在同一次改动里同步更新本文。
-> 更新时间：2026-12-08（`version.py` = v2.7.0，已发布 Release）；前端新增可选「液态玻璃」材质层（`data-material="liquid"`，只作用于浮层，默认 paper 零影响）；十套主题各配撞色（`--clash`，小面积使用，与 `--status-interrupted` 同源）；Workbench 2.0 P0–P3 已接入文件/编辑器/变更/命令/浏览器/任务，画布已从产物卡片钉板纠偏为 Konva 设计画板并由 Agent 工具接管，浏览器 P1 已补齐多页签、下载落盘与网络 allowlist。表情情绪词映射已收敛到 `bun-shared/sticker-moods.ts` 单一来源，便携包构建流程与「内置表情保持本地」的决策记录见「打包」节。
+> 更新时间：2026-12-08（`version.py` = v2.7.0，已发布 Release；`useChat.ts` 已拆分为 `hooks/chat/` 六模块，683 行）；前端新增可选「液态玻璃」材质层（`data-material="liquid"`，只作用于浮层，默认 paper 零影响）；十套主题各配撞色（`--clash`，小面积使用，与 `--status-interrupted` 同源）；Workbench 2.0 P0–P3 已接入文件/编辑器/变更/命令/浏览器/任务，画布已从产物卡片钉板纠偏为 Konva 设计画板并由 Agent 工具接管，浏览器 P1 已补齐多页签、下载落盘与网络 allowlist。表情情绪词映射已收敛到 `bun-shared/sticker-moods.ts` 单一来源，便携包构建流程与「内置表情保持本地」的决策记录见「打包」节。
+
+## 聊天事件层结构
+
+`hooks/useChat.ts` 曾是 2618 行巨型文件，现已按**事件作用域**拆开：
+
+| 模块 | 行数 | 职责 |
+| --- | --- | --- |
+| `hooks/useChat.ts` | ~683 | 门面：hook 组装、send 系列、公开 re-export |
+| `hooks/chat/eventRegistry.ts` | ~115 | `SERVER_EVENT_HANDLER_TYPES` 编译期登记表 |
+| `hooks/chat/turnStore.ts` | ~374 | turns 缓存、800ms 防抖持久化、后端校准 |
+| `hooks/chat/sessionConnection.ts` | ~345 | WS 连接、心跳、指数退避重连 |
+| `hooks/chat/sessionEvents.ts` | ~542 | 会话级事件（不依赖 currentTurn） |
+| `hooks/chat/turnEvents.ts` | ~711 | 回合级事件（作用于 currentTurn） |
+| `hooks/chat/recap.ts` | ~96 | 闲置回顾调度 |
+
+三条纪律：
+
+1. **会话级必须在 `currentTurn` 守卫之前**。心跳/用量/目标/档位/队列/扩展 UI/
+   记忆回执在空闲时也要生效，放进回合级 switch 会被提前 return 吞掉
+   （R-005 心跳误判就是这么来的）。`handleSessionEvent` 返回 boolean 表达
+   「已消费」。
+2. **状态与操作它的函数同文件**。`turnsCache`/`_persistTimers` 是模块级单例，
+   拆成「状态模块 + 操作模块」会造出两份缓存（表现为切会话丢历史，类型系统看不见）。
+3. **依赖方向单向**：`turnStore` ← `sessionEvents`/`turnEvents` ← `useChat` ←
+   `sessionConnection`（事件以 `onEvent` 注入，连接层不认识事件语义）。
+
+`done` 事件在两处都有分支，是设计使然：会话级部分（同步 contextUsage、清流式状态）
+在 `currentTurn` 为 null 时也要跑；回合级部分负责落库、清失败轮索引、调度回顾。
 
 ## 死代码口径
 

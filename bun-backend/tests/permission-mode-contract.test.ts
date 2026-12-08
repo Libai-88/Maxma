@@ -541,12 +541,24 @@ describe("档位写入必须广播（PERM-ANNOUNCE-001）", () => {
       `${eventName} 由 kernel 产出，不许同时被说成后端合成事件`,
     ).toBe(false);
 
-    // 前端必须有真实分支：登记了却没分支正是 WS-EVENT-SINK-001 的原缺陷
-    const useChatSrc = stripComments(read("web/src/hooks/useChat.ts"));
+    // 前端必须有真实分支：登记了却没分支正是 WS-EVENT-SINK-001 的原缺陷。
+    //
+    // 登记表与事件分支已从 useChat.ts 拆到 hooks/chat/（体量棘轮），所以这里
+    // 扫整个前端 chat 层而不是单个文件。扫「整个目录」而不是「两个固定文件」，
+    // 是为了下次再拆时这条契约不用再改一次。
+    const chatDir = path.join(REPO, "web/src/hooks/chat");
+    const chatLayer = ["web/src/hooks/useChat.ts"]
+      .concat(
+        fs.existsSync(chatDir)
+          ? fs.readdirSync(chatDir).map((name) => `web/src/hooks/chat/${name}`)
+          : [],
+      )
+      .filter((rel) => /\.tsx?$/.test(rel));
+    const registrySrc = chatLayer.map((rel) => stripComments(read(rel))).join("\n");
     expect(
-      useChatSrc.includes(`'${eventName}'`) &&
-        new RegExp(`^\\s{2}${eventName}: true,$`, "m").test(useChatSrc),
-      `${eventName} 需在 useChat.ts 有处理分支并登记进 SERVER_EVENT_HANDLER_TYPES`,
+      registrySrc.includes(`'${eventName}'`) &&
+        new RegExp(`^\\s{2}${eventName}: true,$`, "m").test(registrySrc),
+      `${eventName} 需在前端 chat 层有处理分支并登记进 SERVER_EVENT_HANDLER_TYPES`,
     ).toBe(true);
   });
 

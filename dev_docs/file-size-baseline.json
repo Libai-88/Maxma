@@ -3,8 +3,8 @@
   "limit": 800,
   "files": {
     "bun-backend/src/routes/chat-ws.ts": {
-      "lines": 1433,
-      "meaningful": 1356
+      "lines": 1431,
+      "meaningful": 1352
     },
     "bun-backend/src/routes/mcp.ts": {
       "lines": 936,
@@ -15,31 +15,27 @@
       "meaningful": 846
     },
     "bun-sidecar/src/kernel/bridge-pi.ts": {
-      "lines": 1266,
-      "meaningful": 1194
+      "lines": 1263,
+      "meaningful": 1191
     },
     "web/src/api/index.ts": {
-      "lines": 1024,
-      "meaningful": 879
-    },
-    "web/src/hooks/useChat.ts": {
-      "lines": 2645,
-      "meaningful": 2497
+      "lines": 1002,
+      "meaningful": 860
     },
     "web/src/stores/jetHub.ts": {
       "lines": 1333,
-      "meaningful": 1199
+      "meaningful": 1202
     },
     "web/src/types/index.ts": {
-      "lines": 1167,
-      "meaningful": 1047
+      "lines": 1108,
+      "meaningful": 1000
     },
     "web/src/views/ExtensionView.tsx": {
-      "lines": 1016,
-      "meaningful": 949
+      "lines": 919,
+      "meaningful": 861
     },
     "web/src/views/JetHubView.tsx": {
-      "lines": 1113,
+      "lines": 1111,
       "meaningful": 1055
     }
   }
