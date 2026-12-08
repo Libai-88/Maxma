@@ -2,10 +2,6 @@
   "_comment": "巨型文件体量棘轮基线（每个文件 >800 行）。存量只准降不准涨；新文件越界必须拆分，不许加进基线。",
   "limit": 800,
   "files": {
-    "bun-backend/src/routes/mcp.ts": {
-      "lines": 936,
-      "meaningful": 864
-    },
     "web/src/api/index.ts": {
       "lines": 1002,
       "meaningful": 860

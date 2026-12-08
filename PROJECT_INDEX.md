@@ -4,6 +4,23 @@
 > **维护约定**：改动触及目录结构、入口、契约、命令、版本或文档清单时，须在同一次改动里同步更新本文。
 > 更新时间：2026-12-08（`version.py` = v2.7.0，已发布 Release；前后端两个巨型事件层均已拆分：`useChat.ts` 2618→683、`chat-ws.ts` 1431→123）；前端新增可选「液态玻璃」材质层（`data-material="liquid"`，只作用于浮层，默认 paper 零影响）；十套主题各配撞色（`--clash`，小面积使用，与 `--status-interrupted` 同源）；Workbench 2.0 P0–P3 已接入文件/编辑器/变更/命令/浏览器/任务，画布已从产物卡片钉板纠偏为 Konva 设计画板并由 Agent 工具接管，浏览器 P1 已补齐多页签、下载落盘与网络 allowlist。表情情绪词映射已收敛到 `bun-shared/sticker-moods.ts` 单一来源，便携包构建流程与「内置表情保持本地」的决策记录见「打包」节。
 
+## MCP 路由结构(routes/mcp)
+
+`bun-backend/src/routes/mcp.ts` 936 -> 58 行,按职责拆到 `routes/mcp/`。
+
+| 模块 | 职责 |
+| --- | --- |
+| `mcp.ts` | 门面:re-export,`createMcpRoutes` / `loadRaw` 等路径不变 |
+| `mcp/store.ts` | yaml 读写 + `findEntry` / `reloadView` |
+| `mcp/validate.ts` | 422 字段校验(Pydantic v2 lax)+ transport 级 400 构建 |
+| `mcp/probe.ts` | `collectMcpTools` + `fetchRegistry` + `McpDeps` + `SMITHERY_REGISTRY_URL` |
+| `mcp/oauth-routes.ts` | OAuth 5 端点;`fail` / `readBody` 由 `routes.ts` 传入 |
+| `mcp/routes.ts` | 其余 13 端点 + `fail` / `readBody` 两个共用出口 |
+
+约定:
+- `mcp/oauth-routes.ts` 与既有的 `mcp-oauth.ts` 分工:后者是 OAuth 底层(pending state / code 交换 / token 存取),前者只有路由编解码。命名刻意不同。
+- `fail` / `readBody` 是全部路由共用的错误出口与请求体读取,**只许有一份**。改动时改 `mcp/routes.ts`,不要在每个域文件里各写一份——两份会各自漂。
+- `SMITHERY_REGISTRY_URL` 在 `mcp/probe.ts`:registry 与 oauth 共用同一个上游地址。
 ## Provider 路由结构(routes/providers)
 
 `bun-backend/src/routes/providers.ts` 918 -> 53 行,按职责拆到 `routes/providers/`。
