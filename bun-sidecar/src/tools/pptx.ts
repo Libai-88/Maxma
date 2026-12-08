@@ -9,6 +9,8 @@
 import PptxGenJS from "pptxgenjs";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 
+import { decodeXmlText } from "./ooxml";
+
 const MAX_SLIDES = 80;
 const MAX_BULLETS = 10;
 const MAX_BULLET_CHARS = 600;
@@ -243,16 +245,4 @@ export function pptxText(bytes: Uint8Array): string {
         .filter(Boolean));
     return `## 幻灯片 ${index + 1}\n${shapeTexts.join("\n")}`;
   }).join("\n\n");
-}
-
-function decodeXmlText(value: string): string {
-  return value
-    .replace(/<!\[CDATA\[(.*?)\]\]>/gs, "$1")
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&apos;/g, "'")
-    .replace(/&#(\d+);/g, (_, code: string) => String.fromCodePoint(Number(code)))
-    .replace(/&#x([\da-f]+);/gi, (_, code: string) => String.fromCodePoint(Number.parseInt(code, 16)));
 }

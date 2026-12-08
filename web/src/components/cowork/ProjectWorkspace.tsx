@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { Bell, BellOff, Loader2, Plus, RefreshCw, X } from 'lucide-react'
 
+import { parseRoots } from '@/components/cowork/taskUi'
 import { api } from '@/api'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
@@ -16,15 +17,6 @@ const TAB_LABELS: Record<ProjectTab, string> = {
   assets: '资产',
   schedules: '定时',
   settings: '设置',
-}
-
-function parseRoots(json: string): string[] {
-  try {
-    const parsed = JSON.parse(json)
-    return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === 'string') : []
-  } catch {
-    return []
-  }
 }
 
 export function ProjectNotice({ message, onClose }: { message: string; onClose: () => void }) {

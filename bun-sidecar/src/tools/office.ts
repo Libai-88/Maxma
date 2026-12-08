@@ -3,6 +3,7 @@ import * as path from "node:path";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 
 import { textResult, type MaxmaToolDescriptor, type MaxmaToolResult } from "./descriptor";
+import { capture, columnName, decodeXmlText, docxPlainText, escapeXml } from "./ooxml";
 import { editDocx, editPptx } from "./office-edit";
 import { pptxGenerate, pptxText, type PptxSlide } from "./pptx";
 
@@ -49,40 +50,6 @@ function resolveWritableFile(cwd: string, requestedPath: string, writeRoots?: st
 function limitText(text: string, maxChars: number): string {
   if (text.length <= maxChars) return text;
   return `${text.slice(0, maxChars)}\n\n[内容已截断，原始字符数：${text.length}]`;
-}
-
-function escapeXml(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&apos;");
-}
-
-function decodeXmlText(value: string): string {
-  return value
-    .replace(/<!\[CDATA\[(.*?)\]\]>/gs, "$1")
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&apos;/g, "'")
-    .replace(/&#(\d+);/g, (_, code: string) => String.fromCodePoint(Number(code)))
-    .replace(/&#x([\da-f]+);/gi, (_, code: string) => String.fromCodePoint(Number.parseInt(code, 16)));
-}
-
-/**
- * 正则捕获组的取值助手。
- *
- * `match[1]` 在类型上是 `string | undefined`（`noUncheckedIndexedAccess` 下更明确），
- * 直接传给 `decodeXmlText(text: string)` 会报 TS2345。这里统一收口：
- * 捕获组缺失（理论上不应发生，正则里有该组）时退化为空串，而不是让 undefined
- * 流进 XML 解码。**不做非空断言**——真出现形状变化时，空串比崩溃更安全，
- * 而且这段代码解析的是用户上传的 Office 文件（半可控输入）。
- */
-function capture(match: RegExpMatchArray | RegExpExecArray, index = 1): string {
-  return match[index] ?? "";
 }
 
 /** 选区文本不允许跨段/跨页：一次结构化编辑只改一个可定位文本单元。 */
@@ -207,12 +174,6 @@ function formatDocxParagraph(paragraph: DocxParagraph): string {
     : "";
   const heading = paragraph.heading > 0 && body ? `${"#".repeat(Math.min(paragraph.heading, 6))} ${body}` : decorated;
   return [heading, ...paragraph.images].filter(Boolean).join("\n");
-}
-
-function docxPlainText(fragment: string): string {
-  return [...fragment.matchAll(/<w:t(?:\s[^>]*)?>(.*?)<\/w:t>/gs)]
-    .map((textMatch) => decodeXmlText(capture(textMatch)))
-    .join("");
 }
 
 function docxText(bytes: Uint8Array): string {
@@ -353,17 +314,6 @@ function docxArchive(content: string): Uint8Array {
     "word/styles.xml": strToU8(stylesXml),
     "word/_rels/document.xml.rels": strToU8("<?xml version=\"1.0\" encoding=\"UTF-8\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rIdStyles\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles\" Target=\"styles.xml\"/></Relationships>"),
   });
-}
-
-function columnName(index: number): string {
-  let value = index + 1;
-  let name = "";
-  while (value > 0) {
-    const remainder = (value - 1) % 26;
-    name = String.fromCharCode(65 + remainder) + name;
-    value = Math.floor((value - 1) / 26);
-  }
-  return name;
 }
 
 interface XlsxSheetInput {

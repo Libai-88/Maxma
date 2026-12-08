@@ -9,6 +9,7 @@
 import { lazy, Suspense, useMemo } from 'react'
 import { Copy, ExternalLink, FileWarning, FolderOpen, Pencil, Plus, Save, X } from 'lucide-react'
 
+import { extOf, formatBytes } from '@/lib/fileMeta'
 import { Markdown } from '@/components/common/Markdown'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
@@ -69,17 +70,6 @@ interface FilePreviewProps {
 }
 
 const LANGS = new Set(['ts', 'tsx', 'js', 'jsx', 'mjs', 'cjs', 'json', 'css', 'scss', 'html', 'py', 'go', 'rs', 'sh', 'bash', 'yml', 'yaml', 'toml', 'sql', 'md'])
-
-function extOf(name: string): string {
-  const dot = name.lastIndexOf('.')
-  return dot >= 0 ? name.slice(dot + 1).toLowerCase() : ''
-}
-
-function formatBytes(size: number): string {
-  if (size < 1024) return `${size} B`
-  if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`
-  return `${(size / (1024 * 1024)).toFixed(1)} MB`
-}
 
 const KEYWORDS = new Set([
   'as', 'async', 'await', 'break', 'case', 'catch', 'class', 'const', 'continue', 'default', 'delete',

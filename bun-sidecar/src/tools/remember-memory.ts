@@ -15,56 +15,8 @@
 import * as path from "node:path";
 import * as fs from "node:fs/promises";
 import type { MaxmaToolDescriptor } from "./descriptor";
+import { readDoc, safeKey, shortHash, writeDoc } from "./memory-doc";
 import { memoryFilePath, projectMemoryDir, sessionMemoryDir, localTimestamp } from "./memory";
-
-/** Bun.YAML 通过 globalThis 访问,避免依赖 @types/bun。 */
-const bunYaml = (
-  globalThis as typeof globalThis & {
-    Bun: { YAML: { parse(text: string): unknown; stringify(value: unknown): string } };
-  }
-).Bun.YAML;
-
-/** FNV-1a 32-bit → 8 位十六进制,与 Maxma memory.yaml 的 id 格式一致。 */
-function shortHash(input: string): string {
-  let h = 0x811c9dc5;
-  for (let i = 0; i < input.length; i++) {
-    h ^= input.charCodeAt(i);
-    h = Math.imul(h, 0x01000193);
-  }
-  return (h >>> 0).toString(16).padStart(8, "0");
-}
-
-function safeKey(value: unknown, label: string): string {
-  if (typeof value !== "string" || !/^[a-zA-Z0-9._-]{1,80}$/.test(value.trim())) {
-    throw new Error(`${label} 只允许字母数字 . _ -（最多 80 字符）`);
-  }
-  return value.trim();
-}
-
-async function readDoc(file: string): Promise<Record<string, unknown>> {
-  try {
-    const raw = await fs.readFile(file, "utf8");
-    const parsed = bunYaml.parse(raw);
-    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-      return parsed as Record<string, unknown>;
-    }
-  } catch {
-    // 首次写入,文件尚不存在
-  }
-  return {};
-}
-
-async function writeDoc(file: string, document: Record<string, unknown>): Promise<void> {
-  await fs.mkdir(path.dirname(file), { recursive: true });
-  const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
-  await fs.writeFile(tmp, bunYaml.stringify(document), "utf8");
-  try {
-    await fs.rename(tmp, file);
-  } catch (err) {
-    await fs.rm(tmp, { force: true }).catch(() => {});
-    throw err;
-  }
-}
 
 function hasDuplicate(document: Record<string, unknown>, content: string): boolean {
   for (const value of Object.values(document)) {

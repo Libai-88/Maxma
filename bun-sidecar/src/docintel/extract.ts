@@ -7,6 +7,7 @@
  */
 
 import * as path from "node:path";
+import { columnName } from "../tools/ooxml";
 import { strFromU8, unzipSync } from "fflate";
 
 import type { DocLocator, DocSourceBlock } from "./store";
@@ -251,17 +252,6 @@ interface SheetInfo {
 interface SheetRow {
   number: number;
   cells: Array<{ reference: string; value: string }>;
-}
-
-function columnName(index: number): string {
-  let value = index + 1;
-  let name = "";
-  while (value > 0) {
-    const remainder = (value - 1) % 26;
-    name = String.fromCharCode(65 + remainder) + name;
-    value = Math.floor((value - 1) / 26);
-  }
-  return name;
 }
 
 function extractXlsx(bytes: Uint8Array): ExtractResult {

@@ -11,20 +11,11 @@ import { NewTaskDialog } from '@/components/cowork/NewTaskDialog'
 import { ProjectTasksPane } from '@/components/cowork/ProjectTasksPane'
 import { ProjectSwitcher } from '@/components/cowork/ProjectSwitcher'
 import { ProjectWorkspace, type ProjectTab } from '@/components/cowork/ProjectWorkspace'
-import { baseName, EmptyState, TaskListItem } from '@/components/cowork/taskUi'
+import { baseName, EmptyState, TaskListItem, parseRoots } from '@/components/cowork/taskUi'
 import { TaskDetail } from '@/components/cowork/TaskDetailPane'
 import { useCoworkStore } from '@/stores/cowork'
 import { notifyEnabled, setNotifyEnabled } from '@/utils/coworkNotify'
 import type { CoworkArtifact, CoworkProject } from '@/types/cowork'
-
-function parseRoots(json: string): string[] {
-  try {
-    const parsed = JSON.parse(json)
-    return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === 'string') : []
-  } catch {
-    return []
-  }
-}
 
 export default function CoworkView() {
   const tasks = useCoworkStore((state) => state.tasks)

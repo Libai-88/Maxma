@@ -9,6 +9,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent } from 'react'
 import { ChevronRight, File, FileCode2, FileText, Folder, FolderOpen, Image as ImageIcon, Loader2 } from 'lucide-react'
 
+import { extOf, formatBytes } from '@/lib/fileMeta'
 import { api } from '@/api'
 import { cn } from '@/lib/utils'
 import type { WorkspaceRoot, WorkspaceTreeEntry } from '@/types/workspace'
@@ -36,17 +37,6 @@ interface FileTreeProps {
 
 const CODE_EXT = new Set(['ts', 'tsx', 'js', 'jsx', 'mjs', 'cjs', 'json', 'css', 'scss', 'html', 'py', 'go', 'rs', 'sh', 'bash', 'yml', 'yaml', 'toml', 'sql'])
 const IMAGE_EXT = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'avif', 'svg'])
-
-function extOf(name: string): string {
-  const dot = name.lastIndexOf('.')
-  return dot >= 0 ? name.slice(dot + 1).toLowerCase() : ''
-}
-
-function sizeLabel(size: number): string {
-  if (size < 1024) return `${size} B`
-  if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`
-  return `${(size / (1024 * 1024)).toFixed(1)} MB`
-}
 
 function iconOf(entry: WorkspaceTreeEntry) {
   if (entry.type === 'dir') return <Folder className="size-3.5 shrink-0 text-muted-foreground" />
@@ -271,7 +261,7 @@ export function FileTree({ root, showIgnored, filter, refreshToken, currentPath,
                 )}
               </span>
               {entry.type === 'symlink' && <span className="shrink-0 text-micro text-muted-foreground">链接</span>}
-              {!isDir && <span className="shrink-0 text-micro tabular-nums text-muted-foreground/70">{sizeLabel(entry.size)}</span>}
+              {!isDir && <span className="shrink-0 text-micro tabular-nums text-muted-foreground/70">{formatBytes(entry.size)}</span>}
               {node?.loading && <Loader2 className="size-3 animate-spin text-muted-foreground" />}
             </button>
             {node?.error && <p className="px-3 py-1 text-micro text-destructive" style={{ paddingLeft: 20 + depth * 12 }}>{node.error}</p>}

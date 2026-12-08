@@ -35,10 +35,16 @@ export function relativeTime(iso: string): string {
   return `${Math.floor(diff / 86_400_000)} 天前`
 }
 
-export function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
-  return `${(bytes / 1024 / 1024).toFixed(1)} MB`
+export { formatBytes } from '@/lib/fileMeta'
+
+/** 解析项目 `roots` 字段（JSON 数组字符串）；脏数据一律当空数组，不抛。 */
+export function parseRoots(json: string): string[] {
+  try {
+    const parsed = JSON.parse(json)
+    return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === 'string') : []
+  } catch {
+    return []
+  }
 }
 
 export function baseName(path: string): string {

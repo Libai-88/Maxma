@@ -7,36 +7,7 @@
 
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 
-function escapeXml(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&apos;");
-}
-
-function decodeXmlText(value: string): string {
-  return value
-    .replace(/<!\[CDATA\[(.*?)\]\]>/gs, "$1")
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&apos;/g, "'")
-    .replace(/&#(\d+);/g, (_, code: string) => String.fromCodePoint(Number(code)))
-    .replace(/&#x([\da-f]+);/gi, (_, code: string) => String.fromCodePoint(Number.parseInt(code, 16)));
-}
-
-function capture(match: RegExpMatchArray | RegExpExecArray, index = 1): string {
-  return match[index] ?? "";
-}
-
-function docxPlainText(fragment: string): string {
-  return [...fragment.matchAll(/<w:t(?:\s[^>]*)?>(.*?)<\/w:t>/gs)]
-    .map((textMatch) => decodeXmlText(capture(textMatch)))
-    .join("");
-}
+import { capture, decodeXmlText, docxPlainText, escapeXml } from "./ooxml";
 
 /** 在一段 OOXML 文本里按字符偏移替换，保留首个受影响 run 的字符格式。 */
 function replaceRunText(

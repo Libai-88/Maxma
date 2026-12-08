@@ -15,51 +15,9 @@
 import * as path from "node:path";
 import * as fs from "node:fs/promises";
 import type { MaxmaToolDescriptor } from "./descriptor";
+import { readDoc, safeKey, shortHash, writeDoc } from "./memory-doc";
 import { maxmaDataRoot } from "../kernel/project-paths";
 import { memoryFilePath, projectMemoryDir, readMemoryLayer, localTimestamp } from "./memory";
-
-const bunYaml = (
-  globalThis as typeof globalThis & {
-    Bun: { YAML: { parse(text: string): unknown; stringify(value: unknown): string } };
-  }
-).Bun.YAML;
-
-function shortHash(input: string): string {
-  let h = 0x811c9dc5;
-  for (let i = 0; i < input.length; i++) {
-    h ^= input.charCodeAt(i);
-    h = Math.imul(h, 0x01000193);
-  }
-  return (h >>> 0).toString(16).padStart(8, "0");
-}
-
-function safeKey(value: unknown, label: string): string {
-  if (typeof value !== "string" || !/^[a-zA-Z0-9._-]{1,80}$/.test(value.trim())) {
-    throw new Error(`${label} 只允许字母数字 . _ -（最多 80 字符）`);
-  }
-  return value.trim();
-}
-
-async function readDoc(file: string): Promise<Record<string, unknown>> {
-  try {
-    const raw = await fs.readFile(file, "utf8");
-    const parsed = bunYaml.parse(raw);
-    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed as Record<string, unknown>;
-  } catch { /* 不存在 */ }
-  return {};
-}
-
-async function writeDoc(file: string, document: Record<string, unknown>): Promise<void> {
-  await fs.mkdir(path.dirname(file), { recursive: true });
-  const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
-  await fs.writeFile(tmp, bunYaml.stringify(document), "utf8");
-  try {
-    await fs.rename(tmp, file);
-  } catch (error) {
-    await fs.rm(tmp, { force: true }).catch(() => {});
-    throw error;
-  }
-}
 
 const mergeSchema = {
   type: "object",

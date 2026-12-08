@@ -9,6 +9,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { MouseEvent as ReactMouseEvent } from 'react'
 import { AlertCircle, ChevronDown, Database, FileSearch, FolderOpen, FolderPlus, MoreHorizontal, Pencil, RefreshCw, Search, Trash2, X } from 'lucide-react'
 
+import { extOf } from '@/lib/fileMeta'
 import { api } from '@/api'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -31,11 +32,6 @@ interface ContextMenuState {
 const IMAGE_EXT = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'avif', 'svg'])
 const MARKDOWN_EXT = new Set(['md', 'markdown'])
 const OFFICE_EXT = new Set(['docx', 'xlsx', 'pptx'])
-
-function extOf(name: string): string {
-  const dot = name.lastIndexOf('.')
-  return dot >= 0 ? name.slice(dot + 1).toLowerCase() : ''
-}
 
 function joinAbsolute(rootPath: string, relative: string): string {
   if (!relative) return rootPath
