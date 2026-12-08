@@ -16,7 +16,7 @@ import {
   loadProviders,
   saveProviders,
   type ProviderEntry,
-} from "../routes/providers";
+} from "../routes/providers/store";
 import { encryptApiKey } from "../security/credential-envelope";
 import { getCredentialKeyPath } from "../app-paths";
 import {

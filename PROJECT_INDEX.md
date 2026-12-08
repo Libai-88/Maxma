@@ -4,6 +4,24 @@
 > **维护约定**：改动触及目录结构、入口、契约、命令、版本或文档清单时，须在同一次改动里同步更新本文。
 > 更新时间：2026-12-08（`version.py` = v2.7.0，已发布 Release；前后端两个巨型事件层均已拆分：`useChat.ts` 2618→683、`chat-ws.ts` 1431→123）；前端新增可选「液态玻璃」材质层（`data-material="liquid"`，只作用于浮层，默认 paper 零影响）；十套主题各配撞色（`--clash`，小面积使用，与 `--status-interrupted` 同源）；Workbench 2.0 P0–P3 已接入文件/编辑器/变更/命令/浏览器/任务，画布已从产物卡片钉板纠偏为 Konva 设计画板并由 Agent 工具接管，浏览器 P1 已补齐多页签、下载落盘与网络 allowlist。表情情绪词映射已收敛到 `bun-shared/sticker-moods.ts` 单一来源，便携包构建流程与「内置表情保持本地」的决策记录见「打包」节。
 
+## Provider 路由结构(routes/providers)
+
+`bun-backend/src/routes/providers.ts` 918 -> 53 行,按职责拆到 `routes/providers/`。
+
+| 模块 | 职责 |
+| --- | --- |
+| `providers.ts` | 门面:只做 re-export,14 个导出路径全部不变 |
+| `providers/store.ts` | `providersCache`(3s TTL)+ `load/save/find/public` + 凭据加解密 + `migratePlaintextKeysToEncrypted` |
+| `providers/url-policy.ts` | `validateProviderBaseUrl`——独立公共契约,`hardware.ts` 也直接用 |
+| `providers/validate.ts` | `validateCreate` / `validateUpdate` + 全部 coerce* 与 Pydantic 错误形状 |
+| `providers/probe.ts` | `httpGetModels` + `readJsonBody` / `jsonError` / `validateTestBody` |
+| `providers/routes.ts` | 13 个 HTTP 端点 + `corruptResponse` |
+
+约定:
+- `providersCache` 必须与 `loadProviders`/`saveProviders` 同文件。拆成「缓存模块 + 读写模块」会造出第二份缓存,线上表现为「改完 provider 列表 3 秒内看不到」。只导出函数,不导出缓存变量。
+- `validate.ts` 不再往下切:`validateCreate` 与 `validateUpdate` 共用全部 coerce* 与错误构造函数,切开会把「一个字段的校验规则」变成改两个文件。
+- 服务层(`services/{opencode-zen,kilo-free,magpie,cowork-model}.ts`)一律从 `routes/providers/store` 取存储函数,**不要**从 `routes/providers` 门面取——后者会重新造出「路由 ↔ 服务」循环依赖。
+- 端点注册顺序:`/api/providers/test`、`/discover-models`、`/encrypt-keys` 必须先于 `/:providerId`,否则参数路由抢匹配。
 ## 引擎桥结构(kernel)
 
 `bun-sidecar/src/kernel/bridge-pi.ts` 1263 -> 571 行,36 个 RPC 按主题拆到 `kernel/bridge/`。

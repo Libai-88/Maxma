@@ -1,0 +1,250 @@
+/**
+ * routes/providers/routes.ts — Provider 管理的 13 个 HTTP 端点。
+ *
+ * 从 `routes/providers.ts` 拆出（体量棘轮）。**逻辑未改**，只是搬家。
+ *
+ * 这一层只做 HTTP 编解码与状态码：请求体交给 `validate.ts`，存储交给
+ * `store.ts`，上游探测交给 `probe.ts`。领域逻辑一律不在这一层。
+ *
+ * 端点顺序有讲究：`/api/providers/test`、`/discover-models`、`/encrypt-keys`
+ * 必须**先于** `/:providerId` 注册，否则参数路由会抢匹配。
+ */
+
+import { Hono } from "hono";
+import * as fs from "node:fs";
+
+import { getCredentialKeyPath } from "../../app-paths";
+import { encryptApiKey, isCredentialEnvelope, isLegacyEncrypted } from "../../security/credential-envelope";
+import { ensureOpencodeZenProvider, syncOpencodeZenModels } from "../../services/opencode-zen";
+import { ensureKiloFreeProvider, syncKiloModels } from "../../services/kilo-free";
+import {
+  YamlCorruptedError,
+  decryptProviderKey,
+  encryptApiKeyIfNeeded,
+  findProvider,
+  loadProviders,
+  publicProvider,
+  saveProviders,
+  type ProviderEntry,
+} from "./store";
+import { validateCreate, validateUpdate } from "./validate";
+import { httpGetModels, jsonError, readJsonBody, validateTestBody } from "./probe";
+import { validateProviderBaseUrl } from "./url-policy";
+import { migratePlaintextKeysToEncrypted } from "./store";
+
+/** 损坏文件 → 503 响应（PROVIDERS-CORRUPT-001）。 */
+function corruptResponse(c: import("hono").Context) {
+  return c.json(
+    { detail: "Provider 配置文件已损坏，为保护现有配置已拒绝写入，请检查 providers.yaml" },
+    503,
+  );
+}
+
+export function createProvidersRoutes(): Hono {
+  const app = new Hono();
+
+  // 端点 1: GET /providers
+  app.get("/api/providers", async (c) => {
+    try {
+      ensureOpencodeZenProvider();
+    } catch (err) {
+      console.warn(`[providers] builtin opencode-zen injection failed (non-fatal): ${String(err)}`);
+    }
+    try {
+      ensureKiloFreeProvider();
+    } catch (err) {
+      console.warn(`[providers] builtin kilo-free injection failed (non-fatal): ${String(err)}`);
+    }
+    return c.json({ providers: loadProviders().map(publicProvider) });
+  });
+
+  // 端点 2: POST /providers
+  app.post("/api/providers", async (c) => {
+    const raw = await readJsonBody(c);
+    if (raw.kind !== "object") return jsonError(c, raw);
+    const validated = validateCreate(raw.value);
+    if (!validated.ok) return c.json(validated.error, 422);
+    const b = validated.value;
+    const items = loadProviders();
+    if (findProvider(items, b.id) !== null) {
+      return c.json({ detail: `provider id '${b.id}' 已存在` }, 409);
+    }
+    const provider: ProviderEntry = {
+      id: b.id,
+      provider_type: b.provider_type,
+      label: b.label,
+      api_key: encryptApiKeyIfNeeded(b.api_key),
+      base_url: b.base_url,
+      models: [...b.models],
+      enabled: b.enabled,
+    };
+    // 可选字段逐个落库。此前只写了 context_window，max_tokens / temperature /
+    // top_p / timeout / extra_headers 校验完就丢——表单能填、保存后读不回来，
+    // 用户会以为"设了但没生效"。
+    for (const key of ["context_window", "max_tokens", "temperature", "top_p", "timeout"] as const) {
+      if (b[key] !== null && b[key] !== undefined) provider[key] = b[key];
+    }
+    if (b.extra_headers !== null && b.extra_headers !== undefined) provider.extra_headers = b.extra_headers;
+    // THINK-CAP-002：显式声明才写（缺省不写 = false，不污染既有 providers.yaml）。
+    if (b.reasoning === true) provider.reasoning = true;
+    items.push(provider);
+    try {
+      saveProviders(items);
+    } catch (err) {
+      if (err instanceof YamlCorruptedError) return corruptResponse(c);
+      throw err;
+    }
+    return c.json(publicProvider(provider));
+  });
+
+  // 端点 6: POST /providers/test（先于 /:id 注册，避免参数路由抢匹配）
+  app.post("/api/providers/test", async (c) => {
+    const raw = await readJsonBody(c);
+    if (raw.kind !== "object") return jsonError(c, raw);
+    const urlErr = validateTestBody(raw.value);
+    if (urlErr) return c.json(urlErr, 422);
+    const body = raw.value;
+    const apiKey = typeof body.api_key === "string" ? body.api_key : "";
+    const r = await httpGetModels(String(body.base_url), apiKey);
+    return c.json({ status: r.ok ? "ok" : "error", latency_ms: r.latencyMs, detail: r.detail });
+  });
+
+  // 端点 7: POST /providers/discover-models
+  app.post("/api/providers/discover-models", async (c) => {
+    const raw = await readJsonBody(c);
+    if (raw.kind !== "object") return jsonError(c, raw);
+    const urlErr = validateTestBody(raw.value);
+    if (urlErr) return c.json(urlErr, 422);
+    const body = raw.value;
+    const apiKey = typeof body.api_key === "string" ? body.api_key : "";
+    const r = await httpGetModels(String(body.base_url), apiKey);
+    return c.json({ models: r.models });
+  });
+
+  // 端点 10: POST /providers/encrypt-keys
+  app.post("/api/providers/encrypt-keys", (c) => {
+    const n = migratePlaintextKeysToEncrypted();
+    return c.json({ status: "ok", encrypted: n });
+  });
+
+  // 端点 11: POST /providers/opencode-zen/sync-models
+  app.post("/api/providers/opencode-zen/sync-models", async (c) => {
+    try {
+      const result = await syncOpencodeZenModels();
+      return c.json({
+        status: result.synced ? "ok" : "error",
+        synced: result.synced,
+        models: result.models,
+      });
+    } catch (err) {
+      return c.json({ status: "error", synced: false, detail: String(err) });
+    }
+  });
+
+  // 端点 12: POST /providers/kilo-free/sync-models（第二免费车道，与 zen 同形状）
+  app.post("/api/providers/kilo-free/sync-models", async (c) => {
+    try {
+      const result = await syncKiloModels();
+      return c.json({
+        status: result.synced ? "ok" : "error",
+        synced: result.synced,
+        models: result.models,
+      });
+    } catch (err) {
+      return c.json({ status: "error", synced: false, detail: String(err) });
+    }
+  });
+
+  // 端点 3: GET /providers/{id}
+  app.get("/api/providers/:providerId", (c) => {
+    const target = findProvider(loadProviders(), c.req.param("providerId"));
+    if (!target) return c.json({ detail: `provider '${c.req.param("providerId")}' 不存在` }, 404);
+    return c.json(publicProvider(target));
+  });
+
+  // 端点 4: PUT /providers/{id}
+  app.put("/api/providers/:providerId", async (c) => {
+    const providerId = c.req.param("providerId");
+    const raw = await readJsonBody(c);
+    if (raw.kind !== "object") return jsonError(c, raw);
+    // FastAPI 先校验 body（422）再进 handler（404）——顺序对齐
+    const validated = validateUpdate(raw.value);
+    if (!validated.ok) return c.json(validated.error, 422);
+    const items = loadProviders();
+    const target = findProvider(items, providerId);
+    if (!target) return c.json({ detail: `provider '${providerId}' 不存在` }, 404);
+    if (target.builtin === true) {
+      return c.json({ detail: "内置免费模型由 Maxma 管理，不可修改" }, 403);
+    }
+    const updateFields = validated.fields;
+    if ("api_key" in updateFields) {
+      const val = updateFields.api_key;
+      if (typeof val === "string") updateFields.api_key = encryptApiKeyIfNeeded(val);
+    }
+    for (const [key, value] of Object.entries(updateFields)) target[key] = value;
+    try {
+      saveProviders(items);
+    } catch (err) {
+      if (err instanceof YamlCorruptedError) return corruptResponse(c);
+      throw err;
+    }
+    return c.json(publicProvider(target));
+  });
+
+  // 端点 5: DELETE /providers/{id}
+  app.delete("/api/providers/:providerId", (c) => {
+    const providerId = c.req.param("providerId");
+    const items = loadProviders();
+    const target = findProvider(items, providerId);
+    if (target === null) {
+      return c.json({ detail: `provider '${providerId}' 不存在` }, 404);
+    }
+    if (target.builtin === true) {
+      return c.json({ detail: "内置免费模型由 Maxma 管理，不可删除" }, 403);
+    }
+    const newItems = items.filter((e) => e.id !== providerId);
+    try {
+      saveProviders(newItems);
+    } catch (err) {
+      if (err instanceof YamlCorruptedError) return corruptResponse(c);
+      throw err;
+    }
+    return c.json({ status: "ok" });
+  });
+
+  // 端点 8: POST /providers/{id}/test
+  app.post("/api/providers/:providerId/test", async (c) => {
+    const providerId = c.req.param("providerId");
+    const target = findProvider(loadProviders(), providerId);
+    if (!target) return c.json({ detail: `provider '${providerId}' 不存在` }, 404);
+    const r = await httpGetModels(String(target.base_url ?? ""), decryptProviderKey(target.api_key));
+    return c.json({ status: r.ok ? "ok" : "error", latency_ms: r.latencyMs, detail: r.detail });
+  });
+
+  // 端点 9: POST /providers/{id}/discover-models
+  app.post("/api/providers/:providerId/discover-models", async (c) => {
+    const providerId = c.req.param("providerId");
+    const target = findProvider(loadProviders(), providerId);
+    if (!target) return c.json({ detail: `provider '${providerId}' 不存在` }, 404);
+    const r = await httpGetModels(String(target.base_url ?? ""), decryptProviderKey(target.api_key));
+    return c.json({ models: r.models });
+  });
+
+  // 端点补充: POST /providers/{id}/health（Python 端点 12）
+  app.post("/api/providers/:providerId/health", async (c) => {
+    const providerId = c.req.param("providerId");
+    const target = findProvider(loadProviders(), providerId);
+    if (!target) return c.json({ detail: `provider '${providerId}' 不存在` }, 404);
+    const r = await httpGetModels(String(target.base_url ?? ""), decryptProviderKey(target.api_key));
+    const now = Date.now() / 1000;
+    return c.json({
+      status: r.ok ? "ok" : "error",
+      latency_ms: r.latencyMs,
+      detail: r.detail,
+      last_check_time: now,
+      consecutive_failures: r.ok ? 0 : 1,
+    });
+  });
+
+  return app;
+}

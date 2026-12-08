@@ -11,7 +11,7 @@
  */
 import { isLocalProviderUrl, type ModelFit } from "./hardware";
 import { probeLocalModelCached } from "./model-fallback";
-import { decryptProviderKey, findProvider, loadProviders } from "../routes/providers";
+import { decryptProviderKey, findProvider, loadProviders } from "../routes/providers/store";
 import { CoworkConflictError } from "./cowork-store";
 
 export type CoworkModelProfile = "private" | "balanced" | "quality";
