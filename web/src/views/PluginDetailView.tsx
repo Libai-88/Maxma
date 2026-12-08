@@ -42,6 +42,7 @@ export default function PluginDetailView() {
   const hasManagementUi = Boolean(MANAGEMENT_UI[pluginName])
 
   const [detail, setDetail] = useState<PluginDetail | null>(null)
+  const [toggling, setToggling] = useState(false)
   const [pluginConfig, setPluginConfig] = useState<Record<string, unknown>>({})
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -71,12 +72,15 @@ export default function PluginDetailView() {
   }, [pluginName]) // eslint-disable-line react-hooks/exhaustive-deps
 
   async function handleToggle() {
-    if (!detail) return
+    if (!detail || toggling) return
+    setToggling(true)
     try {
       await store.togglePlugin(pluginName, !detail.enabled)
       setDetail({ ...detail, enabled: !detail.enabled })
     } catch {
       // Error handled by store
+    } finally {
+      setToggling(false)
     }
   }
 
@@ -198,7 +202,7 @@ export default function PluginDetailView() {
                 打开管理界面
               </Button>
             )}
-            <Button variant={detail.enabled ? 'outline' : 'default'} onClick={() => void handleToggle()}>
+            <Button variant={detail.enabled ? 'outline' : 'default'} disabled={toggling} onClick={() => void handleToggle()}>
               {detail.enabled ? '禁用插件' : '启用插件'}
             </Button>
             <Button variant="destructive" onClick={() => void handleUninstall()}>

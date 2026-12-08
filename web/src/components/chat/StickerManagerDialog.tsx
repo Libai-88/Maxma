@@ -18,6 +18,7 @@ import {
   type StickerMarketPack,
 } from '@/api/stickers'
 import type { StickerPack, StickerSettings } from '@/types/sticker'
+import { confirmAction } from '@/components/common/ConfirmDialog'
 
 const SOURCE_LABEL: Record<string, string> = {
   bundled: '随包内置',
@@ -161,7 +162,7 @@ export function StickerManagerDialog({
   }
 
   const removePack = async (pack: StickerPack) => {
-    if (!window.confirm(`删除远程图库「${pack.name}」？图片会从本机移除，但不会删除对应市场源。`)) return
+    if (!(await confirmAction({ message: `删除远程图库「${pack.name}」？图片会从本机移除，但不会删除对应市场源。`, danger: true, confirmText: '删除' }))) return
     setBusy(`delete-${pack.id}`)
     try {
       await deleteStickerPack(pack.id)

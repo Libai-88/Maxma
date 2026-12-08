@@ -62,6 +62,7 @@ export default function MemoryView() {
   const [importing, setImporting] = useState(false)
   const importRef = useRef<HTMLInputElement>(null)
   const [editingId, setEditingId] = useState<string | null>(null)
+  const [savingEdit, setSavingEdit] = useState(false)
   const [editContent, setEditContent] = useState('')
   const [editCategory, setEditCategory] = useState('preference')
   const [stats, setStats] = useState<MemoryStats>({ total: 0, categories: {} })
@@ -159,6 +160,8 @@ export default function MemoryView() {
   }
 
   const saveEdit = async (id: string) => {
+    if (savingEdit) return
+    setSavingEdit(true)
     try {
       await api.request(`/memory/${encodeURIComponent(id)}`, {
         method: 'PUT',
@@ -170,6 +173,8 @@ export default function MemoryView() {
     } catch (e) {
       log.warn('[memory] saveEdit failed:', e)
       toast.error('记忆保存失败: ' + toErrorMessage(e))
+    } finally {
+      setSavingEdit(false)
     }
   }
 
@@ -382,7 +387,7 @@ export default function MemoryView() {
                             <option key={cat} value={cat}>{categoryLabel(cat)}</option>
                           ))}
                         </select>
-                        <Button size="sm" onClick={() => void saveEdit(fact.id)}>保存</Button>
+                        <Button size="sm" disabled={savingEdit} onClick={() => void saveEdit(fact.id)}>{savingEdit ? '保存中…' : '保存'}</Button>
                         <Button size="sm" variant="ghost" onClick={cancelEdit}>取消</Button>
                       </div>
                     </div>

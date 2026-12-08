@@ -22,6 +22,7 @@ import { FilePreview, type EditorDraft, type PreviewData, type PreviewTab } from
 import type { OfficeFormat } from './OfficePreview'
 import { FileTree } from './FileTree'
 import { DocSearchPanel } from './DocSearchPanel'
+import { confirmAction } from '@/components/common/ConfirmDialog'
 
 interface ContextMenuState {
   entry: WorkspaceTreeEntry
@@ -64,6 +65,7 @@ export function FilesPane({ sessionId }: WorkbenchPaneProps) {
   const [drafts, setDrafts] = useState<Record<string, EditorDraft>>({})
   const [statPatch, setStatPatch] = useState<{ path: string; size: number; mtime: number; token: number } | null>(null)
   const [editingPath, setEditingPath] = useState('')
+  const [removingRoot, setRemovingRoot] = useState(false)
   const [loadingRoots, setLoadingRoots] = useState(true)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -170,9 +172,9 @@ export function FilesPane({ sessionId }: WorkbenchPaneProps) {
     return Object.values(drafts).some((draft) => draft.dirty)
   }
 
-  function confirmDiscardDirty(): boolean {
+  async function confirmDiscardDirty(): Promise<boolean> {
     if (!hasDirtyFiles()) return true
-    return window.confirm('有未保存的文件修改。继续操作会丢弃这些修改，确定？')
+    return await confirmAction({ message: '有未保存的文件修改。继续操作会丢弃这些修改，确定？', danger: true, confirmText: '丢弃' })
   }
 
   function resetFiles() {
@@ -191,16 +193,16 @@ export function FilesPane({ sessionId }: WorkbenchPaneProps) {
     setRefreshToken((token) => token + 1)
   }
 
-  function switchRoot(nextId: string) {
+  async function switchRoot(nextId: string) {
     if (nextId === rootId) return
-    if (!confirmDiscardDirty()) return
+    if (!(await confirmDiscardDirty())) return
     resetFiles()
     setRootId(nextId)
     setRoots((current) => current.map((root) => root.id === nextId ? { ...root, last_used_at: Date.now() } : root))
   }
 
   async function chooseRoot() {
-    if (!confirmDiscardDirty()) return
+    if (!(await confirmDiscardDirty())) return
     setError('')
     try {
       if (!bridge?.pickPath) {
@@ -219,15 +221,18 @@ export function FilesPane({ sessionId }: WorkbenchPaneProps) {
   }
 
   async function removeRoot() {
-    if (!activeRoot) return
-    if (!confirmDiscardDirty()) return
-    if (!window.confirm(`移除工作区「${activeRoot.label}」？只撤销读取授权，不会删除磁盘文件。`)) return
+    if (!activeRoot || removingRoot) return
+    if (!(await confirmDiscardDirty())) return
+    if (!(await confirmAction({ message: `移除工作区「${activeRoot.label}」？只撤销读取授权，不会删除磁盘文件。`, danger: true, confirmText: '移除' }))) return
+    setRemovingRoot(true)
     try {
       await api.removeWorkspaceRoot(activeRoot.id)
       applyRoots(roots.filter((root) => root.id !== activeRoot.id))
       resetFiles()
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
+    } finally {
+      setRemovingRoot(false)
     }
   }
 
@@ -456,8 +461,8 @@ export function FilesPane({ sessionId }: WorkbenchPaneProps) {
     }
   }
 
-  function closeTab(path: string) {
-    if (drafts[path]?.dirty && !window.confirm(`「${tabs.find((tab) => tab.path === path)?.name ?? path}」有未保存修改，关闭会丢弃。确定？`)) return
+  async function closeTab(path: string) {
+    if (drafts[path]?.dirty && !(await confirmAction({ message: `「${tabs.find((tab) => tab.path === path)?.name ?? path}」有未保存修改，关闭会丢弃。确定？`, danger: true, confirmText: '关闭' }))) return
     const preview = previewsRef.current[path]
     disposePreview(preview)
     const nextPreviews = { ...previewsRef.current }
@@ -647,7 +652,7 @@ export function FilesPane({ sessionId }: WorkbenchPaneProps) {
                 <select
                   aria-label="切换工作区"
                   value={activeRoot.id}
-                  onChange={(event) => switchRoot(event.target.value)}
+                  onChange={(event) => void switchRoot(event.target.value)}
                   className="h-7 w-full appearance-none truncate border-y border-[var(--nd-rule-strong)] bg-[var(--nd-paper)] pl-2 pr-7 font-mono text-micro outline-none focus-visible:border-brand"
                 >
                   {roots.map((root) => <option key={root.id} value={root.id}>{root.label}{root.available === false ? '（不可用）' : ''}</option>)}
@@ -743,7 +748,7 @@ export function FilesPane({ sessionId }: WorkbenchPaneProps) {
         draft={activeDraft}
         dirtyPaths={dirtyPaths}
         onSelect={(path) => setActivePath(path)}
-        onClose={closeTab}
+        onClose={(path) => void closeTab(path)}
         onNavigate={(path) => {
           setFilter('')
           setRevealPath({ path, token: Date.now() })

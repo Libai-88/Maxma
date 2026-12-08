@@ -34,6 +34,7 @@ import { cn } from '@/lib/utils'
 import type { BrowserBounds, BrowserCapture, BrowserNetworkPolicy, BrowserState, BrowserTabState } from '@/types/desktop'
 import type { WorkbenchPaneProps } from './paneProps'
 import { ScreenshotAnnotator } from '@/components/workbench/ScreenshotAnnotator'
+import { confirmAction } from '@/components/common/ConfirmDialog'
 
 const DEFAULT_URL = 'https://www.bing.com'
 const MAX_TABS = 8
@@ -303,9 +304,9 @@ export function BrowserPane({ isOpen, activeTab, overlayOpen, sessionId }: Workb
     }
   }
 
-  const clearData = () => {
+  const clearData = async () => {
     if (!bridge) return
-    if (!window.confirm('清空内置浏览器的 Cookie 和缓存？这不会影响 Maxma 登录状态。')) return
+    if (!(await confirmAction({ message: '清空内置浏览器的 Cookie 和缓存？这不会影响 Maxma 登录状态。', danger: true, confirmText: '清空' }))) return
     void bridge.clearData().then((next) => {
       setState(next)
       setAddress(DEFAULT_URL)

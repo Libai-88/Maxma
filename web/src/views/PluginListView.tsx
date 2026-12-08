@@ -298,11 +298,20 @@ function PluginCardView({
 }) {
   return (
     <div
+      role="button"
+      tabIndex={0}
+      aria-label={`打开插件详情：${plugin.name}`}
       className={cn(
-        'flex cursor-pointer flex-col gap-2 border-b border-r border-[var(--nd-rule)] py-3 pl-3 pr-3 text-foreground transition-colors duration-fast ease-standard hover:bg-[var(--nd-paper-sunken)]',
+        'flex cursor-pointer flex-col gap-2 border-b border-r border-[var(--nd-rule)] py-3 pl-3 pr-3 text-foreground transition-colors duration-fast ease-standard hover:bg-[var(--nd-paper-sunken)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1',
         !plugin.enabled && 'opacity-60',
       )}
       onClick={onOpen}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault()
+          onOpen()
+        }
+      }}
     >
       <div className="flex items-center gap-2">
         <div className="min-w-0 flex-1">

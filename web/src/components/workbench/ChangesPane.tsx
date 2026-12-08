@@ -13,6 +13,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
 import type { GitDiffResult, GitFileStatus, GitRemoteStatus, GitStatusResult, WorkspaceRoot } from '@/types/workspace'
+import { confirmAction } from '@/components/common/ConfirmDialog'
 
 function statusLabel(file: GitFileStatus): string {
   if (file.untracked) return '未跟踪'
@@ -124,7 +125,7 @@ export function ChangesPane() {
 
   async function stage(paths: string[]) {
     if (!activeRoot || paths.length === 0) return
-    if (!window.confirm(`暂存 ${paths.length} 个文件到 Git 索引？不会提交或推送。`)) return
+    if (!(await confirmAction({ message: `暂存 ${paths.length} 个文件到 Git 索引？不会提交或推送。`, confirmText: '暂存' }))) return
     setBusy(true)
     setError('')
     try {
@@ -141,7 +142,7 @@ export function ChangesPane() {
 
   async function unstage(paths: string[]) {
     if (!activeRoot || paths.length === 0) return
-    if (!window.confirm(`从索引取消暂存 ${paths.length} 个文件？工作区内容不会丢失。`)) return
+    if (!(await confirmAction({ message: `从索引取消暂存 ${paths.length} 个文件？工作区内容不会丢失。`, confirmText: '取消暂存' }))) return
     setBusy(true)
     setError('')
     try {
@@ -161,7 +162,7 @@ export function ChangesPane() {
     const stagedCount = status.files.filter((file) => file.staged).length
     if (stagedCount === 0) { setError('暂存区为空，没有可提交的变更。'); return }
     if (!commitMessage.trim()) { setError('请填写提交信息'); return }
-    if (!window.confirm(`提交 ${stagedCount} 个已暂存文件？只创建本地 commit，不会 push。`)) return
+    if (!(await confirmAction({ message: `提交 ${stagedCount} 个已暂存文件？只创建本地 commit，不会 push。`, confirmText: '提交' }))) return
     setBusy(true)
     setError('')
     try {
@@ -181,7 +182,7 @@ export function ChangesPane() {
   async function push() {
     if (!activeRoot) return
     if (!remote?.remote) { setError('没有 origin 远端，无法推送。'); return }
-    if (!window.confirm(`推送当前分支到 origin？这是显式网络动作，不会 force。`)) return
+    if (!(await confirmAction({ message: '推送当前分支到 origin？这是显式网络动作，不会 force。', confirmText: '推送' }))) return
     setBusy(true)
     setError('')
     try {
@@ -199,7 +200,7 @@ export function ChangesPane() {
     if (!activeRoot) return
     if (!prTitle.trim()) { setError('请填写 PR 标题'); return }
     if (!prBase.trim()) { setError('请填写 base 分支'); return }
-    if (!window.confirm(`用 GitHub CLI 创建 PR（${prBase} ← ${remote?.branch ?? '当前分支'}）？`)) return
+    if (!(await confirmAction({ message: `用 GitHub CLI 创建 PR（${prBase} ← ${remote?.branch ?? '当前分支'}）？`, confirmText: '创建 PR' }))) return
     setBusy(true)
     setError('')
     try {

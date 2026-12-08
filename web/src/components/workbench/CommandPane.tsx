@@ -13,6 +13,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
 import type { CommandResult, WorkspaceRoot } from '@/types/workspace'
+import { confirmAction } from '@/components/common/ConfirmDialog'
 
 const ENABLED_KEY = 'maxmahere.command-runner.enabled'
 
@@ -42,8 +43,8 @@ export function CommandPane() {
     return () => { alive = false }
   }, [])
 
-  function toggleEnabled() {
-    if (!enabled && !window.confirm('命令以当前系统账号执行，可读写工作区并能访问网络。它不是沙箱；确定启用？')) return
+  async function toggleEnabled() {
+    if (!enabled && !(await confirmAction({ message: '命令以当前系统账号执行，可读写工作区并能访问网络。它不是沙箱；确定启用？', danger: true, confirmText: '启用' }))) return
     const next = !enabled
     setEnabled(next)
     try { localStorage.setItem(ENABLED_KEY, next ? '1' : '0') } catch { /* ignore */ }
