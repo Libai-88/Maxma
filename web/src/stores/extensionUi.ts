@@ -31,10 +31,8 @@ export interface ExtensionUiReply {
 }
 
 interface ExtensionUiState {
-  /** 待处理的对话框（FIFO）。 */
+  /** 待处理的对话框（FIFO）。队首即当前展示的那条。 */
   queue: ExtensionUiRequest[]
-  /** 当前展示的那条（= queue[0]）。 */
-  current: () => ExtensionUiRequest | null
   /** 收到一条扩展请求。notify 不入队，直接弹 toast。 */
   push: (req: ExtensionUiRequest) => void
   /** 弹出队首并返回（用户答复后调用）。 */
@@ -45,8 +43,6 @@ interface ExtensionUiState {
 
 export const useExtensionUiStore = create<ExtensionUiState>((set, get) => ({
   queue: [],
-
-  current: () => get().queue[0] ?? null,
 
   push: (req) => {
     set((s) => ({ queue: [...s.queue, req] }))

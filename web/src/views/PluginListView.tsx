@@ -54,7 +54,7 @@ export default function PluginListView() {
   const [installSpec, setInstallSpec] = useState('')
   const [localError, setLocalError] = useState('')
 
-  // 搜索 / 过滤（本地持有，避免依赖 store 的派生字段；同时同步给 store.setFilter）
+  // 搜索 / 过滤：纯本地 state + useMemo，store 不再参与派生。
   const [query, setQuery] = useState('')
   const [category, setCategory] = useState<PluginCategory | ''>('')
   const [enabled, setEnabled] = useState<'' | 'true' | 'false'>('')
@@ -99,11 +99,6 @@ export default function PluginListView() {
     setQuery(nextQuery)
     setCategory(nextCategory)
     setEnabled(nextEnabled)
-    store.setFilter({
-      query: nextQuery,
-      category: (nextCategory || undefined) as PluginCategory | undefined,
-      enabled: nextEnabled === '' ? undefined : nextEnabled === 'true',
-    })
   }
 
   async function handleInstall() {

@@ -63,10 +63,3 @@ export interface InstallPluginResponse {
   message?: string
 }
 
-/** 插件搜索过滤器 */
-export interface PluginFilter {
-  query?: string
-  category?: PluginCategory
-  enabled?: boolean
-  tags?: string[]
-}

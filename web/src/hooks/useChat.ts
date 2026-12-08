@@ -10,6 +10,7 @@ import { chatSessionAliveCache } from '@/hooks/sessionAliveCache'
 import { handleSessionEvent } from './chat/sessionEvents'
 import { handleTurnEvent } from './chat/turnEvents'
 import { recapTouch } from './chat/recap'
+import { useExtensionUiStore } from '@/stores/extensionUi'
 import {
   disconnectSession,
   flushPersistTurns,
@@ -219,6 +220,9 @@ export function useChat(sessionId: string) {
   // React 移植：watch(sessionId) → useEffect（切会话：持久化旧会话/缓存驱逐/
   // 连接新会话/恢复缓存或后端加载历史）。onUnmounted → cleanup。
   useEffect(() => {
+    // 扩展对话框是全局模态：切会话时旧队列必须清掉，否则上一会话残留的
+    // 提问会弹在新会话上（clear 的语义此前只写在注释里，从未被调用）。
+    useExtensionUiStore.getState().clear()
     const newId = sidRef.current
     if (newId && newId !== '__pending__' && isValidSessionId(newId)) seenSessionsRef.current.add(newId)
     void (async () => {

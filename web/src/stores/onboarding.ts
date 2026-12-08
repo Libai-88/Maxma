@@ -80,20 +80,14 @@ export const onboardingEnabled = rawOnboardingFlag === undefined ? true : rawOnb
 interface OnboardingState {
   snapshot: OnboardingSnapshot
   initialized: boolean
-  shouldShow: boolean
   initialize: () => Promise<void>
   updatePreferences: (preferences: Partial<OnboardingPreferences>) => void
   complete: () => void
-  restart: () => void
 }
 
 export const useOnboardingStore = create<OnboardingState>()((set, get) => {
   function patch(p: Partial<OnboardingState>) {
-    set((s) => {
-      const initialized = p.initialized ?? s.initialized
-      const snapshot = p.snapshot ?? s.snapshot
-      return { ...p, shouldShow: onboardingEnabled && initialized && !snapshot.completed }
-    })
+    set(p)
   }
 
   // ONBOARDING-PORTABLE-001：引导状态以后端为准（随数据目录走，便携版与
@@ -140,19 +134,11 @@ export const useOnboardingStore = create<OnboardingState>()((set, get) => {
     persist()
   }
 
-  function restart() {
-    const cur = get().snapshot
-    patch({ snapshot: { ...cur, completed: false } })
-    persist()
-  }
-
   return {
     snapshot: copyDefaults(),
     initialized: false,
-    shouldShow: false,
     initialize,
     updatePreferences,
     complete,
-    restart,
   }
 })

@@ -1,28 +1,12 @@
 import { create } from 'zustand'
 import { api } from '@/api'
-import type { HealthResponse, ComponentHealth } from '@/types'
-
-export type ComponentStatusEntry = readonly [string, ComponentHealth]
+import type { HealthResponse } from '@/types'
 
 interface HealthState {
   health: HealthResponse | null
-  componentStatuses: ComponentStatusEntry[]
   refresh: () => Promise<void>
   startPolling: (intervalMs?: number) => void
   stopPolling: () => void
-}
-
-function deriveComponentStatuses(health: HealthResponse | null): ComponentStatusEntry[] {
-  if (!health) return []
-  const base = [
-    ['llm', health.llm],
-    ['memory', health.memory],
-    ['native_tools', health.native_tools],
-    ['mcp_tools', health.mcp_tools],
-  ] as const
-  const providers = Object.entries(health.providers ?? {})
-    .map(([name, component]) => [`provider:${name}`, component] as const)
-  return [...base, ...providers]
 }
 
 export const useHealthStore = create<HealthState>()((set) => {
@@ -34,9 +18,9 @@ export const useHealthStore = create<HealthState>()((set) => {
     _fetching = true
     try {
       const health = await api.health()
-      set({ health, componentStatuses: deriveComponentStatuses(health) })
+      set({ health })
     } catch {
-      set({ health: null, componentStatuses: [] })
+      set({ health: null })
     } finally {
       _fetching = false
     }
@@ -66,7 +50,6 @@ export const useHealthStore = create<HealthState>()((set) => {
 
   return {
     health: null,
-    componentStatuses: [],
     refresh,
     startPolling,
     stopPolling,

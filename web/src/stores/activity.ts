@@ -41,9 +41,8 @@ function createSSELineReader(
 interface ActivityState {
   records: ActivityRecord[]
   stats: ActivityStats
-  connected: boolean
-  connecting: boolean
   lastEventAt: number | null
+  /** 三态连接状态：UI 只读这一个，connected/connecting 是它的内部输入。 */
   connectionState: ConnectionState
   fetchRecent: (limit?: number) => Promise<void>
   fetchStats: () => Promise<void>
@@ -64,8 +63,7 @@ export const useActivityStore = create<ActivityState>()((set, get) => {
   let reconnectDelay = 1000
 
   function setConn(connected: boolean, connecting: boolean) {
-    const connectionState: ConnectionState = connected ? 'online' : connecting ? 'connecting' : 'offline'
-    set({ connected, connecting, connectionState })
+    set({ connectionState: connected ? 'online' : connecting ? 'connecting' : 'offline' })
   }
 
   async function fetchRecent(limit = 100) {
@@ -281,10 +279,8 @@ export const useActivityStore = create<ActivityState>()((set, get) => {
   return {
     records: [],
     stats: {},
-    connected: false,
-    // 三态视觉反馈：初始 connecting 让首屏 UI 不显示「离线」误导 Novice。
-    connecting: true,
     lastEventAt: null,
+    // 三态视觉反馈：初始 connecting 让首屏 UI 不显示「离线」误导 Novice。
     connectionState: 'connecting',
     fetchRecent,
     fetchStats,

@@ -4,22 +4,14 @@ import { toErrorMessage } from '@/utils/error'
 import type {
   Plugin,
   PluginDetail,
-  PluginFilter,
   InstallPluginRequest,
   InstallPluginResponse,
 } from '@/types/plugin'
 
-interface PluginDerived {
-  filteredPlugins: Plugin[]
-  enabledPlugins: Plugin[]
-  disabledPlugins: Plugin[]
-}
-
-export interface PluginState extends PluginDerived {
+export interface PluginState {
   plugins: Plugin[]
   loading: boolean
   error: string
-  filter: PluginFilter
   installing: boolean
   installProgress: { spec: string; status: string } | null
   loadPlugins: () => Promise<void>
@@ -27,49 +19,12 @@ export interface PluginState extends PluginDerived {
   uninstallPlugin: (name: string) => Promise<void>
   togglePlugin: (name: string, enabled: boolean) => Promise<void>
   getPluginDetail: (name: string) => Promise<PluginDetail>
-  setFilter: (newFilter: Partial<PluginFilter>) => void
-  clearFilter: () => void
   clearError: () => void
-}
-
-function derive(plugins: Plugin[], filter: PluginFilter): PluginDerived {
-  let result = plugins
-
-  if (filter.query) {
-    const q = filter.query.toLowerCase()
-    result = result.filter(p =>
-      p.name.toLowerCase().includes(q) ||
-      p.description?.toLowerCase().includes(q) ||
-      p.tags?.some(t => t.toLowerCase().includes(q)),
-    )
-  }
-
-  if (filter.category) {
-    result = result.filter(p => p.category === filter.category)
-  }
-
-  if (filter.enabled !== undefined) {
-    result = result.filter(p => p.enabled === filter.enabled)
-  }
-
-  if (filter.tags && filter.tags.length > 0) {
-    result = result.filter(p => filter.tags!.some(tag => p.tags?.includes(tag)))
-  }
-
-  return {
-    filteredPlugins: result,
-    enabledPlugins: plugins.filter(p => p.enabled),
-    disabledPlugins: plugins.filter(p => !p.enabled),
-  }
 }
 
 export const usePluginStore = create<PluginState>()((set, get) => {
   function patch(p: Partial<PluginState>) {
-    set((s) => {
-      const plugins = p.plugins ?? s.plugins
-      const filter = p.filter ?? s.filter
-      return { ...p, ...derive(plugins, filter) }
-    })
+    set(p)
   }
 
   async function loadPlugins() {
@@ -141,14 +96,6 @@ export const usePluginStore = create<PluginState>()((set, get) => {
     }
   }
 
-  function setFilter(newFilter: Partial<PluginFilter>) {
-    patch({ filter: { ...get().filter, ...newFilter } })
-  }
-
-  function clearFilter() {
-    patch({ filter: {} })
-  }
-
   function clearError() {
     patch({ error: '' })
   }
@@ -158,19 +105,14 @@ export const usePluginStore = create<PluginState>()((set, get) => {
     plugins: [],
     loading: false,
     error: '',
-    filter: {},
     installing: false,
     installProgress: null,
-    // computed（以值形式暴露）
-    ...derive([], {}),
     // actions
     loadPlugins,
     installPlugin,
     uninstallPlugin,
     togglePlugin,
     getPluginDetail,
-    setFilter,
-    clearFilter,
     clearError,
   }
 })
