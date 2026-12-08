@@ -535,11 +535,11 @@ describe("档位写入必须广播（PERM-ANNOUNCE-001）", () => {
     expect(payloadKey, "载荷字段名必须是 permission_mode（与 REST 视图同名）").toBe("permission_mode");
 
     // 前端类型：接的是同一个事件名、读的是同一个字段名
-    const typesSrc = stripComments(read("web/src/types/index.ts"));
+    const typesSrc = stripComments(read("web/src/types/chat-events.ts"));
     const feEvent = typesSrc.match(
       /export interface PermissionModeUpdatedEvent \{\s*type: '([a-z_]+)'\s*payload: \{\s*([a-z_]+):/u,
     );
-    expect(feEvent, "web/src/types/index.ts 里找不到 PermissionModeUpdatedEvent").not.toBeNull();
+    expect(feEvent, "web/src/types/chat-events.ts 里找不到 PermissionModeUpdatedEvent").not.toBeNull();
     expect(feEvent![1]!, "前端事件名与 kernel 广播的不是同一条").toBe(eventName);
     expect(feEvent![2]!, "前端读的字段名与 kernel 广播的不是同一个").toBe(payloadKey);
 

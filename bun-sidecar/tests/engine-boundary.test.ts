@@ -687,7 +687,7 @@ describe("跨侧清单一致性（同一件事不许三处各写各的）", () =
     ).toEqual([]);
 
     // 2) compaction reason：前端联合必须等于 WS 契约域
-    const types = read("web/src/types/index.ts");
+    const types = read("web/src/types/chat-events.ts");
     const m = types.match(/export type CompactionReason = ([^;\n]+)/);
     expect(m, "web 里找不到 CompactionReason 联合类型").not.toBeNull();
     const webReasons = (m![1]!.match(/'[a-z_]+'/g) ?? []).map((s) => s.replace(/'/g, "")).sort();
@@ -757,7 +757,7 @@ describe("跨侧清单一致性（同一件事不许三处各写各的）", () =
   });
 
   test("前端标 UNIMPLEMENTED 的事件类型，后端必须真的没有发射点（注释不许与代码相反）", () => {
-    // 事故形状：`web/src/types/index.ts` 把 5 个 memory_* 事件标成
+    // 事故形状：`web/src/types/chat-events.ts`（当时还在 index.ts）把 5 个 memory_* 事件标成
     // `UNIMPLEMENTED (B4): 无发射端/无订阅`，而 bun-backend 的 chat-ws.ts 在
     // `finishTurn` 里确实合成并广播了整套事件流，前端 useChat.ts 也在消费。
     // 注释与代码相反比没有注释更糟——接手者据此会把活代码当死代码删掉。
@@ -771,7 +771,7 @@ describe("跨侧清单一致性（同一件事不许三处各写各的）", () =
     // 「无发射端」后测试仍然全绿，因为那条注释里只写了 `MemoryToolStartEvent`
     // 这个**接口名**，而 `memory_done` 这个事件名只出现在接口体的 `type:` 行里。
     // 判据取错了来源，就成了会发绿灯的死检查。
-    const webTypes = read("web/src/types/index.ts");
+    const webTypes = read("web/src/types/chat-events.ts");
     const claims: Array<{ event: string; iface: string }> = [];
     // 标记必须出现在注释**开头**（约定格式 `/** UNIMPLEMENTED (B4): …`）。
     // 不能全文搜关键词：修好之后我在同一块注释里写了「此前被标成 UNIMPLEMENTED」
