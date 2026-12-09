@@ -1,11 +1,13 @@
 ---
 name: genui
-description: 画生成式界面（图表、指标卡、表格、可点选的按钮）时读它。用户在对比数据、要报表、要挑选项，或你想让结果比文字更好读时使用。
+description: 写 openui 围栏画界面必读。任何图表、指标卡、表格、按钮、点击动作、让用户挑选，都先读它拿组件与动作清单——不读会写出不存在的组件和自创动作，整块白屏。
 ---
 
 # 生成式界面（OpenUI Lang）
 
 聊天回复里可以直接内嵌一块界面，而不只是文字。围栏外照常是聊天内容。
+
+**本页是围栏内容的唯一事实源。** 没读这一页就写围栏，等于凭记忆编组件名——会白屏。
 
 ```openui
 root = Stack([m1, c1])
@@ -65,6 +67,14 @@ root = Stack([m1])
 stats = Query("activity_stats", {}, {total: 0, by_category: {}, uptime_seconds: 0})
 m1 = Metric("活动总数", stats.total)
 ```
+
+## 两个会让整块白屏的错
+
+**1. 围栏里写 JSON。** 这里只认 OpenUI Lang 源码。`{"root":"card","elements":{"card":{...}}}` 那种形状会报
+`parser/parse-failed`，整块不渲染。正确写法是 `root = Stack([m1])` 这样的逐行赋值。
+
+**2. 动作不是本库声明的。** 比如 `{"type":"shell","command":"..."}` 这种自己发明的动作——本库只认
+`@CopyText` / `@SendToChat` / `@Notify` / `@RequestWrite`。要改文件就用 `@RequestWrite("...")`。
 
 ## 什么时候别用
 
