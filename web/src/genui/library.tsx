@@ -30,6 +30,7 @@ import { z } from 'zod/v4'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { genUiToolPromptSpecs } from '@/genui/dataSources'
+import { ChartView } from '@/genui/ChartView'
 
 // ─────────────────────────── 自定义动作 ───────────────────────────
 
@@ -240,6 +241,30 @@ const ChoiceGroup = defineComponent({
 })
 
 /**
+ * 图表：柱状 / 折线的同一入口。
+ *
+ * 数据用「两列并存」（labels + values）而不是 `[{label, value}]` 对象数组：
+ * 实测对象数组对模型太啰嗦，写错一个括号整图消失；两列并存和 `Table` 的
+ * 写法一致，模型已经会了。
+ *
+ * 为什么不引图表库：本仓 2026-11-17 已移除 recharts（0 引用），而这里只需
+ * 「值 → 高度百分比」与「值 → 折线路径」两段算术，见 chartGeometry.ts。
+ */
+const Chart = defineComponent({
+  name: 'Chart',
+  description: '柱状图或折线图，用于展示一组数值的对比或趋势。',
+  props: z.object({
+    labels: z.array(z.string()).describe('横轴标签，每个数据点一个'),
+    values: z.array(z.union([z.number(), z.string()])).describe('数值，与 labels 一一对应；可写 "1,234" 或 "12%"'),
+    kind: z.enum(['bar', 'line']).optional().describe('bar=对比，line=趋势；默认 bar'),
+    title: z.string().optional().describe('图表标题'),
+  }),
+  component: ({ props }) => (
+    <ChartView labels={props.labels} values={props.values} kind={props.kind} title={props.title} />
+  ),
+})
+
+/**
  * 根容器：竖向堆叠。
  *
  * 容器不走 `children`，而是把一个内容槽声明成 props 里的数组，
@@ -252,7 +277,7 @@ const Stack = defineComponent({
   description: '竖向容器，把多个块从上到下排列。',
   props: z.object({
     children: z
-      .array(z.union([Metric.ref, Table.ref, List.ref, ActionButton.ref, ChoiceGroup.ref]))
+      .array(z.union([Metric.ref, Table.ref, Chart.ref, List.ref, ActionButton.ref, ChoiceGroup.ref]))
       .describe('子块'),
     gap: z.enum(['sm', 'md']).optional().describe('块间距'),
   }),
@@ -264,12 +289,20 @@ const Stack = defineComponent({
 })
 
 export const genUiLibrary = createLibrary({
-  components: [Stack, Metric, Table, List, ActionButton, ChoiceGroup],
+  components: [Stack, Metric, Table, Chart, List, ActionButton, ChoiceGroup],
   actions: [copyText, sendToChat, notify],
   root: 'Stack',
   componentGroups: [
     { name: '布局', components: ['Stack'] },
-    { name: '展示', components: ['Metric', 'Table', 'List'] },
+    {
+      name: '展示',
+      components: ['Metric', 'Table', 'Chart', 'List'],
+      notes: [
+        '- 数值的**对比**用 Chart(kind="bar")，**随时间的变化**用 Chart(kind="line")。',
+        '- Chart 的取值是 `labels` 与 `values` 两个数组，长度一一对应；不要写对象数组。',
+        '- 只有一个数值时用 Metric，不要画一张只有一根柱子的图。',
+      ],
+    },
     {
       name: '交互',
       components: ['ActionButton', 'ChoiceGroup'],
@@ -303,12 +336,16 @@ export const genUiSystemPrompt = genUiLibrary.prompt({
     'root = Stack([p1])',
     'plist = Query("provider_list", {}, {providers: []})',
     'p1 = List(plist.providers.label, false)',
+    'root = Stack([c1])',
+    'c1 = Chart(["一月", "二月", "三月"], [42, 58, 51], "bar", "各月提交")',
   ],
   examples: [
     'root = Stack([m1, t1, b1])',
     'm1 = Metric("本周提交", "128", "+12%")',
     't1 = Table(["文件", "变更"], [["a.ts", "+12"], ["b.ts", "-3"]], "改动统计")',
     'b1 = ActionButton("复制改动摘要", @CopyText("3 个文件，+15 / -3"))',
+    'root = Stack([c1])',
+    'c1 = Chart(["周一", "周二", "周三"], [12, 18, 9], "line", "近三天请求量")',
     'root = Stack([c1])',
     'c1 = ChoiceGroup("接下来做什么？", ["先修构建", "先写文档"])',
   ],
