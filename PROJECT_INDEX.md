@@ -2,7 +2,7 @@
 
 > **本文件是项目唯一索引**。代码导航，不是历史记录；与代码/测试冲突时以代码为准并回来改本文。
 > **维护约定**：改动触及目录结构、入口、契约、命令、版本或文档清单时，须在同一次改动里同步更新本文。
-> 更新时间：2026-12-09（`version.py` = v2.7.1，已发布 Release；本轮清死代码与重复实现净减 451 行、修扩展对话框跨会话残留、便携包 `data/` 出厂强制清空。详见 `dev_docs/build-and-artifacts.md`）。
+> 更新时间：2026-12-09（`version.py` = v2.8.0，本轮起含生成式 UI）。本轮新增**生成式 UI**（围栏块渲染 / Query 数据源 / 图表 / 写入审批），详见 §生成式 UI；此前清死代码与重复实现净减 451 行、修扩展对话框跨会话残留、便携包 `data/` 出厂强制清空见 `dev_docs/build-and-artifacts.md`。
 
 ## Jet Hub store 结构(stores/jetHub)
 
@@ -191,6 +191,7 @@ web/src/main.tsx
 
 辅入口：`web/src/quick-chat/main.tsx` — 独立挂载的轻量聊天页，与主应用共享 zustand store、主题（Solid Glass）与后端 API。
 
+生成式 UI 链路：模型回复里的 ` ```openui ` 围栏 → `web/src/genui/ChatGenUiBlock.tsx` 切段 → 文本段走 `StickerRichText`、围栏段走 `<Renderer library={genUiLibrary} toolProvider={genUiToolProvider}>`；`Query(...)` 由运行时直调 Maxma 只读端点（不回到模型），按钮动作经 `actionHandler.ts` 白名单分发。
 插件链路：`web/src/views/JetHubView.tsx` → `POST /api/jet-hub` → `plugins/dsh/http-bridge.ts` → 插件 jet-hub-rpc 分派器 → `pi-bridge`/`pi-providers` → `pi ModelRuntime.registerProvider`。
 
 ## 目录
@@ -221,7 +222,8 @@ web/src/main.tsx
 - zustand `src/stores/`：session / chat / memory / provider / persona / capabilities / plugin / jetHub / activity / metrics / health / onboarding / workbench / sidebar / collab / tools
 - 类型 `src/types/`（原样沿用；设计画布模型见 `types/designCanvas.ts`）
 - 组件分组：`components/chat/`（对话核心与会话 tab）、`layout/`（AppShell/Sidebar/SessionDrawer；左侧全局路由）、`workbench/`（`WorkbenchHost` + `panes.ts` 注册表（含分组、说明、图标与懒加载器）+ `paneProps.ts` 统一上下文 + `WorkbenchPaneShell` 保活/错误边界 + 推理/任务/画布/文件/变更/命令/浏览器 Pane；工作台顶部只保留单主标签 + `+`，面板库按「对话/设计/工作区/网页」分组展开；`workbench/design/` 为 Konva 设计画布：`DesignCanvasPane`、`CanvasStage`、`CanvasLayers`、`CanvasInspector`、`CanvasCardsDrawer`、`canvasModel`、`designCanvasStorage`、`useDesignCanvas`、`useDesignImages`、`canvasAgentOperations`、`designCanvasAgentBridge`；文件树纯函数 `fileTreeModel.ts`、任务投影 `tasksModel.ts`、CodeMirror `FileEditor.tsx`、截图标注 `ScreenshotAnnotator.tsx`）、`common/`（Markdown/贴纸/错误边界/确认框/媒体查看器）、`ui/`（shadcn + Solid Glass）、`tools/_shared/`（工具中文名）
-- 页面 `src/views/`：对话（Chat / Share）、记忆角色（Memory / Soul / User）、配置（Providers / Mcp / Settings / Appearance / Privacy / MaxmaBlocker / Capabilities）、扩展（PluginList / PluginDetail / JetHub / Extension / Rules / Collab）、信息（News / Activity / Metrics / Help / Evolution）、流程（Onboarding / FeatureUnavailable / NotFound）
+- 生成式 UI `src/genui/`（详见 §生成式 UI）：`library.tsx`（组件/动作白名单 + `genUiSystemPrompt`）、`ChatGenUiBlock.tsx`（围栏切分 + 渲染）、`actionHandler.ts`（动作白名单与写入确认门）、`dataSources.ts`（Query 工具面）、`ChartView.tsx` + `chartGeometry.ts`（图表与纯几何）
+- 页面 `src/views/`：对话（Chat / Share）、记忆角色（Memory / Soul / User）、配置（Providers / Mcp / Settings / Appearance / Privacy / MaxmaBlocker / Capabilities）、扩展（PluginList / PluginDetail / JetHub / Extension / Rules / Collab）、信息（News / Activity / Metrics / Help / Evolution）、流程（Onboarding / FeatureUnavailable / NotFound）；验证页 `GenUiSpikeView`（`/genui-spike`，非产品功能）
 - 样式分四层，顺序在 `index.css` 的 `@import` 里，**不可调换**：
   1. `src/solid-glass.css` — 材质基座：颜色、三层玻璃、圆角、动效（light/dark 两态）
   2. `src/theme-palettes.css` — 五套家族 × 浅/深共 10 组语义 token，只覆盖颜色不改材质
@@ -264,6 +266,52 @@ chroma 固定 **0.112**（守卫上限 0.12），亮度按背景反推（浅态 
 
 - Jet Hub 客户端工具：`src/utils/jetHub/`
 
+## 生成式 UI（`web/src/genui/`）
+
+模型直接生成界面，而不只是文字。**零协议改动**：聊天流照旧把助手回复当纯文本传，约定模型把 OpenUI Lang 写在 ` ```openui ` 围栏里，前端按围栏切分。没有围栏时行为与过去完全一致（整段走 Markdown），回归面为零。
+
+| 模块 | 行数 | 责任 |
+| --- | --- | --- |
+| `library.tsx` | 511 | 组件/动作白名单 + `library.prompt()` 生成的 `genUiSystemPrompt`。**安全前提**：模型只能从那几个组件里挑，props 落在 Zod schema 内，不存在「写任意 HTML/React 再执行」 |
+| `ChatGenUiBlock.tsx` | 138 | 围栏切分（`splitGenUiSegments`）+ 混合渲染；流式未闭合围栏交给 `Renderer.isStreaming` 增量解析 |
+| `actionHandler.ts` | 139 | 动作白名单：`CopyText` / `Notify` / `SendToChat` / `RequestWrite` / `@ToAssistant`；`@OpenUrl` **只提示不跳转** |
+| `dataSources.ts` | 195 | `Query` 工具面：`activity_stats` / `activity_recent` / `provider_list` / `llm_usage`。**只读、只有这 4 个**，参数逐个 clamp |
+| `ChartView.tsx` + `chartGeometry.ts` | 153 + 244 | 柱状/折线图；坐标是纯函数（可单测），组件只负责画 |
+
+组件清单（`components`）：`Stack` / `Title` / `Metric` / `Table` / `BarChart` / `LineChart` / `List` / `ActionButton` / `Button`（同义名）/ `ChoiceGroup`。
+
+**Query 是这套方案真正的卖点**：模型只写连线，刷新/筛选由运行时直连本机端点，**生成一次 UI 之后不再烧 token**（实测刷新 uptime 18.68s→35.31s，OpenUI Lang 源码一个字符没变）。
+
+### 改这里前必读的六条（全部由真机出现的问题沉淀）
+
+1. **组件 props 必须用工厂函数，不能共用一个 `z.object` 实例。** 两个组件传同一个 schema 对象时，运行时 catalog 按**对象身份**建映射，后注册的把先注册的顶掉 —— 报错里 available 列表少一个，而源码看起来完全正常。（`BarChart`/`LineChart`、`ActionButton`/`Button` 都踩过）
+2. **动作槽只认位置参数，组件调用才支持 `名字=值`。** 模型写 `@RequestWrite(summary: "...")` 时，解析器把 `summary` 当第一个实参、把 `":"` 塞进 `danger`。所以动作的参数形状要尽量压到**一个**位置字符串。
+3. **数据形状贴合模型先验，别指望提示词纠正。** 图表第一版设计成 `Chart(labels, values)`，真机模型一律写 recharts 形状（`data` 对象数组 + `xKey` + `series`）。提示词打不过先验：模型见过的 API 比 prompt 里那两行长得多。
+4. **组件名要收常见同义名。** `Button` 是 `ActionButton` 的同义名；`Title` 是模型自己会写的小节标题。缺名字不是模型写错，是让人猜。
+5. **子数组可嵌套的类型必须显式进 `Stack` 的 `z.union`**，否则该组件无法放进容器。
+6. **`library.prompt()` 是 schema 的单一事实源**；`bun-sidecar/src/kernel/persona-prompt.ts` 的 `genUiPrompt()` 只教「怎么包围栏」，不复述组件清单（否则加一个组件就要改两个 workspace）。
+
+### 写入：`@RequestWrite`（唯一写入口）
+
+```
+点按钮 → 本地确认框（不可关闭）→ 作为用户消息发出 → agent 执行 → 后端审批门按权限模式再判
+```
+
+**不直连写 API**：前端直接 `PUT /api/workspace/file` 会跳过 PathPolicy、命令守卫、MaxmaBlocker、审计快照。改成走消息链路后，那四层全部自动生效，一行安全代码都不必重写；代价是写入要花一轮模型 token，换来不新增攻击面。
+
+- 参数只有一个位置字符串 `instruction`，它**同时**是确认文案与执行指令 → 不存在「确认 A、执行 B」
+- `confirmWrite` 在 `GenUiActionDeps` 上是**可选**字段，**缺失即拒绝**（fail-closed），避免新增渲染宿主悄悄开一条无确认的写通道
+- `instruction` 短于 8 字符、或整串等于参数名（位置参数写错时的垃圾实参）一律拒绝
+- 安全契约见 [docs/security-contract.md](docs/security-contract.md) §1「生成式 UI 写入」
+
+### 渲染组件与提示词
+
+**生成式 UI 的失败面几乎全在运行时解析层**：`tsc` / build / 单测全绿，界面也可能一句都画不出来（四轮真机里三轮如此，且全部是上文第 2、4 条那类形状问题）。改完必须真机跑一轮，并读 browser console 里 `[openui] Rendered with N errors` 那一条。
+
+### 测试
+
+`web/tests/genuiAction.test.ts`（9，动作白名单与写入确认门）、`genuiChart.test.ts`（21，几何与两种配置形状归一）、`genuiSegments.test.ts`（5，围栏切分）。三家都是纯函数层，不拉 React。
+
 ## 后端（`bun-backend/src/`）
 
 - 装配 `server.ts`；聊天 `routes/chat-ws.ts`、`chat-turns.ts`、`chat-artifacts.ts`
@@ -275,6 +323,7 @@ chroma 固定 **0.112**（守卫上限 0.12），亮度按背景反推（浅态 
 - 扩展 `routes/extensions.ts` + `extensions-config.ts`（扩展清单/错误可见、用户扩展启停与禁用清单落盘）
 - 贴纸 `routes/stickers.ts`、`sticker-upload.ts`、`sticker-favorites.ts`；人设 `persona.ts`；引导 `onboarding.ts`；动态 `news.ts`；规则 `rules.ts`；工具清单 `tools.ts`
 - 可观测 `routes/activity.ts`（SSE）、`metrics-route.ts`、`metrics.ts`、`diagnostics.ts`、`error-collector.ts`、`health.ts`、`runtime-status.ts`、`audit-log.ts`、`transcripts.ts`
+- 生成式 UI 验证 `routes/genui-spike.ts`（`POST /api/genui-spike/stream`：本机 Magpie 不回 CORS 头，spike 页改由后端转发；非产品功能）
 - 其他 `files.ts`、`upload.ts`、`collab.ts`、`deferred-runs.ts`、`restart.ts`、`maxma-blocker.ts`、`core.ts`
 - Workbench `workspace.ts` + `services/{workspace-store,workspace-fs}.ts`：工作区 roots/tree/file/blob/search + `PUT file`（`base_hash` 冲突保护）+ `POST run`（命令运行器）；`git.ts` + `services/git-service.ts`（status/diff/stage/unstage/commit，异步 Git，不 push）；`files.ts` 的 `select-file` 在无桌面壳时返回 501 `desktop_required`，不再静默 `{path:null}`
   （`workflows.ts` 已于 2026-11-02 作为死代码删除：空 deps 挂载 → sidecar 分支永不可达）
@@ -318,7 +367,7 @@ cd web && npm run dev                        # :5173（React + Vite）
 cd bun-backend && bun test                   # 后端
 cd bun-sidecar && bun test                   # 引擎
 cd web && npx tsc --noEmit             # 前端类型（含 tests/）
-cd web && bun test    # 前端单测（web/tests，目前覆盖 hooks/chatTurns.ts 纯函数层）
+cd web && bun test    # 前端单测（web/tests：chatTurns 纯函数层 + genui 动作/几何/切分）
 cd web && npm run lint    # ESLint，只查本次改动触及的 .ts/.tsx（存量不开闸）
 node scripts/check-file-size-budget.mjs      # 体量棘轮
 bash scripts/verify-all-gates.sh             # 交付前全部闸门
@@ -395,9 +444,9 @@ bash scripts/verify-all-gates.sh             # 交付前全部闸门
 
 `version.py` 为单一数据源；发布前核对 `version.py`、`web/package.json`、`desktop/package.json`、`portable.flag` 与 Git tag。
 
-**当前版本 `v2.7.1`**（四处一致）。发布流程：
+**当前版本 `v2.8.0`**（四处一致；v2.7.1→v2.8.0 因新增用户可见的生成式 UI 能力而升次版本）。发布流程：
 
-1. `cmd.exe /c "build-portable.bat"` → `dist\web-portable\`（269 MB）
+1. `cmd.exe /c "build-portable.bat"` → `dist\web-portable\`（~270 MB，体积构成见上节）
 2. 打包 `dist\MaxmaHere-v<版本>-Portable.zip`（约 165 MB）
 3. `gh release create v<版本> <zip> --title ... --notes ...`
 
