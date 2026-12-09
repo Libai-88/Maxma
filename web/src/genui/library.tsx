@@ -7,17 +7,61 @@
  * 不存在「模型写任意 HTML/React 再执行」那条路——这是与自由式生成式 UI
  * 的根本安全差异，也是它能进本仓（`docs/security-contract.md`）的前提。
  *
- * ## 为什么只包这几个
+ * ## 动作（actions）的边界
  *
- * spike 阶段只验证三件事：流式增量解析能否跟上 Maxma 的 token 流、
- * 生成出的组件能否套用本仓设计 token（颜色/间距/字号守卫）、
- * 交互动作能否接回现有 `artifact_action` 回传协议。
- * 组件越多，越难判断问题出在哪个环节。
+ * 模型能「点」到的每个动作都在本文件里用 `defineAction` 声明过，参数有
+ * Zod schema。运行时 `onAction` 只做**白名单内的事**：复制文本、弹提示、
+ * 把选择回填给对话。没有 `eval`、没有任意 URL 跳转（`@OpenUrl` 由宿主
+ * 自行决定是否放行）、没有任意网络请求。
+ *
+ * 内置动作里 `@Set`/`@Reset`/`@Run` 由 OpenUI 运行时自己执行；`@ToAssistant`、
+ * `@OpenUrl` 和自定义动作以事件形式交给宿主。
  */
-import { defineComponent, createLibrary } from '@openuidev/react-lang'
+import {
+  action,
+  createLibrary,
+  defineAction,
+  defineComponent,
+  useTriggerAction,
+  type ActionPlan,
+} from '@openuidev/react-lang'
 import { z } from 'zod/v4'
 
+import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
+
+// ─────────────────────────── 自定义动作 ───────────────────────────
+
+/** 复制文本。宿主持有 `safeCopyText`，能兜住 WebView2 的权限拒绝。 */
+export const copyText = defineAction({
+  name: 'CopyText',
+  description: '把给定文本复制到剪贴板。',
+  params: z.object({
+    text: z.string().describe('要复制的文本'),
+    label: z.string().optional().describe('提示语，例如「已复制路径」'),
+  }),
+})
+
+/** 把用户的选择回填给对话，触发下一轮。 */
+export const sendToChat = defineAction({
+  name: 'SendToChat',
+  description: '把一段话作为用户消息发送给助手，继续对话。',
+  params: z.object({
+    message: z.string().describe('要发送给助手的消息'),
+  }),
+})
+
+/** 轻提示。用于「已执行」这类无需打断的反馈。 */
+export const notify = defineAction({
+  name: 'Notify',
+  description: '显示一条轻提示，不打断用户。',
+  params: z.object({
+    message: z.string().describe('提示内容'),
+    tone: z.enum(['info', 'success', 'error']).optional().describe('提示类型'),
+  }),
+})
+
+// ─────────────────────────── 组件 ───────────────────────────
 
 /** 指标卡：单个数字 + 标签。最小的「结构化输出」验证单元。 */
 const Metric = defineComponent({
@@ -98,6 +142,103 @@ const List = defineComponent({
 })
 
 /**
+ * 按钮的渲染体。
+ *
+ * 为什么单独抽成具名组件：`useTriggerAction()` 是 Hook，直接在
+ * `defineComponent({ component: ({ props }) => ... })` 的匿名函数里调用
+ * 会被 `react-hooks/rules-of-hooks` 判违规（函数名不是大写开头）。
+ * 抽出来既过 lint，也让 Hook 的调用点显式可见。
+ */
+function ActionButtonView({
+  label,
+  actionPlan,
+  variant,
+}: {
+  label: string
+  actionPlan?: ActionPlan | { type?: string; params?: Record<string, unknown> }
+  variant?: 'primary' | 'outline'
+}) {
+  const triggerAction = useTriggerAction()
+  return (
+    <Button
+      type="button"
+      size="sm"
+      variant={variant === 'outline' ? 'outline' : 'default'}
+      onClick={() => triggerAction(label, undefined, actionPlan)}
+    >
+      {label}
+    </Button>
+  )
+}
+
+/** 选择组的渲染体。同上，Hook 必须在具名组件里。 */
+function ChoiceGroupView({ prompt, options }: { prompt: string; options: string[] }) {
+  const triggerAction = useTriggerAction()
+  return (
+    <div className="border-y border-[var(--nd-rule)] px-3 py-2">
+      <p className="text-ui text-foreground">{prompt}</p>
+      <div className="mt-2 flex flex-wrap gap-1.5">
+        {options.map((option, i) => (
+          <Button
+            key={i}
+            type="button"
+            size="xs"
+            variant="outline"
+            onClick={() => triggerAction(option)}
+          >
+            {option}
+          </Button>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+/**
+ * 动作按钮：交互动作的入口。
+ *
+ * `action()` 是 OpenUI 的动作槽——模型在这里写 `@CopyText("...")` 或
+ * `Action([...])`。`useTriggerAction()` 负责按顺序执行动作，并把宿主
+ * 该处理的事件交给 `onAction`。空动作时它发一条 `continue_conversation`，
+ * 即「点了就当用户说了这句话」，这是官方定义的降级语义。
+ */
+const ActionButton = defineComponent({
+  name: 'ActionButton',
+  description: '一个可点击的按钮，点击后执行指定动作。',
+  props: z.object({
+    label: z.string().describe('按钮文字'),
+    action: action().optional().describe('点击后执行的动作'),
+    variant: z.enum(['primary', 'outline']).optional().describe('视觉样式'),
+  }),
+  component: ({ props }) => (
+    <ActionButtonView label={props.label} actionPlan={props.action} variant={props.variant} />
+  ),
+})
+
+/**
+ * 选择组：把「让用户挑一个」做成结构化交互。
+ *
+ * ## 为什么选项是纯字符串，而不是 `{label, action}` 对象
+ *
+ * 实测（2026-12-09）：对象形状 + 动作槽对模型太难猜。模型会把选项写成
+ * `{"先做界面原型": @SendToChat("...")}` 这种单键映射，schema 校验失败后
+ * 整个选项列表被静默丢弃——界面上只剩一句提问，用户无从点起。
+ *
+ * 改成扁平签名后，点选语义是统一的：把选项文字作为用户消息发回对话
+ * （`triggerAction` 在动作槽为空时的官方降级行为就是发
+ * `continue_conversation`）。模型只需要列字符串，不需要理解嵌套动作。
+ */
+const ChoiceGroup = defineComponent({
+  name: 'ChoiceGroup',
+  description: '一组可选项。用户点选某一项后，该项文字会作为消息发回对话。',
+  props: z.object({
+    prompt: z.string().describe('提问或说明文字'),
+    options: z.array(z.string()).describe('选项文字列表，建议 2-4 项'),
+  }),
+  component: ({ props }) => <ChoiceGroupView prompt={props.prompt} options={props.options} />,
+})
+
+/**
  * 根容器：竖向堆叠。
  *
  * 容器不走 `children`，而是把一个内容槽声明成 props 里的数组，
@@ -109,7 +250,9 @@ const Stack = defineComponent({
   name: 'Stack',
   description: '竖向容器，把多个块从上到下排列。',
   props: z.object({
-    children: z.array(z.union([Metric.ref, Table.ref, List.ref])).describe('子块'),
+    children: z
+      .array(z.union([Metric.ref, Table.ref, List.ref, ActionButton.ref, ChoiceGroup.ref]))
+      .describe('子块'),
     gap: z.enum(['sm', 'md']).optional().describe('块间距'),
   }),
   component: ({ props, renderNode }) => (
@@ -120,8 +263,22 @@ const Stack = defineComponent({
 })
 
 export const genUiLibrary = createLibrary({
-  components: [Stack, Metric, Table, List],
+  components: [Stack, Metric, Table, List, ActionButton, ChoiceGroup],
+  actions: [copyText, sendToChat, notify],
   root: 'Stack',
+  componentGroups: [
+    { name: '布局', components: ['Stack'] },
+    { name: '展示', components: ['Metric', 'Table', 'List'] },
+    {
+      name: '交互',
+      components: ['ActionButton', 'ChoiceGroup'],
+      notes: [
+        '- 按钮的 action 只能写本库已声明的动作：@CopyText / @SendToChat / @Notify，以及内置的 @ToAssistant / @OpenUrl。',
+        '- 需要用户挑一个时用 ChoiceGroup，不要用一段文字问「你要哪个」。',
+        '- ChoiceGroup 的 options 是纯字符串数组，不要写成对象或键值对。',
+      ],
+    },
+  ],
 })
 
 /**
@@ -130,10 +287,13 @@ export const genUiLibrary = createLibrary({
  */
 export const genUiSystemPrompt = genUiLibrary.prompt({
   preamble:
-    '你可以用 OpenUI Lang 直接生成界面，而不只是文字。当用户要看数据、对比、清单或指标时，优先生成界面。',
+    '你可以用 OpenUI Lang 直接生成界面，而不只是文字。当用户要看数据、对比、清单或指标时，优先生成界面；需要用户做选择或触发操作时，用交互组件。',
   examples: [
-    'root = Stack([m1, t1])',
+    'root = Stack([m1, t1, b1])',
     'm1 = Metric("本周提交", "128", "+12%")',
     't1 = Table(["文件", "变更"], [["a.ts", "+12"], ["b.ts", "-3"]], "改动统计")',
+    'b1 = ActionButton("复制改动摘要", @CopyText("3 个文件，+15 / -3"))',
+    'root = Stack([c1])',
+    'c1 = ChoiceGroup("接下来做什么？", ["先修构建", "先写文档"])',
   ],
 })

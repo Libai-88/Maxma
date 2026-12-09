@@ -24,6 +24,7 @@ import { PageFrame, PageHeader, PageSection } from '@/components/layout/PageFram
 import { createLogger } from '@/utils/logger'
 import { ensureTokenLoaded, getToken } from '@/api'
 import { genUiLibrary, genUiSystemPrompt } from '@/genui/library'
+import { handleGenUiAction, type GenUiActionEvent } from '@/genui/actionHandler'
 
 const log = createLogger('genui-spike')
 
@@ -31,8 +32,9 @@ const UPSTREAM_BASE = 'http://127.0.0.1:3425/v1'
 const SPIKE_MODEL = 'auto/deepseek-v4.1-flash'
 
 const PRESETS = [
-  '用指标卡和表格，展示一个前端项目的构建统计：3 个指标 + 5 行文件改动。',
+  '用指标卡和表格，展示一个前端项目的构建统计：3 个指标 + 5 行文件改动，最后加一个「复制改动摘要」按钮。',
   '把「引入生成式 UI 的收益」列成要点列表，4 条，带序号。',
+  '用选择组问我接下来做哪件事，给 3 个选项，每个选项点击后把选择发回对话。',
 ]
 
 export default function GenUiSpikeView() {
@@ -40,6 +42,8 @@ export default function GenUiSpikeView() {
   const [streaming, setStreaming] = useState(false)
   const [error, setError] = useState('')
   const [prompt, setPrompt] = useState(PRESETS[0]!)
+  const [actionLog, setActionLog] = useState<string[]>([])
+  const [reply, setReply] = useState('')
   const abortRef = useRef<AbortController | null>(null)
 
   async function run() {
@@ -174,13 +178,33 @@ export default function GenUiSpikeView() {
             response={output}
             library={genUiLibrary}
             isStreaming={streaming}
-            onAction={(event) => log.info('action:', event.type, event.params)}
+            onAction={(event) => {
+              const e = event as unknown as GenUiActionEvent
+              setActionLog((prev) => [`${e.type} ${JSON.stringify(e.params ?? {})}`, ...prev].slice(0, 8))
+              void handleGenUiAction(e, {
+                sendToChat: (message) => {
+                  setPrompt(message)
+                  setReply(`已回填到输入框：「${message}」`)
+                },
+              })
+            }}
             onError={(errors) => log.warn('parse errors:', errors)}
           />
         ) : (
           <p className="text-meta text-muted-foreground">还没有输出。点「生成」开始。</p>
         )}
       </PageSection>
+
+      {actionLog.length > 0 && (
+        <PageSection title="动作事件">
+          <div className="flex flex-col gap-0.5">
+            {reply && <p className="text-meta text-success">{reply}</p>}
+            {actionLog.map((line, i) => (
+              <p key={i} className="font-mono text-micro text-muted-foreground">{line}</p>
+            ))}
+          </div>
+        </PageSection>
+      )}
 
       {output && (
         <PageSection title="原始 OpenUI Lang">
