@@ -15,7 +15,7 @@
  * 该在服务端发生。spike 不接 pi 内核，避免把「验证 SDK」和「改会话链路」
  * 混在一起，失败只影响这一页。
  */
-import { useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { Renderer } from '@openuidev/react-lang'
 import { Play, Square } from 'lucide-react'
 
@@ -25,6 +25,7 @@ import { createLogger } from '@/utils/logger'
 import { ensureTokenLoaded, getToken } from '@/api'
 import { genUiLibrary, genUiSystemPrompt } from '@/genui/library'
 import { handleGenUiAction, type GenUiActionEvent } from '@/genui/actionHandler'
+import { genUiToolProvider, logQueryResult } from '@/genui/dataSources'
 
 const log = createLogger('genui-spike')
 
@@ -35,6 +36,7 @@ const PRESETS = [
   '用指标卡和表格，展示一个前端项目的构建统计：3 个指标 + 5 行文件改动，最后加一个「复制改动摘要」按钮。',
   '把「引入生成式 UI 的收益」列成要点列表，4 条，带序号。',
   '用选择组问我接下来做哪件事，给 3 个选项，每个选项点击后把选择发回对话。',
+  '用 Query 读真实数据：展示活动统计的指标卡 + 最近 10 条活动记录表格。',
 ]
 
 export default function GenUiSpikeView() {
@@ -45,6 +47,28 @@ export default function GenUiSpikeView() {
   const [actionLog, setActionLog] = useState<string[]>([])
   const [reply, setReply] = useState('')
   const abortRef = useRef<AbortController | null>(null)
+
+  /**
+   * 包一层日志：`Query` 的调用发生在渲染器内部，出问题时页面只是空白，
+   * 没有任何线索。这里把「哪个工具、返回多大」记进控制台，便于归因。
+   * 用 useMemo 保持引用稳定——每次渲染换新对象会让运行时重跑所有查询。
+   */
+  const wrappedToolProvider = useMemo(() => {
+    const wrapped: Record<string, (args: Record<string, unknown>) => Promise<unknown>> = {}
+    for (const [name, fn] of Object.entries(genUiToolProvider)) {
+      wrapped[name] = async (args) => {
+        try {
+          const result = await fn(args)
+          logQueryResult(name, result)
+          return result
+        } catch (e) {
+          log.warn(`[query] ${name} 失败:`, e)
+          throw e
+        }
+      }
+    }
+    return wrapped
+  }, [])
 
   async function run() {
     if (streaming) return
@@ -178,6 +202,7 @@ export default function GenUiSpikeView() {
             response={output}
             library={genUiLibrary}
             isStreaming={streaming}
+            toolProvider={wrappedToolProvider}
             onAction={(event) => {
               const e = event as unknown as GenUiActionEvent
               setActionLog((prev) => [`${e.type} ${JSON.stringify(e.params ?? {})}`, ...prev].slice(0, 8))

@@ -29,6 +29,7 @@ import { z } from 'zod/v4'
 
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
+import { genUiToolPromptSpecs } from '@/genui/dataSources'
 
 // ─────────────────────────── 自定义动作 ───────────────────────────
 
@@ -287,7 +288,22 @@ export const genUiLibrary = createLibrary({
  */
 export const genUiSystemPrompt = genUiLibrary.prompt({
   preamble:
-    '你可以用 OpenUI Lang 直接生成界面，而不只是文字。当用户要看数据、对比、清单或指标时，优先生成界面；需要用户做选择或触发操作时，用交互组件。',
+    '你可以用 OpenUI Lang 直接生成界面，而不只是文字。当用户要看数据、对比、清单或指标时，优先生成界面；需要用户做选择或触发操作时，用交互组件。需要实时数据时用 Query——它由运行时代为调用，不会回到你这里。',
+  // 工具清单进提示词，模型才知道 `Query("name", ...)` 里能填什么、返回什么形状。
+  // `Query` 的参数是「工具名 + 参数对象 + 默认值」，默认值必须是完整的空形状，
+  // 否则数据回来之前组件渲染会崩。
+  tools: genUiToolPromptSpecs(),
+  toolExamples: [
+    'root = Stack([m1, m2, t1])',
+    'stats = Query("activity_stats", {}, {total: 0, by_category: {}, uptime_seconds: 0})',
+    'm1 = Metric("活动总数", stats.total, "累计记录")',
+    'm2 = Metric("运行时长", stats.uptime_seconds, "秒")',
+    'recent = Query("activity_recent", {limit: 10}, {records: [], total: 0})',
+    't1 = Table(["类别", "事件", "消息"], recent.records.category, "最近活动")',
+    'root = Stack([p1])',
+    'plist = Query("provider_list", {}, {providers: []})',
+    'p1 = List(plist.providers.label, false)',
+  ],
   examples: [
     'root = Stack([m1, t1, b1])',
     'm1 = Metric("本周提交", "128", "+12%")',
