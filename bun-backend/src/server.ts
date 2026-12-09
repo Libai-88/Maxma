@@ -15,7 +15,11 @@ import * as path from "node:path";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 
-import { getWebDistDir, dataDir } from "./app-paths";
+import { mountAppRoutes } from "./app-routes";
+import { dataDir } from "./app-paths";
+import { serveFrontend } from "./http-static";
+
+export { serveFrontend };
 import { agentDirDiagnostics } from "../../bun-sidecar/src/kernel/engine-info";
 import { buildCorsOrigins } from "./cors-config";
 import { loadOrCreateToken } from "./auth";
@@ -28,52 +32,11 @@ import {
 } from "../../bun-sidecar/src/kernel/bridge-pi";
 import { createRateLimitMiddleware } from "./middleware/rate-limit";
 import { requestLogMiddleware } from "./middleware/request-log";
-import { createCoreRoutes } from "./routes/core";
-import { createNewsRoutes } from "./routes/news";
-import { createOnboardingRoutes } from "./routes/onboarding";
-import { createMetricsRoutes } from "./routes/metrics-route";
-import { createRulesRoutes } from "./routes/rules";
-import { createMaxmaBlockerRoutes } from "./routes/maxma-blocker";
-import { createSettingsRoutes } from "./routes/settings";
-import { createTranscriptsRoutes } from "./routes/transcripts";
-import { createMemoryRoutes } from "./routes/memory";
-import { createEvolutionRoutes } from "./routes/evolution";
-import { createAuditLogRoutes } from "./routes/audit-log";
-import { createPersonaRoutes } from "./routes/persona";
-import { createSessionsRoutes } from "./routes/sessions";
-import { createLegacyStickerCompatRoutes, createStickerRoutes } from "./routes/stickers";
-import { createStickerFavoritesRoutes } from "./routes/sticker-favorites";
-import { createStickerUploadRoutes } from "./routes/sticker-upload";
-import { createSettingsPanelRoutes } from "./routes/settings-panels";
-import { createCollabRoutes } from "./routes/collab";
-import { createActivityRoutes } from "./routes/activity";
-import { createSessionCompressRoutes } from "./routes/session-compress";
-import { createProvidersRoutes, migratePlaintextKeysToEncrypted } from "./routes/providers";
-import { createMcpRoutes } from "./routes/mcp";
-import { createMcpTestRoutes } from "./routes/mcp-test";
-import { createToolsRoutes } from "./routes/tools";
-import { createExtensionsRoutes } from "./routes/extensions";
-import { createExtensionMarketRoutes, listMarketEntriesForAutoUpdate, updateExtensionSilently } from "./routes/extension-market";
+import { migratePlaintextKeysToEncrypted } from "./routes/providers";
+import { listMarketEntriesForAutoUpdate, updateExtensionSilently } from "./routes/extension-market";
 import { scheduleAutoUpdate } from "./services/extension-auto-update";
-import { createRestartRoutes } from "./routes/restart";
-import { createUploadRoutes } from "./routes/upload";
-import { createPluginsRoutes } from "./routes/plugins";
 import { currentPluginHttpHandlers, ensurePluginBridgeInstalled, disposeDshPluginHost } from "./plugins/dsh";
 import { createPluginHttpBridge } from "./plugins/dsh/http-bridge";
-import { createFileRoutes } from "./routes/files";
-import { createWorkspaceRoutes } from "./routes/workspace";
-import { createSecurityRoutes } from "./routes/security";
-import { createGitRoutes } from "./routes/git";
-import { createCodeIndexRoutes } from "./routes/code-index";
-import { createDocIndexRoutes } from "./routes/doc-index";
-import { createHardwareRoutes } from "./routes/hardware";
-import { createGenUiSpikeRoutes } from "./routes/genui-spike";
-import { createDiagnosticsRoutes } from "./routes/diagnostics";
-import { createCapabilitiesRoutes } from "./routes/capabilities";
-import { createCoworkRoutes } from "./routes/cowork";
-import { createCoworkProjectRoutes } from "./routes/cowork-projects";
-import { createCoworkScheduleRoutes } from "./routes/cowork-schedules";
-import { createCoworkConnectorRoutes } from "./routes/cowork-connectors";
 import { CoworkStore } from "./services/cowork-store";
 import { CoworkOrchestrator } from "./services/cowork-orchestrator";
 import { CoworkScheduler } from "./services/cowork-scheduler";
@@ -315,144 +278,20 @@ export function createApp(): Hono {
   // ⚠️ 必须放在鉴权与 CORS 之后：插件端点多管账号凭据，不能无鉴权暴露。
   app.use("*", createPluginHttpBridge({ handlers: currentPluginHttpHandlers }));
 
-  // 核心路由（2.0：health / auth token；2.5b：health 四部件完整版）
-  app.route(
-    "/",
-    createCoreRoutes({
-      version: VERSION,
-      sessionIds: () => [...hubSessions.keys()],
-      callRpc: callKernelRpc,
-    }),
-  );
-
-  // 2.1 只读批：news / onboarding / metrics
-  app.route("/", createNewsRoutes());
-  app.route("/", createOnboardingRoutes());
-  app.route("/", createMetricsRoutes());
-
-  // 2.2 存储批：rules / maxma-blocker / settings / transcripts / memory / audit-log
-  // 2.2 存储批：settings-panels 先于 memory 挂载——避免 memory 的
-  // :memoryId 参数路由的注册顺序（PANEL-ORDER-001：面板路由必须先于参数路由）
-  app.route("/", createSettingsPanelRoutes());
-  app.route("/", createRulesRoutes());
-  app.route("/", createMaxmaBlockerRoutes());
-  app.route("/", createSettingsRoutes());
-  app.route("/", createTranscriptsRoutes());
-  app.route("/", createMemoryRoutes());
-  app.route("/", createEvolutionRoutes());
-  app.route("/", createAuditLogRoutes());
-  app.route("/", createPersonaRoutes());
-  if (process.env.MAXMA_STICKER_ENGINE === "legacy") {
-    // 回滚开关：保留旧 YAML/custom 实现和旧 index 形状；图片/分类 shim 只为旧前端补齐。
-    app.route("/", createLegacyStickerCompatRoutes());
-    app.route("/", createStickerUploadRoutes());
-    app.route("/", createStickerFavoritesRoutes());
-  } else {
-    app.route("/", createStickerRoutes());
-  }
-
-  // 2.2h：collab
-  app.route("/", createCollabRoutes({ sessions: hubSessions }));
-
-  // 2.3b：activity hub REST+SSE / session-compress
-  app.route("/", createActivityRoutes());
-  app.route("/", createSessionCompressRoutes({ sessions: hubSessions, callRpc: callKernelRpc }));
-
-  // 2.4：providers / balance
-  // ⚠️ 必须在 createProvidersRoutes 之前：它的 /:providerId 会抢走 magpie/status。
-  registerMagpieRoutes(app);
-  app.route("/", createProvidersRoutes());
-
-  // 2.4b：MCP 系列（servers CRUD / registry / oauth / test-connection）
-  app.route("/", createMcpRoutes({ sessions: hubSessions, callRpc: callKernelRpc }));
-  app.route("/", createMcpTestRoutes());
-
-  // 2.5a：tools / restart / upload / plugins 桩 / files 桩
-  app.route("/", createToolsRoutes());
-app.route("/", createExtensionsRoutes());
-app.route("/", createExtensionMarketRoutes());
-  app.route("/", createRestartRoutes());
-  app.route("/", createUploadRoutes());
-  app.route("/", createPluginsRoutes());
-  app.route("/", createFileRoutes());
-  app.route("/", createWorkspaceRoutes());
-  app.route("/", createSecurityRoutes());
-  app.route("/", createGitRoutes());
-  app.route("/", createCodeIndexRoutes());
-  app.route("/", createDocIndexRoutes());
-  app.route("/", createHardwareRoutes());
-  // spike：生成式 UI 验证页的上游转发（只允许本机回环，见文件头）
-  app.route("/", createGenUiSpikeRoutes());
-
-  // 2.5b：diagnostics（错误报告 + 前端诊断上报）
-  app.route("/", createDiagnosticsRoutes());
-
-  // M1：Cowork 任务域 REST + 任务级 SSE
-  // 始终挂载：关闭时 tasks/approvals 返回 503，health 仍可读且不触碰任务库。
-  // 这样前端能区分“环境变量关闭”和“路由不存在”，也不会在禁用时多开连接。
-  app.route("/", createCoworkRoutes({
-    store: ensureCoworkStore,
-    orchestrator: ensureCoworkOrchestrator,
-    enabled: coworkEnabled,
-  }));
-  app.route("/", createCoworkProjectRoutes({
-    store: ensureCoworkStore,
-    enabled: coworkEnabled,
-  }));
-  app.route("/", createCoworkScheduleRoutes({
-    scheduler: ensureCoworkScheduler,
-    enabled: coworkEnabled,
-  }));
-  app.route("/", createCoworkConnectorRoutes({
-    registry: ensureConnectorRegistry,
-    enabled: coworkEnabled,
-  }));
-
-  // 2.5c：capabilities 聚合 + skills/discovered 桩（endpoints 由 app.routes 派生）
-  app.route(
-    "/",
-    createCapabilitiesRoutes({
-      sessionCount: () => hubSessions.size,
-      endpoints: () =>
-        [...new Set(app.routes.filter((r) => r.path.startsWith("/api")).map((r) => r.path))].sort(),
-    }),
-  );
-
-  // 2.2e 会话门面：REST /api/sessions → kernel（in-process）
-  app.route(
-    "/",
-    createSessionsRoutes({
-      hub: {
-        // 2.3：事件出口经回合富化层广播（REST 调用经 callKernelRpc 的 Promise 拿结果）
-        io: { send: rpcSend, sendError: rpcSendError, sendEvent: kernelEventSink },
-        sessions: hubSessions,
-        pendingPlans: hubPlans,
-      },
-      audit: (type, target, targetId, detail) => {
-        try {
-          const file = path.join(getApiDataDir(), "audit_log.json");
-          const records = fs.existsSync(file) ? (JSON.parse(fs.readFileSync(file, "utf8")) as unknown[]) : [];
-          const now = new Date();
-          const p = (n: number) => String(n).padStart(2, "0");
-          const off = -now.getTimezoneOffset();
-          const tz = `${off >= 0 ? "+" : "-"}${p(Math.floor(Math.abs(off) / 60))}${p(Math.abs(off) % 60)}`;
-          records.push({
-            timestamp: `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}T${p(now.getHours())}:${p(now.getMinutes())}:${p(now.getSeconds())}${tz}`,
-            epoch: Math.floor(now.getTime() / 1000),
-            type,
-            target,
-            target_id: targetId,
-            detail,
-            status: "ok",
-          });
-          fs.writeFileSync(file, JSON.stringify(records, null, 2), "utf8");
-        } catch (err) {
-          console.warn(`[audit] 写入审计日志失败: ${String(err)}`);
-        }
-      },
-      version: VERSION,
-    }),
-  );
+  // 路由装配整块在 app-routes.ts（挂载顺序有语义，注释都在那边）。
+  mountAppRoutes({
+    app,
+    version: VERSION,
+    hubSessions,
+    hubPlans,
+    callKernelRpc,
+    kernelEventSink,
+    ensureCoworkStore,
+    ensureCoworkOrchestrator,
+    ensureCoworkScheduler,
+    ensureConnectorRegistry,
+    coworkEnabled,
+  });
 
   // 指标后台 flush（对齐 Python start_flush_task，60s）
   getMetrics().startFlushTask(60);
@@ -493,105 +332,6 @@ app.route("/", createExtensionMarketRoutes());
   return app;
 }
 
-/** 静态文件（防目录穿越）；未命中返回 null 交由 SPA fallback 处理。 */
-async function serveStaticFile(pathname: string, distDir: string): Promise<Response | null> {
-  if (!fs.existsSync(path.join(distDir, "index.html"))) return null;
-  const rel = pathname.replace(/^\/+/, "");
-  const filePath = path.resolve(distDir, rel);
-  if (filePath !== distDir && !filePath.startsWith(distDir + path.sep)) return null;
-  try {
-    const file = Bun.file(filePath);
-    if (await file.exists()) return new Response(file);
-  } catch {
-    return null;
-  }
-  return null;
-}
-
-const MIME: Record<string, string> = {
-  ".html": "text/html; charset=utf-8",
-  ".js": "text/javascript; charset=utf-8",
-  ".css": "text/css; charset=utf-8",
-  ".json": "application/json; charset=utf-8",
-  ".svg": "image/svg+xml",
-  ".png": "image/png",
-  ".woff2": "font/woff2",
-};
-
-function withMime(res: Response, filePath: string): Response {
-  const ext = path.extname(filePath).toLowerCase();
-  const type = MIME[ext];
-  if (!type) return res;
-  return new Response(res.body, { status: res.status, headers: { "content-type": type } });
-}
-
-/**
- * 非 API 路径的前端服务（静态文件 + SPA fallback）。
- * 独立导出供冒烟测试直测（不依赖端口绑定）；distDir 可注入（测试隔离）。
- */
-/**
- * index.html 的 `<base>` 注入缓存（按 mtime 失效）。
- *
- * `vite.config.ts` 的 `base: "./"` 是 Electron 用 `file://` 加载同一份产物所必需的，
- * 但后端以 `http://` 托管时会出事：浏览器把 `./assets/x.js` 按**当前深链目录**解析，
- * 于是硬刷新 `/plugins/<name>/jet-hub`、`/share/<id>` 这类两级以上路径会去取
- * `/plugins/<name>/assets/x.js` → 404 → 白屏卡在「正在连接后端服务」。
- * （SPA 内部导航看不出问题：资源早已加载过。）
- *
- * 修法只在 http 侧生效：给返回的 HTML 插一行 `<base href="/">`，把相对资源锚到站点根。
- * Electron 读的是磁盘文件、不经这里，`file://` 的相对语义保持不变。
- */
-let indexHtmlCache: { path: string; mtimeMs: number; html: string } | null = null;
-
-function readIndexWithBase(index: string): string | null {
-  try {
-    const stat = fs.statSync(index);
-    if (indexHtmlCache && indexHtmlCache.path === index && indexHtmlCache.mtimeMs === stat.mtimeMs) {
-      return indexHtmlCache.html;
-    }
-    const raw = fs.readFileSync(index, "utf8");
-    // 已有 <base> 就不重复插（用户/构建自己加过的情况）
-    const inject = (m: string) => `${m}\n    <base href="/" />`;
-    const html = /<base\s/i.test(raw)
-      ? raw
-      : /<head(\s[^>]*)?>/i.test(raw)
-        ? raw.replace(/<head(\s[^>]*)?>/i, inject)
-        // 没有 <head> 的极简文档也插得上（测试夹具就是这种）
-        : raw.replace(/<html(\s[^>]*)?>/i, inject);
-    indexHtmlCache = { path: index, mtimeMs: stat.mtimeMs, html };
-    return html;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * SPA 外壳（index.html）必须禁缓存。
- *
- * 重建后入口文件名变了（`main-<hash>.js`），但 index.html 自身没有指纹：浏览器按
- * 默认启发式缓存它，就会拿旧壳去请求已删除的懒加载 chunk → 「Failed to fetch
- * dynamically imported module」或卡在启动页，直到缓存过期。对本地工作站这是纯粹的
- * 部署自伤：每次 `npm run build` 都会让所有打开/新开的页面踩一次。
- * 静态资源本身带内容指纹，可长期缓存；只有壳走 no-store。
- */
-const HTML_NO_STORE = {
-  "content-type": "text/html; charset=utf-8",
-  "cache-control": "no-store, must-revalidate",
-  pragma: "no-cache",
-} as const;
-
-export async function serveFrontend(pathname: string, distDir: string = getWebDistDir()): Promise<Response | null> {
-  const staticRes = await serveStaticFile(pathname, distDir);
-  if (staticRes) return withMime(staticRes, pathname);
-  // SPA fallback（history 模式路由 / 根路径）
-  const index = path.join(distDir, "index.html");
-  if (fs.existsSync(index)) {
-    const html = readIndexWithBase(index);
-    if (html !== null) return new Response(html, { headers: HTML_NO_STORE });
-    return new Response(Bun.file(index), { headers: HTML_NO_STORE });
-  }
-  return null;
-}
 
 const app = createApp();
 

@@ -633,6 +633,25 @@ Web 包明确降级：没有 preload 时不显示文件/变更/命令/浏览器 
 `Invoke-WebRequest -UseBasicParsing`：Windows PowerShell 5.1 默认 IE/COM 解析管线在无交互会话里首次初始化会卡死，
 显式关掉 DOM 解析后测试可重复。
 
+## 6. 后端入口拆分（2026-12-09）
+
+`bun-backend/src/server.ts` 曾到 799 行，贴着 800 行体量棘轮——加一行就红。
+按「变更节奏」拆成三块，行为零改动：
+
+| 文件 | 行数 | 职责 |
+| --- | ---: | --- |
+| `server.ts` | 539 | 进程骨架：hub 表、RPC 桥、WS 生命周期、ratelimit/CORS、启动与优雅关闭 |
+| `app-routes.ts` | 226 | 44 个路由挂载点，平铺清单；挂载顺序有语义（PANEL-ORDER-001、magpie 先于 providers） |
+| `http-static.ts` | 110 | 静态文件 + SPA fallback + `<base href="/">` 注入与 `no-store` 外壳策略 |
+
+拆的时候踩到两件事，记下来免得重犯：
+
+1. **`app-routes.ts` 的 deps 类型必须用真名**（`PiSessionRecord` / `PiPendingPlan`），
+   用结构化的 `{ id: string }` 会逼得 `server.ts` 反向报错——Map 的键类型不是协变的。
+2. **验证要跑真实入口**：575 个后端测试全绿也不代表能启动，必须 `bun run src/server.ts`
+   再 curl `/api/health`、`/`、深链 `/plugins/foo/jet-hub`（验证 `<base>` 注入）、
+   静态资源 MIME 四项。
+
 ## 5. 已知边界（范围外，不是待办）
 
 - **真实系统文件对话框**：自动化通过 `maxma:pick-path` 测试钩子返回固定路径；真实 Windows 对话框的人工点选不在本轮自动化范围。系统交互本身由 Electron 原生 API 提供，未改动其行为。

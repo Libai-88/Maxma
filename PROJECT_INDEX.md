@@ -199,7 +199,7 @@ web/src/main.tsx
 | 目录 | 入口 | 责任 |
 | --- | --- | --- |
 | `web/` | `src/main.tsx`、`src/quick-chat/main.tsx` | React 19 应用（Vite 6 + Tailwind 4 + shadcn/base-nova + Solid Glass）、react-router、zustand、REST/WS、主题、工具结果渲染 |
-| `bun-backend/` | `src/server.ts` | Hono 后端：鉴权/限流/CORS、REST 路由、chat WS、kernel 装配、静态托管 |
+| `bun-backend/` | `src/server.ts`（539 行，进程骨架）+ `src/app-routes.ts`（226 行，44 个路由挂载）+ `src/http-static.ts`（110 行，静态与 SPA fallback） | Hono 后端：鉴权/限流/CORS、REST 路由、chat WS、kernel 装配、静态托管 |
 | `bun-backend/src/plugins/` | `registry.ts`、`dsh/index.ts` | 插件注册表与 DSH 宿主 |
 | `bun-sidecar/` | `src/kernel/bridge-pi.ts` | pi 引擎桥：会话、模型、工具、MCP、审批、计划、目标、检查点、事件映射 |
 | `desktop/` | `electron/main.cjs`、`electron-builder.config.cjs` | Electron 桌面壳（仅打包形态） |
@@ -367,7 +367,7 @@ preamble → 人设（SOUL）→ 工具/规则 → 生成式界面（最末尾�
 
 ## 后端（`bun-backend/src/`）
 
-- 装配 `server.ts`；聊天 `routes/chat-ws.ts`、`chat-turns.ts`、`chat-artifacts.ts`
+- 装配 `server.ts`（骨架）/ `app-routes.ts`（路由表）/ `http-static.ts`（静态托管）；聊天 `routes/chat-ws.ts`、`chat-turns.ts`、`chat-artifacts.ts`
 - 会话 `routes/sessions.ts`、`session-compress.ts`、`const-session-store.ts`
 - Provider `routes/providers.ts`（凭据信封加密）、`balance.ts`、`services/opencode-zen.ts`、`services/kilo-free.ts`（第二免费车道）
 - MCP `routes/mcp.ts`、`mcp-oauth.ts`、`mcp-test.ts`、`mcp-validation.ts`
@@ -406,7 +406,7 @@ preamble → 人设（SOUL）→ 工具/规则 → 生成式界面（最末尾�
 - [dev_docs/adr/](dev_docs/adr/) — 决策记录（0001 运行时状态、0003 子任务、0004 权限模式、0005 远程与沙箱、0006 Artifact）
 - [dev_docs/realtime-human-agent-collaboration.md](dev_docs/realtime-human-agent-collaboration.md)
 - [dev_docs/pi-shell-capability-plan.md](dev_docs/pi-shell-capability-plan.md) — pi 能力完整保留计划（扩展 UI / 会话树 / 设置可见性，含实测证据与执行顺序）
-- [dev_docs/workbench-2.md](dev_docs/workbench-2.md) — Workbench 2.0 P0–P3：文件/编辑器/变更/命令/浏览器/任务、并行会话、截图标注、IPC 与 Agent 安全边界、验证证据与已知边界；浏览器 P1 多页签/下载落盘/allowlist 见 §3.10，画布纠偏为 Konva 设计画板见 §3.12，Agent 工具接管画布见 §3.13，画布渐变/投影渲染见 §3.14，画布主动调用（技能 canvas + 触发索引）见 §3.15，画布多选与分组见 §3.16，对齐与等距分布见 §3.17，验证见 §4
+- [dev_docs/workbench-2.md](dev_docs/workbench-2.md) — Workbench 2.0 P0–P3：文件/编辑器/变更/命令/浏览器/任务、并行会话、截图标注、IPC 与 Agent 安全边界、验证证据与已知边界；浏览器 P1 多页签/下载落盘/allowlist 见 §3.10，画布纠偏为 Konva 设计画板见 §3.12，Agent 工具接管画布见 §3.13，画布渐变/投影渲染见 §3.14，画布主动调用（技能 canvas + 触发索引）见 §3.15，画布多选与分组见 §3.16，对齐与等距分布见 §3.17；后端入口按变更节奏拆成 server/app-routes/http-static 见 §6，验证见 §4
 - `dev_docs/typecheck-baseline.json` — 类型债基线（`scripts/check-type-budget.mjs` 消费，只准降）
 - `dev_docs/file-size-baseline.json` — 巨型文件体量基线（`scripts/check-file-size-budget.mjs` 消费，只准降）
 - [dev_docs/adr/0007-dependency-pinning-and-prereleases.md](dev_docs/adr/0007-dependency-pinning-and-prereleases.md) — 依赖口径：`@deepseek-ai/dsh-*` 预发布钉死、`@types/bun` 对齐运行时、未用依赖清零
