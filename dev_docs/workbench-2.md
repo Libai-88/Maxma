@@ -633,6 +633,27 @@ Web 包明确降级：没有 preload 时不显示文件/变更/命令/浏览器 
 `Invoke-WebRequest -UseBasicParsing`：Windows PowerShell 5.1 默认 IE/COM 解析管线在无交互会话里首次初始化会卡死，
 显式关掉 DOM 解析后测试可重复。
 
+## 10. 表情服务拆分：stickers/service（2026-12-10）
+
+`bun-backend/src/stickers/service.ts` 到过 777 行（上限 800），是本轮体检里剩下最大的文件。
+按「运行期 vs 一次性迁移」切开：
+
+| 文件 | 行数 | 职责 |
+| --- | ---: | --- |
+| `service.ts` | 555 | 运行期：设置读写、pack 注册与缓存、索引查询、上传/扫描/删除/更新 |
+| `migration.ts` | 269 | 一次性迁移 M0–M5：旧 custom / favorites / recent → 新图库，写 `migration.json` |
+
+**依赖方向是单向的**：`migration → service`（迁移要用 `getStore` / `legacyResolve`），
+`service` 只在 `initStickerSystem` 里调用 `runStickerMigration`，不反向依赖。为了不让 routes 与
+三个测试文件改 import 路径，`service.ts` 重新导出了迁移的三个函数与 `StickerMigrationReport` 类型。
+
+**顺手删掉一个私有重复**：`readLegacyFavoritesYaml` 只被迁移用，service 里那份在拆完后成了
+死代码，随迁移函数一起搬走而不是两边各留一份。
+
+两个原为私有的工具（`safeJsonRead` / `writeJsonAtomic`）改成导出：迁移要读写 JSON，
+复制一份就等于给「原子写」留下第二种实现。
+
+验证：575 个后端测试全绿（含 6 个 sticker 测试文件），17 项闸门全过，体量棘轮 0 个超限。
 ## 9. 输入框拆分：ChatInput（2026-12-10）
 
 `web/src/components/chat/ChatInput.tsx` 到过 752 行（上限 800），是本轮体检里离棘轮最近的文件。

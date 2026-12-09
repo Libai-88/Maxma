@@ -80,28 +80,16 @@ let initialized = false;
 let initializedFor = "";
 let initError: string | null = null;
 
-function safeJsonRead<T>(file: string, fallback: T): T {
+/** 安全读 JSON：文件缺失/损坏都回落默认值（迁移模块也用它）。 */
+export function safeJsonRead<T>(file: string, fallback: T): T {
   try {
     return JSON.parse(fs.readFileSync(file, "utf8")) as T;
   } catch {
     return fallback;
   }
 }
-
-/** 迁移阶段只读旧 YAML 收藏；对外投影在 legacy.ts，避免 service ↔ legacy 循环依赖。 */
-function readLegacyFavoritesYaml(): Array<Record<string, unknown>> {
-  try {
-    if (!fs.existsSync(legacyFavoritesPath())) return [];
-    const parsed = Bun.YAML.parse(fs.readFileSync(legacyFavoritesPath(), "utf8")) as {
-      favorites?: Array<Record<string, unknown>>;
-    } | null;
-    return Array.isArray(parsed?.favorites) ? parsed.favorites : [];
-  } catch {
-    return [];
-  }
-}
-
-function writeJsonAtomic(file: string, value: unknown): void {  fs.mkdirSync(path.dirname(file), { recursive: true });
+/** 原子写：先写临时文件再 rename，避免半截 JSON（迁移模块也用它）。 */
+export function writeJsonAtomic(file: string, value: unknown): void {  fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
   try {
     fs.writeFileSync(tmp, JSON.stringify(value, null, 2), "utf8");
@@ -212,224 +200,14 @@ export function stickerInitError(): string | null {
   return initError;
 }
 
-/** 把旧 data/config/stickers/custom 复制到 legacy pack；不删原文件。 */
-export function migrateLegacyCustom(): { copied: number; skipped: number } {
-  const src = legacyCustomSourceDir();
-  const dst = legacyCustomPackDir();
-  if (!fs.existsSync(src) || !fs.statSync(src).isDirectory()) return { copied: 0, skipped: 0 };
-  ensurePackAt(dst, {
-    id: LEGACY_CUSTOM_PACK_ID,
-    name: "旧自定义表情（兼容）",
-    description: "从旧 custom 目录迁移，仅用于兼容旧消息",
-  });
-  const files = fs
-    .readdirSync(src)
-    .filter((f) => IMAGE_EXTS.has(path.extname(f).toLowerCase()));
-  let copied = 0;
-  let skipped = 0;
-  const writer = openIndexWriter(dst);
-  try {
-    for (const file of files) {
-      const rel = `custom/${file}`;
-      const target = path.join(dst, "custom", file);
-      if (fs.existsSync(target)) {
-        skipped++;
-      } else {
-        fs.mkdirSync(path.dirname(target), { recursive: true });
-        fs.copyFileSync(path.join(src, file), target);
-        copied++;
-      }
-      const exists = writer.prepare("SELECT path FROM memes WHERE path = ?").get(rel);
-      if (!exists) {
-        writer
-          .prepare(
-            "INSERT OR REPLACE INTO memes (path, tag, file_name, caption, keywords, mtime, captioned_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-          )
-          .run(rel, "daily", file, path.basename(file, path.extname(file)).slice(0, 200), "custom", Date.now(), null);
-      }
-    }
-  } finally {
-    writer.close();
-  }
-  return { copied, skipped };
-}
-
-export interface StickerMigrationReport {
-  version: 1;
-  at: number;
-  backupDir: string;
-  ok: boolean;
-  custom: { copied: number; skipped: number };
-  favorites: { copied: number; skipped: number };
-  recent: { migrated: boolean; count: number };
-  reconcile: {
-    builtinRows: number;
-    builtinImages: number;
-    legacyRows: number;
-    legacyImages: number;
-    oldUrlsChecked: number;
-    oldUrlsOk: number;
-  };
-  errors: string[];
-}
-
-function migrationMarkerPath(): string {
-  return path.join(stickersDataRoot(), "migration.json");
-}
-
-function copyIfExists(src: string, dst: string): void {
-  if (!fs.existsSync(src)) return;
-  fs.mkdirSync(path.dirname(dst), { recursive: true });
-  try {
-    fs.cpSync(src, dst, { recursive: true });
-  } catch (err) {
-    throw new Error(`备份失败 ${path.basename(src)}: ${err instanceof Error ? err.message : String(err)}`);
-  }
-}
-
 /**
- * 旧数据迁移（M0-M5）。只复制/索引，不删除旧 YAML、custom 或内置图片。
- * 迁移结果写入 data/stickers/migration.json；失败只记录，不阻断新系统启动。
+ * 迁移实现在 ./migration（依赖方向 migration → service）。
+ * 这里重新导出，是为了让 routes 与测试都不用改 import 路径。
  */
-export function runStickerMigration(): StickerMigrationReport {
-  const marker = migrationMarkerPath();
-  if (fs.existsSync(marker)) {
-    try {
-      return JSON.parse(fs.readFileSync(marker, "utf8")) as StickerMigrationReport;
-    } catch {
-      /* 损坏的 marker 走重建 */
-    }
-  }
-  const at = Date.now();
-  const backup = backupDir(at);
-  const errors: string[] = [];
-  const report: StickerMigrationReport = {
-    version: 1,
-    at,
-    backupDir: backup,
-    ok: false,
-    custom: { copied: 0, skipped: 0 },
-    favorites: { copied: 0, skipped: 0 },
-    recent: { migrated: false, count: 0 },
-    reconcile: { builtinRows: 0, builtinImages: 0, legacyRows: 0, legacyImages: 0, oldUrlsChecked: 0, oldUrlsOk: 0 },
-    errors,
-  };
-  try {
-    // M0 备份：旧 custom + 三个 YAML；备份失败仍不阻断读取旧数据。
-    copyIfExists(legacyCustomSourceDir(), path.join(backup, "config", "stickers", "custom"));
-    for (const file of [legacyFavoritesPath(), legacyRecentPath(), legacyPreferencesPath()]) {
-      copyIfExists(file, path.join(backup, "api", "data", path.basename(file)));
-    }
-    // M2 旧 custom → maxma_legacy_custom（原地原文件保留）。
-    report.custom = migrateLegacyCustom();
-    // M3 用户 pack 由 initStickerSystem 的 ensurePackAt 创建；这里确保以支持独立调用。
-    ensurePackAt(userPackDir(), { id: USER_PACK_ID, name: "我的收藏" });
+import { runStickerMigration } from "./migration";
 
-    // M4 旧 YAML favorites → dsh-meme-user：复制图片并写索引行。
-    const favorites = readLegacyFavoritesYaml();
-    if (favorites.length > 0) {
-      const writer = openIndexWriter(userPackDir());
-      try {
-        for (const fav of favorites) {
-          const category = String(fav.category || "");
-          const filename = String(fav.filename || "");
-          if (!CATEGORY_SAFE_RE.test(category) || !filename || filename.includes("/") || filename.includes("\\")) {
-            report.favorites.skipped++;
-            continue;
-          }
-          const src = path.join(builtinPackDir(), category, filename);
-          if (!fs.existsSync(src) || !IMAGE_EXTS.has(path.extname(filename).toLowerCase())) {
-            report.favorites.skipped++;
-            continue;
-          }
-          const tag = legacyTagForCategory(category) || "daily";
-          const rel = `memes/${tag}/${filename}`;
-          const dst = path.join(userPackDir(), "memes", tag, filename);
-          if (fs.existsSync(dst)) {
-            report.favorites.skipped++;
-            continue;
-          }
-          fs.mkdirSync(path.dirname(dst), { recursive: true });
-          fs.copyFileSync(src, dst);
-          writer
-            .prepare(
-              "INSERT OR REPLACE INTO memes (path, tag, file_name, caption, keywords, mtime, captioned_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-            )
-            .run(rel, tag, filename, path.basename(filename, path.extname(filename)), category, Date.now(), null);
-          report.favorites.copied++;
-        }
-      } catch (err) {
-        errors.push(`favorites: ${err instanceof Error ? err.message : String(err)}`);
-      } finally {
-        writer.close();
-      }
-    }
-
-    // M4 旧 recent YAML → data/stickers/recent.json；已有新文件则不覆盖。
-    try {
-      const yamlRecent = safeJsonRead<{ recent?: Array<Record<string, unknown>> }>(recentPath(), { recent: [] });
-      if (!fs.existsSync(recentPath()) && fs.existsSync(legacyRecentPath())) {
-        const parsed = Bun.YAML.parse(fs.readFileSync(legacyRecentPath(), "utf8")) as {
-          recent?: Array<Record<string, unknown>>;
-        } | null;
-        if (Array.isArray(parsed?.recent)) {
-          writeJsonAtomic(recentPath(), { recent: parsed.recent });
-          report.recent = { migrated: true, count: parsed.recent.length };
-        }
-      } else {
-        report.recent = { migrated: false, count: Array.isArray(yamlRecent.recent) ? yamlRecent.recent.length : 0 };
-      }
-      void yamlRecent;
-    } catch (err) {
-      errors.push(`recent: ${err instanceof Error ? err.message : String(err)}`);
-    }
-
-    // M5 对账 + 旧 URL 抽样（只证明 shim 能解析，不访问 HTTP）。
-    try {
-      const builtinStore = getStore(BUILTIN_PACK_ID);
-      const legacyStore = getStore(LEGACY_CUSTOM_PACK_ID);
-      report.reconcile.builtinRows = builtinStore?.rows.length || 0;
-      // builtin pack 的扫描根包含旧的 custom 子目录；custom 由 maxma_legacy_custom 负责。
-      report.reconcile.builtinImages = walkPackImages(builtinPackDir()).filter((rel) => !rel.startsWith("custom/")).length;
-      report.reconcile.legacyRows = legacyStore?.rows.length || 0;
-      report.reconcile.legacyImages = walkPackImages(legacyCustomPackDir()).length;
-      const samples = (builtinStore?.rows || []).slice(0, 200);
-      report.reconcile.oldUrlsChecked = samples.length;
-      for (const row of samples) {
-        const category = row.path.split("/")[0] || "";
-        if (legacyResolve(category, row.file_name)) report.reconcile.oldUrlsOk++;
-      }
-      if (report.reconcile.builtinRows !== report.reconcile.builtinImages) {
-        errors.push(`内置对账失败: rows=${report.reconcile.builtinRows} images=${report.reconcile.builtinImages}`);
-      }
-      if (report.custom.copied + report.custom.skipped > 0 && report.reconcile.legacyRows !== report.reconcile.legacyImages) {
-        errors.push(`旧 custom 对账失败: rows=${report.reconcile.legacyRows} images=${report.reconcile.legacyImages}`);
-      }
-    } catch (err) {
-      errors.push(`reconcile: ${err instanceof Error ? err.message : String(err)}`);
-    }
-    report.ok = errors.length === 0;
-  } catch (err) {
-    errors.push(err instanceof Error ? err.message : String(err));
-    report.ok = false;
-  }
-  try {
-    writeJsonAtomic(marker, report);
-  } catch {
-    /* marker 写失败不阻断启动 */
-  }
-  return report;
-}
-
-export function migrationStatus(): StickerMigrationReport | null {
-  try {
-    return JSON.parse(fs.readFileSync(migrationMarkerPath(), "utf8")) as StickerMigrationReport;
-  } catch {
-    return null;
-  }
-}
-
-const CATEGORY_SAFE_RE = /^[\w\u4e00-\u9fff-]+$/;
+export { migrateLegacyCustom, migrationStatus, runStickerMigration } from "./migration";
+export type { StickerMigrationReport } from "./migration";
 
 export function listPacks(): Array<PackMeta & { enabled: boolean }> {
   initStickerSystem();
