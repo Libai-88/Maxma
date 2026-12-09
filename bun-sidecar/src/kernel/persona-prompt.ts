@@ -11,27 +11,19 @@ import {
 } from "./capabilities.generated";
 
 /**
- * 生成式 UI 协议说明。
+ * 生成式界面的**触发索引**，不是说明书。
  *
- * 只教「怎么把 UI 包进围栏」这一件事：组件清单、语法规则由前端的
- * `genUiSystemPrompt`（OpenUI 的 `library.prompt()`）维护，这里不复述——
- * 两处各写一份正是本仓反复在修的「同一个事实抄多份、改不完」。
- *
- * 不注入组件细节还有一个好处：提示词不随组件增减膨胀，模型只在真的
- * 要出界面时才需要那些细节（届时它已经知道有这条路）。
+ * 组件清单、语法规则、动作白名单全在随包技能 `.maxma/skills/genui/SKILL.md`
+ * （渐进披露第 2 层：模型只在真要画界面时 `read` 它）。这里只留两件事：
+ * 「有这个能力」和「什么时候该想它」——缺了触发条件，等于没开发过；
+ * 写全组件表，则会让每一轮都付那份钱。
  */
 function genUiPrompt(): string {
   return [
     "## 生成式界面",
-    "需要展示表格、指标、对比、清单，或需要用户点选时，可以在回复里插入一段 UI：",
-    "用 ```openui 围栏包住 OpenUI Lang 程序，围栏外的文字照常是聊天内容。",
-    "示例：",
-    "```openui",
-    'root = Stack([m1])',
-    'm1 = Metric("构建耗时", "12.4s", "-18%")',
-    "```",
-    "界面里的按钮点击、数据刷新由运行时代为执行，不会回到你这里。",
-    "不确定语法时就别用围栏，用普通文字回答——围栏内语法错误会渲染失败。",
+    "回复里可以内嵌一块可交互界面（图表、指标卡、表格、按钮），用 ```openui 围栏包住 OpenUI Lang。",
+    "用户在对比数据、要报表、要挑选项，或你想让结果比文字更好读时，用 `read` 读技能 `genui` 拿组件与动作清单再用。",
+    "一句话能说清的就别做界面；语法不确定就别用围栏——解析失败整块不渲染。",
   ].join("\n");
 }
 
@@ -90,12 +82,8 @@ function stickerPrompt(dataDir: string, bundleDir: string): string {
           : "主动发图档位：自动。看气氛，正事/严肃话题克制。";
   return [
     "## 表情贴纸",
-    "默认直接写情绪标签：[表情: 开心]。系统会按情绪从对应图库稳定挑一张，这是最省事的路径。",
-    "只有需要**某张特定的图**时，才调用 send_meme 拿候选，把候选里的 [表情: 描述] 原样抄回来（不要自己编描述）。",
-    "标记用半角冒号：[表情: 描述]。不要把图片路径贴进回复，也不要写 markdown 图片。",
-    "用户只是发表情不算收藏请求；只有明确要求收藏/收录图片时才调用 learn_meme。",
-    "可用分类：" + (tags || "happy angry sad shy confused daily"),
-    "中文情绪词会按同义词归到上面六类（如 撒娇/得意/爱心→happy，委屈/无语→sad，惊讶/尴尬→confused），直接用中文写即可。",
+    `默认写情绪标签 \`[表情: 开心]\`，系统按情绪稳定挑一张；需要特定图时才 send_meme 拿候选并原样抄回。不要把图片路径贴进回复。`,
+    `可用分类：${tags || "happy angry sad shy confused daily"}`,
     gearLine,
   ].join("\n");
 }
@@ -183,15 +171,31 @@ function readPersonaComponent(dataDir: string, bundleDir: string, name: string):
 /**
  * 组装追加系统提示词。
  *
- * 顺序对齐 Python 后端时代的 `agent/prompts.py`（稳定内容在前，利于 prompt cache）：
- *   Maxma 自述（MAXMA.md）→ 行为规则（AGENTS.md）→ 人设（SOUL）→ 用户档案 → 贴纸指引
+ * ## 分工（为什么是这几段）
+ *
+ * 提示词按**变更频率**从低到高排，稳定内容在前，利于 prompt cache：
+ *
+ * | 段 | 来源 | 变不变 |
+ * | --- | --- | --- |
+ * | 身份 + 能力索引 | `MAXMA.md` + `capabilities.generated.ts` | 极少（模型数一数二关键事实） |
+ * | 行为启发式 | `AGENTS.md` | 半年一次 |
+ * | 人设 | `SOUL*.md` | 用户可改 |
+ * | 用户档案 | `USER.md` + onboarding | 用户可改 |
+ * | 贴纸协议 | 由图库现场生成 | 随图库 |
+ * | 生成式 UI 触发索引 | 本文件 `genUiPrompt()` | 随能力 |
+ *
+ * ## 为什么不把组件清单、技能细节写进来
+ *
+ * 渐进披露：常驻段只回答「我有什么能力」「什么时候该想到它」；具体语法
+ * 在随包技能里（`.maxma/skills/genui/SKILL.md`），模型真要画界面时 `read`
+ * 一次就够。常驻写全表，等于每一轮都付那份钱——实测 63 个技能的元数据
+ * 就要 9.8k tok，比我们全部提示词多五倍。
  *
  * ⚠️ `AGENTS.md` 与 `MAXMA.md` 是**迁移回归修复**：两者在 Python 后端里真实注入过
  * （commit 37ab9b23 引入 MAXMA.md），`8d1d864f` 删 Python 源码时注入代码随之消失，
  * 但两个文件仍被两种打包脚本拷进产物。结果是随包分发一堆没人读的提示词，
  * 其中 AGENTS.md 还整篇写着上一代引擎的工具名。现在恢复注入，并按真实工具面重写。
- */
-export function buildPersonaSystemPrompt(options: { dataDir: string; bundleDir?: string }): string {
+ */export function buildPersonaSystemPrompt(options: { dataDir: string; bundleDir?: string }): string {
   const bundleDir = options.bundleDir ?? options.dataDir;
   const soul = readText(activePersonaFile(options.dataDir, bundleDir));
   const maxmaIdentity = readPersonaComponent(options.dataDir, bundleDir, "MAXMA.md");

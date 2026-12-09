@@ -1,6 +1,7 @@
 ---
 name: tdd
-description: Test-driven development. Use when the user wants to build features or fix bugs test-first, mentions "red-green-refactor", or wants integration tests.
+description: >-
+  Test-driven development loop: write a failing test first, then the smallest change that makes it pass. Use when the user asks for TDD or wants a test-first workflow.
 ---
 
 # Test-Driven Development
