@@ -64,6 +64,34 @@ export const notify = defineAction({
   }),
 })
 
+/**
+ * 请求执行一次写入 —— 本库**唯一**的写入口。
+ *
+ * ## 为什么参数写死，而没有一个通用的 `Call(url, body)`
+ *
+ * 泛化入口等于把「模型能改任意状态」做成 API：`RequestWrite` 只能描述
+ * 「要改什么」和「改完怎么算成功」，真正的写入由 agent 走它自己的
+ * PathPolicy / 命令守卫 / 审计快照 / 审批门执行。模型永远拿不到
+ * 「直接发一个 HTTP 请求改服务端状态」的能力。
+ *
+ * ## 为什么不用 ActionButton 直接写 @SendToChat
+ *
+ * 那等于把写入伪装成普通对话：用户不知道点下去会改文件。`RequestWrite`
+ * 在前端必然弹一次确认框（不可关闭，任何权限模式都弹），确认文案就是
+ * `summary`。`summary` 太短会被拒（防「执行操作」这种只能盲点的确认）。
+ */
+export const requestWrite = defineAction({
+  name: 'RequestWrite',
+  description: '请求执行一次写入（改文件、跑命令、删东西）。用户确认后，这段指令会作为用户消息发给助手执行。',
+  params: z.object({
+    summary: z
+      .string()
+      .describe('给用户看的确认文案：具体改哪个文件或执行什么命令、改成什么。必须具体，不能写「执行操作」'),
+    message: z.string().describe('发给助手的完整指令，含验收标准'),
+    danger: z.boolean().optional().describe('删除或不可逆操作时置 true，确认框标红'),
+  }),
+})
+
 // ─────────────────────────── 组件 ───────────────────────────
 
 /** 指标卡：单个数字 + 标签。最小的「结构化输出」验证单元。 */
@@ -385,7 +413,7 @@ const Stack = defineComponent({
 
 export const genUiLibrary = createLibrary({
   components: [Stack, Title, Metric, Table, BarChart, LineChart, List, ActionButton, ChoiceGroup],
-  actions: [copyText, sendToChat, notify],
+  actions: [copyText, sendToChat, notify, requestWrite],
   root: 'Stack',
   componentGroups: [
     { name: '布局', components: ['Stack'] },
@@ -402,7 +430,9 @@ export const genUiLibrary = createLibrary({
       name: '交互',
       components: ['ActionButton', 'ChoiceGroup'],
       notes: [
-        '- 按钮的 action 只能写本库已声明的动作：@CopyText / @SendToChat / @Notify，以及内置的 @ToAssistant / @OpenUrl。',
+        '- 按钮的 action 只能写本库已声明的动作：@CopyText / @SendToChat / @Notify / @RequestWrite，以及内置的 @ToAssistant / @OpenUrl。',
+        '- **要改文件、跑命令、删东西时必须用 @RequestWrite，不要用 @SendToChat。** 前者会让用户先看到确认框，后者等于把写入伪装成聊天。',
+        '- @RequestWrite 的 summary 要写清「改哪个文件/执行什么命令、改成什么」，它原样进确认框；写「执行操作」这种会被拒。',
         '- 需要用户挑一个时用 ChoiceGroup，不要用一段文字问「你要哪个」。',
         '- ChoiceGroup 的 options 是纯字符串数组，不要写成对象或键值对。',
       ],
@@ -439,6 +469,8 @@ export const genUiSystemPrompt = genUiLibrary.prompt({
     'm1 = Metric("本周提交", "128", "+12%")',
     't1 = Table(["文件", "变更"], [["a.ts", "+12"], ["b.ts", "-3"]], "改动统计")',
     'b1 = ActionButton("复制改动摘要", @CopyText("3 个文件，+15 / -3"))',
+    'root = Stack([b1])',
+    'b1 = ActionButton("清理临时文件", @RequestWrite("删除 build 目录下 3 个 .tmp 文件", "把 build 目录里所有 .tmp 结尾的文件删掉，删完列出目录剩余文件确认", true))',
     'root = Stack([c1])',
     'c1 = LineChart({title: "近三天请求量", data: [{day: "周一", n: 12}, {day: "周二", n: 18}], xKey: "day", series: [{key: "n"}]})',
     'root = Stack([c1])',

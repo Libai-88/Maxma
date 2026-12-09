@@ -30,6 +30,7 @@ import { genUiLibrary } from '@/genui/library'
 import { genUiToolProvider } from '@/genui/dataSources'
 import { handleGenUiAction, type GenUiActionEvent } from '@/genui/actionHandler'
 import { showError } from '@/lib/toast'
+import { confirmAction } from '@/components/common/ConfirmDialog'
 
 /** 识别 ` ```openui ` / ` ```oui ` 围栏；`openui` 是主名，`oui` 是简写容错。 */
 const FENCE_RE = /```(?:openui|oui)[ \t]*\r?\n([\s\S]*?)(?:```|$)/g
@@ -116,6 +117,17 @@ export function ChatGenUiBlock({ content, streaming = false, className, onSendTo
                     // 没有宿主句柄（理论上不该发生）时退化为复制，不静默丢弃。
                     void navigator.clipboard?.writeText?.(message).catch(() => {})
                   },
+                  // 写入的本地确认门。**这一层不可关闭**：界面上那句 summary 是
+                  // 模型写的，模型生成的内容不该自己生效。确认之后才作为用户消息
+                  // 发出，真正的写入仍由 agent 的审批门 / PathPolicy / 审计执行。
+                  confirmWrite: (options) =>
+                    confirmAction({
+                      title: '确认执行写入',
+                      message: options.summary,
+                      confirmText: options.danger ? '仍要执行' : '执行',
+                      cancelText: '取消',
+                      danger: options.danger,
+                    }),
                 })
               }}
             />
