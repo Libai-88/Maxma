@@ -107,8 +107,8 @@ const Metric = defineComponent({
   }),
   component: ({ props }) => (
     <div className="border-y border-[var(--nd-rule)] bg-[var(--nd-paper-sunken)] px-3 py-2">
-      <div className="nd-eyebrow">{props.label}</div>
-      <div className="mt-0.5 font-mono text-title text-foreground">{props.value}</div>
+      <div className="text-meta font-medium text-muted-foreground">{props.label}</div>
+      <div className="mt-1 font-mono text-title leading-tight text-foreground">{props.value}</div>
       {props.hint ? <div className="mt-0.5 text-meta text-muted-foreground">{props.hint}</div> : null}
     </div>
   ),
@@ -128,9 +128,10 @@ const Title = defineComponent({
     text: z.string().describe('标题文字'),
   }),
   component: ({ props }) => (
-    <div className="border-b border-[var(--nd-rule)] px-3 py-1.5">
-      <p className="text-ui font-medium text-foreground">{props.text}</p>
-    </div>
+    // 早先是「带底边线 + px-3 py-1.5」的横条，在真机上被压成一条细缝：
+    // 上下各 6px 内边距 + 一条竖线，视觉重量全被旁边的按钮吃掉。
+    // 标题只需要「比正文重一点、和下面的块拉开一点」，不要框。
+    <p className="pt-1 text-ui font-medium leading-snug text-foreground">{props.text}</p>
   ),
 })
 
@@ -213,14 +214,18 @@ function ActionButtonView({
 }) {
   const triggerAction = useTriggerAction()
   return (
-    <Button
-      type="button"
-      size="sm"
-      variant={variant === 'outline' ? 'outline' : 'default'}
-      onClick={() => triggerAction(label, undefined, actionPlan)}
-    >
-      {label}
-    </Button>
+    // `Stack` 是 flex-col，块会被拉满宽度——按钮拉成整宽横幅就不像按钮了。
+    // 用自适应的行容器让按钮只占自身宽度，多个按钮横向排开、换行。
+    <div className="flex flex-wrap gap-2 py-0.5">
+      <Button
+        type="button"
+        size="sm"
+        variant={variant === 'outline' ? 'outline' : 'default'}
+        onClick={() => triggerAction(label, undefined, actionPlan)}
+      >
+        {label}
+      </Button>
+    </div>
   )
 }
 
