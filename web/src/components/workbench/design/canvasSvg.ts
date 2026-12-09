@@ -9,7 +9,8 @@
  * - 不伪造导入成功：跳过数量会明确返回。
  */
 import { generateUUID } from '@/utils/env'
-import type { DesignAsset, DesignElement, DesignProject } from '@/types/designCanvas'
+import type { CanvasGradient, CanvasShadow, DesignAsset, DesignElement, DesignProject } from '@/types/designCanvas'
+import { gradientBox } from './canvasModel'
 
 const SVG_NS = 'http://www.w3.org/2000/svg'
 
@@ -50,8 +51,42 @@ function baseAttributes(element: DesignElement, extra = ''): string {
 }
 
 /** 导出成独立 SVG 文本；img href 只使用 asset 的 data URL。 */
+/**
+ * 导出 SVG。
+ *
+ * 渐变与投影在这里必须与屏幕一致：
+ * - 渐变用 `<linearGradient>` + `gradientBox`（与 `konvaGradientFor` 同一套角度几何）；
+ * - 投影用 `<filter><feDropShadow>`，坐标系按 SVG 单位，与 Konva 的 blur/offset 数值一致。
+ *
+ * 两者只在元素显式带 `gradient` / `shadow` 时才输出，旧项目导出的 SVG 与过去逐字节相同。
+ */
 export function exportDesignSvg(project: DesignProject, assets?: ReadonlyMap<string, DesignAsset> | readonly DesignAsset[]): string {
   const body: string[] = []
+  const defs: string[] = []
+  /** 渐变/滤镜的 id 用元素 id 派生，保证同一画板内不冲突。 */
+  const gradientId = (elementId: string) => `grad-${elementId.replace(/[^A-Za-z0-9_-]/g, '_')}`
+  const shadowId = (elementId: string) => `sh-${elementId.replace(/[^A-Za-z0-9_-]/g, '_')}`
+
+  /** 把渐变写进 <defs> 并返回 `fill="url(#...)"`；无渐变返回 null。 */
+  const paintFill = (elementId: string, gradient: CanvasGradient | undefined, width: number, height: number): string | null => {
+    if (!gradient) return null
+    const box = gradientBox(width, height, gradient.angle)
+    const id = gradientId(elementId)
+    defs.push(
+      `<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="${box.x1}" y1="${box.y1}" x2="${box.x2}" y2="${box.y2}"><stop offset="0" stop-color="${escapeXml(gradient.from)}"/><stop offset="1" stop-color="${escapeXml(gradient.to)}"/></linearGradient>`,
+    )
+    return `fill="url(#${id})"`
+  }
+
+  /** 阴影滤镜：把 CSS 的 blur 视作标准差两倍（与 Konva 的 shadowBlur 口径一致）。 */
+  const shadowFilter = (elementId: string, shadow: CanvasShadow | undefined): string | null => {
+    if (!shadow) return null
+    const id = shadowId(elementId)
+    defs.push(
+      `<filter id="${id}" x="-50%" y="-50%" width="200%" height="200%"><feDropShadow dx="${shadow.offsetX}" dy="${shadow.offsetY}" stdDeviation="${Math.max(0.01, shadow.blur / 2)}" flood-color="${escapeXml(shadow.color)}" flood-opacity="${shadow.opacity}"/></filter>`,
+    )
+    return `filter="url(#${id})"`
+  }
   for (const element of project.elements) {
     if (element.hidden) continue
     if (element.type === 'text') {
@@ -67,21 +102,28 @@ export function exportDesignSvg(project: DesignProject, assets?: ReadonlyMap<str
     if (element.type === 'image') {
       const asset = assetLookup(assets, element.assetId)
       if (asset?.dataUrl) {
-        body.push(`<image ${baseAttributes(element)} href="${escapeXml(asset.dataUrl)}" x="0" y="0" width="${element.width}" height="${element.height}" preserveAspectRatio="${element.fit === 'cover' ? 'xMidYMid slice' : 'xMidYMid meet'}"/>`)
+        const filt = shadowFilter(element.id, element.shadow)
+        body.push(`<image ${baseAttributes(element)} href="${escapeXml(asset.dataUrl)}" x="0" y="0" width="${element.width}" height="${element.height}" preserveAspectRatio="${element.fit === 'cover' ? 'xMidYMid slice' : 'xMidYMid meet'}"${filt ? ` ${filt}` : ''}/>`)
       } else {
         body.push(`<rect ${baseAttributes(element)} x="0" y="0" width="${element.width}" height="${element.height}" fill="#EFECE4" stroke="#B8B2A6"/>`)
       }
       continue
     }
     if (element.type === 'rect') {
-      body.push(`<rect ${baseAttributes(element)} x="0" y="0" width="${element.width}" height="${element.height}" rx="${element.radius}" fill="${escapeXml(element.fill)}" stroke="${escapeXml(element.stroke)}" stroke-width="${element.strokeWidth}"/>`)
+      const grad = paintFill(element.id, element.gradient, element.width, element.height)
+      const filt = shadowFilter(element.id, element.shadow)
+      body.push(`<rect ${baseAttributes(element)} x="0" y="0" width="${element.width}" height="${element.height}" rx="${element.radius}" ${grad ?? `fill="${escapeXml(element.fill)}"`} stroke="${escapeXml(element.stroke)}" stroke-width="${element.strokeWidth}"${filt ? ` ${filt}` : ''}/>`)
     } else if (element.type === 'ellipse') {
-      body.push(`<ellipse ${baseAttributes(element)} cx="${element.width / 2}" cy="${element.height / 2}" rx="${element.width / 2}" ry="${element.height / 2}" fill="${escapeXml(element.fill)}" stroke="${escapeXml(element.stroke)}" stroke-width="${element.strokeWidth}"/>`)
+      const grad = paintFill(element.id, element.gradient, element.width, element.height)
+      const filt = shadowFilter(element.id, element.shadow)
+      body.push(`<ellipse ${baseAttributes(element)} cx="${element.width / 2}" cy="${element.height / 2}" rx="${element.width / 2}" ry="${element.height / 2}" ${grad ?? `fill="${escapeXml(element.fill)}"`} stroke="${escapeXml(element.stroke)}" stroke-width="${element.strokeWidth}"${filt ? ` ${filt}` : ''}/>`)
     } else {
       body.push(`<line ${baseAttributes(element)} x1="0" y1="0" x2="${element.width}" y2="0" stroke="${escapeXml(element.stroke)}" stroke-width="${element.strokeWidth}"/>`)
     }
   }
-  return `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="${SVG_NS}" width="${project.artboard.width}" height="${project.artboard.height}" viewBox="0 0 ${project.artboard.width} ${project.artboard.height}"><rect width="100%" height="100%" fill="${escapeXml(project.artboard.background)}"/>${body.join('')}</svg>`
+  const boardGrad = paintFill('artboard', project.artboard.gradient, project.artboard.width, project.artboard.height)
+  const defsBlock = defs.length ? `<defs>${defs.join('')}</defs>` : ''
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="${SVG_NS}" width="${project.artboard.width}" height="${project.artboard.height}" viewBox="0 0 ${project.artboard.width} ${project.artboard.height}">${defsBlock}<rect width="100%" height="100%" ${boardGrad ?? `fill="${escapeXml(project.artboard.background)}"`}"/>${body.join('')}</svg>`
 }
 
 interface ParsedTag {

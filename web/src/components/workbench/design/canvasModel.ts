@@ -7,7 +7,9 @@ import type {
   ArtboardPreset,
   CanvasFontFamily,
   CanvasFontWeight,
+  CanvasGradient,
   CanvasImageFit,
+  CanvasShadow,
   CanvasTextAlign,
   DesignArtboard,
   DesignAsset,
@@ -58,6 +60,11 @@ export const DESIGN_TEXT_DEFAULT_COLOR = '#16181D'
 export const DESIGN_SHAPE_DEFAULT_FILL = '#C96F4A'
 export const DESIGN_IMAGE_PLACEHOLDER = '#EFECE4'
 export const DESIGN_IMAGE_PLACEHOLDER_STROKE = '#B8B2A6'
+/** 新建渐变时的默认两端色：取色板里的暖白与深海，低饱和且不含紫色。 */
+export const DESIGN_GRADIENT_DEFAULT_FROM = '#F7F3EA'
+export const DESIGN_GRADIENT_DEFAULT_TO = '#2F5D7C'
+/** 新建投影的默认值：贴近「卡片浮起」的一层柔影。 */
+export const DESIGN_SHADOW_DEFAULT: CanvasShadow = { color: '#16181D', blur: 24, offsetX: 0, offsetY: 12, opacity: 0.18 }
 
 export const CANVAS_MIN_ZOOM = 0.05
 export const CANVAS_MAX_ZOOM = 4
@@ -257,6 +264,7 @@ function normalizeElement(value: unknown, index: number, seenIds: Set<string>): 
   if (type === 'image') {
     const assetId = typeof value.assetId === 'string' ? value.assetId.trim() : ''
     if (!assetId) return null
+    const imageShadow = normalizeShadow(value.shadow)
     return {
       ...base,
       type,
@@ -264,9 +272,12 @@ function normalizeElement(value: unknown, index: number, seenIds: Set<string>): 
       alt: readString(value.alt, base.name, 160),
       fit: IMAGE_FITS.includes(value.fit as CanvasImageFit) ? value.fit as CanvasImageFit : 'cover',
       radius: readNumber(value.radius, 0, 0, 4096),
+      ...(imageShadow ? { shadow: imageShadow } : {}),
     }
   }
 
+  const shapeGradient = normalizeGradient(value.gradient)
+  const shapeShadow = normalizeShadow(value.shadow)
   return {
     ...base,
     type,
@@ -275,16 +286,112 @@ function normalizeElement(value: unknown, index: number, seenIds: Set<string>): 
     stroke: readColor(value.stroke, 'transparent'),
     strokeWidth: readNumber(value.strokeWidth, 0, 0, 240),
     radius: type === 'rect' ? readNumber(value.radius, 12, 0, 4096) : 0,
+    ...(shapeGradient ? { gradient: shapeGradient } : {}),
+    ...(shapeShadow ? { shadow: shapeShadow } : {}),
+  }
+}
+
+/** 角度归一化到 [0, 360)，避免 `-450` 之类写法在两侧渲染出不同结果。 */
+function readAngle(value: unknown, fallback = 180): number {
+  const n = readNumber(value, fallback, -3600, 3600)
+  return ((n % 360) + 360) % 360
+}
+
+/**
+ * 归一化渐变。
+ *
+ * `null` / 非对象 / 两个色标都是空 → 返回 `undefined`（即"没有渐变"），
+ * 这样旧项目与手写 JSON 都不会被意外加上渐变。
+ */
+export function normalizeGradient(value: unknown): CanvasGradient | undefined {
+  if (!isRecord(value)) return undefined
+  if (value.type !== undefined && value.type !== 'linear') return undefined
+  const from = typeof value.from === 'string' ? value.from.trim() : ''
+  const to = typeof value.to === 'string' ? value.to.trim() : ''
+  if (!from || !to) return undefined
+  return { type: 'linear', angle: readAngle(value.angle), from: readColor(from, from), to: readColor(to, to) }
+}
+
+/**
+ * 归一化投影。
+ *
+ * 全零的投影（blur=0 且两个 offset 都为 0）等于没有阴影，返回 `undefined` ——
+ * 否则 Konva 会为每个元素多建一个 shadow 配置，白付渲染成本。
+ */
+export function normalizeShadow(value: unknown): CanvasShadow | undefined {
+  if (!isRecord(value)) return undefined
+  const color = readColor(value.color, '#000000')
+  const blur = readNumber(value.blur, 24, 0, 240)
+  const offsetX = readNumber(value.offsetX, 0, -240, 240)
+  const offsetY = readNumber(value.offsetY, 12, -240, 240)
+  const opacity = readNumber(value.opacity, 0.18, 0, 1)
+  if (blur === 0 && offsetX === 0 && offsetY === 0) return undefined
+  return { color, blur, offsetX, offsetY, opacity }
+}
+
+/**
+ * 渐变 → Konva 的 `fillLinearGradient*` 参数。
+ *
+ * Konva 的角度约定与 CSS 不同：它要 **起点坐标 + 终点坐标**，而不是角度。
+ * 这里把「0° = 从下往上、180° = 从上往下」按 CSS 约定换算到画板坐标，
+ * 与 `canvasSvg.ts` 的 `x1/y1/x2/y2` 用同一套公式，保证屏幕与导出一致。
+ *
+ * 返回 `null` 表示该元素不该用渐变（调用方回落纯色）。
+ */
+export function konvaGradientFor(
+  gradient: CanvasGradient | undefined,
+  width: number,
+  height: number,
+): { start: { x: number; y: number }; end: { x: number; y: number }; colorStops: [number, string, number, string] } | null {
+  if (!gradient) return null
+  const box = gradientBox(width, height, gradient.angle)
+  return {
+    start: { x: box.x1, y: box.y1 },
+    end: { x: box.x2, y: box.y2 },
+    colorStops: [0, gradient.from, 1, gradient.to] as [number, string, number, string],
+  }
+}
+
+/**
+ * 角度 → 在 `width × height` 盒子里的一组起止点（CSS `linear-gradient` 的语义）。
+ *
+ * 用 CSS 的公式：方向向量 `(sin θ, -cos θ)`，沿该向量在盒子上的投影长度取
+ * 对角线，再从中点向两端各推一半。这样 `180°`（从上到下）在任意矩形上都
+ * 正好铺满高度，而 `0°` 铺满底层向上。
+ */
+export function gradientBox(width: number, height: number, angleDeg: number): { x1: number; y1: number; x2: number; y2: number } {
+  const rad = (angleDeg * Math.PI) / 180
+  const dx = Math.sin(rad)
+  const dy = -Math.cos(rad)
+  // 沿 (dx,dy) 方向的盒子半长 = |w/2·dx| + |h/2·dy|
+  const half = Math.abs((width / 2) * dx) + Math.abs((height / 2) * dy)
+  const cx = width / 2
+  const cy = height / 2
+  // sin/cos 在 90° 的整数倍上会留下 1e-14 级噪声；导出 SVG 时那会变成
+  // `x1="199.99999999999997"` 这种属性。整数附近吸到整数,其余保留 4 位,几何不变。
+  const clean = (value: number) => {
+    const rounded = Math.round(value)
+    const snapped = Math.abs(value - rounded) < 1e-6 ? rounded : Math.round(value * 1e4) / 1e4
+    // `-0` 与 `0` 相等但序列化成 `-0`，测试与 SVG 属性都不想要它。
+    return snapped === 0 ? 0 : snapped
+  }
+  return {
+    x1: clean(cx - dx * half),
+    y1: clean(cy - dy * half),
+    x2: clean(cx + dx * half),
+    y2: clean(cy + dy * half),
   }
 }
 
 export function normalizeDesignProject(value: unknown): DesignProject {
   if (!isRecord(value)) return createDefaultProject()
   const artboardRaw = isRecord(value.artboard) ? value.artboard : {}
+  const artboardGradient = normalizeGradient(artboardRaw.gradient)
   const artboard: DesignArtboard = {
     width: Math.round(readNumber(artboardRaw.width, 1080, 64, 4096)),
     height: Math.round(readNumber(artboardRaw.height, 1080, 64, 4096)),
     background: readColor(artboardRaw.background, '#FFFFFF'),
+    ...(artboardGradient ? { gradient: artboardGradient } : {}),
   }
   const seenIds = new Set<string>()
   const elements = Array.isArray(value.elements)

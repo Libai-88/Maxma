@@ -4,7 +4,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 
-import type { ArtboardPreset, DesignAsset, DesignElement, DesignProject } from '@/types/designCanvas'
+import type { ArtboardPreset, CanvasGradient, DesignAsset, DesignElement, DesignProject } from '@/types/designCanvas'
 import { createDefaultProject, createImageElement, createShapeElement, createTextElement, normalizeDesignProject, reorderElements } from './canvasModel'
 import { presetProjectArtboard } from './canvasModel'
 import { loadDesignProject, saveDesignProject } from './designCanvasStorage'
@@ -30,6 +30,7 @@ export interface DesignCanvasController {
   applyPreset: (preset: ArtboardPreset) => void
   setArtboardSize: (width: number, height: number) => void
   setArtboardBackground: (color: string) => void
+  setArtboardGradient: (gradient: CanvasGradient | undefined) => void
   addTextAt: (x: number, y: number) => DesignElement | null
   addShape: (type: 'rect' | 'ellipse' | 'line', x: number, y: number, width: number, height: number) => DesignElement | null
   addImage: (asset: DesignAsset) => DesignElement | null
@@ -181,6 +182,16 @@ export function useDesignCanvas(sessionId: string | undefined): DesignCanvasCont
     mutate((current) => ({ ...current, artboard: { ...current.artboard, background: color } }), true)
   }, [mutate])
 
+  const setArtboardGradient = useCallback((gradient: CanvasGradient | undefined) => {
+    mutate((current) => {
+      const { gradient: _drop, ...rest } = current.artboard
+      return {
+        ...current,
+        artboard: gradient ? { ...rest, gradient } : rest,
+      }
+    }, true)
+  }, [mutate])
+
   const addTextAt = useCallback((x: number, y: number) => {
     const current = projectRef.current
     if (!current) return null
@@ -320,6 +331,7 @@ export function useDesignCanvas(sessionId: string | undefined): DesignCanvasCont
     applyPreset,
     setArtboardSize,
     setArtboardBackground,
+    setArtboardGradient,
     addTextAt,
     addShape,
     addImage,

@@ -10,6 +10,8 @@ import type { ButtonHTMLAttributes, ReactNode } from 'react'
 import type {
   CanvasFontFamily,
   CanvasFontWeight,
+  CanvasGradient,
+  CanvasShadow,
   CanvasTextAlign,
   DesignArtboard,
   DesignElement,
@@ -17,7 +19,12 @@ import type {
   DesignShapeElement,
   DesignTextElement,
 } from '@/types/designCanvas'
-import { CANVAS_PALETTE } from './canvasModel'
+import {
+  CANVAS_PALETTE,
+  DESIGN_GRADIENT_DEFAULT_FROM,
+  DESIGN_GRADIENT_DEFAULT_TO,
+  DESIGN_SHADOW_DEFAULT,
+} from './canvasModel'
 
 const TYPE_LABELS: Record<DesignElement['type'], string> = {
   text: '文字',
@@ -173,6 +180,72 @@ function ToggleRow({ label, value, onChange, options }: {
   )
 }
 
+/** 渐变与投影的字段组：由调用方套 `Section`，便于画板与形状复用同一套控件。 */
+function GradientFields({ gradient, onChange }: {
+  gradient: CanvasGradient | undefined
+  onChange: (gradient: CanvasGradient | undefined) => void
+}) {
+  return (
+    <>
+      <ToggleRow
+        label="填充方式"
+        value={gradient ? 'gradient' : 'solid'}
+        onChange={(value) => onChange(value === 'gradient'
+          ? (gradient ?? {
+              type: 'linear',
+              angle: 180,
+              from: DESIGN_GRADIENT_DEFAULT_FROM,
+              to: DESIGN_GRADIENT_DEFAULT_TO,
+            })
+          : undefined)}
+        options={[{ id: 'solid', label: '纯色' }, { id: 'gradient', label: '渐变' }]}
+      />
+      {gradient && (
+        <div className="mt-3 flex flex-col gap-2">
+          <NumberField label="角度" value={gradient.angle} min={0} max={360} onChange={(angle) => onChange({ ...gradient, angle })} />
+          <div className="flex flex-col gap-1.5">
+            <span className="text-caption text-muted-foreground">起点色</span>
+            <ColorRow value={gradient.from} onChange={(from) => onChange({ ...gradient, from })} />
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <span className="text-caption text-muted-foreground">终点色</span>
+            <ColorRow value={gradient.to} onChange={(to) => onChange({ ...gradient, to })} />
+          </div>
+        </div>
+      )}
+    </>
+  )
+}
+
+function ShadowFields({ shadow, onChange }: {
+  shadow: CanvasShadow | undefined
+  onChange: (shadow: CanvasShadow | undefined) => void
+}) {
+  return (
+    <>
+      <ToggleRow
+        label="投影"
+        value={shadow ? 'on' : 'off'}
+        onChange={(value) => onChange(value === 'on'
+          ? (shadow ?? { ...DESIGN_SHADOW_DEFAULT })
+          : undefined)}
+        options={[{ id: 'off', label: '无' }, { id: 'on', label: '有' }]}
+      />
+      {shadow && (
+        <div className="mt-3 flex flex-col gap-2">
+          <div className="grid grid-cols-2 gap-2">
+            <NumberField label="模糊" value={shadow.blur} min={0} max={240} onChange={(blur) => onChange({ ...shadow, blur })} />
+            <NumberField label="不透明 %" value={Math.round(shadow.opacity * 100)} min={0} max={100} onChange={(value) => onChange({ ...shadow, opacity: value / 100 })} />
+            <NumberField label="横向偏移" value={shadow.offsetX} min={-240} max={240} onChange={(offsetX) => onChange({ ...shadow, offsetX })} />
+            <NumberField label="纵向偏移" value={shadow.offsetY} min={-240} max={240} onChange={(offsetY) => onChange({ ...shadow, offsetY })} />
+          </div>
+          <ColorRow value={shadow.color} onChange={(color) => onChange({ ...shadow, color })} />
+        </div>
+      )}
+    </>
+  )
+}
+
 function TextControls({ element, onPatch }: { element: DesignTextElement; onPatch: (patch: Partial<DesignElement>) => void }) {
   return (
     <Section title="文字">
@@ -253,6 +326,7 @@ function ImageControls({ element, onPatch, onReplaceImage }: {
   onReplaceImage?: () => void
 }) {
   return (
+    <>
     <Section title="图片">
       <div className="grid grid-cols-2 gap-2">
         <NumberField label="圆角" value={element.radius} min={0} max={Math.min(element.width, element.height) / 2} onChange={(radius) => onPatch({ radius })} />
@@ -271,11 +345,16 @@ function ImageControls({ element, onPatch, onReplaceImage }: {
         </button>
       )}
     </Section>
+    <Section title="投影">
+      <ShadowFields shadow={element.shadow} onChange={(shadow) => onPatch({ shadow })} />
+    </Section>
+    </>
   )
 }
 
 function ShapeControls({ element, onPatch }: { element: DesignShapeElement; onPatch: (patch: Partial<DesignElement>) => void }) {
   return (
+    <>
     <Section title={element.type === 'line' ? '线条' : '形状'}>
       <div className="flex flex-col gap-1.5">
         <span className="text-caption text-muted-foreground">{element.type === 'line' ? '线条颜色' : '填充'}</span>
@@ -298,6 +377,15 @@ function ShapeControls({ element, onPatch }: { element: DesignShapeElement; onPa
         )}
       </div>
     </Section>
+    {element.type !== 'line' && (
+      <Section title="渐变">
+        <GradientFields gradient={element.gradient} onChange={(gradient) => onPatch({ gradient })} />
+      </Section>
+    )}
+    <Section title="投影">
+      <ShadowFields shadow={element.shadow} onChange={(shadow) => onPatch({ shadow })} />
+    </Section>
+    </>
   )
 }
 
@@ -307,6 +395,7 @@ export interface CanvasInspectorProps {
   elementCount: number
   onPatch: (patch: Partial<DesignElement>) => void
   onArtboardBackground: (color: string) => void
+  onArtboardGradient: (gradient: CanvasGradient | undefined) => void
   onAlign: (alignment: 'left' | 'hcenter' | 'right' | 'top' | 'vcenter' | 'bottom') => void
   onDelete: () => void
   onDuplicate: () => void
@@ -323,6 +412,7 @@ export function CanvasInspector({
   elementCount,
   onPatch,
   onArtboardBackground,
+  onArtboardGradient,
   onAlign,
   onDelete,
   onDuplicate,
@@ -349,6 +439,9 @@ export function CanvasInspector({
           <div className="mt-3 flex flex-col gap-1.5">
             <span className="text-caption text-muted-foreground">画板底色</span>
             <ColorRow value={artboard.background} onChange={onArtboardBackground} />
+          </div>
+          <div className="mt-3">
+            <GradientFields gradient={artboard.gradient} onChange={onArtboardGradient} />
           </div>
         </Section>
         <div className="px-3 py-4 text-caption leading-5 text-muted-foreground">

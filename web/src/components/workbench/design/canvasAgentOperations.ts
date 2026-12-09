@@ -8,7 +8,9 @@ import { generateUUID } from '@/utils/env'
 import type {
   CanvasFontFamily,
   CanvasFontWeight,
+  CanvasGradient,
   CanvasImageFit,
+  CanvasShadow,
   CanvasTextAlign,
   DesignAsset,
   DesignElement,
@@ -21,6 +23,8 @@ import {
   createShapeElement,
   createTextElement,
   normalizeDesignProject,
+  normalizeGradient,
+  normalizeShadow,
   reorderElements,
 } from './canvasModel'
 
@@ -40,7 +44,7 @@ type ShapeType = (typeof SHAPES)[number]
 export type CanvasAgentOperation =
   | { op: 'rename'; name: string }
   | { op: 'preset'; preset: string }
-  | { op: 'artboard'; width?: number; height?: number; background?: string }
+  | { op: 'artboard'; width?: number; height?: number; background?: string; gradient?: CanvasGradient | null }
   | {
       op: 'add_text'
       text: string
@@ -73,6 +77,8 @@ export type CanvasAgentOperation =
       radius?: number
       rotation?: number
       opacity?: number
+      gradient?: CanvasGradient
+      shadow?: CanvasShadow
     }
   | {
       op: 'add_image'
@@ -87,6 +93,7 @@ export type CanvasAgentOperation =
       radius?: number
       rotation?: number
       opacity?: number
+      shadow?: CanvasShadow
     }
   | { op: 'update'; id: string; patch: Record<string, unknown> }
   | { op: 'remove'; id: string }
@@ -265,7 +272,14 @@ export function applyDesignOperations(
       const width = clamp(Math.round(readNumber(raw.width, project.artboard.width)), 64, 4096)
       const height = clamp(Math.round(readNumber(raw.height, project.artboard.height)), 64, 4096)
       const background = readColor(raw.background, project.artboard.background)
-      project = { ...project, artboard: { width, height, background } }
+      // 未传 gradient 时沿用旧值；显式传 null 才是清掉。
+      const gradient = raw.gradient === undefined
+        ? project.artboard.gradient
+        : normalizeGradient(raw.gradient)
+      project = {
+        ...project,
+        artboard: { width, height, background, ...(gradient ? { gradient } : {}) },
+      }
       changed = true
       changedIds.push('artboard')
       continue
@@ -318,6 +332,8 @@ export function applyDesignOperations(
         readNumber(raw.height, fallbackHeight),
         project.elements,
       )
+      const gradient = normalizeGradient(raw.gradient)
+      const shadow = normalizeShadow(raw.shadow)
       const element: DesignElement = {
         ...base,
         type: shape,
@@ -328,6 +344,8 @@ export function applyDesignOperations(
         radius: shape === 'rect' ? clamp(readNumber(raw.radius, base.radius), 0, 4096) : 0,
         rotation: readNumber(raw.rotation, 0),
         opacity: clamp(readNumber(raw.opacity, 1), 0, 1),
+        ...(gradient ? { gradient } : {}),
+        ...(shadow ? { shadow } : {}),
       }
       project = appendElement(project, clampElementBox(element, project.artboard), addedIds)
       selectedId = element.id
@@ -358,6 +376,7 @@ export function applyDesignOperations(
       } else if (requestedHeight !== undefined && requestedWidth === undefined) {
         width = Math.round((requestedHeight * asset.width) / Math.max(1, asset.height))
       }
+      const shadow = normalizeShadow(raw.shadow)
       const element: DesignElement = {
         ...base,
         width,
@@ -369,6 +388,7 @@ export function applyDesignOperations(
         radius: clamp(readNumber(raw.radius, base.radius), 0, 4096),
         rotation: readNumber(raw.rotation, 0),
         opacity: clamp(readNumber(raw.opacity, 1), 0, 1),
+        ...(shadow ? { shadow } : {}),
       }
       project = appendElement(project, clampElementBox(element, project.artboard), addedIds)
       selectedId = element.id
@@ -516,6 +536,7 @@ export function summarizeDesignProject(
         alt: element.alt,
         fit: element.fit,
         radius: element.radius,
+        ...(element.shadow ? { shadow: element.shadow } : {}),
       }
     }
     return {
@@ -524,6 +545,8 @@ export function summarizeDesignProject(
       stroke: element.stroke,
       strokeWidth: element.strokeWidth,
       radius: element.radius,
+      ...(element.gradient ? { gradient: element.gradient } : {}),
+      ...(element.shadow ? { shadow: element.shadow } : {}),
     }
   })
   return {

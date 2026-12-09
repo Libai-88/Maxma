@@ -12,7 +12,11 @@ import {
   findArtboardPreset,
   fitImageRect,
   formatZoom,
+  gradientBox,
+  konvaGradientFor,
   normalizeDesignAsset,
+  normalizeGradient,
+  normalizeShadow,
   normalizeDesignProject,
   presetProjectArtboard,
   reorderElements,
@@ -159,5 +163,64 @@ describe('设计画布纯模型', () => {
   test('formatZoom 四舍五入成百分比，且没有浮点尾巴', () => {
     expect(formatZoom(0.6666)).toBe('67%')
     expect(formatZoom(2)).toBe('200%')
+  })
+
+  test('渐变角度 180° 从上到下铺满高度，0° 从下往上', () => {
+    const down = gradientBox(200, 100, 180)
+    expect(down.x1).toBeCloseTo(100, 5)
+    expect(down.y1).toBeCloseTo(0, 5)
+    expect(down.x2).toBeCloseTo(100, 5)
+    expect(down.y2).toBeCloseTo(100, 5)
+
+    const up = gradientBox(200, 100, 0)
+    expect(up.y1).toBeCloseTo(100, 5)
+    expect(up.y2).toBeCloseTo(0, 5)
+
+    const right = gradientBox(200, 100, 90)
+    expect(right.x1).toBeCloseTo(0, 5)
+    expect(right.x2).toBeCloseTo(200, 5)
+  })
+
+  test('有渐变时 Konva 收到起点/终点与两个色标，没有时返回 null', () => {
+    expect(konvaGradientFor(undefined, 200, 100)).toBeNull()
+    const props = konvaGradientFor({ type: 'linear', angle: 180, from: '#FFFFFF', to: '#000000' }, 200, 100)
+    expect(props).not.toBeNull()
+    expect(props!.colorStops).toEqual([0, '#FFFFFF', 1, '#000000'])
+    expect(props!.start).toEqual({ x: 100, y: 0 })
+    expect(props!.end).toEqual({ x: 100, y: 100 })
+  })
+
+  test('渐变归一化：缺色标或非 linear 视为没有渐变，角度归一化到 [0,360)', () => {
+    expect(normalizeGradient(null)).toBeUndefined()
+    expect(normalizeGradient({ from: '#fff' })).toBeUndefined()
+    expect(normalizeGradient({ type: 'radial', from: '#fff', to: '#000' })).toBeUndefined()
+    expect(normalizeGradient({ from: '#FFFFFF', to: '#000000', angle: -90 })).toEqual({
+      type: 'linear',
+      angle: 270,
+      from: '#FFFFFF',
+      to: '#000000',
+    })
+    expect(normalizeGradient({ from: '#FFFFFF', to: '#000000', angle: 450 })?.angle).toBe(90)
+  })
+
+  test('投影归一化：全零等于没有投影，缺省值在范围内', () => {
+    expect(normalizeShadow(null)).toBeUndefined()
+    expect(normalizeShadow({ blur: 0, offsetX: 0, offsetY: 0 })).toBeUndefined()
+    expect(normalizeShadow({})).toEqual({ color: '#000000', blur: 24, offsetX: 0, offsetY: 12, opacity: 0.18 })
+    expect(normalizeShadow({ blur: 999 })?.blur).toBe(240)
+  })
+
+  test('旧项目序列化里没有渐变/投影字段时，归一化结果不变', () => {
+    const project = normalizeDesignProject({
+      name: '旧稿',
+      artboard: { width: 800, height: 600, background: '#FFFFFF' },
+      elements: [
+        { id: 'r1', type: 'rect', x: 10, y: 10, width: 100, height: 50, fill: '#C96F4A' },
+      ],
+    })
+    expect(project.artboard.gradient).toBeUndefined()
+    expect(project.elements[0]?.type).toBe('rect')
+    expect('gradient' in (project.elements[0] as object)).toBe(false)
+    expect('shadow' in (project.elements[0] as object)).toBe(false)
   })
 })

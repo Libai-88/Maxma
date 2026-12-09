@@ -746,6 +746,7 @@ export function DesignCanvasPane({
                   elementCount={project.elements.length}
                   onPatch={updateSelected}
                   onArtboardBackground={canvas.setArtboardBackground}
+                  onArtboardGradient={canvas.setArtboardGradient}
                   onAlign={alignSelected}
                   onDelete={() => {
                     if (selectedElement) canvas.removeElement(selectedElement.id)

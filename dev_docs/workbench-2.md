@@ -393,6 +393,54 @@ consoleErrors=[]`。截图：`workbench-design-canvas-blank.png`、`workbench-de
 **尚未做。** 画布命令没有“生成式改图”或自然语言排版模型；导出到对话仍是加入输入框，不自动发送；
 工具中断/画布 Pane 崩溃时只报超时或就绪失败，没有重试队列。
 
+### 3.14 画布渲染能力：渐变与投影（2026-12-09）
+
+**为什么先做这两项。** 分组、多选、对齐分布是**操作效率**问题，模型一次
+`canvas_apply` 能发 60 个带精确坐标的操作绕过；渐变与阴影是**渲染能力**，
+模型再聪明也画不出来。所以先补渲染，再谈主动性。
+
+**数据模型**（`web/src/types/designCanvas.ts`）。两个可选字段，缺省时行为与旧数据逐字节一致：
+
+```ts
+interface CanvasGradient { type: 'linear'; angle: number; from: string; to: string }
+interface CanvasShadow { color: string; blur: number; offsetX: number; offsetY: number; opacity: number }
+```
+
+- `DesignShapeElement.gradient | shadow`、`DesignImageElement.shadow`、`DesignArtboard.gradient`。
+- 为什么是「两个色标 + 角度」而不是 CSS 字符串：模型写字符串错一个字符就整块渲染失败，
+  且检查器无法结构化编辑。两色标覆盖背景、按钮、卡片顶光；三段以上是另一层能力，不在本轮。
+- `angle` 按 CSS 约定：180° 从上到下，0° 从下往上。
+
+**屏幕与导出必须是同一套几何。** `gradientBox(w,h,angle)`（`canvasModel.ts`）只算一次：
+方向向量 `(sinθ, -cosθ)`，沿该向量取盒子对角线长度，从中点向两端各推一半。
+`konvaGradientFor()` 把它翻译成 Konva 的 `fillLinearGradientStartPoint/EndPoint/ColorStops`；
+`canvasSvg.ts` 的 `paintFill()` 用同一函数写 `<linearGradient gradientUnits="userSpaceOnUse">`。
+任何一侧另算一套，屏幕与导出就会不一致。
+
+**归一化**（`normalizeGradient` / `normalizeShadow`）。缺色标、`type !== 'linear'`、
+非对象一律视为「没有渐变」；`blur/offsetX/offsetY` 全零的投影视为「没有阴影」（否则每个元素白付一份
+shadow 成本）。角度归一到 `[0,360)`。
+
+**浮点噪声。** `sin(90°)` 会留下 1e-14 级误差，导出 SVG 就成了 `x1="199.99999999999997"`。
+`gradientBox` 把整数附近的值吸到整数、其余保留 4 位，并把 `-0` 归一成 `0`。
+
+**Agent 侧。** `add_shape` 接受 `gradient`/`shadow`，`add_image` 接受 `shadow`，
+`artboard` 接受 `gradient`（不传沿用旧值，显式传 `null` 才清掉）。`summarizeDesignProject`
+把已存在的渐变/阴影读回给模型，否则模型看不见自己写过的效果。
+
+**一个真机才暴露的缺陷。** `executeApply` 原先在 `commitProject` 之后回读
+`controller.getProject()`，而那条路径读的是 React state，要下一次渲染才更新——表现为
+`addedIds` 有值但 `summary.elements` 为空。改为使用 `commitProject` 的返回值作为回执。
+
+**验收。** 单测新增 9 例（角度几何、Konva props、渐变/投影归一化、旧数据向后兼容、
+SVG 渐变与 `feDropShadow`、`defs` 缺省不出现、Agent 透传、artboard 保留/清除）。
+真机：`window.__maxmaCanvasAgent.execute('apply', …)` 提交画板渐变 + 两个带渐变的形状
+（矩形 180° 深海→墨黑 + 投影，椭圆 45° 陶土→玫瑰棕 + 彩色投影），导出 1080×1080 PNG
+肉眼确认：矩形自上而下渐变且下方有柔影，椭圆有渐变，文字压在渐变之上。
+
+**尚未做。** 多色标（3 段以上）、径向渐变、内阴影、多层投影；导入 SVG 仍不解析
+`linearGradient`/`filter`（`gradient` 只出现在导出侧，导入会跳过并在 warnings 里报）。
+
 ## 4. 验收证据
 
 ### 4.1 自动化

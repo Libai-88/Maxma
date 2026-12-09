@@ -133,8 +133,10 @@ export function canvasApplyTool(context: CanvasToolContext): MaxmaToolDescriptor
       "直接编辑用户眼前的设计画布。一次调用传 operations 数组，按顺序原子执行，只产生一条撤销记录。" +
       "支持：rename(name) 项目改名；preset(preset=社媒方图/竖版故事/横版封面/A4海报/手机界面/网页首屏) 切画板；" +
       "artboard(width,height,background) 自定义画板；add_text(text,x,y,width,height,name,fontSize,fontWeight,fontFamily,color,align,lineHeight,letterSpacing,rotation,opacity) 加文字；" +
-      "add_shape(shape=rect|ellipse|line,x,y,width,height,name,fill,stroke,strokeWidth,radius,rotation,opacity) 加形状；" +
-      "add_image(imagePath,x,y,width,height,name,fit=cover|contain,radius,rotation,opacity) 从本地绝对路径加图；" +
+      "add_shape(shape=rect|ellipse|line,x,y,width,height,name,fill,stroke,strokeWidth,radius,rotation,opacity,gradient,shadow) 加形状；" +
+      "add_image(imagePath,x,y,width,height,name,fit=cover|contain,radius,rotation,opacity,shadow) 从本地绝对路径加图；" +
+      "gradient={type:\"linear\",angle:180,from:\"#RRGGBB\",to:\"#RRGGBB\"} 线性渐变（angle 0=从下往上，180=从上往下；存在时覆盖 fill），artboard 也接受 gradient 作背景；" +
+      "shadow={color:\"#000000\",blur:24,offsetX:0,offsetY:12,opacity:0.18} 单层投影（形状与图片都支持，全零视为无投影）；" +
       "update(id,patch) 改属性；remove(id)；duplicate(id)；reorder(id,direction=up|down) 调层级；select(id|null)；clear()。" +
       "坐标以画板左上角为 0,0。做完整构图时把全部 add_* 放进同一次调用，不要一次一个元素。",
     parameters: {

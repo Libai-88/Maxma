@@ -5,10 +5,44 @@ export type CanvasFontWeight = 400 | 500 | 600 | 700
 export type CanvasTextAlign = 'left' | 'center' | 'right'
 export type CanvasImageFit = 'cover' | 'contain'
 
+/**
+ * 渐变填充。
+ *
+ * 为什么是 `linear` + 两个色标而不是任意 CSS 字符串：模型要能可靠地写出来，
+ * 而 `linear-gradient(135deg, #fff 0%, #000 100%)` 这种字符串一旦写错就整块
+ * 渲染失败，且没法在检查器里做结构化编辑。两个色标覆盖绝大多数设计稿需求
+ * （背景、按钮、卡片顶光）；要三段以上是另一层能力，不在本次范围。
+ *
+ * - `angle` 以「从上到下 = 180°」为准（与 CSS `deg` 一致，0° 是从下往上）。
+ * - 缺省时元素仍按 `fill` 的纯色渲染，行为与旧数据完全一致。
+ */
+export interface CanvasGradient {
+  type: 'linear'
+  angle: number
+  from: string
+  to: string
+}
+
+/**
+ * 投影。
+ *
+ * 只做一层：设计稿里「卡片浮起来」靠的就是这一层，多层堆叠在 Konva 与 SVG
+ * 两侧都要手写，收益远小于复杂度。
+ */
+export interface CanvasShadow {
+  color: string
+  blur: number
+  offsetX: number
+  offsetY: number
+  opacity: number
+}
+
 export interface DesignArtboard {
   width: number
   height: number
   background: string
+  /** 画板背景渐变；存在时覆盖 `background`。 */
+  gradient?: CanvasGradient
 }
 
 interface DesignElementBase {
@@ -42,6 +76,8 @@ export interface DesignImageElement extends DesignElementBase {
   alt: string
   fit: CanvasImageFit
   radius: number
+  /** 图片上的投影（做「浮起的卡片截图」时用）。 */
+  shadow?: CanvasShadow
 }
 
 export interface DesignShapeElement extends DesignElementBase {
@@ -50,6 +86,10 @@ export interface DesignShapeElement extends DesignElementBase {
   stroke: string
   strokeWidth: number
   radius: number
+  /** 渐变填充；存在时覆盖 `fill`。 */
+  gradient?: CanvasGradient
+  /** 投影；存在时叠加在填充之上。 */
+  shadow?: CanvasShadow
 }
 
 export type DesignElement = DesignTextElement | DesignImageElement | DesignShapeElement

@@ -133,13 +133,16 @@ async function executeApply(
 
   const selectedBefore = controller.getSelectedId()
   const result = applyDesignOperations(project, operations, selectedBefore)
+  // 用 commitProject 的返回值作为回执，不要回读 controller.getProject()：
+  // 那条路径读的是 React state，commit 后要到下一次渲染才更新，同步回读会拿到
+  // 写入前的旧项目（表现为 addedIds 有值但 summary.elements 为空）。
+  let nextProject = project
   if (result.changed) {
-    const next = controller.commitProject(() => result.project)
-    if (!next) throw new Error('画布写入没有产生新项目')
+    const committed = controller.commitProject(() => result.project)
+    if (!committed) throw new Error('画布写入没有产生新项目')
+    nextProject = committed
   }
   controller.select(result.selectedId)
-  const nextProject = controller.getProject()
-  if (!nextProject) throw new Error('画布写入后项目丢失')
   return {
     ...result,
     project: nextProject,

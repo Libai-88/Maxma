@@ -129,4 +129,43 @@ describe('Agent 画布操作模型', () => {
     expect(String(element?.text)).toHaveLength(321)
     expect(String(element?.text).endsWith('…')).toBe(true)
   })
+
+  test('add_shape 携带渐变与投影，add_image 携带投影', () => {
+    const result = applyDesignOperations(createDefaultProject('渐变'), [
+      {
+        op: 'add_shape',
+        shape: 'rect',
+        gradient: { type: 'linear', angle: 180, from: '#F7F3EA', to: '#2F5D7C' },
+        shadow: { color: '#16181D', blur: 24, offsetX: 0, offsetY: 12, opacity: 0.2 },
+      },
+      { op: 'add_image', asset: imageAsset, shadow: { color: '#16181D', blur: 8, offsetX: 0, offsetY: 4, opacity: 0.2 } },
+    ])
+    const [shape, image] = result.project.elements
+    expect(shape?.type).toBe('rect')
+    if (shape?.type === 'rect') {
+      expect(shape.gradient).toEqual({ type: 'linear', angle: 180, from: '#F7F3EA', to: '#2F5D7C' })
+      expect(shape.shadow?.blur).toBe(24)
+    }
+    if (image?.type === 'image') {
+      expect(image.shadow).toMatchObject({ blur: 8, offsetY: 4 })
+    }
+  })
+
+  test('artboard 操作未传 gradient 时保留旧渐变，传 null 才清掉', () => {
+    const seeded = applyDesignOperations(createDefaultProject('底'), [
+      { op: 'artboard', gradient: { type: 'linear', angle: 90, from: '#FFFFFF', to: '#E9E1D2' } },
+    ])
+    expect(seeded.project.artboard.gradient?.angle).toBe(90)
+
+    const resized = applyDesignOperations(seeded.project, [
+      { op: 'artboard', width: 800, height: 600 },
+    ])
+    expect(resized.project.artboard).toMatchObject({ width: 800, height: 600 })
+    expect(resized.project.artboard.gradient?.angle).toBe(90)
+
+    const cleared = applyDesignOperations(resized.project, [
+      { op: 'artboard', gradient: null },
+    ])
+    expect(cleared.project.artboard.gradient).toBeUndefined()
+  })
 })

@@ -24,6 +24,7 @@ import {
   DESIGN_SELECTION_COLOR,
   ELEMENT_MIN_SIZE,
   computeFitView,
+  konvaGradientFor,
   snapElementRect,
 } from './canvasModel'
 
@@ -401,6 +402,34 @@ export const CanvasStage = forwardRef<CanvasStageHandle, CanvasStageProps>(funct
     onDragEnd: (event: KonvaEventObject<DragEvent>) => handleDragEnd(event, element),
   })
 
+  /**
+   * 把渐变与投影翻译成 Konva 的 props。
+   *
+   * 抽成一处而不是散在每个分支里：三种形状（rect / ellipse / line）与图片都用
+   * 同一套。`undefined` 一律不传，保持旧元素渲染完全不变。
+   */
+  const paintProps = (element: DesignElement): Record<string, unknown> => {
+    // 渐变只在形状（rect/ellipse/line）上有；图片与文字走纯色/原图。
+    const gradient = element.type === 'rect' || element.type === 'ellipse' ? element.gradient : undefined
+    const g = konvaGradientFor(gradient, element.width, element.height)
+    const s = element.type === 'text' ? undefined : element.shadow
+    const props: Record<string, unknown> = {}
+    if (g) {
+      props.fillPriority = 'linear-gradient'
+      props.fillLinearGradientStartPoint = g.start
+      props.fillLinearGradientEndPoint = g.end
+      props.fillLinearGradientColorStops = g.colorStops
+    }
+    if (s) {
+      props.shadowColor = s.color
+      props.shadowBlur = s.blur
+      props.shadowOffsetX = s.offsetX
+      props.shadowOffsetY = s.offsetY
+      props.shadowOpacity = s.opacity
+    }
+    return props
+  }
+
   const renderElement = (element: DesignElement) => {
     if (element.type === 'text') {
       return (
@@ -460,6 +489,7 @@ export const CanvasStage = forwardRef<CanvasStageHandle, CanvasStageProps>(funct
           image={image}
           crop={coverCrop(image, element.width, element.height)}
           cornerRadius={element.radius}
+          {...paintProps(element)}
         />
       )
     }
@@ -473,9 +503,10 @@ export const CanvasStage = forwardRef<CanvasStageHandle, CanvasStageProps>(funct
           y={element.y + element.height / 2}
           radiusX={element.width / 2}
           radiusY={element.height / 2}
-          fill={element.fill === 'transparent' ? undefined : element.fill}
+          {...(element.gradient ? {} : { fill: element.fill === 'transparent' ? undefined : element.fill })}
           stroke={element.stroke === 'transparent' ? undefined : element.stroke}
           strokeWidth={element.strokeWidth}
+          {...paintProps(element)}
         />
       )
     }
@@ -489,6 +520,7 @@ export const CanvasStage = forwardRef<CanvasStageHandle, CanvasStageProps>(funct
           stroke={element.stroke}
           strokeWidth={Math.max(1, element.strokeWidth)}
           hitStrokeWidth={12}
+          {...paintProps(element)}
         />
       )
     }
@@ -499,10 +531,11 @@ export const CanvasStage = forwardRef<CanvasStageHandle, CanvasStageProps>(funct
         {...baseProps(element)}
         width={element.width}
         height={element.height}
-        fill={element.fill === 'transparent' ? undefined : element.fill}
+        {...(element.gradient ? {} : { fill: element.fill === 'transparent' ? undefined : element.fill })}
         stroke={element.stroke === 'transparent' ? undefined : element.stroke}
         strokeWidth={element.strokeWidth}
         cornerRadius={element.radius}
+        {...paintProps(element)}
       />
     )
   }
@@ -514,6 +547,8 @@ export const CanvasStage = forwardRef<CanvasStageHandle, CanvasStageProps>(funct
     : tool === 'select'
       ? 'cursor-default'
       : 'cursor-crosshair'
+
+  const boardGradient = konvaGradientFor(project.artboard.gradient, project.artboard.width, project.artboard.height)
 
   return (
     <div
@@ -547,7 +582,14 @@ export const CanvasStage = forwardRef<CanvasStageHandle, CanvasStageProps>(funct
             y={0}
             width={project.artboard.width}
             height={project.artboard.height}
-            fill={project.artboard.background}
+            {...(boardGradient
+              ? {
+                  fillPriority: 'linear-gradient',
+                  fillLinearGradientStartPoint: boardGradient.start,
+                  fillLinearGradientEndPoint: boardGradient.end,
+                  fillLinearGradientColorStops: boardGradient.colorStops,
+                }
+              : { fill: project.artboard.background })}
             shadowColor={DESIGN_BOARD_SHADOW}
             shadowBlur={36}
             shadowOffsetY={18}

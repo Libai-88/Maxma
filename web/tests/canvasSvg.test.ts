@@ -52,6 +52,43 @@ describe('画布 SVG 与模板', () => {
     expect(rect).toMatchObject({ x: 40, y: 60, width: 160, height: 90 })
   })
 
+  test('带渐变与投影的矩形导出 linearGradient 与 feDropShadow，且与屏幕同一套角度', () => {
+    const project = createDefaultProject('渐变海报')
+    const rect = createShapeElement('rect', 0, 0, 400, 200, [])
+    if (rect.type === 'rect') {
+      rect.gradient = { type: 'linear', angle: 180, from: '#F7F3EA', to: '#2F5D7C' }
+      rect.shadow = { color: '#16181D', blur: 24, offsetX: 0, offsetY: 12, opacity: 0.18 }
+    }
+    project.elements = [rect]
+    const svg = exportDesignSvg(project)
+    expect(svg).toContain('<linearGradient')
+    expect(svg).toContain('x1="200" y1="0" x2="200" y2="200"')
+    expect(svg).toContain('stop-color="#F7F3EA"')
+    expect(svg).toContain('stop-color="#2F5D7C"')
+    expect(svg).toContain('fill="url(#grad-')
+    expect(svg).toContain('<feDropShadow')
+    expect(svg).toContain('stdDeviation="12"')
+    expect(svg).toContain('filter="url(#sh-')
+  })
+
+  test('画板渐变写进 defs 并覆盖纯色背景', () => {
+    const project = createDefaultProject('底色渐变')
+    project.artboard.gradient = { type: 'linear', angle: 90, from: '#FFFFFF', to: '#E9E1D2' }
+    const svg = exportDesignSvg(project)
+    expect(svg).toContain('<defs>')
+    expect(svg).toContain('grad-artboard')
+    expect(svg).toContain('fill="url(#grad-artboard)"')
+  })
+
+  test('没有渐变与投影时导出不含 defs、滤镜与渐变（与旧输出一致）', () => {
+    const project = createDefaultProject('纯净')
+    project.elements = [createShapeElement('rect', 20, 30, 200, 80, [])]
+    const svg = exportDesignSvg(project)
+    expect(svg).not.toContain('<defs>')
+    expect(svg).not.toContain('linearGradient')
+    expect(svg).not.toContain('feDropShadow')
+  })
+
   test('内置模板都有正尺寸与元素，且不含紫色', () => {
     expect(CANVAS_TEMPLATES.length).toBeGreaterThanOrEqual(2)
     for (const template of CANVAS_TEMPLATES) {
