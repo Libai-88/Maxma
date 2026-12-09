@@ -1,10 +1,20 @@
 /**
  * genui/ChartView.tsx — 生成式界面里的两张图:柱状图与折线图。
  *
+ * ## 数据形状由模型决定,不是由我们决定
+ *
+ * 第一版用 `Chart(labels, values)` 两列并存。真机验证(2026-12-09)失败:
+ * 模型写的是 `BarChart({title, data: [{week, value}], xKey: "week", series: [...]})`
+ * —— recharts 的形状。提示词打不过先验:模型见过的图表 API 比我们写在
+ * prompt 里的那两行长得多。硬要让模型改写法,等于每次生成都在赌它听话。
+ *
+ * 所以改成贴合先验:`BarChart` / `LineChart` 两个名字(模型自己会写),
+ * 配置对象整体作为**第一个位置参数**——OpenUI Lang 的位置参数按 zod 键序
+ * 绑定,声明一个 `config` 键,整个对象就落到这第一个参数上。
+ *
  * ## 坐标全部来自 chartGeometry
  *
- * 这里只负责「画」。数值对齐、0 基准、抽稀、缺值处理都在纯函数里,
- * 可以单测;组件只把结果落到 DOM/SVG 上。
+ * 这里只负责「画」。标签取值、0 基准、抽稀、缺值处理都在纯函数里,可单测。
  *
  * ## 颜色只走 token
  *
@@ -15,10 +25,11 @@
 import {
   LINE_VIEW,
   barColumns,
+  configPoints,
   formatValue,
   lineGeometry,
-  normalizePoints,
   visibleAxisIndexes,
+  type ChartConfig,
   type ChartPoint,
 } from '@/genui/chartGeometry'
 
@@ -47,28 +58,22 @@ function AxisLabels({ points }: { points: ChartPoint[] }) {
   )
 }
 
-/** 柱状图:0 基准 + 数值标在柱顶 + 抽稀横轴标签。 */
-export function BarChartView({
-  labels,
-  values,
-  title,
-}: {
-  labels: string[]
-  values: Array<number | string>
-  title?: string
-}) {
-  const points = normalizePoints(labels, values)
-  if (points.length === 0 || points.every((p) => p.value === null)) return <EmptyChart title={title} />
-  const cols = barColumns(points)
-  const summary = points
+function summaryOf(points: ChartPoint[]): string {
+  return points
     .filter((p) => p.value !== null)
     .map((p) => `${p.label} ${formatValue(p.value as number)}`)
     .join('、')
+}
+
+/** 柱状图:0 基准 + 数值标在柱顶 + 抽稀横轴标签。 */
+function BarChartView({ points, title }: { points: ChartPoint[]; title?: string }) {
+  if (points.length === 0 || points.every((p) => p.value === null)) return <EmptyChart title={title} />
+  const cols = barColumns(points)
 
   return (
     <div className="border-y border-[var(--nd-rule)] px-3 py-2">
       {title ? <div className="nd-eyebrow">{title}</div> : null}
-      <div className="mt-2 flex h-40 items-stretch gap-1.5" role="img" aria-label={`柱状图:${summary}`}>
+      <div className="mt-2 flex h-40 items-stretch gap-1.5" role="img" aria-label={`柱状图:${summaryOf(points)}`}>
         {cols.map((c) => (
           <div key={c.index} className="flex min-w-0 flex-1 flex-col">
             <div className="flex min-h-0 flex-1 flex-col justify-end">
@@ -88,27 +93,14 @@ export function BarChartView({
 }
 
 /** 折线图:纵向按数据自身区间铺满,带面积底与 0 基准线。 */
-export function LineChartView({
-  labels,
-  values,
-  title,
-}: {
-  labels: string[]
-  values: Array<number | string>
-  title?: string
-}) {
-  const points = normalizePoints(labels, values)
+function LineChartView({ points, title }: { points: ChartPoint[]; title?: string }) {
   if (points.length === 0 || points.every((p) => p.value === null)) return <EmptyChart title={title} />
   const geo = lineGeometry(points)
-  const summary = points
-    .filter((p) => p.value !== null)
-    .map((p) => `${p.label} ${formatValue(p.value as number)}`)
-    .join('、')
 
   return (
     <div className="border-y border-[var(--nd-rule)] px-3 py-2">
       {title ? <div className="nd-eyebrow">{title}</div> : null}
-      <div className="mt-2" role="img" aria-label={`折线图:${summary}`}>
+      <div className="mt-2" role="img" aria-label={`折线图:${summaryOf(points)}`}>
         <svg
           viewBox={`0 0 ${LINE_VIEW.width} ${LINE_VIEW.height}`}
           preserveAspectRatio="none"
@@ -145,21 +137,17 @@ export function LineChartView({
   )
 }
 
-/** 按 kind 分发,供 library 的 Chart 组件直接用。 */
-export function ChartView({
-  labels,
-  values,
-  kind = 'bar',
-  title,
-}: {
-  labels: string[]
-  values: Array<number | string>
-  kind?: GenUiChartKind
-  title?: string
-}) {
-  return kind === 'line' ? (
-    <LineChartView labels={labels} values={values} title={title} />
-  ) : (
-    <BarChartView labels={labels} values={values} title={title} />
-  )
+/** 标题拼上系列名,省得模型自己重复写一遍。 */
+function titleOf(config: ChartConfig): string | undefined {
+  const series = config.series?.[0]
+  const suffix = series?.label || series?.key
+  if (!config.title && !suffix) return undefined
+  return [config.title, suffix].filter(Boolean).join(' · ')
+}
+
+/** 按 kind 分发。config 已由 library 的 zod schema 校验过,这里只做取值。 */
+export function ChartView({ config, kind = 'bar' }: { config: ChartConfig; kind?: GenUiChartKind }) {
+  const points = configPoints(config)
+  const title = titleOf({ ...config, title: config.title })
+  return kind === 'line' ? <LineChartView points={points} title={title} /> : <BarChartView points={points} title={title} />
 }

@@ -27,9 +27,73 @@ export interface ChartPoint {
   value: number | null
 }
 
-function toNumber(value: number | string): number | null {
-  // 模型常把「1,234」「12%」原样写进来；去掉装饰再解析，否则整条柱子消失。
-  const n = typeof value === 'number' ? value : Number(String(value).replace(/[,%\s]/g, ''))
+/** 模型写的系列配置（recharts 形状；与下面的 yKey 二选一）。 */
+export interface ChartSeriesConfig {
+  /** 从每行数据里取哪个字段作为数值。 */
+  key: string
+  /** 系列名，缺省时用 key。 */
+  label?: string
+}
+
+/**
+ * 模型写的图表参数。
+ *
+ * 真机实测（2026-12-09）出现了**两种**写法：
+ *   - `series: [{key: "value"}]`（recharts 完整形）
+ *   - `yKey: "value"`（简写）
+ * 两种都接受：让模型顺手写，比反复纠正它省事，也不影响渲染口径。
+ */
+export interface ChartConfig {
+  title?: string
+  data: Array<Record<string, unknown>>
+  xKey: string
+  /** 数值列字段名（简写形态）。 */
+  yKey?: string
+  series?: ChartSeriesConfig[]
+}
+
+/** 数值列字段名：优先 yKey，其次 series[0].key。 */
+export function valueKeyOf(config: ChartConfig): string | undefined {
+  return config.yKey ?? config.series?.[0]?.key
+}
+
+/**
+ * 两种真实写法归一。
+ *
+ * 真机连续两次跑出不同形状（2026-12-09）：
+ *   1. `BarChart({"title": ..., "data": [...]})`  —— 整体一个对象字面量
+ *   2. `BarChart(title="...", data=[...], xKey="week", yKey="value")` —— 具名参数
+ *
+ * OpenUI Lang 两种都认：对象字面量绑到第一个位置参数，具名参数按键名绑。
+ * 所以 schema 里同时留 `config`（第一键）与扁平字段，这里合成一个 config。
+ * 不平铺成只有扁平的写法：那样对象字面量会绑到 `title` 上，校验必错。
+ */
+export function resolveChartConfig(props: {
+  config?: ChartConfig
+  title?: string
+  data?: Array<Record<string, unknown>>
+  xKey?: string
+  yKey?: string
+  series?: ChartSeriesConfig[]
+}): ChartConfig | null {
+  if (Array.isArray(props.data) && props.xKey) {
+    return { title: props.title, data: props.data, xKey: props.xKey, yKey: props.yKey, series: props.series }
+  }
+  if (props.config && Array.isArray(props.config.data) && props.config.xKey) return props.config
+  return null
+}
+
+/**
+ * 宽松数值解析。
+ *
+ * 模型常把「1,234」「12%」「 ¥88 」原样写进来；去掉装饰再解析，否则整条
+ * 柱子消失而页面只是空白。`null`/`undefined`/布尔值**不**当 0——缺值必须
+ * 能区分于真实 0。
+ */
+export function coerceNumber(value: unknown): number | null {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : null
+  if (typeof value !== 'string') return null
+  const n = Number(value.replace(/[,%\s¥$€£]/g, ''))
   return Number.isFinite(n) ? n : null
 }
 
@@ -37,18 +101,24 @@ function round(n: number): number {
   return Math.round(n * 10) / 10
 }
 
-/** 把并存的两列（labels / values）对齐成点；长度不齐时短的补空，不丢长的那边。 */
-export function normalizePoints(labels: string[], values: Array<number | string>): ChartPoint[] {
-  const count = Math.max(labels.length, values.length)
-  const points: ChartPoint[] = []
-  for (let i = 0; i < count; i++) {
-    const raw = values[i]
-    points.push({
-      label: labels[i]?.trim() || String(i + 1),
-      value: raw === undefined ? null : toNumber(raw),
-    })
-  }
-  return points
+/**
+ * 把模型的 `{data, xKey, series}` 拍平成点列。
+ *
+ * 只取第一个系列：分组柱/多折线是另一层能力，本次范围外。
+ * `xKey` 缺失或该行没有这个字段时用序号兜底，不丢整行。
+ */
+export function configPoints(config: ChartConfig): ChartPoint[] {
+  const rows = Array.isArray(config.data) ? config.data : []
+  const xKey = config.xKey
+  const seriesKey = valueKeyOf(config)
+  return rows.map((row, i) => {
+    const record = row !== null && typeof row === 'object' ? (row as Record<string, unknown>) : {}
+    const rawLabel = xKey ? record[xKey] : undefined
+    return {
+      label: rawLabel === undefined || rawLabel === null || rawLabel === '' ? String(i + 1) : String(rawLabel),
+      value: seriesKey ? coerceNumber(record[seriesKey]) : null,
+    }
+  })
 }
 
 /** 数值格式化：整数带千分位，小数留一位。不依赖 locale（测试可断言）。 */

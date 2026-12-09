@@ -31,6 +31,7 @@ import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { genUiToolPromptSpecs } from '@/genui/dataSources'
 import { ChartView } from '@/genui/ChartView'
+import { resolveChartConfig } from '@/genui/chartGeometry'
 
 // ─────────────────────────── 自定义动作 ───────────────────────────
 
@@ -79,6 +80,26 @@ const Metric = defineComponent({
       <div className="nd-eyebrow">{props.label}</div>
       <div className="mt-0.5 font-mono text-title text-foreground">{props.value}</div>
       {props.hint ? <div className="mt-0.5 text-meta text-muted-foreground">{props.hint}</div> : null}
+    </div>
+  ),
+})
+
+/**
+ * 小节标题。
+ *
+ * 真机踩到（2026-12-09）：模型给一组块起名时会写 `Title("...")`，库里没有
+ * 这个组件 → 整段 UI 判为 unknown-component 后渲染失败。它只是个标题，
+ * 成本极低，收下比反复纠正模型划算。
+ */
+const Title = defineComponent({
+  name: 'Title',
+  description: '小节标题，用于给下面的一组内容起名。',
+  props: z.object({
+    text: z.string().describe('标题文字'),
+  }),
+  component: ({ props }) => (
+    <div className="border-b border-[var(--nd-rule)] px-3 py-1.5">
+      <p className="text-ui font-medium text-foreground">{props.text}</p>
     </div>
   ),
 })
@@ -241,27 +262,92 @@ const ChoiceGroup = defineComponent({
 })
 
 /**
- * 图表：柱状 / 折线的同一入口。
+ * 图表：柱状图与折线图，各一个组件。
  *
- * 数据用「两列并存」（labels + values）而不是 `[{label, value}]` 对象数组：
- * 实测对象数组对模型太啰嗦，写错一个括号整图消失；两列并存和 `Table` 的
- * 写法一致，模型已经会了。
+ * ## 为什么不是 `Chart(labels, values)`
  *
- * 为什么不引图表库：本仓 2026-11-17 已移除 recharts（0 引用），而这里只需
- * 「值 → 高度百分比」与「值 → 折线路径」两段算术，见 chartGeometry.ts。
+ * 第一版就是这么设计的，真机验证（2026-12-09）直接失败：模型写的是
+ * `BarChart({title, data: [{week, value}], xKey: "week", series: [...]})`
+ * —— recharts 的形状。提示词打不过先验：模型见过的图表 API 比我们写在
+ * prompt 里的那两行长得多。硬让模型改写法，等于每次生成都在赌它听话。
+ *
+ * 所以顺序反过来：组件名与参数形状都贴合模型本来就会写的那种，
+ * `config` 作为一个整体对象接收（OpenUI Lang 的位置参数按 zod 键序绑定，
+ * 声明一个 `config` 键，整个对象字面量就落到这个参数上）。
+ *
+ * ## 只取第一个系列
+ *
+ * `series` 是数组是因为模型会这么写，不是因为我们支持多系列。分组柱 /
+ * 多折线是另一层能力，现在只画第一条，避免画出一堆重叠的柱子。
  */
-const Chart = defineComponent({
-  name: 'Chart',
-  description: '柱状图或折线图，用于展示一组数值的对比或趋势。',
-  props: z.object({
-    labels: z.array(z.string()).describe('横轴标签，每个数据点一个'),
-    values: z.array(z.union([z.number(), z.string()])).describe('数值，与 labels 一一对应；可写 "1,234" 或 "12%"'),
-    kind: z.enum(['bar', 'line']).optional().describe('bar=对比，line=趋势；默认 bar'),
-    title: z.string().optional().describe('图表标题'),
-  }),
-  component: ({ props }) => (
-    <ChartView labels={props.labels} values={props.values} kind={props.kind} title={props.title} />
-  ),
+const chartSeriesSchema = z.object({
+  key: z.string().describe('数值取哪个字段'),
+  label: z.string().optional().describe('系列名'),
+})
+
+/**
+ * 图表 props schema **工厂**，不是共享实例。
+ *
+ * 真机踩到（2026-12-09）：BarChart 与 LineChart 传同一个 `chartPropsSchema`
+ * 对象时，运行时的 catalog 只保留后注册的一个 —— 报错里 available 列表有
+ * LineChart、没有 BarChart，而源码两处都写了。它按 schema 对象身份建映射，
+ * 两个组件共用一个身份就等于互相顶掉。
+ *
+ * 所以每次 defineComponent 都调一次工厂，拿一个全新的 z.object。
+ *
+ * ## 为什么同时有 `config` 与扁平字段
+ *
+ * 真机连续两次跑出不同形状（2026-12-09）：
+ *   1. `BarChart({"title": ..., "data": [...]})` —— 整体一个对象字面量
+ *   2. `BarChart(title="...", data=[...], xKey="week", yKey="value")` —— 具名参数
+ *
+ * OpenUI Lang 两种都认：对象字面量绑到第一个位置参数，具名参数按键名绑。
+ * 所以 `config` 占第一键接对象字面量，扁平字段并存接具名参数，最后由
+ * `resolveChartConfig` 归一——硬选一种就是在赌模型听话。
+ */
+function chartPropsSchema() {
+  return z.object({
+    config: z
+      .object({
+        title: z.string().optional(),
+        data: z.array(z.record(z.string(), z.unknown())),
+        xKey: z.string(),
+        yKey: z.string().optional(),
+        series: z.array(chartSeriesSchema).optional(),
+      })
+      .optional()
+      .describe('图表配置（整体对象写法）'),
+    title: z.string().optional().describe('图表标题（具名参数写法）'),
+    data: z
+      .array(z.record(z.string(), z.unknown()))
+      .optional()
+      .describe('数据行，每行一个对象，例如 [{week: "第一周", value: 12}]'),
+    xKey: z.string().optional().describe('横轴标签取数据行里的哪个字段'),
+    yKey: z.string().optional().describe('数值列的字段名（简写）'),
+    series: z.array(chartSeriesSchema).optional().describe('数值系列；只画第一个'),
+  })
+}
+
+type ChartProps = z.infer<ReturnType<typeof chartPropsSchema>>
+
+function ChartNode(props: ChartProps & { kind: 'bar' | 'line' }) {
+  const config = resolveChartConfig(props)
+  if (!config) return null
+  return <ChartView config={config} kind={props.kind} />
+}
+
+const BarChart = defineComponent({
+  name: 'BarChart',
+  description: '柱状图，用于比较一组数值。数值之间的对比用它，不要用折线图。',
+  props: chartPropsSchema(),
+  component: ({ props }) => <ChartNode {...(props as ChartProps)} kind="bar" />,
+})
+
+const LineChart = defineComponent({
+  name: 'LineChart',
+  description: '折线图，用于展示数值随时间的变化趋势。看变化用它，不要用柱状图。',
+  props: chartPropsSchema(),
+  component: ({ props }) => <ChartNode {...(props as ChartProps)} kind="line" />,
 })
 
 /**
@@ -277,7 +363,16 @@ const Stack = defineComponent({
   description: '竖向容器，把多个块从上到下排列。',
   props: z.object({
     children: z
-      .array(z.union([Metric.ref, Table.ref, Chart.ref, List.ref, ActionButton.ref, ChoiceGroup.ref]))
+      .array(z.union([
+        Title.ref,
+        Metric.ref,
+        Table.ref,
+        BarChart.ref,
+        LineChart.ref,
+        List.ref,
+        ActionButton.ref,
+        ChoiceGroup.ref,
+      ]))
       .describe('子块'),
     gap: z.enum(['sm', 'md']).optional().describe('块间距'),
   }),
@@ -289,18 +384,18 @@ const Stack = defineComponent({
 })
 
 export const genUiLibrary = createLibrary({
-  components: [Stack, Metric, Table, Chart, List, ActionButton, ChoiceGroup],
+  components: [Stack, Title, Metric, Table, BarChart, LineChart, List, ActionButton, ChoiceGroup],
   actions: [copyText, sendToChat, notify],
   root: 'Stack',
   componentGroups: [
     { name: '布局', components: ['Stack'] },
     {
       name: '展示',
-      components: ['Metric', 'Table', 'Chart', 'List'],
+      components: ['Title', 'Metric', 'Table', 'BarChart', 'LineChart', 'List'],
       notes: [
-        '- 数值的**对比**用 Chart(kind="bar")，**随时间的变化**用 Chart(kind="line")。',
-        '- Chart 的取值是 `labels` 与 `values` 两个数组，长度一一对应；不要写对象数组。',
-        '- 只有一个数值时用 Metric，不要画一张只有一根柱子的图。',
+        '- 数值之间的对比用 BarChart，随时间的变化用 LineChart。只有一个数值时用 Metric，不要画只有一根柱子的图。',
+        '- 数据形状：`data` 是**对象数组**，`xKey` 指横轴标签字段，`yKey` 指数值字段（也可写 `series: [{key: "y字段"}]`）。',
+        '- 注意 data 是**对象数组**；二维字符串数组是 Table 的形状，不是图表的。',
       ],
     },
     {
@@ -337,7 +432,7 @@ export const genUiSystemPrompt = genUiLibrary.prompt({
     'plist = Query("provider_list", {}, {providers: []})',
     'p1 = List(plist.providers.label, false)',
     'root = Stack([c1])',
-    'c1 = Chart(["一月", "二月", "三月"], [42, 58, 51], "bar", "各月提交")',
+    'c1 = BarChart({title: "各月提交", data: [{month: "一月", count: 42}, {month: "二月", count: 58}], xKey: "month", series: [{key: "count"}]})',
   ],
   examples: [
     'root = Stack([m1, t1, b1])',
@@ -345,7 +440,7 @@ export const genUiSystemPrompt = genUiLibrary.prompt({
     't1 = Table(["文件", "变更"], [["a.ts", "+12"], ["b.ts", "-3"]], "改动统计")',
     'b1 = ActionButton("复制改动摘要", @CopyText("3 个文件，+15 / -3"))',
     'root = Stack([c1])',
-    'c1 = Chart(["周一", "周二", "周三"], [12, 18, 9], "line", "近三天请求量")',
+    'c1 = LineChart({title: "近三天请求量", data: [{day: "周一", n: 12}, {day: "周二", n: 18}], xKey: "day", series: [{key: "n"}]})',
     'root = Stack([c1])',
     'c1 = ChoiceGroup("接下来做什么？", ["先修构建", "先写文档"])',
   ],
