@@ -456,6 +456,18 @@ export default function ChatView() {
                 setQuotes((q) => (q.some((x) => x.preview === preview) ? q : [...q, { label: `引用 ${q.length + 1}`, preview }]))
               }}
               onPin={handlePin}
+              // 生成式界面的按钮点下去 = 一条真实用户消息。走 onSend 是为了
+              // 复用同一条发送链路：流式守卫、看门狗、轮次落库、重连全部一致，
+              // 不必为「从界面发消息」再写一套。
+              onSendToChat={(message) => onSend(
+                message,
+                [],
+                // 与输入框同源：不带模型时后端会沿用会话旧模型（可能是历史遗留的
+                // 测试桩），用户会看到「按钮点了没反应」。这里显式带上当前选中的
+                // 渠道/模型，让界面发消息与手打消息走完全相同的路径。
+                safeGetItem(SELECTED_PROVIDER_KEY) || undefined,
+                safeGetItem(SELECTED_MODEL_KEY) || undefined,
+              )}
             />
           ) : <WelcomeScreen onStart={handleQuickStart} />}
 

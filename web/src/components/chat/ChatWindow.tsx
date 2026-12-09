@@ -33,6 +33,11 @@ export interface ChatWindowProps {
   onCite: (ref: ParsedRef) => void
   onPin: (payload: { type: 'code' | 'table' | 'summary'; title: string; content: string; sourceTool?: string }) => void
   onPlanRespond?: (payload: unknown) => void
+  /**
+   * 生成式界面里的动作（`SendToChat` / `@ToAssistant`）落成一条真实的用户消息。
+   * 返回 `false` 表示当前不能发送（未连接 / 正在生成），调用方负责提示。
+   */
+  onSendToChat?: (message: string) => boolean
 }
 
 /** 工具名 → 人类可读的一行（Solid Glass：说清做了什么，而不是工具名+参数）。 */
@@ -169,12 +174,13 @@ function CopyButton({ text, label = '复制' }: { text: string; label?: string }
   )
 }
 
-function TurnBlock({ turn, isLast, onAction, onCite, onPin }: {
+function TurnBlock({ turn, isLast, onAction, onCite, onPin, onSendToChat }: {
   turn: ChatTurn
   isLast: boolean
   onAction: ChatWindowProps['onAction']
   onCite: ChatWindowProps['onCite']
   onPin: ChatWindowProps['onPin']
+  onSendToChat?: ChatWindowProps['onSendToChat']
 }) {  const speaking = useTtsRuntime((s) => s.speaking)
   const steps = turn.events
     .filter((e): e is ToolCall => e.kind === 'tool')
@@ -246,7 +252,7 @@ function TurnBlock({ turn, isLast, onAction, onCite, onPin }: {
         <div className="group/answer flex w-full max-w-[92%] flex-col gap-2 border-t border-[var(--nd-rule)] pt-2">
           <p className="nd-eyebrow">Maxma</p>
           <div className="nd-prose text-body leading-relaxed">
-            <ChatGenUiBlock content={answerText} streaming={!turn.finalAnswer} />
+            <ChatGenUiBlock content={answerText} streaming={!turn.finalAnswer} onSendToChat={onSendToChat} />
           </div>
           {turn.stickerUrl && <Sticker src={turn.stickerUrl} className="mt-1" />}
           {turn.usage && <TurnUsageLine usage={turn.usage} />}
@@ -330,7 +336,7 @@ function scrollToBottom(el: HTMLDivElement) {
 }
 
 /** 对话窗口：轮次渲染 + 错误横幅 + 自动滚动/跳到最新。 */
-export function ChatWindow(props: ChatWindowProps) {  const { turns, currentTurn, isStreaming, connected, error, errorCategory, errorTraceId, onAction, onRetry, onDismissError, onCite, onPin } = props
+export function ChatWindow(props: ChatWindowProps) {  const { turns, currentTurn, isStreaming, connected, error, errorCategory, errorTraceId, onAction, onRetry, onDismissError, onCite, onPin, onSendToChat } = props
   const scrollRef = useRef<HTMLDivElement>(null)
   const [pinned, setPinned] = useState(true)
   const [tick, setTick] = useState(0)
@@ -368,7 +374,7 @@ export function ChatWindow(props: ChatWindowProps) {  const { turns, currentTurn
       <div ref={scrollRef} onScroll={onScroll} className="app-scroll px-4 py-4" role="log" aria-label="对话消息">
         <div className="mx-auto flex max-w-3xl flex-col gap-6">
           {merged.map((turn, i) => (
-            <TurnBlock key={turn.id} turn={turn} isLast={i === merged.length - 1} onAction={onAction} onCite={onCite} onPin={onPin} />
+            <TurnBlock key={turn.id} turn={turn} isLast={i === merged.length - 1} onAction={onAction} onCite={onCite} onPin={onPin} onSendToChat={onSendToChat} />
           ))}
           {isStreaming && !currentTurn?.finalAnswer && (
             <div className="flex items-center gap-2 text-muted-foreground" aria-label="正在生成">

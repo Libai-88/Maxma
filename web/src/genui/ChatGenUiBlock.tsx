@@ -29,6 +29,7 @@ import { StickerRichText } from '@/components/common/StickerRichText'
 import { genUiLibrary } from '@/genui/library'
 import { genUiToolProvider } from '@/genui/dataSources'
 import { handleGenUiAction, type GenUiActionEvent } from '@/genui/actionHandler'
+import { showError } from '@/lib/toast'
 
 /** 识别 ` ```openui ` / ` ```oui ` 围栏；`openui` 是主名，`oui` 是简写容错。 */
 const FENCE_RE = /```(?:openui|oui)[ \t]*\r?\n([\s\S]*?)(?:```|$)/g
@@ -65,6 +66,11 @@ export interface ChatGenUiBlockProps {
   content: string
   streaming?: boolean
   className?: string
+  /**
+   * 把界面里的动作（`SendToChat` / `@ToAssistant`）作为用户消息发回会话。
+   * 返回值即会话的接受结果：`false` 表示连接未就绪或正在生成，调用方据此提示。
+   */
+  onSendToChat?: (message: string) => boolean
 }
 
 /**
@@ -72,7 +78,7 @@ export interface ChatGenUiBlockProps {
  *
  * 没有围栏时只有一段文本，渲染结果与直接使用 `StickerRichText` 完全一致。
  */
-export function ChatGenUiBlock({ content, streaming = false, className }: ChatGenUiBlockProps) {
+export function ChatGenUiBlock({ content, streaming = false, className, onSendToChat }: ChatGenUiBlockProps) {
   const segments = useMemo(() => splitGenUiSegments(content), [content])
 
   // 没有任何 UI 段 → 走原路径，避免多包一层 DOM 改变排版。
@@ -97,10 +103,17 @@ export function ChatGenUiBlock({ content, streaming = false, className }: ChatGe
               toolProvider={genUiToolProvider}
               onAction={(event) => {
                 void handleGenUiAction(event as unknown as GenUiActionEvent, {
-                  // 聊天流里没有「回填输入框」的语义，把选择作为提示展示，
-                  // 由用户决定是否继续追问。真正接会话发送需要 chat store 的
-                  // send 句柄，那是下一步。
+                  // 聊天流里「发回会话」是唯一的真实出口：按钮点下去就是一条
+                  // 用户消息，会真实消耗模型与工具权限。所以失败必须让用户看见，
+                  // 不能静默吞掉（用户会以为点中了）。
                   sendToChat: (message) => {
+                    if (onSendToChat) {
+                      if (!onSendToChat(message)) {
+                        showError('消息没有发出：连接未就绪或正在生成中')
+                      }
+                      return
+                    }
+                    // 没有宿主句柄（理论上不该发生）时退化为复制，不静默丢弃。
                     void navigator.clipboard?.writeText?.(message).catch(() => {})
                   },
                 })
