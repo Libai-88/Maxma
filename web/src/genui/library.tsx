@@ -67,28 +67,30 @@ export const notify = defineAction({
 /**
  * 请求执行一次写入 —— 本库**唯一**的写入口。
  *
- * ## 为什么参数写死，而没有一个通用的 `Call(url, body)`
+ * ## 为什么参数只有一个字符串
  *
- * 泛化入口等于把「模型能改任意状态」做成 API：`RequestWrite` 只能描述
- * 「要改什么」和「改完怎么算成功」，真正的写入由 agent 走它自己的
- * PathPolicy / 命令守卫 / 审计快照 / 审批门执行。模型永远拿不到
- * 「直接发一个 HTTP 请求改服务端状态」的能力。
+ * 真机（2026-12-09）两轮都失败在参数形状上：模型把它写成
+ * `@RequestWrite(summary: "...", message: "...")`，而 OpenUI Lang 的动作槽
+ * **只认位置参数** —— 那些 `名字:` 会被当成额外实参塞进来（运行时报
+ * `excess-args: takes 3 arg(s), got 6`，`summary` 收到字面量 "summary"，
+ * `danger` 收到 ":"）。组件调用支持 `名字=值`，动作槽不支持；这是语言侧的
+ * 不对称，不是模型写错，靠提示词纠正只是在赌它记住。
  *
- * ## 为什么不用 ActionButton 直接写 @SendToChat
+ * 所以把参数压到**一个**位置字符串：确认框里显示的就是发出的那句话，
+ * 确认内容与执行内容天然一致。少一个参数就少一类错位。
  *
- * 那等于把写入伪装成普通对话：用户不知道点下去会改文件。`RequestWrite`
- * 在前端必然弹一次确认框（不可关闭，任何权限模式都弹），确认文案就是
- * `summary`。`summary` 太短会被拒（防「执行操作」这种只能盲点的确认）。
+ * ## 为什么没有通用的 `Call(url, body)`
+ *
+ * 泛化入口等于把「模型能改任意状态」做成 API。真正的写入由 agent 走它
+ * 自己的 PathPolicy / 命令守卫 / 审计快照 / 审批门执行。
  */
 export const requestWrite = defineAction({
   name: 'RequestWrite',
-  description: '请求执行一次写入（改文件、跑命令、删东西）。用户确认后，这段指令会作为用户消息发给助手执行。',
+  description: '请求执行一次写入（改文件、跑命令、删东西）。用户确认后，这句指令会作为用户消息发给助手执行。',
   params: z.object({
-    summary: z
+    instruction: z
       .string()
-      .describe('给用户看的确认文案：具体改哪个文件或执行什么命令、改成什么。必须具体，不能写「执行操作」'),
-    message: z.string().describe('发给助手的完整指令，含验收标准'),
-    danger: z.boolean().optional().describe('删除或不可逆操作时置 true，确认框标红'),
+      .describe('要做什么：具体到文件与值，例如「把 build/out.txt 的内容改成 done」。它同时是确认文案与执行指令'),
   }),
 })
 
@@ -253,14 +255,42 @@ function ChoiceGroupView({ prompt, options }: { prompt: string; options: string[
  * 该处理的事件交给 `onAction`。空动作时它发一条 `continue_conversation`，
  * 即「点了就当用户说了这句话」，这是官方定义的降级语义。
  */
-const ActionButton = defineComponent({
-  name: 'ActionButton',
-  description: '一个可点击的按钮，点击后执行指定动作。',
-  props: z.object({
+/**
+ * 按钮 props schema **工厂**。
+ *
+ * 与图表同一个教训（真机 2026-12-09）：两个组件共用同一个 z.object 实例时，
+ * 运行时的 catalog 按对象身份建映射，后注册的把先注册的顶掉 —— 报错里
+ * available 列表少一个，而源码看起来完全正常。所以每次 defineComponent 都
+ * 调一次工厂，拿一个全新对象。
+ */
+function actionButtonProps() {
+  return z.object({
     label: z.string().describe('按钮文字'),
     action: action().optional().describe('点击后执行的动作'),
     variant: z.enum(['primary', 'outline']).optional().describe('视觉样式'),
-  }),
+  })
+}
+
+const ActionButton = defineComponent({
+  name: 'ActionButton',
+  description: '一个可点击的按钮，点击后执行指定动作。',
+  props: actionButtonProps(),
+  component: ({ props }) => (
+    <ActionButtonView label={props.label} actionPlan={props.action} variant={props.variant} />
+  ),
+})
+
+/**
+ * `Button` 是 `ActionButton` 的同义名。
+ *
+ * 真机踩到（2026-12-09）：让模型做写入按钮时它写了 `Button("...", @RequestWrite(...))`
+ * —— 大多数 UI 语言里按钮就叫 Button。缺这个名字不是模型写错，是我们让人
+ * 猜。两个名字都收，指向同一个渲染体。
+ */
+const ButtonNode = defineComponent({
+  name: 'Button',
+  description: '按钮，与 ActionButton 等价。点击后执行指定动作。',
+  props: actionButtonProps(),
   component: ({ props }) => (
     <ActionButtonView label={props.label} actionPlan={props.action} variant={props.variant} />
   ),
@@ -399,6 +429,7 @@ const Stack = defineComponent({
         LineChart.ref,
         List.ref,
         ActionButton.ref,
+        ButtonNode.ref,
         ChoiceGroup.ref,
       ]))
       .describe('子块'),
@@ -412,7 +443,7 @@ const Stack = defineComponent({
 })
 
 export const genUiLibrary = createLibrary({
-  components: [Stack, Title, Metric, Table, BarChart, LineChart, List, ActionButton, ChoiceGroup],
+  components: [Stack, Title, Metric, Table, BarChart, LineChart, List, ActionButton, ButtonNode, ChoiceGroup],
   actions: [copyText, sendToChat, notify, requestWrite],
   root: 'Stack',
   componentGroups: [
@@ -428,11 +459,12 @@ export const genUiLibrary = createLibrary({
     },
     {
       name: '交互',
-      components: ['ActionButton', 'ChoiceGroup'],
+      components: ['ActionButton', 'Button', 'ChoiceGroup'],
       notes: [
-        '- 按钮的 action 只能写本库已声明的动作：@CopyText / @SendToChat / @Notify / @RequestWrite，以及内置的 @ToAssistant / @OpenUrl。',
+        '- 按钮用 ActionButton 或 Button（两者等价），action 只能写本库已声明的动作：@CopyText / @SendToChat / @Notify / @RequestWrite，以及内置的 @ToAssistant / @OpenUrl。',
+        '- **动作参数只能写位置参数**：@RequestWrite("把 a.ts 的 1 改成 2")。写成 @RequestWrite(instruction: "...") 会被解析成多个实参而失败（只有组件参数支持 `名字=值`）。',
         '- **要改文件、跑命令、删东西时必须用 @RequestWrite，不要用 @SendToChat。** 前者会让用户先看到确认框，后者等于把写入伪装成聊天。',
-        '- @RequestWrite 的 summary 要写清「改哪个文件/执行什么命令、改成什么」，它原样进确认框；写「执行操作」这种会被拒。',
+        '- @RequestWrite 的那句话要写清「改哪个文件/执行什么命令、改成什么」，它原样进确认框，也原样作为指令发出。',
         '- 需要用户挑一个时用 ChoiceGroup，不要用一段文字问「你要哪个」。',
         '- ChoiceGroup 的 options 是纯字符串数组，不要写成对象或键值对。',
       ],
@@ -470,7 +502,7 @@ export const genUiSystemPrompt = genUiLibrary.prompt({
     't1 = Table(["文件", "变更"], [["a.ts", "+12"], ["b.ts", "-3"]], "改动统计")',
     'b1 = ActionButton("复制改动摘要", @CopyText("3 个文件，+15 / -3"))',
     'root = Stack([b1])',
-    'b1 = ActionButton("清理临时文件", @RequestWrite("删除 build 目录下 3 个 .tmp 文件", "把 build 目录里所有 .tmp 结尾的文件删掉，删完列出目录剩余文件确认", true))',
+    'b1 = ActionButton("清理临时文件", @RequestWrite("把 build 目录里所有 .tmp 结尾的文件删掉，删完列出目录剩余文件确认"))',
     'root = Stack([c1])',
     'c1 = LineChart({title: "近三天请求量", data: [{day: "周一", n: 12}, {day: "周二", n: 18}], xKey: "day", series: [{key: "n"}]})',
     'root = Stack([c1])',

@@ -28,7 +28,7 @@ import { handleGenUiAction, type GenUiActionDeps } from '../src/genui/actionHand
 function makeDeps(confirmResult: boolean | null, sendOk = true) {
   const calls = {
     sent: [] as string[],
-    confirmed: [] as Array<{ summary: string; danger: boolean }>,
+    confirmed: [] as Array<{ summary: string }>,
   }
   const deps: GenUiActionDeps = {
     sendToChat: (message: string) => {
@@ -46,18 +46,20 @@ function makeDeps(confirmResult: boolean | null, sendOk = true) {
   return { deps, calls }
 }
 
-const writeEvent = (summary: string, message = '把 a.ts 里的 1 改成 2，改完读回确认', danger = false) => ({
+const writeEvent = (instruction: string) => ({
   type: 'RequestWrite',
-  params: { summary, message, danger },
+  params: { instruction },
 })
 
 describe('RequestWrite 确认门', () => {
-  test('确认后把指令作为用户消息发出', async () => {
+  test('确认后把同一句话作为用户消息发出', async () => {
     const { deps, calls } = makeDeps(true)
-    const handled = await handleGenUiAction(writeEvent('把 a.ts 里的 1 改成 2'), deps)
+    const instruction = '把 .tmp-x/a.ts 里的 1 改成 2'
+    const handled = await handleGenUiAction(writeEvent(instruction), deps)
     expect(handled).toBe(true)
-    expect(calls.confirmed).toEqual([{ summary: '把 a.ts 里的 1 改成 2', danger: false }])
-    expect(calls.sent).toEqual(['把 a.ts 里的 1 改成 2，改完读回确认'])
+    // 确认的就是发出去的：不存在「确认 A、执行 B」
+    expect(calls.confirmed).toEqual([{ summary: instruction }])
+    expect(calls.sent).toEqual([instruction])
   })
 
   test('用户取消 → 一条消息都不发', async () => {
@@ -75,7 +77,7 @@ describe('RequestWrite 确认门', () => {
     expect(calls.sent).toHaveLength(0)
   })
 
-  test('summary 过短 → 拒绝，避免只能盲点的确认框', async () => {
+  test('指令过短 → 拒绝，避免只能盲点的确认框', async () => {
     const { deps, calls } = makeDeps(true)
     const handled = await handleGenUiAction(writeEvent('执行操作'), deps)
     expect(handled).toBe(true)
@@ -83,17 +85,23 @@ describe('RequestWrite 确认门', () => {
     expect(calls.sent).toHaveLength(0)
   })
 
-  test('缺 message → 拒绝', async () => {
+  test('位置参数写错（实参是参数字面量）→ 拒绝', async () => {
+    // 真机 2026-12-09：模型写成 `@RequestWrite(instruction: "...")`，解析器把
+    // 第一个实参填成参数字面量 "instruction" 本身。这类值必须挡掉 —— 否则
+    // 确认框里只有一个词，用户只能盲点。注意它与下一条不同：不是「没传」，
+    // 而是「传错了」。
     const { deps, calls } = makeDeps(true)
-    const handled = await handleGenUiAction({ type: 'RequestWrite', params: { summary: '把 a.ts 改成 2' } }, deps)
+    const handled = await handleGenUiAction({ type: 'RequestWrite', params: { instruction: 'instruction' } }, deps)
     expect(handled).toBe(true)
+    expect(calls.confirmed).toHaveLength(0)
     expect(calls.sent).toHaveLength(0)
   })
 
-  test('danger 透传给确认门（用于标红不可逆操作）', async () => {
+  test('完全没给 instruction → 拒绝', async () => {
     const { deps, calls } = makeDeps(true)
-    await handleGenUiAction(writeEvent('删除 build 下的 3 个临时文件', '删掉 build 下所有 .tmp 文件', true), deps)
-    expect(calls.confirmed[0]!.danger).toBe(true)
+    const handled = await handleGenUiAction({ type: 'RequestWrite', params: {} }, deps)
+    expect(handled).toBe(true)
+    expect(calls.sent).toHaveLength(0)
   })
 })
 

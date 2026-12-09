@@ -9,7 +9,7 @@
  *   - `CopyText`   → 走 `safeCopyText`（兜住 WebView2 的权限拒绝）
  *   - `Notify`     → 走 `showToast`
  *   - `SendToChat` → 交给调用方决定怎么发（spike 里是回填输入框）
- *   - `RequestWrite` → **先过本地确认框，再由调用方决定怎么发**；写入本身
+ *   - `RequestWrite` → **先过本地确认框，再把那句指令发给调用方**；写入本身
  *     仍由 agent 的审批门 / PathPolicy / 命令守卫 / 审计执行，本层不直接写
  *   - `continue_conversation`（`@ToAssistant` 的事件名）→ 同上
  *   - `open_url`（`@OpenUrl`）→ **不自动打开**，只提示。任意 URL 跳转由
@@ -40,8 +40,11 @@ export interface GenUiActionDeps {
    * 一律不能执行写入，而不是跳过确认直接发。漏传的安全默认值必须是拒绝，
    * 否则新增一个宿主就悄悄开了一条无确认的写通道。
    */
-  confirmWrite?: (options: { summary: string; danger: boolean }) => Promise<boolean>
+  confirmWrite?: (options: { summary: string }) => Promise<boolean>
 }
+
+/** 只有参数名本身的值 —— 位置参数写错时收到的垃圾实参。 */
+const PARAM_NAME_LIKE = /^(instruction|summary|message|text|danger|args?|params?)$/i
 
 function str(value: unknown, fallback = ''): string {
   return typeof value === 'string' ? value : fallback
@@ -79,17 +82,13 @@ export async function handleGenUiAction(
     }
 
     case 'RequestWrite': {
-      const summary = str(params.summary).trim()
-      const message = str(params.message).trim()
-      // summary 是用户唯一能读到的东西。太短（如「执行操作」）等于只能盲点
-      // 确认，确认框就退化成形式——直接拒绝，让模型补具体文案。
-      if (summary.length < 6) {
+      const instruction = str(params.instruction).trim()
+      // 位置参数写错时（`@RequestWrite(instruction: "...")`），第一个实参收到
+      // 的是参数字面量本身。这类值必须挡掉 —— 否则确认框里只剩一个词，
+      // 用户只能盲点，确认门就退化成形式。
+      if (instruction.length < 8 || PARAM_NAME_LIKE.test(instruction)) {
         showError('写入请求缺少具体说明，已拒绝执行')
-        log.warn('[genui] RequestWrite summary 过短，拒绝:', summary)
-        return true
-      }
-      if (!message) {
-        showError('写入请求缺少指令内容，已拒绝执行')
+        log.warn('[genui] RequestWrite 指令无效，拒绝:', instruction)
         return true
       }
       if (!deps.confirmWrite) {
@@ -97,12 +96,13 @@ export async function handleGenUiAction(
         log.warn('[genui] RequestWrite 被拒：宿主未提供 confirmWrite')
         return true
       }
-      const ok = await deps.confirmWrite({ summary, danger: params.danger === true })
+      const ok = await deps.confirmWrite({ summary: instruction })
       if (!ok) {
-        log.info('[genui] 用户取消写入:', summary)
+        log.info('[genui] 用户取消写入:', instruction)
         return true
       }
-      deps.sendToChat(message)
+      // 确认的那句话就是发出的那句话：不存在「确认 A、执行 B」。
+      deps.sendToChat(instruction)
       return true
     }
 

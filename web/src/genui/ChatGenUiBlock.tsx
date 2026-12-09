@@ -124,9 +124,8 @@ export function ChatGenUiBlock({ content, streaming = false, className, onSendTo
                     confirmAction({
                       title: '确认执行写入',
                       message: options.summary,
-                      confirmText: options.danger ? '仍要执行' : '执行',
+                      confirmText: '执行',
                       cancelText: '取消',
-                      danger: options.danger,
                     }),
                 })
               }}

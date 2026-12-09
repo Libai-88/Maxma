@@ -28,6 +28,7 @@
 | CORS | `bun-backend/src/cors-config.ts` 精确 origin 集合 | 非白名单 origin 不放行 | 同上 |
 | 工作区面板授权 | `bun-backend/src/routes/workspace.ts` + `services/workspace-fs.ts` + `services/workspace-store.ts`：根目录由用户在桌面壳显式选择，存 `<data>/api/data/workspaces.json`；路径先规范化再逐段 `lstat`，拒绝绝对路径/盘符/UNC/NUL/ADS/`..`/符号链接逃逸；读取/写入/执行前跑 MaxmaBlocker | 400/403 结构化错误；文本 2 MiB、图片/PDF 50 MiB；目录最多 2000 项；非回环 403 | `bun-backend/tests/workspace-p0.test.ts` |
 | 工作区写入与命令执行 | `PUT /api/workspace/file` 带 `base_hash` 乐观并发，临时文件 `wx` + `rename`；`POST /api/workspace/run` 无 TTY、cwd 锁工作区根、默认 60s/上限 120s、超时杀进程树、输出 1 MiB 截断；两者都只允许回环 + Token，并在读取/执行前跑 MaxmaBlocker | 冲突 `409 FILE_CONFLICT`；路径/大小/二进制错误结构化拒绝；命令超时返回 `timedOut` 而不是假装成功 | `bun-backend/tests/workspace-p0.test.ts` |
+| 生成式 UI 写入 | `web/src/genui/library.tsx` `@RequestWrite` + `web/src/genui/actionHandler.ts`：**唯一写入口**，参数只有一个位置字符串（`instruction`），它同时是确认文案与执行指令，因此不存在「确认 A、执行 B」。前端先弹 `confirmAction`（**不可关闭**，任何权限模式都弹），确认后把这句话作为用户消息发给 agent；真正的写入由 agent 的审批门 / PathPolicy / 命令守卫 / 审计执行，本层不直连任何写 API。`confirmWrite` 在 `GenUiActionDeps` 上是可选字段，**缺失即拒绝**（fail-closed），避免新增渲染宿主悄悄开一条无确认的写通道。指令短于 8 字符、或整串等于参数名（`instruction`/`summary`/`message`…，位置参数写错时的垃圾实参）一律拒绝 | 无确认门 / 指令无效 → 拒绝执行且不发送；用户取消 → 一条消息都不发；确认后仍受四层既有安全层约束 | `web/tests/genuiAction.test.ts` |
 | Git 写操作 | `bun-backend/src/services/git-service.ts` + `routes/git.ts`：全部 async `spawn`（12s / commit 20s，输出上限 8 MiB），path 加 `:(literal)`；`commit` 必须 `confirm:true`，不 push | 未确认 commit 400；非法 path/超时/非 Git 仓库返回结构化错误；不自动 stage/push | `bun-backend/tests/workspace-p0.test.ts` |
 | 浏览器 Agent 控制 | `desktop/electron/browser-agent-server.cjs`：只监听 `127.0.0.1`，每次启动随机 32-byte hex secret，配置 `0600`；`POST /execute` 校验 `x-maxma-browser-secret`；端点与控制器双层动作白名单 open/snapshot/extract/screenshot/scroll/back/forward/act/console/tabs/close_tab/downloads；`request_id` 60s 去重（最多 200 条） | 未知动作 400；无 secret/错 secret 拒绝；未打开 tab 时创建隐藏 view，不擅自显示原生层；同 id 重放不再触发第二次点击；`tabs/close_tab/downloads` 只读或页签管理，不能改网络策略 | `bun-backend/tests/browser-agent.test.ts`、`browser-cdp.test.ts`、`browser-tools.test.ts` |
 | 浏览器网络 allowlist | `desktop/electron/browser-net-policy.cjs` + `browser-view.cjs` 的 `browserSession.webRequest.onBeforeRequest`：默认 `mode:"all"`，用户显式切 `allowlist` 后只放行列表域名及其子域；IPv4/IPv6 仅精确匹配；输入归一支持 URL/端口/`*.example.com`/逗号换行，最多 200 个域名；策略存 `<data>/api/data/browser-policy.json`（临时文件 + rename）；只能由 UI/主进程设置，Agent 工具无修改入口 | 不在 allowlist 的 HTTP(S) 主请求和子资源被 `cancel` 并记入最近 20 条拦截；顶层 open/navigate 前置拒绝；坏策略文件回退 `all` | `bun-backend/tests/browser-policy.test.ts`、`scripts/verify-ui-workbench.mjs` |
@@ -46,6 +47,8 @@
    只能收紧，任何模式都不得绕过 MaxmaBlocker、PathPolicy、命令守卫、MCP 命令白名单、Provider URL 校验。
    判据只看官方 `Tool.annotations`（`readOnlyHint` / `destructiveHint`）与工具名族，不猜语义。
    `read_only` 的写入/执行是 deny，不是 ask；`auto` 不装审批门，但仍装 PathPolicy / 命令守卫 / 审计。
+   **生成式 UI 的写入额外多一道本地确认**：界面上的文案由模型生成，不可信，所以
+   `@RequestWrite` 每次都弹确认框且不可关闭；确认后仍走同一条消息链路，不新增直连写 API 的入口。
 4. 取消与断线必须经 kernel `cancel`；只取消前端会让 Agent 继续跑并烧模型额度。
 5. Electron 壳不引入特权：`contextIsolation` + `sandbox` + `nodeIntegration:false`，
    preload 只暴露原生选择/定位、HTML-only 外部打开和浏览器控制这些窄接口；IPC 校验
