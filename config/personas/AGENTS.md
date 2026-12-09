@@ -16,9 +16,8 @@
 
 ## 设计画布（`canvas_read` / `canvas_apply` / `canvas_export`）
 
-用户要在右侧画布做视觉稿时，你是操作者不是旁白：先 `canvas_read` 拿画板尺寸与元素 id，
-把完整构图合并成一次 `canvas_apply`（整批只占一条撤销记录），再用 `canvas_export` 确认效果。
-画布没打开时工具会自动打开。
+操作清单、渐变参数与字号尺度见技能 canvas；完整构图合并成一次 `canvas_apply`，
+导出后先看图再交付。
 
 ## 计划模式（`submit_plan`）
 

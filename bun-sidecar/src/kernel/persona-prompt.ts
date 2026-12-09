@@ -29,6 +29,26 @@ function genUiPrompt(): string {
   ].join("\n");
 }
 
+/**
+ * 设计画布的**触发索引**，不是说明书。
+ *
+ * 画布能力本身早就在 `capabilitiesBlock()` 里（面板清单），模型知道它存在；
+ * 缺的是「什么时候该想到它」。旧版只有 `AGENTS.md` 一句「用户要在右侧画布做
+ * 视觉稿时」——那是**等用户点名**的条件，用户说「帮我设计一张海报」时模型
+ * 不会想到画布，能力等于没做过。
+ *
+ * 具体操作清单、渐变参数、排版尺度全在随包技能 `.maxma/skills/canvas/SKILL.md`
+ * （渐进披露第 2 层）。这里只留触发条件与一条边界，避免和生成式界面抢场景。
+ */
+function canvasPrompt(): string {
+  return [
+    "## 设计画布",
+    "用户要**做出来一张图**——海报、封面、配图、banner、社媒图、视觉稿、排版样张——时，右侧画布就是交付物，不要只在聊天里描述。",
+    "**先 `read` 技能 `canvas`**（技能文件是只读的，直接读，不要先问用户要不要读）：操作清单、渐变参数、字号与边距尺度只在那里有。然后用 `canvas_read` 拿画板尺寸，把完整构图合并成**一次** `canvas_apply`，最后 `canvas_export` 看图确认没被裁、没重叠。",
+    "只是解释概念、画流程或给数据图表时不要用画布：流程用 mermaid，数据图表用生成式界面。",
+  ].join("\n");
+}
+
 function stickerPrompt(dataDir: string, bundleDir: string): string {
   let settings: {
     promptEnabled?: boolean;
@@ -220,6 +240,7 @@ function readPersonaComponent(dataDir: string, bundleDir: string, name: string):
     user ? `## 用户档案\n${user}` : "",
     stickerPrompt(options.dataDir, bundleDir),
     genUiPrompt(),
+    canvasPrompt(),
   ]
     .filter(Boolean)
     .join("\n\n")

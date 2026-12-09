@@ -113,6 +113,10 @@ providers.yaml.legacy-*.bak
 # Macros user data
 macros/*/
 
+# 设计画布 canvas_export 的默认落盘目录（不传 imagePath 时写到工作区根）
+# 锚定根目录：写成 canvas-exports/ 会匹配任意深度同名目录。
+/canvas-exports/
+
 # User uploads / browser screenshots / logs / vector cache (runtime)
 uploads/
 logs/

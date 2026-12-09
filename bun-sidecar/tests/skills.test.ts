@@ -53,5 +53,7 @@ describe("kernel: Maxma skills", () => {
     expect(names).toContain("release-notes");
     expect(names).toContain("meeting-notes");
     expect(names).toContain("writing-polish");
+    expect(names).toContain("genui");
+    expect(names).toContain("canvas");
   });
 });

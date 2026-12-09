@@ -195,7 +195,8 @@ $BundledSkillNames = @(
     "release-notes",
     "meeting-notes",
     "writing-polish",
-    "genui"
+    "genui",
+    "canvas"
 )
 $StickersDir = Join-Path $RuntimeDir "config\stickers"
 # 每次构建前重生成内置 pack 的 index.db/manifest.json，避免把上一轮的旧索引带进包。
