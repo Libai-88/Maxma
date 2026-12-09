@@ -24,8 +24,11 @@ const POLL_INTERVAL_MS = 50
 export interface CanvasAgentController {
   getProject: () => DesignProject | null
   getSelectedId: () => string | null
+  /** 多选时的完整选区；单选/空选时长度 0 或 1。 */
+  getSelectedIds: () => string[]
   commitProject: (recipe: (current: DesignProject) => DesignProject | null) => DesignProject | null
   select: (id: string | null) => void
+  selectMany: (ids: readonly string[]) => void
   exportPng: () => Promise<string>
 }
 
@@ -132,7 +135,8 @@ async function executeApply(
   }
 
   const selectedBefore = controller.getSelectedId()
-  const result = applyDesignOperations(project, operations, selectedBefore)
+  const selectedIdsBefore = controller.getSelectedIds()
+  const result = applyDesignOperations(project, operations, selectedBefore, selectedIdsBefore)
   // 用 commitProject 的返回值作为回执，不要回读 controller.getProject()：
   // 那条路径读的是 React state，commit 后要到下一次渲染才更新，同步回读会拿到
   // 写入前的旧项目（表现为 addedIds 有值但 summary.elements 为空）。
@@ -142,11 +146,12 @@ async function executeApply(
     if (!committed) throw new Error('画布写入没有产生新项目')
     nextProject = committed
   }
-  controller.select(result.selectedId)
+  if (result.selectedIds.length > 1) controller.selectMany(result.selectedIds)
+  else controller.select(result.selectedId)
   return {
     ...result,
     project: nextProject,
-    summary: summarizeDesignProject(nextProject, result.selectedId),
+    summary: summarizeDesignProject(nextProject, result.selectedId, result.selectedIds),
   }
 }
 

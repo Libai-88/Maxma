@@ -137,7 +137,9 @@ export function canvasApplyTool(context: CanvasToolContext): MaxmaToolDescriptor
       "add_image(imagePath,x,y,width,height,name,fit=cover|contain,radius,rotation,opacity,shadow) 从本地绝对路径加图；" +
       "gradient={type:\"linear\",angle:180,from:\"#RRGGBB\",to:\"#RRGGBB\"} 线性渐变（angle 0=从下往上，180=从上往下；存在时覆盖 fill），artboard 也接受 gradient 作背景；" +
       "shadow={color:\"#000000\",blur:24,offsetX:0,offsetY:12,opacity:0.18} 单层投影（形状与图片都支持，全零视为无投影）；" +
-      "update(id,patch) 改属性；remove(id)；duplicate(id)；reorder(id,direction=up|down) 调层级；select(id|null)；clear()。" +
+      "update(id,patch) 改属性；remove(id)；duplicate(id)；reorder(id,direction=up|down) 调层级；select(id|null 或 ids:[...]) 设选区；" +
+      "group(ids?) 把至少 2 个元素成组（缺省用当前选区）；ungroup(ids?) 解散这些元素所属的组；clear()。" +
+      "成组后同一 groupId 的元素在界面上整组选中、整组拖动；read 返回的元素带 groupId，改图时不要给同组元素各写一套坐标而破坏相对位置。" +
       "坐标以画板左上角为 0,0。做完整构图时把全部 add_* 放进同一次调用，不要一次一个元素。",
     parameters: {
       type: "object",

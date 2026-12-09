@@ -1,12 +1,25 @@
 /**
  * 单个设计画布的 React 状态所有者：加载、撤销栈、按会话投影与防抖落盘。
  * 图片资源由 CanvasPane 通过 designCanvasStorage 单独管理。
+ *
+ * 选择态唯一真源是 `selectedIds: string[]`；`selectedId` 只是「恰好选中一个」
+ * 的派生值，多选时是 `null`。收窄成这个语义是刻意的：多选时检查器必须显示
+ * 聚合面板，而不是静默只改最后一个元素。
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import type { ArtboardPreset, CanvasGradient, DesignAsset, DesignElement, DesignProject } from '@/types/designCanvas'
-import { createDefaultProject, createImageElement, createShapeElement, createTextElement, normalizeDesignProject, reorderElements } from './canvasModel'
-import { presetProjectArtboard } from './canvasModel'
+import {
+  createDefaultProject,
+  createImageElement,
+  createShapeElement,
+  createTextElement,
+  normalizeDesignProject,
+  presetProjectArtboard,
+  pruneGroups,
+  reorderElements,
+} from './canvasModel'
+import { alignPatch, expandSelection, stripGroup, toggleSelection, type AlignTarget } from './canvasSelection'
 import { loadDesignProject, saveDesignProject } from './designCanvasStorage'
 
 const MAX_HISTORY = 30
@@ -22,10 +35,15 @@ interface HistoryState {
 export interface DesignCanvasController {
   project: DesignProject | null
   loading: boolean
+  /** 唯一真源：可能为空、一个或多个。 */
+  selectedIds: string[]
+  /** 派生值：恰好选中一个时是它，否则 `null`。 */
   selectedId: string | null
   canUndo: boolean
   canRedo: boolean
   select: (id: string | null) => void
+  selectMany: (ids: readonly string[]) => void
+  toggleSelected: (id: string) => void
   setProjectName: (name: string, options?: { history?: boolean }) => void
   applyPreset: (preset: ArtboardPreset) => void
   setArtboardSize: (width: number, height: number) => void
@@ -36,10 +54,19 @@ export interface DesignCanvasController {
   addImage: (asset: DesignAsset) => DesignElement | null
   addCardText: (text: string, title: string) => DesignElement | null
   updateElement: (id: string, patch: DesignElementPatch, options?: { history?: boolean }) => void
+  updateMany: (patches: readonly { id: string; patch: DesignElementPatch }[], options?: { history?: boolean }) => void
   replaceElementImage: (id: string, asset: DesignAsset) => void
   removeElement: (id: string) => void
+  removeSelected: () => void
   duplicateElement: (id: string) => void
+  duplicateSelection: () => void
   reorder: (id: string, direction: 'up' | 'down') => void
+  /** 成组：选区内至少两个元素。 */
+  groupSelection: () => void
+  /** 解组：对选区里的每个组标签逐一剥掉。 */
+  ungroupSelection: () => void
+  /** 对齐画板（多选时逐个元素各算一次）。 */
+  alignSelection: (target: AlignTarget) => void
   /** Agent 批量操作入口：一次 recipe 只压一条撤销记录。 */
   commitProject: (
     recipe: (current: DesignProject) => DesignProject | null,
@@ -55,15 +82,15 @@ export function useDesignCanvas(sessionId: string | undefined): DesignCanvasCont
   const key = sessionId ?? 'global'
   const [project, setProject] = useState<DesignProject | null>(null)
   const [loading, setLoading] = useState(true)
-  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [selectedIds, setSelectedIds] = useState<string[]>([])
   const [history, setHistory] = useState<HistoryState>({ undo: [], redo: [] })
   const projectRef = useRef<DesignProject | null>(null)
   const keyRef = useRef<string>('')
-  const selectedRef = useRef<string | null>(null)
+  const selectedRef = useRef<string[]>([])
 
   useEffect(() => {
-    selectedRef.current = selectedId
-  }, [selectedId])
+    selectedRef.current = selectedIds
+  }, [selectedIds])
 
   const publish = useCallback((next: DesignProject) => {
     projectRef.current = next
@@ -81,7 +108,7 @@ export function useDesignCanvas(sessionId: string | undefined): DesignCanvasCont
 
     let cancelled = false
     setLoading(true)
-    setSelectedId(null)
+    setSelectedIds([])
     setHistory({ undo: [], redo: [] })
 
     const cached = projectCache.get(key)
@@ -153,7 +180,23 @@ export function useDesignCanvas(sessionId: string | undefined): DesignCanvasCont
   ) => mutate(recipe, options?.history !== false), [mutate])
 
   const select = useCallback((id: string | null) => {
-    setSelectedId(id)
+    setSelectedIds(id ? [id] : [])
+  }, [])
+
+  /** 选一组 id：自动展开到完整组、去重、按文档顺序排列。 */
+  const selectMany = useCallback((ids: readonly string[]) => {
+    const current = projectRef.current
+    if (!current || ids.length === 0) {
+      setSelectedIds([])
+      return
+    }
+    setSelectedIds(expandSelection(current.elements, ids))
+  }, [])
+
+  const toggleSelected = useCallback((id: string) => {
+    const current = projectRef.current
+    if (!current) return
+    setSelectedIds((previous) => toggleSelection(current.elements, previous, id))
   }, [])
 
   const setProjectName = useCallback((name: string, options?: { history?: boolean }) => {
@@ -199,7 +242,7 @@ export function useDesignCanvas(sessionId: string | undefined): DesignCanvasCont
     element.x = Math.round(Math.min(Math.max(0, element.x), Math.max(0, current.artboard.width - element.width)))
     element.y = Math.round(Math.min(Math.max(0, element.y), Math.max(0, current.artboard.height - element.height)))
     const next = mutate((state) => ({ ...state, elements: [...state.elements, element] }), true)
-    if (next) setSelectedId(element.id)
+    if (next) setSelectedIds([element.id])
     return next ? element : null
   }, [mutate])
 
@@ -208,7 +251,7 @@ export function useDesignCanvas(sessionId: string | undefined): DesignCanvasCont
     if (!current) return null
     const element = { ...createShapeElement(type, x, y, width, height, current.elements) }
     const next = mutate((state) => ({ ...state, elements: [...state.elements, element] }), true)
-    if (next) setSelectedId(element.id)
+    if (next) setSelectedIds([element.id])
     return next ? element : null
   }, [mutate])
 
@@ -217,7 +260,7 @@ export function useDesignCanvas(sessionId: string | undefined): DesignCanvasCont
     if (!current) return null
     const element = createImageElement(asset, current.artboard, current.elements)
     const next = mutate((state) => ({ ...state, elements: [...state.elements, element] }), true)
-    if (next) setSelectedId(element.id)
+    if (next) setSelectedIds([element.id])
     return next ? element : null
   }, [mutate])
 
@@ -240,7 +283,7 @@ export function useDesignCanvas(sessionId: string | undefined): DesignCanvasCont
       text: text.slice(0, 20_000),
     }
     const next = mutate((state) => ({ ...state, elements: [...state.elements, element] }), true)
-    if (next) setSelectedId(element.id)
+    if (next) setSelectedIds([element.id])
     return next ? element : null
   }, [mutate])
 
@@ -250,6 +293,22 @@ export function useDesignCanvas(sessionId: string | undefined): DesignCanvasCont
       elements: current.elements.map((element) => (
         element.id === id ? ({ ...element, ...patch } as DesignElement) : element
       )),
+    }), options?.history !== false)
+  }, [mutate])
+
+  /** 一次写多个元素：拖一组、多选统一改属性都走这里，只产生一条撤销记录。 */
+  const updateMany = useCallback((
+    patches: readonly { id: string; patch: DesignElementPatch }[],
+    options?: { history?: boolean },
+  ) => {
+    if (patches.length === 0) return
+    const byId = new Map(patches.map((item) => [item.id, item.patch]))
+    mutate((current) => ({
+      ...current,
+      elements: current.elements.map((element) => {
+        const patch = byId.get(element.id)
+        return patch ? ({ ...element, ...patch } as DesignElement) : element
+      }),
     }), options?.history !== false)
   }, [mutate])
 
@@ -265,8 +324,21 @@ export function useDesignCanvas(sessionId: string | undefined): DesignCanvasCont
   }, [mutate])
 
   const removeElement = useCallback((id: string) => {
-    mutate((current) => ({ ...current, elements: current.elements.filter((element) => element.id !== id) }), true)
-    setSelectedId((current) => (current === id ? null : current))
+    mutate((current) => ({
+      ...current,
+      elements: pruneGroups(current.elements.filter((element) => element.id !== id)),
+    }), true)
+    setSelectedIds((current) => current.filter((item) => item !== id))
+  }, [mutate])
+
+  const removeSelected = useCallback(() => {
+    const ids = new Set(selectedRef.current)
+    if (ids.size === 0) return
+    mutate((current) => ({
+      ...current,
+      elements: pruneGroups(current.elements.filter((element) => !ids.has(element.id))),
+    }), true)
+    setSelectedIds([])
   }, [mutate])
 
   const duplicateElement = useCallback((id: string) => {
@@ -282,12 +354,86 @@ export function useDesignCanvas(sessionId: string | undefined): DesignCanvasCont
       y: source.y + 24,
     }
     const next = mutate((state) => ({ ...state, elements: [...state.elements, copy] }), true)
-    if (next) setSelectedId(copy.id)
+    if (next) setSelectedIds([copy.id])
+  }, [mutate])
+
+  /** 复制整个选区：保持相对位置，组标签一起复制（复制品自己成为一组）。 */
+  const duplicateSelection = useCallback(() => {
+    const current = projectRef.current
+    if (!current) return
+    const ids = new Set(selectedRef.current)
+    const sources = current.elements.filter((element) => ids.has(element.id))
+    if (sources.length === 0) return
+    const stamp = Date.now().toString(36)
+    const groupRemap = new Map<string, string>()
+    const copies = sources.map((source): DesignElement => {
+      let groupId = source.groupId
+      if (groupId) {
+        if (!groupRemap.has(groupId)) groupRemap.set(groupId, `${groupId}-copy-${stamp}`)
+        groupId = groupRemap.get(groupId)
+      }
+      return {
+        ...source,
+        id: `${source.id}-copy-${stamp}-${Math.random().toString(36).slice(2, 6)}`,
+        name: `${source.name} 副本`,
+        x: source.x + 24,
+        y: source.y + 24,
+        ...(groupId ? { groupId } : {}),
+      }
+    })
+    const next = mutate((state) => ({ ...state, elements: [...state.elements, ...copies] }), true)
+    if (next) setSelectedIds(copies.map((copy) => copy.id))
   }, [mutate])
 
   const reorder = useCallback((id: string, direction: 'up' | 'down') => {
     mutate((current) => ({ ...current, elements: reorderElements(current.elements, id, direction) }), true)
   }, [mutate])
+
+  const groupSelection = useCallback(() => {
+    const ids = selectedRef.current
+    if (ids.length < 2) return
+    const groupId = `group-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
+    const picked = new Set(ids)
+    mutate((current) => ({
+      ...current,
+      elements: current.elements.map((element) => (
+        picked.has(element.id) ? { ...element, groupId } : element
+      )),
+    }), true)
+  }, [mutate])
+
+  const ungroupSelection = useCallback(() => {
+    const ids = new Set(selectedRef.current)
+    if (ids.size === 0) return
+    mutate((current) => ({
+      ...current,
+      elements: current.elements.map((element) => (
+        ids.has(element.id) && element.groupId ? stripGroup(element) : element
+      )),
+    }), true)
+  }, [mutate])
+
+  const alignSelection = useCallback((target: AlignTarget) => {
+    const current = projectRef.current
+    if (!current) return
+    const ids = new Set(selectedRef.current)
+    if (ids.size === 0) return
+    mutate((state) => ({
+      ...state,
+      elements: state.elements.map((element) => (
+        ids.has(element.id) ? { ...element, ...alignPatch(element, state.artboard, target) } : element
+      )),
+    }), true)
+  }, [mutate])
+
+  /** 撤销/重做后把选择收窄到仍然存在的元素，避免悬空 id。 */
+  const pruneSelection = useCallback((nextProject: DesignProject) => {
+    const alive = new Set(nextProject.elements.map((element) => element.id))
+    setSelectedIds((current) => {
+      const kept = current.filter((id) => alive.has(id))
+      return kept.length === current.length ? current : kept
+    })
+  }, [])
 
   const undo = useCallback(() => {
     setHistory((state) => {
@@ -295,12 +441,10 @@ export function useDesignCanvas(sessionId: string | undefined): DesignCanvasCont
       const current = projectRef.current
       if (!previous || !current) return state
       publish(previous)
-      if (selectedRef.current && !previous.elements.some((element) => element.id === selectedRef.current)) {
-        setSelectedId(null)
-      }
+      pruneSelection(previous)
       return { undo: state.undo.slice(0, -1), redo: [...state.redo.slice(-(MAX_HISTORY - 1)), current] }
     })
-  }, [publish])
+  }, [publish, pruneSelection])
 
   const redo = useCallback(() => {
     setHistory((state) => {
@@ -308,25 +452,26 @@ export function useDesignCanvas(sessionId: string | undefined): DesignCanvasCont
       const current = projectRef.current
       if (!nextProject || !current) return state
       publish(nextProject)
-      if (selectedRef.current && !nextProject.elements.some((element) => element.id === selectedRef.current)) {
-        setSelectedId(null)
-      }
+      pruneSelection(nextProject)
       return { undo: [...state.undo.slice(-(MAX_HISTORY - 1)), current], redo: state.redo.slice(0, -1) }
     })
-  }, [publish])
+  }, [publish, pruneSelection])
 
   const reset = useCallback(() => {
     mutate(() => createDefaultProject(), true)
-    setSelectedId(null)
+    setSelectedIds([])
   }, [mutate])
 
   return {
     project,
     loading,
-    selectedId,
+    selectedIds,
+    selectedId: selectedIds.length === 1 ? selectedIds[0]! : null,
     canUndo: history.undo.length > 0,
     canRedo: history.redo.length > 0,
     select,
+    selectMany,
+    toggleSelected,
     setProjectName,
     applyPreset,
     setArtboardSize,
@@ -337,10 +482,16 @@ export function useDesignCanvas(sessionId: string | undefined): DesignCanvasCont
     addImage,
     addCardText,
     updateElement,
+    updateMany,
     replaceElementImage,
     removeElement,
+    removeSelected,
     duplicateElement,
+    duplicateSelection,
     reorder,
+    groupSelection,
+    ungroupSelection,
+    alignSelection,
     commitProject,
     beginHistory,
     undo,

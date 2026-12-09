@@ -474,6 +474,42 @@ SVG 渐变与 `feDropShadow`、`defs` 缺省不出现、Agent 透传、artboard 
 **打包。** 两个便携包脚本的技能清单加上 `canvas`，`bun-backend/tests/builtin-skills.test.ts`
 的对账（frontmatter 名 = 目录名、描述 ≤90 字、≥2 小节、正文 ≥250 字）自动覆盖新技能。
 
+### 3.16 画布多选与分组（2026-12-09）
+
+**为什么分组不做成 group 元素类型。** 分组本质是「批量操作的作用范围」，不是渲染结构。
+做成真实元素类型要连带重写变换继承、命中测试、SVG 导出与嵌套归一化；用扁平
+`groupId` 标签，导出、撤销、Agent 三条链路零改动。代价明确：不支持嵌套组，
+组级旋转与非等比缩放退化为逐元素叠加。
+
+**选择态唯一真源是 `selectedIds: string[]`。** `selectedId` 只是「恰好选中一个」的
+派生值，多选时是 `null`。收窄成这个语义是刻意的——多选时检查器必须显示聚合面板
+而不是静默只改最后一个元素，否则会出现「看着改了一组、其实只改了一个」的静默错误。
+
+**交互。** 画板单击单选（有组则整组）、Shift/Ctrl 单击切换、空白拖动框选、
+`Ctrl+G` 成组、`Ctrl+Shift+G` 解组、`Ctrl+D` 复制选区、`Ctrl+A` 全选、`Delete` 删选区。
+拖动任一选中元素时全体同位移，吸附按**整个选区包围盒**算。图层面板单击是改
+「组里某一项」的唯一路径，不必实现双击进组。
+
+**多选禁用旋转**（`rotateEnabled = nodes.length <= 1`，`keepRatio = true`）。
+扁平米下旋转过的元素做非等比缩放无法表达（会剪切），Konva 多节点变换会累积漂移。
+这是有意的能力缩减，不是待办；要支持只能引入真实 group 元素类型。
+
+**自愈。** `pruneGroups()` 把只剩一个成员的组标签剥掉——元素被删、被解组、导入残缺
+数据时都会留下「单元素组」，界面看不出差别但每次选区归约都要多做一轮无用展开。
+
+**体量。** `CanvasStage` 拆出 `CanvasElementNode`（单元素 Konva 节点）与
+`CanvasSidePanel`（图层/属性抽屉），新增 `canvasSelection.ts`（包围盒、命中测试、
+选区归约、对齐补丁，纯函数可单测）。`DesignCanvasPane` 从 816 行回落到 765 行。
+
+**Agent 侧。** `select` 接受 `id` 或 `ids` 数组；新增 `group` / `ungroup`；
+`summarizeDesignProject` 每元素带 `groupId`、顶层带 `selectedIds`，否则模型看不见
+自己建过的组。`remove` / `duplicate` 仍按单个元素（批量复制走前端快捷键）。
+
+**验收。** 新增 `web/tests/designCanvasSelection.test.ts` 10 例（包围盒、组展开、
+切换、框选命中边界、六向对齐、pruneGroups、stripGroup、旧数据向后兼容）+
+`designCanvasAgent.test.ts` 补 6 例（成组、少于两个报错、解组只动目标组、
+无组报错、select ids、删成员后剥标签）。
+
 ## 4. 验收证据
 
 ### 4.1 自动化

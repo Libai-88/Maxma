@@ -168,4 +168,87 @@ describe('Agent 画布操作模型', () => {
     ])
     expect(cleared.project.artboard.gradient).toBeUndefined()
   })
+
+  test('group 给至少两个元素打同一个 groupId，摘要里带出来', () => {
+    const seeded = applyDesignOperations(createDefaultProject('组'), [
+      { op: 'add_shape', shape: 'rect', name: 'A' },
+      { op: 'add_shape', shape: 'rect', name: 'B' },
+    ])
+    const ids = seeded.project.elements.map((element) => element.id)
+    expect(ids).toHaveLength(2)
+
+    const grouped = applyDesignOperations(seeded.project, [{ op: 'group', ids }])
+    const groupIds = grouped.project.elements.map((element) => element.groupId)
+    expect(groupIds[0]).toBeTruthy()
+    expect(groupIds[0]).toBe(groupIds[1])
+    expect(grouped.selectedIds.sort()).toEqual([...ids].sort())
+
+    const summary = summarizeDesignProject(grouped.project, null, grouped.selectedIds)
+    expect(summary.elements.every((element) => element.groupId === groupIds[0])).toBe(true)
+    expect(summary.selectedIds.sort()).toEqual([...ids].sort())
+  })
+
+  test('group 少于两个元素时报错，不产生半成品组', () => {
+    const seeded = applyDesignOperations(createDefaultProject('组'), [
+      { op: 'add_shape', shape: 'rect', name: 'A' },
+    ])
+    const id = seeded.project.elements[0]!.id
+    expect(() => applyDesignOperations(seeded.project, [{ op: 'group', ids: [id] }])).toThrow()
+  })
+
+  test('ungroup 传组里任一 id 就解散整组，并留下最后一个组的其他成员不动', () => {
+    const seeded = applyDesignOperations(createDefaultProject('组'), [
+      { op: 'add_shape', shape: 'rect', name: 'A' },
+      { op: 'add_shape', shape: 'rect', name: 'B' },
+      { op: 'add_shape', shape: 'rect', name: 'C' },
+    ])
+    const [a, b] = seeded.project.elements.map((element) => element.id)
+    // 只成 a+b 一组；c 保持独立，验证解组只被动到目标组。
+    const grouped = applyDesignOperations(seeded.project, [
+      { op: 'group', ids: [a!, b!] },
+    ])
+    expect(grouped.project.elements.filter((element) => element.groupId).length).toBe(2)
+
+    const ungrouped = applyDesignOperations(grouped.project, [{ op: 'ungroup', ids: [b!] }])
+    expect(ungrouped.project.elements.every((element) => !element.groupId)).toBe(true)
+  })
+
+  test('ungroup 的选区里没有组时报错', () => {
+    const seeded = applyDesignOperations(createDefaultProject('组'), [
+      { op: 'add_shape', shape: 'rect', name: 'A' },
+    ])
+    const id = seeded.project.elements[0]!.id
+    expect(() => applyDesignOperations(seeded.project, [{ op: 'ungroup', ids: [id] }])).toThrow()
+  })
+
+  test('select 接受 ids 数组，结果里 selectedId 为 null、selectedIds 全量', () => {
+    const seeded = applyDesignOperations(createDefaultProject('选'), [
+      { op: 'add_shape', shape: 'rect', name: 'A' },
+      { op: 'add_shape', shape: 'rect', name: 'B' },
+    ])
+    const [a, b] = seeded.project.elements.map((element) => element.id)
+    const picked = applyDesignOperations(seeded.project, [{ op: 'select', ids: [a!, b!] }])
+    expect(picked.selectedIds.sort()).toEqual([a!, b!].sort())
+    expect(picked.selectedId).toBeNull()
+
+    const single = applyDesignOperations(seeded.project, [{ op: 'select', id: a! }])
+    expect(single.selectedIds).toEqual([a!])
+    expect(single.selectedId).toBe(a!)
+
+    const none = applyDesignOperations(seeded.project, [{ op: 'select', id: null }])
+    expect(none.selectedIds).toEqual([])
+    expect(none.selectedId).toBeNull()
+  })
+
+  test('移除组里一个成员后，剩一个成员的组标签被剥掉', () => {
+    const seeded = applyDesignOperations(createDefaultProject('组'), [
+      { op: 'add_shape', shape: 'rect', name: 'A' },
+      { op: 'add_shape', shape: 'rect', name: 'B' },
+    ])
+    const [a, b] = seeded.project.elements.map((element) => element.id)
+    const grouped = applyDesignOperations(seeded.project, [{ op: 'group', ids: [a!, b!] }])
+    const removed = applyDesignOperations(grouped.project, [{ op: 'remove', id: a! }])
+    expect(removed.project.elements).toHaveLength(1)
+    expect('groupId' in (removed.project.elements[0] as object)).toBe(false)
+  })
 })

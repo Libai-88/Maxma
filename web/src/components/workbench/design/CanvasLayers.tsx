@@ -3,6 +3,9 @@
  *
  * 列表顺序与 Konva 绘制顺序相反：最上面的图层显示在最前。
  * 显隐/锁定直接写回项目，上移下移调用 reorderElements。
+ *
+ * 多选：单击单选，Shift / Ctrl 单击切换；有组的元素带「组」标记，
+ * 成组/解组在列表底部。改「组里某一项」就走这里单击，不必双击进组。
  */
 import { ChevronDown, ChevronUp, Circle, Eye, EyeOff, Image as ImageIcon, Lock, Minus, Square, Type, Unlock } from 'lucide-react'
 
@@ -35,28 +38,35 @@ function layerLabel(element: DesignElement): string {
 
 export interface CanvasLayersProps {
   project: DesignProject
-  selectedId: string | null
-  onSelect: (id: string) => void
+  selectedIds: readonly string[]
+  onSelect: (id: string, additive?: boolean) => void
   onToggleHidden: (id: string) => void
   onToggleLocked: (id: string) => void
   onReorder: (id: string, direction: 'forward' | 'backward') => void
+  onGroup: () => void
+  onUngroup: () => void
 }
 
 export function CanvasLayers({
   project,
-  selectedId,
+  selectedIds,
   onSelect,
   onToggleHidden,
   onToggleLocked,
   onReorder,
+  onGroup,
+  onUngroup,
 }: CanvasLayersProps) {
   const layers = [...project.elements].reverse()
+  const selected = new Set(selectedIds)
 
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex items-center justify-between border-b border-border/50 px-3 py-2">
         <h3 className="font-mono text-micro text-muted-foreground">图层</h3>
-        <span className="text-caption tabular-nums text-muted-foreground">{layers.length}</span>
+        <span className="text-caption tabular-nums text-muted-foreground">
+          {selected.size > 1 ? `${selected.size} / ${layers.length}` : layers.length}
+        </span>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto scrollbar-thin">
         {layers.length === 0 ? (
@@ -64,7 +74,7 @@ export function CanvasLayers({
             画板还是空的。用上方工具加文字、形状或图片。
           </p>
         ) : layers.map((element) => {
-          const active = selectedId === element.id
+          const active = selected.has(element.id)
           return (
             <div
               key={element.id}
@@ -74,13 +84,18 @@ export function CanvasLayers({
             >
               <button
                 type="button"
-                onClick={() => onSelect(element.id)}
+                onClick={(event) => onSelect(element.id, event.shiftKey || event.metaKey || event.ctrlKey)}
                 className="flex min-w-0 flex-1 items-center gap-2 text-left"
               >
                 <ElementIcon type={element.type} />
                 <span className={`truncate text-caption ${element.hidden ? 'text-muted-foreground line-through' : 'text-foreground'}`}>
                   {layerLabel(element)}
                 </span>
+                {element.groupId && (
+                  <span className="shrink-0 rounded-sm border border-border/60 px-2 py-1.5 font-mono text-micro leading-none text-muted-foreground">
+                    组
+                  </span>
+                )}
               </button>
               <button
                 type="button"
@@ -125,6 +140,24 @@ export function CanvasLayers({
             </div>
           )
         })}
+      </div>
+      <div className="flex shrink-0 gap-1 border-t border-border/50 px-2 py-2">
+        <button
+          type="button"
+          onClick={onGroup}
+          disabled={selected.size < 2}
+          className="h-7 flex-1 rounded-md border border-border/60 text-caption text-foreground transition-colors duration-fast hover:bg-muted/50 disabled:pointer-events-none disabled:opacity-40"
+        >
+          成组
+        </button>
+        <button
+          type="button"
+          onClick={onUngroup}
+          disabled={selected.size === 0}
+          className="h-7 flex-1 rounded-md border border-border/60 text-caption text-foreground transition-colors duration-fast hover:bg-muted/50 disabled:pointer-events-none disabled:opacity-40"
+        >
+          解组
+        </button>
       </div>
     </div>
   )

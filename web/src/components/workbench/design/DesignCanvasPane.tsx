@@ -16,7 +16,6 @@ import {
   Send,
   SlidersHorizontal,
   Undo2,
-  X,
   ZoomIn,
   ZoomOut,
   Check,
@@ -30,10 +29,10 @@ import {
 
 import type { WorkbenchPaneProps } from '../paneProps'
 import type { CanvasTool, CanvasView, DesignElement, DesignImageElement } from '@/types/designCanvas'
+import type { AlignTarget } from './canvasSelection'
 import { CanvasStage, type CanvasStageHandle } from './CanvasStage'
 import { TOOLS, RailButton } from './DesignCanvasRail'
-import { CanvasInspector } from './CanvasInspector'
-import { CanvasLayers } from './CanvasLayers'
+import { CanvasSidePanel } from './CanvasSidePanel'
 import { CanvasCardsDrawer } from './CanvasCardsDrawer'
 import {
   ARTBOARD_PRESETS,
@@ -85,9 +84,15 @@ export function DesignCanvasPane({
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
 
+  const selectedIds = canvas.selectedIds
+  const selectedElements = useMemo(
+    () => (project ? project.elements.filter((element) => selectedIds.includes(element.id)) : []),
+    [project, selectedIds],
+  )
   const selectedElement = project && canvas.selectedId
     ? project.elements.find((element) => element.id === canvas.selectedId) ?? null
     : null
+  const selectionCount = selectedElements.length
   const preset = project ? findArtboardPreset(project.artboard.width, project.artboard.height) : null
   const canvasReady = project !== null
 
@@ -96,8 +101,10 @@ export function DesignCanvasPane({
     return registerDesignCanvasAgent(sessionId ?? 'global', {
       getProject: () => canvasRef.current.project,
       getSelectedId: () => canvasRef.current.selectedId,
+      getSelectedIds: () => canvasRef.current.selectedIds,
       commitProject: (recipe) => canvasRef.current.commitProject(recipe),
       select: (id) => canvasRef.current.select(id),
+      selectMany: (ids) => canvasRef.current.selectMany(ids),
       exportPng: () => stageRef.current?.exportPng() ?? Promise.reject(new Error('画布尚未就绪')),
     })
   }, [canvasReady, sessionId])
@@ -249,21 +256,18 @@ export function DesignCanvasPane({
     setTool(next)
   }
 
+  /** 多选时同一补丁写到每个选中元素，只压一条撤销记录。 */
   const updateSelected = (patch: Partial<DesignElement>) => {
-    if (!selectedElement) return
-    canvas.updateElement(selectedElement.id, patch)
+    if (selectedElements.length === 0) return
+    if (selectedElements.length === 1) {
+      canvas.updateElement(selectedElements[0]!.id, patch)
+      return
+    }
+    canvas.updateMany(selectedElements.map((element) => ({ id: element.id, patch })))
   }
 
-  const alignSelected = (alignment: 'left' | 'hcenter' | 'right' | 'top' | 'vcenter' | 'bottom') => {
-    if (!project || !selectedElement) return
-    const patch: Partial<DesignElement> = {}
-    if (alignment === 'left') patch.x = 0
-    if (alignment === 'hcenter') patch.x = Math.round((project.artboard.width - selectedElement.width) / 2)
-    if (alignment === 'right') patch.x = Math.round(project.artboard.width - selectedElement.width)
-    if (alignment === 'top') patch.y = 0
-    if (alignment === 'vcenter') patch.y = Math.round((project.artboard.height - selectedElement.height) / 2)
-    if (alignment === 'bottom') patch.y = Math.round(project.artboard.height - selectedElement.height)
-    updateSelected(patch)
+  const alignSelected = (alignment: AlignTarget) => {
+    canvas.alignSelection(alignment)
   }
 
   const buildExportDataUrl = useCallback(async () => {
@@ -396,6 +400,22 @@ export function DesignCanvasPane({
         else canvas.undo()
         return
       }
+      if ((event.metaKey || event.ctrlKey) && key === 'g') {
+        event.preventDefault()
+        if (event.shiftKey) canvas.ungroupSelection()
+        else canvas.groupSelection()
+        return
+      }
+      if ((event.metaKey || event.ctrlKey) && key === 'd') {
+        event.preventDefault()
+        canvas.duplicateSelection()
+        return
+      }
+      if ((event.metaKey || event.ctrlKey) && key === 'a') {
+        event.preventDefault()
+        canvas.selectMany(project?.elements.map((element) => element.id) ?? [])
+        return
+      }
       if (event.key === 'Escape') {
         if (presetOpen) setPresetOpen(false)
         else if (templateOpen) setTemplateOpen(false)
@@ -406,9 +426,9 @@ export function DesignCanvasPane({
       }
       if (event.metaKey || event.ctrlKey || event.altKey) return
       if (event.key === 'Delete' || event.key === 'Backspace') {
-        if (!selectedElement || selectedElement.locked) return
+        if (selectedElements.length === 0) return
         event.preventDefault()
-        canvas.removeElement(selectedElement.id)
+        canvas.removeSelected()
         return
       }
       if (event.key === ' ') {
@@ -425,7 +445,7 @@ export function DesignCanvasPane({
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [isOpen, activeTab, presetOpen, templateOpen, drawerOpen, panel, selectedElement, canvas])
+  }, [isOpen, activeTab, presetOpen, templateOpen, drawerOpen, panel, selectedElements, project, canvas])
 
   const toolMeta = useMemo(() => TOOLS.find((item) => item.id === tool) ?? TOOLS[0], [tool])
 
@@ -445,6 +465,8 @@ export function DesignCanvasPane({
       data-project-name={project.name}
       data-element-count={project.elements.length}
       data-selected-id={canvas.selectedId ?? ''}
+      data-selected-ids={selectedIds.join(',')}
+      data-selection-count={selectionCount}
       data-selected-x={selectedElement ? Math.round(selectedElement.x) : ''}
       data-selected-y={selectedElement ? Math.round(selectedElement.y) : ''}
       data-tool={tool}
@@ -600,11 +622,13 @@ export function DesignCanvasPane({
             height={size.height}
             view={view}
             tool={tool}
-            selectedId={canvas.selectedId}
+            selectedIds={selectedIds}
             onViewChange={setView}
-            onSelect={canvas.select}
+            onSelectionChange={canvas.selectMany}
+            onToggleSelection={canvas.toggleSelected}
             onBeginHistory={canvas.beginHistory}
             onUpdateElement={canvas.updateElement}
+            onUpdateMany={canvas.updateMany}
             onAddText={canvas.addTextAt}
             onAddShape={canvas.addShape}
             onFiles={handleFiles}
@@ -711,68 +735,20 @@ export function DesignCanvasPane({
         )}
 
         {panel && (
-          <aside className="elev-3 absolute inset-y-0 right-0 z-20 flex w-[min(264px,82%)] flex-col border-l border-border bg-background">
-            <div className="flex shrink-0 items-center justify-between border-b border-border/60 px-2 py-1.5">
-              <span className="text-caption font-medium text-foreground">{panel === 'layers' ? '图层' : '属性'}</span>
-              <button
-                type="button"
-                aria-label="关闭侧栏"
-                onClick={() => setPanel(null)}
-                className="inline-flex h-6 w-6 items-center justify-center rounded text-muted-foreground hover:bg-muted/50 hover:text-foreground"
-              >
-                <X className="size-3.5" />
-              </button>
-            </div>
-            <div className="min-h-0 flex-1">
-              {panel === 'layers' ? (
-                <CanvasLayers
-                  project={project}
-                  selectedId={canvas.selectedId}
-                  onSelect={canvas.select}
-                  onToggleHidden={(id) => {
-                    const element = project.elements.find((item) => item.id === id)
-                    if (element) canvas.updateElement(id, { hidden: !element.hidden })
-                  }}
-                  onToggleLocked={(id) => {
-                    const element = project.elements.find((item) => item.id === id)
-                    if (element) canvas.updateElement(id, { locked: !element.locked })
-                  }}
-                  onReorder={(id, direction) => canvas.reorder(id, direction === 'forward' ? 'up' : 'down')}
-                />
-              ) : (
-                <CanvasInspector
-                  element={selectedElement}
-                  artboard={project.artboard}
-                  elementCount={project.elements.length}
-                  onPatch={updateSelected}
-                  onArtboardBackground={canvas.setArtboardBackground}
-                  onArtboardGradient={canvas.setArtboardGradient}
-                  onAlign={alignSelected}
-                  onDelete={() => {
-                    if (selectedElement) canvas.removeElement(selectedElement.id)
-                  }}
-                  onDuplicate={() => {
-                    if (selectedElement) canvas.duplicateElement(selectedElement.id)
-                  }}
-                  onToggleHidden={() => {
-                    if (selectedElement) canvas.updateElement(selectedElement.id, { hidden: !selectedElement.hidden })
-                  }}
-                  onToggleLocked={() => {
-                    if (selectedElement) canvas.updateElement(selectedElement.id, { locked: !selectedElement.locked })
-                  }}
-                  onForward={() => {
-                    if (selectedElement) canvas.reorder(selectedElement.id, 'up')
-                  }}
-                  onBackward={() => {
-                    if (selectedElement) canvas.reorder(selectedElement.id, 'down')
-                  }}
-                  onReplaceImage={selectedElement?.type === 'image'
-                    ? () => openImagePicker((selectedElement as DesignImageElement).id)
-                    : undefined}
-                />
-              )}
-            </div>
-          </aside>
+          <CanvasSidePanel
+            panel={panel}
+            onClose={() => setPanel(null)}
+            project={project}
+            selectedIds={selectedIds}
+            selectionCount={selectionCount}
+            selectedElement={selectedElement}
+            canvas={canvas}
+            onPatch={updateSelected}
+            onAlign={alignSelected}
+            onReplaceImage={selectedElement?.type === 'image'
+              ? () => openImagePicker((selectedElement as DesignImageElement).id)
+              : () => undefined}
+          />
         )}
 
         <CanvasCardsDrawer

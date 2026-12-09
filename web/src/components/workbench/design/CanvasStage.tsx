@@ -4,10 +4,14 @@
  * 画板是世界坐标原点：Stage 的 x/y/scale 只负责视口平移缩放。
  * 元素拖动、按参考线吸附、Transformer 缩放/旋转都在这里完成；
  * 最终几何写回项目状态，由 useDesignCanvas 维护撤销栈。
+ *
+ * 选择态是多选的：`selectedIds` 可能为空、一个或多个。拖动任一选中元素时
+ * 整个选区同位移，吸附按选区包围盒算；多选时关闭旋转（扁平结构下旋转过的
+ * 元素做非等比缩放无法表达，Konva 会累积漂移）。
  */
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import type { ClipboardEvent, DragEvent as ReactDragEvent } from 'react'
-import { Ellipse, Group, Image as KonvaImage, Layer, Line, Rect, Stage, Text, Transformer } from 'react-konva'
+import { Ellipse, Group, Layer, Line, Rect, Stage, Transformer } from 'react-konva'
 import type Konva from 'konva'
 import type { KonvaEventObject } from 'konva/lib/Node'
 
@@ -19,14 +23,14 @@ import {
   DESIGN_BOARD_SHADOW,
   DESIGN_DRAFT_FILL,
   DESIGN_GUIDE_COLOR,
-  DESIGN_IMAGE_PLACEHOLDER,
-  DESIGN_IMAGE_PLACEHOLDER_STROKE,
   DESIGN_SELECTION_COLOR,
   ELEMENT_MIN_SIZE,
   computeFitView,
   konvaGradientFor,
   snapElementRect,
 } from './canvasModel'
+import { expandSelection, marqueeHits, selectionBounds } from './canvasSelection'
+import { CanvasElementNode } from './CanvasElementNode'
 
 export interface CanvasStageHandle {
   exportPng: () => Promise<string>
@@ -39,11 +43,13 @@ export interface CanvasStageProps {
   height: number
   view: CanvasView
   tool: CanvasTool
-  selectedId: string | null
+  selectedIds: string[]
   onViewChange: (view: CanvasView) => void
-  onSelect: (id: string | null) => void
+  onSelectionChange: (ids: string[]) => void
+  onToggleSelection: (id: string) => void
   onBeginHistory: () => void
   onUpdateElement: (id: string, patch: Partial<DesignElement>, options?: { history?: boolean }) => void
+  onUpdateMany: (patches: readonly { id: string; patch: Partial<DesignElement> }[], options?: { history?: boolean }) => void
   onAddText: (x: number, y: number) => void
   onAddShape: (type: 'rect' | 'ellipse' | 'line', x: number, y: number, width: number, height: number) => void
   onFiles: (files: FileList) => void
@@ -63,22 +69,18 @@ interface EditBox {
   height: number
 }
 
-function nextFrame(): Promise<void> {
-  return new Promise((resolve) => requestAnimationFrame(() => resolve()))
+interface DragSession {
+  /** 被拖动的元素 id 与其起始坐标（元素坐标系）。 */
+  lead: string
+  leadStart: { x: number; y: number }
+  /** 选区包围盒起始位置。 */
+  boundsStart: { x: number; y: number; width: number; height: number }
+  /** 参与本次拖动的元素起始坐标。 */
+  starts: Map<string, { x: number; y: number }>
 }
 
-function coverCrop(image: HTMLImageElement, frameWidth: number, frameHeight: number): { x: number; y: number; width: number; height: number } {
-  const imageWidth = image.naturalWidth || image.width
-  const imageHeight = image.naturalHeight || image.height
-  const scale = Math.max(frameWidth / imageWidth, frameHeight / imageHeight)
-  const width = frameWidth / scale
-  const height = frameHeight / scale
-  return {
-    x: (imageWidth - width) / 2,
-    y: (imageHeight - height) / 2,
-    width,
-    height,
-  }
+function nextFrame(): Promise<void> {
+  return new Promise((resolve) => requestAnimationFrame(() => resolve()))
 }
 
 function nodeRect(element: DesignElement, node: Konva.Node): { x: number; y: number } {
@@ -103,11 +105,13 @@ export const CanvasStage = forwardRef<CanvasStageHandle, CanvasStageProps>(funct
   height,
   view,
   tool,
-  selectedId,
+  selectedIds,
   onViewChange,
-  onSelect,
+  onSelectionChange,
+  onToggleSelection,
   onBeginHistory,
   onUpdateElement,
+  onUpdateMany,
   onAddText,
   onAddShape,
   onFiles,
@@ -117,9 +121,13 @@ export const CanvasStage = forwardRef<CanvasStageHandle, CanvasStageProps>(funct
   const nodeRefs = useRef<Map<string, Konva.Node>>(new Map())
   const draftStartRef = useRef<{ x: number; y: number } | null>(null)
   const draftRef = useRef<DraftRect | null>(null)
+  const dragRef = useRef<DragSession | null>(null)
+  const marqueeRef = useRef<{ start: { x: number; y: number }; additive: boolean; base: string[] } | null>(null)
+  const marqueeRectRef = useRef<DraftRect | null>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const cancelEditingRef = useRef(false)
   const [draft, setDraft] = useState<DraftRect | null>(null)
+  const [marquee, setMarquee] = useState<DraftRect | null>(null)
   const [guides, setGuides] = useState<{ x?: number; y?: number }>({})
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editingText, setEditingText] = useState('')
@@ -135,17 +143,23 @@ export const CanvasStage = forwardRef<CanvasStageHandle, CanvasStageProps>(funct
     project.elements.find((element) => element.id === id)
   ), [project.elements])
 
+  const selectionKey = selectedIds.join(',')
+
   useEffect(() => {
     const transformer = transformerRef.current
     if (!transformer) return
-    const element = selectedId ? findElement(selectedId) : undefined
-    const node = selectedId && element && !element.hidden && !element.locked && tool === 'select' && !editingId
-      ? nodeRefs.current.get(selectedId)
-      : null
-    transformer.nodes(node ? [node] : [])
-    transformer.visible(Boolean(node))
+    const usable = selectedIds
+      .map((id) => findElement(id))
+      .filter((element): element is DesignElement => Boolean(element) && !element!.hidden && !element!.locked)
+    const nodes = tool === 'select' && !editingId
+      ? usable.map((element) => nodeRefs.current.get(element.id)).filter((node): node is Konva.Node => Boolean(node))
+      : []
+    transformer.nodes(nodes)
+    transformer.visible(nodes.length > 0)
+    transformer.rotateEnabled(nodes.length <= 1)
+    transformer.keepRatio(nodes.length > 1)
     transformer.getLayer()?.batchDraw()
-  }, [selectedId, tool, editingId, project.elements, findElement])
+  }, [selectionKey, selectedIds, tool, editingId, project.elements, findElement])
 
   useEffect(() => {
     if (!editingId) {
@@ -207,16 +221,31 @@ export const CanvasStage = forwardRef<CanvasStageHandle, CanvasStageProps>(funct
     return () => window.removeEventListener('pointerup', finish)
   }, [drawing, tool, onAddShape])
 
-  const selectElement = (event: KonvaEventObject<MouseEvent>, id: string) => {
-    if (tool !== 'select') return
-    event.cancelBubble = true
-    onSelect(id)
-  }
+  // 框选：指针可能在画板外释放，所以统一挂 window。
+  useEffect(() => {
+    if (!marquee) return
+    const finish = () => {
+      const session = marqueeRef.current
+      const rect = marqueeRectRef.current
+      marqueeRef.current = null
+      marqueeRectRef.current = null
+      setMarquee(null)
+      if (!session || !rect) return
+      if (rect.width < 2 && rect.height < 2) return
+      const hits = marqueeHits(project.elements, rect)
+      const merged = session.additive
+        ? expandSelection(project.elements, [...session.base, ...hits])
+        : hits
+      onSelectionChange(merged)
+    }
+    window.addEventListener('pointerup', finish, { once: true })
+    return () => window.removeEventListener('pointerup', finish)
+  }, [marquee, project.elements, onSelectionChange])
 
   const startEditing = (event: KonvaEventObject<MouseEvent>, element: DesignTextElement) => {
     if (tool !== 'select' || element.locked) return
     event.cancelBubble = true
-    onSelect(element.id)
+    onSelectionChange([element.id])
     cancelEditingRef.current = false
     setEditingId(element.id)
     setEditingText(element.text)
@@ -233,63 +262,125 @@ export const CanvasStage = forwardRef<CanvasStageHandle, CanvasStageProps>(funct
     setEditingId(null)
   }
 
+  const handlePointerDown = (event: KonvaEventObject<MouseEvent>, id: string) => {
+    if (tool !== 'select') return
+    event.cancelBubble = true
+    const additive = event.evt.shiftKey || event.evt.metaKey || event.evt.ctrlKey
+    if (additive) {
+      onToggleSelection(id)
+      return
+    }
+    // 已选中的元素保持选区不变，否则多选后一按就塌成单选，拖不动整组。
+    if (selectedIds.includes(id)) return
+    onSelectionChange(expandSelection(project.elements, [id]))
+  }
+
   const handleDragStart = (id: string) => {
     onBeginHistory()
-    onSelect(id)
+    const element = findElement(id)
+    if (!element) return
+    // 拖一个未选中的元素时，选区先变成它（组则整组）。
+    const ids = selectedIds.includes(id) ? selectedIds : expandSelection(project.elements, [id])
+    const picked = ids
+      .map((item) => findElement(item))
+      .filter((item): item is DesignElement => Boolean(item) && !item!.hidden && !item!.locked)
+    const bounds = selectionBounds(picked)
+    if (!bounds) return
+    const starts = new Map<string, { x: number; y: number }>()
+    for (const item of picked) starts.set(item.id, { x: item.x, y: item.y })
+    dragRef.current = {
+      lead: id,
+      leadStart: { x: element.x, y: element.y },
+      boundsStart: bounds,
+      starts,
+    }
   }
 
   const handleDragMove = (event: KonvaEventObject<DragEvent>, element: DesignElement) => {
-    const node = event.target
-    const raw = nodeRect(element, node)
-    const snapped = snapElementRect(
-      { ...raw, width: element.width, height: element.height },
-      project.artboard,
-      project.elements.filter((item) => item.id !== element.id),
-      8 / view.scale,
-    )
-    node.position(element.type === 'ellipse'
-      ? { x: snapped.x + element.width / 2, y: snapped.y + element.height / 2 }
-      : { x: snapped.x, y: snapped.y })
+    const session = dragRef.current
+    if (!session) return
+    const raw = nodeRect(element, event.target)
+    const delta = { x: raw.x - session.leadStart.x, y: raw.y - session.leadStart.y }
+    const moved = {
+      x: session.boundsStart.x + delta.x,
+      y: session.boundsStart.y + delta.y,
+      width: session.boundsStart.width,
+      height: session.boundsStart.height,
+    }
+    const others = project.elements.filter((item) => !session.starts.has(item.id))
+    const snapped = snapElementRect(moved, project.artboard, others, 8 / view.scale)
+    const applied = { x: snapped.x - session.boundsStart.x, y: snapped.y - session.boundsStart.y }
     setGuides((previous) => (
       previous.x === snapped.guides.x && previous.y === snapped.guides.y ? previous : snapped.guides
     ))
+    for (const [id, start] of session.starts) {
+      const node = nodeRefs.current.get(id)
+      const item = findElement(id)
+      if (!node || !item) continue
+      node.position(item.type === 'ellipse'
+        ? { x: start.x + applied.x + item.width / 2, y: start.y + applied.y + item.height / 2 }
+        : { x: start.x + applied.x, y: start.y + applied.y })
+    }
   }
 
-  const handleDragEnd = (event: KonvaEventObject<DragEvent>, element: DesignElement) => {
-    const raw = nodeRect(element, event.target)
-    onUpdateElement(element.id, { x: Math.round(raw.x), y: Math.round(raw.y) }, { history: false })
+  const handleDragEnd = (_event: KonvaEventObject<DragEvent>, _element: DesignElement) => {
+    const session = dragRef.current
+    dragRef.current = null
     setGuides({})
+    if (!session) return
+    const patches: { id: string; patch: Partial<DesignElement> }[] = []
+    for (const [id, start] of session.starts) {
+      const node = nodeRefs.current.get(id)
+      const item = findElement(id)
+      if (!node || !item) continue
+      const rect = nodeRect(item, node)
+      const x = Math.round(rect.x)
+      const y = Math.round(rect.y)
+      if (x !== Math.round(start.x) || y !== Math.round(start.y)) patches.push({ id, patch: { x, y } })
+    }
+    if (patches.length > 0) onUpdateMany(patches, { history: false })
   }
 
-  const handleTransformEnd = (element: DesignElement) => {
-    const node = nodeRefs.current.get(element.id)
-    if (!node) return
-    const scaleX = node.scaleX()
-    const scaleY = node.scaleY()
-    node.scaleX(1)
-    node.scaleY(1)
-    const width = Math.max(ELEMENT_MIN_SIZE, Math.round(element.width * scaleX))
-    const height = Math.max(element.type === 'line' ? 1 : ELEMENT_MIN_SIZE, Math.round(element.height * scaleY))
-    const x = element.type === 'ellipse' ? Math.round(node.x() - width / 2) : Math.round(node.x())
-    const y = element.type === 'ellipse' ? Math.round(node.y() - height / 2) : Math.round(node.y())
-    onUpdateElement(element.id, {
-      x,
-      y,
-      width,
-      height,
-      rotation: Math.round(node.rotation() * 10) / 10,
-    }, { history: false })
+  const handleTransformEnd = () => {
+    const patches: { id: string; patch: Partial<DesignElement> }[] = []
+    for (const id of selectedIds) {
+      const node = nodeRefs.current.get(id)
+      const element = findElement(id)
+      if (!node || !element || element.hidden || element.locked) continue
+      const scaleX = node.scaleX()
+      const scaleY = node.scaleY()
+      node.scaleX(1)
+      node.scaleY(1)
+      const width = Math.max(ELEMENT_MIN_SIZE, Math.round(element.width * scaleX))
+      const height = Math.max(element.type === 'line' ? 1 : ELEMENT_MIN_SIZE, Math.round(element.height * scaleY))
+      const x = element.type === 'ellipse' ? Math.round(node.x() - width / 2) : Math.round(node.x())
+      const y = element.type === 'ellipse' ? Math.round(node.y() - height / 2) : Math.round(node.y())
+      patches.push({
+        id,
+        patch: { x, y, width, height, rotation: Math.round(node.rotation() * 10) / 10 },
+      })
+    }
+    if (patches.length > 0) onUpdateMany(patches, { history: false })
   }
 
   const handleStageDown = (event: KonvaEventObject<MouseEvent>) => {
     const stage = stageRef.current
     if (!stage) return
     const targetName = event.target.name?.() ?? ''
+    const onEmpty = event.target === stage || targetName === 'artboard'
     if (tool === 'select') {
-      if (event.target === stage || targetName === 'artboard') onSelect(null)
+      if (!onEmpty) return
+      const additive = event.evt.shiftKey || event.evt.metaKey || event.evt.ctrlKey
+      if (!additive) onSelectionChange([])
+      const point = stage.getRelativePointerPosition()
+      if (!point) return
+      const rect = { x: point.x, y: point.y, width: 0, height: 0 }
+      marqueeRef.current = { start: { x: point.x, y: point.y }, additive, base: selectedIds }
+      marqueeRectRef.current = rect
+      setMarquee(rect)
       return
     }
-    if (targetName !== 'artboard') return
+    if (!onEmpty) return
     const point = stage.getRelativePointerPosition()
     if (!point) return
     if (tool === 'text') {
@@ -305,10 +396,18 @@ export const CanvasStage = forwardRef<CanvasStageHandle, CanvasStageProps>(funct
 
   const handleStageMove = () => {
     const stage = stageRef.current
-    const start = draftStartRef.current
-    if (!stage || !start || !drawing) return
+    if (!stage) return
     const point = stage.getRelativePointerPosition()
     if (!point) return
+    if (marqueeRef.current) {
+      const start = marqueeRef.current.start
+      const rect = normalizeDraft(start.x, start.y, point.x, point.y)
+      marqueeRectRef.current = rect
+      setMarquee(rect)
+      return
+    }
+    const start = draftStartRef.current
+    if (!start || !drawing) return
     const rect = normalizeDraft(start.x, start.y, point.x, point.y)
     draftRef.current = rect
     setDraft(rect)
@@ -387,160 +486,6 @@ export const CanvasStage = forwardRef<CanvasStageHandle, CanvasStageProps>(funct
     },
   }), [project.artboard, width, height])
 
-  const baseProps = (element: DesignElement) => ({
-    ref: (node: Konva.Node | null) => registerNode(element.id, node),
-    x: element.x,
-    y: element.y,
-    rotation: element.rotation,
-    opacity: element.opacity,
-    visible: !element.hidden,
-    draggable: tool === 'select' && !element.locked,
-    listening: tool === 'select' && !element.hidden,
-    onMouseDown: (event: KonvaEventObject<MouseEvent>) => selectElement(event, element.id),
-    onDragStart: () => handleDragStart(element.id),
-    onDragMove: (event: KonvaEventObject<DragEvent>) => handleDragMove(event, element),
-    onDragEnd: (event: KonvaEventObject<DragEvent>) => handleDragEnd(event, element),
-  })
-
-  /**
-   * 把渐变与投影翻译成 Konva 的 props。
-   *
-   * 抽成一处而不是散在每个分支里：三种形状（rect / ellipse / line）与图片都用
-   * 同一套。`undefined` 一律不传，保持旧元素渲染完全不变。
-   */
-  const paintProps = (element: DesignElement): Record<string, unknown> => {
-    // 渐变只在形状（rect/ellipse/line）上有；图片与文字走纯色/原图。
-    const gradient = element.type === 'rect' || element.type === 'ellipse' ? element.gradient : undefined
-    const g = konvaGradientFor(gradient, element.width, element.height)
-    const s = element.type === 'text' ? undefined : element.shadow
-    const props: Record<string, unknown> = {}
-    if (g) {
-      props.fillPriority = 'linear-gradient'
-      props.fillLinearGradientStartPoint = g.start
-      props.fillLinearGradientEndPoint = g.end
-      props.fillLinearGradientColorStops = g.colorStops
-    }
-    if (s) {
-      props.shadowColor = s.color
-      props.shadowBlur = s.blur
-      props.shadowOffsetX = s.offsetX
-      props.shadowOffsetY = s.offsetY
-      props.shadowOpacity = s.opacity
-    }
-    return props
-  }
-
-  const renderElement = (element: DesignElement) => {
-    if (element.type === 'text') {
-      return (
-        <Text
-          key={element.id}
-          {...baseProps(element)}
-          width={element.width}
-          height={element.height}
-          text={element.text}
-          fontSize={element.fontSize}
-          fontFamily={CANVAS_FONT_STACKS[element.fontFamily]}
-          fontStyle={element.fontWeight >= 600 ? 'bold' : 'normal'}
-          fill={element.color}
-          align={element.align}
-          lineHeight={element.lineHeight}
-          letterSpacing={element.letterSpacing}
-          wrap="word"
-          visible={!element.hidden && editingId !== element.id}
-          onDblClick={(event) => startEditing(event, element)}
-        />
-      )
-    }
-
-    if (element.type === 'image') {
-      const image = images[element.assetId]
-      if (!image) {
-        return (
-          <Group key={element.id} {...baseProps(element)}>
-            <Rect
-              width={element.width}
-              height={element.height}
-              fill={DESIGN_IMAGE_PLACEHOLDER}
-              stroke={DESIGN_IMAGE_PLACEHOLDER_STROKE}
-              strokeWidth={1}
-              cornerRadius={element.radius}
-              dash={[6, 4]}
-            />
-            <Text
-              width={element.width}
-              height={element.height}
-              text="图片未加载"
-              align="center"
-              verticalAlign="middle"
-              fontSize={Math.max(10, Math.min(18, element.width / 12))}
-              fill={DESIGN_IMAGE_PLACEHOLDER_STROKE}
-              listening={false}
-            />
-          </Group>
-        )
-      }
-      return (
-        <KonvaImage
-          key={element.id}
-          {...baseProps(element)}
-          width={element.width}
-          height={element.height}
-          image={image}
-          crop={coverCrop(image, element.width, element.height)}
-          cornerRadius={element.radius}
-          {...paintProps(element)}
-        />
-      )
-    }
-
-    if (element.type === 'ellipse') {
-      return (
-        <Ellipse
-          key={element.id}
-          {...baseProps(element)}
-          x={element.x + element.width / 2}
-          y={element.y + element.height / 2}
-          radiusX={element.width / 2}
-          radiusY={element.height / 2}
-          {...(element.gradient ? {} : { fill: element.fill === 'transparent' ? undefined : element.fill })}
-          stroke={element.stroke === 'transparent' ? undefined : element.stroke}
-          strokeWidth={element.strokeWidth}
-          {...paintProps(element)}
-        />
-      )
-    }
-
-    if (element.type === 'line') {
-      return (
-        <Line
-          key={element.id}
-          {...baseProps(element)}
-          points={[0, 0, element.width, 0]}
-          stroke={element.stroke}
-          strokeWidth={Math.max(1, element.strokeWidth)}
-          hitStrokeWidth={12}
-          {...paintProps(element)}
-        />
-      )
-    }
-
-    return (
-      <Rect
-        key={element.id}
-        {...baseProps(element)}
-        width={element.width}
-        height={element.height}
-        {...(element.gradient ? {} : { fill: element.fill === 'transparent' ? undefined : element.fill })}
-        stroke={element.stroke === 'transparent' ? undefined : element.stroke}
-        strokeWidth={element.strokeWidth}
-        cornerRadius={element.radius}
-        {...paintProps(element)}
-      />
-    )
-  }
-
-  const selectedElement = selectedId ? findElement(selectedId) : undefined
   const editingElement = editingId ? findElement(editingId) : undefined
   const cursorClass = tool === 'pan'
     ? 'cursor-grab active:cursor-grabbing'
@@ -596,7 +541,21 @@ export const CanvasStage = forwardRef<CanvasStageHandle, CanvasStageProps>(funct
             shadowOpacity={0.7}
           />
           <Group clipX={0} clipY={0} clipWidth={project.artboard.width} clipHeight={project.artboard.height}>
-            {project.elements.map(renderElement)}
+            {project.elements.map((element) => (
+              <CanvasElementNode
+                key={element.id}
+                element={element}
+                images={images}
+                editingId={editingId}
+                selectable={tool === 'select'}
+                registerNode={registerNode}
+                onPointerDown={handlePointerDown}
+                onDragStart={handleDragStart}
+                onDragMove={handleDragMove}
+                onDragEnd={handleDragEnd}
+                onDoubleClick={startEditing}
+              />
+            ))}
           </Group>
 
           {guides.x !== undefined && (
@@ -653,6 +612,20 @@ export const CanvasStage = forwardRef<CanvasStageHandle, CanvasStageProps>(funct
             )
           )}
 
+          {marquee && (
+            <Rect
+              x={marquee.x}
+              y={marquee.y}
+              width={marquee.width}
+              height={marquee.height}
+              fill={DESIGN_DRAFT_FILL}
+              stroke={DESIGN_SELECTION_COLOR}
+              strokeWidth={1 / view.scale}
+              dash={[4 / view.scale, 4 / view.scale]}
+              listening={false}
+            />
+          )}
+
           <Transformer
             ref={transformerRef}
             rotateEnabled
@@ -669,9 +642,7 @@ export const CanvasStage = forwardRef<CanvasStageHandle, CanvasStageProps>(funct
               nextBox.width < ELEMENT_MIN_SIZE || nextBox.height < ELEMENT_MIN_SIZE ? oldBox : nextBox
             )}
             onTransformStart={onBeginHistory}
-            onTransformEnd={() => {
-              if (selectedElement) handleTransformEnd(selectedElement)
-            }}
+            onTransformEnd={handleTransformEnd}
             visible={false}
           />
         </Layer>

@@ -56,6 +56,15 @@ interface DesignElementBase {
   opacity: number
   locked: boolean
   hidden: boolean
+  /**
+   * 分组标签：同值即同组。缺省 = 独立元素。
+   *
+   * 分组做成扁平标签而不是真正的 `group` 元素类型，是因为它本质是「批量操作的
+   * 作用范围」，不是渲染结构。做成元素类型要连带重写变换继承、命中测试、
+   * SVG 导出与嵌套归一化；标签则让导出、撤销、Agent 三条链路零改动。
+   * 代价：不支持嵌套组，组级旋转与非等比缩放退化为逐元素叠加。
+   */
+  groupId?: string
 }
 
 export interface DesignTextElement extends DesignElementBase {

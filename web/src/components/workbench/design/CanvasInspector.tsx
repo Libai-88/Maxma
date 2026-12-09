@@ -393,10 +393,14 @@ export interface CanvasInspectorProps {
   element: DesignElement | null
   artboard: DesignArtboard
   elementCount: number
+  /** 选中数量；> 1 时显示聚合面板而不是单元素面板。 */
+  selectionCount: number
   onPatch: (patch: Partial<DesignElement>) => void
   onArtboardBackground: (color: string) => void
   onArtboardGradient: (gradient: CanvasGradient | undefined) => void
   onAlign: (alignment: 'left' | 'hcenter' | 'right' | 'top' | 'vcenter' | 'bottom') => void
+  onGroup: () => void
+  onUngroup: () => void
   onDelete: () => void
   onDuplicate: () => void
   onToggleHidden: () => void
@@ -410,10 +414,13 @@ export function CanvasInspector({
   element,
   artboard,
   elementCount,
+  selectionCount,
   onPatch,
   onArtboardBackground,
   onArtboardGradient,
   onAlign,
+  onGroup,
+  onUngroup,
   onDelete,
   onDuplicate,
   onToggleHidden,
@@ -422,6 +429,67 @@ export function CanvasInspector({
   onBackward,
   onReplaceImage,
 }: CanvasInspectorProps) {
+  if (selectionCount > 1) {
+    return (
+      <div className="flex h-full flex-col overflow-y-auto scrollbar-thin">
+        <div className="flex items-center justify-between gap-2 border-b border-border/50 px-3 py-2.5">
+          <div className="min-w-0">
+            <div className="font-mono text-micro text-muted-foreground">多选</div>
+            <div className="mt-0.5 text-xs font-medium text-foreground">{selectionCount} 个元素</div>
+          </div>
+          <div className="flex items-center gap-1">
+            <IconButton label="复制选区" onClick={onDuplicate}><Copy size={14} /></IconButton>
+            <IconButton label="删除选区" onClick={onDelete}><Trash2 size={14} /></IconButton>
+          </div>
+        </div>
+        <Section title="对齐画板">
+          <div className="grid grid-cols-3 gap-1">
+            {([
+              ['left', '左'],
+              ['hcenter', '水平中'],
+              ['right', '右'],
+              ['top', '上'],
+              ['vcenter', '垂直中'],
+              ['bottom', '下'],
+            ] as const).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => onAlign(id)}
+                className="h-7 rounded-md border border-border/60 text-caption text-muted-foreground transition-colors duration-fast hover:bg-muted/50 hover:text-foreground"
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </Section>
+        <Section title="分组">
+          <div className="flex gap-1">
+            <button
+              type="button"
+              onClick={onGroup}
+              className="h-7 flex-1 rounded-md border border-border/60 text-caption text-foreground transition-colors duration-fast hover:bg-muted/50"
+            >
+              成组（Ctrl+G）
+            </button>
+            <button
+              type="button"
+              onClick={onUngroup}
+              className="h-7 flex-1 rounded-md border border-border/60 text-caption text-foreground transition-colors duration-fast hover:bg-muted/50"
+            >
+              解组（Ctrl+Shift+G）
+            </button>
+          </div>
+        </Section>
+        <div className="px-3 py-4 text-caption leading-5 text-muted-foreground">
+          <p>多选状态下可以整体拖动、对齐画板或成组。</p>
+          <p className="mt-1">要改单个元素的具体属性，在图层里单击它。</p>
+          <p className="mt-3">当前画板共 {elementCount} 个元素。</p>
+        </div>
+      </div>
+    )
+  }
+
   if (!element) {
     return (
       <div className="flex h-full flex-col overflow-y-auto scrollbar-thin">

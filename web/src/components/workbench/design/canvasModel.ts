@@ -224,6 +224,35 @@ export function createImageElement(
   }
 }
 
+/** 组标签：非空、≤64 字符才算有效，否则视为没有组。 */
+function readGroupId(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined
+  const trimmed = value.trim().slice(0, 64)
+  return trimmed || undefined
+}
+
+/**
+ * 自愈：把只剩一个成员的组标签剥掉。
+ *
+ * 元素被删、被解组、导入残缺数据时都会留下「单元素组」——它在界面上看不出
+ * 任何差别，却会让 `expandSelection` 每次都多做一轮无用展开。
+ */
+export function pruneGroups(elements: readonly DesignElement[]): DesignElement[] {
+  const counts = new Map<string, number>()
+  for (const element of elements) {
+    if (!element.groupId) continue
+    counts.set(element.groupId, (counts.get(element.groupId) ?? 0) + 1)
+  }
+  let changed = false
+  const next = elements.map((element) => {
+    if (!element.groupId || (counts.get(element.groupId) ?? 0) >= 2) return element
+    changed = true
+    const { groupId: _drop, ...rest } = element
+    return rest as DesignElement
+  })
+  return changed ? next : [...elements]
+}
+
 function normalizeElement(value: unknown, index: number, seenIds: Set<string>): DesignElement | null {
   if (!isRecord(value)) return null
   const type = value.type
@@ -244,6 +273,7 @@ function normalizeElement(value: unknown, index: number, seenIds: Set<string>): 
     opacity: readNumber(value.opacity, 1, 0, 1),
     locked: readBoolean(value.locked, false),
     hidden: readBoolean(value.hidden, false),
+    ...(readGroupId(value.groupId) ? { groupId: readGroupId(value.groupId) } : {}),
   }
 
   if (type === 'text') {
@@ -394,12 +424,14 @@ export function normalizeDesignProject(value: unknown): DesignProject {
     ...(artboardGradient ? { gradient: artboardGradient } : {}),
   }
   const seenIds = new Set<string>()
-  const elements = Array.isArray(value.elements)
-    ? value.elements
-      .slice(0, MAX_ELEMENTS)
-      .map((element, index) => normalizeElement(element, index, seenIds))
-      .filter((element): element is DesignElement => element !== null)
-    : []
+  const elements = pruneGroups(
+    Array.isArray(value.elements)
+      ? value.elements
+        .slice(0, MAX_ELEMENTS)
+        .map((element, index) => normalizeElement(element, index, seenIds))
+        .filter((element): element is DesignElement => element !== null)
+      : [],
+  )
   return {
     version: 1,
     name: readString(value.name, '未命名设计', 80),

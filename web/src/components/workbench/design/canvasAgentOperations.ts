@@ -99,7 +99,9 @@ export type CanvasAgentOperation =
   | { op: 'remove'; id: string }
   | { op: 'duplicate'; id: string }
   | { op: 'reorder'; id: string; direction: 'up' | 'down' }
-  | { op: 'select'; id: string | null }
+  | { op: 'select'; id?: string | string[] | null; ids?: string[] }
+  | { op: 'group'; ids?: string[] }
+  | { op: 'ungroup'; ids?: string[] }
   | { op: 'clear' }
   | { op: 'undo' }
   | { op: 'redo' }
@@ -107,7 +109,10 @@ export type CanvasAgentOperation =
 export interface CanvasAgentApplyResult {
   project: DesignProject
   changed: boolean
+  /** 恰好选中一个时是它，否则 null（与前端 controller.selectedId 同语义）。 */
   selectedId: string | null
+  /** 完整选区，可能为空、一个或多个。 */
+  selectedIds: string[]
   addedIds: string[]
   changedIds: string[]
   removedIds: string[]
@@ -136,6 +141,7 @@ export interface CanvasAgentProjectSummary {
   elementCount: number
   elements: CanvasAgentElementSummary[]
   selectedId: string | null
+  selectedIds: string[]
   updatedAt: number
 }
 
@@ -225,6 +231,7 @@ export function applyDesignOperations(
   source: DesignProject,
   operations: readonly CanvasAgentOperation[],
   currentSelectedId: string | null = null,
+  currentSelectedIds: readonly string[] = [],
 ): CanvasAgentApplyResult {
   if (!Array.isArray(operations) || operations.length === 0) {
     throw new Error('operations 不能为空')
@@ -234,7 +241,11 @@ export function applyDesignOperations(
   }
 
   let project = source
-  let selectedId = currentSelectedId
+  let selectedIds = currentSelectedIds.length > 0
+    ? [...currentSelectedIds]
+    : currentSelectedId
+      ? [currentSelectedId]
+      : []
   let changed = false
   const addedIds: string[] = []
   const changedIds: string[] = []
@@ -314,7 +325,7 @@ export function applyDesignOperations(
         letterSpacing: clamp(readNumber(raw.letterSpacing, base.letterSpacing), -20, 120),
       }
       project = appendElement(project, clampElementBox(element, project.artboard), addedIds)
-      selectedId = element.id
+      selectedIds = [element.id]
       changed = true
       continue
     }
@@ -348,7 +359,7 @@ export function applyDesignOperations(
         ...(shadow ? { shadow } : {}),
       }
       project = appendElement(project, clampElementBox(element, project.artboard), addedIds)
-      selectedId = element.id
+      selectedIds = [element.id]
       changed = true
       continue
     }
@@ -391,7 +402,7 @@ export function applyDesignOperations(
         ...(shadow ? { shadow } : {}),
       }
       project = appendElement(project, clampElementBox(element, project.artboard), addedIds)
-      selectedId = element.id
+      selectedIds = [element.id]
       changed = true
       continue
     }
@@ -422,7 +433,7 @@ export function applyDesignOperations(
       findElement(project, id)
       project = { ...project, elements: project.elements.filter((item) => item.id !== id) }
       removedIds.push(id)
-      if (selectedId === id) selectedId = null
+      selectedIds = selectedIds.filter((item) => item !== id)
       changed = true
       continue
     }
@@ -439,7 +450,7 @@ export function applyDesignOperations(
         y: source.y + 24,
       }
       project = appendElement(project, copy, addedIds)
-      selectedId = copy.id
+      selectedIds = [copy.id]
       changed = true
       continue
     }
@@ -456,16 +467,78 @@ export function applyDesignOperations(
     }
 
     if (op === 'select') {
-      const id = raw.id === null ? null : readString(raw.id, '', 128)
-      if (id) findElement(project, id)
-      selectedId = id
+      // 兼容两种写法：`id` 单个（可为 null 清空）与 `ids` 数组。
+      const rawIds = (raw as { ids?: unknown }).ids
+      const single = (raw as { id?: unknown }).id
+      const list = Array.isArray(rawIds)
+        ? rawIds
+          .filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+          .map((item) => item.trim().slice(0, 128))
+        : single === null
+          ? []
+          : Array.isArray(single)
+            ? single.filter((item): item is string => typeof item === 'string').map((item) => item.slice(0, 128))
+            : typeof single === 'string' && single.trim()
+              ? [single.trim().slice(0, 128)]
+              : []
+      for (const id of list) findElement(project, id)
+      selectedIds = list
+      continue
+    }
+
+    if (op === 'group') {
+      const rawIds = (raw as { ids?: unknown }).ids
+      const requested = Array.isArray(rawIds)
+        ? rawIds.filter((item): item is string => typeof item === 'string').map((item) => item.slice(0, 128))
+        : [...selectedIds]
+      if (requested.length < 2) throw new Error('group 至少需要选中 2 个元素')
+      for (const id of requested) findElement(project, id)
+      const groupId = `group-${generateUUID()}`
+      const picked = new Set(requested)
+      project = {
+        ...project,
+        elements: project.elements.map((item) => (
+          picked.has(item.id) ? { ...item, groupId } : item
+        )),
+      }
+      selectedIds = requested
+      changed = true
+      for (const id of requested) changedIds.push(id)
+      messages.push(`已把 ${requested.length} 个元素成组`)
+      continue
+    }
+
+    if (op === 'ungroup') {
+      const rawIds = (raw as { ids?: unknown }).ids
+      const requested = Array.isArray(rawIds)
+        ? rawIds.filter((item): item is string => typeof item === 'string').map((item) => item.slice(0, 128))
+        : [...selectedIds]
+      if (requested.length === 0) throw new Error('ungroup 需要指定元素')
+      // 传组里任一成员即解整组：先收集这些元素所属的组标签。
+      const groups = new Set<string>()
+      for (const id of requested) {
+        const element = findElement(project, id)
+        if (element.groupId) groups.add(element.groupId)
+      }
+      if (groups.size === 0) throw new Error('ungroup 的选区里没有成组的元素')
+      project = {
+        ...project,
+        elements: project.elements.map((item) => {
+          if (!item.groupId || !groups.has(item.groupId)) return item
+          const { groupId: _drop, ...rest } = item
+          return rest as DesignElement
+        }),
+      }
+      changed = true
+      for (const id of requested) changedIds.push(id)
+      messages.push(`已解散 ${groups.size} 个组`)
       continue
     }
 
     if (op === 'clear') {
       for (const item of project.elements) removedIds.push(item.id)
       project = { ...project, elements: [] }
-      selectedId = null
+      selectedIds = []
       changed = true
       continue
     }
@@ -481,10 +554,12 @@ export function applyDesignOperations(
   if (normalized.elements.length !== project.elements.length) {
     messages.push('部分元素被归一化丢弃（缺少图片资源或元素数量超过上限）')
   }
+  const normalizedSelection = selectedIds.filter((id) => normalized.elements.some((item) => item.id === id))
   return {
     project: normalized,
     changed,
-    selectedId,
+    selectedId: normalizedSelection.length === 1 ? normalizedSelection[0]! : null,
+    selectedIds: normalizedSelection,
     addedIds,
     changedIds,
     removedIds,
@@ -501,6 +576,7 @@ function textPreview(text: string): string {
 export function summarizeDesignProject(
   project: DesignProject,
   selectedId: string | null = null,
+  selectedIds: readonly string[] = [],
 ): CanvasAgentProjectSummary {
   const elements: CanvasAgentElementSummary[] = project.elements.map((element) => {
     const base = {
@@ -515,6 +591,7 @@ export function summarizeDesignProject(
       opacity: element.opacity,
       locked: element.locked,
       hidden: element.hidden,
+      ...(element.groupId ? { groupId: element.groupId } : {}),
     }
     if (element.type === 'text') {
       return {
@@ -555,6 +632,11 @@ export function summarizeDesignProject(
     elementCount: elements.length,
     elements,
     selectedId,
+    selectedIds: selectedIds.length > 0
+      ? [...selectedIds]
+      : selectedId
+        ? [selectedId]
+        : [],
     updatedAt: project.updatedAt,
   }
 }
