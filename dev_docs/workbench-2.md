@@ -633,6 +633,34 @@ Web 包明确降级：没有 preload 时不显示文件/变更/命令/浏览器 
 `Invoke-WebRequest -UseBasicParsing`：Windows PowerShell 5.1 默认 IE/COM 解析管线在无交互会话里首次初始化会卡死，
 显式关掉 DOM 解析后测试可重复。
 
+## 9. 输入框拆分：ChatInput（2026-12-10）
+
+`web/src/components/chat/ChatInput.tsx` 到过 752 行（上限 800），是本轮体检里离棘轮最近的文件。
+拆成「视图 / 附件状态机 / 听写」三块：
+
+| 文件 | 行数 | 职责 |
+| --- | ---: | --- |
+| `ChatInput.tsx` | 593 | 文本状态、`@` 与 `/` 两个菜单的游标、模型/思考/权限选择器、发送 |
+| `composerPickers.tsx` | 174 | 附件菜单、链接输入条、两个 listbox（纯展示 + 回调） |
+| `useComposerAttachments.ts` | 169 | refs 状态、上传、文件/文件夹/链接，以及三个全局事件桥 |
+| `useDictation.ts` | 99 | Web Speech 听写 |
+
+**为什么事件桥必须整块搬。** 原有 5 个 `window.addEventListener`（`add-file-ref`、`add-image-ref`、
+`append-composer`、`set-composer`、`focus-composer`）都是进程级副作用；分散在两个文件里会变成
+两处订阅点，谁都说不清谁先 fire。三个与附件相关的整块进 hook，两个与文本/焦点相关的留在输入框。
+
+**顺手修的真 bug。** `useDictation` 补了卸载清理：原实现没有卸载时 `stop()`，识别器继续跑，
+`onend` / `onerror` 回来时对已卸载组件调 `setListening`。
+
+**没拆 `useContextItems`。** 上下文快照与 `refs` 在 `allRefs` 里合并去重，拆开还得把两个状态
+再缝一次，属于为拆而拆。
+
+**无障碍契约不能断。** listbox 的 `id`（`composer-at-list` / `composer-slash-list`）与
+`role="option"` 的编号 id 被 `aria-controls` / `aria-activedescendant` 直接引用，
+`_ui-chat-driver.cjs` 也按 aria 钩子找元素；拆走的只是 JSX，id 生成函数与组件一起搬。
+
+真机验证：`/` 出 11 条候选、`aria-expanded`/`aria-controls` 正确；`@rea` 出 3 条、
+点选后文本变 `@read ` 且菜单收起；附件菜单五项齐全。
 ## 8. Cowork 运行器拆分（2026-12-10）
 
 `bun-backend/src/services/cowork-orchestrator.ts` 到过 787 行（上限 800）。按「生命周期 vs 事件落库」

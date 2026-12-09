@@ -1,13 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Composer, ComposerFooter, ComposerFooterEnd, ComposerPick } from '@/components/ui/composer'
-import { Button } from '@/components/ui/button'
 import type { ModelInfo } from '@/types/chat'
 import type { ParsedRef } from '@/utils/references'
 import { safeCopyText } from '@/lib/clipboard'
 import { buildModelOptions } from '@/lib/modelOptions'
 import { api } from '@/api'
 import { MODE_SHORT_LABELS, useSessionPermissionMode } from '@/hooks/useSessionPermissionMode'
-import { Paperclip, X, FileText, FolderOpen, Link2, Sticker, Mic, Layers } from 'lucide-react'
+import { Paperclip, X, Mic, Layers } from 'lucide-react'
 import { StickerPicker, type Sticker as StickerItem } from '@/components/chat/StickerPicker'
 import { StickerManagerDialog } from '@/components/chat/StickerManagerDialog'
 import { useChatStore } from '@/stores/chat'
@@ -25,6 +24,18 @@ import {
   type ContextItem,
 } from '@/context/contextItems'
 import { subscribeContextItems } from '@/context/contextBus'
+import {
+  AT_LIST_ID,
+  SLASH_LIST_ID,
+  AtMentionList,
+  AttachMenu,
+  LinkInputPopover,
+  SlashCommandList,
+  atOptionId,
+  slashOptionId,
+} from './composerPickers'
+import { useComposerAttachments } from './useComposerAttachments'
+import { useDictation } from './useDictation'
 
 export interface SlashCommandDef {
   name: string
@@ -70,9 +81,7 @@ export function ChatInput(props: ChatInputProps) {
   const { sessionId, isStreaming, connected, canSend, models, initialProviderId, initialModelName, onSend, onStop, onModelChange, onSlashCommand, reconnectExhausted, onReconnect } = props
   const permission = useSessionPermissionMode(sessionId)
   const [text, setText] = useState('')
-  const [refs, setRefs] = useState<ParsedRef[]>([])
   const [contextItems, setContextItems] = useState<ContextItem[]>([])
-  const [uploading, setUploading] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
   const [attachMenu, setAttachMenu] = useState(false)
   const [stickerOpen, setStickerOpen] = useState(false)
@@ -80,8 +89,6 @@ export function ChatInput(props: ChatInputProps) {
   const restoreStickerFocus = useRef(false)
   const [linkMode, setLinkMode] = useState(false)
   const [linkValue, setLinkValue] = useState('')
-  const [listening, setListening] = useState(false)
-  const recognitionRef = useRef<{ stop: () => void } | null>(null)
   const [providerId, setProviderId] = useState(initialProviderId || models[0]?.provider || '')
   const [modelName, setModelName] = useState(initialModelName || models[0]?.name || '')
   const [atOpen, setAtOpen] = useState(false)
@@ -93,6 +100,14 @@ export function ChatInput(props: ChatInputProps) {
   const [slashFilter, setSlashFilter] = useState('')
   const [slashActive, setSlashActive] = useState(0)
   const [notice, setNotice] = useState('')
+  const attachments = useComposerAttachments({ sessionId, setText, onNotice: setNotice })
+  /** hook 返回「需要提示给用户的话」，空串表示无事发生。 */
+  const tip = async (pending: Promise<string> | string) => {
+    const message = await pending
+    if (message) setNotice(message)
+  }
+  const dictation = useDictation()
+  const { refs, setRefs, uploading } = attachments
 
   // C5：工作台上下文总线。面板只发 ContextItem，输入框按会话接收；
   // 快照存 localStorage（会话级 key），关掉工作台/刷新后引用还在。
@@ -141,73 +156,6 @@ export function ChatInput(props: ChatInputProps) {
     setContextItems([])
     try { if (sessionId) clearContextSnapshot(window.localStorage, sessionId) } catch { /* 隐私模式 */ }
   }
-
-  // 文件面板的“加入对话”：桌面工作台不直接持有输入框状态，用窄事件桥回传。
-  useEffect(() => {
-    const handler = (event: Event) => {
-      const detail = (event as CustomEvent<{ path?: unknown; label?: unknown; sessionId?: unknown }>).detail
-      if (!detail || typeof detail.path !== 'string' || typeof detail.label !== 'string') return
-      // Workbench 只属于当前会话；QuickChat 等其他输入框不能收到这条引用。
-      if ((detail.sessionId ?? null) !== (sessionId ?? null)) return
-      setRefs((prev) => {
-        if (prev.some((ref) => ref.type === 'file' && ref.path === detail.path)) return prev
-        return [...prev, { type: 'file', label: detail.label, path: detail.path } as ParsedRef]
-      })
-      setNotice('已加入对话引用')
-    }
-    window.addEventListener('maxma:add-file-ref', handler)
-    return () => window.removeEventListener('maxma:add-file-ref', handler)
-  }, [sessionId])
-
-  // 浏览器截图标注：data URL → 上传 → 图片引用，和普通粘贴图片走同一条链路。
-  useEffect(() => {
-    const handler = (event: Event) => {
-      const detail = (event as CustomEvent<{ dataUrl?: unknown; label?: unknown; sessionId?: unknown }>).detail
-      if (!detail || typeof detail.dataUrl !== 'string' || typeof detail.label !== 'string') return
-      if ((detail.sessionId ?? null) !== (sessionId ?? null)) return
-      void (async () => {
-        setUploading(true)
-        try {
-          const comma = (detail.dataUrl as string).indexOf(',')
-          const binary = atob((detail.dataUrl as string).slice(comma + 1))
-          const bytes = new Uint8Array(binary.length)
-          for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index)
-          const file = new File([bytes], detail.label as string, { type: 'image/png' })
-          const res = await api.uploadImage(file)
-          setRefs((prev) => [...prev, {
-            type: 'image',
-            label: res.filename,
-            path: res.path,
-            preview: URL.createObjectURL(file),
-          } as ParsedRef])
-          setNotice('截图已加入对话')
-        } catch (e) {
-          setNotice('截图上传失败：' + (e instanceof Error ? e.message : String(e)))
-        } finally {
-          setUploading(false)
-        }
-      })()
-    }
-    window.addEventListener('maxma:add-image-ref', handler)
-    return () => window.removeEventListener('maxma:add-image-ref', handler)
-  }, [sessionId])
-
-  useEffect(() => {
-    const handler = (event: Event) => {
-      const detail = (event as CustomEvent<{ text?: unknown; sessionId?: unknown }>).detail
-      if (!detail || typeof detail.text !== 'string') return
-      if ((detail.sessionId ?? null) !== (sessionId ?? null)) return
-      setText((prev) => prev ? `${prev}\n${detail.text}` : detail.text as string)
-      setNotice('已插入元素选择器')
-    }
-    window.addEventListener('maxma:append-composer', handler)
-    return () => window.removeEventListener('maxma:append-composer', handler)
-  }, [sessionId])
-
-  useEffect(() => {
-    if (!providerId && models[0]) setProviderId(models[0].provider)
-    if (!modelName && models[0]) setModelName(models[0].name)
-  }, [models, providerId, modelName])
 
   useEffect(() => {
     const onSet = (e: Event) => {
@@ -368,37 +316,6 @@ export function ChatInput(props: ChatInputProps) {
     return false
   }
 
-  const addFileRefs = async (kind: 'file' | 'folder') => {
-    setAttachMenu(false)
-    try {
-      const bridge = window.maxmaDesktop
-      if (!bridge?.pickPath) {
-        setNotice('文件/文件夹选择只在 Maxma 桌面端可用；Web 端请使用上传入口。')
-        return
-      }
-      const picked = await bridge.pickPath(kind)
-      if (picked.canceled || !picked.path) return
-      const paths = [picked.path]
-      setRefs((prev) => [...prev, ...paths.map((p) => ({
-        type: kind === 'file' ? 'file' : 'folder',
-        label: p.split(/[\\/]/).pop() || p,
-        path: p,
-      } as ParsedRef))])
-    } catch (e) {
-      setNotice(`${kind === 'file' ? '文件' : '文件夹'}选择失败：${e instanceof Error ? e.message : String(e)}`)
-    }
-  }
-
-  const addLinkRef = () => {
-    const url = linkValue.trim()
-    if (!url) return
-    try {
-      const parsed = new URL(url)
-      setRefs((prev) => [...prev, { type: 'web_link', label: parsed.hostname, url: parsed.toString(), domain: parsed.hostname } as ParsedRef])
-      setLinkValue(''); setLinkMode(false)
-    } catch { setNotice('链接格式无效，请填写完整的 http(s) 地址') }
-  }
-
   const insertSticker = (sticker: StickerItem) => {
     const marker = sticker.marker ?? `<sticker:${sticker.path}>`
     setText((prev) => (prev ? `${prev} ${marker}` : marker))
@@ -435,49 +352,6 @@ export function ChatInput(props: ChatInputProps) {
     } else {
       setNotice('表情发送失败，请检查连接后重试')
     }
-  }
-
-  /** 语音输入（Web Speech API 听写，零付费 API）。 */
-  const toggleDictation = () => {
-    type Rec = new () => {
-      lang: string; interimResults: boolean; continuous: boolean
-      onresult: (e: { resultIndex: number; results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal: boolean }> }) => void
-      onend: () => void; onerror: () => void
-      start: () => void; stop: () => void
-    }
-    const w = window as unknown as { SpeechRecognition?: Rec; webkitSpeechRecognition?: Rec }
-    const Ctor = w.SpeechRecognition ?? w.webkitSpeechRecognition
-    if (!Ctor) { setNotice('当前环境不支持语音输入'); return }
-    if (listening) { recognitionRef.current?.stop(); setListening(false); return }
-    const rec = new Ctor()
-    rec.lang = 'zh-CN'; rec.interimResults = true; rec.continuous = false
-    rec.onresult = (e) => {
-      let text = ''
-      for (let i = e.resultIndex; i < e.results.length; i++) text += e.results[i][0].transcript
-      if (text) setText((prev) => (prev ? `${prev} ${text}` : text))
-    }
-    rec.onend = () => setListening(false)
-    rec.onerror = () => { setListening(false); setNotice('语音识别失败，请检查麦克风权限') }
-    recognitionRef.current = rec
-    try { rec.start(); setListening(true) } catch { setNotice('无法启动语音输入') }
-  }
-
-  const onPickFiles = async (files: FileList | null) => {
-    if (!files?.length) return
-    setUploading(true)
-    try {
-      for (const file of Array.from(files)) {
-        const res = await api.uploadImage(file)
-        setRefs((prev) => [...prev, {
-          type: 'image',
-          label: res.filename,
-          path: res.path,
-          preview: URL.createObjectURL(file),
-        } as ParsedRef])
-      }
-    } catch (e) {
-      setNotice('附件上传失败：' + (e instanceof Error ? e.message : String(e)))
-    } finally { setUploading(false); if (fileRef.current) fileRef.current.value = '' }
   }
 
   const submit = () => {
@@ -519,8 +393,8 @@ export function ChatInput(props: ChatInputProps) {
   // 叠在一起会挡住候选，谁也说不出 Tab 会选哪个。`@` 更具体，优先它。
   const atMenuOpen = atOpen && atMatches.length > 0
   const slashMenuOpen = !atMenuOpen && slashOpen && slashMatches.length > 0
-  const activeMenuId = atMenuOpen ? 'composer-at-list' : slashMenuOpen ? 'composer-slash-list' : undefined
-  const activeOptionId = atMenuOpen ? `composer-at-${atActive}` : slashMenuOpen ? `composer-slash-${slashActive}` : undefined
+  const activeMenuId = atMenuOpen ? AT_LIST_ID : slashMenuOpen ? SLASH_LIST_ID : undefined
+  const activeOptionId = atMenuOpen ? atOptionId(atActive) : slashMenuOpen ? slashOptionId(slashActive) : undefined
 
   return (
     <div className="shrink-0 px-4 pb-4">
@@ -541,19 +415,13 @@ export function ChatInput(props: ChatInputProps) {
       )}
       <div className="relative mx-auto max-w-3xl">
         {attachMenu && (
-          <div role="menu" aria-label="附件类型" className="absolute bottom-full left-0 z-30 mb-2 w-44 rounded-xl bg-popover p-2">
-            {[
-              { key: 'image', icon: Paperclip, label: '图片', run: () => { setAttachMenu(false); fileRef.current?.click() } },
-              { key: 'file', icon: FileText, label: '文件', run: () => void addFileRefs('file') },
-              { key: 'folder', icon: FolderOpen, label: '文件夹', run: () => void addFileRefs('folder') },
-              { key: 'link', icon: Link2, label: '链接', run: () => { setAttachMenu(false); setLinkMode(true) } },
-              { key: 'sticker', icon: Sticker, label: '表情', run: () => { setAttachMenu(false); setStickerOpen(true) } },
-            ].map(({ key, icon: Icon, label, run }) => (
-              <button key={key} type="button" role="menuitem" onClick={run} className={cn('flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-ui', interactive, focusRing, 'hover:bg-accent/60')}>
-                <Icon className="size-3.5" /> {label}
-              </button>
-            ))}
-          </div>
+          <AttachMenu
+            onPickImage={() => { setAttachMenu(false); fileRef.current?.click() }}
+            onPickFile={() => { setAttachMenu(false); void tip(attachments.addPathRefs('file')) }}
+            onPickFolder={() => { setAttachMenu(false); void tip(attachments.addPathRefs('folder')) }}
+            onAddLink={() => { setAttachMenu(false); setLinkMode(true) }}
+            onPickSticker={() => { setAttachMenu(false); setStickerOpen(true) }}
+          />
         )}
         {stickerOpen && (
           <StickerPicker
@@ -565,62 +433,32 @@ export function ChatInput(props: ChatInputProps) {
         )}
         <StickerManagerDialog open={stickerManagerOpen} onOpenChange={setStickerManagerOpen} />
         {linkMode && (
-          <div className="absolute bottom-full left-0 z-30 mb-2 flex w-full max-w-md items-center gap-2 rounded-xl bg-popover p-3">
-            <input
-              autoFocus
-              value={linkValue}
-              onChange={(e) => setLinkValue(e.target.value)}
-              onKeyDown={(e) => { if (e.key === 'Enter') addLinkRef(); if (e.key === 'Escape') setLinkMode(false) }}
-              placeholder="粘贴链接，例如 https://example.com/a"
-              className={cn('min-w-0 flex-1 border-y border-[var(--nd-rule-strong)] bg-[var(--nd-paper)] px-2 py-2 font-mono text-micro', focusRing)}
-              aria-label="链接地址"
-            />
-            <Button size="sm" onClick={addLinkRef}>添加</Button>
-            <Button variant="ghost" size="icon-sm" aria-label="取消添加链接" onClick={() => setLinkMode(false)}><X /></Button>
-          </div>
+          <LinkInputPopover
+            value={linkValue}
+            onChange={setLinkValue}
+            onAdd={() => {
+              const message = attachments.addLinkRef(linkValue)
+              if (message) setNotice(message)
+              else { setLinkValue(''); setLinkMode(false) }
+            }}
+            onCancel={() => setLinkMode(false)}
+          />
         )}
-        {atOpen && atMatches.length > 0 && (
-          <div role="listbox" id="composer-at-list" aria-label="工具提及" className="absolute bottom-full left-0 right-0 z-30 mb-2 max-h-56 overflow-y-auto scrollbar-thin rounded-xl bg-popover p-2">
-            {atMatches.map((t, i) => (
-              <button
-                key={t.name}
-                type="button"
-                role="option"
-                id={`composer-at-${i}`}
-                aria-selected={i === atActive}
-                data-active={i === atActive ? 'true' : undefined}
-                className={cn('flex w-full items-baseline gap-2 rounded-lg px-2.5 py-1.5 text-left text-ui', interactive, focusRing, 'hover:bg-accent/50 aria-selected:bg-accent')}
-                onMouseEnter={() => setAtActive(i)}
-                onClick={() => insertToolMention(t.name)}
-              >
-                <span className="font-mono text-meta">@{t.name}</span>
-                <span className="truncate text-muted-foreground">{t.label || t.description || ''}</span>
-              </button>
-            ))}
-          </div>
+        {atMenuOpen && (
+          <AtMentionList
+            matches={atMatches}
+            active={atActive}
+            onHover={setAtActive}
+            onPick={insertToolMention}
+          />
         )}
         {slashMenuOpen && (
-          <div role="listbox" id="composer-slash-list" aria-label="斜杠命令" className="absolute bottom-full left-0 right-0 z-30 mb-2 max-h-64 overflow-y-auto scrollbar-thin rounded-xl bg-popover p-2">
-            {slashMatches.map((c, i) => (
-              <button
-                key={c.name}
-                type="button"
-                role="option"
-                id={`composer-slash-${i}`}
-                aria-selected={i === slashActive}
-                className={cn('flex w-full items-baseline gap-2 rounded-lg px-2.5 py-1.5 text-left text-ui', interactive, focusRing, 'hover:bg-accent/50 aria-selected:bg-accent')}
-                onMouseEnter={() => setSlashActive(i)}
-                onClick={() => void runSlash(c.name, '')}
-              >
-                <span className="font-mono text-meta">/{c.name}</span>
-                <span className="truncate text-muted-foreground">{c.description}</span>
-                {c.source === 'template' ? (
-                  <span className="ml-auto shrink-0 rounded-sm bg-muted px-1.5 py-0.5 text-caption text-muted-foreground">模板</span>
-                ) : null}
-              </button>
-            ))}
-            <div className="px-2 pt-1 font-mono text-micro text-muted-foreground">↑↓ 选择 · Tab 采用 · Esc 收起</div>
-          </div>
+          <SlashCommandList
+            matches={slashMatches}
+            active={slashActive}
+            onHover={setSlashActive}
+            onPick={(name) => void runSlash(name, '')}
+          />
         )}
         <Composer
           value={text}
@@ -655,7 +493,7 @@ export function ChatInput(props: ChatInputProps) {
           }}
           leading={
             <>
-              <input ref={fileRef} type="file" accept="image/*" multiple className="hidden" onChange={(e) => void onPickFiles(e.target.files)} aria-label="添加附件" />
+              <input ref={fileRef} type="file" accept="image/*" multiple className="hidden" onChange={(e) => void tip(attachments.pickImages(e.target.files))} aria-label="添加附件" />
               <button
                 type="button"
                 className={cn('flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground', interactive, focusRing, 'hover:bg-accent hover:text-foreground disabled:opacity-50')}
@@ -669,11 +507,14 @@ export function ChatInput(props: ChatInputProps) {
               <button
                 type="button"
                 className={cn('flex size-7 shrink-0 items-center justify-center rounded-md', interactive, focusRing,
-                  listening ? 'text-foreground' : 'text-muted-foreground hover:bg-accent hover:text-foreground')}
-                onClick={toggleDictation}
+                  dictation.listening ? 'text-foreground' : 'text-muted-foreground hover:bg-accent hover:text-foreground')}
+                onClick={() => {
+                  const message = dictation.toggle((chunk) => setText((prev) => (prev ? `${prev} ${chunk}` : chunk)))
+                  if (message) setNotice(message)
+                }}
                 disabled={isStreaming}
-                aria-pressed={listening}
-                aria-label={listening ? '停止语音输入' : '语音输入'}
+                aria-pressed={dictation.listening}
+                aria-label={dictation.listening ? '停止语音输入' : '语音输入'}
                 title="语音输入（Web Speech）"
               >
                 <Mic className="size-4" />
