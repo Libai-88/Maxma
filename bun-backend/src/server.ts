@@ -67,6 +67,7 @@ import { createGitRoutes } from "./routes/git";
 import { createCodeIndexRoutes } from "./routes/code-index";
 import { createDocIndexRoutes } from "./routes/doc-index";
 import { createHardwareRoutes } from "./routes/hardware";
+import { createGenUiSpikeRoutes } from "./routes/genui-spike";
 import { createDiagnosticsRoutes } from "./routes/diagnostics";
 import { createCapabilitiesRoutes } from "./routes/capabilities";
 import { createCoworkRoutes } from "./routes/cowork";
@@ -380,6 +381,8 @@ app.route("/", createExtensionMarketRoutes());
   app.route("/", createCodeIndexRoutes());
   app.route("/", createDocIndexRoutes());
   app.route("/", createHardwareRoutes());
+  // spike：生成式 UI 验证页的上游转发（只允许本机回环，见文件头）
+  app.route("/", createGenUiSpikeRoutes());
 
   // 2.5b：diagnostics（错误报告 + 前端诊断上报）
   app.route("/", createDiagnosticsRoutes());
