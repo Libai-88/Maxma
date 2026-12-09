@@ -53,6 +53,15 @@ out=$(cd bun-backend && "$BUN" test 2>&1); rc=$?
 say "backend bun test" "$([ "$rc" = 0 ] && echo PASS || echo FAIL)  $(echo "$out" | grep -E '^ *[0-9]+ (pass|fail)' | tr '\n' ' ')"
 [ "$rc" = 0 ] || FAILS=$((FAILS+1))
 
+# TEMP-REAP-001：测试临时目录清理。
+#
+# 测试里 `afterEach` 删不掉自己建的目录：Bun 在 Windows 上打开过的 SQLite 文件，
+# 同进程内 `rm` 永远 EBUSY（close() 之后也一样，1.3.14 实测）。各测试只好各自
+# 退化成「交给系统清理」的空 catch，而系统临时目录并不会自动清——实测累积到
+# 6800+ 个目录 / 23GB。`bun test` 的退出路径也不触发 process.on("exit")，
+# 所以只能由**父进程**在测试进程退出后回收。
+node scripts/reap-test-tmp.mjs 2>/dev/null || true
+
 # 前端（React 19 + Tailwind 4 + Solid Glass）：类型 + 生产构建 + 语义色守卫。
 # 旧 Vue 组件测试套件随重写退役（组件全部重建，测试断言绑定在已删除的 DOM 上）。
 web_tsc=$(cd web && node node_modules/typescript/bin/tsc --noEmit 2>&1); web_rc=$?

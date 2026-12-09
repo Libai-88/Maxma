@@ -2,7 +2,7 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import { zipSync, strToU8, unzipSync, strFromU8 } from "fflate";
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 
 import { editOfficeFileTool, readOfficeFileTool, writeOfficeFileTool } from "../src/tools/office";
 
@@ -13,9 +13,28 @@ async function writeZip(root: string, name: string, files: Record<string, string
   return filePath;
 }
 
+/**
+ * 每个用例都开一个临时工作区。此前没有任何清理：一次全量测试就在 %TEMP%
+ * 留下 17 个 `maxma-office-*`（实测累积 2500+ 个）。清理放 afterEach——
+ * 用例中途断言失败也照样执行，不必让 17 个用例各自写 try/finally。
+ */
+const tempDirs: string[] = [];
+
+async function makeTemp(prefix = "maxma-office-"): Promise<string> {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), prefix));
+  tempDirs.push(dir);
+  return dir;
+}
+
+afterEach(async () => {
+  const dirs = tempDirs.splice(0);
+  // Windows 上句柄偶尔晚几十毫秒释放；删不掉不判红，系统临时目录会兜底。
+  await Promise.all(dirs.map((dir) => fs.rm(dir, { recursive: true, force: true }).catch(() => {})));
+});
+
 describe("office tools", () => {
   test("reads DOCX paragraph text inside the workspace", async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "maxma-office-"));
+    const root = await makeTemp();
     await writeZip(root, "brief.docx", {
       "word/document.xml": "<w:document><w:body><w:p><w:r><w:t>会议纪要</w:t></w:r></w:p><w:p><w:r><w:t>第二段</w:t></w:r></w:p></w:body></w:document>",
     });
@@ -25,7 +44,7 @@ describe("office tools", () => {
   });
 
   test("reads the first XLSX worksheet and shared strings", async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "maxma-office-"));
+    const root = await makeTemp();
     await writeZip(root, "budget.xlsx", {
       "xl/sharedStrings.xml": "<sst><si><t>项目</t></si><si><t>金额</t></si></sst>",
       "xl/worksheets/sheet1.xml": "<worksheet><sheetData><row><c t=\"s\"><v>0</v></c><c t=\"s\"><v>1</v></c></row><row><c><v>42</v></c></row></sheetData></worksheet>",
@@ -36,7 +55,7 @@ describe("office tools", () => {
   });
 
   test("reads all XLSX worksheets by workbook metadata and preserves columns", async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "maxma-office-"));
+    const root = await makeTemp();
     await writeZip(root, "multi.xlsx", {
       "xl/workbook.xml": "<workbook xmlns:r=\"r\"><sheets><sheet name=\"汇总\" sheetId=\"1\" r:id=\"rId1\"/><sheet name=\"明细\" sheetId=\"2\" r:id=\"rId2\"/></sheets></workbook>",
       "xl/_rels/workbook.xml.rels": "<Relationships><Relationship Id=\"rId1\" Target=\"worksheets/sheet1.xml\"/><Relationship Id=\"rId2\" Target=\"worksheets/sheet2.xml\"/></Relationships>",
@@ -51,7 +70,7 @@ describe("office tools", () => {
   });
 
   test("preserves DOCX table rows and columns", async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "maxma-office-"));
+    const root = await makeTemp();
     await writeZip(root, "table.docx", {
       "word/document.xml": "<w:document><w:body><w:p><w:r><w:t>说明</w:t></w:r></w:p><w:tbl><w:tr><w:tc><w:p><w:r><w:t>项目</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>金额</w:t></w:r></w:p></w:tc></w:tr><w:tr><w:tc><w:p><w:r><w:t>A</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>42</w:t></w:r></w:p></w:tc></w:tr></w:tbl></w:body></w:document>",
     });
@@ -60,7 +79,7 @@ describe("office tools", () => {
   });
 
   test("writes XLSX with multiple named sheets and reads them back", async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "maxma-office-"));
+    const root = await makeTemp();
     const write = writeOfficeFileTool(root);
     const output = await write.execute("test", {
       path: "multi.xlsx",
@@ -77,7 +96,7 @@ describe("office tools", () => {
   });
 
   test("reads DOCX heading styles, bold text and images with relationship target", async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "maxma-office-"));
+    const root = await makeTemp();
     await writeZip(root, "styled.docx", {
       "word/styles.xml": "<w:styles><w:style w:type=\"paragraph\" w:styleId=\"Heading1\"><w:name w:val=\"heading 1\"/></w:style></w:styles>",
       "word/_rels/document.xml.rels": "<Relationships><Relationship Id=\"rId5\" Target=\"media/image1.png\"/></Relationships>",
@@ -95,7 +114,7 @@ describe("office tools", () => {
   });
 
   test("writes markdown-like DOCX with heading styles and reads it back", async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "maxma-office-"));
+    const root = await makeTemp();
     const write = writeOfficeFileTool(root);
     const output = await write.execute("test", { path: "report.docx", content: "# 周报\n正文\n- 要点一" });
     expect(output.details).toMatchObject({ ok: true });
@@ -106,7 +125,7 @@ describe("office tools", () => {
   });
 
   test("writes native editable PPTX slides and reads them back per slide", async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "maxma-office-"));
+    const root = await makeTemp();
     const write = writeOfficeFileTool(root);
     const output = await write.execute("test", {
       path: "deck.pptx",
@@ -151,7 +170,7 @@ describe("office tools", () => {
   });
 
   test("falls back to Markdown headings when PPTX slides are omitted", async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "maxma-office-"));
+    const root = await makeTemp();
     const write = writeOfficeFileTool(root);
     const output = await write.execute("test", {
       path: "outline.pptx",
@@ -166,7 +185,7 @@ describe("office tools", () => {
   });
 
   test("rejects PPTX slides without a title", async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "maxma-office-"));
+    const root = await makeTemp();
     const output = await writeOfficeFileTool(root).execute("test", {
       path: "bad.pptx",
       slides: [{ bullets: ["没有标题"] }],
@@ -176,33 +195,29 @@ describe("office tools", () => {
   });
 
   test("rejects files outside the workspace", async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "maxma-office-"));
+    const root = await makeTemp();
     const output = await readOfficeFileTool(root).execute("test", { path: "../outside.txt" });
     expect(output.content[0]?.text).toContain("文件必须位于当前工作区内");
     expect(output.details).toMatchObject({ ok: false });
   });
 
   test("reads an Office artifact inside an explicit staging write root", async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "maxma-office-"));
-    const staging = await fs.mkdtemp(path.join(os.tmpdir(), "maxma-office-staging-"));
-    try {
-      const output = await writeOfficeFileTool(root, [staging]).execute("test", {
-        path: path.join(staging, "brief.docx"),
-        content: "# 选改产物\n原段落",
-      });
-      expect(output.details).toMatchObject({ ok: true, format: "docx" });
-      const read = await readOfficeFileTool(root, [staging]).execute("test", {
-        path: path.join(staging, "brief.docx"),
-      });
-      expect(String(read.content[0]?.text ?? "")).toContain("原段落");
-      expect(read.details).toMatchObject({ ok: true, format: "docx" });
-    } finally {
-      await fs.rm(staging, { recursive: true, force: true });
-    }
+    const root = await makeTemp();
+    const staging = await makeTemp("maxma-office-staging-");
+    const output = await writeOfficeFileTool(root, [staging]).execute("test", {
+      path: path.join(staging, "brief.docx"),
+      content: "# 选改产物\n原段落",
+    });
+    expect(output.details).toMatchObject({ ok: true, format: "docx" });
+    const read = await readOfficeFileTool(root, [staging]).execute("test", {
+      path: path.join(staging, "brief.docx"),
+    });
+    expect(String(read.content[0]?.text ?? "")).toContain("原段落");
+    expect(read.details).toMatchObject({ ok: true, format: "docx" });
   });
 
   test("edits a selected DOCX paragraph without rewriting the document", async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "maxma-office-"));
+    const root = await makeTemp();
     const write = writeOfficeFileTool(root);
     await write.execute("test", { path: "edit.docx", content: "# 标题\n正文保留\n- 要点保留" });
     const edit = editOfficeFileTool(root);
@@ -219,7 +234,7 @@ describe("office tools", () => {
   });
 
   test("edits a selected PPTX slide title in place", async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "maxma-office-"));
+    const root = await makeTemp();
     const write = writeOfficeFileTool(root);
     await write.execute("test", {
       path: "edit.pptx",
@@ -241,7 +256,7 @@ describe("office tools", () => {
   });
 
   test("edits an existing XLSX cell and keeps other cells intact", async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "maxma-office-"));
+    const root = await makeTemp();
     const write = writeOfficeFileTool(root);
     await write.execute("test", {
       path: "edit.xlsx",
@@ -260,7 +275,7 @@ describe("office tools", () => {
   });
 
   test("rejects ambiguous DOCX selection instead of changing the wrong paragraph", async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "maxma-office-"));
+    const root = await makeTemp();
     await writeOfficeFileTool(root).execute("test", { path: "dup.docx", content: "重复\n重复" });
     const output = await editOfficeFileTool(root).execute("test", {
       path: "dup.docx",
@@ -271,7 +286,7 @@ describe("office tools", () => {
   });
 
   test("writes DOCX and XLSX without overwriting by default", async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "maxma-office-"));
+    const root = await makeTemp();
     const tool = writeOfficeFileTool(root);
     const docx = await tool.execute("test", { path: "out.docx", content: "标题\n正文" });
     const xlsx = await tool.execute("test", { path: "out.xlsx", rows: [["项目", "金额"], ["A", 42]] });

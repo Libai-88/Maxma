@@ -490,6 +490,8 @@ const SEED_ROUNDS = [
 let backend = null;
 let stub = null;
 let dataDir = process.env.MAXMA_DATA_DIR ?? "";
+/** 驱动每次启动新建的 Electron profile（约 17MB），退出时统一删。 */
+const profileDirs = [];
 const failures = [];
 
 /** 假 OpenAI 兼容服务：按第几次请求回不同正文，让三个回合各不相同。 */
@@ -665,11 +667,15 @@ try {
       DRIVE_PAGES: JSON.stringify(pages),
       DRIVE_WIDTH: String(width),
       DRIVE_HEIGHT: String(height),
+      // profile 由驱动自己建、父进程负责删：驱动被超时强杀时它来不及清理，
+      // 而父进程的 finally 一定会跑。
+      DRIVE_PROFILE_DIR: path.join(os.tmpdir(), `maxma-visual-profile-${process.pid}-${profileDirs.length}`),
       DRIVE_THEME: process.env.VISUAL_THEME ?? "",
       DRIVE_DENSITY: process.env.VISUAL_DENSITY ?? "",
     };
     delete driverEnv.ELECTRON_RUN_AS_NODE;
     delete driverEnv.ELECTRON_NO_ATTACH_CONSOLE;
+    profileDirs.push(driverEnv.DRIVE_PROFILE_DIR);
 
     const driver = spawn(path.join(REPO, "desktop", "node_modules", "electron", "dist", "electron.exe"), [driverPath], {
       env: driverEnv,
@@ -853,16 +859,30 @@ try {
   if (failures.length) {
     console.error("\n失败：");
     for (const f of failures) console.error("  ✗ " + f);
-    process.exit(1);
+    process.exitCode = 1;
+  } else {
+    console.log(`\n✓ ${result.results.length} 个页面均已截图（尺寸/亮度正常，无高等级 console error）`);
   }
-  console.log(`\n✓ ${result.results.length} 个页面均已截图（尺寸/亮度正常，无高等级 console error）`);
-  process.exit(0);
 } catch (err) {
   console.error(`\n✗ ${err.message}`);
-  process.exit(1);
+  process.exitCode = 1;
 } finally {
   if (backend) {
     try { backend.kill(); } catch { /* */ }
   }
-  // 临时数据目录不删：截图失败时它是最直接的现场。
+  if (stub) {
+    try { stub.stop(true); } catch { /* */ }
+  }
+  for (const dir of profileDirs) {
+    try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* 句柄未释放就让系统回收 */ }
+  }
+  // 启动器退出后 Chromium 写 profile 的句柄不在了，但短暂的落盘延迟仍可能撞上；
+  // 成功后删、失败时留现场。
+  if (dataDir && process.exitCode === 0) {
+    try {
+      fs.rmSync(dataDir, { recursive: true, force: true });
+    } catch { /* Windows 上句柄偶尔晚释放，交给系统临时目录回收 */ }
+  } else if (dataDir) {
+    console.error(`临时数据目录保留供排查：${dataDir}`);
+  }
 }

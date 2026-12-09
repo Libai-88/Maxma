@@ -6,10 +6,8 @@
  */
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
-import * as os from "node:os";
 import * as path from "node:path";
 import { inflateRawSync } from "node:zlib";
-import { Database } from "bun:sqlite";
 
 import {
   BUILTIN_PACK_ID,
@@ -422,27 +420,37 @@ function isSafeEntry(rel: string): boolean {
   return !normalized.startsWith("../") && !path.posix.isAbsolute(normalized) && normalized !== "..";
 }
 
+/**
+ * 校验 index.db 里的表情条数。0 表示空库或坏库。
+ *
+ * ## 为什么用子进程而不是直接 `new Database()`
+ *
+ * Bun 在 Windows 上打开过的 SQLite 文件，进程内**永远**删不掉也改不了名：
+ * `close()` 之后 `unlink`/`rm` 仍然 `EBUSY`，`rename` 仍然 `EPERM`
+ * （实测 Bun 1.3.14；与 readonly 与否无关）。
+ *
+ * 这里是安装链路的第一环，`stage/index.db` 紧接着要被 `rename` 成正式目录，
+ * 所以绝对不能在本进程里打开它。把校验交给一个一次性子进程：句柄随子进程退出
+ * 一起消失，父进程从头到尾没碰过这个文件。
+ *
+ * ## 为什么不改成读文件头
+ *
+ * 只读 header 不会泄漏，但只能确认「是个 SQLite 文件」，校验不出
+ * `memes` 表是否存在、有多少行——而这正是安装时唯一要拦的东西。
+ */
 function validateIndex(dbFile: string): number {
-  // 不在 stage 目录内直接打开 index.db：Windows 上 SQLite close 后仍可能短暂占用，
-  // 会让紧接着的 stage → target 目录 rename 报 EPERM。复制到系统临时目录再校验。
-  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "maxma-pack-check-"));
-  const tempDb = path.join(tempDir, "index.db");
-  try {
-    fs.copyFileSync(dbFile, tempDb);
-    const db = new Database(tempDb, { readonly: true });
-    try {
-      const row = db.prepare("SELECT COUNT(*) AS n FROM memes").get() as { n?: number } | null;
-      return Number(row?.n) || 0;
-    } finally {
-      db.close();
-    }
-  } finally {
-    try {
-      fs.rmSync(tempDir, { recursive: true, force: true });
-    } catch {
-      /* 临时目录交给系统 */
-    }
-  }
+  const script =
+    'const {Database}=require("bun:sqlite");' +
+    'const db=new Database(process.argv[1],{readonly:true});' +
+    'try{const r=db.prepare("SELECT COUNT(*) AS n FROM memes").get();process.stdout.write(String(r&&r.n||0))}' +
+    'finally{db.close()}';
+  const child = Bun.spawnSync([process.execPath, "-e", script, dbFile], {
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  if (child.exitCode !== 0) return 0;
+  const text = child.stdout.toString().trim();
+  return /^\d+$/.test(text) ? Number(text) : 0;
 }
 
 export interface InstallResult {

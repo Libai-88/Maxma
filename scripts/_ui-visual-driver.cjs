@@ -24,7 +24,24 @@ const { app, BrowserWindow } = require("electron");
 // 每次启动换一个干净的 profile：Electron 默认复用 %APPDATA% 下的同一份
 // userData，上一次跑亮色抽查写进 localStorage 的 maxma.theme 会留到下一次，
 // 让"深色基线"悄悄变成亮色（本轮真踩过：基线 luma 从 17 跳到 228）。
-app.setPath("userData", fs.mkdtempSync(path.join(os.tmpdir(), "maxma-visual-profile-")));
+//
+// 路径优先取父进程（verify-ui-visual.mjs）指定的位置：驱动可能被超时强杀，
+// 那时自己删来不及，由父进程的 finally 收尾。单独跑驱动时才自己建。
+const VISUAL_PROFILE_DIR = process.env.DRIVE_PROFILE_DIR || fs.mkdtempSync(path.join(os.tmpdir(), "maxma-visual-profile-"));
+fs.mkdirSync(VISUAL_PROFILE_DIR, { recursive: true });
+app.setPath("userData", VISUAL_PROFILE_DIR);
+
+/**
+ * 退出前收掉 profile：每次跑亮色/密度抽查都会新建一份（约 17MB，
+ * 主要是 Chromium 的 Cache/GPUCache），此前从不删除，实测累积 97 份 / 1.6GB。
+ * 只在**成功**时删：失败的现场留着更有用（与截图落盘同一套判断）。
+ */
+function exitDriver(code) {
+  if (code === 0) {
+    try { fs.rmSync(VISUAL_PROFILE_DIR, { recursive: true, force: true }); } catch { /* 句柄未释放就让系统回收 */ }
+  }
+  app.exit(code);
+}
 
 const BASE = process.env.DRIVE_BASE;
 const OUT = process.env.DRIVE_OUT;
@@ -206,9 +223,9 @@ app.whenReady().then(async () => {
       console.log(`  · ${page.name}  ${size.width}x${size.height}  ${(png.length / 1024).toFixed(1)}KB  luma ${count ? (sum / count).toFixed(1) : 0}  turns ${probe.turns ?? "-"}(virtual ${probe.virtual ?? "-"}/skipped ${probe.skipped ?? "-"})  header ${JSON.stringify(probe.header ?? "")}  @${probe.path}`);
     }
     console.log("VISUAL_RESULT " + JSON.stringify({ results, consoleErrors: logs, stage: "done" }));
-    app.exit(0);
+    exitDriver(0);
   } catch (err) {
     console.log("VISUAL_RESULT " + JSON.stringify({ results, consoleErrors: logs, stage: "failed", error: String(err) }));
-    app.exit(1);
+    exitDriver(1);
   }
 });

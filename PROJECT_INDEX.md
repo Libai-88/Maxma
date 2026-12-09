@@ -395,6 +395,14 @@ preamble → 人设（SOUL）→ 工具/规则 → 生成式界面（最末尾�
 
 ## 契约与规范
 
+**Windows 上的 SQLite 句柄（2026-12-10 实测，改测试或安装/删除代码前必读）**
+Bun 1.3.14 在 Windows 上打开过的 SQLite 文件，**同进程内**永远删不掉也改不了名：
+`close()` 之后 `rm` 仍 `EBUSY`、`rename` 仍 `EPERM`，与是否 `readonly` 无关。
+由此两条约束：① 任何"建临时库 → 开 sqlite → `afterEach` 删目录"的测试都删不掉，
+清理必须交给进程退出之后（`scripts/reap-test-tmp.mjs`，由闸门调用）；
+② 安装链路里不能在本进程打开 `stage/index.db`，否则紧接着的 `stage → target`
+rename 必失败——校验走一次性子进程（`stickers/market.ts` 的 `validateIndex`）。
+
 - [docs/security-contract.md](docs/security-contract.md) — 安全边界
 - [docs/plugin-development.md](docs/plugin-development.md) — 扩展与技能开发（用户扩展 / 内联扩展 / Skill 的分工与生成器）
 - [docs/contracts/agent-rpc.md](docs/contracts/agent-rpc.md) — kernel RPC 方法面
@@ -431,6 +439,7 @@ bash scripts/verify-all-gates.sh             # 交付前全部闸门
 | 脚本 | 用途 |
 | --- | --- |
 | `verify-all-gates.sh` | 交付前全部闸门，按退出码判定（含核心模块覆盖率、上文两条棘轮、前端单测与 ESLint） |
+| `reap-test-tmp.mjs` | 回收测试留在系统临时目录的 `maxma-*` 目录；由 `verify-all-gates.sh` 在测试进程退出后调用，`--dry-run` 只列不删 |
 | `check-type-budget.mjs` | 类型债棘轮，`--write` 下调基线；工具链缺失时报红而不是记 0 |
 | `check-core-coverage.sh` | 核心模块行覆盖率门槛（≥65%），CI 与本地闸门共用同一实现 |
 | `check-file-size-budget.mjs` | 巨型文件体量棘轮（>800 行入基线，只准降），`--write` 收紧 |

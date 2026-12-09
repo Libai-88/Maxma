@@ -20,6 +20,7 @@ import type { OfficeFormat } from './OfficePreview'
 import { FileTree } from './FileTree'
 import { FilesToolbar } from './FilesToolbar'
 import { confirmAction } from '@/components/common/ConfirmDialog'
+import { useTransientNotice } from './useTransientNotice'
 import {
   IMAGE_EXT,
   OFFICE_EXT,
@@ -53,7 +54,7 @@ export function FilesPane({ sessionId }: WorkbenchPaneProps) {
   const [removingRoot, setRemovingRoot] = useState(false)
   const [loadingRoots, setLoadingRoots] = useState(true)
   const [error, setError] = useState('')
-  const [notice, setNotice] = useState('')
+  const { notice, notify, clear: clearNotice } = useTransientNotice()
   const [renaming, setRenaming] = useState(false)
   const [renameValue, setRenameValue] = useState('')
   const [menu, setMenu] = useState<ContextMenuState | null>(null)
@@ -300,8 +301,7 @@ export function FilesPane({ sessionId }: WorkbenchPaneProps) {
     if (!Number.isFinite(size) || !Number.isFinite(mtime)) return
     if (size === activeTab.size && mtime === activeTab.mtime) return
     if (editingPathRef.current === activeTab.path && draftsRef.current[activeTab.path]?.dirty) {
-      setNotice('磁盘文件已更新；保存前请先重新加载，避免覆盖')
-      setTimeout(() => setNotice(''), 2500)
+      notify('磁盘文件已更新；保存前请先重新加载，避免覆盖', 2500)
       return
     }
     const nextTab: WorkspaceTreeEntry = { ...activeTab, size, mtime }
@@ -398,8 +398,7 @@ export function FilesPane({ sessionId }: WorkbenchPaneProps) {
         ...current,
         [tab.path]: { content: file.content, original: file.content, baseHash: file.hash, dirty: false, saving: false, error: '', conflict: false },
       }))
-      setNotice('已保存')
-      setTimeout(() => setNotice(''), 1800)
+      notify('已保存')
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e)
       const conflict = isConflictMessage(message)
@@ -433,8 +432,7 @@ export function FilesPane({ sessionId }: WorkbenchPaneProps) {
           conflict: false,
         },
       }))
-      setNotice('已重新加载磁盘版本')
-      setTimeout(() => setNotice(''), 1800)
+      notify('已重新加载磁盘版本')
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
     }
@@ -461,13 +459,12 @@ export function FilesPane({ sessionId }: WorkbenchPaneProps) {
     if (!activeRoot) return
     const absolute = joinAbsolute(activeRoot.path, tab.path)
     emitFileContext(absolute, tab.name, sessionId)
-    setNotice('已加入对话引用')
-    setTimeout(() => setNotice(''), 1800)
+    notify('已加入对话引用')
   }
 
   function copyPath(tab: PreviewTab) {
     void navigator.clipboard.writeText(tab.path).then(
-      () => { setNotice('已复制相对路径'); setTimeout(() => setNotice(''), 1800) },
+      () => notify('已复制相对路径'),
       () => setError('复制失败，请检查剪贴板权限'),
     )
   }
@@ -504,8 +501,7 @@ export function FilesPane({ sessionId }: WorkbenchPaneProps) {
         const row = result.roots.find((candidate) => candidate.root_id === activeRoot.id)
         if (row?.status === 'error') throw new Error(row.error ?? '代码索引失败')
         if (row?.status === 'ready') {
-          setNotice(`代码索引就绪：${row.fileCount} 个文件`)
-          setTimeout(() => setNotice(''), 3000)
+          notify(`代码索引就绪：${row.fileCount} 个文件`, 3000)
           return
         }
       }
@@ -534,11 +530,11 @@ export function FilesPane({ sessionId }: WorkbenchPaneProps) {
         setDocStatus(row)
         if (row.status === 'error') throw new Error(row.error ?? '文档索引失败')
         if (row.status === 'ready') {
-          setNotice(
+          notify(
             `文档索引就绪：${row.fileCount} 个文件 / ${row.chunkCount} 块` +
               (row.unsupportedCount > 0 ? `，${row.unsupportedCount} 个未识别` : ''),
+            4000,
           )
-          setTimeout(() => setNotice(''), 4000)
           return
         }
       }
@@ -564,7 +560,7 @@ export function FilesPane({ sessionId }: WorkbenchPaneProps) {
       const { hits } = await api.docIndexSearch(query, activeRoot.id, 20)
       if (epoch !== rootEpochRef.current) return
       setDocHits(hits)
-      if (hits.length === 0) setNotice('文档索引里没有匹配片段；如果文件是新加的，先重建索引。')
+      if (hits.length === 0) notify('文档索引里没有匹配片段；如果文件是新加的，先重建索引。', 4000)
     } catch (e) {
       if (epoch === rootEpochRef.current) setError(e instanceof Error ? e.message : String(e))
     } finally {
@@ -585,15 +581,14 @@ export function FilesPane({ sessionId }: WorkbenchPaneProps) {
     if (!activeRoot) return
     if (action === 'copy') {
       void navigator.clipboard.writeText(entry.path).then(
-        () => { setNotice('已复制相对路径'); setTimeout(() => setNotice(''), 1800) },
+        () => notify('已复制相对路径'),
         () => setError('复制失败，请检查剪贴板权限'),
       )
       return
     }
     const absolute = joinAbsolute(activeRoot.path, entry.path)
     emitFileContext(absolute, entry.name, sessionId)
-    setNotice('已加入对话引用')
-    setTimeout(() => setNotice(''), 1800)
+    notify('已加入对话引用')
   }
 
   if (loadingRoots) {
@@ -655,7 +650,7 @@ export function FilesPane({ sessionId }: WorkbenchPaneProps) {
           error ? 'border-destructive/40 bg-destructive/10 text-destructive' : 'border-border bg-accent/40 text-muted-foreground',
         )}>
           <span className="min-w-0 flex-1">{error || notice}</span>
-          <button type="button" aria-label="关闭提示" onClick={() => { setError(''); setNotice('') }}><X className="size-3" /></button>
+          <button type="button" aria-label="关闭提示" onClick={() => { setError(''); clearNotice() }}><X className="size-3" /></button>
         </div>
       )}
 
