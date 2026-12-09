@@ -16,6 +16,7 @@ import type {
   DesignElement,
   DesignProject,
 } from '@/types/designCanvas'
+import { alignSelectionPatch, distributePatches, type AlignTarget, type DistributeAxis } from './canvasSelection'
 import {
   ARTBOARD_PRESETS,
   ELEMENT_MIN_SIZE,
@@ -38,6 +39,16 @@ const FONT_FAMILIES: readonly CanvasFontFamily[] = ['sans', 'serif', 'mono']
 const TEXT_ALIGNS: readonly CanvasTextAlign[] = ['left', 'center', 'right']
 const IMAGE_FITS: readonly CanvasImageFit[] = ['cover', 'contain']
 const SHAPES = ['rect', 'ellipse', 'line'] as const
+
+/** 回执文案用的中文标签，与检查器按钮一致。 */
+const ALIGN_LABELS: Record<'left' | 'hcenter' | 'right' | 'top' | 'vcenter' | 'bottom', string> = {
+  left: '左边缘',
+  hcenter: '水平中线',
+  right: '右边缘',
+  top: '上边缘',
+  vcenter: '垂直中线',
+  bottom: '下边缘',
+}
 
 type ShapeType = (typeof SHAPES)[number]
 
@@ -102,6 +113,10 @@ export type CanvasAgentOperation =
   | { op: 'select'; id?: string | string[] | null; ids?: string[] }
   | { op: 'group'; ids?: string[] }
   | { op: 'ungroup'; ids?: string[] }
+  /** 元素间对齐：参考系是选区包围盒，不是画板。 */
+  | { op: 'align'; target: AlignTarget; ids?: string[] }
+  /** 等距分布：至少 3 个元素，首尾不动。 */
+  | { op: 'distribute'; axis: DistributeAxis; ids?: string[] }
   | { op: 'clear' }
   | { op: 'undo' }
   | { op: 'redo' }
@@ -251,6 +266,20 @@ export function applyDesignOperations(
   const changedIds: string[] = []
   const removedIds: string[] = []
   const messages: string[] = []
+
+  /** 取本次操作的作用对象：显式 ids 优先，否则用当前选区。 */
+  const resolveTargets = (
+    current: DesignProject,
+    raw: Record<string, unknown>,
+    fallback: readonly string[],
+  ): DesignElement[] => {
+    const rawIds = (raw as { ids?: unknown }).ids
+    const requested = Array.isArray(rawIds)
+      ? rawIds.filter((item): item is string => typeof item === 'string').map((item) => item.slice(0, 128))
+      : [...fallback]
+    if (requested.length === 0) return []
+    return current.elements.filter((element) => requested.includes(element.id))
+  }
 
   for (const raw of operations) {
     if (!isRecord(raw) || typeof raw.op !== 'string') throw new Error('operation 必须是带 op 的对象')
@@ -532,6 +561,49 @@ export function applyDesignOperations(
       changed = true
       for (const id of requested) changedIds.push(id)
       messages.push(`已解散 ${groups.size} 个组`)
+      continue
+    }
+
+    if (op === 'align') {
+      const target = raw.target
+      if (target !== 'left' && target !== 'hcenter' && target !== 'right'
+        && target !== 'top' && target !== 'vcenter' && target !== 'bottom') {
+        throw new Error('align 的 target 必须是 left/hcenter/right/top/vcenter/bottom')
+      }
+      const list = resolveTargets(project, raw, selectedIds)
+      if (list.length === 0) throw new Error('align 需要至少一个元素')
+      const patches = alignSelectionPatch(list, target)
+      const byId = new Map(patches.map((item) => [item.id, item.patch]))
+      project = {
+        ...project,
+        elements: project.elements.map((item) => {
+          const patch = byId.get(item.id)
+          return patch ? { ...item, ...patch } : item
+        }),
+      }
+      changed = true
+      for (const item of list) changedIds.push(item.id)
+      messages.push(`已按${ALIGN_LABELS[target]}对齐 ${list.length} 个元素`)
+      continue
+    }
+
+    if (op === 'distribute') {
+      const axis = raw.axis === 'vertical' ? 'vertical' : raw.axis === 'horizontal' ? 'horizontal' : null
+      if (!axis) throw new Error('distribute 的 axis 必须是 horizontal 或 vertical')
+      const list = resolveTargets(project, raw, selectedIds)
+      if (list.length < 3) throw new Error('distribute 至少需要 3 个元素')
+      const patches = distributePatches(list, axis)
+      const byId = new Map(patches.map((item) => [item.id, item.patch]))
+      project = {
+        ...project,
+        elements: project.elements.map((item) => {
+          const patch = byId.get(item.id)
+          return patch ? { ...item, ...patch } : item
+        }),
+      }
+      changed = true
+      for (const patch of patches) changedIds.push(patch.id)
+      messages.push(`已${axis === 'horizontal' ? '水平' : '垂直'}等距分布 ${list.length} 个元素`)
       continue
     }
 

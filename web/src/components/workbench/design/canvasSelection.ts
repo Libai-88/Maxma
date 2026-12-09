@@ -107,6 +107,77 @@ export function alignPatch(
   }
 }
 
+export type DistributeAxis = 'horizontal' | 'vertical'
+
+/**
+ * 元素间对齐：把选区当成一个整体，对齐到**选区包围盒**的边或中线。
+ *
+ * 与 `alignPatch` 的区别是参考系：那个对齐画板，这个对齐彼此。多选时用户要
+ * 「这些图标左对齐」指的是它们自己，不是画板左边缘。
+ */
+export function alignSelectionPatch(
+  elements: readonly DesignElement[],
+  target: AlignTarget,
+): { id: string; patch: { x?: number; y?: number } }[] {
+  const bounds = selectionBounds(elements)
+  if (!bounds) return []
+  return elements.map((element) => {
+    switch (target) {
+      case 'left':
+        return { id: element.id, patch: { x: Math.round(bounds.x) } }
+      case 'hcenter':
+        return { id: element.id, patch: { x: Math.round(bounds.x + (bounds.width - element.width) / 2) } }
+      case 'right':
+        return { id: element.id, patch: { x: Math.round(bounds.x + bounds.width - element.width) } }
+      case 'top':
+        return { id: element.id, patch: { y: Math.round(bounds.y) } }
+      case 'vcenter':
+        return { id: element.id, patch: { y: Math.round(bounds.y + (bounds.height - element.height) / 2) } }
+      case 'bottom':
+        return { id: element.id, patch: { y: Math.round(bounds.y + bounds.height - element.height) } }
+      default:
+        return { id: element.id, patch: {} }
+    }
+  })
+}
+
+/**
+ * 等距分布：**只动中间的元素**，首尾不动。
+ *
+ * 按元素在轴向上的**边距**均分，而不是按中心点——中心点均分会让宽窄不同的
+ * 元素之间看起来疏密不匀。少于三个元素没有「中间」可动，返回空数组。
+ */
+export function distributePatches(
+  elements: readonly DesignElement[],
+  axis: DistributeAxis,
+): { id: string; patch: { x?: number; y?: number } }[] {
+  if (elements.length < 3) return []
+  const horizontal = axis === 'horizontal'
+  const sorted = [...elements].sort((a, b) => (horizontal ? a.x - b.x : a.y - b.y))
+  const first = sorted[0]!
+  const last = sorted[sorted.length - 1]!
+  const spanStart = horizontal ? first.x : first.y
+  const spanEnd = horizontal ? last.x + last.width : last.y + last.height
+  const totalSize = sorted.reduce((sum, element) => sum + (horizontal ? element.width : element.height), 0)
+  // 首尾之间要均分的是「空隙总量」，可以是负数（元素本来就重叠），此时按负间隙压缩。
+  const gap = (spanEnd - spanStart - totalSize) / (sorted.length - 1)
+  const patches: { id: string; patch: { x?: number; y?: number } }[] = []
+  let cursor = spanStart
+  for (const [index, element] of sorted.entries()) {
+    // 按索引判首尾，不要按对象身份比 `element !== first`：元素是普通对象，
+    // 一旦有 `{...}` 或反序列化副本，「首尾不动」就会退化成「全都挪」。
+    const isEdge = index === 0 || index === sorted.length - 1
+    if (!isEdge) {
+      patches.push({
+        id: element.id,
+        patch: horizontal ? { x: Math.round(cursor) } : { y: Math.round(cursor) },
+      })
+    }
+    cursor += (horizontal ? element.width : element.height) + gap
+  }
+  return patches
+}
+
 /** 去掉 groupId 字段（解组用）；不要留 `groupId: undefined` 这种键。 */
 export function stripGroup(element: DesignElement): DesignElement {
   const { groupId: _drop, ...rest } = element

@@ -3,6 +3,8 @@ import { describe, expect, test } from 'bun:test'
 import { createDefaultProject, createShapeElement, createTextElement, pruneGroups } from '../src/components/workbench/design/canvasModel.ts'
 import {
   alignPatch,
+  alignSelectionPatch,
+  distributePatches,
   expandSelection,
   groupMembers,
   marqueeHits,
@@ -99,6 +101,77 @@ describe('画布选区纯函数', () => {
     expect(alignPatch(el, artboard, 'top')).toEqual({ y: 0 })
     expect(alignPatch(el, artboard, 'vcenter')).toEqual({ y: 350 })
     expect(alignPatch(el, artboard, 'bottom')).toEqual({ y: 700 })
+  })
+
+  test('元素间对齐参考系是选区包围盒，不是画板', () => {
+    const els = [element('a', 100, 100, 200, 100), element('b', 400, 260, 80, 40)]
+    // 包围盒 x=100..480，宽 380。
+    const left = alignSelectionPatch(els, 'left')
+    expect(left).toEqual([{ id: 'a', patch: { x: 100 } }, { id: 'b', patch: { x: 100 } }])
+
+    const right = alignSelectionPatch(els, 'right')
+    // 480 - 200 = 280；480 - 80 = 400。
+    expect(right[0]!.patch.x).toBe(280)
+    expect(right[1]!.patch.x).toBe(400)
+
+    const hcenter = alignSelectionPatch(els, 'hcenter')
+    // 100 + (380-200)/2 = 190；100 + (380-80)/2 = 250。
+    expect(hcenter[0]!.patch.x).toBe(190)
+    expect(hcenter[1]!.patch.x).toBe(250)
+
+    expect(alignSelectionPatch([], 'left')).toEqual([])
+  })
+
+  test('元素间垂直对齐同理', () => {
+    const els = [element('a', 0, 100, 100, 200), element('b', 300, 420, 100, 40)]
+    const top = alignSelectionPatch(els, 'top')
+    expect(top).toEqual([{ id: 'a', patch: { y: 100 } }, { id: 'b', patch: { y: 100 } }])
+    // 包围盒 y=100..460，高 360。
+    const bottom = alignSelectionPatch(els, 'bottom')
+    expect(bottom[0]!.patch.y).toBe(260)
+    expect(bottom[1]!.patch.y).toBe(420)
+    const vcenter = alignSelectionPatch(els, 'vcenter')
+    // 100 + (360-200)/2 = 180；100 + (360-40)/2 = 260。
+    expect(vcenter[0]!.patch.y).toBe(180)
+    expect(vcenter[1]!.patch.y).toBe(260)
+  })
+
+  test('水平等距分布：首尾不动，中间按边距均分', () => {
+    // 宽度 100，三元素原始 x = 0 / 150 / 500，首尾跨度 0..600，总宽 300，
+    // 两个间隙各 150，所以中间那个落在 250。
+    const els = [element('a', 0, 0, 100, 100), element('b', 150, 0, 100, 100), element('c', 500, 0, 100, 100)]
+    const patches = distributePatches(els, 'horizontal')
+    expect(patches).toHaveLength(1)
+    expect(patches[0]).toEqual({ id: 'b', patch: { x: 250 } })
+  })
+
+  test('等距分布按排序后的位置算，与传入顺序无关；宽窄不同也均分边距', () => {
+    const wide = element('wide', 0, 0, 200, 100)
+    const narrow = element('narrow', 260, 0, 50, 100)
+    const tail = element('tail', 600, 0, 100, 100)
+    // 传入顺序乱序：跨度 0..700，总宽 350，两个间隙各 175。
+    // narrow 应落在 200+175 = 375。
+    const patches = distributePatches([tail, narrow, wide], 'horizontal')
+    expect(patches).toEqual([{ id: 'narrow', patch: { x: 375 } }])
+  })
+
+  test('垂直等距分布同理', () => {
+    const els = [element('a', 0, 0, 100, 100), element('b', 0, 120, 100, 100), element('c', 0, 400, 100, 100)]
+    // 跨度 0..500，总高 300，两个间隙各 100，中间落在 200。
+    expect(distributePatches(els, 'vertical')).toEqual([{ id: 'b', patch: { y: 200 } }])
+  })
+
+  test('少于三个元素没有可分布的中间项，返回空', () => {
+    expect(distributePatches([], 'horizontal')).toEqual([])
+    expect(distributePatches([element('a', 0, 0)], 'horizontal')).toEqual([])
+    expect(distributePatches([element('a', 0, 0), element('b', 300, 0)], 'horizontal')).toEqual([])
+  })
+
+  test('元素本来就重叠（负间隙）时也能分布，结果不越界于原跨度之外', () => {
+    const els = [element('a', 0, 0, 100, 100), element('b', 10, 0, 100, 100), element('c', 50, 0, 100, 100)]
+    const patches = distributePatches(els, 'horizontal')
+    // 跨度 0..150，总宽 300，间隙 (150-300)/2 = -75，中间在 25。
+    expect(patches[0]).toEqual({ id: 'b', patch: { x: 25 } })
   })
 
   test('pruneGroups 剥掉只剩一个成员的组标签，保留真组与无组元素', () => {

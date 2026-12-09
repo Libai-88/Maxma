@@ -251,4 +251,58 @@ describe('Agent 画布操作模型', () => {
     expect(removed.project.elements).toHaveLength(1)
     expect('groupId' in (removed.project.elements[0] as object)).toBe(false)
   })
+
+  test('align 按选区包围盒左对齐，而不是画板左边缘', () => {
+    const seeded = applyDesignOperations(createDefaultProject('对齐'), [
+      { op: 'add_shape', shape: 'rect', x: 100, y: 0, width: 200, height: 100, name: 'A' },
+      { op: 'add_shape', shape: 'rect', x: 400, y: 200, width: 80, height: 100, name: 'B' },
+    ])
+    const result = applyDesignOperations(
+      seeded.project,
+      [{ op: 'align', target: 'left' }],
+      null,
+      seeded.project.elements.map((element) => element.id),
+    )
+    expect(result.project.elements.map((element) => element.x)).toEqual([100, 100])
+    expect(result.messages.some((message) => message.includes('左边缘'))).toBe(true)
+  })
+
+  test('align 的 target 非法时报错', () => {
+    const seeded = applyDesignOperations(createDefaultProject('对齐'), [
+      { op: 'add_shape', shape: 'rect', name: 'A' },
+    ])
+    expect(() => applyDesignOperations(seeded.project, [
+      { op: 'align', target: 'diagonal' as unknown as 'left' },
+    ])).toThrow()
+  })
+
+  test('distribute 只挪中间元素，首尾保持不动', () => {
+    const seeded = applyDesignOperations(createDefaultProject('分布'), [
+      { op: 'add_shape', shape: 'rect', x: 0, y: 0, width: 100, height: 100, name: 'A' },
+      { op: 'add_shape', shape: 'rect', x: 150, y: 0, width: 100, height: 100, name: 'B' },
+      { op: 'add_shape', shape: 'rect', x: 500, y: 0, width: 100, height: 100, name: 'C' },
+    ])
+    const result = applyDesignOperations(
+      seeded.project,
+      [{ op: 'distribute', axis: 'horizontal' }],
+      null,
+      seeded.project.elements.map((element) => element.id),
+    )
+    const xs = result.project.elements.map((element) => element.x)
+    expect(xs).toEqual([0, 250, 500])
+    expect(result.messages.some((message) => message.includes('水平等距'))).toBe(true)
+  })
+
+  test('distribute 少于三个元素时报错', () => {
+    const seeded = applyDesignOperations(createDefaultProject('分布'), [
+      { op: 'add_shape', shape: 'rect', name: 'A' },
+      { op: 'add_shape', shape: 'rect', name: 'B' },
+    ])
+    expect(() => applyDesignOperations(
+      seeded.project,
+      [{ op: 'distribute', axis: 'horizontal' }],
+      null,
+      seeded.project.elements.map((element) => element.id),
+    )).toThrow()
+  })
 })

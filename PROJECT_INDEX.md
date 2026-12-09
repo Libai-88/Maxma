@@ -2,7 +2,7 @@
 
 > **本文件是项目唯一索引**。代码导航，不是历史记录；与代码/测试冲突时以代码为准并回来改本文。
 > **维护约定**：改动触及目录结构、入口、契约、命令、版本或文档清单时，须在同一次改动里同步更新本文。
-> 更新时间：2026-12-09（`version.py` = v2.8.0）。本轮新增**生成式 UI**（围栏块渲染 / Query 数据源 / 图表 / 写入审批）并重做**提示词分层**（常驻 1,733→1,322 tok、生成式 UI 进技能、人设与结构化输出解耦），详见 §生成式 UI；设计画布先补**渐变与投影**（屏幕 Konva 与 SVG 导出共用一套角度几何，Agent 侧 `add_shape`/`add_image`/`artboard` 可写，§3.14），再补**主动调用**（随包技能 `canvas` + 常驻触发索引，模型不再等用户点名才用画布，§3.15）与**多选/分组**（扁平 `groupId` 标签，多选禁用旋转，§3.16）；此前清死代码与重复实现净减 451 行、修扩展对话框跨会话残留、便携包 `data/` 出厂强制清空见 `dev_docs/build-and-artifacts.md`。
+> 更新时间：2026-12-09（`version.py` = v2.8.0）。本轮新增**生成式 UI**（围栏块渲染 / Query 数据源 / 图表 / 写入审批）并重做**提示词分层**（常驻 1,733→1,322 tok、生成式 UI 进技能、人设与结构化输出解耦），详见 §生成式 UI；设计画布先补**渐变与投影**（屏幕 Konva 与 SVG 导出共用一套角度几何，Agent 侧 `add_shape`/`add_image`/`artboard` 可写，§3.14），再补**主动调用**（随包技能 `canvas` + 常驻触发索引，模型不再等用户点名才用画布，§3.15）与**多选/分组**（扁平 `groupId` 标签，多选禁用旋转，§3.16）、**对齐与等距分布**（元素间对齐按选区包围盒、分布按边距均分且首尾不动，§3.17）；此前清死代码与重复实现净减 451 行、修扩展对话框跨会话残留、便携包 `data/` 出厂强制清空见 `dev_docs/build-and-artifacts.md`。
 
 ## Jet Hub store 结构(stores/jetHub)
 
@@ -406,7 +406,7 @@ preamble → 人设（SOUL）→ 工具/规则 → 生成式界面（最末尾�
 - [dev_docs/adr/](dev_docs/adr/) — 决策记录（0001 运行时状态、0003 子任务、0004 权限模式、0005 远程与沙箱、0006 Artifact）
 - [dev_docs/realtime-human-agent-collaboration.md](dev_docs/realtime-human-agent-collaboration.md)
 - [dev_docs/pi-shell-capability-plan.md](dev_docs/pi-shell-capability-plan.md) — pi 能力完整保留计划（扩展 UI / 会话树 / 设置可见性，含实测证据与执行顺序）
-- [dev_docs/workbench-2.md](dev_docs/workbench-2.md) — Workbench 2.0 P0–P3：文件/编辑器/变更/命令/浏览器/任务、并行会话、截图标注、IPC 与 Agent 安全边界、验证证据与已知边界；浏览器 P1 多页签/下载落盘/allowlist 见 §3.10，画布纠偏为 Konva 设计画板见 §3.12，Agent 工具接管画布见 §3.13，画布渐变/投影渲染见 §3.14，画布主动调用（技能 canvas + 触发索引）见 §3.15，画布多选与分组见 §3.16，验证见 §4
+- [dev_docs/workbench-2.md](dev_docs/workbench-2.md) — Workbench 2.0 P0–P3：文件/编辑器/变更/命令/浏览器/任务、并行会话、截图标注、IPC 与 Agent 安全边界、验证证据与已知边界；浏览器 P1 多页签/下载落盘/allowlist 见 §3.10，画布纠偏为 Konva 设计画板见 §3.12，Agent 工具接管画布见 §3.13，画布渐变/投影渲染见 §3.14，画布主动调用（技能 canvas + 触发索引）见 §3.15，画布多选与分组见 §3.16，对齐与等距分布见 §3.17，验证见 §4
 - `dev_docs/typecheck-baseline.json` — 类型债基线（`scripts/check-type-budget.mjs` 消费，只准降）
 - `dev_docs/file-size-baseline.json` — 巨型文件体量基线（`scripts/check-file-size-budget.mjs` 消费，只准降）
 - [dev_docs/adr/0007-dependency-pinning-and-prereleases.md](dev_docs/adr/0007-dependency-pinning-and-prereleases.md) — 依赖口径：`@deepseek-ai/dsh-*` 预发布钉死、`@types/bun` 对齐运行时、未用依赖清零

@@ -22,6 +22,8 @@ export interface CanvasSidePanelProps {
   canvas: DesignCanvasController
   onPatch: (patch: Partial<DesignElement>) => void
   onAlign: (target: AlignTarget) => void
+  onAlignEach: (target: AlignTarget) => void
+  onDistribute: (axis: 'horizontal' | 'vertical') => void
   onReplaceImage: () => void
 }
 
@@ -35,6 +37,8 @@ export function CanvasSidePanel({
   canvas,
   onPatch,
   onAlign,
+  onAlignEach,
+  onDistribute,
   onReplaceImage,
 }: CanvasSidePanelProps) {
   return (
@@ -80,6 +84,8 @@ export function CanvasSidePanel({
             onArtboardBackground={canvas.setArtboardBackground}
             onArtboardGradient={canvas.setArtboardGradient}
             onAlign={onAlign}
+            onAlignEach={onAlignEach}
+            onDistribute={onDistribute}
             onDelete={canvas.removeSelected}
             onDuplicate={canvas.duplicateSelection}
             onToggleHidden={() => {

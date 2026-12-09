@@ -19,7 +19,16 @@ import {
   pruneGroups,
   reorderElements,
 } from './canvasModel'
-import { alignPatch, expandSelection, stripGroup, toggleSelection, type AlignTarget } from './canvasSelection'
+import {
+  alignPatch,
+  alignSelectionPatch,
+  distributePatches,
+  expandSelection,
+  stripGroup,
+  toggleSelection,
+  type AlignTarget,
+  type DistributeAxis,
+} from './canvasSelection'
 import { loadDesignProject, saveDesignProject } from './designCanvasStorage'
 
 const MAX_HISTORY = 30
@@ -67,6 +76,10 @@ export interface DesignCanvasController {
   ungroupSelection: () => void
   /** 对齐画板（多选时逐个元素各算一次）。 */
   alignSelection: (target: AlignTarget) => void
+  /** 元素间对齐：对齐到选区包围盒的边或中线。 */
+  alignSelectionToEachOther: (target: AlignTarget) => void
+  /** 等距分布：至少三个元素，只动中间的。 */
+  distributeSelection: (axis: DistributeAxis) => void
   /** Agent 批量操作入口：一次 recipe 只压一条撤销记录。 */
   commitProject: (
     recipe: (current: DesignProject) => DesignProject | null,
@@ -426,6 +439,40 @@ export function useDesignCanvas(sessionId: string | undefined): DesignCanvasCont
     }), true)
   }, [mutate])
 
+  const alignSelectionToEachOther = useCallback((target: AlignTarget) => {
+    const current = projectRef.current
+    if (!current) return
+    const ids = new Set(selectedRef.current)
+    const picked = current.elements.filter((element) => ids.has(element.id))
+    const patches = alignSelectionPatch(picked, target)
+    if (patches.length === 0) return
+    const byId = new Map(patches.map((item) => [item.id, item.patch]))
+    mutate((state) => ({
+      ...state,
+      elements: state.elements.map((element) => {
+        const patch = byId.get(element.id)
+        return patch ? { ...element, ...patch } : element
+      }),
+    }), true)
+  }, [mutate])
+
+  const distributeSelection = useCallback((axis: DistributeAxis) => {
+    const current = projectRef.current
+    if (!current) return
+    const ids = new Set(selectedRef.current)
+    const picked = current.elements.filter((element) => ids.has(element.id))
+    const patches = distributePatches(picked, axis)
+    if (patches.length === 0) return
+    const byId = new Map(patches.map((item) => [item.id, item.patch]))
+    mutate((state) => ({
+      ...state,
+      elements: state.elements.map((element) => {
+        const patch = byId.get(element.id)
+        return patch ? { ...element, ...patch } : element
+      }),
+    }), true)
+  }, [mutate])
+
   /** 撤销/重做后把选择收窄到仍然存在的元素，避免悬空 id。 */
   const pruneSelection = useCallback((nextProject: DesignProject) => {
     const alive = new Set(nextProject.elements.map((element) => element.id))
@@ -492,6 +539,8 @@ export function useDesignCanvas(sessionId: string | undefined): DesignCanvasCont
     groupSelection,
     ungroupSelection,
     alignSelection,
+    alignSelectionToEachOther,
+    distributeSelection,
     commitProject,
     beginHistory,
     undo,

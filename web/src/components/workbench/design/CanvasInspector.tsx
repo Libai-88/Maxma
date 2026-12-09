@@ -399,6 +399,9 @@ export interface CanvasInspectorProps {
   onArtboardBackground: (color: string) => void
   onArtboardGradient: (gradient: CanvasGradient | undefined) => void
   onAlign: (alignment: 'left' | 'hcenter' | 'right' | 'top' | 'vcenter' | 'bottom') => void
+  /** 元素间对齐（参考系是选区包围盒，不是画板）。 */
+  onAlignEach: (alignment: 'left' | 'hcenter' | 'right' | 'top' | 'vcenter' | 'bottom') => void
+  onDistribute: (axis: 'horizontal' | 'vertical') => void
   onGroup: () => void
   onUngroup: () => void
   onDelete: () => void
@@ -419,6 +422,8 @@ export function CanvasInspector({
   onArtboardBackground,
   onArtboardGradient,
   onAlign,
+  onAlignEach,
+  onDistribute,
   onGroup,
   onUngroup,
   onDelete,
@@ -463,6 +468,48 @@ export function CanvasInspector({
             ))}
           </div>
         </Section>
+        <Section title="元素之间">
+          <div className="grid grid-cols-3 gap-1">
+            {([
+              ['left', '左边缘'],
+              ['hcenter', '水平中'],
+              ['right', '右边缘'],
+              ['top', '上边缘'],
+              ['vcenter', '垂直中'],
+              ['bottom', '下边缘'],
+            ] as const).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => onAlignEach(id)}
+                className="h-7 rounded-md border border-border/60 text-caption text-muted-foreground transition-colors duration-fast hover:bg-muted/50 hover:text-foreground"
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <div className="mt-1 flex gap-1">
+            <button
+              type="button"
+              onClick={() => onDistribute('horizontal')}
+              disabled={selectionCount < 3}
+              className="h-7 flex-1 rounded-md border border-border/60 text-caption text-foreground transition-colors duration-fast hover:bg-muted/50 disabled:pointer-events-none disabled:opacity-40"
+            >
+              水平等距
+            </button>
+            <button
+              type="button"
+              onClick={() => onDistribute('vertical')}
+              disabled={selectionCount < 3}
+              className="h-7 flex-1 rounded-md border border-border/60 text-caption text-foreground transition-colors duration-fast hover:bg-muted/50 disabled:pointer-events-none disabled:opacity-40"
+            >
+              垂直等距
+            </button>
+          </div>
+          {selectionCount < 3 && (
+            <p className="mt-1.5 text-caption text-muted-foreground">等距分布需要至少 3 个元素，首尾不动。</p>
+          )}
+        </Section>
         <Section title="分组">
           <div className="flex gap-1">
             <button
@@ -482,7 +529,7 @@ export function CanvasInspector({
           </div>
         </Section>
         <div className="px-3 py-4 text-caption leading-5 text-muted-foreground">
-          <p>多选状态下可以整体拖动、对齐画板或成组。</p>
+          <p>多选状态下可以整体拖动、对齐（画板或彼此）、等距分布或成组。</p>
           <p className="mt-1">要改单个元素的具体属性，在图层里单击它。</p>
           <p className="mt-3">当前画板共 {elementCount} 个元素。</p>
         </div>

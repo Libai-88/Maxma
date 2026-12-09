@@ -270,6 +270,10 @@ export function DesignCanvasPane({
     canvas.alignSelection(alignment)
   }
 
+  const alignSelectedToEachOther = (alignment: AlignTarget) => {
+    canvas.alignSelectionToEachOther(alignment)
+  }
+
   const buildExportDataUrl = useCallback(async () => {
     if (!stageRef.current) throw new Error('画布尚未就绪')
     return stageRef.current.exportPng()
@@ -745,6 +749,8 @@ export function DesignCanvasPane({
             canvas={canvas}
             onPatch={updateSelected}
             onAlign={alignSelected}
+            onAlignEach={alignSelectedToEachOther}
+            onDistribute={(axis) => canvas.distributeSelection(axis)}
             onReplaceImage={selectedElement?.type === 'image'
               ? () => openImagePicker((selectedElement as DesignImageElement).id)
               : () => undefined}
