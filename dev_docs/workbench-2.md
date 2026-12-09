@@ -633,6 +633,28 @@ Web 包明确降级：没有 preload 时不显示文件/变更/命令/浏览器 
 `Invoke-WebRequest -UseBasicParsing`：Windows PowerShell 5.1 默认 IE/COM 解析管线在无交互会话里首次初始化会卡死，
 显式关掉 DOM 解析后测试可重复。
 
+## 7. 前端面板拆分：FilesPane（2026-12-10）
+
+`web/src/components/workbench/FilesPane.tsx` 到过 780 行（上限 800）。按「纯逻辑 / 视图 /
+状态机」拆成三块，行为零改动：
+
+| 文件 | 行数 | 职责 |
+| --- | ---: | --- |
+| `FilesPane.tsx` | 716 | 预览与草稿的状态机：tabs、previews、drafts、SSE 监听、保存冲突 |
+| `FilesToolbar.tsx` | 179 | 工作区选择/重命名、过滤、索引与检索按钮（全受控，无自有状态） |
+| `workspaceFiles.ts` | 61 | 纯函数：路径拼接、扩展名集合、预览构造、冲突/二进制识别、blob 释放 |
+
+顺带修掉两个真实缺陷：
+
+1. **`notice` 没有渲染出口。** 拆走工具条时把 `{(error || notice) && ...}` 那条横幅一起删了，
+   于是 `setNotice('已保存')` 之类的调用全部无声。tsc 会报「notice 未使用」，但报错位置在
+   状态声明处，很容易被当成「删掉这个 state 即可」——那就是把功能一起删了。恢复横幅并补
+   回归测试是正确做法。
+2. **`hasDirtyDrafts` 是死代码。** 写它的同时顺手加测试，扫描发现 `FilesPane` 里其实用的是
+   内联的 `Object.values(drafts).some(...)`，于是删掉它而不是留下一个平行实现。
+
+新增 `web/tests/workspaceFiles.test.ts` 6 例（路径拼接的分隔符风格、预览构造的扩展名判定、
+冲突与二进制识别、blob 释放只作用于 image/pdf）。
 ## 6. 后端入口拆分（2026-12-09）
 
 `bun-backend/src/server.ts` 曾到 799 行，贴着 800 行体量棘轮——加一行就红。

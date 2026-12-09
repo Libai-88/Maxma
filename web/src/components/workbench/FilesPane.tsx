@@ -7,49 +7,34 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { MouseEvent as ReactMouseEvent } from 'react'
-import { AlertCircle, ChevronDown, Database, FileSearch, FolderOpen, FolderPlus, MoreHorizontal, Pencil, RefreshCw, Search, Trash2, X } from 'lucide-react'
+import { FolderOpen, FolderPlus, X } from 'lucide-react'
 
 import { extOf } from '@/lib/fileMeta'
 import { api } from '@/api'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
-import { normalizeContextItem } from '@/context/contextItems'
-import { emitContextItem } from '@/context/contextBus'
 import type { DocIndexRootStatus, DocSearchHit, WorkspaceRoot, WorkspaceTreeEntry } from '@/types/workspace'
 import type { WorkbenchPaneProps } from './paneProps'
 import { FilePreview, type EditorDraft, type PreviewData, type PreviewTab } from './FilePreview'
 import type { OfficeFormat } from './OfficePreview'
 import { FileTree } from './FileTree'
-import { DocSearchPanel } from './DocSearchPanel'
+import { FilesToolbar } from './FilesToolbar'
 import { confirmAction } from '@/components/common/ConfirmDialog'
+import {
+  IMAGE_EXT,
+  OFFICE_EXT,
+  disposePreview,
+  emitFileContext,
+  isBinaryMessage,
+  isConflictMessage,
+  joinAbsolute,
+  textPreviewOf,
+} from './workspaceFiles'
 
 interface ContextMenuState {
   entry: WorkspaceTreeEntry
   x: number
   y: number
-}
-
-const IMAGE_EXT = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'avif', 'svg'])
-const MARKDOWN_EXT = new Set(['md', 'markdown'])
-const OFFICE_EXT = new Set(['docx', 'xlsx', 'pptx'])
-
-function joinAbsolute(rootPath: string, relative: string): string {
-  if (!relative) return rootPath
-  const separator = rootPath.includes('\\') ? '\\' : '/'
-  return `${rootPath.replace(/[\\/]$/, '')}${separator}${relative.split('/').join(separator)}`
-}
-
-/** C5：文件/文件夹引用统一走上下文总线，不再各自发一套事件。 */
-function emitFileContext(path: string, label: string, sessionId: string | undefined, kind: 'file' | 'folder' = 'file') {
-  const item = normalizeContextItem({ kind, path, label }, sessionId ?? '')
-  if (item) emitContextItem(item)
-}
-
-function disposePreview(preview: PreviewData | undefined) {
-  if (preview && (preview.kind === 'image' || preview.kind === 'pdf')) {
-    URL.revokeObjectURL(preview.url)
-  }
 }
 
 export function FilesPane({ sessionId }: WorkbenchPaneProps) {
@@ -293,15 +278,13 @@ export function FilesPane({ sessionId }: WorkbenchPaneProps) {
       }
       const result = await api.workspaceFile(root.id, entry.path)
       if (stale()) return
-      const preview: PreviewData = MARKDOWN_EXT.has(ext)
-        ? { kind: 'markdown', content: result.file.content, hash: result.file.hash }
-        : { kind: 'text', content: result.file.content, hash: result.file.hash }
+      const preview = textPreviewOf(entry.name, result.file.content, result.file.hash)
       previewsRef.current = { ...previewsRef.current, [entry.path]: preview }
       setPreviews(previewsRef.current)
     } catch (e) {
       if (stale()) return
       const message = e instanceof Error ? e.message : String(e)
-      const preview: PreviewData = message.includes('二进制') || message.includes('BINARY')
+      const preview: PreviewData = isBinaryMessage(message)
         ? { kind: 'binary', message: '该文件不是可预览的 UTF-8 文本。' }
         : { kind: 'error', message }
       previewsRef.current = { ...previewsRef.current, [entry.path]: preview }
@@ -406,9 +389,7 @@ export function FilesPane({ sessionId }: WorkbenchPaneProps) {
     try {
       const result = await api.workspaceWrite(root.id, tab.path, draft.content, draft.baseHash)
       const file = result.file
-      const preview: PreviewData = MARKDOWN_EXT.has(extOf(tab.name))
-        ? { kind: 'markdown', content: file.content, hash: file.hash }
-        : { kind: 'text', content: file.content, hash: file.hash }
+      const preview = textPreviewOf(tab.name, file.content, file.hash)
       previewsRef.current = { ...previewsRef.current, [tab.path]: preview }
       setPreviews(previewsRef.current)
       setTabs((current) => current.map((item) => item.path === tab.path ? { ...item, size: file.size, mtime: file.mtime } : item))
@@ -421,7 +402,7 @@ export function FilesPane({ sessionId }: WorkbenchPaneProps) {
       setTimeout(() => setNotice(''), 1800)
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e)
-      const conflict = message.includes('外部修改') || message.includes('409') || message.includes('FILE_CONFLICT')
+      const conflict = isConflictMessage(message)
       setDrafts((current) => current[tab.path] ? {
         ...current,
         [tab.path]: { ...current[tab.path], saving: false, conflict, error: message },
@@ -435,9 +416,7 @@ export function FilesPane({ sessionId }: WorkbenchPaneProps) {
     if (!root || !tab) return
     try {
       const result = await api.workspaceFile(root.id, tab.path)
-      const preview: PreviewData = MARKDOWN_EXT.has(extOf(tab.name))
-        ? { kind: 'markdown', content: result.file.content, hash: result.file.hash }
-        : { kind: 'text', content: result.file.content, hash: result.file.hash }
+      const preview = textPreviewOf(tab.name, result.file.content, result.file.hash)
       previewsRef.current = { ...previewsRef.current, [tab.path]: preview }
       setPreviews(previewsRef.current)
       setTabs((current) => current.map((item) => item.path === tab.path ? { ...item, size: result.file.size, mtime: result.file.mtime } : item))
@@ -637,87 +616,44 @@ export function FilesPane({ sessionId }: WorkbenchPaneProps) {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2">
-      <div className="flex flex-col gap-1">
-        <div className="flex items-center gap-1">
-          {renaming ? (
-            <div className="flex min-w-0 flex-1 items-center gap-1">
-              <Input value={renameValue} onChange={(event) => setRenameValue(event.target.value)} className="h-7 text-caption" autoFocus aria-label="工作区名称"
-                onKeyDown={(event) => { if (event.key === 'Enter') void commitRename(); if (event.key === 'Escape') setRenaming(false) }} />
-              <Button size="icon-xs" variant="ghost" onClick={() => void commitRename()} aria-label="保存名称">✓</Button>
-              <Button size="icon-xs" variant="ghost" onClick={() => setRenaming(false)} aria-label="取消重命名"><X className="size-3" /></Button>
-            </div>
-          ) : (
-            <>
-              <div className="relative min-w-0 flex-1">
-                <select
-                  aria-label="切换工作区"
-                  value={activeRoot.id}
-                  onChange={(event) => void switchRoot(event.target.value)}
-                  className="h-7 w-full appearance-none truncate border-y border-[var(--nd-rule-strong)] bg-[var(--nd-paper)] pl-2 pr-7 font-mono text-micro outline-none focus-visible:border-brand"
-                >
-                  {roots.map((root) => <option key={root.id} value={root.id}>{root.label}{root.available === false ? '（不可用）' : ''}</option>)}
-                </select>
-                <ChevronDown className="pointer-events-none absolute right-2 top-1.5 size-3.5 text-muted-foreground" />
-              </div>
-              <Button size="icon-xs" variant="ghost" onClick={() => void chooseRoot()} aria-label="选择文件夹" title="选择文件夹"><FolderPlus className="size-3.5" /></Button>
-              <Button size="icon-xs" variant="ghost" onClick={beginRename} aria-label="重命名工作区" title="重命名工作区"><Pencil className="size-3.5" /></Button>
-              <Button size="icon-xs" variant="ghost" onClick={() => void removeRoot()} aria-label="移除工作区" title="移除工作区"><Trash2 className="size-3.5" /></Button>
-            </>
-          )}
-        </div>
-        {!renaming && <p className="truncate text-micro text-muted-foreground" title={activeRoot.path}>{activeRoot.path}</p>}
-        {!renaming && docStatus && docStatus.status !== 'idle' && (
-          <p className="truncate text-micro text-muted-foreground" title={docStatus.error ?? undefined}>
-            文档索引：
-            {docStatus.status === 'ready'
-              ? `${docStatus.fileCount} 文件 · ${docStatus.chunkCount} 块`
-              : docStatus.status === 'error'
-                ? docStatus.error ?? '失败'
-                : docStatus.status === 'cancelled'
-                  ? '已取消'
-                  : `${docStatus.fileCount} 文件 · ${Math.round(docStatus.progress * 100)}%`}
-          </p>
-        )}
-        {activeRoot.available === false && (
-          <div className="flex items-center gap-1 rounded-md border border-destructive/40 bg-destructive/10 px-2 py-1.5 text-micro text-destructive">
-            <AlertCircle className="size-3 shrink-0" />文件夹已不存在或不可访问；请重新选择或移除授权。
-          </div>
-        )}
-      </div>
-
-      <div className="flex items-center gap-1">
-        <div className="relative min-w-0 flex-1">
-          <Search className="pointer-events-none absolute left-2 top-1.5 size-3.5 text-muted-foreground" />
-          <Input value={filter} onChange={(event) => setFilter(event.target.value)} placeholder="按文件名过滤…" className="h-7 pl-7 text-caption" />
-        </div>
-        <Button size="icon-xs" variant="ghost" onClick={() => setRefreshToken((token) => token + 1)} aria-label="刷新文件树" title="刷新"><RefreshCw className="size-3.5" /></Button>
-        <Button size="icon-xs" variant="ghost" disabled={indexing} onClick={() => void buildCodeIndex()} aria-label="重建代码索引" title="重建代码索引（供代码检索/符号工具使用）">
-          <Database className={cn('size-3.5', indexing && 'animate-pulse text-muted-foreground')} />
-        </Button>
-        <Button size="icon-xs" variant="ghost" disabled={docIndexing} onClick={() => void buildDocIndex()} aria-label="建立文档索引" title="建立/更新文档索引（供 PDF/DOCX/XLSX 检索与页码引用使用）">
-          <FileSearch className={cn('size-3.5', docIndexing && 'animate-pulse text-muted-foreground')} />
-        </Button>
-        <Button size="icon-xs" variant="ghost" aria-pressed={docSearchOpen} onClick={() => setDocSearchOpen((open) => !open)} aria-label="文档内容检索" title="在已建索引的 PDF/DOCX/XLSX/MD/TXT 里搜内容与页码">
-          <Search className={cn('size-3.5', docSearchOpen && 'text-foreground')} />
-        </Button>
-        <Button size="icon-xs" variant="ghost" aria-pressed={showIgnored} onClick={() => setShowIgnored((value) => !value)} aria-label={showIgnored ? '隐藏忽略项' : '显示忽略项'} title="显示忽略项"><MoreHorizontal className={cn('size-3.5', showIgnored && 'text-foreground')} /></Button>
-      </div>
-
-      {docSearchOpen && (
-        <DocSearchPanel
-          query={docQuery}
-          onQueryChange={setDocQuery}
-          searching={docSearching}
-          onSearch={() => void searchDocIndex()}
-          onClose={() => { setDocSearchOpen(false); setDocHits([]) }}
-          hits={docHits}
-          onOpenHit={openDocHit}
-          status={docStatus}
-        />
-      )}
+      <FilesToolbar
+        roots={roots}
+        activeRoot={activeRoot}
+        renaming={renaming}
+        renameValue={renameValue}
+        onRenameValue={setRenameValue}
+        onBeginRename={beginRename}
+        onCommitRename={() => void commitRename()}
+        onCancelRename={() => setRenaming(false)}
+        onSwitchRoot={(id) => void switchRoot(id)}
+        onChooseRoot={() => void chooseRoot()}
+        onRemoveRoot={() => void removeRoot()}
+        filter={filter}
+        onFilter={setFilter}
+        onRefresh={() => setRefreshToken((token) => token + 1)}
+        indexing={indexing}
+        onBuildCodeIndex={() => void buildCodeIndex()}
+        docIndexing={docIndexing}
+        onBuildDocIndex={() => void buildDocIndex()}
+        docStatus={docStatus}
+        docSearchOpen={docSearchOpen}
+        onToggleDocSearch={() => setDocSearchOpen((open) => !open)}
+        showIgnored={showIgnored}
+        onToggleIgnored={() => setShowIgnored((value) => !value)}
+        docQuery={docQuery}
+        onDocQuery={setDocQuery}
+        docSearching={docSearching}
+        onSearchDocs={() => void searchDocIndex()}
+        onCloseDocSearch={() => { setDocSearchOpen(false); setDocHits([]) }}
+        docHits={docHits}
+        onOpenDocHit={openDocHit}
+      />
 
       {(error || notice) && (
-        <div className={cn('flex items-start justify-between gap-2 rounded-md border px-2 py-1.5 text-micro', error ? 'border-destructive/40 bg-destructive/10 text-destructive' : 'border-border bg-accent/40 text-muted-foreground')}>
+        <div className={cn(
+          'flex items-start justify-between gap-2 rounded-md border px-2 py-1.5 text-micro',
+          error ? 'border-destructive/40 bg-destructive/10 text-destructive' : 'border-border bg-accent/40 text-muted-foreground',
+        )}>
           <span className="min-w-0 flex-1">{error || notice}</span>
           <button type="button" aria-label="关闭提示" onClick={() => { setError(''); setNotice('') }}><X className="size-3" /></button>
         </div>
