@@ -10,6 +10,31 @@ import {
   GENERATED_PANES,
 } from "./capabilities.generated";
 
+/**
+ * 生成式 UI 协议说明。
+ *
+ * 只教「怎么把 UI 包进围栏」这一件事：组件清单、语法规则由前端的
+ * `genUiSystemPrompt`（OpenUI 的 `library.prompt()`）维护，这里不复述——
+ * 两处各写一份正是本仓反复在修的「同一个事实抄多份、改不完」。
+ *
+ * 不注入组件细节还有一个好处：提示词不随组件增减膨胀，模型只在真的
+ * 要出界面时才需要那些细节（届时它已经知道有这条路）。
+ */
+function genUiPrompt(): string {
+  return [
+    "## 生成式界面",
+    "需要展示表格、指标、对比、清单，或需要用户点选时，可以在回复里插入一段 UI：",
+    "用 ```openui 围栏包住 OpenUI Lang 程序，围栏外的文字照常是聊天内容。",
+    "示例：",
+    "```openui",
+    'root = Stack([m1])',
+    'm1 = Metric("构建耗时", "12.4s", "-18%")',
+    "```",
+    "界面里的按钮点击、数据刷新由运行时代为执行，不会回到你这里。",
+    "不确定语法时就别用围栏，用普通文字回答——围栏内语法错误会渲染失败。",
+  ].join("\n");
+}
+
 function stickerPrompt(dataDir: string, bundleDir: string): string {
   let settings: {
     promptEnabled?: boolean;
@@ -188,6 +213,7 @@ export function buildPersonaSystemPrompt(options: { dataDir: string; bundleDir?:
     soul,
     user ? `## 用户档案\n${user}` : "",
     stickerPrompt(options.dataDir, bundleDir),
+    genUiPrompt(),
   ]
     .filter(Boolean)
     .join("\n\n")

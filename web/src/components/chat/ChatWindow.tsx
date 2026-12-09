@@ -14,6 +14,7 @@ import type { ParsedRef } from '@/utils/references'
 import { cn } from '@/lib/utils'
 import { toolDisplayName } from '@/components/tools/_shared/displayNames'
 import { StickerRichText } from '@/components/common/StickerRichText'
+import { ChatGenUiBlock } from '@/genui/ChatGenUiBlock'
 import { Sticker } from '@/components/common/Sticker'
 
 export interface ChatWindowProps {
@@ -245,7 +246,7 @@ function TurnBlock({ turn, isLast, onAction, onCite, onPin }: {
         <div className="group/answer flex w-full max-w-[92%] flex-col gap-2 border-t border-[var(--nd-rule)] pt-2">
           <p className="nd-eyebrow">Maxma</p>
           <div className="nd-prose text-body leading-relaxed">
-            <StickerRichText content={answerText} streaming={!turn.finalAnswer} />
+            <ChatGenUiBlock content={answerText} streaming={!turn.finalAnswer} />
           </div>
           {turn.stickerUrl && <Sticker src={turn.stickerUrl} className="mt-1" />}
           {turn.usage && <TurnUsageLine usage={turn.usage} />}
