@@ -49,30 +49,31 @@ export const KILO_DEFAULT_LISTING_BASE_URL = "https://api.kilo.ai/api/gateway";
 export const KILO_PROVIDER_ID = "kilo-free";
 
 /**
- * 主模型：上游自动路由，在可用免费模型间轮换（实测当轮即被路由到
- * `reflection/beam-free` 并拿到正文）。
+ * 主模型：上游自动路由，在可用免费模型间轮换（2026-12-09 复测 200 并拿到正文）。
  */
 export const KILO_PRIMARY_MODEL_ID = "kilo-auto/free";
 
 /**
- * 兜底候选：**实测 200 并拿到正文**的免费直连模型（2026-11-08，逐个真实对话轮），
- * 按当轮实测首字延迟升序排列。同步与目录的可用性门从这里取。
+ * 兜底候选：**实测 200 并拿到正文**的免费直连模型。同步与目录的可用性门从这里取。
+ *
+ * 2026-12-09 复测（`scripts/verify-free-models.mjs` 同款手法，真实对话轮）：
+ *   保留 6 条，全部仍在 `GET /api/gateway/models` 清单内且可出正文（个别偶发首包
+ *   超时属瞬时网络；兜底本身逐条失败即换下一个，不影响正确性）。
+ *   移除 4 条上游已下架的 id（目录里已无、请求 404 model_not_found，别再加回来）：
+ *     cohere/north-mini-code:free / reflection/beam-free /
+ *     dots-studio/dots-3-note-preview:free / stealth/crouton-alpha
  *
  * ⚠️ 别顺手加回来：`liquid/lfm-3-1.7b:free` 实测 429（无法判定，见文件头）；
  * `google/lyria-3-*` 是音频/视频生成模型（价格为 0 但 `isFree` 不为 true），
  * 不是对话模型，不进本清单。
  */
 export const KILO_FALLBACK_MODEL_IDS: readonly string[] = [
-  "cohere/north-mini-code:free",
-  "reflection/beam-free",
   "nvidia/nemotron-3.5-super-vl:free",
   "openrouter/free",
   "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
   "nvidia/nemotron-3.5-lightning:free",
   "nvidia/nemotron-3-ultra-550b-a55b:free",
-  "dots-studio/dots-3-note-preview:free",
   "stealth/glyph-cluster",
-  "stealth/crouton-alpha",
 ];
 
 /**
@@ -91,16 +92,12 @@ export const KILO_KNOWN_UNUSABLE_MODEL_IDS: readonly string[] = [
  */
 export const KILO_MODEL_META: Readonly<Record<string, { name: string; contextWindow: number; maxTokens: number }>> = {
   "kilo-auto/free": { name: "Auto Free（自动路由）", contextWindow: 256_000, maxTokens: 32_768 },
-  "cohere/north-mini-code:free": { name: "North Mini Code（free）", contextWindow: 256_000, maxTokens: 64_000 },
-  "reflection/beam-free": { name: "Beam 1.0（free）", contextWindow: 1_048_576, maxTokens: 131_072 },
   "nvidia/nemotron-3.5-super-vl:free": { name: "Nemotron 3.5 Super VL（free）", contextWindow: 1_000_000, maxTokens: 131_072 },
   "openrouter/free": { name: "OpenRouter 免费路由", contextWindow: 200_000, maxTokens: 32_768 },
   "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free": { name: "Nemotron 3 Nano Omni（free）", contextWindow: 256_000, maxTokens: 65_536 },
   "nvidia/nemotron-3.5-lightning:free": { name: "Nemotron 3.5 Lightning（free）", contextWindow: 1_000_000, maxTokens: 65_536 },
   "nvidia/nemotron-3-ultra-550b-a55b:free": { name: "Nemotron 3 Ultra（free）", contextWindow: 1_000_000, maxTokens: 65_536 },
-  "dots-studio/dots-3-note-preview:free": { name: "Dots3-Note Preview（free）", contextWindow: 512_000, maxTokens: 460_800 },
   "stealth/glyph-cluster": { name: "Glyph Cluster（free）", contextWindow: 256_000, maxTokens: 256_000 },
-  "stealth/crouton-alpha": { name: "Crouton Alpha（free）", contextWindow: 1_048_576, maxTokens: 943_718 },
 };
 
 const upstream = openAICompletionsApi();
