@@ -633,6 +633,34 @@ Web 包明确降级：没有 preload 时不显示文件/变更/命令/浏览器 
 `Invoke-WebRequest -UseBasicParsing`：Windows PowerShell 5.1 默认 IE/COM 解析管线在无交互会话里首次初始化会卡死，
 显式关掉 DOM 解析后测试可重复。
 
+## 11. 画布入口拆分：DesignCanvasPane（2026-12-10）
+
+`DesignCanvasPane.tsx` 到过 771 行（上限 800），只剩 29 行余量。拆成外壳 + 动作 + 快捷键：
+
+| 文件 | 行数 | 职责 |
+| --- | ---: | --- |
+| `DesignCanvasPane.tsx` | 562 | 状态、stage 视图、左右浮轨、缩放条、侧栏、卡片抽屉 |
+| `DesignCanvasHeader.tsx` | 266 | 项目名、画板预设、模板菜单、导出与发对话按钮 + 右侧浮轨 |
+| `designCanvasExport.ts` | 112 | PNG / SVG 下载与发到对话三个动作 |
+| `useCanvasShortcuts.ts` | 119 | 全局键盘路径 |
+
+**根节点必须留在 Pane 里。** `data-design-canvas` / `data-selected-ids` / `data-selection-count` /
+`data-view-*` 共 12 个属性是无障碍与验证脚本的契约，搬到 Header 就等于把状态暴露点挪走。
+
+### 拆分时暴露的一个真 bug（快捷键全哑）
+
+`useCanvasShortcuts` 第一版照抄了旧实现的守卫：`if (event.defaultPrevented || isEditableTarget(event.target)) return`。
+`isEditableTarget` 把 `button` 也算作可编辑目标——而画布的焦点经常落在按钮上，于是 **Ctrl+A / Ctrl+Z /
+Ctrl+G 全部失效**，页面上却看不出任何报错（Esc 和 Delete 同样哑）。
+
+修法是把守卫拆成两层：**组合键不受可编辑目标限制**（在输入框里按 Ctrl+A 是选文本，但画布自己的
+组合键不该被一刀切掉），单键快捷键（Delete / 空格 / 工具字母）才检查可编辑目标。
+
+这条只能靠真机发现：tsc 全绿、234 个前端测试全绿、快捷键 hook 类型正确，
+但键按下去什么都不会发生。重构 R1 的结论在这里第二次得到验证。
+
+真机验证：Ctrl+A 选中 2 个元素、Ctrl+G 成组、Ctrl+Shift+G 解组、Ctrl+Z 撤销回成组状态、
+导出 PNG 31698 字节 / 2 元素；9 个 header 按钮的 aria-label 与拆分前一致。
 ## 10. 表情服务拆分：stickers/service（2026-12-10）
 
 `bun-backend/src/stickers/service.ts` 到过 777 行（上限 800），是本轮体检里剩下最大的文件。

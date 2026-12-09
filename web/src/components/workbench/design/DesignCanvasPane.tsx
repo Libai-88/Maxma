@@ -7,24 +7,10 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  ChevronDown,
-  Download,
-  Frame,
-  Layers,
   Maximize2,
-  Redo2,
-  Send,
-  SlidersHorizontal,
-  Undo2,
   ZoomIn,
   ZoomOut,
-  Check,
   Loader2,
-  FolderOpen,
-  LayoutTemplate,
-  FileCode2,
-  Upload,
-  MessageSquarePlus,
 } from 'lucide-react'
 
 import type { WorkbenchPaneProps } from '../paneProps'
@@ -35,7 +21,6 @@ import { TOOLS, RailButton } from './DesignCanvasRail'
 import { CanvasSidePanel } from './CanvasSidePanel'
 import { CanvasCardsDrawer } from './CanvasCardsDrawer'
 import {
-  ARTBOARD_PRESETS,
   CANVAS_MAX_ZOOM,
   CANVAS_MIN_ZOOM,
   computeFitView,
@@ -44,12 +29,12 @@ import {
 import { useDesignCanvas } from './useDesignCanvas'
 import { registerDesignCanvasAgent } from './designCanvasAgentBridge'
 import { createDesignAsset, useDesignImages } from './useDesignImages'
-import { CANVAS_TEMPLATES, exportDesignSvg, importDesignSvg } from './canvasSvg'
-import { loadDesignAsset } from './designCanvasStorage'
-import { isEditableTarget, safeFileName } from './designCanvasHelpers'
-import { normalizeContextItem } from '@/context/contextItems'
+import { CANVAS_TEMPLATES, importDesignSvg } from './canvasSvg'
+import { DesignCanvasHeader, CanvasRightRail } from './DesignCanvasHeader'
+import { exportCanvasPng, exportCanvasSvg, sendCanvasToChat, type CanvasExportDeps } from './designCanvasExport'
+import { useCanvasShortcuts } from './useCanvasShortcuts'
 import { emitContextItem } from '@/context/contextBus'
-import type { DesignProject } from '@/types/designCanvas'
+import { normalizeContextItem } from '@/context/contextItems'
 
 type SidePanel = 'layers' | 'inspector' | null
 
@@ -274,56 +259,8 @@ export function DesignCanvasPane({
     canvas.alignSelectionToEachOther(alignment)
   }
 
-  const buildExportDataUrl = useCallback(async () => {
-    if (!stageRef.current) throw new Error('画布尚未就绪')
-    return stageRef.current.exportPng()
-  }, [])
-
-  const handleExport = async () => {
-    setBusy(true)
-    try {
-      const dataUrl = await buildExportDataUrl()
-      const link = document.createElement('a')
-      link.href = dataUrl
-      link.download = `${safeFileName(project?.name ?? '设计画布')}.png`
-      link.click()
-      setNotice('已导出 PNG')
-    } catch (error) {
-      setNotice(error instanceof Error ? error.message : '导出失败')
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const handleExportSvg = async () => {
-    if (!project) return
-    setBusy(true)
-    try {
-      const assets = new Map<string, Awaited<ReturnType<typeof loadDesignAsset>>>()
-      await Promise.all(project.elements
-        .filter((element) => element.type === 'image')
-        .map(async (element) => {
-          const asset = await loadDesignAsset(element.assetId)
-          if (asset) assets.set(element.assetId, asset)
-        }))
-      const svg = exportDesignSvg(project, Array.from(assets.values()).filter((asset): asset is NonNullable<typeof asset> => asset !== null))
-      const blob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' })
-      const url = URL.createObjectURL(blob)
-      const link = document.createElement('a')
-      link.href = url
-      link.download = `${safeFileName(project.name)}.svg`
-      link.click()
-      URL.revokeObjectURL(url)
-      setNotice('已导出 SVG（文本与矢量元素可继续编辑）')
-    } catch (error) {
-      setNotice(error instanceof Error ? error.message : 'SVG 导出失败')
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const applyTemplate = (template: typeof CANVAS_TEMPLATES[number]) => {
-    const next: DesignProject = {
+  const applyTemplate = (template: (typeof CANVAS_TEMPLATES)[number]) => {
+    const next = {
       ...template.project,
       name: template.project.name,
       elements: template.project.elements.map((element) => ({ ...element })),
@@ -368,88 +305,55 @@ export function DesignCanvasPane({
     }
   }
 
-  const handleSendToChat = async () => {
-    setBusy(true)
-    try {
-      const dataUrl = await buildExportDataUrl()
-      window.dispatchEvent(new CustomEvent('maxma:add-image-ref', {
-        detail: {
-          dataUrl,
-          label: `${safeFileName(project?.name ?? '设计画布')}.png`,
-          sessionId,
-        },
-      }))
-      setNotice('已发到对话输入框')
-    } catch (error) {
-      setNotice(error instanceof Error ? error.message : '发送失败')
-    } finally {
-      setBusy(false)
-    }
-  }
-
   const placeCard = (card: { title: string; content: string }) => {
     canvas.addCardText(card.content, card.title)
     setDrawerOpen(false)
     setPanel('inspector')
   }
 
-  useEffect(() => {
-    if (!isOpen || activeTab !== 'canvas') return
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || isEditableTarget(event.target)) return
-      const key = event.key.toLowerCase()
-      if ((event.metaKey || event.ctrlKey) && key === 'z') {
-        event.preventDefault()
-        if (event.shiftKey) canvas.redo()
-        else canvas.undo()
-        return
-      }
-      if ((event.metaKey || event.ctrlKey) && key === 'g') {
-        event.preventDefault()
-        if (event.shiftKey) canvas.ungroupSelection()
-        else canvas.groupSelection()
-        return
-      }
-      if ((event.metaKey || event.ctrlKey) && key === 'd') {
-        event.preventDefault()
-        canvas.duplicateSelection()
-        return
-      }
-      if ((event.metaKey || event.ctrlKey) && key === 'a') {
-        event.preventDefault()
-        canvas.selectMany(project?.elements.map((element) => element.id) ?? [])
-        return
-      }
-      if (event.key === 'Escape') {
-        if (presetOpen) setPresetOpen(false)
-        else if (templateOpen) setTemplateOpen(false)
-        else if (drawerOpen) setDrawerOpen(false)
-        else if (panel) setPanel(null)
-        else canvas.select(null)
-        return
-      }
-      if (event.metaKey || event.ctrlKey || event.altKey) return
-      if (event.key === 'Delete' || event.key === 'Backspace') {
-        if (selectedElements.length === 0) return
-        event.preventDefault()
-        canvas.removeSelected()
-        return
-      }
-      if (event.key === ' ') {
-        event.preventDefault()
-        setTool('pan')
-        return
-      }
-      const entry = TOOLS.find((item) => item.key.toLowerCase() === key)
-      if (entry) {
-        event.preventDefault()
-        if (entry.id === 'image') openImagePicker()
-        else setTool(entry.id)
-      }
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [isOpen, activeTab, presetOpen, templateOpen, drawerOpen, panel, selectedElements, project, canvas])
+  /**
+   * 三种「出去」的动作走同一个 deps：busy/notice 只有一份，
+   * getProject 读的是当前快照而不是渲染时捕获的旧值。
+   */
+  const exportDeps: CanvasExportDeps = {
+    getProject: () => canvasRef.current.project,
+    buildPngDataUrl: async () => {
+      if (!stageRef.current) throw new Error('画布尚未就绪')
+      return stageRef.current.exportPng()
+    },
+    sessionId,
+    setBusy,
+    setNotice,
+  }
+  const runPngExport = () => exportCanvasPng(exportDeps)
+  const runSvgExport = () => exportCanvasSvg(exportDeps)
+  const runSendToChat = () => sendCanvasToChat(exportDeps)
+
+  useCanvasShortcuts({
+    enabled: isOpen && activeTab === 'canvas',
+    project,
+    selectedElements,
+    undo: canvas.undo,
+    redo: canvas.redo,
+    groupSelection: canvas.groupSelection,
+    ungroupSelection: canvas.ungroupSelection,
+    duplicateSelection: canvas.duplicateSelection,
+    removeSelected: canvas.removeSelected,
+    selectMany: canvas.selectMany,
+    selectNone: () => canvas.select(null),
+    presetOpen,
+    setPresetOpen,
+    templateOpen,
+    setTemplateOpen,
+    drawerOpen,
+    setDrawerOpen,
+    panelOpen: Boolean(panel),
+    closePanel: () => setPanel(null),
+    setTool,
+    onImageToolShortcut: () => openImagePicker(),
+    tools: TOOLS,
+  })
+
 
   const toolMeta = useMemo(() => TOOLS.find((item) => item.id === tool) ?? TOOLS[0], [tool])
 
@@ -494,127 +398,30 @@ export function DesignCanvasPane({
         }}
       />
 
-      <header className="relative z-10 flex shrink-0 items-center gap-1 border-b border-border/70 bg-background/80 px-2 py-1.5">
-        <Frame className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-        <input
-          value={nameDraft}
-          onChange={(event) => {
-            setNameDraft(event.target.value)
-            canvas.setProjectName(event.target.value)
-          }}
-          onBlur={(event) => {
-            const raw = event.currentTarget.value.trim().slice(0, 80) || '未命名设计'
-            canvas.setProjectName(raw)
-            setNameDraft(raw)
-          }}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter') {
-              event.preventDefault()
-              event.currentTarget.blur()
-            }
-            if (event.key === 'Escape') {
-              setNameDraft(project.name)
-              event.currentTarget.blur()
-            }
-          }}
-          aria-label="设计项目名称"
-          className="h-7 min-w-0 flex-1 rounded-md ring-1 ring-transparent bg-transparent px-1 text-ui font-medium text-foreground outline-none duration-fast focus:ring-border/70 focus:bg-background/70"
-        />
-        <button
-          type="button"
-          aria-haspopup="menu"
-          aria-label="画板尺寸预设"
-          aria-expanded={presetOpen}
-          onClick={() => setPresetOpen((open) => !open)}
-          className="inline-flex h-7 max-w-[124px] shrink-0 items-center gap-1 rounded-md ring-1 ring-border/60 px-1.5 text-caption text-muted-foreground duration-fast hover:bg-muted/50 hover:text-foreground"
-        >
-          <span className="truncate">{preset?.label ?? `${project.artboard.width}×${project.artboard.height}`}</span>
-          <ChevronDown className={`size-3 shrink-0 duration-fast ${presetOpen ? 'rotate-180' : ''}`} aria-hidden="true" />
-        </button>
-        <RailButton label="导入图片或 SVG" disabled={busy} onClick={() => openImagePicker()}>
-          <Upload className="size-3.5" />
-        </RailButton>
-        <RailButton label="导出 SVG" disabled={busy} onClick={() => { void handleExportSvg() }}>
-          <FileCode2 className="size-3.5" />
-        </RailButton>
-        <RailButton label="套用模板" disabled={busy} onClick={() => { setTemplateOpen((open) => !open); setPresetOpen(false) }}>
-          <LayoutTemplate className="size-3.5" />
-        </RailButton>
-        <RailButton label="引用选中元素到对话" disabled={!selectedElement} onClick={referenceSelected}>
-          <MessageSquarePlus className="size-3.5" />
-        </RailButton>
-        <RailButton label="撤销" disabled={!canvas.canUndo} onClick={canvas.undo}><Undo2 className="size-3.5" /></RailButton>
-        <RailButton label="重做" disabled={!canvas.canRedo} onClick={canvas.redo}><Redo2 className="size-3.5" /></RailButton>
-        <RailButton label="导出 PNG" disabled={busy} onClick={() => { void handleExport() }}>
-          {busy ? <Loader2 className="size-3.5 animate-spin" /> : <Download className="size-3.5" />}
-        </RailButton>
-        <RailButton label="发到对话" disabled={busy} onClick={() => { void handleSendToChat() }}>
-          <Send className="size-3.5" />
-        </RailButton>
-
-        {presetOpen && (
-          <>
-            <div className="fixed inset-0 z-40" aria-hidden="true" onClick={() => setPresetOpen(false)} />
-            <div
-              role="menu"
-              aria-label="画板尺寸预设"
-              className="elev-3 absolute left-2 right-2 top-full z-50 mt-1 overflow-hidden rounded-xl ring-1 ring-border bg-popover p-1"
-            >
-              {ARTBOARD_PRESETS.map((item) => {
-                const active = item.width === project.artboard.width && item.height === project.artboard.height
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    role="menuitemradio"
-                    aria-checked={active}
-                    onClick={() => {
-                      canvas.applyPreset(item)
-                      setPresetOpen(false)
-                    }}
-                    className={`flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left duration-fast ${
-                      active ? 'bg-secondary text-secondary-foreground' : 'hover:bg-accent/60'
-                    }`}
-                  >
-                    <span className="min-w-0">
-                      <span className="block text-caption font-medium">{item.label}</span>
-                      <span className="mt-0.5 block text-caption text-muted-foreground">{item.hint}</span>
-                    </span>
-                    <span className="flex shrink-0 items-center gap-1.5 text-caption tabular-nums text-muted-foreground">
-                      {item.width}×{item.height}
-                      {active && <Check className="size-3.5" aria-hidden="true" />}
-                    </span>
-                  </button>
-                )
-              })}
-            </div>
-          </>
-        )}
-        {templateOpen && (
-          <>
-            <div className="fixed inset-0 z-40" aria-hidden="true" onClick={() => setTemplateOpen(false)} />
-            <div
-              role="menu"
-              aria-label="画布模板"
-              className="elev-3 absolute left-2 top-full z-50 mt-1 w-72 overflow-hidden rounded-xl ring-1 ring-border bg-popover p-1"
-            >
-              <p className="px-2 pb-1 pt-1 text-caption text-muted-foreground">内置模板 · 应用后会替换当前画板内容，可用撤销恢复</p>
-              {CANVAS_TEMPLATES.map((template) => (
-                <button
-                  key={template.id}
-                  type="button"
-                  role="menuitem"
-                  onClick={() => applyTemplate(template)}
-                  className="flex w-full flex-col items-start rounded-md px-2 py-2 text-left duration-fast hover:bg-accent/60"
-                >
-                  <span className="text-caption font-medium">{template.name}</span>
-                  <span className="mt-0.5 text-caption text-muted-foreground">{template.description}</span>
-                </button>
-              ))}
-            </div>
-          </>
-        )}
-      </header>
+      <DesignCanvasHeader
+        project={project}
+        preset={preset}
+        nameDraft={nameDraft}
+        onNameDraft={setNameDraft}
+        onCommitName={canvas.setProjectName}
+        busy={busy}
+        presetOpen={presetOpen}
+        setPresetOpen={setPresetOpen}
+        templateOpen={templateOpen}
+        setTemplateOpen={setTemplateOpen}
+        canUndo={canvas.canUndo}
+        canRedo={canvas.canRedo}
+        canReference={Boolean(selectedElement)}
+        onApplyPreset={canvas.applyPreset}
+        onApplyTemplate={applyTemplate}
+        onImport={() => openImagePicker()}
+        onExportSvg={() => void runSvgExport()}
+        onExportPng={() => void runPngExport()}
+        onSendToChat={() => void runSendToChat()}
+        onReference={referenceSelected}
+        onUndo={canvas.undo}
+        onRedo={canvas.redo}
+      />
 
       <div ref={hostRef} className="relative min-h-0 flex-1 overflow-hidden bg-muted/30">
         <div ref={stageHostRef} className="absolute inset-y-0 left-11 right-11">
@@ -655,33 +462,17 @@ export function DesignCanvasPane({
           })}
         </div>
 
-        <div className="elev-2 absolute right-2 top-2 z-10 flex flex-col gap-1 rounded-lg ring-1 ring-border/70 bg-background/90 p-1">
-          <RailButton label="图层" active={panel === 'layers'} onClick={() => switchPanel('layers')}>
-            <Layers className="size-3.5" />
-          </RailButton>
-          <RailButton label="属性" active={panel === 'inspector'} onClick={() => switchPanel('inspector')}>
-            <SlidersHorizontal className="size-3.5" />
-          </RailButton>
-          <button
-            type="button"
-            aria-label={`资料卡片${cards.length ? `（${cards.length}）` : ''}`}
-            title="资料卡片"
-            onClick={() => {
-              setDrawerOpen((open) => !open)
-              setPanel(null)
-            }}
-            className={`elev-1 relative inline-flex h-7 w-7 items-center justify-center rounded-md border text-muted-foreground duration-fast ${
-              drawerOpen ? 'border-primary/50 bg-primary/10 text-primary' : 'border-border/60 bg-background/90 hover:bg-muted/50 hover:text-foreground'
-            }`}
-          >
-            <FolderOpen className="size-3.5" />
-            {cards.length > 0 && (
-              <span className="absolute -right-1 -top-1 inline-flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-primary px-0.5 text-caption text-primary-foreground">
-                {cards.length > 9 ? '9+' : cards.length}
-              </span>
-            )}
-          </button>
-        </div>
+        <CanvasRightRail
+          panel={panel}
+          drawerOpen={drawerOpen}
+          cardCount={cards.length}
+          onToggleLayers={() => switchPanel('layers')}
+          onToggleInspector={() => switchPanel('inspector')}
+          onToggleDrawer={() => {
+            setDrawerOpen((open) => !open)
+            setPanel(null)
+          }}
+        />
 
         <div className="elev-1 absolute bottom-2 right-2 z-10 flex items-center gap-0.5 rounded-md ring-1 ring-border/70 bg-background/90 px-1 py-0.5">
           <button
