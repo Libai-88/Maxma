@@ -633,6 +633,24 @@ Web 包明确降级：没有 preload 时不显示文件/变更/命令/浏览器 
 `Invoke-WebRequest -UseBasicParsing`：Windows PowerShell 5.1 默认 IE/COM 解析管线在无交互会话里首次初始化会卡死，
 显式关掉 DOM 解析后测试可重复。
 
+## 8. Cowork 运行器拆分（2026-12-10）
+
+`bun-backend/src/services/cowork-orchestrator.ts` 到过 787 行（上限 800）。按「生命周期 vs 事件落库」
+切开，行为零改动：
+
+| 文件 | 行数 | 职责 |
+| --- | ---: | --- |
+| `cowork-orchestrator.ts` | 589 | 生命周期：start / revise / pause / resume / cancel / accept / decide，RPC 与会话装配 |
+| `cowork-orchestrator-events.ts` | 241 | kernel 事件 → 任务表/步骤/产物：`handleCoworkEvent` 与五个 `on*` 处理器 |
+| `cowork-orchestrator-types.ts` | 47 | 工具清单、审批 TTL、`ActiveSession` / `RpcReply` |
+
+**为什么事件模块要收 deps 而不是直接 import 主体。** 主体要把自己的 `expirePendingApprovals` /
+`failRun` 交给事件处理，而事件模块若反向 `import` 主体就在两个文件之间形成 import 环。
+所以事件模块只声明一个能力接口，主体在 `handleEvent` 里用闭包把自身能力传进去。
+
+**为什么常量单独一个文件。** 工具清单与审批 TTL 事件模块也要用；放进主体会让事件模块拖进整个类。
+
+验证：575 个后端测试全绿（含 7 个 cowork 测试文件），17 项闸门全过，体量棘轮 0 个超限。
 ## 7. 前端面板拆分：FilesPane（2026-12-10）
 
 `web/src/components/workbench/FilesPane.tsx` 到过 780 行（上限 800）。按「纯逻辑 / 视图 /

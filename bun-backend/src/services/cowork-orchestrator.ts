@@ -29,45 +29,14 @@ import { buildCoworkPrompt, buildCoworkResumePrompt } from "./cowork-prompt";
 import { resolveCoworkModelRoute, type CoworkModelRoute } from "./cowork-model";
 import { finishCoworkRun } from "./cowork-run-finish";
 import { asRecord, str, truncate } from "./cowork-utils";
+import {
+  COWORK_PLAN_TOOLS,
+  COWORK_TOOLS,
+  type ActiveSession,
+  type RpcReply,
+} from "./cowork-orchestrator-types";
+import { handleCoworkEvent } from "./cowork-orchestrator-events";
 
-const COWORK_TOOLS = [
-  "read",
-  "edit",
-  "write",
-  "grep",
-  "find",
-  "ls",
-  "read_office_file",
-  "write_office_file",
-  "edit_office_file",
-  "cowork_update_steps",
-  "submit_plan",
-] as const;
-
-/** 计划批准前只暴露只读工具与提交入口；写工具在批准后才激活。 */
-const COWORK_PLAN_TOOLS = [
-  "read",
-  "grep",
-  "find",
-  "ls",
-  "read_office_file",
-  "cowork_update_steps",
-  "submit_plan",
-] as const;
-
-const PLAN_APPROVAL_TTL_MS = 10 * 60 * 1000;
-const TOOL_APPROVAL_TTL_MS = 5 * 60 * 1000;
-
-interface ActiveSession {
-  taskId: string;
-  runId: string;
-}
-
-interface RpcReply {
-  ok: boolean;
-  result?: unknown;
-  error?: string;
-}
 
 export interface CoworkOrchestratorDeps {
   store: CoworkStore;
@@ -588,6 +557,22 @@ export class CoworkOrchestrator {
     }
   }
 
+  /**
+   * 事件转发：事件本身的落库逻辑在 cowork-orchestrator-events.ts。
+   *
+   * 这里把主体能力以闭包传过去，而不是让事件模块反向 import 本类——
+   * 反向依赖会在两个文件之间形成 import 环。
+   */
+  private handleEvent(sessionId: string, event: { type: string; payload: Record<string, unknown> }): void {
+    handleCoworkEvent({
+      store: this.store,
+      active: this.active,
+      toolInputs: this.toolInputs,
+      expirePendingApprovals: (taskId, reason) => this.expirePendingApprovals(taskId, reason),
+      failRun: (taskId, runId, message) => this.failRun(taskId, runId, message),
+    }, sessionId, event);
+  }
+
   private onApprovalExpired(approval: { id: string; task_id: string; run_id: string | null; kind: string }): void {
     try {
       const task = this.store.getTask(approval.task_id);
@@ -601,187 +586,4 @@ export class CoworkOrchestrator {
     }
   }
 
-  // ── kernel 事件 → 任务表/步骤/产物 ──
-  private handleEvent(sessionId: string, event: { type: string; payload: Record<string, unknown> }): void {
-    const active = this.active.get(sessionId);
-    if (!active) return;
-    const { taskId, runId } = active;
-    const payload = asRecord(event.payload);
-
-    if (event.type === "plan_proposed") {
-      this.onPlanProposed(taskId, runId, payload);
-      return;
-    }
-    if (event.type === "plan_completed") {
-      this.store.appendEvent(taskId, runId, "cowork.plan.completed", {
-        summary: payload.summary ?? {},
-      });
-      return;
-    }
-    if (event.type === "ask_user") {
-      this.onAskUser(taskId, runId, payload);
-      return;
-    }
-    if (event.type === "cowork.steps.updated") {
-      this.onStepsUpdated(taskId, runId, payload);
-      return;
-    }
-    if (event.type === "tool_start") {
-      const toolCallId = str(payload.tool_call_id);
-      if (toolCallId) this.toolInputs.set(toolCallId, str(payload.input));
-      this.store.appendEvent(taskId, runId, "cowork.tool.started", {
-        tool_name: str(payload.tool_name),
-        tool_call_id: toolCallId,
-      });
-      return;
-    }
-    if (event.type === "tool_end") {
-      const toolCallId = str(payload.tool_call_id);
-      const input = this.toolInputs.get(toolCallId) ?? "";
-      this.toolInputs.delete(toolCallId);
-      this.onToolEnd(taskId, runId, payload, input);
-      return;
-    }
-    if (event.type === "tool_error") {
-      this.store.appendEvent(taskId, runId, "cowork.tool.failed", {
-        tool_name: str(payload.tool_name),
-        tool_call_id: str(payload.tool_call_id),
-        error: truncate(str(payload.error), 1000),
-      });
-      return;
-    }
-    if (event.type === "answer") {
-      const content = str(payload.content);
-      if (content.trim()) {
-        this.store.appendEvent(taskId, runId, "cowork.answer", {
-          content: truncate(content, 4000),
-        });
-      }
-      return;
-    }
-    if (event.type === "error") {
-      this.store.appendEvent(taskId, runId, "cowork.agent.error", {
-        code: str(payload.code, "AGENT_ERROR"),
-        message: truncate(str(payload.message), 2000),
-      });
-      this.failRun(taskId, runId, str(payload.message, "Agent error"));
-      return;
-    }
-    if (event.type === "done") {
-      this.onDone(taskId, runId);
-    }
-  }
-
-  private onPlanProposed(taskId: string, runId: string, payload: Record<string, unknown>): void {
-    const planId = str(payload.plan_id);
-    if (!planId) return;
-    const existing = this.store.getPendingApprovals(taskId).find((approval) => {
-      if (approval.kind !== "plan") return false;
-      try {
-        return str((JSON.parse(approval.payload_json) as Record<string, unknown>).plan_id) === planId;
-      } catch {
-        return false;
-      }
-    });
-    const steps = Array.isArray(payload.steps) ? payload.steps.map((step) => String(step)) : [];
-    const planText = str(payload.plan_text);
-    // 计划的步骤先落为 pending，后面的 cowork_update_steps 只更新真实状态。
-    for (let i = 0; i < steps.length; i += 1) {
-      this.store.upsertStep({
-        runId,
-        seq: i + 1,
-        label: truncate(steps[i]!.trim() || `步骤 ${i + 1}`, 200),
-        status: "pending",
-        detail: { source: "plan", index: i + 1 },
-      });
-    }
-    const task = this.store.getTask(taskId);
-    if (task.status === "planning" || task.status === "running") {
-      this.store.transitionTask(taskId, "awaiting_plan");
-    }
-    if (!existing) {
-      this.store.createApproval({
-        taskId,
-        runId,
-        kind: "plan",
-        payload: { plan_id: planId, plan_text: planText, steps },
-        ttlMs: PLAN_APPROVAL_TTL_MS,
-      });
-    } else {
-      this.store.appendEvent(taskId, runId, "cowork.plan.proposed", {
-        approval_id: existing.id,
-        plan_id: planId,
-        steps,
-        message: "计划仍在等待批准",
-      });
-    }
-  }
-
-  private onAskUser(taskId: string, runId: string, payload: Record<string, unknown>): void {
-    const interactionId = str(payload.interaction_id);
-    if (!interactionId) return;
-    const task = this.store.getTask(taskId);
-    if (task.status === "running") this.store.transitionTask(taskId, "awaiting_approval");
-    const existing = this.store.getPendingApprovals(taskId).find((approval) => {
-      if (approval.kind !== "tool") return false;
-      try {
-        return str((JSON.parse(approval.payload_json) as Record<string, unknown>).interaction_id) === interactionId;
-      } catch {
-        return false;
-      }
-    });
-    if (existing) return;
-    this.store.createApproval({
-      taskId,
-      runId,
-      kind: "tool",
-      payload: {
-        interaction_id: interactionId,
-        tool_name: str(payload.tool_name),
-        tool_call_id: str(payload.tool_call_id),
-        question: str(payload.question),
-        risk_level: str(payload.risk_level, "medium"),
-        options: payload.options ?? [],
-        tool_input: truncate(str(payload.tool_input, "{}"), 1500),
-      },
-      ttlMs: TOOL_APPROVAL_TTL_MS,
-    });
-  }
-
-  private onStepsUpdated(taskId: string, runId: string, payload: Record<string, unknown>): void {
-    const steps = Array.isArray(payload.steps) ? payload.steps : [];
-    for (const raw of steps) {
-      const step = asRecord(raw);
-      const seq = Number(step.seq);
-      const label = str(step.label).trim();
-      const status = str(step.status) as "pending" | "running" | "completed" | "failed" | "skipped";
-      if (!Number.isInteger(seq) || seq < 1 || !label || !["pending", "running", "completed", "failed", "skipped"].includes(status)) {
-        continue;
-      }
-      this.store.upsertStep({
-        runId,
-        seq,
-        label: truncate(label, 200),
-        status,
-        detail: { detail: truncate(str(step.detail), 1000), source: "agent" },
-        startedAt: status === "running" ? new Date().toISOString() : undefined,
-        endedAt: status === "completed" || status === "failed" || status === "skipped" ? new Date().toISOString() : undefined,
-      });
-    }
-    this.store.appendEvent(taskId, runId, "cowork.steps.updated", {
-      count: steps.length,
-    });
-  }
-
-  private onToolEnd(taskId: string, runId: string, payload: Record<string, unknown>, input = ""): void {
-    recordToolCompletion(this.store, taskId, runId, payload, input);
-  }
-
-  private onDone(taskId: string, runId: string): void {
-    finishCoworkRun({
-      store: this.store,
-      expirePendingApprovals: (id, reason) => this.expirePendingApprovals(id, reason),
-      deactivateSession: (sessionId) => this.active.delete(sessionId),
-    }, taskId, runId);
-  }
 }
