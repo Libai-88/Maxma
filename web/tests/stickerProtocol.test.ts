@@ -8,6 +8,7 @@ import {
   resolveStickerMeme,
   stripStickerDirectives,
 } from '../src/utils/stickerUtils'
+import { resolveStickerToken } from '../src/components/common/StickerRichText.tsx'
 import type { StickerMeme } from '../src/types/sticker'
 
 const memes: StickerMeme[] = [
@@ -31,6 +32,16 @@ describe('sticker protocol', () => {
     expect(resolveStickerDirectiveSync('[表情: 无语猫]', memes)).toContain('<sticker:dsh-meme-user/memes/daily/c.png>')
     expect(resolveStickerDirectiveSync('[表情：委屈巴巴]', memes)).toContain('<sticker:maxma_builtin/委屈/b.webp>')
     expect(resolveStickerDirectiveSync('[表情: 完全没命中]', memes)).toBe('[表情: 完全没命中]')
+  })
+
+  test('<sticker:pack/path> 标记按整串前缀解析', () => {
+    // 真机回归：解析器曾用 slice(8, -1)，多留一个冒号，拿 `:packId/path`
+    // 去比 `packId/path`，永远不相等 —— 所有贴纸标记都退化成裸文本。
+    expect(resolveStickerToken('<sticker:maxma_builtin/开心/a.webp>', memes)?.path).toBe('开心/a.webp')
+    // 旧格式只带 category/file 的标记仍可命中。
+    expect(resolveStickerToken('<sticker:开心/a.webp>', memes)?.path).toBe('开心/a.webp')
+    // 未知标记返回 null，调用方保留原文而不是静默丢字。
+    expect(resolveStickerToken('<sticker:nope/nope.webp>', memes)).toBeNull()
   })
 
   test('检测与移除指令', () => {

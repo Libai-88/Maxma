@@ -72,9 +72,13 @@ export function StickerRichText({
   )
 }
 
-function resolveStickerToken(token: string, memes: StickerMeme[]): StickerMeme | null {
+/** 导出供回归测试盯住前缀长度（`<sticker:` 是 9 个字符，差一位就全部失效）。 */
+export function resolveStickerToken(token: string, memes: StickerMeme[]): StickerMeme | null {
   if (token.startsWith('<sticker:')) {
-    const path = token.slice(8, -1)
+    // '<sticker:' 是 9 个字符。这里原来是 8——多留了一个冒号，
+    // 结果拿 `:packId/path` 去比 `packId/path`，永远不相等，
+    // 所有 `<sticker:...>` 标记都退化成裸文本（真机复现：聊天里直接漏出标签）。
+    const path = token.slice(9, -1)
     const hit = memes.find((m) => `${m.packId}/${m.path}` === path)
     if (hit) return hit
     // 旧格式 category/file：用旧路径匹配 pack 内的 path。

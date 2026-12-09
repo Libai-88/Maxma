@@ -87,6 +87,9 @@ api/data/plugins/
 # 和 dev_docs/security/ 那条一样属于"被 ignore 屏蔽、不出现在 git status"的陷阱。
 /data/
 /plugins/
+# 同上：表情迁移/收藏的运行时数据（packs、backup、recent.json、migration.json）。
+# 迁移实测在仓库根生成 19MB，含用户收藏与备份，绝不能入库。
+/stickers/
 config/mcp_servers.yaml
 config/personas/USER.md
 config/personas/SOUL.md
