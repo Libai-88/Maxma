@@ -21,7 +21,10 @@ Magpie 是独立开源项目（MIT 许可），不是 Maxma 的一部分。它�
 
 ## 怎么装
 
-1. 双击本目录里的 `magpie-windows-amd64.exe`。
+1. 双击本目录里的 **`Install-Magpie.bat`**。
+   （安装包是 xz 压缩的 `magpie-windows-amd64.exe.xz`——113MB 压到 36MB，占了
+   整包近三成，所以不直接发原文件；脚本在首次运行时解压到 `data\runtime` 再启动，
+   约 10 秒。解压出的就是官方原包，SHA-256 与 `SOURCE.json` 一致。）
 2. 按提示完成安装，启动 Magpie，在它里面登录/填入你的 AI 服务账号。
 3. 重启 Maxma（或打开 Maxma 的「模型渠道」页面点一次「同步」）。
 4. Magpie 会作为一个渠道自动出现，模型列表随你在 Magpie 里的配置更新。

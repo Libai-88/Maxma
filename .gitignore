@@ -153,6 +153,8 @@ dev_docs/security/
 /resources/magpie/*
 !/resources/magpie/THIRD-PARTY-NOTICE.md
 !/resources/magpie/README.md
+# 单双击安装入口：安装包是 xz 压缩态，用户靠这个脚本解压后启动。
+!/resources/magpie/Install-Magpie.bat
 
 # Frontend test/debug residue
 web/dist_old*/

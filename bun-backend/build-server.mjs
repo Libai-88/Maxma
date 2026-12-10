@@ -103,7 +103,9 @@ if (missingRoots.length > 0) {
 const result = await Bun.build({
   entrypoints: [path.join(root, "src", "server.ts")],
   target: "bun",
-  minify: false,
+  // minify: 14.7MB -> 7.3MB（便携包里 server.js 曾经是第二大项）。
+  // 只做标识符/空白压缩，不改语义；externals 仍按清单保留。
+  minify: true,
   throw: false,
   external: EXTERNAL_PACKAGES,
 });

@@ -221,11 +221,36 @@ REM MIT does not allow.
 set "MAGPIE_SRC=%PROJECT_ROOT%resources\magpie"
 set "MAGPIE_OUT=%PORTABLE_DIR%\magpie"
 if exist "%MAGPIE_SRC%\magpie-windows-amd64.exe" (
-    echo [3/3] Bundling Magpie installer ^(third-party, MIT^)...
+    echo [3/3] Bundling Magpie installer ^(third-party, MIT; xz-compressed^)...
     mkdir "%MAGPIE_OUT%" 2>nul
-    xcopy /e /i /q "%MAGPIE_SRC%\magpie-windows-amd64.exe" "%MAGPIE_OUT%" >nul
-    if not exist "%MAGPIE_OUT%\magpie-windows-amd64.exe" (
+    REM The 113MB Go binary is 36MB after xz -9 -- the single largest item in the
+    REM package. Compression takes ~60s, so cache it under resources\magpie and
+    REM re-compress only when the source exe size changes (i.e. a new version).
+    for %%A in ("%MAGPIE_SRC%\magpie-windows-amd64.exe") do set "MAGPIE_EXE_SIZE=%%~zA"
+    set "MAGPIE_OLD_SIZE="
+    if exist "%MAGPIE_SRC%\.exe-size" set /p MAGPIE_OLD_SIZE=<"%MAGPIE_SRC%\.exe-size"
+    set "MAGPIE_NEED_PACK=1"
+    if exist "%MAGPIE_SRC%\magpie-windows-amd64.exe.xz" if "!MAGPIE_EXE_SIZE!"=="!MAGPIE_OLD_SIZE!" set "MAGPIE_NEED_PACK=0"
+    REM Delayed expansion is required here: these values are set inside this block.
+    if "!MAGPIE_NEED_PACK!"=="1" (
+        echo       compressing installer to .xz ^(about 60s, cached until it changes^)...
+        "%PROJECT_ROOT%resources\xz\xz.exe" -9 -T0 -k -f -c "%MAGPIE_SRC%\magpie-windows-amd64.exe" > "%MAGPIE_SRC%\magpie-windows-amd64.exe.xz"
+        if errorlevel 1 (
+            echo [ERROR] Magpie installer compression failed.
+            exit /b 1
+        )
+        >"%MAGPIE_SRC%\.exe-size" echo !MAGPIE_EXE_SIZE!
+    )
+    copy /y "%MAGPIE_SRC%\magpie-windows-amd64.exe.xz" "%MAGPIE_OUT%\magpie-windows-amd64.exe.xz" >nul
+    if not exist "%MAGPIE_OUT%\magpie-windows-amd64.exe.xz" (
         echo [ERROR] Magpie installer copy failed.
+        exit /b 1
+    )
+    REM Single-click entry: expands to data\runtime and launches it, so the user
+    REM never has to know what .xz is.
+    xcopy /e /i /q "%MAGPIE_SRC%\Install-Magpie.bat" "%MAGPIE_OUT%" >nul
+    if not exist "%MAGPIE_OUT%\Install-Magpie.bat" (
+        echo [ERROR] Magpie Install-Magpie.bat missing from portable output.
         exit /b 1
     )
     xcopy /e /i /q "%MAGPIE_SRC%\THIRD-PARTY-NOTICE.md" "%MAGPIE_OUT%" >nul
@@ -236,7 +261,7 @@ if exist "%MAGPIE_SRC%\magpie-windows-amd64.exe" (
         exit /b 1
     )
     if exist "%MAGPIE_SRC%\SOURCE.json" xcopy /e /i /q "%MAGPIE_SRC%\SOURCE.json" "%MAGPIE_OUT%" >nul
-    echo       magpie installer bundled
+    echo       magpie installer bundled ^(xz^)
 ) else (
     echo [3/3] Magpie installer not present, skipping ^(optional^).
     echo       To bundle it: node scripts\fetch-magpie-installer.mjs
@@ -316,9 +341,17 @@ if not exist "%PORTABLE_DIR%\node_modules\@deepseek-ai\dsh-llm\package.json" (
     set "VERIFY_OK=0"
 )
 REM Magpie notice is required whenever its binary is shipped (MIT attribution).
-if exist "%PORTABLE_DIR%\magpie\magpie-windows-amd64.exe" (
+if exist "%PORTABLE_DIR%\magpie\magpie-windows-amd64.exe.xz" (
     if not exist "%PORTABLE_DIR%\magpie\THIRD-PARTY-NOTICE.md" (
         echo [VERIFY FAIL] magpie\THIRD-PARTY-NOTICE.md is missing
+        set "VERIFY_OK=0"
+    )
+    if not exist "%PORTABLE_DIR%\magpie\Install-Magpie.bat" (
+        echo [VERIFY FAIL] magpie\Install-Magpie.bat is missing ^(no way to unpack the xz^)
+        set "VERIFY_OK=0"
+    )
+    if not exist "%PORTABLE_DIR%\tools\xz.exe" (
+        echo [VERIFY FAIL] tools\xz.exe is missing ^(Install-Magpie.bat needs it^)
         set "VERIFY_OK=0"
     )
 )

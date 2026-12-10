@@ -306,24 +306,28 @@ git tag
 
 | 产物 | 体积 |
 | --- | --- |
-| `dist\bun-server\server.js` | 14.7 MB（2026-12 引擎外置后；此前 34.7 MB 含内联引擎） |
+| `dist\bun-server\server.js` | **7.3 MB**（2026-12-10 开 `minify`；此前 14.7 MB 未压缩） |
 | `dist\bun-server\bun.exe` | 94 MB |
 | `dist\bun-server\node_modules\`（sharp + 插件栈） | 约 40 MB |
-| `dist\web-portable\` | **269 MB**（2026-12-07 裁剪 + bun 压缩后；原始 395 MB） |
+| `dist\web-portable\` | **181 MB**（2026-12-10 再减 88 MB；上一版 269 MB，原始 395 MB） |
 | `dist\electron-portable\...zip` | 245.6 MB（清掉累积的旧 hash chunk 后） |
 
 插件带来的增量约 **+20MB**（Web 包）—— 插件本体 9.8MB + 23 个依赖。
 
-### 7.1 `dist\web-portable\` 实测构成（2026-12-07，395 MB）
+### 7.1 `dist\web-portable\` 实测构成（2026-12-10，181 MB）
 
 | 项 | 占用 | 说明 |
 | --- | --- | --- |
-| `node_modules\` | **89 MB** | 裁剪后（原 147 MB）。sharp 原生件 + 各 provider SDK（`@earendil-works` 32M、`@img` 19M、`openai` 18M、`@google` 11M、`@anthropic-ai` 9.1M） |
-| `magpie\` | 113 MB | 随包 Magpie 安装包（第三方 MIT） |
+| `node_modules\` | **84 MB** | 裁剪后。sharp 原生件 + 各 provider SDK（`@earendil-works` 20M、`@img` 19M、`openai` 7.2M、`dsh-codearts-auth` 6.3M、`@google` 5.8M） |
+| `magpie\` | **37 MB** | Magpie 官方安装包，xz 压缩态（原 113 MB）+ `Install-Magpie.bat` + MIT 声明 |
 | `bun.exe.xz` | **25 MB** | Bun 运行时（压缩态，首启解压到 `data\runtime\`；原 94 MB） |
-| `config\stickers\` | 24 MB | 内置表情 329 张图 + `index.db` |
-| `server.js` | 15 MB | 后端 bundle |
-| `web\dist\` | 4.9 MB | 前端产物 |
+| `config\stickers\` | 24 MB | 内置表情 328 张图 + `index.db` |
+| `server.js` | **7.4 MB** | 后端 bundle（已 minify） |
+| `web\dist\` | 5.2 MB | 前端产物 |
+
+上一版（2026-12-07）为 269 MB，构成是 magpie 113 + node_modules 89 + bun.exe.xz 25 +
+表情 24 + server.js 15。本次减掉的 88 MB 来自三处：magpie 压缩 −76.5、server.js
+minify −7.4、node_modules 包根文档/示例 −4。
 
 ### 7.1.1 bun.exe 压缩：xz 运行时解压（2026-12-07）
 
@@ -369,9 +373,30 @@ UPX 那两种失败都是"构建成功、二进制是坏的"，静态检查看�
 - **许可**：内置包是自有 `LicenseRef-Maxma-Bundled`；线上托管不消除许可义务，
   只是把责任从本机搬到 CDN。
 
-**减重优先级**（若将来要做）：`magpie` 113 MB ≫ `node_modules` 非必需 SDK ~60 MB ≫ 表情压缩 ~15 MB。
-其中 `magpie` 那 113 MB 是产品决策（随包安装换零配置），非技术优化——**明确暂不动**，
-由负责人另行安排。改动 `magpie` 分发方式前先读本节，不要当成「顺手优化」处理。
+**减重优先级**（若将来要做）：`node_modules` 非必需 SDK ~60 MB ≫ 表情压缩 ~15 MB。
+
+`magpie` 的 113 MB 曾是"产品决策，暂不动"。2026-12-10 负责人要求压包，处理方式是
+**只改传输形态、不动分发内容**：官方安装包 xz 压缩后随包发（113 → 36.5 MB），
+`Install-Magpie.bat` 首次点击时解压到 `data\runtime\` 再启动，解压结果与官方 exe
+**逐字节一致**（SHA-256 对过）。MIT 声明、`SOURCE.json`、README 仍随包。
+这不是 repack、不是改名、不是静默安装——用户点的仍是官方安装程序。
+
+### 7.1.2 Magpie 安装包 xz 化（2026-12-10）
+
+| 方案 | 大小 | 首点 | 结论 |
+| --- | --- | --- | --- |
+| 原样发 exe | 113 MB | 0 | 基准 |
+| **xz -9 + `Install-Magpie.bat`** | **36.5 MB** | 约 10s（只首次） | ✅ 采用 |
+
+- 压缩在 `build-portable.bat` 里做，缓存到 `resources\magpie\magpie-windows-amd64.exe.xz`，
+  用 `.exe-size`（源文件字节数）判新旧：换上游版本才重压，每次构建不再吃 60s。
+- `Install-Magpie.bat` 解压到 `data\runtime\magpie-installer.exe`，用 `.magpie-stamp`
+  （`.xz` 的字节数）判是否需要重解，然后 `start` 它。老布局里若还有裸 exe，脚本直接启动它。
+- **批处理里新增的 REM 注释必须 ASCII**：cmd 在 `chcp 65001` 生效前按 GBK 读文件，
+  中文注释会撕裂解析、把注释当命令执行（2026-12-10 实测：构建直接失败）。
+- **块内赋值要用 `!VAR!`**：`build-portable.bat` 开着 `EnableDelayedExpansion`，
+  而 `if exist ( ... )` 整块在解析期就展开了 `%VAR%`，值一律是块外的旧值——
+  第一次写成本块的逻辑时压缩被静默跳过，只报"copy failed"。
 
 ## 产物里的人格文件
 

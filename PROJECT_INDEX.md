@@ -498,7 +498,7 @@ bash scripts/verify-all-gates.sh             # 交付前全部闸门
 - 入口 `build-portable.bat`，三步：build-server → 组装 `dist\web-portable\` → 打 Magpie 包。
   组装阶段**全量重建**（先删旧产物），并先重建表情索引再拷贝。
 - **调用方式必须是 `cmd.exe /c`**：Git-Bash 下 `cmd //c` 会吞参数、只回显版本号就返回 0。
-- 实测体积：`dist\web-portable\` **269 MB**（magpie 113 + node_modules 89 + bun.exe.xz 25 + 表情 24 + server.js 15）。
+- 实测体积：`dist\web-portable\` **181 MB**（2026-12-10：magpie xz 37 + node_modules 84 + bun.exe.xz 25 + 表情 24 + server.js 7.4 + web 5.2；上一版 269 MB）。
   两处压缩：`build/prune-runtime-node-modules.ps1` 把 node_modules 从 147 裁到 89 MB；
   `bun.exe` 用 xz 压到 25 MB，首启解压（UPX 会打坏 JSC，见 §7.1.1）。
 - **内置表情保持本地，不做线上化**（2026-12-07 否决）：只占 6%，线上化是功能倒退，

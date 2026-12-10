@@ -67,6 +67,23 @@ Get-ChildItem -LiteralPath $Root -Recurse -Directory -Force -ErrorAction Silentl
         Remove-Item -LiteralPath $dir.FullName -Recurse -Force -ErrorAction SilentlyContinue
     }
 
+# 2b) 包*根*目录下的 docs/examples：npm 包自带的文档与示例，任何 import 都到不了。
+#
+# 上一节因为「目录里有 .js 就跳过」而放过了 pi-coding-agent 的 docs（2.9MB，
+# 里面是带代码片段的 .js 示例）和 examples（0.9MB）。判别方式换成位置：
+# 目录的父目录有 package.json = 这是包根，它的 docs/examples 一定是文档；
+# 而 yaml/dist/doc 的父目录是 dist，没有 package.json，不会被误删。
+$docOnlyDirs = @('docs', 'doc', 'examples', 'example', 'benchmark', 'benchmarks', 'coverage')
+Get-ChildItem -LiteralPath $Root -Recurse -Directory -Force -ErrorAction SilentlyContinue |
+    Where-Object { $docOnlyDirs -contains $_.Name } |
+    ForEach-Object {
+        $dir = $_
+        if (-not (Test-Path -LiteralPath (Join-Path $dir.Parent.FullName 'package.json'))) { return }
+        if ($dir.Name -eq 'doc' -and $dir.Parent.Name -eq 'dist') { return }
+        $removed += Get-Bytes $dir.FullName
+        Remove-Item -LiteralPath $dir.FullName -Recurse -Force -ErrorAction SilentlyContinue
+    }
+
 # 3) 包根的 CHANGELOG / HISTORY 文档（保留 README/LICENSE：后者是法律要求）
 #
 # ⚠️ 必须限定「包根目录」+「.md 扩展名」。曾经用 `^(CHANGELOG|HISTORY)` 前缀
