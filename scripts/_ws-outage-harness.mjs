@@ -52,6 +52,38 @@ Bun.serve({
     if (!url.pathname.endsWith("/chat/completions")) return new Response("not found", { status: 404 });
     stubHits += 1;
     const hitId = stubHits;
+    // 画布工具流程：第一次请求 → 回一个 canvas_apply 的 tool_call；
+    // 带 tool 结果的第二次请求 → 回一句文本收尾。
+    let body = {};
+    try { body = await req.clone().json(); } catch { /* 非 JSON 就按普通流处理 */ }
+    const messages = Array.isArray(body?.messages) ? body.messages : [];
+    const lastUser = [...messages].reverse().find((m) => m?.role === "user");
+    const lastUserText = typeof lastUser?.content === "string" ? lastUser.content : JSON.stringify(lastUser?.content ?? "");
+    // 只看"最后一条 user 之后"有没有 tool 结果：历史里的旧 tool 不能影响本轮判断。
+    const lastUserIndex = messages.map((m) => m?.role).lastIndexOf("user");
+    const hasToolResult = messages.slice(lastUserIndex + 1).some((m) => m?.role === "tool");
+    const hasCanvasTool = Array.isArray(body?.tools) && body.tools.some((t) => t?.function?.name === "canvas_apply");
+    const wantsCanvas = hasCanvasTool && /画布/.test(lastUserText) && !hasToolResult;
+
+    if (wantsCanvas) {
+      const args = JSON.stringify({ operations: [{ op: "add_text", text: `跨窗口${hitId}`, x: 60, y: 90, fontSize: 32 }] });
+      const encoder0 = new TextEncoder();
+      const stream0 = new ReadableStream({
+        start(controller) {
+          const send = (delta, finish = null) => controller.enqueue(encoder0.encode(`data: ${JSON.stringify({
+            id: `stub-${hitId}`, object: "chat.completion.chunk", created: 1, model: "stub-stream",
+            choices: [{ index: 0, delta, finish_reason: finish }],
+          })}\n\n`));
+          send({ role: "assistant", content: null, tool_calls: [{ index: 0, id: `call_canvas_${hitId}`, type: "function", function: { name: "canvas_apply", arguments: "" } }] });
+          send({ tool_calls: [{ index: 0, function: { arguments: args } }] });
+          send({}, "tool_calls");
+          controller.enqueue(encoder0.encode("data: [DONE]\n\n"));
+          controller.close();
+        },
+      });
+      return new Response(stream0, { headers: { "content-type": "text/event-stream", "cache-control": "no-cache" } });
+    }
+
     const words = [..."这是本地假模型逐字输出的内容用于验证流式中断"];
     const encoder = new TextEncoder();
     const stream = new ReadableStream({

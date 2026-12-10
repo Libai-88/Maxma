@@ -5,7 +5,8 @@
  * 关键约束：
  * - 只允许当前会话；并行会话不能让工具误改另一张画布。
  * - 画布未打开时自动打开「设计」页，等 React/Konva 挂载后再执行。
- * - 多窗口用 Web Locks 选一个执行者，避免同一命令被两个窗口各改一次。
+ * - 多窗口下同一条命令只能执行一次：Web Locks 负责串行化，同源 localStorage 里的
+ *   "已处理 request_id" 标记负责去重（只靠锁挡不住先后到达的两次投递）。
  */
 import { useSessionStore } from '@/stores/session'
 import { useWorkbenchStore } from '@/stores/workbench'
@@ -224,15 +225,57 @@ if (typeof window !== 'undefined') {
   }
 }
 
+/** 已处理过的 request_id（同源共享）：多窗口"最多执行一次"的判据。 */
+const HANDLED_KEY_PREFIX = 'maxma.canvas.handled.'
+const HANDLED_TTL_MS = 5 * 60 * 1000
+
+function rememberHandled(requestId: string): void {
+  try {
+    const now = Date.now()
+    // 顺手清掉过期的，别让 key 无限增长（同源 localStorage 只有几 MB）。
+    for (let i = localStorage.length - 1; i >= 0; i -= 1) {
+      const key = localStorage.key(i) ?? ''
+      if (!key.startsWith(HANDLED_KEY_PREFIX)) continue
+      if (now - Number(localStorage.getItem(key) ?? 0) > HANDLED_TTL_MS) localStorage.removeItem(key)
+    }
+    localStorage.setItem(HANDLED_KEY_PREFIX + requestId, String(now))
+  } catch {
+    /* 隐私模式：退化成"每窗口各执行一次"，与旧行为一致 */
+  }
+}
+
+function alreadyHandled(requestId: string): boolean {
+  try {
+    return localStorage.getItem(HANDLED_KEY_PREFIX + requestId) !== null
+  } catch {
+    return false
+  }
+}
+
+/**
+ * 同一条 canvas_command 广播到会话所有窗口，但**只能执行一次**。
+ *
+ * ⚠️ 不能用 `{ifAvailable:true}` 抢锁：两窗口收到命令的间隔只要超过一次 apply 的耗时
+ * （真机：几十毫秒），锁已经释放，第二个窗口照样拿到 → 同一条 add_text 被执行两次、
+ * 画布上出现两个元素。锁只能保证"同时只有一个在跑"，保证不了"这条命令只跑一次"。
+ * 正确做法：拿锁 → 查共享的"已处理"标记 → 没处理过才执行并立刻登记 → 释放。
+ */
 async function runInOneWindow<T>(requestId: string, task: () => Promise<T>): Promise<T | null> {
   const locks = navigator.locks
-  if (!locks?.request) return task()
+  if (!locks?.request) {
+    if (alreadyHandled(requestId)) return null
+    rememberHandled(requestId)
+    return task()
+  }
   return new Promise<T | null>((resolve, reject) => {
-    void locks.request(`maxma-canvas-command:${requestId}`, { ifAvailable: true }, async (lock) => {
-      if (!lock) {
+    void locks.request(`maxma-canvas-command:${requestId}`, async () => {
+      if (alreadyHandled(requestId)) {
         resolve(null)
         return
       }
+      // 先登记再执行：即使执行中途抛错，也不再让第二个窗口重放同一条命令
+      // （画布操作不是幂等的，重放等于画两遍）。
+      rememberHandled(requestId)
       try {
         resolve(await task())
       } catch (error) {
