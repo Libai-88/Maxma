@@ -21,7 +21,7 @@ export function dbPath(): string {
   return path.join(getApiDataDir(), "maxma.db");
 }
 
-export const SCHEMA_VERSION = 13;
+export const SCHEMA_VERSION = 14;
 
 type Migration = string | ((conn: Database) => void);
 
@@ -96,6 +96,41 @@ function migrateV13CoworkFileBackups(conn: Database): void {
     CREATE INDEX IF NOT EXISTS idx_cowork_file_backups_task_created
       ON cowork_file_backups(task_id, created_at DESC);
     INSERT OR IGNORE INTO schema_version (version, applied_at) VALUES (13, julianday('now'));`);
+}
+
+function migrateV14CollabIntegrity(conn: Database): void {
+  // v14：协作分享与快照的完整性。
+  //
+  // 1. `collab_shares.password_hash`：此前只存 `password_protected`（布尔），
+  //    密码本体根本没落库——所以「设了密码」只体现在界面上，读取时无从校验。
+  //    这里存 scrypt 派生值（`scrypt$<salt>$<hash>`，每行独立 salt）。
+  // 2. `collab_snapshots.leaf_id`：此前 `content` 硬编码空串，快照存不下任何
+  //    东西也无法恢复。改为记录会话树上的叶子条目 id——恢复时走引擎自带的
+  //    分支导航（`navigate_tree`），条目原样保留（append-only），与 checkpoint
+  //    同一机制。消息本体本来就在引擎的 JSONL 里，不在这里再存一份副本。
+  //
+  // 两列都幂等（PRAGMA 检查后 ALTER），老库升级不丢数据。
+  //
+  // 表本身可能根本不存在：collab 两张表是 v5 建的，而「老库一路升上来」的路径
+  // 可以跳过 v5（`tests/llm-usage-migration.test.ts` 里的 v7 库就没有）。那种库
+  // 没有分享/快照数据可修，直接放过——建表由 v5 负责，不在这里补。
+  const columnNames = (table: string): string[] => {
+    try {
+      return (conn.query(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>).map((r) => r.name);
+    } catch {
+      return [];
+    }
+  };
+
+  const shareCols = columnNames("collab_shares");
+  if (shareCols.length > 0 && !shareCols.includes("password_hash")) {
+    conn.exec("ALTER TABLE collab_shares ADD COLUMN password_hash TEXT");
+  }
+  const snapCols = columnNames("collab_snapshots");
+  if (snapCols.length > 0 && !snapCols.includes("leaf_id")) {
+    conn.exec("ALTER TABLE collab_snapshots ADD COLUMN leaf_id TEXT");
+  }
+  conn.exec("INSERT OR IGNORE INTO schema_version (version, applied_at) VALUES (14, julianday('now'))");
 }
 
 export const SCHEMA_MIGRATIONS: Migration[] = [
@@ -401,6 +436,8 @@ export const SCHEMA_MIGRATIONS: Migration[] = [
   migrateV12CoworkProjects,
   // v13: Cowork 工作区写入的回滚账本（M4-C）。
   migrateV13CoworkFileBackups,
+  // v14: 协作分享的密码派生值 + 快照的叶子指针。
+  migrateV14CollabIntegrity,
 ];
 
 let initializedForPath: string | null = null;

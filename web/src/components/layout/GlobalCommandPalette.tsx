@@ -19,6 +19,8 @@ import {
   Settings2,
   SquarePen,
   ClipboardList,
+  Share2,
+  UserRound,
 } from 'lucide-react'
 
 import { useCapabilitiesStore } from '@/stores/capabilities'
@@ -47,11 +49,14 @@ const PAGE_COMMANDS: Array<Omit<LauncherCommand, 'run'> & { to: string }> = [
   { id: 'cowork', label: '任务', hint: '任务与执行计划', group: '工作', icon: ClipboardList, to: '/cowork', feature: 'cowork' },
   { id: 'providers', label: '模型', hint: '渠道、路由与密钥', group: '工作', icon: Cpu, to: '/providers' },
   { id: 'memory', label: '记忆', hint: '人格、项目与会话事实', group: '工作', icon: Brain, to: '/memory', feature: 'memory' },
+  { id: 'soul', label: '角色设定', hint: '人格档案与激活', group: '工作', icon: UserRound, to: '/soul', feature: 'memory' },
   { id: 'evolution', label: '偏好', hint: '行为规则与自进化', group: '工作', icon: Compass, to: '/evolution', feature: 'memory' },
   { id: 'metrics', label: '运行指标', hint: '延迟、状态码与错误', group: '工具', icon: BarChart3, to: '/metrics' },
   { id: 'extensions', label: '工具与扩展', hint: '工具、Skills、MCP 与用户扩展', group: '工具', icon: Blocks, to: '/extensions' },
   { id: 'plugins', label: '插件', hint: '安装、启停与卸载', group: '工具', icon: Puzzle, to: '/plugins', feature: 'plugins' },
   { id: 'activity', label: '活动', hint: '实时的事件流', group: '工具', icon: Activity, to: '/activity' },
+  // 协作与角色设定此前只在路由表里存在：侧栏和命令面板都没入口，等于不存在。
+  { id: 'collab', label: '协作', hint: '分享链接、快照与恢复', group: '工具', icon: Share2, to: '/collab', feature: 'collab' },
   { id: 'capabilities', label: '能力清单', hint: '系统规模与工具目录', group: '系统', icon: Layers, to: '/capabilities' },
   { id: 'privacy', label: '隐私', hint: '本地数据与审计', group: '系统', icon: Lock, to: '/privacy' },
   { id: 'settings', label: '设置', hint: '运行参数与维护', group: '系统', icon: Settings2, to: '/settings' },

@@ -1,8 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '@/api'
 import { Spinner } from '@/components/ui/spinner'
 import { Tag } from '@/components/ui/tag'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { Markdown } from '@/components/common/Markdown'
 import { InlineStickers } from '@/components/common/InlineStickers'
 
@@ -10,6 +12,12 @@ interface ShareData {
   share: { access_mode: string; created_at: string; expires_at?: string }
   session_id: string
   messages: { role: string; content: string }[]
+}
+
+/** 后端在密码缺失/错误时回 401 + `password_required`，用来区分「要密码」和「真出错」。 */
+interface ApiError extends Error {
+  status?: number
+  body?: { detail?: string; password_required?: boolean }
 }
 
 function shareModeLabel(mode: string): string {
@@ -21,21 +29,73 @@ function formatDate(dateStr: string): string {
   try { return new Date(dateStr).toLocaleString('zh-CN') } catch { return dateStr }
 }
 
-/** 分享的会话（只读视图）。 */
+/** 分享的会话（只读视图，可带密码）。 */
 export default function ShareView() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [data, setData] = useState<ShareData | null>(null)
+  /** 后端要求密码时为 true：这时不算错误，只是还没解锁。 */
+  const [needPassword, setNeedPassword] = useState(false)
+  const [password, setPassword] = useState('')
+  const [unlocking, setUnlocking] = useState(false)
   const shareId = window.location.pathname.split('/').pop() ?? ''
 
-  useEffect(() => {
-    void api.request<ShareData>(`/shares/${shareId}`)
-      .then(setData)
-      .catch((e) => setError(e instanceof Error ? e.message : String(e)))
-      .finally(() => setLoading(false))
+  const load = useCallback(async (pwd?: string) => {
+    setError('')
+    try {
+      const query = pwd ? `?password=${encodeURIComponent(pwd)}` : ''
+      setData(await api.request<ShareData>(`/shares/${shareId}${query}`))
+      setNeedPassword(false)
+    } catch (e) {
+      const err = e as ApiError
+      if (err.status === 401 && err.body?.password_required) {
+        // 密码错与没填密码是同一件事：停在解锁界面，不弹错误页。
+        setNeedPassword(true)
+        if (pwd) setError('密码不正确')
+      } else {
+        setError(err instanceof Error ? err.message : String(err))
+      }
+    } finally {
+      setLoading(false)
+    }
   }, [shareId])
 
+  useEffect(() => { void load() }, [load])
+
+  const unlock = async () => {
+    if (!password) return
+    setUnlocking(true)
+    try { await load(password) } finally { setUnlocking(false) }
+  }
+
   if (loading) return <div className="flex h-full items-center justify-center"><Spinner /></div>
+
+  if (needPassword) {
+    return (
+      <div className="flex h-full flex-col items-center justify-center gap-4 p-6 text-center">
+        <h2 className="text-lg font-semibold">这个分享需要密码</h2>
+        <p className="max-w-[42ch] text-sm text-muted-foreground">
+          向分享者索取访问密码。密码只用于本次打开，不会被保存。
+        </p>
+        <div className="flex w-full max-w-xs gap-2">
+          <Input
+            type="password"
+            value={password}
+            aria-label="分享密码"
+            placeholder="输入密码"
+            autoFocus
+            onChange={(e) => { setPassword(e.target.value); if (error) setError('') }}
+            onKeyDown={(e) => { if (e.key === 'Enter') void unlock() }}
+          />
+          <Button onClick={() => void unlock()} disabled={!password || unlocking}>
+            {unlocking ? <Spinner className="size-3" /> : '打开'}
+          </Button>
+        </div>
+        {error && <p className="text-sm text-destructive">{error}</p>}
+        <Link to="/" className="text-sm underline text-muted-foreground">← 返回首页</Link>
+      </div>
+    )
+  }
 
   if (error) {
     return (

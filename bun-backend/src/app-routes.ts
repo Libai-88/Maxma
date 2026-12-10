@@ -120,8 +120,8 @@ export function mountAppRoutes(deps: AppRouteDeps): void {
     app.route("/", createStickerRoutes());
   }
 
-  // 2.2h：collab
-  app.route("/", createCollabRoutes({ sessions: hubSessions }));
+  // 2.2h：collab（快照恢复要挪会话树的叶子，因此需要内核 RPC）
+  app.route("/", createCollabRoutes({ sessions: hubSessions, callRpc: callKernelRpc }));
 
   // 2.3b：activity hub REST+SSE / session-compress
   app.route("/", createActivityRoutes());

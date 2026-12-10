@@ -46,6 +46,8 @@ function Composer({
   onKeyDownBeforeSend,
   sendLabel = "Send",
   stopLabel = "Stop",
+  onPasteFiles,
+  onDropFiles,
   className,
   ...props
 }: Omit<React.ComponentProps<"div">, "onSubmit"> & {
@@ -72,6 +74,10 @@ function Composer({
   onKeyDownBeforeSend?: (event: React.KeyboardEvent<HTMLTextAreaElement>) => boolean
   sendLabel?: string
   stopLabel?: string
+  /** 粘贴进来的文件（截图、复制的图片、从资源管理器复制的文件）。 */
+  onPasteFiles?: (files: File[]) => void
+  /** 拖进输入框的文件。 */
+  onDropFiles?: (files: File[]) => void
 }) {
   const textarea = React.useRef<HTMLTextAreaElement>(null)
   const ready = canSubmit ?? value.trim().length > 0
@@ -157,6 +163,26 @@ function Composer({
                 event.preventDefault()
                 submit()
               }
+            }}
+            onPaste={(event) => {
+              // 截图/复制的图片、从资源管理器复制的文件走这里；纯文本照常贴。
+              if (!onPasteFiles) return
+              const files = Array.from(event.clipboardData?.files ?? [])
+              if (files.length === 0) return
+              event.preventDefault()
+              onPasteFiles(files)
+            }}
+            onDragOver={(event) => {
+              if (!onDropFiles) return
+              // 必须 preventDefault 才允许放下；否则浏览器会直接导航到该文件。
+              if (event.dataTransfer?.types.includes("Files")) event.preventDefault()
+            }}
+            onDrop={(event) => {
+              if (!onDropFiles) return
+              const files = Array.from(event.dataTransfer?.files ?? [])
+              if (files.length === 0) return
+              event.preventDefault()
+              onDropFiles(files)
             }}
             className={cn(
               // The placeholder keeps to one line: wrapped, it makes an empty box two lines tall.

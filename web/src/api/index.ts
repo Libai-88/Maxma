@@ -157,8 +157,10 @@ async function request<T>(url: string, options?: RequestInit): Promise<T> {
     let userMsg = res.status === 429
       ? '操作过于频繁，请稍后再试'
       : `API 请求失败 (${res.status})`
+    let parsedBody: unknown = null
     try {
       const body = await res.json()
+      parsedBody = body
       if (body.detail) {
         console.warn(`[api] ${url} detail:`, body.detail)
         if (res.status >= 400 && res.status < 500) {
@@ -179,7 +181,9 @@ async function request<T>(url: string, options?: RequestInit): Promise<T> {
         userMsg = (structured.error as { message: string }).message
       }
     } catch { /* ignore parse errors */ }
-    throw new Error(userMsg)
+    // 状态码与响应体挂到错误上：调用方需要据此分支（例如分享页要分辨
+    // 「这个链接要密码」和「这个链接坏了」——把它们压成同一句文案就只能等用户猜）。
+    throw Object.assign(new Error(userMsg), { status: res.status, body: parsedBody })
   }
   return res.json()
 }

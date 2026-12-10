@@ -69,6 +69,14 @@ function extractToken(c: Context): string {
   return "";
 }
 
+/**
+ * 不需要鉴权的路径判定。导出是为了让测试能直接锁住边界——「分享读取端点
+ * 不在白名单里」这件事，比任何路由内部逻辑都更值得回归保护。
+ */
+export function isWhitelistedForTest(path: string, method: string): boolean {
+  return isWhitelisted(path, method);
+}
+
 /** WS 握手阶段的 Token 提取（subprotocol 或 header/query 回退）。 */
 export function extractWsToken(req: Request, protocols: string[]): string {
   const header = req.headers.get("x-maxma-token");

@@ -13,6 +13,10 @@ export interface SessionShare {
   password_protected: boolean
   access_count: number
   max_access?: number
+  /** 可复制链接（`/share/<id>`），与前端路由一致。 */
+  share_url?: string
+  /** 已撤销的分享不会出现在列表里，但这个字段确实存在。 */
+  revoked?: boolean
 }
 
 /** 创建分享请求 */
@@ -35,4 +39,8 @@ export interface SessionSnapshot {
     used: number
     capacity: number
   }
+  /** 会话树上的叶子条目 id；恢复时挪回这里。 */
+  leaf_id?: string | null
+  /** 老快照（v14 之前）没有锚点，只能查看不能恢复。 */
+  restorable?: boolean
 }

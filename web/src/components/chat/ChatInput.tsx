@@ -479,6 +479,8 @@ export function ChatInput(props: ChatInputProps) {
           onSubmit={submit}
           onStop={onStop}
           onKeyDownBeforeSend={handleComposerKey}
+          onPasteFiles={(files) => void tip(attachments.pickFiles(files))}
+          onDropFiles={(files) => void tip(attachments.pickFiles(files))}
           running={isStreaming}
           canSubmit={canSend && connected && text.trim().length > 0}
           placeholder={connected ? '输入消息…（Enter 发送，Shift+Enter 换行）' : '连接已断开…'}
@@ -493,14 +495,23 @@ export function ChatInput(props: ChatInputProps) {
           }}
           leading={
             <>
-              <input ref={fileRef} type="file" accept="image/*" multiple className="hidden" onChange={(e) => void tip(attachments.pickImages(e.target.files))} aria-label="添加附件" />
+              {/* 不再只收图片：后端 /api/upload 的白名单覆盖文本/代码/PDF/Office/图片，
+                  在 accept 上重复一份等于两处维护（而且很容易只改一边）。 */}
+              <input
+                ref={fileRef}
+                type="file"
+                multiple
+                className="hidden"
+                onChange={(e) => void tip(attachments.pickFiles(e.target.files))}
+                aria-label="添加附件"
+              />
               <button
                 type="button"
                 className={cn('flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground', interactive, focusRing, 'hover:bg-accent hover:text-foreground disabled:opacity-50')}
                 onClick={() => setAttachMenu((v) => !v)}
                 disabled={uploading || isStreaming}
-                aria-label="添加附件：文件、文件夹、图片、链接或表情"
-                title="添加附件"
+                aria-label="添加附件：文件、文件夹、链接或表情"
+                title="添加附件（也可直接拖入或粘贴文件）"
               >
                 <Paperclip className="size-4" />
               </button>

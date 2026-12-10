@@ -378,6 +378,12 @@ preamble → 人设（SOUL）→ 工具/规则 → 生成式界面（最末尾�
 - 可观测 `routes/activity.ts`（SSE）、`metrics-route.ts`、`metrics.ts`、`diagnostics.ts`、`error-collector.ts`、`health.ts`、`runtime-status.ts`、`audit-log.ts`、`transcripts.ts`
 - 生成式 UI 验证 `routes/genui-spike.ts`（`POST /api/genui-spike/stream`：本机 Magpie 不回 CORS 头，spike 页改由后端转发；非产品功能）
 - 其他 `files.ts`、`upload.ts`、`collab.ts`、`deferred-runs.ts`、`restart.ts`、`maxma-blocker.ts`、`core.ts`
+
+**协作分享（`routes/collab.ts`，2026-12-10 补全）**——此前三道闸全没上锁：`password_protected` 只存布尔、`max_access` 只存不判，实测「设了密码照样能读、limit:1 连读三次全 200」。现在 `GET /api/shares/:shareId` 依次判**过期 → 密码（scrypt，`?password=`）→ 次数（先判后计数）**，都过才自增。`share_url` 已改为前端的真实路由 `/share/:id`（旧值是 `/collab/shares/<id>`，没有对应路由，复制出去 404）。
+快照不再写死空 `content`：改为记录会话树 `leaf_id`，`POST /api/snapshots/:id/restore` 走引擎 `navigate_tree`（与 `/checkpoint restore` 同机制，append-only）。v14 迁移（`SCHEMA_VERSION = 14`）加 `collab_shares.password_hash` 与 `collab_snapshots.leaf_id`，对缺表的旧库容错。
+测试 `tests/collab.test.ts`（19 条，此前该路由零覆盖）。
+`/soul` 与 `/collab` 之前只在路由表里存在、无任何入口：分别从记忆页页头与命令面板接入。
+
 - Workbench `workspace.ts` + `services/{workspace-store,workspace-fs}.ts`：工作区 roots/tree/file/blob/search + `PUT file`（`base_hash` 冲突保护）+ `POST run`（命令运行器）；`git.ts` + `services/git-service.ts`（status/diff/stage/unstage/commit，异步 Git，不 push）；`files.ts` 的 `select-file` 在无桌面壳时返回 501 `desktop_required`，不再静默 `{path:null}`
   （`workflows.ts` 已于 2026-11-02 作为死代码删除：空 deps 挂载 → sidecar 分支永不可达）
 - 安全 `auth.ts`、`middleware/{auth,rate-limit,request-log,loopback}.ts`、`security/credential-envelope.ts`（`loopback.ts` 是六条路由共用的本机来源判定）

@@ -249,6 +249,12 @@ export default function MemoryView() {
             <Button variant="ghost" size="sm" disabled={importing} onClick={() => importRef.current?.click()}>
               <Upload className="mr-1.5 size-3.5" /> {importing ? '导入中…' : '导入'}
             </Button>
+            {/* 角色设定页（/soul）建好之后一直没有入口：路由在，但侧栏与命令面板
+                都没链过去，等于不存在。放在这里是因为「人格」和「记忆」本来就是
+                同一件事的两面——记忆里存的偏好，塑造的是这个人格。 */}
+            <Link to="/soul">
+              <Button variant="ghost" size="sm">角色设定</Button>
+            </Link>
           </>
         }
       />

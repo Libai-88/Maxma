@@ -144,26 +144,53 @@ export function useComposerAttachments({ sessionId, setText, onNotice }: UseComp
     }
   }, [])
 
-  const pickImages = useCallback(async (files: FileList | null): Promise<string> => {
-    if (!files?.length) return ''
+  /**
+   * 选/拖/粘贴进来的文件。
+   *
+   * 以前只收图片（`accept="image/*"`，下拉里也没有别的入口）：号称工作台，却贴
+   * 不进一份 PDF 或代码文件。现在按类型分两条路——
+   *
+   * - 图片 → 上传后作为 `image` 引用（模型能直接看）
+   * - 其它 → 上传后作为 `file` 引用（模型读取文本；PDF/Office 由文档工具接管）
+   *
+   * 后端 `/api/upload` 本来就支持这些扩展名并会拒绝白名单以外的类型，所以这里
+   * 不做二次判断——把失败原因原样报给用户，比在前端悄悄拦掉更有用。
+   */
+  const pickFiles = useCallback(async (input: FileList | File[] | null): Promise<string> => {
+    const list = input ? Array.from(input) : []
+    if (list.length === 0) return ''
     setUploading(true)
+    const failures: string[] = []
     try {
-      for (const file of Array.from(files)) {
-        const response = await api.uploadImage(file)
-        setRefs((prev) => [...prev, {
-          type: 'image',
-          label: response.filename,
-          path: response.path,
-          preview: URL.createObjectURL(file),
-        } as ParsedRef])
+      for (const file of list) {
+        try {
+          const response = await api.uploadImage(file)
+          // 上传接口只回 file_id/filename/path，没有 mime；用本地 File 的 type 判断即可。
+          const isImage = file.type.startsWith('image/')
+          setRefs((prev) => [...prev, isImage
+            ? {
+                type: 'image',
+                label: response.filename,
+                path: response.path,
+                preview: URL.createObjectURL(file),
+              } as ParsedRef
+            : {
+                type: 'file',
+                label: response.filename,
+                path: response.path,
+              } as ParsedRef])
+        } catch (error) {
+          failures.push(`${file.name}：${error instanceof Error ? error.message : String(error)}`)
+        }
       }
-      return ''
-    } catch (error) {
-      return '附件上传失败：' + (error instanceof Error ? error.message : String(error))
+      return failures.length === 0 ? '' : '部分文件没能添加——' + failures.join('；')
     } finally {
       setUploading(false)
     }
   }, [])
 
-  return { refs, setRefs, uploading, addPathRefs, addLinkRef, pickImages, setNotice: onNotice }
+  /** 兼容旧调用点：图片选择器仍然走同一条上传链路。 */
+  const pickImages = pickFiles
+
+  return { refs, setRefs, uploading, addPathRefs, addLinkRef, pickImages, pickFiles, setNotice: onNotice }
 }

@@ -1,25 +1,14 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { api } from '@/api'
 import { useSessionStore } from '@/stores/session'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
 import { confirmAction } from '@/components/common/ConfirmDialog'
+import { safeCopyText } from '@/lib/clipboard'
 import { showToast } from '@/lib/toast'
-import { Trash2, Plus } from 'lucide-react'
-
-interface SessionShare {
-  id: string
-  access_mode: string
-  created_at: string
-  expires_at?: string
-  revoked?: boolean
-}
-interface SessionSnapshot {
-  id: string
-  created_at: string
-  message_count?: number
-}
+import type { SessionShare, SessionSnapshot } from '@/types/collab'
+import { Trash2, Plus, Copy, RotateCcw, Lock } from 'lucide-react'
 
 function formatDate(s: string): string {
   try { return new Date(s).toLocaleString('zh-CN') } catch { return s }
@@ -33,28 +22,49 @@ export default function CollabView() {
   const [loading, setLoading] = useState(true)
   const [creating, setCreating] = useState(false)
   const [snapshotting, setSnapshotting] = useState(false)
+  const [restoring, setRestoring] = useState('')
+  /** 新建分享的可选约束：不填就是「任何人拿到链接都能看」。 */
+  const [password, setPassword] = useState('')
+  const [maxAccess, setMaxAccess] = useState('')
 
-  const load = async () => {
+  const load = useCallback(async () => {
     if (!sessionId) return
     setLoading(true)
     try {
-      const [shareRes, snapRes] = await Promise.all([
-        api.listSessionShares(sessionId).catch(() => ({ shares: [] })),
-        api.listSessionSnapshots(sessionId).catch(() => ({ snapshots: [] })),
+      // 后端返回数组本身（不是 {shares:[]}），失败时给空数组而不是让整页报错。
+      const [shareRows, snapRows] = await Promise.all([
+        api.listSessionShares(sessionId).catch(() => [] as SessionShare[]),
+        api.listSessionSnapshots(sessionId).catch(() => [] as SessionSnapshot[]),
       ])
-      setShares(((shareRes as { shares?: SessionShare[] }).shares ?? []).filter((s) => !s.revoked))
-      setSnapshots((snapRes as { snapshots?: SessionSnapshot[] }).snapshots ?? [])
+      const shareList = Array.isArray(shareRows) ? shareRows : []
+      const snapList = Array.isArray(snapRows) ? snapRows : []
+      setShares(shareList.filter((s) => !s.revoked))
+      setSnapshots(snapList)
     } finally { setLoading(false) }
-  }
+  }, [sessionId])
 
-  useEffect(() => { void load() }, [sessionId]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { void load() }, [load])
 
   const createShare = async () => {
     if (!sessionId) return
     setCreating(true)
     try {
-      await api.createSessionShare({ session_id: sessionId, access_mode: 'read' })
-      showToast('已创建分享链接')
+      const created = await api.createSessionShare({
+        session_id: sessionId,
+        access_mode: 'read',
+        ...(password ? { password } : {}),
+        ...(maxAccess && Number(maxAccess) > 0 ? { max_access: Number(maxAccess) } : {}),
+      })
+      setPassword('')
+      setMaxAccess('')
+      // 建完直接把可用的链接给用户——之前界面根本不展示链接，只有一串 id。
+      const url = (created as { share_url?: string }).share_url
+      if (url) {
+        await safeCopyText(`${window.location.origin}${url}`)
+        showToast('已创建分享链接并复制')
+      } else {
+        showToast('已创建分享链接')
+      }
       await load()
     } catch (e) {
       showToast('创建失败: ' + (e instanceof Error ? e.message : String(e)), 'error')
@@ -81,6 +91,21 @@ export default function CollabView() {
     } catch (e) {
       showToast('快照失败: ' + (e instanceof Error ? e.message : String(e)), 'error')
     } finally { setSnapshotting(false) }
+  }
+
+  const restoreSnapshot = async (id: string) => {
+    if (!await confirmAction({
+      message: '恢复到该快照？之后的对话会转到新分支，原内容仍然保留，可以再切回。',
+      confirmText: '恢复',
+    })) return
+    setRestoring(id)
+    try {
+      await api.request(`/snapshots/${id}/restore`, { method: 'POST' })
+      showToast('已恢复到该快照')
+      await load()
+    } catch (e) {
+      showToast('恢复失败: ' + (e instanceof Error ? e.message : String(e)), 'error')
+    } finally { setRestoring('') }
   }
 
   const deleteSnapshot = async (id: string) => {
@@ -114,21 +139,57 @@ export default function CollabView() {
               <h3 className="nd-section-title">分享链接</h3>
               <Button variant="ghost" size="xs" disabled={creating} onClick={() => void createShare()}>{creating ? <Spinner className="size-3" /> : <Plus />} 创建分享</Button>
             </div>
+            {/* 约束是「创建时」生效的：已发出的链接不能事后改密码，否则
+                拿着旧链接的人会突然被锁在外面，且无法得知原因。 */}
+            <div className="flex flex-wrap items-center gap-2 border-b border-[var(--nd-rule)] py-2.5">
+              <Input
+                className="h-7 w-40"
+                type="password"
+                value={password}
+                placeholder="密码（可选）"
+                aria-label="分享密码"
+                onChange={(e) => setPassword(e.target.value)}
+              />
+              <Input
+                className="h-7 w-28"
+                type="number"
+                min={1}
+                value={maxAccess}
+                placeholder="次数上限"
+                aria-label="访问次数上限"
+                onChange={(e) => setMaxAccess(e.target.value)}
+              />
+              <span className="text-caption text-muted-foreground">留空则任何人凭链接可读</span>
+            </div>
             <div className="flex flex-col border-t border-[var(--nd-rule)]">
               {shares.length === 0 && (
                 <p className="border-b border-[var(--nd-rule)] py-6 text-caption text-muted-foreground">还没有分享链接。点右上角「创建分享」，把这段对话发给别人看。</p>
               )}
               {shares.map((share) => (
-                <div key={share.id} className="flex items-center gap-3 border-b border-[var(--nd-rule)] py-2.5">
+                <div key={share.share_id} className="flex items-center gap-3 border-b border-[var(--nd-rule)] py-2.5">
                   <div className="min-w-0 flex-1">
-                    <p className="truncate font-mono text-micro">{share.id}</p>
-                    <p className="mt-0.5 font-mono text-micro text-muted-foreground">
-                      创建于 {formatDate(share.created_at)}
-                      {share.expires_at ? ` · 过期于 ${formatDate(share.expires_at)}` : ''}
+                    <p className="truncate font-mono text-micro">{share.share_id}</p>
+                    <p className="mt-0.5 flex flex-wrap items-center gap-x-2 font-mono text-micro text-muted-foreground">
+                      <span>{formatDate(share.created_at)}</span>
+                      {share.expires_at && <span className="text-status-warn">过期于 {formatDate(share.expires_at)}</span>}
+                      {share.password_protected && (
+                        <span className="inline-flex items-center gap-0.5"><Lock className="size-2.5" />密码</span>
+                      )}
+                      {typeof share.max_access === 'number' && (
+                        <span>{share.access_count ?? 0}/{share.max_access} 次</span>
+                      )}
                     </p>
                   </div>
                   <span className="font-mono text-micro text-muted-foreground">{share.access_mode}</span>
-                  <Button variant="ghost" size="icon-sm" aria-label="撤销分享" onClick={() => void revokeShare(share.id)}><Trash2 /></Button>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label="复制分享链接"
+                    onClick={() => { void safeCopyText(`${window.location.origin}/share/${share.share_id}`).then((ok) => showToast(ok ? '链接已复制' : '复制失败', ok ? undefined : 'error')) }}
+                  >
+                    <Copy />
+                  </Button>
+                  <Button variant="ghost" size="icon-sm" aria-label="撤销分享" onClick={() => void revokeShare(share.share_id)}><Trash2 /></Button>
                 </div>
               ))}
             </div>
@@ -141,23 +202,28 @@ export default function CollabView() {
             </div>
             <div className="flex flex-col border-t border-[var(--nd-rule)]">
               {snapshots.length === 0 && (
-                <p className="border-b border-[var(--nd-rule)] py-6 text-caption text-muted-foreground">还没有快照。快照是这一刻对话的完整留档，改动前先存一份。</p>
+                <p className="border-b border-[var(--nd-rule)] py-6 text-caption text-muted-foreground">还没有快照。快照记下这一刻对话在树上的位置，之后可以恢复回来。</p>
               )}
               {snapshots.map((snap) => (
-                <div key={snap.id} className="flex items-center gap-3 border-b border-[var(--nd-rule)] py-2.5">
+                <div key={snap.snapshot_id} className="flex items-center gap-3 border-b border-[var(--nd-rule)] py-2.5">
                   <div className="min-w-0 flex-1">
-                    <p className="truncate font-mono text-micro">{snap.id}</p>
+                    <p className="truncate font-mono text-micro">{snap.snapshot_id}</p>
                     <p className="mt-0.5 font-mono text-micro text-muted-foreground">
-                      创建于 {formatDate(snap.created_at)}{typeof snap.message_count === 'number' ? ` · ${snap.message_count} 条消息` : ''}
+                      {formatDate(snap.created_at)}
+                      {typeof snap.turn_count === 'number' ? ` · ${snap.turn_count} 条消息` : ''}
+                      {snap.restorable === false ? ' · 无可恢复位置' : ''}
                     </p>
                   </div>
-                  <Input
-                    className="hidden"
-                    value={`/share/${snap.id}`}
-                    readOnly
-                    aria-label="快照链接"
-                  />
-                  <Button variant="ghost" size="icon-sm" aria-label="删除快照" onClick={() => void deleteSnapshot(snap.id)}><Trash2 /></Button>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label="恢复到该快照"
+                    disabled={snap.restorable === false || restoring === snap.snapshot_id}
+                    onClick={() => void restoreSnapshot(snap.snapshot_id)}
+                  >
+                    {restoring === snap.snapshot_id ? <Spinner className="size-3" /> : <RotateCcw />}
+                  </Button>
+                  <Button variant="ghost" size="icon-sm" aria-label="删除快照" onClick={() => void deleteSnapshot(snap.snapshot_id)}><Trash2 /></Button>
                 </div>
               ))}
             </div>
