@@ -449,7 +449,14 @@ export function createExtensionMarketRoutes(): Hono {
     // 用户会以为成功了，然后在扩展页看到一个他无法理解的错误。
     const problems = await verifyInstalledExtension(id, target);
     if (problems.length > 0) {
-      fs.rmSync(target, { recursive: true, force: true });
+      // 回滚是尽力而为：扩展自带的原生模块（.node）加载后会锁住目录
+      // （Windows 实测 rm 报 EACCES），删不掉也不能把「装不上」这个真实结论
+      // 变成 500——否则用户看到的是内部错误，而不是「这个扩展加载不了」。
+      try {
+        fs.rmSync(target, { recursive: true, force: true });
+      } catch {
+        /* 残留一个不可加载的目录，下次安装会先 409 拦住，不会更糟 */
+      }
       return c.json({ detail: `扩展无法加载，已回滚：${problems.join("；")}` }, 422);
     }
 

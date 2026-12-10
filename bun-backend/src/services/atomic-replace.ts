@@ -21,6 +21,18 @@ import * as fs from "node:fs";
 import { randomUUID } from "node:crypto";
 
 /**
+ * 尽力删除。Windows 上被占用（例如扩展自带的原生 .node 已被加载）时删不掉，
+ * 但那不该把一个已经成功的替换判成失败——见下方设计里的「删备份失败」一行。
+ */
+function bestEffortRemove(dir: string): void {
+  try {
+    fs.rmSync(dir, { recursive: true, force: true });
+  } catch {
+    /* 残留一个孤儿目录，不影响可用性 */
+  }
+}
+
+/**
  * 用 `staging` 替换 `target`。`staging` 与 `target` 必须是同一卷上的目录。
  *
  * @throws 替换失败时抛出；抛出前保证 `target` 仍是替换前的完整内容
@@ -32,7 +44,7 @@ export function replaceDirectoryAtomically(staging: string, target: string): voi
   try {
     fs.renameSync(target, backup);
   } catch (err) {
-    fs.rmSync(staging, { recursive: true, force: true });
+    bestEffortRemove(staging);
     throw new Error(`替换失败（无法移走旧版本）：${(err as Error).message}`);
   }
 
@@ -46,9 +58,11 @@ export function replaceDirectoryAtomically(staging: string, target: string): voi
         `替换失败且回滚失败，旧版本在 ${backup}：${(err as Error).message} / ${(rollbackErr as Error).message}`,
       );
     }
-    fs.rmSync(staging, { recursive: true, force: true });
+    // staging 删不掉也不能盖掉「已回滚」这个真实结论。
+    bestEffortRemove(staging);
     throw new Error(`替换失败（已回滚到旧版本）：${(err as Error).message}`);
   }
 
-  fs.rmSync(backup, { recursive: true, force: true });
+  // 备份删不掉时只留一个孤儿目录：替换本身已经成功，不能因此报错。
+  bestEffortRemove(backup);
 }

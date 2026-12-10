@@ -12,6 +12,7 @@ import { describe, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { createRequire } from "node:module";
 
 import { replaceDirectoryAtomically } from "../src/services/atomic-replace";
 
@@ -80,6 +81,56 @@ describe("replaceDirectoryAtomically", () => {
       expect(fs.existsSync(staging)).toBe(false);
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("备份删不掉时不报错：替换已成功，只留孤儿目录（Windows 真实占用）", () => {
+    // 真实触发场景：扩展自带原生模块（.node），加载后 Windows 锁住该目录，
+    // rm 报 EACCES。此时替换本身已经成功，不能因此报错——否则用户看到
+    // 「更新失败」，而磁盘上其实已经是新版本。
+    //
+    // 用真实的原生模块制造占用（mock fs 在 Bun 下不可行：fs.rmSync 是只读属性）。
+    // 非 Windows 平台不会锁住已加载的 .node，跳过。
+    if (process.platform !== "win32") return;
+
+    const nativeSrc = path.join(
+      import.meta.dir,
+      "..",
+      "node_modules",
+      "@earendil-works",
+      "pi-tui",
+      "native",
+      "win32",
+      "prebuilds",
+      "win32-x64",
+      "win32-platform.node",
+    );
+    if (!fs.existsSync(nativeSrc)) return;
+
+    const root = tmpRoot();
+    try {
+      const target = path.join(root, "ext");
+      const staging = path.join(root, "ext.update-abc");
+      writeVersion(target, "1.0.0");
+      writeVersion(staging, "2.0.0");
+
+      // 把原生模块放进「即将成为备份」的旧目录里，并加载它。
+      const locked = path.join(target, "native.node");
+      fs.copyFileSync(nativeSrc, locked);
+      createRequire(import.meta.url)(locked);
+
+      // 备份目录（含已加载的 .node）删不掉，但替换必须成功且不抛错。
+      expect(() => replaceDirectoryAtomically(staging, target)).not.toThrow();
+      expect(readVersion(target)).toBe("2.0.0");
+      // 备份确实残留了（说明这条路真的走到了「删不掉」分支，不是空过）。
+      expect(fs.readdirSync(root).filter((n) => n.includes(".old-")).length).toBeGreaterThan(0);
+    } finally {
+      // 被加载的原生模块会锁住目录直到进程结束——删不掉是预期，交给系统。
+      try {
+        fs.rmSync(root, { recursive: true, force: true });
+      } catch {
+        /* 本次运行创建的临时目录，系统临时目录会回收 */
+      }
     }
   });
 
