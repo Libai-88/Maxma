@@ -539,6 +539,7 @@ export default function ChatView() {
                 onModelChange={onModelChange}
                 onSlashCommand={onSlashCommand}
                 reconnectExhausted={reconnectExhausted}
+                draftEnabled={!privateMode}
                 onReconnect={reconnect}
               />
             )}

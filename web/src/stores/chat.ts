@@ -202,6 +202,10 @@ export interface SessionStatus {
   unreadEvents: number
   streamStartedAt: number | null
   lastActivityAt: number | null
+  /** 断开起始时间（ms）；null = 没断过（新建会话首次连上前也是 null）。 */
+  disconnectedAt: number | null
+  /** 有未完成的轮次（断线中断/模型报错）时需要让用户看见，哪怕它在后台 tab。 */
+  failedTurnIndex: number | null
 }
 
 function computeStatuses(channels: Map<string, SessionChannel>): Record<string, SessionStatus> {
@@ -215,6 +219,8 @@ function computeStatuses(channels: Map<string, SessionChannel>): Record<string, 
       unreadEvents: ch.unreadEvents,
       streamStartedAt: ch.streamStartedAt,
       lastActivityAt: ch.lastActivityAt,
+      disconnectedAt: ch._disconnectedAt ?? null,
+      failedTurnIndex: ch.failedTurnIndex ?? null,
     }
   }
   return map

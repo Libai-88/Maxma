@@ -3,6 +3,7 @@ import { Composer, ComposerFooter, ComposerFooterEnd, ComposerPick } from '@/com
 import type { ModelInfo } from '@/types/chat'
 import type { ParsedRef } from '@/utils/references'
 import { safeCopyText } from '@/lib/clipboard'
+import { readDraft, writeDraft } from '@/lib/composerDraft'
 import { buildModelOptions } from '@/lib/modelOptions'
 import { api } from '@/api'
 import { MODE_SHORT_LABELS, useSessionPermissionMode } from '@/hooks/useSessionPermissionMode'
@@ -75,14 +76,34 @@ export interface ChatInputProps {
   onSlashCommand?: (name: string, args: string) => Promise<string | void>
   reconnectExhausted?: boolean
   onReconnect?: () => void
+  /** 私密会话不落草稿（localStorage 里不该留私密对话的内容）。 */
+  draftEnabled?: boolean
 }
 
 export function ChatInput(props: ChatInputProps) {
-  const { sessionId, isStreaming, connected, canSend, models, initialProviderId, initialModelName, onSend, onStop, onModelChange, onSlashCommand, reconnectExhausted, onReconnect } = props
+  const { sessionId, isStreaming, connected, canSend, models, initialProviderId, initialModelName, onSend, onStop, onModelChange, onSlashCommand, reconnectExhausted, onReconnect, draftEnabled = true } = props
   const permission = useSessionPermissionMode(sessionId)
-  const [text, setText] = useState('')
+  // 首次挂载就从该会话的草稿起手：ChatInput 通常在会话已就绪后才挂载，
+  // 那时 sessionId 不会"变化"，只靠下面的切换 effect 会把刷新后的草稿读丢。
+  const [text, setText] = useState(() => (draftEnabled ? readDraft(sessionId) : ''))
   const [contextItems, setContextItems] = useState<ContextItem[]>([])
   const fileRef = useRef<HTMLInputElement>(null)
+  // 草稿按会话隔离：切会话必须把半句留在原会话，不能带进另一个对话。
+  const textRef = useRef('')
+  textRef.current = text
+  const draftSessionRef = useRef(sessionId)
+  useEffect(() => {
+    const previous = draftSessionRef.current
+    if (previous === sessionId) return
+    if (draftEnabled) writeDraft(previous, textRef.current)
+    draftSessionRef.current = sessionId
+    setText(draftEnabled ? readDraft(sessionId) : '')
+  }, [draftEnabled, sessionId])
+  useEffect(() => {
+    if (!draftEnabled) return
+    const timer = setTimeout(() => writeDraft(sessionId, text), 400)
+    return () => clearTimeout(timer)
+  }, [draftEnabled, sessionId, text])
   const [attachMenu, setAttachMenu] = useState(false)
   const [stickerOpen, setStickerOpen] = useState(false)
   const [stickerManagerOpen, setStickerManagerOpen] = useState(false)

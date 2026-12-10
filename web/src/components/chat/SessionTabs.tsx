@@ -12,6 +12,7 @@ import { useChatStore } from '@/stores/chat'
 import { useSessionStore } from '@/stores/session'
 import { MAX_SESSION_TABS, useSessionTabs } from '@/stores/sessionTabs'
 import { sessionTitle } from '@/lib/sessionMeta'
+import { sessionTabSignal } from '@/lib/sessionTabSignal'
 import { startNewSession } from '@/lib/sessionIntent'
 import { showToast } from '@/lib/toast'
 import { cn } from '@/lib/utils'
@@ -78,6 +79,8 @@ export function SessionTabs() {
       {ids.map((id) => {
         const active = id === sessionId
         const status = statuses[id]
+        // 后台会话断线/没答完时，标签上必须能看出来——否则用户以为后台还在跑。
+        const signal = sessionTabSignal(status)
         return (
           <span
             key={id}
@@ -91,11 +94,12 @@ export function SessionTabs() {
               role="tab"
               aria-selected={active}
               className="flex min-w-0 max-w-44 items-center gap-1.5 px-2 py-1 text-left"
-              title={titleOf(id)}
+              title={`${titleOf(id)}${signal.titleSuffix ?? ''}`}
               onClick={() => { if (!active) void switchSession(id) }}
             >
-              {status?.isStreaming && <span className="size-1.5 shrink-0 rounded-full bg-primary" aria-label="后台输出中" />}
-              {!status?.isStreaming && status?.isAwaitingUser && <span className="size-1.5 shrink-0 rounded-full bg-[var(--clash,var(--primary))]" aria-label="等待审批" />}
+              {signal.dotClassName && (
+                <span className={cn('size-1.5 shrink-0 rounded-full', signal.dotClassName)} aria-label={signal.dotLabel ?? undefined} />
+              )}
               <span className="truncate">{titleOf(id)}</span>
               {(status?.unreadEvents ?? 0) > 0 && !active && (
                 <span className="shrink-0 font-mono text-micro nd-clash">{status?.unreadEvents}</span>
