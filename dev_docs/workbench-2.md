@@ -373,6 +373,13 @@ consoleErrors=[]`。截图：`workbench-design-canvas-blank.png`、`workbench-de
   缩放/落库后再引用 `assetId`。
 - `canvas_export`：按画板尺寸导出 PNG，默认落盘到工作区 `canvas-exports/` 并把图片返回给模型查看；
   `toChat:true` 时走现有 `maxma:add-image-ref` 进入当前会话输入框（仍需用户按发送）。
+- **会话键只有一种写法（2026-12-10 修）。** 会话 store 的空闲值是 `''`，
+  `DesignCanvasPane` 曾经用 `sessionId ?? 'global'` 注册控制器、而 `ensureCanvasReady` 按 `'global'`
+  查找——空会话下控制器注册到 `''`，Agent 永远等不到面板；即使拿到事件，桥发的是 `undefined`
+  而输入框拿到的 prop 是 `''`，`(a ?? null) !== (b ?? null)` 判成两个会话，导出图被静默丢弃
+  （没有报错，只有 60s 超时）。现在两端统一走 `normalizeSessionKey()` /
+  `matchesComposerSession()`（`web/src/lib/composerSession.ts`）：`''`、`undefined`、`null`、
+  `'global'` 一律视为「没有具体会话」，真实 id 原样保留；旧草稿在 `''` 键下也能读回。
 - 安全/一致性：命令只允许当前会话；`request_id + sessionId` 双重匹配；多窗口用 Web Locks 选一个执行者；
   画布未打开时自动打开「设计」页并等待 Pane 注册；前端 6s 未就绪、工具 20s 未回执都给可读错误。
 - 会话装配：`handlePiCreateSession` 把 `sessionId`、`cwd`、`io.sendEvent` 作为画布上下文传给

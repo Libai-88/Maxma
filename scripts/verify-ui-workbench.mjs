@@ -118,8 +118,18 @@ try {
   driver.stdout.on("data", (chunk) => { out += String(chunk); });
   driver.stderr.on("data", (chunk) => { out += String(chunk); });
 
+  // 超时预算：整轮实测 78–124s（含 Electron 启动、画布、浏览器、下载落盘），
+  // 原来 120s 的默认值在机器忙一点时就会把驱动杀掉，只剩一句
+  // 「界面驱动没有返回结果（exit=-1）」——看起来像功能坏了，其实是预算不够。
+  // 给到 5 分钟：真卡死仍然会失败，但不再和正常抖动混淆。
+  const budgetMs = Number(process.env.UI_TIMEOUT_MS ?? 300_000);
+  const startedAt = Date.now();
   const exitCode = await new Promise((resolve) => {
-    const timer = setTimeout(() => { try { driver.kill(); } catch { /* */ } resolve(-1); }, Number(process.env.UI_TIMEOUT_MS ?? 120_000));
+    const timer = setTimeout(() => {
+      try { driver.kill(); } catch { /* */ }
+      console.error(`界面驱动超时（${Math.round((Date.now() - startedAt) / 1000)}s > ${budgetMs / 1000}s），已终止`);
+      resolve(-1);
+    }, budgetMs);
     driver.on("exit", (code) => { clearTimeout(timer); resolve(code ?? -1); });
   });
 

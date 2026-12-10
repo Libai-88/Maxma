@@ -70,6 +70,14 @@ function fallbackWrite(key: string, project: DesignProject): void {
 }
 
 export async function loadDesignProject(key: string): Promise<DesignProject | null> {
+  const stored = await readDesignProject(key)
+  // 兼容旧键：会话没建立时，旧代码把草稿存在空串键下（`sessionId ?? 'global'`
+  // 对 '' 不生效）。现在空会话统一成 'global'，得能读回那份草稿。
+  if (!stored && key === 'global') return readDesignProject('')
+  return stored
+}
+
+async function readDesignProject(key: string): Promise<DesignProject | null> {
   const database = await openDatabase()
   if (!database) return fallbackRead(key)
   try {

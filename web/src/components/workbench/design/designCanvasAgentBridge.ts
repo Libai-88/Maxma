@@ -54,7 +54,8 @@ function currentSessionKey(): string {
   return useSessionStore.getState().sessionId || 'global'
 }
 
-function normalizeSessionKey(sessionId: unknown): string {
+/** 会话键：空串 / 非法值统一落到 `global`，注册与查找必须用同一套规则。 */
+export function normalizeSessionKey(sessionId: unknown): string {
   return typeof sessionId === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(sessionId)
     ? sessionId
     : 'global'

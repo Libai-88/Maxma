@@ -13,6 +13,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { api } from '@/api'
+import { matchesComposerSession } from '@/lib/composerSession'
 import type { ParsedRef } from '@/utils/references'
 
 export interface ComposerAttachments {
@@ -48,7 +49,7 @@ export function useComposerAttachments({ sessionId, setText, onNotice }: UseComp
     const handler = (event: Event) => {
       const detail = (event as CustomEvent<{ dataUrl?: unknown; label?: unknown; sessionId?: unknown }>).detail
       if (!detail || typeof detail.dataUrl !== 'string' || typeof detail.label !== 'string') return
-      if ((detail.sessionId ?? null) !== (sessionId ?? null)) return
+      if (!matchesComposerSession(detail.sessionId, sessionId)) return
       const dataUrl = detail.dataUrl
       const label = detail.label
       void (async () => {
@@ -83,7 +84,7 @@ export function useComposerAttachments({ sessionId, setText, onNotice }: UseComp
     const handler = (event: Event) => {
       const detail = (event as CustomEvent<{ path?: unknown; label?: unknown; sessionId?: unknown }>).detail
       if (!detail || typeof detail.path !== 'string' || typeof detail.label !== 'string') return
-      if ((detail.sessionId ?? null) !== (sessionId ?? null)) return
+      if (!matchesComposerSession(detail.sessionId, sessionId)) return
       setRefs((prev) => {
         if (prev.some((ref) => ref.type === 'file' && ref.path === detail.path)) return prev
         return [...prev, { type: 'file', label: detail.label, path: detail.path } as ParsedRef]
@@ -99,7 +100,7 @@ export function useComposerAttachments({ sessionId, setText, onNotice }: UseComp
     const handler = (event: Event) => {
       const detail = (event as CustomEvent<{ text?: unknown; sessionId?: unknown }>).detail
       if (!detail || typeof detail.text !== 'string') return
-      if ((detail.sessionId ?? null) !== (sessionId ?? null)) return
+      if (!matchesComposerSession(detail.sessionId, sessionId)) return
       setText((prev) => (prev ? `${prev}\n${detail.text}` : detail.text as string))
       notifyRef.current('已插入元素选择器')
     }

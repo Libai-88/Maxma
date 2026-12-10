@@ -695,11 +695,91 @@ app.whenReady().then(async () => {
     await clickButton(win, `(button) => button.getAttribute("aria-label") === "重做"`);
     await waitFor(win, `document.querySelector('[data-design-canvas="true"]')?.dataset.projectName === "Agent 接管画布" && Number(document.querySelector('[data-design-canvas="true"]')?.dataset.elementCount || 0) === 3`, "重做恢复 Agent 构图");
 
+    // —— 临时诊断（定位 canvas→chat 导出偶发丢失的根因，定位后删除）——
+    await js(win, `(() => {
+      window.__exp = { events: [], fetches: [], toasts: [] };
+      window.addEventListener('maxma:add-image-ref', (event) => {
+        const detail = (event && event.detail) || {};
+        window.__exp.events.push({ label: detail.label, sessionId: detail.sessionId ?? null, bytes: String(detail.dataUrl || "").length });
+      }, true);
+      const origFetch = window.fetch;
+      window.fetch = function (input, init) {
+        const url = typeof input === "string" ? input : (input && input.url) || "";
+        if (!String(url).includes("/upload")) return origFetch.apply(this, arguments);
+        const rec = { url: String(url), started: Date.now(), status: 0, error: "" };
+        window.__exp.fetches.push(rec);
+        return origFetch.apply(this, arguments).then(
+          (response) => { rec.status = response.status; rec.done = Date.now(); return response; },
+          (error) => { rec.error = String((error && error.message) || error); rec.done = Date.now(); throw error; },
+        );
+      };
+      const observer = new MutationObserver(() => {
+        const text = document.body.innerText;
+        for (const needle of ["截图已加入对话", "截图上传失败"]) {
+          if (text.includes(needle) && !window.__exp.toasts.includes(needle)) window.__exp.toasts.push(needle);
+        }
+      });
+      observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+      window.__expStop = () => observer.disconnect();
+      return true;
+    })()`);
+
     const agentExport = await js(win, `window.__maxmaCanvasAgent.execute('export', { toChat: true })`);
     if (!agentExport?.ok || agentExport.result?.queuedForChat !== true) {
       throw new Error(`Agent 导出失败：${JSON.stringify({ ok: agentExport?.ok, error: agentExport?.error })}`);
     }
-    await waitText(win, "Agent接管画布.png", "Agent 导出图进入对话输入框", 60_000);
+    try {
+      await waitText(win, "Agent接管画布.png", "Agent 导出图进入对话输入框", 60_000);
+    } catch (error) {
+      const diag = await js(win, `JSON.stringify({
+        exp: window.__exp,
+        chips: [...document.querySelectorAll('[aria-label^="移除 "]')].map((node) => node.getAttribute("aria-label")),
+        uploadArea: [...document.querySelectorAll('[aria-live]')].map((node) => node.innerText.slice(0, 120)),
+      })`);
+      throw new Error(`${error instanceof Error ? error.message : String(error)}；诊断=${diag}`);
+    }
+    // 记录真实导出体量（PNG data URL 字符数）与上传落点，供 flake 定位与回归对比。
+    const exportFacts = await js(win, `JSON.stringify({
+      bytes: (window.__exp.events[0] || {}).bytes || 0,
+      forks: window.__exp.fetches.length,
+      status: (window.__exp.fetches[0] || {}).status || 0,
+      ms: window.__exp.fetches[0] ? (window.__exp.fetches[0].done || 0) - window.__exp.fetches[0].started : 0,
+    })`);
+    result.checks.canvasExportToChat = JSON.parse(exportFacts || "{}");
+
+    // 压测开关：MAXMA_EXPORT_STRESS=N 时连续再导出 N 次，每次按 chip 增长判定。
+    const stress = Number(process.env.MAXMA_EXPORT_STRESS || 0);
+    if (stress > 0) {
+      const stressResult = await js(win, `(async () => {
+        const chips = () => document.querySelectorAll('[aria-label^="移除 "]').length;
+        const out = [];
+        for (let index = 0; index < ${stress}; index += 1) {
+          const before = chips();
+          const mark = window.__exp.events.length;
+          const started = Date.now();
+          const payload = await window.__maxmaCanvasAgent.execute('export', { toChat: true });
+          let grew = false;
+          while (Date.now() - started < 5000) {
+            if (chips() > before) { grew = true; break; }
+            await new Promise((resolve) => setTimeout(resolve, 40));
+          }
+          out.push({
+            index, grew,
+            ms: Date.now() - started,
+            ok: Boolean(payload && payload.ok && payload.result && payload.result.queuedForChat),
+            events: window.__exp.events.slice(mark),
+            chips: chips(),
+            fetch: window.__exp.fetches.slice(-1)[0] || null,
+          });
+        }
+        return JSON.stringify(out);
+      })()`);
+      const parsed = JSON.parse(stressResult || "[]");
+      const missed = parsed.filter((item) => !item.grew);
+      result.checks.canvasExportStress = { runs: parsed.length, missed: missed.length, sample: parsed.slice(0, 3) };
+      if (missed.length) throw new Error(`导出压测丢事件 ${missed.length}/${parsed.length}：${JSON.stringify(missed.slice(0, 2))}`);
+    }
+    await js(win, `window.__expStop && window.__expStop()`);
     await waitFor(win, `Boolean(document.querySelector('[data-design-canvas="true"]'))`, "Agent 导出后画布仍在");
 
     // 回到手动路径的 A4 基线，后续“发到对话”与刷新持久化断言保持不变。

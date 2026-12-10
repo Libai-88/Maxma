@@ -27,7 +27,7 @@ import {
   findArtboardPreset,
 } from './canvasModel'
 import { useDesignCanvas } from './useDesignCanvas'
-import { registerDesignCanvasAgent } from './designCanvasAgentBridge'
+import { normalizeSessionKey, registerDesignCanvasAgent } from './designCanvasAgentBridge'
 import { createDesignAsset, useDesignImages } from './useDesignImages'
 import { CANVAS_TEMPLATES, importDesignSvg } from './canvasSvg'
 import { DesignCanvasHeader, CanvasRightRail } from './DesignCanvasHeader'
@@ -46,7 +46,11 @@ export function DesignCanvasPane({
   onArtifactAction,
   onRemoveCard,
 }: WorkbenchPaneProps) {
-  const canvas = useDesignCanvas(sessionId)
+  // 画布一路用同一个会话键：注册给 Agent 的、存草稿的、构图缓存的必须是同一个。
+  // 空会话（store 的空闲值 `''`）统一落成 'global'——两套写法混用会让 Agent
+  // 找不到控制器，也会让草稿和 Agent 操作各写各的。
+  const canvasSessionKey = normalizeSessionKey(sessionId)
+  const canvas = useDesignCanvas(canvasSessionKey)
   const project = canvas.project
   const images = useDesignImages(project)
   const stageRef = useRef<CanvasStageHandle>(null)
@@ -83,7 +87,9 @@ export function DesignCanvasPane({
 
   useEffect(() => {
     if (!canvasReady) return
-    return registerDesignCanvasAgent(sessionId ?? 'global', {
+    // 必须和 ensureCanvasReady 用同一个归一化：空会话是 ''，查找用的是 'global'，
+    // 直接写 `sessionId ?? 'global'` 会把控制器注册到 '' 下，Agent 永远等不到面板。
+    return registerDesignCanvasAgent(canvasSessionKey, {
       getProject: () => canvasRef.current.project,
       getSelectedId: () => canvasRef.current.selectedId,
       getSelectedIds: () => canvasRef.current.selectedIds,
@@ -92,7 +98,7 @@ export function DesignCanvasPane({
       selectMany: (ids) => canvasRef.current.selectMany(ids),
       exportPng: () => stageRef.current?.exportPng() ?? Promise.reject(new Error('画布尚未就绪')),
     })
-  }, [canvasReady, sessionId])
+  }, [canvasReady, canvasSessionKey])
 
   useEffect(() => {
     setNameDraft(project?.name ?? '')
@@ -115,11 +121,11 @@ export function DesignCanvasPane({
 
   useEffect(() => {
     if (!project || size.width < 16 || size.height < 16) return
-    const key = `${sessionId ?? 'global'}:${project.artboard.width}x${project.artboard.height}`
+    const key = `${canvasSessionKey}:${project.artboard.width}x${project.artboard.height}`
     if (fittedRef.current === key) return
     fittedRef.current = key
     setView(computeFitView(project.artboard, size.width, size.height, 28))
-  }, [project, sessionId, size.width, size.height])
+  }, [project, canvasSessionKey, size.width, size.height])
 
   useEffect(() => {
     if (!notice) return
