@@ -7,32 +7,40 @@
     <meta name="description" content="Maxma — AI agent workspace" />
     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src 'self' ws://localhost:* http://localhost:* ws://127.0.0.1:* http://127.0.0.1:*; img-src 'self' https: http://localhost:* http://127.0.0.1:* data: blob:; frame-src 'self';" />
     <title>Maxma</title>
+    <!-- 同步、外链（CSP script-src 'self'）、只读 localStorage：在首帧前贴上主题/密度/材质，
+         否则浅色主题用户每次启动都会先看到一屏深色引导页。见 web/public/theme-boot.js。 -->
+    <script src="/theme-boot.js"></script>
     <style>
-      html { background: oklch(0.16 0 0); color-scheme: dark; }
+      :root { --boot-bg: oklch(0.16 0 0); --boot-fg: oklch(0.985 0 0 / 92%); --boot-muted: oklch(0.985 0 0 / 55%); --boot-hint: oklch(0.985 0 0 / 35%); --boot-pane: oklch(0.985 0.003 265 / 6%); --boot-line: oklch(1 0 0 / 10%); --boot-bar: oklch(1 0 0 / 12%); --boot-bar-fill: oklch(0.9 0 0 / 70%); }
+      /* 浅色主题（theme-boot.js 写入 data-boot-tone）走纸白底，和主界面同色系。 */
+      html[data-boot-tone="light"] { --boot-bg: oklch(0.97 0.004 90); --boot-fg: oklch(0.22 0.01 80); --boot-muted: oklch(0.44 0.01 80); --boot-hint: oklch(0.55 0.01 80); --boot-pane: oklch(0.22 0.01 80 / 5%); --boot-line: oklch(0.22 0.01 80 / 12%); --boot-bar: oklch(0.22 0.01 80 / 10%); --boot-bar-fill: oklch(0.42 0.01 80 / 60%); }
+      html { background: var(--boot-bg); color-scheme: dark; }
+      html[data-boot-tone="light"] { color-scheme: light; }
       #app-loading {
         position: fixed; inset: 0; z-index: 9999; display: flex;
         align-items: center; justify-content: center;
         font-family: 'Geist Variable', ui-sans-serif, system-ui, sans-serif;
-        background: oklch(0.16 0 0);
+        background: var(--boot-bg);
       }
       .boot-pane {
         width: min(360px, calc(100vw - 48px)); padding: 28px 30px;
         border-radius: 14px; text-align: center;
-        background: oklch(0.985 0.003 265 / 6%);
-        border: 1px solid oklch(1 0 0 / 10%);
+        background: var(--boot-pane);
+        border: 1px solid var(--boot-line);
         box-shadow: inset 0 1px 0 oklch(1 0 0 / 14%), 0 12px 40px oklch(0 0 0 / 40%);
-        color: oklch(0.985 0 0 / 92%);
+        color: var(--boot-fg);
       }
       .boot-title { margin: 0 0 6px; font-size: 20px; font-weight: 600; letter-spacing: 0.02em; }
-      .boot-slogan { margin: 0 0 22px; font-size: 12px; color: oklch(0.985 0 0 / 55%); letter-spacing: 0.08em; }
-      .boot-bar { height: 2px; border-radius: 999px; background: oklch(1 0 0 / 12%); overflow: hidden; }
+      .boot-slogan { margin: 0 0 22px; font-size: 12px; color: var(--boot-muted); letter-spacing: 0.08em; }
+      .boot-bar { height: 2px; border-radius: 999px; background: var(--boot-bar); overflow: hidden; }
       .boot-bar span {
         display: block; width: 38%; height: 100%; border-radius: 999px;
-        background: oklch(0.9 0 0 / 70%);
+        background: var(--boot-bar-fill);
         animation: boot-slide 1.5s cubic-bezier(0.45, 0, 0.55, 1) infinite;
       }
-      .boot-status { margin: 16px 0 0; font-size: 12px; color: oklch(0.985 0 0 / 60%); }
-      .boot-hint { margin: 8px 0 0; font-size: 11px; color: oklch(0.985 0 0 / 35%); }
+      .boot-status { margin: 16px 0 0; font-size: 12px; color: var(--boot-muted); }
+      .boot-hint { margin: 8px 0 0; font-size: 11px; color: var(--boot-hint); }
+
       @keyframes boot-slide { 0% { transform: translateX(-120%); } 100% { transform: translateX(360%); } }
       @media (prefers-reduced-motion: reduce) { .boot-bar span { animation: none; width: 100%; } }
     </style>
@@ -45,7 +53,7 @@
         <p class="boot-slogan">Agent workspace</p>
         <div class="boot-bar"><span></span></div>
         <p class="boot-status"><span id="boot-status-text">正在连接后端服务</span></p>
-        <p class="boot-hint">首次启动可能需要 10–30 秒</p>
+        <p class="boot-hint" id="boot-hint">首次启动可能需要 10–30 秒</p>
       </div>
     </div>
     <div id="app"></div>

@@ -6,6 +6,8 @@ import { waitForBackend } from '@/utils/env'
 import { restoreTheme } from '@/lib/theme'
 import { restoreDensity } from '@/lib/density'
 import { restoreMaterial } from '@/lib/material'
+import { bootHintText, bootStatusText } from '@/lib/bootStatus'
+import { showToast } from '@/lib/toast'
 
 /**
  * 前端运行时诊断上报（便携版无 DevTools 时的排查通道）。
@@ -52,11 +54,40 @@ window.addEventListener('error', (e) => {
     name: e.error instanceof Error ? e.error.name : null,
   })
 })
+/**
+ * 未处理的 Promise 失败：诊断通道一直在记，但**用户看不到**——27 处 `void api.xxx()`
+ * 这种即发即忘的调用失败时，界面只会停在旧状态上。这里补一条去重后的提示。
+ *
+ * 不打扰的两类：AbortError（页面/请求被主动取消）与网络层失败（断网、后端重启），
+ * 前者是预期行为，后者已经有各自的连接状态提示。
+ */
+const REJECTION_TOAST_WINDOW_MS = 10_000
+const rejectionSeen = new Map<string, number>()
+let appMounted = false
+
+function shouldSurfaceRejection(reason: unknown): string | null {
+  const name = reason instanceof Error ? reason.name : ''
+  if (name === 'AbortError') return null
+  const message = reason instanceof Error ? (reason.message || name) : String(reason)
+  if (/failed to fetch|networkerror|load failed|aborted/i.test(message)) return null
+  return message.slice(0, 160) || '未知错误'
+}
+
 window.addEventListener('unhandledrejection', (e) => {
   reportDiag('rejection', e.reason instanceof Error ? (e.reason.stack || e.reason.message) : String(e.reason), {
     name: e.reason instanceof Error ? e.reason.name : typeof e.reason,
   })
+  if (!appMounted) return
+  const message = shouldSurfaceRejection(e.reason)
+  if (!message) return
+  const now = Date.now()
+  if (now - (rejectionSeen.get(message) ?? 0) < REJECTION_TOAST_WINDOW_MS) return
+  rejectionSeen.set(message, now)
+  if (rejectionSeen.size > 50) rejectionSeen.clear()
+  showToast(`操作失败：${message}`, 'error')
 })
+
+const bootStartedAt = Date.now()
 
 async function boot() {
   // 先把上次保存的主题与密度贴上再等后端：否则选了浅色/紧凑的人每次启动
@@ -70,10 +101,18 @@ async function boot() {
     if (el) el.textContent = text
   }
 
+  const elapsedEl = document.getElementById('boot-elapsed')
+  const hintEl = document.getElementById('boot-hint')
   let backendReady = false
   let backendError = ''
   try {
-    backendReady = await waitForBackend()
+    backendReady = await waitForBackend(undefined, undefined, (attempt, maxAttempts, elapsedMs) => {
+      setBootStatus(bootStatusText(attempt, maxAttempts, elapsedMs))
+      const hint = bootHintText(elapsedMs)
+      if (hintEl && hint && hintEl.textContent !== hint) hintEl.textContent = hint
+      else if (hintEl && !hint) hintEl.textContent = ''
+      if (elapsedEl) elapsedEl.hidden = true
+    })
   } catch (err) {
     backendError = err instanceof Error ? err.message : String(err)
   }
@@ -83,7 +122,10 @@ async function boot() {
     const el = document.getElementById('app')
     if (el) {
       const detail = backendError ? ` (${backendError})` : ''
-      el.innerHTML = `<div role="alert" style="display:flex;align-items:center;justify-content:center;height:100vh;padding:24px;font-family:sans-serif;color:oklch(0.985 0 0 / 70%);text-align:center"><p>后端服务启动失败，请重启应用后重试。${detail}</p></div>`
+      const waited = Math.round((Date.now() - bootStartedAt) / 1000)
+      // 颜色只来自 index.html 的 --boot-* 变量（主题守卫不允许在 TS 里写字面色值）。
+      const tone = 'var(--boot-fg)'
+      el.innerHTML = `<div role="alert" style="display:flex;align-items:center;justify-content:center;height:100vh;padding:24px;font-family:sans-serif;color:${tone};text-align:center"><p>后端服务启动失败（等待 ${waited} 秒后放弃），请重启应用后重试。${detail}<br /><span style="opacity:.7">排查：确认没有第二个 Maxma 实例占用端口，或查看数据目录下的 logs/diagnostics.jsonl。</span></p></div>`
     }
     return
   }
@@ -99,7 +141,11 @@ async function boot() {
   setBootStatus('后端服务已就绪')
   if (splash) splash.remove()
   const root = document.getElementById('app')
-  if (root) createRoot(root).render(<App />)
+  if (root) {
+    createRoot(root).render(<App />)
+    // Toaster 随 AppShell 挂载；在此之前派发的 toast 会丢，所以先立标志。
+    appMounted = true
+  }
 }
 
 void boot()

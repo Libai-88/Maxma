@@ -1,0 +1,42 @@
+/**
+ * web/tests/themeBoot.test.ts — 首屏引导脚本与外观模块不许各写一套。
+ *
+ * `web/public/theme-boot.js` 在 bundle 之前同步跑，读的是 localStorage 里的字面量键；
+ * 而真值是 `lib/theme.ts` / `lib/density.ts` / `lib/material.ts` 里的常量。
+ * 两边一旦漂移（改键名、加主题家族），轻则首屏闪回深色，重则用户选的浅色主题
+ * 每次启动都被打回默认，且没有任何报错。
+ */
+
+import { describe, expect, test } from 'bun:test'
+import { readFileSync } from 'node:fs'
+
+import { DENSITY_STORAGE_KEY } from '../src/lib/density'
+import { MATERIAL_STORAGE_KEY } from '../src/lib/material'
+import { THEME_FAMILY_IDS, THEME_STORAGE_KEY } from '../src/lib/theme'
+
+const boot = readFileSync(new URL('../public/theme-boot.js', import.meta.url), 'utf8')
+const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8')
+
+describe('theme-boot.js 与外观模块', () => {
+  test('三个存储键与常量一致', () => {
+    expect(boot).toContain(THEME_STORAGE_KEY)
+    expect(boot).toContain(DENSITY_STORAGE_KEY)
+    expect(boot).toContain(MATERIAL_STORAGE_KEY)
+  })
+
+  test('每个主题家族都在脚本的白名单里（新增主题忘了同步会打回默认）', () => {
+    for (const family of THEME_FAMILY_IDS) {
+      expect(boot).toContain(`'${family}'`)
+    }
+  })
+
+  test('index.html 在 bundle 之前同步加载它', () => {
+    const bootAt = html.indexOf('/theme-boot.js')
+    const bundleAt = html.indexOf('/src/main.tsx')
+    expect(bootAt).toBeGreaterThan(-1)
+    expect(bundleAt).toBeGreaterThan(-1)
+    expect(bootAt).toBeLessThan(bundleAt)
+    // 必须是同步外链：加 defer/async 就挡不住首帧。
+    expect(html).toMatch(/<script src="\/theme-boot\.js"><\/script>/)
+  })
+})

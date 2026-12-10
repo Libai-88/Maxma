@@ -20,8 +20,12 @@
 export async function waitForBackend(
   maxAttempts: number = 45,
   intervalMs: number = 2000,
+  /** 每次尝试前回调：引导页据此显示"第 N/M 次 · 已等 X 秒"，否则 90 秒静默像卡死。 */
+  onAttempt?: (attempt: number, maxAttempts: number, elapsedMs: number) => void,
 ): Promise<boolean> {
+  const startedAt = Date.now();
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    onAttempt?.(attempt, maxAttempts, Date.now() - startedAt);
     try {
       const url = `${getApiBase()}/health`
       const resp = await fetch(url, { method: 'GET' })
