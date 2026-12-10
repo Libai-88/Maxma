@@ -214,6 +214,14 @@ body {
   color: var(--nd-quiet);
 }
 
+/* 强调色眉线：只给空态那句 "START A THREAD"（.nd-eyebrow-accent），
+   基础 .nd-eyebrow 有 58 处（角色名、分组名），不能整体染色。
+   用 --link 而不是 --primary：--link 被对比度守卫钉在 ≥4.5:1。 */
+.nd-eyebrow-accent {
+  color: var(--link);
+}
+
+
 /* ---- 品牌渐变（小面积） ------------------------------------------------
  *
  * 渐变不是装饰层：只给两个地方——品牌标记的描边、空态标题前的眉线。

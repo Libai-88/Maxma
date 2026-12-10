@@ -46,7 +46,7 @@ function NavRow({ to, label, icon: Icon, active, trailing }: {
         'group relative flex items-center gap-2.5 px-4 density-row text-ui',
         interactive, focusRing,
         active
-          ? 'text-foreground'
+          ? 'text-[var(--link)]'
           : 'text-muted-foreground hover:bg-foreground/[0.04] hover:text-foreground',
       )}
     >
@@ -55,7 +55,7 @@ function NavRow({ to, label, icon: Icon, active, trailing }: {
       <span
         aria-hidden="true"
         className={cn(
-          'absolute inset-y-1.5 left-0 w-0.5 bg-[var(--clash,var(--brand))]',
+          'absolute inset-y-1.5 left-0 w-0.5 bg-[var(--clash-fill,var(--clash,var(--brand)))]',
           interactive,
           active ? 'opacity-100' : 'opacity-0 group-hover:opacity-30',
         )}

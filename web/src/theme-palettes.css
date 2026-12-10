@@ -769,7 +769,7 @@
   --brand-foreground: #FFFFFF;
   --brand-muted: oklch(0.5211 0.0862 261.5 / 12%);
 
-  --link: #4D699B;
+  --link: oklch(0.4811 0.0862 261.5);
   --code-inline: var(--link);
   --syn-keyword: var(--link);
   --syn-string: var(--brand);
@@ -1315,6 +1315,11 @@
   --clash-foreground: #FFFFFF;
   --clash-muted: oklch(0.4500 0.1200 128.0 / 12%);
   --clash-rule: oklch(0.4500 0.1200 128.0 / 45%);
+
+  /* 青柠实色只做填充（竖线、徽章），文字一律走 --clash(深橄榄)：
+     纯 #91C53A 在浅纸上做文字只有 1.8:1，做填充配墨字是 8.3:1。 */
+  --clash-fill: #91C53A;
+  --clash-fill-foreground: #1B1D18;
 }
 [data-theme="wisteria-dark"] {
 
@@ -1399,6 +1404,11 @@
   --clash-foreground: #1B1D18;
   --clash-muted: oklch(0.7500 0.1000 286.5 / 12%);
   --clash-rule: oklch(0.7500 0.1000 286.5 / 45%);
+
+  /* 青柠实色只做填充（竖线、徽章），文字一律走 --clash(深橄榄)：
+     纯 #91C53A 在浅纸上做文字只有 1.8:1，做填充配墨字是 8.3:1。 */
+  --clash-fill: #91C53A;
+  --clash-fill-foreground: #1B1D18;
 }
 [data-theme="azure-light"] {
 

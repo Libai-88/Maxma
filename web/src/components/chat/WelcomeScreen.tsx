@@ -13,7 +13,7 @@ export function WelcomeScreen({ onStart }: { onStart: (message: string) => void 
   return (
     <div className="flex flex-1 items-center justify-center px-6 py-10 md:px-8">
       <div className="w-full max-w-[760px]">
-        <span className="nd-eyebrow">start a thread</span>
+        <span className="nd-eyebrow nd-eyebrow-accent">start a thread</span>
         <h2 className="mt-3 max-w-[16ch] font-heading text-hero font-medium leading-[1.04] tracking-[-0.035em] text-foreground">
           今天想弄清楚什么？
         </h2>

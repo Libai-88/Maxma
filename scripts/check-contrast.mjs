@@ -121,6 +121,15 @@ function checkTheme(css, label, selector, limits) {
   // 读不清就等于没做。未定义时跳过（理论上十套都已定义）。
   const clashRaw = token(b, "clash");
   const clash = clashRaw ? parseColor(clashRaw) : null;
+  // 青柠这类“只做填充”的强调色：不承担正文对比，但压在它上面的字必须读得清。
+  const clashFillRaw = token(b, "clash-fill");
+  const clashFill = clashFillRaw ? parseColor(clashFillRaw) : null;
+  const clashFillFg = clashFillRaw
+    ? parseColor(token(b, "clash-fill-foreground") || token(b, "clash-foreground") || token(b, "primary-foreground"))
+    : null;
+  // 侧栏当前项现在吃 --link，而 --link 落在 --sidebar（半透明）上，不是纸面上。
+  const sidebarRaw = token(b, "sidebar");
+  const sidebar = sidebarRaw ? composite(parseColor(sidebarRaw), bg) : null;
   const clashFg = parseColor(token(b, "clash-foreground") || token(b, "primary-foreground"));
   const card = composite(cardRaw, bg);
   const secondary = composite(secondaryRaw, bg);
@@ -134,6 +143,8 @@ function checkTheme(css, label, selector, limits) {
     { what: "secondary-fg vs secondary", value: contrast(secondaryFg, secondary), min: limits.mutedBg },
     { what: "primary-fg vs primary", value: contrast(primaryFg, primary), min: limits.mutedBg },
     { what: "link vs background", value: contrast(link, bg), min: limits.mutedBg },
+    ...(sidebar ? [{ what: "link vs sidebar", value: contrast(link, sidebar), min: limits.mutedBg }] : []),
+    ...(clashFill ? [{ what: "clash-fill-fg vs fill", value: contrast(clashFillFg, clashFill), min: limits.mutedBg }] : []),
     ...(clash
       ? [
           { what: "clash vs background", value: contrast(clash, bg), min: limits.mutedBg },
