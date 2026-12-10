@@ -546,9 +546,13 @@ bash scripts/verify-all-gates.sh             # 交付前全部闸门
 
 **当前版本 `v2.8.0`**（四处一致；v2.7.1→v2.8.0 因新增用户可见的生成式 UI 能力而升次版本）。发布流程：
 
-1. `cmd.exe /c "build-portable.bat"` → `dist\web-portable\`（~270 MB，体积构成见上节）
-2. 打包 `dist\MaxmaHere-v<版本>-Portable.zip`（约 165 MB）
-3. `gh release create v<版本> <zip> --title ... --notes ...`
+1. `cmd.exe /c "build-portable.bat"` → `dist\web-portable\`（181 MB，体积构成见上节）
+2. 打包 `dist\MaxmaHere-v<版本>-Portable.zip`（v2.8.0 实测 114 MB；资产名固定这个格式，用户下载后解压即用）
+3. `gh release create v<版本> <zip> --verify-tag --title ... --notes-file ...`
+   上传后核对完整性别只看上传成功的回显：GitHub 会给资产一个 sha256 digest，
+   `gh api repos/Libai-88/Maxma/releases/tags/v<版本> --jq '.assets[].digest'` 与本地 `sha256sum <zip>` 必须一致。
+   发布前至少对一个解压副本做一次启动冒烟（解压 → `cmd.exe /c MaxmaHere.bat` → `/api/health` 有版本号），
+   因为便携模式的前端靠启动器设置 `MAXMA_BUNDLE_DIR`，直接跑 `server.js` 会 404。
 
 **产物不进 git**（`dist/` 在 `.gitignore` 里）。发布走 GitHub Releases，与 v2.6.x 的历史做法一致——仓库 `size-pack` 已 159 MB，再塞 165 MB 的 zip 会让每次 clone 都付这个代价。
 
