@@ -667,7 +667,7 @@ export const CanvasStage = forwardRef<CanvasStageHandle, CanvasStageProps>(funct
             }
           }}
           aria-label="编辑画布文字"
-          className="absolute z-20 resize-none overflow-hidden rounded-sm ring-1 ring-primary/60 bg-transparent p-0 outline-none"
+          className="absolute z-20 resize-none overflow-hidden rounded-sm ring-1 ring-link/60 bg-transparent p-0 outline-none"
           style={{
             left: editBox.x,
             top: editBox.y,

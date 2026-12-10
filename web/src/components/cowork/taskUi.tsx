@@ -72,7 +72,7 @@ export function StatusPill({ status }: { status: string }) {
 
 export function StepIcon({ status }: { status: string }) {
   if (status === 'completed') return <CheckCircle2 className="size-4 text-success" aria-hidden />
-  if (status === 'running') return <Loader2 className="size-4 animate-spin text-primary" aria-hidden />
+  if (status === 'running') return <Loader2 className="size-4 animate-spin text-link" aria-hidden />
   if (status === 'failed') return <XCircle className="size-4 text-destructive" aria-hidden />
   if (status === 'skipped') return <Circle className="size-4 text-muted-foreground/50" aria-hidden />
   return <Circle className="size-4 text-muted-foreground" aria-hidden />

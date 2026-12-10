@@ -212,7 +212,7 @@ export default function CapabilitiesView() {
                         name={p.name ?? p.id}
                         meta={<>{p.model} · {p.provider}</>}
                         status={
-                          <span className={'shrink-0 font-mono text-micro ' + (p.enabled ? 'text-primary' : 'text-muted-foreground')}>
+                          <span className={'shrink-0 font-mono text-micro ' + (p.enabled ? 'text-link' : 'text-muted-foreground')}>
                             {p.enabled ? '启用' : '禁用'}
                           </span>
                         }
@@ -247,7 +247,7 @@ export default function CapabilitiesView() {
                             key={s.server_id ?? idx}
                             name={s.name ?? s.server_id}
                             meta={s.transport ?? 'stdio'}
-                            status={<span className={'shrink-0 font-mono text-micro ' + (s.enabled !== false ? 'text-primary' : 'text-muted-foreground')}>{s.enabled !== false ? '启用' : '禁用'}</span>}
+                            status={<span className={'shrink-0 font-mono text-micro ' + (s.enabled !== false ? 'text-link' : 'text-muted-foreground')}>{s.enabled !== false ? '启用' : '禁用'}</span>}
                           />
                         ))}
                       </>
@@ -297,7 +297,7 @@ export default function CapabilitiesView() {
                         {s.reader ? <span className="block truncate font-mono text-micro text-muted-foreground/60">读取方：{s.reader}</span> : null}
                       </div>
                       <span className="shrink-0 font-mono text-micro text-muted-foreground">{s.scope}</span>
-                      <span className={'shrink-0 font-mono text-micro ' + (s.exists ? 'text-primary' : 'text-muted-foreground')}>{s.exists ? '存在' : '未发现'}</span>
+                      <span className={'shrink-0 font-mono text-micro ' + (s.exists ? 'text-link' : 'text-muted-foreground')}>{s.exists ? '存在' : '未发现'}</span>
                     </div>
                   ))}
                   {configSources.conflicts && configSources.conflicts.length > 0 ? (

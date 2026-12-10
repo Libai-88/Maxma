@@ -33,7 +33,7 @@ export function WelcomeScreen({ onStart }: { onStart: (message: string) => void 
                 <span className="nd-index">0{index + 1}</span>
                 <ArrowUpRight className="size-3.5 text-muted-foreground opacity-0 transition-opacity duration-fast ease-standard group-hover:opacity-100" aria-hidden />
               </span>
-              <span className="mt-3 text-ui font-medium text-foreground group-hover:text-primary">{s.title}</span>
+              <span className="mt-3 text-ui font-medium text-foreground group-hover:text-link">{s.title}</span>
               <span className="mt-1.5 line-clamp-2 block text-caption leading-relaxed text-muted-foreground">{s.prompt}</span>
             </button>
           ))}

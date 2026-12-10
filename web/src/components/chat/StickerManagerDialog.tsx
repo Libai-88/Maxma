@@ -196,7 +196,7 @@ export function StickerManagerDialog({
                   const enabled = settings?.enabledPacks.includes(pack.id) ?? pack.enabled
                   const active = settings?.packId === pack.id
                   return (
-                    <div key={pack.id} className={cn('flex items-center gap-3 rounded-lg border border-border px-3 py-2', active && 'border-primary/40 bg-primary/5')}>
+                    <div key={pack.id} className={cn('flex items-center gap-3 rounded-lg border border-border px-3 py-2', active && 'border-link/40 bg-primary/5')}>
                       <Switch
                         checked={enabled}
                         onCheckedChange={() => void togglePack(pack)}
@@ -205,7 +205,7 @@ export function StickerManagerDialog({
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2">
                           <span className="truncate text-sm font-medium">{pack.name}</span>
-                          {active && <span className="rounded-sm bg-primary/10 px-1.5 py-0.5 text-caption text-primary">默认</span>}
+                          {active && <span className="rounded-sm bg-primary/10 px-1.5 py-0.5 text-caption text-link">默认</span>}
                         </div>
                         <p className="truncate text-micro text-muted-foreground">
                           {pack.count} 张 · {SOURCE_LABEL[pack.source ?? ''] ?? pack.source} · {pack.id}
@@ -269,7 +269,7 @@ export function StickerManagerDialog({
                         {entry.homepage ? (
                           <button
                             type="button"
-                            className="mt-0.5 inline-flex items-center text-micro text-primary/80 hover:underline"
+                            className="mt-0.5 inline-flex items-center text-micro text-link/80 hover:underline"
                             onClick={() => openExternal(entry.homepage)}
                             aria-label={`打开 ${entry.name} 的来源`}
                           >

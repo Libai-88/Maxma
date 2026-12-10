@@ -75,7 +75,7 @@ export function CoworkProjectsRail({ projects, tasks, projectId, onSelectProject
           <ShieldCheck className="size-3.5 shrink-0" aria-hidden />
           <span className="min-w-0 flex-1">审批中心</span>
           {approvalCount > 0 && (
-            <span className="font-mono text-micro text-primary">{Math.min(approvalCount, 99)}</span>
+            <span className="font-mono text-micro text-link">{Math.min(approvalCount, 99)}</span>
           )}
         </button>
         <button

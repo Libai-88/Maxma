@@ -71,7 +71,7 @@ export function TasksPane({
           <div className="overflow-y-auto scrollbar-thin border-t border-[var(--nd-rule)]">
             {tasks.map((task) => (
               <div key={task.id} className="flex items-start gap-2 border-b border-[var(--nd-rule)] px-2 py-1.5">
-                <span className={cn('mt-0.5', task.status === 'completed' && 'text-primary', task.status === 'failed' && 'text-destructive', task.status !== 'completed' && task.status !== 'failed' && 'text-muted-foreground')}>
+                <span className={cn('mt-0.5', task.status === 'completed' && 'text-link', task.status === 'failed' && 'text-destructive', task.status !== 'completed' && task.status !== 'failed' && 'text-muted-foreground')}>
                   {statusIcon(task.status)}
                 </span>
                 <div className="min-w-0 flex-1">
@@ -99,7 +99,7 @@ export function TasksPane({
                   const stepStatus = plan.stepStatuses?.[String(index)] ?? (index < (plan.currentStepIndex ?? -1) ? 'done' : 'pending')
                   return (
                     <li key={index} className="flex items-start gap-2 text-meta">
-                      <span className={cn('mt-0.5', stepStatus === 'done' && 'text-primary', stepStatus === 'failed' && 'text-destructive', stepStatus !== 'done' && stepStatus !== 'failed' && 'text-muted-foreground')}>
+                      <span className={cn('mt-0.5', stepStatus === 'done' && 'text-link', stepStatus === 'failed' && 'text-destructive', stepStatus !== 'done' && stepStatus !== 'failed' && 'text-muted-foreground')}>
                         {stepStatus === 'done' ? <CheckCircle2 className="size-3.5" /> : stepStatus === 'failed' ? <XCircle className="size-3.5" /> : <Circle className="size-3.5" />}
                       </span>
                       <span className={cn('min-w-0 flex-1', stepStatus === 'done' && 'text-muted-foreground line-through decoration-border')}>{step}</span>

@@ -28,10 +28,10 @@ export function PlanApprovalCard({ approval, busy, onDecide }: {
   const [draft, setDraft] = useState(planText)
 
   return (
-    <div className="border-l-2 border-primary bg-[var(--nd-paper)] py-3 pl-4 pr-3">
+    <div className="border-l-2 border-link bg-[var(--nd-paper)] py-3 pl-4 pr-3">
       <div className="flex items-start gap-3">
         <div className="mt-0.5 flex size-7 shrink-0 items-center justify-center border border-[var(--nd-rule)]">
-          <ClipboardList className="size-3.5 text-primary" aria-hidden />
+          <ClipboardList className="size-3.5 text-link" aria-hidden />
         </div>
         <div className="min-w-0 flex-1">
           <p className="nd-eyebrow">plan / awaiting</p>

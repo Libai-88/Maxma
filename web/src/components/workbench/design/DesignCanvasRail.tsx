@@ -59,7 +59,7 @@ export function RailButton({
       onClick={onClick}
       className={`inline-flex h-7 w-7 items-center justify-center rounded-md border text-muted-foreground duration-fast ${
         active
-          ? 'border-primary/50 bg-primary/10 text-primary'
+          ? 'border-link/50 bg-primary/10 text-link'
           : 'border-border/60 hover:bg-muted/50 hover:text-foreground'
       } disabled:cursor-not-allowed disabled:opacity-40`}
     >

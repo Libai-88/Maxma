@@ -88,7 +88,7 @@ function NumberField({
           const next = Number(event.target.value)
           if (Number.isFinite(next)) onChange(Math.min(max, Math.max(min, next)))
         }}
-        className="h-7 w-full rounded-md border border-border/60 bg-background/70 px-2 text-xs text-foreground outline-none transition-colors duration-fast focus:border-primary/60"
+        className="h-7 w-full rounded-md border border-border/60 bg-background/70 px-2 text-xs text-foreground outline-none transition-colors duration-fast focus:border-link/60"
       />
     </label>
   )
@@ -106,7 +106,7 @@ function IconButton({ label, active, children, ...props }: ButtonHTMLAttributes<
       title={label}
       className={`inline-flex h-7 w-7 items-center justify-center rounded-md border text-xs transition-colors duration-fast ${
         active
-          ? 'border-primary/50 bg-primary/10 text-primary'
+          ? 'border-link/50 bg-primary/10 text-link'
           : 'border-border/60 text-muted-foreground hover:border-border hover:bg-muted/50 hover:text-foreground'
       }`}
       {...props}
@@ -131,7 +131,7 @@ function ColorRow({ value, onChange, allowTransparent = false }: {
           aria-label={color.label}
           onClick={() => onChange(color.value)}
           className={`h-6 w-6 rounded-full border border-border/70 transition-transform duration-fast hover:scale-105 ${
-            value.toLowerCase() === color.value.toLowerCase() ? 'ring-2 ring-primary ring-offset-1 ring-offset-background' : ''
+            value.toLowerCase() === color.value.toLowerCase() ? 'ring-2 ring-link ring-offset-1 ring-offset-background' : ''
           }`}
           style={{ backgroundColor: color.value }}
         />
@@ -143,7 +143,7 @@ function ColorRow({ value, onChange, allowTransparent = false }: {
           aria-label="透明"
           onClick={() => onChange('transparent')}
           className={`h-6 rounded-full border border-border/70 px-2 text-caption text-muted-foreground transition-colors duration-fast hover:text-foreground ${
-            value === 'transparent' ? 'ring-2 ring-primary ring-offset-1 ring-offset-background' : ''
+            value === 'transparent' ? 'ring-2 ring-link ring-offset-1 ring-offset-background' : ''
           }`}
         >
           透明
@@ -169,7 +169,7 @@ function ToggleRow({ label, value, onChange, options }: {
             type="button"
             onClick={() => onChange(option.id)}
             className={`h-6 flex-1 rounded text-caption transition-colors duration-fast ${
-              value === option.id ? 'bg-primary/10 text-primary' : 'text-muted-foreground hover:text-foreground'
+              value === option.id ? 'bg-primary/10 text-link' : 'text-muted-foreground hover:text-foreground'
             }`}
           >
             {option.label}
@@ -254,7 +254,7 @@ function TextControls({ element, onPatch }: { element: DesignTextElement; onPatc
         aria-label="画布文字内容"
         onChange={(event) => onPatch({ text: event.target.value })}
         rows={3}
-        className="mb-3 w-full resize-y rounded-md border border-border/60 bg-background/70 px-2 py-1.5 text-xs leading-5 text-foreground outline-none transition-colors duration-fast focus:border-primary/60"
+        className="mb-3 w-full resize-y rounded-md border border-border/60 bg-background/70 px-2 py-1.5 text-xs leading-5 text-foreground outline-none transition-colors duration-fast focus:border-link/60"
       />
       <div className="grid grid-cols-3 gap-1.5">
         {FONT_FAMILIES.map((font) => (
@@ -264,7 +264,7 @@ function TextControls({ element, onPatch }: { element: DesignTextElement; onPatc
             onClick={() => onPatch({ fontFamily: font.id })}
             className={`flex h-9 flex-col items-center justify-center rounded-md border text-caption transition-colors duration-fast ${
               element.fontFamily === font.id
-                ? 'border-primary/50 bg-primary/10 text-primary'
+                ? 'border-link/50 bg-primary/10 text-link'
                 : 'border-border/60 text-muted-foreground hover:text-foreground'
             }`}
             style={{ fontFamily: font.id === 'sans' ? 'Geist Variable, sans-serif' : font.id === 'serif' ? 'Georgia, serif' : 'monospace' }}
@@ -287,7 +287,7 @@ function TextControls({ element, onPatch }: { element: DesignTextElement; onPatc
               type="button"
               onClick={() => onPatch({ fontWeight: weight })}
               className={`h-7 flex-1 rounded text-caption transition-colors duration-fast ${
-                element.fontWeight === weight ? 'bg-primary/10 text-primary' : 'text-muted-foreground hover:text-foreground'
+                element.fontWeight === weight ? 'bg-primary/10 text-link' : 'text-muted-foreground hover:text-foreground'
               }`}
             >
               {weight}

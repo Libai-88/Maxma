@@ -91,7 +91,7 @@ export function CoworkArtifactStudio({ taskId, artifact, onClose }: {
       <DialogContent className="flex h-[86vh] w-[min(1120px,calc(100vw-2rem))] max-w-none flex-col gap-3 p-0 sm:max-w-none">
         <DialogHeader className="shrink-0 border-b border-border px-5 py-4">
           <DialogTitle className="nd-title-sm flex items-center gap-2">
-            <FilePenLine className="size-4 text-primary" aria-hidden />
+            <FilePenLine className="size-4 text-link" aria-hidden />
             {baseName(artifact.path)}
             <span className="text-caption font-normal text-muted-foreground">v{artifact.version}</span>
           </DialogTitle>
@@ -115,12 +115,12 @@ export function CoworkArtifactStudio({ taskId, artifact, onClose }: {
           <div className="flex min-h-0 flex-col gap-3 border-l border-[var(--nd-rule)] pl-4">
             <div className="border-b border-[var(--nd-rule)] pb-3">
               <p className="flex items-center gap-1.5 font-mono text-micro text-muted-foreground">
-                <MousePointer2 className="size-3.5 text-primary" aria-hidden />
+                <MousePointer2 className="size-3.5 text-link" aria-hidden />
                 当前选区
               </p>
               <p className="mt-1.5 text-caption text-muted-foreground">{selectionLabel(selection)}</p>
               {selection?.text && (
-                <blockquote className="mt-2 max-h-28 overflow-auto rounded-md border-l-2 border-primary/50 bg-muted/40 px-2.5 py-2 text-caption text-foreground">
+                <blockquote className="mt-2 max-h-28 overflow-auto rounded-md border-l-2 border-link/50 bg-muted/40 px-2.5 py-2 text-caption text-foreground">
                   {selection.text}
                 </blockquote>
               )}

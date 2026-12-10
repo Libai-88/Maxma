@@ -235,7 +235,7 @@ function TurnBlock({ turn, isLast, onAction, onCite, onPin, onSendToChat }: {
       {systemNotes.length > 0 && <TaskNotice notices={systemNotes} />}
 
       {planCard && (
-        <div className="border-l-2 border-primary bg-[var(--nd-paper)] py-3 pl-4 pr-3">
+        <div className="border-l-2 border-link bg-[var(--nd-paper)] py-3 pl-4 pr-3">
           <p className="nd-eyebrow">执行计划 · {planCard.status === 'approved' ? '已完成' : planCard.status === 'running' ? '执行中' : planCard.status === 'pending' ? '待确认' : planCard.status}</p>
           <ol className="mt-2 space-y-1.5 text-ui">
             {planCard.steps.map((st, i) => (

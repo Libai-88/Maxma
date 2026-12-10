@@ -536,14 +536,14 @@ export function ProviderPanel({
 
               {/* 浏览器授权登录会话 */}
               {store.login && store.login.provider === current.id && (
-                <div className="border-l-2 border-primary bg-[var(--nd-brand-wash)] py-3 pl-4">
+                <div className="border-l-2 border-link bg-[var(--nd-brand-wash)] py-3 pl-4">
                   <div className="mb-2 flex items-center justify-between">
                     <span className="text-sm font-semibold text-foreground">{store.login.status === 'waiting' ? '等待浏览器授权…' : '登录会话'}</span>
                     {store.login.status === 'waiting' && <span className="font-mono text-micro text-muted-foreground">已轮询 {store.login.polls} 次</span>}
                   </div>
                   <p className="font-mono text-micro text-muted-foreground">插件可能已自动打开系统浏览器。若没有，请手动打开下面的链接完成授权；授权成功后该账号会自动出现在列表里。</p>
                   <div className="mt-2 flex items-center gap-2">
-                    <a href={store.login.loginUrl} target="_blank" rel="noopener noreferrer" className="min-w-0 flex-1 truncate font-mono text-micro text-primary hover:underline">{store.login.loginUrl}</a>
+                    <a href={store.login.loginUrl} target="_blank" rel="noopener noreferrer" className="min-w-0 flex-1 truncate font-mono text-micro text-link hover:underline">{store.login.loginUrl}</a>
                     <ActButton onClick={() => void copyLoginUrl()}>复制</ActButton>
                   </div>
                   {store.login.message && <p className="mt-1 font-mono text-micro text-muted-foreground">{store.login.message}</p>}

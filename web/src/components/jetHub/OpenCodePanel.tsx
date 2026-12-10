@@ -52,7 +52,7 @@ export function OpenCodePanel({
         <Button size="sm" disabled={store.pending === 'opencode:add'} onClick={() => void submit()}>添加账号</Button>
       </div>
       <p className="mt-2 font-mono text-micro text-muted-foreground">
-        key 在 <a href="https://opencode.ai/console/account" target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">opencode.ai/console/account</a> 生成。
+        key 在 <a href="https://opencode.ai/console/account" target="_blank" rel="noopener noreferrer" className="text-link hover:underline">opencode.ai/console/account</a> 生成。
         <strong>同一个 key 重复添加会复用同一账号</strong>（不会变成两个额度桶）。手动粘贴的 key 没有续期概念，插件如实标为不可续期。
       </p>
       <p className="mt-1 font-mono text-micro text-muted-foreground">

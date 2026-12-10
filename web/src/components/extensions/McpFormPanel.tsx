@@ -139,7 +139,7 @@ export function McpFormView({
       )}
 
       {saveMessage && (
-        <div className={cn('text-sm', saveMessageOk ? 'text-primary' : 'text-destructive')}>{saveMessage}</div>
+        <div className={cn('text-sm', saveMessageOk ? 'text-link' : 'text-destructive')}>{saveMessage}</div>
       )}
 
       <div className="flex gap-2">

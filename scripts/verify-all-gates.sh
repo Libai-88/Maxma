@@ -156,6 +156,10 @@ r=$(cd bun-backend && "$BUN" run build-server.mjs 2>&1 | grep -E "bundle" | tr '
 case "$r" in *"externals OK"*) say "backend bundle" "PASS  $r";; *) say "backend bundle" "FAIL  $r"; FAILS=$((FAILS+1));; esac
 
 # P1-2：巨型文件体量棘轮（存量记账，只准降不准涨）。
+# ACCENT-FILL-001:主色只做填充,当文字/线条用一律走 --link(见 check-accent-text.mjs)。
+accent_out=$(node scripts/check-accent-text.mjs 2>&1); accent_rc=$?
+say "accent text lock" "$([ "$accent_rc" = 0 ] && echo PASS || echo FAIL) $(echo "$accent_out" | head -1)"
+[ "$accent_rc" = 0 ] || FAILS=$((FAILS+1))
 size_out=$(node scripts/check-file-size-budget.mjs 2>&1); size_rc=$?
 say "file size ratchet" "$([ "$size_rc" = 0 ] && echo PASS || echo FAIL)  $(echo "$size_out" | head -2 | tr '\n' ' ')"
 [ "$size_rc" = 0 ] || FAILS=$((FAILS+1))

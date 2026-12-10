@@ -190,7 +190,7 @@ export function TaskPassportCard({
           <ShieldCheck className="mr-1 inline size-3" aria-hidden />
           {localOnly ? '仅本地' : '允许云端'}
         </span>
-        <span className="ml-auto flex shrink-0 items-center gap-1 font-mono text-micro text-primary group-hover:text-foreground">
+        <span className="ml-auto flex shrink-0 items-center gap-1 font-mono text-micro text-link group-hover:text-foreground">
           查看
           <FileCheck2 className="size-3.5" aria-hidden />
         </span>

@@ -242,7 +242,7 @@ export function CanvasRightRail({
         title="资料卡片"
         onClick={onToggleDrawer}
         className={`elev-1 relative inline-flex h-7 w-7 items-center justify-center rounded-md border text-muted-foreground duration-fast ${
-          drawerOpen ? 'border-primary/50 bg-primary/10 text-primary' : 'border-border/60 bg-background/90 hover:bg-muted/50 hover:text-foreground'
+          drawerOpen ? 'border-link/50 bg-primary/10 text-link' : 'border-border/60 bg-background/90 hover:bg-muted/50 hover:text-foreground'
         }`}
       >
         <FolderOpenIcon />

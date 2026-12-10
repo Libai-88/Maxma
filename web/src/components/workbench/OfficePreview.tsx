@@ -81,7 +81,7 @@ function SheetTable({ sheet, onSelection }: { sheet: SheetPreview; onSelection?:
                 return (
                   <td
                     key={colIndex}
-                    className={`max-w-72 cursor-text truncate border-b border-r border-border px-2 py-1.5 ${selected === reference ? 'bg-primary/15 outline outline-1 outline-primary/40' : ''}`}
+                    className={`max-w-72 cursor-text truncate border-b border-r border-border px-2 py-1.5 ${selected === reference ? 'bg-primary/15 outline outline-1 outline-link/40' : ''}`}
                     title={text}
                     onClick={() => {
                       setSelected(reference)

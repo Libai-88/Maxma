@@ -1242,8 +1242,8 @@
   --card-foreground: #2E2A33;
   --popover: oklch(0.9278 0.0110 128.0 / 96%);
   --popover-foreground: #2E2A33;
-  --primary: #5E55A2;
-  --primary-foreground: #FFFFFF;
+  --primary: #91C53A;
+  --primary-foreground: #1B1D18;
   --secondary: oklch(0.8878 0.0140 128.0 / 16%);
   --secondary-foreground: #2E2A33;
   --muted: oklch(0.8878 0.0140 128.0 / 10%);
@@ -1272,9 +1272,9 @@
   --hover-faint: oklch(0.1648 0.0017 128.0 / 5.5%);
   --primary-solid: 88%;
   --primary-rim: oklch(1 0 0 / 30%);
-  --primary-under: oklch(0 0 0 / 45%);
-  --primary-inner: oklch(1 0 0 / 7%);
-  --primary-edge: oklch(0.4952 0.0863 296.0 / 30%);
+  --primary-under: oklch(0 0 0 / 40%);
+  --primary-inner: oklch(0 0 0 / 6%);
+  --primary-edge: oklch(0.7607 0.1737 128.0 / 30%);
   --field: oklch(1 0 0 / 60%);
   --field-rim: oklch(1 0 0);
   --field-edge: oklch(0.1648 0.0017 128.0 / 14%);
@@ -1303,8 +1303,8 @@
 
   --sidebar: oklch(0.9278 0.0040 128.0 / 44%);
   --sidebar-foreground: #2E2A33;
-  --sidebar-primary: #5E55A2;
-  --sidebar-primary-foreground: #FFFFFF;
+  --sidebar-primary: #91C53A;
+  --sidebar-primary-foreground: #1B1D18;
   --sidebar-accent: oklch(0.8428 0.0040 128.0 / 16%);
   --sidebar-accent-foreground: #2E2A33;
   --sidebar-border: oklch(0.8428 0.0040 128.0 / 55%);

@@ -232,8 +232,9 @@ web/src/main.tsx
 - 材质与主题正交：主题（`lib/theme.ts`）只管颜色，材质（`lib/material.ts`，paper/liquid）管表面怎么画。任何配色可配任意材质。默认 paper **不写 `data-material`**，液态样式一条不命中。
 - 动效：只用 Solid Glass 时长/缓动；`prefers-reduced-motion` 全局降级。Inspira 装饰件与页面转场已下线
 - CSS 守卫（改动样式必跑）：`web/scripts/check-css-weight.mjs`（玻璃层数上限 10，**当前 10/10 已满**）、`scripts/check-chroma.mjs`（强调色 OKLCH chroma ≤ 0.22，含 `--clash`；2026-12 因用户点名的 #E6397C 0.213 上调）、`scripts/check-no-purple.mjs`（禁 270°–325° 色相；灰阶要 oklch chroma ≥0.02 / HSL 饱和度 ≥10% 才判，藤紫家族块是唯一豁免）、`scripts/check-contrast.mjs`（WCAG **218 项**，主题清单从 CSS 现算；除主/次文字、按钮、链接外，新增 `link vs sidebar`（侧栏当前项吃 `--link`）与 `clash-fill-fg vs fill`（青柠这类只做填充的强调色））
+- **主色只做填充（硬分工，有锁）**：`--primary` 是填充色（按钮、选中底、指示点），`--link` 是可读强调色（正文/图标/边框/焦点）。代码层禁止 `text-primary` / `border-primary` / `ring-primary` / `outline-primary`，由 `scripts/check-accent-text.mjs` 拦截（2026-12 把 35 处 `text-primary` 迁到 `text-link` 之后加的锁，已用反例验证会红）。
 - **强调色的两处可读性出口**：① 侧栏当前项的**文字**用 `--link`（守卫钉死 ≥4.5:1，含侧栏合成底色），不用 `--primary`——Everforest 浅态的 `--primary` 只有 2.72:1，是按钮色不是文字色；② 空态那句 `.nd-eyebrow-accent` 同样走 `--link`。基础 `.nd-eyebrow` 有 58 处（角色名、分组名），不整体染色。
-- **`--clash-fill` / `--clash-fill-foreground`**：给「只能做填充」的高饱和色（当前只有藤紫家族的青柠 `#91C53A`）单独一组 token。判据是压在它上面的字，而不是它跟纸面的对比：青柠在浅纸上做文字 1.8:1，做填充配墨字 8.3:1。使用点：侧栏当前项 2px 竖线、`.nd-badge-clash` 徽章底色；未定义 `--clash-fill` 的主题自动回落 `--clash`。、`scripts/check-hardcoded-colors.mjs`。后四个扫 `web/src` 下**全部** CSS，新样式表自动纳入
+- **`--clash-fill` / `--clash-fill-foreground`**：给「只能做填充」的高饱和色（当前只有藤紫家族的青柠 `#91C53A`）单独一组 token。判据是压在它上面的字，而不是它跟纸面的对比：青柠在浅纸上做文字 1.8:1，做填充配墨字 8.3:1。使用点：侧栏当前项 2px 竖线、`.nd-badge-clash` 徽章底色；未定义 `--clash-fill` 的主题自动回落 `--clash`。、`scripts/check-hardcoded-colors.mjs`、`scripts/check-accent-text.mjs`（主色只能做填充）。后四个扫 `web/src` 下**全部** CSS，新样式表自动纳入
 - **中性阶梯规则（五套家族共用一条）**：每套主题的纸面/面板/卡片/边框/侧栏只用**一个中性色相**——Flexoki 92°、Everforest 95°/227°、Primrose 50°/40°、Sakura 350°、Kanagawa 95°/257°、甜酷 350°、深海 248°、藤紫 140°、蔚蓝 232°、茶花 35°；表面 chroma ≤0.034（Kanagawa 浅态最黄的上限），结构线（`glass-edge`/`hover`/`field-edge`/`mark-*`/`sidebar*`）跟同一色相且 chroma 不超过表面量级。冷色玻璃线配暖纸面是历史上最刺眼的一处（Everforest 浅态曾用 237°、Kanagawa 浅态用 257°），已全部归一。语义色（绿/红/青/橘）不在此列，它们是撞色与状态色，别拿中性规则去压。
   改任一主题的底色时，`--background` 与表面 L 要拉开 ≥0.02（浅态表面更暗、深态更亮），否则卡片和纸面糊成一片。对比度与 chroma 只由守卫兜底，肉眼协调靠这条规则。
 
@@ -273,7 +274,7 @@ chroma 默认 **0.112**（上限 0.22；甜酷取用户给的 #E6397C，实测 0
 | Kanagawa 墨浪 | 262° 蓝 | 64° / 66° | 橘 |
 | 甜酷 Sweet Cool | 1° 品红 / 350° 墨 | 358° | 深玫瑰（浅态主色是炭黑，粉退到撞位） |
 | 深海 Deep Sea | 249° 蓝 | 51° | 琥珀 |
-| 藤紫 Wisteria | **296° 紫（唯一豁免）** | 98° | 灰绿；另有青柠 `#91C53A` 只做填充 |
+| 藤紫 Wisteria | **296° 紫（唯一豁免）** | 98° | 灰绿；浅态主按钮直接是青柠 `#91C53A` 填充 + 墨字 |
 | 蔚蓝 Azure | 250° 蓝 | 212° | 清水蓝（同族双蓝） |
 | 茶花 Camellia | 21° 红 | 183° | 青 |
 

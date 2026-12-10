@@ -105,7 +105,7 @@ export function CanvasCardsDrawer({
                     onClick={() => onArtifactAction({ artifactId: card.artifact!.id, actionId: action.id, token: action.token })}
                     className={`h-7 rounded-md border px-2 text-caption transition-colors duration-fast ${
                       action.style === 'primary'
-                        ? 'border-primary/50 bg-primary/10 text-primary hover:bg-primary/15'
+                        ? 'border-link/50 bg-primary/10 text-link hover:bg-primary/15'
                         : action.style === 'danger'
                           ? 'border-destructive/40 text-destructive hover:bg-destructive/10'
                           : 'border-border/60 text-muted-foreground hover:bg-muted/50 hover:text-foreground'

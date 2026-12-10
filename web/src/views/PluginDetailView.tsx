@@ -224,7 +224,7 @@ function InfoItem({ label, value, link }: { label: string; value?: string; link?
     <div className="flex flex-col gap-0.5">
       <span className="font-mono text-micro text-muted-foreground">{label}</span>
       {link ? (
-        <a href={link} target="_blank" rel="noreferrer" className="break-all text-ui text-primary hover:underline">
+        <a href={link} target="_blank" rel="noreferrer" className="break-all text-ui text-link hover:underline">
           {link}
         </a>
       ) : (

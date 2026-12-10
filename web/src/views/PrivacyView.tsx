@@ -321,7 +321,7 @@ export default function PrivacyView() {
           </div>
         </Disclosure>
         {actionMessage && (
-          <div className={'mt-3 border-l-2 py-1 pl-3 font-mono text-micro ' + (actionMessageType === 'ok' ? 'border-primary text-foreground' : 'border-destructive text-destructive')}>
+          <div className={'mt-3 border-l-2 py-1 pl-3 font-mono text-micro ' + (actionMessageType === 'ok' ? 'border-link text-foreground' : 'border-destructive text-destructive')}>
             {actionMessage}
           </div>
         )}

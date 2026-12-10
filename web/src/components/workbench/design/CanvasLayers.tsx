@@ -112,7 +112,7 @@ export function CanvasLayers({
                 title={element.locked ? '解锁图层' : '锁定图层'}
                 onClick={() => onToggleLocked(element.id)}
                 className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded hover:bg-background/70 ${
-                  element.locked ? 'text-primary' : 'text-muted-foreground hover:text-foreground'
+                  element.locked ? 'text-link' : 'text-muted-foreground hover:text-foreground'
                 }`}
               >
                 {element.locked ? <Lock size={12} /> : <Unlock size={12} />}

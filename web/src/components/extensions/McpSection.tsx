@@ -311,7 +311,7 @@ export function McpSection() {
                       {!s.enabled && <span>已停用</span>}
                     </div>
                     {testResultMap[s.server_id] && (
-                      <div className={cn('font-mono text-micro', testResultMap[s.server_id].success ? 'text-primary' : 'text-destructive')}>
+                      <div className={cn('font-mono text-micro', testResultMap[s.server_id].success ? 'text-link' : 'text-destructive')}>
                         {testResultMap[s.server_id].success ? '✓ 连接正常' : `✗ ${testResultMap[s.server_id].error}`}
                       </div>
                     )}
@@ -340,7 +340,7 @@ export function McpSection() {
                     <div key={s.id} className="border-b border-[var(--nd-rule)] py-2">
                       <div className="flex items-baseline gap-2">
                         <span className="text-ui font-medium text-foreground">{s.name}</span>
-                        <span className={cn('font-mono text-micro', s.status === 'connected' ? 'text-primary' : 'text-destructive')}>{s.status}</span>
+                        <span className={cn('font-mono text-micro', s.status === 'connected' ? 'text-link' : 'text-destructive')}>{s.status}</span>
                         <span className="font-mono text-micro text-muted-foreground">自动</span>
                       </div>
                       {s.tools && s.tools.length > 0 && (
