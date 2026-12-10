@@ -632,6 +632,9 @@ export function useChat(sessionId: string) {
   // reconnectExhausted：20 次退避重连全部失败（连接已放弃）；
   // reconnect()：手动重连（重置退避计数并重新连接）。
   const reconnectExhausted = !!chView && !chView.connected && chView.reconnectAttempts >= MAX_RECONNECT_ATTEMPTS
+  // 断开起始时间由连接层记录（只记第一次），界面据此显示「已等 N 秒」。
+  const disconnectedAt = chView?._disconnectedAt ?? null
+  const reconnectAttempts = chView?.reconnectAttempts ?? 0
 
   function reconnect() {
   touch()
@@ -674,7 +677,7 @@ export function useChat(sessionId: string) {
     contextUsage, taskTrackerData,
     // QUEUE-001：排队中的 steering / followUp 消息（运行中连发时可见）
     queuedMessages: activeChannel.value?.queue ?? { steering: [], followUp: [] },
-    reconnectExhausted, reconnect,
+    reconnectExhausted, reconnect, reconnectAttempts, disconnectedAt,
     send, cancel, answerTaskBrief, executeTaskBrief, cancelTaskBrief, sendCollaborationMessage, sendTaskReview, sendUserResponse, sendExtensionUiResponse, sendArtifactAction, sendPlanResponse, sendPlanMode, sendCheckpointAction, removeTurns,
     reloadTurnsFromBackend,
     dismissError,

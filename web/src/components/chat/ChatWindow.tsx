@@ -21,7 +21,6 @@ export interface ChatWindowProps {
   turns: ChatTurn[]
   currentTurn: ChatTurn | null
   isStreaming: boolean
-  connected: boolean
   error: string | null
   errorCategory: 'user_error' | 'tool_error' | 'system_error' | 'rate_limit' | 'cancelled' | null
   errorTraceId: string | null
@@ -336,7 +335,7 @@ function scrollToBottom(el: HTMLDivElement) {
 }
 
 /** 对话窗口：轮次渲染 + 错误横幅 + 自动滚动/跳到最新。 */
-export function ChatWindow(props: ChatWindowProps) {  const { turns, currentTurn, isStreaming, connected, error, errorCategory, errorTraceId, onAction, onRetry, onDismissError, onCite, onPin, onSendToChat } = props
+export function ChatWindow(props: ChatWindowProps) {  const { turns, currentTurn, isStreaming, error, errorCategory, errorTraceId, onAction, onRetry, onDismissError, onCite, onPin, onSendToChat } = props
   const scrollRef = useRef<HTMLDivElement>(null)
   const [pinned, setPinned] = useState(true)
   const [tick, setTick] = useState(0)
@@ -403,11 +402,7 @@ export function ChatWindow(props: ChatWindowProps) {  const { turns, currentTurn
           </div>
         </div>
       )}
-      {!connected && !error && (
-        <div className="mx-4 mb-3 border-l-2 border-[var(--nd-rule-strong)] px-3 py-2 font-mono text-micro text-muted-foreground" role="status">
-          连接已断开，正在重连…
-        </div>
-      )}
+
     </div>
   )
 }

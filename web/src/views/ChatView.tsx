@@ -15,6 +15,7 @@ import { Switch } from '@/components/ui/switch'
 import { ChatWindow } from '@/components/chat/ChatWindow'
 import { SessionTabs } from '@/components/chat/SessionTabs'
 import { ChatInput } from '@/components/chat/ChatInput'
+import { ConnectionNoticeBar } from '@/components/chat/ConnectionNoticeBar'
 import { WelcomeScreen } from '@/components/chat/WelcomeScreen'
 import { WorkbenchHost } from '@/components/workbench/WorkbenchHost'
 import type { ModelInfo } from '@/types/chat'
@@ -52,11 +53,19 @@ export default function ChatView() {
     failedTurnIndex, taskTrackerData, send, cancel, answerTaskBrief, executeTaskBrief, cancelTaskBrief,
     sendCollaborationMessage, sendTaskReview, sendUserResponse, sendExtensionUiResponse, sendArtifactAction, sendPlanResponse,
     removeTurns, dismissError, privateMode, setPrivateMode, autoApprove, setAutoApprove,
-    reconnectExhausted, reconnect, goalState, contextUsage,
+    reconnectExhausted, reconnect, reconnectAttempts, disconnectedAt, goalState, contextUsage,
     sendPlanMode, sendCheckpointAction, sendGoalAction, reloadTurnsFromBackend, queuedMessages,
   } = chat
 
   const [providerLoadFailed, setProviderLoadFailed] = useState(false)
+  // 断线计时：断开时每秒走一格（连上不动）。只用于「已等 N 秒」，不参与业务判定。
+  const [nowTick, setNowTick] = useState(() => Date.now())
+  useEffect(() => {
+    if (connected) return
+    setNowTick(Date.now())
+    const timer = setInterval(() => setNowTick(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [connected])
   const [providerRetrying, setProviderRetrying] = useState(false)
   const [moreMenuOpen, setMoreMenuOpen] = useState(false)
   /** 会话重命名草稿：打开菜单时用当前名字回填（没有名字就是空，不是 id）。 */
@@ -440,7 +449,6 @@ export default function ChatView() {
               turns={turns}
               currentTurn={currentTurn}
               isStreaming={isStreaming}
-              connected={connected}
               error={error}
               errorCategory={errorCategory}
               errorTraceId={errorTraceId}
@@ -498,6 +506,17 @@ export default function ChatView() {
               )}
             </section>
           )}
+
+          {/* 断线提示必须与 hasMessages 无关：欢迎屏原来什么都不显示，
+              用户只看到输入框变灰，还以为是自己点错了。 */}
+          <ConnectionNoticeBar
+            connected={connected}
+            attempts={reconnectAttempts}
+            disconnectedAt={disconnectedAt}
+            now={nowTick}
+            exhausted={reconnectExhausted}
+            onRetry={reconnect}
+          />
 
           {isSubagent
             ? <div className="flex items-center justify-center gap-1.5 border-t border-[var(--nd-rule)] py-3 font-mono text-micro text-muted-foreground"><Lock className="size-3" />子 Agent 会话 — 只读</div>

@@ -22,6 +22,7 @@ import type { AskUserEvent, ServerEvent } from '@/types'
 import { getToken, ensureTokenLoaded, resetToken } from '@/api'
 import { waitForBackend, getWsBase } from '@/utils/env'
 import { getReconnectDelay, isValidSessionId } from '@/hooks/chatTurns'
+import { reconnectHealthBudget } from '@/lib/connectionNotice'
 import { handleCanvasAgentCommand } from '@/components/workbench/design/designCanvasAgentBridge'
 import { createLogger } from '@/utils/logger'
 import {
@@ -71,7 +72,10 @@ export async function connectSession(sid: string, onEvent: EventSink) {
   // 新 sidecar 需要时间启动）。waitForBackend 在后端已就绪时立即返回，仅在后端
   // 未启动时重试等待，避免前端在后端启动期间反复失败。
   // 修复 R-003：检查 waitForBackend 返回值，后端未就绪时放弃本次连接并调度重连。
-  const backendReady = await waitForBackend()
+  // 重连不走 90 秒的长等：外层已有指数退避，内层再长等会让
+  // reconnectAttempts 90 秒不前进（用户看不到进度，也到不了"放弃"）。
+  const healthBudget = reconnectHealthBudget(ch.reconnectAttempts)
+  const backendReady = await waitForBackend(healthBudget.maxAttempts, healthBudget.intervalMs)
   if (!isChannelStillValid(sid)) return
   if (!backendReady) {
     log.warn(`后端未就绪 (sid=${sid}), 延迟重连`)
@@ -130,6 +134,7 @@ export async function connectSession(sid: string, onEvent: EventSink) {
     ws.onopen = () => {
       touch()
       chFinal.connected = true
+      chFinal._disconnectedAt = null
       chFinal.reconnectAttempts = 0  // 连接成功，重置退避计数
       chFinal.error = null  // 清除连接错误状态
       chFinal.errorCategory = null
@@ -205,6 +210,8 @@ export async function connectSession(sid: string, onEvent: EventSink) {
     touch()
     if (chFinal._turnWatchdog) { clearTimeout(chFinal._turnWatchdog); chFinal._turnWatchdog = null }
     chFinal.connected = false
+    // 只记第一次断开的时间：后续重试失败不应把「已等 N 秒」重置回 0。
+    if (!chFinal._disconnectedAt) chFinal._disconnectedAt = Date.now()
     // 清理心跳 ping 定时器（修复 R-005）
     if (chFinal._pingTimer) {
       clearInterval(chFinal._pingTimer)

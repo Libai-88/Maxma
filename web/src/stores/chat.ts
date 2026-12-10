@@ -117,6 +117,8 @@ export interface SessionChannel {
   lastCompletedAt: number | null
   reconnectTimer: ReturnType<typeof setTimeout> | null
   reconnectAttempts: number
+  /** 断开起始时间戳（ms）；用于「已等 N 秒」，连接时清空。 */
+  _disconnectedAt: number | null
   initialized: boolean
   _awaitingToolName: string | null
   privateMode: boolean
@@ -178,7 +180,7 @@ function createChannel(): SessionChannel {
     queue: { steering: [], followUp: [] },
     isChatViewActive: false, streamPhase: 'idle', unreadEvents: 0,
     streamStartedAt: null, lastActivityAt: null, lastCompletedAt: null,
-    reconnectTimer: null, reconnectAttempts: 0, initialized: false,
+    reconnectTimer: null, reconnectAttempts: 0, _disconnectedAt: null, initialized: false,
     _awaitingToolName: null,
     privateMode: false, autoApprove: false, permissionMode: null, _pingTimer: null, _lastPongAt: 0,
     _lastDoneTurnId: null,
