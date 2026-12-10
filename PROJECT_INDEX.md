@@ -232,6 +232,8 @@ web/src/main.tsx
 - 材质与主题正交：主题（`lib/theme.ts`）只管颜色，材质（`lib/material.ts`，paper/liquid）管表面怎么画。任何配色可配任意材质。默认 paper **不写 `data-material`**，液态样式一条不命中。
 - 动效：只用 Solid Glass 时长/缓动；`prefers-reduced-motion` 全局降级。Inspira 装饰件与页面转场已下线
 - CSS 守卫（改动样式必跑）：`web/scripts/check-css-weight.mjs`（玻璃层数上限 10，**当前 10/10 已满**）、`scripts/check-chroma.mjs`（强调色 OKLCH chroma ≤ 0.12，含 `--clash`）、`scripts/check-no-purple.mjs`（禁 270°–325° 色相）、`scripts/check-contrast.mjs`（WCAG **104 项**，含 `clash vs background` 与 `clash-fg vs clash`）、`scripts/check-hardcoded-colors.mjs`。后四个扫 `web/src` 下**全部** CSS，新样式表自动纳入
+- **中性阶梯规则（五套家族共用一条）**：每套主题的纸面/面板/卡片/边框/侧栏只用**一个中性色相**——Flexoki 92°、Everforest 95°/227°、Primrose 50°/40°、Sakura 350°、Kanagawa 95°/257°；表面 chroma ≤0.034（Kanagawa 浅态最黄的上限），结构线（`glass-edge`/`hover`/`field-edge`/`mark-*`/`sidebar*`）跟同一色相且 chroma 不超过表面量级。冷色玻璃线配暖纸面是历史上最刺眼的一处（Everforest 浅态曾用 237°、Kanagawa 浅态用 257°），已全部归一。语义色（绿/红/青/橘）不在此列，它们是撞色与状态色，别拿中性规则去压。
+  改任一主题的底色时，`--background` 与表面 L 要拉开 ≥0.02（浅态表面更暗、深态更亮），否则卡片和纸面糊成一片。对比度与 chroma 只由守卫兜底，肉眼协调靠这条规则。
 
 ### 液态玻璃材质的三条硬约束（改 `liquid-glass.css` 前必读）
 

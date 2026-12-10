@@ -40,7 +40,7 @@ export const THEME_FAMILIES: readonly ThemeFamilyMeta[] = [
     id: 'primrose',
     name: '蜜桃',
     en: 'Primrose Peach',
-    desc: '蜜桃、报春粉与薄荷；深色是安静的苔藓夜。',
+    desc: '蜜桃、报春粉与暖白；深色是安静的暖夜。',
   },
   {
     id: 'sakura',
