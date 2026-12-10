@@ -40,7 +40,7 @@ export const BUILTIN_TOOLS: Array<Record<string, unknown>> = [
   { name: "remember_memory", label: "Remember Memory", description: "记住一条长期记忆（用户明确要求时）", category: "memory", builtin: true, source: "custom" },
   { name: "search_memories", label: "Search Memories", description: "检索长期记忆（人格/项目/会话三层）", category: "memory", builtin: true, source: "custom" },
   { name: "merge_memories", label: "Merge Memories", description: "合并重复/冲突记忆并记录裁决理由", category: "memory", builtin: true, source: "custom" },
-  { name: "get_sticker", label: "Get Sticker", description: "获取内置贴纸", category: "fun", builtin: true, source: "custom" },
+  { name: "meme_manage", label: "Meme Manage", description: "收录或修改表情图库", category: "fun", builtin: true, source: "custom" },
   { name: "list_rules", label: "List Rules", description: "查询质量规则", category: "system", builtin: true, source: "custom" },
   { name: "web_search", label: "Web Search", description: "DuckDuckGo 网页搜索，返回来源 URL 与摘要", category: "web", builtin: true, source: "custom" },
   { name: "web_fetch", label: "Web Fetch", description: "抓取公开网页正文，拒绝私网与元数据地址", category: "web", builtin: true, source: "custom" },

@@ -212,6 +212,52 @@ async function main() {
   );
   if (closed.tabs.length !== 1) throw new Error(`关闭页签后数量不对：${JSON.stringify(closed.tabs)}`);
 
+  // batch：一次工具调用跑完多步。
+  // 为什么关心这个：逐步调用时 n 步 = n 个模型回合（每回合重发上下文 + 工具 schema），
+  // 这是内置浏览器相对"skill 开外部浏览器"唯一的结构性劣势。这里量的是传输与
+  // 前端执行的机械开销；模型推理那头省下的 n-1 个回合这里量不到。
+  const flow = [
+    { action: "fill", ref: name.ref, text: "Maxma" },
+    { action: "select", ref: choice.ref, value: "b" },
+    { action: "check", ref: agree.ref },
+    { action: "click", ref: greet.ref },
+    { action: "wait", selector: "#out", timeoutMs: 2000 },
+  ];
+
+  const batchStarted = performance.now();
+  const batchResult = jsonOf(
+    await call(browserActTool(), "e2e-batch", { action: "batch", batch: flow }),
+    "batch",
+  );
+  const batchMs = Math.round(performance.now() - batchStarted);
+  if (batchResult.ran !== flow.length || batchResult.failed !== 0) {
+    throw new Error(`batch 没有跑完全部步骤：${JSON.stringify(batchResult)}`);
+  }
+  const batchPage = await snapshot("e2e-snap-batch");
+  if (!batchPage.text.includes(expected)) throw new Error(`batch 之后正文不是「${expected}」：${batchPage.text}`);
+
+  // 同样的 5 步，逐次调用（= 逐步调用时的真实开销）。
+  const seqStarted = performance.now();
+  let seqChars = 0;
+  for (const [index, step] of flow.entries()) {
+    const one = await call(browserActTool(), `e2e-seq-${index}`, step);
+    seqChars += textOf(one).length;
+  }
+  const seqMs = Math.round(performance.now() - seqStarted);
+  const batchChars = textOf(await call(browserActTool(), "e2e-batch-echo", { action: "batch", batch: flow.slice(0, 1) })).length;
+
+  // 失败传播：第 2 步引用失效 ref，必须停在原地并报出是哪一步。
+  const broken = jsonOf(
+    await call(browserActTool(), "e2e-batch-broken", {
+      action: "batch",
+      batch: [{ action: "wait", ms: 10 }, { action: "click", ref: "e999" }, { action: "wait", ms: 10 }],
+    }),
+    "batch broken",
+  );
+  if (broken.failed !== 1 || broken.ran !== 2) {
+    throw new Error(`batch 失败没有在出错步骤停下：${JSON.stringify(broken)}`);
+  }
+
   return {
     ok: true,
     url: navigate.url,
@@ -240,6 +286,14 @@ async function main() {
     downloadPath: download.path,
     downloadBytes: download.receivedBytes,
     tabCountAfterClose: closed.tabs.length,
+    batch: {
+      steps: flow.length,
+      batchMs,
+      sequentialMs: seqMs,
+      batchResultChars: batchChars,
+      sequentialResultChars: seqChars,
+      stoppedAtFailureStep: broken.ran,
+    },
   };
 }
 

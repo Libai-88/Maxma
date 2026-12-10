@@ -1,8 +1,8 @@
 /**
  * tools/stickers.ts — dsh-meme 工具面的 Maxma 适配。
  *
- * 移植 send_meme / learn_meme / meme_list / meme_update 的语义；
- * get_sticker 保留为旧分类别名，不再进提示词主路径。
+ * 工具面：send_meme（发）、meme_list（看）、meme_manage（learn/update 维护）。
+ * 旧 get_sticker 别名已下线：send_meme 覆盖同一能力，多一个工具只多一份 schema。
  */
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
@@ -139,43 +139,6 @@ function sendToolResult(
     ...detailFor(pack, row),
     ...(textMode ? {} : { marker: `[表情: ${captionOf(row)}]` }),
   };
-}
-
-/** 按分类随机取一个贴纸（旧 get_sticker 用，返回相对 config/stickers 的路径）。 */
-export async function pickSticker(category: string): Promise<string | null> {
-  const catDir = path.join(stickersDir(), category);
-  let files: string[];
-  try {
-    files = fs.readdirSync(catDir);
-  } catch {
-    return null;
-  }
-  const images = files.filter((f) => /\.(webp|png|jpg|jpeg|gif)$/i.test(f));
-  if (images.length === 0) return null;
-  return `${category}/${images[Math.floor(Math.random() * images.length)]}`;
-}
-
-/** 列出所有贴纸分类及其贴纸数。 */
-export async function listStickerCategories(): Promise<Array<{ category: string; count: number }>> {
-  const dir = stickersDir();
-  let entries: fs.Dirent[];
-  try {
-    entries = fs.readdirSync(dir, { withFileTypes: true });
-  } catch {
-    return [];
-  }
-  const result: Array<{ category: string; count: number }> = [];
-  for (const e of entries) {
-    if (!e.isDirectory()) continue;
-    try {
-      const files = fs.readdirSync(path.join(dir, e.name));
-      const count = files.filter((f) => /\.(webp|png|jpg|jpeg|gif)$/i.test(f)).length;
-      if (count > 0) result.push({ category: e.name, count });
-    } catch {
-      /* 忽略不可读分类 */
-    }
-  }
-  return result.sort((a, b) => a.category.localeCompare(b.category));
 }
 
 const sendMemeSchema = {
@@ -509,7 +472,7 @@ export function learnMemeTool(): MaxmaToolDescriptor {
       } finally {
         writer.close();
       }
-      const hint = !rawTag ? "（没给 tag，按 daily 收录；可用 meme_update 改分类）" : "";
+      const hint = !rawTag ? "（没给 tag，按 daily 收录；可用 meme_manage(action=update) 改分类）" : "";
       return {
         content: [{ type: "text", text: `已收录到「我的收藏」：${caption}（${tag}）${hint}` }],
         details: { ok: true, pack: USER_PACK_ID, path: rel, tag, caption, keywords },
@@ -517,36 +480,37 @@ export function learnMemeTool(): MaxmaToolDescriptor {
     },
   };
 }
-
-/** 旧工具：保留 get_sticker 名字与 category 语义，内部仍走旧内置目录。 */
-export function getStickerTool(): MaxmaToolDescriptor {
+/** 图库维护：收录（learn）与改分类/描述（update）合成一个工具，少一套 schema。 */
+export function memeManageTool(): MaxmaToolDescriptor {
   return {
-    name: "get_sticker",
-    label: "取贴纸（兼容）",
+    name: "meme_manage",
+    label: "表情图库维护",
     description:
-      "兼容旧会话：不传 category 时返回可用分类；传入分类名时随机返回该分类下的一张贴纸路径。新提示词请优先使用 send_meme。",
+      "维护「我的收藏」图库。action=learn 收录新图（attachmentId/imageUrl/sourcePath 三选一）；action=update 改已有图的分类/描述/关键词（只改 index.db，不动图片）。",
     parameters: {
       type: "object",
       properties: {
-        category: { type: "string", description: "贴纸分类名（如 开心/委屈/害羞）" },
+        action: { type: "string", enum: ["learn", "update"], description: "learn 收录 / update 修改" },
+        attachmentId: { type: "string", description: "learn：当前会话附件 id/文件名片段" },
+        imageUrl: { type: "string", description: "learn：http(s) 图片直链（≤8MB）" },
+        sourcePath: { type: "string", description: "learn：本地图片绝对路径（仅受信任调用）" },
+        path: { type: "string", description: "update：图片绝对路径（来自 meme_list/send_meme 候选）" },
+        tag: { type: "string", description: "分类 tag（小写英文/数字/-/_）" },
+        caption: { type: "string", description: "描述（≤200 字）" },
+        keywords: { type: "string", description: "关键词（空格分隔，≤200 字）" },
       },
+      required: ["action"],
       additionalProperties: false,
     } as unknown as MaxmaToolDescriptor["parameters"],
-    approval: "read",
-    async execute(_id, params) {
-      const category = (typeof params.category === "string" ? params.category : "").trim();
-      if (!category) {
-        const cats = await listStickerCategories();
-        return {
-          content: [{ type: "text", text: cats.length ? cats.map((c) => `- ${c.category}（${c.count} 张）`).join("\n") : "当前没有可用的贴纸。" }],
-          details: { categories: cats },
-        };
-      }
-      const stickerPath = await pickSticker(category);
-      if (!stickerPath) {
-        return { content: [{ type: "text", text: `分类「${category}」下没有贴纸。` }], details: { found: false } };
-      }
-      return { content: [{ type: "text", text: `贴纸：${stickerPath}` }], details: { found: true, path: stickerPath } };
+    approval: "write",
+    async execute(id, params) {
+      const action = typeof params.action === "string" ? params.action : "";
+      if (action === "learn") return learnMemeTool().execute(id, params);
+      if (action === "update") return memeUpdateTool().execute(id, params);
+      return {
+        content: [{ type: "text", text: `未知 action：${action || "(空)"}；只支持 learn / update` }],
+        details: { ok: false },
+      };
     },
   };
 }

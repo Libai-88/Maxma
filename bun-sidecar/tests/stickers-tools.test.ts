@@ -67,7 +67,7 @@ async function loadTools() {
     list: mod.memeListTool(),
     update: mod.memeUpdateTool(),
     learn: mod.learnMemeTool(),
-    legacy: mod.getStickerTool(),
+    manage: mod.memeManageTool(),
   };
 }
 
@@ -130,12 +130,17 @@ describe("dsh-meme 工具面", () => {
     expect(String(result.content[0].text)).toContain("不是可识别");
   });
 
-  test("get_sticker 保留分类别名", async () => {
-    const { legacy } = await loadTools();
-    const cats = await legacy.execute("t1", {});
-    expect((cats.details.categories as Array<unknown>).length).toBeGreaterThanOrEqual(1);
-    const one = await legacy.execute("t2", { category: "开心" });
-    expect(one.details.found).toBe(true);
-    expect(String(one.details.path)).toStartWith("开心/");
+  test("meme_manage 分发 learn/update，未知 action 拒绝", async () => {
+    const { manage, list } = await loadTools();
+    const src = path.join(root, "incoming", "m2.png");
+    writePng(src);
+    const learned = await manage.execute("t1", { action: "learn", sourcePath: src, caption: "合并后", tag: "shy" });
+    expect(learned.details.ok).toBe(true);
+    const found = await list.execute("t2", { q: "合并后", packId: "dsh-meme-user" });
+    expect(found.details.total).toBe(1);
+    expect((found.details.memes as Array<{ tag: string }>)[0]!.tag).toBe("shy");
+    const bad = await manage.execute("t3", { action: "nope" });
+    expect(bad.details.ok).toBe(false);
+    expect(String(bad.content[0].text)).toContain("只支持 learn / update");
   });
 });

@@ -7,6 +7,7 @@
  */
 
 import * as fs from "node:fs/promises";
+import * as fsSync from "node:fs";
 import * as path from "node:path";
 import { randomUUID } from "node:crypto";
 
@@ -32,6 +33,35 @@ async function readConfig(): Promise<BrowserAgentConfig | null> {
     return { port: value.port, secret: value.secret, pid: value.pid };
   } catch {
     return null;
+  }
+}
+
+/**
+ * 桌面端是否在跑。
+ *
+ * 内置浏览器由 Electron 主进程提供：它把 loopback 端口 + 随机 secret 写进
+ * `browser-agent.json`。没有这个文件（Web 端、纯后端环境）就**不要注册这三个
+ * 工具**——它们的描述加起来约 5KB，注册了却只会返回 `desktop_required`，
+ * 等于每回合白烧一段上下文。
+ *
+ * pid 也一并核一下：桌面端崩溃/被关掉时文件会残留，光看文件存在会误判。
+ */
+export function isBrowserAgentAvailable(): boolean {
+  try {
+    const raw = fsSync.readFileSync(configPath(), "utf8");
+    const value = JSON.parse(raw) as { port?: unknown; secret?: unknown; pid?: unknown };
+    if (typeof value.port !== "number" || !Number.isInteger(value.port) || value.port <= 0 || value.port > 65535) return false;
+    if (typeof value.secret !== "string" || value.secret.length < 16) return false;
+    if (typeof value.pid === "number" && Number.isInteger(value.pid) && value.pid > 0) {
+      try {
+        process.kill(value.pid, 0);
+      } catch {
+        return false;
+      }
+    }
+    return true;
+  } catch {
+    return false;
   }
 }
 
@@ -141,13 +171,13 @@ export function browserActTool(): MaxmaToolDescriptor {
     name: "browser_act",
     label: "浏览器原生操作",
     description:
-      "对 Maxma 内置浏览器执行原生输入：click 用真实鼠标点击（可点 ref/selector，也可用截图坐标 x/y 视觉定位）；drag 用真实鼠标从 ref/坐标拖到另一个 ref/坐标；fill/type 先聚焦再输入（fill 会清空原值）；press 发真实按键（Enter、Tab、Control+A 等）；hover 悬停；select 选择下拉值；check/uncheck 切换勾选；upload 给 input[type=file] 设置本机绝对路径文件；scrollIntoView 把元素滚到视口中央；wait 等元素、正文文本或时长；evaluate 在页面执行只读或调试脚本；closeTab 关闭指定页签。目标用 browser_read snapshot 返回的 ref（推荐）或 CSS selector，也可用 tabId 定向后台页签。会改变页面或提交数据，审批模式可能要求确认。",
+      "原生输入：click（真实鼠标，可用 ref/selector/坐标）、fill/type、press、hover、select、check/uncheck、drag、upload、scrollIntoView、wait、evaluate（任意页面 JS）、closeTab。多步流程一律用 action=\"batch\"：把 {action,ref,...} 列表放进 batch，一次调用跑完 ≤25 步，比逐步调用省掉几十个回合与上下文；batch 只回每步摘要，要看页面就再加一步 evaluate。",
     parameters: {
       type: "object",
       properties: {
         action: {
           type: "string",
-          enum: ["click", "fill", "type", "press", "hover", "select", "check", "uncheck", "drag", "upload", "scrollIntoView", "wait", "evaluate", "closeTab"],
+          enum: ["click", "fill", "type", "press", "hover", "select", "check", "uncheck", "drag", "upload", "scrollIntoView", "wait", "evaluate", "closeTab", "batch"],
           description: "原生操作类型",
         },
         tabId: { type: "string", description: "目标页签 id；不传则用当前页签。" },
@@ -172,6 +202,35 @@ export function browserActTool(): MaxmaToolDescriptor {
           items: { type: "string" },
           description: "upload 的本机绝对路径，最多 10 个；必须是已存在的普通文件",
         },
+        batch: {
+          type: "array",
+          maxItems: 25,
+          description:
+            "batch 模式的动作列表：每项 {action, ref?, selector?, text?, key?, value?, ...}，字段同本工具。一次调用最多 25 步，按顺序执行。",
+          items: {
+            type: "object",
+            properties: {
+              action: { type: "string" },
+              ref: { type: "string" },
+              selector: { type: "string" },
+              text: { type: "string" },
+              key: { type: "string" },
+              value: { type: "string" },
+              expression: { type: "string" },
+              timeoutMs: { type: "number" },
+              ms: { type: "number" },
+              clickCount: { type: "number" },
+              x: { type: "number" },
+              y: { type: "number" },
+              toRef: { type: "string" },
+              toSelector: { type: "string" },
+              toX: { type: "number" },
+              toY: { type: "number" },
+              files: { type: "array", items: { type: "string" } },
+            },
+          },
+        },
+        stopOnError: { type: "boolean", description: "batch 遇到失败是否停下，默认 true" },
       },
       required: ["action"],
     },
@@ -184,6 +243,8 @@ export function browserActTool(): MaxmaToolDescriptor {
       return callBrowser("act", {
         tab_id: params.tabId,
         action,
+        batch: params.batch,
+        stopOnError: params.stopOnError,
         ref: params.ref,
         selector: params.selector,
         text: params.text,

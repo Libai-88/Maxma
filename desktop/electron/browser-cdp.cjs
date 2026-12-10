@@ -212,6 +212,15 @@ function parseKeyChord(chord) {
   };
 }
 
+/** 单次 batch 最多几步：够跑完一次表单/翻页流程，又不至于一次调用卡太久。 */
+const MAX_BATCH_STEPS = 25;
+
+/** 单步结果压到 800 字符：batch 的返回值只需说明"这一步做了什么"，不需正文。 */
+function truncated(value) {
+  if (typeof value !== "string") return value;
+  return value.length > 800 ? `${value.slice(0, 800)}…` : value;
+}
+
 function truncateJson(value, limit = 20_000) {
   let serialized;
   try {
@@ -717,7 +726,50 @@ function createCdpBrowser(getView) {
     if (action === "scrollIntoView") return scrollTarget(args);
     if (action === "wait") return waitFor(args);
     if (action === "evaluate") return evaluate(args);
+    if (action === "batch") return runBatch(args);
     throw new Error(`未知浏览器操作：${action}`);
+  }
+
+  /**
+   * 一次调用跑多步。
+   *
+   * 为什么需要它：每次工具调用只做一个动作时，n 步流程要 n 个模型回合
+   * （每回合都要重发全部上下文 + 工具 schema）。批量把 n 步压成一个回合，
+   * 这是内置浏览器相对"skill 开外部浏览器"唯一的结构性劣势。
+   *
+   * 只返回每一步的**摘要**（act 的结果本身很小），不返回页面正文——
+   * 需要看页面就在末尾加一步 `evaluate` 或让模型再调 browser_read。
+   */
+  async function runBatch(args = {}) {
+    // 工具层的参数名是 batch（steps 已被 drag 占用，表示拖拽中间步数）。
+    const steps = Array.isArray(args.batch) ? args.batch : [];
+    if (steps.length === 0) throw new Error("batch 需要 batch 数组");
+    if (steps.length > MAX_BATCH_STEPS) throw new Error(`batch 单次最多 ${MAX_BATCH_STEPS} 步（收到 ${steps.length}）`);
+    const stopOnError = args.stopOnError !== false;
+    const results = [];
+    for (let i = 0; i < steps.length; i++) {
+      const step = steps[i] && typeof steps[i] === "object" ? steps[i] : {};
+      const action = typeof step.action === "string" ? step.action : "";
+      if (!action) {
+        results.push({ step: i + 1, action: "", ok: false, error: "缺少 action" });
+        if (stopOnError) break;
+        continue;
+      }
+      if (action === "batch") {
+        results.push({ step: i + 1, action, ok: false, error: "batch 不支持嵌套" });
+        if (stopOnError) break;
+        continue;
+      }
+      try {
+        const result = await act(step);
+        results.push({ step: i + 1, action, ok: true, result: truncated(truncateJson(result)) });
+      } catch (error) {
+        results.push({ step: i + 1, action, ok: false, error: error instanceof Error ? error.message : String(error) });
+        if (stopOnError) break;
+      }
+    }
+    const failed = results.filter((r) => !r.ok).length;
+    return { acted: "batch", planned: steps.length, ran: results.length, failed, results };
   }
 
   async function consoleLogs({ clear = false } = {}) {

@@ -8,17 +8,16 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { searchMemoriesTool } from "../src/tools/memory";
-import { getStickerTool } from "../src/tools/stickers";
+import { memeListTool } from "../src/tools/stickers";
 import { listRulesTool } from "../src/tools/rules";
 import { registerRememberMemoryTool } from "../src/tools/remember-memory";
 import type { MaxmaToolDescriptor } from "../src/tools/descriptor";
 
 /** cutover 后的 4 工具矩阵（list_automations 随 automation 下线移除）。 */
 function registerCustomTools(): MaxmaToolDescriptor[] {
-  return [registerRememberMemoryTool(), searchMemoriesTool(), getStickerTool(), listRulesTool()];
+  return [registerRememberMemoryTool(), searchMemoriesTool(), memeListTool(), listRulesTool()];
 }
 import { readMemories } from "../src/tools/memory";
-import { listStickerCategories, pickSticker } from "../src/tools/stickers";
 import { readAllRules } from "../src/tools/rules";
 
 let root: string;
@@ -51,7 +50,7 @@ describe("registerCustomTools", () => {
     const names = tools.map((t) => t.name);
     expect(names).toContain("remember_memory");
     expect(names).toContain("search_memories");
-    expect(names).toContain("get_sticker");
+    expect(names).toContain("meme_list");
     expect(names).toContain("list_rules");
     expect(tools.length).toBe(4);
   });
@@ -69,7 +68,7 @@ describe("registerCustomTools", () => {
 
   test("read tools are marked read-only approval", () => {
     const tools = registerCustomTools();
-    for (const name of ["search_memories", "get_sticker", "list_rules"]) {
+    for (const name of ["search_memories", "meme_list", "list_rules"]) {
       const t = tools.find((x) => x.name === name);
       expect(t?.approval).toBe("read");
     }
@@ -137,66 +136,6 @@ describe("search_memories tool", () => {
     fs.writeFileSync(path.join(dir, "memory.yaml"), "{{{ broken", "utf8");
     const memories = await readMemories();
     expect(memories).toEqual([]);
-  });
-});
-
-// ── get_sticker ──────────────────────────────────────────────────────────────
-
-describe("get_sticker tool", () => {
-  function buildTool() {
-    return registerCustomTools().find((t) => t.name === "get_sticker")!;
-  }
-
-  function seedStickers() {
-    fs.mkdirSync(path.join(root, "config", "stickers", "开心"), { recursive: true });
-    fs.mkdirSync(path.join(root, "config", "stickers", "委屈"), { recursive: true });
-    fs.writeFileSync(path.join(root, "config", "stickers", "开心", "a.webp"), "x");
-    fs.writeFileSync(path.join(root, "config", "stickers", "开心", "b.webp"), "x");
-    fs.writeFileSync(path.join(root, "config", "stickers", "委屈", "c.webp"), "x");
-    fs.writeFileSync(path.join(root, "config", "stickers", "委屈", "note.txt"), "ignored");
-  }
-
-  test("without category lists available categories", async () => {
-    seedStickers();
-    const tool = buildTool();
-    const res = await tool.execute("id", {});
-    const text = res.content[0]?.text ?? "";
-    expect(text).toContain("开心");
-    expect(text).toContain("委屈");
-    expect(text).toContain("2 张");
-    expect((res.details as { categories?: Array<{ category: string; count: number }> }).categories?.length).toBe(2);
-  });
-
-  test("with category returns a valid sticker path", async () => {
-    seedStickers();
-    const tool = buildTool();
-    const res = await tool.execute("id", { category: "开心" });
-    const text = res.content[0]?.text ?? "";
-    expect(text).toMatch(/贴纸：开心\/[ab]\.webp/);
-    expect((res.details as { found?: boolean }).found).toBe(true);
-  });
-
-  test("unknown category → not found with guidance", async () => {
-    seedStickers();
-    const tool = buildTool();
-    const res = await tool.execute("id", { category: "不存在" });
-    expect(res.content[0]?.text).toContain("没有贴纸");
-    expect((res.details as { found?: boolean }).found).toBe(false);
-  });
-
-  test("no stickers dir → empty categories", async () => {
-    const tool = buildTool();
-    const res = await tool.execute("id", {});
-    expect(res.content[0]?.text).toContain("没有可用的贴纸");
-  });
-
-  test("listStickerCategories / pickSticker helpers", async () => {
-    seedStickers();
-    const cats = await listStickerCategories();
-    expect(cats.find((c) => c.category === "开心")?.count).toBe(2);
-    const picked = await pickSticker("开心");
-    expect(picked).toMatch(/^开心\/[ab]\.webp$/);
-    expect(await pickSticker("不存在")).toBeNull();
   });
 });
 

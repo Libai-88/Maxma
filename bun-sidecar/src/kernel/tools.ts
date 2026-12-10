@@ -19,10 +19,10 @@ import { Type } from "typebox";
 
 import type { MaxmaToolDescriptor } from "../tools/descriptor";
 import { listRulesTool } from "../tools/rules";
-import { getStickerTool, learnMemeTool, memeListTool, memeUpdateTool, sendMemeTool } from "../tools/stickers";
+import { memeListTool, memeManageTool, sendMemeTool } from "../tools/stickers";
 import { searchMemoriesTool } from "../tools/memory";
 import { mergeMemoriesTool } from "../tools/merge-memory";
-import { browserActTool, browserNavigateTool, browserReadTool } from "../tools/browser";
+import { browserActTool, browserNavigateTool, browserReadTool, isBrowserAgentAvailable } from "../tools/browser";
 import { registerRememberMemoryTool } from "../tools/remember-memory";
 import { editOfficeFileTool, readOfficeFileTool, writeOfficeFileTool } from "../tools/office";
 import { canvasApplyTool, canvasExportTool, canvasReadTool, type CanvasToolContext } from "../tools/canvas";
@@ -76,16 +76,16 @@ export function buildPiCustomTools(
     registerRememberMemoryTool(),
     searchMemoriesTool(),
     mergeMemoriesTool(),
-    browserNavigateTool(),
-    browserReadTool(),
-    browserActTool(),
+    // 桌面端不在跑就不注册：这三个工具的描述约 5KB，注册了也只会返回
+    // desktop_required，等于每回合白烧一段上下文。Web 端因此完全看不到它们。
+    ...(isBrowserAgentAvailable()
+      ? [browserNavigateTool(), browserReadTool(), browserActTool()]
+      : []),
     webSearchTool(),
     webFetchTool(),
     sendMemeTool(),
-    learnMemeTool(),
     memeListTool(),
-    memeUpdateTool(),
-    getStickerTool(),
+    memeManageTool(),
     listRulesTool(),
     codeSearchTool(),
     codeDefinitionTool(),

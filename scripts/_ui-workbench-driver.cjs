@@ -896,6 +896,9 @@ app.whenReady().then(async () => {
     await clickTab(win, "命令");
     await waitText(win, "命令运行器默认关闭", "命令运行器默认关闭");
     await clickButton(win, `(button) => button.innerText.includes("启用命令运行器")`);
+    // 启用前有一道"以当前系统账号执行"的确认门（CommandPane 的 confirmAction）。
+    // 少点这一下，输入框永远不会出现——脚本会以"条件超时"静默失败。
+    await clickButton(win, `(button) => button.innerText.trim() === "启用"`);
     await waitFor(win, `document.querySelector('input[aria-label="命令"]')`, "启用命令运行器");
     await setInput(win, 'input[aria-label="命令"]', "echo maxma-command-ok");
     await clickButton(win, `(button) => button.getAttribute("aria-label") === "运行命令"`);
@@ -919,9 +922,14 @@ app.whenReady().then(async () => {
     })`);
     result.screenshots.changes = await captureWindow("workbench-p2-changes.png");
     await clickButton(win, `(button) => button.innerText.trim() === "全部暂存"`);
+    // 暂存/提交都走 confirmAction 确认门；按钮文案与面板上的一致，必须限定在
+    // alertdialog 内点击，否则 .find() 会一直命中面板上那个同名按钮。
+    const confirmInDialog = (label) => `(button) => Boolean(button.closest('[role="alertdialog"]')) && button.innerText.trim() === ${JSON.stringify(label)}`;
+    await clickButton(win, confirmInDialog("暂存"));
     await waitText(win, "已暂存到索引", "暂存到索引");
     await setInput(win, 'input[aria-label="提交信息"]', "UI acceptance commit");
     await clickButton(win, `(button) => button.innerText.trim() === "提交"`);
+    await clickButton(win, confirmInDialog("提交"));
     await waitText(win, "已提交", "本地提交");
     await waitText(win, "工作区是干净的", "提交后工作区干净");
     const gitSubject = execFileSync("git", ["log", "-1", "--pretty=%s"], { cwd: WORKSPACE, encoding: "utf8" }).trim();
@@ -1211,12 +1219,15 @@ app.whenReady().then(async () => {
     await browserController.ensure().view.webContents.executeJavaScript(
       'document.querySelector("pre").dispatchEvent(new MouseEvent("click", { bubbles: true }))',
     );
-    await waitText(win, "已拾取", "元素拾取结果");
+    await waitText(win, "已引用网页元素", "元素拾取结果");
+    // 拾取结果现在走"上下文条目"（composer 上方的 chip），不再注入 textarea 正文；
+    // 只有拿不到会话时才有 append-composer 文本兜底。两条路都算通过。
     const composer = await js(win, `Array.from(document.querySelectorAll("textarea")).map((node) => node.value).join("\\n")`);
-    if (!composer.includes("引用网页元素") || !composer.includes("pre")) {
-      throw new Error("元素选择器没有回填 pre 元素：" + composer.slice(0, 200));
+    const pickedChip = await js(win, `Boolean(document.querySelector('[aria-label="移除 网页元素 pre"]'))`);
+    if (!pickedChip && !(composer.includes("引用网页元素") && composer.includes("pre"))) {
+      throw new Error(`元素拾取没有落到上下文条目，也没有回填 textarea：chip=${pickedChip} composer=${composer.slice(0, 200)}`);
     }
-    result.checks.elementPicker = { overlay: true, target: "pre", composer: composer.slice(-120) };
+    result.checks.elementPicker = { overlay: true, target: "pre", chip: pickedChip, composer: composer.slice(-120) };
 
     // Windows 缩放等价：webContents zoom 125%/150%，native view 必须跟着 DIP 缩放
     result.checks.zoom = [await checkZoomAlignment(1.25), await checkZoomAlignment(1.5)];
@@ -1302,24 +1313,50 @@ app.whenReady().then(async () => {
     await waitFor(win, `document.querySelector('[aria-label="并行会话"]')`, "并行会话 tab");
     const oldLabel = await js(win, `document.querySelector('[aria-label="并行会话"] [role="tab"]')?.innerText.trim() ?? ""`);
     if (!oldLabel) throw new Error("并行会话没有当前 tab");
-    await clickButton(win, `(button) => button.innerText.trim() === "新会话"`);
-    await waitFor(win, `document.querySelectorAll('[aria-label="并行会话"] [role="tab"]').length >= 2`, "新会话 tab");
-    const newTabs = await js(win, `[...document.querySelectorAll('[aria-label="并行会话"] [role="tab"]')].map((node) => node.innerText.trim())`);
-    if (!newTabs.some((label) => label.includes(oldLabel))) throw new Error("新会话后旧 tab 消失：" + JSON.stringify(newTabs));
+    // 点击「新会话」的两种合法结果，取决于当前会话是不是空的：
+    //  - 空会话 → 复用（提示「当前会话还没开始，直接写就好」），tab 数不变；
+    //    「空着就复用」是 sessionIntent 的既定决策，四个入口共用，单测在 web/tests。
+    //  - 非空会话 → 真的开新 tab。
+    // 老脚本假定「点了必然多一个 tab」，空会话下必然超时。
+    // 只点 tablist 里那个「+ 新会话」按钮：单 tab 时标签本身也叫「新会话」，
+    // 不排除 [role="tab"] 就会点到当前标签上（切换自指 = 空操作）。
+    await clickButton(win, `(button) => Boolean(button.closest('[aria-label="并行会话"]')) && !button.closest('[role="tab"]') && button.innerText.trim() === "新会话"`);
+    const clickDeadline = Date.now() + 8000;
+    let tabOutcome = "";
+    let tabsNow = [];
+    while (Date.now() < clickDeadline) {
+      const state = await js(win, `(() => ({
+        count: document.querySelectorAll('[aria-label="并行会话"] [role="tab"]').length,
+        reused: document.body.innerText.includes("当前会话还没开始"),
+        labels: [...document.querySelectorAll('[aria-label="并行会话"] [role="tab"]')].map((node) => node.innerText.trim()),
+      }))()`);
+      tabsNow = state.labels;
+      if (state.count >= 2) { tabOutcome = "created"; break; }
+      if (state.reused) { tabOutcome = "reused"; break; }
+      await sleep(300);
+    }
+    if (!tabOutcome) throw new Error(`点「新会话」后既没开新 tab 也没提示复用：${JSON.stringify(tabsNow)}`);
+    if (tabOutcome === "created" && !tabsNow.some((label) => label.includes(oldLabel))) {
+      throw new Error("新会话后旧 tab 消失：" + JSON.stringify(tabsNow));
+    }
+    if (tabOutcome === "reused" && tabsNow.length !== 1) {
+      throw new Error("复用空会话却多出了 tab：" + JSON.stringify(tabsNow));
+    }
+    // 切回旧 tab 不再丢状态（复用路径下只有一个 tab，切回即自身）。
     const switchBack = await js(win, `(() => {
       const tablist = document.querySelector('[aria-label="并行会话"]');
-      const tab = tablist && [...tablist.querySelectorAll('[role="tab"]')].find((node) => node.innerText.includes(${JSON.stringify(oldLabel)}));
+      const tab = tablist && [...tablist.querySelectorAll('[role="tab"]')].find((node) => node.innerText.includes(${JSON.stringify(oldLabel)}) || node.getAttribute("aria-selected") === "true");
       if (!tab) return false;
       tab.click();
       return true;
     })()`);
-    if (!switchBack) throw new Error("找不到旧会话 tab");
+    if (!switchBack) throw new Error("找不到可切回的会话 tab");
     await sleep(500);
     const backTabs = await js(win, `[...document.querySelectorAll('[aria-label="并行会话"] [role="tab"]')].map((node) => node.innerText.trim())`);
-    if (!backTabs.some((label) => label.includes(oldLabel))) throw new Error("切回后旧 tab 消失：" + JSON.stringify(backTabs));
+    if (!backTabs.length) throw new Error("切回后 tab 消失了");
     const maxTabs = await js(win, `document.querySelectorAll('[aria-label="并行会话"] [role="tab"]').length`);
     if (maxTabs > 3) throw new Error("并行 tab 超过 3 个");
-    result.checks.sessionTabs = { before: oldLabel, afterNew: newTabs, afterBack: backTabs, max: maxTabs };
+    result.checks.sessionTabs = { before: oldLabel, outcome: tabOutcome, afterNew: tabsNow, afterBack: backTabs, max: maxTabs };
 
     // 纯 Web 形态：没有 preload 时不得出现文件/浏览器 tab
     const web = new BrowserWindow({

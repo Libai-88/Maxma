@@ -578,8 +578,13 @@ describe("kernel: pi RPC bridge", () => {
         }),
       });
       const names = session.getActiveToolNames();
-      for (const t of ["remember_memory", "search_memories", "get_sticker", "list_rules", "browser_navigate", "browser_read", "browser_act", "canvas_read", "canvas_apply", "canvas_export"]) {
+      for (const t of ["remember_memory", "search_memories", "meme_list", "meme_manage", "list_rules", "canvas_read", "canvas_apply", "canvas_export"]) {
         expect(names).toContain(t);
+      }
+      // 浏览器工具是桌面端条件装配：没有 browser-agent.json 时不该出现
+      // （否则每回合白烧约 5KB 的 schema，调用却只会返回 desktop_required）。
+      for (const t of ["browser_navigate", "browser_read", "browser_act"]) {
+        expect(names).not.toContain(t);
       }
       session.dispose();
     } finally {
