@@ -2,7 +2,7 @@
 
 > **本文件是项目唯一索引**。代码导航，不是历史记录；与代码/测试冲突时以代码为准并回来改本文。
 > **维护约定**：改动触及目录结构、入口、契约、命令、版本或文档清单时，须在同一次改动里同步更新本文。
-> 更新时间：2026-12-10（`version.py` = v2.8.0）。本轮新增**生成式 UI**（围栏块渲染 / Query 数据源 / 图表 / 写入审批）并重做**提示词分层**（常驻 1,733→1,322 tok、生成式 UI 进技能、人设与结构化输出解耦），详见 §生成式 UI；设计画布先补**渐变与投影**（屏幕 Konva 与 SVG 导出共用一套角度几何，Agent 侧 `add_shape`/`add_image`/`artboard` 可写，§3.14），再补**主动调用**（随包技能 `canvas` + 常驻触发索引，模型不再等用户点名才用画布，§3.15）与**多选/分组**（扁平 `groupId` 标签，多选禁用旋转，§3.16）、**对齐与等距分布**（元素间对齐按选区包围盒、分布按边距均分且首尾不动，§3.17）；此前清死代码与重复实现净减 451 行、修扩展对话框跨会话残留、便携包 `data/` 出厂强制清空见 `dev_docs/build-and-artifacts.md`。主题扩到**十套家族**（新增甜酷 / 深海 / 藤紫 / 蔚蓝 / 茶花，各含浅深两态），撞色与中性色阶随家族重算；品牌渐变只上侧栏标记与空态眉线两处小面积；对比度守卫扩到 194 项且主题清单改为从 CSS 现算。
+> 更新时间：2026-12-10（`version.py` = v2.8.0）。本轮新增**生成式 UI**（围栏块渲染 / Query 数据源 / 图表 / 写入审批）并重做**提示词分层**（常驻 1,733→1,322 tok、生成式 UI 进技能、人设与结构化输出解耦），详见 §生成式 UI；设计画布先补**渐变与投影**（屏幕 Konva 与 SVG 导出共用一套角度几何，Agent 侧 `add_shape`/`add_image`/`artboard` 可写，§3.14），再补**主动调用**（随包技能 `canvas` + 常驻触发索引，模型不再等用户点名才用画布，§3.15）与**多选/分组**（扁平 `groupId` 标签，多选禁用旋转，§3.16）、**对齐与等距分布**（元素间对齐按选区包围盒、分布按边距均分且首尾不动，§3.17）；此前清死代码与重复实现净减 451 行、修扩展对话框跨会话残留、便携包 `data/` 出厂强制清空见 `dev_docs/build-and-artifacts.md`。主题扩到**十套家族**（新增甜酷 / 深海 / 藤紫 / 蔚蓝 / 茶花，各含浅深两态，色对取自用户点名的经典撞色），中性色阶与撞色随家族重算；品牌渐变只上侧栏标记与空态眉线两处小面积。**主色只做填充**：35 处文字强调迁到 `--link`，藤紫浅态主按钮=青柠 `#91C53A` + 墨字，并新增 `check-accent-text.mjs` 锁死分工；对比度守卫扩到 218 项、主题清单从 CSS 现算。
 
 ## Jet Hub store 结构(stores/jetHub)
 
@@ -470,7 +470,7 @@ bash scripts/verify-all-gates.sh             # 交付前全部闸门
 
 | 脚本 | 用途 |
 | --- | --- |
-| `verify-all-gates.sh` | 交付前全部闸门，按退出码判定（含核心模块覆盖率、上文两条棘轮、前端单测与 ESLint） |
+| `verify-all-gates.sh` | 交付前全部闸门，按退出码判定（含核心模块覆盖率、上文两条棘轮、主色填充锁 `check-accent-text`、前端单测与 ESLint） |
 | `reap-test-tmp.mjs` | 回收测试留在系统临时目录的 `maxma-*` 目录；由 `verify-all-gates.sh` 在测试进程退出后调用，`--dry-run` 只列不删 |
 | `check-type-budget.mjs` | 类型债棘轮，`--write` 下调基线；工具链缺失时报红而不是记 0 |
 | `check-core-coverage.sh` | 核心模块行覆盖率门槛（≥65%），CI 与本地闸门共用同一实现 |
@@ -526,6 +526,11 @@ bash scripts/verify-all-gates.sh             # 交付前全部闸门
 - 实测体积：`dist\web-portable\` **181 MB**（2026-12-10：magpie xz 37 + node_modules 84 + bun.exe.xz 25 + 表情 24 + server.js 7.4 + web 5.2；上一版 269 MB）。
   两处压缩：`build/prune-runtime-node-modules.ps1` 把 node_modules 从 147 裁到 89 MB；
   `bun.exe` 用 xz 压到 25 MB，首启解压（UPX 会打坏 JSC，见 §7.1.1）。
+- **确认便携包是最新的**（样式/前端改动只进 web 产物，`server.js` 不变，所以看后端版本号会误判）：
+  `sha256sum web/dist/index.html web/dist/assets/index-*.js web/dist/assets/*.css` 与
+  `dist/web-portable/web/dist/` 下同名文件逐一对哈希；再比 `dist/bun-server/server.js` 与
+  `dist/web-portable/server.js`。两处全同才算包跟得上源码。
+- **只改主题/样式也必须重建便携版**：前端不打进 `server.js`，`web/dist` 是独立拷贝，漏拷就是旧皮肤。
 - **内置表情保持本地，不做线上化**（2026-12-07 否决）：只占 6%，线上化是功能倒退，
   且 `stickers/market.ts` 本就支持远程包。减重优先级 magpie ≫ node_modules ≫ 表情；
   **magpie 113 MB 明确暂不动**，由负责人另行安排。
