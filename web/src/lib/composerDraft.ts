@@ -14,10 +14,12 @@
  * 输入框里的内容被换成了窗口 2 的（自己没发出去的字静默消失）。
  */
 
+import { windowId } from './windowId'
+
 export const DRAFT_STORAGE_PREFIX = 'maxma.draft.';
 
-/** sessionStorage 里的窗口 id 键：跟着标签页走，刷新不变。 */
-const WINDOW_KEY_STORAGE = 'maxma.draft.window';
+/** 窗口 id 与画布去重共用同一个来源（sessionStorage，跟着标签页走）。 */
+export { windowId as draftWindowId } from './windowId';
 
 /** 单个草稿最多存多少字符：localStorage 有配额，长文（贴日志）不该撑爆它。 */
 export const MAX_DRAFT_CHARS = 20_000;
@@ -27,26 +29,9 @@ export function legacyDraftStorageKey(sessionId: string): string {
   return `${DRAFT_STORAGE_PREFIX}${sessionId}`;
 }
 
-/** 当前标签页的窗口 id；拿不到 sessionStorage 时退化成固定值（同旧行为）。 */
-export function draftWindowKey(windowStore?: Storage | null): string {
-  let store = windowStore ?? null;
-  if (!store) {
-    try {
-      store = globalThis.sessionStorage ?? null;
-    } catch {
-      store = null;
-    }
-  }
-  if (!store) return 'w0';
-  try {
-    const existing = store.getItem(WINDOW_KEY_STORAGE);
-    if (existing) return existing;
-    const created = globalThis.crypto?.randomUUID?.().replace(/-/g, '').slice(0, 10) ?? `w${Date.now()}`;
-    store.setItem(WINDOW_KEY_STORAGE, created);
-    return created;
-  } catch {
-    return 'w0';
-  }
+/** 当前标签页的窗口 id。 */
+export function draftWindowKey(_windowStore?: Storage | null): string {
+  return windowId();
 }
 
 export function draftStorageKey(sessionId: string, windowKey: string = draftWindowKey()): string {

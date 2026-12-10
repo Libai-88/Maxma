@@ -682,6 +682,9 @@ export const BACKEND_SYNTHESIZED_EVENTS = [
   "task_review_update",
   // MOD-1：本地模型不可达时后端在开轮前换到回退渠道，并广播一条系统提示。
   "model_fallback",
+  // 画布内容跨窗口同步：执行窗口把"应用后的整张项目"上报，后端校验后转给同会话
+  // 其它连接（不是引擎产出，也不是聊天事件，前端在 canvas_command 分支同级处理）。
+  "canvas_project_patch",
   // M2-A：工作区文件监听 SSE（`GET /api/workspace/watch`，`EventSource` 消费）。
   // 不是聊天 WS 帧；登记在这里是为了让后端事件归属对账能看见它，
   // 未来若新增 watch 事件，同样必须在这里认领。

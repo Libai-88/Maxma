@@ -20,4 +20,6 @@ export const CLIENT_MESSAGE_TYPES = new Set([
   "task_review",
   // 前端执行完画布命令后的回执（配合 kernel 的 canvas_command）
   "canvas_agent_result",
+  // 执行窗口在 apply 之后把整张项目广播给同会话的其它窗口（画布内容跨窗口同步）。
+  "canvas_project_patch",
 ]);

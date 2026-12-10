@@ -22,7 +22,7 @@ describe('canvas_command 多窗口去重', () => {
 
   test('用同源共享的 handled 标记做判据', () => {
     expect(src).toContain("HANDLED_KEY_PREFIX = 'maxma.canvas.handled.'")
-    expect(src).toContain('alreadyHandled(requestId)')
+    expect(src).toContain('handledByWindow(requestId)')
     expect(src).toContain('rememberHandled(requestId)')
   })
 

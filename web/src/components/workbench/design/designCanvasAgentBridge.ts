@@ -8,6 +8,7 @@
  * - 多窗口下同一条命令只能执行一次：Web Locks 负责串行化，同源 localStorage 里的
  *   "已处理 request_id" 标记负责去重（只靠锁挡不住先后到达的两次投递）。
  */
+import { windowId } from '@/lib/windowId'
 import { useSessionStore } from '@/stores/session'
 import { useWorkbenchStore } from '@/stores/workbench'
 import type { DesignProject } from '@/types/designCanvas'
@@ -27,7 +28,10 @@ export interface CanvasAgentController {
   getSelectedId: () => string | null
   /** 多选时的完整选区；单选/空选时长度 0 或 1。 */
   getSelectedIds: () => string[]
-  commitProject: (recipe: (current: DesignProject) => DesignProject | null) => DesignProject | null
+  commitProject: (
+    recipe: (current: DesignProject) => DesignProject | null,
+    options?: { history?: boolean },
+  ) => DesignProject | null
   select: (id: string | null) => void
   selectMany: (ids: readonly string[]) => void
   exportPng: () => Promise<string>
@@ -225,9 +229,28 @@ if (typeof window !== 'undefined') {
   }
 }
 
-/** 已处理过的 request_id（同源共享）：多窗口"最多执行一次"的判据。 */
+/**
+ * 已处理的 request_id（同源共享）：多窗口"最多执行一次"的判据。
+ *
+ * ⚠️ 值里必须记住**是哪个窗口**处理的（`<windowId>:<ts>`）。只记"有人处理过"时，
+ * 另一个窗口收到同步补丁会以为"我也处理过了"而跳过——画布内容就同步不过去
+ * （真机：两窗口都打 skip: handled here，实际只有一个窗口真的执行了）。
+ */
 const HANDLED_KEY_PREFIX = 'maxma.canvas.handled.'
 const HANDLED_TTL_MS = 5 * 60 * 1000
+
+function handledByWindow(requestId: string): string | null {
+  try {
+    const raw = localStorage.getItem(HANDLED_KEY_PREFIX + requestId)
+    if (!raw) return null
+    const [by, ts] = raw.split(':')
+    if (!by) return null
+    if (Date.now() - Number(ts ?? 0) > HANDLED_TTL_MS) return null
+    return by
+  } catch {
+    return null
+  }
+}
 
 function rememberHandled(requestId: string): void {
   try {
@@ -236,20 +259,18 @@ function rememberHandled(requestId: string): void {
     for (let i = localStorage.length - 1; i >= 0; i -= 1) {
       const key = localStorage.key(i) ?? ''
       if (!key.startsWith(HANDLED_KEY_PREFIX)) continue
-      if (now - Number(localStorage.getItem(key) ?? 0) > HANDLED_TTL_MS) localStorage.removeItem(key)
+      const ts = Number((localStorage.getItem(key) ?? '').split(':')[1] ?? 0)
+      if (now - ts > HANDLED_TTL_MS) localStorage.removeItem(key)
     }
-    localStorage.setItem(HANDLED_KEY_PREFIX + requestId, String(now))
+    localStorage.setItem(HANDLED_KEY_PREFIX + requestId, `${windowId()}:${now}`)
   } catch {
     /* 隐私模式：退化成"每窗口各执行一次"，与旧行为一致 */
   }
 }
 
-function alreadyHandled(requestId: string): boolean {
-  try {
-    return localStorage.getItem(HANDLED_KEY_PREFIX + requestId) !== null
-  } catch {
-    return false
-  }
+/** 本窗口是不是这条命令的执行者。 */
+function handledHere(requestId: string): boolean {
+  return handledByWindow(requestId) === windowId()
 }
 
 /**
@@ -263,13 +284,13 @@ function alreadyHandled(requestId: string): boolean {
 async function runInOneWindow<T>(requestId: string, task: () => Promise<T>): Promise<T | null> {
   const locks = navigator.locks
   if (!locks?.request) {
-    if (alreadyHandled(requestId)) return null
+    if (handledByWindow(requestId)) return null
     rememberHandled(requestId)
     return task()
   }
   return new Promise<T | null>((resolve, reject) => {
     void locks.request(`maxma-canvas-command:${requestId}`, async () => {
-      if (alreadyHandled(requestId)) {
+      if (handledByWindow(requestId)) {
         resolve(null)
         return
       }
@@ -285,11 +306,50 @@ async function runInOneWindow<T>(requestId: string, task: () => Promise<T>): Pro
   })
 }
 
+/**
+ * 别的窗口执行完 canvas_apply 后，后端把「应用后的整张项目」广播回来。
+ *
+ * 只应用、不回执、不入历史：这不是本窗口发起的编辑，进历史会让本窗口的撤销栈
+ * 与真正执行的那个窗口错位。画布面板没开就跳过——它下次打开会从存储里读到最新值。
+ */
+export function applyRemoteCanvasPatch(sessionId: string, payload: unknown): boolean {
+  if (!payload || typeof payload !== 'object') return false
+  const record = payload as { request_id?: unknown; project?: unknown }
+  const requestId = typeof record.request_id === 'string' ? record.request_id : ''
+  // 本窗口就是执行者：它的画面已经是这份项目，再套一遍是白做功。
+  if (requestId && handledHere(requestId)) {
+    console.debug('[canvas][patch] skip: handled here', { requestId: requestId.slice(0, 8) })
+    return false
+  }
+  const project = record.project
+  if (!project || typeof project !== 'object') {
+    console.debug('[canvas][patch] skip: no project')
+    return false
+  }
+  const candidate = project as DesignProject
+  if (!candidate.artboard || !Array.isArray(candidate.elements)) {
+    console.debug('[canvas][patch] skip: bad shape')
+    return false
+  }
+
+  const controller = controllers.get(normalizeSessionKey(sessionId))
+  if (!controller) {
+    // 画布面板没开：跳过即可，下次打开会从存储里读到最新项目。
+    console.debug('[canvas][patch] skip: no controller', { sessionId: sessionId.slice(0, 8) })
+    return false
+  }
+  const applied = controller.commitProject(() => candidate, { history: false })
+  console.debug('[canvas][patch] applied', { requestId: requestId.slice(0, 8), elements: candidate.elements.length, ok: Boolean(applied) })
+  return Boolean(applied)
+}
+
 /** useChat 收到 canvas_command 时调用；结果由调用方通过原 WS 写回。 */
 export async function handleCanvasAgentCommand(
   sessionId: string,
   payload: CanvasAgentRequestPayload,
   respond: (result: CanvasAgentCommandResult) => void,
+  /** 把"应用后的整张项目"交给连接层广播；缺省则不广播（单窗口/旧调用方）。 */
+  sendPatch?: (patch: { request_id: string; project: DesignProject }) => void,
 ): Promise<void> {
   const requestId = typeof payload.request_id === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(payload.request_id)
     ? payload.request_id
@@ -304,6 +364,14 @@ export async function handleCanvasAgentCommand(
       request_id: requestId,
       ...(result.ok ? { result: result.result } : { error: result.error }),
     })
+    // apply 成功：执行窗口握有应用后的整张项目（工具回执里被裁掉了），
+    // 由它上报，后端转给同会话的其它窗口，避免"这边画完、那边还是旧画面"。
+    if (action === 'apply' && result.ok && sendPatch) {
+      const applied = (result.result as { project?: unknown } | null)?.project
+      if (applied && typeof applied === 'object') {
+        sendPatch({ request_id: requestId, project: applied as DesignProject })
+      }
+    }
   } catch (error) {
     respond({
       request_id: requestId,

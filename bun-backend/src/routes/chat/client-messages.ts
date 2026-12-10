@@ -311,9 +311,45 @@ export function handleChatMessage(hub: ChatWsHub, ws: ServerWebSocket<WsData>, r
     return;
   }
 
+/**
+ * 校验窗口上报的"应用后的整张项目"。
+ *
+ * 只做形状与体积校验：project 是对象、artboard 对象 + elements 数组，序列化后 ≤ 512KB。
+ * 不合格就丢弃（不广播）——多窗口同步是锦上添花，不能让它拖垮回执或撑爆 WS。
+ */
+function validCanvasProject(payload: unknown): Record<string, unknown> | null {
+  if (!payload || typeof payload !== "object") return null;
+  const project = (payload as { project?: unknown }).project;
+  if (!project || typeof project !== "object" || Array.isArray(project)) return null;
+  const candidate = project as { artboard?: unknown; elements?: unknown };
+  if (!candidate.artboard || typeof candidate.artboard !== "object") return null;
+  if (!Array.isArray(candidate.elements)) return null;
+  try {
+    if (JSON.stringify(project).length > 512 * 1024) return null;
+  } catch {
+    return null;
+  }
+  return project as Record<string, unknown>;
+}
+
   // ── canvas_agent_result（回执唤醒 canvas 工具，不进聊天事件流）──
   if (msgType === "canvas_agent_result") {
     canvasCommandBroker.resolve(sessionId, payload);
+    return;
+  }
+
+  // ── canvas_project_patch（执行窗口广播"应用后的整张项目"，转给同会话其它窗口）──
+  // 为什么由窗口上报而不是从回执里取：工具层把 project 裁掉了（模型上下文里不需要整张
+  // 画布），所以只有执行窗口自己还握着应用后的项目。
+  if (msgType === "canvas_project_patch") {
+    const project = validCanvasProject(payload);
+    if (project) {
+      const requestId = String((payload as { request_id?: unknown }).request_id ?? "");
+      hub.broadcast(sessionId, {
+        type: "canvas_project_patch",
+        payload: { request_id: requestId, project },
+      });
+    }
     return;
   }
 

@@ -24,7 +24,7 @@ import { getToken, ensureTokenLoaded, resetToken } from '@/api'
 import { waitForBackend, getWsBase } from '@/utils/env'
 import { getReconnectDelay, interruptedFinalAnswer, isValidSessionId } from '@/hooks/chatTurns'
 import { reconnectHealthBudget } from '@/lib/connectionNotice'
-import { handleCanvasAgentCommand } from '@/components/workbench/design/designCanvasAgentBridge'
+import { applyRemoteCanvasPatch, handleCanvasAgentCommand } from '@/components/workbench/design/designCanvasAgentBridge'
 import { createLogger } from '@/utils/logger'
 import {
   flushPersistTurns,
@@ -294,12 +294,20 @@ export async function connectSession(sid: string, onEvent: EventSink) {
       }
       // 设计画布 Agent 命令走真实 renderer 画布执行，结果用同一会话 WS 回传；
       // 它不属于 ServerEvent 事件流，避免进入聊天 turn 状态机。
+      if (rawType === 'canvas_project_patch') {
+        // 别的窗口把画布改了：跟着更新，但不回执（不回执才不会触发二次广播）。
+        const payload = (msg as { payload?: unknown }).payload
+        console.debug('[canvas][patch] recv', { sid: sid.slice(0, 8) })
+        applyRemoteCanvasPatch(sid, payload)
+        return
+      }
       if (rawType === 'canvas_command') {
         const payload = (msg as { payload?: unknown }).payload
         void handleCanvasAgentCommand(
           sid,
           payload && typeof payload === 'object' ? payload as Record<string, unknown> : {},
           (result) => sendClientMessage(ws, { type: 'canvas_agent_result', payload: result }),
+          (patch) => sendClientMessage(ws, { type: 'canvas_project_patch', payload: patch }),
         )
         return
       }
