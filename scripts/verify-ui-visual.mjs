@@ -24,7 +24,11 @@
  *   bun scripts/verify-ui-visual.mjs --update-baseline  # 覆盖 dev_docs/visual/baseline/
  *   VISUAL_SEED=0 bun scripts/verify-ui-visual.mjs   # 不灌会话（chat-session 会退回空态）
  *
- * 退出码 0 = 六个页面都截到了图，且没有高等级 console error。
+ * 退出码 0 = 所有页面都截到了图，且没有高等级 console error。
+ *
+ * 页面清单在下方 PAGES；2026-12-10 起从 6 页扩到 21 页（含 Cowork / 记忆 /
+ * 提供商 / 插件 / 协作等主力页）。新增页面只需要加一行 `{ name, path }`，
+ * 通用检查（落点路由、宽高比、亮度、console error）会自动覆盖。
  */
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -436,6 +440,27 @@ const PAGES = process.env.VISUAL_PAGES
     { name: "settings", path: "/settings" },
     { name: "extensions", path: "/extensions", probeAfter: EXTENSIONS_FORM_PROBE },
     { name: "appearance", path: "/appearance" },
+    // 2026-12-10：此前只截 6 页，其余 18 个页面从未在真机上跑过——Cowork、
+    // 记忆、提供商、插件这些"主力页"改坏了没人知道。下面补齐，每页只做同一套
+    // 通用检查（落点路由 / 宽高比 / 平均亮度 / 高等级 console error），不写
+    // 页面专属探针：先保证"打得开、不是白屏、不报错"，再谈细节。
+    //
+    // 需要会话的页带 session: true，复用一个已灌入内容的会话。
+    { name: "cowork", path: "/cowork" },
+    { name: "memory", path: "/memory" },
+    { name: "evolution", path: "/evolution" },
+    { name: "news", path: "/news" },
+    { name: "help", path: "/help" },
+    { name: "providers", path: "/providers" },
+    { name: "soul", path: "/soul" },
+    { name: "user", path: "/user" },
+    { name: "maxma-blocker", path: "/maxma-blocker" },
+    { name: "privacy", path: "/privacy" },
+    { name: "plugins", path: "/plugins" },
+    { name: "capabilities", path: "/capabilities" },
+    { name: "activity", path: "/activity" },
+    { name: "collab", path: "/collab", session: true },
+    { name: "rules", path: "/rules" },
   ];
 
 /**

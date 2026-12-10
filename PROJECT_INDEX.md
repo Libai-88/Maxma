@@ -461,6 +461,7 @@ bash scripts/verify-all-gates.sh             # 交付前全部闸门
 | `verify-ui-capabilities.mjs` | 真实前端能力页：配置来源只列真实读取方、逐条带路径与读取点、零 console 错误 |
 | `verify-ui-extension.mjs` | 真实扩展的 `ctx.ui` 往返（扩展弹窗 → 点「是」→ 收到 true）+ 扩展页「扩展」tab 可见性 + `/api/extensions` 可见/禁用/恢复 |
 | `verify-ui-session-tree.mjs` | 真实界面的会话树：菜单入口 → 树渲染 → 节点可操作 |
+| `verify-ui-visual.mjs` | `bun` 运行（用到 `import.meta.dir`）。真机截图存证：**21 个页面 × 宽/窄两档 = 42 张**，落 `dev_docs/visual/<日期>/`；每页只做通用检查（落点路由、宽高比、平均亮度、高等级 console error），chat/metrics/extensions 另有专属探针（空会话、命令面板键盘路径、MCP 表单）。2026-12-10 前只覆盖 6 页，其余 18 页从未在真机跑过 |
 | `verify-ui-settings.mjs` | 设置页三个面板的 pi 真实键可见，零 console 错误 |
 | `verify-ui-thinking-separation.mjs` | 思考内容不混进回复正文（流式过程中采样） |
 | `verify-ui-workbench.mjs` | Workbench P0–P3：文件树/搜索/保存、变更/diff/暂存/提交、命令运行器、任务面板、内置浏览器与 125%/150% bounds、Agent 隐藏 view/snapshot/截图、截图标注与元素拾取、并行会话 tab、调宽/最大化、768 窄窗、浅色、Web 降级；设计画布空板/文字/像素哈希/撤销重做/矩形/拖入图片/图层/A4/导出回对话/刷新持久化、Agent 批量构图/读回/批量撤销/重做/导出进对话；24 张截图 `dev_docs/visual/workbench-*.png` |
