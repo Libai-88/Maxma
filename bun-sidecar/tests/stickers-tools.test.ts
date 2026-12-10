@@ -65,8 +65,10 @@ async function loadTools() {
   return {
     send: mod.sendMemeTool(),
     list: mod.memeListTool(),
-    update: mod.memeUpdateTool(),
-    learn: mod.learnMemeTool(),
+    // 收录/修改不再是独立工具，只是 meme_manage 的两个动作；
+    // 这里包一层只为让下面的用例读起来仍是 update/learn。
+    update: { execute: (_id, params) => mod.runMemeUpdate(params) },
+    learn: { execute: (_id, params) => mod.runLearnMeme(params) },
     manage: mod.memeManageTool(),
   };
 }

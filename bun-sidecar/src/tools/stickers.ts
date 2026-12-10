@@ -8,7 +8,7 @@ import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
-import type { MaxmaToolDescriptor } from "./descriptor";
+import type { MaxmaToolDescriptor, MaxmaToolResult } from "./descriptor";
 import { maxmaBundleRoot, maxmaDataRoot } from "../kernel/project-paths";
 import {
   ensurePackAt,
@@ -306,17 +306,6 @@ export function memeListTool(): MaxmaToolDescriptor {
   };
 }
 
-const memeUpdateSchema = {
-  type: "object",
-  properties: {
-    path: { type: "string", description: "图片绝对路径（来自 meme_list/send_meme 候选）" },
-    tag: { type: "string", description: "新分类 tag（小写英文/数字/-/_）" },
-    caption: { type: "string", description: "新描述（≤200 字）" },
-    keywords: { type: "string", description: "新关键词（空格分隔，≤200 字）" },
-  },
-  required: ["path"],
-  additionalProperties: false,
-} as const;
 
 function packForAbsolute(file: string): { pack: PackMeta; rel: string } | null {
   const abs = path.resolve(file);
@@ -329,14 +318,9 @@ function packForAbsolute(file: string): { pack: PackMeta; rel: string } | null {
   return null;
 }
 
-export function memeUpdateTool(): MaxmaToolDescriptor {
-  return {
-    name: "meme_update",
-    label: "修改表情信息",
-    description: "修改表情的分类/描述/关键词；只改 index.db，不动图片。至少提供 tag/caption/keywords 之一。",
-    parameters: memeUpdateSchema as unknown as MaxmaToolDescriptor["parameters"],
-    approval: "write",
-    async execute(_id, params) {
+/** 改分类/描述/关键词；只动 index.db。由 meme_manage(action=update) 调用。 */
+export async function runMemeUpdate(params: Record<string, unknown>): Promise<MaxmaToolResult> {
+  {
       const file = typeof params.path === "string" ? params.path.trim() : "";
       if (!file) return { content: [{ type: "text", text: "缺少 path" }], details: { ok: false } };
       const found = packForAbsolute(file);
@@ -365,8 +349,7 @@ export function memeUpdateTool(): MaxmaToolDescriptor {
       } finally {
         writer.close();
       }
-    },
-  };
+  }
 }
 
 function sniffImageExt(buf: Buffer): string | null {
@@ -410,28 +393,10 @@ async function imageBytesFrom(params: Record<string, unknown>): Promise<{ buf: B
   throw new Error("需要 attachmentId/imageUrl/sourcePath 之一");
 }
 
-const learnMemeSchema = {
-  type: "object",
-  properties: {
-    attachmentId: { type: "string", description: "当前会话附件 id/文件名片段" },
-    imageUrl: { type: "string", description: "http(s) 图片直链（≤8MB）" },
-    sourcePath: { type: "string", description: "本地图片绝对路径（仅受信任调用）" },
-    tag: { type: "string", description: "分类 tag；不传则 daily，并提示手动分类" },
-    caption: { type: "string", description: "描述；不传用文件名" },
-    keywords: { type: "string", description: "关键词；不传用 tag" },
-  },
-  additionalProperties: false,
-} as const;
 
-export function learnMemeTool(): MaxmaToolDescriptor {
-  return {
-    name: "learn_meme",
-    label: "收录表情",
-    description:
-      "把用户附件或图片 URL 收录到「我的收藏」图库(dsh-meme-user)。保存原始字节（GIF 不被压帧）；语义描述由调用方通过 caption/keywords 提供，未提供时按 tag/文件名分类，不偷偷调用未配置的视觉模型。",
-    parameters: learnMemeSchema as unknown as MaxmaToolDescriptor["parameters"],
-    approval: "write",
-    async execute(_id, params) {
+/** 收录到「我的收藏」图库。由 meme_manage(action=learn) 调用。 */
+export async function runLearnMeme(params: Record<string, unknown>): Promise<MaxmaToolResult> {
+  {
       let buf: Buffer;
       let name: string;
       try {
@@ -477,8 +442,7 @@ export function learnMemeTool(): MaxmaToolDescriptor {
         content: [{ type: "text", text: `已收录到「我的收藏」：${caption}（${tag}）${hint}` }],
         details: { ok: true, pack: USER_PACK_ID, path: rel, tag, caption, keywords },
       };
-    },
-  };
+  }
 }
 /** 图库维护：收录（learn）与改分类/描述（update）合成一个工具，少一套 schema。 */
 export function memeManageTool(): MaxmaToolDescriptor {
@@ -503,10 +467,10 @@ export function memeManageTool(): MaxmaToolDescriptor {
       additionalProperties: false,
     } as unknown as MaxmaToolDescriptor["parameters"],
     approval: "write",
-    async execute(id, params) {
+    async execute(_id, params) {
       const action = typeof params.action === "string" ? params.action : "";
-      if (action === "learn") return learnMemeTool().execute(id, params);
-      if (action === "update") return memeUpdateTool().execute(id, params);
+      if (action === "learn") return runLearnMeme(params);
+      if (action === "update") return runMemeUpdate(params);
       return {
         content: [{ type: "text", text: `未知 action：${action || "(空)"}；只支持 learn / update` }],
         details: { ok: false },

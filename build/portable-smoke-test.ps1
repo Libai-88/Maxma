@@ -33,9 +33,27 @@ $ErrorActionPreference = "Stop"
 # 数据目录等相对解析失败），冒烟脚本却只会傻等 120s 超时 —— 症状与「服务起不来」
 # 难以区分（真机踩过：-PortableDir dist\... 相对写法必现）。resolve 顺带验证目录存在。
 $PortableDir = (Resolve-Path -LiteralPath $PortableDir).Path
-$bunExe = Join-Path $PortableDir "bun.exe"
 $serverJs = Join-Path $PortableDir "server.js"
-if (-not (Test-Path $bunExe)) { throw "Portable smoke test failed: bun.exe not found: $bunExe" }
+# 运行时随包发的是 bun.exe.xz（94MB -> 25MB），由启动器首次解压到
+# data\runtime\bun.exe。冒烟脚本原来只认 bun.exe，产物一换成 xz 就整条跑不起来。
+$bunExe = Join-Path $PortableDir "bun.exe"
+if (-not (Test-Path $bunExe)) {
+    $cached = Join-Path $PortableDir "data\runtime\bun.exe"
+    $packed = Join-Path $PortableDir "bun.exe.xz"
+    if (Test-Path $cached) {
+        $bunExe = $cached
+    } elseif (Test-Path $packed) {
+        $xz = Join-Path $PortableDir "tools\xz.exe"
+        if (-not (Test-Path $xz)) { throw "Portable smoke test failed: tools\xz.exe missing, cannot expand bun.exe.xz" }
+        New-Item -ItemType Directory -Force -Path (Split-Path $cached) | Out-Null
+        # 必须用 -RedirectStandardOutput（直接写文件句柄）：PowerShell 管线和
+        # Set-Content 都会按字符串处理，二进制会被写坏；-Encoding Byte 在 PS7 也不存在。
+        $expand = Start-Process -FilePath $xz -ArgumentList @("-d", "-c", "`"$packed`"") -NoNewWindow -Wait -PassThru -RedirectStandardOutput $cached
+        if ($expand.ExitCode -ne 0 -or -not (Test-Path $cached)) { throw "Portable smoke test failed: cannot expand bun.exe.xz (exit $($expand.ExitCode))" }
+        $bunExe = $cached
+    }
+}
+if (-not (Test-Path $bunExe)) { throw "Portable smoke test failed: no bun.exe / bun.exe.xz in $PortableDir" }
 if (-not (Test-Path $serverJs)) { throw "Portable smoke test failed: server.js not found: $serverJs" }
 
 # portable.flag must exist, otherwise data would go to %APPDATA% and mislead the test.
