@@ -253,9 +253,22 @@ function TurnBlock({ turn, isLast, onAction, onCite, onPin, onSendToChat }: {
         <TaskNotice notices={turn.memoryEvents.map((m, i) => ({ id: `${turn.id}-mem-${i}`, title: `记忆：${m.name}`, status: m.status === 'error' ? 'failed' : 'completed', note: m.status === 'running' ? '处理中' : undefined }))} />
       )}
 
+      {/* 一个字都没流出来就被停止：没有 answerText，答案块不渲染，
+          标记必须单独给，否则这一轮在界面上完全消失（只剩用户那句话）。 */}
+      {turn.cancelled && !answerText && (
+        <div className="flex w-full max-w-[92%] items-center gap-2 border-t border-[var(--nd-rule)] pt-2">
+          <p className="nd-eyebrow">Maxma</p>
+          <span data-slot="turn-cancelled" className="font-mono text-micro text-muted-foreground">已停止</span>
+        </div>
+      )}
+
       {answerText && (
         <div className="group/answer flex w-full max-w-[92%] flex-col gap-2 border-t border-[var(--nd-rule)] pt-2">
-          <p className="nd-eyebrow">Maxma</p>
+          <p className="nd-eyebrow">
+            Maxma
+            {/* 停止/取消也是"这一轮结束了"，但内容是半句——不标出来会被读成模型只说了几个字。 */}
+            {turn.cancelled && <span data-slot="turn-cancelled" className="ml-2 font-mono text-micro text-muted-foreground">已停止</span>}
+          </p>
           <div className="nd-prose text-body leading-relaxed">
             <ChatGenUiBlock content={answerText} streaming={!turn.finalAnswer} onSendToChat={onSendToChat} />
           </div>

@@ -51,9 +51,13 @@ Bun.serve({
     }
     if (!url.pathname.endsWith("/chat/completions")) return new Response("not found", { status: 404 });
     stubHits += 1;
+    const hitId = stubHits;
     const words = [..."这是本地假模型逐字输出的内容用于验证流式中断"];
     const encoder = new TextEncoder();
     const stream = new ReadableStream({
+      // 订阅端主动中止（前端停止/后端 cancel 生效）时 Bun 会调 cancel()：
+      // 用它区分"取消传到了 provider"和"取消只停了客户端"。
+      cancel() { console.log(`[stub] aborted hit#${hitId}`); },
       async start(controller) {
         const emit = (delta, finish = null) => {
           controller.enqueue(encoder.encode(`data: ${JSON.stringify({

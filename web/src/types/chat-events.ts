@@ -723,5 +723,11 @@ export interface ChatTurn {
   stickerUrl?: string
   /** pi 报告的每轮用量（模型 / token / 时长 / 缓存）；无 usage 的老轮次为空。 */
   usage?: TurnUsage
+  /**
+   * 这一轮是被用户/其它窗口停止的（done.payload.cancelled）。
+   * 停止后保留已流出的半句，但界面上必须标出来——否则一个 3 个字的
+   * 回复看起来就像模型只肯说 3 个字。
+   */
+  cancelled?: boolean
 }
 

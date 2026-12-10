@@ -122,35 +122,28 @@ export function handleChatMessage(hub: ChatWsHub, ws: ServerWebSocket<WsData>, r
     const state = getTurnState(sessionId);
     if (record?.currentGuard && state) {
       state.cancelled = true;
-      // AG-IDEMPOTENCY-001：cancel 前已产出最终回复 → 补发 answer(partial)
-      // 并登记幂等 id（在 done{cancelled} 之前送达，保持前端 answer→done 顺序）
-      void hub
-        .callRpc("get_messages", { session_id: sessionId, limit: 4 })
-        .then((result) => {
-          if (!result.ok) return;
-          const messages = (result.result as { messages?: Array<Record<string, unknown>> }).messages ?? [];
-          let lastAnswer = "";
-          for (const m of messages) {
-            if (m.role === "assistant" && String(m.content ?? "").trim()) lastAnswer = String(m.content);
-          }
-          if (lastAnswer) {
-            hub.broadcast(sessionId, {
-              type: "answer",
-              payload: { turn_id: state.turnId, content: lastAnswer, partial: true },
-            });
-            if (state.clientMsgId) {
-              const ids = hub.seenClientMsgIds.get(sessionId) ?? [];
-              if (!ids.includes(state.clientMsgId)) {
-                ids.push(state.clientMsgId);
-                hub.seenClientMsgIds.set(sessionId, ids);
-              }
-            }
-          }
-        })
-        .catch(() => {})
-        .finally(() => {
-          void hub.callRpc("cancel", { session_id: sessionId }).catch(() => {});
+      // AG-IDEMPOTENCY-001：cancel 时已产出的最终回复要补发 answer(partial)，
+      // 并登记幂等 id（在 done{cancelled} 之前送达，保持前端 answer→done 顺序）。
+      //
+      // ⚠️ 只信 `state.finalAnswer`（这一轮自己的 answer 事件），**不能**回查
+      // `get_messages` 取"最后一条 assistant 消息"——流式刚开始时那条是**上一轮**的，
+      // 会把别人的旧回答当成这一轮的回答广播出去（2026-12-10 真机复现：跨窗口停止
+      // 后两端显示的是上一轮的完整文本）。没产出过 answer 时就不补发，前端保留
+      // 自己已经流出来的半句。
+      if (state.finalAnswer) {
+        hub.broadcast(sessionId, {
+          type: "answer",
+          payload: { turn_id: state.turnId, content: state.finalAnswer, partial: true },
         });
+        if (state.clientMsgId) {
+          const ids = hub.seenClientMsgIds.get(sessionId) ?? [];
+          if (!ids.includes(state.clientMsgId)) {
+            ids.push(state.clientMsgId);
+            hub.seenClientMsgIds.set(sessionId, ids);
+          }
+        }
+      }
+      void hub.callRpc("cancel", { session_id: sessionId }).catch(() => {});
       return;
     }
     if (record) {

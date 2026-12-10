@@ -519,7 +519,17 @@ export default function ChatView() {
               className="mx-4 mb-2 flex items-center gap-2 rounded-md border border-border bg-card px-3 py-2 text-caption text-muted-foreground"
             >
               <span className="size-1.5 shrink-0 rounded-full bg-primary" aria-hidden="true" />
-              <span className="font-mono text-micro">另一个窗口正在这个会话里生成回复，完成后会自动同步到这里</span>
+              <span className="min-w-0 font-mono text-micro">另一个窗口正在这个会话里生成回复，完成后会自动同步到这里</span>
+              {/* 停止是会话级的：另一个窗口发起的那一轮，这里也应该停得掉
+                  （真机验过 cancel 对非发起方同样生效，provider 流会被真的中止）。 */}
+              <button
+                type="button"
+                onClick={() => { if (!cancel()) window.dispatchEvent(new CustomEvent('maxma:error', { detail: { message: '连接已断开，无法停止当前任务' } })) }}
+                data-slot="foreign-turn-stop"
+                className="shrink-0 font-mono text-micro underline underline-offset-2 hover:text-foreground"
+              >
+                停止生成
+              </button>
             </div>
           )}
 

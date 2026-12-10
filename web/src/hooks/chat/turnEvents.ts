@@ -391,6 +391,10 @@ switch (event.type) {
       // 一直只喂给了上下文徽标。这里补进 turn.usage，让回答下方能显示
       // "哪个模型、用了多少 token、多久"；若 llm_usage 已逐次累加则不覆盖。
       applyTurnUsageFromContextUsage(turnToFinalize, donePayload.context_usage)
+      // 被停止的轮次：保留已流出的半句，但打上标记，界面据此显示「已停止」。
+      if (donePayload.cancelled === true) {
+        turnToFinalize.cancelled = true
+      }
       log.debug(`会话 ${sid}: becameAnswer=${trackBecame}, events=${turnToFinalize.events.length}, finalAnswer=${turnToFinalize.finalAnswer?.slice(0, 50) ?? 'null'}`)
       ch.turns.push(turnToFinalize)
       // GAP-A3-001：任务完成系统通知（仅后台窗口时弹出）
