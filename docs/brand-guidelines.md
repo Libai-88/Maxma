@@ -2,7 +2,7 @@
 
 > **唯一事实源**：本文档定义 Maxma 的品牌身份、视觉规范与声音准则。
 > 代码侧的活规范是 `web/src/night-desk.css`（材质、排版、`nd-*` 结构原语）、
-> `web/src/index.css`（字号与基座）、`web/src/theme-palettes.css`（五套主题）、
+> `web/src/index.css`（字号与基座）、`web/src/theme-palettes.css`（十套主题）、
 > `web/src/solid-glass.css`（语义 token 与浮层材质）。本文档与代码不一致时，以代码为准并回头修订本文档。
 >
 > **v3.0（2026-11-23）**：视觉身份由 Solid Glass 整站玻璃切换为 **Night Desk 夜色工作台**：
@@ -109,7 +109,7 @@ House palette 是 **Flexoki**，默认 `flexoki-dark`；Everforest / Kanagawa / 
 - **强调色彩度上限**：OKLCH chroma ≤ 0.12（暗态彩度高亮件另计）。颜色靠色相区分，不靠饱和度堆亮度——荧光橄榄（`#8DA101`，S 99%）、霓虹粉（`#F15FB4`，S 84%）这类"太鲜艳"的值一律压到 S ≤ 45% 再进 token；改色只降 chroma、不动色相与明度，对比度由 `check-contrast.mjs` 兜底。
 - 状态是 **6px 语义圆点 + 12px 文字**：圆点带颜色，文字用 `--foreground`；不铺状态底色，不做多色胶囊。
 - 语义色文字必须可读：11px 与正文阈值 4.5:1，大字号 3:1。当前 16 个主题×路由组合的实测最低值为 4.56:1。
-- 五套主题的 `--nd-quiet` 按各自墨/纸亮度单独定标，不用一个百分比硬套五套主题。
+- 十套主题的 `--nd-quiet` 按各自墨/纸亮度单独定标，不用一个百分比硬套十套主题。
 
 ### 2.4 字体
 

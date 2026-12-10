@@ -2,7 +2,7 @@
 
 > **本文件是项目唯一索引**。代码导航，不是历史记录；与代码/测试冲突时以代码为准并回来改本文。
 > **维护约定**：改动触及目录结构、入口、契约、命令、版本或文档清单时，须在同一次改动里同步更新本文。
-> 更新时间：2026-12-09（`version.py` = v2.8.0）。本轮新增**生成式 UI**（围栏块渲染 / Query 数据源 / 图表 / 写入审批）并重做**提示词分层**（常驻 1,733→1,322 tok、生成式 UI 进技能、人设与结构化输出解耦），详见 §生成式 UI；设计画布先补**渐变与投影**（屏幕 Konva 与 SVG 导出共用一套角度几何，Agent 侧 `add_shape`/`add_image`/`artboard` 可写，§3.14），再补**主动调用**（随包技能 `canvas` + 常驻触发索引，模型不再等用户点名才用画布，§3.15）与**多选/分组**（扁平 `groupId` 标签，多选禁用旋转，§3.16）、**对齐与等距分布**（元素间对齐按选区包围盒、分布按边距均分且首尾不动，§3.17）；此前清死代码与重复实现净减 451 行、修扩展对话框跨会话残留、便携包 `data/` 出厂强制清空见 `dev_docs/build-and-artifacts.md`。
+> 更新时间：2026-12-10（`version.py` = v2.8.0）。本轮新增**生成式 UI**（围栏块渲染 / Query 数据源 / 图表 / 写入审批）并重做**提示词分层**（常驻 1,733→1,322 tok、生成式 UI 进技能、人设与结构化输出解耦），详见 §生成式 UI；设计画布先补**渐变与投影**（屏幕 Konva 与 SVG 导出共用一套角度几何，Agent 侧 `add_shape`/`add_image`/`artboard` 可写，§3.14），再补**主动调用**（随包技能 `canvas` + 常驻触发索引，模型不再等用户点名才用画布，§3.15）与**多选/分组**（扁平 `groupId` 标签，多选禁用旋转，§3.16）、**对齐与等距分布**（元素间对齐按选区包围盒、分布按边距均分且首尾不动，§3.17）；此前清死代码与重复实现净减 451 行、修扩展对话框跨会话残留、便携包 `data/` 出厂强制清空见 `dev_docs/build-and-artifacts.md`。主题扩到**十套家族**（新增甜酷 / 深海 / 藤紫 / 蔚蓝 / 茶花，各含浅深两态），撞色与中性色阶随家族重算；品牌渐变只上侧栏标记与空态眉线两处小面积；对比度守卫扩到 194 项且主题清单改为从 CSS 现算。
 
 ## Jet Hub store 结构(stores/jetHub)
 
@@ -226,13 +226,13 @@ web/src/main.tsx
 - 页面 `src/views/`：对话（Chat / Share）、记忆角色（Memory / Soul / User）、配置（Providers / Mcp / Settings / Appearance / Privacy / MaxmaBlocker / Capabilities）、扩展（PluginList / PluginDetail / JetHub / Extension / Rules / Collab）、信息（News / Activity / Metrics / Help / Evolution）、流程（Onboarding / FeatureUnavailable / NotFound）；验证页 `GenUiSpikeView`（`/genui-spike`，非产品功能）
 - 样式分四层，顺序在 `index.css` 的 `@import` 里，**不可调换**：
   1. `src/solid-glass.css` — 材质基座：颜色、三层玻璃、圆角、动效（light/dark 两态）
-  2. `src/theme-palettes.css` — 五套家族 × 浅/深共 10 组语义 token，只覆盖颜色不改材质
+  2. `src/theme-palettes.css` — **十套家族** × 浅/深共 20 组语义 token，只覆盖颜色不改材质
   3. `src/night-desk.css` — 无条件覆盖层：把纸面材质盖在玻璃上，只留浮层是玻璃
   4. `src/liquid-glass.css` — 可选材质层，仅在 `<html data-material="liquid">` 时命中
 - 材质与主题正交：主题（`lib/theme.ts`）只管颜色，材质（`lib/material.ts`，paper/liquid）管表面怎么画。任何配色可配任意材质。默认 paper **不写 `data-material`**，液态样式一条不命中。
 - 动效：只用 Solid Glass 时长/缓动；`prefers-reduced-motion` 全局降级。Inspira 装饰件与页面转场已下线
-- CSS 守卫（改动样式必跑）：`web/scripts/check-css-weight.mjs`（玻璃层数上限 10，**当前 10/10 已满**）、`scripts/check-chroma.mjs`（强调色 OKLCH chroma ≤ 0.12，含 `--clash`）、`scripts/check-no-purple.mjs`（禁 270°–325° 色相）、`scripts/check-contrast.mjs`（WCAG **104 项**，含 `clash vs background` 与 `clash-fg vs clash`）、`scripts/check-hardcoded-colors.mjs`。后四个扫 `web/src` 下**全部** CSS，新样式表自动纳入
-- **中性阶梯规则（五套家族共用一条）**：每套主题的纸面/面板/卡片/边框/侧栏只用**一个中性色相**——Flexoki 92°、Everforest 95°/227°、Primrose 50°/40°、Sakura 350°、Kanagawa 95°/257°；表面 chroma ≤0.034（Kanagawa 浅态最黄的上限），结构线（`glass-edge`/`hover`/`field-edge`/`mark-*`/`sidebar*`）跟同一色相且 chroma 不超过表面量级。冷色玻璃线配暖纸面是历史上最刺眼的一处（Everforest 浅态曾用 237°、Kanagawa 浅态用 257°），已全部归一。语义色（绿/红/青/橘）不在此列，它们是撞色与状态色，别拿中性规则去压。
+- CSS 守卫（改动样式必跑）：`web/scripts/check-css-weight.mjs`（玻璃层数上限 10，**当前 10/10 已满**）、`scripts/check-chroma.mjs`（强调色 OKLCH chroma ≤ 0.22，含 `--clash`；2026-12 因用户点名的 #E6397C 0.213 上调）、`scripts/check-no-purple.mjs`（禁 270°–325° 色相；灰阶要 oklch chroma ≥0.02 / HSL 饱和度 ≥10% 才判，藤紫家族块是唯一豁免）、`scripts/check-contrast.mjs`（WCAG **194 项**，主题清单从 CSS 现算，新增主题自动纳入）、`scripts/check-hardcoded-colors.mjs`。后四个扫 `web/src` 下**全部** CSS，新样式表自动纳入
+- **中性阶梯规则（五套家族共用一条）**：每套主题的纸面/面板/卡片/边框/侧栏只用**一个中性色相**——Flexoki 92°、Everforest 95°/227°、Primrose 50°/40°、Sakura 350°、Kanagawa 95°/257°、甜酷 350°、深海 248°、藤紫 140°、蔚蓝 232°、茶花 35°；表面 chroma ≤0.034（Kanagawa 浅态最黄的上限），结构线（`glass-edge`/`hover`/`field-edge`/`mark-*`/`sidebar*`）跟同一色相且 chroma 不超过表面量级。冷色玻璃线配暖纸面是历史上最刺眼的一处（Everforest 浅态曾用 237°、Kanagawa 浅态用 257°），已全部归一。语义色（绿/红/青/橘）不在此列，它们是撞色与状态色，别拿中性规则去压。
   改任一主题的底色时，`--background` 与表面 L 要拉开 ≥0.02（浅态表面更暗、深态更亮），否则卡片和纸面糊成一片。对比度与 chroma 只由守卫兜底，肉眼协调靠这条规则。
 
 ### 液态玻璃材质的三条硬约束（改 `liquid-glass.css` 前必读）
@@ -243,10 +243,24 @@ web/src/main.tsx
 
 **已知风险**：液态材质的呼吸动画在 `body` 上用了 `filter`，会创建包含块。当前没有 `position: fixed` 子元素挂在 `body` 下，故无影响；若将来有组件直接挂在 `body` 下用 `fixed`，需复查这条。
 
-### 撞色（clash）：十套主题各自算出的「注意力色」
+### 新增五套家族的出身色（用户点名，别随手改）
+
+一对颜色 = 一套家族：一个做强调（`--primary` / `--clash`），一个做地面（`--background` / 深态主色）。
+
+| 家族 | 色对 | 落地方式 |
+| --- | --- | --- |
+| 甜酷 Sweet Cool | `#E6397C` + `#1A1A1D` | 浅态：粉纸地面 + 墨黑主色 + `#E6397C` 撞位（压到 L0.50，5.56:1）；深态：`#1A1A1D` 地面 + 粉主色（L0.66，上墨字 5.0:1） |
+| 深海 Deep Sea | `#122E8A` + `#F5EFEA` | 浅态 `#F5EFEA` 地面 + `#122E8A` 主色（白字 11.8:1）；深态藏青地面 + L0.64 同色相主色 |
+| 藤紫 / 钛啡绿 | `#91C53A` + `#5E55A2` | 浅态紫主色 `#5E55A2`（5.6:1）+ 橄榄撞位；深态青柠主色 `#91C53A`（8.3:1）+ 提亮紫撞位 |
+| 蔚蓝 Azure | `#91CFD5` + `#113056` | 浅态 `#113056` 主色（白字 13.3:1）+ 深青撞位；深态 `#113056` 地面 + `#91CFD5` 主色（7.7:1） |
+| 茶花 Camellia | `#E72D48` + `#F1DDDF` | 浅态 `#F1DDDF` 地面 + 压深红 `#B00727` 主色（原色在粉白上只有 3.3:1）；深态原色 `#E72D48` 做主色 |
+
+注意：**用户给的原色不等于直接写进 token**。凡是对比度不到 4.5:1 的场合，都保留色相、只调 L（甜酷粉 L0.62→0.50、茶花红 →`#B00727`、藤紫浅态撞位用橄榄深色），值都记在上表，别改回原值再把守卫调松。
+
+### 撞色（clash）：二十套主题各自算出的「注意力色」
 
 主色相 + 162° 取撞色相，避开 270°–325° 紫禁区；贴边时退到 ±150 / ±140 / ±120。
-chroma 固定 **0.112**（守卫上限 0.12），亮度按背景反推（浅态 L=0.45、深态 L=0.78）。
+chroma 默认 **0.112**（上限 0.22；甜酷取用户给的 #E6397C，实测 0.19–0.21；藤紫/蔚蓝按柔和度收到 0.06–0.12），亮度按背景反推（浅态 L≈0.42–0.50、深态 L≈0.75–0.78）。
 
 | 主题 | 主色相 | 撞色相 | 撞色 |
 | --- | --- | --- | --- |
@@ -255,12 +269,18 @@ chroma 固定 **0.112**（守卫上限 0.12），亮度按背景反推（浅态 
 | Primrose 蜜桃 | 8° 粉 | 170° | 青绿 |
 | Sakura 樱花 | 1° / 351° 品红 | 163° / 153° | 青绿 |
 | Kanagawa 墨浪 | 262° 蓝 | 64° / 66° | 橘 |
+| 甜酷 Sweet Cool | 1° 品红 / 350° 墨 | 358° | 深玫瑰（浅态主色是炭黑，粉退到撞位） |
+| 深海 Deep Sea | 249° 蓝 | 51° | 琥珀 |
+| 藤紫 Wisteria | **296° 紫（唯一豁免）** | 98° | 灰绿 |
+| 蔚蓝 Azure | 250° 蓝 | 212° | 清水蓝（同族双蓝） |
+| 茶花 Camellia | 21° 红 | 183° | 青 |
 
 **三条约束（改撞色前必读）**：
 
 1. **只做小面积**。徽章、状态点、当前项竖线、图表第二系列、未读计数——不做大面积主色。理由与 night-desk 文件头那条「玻璃遍铺没有层级」相同：大面积撞色会与主色互相削弱，层级失焦。
 2. **`--status-interrupted` 已与 `--clash` 合并**（`var(--clash, <原固定值>)`）。「需要注意」在界面上只有一种颜色，且跟着主题走。**不要**再给某套主题单独定义 status-interrupted——改 `--clash` 一处即可。
-3. **`--syn-number` 必须与撞色无关**。它原本指向 `--status-interrupted`，合并后会让代码数字跟着撞色变（Flexoki 的代码数字变品红）。现已删掉主题层那 10 处覆写，回落到 `solid-glass.css` base 层自己的语法色（浅 `oklch(0.55 0.105 60)`、深 `oklch(0.80 0.12 80)`）。语法色属于代码配色，不属于「注意力」。
+3. **渐变只在两个小面积上用**。`solid-glass.css` 的 `--grad-a`（蓝→青柠）、`--grad-b`（粉→薄荷）不随主题变，chroma 都 ≤0.12（渐变不做主题变量，避免撞色逻辑溢出）：`--grad-a` 只给 `.nd-mark`（侧栏品牌标记的 1px 描边，内层铺纸色只填 padding-box），`--grad-b` 只给 `.nd-eyebrow::before`（空态标题前的 18px 眉线）。大面积渐变会与纸面/玻璃抢层级，属于同一条「小面积」约束。
+4. **`--syn-number` 必须与撞色无关**。它原本指向 `--status-interrupted`，合并后会让代码数字跟着撞色变（Flexoki 的代码数字变品红）。现已删掉主题层那 10 处覆写，回落到 `solid-glass.css` base 层自己的语法色（浅 `oklch(0.55 0.105 60)`、深 `oklch(0.80 0.12 80)`）。语法色属于代码配色，不属于「注意力」。
 
 **工具类**（`night-desk.css`）：`nd-clash` / `nd-clash-bg` / `nd-badge-clash` / `nd-dot-clash` / `nd-rule-clash` / `nd-progress-clash`。全部带 `var(--clash, var(--primary))` 兜底，未定义撞色时回落主色，不会失效。
 

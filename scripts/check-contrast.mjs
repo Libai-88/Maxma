@@ -159,18 +159,24 @@ try {
   process.exit(1);
 }
 
-const THEME_SELECTORS = [
-  ["暖纸 · 浅色", '[data-theme="flexoki-light"]'],
-  ["暖纸 · 深色", '[data-theme="flexoki-dark"]'],
-  ["苔原 · 浅色", '[data-theme="everforest-light"]'],
-  ["苔原 · 深色", '[data-theme="everforest-dark"]'],
-  ["蜜桃 · 浅色", '[data-theme="primrose-light"]'],
-  ["蜜桃 · 深色", '[data-theme="primrose-dark"]'],
-  ["樱花 · 浅色", '[data-theme="sakura-light"]'],
-  ["樱花 · 深色", '[data-theme="sakura-dark"]'],
-  ["墨浪 · 浅色", '[data-theme="kanagawa-light"]'],
-  ["墨浪 · 深色", '[data-theme="kanagawa-dark"]'],
-];
+// 主题清单从 CSS 与 lib/theme.ts 现算：新增一套主题不需要回来改这个脚本。
+// 早先是手写清单，加主题时会静默漏检（守卫发绿灯的死检查）。
+function themeSelectors() {
+  const css = fs.readFileSync(path.join(WEB_SRC, "theme-palettes.css"), "utf8");
+  const metaSrc = fs.readFileSync(path.join(WEB_SRC, "lib", "theme.ts"), "utf8");
+  const names = new Map();
+  for (const m of metaSrc.matchAll(/id:\s*'([a-z0-9-]+)',[\s\S]{0,80}?name:\s*'([^']+)'/g)) {
+    names.set(m[1], m[2]);
+  }
+  const ids = [...new Set([...css.matchAll(/\[data-theme="([a-z0-9-]+)"\]/g)].map((m) => m[1]))];
+  return ids.map((id) => {
+    const mode = id.endsWith("-dark") ? "深色" : "浅色";
+    const family = id.slice(0, id.lastIndexOf("-"));
+    return [`${names.get(family) ?? family} · ${mode}`, `[data-theme="${id}"]`];
+  });
+}
+
+const THEME_SELECTORS = themeSelectors();
 
 try {
   const checks = [
@@ -187,7 +193,9 @@ try {
   }
   const passed = checks.reduce((sum, item) => sum + item.passed, 0);
   const total = checks.reduce((sum, item) => sum + item.total, 0);
-  console.log(`\n✓ 基础两态与五套主题的主文字 / 次要文字 / 按钮 / 链接均达 WCAG 门槛（${passed}/${total} 项）`);
+  console.log(
+    `\n✓ 基础两态与 ${THEME_SELECTORS.length / 2} 套主题的主文字 / 次要文字 / 按钮 / 链接均达 WCAG 门槛（${passed}/${total} 项）`,
+  );
   process.exit(0);
 } catch (err) {
   console.error(`\n✗ 解析失败（守卫不能空转）：${err.message}`);

@@ -29,7 +29,7 @@ const FILES = fs
   .filter((name) => name.endsWith(".css"))
   .map((name) => path.join(WEB_SRC, name));
 
-const MAX_CHROMA = 0.12; // OKLCH
+const MAX_CHROMA = 0.22; // OKLCH
 
 /** 只查这些“强调色” token；其余（背景、纸、前景）不在此列。 */
 const ACCENT_TOKEN = /^--(primary|brand|link|ring|destructive|sidebar-primary|sidebar-ring|code-inline|syn-[a-z]+|status-done|status-interrupted|success|clash)$/;

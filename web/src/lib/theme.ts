@@ -1,5 +1,5 @@
 /**
- * 主题（五套内置配色 × 浅色 / 深色）的唯一入口。
+ * 主题（十套内置配色 × 浅色 / 深色）的唯一入口。
  *
  * 此前主题只有 light / dark 两态：选择即生效、写进 localStorage，
  * 但启动时没人读——重启后选了浅色的人照样看到深色，直到再点开外观页。
@@ -10,7 +10,18 @@
  * 不因为升级把用户已经选过的明暗丢掉（COMPAT-STORAGE-001）。
  */
 
-export const THEME_FAMILY_IDS = ['flexoki', 'everforest', 'primrose', 'sakura', 'kanagawa'] as const
+export const THEME_FAMILY_IDS = [
+  'flexoki',
+  'everforest',
+  'primrose',
+  'sakura',
+  'kanagawa',
+  'sweetcool',
+  'deepsea',
+  'wisteria',
+  'azure',
+  'camellia',
+] as const
 
 export type ThemeFamilyId = (typeof THEME_FAMILY_IDS)[number]
 export type ThemeMode = 'light' | 'dark'
@@ -53,6 +64,36 @@ export const THEME_FAMILIES: readonly ThemeFamilyMeta[] = [
     name: '墨浪',
     en: 'Kanagawa',
     desc: '墨蓝、浪白与橘，安静，但强调色有锋利的边。',
+  },
+  {
+    id: 'sweetcool',
+    name: '甜酷',
+    en: 'Sweet Cool',
+    desc: '甜酷粉压炭黑，甜是点缀、酷是底；深色干净得像关机。',
+  },
+  {
+    id: 'deepsea',
+    name: '深海',
+    en: 'Deep Sea',
+    desc: '深海蓝配柔奶白，一冷一暖，看得久也不累。',
+  },
+  {
+    id: 'wisteria',
+    name: '藤紫',
+    en: 'Wisteria',
+    desc: '藤紫配钛啡绿，紫只在强调处出现，其余是一层灰绿。',
+  },
+  {
+    id: 'azure',
+    name: '蔚蓝',
+    en: 'Azure',
+    desc: '捣蓝做主色、清水蓝做撞色，同一色的深浅对话。',
+  },
+  {
+    id: 'camellia',
+    name: '茶花',
+    en: 'Camellia',
+    desc: '茶花红点在没有白度的那层纸上，红得克制。',
   },
 ]
 

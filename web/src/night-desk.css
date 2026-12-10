@@ -214,6 +214,31 @@ body {
   color: var(--nd-quiet);
 }
 
+/* ---- 品牌渐变（小面积） ------------------------------------------------
+ *
+ * 渐变不是装饰层：只给两个地方——品牌标记的描边、空态标题前的眉线。
+ * 大面积渐变会和主题纸面抢注意力，也让"纸面 + 玻璃"的层级塌掉。
+ * 颜色取 solid-glass.css 的 --grad-a / --grad-b，chroma 都在守卫上限内。
+ */
+.nd-mark {
+  border: 1px solid transparent;
+  border-radius: 2px;
+  /* 两层背景：内层铺纸色只填 padding-box，外层渐变只露在 border-box。 */
+  background:
+    linear-gradient(var(--background), var(--background)) padding-box,
+    var(--grad-a) border-box;
+}
+
+.nd-eyebrow::before {
+  content: "";
+  display: inline-block;
+  width: 18px;
+  height: 2px;
+  margin-right: 8px;
+  vertical-align: middle;
+  background: var(--grad-b);
+}
+
 .nd-meta {
   font-family: var(--font-mono);
   font-size: 0.75rem;

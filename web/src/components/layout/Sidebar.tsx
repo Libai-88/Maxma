@@ -96,7 +96,7 @@ export function Sidebar({ onToggleSessions, onOpenPalette }: { onToggleSessions:
       <div className="flex h-16 items-center gap-2.5 border-b border-[var(--nd-rule)] px-4">
         {/* The mark, not a placeholder square: the ink of the brand, a stroke
             that reads as an M at 24px and as a glyph at 16px. */}
-        <div className="flex size-7 shrink-0 items-center justify-center border border-brand/45">
+        <div className="nd-mark flex size-7 shrink-0 items-center justify-center">
           <svg viewBox="0 0 16 16" className="size-3.5 text-brand" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round">
             <path d="M3.5 12V4.5l4.5 4 4.5-4V12" />
           </svg>
