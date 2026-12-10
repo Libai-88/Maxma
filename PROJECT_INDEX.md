@@ -279,7 +279,7 @@ chroma 默认 **0.112**（上限 0.22；甜酷取用户给的 #E6397C，实测 0
 
 1. **只做小面积**。徽章、状态点、当前项竖线、图表第二系列、未读计数——不做大面积主色。理由与 night-desk 文件头那条「玻璃遍铺没有层级」相同：大面积撞色会与主色互相削弱，层级失焦。
 2. **`--status-interrupted` 已与 `--clash` 合并**（`var(--clash, <原固定值>)`）。「需要注意」在界面上只有一种颜色，且跟着主题走。**不要**再给某套主题单独定义 status-interrupted——改 `--clash` 一处即可。
-3. **渐变只在两个小面积上用**。`solid-glass.css` 的 `--grad-a`（蓝→青柠）、`--grad-b`（粉→薄荷）不随主题变，chroma 都 ≤0.12（渐变不做主题变量，避免撞色逻辑溢出）：`--grad-a` 只给 `.nd-mark`（侧栏品牌标记的 1px 描边，内层铺纸色只填 padding-box），`--grad-b` 只给 `.nd-eyebrow::before`（空态标题前的 18px 眉线）。大面积渐变会与纸面/玻璃抢层级，属于同一条「小面积」约束。
+3. **渐变只在两个小面积上用**。`solid-glass.css` 的 `--grad-a`（`#74A5FF`→`#CEFF7E`）、`--grad-b`（`#FF768D`→`#AEFFF8`）不随主题变，取用户给的原值（渐变只做 1px 描边/2px 眉线，不做大面积，故不走 chroma 守卫）：`--grad-a` 只给 `.nd-mark`（侧栏品牌标记的 1px 描边，内层铺纸色只填 padding-box），`--grad-b` 只给 `.nd-eyebrow::before`（空态标题前的 18px 眉线）。大面积渐变会与纸面/玻璃抢层级，属于同一条「小面积」约束。
 4. **`--syn-number` 必须与撞色无关**。它原本指向 `--status-interrupted`，合并后会让代码数字跟着撞色变（Flexoki 的代码数字变品红）。现已删掉主题层那 10 处覆写，回落到 `solid-glass.css` base 层自己的语法色（浅 `oklch(0.55 0.105 60)`、深 `oklch(0.80 0.12 80)`）。语法色属于代码配色，不属于「注意力」。
 
 **工具类**（`night-desk.css`）：`nd-clash` / `nd-clash-bg` / `nd-badge-clash` / `nd-dot-clash` / `nd-rule-clash` / `nd-progress-clash`。全部带 `var(--clash, var(--primary))` 兜底，未定义撞色时回落主色，不会失效。

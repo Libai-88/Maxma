@@ -264,8 +264,8 @@
   --brand-muted: oklch(0.68 0.13 165 / 12%);
   /* 品牌渐变：只在小面积上用（品牌标记的描边、空态眉线），不做大面积铺色。
      蓝绿与粉薄荷两支，chroma 都压在 0.12 以内，避免荧光感。 */
-  --grad-a: linear-gradient(135deg, oklch(0.7000 0.1000 258), oklch(0.9000 0.1200 128));
-  --grad-b: linear-gradient(135deg, oklch(0.7000 0.1200 10), oklch(0.9200 0.0600 190));
+  --grad-a: linear-gradient(135deg, #74A5FF, #CEFF7E);
+  --grad-b: linear-gradient(135deg, #FF768D, #AEFFF8);
 
   /* Motion means running; hue means finished or stopped. */
   --status-running: oklch(0.52 0 0);
