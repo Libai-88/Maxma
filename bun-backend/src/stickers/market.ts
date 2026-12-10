@@ -8,6 +8,7 @@ import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { inflateRawSync } from "node:zlib";
+import { Database } from "bun:sqlite";
 
 import {
   BUILTIN_PACK_ID,
@@ -423,34 +424,32 @@ function isSafeEntry(rel: string): boolean {
 /**
  * 校验 index.db 里的表情条数。0 表示空库或坏库。
  *
- * ## 为什么用子进程而不是直接 `new Database()`
+ * ## 关键：用 query()，不要用 prepare()
  *
- * Bun 在 Windows 上打开过的 SQLite 文件，进程内**永远**删不掉也改不了名：
- * `close()` 之后 `unlink`/`rm` 仍然 `EBUSY`，`rename` 仍然 `EPERM`
- * （实测 Bun 1.3.14；与 readonly 与否无关）。
+ * Bun 在 Windows 上，`db.prepare(sql)` 执行过的语句会让文件句柄活到**进程结束**
+ * ——`db.close()` 之后 `rename` 仍 EPERM、`rm` 仍 EBUSY（Bun 1.3.14 实测）。
+ * `db.query(sql)` 的缓存语句则会在 `close()` 时一并释放。
  *
- * 这里是安装链路的第一环，`stage/index.db` 紧接着要被 `rename` 成正式目录，
- * 所以绝对不能在本进程里打开它。把校验交给一个一次性子进程：句柄随子进程退出
- * 一起消失，父进程从头到尾没碰过这个文件。
- *
- * ## 为什么不改成读文件头
- *
- * 只读 header 不会泄漏，但只能确认「是个 SQLite 文件」，校验不出
- * `memes` 表是否存在、有多少行——而这正是安装时唯一要拦的东西。
+ * 这条校验紧跟着 `stage → target` 的 rename，一旦把 stage 锁住，整个安装就失败。
+ * 所以这里必须 query() + close，而不是 prepare()，也不是复制到临时目录再打开
+ * （那样临时目录自己会删不掉）。实测：query().get() + close() 之后
+ * rename/rm 均正常。
  */
 function validateIndex(dbFile: string): number {
-  const script =
-    'const {Database}=require("bun:sqlite");' +
-    'const db=new Database(process.argv[1],{readonly:true});' +
-    'try{const r=db.prepare("SELECT COUNT(*) AS n FROM memes").get();process.stdout.write(String(r&&r.n||0))}' +
-    'finally{db.close()}';
-  const child = Bun.spawnSync([process.execPath, "-e", script, dbFile], {
-    stdout: "pipe",
-    stderr: "pipe",
-  });
-  if (child.exitCode !== 0) return 0;
-  const text = child.stdout.toString().trim();
-  return /^\d+$/.test(text) ? Number(text) : 0;
+  let db: Database | null = null;
+  try {
+    db = new Database(dbFile, { readonly: true });
+    const row = db.query("SELECT COUNT(*) AS n FROM memes").get() as { n?: number } | null;
+    return Number(row?.n) || 0;
+  } catch {
+    return 0;
+  } finally {
+    try {
+      db?.close();
+    } catch {
+      /* 已关闭 */
+    }
+  }
 }
 
 export interface InstallResult {

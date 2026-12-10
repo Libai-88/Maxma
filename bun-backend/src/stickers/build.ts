@@ -62,7 +62,9 @@ function readExistingPaths(indexPath: string): string[] | null {
   try {
     const db = new Database(indexPath, { readonly: true });
     try {
-      const rows = db.prepare("SELECT path FROM memes").all() as Array<{ path: string }>;
+      // query() 而非 prepare()：close() 才会真正释放文件句柄（Windows 上
+      // prepare 过的语句会让整个目录锁到进程结束）。
+      const rows = db.query("SELECT path FROM memes").all() as Array<{ path: string }>;
       return rows.map((r) => r.path);
     } finally {
       db.close();
@@ -118,7 +120,9 @@ function writeIndex(dir: string, images: string[], reuseExisting = false, captio
     db.exec("BEGIN IMMEDIATE");
   }
   try {
-    const insert = db.prepare(
+    // query() 而非 prepare()：写完后 db.close() 要能真正释放句柄，否则内置
+    // 表情目录会被锁到进程结束（Windows）。
+    const insert = db.query(
       "INSERT OR REPLACE INTO memes (path, tag, file_name, caption, keywords, mtime, captioned_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
     );
     for (const rel of images) {

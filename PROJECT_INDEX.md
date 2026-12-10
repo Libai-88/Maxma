@@ -396,12 +396,13 @@ preamble → 人设（SOUL）→ 工具/规则 → 生成式界面（最末尾�
 ## 契约与规范
 
 **Windows 上的 SQLite 句柄（2026-12-10 实测，改测试或安装/删除代码前必读）**
-Bun 1.3.14 在 Windows 上打开过的 SQLite 文件，**同进程内**永远删不掉也改不了名：
-`close()` 之后 `rm` 仍 `EBUSY`、`rename` 仍 `EPERM`，与是否 `readonly` 无关。
-由此两条约束：① 任何"建临时库 → 开 sqlite → `afterEach` 删目录"的测试都删不掉，
-清理必须交给进程退出之后（`scripts/reap-test-tmp.mjs`，由闸门调用）；
-② 安装链路里不能在本进程打开 `stage/index.db`，否则紧接着的 `stage → target`
-rename 必失败——校验走一次性子进程（`stickers/market.ts` 的 `validateIndex`）。
+Bun 1.3.14 在 Windows 上，`db.prepare(sql)` 执行过的语句会让文件句柄活到**进程结束**
+——`db.close()` 之后 `rm` 仍 `EBUSY`、`rename` 仍 `EPERM`，与 `readonly` 与否无关；
+而 `db.query(sql)` 的缓存语句会在 `close()` 时一并释放。由此：**凡是要删除或改名
+所在目录的库访问，一律用 `db.query()`，不要用 `db.prepare()`**（表情包索引
+`dsh-meme/memes.ts`、`stickers/build.ts`、`stickers/market.ts` 已全部如此）。
+主库 `maxma.db` 只被读写、从不删除/改名，用哪个都不会出问题。
+测试清理残留由 `scripts/reap-test-tmp.mjs` 在进程退出后兜底回收（闸门已接）。
 
 - [docs/security-contract.md](docs/security-contract.md) — 安全边界
 - [docs/plugin-development.md](docs/plugin-development.md) — 扩展与技能开发（用户扩展 / 内联扩展 / Skill 的分工与生成器）

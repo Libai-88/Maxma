@@ -97,10 +97,14 @@ export function readPackMeta(
   try {
     const db = openReadonly(join(dir, "index.db"));
     try {
-      const n = db.prepare("SELECT COUNT(*) AS n FROM memes").get() as { n?: number } | null;
+      // 用 query() 而不是 prepare()：Bun 在 Windows 上 `db.close()` 并不会释放
+      // 已经执行过的 prepare 语句所带来的文件句柄（进程内永久 EBUSY/EPERM），
+      // 而 query() 的缓存语句会在 close 时一并释放。readPackMeta 每个 pack 都调，
+      // 用 prepare 会把整个表情包目录锁死，导致更新/卸载时 rename 必失败。
+      const n = db.query("SELECT COUNT(*) AS n FROM memes").get() as { n?: number } | null;
       count = Number(n?.n) || 0;
       const row = db
-        .prepare("SELECT path FROM memes ORDER BY (tag = 'happy') DESC, path ASC LIMIT 1")
+        .query("SELECT path FROM memes ORDER BY (tag = 'happy') DESC, path ASC LIMIT 1")
         .get() as { path?: string } | null;
       if (row?.path) cover = String(row.path);
     } finally {
@@ -407,7 +411,8 @@ export class MemesStore {
   readRows(): MemeRow[] {
     const db = openReadonly(join(this.root, "index.db"));
     try {
-      return db.prepare(SELECT_ROWS).all() as MemeRow[];
+      // query() 而非 prepare()：close() 才会真正放掉文件句柄（详见 readPackMeta 处注释）。
+      return db.query(SELECT_ROWS).all() as MemeRow[];
     } finally {
       try {
         db.close();
@@ -499,7 +504,9 @@ export function openIndexWriter(
   if (!insidePackage) {
     const db = openWritable(indexPath);
     return {
-      prepare: (sql: string) => db.prepare(sql),
+      // query() 而非 prepare()：见 readPackMeta 处的说明——只有 query() 的语句
+      // 会在 close 时释放文件句柄，否则写完一次就把包目录锁到进程结束。
+      prepare: (sql: string) => db.query(sql),
       exec: (sql: string) => db.exec(sql),
       close: () => {
         try {
@@ -524,9 +531,9 @@ export function openIndexWriter(
     }
   };
   const statement = (sql: string) => ({
-    run: (...args: unknown[]) => withDb((db) => db.prepare(sql).run(...(args as never[]))),
-    get: (...args: unknown[]) => withDb((db) => db.prepare(sql).get(...(args as never[]))),
-    all: (...args: unknown[]) => withDb((db) => db.prepare(sql).all(...(args as never[]))),
+    run: (...args: unknown[]) => withDb((db) => db.query(sql).run(...(args as never[]))),
+    get: (...args: unknown[]) => withDb((db) => db.query(sql).get(...(args as never[]))),
+    all: (...args: unknown[]) => withDb((db) => db.query(sql).all(...(args as never[]))),
   });
   return {
     prepare: statement,

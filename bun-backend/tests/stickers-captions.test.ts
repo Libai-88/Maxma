@@ -46,7 +46,7 @@ test("captions.json 覆盖索引 caption/keywords，并标记已标注", () => {
   expect(result.count).toBe(2);
   const db = new Database(path.join(dir, "index.db"), { readonly: true });
   try {
-    const row = db.prepare("SELECT caption, keywords, captioned_at FROM memes WHERE path = ?").get("委屈/a.webp") as {
+    const row = db.query("SELECT caption, keywords, captioned_at FROM memes WHERE path = ?").get("委屈/a.webp") as {
       caption: string;
       keywords: string;
       captioned_at: number | null;
@@ -65,7 +65,7 @@ test("没有 captions.json 时退回分类+文件名，不阻断生成", () => {
   buildBuiltinPack(dir, true);
   const db = new Database(path.join(dir, "index.db"), { readonly: true });
   try {
-    const row = db.prepare("SELECT caption, captioned_at FROM memes WHERE path = ?").get("委屈/a.webp") as {
+    const row = db.query("SELECT caption, captioned_at FROM memes WHERE path = ?").get("委屈/a.webp") as {
       caption: string;
       captioned_at: number | null;
     };

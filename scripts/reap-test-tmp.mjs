@@ -1,23 +1,28 @@
 /**
- * scripts/reap-test-tmp.mjs — 回收测试留下的临时目录。
+ * scripts/reap-test-tmp.mjs — 回收测试留下的临时目录（兜底）。
  *
- * ## 为什么需要它
+ * ## 为什么还需要它
  *
- * 后端/sidecar 测试在系统临时目录里建 `maxma-*` 目录，`afterEach` 里删。
- * 但 Bun 在 Windows 上打开过的 SQLite 文件**同进程内**删不掉：`close()`
- * 之后 `rm` 仍是 EBUSY、`rename` 仍是 EPERM（Bun 1.3.14 实测，与 readonly
- * 与否无关）。于是每个测试只能退化成「交给系统清理」的空 catch，而系统
- * 临时目录并不会自动清——实测累积到 6800+ 个目录 / 23GB。
+ * 根因已在库访问层修掉：Bun 在 Windows 上，`db.prepare()` 执行过的语句会让
+ * 文件句柄活到进程结束（`close()` 也不放），而 `db.query()` 的语句会在 close
+ * 时释放。表情包索引那套代码已全部改用 `query()`，相关测试的 `afterEach`
+ * 现在能自己删干净（实测 sticker 测试残留归零、后端全量从 73s 降到 53s）。
  *
- * 到测试**进程退出之后**，句柄随进程释放，同一句 `rmSync` 就成功。
- * `bun test` 的退出路径不触发 `process.on("exit")`，所以清理只能由调用它的
- * 父进程做——就是本脚本。
+ * 但仍有兜底价值：
+ * - 历史上已累积的残留（实测 6800+ 个目录 / 23GB）需要一次回收；
+ * - 个别测试用 `makeTempDataDir` 建「固定父目录 + run-xxxx 子目录」，子目录删掉后
+ *   父目录会空着留下；
+ * - 将来若有人新增了 prepare 式访问，这里能兜住不炸盘。
+ *
+ * 到测试**进程退出之后**，所有句柄都已随进程消失，`rmSync` 必定成功。
+ * `bun test` 的退出路径不触发 `process.on("exit")`，所以只能由父进程做——
+ * 就是本脚本（由 verify-all-gates.sh 在测试之后调用）。
  *
  * ## 只删本机测试产物
  *
  * 只匹配 `maxma-` 前缀的**目录**，并在删除前确认它确实像测试产物
- * （含 `api/data`、`config/` 或 `stickers/` 这类测试会写的东西）。
- * 不匹配文件（`maxma-srv.log` 之类），不碰改名前缀的东西。
+ * （含 `api/data`、`config/`、`stickers/`、`logs/`、`pack`，或是空的/只剩 `run-*`
+ * 的容器目录）。不匹配文件（`maxma-srv.log` 之类），不碰改名前缀的东西。
  *
  * 用法：`node scripts/reap-test-tmp.mjs [--dry-run]`
  */

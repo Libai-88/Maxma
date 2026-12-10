@@ -53,13 +53,12 @@ out=$(cd bun-backend && "$BUN" test 2>&1); rc=$?
 say "backend bun test" "$([ "$rc" = 0 ] && echo PASS || echo FAIL)  $(echo "$out" | grep -E '^ *[0-9]+ (pass|fail)' | tr '\n' ' ')"
 [ "$rc" = 0 ] || FAILS=$((FAILS+1))
 
-# TEMP-REAP-001：测试临时目录清理。
+# TEMP-REAP-001：测试临时目录兜底回收。
 #
-# 测试里 `afterEach` 删不掉自己建的目录：Bun 在 Windows 上打开过的 SQLite 文件，
-# 同进程内 `rm` 永远 EBUSY（close() 之后也一样，1.3.14 实测）。各测试只好各自
-# 退化成「交给系统清理」的空 catch，而系统临时目录并不会自动清——实测累积到
-# 6800+ 个目录 / 23GB。`bun test` 的退出路径也不触发 process.on("exit")，
-# 所以只能由**父进程**在测试进程退出后回收。
+# 根因已在库访问层修掉（见索引「Windows 上的 SQLite 句柄」：prepare 会锁句柄，
+# query 不会）。这里收的是历史残留 + 个别「固定父目录 + run-* 子目录」的空壳，
+# 以及将来若有人又写了 prepare 式访问时的兜底。`bun test` 的退出路径不触发
+# process.on("exit")，所以必须在测试进程退出后由父进程回收。
 node scripts/reap-test-tmp.mjs 2>/dev/null || true
 
 # 前端（React 19 + Tailwind 4 + Solid Glass）：类型 + 生产构建 + 语义色守卫。
