@@ -155,6 +155,27 @@ export function migrateLegacyTurn(turn: Record<string, unknown>): ChatTurn {
 
 // ── 事件扫描（THINK-SPLIT-001 / approval 归属）────────────────
 
+/**
+ * 连接中断时这一轮该显示什么。
+ *
+ * 流式答案在到达 `done` 之前只存在于 thinking block 的 `tokens` 里
+ * （`turn.finalAnswer` 要等 done 才赋值）。原来的中断处理只看 `finalAnswer`，
+ * 于是"已经读到的半句话"直接消失，只剩一句「连接中断，回复未完成」——
+ * 用户会以为输出丢了。这里把已流出的答案并回来，并把块标成 done（历史态别再转圈）。
+ */
+export function interruptedFinalAnswer(turn: ChatTurn): string {
+  const parts: string[] = []
+  for (const event of turn.events ?? []) {
+    const block = event as ThinkingBlock
+    if (block.kind !== 'thinking' || !block.becameAnswer) continue
+    block.done = true
+    if (typeof block.tokens === 'string' && block.tokens.trim()) parts.push(block.tokens)
+  }
+  const partial = parts.join('').replace(/\s+$/, '')
+  const note = '（连接中断，回复未完成）'
+  return partial ? `${partial}\n\n${note}` : note
+}
+
 export function findLastThinking(events: TurnEvent[]): ThinkingBlock | undefined {
   for (let i = events.length - 1; i >= 0; i--) {
     if (events[i].kind === 'thinking') {

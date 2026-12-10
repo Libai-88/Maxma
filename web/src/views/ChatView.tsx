@@ -456,6 +456,9 @@ export default function ChatView() {
               privateMode={privateMode}
               onAction={handleToolAction}
               onRetry={handleRetryLast}
+              // 断线中断的轮次不会有 error 字段，靠这个入口给用户重试
+              retryFailedVisible={connected && !isStreaming && failedTurnIndex != null}
+              onRetryFailed={handleRetryLast}
               onDismissError={dismissError}
               onCite={(ref) => {
                 const sel = window.getSelection()?.toString().trim()

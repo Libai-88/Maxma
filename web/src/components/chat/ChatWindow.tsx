@@ -28,6 +28,12 @@ export interface ChatWindowProps {
   privateMode?: boolean
   onAction: (payload: { action: string; data?: unknown }) => void
   onRetry: () => void
+  /**
+   * 有一条未完成的轮次（断线中断/模型报错）时可以重试。
+   * 与 error 横幅分开：断线中断不会产生 error 字段，横幅不出现，用户就没有重试入口。
+   */
+  retryFailedVisible?: boolean
+  onRetryFailed?: () => void
   onDismissError: () => void
   onCite: (ref: ParsedRef) => void
   onPin: (payload: { type: 'code' | 'table' | 'summary'; title: string; content: string; sourceTool?: string }) => void
@@ -335,7 +341,7 @@ function scrollToBottom(el: HTMLDivElement) {
 }
 
 /** 对话窗口：轮次渲染 + 错误横幅 + 自动滚动/跳到最新。 */
-export function ChatWindow(props: ChatWindowProps) {  const { turns, currentTurn, isStreaming, error, errorCategory, errorTraceId, onAction, onRetry, onDismissError, onCite, onPin, onSendToChat } = props
+export function ChatWindow(props: ChatWindowProps) {  const { turns, currentTurn, isStreaming, error, errorCategory, errorTraceId, onAction, onRetry, onDismissError, onCite, onPin, onSendToChat, retryFailedVisible, onRetryFailed } = props
   const scrollRef = useRef<HTMLDivElement>(null)
   const [pinned, setPinned] = useState(true)
   const [tick, setTick] = useState(0)
@@ -388,6 +394,16 @@ export function ChatWindow(props: ChatWindowProps) {  const { turns, currentTurn
         <Button variant="outline" size="icon-sm" className="absolute bottom-4 left-1/2 -translate-x-1/2 elev-1" onClick={jumpToLatest} aria-label="跳到最新">
           <ArrowDown />
         </Button>
+      )}
+
+      {!error && retryFailedVisible && onRetryFailed && (
+        <div
+          data-slot="retry-failed-turn"
+          className="mx-4 mb-3 flex items-center gap-2 border-l-2 border-[var(--nd-rule-strong)] px-3 py-2 text-caption text-muted-foreground"
+        >
+          <span className="min-w-0 truncate">上一条回复未完成</span>
+          <Button variant="outline" size="sm" onClick={onRetryFailed}>重试</Button>
+        </div>
       )}
 
       {error && (

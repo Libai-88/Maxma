@@ -19,9 +19,10 @@
  */
 
 import type { AskUserEvent, ServerEvent } from '@/types'
+import type { SessionChannel } from '@/stores/chat'
 import { getToken, ensureTokenLoaded, resetToken } from '@/api'
 import { waitForBackend, getWsBase } from '@/utils/env'
-import { getReconnectDelay, isValidSessionId } from '@/hooks/chatTurns'
+import { getReconnectDelay, interruptedFinalAnswer, isValidSessionId } from '@/hooks/chatTurns'
 import { reconnectHealthBudget } from '@/lib/connectionNotice'
 import { handleCanvasAgentCommand } from '@/components/workbench/design/designCanvasAgentBridge'
 import { createLogger } from '@/utils/logger'
@@ -55,6 +56,33 @@ export function sendClientMessage(ws: WebSocket, message: unknown): void {
 function isChannelStillValid(sid: string): boolean {
   const ch = getChatStore().channels.get(sid)
   return !!ch && ch.initialized
+}
+
+/**
+ * 把被连接中断打断的轮次收尾：保留已流出的答案、标记未完成、记下可重试位置。
+ *
+ * 抽出前 `onopen` 与 `onclose` 各有一份几乎相同的 20 行，区别只在落盘方式
+ * （persist 还是 flush）。两份都只看 `turn.finalAnswer`，而流式答案在 done 之前
+ * 根本不在那儿——所以中断时用户已经读到的半句会消失。
+ */
+function finalizeInterruptedTurn(
+  sid: string,
+  ch: SessionChannel,
+  persist: (sid: string) => void,
+): void {
+  const interrupted = ch.currentTurn
+  if (!interrupted) return
+  interrupted.finalAnswer = interruptedFinalAnswer(interrupted)
+  ch.turns.push(interrupted)
+  // CHAT-UX-012：中断轮落库 → 绑定失败轮索引供重试定位
+  markFailedTurn(ch)
+  ch.currentTurn = null
+  ch.isStreaming = false
+  ch.streamPhase = 'error'
+  ch.streamStartedAt = null
+  ch.isAwaitingUser = false
+  ch._awaitingToolName = null
+  if (!ch.privateMode) persist(sid)
 }
 
 export async function connectSession(sid: string, onEvent: EventSink) {
@@ -182,24 +210,8 @@ export async function connectSession(sid: string, onEvent: EventSink) {
     // 必须清理否则 isStreaming 永久为 true，且中断的轮次数据会因下次 send 被覆盖而丢失。
     // 后端 WS 断开时已 cancel agent_task，所以这个 currentTurn 永远等不到 done 事件。
     if (chFinal.isStreaming && chFinal.currentTurn) {
-      const interrupted = chFinal.currentTurn
-      log.warn(`重连检测到中断的轮次 (turn.id=${interrupted.id}), 推入 turns 并重置状态`)
-      // 保留已生成的部分内容（用户能看到中断点），标记未完成
-      if (!interrupted.finalAnswer) {
-        interrupted.finalAnswer = '（连接中断，回复未完成）'
-      }
-      chFinal.turns.push(interrupted)
-      // CHAT-UX-012：中断轮落库 → 绑定失败轮索引供重试定位
-      markFailedTurn(chFinal)
-      chFinal.currentTurn = null
-      chFinal.isStreaming = false
-      chFinal.streamPhase = 'error'
-      chFinal.streamStartedAt = null
-      chFinal.isAwaitingUser = false
-      chFinal._awaitingToolName = null
-      if (!chFinal.privateMode) {
-        persistTurns(sid)
-      }
+      log.warn(`重连检测到中断的轮次 (turn.id=${chFinal.currentTurn.id}), 推入 turns 并重置状态`)
+      finalizeInterruptedTurn(sid, chFinal, persistTurns)
     }
     // CACHE-RECONCILE-001：重连成功后与后端校准本地缓存——
     // 断线期间其他窗口/其他路径可能已撤回或完成轮次
@@ -225,24 +237,9 @@ export async function connectSession(sid: string, onEvent: EventSink) {
     // 修复：WS 断开时立即清理中断的轮次，无需等待重连。
     // 如果不清理，isStreaming 永久为 true，currentTurn 卡住，后续 send() 行为异常。
     if (chFinal.isStreaming && chFinal.currentTurn) {
-      const interrupted = chFinal.currentTurn
-      log.warn(`WS 断开检测到中断的轮次 (turn.id=${interrupted.id}), 立即推入 turns 并重置状态`)
-      if (!interrupted.finalAnswer) {
-        interrupted.finalAnswer = '（连接中断，回复未完成）'
-      }
-      chFinal.turns.push(interrupted)
-      // CHAT-UX-012：中断轮落库 → 绑定失败轮索引供重试定位
-      markFailedTurn(chFinal)
-      chFinal.currentTurn = null
-      chFinal.isStreaming = false
-      chFinal.streamPhase = 'error'
-      chFinal.streamStartedAt = null
-      chFinal.isAwaitingUser = false
-      chFinal._awaitingToolName = null
-      if (!chFinal.privateMode) {
-        // WS 断开是数据可能丢失的边界，同步落盘（PERF-002）
-        flushPersistTurns(sid)
-      }
+      log.warn(`WS 断开检测到中断的轮次 (turn.id=${chFinal.currentTurn.id}), 立即推入 turns 并重置状态`)
+      // WS 断开是数据可能丢失的边界，同步落盘（PERF-002）
+      finalizeInterruptedTurn(sid, chFinal, flushPersistTurns)
     }
     // 正常关闭（code 1000）— 不重连，视为有意断开
     if (event.code === 1000) {
