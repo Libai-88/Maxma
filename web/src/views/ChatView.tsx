@@ -53,7 +53,7 @@ export default function ChatView() {
     failedTurnIndex, taskTrackerData, send, cancel, answerTaskBrief, executeTaskBrief, cancelTaskBrief,
     sendCollaborationMessage, sendTaskReview, sendUserResponse, sendExtensionUiResponse, sendArtifactAction, sendPlanResponse,
     removeTurns, dismissError, privateMode, setPrivateMode, autoApprove, setAutoApprove,
-    reconnectExhausted, reconnect, reconnectAttempts, disconnectedAt, goalState, contextUsage,
+    reconnectExhausted, reconnect, reconnectAttempts, disconnectedAt, foreignTurnActive, goalState, contextUsage,
     sendPlanMode, sendCheckpointAction, sendGoalAction, reloadTurnsFromBackend, queuedMessages,
   } = chat
 
@@ -512,6 +512,17 @@ export default function ChatView() {
 
           {/* 断线提示必须与 hasMessages 无关：欢迎屏原来什么都不显示，
               用户只看到输入框变灰，还以为是自己点错了。 */}
+          {foreignTurnActive && (
+            <div
+              role="status"
+              data-slot="foreign-turn-notice"
+              className="mx-4 mb-2 flex items-center gap-2 rounded-md border border-border bg-card px-3 py-2 text-caption text-muted-foreground"
+            >
+              <span className="size-1.5 shrink-0 rounded-full bg-primary" aria-hidden="true" />
+              <span className="font-mono text-micro">另一个窗口正在这个会话里生成回复，完成后会自动同步到这里</span>
+            </div>
+          )}
+
           <ConnectionNoticeBar
             connected={connected}
             attempts={reconnectAttempts}

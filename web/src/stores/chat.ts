@@ -119,6 +119,8 @@ export interface SessionChannel {
   reconnectAttempts: number
   /** 断开起始时间戳（ms）；用于「已等 N 秒」，连接时清空。 */
   _disconnectedAt: number | null
+  /** 别的窗口正在这个会话里生成（收到流式事件但本地没有 currentTurn）。 */
+  foreignTurnActive: boolean
   initialized: boolean
   _awaitingToolName: string | null
   privateMode: boolean
@@ -180,7 +182,7 @@ function createChannel(): SessionChannel {
     queue: { steering: [], followUp: [] },
     isChatViewActive: false, streamPhase: 'idle', unreadEvents: 0,
     streamStartedAt: null, lastActivityAt: null, lastCompletedAt: null,
-    reconnectTimer: null, reconnectAttempts: 0, _disconnectedAt: null, initialized: false,
+    reconnectTimer: null, reconnectAttempts: 0, _disconnectedAt: null, foreignTurnActive: false, initialized: false,
     _awaitingToolName: null,
     privateMode: false, autoApprove: false, permissionMode: null, _pingTimer: null, _lastPongAt: 0,
     _lastDoneTurnId: null,
@@ -206,6 +208,8 @@ export interface SessionStatus {
   disconnectedAt: number | null
   /** 有未完成的轮次（断线中断/模型报错）时需要让用户看见，哪怕它在后台 tab。 */
   failedTurnIndex: number | null
+  /** 这个会话正被另一个窗口生成着。 */
+  foreignTurnActive: boolean
 }
 
 function computeStatuses(channels: Map<string, SessionChannel>): Record<string, SessionStatus> {
@@ -221,6 +225,7 @@ function computeStatuses(channels: Map<string, SessionChannel>): Record<string, 
       lastActivityAt: ch.lastActivityAt,
       disconnectedAt: ch._disconnectedAt ?? null,
       failedTurnIndex: ch.failedTurnIndex ?? null,
+      foreignTurnActive: ch.foreignTurnActive ?? false,
     }
   }
   return map

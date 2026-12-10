@@ -26,6 +26,7 @@ import {
   type SessionChannel,
 } from './chat/turnStore'
 import { isValidSessionId, backendMessagesToTurns } from '@/hooks/chatTurns'
+import { foreignTurnTransition } from '@/lib/foreignTurn'
 
 const log = createLogger('chat')
 
@@ -91,6 +92,19 @@ export function handleEventForChannel(sid: string, event: ServerEvent) {
   // 它们不依赖 currentTurn——空闲时也必须生效，所以必须在下面的 turn 守卫之前。
   const ch = getChatStore().channels.get(sid)
   if (!ch) return
+
+  // 别的窗口发起的回合：事件会广播到这里，但本地没有 currentTurn。
+  // 不标记的话这个窗口看起来完全空闲——用户会在"以为没在跑"时发第二条
+  // （后端回 BUSY，旧版还会广播出去把对方那一轮终结）。
+  const transition = foreignTurnTransition(event.type, ch.currentTurn != null)
+  if (transition === 'start' && !ch.foreignTurnActive) {
+    ch.foreignTurnActive = true
+    touch()
+  } else if (transition === 'stop' && ch.foreignTurnActive) {
+    ch.foreignTurnActive = false
+    touch()
+  }
+
   if (handleSessionEvent(sid, event, ch)) return
 
   handleTurnEvent(sid, event, ch)
@@ -634,6 +648,7 @@ export function useChat(sessionId: string) {
   const reconnectExhausted = !!chView && !chView.connected && chView.reconnectAttempts >= MAX_RECONNECT_ATTEMPTS
   // 断开起始时间由连接层记录（只记第一次），界面据此显示「已等 N 秒」。
   const disconnectedAt = chView?._disconnectedAt ?? null
+  const foreignTurnActive = chView?.foreignTurnActive ?? false
   const reconnectAttempts = chView?.reconnectAttempts ?? 0
 
   function reconnect() {
@@ -677,7 +692,7 @@ export function useChat(sessionId: string) {
     contextUsage, taskTrackerData,
     // QUEUE-001：排队中的 steering / followUp 消息（运行中连发时可见）
     queuedMessages: activeChannel.value?.queue ?? { steering: [], followUp: [] },
-    reconnectExhausted, reconnect, reconnectAttempts, disconnectedAt,
+    reconnectExhausted, reconnect, reconnectAttempts, disconnectedAt, foreignTurnActive,
     send, cancel, answerTaskBrief, executeTaskBrief, cancelTaskBrief, sendCollaborationMessage, sendTaskReview, sendUserResponse, sendExtensionUiResponse, sendArtifactAction, sendPlanResponse, sendPlanMode, sendCheckpointAction, removeTurns,
     reloadTurnsFromBackend,
     dismissError,

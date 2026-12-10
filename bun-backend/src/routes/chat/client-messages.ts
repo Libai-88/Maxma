@@ -377,8 +377,14 @@ export function handleChatMessage(hub: ChatWsHub, ws: ServerWebSocket<WsData>, r
 
     // CONN-MUTEX-001：运行中拒绝新 turn。turnStates 在 chat 接受时同步登记、
     // done 时清除——比 kernel currentGuard（异步置位）更早，消除竞态窗口。
+    // CONN-MUTEX-001：运行中拒绝新 turn。turnStates 在 chat 接受时同步登记、
+    // done 时清除——比 kernel currentGuard（异步置位）更早，消除竞态窗口。
+    //
+    // ⚠️ 只回**本连接**，不能 broadcast：跨窗口时另一窗口正跑着这一轮，
+    // 广播过去会被它当成自己那一轮的错误，把正在生成的回答就地终结
+    // （2026-12-10 真机复现：窗口 B 点发送 → 窗口 A 的流式回复被杀）。
     if (record?.currentGuard || hasTurnState(sessionId)) {
-      hub.broadcast(sessionId, {
+      ws.send(JSON.stringify({
         type: "error",
         payload: {
           code: "BUSY",
@@ -386,7 +392,7 @@ export function handleChatMessage(hub: ChatWsHub, ws: ServerWebSocket<WsData>, r
           category: "system_error",
           trace_id: crypto.randomUUID().replace(/-/g, ""),
         },
-      });
+      }));
       return;
     }
 

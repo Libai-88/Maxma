@@ -93,6 +93,11 @@ const server = Bun.serve({
         for (const up of upstreams) { try { up.close(4000, "proxy drop"); } catch { /* */ } }
         upstreams.clear();
       }
+      // 只踢最老的一条：验证"某个窗口断线、其它窗口不受影响"的跨窗口场景。
+      if (url.searchParams.get("closeOldest") === "1") {
+        const oldest = upstreams.values().next().value;
+        if (oldest) { try { oldest.close(4000, "proxy drop oldest"); } catch { /* */ } upstreams.delete(oldest); }
+      }
       return Response.json({ ok: true, flag: flag(), upstreams: upstreams.size, stubHits });
     }
 

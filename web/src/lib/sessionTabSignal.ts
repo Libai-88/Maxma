@@ -13,6 +13,8 @@ export interface SessionTabStatusInput {
   isAwaitingUser: boolean
   disconnectedAt: number | null
   failedTurnIndex: number | null
+  /** 另一个窗口正在这个会话里生成。 */
+  foreignTurnActive?: boolean
 }
 
 export interface SessionTabSignal {
@@ -36,7 +38,7 @@ export function sessionTabSignal(status: SessionTabStatusInput | undefined): Ses
       titleSuffix: ' — 连接已断开，切过去可手动重连',
     }
   }
-  if (status.isStreaming) {
+  if (status.isStreaming || status.foreignTurnActive) {
     return { dotClassName: 'bg-primary', dotLabel: '后台输出中', titleSuffix: null }
   }
   if (status.isAwaitingUser) {
