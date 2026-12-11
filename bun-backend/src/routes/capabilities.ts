@@ -441,20 +441,43 @@ export function createCapabilitiesRoutes(deps: CapabilitiesDeps): Hono {
   });
 
 
+  // SkillHub 市场翻页/回退频繁；正向 60s、失败 30s，断网连点不会积压 15s 超时请求。
+  const SKILL_MARKET_TTL_MS = 60_000;
+  const SKILL_MARKET_FAIL_TTL_MS = 30_000;
+  const skillMarketCache = new Map<string, { at: number; ok: boolean; body: unknown }>();
+  const rememberSkillMarket = (key: string, value: { at: number; ok: boolean; body: unknown }) => {
+    if (skillMarketCache.size >= 200) {
+      const oldest = skillMarketCache.keys().next().value;
+      if (oldest !== undefined) skillMarketCache.delete(oldest);
+    }
+    skillMarketCache.set(key, value);
+  };
+
   app.get("/api/skills/market", async (c) => {
     const keyword = (c.req.query("q") ?? "").trim().slice(0, 160);
     const page = Math.max(1, Math.min(5000, Number(c.req.query("page") ?? 1) || 1));
     const pageSize = Math.max(1, Math.min(50, Number(c.req.query("page_size") ?? 20) || 20));
+    const key = `${keyword}\u0000${page}\u0000${pageSize}`;
+    const cached = skillMarketCache.get(key);
+    if (cached && Date.now() - cached.at < (cached.ok ? SKILL_MARKET_TTL_MS : SKILL_MARKET_FAIL_TTL_MS)) {
+      return c.json(cached.body, cached.ok ? 200 : 502);
+    }
+    const fail = (detail: string) => {
+      rememberSkillMarket(key, { at: Date.now(), ok: false, body: { detail } });
+      return c.json({ detail }, 502);
+    };
     const query = new URLSearchParams({ page: String(page), pageSize: String(pageSize), sortBy: "downloads", order: "desc" });
     if (keyword) query.set("keyword", keyword);
     try {
       const response = await fetch("https://api.skillhub.cn/api/skills?" + query.toString(), { signal: AbortSignal.timeout(15_000) });
-      if (!response.ok) return c.json({ detail: "SkillHub 暂不可用（HTTP " + response.status + "）" }, 502);
+      if (!response.ok) return fail("SkillHub 暂不可用（HTTP " + response.status + "）");
       const payload = await response.json() as { code?: number; message?: string; data?: { total?: number; skills?: unknown[] } };
-      if (payload.code !== 0 || !payload.data) return c.json({ detail: payload.message ?? "SkillHub 响应异常" }, 502);
-      return c.json({ total: payload.data.total ?? 0, skills: payload.data.skills ?? [], page, page_size: pageSize });
+      if (payload.code !== 0 || !payload.data) return fail(payload.message ?? "SkillHub 响应异常");
+      const body = { total: payload.data.total ?? 0, skills: payload.data.skills ?? [], page, page_size: pageSize };
+      rememberSkillMarket(key, { at: Date.now(), ok: true, body });
+      return c.json(body);
     } catch (error) {
-      return c.json({ detail: "SkillHub 连接失败: " + (error instanceof Error ? error.message : String(error)) }, 502);
+      return fail("SkillHub 连接失败: " + (error instanceof Error ? error.message : String(error)));
     }
   });
 

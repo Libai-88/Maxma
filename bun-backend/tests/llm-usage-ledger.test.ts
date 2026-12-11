@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { resetDbInitForTest } from "../src/db/core";
 
 let dataDir = "";
 let previousDataDir: string | undefined;
@@ -15,6 +16,7 @@ beforeEach(() => {
 afterEach(() => {
   if (previousDataDir === undefined) delete process.env.MAXMA_DATA_DIR;
   else process.env.MAXMA_DATA_DIR = previousDataDir;
+  resetDbInitForTest();
   fs.rmSync(dataDir, { recursive: true, force: true });
 });
 

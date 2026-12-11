@@ -14,7 +14,7 @@ import * as path from "node:path";
 import type { Database } from "bun:sqlite";
 import * as ts from "typescript";
 
-import { codeIndexDbPath, deleteFile, getFileMeta, knownPathsForRoot, openCodeIndexDb, readRootRow, upsertFile, writeRootRow, type IndexRootRow } from "./store";
+import { closeCodeIndexDb, codeIndexDbPath, deleteFile, getFileMeta, knownPathsForRoot, openCodeIndexDb, readRootRow, upsertFile, writeRootRow, type IndexRootRow } from "./store";
 import { extractSymbols, isTypeScriptFile, type CodeSymbol } from "./symbols";
 
 const IGNORED_DIRS = new Set([
@@ -112,7 +112,7 @@ export function getCodeIndexStatus(dbPath?: string, roots?: Array<{ path: string
     const wanted = roots ?? [];
     return wanted.map((item) => rootStatus(db, normalizeRoot(item.path), item.label ?? ""));
   } finally {
-    db.close();
+    closeCodeIndexDb(db);
   }
 }
 
@@ -141,7 +141,7 @@ export function startCodeIndex(
     void runIndex(realRoot, options, dbPath, job);
     return status;
   } finally {
-    db.close();
+    closeCodeIndexDb(db);
   }
 }
 
@@ -234,7 +234,7 @@ async function runIndex(root: string, options: CodeIndexOptions, dbPath: string,
       });
       console.info(`[code-index] ${root}: ${seen.size} files in ${Date.now() - startedAt}ms${job.cancelled ? " (cancelled)" : ""}`);
     } finally {
-      db.close();
+      closeCodeIndexDb(db);
     }
   } catch (error) {
     try {
@@ -251,7 +251,7 @@ async function runIndex(root: string, options: CodeIndexOptions, dbPath: string,
           progress: job.progress,
         });
       } finally {
-        db.close();
+        closeCodeIndexDb(db);
       }
     } catch {
       /* status 写失败不能盖住真实错误 */
@@ -312,7 +312,7 @@ export function searchCode(query: string, limit = 20, dbPath = codeIndexDbPath()
     if (error instanceof Error) return [];
     throw error;
   } finally {
-    db.close();
+    closeCodeIndexDb(db);
   }
 }
 
@@ -343,7 +343,7 @@ export function listSymbols(options: { path?: string; query?: string; limit?: nu
     }
     return rows.map(mapSymbolRow);
   } finally {
-    db.close();
+    closeCodeIndexDb(db);
   }
 }
 
@@ -379,7 +379,7 @@ export function findDefinition(name: string, dbPath = codeIndexDbPath()): CodeSy
       WHERE s.name_lower LIKE ? ORDER BY s.name_lower, s.line LIMIT 20
     `).all(`%${exact}%`) as Array<Record<string, unknown>>).map(mapSymbolRow);
   } finally {
-    db.close();
+    closeCodeIndexDb(db);
   }
 }
 
@@ -437,7 +437,7 @@ export function findReferences(name: string, limit = 50, dbPath = codeIndexDbPat
     }
     return hits;
   } finally {
-    db.close();
+    closeCodeIndexDb(db);
   }
 }
 

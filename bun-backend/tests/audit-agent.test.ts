@@ -12,6 +12,7 @@ import * as path from "node:path";
 import type { Hono } from "hono";
 
 import { authHeaderFor } from "./_helpers/auth";
+import { resetDbInitForTest } from "../src/db/core";
 import { addWorkspaceRoot } from "../src/services/workspace-store";
 
 let dataDir = "";
@@ -31,6 +32,7 @@ beforeEach(() => {
 afterEach(() => {
   if (prevDataDir === undefined) delete process.env.MAXMA_DATA_DIR;
   else process.env.MAXMA_DATA_DIR = prevDataDir;
+  resetDbInitForTest();
   fs.rmSync(dataDir, { recursive: true, force: true });
   fs.rmSync(workspace, { recursive: true, force: true });
   fs.rmSync(outside, { recursive: true, force: true });

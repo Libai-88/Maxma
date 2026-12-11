@@ -212,7 +212,24 @@ export interface SessionStatus {
   foreignTurnActive: boolean
 }
 
-function computeStatuses(channels: Map<string, SessionChannel>): Record<string, SessionStatus> {
+function statusEqual(a: SessionStatus, b: SessionStatus | undefined): boolean {
+  return Boolean(b)
+    && a.connected === b!.connected
+    && a.isStreaming === b!.isStreaming
+    && a.isAwaitingUser === b!.isAwaitingUser
+    && a.streamPhase === b!.streamPhase
+    && a.unreadEvents === b!.unreadEvents
+    && a.streamStartedAt === b!.streamStartedAt
+    && a.lastActivityAt === b!.lastActivityAt
+    && a.disconnectedAt === b!.disconnectedAt
+    && a.failedTurnIndex === b!.failedTurnIndex
+    && a.foreignTurnActive === b!.foreignTurnActive
+}
+
+function computeStatuses(
+  channels: Map<string, SessionChannel>,
+  previous?: Record<string, SessionStatus>,
+): Record<string, SessionStatus> {
   const map: Record<string, SessionStatus> = {}
   for (const [sid, ch] of channels) {
     map[sid] = {
@@ -227,6 +244,12 @@ function computeStatuses(channels: Map<string, SessionChannel>): Record<string, 
       failedTurnIndex: ch.failedTurnIndex ?? null,
       foreignTurnActive: ch.foreignTurnActive ?? false,
     }
+  }
+  // token 频率的 bump 不该让所有标签栏订阅者跟着换引用：字段没变就复用旧对象。
+  if (previous) {
+    const keys = Object.keys(map)
+    const prevKeys = Object.keys(previous)
+    if (keys.length === prevKeys.length && keys.every((sid) => statusEqual(map[sid], previous[sid]))) return previous
   }
   return map
 }
@@ -357,14 +380,14 @@ export const useChatStore = create<ChatState>()((set, get) => ({
   /** 确保通道存在并 bump（事件处理/连接状态变更后调用）。 */
   ensureChannel(sid: string): SessionChannel {
     const ch = get().getChannel(sid)
-    set(s => ({ version: s.version + 1, allSessionStatuses: computeStatuses(s.channels) }))
+    set(s => ({ version: s.version + 1, allSessionStatuses: computeStatuses(s.channels, s.allSessionStatuses) }))
     return ch
   },
 
   removeChannel(sid: string): void {
     const s = get()
     s.channels.delete(sid)
-    set(st => ({ version: st.version + 1, allSessionStatuses: computeStatuses(st.channels) }))
+    set(st => ({ version: st.version + 1, allSessionStatuses: computeStatuses(st.channels, st.allSessionStatuses) }))
   },
 
   /**
@@ -384,12 +407,12 @@ export const useChatStore = create<ChatState>()((set, get) => ({
     ch.connected = false
     ch.initialized = false
     get().channels.delete(sid)
-    set(st => ({ version: st.version + 1, allSessionStatuses: computeStatuses(st.channels) }))
+    set(st => ({ version: st.version + 1, allSessionStatuses: computeStatuses(st.channels, st.allSessionStatuses) }))
   },
 
   /** 每次事件处理/状态变更后调用：递增 version 触发订阅组件重渲染，并刷新派生状态。 */
   bump(): void {
-    set(s => ({ version: s.version + 1, allSessionStatuses: computeStatuses(s.channels) }))
+    set(s => ({ version: s.version + 1, allSessionStatuses: computeStatuses(s.channels, s.allSessionStatuses) }))
   },
 
   setAllSessionStatuses(statuses: Record<string, SessionStatus>): void {
@@ -402,7 +425,7 @@ export const useChatStore = create<ChatState>()((set, get) => ({
     if (!ch) return
     ch.isChatViewActive = active
     if (active) ch.unreadEvents = 0
-    set(s => ({ version: s.version + 1, allSessionStatuses: computeStatuses(s.channels) }))
+    set(s => ({ version: s.version + 1, allSessionStatuses: computeStatuses(s.channels, s.allSessionStatuses) }))
   },
 
   removeTurnsFromStorage(sid: string): void {

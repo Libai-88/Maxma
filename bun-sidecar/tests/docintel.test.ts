@@ -5,6 +5,7 @@ import { strToU8, zipSync } from "fflate";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { cancelDocIndex, getDocIndexStatus, startDocIndex } from "../src/docintel/index";
+import { resetDocIndexDbCacheForTest } from "../src/docintel/store";
 import { readDoc, searchDocs } from "../src/docintel/search";
 import { docReadTool, docSearchTool } from "../src/tools/doc";
 
@@ -17,6 +18,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  resetDocIndexDbCacheForTest();
   fs.rmSync(root, { recursive: true, force: true });
 });
 

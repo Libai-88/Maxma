@@ -46,7 +46,7 @@ import { ConnectorRegistry } from "./services/connector-registry";
 import { startBackgroundSync, stopBackgroundSync } from "./services/opencode-zen";
 import { startKiloBackgroundSync, stopKiloBackgroundSync } from "./services/kilo-free";
 import { registerMagpieRoutes, startMagpieBootstrap } from "./services/magpie";
-import { initializeDatabase } from "./db/core";
+import { closeSharedConnections, initializeDatabase } from "./db/core";
 import { getMetrics } from "./metrics";
 import { getErrorCollector } from "./error-collector";
 import { startLlmUsageRetentionTask } from "./llm-usage-ledger";
@@ -408,6 +408,7 @@ export async function gracefulShutdown(reason: string): Promise<void> {
   } catch (err) {
     console.warn(`[shutdown] metrics flush failed: ${String(err)}`);
   }
+  closeSharedConnections();
   console.info("[shutdown] graceful shutdown done");
 }
 

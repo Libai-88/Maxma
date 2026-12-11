@@ -14,6 +14,7 @@ import * as path from "node:path";
 import type { Database } from "bun:sqlite";
 
 import {
+  closeDocIndexDb,
   deleteFile,
   docIndexDbPath,
   getFileMeta,
@@ -129,7 +130,7 @@ export function getDocIndexStatus(dbPath?: string, roots?: Array<{ path: string;
       }
     });
   } finally {
-    db.close();
+    closeDocIndexDb(db);
   }
 }
 
@@ -157,7 +158,7 @@ export function startDocIndex(root: string, options: DocIndexOptions = {}, dbPat
     void runIndex(realRoot, options, dbPath, job);
     return status;
   } finally {
-    db.close();
+    closeDocIndexDb(db);
   }
 }
 
@@ -290,7 +291,7 @@ async function runIndex(root: string, options: DocIndexOptions, dbPath: string, 
         `[doc-index] ${root}: ${stats.fileCount} files / ${stats.chunkCount} chunks in ${Date.now() - startedAt}ms${job.cancelled ? " (cancelled)" : ""}`,
       );
     } finally {
-      db.close();
+      closeDocIndexDb(db);
     }
   } catch (error) {
     try {
@@ -310,7 +311,7 @@ async function runIndex(root: string, options: DocIndexOptions, dbPath: string, 
           progress: job.progress,
         });
       } finally {
-        db.close();
+        closeDocIndexDb(db);
       }
     } catch {
       /* 状态写失败不能盖住真实错误 */

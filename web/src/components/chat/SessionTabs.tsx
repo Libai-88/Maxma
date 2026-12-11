@@ -4,7 +4,7 @@
  * 切 tab 只切 sessionId，不断开旧通道；后台流式输出继续写入各自 channel。
  */
 
-import { useEffect } from 'react'
+import { useEffect, useMemo } from 'react'
 import { Plus, X } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 
@@ -46,8 +46,12 @@ export function SessionTabs() {
 
   // 与页头、会话抽屉同一口径：没名字的会话显示首条消息，没聊过的显示「新会话」，
   // 不再把裸 id 摆到标签上（空会话曾经「页头新会话、标签一串 id」）。
+  const titlesById = useMemo(
+    () => new Map(sessions.map((session) => [session.session_id, sessionTitle(session)])),
+    [sessions],
+  )
   function titleOf(id: string): string {
-    return sessionTitle(sessions.find((session) => session.session_id === id) ?? { session_id: id })
+    return titlesById.get(id) ?? sessionTitle({ session_id: id })
   }
 
   async function close(id: string) {

@@ -49,14 +49,27 @@ function canvasPrompt(): string {
   ].join("\n");
 }
 
+/** 文件签名：mtime + 大小；缺失文件返回占位，配置切换后下一会话自然失效。 */
+function statSig(file: string): string {
+  try {
+    const stat = fs.statSync(file);
+    return `${stat.mtimeMs}:${stat.size}`;
+  } catch {
+    return "-";
+  }
+}
+
+const stickerPromptCache = new Map<string, { sig: string; text: string }>();
+
 function stickerPrompt(dataDir: string, bundleDir: string): string {
+  const settingsPath = path.join(dataDir, "stickers", "settings.json");
   let settings: {
     promptEnabled?: boolean;
     enabledPacks?: string[];
     sendGear?: string;
   } = {};
   try {
-    settings = JSON.parse(fs.readFileSync(path.join(dataDir, "stickers", "settings.json"), "utf8")) as typeof settings;
+    settings = JSON.parse(fs.readFileSync(settingsPath, "utf8")) as typeof settings;
   } catch {
     /* 首次启动还没写 settings：按默认开启、全部图库处理 */
   }
@@ -78,6 +91,16 @@ function stickerPrompt(dataDir: string, bundleDir: string): string {
   const enabled = Array.isArray(settings.enabledPacks)
     ? settings.enabledPacks
     : packs.map((p) => p.id);
+  const cacheKey = `${dataDir}\u0000${bundleDir}`;
+  const sig = [
+    statSig(settingsPath),
+    ...packs.map((pack) => statSig(path.join(pack.path, "index.db"))),
+    settings.promptEnabled === true ? "on" : "default",
+    [...enabled].sort().join(","),
+    settings.sendGear ?? "auto",
+  ].join("|");
+  const cached = stickerPromptCache.get(cacheKey);
+  if (cached?.sig === sig) return cached.text;
   const counts = new Map<string, number>();
   for (const pack of packs) {
     if (!enabled.includes(pack.id)) continue;
@@ -102,12 +125,15 @@ function stickerPrompt(dataDir: string, bundleDir: string): string {
         : gear === "active"
           ? "主动发图档位：积极。气氛合适就发，但别每条机械加。"
           : "主动发图档位：自动。看气氛，正事/严肃话题克制。";
-  return [
+  const text = [
     "## 表情贴纸",
     `默认写情绪标签 \`[表情: 开心]\`，系统按情绪稳定挑一张；需要特定图时才 send_meme 拿候选并原样抄回。不要把图片路径贴进回复。`,
     `可用分类：${tags || "happy angry sad shy confused daily"}`,
     gearLine,
   ].join("\n");
+  if (stickerPromptCache.size >= 32) stickerPromptCache.delete(stickerPromptCache.keys().next().value!);
+  stickerPromptCache.set(cacheKey, { sig, text });
+  return text;
 }
 
 /**
@@ -217,9 +243,26 @@ function readPersonaComponent(dataDir: string, bundleDir: string, name: string):
  * （commit 37ab9b23 引入 MAXMA.md），`8d1d864f` 删 Python 源码时注入代码随之消失，
  * 但两个文件仍被两种打包脚本拷进产物。结果是随包分发一堆没人读的提示词，
  * 其中 AGENTS.md 还整篇写着上一代引擎的工具名。现在恢复注入，并按真实工具面重写。
- */export function buildPersonaSystemPrompt(options: { dataDir: string; bundleDir?: string }): string {
+ */
+const personaPromptCache = new Map<string, { sig: string; text: string }>();
+
+export function buildPersonaSystemPrompt(options: { dataDir: string; bundleDir?: string }): string {
   const bundleDir = options.bundleDir ?? options.dataDir;
-  const soul = readText(activePersonaFile(options.dataDir, bundleDir));
+  const cacheKey = `${options.dataDir}\u0000${bundleDir}`;
+  const soulFile = activePersonaFile(options.dataDir, bundleDir);
+  const stickerSection = stickerPrompt(options.dataDir, bundleDir);
+  const personaDirs = [options.dataDir, bundleDir].map((dir) => path.join(dir, "config", "personas"));
+  const watched = [
+    ...personaDirs.map((dir) => path.join(dir, "active_persona.yaml")),
+    ...personaDirs.map((dir) => path.join(dir, "SOUL.md")),
+    soulFile,
+    ...personaDirs.flatMap((dir) => ["MAXMA.md", "AGENTS.md", "USER.md"].map((name) => path.join(dir, name))),
+    path.join(options.dataDir, "config", "onboarding.json"),
+  ];
+  const sig = watched.map(statSig).join("|") + `|${stickerSection}`;
+  const cached = personaPromptCache.get(cacheKey);
+  if (cached?.sig === sig) return cached.text;
+  const soul = readText(soulFile);
   const maxmaIdentity = readPersonaComponent(options.dataDir, bundleDir, "MAXMA.md");
   const behaviorRules = readPersonaComponent(options.dataDir, bundleDir, "AGENTS.md");
   const user = readPersonaComponent(options.dataDir, bundleDir, "USER.md");
@@ -232,19 +275,22 @@ function readPersonaComponent(dataDir: string, bundleDir: string, name: string):
   } catch {
     // Keep a neutral name when onboarding preferences are absent or invalid.
   }
-  return [
+  const text = [
     maxmaIdentity,
     capabilitiesBlock(),
     behaviorRules,
     soul,
     user ? `## 用户档案\n${user}` : "",
-    stickerPrompt(options.dataDir, bundleDir),
+    stickerSection,
     genUiPrompt(),
     canvasPrompt(),
   ]
     .filter(Boolean)
     .join("\n\n")
     .replaceAll("{{USER_NAME}}", userName);
+  if (personaPromptCache.size >= 32) personaPromptCache.delete(personaPromptCache.keys().next().value!);
+  personaPromptCache.set(cacheKey, { sig, text });
+  return text;
 }
 
 export function loadPersonaSystemPrompt(): string {

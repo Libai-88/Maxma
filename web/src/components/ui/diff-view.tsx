@@ -30,14 +30,24 @@ function patchLines(patch: string): string[] {
 }
 
 /** Lines added and removed by a unified patch, headers aside. */
+const patchStatsCache = new Map<string, { added: number; removed: number }>()
+
 function patchStats(patch: string): { added: number; removed: number } {
+  const cached = patchStatsCache.get(patch)
+  if (cached) return cached
   let added = 0
   let removed = 0
   for (const line of patchLines(patch)) {
     if (line.startsWith("+")) added++
     else if (line.startsWith("-")) removed++
   }
-  return { added, removed }
+  const result = { added, removed }
+  if (patchStatsCache.size >= 256) {
+    const oldest = patchStatsCache.keys().next().value
+    if (oldest !== undefined) patchStatsCache.delete(oldest)
+  }
+  patchStatsCache.set(patch, result)
+  return result
 }
 
 function DiffStats({ added, removed, className }: { added: number; removed: number; className?: string }) {

@@ -10,12 +10,9 @@
  *     语义），get_history 的 cutoff 字符串比较才正确
  */
 
-import * as fs from "node:fs";
-import * as path from "node:path";
+import type { Database } from "bun:sqlite";
 
-import { Database } from "bun:sqlite";
-
-import { getApiDataDir } from "./app-paths";
+import { getConnection, initializeDatabase } from "./db/core";
 
 // ── Histogram ──
 
@@ -275,20 +272,9 @@ export class Metrics {
   // ── 持久化（maxma.db metrics_snapshots 表，schema 同 Python db/metrics.py）──
 
   private openDb(): Database {
-    fs.mkdirSync(getApiDataDir(), { recursive: true });
-    const db = new Database(path.join(getApiDataDir(), "maxma.db"));
-    db.exec(
-      `CREATE TABLE IF NOT EXISTS metrics_snapshots (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        timestamp TEXT NOT NULL,
-        uptime_seconds REAL,
-        http_json TEXT,
-        tools_json TEXT,
-        llm_json TEXT,
-        errors_json TEXT
-      )`,
-    );
-    return db;
+    // 统一走 db/core：带 WAL/busy_timeout/foreign_keys，DDL 由 v15 迁移负责。
+    initializeDatabase();
+    return getConnection();
   }
 
   persistSnapshot(now: Date = new Date()): void {

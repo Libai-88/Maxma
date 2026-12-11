@@ -58,14 +58,6 @@ export default function ChatView() {
   } = chat
 
   const [providerLoadFailed, setProviderLoadFailed] = useState(false)
-  // 断线计时：断开时每秒走一格（连上不动）。只用于「已等 N 秒」，不参与业务判定。
-  const [nowTick, setNowTick] = useState(() => Date.now())
-  useEffect(() => {
-    if (connected) return
-    setNowTick(Date.now())
-    const timer = setInterval(() => setNowTick(Date.now()), 1000)
-    return () => clearInterval(timer)
-  }, [connected])
   const [providerRetrying, setProviderRetrying] = useState(false)
   const [moreMenuOpen, setMoreMenuOpen] = useState(false)
   /** 会话重命名草稿：打开菜单时用当前名字回填（没有名字就是空，不是 id）。 */
@@ -537,7 +529,6 @@ export default function ChatView() {
             connected={connected}
             attempts={reconnectAttempts}
             disconnectedAt={disconnectedAt}
-            now={nowTick}
             exhausted={reconnectExhausted}
             onRetry={reconnect}
           />

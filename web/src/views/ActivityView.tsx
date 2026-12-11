@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Info, List, RefreshCw, Trash2 } from 'lucide-react'
 import { useActivityStore } from '@/stores/activity'
@@ -57,7 +57,15 @@ function formatTime(ts: number): string {
 }
 
 export default function ActivityView() {
-  const activity = useActivityStore()
+  // 只订阅用到的字段：SSE 每来一条事件就换一次 records，整对象订阅会连无关字段一起重渲染。
+  const activity = {
+    lastEventAt: useActivityStore((s) => s.lastEventAt),
+    stats: useActivityStore((s) => s.stats),
+    records: useActivityStore((s) => s.records),
+    connectionState: useActivityStore((s) => s.connectionState),
+    clear: useActivityStore((s) => s.clear),
+    fetchRecent: useActivityStore((s) => s.fetchRecent),
+  }
   const [categoryFilter, setCategoryFilter] = useState('all')
   const [recentPulse, setRecentPulse] = useState(false)
 
@@ -86,6 +94,10 @@ export default function ActivityView() {
     ? activity.records
     : activity.records.filter(r => r.category === categoryFilter)
   const displayRecords = [...records].reverse()
+  const timeByTs = useMemo(
+    () => new Map(activity.records.map((r) => [r.timestamp, formatTime(r.timestamp)])),
+    [activity.records],
+  )
 
   const statusLabel = STATUS_LABELS[activity.connectionState] ?? ''
   const statusTitle = STATUS_TITLES[activity.connectionState] ?? ''
@@ -144,17 +156,22 @@ export default function ActivityView() {
         <span className="nd-meta">{displayRecords.length} / {activity.records.length} 条</span>
       </div>
 
-      <div className={cn('activity-log', displayRecords.length < 12 && 'is-short')} aria-live="polite" aria-label="活动记录">
-        {displayRecords.map(record => (
+      {/* 读屏器只播报最新一条，不再把整块列表当变更念一遍。 */}
+      <div className="sr-only" aria-live="polite" aria-atomic="true">
+        {displayRecords[0] ? `${CATEGORY_LABELS[displayRecords[0].category] ?? displayRecords[0].category}：${displayRecords[0].message}` : ''}
+      </div>
+
+      <div className={cn('activity-log', displayRecords.length < 12 && 'is-short')} aria-label="活动记录">
+        {displayRecords.map((record, index) => (
           <div
-            key={`${record.timestamp}-${record.event_type}-${record.session_id || record.turn_id || ''}`}
+            key={`${record.timestamp}-${record.event_type}-${record.session_id || record.turn_id || ''}-${index}`}
             className={cn(
               'activity-row',
               record.level === 'warn' && 'is-warn',
               record.level === 'error' && 'is-error',
             )}
           >
-            <div className="activity-time">{formatTime(record.timestamp)}</div>
+            <div className="activity-time">{timeByTs.get(record.timestamp) ?? formatTime(record.timestamp)}</div>
             <div className={cn(
               'activity-category',
               record.category === 'tool' && 'text-link',

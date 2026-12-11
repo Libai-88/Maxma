@@ -9,7 +9,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 
-import { docIndexDbPath, openDocIndexDb, readRootRow, type DocLocator } from "./store";
+import { closeDocIndexDb, docIndexDbPath, openDocIndexDb, readRootRow, type DocLocator } from "./store";
 
 export interface DocSearchOptions {
   root?: string;
@@ -143,7 +143,7 @@ export function searchDocs(query: string, options: DocSearchOptions = {}): DocSe
     if (error instanceof Error) return [];
     throw error;
   } finally {
-    db.close();
+    closeDocIndexDb(db);
   }
 }
 
@@ -197,7 +197,7 @@ export function readDoc(filePath: string, options: DocReadOptions = {}): DocRead
       chunks,
     };
   } finally {
-    db.close();
+    closeDocIndexDb(db);
   }
 }
 
@@ -224,6 +224,6 @@ export function docIndexHasRoot(root: string, dbPath = docIndexDbPath()): boolea
   try {
     return readRootRow(db, normalizeRoot(root)) !== null;
   } finally {
-    db.close();
+    closeDocIndexDb(db);
   }
 }

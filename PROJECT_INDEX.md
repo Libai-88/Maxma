@@ -620,6 +620,12 @@ bash scripts/verify-all-gates.sh             # 交付前全部闸门
 审计写入统一走 `appendAuditRecord()` 的 tmp+rename（7 pass）；
 `useChat` 卸载改为按 `isStreaming/isAwaitingUser` 延迟 60s 断 WS、`pagehide` 立即 flush，实测切到设置页 3.5s 再回来长任务完整输出 1–30 且无「回复未完成」。
 
+### P1 性能与连接复用（同日追加）
+
+流式写入：`turnEvents.ts` 的 token 期 `contextUsage` 节流 100ms、`done` 强制补写；`turnStore.touch()` 浏览器内按 rAF 合并；`diff-view.patchStats` / `ChatWindow.stepLabel` 各有界缓存；`ConnectionNoticeBar` 自持断线秒表；`allSessionStatuses` 逐字段浅比较复用旧引用、`SessionTabs` 标题建 Map；`ActivityView` 按字段订阅、时间预格式化、读屏播报只挂最新一条；SkillHub 市场 60s 正向 / 30s 负缓存。
+连接：DDL 指标表进 v15 迁移，指标与 LLM 记账改用带 WAL/busy_timeout 的连接（记账共享连接由 `gracefulShutdown` checkpoint+close，测试用 `resetDbInitForTest` 释放）；code/doc 索引连接按 dbPath 缓存，`closeCodeIndexDb/closeDocIndexDb` 为共享连接的空操作；系统提示词按文件 mtime + 贴纸图库签名缓存（`persona-prompt-cache.test.ts` 验证人设切换立即生效）。
+回归：三端 `tsc --noEmit` 干净；web **298 pass**、后端定向 **36 pass**、sidecar 定向 **128 pass**。真机长回复 1–40 完整输出（6.2s），首轮 **0 个 long task**；120 次合成输入事件 153ms（空闲）/ 92ms（流式），无回归。
+
 ## 版本事实
 
 `version.py` 为单一数据源；发布前核对 `version.py`、`web/package.json`、`desktop/package.json`、`portable.flag` 与 Git tag。

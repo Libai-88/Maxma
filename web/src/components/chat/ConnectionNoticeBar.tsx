@@ -8,6 +8,7 @@
  * 文案由 `lib/connectionNotice.ts` 决定（纯函数，可单测）；这里只负责渲染与点击。
  */
 
+import { useEffect, useState } from 'react'
 import { Loader2, PlugZap } from 'lucide-react'
 
 import { connectionNotice } from '@/lib/connectionNotice'
@@ -17,12 +18,19 @@ export interface ConnectionNoticeBarProps {
   connected: boolean
   attempts: number
   disconnectedAt: number | null
-  now: number
   exhausted: boolean
   onRetry: () => void
 }
 
-export function ConnectionNoticeBar({ connected, attempts, disconnectedAt, now, exhausted, onRetry }: ConnectionNoticeBarProps) {
+export function ConnectionNoticeBar({ connected, attempts, disconnectedAt, exhausted, onRetry }: ConnectionNoticeBarProps) {
+  // 每秒计时只重渲染这一条提示，不再把整棵对话树带着每秒刷一遍。
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    if (connected) return
+    setNow(Date.now())
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [connected])
   const notice = connectionNotice({ connected, attempts, disconnectedAt, now, exhausted })
   if (!notice.visible) return null
 

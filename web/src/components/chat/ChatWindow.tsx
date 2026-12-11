@@ -46,7 +46,12 @@ export interface ChatWindowProps {
 }
 
 /** 工具名 → 人类可读的一行（Solid Glass：说清做了什么，而不是工具名+参数）。 */
+const stepLabelCache = new Map<string, string>()
+
 function stepLabel(name: string, input: string): string {
+  const key = `${name}\u0000${input}`
+  const cached = stepLabelCache.get(key)
+  if (cached !== undefined) return cached
   let parsed: unknown = input
   try { parsed = JSON.parse(input) } catch { /* plain text input */ }
   const obj = typeof parsed === 'object' && parsed !== null ? parsed as Record<string, unknown> : {}
@@ -55,14 +60,22 @@ function stepLabel(name: string, input: string): string {
   const cmd = typeof obj.command === 'string' ? obj.command : ''
   const query = typeof obj.pattern === 'string' ? obj.pattern : typeof obj.query === 'string' ? obj.query : ''
   const base = toolDisplayName(name)
+  let label: string
   if (name === 'read' || name === 'ls' || name === 'edit' || name === 'write') {
-    return short ? `${base} ${short}` : base
+    label = short ? `${base} ${short}` : base
+  } else if (name === 'bash') {
+    label = cmd ? `运行 ${cmd.slice(0, 60)}` : base
+  } else if (name === 'grep' || name === 'find' || name === 'glob' || name === 'web_search' || name === 'tavily_search') {
+    label = query ? `${base} ${query.slice(0, 40)}` : base
+  } else {
+    label = base
   }
-  if (name === 'bash') return cmd ? `运行 ${cmd.slice(0, 60)}` : base
-  if (name === 'grep' || name === 'find' || name === 'glob' || name === 'web_search' || name === 'tavily_search') {
-    return query ? `${base} ${query.slice(0, 40)}` : base
+  if (stepLabelCache.size >= 500) {
+    const oldest = stepLabelCache.keys().next().value
+    if (oldest !== undefined) stepLabelCache.delete(oldest)
   }
-  return base
+  stepLabelCache.set(key, label)
+  return label
 }
 
 function toolToStep(tc: ToolCall, turnId: string, index: number): Step {

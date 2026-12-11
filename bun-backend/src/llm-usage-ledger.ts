@@ -1,6 +1,6 @@
 import * as crypto from "node:crypto";
 
-import { getConnection, initializeDatabase } from "./db/core";
+import { getSharedConnection, initializeDatabase } from "./db/core";
 
 export const LLM_USAGE_RETENTION_DAYS = 90;
 export const LLM_USAGE_RETENTION_SECONDS = LLM_USAGE_RETENTION_DAYS * 24 * 60 * 60;
@@ -183,7 +183,7 @@ export function recordLlmUsageCall(input: LlmUsageCallInput): LlmUsageRecorded {
   initializeDatabase();
   const row = normalizeInput(input);
   const id = crypto.randomUUID();
-  const db = getConnection();
+  const db = getSharedConnection();
   try {
     const result = db.query(
       `INSERT OR IGNORE INTO llm_usage_calls (
@@ -222,7 +222,7 @@ export function recordLlmUsageCall(input: LlmUsageCallInput): LlmUsageRecorded {
     );
     return { id, inserted: result.changes > 0 };
   } finally {
-    db.close();
+    // 共享连接由 gracefulShutdown 统一 checkpoint + close。
   }
 }
 
@@ -260,14 +260,14 @@ function buildWhere(query: LlmUsageQuery): { clause: string; values: Array<strin
 
 export function getRecentLlmUsageCalls(query: LlmUsageQuery = {}): LlmUsageCallRow[] {
   initializeDatabase();
-  const db = getConnection();
+  const db = getSharedConnection();
   const where = buildWhere(query);
   try {
     return db.query(
       `SELECT * FROM llm_usage_calls WHERE ${where.clause} ORDER BY occurred_at DESC, rowid DESC LIMIT 500`,
     ).all(...where.values) as LlmUsageCallRow[];
   } finally {
-    db.close();
+    // 共享连接由 gracefulShutdown 统一 checkpoint + close。
   }
 }
 
@@ -330,7 +330,7 @@ function finalizeAggregate(aggregate: UsageAggregate): UsageAggregate {
 
 export function getLlmUsageSummary(query: LlmUsageQuery = {}): LlmUsageSummary {
   initializeDatabase();
-  const db = getConnection();
+  const db = getSharedConnection();
   const where = buildWhere(query);
   try {
     const rows = db.query(
@@ -377,19 +377,19 @@ export function getLlmUsageSummary(query: LlmUsageQuery = {}): LlmUsageSummary {
       })),
     };
   } finally {
-    db.close();
+    // 共享连接由 gracefulShutdown 统一 checkpoint + close。
   }
 }
 
 export function pruneExpiredLlmUsage(now = new Date()): number {
   initializeDatabase();
   const cutoff = new Date(now.getTime() - LLM_USAGE_RETENTION_SECONDS * 1000).toISOString();
-  const db = getConnection();
+  const db = getSharedConnection();
   try {
     const result = db.query("DELETE FROM llm_usage_calls WHERE occurred_at < ?").run(cutoff);
     return result.changes;
   } finally {
-    db.close();
+    // 共享连接由 gracefulShutdown 统一 checkpoint + close。
   }
 }
 

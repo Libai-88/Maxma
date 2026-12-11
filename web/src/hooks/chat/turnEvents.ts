@@ -55,6 +55,27 @@ import {
 } from './turnStore'
 import { recapSchedule } from './recap'
 
+/** 流式 token 的用量指标最多 10Hz 写一次，回合结束强制补最终值。 */
+const USAGE_THROTTLE_MS = 100
+const lastUsageWriteAt = new Map<string, number>()
+
+function writeLiveContextUsage(sid: string, turn: ChatTurn, tokensText: string, force = false): void {
+  if (sid !== getSessionStore().sessionId) return
+  const now = Date.now()
+  const last = lastUsageWriteAt.get(sid) ?? 0
+  if (!force && now - last < USAGE_THROTTLE_MS) return
+  lastUsageWriteAt.set(sid, now)
+  const live = getChatStore().contextUsage
+  const started = (turn as ChatTurn & { _streamStartedAt?: number })._streamStartedAt ?? now
+  ;(turn as ChatTurn & { _streamStartedAt?: number })._streamStartedAt = started
+  const outputTokens = Math.max(0, Math.floor(tokensText.length / 2))
+  getChatStore().updateContextUsage({
+    outputTokens,
+    outputSpeed: outputTokens / Math.max(0.1, (now - started) / 1000),
+    modelName: live.modelName,
+  })
+}
+
 const log = createLogger('chat')
 
 
@@ -148,17 +169,7 @@ switch (event.type) {
       // 此前会把字面 "undefined" 拼进可见回复流
       const tok = event.payload?.token
       if (typeof tok === 'string' && tok) lastThink.tokens += tok
-      if (sid === getSessionStore().sessionId) {
-        const live = getChatStore().contextUsage
-        const started = (turn as ChatTurn & { _streamStartedAt?: number })._streamStartedAt ?? Date.now()
-        ;(turn as ChatTurn & { _streamStartedAt?: number })._streamStartedAt = started
-        const outputTokens = Math.max(0, Math.floor(lastThink.tokens.length / 2))
-        getChatStore().updateContextUsage({
-          outputTokens,
-          outputSpeed: outputTokens / Math.max(0.1, (Date.now() - started) / 1000),
-          modelName: live.modelName,
-        })
-      }
+      writeLiveContextUsage(sid, turn, lastThink.tokens)
     }
     break
   }
@@ -372,6 +383,8 @@ switch (event.type) {
     if (ch.currentTurn) {
       const turnToFinalize = ch.currentTurn
       const lastThink = findLastThinking(turnToFinalize.events)
+      if (lastThink) writeLiveContextUsage(sid, turnToFinalize, lastThink.tokens, true)
+      lastUsageWriteAt.delete(sid)
       const trackBecame = lastThink?.becameAnswer
       // UX-EMPTY-001：模型返回空内容（内容过滤/拒绝）且无任何工具/思考
       // 活动时，done 到达后该轮 UI 空白（"发出去没回音"的假死感）。

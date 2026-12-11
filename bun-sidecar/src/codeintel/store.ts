@@ -45,13 +45,26 @@ export function codeIndexDbPath(override?: string): string {
   return path.join(dataRoot, "api", "data", "code-index.db");
 }
 
+const openDbs = new Map<string, Database>();
+
 export function openCodeIndexDb(dbPath = codeIndexDbPath()): Database {
+  const cached = openDbs.get(dbPath);
+  if (cached) return cached;
   fs.mkdirSync(path.dirname(dbPath), { recursive: true });
   const db = new Database(dbPath);
   db.exec("PRAGMA journal_mode=WAL");
   db.exec("PRAGMA busy_timeout=5000");
   ensureSchema(db);
+  openDbs.set(dbPath, db);
   return db;
+}
+
+/** 共享连接不随单次查询关闭；调用方统一改用这个函数。 */
+export function closeCodeIndexDb(_db: Database): void { /* no-op */ }
+
+export function resetCodeIndexDbCacheForTest(): void {
+  for (const db of openDbs.values()) db.close();
+  openDbs.clear();
 }
 
 function ensureSchema(db: Database): void {

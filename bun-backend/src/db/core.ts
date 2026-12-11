@@ -21,7 +21,7 @@ export function dbPath(): string {
   return path.join(getApiDataDir(), "maxma.db");
 }
 
-export const SCHEMA_VERSION = 14;
+export const SCHEMA_VERSION = 15;
 
 type Migration = string | ((conn: Database) => void);
 
@@ -131,6 +131,21 @@ function migrateV14CollabIntegrity(conn: Database): void {
     conn.exec("ALTER TABLE collab_snapshots ADD COLUMN leaf_id TEXT");
   }
   conn.exec("INSERT OR IGNORE INTO schema_version (version, applied_at) VALUES (14, julianday('now'))");
+}
+
+function migrateV15MetricsSnapshots(conn: Database): void {
+  // v15：运行指标快照从 metrics.ts 的自开连接迁到统一 schema。
+  conn.exec(`
+    CREATE TABLE IF NOT EXISTS metrics_snapshots (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      timestamp TEXT NOT NULL,
+      uptime_seconds REAL,
+      http_json TEXT,
+      tools_json TEXT,
+      llm_json TEXT,
+      errors_json TEXT
+    );
+    INSERT OR IGNORE INTO schema_version (version, applied_at) VALUES (15, julianday('now'));`);
 }
 
 export const SCHEMA_MIGRATIONS: Migration[] = [
@@ -438,17 +453,42 @@ export const SCHEMA_MIGRATIONS: Migration[] = [
   migrateV13CoworkFileBackups,
   // v14: 协作分享的密码派生值 + 快照的叶子指针。
   migrateV14CollabIntegrity,
+  // v15: 运行指标快照。此前由 metrics.ts 自开连接时建表，缺 WAL/busy_timeout。
+  migrateV15MetricsSnapshots,
 ];
 
 let initializedForPath: string | null = null;
 
-/** 获取一个新连接（WAL + busy_timeout + foreign_keys，与 Python 版一致）。 */
-export function getConnection(): Database {
-  const db = new Database(dbPath());
+function openConnection(file: string): Database {
+  const db = new Database(file);
   db.exec("PRAGMA journal_mode=WAL");
   db.exec("PRAGMA busy_timeout=5000");
   db.exec("PRAGMA foreign_keys=ON");
   return db;
+}
+
+/** 获取一个新连接（WAL + busy_timeout + foreign_keys，与 Python 版一致）。 */
+export function getConnection(): Database {
+  return openConnection(dbPath());
+}
+
+/** 进程内共享连接：记账等高频写不再每次 open/PRAGMA/close。 */
+const sharedConnections = new Map<string, Database>();
+
+export function getSharedConnection(file = dbPath()): Database {
+  const existing = sharedConnections.get(file);
+  if (existing) return existing;
+  const db = openConnection(file);
+  sharedConnections.set(file, db);
+  return db;
+}
+
+export function closeSharedConnections(): void {
+  for (const [file, db] of sharedConnections) {
+    try { db.exec("PRAGMA wal_checkpoint(TRUNCATE)"); } catch { /* 库不可写时直接关 */ }
+    try { db.close(); } catch { /* 已关 */ }
+    sharedConnections.delete(file);
+  }
 }
 
 /** 初始化数据库：确保目录存在、按版本运行迁移（幂等；按 dbPath 失效重跑）。 */
@@ -531,5 +571,6 @@ export function withTransaction<T>(fn: (db: Database) => T): T {
 
 /** 测试辅助：重置初始化标志（切临时数据目录后需重新迁移）。 */
 export function resetDbInitForTest(): void {
+  closeSharedConnections();
   initializedForPath = null;
 }

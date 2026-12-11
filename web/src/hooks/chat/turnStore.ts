@@ -135,10 +135,24 @@ export function getChatStore() { return useChatStore.getState() }
 
 /**
  * React 重渲染桥。通道对象可变（等价旧 Vue 响应式的对象突变），
- * 因此每次同步逻辑结束（含提前 return）排一个微任务 bump 版本号，
- * 让所有订阅 version 的组件在本次变更后渲染一次最新快照。
+ * 因此每次同步逻辑结束（含提前 return）排一次 bump 版本号。
+ * 浏览器里按帧合并（流式 token 可到几十次/秒），测试环境仍走微任务保持原时序。
  */
-export function touch() { queueMicrotask(() => getChatStore().bump()) }
+let touchScheduled = false
+
+export function touch() {
+  if (touchScheduled) return
+  touchScheduled = true
+  const flush = () => {
+    touchScheduled = false
+    getChatStore().bump()
+  }
+  if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+    window.requestAnimationFrame(flush)
+  } else {
+    queueMicrotask(flush)
+  }
+}
 export function getSessionStore() { return useSessionStore.getState() }
 
 export const refreshSessions = () => getSessionStore().refreshSessions().catch(() => {/* 保留现有列表，静默失败 */})
