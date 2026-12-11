@@ -1,0 +1,17 @@
+# 启动自检的必需文件清单（构建时原样拷进包内；MaxmaHere.exe 与 precheck.ps1 共用）
+# 相对包根目录。新增必需文件时改这里一处即可。
+server.js
+externals.json
+version.py
+portable.flag
+MaxmaHere.exe
+MaxmaHere.bat
+tools\xz.exe
+tools\precheck.ps1
+tools\runtime-manifest.txt
+README.txt
+web\dist\index.html
+node_modules\sharp\package.json
+node_modules\dsh-codearts-auth\package.json
+node_modules\@deepseek-ai\dsh-llm\package.json
+bun.exe.xz

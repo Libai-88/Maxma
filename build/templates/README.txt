@@ -13,7 +13,8 @@
    如果解出来多套一层文件夹（例如里面有另一个同名文件夹），请从里面那个目录再启动。
 
 二、启动
-1. 双击 MaxmaHere.bat。
+1. 双击 MaxmaHere.exe（推荐）。
+   如果提示缺少 .NET Framework（极少见），改双击 MaxmaHere.bat，效果一样。
    不要双击 bun.exe、server.js、bun.exe.xz —— 那些文件不是入口，点了只会报错或没反应。
 2. 首次启动会先把内置运行时解压到 data\runtime，稍等几秒，随后浏览器自动打开
    http://127.0.0.1:8000

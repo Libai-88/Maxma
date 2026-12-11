@@ -151,13 +151,16 @@ REM the extraction logic has goto labels and nested blocks, which are
 REM painful to emit through echo escaping and easy to break silently.
 REM Template is ASCII-only on purpose (see the note inside it).
 copy /y "%PROJECT_ROOT%build\templates\MaxmaHere.bat" "%PORTABLE_DIR%\MaxmaHere.bat" >nul
-if errorlevel 1 (
-    echo [ERROR] Failed to copy launcher template.
-    exit /b 1
-)
 REM Startup self-check and the Chinese guide: both are the user's first
 REM line of defense when extraction or startup fails (see README.txt).
 xcopy /e /i /q "%PROJECT_ROOT%build\templates\tools" "%PORTABLE_DIR%\tools" >nul
+REM GUI launcher: compiled with the .NET Framework compiler bundled in Windows
+REM (no SDK). MaxmaHere.exe is the primary entry; MaxmaHere.bat stays as fallback.
+call "%PROJECT_ROOT%build\compile-launcher.bat" "%PORTABLE_DIR%"
+if errorlevel 1 (
+    echo [ERROR] Failed to build the launcher MaxmaHere.exe.
+    exit /b 1
+)
 if errorlevel 1 (
     echo [ERROR] Failed to stage tools\precheck.ps1.
     exit /b 1
@@ -165,10 +168,6 @@ if errorlevel 1 (
 copy /y "%PROJECT_ROOT%build\templates\README.txt" "%PORTABLE_DIR%\README.txt" >nul
 if errorlevel 1 (
     echo [ERROR] Failed to stage README.txt.
-    exit /b 1
-)
-if errorlevel 1 (
-    echo [ERROR] Failed to copy launcher template.
     exit /b 1
 )
 
@@ -351,7 +350,7 @@ echo ========================================
 
 REM Post-build verification
 set "VERIFY_OK=1"
-for %%F in (server.js bun.exe.xz portable.flag MaxmaHere.bat tools\xz.exe tools\precheck.ps1 tools\runtime-manifest.txt README.txt) do (
+for %%F in (server.js bun.exe.xz portable.flag MaxmaHere.exe MaxmaHere.bat tools\xz.exe tools\precheck.ps1 tools\required-files.txt tools\runtime-manifest.txt README.txt) do (
     if not exist "%PORTABLE_DIR%\%%F" (
         echo [VERIFY FAIL] %%F is missing
         set "VERIFY_OK=0"

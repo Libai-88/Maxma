@@ -44,15 +44,23 @@ function Fail($msg) {
 }
 
 # ---- 1) 包内文件是否齐全（解压被中断 / 被杀毒软件跳过时命中） -----------------
-$required = @(
-    'server.js', 'externals.json', 'version.py', 'portable.flag',
-    'MaxmaHere.bat', 'tools\xz.exe', 'tools\precheck.ps1', 'bun.exe.xz',
-    'README.txt',
-    'web\dist\index.html',
-    'node_modules\sharp\package.json',
-    'node_modules\dsh-codearts-auth\package.json',
-    'node_modules\@deepseek-ai\dsh-llm\package.json'
-)
+# 必需文件清单从包内 tools\required-files.txt 读（与 MaxmaHere.exe 共用一份），
+# 读不到才回退到内置清单——两处硬编码迟早漂移。
+$required = @()
+$listFile = Join-Path (Join-Path $root 'tools') 'required-files.txt'
+if (Test-Path $listFile) {
+    $required = @(Get-Content $listFile -Encoding UTF8 | ForEach-Object { $_.Trim() } | Where-Object { $_ -and -not $_.StartsWith('#') })
+}
+if ($required.Count -eq 0) {
+    $required = @(
+        'server.js', 'externals.json', 'version.py', 'portable.flag',
+        'MaxmaHere.exe', 'MaxmaHere.bat', 'tools\xz.exe', 'tools\precheck.ps1', 'bun.exe.xz',
+        'tools\runtime-manifest.txt', 'README.txt', 'web\dist\index.html',
+        'node_modules\sharp\package.json',
+        'node_modules\dsh-codearts-auth\package.json',
+        'node_modules\@deepseek-ai\dsh-llm\package.json'
+    )
+}
 $missing = @($required | Where-Object { -not (Test-Path (Join-Path $root $_)) })
 if ($missing.Count -gt 0) {
     Fail ("解压不完整，缺少文件：$($missing -join '、')")

@@ -560,6 +560,16 @@ bash scripts/verify-all-gates.sh             # 交付前全部闸门
 - **发布 zip 的顶层目录必须是 `MaxmaHere`**，不是构建内部名 `web-portable`。
   `python scripts/pack-portable-zip.py dist/MaxmaHere-v<版本>-Portable.zip` 负责改名打包，
   用户解压后看到的就是 `MaxmaHere\MaxmaHere.bat`。
+- **两条打包链产出的东西不一样**（用户会混）：
+  | 链 | 命令 | 产物 | 形态 |
+  | --- | --- | --- | --- |
+  | Web 便携包 | `build-portable.bat` | `dist\web-portable\` → `MaxmaHere-v<版本>-Portable.zip` | Bun 后端 + 静态前端 + `MaxmaHere.exe` 启动器，界面在**浏览器**里 |
+  | Electron 桌面包 | `build-desktop-portable.ps1` | `dist\electron-portable\MaxmaHere-<版本>-portable-x64.zip` | 同一个后端，界面在 **Electron 窗口**里，体积更大 |
+  **`build-desktop-portable.ps1` 会先清空 `dist\`**（clean-dist），跑它之前先确认 Web 包已打好或可重建。
+- **主入口是 `MaxmaHere.exe`（WinForms，构建时用 Windows 自带 csc 编译，源码 `build/templates/launcher/MaxmaHere.cs`）**：
+  首次解压运行时（带进度）、自检（必需文件/写入/磁盘/运行时 SHA-256/端口归属）、隐藏启动后端并写 `data\logs\server.log`、
+  自动开浏览器；关窗口即停（`taskkill /T`）。`MaxmaHere.bat` 保留作 .NET 缺失时的退路。
+  两条入口的必需文件清单共用 `tools\required-files.txt`（构建时生成），不要再各自硬编码。
 - **启动器契约（`build/templates/MaxmaHere.bat` + `build/templates/tools/precheck.ps1`，改它前必读）**：
   - 首启把 `bun.exe.xz` 解到 `data\runtime\bun.exe`，`data\runtime\.xz-stamp` 存的是 `.xz` 的**字节数**（cmd 里比时间戳会变成字符串比较，不可靠）；解压器是随包的 `tools\xz.exe`。
   - **单实例**：先 `curl /api/health`，通了就只开浏览器并 `exit /b 0`，不起第二个后端。
