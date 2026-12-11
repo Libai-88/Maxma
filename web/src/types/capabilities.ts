@@ -7,6 +7,12 @@
 // === Capabilities 能力仪表盘 ===
 
 export interface CapabilitiesResponse {
+  /** 命令执行环境（2026-12）：bash 缺失时本会话已切到 powershell，UI 用它给安装提示。 */
+  shell?: {
+    forced?: 'none' | 'bash' | null
+    bash?: { ok: boolean; path?: string; source?: string }
+    fallbackActive?: boolean
+  }
   settings: Record<string, unknown>
   tools: ToolItem[]
   tool_categories: Record<string, ToolItem[]>

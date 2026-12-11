@@ -106,6 +106,25 @@ if (Test-Path $runtimeBin) {
     W "运行时缓存不存在，启动器会先解压（data\runtime\bun.exe）"
 }
 
+# ---- 4.5) 命令执行环境提示（不阻断启动） -------------------------------------
+# 没有 bash 时命令会切到 PowerShell。想用 bash 语法的人需要 Git for Windows，
+# 这里给两条一键路径，但不替用户装（安装器要 UAC，静默装是越权）。
+# 判定要与内核一致：PATH 之外，还认 Git for Windows 的常见安装位置；
+# 诊断开关 MAXMA_SHELL_FORCE=none 时按"无 bash"提示（那是用户主动模拟）。
+$forced = "$($env:MAXMA_SHELL_FORCE)".Trim().ToLower()
+$candidates = @()
+if ($env:ProgramFiles) { $candidates += (Join-Path $env:ProgramFiles 'Git\bin\bash.exe') }
+if (${env:ProgramFiles(x86)}) { $candidates += (Join-Path ${env:ProgramFiles(x86)} 'Git\bin\bash.exe') }
+if ($env:LOCALAPPDATA) { $candidates += (Join-Path $env:LOCALAPPDATA 'Programs\Git\bin\bash.exe') }
+$candidates = @($candidates | Where-Object { Test-Path $_ })
+$bashProbe = if ($forced -eq 'none') { $null } elseif (Get-Command bash -ErrorAction SilentlyContinue) { $true } elseif ($candidates.Count -gt 0) { $true } else { $null }
+if (-not $bashProbe) {
+    W "提示：本机没有 bash，命令执行会自动切到 PowerShell（不影响启动）。"
+    W "     想用 bash 语法：命令行执行  winget install --id Git.Git -e --source winget"
+    W "     或下载官方安装包：https://git-scm.com/download/win"
+    W "     装完重启 MaxmaHere 即可；也可以在 设置 → 维护 → 命令执行环境 里看到当前状态。"
+}
+
 # ---- 5) 端口：被人占用时绝不强杀 -------------------------------------------
 $busy = $false
 try {

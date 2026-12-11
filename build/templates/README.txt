@@ -33,6 +33,13 @@
 - 磁盘空间不足：换到剩余空间 200 MB 以上的盘，再重新解压。
 - 无法写入 data：不要解压到 Program Files、OneDrive 等不可写位置，换到 D 盘等可写目录。
 
+如果没有 bash（不影响使用）
+--------------------------
+命令执行会自动切到 PowerShell，Maxma 照常工作。想让 Agent 用 bash 语法，二选一：
+- 命令行执行：winget install --id Git.Git -e --source winget
+- 或下载官方安装包：https://git-scm.com/download/win
+装完重启 MaxmaHere 即可。当前状态可在「设置 → 维护 → 命令执行环境」查看。
+
 五、数据与卸载
 会话记录、配置、登录凭据、插件数据全部存放在 data\ 目录内，不会写到系统目录。
 想要彻底卸载，删掉整个解压目录即可。

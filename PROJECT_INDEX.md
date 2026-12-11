@@ -271,6 +271,9 @@ web/src/main.tsx
 2. **没有 bash 的机器必须换工具，不是加工具**。诊断开关 `MAXMA_SHELL_FORCE=none|bash`
    （只改本进程判定，不动系统环境）可在任何机器复现/排除降级路径；真实状态可在
    `/api/capabilities` 的 `shell` 块读到（`forced` / `bash.ok` / `fallbackActive`）。
+   缺 bash 时给用户**两条一键路径**（不替用户装，安装器要 UAC）：启动自检打印
+   `winget install --id Git.Git -e --source winget` 与官方下载页；设置 → 维护 →「命令执行环境」
+   同样给「安装 Git for Windows」与「复制 winget 命令」两个按钮，并显示当前 bash 路径/回退状态。
    注意 `shell-health.probeBash` 与会话装配必须共用同一判定，否则会出现“状态显示无 bash、
    实际会话仍有 bash”的分叉（2026-12-11 实测踩到过）。`bun-sidecar/src/kernel/shell-availability.ts`
    先找 Git for Windows 的常见安装位置并补进 PATH；真没有 bash 且 PowerShell 可用时，

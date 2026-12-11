@@ -68,6 +68,7 @@ export default function SettingsView() {
   const [tts, setTts] = useState<TtsConfig>({ enabled: false, provider: 'system', voice: '', speed: 1.0, pitch: 1.0, auto_read: false })
   const [logs, setLogs] = useState<{ files: Array<{ name: string; size_mb: number }>; count: number; total_mb: number; logs_dir: string } | null>(null)
   const [logsBusy, setLogsBusy] = useState<'load' | 'export' | 'clear' | 'restart' | null>(null)
+  const [shellInfo, setShellInfo] = useState<{ bashOk: boolean; bashPath?: string; forced?: string; fallback?: boolean } | null>(null)
 
   // THINKING-CAP-001：当前模型**实际支持**的思考档位（pi 按模型裁剪）。
   // 不支持时引擎会静默钳到最接近的值，界面上不标注就等于让用户选了个假的。
@@ -94,6 +95,16 @@ export default function SettingsView() {
     setLoadError('')
     try {
       setSettings((await api.getSettings()) as Settings)
+      void api.getCapabilities().then((caps) => {
+        const shell = caps.shell
+        if (!shell) return
+        setShellInfo({
+          bashOk: shell.bash?.ok === true,
+          ...(shell.bash?.path ? { bashPath: shell.bash.path } : {}),
+          ...(shell.forced ? { forced: shell.forced } : {}),
+          fallback: shell.fallbackActive === true,
+        })
+      }).catch(() => { /* 拿不到就不显示：宁可空着，也不给假状态 */ })
     } catch (e) {
       setLoadError(e instanceof Error ? e.message : String(e))
     } finally { setLoading(false) }
@@ -460,6 +471,37 @@ export default function SettingsView() {
                 {logs.files.length === 0 && <p>（目录为空）</p>}
               </div>
             )}
+            <Row
+              label="命令执行环境"
+              desc={
+                shellInfo === null
+                  ? '检测中…'
+                  : shellInfo.bashOk
+                    ? `bash 可用${shellInfo.bashPath ? `：${shellInfo.bashPath}` : ''}`
+                    : '本机没有 bash，命令执行已切到 PowerShell。想让 Agent 用 bash 语法，安装 Git for Windows 即可（重启后生效）。'
+              }
+            >
+              <div className="flex items-center gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => window.open('https://git-scm.com/download/win', '_blank', 'noopener,noreferrer')}
+                >
+                  安装 Git for Windows
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    void navigator.clipboard.writeText('winget install --id Git.Git -e --source winget')
+                      .then(() => showToast('已复制 winget 命令', 'success'))
+                      .catch(() => showToast('复制失败，请手动执行：winget install --id Git.Git -e --source winget', 'error'))
+                  }}
+                >
+                  复制 winget 命令
+                </Button>
+              </div>
+            </Row>
             <Row label="重启后端" desc="配置或引擎异常时重启服务；页面会自动重连。">
               <Button variant="destructive" size="sm" disabled={logsBusy !== null} onClick={() => void restartBackend()}>
                 {logsBusy === 'restart' ? <Spinner className="size-3" /> : null} 重启
