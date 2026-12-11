@@ -34,6 +34,7 @@ import { redactSensitive } from "./mcp-validation";
 import { loadProviders } from "./providers";
 import { getPanel } from "./settings-panels";
 import { memoryStats } from "./memory";
+import { shellStatus } from "../../../bun-sidecar/src/kernel/shell-availability";
 import { discoverMaxmaSkills } from "../../../bun-sidecar/src/kernel/skills";
 import {
   MARKET_PUBLIC_KEY_B64,
@@ -338,6 +339,13 @@ export function createCapabilitiesRoutes(deps: CapabilitiesDeps): Hono {
       result.settings = gathered;
     } catch (err) {
       result.settings_error = String(err);
+    }
+
+    // 1.5 shell 状态：无 bash 的机器会切 powershell（MAXMA_SHELL_FORCE=none 可复现）。
+    try {
+      result.shell = shellStatus();
+    } catch (err) {
+      result.shell_error = String(err);
     }
 
     // 2. 工具列表

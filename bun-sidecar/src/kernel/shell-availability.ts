@@ -68,10 +68,30 @@ export function resolveBash(options: {
   return { source: "none", probed: candidates };
 }
 
+/**
+ * 诊断开关 `MAXMA_SHELL_FORCE`：
+ *   - `none`：**假装**本机没有 bash，用来在任何机器上复现「无 bash 降级」这条路；
+ *   - `bash`：假装有 bash（排查"明明装了却没用上"）；
+ *   - 其它/未设：按真实探测。
+ * 只影响本进程的判定，不改系统环境；便携包里在启动器前 `set MAXMA_SHELL_FORCE=none`
+ * 再双击即可复现。
+ */
+export type ShellForce = "none" | "bash" | undefined;
+
+export function shellForce(): ShellForce {
+  const raw = (process.env.MAXMA_SHELL_FORCE ?? "").trim().toLowerCase();
+  if (raw === "none") return "none";
+  if (raw === "bash") return "bash";
+  return undefined;
+}
+
 /** 进程内只探测一次：PATH 在会话生命周期里不会变。 */
 let cached: BashProbe | null = null;
 
 export function bashProbe(): BashProbe {
+  const force = shellForce();
+  if (force === "none") return { source: "none", probed: ["forced:none"] };
+  if (force === "bash") return { bashPath: process.env.MAXMA_SHELL_FORCE_PATH ?? "bash", source: "path", probed: ["forced:bash"] };
   if (cached) return cached;
   const which = (name: string): string | null => {
     try {
@@ -147,4 +167,18 @@ export function planFallbackTools(options: {
   const kept = baseTools.filter((name) => name !== "bash");
   const merged = [...kept, ...customToolNames.filter((name) => !kept.includes(name))];
   return merged.includes("powershell") ? merged : [...merged, "powershell"];
+}
+
+/** 诊断快照：给 /api/capabilities 与日志用，避免用户只能靠猜。 */
+export function shellStatus(): {
+  forced: ShellForce;
+  bash: { ok: boolean; path?: string; source: BashSource };
+  fallbackActive: boolean;
+} {
+  const probe = bashProbe();
+  return {
+    forced: shellForce(),
+    bash: { ok: Boolean(probe.bashPath), ...(probe.bashPath ? { path: probe.bashPath } : {}), source: probe.source },
+    fallbackActive: !probe.bashPath,
+  };
 }

@@ -268,7 +268,11 @@ web/src/main.tsx
    `MAXMA_BUNDLE_DIR` 仍优先，但**不再是唯一正确来源**——用户绕过 `MaxmaHere.bat`
    直接跑 `server.js` 时，旧实现会把根指到包的上一层，症状是「技能读不到 / 生成式 UI
    不可用 / 页面 404」。判据有单测：`bun-backend/tests/app-paths-packaged.test.ts`。
-2. **没有 bash 的机器必须换工具，不是加工具**。`bun-sidecar/src/kernel/shell-availability.ts`
+2. **没有 bash 的机器必须换工具，不是加工具**。诊断开关 `MAXMA_SHELL_FORCE=none|bash`
+   （只改本进程判定，不动系统环境）可在任何机器复现/排除降级路径；真实状态可在
+   `/api/capabilities` 的 `shell` 块读到（`forced` / `bash.ok` / `fallbackActive`）。
+   注意 `shell-health.probeBash` 与会话装配必须共用同一判定，否则会出现“状态显示无 bash、
+   实际会话仍有 bash”的分叉（2026-12-11 实测踩到过）。`bun-sidecar/src/kernel/shell-availability.ts`
    先找 Git for Windows 的常见安装位置并补进 PATH；真没有 bash 且 PowerShell 可用时，
    由 `bridge-pi.ts` 用 `planFallbackTools()` **把 bash 从白名单剔除**再追加 `powershell`
    （只加不删等于没修：模型会一直撞同一个错，每次失败都留一条 tool error）。白名单是

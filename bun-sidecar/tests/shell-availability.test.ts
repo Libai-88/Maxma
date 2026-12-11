@@ -79,3 +79,22 @@ describe("planFallbackTools", () => {
     expect(tools).not.toContain("bash");
   });
 });
+
+describe("MAXMA_SHELL_FORCE 诊断开关", () => {
+  test("none：假装没有 bash，回退判定生效", async () => {
+    process.env.MAXMA_SHELL_FORCE = "none";
+    const mod = await import(`../src/kernel/shell-availability?force-none=${Date.now()}`);
+    expect(mod.shellForce()).toBe("none");
+    const status = mod.shellStatus();
+    expect(status.bash.ok).toBe(false);
+    expect(status.fallbackActive).toBe(true);
+    delete process.env.MAXMA_SHELL_FORCE;
+  });
+
+  test("bash：假装有 bash，回退判定关闭", async () => {
+    process.env.MAXMA_SHELL_FORCE = "bash";
+    const mod = await import(`../src/kernel/shell-availability?force-bash=${Date.now()}`);
+    expect(mod.shellStatus().fallbackActive).toBe(false);
+    delete process.env.MAXMA_SHELL_FORCE;
+  });
+});

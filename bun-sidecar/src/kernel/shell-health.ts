@@ -62,6 +62,15 @@ function runProbe(resolve: () => { shell: string; args: string[] }): ShellProbe 
 
 /** bash 是否真的能启动（结果缓存 60s）。 */
 export function probeBash(force = false): ShellProbe {
+  // 诊断开关（与 kernel/shell-availability.ts 共用同一语义）：让任何机器都能复现
+  // 「无 bash」这条降级路径，不必真的卸掉 Git。只改本进程判定，不动系统环境。
+  const forced = (process.env.MAXMA_SHELL_FORCE ?? "").trim().toLowerCase();
+  if (forced === "none") {
+    return { ok: false, shell: "", detail: "MAXMA_SHELL_FORCE=none（诊断：强制模拟无 bash）" };
+  }
+  if (forced === "bash") {
+    return { ok: true, shell: process.env.MAXMA_SHELL_FORCE_PATH ?? "bash", detail: "" };
+  }
   const now = Date.now();
   if (!force && bashCache && now - bashCache.at < CACHE_MS) return bashCache;
   bashCache = { ...runProbe(getShellConfig), at: now };
