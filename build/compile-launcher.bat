@@ -17,7 +17,7 @@ cd /d "%OUTDIR%" || (
     exit /b 1
 )
 REM No /out path: compile in the target dir so spaces in paths can never split args.
-"%CSC%" /nologo /target:winexe /codepage:65001 /optimize+ /out:MaxmaHere.exe "%ROOT%\build\templates\launcher\MaxmaHere.cs"
+"%CSC%" /nologo /target:winexe /codepage:65001 /optimize+ /win32icon:"%ROOT%\build\templates\MaxmaHere.ico" /out:MaxmaHere.exe "%ROOT%\build\templates\launcher\MaxmaHere.cs"
 if errorlevel 1 exit /b 1
 if not exist "MaxmaHere.exe" (
     echo [ERROR] launcher output missing in %CD%

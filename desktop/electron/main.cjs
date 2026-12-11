@@ -272,6 +272,7 @@ registerDesktopIpc();
 
 function createWindow() {
   mainWindow = new BrowserWindow({
+    icon: path.join(bundleDir, "MaxmaHere.png"),
     width: 1440,
     height: 960,
     minWidth: 900,

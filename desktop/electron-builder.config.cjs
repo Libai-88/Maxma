@@ -82,7 +82,9 @@ module.exports = {
   asar: true,
   artifactName: "MaxmaHere-${version}-portable-${arch}.${ext}",
   win: {
-    signAndEditExecutable: false,
+    // Icon needs rcedit; without a certificate electron-builder still skips signing.
+    signAndEditExecutable: true,
+    icon: path.join(__dirname, "build", "MaxmaHere.ico"),
     target: [{ target: "zip", arch: ["x64"] }],
   },
 };
