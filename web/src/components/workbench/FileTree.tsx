@@ -13,7 +13,7 @@ import { extOf, formatBytes } from '@/lib/fileMeta'
 import { api } from '@/api'
 import { cn } from '@/lib/utils'
 import type { WorkspaceRoot, WorkspaceTreeEntry } from '@/types/workspace'
-import { ancestorsOf, buildTreeRows, filterTreeRows, parentPath, resolveTreeKey, type TreeRow } from './fileTreeModel'
+import { ancestorsOf, buildTreeRows, filterTreeRows, parentPath, resolveTreeKey, windowRange, type TreeRow } from './fileTreeModel'
 
 interface NodeState {
   entries: WorkspaceTreeEntry[]
@@ -116,6 +116,51 @@ export function FileTree({ root, showIgnored, filter, refreshToken, currentPath,
   const displayRows = remoteRows ?? visibleRows
   const [searchTruncated, setSearchTruncated] = useState(false)
 
+  // ── 窗口化渲染：行高固定，超过阈值时只渲染视口附近的行 ──
+  const ROW_HEIGHT = 28
+  const OVERSCAN = 8
+  const VIRTUAL_THRESHOLD = 200
+  const [scrollTop, setScrollTop] = useState(0)
+  const [viewportH, setViewportH] = useState(0)
+  const rafRef = useRef<number | null>(null)
+
+  const onScroll = (event: ReactMouseEvent<HTMLDivElement>) => {
+    const top = event.currentTarget.scrollTop
+    if (rafRef.current !== null) return
+    rafRef.current = requestAnimationFrame(() => {
+      rafRef.current = null
+      setScrollTop(top)
+    })
+  }
+
+  useEffect(() => {
+    const el = treeRef.current
+    if (!el) return
+    const measure = () => setViewportH(el.clientHeight)
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
+
+  const range = windowRange(displayRows.length, scrollTop, viewportH, ROW_HEIGHT, OVERSCAN, VIRTUAL_THRESHOLD)
+  const hasRowErrors = displayRows.some((row) => nodes[row.entry.path]?.error)
+  const useVirtual = range !== null && !hasRowErrors
+  const windowStart = range?.start ?? 0
+  const windowEnd = range?.end ?? displayRows.length
+  const windowRows = useMemo(() => displayRows.slice(windowStart, windowEnd), [displayRows, windowStart, windowEnd])
+
+  // 键盘/面包屑把焦点移到窗口外时，滚动到视口中央
+  useEffect(() => {
+    if (!useVirtual) return
+    const index = displayRows.findIndex((row) => row.entry.path === focusedPath)
+    if (index < 0) return
+    const el = treeRef.current
+    if (!el) return
+    const top = index * ROW_HEIGHT - el.clientHeight / 2
+    el.scrollTop = Math.max(0, Math.min(top, el.scrollHeight - el.clientHeight))
+  }, [focusedPath, displayRows, useVirtual])
+
   useEffect(() => {
     const query = filter.trim()
     if (query.length < 2) {
@@ -196,6 +241,58 @@ export function FileTree({ root, showIgnored, filter, refreshToken, currentPath,
 
   const rootNode = nodes['']
 
+  const renderRow = ({ entry, depth }: TreeRow) => {
+    const isDir = entry.type === 'dir'
+    const isOpen = isDir && expanded.has(entry.path)
+    const isFocused = entry.path === focusedPath
+    const isActive = entry.path === activePath
+    const node = nodes[entry.path]
+    return (
+      <div key={entry.path}>
+        <button
+          type="button"
+          role="treeitem"
+          aria-expanded={isDir ? isOpen : undefined}
+          aria-selected={isActive}
+          className={cn(
+            'flex w-full items-center gap-1.5 rounded-md px-2 py-1 text-left text-caption',
+            isFocused && 'bg-accent/70 text-foreground',
+            isActive && !isFocused && 'bg-accent/40 text-foreground',
+            !isFocused && !isActive && 'text-muted-foreground hover:bg-accent/30 hover:text-foreground',
+          )}
+          style={{ paddingLeft: 8 + depth * 12 } as CSSProperties}
+          onClick={() => {
+            setFocusedPath(entry.path)
+            if (isDir) toggleDir(entry.path)
+            else { setActivePath(entry.path); onOpenFile(entry) }
+          }}
+          onContextMenu={(event) => {
+            event.preventDefault()
+            setFocusedPath(entry.path)
+            onContextMenu(entry, event)
+          }}
+        >
+          {isDir ? (
+            <>
+              <ChevronRight className={cn('size-3 shrink-0 transition-transform duration-fast', isOpen && 'rotate-90')} />
+              {isOpen ? <FolderOpen className="size-3.5 shrink-0 text-muted-foreground" /> : iconOf(entry)}
+            </>
+          ) : iconOf(entry)}
+          <span className="min-w-0 flex-1 truncate">
+            {entry.name}
+            {remoteRows && parentPath(entry.path) && (
+              <span className="text-muted-foreground/70"> · {parentPath(entry.path)}</span>
+            )}
+          </span>
+          {entry.type === 'symlink' && <span className="shrink-0 text-micro text-muted-foreground">链接</span>}
+          {!isDir && <span className="shrink-0 text-micro tabular-nums text-muted-foreground/70">{formatBytes(entry.size)}</span>}
+          {node?.loading && <Loader2 className="size-3 animate-spin text-muted-foreground" />}
+        </button>
+        {node?.error && <p className="px-3 py-1 text-micro text-destructive" style={{ paddingLeft: 20 + depth * 12 }}>{node.error}</p>}
+      </div>
+    )
+  }
+
   return (
     <div
       ref={treeRef}
@@ -204,6 +301,7 @@ export function FileTree({ root, showIgnored, filter, refreshToken, currentPath,
       aria-label="工作区文件树"
       className="min-h-0 flex-1 overflow-y-auto scrollbar-thin border-y border-[var(--nd-rule)] bg-[var(--nd-paper)] py-2 outline-none focus-visible:ring-2 focus-visible:ring-ring"
       onKeyDown={handleKeyDown}
+      onScroll={onScroll}
     >
       {rootNode?.loading && <div className="flex items-center gap-2 px-3 py-2 text-caption text-muted-foreground"><Loader2 className="size-3.5 animate-spin" />加载中…</div>}
       {rootNode?.error && <p className="px-3 py-2 text-caption text-destructive">{rootNode.error}</p>}
@@ -217,57 +315,15 @@ export function FileTree({ root, showIgnored, filter, refreshToken, currentPath,
       {!rootNode?.loading && !rootNode?.error && !searching && displayRows.length === 0 && (
         <p className="px-3 py-4 text-center text-caption text-muted-foreground">{filter ? '没有匹配的文件' : '空文件夹'}</p>
       )}
-      {displayRows.map(({ entry, depth }) => {
-        const isDir = entry.type === 'dir'
-        const isOpen = isDir && expanded.has(entry.path)
-        const isFocused = entry.path === focusedPath
-        const isActive = entry.path === activePath
-        const node = nodes[entry.path]
-        return (
-          <div key={entry.path}>
-            <button
-              type="button"
-              role="treeitem"
-              aria-expanded={isDir ? isOpen : undefined}
-              aria-selected={isActive}
-              className={cn(
-                'flex w-full items-center gap-1.5 rounded-md px-2 py-1 text-left text-caption',
-                isFocused && 'bg-accent/70 text-foreground',
-                isActive && !isFocused && 'bg-accent/40 text-foreground',
-                !isFocused && !isActive && 'text-muted-foreground hover:bg-accent/30 hover:text-foreground',
-              )}
-              style={{ paddingLeft: 8 + depth * 12 } as CSSProperties}
-              onClick={() => {
-                setFocusedPath(entry.path)
-                if (isDir) toggleDir(entry.path)
-                else { setActivePath(entry.path); onOpenFile(entry) }
-              }}
-              onContextMenu={(event) => {
-                event.preventDefault()
-                setFocusedPath(entry.path)
-                onContextMenu(entry, event)
-              }}
-            >
-              {isDir ? (
-                <>
-                  <ChevronRight className={cn('size-3 shrink-0 transition-transform duration-fast', isOpen && 'rotate-90')} />
-                  {isOpen ? <FolderOpen className="size-3.5 shrink-0 text-muted-foreground" /> : iconOf(entry)}
-                </>
-              ) : iconOf(entry)}
-              <span className="min-w-0 flex-1 truncate">
-                {entry.name}
-                {remoteRows && parentPath(entry.path) && (
-                  <span className="text-muted-foreground/70"> · {parentPath(entry.path)}</span>
-                )}
-              </span>
-              {entry.type === 'symlink' && <span className="shrink-0 text-micro text-muted-foreground">链接</span>}
-              {!isDir && <span className="shrink-0 text-micro tabular-nums text-muted-foreground/70">{formatBytes(entry.size)}</span>}
-              {node?.loading && <Loader2 className="size-3 animate-spin text-muted-foreground" />}
-            </button>
-            {node?.error && <p className="px-3 py-1 text-micro text-destructive" style={{ paddingLeft: 20 + depth * 12 }}>{node.error}</p>}
-          </div>
-        )
-      })}
+      {useVirtual ? (
+        <>
+          <div style={{ height: windowStart * ROW_HEIGHT }} aria-hidden />
+          {windowRows.map(renderRow)}
+          <div style={{ height: (displayRows.length - windowEnd) * ROW_HEIGHT }} aria-hidden />
+        </>
+      ) : (
+        displayRows.map(renderRow)
+      )}
       {rootNode?.truncated && <p className="px-3 py-2 text-micro text-muted-foreground">仅显示前 2000 项，请用文件名过滤。</p>}
     </div>
   )

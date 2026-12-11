@@ -12,6 +12,8 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { authHeaderFor } from "./_helpers/auth";
 import { appVersion } from "../src/app-version";
+import { flushLogSink } from "../src/log-sink";
+import { resetDbInitForTest } from "../src/db/core";
 
 // 版本断言一律与单一数据源比对，不写死字面量：写死会让每次升版本都红一次，
 // 而这条断言真正要守的是"报告里的版本 == version.py"，不是某个具体号。
@@ -31,6 +33,8 @@ beforeEach(() => {
 afterEach(() => {
   if (prevDataDir === undefined) delete process.env.MAXMA_DATA_DIR;
   else process.env.MAXMA_DATA_DIR = prevDataDir;
+  // 共享连接持有 WAL 文件句柄，Windows 上不关会 EBUSY 删不掉临时目录。
+  resetDbInitForTest();
   fs.rmSync(dataDir, { recursive: true, force: true });
 });
 /** 读 auth token 生成鉴权头（实现见 tests/_helpers/auth.ts，勿再手搓 sqlite 类型桩）。 */
@@ -184,6 +188,7 @@ describe("error-collector + diagnostics（阶段 2.5b）", () => {
     collector.addError("ERROR", "agent", "same failure", { trace_id: "trace-two", session_id: "s1", stage: "model_request" });
     collector.addError("ERROR", "agent", "stack-bearing failure", { trace_id: "trace-stack", exception: "Error: boom\\n at request()", stage: "model_request", model_name: "test-model" });
 
+    await flushLogSink();
     const archive = path.join(dataDir, "logs", "diagnostics.jsonl");
     expect(fs.existsSync(archive)).toBe(true);
 
@@ -229,6 +234,7 @@ describe("error-collector + diagnostics（阶段 2.5b）", () => {
     });
     expect(post.status).toBe(200);
     expect(await post.json()).toEqual({ status: "ok" });
+    await flushLogSink();
 
     const diagLog = path.join(dataDir, "logs", "frontend-diag.log");
     expect(fs.existsSync(diagLog)).toBe(true);

@@ -38,6 +38,13 @@ function createSSELineReader(
   void pump()
 }
 
+/** 合并事件缓冲：按时间升序、上限 500 条。纯函数便于单测，store 与 SSE 共用。 */
+export function mergeActivityRecords(prev: ActivityRecord[], pending: ActivityRecord[]): ActivityRecord[] {
+  if (pending.length === 0) return prev
+  const records = [...prev, ...pending]
+  return records.length > 500 ? records.slice(-500) : records
+}
+
 interface ActivityState {
   records: ActivityRecord[]
   stats: ActivityStats
@@ -69,6 +76,7 @@ export const useActivityStore = create<ActivityState>()((set, get) => {
   async function fetchRecent(limit = 100) {
     try {
       const data = await api.getActivityRecent(limit)
+      _flushActivity() // 快照到达前先并入缓冲，避免覆盖未落库事件
       const snapshot = data.records || []
       // ACTIVITY-MERGE-001：快照全量替换会覆盖 SSE push 的新记录——
       // 合并策略：保留本地时间戳晚于快照最新时间的记录，与快照按时间升序合并去重。
@@ -101,6 +109,29 @@ export const useActivityStore = create<ActivityState>()((set, get) => {
   let _currentEventType = ''
   let _currentData = ''
 
+  /** 事件批量缓冲：密集 SSE 时逐条 set 会逐条重渲染，合并到 100ms 一次。 */
+  let _pendingRecords: ActivityRecord[] = []
+  let _flushTimer: ReturnType<typeof setTimeout> | null = null
+
+  function _flushActivity() {
+    if (_flushTimer) {
+      clearTimeout(_flushTimer)
+      _flushTimer = null
+    }
+    if (_pendingRecords.length === 0) return
+    const pending = _pendingRecords
+    _pendingRecords = []
+    set((s) => ({
+      records: mergeActivityRecords(s.records, pending),
+      lastEventAt: Date.now(),
+    }))
+  }
+
+  function _scheduleActivityFlush() {
+    if (_flushTimer) return
+    _flushTimer = setTimeout(_flushActivity, 100)
+  }
+
   function _resetSSEBuffer() {
     _currentEventType = ''
     _currentData = ''
@@ -117,13 +148,8 @@ export const useActivityStore = create<ActivityState>()((set, get) => {
       if (_currentEventType === 'activity') {
         try {
           const record = JSON.parse(_currentData) as ActivityRecord
-          set((s) => {
-            const records = [...s.records, record]
-            return {
-              records: records.length > 500 ? records.slice(-500) : records,
-              lastEventAt: Date.now(),
-            }
-          })
+          _pendingRecords.push(record)
+          _scheduleActivityFlush()
         } catch { /* noop */ }
       }
       _resetSSEBuffer()
@@ -256,6 +282,7 @@ export const useActivityStore = create<ActivityState>()((set, get) => {
 
   function stopStream() {
     _intentionalClose = true
+    _flushActivity() // 离开页面前把缓冲落进状态，别丢最后 100ms 的事件
     if (abortController) {
       abortController.abort()
       abortController = null
@@ -268,6 +295,7 @@ export const useActivityStore = create<ActivityState>()((set, get) => {
   }
 
   async function clear() {
+    _flushActivity()
     try {
       await api.clearActivity()
       set({ records: [], lastEventAt: null })

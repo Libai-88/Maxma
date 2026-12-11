@@ -107,27 +107,60 @@ function readOne(file: string): PersistedSessionInfo | null {
   }
 }
 
+/**
+ * 目录扫描缓存：TTL 内复用文件清单，避免每次列表都全量 readdir + stat。
+ * 目录 mtime 不参与校验——增删文件同样会改目录 mtime，而列表本身每 5s 内
+ * 的新鲜度要求不高（界面有事件驱动的刷新）。
+ */
+interface DirScanCache {
+  scannedAt: number;
+  files: Array<{ file: string; mtime: number }>;
+}
+
+const DIR_SCAN_TTL_MS = 5_000;
+const DIR_SCAN_MAX_ENTRIES = 4;
+const dirScanCache = new Map<string, DirScanCache>();
+
+/** 扫描会话目录（带缓存）。导出供测试验证缓存命中与刷新。 */
+export function listSessionFiles(dir: string): Array<{ file: string; mtime: number }> | null {
+  try {
+    fs.statSync(dir);
+    const cached = dirScanCache.get(dir);
+    if (cached && Date.now() - cached.scannedAt < DIR_SCAN_TTL_MS) {
+      return cached.files;
+    }
+    const names = fs.readdirSync(dir).filter((name) => name.endsWith(".jsonl"));
+    const files = names
+      .map((name) => {
+        const file = path.join(dir, name);
+        try {
+          return { file, mtime: fs.statSync(file).mtimeMs };
+        } catch {
+          return null;
+        }
+      })
+      .filter((item): item is { file: string; mtime: number } => item !== null)
+      .sort((a, b) => b.mtime - a.mtime);
+    if (dirScanCache.size >= DIR_SCAN_MAX_ENTRIES) {
+      const oldest = [...dirScanCache.entries()].sort((a, b) => a[1].scannedAt - b[1].scannedAt)[0]!;
+      dirScanCache.delete(oldest[0]);
+    }
+    dirScanCache.set(dir, { scannedAt: Date.now(), files });
+    return files;
+  } catch {
+    return null;
+  }
+}
+
+/** 清空目录扫描缓存（测试与显式刷新用）。 */
+export function resetSessionCatalogCache(): void {
+  dirScanCache.clear();
+}
+
 /** 列出历史会话，按文件修改时间倒序。损坏文件静默跳过。 */
 export function listPersistedSessions(limit = 50, cwd: string = maxmaProjectRoot()): PersistedSessionInfo[] {
   const dir = sessionDir(cwd);
-  let names: string[];
-  try {
-    names = fs.readdirSync(dir).filter((name) => name.endsWith(".jsonl"));
-  } catch {
-    return [];
-  }
-  const stamped = names
-    .map((name) => {
-      const file = path.join(dir, name);
-      try {
-        return { file, mtime: fs.statSync(file).mtimeMs };
-      } catch {
-        return null;
-      }
-    })
-    .filter((item): item is { file: string; mtime: number } => item !== null)
-    .sort((a, b) => b.mtime - a.mtime)
-    .slice(0, limit);
+  const stamped = (listSessionFiles(dir) ?? []).slice(0, limit);
 
   const sessions: PersistedSessionInfo[] = [];
   for (const item of stamped) {

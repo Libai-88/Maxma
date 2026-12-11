@@ -77,6 +77,25 @@ export type TreeKeyAction =
  * 键盘行为：↑↓ 移动，→ 展开，← 折叠/回父级，Enter 打开，Backspace 回父级。
  * 返回 action 而不是直接改状态，便于单测。
  */
+/**
+ * 窗口化渲染的区间计算（纯函数，组件与测试共用）。
+ * 行高固定时，返回应渲染的 [start, end)；未达阈值时返回 null（全量渲染）。
+ */
+export function windowRange(
+  total: number,
+  scrollTop: number,
+  viewportHeight: number,
+  rowHeight: number,
+  overscan: number,
+  threshold: number,
+): { start: number; end: number } | null {
+  if (!Number.isFinite(total) || total <= threshold) return null
+  const visible = Math.max(8, Math.ceil(viewportHeight / rowHeight))
+  const start = Math.max(0, Math.floor(scrollTop / rowHeight) - overscan)
+  const end = Math.min(total, start + visible + overscan)
+  return { start, end }
+}
+
 export function resolveTreeKey(
   rows: TreeRow[],
   focusedPath: string,

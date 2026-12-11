@@ -15,6 +15,7 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { enqueueLogLine } from "./log-sink";
 
 import { getLogsDir, dataDir, isPortable } from "./app-paths";
 import { localTimestamp } from "./services/memory-store";
@@ -57,7 +58,7 @@ export class ErrorCollector {
         try { fs.rmSync(previous, { force: true }); } catch { /* best-effort rotation */ }
         fs.renameSync(file, previous);
       }
-      fs.appendFileSync(file, `${JSON.stringify(record)}\n`, "utf8");
+      enqueueLogLine(file, `${JSON.stringify(record)}\n`);
     } catch {
       // Persistent diagnostics are best-effort and must not interrupt application work.
     }

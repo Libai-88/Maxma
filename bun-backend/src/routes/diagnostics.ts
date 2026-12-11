@@ -16,6 +16,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { getErrorCollector } from "../error-collector";
+import { enqueueLogLine } from "../log-sink";
 import { getLogsDir } from "../app-paths";
 
 function frontendDiagLogPath(): string {
@@ -62,7 +63,7 @@ export function createDiagnosticsRoutes(): Hono {
       const line = traceId
         ? `[${clockStamp(new Date())}] ${kind} | ${url} | ${traceId} | ${msg}\n`
         : `[${clockStamp(new Date())}] ${kind} | ${url} | ${msg}\n`;
-      fs.appendFileSync(frontendDiagLogPath(), line, "utf8");
+      enqueueLogLine(frontendDiagLogPath(), line);
     } catch {
       // 诊断通道自身失败不影响主流程
     }

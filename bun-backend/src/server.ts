@@ -47,6 +47,7 @@ import { startBackgroundSync, stopBackgroundSync } from "./services/opencode-zen
 import { startKiloBackgroundSync, stopKiloBackgroundSync } from "./services/kilo-free";
 import { registerMagpieRoutes, startMagpieBootstrap } from "./services/magpie";
 import { closeSharedConnections, initializeDatabase } from "./db/core";
+import { flushLogSink, flushLogSinkSync } from "./log-sink";
 import { getMetrics } from "./metrics";
 import { getErrorCollector } from "./error-collector";
 import { startLlmUsageRetentionTask } from "./llm-usage-ledger";
@@ -367,6 +368,8 @@ export function reportEscapedError(kind: string, err: unknown): void {
 export function registerProcessGuards(): void {
   process.on("unhandledRejection", (reason) => reportEscapedError("unhandledRejection", reason));
   process.on("uncaughtException", (err) => reportEscapedError("uncaughtException", err));
+  // 日志是异步批量写：事件循环收尾时必须同步兜底，否则崩溃瞬间丢最后一批。
+  process.on("exit", () => flushLogSinkSync());
 }
 
 let activeServer: ReturnType<typeof Bun.serve> | null = null;
@@ -408,6 +411,7 @@ export async function gracefulShutdown(reason: string): Promise<void> {
   } catch (err) {
     console.warn(`[shutdown] metrics flush failed: ${String(err)}`);
   }
+  await flushLogSink();
   closeSharedConnections();
   console.info("[shutdown] graceful shutdown done");
 }

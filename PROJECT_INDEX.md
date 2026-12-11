@@ -633,6 +633,13 @@ bash scripts/verify-all-gates.sh             # 交付前全部闸门
 一致性：新增 `StatusMark` / `surfaceCard` / `LoadingState`，迁移 cowork 任务列表、TasksPane、ProjectTasksPane、Appearance、Capabilities、FilePreview、CommandPane、PluginListView；`EmptyState` 增 `guided` 变体并接管 MCP 空态；合并 `privacy-empty`/`evolution-empty` 重复规则；外观页「四套」改动态数量，注释同步十套。
 守卫：`check-type-scale.mjs` 扩到 `.css`，新增 CSS 字号与圆角字面量检查（pill 999/9999 豁免），基线由 0 条增至 20 条存量；色彩守卫仍只扫 `.tsx`（CSS 调色板是 token 源，不适用硬编码色规则）。
 
+### P3 请求卫生与渲染窗口化（同日追加）
+
+后端：限流桶表加淘汰（`pruneBuckets` 纯函数，空闲 60s 清理 + 超 1 万按最旧淘汰一半，`rate-limit-eviction.test.ts` 覆盖）；日志落盘改异步批量（`log-sink.ts` 50ms/批 200 行，`error-collector` 与前端诊断共用，`gracefulShutdown` flush、`process.on('exit')` 同步兜底——真机实测：上报后文件不立即出现、200ms 后落盘 1 行）；会话历史目录扫描加 TTL 缓存（5s、最多 4 目录，`session-catalog-scan.test.ts` 覆盖删除/新增的缓存语义）。
+前端：Activity SSE 事件合并 100ms 一批（`mergeActivityRecords` 纯函数 + 测试；`stopStream`/`fetchRecent`/`clear` 前先 flush）；markdown-vendor（623K）从首屏 `modulepreload` 移除，改 `Markdown` 门面 + `React.lazy` 按需加载（构建后 `index.html` 不再引用，真机首屏 Network 无该请求，渲染时按 `MarkdownImpl` chunk 拉取）；FileTree 超过 200 行启用窗口化（`windowRange` 纯函数 + 测试，ResizeObserver 测视口、rAF 节流滚动、焦点移出窗口自动滚入，有行错误时回退全量渲染）。
+回归：三端 `tsc --noEmit` 干净；web **306 pass**、后端定向 **48 pass**、sidecar 定向 **49 pass**。
+局限：纯 Web 形态无桌面桥时文件 Pane 不挂载（`availableWorkbenchTabs` 按能力裁剪），FileTree 窗口化只做到纯函数与逻辑覆盖，未做真机 DOM 计数。
+
 ## 版本事实
 
 `version.py` 为单一数据源；发布前核对 `version.py`、`web/package.json`、`desktop/package.json`、`portable.flag` 与 Git tag。

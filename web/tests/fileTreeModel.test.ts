@@ -7,6 +7,7 @@ import {
   filterTreeRows,
   resolveTreeKey,
   type TreeNodeLike,
+  windowRange,
 } from '../src/components/workbench/fileTreeModel.ts'
 import type { WorkspaceTreeEntry } from '../src/types/workspace.ts'
 
@@ -99,5 +100,36 @@ describe('文件树纯模型', () => {
 
   test('空树不产生任何动作', () => {
     expect(resolveTreeKey([], '', 'ArrowDown', new Set())).toEqual({ type: 'none' })
+  })
+})
+
+describe('windowRange（文件树窗口化）', () => {
+  const args = { rowHeight: 28, overscan: 8, threshold: 200 }
+
+  test('未达阈值返回 null（全量渲染）', () => {
+    expect(windowRange(200, 0, 400, args.rowHeight, args.overscan, args.threshold)).toBeNull()
+    expect(windowRange(199, 0, 400, args.rowHeight, args.overscan, args.threshold)).toBeNull()
+  })
+
+  test('首屏区间含 overscan 且不越界', () => {
+    const range = windowRange(1000, 0, 560, args.rowHeight, args.overscan, args.threshold)
+    expect(range).toEqual({ start: 0, end: 28 })
+  })
+
+  test('滚动后区间跟随且不越界', () => {
+    const range = windowRange(1000, 28 * 50, 560, args.rowHeight, args.overscan, args.threshold)
+    expect(range!.start).toBe(42)
+    expect(range!.end).toBe(70)
+  })
+
+  test('贴底滚动时 end 收敛到总数', () => {
+    const range = windowRange(1000, 28 * 980, 560, args.rowHeight, args.overscan, args.threshold)
+    expect(range!.start).toBe(972)
+    expect(range!.end).toBe(1000)
+  })
+
+  test('视口极小时至少渲染 8 行', () => {
+    const range = windowRange(1000, 0, 1, args.rowHeight, args.overscan, args.threshold)
+    expect(range!.end - range!.start).toBe(16)
   })
 })

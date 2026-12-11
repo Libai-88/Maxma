@@ -7,12 +7,21 @@
 
 import type { Context, Next } from "hono";
 
-interface Bucket {
+export interface Bucket {
   tokens: number;
   lastRefill: number;
 }
 
 const EXEMPT_IPS = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1", "localhost"]);
+
+/**
+ * 桶表是无界的，但 IP 取自可伪造的 `x-forwarded-for`：外部可以无限刷出新桶，
+ * 把内存吃满。清扫策略：空闲超过 60s 的桶可直接删（此时 token 已自然回满），
+ * 总量超过上限时按最近补充时间淘汰最旧的一半。
+ */
+const MAX_BUCKETS = 10_000;
+const BUCKET_IDLE_SEC = 60;
+const PRUNE_EVERY = 256;
 
 /** `Bun.serve` 的 server 对象里我们唯一需要的那一小块（避免把 Bun 类型拉进中间件签名）。 */
 type BunServerLike = { requestIP?: (req: Request) => { address?: string } | null };
@@ -40,14 +49,39 @@ export function clientIpOf(c: Context): string {
   return address || "unknown";
 }
 
+/**
+ * 清扫桶表（纯函数，测试可直接调用）：空闲超时的桶直接删，
+ * 总量超上限时按最近补充时间淘汰最旧的一半。
+ */
+export function pruneBuckets(
+  buckets: Map<string, Bucket>,
+  t: number,
+  idleSec: number = BUCKET_IDLE_SEC,
+  maxBuckets: number = MAX_BUCKETS,
+): void {
+  for (const [ip, bucket] of buckets) {
+    if (t - bucket.lastRefill > idleSec) buckets.delete(ip);
+  }
+  if (buckets.size <= maxBuckets) return;
+  const oldest = [...buckets.entries()].sort((a, b) => a[1].lastRefill - b[1].lastRefill);
+  const drop = Math.ceil((buckets.size - maxBuckets) / 2);
+  for (let i = 0; i < drop && i < oldest.length; i += 1) buckets.delete(oldest[i]![0]);
+}
+
 export function createRateLimitMiddleware(options: RateLimitOptions = {}) {
   const capacity = Math.max(1, options.capacity ?? 30);
   const refillRate = Math.max(0.1, options.refillRate ?? 2.0);
   const now = options.now ?? (() => Date.now() / 1000);
   const buckets = new Map<string, Bucket>();
+  let takeCount = 0;
+
+  function prune(t: number): void {
+    pruneBuckets(buckets, t);
+  }
 
   function take(ip: string): boolean {
     const t = now();
+    if (++takeCount % PRUNE_EVERY === 0) prune(t);
     let bucket = buckets.get(ip);
     if (!bucket) {
       bucket = { tokens: capacity, lastRefill: t };
