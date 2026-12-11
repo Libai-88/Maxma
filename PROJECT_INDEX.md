@@ -530,13 +530,24 @@ bash scripts/verify-all-gates.sh             # 交付前全部闸门
   `sha256sum web/dist/index.html web/dist/assets/index-*.js web/dist/assets/*.css` 与
   `dist/web-portable/web/dist/` 下同名文件逐一对哈希；再比 `dist/bun-server/server.js` 与
   `dist/web-portable/server.js`。两处全同才算包跟得上源码。
-- **启动器契约（`build/templates/MaxmaHere.bat`，改它前必读）**：
+- **发布 zip 的顶层目录必须是 `MaxmaHere`**，不是构建内部名 `web-portable`。
+  `python scripts/pack-portable-zip.py dist/MaxmaHere-v<版本>-Portable.zip` 负责改名打包，
+  用户解压后看到的就是 `MaxmaHere\MaxmaHere.bat`。
+- **启动器契约（`build/templates/MaxmaHere.bat` + `build/templates/tools/precheck.ps1`，改它前必读）**：
   - 首启把 `bun.exe.xz` 解到 `data\runtime\bun.exe`，`data\runtime\.xz-stamp` 存的是 `.xz` 的**字节数**（cmd 里比时间戳会变成字符串比较，不可靠）；解压器是随包的 `tools\xz.exe`。
   - **单实例**：先 `curl /api/health`，通了就只开浏览器并 `exit /b 0`，不起第二个后端。
   - 后端跑在**同一个控制台的前台子进程**里，关窗口即停。旧版用 `start "MaxmaHere"` detach 会每次启动都留孤儿 `bun.exe`，别改回去。
   - `Stop MaxmaHere.bat` 只杀「监听该端口且进程名是 `bun`」的进程；8000 被别的程序占着时不动它。
   - 便携模式的四条路径全由启动器导出：`MAXMA_BUNDLE_DIR` / `MAXMA_EXE_DIR` / `MAXMA_DATA_DIR` / `PI_CODING_AGENT_DIR`。绕过启动器直接跑 `server.js`，前端 404（`bundleDir()` 落到上层目录）、数据还会写进开发目录。
-  - 冒烟基线（v2.8.0 公开发布包实测）：首启解压出 97.7 MB `bun.exe`、`/` 200、`/api/health` 报 `v2.8.0`、二次启动走单实例、`Stop` 后端口释放。
+  - **启动前自检（`tools/precheck.ps1`，中文提示）**：包内必需文件是否齐全、磁盘剩余 ≥200 MB、
+    `data` 是否可写、`data\runtime\bun.exe` 的 SHA-256 是否等于 `tools\runtime-manifest.txt`、
+    端口是否被别的程序占用（被占用就报出进程名，**绝不强杀**；健康实例则直接开浏览器）。
+    返回码：0 可启动 / 2 已在运行 / 1 失败（原因打印并写 `data\logs\precheck.log`）。
+  - **包内必须同时带 `README.txt`**（UTF-8 BOM）：解压位置、启动方式、失败对照表、数据位置。
+    启动器与自检脚本都把它列为必需文件，缺了会明确报「解压不完整」。
+  - 冒烟基线（v2.8.1 公开发布包实测）：缺文件 / 运行时被改 / 端口被 python 占用 / 缺 `tools\xz.exe`
+    四种情况都会打印中文原因并停在窗口里；正常包首次启动解压运行时后 `/api/health` 报版本号。
+首启解压出 97.7 MB `bun.exe`、`/` 200、`/api/health` 报 `v2.8.0`、二次启动走单实例、`Stop` 后端口释放。
 - **只改主题/样式也必须重建便携版**：前端不打进 `server.js`，`web/dist` 是独立拷贝，漏拷就是旧皮肤。
 - **内置表情保持本地，不做线上化**（2026-12-07 否决）：只占 6%，线上化是功能倒退，
   且 `stickers/market.ts` 本就支持远程包。减重优先级 magpie ≫ node_modules ≫ 表情；

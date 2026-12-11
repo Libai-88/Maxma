@@ -405,3 +405,22 @@ UPX 那两种失败都是"构建成功、二进制是坏的"，静态检查看�
 `SOUL.md`；内置人格只要求已提交的 `SOUL.饱饱.md`。因此新 clone 与 CI 不需要
 本地人设文件也能构建——此前两条脚本都把它当必需项，CI 直接失败，本地构建还会
 把开发者私人设定打进安装包。
+
+## 便携包开箱体验：用户报「启动失败」的四类真因（2026-12）
+
+全部在包内解决，不靠事后补文档：
+
+| 反馈 | 真实原因 | 现在的处理 |
+| --- | --- | --- |
+| 缺少文件 / 脚本运行失败 | 解压被中断，或杀毒软件跳过、截断文件 | `tools/precheck.ps1` 先列必需文件，缺哪个报哪个，并写 `data\logs\precheck.log` |
+| 启动后立刻崩溃 | 杀毒软件截断了 `data\runtime\bun.exe` | 构建时把 `bun.exe` 的 SHA-256 写进 `tools\runtime-manifest.txt`，首启后校验；不一致就提示删 `data\runtime` 重来 |
+| 端口被占 / 起了两个 | 8000 被别的程序占用，或旧版 detach 启动 | 自检报出占用进程名并**拒绝强杀**；已有健康实例则直接开浏览器（返回码 2） |
+| 解压了不该解压的、步骤不清 | zip 顶层是构建内部名 `web-portable`，包内没有说明 | zip 顶层固定 `MaxmaHere`；包内带 `README.txt`（解压位置、启动方式、失败对照表、数据位置） |
+
+两条 batch 坑（都在 `build-portable.bat` 里踩过，改脚本前必读）：
+
+1. **`for /f` 取 `certutil` 的哈希必须过滤**。`certutil` 最后一行是 `CertUtil: -hashfile ...`，
+   用 `skip=1 tokens=1` 逐行 `set` 会被最后一行覆盖成 `CertUtil:`，校验清单直接废掉。
+   正确写法：`certutil ... | findstr /r /x /c:"[0-9a-f][0-9a-f]*"`，再用 `!VAR:~63,1!` 验长度。
+2. **括号块内的 `echo` 不能带裸括号**。`echo truncated (antivirus ...).` 里的 `)` 会被当成块结束，
+   下一行报 `. was unexpected at this time.`。文案去掉括号，或写 `^(` `^)`。

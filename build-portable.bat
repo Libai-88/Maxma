@@ -155,6 +155,22 @@ if errorlevel 1 (
     echo [ERROR] Failed to copy launcher template.
     exit /b 1
 )
+REM Startup self-check and the Chinese guide: both are the user's first
+REM line of defense when extraction or startup fails (see README.txt).
+xcopy /e /i /q "%PROJECT_ROOT%build\templates\tools" "%PORTABLE_DIR%\tools" >nul
+if errorlevel 1 (
+    echo [ERROR] Failed to stage tools\precheck.ps1.
+    exit /b 1
+)
+copy /y "%PROJECT_ROOT%build\templates\README.txt" "%PORTABLE_DIR%\README.txt" >nul
+if errorlevel 1 (
+    echo [ERROR] Failed to stage README.txt.
+    exit /b 1
+)
+if errorlevel 1 (
+    echo [ERROR] Failed to copy launcher template.
+    exit /b 1
+)
 
 REM Stop script: kills the MaxmaHere backend listening on the portable port.
 REM Needed when the console window itself was force-killed (Task Manager) or
@@ -267,6 +283,27 @@ if exist "%MAGPIE_SRC%\magpie-windows-amd64.exe" (
     echo       To bundle it: node scripts\fetch-magpie-installer.mjs
 )
 
+REM Runtime integrity manifest. Antivirus truncating/quarantining the
+REM bundled runtime is the single most common "startup failure" report; the
+REM launcher's precheck.ps1 compares the SHA-256 of the extracted bun.exe
+REM against this list and tells the user to re-extract instead of a cryptic
+REM crash. Computed here, before bun.exe gets deleted and replaced by the .xz.
+set "BUN_SHA="
+REM Take ONLY the hex line: certutil ends with "CertUtil: -hashfile ...", and a
+REM plain "skip=1 tokens=1" loop overwrites the hash with that last line.
+for /f "delims=" %%S in ('certutil -hashfile "%SERVER_DIR%\bun.exe" SHA256 ^| findstr /r /x /c:"[0-9a-f][0-9a-f]*"') do set "BUN_SHA=%%S"
+REM Anything shorter than 64 hex chars is not a SHA-256: drop it.
+if "!BUN_SHA:~63,1!"=="" set "BUN_SHA="
+if not defined BUN_SHA (
+    echo [ERROR] Failed to compute the runtime integrity manifest.
+    exit /b 1
+)
+echo bun.exe=!BUN_SHA! > "%PORTABLE_DIR%\tools\runtime-manifest.txt"
+if not exist "%PORTABLE_DIR%\tools\runtime-manifest.txt" (
+    echo [ERROR] Failed to write the runtime integrity manifest.
+    exit /b 1
+)
+
 REM Compress bun.exe with xz: 94MB -> ~25MB, expanded on first launch.
 REM UPX is not an option (JSC has self-modifying code; packed binary segfaults).
 REM tools\xz.exe (124KB) ships alongside so no external dependency is needed.
@@ -314,7 +351,7 @@ echo ========================================
 
 REM Post-build verification
 set "VERIFY_OK=1"
-for %%F in (server.js bun.exe.xz portable.flag MaxmaHere.bat tools\xz.exe) do (
+for %%F in (server.js bun.exe.xz portable.flag MaxmaHere.bat tools\xz.exe tools\precheck.ps1 tools\runtime-manifest.txt README.txt) do (
     if not exist "%PORTABLE_DIR%\%%F" (
         echo [VERIFY FAIL] %%F is missing
         set "VERIFY_OK=0"
