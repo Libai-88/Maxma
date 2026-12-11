@@ -567,8 +567,11 @@ bash scripts/verify-all-gates.sh             # 交付前全部闸门
   | Electron 桌面包 | `build-desktop-portable.ps1` | `dist\electron-portable\MaxmaHere-<版本>-portable-x64.zip` | 同一个后端，界面在 **Electron 窗口**里，体积更大 |
   **`build-desktop-portable.ps1` 会先清空 `dist\`**（clean-dist），跑它之前先确认 Web 包已打好或可重建。
 - **主入口是 `MaxmaHere.exe`（WinForms，构建时用 Windows 自带 csc 编译，源码 `build/templates/launcher/MaxmaHere.cs`）**：
-  首次解压运行时（带进度）、自检（必需文件/写入/磁盘/运行时 SHA-256/端口归属）、隐藏启动后端并写 `data\logs\server.log`、
-  自动开浏览器；关窗口即停（`taskkill /T`）。`MaxmaHere.bat` 保留作 .NET 缺失时的退路。
+  首次解压运行时（**字节级进度**）；自检逐项打勾：必需文件 / 目录可写 / 磁盘 ≥200MB / 运行时 SHA-256 / 端口归属 / 模型渠道；
+  隐藏启动后端，日志同时写 `data\logs\server.log` 并滚进窗口；就绪后打开界面，失败弹出中文原因（含日志尾部）。
+  **退出兜底**：`FormClosing` 停后端，`Application.ApplicationExit` 与 `ProcessExit` 再按端口收一次
+  （只杀监听该端口且进程名为 `bun` 的进程）；启动器自己的步骤写 `data\logs\launcher.log`。
+  托盘常驻（打开界面 / 日志 / 停止并退出）；图标 `MaxmaHere.png`。`MaxmaHere.bat` 保留作 .NET 缺失时的退路。
   两条入口的必需文件清单共用 `tools\required-files.txt`（构建时生成），不要再各自硬编码。
 - **启动器契约（`build/templates/MaxmaHere.bat` + `build/templates/tools/precheck.ps1`，改它前必读）**：
   - 首启把 `bun.exe.xz` 解到 `data\runtime\bun.exe`，`data\runtime\.xz-stamp` 存的是 `.xz` 的**字节数**（cmd 里比时间戳会变成字符串比较，不可靠）；解压器是随包的 `tools\xz.exe`。

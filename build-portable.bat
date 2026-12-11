@@ -156,6 +156,7 @@ REM line of defense when extraction or startup fails (see README.txt).
 xcopy /e /i /q "%PROJECT_ROOT%build\templates\tools" "%PORTABLE_DIR%\tools" >nul
 REM GUI launcher: compiled with the .NET Framework compiler bundled in Windows
 REM (no SDK). MaxmaHere.exe is the primary entry; MaxmaHere.bat stays as fallback.
+copy /y "%PROJECT_ROOT%build\templates\MaxmaHere.png" "%PORTABLE_DIR%\MaxmaHere.png" >nul
 call "%PROJECT_ROOT%build\compile-launcher.bat" "%PORTABLE_DIR%"
 if errorlevel 1 (
     echo [ERROR] Failed to build the launcher MaxmaHere.exe.
@@ -350,7 +351,7 @@ echo ========================================
 
 REM Post-build verification
 set "VERIFY_OK=1"
-for %%F in (server.js bun.exe.xz portable.flag MaxmaHere.exe MaxmaHere.bat tools\xz.exe tools\precheck.ps1 tools\required-files.txt tools\runtime-manifest.txt README.txt) do (
+for %%F in (server.js bun.exe.xz portable.flag MaxmaHere.exe MaxmaHere.png MaxmaHere.bat tools\xz.exe tools\precheck.ps1 tools\required-files.txt tools\runtime-manifest.txt README.txt) do (
     if not exist "%PORTABLE_DIR%\%%F" (
         echo [VERIFY FAIL] %%F is missing
         set "VERIFY_OK=0"
