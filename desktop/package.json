@@ -1,15 +1,1 @@
-{
-  "name": "maxmahere-desktop",
-  "version": "2.8.7",
-  "private": true,
-  "description": "MaxmaHere Electron desktop shell",
-  "main": "electron/main.cjs",
-  "scripts": {
-    "start": "electron .",
-    "pack:portable": "electron-builder --win --x64 --dir --config electron-builder.config.cjs"
-  },
-  "devDependencies": {
-    "electron": "44.5.1",
-    "electron-builder": "26.15.3"
-  }
-}
+ew0KICAibmFtZSI6ICJtYXhtYWhlcmUtZGVza3RvcCIsDQogICJ2ZXJzaW9uIjogIjIuOC44IiwNCiAgInByaXZhdGUiOiB0cnVlLA0KICAiZGVzY3JpcHRpb24iOiAiTWF4bWFIZXJlIEVsZWN0cm9uIGRlc2t0b3Agc2hlbGwiLA0KICAibWFpbiI6ICJlbGVjdHJvbi9tYWluLmNqcyIsDQogICJzY3JpcHRzIjogew0KICAgICJzdGFydCI6ICJlbGVjdHJvbiAuIiwNCiAgICAicGFjazpwb3J0YWJsZSI6ICJlbGVjdHJvbi1idWlsZGVyIC0td2luIC0teDY0IC0tZGlyIC0tY29uZmlnIGVsZWN0cm9uLWJ1aWxkZXIuY29uZmlnLmNqcyINCiAgfSwNCiAgImRldkRlcGVuZGVuY2llcyI6IHsNCiAgICAiZWxlY3Ryb24iOiAiNDQuNS4xIiwNCiAgICAiZWxlY3Ryb24tYnVpbGRlciI6ICIyNi4xNS4zIg0KICB9DQp9DQo=
