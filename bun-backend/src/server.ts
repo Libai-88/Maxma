@@ -32,6 +32,7 @@ import {
 } from "../../bun-sidecar/src/kernel/bridge-pi";
 import { createRateLimitMiddleware } from "./middleware/rate-limit";
 import { requestLogMiddleware } from "./middleware/request-log";
+import { withAgentWorkspaceDefaults } from "./services/agent-workspace";
 import { migratePlaintextKeysToEncrypted } from "./routes/providers";
 import { listMarketEntriesForAutoUpdate, updateExtensionSilently } from "./routes/extension-market";
 import { scheduleAutoUpdate } from "./services/extension-auto-update";
@@ -152,7 +153,7 @@ function callKernelRpc(
     if (method === "create_session") {
       void handlePiCreateSession(
         { io, sessions: hubSessions, pendingPlans: hubPlans },
-        params,
+        withAgentWorkspaceDefaults(params),
         0,
       );
       return;

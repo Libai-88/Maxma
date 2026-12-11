@@ -274,8 +274,11 @@ web/src/main.tsx
    （只加不删等于没修：模型会一直撞同一个错，每次失败都留一条 tool error）。白名单是
    pi 的精确名匹配，所以必须带上 `customTools` 的名字，否则记忆/办公/画布工具会被静默剔除。
 3. **Agent 的工作目录由用户指定**。设置键 `workspace.root`（登记表里 `consumer: "maxma"`）
-   在 `routes/sessions.ts` 里被读成 `create_session` 的 `cwd`，并自动并入 `allowed_roots`；
+   由 `services/agent-workspace.ts` 统一并进 `create_session` 的 `cwd` 与 `allowed_roots`；
    空值 = 应用自身目录。UI 在「设置 → 工作 → 工作区」，对**新会话**生效。
+   **`create_session` 有三个入口**（REST `/api/sessions`、WS 分发 `server.ts`、路由内 `callRpc`），
+   必须在分发器里统一注入（`withAgentWorkspaceDefaults`）——只在 REST 里注入，UI 新建的会话
+   仍会在应用 data 目录里干活（2026-12-11 真机实测踩到过）。显式 `cwd` 优先，别覆盖 Cowork 的任务目录。
 
 ### 撞色（clash）：二十套主题各自算出的「注意力色」
 
