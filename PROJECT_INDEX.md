@@ -612,6 +612,14 @@ bash scripts/verify-all-gates.sh             # 交付前全部闸门
 
 回归覆盖：`bun test tests/{bridge-pi-rpc,kernel-bridge,path-policy,session-catalog-rpc,session-catalog,session-io-rebind,session-tree,shipped-skills-packaging,skills-read-policy,skills}.test.ts`（115 pass）与后端 `session-resume`、`sessions-2.2e`（13 pass）。
 
+### P0 交互修复（同日追加，已真机验证）
+
+`theme-boot.js` 白名单补齐 10 套家族并同步 `data-boot-tone`（`themeBoot.test.ts` 由红转绿，6 pass）；
+`SettingsView` 的 `Row`/`Slider` 提到模块顶层，数字输入连打 5 位不失焦（实测 `24680`）；
+`CoworkApprovalCenter` 拆成加载/失败/空/列表四态，API 失败不再谎报「没有待批准的操作」（实测返回 500 后显示错误+重试）；
+审计写入统一走 `appendAuditRecord()` 的 tmp+rename（7 pass）；
+`useChat` 卸载改为按 `isStreaming/isAwaitingUser` 延迟 60s 断 WS、`pagehide` 立即 flush，实测切到设置页 3.5s 再回来长任务完整输出 1–30 且无「回复未完成」。
+
 ## 版本事实
 
 `version.py` 为单一数据源；发布前核对 `version.py`、`web/package.json`、`desktop/package.json`、`portable.flag` 与 Git tag。
@@ -625,6 +633,8 @@ bash scripts/verify-all-gates.sh             # 交付前全部闸门
    `gh api repos/Libai-88/Maxma/releases/tags/v<版本> --jq '.assets[].digest'` 与本地 `sha256sum <zip>` 必须一致。
    发布前至少对一个解压副本做一次启动冒烟（解压 → `cmd.exe /c MaxmaHere.bat` → `/api/health` 有版本号），
    因为便携模式的前端靠启动器设置 `MAXMA_BUNDLE_DIR`，直接跑 `server.js` 会 404。
+   若 `github.com` 直连不可达只能走 REST API 推提交：必须先用 `POST /git/blobs` 建 blob、再在 tree 里按 sha 引用；
+   直接把 base64 文本塞进 `tree[].content` 会把源码文件写成 base64（曾损坏 14 个文件，已修复并重建 tag）。
 
 **产物不进 git**（`dist/` 在 `.gitignore` 里）。发布走 GitHub Releases，与 v2.6.x 的历史做法一致——仓库 `size-pack` 已 159 MB，再塞 165 MB 的 zip 会让每次 clone 都付这个代价。
 
