@@ -30,6 +30,43 @@ import { foreignTurnTransition } from '@/lib/foreignTurn'
 
 const log = createLogger('chat')
 
+/**
+ * 路由切走不等于任务结束：进行中的回合延迟断 WS，回来就取消；
+ * 真正关标签页时 pagehide 立即 flush，避免留孤儿 agent。
+ */
+const DISCONNECT_GRACE_MS = 60_000
+const pendingDisconnects = new Map<string, ReturnType<typeof setTimeout>>()
+
+function cancelPendingDisconnect(sid: string): void {
+  const timer = pendingDisconnects.get(sid)
+  if (timer) {
+    clearTimeout(timer)
+    pendingDisconnects.delete(sid)
+  }
+}
+
+function scheduleDisconnect(sid: string): void {
+  cancelPendingDisconnect(sid)
+  const ch = getChatStore().channels.get(sid)
+  if (!ch?.isStreaming && !ch?.isAwaitingUser) {
+    disconnectSession(sid)
+    return
+  }
+  pendingDisconnects.set(sid, setTimeout(() => {
+    pendingDisconnects.delete(sid)
+    disconnectSession(sid)
+  }, DISCONNECT_GRACE_MS))
+}
+
+function flushPendingDisconnects(): void {
+  for (const sid of pendingDisconnects.keys()) disconnectSession(sid)
+  pendingDisconnects.clear()
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('pagehide', flushPendingDisconnects)
+}
+
 /** WS-EVENT-SINK-001：未知入站事件类型的告警去重集合（每种类型只警告一次）。 */
 // 事件登记表与未知事件告警已抽到 hooks/chat/eventRegistry.ts（体量棘轮）。
 // 这里 re-export，permission-mode-contract.test.ts 对 useChat.ts 的源码断言仍成立。
@@ -256,6 +293,7 @@ export function useChat(sessionId: string) {
         flushPersistTurns(evictedSessionId)
         disconnectSession(evictedSessionId)
       }
+      cancelPendingDisconnect(newId)
       ensureConnected(newId, handleEventForChannel)
       const ch = getOrCreateChannel(newId)
       const cached = turnsCache.get(newId)
@@ -286,11 +324,11 @@ export function useChat(sessionId: string) {
   useEffect(() => {
     const seen = seenSessionsRef.current
     return () => {
-      for (const seenId of seen) disconnectSession(seenId)
+      for (const seenId of seen) scheduleDisconnect(seenId)
       const sid = sidRef.current
-      if (sid && !seen.has(sid)) disconnectSession(sid)
+      if (sid && !seen.has(sid)) scheduleDisconnect(sid)
       for (const childId of _childSessionIds) {
-        if (childId !== sid) disconnectSession(childId)
+        if (childId !== sid) scheduleDisconnect(childId)
       }
       seen.clear()
       _childSessionIds.clear()

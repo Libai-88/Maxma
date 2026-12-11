@@ -57,6 +57,38 @@ function SettingBlock({
   )
 }
 
+// 必须留在模块顶层：定义在组件体内会让每次渲染换掉元素类型，
+// React 卸载整棵子树，数字输入框每敲一个字符就失焦。
+function Row({ label, desc, children }: { label: string; desc?: string; children: ReactNode }) {
+  return (
+    <div className="settings-row">
+      <div className="min-w-0">
+        <p className="settings-row-label">{label}</p>
+        {desc && <p className="settings-row-desc">{desc}</p>}
+      </div>
+      {children}
+    </div>
+  )
+}
+
+function Slider({ k, min, max, step = 1, suffix, value, onChange }: {
+  k: string
+  min: number
+  max: number
+  step?: number
+  suffix?: string
+  value: number
+  onChange: (value: number) => void
+}) {
+  return (
+    <div className="flex items-center gap-2">
+      <Input type="number" min={min} max={max} step={step} className="w-24" value={String(value)}
+        onChange={(e) => onChange(Number((e.target as HTMLInputElement).value))} aria-label={k} />
+      {suffix && <span className="text-xs text-muted-foreground">{suffix}</span>}
+    </div>
+  )
+}
+
 export default function SettingsView() {
   const [settings, setSettings] = useState<Settings>({})
   const [loading, setLoading] = useState(true)
@@ -184,24 +216,6 @@ export default function SettingsView() {
     }
   }
 
-  const Row = ({ label, desc, children }: { label: string; desc?: string; children: React.ReactNode }) => (
-    <div className="settings-row">
-      <div className="min-w-0">
-        <p className="settings-row-label">{label}</p>
-        {desc && <p className="settings-row-desc">{desc}</p>}
-      </div>
-      {children}
-    </div>
-  )
-
-  const Slider = ({ k, min, max, step = 1, fallback, suffix }: { k: string; min: number; max: number; step?: number; fallback: number; suffix?: string }) => (
-    <div className="flex items-center gap-2">
-      <Input type="number" min={min} max={max} step={step} className="w-24" value={String(num(k, fallback))}
-        onChange={(e) => set(k, Number((e.target as HTMLInputElement).value))} aria-label={k} />
-      {suffix && <span className="text-xs text-muted-foreground">{suffix}</span>}
-    </div>
-  )
-
   return (
     <PageFrame>
       <PageHeader
@@ -260,10 +274,12 @@ export default function SettingsView() {
             {/* SETTINGS-VIS-001：这三个键 pi 一直有（默认 16384 / 20000），
                 但 Maxma 此前没登记也没暴露，用户只能手改 settings.json。 */}
             <Row label="压缩触发余量" desc="上下文剩余量低于该值就开始压缩。调大=更早压缩、更安全；调小=省更多原文。">
-              <Slider k="compaction.reserveTokens" min={2000} max={64000} step={1000} fallback={16384} suffix=" token" />
+              <Slider k="compaction.reserveTokens" min={2000} max={64000} step={1000} suffix=" token"
+                value={num('compaction.reserveTokens', 16384)} onChange={(v) => set('compaction.reserveTokens', v)} />
             </Row>
             <Row label="压缩后保留" desc="压缩时原样保留的近期内容量。调大=保留更多上下文，但更费 token。">
-              <Slider k="compaction.keepRecentTokens" min={2000} max={80000} step={1000} fallback={20000} suffix=" token" />
+              <Slider k="compaction.keepRecentTokens" min={2000} max={80000} step={1000} suffix=" token"
+                value={num('compaction.keepRecentTokens', 20000)} onChange={(v) => set('compaction.keepRecentTokens', v)} />
             </Row>
             <Row label="分支摘要不询问" desc="切换分支时直接按默认行为处理，不弹「是否总结离开的分支」。">
               <Switch checked={settings['branchSummary.skipPrompt'] === true} onCheckedChange={() => toggle('branchSummary.skipPrompt')} aria-label="分支摘要不询问" />
@@ -310,10 +326,12 @@ export default function SettingsView() {
               <Switch checked={settings['retry.enabled'] === true} onCheckedChange={() => toggle('retry.enabled')} aria-label="自动重试" />
             </Row>
             <Row label="最大重试次数">
-              <Slider k="retry.maxRetries" min={1} max={10} fallback={3} suffix="次" />
+              <Slider k="retry.maxRetries" min={1} max={10} suffix="次"
+                value={num('retry.maxRetries', 3)} onChange={(v) => set('retry.maxRetries', v)} />
             </Row>
             <Row label="基础退避" desc="指数退避的起始间隔。">
-              <Slider k="retry.baseDelayMs" min={100} max={5000} step={100} fallback={1000} suffix="ms" />
+              <Slider k="retry.baseDelayMs" min={100} max={5000} step={100} suffix="ms"
+                value={num('retry.baseDelayMs', 1000)} onChange={(v) => set('retry.baseDelayMs', v)} />
             </Row>
           </SettingBlock>
 
@@ -370,16 +388,20 @@ export default function SettingsView() {
                 className="w-24 border-y border-[var(--nd-rule-strong)] bg-[var(--nd-paper)] px-2 py-1.5 font-mono text-caption" aria-label="温度" />
             </Row>
             <Row label="思考预算 · 极简">
-              <Slider k="thinkingBudgets.minimal" min={0} max={32000} step={512} fallback={1024} suffix="tokens" />
+              <Slider k="thinkingBudgets.minimal" min={0} max={32000} step={512} suffix="tokens"
+                value={num('thinkingBudgets.minimal', 1024)} onChange={(v) => set('thinkingBudgets.minimal', v)} />
             </Row>
             <Row label="思考预算 · 低">
-              <Slider k="thinkingBudgets.low" min={0} max={64000} step={512} fallback={4096} suffix="tokens" />
+              <Slider k="thinkingBudgets.low" min={0} max={64000} step={512} suffix="tokens"
+                value={num('thinkingBudgets.low', 4096)} onChange={(v) => set('thinkingBudgets.low', v)} />
             </Row>
             <Row label="思考预算 · 中">
-              <Slider k="thinkingBudgets.medium" min={0} max={128000} step={1024} fallback={16384} suffix="tokens" />
+              <Slider k="thinkingBudgets.medium" min={0} max={128000} step={1024} suffix="tokens"
+                value={num('thinkingBudgets.medium', 16384)} onChange={(v) => set('thinkingBudgets.medium', v)} />
             </Row>
             <Row label="思考预算 · 高">
-              <Slider k="thinkingBudgets.high" min={0} max={256000} step={1024} fallback={32768} suffix="tokens" />
+              <Slider k="thinkingBudgets.high" min={0} max={256000} step={1024} suffix="tokens"
+                value={num('thinkingBudgets.high', 32768)} onChange={(v) => set('thinkingBudgets.high', v)} />
             </Row>
           </SettingBlock>
 
@@ -388,7 +410,8 @@ export default function SettingsView() {
               <Switch checked={settings['recap.enabled'] === true} onCheckedChange={() => toggle('recap.enabled')} aria-label="闲置回顾" />
             </Row>
             <Row label="闲置阈值" desc="多久没有交互算「闲置」。">
-              <Slider k="recap.idleSeconds" min={30} max={3600} step={30} fallback={300} suffix="秒" />
+              <Slider k="recap.idleSeconds" min={30} max={3600} step={30} suffix="秒"
+                value={num('recap.idleSeconds', 300)} onChange={(v) => set('recap.idleSeconds', v)} />
             </Row>
           </SettingBlock>
 

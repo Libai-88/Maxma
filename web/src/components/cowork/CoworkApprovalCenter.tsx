@@ -32,6 +32,7 @@ export function CoworkApprovalCenter({ open, onOpenChange, onOpenTask }: {
 }) {
   const approvals = useCoworkStore((state) => state.approvals)
   const loading = useCoworkStore((state) => state.approvalsLoading)
+  const approvalsError = useCoworkStore((state) => state.approvalsError)
   const action = useCoworkStore((state) => state.action)
   const fetchApprovals = useCoworkStore((state) => state.fetchApprovals)
   const batchApprove = useCoworkStore((state) => state.batchApprove)
@@ -87,7 +88,7 @@ export function CoworkApprovalCenter({ open, onOpenChange, onOpenTask }: {
 
         <div className="flex flex-wrap items-center justify-between gap-2 border-y border-[var(--nd-rule)] py-2">
           <p className="font-mono text-micro text-muted-foreground">
-            {approvals.length} 项待处理 · {batchable.length > 0 ? `${batchable.length} 项可批量` : '无可批量项'}
+            {approvalsError ? '读取失败' : `${approvals.length} 项待处理`} · {batchable.length > 0 ? `${batchable.length} 项可批量` : '无可批量项'}
           </p>
           <div className="flex items-center gap-2">
             <Button variant="ghost" size="sm" disabled={loading || busy} onClick={() => void fetchApprovals('pending')}>
@@ -106,7 +107,21 @@ export function CoworkApprovalCenter({ open, onOpenChange, onOpenTask }: {
         )}
 
         <div className="max-h-[55vh] overflow-y-auto scrollbar-thin border-t border-[var(--nd-rule)]">
-          {approvals.length === 0 && !loading ? (
+          {loading ? (
+            <div className="flex items-center gap-2 px-4 py-8 text-caption text-muted-foreground" role="status">
+              <Loader2 className="size-3.5 animate-spin" aria-hidden />
+              正在读取待批准操作…
+            </div>
+          ) : approvalsError ? (
+            <div className="px-4 py-8" role="alert">
+              <p className="nd-title-sm text-destructive">读取待批准操作失败</p>
+              <p className="mt-2 max-w-[52ch] text-caption leading-relaxed text-muted-foreground">{approvalsError}</p>
+              <Button variant="outline" size="sm" className="mt-3" onClick={() => void fetchApprovals('pending')}>
+                <RefreshCw data-icon="inline-start" aria-hidden />
+                重试
+              </Button>
+            </div>
+          ) : approvals.length === 0 ? (
             <div className="py-8">
               <div className="flex items-center gap-2 border-b border-[var(--nd-rule)] pb-2">
                 <ClipboardList className="size-3.5 text-muted-foreground" aria-hidden />

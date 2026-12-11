@@ -1,1 +1,54 @@
-LyoqCiAqIHNlcnZpY2VzL3Nlc3Npb24tcmVoeWRyYXRlLnRzIOKAlCBXUyDph43ov57lkI7nmoTkvJror53oh6rliqjlpI3mtLvjgIIKICoKICog55yf5py65a6e5rWL55qEIGJ1Z++8iDIwMjYtMTItMTHvvInvvJrlkI7nq6/ph43lkK8v6L+b56iL6KKr5p2A5ZCO6YeN5ZCv77yM5rWP6KeI5ZmoIFdTIOS8muiHquWKqOmHjei/nu+8jAogKiDkvYblhoXmoLjnmoQgaHViLnNlc3Npb25zIOaYr+epuuWGheWtmOihqO+8m+WJjeerr+W4puedgCBsb2NhbFN0b3JhZ2Ug6YeM55qE5penIHNpZCDlj5Hmtojmga/vvIwKICogaGFuZGxlUGlTZXNzaW9uUnBjIOebtOaOpeaKpeOAjOS8muivneS4jeWtmOWcqOOAjeOAgueUqOaIt+eci+WIsOeahOaYr+OAjOWbnuWkjeacquWujOaIkCArIOS8muivneS4jeWtmOWcqOOAje+8jAogKiDmmI7mmI7no4Hnm5jkuIrnmoQgSlNPTkwg6L+Y5Zyo44CB5Y6G5Y+y5YiX6KGo5Lmf6IO955yL5Yiw44CCCiAqCiAqIOS/ruazle+8muWcqOaKiiBSUEMg5Lqk57uZ5YaF5qC45YmN77yM6IulIHNpZCDkuI3lnKjlhoXlrZjooajph4zvvIzlsLHnlKggYHJlc3VtZV9zZXNzaW9uX2lkYCDosIPkuIDmrKEKICogY3JlYXRlX3Nlc3Npb27vvIhwaSDkvJrku44gSlNPTkwg5oGi5aSN5Yiw5pawIEFnZW50U2Vzc2lvbu+8ie+8jOWGjee7p+e7reWOnyBSUEPjgIIKICog5Y+q5a+544CM56OB55uY5LiK56Gu5a6e5pyJ6L+Z5Liq5Lya6K+d44CN5omN5YGa77yM6YG/5YWN5oqK5Lu75L2V5Lmx5aGr55qEIHNpZCDlj5jmiJDmlrDkvJror53jgIIKICovCgppbXBvcnQgeyBoYW5kbGVQaUNyZWF0ZVNlc3Npb24sIHR5cGUgUGlCcmlkZ2VJbyB9IGZyb20gIi4uLy4uLy4uL2J1bi1zaWRlY2FyL3NyYy9rZXJuZWwvYnJpZGdlLXBpIjsKaW1wb3J0IHsgZmluZFBlcnNpc3RlZFNlc3Npb24sIG5vcm1hbGl6ZVNlc3Npb25JZCB9IGZyb20gIi4uLy4uLy4uL2J1bi1zaWRlY2FyL3NyYy9rZXJuZWwvc2Vzc2lvbi1jYXRhbG9nIjsKaW1wb3J0IHsgbWF4bWFEYXRhUm9vdCB9IGZyb20gIi4uLy4uLy4uL2J1bi1zaWRlY2FyL3NyYy9rZXJuZWwvcHJvamVjdC1wYXRocyI7CmltcG9ydCB7IHdpdGhBZ2VudFdvcmtzcGFjZURlZmF1bHRzIH0gZnJvbSAiLi9hZ2VudC13b3Jrc3BhY2UiOwoKZXhwb3J0IGludGVyZmFjZSBSZWh5ZHJhdGVEZXBzIHsKICBzZXNzaW9uczogTWFwPHN0cmluZywgdW5rbm93bj47CiAgcGVuZGluZ1BsYW5zOiBNYXA8c3RyaW5nLCB1bmtub3duPjsKfQoKLyoqCiAqIOehruS/nSBzaWQg5Zyo5YaF5a2Y5Lya6K+d6KGo6YeM44CC6L+U5ZueIG9rPWZhbHNlIOaXtuS4jeivpee7p+e7rea0vuWPkeWOnyBSUEPjgIIKICog5LiN57yT5a2Y5aSx6LSl77ya5LiL5LiA5qyh5raI5oGv5LuN5Y+v6YeN6K+V77yI5L6L5aaC5ZCO56uv5Yia6YeN5ZCv44CB56OB55uY6L+Y5rKh5Yi35a6M77yJ44CCCiAqLwpleHBvcnQgZnVuY3Rpb24gZW5zdXJlTGl2ZVNlc3Npb24oZGVwczogUmVoeWRyYXRlRGVwcywgc2lkUmF3OiBzdHJpbmcpOiBQcm9taXNlPHsgb2s6IGJvb2xlYW47IGVycm9yPzogc3RyaW5nIH0+IHsKICBjb25zdCBzaWQgPSBub3JtYWxpemVTZXNzaW9uSWQoc2lkUmF3KTsKICBpZiAoIXNpZCkgcmV0dXJuIFByb21pc2UucmVzb2x2ZSh7IG9rOiBmYWxzZSwgZXJyb3I6ICLml6DmlYjnmoTkvJror50gSUQiIH0pOwogIGlmIChkZXBzLnNlc3Npb25zLmhhcyhzaWQpKSByZXR1cm4gUHJvbWlzZS5yZXNvbHZlKHsgb2s6IHRydWUgfSk7CgogIGNvbnN0IHBlcnNpc3RlZCA9IGZpbmRQZXJzaXN0ZWRTZXNzaW9uKHNpZCwgbWF4bWFEYXRhUm9vdCgpKTsKICBpZiAoIXBlcnNpc3RlZCkgcmV0dXJuIFByb21pc2UucmVzb2x2ZSh7IG9rOiBmYWxzZSwgZXJyb3I6IGDkvJror53kuI3lrZjlnKjvvJoke3NpZH1gIH0pOwoKICByZXR1cm4gbmV3IFByb21pc2UoKHJlc29sdmUpID0+IHsKICAgIGxldCBzZXR0bGVkID0gZmFsc2U7CiAgICBjb25zdCBkb25lID0gKHJlc3VsdDogeyBvazogYm9vbGVhbjsgZXJyb3I/OiBzdHJpbmcgfSkgPT4gewogICAgICBpZiAoIXNldHRsZWQpIHsgc2V0dGxlZCA9IHRydWU7IHJlc29sdmUocmVzdWx0KTsgfQogICAgfTsKICAgIGNvbnN0IGlvOiBQaUJyaWRnZUlvID0gewogICAgICBzZW5kOiAoX2lkLCBfcmVzdWx0KSA9PiBkb25lKHsgb2s6IHRydWUgfSksCiAgICAgIHNlbmRFcnJvcjogKF9pZCwgbWVzc2FnZSkgPT4gZG9uZSh7IG9rOiBmYWxzZSwgZXJyb3I6IFN0cmluZyhtZXNzYWdlKSB9KSwKICAgICAgc2VuZEV2ZW50OiAoKSA9PiB7IC8qIOaBouWkjeacn+mXtOeahOS6i+S7tuS4jemcgOimgeaOqOe7meWJjeerr++8muWOnyBSUEMg57Sn5o6l552A5Lya5o6l566hICovIH0sCiAgICB9OwogICAgdm9pZCBoYW5kbGVQaUNyZWF0ZVNlc3Npb24oCiAgICAgIHsgaW8sIHNlc3Npb25zOiBkZXBzLnNlc3Npb25zIGFzIG5ldmVyLCBwZW5kaW5nUGxhbnM6IGRlcHMucGVuZGluZ1BsYW5zIGFzIG5ldmVyIH0sCiAgICAgIHdpdGhBZ2VudFdvcmtzcGFjZURlZmF1bHRzKHsgcmVzdW1lX3Nlc3Npb25faWQ6IHNpZCB9KSwKICAgICAgMCwKICAgICk7CiAgICAvLyBjcmVhdGVfc2Vzc2lvbiDmmK/lvILmraXnmoTvvIhsb2FkRXh0ZW5zaW9ucyAvIFNlc3Npb25NYW5hZ2VyLm9wZW7vvInvvIzov5nph4zmsqHmnInotoXml7bvvJoKICAgIC8vIGlvIOeahCBzZW5kL3NlbmRFcnJvciDkuIDlrprkvJrlm57osIPvvJvoi6XlvJXmk47mjILkvY/vvIzljp8gUlBDIOS5n+S4jeS8muavlOeOsOWcqOabtOW3ruOAggogIH0pOwp9Cg==
+/**
+ * services/session-rehydrate.ts — WS 重连后的会话自动复活。
+ *
+ * 真机实测的 bug（2026-12-11）：后端重启/进程被杀后重启，浏览器 WS 会自动重连，
+ * 但内核的 hub.sessions 是空内存表；前端带着 localStorage 里的旧 sid 发消息，
+ * handlePiSessionRpc 直接报「会话不存在」。用户看到的是「回复未完成 + 会话不存在」，
+ * 明明磁盘上的 JSONL 还在、历史列表也能看到。
+ *
+ * 修法：在把 RPC 交给内核前，若 sid 不在内存表里，就用 `resume_session_id` 调一次
+ * create_session（pi 会从 JSONL 恢复到新 AgentSession），再继续原 RPC。
+ * 只对「磁盘上确实有这个会话」才做，避免把任何乱填的 sid 变成新会话。
+ */
+
+import { handlePiCreateSession, type PiBridgeIo } from "../../../bun-sidecar/src/kernel/bridge-pi";
+import { findPersistedSession, normalizeSessionId } from "../../../bun-sidecar/src/kernel/session-catalog";
+import { maxmaDataRoot } from "../../../bun-sidecar/src/kernel/project-paths";
+import { withAgentWorkspaceDefaults } from "./agent-workspace";
+
+export interface RehydrateDeps {
+  sessions: Map<string, unknown>;
+  pendingPlans: Map<string, unknown>;
+}
+
+/**
+ * 确保 sid 在内存会话表里。返回 ok=false 时不该继续派发原 RPC。
+ * 不缓存失败：下一次消息仍可重试（例如后端刚重启、磁盘还没刷完）。
+ */
+export function ensureLiveSession(deps: RehydrateDeps, sidRaw: string): Promise<{ ok: boolean; error?: string }> {
+  const sid = normalizeSessionId(sidRaw);
+  if (!sid) return Promise.resolve({ ok: false, error: "无效的会话 ID" });
+  if (deps.sessions.has(sid)) return Promise.resolve({ ok: true });
+
+  const persisted = findPersistedSession(sid, maxmaDataRoot());
+  if (!persisted) return Promise.resolve({ ok: false, error: `会话不存在：${sid}` });
+
+  return new Promise((resolve) => {
+    let settled = false;
+    const done = (result: { ok: boolean; error?: string }) => {
+      if (!settled) { settled = true; resolve(result); }
+    };
+    const io: PiBridgeIo = {
+      send: (_id, _result) => done({ ok: true }),
+      sendError: (_id, message) => done({ ok: false, error: String(message) }),
+      sendEvent: () => { /* 恢复期间的事件不需要推给前端：原 RPC 紧接着会接管 */ },
+    };
+    void handlePiCreateSession(
+      { io, sessions: deps.sessions as never, pendingPlans: deps.pendingPlans as never },
+      withAgentWorkspaceDefaults({ resume_session_id: sid }),
+      0,
+    );
+    // create_session 是异步的（loadExtensions / SessionManager.open），这里没有超时：
+    // io 的 send/sendError 一定会回调；若引擎挂住，原 RPC 也不会比现在更差。
+  });
+}

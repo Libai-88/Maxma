@@ -1,1 +1,3 @@
-IiIi6aG555uu57uf5LiA54mI5pys5Y+3IOKAlCDmiYDmnIki54mI5pysIuihqOi/sOeahOWNleS4gOaVsOaNrua6kOOAgiIiIg0KDQpfX3ZlcnNpb25fXyA9ICJ2Mi44LjgiDQo=
+"""项目统一版本号 — 所有"版本"表述的单一数据源。"""
+
+__version__ = "v2.8.8"

@@ -16,7 +16,7 @@
   function read(key) {
     try { return localStorage.getItem(key); } catch (e) { return null; }
   }
-  var FAMILIES = ['flexoki', 'everforest', 'primrose', 'sakura', 'kanagawa'];
+  var FAMILIES = ['flexoki', 'everforest', 'primrose', 'sakura', 'kanagawa', 'sweetcool', 'deepsea', 'wisteria', 'azure', 'camellia'];
   var theme = read('maxma.theme');
   // 旧两态值迁移（与 lib/theme.ts 的 readStoredTheme 同规则）。
   if (theme === 'light') theme = 'flexoki-light';

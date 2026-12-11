@@ -138,6 +138,8 @@ export function applyTheme(theme: ThemeId): void {
   const mode = getThemeMode(theme)
   root.classList.toggle('dark', mode === 'dark')
   root.setAttribute('data-theme', theme)
+  // 切换主题时同步引导色：splash 可能在后端就绪前仍挂在页面上。
+  root.setAttribute('data-boot-tone', mode)
   root.style.colorScheme = mode
 }
 

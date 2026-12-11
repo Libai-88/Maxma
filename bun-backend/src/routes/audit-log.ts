@@ -69,6 +69,13 @@ function saveRecords(records: AuditRecord[]): void {
   fs.renameSync(tmp, file);
 }
 
+/** 唯一的审计追加入口：REST 与会话门面都走这条原子写路径。 */
+export function appendAuditRecord(record: AuditRecord): void {
+  const records = loadRecords();
+  records.push(record);
+  saveRecords(records);
+}
+
 interface SnapshotMetadata {
   id: string;
   session_id: string;
@@ -257,9 +264,7 @@ export function createAuditLogRoutes(): Hono {
       status: typeof body.status === "string" ? body.status : "ok",
     };
     if (body.extra && typeof body.extra === "object") record.extra = body.extra;
-    const records = loadRecords();
-    records.push(record);
-    saveRecords(records);
+    appendAuditRecord(record);
     return c.json({ ok: true, record });
   });
 

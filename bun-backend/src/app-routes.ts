@@ -23,7 +23,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { createActivityRoutes } from "./routes/activity";
-import { createAuditLogRoutes } from "./routes/audit-log";
+import { appendAuditRecord, createAuditLogRoutes } from "./routes/audit-log";
 import { createCapabilitiesRoutes } from "./routes/capabilities";
 import { createCodeIndexRoutes } from "./routes/code-index";
 import { createCollabRoutes } from "./routes/collab";
@@ -199,13 +199,11 @@ app.route("/", createExtensionMarketRoutes());
       },
       audit: (type, target, targetId, detail) => {
         try {
-          const file = path.join(getApiDataDir(), "audit_log.json");
-          const records = fs.existsSync(file) ? (JSON.parse(fs.readFileSync(file, "utf8")) as unknown[]) : [];
           const now = new Date();
           const p = (n: number) => String(n).padStart(2, "0");
           const off = -now.getTimezoneOffset();
           const tz = `${off >= 0 ? "+" : "-"}${p(Math.floor(Math.abs(off) / 60))}${p(Math.abs(off) % 60)}`;
-          records.push({
+          appendAuditRecord({
             timestamp: `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}T${p(now.getHours())}:${p(now.getMinutes())}:${p(now.getSeconds())}${tz}`,
             epoch: Math.floor(now.getTime() / 1000),
             type,
@@ -214,7 +212,6 @@ app.route("/", createExtensionMarketRoutes());
             detail,
             status: "ok",
           });
-          fs.writeFileSync(file, JSON.stringify(records, null, 2), "utf8");
         } catch (err) {
           console.warn(`[audit] 写入审计日志失败: ${String(err)}`);
         }

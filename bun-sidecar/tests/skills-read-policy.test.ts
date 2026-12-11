@@ -1,1 +1,39 @@
-LyoqCiAqIOmaj+WMheaKgOiDveW/hemhuyLlj5HnjrDkuoblsLHor7vlvpfliLAi77ya5Y+q6K+75qC555uu5b2V6KaB5YWB6K64IHJlYWTjgIHmi5Lnu50gd3JpdGXjgIIKICog55yf5py65pu+5Ye6546wIEdlblVJIOaKgOiDveWHuueOsOWcqOaPkOekuuivjemHjO+8jOS9huaooeWeiyByZWFkIFNLSUxMLm1kIOiiq+WIpCBQQVRIX09VVFNJREVfUk9PVOOAggogKi8KaW1wb3J0IHsgYWZ0ZXJFYWNoLCBkZXNjcmliZSwgZXhwZWN0LCB0ZXN0IH0gZnJvbSAiYnVuOnRlc3QiOwppbXBvcnQgKiBhcyBmcyBmcm9tICJub2RlOmZzIjsKaW1wb3J0ICogYXMgb3MgZnJvbSAibm9kZTpvcyI7CmltcG9ydCAqIGFzIHBhdGggZnJvbSAibm9kZTpwYXRoIjsKaW1wb3J0IHsgUGF0aFBvbGljeSB9IGZyb20gIi4uL3NyYy9rZXJuZWwvcGF0aC1wb2xpY3kiOwoKY29uc3QgbWFkZTogc3RyaW5nW10gPSBbXTsKZnVuY3Rpb24gZGlyKG5hbWU6IHN0cmluZyk6IHN0cmluZyB7CiAgY29uc3QgcCA9IGZzLm1rZHRlbXBTeW5jKHBhdGguam9pbihvcy50bXBkaXIoKSwgIm1heG1hLXBvbGljeS0iICsgbmFtZSArICItIikpOwogIG1hZGUucHVzaChwKTsKICByZXR1cm4gcDsKfQphZnRlckVhY2goKCkgPT4gewogIGZvciAoY29uc3QgcCBvZiBtYWRlLnNwbGljZSgwKSkgZnMucm1TeW5jKHAsIHsgcmVjdXJzaXZlOiB0cnVlLCBmb3JjZTogdHJ1ZSB9KTsKfSk7CgpkZXNjcmliZSgiYnVuZGxlZCBza2lsbHMgcmVhZC1vbmx5IHJvb3QiLCAoKSA9PiB7CiAgdGVzdCgicmVhZFJvb3RzIOmHjOeahOmaj+WMheaKgOiDveWPr+ivu++8jOS9huWGmeS7jeWPlyByb290cyDpmZDliLYiLCAoKSA9PiB7CiAgICBjb25zdCB3b3Jrc3BhY2UgPSBkaXIoIndvcmtzcGFjZSIpOwogICAgY29uc3Qgc2tpbGxzID0gZGlyKCJza2lsbHMiKTsKICAgIGNvbnN0IHNraWxsRmlsZSA9IHBhdGguam9pbihza2lsbHMsICJnZW51aSIsICJTS0lMTC5tZCIpOwogICAgZnMubWtkaXJTeW5jKHBhdGguZGlybmFtZShza2lsbEZpbGUpLCB7IHJlY3Vyc2l2ZTogdHJ1ZSB9KTsKICAgIGZzLndyaXRlRmlsZVN5bmMoc2tpbGxGaWxlLCAiIyBnZW51aSIpOwoKICAgIGNvbnN0IHBvbGljeSA9IG5ldyBQYXRoUG9saWN5KHsKICAgICAgY3dkOiB3b3Jrc3BhY2UsCiAgICAgIHJvb3RzOiBbd29ya3NwYWNlXSwKICAgICAgcmVhZFJvb3RzOiBbd29ya3NwYWNlLCBza2lsbHNdLAogICAgfSk7CgogICAgZXhwZWN0KHBvbGljeS5jaGVjayhza2lsbEZpbGUsICJyZWFkIikuYWxsb3dlZCkudG9CZSh0cnVlKTsKICAgIGV4cGVjdChwb2xpY3kuY2hlY2soc2tpbGxGaWxlLCAid3JpdGUiKS5hbGxvd2VkKS50b0JlKGZhbHNlKTsKICAgIGV4cGVjdChwb2xpY3kuY2hlY2socGF0aC5qb2luKHdvcmtzcGFjZSwgIm5vdGUubWQiKSwgIndyaXRlIikuYWxsb3dlZCkudG9CZSh0cnVlKTsKICB9KTsKfSk7Cg==
+/**
+ * 随包技能必须"发现了就读得到"：只读根目录要允许 read、拒绝 write。
+ * 真机曾出现 GenUI 技能出现在提示词里，但模型 read SKILL.md 被判 PATH_OUTSIDE_ROOT。
+ */
+import { afterEach, describe, expect, test } from "bun:test";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { PathPolicy } from "../src/kernel/path-policy";
+
+const made: string[] = [];
+function dir(name: string): string {
+  const p = fs.mkdtempSync(path.join(os.tmpdir(), "maxma-policy-" + name + "-"));
+  made.push(p);
+  return p;
+}
+afterEach(() => {
+  for (const p of made.splice(0)) fs.rmSync(p, { recursive: true, force: true });
+});
+
+describe("bundled skills read-only root", () => {
+  test("readRoots 里的随包技能可读，但写仍受 roots 限制", () => {
+    const workspace = dir("workspace");
+    const skills = dir("skills");
+    const skillFile = path.join(skills, "genui", "SKILL.md");
+    fs.mkdirSync(path.dirname(skillFile), { recursive: true });
+    fs.writeFileSync(skillFile, "# genui");
+
+    const policy = new PathPolicy({
+      cwd: workspace,
+      roots: [workspace],
+      readRoots: [workspace, skills],
+    });
+
+    expect(policy.check(skillFile, "read").allowed).toBe(true);
+    expect(policy.check(skillFile, "write").allowed).toBe(false);
+    expect(policy.check(path.join(workspace, "note.md"), "write").allowed).toBe(true);
+  });
+});

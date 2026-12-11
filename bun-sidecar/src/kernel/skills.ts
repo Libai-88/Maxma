@@ -1,1 +1,55 @@
-aW1wb3J0ICogYXMgcGF0aCBmcm9tICJub2RlOnBhdGgiOw0KaW1wb3J0ICogYXMgb3MgZnJvbSAibm9kZTpvcyI7DQppbXBvcnQgeyBnZXRBZ2VudERpciwgbG9hZFNraWxscyB9IGZyb20gIkBlYXJlbmRpbC13b3Jrcy9waS1jb2RpbmctYWdlbnQiOw0KDQppbXBvcnQgeyBtYXhtYUJ1bmRsZVJvb3QgfSBmcm9tICIuL3Byb2plY3QtcGF0aHMiOw0KDQpleHBvcnQgaW50ZXJmYWNlIERpc2NvdmVyZWRTa2lsbCB7DQogIG5hbWU6IHN0cmluZzsNCiAgZGVzY3JpcHRpb246IHN0cmluZzsNCiAgc291cmNlOiBzdHJpbmc7DQogIGZpbGVfcGF0aDogc3RyaW5nOw0KICBiYXNlX2Rpcjogc3RyaW5nOw0KICBkaXNhYmxlX21vZGVsX2ludm9jYXRpb246IGJvb2xlYW47DQp9DQoNCmV4cG9ydCBpbnRlcmZhY2UgU2tpbGxEaXNjb3ZlcnlSZXN1bHQgew0KICBza2lsbHM6IERpc2NvdmVyZWRTa2lsbFtdOw0KICBkaWFnbm9zdGljczogdW5rbm93bltdOw0KfQ0KDQovKiog6ZqP5YyF5oqA6IO95qC555uu5b2V77yI5Y+q6K+777yJ77yaQWdlbnQg55qEIHJlYWQg5bel5YW35b+F6aG76IO96K+75a6D77yM5ZCm5YiZ5oqA6IO9IuWPkeeOsOS6huWNtOivu+S4jeWIsCLjgIIgKi8KZXhwb3J0IGZ1bmN0aW9uIGJ1bmRsZWRTa2lsbHNSb290KCk6IHN0cmluZyB7CiAgcmV0dXJuIHBhdGguam9pbihtYXhtYUJ1bmRsZVJvb3QoKSwgIi5tYXhtYSIsICJza2lsbHMiKTsKfQoKZXhwb3J0IGZ1bmN0aW9uIG1heG1hU2tpbGxQYXRocyhjd2Q6IHN0cmluZywgZW5hYmxlZCA9IHRydWUpOiBzdHJpbmdbXSB7DQogIGlmICghZW5hYmxlZCkgcmV0dXJuIFtdOw0KICByZXR1cm4gWy4uLm5ldyBTZXQoWw0KICAgIHBhdGguam9pbihjd2QsICIuYWdlbnRzIiwgInNraWxscyIpLA0KICAgIHBhdGguam9pbihvcy5ob21lZGlyKCksICIuYWdlbnRzIiwgInNraWxscyIpLA0KICAgIGJ1bmRsZWRTa2lsbHNSb290KCksDQogIF0pXTsNCn0NCg0KLyoqIERpc2NvdmVyIFBpIGRlZmF1bHRzIGFuZCBBZ2VudCBTa2lsbHMgZGlyZWN0b3JpZXMgdXNlZCBieSBNYXhtYSBwcm9qZWN0cy4gKi8NCmV4cG9ydCBmdW5jdGlvbiBkaXNjb3Zlck1heG1hU2tpbGxzKGN3ZD86IHN0cmluZyk6IFNraWxsRGlzY292ZXJ5UmVzdWx0IHsNCiAgY29uc3Qgcm9vdCA9IHBhdGgucmVzb2x2ZShjd2QgPz8gcHJvY2Vzcy5lbnYuTUFYTUFfREFUQV9ESVIgPz8gcHJvY2Vzcy5lbnYuTUFYTUFfUFJPSkVDVF9ST09UID8/IHBhdGguam9pbihpbXBvcnQubWV0YS5kaXIsICIuLi8uLi8uLiIpKTsNCiAgY29uc3QgcmVzdWx0ID0gbG9hZFNraWxscyh7IGN3ZDogcm9vdCwgYWdlbnREaXI6IGdldEFnZW50RGlyKCksIHNraWxsUGF0aHM6IG1heG1hU2tpbGxQYXRocyhyb290KSwgaW5jbHVkZURlZmF1bHRzOiB0cnVlIH0pOw0KICByZXR1cm4gew0KICAgIHNraWxsczogcmVzdWx0LnNraWxscy5tYXAoKHNraWxsKSA9PiAoew0KICAgICAgbmFtZTogc2tpbGwubmFtZSwNCiAgICAgIGRlc2NyaXB0aW9uOiBza2lsbC5kZXNjcmlwdGlvbiwNCiAgICAgIC8vIFNvdXJjZUluZm8g5Y+q5a+85Ye6IHNvdXJjZe+8m2tpbmQg5pivIHBpIOaWh+aho+mHjOWHuueOsOOAgeacqui/m+WFrOW8gOexu+Wei+eahOWtl+aute+8jA0KICAgICAgLy8g6L+Z6YeM5oyJIuWPr+mAieihpeWFhSLor7vvvIzlj5bkuI3liLDlsLHokL0gInVua25vd24i77yI55m76K6w6KeBIHBpLWNvbnRyYWN0LnRzIOeahA0KICAgICAgLy8gUElfRFVDS19UWVBFRF9FTlRSWV9TSEFQRVPvvInjgIINCiAgICAgIHNvdXJjZTogc2tpbGwuc291cmNlSW5mbz8uc291cmNlDQogICAgICAgID8/IChza2lsbC5zb3VyY2VJbmZvIGFzIHsga2luZD86IHN0cmluZyB9IHwgdW5kZWZpbmVkKT8ua2luZA0KICAgICAgICA/PyAidW5rbm93biIsDQogICAgICBmaWxlX3BhdGg6IHNraWxsLmZpbGVQYXRoLA0KICAgICAgYmFzZV9kaXI6IHNraWxsLmJhc2VEaXIsDQogICAgICBkaXNhYmxlX21vZGVsX2ludm9jYXRpb246IHNraWxsLmRpc2FibGVNb2RlbEludm9jYXRpb24sDQogICAgfSkpLA0KICAgIGRpYWdub3N0aWNzOiByZXN1bHQuZGlhZ25vc3RpY3MsDQogIH07DQp9DQo=
+import * as path from "node:path";
+import * as os from "node:os";
+import { getAgentDir, loadSkills } from "@earendil-works/pi-coding-agent";
+
+import { maxmaBundleRoot } from "./project-paths";
+
+export interface DiscoveredSkill {
+  name: string;
+  description: string;
+  source: string;
+  file_path: string;
+  base_dir: string;
+  disable_model_invocation: boolean;
+}
+
+export interface SkillDiscoveryResult {
+  skills: DiscoveredSkill[];
+  diagnostics: unknown[];
+}
+
+/** 随包技能根目录（只读）：Agent 的 read 工具必须能读它，否则技能"发现了却读不到"。 */
+export function bundledSkillsRoot(): string {
+  return path.join(maxmaBundleRoot(), ".maxma", "skills");
+}
+
+export function maxmaSkillPaths(cwd: string, enabled = true): string[] {
+  if (!enabled) return [];
+  return [...new Set([
+    path.join(cwd, ".agents", "skills"),
+    path.join(os.homedir(), ".agents", "skills"),
+    bundledSkillsRoot(),
+  ])];
+}
+
+/** Discover Pi defaults and Agent Skills directories used by Maxma projects. */
+export function discoverMaxmaSkills(cwd?: string): SkillDiscoveryResult {
+  const root = path.resolve(cwd ?? process.env.MAXMA_DATA_DIR ?? process.env.MAXMA_PROJECT_ROOT ?? path.join(import.meta.dir, "../../.."));
+  const result = loadSkills({ cwd: root, agentDir: getAgentDir(), skillPaths: maxmaSkillPaths(root), includeDefaults: true });
+  return {
+    skills: result.skills.map((skill) => ({
+      name: skill.name,
+      description: skill.description,
+      // SourceInfo 只导出 source；kind 是 pi 文档里出现、未进公开类型的字段，
+      // 这里按"可选补充"读，取不到就落 "unknown"（登记见 pi-contract.ts 的
+      // PI_DUCK_TYPED_ENTRY_SHAPES）。
+      source: skill.sourceInfo?.source
+        ?? (skill.sourceInfo as { kind?: string } | undefined)?.kind
+        ?? "unknown",
+      file_path: skill.filePath,
+      base_dir: skill.baseDir,
+      disable_model_invocation: skill.disableModelInvocation,
+    })),
+    diagnostics: result.diagnostics,
+  };
+}

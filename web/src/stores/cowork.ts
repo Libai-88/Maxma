@@ -92,6 +92,8 @@ interface CoworkState {
   selectedId: string | null
   approvals: CoworkApprovalView[]
   approvalsLoading: boolean
+  /** 审批中心独立错误：共享 error 会被其它动作覆盖，读取失败不能伪装成空队列。 */
+  approvalsError: string
   fileBackups: CoworkFileBackup[]
   loading: boolean
   detailLoading: boolean
@@ -301,6 +303,7 @@ export const useCoworkStore = create<CoworkState>()((set, get) => {
     selectedId: null,
     approvals: [],
     approvalsLoading: false,
+    approvalsError: '',
     fileBackups: [],
     loading: false,
     detailLoading: false,
@@ -313,12 +316,13 @@ export const useCoworkStore = create<CoworkState>()((set, get) => {
     fetchTasks,
 
     fetchApprovals: async (status = 'pending') => {
-      set({ approvalsLoading: true })
+      set({ approvalsLoading: true, approvalsError: '' })
       try {
         const result = await api.listCoworkApprovals({ status })
         set({ approvals: result.approvals })
       } catch (err) {
-        set({ error: err instanceof Error ? err.message : String(err) })
+        const message = err instanceof Error ? err.message : String(err)
+        set({ error: message, approvalsError: message })
       } finally {
         set({ approvalsLoading: false })
       }

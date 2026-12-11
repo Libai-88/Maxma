@@ -1,1 +1,45 @@
-LyoqCiAqIOWkjea0uy/ph43ov57lkI7nmoTkvJror53lv4Xpobvmiorkuovku7blj5Hnu5nlvZPliY3nmoQgV1PvvIzogIzkuI3mmK/liJvlu7rlroPml7bnmoTkuLTml7YgaW/jgIIKICog55yf5py655eH54q277ya5ZCO56uv6YeN5ZCv5ZCO5pen5Lya6K+d6IO95Y+RIHByb21wdOOAgeejgeebmOmHjOWHuueOsCB0aGlua2luZ++8jOS9hiBVSSDkuIDnm7TmmL7npLoKICog44CM5q2j5Zyo5omn6KGM44CN5LiU5rKh5pyJ5Zue562U4oCU4oCU5LqL5Lu25YWo6KKr5Li05pe2IGlvIOWQnuS6huOAggogKi8KaW1wb3J0IHsgZGVzY3JpYmUsIGV4cGVjdCwgdGVzdCB9IGZyb20gImJ1bjp0ZXN0IjsKaW1wb3J0IHsgc3Vic2NyaWJlUGlTZXNzaW9uLCBNQVhfVE9PTF9DQUxMU19QRVJfVFVSTiB9IGZyb20gIi4uL3NyYy9rZXJuZWwvYnJpZGdlLXBpIjsKaW1wb3J0IHR5cGUgeyBQaUJyaWRnZUlvIH0gZnJvbSAiLi4vc3JjL2tlcm5lbC9icmlkZ2Uvc2hhcmVkIjsKCmZ1bmN0aW9uIGlvKCkgewogIGNvbnN0IGV2ZW50czogQXJyYXk8eyB0eXBlOiBzdHJpbmc7IHBheWxvYWQ/OiB1bmtub3duIH0+ID0gW107CiAgcmV0dXJuIHsKICAgIGV2ZW50cywKICAgIGJyaWRnZTogewogICAgICBzZW5kOiAoKSA9PiB7fSwKICAgICAgc2VuZEVycm9yOiAoKSA9PiB7fSwKICAgICAgc2VuZEV2ZW50OiAoX3NpZDogc3RyaW5nLCBldmVudDogeyB0eXBlOiBzdHJpbmc7IHBheWxvYWQ/OiB1bmtub3duIH0pID0+IGV2ZW50cy5wdXNoKGV2ZW50KSwKICAgIH0gc2F0aXNmaWVzIFBpQnJpZGdlSW8sCiAgfTsKfQoKZGVzY3JpYmUoIuS8muivneS6i+S7tuWHuuWPo+aNoue7kSIsICgpID0+IHsKICB0ZXN0KCLmjaLnu5HlkI7lvJXmk47kuovku7bljrvmlrAgaW/vvIzml6cgaW8g5pS25LiN5YiwIiwgKCkgPT4gewogICAgY29uc3QgZmlyc3QgPSBpbygpOwogICAgY29uc3Qgc2Vjb25kID0gaW8oKTsKICAgIGxldCBlbWl0OiAoKGU6IHVua25vd24pID0+IHZvaWQpIHwgbnVsbCA9IG51bGw7CiAgICBjb25zdCByZWNvcmQgPSB7CiAgICAgIGlvOiBmaXJzdC5icmlkZ2UsCiAgICAgIHNlc3Npb246IHsKICAgICAgICBzdWJzY3JpYmU6IChjYjogKGU6IHVua25vd24pID0+IHZvaWQpID0+IHsgZW1pdCA9IGNiOyByZXR1cm4gKCkgPT4ge307IH0sCiAgICAgICAgYWJvcnQ6ICgpID0+IFByb21pc2UucmVzb2x2ZSgpLAogICAgICB9LAogICAgICB0b29sQ2FsbENvdW50OiBNQVhfVE9PTF9DQUxMU19QRVJfVFVSTiwKICAgICAgY3VycmVudEd1YXJkOiB7IGRvbmU6IGZhbHNlIH0sCiAgICAgIHN1cHByZXNzRXZlbnRzOiBmYWxzZSwKICAgICAgbW9kZWxSZXF1ZXN0U3RhcnRlZEF0OiBudWxsLAogICAgfSBhcyBhbnk7CiAgICBzdWJzY3JpYmVQaVNlc3Npb24oInMiLCByZWNvcmQsIGZpcnN0LmJyaWRnZSk7CiAgICByZWNvcmQuaW8gPSBzZWNvbmQuYnJpZGdlOwogICAgZW1pdCEoeyB0eXBlOiAidG9vbF9leGVjdXRpb25fc3RhcnQiIH0pOwogICAgZXhwZWN0KGZpcnN0LmV2ZW50cy5sZW5ndGgpLnRvQmUoMCk7CiAgICBleHBlY3Qoc2Vjb25kLmV2ZW50cy5zb21lKChlKSA9PiBlLnR5cGUgPT09ICJkb25lIikpLnRvQmUodHJ1ZSk7CiAgICBleHBlY3QocmVjb3JkLmN1cnJlbnRHdWFyZC5kb25lKS50b0JlKHRydWUpOwogIH0pOwp9KTsK
+/**
+ * 复活/重连后的会话必须把事件发给当前的 WS，而不是创建它时的临时 io。
+ * 真机症状：后端重启后旧会话能发 prompt、磁盘里出现 thinking，但 UI 一直显示
+ * 「正在执行」且没有回答——事件全被临时 io 吞了。
+ */
+import { describe, expect, test } from "bun:test";
+import { subscribePiSession, MAX_TOOL_CALLS_PER_TURN } from "../src/kernel/bridge-pi";
+import type { PiBridgeIo } from "../src/kernel/bridge/shared";
+
+function io() {
+  const events: Array<{ type: string; payload?: unknown }> = [];
+  return {
+    events,
+    bridge: {
+      send: () => {},
+      sendError: () => {},
+      sendEvent: (_sid: string, event: { type: string; payload?: unknown }) => events.push(event),
+    } satisfies PiBridgeIo,
+  };
+}
+
+describe("会话事件出口换绑", () => {
+  test("换绑后引擎事件去新 io，旧 io 收不到", () => {
+    const first = io();
+    const second = io();
+    let emit: ((e: unknown) => void) | null = null;
+    const record = {
+      io: first.bridge,
+      session: {
+        subscribe: (cb: (e: unknown) => void) => { emit = cb; return () => {}; },
+        abort: () => Promise.resolve(),
+      },
+      toolCallCount: MAX_TOOL_CALLS_PER_TURN,
+      currentGuard: { done: false },
+      suppressEvents: false,
+      modelRequestStartedAt: null,
+    } as any;
+    subscribePiSession("s", record, first.bridge);
+    record.io = second.bridge;
+    emit!({ type: "tool_execution_start" });
+    expect(first.events.length).toBe(0);
+    expect(second.events.some((e) => e.type === "done")).toBe(true);
+    expect(record.currentGuard.done).toBe(true);
+  });
+});

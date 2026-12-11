@@ -30,6 +30,20 @@ describe('theme-boot.js 与外观模块', () => {
     }
   })
 
+  test('后加的浅色主题在首帧就得到浅色引导色', () => {
+    const attrs: Record<string, string> = {}
+    const root = {
+      setAttribute: (key: string, value: string) => { attrs[key] = value },
+      classList: { toggle: () => {} },
+    }
+    new Function('document', 'localStorage', boot)(
+      { documentElement: root },
+      { getItem: (key: string) => key === THEME_STORAGE_KEY ? 'camellia-light' : null },
+    )
+    expect(attrs['data-theme']).toBe('camellia-light')
+    expect(attrs['data-boot-tone']).toBe('light')
+  })
+
   test('index.html 在 bundle 之前同步加载它', () => {
     const bootAt = html.indexOf('/theme-boot.js')
     const bundleAt = html.indexOf('/src/main.tsx')
