@@ -26,6 +26,7 @@ const SECTIONS = [
   { key: 'interaction', label: '交互', group: '对话', desc: '连续发送与中途补充要求时，Agent 如何接收和处理。' },
   { key: 'memory', label: '记忆', group: '工作', desc: '对话闲置一段时间后，自动生成简短的进展回顾。' },
   { key: 'skills', label: '技能包', group: '工作', desc: '是否从随包目录与用户目录加载 Agent 技能。' },
+  { key: 'workspace', label: '工作区', group: '工作', desc: 'Agent 默认在哪个文件夹里干活；不选就用 Maxma 自己的目录。' },
   { key: 'subagent', label: '子 Agent', group: '工作', desc: '把独立子任务并行委派出去，并限制并发与单任务时长。' },
   { key: 'extension-updates', label: '扩展更新', group: '工作', desc: '市场安装的扩展是否自动升级，以及更新范围。' },
   { key: 'voice', label: '语音', group: '系统', desc: '使用系统语音朗读回复，或每轮完成后自动朗读。' },
@@ -384,6 +385,45 @@ export default function SettingsView() {
             <Row label="启用技能" desc="从随包与用户目录加载 Agent 技能。">
               <Switch checked={settings['skills.enabled'] !== false} onCheckedChange={() => toggle('skills.enabled')} aria-label="启用技能" />
             </Row>
+          </SettingBlock>
+
+          <SettingBlock
+            title="工作区"
+            desc="Agent 执行命令、读写文件的默认目录。不选时用 Maxma 应用自身目录（便携包里就是解压目录）。"
+            active={activeSection === 'workspace'}
+          >
+            <Row label="Agent 工作目录" desc="新会话生效；所选目录同时会被加入允许访问的根。">
+              <div className="flex items-center gap-2">
+                <code className="max-w-[280px] truncate font-mono text-caption text-muted-foreground">
+                  {String(settings['workspace.root'] ?? '') || '未选择（使用应用目录）'}
+                </code>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    void (async () => {
+                      try {
+                        const { path } = await api.selectFolder()
+                        if (!path) return
+                        set('workspace.root', path)
+                      } catch (err) {
+                        showToast(`选择失败：${err instanceof Error ? err.message : String(err)}`, 'error')
+                      }
+                    })()
+                  }}
+                >
+                  选择文件夹
+                </Button>
+                {String(settings['workspace.root'] ?? '') ? (
+                  <Button variant="ghost" size="sm" onClick={() => set('workspace.root', '')}>
+                    清除
+                  </Button>
+                ) : null}
+              </div>
+            </Row>
+            <p className="px-4 pb-3 text-caption text-muted-foreground">
+              对当前已打开的会话不生效：新建一个会话，Agent 才会在那个目录里工作。
+            </p>
           </SettingBlock>
 
           <SettingBlock title="语音" desc="使用系统语音朗读回复；自动朗读会在每轮完成后触发。" active={activeSection === 'voice'}>

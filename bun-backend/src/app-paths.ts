@@ -17,9 +17,29 @@ import * as os from "node:os";
 
 export const PORTABLE_FLAG_FILENAME = "portable.flag";
 
-/** 打包资源根目录（只读）。开发模式 = 项目根。 */
+/**
+ * 成品布局自检：`server.js` 旁边就是 `portable.flag` 或 `web/dist/index.html`。
+ * 为什么需要：此前 打包资源根 完全依赖启动器导出的 MAXMA_BUNDLE_DIR。用户绕过
+ * MaxmaHere.bat（直接 `bun.exe run server.js`、或双击 server.js）时，根会退到包的
+ * **上一层**，于是随包技能（`.maxma/skills/`）与前端（`web/dist`）全部“找不到”——
+ * 现象就是「文件明明都在，但提示读不到 skills、生成式 UI 不可用、页面 404」。
+ */
+export function looksPackaged(dir: string): boolean {
+  try {
+    return (
+      fs.existsSync(path.join(dir, PORTABLE_FLAG_FILENAME)) ||
+      fs.existsSync(path.join(dir, "web", "dist", "index.html"))
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** 打包资源根目录（只读）。成品布局=脚本同目录；开发模式 = 项目根。 */
 export function bundleDir(): string {
-  return path.resolve(process.env.MAXMA_BUNDLE_DIR ?? path.join(import.meta.dir, "..", ".."));
+  if (process.env.MAXMA_BUNDLE_DIR) return path.resolve(process.env.MAXMA_BUNDLE_DIR);
+  if (looksPackaged(import.meta.dir)) return import.meta.dir;
+  return path.resolve(path.join(import.meta.dir, "..", ".."));
 }
 
 function checkPortable(): boolean {
@@ -39,6 +59,8 @@ export function dataDir(): string {
   if (exeDir && checkPortable()) {
     return path.join(path.resolve(exeDir), "data");
   }
+  // 成品布局：数据落在脚本旁的 data/（便携语义，删目录即卸载）
+  if (looksPackaged(import.meta.dir)) return path.join(import.meta.dir, "data");
   // 开发模式：数据就在项目根目录
   return bundleDir();
 }

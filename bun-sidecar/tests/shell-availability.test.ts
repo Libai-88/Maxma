@@ -1,0 +1,81 @@
+/**
+ * 无 bash 机器的降级判据：装了 Git for Windows 就补 PATH；真没有就换 powershell 工具。
+ */
+import { describe, expect, test } from "bun:test";
+import { planFallbackTools, resolveBash } from "../src/kernel/shell-availability";
+
+const existsIn = (set: string[]) => (file: string) => set.includes(file);
+
+describe("resolveBash", () => {
+  test("PATH 上有 bash 就不再看别的", () => {
+    const probe = resolveBash({
+      platform: "win32",
+      env: {},
+      which: () => "C:\\msys64\\usr\\bin\\bash.exe",
+      exists: () => false,
+    });
+    expect(probe.source).toBe("path");
+    expect(probe.bashPath).toContain("bash.exe");
+  });
+
+  test("PATH 没有但装了 Git for Windows：认出常见安装位置", () => {
+    const probe = resolveBash({
+      platform: "win32",
+      env: {},
+      which: () => null,
+      exists: existsIn(["C:\\Program Files\\Git\\bin\\bash.exe"]),
+    });
+    expect(probe.source).toBe("git-for-windows");
+    expect(probe.bashPath).toBe("C:\\Program Files\\Git\\bin\\bash.exe");
+  });
+
+  test("用户级安装的 Git 也能认出来", () => {
+    const probe = resolveBash({
+      platform: "win32",
+      env: { LOCALAPPDATA: "C:\\Users\\u\\AppData\\Local" },
+      which: () => null,
+      exists: existsIn(["C:\\Users\\u\\AppData\\Local\\Programs\\Git\\bin\\bash.exe"]),
+    });
+    expect(probe.bashPath).toBe("C:\\Users\\u\\AppData\\Local\\Programs\\Git\\bin\\bash.exe");
+  });
+
+  test("三种都没有：明确返回 none，并带回探测过的候选路径", () => {
+    const probe = resolveBash({ platform: "win32", env: {}, which: () => null, exists: () => false });
+    expect(probe.source).toBe("none");
+    expect(probe.bashPath).toBeUndefined();
+    expect(probe.probed.length).toBeGreaterThan(0);
+  });
+
+  test("非 Windows 平台不猜 Git 路径", () => {
+    const probe = resolveBash({ platform: "linux", env: {}, which: () => null, exists: () => true });
+    expect(probe.source).toBe("none");
+  });
+});
+
+describe("planFallbackTools", () => {
+  test("无 bash：剔除 bash、保留其它内置、带上自定义工具、追加 powershell", () => {
+    const tools = planFallbackTools({
+      baseTools: ["read", "bash", "edit", "write"],
+      customToolNames: ["remember", "office", "genui"],
+      powershellAvailable: true,
+    });
+    expect(tools).toEqual(["read", "edit", "write", "remember", "office", "genui", "powershell"]);
+    expect(tools).not.toContain("bash");
+  });
+
+  test("powershell 也不可用时不动工具表（返回 undefined，交给上层报错）", () => {
+    expect(
+      planFallbackTools({ baseTools: ["read", "bash"], customToolNames: [], powershellAvailable: false }),
+    ).toBeUndefined();
+  });
+
+  test("自定义工具里已有 powershell 时不重复追加", () => {
+    const tools = planFallbackTools({
+      baseTools: ["read", "bash"],
+      customToolNames: ["powershell"],
+      powershellAvailable: true,
+    });
+    expect(tools?.filter((name) => name === "powershell").length).toBe(1);
+    expect(tools).not.toContain("bash");
+  });
+});

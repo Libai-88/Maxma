@@ -260,6 +260,23 @@ web/src/main.tsx
 
 注意：**用户给的原色不等于直接写进 token**。凡是对比度不到 4.5:1 的场合，都保留色相、只调 L（甜酷粉 L0.62→0.50、茶花红 →`#B00727`、藤紫浅态撞位用橄榄深色），值都记在上表，别改回原值再把守卫调松。
 
+### 运行环境自适配（2026-12 用户反馈后的三条硬规则）
+
+1. **打包资源根要自己认布局，不能只信环境变量**。`bun-backend/src/app-paths.ts` 与
+   `bun-sidecar/src/kernel/project-paths.ts` 都先看 `server.js` 旁边有没有 `portable.flag`
+   或 `web/dist/index.html`；有就用自己，没有才退回开发布局。启动器导出的
+   `MAXMA_BUNDLE_DIR` 仍优先，但**不再是唯一正确来源**——用户绕过 `MaxmaHere.bat`
+   直接跑 `server.js` 时，旧实现会把根指到包的上一层，症状是「技能读不到 / 生成式 UI
+   不可用 / 页面 404」。判据有单测：`bun-backend/tests/app-paths-packaged.test.ts`。
+2. **没有 bash 的机器必须换工具，不是加工具**。`bun-sidecar/src/kernel/shell-availability.ts`
+   先找 Git for Windows 的常见安装位置并补进 PATH；真没有 bash 且 PowerShell 可用时，
+   由 `bridge-pi.ts` 用 `planFallbackTools()` **把 bash 从白名单剔除**再追加 `powershell`
+   （只加不删等于没修：模型会一直撞同一个错，每次失败都留一条 tool error）。白名单是
+   pi 的精确名匹配，所以必须带上 `customTools` 的名字，否则记忆/办公/画布工具会被静默剔除。
+3. **Agent 的工作目录由用户指定**。设置键 `workspace.root`（登记表里 `consumer: "maxma"`）
+   在 `routes/sessions.ts` 里被读成 `create_session` 的 `cwd`，并自动并入 `allowed_roots`；
+   空值 = 应用自身目录。UI 在「设置 → 工作 → 工作区」，对**新会话**生效。
+
 ### 撞色（clash）：二十套主题各自算出的「注意力色」
 
 主色相 + 162° 取撞色相，避开 270°–325° 紫禁区；贴边时退到 ±150 / ±140 / ±120。

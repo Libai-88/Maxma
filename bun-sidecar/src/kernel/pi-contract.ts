@@ -438,6 +438,7 @@ export const MAXMA_SETTINGS_KEYS: ReadonlyArray<{
 
   // ── 引擎没有这个键，但 Maxma 自己消费 ──
   { path: "skills.enabled", engineReal: false, consumer: "maxma", note: "pi 的 skills 键是 string[]（包源清单），无 .enabled；由 bun-backend/src/routes/sessions.ts 读 settings.skills.enabled 转成 create_session 的 skills_enabled" },
+  { path: "workspace.root", engineReal: false, consumer: "maxma", note: "Agent 会话的工作目录（用户在设置里显式选择的项目文件夹）；由 bun-backend/src/routes/sessions.ts 读成 create_session 的 cwd，并并入 allowed_roots。空 = 用应用自身目录" },
   { path: "recap.enabled", engineReal: false, consumer: "maxma", note: "Maxma 应用层闲置回顾开关，读者在 web/src/hooks/useChat.ts" },
   { path: "recap.idleSeconds", engineReal: false, consumer: "maxma", note: "同上，闲置时长阈值" },
 

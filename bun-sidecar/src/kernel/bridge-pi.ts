@@ -14,6 +14,7 @@ import { SessionManager } from "@earendil-works/pi-coding-agent";
 import type { AgentSession as PiAgentSession } from "@earendil-works/pi-coding-agent";
 
 import { MAXMA_DEFAULT_PI_TOOLS, createMaxmaSession } from "./pi-session";
+import { ensureBashOnPath, planFallbackTools } from "./shell-availability";
 import { powershellFallbackNote, probeBash, probePowerShell } from "./shell-health";
 import { createMaxmaApprovalGate, type MaxmaApprovalGate } from "./approval-gate";
 import { createExtensionUiBridge, type ExtensionUiBridge } from "./extension-ui";
@@ -285,8 +286,18 @@ export async function handlePiCreateSession(
       })
     : undefined;
 
+  // 有些机器装了 Git for Windows 但 bash 不在 PATH 里：先把它的 bin 目录补进 PATH
+  // 再探测，能救回一批「装过 Git 却一直报找不到 bash」的用户（幂等，只动 PATH）。
+  ensureBashOnPath();
+
+  const customTools = [
+    ...buildSessionCustomTools(cwd, subagentTool, { sessionId, cwd, sendEvent: io.sendEvent }, params, writeRoots),
+    submitPlanTool,
+  ];
+  const customToolNames = customTools.map((tool) => tool.name);
+
   // Windows 上 bash 可能因目录/ACL 直接起不来（P2）。探测一次：失败时把官方
-  // powershell 工具加进本会话，并把原因写进系统提示，模型不必撞墙后猜。
+  // powershell 工具顶替 bash，并把原因写进系统提示，模型不必撞墙后猜。
   let effectiveTools = tools;
   const fallbackPrompts: string[] = [];
   if (process.platform === "win32") {
@@ -298,8 +309,13 @@ export async function handlePiCreateSession(
         `powershell ${ps.ok ? "可用 → 本会话启用回退" : `不可用（${ps.detail.slice(0, 120)}）`}`,
       );
       if (ps.ok) {
-        const base = tools ?? [...MAXMA_DEFAULT_PI_TOOLS];
-        effectiveTools = base.includes("powershell") ? base : [...base, "powershell"];
+        // 只加 powershell 不删 bash 等于没修：白名单里仍留着 bash，模型会一直撞。
+        // customTools 的名字必须一起带上（pi 的白名单是精确名匹配）。
+        effectiveTools = planFallbackTools({
+          baseTools: tools ?? MAXMA_DEFAULT_PI_TOOLS,
+          customToolNames,
+          powershellAvailable: true,
+        });
         fallbackPrompts.push(powershellFallbackNote(bash));
       }
     }
@@ -325,10 +341,7 @@ export async function handlePiCreateSession(
     ...(thinkingLevel ? { thinkingLevel } : {}),
     ...(mcp && mcp.entries.length > 0 ? { mcpServers: mcp.entries } : {}),
     // 能力层（记忆/规则/办公）+ 子 Agent（进程内复用 ModelRuntime）；Cowork 仅隔离会话注册。
-    customTools: [
-      ...buildSessionCustomTools(cwd, subagentTool, { sessionId, cwd, sendEvent: io.sendEvent }, params, writeRoots),
-      submitPlanTool,
-    ],
+    customTools,
     ...(systemPrompt !== undefined ? { systemPrompt } : {}),
     skillsEnabled: params?.skills_enabled !== false,
     appendSystemPrompt: [

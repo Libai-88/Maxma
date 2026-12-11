@@ -11,6 +11,8 @@
  * user→human / assistant→ai、source:"sidecar" 标记、审计记录）。
  */
 
+import { realpathSync, statSync } from "node:fs";
+
 import { Hono } from "hono";
 
 import {
@@ -141,11 +143,36 @@ export function createSessionsRoutes(deps: SessionsDeps): Hono {
     const subagentPanel = getPanel("sub_agents") as Record<string, unknown>;
     // 工作区根是用户在文件面板里显式授权的目录；PathPolicy 把它们作为
     // Agent 文件工具的允许根。只传 realpath，避免把词法链接路径交给内核。
-    const allowedRoots = listWorkspaceRoots().map((root) => root.realpath);
+    /**
+   * 用户选择的 Agent 工作区（设置键 `workspace.root`）。
+   * - 未设置/空串 → undefined，保持旧行为（应用自身目录）。
+   * - 设置但目录不存在 → 忽略并告警，不让一个过期路径把新会话全打死。
+   * - 一定返回 realpath：软链接/相对路径交给内核会绕开路径策略的词法比较。
+   */
+  const resolveAgentWorkspaceRoot = (): string | undefined => {
+    const raw = getSettingValue("workspace.root");
+    if (typeof raw !== "string" || raw.trim().length === 0) return undefined;
+    try {
+      const real = String(realpathSync(raw.trim()));
+      if (!statSync(real).isDirectory()) return undefined;
+      return real;
+    } catch (err) {
+      console.warn(`[workspace] 设置里的工作区不可用（${raw}）：${String(err)}`);
+      return undefined;
+    }
+  };
+
+  const allowedRoots = listWorkspaceRoots().map((root) => root.realpath);
+    // 用户在设置里选过“工作区”时，Agent 的 cwd 就是它，并确保它在允许根内——
+    // 否则相对路径跑在应用目录里，外部项目既读不到、也会被路径策略判越界。
+    const workspaceRoot = resolveAgentWorkspaceRoot();
     const pathAllowlist = listPathAllowlist().map((entry) => entry.realpath);
     return callRpc<{ session_id: string; resumed?: boolean }>(deps, "create_session", {
       skills_enabled: skillsEnabled,
-      allowed_roots: allowedRoots,
+      allowed_roots: workspaceRoot && !allowedRoots.includes(workspaceRoot)
+        ? [...allowedRoots, workspaceRoot]
+        : allowedRoots,
+      ...(workspaceRoot ? { cwd: workspaceRoot } : {}),
       path_allowlist: pathAllowlist,
       settings: engineSettingsForNewSession(),
       subagent: {
