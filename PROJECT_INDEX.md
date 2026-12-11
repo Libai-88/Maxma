@@ -640,6 +640,15 @@ bash scripts/verify-all-gates.sh             # 交付前全部闸门
 回归：三端 `tsc --noEmit` 干净；web **306 pass**、后端定向 **48 pass**、sidecar 定向 **49 pass**。
 局限：纯 Web 形态无桌面桥时文件 Pane 不挂载（`availableWorkbenchTabs` 按能力裁剪），FileTree 窗口化只做到纯函数与逻辑覆盖，未做真机 DOM 计数。
 
+**推送通道（2026-12-12 修正）**：本机 `github.com` 443 直连被重置，`git push` 走 HTTPS 必失败。`gh api` 可用，但**不要用 API 逐文件建树推提交**——工具读取文件时会对密钥做替换，上传的 blob 内容被污染（`.github/workflows/*.yml` 里出现 `{{SECRET_...}}` 占位符，GitHub 校验工作流失败，ref 更新返回 404；且树会混入未跟踪文件）。正确做法：用仓库 deploy key 走 SSH 直推：
+
+```bash
+git -c core.sshCommand="ssh -i <key> -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new" \
+  push --force ssh://git@github.com/<owner>/<repo>.git main
+```
+
+`--force-with-lease` 在本机 remote-tracking ref 陈旧时会报 stale info，先 `fetch` + `update-ref refs/remotes/origin/main FETCH_HEAD` 或直接 `--force`（仅在确认要覆盖污染主干时）。
+
 ## 版本事实
 
 `version.py` 为单一数据源；发布前核对 `version.py`、`web/package.json`、`desktop/package.json`、`portable.flag` 与 Git tag。
