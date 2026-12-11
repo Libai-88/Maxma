@@ -8,7 +8,7 @@
  * 结果就没了。状态留在页面层(由本 hook 持有)才能保持切 tab 不丢。
  */
 
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 
 import { api } from '@/api'
 import { confirmAction } from '@/components/common/ConfirmDialog'
@@ -43,19 +43,23 @@ export function useSkillMarket(onInstalled: () => Promise<void> | void): SkillMa
   const [error, setError] = useState('')
   const [installing, setInstalling] = useState('')
 
+  const requestSeq = useRef(0)
   async function fetchPage(target: number) {
+    const seq = ++requestSeq.current
     setLoading(true)
     setError('')
     try {
       const query = new URLSearchParams({ page_size: String(MARKET_PAGE_SIZE), page: String(target) })
       if (skillQuery.trim()) query.set('q', skillQuery.trim())
       const result = await api.request<{ skills: MarketSkill[]; total: number }>('/skills/market?' + query.toString())
+      if (seq !== requestSeq.current) return
       setSkills(result.skills || [])
       setTotal(result.total || 0)
     } catch (e) {
+      if (seq !== requestSeq.current) return
       setError(e instanceof Error ? e.message : String(e))
     } finally {
-      setLoading(false)
+      if (seq === requestSeq.current) setLoading(false)
     }
   }
 

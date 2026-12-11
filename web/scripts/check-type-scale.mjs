@@ -60,7 +60,7 @@ const files = [];
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     const p = path.join(dir, entry.name);
     if (entry.isDirectory()) walk(p);
-    else if (entry.name.endsWith(".tsx")) files.push(p);
+    else if (entry.name.endsWith(".tsx") || entry.name.endsWith(".css")) files.push(p);
   }
 })(ROOT);
 
@@ -79,8 +79,21 @@ const add = (kind, file, line, token, hint) => {
 for (const file of files) {
   const rel = path.relative(ROOT, file).split(path.sep).join("/");
   const lines = fs.readFileSync(file, "utf8").split("\n");
+  const isCss = file.endsWith(".css");
   lines.forEach((line, i) => {
     const n = i + 1;
+    if (isCss) {
+      // CSS 层是第二套尺度：字号与圆角字面量同样受档位约束。
+      for (const m of line.matchAll(/font-size:\s*([0-9.]+)px/g)) {
+        if (!SCALE[m[1]]) add("cssFontSize", rel, n, m[0], "→ 用 --text-* token 或阶梯字号");
+      }
+      for (const m of line.matchAll(/border-radius:\s*([0-9.]+)px/g)) {
+        if (![3, 4, 6, 12, 16, 24, 32, 999, 9999].includes(Number(m[1]))) {
+          add("cssRadius", rel, n, m[0], "→ 并回 3/4/6/12/16/24/32 阶梯或 var(--radius-*)");
+        }
+      }
+      return;
+    }
     // 只看类名字符串所在的行。
     if (!/className=|\bclass=/.test(line)) return;
 
@@ -99,6 +112,12 @@ for (const file of files) {
 
     for (const m of line.matchAll(/shadow-(2xs|xs|sm|md|lg|xl|2xl|inner|\[[^\]]*\])/g)) {
       add("shadow", rel, n, m[0], "→ 玻璃面删掉（材质自带阴影）；其余用 elev-1/2/3");
+    }
+
+    for (const m of line.matchAll(/rounded-\[([0-9.]+)px\]/g)) {
+      if (![3, 4, 6, 12, 16, 24, 32, 999, 9999].includes(Number(m[1]))) {
+        add("radius", rel, n, m[0], "→ 并回 3/4/6/12/16/24/32 阶梯或 rounded-md/lg/xl");
+      }
     }
   });
 }

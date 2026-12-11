@@ -1,10 +1,28 @@
+import { useEffect, useState } from "react"
 import { Toaster as Sonner, type ToasterProps } from "sonner"
 import { CircleCheckIcon, InfoIcon, TriangleAlertIcon, OctagonXIcon, Loader2Icon } from "lucide-react"
 
-/** Solid Glass 固定 dark：SPA 不使用 next-themes provider。 */
-const Toaster = ({ ...props }: ToasterProps) => (
+function isDarkTheme(): boolean {
+  if (typeof document === "undefined") return true
+  return document.documentElement.classList.contains("dark")
+}
+
+/** Solid Glass 没有 next-themes provider：跟随 <html> 的 dark 类，切主题后 toast 一起变。 */
+const Toaster = ({ ...props }: ToasterProps) => {
+  const [dark, setDark] = useState(isDarkTheme)
+  useEffect(() => {
+    const sync = () => setDark(isDarkTheme())
+    const observer = new MutationObserver(sync)
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] })
+    window.addEventListener("storage", sync)
+    return () => {
+      observer.disconnect()
+      window.removeEventListener("storage", sync)
+    }
+  }, [])
+  return (
   <Sonner
-    theme="dark"
+    theme={dark ? "dark" : "light"}
     className="toaster group"
     icons={{
       success: <CircleCheckIcon className="size-4" />,
@@ -18,11 +36,13 @@ const Toaster = ({ ...props }: ToasterProps) => (
         "--normal-bg": "var(--popover)",
         "--normal-text": "var(--popover-foreground)",
         "--normal-border": "var(--border)",
-        "--border-radius": "var(--radius)",
+        "--normal-bg-hover": "var(--accent)",
+        "--border-radius": "var(--radius-lg)",
       } as React.CSSProperties
     }
     {...props}
   />
-)
+  )
+}
 
 export { Toaster }

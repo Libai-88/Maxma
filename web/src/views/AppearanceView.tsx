@@ -14,6 +14,7 @@ import {
 import { readDensity, setDensity, type DensityId } from '@/lib/density'
 import { readMaterial, setMaterial, type MaterialId } from '@/lib/material'
 import { PageFrame, PageHeader, PageSection } from '@/components/layout/PageFrame'
+import { surfaceCard } from '@/components/ui/surface'
 
 interface DensityMeta {
   id: DensityId
@@ -148,7 +149,7 @@ export default function AppearanceView() {
 
       <div className="appearance-grid">
         <div className="appearance-controls">
-          <section className="rounded-lg border border-[var(--nd-rule)] bg-[var(--nd-paper)] p-5">
+          <section className={`${surfaceCard} p-5`}>
             <div className="flex items-baseline justify-between gap-3">
               <h2 className="font-heading text-section font-medium text-foreground">正典 · Night Desk</h2>
               <span className="nd-meta">Flexoki</span>
@@ -182,7 +183,7 @@ export default function AppearanceView() {
             </div>
           </section>
 
-          <section className="rounded-lg border border-[var(--nd-rule)] bg-[var(--nd-paper)] p-5">
+          <section className={`${surfaceCard} p-5`}>
             <div className="flex items-baseline justify-between gap-3">
               <h2 className="font-heading text-section font-medium text-foreground">密度</h2>
               <span className="nd-meta">{density === 'comfortable' ? '舒适' : '紧凑'}</span>
@@ -217,7 +218,7 @@ export default function AppearanceView() {
             </p>
           </section>
 
-          <section className="rounded-lg border border-[var(--nd-rule)] bg-[var(--nd-paper)] p-5">
+          <section className={`${surfaceCard} p-5`}>
             <div className="flex items-baseline justify-between gap-3">
               <h2 className="font-heading text-section font-medium text-foreground">材质</h2>
               <span className="nd-meta">{material === 'liquid' ? '液态玻璃' : '纸面'}</span>
@@ -264,7 +265,7 @@ export default function AppearanceView() {
 
       <PageSection
         title="阅读皮肤"
-        description="四套非正典配色，每套都能单独选浅色或深色。选中后，右侧预览与整站会立即切换。"
+        description={`${skins.length} 套非正典配色，每套都能单独选浅色或深色。选中后，右侧预览与整站会立即切换。`}
         actions={<span className="nd-meta">{skins.length} 套 · {skins.length * MODES.length} 个组合</span>}
       >
         <div className="theme-choice-grid">

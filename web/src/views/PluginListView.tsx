@@ -7,6 +7,7 @@ import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
 import { confirmAction } from '@/components/common/ConfirmDialog'
 import { PageFrame, PageHeader } from '@/components/layout/PageFrame'
+import { LoadingState } from '@/components/ui/surface'
 import { usePluginStore } from '@/stores/plugin'
 import { useCapabilitiesStore } from '@/stores/capabilities'
 import type { Plugin, PluginCategory } from '@/types/plugin'
@@ -248,7 +249,7 @@ export default function PluginListView() {
 
       {/* 加载状态 */}
       {store.loading ? (
-        <div className="py-12 font-mono text-micro text-muted-foreground">加载中...</div>
+        <LoadingState label="加载中…" className="justify-center py-12" />
       ) : filteredPlugins.length === 0 ? (
         <div className="border-y border-[var(--nd-rule)] py-10">
           <span className="nd-eyebrow">plugins / 00</span>

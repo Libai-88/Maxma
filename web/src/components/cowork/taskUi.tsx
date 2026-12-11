@@ -1,15 +1,9 @@
 import type { ReactNode } from 'react'
-import {
-  CheckCircle2,
-  Circle,
-  ClipboardList,
-  Loader2,
-  Plus,
-  XCircle,
-} from 'lucide-react'
+import { ClipboardList, Plus } from 'lucide-react'
 
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
+import { StatusMark } from '@/components/ui/status-mark'
 import { coworkStatusLabel } from '@/stores/cowork'
 import type { CoworkTask } from '@/types/cowork'
 
@@ -71,11 +65,7 @@ export function StatusPill({ status }: { status: string }) {
 }
 
 export function StepIcon({ status }: { status: string }) {
-  if (status === 'completed') return <CheckCircle2 className="size-4 text-success" aria-hidden />
-  if (status === 'running') return <Loader2 className="size-4 animate-spin text-link" aria-hidden />
-  if (status === 'failed') return <XCircle className="size-4 text-destructive" aria-hidden />
-  if (status === 'skipped') return <Circle className="size-4 text-muted-foreground/50" aria-hidden />
-  return <Circle className="size-4 text-muted-foreground" aria-hidden />
+  return <StatusMark status={status} size="md" />
 }
 
 export function SectionCard({ title, extra, children }: { title: string; extra?: ReactNode; children: ReactNode }) {

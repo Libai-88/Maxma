@@ -10,6 +10,7 @@ import { ChevronDown, CircleAlert, Play, RefreshCw, SquareTerminal } from 'lucid
 
 import { api } from '@/api'
 import { Button } from '@/components/ui/button'
+import { LoadingState } from '@/components/ui/surface'
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
 import type { CommandResult, WorkspaceRoot } from '@/types/workspace'
@@ -64,7 +65,7 @@ export function CommandPane() {
     }
   }
 
-  if (loadingRoots) return <div className="flex flex-1 items-center justify-center text-caption text-muted-foreground">加载工作区…</div>
+  if (loadingRoots) return <LoadingState label="加载工作区…" className="flex-1 justify-center text-caption" />
 
   if (!activeRoot) {
     return (

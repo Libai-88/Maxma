@@ -2,8 +2,10 @@ import { createRoot } from 'react-dom/client'
 import '@/index.css'
 import { QuickChatApp } from '../router'
 import { waitForBackend } from '@/utils/env'
+import { restoreTheme } from '@/lib/theme'
 
 async function boot() {
+  restoreTheme()
   const splash = document.getElementById('app-loading')
   let backendReady = false
   let backendError = ''

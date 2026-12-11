@@ -127,7 +127,11 @@ export default function ChatView() {
   // （它们都要导航，放在 Router 里才不会一开始就派发失效事件）。
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && isStreaming) cancel()
+      if (e.key !== 'Escape' || !isStreaming) return
+      // 弹窗自己已经处理过 Esc（Radix 会 preventDefault）：关确认框不应顺带取消生成。
+      if (e.defaultPrevented) return
+      if ((e.target as Element | null)?.closest?.('[role="dialog"],[role="alertdialog"]')) return
+      cancel()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)

@@ -5,17 +5,15 @@
  * 计划来自 ChatTurn.planCard。这里只做投影与展示，不修改执行引擎状态。
  */
 
-import { CheckCircle2, Circle, CircleDashed, ListTodo, Target, XCircle } from 'lucide-react'
+import { CheckCircle2, Circle, ListTodo, Target, XCircle } from 'lucide-react'
 
 import { cn } from '@/lib/utils'
+import { StatusMark } from '@/components/ui/status-mark'
 import type { WorkbenchPaneProps } from './paneProps'
 import { normalizeTasks, recentPlans } from './tasksModel'
 
 function statusIcon(status: string) {
-  if (status === 'completed' || status === 'done') return <CheckCircle2 className="size-3.5 shrink-0" />
-  if (status === 'in_progress' || status === 'running') return <CircleDashed className="size-3.5 shrink-0 animate-pulse" />
-  if (status === 'deleted' || status === 'failed' || status === 'cancelled') return <XCircle className="size-3.5 shrink-0" />
-  return <Circle className="size-3.5 shrink-0" />
+  return <StatusMark status={status} />
 }
 
 function statusText(status: string) {

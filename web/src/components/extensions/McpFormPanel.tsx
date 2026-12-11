@@ -6,6 +6,7 @@
  */
 
 import { Button } from '@/components/ui/button'
+import { EmptyState } from '@/components/common/EmptyState'
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
 import type { MCPTransport } from '@/types'
@@ -13,13 +14,13 @@ import type { McpForm } from '@/components/extensions/mcpForm'
 
 export function McpEmptyState({ onAdd, onExample }: { onAdd: () => void; onExample: () => void }) {
   return (
-    <div className="border-y border-[var(--nd-rule)] py-8">
-      <span className="nd-eyebrow">mcp / 00</span>
-      <h3 className="nd-title-sm mt-1">开始使用 MCP 服务器</h3>
-      <p className="nd-prose mt-2 max-w-[64ch]">
-        MCP 是一种让 Maxma 与外部工具和服务安全连接的通用方式。通过添加 MCP 服务器，你的 AI 就能读取文件、查询信息、运行命令，能力大幅扩展。
-      </p>
-      <div className="mt-4 grid grid-cols-3 border-t border-[var(--nd-rule)] max-md:grid-cols-1">
+    <EmptyState
+      eyebrow="mcp / 00"
+      title="开始使用 MCP 服务器"
+      hint="MCP 是一种让 Maxma 与外部工具和服务安全连接的通用方式。通过添加 MCP 服务器，你的 AI 就能读取文件、查询信息、运行命令，能力大幅扩展。"
+      variant="guided"
+    >
+      <div className="mt-4 grid w-full grid-cols-3 border-t border-[var(--nd-rule)] max-md:grid-cols-1">
         <GuideCard index="01" title="什么是 MCP？" text={'MCP 相当于 AI 与各种工具之间的"翻译官"。有了 MCP 服务器，Maxma 就能跟你的文件、数据库、网页等各种工具和服务"对话"，就像跟人交流一样自然。'} />
         <GuideCard index="02" title="常见用途" text="例如：读写和搜索本地文件、运行代码查看结果、获取网页内容、查询数据、管理代码版本、处理图片等。只要有命令行接口的工具或服务，都可以变成 MCP 服务器为 AI 所用。" />
         <GuideCard index="03" title="快速开始" text="1. 点击下方按钮添加服务器 2. 给服务器取个名字、选好连接方式 3. 填好必要信息，保存后即可启用" />
@@ -28,7 +29,7 @@ export function McpEmptyState({ onAdd, onExample }: { onAdd: () => void; onExamp
         <Button onClick={onAdd}>添加 MCP 服务器</Button>
         <Button variant="ghost" onClick={onExample}>添加示例服务器</Button>
       </div>
-    </div>
+    </EmptyState>
   )
 }
 

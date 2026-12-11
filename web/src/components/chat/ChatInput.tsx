@@ -104,6 +104,12 @@ export function ChatInput(props: ChatInputProps) {
     const timer = setTimeout(() => writeDraft(sessionId, text), 400)
     return () => clearTimeout(timer)
   }, [draftEnabled, sessionId, text])
+  // 卸载/切会话时同步落盘：只清定时器会丢掉最后 400ms 内没触发的草稿。
+  useEffect(() => {
+    return () => {
+      if (draftEnabled) writeDraft(sessionId, textRef.current)
+    }
+  }, [draftEnabled, sessionId])
   const [attachMenu, setAttachMenu] = useState(false)
   const [stickerOpen, setStickerOpen] = useState(false)
   const [stickerManagerOpen, setStickerManagerOpen] = useState(false)

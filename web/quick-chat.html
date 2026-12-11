@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-CN" class="dark">
+<html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/png" href="/images/brand/favicon.png" />
@@ -7,13 +7,15 @@
     <meta name="description" content="Maxma - Quick Chat" />
     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src 'self' ws://localhost:* http://localhost:* ws://127.0.0.1:* http://127.0.0.1:*; img-src 'self' https: http://localhost:* http://127.0.0.1:* data: blob:; frame-src 'self';" />
     <title>Quick Chat</title>
+    <script src="/theme-boot.js"></script>
     <style>
-      html { background: oklch(0.16 0 0); color-scheme: dark; }
+      html { background: var(--boot-bg, oklch(0.16 0 0)); color-scheme: dark; }
+      html[data-boot-tone="light"] { --boot-bg: oklch(0.97 0.004 90); color-scheme: light; }
       #app-loading {
         position: fixed; inset: 0; z-index: 9999; display: flex;
         align-items: center; justify-content: center;
         font-family: 'Geist Variable', ui-sans-serif, system-ui, sans-serif;
-        background: oklch(0.16 0 0); color: oklch(0.985 0 0 / 60%); font-size: 13px;
+        background: var(--boot-bg, oklch(0.16 0 0)); color: var(--boot-fg, oklch(0.985 0 0 / 60%)); font-size: 13px;
       }
     </style>
   </head>

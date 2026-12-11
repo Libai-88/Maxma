@@ -9,6 +9,7 @@
 import { lazy, Suspense, useMemo } from 'react'
 import { Copy, ExternalLink, FileWarning, FolderOpen, Pencil, Plus, Save, X } from 'lucide-react'
 
+import { LoadingState } from '@/components/ui/surface'
 import { extOf, formatBytes } from '@/lib/fileMeta'
 import { Markdown } from '@/components/common/Markdown'
 import { Button } from '@/components/ui/button'
@@ -153,7 +154,7 @@ function PreviewBody({
   onOpenExternal?: (tab: PreviewTab) => void
 }) {
   if (!preview || preview.kind === 'loading') {
-    return <div className="flex flex-1 items-center justify-center text-caption text-muted-foreground">加载中…</div>
+    return <LoadingState label="加载中…" className="flex-1 justify-center text-caption" />
   }
   if (preview.kind === 'error') {
     return <div className="flex flex-1 items-center gap-2 p-4 text-caption text-destructive"><FileWarning className="size-4 shrink-0" />{preview.message}</div>

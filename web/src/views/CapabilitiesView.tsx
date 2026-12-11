@@ -4,6 +4,7 @@ import { api } from '@/api'
 import { Button } from '@/components/ui/button'
 import type { CapabilitiesResponse, ToolItem } from '@/types'
 import { Disclosure, PageFrame, PageHeader, PageSection } from '@/components/layout/PageFrame'
+import { surfaceCard } from '@/components/ui/surface'
 
 interface McpServerItem {
   server_id?: string
@@ -127,12 +128,12 @@ export default function CapabilitiesView() {
       />
 
       {loading ? (
-        <div className="flex items-center gap-2 rounded-lg border border-[var(--nd-rule)] bg-[var(--nd-paper)] px-4 py-6 font-mono text-micro text-muted-foreground">
+        <div className={`flex items-center gap-2 ${surfaceCard} px-4 py-6 font-mono text-micro text-muted-foreground`}>
           <Loader2 className="size-3.5 animate-spin" />
           <span>正在读取能力清单…</span>
         </div>
       ) : error ? (
-        <div className="rounded-lg border border-[var(--nd-rule)] bg-[var(--nd-paper)] px-5 py-6">
+        <div className={`${surfaceCard} px-5 py-6`}>
           <p className="text-ui text-destructive">加载失败：{error}</p>
           <Button variant="ghost" size="sm" className="mt-3" onClick={() => void load()}>重试</Button>
         </div>
@@ -169,7 +170,7 @@ export default function CapabilitiesView() {
             }
           >
             {categoryEntries.length === 0 ? (
-              <div className="rounded-lg border border-[var(--nd-rule)] bg-[var(--nd-paper)] px-5 py-8 text-body text-muted-foreground">
+              <div className={`${surfaceCard} px-5 py-8 text-body text-muted-foreground`}>
                 没有匹配「{toolQuery.trim()}」的工具。换一个关键词，或清空搜索。
               </div>
             ) : (
@@ -201,7 +202,7 @@ export default function CapabilitiesView() {
               >
                 <div className="grid gap-3 lg:grid-cols-2">
                 {providers.length > 0 && (
-                  <div className="rounded-lg border border-[var(--nd-rule)] bg-[var(--nd-paper)] px-4 py-3">
+                  <div className={`${surfaceCard} px-4 py-3`}>
                     <div className="mb-1 flex items-baseline justify-between gap-3">
                       <h3 className="font-heading text-section font-medium text-foreground">模型提供商</h3>
                       <span className="font-mono text-micro text-muted-foreground">{providers.length} 个</span>
@@ -222,7 +223,7 @@ export default function CapabilitiesView() {
                 )}
 
                 {extensionsEnabled && (
-                  <div className="rounded-lg border border-[var(--nd-rule)] bg-[var(--nd-paper)] px-4 py-3">
+                  <div className={`${surfaceCard} px-4 py-3`}>
                     <div className="mb-1 flex items-baseline justify-between gap-3">
                       <h3 className="font-heading text-section font-medium text-foreground">内置扩展</h3>
                       <span className="font-mono text-micro text-muted-foreground">已启用</span>

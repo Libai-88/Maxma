@@ -68,10 +68,10 @@
   --color-status-running: var(--status-running);
   --color-status-done: var(--status-done);
   --color-status-interrupted: var(--status-interrupted);
+  --color-status-warn: var(--status-warn);
   --color-success: var(--success);
-  /* 撞色（clash）：目前只有 Kanagawa 家族定义，其余家族未定义——
-     未定义时 var() 的兜底让用到的地方回落到 --primary，
-     所以其他主题的外观完全不变。见 theme-palettes.css 的 Kanagawa 块。 */
+  /* 撞色（clash）：十套家族各自定义 --clash；未定义时 var() 的兜底
+     让用到的地方回落到 --primary，不会出现空色。见 theme-palettes.css。 */
   --color-clash: var(--clash, var(--primary));
   --color-clash-foreground: var(--clash-foreground, var(--primary-foreground));
   --color-clash-muted: var(--clash-muted, var(--brand-muted));
@@ -274,6 +274,8 @@
   /* 「需要注意」只有一种颜色：撞色。十套主题各自定义 --clash，
      所以这个状态色会跟着主题走，不再是一个全局固定的橘。 */
   --status-interrupted: var(--clash, oklch(0.66 0.115 58));
+  /* 「过期/需要提醒」用琥珀，与「进行中/已完成/已中断」区分开。 */
+  --status-warn: oklch(0.52 0.125 75);
 
   /* Links, a name in running text, and the few colours code is set in. */
   --link: oklch(0.5 0.115 255);
@@ -384,6 +386,7 @@
   --status-done: oklch(0.68 0.110 250);
   --success: oklch(0.74 0.115 152);
   --status-interrupted: var(--clash, oklch(0.77 0.110 62));
+  --status-warn: oklch(0.78 0.12 85);
 
   --link: oklch(0.76 0.12 250);
   --code-inline: oklch(0.73 0.115 20);

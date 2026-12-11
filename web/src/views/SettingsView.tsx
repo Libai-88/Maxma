@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { api, type SubAgentConfig, type TtsConfig, type ExtensionUpdateConfig } from '@/api'
 import { useChatStore } from '@/stores/chat'
 import { useSessionStore } from '@/stores/session'
@@ -149,10 +149,43 @@ export default function SettingsView() {
     void api.getTtsConfig().then(setTts).catch(() => setPanelLoadError('语音面板配置读取失败'))
   }, [])
 
+  const settingsRef = useRef(settings)
+  useEffect(() => { settingsRef.current = settings }, [settings])
+  const pendingSaves = useRef(new Map<string, {
+    timer: ReturnType<typeof setTimeout>
+    seq: number
+    value: unknown
+    previous: unknown
+  }>())
+  const saveSeq = useRef(new Map<string, number>())
+
+  // 数字框每敲一个字符都 set：400ms 尾随防抖 + 每键序号，旧响应不能覆盖新值。
   const set = (key: string, value: unknown) => {
+    const existing = pendingSaves.current.get(key)
+    const previous = existing ? existing.previous : settingsRef.current[key]
+    if (existing) clearTimeout(existing.timer)
     setSettings((s) => ({ ...s, [key]: value }))
-    void api.setSetting(key, value).catch((e) => showToast(`保存失败：${e instanceof Error ? e.message : String(e)}`, 'error'))
+    const seq = (saveSeq.current.get(key) ?? 0) + 1
+    saveSeq.current.set(key, seq)
+    const timer = setTimeout(() => {
+      pendingSaves.current.delete(key)
+      void api.setSetting(key, value).catch((e) => {
+        if (saveSeq.current.get(key) !== seq) return
+        setSettings((s) => ({ ...s, [key]: previous }))
+        showToast(`保存失败：${e instanceof Error ? e.message : String(e)}`, 'error')
+      })
+    }, 400)
+    pendingSaves.current.set(key, { timer, seq, value, previous })
   }
+
+  // 离开设置页时把还没到 400ms 的修改落盘，避免最后一次输入丢失。
+  useEffect(() => () => {
+    for (const [key, item] of pendingSaves.current) {
+      clearTimeout(item.timer)
+      void api.setSetting(key, item.value).catch(() => { /* 页面已卸载，失败留给下次进入时读取真实值 */ })
+    }
+    pendingSaves.current.clear()
+  }, [])
 
   const toggle = (key: string) => set(key, settings[key] !== true)
 

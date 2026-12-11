@@ -626,6 +626,13 @@ bash scripts/verify-all-gates.sh             # 交付前全部闸门
 连接：DDL 指标表进 v15 迁移，指标与 LLM 记账改用带 WAL/busy_timeout 的连接（记账共享连接由 `gracefulShutdown` checkpoint+close，测试用 `resetDbInitForTest` 释放）；code/doc 索引连接按 dbPath 缓存，`closeCodeIndexDb/closeDocIndexDb` 为共享连接的空操作；系统提示词按文件 mtime + 贴纸图库签名缓存（`persona-prompt-cache.test.ts` 验证人设切换立即生效）。
 回归：三端 `tsc --noEmit` 干净；web **298 pass**、后端定向 **36 pass**、sidecar 定向 **128 pass**。真机长回复 1–40 完整输出（6.2s），首轮 **0 个 long task**；120 次合成输入事件 153ms（空闲）/ 92ms（流式），无回归。
 
+### P2 主题、交互与守卫（同日追加）
+
+主题：`text-status-warn` 补进 `@theme`（实测解析为 `oklch(0.52 0.125 75)`）；camellia-light 的 `--clash-muted/--clash-rule` 恢复 12%/45% 透明（徽章实测文字 `rgb(31,111,104)`、底 `rgba(31,111,104,0.12)`）；Toaster 跟随 `<html>.dark` 切换并补 hover/圆角；Quick Chat 接入 `theme-boot.js` + `restoreTheme()`（camellia-light 下首帧 `tone=light`、背景 `rgb(241,221,223)`）。
+交互：设置保存 400ms 防抖 + 每键序号 + 失败回滚（真机连打 `24680` 只发 1 次 PUT、焦点保留）；Esc 检查 `defaultPrevented` 与 dialog 归属；草稿卸载同步落盘；市场请求加代数守卫；滚动跟随改 `ResizeObserver` + rAF 节流。
+一致性：新增 `StatusMark` / `surfaceCard` / `LoadingState`，迁移 cowork 任务列表、TasksPane、ProjectTasksPane、Appearance、Capabilities、FilePreview、CommandPane、PluginListView；`EmptyState` 增 `guided` 变体并接管 MCP 空态；合并 `privacy-empty`/`evolution-empty` 重复规则；外观页「四套」改动态数量，注释同步十套。
+守卫：`check-type-scale.mjs` 扩到 `.css`，新增 CSS 字号与圆角字面量检查（pill 999/9999 豁免），基线由 0 条增至 20 条存量；色彩守卫仍只扫 `.tsx`（CSS 调色板是 token 源，不适用硬编码色规则）。
+
 ## 版本事实
 
 `version.py` 为单一数据源；发布前核对 `version.py`、`web/package.json`、`desktop/package.json`、`portable.flag` 与 Git tag。

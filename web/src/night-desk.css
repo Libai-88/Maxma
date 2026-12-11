@@ -26,7 +26,7 @@
   --nd-rule: color-mix(in oklab, var(--foreground) 14%, transparent);
   --nd-rule-strong: color-mix(in oklab, var(--foreground) 24%, transparent);
   /* Quiet metadata still has to pass AA at 11px. The strength is per palette
-     because the five families have very different ink/ground luminance. */
+     because the ten families have very different ink/ground luminance. */
   --nd-quiet-strength: 68%;
   --nd-quiet: color-mix(in oklab, var(--foreground) var(--nd-quiet-strength), var(--background));
   --nd-faint: color-mix(in oklab, var(--foreground) 38%, var(--background));

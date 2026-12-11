@@ -1018,7 +1018,8 @@
   white-space: nowrap;
 }
 
-.privacy-empty {
+.privacy-empty,
+.evolution-empty {
   padding: 14px 0;
   border-top: 1px solid var(--nd-rule);
   font-family: var(--font-mono);
@@ -1321,14 +1322,6 @@
   color: var(--nd-quiet);
 }
 
-.evolution-empty {
-  padding: 14px 0;
-  border-top: 1px solid var(--nd-rule);
-  font-family: var(--font-mono);
-  font-size: 0.75rem;
-  line-height: 1.6;
-  color: var(--nd-quiet);
-}
 
 .evolution-explainer {
   display: flex;

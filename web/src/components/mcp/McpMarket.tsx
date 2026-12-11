@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Globe, Loader2, Download, ShieldCheck } from 'lucide-react'
 import { api } from '@/api'
 import { Button } from '@/components/ui/button'
@@ -31,22 +31,27 @@ export function McpMarket({ onInstalled }: { onInstalled: () => void }) {
   const [oauth, setOauth] = useState<Record<string, OAuthStatusResponse>>({})
   const [error, setError] = useState('')
 
+  const requestSeq = useRef(0)
   const load = useCallback(async (src: 'smithery' | 'modelscope', q: string, p: number) => {
+    const seq = ++requestSeq.current
     setLoading(true)
     setError('')
     try {
       if (src === 'smithery') {
         const res = await api.getMcpRegistry({ q: q || undefined, page: p, page_size: PAGE_SIZE })
+        if (seq !== requestSeq.current) return
         setItems(res.servers ?? [])
         setTotal(res.total ?? 0)
       } else {
         const res = await api.searchModelScopeMcp({ q: q || undefined, page: p })
+        if (seq !== requestSeq.current) return
         setItems(res.servers ?? [])
         setTotal(res.total ?? 0)
       }
     } catch (e) {
+      if (seq !== requestSeq.current) return
       setItems([]); setTotal(0); setError(errText(e))
-    } finally { setLoading(false) }
+    } finally { if (seq === requestSeq.current) setLoading(false) }
   }, [])
 
   useEffect(() => { void load(source, query, page) }, [load, source, page]) // eslint-disable-line react-hooks/exhaustive-deps

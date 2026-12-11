@@ -1,5 +1,5 @@
 /*
- * Maxma 内置主题调色板：五套家族 × 浅色 / 深色。
+ * Maxma 内置主题调色板：十套家族 × 浅色 / 深色。
  *
  * 这一层只覆盖语义 token，不改 Solid Glass 的材质规则：面板的透明度、
  * 边缘光、阴影与模糊仍在 solid-glass.css 里。所有色值都不含紫色；
@@ -1659,8 +1659,9 @@
   
   --clash: #1F6F68;
   --clash-foreground: #FFFFFF;
-  --clash-muted: #1F6F68;
-  --clash-rule: #1F6F68;
+  /* 与其余 19 套同口径：muted 12%、rule 45%，避免同色叠同色导致徽章文字不可见。 */
+  --clash-muted: #1F6F681F;
+  --clash-rule: #1F6F6873;
 }
 [data-theme="camellia-dark"] {
 

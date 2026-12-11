@@ -7,17 +7,20 @@ import { cn } from '@/lib/utils'
  *
  * 这不是装饰：空态最容易让人以为程序出错，所以它必须回答"下一步在哪"。
  */
-export function EmptyState({ icon, eyebrow = 'empty', title, hint, action, className }: {
+export function EmptyState({ icon, eyebrow = 'empty', title, hint, action, variant = 'inline', className, children }: {
   icon?: React.ReactNode
   /** 眉标沿用所在页面的口径（如 `tools / 00`）；不给就是 `empty`。 */
   eyebrow?: string
   title: string
   hint?: string
   action?: React.ReactNode
+  /** inline：一行说明；guided：带下一步引导（卡片/按钮组）的整块空态。 */
+  variant?: 'inline' | 'guided'
   className?: string
+  children?: React.ReactNode
 }) {
   return (
-    <div className={cn('flex flex-col items-start gap-1.5 border-y border-[var(--nd-rule)] px-1 py-8 text-left', className)}>
+    <div className={cn('flex flex-col items-start gap-1.5 border-y border-[var(--nd-rule)] px-1 text-left', variant === 'guided' ? 'py-10' : 'py-8', className)}>
       <span className="nd-eyebrow">{eyebrow}</span>
       {icon && (
         <div className="mt-1 text-muted-foreground" aria-hidden="true">
@@ -27,6 +30,7 @@ export function EmptyState({ icon, eyebrow = 'empty', title, hint, action, class
       <p className="text-body font-medium text-foreground">{title}</p>
       {hint && <p className="max-w-[60ch] text-meta text-muted-foreground">{hint}</p>}
       {action && <div className="mt-2">{action}</div>}
+      {children}
     </div>
   )
 }

@@ -1,7 +1,8 @@
-import { CheckCircle2, Loader2 } from 'lucide-react'
+import { CheckCircle2 } from 'lucide-react'
 import type { ReactNode } from 'react'
 
 import { Button } from '@/components/ui/button'
+import { LoadingState } from '@/components/ui/surface'
 import { TaskListItem } from '@/components/cowork/taskUi'
 import type { CoworkTask } from '@/types/cowork'
 
@@ -22,10 +23,7 @@ export function ProjectTasksPane({ tasks, selectedId, loading, onSelect, onNewTa
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto scrollbar-thin">
           {loading && tasks.length === 0 ? (
-            <div className="flex items-center gap-2 px-4 py-6 font-mono text-micro text-muted-foreground">
-              <Loader2 className="size-3.5 animate-spin" aria-hidden />
-              正在读取任务
-            </div>
+            <LoadingState label="正在读取任务" className="px-4 py-6" />
           ) : tasks.length === 0 ? (
             <div className="px-4 py-6 text-caption leading-relaxed text-muted-foreground">
               <p>这个项目还没有任务。</p>

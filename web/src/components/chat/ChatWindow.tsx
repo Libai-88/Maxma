@@ -369,26 +369,42 @@ function scrollToBottom(el: HTMLDivElement) {
 /** 对话窗口：轮次渲染 + 错误横幅 + 自动滚动/跳到最新。 */
 export function ChatWindow(props: ChatWindowProps) {  const { turns, currentTurn, isStreaming, error, errorCategory, errorTraceId, onAction, onRetry, onDismissError, onCite, onPin, onSendToChat, retryFailedVisible, onRetryFailed } = props
   const scrollRef = useRef<HTMLDivElement>(null)
+  const contentRef = useRef<HTMLDivElement>(null)
+  const pinnedRef = useRef(true)
+  const scrollRaf = useRef(0)
   const [pinned, setPinned] = useState(true)
-  const [tick, setTick] = useState(0)
   const merged = useMemo(() => [...turns, ...(currentTurn ? [currentTurn] : [])], [turns, currentTurn])
+
+  useEffect(() => { pinnedRef.current = pinned }, [pinned])
 
   // 流式跟随：仅当用户停在底部时自动滚
   useEffect(() => {
     const el = scrollRef.current
     if (el && pinned) scrollToBottom(el)
-  }, [merged.length, currentTurn?.events.length, currentTurn?.finalAnswer, pinned, tick])
+  }, [merged.length, currentTurn?.events.length, currentTurn?.finalAnswer, pinned])
 
+  // token 增长不一定改变 merged/events 引用：内容高度变化时再校正一次，替代 500ms 轮询。
   useEffect(() => {
-    if (!isStreaming) return
-    const t = setInterval(() => setTick((v) => v + 1), 500)
-    return () => clearInterval(t)
-  }, [isStreaming])
+    const el = scrollRef.current
+    const content = contentRef.current
+    if (!el || !content) return
+    const observer = new ResizeObserver(() => {
+      if (pinnedRef.current) scrollToBottom(el)
+    })
+    observer.observe(content)
+    return () => observer.disconnect()
+  }, [])
+
+  useEffect(() => () => { if (scrollRaf.current) cancelAnimationFrame(scrollRaf.current) }, [])
 
   const onScroll = () => {
-    const el = scrollRef.current
-    if (!el) return
-    setPinned(el.scrollHeight - el.scrollTop - el.clientHeight < 80)
+    if (scrollRaf.current) return
+    scrollRaf.current = requestAnimationFrame(() => {
+      scrollRaf.current = 0
+      const el = scrollRef.current
+      if (!el) return
+      setPinned(el.scrollHeight - el.scrollTop - el.clientHeight < 80)
+    })
   }
 
   const jumpToLatest = () => {
@@ -403,7 +419,7 @@ export function ChatWindow(props: ChatWindowProps) {  const { turns, currentTurn
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
       <div ref={scrollRef} onScroll={onScroll} className="app-scroll px-4 py-4" role="log" aria-label="对话消息">
-        <div className="mx-auto flex max-w-3xl flex-col gap-6">
+        <div ref={contentRef} className="mx-auto flex max-w-3xl flex-col gap-6">
           {merged.map((turn, i) => (
             <TurnBlock key={turn.id} turn={turn} isLast={i === merged.length - 1} onAction={onAction} onCite={onCite} onPin={onPin} onSendToChat={onSendToChat} />
           ))}
