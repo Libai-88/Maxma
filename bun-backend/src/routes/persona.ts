@@ -70,6 +70,44 @@ export function setActivePersona(filename: string): void {
   fs.renameSync(tmp, file);
 }
 
+/** 人设文件解析结果缓存：按 mtime + 大小判失效，避免每次列表都读全文。 */
+const personaMetaCache = new Map<string, { sig: string; name: string; description: string }>();
+
+/** 清空人设解析缓存（测试用）。 */
+export function resetPersonaMetaCache(): void {
+  personaMetaCache.clear();
+}
+
+function readPersonaMeta(filePath: string, fallbackName: string): { name: string; description: string } | null {
+  let sig: string;
+  try {
+    const stat = fs.statSync(filePath);
+    sig = `${stat.mtimeMs}:${stat.size}`;
+  } catch {
+    return null;
+  }
+  const cached = personaMetaCache.get(filePath);
+  if (cached && cached.sig === sig) return { name: cached.name, description: cached.description };
+
+  let content = "";
+  try {
+    content = fs.readFileSync(filePath, "utf8");
+  } catch {
+    return null;
+  }
+  let displayName = "";
+  let description = "";
+  for (const line of content.split("\n")) {
+    const trimmed = line.trim();
+    if (!displayName && trimmed.startsWith("# ")) displayName = trimmed.slice(2).trim();
+    if (!description && trimmed && !trimmed.startsWith("#")) description = trimmed;
+  }
+  if (!displayName) displayName = fallbackName;
+  if (description.length > 80) description = description.slice(0, 77) + "...";
+  personaMetaCache.set(filePath, { sig, name: displayName, description });
+  return { name: displayName, description };
+}
+
 /** 扫描所有 SOUL*.md（用户目录优先，模板目录兜底；同名只记一次；跳过 example）。 */
 export function listPersonas(): Array<{ id: string; file: string; name: string; description: string; active: boolean }> {
   const personas: Array<{ id: string; file: string; name: string; description: string; active: boolean }> = [];
@@ -77,42 +115,22 @@ export function listPersonas(): Array<{ id: string; file: string; name: string; 
   const seen = new Set<string>();
 
   for (const scanDir of [personasDir(), personasTemplatesDir()]) {
-    if (!fs.existsSync(scanDir) || !fs.statSync(scanDir).isDirectory()) continue;
-    const files = fs
-      .readdirSync(scanDir)
-      .filter((f) => f.startsWith("SOUL") && f.endsWith(".md"))
-      .sort();
-    for (const name of files) {
+    let entries: string[];
+    try {
+      entries = fs.readdirSync(scanDir).filter((f) => f.startsWith("SOUL") && f.endsWith(".md")).sort();
+    } catch {
+      continue;
+    }
+    for (const name of entries) {
       if (seen.has(name) || name === "SOUL.example.md") continue;
       seen.add(name);
-      const filePath = path.join(scanDir, name);
-      let content = "";
-      try {
-        content = fs.readFileSync(filePath, "utf8");
-      } catch {
-        continue;
-      }
-      let displayName = name.replace(/\.md$/, "");
-      for (const line of content.split("\n")) {
-        const trimmed = line.trim();
-        if (trimmed.startsWith("# ")) {
-          displayName = trimmed.slice(2).trim();
-          break;
-        }
-      }
-      let description = "";
-      for (const line of content.split("\n")) {
-        const trimmed = line.trim();
-        if (!trimmed || trimmed.startsWith("#")) continue;
-        description = trimmed;
-        break;
-      }
-      if (description.length > 80) description = description.slice(0, 77) + "...";
+      const meta = readPersonaMeta(path.join(scanDir, name), name.replace(/\.md$/, ""));
+      if (!meta) continue;
       personas.push({
         id: name.replace(/\.md$/, ""),
         file: name,
-        name: displayName,
-        description,
+        name: meta.name,
+        description: meta.description,
         active: name === activeFile,
       });
     }

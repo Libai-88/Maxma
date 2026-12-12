@@ -73,13 +73,40 @@ function stickerExists(category: string, filename: string): boolean {
   return fs.existsSync(path.join(stickersDir(), category, filename));
 }
 
-function selectSticker(category: string): string | null {
+/** 每分类「首个 webp」缓存：目录 mtime 不变就复用，避免每次抽表情都 readdir。 */
+const firstStickerCache = new Map<string, { sig: string; file: string | null }>();
+
+/** 清空表情选择缓存（测试用）。 */
+export function resetFirstStickerCache(): void {
+  firstStickerCache.clear();
+}
+
+export function selectSticker(category: string): string | null {
   const catDir = path.join(stickersDir(), category);
-  if (!fs.existsSync(catDir) || !fs.statSync(catDir).isDirectory()) return null;
-  for (const f of fs.readdirSync(catDir)) {
-    if (f.endsWith(".webp")) return `${category}/${f}`;
+  let sig: string;
+  try {
+    const stat = fs.statSync(catDir);
+    if (!stat.isDirectory()) return null;
+    sig = String(stat.mtimeMs);
+  } catch {
+    return null;
   }
-  return null;
+  const cached = firstStickerCache.get(catDir);
+  if (cached && cached.sig === sig) return cached.file;
+
+  let file: string | null = null;
+  try {
+    for (const f of fs.readdirSync(catDir)) {
+      if (f.endsWith(".webp")) {
+        file = `${category}/${f}`;
+        break;
+      }
+    }
+  } catch {
+    file = null;
+  }
+  firstStickerCache.set(catDir, { sig, file });
+  return file;
 }
 
 function timePeriod(): string {

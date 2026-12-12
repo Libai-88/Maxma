@@ -287,11 +287,17 @@ export default function ChatView() {
 
   const handlePin = (payload: { type: 'code' | 'table' | 'summary'; title: string; content: string; sourceTool?: string }) => workbench.addCard(payload)
 
-  const handleArtifactAction = (payload: { artifactId: string; actionId: string; token: string }) => {
+  // 工作台面板 memo 依赖稳定回调：ref 转发到最新的 hook 函数，语义不变。
+  const artifactActionRef = useRef<(payload: { artifactId: string; actionId: string; token: string }) => void>(() => {})
+  artifactActionRef.current = (payload) => {
     if (sendArtifactAction(payload.artifactId, payload.actionId, payload.token)) {
       workbench.markArtifactActionSubmitted(payload.artifactId, payload.actionId)
     }
   }
+  const handleArtifactAction = useCallback(
+    (payload: { artifactId: string; actionId: string; token: string }) => artifactActionRef.current(payload),
+    [],
+  )
 
   const submitTaskBriefAnswer = () => {
     const answer = taskBriefAnswer.trim()

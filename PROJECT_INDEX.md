@@ -694,3 +694,14 @@ git -c core.sshCommand="ssh -i <key> -o IdentitiesOnly=yes -o StrictHostKeyCheck
 
 全部 `v2.6.x` / `v2.7.0` 版本 tag 经核对与各自提交的 `version.py` **一致**，未动。
 
+### P5 后端扫描、列表渲染与面板 memo（2026-12-12）
+
+- 能力清单：existsSync+statSync 收敛为单次 statKind，清单按 5s TTL + 路径签名缓存（`capabilities-sources-cache.test.ts` 3 pass）。
+- 人设列表：SOUL*.md 按 mtime+size 缓存解析结果，active 状态仍每次实时算（`persona-list-cache.test.ts` 3 pass）。
+- 表情推荐：每分类首个 webp 按目录 mtime 缓存（`sticker-select-cache.test.ts` 3 pass）。
+- 调试日志：api 模块两处 console.log 改 createLogger('api').debug，生产静默；其余 8 处是请求日志/启动日志/CLI 输出，保留。
+- 会话抽屉：>200 行启用 windowRange 窗口（32px 固定行高、ResizeObserver、滚动 rAF、键盘光标滚入），小列表走原路径。
+- 工作台：Pane 组件 memo(lazy(...))，paneProps useMemo；ChatView 的 artifact action 用 ref + useCallback 稳定。
+- 回归：web 306 pass；后端**全量 624 pass / 0 fail**；三端 tsc 干净。真机：抽屉渲染正常，/api/personas、/api/capabilities、/api/stickers/recommendations 均 200，聊天「42」完整回复。
+- 顺带修掉 P1/P3 遗留的测试环境回归：共享 DB 连接与 code/doc 索引缓存未在测试清理时关闭（Windows EBUSY），相应 afterEach 补 reset；log-sink 并发 append 丢批改每文件串行写；权限模式 PUT 未知会话先判存在性再 RPC（不再靠错误文案）；便携包契约断言跟随 precheck.ps1 的实际位置。
+

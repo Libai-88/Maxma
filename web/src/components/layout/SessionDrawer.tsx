@@ -7,6 +7,7 @@ import { confirmAction } from '@/components/common/ConfirmDialog'
 import { Button } from '@/components/ui/button'
 import { filterSessions, formatSessionWhen, sessionTitle, sessionWhen } from '@/lib/sessionMeta'
 import { clampCursor, moveCursor } from '@/lib/listCursor'
+import { windowRange } from '@/components/workbench/fileTreeModel'
 import { startNewSession } from '@/lib/sessionIntent'
 import { cn } from '@/lib/utils'
 
@@ -19,6 +20,11 @@ import { cn } from '@/lib/utils'
  *   2. 右侧时间：越近说得越细（刚刚 / 12 分钟前 / 3 小时前 / 昨天 / 11-12），
  *      鼠标移上去时才让位给删除按钮，行宽不跳。
  */
+/** 行高固定才能用占位撑出滚动高度；>200 行启用窗口，DOM 只保留可见区。 */
+const SESSION_ROW_H = 32
+const SESSION_OVERSCAN = 8
+const SESSION_WINDOW_THRESHOLD = 200
+
 export function SessionDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
   const navigate = useNavigate()
   const { sessions, sessionId, switchSession, deleteSession } = useSessionStore()
@@ -26,11 +32,42 @@ export function SessionDrawer({ open, onClose }: { open: boolean; onClose: () =>
   const version = useChatStore((s) => s.version)
   const [query, setQuery] = useState('')
   const [cursor, setCursor] = useState(0)
+  const [scrollTop, setScrollTop] = useState(0)
+  const [viewportHeight, setViewportHeight] = useState(480)
   const listRef = useRef<HTMLDivElement>(null)
   const searchRef = useRef<HTMLInputElement>(null)
+  const scrollRaf = useRef(0)
   void version
 
   const visible = useMemo(() => filterSessions(sessions, query), [sessions, query])
+  const windowed = useMemo(
+    () => windowRange(visible.length, scrollTop, viewportHeight, SESSION_ROW_H, SESSION_OVERSCAN, SESSION_WINDOW_THRESHOLD),
+    [visible.length, scrollTop, viewportHeight],
+  )
+  const rows = windowed ? visible.slice(windowed.start, windowed.end) : visible
+
+  useEffect(() => {
+    if (!open) return
+    const el = listRef.current
+    if (!el) return
+    const measure = () => setViewportHeight(el.clientHeight || 480)
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [open])
+
+  // 键盘光标走到窗口外时先滚动到该行；下一次渲染会把它纳入可见切片。
+  useEffect(() => {
+    if (!open || !windowed) return
+    const el = listRef.current
+    if (!el) return
+    const top = cursor * SESSION_ROW_H
+    if (top < el.scrollTop || top + SESSION_ROW_H > el.scrollTop + el.clientHeight) {
+      el.scrollTop = Math.max(0, top - el.clientHeight / 2)
+      setScrollTop(el.scrollTop)
+    }
+  }, [cursor, open, windowed])
 
   // 打开就把光标放进搜索框：↑↓ 选行、回车打开这些键盘路径，此前得先用鼠标点进去
   // 才能用；对一抽屉会话来说，先点一下等于白给了一套快捷键。
@@ -166,7 +203,16 @@ export function SessionDrawer({ open, onClose }: { open: boolean; onClose: () =>
         </div>
       )}
 
-      <div ref={listRef} className="flex flex-1 flex-col overflow-y-auto scrollbar-thin">
+      <div
+        ref={listRef}
+        className="flex flex-1 flex-col overflow-y-auto scrollbar-thin"
+        onScroll={(e) => {
+          if (!windowed) return
+          const top = e.currentTarget.scrollTop
+          if (scrollRaf.current) cancelAnimationFrame(scrollRaf.current)
+          scrollRaf.current = requestAnimationFrame(() => setScrollTop(top))
+        }}
+      >
         {sessions.length === 0 && (
           <p className="px-3 py-6 text-caption text-muted-foreground">还没有会话。按 Ctrl N，或点上面的 + 开始第一条。</p>
         )}
@@ -178,7 +224,9 @@ export function SessionDrawer({ open, onClose }: { open: boolean; onClose: () =>
             </button>
           </div>
         )}
-        {visible.map((s, index) => {
+        {windowed && windowed.start > 0 && <div aria-hidden style={{ height: windowed.start * SESSION_ROW_H, flexShrink: 0 }} />}
+        {rows.map((s, rowIndex) => {
+          const index = windowed ? windowed.start + rowIndex : rowIndex
           const active = s.session_id === sessionId
           const onCursor = index === cursor
           const status = statusOf(s.session_id)
@@ -187,6 +235,7 @@ export function SessionDrawer({ open, onClose }: { open: boolean; onClose: () =>
             <div
               key={s.session_id}
               data-session-index={index}
+              style={{ height: SESSION_ROW_H, boxSizing: 'border-box' }}
               className={cn(
                 'group flex items-center gap-1 border-b border-[var(--nd-rule)] py-1.5 pl-2 pr-1 transition-colors duration-fast ease-standard',
                 active ? 'border-l-2 border-l-brand text-foreground' : 'border-l-2 border-l-transparent hover:bg-[var(--nd-paper-sunken)]',
@@ -212,6 +261,9 @@ export function SessionDrawer({ open, onClose }: { open: boolean; onClose: () =>
             </div>
           )
         })}
+        {windowed && windowed.end < visible.length && (
+          <div aria-hidden style={{ height: (visible.length - windowed.end) * SESSION_ROW_H, flexShrink: 0 }} />
+        )}
       </div>
     </div>
   )

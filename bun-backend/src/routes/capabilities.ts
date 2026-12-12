@@ -94,6 +94,50 @@ function engineVersion(): string | null {
  *
  * 判据可复核：每一条都能在代码里指到读取点，见各条 `reader` 字段。
  */
+/** 单次 stat 判类型：不存在或非目标类型都返回 false。 */
+function statKind(p: string, kind: "file" | "dir"): boolean {
+  try {
+    const stat = fs.statSync(p);
+    return kind === "file" ? stat.isFile() : stat.isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+/** 能力清单全是静态路径 + 存在性，按 5s TTL 缓存；签名含数据根与配置目录。 */
+const CONFIG_SOURCES_TTL_MS = 5_000;
+let configSourcesCache: { at: number; signature: string; result: Record<string, unknown> } | null = null;
+
+/** 清空能力清单缓存（测试用）。 */
+export function resetConfigSourcesCache(): void {
+  configSourcesCache = null;
+}
+
+function configSourcesSignature(): string {
+  return [
+    process.env.MAXMA_DATA_DIR ?? "",
+    process.env.MAXMA_PROJECT_ROOT ?? "",
+    process.env.PI_CODING_AGENT_DIR ?? "",
+    os.homedir(),
+  ].join("|");
+}
+
+/** 取能力清单（5s TTL）；签名变化或超时才重算。 */
+export function getConfigSources(): Record<string, unknown> {
+  const now = Date.now();
+  const signature = configSourcesSignature();
+  if (
+    configSourcesCache &&
+    now - configSourcesCache.at < CONFIG_SOURCES_TTL_MS &&
+    configSourcesCache.signature === signature
+  ) {
+    return configSourcesCache.result;
+  }
+  const result = analyzeConfigSources();
+  configSourcesCache = { at: now, signature, result };
+  return result;
+}
+
 function analyzeConfigSources(): Record<string, unknown> {
   // ⚠️ 不能用 `process.cwd()`：后端通常从 `bun-backend/` 启动，而**会话的工作目录**
   // 是 `maxmaProjectRoot()`（`bridge-pi.ts` 的 `params.cwd ?? maxmaProjectRoot()`）。
@@ -107,8 +151,9 @@ function analyzeConfigSources(): Record<string, unknown> {
     ? path.resolve(process.env.PI_CODING_AGENT_DIR)
     : path.join(os.homedir(), ".pi", "agent");
 
-  const existsFile = (p: string) => fs.existsSync(p) && fs.statSync(p).isFile();
-  const existsDir = (p: string) => fs.existsSync(p) && fs.statSync(p).isDirectory();
+  // 合并成一次 statSync：existsSync + statSync 是两次系统调用，能力页每次请求都要查约 10 个路径。
+  const existsFile = (p: string) => statKind(p, "file");
+  const existsDir = (p: string) => statKind(p, "dir");
 
   const sources = [
     // ── 应用层：Maxma 自己读写 ──
@@ -410,7 +455,7 @@ export function createCapabilitiesRoutes(deps: CapabilitiesDeps): Hono {
 
     // 7. 配置来源分析
     try {
-      result.config_sources = analyzeConfigSources();
+      result.config_sources = getConfigSources();
     } catch {
       /* noop */
     }

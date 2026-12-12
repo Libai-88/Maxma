@@ -305,6 +305,9 @@ export function createSessionsRoutes(deps: SessionsDeps): Hono {
 
   app.put("/api/sessions/:sessionId/permission-mode", async (c) => {
     const sid = c.req.param("sessionId");
+    // 先按会话存在性判 404，不靠 RPC 错误文案（内核文案改过一次，契约就散了）。
+    // 真实应用里 rehydrate 中间件已把磁盘历史会话恢复进 hub，这里不会误伤旧会话。
+    if (!deps.hub.sessions.has(sid)) return c.json({ detail: "会话不存在" }, 404);
     const body = (await c.req.json().catch(() => ({}))) as { permission_mode?: string };
     const result = await callRpc<{ ok: boolean; permission_mode: string }>(
       deps,

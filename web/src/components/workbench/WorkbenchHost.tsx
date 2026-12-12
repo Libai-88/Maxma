@@ -6,7 +6,7 @@
  * 浏览器是原生 WebContentsView，非当前 tab 或浮层打开时必须先隐藏。
  */
 
-import { Suspense, lazy, useEffect, useRef, useState } from 'react'
+import { Suspense, lazy, memo, useEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from 'react'
 import { Maximize2, Minimize2, Check, ChevronDown, Plus, Search, X } from 'lucide-react'
 
@@ -30,8 +30,9 @@ import {
 
 /** Pane 组件只在首次访问时动态加载；注册表是唯一来源。 */
 const PANE_BY_ID = new Map(WORKBENCH_PANES.map((pane) => [pane.id, pane] as const))
+// Pane 只依赖 WorkbenchPaneProps；props 稳定时跳过重渲染（切 tab 不重挂载其它面板）。
 const PANE_COMPONENTS = new Map(
-  WORKBENCH_PANES.map((pane) => [pane.id, lazy(pane.load)] as const),
+  WORKBENCH_PANES.map((pane) => [pane.id, memo(lazy(pane.load))] as const),
 )
 
 interface PaletteCommand {
@@ -407,7 +408,7 @@ export function WorkbenchHost({ isOpen, onArtifactAction, allTurns, sessionId, t
     closePicker()
   }
 
-  const paneProps: WorkbenchPaneProps = {
+  const paneProps: WorkbenchPaneProps = useMemo(() => ({
     isOpen,
     activeTab,
     overlayOpen: paletteOpen || pickerOpen,
@@ -418,7 +419,19 @@ export function WorkbenchHost({ isOpen, onArtifactAction, allTurns, sessionId, t
     cards: workbench.cards,
     onArtifactAction,
     onRemoveCard: workbench.removeCard,
-  }
+  }), [
+    isOpen,
+    activeTab,
+    paletteOpen,
+    pickerOpen,
+    sessionId,
+    allTurns,
+    taskTrackerData,
+    goalState,
+    workbench.cards,
+    workbench.removeCard,
+    onArtifactAction,
+  ])
 
   return (
     <>

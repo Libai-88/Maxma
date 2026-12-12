@@ -18,6 +18,8 @@ const FLUSH_INTERVAL_MS = 50;
 const MAX_BATCH_LINES = 200;
 
 const batches = new Map<string, string[]>();
+/** 每文件串行化写入：多次并发 appendFile 在同一文件上会丢批（Windows/Bun 实测）。 */
+const inflight = new Map<string, Promise<void>>();
 let timer: ReturnType<typeof setInterval> | null = null;
 
 /** 入队一行日志；内部去掉行尾换行，由 flush 统一收口。 */
@@ -47,7 +49,7 @@ async function flushAll(): Promise<void> {
   await Promise.all(files.map((file) => flushFile(file)));
 }
 
-async function flushFile(file: string): Promise<void> {
+async function writeBatch(file: string): Promise<void> {
   const batch = batches.get(file);
   if (!batch || batch.length === 0) return;
   // 把队列让给新写入：enqueue 拿到的是下一批，正在写的是当前批，不会丢行也不会乱序。
@@ -61,6 +63,18 @@ async function flushFile(file: string): Promise<void> {
     // 并发新增的行最多被重复写一次，比丢诊断可接受。
     batches.set(file, [...lines, ...(batches.get(file) ?? [])]);
     ensureTimer();
+  }
+}
+
+/** 同一文件的写入排队：上一批落盘后才写下一批，避免并发 append 丢批。 */
+async function flushFile(file: string): Promise<void> {
+  const previous = inflight.get(file) ?? Promise.resolve();
+  const current = previous.catch(() => {}).then(() => writeBatch(file));
+  inflight.set(file, current);
+  try {
+    await current;
+  } finally {
+    if (inflight.get(file) === current) inflight.delete(file);
   }
 }
 

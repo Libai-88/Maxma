@@ -9,6 +9,7 @@ import { describe, expect, test, beforeEach, afterEach } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { resetDbInitForTest } from "../src/db/core";
 import { authHeaderFor } from "./_helpers/auth";
 
 let dataDir = "";
@@ -35,6 +36,8 @@ afterEach(() => {
   else process.env.MAXMA_DATA_DIR = prevDataDir;
   if (prevBundleDir === undefined) delete process.env.MAXMA_BUNDLE_DIR;
   else process.env.MAXMA_BUNDLE_DIR = prevBundleDir;
+  // 共享连接仍持有 maxma.db：Windows 上不先关会 EBUSY。
+  resetDbInitForTest();
   fs.rmSync(dataDir, { recursive: true, force: true });
 });
 

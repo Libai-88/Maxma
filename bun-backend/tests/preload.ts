@@ -16,3 +16,13 @@
  */
 
 process.env.MAXMA_TEST_NO_BOOTSTRAP = "1";
+
+import { afterEach } from "bun:test";
+import { resetDbInitForTest } from "../src/db/core";
+
+// P1 引入进程级共享 DB 连接后，Windows 上各测试 afterEach 里的 fs.rmSync(tempDir)
+// 会因 maxma.db 仍被持有而 EBUSY。统一在进程级收尾：关连接、清初始化标记。
+// 不影响任何被测行为——下一个测试照常重新初始化自己的临时数据目录。
+afterEach(() => {
+  resetDbInitForTest();
+});

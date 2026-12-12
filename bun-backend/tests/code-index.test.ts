@@ -11,6 +11,8 @@ import * as os from "node:os";
 import * as path from "node:path";
 import type { Hono } from "hono";
 
+import { resetDbInitForTest } from "../src/db/core";
+import { resetCodeIndexDbCacheForTest } from "../../bun-sidecar/src/codeintel/store";
 import { authHeaderFor } from "./_helpers/auth";
 
 let dataDir = "";
@@ -34,6 +36,8 @@ beforeEach(() => {
 afterEach(() => {
   if (prevDataDir === undefined) delete process.env.MAXMA_DATA_DIR;
   else process.env.MAXMA_DATA_DIR = prevDataDir;
+  resetDbInitForTest();
+  resetCodeIndexDbCacheForTest();
   fs.rmSync(dataDir, { recursive: true, force: true });
   fs.rmSync(workspace, { recursive: true, force: true });
 });

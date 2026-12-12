@@ -11,6 +11,8 @@ import * as os from "node:os";
 import * as path from "node:path";
 import type { Hono } from "hono";
 
+import { resetDbInitForTest } from "../src/db/core";
+import { resetDocIndexDbCacheForTest } from "../../bun-sidecar/src/docintel/store";
 import { authHeaderFor } from "./_helpers/auth";
 
 let dataDir = "";
@@ -34,6 +36,8 @@ afterEach(() => {
   else process.env.MAXMA_DATA_DIR = prevDataDir;
   if (prevDocDb === undefined) delete process.env.MAXMA_DOC_INDEX_DB;
   else process.env.MAXMA_DOC_INDEX_DB = prevDocDb;
+  resetDbInitForTest();
+  resetDocIndexDbCacheForTest();
   fs.rmSync(dataDir, { recursive: true, force: true });
   fs.rmSync(workspace, { recursive: true, force: true });
 });

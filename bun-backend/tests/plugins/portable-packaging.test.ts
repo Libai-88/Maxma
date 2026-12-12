@@ -240,6 +240,11 @@ describe("后端打包契约", () => {
       path.join(repoRoot, "build/templates/MaxmaHere.bat"),
       "utf8",
     );
+    // 健康探测已下沉到 precheck.ps1（启动器只调用它），断言跟着契约走。
+    const precheck = fs.readFileSync(
+      path.join(repoRoot, "build/templates/tools/precheck.ps1"),
+      "utf8",
+    );
     // 构建脚本必须真的用这个模板，否则模板再对也没意义。
     const buildBat = fs.readFileSync(path.join(repoRoot, "build-portable.bat"), "utf8");
     expect(buildBat).toContain("build\\templates\\MaxmaHere.bat");
@@ -260,7 +265,8 @@ describe("后端打包契约", () => {
     // 前台启动：不带 start，直接在当前控制台执行。
     expect(launcher).toMatch(/"%BUN_EXE%"\s+run\s+"%SCRIPT_DIR%server\.js"/);
     // 单实例复用：已有健康后端时只开浏览器，不再叠一个进程。
-    expect(launcher).toContain("/api/health");
+    expect(launcher).toContain("tools\\precheck.ps1");
+    expect(precheck).toContain("/api/health");
     expect(launcher).toContain("already running");
     // 强杀控制台后的兜底出口。Stop 脚本是独立文件，由构建脚本生成，
     // 不在启动器模板里——所以这条查构建脚本。

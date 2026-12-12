@@ -10,6 +10,9 @@ import { createRulesApi } from './rules'
 import { createPersonaApi } from './persona'
 export type { TtsConfig, SubAgentConfig, ExtensionUpdateConfig } from './settings-panels'
 import { getApiBase } from '@/utils/env'
+import { createLogger } from '@/utils/logger'
+
+const log = createLogger('api')
 
 // ── Panel Config 类型 ──
 
@@ -52,14 +55,14 @@ export async function ensureTokenLoaded(): Promise<void> {
           const res = await fetch(`${BASE}/auth/token`)
           // 版本已变化 — resetToken() 在此期间被调用，此次 fetch 结果已过时，静默丢弃
           if (tokenLoadVersion !== capturedVersion) {
-            console.log('[api] Token fetch result discarded due to resetToken()')
+            log.debug('Token fetch result discarded due to resetToken()')
             return
           }
           if (res.ok) {
             const data = await res.json()
             token = data.token || ''
             tokenFetchedAtRuntime = true
-            console.log('[api] Token acquired at runtime')
+            log.debug('Token acquired at runtime')
             return
           } else {
             lastError = new Error(`Token fetch returned ${res.status}`)
