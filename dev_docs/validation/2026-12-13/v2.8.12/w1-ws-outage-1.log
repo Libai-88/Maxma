@@ -1,0 +1,53 @@
+代理就绪：http://127.0.0.1:8272 -> http://127.0.0.1:8271
+后端就绪：http://127.0.0.1:8271
+数据目录：D:\Temp\maxma-wsout-CkBDUQ
+
+[1/2] 单窗口断线重连，会话 b6816c966acc4df697a1ad87ae657abb
+{
+  "scenario": "single",
+  "stage": "done",
+  "initialConnected": true,
+  "noticeSeen": true,
+  "streamingStopped": true,
+  "interrupted": true,
+  "reconnected": true,
+  "secondReplySeen": true,
+  "consoleErrors": [],
+  "streamingShot": null,
+  "cut": {
+    "ok": true,
+    "flag": "block",
+    "upstreams": 0,
+    "stubHits": 1
+  },
+  "noticeText": "连接已断开，第 2 次尝试中 · 已等 1 秒\n立即重连",
+  "interruptedText": true,
+  "disconnectedShot": null,
+  "reconnectedShot": null,
+  "ok": true,
+  "exitCode": 0
+}
+✅ 单窗口：断线提示 → 中断落库 → 自动重连 → 第二轮完整回复
+
+[2/2] 双窗口只踢最老连接，会话 3e4e7559882243368efbcb9c40f51746
+{
+  "scenario": "two-window",
+  "stage": "done",
+  "initialBothConnected": true,
+  "oldestNoticed": true,
+  "otherStayedConnected": true,
+  "oldestReconnected": true,
+  "bothConnectedAfter": true,
+  "consoleErrors": [],
+  "close": {
+    "ok": true,
+    "flag": "allow",
+    "upstreams": 1,
+    "stubHits": 2
+  },
+  "ok": true,
+  "exitCode": 0
+}
+✅ 双窗口：只踢最老连接，A 重连，B 不受影响
+
+✅ 断线重连验证通过

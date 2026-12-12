@@ -89,6 +89,7 @@ export default function CapabilitiesView() {
   const settings = data?.settings ?? {}
   const tools: ToolItem[] = data?.tools ?? []
   const toolCategories = data?.tool_categories ?? {}
+  const toolAvailability = data?.tool_availability ?? {}
   const providers = data?.providers ?? []
   const mcpServers = (data?.mcp_servers ?? []) as McpServerItem[]
   const discoveredMcp = (data?.discovered_mcp ?? null) as McpServerItem[] | null
@@ -153,6 +154,17 @@ export default function CapabilitiesView() {
             </p>
           )}
 
+          {toolAvailability.bash?.status === 'fallback' && (
+            <p className="mt-2 font-mono text-micro text-muted-foreground">
+              本机没有 bash，会话工具已降级为 {toolAvailability.bash.fallback ?? 'powershell'}；下方 bash 标为“降级”。
+            </p>
+          )}
+          {toolAvailability.bash?.status === 'unavailable' && (
+            <p className="mt-2 font-mono text-micro text-destructive">
+              本机没有 bash，也没有可用的 powershell；下方 bash 标为“不可用”。
+            </p>
+          )}
+
           <PageSection
             title={`工具能力${normalizedQuery ? ` · 匹配 ${filteredToolCount}` : ''}`}
             description="按职责分组，而不是把工具名平铺成一张长名单。悬停工具名可看完整说明；搜索会同时匹配名称、标签和描述。"
@@ -182,11 +194,22 @@ export default function CapabilitiesView() {
                       <span className="cap-tool-count">{catTools.length} 个</span>
                     </div>
                     <div className="cap-tool-chips">
-                      {catTools.map((tool) => (
-                        <span key={tool.name} className="cap-tool-chip" title={tool.description}>
-                          {tool.label ?? tool.name}
-                        </span>
-                      ))}
+                      {catTools.map((tool) => {
+                        const availability = toolAvailability[tool.name]
+                        const badge = availability?.status === 'fallback'
+                          ? `降级→${availability.fallback ?? 'powershell'}`
+                          : availability?.status === 'unavailable'
+                            ? '不可用'
+                            : null
+                        return (
+                          <span key={tool.name} className="cap-tool-chip" title={availability?.reason ?? tool.description}>
+                            {tool.label ?? tool.name}
+                            {badge && (
+                              <span className="ml-1 font-mono text-micro text-muted-foreground">· {badge}</span>
+                            )}
+                          </span>
+                        )
+                      })}
                     </div>
                   </section>
                 ))}

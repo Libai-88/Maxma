@@ -16,6 +16,8 @@ export interface CapabilitiesResponse {
   settings: Record<string, unknown>
   tools: ToolItem[]
   tool_categories: Record<string, ToolItem[]>
+  /** 当前环境的工具可用性；`tools` 保持全局注册表不变（CAP-TOOLS-AVAIL-001）。 */
+  tool_availability?: Record<string, ToolAvailabilityEntry>
   mcp_servers: Record<string, unknown>[]
   discovered_mcp?: Record<string, unknown>[]
   providers: ProviderItem[]
@@ -66,6 +68,20 @@ export interface ToolItem {
   description: string
   category: string
   builtin: boolean
+}
+
+/**
+ * 工具可用性（CAP-TOOLS-AVAIL-001）。
+ *
+ * `tools` 仍是全局注册表；这张表只补充“当前环境能不能直接用”：
+ * available / fallback（会话会换 fallback 指定的工具）/ unavailable。
+ */
+export type ToolAvailabilityStatus = 'available' | 'fallback' | 'unavailable'
+
+export interface ToolAvailabilityEntry {
+  status: ToolAvailabilityStatus
+  fallback?: string
+  reason?: string
 }
 
 export interface ProviderItem {

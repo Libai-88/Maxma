@@ -1,0 +1,18 @@
+后端就绪：http://127.0.0.1:8112
+数据目录：D:\Temp\maxma-uicap-GvMMOe
+界面驱动结果： {
+  "stage": "verified",
+  "ok": true,
+  "consoleErrors": [],
+  "pageText": "跳到主要内容\nMaxma\n\n工作\n\n对话\n任务\n模型\n记忆\n偏好\n\n工具\n\n运行指标\n工具与扩展\n插件\n活动\n\n系统\n\n命令\nCtrl K\n会话\n设置\n外观\nCAPABILITIES\n能力清单\n\n这页回答两件事：Maxma 现在有多少能耐、这些能耐从哪来。工具按职责分类；页尾的运行配置只在排查环境时才需要打开。\n\n26 个工具 · 0 个提供商 · 0 个 MCP\n刷新\n活跃会话\n1\n可用工具\n26\n模型提供商\n0\nMCP 服务器\n0\n记忆条数\n0\n\n工作目录 D:\\Temp\\maxma-uicap-GvMMOe · 平台 win32\n\n本机没有 bash，会话工具已降级为 powershell；下方 bash 标为“降级”。\n\n工具能力\n\n按职责分组，而不是把工具名平铺成一张长名单。悬停工具名可看完整说明；搜索会同时匹配名称、标签和描述。\n\n文件操作\n6 个\nRead\nEdit\nWrite\nGrep\nFind\nLs\n代码\n7 个\nBash\n· 降级→powershell\nCode Search\nCode Symbols\nCode Definition\nCode References\nCode Diagnostics\nApply Patch\n记忆\n3 个\nRemember Memory\nSearch Memories\nMerge Memories\n趣味\n1 个\nMeme Manage\n系统\n1 个\nList Rules\n网络\n2 个\nWeb Search\nWeb Fetch\n办公文件\n3 个\nRead Office File\nWrite Office File\nEdit Office Selection\n文档\n2 个\nDocument Search\nDocument Read\n交互\n1 个\nSubmit Plan\n接入与扩展\n\n模型渠道、MCP 服务器和随包扩展；这些是“能连到哪里、被什么守着”的清单。\n\n连接清单\n0 个提供商 · 0 个 MCP · 3 个扩展\n展开\n运行配置\n\n排查环境、路径或配置来源时再展开。这里的内容不会影响日常使用。\n\n运行时设置\n1 个配置项\n展开\n配置来源\n2/10 活跃 · 只列真的有读取方的位置\n收起\n\n「存在」指文件或目录在磁盘上；「读取方」是消费它的模块。\n\n#1\nMaxma 环境变量\n数据根、打包目录、引擎配置目录\nMAXMA_* / PI_CODING_AGENT_DIR\n读取方：app-paths.ts\nglobal\n存在\n#2\nMaxma 设置覆盖\n设置页显式改动的持久化（建会话时下发引擎）\nD:\\Temp\\maxma-uicap-GvMMOe\\api\\data\\settings_overrides.json\n读取方：settings-global.ts\napp\n未发现\n#3\nMaxma 面板配置\nTTS / 子 Agent 面板开关\nD:\\Temp\\maxma-uicap-GvMMOe\\api\\data\\panel_configs.json\n读取方：routes/settings-panels.ts\napp\n未发现\n#4\nMaxma 模型渠道\n用户配置的模型提供商与凭据\nD:\\Temp\\maxma-uicap-GvMMOe\\api\\data\\providers.yaml\n读取方：routes/providers.ts\napp\n未发现\n#5\nMaxma MCP 清单\nMCP 服务器定义（建会话时装配进引擎）\nD:\\Temp\\maxma-uicap-GvMMOe\\api\\data\\mcp_servers.yaml\n读取方：routes/mcp.ts\napp\n未发现\n#6\nMaxma 人设与规则\nSOUL / USER / AGENTS / MAXMA 提示词组件\nD:\\Temp\\maxma-uicap-GvMMOe\\config\\personas\n读取方：kernel/persona-prompt.ts\napp\n未发现\n#7\n引擎配置目录\npi 的 settings/auth/models/mcp/sessions（PI_CODING_AGENT_DIR）\nD:\\Temp\\maxma-uicap-GvMMOe\\pi\n读取方：pi getAgentDir()\nengine\n未发现\n#8\n项目 .pi 目录\npi 的项目级设置与资源（需项目信任）\nD:\\Temp\\maxma-uicap-GvMMOe\\.pi\n读取方：pi DefaultResourceLoader\nproject\n未发现\n#9\n项目上下文文件\nAGENTS.md / CLAUDE.md：pi 按目录层级自动注入（免信任）\nD:\\Temp\\maxma-uicap-GvMMOe\\AGENTS.md\n读取方：pi resource-loader contextFiles\nproject\n未发现\n#10\n技能目录\n用户级与项目级技能（.agents/skills + 随包 .maxma/skills）\nC:\\Users\\Libai\\.agents\\skills\n读取方：kernel/skills.ts\nuser\n存在",
+  "sourcesExpanded": true,
+  "ghostsVisible": [],
+  "realsMissing": [],
+  "readerLabels": 10,
+  "cwdShown": "",
+  "bashChip": "Bash· 降级→powershell",
+  "shotPath": "D:\\Maxma\\MaxmaHere\\dev_docs\\validation\\2026-12-13\\v2.8.12\\capabilities-no-bash.png"
+}
+✅ 能力页：配置来源只列真实读取方，逐条带读取点，无 console 错误
+
+✅ 能力页验证通过

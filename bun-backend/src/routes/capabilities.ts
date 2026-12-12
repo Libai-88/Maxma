@@ -60,6 +60,54 @@ function categorizeTools(tools: Array<Record<string, unknown>>): Record<string, 
   return categories;
 }
 
+export type ToolAvailabilityStatus = "available" | "fallback" | "unavailable";
+
+export interface ToolAvailabilityEntry {
+  status: ToolAvailabilityStatus;
+  /** status=fallback 时替代它的工具名。 */
+  fallback?: string;
+  reason?: string;
+}
+
+/**
+ * 工具可用性（2026-12，CAP-TOOLS-AVAIL-001）。
+ *
+ * `tools` 是**全局注册表**，不是某个会话的白名单：无 bash 的机器上它仍会列出
+ * `bash`，但会话实际把 bash 换成了 powershell（`substituteShellTool` /
+ * `planFallbackTools`）。能力页此前把两件事混成一件，用户看到 bash 打勾会以为
+ * 命令行能用。这里不改 `tools`（避免破坏既有客户端），只加一张纯附加的可用性表：
+ *   available   = 当前环境直接可用
+ *   fallback    = 原名不可用，但会话会换成 fallback 指定的工具
+ *   unavailable = 原名不可用，也没有替代品
+ */
+export function toolAvailability(
+  tools: Array<Record<string, unknown>>,
+  shell: { fallbackActive: boolean },
+  powershellAvailable: boolean,
+): Record<string, ToolAvailabilityEntry> {
+  const out: Record<string, ToolAvailabilityEntry> = {};
+  for (const tool of tools) {
+    const name = String(tool.name ?? "");
+    if (!name) continue;
+    if (name === "bash" && shell.fallbackActive) {
+      out[name] = powershellAvailable
+        ? { status: "fallback", fallback: "powershell", reason: "本机没有 bash，会话工具会替换为 powershell" }
+        : { status: "unavailable", reason: "本机没有 bash，也没有可用的 powershell" };
+      continue;
+    }
+    out[name] = { status: "available" };
+  }
+  return out;
+}
+
+function hasPowerShell(): boolean {
+  try {
+    return Boolean(Bun.which("powershell") || Bun.which("pwsh"));
+  } catch {
+    return false;
+  }
+}
+
 /**
  * 「引擎版本」——以前这里读 `bun-sidecar/package.json` 的 `maxma-sidecar`
  * 产品版本（0.1.0）并当作引擎版本展示，跟 pi 实际是哪个版本毫无关系。
@@ -398,6 +446,7 @@ export function createCapabilitiesRoutes(deps: CapabilitiesDeps): Hono {
       const toolList = currentToolList();
       result.tools = toolList;
       result.tool_categories = categorizeTools(toolList);
+      result.tool_availability = toolAvailability(toolList, shellStatus(), hasPowerShell());
     } catch {
       /* noop */
     }

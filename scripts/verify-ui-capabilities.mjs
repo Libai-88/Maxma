@@ -56,6 +56,8 @@ if (!process.env.BASE) {
       MAXMA_BUN_PORT: String(BACKEND_PORT),
       MAXMA_API_PORT: String(BACKEND_PORT),
       MAXMA_BUN_HOST: "127.0.0.1",
+      // 复现「无 bash → powershell 降级」时传 SHELL_FORCE=none。
+      ...(process.env.SHELL_FORCE ? { MAXMA_SHELL_FORCE: process.env.SHELL_FORCE } : {}),
     },
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -81,10 +83,27 @@ try {
   });
   if (!ob.ok) fail(`标记引导完成失败 HTTP ${ob.status}`);
 
+  // 工具可用性契约：无 bash 时不能继续把 bash 画成可用。
+  let expectedBashStatus = process.env.EXPECT_BASH_STATUS ?? "";
+  const capsRes = await fetch(base + "/api/capabilities", { headers: H });
+  const caps = await capsRes.json();
+  if (process.env.SHELL_FORCE === "none") {
+    if (caps.shell?.fallbackActive !== true) fail("SHELL_FORCE=none 但后端未报告 fallbackActive");
+    const status = caps.tool_availability?.bash?.status;
+    if (status !== "fallback" && status !== "unavailable") {
+      fail(`无 bash 时 bash 可用性应为 fallback/unavailable，实际 ${String(status)}`);
+    }
+    if (status === "fallback" && caps.tool_availability.bash.fallback !== "powershell") {
+      fail("bash 降级目标不是 powershell");
+    }
+    expectedBashStatus = status;
+  }
+
   const driverPath = path.join(REPO, "scripts", "_ui-capabilities-driver.cjs");
   if (!fs.existsSync(driverPath)) throw new Error(`缺少界面驱动脚本：${driverPath}`);
 
-  const driverEnv = { ...process.env, DRIVE_BASE: base };
+  const driverEnv = { ...process.env, DRIVE_BASE: base, EXPECT_BASH_STATUS: expectedBashStatus };
+  if (process.env.SHOT_PATH) driverEnv.SHOT_PATH = process.env.SHOT_PATH;
   delete driverEnv.ELECTRON_RUN_AS_NODE;
   delete driverEnv.ELECTRON_NO_ATTACH_CONSOLE;
 

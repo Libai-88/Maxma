@@ -764,3 +764,14 @@ git -c core.sshCommand="ssh -i <key> -o IdentitiesOnly=yes -o StrictHostKeyCheck
 - `verify-ui-workbench.mjs` fixture 加到 600 个文件 + 2.5 MiB 大文件，驱动数 DOM 行数并验截断提示。
 - `verify-ui-chat-roundtrip.mjs` 假模型显式 `idleTimeout: 120`，新增 `STUB_DELAY_MS` 复现 35s 空窗。
 
+
+### v2.8.12 质量收口（进行中，2026-12-13）
+
+从 `main@df4ea692`（v2.8.11）切出 `release/v2.8.12`。本轮不新增产品大功能，只把「断线恢复 / 四档权限 / 主题首帧 / 工具可用性」四条真实用户路径变成可重复验收，再按结果发布。
+
+- **W1 断线重连自动化**：新增 `scripts/verify-ws-outage.mjs` + `scripts/_ui-ws-outage-driver.cjs`，复用 `_ws-outage-harness.mjs`（8280 假模型 / 8272 WS 代理 / 8271 后端）。单窗口验「流式中踢断 → 中断提示 → 在途轮次落未完成 → 自动重连 → 第二轮完整回复」；双窗口验 `closeOldest=1` 只踢最老连接，另一窗口不受影响。连续 3 次通过。首跑把 Electron console warning 当 error，已把收集阈值收敛到 level≥3（只收 error）。
+- **W2 四档权限 UI 矩阵**：新增 `scripts/verify-ui-permission-modes.mjs` + `scripts/_ui-permission-driver.cjs`，在真实界面逐档验证 `read_only / ask / operate / auto` 的选择器、`aria-checked`、后端 `GET /api/sessions/:id/permission-mode`、第二窗口广播、刷新保持，并用 `remember_memory`（写）与 `bash`（执行）探针验证行为。首跑用整页文本判断 `denied`，被上一档残留文案污染；改为只截取本条 `[probe:<id>]` 标记后的文本。连续 3 次通过。
+- **W3 主题首帧验证**：新增 `scripts/verify-theme-first-paint.mjs` + `scripts/_ui-theme-driver.cjs`。实际主题是 10 个家族 × light/dark = **20 个 ID**，不是 10 个 ID；脚本按 20 个跑，输出 20 张 PNG + contact sheet。首跑 `Page.addScriptToEvaluateOnNewDocument` 在 `documentElement` 尚未创建时 `observe(null)`，改为轮询等根节点；三跑起 20 个主题全部通过，首帧 `data-theme` / `data-boot-tone` / `dark` 与 DOMContentLoaded、最终态一致。启动期 `Failed to fetch` 按既有 `verify-ui-visual` 口径过滤。
+- **W4 工具可用性（CAP-TOOLS-AVAIL-001）**：`/api/capabilities` 保持 `tools` 全局注册表不变，新增纯附加字段 `tool_availability: Record<name, { status: available|fallback|unavailable, fallback?, reason? }>`。无 bash 时 `bash` 标 `fallback → powershell`；连 powershell 也没有才标 `unavailable`。能力页顶部给出降级/不可用说明，bash chip 带「降级→powershell / 不可用」角标。后端单测覆盖三态 + 路由契约断言键集合与 `tools` 一致；`MAXMA_SHELL_FORCE=none` 下真实 Electron 界面验到「本机没有 bash」与 chip 角标，连续 3 次通过，截图见 `dev_docs/validation/2026-12-13/v2.8.12/capabilities-no-bash.png`。
+- **验证工具修正**：`verify-ui-capabilities.mjs` 原来没展开「配置来源」折叠区，断言读到的是摘要而非表格；驱动已先点开再断言。能力页正常模式与无 bash 模式均通过。
+- **当前测试**：W4 后端定向 `routes-2.5` 24 pass，后端 `tsc` 干净，前端 `tsc` 干净，web 全量 309 pass；W1/W2/W3 各连续 3 次 exit 0。全量回归、版本号、双包构建与 GitHub Release 留待 W5。

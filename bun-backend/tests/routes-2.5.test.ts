@@ -12,6 +12,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { authHeaderFor } from "./_helpers/auth";
 import { appVersion } from "../src/app-version";
+import { toolAvailability } from "../src/routes/capabilities";
 import { flushLogSink } from "../../bun-shared/log-sink";
 import { resetDbInitForTest } from "../src/db/core";
 
@@ -404,6 +405,37 @@ describe("health 四部件（阶段 2.5b）", () => {
 // ── 2.5c：capabilities ──
 
 describe("capabilities 聚合（阶段 2.5c）", () => {
+  test("tool_availability：不改 tools，只标 bash 的可用/降级/不可用", () => {
+    const tools = [{ name: "bash" }, { name: "read" }];
+    const fallback = toolAvailability(tools, { fallbackActive: true }, true);
+    expect(fallback.bash?.status).toBe("fallback");
+    expect(fallback.bash?.fallback).toBe("powershell");
+    expect(fallback.read?.status).toBe("available");
+
+    const unavailable = toolAvailability(tools, { fallbackActive: true }, false);
+    expect(unavailable.bash?.status).toBe("unavailable");
+
+    const native = toolAvailability(tools, { fallbackActive: false }, false);
+    expect(native.bash?.status).toBe("available");
+  });
+
+  test("GET /api/capabilities → 强制无 bash 时 bash 不再标 available", async () => {
+    const prevForce = process.env.MAXMA_SHELL_FORCE;
+    process.env.MAXMA_SHELL_FORCE = "none";
+    try {
+      const app = await makeApp();
+      const res = await app.request("/api/capabilities", { headers: authHeader() });
+      const body = (await res.json()) as Record<string, any>;
+      expect(body.shell.fallbackActive).toBe(true);
+      const entry = body.tool_availability.bash as { status: string; fallback?: string };
+      expect(["fallback", "unavailable"]).toContain(entry.status);
+      if (entry.status === "fallback") expect(entry.fallback).toBe("powershell");
+    } finally {
+      if (prevForce === undefined) delete process.env.MAXMA_SHELL_FORCE;
+      else process.env.MAXMA_SHELL_FORCE = prevForce;
+    }
+  });
+
   test("GET /api/capabilities → 聚合 + manifest", async () => {
     const app = await makeApp();
     const res = await app.request("/api/capabilities", { headers: authHeader() });
@@ -413,6 +445,19 @@ describe("capabilities 聚合（阶段 2.5c）", () => {
     expect(typeof body.settings).toBe("object");
     expect((body.tools as unknown[]).length).toBe(26);
     expect(body.tool_categories).toBeDefined();
+    const toolNames = (body.tools as Array<{ name: string }>).map((tool) => tool.name).sort();
+    const availability = body.tool_availability as Record<string, { status: string; fallback?: string }>;
+    expect(Object.keys(availability).sort()).toEqual(toolNames);
+    const shell = body.shell as { fallbackActive?: boolean };
+    if (shell.fallbackActive) {
+      // 有降级时 bash 必须显式标 fallback/unavailable，不能继续谎报 available。
+      const bashStatus = availability.bash?.status ?? "";
+      expect(["fallback", "unavailable"]).toContain(bashStatus);
+      if (bashStatus === "fallback") expect(availability.bash?.fallback).toBe("powershell");
+    } else {
+      expect(availability.bash?.status).toBe("available");
+    }
+    expect(availability.read?.status).toBe("available");
     expect(Array.isArray(body.mcp_servers)).toBe(true);
     expect(Array.isArray(body.providers)).toBe(true);
     expect((body.env as Record<string, unknown>).platform).toBe(process.platform);

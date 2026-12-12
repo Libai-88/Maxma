@@ -13,6 +13,8 @@ delete process.env.ELECTRON_RUN_AS_NODE;
 delete process.env.ELECTRON_NO_ATTACH_CONSOLE;
 
 const { app, BrowserWindow } = require("electron");
+const fs = require("node:fs");
+const path = require("node:path");
 
 const BASE = process.env.DRIVE_BASE;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -53,6 +55,22 @@ app.whenReady().then(async () => {
     if (!text.includes("配置来源")) throw new Error("能力页没渲染出「配置来源」区块");
     result.stage = "sources-rendered";
 
+    // 配置来源默认折叠，断言前先展开；否则读到的是摘要而不是表格。
+    const expanded = await win.webContents.executeJavaScript(`
+      (() => {
+        const btn = Array.from(document.querySelectorAll('button.page-disclosure-trigger'))
+          .find((el) => (el.textContent || '').includes('配置来源'));
+        if (!btn) return false;
+        if (btn.getAttribute('aria-expanded') !== 'true') btn.click();
+        return true;
+      })()
+    `).catch(() => false);
+    result.sourcesExpanded = expanded;
+    if (!expanded) throw new Error("找不到「配置来源」展开按钮");
+    await sleep(250);
+    text = await win.webContents.executeJavaScript("document.body.innerText").catch(() => "");
+    result.pageText = text.slice(0, 2500);
+
     // ── 断言 1：零读取方的旧条目一个都不许出现 ──
     // 这些是 OMP 时代的直译行（`.omprc` / `.cursor` / `.github` / `.mcp.json` 等），
     // 在 Maxma + pi 的真实链路上没有任何读取方。它们曾以"存在"打勾的形式展示，
@@ -89,8 +107,46 @@ app.whenReady().then(async () => {
       throw new Error("会话工作目录显示成了 bun-backend（应指向项目根）：" + cwdLine);
     }
 
+    // ── 断言 6：无 bash 时 UI 必须把降级/不可用说出来 ──
+    // 只看后端 JSON 不够：字段可能没接进页面，用户仍会以为 bash 能用。
+    const expectedBash = process.env.EXPECT_BASH_STATUS || "";
+    if (expectedBash === "fallback" || expectedBash === "unavailable") {
+      const chipText = await win.webContents.executeJavaScript(`
+        (() => {
+          const chip = Array.from(document.querySelectorAll('.cap-tool-chip'))
+            .find((el) => (el.textContent || '').toLowerCase().includes('bash'));
+          return chip ? chip.textContent.trim() : '';
+        })()
+      `).catch(() => "");
+      result.bashChip = chipText;
+      if (!chipText) throw new Error("能力页没有渲染 bash 工具 chip");
+      if (expectedBash === "fallback") {
+        if (!text.includes("本机没有 bash") || !text.includes("降级")) {
+          throw new Error("无 bash 降级时页面没有说明「本机没有 bash / 降级」");
+        }
+        if (!chipText.includes("降级") || !chipText.includes("powershell")) {
+          throw new Error("bash chip 没有「降级→powershell」角标：" + chipText);
+        }
+      } else {
+        if (!text.includes("不可用") || !chipText.includes("不可用")) {
+          throw new Error("bash 不可用时页面没有「不可用」提示：" + chipText);
+        }
+      }
+    }
+
     result.ok = true;
     result.stage = "verified";
+
+    if (process.env.SHOT_PATH) {
+      try {
+        const image = await win.webContents.capturePage();
+        fs.mkdirSync(path.dirname(process.env.SHOT_PATH), { recursive: true });
+        fs.writeFileSync(process.env.SHOT_PATH, image.toPNG());
+        result.shotPath = process.env.SHOT_PATH;
+      } catch (err) {
+        result.shotError = String(err && err.message ? err.message : err);
+      }
+    }
   } catch (err) {
     result.error = String(err && err.message ? err.message : err);
   }
