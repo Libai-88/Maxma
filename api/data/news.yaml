@@ -1,4 +1,12 @@
 news:
+  - id: "v2812-quality-closeout"
+    title: "v2.8.12 质量收口"
+    description: "把四条真实用户路径做成可重复验收：流式中断线后的提示、在途轮次落未完成与自动重连；四档权限在真实界面逐档验选择器、后端状态、跨窗口广播与写入/执行行为；10 套主题 × 浅/深共 20 个 ID 的首帧与最终态一致；能力页新增工具可用性，无 bash 时明确标出「降级→powershell」或「不可用」，不再把全局工具清单当成本机可用。"
+    type: "fix"
+    date: "2026-12-13"
+    tags: ["稳定性", "验收", "工具"]
+    version: "v2.8.12"
+    pr_number: null
   - id: "ci-green-p8-release"
     title: "CI 全绿与真实用户路径回归"
     description: "修通持续集成：同步前端 lockfile、修正 Windows 路径在 Linux CI 的探测、隔离后端测试的网络与临时数据目录、补齐便携包 xz 解压依赖的 liblzma DLL。按 8 条真实用户路径回归：首启、无 bash 降级、断线恢复、35 秒长任务、600 文件大目录与 2.5 MiB 大文件、设置防抖与十套主题、四档权限；未发现阻断发布的缺陷。"

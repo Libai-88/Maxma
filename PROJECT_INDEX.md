@@ -2,7 +2,7 @@
 
 > **本文件是项目唯一索引**。代码导航，不是历史记录；与代码/测试冲突时以代码为准并回来改本文。
 > **维护约定**：改动触及目录结构、入口、契约、命令、版本或文档清单时，须在同一次改动里同步更新本文。
-> 更新时间：2026-12-13（`version.py` = v2.8.11）。P0–P7 八轮优化已落地：主题引导/设置交互/审批假阴性/切页杀任务/审计原子写（P0）、流式渲染按帧合并与后端连接缓存（P1）、主题一致性与请求竞态（P2）、日志异步写/markdown 懒加载/文件树窗口化（P3）、首屏懒加载与轮次 memo（P4）、后端扫描缓存与工作台 memo（P5）、渲染收敛与审计异步落盘（P6）、七项缺陷修复与发布工程化（P7：扩展超时/冷会话复活单飞/收藏坏 YAML/kernel 事件诊断/长任务超时/workspace TOCTOU/CI+sha256/审计 JSONL）。2026-12-13 修通 CI 并按 8 条真实用户路径跑 P8，未发现产品 BLOCKER，发布 v2.8.11。此前生成式 UI / 十套撞色主题 / 提示词分层 / 画布多选对齐等成果见 `docs/` 与 `dev_docs/`；发布形态与构建位置见 §打包与 `dev_docs/build-and-artifacts.md`。
+> 更新时间：2026-12-13（`version.py` = v2.8.12）。P0–P7 八轮优化已落地：主题引导/设置交互/审批假阴性/切页杀任务/审计原子写（P0）、流式渲染按帧合并与后端连接缓存（P1）、主题一致性与请求竞态（P2）、日志异步写/markdown 懒加载/文件树窗口化（P3）、首屏懒加载与轮次 memo（P4）、后端扫描缓存与工作台 memo（P5）、渲染收敛与审计异步落盘（P6）、七项缺陷修复与发布工程化（P7：扩展超时/冷会话复活单飞/收藏坏 YAML/kernel 事件诊断/长任务超时/workspace TOCTOU/CI+sha256/审计 JSONL）。2026-12-13 修通 CI 并按 8 条真实用户路径跑 P8，未发现产品 BLOCKER，发布 v2.8.11。随后在 `release/v2.8.12` 完成质量收口：W1 断线重连、W2 四档权限、W3 主题首帧、W4 工具可用性，详见文末 §v2.8.12。此前生成式 UI / 十套撞色主题 / 提示词分层 / 画布多选对齐等成果见 `docs/` 与 `dev_docs/`；发布形态与构建位置见 §打包与 `dev_docs/build-and-artifacts.md`。
 
 ## Jet Hub store 结构(stores/jetHub)
 
@@ -660,7 +660,7 @@ git -c core.sshCommand="ssh -i <key> -o IdentitiesOnly=yes -o StrictHostKeyCheck
 
 `version.py` 为单一数据源；发布前核对 `version.py`、`web/package.json`、`desktop/package.json`、`portable.flag` 与 Git tag。
 
-**当前版本 `v2.8.11`**（`version.py` / `web/package.json` / `desktop/package.json` 一致；CI 全绿与 P8 真实用户路径回归后的发布构建）。发布流程：
+**当前版本 `v2.8.12`**（`version.py` / `web/package.json` / `web/package-lock.json` / `desktop/package.json` 一致；W1–W4 验收与全量回归后的发布构建）。发布流程：
 
 1. `cmd.exe /c "build-portable.bat"` → `dist\web-portable\`（181 MB，体积构成见上节）
 2. 打包 `dist\MaxmaHere-v<版本>-Portable.zip`（v2.8.0 实测 114 MB；资产名固定这个格式，用户下载后解压即用）
@@ -765,7 +765,7 @@ git -c core.sshCommand="ssh -i <key> -o IdentitiesOnly=yes -o StrictHostKeyCheck
 - `verify-ui-chat-roundtrip.mjs` 假模型显式 `idleTimeout: 120`，新增 `STUB_DELAY_MS` 复现 35s 空窗。
 
 
-### v2.8.12 质量收口（进行中，2026-12-13）
+### v2.8.12 质量收口（2026-12-13）
 
 从 `main@df4ea692`（v2.8.11）切出 `release/v2.8.12`。本轮不新增产品大功能，只把「断线恢复 / 四档权限 / 主题首帧 / 工具可用性」四条真实用户路径变成可重复验收，再按结果发布。
 
@@ -773,5 +773,5 @@ git -c core.sshCommand="ssh -i <key> -o IdentitiesOnly=yes -o StrictHostKeyCheck
 - **W2 四档权限 UI 矩阵**：新增 `scripts/verify-ui-permission-modes.mjs` + `scripts/_ui-permission-driver.cjs`，在真实界面逐档验证 `read_only / ask / operate / auto` 的选择器、`aria-checked`、后端 `GET /api/sessions/:id/permission-mode`、第二窗口广播、刷新保持，并用 `remember_memory`（写）与 `bash`（执行）探针验证行为。首跑用整页文本判断 `denied`，被上一档残留文案污染；改为只截取本条 `[probe:<id>]` 标记后的文本。连续 3 次通过。
 - **W3 主题首帧验证**：新增 `scripts/verify-theme-first-paint.mjs` + `scripts/_ui-theme-driver.cjs`。实际主题是 10 个家族 × light/dark = **20 个 ID**，不是 10 个 ID；脚本按 20 个跑，输出 20 张 PNG + contact sheet。首跑 `Page.addScriptToEvaluateOnNewDocument` 在 `documentElement` 尚未创建时 `observe(null)`，改为轮询等根节点；三跑起 20 个主题全部通过，首帧 `data-theme` / `data-boot-tone` / `dark` 与 DOMContentLoaded、最终态一致。启动期 `Failed to fetch` 按既有 `verify-ui-visual` 口径过滤。
 - **W4 工具可用性（CAP-TOOLS-AVAIL-001）**：`/api/capabilities` 保持 `tools` 全局注册表不变，新增纯附加字段 `tool_availability: Record<name, { status: available|fallback|unavailable, fallback?, reason? }>`。无 bash 时 `bash` 标 `fallback → powershell`；连 powershell 也没有才标 `unavailable`。能力页顶部给出降级/不可用说明，bash chip 带「降级→powershell / 不可用」角标。后端单测覆盖三态 + 路由契约断言键集合与 `tools` 一致；`MAXMA_SHELL_FORCE=none` 下真实 Electron 界面验到「本机没有 bash」与 chip 角标，连续 3 次通过，截图见 `dev_docs/validation/2026-12-13/v2.8.12/capabilities-no-bash.png`。
-- **验证工具修正**：`verify-ui-capabilities.mjs` 原来没展开「配置来源」折叠区，断言读到的是摘要而非表格；驱动已先点开再断言。能力页正常模式与无 bash 模式均通过。
-- **当前测试**：W4 后端定向 `routes-2.5` 24 pass，后端 `tsc` 干净，前端 `tsc` 干净，web 全量 309 pass；W1/W2/W3 各连续 3 次 exit 0。全量回归、版本号、双包构建与 GitHub Release 留待 W5。
+- **W5 回归与构建**：后端 638 pass / 0 fail、sidecar 417 pass / 0 fail、web 309 pass / 0 fail，三端 `tsc` 0 错；W1/W2/W3 最终各复跑通过。Web 便携包 `MaxmaHere-v2.8.12-Portable.zip`（119,636,449 B，SHA-256 `ac546313…d467`）与桌面包 `MaxmaHere-2.8.12-portable-x64.zip`（289,413,729 B，SHA-256 `1ca21898…1d61a`）构建完成；两包冒烟、便携包用户路径、无 bash 降级（`tool_availability.bash=fallback→powershell`）、Electron 壳拉起后端与渲染层连 WS 均 PASS。完整证据见 `dev_docs/validation/2026-12-13/v2.8.12/REPORT.md`。
+- **验证工具修正**：`verify-portable-user-path.mjs` / `verify-portable-no-bash.mjs` 对相对便携包路径先 `path.resolve`，避免拿相对路径 spawn `tools/xz.exe` 报 ENOENT；`verify-ui-capabilities.mjs` 先展开「配置来源」再断言；W1 console 阈值、W2 probe 文本边界、W3 根节点等待均已按首跑失败修正。

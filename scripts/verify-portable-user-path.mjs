@@ -9,7 +9,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { ensureBunRuntime, cleanupPortableData } from "./_portable-runtime.mjs";
 
-const portableDir = process.argv[2] ?? path.resolve(import.meta.dir, "../dist/web-portable");
+const portableDir = path.resolve(process.argv[2] ?? path.resolve(import.meta.dir, "../dist/web-portable"));
 const serverJs = path.join(portableDir, "server.js");
 
 const bunExe = ensureBunRuntime(portableDir);

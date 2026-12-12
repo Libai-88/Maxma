@@ -12,7 +12,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { ensureBunRuntime, cleanupPortableData } from "./_portable-runtime.mjs";
 
-const portableDir = process.argv[2] ?? path.resolve(import.meta.dir, "../dist/web-portable");
+const portableDir = path.resolve(process.argv[2] ?? path.resolve(import.meta.dir, "../dist/web-portable"));
 const serverJs = path.join(portableDir, "server.js");
 const bunExe = ensureBunRuntime(portableDir);
 if (!bunExe || !fs.existsSync(bunExe) || !fs.existsSync(serverJs)) {
@@ -80,6 +80,15 @@ try {
   if (shell.forced !== "none") failures.push(`shell.forced 期望 none，实得 ${shell.forced}`);
   if (shell.bash?.ok !== false) failures.push(`shell.bash.ok 期望 false，实得 ${shell.bash?.ok}`);
   if (shell.fallbackActive !== true) failures.push(`shell.fallbackActive 期望 true，实得 ${shell.fallbackActive}`);
+
+  // W4：能力清单必须把 bash 从「可用」改成「降级/不可用」，不能只改 shell 块。
+  const bashAvailability = cap.tool_availability?.bash;
+  if (bashAvailability?.status !== "fallback" && bashAvailability?.status !== "unavailable") {
+    failures.push(`tool_availability.bash.status 期望 fallback/unavailable，实得 ${bashAvailability?.status}`);
+  }
+  if (bashAvailability?.status === "fallback" && bashAvailability.fallback !== "powershell") {
+    failures.push(`tool_availability.bash.fallback 期望 powershell，实得 ${bashAvailability?.fallback}`);
+  }
 
   // 注意：capabilities.tools 是全局工具注册表，不是"本会话模型看到的工具白名单"。
   // bash→powershell 的替换发生在 create_session（bridge-pi planFallbackTools），

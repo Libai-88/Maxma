@@ -1,0 +1,736 @@
+后端就绪：http://127.0.0.1:8293
+主题首帧结果：
+{
+  "ok": true,
+  "stage": "done",
+  "themes": [
+    {
+      "theme": "flexoki-light",
+      "mode": "light",
+      "boot": {
+        "theme": "flexoki-light",
+        "bootTone": "light",
+        "dark": false,
+        "htmlBg": "rgba(0, 0, 0, 0)",
+        "htmlColor": "rgb(0, 0, 0)",
+        "bootBgVar": "",
+        "readyState": "loading",
+        "at": 216.59999999403954
+      },
+      "domReady": {
+        "theme": "flexoki-light",
+        "bootTone": "light",
+        "dark": false,
+        "htmlBg": "rgb(255, 252, 240)",
+        "htmlColor": "rgb(0, 0, 0)",
+        "bodyBg": "rgb(255, 252, 240)",
+        "bodyColor": "rgb(16, 15, 15)",
+        "loading": true,
+        "readyState": "interactive",
+        "at": 274.29999999701977
+      },
+      "final": {
+        "theme": "flexoki-light",
+        "bootTone": "light",
+        "dark": false,
+        "htmlBg": "rgb(255, 252, 240)",
+        "bodyBg": "rgb(255, 252, 240)",
+        "bodyColor": "rgb(16, 15, 15)",
+        "loading": false
+      },
+      "shot": "D:\\Maxma\\MaxmaHere\\dev_docs\\validation\\2026-12-13\\v2.8.12\\themes\\01-flexoki-light.png"
+    },
+    {
+      "theme": "flexoki-dark",
+      "mode": "dark",
+      "boot": {
+        "theme": "flexoki-dark",
+        "bootTone": "dark",
+        "dark": true,
+        "htmlBg": "rgba(0, 0, 0, 0)",
+        "htmlColor": "rgb(0, 0, 0)",
+        "bootBgVar": "",
+        "readyState": "loading",
+        "at": 20.80000001192093
+      },
+      "domReady": {
+        "theme": "flexoki-dark",
+        "bootTone": "dark",
+        "dark": true,
+        "htmlBg": "rgb(16, 15, 15)",
+        "htmlColor": "rgb(255, 255, 255)",
+        "bodyBg": "rgb(16, 15, 15)",
+        "bodyColor": "rgb(206, 205, 195)",
+        "loading": true,
+        "readyState": "interactive",
+        "at": 67.70000000298023
+      },
+      "final": {
+        "theme": "flexoki-dark",
+        "bootTone": "dark",
+        "dark": true,
+        "htmlBg": "rgb(16, 15, 15)",
+        "bodyBg": "rgb(16, 15, 15)",
+        "bodyColor": "rgb(206, 205, 195)",
+        "loading": false
+      },
+      "shot": "D:\\Maxma\\MaxmaHere\\dev_docs\\validation\\2026-12-13\\v2.8.12\\themes\\02-flexoki-dark.png"
+    },
+    {
+      "theme": "everforest-light",
+      "mode": "light",
+      "boot": {
+        "theme": "everforest-light",
+        "bootTone": "light",
+        "dark": false,
+        "htmlBg": "rgba(0, 0, 0, 0)",
+        "htmlColor": "rgb(0, 0, 0)",
+        "bootBgVar": "",
+        "readyState": "loading",
+        "at": 12.599999994039536
+      },
+      "domReady": {
+        "theme": "everforest-light",
+        "bootTone": "light",
+        "dark": false,
+        "htmlBg": "rgb(253, 246, 227)",
+        "htmlColor": "rgb(0, 0, 0)",
+        "bodyBg": "rgb(253, 246, 227)",
+        "bodyColor": "rgb(71, 83, 91)",
+        "loading": true,
+        "readyState": "interactive",
+        "at": 44.099999994039536
+      },
+      "final": {
+        "theme": "everforest-light",
+        "bootTone": "light",
+        "dark": false,
+        "htmlBg": "rgb(253, 246, 227)",
+        "bodyBg": "rgb(253, 246, 227)",
+        "bodyColor": "rgb(71, 83, 91)",
+        "loading": false
+      },
+      "shot": "D:\\Maxma\\MaxmaHere\\dev_docs\\validation\\2026-12-13\\v2.8.12\\themes\\03-everforest-light.png"
+    },
+    {
+      "theme": "everforest-dark",
+      "mode": "dark",
+      "boot": {
+        "theme": "everforest-dark",
+        "bootTone": "dark",
+        "dark": true,
+        "htmlBg": "rgba(0, 0, 0, 0)",
+        "htmlColor": "rgb(0, 0, 0)",
+        "bootBgVar": "",
+        "readyState": "loading",
+        "at": 15.099999994039536
+      },
+      "domReady": {
+        "theme": "everforest-dark",
+        "bootTone": "dark",
+        "dark": true,
+        "htmlBg": "rgb(45, 53, 59)",
+        "htmlColor": "rgb(255, 255, 255)",
+        "bodyBg": "rgb(45, 53, 59)",
+        "bodyColor": "rgb(211, 198, 170)",
+        "loading": true,
+        "readyState": "interactive",
+        "at": 48.5
+      },
+      "final": {
+        "theme": "everforest-dark",
+        "bootTone": "dark",
+        "dark": true,
+        "htmlBg": "rgb(45, 53, 59)",
+        "bodyBg": "rgb(45, 53, 59)",
+        "bodyColor": "rgb(211, 198, 170)",
+        "loading": false
+      },
+      "shot": "D:\\Maxma\\MaxmaHere\\dev_docs\\validation\\2026-12-13\\v2.8.12\\themes\\04-everforest-dark.png"
+    },
+    {
+      "theme": "primrose-light",
+      "mode": "light",
+      "boot": {
+        "theme": "primrose-light",
+        "bootTone": "light",
+        "dark": false,
+        "htmlBg": "rgba(0, 0, 0, 0)",
+        "htmlColor": "rgb(0, 0, 0)",
+        "bootBgVar": "",
+        "readyState": "loading",
+        "at": 16.299999997019768
+      },
+      "domReady": {
+        "theme": "primrose-light",
+        "bootTone": "light",
+        "dark": false,
+        "htmlBg": "rgb(255, 247, 243)",
+        "htmlColor": "rgb(0, 0, 0)",
+        "bodyBg": "rgb(255, 247, 243)",
+        "bodyColor": "rgb(70, 48, 44)",
+        "loading": true,
+        "readyState": "interactive",
+        "at": 48.599999994039536
+      },
+      "final": {
+        "theme": "primrose-light",
+        "bootTone": "light",
+        "dark": false,
+        "htmlBg": "rgb(255, 247, 243)",
+        "bodyBg": "rgb(255, 247, 243)",
+        "bodyColor": "rgb(70, 48, 44)",
+        "loading": false
+      },
+      "shot": "D:\\Maxma\\MaxmaHere\\dev_docs\\validation\\2026-12-13\\v2.8.12\\themes\\05-primrose-light.png"
+    },
+    {
+      "theme": "primrose-dark",
+      "mode": "dark",
+      "boot": {
+        "theme": "primrose-dark",
+        "bootTone": "dark",
+        "dark": true,
+        "htmlBg": "rgba(0, 0, 0, 0)",
+        "htmlColor": "rgb(0, 0, 0)",
+        "bootBgVar": "",
+        "readyState": "loading",
+        "at": 15
+      },
+      "domReady": {
+        "theme": "primrose-dark",
+        "bootTone": "dark",
+        "dark": true,
+        "htmlBg": "rgb(32, 26, 24)",
+        "htmlColor": "rgb(255, 255, 255)",
+        "bodyBg": "rgb(32, 26, 24)",
+        "bodyColor": "rgb(240, 230, 220)",
+        "loading": true,
+        "readyState": "interactive",
+        "at": 48.5
+      },
+      "final": {
+        "theme": "primrose-dark",
+        "bootTone": "dark",
+        "dark": true,
+        "htmlBg": "rgb(32, 26, 24)",
+        "bodyBg": "rgb(32, 26, 24)",
+        "bodyColor": "rgb(240, 230, 220)",
+        "loading": false
+      },
+      "shot": "D:\\Maxma\\MaxmaHere\\dev_docs\\validation\\2026-12-13\\v2.8.12\\themes\\06-primrose-dark.png"
+    },
+    {
+      "theme": "sakura-light",
+      "mode": "light",
+      "boot": {
+        "theme": "sakura-light",
+        "bootTone": "light",
+        "dark": false,
+        "htmlBg": "rgba(0, 0, 0, 0)",
+        "htmlColor": "rgb(0, 0, 0)",
+        "bootBgVar": "",
+        "readyState": "loading",
+        "at": 16
+      },
+      "domReady": {
+        "theme": "sakura-light",
+        "bootTone": "light",
+        "dark": false,
+        "htmlBg": "rgb(248, 243, 245)",
+        "htmlColor": "rgb(0, 0, 0)",
+        "bodyBg": "rgb(248, 243, 245)",
+        "bodyColor": "rgb(84, 73, 75)",
+        "loading": true,
+        "readyState": "interactive",
+        "at": 50.1000000089407
+      },
+      "final": {
+        "theme": "sakura-light",
+        "bootTone": "light",
+        "dark": false,
+        "htmlBg": "rgb(248, 243, 245)",
+        "bodyBg": "rgb(248, 243, 245)",
+        "bodyColor": "rgb(84, 73, 75)",
+        "loading": false
+      },
+      "shot": "D:\\Maxma\\MaxmaHere\\dev_docs\\validation\\2026-12-13\\v2.8.12\\themes\\07-sakura-light.png"
+    },
+    {
+      "theme": "sakura-dark",
+      "mode": "dark",
+      "boot": {
+        "theme": "sakura-dark",
+        "bootTone": "dark",
+        "dark": true,
+        "htmlBg": "rgba(0, 0, 0, 0)",
+        "htmlColor": "rgb(0, 0, 0)",
+        "bootBgVar": "",
+        "readyState": "loading",
+        "at": 24.799999997019768
+      },
+      "domReady": {
+        "theme": "sakura-dark",
+        "bootTone": "dark",
+        "dark": true,
+        "htmlBg": "rgb(27, 25, 26)",
+        "htmlColor": "rgb(255, 255, 255)",
+        "bodyBg": "rgb(27, 25, 26)",
+        "bodyColor": "rgb(245, 245, 245)",
+        "loading": true,
+        "readyState": "interactive",
+        "at": 60.79999999701977
+      },
+      "final": {
+        "theme": "sakura-dark",
+        "bootTone": "dark",
+        "dark": true,
+        "htmlBg": "rgb(27, 25, 26)",
+        "bodyBg": "rgb(27, 25, 26)",
+        "bodyColor": "rgb(245, 245, 245)",
+        "loading": false
+      },
+      "shot": "D:\\Maxma\\MaxmaHere\\dev_docs\\validation\\2026-12-13\\v2.8.12\\themes\\08-sakura-dark.png"
+    },
+    {
+      "theme": "kanagawa-light",
+      "mode": "light",
+      "boot": {
+        "theme": "kanagawa-light",
+        "bootTone": "light",
+        "dark": false,
+        "htmlBg": "rgba(0, 0, 0, 0)",
+        "htmlColor": "rgb(0, 0, 0)",
+        "bootBgVar": "",
+        "readyState": "loading",
+        "at": 15.200000002980232
+      },
+      "domReady": {
+        "theme": "kanagawa-light",
+        "bootTone": "light",
+        "dark": false,
+        "htmlBg": "rgb(245, 239, 217)",
+        "htmlColor": "rgb(0, 0, 0)",
+        "bodyBg": "rgb(245, 239, 217)",
+        "bodyColor": "rgb(63, 70, 80)",
+        "loading": true,
+        "readyState": "interactive",
+        "at": 48.5
+      },
+      "final": {
+        "theme": "kanagawa-light",
+        "bootTone": "light",
+        "dark": false,
+        "htmlBg": "rgb(245, 239, 217)",
+        "bodyBg": "rgb(245, 239, 217)",
+        "bodyColor": "rgb(63, 70, 80)",
+        "loading": false
+      },
+      "shot": "D:\\Maxma\\MaxmaHere\\dev_docs\\validation\\2026-12-13\\v2.8.12\\themes\\09-kanagawa-light.png"
+    },
+    {
+      "theme": "kanagawa-dark",
+      "mode": "dark",
+      "boot": {
+        "theme": "kanagawa-dark",
+        "bootTone": "dark",
+        "dark": true,
+        "htmlBg": "rgba(0, 0, 0, 0)",
+        "htmlColor": "rgb(0, 0, 0)",
+        "bootBgVar": "",
+        "readyState": "loading",
+        "at": 30.700000002980232
+      },
+      "domReady": {
+        "theme": "kanagawa-dark",
+        "bootTone": "dark",
+        "dark": true,
+        "htmlBg": "rgb(27, 32, 40)",
+        "htmlColor": "rgb(255, 255, 255)",
+        "bodyBg": "rgb(27, 32, 40)",
+        "bodyColor": "rgb(220, 215, 186)",
+        "loading": true,
+        "readyState": "interactive",
+        "at": 63.8999999910593
+      },
+      "final": {
+        "theme": "kanagawa-dark",
+        "bootTone": "dark",
+        "dark": true,
+        "htmlBg": "rgb(27, 32, 40)",
+        "bodyBg": "rgb(27, 32, 40)",
+        "bodyColor": "rgb(220, 215, 186)",
+        "loading": false
+      },
+      "shot": "D:\\Maxma\\MaxmaHere\\dev_docs\\validation\\2026-12-13\\v2.8.12\\themes\\10-kanagawa-dark.png"
+    },
+    {
+      "theme": "sweetcool-light",
+      "mode": "light",
+      "boot": {
+        "theme": "sweetcool-light",
+        "bootTone": "light",
+        "dark": false,
+        "htmlBg": "rgba(0, 0, 0, 0)",
+        "htmlColor": "rgb(0, 0, 0)",
+        "bootBgVar": "",
+        "readyState": "loading",
+        "at": 163.69999998807907
+      },
+      "domReady": {
+        "theme": "sweetcool-light",
+        "bootTone": "light",
+        "dark": false,
+        "htmlBg": "rgb(249, 230, 236)",
+        "htmlColor": "rgb(0, 0, 0)",
+        "bodyBg": "rgb(249, 230, 236)",
+        "bodyColor": "rgb(26, 26, 29)",
+        "loading": true,
+        "readyState": "interactive",
+        "at": 201.79999999701977
+      },
+      "final": {
+        "theme": "sweetcool-light",
+        "bootTone": "light",
+        "dark": false,
+        "htmlBg": "rgb(249, 230, 236)",
+        "bodyBg": "rgb(249, 230, 236)",
+        "bodyColor": "rgb(26, 26, 29)",
+        "loading": false
+      },
+      "shot": "D:\\Maxma\\MaxmaHere\\dev_docs\\validation\\2026-12-13\\v2.8.12\\themes\\11-sweetcool-light.png"
+    },
+    {
+      "theme": "sweetcool-dark",
+      "mode": "dark",
+      "boot": {
+        "theme": "sweetcool-dark",
+        "bootTone": "dark",
+        "dark": true,
+        "htmlBg": "rgba(0, 0, 0, 0)",
+        "htmlColor": "rgb(0, 0, 0)",
+        "bootBgVar": "",
+        "readyState": "loading",
+        "at": 18.299999997019768
+      },
+      "domReady": {
+        "theme": "sweetcool-dark",
+        "bootTone": "dark",
+        "dark": true,
+        "htmlBg": "rgb(26, 26, 29)",
+        "htmlColor": "rgb(255, 255, 255)",
+        "bodyBg": "rgb(26, 26, 29)",
+        "bodyColor": "rgb(242, 236, 238)",
+        "loading": true,
+        "readyState": "interactive",
+        "at": 54.70000000298023
+      },
+      "final": {
+        "theme": "sweetcool-dark",
+        "bootTone": "dark",
+        "dark": true,
+        "htmlBg": "rgb(26, 26, 29)",
+        "bodyBg": "rgb(26, 26, 29)",
+        "bodyColor": "rgb(242, 236, 238)",
+        "loading": false
+      },
+      "shot": "D:\\Maxma\\MaxmaHere\\dev_docs\\validation\\2026-12-13\\v2.8.12\\themes\\12-sweetcool-dark.png"
+    },
+    {
+      "theme": "deepsea-light",
+      "mode": "light",
+      "boot": {
+        "theme": "deepsea-light",
+        "bootTone": "light",
+        "dark": false,
+        "htmlBg": "rgba(0, 0, 0, 0)",
+        "htmlColor": "rgb(0, 0, 0)",
+        "bootBgVar": "",
+        "readyState": "loading",
+        "at": 16.400000005960464
+      },
+      "domReady": {
+        "theme": "deepsea-light",
+        "bootTone": "light",
+        "dark": false,
+        "htmlBg": "rgb(245, 239, 234)",
+        "htmlColor": "rgb(0, 0, 0)",
+        "bodyBg": "rgb(245, 239, 234)",
+        "bodyColor": "rgb(23, 36, 47)",
+        "loading": true,
+        "readyState": "interactive",
+        "at": 55.70000000298023
+      },
+      "final": {
+        "theme": "deepsea-light",
+        "bootTone": "light",
+        "dark": false,
+        "htmlBg": "rgb(245, 239, 234)",
+        "bodyBg": "rgb(245, 239, 234)",
+        "bodyColor": "rgb(23, 36, 47)",
+        "loading": false
+      },
+      "shot": "D:\\Maxma\\MaxmaHere\\dev_docs\\validation\\2026-12-13\\v2.8.12\\themes\\13-deepsea-light.png"
+    },
+    {
+      "theme": "deepsea-dark",
+      "mode": "dark",
+      "boot": {
+        "theme": "deepsea-dark",
+        "bootTone": "dark",
+        "dark": true,
+        "htmlBg": "rgba(0, 0, 0, 0)",
+        "htmlColor": "rgb(0, 0, 0)",
+        "bootBgVar": "",
+        "readyState": "loading",
+        "at": 14.5
+      },
+      "domReady": {
+        "theme": "deepsea-dark",
+        "bootTone": "dark",
+        "dark": true,
+        "htmlBg": "rgb(11, 19, 48)",
+        "htmlColor": "rgb(255, 255, 255)",
+        "bodyBg": "rgb(11, 19, 48)",
+        "bodyColor": "rgb(245, 239, 234)",
+        "loading": true,
+        "readyState": "interactive",
+        "at": 50.400000005960464
+      },
+      "final": {
+        "theme": "deepsea-dark",
+        "bootTone": "dark",
+        "dark": true,
+        "htmlBg": "rgb(11, 19, 48)",
+        "bodyBg": "rgb(11, 19, 48)",
+        "bodyColor": "rgb(245, 239, 234)",
+        "loading": false
+      },
+      "shot": "D:\\Maxma\\MaxmaHere\\dev_docs\\validation\\2026-12-13\\v2.8.12\\themes\\14-deepsea-dark.png"
+    },
+    {
+      "theme": "wisteria-light",
+      "mode": "light",
+      "boot": {
+        "theme": "wisteria-light",
+        "bootTone": "light",
+        "dark": false,
+        "htmlBg": "rgba(0, 0, 0, 0)",
+        "htmlColor": "rgb(0, 0, 0)",
+        "bootBgVar": "",
+        "readyState": "loading",
+        "at": 26.700000002980232
+      },
+      "domReady": {
+        "theme": "wisteria-light",
+        "bootTone": "light",
+        "dark": false,
+        "htmlBg": "rgb(242, 240, 244)",
+        "htmlColor": "rgb(0, 0, 0)",
+        "bodyBg": "rgb(242, 240, 244)",
+        "bodyColor": "rgb(46, 42, 51)",
+        "loading": true,
+        "readyState": "interactive",
+        "at": 61.79999999701977
+      },
+      "final": {
+        "theme": "wisteria-light",
+        "bootTone": "light",
+        "dark": false,
+        "htmlBg": "rgb(242, 240, 244)",
+        "bodyBg": "rgb(242, 240, 244)",
+        "bodyColor": "rgb(46, 42, 51)",
+        "loading": false
+      },
+      "shot": "D:\\Maxma\\MaxmaHere\\dev_docs\\validation\\2026-12-13\\v2.8.12\\themes\\15-wisteria-light.png"
+    },
+    {
+      "theme": "wisteria-dark",
+      "mode": "dark",
+      "boot": {
+        "theme": "wisteria-dark",
+        "bootTone": "dark",
+        "dark": true,
+        "htmlBg": "rgba(0, 0, 0, 0)",
+        "htmlColor": "rgb(0, 0, 0)",
+        "bootBgVar": "",
+        "readyState": "loading",
+        "at": 18.799999997019768
+      },
+      "domReady": {
+        "theme": "wisteria-dark",
+        "bootTone": "dark",
+        "dark": true,
+        "htmlBg": "rgb(27, 29, 24)",
+        "htmlColor": "rgb(255, 255, 255)",
+        "bodyBg": "rgb(27, 29, 24)",
+        "bodyColor": "rgb(228, 226, 216)",
+        "loading": true,
+        "readyState": "interactive",
+        "at": 55.70000000298023
+      },
+      "final": {
+        "theme": "wisteria-dark",
+        "bootTone": "dark",
+        "dark": true,
+        "htmlBg": "rgb(27, 29, 24)",
+        "bodyBg": "rgb(27, 29, 24)",
+        "bodyColor": "rgb(228, 226, 216)",
+        "loading": false
+      },
+      "shot": "D:\\Maxma\\MaxmaHere\\dev_docs\\validation\\2026-12-13\\v2.8.12\\themes\\16-wisteria-dark.png"
+    },
+    {
+      "theme": "azure-light",
+      "mode": "light",
+      "boot": {
+        "theme": "azure-light",
+        "bootTone": "light",
+        "dark": false,
+        "htmlBg": "rgba(0, 0, 0, 0)",
+        "htmlColor": "rgb(0, 0, 0)",
+        "bootBgVar": "",
+        "readyState": "loading",
+        "at": 19.600000008940697
+      },
+      "domReady": {
+        "theme": "azure-light",
+        "bootTone": "light",
+        "dark": false,
+        "htmlBg": "rgb(241, 247, 249)",
+        "htmlColor": "rgb(0, 0, 0)",
+        "bodyBg": "rgb(241, 247, 249)",
+        "bodyColor": "rgb(22, 40, 59)",
+        "loading": true,
+        "readyState": "interactive",
+        "at": 55.30000001192093
+      },
+      "final": {
+        "theme": "azure-light",
+        "bootTone": "light",
+        "dark": false,
+        "htmlBg": "rgb(241, 247, 249)",
+        "bodyBg": "rgb(241, 247, 249)",
+        "bodyColor": "rgb(22, 40, 59)",
+        "loading": false
+      },
+      "shot": "D:\\Maxma\\MaxmaHere\\dev_docs\\validation\\2026-12-13\\v2.8.12\\themes\\17-azure-light.png"
+    },
+    {
+      "theme": "azure-dark",
+      "mode": "dark",
+      "boot": {
+        "theme": "azure-dark",
+        "bootTone": "dark",
+        "dark": true,
+        "htmlBg": "rgba(0, 0, 0, 0)",
+        "htmlColor": "rgb(0, 0, 0)",
+        "bootBgVar": "",
+        "readyState": "loading",
+        "at": 15.900000005960464
+      },
+      "domReady": {
+        "theme": "azure-dark",
+        "bootTone": "dark",
+        "dark": true,
+        "htmlBg": "rgb(17, 48, 86)",
+        "htmlColor": "rgb(255, 255, 255)",
+        "bodyBg": "rgb(17, 48, 86)",
+        "bodyColor": "rgb(227, 240, 243)",
+        "loading": true,
+        "readyState": "interactive",
+        "at": 51
+      },
+      "final": {
+        "theme": "azure-dark",
+        "bootTone": "dark",
+        "dark": true,
+        "htmlBg": "rgb(17, 48, 86)",
+        "bodyBg": "rgb(17, 48, 86)",
+        "bodyColor": "rgb(227, 240, 243)",
+        "loading": false
+      },
+      "shot": "D:\\Maxma\\MaxmaHere\\dev_docs\\validation\\2026-12-13\\v2.8.12\\themes\\18-azure-dark.png"
+    },
+    {
+      "theme": "camellia-light",
+      "mode": "light",
+      "boot": {
+        "theme": "camellia-light",
+        "bootTone": "light",
+        "dark": false,
+        "htmlBg": "rgba(0, 0, 0, 0)",
+        "htmlColor": "rgb(0, 0, 0)",
+        "bootBgVar": "",
+        "readyState": "loading",
+        "at": 16.900000005960464
+      },
+      "domReady": {
+        "theme": "camellia-light",
+        "bootTone": "light",
+        "dark": false,
+        "htmlBg": "rgb(241, 221, 223)",
+        "htmlColor": "rgb(0, 0, 0)",
+        "bodyBg": "rgb(241, 221, 223)",
+        "bodyColor": "rgb(42, 35, 32)",
+        "loading": true,
+        "readyState": "interactive",
+        "at": 49.900000005960464
+      },
+      "final": {
+        "theme": "camellia-light",
+        "bootTone": "light",
+        "dark": false,
+        "htmlBg": "rgb(241, 221, 223)",
+        "bodyBg": "rgb(241, 221, 223)",
+        "bodyColor": "rgb(42, 35, 32)",
+        "loading": false
+      },
+      "shot": "D:\\Maxma\\MaxmaHere\\dev_docs\\validation\\2026-12-13\\v2.8.12\\themes\\19-camellia-light.png"
+    },
+    {
+      "theme": "camellia-dark",
+      "mode": "dark",
+      "boot": {
+        "theme": "camellia-dark",
+        "bootTone": "dark",
+        "dark": true,
+        "htmlBg": "rgba(0, 0, 0, 0)",
+        "htmlColor": "rgb(0, 0, 0)",
+        "bootBgVar": "",
+        "readyState": "loading",
+        "at": 15
+      },
+      "domReady": {
+        "theme": "camellia-dark",
+        "bootTone": "dark",
+        "dark": true,
+        "htmlBg": "rgb(26, 16, 18)",
+        "htmlColor": "rgb(255, 255, 255)",
+        "bodyBg": "rgb(26, 16, 18)",
+        "bodyColor": "rgb(240, 228, 226)",
+        "loading": true,
+        "readyState": "interactive",
+        "at": 47
+      },
+      "final": {
+        "theme": "camellia-dark",
+        "bootTone": "dark",
+        "dark": true,
+        "htmlBg": "rgb(26, 16, 18)",
+        "bodyBg": "rgb(26, 16, 18)",
+        "bodyColor": "rgb(240, 228, 226)",
+        "loading": false
+      },
+      "shot": "D:\\Maxma\\MaxmaHere\\dev_docs\\validation\\2026-12-13\\v2.8.12\\themes\\20-camellia-dark.png"
+    }
+  ],
+  "consoleErrors": [
+    "[session] init failed (attempt 1/5), retrying in 1000ms: TypeError: Failed to fetch"
+  ],
+  "contactSheet": "D:\\Maxma\\MaxmaHere\\dev_docs\\validation\\2026-12-13\\v2.8.12\\themes\\contact-sheet.png",
+  "consoleErrorSample": []
+}
+✅ 10 套主题首帧与最终态全部通过
+
+✅ 主题首帧验证通过
