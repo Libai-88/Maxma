@@ -42,6 +42,13 @@ export function ExtensionPromptDialog({ onReply }: ExtensionPromptDialogProps) {
   const [value, setValue] = useState('')
   const [secondsLeft, setSecondsLeft] = useState<number | null>(null)
   const repliedRef = useRef(false)
+  // 回调放进 ref：调用方每次渲染新建 onReply 时，不让倒计时 effect 跟着重启（否则 deadline 每帧重置、永不超时）。
+  const onReplyRef = useRef(onReply)
+  const shiftRef = useRef(shift)
+  onReplyRef.current = onReply
+  shiftRef.current = shift
+  const deadlineRef = useRef(0)
+  const lastShownRef = useRef<number | null>(null)
 
   // 换一条请求时重置本地输入与「已答复」标记
   useEffect(() => {
@@ -49,29 +56,38 @@ export function ExtensionPromptDialog({ onReply }: ExtensionPromptDialogProps) {
     repliedRef.current = false
   }, [req?.id, req?.prefill])
 
-  // 超时倒计时：到期自动按官方默认值回填
+  // 超时倒计时：到期自动按官方默认值回填。只在 req.id / timeout 变化时重置 deadline。
   useEffect(() => {
     if (!req?.timeout || req.timeout <= 0) {
+      deadlineRef.current = 0
+      lastShownRef.current = null
       setSecondsLeft(null)
       return
     }
-    const deadline = Date.now() + req.timeout
-    setSecondsLeft(Math.ceil(req.timeout / 1000))
+    deadlineRef.current = Date.now() + req.timeout
+    lastShownRef.current = Math.ceil(req.timeout / 1000)
+    setSecondsLeft(lastShownRef.current)
+    const requestId = req.id
+    const method = req.method
     const timer = setInterval(() => {
-      const left = deadline - Date.now()
+      const left = deadlineRef.current - Date.now()
       if (left <= 0) {
         clearInterval(timer)
         if (!repliedRef.current) {
           repliedRef.current = true
-          onReply(req.id, defaultReplyFor(req.method))
-          shift()
+          onReplyRef.current(requestId, defaultReplyFor(method))
+          shiftRef.current()
         }
         return
       }
-      setSecondsLeft(Math.ceil(left / 1000))
-    }, 250)
+      const shown = Math.ceil(left / 1000)
+      if (shown !== lastShownRef.current) {
+        lastShownRef.current = shown
+        setSecondsLeft(shown)
+      }
+    }, 1000)
     return () => clearInterval(timer)
-  }, [req?.id, req?.timeout, req?.method, onReply, shift])
+  }, [req?.id, req?.timeout, req?.method])
 
   if (!req) return null
 

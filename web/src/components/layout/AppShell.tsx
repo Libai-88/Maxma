@@ -7,6 +7,7 @@ import { ConfirmDialog } from '@/components/common/ConfirmDialog'
 import { Sidebar } from '@/components/layout/Sidebar'
 import { startNewSession } from '@/lib/sessionIntent'
 import { useExtensionUpdateNotice } from '@/hooks/useExtensionUpdateNotice'
+import { useMediaViewer } from '@/components/common/MediaViewer'
 
 // P4：这三件全局浮层连同其图标/命令表是首屏 chunk 的最大头，只在用到时再加载。
 const SessionDrawer = lazy(() => import('@/components/layout/SessionDrawer').then((module) => ({ default: module.SessionDrawer })))
@@ -16,6 +17,15 @@ const MediaViewer = lazy(() => import('@/components/common/MediaViewer').then((m
 export function AppShell({ children }: { children: React.ReactNode }) {
   const [sessionDrawerOpen, setSessionDrawerOpen] = useState(false)
   const [paletteOpen, setPaletteOpen] = useState(false)
+  // 抽屉/媒体预览只在首次真正打开后才挂载并加载 chunk；
+  // 首屏无条件渲染 lazy 仍会立即下载解析，P4 的"用到才加载"因此失效。
+  const [drawerEverOpened, setDrawerEverOpened] = useState(false)
+  const mediaOpen = useMediaViewer((s) => s.currentIndex >= 0)
+  const [mediaEverOpened, setMediaEverOpened] = useState(false)
+  useEffect(() => {
+    if (sessionDrawerOpen) setDrawerEverOpened(true)
+    if (mediaOpen) setMediaEverOpened(true)
+  }, [sessionDrawerOpen, mediaOpen])
   const location = useLocation()
   useExtensionUpdateNotice()
   const navigate = useNavigate()
@@ -59,9 +69,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <div className="app-shell bg-background text-foreground">
         <a href="#main-content" className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:m-2 focus:rounded-md focus:bg-popover focus:px-3 focus:py-2">跳到主要内容</a>
         <Sidebar onToggleSessions={() => setSessionDrawerOpen((v) => !v)} onOpenPalette={() => setPaletteOpen(true)} />
-        <Suspense fallback={null}>
-          <SessionDrawer open={sessionDrawerOpen} onClose={() => setSessionDrawerOpen(false)} />
-        </Suspense>
+        {drawerEverOpened && (
+          <Suspense fallback={null}>
+            <SessionDrawer open={sessionDrawerOpen} onClose={() => setSessionDrawerOpen(false)} />
+          </Suspense>
+        )}
         <main id="main-content" className="app-main" tabIndex={-1} aria-label="对话工作区">
           <ErrorBoundary resetKey={location.pathname}>{children}</ErrorBoundary>
         </main>
@@ -76,9 +88,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       )}
       <Toaster position="bottom-right" />
       <ConfirmDialog />
-      <Suspense fallback={null}>
-        <MediaViewer />
-      </Suspense>
+      {mediaEverOpened && (
+        <Suspense fallback={null}>
+          <MediaViewer />
+        </Suspense>
+      )}
     </TooltipProvider>
   )
 }

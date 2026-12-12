@@ -4,6 +4,7 @@ import { AlertTriangle, Hammer, RefreshCw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
+import { formatDate } from '@/lib/datetime'
 import { confirmAction } from '@/components/common/ConfirmDialog'
 import { api } from '@/api'
 import { ExtensionMarket } from './ExtensionMarket'
@@ -217,7 +218,7 @@ export function ExtensionsPanel() {
       {data && data.loaded && data.probe && (
         <div className="mb-4 font-mono text-micro text-muted-foreground">
           以下为「重新探测」结果（只装配拒止锚 + 用户扩展，不含审批/遥测/MCP）；
-          时间 {data.loaded_at ? new Date(data.loaded_at).toLocaleString() : '未知'}
+          时间 {data.loaded_at ? formatDate(data.loaded_at) : '未知'}
         </div>
       )}
 

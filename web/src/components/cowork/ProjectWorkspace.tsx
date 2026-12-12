@@ -95,13 +95,35 @@ export function ProjectWorkspace({ project, tasks, tab, onTabChange, onProjectUp
             </Button>
           </div>
         </div>
-        <div role="tablist" aria-label="项目视图" className="mt-4 flex gap-5 border-b border-[var(--nd-rule)]">
+        <div
+          role="tablist"
+          aria-label="项目视图"
+          className="mt-4 flex gap-5 border-b border-[var(--nd-rule)]"
+          onKeyDown={(event) => {
+            if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
+            const tabs = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')]
+            const index = tabs.indexOf(document.activeElement as HTMLButtonElement)
+            if (index < 0) return
+            event.preventDefault()
+            const next = event.key === 'Home' ? 0
+              : event.key === 'End' ? tabs.length - 1
+                : (index + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length
+            const target = tabs[next]
+            target?.focus()
+            const value = target?.dataset.tab as ProjectTab | undefined
+            if (value) onTabChange(value)
+          }}
+        >
           {(Object.keys(TAB_LABELS) as ProjectTab[]).map((item) => (
             <button
               key={item}
               type="button"
               role="tab"
+              id={`project-tab-${item}`}
+              data-tab={item}
               aria-selected={tab === item}
+              aria-controls="project-panel"
+              tabIndex={tab === item ? 0 : -1}
               onClick={() => onTabChange(item)}
               className={cn(
                 '-mb-px border-b-2 px-0 pb-2 pt-1 text-ui transition-colors',
@@ -115,7 +137,12 @@ export function ProjectWorkspace({ project, tasks, tab, onTabChange, onProjectUp
           ))}
         </div>
       </header>
-      <div className="min-h-0 flex-1 overflow-y-auto scrollbar-thin">
+      <div
+        id="project-panel"
+        role="tabpanel"
+        aria-labelledby={`project-tab-${tab}`}
+        className="min-h-0 flex-1 overflow-y-auto scrollbar-thin"
+      >
         <ProjectNotice message={shownNotice} onClose={() => { setNoticeMessage(''); onNoticeClose() }} />
         {tab === 'tasks' ? children : null}
         {tab === 'assets' ? <ProjectAssetsPane projectId={project.id} tasks={tasks} onNotice={setNoticeMessage} /> : null}

@@ -48,7 +48,12 @@ export default function ChatView() {
   // 改成派生字符串 selector：每次 bump 都重算，但值不变时 zustand 不会重渲染整页。
   const channelUiStamp = useChatStore((s) => {
     const ch = s.channels.get(sessionId ?? '')
-    return ch ? JSON.stringify([ch.taskBrief, ch.taskReview]) : ''
+    if (!ch) return ''
+    // 只取变化会改变 UI 的短字段。原来 JSON.stringify 整个 taskBrief（executionPrompt
+    // 可达数万字符）每次 store set 都跑一遍，纯分配垃圾。
+    const brief = ch.taskBrief as { status?: string; turnId?: string; turn_id?: string } | null
+    const review = ch.taskReview as { status?: string; turnId?: string; turn_id?: string } | null
+    return `${brief?.status ?? ''}:${brief?.turnId ?? brief?.turn_id ?? ''}|${review?.status ?? ''}:${review?.turnId ?? review?.turn_id ?? ''}`
   })
   void channelUiStamp
   const workbenchOpen = useWorkbenchStore((s) => s.isOpen)

@@ -669,25 +669,53 @@ export class CoworkStore {
 
   /** 审批超时兜底（kernel 侧也会拒绝，但 UI/任务表必须同步显示 expired）。 */
   expirePendingApprovals(now = Date.now()): CoworkApproval[] {
-    const rows = this.db
-      .query("SELECT * FROM cowork_approvals WHERE status = 'pending' AND expires_at IS NOT NULL")
-      .all() as CoworkApproval[];
-    const expired: CoworkApproval[] = [];
-    for (const row of rows) {
-      const ts = Date.parse(row.expires_at ?? "");
-      if (!Number.isFinite(ts) || ts > now) continue;
-      this.db
-        .query("UPDATE cowork_approvals SET status = 'expired', decision_reason = ?, resolved_at = ? WHERE id = ?")
-        .run("approval timeout", nowIso(), row.id);
-      this.appendEvent(row.task_id, row.run_id, "cowork.approval.resolved", {
-        approval_id: row.id,
-        kind: row.kind,
-        status: "expired",
-        reason: "approval timeout",
-      });
-      expired.push(this.getApproval(row.id));
-    }
-    return expired;
+    const cutoff = new Date(now).toISOString();
+    const resolvedAt = nowIso();
+    const reason = "approval timeout";
+    const insertEvent = this.db.query(
+      `INSERT INTO cowork_task_events (task_id, run_id, type, payload_json, created_at)
+       VALUES (?, ?, ?, ?, ?)`,
+    );
+    // 一次 UPDATE...RETURNING 拿全部变化行；事件同事务批量写，不再逐行 SELECT 回读。
+    const run = this.db.transaction((): { rows: CoworkApproval[]; events: CoworkEvent[] } => {
+      const rows = this.db
+        .query(
+          `UPDATE cowork_approvals
+           SET status = 'expired', decision_reason = ?, resolved_at = ?
+           WHERE status = 'pending' AND expires_at IS NOT NULL AND expires_at <= ?
+           RETURNING *`,
+        )
+        .all(reason, resolvedAt, cutoff) as CoworkApproval[];
+      const events: CoworkEvent[] = [];
+      for (const row of rows) {
+        const payloadJson = JSON.stringify({
+          approval_id: row.id,
+          kind: row.kind,
+          status: "expired",
+          reason,
+        });
+        const result = insertEvent.run(
+          row.task_id,
+          row.run_id,
+          "cowork.approval.resolved",
+          payloadJson,
+          resolvedAt,
+        );
+        events.push({
+          id: Number(result.lastInsertRowid),
+          task_id: row.task_id,
+          run_id: row.run_id,
+          type: "cowork.approval.resolved",
+          payload_json: payloadJson,
+          created_at: resolvedAt,
+        });
+      }
+      return { rows, events };
+    });
+    const { rows, events } = run();
+    // 提交后再发 SSE，避免订阅者看到尚未落库的事件。
+    for (const event of events) this.publish(event);
+    return rows;
   }
 
   /** 应用重启后，把“进程内已不可能继续”的中间态标成 paused，并写入可恢复 checkpoint。 */

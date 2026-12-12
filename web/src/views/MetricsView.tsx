@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 import type { LlmUsageCall, LlmUsageResponse } from '@/types'
 import { cn } from '@/lib/utils'
+import { formatTime } from '@/lib/datetime'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
 import { Disclosure, PageFrame, PageHeader, PageSection } from '@/components/layout/PageFrame'
@@ -317,7 +318,7 @@ export default function MetricsView() {
                       <tbody>
                         {recentCalls.slice(0, 30).map((c) => (
                           <tr key={c.id} className="border-t border-[var(--nd-rule)]">
-                            <td className="whitespace-nowrap py-2 pr-3 text-muted-foreground">{new Date(c.occurred_at).toLocaleTimeString()}</td>
+                            <td className="whitespace-nowrap py-2 pr-3 text-muted-foreground">{formatTime(c.occurred_at)}</td>
                             <td className="max-w-[22ch] truncate py-2 pr-3" title={`${c.provider ?? '—'} / ${c.model ?? '—'}`}>{c.model ?? '—'}</td>
                             <td className="py-2 pr-3 text-right">{formatTokens(c.input_tokens ?? 0)}</td>
                             <td className="py-2 pr-3 text-right">{formatTokens(c.output_tokens ?? 0)}</td>

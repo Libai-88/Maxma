@@ -170,8 +170,18 @@ export function useChat(sessionId: string) {
    *  确保 ChatWindow 的 mergedTurns computed 和 DynamicScroller 能检测到变化。
    *  注：arr.slice() 内部经响应式代理读取 length 已触发追踪，
    *  无需显式访问（此前冗余的 arr.length 表达式触发 lint error，已移除）。 */
-  // 返回新数组引用，保证下游 useMemo / 列表 props 引用变化可检测
-  const turns = chView.turns.slice()
+  // 稳定 turns 引用：原来每次渲染都 slice() 产生新数组，WorkbenchHost 的 paneProps
+  // useMemo 因此每 token 失效，所有访问过的面板跟着重渲染。只有长度或末尾轮次
+  // 引用变化时才重建数组（轮次对象原地突变由 turnStore 的 touch 负责触发 UI）。
+  const renderTurnsRef = useRef<{ sid: string; source: ChatTurn[]; value: ChatTurn[] } | null>(null)
+  const renderTurnsCache = renderTurnsRef.current
+  if (!renderTurnsCache || renderTurnsCache.sid !== sessionId || renderTurnsCache.source !== chView.turns ||
+      renderTurnsCache.value.length !== chView.turns.length ||
+      renderTurnsCache.value[renderTurnsCache.value.length - 1] !== chView.turns[chView.turns.length - 1]) {
+    const value = chView.turns.slice()
+    renderTurnsRef.current = { sid: sessionId ?? '', source: chView.turns, value }
+  }
+  const turns = renderTurnsRef.current!.value
   const currentTurn = chView.currentTurn
   const error = chView.error
   const errorCategory = chView.errorCategory

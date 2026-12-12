@@ -60,9 +60,12 @@ export function extractFilePathFromOutput(output: string): string | null {
     }
   }
 
-  // 兜底：扫描输出中所有存在的文件路径
-  for (let word of text.split(/\s+/)) {
-    word = word.trim().replace(/[.,;:!?"']+$/, "");
+  // 兜底：只扫前 200 个词。此前对整个输出逐词 statSync——10 万字符输出就是上万次
+  // 系统调用，直接在 Bun 单线程上卡住所有会话的 token 流。
+  const words = text.split(/\s+/);
+  const limit = Math.min(words.length, 200);
+  for (let i = 0; i < limit; i += 1) {
+    let word = words[i]!.trim().replace(/[.,;:!?"']+$/, "");
     if (word && isFile(word)) return path.normalize(word);
   }
 
@@ -77,7 +80,16 @@ export function buildArtifactPayload(filePath: string): Record<string, unknown> 
   if (!isFile(filePath)) return null;
   let content: string;
   try {
-    content = fs.readFileSync(filePath).toString("utf8"); // 非法字节 → U+FFFD（同 errors="replace"）
+    // 只取预览所需的前 16KB：此前整文件 readFileSync 会把 500MB 日志一次性读进内存，
+    // 只为了取前 2000 字，阻塞整个事件循环。
+    const fd = fs.openSync(filePath, "r");
+    try {
+      const buf = Buffer.allocUnsafe(Math.min(16 * 1024, fs.fstatSync(fd).size));
+      const read = fs.readSync(fd, buf, 0, buf.length, 0);
+      content = buf.subarray(0, read).toString("utf8");
+    } finally {
+      fs.closeSync(fd);
+    }
   } catch {
     return null;
   }

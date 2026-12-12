@@ -35,6 +35,7 @@ import type { BrowserBounds, BrowserCapture, BrowserNetworkPolicy, BrowserState,
 import type { WorkbenchPaneProps } from './paneProps'
 import { ScreenshotAnnotator } from '@/components/workbench/ScreenshotAnnotator'
 import { confirmAction } from '@/components/common/ConfirmDialog'
+import { formatBytes } from '@/lib/fileMeta'
 
 const DEFAULT_URL = 'https://www.bing.com'
 const MAX_TABS = 8
@@ -60,13 +61,6 @@ function tabLabel(tab: BrowserTabState): string {
     try { return new URL(tab.url).hostname } catch { return tab.url }
   }
   return '新页面'
-}
-
-function formatBytes(value: number | undefined): string {
-  const bytes = Math.max(0, Number(value) || 0)
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }
 
 const DOWNLOAD_LABEL: Record<string, string> = {

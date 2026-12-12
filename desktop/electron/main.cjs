@@ -63,6 +63,17 @@ function writeBackendLog(chunk, streamName) {
   backendLog.write(prefix + String(chunk));
 }
 
+function getConfiguredPort() {
+  const raw = process.env.MAXMA_API_PORT;
+  if (raw === undefined || String(raw).trim() === "") return null;
+  const value = Number(raw);
+  if (!Number.isInteger(value) || value < 1 || value > 65535) {
+    console.warn(`MAXMA_API_PORT is not a valid port (1-65535): ${raw}; falling back to an ephemeral port.`);
+    return null;
+  }
+  return value;
+}
+
 function getAvailablePort() {
   return new Promise((resolve, reject) => {
     const server = net.createServer();
@@ -153,7 +164,10 @@ async function startBackend() {
     throw new Error("桌面包缺少 Bun 后端运行文件");
   }
 
-  backendPort = await getAvailablePort();
+  // 用户显式设了 MAXMA_API_PORT 就照用：以前这里总随机取端口，再把它注入回
+  // MAXMA_API_PORT，把用户值静默覆盖掉。只有未设置/非法值才回退到随机空闲口。
+  const configuredPort = getConfiguredPort();
+  backendPort = configuredPort ?? (await getAvailablePort());
   backendLog = fs.createWriteStream(path.join(backendLogDir, "desktop-backend.log"), { flags: "a" });
   backend = spawn(backendExe, ["run", backendScript], {
     cwd: bundleDir,
@@ -164,6 +178,7 @@ async function startBackend() {
       MAXMA_BUNDLE_DIR: bundleDir,
       MAXMA_EXE_DIR: bundleDir,
       MAXMA_DATA_DIR: dataDir,
+      // configuredPort 命中时 backendPort 就是用户值，注入回去并非覆盖。
       MAXMA_BUN_PORT: String(backendPort),
       MAXMA_API_PORT: String(backendPort),
       MAXMA_BUN_HOST: "127.0.0.1",

@@ -34,6 +34,7 @@ export default function ProvidersView() {
   const [providers, setProviders] = useState<ProviderConfig[]>([])
   const [pluginModels, setPluginModels] = useState<Array<{ provider: string; name: string; displayName?: string }>>([])
   const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState('')
   const [creating, setCreating] = useState(false)
   const [form, setForm] = useState({ label: '', provider_type: 'openai', base_url: PRESETS[0].baseUrl, api_key: '', reasoning: false })
   const [testing, setTesting] = useState<string | null>(null)
@@ -73,9 +74,11 @@ export default function ProvidersView() {
     try {
       const res = await api.listProviders()
       setProviders(res.providers ?? [])
+      setLoadError('')
       void api.magpieStatus().then((r) => setMagpieRunning(r.running)).catch(() => setMagpieRunning(false))
       if (withAux) void loadAux()
     } catch (e) {
+      setLoadError(e instanceof Error ? e.message : String(e))
       showToast('读取模型渠道失败: ' + (e instanceof Error ? e.message : String(e)), 'error')
     } finally { setLoading(false) }
   }, [loadAux])
@@ -270,7 +273,13 @@ export default function ProvidersView() {
             description="渠道按优先级参与路由；关闭只会停用，不会删除配置。"
             actions={<span className="nd-meta">{providers.filter((p) => p.enabled !== false).length} 个启用</span>}
           >
-            {providers.length === 0 ? (
+            {loadError ? (
+              <div className="rounded-lg border border-[var(--nd-rule)] bg-[var(--nd-paper)] px-5 py-8">
+                <p className="font-heading text-section text-foreground">读取渠道失败</p>
+                <p className="mt-2 text-body text-muted-foreground">{loadError}</p>
+                <Button className="mt-3" variant="outline" onClick={() => void load()}>重试</Button>
+              </div>
+            ) : providers.length === 0 ? (
               <div className="rounded-lg border border-[var(--nd-rule)] bg-[var(--nd-paper)] px-5 py-8">
                 <p className="font-heading text-section text-foreground">尚未配置任何渠道。</p>
                 <p className="mt-2 text-body text-muted-foreground">内置免费通道无需配置即可使用；也可以在下方添加自定义渠道。</p>

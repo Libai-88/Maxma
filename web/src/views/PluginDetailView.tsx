@@ -8,20 +8,13 @@ import { confirmAction } from '@/components/common/ConfirmDialog'
 import { useScrollFade } from '@/lib/useScrollFade'
 import { api } from '@/api'
 import { usePluginStore } from '@/stores/plugin'
+import { formatDate } from '@/lib/datetime'
 import type { PluginDetail, PluginConfigSchema, PluginConfigProperty } from '@/types/plugin'
 
 /** 等价移植自 PluginDetailView.vue。 */
 
 /** 哪些插件有自带的管理界面（目前只有 Jet Hub / codearts-auth）。 */
 const MANAGEMENT_UI: Record<string, true> = { 'codearts-auth': true }
-
-function formatDate(dateStr: string): string {
-  try {
-    return new Date(dateStr).toLocaleString('zh-CN')
-  } catch {
-    return dateStr
-  }
-}
 
 /** 简单的 markdown 转义渲染（与旧视图口径一致：只转义 + 换行转 <br>）。 */
 function renderReadme(readme: string): string {
@@ -129,7 +122,7 @@ export default function PluginDetailView() {
               {detail.license && <InfoItem label="许可证" value={detail.license} />}
               {detail.homepage && <InfoItem label="主页" link={detail.homepage} />}
               {detail.repository && <InfoItem label="仓库" link={detail.repository} />}
-              {detail.installed_at && <InfoItem label="安装时间" value={formatDate(detail.installed_at)} />}
+              {detail.installed_at && <InfoItem label="安装时间" value={formatDate(detail.installed_at, detail.installed_at)} />}
             </div>
           </div>
 

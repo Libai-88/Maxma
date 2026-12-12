@@ -28,8 +28,9 @@ const SESSION_WINDOW_THRESHOLD = 200
 export function SessionDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
   const navigate = useNavigate()
   const { sessions, sessionId, switchSession, deleteSession } = useSessionStore()
-  const channels = useChatStore((s) => s.channels)
-  const version = useChatStore((s) => s.version)
+  // allSessionStatuses 逐字段去重后引用稳定：只有真正状态变化才重渲染抽屉。
+  // 原来订阅 version 每次 token bump 都重跑整列表。
+  const statuses = useChatStore((s) => s.allSessionStatuses)
   const [query, setQuery] = useState('')
   const [cursor, setCursor] = useState(0)
   const [scrollTop, setScrollTop] = useState(0)
@@ -37,7 +38,6 @@ export function SessionDrawer({ open, onClose }: { open: boolean; onClose: () =>
   const listRef = useRef<HTMLDivElement>(null)
   const searchRef = useRef<HTMLInputElement>(null)
   const scrollRaf = useRef(0)
-  void version
 
   const visible = useMemo(() => filterSessions(sessions, query), [sessions, query])
   const windowed = useMemo(
@@ -128,10 +128,10 @@ export function SessionDrawer({ open, onClose }: { open: boolean; onClose: () =>
   }
 
   const statusOf = (id: string) => {
-    const ch = channels.get(id)
-    if (!ch) return null
-    if (ch.isStreaming) return '生成中'
-    if (ch.streamPhase === 'awaiting_user') return '等待输入'
+    const st = statuses[id]
+    if (!st) return null
+    if (st.isStreaming) return '生成中'
+    if (st.isAwaitingUser || st.streamPhase === 'awaiting_user') return '等待输入'
     return null
   }
 

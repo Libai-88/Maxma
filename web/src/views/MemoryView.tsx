@@ -10,6 +10,7 @@ import { PageFrame, PageHeader } from '@/components/layout/PageFrame'
 import { api } from '@/api'
 import { createLogger } from '@/utils/logger'
 import { toErrorMessage } from '@/utils/error'
+import { formatDate } from '@/lib/datetime'
 
 const log = createLogger('MemoryView')
 
@@ -44,15 +45,6 @@ const selectCls =
 
 function categoryLabel(cat: string): string {
   return cat || '未分类'
-}
-
-function formatTime(t: string): string {
-  if (!t) return ''
-  try {
-    return new Date(t).toLocaleDateString('zh-CN')
-  } catch {
-    return t
-  }
 }
 
 export default function MemoryView() {
@@ -401,7 +393,7 @@ export default function MemoryView() {
                     <>
                       <div className="memory-content cursor-text" onDoubleClick={() => startEdit(fact)}>{fact.content}</div>
                       <div className="memory-meta">
-                        <span>更新于 {formatTime(fact.updatedAt)}</span>
+                        <span>更新于 {formatDate(fact.updatedAt, fact.updatedAt)}</span>
                         <span>双击正文可编辑</span>
                       </div>
                     </>

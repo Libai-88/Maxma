@@ -1,8 +1,8 @@
 /**
  * routes/audit-log.ts — 审计日志（api/routes/audit_log.py 的 Bun 直译，2.2）。
  *
- * 数据：api/data/audit_log.json（JSON 数组，原子写）。Bun 单线程同步 I/O
- * 下无需 Python 版的锁链（LOCK-LEAK-001 问题不存在）。
+ * 数据：api/data/audit_log.jsonl（追加写，经 bun-shared/log-sink 批量落盘）。
+ * 旧版 audit_log.json 数组只读兼容：首次追加时迁移，不再整读整写。
  */
 
 import { Hono } from "hono";
@@ -10,14 +10,21 @@ import type { Context } from "hono";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
+import { enqueueLogLine, flushLogSinkSync, setLogRotationLimit } from "../../../bun-shared/log-sink";
 import { requestIsLoopback } from "../middleware/loopback";
 import { getApiDataDir } from "../app-paths";
 import { listWorkspaceRoots } from "../services/workspace-store";
 import { listPathAllowlist } from "../services/path-allowlist";
 import { PathPolicy } from "../../../bun-sidecar/src/kernel/path-policy";
 
+const MAX_AUDIT_BYTES = 16 * 1024 * 1024;
+
 function logPath(): string {
   return path.join(getApiDataDir(), "audit_log.json");
+}
+
+function jsonlPath(): string {
+  return path.join(getApiDataDir(), "audit_log.jsonl");
 }
 
 function agentLogPath(): string {
@@ -50,7 +57,7 @@ function loadAgentRecords(limit = 2000): AuditRecord[] {
 
 type AuditRecord = Record<string, unknown>;
 
-function loadRecords(): AuditRecord[] {
+function loadLegacyRecords(): AuditRecord[] {
   try {
     const file = logPath();
     if (!fs.existsSync(file)) return [];
@@ -61,19 +68,56 @@ function loadRecords(): AuditRecord[] {
   }
 }
 
-function saveRecords(records: AuditRecord[]): void {
-  const file = logPath();
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = `${file}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(records, null, 2), "utf8");
-  fs.renameSync(tmp, file);
+function loadRecords(): AuditRecord[] {
+  try {
+    // API 是 read-after-write：把 50ms 批量窗口里的行先落盘，再读。
+    flushLogSinkSync();
+    const file = jsonlPath();
+    if (!fs.existsSync(file)) return loadLegacyRecords();
+    const lines = fs.readFileSync(file, "utf8").split(/\r?\n/);
+    const records: AuditRecord[] = [];
+    for (const line of lines) {
+      if (!line) continue;
+      try {
+        const parsed = JSON.parse(line) as unknown;
+        if (parsed && typeof parsed === "object") records.push(parsed as AuditRecord);
+      } catch {
+        // 单行损坏不拖垮整页审计。
+      }
+    }
+    return records;
+  } catch {
+    return [];
+  }
 }
 
-/** 唯一的审计追加入口：REST 与会话门面都走这条原子写路径。 */
+function saveRecords(records: AuditRecord[]): void {
+  flushLogSinkSync();
+  const file = jsonlPath();
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, records.map((r) => JSON.stringify(r)).join("\n") + (records.length ? "\n" : ""), "utf8");
+  try { fs.rmSync(logPath(), { force: true }); } catch { /* best effort */ }
+  try { fs.rmSync(`${file}.1`, { force: true }); } catch { /* best effort */ }
+}
+
+/** 唯一的审计追加入口：REST 与会话门面都走这条追加写路径。 */
 export function appendAuditRecord(record: AuditRecord): void {
-  const records = loadRecords();
-  records.push(record);
-  saveRecords(records);
+  const file = jsonlPath();
+  try {
+    // 首次追加把旧 JSON 数组迁成 JSONL，历史记录不丢。
+    if (!fs.existsSync(file)) {
+      const legacy = loadLegacyRecords();
+      if (legacy.length > 0) {
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file, legacy.map((r) => JSON.stringify(r)).join("\n") + "\n", "utf8");
+      }
+    }
+  } catch {
+    // 迁移失败不阻断新记录。
+  }
+  // 轮转阈值在 sink 的 flush 里检查，热路径只剩入队一次内存写。
+  setLogRotationLimit(file, MAX_AUDIT_BYTES);
+  enqueueLogLine(file, JSON.stringify(record));
 }
 
 interface SnapshotMetadata {
@@ -117,6 +161,48 @@ function snapshotDirSig(dir: string): string {
     .join("|");
 }
 
+/**
+ * 只读取快照 JSON 的元数据前缀，遇到 content_base64 就截断；绝不把 8 MiB
+ * 级别的正文本体读进内存。agent-audit 写出的字段顺序里元数据总在正文之前。
+ */
+const SNAPSHOT_META_LIMIT = 64 * 1024;
+
+function readSnapshotMeta(file: string): Omit<SnapshotMetadata, "content_base64"> | null {
+  let fd: number;
+  try {
+    fd = fs.openSync(file, "r");
+  } catch {
+    return null;
+  }
+  try {
+    const size = fs.fstatSync(fd).size;
+    const toRead = Math.min(size, SNAPSHOT_META_LIMIT);
+    if (toRead === 0) return null;
+    const buffer = Buffer.allocUnsafe(toRead);
+    const bytes = fs.readSync(fd, buffer, 0, toRead, 0);
+    const text = buffer.toString("utf8", 0, bytes);
+    const marker = /,\s*"content_base64"\s*:/.exec(text);
+    let json: string;
+    if (marker) {
+      json = `${text.slice(0, marker.index)}}`;
+    } else if (bytes >= size) {
+      // 新文件快照没有正文键，整个文件就是元数据。
+      json = text;
+    } else {
+      // 元数据异常臃肿：跳过，避免为列表读整份正文。
+      return null;
+    }
+    const parsed = JSON.parse(json) as SnapshotMetadata;
+    if (!parsed.id || typeof parsed.path !== "string") return null;
+    const { content_base64: _content, ...meta } = parsed;
+    return meta;
+  } catch {
+    return null;
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
 export function listSnapshots(): SnapshotList {
   const dir = snapshotsDir();
   if (!fs.existsSync(dir)) return [];
@@ -130,14 +216,8 @@ export function listSnapshots(): SnapshotList {
     const sessionDir = path.join(dir, session.name);
     for (const file of fs.readdirSync(sessionDir, { withFileTypes: true })) {
       if (!file.isFile() || !file.name.endsWith(".json")) continue;
-      try {
-        const parsed = JSON.parse(fs.readFileSync(path.join(sessionDir, file.name), "utf8")) as SnapshotMetadata;
-        if (!parsed.id || typeof parsed.path !== "string") continue;
-        const { content_base64: _content, ...meta } = parsed;
-        result.push(meta);
-      } catch {
-        // 损坏快照不参与列表。
-      }
+      const meta = readSnapshotMeta(path.join(sessionDir, file.name));
+      if (meta) result.push(meta);
     }
   }
   result.sort((a, b) => b.created_at - a.created_at);

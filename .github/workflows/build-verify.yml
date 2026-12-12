@@ -121,3 +121,38 @@ jobs:
           } finally {
             $archive.Dispose()
           }
+
+  web-portable-build:
+    runs-on: windows-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+          cache-dependency-path: web/package-lock.json
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v1
+
+      - name: Build web portable bundle
+        shell: cmd
+        env:
+          MAXMA_CI: "1"
+        run: cmd.exe /c build-portable.bat
+
+      - name: Smoke test the web portable bundle
+        shell: powershell
+        run: powershell -NoProfile -File build\portable-smoke-test.ps1
+
+      - name: Assert web portable artifacts
+        shell: powershell
+        run: |
+          foreach ($f in @("MaxmaHere.exe", "server.js", "web\dist\index.html", "bun.exe.xz", "portable.flag")) {
+            $path = Join-Path "dist\web-portable" $f
+            if (-not (Test-Path -LiteralPath $path)) { Write-Error "Missing web portable artifact: $path"; exit 1 }
+          }
+          Write-Host "Web portable artifacts verified."

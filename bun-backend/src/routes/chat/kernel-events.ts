@@ -65,7 +65,15 @@ export function onKernelEvent(
   event: { type: string; payload?: Record<string, unknown> },
 ): Promise<void> {
   const prev = getEventChain(sessionId) ?? Promise.resolve();
-  const next = prev.then(() => processKernelEvent(hub, sessionId, event)).catch(() => {});
+  const next = prev.then(() => processKernelEvent(hub, sessionId, event)).catch((err) => {
+    // 绝不吞掉：事件处理里的 throw 会让该帧静默消失（若丢的是 done，看门狗也扫不到，
+    // 前端永久转圈）。落诊断后再继续链，方便事后定位是哪一类事件失败。
+    getErrorCollector().addError("ERROR", "kernel_event", `事件处理失败：${event.type}`, {
+      session_id: sessionId,
+      exception: String(err),
+      event_type: event.type,
+    });
+  });
   setEventChain(sessionId, next);
   return next;
 }

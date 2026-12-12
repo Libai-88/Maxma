@@ -7,6 +7,7 @@ import type { AuditLogRecord, AuditLogStats } from '@/types'
 import { useSessionStore } from '@/stores/session'
 import { useChatStore } from '@/stores/chat'
 import { createLogger } from '@/utils/logger'
+import { formatDate } from '@/lib/datetime'
 
 const log = createLogger('PrivacyView')
 
@@ -32,18 +33,13 @@ function isOmpDisabledError(msg: string): boolean {
   return /404/.test(msg) && /OMP replaces/i.test(msg)
 }
 
-function formatTime(ts: string): string {
-  if (!ts) return '-'
-  const d = new Date(ts)
-  return d.toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' })
-}
-
 export default function PrivacyView() {
   const [auditStats, setAuditStats] = useState<AuditLogStats>(emptyStats)
   const [statsLoading, setStatsLoading] = useState(false)
   const [logFilter, setLogFilter] = useState('')
   const [auditLog, setAuditLog] = useState<AuditLogRecord[]>([])
   const [logLoading, setLogLoading] = useState(false)
+  const [logError, setLogError] = useState('')
   const [actionLoading, setActionLoading] = useState(false)
   const [actionMessage, setActionMessage] = useState('')
   const [actionMessageType, setActionMessageType] = useState<'ok' | 'error'>('ok')
@@ -80,6 +76,7 @@ export default function PrivacyView() {
       const params = logFilter ? `?event_type=${logFilter}&limit=50` : '?limit=50'
       const res = await api.getAuditLog(params)
       setAuditLog(res.records)
+      setLogError('')
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : String(e)
       if (isOmpDisabledError(msg)) {
@@ -87,6 +84,7 @@ export default function PrivacyView() {
         setDisabledReason(msg)
       } else {
         log.debug('Failed to load audit log:', e)
+        setLogError(msg.slice(0, 200) || '读取审计日志失败')
       }
     } finally {
       setLogLoading(false)
@@ -273,6 +271,11 @@ export default function PrivacyView() {
             </div>
             {logLoading ? (
               <p className="privacy-empty">加载中…</p>
+            ) : logError ? (
+              <div className="privacy-empty">
+                <p>读取审计日志失败：{logError}</p>
+                <button type="button" className="mt-2 underline" onClick={() => void loadAuditLog()}>重试</button>
+              </div>
             ) : auditLog.length === 0 ? (
               // 带筛选时「暂无日志」会被读成「一条都没发生过」，其实只是这一类没有。
               <p className="privacy-empty">
@@ -282,7 +285,7 @@ export default function PrivacyView() {
               <div className="privacy-log-list">
                 {auditLog.map((entry, idx) => (
                   <div key={idx} className="privacy-log-row">
-                    <span className="privacy-log-time">{formatTime(entry.timestamp)}</span>
+                    <span className="privacy-log-time">{formatDate(entry.timestamp, '-')}</span>
                     <span className="privacy-log-type">{entry.type}</span>
                     <span className="privacy-log-target" title={entry.target}>{entry.target}</span>
                     <span className="privacy-log-status">{entry.status}</span>

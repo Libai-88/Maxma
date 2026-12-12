@@ -150,11 +150,15 @@ export function resolveWorkspacePath(root: WorkspaceRoot, relative: string, allo
 
   try {
     assertInsideRoot(root, current);
+    // 关键：校验的是 realpath，就必须用 realpath 打开。原来返回词法路径，
+    // 校验与 openSync 之间目录被换成 junction 即可读到根外文件（TOCTOU）。
+    const canonical = fs.realpathSync.native(current);
+    assertInsideRoot(root, canonical);
+    return canonical;
   } catch (error) {
     if (error instanceof WorkspaceError) throw error;
     fail("PATH_INVALID", 404, "路径不可访问");
   }
-  return current;
 }
 
 function relativeDisplay(root: WorkspaceRoot, fullPath: string): string {

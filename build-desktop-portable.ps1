@@ -224,6 +224,36 @@ Copy-Item -LiteralPath $BunExe -Destination (Join-Path $RuntimeDir "bun.exe") -F
 if (-not (Test-Path (Join-Path $RuntimeDir "bun.exe"))) {
     throw "桌面运行目录缺少 Bun 运行时：$(Join-Path $RuntimeDir 'bun.exe')"
 }
+# 桌面运行目录也要带上使用说明与停止入口。这些文件平时只在 Web 便携链
+# (build-portable.bat) 里出现；这里写进 $RuntimeDir，electron-builder 的
+# extraResources 会把它们原样落到 win-unpacked\resources\maxma\。
+$toolsDir = Join-Path $RuntimeDir "tools"
+New-Item -ItemType Directory -Force -Path $toolsDir | Out-Null
+foreach ($doc in @(
+    @{ Source = (Join-Path $ProjectRoot "build\templates\README.txt"); Destination = (Join-Path $RuntimeDir "README.txt") },
+    @{ Source = (Join-Path $ProjectRoot "build\templates\tools\precheck.ps1"); Destination = (Join-Path $toolsDir "precheck.ps1") }
+)) {
+    if (-not (Test-Path -LiteralPath $doc.Source -PathType Leaf)) {
+        throw "桌面运行资源缺失：$($doc.Source)"
+    }
+    Copy-Item -LiteralPath $doc.Source -Destination $doc.Destination -Force
+}
+# Web 链的 Stop MaxmaHere.bat 由 build-portable.bat 现场生成，没有模板文件；
+# 桌面链写同一份内容，保证强杀控制台后也有干净的停止入口。
+$stopScript = Join-Path $RuntimeDir "Stop MaxmaHere.bat"
+@'
+@echo off
+chcp 65001 >nul
+setlocal EnableExtensions
+if "%MAXMA_API_PORT%"=="" set "MAXMA_API_PORT=8000"
+powershell -NoProfile -Command "$p = (Get-NetTCPConnection -LocalPort %MAXMA_API_PORT% -State Listen -ErrorAction SilentlyContinue).OwningProcess; if (-not $p) { Write-Host 'No MaxmaHere backend is running on port %MAXMA_API_PORT%.' } elseif ((Get-Process -Id $p -ErrorAction SilentlyContinue).ProcessName -eq 'bun') { Stop-Process -Id $p -Force -ErrorAction SilentlyContinue; Write-Host 'MaxmaHere backend on port %MAXMA_API_PORT% stopped.' } else { Write-Host 'Port %MAXMA_API_PORT% is held by another program; not stopping it.' }"
+pause
+'@ | Set-Content -LiteralPath $stopScript -Encoding ascii
+foreach ($required in @((Join-Path $RuntimeDir "README.txt"), (Join-Path $toolsDir "precheck.ps1"), $stopScript)) {
+    if (-not (Test-Path -LiteralPath $required -PathType Leaf)) {
+        throw "桌面运行目录缺少用户文档/停止入口：$required"
+    }
+}
 New-Item -ItemType Directory -Force -Path (Join-Path $RuntimeDir "macros") | Out-Null
 New-Item -ItemType Directory -Force -Path (Join-Path $RuntimeDir ".maxma\skills"), (Join-Path $RuntimeDir "web\dist") | Out-Null
 Copy-Item -Path (Join-Path $ProjectRoot ".maxma\skills\*") -Destination (Join-Path $RuntimeDir ".maxma\skills") -Recurse -Force
@@ -401,6 +431,10 @@ try {
         $zipEntryNames | Where-Object { $_ -eq $entryName } | Select-Object -First 1
     })
     if (-not $exeEntry -or -not $runtimeEntry -or -not $bunEntry) { throw "便携 ZIP 缺少桌面程序或 Maxma 后端资源（server.js / bun.exe）。" }
+    foreach ($docEntry in @("resources/maxma/README.txt", "resources/maxma/tools/precheck.ps1", "resources/maxma/Stop MaxmaHere.bat")) {
+        if ($zipEntryNames -notcontains $docEntry) { throw "便携 ZIP 缺少用户文档/停止入口：$docEntry" }
+    }
+
     foreach ($forbiddenLog in @("debug.log", "chrome_debug.log")) {
         if ($zipEntryNames -contains $forbiddenLog) {
             throw "便携 ZIP 混入运行日志：$forbiddenLog（构建目录未清干净）"

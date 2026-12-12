@@ -9,13 +9,14 @@
 
 import { creditGroupsOf } from '@/utils/jetHub/badge-model.js'
 import { formatUnits } from '@/utils/jetHub/credits-format.js'
+import { formatTime } from '@/lib/datetime'
 
 
 export function fmtTs(ts: unknown): string {
   const n = typeof ts === 'number' ? ts : Number(ts)
   if (!Number.isFinite(n) || n <= 0) return '—'
   const at = new Date(n)
-  return `${String(at.getMonth() + 1).padStart(2, '0')}-${String(at.getDate()).padStart(2, '0')} ${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}:${String(at.getSeconds()).padStart(2, '0')}`
+  return `${String(at.getMonth() + 1).padStart(2, '0')}-${String(at.getDate()).padStart(2, '0')} ${formatTime(at)}`
 }
 
 export function fmtNumber(value: unknown): string {
@@ -74,6 +75,6 @@ export function fmtExpiry(account: Record<string, unknown>): string {
   if (typeof raw !== 'number' || !Number.isFinite(raw) || raw <= 0) return '未知'
   const at = new Date(raw)
   const expired = raw <= Date.now()
-  const text = `${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, '0')}-${String(at.getDate()).padStart(2, '0')} ${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`
+  const text = `${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, '0')}-${String(at.getDate()).padStart(2, '0')} ${formatTime(at).slice(0, 5)}`
   return expired ? `${text}（已过期）` : text
 }

@@ -9,6 +9,32 @@ import * as fs from "node:fs";
 import { BUILTIN_PACK_ID, LEGACY_CUSTOM_PACK_ID, legacyFavoritesPath, legacyRecentPath } from "./paths";
 import { getStore, initStickerSystem, packUrl, recentItems } from "./service";
 
+/**
+ * 文件存在但解析/读取失败：不允许降级成空数组，否则下一次写入会把用户全部
+ * 收藏覆盖成 1 条。ENOENT 仍走正常「还没建文件」语义。
+ */
+export class StickerStoreError extends Error {}
+
+function readLegacyYaml(file: string): Record<string, unknown> | null {
+  if (!fs.existsSync(file)) return null;
+  let raw: string;
+  try {
+    raw = fs.readFileSync(file, "utf8");
+  } catch (err) {
+    throw new StickerStoreError(`读取收藏配置失败：${String(err)}`);
+  }
+  try {
+    const parsed = Bun.YAML.parse(raw) as Record<string, unknown> | null;
+    if (parsed !== null && (typeof parsed !== "object" || Array.isArray(parsed))) {
+      throw new StickerStoreError("收藏配置格式错误（顶层必须是对象）");
+    }
+    return parsed;
+  } catch (err) {
+    if (err instanceof StickerStoreError) throw err;
+    throw new StickerStoreError(`收藏配置解析失败：${String(err)}`);
+  }
+}
+
 export function legacyIndex(): Record<string, unknown> {
   initStickerSystem();
   const out: Record<string, unknown> = {};
@@ -54,32 +80,20 @@ export function randomByCategory(category: string): { path: string; category: st
 }
 
 export function legacyFavorites(): Array<Record<string, unknown>> {
-  try {
-    if (!fs.existsSync(legacyFavoritesPath())) return [];
-    const parsed = Bun.YAML.parse(fs.readFileSync(legacyFavoritesPath(), "utf8")) as {
-      favorites?: Array<Record<string, unknown>>;
-    } | null;
-    const list = Array.isArray(parsed?.favorites) ? parsed.favorites : [];
-    return list.map((item) => ({
-      ...item,
-      path: `${item.category ?? ""}/${item.filename ?? ""}`,
-      usage_count: 0,
-    }));
-  } catch {
-    return [];
-  }
+  const parsed = readLegacyYaml(legacyFavoritesPath());
+  if (parsed === null) return [];
+  const list = Array.isArray(parsed.favorites) ? parsed.favorites : [];
+  return list.map((item) => ({
+    ...(item as Record<string, unknown>),
+    path: `${(item as Record<string, unknown>).category ?? ""}/${(item as Record<string, unknown>).filename ?? ""}`,
+    usage_count: 0,
+  }));
 }
 
 export function legacyRecent(): Array<Record<string, unknown>> {
-  try {
-    if (!fs.existsSync(legacyRecentPath())) return recentItems();
-    const parsed = Bun.YAML.parse(fs.readFileSync(legacyRecentPath(), "utf8")) as {
-      recent?: Array<Record<string, unknown>>;
-    } | null;
-    return Array.isArray(parsed?.recent) ? parsed.recent : [];
-  } catch {
-    return [];
-  }
+  const parsed = readLegacyYaml(legacyRecentPath());
+  if (parsed === null) return recentItems();
+  return Array.isArray(parsed.recent) ? parsed.recent : [];
 }
 
 export function recommendations(limit = 4): Array<{ category: string; filename: string; path: string; url: string }> {

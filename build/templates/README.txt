@@ -19,6 +19,12 @@
 2. 首次启动会先把内置运行时解压到 data\runtime，稍等几秒，随后浏览器自动打开
    http://127.0.0.1:8000
 3. 请保持这个命令窗口开着：关掉窗口等于停止 MaxmaHere。
+4. 两个入口的日志文件名不同，排障时别找错：
+   - MaxmaHere.bat（先跑 tools\precheck.ps1 自检）→ data\logs\precheck.log；
+   - MaxmaHere.exe（图形启动器）→ data\logs\launcher.log（启动器自己）和
+     data\logs\server.log（后端服务）。
+   MaxmaHere.exe 没有数字签名，首次运行 Windows 可能弹 SmartScreen：
+   点「更多信息」→「仍要运行」即可继续。这是未签名程序的默认提示，不是病毒拦截。
 
 三、停止与改端口
 - 双击 Stop MaxmaHere.bat：只结束 MaxmaHere 自己，不会动占用 8000 端口的其他程序。

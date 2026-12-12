@@ -4,6 +4,7 @@ import { Info, List, RefreshCw, Trash2 } from 'lucide-react'
 import { useActivityStore } from '@/stores/activity'
 import type { ActivityStatsResponse } from '@/types'
 import { cn } from '@/lib/utils'
+import { formatTime } from '@/lib/datetime'
 import { confirmAction } from '@/components/common/ConfirmDialog'
 import { Button } from '@/components/ui/button'
 import { Disclosure, PageFrame, PageHeader } from '@/components/layout/PageFrame'
@@ -52,10 +53,6 @@ function isActivityStats(data: unknown): data is ActivityStatsResponse {
   )
 }
 
-function formatTime(ts: number): string {
-  return new Date(ts * 1000).toLocaleTimeString('zh-CN', { hour12: false })
-}
-
 export default function ActivityView() {
   // 只订阅用到的字段：SSE 每来一条事件就换一次 records，整对象订阅会连无关字段一起重渲染。
   const activity = {
@@ -95,7 +92,7 @@ export default function ActivityView() {
     : activity.records.filter(r => r.category === categoryFilter)
   const displayRecords = [...records].reverse()
   const timeByTs = useMemo(
-    () => new Map(activity.records.map((r) => [r.timestamp, formatTime(r.timestamp)])),
+    () => new Map(activity.records.map((r) => [r.timestamp, formatTime(r.timestamp * 1000)])),
     [activity.records],
   )
 
@@ -171,7 +168,7 @@ export default function ActivityView() {
               record.level === 'error' && 'is-error',
             )}
           >
-            <div className="activity-time">{timeByTs.get(record.timestamp) ?? formatTime(record.timestamp)}</div>
+            <div className="activity-time">{timeByTs.get(record.timestamp) ?? formatTime(record.timestamp * 1000)}</div>
             <div className={cn(
               'activity-category',
               record.category === 'tool' && 'text-link',

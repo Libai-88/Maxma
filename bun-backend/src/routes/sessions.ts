@@ -25,7 +25,13 @@ import {
 import type { MaxmaPermissionMode } from "../../../bun-sidecar/src/kernel/types";
 import { MAXMA_PERMISSION_MODES } from "../../../bun-sidecar/src/kernel/pi-contract";
 import { handleDeletePersistedSession, handleListPersistedSessions } from "../../../bun-sidecar/src/kernel/session-catalog-rpc";
-import { normalizeSessionId } from "../../../bun-sidecar/src/kernel/session-catalog";
+import { findPersistedSession, normalizeSessionId } from "../../../bun-sidecar/src/kernel/session-catalog";
+import { maxmaDataRoot } from "../../../bun-sidecar/src/kernel/project-paths";
+
+/** 会话真实创建时间来自 JSONL header；内存会话没有该字段时回退 now。 */
+function sessionCreatedAt(sid: string): string {
+  return findPersistedSession(sid, maxmaDataRoot())?.created_at ?? new Date().toISOString();
+}
 import { resolveAgentWorkspaceRoot, withAgentWorkspaceDefaults } from "../services/agent-workspace";
 import { ensureLiveSession } from "../services/session-rehydrate";
 
@@ -191,7 +197,7 @@ export function createSessionsRoutes(deps: SessionsDeps): Hono {
     const record = deps.hub.sessions.get(created.result.session_id);
     return c.json({
       session_id: created.result.session_id,
-      created_at: new Date().toISOString(),
+      created_at: sessionCreatedAt(created.result.session_id),
       engine: record?.engine ?? "pi",
     });
   });
@@ -263,7 +269,7 @@ export function createSessionsRoutes(deps: SessionsDeps): Hono {
     const sessions = [...deps.hub.sessions.entries()].map(([sid, record]) => ({
       session_id: sid,
       message_count: record.session.messages.length,
-      created_at: new Date().toISOString(),
+      created_at: sessionCreatedAt(sid),
       has_active_agent: record.currentGuard !== null,
       is_const: false,
       const_name: "",
@@ -283,7 +289,7 @@ export function createSessionsRoutes(deps: SessionsDeps): Hono {
     return c.json({
       session_id: sid,
       message_count: record.session.messages.length,
-      created_at: new Date().toISOString(),
+      created_at: sessionCreatedAt(sid),
       has_active_agent: record.currentGuard !== null,
       is_const: false,
       const_name: "",

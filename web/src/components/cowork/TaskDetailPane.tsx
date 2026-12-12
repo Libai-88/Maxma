@@ -546,11 +546,32 @@ export function TaskDetail({ onDownload, onOpenApprovals }: {
         />
       ))}
 
-      <div className="detail-tabs" role="tablist" aria-label="任务详情分区">
+      <div
+        className="detail-tabs"
+        role="tablist"
+        aria-label="任务详情分区"
+        onKeyDown={(event) => {
+          if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
+          const tabs = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')]
+          const index = tabs.indexOf(document.activeElement as HTMLButtonElement)
+          if (index < 0) return
+          event.preventDefault()
+          const next = event.key === 'Home' ? 0
+            : event.key === 'End' ? tabs.length - 1
+              : (index + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length
+          const target = tabs[next]
+          target?.focus()
+          if (target?.dataset.tab) setDetailTab(target.dataset.tab as 'steps' | 'artifacts' | 'backups' | 'logs')
+        }}
+      >
         <button
           type="button"
           role="tab"
+          id="detail-tab-steps"
+          data-tab="steps"
           aria-selected={detailTab === 'steps'}
+          aria-controls="detail-panel"
+          tabIndex={detailTab === 'steps' ? 0 : -1}
           className={detailTab === 'steps' ? 'detail-tab is-active' : 'detail-tab'}
           onClick={() => setDetailTab('steps')}
         >
@@ -559,7 +580,11 @@ export function TaskDetail({ onDownload, onOpenApprovals }: {
         <button
           type="button"
           role="tab"
+          id="detail-tab-artifacts"
+          data-tab="artifacts"
           aria-selected={detailTab === 'artifacts'}
+          aria-controls="detail-panel"
+          tabIndex={detailTab === 'artifacts' ? 0 : -1}
           className={detailTab === 'artifacts' ? 'detail-tab is-active' : 'detail-tab'}
           onClick={() => setDetailTab('artifacts')}
         >
@@ -568,7 +593,11 @@ export function TaskDetail({ onDownload, onOpenApprovals }: {
         <button
           type="button"
           role="tab"
+          id="detail-tab-backups"
+          data-tab="backups"
           aria-selected={detailTab === 'backups'}
+          aria-controls="detail-panel"
+          tabIndex={detailTab === 'backups' ? 0 : -1}
           className={detailTab === 'backups' ? 'detail-tab is-active' : 'detail-tab'}
           onClick={() => setDetailTab('backups')}
         >
@@ -577,7 +606,11 @@ export function TaskDetail({ onDownload, onOpenApprovals }: {
         <button
           type="button"
           role="tab"
+          id="detail-tab-logs"
+          data-tab="logs"
           aria-selected={detailTab === 'logs'}
+          aria-controls="detail-panel"
+          tabIndex={detailTab === 'logs' ? 0 : -1}
           className={detailTab === 'logs' ? 'detail-tab is-active' : 'detail-tab'}
           onClick={() => setDetailTab('logs')}
         >
@@ -585,7 +618,7 @@ export function TaskDetail({ onDownload, onOpenApprovals }: {
         </button>
       </div>
 
-      <div className="detail-tab-panel" role="tabpanel">
+      <div id="detail-panel" className="detail-tab-panel" role="tabpanel" aria-labelledby={`detail-tab-${detailTab}`}>
         {detailTab === 'steps' && (
           steps.length > 0
             ? <StepsTimeline steps={steps} />

@@ -228,10 +228,17 @@ export function createCollabRoutes(deps: CollabDeps): Hono {
       db.query("UPDATE collab_shares SET access_count = access_count + 1 WHERE id = ?").run(shareId);
       const share = shareRowToDict({ ...row, access_count: accessCount + 1 });
 
-      // 会话消息：pi 会话 in-process 直查
+      // 会话消息：pi 会话 in-process 直查。后端重启后会话不在内存里，不能再用
+      // 空数组冒充"空会话"——那是读不到，不是没有消息。
       const record = deps.sessions.get(row.session_id as string);
       const messages = record ? record.session.messages : [];
-      return c.json({ share, session_id: row.session_id, messages });
+      return c.json({
+        share,
+        session_id: row.session_id,
+        messages,
+        live: Boolean(record),
+        ...(record ? {} : { live_reason: '会话未在当前进程中驻留，消息暂不可读' }),
+      });
     } finally {
       db.close();
     }

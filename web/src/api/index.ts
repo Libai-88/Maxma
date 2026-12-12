@@ -106,6 +106,20 @@ export function resetToken(): void {
 /** 普通请求超时（ms）。修复 TIMEOUT-001：此前 request 无任何超时，
  *  后端挂起（sidecar 死锁等）时 saving/loading 状态永久卡死无法恢复。 */
 const REQUEST_TIMEOUT_MS = 30000
+/** 长任务超时：后端 recap/compact 走模型生成、workspace run 允许 60–120s，
+ *  统一 30s 会先 abort 但后端继续跑，后续操作被 409 挡住（用户只看到"失败(0)"）。 */
+const LONG_REQUEST_TIMEOUT_MS = 130000
+export function timeoutForUrl(url: string): number {
+  return /\/(recap|compact)(\?|$)|workspace\/roots\/[^/]+\/run(\?|$)/.test(url)
+    ? LONG_REQUEST_TIMEOUT_MS
+    : REQUEST_TIMEOUT_MS
+}
+/** 后端错误码 → 用户可读文案；未知码不直接上屏（避免 COMMAND_FAILED 这种内部字样）。 */
+const ERROR_CODE_LABELS: Record<string, string> = {
+  PATH_OUTSIDE_ROOT: '路径不能跳出工作区',
+  PATH_INVALID: '路径不合法',
+  COMMAND_FAILED: '命令执行失败，请查看诊断日志',
+}
 
 async function request<T>(url: string, options?: RequestInit): Promise<T> {
   // 桌面端始终以运行时 Token 为准，避免构建期 token 过期或串台。
@@ -138,7 +152,7 @@ async function request<T>(url: string, options?: RequestInit): Promise<T> {
     headers,
     ...options,
     // 调用方自带 signal 时优先（如取消语义），否则使用统一超时
-    signal: options?.signal ?? timeoutSignal(REQUEST_TIMEOUT_MS),
+    signal: options?.signal ?? timeoutSignal(timeoutForUrl(url)),
   })
 
   let res = await doFetch()
@@ -174,7 +188,7 @@ async function request<T>(url: string, options?: RequestInit): Promise<T> {
       // 面向本机用户的明确原因（如“路径不能跳出工作区”），可以展示。
       const structured = body as { error?: unknown }
       if (res.status >= 400 && res.status < 500 && typeof structured.error === 'string') {
-        userMsg = structured.error
+        userMsg = ERROR_CODE_LABELS[structured.error] ?? `操作失败 (${res.status})`
       }
       if (
         res.status >= 400 && res.status < 500 &&

@@ -11,6 +11,7 @@ import { Copy, ExternalLink, FileWarning, FolderOpen, Pencil, Plus, Save, X } fr
 
 import { LoadingState } from '@/components/ui/surface'
 import { extOf, formatBytes } from '@/lib/fileMeta'
+import { formatDate } from '@/lib/datetime'
 import { Markdown } from '@/components/common/Markdown'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
@@ -82,7 +83,11 @@ const KEYWORDS = new Set([
   'struct', 'trait', 'where', 'func', 'package', 'range', 'chan', 'select', 'go', 'defer',
 ])
 
-function tokenizeLine(line: string, ext: string) {
+/** 正则按 ext 缓存：此前每个可见行都 new RegExp + 拼关键词表，滚动大文件时每帧编译几十次。 */
+const TOKEN_PATTERNS = new Map<string, RegExp>()
+function tokenPattern(ext: string): RegExp {
+  const cached = TOKEN_PATTERNS.get(ext)
+  if (cached) return cached
   const allowHashComment = ['py', 'sh', 'bash', 'yml', 'yaml', 'toml'].includes(ext)
   const allowSlashComment = ['ts', 'tsx', 'js', 'jsx', 'mjs', 'cjs', 'json', 'css', 'scss', 'go', 'rs', 'sql'].includes(ext)
   const slashComment = '//.*|/\\*.*?\\*/'
@@ -98,6 +103,12 @@ function tokenizeLine(line: string, ext: string) {
     + `|(?<number>\\b\\d+(?:\\.\\d+)?\\b)`,
     'g',
   )
+  TOKEN_PATTERNS.set(ext, pattern)
+  return pattern
+}
+
+function tokenizeLine(line: string, ext: string) {
+  const pattern = tokenPattern(ext)
   const parts: Array<{ text: string; cls?: string }> = []
   let last = 0
   for (const match of line.matchAll(pattern)) {
@@ -199,7 +210,7 @@ function PreviewBody({
       <div className="flex flex-1 flex-col items-center justify-center gap-2 p-6 text-center">
         <FileWarning className="size-6 text-muted-foreground" />
         <p className="text-caption text-muted-foreground">{preview.message}</p>
-        <p className="text-micro text-muted-foreground">{formatBytes(tab.size)} · {new Date(tab.mtime).toLocaleString()}</p>
+        <p className="text-micro text-muted-foreground">{formatBytes(tab.size)} · {formatDate(tab.mtime)}</p>
       </div>
     )
   }
@@ -306,7 +317,7 @@ export function FilePreview({
             ))}
           </nav>
           <p className="text-micro text-muted-foreground">
-            {formatBytes(active.size)} · {new Date(active.mtime).toLocaleString()}
+            {formatBytes(active.size)} · {formatDate(active.mtime)}
             {draft?.dirty ? ' · 未保存' : ''}
           </p>
         </div>

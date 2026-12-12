@@ -726,3 +726,13 @@ git -c core.sshCommand="ssh -i <key> -o IdentitiesOnly=yes -o StrictHostKeyCheck
 - 仿真清理：解压副本 280 MB + 用户工作区 + 误写 `/d/d` 目录 + 启动日志全部删除，端口 8161 释放。
 - 工作区指针：主仓 master 更新到 `70facd8e`；HTTPS 推送被重置时改走 GitHub API 建 tree+commit 更新 ref（只改 gitlink，不上传文件 blob，避开密钥替换污染）。
 
+### P7 缺陷修复、渲染收敛与发布工程化（2026-12-12）
+
+- A 组真 bug：扩展对话框超时倒计时不再被每帧重渲染重置（回调入 ref、deadline 存 ref、依赖收敛）；冷会话复活加单飞 + 20s 超时（`session-rehydrate.ts`）；收藏坏 YAML 不再降级空集合、写入被拒（默认引擎走 `stickers/legacy.ts`，legacy 开关走 `sticker-favorites.ts`，两条路径同语义）；kernel 事件异常写 error-collector 不再静默丢帧；前端请求按 URL 区分长任务超时（recap/compact/run 130s），字符串错误码映射为可读文案。
+- workspace-fs：`resolveWorkspacePath` 返回校验过的 canonical realpath，消除「校验 realpath、打开词法路径」的 TOCTOU；符号链接仍拒绝。
+- B 组性能：artifact 提取词表兜底限前 200 词、预览只读前 16KB（原整文件 readFileSync）；ChatView 的 taskBrief/taskReview stamp 不再每帧 JSON.stringify 大对象；useChat 稳定 turns 引用（长度/末尾轮次变化才重建）避免击穿 WorkbenchHost 的 paneProps memo；SessionDrawer 订阅去重后的 allSessionStatuses；AppShell 的抽屉/媒体预览改为首次打开才挂载 lazy；FilePreview 高亮正则按 ext 模块级缓存；ChangesPane 变更行加 `content-visibility:auto`。
+- C 组假阴性：PrivacyView / ProvidersView 读取失败给错误态 + 重试；collab 分享在会话不驻留内存时返回 `live:false + live_reason`，不再用空数组冒充空会话；`/api/sessions` 三处 `created_at` 改用 JSONL header 的真实时间戳。
+- D 组发布工程化：CI 新增 web-portable job（`build-portable.bat` + smoke + 产物条目断言）；`pack-portable-zip.py` 从 version.py 推导带版本号输出名、生成二进制模式 `.sha256`、清理旧包；Electron 端口优先读 `MAXMA_API_PORT`，桌面包随附 README/precheck/Stop。
+- E 组清理：审计追加写改 JSONL（走 log-sink，列表兼容旧 JSON）、快照列表只读元数据不读 base64 正文、审批过期扫描改单条 UPDATE+事务批量 INSERT；新增 `lib/datetime.ts`（zh-CN/h23）统一日期格式化，两处重复 formatBytes 收口到 `lib/fileMeta.ts`；两处 tablist 补 roving tabindex 与方向键导航。
+- 回归：web 309 pass、后端全量 636 pass、sidecar 定向 21 pass、打包契约 20 pass；三端 tsc 干净。真机：流式 1–20 完整输出、会话抽屉可用、会话 created_at 为真实时间。
+

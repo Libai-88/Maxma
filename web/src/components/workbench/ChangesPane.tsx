@@ -5,7 +5,7 @@
  * P3 的 stage/commit 会在此面板上增加显式审批，不会自动 push。
  */
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type CSSProperties } from 'react'
 import { ChevronDown, FileDiff, RefreshCw } from 'lucide-react'
 
 import { api } from '@/api'
@@ -269,7 +269,8 @@ export function ChangesPane() {
           <div className="max-h-[30%] min-h-24 overflow-y-auto scrollbar-thin border-y border-[var(--nd-rule)] bg-[var(--nd-paper)]">
             {status.files.length === 0 && <p className="px-3 py-4 text-center text-caption text-muted-foreground">工作区是干净的。</p>}
             {status.files.map((file) => (
-              <div key={`${file.path}-${file.oldPath ?? ''}`} className="border-b border-border/60 last:border-b-0">
+              <div key={`${file.path}-${file.oldPath ?? ''}`} className="border-b border-border/60 last:border-b-0"
+                style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 58px' } as CSSProperties}>
                 <button
                   type="button"
                   className={cn('flex w-full items-center gap-2 px-2 py-1.5 text-left text-caption hover:bg-accent/30', selected?.path === file.path && 'bg-accent/40')}

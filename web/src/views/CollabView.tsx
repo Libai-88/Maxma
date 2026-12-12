@@ -7,12 +7,9 @@ import { Spinner } from '@/components/ui/spinner'
 import { confirmAction } from '@/components/common/ConfirmDialog'
 import { safeCopyText } from '@/lib/clipboard'
 import { showToast } from '@/lib/toast'
+import { formatDate } from '@/lib/datetime'
 import type { SessionShare, SessionSnapshot } from '@/types/collab'
 import { Trash2, Plus, Copy, RotateCcw, Lock } from 'lucide-react'
-
-function formatDate(s: string): string {
-  try { return new Date(s).toLocaleString('zh-CN') } catch { return s }
-}
 
 /** 协作：会话分享链接与快照管理。 */
 export default function CollabView() {
@@ -170,8 +167,8 @@ export default function CollabView() {
                   <div className="min-w-0 flex-1">
                     <p className="truncate font-mono text-micro">{share.share_id}</p>
                     <p className="mt-0.5 flex flex-wrap items-center gap-x-2 font-mono text-micro text-muted-foreground">
-                      <span>{formatDate(share.created_at)}</span>
-                      {share.expires_at && <span className="text-status-warn">过期于 {formatDate(share.expires_at)}</span>}
+                      <span>{formatDate(share.created_at, share.created_at)}</span>
+                      {share.expires_at && <span className="text-status-warn">过期于 {formatDate(share.expires_at, share.expires_at)}</span>}
                       {share.password_protected && (
                         <span className="inline-flex items-center gap-0.5"><Lock className="size-2.5" />密码</span>
                       )}
@@ -209,7 +206,7 @@ export default function CollabView() {
                   <div className="min-w-0 flex-1">
                     <p className="truncate font-mono text-micro">{snap.snapshot_id}</p>
                     <p className="mt-0.5 font-mono text-micro text-muted-foreground">
-                      {formatDate(snap.created_at)}
+                      {formatDate(snap.created_at, snap.created_at)}
                       {typeof snap.turn_count === 'number' ? ` · ${snap.turn_count} 条消息` : ''}
                       {snap.restorable === false ? ' · 无可恢复位置' : ''}
                     </p>

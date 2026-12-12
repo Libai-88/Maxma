@@ -35,18 +35,40 @@ function validateStickerRef(category: string, filename: string): string | null {
   return null;
 }
 
+/** 文件存在但解析/读取失败：不允许降级为空集合，否则下一次写入会把用户收藏覆盖成 1 条。
+ *  （MAXMA_STICKER_ENGINE=legacy 回滚路径；默认引擎走 stickers/legacy.ts 的同名语义。） */
 function loadYamlSafe(filePath: string, defaults: Record<string, unknown>): Record<string, unknown> {
-  try {
-    if (!fs.existsSync(filePath)) {
-      fs.mkdirSync(path.dirname(filePath), { recursive: true });
-      writeYaml(filePath, defaults);
-      return defaults;
-    }
-    const parsed = Bun.YAML.parse(fs.readFileSync(filePath, "utf8")) as Record<string, unknown> | null;
-    return parsed ?? {};
-  } catch {
-    return {};
+  if (!fs.existsSync(filePath)) {
+    fs.mkdirSync(path.dirname(filePath), { recursive: true });
+    writeYaml(filePath, defaults);
+    return defaults;
   }
+  let raw: string;
+  try {
+    raw = fs.readFileSync(filePath, "utf8");
+  } catch (err) {
+    throw new StickerStoreError(`读取收藏配置失败：${String(err)}`);
+  }
+  try {
+    const parsed = Bun.YAML.parse(raw) as Record<string, unknown> | null;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      throw new StickerStoreError("收藏配置格式错误");
+    }
+    return parsed;
+  } catch (err) {
+    if (err instanceof StickerStoreError) throw err;
+    throw new StickerStoreError(`收藏配置解析失败：${String(err)}`);
+  }
+}
+
+class StickerStoreError extends Error {}
+
+/** 路由层统一把存储错误映射成 503，不让坏文件变成"空收藏"。 */
+function storeErrorResponse(c: { json: (body: unknown, status?: number) => Response }, err: unknown): Response {
+  if (err instanceof StickerStoreError) {
+    return c.json({ detail: err.message }, 503);
+  }
+  throw err;
 }
 
 function writeYaml(filePath: string, data: Record<string, unknown>): void {
@@ -121,7 +143,9 @@ export function createStickerFavoritesRoutes(): Hono {
   const app = new Hono();
 
   app.get("/api/stickers/favorites", (c) => {
-    const data = loadYamlSafe(favoritesPath(), { favorites: [] });
+    let data: Record<string, unknown>;
+    try { data = loadYamlSafe(favoritesPath(), { favorites: [] }); }
+    catch (err) { return storeErrorResponse(c, err); }
     const favorites = Array.isArray(data.favorites) ? data.favorites : [];
     const result = favorites.map((item) => {
       const copy = { ...(item as Record<string, unknown>) } as Record<string, unknown>;
@@ -140,7 +164,9 @@ export function createStickerFavoritesRoutes(): Hono {
     if (invalid) return c.json({ detail: invalid }, 400);
     if (!stickerExists(category, filename)) return c.json({ detail: "表情不存在" }, 404);
 
-    const data = loadYamlSafe(favoritesPath(), { favorites: [] });
+    let data: Record<string, unknown>;
+    try { data = loadYamlSafe(favoritesPath(), { favorites: [] }); }
+    catch (err) { return storeErrorResponse(c, err); }
     const favorites: Record<string, unknown>[] = Array.isArray(data.favorites) ? (data.favorites as Record<string, unknown>[]) : [];
     if (favorites.some((f) => f.filename === filename && f.category === category)) {
       return c.json({ success: false, message: "已在收藏中" });
@@ -153,7 +179,9 @@ export function createStickerFavoritesRoutes(): Hono {
   app.delete("/api/stickers/favorites", (c) => {
     const filename = c.req.query("filename") ?? "";
     const category = c.req.query("category") ?? "";
-    const data = loadYamlSafe(favoritesPath(), { favorites: [] });
+    let data: Record<string, unknown>;
+    try { data = loadYamlSafe(favoritesPath(), { favorites: [] }); }
+    catch (err) { return storeErrorResponse(c, err); }
     const favorites: Record<string, unknown>[] = Array.isArray(data.favorites) ? (data.favorites as Record<string, unknown>[]) : [];
     const next = favorites.filter(
       (f) => !(f.filename === filename && f.category === category),
@@ -183,7 +211,9 @@ export function createStickerFavoritesRoutes(): Hono {
 
   app.get("/api/stickers/recent", (c) => {
     const limit = Number(c.req.query("limit") ?? 50) || 50;
-    const data = loadYamlSafe(recentPath(), { recent: [] });
+    let data: Record<string, unknown>;
+    try { data = loadYamlSafe(recentPath(), { recent: [] }); }
+    catch (err) { return storeErrorResponse(c, err); }
     const recent = Array.isArray(data.recent) ? data.recent : [];
     const result: Array<Record<string, unknown>> = [];
     const seen = new Set<string>();

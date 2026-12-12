@@ -41,7 +41,9 @@ import {
   legacyRecent,
   randomByCategory,
   recommendations,
+  StickerStoreError,
 } from "../stickers/legacy";
+
 import {
   deleteRemotePack,
   exportPack,
@@ -55,6 +57,14 @@ import {
   isSafePackId,
   legacyFavoritesPath,
 } from "../stickers/paths";
+
+/** 存储错误（坏 YAML）→ 503；不把「读不到」变成空收藏。 */
+function stickerStoreError(c: { json: (body: unknown, status?: number) => Response }, err: unknown): Response {
+  if (err instanceof StickerStoreError) {
+    return c.json({ detail: err.message }, 503);
+  }
+  throw err;
+}
 
 const CATEGORY_RE = /^[\w\u4e00-\u9fff-]+$/;
 const FILENAME_RE = /^[\w.-]+\.(webp|png|jpg|jpeg|gif)$/i;
@@ -415,8 +425,12 @@ export function createStickerRoutes(): Hono {
   });
 
   app.get("/api/stickers/favorites", (c) => {
-    const favorites = legacyFavorites();
-    return c.json({ favorites });
+    try {
+      const favorites = legacyFavorites();
+      return c.json({ favorites });
+    } catch (err) {
+      return stickerStoreError(c, err);
+    }
   });
 
   app.post("/api/stickers/favorites", async (c) => {
@@ -425,7 +439,9 @@ export function createStickerRoutes(): Hono {
     const invalid = validateLegacyRef(ref.category, ref.filename);
     if (invalid) return c.json({ detail: invalid }, 400);
     if (!legacyResolve(ref.category, ref.filename)) return c.json({ detail: "表情不存在" }, 404);
-    const favorites = legacyFavorites();
+    let favorites: Array<Record<string, unknown>>;
+    try { favorites = legacyFavorites(); }
+    catch (err) { return stickerStoreError(c, err); }
     if (favorites.some((f) => f.category === ref.category && f.filename === ref.filename)) {
       return c.json({ success: false, message: "已在收藏中" });
     }
@@ -440,7 +456,9 @@ export function createStickerRoutes(): Hono {
   app.delete("/api/stickers/favorites", (c) => {
     const filename = c.req.query("filename") || "";
     const category = c.req.query("category") || "";
-    const favorites = legacyFavorites();
+    let favorites: Array<Record<string, unknown>>;
+    try { favorites = legacyFavorites(); }
+    catch (err) { return stickerStoreError(c, err); }
     const next = favorites.filter((f) => !(f.filename === filename && f.category === category));
     if (next.length === favorites.length) return c.json({ success: false, message: "未找到收藏" });
     writeYamlAtomic(
