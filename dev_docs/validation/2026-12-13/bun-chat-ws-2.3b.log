@@ -1,0 +1,47 @@
+bun test v1.3.14 (0d9b296a)
+
+bun-backend\tests\chat-ws-2.3b.test.ts:
+[db] Initialized new database at D:\Temp\maxma-ws23b-blN6b9\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-ws23b-blN6b9\api\data\maxma.db (v15)
+(pass) 回合富化层（阶段 2.3b） > chat → turn_start 埋点 + prompt 下发；token 事件携带本轮 turn_id [1245.16ms]
+[db] Initialized new database at D:\Temp\maxma-ws23b-2kxQI8\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-ws23b-2kxQI8\api\data\maxma.db (v15)
+(pass) 回合富化层（阶段 2.3b） > answer 吞流、done 重合成 answer(turn_id)+done(context_usage,empty) [138.12ms]
+[db] Initialized new database at D:\Temp\maxma-ws23b-3KNVni\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-ws23b-3KNVni\api\data\maxma.db (v15)
+(pass) 回合富化层（阶段 2.3b） > 空回复 → done.empty=true，无 answer [142.92ms]
+[db] Initialized new database at D:\Temp\maxma-ws23b-b8MJ7l\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-ws23b-b8MJ7l\api\data\maxma.db (v15)
+(pass) 回合富化层（阶段 2.3b） > tool_end 输出 >100KB 截断 + truncated 标记 [142.70ms]
+[db] Initialized new database at D:\Temp\maxma-ws23b-QXxikV\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-ws23b-QXxikV\api\data\maxma.db (v15)
+(pass) 回合富化层（阶段 2.3b） > 写类工具 tool_end → 合成 artifact 事件（真实文件） [123.52ms]
+[db] Initialized new database at D:\Temp\maxma-ws23b-nnadu7\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-ws23b-nnadu7\api\data\maxma.db (v15)
+(pass) 回合富化层（阶段 2.3b） > remember_memory 工具 → done 后合成 memory_* 事件流 [165.76ms]
+[db] Initialized new database at D:\Temp\maxma-ws23b-tGBeYR\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-ws23b-tGBeYR\api\data\maxma.db (v15)
+(pass) 回合富化层（阶段 2.3b） > 同一调用被反复审批 → 第三次触发 APPROVAL_LOOP 并停轮 [128.79ms]
+[db] Initialized new database at D:\Temp\maxma-ws23b-EWUduw\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-ws23b-EWUduw\api\data\maxma.db (v15)
+(pass) 回合富化层（阶段 2.3b） > cancel 在途回合 → done{cancelled:true} [170.35ms]
+[db] Initialized new database at D:\Temp\maxma-ws23b-7dAKZR\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-ws23b-7dAKZR\api\data\maxma.db (v15)
+(pass) 回合富化层（阶段 2.3b） > 多次模型响应、缺失用量和 cache_warm 分别写入用量账本 [155.07ms]
+[db] Initialized new database at D:\Temp\maxma-ws23b-fe94Qt\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-ws23b-fe94Qt\api\data\maxma.db (v15)
+(pass) 回合富化层（阶段 2.3b） > WS 限流：超过 capacity 后 chat → error{RATE_LIMITED} [395.01ms]
+[db] Initialized new database at D:\Temp\maxma-ws23b-RkQFZe\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-ws23b-RkQFZe\api\data\maxma.db (v15)
+(pass) 回合富化层（阶段 2.3b） > steer/follow_up → 调用对应 RPC 并广播 queued [138.47ms]
+[db] Initialized new database at D:\Temp\maxma-ws23b-CGnH5Y\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-ws23b-CGnH5Y\api\data\maxma.db (v15)
+(pass) 回合富化层（阶段 2.3b） > 完成回合后可接受验收，并按反馈开启修订回合 [173.08ms]
+[db] Initialized new database at D:\Temp\maxma-ws23b-H2eXqK\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-ws23b-H2eXqK\api\data\maxma.db (v15)
+(pass) 回合富化层（阶段 2.3b） > 最后一个连接断开会取消在途回合 [137.29ms]
+
+ 13 pass
+ 0 fail
+ 54 expect() calls
+Ran 13 tests across 1 file. [3.37s]

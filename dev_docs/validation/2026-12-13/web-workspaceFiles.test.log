@@ -1,0 +1,14 @@
+bun test v1.3.14 (0d9b296a)
+
+tests\workspaceFiles.test.ts:
+(pass) 工作区文件纯函数 > joinAbsolute 跟随根目录的分隔符风格，不产生双斜杠 [0.49ms]
+(pass) 工作区文件纯函数 > joinAbsolute 处理 Windows 盘符反斜杠与相对路径里的正斜杠混用 [0.04ms]
+(pass) 工作区文件纯函数 > textPreviewOf 按扩展名区分 markdown 与纯文本，两者都带 hash [0.17ms]
+(pass) 工作区文件纯函数 > isConflictMessage 认后端 409、FILE_CONFLICT 与中文提示三种形状 [0.12ms]
+(pass) 工作区文件纯函数 > isBinaryMessage 只认二进制相关字样 [0.05ms]
+(pass) 工作区文件纯函数 > disposePreview 只对 blob 类预览释放 URL，文本/错误预览不碰 URL [0.22ms]
+
+ 6 pass
+ 0 fail
+ 22 expect() calls
+Ran 6 tests across 1 file. [51.00ms]

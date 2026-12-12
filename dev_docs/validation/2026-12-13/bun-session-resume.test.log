@@ -1,0 +1,16 @@
+bun test v1.3.14 (0d9b296a)
+
+bun-backend\tests\session-resume.test.ts:
+(pass) session catalog（磁盘发现） > 列出 fixture 会话：id 归一化、消息数、预览 [25.24ms]
+(pass) session catalog（磁盘发现） > uuid（带连字符）也能归一化匹配与恢复 [9.36ms]
+(pass) session catalog（磁盘发现） > 会话名随文件回读：重启后标题不退回 id [16.51ms]
+(pass) session catalog（磁盘发现） > 损坏文件跳过，不影响其它会话 [12.73ms]
+(pass) REST：history / resume / delete > history 列磁盘会话且不外泄 file 字段 [11.61ms]
+(pass) REST：history / resume / delete > history 的 active 跟随 hub 状态 [11.09ms]
+(pass) REST：history / resume / delete > resume 拒绝非法 id；未知历史 404 [8.23ms]
+(pass) REST：history / resume / delete > DELETE 删除未恢复的历史会话文件 [362.27ms]
+
+ 8 pass
+ 0 fail
+ 21 expect() calls
+Ran 8 tests across 1 file. [3.33s]

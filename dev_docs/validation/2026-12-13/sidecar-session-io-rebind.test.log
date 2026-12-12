@@ -1,0 +1,9 @@
+bun test v1.3.14 (0d9b296a)
+
+tests\session-io-rebind.test.ts:
+(pass) 会话事件出口换绑 > 换绑后引擎事件去新 io，旧 io 收不到 [0.52ms]
+
+ 1 pass
+ 0 fail
+ 3 expect() calls
+Ran 1 test across 1 file. [1.50s]

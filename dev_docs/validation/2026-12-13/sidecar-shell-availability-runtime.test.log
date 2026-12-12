@@ -1,0 +1,11 @@
+bun test v1.3.14 (0d9b296a)
+
+tests\shell-availability-runtime.test.ts:
+(pass) shell-availability 运行时 > force none：工具表替换、提示、PATH 补齐都不做 [2.43ms]
+(pass) shell-availability 运行时 > force bash：保留 bash、无提示、bashPath 来自覆盖值 [0.55ms]
+(pass) shell-availability 运行时 > 真实探测结果在进程内缓存（同对象） [2.31ms]
+
+ 3 pass
+ 0 fail
+ 9 expect() calls
+Ran 3 tests across 1 file. [86.00ms]

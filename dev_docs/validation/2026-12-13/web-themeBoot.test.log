@@ -1,0 +1,12 @@
+bun test v1.3.14 (0d9b296a)
+
+tests\themeBoot.test.ts:
+(pass) theme-boot.js 与外观模块 > 三个存储键与常量一致 [1.47ms]
+(pass) theme-boot.js 与外观模块 > 每个主题家族都在脚本的白名单里（新增主题忘了同步会打回默认） [0.16ms]
+(pass) theme-boot.js 与外观模块 > 后加的浅色主题在首帧就得到浅色引导色 [0.64ms]
+(pass) theme-boot.js 与外观模块 > index.html 在 bundle 之前同步加载它 [0.09ms]
+
+ 4 pass
+ 0 fail
+ 19 expect() calls
+Ran 4 tests across 1 file. [66.00ms]

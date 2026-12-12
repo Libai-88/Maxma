@@ -7,12 +7,14 @@
  */
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { ensureBunRuntime, cleanupPortableData } from "./_portable-runtime.mjs";
 
 const portableDir = process.argv[2] ?? path.resolve(import.meta.dir, "../dist/web-portable");
-const bunExe = path.join(portableDir, "bun.exe");
 const serverJs = path.join(portableDir, "server.js");
 
-if (!fs.existsSync(bunExe) || !fs.existsSync(serverJs)) {
+const bunExe = ensureBunRuntime(portableDir);
+
+if (!bunExe || !fs.existsSync(bunExe) || !fs.existsSync(serverJs)) {
   console.error(`✗ 找不到便携包运行文件：${portableDir}`);
   process.exit(2);
 }
@@ -126,20 +128,7 @@ try {
   failures.push(String(err?.message ?? err));
 } finally {
   try { proc.kill(); } catch { /* 已退出 */ }
-  // 清理本次运行产生的运行时产物，但保留预置配置（与 build/portable-smoke-test.ps1 同规则）
-  const keep = new Set([
-    path.join(dataDir, "api", "data", "mcp_servers.yaml"),
-    path.join(dataDir, "api", "data", "news.yaml"),
-  ]);
-  const walk = (dir) => {
-    if (!fs.existsSync(dir)) return;
-    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-      const p = path.join(dir, e.name);
-      if (e.isDirectory()) { walk(p); try { fs.rmdirSync(p); } catch { /* 非空则留 */ } }
-      else if (!keep.has(p)) { try { fs.rmSync(p, { force: true }); } catch { /* 占用则留 */ } }
-    }
-  };
-  walk(dataDir);
+  cleanupPortableData(dataDir);
   console.log(`(已清理便携包 data/ 的运行时产物，保留预置配置)`);
 }
 

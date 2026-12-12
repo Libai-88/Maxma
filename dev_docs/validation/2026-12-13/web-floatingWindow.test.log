@@ -1,0 +1,14 @@
+bun test v1.3.14 (0d9b296a)
+
+tests\floatingWindow.test.ts:
+(pass) floatingWindow > 默认停靠右下、输入框上方，且不出视口 [0.29ms]
+(pass) floatingWindow > 窗口比视口还高时贴住上边而不是负数 [0.04ms]
+(pass) floatingWindow > 拖到左上/右下越界都被钳回，且留出边距 [0.12ms]
+(pass) floatingWindow > 小视口下不会算出比边距更小的值（钳制的上下界不交叉） [0.04ms]
+(pass) floatingWindow > 存储内容损坏/缺失时返回 null，调用方回退默认锚点 [0.41ms]
+(pass) floatingWindow > 写入失败不抛出（隐私模式/配额满时拖动仍要能用） [0.18ms]
+
+ 6 pass
+ 0 fail
+ 12 expect() calls
+Ran 6 tests across 1 file. [56.00ms]

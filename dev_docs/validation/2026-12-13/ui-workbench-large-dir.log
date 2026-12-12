@@ -1,0 +1,387 @@
+后端就绪：http://127.0.0.1:8137
+界面驱动结果： {
+  "stage": "done",
+  "ok": true,
+  "checks": {
+    "agentHiddenView": {
+      "url": "http://127.0.0.1:8137/api/health",
+      "visible": false
+    },
+    "paneMenu": [
+      {
+        "id": "reasoning",
+        "label": "推理"
+      },
+      {
+        "id": "tasks",
+        "label": "任务"
+      },
+      {
+        "id": "canvas",
+        "label": "画布"
+      },
+      {
+        "id": "files",
+        "label": "文件"
+      },
+      {
+        "id": "changes",
+        "label": "变更"
+      },
+      {
+        "id": "commands",
+        "label": "命令"
+      },
+      {
+        "id": "browser",
+        "label": "浏览器"
+      }
+    ],
+    "designUndoRedo": {
+      "beforeX": 360,
+      "applied": 40,
+      "undo": true,
+      "redo": true
+    },
+    "canvasExportToChat": {
+      "bytes": 91362,
+      "forks": 1,
+      "status": 200,
+      "ms": 12
+    },
+    "designCanvas": {
+      "blank": {
+        "width": 1080,
+        "height": 1080,
+        "count": 0,
+        "hash": 2531737421
+      },
+      "text": {
+        "count": 1,
+        "selected": true,
+        "hash": 560028624
+      },
+      "shape": {
+        "count": 2,
+        "layers": 3,
+        "text": "图层\n图层\n3\n图片\n矩形\nMaxma 设计画布 E2E\n成组\n解组"
+      },
+      "image": {
+        "count": 3,
+        "layerPresent": true
+      },
+      "presetA4": {
+        "width": 1240,
+        "height": 1754,
+        "count": 3
+      },
+      "agent": {
+        "applied": true,
+        "readCount": 3,
+        "exported": "Agent接管画布.png",
+        "queuedForChat": true,
+        "batchUndo": true,
+        "redo": true
+      },
+      "exportedToChat": true
+    },
+    "treeWindow": 17,
+    "lazyTree": true,
+    "breadcrumb": true,
+    "openPathGuard": "Error invoking remote method 'maxma:open-path': Error: 只允许从文件面板打开 HTML 文件",
+    "multiTab": true,
+    "closeTab": true,
+    "filter": true,
+    "ignored": true,
+    "rename": true,
+    "htmlSourceOnly": true,
+    "binary": true,
+    "largeFile": true,
+    "image": true,
+    "resize": {
+      "before": 380,
+      "after": 404
+    },
+    "maximize": {
+      "aside": 1024,
+      "parent": 1024
+    },
+    "restoreWidth": 404,
+    "search": {
+      "tree": "递归搜索：1 个文件\n\nmain.ts · src\n59 B",
+      "hint": "递归搜索：1 个文件"
+    },
+    "editor": {
+      "saved": true,
+      "bytes": 75,
+      "mode": "codemirror"
+    },
+    "paneKeepAlive": {
+      "draftPreserved": true,
+      "closedHidden": true,
+      "saved": true
+    },
+    "commandRunner": {
+      "output": "maxma-command-ok\r\n",
+      "enabled": true
+    },
+    "diff": {
+      "header": "",
+      "patch": "diff --git a/README.md b/README.md\nindex e71740b..43afccc 100644\n--- a/README.md\n+++ b/README.md\n@@ -1,3 +1,5 @@\n+<!--maxma-editor-smoke-->\n+<!--maxma-keepalive-->\n # Workbench P1 smoke\n \n file pane reads this text.\n "
+    },
+    "gitWrite": {
+      "subject": "UI acceptance commit",
+      "clean": true,
+      "pushed": false
+    },
+    "tasks": true,
+    "browser": {
+      "url": "http://127.0.0.1:8137/api/health",
+      "visible": true
+    },
+    "browserNav": {
+      "externalUrls": [
+        "http://127.0.0.1:8137/api/health?step=2"
+      ]
+    },
+    "browserAgent": {
+      "snapshotChars": 696,
+      "screenshotBytes": 86960,
+      "unknownRejected": "unknown action: rm-rf",
+      "elements": 1
+    },
+    "smokeFocus": {
+      "window": true,
+      "webContents": true,
+      "alwaysOnTop": true
+    },
+    "browserToolE2E": {
+      "ok": true,
+      "url": "http://127.0.0.1:54824/",
+      "tool": "browser_navigate/browser_read/browser_act",
+      "elements": 7,
+      "roles": [
+        "textbox:Your name",
+        "combobox:Choice",
+        "button:Greet",
+        "button:Document",
+        "checkbox:I agree",
+        "option:Alpha",
+        "option:Beta"
+      ],
+      "fillLength": 5,
+      "enterText": "Enter Maxma",
+      "selectValue": "b",
+      "checked": true,
+      "clickPoint": {
+        "x": 110,
+        "y": 129
+      },
+      "coordinateClick": true,
+      "drag": {
+        "from": {
+          "x": 28,
+          "y": 244
+        },
+        "to": {
+          "x": 188,
+          "y": 304
+        },
+        "steps": 20
+      },
+      "dragText": "Drag 20,20 -> 180,80",
+      "uploadNames": [
+        "browser-upload.txt"
+      ],
+      "uploadText": "File browser-upload.txt",
+      "scrollIntoViewY": 388,
+      "clickResult": "Hello Maxma b yes",
+      "evaluated": "Hello Maxma b yes",
+      "consoleLog": "maxma-greeted",
+      "invalidRefRejected": "浏览器控制失败：ref e999 已失效；请重新 snapshot 后再操作",
+      "tabCountBefore": 1,
+      "tabCountAfterNew": 2,
+      "downloadTabId": "tab-2",
+      "downloadName": "maxma-e2e-download.txt",
+      "downloadPath": "D:\\Temp\\maxma-uiwb-agent-SBIS2S\\downloads\\maxma-e2e-download.txt",
+      "downloadBytes": 20,
+      "tabCountAfterClose": 1,
+      "batch": {
+        "steps": 5,
+        "batchMs": 72,
+        "sequentialMs": 311,
+        "batchResultChars": 883,
+        "sequentialResultChars": 3869,
+        "stoppedAtFailureStep": 2
+      }
+    },
+    "browserUiBeforeTabs": {
+      "newTab": 1,
+      "newTabVisible": true,
+      "newTabDisabled": false,
+      "tabLabels": [
+        "Maxma Native Gate"
+      ],
+      "addressVisible": true,
+      "bodyText": "浏览器页面由桌面端原生视图承载\n\n网页运行在独立会话里，读不到 Maxma 界面和本地文件。"
+    },
+    "pickerHidesNative": {
+      "hiddenWhileOpen": true,
+      "restoredAfterClose": true
+    },
+    "browserTabs": {
+      "before": 1,
+      "afterNew": 2,
+      "labels": [
+        "Maxma Native Gate",
+        "127.0.0.1:8137/api/health?tab=2"
+      ],
+      "afterClose": 1
+    },
+    "browserDownloads": {
+      "name": "maxma-e2e-download.txt",
+      "bytes": 20,
+      "panel": true
+    },
+    "networkAllowlistDefault": "allowed",
+    "networkAllowlistMain": "网络 allowlist 拒绝访问 127.0.0.1；当前只允许 example.com",
+    "networkAllowlistSubresource": {
+      "host": "blocked.invalid",
+      "url": "http://blocked.invalid/pixel.png",
+      "tabId": "tab-1",
+      "at": 1797096684828
+    },
+    "networkAllowlistReset": "all",
+    "annotatorEscape": true,
+    "annotatorPrompt": {
+      "replaced": true,
+      "sample": "E2E 标注文字"
+    },
+    "annotatorState": {
+      "tool": "text",
+      "shapeCount": 2,
+      "undoEnabled": true
+    },
+    "annotator": {
+      "before": 3033644161,
+      "rect": 237477561,
+      "after": 3234985580,
+      "text": true
+    },
+    "screenshotToChat": true,
+    "elementPicker": {
+      "overlay": true,
+      "target": "pre",
+      "chip": true,
+      "composer": ""
+    },
+    "zoom": [
+      {
+        "factor": 1.25,
+        "rect": {
+          "x": 612.3333740234375,
+          "y": 314.20001220703125,
+          "width": 392.4666748046875,
+          "height": 326.2666931152344
+        },
+        "native": {
+          "x": 765,
+          "y": 393,
+          "width": 490,
+          "height": 408
+        }
+      },
+      {
+        "factor": 1.5,
+        "rect": {
+          "x": 232.88888549804688,
+          "y": 316.5069580078125,
+          "width": 604.4444580078125,
+          "height": 211.875
+        },
+        "native": {
+          "x": 350,
+          "y": 476,
+          "width": 906,
+          "height": 318
+        }
+      }
+    ],
+    "overlayHidesNative": true,
+    "tabHidesBrowser": true,
+    "narrow": {
+      "scrollWidth": 754,
+      "clientWidth": 754,
+      "bodyScrollWidth": 754,
+      "workbenchWidth": 512,
+      "parentWidth": 512,
+      "narrowOverlay": true,
+      "splitter": false
+    },
+    "lightTheme": "flexoki-light",
+    "designCanvasPersistence": {
+      "name": "E2E 设计画布",
+      "width": 1240,
+      "height": 1754,
+      "count": 3
+    },
+    "sessionTabs": {
+      "before": "新会话",
+      "outcome": "reused",
+      "afterNew": [
+        "新会话"
+      ],
+      "afterBack": [
+        "新会话"
+      ],
+      "max": 1
+    },
+    "webTabs": [
+      {
+        "id": "reasoning",
+        "label": "推理"
+      },
+      {
+        "id": "tasks",
+        "label": "任务"
+      },
+      {
+        "id": "canvas",
+        "label": "画布"
+      }
+    ]
+  },
+  "screenshots": {
+    "paneMenu": "D:\\Maxma\\MaxmaHere\\dev_docs\\visual\\workbench-pane-picker.png",
+    "designBlank": "D:\\Maxma\\MaxmaHere\\dev_docs\\visual\\workbench-design-canvas-blank.png",
+    "design": "D:\\Maxma\\MaxmaHere\\dev_docs\\visual\\workbench-design-canvas.png",
+    "designEditor": "D:\\Maxma\\MaxmaHere\\dev_docs\\visual\\workbench-design-canvas-editor.png",
+    "designA4": "D:\\Maxma\\MaxmaHere\\dev_docs\\visual\\workbench-design-canvas-a4.png",
+    "designAgent": "D:\\Maxma\\MaxmaHere\\dev_docs\\visual\\workbench-design-canvas-agent.png",
+    "maximized": "D:\\Maxma\\MaxmaHere\\dev_docs\\visual\\workbench-p1-maximized.png",
+    "files": "D:\\Maxma\\MaxmaHere\\dev_docs\\visual\\workbench-p1-files.png",
+    "editor": "D:\\Maxma\\MaxmaHere\\dev_docs\\visual\\workbench-p2-editor.png",
+    "commands": "D:\\Maxma\\MaxmaHere\\dev_docs\\visual\\workbench-p2-commands.png",
+    "changes": "D:\\Maxma\\MaxmaHere\\dev_docs\\visual\\workbench-p2-changes.png",
+    "tasks": "D:\\Maxma\\MaxmaHere\\dev_docs\\visual\\workbench-p3-tasks.png",
+    "paneMenuBrowser": "D:\\Maxma\\MaxmaHere\\dev_docs\\visual\\workbench-pane-picker-browser.png",
+    "browserTabs": "D:\\Maxma\\MaxmaHere\\dev_docs\\visual\\workbench-p1-browser-tabs.png",
+    "browserDownloads": "D:\\Maxma\\MaxmaHere\\dev_docs\\visual\\workbench-p1-browser-downloads.png",
+    "browserAllowlist": "D:\\Maxma\\MaxmaHere\\dev_docs\\visual\\workbench-p1-browser-allowlist.png",
+    "browserAllowlistBlocked": "D:\\Maxma\\MaxmaHere\\dev_docs\\visual\\workbench-p1-browser-allowlist-blocked.png",
+    "annotator": "D:\\Maxma\\MaxmaHere\\dev_docs\\visual\\workbench-p3-annotate.png",
+    "browser": "D:\\Maxma\\MaxmaHere\\dev_docs\\visual\\workbench-p1-browser.png",
+    "browserPage": "D:\\Maxma\\MaxmaHere\\dev_docs\\visual\\workbench-p1-browser-page.png",
+    "narrow": "D:\\Maxma\\MaxmaHere\\dev_docs\\visual\\workbench-p1-narrow.png",
+    "light": "D:\\Maxma\\MaxmaHere\\dev_docs\\visual\\workbench-p1-files-light.png",
+    "designLight": "D:\\Maxma\\MaxmaHere\\dev_docs\\visual\\workbench-design-canvas-light.png"
+  },
+  "consoleErrors": [],
+  "ignoredWarnings": [],
+  "externalUrls": [
+    "http://127.0.0.1:8137/api/health?step=2"
+  ],
+  "pageText": "跳到主要内容\nMaxma\n\n工作\n\n对话\n任务\n模型\n记忆\n偏好\n\n工具\n\n运行指标\n工具与扩展\n插件\n活动\n\n系统\n\n命令\nCtrl K\n会话\n设置\n外观\n新会话\n新会话\nsession\n新会话\n···\nstart a thread\n今天想弄清楚什么？\n\n先给出判断，再展开过程；不确定的地方如实标注。选一个起点，内容会填入输入框，你可以先补充上下文。\n\n01\n周报起草\n帮我起草本周工作周报：覆盖进度、风险与下周计划，语气克制、先结论后过程。\n02\n代码梳理\n梳理当前项目的目录结构与核心模块职责，指出职责模糊或重复的部分。\n03\n方案对比\n对比两个技术方案的优劣，先给判断标准再下结论，不确定的地方如实标注。\n04\n翻译润色\n把一段中文润色成自然的英文，保留原意与语气，术语保持一致。\n对话只保存在这台电脑上\n网页元素 pre\ngroup/never-stuck\n关闭\n逐次确认\n输入 / 唤起命令\n工作台\n画布\nA4 海报\n21%\n拖拽移动 · 双击改字 · 右侧改属性·1240×1754\n当前会话还没开始，直接写就好"
+}
+
+✅ Workbench P1 界面验证通过

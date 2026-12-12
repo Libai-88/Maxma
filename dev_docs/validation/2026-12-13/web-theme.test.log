@@ -1,0 +1,10 @@
+bun test v1.3.14 (0d9b296a)
+
+tests\theme.test.ts:
+(pass) theme ids > 五套家族都有浅色与深色 [1.32ms]
+(pass) theme ids > 旧两态值不是新 ID，由读取层迁移 [0.09ms]
+
+ 2 pass
+ 0 fail
+ 44 expect() calls
+Ran 2 tests across 1 file. [49.00ms]

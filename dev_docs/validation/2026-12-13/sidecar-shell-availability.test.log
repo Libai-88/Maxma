@@ -1,0 +1,22 @@
+bun test v1.3.14 (0d9b296a)
+
+tests\shell-availability.test.ts:
+(pass) resolveBash > PATH 上有 bash 就不再看别的 [0.20ms]
+(pass) resolveBash > PATH 没有但装了 Git for Windows：认出常见安装位置 [0.15ms]
+(pass) resolveBash > 用户级安装的 Git 也能认出来 [0.24ms]
+(pass) resolveBash > Windows 候选路径始终用反斜杠（不受宿主平台影响） [0.17ms]
+(pass) resolveBash > 三种都没有：明确返回 none，并带回探测过的候选路径 [0.09ms]
+(pass) resolveBash > 非 Windows 平台不猜 Git 路径 [0.07ms]
+(pass) planFallbackTools > 无 bash：剔除 bash、保留其它内置、带上自定义工具、追加 powershell [0.27ms]
+(pass) planFallbackTools > powershell 也不可用时不动工具表（返回 undefined，交给上层报错） [0.05ms]
+(pass) planFallbackTools > 自定义工具里已有 powershell 时不重复追加 [0.09ms]
+(pass) MAXMA_SHELL_FORCE 诊断开关 > none：假装没有 bash，回退判定生效 [3.84ms]
+(pass) MAXMA_SHELL_FORCE 诊断开关 > bash：假装有 bash，回退判定关闭 [1.17ms]
+(pass) 无 bash 的工具替换与提示 > force none：bash 换成 powershell，提示模型改用 powershell [1.88ms]
+(pass) 无 bash 的工具替换与提示 > force bash：工具表与提示都不动 [1.35ms]
+(pass) 无 bash 的工具替换与提示 > 真实探测结果在进程内缓存 [2.65ms]
+
+ 14 pass
+ 0 fail
+ 38 expect() calls
+Ran 14 tests across 1 file. [73.00ms]

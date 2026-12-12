@@ -20,6 +20,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { authHeaderFor } from "./_helpers/auth";
+import { resetDbInitForTest } from "../src/db/core";
 
 let dataDir = "";
 let prevDataDir: string | undefined;
@@ -34,6 +35,8 @@ beforeEach(() => {
 afterEach(() => {
   if (prevDataDir === undefined) delete process.env.MAXMA_DATA_DIR;
   else process.env.MAXMA_DATA_DIR = prevDataDir;
+  // 先关共享 SQLite 连接再删目录；Windows 上连接未关时 rmSync 会 EBUSY。
+  resetDbInitForTest();
   fs.rmSync(dataDir, { recursive: true, force: true });
 });
 

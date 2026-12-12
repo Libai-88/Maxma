@@ -815,6 +815,14 @@ app.whenReady().then(async () => {
     await waitText(win, "README.md", "选择工作区并列出文件");
     result.stage = "tree";
 
+    // 大目录窗口化：fixture 有 600 个 zz-bulk-*.txt，阈值 200 行。
+    // 全量渲染会让 DOM 里出现 600 个 treeitem；窗口化后只应渲染首屏约 30 行。
+    const treeRows = await js(win, `[...document.querySelectorAll('[role="treeitem"]')]
+      .filter((node) => node.getClientRects().length > 0).length`);
+    if (treeRows >= 200) throw new Error(`文件树未窗口化：一次渲染了 ${treeRows} 行（阈值 200）`);
+    if (treeRows < 8) throw new Error(`文件树渲染行数异常：只有 ${treeRows} 行`);
+    result.checks.treeWindow = treeRows;
+
     // 目录懒加载
     await clickButton(win, `(button) => button.getAttribute("role") === "treeitem" && button.innerText.includes("src")`);
     await waitFor(win, `document.querySelector('[role="tree"]')?.innerText.includes("main.ts")`, "展开 src");
@@ -871,13 +879,31 @@ app.whenReady().then(async () => {
     await waitText(win, "该文件不是可预览的 UTF-8 文本", "二进制预览");
     result.checks.binary = true;
 
-    // 图片 blob 预览
+    // 大文件：2.5 MiB > 2 MiB 预览上限，必须截断且给出提示（不能卡死或整文件塞进 DOM）。
+    await setInput(win, 'input[placeholder="按文件名过滤…"]', "zz-large");
+    await waitFor(win, `document.querySelector('[role="tree"]')?.innerText.includes("zz-large.log")`, "过滤出大文件");
+    await clickButton(win, `(button) => button.innerText.includes("zz-large.log")`);
+    // 当前后端对大文本返回 413 并在预览区显示字节上限；若将来改成截断预览，
+    // 则显示「内容过长，仅显示前 2 MiB。」。两种都算通过，不能卡死或整文件渲染。
+    await waitFor(
+      win,
+      `document.body.innerText.includes("文本文件超过 2097152 字节") || document.body.innerText.includes("内容过长，仅显示前 2 MiB。")`,
+      "大文件截断预览",
+    );
+    result.checks.largeFile = true;
+    await setInput(win, 'input[placeholder="按文件名过滤…"]', "");
+
+    // 图片 blob 预览。大文件打开后树已滚到 zz-bulk 区，dot.png 不在视口，
+    // 先用过滤把它带回视口，避免依赖滚动位置。
+    await setInput(win, 'input[placeholder="按文件名过滤…"]', "dot.png");
+    await waitFor(win, `document.querySelector('[role="tree"]')?.innerText.includes("dot.png")`, "过滤出图片");
     await clickButton(win, `(button) => button.innerText.includes("dot.png")`);
     await waitFor(win, `document.querySelector('img[alt="dot.png"]')`, "图片预览");
     result.checks.image = true;
+    await setInput(win, 'input[placeholder="按文件名过滤…"]', "");
 
     // 收掉临时预览，保留 README 作为视觉基线
-    for (const label of ["dot.png", "binary.bin", "index.html"]) {
+    for (const label of ["dot.png", "binary.bin", "index.html", "zz-large.log"]) {
       const closed = await js(win, `(() => {
         const button = document.querySelector('button[aria-label=${JSON.stringify(`关闭 ${label}`)}]');
         if (!button) return false;

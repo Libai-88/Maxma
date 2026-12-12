@@ -1,0 +1,556 @@
+bun test v1.3.14 (0d9b296a)
+
+tests\agent-audit.test.ts:
+(pass) agent-audit > 已有文件快照保存原内容与 sha256；新文件记录 existed=false [14.68ms]
+(pass) agent-audit > 审计记录写入 JSONL；输入中的密钥被打码 [10.69ms]
+(pass) agent-audit > tool start 写快照 id，end 写 end/error，不把成功记成 denied [12.38ms]
+(pass) agent-audit > audit extension 实际挂到 tool_execution_start/end [13.55ms]
+(pass) path policy denied audit > 越界路径被 block 时写入 denied 记录，且不执行工具 [14.56ms]
+
+tests\approval-gate.test.ts:
+(pass) permissionDecisionForMode > 四档 × 读写执行矩阵 [0.19ms]
+(pass) permissionDecisionForMode > needsApproval 只是三值矩阵的 ask 投影 [0.06ms]
+(pass) 审批门在途请求 > read_only 的写入直接 deny，不发 ask_user、不产生在途审批 [0.22ms]
+(pass) 审批门在途请求 > decide 发出 ask_user 并等待；approveAllPending 全部放行 [0.62ms]
+(pass) 审批门在途请求 > rejectAll 拒绝全部在途请求 [0.18ms]
+
+tests\bridge-pi-rpc.test.ts:
+(pass) kernel: subscribePiSession > message_start(assistant) 记录请求起点；message_end(assistant) 转发 answer 并复位 [1.16ms]
+(pass) kernel: subscribePiSession > user 的 message_end 不转发（子 Agent 的用户消息不该被当成回答） [0.09ms]
+(pass) kernel: subscribePiSession > 工具循环熔断：超过上限发 TOOL_LOOP_LIMIT + done 并 abort，且只发一次 [11.46ms]
+(pass) kernel: subscribePiSession > 闲置回顾静默：suppressEvents 期间丢弃流式与工具事件，只把用量回执成 llm_usage [0.25ms]
+(pass) kernel: subscribePiSession > 闲置回顾静默：cache_warm 只在与当前模型同 provider/model 时才沿用目录价态 [0.18ms]
+(pass) kernel: subscribePiSession > 静默态之外的 cache_warm 走常规映射，不吞事件 [0.09ms]
+(pass) kernel: pi RPC 覆盖（状态/树/编辑/导出/权限） > 未知会话 → 明确报错，不静默吞掉 [0.39ms]
+(pass) kernel: pi RPC 覆盖（状态/树/编辑/导出/权限） > prompt 缺 message → 参数错误（不是把空串发给引擎） [421.30ms]
+(pass) kernel: pi RPC 覆盖（状态/树/编辑/导出/权限） > get_session_state 暴露选中模型/路由模型/思考档位 [209.20ms]
+(pass) kernel: pi RPC 覆盖（状态/树/编辑/导出/权限） > follow_up / steer 把消息交给引擎并回执 disposition [273.20ms]
+(pass) kernel: pi RPC 覆盖（状态/树/编辑/导出/权限） > user_response / extension_ui_response：缺参数报错，未命中不报错 [248.05ms]
+(pass) kernel: pi RPC 覆盖（状态/树/编辑/导出/权限） > set_auto_approve 写档位并广播；切 auto 时放行挂起审批 [261.57ms]
+(pass) kernel: pi RPC 覆盖（状态/树/编辑/导出/权限） > set_permission_mode：四档之外显式拒绝；合法档位广播事件 [303.15ms]
+(pass) kernel: pi RPC 覆盖（状态/树/编辑/导出/权限） > reload_mcp_for_session 是显式 noop（不假装热重载） [297.32ms]
+(pass) kernel: pi RPC 覆盖（状态/树/编辑/导出/权限） > get_settings 只回显存在的点路径；set_settings 缺 path 报错 [357.96ms]
+(pass) kernel: pi RPC 覆盖（状态/树/编辑/导出/权限） > set_settings 写入合法点路径并回 ok [386.88ms]
+(pass) kernel: pi RPC 覆盖（状态/树/编辑/导出/权限） > undo：没有用户回合 → 明确 0 撤回；有用户回合 → 叶指针回退 [416.15ms]
+(pass) kernel: pi RPC 覆盖（状态/树/编辑/导出/权限） > checkpoint_action：未知动作报错；无书签时 restore 明确 restored:false [437.70ms]
+(pass) kernel: pi RPC 覆盖（状态/树/编辑/导出/权限） > get_tree 只读投影：预览按角色渲染、超长截断、标签与叶子标记正确 [401.84ms]
+(pass) kernel: pi RPC 覆盖（状态/树/编辑/导出/权限） > navigate_tree：缺 target_id 报错；合法目标移动叶指针且不删条目 [482.71ms]
+(pass) kernel: pi RPC 覆盖（状态/树/编辑/导出/权限） > fork_session：内存会话明确拒绝分叉（不吐引擎技术性异常） [371.75ms]
+(pass) kernel: pi RPC 覆盖（状态/树/编辑/导出/权限） > abort_compaction / get_thinking_levels / get_context_usage 都有明确回执 [358.35ms]
+(pass) kernel: pi RPC 覆盖（状态/树/编辑/导出/权限） > context_edit：缺 target 报错、未知 entry 报错、omit 与替换都落成 append 式编辑 [417.59ms]
+(pass) kernel: pi RPC 覆盖（状态/树/编辑/导出/权限） > reload_session_resources 返回真实模板/工具计数 [626.22ms]
+(pass) kernel: pi RPC 覆盖（状态/树/编辑/导出/权限） > set_session_name：空串清除为 null，正常写入生效 [351.58ms]
+(pass) kernel: pi RPC 覆盖（状态/树/编辑/导出/权限） > list_prompt_templates / get_session_stats 透出引擎真实值 [319.30ms]
+(pass) kernel: pi RPC 覆盖（状态/树/编辑/导出/权限） > clear_messages：叶指针回根 + 通知事件 + cleared 回执 [355.28ms]
+(pass) kernel: pi RPC 覆盖（状态/树/编辑/导出/权限） > get_messages：limit<=0 回空、limit 截取尾部、内容块与元数据原样带上 [1.15ms]
+(pass) kernel: pi RPC 覆盖（状态/树/编辑/导出/权限） > cancel：拒绝全部在途审批与扩展对话框，并 abort 引擎 [351.60ms]
+(pass) kernel: pi RPC 覆盖（状态/树/编辑/导出/权限） > get_health 报引擎名与在途审批数 [336.25ms]
+(pass) kernel: pi RPC 覆盖（状态/树/编辑/导出/权限） > destroy_session 拆订阅、清 map；之后 RPC 找不到会话 [373.31ms]
+
+tests\canvas-tools.test.ts:
+(pass) canvas command broker > 发出 canvas_command，并按 request_id + session 兑现回执 [1.27ms]
+(pass) canvas command broker > 其它会话的回执被丢弃，原命令继续等到超时 [67.14ms]
+(pass) canvas command broker > cancelSession 会拒绝该会话所有在途命令 [0.69ms]
+(pass) canvas tools wiring > 只有拿到会话上下文才注册三个画布工具 [1.73ms]
+(pass) canvas tools wiring > canvas_read 把渲染端结果包成模型可读 JSON [1.84ms]
+(pass) canvas tools wiring > canvas_export 落盘 PNG，并可按 includePreview=false 不回传大图 [6.81ms]
+(pass) canvas tools wiring > canvas_apply 把本地图片路径读成 data URL 再发给渲染端 [6.11ms]
+
+tests\capabilities.test.ts:
+(pass) 生成的能力清单 > 工作台面板覆盖 pane 注册表里的全部条目 [1.69ms]
+(pass) 生成的能力清单 > 浏览器面板在清单里（历史上曾被提示词错误否认） [0.15ms]
+(pass) 生成的能力清单 > 工具清单与契约常量一致 [1.20ms]
+(pass) 生成的能力清单 > 生成文件与重新生成的结果一致（改了源要重跑 gen-capabilities） [0.87ms]
+(pass) 能力清单进入系统提示 > 注入文本包含生成的面板与工具，且不再有错误的能力否认 [13.50ms]
+
+tests\code-patch.test.ts:
+(pass) code_apply_patch > 多文件精确替换成功，内容真实落盘 [21.38ms]
+(pass) code_apply_patch > 歧义匹配拒绝，且两个文件都不落盘 [16.18ms]
+(pass) code_apply_patch > 创建需 allow_create；整体覆盖需 allow_overwrite；越界路径拒绝 [14.88ms]
+(pass) code_apply_patch > 同一次调用重复编辑同一文件被拒绝 [11.84ms]
+
+tests\codeintel.test.ts:
+[code-index] D:\Temp\maxma-codeintel-fbeXMH: 2 files in 58ms
+(pass) 代码索引与代码智能 > 后台索引 → ready，FTS 命中，忽略 node_modules [152.41ms]
+[code-index] D:\Temp\maxma-codeintel-zrLiBl: 1 files in 36ms
+(pass) 代码索引与代码智能 > TS 符号：类/方法/函数/接口/变量；定义精确优先 [106.46ms]
+[code-index] D:\Temp\maxma-codeintel-gHZtyl: 1 files in 25ms
+(pass) 代码索引与代码智能 > 引用按词边界：beta 不命中 betaEntry；定义位置有标记 [98.95ms]
+(pass) 代码索引与代码智能 > 语法诊断：真实错误返回行号；合法文件 0 条 [155.89ms]
+
+tests\contract-snapshot.test.ts:
+(pass) contract snapshot: pi event mapping (ws-events.md §3.1) > 流式输出族 [2.79ms]
+(pass) contract snapshot: pi event mapping (ws-events.md §3.1) > 工具执行族 [0.36ms]
+(pass) contract snapshot: pi event mapping (ws-events.md §3.1) > 回答与终态族 [0.20ms]
+(pass) contract snapshot: pi event mapping (ws-events.md §3.1) > 压缩与重试族 [0.18ms]
+(pass) contract snapshot: pi RPC shapes (agent-rpc.md §8) > create_session / get_health / undo / get_messages / get_goal_state [299.42ms]
+(pass) contract snapshot: ask_user payload (ws-events.md §3.2) > destructive 工具审批请求 [0.81ms]
+
+tests\cowork-step-tool.test.ts:
+(pass) cowork_update_steps > 合法步骤只发一次事件，按 seq 保留状态与截断字段 [1.32ms]
+(pass) cowork_update_steps > 空数组、超过 20 项、全部非法都不发事件 [0.49ms]
+(pass) cowork_update_steps > 混合输入只上报合法项；工具本身是只读审批 [0.36ms]
+
+tests\docintel.test.ts:
+[doc-index] D:\Temp\maxma-docintel-0Y6Fz8: 9 files / 16 chunks in 920ms
+(pass) docintel > 5 篇 PDF + DOCX/XLSX/MD/HTML 可检索，页码/工作表/段落坐标正确 [1028.05ms]
+Warning: Indexing all PDF objects
+[doc-index] D:\Temp\maxma-docintel-sXM0kf: 1 files / 1 chunks in 28ms
+Warning: Indexing all PDF objects
+[doc-index] D:\Temp\maxma-docintel-sXM0kf: 1 files / 1 chunks in 10ms
+(pass) docintel > 增量更新替换旧块；扫描件显式 unsupported；工具返回来源坐标 [223.64ms]
+[doc-index] D:\Temp\maxma-docintel-FNXp3m: 1 files / 1 chunks in 11ms
+(pass) docintel > 取消构建后状态为 cancelled，不删除既有索引 [119.51ms]
+
+tests\engine-boundary.test.ts:
+(pass) 依赖树可复现性 > 两个 workspace 的 pi 直接依赖必须逐包同版本 [0.98ms]
+(pass) 依赖树可复现性 > 两把 bun.lock 解析出的 @earendil-works/* 版本必须完全一致 [0.92ms]
+(pass) 依赖树可复现性 > 两把依赖锁都必须被版本控制跟踪（.gitignore 不许吞掉任何一把） [0.81ms]
+(pass) 引擎边界纪律 > kernel 之外不得有未登记的 @earendil-works import [201.58ms]
+(pass) 引擎边界纪律 > 契约声明的引擎事件必须逐个有生产者，或在未生产登记表里有原因（双向） [16.06ms]
+(pass) 引擎边界纪律 > 后端路由发出的每个事件都必须登记归属；登记的合成事件必须真有发射点（双向） [60.63ms]
+(pass) 引擎边界纪律 > 发射点扫描必须跨文件：喂给它一个 chat-ws 之外的路由，照样得看见（机制锁） [91.32ms]
+(pass) 引擎边界纪律 > 死的 REST 工作流面已整体移除：不许留下半个表面（干净切换锁） [211.10ms]
+(pass) RPC 方法清单与实现必须一致 > pi-contract 登记的方法 = bridge-pi 实际分支（双向） [1.58ms]
+(pass) RPC 方法清单与实现必须一致 > 桌面壳注入引擎 env 的地方，必须同时校验注入是否生效 [3.40ms]
+(pass) 跨侧清单一致性（同一件事不许三处各写各的） > 面板 CORE_PATHS 与面板内每个 set/toggle 的键都必须已登记 [1.10ms]
+(pass) 跨侧清单一致性（同一件事不许三处各写各的） > pi 明确有默认值的键不许漏登记（SETTINGS-VIS-001） [0.67ms]
+(pass) 跨侧清单一致性（同一件事不许三处各写各的） > 登记表不变量：consumer 与 engineReal 不许自相矛盾，消费者必须真实存在 [0.82ms]
+(pass) 跨侧清单一致性（同一件事不许三处各写各的） > 前端词表必须与契约同源：thinking 档位、compaction reason、goal 状态、工具展示名 [2.86ms]
+(pass) 跨侧清单一致性（同一件事不许三处各写各的） > 前端标 UNIMPLEMENTED 的事件类型，后端必须真的没有发射点（注释不许与代码相反） [36.32ms]
+(pass) 跨侧清单一致性（同一件事不许三处各写各的） > 随包分发的 AGENTS.md 只许点名真实存在的工具 [0.66ms]
+
+tests\engine-info.test.ts:
+(pass) engineVersion / engineIdentity > engineVersion 永不返回空串 [0.06ms]
+(pass) engineVersion / engineIdentity > 产物里 pi 报 0.0.0 时回落到 Maxma 声明值 [0.02ms]
+(pass) engineVersion / engineIdentity > engineIdentity 带上引擎包名与版本 [0.05ms]
+(pass) engineVersion / engineIdentity > 声明版本与 pi-contract 的单源一致 [0.07ms]
+(pass) versionAtLeast > 相等算达标 [0.15ms]
+(pass) versionAtLeast > 逐段数值比较，不是字符串比较 [0.03ms]
+(pass) versionAtLeast > major / minor 优先于 patch [0.03ms]
+(pass) versionAtLeast > 段数不足按 0 补齐 [0.03ms]
+(pass) versionAtLeast > 预发布后缀不影响数值段 [0.03ms]
+(pass) versionAtLeast > 非数字段按 0 处理，不抛错 [0.07ms]
+(pass) engineApiNames / resolveEngineApiName > 包含 pi 声明的基础 api 集合 [0.08ms]
+(pass) engineApiNames / resolveEngineApiName > 已知 api 名原样返回 [0.09ms]
+(pass) engineApiNames / resolveEngineApiName > 未知 api 名原样返回（不猜） [0.02ms]
+(pass) agentDirDiagnostics > 不传 expectedRoot 时 inside 为 null [0.17ms]
+(pass) agentDirDiagnostics > agent 目录落在期望根内时判 true [0.09ms]
+(pass) agentDirDiagnostics > 完全无关的根判 false（便携包注入失效的告警依据） [1.54ms]
+(pass) agentDirDiagnostics > expectedRoot 是 agent 目录的父级也算在内 [0.10ms]
+
+tests\entry-smoke.test.ts:
+(pass) entry smoke: handleRpcRequest 装配层 > create_session → 真实 session_id 返回；未知会话 RPC → Session not found [160.21ms]
+
+tests\event-tool-timing.test.ts:
+(pass) tool 耗时测算 > 正常配对：start 与 end 之间的秒数被正确计算 [0.37ms]
+(pass) tool 耗时测算 > end 之后条目被删除：同一 id 再来一次 end 不会沿用旧起点 [0.13ms]
+(pass) tool 耗时测算 > 容量上限：超过上限后最早插入的起点被淘汰，最近的仍精确 [1.15ms]
+(pass) tool 耗时测算 > isError 的 end 同样清理条目 [0.15ms]
+(pass) tool 耗时测算 > 没有 toolCallId 的事件不参与耗时测算，elapsed 恒为 0 [0.09ms]
+
+tests\extension-template.test.ts:
+(pass) kernel: extension template > 名字校验：拒绝大写、下划线、单字符、超长与穿越 [0.19ms]
+(pass) kernel: extension template > 工具名由目录名派生为 snake_case，且以 _hello 结尾 [0.09ms]
+(pass) kernel: extension template > 非法名字在渲染阶段就抛错（不给调用方写盘的机会） [0.13ms]
+(pass) kernel: extension template > 渲染出的扩展能被 import，并注册一个可执行的工具与一个命令 [4.18ms]
+(pass) kernel: extension template > README 指向真实工具名与命令，避免生成完不知道下一步 [0.05ms]
+
+tests\extension-ui.test.ts:
+(pass) 扩展 UI 桥 > confirm 走 WS 往返：发出 extension_ui_request，收到 true 才返回 true [0.68ms]
+(pass) 扩展 UI 桥 > confirm 回 false 时返回 false（不是 undefined） [0.14ms]
+(pass) 扩展 UI 桥 > select 返回选中的值；cancelled 时返回 undefined [0.33ms]
+(pass) 扩展 UI 桥 > input / editor 携带 placeholder 与 prefill [0.37ms]
+(pass) 扩展 UI 桥 > notify 是 fire-and-forget：立即返回、不产生在途请求 [0.08ms]
+(pass) 扩展 UI 桥 > 超时按官方默认值回填：confirm→false，select/input/editor→undefined [132.52ms]
+(pass) 扩展 UI 桥 > rejectAll 清空在途对话框（会话销毁/取消时防 promise 泄漏） [0.36ms]
+(pass) 扩展 UI 桥 > 未命中 id 的应答返回 false，不抛错（超时后迟到的应答属正常竞争） [0.05ms]
+(pass) 扩展 UI 桥 > TUI 专属方法是安全 no-op，不是 undefined [0.24ms]
+
+tests\extensions-visibility.test.ts:
+(pass) extensionIdentity：来源判定只依赖官方路径形状 > 用户扩展 → 相对 extensions 目录的 posix 路径，可禁用 [4.57ms]
+(pass) extensionIdentity：来源判定只依赖官方路径形状 > 内联工厂与内置扩展不可禁用 [4.15ms]
+(pass) extensionIdentity：来源判定只依赖官方路径形状 > extensions 目录之外的文件不当作可禁用用户扩展 [3.90ms]
+(pass) 真实加载：清单与错误都可见 > probe 能列出用户扩展，并把加载失败的扩展放进 errors [354.17ms]
+(pass) 真实加载：清单与错误都可见 > probe 结果写入进程内缓存，GET 侧读到的就是同一份 [96.92ms]
+(pass) 真实加载：清单与错误都可见 > 建会话同样会记录快照（createAgentSession 的 extensionsResult 不再被丢弃） [107.23ms]
+(pass) 禁用：只过滤用户扩展，安全扩展原样保留 > 禁用后用户扩展仍出现在清单里，但标记为未启用 [90.52ms]
+(pass) 禁用：只过滤用户扩展，安全扩展原样保留 > filterDisabledExtensions 对内联扩展的 id 一律不放行 [4.85ms]
+(pass) 禁用：只过滤用户扩展，安全扩展原样保留 > 空禁用列表不改变加载结果（原样返回同一对象） [4.20ms]
+(pass) 禁用：只过滤用户扩展，安全扩展原样保留 > 多条禁用时只有命中项被移除 [4.67ms]
+(pass) 快照组装：不重复、不虚构 > 同一扩展同时出现在 loaded 与 discovered 时只保留一条（enabled=true） [4.82ms]
+(pass) 快照组装：不重复、不虚构 > 过滤前存在、过滤后消失的用户扩展显示为已禁用，而不是凭空消失 [4.57ms]
+(pass) 快照组装：不重复、不虚构 > 内联扩展的展示名去掉 `<inline:…>` 两端，不能显示成 `name>` [4.21ms]
+
+tests\hooks-audit.test.ts:
+(pass) 钩子审计异步写 > flush 后按序写入，行尾只有一个换行 [8.98ms]
+
+tests\hooks.test.ts:
+(pass) 钩子配置：签名是硬门槛 > 没有配置 → absent，不报错 [2.20ms]
+(pass) 钩子配置：签名是硬门槛 > 有配置但没签名 → 整份不加载 [4.71ms]
+(pass) 钩子配置：签名是硬门槛 > 签名后可用；改一个字段就失效 [8.78ms]
+(pass) 钩子配置：签名是硬门槛 > 签名正确但某条结构非法 → 跳过该条，其余仍可运行 [5.58ms]
+(pass) 钩子处理器 > command handler：stdin 收 payload，stdout JSON 决策可 block 并改写入参 [294.48ms]
+(pass) 钩子处理器 > command 失败 fail-open：不阻断工具，但记录 error [121.31ms]
+(pass) 钩子处理器 > http handler：POST payload，返回 JSON 决策 [11.43ms]
+(pass) 钩子处理器 > prompt handler：PreToolUse 当拒绝原因，SessionStart 当附加上下文 [0.25ms]
+(pass) 钩子处理器 > matcher 不命中时不执行处理器 [0.19ms]
+(pass) pi 生命周期接线 > tool_call 被钩子阻断、tool_result 追加文本、session_start 注入消息 [1.36ms]
+(pass) pi 生命周期接线 > PreCompact 可以取消压缩并追加指令 [0.41ms]
+
+tests\kernel-bridge.test.ts:
+(pass) kernel: mapPiAgentEventToMaxma > text_delta → token [0.06ms]
+(pass) kernel: mapPiAgentEventToMaxma > thinking 三段映射 [0.07ms]
+(pass) kernel: mapPiAgentEventToMaxma > assistantMessageEvent.error → error（提取 content blocks 文本） [0.07ms]
+(pass) kernel: mapPiAgentEventToMaxma > 兼容上游 error.message，避免错误被显示为空回复 [0.04ms]
+(pass) kernel: mapPiAgentEventToMaxma > tool_execution_start/update/end → tool_start/tool_update/tool_end [0.18ms]
+(pass) kernel: mapPiAgentEventToMaxma > message_end → answer（text blocks 拼接） [0.07ms]
+(pass) kernel: mapPiAgentEventToMaxma > message_end stopReason=error → 保留上游错误，不生成空 answer [0.05ms]
+(pass) kernel: mapPiAgentEventToMaxma > message_end error.message → 保留网关错误 [0.05ms]
+(pass) kernel: mapPiAgentEventToMaxma > done 由 agent_settled 触发且幂等；agent_end 不触发 [0.06ms]
+(pass) kernel: mapPiAgentEventToMaxma > 压缩与重试映射（官方字段名） [0.09ms]
+(pass) kernel: mapPiAgentEventToMaxma > 未知/无 Maxma 等价事件 → null [0.03ms]
+(pass) kernel: approval gate > needsApprovalForMode 权限矩阵 [0.08ms]
+(pass) kernel: approval gate > decide 发 ask_user 且 user_response 兑现 [0.28ms]
+(pass) kernel: approval gate > 拒绝与超时默认拒绝 [41.24ms]
+(pass) kernel: orchestratePiPrompt > 正常完成 → done 且 guard 置位 [2.84ms]
+(pass) kernel: orchestratePiPrompt > prompt 抛错 → PROMPT_ERROR + done [0.51ms]
+(pass) kernel: orchestratePiPrompt > 超时 → PROMPT_TIMEOUT + done + abort 被调用 [43.14ms]
+(pass) kernel: orchestratePiPrompt > handlePiCancelGuard 幂等 [0.14ms]
+(pass) kernel: maxma-blocker extension > 命中拒止锚 → block；未命中 → undefined [5.41ms]
+[mcp/pi] legacy: pi supports stdio and streamable-http MCP transports (sse not supported)
+(pass) kernel: mcp adapter > stdio 直映 + sse 降级 unsupported + allow/block → exposure/toolExposure [4.92ms]
+(pass) kernel: resolvePiModel > registry 命中：内建目录模型直取 [15.06ms]
+(pass) kernel: resolvePiModel > registry 未命中 + baseUrl → registerProvider 注册自定义 provider [16.75ms]
+(pass) kernel: resolvePiModel > Maxma provider 类型映射到 pi 支持的 API [43.30ms]
+(pass) kernel: resolvePiModel > registry 未命中且无 baseUrl → 明确报错（不臆造模型元数据） [16.07ms]
+(pass) kernel: pi RPC bridge > create_session(engine=pi) 装配会话并登记 [181.52ms]
+(pass) kernel: pi RPC bridge > 新会话加载活动人设、用户档案和表情贴纸指引 [186.35ms]
+(pass) kernel: pi RPC bridge > pi 会话支持核心 RPC，未迁移方法显式报错 [193.84ms]
+(pass) kernel: pi RPC bridge > Maxma 自定义工具经官方 defineTool 注册且可执行 [169.30ms]
+(pass) kernel: pi RPC bridge > checkpoint save/restore：官方 label + branch 语义 [208.17ms]
+(pass) kernel: pi RPC bridge > Plan 模式：set_plan_mode 置位 + plan_action 兑现 [273.67ms]
+(pass) kernel: pi RPC bridge > submit_plan 工具：plan_proposed → 兑现 → plan_completed（官方工具结果） [60.52ms]
+(pass) kernel: pi RPC bridge > Goal 状态从持久化 custom entry 恢复 [3.46ms]
+(pass) kernel: pi RPC bridge > Goal 模式：状态机 + goal_updated 事件 + get_goal_state [278.24ms]
+(pass) kernel: pi RPC bridge > session_recap 静默旁路 + 已删除的工作流 RPC 必须响亮落到 unsupported 兜底 [314.84ms]
+(pass) kernel: pi RPC bridge > get_messages / compact / settings / undo 契约形状 [379.04ms]
+(pass) kernel: pi RPC bridge > set_auto_approve 运行时切换权限模式 [360.19ms]
+
+tests\kernel-usage-events.test.ts:
+(pass) Pi usage event mapping > preserves each assistant completion usage and measured request duration [0.37ms]
+(pass) Pi usage event mapping > keeps missing usage explicit and maps Pi cache warming separately [0.23ms]
+
+tests\kernel.test.ts:
+(pass) kernel: approvalExtensionFor > auto 模式或未提供门时不装配审批扩展 [0.13ms]
+(pass) kernel: approvalExtensionFor > read_only/ask/operate 且有门时装配 [0.74ms]
+(pass) kernel: maxma-approval extension > read_only 写入在扩展层直接 block，不调用 decide [1.57ms]
+(pass) kernel: maxma-approval extension > gate 拒绝时返回官方 block 结果 [0.54ms]
+(pass) kernel: maxma-approval extension > gate 放行时返回 undefined（官方放行约定） [0.29ms]
+(pass) kernel: createMaxmaSession > discovers project Agent Skills and exposes them to Pi sessions [359.14ms]
+(pass) kernel: createMaxmaSession > inMemory 会话创建 → 官方 API 面 → dispose [342.80ms]
+(pass) kernel: createMaxmaSession > 工具白名单生效（官方 CreateAgentSessionOptions.tools） [306.94ms]
+
+tests\kilo-free.test.ts:
+(pass) kiloFetch > 剥掉 authorization 头（大小写不敏感），其余头保留 [0.50ms]
+(pass) kiloFetch > 没有 headers 时原样转发，不凭空造一个 Headers [0.20ms]
+(pass) kiloFetch > 暴露 preconnect（Bun 的 fetch 形状要求） [0.06ms]
+(pass) registerKiloTransport > 用已知模型时带上该模型的 contextWindow / maxTokens / 展示名 [0.35ms]
+(pass) registerKiloTransport > 未知模型回落到 256k / 32k 并用 id 当展示名 [0.11ms]
+(pass) registerKiloTransport > 成本必须全为 0（免费池的语义） [0.08ms]
+(pass) registerKiloTransport > 自定义 baseUrl 被透传 [0.06ms]
+(pass) kiloStreamSimple > 返回事件流对象，具备 push/end 语义 [1.83ms]
+
+tests\memory-search.test.ts:
+(pass) memory hybrid search > tokenizes Chinese into unigram + bigram and keeps latin words [0.30ms]
+(pass) memory hybrid search > ranks exact topic above unrelated memories [1.35ms]
+(pass) memory hybrid search > supports category filtering without changing ranking rules [0.76ms]
+(pass) memory hybrid search > flags near-duplicates and numeric/negation conflicts [0.63ms]
+(pass) memory hybrid search > returns newest entries when query is empty [0.93ms]
+
+tests\merge-memory.test.ts:
+(pass) merge_memories > persona 层合并：旧条目进 history，新条目落盘，裁决写日志 [20.23ms]
+(pass) merge_memories > project 层合并只动指定项目文件 [17.47ms]
+(pass) merge_memories > id 不存在整次拒绝；缺 reason 拒绝 [15.56ms]
+
+tests\office.test.ts:
+(pass) office tools > reads DOCX paragraph text inside the workspace [13.27ms]
+(pass) office tools > reads the first XLSX worksheet and shared strings [13.01ms]
+(pass) office tools > reads all XLSX worksheets by workbook metadata and preserves columns [6.93ms]
+(pass) office tools > preserves DOCX table rows and columns [9.42ms]
+(pass) office tools > writes XLSX with multiple named sheets and reads them back [14.58ms]
+(pass) office tools > reads DOCX heading styles, bold text and images with relationship target [6.79ms]
+(pass) office tools > writes markdown-like DOCX with heading styles and reads it back [12.35ms]
+(pass) office tools > writes native editable PPTX slides and reads them back per slide [71.84ms]
+(pass) office tools > falls back to Markdown headings when PPTX slides are omitted [36.39ms]
+(pass) office tools > rejects PPTX slides without a title [9.53ms]
+(pass) office tools > rejects files outside the workspace [3.66ms]
+(pass) office tools > reads an Office artifact inside an explicit staging write root [13.51ms]
+(pass) office tools > edits a selected DOCX paragraph without rewriting the document [14.05ms]
+(pass) office tools > edits a selected PPTX slide title in place [35.20ms]
+(pass) office tools > edits an existing XLSX cell and keeps other cells intact [13.27ms]
+(pass) office tools > rejects ambiguous DOCX selection instead of changing the wrong paragraph [6.30ms]
+(pass) office tools > writes DOCX and XLSX without overwriting by default [32.78ms]
+
+tests\opencode-fallback-chain.test.ts:
+(pass) 免费渠道端点：单一来源 + 禁止回退到已废弃路径 > 端点必须是上游 V2 的 /inference，不得是已废弃的 /zen [0.08ms]
+(pass) 免费渠道端点：单一来源 + 禁止回退到已废弃路径 > 源码与脚本里不得再出现旧的 /zen 端点字面量（端点只允许一个来源） [3.09ms]
+(pass) 免费渠道端点：单一来源 + 禁止回退到已废弃路径 > 打包产物里的 /zen 只应来自 pi 内置目录，不得来自我方 provider [0.50ms]
+(pass) 门禁工具体 wire 形状（依据上游 opencode-messages.spec.ts 的断言） > 只广告一个 read，且 schema 逐字段与上游 gateTool 一致 [34.54ms]
+(pass) 门禁工具体 wire 形状（依据上游 opencode-messages.spec.ts 的断言） > 请求头不含 x-opencode-request（上游实测：在场即 403） [4.37ms]
+(pass) 免费渠道兜底链 > 兜底清单非空，且不含实测不可用的模型 [0.26ms]
+[opencode-zen] mimo-v2.6-flash-free 未产出内容（事件 error），按序尝试 3 个兜底候选：candidate-one → candidate-two → candidate-three
+[opencode-zen] 兜底候选 candidate-one 未产出内容
+[opencode-zen] 兜底生效：candidate-two（第 2/3 个候选）
+(pass) 免费渠道兜底链 > 第一个兜底候选也失败时，必须继续尝试下一个（旧实现只试第一个就放弃） [8.74ms]
+[opencode-zen] mimo-v2.6-flash-free 未产出内容（事件 error），按序尝试 2 个兜底候选：c1 → c2
+[opencode-zen] 兜底候选 c1 未产出内容
+[opencode-zen] 兜底候选 c2 未产出内容
+[opencode-zen] 2 个兜底候选全部未产出内容，回放主模型终态帧（主模型 mimo-v2.6-flash-free）
+(pass) 免费渠道兜底链 > 所有候选都失败时不静默：不产出正文，且不重复已失败候选 [5.42ms]
+[opencode-zen] mimo-v2.6-flash-free 未产出内容（事件 error），按序尝试 2 个兜底候选：c1 → c2
+[opencode-zen] 兜底候选 c1 未产出内容
+[opencode-zen] 兜底候选 c2 未产出内容
+[opencode-zen] 2 个兜底候选全部未产出内容，回放主模型终态帧（主模型 mimo-v2.6-flash-free）
+(pass) 免费渠道兜底链 > 所有候选都失败时，必须把主模型的终态帧发出去（否则前端静默挂死） [4.53ms]
+(pass) 免费渠道兜底链 > 候选产出的正文完整透传，不夹带被丢弃候选的帧 [3.23ms]
+
+tests\opencode-zen.test.ts:
+(pass) OpenCode Zen gateway identity > uses the gateway session/request identifier shape [0.42ms]
+(pass) OpenCode Zen request compatibility > uses the gateway-compatible token field and SSE headers [4.05ms]
+[opencode-zen] mimo-v2.6-flash-free 未产出内容（事件 error），按序尝试 1 个兜底候选：space-bunny-free
+[opencode-zen] 兜底生效：space-bunny-free（第 1/1 个候选）
+(pass) OpenCode Zen request compatibility > 主模型无输出时，按注入的兜底列表换名重发 [4.53ms]
+[opencode-zen] mimo-v2.6-flash-free 未产出内容（事件 error），且无可用兜底模型
+(pass) OpenCode Zen request compatibility > 兜底列表为空时不再追加请求，错误如实透传（不静默换名） [2.72ms]
+
+tests\path-policy.test.ts:
+(pass) PathPolicy 负例 > 绝对越界、盘符、UNC、设备命名空间、ADS、NUL、控制字符全部拒绝 [12.40ms]
+(pass) PathPolicy 负例 > 读取不存在的路径返回 PATH_NOT_FOUND，不把缺失当成放行 [11.17ms]
+(pass) PathPolicy 负例 > 写入目标可以不存在，但父目录越界仍拒绝 [14.25ms]
+(pass) PathPolicy 负例 > 独立写根：源工作区可读不可写，staging 可写；显式空写根 fail-closed [26.09ms]
+(pass) PathPolicy 负例 > 读取目录允许；读取非普通文件/目录拒绝 [18.49ms]
+(pass) PathPolicy 负例 > 逐段 symlink/junction 拒绝（无权限创建时跳过，不伪造通过） [16.84ms]
+(pass) PathPolicy 负例 > 合法路径：相对、绝对根内、深层嵌套、大小写变体 [14.48ms]
+(pass) PathPolicy 命令守卫 > 普通命令放行；明显越界路径、..、家目录展开拒绝 [17.93ms]
+(pass) PathPolicy 命令守卫 > URL 中的 :// 不被误判为盘符路径 [11.47ms]
+(pass) validatePathSyntax > 语法层拒绝项与错误码稳定 [8.47ms]
+(pass) Maxma PathPolicy extension > 扩展名稳定；根内 read 放行、越界 read block [12.18ms]
+(pass) Maxma PathPolicy extension > bash 命令逃逸在工具开跑前 block；放行命令会重建环境 [10.90ms]
+(pass) Maxma PathPolicy extension > 多文件编辑：嵌套 edits 的每个 path 都过 PathPolicy [12.98ms]
+
+tests\persona-prompt-cache.test.ts:
+(pass) 系统提示词缓存失效 > SOUL.md 内容变更（mtime 推进）后下一次构建读到新版 [17.13ms]
+
+tests\pi-contract.test.ts:
+(pass) pi 契约对账：WS payload 类型必须从清单派生，不许重抄字面量 > rpc-types 的 reason 取值域必须派生自 MAXMA_COMPACTION_REASONS_WS [1.14ms]
+(pass) pi 契约对账：WS payload 类型必须从清单派生，不许重抄字面量 > 引擎真发的每个 compaction reason 都必须原样到达 WS payload（不许被钳成 threshold） [0.29ms]
+(pass) pi 契约对账：安装包必须真实提供 Maxma 声明的消费面 > pi 自报版本必须与声明版本一致（便携包里它自报 0.0.0） [0.54ms]
+(pass) pi 契约对账：安装包必须真实提供 Maxma 声明的消费面 > 三个 pi 包都已安装且版本可读（两 workspace 一致性由 engine-boundary 守） [1.83ms]
+(pass) pi 契约对账：安装包必须真实提供 Maxma 声明的消费面 > pi-coding-agent 的**值**导出在运行时真实存在 [0.39ms]
+(pass) pi 契约对账：安装包必须真实提供 Maxma 声明的消费面 > pi-coding-agent 的**类型**导出在包内 d.ts 里存在 [80.35ms]
+(pass) pi 契约对账：安装包必须真实提供 Maxma 声明的消费面 > pi-ai 的值导出在运行时存在，类型导出在 d.ts 里存在 [60.49ms]
+(pass) pi 契约对账：安装包必须真实提供 Maxma 声明的消费面 > 深子路径 import 的目标文件必须还在 [0.65ms]
+(pass) pi 契约对账：安装包必须真实提供 Maxma 声明的消费面 > 被订阅的 pi 事件名必须仍在引擎类型里（改名 = 事件静默全丢） [79.51ms]
+(pass) pi 契约对账：安装包必须真实提供 Maxma 声明的消费面 > message_update 的 assistant 子事件名必须仍在（流式/思考流的命脉） [60.40ms]
+(pass) pi 契约对账：安装包必须真实提供 Maxma 声明的消费面 > 内置工具清单必须与引擎工具工厂**双向**相等；默认启用集必须是其子集 [1.18ms]
+(pass) pi 契约对账：安装包必须真实提供 Maxma 声明的消费面 > ThinkingLevel 档位必须与引擎联合类型逐字相等（双向差集） [1.18ms]
+(pass) pi 契约对账：安装包必须真实提供 Maxma 声明的消费面 > 运行时接受的每个 api 名都必须是**已安装引擎**认识的（否则用户一选就报错） [1.23ms]
+(pass) pi 契约对账：安装包必须真实提供 Maxma 声明的消费面 > 改名表必须与已安装引擎的现实一致（每次只准一边成立） [1.01ms]
+(pass) pi 契约对账：安装包必须真实提供 Maxma 声明的消费面 > compaction reason：引擎会发的每一个值都必须在 WS 契约里（否则被钳成 threshold） [1.20ms]
+(pass) pi 契约对账：settings 点路径必须与引擎 Settings 类型一致 > MAXMA_SETTINGS_KEYS 的每一条 engineReal 必须与引擎实测一致 [1.33ms]
+(pass) pi 契约对账：settings 点路径必须与引擎 Settings 类型一致 > 清单本身不许互相矛盾（同一路径只能登记一次） [0.12ms]
+
+tests\plugin-models.test.ts:
+(pass) registerPluginProviderOn > 没有注册器时返回 false（插件模型只是「不存在」） [0.24ms]
+(pass) registerPluginProviderOn > 注册器接管时返回 true [0.15ms]
+(pass) registerPluginProviderOn > 注册器不接管时返回 false [0.11ms]
+(pass) registerPluginProviderOn > 第一个返回 true 的注册器终止后续尝试 [0.19ms]
+(pass) registerPluginProviderOn > 异步注册器被 await [0.11ms]
+[plugin-models] registrar failed for p/m: Error: registrar exploded
+(pass) registerPluginProviderOn > 单个注册器抛错只记日志并继续下一个 [0.23ms]
+(pass) registerPluginProviderOn > 卸载函数把注册器摘掉 [0.13ms]
+(pass) registerPluginProviderOn > 重复卸载是幂等的 [0.06ms]
+(pass) registerPluginProviderOn > 透传 provider / modelId 给注册器 [0.12ms]
+
+tests\prompt-templates-and-nesting.test.ts:
+(pass) prompt templates（PROMPT-TPL-001） > 放进 prompts/ 的模板会被发现，且带 name/description [212.96ms]
+(pass) prompt templates（PROMPT-TPL-001） > 模板名不含路径分隔符（前端把它当斜杠命令名用） [191.41ms]
+(pass) 会话状态（STATE-001） > 会话暴露路由后的实际模型与思考档位 [190.80ms]
+(pass) 嵌套工具调用（NEST-001） > 顶层调用不带 parent_tool_call_id [0.15ms]
+(pass) 嵌套工具调用（NEST-001） > 子调用透传 parent_tool_call_id（前端据此缩进） [0.08ms]
+(pass) 嵌套工具调用（NEST-001） > tool_execution_end / error 也透传父 id（否则结束时归不到同一个节点） [0.12ms]
+(pass) 队列可见性（QUEUE-001） > queue_update 映射成前端可渲染的字符串数组快照 [0.07ms]
+(pass) 队列可见性（QUEUE-001） > 对象形态的消息也能取出文本；空队列给空数组 [0.07ms]
+
+tests\request-telemetry.test.ts:
+(pass) request telemetry > tracks request structure without retaining text and fingerprints only the stable prefix [1.12ms]
+(pass) request telemetry > extension observes the provider payload without changing it [0.24ms]
+
+tests\session-catalog-rpc.test.ts:
+(pass) handleListPersistedSessions > 无会话时返回空数组，且仍然 send 一次 [6.70ms]
+(pass) handleListPersistedSessions > 列出磁盘会话，且不外泄 file 路径 [10.95ms]
+(pass) handleListPersistedSessions > limit 缺省/非数字时回落 50，id 原样回传 [8.96ms]
+(pass) handleListPersistedSessions > limit 越界被夹到 [1,200]，不抛错 [12.60ms]
+(pass) handleDeletePersistedSession > session_id 非法时 sendError，不删任何东西 [1.90ms]
+(pass) handleDeletePersistedSession > session_id 缺失时同样拒绝 [1.46ms]
+(pass) handleDeletePersistedSession > 会话不存在时 sendError 带 id [5.30ms]
+(pass) handleDeletePersistedSession > 删除成功时回 {deleted:true} 且文件真的没了 [8.81ms]
+(pass) handleDeletePersistedSession > uuid 形式（带连字符/大写）也能删 [8.94ms]
+
+tests\session-catalog-scan.test.ts:
+(pass) listSessionFiles 缓存 > TTL 内命中缓存：删除文件后仍返回旧清单 [7.68ms]
+(pass) listSessionFiles 缓存 > reset 后立即重扫，能看到删除 [6.62ms]
+(pass) listSessionFiles 缓存 > 新增文件在 reset 后可见，未 reset 时不可见 [7.84ms]
+(pass) listSessionFiles 缓存 > 目录不存在时返回 null [1.63ms]
+
+tests\session-catalog.test.ts:
+(pass) session-catalog（磁盘发现） > 列出会话：id 归一化、消息数、预览（字符串与数组两种 content） [29.49ms]
+(pass) session-catalog（磁盘发现） > 会话名从 session_info 回读；没名字时为空串 [9.89ms]
+(pass) session-catalog（磁盘发现） > find / delete 只碰目标文件；损坏文件不影响列表 [16.35ms]
+(pass) session-catalog（磁盘发现） > normalizeSessionId：只接受 32 位 hex 或其无损 uuid [1.54ms]
+
+tests\session-io-rebind.test.ts:
+(pass) 会话事件出口换绑 > 换绑后引擎事件去新 io，旧 io 收不到 [0.30ms]
+
+tests\session-tree.test.ts:
+(pass) 会话树（TREE-001） > 分支会话的树包含两个兄弟分支，且总节点数正确 [5.97ms]
+(pass) 会话树（TREE-001） > leaf 指向当前活动分支的末端 [5.17ms]
+(pass) 会话树（TREE-001） > getEntry 对不存在的 id 返回 undefined（分叉前校验依赖它） [4.44ms]
+(pass) 资源热重载（RELOAD-001） > reload() 不丢历史，且重载后模板清单可读 [396.54ms]
+(pass) 上下文编辑（CTX-EDIT-001） > appendContextEdit(targetId, null) 只影响未来上下文，不删 entry [9.62ms]
+(pass) 上下文编辑（CTX-EDIT-001） > 替换形态：replacement 非 null 时保留条目但改内容 [5.69ms]
+(pass) 树内导航（TREE-002） > branch 移动 leaf 但不删除任何 entry（append-only） [5.12ms]
+(pass) 树内导航（TREE-002） > resetLeaf 回到根，后续追加形成新分支 [6.25ms]
+(pass) 分叉（TREE-003） > forkFrom + branch(targetId) 得到从该点起的新会话 [8.82ms]
+(pass) 分叉（TREE-003） > 分叉出的文件可被 SessionManager.open 恢复（后端 resume 依赖这一点） [8.10ms]
+(pass) 分叉（TREE-003） > 空会话没有有效文件，引擎会拒绝分叉（kernel 据此提前报可读原因） [2.28ms]
+(pass) 分叉（TREE-003） > 分叉后的新会话可以继续追加，与原会话互不影响 [10.73ms]
+
+tests\shell-availability-runtime.test.ts:
+(pass) shell-availability 运行时 > force none：工具表替换、提示、PATH 补齐都不做 [0.43ms]
+(pass) shell-availability 运行时 > force bash：保留 bash、无提示、bashPath 来自覆盖值 [0.21ms]
+(pass) shell-availability 运行时 > 真实探测结果在进程内缓存（同对象） [0.10ms]
+
+tests\shell-availability.test.ts:
+(pass) resolveBash > PATH 上有 bash 就不再看别的 [0.10ms]
+(pass) resolveBash > PATH 没有但装了 Git for Windows：认出常见安装位置 [0.10ms]
+(pass) resolveBash > 用户级安装的 Git 也能认出来 [0.09ms]
+(pass) resolveBash > Windows 候选路径始终用反斜杠（不受宿主平台影响） [0.14ms]
+(pass) resolveBash > 三种都没有：明确返回 none，并带回探测过的候选路径 [0.07ms]
+(pass) resolveBash > 非 Windows 平台不猜 Git 路径 [0.06ms]
+(pass) planFallbackTools > 无 bash：剔除 bash、保留其它内置、带上自定义工具、追加 powershell [0.14ms]
+(pass) planFallbackTools > powershell 也不可用时不动工具表（返回 undefined，交给上层报错） [0.03ms]
+(pass) planFallbackTools > 自定义工具里已有 powershell 时不重复追加 [0.09ms]
+(pass) MAXMA_SHELL_FORCE 诊断开关 > none：假装没有 bash，回退判定生效 [6.09ms]
+(pass) MAXMA_SHELL_FORCE 诊断开关 > bash：假装有 bash，回退判定关闭 [1.64ms]
+(pass) 无 bash 的工具替换与提示 > force none：bash 换成 powershell，提示模型改用 powershell [1.28ms]
+(pass) 无 bash 的工具替换与提示 > force bash：工具表与提示都不动 [1.35ms]
+(pass) 无 bash 的工具替换与提示 > 真实探测结果在进程内缓存 [2.80ms]
+
+tests\shell-health.test.ts:
+(pass) probeBash > 返回完整的 ShellProbe 形状，不抛异常 [0.09ms]
+(pass) probeBash > ok 为 false 时必须给出非空 detail（界面不撒谎） [0.05ms]
+(pass) probeBash > 缓存：60s 内重复调用返回同一对象 [0.05ms]
+(pass) probeBash > force=true 绕过缓存，重新探测 [116.84ms]
+(pass) probePowerShell > 非 Windows 平台直接判不可用，且不执行子进程 [666.76ms]
+(pass) probePowerShell > Windows 上缓存生效 [0.20ms]
+(pass) powershellFallbackNote > 注入文本包含 bash 失败原因与 powershell 指引 [0.14ms]
+(pass) powershellFallbackNote > detail 截断到 200 字符，不把整段 stderr 灌进提示词 [0.06ms]
+
+tests\shipped-skills-packaging.test.ts:
+(pass) 随包技能根：引擎加载的 == 打包暂存的，且只有 .maxma/skills > 引擎确实加载 .maxma/skills（随包），不再加载 .omp/skills [0.04ms]
+(pass) 随包技能根：引擎加载的 == 打包暂存的，且只有 .maxma/skills > 打包脚本暂存的技能根与引擎加载的随包根一致，且不复活 .omp/skills [1.28ms]
+(pass) 随包技能根：引擎加载的 == 打包暂存的，且只有 .maxma/skills > `.omp/` 目录已从仓库消失 [0.18ms]
+(pass) 运行期不再把 .omp 当作读取路径 > bun-backend/src 与 bun-sidecar/src 无源码（剥注释后）以 .omp 目录为读取目标 [69.20ms]
+
+tests\skills-read-policy.test.ts:
+(pass) bundled skills read-only root > readRoots 里的随包技能可读，但写仍受 roots 限制 [8.23ms]
+
+tests\skills.test.ts:
+(pass) kernel: Maxma skills > includes the read-only bundled skills directory [0.54ms]
+(pass) kernel: Maxma skills > returns no paths when Skills are disabled [0.07ms]
+(pass) kernel: Maxma skills > bundled Skills only reference tools available in Maxma Pi sessions [5.22ms]
+(pass) kernel: Maxma skills > discovers bundled skills without requiring a project-local .agents directory [71.60ms]
+
+tests\sticker-moods.test.ts:
+(pass) 情绪词映射表 > 六个桶与图库 MOODS 的键集完全一致 [0.12ms]
+(pass) 情绪词映射表 > 所有别名都指向真实存在的桶 [0.12ms]
+(pass) 情绪词映射表 > 未知词归 daily，英文桶名原样返回 [0.10ms]
+(pass) 情绪词映射表 > 前端镜像表与共享表逐项一致 [0.85ms]
+(pass) 情绪词映射表 > kernel 侧不再保留本地副本 [0.47ms]
+(pass) 情绪词映射表 > 共享模块保持零 node/bun 依赖（浏览器端也要能 import） [0.41ms]
+
+tests\stickers-tools.test.ts:
+(pass) dsh-meme 工具面 > send_meme 按 query 命中 → [表情: 描述]；未命中不随机 [79.16ms]
+(pass) dsh-meme 工具面 > meme_list 过滤 tag 与 packId [57.72ms]
+(pass) dsh-meme 工具面 > meme_update 只改索引；内置 pack 拒绝 [74.43ms]
+(pass) dsh-meme 工具面 > learn_meme 收录原始字节并写索引；缺 tag 默认 daily [61.96ms]
+(pass) dsh-meme 工具面 > learn_meme 拒绝非图片字节 [45.92ms]
+(pass) dsh-meme 工具面 > meme_manage 分发 learn/update，未知 action 拒绝 [64.94ms]
+
+tests\subagent-orchestration.test.ts:
+(pass) 并发上限 > maxConcurrent=2 时任意时刻最多 2 个子会话在跑，5 个任务全部执行 [73.24ms]
+(pass) 超时 > 子任务卡住不动 → 到时限 abort，并标记为超时失败 [1012.96ms]
+(pass) 取消 > 父会话 abort → 在跑的子任务全部中止并给出取消原因 [97.61ms]
+(pass) 取消 > 进来之前就已经 abort：一个子会话都不建 [0.51ms]
+(pass) 任务依赖（A2） > 依赖任务真正等上游完成；结果按输入顺序 [27.85ms]
+(pass) 任务依赖（A2） > 上游失败只阻塞下游，独立任务照常执行 [3.45ms]
+(pass) 任务依赖（A2） > retries 会真的再建会话重跑，最终成功 [12.77ms]
+(pass) 任务依赖（A2） > 非法依赖整批拒绝，不建任何会话 [3.53ms]
+(pass) 输入边界与结果结构 > 空 tasks → 提示文案，不建会话 [0.26ms]
+(pass) 输入边界与结果结构 > 正常完成 → 汇总包含成功计数与用量，details 带 limits [11.76ms]
+(pass) 输入边界与结果结构 > 参数归一：越界的并发/超时会被夹到合法区间 [0.29ms]
+
+tests\subagent-writable.test.ts:
+(pass) writable subagent > 隔离 worktree：子会话写入不落父仓库，patch 回传，worktree 清理 [1094.81ms]
+(pass) writable subagent > writable=false 仍只读，不创建 worktree [378.69ms]
+(pass) writable subagent > 非 git 仓库 writable 明确失败，不建子会话 [463.25ms]
+
+tests\task-graph.test.ts:
+(pass) 任务图：依赖与调度 > 依赖未成功前不 ready；成功后下游才 ready [0.25ms]
+(pass) 任务图：依赖与调度 > 失败只阻塞下游，独立任务不受影响 [0.19ms]
+(pass) 任务图：依赖与调度 > retries 是额外尝试次数：失败先回 pending，额度用完才 failed [0.12ms]
+(pass) 任务图：依赖与调度 > 取消后 pending 全部 cancelled，ready 为空，isDone 为真 [0.14ms]
+(pass) 任务图：非法输入整批拒绝 > 重复 id [0.10ms]
+(pass) 任务图：非法输入整批拒绝 > 未知依赖 [0.15ms]
+(pass) 任务图：非法输入整批拒绝 > 环 [0.16ms]
+(pass) 任务图：非法输入整批拒绝 > 超过 16 个任务 [0.11ms]
+
+tests\tools-gate.test.ts:
+(pass) browser 工具的条件装配 > 没有 browser-agent.json → 不注册浏览器工具 [2.24ms]
+(pass) browser 工具的条件装配 > 端口/密钥合法且 pid 活着 → 注册三个浏览器工具 [4.91ms]
+(pass) browser 工具的条件装配 > pid 已死 → 视为不可用（残留文件不算桌面端在线） [4.48ms]
+
+tests\tools.test.ts:
+(pass) registerCustomTools > registers 4 custom tools (write + 3 read) [1.90ms]
+(pass) registerCustomTools > every tool uses a plain JSON Schema (no zod leakage) [1.46ms]
+(pass) registerCustomTools > read tools are marked read-only approval [1.31ms]
+(pass) search_memories tool > matches by keyword across descriptions [8.80ms]
+(pass) search_memories tool > filters by category [5.03ms]
+(pass) search_memories tool > respects limit and sorts by update time desc [5.28ms]
+(pass) search_memories tool > empty memory file → clean empty result [4.79ms]
+(pass) search_memories tool > readMemories tolerates a malformed YAML file [4.92ms]
+(pass) list_rules tool > returns enabled rules with descriptions [5.29ms]
+(pass) list_rules tool > filters by language [8.11ms]
+(pass) list_rules tool > filters by severity [4.80ms]
+(pass) list_rules tool > missing rules file → clean empty result [1.86ms]
+(pass) list_rules tool > readAllRules merges user custom rules [10.21ms]
+
+tests\web-search-parser.test.ts:
+(pass) Bing result parser > extracts title, url and snippet from b_algo cards [0.51ms]
+(pass) Bing result parser > ignores cards without an http link [0.05ms]
+
+tests\web-tools.test.ts:
+(pass) web research tools > blocks private, loopback, link-local, CGNAT and multicast addresses [0.87ms]
+(pass) web research tools > rejects localhost, metadata hosts, credentials and dangerous ports [0.58ms]
+(pass) web research tools > rejects domains whose DNS resolves to private addresses [0.33ms]
+(pass) web research tools > parses HTML into title, readable text and resolved links [0.53ms]
+(pass) web research tools > parses DuckDuckGo result cards and unwraps redirect URLs [0.40ms]
+(pass) web research tools > fetches mocked public pages and rejects binary content types [1.32ms]
+(pass) web research tools > tool-level fetch refuses localhost without making a request [0.38ms]
+
+ 417 pass
+ 0 fail
+ 25 snapshots, 1935 expect() calls
+Ran 417 tests across 54 files. [25.53s]

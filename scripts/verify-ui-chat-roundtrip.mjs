@@ -48,10 +48,18 @@ const STUB_PORT = Number(process.env.STUB_PORT ?? 8101);
 const BACKEND_PORT = Number(process.env.BACKEND_PORT ?? 8102);
 /** 假模型返回的固定正文——界面上必须原样出现这一串。 */
 const REPLY = "界面链路已验证通过";
+/**
+ * 长任务模拟：首 token 立刻发，然后停 N 毫秒再发其余 token。
+ * 用来验证 >30s 的回合不会被前端/WS 误判断线（默认 0，不影响普通往返）。
+ */
+const STUB_DELAY_MS = Number(process.env.STUB_DELAY_MS ?? 0);
 
 // ── 1. 假 OpenAI 兼容服务（SSE 流式）─────────────────────────
 const stub = Bun.serve({
   port: STUB_PORT,
+  // 长任务模拟会故意停顿 30s+；Bun.serve 默认 idleTimeout=10s 会先掐断连接，
+  // 那是假服务的行为，不是 Maxma 的缺陷。给到 120s 才能测到真实长回合。
+  idleTimeout: 120,
   async fetch(req) {
     const pathname = new URL(req.url).pathname;
     if (pathname.endsWith("/models")) {
@@ -75,9 +83,24 @@ const stub = Bun.serve({
         id: "c1", object: "chat.completion.chunk", model: "ui-stub-model",
         choices: [{ index: 0, delta: {}, finish_reason: "stop" }], usage,
       });
-      return new Response(new Blob([...deltas, tail, "data: [DONE]\n\n"]).stream(), {
-        headers: { "content-type": "text/event-stream" },
+      const payloads = [...deltas, tail, "data: [DONE]\n\n"];
+      const headers = { "content-type": "text/event-stream" };
+      if (!STUB_DELAY_MS) {
+        return new Response(new Blob(payloads).stream(), { headers });
+      }
+      // 首个 token 立即下发，之后停顿 STUB_DELAY_MS，再补齐剩余 token。
+      // 如果前端/WS 把"长时间没有新 token"当断线，这里会暴露出来。
+      const encoder = new TextEncoder();
+      const stream = new ReadableStream({
+        async start(controller) {
+          for (let i = 0; i < payloads.length; i++) {
+            controller.enqueue(encoder.encode(payloads[i]));
+            if (i === 0) await Bun.sleep(STUB_DELAY_MS);
+          }
+          controller.close();
+        },
       });
+      return new Response(stream, { headers });
     }
     return new Response("not found", { status: 404 });
   },

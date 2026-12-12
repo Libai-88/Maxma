@@ -1,0 +1,406 @@
+bun test v1.3.14 (0d9b296a)
+
+tests\activity-merge.test.ts:
+(pass) mergeActivityRecords > 缓冲追加到已有记录之后，保持顺序 [0.44ms]
+(pass) mergeActivityRecords > 超过 500 条保留最新 500 条 [1.73ms]
+(pass) mergeActivityRecords > 空缓冲不改变原数组 [0.13ms]
+
+tests\apiTimeout.test.ts:
+(pass) timeoutForUrl > 普通请求 30s [0.16ms]
+(pass) timeoutForUrl > recap / compact 用长超时（不带 query 与带 query 都要命中） [0.03ms]
+(pass) timeoutForUrl > workspace run 用长超时；其它 workspace 路径不受影响 [0.03ms]
+
+tests\bootStatus.test.ts:
+(pass) bootStatusText > 显示次数与已等秒数 [0.18ms]
+(pass) bootStatusText > 第一次尝试就是 1/45，不是 0/45 [0.04ms]
+(pass) bootStatusText > 次数被夹在合法区间（越界的 attempt 不会写出 47/45） [0.03ms]
+(pass) bootStatusText > 毫秒向下取整，不出现小数秒 [0.02ms]
+(pass) bootHintText > 15 秒之前保持安静 [0.04ms]
+(pass) bootHintText > 15 秒之后给出可执行的排查路径 [0.04ms]
+
+tests\cancelledTurn.test.ts:
+(pass) cancelled turn > ChatTurn 有 cancelled 字段 [0.08ms]
+(pass) cancelled turn > done{cancelled:true} 会把它写到轮次上 [0.06ms]
+(pass) cancelled turn > 答案区渲染「已停止」标记（否则短回复会被误读成完整回答） [0.06ms]
+
+tests\canvasAtMostOnce.test.ts:
+(pass) canvas_command 多窗口去重 > 不再用 ifAvailable 抢锁（抢锁挡不住先后投递） [0.06ms]
+(pass) canvas_command 多窗口去重 > 用同源共享的 handled 标记做判据 [0.05ms]
+(pass) canvas_command 多窗口去重 > 先登记再执行：中途失败也不让第二个窗口重放（画布操作不幂等） [0.08ms]
+(pass) canvas_command 多窗口去重 > 标记会自动过期，不会无限增长 [0.04ms]
+
+tests\canvasRemotePatch.test.ts:
+(pass) canvas_project_patch > 前端按 raw type 接收并应用（不进聊天事件流） [0.06ms]
+(pass) canvas_project_patch > 执行窗口自己不再套一遍（按 request_id 判定） [0.03ms]
+(pass) canvas_project_patch > 远端改动不入撤销历史（否则两个窗口的撤销栈会错位） [0.02ms]
+(pass) canvas_project_patch > 形状校验：artboard + elements 数组才认 [0.02ms]
+(pass) canvas_project_patch > 后端只广播被接受的回执，且带 512KB 上限 [0.07ms]
+
+tests\canvasSvg.test.ts:
+(pass) 画布 SVG 与模板 > 导出包含画板背景、文字与形状，并转义文本 [1.68ms]
+(pass) 画布 SVG 与模板 > 导入常见 SVG 子集并报告不支持项 [1.86ms]
+(pass) 画布 SVG 与模板 > 导出再导入能保留元素数量与基本位置 [0.49ms]
+(pass) 画布 SVG 与模板 > 带渐变与投影的矩形导出 linearGradient 与 feDropShadow，且与屏幕同一套角度 [0.37ms]
+(pass) 画布 SVG 与模板 > 画板渐变写进 defs 并覆盖纯色背景 [0.08ms]
+(pass) 画布 SVG 与模板 > 没有渐变与投影时导出不含 defs、滤镜与渐变（与旧输出一致） [0.07ms]
+(pass) 画布 SVG 与模板 > 内置模板都有正尺寸与元素，且不含紫色 [0.20ms]
+
+tests\capabilities.test.ts:
+(pass) 能力清单诚实性判定 > 清单未加载时不猜原因 [0.11ms]
+(pass) 能力清单诚实性判定 > 清单没有该特性时说明当前部署未包含 [0.04ms]
+(pass) 能力清单诚实性判定 > 引擎不支持时原样透传后端原因 [0.04ms]
+(pass) 能力清单诚实性判定 > 版本能力默认关闭时不能说成“去设置开启” [0.03ms]
+(pass) 能力清单诚实性判定 > 用户关闭的能力才提供可操作提示 [0.03ms]
+(pass) 能力清单诚实性判定 > 启用中的能力不再解释为不可用 [0.02ms]
+
+tests\chatTurns.test.ts:
+(pass) isValidSessionId（RACE-002 前置守卫，后端 uuid4().hex = 32 hex） > 接受 32 位 hex（大小写均可） [0.10ms]
+(pass) isValidSessionId（RACE-002 前置守卫，后端 uuid4().hex = 32 hex） > 拒绝 uuid 带连字符的常见误用、长度不符、非 hex [0.05ms]
+(pass) getReconnectDelay（指数退避 1s→2s→4s…封顶 30s，±25% jitter） > 第 0 次在 750–1250ms，第 3 次在 6s–10s [0.18ms]
+(pass) getReconnectDelay（指数退避 1s→2s→4s…封顶 30s，±25% jitter） > 封顶：第 5 次起不再增长，永远落在 22500–37500ms [0.23ms]
+(pass) getReconnectDelay（指数退避 1s→2s→4s…封顶 30s，±25% jitter） > 带 jitter：同一 attempts 多次取样不完全相同（不返回常量） [0.13ms]
+(pass) mapLimit（PERF-HYDRATE-001 限并发） > 结果按下标保序，且并发不超过 limit [38.85ms]
+(pass) mapLimit（PERF-HYDRATE-001 限并发） > limit 大于条目数 / 空数组 都不炸，空数组返回 [] [1.45ms]
+(pass) mapLimit（PERF-HYDRATE-001 限并发） > 单条抛错会让整体 reject（不吞错） [0.35ms]
+(pass) migrateLegacyTurn（COMPAT/TIME-SUFFIX 迁移） > 新格式（已有 refs 数组）原样保留，只补 memoryEvents [0.13ms]
+(pass) migrateLegacyTurn（COMPAT/TIME-SUFFIX 迁移） > 旧格式：剥掉时间尾缀 [0.20ms]
+(pass) migrateLegacyTurn（COMPAT/TIME-SUFFIX 迁移） > 旧格式带 __refs__ 标记：解析出 refs 并只留干净正文 [0.11ms]
+(pass) migrateLegacyTurn（COMPAT/TIME-SUFFIX 迁移） > 无尾缀无标记：正文不变，refs 为空 [0.04ms]
+(pass) backendMessagesToTurns（HISTORY-REFS-001：后端历史 → 轮次） > 一轮 = 1 human + 后续 ai/tool；id 带会话前缀与 human 下标 [0.29ms]
+(pass) backendMessagesToTurns（HISTORY-REFS-001：后端历史 → 轮次） > human 的时间尾缀被剥掉（否则气泡露出 "（2026-…）"） [0.06ms]
+(pass) backendMessagesToTurns（HISTORY-REFS-001：后端历史 → 轮次） > human 的 __refs__ 标记被解析成 refs，chip 不再丢 [0.08ms]
+(pass) backendMessagesToTurns（HISTORY-REFS-001：后端历史 → 轮次） > 没有前置 human 的孤儿消息被跳过，不产生空轮次 [0.05ms]
+(pass) backendMessagesToTurns（HISTORY-REFS-001：后端历史 → 轮次） > 整轮没有任何文字回复 → 给占位，不让用户以为对话被吞掉 [0.03ms]
+(pass) backendMessagesToTurns（HISTORY-REFS-001：后端历史 → 轮次） > 用量按轮汇总：同轮多请求相加，provider/model 取最后一条，时长取最后 ai 时间戳 [0.19ms]
+(pass) backendMessagesToTurns（HISTORY-REFS-001：后端历史 → 轮次） > 无缓存字段 → cacheStatus 为 null；缺 usage 的 ai 消息不产生 usage 块 [0.09ms]
+(pass) backendMessagesToTurns（HISTORY-REFS-001：后端历史 → 轮次） > 时间戳缺失时 durationMs 为 null（不臆造 0） [0.05ms]
+(pass) backendMessagesToTurns（HISTORY-REFS-001：后端历史 → 轮次） > 空历史 → 空轮次数组 [0.02ms]
+(pass) TIME_SUFFIX_RE 本身 > 只匹配结尾的中文括号日期，不动正文中间的时间串 [0.03ms]
+(pass) 事件扫描 finders（THINK-SPLIT-001 / approval 归属） > findLastThinking 取最后一个 thinking（含已变成答案块的） [0.13ms]
+(pass) 事件扫描 finders（THINK-SPLIT-001 / approval 归属） > findLastPureThinking 跳过 becameAnswer 块（否则思考转圈永不消失） [0.15ms]
+(pass) 事件扫描 finders（THINK-SPLIT-001 / approval 归属） > findRunningTool 只认同名且 running，取最后一个 [0.11ms]
+(pass) 事件扫描 finders（THINK-SPLIT-001 / approval 归属） > findToolCallByCallId 按 id 定位（同轮两次 bash 不会互相覆盖） [0.09ms]
+(pass) 事件扫描 finders（THINK-SPLIT-001 / approval 归属） > toolBufferKey 按 callId 分开，无 callId 时退化为工具名，键用 \0 分隔 [0.05ms]
+(pass) 事件扫描 finders（THINK-SPLIT-001 / approval 归属） > findTurnByBackendId 先找 currentTurn，再找历史 turns [0.10ms]
+(pass) 事件扫描 finders（THINK-SPLIT-001 / approval 归属） > findRunningMemoryTool 只认同名且 running，取最后一个 [0.09ms]
+(pass) backendMessagesToTurns 的轮次满足 ChatTurn 必需字段 [0.12ms]
+
+tests\commandRecents.test.ts:
+(pass) 命令面板最近使用 > 刚用过的排最前，重复的提到前面，最多留三条 [0.15ms]
+(pass) 命令面板最近使用 > 空 id 不记账，不把空白项塞进列表 [0.03ms]
+(pass) 命令面板最近使用 > 坏数据回退成空列表，不让面板开天窗 [0.24ms]
+(pass) 命令面板最近使用 > 最近用过的命令置顶到「最近使用」组，其余保持原顺序 [0.21ms]
+(pass) 命令面板最近使用 > 已有命令没有最近记录时原样返回；旧 id 不会变成死项 [0.06ms]
+
+tests\composerDraft.test.ts:
+(pass) composerDraft > 键名带 sessionId，两个会话互不影响 [0.30ms]
+(pass) composerDraft > 空文本等于删除（不在 localStorage 里留空串） [0.09ms]
+(pass) composerDraft > 超长草稿截断到上限，不撑爆配额 [0.06ms]
+(pass) composerDraft > 没有 sessionId 时不写不读（首屏 __pending__ 阶段） [0.04ms]
+(pass) composerDraft > clearDraft 只清指定会话 [0.19ms]
+(pass) composerDraft > 存储抛错（隐私模式/配额满）时读写都不抛 [0.16ms]
+(pass) 跨窗口隔离 > 两个窗口写同一会话的草稿互不覆盖 [0.05ms]
+(pass) 跨窗口隔离 > 同一窗口刷新后仍读得回（窗口 id 在 sessionStorage 里） [0.04ms]
+(pass) 跨窗口隔离 > 升级前存在旧键里的草稿仍能读到（不静默丢） [0.04ms]
+
+tests\composerSession.test.ts:
+(pass) composerSessionKey > 四种「没有具体会话」写法归一成空串 [0.10ms]
+(pass) composerSessionKey > 真实会话 id 原样保留 [0.02ms]
+(pass) composerSessionKey > 非字符串一律当没有会话 [0.04ms]
+(pass) matchesComposerSession > 空会话：空串与 undefined 必须互认（本次修掉的那条） [0.05ms]
+(pass) matchesComposerSession > 同一会话放行 [0.02ms]
+(pass) matchesComposerSession > 不同会话仍然拦掉（后台 tab 的画布不能把图塞进前台输入框） [0.02ms]
+
+tests\connectionNotice.test.ts:
+(pass) connectionNotice > 连着的时候什么都不显示 [0.13ms]
+(pass) connectionNotice > 断开中：给出第几次尝试与已等秒数 [0.09ms]
+(pass) connectionNotice > 还没开始重连时说「正在重连」，不说「第 1 次」以外的假进度 [0.04ms]
+(pass) connectionNotice > 放弃自动重连：文案变化且仍可手动重连 [0.04ms]
+(pass) connectionNotice > 不知道断开时刻时不显示「已等 0 秒」这种噪音 [0.04ms]
+(pass) reconnectHealthBudget > 首次连接允许长等（桌面壳可能先起窗口后起后端） [0.05ms]
+(pass) reconnectHealthBudget > 重连必须短等：否则 attempts 90 秒不前进，进度与「放弃」都到不了 [0.03ms]
+
+tests\contextItems.test.ts:
+(pass) 上下文条目归一化 > 缺来源或缺正文的条目不进对话 [0.37ms]
+(pass) 上下文条目归一化 > 同内容生成同一 id；合并去重且最多 20 条 [0.58ms]
+(pass) 上下文条目归一化 > 超长正文截断并留下提示 [0.27ms]
+(pass) 转成对话引用 > 文件保持原生 file 引用；网页与画布变成 context 引用并带正文 [0.39ms]
+(pass) 转成对话引用 > contextItemsToRefs 去掉重复引用 [0.19ms]
+(pass) 会话级快照 > 保存/恢复；不同会话互不串 [0.31ms]
+(pass) 会话级快照 > 损坏快照或版本不对返回空，不抛错 [0.11ms]
+(pass) 会话级快照 > 空列表会删除快照；移除条目按 id [0.12ms]
+
+tests\density.test.ts:
+(pass) normalizeDensity > 认得出两个已知档位 [0.06ms]
+(pass) normalizeDensity > 未设置 / 空值回落到默认 [0.03ms]
+(pass) normalizeDensity > 未知字符串与类型一律回落 [0.04ms]
+
+tests\designCanvas.test.ts:
+(pass) 设计画布纯模型 > 默认项目是 1080×1080 白底、空元素、版本 1 [0.09ms]
+(pass) 设计画布纯模型 > 六个画板预设都有正尺寸与独立 id，默认项目能匹配社媒方图 [0.22ms]
+(pass) 设计画布纯模型 > 应用画板预设只改画板尺寸，底色和元素保留 [0.15ms]
+(pass) 设计画布纯模型 > normalizeDesignProject 夹紧画板尺寸、丢弃无 assetId 的图片、去重 id [0.86ms]
+(pass) 设计画布纯模型 > normalizeDesignProject 对垃圾输入回退到默认项目，而不是抛错 [0.06ms]
+(pass) 设计画布纯模型 > normalizeDesignAsset 只接受 data:image 资源，尺寸夹在 1–8192 [0.13ms]
+(pass) 设计画布纯模型 > computeFitView 按短边适配并居中；缩放永远落在允许区间 [0.13ms]
+(pass) 设计画布纯模型 > snapElementRect 吸画板左边缘并只返回命中的参考线 [0.19ms]
+(pass) 设计画布纯模型 > snapElementRect 吸其它元素边缘，忽略隐藏元素 [0.08ms]
+(pass) 设计画布纯模型 > reorderElements 上移下移一层，越界返回原顺序副本 [0.34ms]
+(pass) 设计画布纯模型 > fitImageRect 的 cover 裁切与 contain 留边几何正确 [0.10ms]
+(pass) 设计画布纯模型 > createImageElement 按画板 64% 上限等比缩放并居中 [0.18ms]
+(pass) 设计画布纯模型 > formatZoom 四舍五入成百分比，且没有浮点尾巴 [0.05ms]
+(pass) 设计画布纯模型 > 渐变角度 180° 从上到下铺满高度，0° 从下往上 [0.06ms]
+(pass) 设计画布纯模型 > 有渐变时 Konva 收到起点/终点与两个色标，没有时返回 null [0.09ms]
+(pass) 设计画布纯模型 > 渐变归一化：缺色标或非 linear 视为没有渐变，角度归一化到 [0,360) [0.10ms]
+(pass) 设计画布纯模型 > 投影归一化：全零等于没有投影，缺省值在范围内 [0.05ms]
+(pass) 设计画布纯模型 > 旧项目序列化里没有渐变/投影字段时，归一化结果不变 [0.10ms]
+
+tests\designCanvasAgent.test.ts:
+(pass) Agent 画布操作模型 > 一批 add_text/add_shape/rename 顺序执行，并选中最后新增元素 [1.56ms]
+(pass) Agent 画布操作模型 > add_image 只给宽度时按原图比例算高度，并写出 assetId [0.16ms]
+(pass) Agent 画布操作模型 > update/remove/reorder 在同一个项目快照上继续生效，且不改变元素 type [1.44ms]
+(pass) Agent 画布操作模型 > 坐标夹紧在画板内，超长文本与未知操作被明确拒绝 [0.25ms]
+(pass) Agent 画布操作模型 > read 摘要只保留长文本预览，并带出选中元素 [0.34ms]
+(pass) Agent 画布操作模型 > add_shape 携带渐变与投影，add_image 携带投影 [0.24ms]
+(pass) Agent 画布操作模型 > artboard 操作未传 gradient 时保留旧渐变，传 null 才清掉 [0.18ms]
+(pass) Agent 画布操作模型 > group 给至少两个元素打同一个 groupId，摘要里带出来 [0.44ms]
+(pass) Agent 画布操作模型 > group 少于两个元素时报错，不产生半成品组 [0.18ms]
+(pass) Agent 画布操作模型 > ungroup 传组里任一 id 就解散整组，并留下最后一个组的其他成员不动 [0.42ms]
+(pass) Agent 画布操作模型 > ungroup 的选区里没有组时报错 [0.18ms]
+(pass) Agent 画布操作模型 > select 接受 ids 数组，结果里 selectedId 为 null、selectedIds 全量 [0.35ms]
+(pass) Agent 画布操作模型 > 移除组里一个成员后，剩一个成员的组标签被剥掉 [0.35ms]
+(pass) Agent 画布操作模型 > align 按选区包围盒左对齐，而不是画板左边缘 [0.56ms]
+(pass) Agent 画布操作模型 > align 的 target 非法时报错 [0.14ms]
+(pass) Agent 画布操作模型 > distribute 只挪中间元素，首尾保持不动 [0.67ms]
+(pass) Agent 画布操作模型 > distribute 少于三个元素时报错 [0.23ms]
+
+tests\designCanvasSelection.test.ts:
+(pass) 画布选区纯函数 > 包围盒覆盖全部元素，空集合返回 null，隐藏元素也计入（几何事实） [1.34ms]
+(pass) 画布选区纯函数 > groupMembers 返回整组；无组只返回自身；未知 id 返回空 [0.30ms]
+(pass) 画布选区纯函数 > expandSelection 展开整组，并按文档顺序去重 [0.20ms]
+(pass) 画布选区纯函数 > toggleSelection：无组时增删单个，有组时整组进出 [0.19ms]
+(pass) 画布选区纯函数 > marqueeHits：相交即命中，隐藏元素不算，默认展开整组 [0.19ms]
+(pass) 画布选区纯函数 > marqueeHits 与元素完全不相交时不命中（边界相邻不算） [0.09ms]
+(pass) 画布选区纯函数 > alignPatch 按画板算六个对齐位置 [0.11ms]
+(pass) 画布选区纯函数 > 元素间对齐参考系是选区包围盒，不是画板 [0.08ms]
+(pass) 画布选区纯函数 > 元素间垂直对齐同理 [0.06ms]
+(pass) 画布选区纯函数 > 水平等距分布：首尾不动，中间按边距均分 [0.06ms]
+(pass) 画布选区纯函数 > 等距分布按排序后的位置算，与传入顺序无关；宽窄不同也均分边距 [0.06ms]
+(pass) 画布选区纯函数 > 垂直等距分布同理 [0.05ms]
+(pass) 画布选区纯函数 > 少于三个元素没有可分布的中间项，返回空 [0.04ms]
+(pass) 画布选区纯函数 > 元素本来就重叠（负间隙）时也能分布，结果不越界于原跨度之外 [0.05ms]
+(pass) 画布选区纯函数 > pruneGroups 剥掉只剩一个成员的组标签，保留真组与无组元素 [0.11ms]
+(pass) 画布选区纯函数 > stripGroup 删键而不是写 undefined [0.06ms]
+(pass) 画布选区纯函数 > 旧项目序列化里没有 groupId 时，归一化不凭空造组 [0.08ms]
+
+tests\fileTreeModel.test.ts:
+(pass) 文件树纯模型 > 展开目录才把子项铺平，目录排在前面 [0.35ms]
+(pass) 文件树纯模型 > 过滤大小写不敏感，名称和相对路径都参与匹配 [0.17ms]
+(pass) 文件树纯模型 > 面包屑段与祖先目录由同一份路径规则推导 [0.19ms]
+(pass) 文件树纯模型 > 键盘移动在两端夹住，不越界 [0.47ms]
+(pass) 文件树纯模型 > 键盘展开/折叠/打开与回到父级 [0.20ms]
+(pass) 文件树纯模型 > 空树不产生任何动作 [0.03ms]
+(pass) windowRange（文件树窗口化） > 未达阈值返回 null（全量渲染） [0.09ms]
+(pass) windowRange（文件树窗口化） > 首屏区间含 overscan 且不越界 [0.04ms]
+(pass) windowRange（文件树窗口化） > 滚动后区间跟随且不越界 [0.03ms]
+(pass) windowRange（文件树窗口化） > 贴底滚动时 end 收敛到总数 [0.02ms]
+(pass) windowRange（文件树窗口化） > 视口极小时至少渲染 8 行 [0.03ms]
+
+tests\floatingWindow.test.ts:
+(pass) floatingWindow > 默认停靠右下、输入框上方，且不出视口 [0.10ms]
+(pass) floatingWindow > 窗口比视口还高时贴住上边而不是负数 [0.03ms]
+(pass) floatingWindow > 拖到左上/右下越界都被钳回，且留出边距 [0.07ms]
+(pass) floatingWindow > 小视口下不会算出比边距更小的值（钳制的上下界不交叉） [0.04ms]
+(pass) floatingWindow > 存储内容损坏/缺失时返回 null，调用方回退默认锚点 [0.22ms]
+(pass) floatingWindow > 写入失败不抛出（隐私模式/配额满时拖动仍要能用） [0.10ms]
+
+tests\foreignTurn.test.ts:
+(pass) foreignTurnTransition > 本地没有 currentTurn 却收到 token → 标记为"别的窗口在生成" [0.08ms]
+(pass) foreignTurnTransition > 本地自己在跑时不误判 [0.02ms]
+(pass) foreignTurnTransition > done/error 结束"别的窗口在生成"的标记 [0.02ms]
+(pass) foreignTurnTransition > 其它事件类型不改变状态（心跳/用量/目标等） [0.05ms]
+
+tests\genuiAction.test.ts:
+(pass) RequestWrite 确认门 > 确认后把同一句话作为用户消息发出 [0.64ms]
+(pass) RequestWrite 确认门 > 用户取消 → 一条消息都不发 [0.18ms]
+[genui-action] [genui] RequestWrite 被拒：宿主未提供 confirmWrite
+(pass) RequestWrite 确认门 > 宿主没有确认门 → 拒绝执行（fail-closed），连确认都不弹 [0.45ms]
+[genui-action] [genui] RequestWrite 指令无效，拒绝: 执行操作
+(pass) RequestWrite 确认门 > 指令过短 → 拒绝，避免只能盲点的确认框 [0.13ms]
+[genui-action] [genui] RequestWrite 指令无效，拒绝: instruction
+(pass) RequestWrite 确认门 > 位置参数写错（实参是参数字面量）→ 拒绝 [0.14ms]
+[genui-action] [genui] RequestWrite 指令无效，拒绝: 
+(pass) RequestWrite 确认门 > 完全没给 instruction → 拒绝 [0.11ms]
+(pass) 其它动作仍然只做白名单内的事 > SendToChat 直接发，不经确认门 [0.10ms]
+[genui-action] [genui] 拒绝自动打开外部链接: https://example.com
+(pass) 其它动作仍然只做白名单内的事 > open_url 不跳转、不发消息 [0.11ms]
+(pass) 其它动作仍然只做白名单内的事 > 未知动作不消费（返回 false，调用方可记日志） [0.09ms]
+
+tests\genuiChart.test.ts:
+(pass) configPoints > 按 xKey 取标签、按 series.key 取值 [0.32ms]
+(pass) configPoints > 该行缺 xKey 字段时用序号兜底，不整行丢掉 [0.11ms]
+(pass) configPoints > 带装饰的数值能解析；解析不了的保持 null，不当 0 [0.13ms]
+(pass) configPoints > data 不是数组 / series 为空时返回空点列，不抛 [0.08ms]
+(pass) coerceNumber > 布尔值/null/对象不当数值 [0.04ms]
+(pass) coerceNumber > 数字与带装饰字符串 [0.04ms]
+(pass) barColumns > 0 基准：10 的柱子是 5 的两倍高 [0.17ms]
+(pass) barColumns > 负值与空值画成 0 高度，但数值本身保留 [0.09ms]
+(pass) barColumns > 全 0 / 全负不产生 NaN [0.08ms]
+(pass) lineGeometry > 纵向铺满数据自身区间：最小在底、最大在顶 [0.77ms]
+(pass) lineGeometry > 全部相等时不出 NaN，也不塌成零高 [0.14ms]
+(pass) lineGeometry > 单点画一条贯穿的水平线，而不是空路径 [0.06ms]
+(pass) lineGeometry > 全空返回空路径，调用方据此画占位 [0.04ms]
+(pass) lineGeometry > 缺值跳过且两侧相连，路径里不出现 NaN [0.05ms]
+(pass) 轴标签抽稀 > 不超过上限全显示 [0.12ms]
+(pass) 轴标签抽稀 > 超过上限按步长抽稀，首个必显示且不超上限 [0.11ms]
+(pass) formatValue > 整数带千分位，小数留一位，负数保留符号 [0.17ms]
+(pass) resolveChartConfig > 对象字面量写法（config 包一层）直接透传 [0.09ms]
+(pass) resolveChartConfig > 具名参数写法（扁平字段）合成 config [0.05ms]
+(pass) resolveChartConfig > 两种都没给足（缺 data 或 xKey）返回 null，调用方据此不渲染 [0.05ms]
+(pass) valueKeyOf > yKey 优先于 series[0].key；都缺返回 undefined [0.04ms]
+
+tests\genuiSegments.test.ts:
+(pass) splitGenUiSegments > 无围栏 -> 单个 text 段，内容原样 [0.18ms]
+(pass) splitGenUiSegments > 闭合围栏 -> text / ui / text 三段，围栏标记被剥掉 [0.11ms]
+(pass) splitGenUiSegments > 流式未闭合 -> ui 段标 open，供渲染器 progressive 渲染 [0.09ms]
+(pass) splitGenUiSegments > oui 简写等价于 openui [0.07ms]
+(pass) splitGenUiSegments > 普通代码块不被误判为 UI（最危险的回归） [0.05ms]
+
+tests\interruptedTurn.test.ts:
+(pass) interruptedFinalAnswer > 保留已流出的答案，并在后面标注中断 [0.26ms]
+(pass) interruptedFinalAnswer > 一个字都没出来时只给中断说明，不留空行噪音 [0.04ms]
+(pass) interruptedFinalAnswer > 思考块（becameAnswer=false）不会混进答案 [0.05ms]
+(pass) interruptedFinalAnswer > 把答案块标成 done，历史里不再转圈 [0.03ms]
+(pass) interruptedFinalAnswer > 没有事件也不炸 [0.03ms]
+
+tests\listCursor.test.ts:
+(pass) moveCursor > 往下走一格，到底回绕到第一行 [0.09ms]
+(pass) moveCursor > 往上走一格，从第一行绕到最后一行 [0.04ms]
+(pass) moveCursor > 空列表永远停在 0，不会算成 -1 或 NaN [0.02ms]
+(pass) moveCursor > 游标越界（换搜索词后行数变少）也不会跑出范围 [0.02ms]
+(pass) clampCursor > 行数变少时夹到最后一行 [0.05ms]
+(pass) clampCursor > 负数与非数字回到 0 [0.03ms]
+(pass) clampCursor > 空列表是 0 [0.02ms]
+
+tests\material.test.ts:
+(pass) normalizeMaterial > 认得出两个已知材质 [0.06ms]
+(pass) normalizeMaterial > 未设置 / 空值回落到默认 [0.03ms]
+(pass) normalizeMaterial > 未知字符串与类型一律回落 [0.03ms]
+(pass) normalizeMaterial > 默认是 paper——液态玻璃必须是显式选择 [0.01ms]
+
+tests\modelOptions.test.ts:
+(pass) 模型下拉分组 > 同一渠道的模型排在一起，渠道名只说一次 [0.34ms]
+(pass) 模型下拉分组 > 少写 providerLabel 时退回渠道 id，不出现空标题 [0.06ms]
+(pass) 模型下拉分组 > 同渠道同名只留第一条（同步重复不该变成两行） [0.06ms]
+
+tests\newSession.test.ts:
+(pass) 「新会话」的空会话复用 > 没聊过且没在生成 → 复用当前这块 [0.07ms]
+(pass) 「新会话」的空会话复用 > 已经聊过 → 正常开新会话 [0.03ms]
+(pass) 「新会话」的空会话复用 > 正在生成 → 不打断，照常开新会话 [0.02ms]
+(pass) 「新会话」的空会话复用 > 会话不存在 → 不能复用 [0.02ms]
+
+tests\passport.test.ts:
+(pass) Maxma 护照本地核验（M4.1） > 规范 JSON 递归排序键、数组保序 [0.33ms]
+(pass) Maxma 护照本地核验（M4.1） > 指纹正文剔除 passport_id 与 integrity，不修改原对象 [0.19ms]
+(pass) Maxma 护照本地核验（M4.1） > 本地重算与外部 SHA-256 结果一致，且键顺序无关 [1.05ms]
+(pass) Maxma 护照本地核验（M4.1） > 正文或编号被改动时核验失败 [0.53ms]
+
+tests\scrollFade.test.ts:
+(pass) computeScrollEdges > 停在顶部且下方还有内容：只渐隐底部 [0.09ms]
+(pass) computeScrollEdges > 滚过阈值才出现顶部渐隐 [0.04ms]
+(pass) computeScrollEdges > 贴底时底部渐隐关闭 [0.04ms]
+(pass) computeScrollEdges > 内容不足一屏：两侧都不渐隐 [0.02ms]
+(pass) computeScrollEdges > 内容远长于一屏且停在中间：两侧都渐隐 [0.02ms]
+
+tests\sessionIntent.test.ts:
+(pass) planNewSession > 当前会话空着就不再新建，只给一句解释并聚焦输入框 [0.30ms]
+(pass) planNewSession > 正在生成时不复用（那条空白正在被写） [0.13ms]
+(pass) planNewSession > 已经聊过的会话照常新建，且不打扰用户 [0.10ms]
+(pass) planNewSession > 没有选中会话时按新建处理（不能拿 undefined 当空白复用） [0.11ms]
+(pass) planNewSession > message_count 缺省视为 0：空会话仍然复用 [0.09ms]
+
+tests\sessionMeta.test.ts:
+(pass) 会话标题口径 > 用户设的名字最靠前 [0.15ms]
+(pass) 会话标题口径 > 没名字时用内置名，再退首条消息 [0.08ms]
+(pass) 会话标题口径 > 首条消息压成一行，空名字/空白不算数 [0.03ms]
+(pass) 会话标题口径 > 没聊过叫新会话，聊过却没名字才退回 id [0.04ms]
+(pass) 会话标题口径 > 三个界面拿到同一句话 [0.03ms]
+(pass) 会话搜索 > 空查询原样返回 [0.05ms]
+(pass) 会话搜索 > 名字、预览、id 都能命中，且忽略大小写 [0.14ms]
+(pass) 会话搜索 > 没命中就是空列表，不是原列表 [0.05ms]
+(pass) 会话时间 > 刚发生说刚刚，一小时内说分钟 [0.14ms]
+(pass) 会话时间 > 当天说小时，昨天说昨天 [0.08ms]
+(pass) 会话时间 > 更早给日期，跨年补年份 [0.08ms]
+(pass) 会话时间 > 没有时间就不占位 [0.03ms]
+(pass) 会话时间 > 优先最近活动，其次创建时间（ISO 也能读） [0.10ms]
+
+tests\sessionTabs.test.ts:
+(pass) 并行会话 tab > 最近打开的会话排第一，重复打开不新增 [0.14ms]
+(pass) 并行会话 tab > 最多保留三个 live tab，超出淘汰最旧 [0.04ms]
+(pass) 并行会话 tab > 持久化只接受非空字符串，损坏数据回退为空 [0.11ms]
+(pass) 并行会话 tab > 会话被删后对应标签一起收掉，顺序与其他标签不变 [0.11ms]
+
+tests\sessionTabSignal.test.ts:
+(pass) sessionTabSignal > 没有状态时不画点 [0.09ms]
+(pass) sessionTabSignal > 新建会话首次连上前（disconnectedAt 仍是 null）不误报断线 [0.02ms]
+(pass) sessionTabSignal > 断线优先于"后台输出中"：断着还画输出中是假话 [0.04ms]
+(pass) sessionTabSignal > 断线给出标题提示（鼠标悬停能看到怎么办） [0.03ms]
+(pass) sessionTabSignal > 流式中/等待审批各自有点 [0.03ms]
+(pass) sessionTabSignal > 有未完成轮次（模型报错/中断）也有标记，并说明可重试 [0.03ms]
+
+tests\stickerProtocol.test.ts:
+(pass) sticker protocol > caption 精确优先于 tag [0.34ms]
+(pass) sticker protocol > 旧 [表情包:开心] 走 tag；未命中保留原文 [0.38ms]
+(pass) sticker protocol > 新 [表情: 描述] 半角/全角冒号都识别；不随机塞图 [0.16ms]
+(pass) sticker protocol > <sticker:pack/path> 标记按整串前缀解析 [0.15ms]
+(pass) sticker protocol > 检测与移除指令 [0.15ms]
+
+tests\tasksModel.test.ts:
+(pass) 任务面板投影 > 没有负载时不伪造任务 [0.15ms]
+(pass) 任务面板投影 > subject 优先，title 兜底；缺 id 用序号，缺 status 记待办 [0.40ms]
+(pass) 任务面板投影 > 只保留最后 3 个计划且最新在前 [0.19ms]
+
+tests\theme.test.ts:
+(pass) theme ids > 五套家族都有浅色与深色 [0.30ms]
+(pass) theme ids > 旧两态值不是新 ID，由读取层迁移 [0.04ms]
+
+tests\themeBoot.test.ts:
+(pass) theme-boot.js 与外观模块 > 三个存储键与常量一致 [0.07ms]
+(pass) theme-boot.js 与外观模块 > 每个主题家族都在脚本的白名单里（新增主题忘了同步会打回默认） [0.09ms]
+(pass) theme-boot.js 与外观模块 > 后加的浅色主题在首帧就得到浅色引导色 [0.52ms]
+(pass) theme-boot.js 与外观模块 > index.html 在 bundle 之前同步加载它 [0.08ms]
+
+tests\transientNotice.test.ts:
+(pass) 临时提示的定时器语义 > 到点后自动清空 [0.30ms]
+(pass) 临时提示的定时器语义 > 新提示会替换旧定时器，旧的不再回调 [0.11ms]
+(pass) 临时提示的定时器语义 > duration 为 0 表示常驻，不会自己消失 [0.08ms]
+(pass) 临时提示的定时器语义 > dispose 之后不再写入，且定时器被清掉 [0.08ms]
+(pass) 临时提示的定时器语义 > clear 立即清空并撤掉定时器 [0.10ms]
+
+tests\workbenchPanes.test.ts:
+(pass) Workbench Pane 注册表 > 桌面 + 浏览器桥：七类 Pane 顺序固定，且每个都有中文名 [0.15ms]
+(pass) Workbench Pane 注册表 > 纯 Web：不出现文件/变更/命令/浏览器死入口 [0.04ms]
+(pass) Workbench Pane 注册表 > 有桌面桥但浏览器桥缺失时不放浏览器入口 [0.04ms]
+(pass) Workbench Pane 注册表 > 持久化的旧 tab 失效时回退到第一个可用 Pane [0.06ms]
+(pass) Workbench Pane 注册表 > 已访问 Pane 只增不减，切换回来不丢状态 [0.08ms]
+(pass) Workbench Pane 注册表 > 每个 Pane 都自带加载器与布局策略，宿主不许再维护第二份 tab 分支 [0.20ms]
+(pass) Workbench Pane 注册表 > 面板选择器按用途分组，且只列出当前运行时真实可用的 Pane [0.34ms]
+
+tests\workbenchUiState.test.ts:
+(pass) Workbench UI 状态迁移 > v2 键优先，合法 tab/宽度/最大化原样恢复 [0.10ms]
+(pass) Workbench UI 状态迁移 > v2 缺失时读旧 v1 键 [0.07ms]
+(pass) Workbench UI 状态迁移 > 未知 tab、损坏 JSON、false 值都回退到安全默认 [0.11ms]
+(pass) Workbench UI 状态迁移 > 宽度按 320–860 夹紧，NaN 回落默认 [0.08ms]
+
+tests\workspaceFiles.test.ts:
+(pass) 工作区文件纯函数 > joinAbsolute 跟随根目录的分隔符风格，不产生双斜杠 [0.15ms]
+(pass) 工作区文件纯函数 > joinAbsolute 处理 Windows 盘符反斜杠与相对路径里的正斜杠混用 [0.03ms]
+(pass) 工作区文件纯函数 > textPreviewOf 按扩展名区分 markdown 与纯文本，两者都带 hash [0.11ms]
+(pass) 工作区文件纯函数 > isConflictMessage 认后端 409、FILE_CONFLICT 与中文提示三种形状 [0.07ms]
+(pass) 工作区文件纯函数 > isBinaryMessage 只认二进制相关字样 [0.04ms]
+(pass) 工作区文件纯函数 > disposePreview 只对 blob 类预览释放 URL，文本/错误预览不碰 URL [0.12ms]
+
+ 309 pass
+ 0 fail
+ 1540 expect() calls
+Ran 309 tests across 43 files. [516.00ms]

@@ -1,0 +1,1535 @@
+bun test v1.3.14 (0d9b296a)
+
+tests\agent-workspace.test.ts:
+(pass) mergeWorkspaceDefaults > 没设工作区：参数原样返回 [0.26ms]
+(pass) mergeWorkspaceDefaults > 设了工作区：补 cwd 并把根并入 allowed_roots [0.17ms]
+(pass) mergeWorkspaceDefaults > 工作区已在允许根里：不重复追加 [0.07ms]
+(pass) mergeWorkspaceDefaults > 调用方显式指定 cwd：尊重它，不覆盖 [0.05ms]
+
+tests\app-paths-packaged.test.ts:
+(pass) looksPackaged > 识别便携布局：同级有 portable.flag [3.25ms]
+(pass) looksPackaged > 识别成品布局：同级有 web/dist/index.html [4.37ms]
+(pass) looksPackaged > 开发布局不误判：既无 flag 也无前端产物 [2.69ms]
+(pass) looksPackaged > 目录不存在时返回 false 而不是抛错 [1.50ms]
+
+tests\atomic-replace.test.ts:
+(pass) replaceDirectoryAtomically > 正常替换：内容换成新的，旧目录不残留 [8.00ms]
+(pass) replaceDirectoryAtomically > rename 新目录失败：旧版本原样保留，新目录被清掉 [6.38ms]
+(pass) replaceDirectoryAtomically > 旧目录不存在：报错且不删新目录以外的任何东西 [3.98ms]
+(pass) replaceDirectoryAtomically > 备份删不掉时不报错：替换已成功，只留孤儿目录（Windows 真实占用） [20.50ms]
+(pass) replaceDirectoryAtomically > 替换后旧备份目录被删除（不会无限累积） [16.19ms]
+
+tests\audit-agent.test.ts:
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-audit-route-data-7bw9Zn\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-audit-route-data-7bw9Zn\api\data\maxma.db (v15)
+(pass) audit-log agent records + snapshots > 合并 JSONL 到审计列表；清空同时移除 agent JSONL [1470.05ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-audit-route-data-D4vDYz\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-audit-route-data-D4vDYz\api\data\maxma.db (v15)
+[req] POST /api/audit-log/snapshots/snap_outside/restore 403 2ms
+(pass) audit-log agent records + snapshots > 快照恢复已有文件；existed=false 时删除目标；越界快照 403 [199.92ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-audit-route-data-0diauU\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-audit-route-data-0diauU\api\data\maxma.db (v15)
+[req] GET /api/audit-log/snapshots 403 0ms
+(pass) audit-log agent records + snapshots > 快照接口非回环 403 [126.84ms]
+
+tests\audit-jsonl.test.ts:
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-audit-jsonl-YV7gou\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-audit-jsonl-YV7gou\api\data\maxma.db (v15)
+(pass) 审计日志 JSONL 追加写 > 旧 JSON 可读；首次追加迁移历史行且新记录进 JSONL [129.23ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-audit-jsonl-21kWus\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-audit-jsonl-21kWus\api\data\maxma.db (v15)
+(pass) 审计日志 JSONL 追加写 > clear 后 JSONL 与旧 JSON 都不再返回历史记录 [128.30ms]
+(pass) 快照列表只取元数据 > 大体积 base64 正文不进入列表结果 [16.38ms]
+(pass) 快照列表只取元数据 > 缩进 JSON 同样只解析元数据 [7.92ms]
+(pass) 快照列表只取元数据 > existed=false 的无正文快照仍可列出 [6.48ms]
+
+tests\audit-snapshot-cache.test.ts:
+(pass) 快照列表缓存 > 签名不变时复用同一份结果 [9.47ms]
+(pass) 快照列表缓存 > 新增快照后目录 mtime 变化，缓存失效 [10.15ms]
+(pass) 快照列表缓存 > 不返回快照内容本体 [7.25ms]
+
+tests\browser-agent.test.ts:
+(pass) browser agent server > 写入配置、鉴权拒绝、动作转发与停止清理 [38.43ms]
+
+tests\browser-cdp.test.ts:
+(pass) CDP 无障碍快照 > 只保留可操作/可聚焦节点，生成连续 ref 并跳过 inlineTextBox [2.77ms]
+(pass) CDP 无障碍快照 > 没有 backendDOMNodeId 或 ignored 的节点不占用 ref，旧 ref 不会错位 [0.08ms]
+(pass) CDP 无障碍快照 > 根节点和容器节点不算可操作元素，避免 ref 浪费在 WebArea 上 [0.07ms]
+(pass) CDP 无障碍快照 > 元素数封顶，避免整站 AX 树撑爆上下文 [0.24ms]
+(pass) 原生按键解析 > 普通字母、组合键与特殊键 [0.40ms]
+(pass) 原生按键解析 > 未知键返回 null，不静默发错键 [0.09ms]
+(pass) truncateJson 对循环引用也不抛 [1.53ms]
+(pass) 浏览器视觉坐标与上传路径 > 坐标归一：四舍五入、拒绝负数与非有限值 [0.19ms]
+(pass) 浏览器视觉坐标与上传路径 > 上传路径：绝对、存在、普通文件，去重且最多 10 个 [4.38ms]
+
+tests\browser-policy.test.ts:
+(pass) 浏览器网络 allowlist > 默认 all 放行 http/https，allowlist 精确放行主机和子域 [0.75ms]
+(pass) 浏览器网络 allowlist > 域名归一：协议/路径/端口/通配前缀/重复项都被收敛，非法项拒绝 [0.35ms]
+(pass) 浏览器网络 allowlist > 策略文件原子读写，坏文件回退到默认 all [7.86ms]
+(pass) 浏览器下载落盘 > 文件名清洗路径穿越、Windows 非法字符、保留名与超长名 [0.49ms]
+(pass) 浏览器下载落盘 > 同名文件自动编号，大小上限判定不复用负数/NaN [3.04ms]
+
+tests\browser-tools.test.ts:
+(pass) browser agent tools > 没有桌面端配置时返回 desktop_required [3.01ms]
+(pass) browser agent tools > navigate 与 read 转发到本机端点，截图返回图片块 [30.64ms]
+(pass) browser agent tools > 端点失败时返回明确错误，不伪装成功 [29.15ms]
+
+tests\builtin-skills.test.ts:
+(pass) 随包技能：格式 > 每个技能都有合法 frontmatter，name 等于目录名 [5.12ms]
+(pass) 随包技能：格式 > 技能有可执行结构：≥2 个二级标题、正文 ≥250 字 [4.24ms]
+(pass) 随包技能：打包清单一致 > build-desktop-portable.ps1 的 $BundledSkillNames 覆盖全部技能 [0.28ms]
+(pass) 随包技能：打包清单一致 > build-portable.bat 的校验清单覆盖全部技能 [0.77ms]
+(pass) 随包技能：打包清单一致 > 新增技能后，README / 开发文档的入口仍然有效 [0.90ms]
+
+tests\canvas-ws.test.ts:
+(pass) chat WS 画布回执 > canvas_agent_result 在白名单内，并按会话兑现工具请求 [1.42ms]
+(pass) chat WS 画布回执 > 伪造 session 的回执不会唤醒别的会话 [94.62ms]
+
+tests\capabilities-sources-cache.test.ts:
+(pass) 能力清单缓存 > TTL 内返回同一对象，不重复扫描 [4.72ms]
+(pass) 能力清单缓存 > 新建配置文件不会绕过缓存，reset 后立即生效 [7.53ms]
+(pass) 能力清单缓存 > 数据根变化会换签名重新扫描 [4.53ms]
+
+tests\chat-ws-2.3.test.ts:
+(pass) chat WS（阶段 2.3） > 握手首帧 hello protocol_version=1（阶段〇-3 契约） [411.30ms]
+(pass) chat WS（阶段 2.3） > ping → pong；未知类型静默丢弃 [214.03ms]
+[ws] 重复 client_msg_id=msg-abc 已忽略（幂等去重）
+(pass) chat WS（阶段 2.3） > client_msg_id 幂等去重：已登记 id 的重试被静默丢弃（不触发 prompt） [252.71ms]
+(pass) chat WS（阶段 2.3） > BUSY：prompt 进行中发 chat → error {code: BUSY} [192.32ms]
+[db] Initialized new database at D:\Temp\maxma-ws-fokGl8\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-ws-fokGl8\api\data\maxma.db (v15)
+(pass) chat WS（阶段 2.3） > chat 使用所选 provider 的模型和后端凭据 [333.82ms]
+[db] Initialized new database at D:\Temp\maxma-ws-OkBToO\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-ws-OkBToO\api\data\maxma.db (v15)
+(pass) chat WS（阶段 2.3） > local model unreachable falls back to a reachable provider before prompting [321.02ms]
+(pass) chat WS（阶段 2.3） > artifact_action：token=base64(路径) → artifact_result completed/404 [184.34ms]
+(pass) chat WS（阶段 2.3） > 广播：kernel 事件到达全部连接（MULTI-WS-001 多窗口同播） [220.16ms]
+
+tests\chat-ws-2.3b.test.ts:
+[db] Initialized new database at D:\Temp\maxma-ws23b-ftz2ef\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-ws23b-ftz2ef\api\data\maxma.db (v15)
+(pass) 回合富化层（阶段 2.3b） > chat → turn_start 埋点 + prompt 下发；token 事件携带本轮 turn_id [136.96ms]
+[db] Initialized new database at D:\Temp\maxma-ws23b-Ou2PEZ\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-ws23b-Ou2PEZ\api\data\maxma.db (v15)
+(pass) 回合富化层（阶段 2.3b） > answer 吞流、done 重合成 answer(turn_id)+done(context_usage,empty) [131.76ms]
+[db] Initialized new database at D:\Temp\maxma-ws23b-5fBRZw\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-ws23b-5fBRZw\api\data\maxma.db (v15)
+(pass) 回合富化层（阶段 2.3b） > 空回复 → done.empty=true，无 answer [130.87ms]
+[db] Initialized new database at D:\Temp\maxma-ws23b-t4LGLn\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-ws23b-t4LGLn\api\data\maxma.db (v15)
+(pass) 回合富化层（阶段 2.3b） > tool_end 输出 >100KB 截断 + truncated 标记 [126.18ms]
+[db] Initialized new database at D:\Temp\maxma-ws23b-e1YyXz\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-ws23b-e1YyXz\api\data\maxma.db (v15)
+(pass) 回合富化层（阶段 2.3b） > 写类工具 tool_end → 合成 artifact 事件（真实文件） [125.78ms]
+[db] Initialized new database at D:\Temp\maxma-ws23b-YFR223\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-ws23b-YFR223\api\data\maxma.db (v15)
+(pass) 回合富化层（阶段 2.3b） > remember_memory 工具 → done 后合成 memory_* 事件流 [150.99ms]
+[db] Initialized new database at D:\Temp\maxma-ws23b-3dgUx2\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-ws23b-3dgUx2\api\data\maxma.db (v15)
+(pass) 回合富化层（阶段 2.3b） > 同一调用被反复审批 → 第三次触发 APPROVAL_LOOP 并停轮 [128.36ms]
+[db] Initialized new database at D:\Temp\maxma-ws23b-VCZuyV\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-ws23b-VCZuyV\api\data\maxma.db (v15)
+(pass) 回合富化层（阶段 2.3b） > cancel 在途回合 → done{cancelled:true} [169.59ms]
+[db] Initialized new database at D:\Temp\maxma-ws23b-kqSHwK\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-ws23b-kqSHwK\api\data\maxma.db (v15)
+(pass) 回合富化层（阶段 2.3b） > 多次模型响应、缺失用量和 cache_warm 分别写入用量账本 [143.74ms]
+[db] Initialized new database at D:\Temp\maxma-ws23b-Y7nSRX\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-ws23b-Y7nSRX\api\data\maxma.db (v15)
+(pass) 回合富化层（阶段 2.3b） > WS 限流：超过 capacity 后 chat → error{RATE_LIMITED} [365.33ms]
+[db] Initialized new database at D:\Temp\maxma-ws23b-nUfFZb\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-ws23b-nUfFZb\api\data\maxma.db (v15)
+(pass) 回合富化层（阶段 2.3b） > steer/follow_up → 调用对应 RPC 并广播 queued [148.43ms]
+[db] Initialized new database at D:\Temp\maxma-ws23b-qmIJgr\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-ws23b-qmIJgr\api\data\maxma.db (v15)
+(pass) 回合富化层（阶段 2.3b） > 完成回合后可接受验收，并按反馈开启修订回合 [179.31ms]
+[db] Initialized new database at D:\Temp\maxma-ws23b-dDKLJH\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-ws23b-dDKLJH\api\data\maxma.db (v15)
+(pass) 回合富化层（阶段 2.3b） > 最后一个连接断开会取消在途回合 [150.58ms]
+
+tests\chat-ws-action-failed.test.ts:
+(pass) ACTION-FAIL-001：会话级动作 RPC 失败广播 action_failed > ok:false → 广播 action_failed，动作名与原因逐字透传 [0.62ms]
+(pass) ACTION-FAIL-001：会话级动作 RPC 失败广播 action_failed > ok:true → 不广播（成功路径各有回执：permission_mode_updated 等） [0.28ms]
+(pass) ACTION-FAIL-001：会话级动作 RPC 失败广播 action_failed > callRpc 万一 reject（防御性）→ 同样广播而不是静默 [0.26ms]
+(pass) ACTION-FAIL-001：会话级动作 RPC 失败广播 action_failed > 五条路径全部接线：plan_action / set_plan_mode / checkpoint_action 逐个验证 [0.39ms]
+
+tests\code-index.test.ts:
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-ci-data-H9VPEz\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-ci-data-H9VPEz\api\data\maxma.db (v15)
+[code-index] D:\Temp\maxma-ci-ws-mRo7qL: 1 files in 32ms
+[req] GET /api/code-index/status 403 0ms
+(pass) code-index routes > 建索引 → 搜索/符号/定义/引用/诊断；非回环 403 [327.23ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-ci-data-xRa7U2\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-ci-data-xRa7U2\api\data\maxma.db (v15)
+[req] POST /api/code-index/build 404 1ms
+[req] POST /api/code-index/diagnostics 403 1ms
+(pass) code-index routes > 未授权 root_id 404；诊断拒绝工作区外文件 403 [128.62ms]
+
+tests\collab.test.ts:
+[db] Initialized new database at D:\Temp\maxma-collab-P4M7Yb\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-collab-P4M7Yb\api\data\maxma.db (v15)
+(pass) 分享密码派生 > 派生值不含明文，且能被验证 [228.17ms]
+[db] Initialized new database at D:\Temp\maxma-collab-JbUZ8h\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-collab-JbUZ8h\api\data\maxma.db (v15)
+(pass) 分享密码派生 > 同一密码两次派生的 salt 不同（不可复用彩虹表） [232.14ms]
+[db] Initialized new database at D:\Temp\maxma-collab-Xcv2cc\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-collab-Xcv2cc\api\data\maxma.db (v15)
+(pass) 分享密码派生 > 缺失或格式异常的派生值一律判失败 [101.54ms]
+[db] Initialized new database at D:\Temp\maxma-collab-gT6XA3\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-collab-gT6XA3\api\data\maxma.db (v15)
+(pass) 分享读取的三道闸 > 没设密码：直接可读，返回前端的真实路由 [251.33ms]
+[db] Initialized new database at D:\Temp\maxma-collab-sSC3wV\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-collab-sSC3wV\api\data\maxma.db (v15)
+(pass) 分享读取的三道闸 > 设了密码：不带密码 401，带错密码 401，带对密码 200 [224.26ms]
+[db] Initialized new database at D:\Temp\maxma-collab-Y7gFJW\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-collab-Y7gFJW\api\data\maxma.db (v15)
+(pass) 分享读取的三道闸 > 密码错误的尝试不消耗访问额度 [294.49ms]
+[db] Initialized new database at D:\Temp\maxma-collab-VtcDw6\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-collab-VtcDw6\api\data\maxma.db (v15)
+(pass) 分享读取的三道闸 > max_access 到顶后 410，且超额那次不计数 [142.10ms]
+[db] Initialized new database at D:\Temp\maxma-collab-LvFunM\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-collab-LvFunM\api\data\maxma.db (v15)
+(pass) 分享读取的三道闸 > 过期后 410 [125.59ms]
+[db] Initialized new database at D:\Temp\maxma-collab-YZr1XM\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-collab-YZr1XM\api\data\maxma.db (v15)
+(pass) 分享读取的三道闸 > 撤销后 404 [137.18ms]
+[db] Initialized new database at D:\Temp\maxma-collab-4nDNXx\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-collab-4nDNXx\api\data\maxma.db (v15)
+(pass) 分享读取的三道闸 > 不存在的分享 404 [105.18ms]
+[db] Initialized new database at D:\Temp\maxma-collab-xTCp8x\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-collab-xTCp8x\api\data\maxma.db (v15)
+(pass) 快照 > 创建时记录真实叶子指针与轮次，而不是空内容 [123.80ms]
+[db] Initialized new database at D:\Temp\maxma-collab-9cFFps\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-collab-9cFFps\api\data\maxma.db (v15)
+(pass) 快照 > 会话不在运行时创建：没有锚点，标明不可恢复 [111.48ms]
+[db] Initialized new database at D:\Temp\maxma-collab-oMNQ5c\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-collab-oMNQ5c\api\data\maxma.db (v15)
+(pass) 快照 > 恢复走 navigate_tree，把叶子挪回快照位置 [118.70ms]
+[db] Initialized new database at D:\Temp\maxma-collab-wfmGkx\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-collab-wfmGkx\api\data\maxma.db (v15)
+(pass) 快照 > 没有锚点的老快照恢复时 409，不会假装成功 [127.01ms]
+[db] Initialized new database at D:\Temp\maxma-collab-zr0FlH\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-collab-zr0FlH\api\data\maxma.db (v15)
+(pass) 快照 > 会话已不在进程里时恢复 409，并说明原因 [114.64ms]
+[db] Initialized new database at D:\Temp\maxma-collab-zY8CgP\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-collab-zY8CgP\api\data\maxma.db (v15)
+(pass) 快照 > 恢复失败时返回 500 并带上内核错误原文 [125.78ms]
+[db] Initialized new database at D:\Temp\maxma-collab-QY9thY\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-collab-QY9thY\api\data\maxma.db (v15)
+(pass) 快照 > 列表带 restorable 标记；删除后 404 [131.00ms]
+[db] Initialized new database at D:\Temp\maxma-collab-Rhp6Gd\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-collab-Rhp6Gd\api\data\maxma.db (v15)
+(pass) 鉴权边界 > 分享读取端点不在无需鉴权的白名单里 [117.17ms]
+[db] Initialized new database at D:\Temp\maxma-collab-xY9cSl\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-collab-xY9cSl\api\data\maxma.db (v15)
+(pass) 鉴权边界 > 本文件不绕过鉴权：直接调用路由时也不应依赖 token 校验来保证密码闸 [171.17ms]
+
+tests\command-sandbox.test.ts:
+(pass) evaluateCommand > 普通工作区命令放行 [7.26ms]
+(pass) evaluateCommand > 路径逃逸、网络、危险系统命令默认拒绝 [6.47ms]
+(pass) evaluateCommand > 显式 allowNetwork 只放宽网络命令，不放宽路径逃逸 [3.42ms]
+(pass) sanitizedEnv > 敏感变量不传入；HOME/USERPROFILE/TMP 落在工作区 [3.25ms]
+
+tests\cowork-m3-routes.test.ts:
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-cowork-m3-routes\run-QEWUYR\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-cowork-m3-routes\run-QEWUYR\api\data\maxma.db (v15)
+[req] POST /api/cowork/projects/fb07b88c-1a23-4c1a-8643-fae661224f80/assets 400 1ms
+[req] POST /api/cowork/projects/fb07b88c-1a23-4c1a-8643-fae661224f80/memory 400 0ms
+(pass) Cowork M3 项目与资产 REST > 项目 CRUD、资产边界、加入任务与记忆确认门槛 [200.54ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-cowork-m3-routes\run-OiC3bf\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-cowork-m3-routes\run-OiC3bf\api\data\maxma.db (v15)
+(pass) Cowork M3 定时、连接器与活动 REST > 创建周一 9 点、可停用；连接器状态诚实；活动流可读 [174.76ms]
+
+tests\cowork-m3.test.ts:
+[db] Initialized new database at D:\Temp\maxma-cowork-m3\run-ihSXR9\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-cowork-m3\run-ihSXR9\api\data\maxma.db (v15)
+(pass) 项目、资产与记忆（C3.2/C3.4） > 项目隔离、任务工作区必须在项目根内、指令进入任务上下文 [130.66ms]
+[db] Initialized new database at D:\Temp\maxma-cowork-m3\run-qwjZ9T\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-cowork-m3\run-qwjZ9T\api\data\maxma.db (v15)
+(pass) 项目、资产与记忆（C3.2/C3.4） > 资产只接受项目根或资产目录内的文件，可加入待启动任务 [142.60ms]
+[db] Initialized new database at D:\Temp\maxma-cowork-m3\run-XNgbZ6\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-cowork-m3\run-XNgbZ6\api\data\maxma.db (v15)
+(pass) 项目、资产与记忆（C3.2/C3.4） > 项目记忆按项目隔离；写入不自动发生 [127.77ms]
+[db] Initialized new database at D:\Temp\maxma-cowork-m3\run-iyDD6m\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-cowork-m3\run-iyDD6m\api\data\maxma.db (v15)
+(pass) cron（C3.3） > 每周一 9 点按上海时区换算，非法表达式/时区拒绝 [120.21ms]
+[db] Initialized new database at D:\Temp\maxma-cowork-m3\run-KDLd3R\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-cowork-m3\run-KDLd3R\api\data\maxma.db (v15)
+(pass) cron（C3.3） > 列表与步长 [110.10ms]
+[db] Initialized new database at D:\Temp\maxma-cowork-m3\run-b38yuT\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-cowork-m3\run-b38yuT\api\data\maxma.db (v15)
+(pass) 本地调度器（C3.3） > 到期触发一次且写 next_run_at；重叠时跳过并记事件 [147.33ms]
+[db] Initialized new database at D:\Temp\maxma-cowork-m3\run-ckk4xj\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-cowork-m3\run-ckk4xj\api\data\maxma.db (v15)
+(pass) 本地调度器（C3.3） > 重启补跑策略：skip 超过 24h 跳过，run_once 只补一次 [162.90ms]
+[db] Initialized new database at D:\Temp\maxma-cowork-m3\run-I3ySg0\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-cowork-m3\run-I3ySg0\api\data\maxma.db (v15)
+(pass) 本地调度器（C3.3） > 最多 20 个活动定时；失败记 last_error [263.75ms]
+[db] Initialized new database at D:\Temp\maxma-cowork-m3\run-CDbw78\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-cowork-m3\run-CDbw78\api\data\maxma.db (v15)
+(pass) 连接器注册表（C3.5） > 未配置明确未连接；有项目/工作区后连接；写入默认审批 [120.37ms]
+
+tests\cowork-m4-routes.test.ts:
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-cowork-m4-routes\run-ghqXo2\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-cowork-m4-routes\run-ghqXo2\api\data\maxma.db (v15)
+(pass) M4 导出审批、备份恢复与交付包 REST > 导出必须审批；同名不覆盖；备份可恢复；交付包可解压 [212.99ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-cowork-m4-routes\run-si254Z\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-cowork-m4-routes\run-si254Z\api\data\maxma.db (v15)
+[req] POST /api/cowork/model-route/preview 409 2ms
+(pass) M4 导出审批、备份恢复与交付包 REST > 模型路由预检：local_only 拒绝云端且不泄露 api_key [176.06ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-cowork-m4-routes\run-ydCoqD\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-cowork-m4-routes\run-ydCoqD\api\data\maxma.db (v15)
+[req] POST /api/cowork/approvals/batch 409 3ms
+(pass) M4 导出审批、备份恢复与交付包 REST > 批量审批拒绝计划/写工具；项目 local_only 不能被任务覆盖 [162.92ms]
+
+tests\cowork-m4.test.ts:
+[db] Initialized new database at D:\Temp\maxma-cowork-m4\run-CGHE2D\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-cowork-m4\run-CGHE2D\api\data\maxma.db (v15)
+(pass) M4 模型路由与数据边界（T4.2/T4.3） > local_only 只允许本机；没有本机渠道时明确失败且不探测云端 [113.88ms]
+[db] Initialized new database at D:\Temp\maxma-cowork-m4\run-cIpO5T\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-cowork-m4\run-cIpO5T\api\data\maxma.db (v15)
+(pass) M4 模型路由与数据边界（T4.2/T4.3） > local_only 下即使显式指定云端模型也拒绝 [122.47ms]
+[db] Initialized new database at D:\Temp\maxma-cowork-m4\run-0fjaKY\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-cowork-m4\run-0fjaKY\api\data\maxma.db (v15)
+(pass) M4 模型路由与数据边界（T4.2/T4.3） > balanced 本机可达走本机；本机不可达回退云端并记录原因 [110.13ms]
+[db] Initialized new database at D:\Temp\maxma-cowork-m4\run-DTXrQk\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-cowork-m4\run-DTXrQk\api\data\maxma.db (v15)
+(pass) M4 模型路由与数据边界（T4.2/T4.3） > private 本机不可达不偷上云；长文档自动质量档 [122.43ms]
+[db] Initialized new database at D:\Temp\maxma-cowork-m4\run-KJXG26\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-cowork-m4\run-KJXG26\api\data\maxma.db (v15)
+(pass) M4 模型路由与数据边界（T4.2/T4.3） > 云端未配置单价时成本是未知，不写成 0 [110.23ms]
+[db] Initialized new database at D:\Temp\maxma-cowork-m4\run-nQBuKN\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-cowork-m4\run-nQBuKN\api\data\maxma.db (v15)
+(pass) M4 源文件安全与恢复（T4.4） > 同名文件自动版本化，不静默覆盖；可备份并一键恢复 [157.19ms]
+[db] Initialized new database at D:\Temp\maxma-cowork-m4\run-KsTZ45\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-cowork-m4\run-KsTZ45\api\data\maxma.db (v15)
+(pass) M4 源文件安全与恢复（T4.4） > 导出目标越界拒绝；目标目录不存在拒绝 [133.96ms]
+[db] Initialized new database at D:\Temp\maxma-cowork-m4\run-2uGzSO\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-cowork-m4\run-2uGzSO\api\data\maxma.db (v15)
+(pass) M4 源文件安全与恢复（T4.4） > 工作区内的目录 junction 指向外部时仍拒绝 [139.55ms]
+[db] Initialized new database at D:\Temp\maxma-cowork-m4\run-JcH6Tq\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-cowork-m4\run-JcH6Tq\api\data\maxma.db (v15)
+(pass) M4 源文件安全与恢复（T4.4） > 删除只把 staging 产物移入回收站，不直接抹掉 [137.26ms]
+[db] Initialized new database at D:\Temp\maxma-cowork-m4\run-S8ABho\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-cowork-m4\run-S8ABho\api\data\maxma.db (v15)
+(pass) M4 源文件安全与恢复（T4.4） > 删除当前版本时同路径历史版本一起隐藏，回收站不抹掉此前删除 [155.14ms]
+[db] Initialized new database at D:\Temp\maxma-cowork-m4\run-tPg5hM\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-cowork-m4\run-tPg5hM\api\data\maxma.db (v15)
+(pass) M4 审批中心（T4.1） > 只读低风险可批量；计划/写入/导出永远逐项 [129.85ms]
+[db] Initialized new database at D:\Temp\maxma-cowork-m4\run-0uAR8O\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-cowork-m4\run-0uAR8O\api\data\maxma.db (v15)
+(pass) M4 交付包（T4.5） > ZIP 含当前产物、README 与 sources.json [136.67ms]
+
+tests\cowork-passport.test.ts:
+(pass) Maxma 任务护照（M4.1） > 护照只取最新未删除产物，并记录路由、审批与数据策略 [1.01ms]
+(pass) Maxma 任务护照（M4.1） > 护照不泄露 api_key；指纹稳定；Markdown 可读且包含边界说明 [0.69ms]
+(pass) Maxma 任务护照（M4.1） > 护照指纹可由外部按规范 JSON 复算 [0.76ms]
+(pass) Maxma 任务护照（M4.1） > Bundle 返回安全文件名与可下载正文 [0.42ms]
+
+tests\cowork-routes.test.ts:
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-cowork-routes\run-NlAZFr\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-cowork-routes\run-NlAZFr\api\data\maxma.db (v15)
+[req] POST /api/cowork/tasks 400 5ms
+[req] POST /api/cowork/tasks 400 0ms
+(pass) Cowork REST > health 可读；创建任务 201，详情/事件历史可回放 [440.40ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-cowork-routes\run-QjdMcb\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-cowork-routes\run-QjdMcb\api\data\maxma.db (v15)
+[req] POST /api/cowork/tasks/7c4d2520-9fcd-4fde-ba57-0c7d01a4abdc/revise 400 1ms
+[req] GET /api/cowork/tasks/7c4d2520-9fcd-4fde-ba57-0c7d01a4abdc/artifacts/not-an-artifact/file 404 1ms
+(pass) Cowork REST > SSE 先回放历史事件，事件带 id 游标；产物可从 staging 下载 [190.06ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-cowork-routes\run-0fOeY3\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-cowork-routes\run-0fOeY3\api\data\maxma.db (v15)
+[req] POST /api/cowork/tasks/7e1f78e2-47e8-4ac9-8eae-4ae841f03732/pause 409 1ms
+[req] POST /api/cowork/tasks/7e1f78e2-47e8-4ac9-8eae-4ae841f03732/accept 409 0ms
+[req] GET /api/cowork/tasks/no-such-task 404 0ms
+[req] POST /api/cowork/approvals/no-such/decide 404 0ms
+(pass) Cowork REST > 非法状态跳转 409；未知任务/审批 404 [141.17ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-cowork-routes\run-HaPHtR\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-cowork-routes\run-HaPHtR\api\data\maxma.db (v15)
+[req] POST /api/cowork/approvals/9e7c64a4-7618-49b6-b914-1857c36d82aa/decide 409 1ms
+(pass) Cowork REST > 陈旧计划审批不能越过状态机：任务不在 awaiting_plan 时 409 [158.01ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-cowork-routes\run-sEKwe3\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-cowork-routes\run-sEKwe3\api\data\maxma.db (v15)
+[req] GET /api/cowork/tasks 503 0ms
+[req] POST /api/cowork/approvals/any/decide 503 0ms
+(pass) Cowork REST > MAXMA_COWORK=0：health en:false，任务/审批 503，且不打开任务库 [123.85ms]
+
+tests\cowork-store.test.ts:
+[db] Initialized new database at D:\Temp\maxma-cowork-store\run-A0T0w1\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-cowork-store\run-A0T0w1\api\data\maxma.db (v15)
+(pass) CoworkStore 任务创建与状态机 > 相对路径/不存在路径拒绝；合法路径 realpath 后入库，staging 固定在数据目录 [123.54ms]
+[db] Initialized new database at D:\Temp\maxma-cowork-store\run-GDfQbN\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-cowork-store\run-GDfQbN\api\data\maxma.db (v15)
+(pass) CoworkStore 任务创建与状态机 > 非法状态跳转抛 409，不写脏状态；合法路径可推进 [137.30ms]
+[db] Initialized new database at D:\Temp\maxma-cowork-store\run-HmV6JQ\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-cowork-store\run-HmV6JQ\api\data\maxma.db (v15)
+(pass) CoworkStore 任务创建与状态机 > createRun 生成 32 位 hex session_id、attempt 递增，事件可回放 [129.39ms]
+[db] Initialized new database at D:\Temp\maxma-cowork-store\run-fo2gFy\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-cowork-store\run-fo2gFy\api\data\maxma.db (v15)
+(pass) CoworkStore 步骤、产物与审批 > 步骤按 seq upsert；产物记录 SHA-256/size/version [154.56ms]
+[db] Initialized new database at D:\Temp\maxma-cowork-store\run-3KSW3E\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-cowork-store\run-3KSW3E\api\data\maxma.db (v15)
+(pass) CoworkStore 步骤、产物与审批 > 产物只能登记在任务 staging 内（源工作区文件不可被当成交付物） [123.70ms]
+[db] Initialized new database at D:\Temp\maxma-cowork-store\run-YcRcwT\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-cowork-store\run-YcRcwT\api\data\maxma.db (v15)
+(pass) CoworkStore 步骤、产物与审批 > 审批 pending → resolved 只能一次；过期扫描写 expired 事件 [135.63ms]
+[db] Initialized new database at D:\Temp\maxma-cowork-store\run-CevrNY\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-cowork-store\run-CevrNY\api\data\maxma.db (v15)
+(pass) CoworkStore 重启恢复 > planning/awaiting_plan/running/awaiting_approval → paused；running run → paused，保留 checkpoint [130.24ms]
+[db] Initialized new database at D:\Temp\maxma-cowork-store\run-3eieue\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-cowork-store\run-3eieue\api\data\maxma.db (v15)
+(pass) CoworkStore 重启恢复 > 等待计划审批时重启：保留 awaiting_plan phase 并结掉幽灵审批 [135.57ms]
+[db] Initialized new database at D:\Temp\maxma-cowork-store\run-R0AOE8\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-cowork-store\run-R0AOE8\api\data\maxma.db (v15)
+(pass) CoworkStore 重启恢复 > 状态与审批短暂不一致：running + 待批计划也按 awaiting_plan 恢复 [135.33ms]
+
+tests\credential-2.4.test.ts:
+(pass) Fernet 向量互操作（阶段 2.4） > Python token → Bun 解密（正向互认） [2.95ms]
+(pass) Fernet 向量互操作（阶段 2.4） > Python encv1: 信封 → Bun 解析 + 解密（信封层互认） [3.26ms]
+(pass) Fernet 向量互操作（阶段 2.4） > Bun 加密 → 同 key 解密 round-trip（含中文/emoji/空串边界） [8.91ms]
+(pass) Fernet 向量互操作（阶段 2.4） > Bun token → Python 解密（反向互认） [6.28ms]
+(pass) Fernet 向量互操作（阶段 2.4） > 篡改 token / 非法信封 / 明文透传 / 空值 → 与 Python 静默语义一致 [4.49ms]
+(pass) Fernet 向量互操作（阶段 2.4） > Bun 加密的 legacy token 可被 fernetDecrypt 直接解（无信封路径） [0.18ms]
+
+tests\db-schema.test.ts:
+[db] Initialized new database at D:\Temp\maxma-db-schema\run-ITJME5\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-db-schema\run-ITJME5\api\data\maxma.db (v15)
+(pass) path_whitelist 死表 > 新建数据库不再创建 path_whitelist，v1 其余建表语句照常生效 [116.90ms]
+[db] migration backup -> D:\Temp\maxma-db-schema\run-ARArmU\api\data\backups\maxma-before-m4-2026-12-12T17-34-48-508Z.db
+[db] Migrated from v1 to v15
+[db] Database ready at D:\Temp\maxma-db-schema\run-ARArmU\api\data\maxma.db (v15)
+(pass) path_whitelist 死表 > 携带遗留 path_whitelist 表的 v1 老库仍能一路升到最新版本 [154.65ms]
+(pass) path_whitelist 死表 > 后端与引擎源码里没有任何 path_whitelist 读写方（死表不会悄悄复活） [76.57ms]
+
+tests\desktop-path-actions.test.ts:
+(pass) desktop openPath 白名单 > HTML/HTM 文件允许 [7.43ms]
+(pass) desktop openPath 白名单 > 非 HTML 文件、目录、缺失路径、NUL 都拒绝 [4.10ms]
+
+tests\doc-index.test.ts:
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-di-data-5ulmXz\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-di-data-5ulmXz\api\data\maxma.db (v15)
+[doc-index] D:\Temp\maxma-di-ws-2jo3u1: 1 files / 1 chunks in 26ms
+[req] GET /api/doc-index/status 403 0ms
+(pass) doc-index routes > 建索引 → 中文搜索 → 状态；非回环 403 [237.50ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-di-data-9GA2QE\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-di-data-9GA2QE\api\data\maxma.db (v15)
+[req] POST /api/doc-index/build 404 0ms
+[req] GET /api/doc-index/search 404 0ms
+(pass) doc-index routes > 未授权 root_id 404 [127.91ms]
+
+tests\evolution-ledger.test.ts:
+[db] Initialized new database at D:\Temp\maxma-evolution\run-VnMZjb\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-evolution\run-VnMZjb\api\data\maxma.db (v15)
+(pass) EvoCore behavior ledger > learns explicit preferences and injects only matching compact context [156.59ms]
+[db] Initialized new database at D:\Temp\maxma-evolution\run-VXZI0f\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-evolution\run-VXZI0f\api\data\maxma.db (v15)
+(pass) EvoCore behavior ledger > supports reversible negative feedback without storing the original prompt [161.31ms]
+
+tests\evolution-route.test.ts:
+[db] Initialized new database at D:\Temp\maxma-evolution-route\run-ORwfFi\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-evolution-route\run-ORwfFi\api\data\maxma.db (v15)
+(pass) 行为偏好 routes > learns, lists, and pauses a rule [164.25ms]
+[db] Initialized new database at D:\Temp\maxma-evolution-route\run-DIPho0\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-evolution-route\run-DIPho0\api\data\maxma.db (v15)
+(pass) 行为偏好 routes > preview 逐字返回注入文本，且不改动 last_used_at [154.25ms]
+
+tests\extension-auto-update.test.ts:
+(pass) 默认关闭：更新权在用户手上 > auto_update 关闭时，连 list 都不调用 [2.08ms]
+(pass) 默认关闭：更新权在用户手上 > auto_update 关闭时即使有可用更新也不更新 [1.46ms]
+(pass) 开启后按范围更新 > patch 范围内自动更新 [8.38ms]
+(pass) 开启后按范围更新 > patch 模式下 minor 变化被跳过 [7.50ms]
+(pass) 开启后按范围更新 > all 模式下 minor 变化也更新 [7.19ms]
+(pass) 开启后按范围更新 > 版本号没变但摘要变了 → 跳过（不静默替换同一版本号的内容） [7.53ms]
+(pass) 开启后按范围更新 > 未安装的条目不碰 [7.85ms]
+(pass) 开启后按范围更新 > 没有可用更新时不调用 update [7.35ms]
+(pass) 失败不传染 > 一个扩展更新失败，其它照常更新 [7.45ms]
+(pass) 失败不传染 > 全部失败也不抛异常（调用方只记日志） [7.48ms]
+(pass) isWithinScope > patch 模式：同主次版本、补丁更大才允许 [3.69ms]
+(pass) isWithinScope > 0.x 下 minor 变化不算补丁更新（语义化版本里 0.x 的 minor 是破坏性的） [1.64ms]
+(pass) isWithinScope > all 模式任何前进都允许 [1.57ms]
+(pass) isWithinScope > 相同版本不算更新 [1.57ms]
+(pass) isWithinScope > 段数不足按 0 补齐 [1.41ms]
+(pass) check_on_startup 与 auto_update 分开 > 只开检查：列出可更新项但不安装 [7.24ms]
+(pass) check_on_startup 与 auto_update 分开 > 两个开关都关：不检查、不发请求 [1.58ms]
+(pass) check_on_startup 与 auto_update 分开 > 开自动更新：既报告也安装 [7.67ms]
+(pass) scheduleAutoUpdate > stop 之后启动检查不再触发 [6.39ms]
+(pass) scheduleAutoUpdate > 未 stop 时启动检查会触发（证明上一例的 0 不是假绿） [6.16ms]
+(pass) scheduleAutoUpdate > stop 幂等 [5.48ms]
+(pass) runAutoUpdate 落盘 > 检查过就写记录，界面能读到 updated [9.50ms]
+(pass) runAutoUpdate 落盘 > 两个开关都关时不落盘 [3.42ms]
+
+tests\extension-deps.test.ts:
+(pass) scanStaticImports > 认得具名 import [5.87ms]
+(pass) scanStaticImports > 认得默认 import 与命名空间 import [1.81ms]
+(pass) scanStaticImports > 认得副作用 import（没有绑定） [1.50ms]
+(pass) scanStaticImports > 认得 export ... from [1.31ms]
+(pass) scanStaticImports > 认得带子路径的说明符 [1.36ms]
+(pass) scanStaticImports > 多行 import 也能扫到 [1.63ms]
+(pass) scanStaticImports > 重复说明符只出现一次 [1.49ms]
+(pass) findUnresolvedImports > import 了不存在的包 → 报出来（这正是 jiti 不报的那个） [4.92ms]
+(pass) findUnresolvedImports > node_modules 里有 → 不报 [7.12ms]
+(pass) findUnresolvedImports > 宿主提供的虚拟模块不算依赖 [4.13ms]
+(pass) findUnresolvedImports > 相对路径与 node: 内置不算依赖 [4.01ms]
+(pass) findUnresolvedImports > 作用域包按两级目录判断 [8.43ms]
+(pass) findUnresolvedImports > 子路径 import 只按包名判断 [6.68ms]
+(pass) findUnresolvedImports > 多个缺失包按字母序返回 [4.11ms]
+(pass) findUnresolvedImports > 不递归进 node_modules 里扫（那是传递依赖的事） [7.76ms]
+(pass) verifyDeclaredDeps > 声明的依赖都在 → 无问题 [8.50ms]
+(pass) verifyDeclaredDeps > 声明了但没带 → missing [5.55ms]
+(pass) verifyDeclaredDeps > 目录在但没有 package.json → broken [8.10ms]
+(pass) verifyDeclaredDeps > 只认 dependencies，devDependencies 不要求随包 [5.17ms]
+(pass) verifyDeclaredDeps > 没有 package.json 时不报错（空声明） [3.90ms]
+(pass) verifyDeclaredDeps > 坏的 package.json 按空声明处理，不抛异常 [5.01ms]
+(pass) verifyDeclaredDeps > peerDependencies 不算必须随包 [4.48ms]
+(pass) 动态 import 扫描 > import("x") 被当作依赖 [1.40ms]
+(pass) 动态 import 扫描 > require("x") 被当作依赖 [1.26ms]
+(pass) 动态 import 扫描 > 纯字面量模板 import(`x`) 被当作依赖 [1.08ms]
+(pass) 动态 import 扫描 > 动态 import 的缺失包会被 findUnresolvedImports 抓到 [3.64ms]
+(pass) 动态 import 扫描 > 动态 require 的缺失包也会被抓到 [3.95ms]
+(pass) 动态 import 扫描 > 动态 import 的包在 node_modules 里 → 不报 [6.59ms]
+(pass) 动态 import 扫描 > 含 ${} 的模板 import 报为盲区，不当成包名 [4.47ms]
+(pass) 动态 import 扫描 > 非字面量 import(variable) 报为盲区 [3.89ms]
+(pass) 动态 import 扫描 > require(expr) 也报为盲区 [3.64ms]
+(pass) 动态 import 扫描 > 同一个盲区写法在多处出现只报一次 [3.69ms]
+(pass) 动态 import 扫描 > 模板里含 ${} 不会被算成缺失依赖（避免误报） [3.46ms]
+(pass) 动态 import 扫描 > 动态 import 相对路径不算依赖 [3.79ms]
+(pass) 动态 import 扫描 > 动态 import node: 内置不算依赖 [4.06ms]
+(pass) 动态 import 扫描 > 动态 import 宿主虚拟模块不算依赖 [3.82ms]
+
+tests\extension-market.test.ts:
+(pass) 市场开启但索引不可用时诚实降级 > 公钥已配置 → enabled:true [4.35ms]
+(pass) 市场开启但索引不可用时诚实降级 > 索引拉不到时安装返回 503，不落盘 [2.61ms]
+(pass) 市场开启但索引不可用时诚实降级 > 索引签名不对 → 整份拒绝，列表为空 [2.81ms]
+(pass) 市场开启但索引不可用时诚实降级 > 无效 id 在触网之前就被拒 [2.37ms]
+(pass) 市场开启但索引不可用时诚实降级 > 请求体不是 JSON 时 400 [1.93ms]
+(pass) 卸载只允许市场清单内的扩展 > 不在清单里的 id 一律 403（用户手放的扩展不能被远程删） [6.44ms]
+(pass) 卸载只允许市场清单内的扩展 > 无效 id 400 [2.23ms]
+(pass) 包结构校验接入安装链路 > 造一个含路径穿越的包：readZipEntries 拒绝（防止绕过市场直连解压） [2.53ms]
+(pass) 包结构校验接入安装链路 > 合法包能被读回并含 index.ts（安装前的准入条件） [4.06ms]
+(pass) 端到端：签名索引 + 真实安装 > 合法签名与摘要 → 安装成功，文件真的落盘 [7.17ms]
+(pass) 更新检测 > 有记录且索引版本更高 → update_available [16.72ms]
+(pass) 更新检测 > 版本相同且摘要相同 → 不报更新 [15.01ms]
+(pass) 更新检测 > 版本没变但摘要变了 → digest_changed（作者只改代码没 bump 版本） [15.10ms]
+(pass) 更新检测 > 目录在但没记录 → unmanaged，且**不**报更新（不知道版本就不能说它旧） [5.83ms]
+(pass) 更新检测 > 记录在但目录被删了 → 不报更新 [12.22ms]
+(pass) 更新检测 > 更新一个手动放置的扩展 → 403（没有记录就不归市场管） [5.25ms]
+(pass) 更新检测 > 卸载会清掉安装记录（避免下次误报更新） [17.46ms]
+(pass) compareVersions > 数值比较而不是字符串比较 [1.81ms]
+(pass) compareVersions > 段数不足按 0 补齐 [1.65ms]
+(pass) compareVersions > 预发布后缀不参与比较 [1.50ms]
+(pass) compareVersions > 非数字段按 0 处理，不抛错 [2.41ms]
+
+tests\extension-update-log.test.ts:
+(pass) extension-update-log > 没有记录时读回 null [4.80ms]
+(pass) extension-update-log > 写入后能原样读回，seen 默认 false [7.78ms]
+(pass) extension-update-log > 空跑（checked=0）不写记录 [1.67ms]
+(pass) extension-update-log > 标记已读后 seen=true [9.73ms]
+(pass) extension-update-log > 新结果重置 seen（否则第二次更新不会提示） [12.05ms]
+(pass) extension-update-log > 文件损坏时读回 null，不抛错 [4.34ms]
+(pass) extension-update-log > 结构不完整（缺 at）时读回 null [4.10ms]
+(pass) extension-update-log > markUpdateLogSeen 在没有记录时是 no-op [1.58ms]
+
+tests\extensions-route.test.ts:
+(pass) disabled_extensions.json > 缺失文件 → 空数组 [5.28ms]
+[extensions] 读取 D:\Temp\maxma-ext-route-nbnF6Y\api\data\disabled_extensions.json 失败: SyntaxError: JSON Parse error: Expected '}'
+(pass) disabled_extensions.json > 损坏 JSON → 空数组（不抛错、不阻断启动） [4.85ms]
+(pass) disabled_extensions.json > 写入排序去重，且形状是 { disabled: [] } [12.98ms]
+(pass) disabled_extensions.json > 重新启用会从清单里移除 [10.06ms]
+(pass) disabled_extensions.json > isValidExtensionId：拒绝绝对路径、穿越、内联/内置、无扩展名 [3.10ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-ext-route-BqHeZZ\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-ext-route-BqHeZZ\api\data\maxma.db (v15)
+(pass) HTTP 契约 > GET 未加载时 loaded=false，并给出目录与禁用清单 [122.19ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-ext-route-HQdH9w\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-ext-route-HQdH9w\api\data\maxma.db (v15)
+[req] PUT /api/extensions 400 1ms
+(pass) HTTP 契约 > PUT 非法 id → 400 [121.27ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-ext-route-20EkWq\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-ext-route-20EkWq\api\data\maxma.db (v15)
+[req] PUT /api/extensions 403 0ms
+(pass) HTTP 契约 > PUT 内置安全扩展名 → 403，且不写入清单 [123.78ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-ext-route-cI2OCB\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-ext-route-cI2OCB\api\data\maxma.db (v15)
+[req] PUT /api/extensions 400 0ms
+(pass) HTTP 契约 > PUT enabled 非布尔 → 400 [144.74ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-ext-route-A2GhZ3\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-ext-route-A2GhZ3\api\data\maxma.db (v15)
+(pass) HTTP 契约 > PUT 合法用户扩展 → 200 并落盘 [221.35ms]
+
+tests\extensions-scaffold.test.ts:
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-scaffold-data-1QEhfu\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-scaffold-data-1QEhfu\api\data\maxma.db (v15)
+[req] POST /api/extensions/scaffold 400 1ms
+[req] POST /api/extensions/scaffold 400 0ms
+[req] POST /api/extensions/scaffold 400 0ms
+[req] POST /api/extensions/scaffold 400 0ms
+[req] POST /api/extensions/scaffold 400 0ms
+(pass) POST /api/extensions/scaffold > 非法名字 → 400，且不落下任何目录 [146.76ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-scaffold-data-DPxanc\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-scaffold-data-DPxanc\api\data\maxma.db (v15)
+[req] POST /api/extensions/scaffold 400 0ms
+(pass) POST /api/extensions/scaffold > 非 JSON → 400 [132.51ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-scaffold-data-lUZJQb\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-scaffold-data-lUZJQb\api\data\maxma.db (v15)
+(pass) POST /api/extensions/scaffold > 合法名字 → 200：写出 index.ts 与 README，并返回工具/命令名 [233.26ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-scaffold-data-uwXF94\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-scaffold-data-uwXF94\api\data\maxma.db (v15)
+[req] POST /api/extensions/scaffold 409 0ms
+(pass) POST /api/extensions/scaffold > 同名已存在 → 409，不覆盖已有代码 [225.44ms]
+
+tests\hardware.test.ts:
+(pass) hardware and model routing > parses parameter counts and quantization into memory estimates [3.23ms]
+(pass) hardware and model routing > classifies local URLs and cloud providers [0.28ms]
+(pass) hardware and model routing > uses GPU when model fits, CPU when only RAM fits, rejects oversized models [0.16ms]
+(pass) hardware and model routing > ranks viable local models ahead of cloud and oversized ones [0.36ms]
+
+tests\kilo-free.test.ts:
+(pass) Kilo 免费池可用性 > 主模型与全部兜底候选都可用 [0.19ms]
+(pass) Kilo 免费池可用性 > 实测不可用的模型不进目录（liquid 429 无法判定） [0.07ms]
+(pass) Kilo 免费池可用性 > 上游清单里的非白名单项不凭清单放行（价格 0 ≠ 实测可用） [0.06ms]
+(pass) Kilo 免费池可用性 > 排序稳定：主模型首位，兜底按实测顺序，其余字母序 [0.17ms]
+(pass) Kilo 免费池内核传输 > 注册进 provider 的元数据来自实测清单 [0.23ms]
+(pass) Kilo 免费池内核传输 > 未知模型 id 的兜底元数据不会夸大上下文 [0.09ms]
+(pass) Kilo 模型标识单源 > services 里不得出现免费模型 id 字面量 [0.66ms]
+
+tests\layer-isolation.test.ts:
+(pass) 三层解耦：web / backend / sidecar > 前端不许 import 后端或引擎适配层源码（跨层只走 REST/WS） [93.09ms]
+(pass) 三层解耦：web / backend / sidecar > 引擎适配层不许反向 import 后端源码 [21.85ms]
+(pass) 三层解耦：web / backend / sidecar > 前端 API/WS 基址必须是同源相对路径，不许写死 host [0.71ms]
+(pass) 引擎外置（一键换引擎的前提） > build-server.mjs 把引擎根包列入 external 根清单 [0.48ms]
+(pass) 引擎外置（一键换引擎的前提） > 有换引擎脚本，且它不动 server.js [0.48ms]
+
+tests\llm-usage-ledger.test.ts:
+[db] Initialized new database at D:\Temp\maxma-usage-ledger-E3KGFV\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-usage-ledger-E3KGFV\api\data\maxma.db (v15)
+(pass) LLM usage ledger > stores each provider call and leaves unavailable usage and cost unknown [120.91ms]
+[db] Initialized new database at D:\Temp\maxma-usage-ledger-OLw1FO\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-usage-ledger-OLw1FO\api\data\maxma.db (v15)
+(pass) LLM usage ledger > aggregates a fully observed cache rate and supports cache-warm records outside a turn [113.05ms]
+[db] Initialized new database at D:\Temp\maxma-usage-ledger-nycRWK\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-usage-ledger-nycRWK\api\data\maxma.db (v15)
+(pass) LLM usage ledger > purges records older than the 90-day retention window [116.19ms]
+
+tests\llm-usage-metrics.test.ts:
+(pass) LLM request metrics > separates cache warming from conversational cache rate and preserves unknowns [2.76ms]
+
+tests\llm-usage-migration.test.ts:
+[db] migration backup -> D:\Temp\maxma-llm-migration\run-l1F7tP\api\data\backups\maxma-before-m4-2026-12-12T17-34-52-248Z.db
+[db] Migrated from v7 to v15
+[db] Database ready at D:\Temp\maxma-llm-migration\run-l1F7tP\api\data\maxma.db (v15)
+(pass) LLM usage schema migration > upgrades an existing v7 database without altering its version history [403.96ms]
+
+tests\llm-usage-route.test.ts:
+[db] Initialized new database at D:\Temp\maxma-llm-usage-route-X1czS0\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-llm-usage-route-X1czS0\api\data\maxma.db (v15)
+(pass) LLM usage metrics route > filters by provider and model and bounds queries to the retention window [116.13ms]
+
+tests\local-model-setup.test.ts:
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-local-model-FIA2g8\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-local-model-FIA2g8\api\data\maxma.db (v15)
+[req] POST /api/models/local-setup 409 1ms
+(pass) local model one-click setup > does not write a dead provider when the local service is unreachable [126.33ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-local-model-651600\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-local-model-651600\api\data\maxma.db (v15)
+(pass) local model one-click setup > creates a local provider with discovered models, then reuses it [131.11ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-local-model-heBSYY\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-local-model-heBSYY\api\data\maxma.db (v15)
+[req] POST /api/models/local-setup 400 0ms
+(pass) local model one-click setup > rejects remote base_url even if the caller supplies one [122.44ms]
+
+tests\log-sink.test.ts:
+(pass) log-sink > 批量入队后 flush 落盘且保序 [5.04ms]
+(pass) log-sink > 超过单批上限仍能全部落盘 [4.08ms]
+(pass) log-sink > 行尾换行被规范化，只留一个换行 [3.26ms]
+(pass) log-sink > 同步兜底 flush 不丢行 [3.10ms]
+(pass) log-sink > 空行与空路径不入队 [1.81ms]
+
+tests\magpie.test.ts:
+(pass) magpie provider > probe 认 magpie 的身份探针，别的东西一律不算 [5.28ms]
+(pass) magpie provider > 模型 id 原样透传，并带出 context_window 与 reasoning [4.57ms]
+[magpie] models fetch failed (non-fatal)
+(pass) magpie provider > magpie 不可达时同步失败但**保留**现有模型 [10.02ms]
+[magpie] models synced: 1
+(pass) magpie provider > 同步成功时写入 models 与 model_meta [14.20ms]
+(pass) magpie provider > magpie 没跑时不注入渠道，避免给出选中必报错的空条目 [4.42ms]
+(pass) magpie provider > 已存在的 magpie 条目不被覆盖（用户可能改过端口） [8.51ms]
+(pass) magpie provider > 端口自动发现 > 读 gateway.json 的 addr 得到真实端口 [5.98ms]
+(pass) magpie provider > 端口自动发现 > 0.0.0.0 监听改写为回环地址 [5.42ms]
+(pass) magpie provider > 端口自动发现 > 文件缺失或 addr 形状异常时回落默认端口 [6.36ms]
+[magpie] provider injected
+[magpie] models synced: 1
+(pass) magpie provider > magpie 后启动：同步时自动补注入（不必重启后端） [23.55ms]
+
+tests\mcp-2.4b.test.ts:
+(pass) MCP servers CRUD（阶段 2.4b） > create → list → get → update → delete 全链路 + env 脱敏 [24.77ms]
+(pass) MCP servers CRUD（阶段 2.4b） > 校验形状：missing/422、transport 400、env 黑名单 400 [5.49ms]
+(pass) MCP servers CRUD（阶段 2.4b） > Pydantic 类型形状：args 元素 string_type 带下标、timeout float_parsing、args 空列表不落盘 [9.64ms]
+(pass) MCP servers CRUD（阶段 2.4b） > discovered=[] / reload 无活跃会话 noop [4.69ms]
+(pass) MCP registry + oauth（阶段 2.4b） > registry install：空 name → 400 [4.48ms]
+(pass) MCP registry + oauth（阶段 2.4b） > oauth authorize → callback bad state 400 → status not_authorized [5.37ms]
+(pass) MCP registry + oauth（阶段 2.4b） > GET oauth callback（浏览器重定向）返回 HTML 页 [4.53ms]
+(pass) MCP test-connection（阶段 2.4b） > stdio 命令白名单 + URL 类探测分支 [4.76ms]
+(pass) MCP test-connection（阶段 2.4b） > stdio 真实启动：node 常驻进程 5s 超时判成功 [5050.70ms]
+
+tests\memory-layers.test.ts:
+(pass) 三层记忆 > persona / project / session 分文件保存，按 scope 读取 [17.65ms]
+(pass) 三层记忆 > 非法 key 被拒绝，不拼路径 [3.98ms]
+(pass) 三层记忆 > stats 带三层计数 [12.45ms]
+(pass) 导出 / 导入 > 导出包含三层；导入到空数据目录后能读回 [28.83ms]
+(pass) 导出 / 导入 > 坏包整批拒绝 [2.02ms]
+(pass) 导出 / 导入 > 裁决记录可写可读 [4.81ms]
+
+tests\model-fallback.test.ts:
+(pass) model fallback > probes only local providers and normalizes OpenAI / Ollama model shapes [2.90ms]
+(pass) model fallback > does not probe remote providers even when a caller asks [0.15ms]
+(pass) model fallback > turns HTTP failures and malformed payloads into unreachable instead of throwing [0.28ms]
+(pass) model fallback > picks a fallback route but skips the failed pair and over-memory models [0.17ms]
+
+tests\modelscope-market.test.ts:
+(pass) ModelScope MCP marketplace > search proxies Chinese query and maps server metadata [1.37ms]
+(pass) ModelScope MCP marketplace > rejects invalid marketplace server identifiers before network access [1.10ms]
+(pass) ModelScope MCP marketplace > imports valid stdio configuration and requires placeholder credentials [10.35ms]
+(pass) ModelScope MCP marketplace > rejects oversized declared Skill ZIP contents before extraction [553.02ms]
+(pass) ModelScope MCP marketplace > enforces a hard expansion limit when a ZIP understates its declared size [866.96ms]
+(pass) ModelScope MCP marketplace > installs a valid Skill ZIP into the user skills directory [13.82ms]
+
+tests\opencode-zen.test.ts:
+(pass) OpenCode Zen model availability > excludes free models not verified for anonymous external access [0.18ms]
+(pass) OpenCode Zen model availability > 默认模型排在首位，未验证的免费模型不进列表 [0.16ms]
+(pass) OpenCode Zen model availability > 不再提供上游已下架的 space-bunny-free [0.04ms]
+(pass) OpenCode Zen model availability > 地区受限的 crouton-alpha-free 不进模型列表 [0.04ms]
+(pass) OpenCode Zen model availability > 免费模型标识只有内核一处字面量 [0.84ms]
+
+tests\package-integrity.test.ts:
+(pass) readZipEntries — 正常路径 > 读回全部文件，路径与内容一致 [1.15ms]
+(pass) readZipEntries — 正常路径 > 嵌套目录路径保留 [1.41ms]
+(pass) readZipEntries — 拒绝不安全内容 > 路径穿越 ../ 被拒 [0.49ms]
+(pass) readZipEntries — 拒绝不安全内容 > 深层路径穿越 a/../../b 被拒 [0.28ms]
+(pass) readZipEntries — 拒绝不安全内容 > 绝对路径 /etc/passwd 被拒 [0.25ms]
+(pass) readZipEntries — 拒绝不安全内容 > Windows 盘符路径被拒 [0.27ms]
+(pass) readZipEntries — 拒绝不安全内容 > 空字节流被拒 [0.10ms]
+(pass) readZipEntries — 拒绝不安全内容 > 非 ZIP 数据被拒 [0.10ms]
+(pass) readZipEntries — 拒绝不安全内容 > 超过体积上限的输入被拒（不解压先看大小） [1.18ms]
+(pass) readZipEntries — 拒绝不安全内容 > 截断的 ZIP 被拒 [0.40ms]
+(pass) readZipEntries — 拒绝不安全内容 > 篡改内容使声明尺寸不符时被拒 [0.25ms]
+(pass) verifyIndexSignature — 信任根 > 正确签名通过 [3.64ms]
+(pass) verifyIndexSignature — 信任根 > payload 改一个字节即失败 [0.50ms]
+(pass) verifyIndexSignature — 信任根 > 用别的公钥验签失败 [0.42ms]
+(pass) verifyIndexSignature — 信任根 > 签名截断失败 [0.26ms]
+(pass) verifyIndexSignature — 信任根 > 空公钥一律失败（未配置 = 市场关闭） [0.19ms]
+(pass) verifyIndexSignature — 信任根 > 公钥格式坏不抛异常，只返回 false（fail-closed） [0.17ms]
+(pass) sha256Hex / digestMatches > 摘要与 node:crypto 一致 [0.16ms]
+(pass) sha256Hex / digestMatches > 相同摘要匹配（大小写不敏感） [0.06ms]
+(pass) sha256Hex / digestMatches > 不同摘要不匹配 [0.03ms]
+(pass) sha256Hex / digestMatches > 长度不符不匹配 [0.03ms]
+(pass) sha256Hex / digestMatches > 空值不匹配（不允许「两个空串相等」放行） [0.02ms]
+
+tests\panels-2.2g.test.ts:
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-panels-CCMSZM\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-panels-CCMSZM\api\data\maxma.db (v15)
+[req] PUT /api/settings/tts 422 0ms
+(pass) settings_panels（阶段 2.2g） > tts：legacy provider 规范化 + speed 范围 422 [131.01ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-panels-OGE2U2\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-panels-OGE2U2\api\data\maxma.db (v15)
+[req] PUT /api/settings/sub-agents 422 0ms
+(pass) settings_panels（阶段 2.2g） > sub-agents：默认值合并 + max_concurrent 越界 422 [142.83ms]
+
+tests\permission-mode-contract.test.ts:
+(pass) 权限模式 REST 契约（AG-PERM-001 / PERM-LIVE-001） > GET 响应的字段名与前端类型声明逐字相等（双向） [215.56ms]
+(pass) 权限模式 REST 契约（AG-PERM-001 / PERM-LIVE-001） > 档位清单单源：Bun 两侧不许存在第二份字面量清单 [143.57ms]
+(pass) 权限模式 REST 契约（AG-PERM-001 / PERM-LIVE-001） > REST 返回的清单等于单源，顺序即 UI 顺序且非空 [208.10ms]
+(pass) 权限模式 REST 契约（AG-PERM-001 / PERM-LIVE-001） > 审批门分支的档位集合等于单源清单（双向） [3.46ms]
+(pass) 权限模式 REST 契约（AG-PERM-001 / PERM-LIVE-001） > 前端单源清单与内核清单逐字相等，且不许出现第二份副本 [90.66ms]
+(pass) 权限模式 REST 契约（AG-PERM-001 / PERM-LIVE-001） > 清单里每一档 kernel 都收；清单外的档位被拒绝（REST 与 kernel 不许一侧独知） [916.00ms]
+(pass) 权限模式 REST 契约（AG-PERM-001 / PERM-LIVE-001） > PUT 改的是运行中会话的审批行为，不是只回显字符串（PERM-LIVE-001） [193.84ms]
+(pass) 权限模式 REST 契约（AG-PERM-001 / PERM-LIVE-001） > PUT 非法档位 422；未知会话 GET/PUT 404 [196.26ms]
+(pass) 档位写入必须广播（PERM-ANNOUNCE-001） > set_auto_approve → set_permission_mode：record 与广播序列逐个相等 [202.33ms]
+(pass) 档位写入必须广播（PERM-ANNOUNCE-001） > 反序（先四档后开关）同样相等；两态覆盖四档是 record 的真值而非 UI 猜测 [371.39ms]
+(pass) 档位写入必须广播（PERM-ANNOUNCE-001） > 非法档位被拒时一条都不广播；REST PUT 走的也是同一个写入口 [183.37ms]
+(pass) 档位写入必须广播（PERM-ANNOUNCE-001） > 事件的载荷字段名三侧逐字一致：kernel 广播、前端类型、前端分支 [9.73ms]
+(pass) 档位写入必须广播（PERM-ANNOUNCE-001） > 反副本：档位广播不许在后端/前端另建第二份状态真值 [6.29ms]
+
+tests\persona-2.2d.test.ts:
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-persona-WeFLQv\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-persona-WeFLQv\api\data\maxma.db (v15)
+[req] GET /api/persona 400 0ms
+(pass) persona 路由（阶段 2.2d） > GET/PUT /api/persona：SOUL 读写 + 无效 type 400 [135.14ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-persona-wJBtsw\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-persona-wJBtsw\api\data\maxma.db (v15)
+[req] GET /api/persona 400 1ms
+(pass) persona 路由（阶段 2.2d） > 变体文件名防穿越：非法名 400 [122.40ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-persona-xxhwCK\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-persona-xxhwCK\api\data\maxma.db (v15)
+[req] POST /api/personas 409 0ms
+(pass) persona 路由（阶段 2.2d） > 多人格：创建（frontmatter 注入防御）→ 列表 → 切换 → 删除回退 [148.07ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-persona-8KZUNV\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-persona-8KZUNV\api\data\maxma.db (v15)
+[dbg] dataDir: D:\Temp\maxma-persona-8KZUNV | personasDir: D:\Temp\maxma-persona-8KZUNV\config\personas
+[dbg] dir listing: active_persona.yaml,memory_SOUL.小饱.yaml,SOUL.md,SOUL.小饱.md,USER.md
+[dbg] rename status: 200 body: {"status":"renamed","file":"SOUL.大饱.md"}
+(pass) persona 路由（阶段 2.2d） > 重命名：内容标题同步 + 独立记忆跟随 + 活跃指向更新 [143.94ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-persona-7gAWDm\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-persona-7gAWDm\api\data\maxma.db (v15)
+(pass) persona 路由（阶段 2.2d） > 干净安装时两个内置人格可从只读模板目录发现 [139.66ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-persona-znnzm6\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-persona-znnzm6\api\data\maxma.db (v15)
+(pass) persona 路由（阶段 2.2d） > 模板人格可读取，保存时写入用户目录 [136.14ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-persona-V4DOnb\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-persona-V4DOnb\api\data\maxma.db (v15)
+(pass) persona 路由（阶段 2.2d） > 首启（用户目录为空）：列表里的**模板人格**必须能切换为活跃 [194.53ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-persona-dei07c\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-persona-dei07c\api\data\maxma.db (v15)
+(pass) persona 路由（阶段 2.2d） > profile：解析 SOUL/USER + 占位符回退'你' [138.63ms]
+
+tests\persona-list-cache.test.ts:
+(pass) 人设列表缓存 > 重复调用返回一致结果 [8.58ms]
+(pass) 人设列表缓存 > 文件改动后缓存失效 [7.44ms]
+(pass) 人设列表缓存 > 活跃标记每次实时计算 [9.46ms]
+
+tests\providers-2.4.test.ts:
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-prov-W4KDkd\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-prov-W4KDkd\api\data\maxma.db (v15)
+[req] POST /api/providers 409 1ms
+[req] GET /api/providers/myprov 404 1ms
+(pass) providers CRUD（阶段 2.4） > create → list → get → update → delete 全链路 [144.03ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-prov-ZnEqnZ\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-prov-ZnEqnZ\api\data\maxma.db (v15)
+[opencode-zen] default provider injected (id=opencode-zen)
+[kilo-free] default provider injected (id=kilo-free)
+(pass) providers CRUD（阶段 2.4） > 可选字段全部落库：reasoning / max_tokens / temperature / top_p / timeout（THINK-CAP-002） [145.69ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-prov-ZX7XWK\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-prov-ZX7XWK\api\data\maxma.db (v15)
+[req] POST /api/providers 422 0ms
+[req] POST /api/providers 422 0ms
+[req] POST /api/providers 422 0ms
+(pass) providers CRUD（阶段 2.4） > 校验：缺字段/空 label/非法 URL → 422 Pydantic 形状 [122.58ms]
+(pass) providers CRUD（阶段 2.4） > URL 校验：元数据地址/带凭据/query 拒绝，本地/私网放行 [4.43ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-prov-aByo2g\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-prov-aByo2g\api\data\maxma.db (v15)
+(pass) providers CRUD（阶段 2.4） > api_key 加密落盘 → Python cryptography 可解（真实凭据互认） [129.27ms]
+(pass) providers CRUD（阶段 2.4） > encrypt-keys 迁移：明文加密、已加密跳过（幂等） [18.31ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-prov-z0EFiP\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-prov-z0EFiP\api\data\maxma.db (v15)
+[req] POST /api/providers 503 1ms
+(pass) providers CRUD（阶段 2.4） > 损坏 providers.yaml → 写入拒绝 503（PROVIDERS-CORRUPT-001） [126.16ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-prov-GFzH5k\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-prov-GFzH5k\api\data\maxma.db (v15)
+[opencode-zen] default provider injected (id=opencode-zen)
+[kilo-free] default provider injected (id=kilo-free)
+(pass) providers CRUD（阶段 2.4） > GET /providers 惰性注入 opencode-zen 内置供应商（列表首位、凭据不下发） [154.08ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-prov-plMgaA\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-prov-plMgaA\api\data\maxma.db (v15)
+[opencode-zen] default provider injected (id=opencode-zen)
+[kilo-free] default provider injected (id=kilo-free)
+[req] PUT /api/providers/opencode-zen 403 0ms
+[req] DELETE /api/providers/opencode-zen 403 0ms
+(pass) providers CRUD（阶段 2.4） > 内置免费供应商不可修改或删除 [134.09ms]
+
+tests\rate-limit-eviction.test.ts:
+(pass) pruneBuckets > 空闲超时的桶被移除 [2.57ms]
+(pass) pruneBuckets > 未超时与刚补充的桶保留 [0.09ms]
+(pass) pruneBuckets > 总量超上限时按最旧淘汰到上限附近 [11.77ms]
+(pass) pruneBuckets > 重复调用单调收敛到上限 [40.93ms]
+
+tests\rate-limit-ip.test.ts:
+(pass) clientIpOf > 从 server.requestIP 取到回环地址（不再一律 unknown） [0.58ms]
+(pass) clientIpOf > 拿不到 requestIP 也没有代理头 → unknown（不伪装成本地可信） [0.27ms]
+(pass) clientIpOf > 代理头优先于 requestIP（部署在反代后仍按真实客户端计） [0.27ms]
+(pass) 限流：回环豁免真的生效 > 容量 1 的桶，回环请求连打 5 次全部 200 [0.32ms]
+(pass) 限流：回环豁免真的生效 > 同一桶的非回环请求第 2 次即 429（豁免没有放宽成'全放行'） [0.30ms]
+(pass) 限流：回环豁免真的生效 > 识别不出 IP 时仍然限流（fail-closed） [0.19ms]
+
+tests\routes-2.1.test.ts:
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-routes21-CAZZdK\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-routes21-CAZZdK\api\data\maxma.db (v15)
+(pass) 阶段 2.1：news > 空文件 → {news: []}；正常条目按日期降序 [124.20ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-routes21-0ST9hl\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-routes21-0ST9hl\api\data\maxma.db (v15)
+(pass) 阶段 2.1：news > 脏数据容错：单条非法只跳过，不让接口 500 [120.29ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-routes21-5svbXm\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-routes21-5svbXm\api\data\maxma.db (v15)
+(pass) 阶段 2.1：onboarding > 无记录 → completed=false 新用户；PUT 白名单过滤后落盘 [130.35ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-routes21-tMyxIn\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-routes21-tMyxIn\api\data\maxma.db (v15)
+(pass) 阶段 2.1：onboarding > language/workspace 枚举归一：非法值回默认 [126.31ms]
+[db] Initialized new database at D:\Temp\maxma-routes21-FLl7l0\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-routes21-FLl7l0\api\data\maxma.db (v15)
+(pass) 阶段 2.1：metrics > snapshot 形状对齐 Python（http/tools/llm/errors），recordRequest 归一化 :id [119.18ms]
+[db] Initialized new database at D:\Temp\maxma-routes21-4gS2n4\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-routes21-4gS2n4\api\data\maxma.db (v15)
+(pass) 阶段 2.1：metrics > persist/get_history：本地 ISO 时间戳 + JSON 列反序列化 [124.33ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-routes21-r5pHBR\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-routes21-r5pHBR\api\data\maxma.db (v15)
+(pass) 阶段 2.1：metrics > GET /api/metrics 与 /api/metrics/history 路由可用 [122.70ms]
+
+tests\routes-2.2b.test.ts:
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-r22b-zAn0GC\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-r22b-zAn0GC\api\data\maxma.db (v15)
+(pass) maxma-blocker 路由 > POST 201 创建标记 + 列表 + DELETE 移除标记（含旧版文件名清理） [140.72ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-r22b-1nWmZG\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-r22b-1nWmZG\api\data\maxma.db (v15)
+[req] POST /api/maxma-blocker 400 0ms
+[req] DELETE /api/maxma-blocker/99 404 0ms
+(pass) maxma-blocker 路由 > POST 无效目录 → 400；DELETE 越界 → 404 [120.52ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-r22b-l0ZpX4\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-r22b-l0ZpX4\api\data\maxma.db (v15)
+[security] MaxmaBlocker found at D:\Temp\maxma-r22b-l0ZpX4\ws
+[security] 路径包含 NUL 字节（fail-closed）: "bad\u0000path"
+(pass) maxma-blocker 路由 > check-path-blocked：父目录锚点命中 + fail-closed（NUL 字节） [138.68ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-r22b-2exUKf\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-r22b-2exUKf\api\data\maxma.db (v15)
+(pass) settings 路由 > GET 核心键（未设键跳过）；PUT 写入后读回 [133.15ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-r22b-7KFDae\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-r22b-7KFDae\api\data\maxma.db (v15)
+[req] PUT /api/settings 422 0ms
+(pass) settings 路由 > PUT 缺 path → 422 [120.90ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-r22b-UaWsiE\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-r22b-UaWsiE\api\data\maxma.db (v15)
+[req] GET /api/transcripts/autonomy/..%2F..%2Fsecret.jsonl 400 0ms
+[req] GET /api/transcripts/others/f.jsonl 400 0ms
+[req] GET /api/transcripts/autonomy/nope.jsonl 404 0ms
+(pass) transcripts 路由 > 列表按类别分组；读取内容；穿越防护 400；未知类别 400；404 [137.95ms]
+
+tests\routes-2.2c.test.ts:
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-r22c-qCp4k1\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-r22c-qCp4k1\api\data\maxma.db (v15)
+(pass) memory 路由（阶段 2.2c） > 投影契约：description/theme/latest_update_time → content/category/updatedAt；_前缀键与过期剔除 [135.26ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-r22c-Vo82ee\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-r22c-Vo82ee\api\data\maxma.db (v15)
+(pass) memory 路由（阶段 2.2c） > 搜索/分类过滤 + stats [127.63ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-r22c-JVXd4i\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-r22c-JVXd4i\api\data\maxma.db (v15)
+[req] DELETE /api/memory/m1 404 1ms
+(pass) memory 路由（阶段 2.2c） > PUT 更新 + DELETE 删除 + 404 [133.27ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-r22c-6qX5FW\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-r22c-6qX5FW\api\data\maxma.db (v15)
+(pass) audit-log 路由（阶段 2.2c） > append → limit/倒序/event_type 过滤 → stats → clear [143.47ms]
+
+tests\routes-2.2h.test.ts:
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-r22h-JB70AR\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-r22h-JB70AR\api\data\maxma.db (v15)
+[req] GET /api/shares/SqnG-8flsnXvizodYnm3WA 404 5ms
+(pass) collab（阶段 2.2h） > 分享：创建/列表/访问+计数/撤销 404；快照：创建/列表/删除 [263.77ms]
+(pass) const-session-store（阶段 2.2h） > save/load/loadAll/delete 往返 [15.71ms]
+
+tests\routes-2.3b.test.ts:
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-r23b-v61UpY\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-r23b-v61UpY\api\data\maxma.db (v15)
+(pass) activity REST（阶段 2.3b） > recent/stats/clear 全链路 + startup 记录存在 [124.17ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-r23b-7AJ6VH\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-r23b-7AJ6VH\api\data\maxma.db (v15)
+(pass) activity REST（阶段 2.3b） > SSE stream：订阅后新事件即时推送（event: activity 帧） [118.37ms]
+(pass) chat-turns / chat-artifacts 纯逻辑（阶段 2.3b） > newTurnId：合法透传 / 超长回退 uuid / 空回退 uuid [3.70ms]
+(pass) chat-turns / chat-artifacts 纯逻辑（阶段 2.3b） > calculateContextUsage：chars/2 粗估 + percentage 封顶 100 [3.11ms]
+(pass) chat-turns / chat-artifacts 纯逻辑（阶段 2.3b） > extractFilePathFromOutput：JSON content 块 → unix/windows 路径 → 兜底 [5.07ms]
+(pass) chat-turns / chat-artifacts 纯逻辑（阶段 2.3b） > buildArtifactPayload：md5 id / base64 token / 截断 + HTML 转义 [5.06ms]
+(pass) session-compress REST（阶段 2.3b） > compress/fresh-compact：未知会话 404；kernel compact 结果透传 [4.36ms]
+
+tests\routes-2.5.test.ts:
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-r25-6Gs77t\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-r25-6Gs77t\api\data\maxma.db (v15)
+(pass) tools / plugins / files（阶段 2.5a） > GET /api/tools → 裸数组（含 Pi 与 Maxma 工具） [118.33ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-r25-ntKtwy\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-r25-ntKtwy\api\data\maxma.db (v15)
+[req] GET /api/plugins/foo 404 0ms
+[req] POST /api/plugins/install 501 0ms
+[req] PUT /api/plugins/foo/toggle 404 0ms
+(pass) tools / plugins / files（阶段 2.5a） > plugins：GET 返回注册表清单；未知插件 404；写操作校验参数 [119.26ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-r25-yIIWEU\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-r25-yIIWEU\api\data\maxma.db (v15)
+[req] GET /api/select-file 501 0ms
+(pass) tools / plugins / files（阶段 2.5a） > select-file 桩：Web/无桌面壳时明确返回 desktop_required [117.64ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-r25-rHOiK2\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-r25-rHOiK2\api\data\maxma.db (v15)
+[req] DELETE /api/uploads/163a06d30c7c4b42851198864cd9c459 404 1ms
+[req] POST /api/upload 400 1ms
+[req] DELETE /api/uploads/*.glob 400 0ms
+(pass) tools / plugins / files（阶段 2.5a） > upload 全链路：上传 → 列表 → 删除；非法扩展名 400；非法 file_id 400 [131.77ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-r25-7JQYRF\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-r25-7JQYRF\api\data\maxma.db (v15)
+(pass) tools / plugins / files（阶段 2.5a） > restart 路由已注册（不真实调用——会 process.exit） [125.61ms]
+(pass) runtime-status 词表（阶段 2.5b） > sanitize_user_detail：赋值/bearer/query 三类脱敏 [3.99ms]
+(pass) runtime-status 词表（阶段 2.5b） > reason_code_for / user_summary_for 映射 [3.36ms]
+(pass) error-collector + diagnostics（阶段 2.5b） > 环形缓冲 + 导出报告结构 + 合并去重 [18.22ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-r25-37Xx0V\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-r25-37Xx0V\api\data\maxma.db (v15)
+(pass) error-collector + diagnostics（阶段 2.5b） > diagnostics 全端点：frontend 上报 → 报告可见 → 文本导出 → 清理 [137.74ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-r25-iYVx0q\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-r25-iYVx0q\api\data\maxma.db (v15)
+[req] POST /api/providers 422 0ms
+[req] GET /api/sessions 401 0ms
+[req] GET /api/no-such 404 0ms
+(pass) error-collector + diagnostics（阶段 2.5b） > DIAG-WIRE-001 接线：4xx（非 401/403/404）→ WARNING 入收集器；401/404 跳过 [122.33ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-r25-eLW4jm\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-r25-eLW4jm\api\data\maxma.db (v15)
+(pass) error-collector + diagnostics（阶段 2.5b） > request-log：X-Request-ID 响应头 + /api/health 跳过采集 [119.95ms]
+(pass) health 四部件（阶段 2.5b） > getHealthReport（空会话）→ 完整报告形状（直测，与运行顺序无关） [4.37ms]
+(pass) health 四部件（阶段 2.5b） > getHealthReport（有会话）→ llm 经 get_health RPC 探测 [4.11ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-r25-oDPWkF\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-r25-oDPWkF\api\data\maxma.db (v15)
+(pass) health 四部件（阶段 2.5b） > GET /api/health 端点免鉴权可达（200 + status 字段） [117.16ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-r25-7BiNxm\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-r25-7BiNxm\api\data\maxma.db (v15)
+(pass) capabilities 聚合（阶段 2.5c） > GET /api/capabilities → 聚合 + manifest [143.70ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-r25-wzTapA\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-r25-wzTapA\api\data\maxma.db (v15)
+(pass) capabilities 聚合（阶段 2.5c） > GET /api/skills/discovered → discovered skills array [190.23ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-r25-DRTudM\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-r25-DRTudM\api\data\maxma.db (v15)
+(pass) CORS（阶段 2.5d） > 预检：白名单 origin → 204 + ACAO + credentials；非白名单 → 无 ACAO [113.72ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-r25-3UaFiz\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-r25-3UaFiz\api\data\maxma.db (v15)
+(pass) CORS（阶段 2.5d） > 实际请求：白名单 origin 带 ACAO；无 Origin（同源/桌面）不带 [120.36ms]
+(pass) CORS（阶段 2.5d） > production 模式追加 api_port origin [3.46ms]
+(pass) config-settings（阶段 2.5a） > env 覆盖默认值（大小写不敏感 + 布尔解析） [4.04ms]
+(pass) config-settings（阶段 2.5a） > .env 文件读取（process.env 优先） [4.78ms]
+(pass) 版本断言的自身有效性 > EXPECTED_VERSION 来自 version.py 且形状合法 [3.36ms]
+
+tests\rules-2.2.test.ts:
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-rules-dsZuS1\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-rules-dsZuS1\api\data\maxma.db (v15)
+(pass) rules 路由（阶段 2.2） > GET /api/rules：内置规则 + source/editable 附加 + language 过滤 [153.87ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-rules-rWSK66\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-rules-rWSK66\api\data\maxma.db (v15)
+[req] POST /api/rules 409 1ms
+(pass) rules 路由（阶段 2.2） > POST 201 创建 + 409 重复；PUT 更新；DELETE [135.29ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-rules-fY3REc\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-rules-fY3REc\api\data\maxma.db (v15)
+[req] PUT /api/rules/py-type-hints 403 1ms
+[req] DELETE /api/rules/py-type-hints 403 0ms
+(pass) rules 路由（阶段 2.2） > 内置规则保护：PUT/DELETE → 403；toggle 走覆盖文件 [473.86ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-rules-VXO71g\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-rules-VXO71g\api\data\maxma.db (v15)
+[req] PUT /api/rules/no-such 404 1ms
+[req] DELETE /api/rules/no-such 404 1ms
+[req] PATCH /api/rules/no-such/toggle 404 1ms
+(pass) rules 路由（阶段 2.2） > 404：不存在的规则 [121.60ms]
+
+tests\script-encoding.test.ts:
+(pass) 文档现行性契约 > docs/ 下的文档不得自称废弃（废弃请直接删除，历史交给 git） [2.31ms]
+(pass) 文档现行性契约 > 文档内的相对链接不得悬空 [22.15ms]
+(pass) 构建脚本编码契约 > 仓库里确实扫到了 .ps1（防空转） [0.07ms]
+(pass) 构建脚本编码契约 > 含非 ASCII 的 .ps1 必须保留 UTF-8 BOM [7.55ms]
+(pass) 界面验证脚本的钩子契约 > 两个界面驱动脚本都在（防空转） [0.49ms]
+(pass) 界面验证脚本的钩子契约 > 驱动脚本里的 data-slot / aria-label 选择器必须存在于 web/src [0.93ms]
+(pass) 界面验证脚本的钩子契约 > 驱动脚本不许再用 Vue 时代的样式类名当钩子 [0.77ms]
+
+tests\security-path-allowlist.test.ts:
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-security-data-Kyt3sF\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-security-data-Kyt3sF\api\data\maxma.db (v15)
+[req] POST /api/security/path-allowlist 400 0ms
+[req] POST /api/security/path-allowlist 400 0ms
+(pass) security path allowlist > 添加目录、重复添加幂等、删除后消失；文件路径与缺失路径被拒绝 [155.37ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-security-data-A8t6HM\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-security-data-A8t6HM\api\data\maxma.db (v15)
+[req] GET /api/security/path-allowlist 403 0ms
+(pass) security path allowlist > 非回环请求 403，不能改写本机授权 [119.23ms]
+
+tests\server-smoke.test.ts:
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-bun-backend-k1gpvC\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-bun-backend-k1gpvC\api\data\maxma.db (v15)
+(pass) bun-backend 冒烟 > 白名单：/api/health 与 /api/auth/token 免鉴权可用；Token 存 SQLite 与 Python 互认 [127.20ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-bun-backend-p2rPCd\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-bun-backend-p2rPCd\api\data\maxma.db (v15)
+[req] GET /api/sessions 401 0ms
+[req] GET /api/no-such-route 404 0ms
+[req] GET /api/no-such-route 404 0ms
+(pass) bun-backend 冒烟 > 鉴权拦截：无 token → 401 {detail}；正确 token → 通过（契约形状与 Python 一致） [126.34ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-bun-backend-uB6OKW\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-bun-backend-uB6OKW\api\data\maxma.db (v15)
+(pass) bun-backend 冒烟 > OPTIONS 预检放行（CORS 中间件职责，鉴权不拦截） [116.01ms]
+(pass) bun-backend 冒烟 > 静态托管：/ → index.html、/assets/main.js → js、/some/route → SPA fallback、/api 例外 [8.77ms]
+
+tests\session-resume.test.ts:
+(pass) session catalog（磁盘发现） > 列出 fixture 会话：id 归一化、消息数、预览 [13.66ms]
+(pass) session catalog（磁盘发现） > uuid（带连字符）也能归一化匹配与恢复 [10.38ms]
+(pass) session catalog（磁盘发现） > 会话名随文件回读：重启后标题不退回 id [10.19ms]
+(pass) session catalog（磁盘发现） > 损坏文件跳过，不影响其它会话 [11.29ms]
+(pass) REST：history / resume / delete > history 列磁盘会话且不外泄 file 字段 [9.62ms]
+(pass) REST：history / resume / delete > history 的 active 跟随 hub 状态 [9.20ms]
+(pass) REST：history / resume / delete > resume 拒绝非法 id；未知历史 404 [6.82ms]
+(pass) REST：history / resume / delete > DELETE 删除未恢复的历史会话文件 [117.77ms]
+
+tests\sessions-2.2e.test.ts:
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-sess-zWeCvc\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-sess-zWeCvc\api\data\maxma.db (v15)
+[req] GET /api/sessions/43bfe51d3f7948f4a79961be0d1ff005/messages 400 0ms
+(pass) sessions 门面（阶段 2.2e） > POST /api/sessions 创建 → 列表/详情/消息 [228.13ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-sess-50jZhI\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-sess-50jZhI\api\data\maxma.db (v15)
+{"jsonrpc":"2.0","method":"event","params":{"session_id":"fcbc8223069847378310f5842ed640b6","event":{"type":"permission_mode_updated","payload":{"permission_mode":"operate"}}}}
+[req] PUT /api/sessions/fcbc8223069847378310f5842ed640b6/permission-mode 422 0ms
+(pass) sessions 门面（阶段 2.2e） > 权限模式：GET/PUT 4 档 + 非法值 422 [236.20ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-sess-WuM1fw\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-sess-WuM1fw\api\data\maxma.db (v15)
+{"jsonrpc":"2.0","method":"event","params":{"session_id":"0c7e813f069c4901a24851c991205e08","event":{"type":"notice","payload":{"level":"info","message":"会话已清空","source":"session"}}}}
+[req] GET /api/sessions/0c7e813f069c4901a24851c991205e08 404 1ms
+(pass) sessions 门面（阶段 2.2e） > context-usage / 清空 / 删除 [251.65ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-sess-btqPb7\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-sess-btqPb7\api\data\maxma.db (v15)
+(pass) sessions 门面（阶段 2.2e） > 会话名：PUT 后列表与详情都带 name；空串即清除 [227.04ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-sess-x6atM9\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-sess-x6atM9\api\data\maxma.db (v15)
+(pass) sessions 门面（阶段 2.2e） > batch-delete：best-effort 批量删除 [318.96ms]
+
+tests\settings-contract.test.ts:
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-settings-ptJ82b\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-settings-ptJ82b\api\data\maxma.db (v15)
+(pass) 全局设置：显式改动必须落盘并真的生效 > PUT 引擎真实键 → 200 + consumer=pi + 写进覆盖文件 [128.64ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-settings-9GAKBa\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-settings-9GAKBa\api\data\maxma.db (v15)
+(pass) 全局设置：显式改动必须落盘并真的生效 > GET 读回显式值；未显式设置的键读引擎默认值 [130.57ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-settings-yPiLA5\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-settings-yPiLA5\api\data\maxma.db (v15)
+(pass) 全局设置：显式改动必须落盘并真的生效 > 归引擎消费的显式改动会被下发给新会话（consumer=pi 才算） [148.47ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-settings-0MXkb2\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-settings-0MXkb2\api\data\maxma.db (v15)
+(pass) 全局设置：显式改动必须落盘并真的生效 > 跨进程可恢复：覆盖文件在，重启后仍读得到（旧实现是纯内存，重启即失忆） [124.74ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-settings-zKJjVA\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-settings-zKJjVA\api\data\maxma.db (v15)
+[req] PUT /api/settings 422 0ms
+(pass) 全局设置：不许再假装保存成功 > 未登记的键 → 422，且不写文件 [126.31ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-settings-xdQ44a\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-settings-xdQ44a\api\data\maxma.db (v15)
+[req] PUT /api/settings 409 0ms
+(pass) 全局设置：不许再假装保存成功 > 登记为 consumer=none 的遗留键 → 409 并带原因，且不写文件 [118.62ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-settings-ElFXLi\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-settings-ElFXLi\api\data\maxma.db (v15)
+(pass) 全局设置：不许再假装保存成功 > 面板遗留键的 GET 不再返回幽灵值 [135.51ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-settings-XT43ju\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-settings-XT43ju\api\data\maxma.db (v15)
+(pass) 全局设置：不许再假装保存成功 > schema 端点把每一项的归属与可写性讲清楚（前端据此决定摆不摆开关） [133.00ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-settings-uSlYJq\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-settings-uSlYJq\api\data\maxma.db (v15)
+[req] PUT /api/settings 422 0ms
+(pass) 全局设置：不许再假装保存成功 > 缺 path → 422 [122.27ms]
+
+tests\slash-passthrough.test.ts:
+(pass) 斜杠命令透传 > 后端：命令不做行为偏好富化 [0.28ms]
+(pass) 斜杠命令透传 > 前端：命令不做时间戳/引用拼接（行为断言，不绑写法） [0.85ms]
+(pass) 斜杠命令透传 > 两侧的斜杠判定正则必须同源（改一边不改另一边 = 命令时灵时不灵） [0.17ms]
+(pass) 斜杠命令透传 > 正则行为自检：命令与普通消息分得开 [0.09ms]
+
+tests\stability.test.ts:
+[unhandledRejection] esc: rejection probe Error: esc: rejection probe
+    at <anonymous> (D:\Maxma\MaxmaHere\bun-backend\tests\stability.test.ts:81:21)
+(pass) STABILITY-001 逃逸错误兜底 > unhandledRejection 形状进 error-collector（含 stack） [1.08ms]
+(pass) STABILITY-001 逃逸错误兜底 > registerProcessGuards 可注册（幂等场景只要求不抛） [0.10ms]
+(pass) STABILITY-006 回合看门狗 > 未超时的回合不动 [4.23ms]
+[chat-ws] watchdog swept 8 stale turn(s): bf360c58,8cc3151e,sess-tur,sess-too,sess-art,sess-app,sess-col,s0000000
+(pass) STABILITY-006 回合看门狗 > 超时回合：清理 + kernel cancel + 广播 turn_timeout + 失败进 collector [6.19ms]
+(pass) STABILITY-007/008 断开清理与可观察取消 > 在途回合断开：取消发出；ok:false 进 collector 而不是静默 [2.01ms]
+(pass) STABILITY-007/008 断开清理与可观察取消 > 最后一连接断开：seenClientMsgIds 一并清理（防按 sessionId 泄漏） [0.09ms]
+[db] Database ready at D:\Maxma\MaxmaHere\api\data\maxma.db (v15)
+(pass) STABILITY-007/008 断开清理与可观察取消 > 幂等窗口 200 条封顶（长会话不无界增长） [13.51ms]
+[db] Database ready at D:\Maxma\MaxmaHere\api\data\maxma.db (v15)
+[req] GET /api/__definitely_missing__ 401 0ms
+(pass) STABILITY-009 全局错误边界 > 缺失路由仍返回 JSON（onError/notFound 不产生 HTML 崩溃页） [13.82ms]
+
+tests\sticker-select-cache.test.ts:
+(pass) 表情选择缓存 > 空目录返回 null，不抛错 [4.62ms]
+(pass) 表情选择缓存 > 新增 webp 后能选中 [34.27ms]
+(pass) 表情选择缓存 > 删除后回到 null [61.71ms]
+
+tests\sticker-store-error.test.ts:
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-stk-err-p8d4gB\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-stk-err-p8d4gB\api\data\maxma.db (v15)
+(pass) sticker_favorites.yaml 存储错误 > 文件不存在时 GET 建默认并返回空收藏 [183.78ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-stk-err-2NrTue\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-stk-err-2NrTue\api\data\maxma.db (v15)
+[req] GET /api/stickers/favorites 503 53ms
+(pass) sticker_favorites.yaml 存储错误 > 文件损坏时 GET 报 503，不返回空收藏 [185.63ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-stk-err-le94Ok\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-stk-err-le94Ok\api\data\maxma.db (v15)
+[req] POST /api/stickers/favorites 503 61ms
+[req] DELETE /api/stickers/favorites 503 1ms
+(pass) sticker_favorites.yaml 存储错误 > 文件损坏时写入被拒绝，原文件不被覆盖 [196.08ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-stk-err-22ERlL\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-stk-err-22ERlL\api\data\maxma.db (v15)
+(pass) sticker_favorites.yaml 存储错误 > 正常文件仍能读取与写入（无回归） [205.73ms]
+
+tests\stickers-2.2f.test.ts:
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-stk-8flJs2\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-stk-8flJs2\api\data\maxma.db (v15)
+[req] GET /api/stickers/bad..cat/a.webp 400 0ms
+[req] GET /api/stickers/%E5%BC%80%E5%BF%83/%2e%2e%2fx.webp 400 0ms
+(pass) stickers 文件服务（阶段 2.2f） > 分类列表 + 随机 + 文件访问 + 非法名 400 [281.26ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-stk-ZNqwQe\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-stk-ZNqwQe\api\data\maxma.db (v15)
+(pass) stickers favorites（阶段 2.2f） > 添加/重复/取消/列表 path 字段 [217.82ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-stk-jfhbCD\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-stk-jfhbCD\api\data\maxma.db (v15)
+[req] POST /api/stickers/favorites 404 73ms
+[req] POST /api/stickers/usage 404 16ms
+[req] POST /api/stickers/skip 404 15ms
+(pass) stickers favorites（阶段 2.2f） > 不存在的表情 → 404（favorites/usage/skip） [234.16ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-stk-RulkzG\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-stk-RulkzG\api\data\maxma.db (v15)
+(pass) stickers favorites（阶段 2.2f） > recommendations 返回 limit 条以内 + 新旧索引形状 [239.10ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-stk-UQXAsz\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-stk-UQXAsz\api\data\maxma.db (v15)
+[req] DELETE /api/stickers/custom/evil.webp 400 0ms
+(pass) stickers upload（阶段 2.2f） > 上传 PNG → 写用户图库 → 列表 → 删除；重复上传幂等 [236.46ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-stk-5t62Uo\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-stk-5t62Uo\api\data\maxma.db (v15)
+[req] POST /api/stickers/upload 400 57ms
+[req] POST /api/stickers/upload 400 0ms
+(pass) stickers upload（阶段 2.2f） > 不支持的格式 400；缺文件 400 [434.94ms]
+
+tests\stickers-captions.test.ts:
+(pass) captions.json 覆盖索引 caption/keywords，并标记已标注 [29.78ms]
+(pass) 没有 captions.json 时退回分类+文件名，不阻断生成 [26.26ms]
+(pass) captions.json 比 index.db 新时索引被判定为过期 [29.61ms]
+
+tests\stickers-legacy-route.test.ts:
+(pass) legacy shim：分类列表、旧图片、随机接口可用 [100.42ms]
+
+tests\stickers-legacy-server.test.ts:
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-legacy-app-LxkrNH\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-legacy-app-LxkrNH\api\data\maxma.db (v15)
+[req] GET /api/stickers/packs 404 0ms
+(pass) legacy engine 完整服务装配 > 旧分类/图片/随机/收藏/索引可用，新 pack 路由不挂载 [223.15ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-legacy-app-zqwcwh\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-legacy-app-zqwcwh\api\data\maxma.db (v15)
+(pass) legacy engine 完整服务装配 > 切回 dsh 引擎后新路由可用、旧 shim 让位 [206.94ms]
+
+tests\stickers-market.test.ts:
+[stickers] 内置表情索引生成失败: 内置表情目录不存在: D:\Temp\maxma-mkt-pm91VE\config\stickers
+(pass) dsh-meme ZIP 与安装 > zipStore/unzipStore 往返保留全部条目 [33.59ms]
+[stickers] 内置表情索引生成失败: 内置表情目录不存在: D:\Temp\maxma-mkt-6FnRCK\config\stickers
+(pass) dsh-meme ZIP 与安装 > 安装成功：写入 packs/demo_pack、启用并返回总数 [94.34ms]
+[stickers] 内置表情索引生成失败: 内置表情目录不存在: D:\Temp\maxma-mkt-ovsOlY\config\stickers
+(pass) dsh-meme ZIP 与安装 > SHA-256 不一致 → 拒绝安装 [47.92ms]
+[stickers] 内置表情索引生成失败: 内置表情目录不存在: D:\Temp\maxma-mkt-X27X0L\config\stickers
+(pass) dsh-meme ZIP 与安装 > ZIP 条目路径越界 → 拒绝安装 [48.91ms]
+[stickers] 内置表情索引生成失败: 内置表情目录不存在: D:\Temp\maxma-mkt-4o1W1f\config\stickers
+(pass) dsh-meme ZIP 与安装 > 缺 index.db → 拒绝安装 [28.37ms]
+[stickers] 内置表情索引生成失败: 内置表情目录不存在: D:\Temp\maxma-mkt-5oCB17\config\stickers
+(pass) dsh-meme ZIP 与安装 > 离线：市场目录不可达时明确失败，但本地索引仍可读取 [44.72ms]
+
+tests\stickers-migration.test.ts:
+(pass) 迁移：备份旧 YAML/custom，内置与 custom 建库，favorites 复制，幂等 [139.79ms]
+
+tests\workspace-canonical.test.ts:
+(pass) resolveWorkspacePath 返回 canonical 路径 > 普通子目录：结果等于 realpath(join(root, rel)) [7.76ms]
+(pass) resolveWorkspacePath 返回 canonical 路径 > root 大小写/链接形态不同时仍返回规范路径 [3.12ms]
+(pass) resolveWorkspacePath 返回 canonical 路径 > 符号链接仍被拒绝（不跟随） [4.29ms]
+
+tests\workspace-p0.test.ts:
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-workspace-data-E4RdyS\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-workspace-data-E4RdyS\api\data\maxma.db (v15)
+(pass) workspace P0 > roots/tree/file：添加根、列目录、读文本 [146.68ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-workspace-data-x4uVg6\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-workspace-data-x4uVg6\api\data\maxma.db (v15)
+(pass) workspace P0 > blob：PNG 返回正确 Content-Type 与 nosniff [130.08ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-workspace-data-JE3ZvE\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-workspace-data-JE3ZvE\api\data\maxma.db (v15)
+(pass) workspace P0 > blob：Office 容器返回 OOXML MIME，供工作台预览 [156.12ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-workspace-data-P7MeaV\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-workspace-data-P7MeaV\api\data\maxma.db (v15)
+(pass) workspace P0 > watch：先 ready，落盘后推送 file 事件并带新 mtime/size [465.80ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-workspace-data-sD6NNX\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-workspace-data-sD6NNX\api\data\maxma.db (v15)
+[req] GET /api/workspace/watch 403 1ms
+[req] GET /api/workspace/watch 403 0ms
+(pass) workspace P0 > watch：越界路径与远端来源被拒绝 [132.80ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-workspace-data-ElWX83\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-workspace-data-ElWX83\api\data\maxma.db (v15)
+[req] GET /api/workspace/file 403 2ms
+[req] GET /api/workspace/file 403 1ms
+[req] GET /api/workspace/file 403 1ms
+[req] GET /api/workspace/file 403 1ms
+[req] GET /api/workspace/file 400 1ms
+(pass) workspace P0 > 路径逃逸：..、绝对路径、UNC、NUL 都被拒绝 [146.18ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-workspace-data-7OTTPc\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-workspace-data-7OTTPc\api\data\maxma.db (v15)
+[req] GET /api/workspace/file 403 1ms
+[security] MaxmaBlocker found at D:\Temp\maxma-workspace-root-sOwCcy\blocked
+[req] GET /api/workspace/file 403 3ms
+(pass) workspace P0 > symlink/junction 逃逸被拒绝；MaxmaBlocker 命中被拒绝 [144.80ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-workspace-data-PcCvX6\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-workspace-data-PcCvX6\api\data\maxma.db (v15)
+[req] GET /api/workspace/roots 401 0ms
+[req] GET /api/workspace/roots 403 0ms
+(pass) workspace P0 > 鉴权与 loopback：无 token 401，非回环 403 [125.59ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-workspace-data-PjYBFb\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-workspace-data-PjYBFb\api\data\maxma.db (v15)
+(pass) workspace P0 > 删除根只撤销授权，不删除磁盘目录 [146.06ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-workspace-data-YZdYfR\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-workspace-data-YZdYfR\api\data\maxma.db (v15)
+[req] PATCH /api/workspace/roots/wr_34f20c614a61438b 400 0ms
+[req] PATCH /api/workspace/roots/wr_34f20c614a61438b 400 0ms
+[req] PATCH /api/workspace/roots/wr_0000000000000000 404 1ms
+(pass) workspace P0 > PATCH 根标签：改名持久化、空/超长/不存在被拒绝 [152.27ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-workspace-data-J9FTpO\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-workspace-data-J9FTpO\api\data\maxma.db (v15)
+[req] GET /api/workspace/search 400 1ms
+(pass) workspace P0 > search：递归匹配文件名，跳过忽略目录，拒绝空查询 [147.17ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-workspace-data-qaUb7t\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-workspace-data-qaUb7t\api\data\maxma.db (v15)
+[req] PUT /api/workspace/file 409 3ms
+(pass) workspace P0 > write：base_hash 保护、原子保存与冲突拒绝 [145.91ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-workspace-data-EHW28d\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-workspace-data-EHW28d\api\data\maxma.db (v15)
+(pass) workspace P0 > git：只读 status/diff，非仓库降级 [1554.60ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-workspace-data-OUCJdy\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-workspace-data-OUCJdy\api\data\maxma.db (v15)
+(pass) workspace P0 > git：非仓库根返回 isRepo=false [216.34ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-workspace-data-khYN6z\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-workspace-data-khYN6z\api\data\maxma.db (v15)
+[req] POST /api/workspace/run 400 1ms
+(pass) workspace P0 > run：命令在工作区根执行、空命令拒绝 [267.60ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-workspace-data-FR7LuF\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-workspace-data-FR7LuF\api\data\maxma.db (v15)
+[req] POST /api/git/commit 400 100ms
+(pass) workspace P0 > git 写：stage/commit 需显式确认，不自动 push [1754.10ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-workspace-data-d4q3ND\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-workspace-data-d4q3ND\api\data\maxma.db (v15)
+[req] POST /api/git/push 400 94ms
+[req] POST /api/git/pr 400 94ms
+(pass) workspace P0 > git 推送：必须显式确认，固定 origin，推送到本地 bare 远端 [2263.35ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-workspace-data-kDW8HK\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-workspace-data-kDW8HK\api\data\maxma.db (v15)
+[req] GET /api/select-file 501 0ms
+(pass) workspace P0 > select-file 不再静默成功 [122.39ms]
+
+tests\plugins\dsh-host.test.ts:
+(pass) DSH plugin host > loads the bundled Jet Hub plugin and records it as loaded [0.07ms]
+(pass) DSH plugin host > exposes the plugin's 15 provider routes through the shared llm runtime [0.33ms]
+(pass) DSH plugin host > registers each provider's Auth service on the context [0.23ms]
+(pass) DSH plugin host > credential service round-trips through disk without leaking values [5.93ms]
+(pass) DSH plugin host > rejects empty credential values [0.17ms]
+(pass) DSH plugin host > keeps plugin state inside the Maxma data directory [0.10ms]
+(pass) DSH plugin host > pi 桥认得真实插件的全部路由，且不接管任何内建 provider [0.94ms]
+(pass) DSH plugin host > 插件把管理端点交给宿主（connection.fetch.register） [0.15ms]
+(pass) DSH plugin host > Jet Hub 的 RPC 分派器真的在跑（离线方法 account.list） [9.93ms]
+(pass) DSH plugin host > 未知方法回 bad-request，信封不合法回 gateway/bad-request [0.43ms]
+(pass) DSH plugin host > 网关开关来自插件配置，且默认关闭（不让插件占端口） [6.75ms]
+(pass) DSH plugin host > 宿主按开关注入 DSH_OPENAI_GATEWAY_ENABLED [8.44ms]
+(pass) isPluginProvider > 未装配宿主时恒为 false（插件不可用就该给明确的不可用） [0.21ms]
+[dsh-host] loaded plugin module: dsh-codearts-auth
+(pass) isPluginProvider > 装配后认得插件渠道，且不误认内建渠道 [13.43ms]
+
+tests\plugins\http-bridge.test.ts:
+(pass) connection 服务 > register 记录端点并返回可用的卸载函数 [1.45ms]
+(pass) connection 服务 > 没有宿主时返回空清单（不是崩） [0.04ms]
+(pass) 插件端点转发中间件 > 按路径+方法精确转发，其余放行给 Maxma 自己的路由 [0.96ms]
+(pass) 插件端点转发中间件 > 端点清单为空时完全透明（未装插件/插件被停用） [0.21ms]
+[plugins] 插件端点 POST /api/jet-hub 处理失败：handler 炸了
+(pass) 插件端点转发中间件 > 插件 handler 抛错 → 结构化 500，而不是未捕获异常 [0.37ms]
+
+tests\plugins\jet-hub-coverage.test.ts:
+(pass) Jet Hub 方法面覆盖（全功能移植的可核对清单） > 插件方法面读得到（防止提取逻辑静默失效） [1.65ms]
+(pass) Jet Hub 方法面覆盖（全功能移植的可核对清单） > 每个未接方法都有登记的原因（新增方法会让这条红） [37.66ms]
+(pass) Jet Hub 方法面覆盖（全功能移植的可核对清单） > 已接上的方法不得留在未接清单里（清单不许骗人） [34.94ms]
+(pass) Jet Hub 方法面覆盖（全功能移植的可核对清单） > 核心账号管理闭环已经接通 [34.62ms]
+(pass) Jet Hub 方法面覆盖（全功能移植的可核对清单） > OpenCode 五个专属方法已全部接通 [45.91ms]
+(pass) Jet Hub 方法面覆盖（全功能移植的可核对清单） > 会话内用量徽标已接通（插件 README 的头号卖点） [44.35ms]
+(pass) Jet Hub 方法面覆盖（全功能移植的可核对清单） > 批量 / 排序 / 自动化开关已接通 [44.89ms]
+(pass) Jet Hub 方法面覆盖（全功能移植的可核对清单） > 渠道专属面板已接通（Cline 额度/日志、Loomy/Raccoon 新人任务） [34.85ms]
+(pass) Jet Hub 方法面覆盖（全功能移植的可核对清单） > 永久积分锁定已接通 [35.04ms]
+(pass) Jet Hub 方法面覆盖（全功能移植的可核对清单） > 锁定积分的客户端能力表与插件侧的 provider 集合一致 [1.53ms]
+
+tests\plugins\pi-bridge.test.ts:
+(pass) pi → DSH 报文翻译 > tool results are sent in the legacy embedded shape [0.52ms]
+(pass) pi → DSH 报文翻译 > redacted thinking is dropped, and tools come off the system message [0.19ms]
+(pass) pi → DSH 报文翻译 > assistant 消息的 source 优先取 pi 自带 provider/model，缺省用调用路由兜底 [0.08ms]
+(pass) DSH chunk → pi 事件翻译 > text / reasoning / tool-call / usage / finish 全链路 [2.94ms]
+(pass) DSH chunk → pi 事件翻译 > 段序号错位时靠映射表对齐，不吃掉内容 [0.37ms]
+(pass) DSH chunk → pi 事件翻译 > 异常终止映射成 error 事件（stop kind=error） [0.33ms]
+(pass) DSH chunk → pi 事件翻译 > finish kind=error 的 failure 明细必须落到 errorMessage（真机踩过整条被丢） [0.42ms]
+(pass) DSH chunk → pi 事件翻译 > 流没给终态时补一个 done，避免上层永远等待 [0.18ms]
+(pass) DSH chunk → pi 事件翻译 > prepareCall 抛错 → error 事件而不是未捕获异常 [0.55ms]
+(pass) DSH chunk → pi 事件翻译 > prepareCall 收到整份 config，且 config 里不带 signal（dsh-llm 会 structuredClone） [0.41ms]
+(pass) 插件路由注册器 > 只接管插件路由，并带上 streamSimple 与模型清单 [0.71ms]
+(pass) 插件路由注册器 > 模型清单取不到时也注册（未登录不等于模型不存在） [0.22ms]
+(pass) 插件路由注册器 > 注册必须带 baseUrl —— 否则 pi 会拒绝自定义模型（真机踩过） [0.28ms]
+(pass) 插件路由注册器 > pluginProviderIds / createLlmRuntimeCallSource 读得动宿主 llm 服务 [0.26ms]
+
+tests\plugins\plugin-data-contract.test.ts:
+(pass) 插件数据契约：界面读的字段必须真实存在 > credits.balances —— 余额在 balance.total，单位在 packages[].unit [0.86ms]
+(pass) 插件数据契约：界面读的字段必须真实存在 > account.list —— 必须带 provider，否则永远空数组 [0.51ms]
+(pass) 插件数据契约：界面读的字段必须真实存在 > account.reorder —— 键名是 orderedIds（不是 order） [3.29ms]
+(pass) 插件数据契约：界面读的字段必须真实存在 > provider.setOrder —— 键名是 order（与 account.reorder 不同名） [2.47ms]
+(pass) 插件数据契约：界面读的字段必须真实存在 > cline.quota —— 账号元素有 ok/windows/error，没有 summary [0.32ms]
+(pass) 插件数据契约：界面读的字段必须真实存在 > cline.requestLog —— 行有 inputTokens/ttftMs/usageReported，没有 status/durationMs [0.48ms]
+(pass) 插件数据契约：界面读的字段必须真实存在 > onboarding.status —— tasks/titles/points 是平行 Record，不是数组 [0.35ms]
+(pass) 插件数据契约：界面读的字段必须真实存在 > provider.status —— models/accounts/closed 三个子对象齐全 [1.10ms]
+(pass) 插件数据契约：界面读的字段必须真实存在 > model.list —— id/name/disabled/dead 齐全 [504.97ms]
+(pass) 插件数据契约：界面读的字段必须真实存在 > usage.badge —— 与 credits.balances 同源，且带 preference/disabledCount [2.04ms]
+(pass) 插件数据契约：界面读的字段必须真实存在 > usage.tokenLedger —— channels[].totals 与全局 totals 齐全 [0.62ms]
+(pass) 插件数据契约：界面读的字段必须真实存在 > backup.status / backup.export / backup.import —— 回执字段齐全 [9.96ms]
+
+tests\plugins\portable-packaging.test.ts:
+(pass) 后端打包契约 > 插件栈通过 external 保留为运行时依赖（不内联） [0.15ms]
+(pass) 后端打包契约 > 外置清单由依赖闭包推导，而不是手写 [0.07ms]
+(pass) 后端打包契约 > 闭包推导结果正确（用真实 node_modules 跑一遍） [9.18ms]
+(pass) 后端打包契约 > 外置清单落地成 externals.json 供 .bat 读取 [0.12ms]
+(pass) 后端打包契约 > .bat 按清单逐包拷贝并校验（而不是照手写清单） [0.06ms]
+(pass) 后端打包契约 > .bat 保持 CRLF（cmd.exe 无法解析纯 LF 批处理） [0.84ms]
+(pass) 后端打包契约 > 含中文字符串的 .ps1 必须带 UTF-8 BOM [3.10ms]
+(pass) 后端打包契约 > 便携冒烟脚本校验插件真的加载了（不只看 HTTP 200） [0.11ms]
+(pass) 后端打包契约 > 冒烟脚本必须把 -PortableDir 解析成绝对路径（相对路径下 bun 瞬间退出） [0.03ms]
+(pass) 后端打包契约 > 桌面链暂存 web\dist 必须先清后拷（镜像语义） [0.33ms]
+(pass) 后端打包契约 > 前端构建必须先清空 dist（clean-dist 接入 build 脚本） [0.68ms]
+(pass) 后端打包契约 > 两条便携构建链都在构建期拦住缺失的插件栈 [0.71ms]
+(pass) 后端打包契约 > Web 便携包启动器必须把后端跑在同一控制台里（关了窗口就不留后台进程） [1.43ms]
+(pass) 后端打包契约 > Stop 脚本在端口空闲时必须明确报告，而不是抛参数绑定错误 [0.43ms]
+(pass) 后端打包契约 > 桌面链暂存前必须清空 runtime 目录（否则删掉的资源会复活进包里） [0.67ms]
+(pass) 后端打包契约 > electron-builder 配置从清单派生 extraResources（否则会被 filter 过滤掉） [0.34ms]
+(pass) 后端打包契约 > 引擎必须外置：pi 不许再被内联进 server.js（一键换引擎的前提） [0.71ms]
+(pass) 后端打包契约 > 便携冒烟脚本能验两种布局（Web 便携包 / 桌面运行目录） [0.09ms]
+(pass) 后端打包契约 > 插件的 package.json 声明与实际依赖一致（外置清单的前提） [0.76ms]
+(pass) 后端打包契约 > 桌面包的 .sha256 用二进制模式 + LF（否则下载方验不过） [1.31ms]
+
+tests\plugins\registry-routes.test.ts:
+(pass) plugin registry > lists the built-in plugin with default enabled state [2.06ms]
+(pass) plugin registry > persists the enable flag and drives the load list [10.73ms]
+(pass) plugin routes > GET /api/plugins returns the merged record list [2.45ms]
+(pass) plugin routes > GET /api/plugins/:name returns detail with a renderable config schema [2.15ms]
+(pass) plugin routes > GET /api/plugins/:name 404s for an unknown plugin [2.07ms]
+(pass) plugin routes > PUT toggle flips persisted state and rejects non-boolean input [8.42ms]
+(pass) plugin routes > plugin config round-trips through GET/PUT [8.18ms]
+(pass) plugin routes > built-in plugins cannot be uninstalled; unknown names 404 [2.30ms]
+(pass) plugin routes > providers endpoint is 404 for unknown plugins and empty while disabled [7.81ms]
+(pass) plugin routes > install enables a known spec and honestly refuses unknown ones [7.99ms]
+
+tests\plugins\task-brief.test.ts:
+(pass) task brief plugin > returns focused clarifying questions from the selected Maxma model [0.99ms]
+(pass) task brief plugin > returns the authored execution prompt after the user has aligned scope [0.22ms]
+(pass) task brief plugin > rejects malformed model output [0.15ms]
+
+ 636 pass
+ 0 fail
+ 3549 expect() calls
+Ran 636 tests across 94 files. [56.42s]

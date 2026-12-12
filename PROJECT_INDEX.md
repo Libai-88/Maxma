@@ -736,3 +736,31 @@ git -c core.sshCommand="ssh -i <key> -o IdentitiesOnly=yes -o StrictHostKeyCheck
 - E 组清理：审计追加写改 JSONL（走 log-sink，列表兼容旧 JSON）、快照列表只读元数据不读 base64 正文、审批过期扫描改单条 UPDATE+事务批量 INSERT；新增 `lib/datetime.ts`（zh-CN/h23）统一日期格式化，两处重复 formatBytes 收口到 `lib/fileMeta.ts`；两处 tablist 补 roving tabindex 与方向键导航。
 - 回归：web 309 pass、后端全量 636 pass、sidecar 定向 21 pass、打包契约 20 pass；三端 tsc 干净。真机：流式 1–20 完整输出、会话抽屉可用、会话 created_at 为真实时间。
 
+### CI 全绿与 P8 真机回归（2026-12-13）
+
+本轮先修 CI，再按 8 条真实用户路径跑 P8；结论：**未发现产品 BLOCKER**，v2.8.11 可进入发布步骤。
+
+**CI 根因与修复**
+- `web/package-lock.json` 停在 12-07，`@openuidev/react-lang`、`zod` 等只进了 `bun.lock`，`npm ci` 必失败并连带 Frontend / Bun Backend / Sidecar / Build Verify 三个构建 job。`npm install --package-lock-only` 同步（93 增 16 删），干净 `npm ci` 297 包通过。
+- `bun-sidecar/src/kernel/shell-availability.ts` 的 Windows 候选路径原用 `path.join`，Linux CI 拼出 `C:\...\Local/Programs/...` 混合分隔符，`resolveBash` 的用户级 Git 用例在 Ubuntu 必挂。改 `path.win32.join`，补“Windows 候选路径始终用反斜杠”用例。
+- 后端测试隔离：`extension-market.test.ts` 的未知 id 用例会真请求 GitHub 索引（15s vs 测试 5s），加 `globalThis.fetch` 抛错桩 + `clearMarketCache()`；`local-model-setup.test.ts` / `settings-contract.test.ts` afterEach 先 `resetDbInitForTest()` 再删临时目录，消除 Windows EBUSY；`extension-auto-update.test.ts` 补进程级临时 `MAXMA_DATA_DIR`，不再写脏 `api/data/extension-auto-update-last.json`。
+- CI 工作流：Node 20→22（frontend + build-verify 三处），frontend/bun-backend/sidecar 补 `workflow_dispatch`，`build-verify.yml` 的 PowerShell 安装步骤检查 `$LASTEXITCODE`，`desktop-portable-build` 的 `npm ci` 失败即停。
+- Sidecar 覆盖率漂移守卫：`kernel/shell-availability.ts` 补运行时测试 `tests/shell-availability-runtime.test.ts`，并在 `scripts/check-core-coverage.sh` 归入 DEBT 下限 42（全量实测 43.16%，CORE 44 项全 ≥65%）。
+- Build Verify 暴露真实打包缺陷：`xz.exe` 动态链接 `liblzma-5.dll`，仓库只带 exe，干净 Windows runner 上 `xz -d` 以 `0xC0000139` 失败。补同版本 5.8.3 DLL（`resources/xz/liblzma-5.dll`，sha256 `dc9edb9b...`），构建时与 `xz.exe` 同目录 staging；启动器/precheck/required-files/冒烟/打包契约都验这一项。`build-portable.bat` 同时修了 if 块内未转义括号导致的 `. was unexpected at this time.`。
+- 结果：分支 `fix/ci-green-2026-12-13` commit `001a7224` 上 Frontend / Bun Backend / Sidecar / Build Verify 3 jobs / Security 全 success；本地 backend 636 pass、sidecar 411 pass、web 309 pass、三端 `tsc` 0 错。
+
+**P8 真机结果**（证据 `dev_docs/validation/2026-12-13/`，详见 `P8-REPORT.md`）
+- 首启：便携包冒烟 PASS（health v2.8.10、news 55、plugins 1、externals 139/0 missing、stickers 328）；`verify-portable-user-path` 人格列出/切换全 200；真实 Electron 界面聊天往返 + 验收浮窗 PASS。
+- 无 bash：`MAXMA_SHELL_FORCE=none` 下 `/api/capabilities` 返回 `forced=none / bash.ok=false / fallbackActive=true`；sidecar 工具替换 14+3 pass。
+- 断线：`session-io-rebind` 1 pass、`stability` 8 pass、`chat-ws-2.3b` 13 pass（最后一连接断开取消在途回合）；浏览器真实网络切换仍为 NEXT。
+- 长任务：假模型首 token 后停 35s，真实界面完整收到回复；首次红是假服务 `Bun.serve` 默认 10s idleTimeout，不是产品缺陷。
+- 大文件/大目录：600 个文件时文件树 DOM 只渲染 17 行（阈值 200）；2.5 MiB 文本返回 413 并显示“文本文件超过 2097152 字节”，不卡死。
+- 设置/主题：三个分区/10 个 pi 键可见；数字框连改 4 次后重载落盘为最后一个值（防抖竞态通过）；五套家族 × 浅/深共 10 个主题 ID 与首帧引导单测通过。
+- 四档权限：`permission-mode-contract` 13 pass（字段名双向、档位单源、审批门、实时生效、广播、反副本）。
+
+**P8 修掉的验证工具问题**
+- `_ui-settings-driver.cjs` 按 `button.textContent.trim()` 匹配“模型行为”，设置页改版后按钮含序号 span，永远点不到；改读第一个 span。
+- `verify-portable-user-path.mjs` 只认 `bun.exe`，发布包只有 `bun.exe.xz`；抽出 `_portable-runtime.mjs`，复刻启动器解压到 `data/runtime/bun.exe` 并保留缓存。
+- `verify-ui-workbench.mjs` fixture 加到 600 个文件 + 2.5 MiB 大文件，驱动数 DOM 行数并验截断提示。
+- `verify-ui-chat-roundtrip.mjs` 假模型显式 `idleTimeout: 120`，新增 `STUB_DELAY_MS` 复现 35s 空窗。
+

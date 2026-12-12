@@ -1,0 +1,21 @@
+bun test v1.3.14 (0d9b296a)
+
+bun-backend\tests\permission-mode-contract.test.ts:
+(pass) 权限模式 REST 契约（AG-PERM-001 / PERM-LIVE-001） > GET 响应的字段名与前端类型声明逐字相等（双向） [466.13ms]
+(pass) 权限模式 REST 契约（AG-PERM-001 / PERM-LIVE-001） > 档位清单单源：Bun 两侧不许存在第二份字面量清单 [156.29ms]
+(pass) 权限模式 REST 契约（AG-PERM-001 / PERM-LIVE-001） > REST 返回的清单等于单源，顺序即 UI 顺序且非空 [269.30ms]
+(pass) 权限模式 REST 契约（AG-PERM-001 / PERM-LIVE-001） > 审批门分支的档位集合等于单源清单（双向） [4.37ms]
+(pass) 权限模式 REST 契约（AG-PERM-001 / PERM-LIVE-001） > 前端单源清单与内核清单逐字相等，且不许出现第二份副本 [87.16ms]
+(pass) 权限模式 REST 契约（AG-PERM-001 / PERM-LIVE-001） > 清单里每一档 kernel 都收；清单外的档位被拒绝（REST 与 kernel 不许一侧独知） [1011.77ms]
+(pass) 权限模式 REST 契约（AG-PERM-001 / PERM-LIVE-001） > PUT 改的是运行中会话的审批行为，不是只回显字符串（PERM-LIVE-001） [201.05ms]
+(pass) 权限模式 REST 契约（AG-PERM-001 / PERM-LIVE-001） > PUT 非法档位 422；未知会话 GET/PUT 404 [195.41ms]
+(pass) 档位写入必须广播（PERM-ANNOUNCE-001） > set_auto_approve → set_permission_mode：record 与广播序列逐个相等 [202.76ms]
+(pass) 档位写入必须广播（PERM-ANNOUNCE-001） > 反序（先四档后开关）同样相等；两态覆盖四档是 record 的真值而非 UI 猜测 [386.13ms]
+(pass) 档位写入必须广播（PERM-ANNOUNCE-001） > 非法档位被拒时一条都不广播；REST PUT 走的也是同一个写入口 [200.11ms]
+(pass) 档位写入必须广播（PERM-ANNOUNCE-001） > 事件的载荷字段名三侧逐字一致：kernel 广播、前端类型、前端分支 [10.87ms]
+(pass) 档位写入必须广播（PERM-ANNOUNCE-001） > 反副本：档位广播不许在后端/前端另建第二份状态真值 [6.99ms]
+
+ 13 pass
+ 0 fail
+ 573 expect() calls
+Ran 13 tests across 1 file. [5.70s]

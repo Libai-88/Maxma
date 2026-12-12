@@ -54,6 +54,20 @@ if (!process.env.BASE) {
   );
   fs.writeFileSync(path.join(workspaceDir, ".gitignore"), "node_modules/\n*.maxma-*.tmp\n", "utf8");
 
+  // 大目录窗口化：600 个文件超过 fileTreeModel 的 200 行阈值，
+  // 界面只能渲染视口附近约 30 行；全量渲染会在这里被 DOM 计数抓住。
+  for (let i = 0; i < 600; i++) {
+    fs.writeFileSync(path.join(workspaceDir, `zz-bulk-${String(i).padStart(4, "0")}.txt`), `bulk ${i}\n`, "utf8");
+  }
+
+  // 大文件：2.5 MiB 超过预览上限 2 MiB，界面必须截断并明确告知。
+  const bulkLine = "0123456789abcdef".repeat(4) + "\n";
+  fs.writeFileSync(
+    path.join(workspaceDir, "zz-large.log"),
+    bulkLine.repeat(Math.ceil((2.5 * 1024 * 1024) / bulkLine.length)),
+    "utf8",
+  );
+
   // P2/P3 变更面板需要真实 Git 仓库；初始提交后再制造一处工作区修改。
   const git = (...args) => execFileSync("git", args, { cwd: workspaceDir, encoding: "utf8" });
   git("init", "-b", "main");

@@ -1,0 +1,28 @@
+后端就绪：http://127.0.0.1:8102
+数据目录：D:\Temp\maxma-uichat-9PJOSG
+新会话：f3f48986b7d148b9a72acec63f138d51
+界面驱动结果： {
+  "stage": "review-cleared",
+  "replySeen": true,
+  "sendEnabled": true,
+  "consoleErrors": [],
+  "reviewFloating": true,
+  "reviewState": {
+    "position": "fixed",
+    "rect": {
+      "x": 890,
+      "y": 559,
+      "w": 360,
+      "h": 183
+    },
+    "vw": 1266,
+    "vh": 838,
+    "text": "完成后验收\n\n结果符合你的预期吗？\n\n0/4000\n按反馈修订\n结果符合预期"
+  },
+  "reviewCleared": true
+}
+✅ 真实界面：输入 → 发送 → 收到回复，全链路通
+✅ 完成后验收悬浮窗：position=fixed，滚动聊天区不移动，结束后仍在 {"x":890,"y":559,"w":360,"h":183}
+✅ 验收决策后窗口自动收起，不会残留到下一轮
+
+✅ 界面链路验证通过

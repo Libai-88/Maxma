@@ -1,0 +1,47 @@
+bun test v1.3.14 (0d9b296a)
+
+bun-backend\tests\settings-contract.test.ts:
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-settings-dx7yh0\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-settings-dx7yh0\api\data\maxma.db (v15)
+(pass) 全局设置：显式改动必须落盘并真的生效 > PUT 引擎真实键 → 200 + consumer=pi + 写进覆盖文件 [2695.12ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-settings-3qIDLD\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-settings-3qIDLD\api\data\maxma.db (v15)
+(pass) 全局设置：显式改动必须落盘并真的生效 > GET 读回显式值；未显式设置的键读引擎默认值 [133.99ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-settings-5wKqNH\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-settings-5wKqNH\api\data\maxma.db (v15)
+(pass) 全局设置：显式改动必须落盘并真的生效 > 归引擎消费的显式改动会被下发给新会话（consumer=pi 才算） [145.70ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-settings-xh2NYZ\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-settings-xh2NYZ\api\data\maxma.db (v15)
+(pass) 全局设置：显式改动必须落盘并真的生效 > 跨进程可恢复：覆盖文件在，重启后仍读得到（旧实现是纯内存，重启即失忆） [134.72ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-settings-a8yiAi\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-settings-a8yiAi\api\data\maxma.db (v15)
+[req] PUT /api/settings 422 0ms
+(pass) 全局设置：不许再假装保存成功 > 未登记的键 → 422，且不写文件 [135.26ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-settings-XPEc5b\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-settings-XPEc5b\api\data\maxma.db (v15)
+[req] PUT /api/settings 409 0ms
+(pass) 全局设置：不许再假装保存成功 > 登记为 consumer=none 的遗留键 → 409 并带原因，且不写文件 [141.02ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-settings-3zol1P\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-settings-3zol1P\api\data\maxma.db (v15)
+(pass) 全局设置：不许再假装保存成功 > 面板遗留键的 GET 不再返回幽灵值 [134.73ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-settings-0WCOrJ\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-settings-0WCOrJ\api\data\maxma.db (v15)
+(pass) 全局设置：不许再假装保存成功 > schema 端点把每一项的归属与可写性讲清楚（前端据此决定摆不摆开关） [139.15ms]
+[auth] Created new auth token in DB
+[db] Initialized new database at D:\Temp\maxma-settings-k7qVbx\api\data\maxma.db
+[db] Database ready at D:\Temp\maxma-settings-k7qVbx\api\data\maxma.db (v15)
+[req] PUT /api/settings 422 0ms
+(pass) 全局设置：不许再假装保存成功 > 缺 path → 422 [123.36ms]
+
+ 9 pass
+ 0 fail
+ 97 expect() calls
+Ran 9 tests across 1 file. [3.89s]

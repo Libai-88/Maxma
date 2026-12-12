@@ -1,0 +1,9 @@
+人格列表: SOUL.md, SOUL.饱饱.md
+active_file: SOUL.md
+  切换 SOUL.md -> 200
+  切换 SOUL.饱饱.md -> 200
+切换后 active_file: SOUL.饱饱.md
+免费渠道模型: mimo-v2.6-flash-free, nemotron-3.5-lightning-free, deepseek-v4.1-flash-free, glm-5.3-flash-free, nemotron-3.5-super-vl-free
+(已清理便携包 data/ 的运行时产物，保留预置配置)
+
+✅ 便携包用户路径验证通过

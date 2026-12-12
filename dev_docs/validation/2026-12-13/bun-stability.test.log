@@ -1,0 +1,21 @@
+bun test v1.3.14 (0d9b296a)
+
+bun-backend\tests\stability.test.ts:
+[db] Database ready at D:\Maxma\MaxmaHere\api\data\maxma.db (v15)
+[unhandledRejection] esc: rejection probe Error: esc: rejection probe
+    at <anonymous> (D:\Maxma\MaxmaHere\bun-backend\tests\stability.test.ts:81:21)
+(pass) STABILITY-001 逃逸错误兜底 > unhandledRejection 形状进 error-collector（含 stack） [2.58ms]
+(pass) STABILITY-001 逃逸错误兜底 > registerProcessGuards 可注册（幂等场景只要求不抛） [0.16ms]
+(pass) STABILITY-006 回合看门狗 > 未超时的回合不动 [16.29ms]
+[chat-ws] watchdog swept 1 stale turn(s): s0000000
+(pass) STABILITY-006 回合看门狗 > 超时回合：清理 + kernel cancel + 广播 turn_timeout + 失败进 collector [2.27ms]
+(pass) STABILITY-007/008 断开清理与可观察取消 > 在途回合断开：取消发出；ok:false 进 collector 而不是静默 [2.05ms]
+(pass) STABILITY-007/008 断开清理与可观察取消 > 最后一连接断开：seenClientMsgIds 一并清理（防按 sessionId 泄漏） [0.12ms]
+(pass) STABILITY-007/008 断开清理与可观察取消 > 幂等窗口 200 条封顶（长会话不无界增长） [5.74ms]
+[req] GET /api/__definitely_missing__ 401 1ms
+(pass) STABILITY-009 全局错误边界 > 缺失路由仍返回 JSON（onError/notFound 不产生 HTML 崩溃页） [15.00ms]
+
+ 8 pass
+ 0 fail
+ 19 expect() calls
+Ran 8 tests across 1 file. [2.81s]

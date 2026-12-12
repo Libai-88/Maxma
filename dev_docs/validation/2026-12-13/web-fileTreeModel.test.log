@@ -1,0 +1,19 @@
+bun test v1.3.14 (0d9b296a)
+
+tests\fileTreeModel.test.ts:
+(pass) 文件树纯模型 > 展开目录才把子项铺平，目录排在前面 [1.02ms]
+(pass) 文件树纯模型 > 过滤大小写不敏感，名称和相对路径都参与匹配 [0.37ms]
+(pass) 文件树纯模型 > 面包屑段与祖先目录由同一份路径规则推导 [0.31ms]
+(pass) 文件树纯模型 > 键盘移动在两端夹住，不越界 [0.45ms]
+(pass) 文件树纯模型 > 键盘展开/折叠/打开与回到父级 [0.83ms]
+(pass) 文件树纯模型 > 空树不产生任何动作 [0.04ms]
+(pass) windowRange（文件树窗口化） > 未达阈值返回 null（全量渲染） [0.15ms]
+(pass) windowRange（文件树窗口化） > 首屏区间含 overscan 且不越界 [0.10ms]
+(pass) windowRange（文件树窗口化） > 滚动后区间跟随且不越界 [0.04ms]
+(pass) windowRange（文件树窗口化） > 贴底滚动时 end 收敛到总数 [0.03ms]
+(pass) windowRange（文件树窗口化） > 视口极小时至少渲染 8 行 [0.03ms]
+
+ 11 pass
+ 0 fail
+ 35 expect() calls
+Ran 11 tests across 1 file. [51.00ms]
