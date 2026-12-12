@@ -1,4 +1,12 @@
 news:
+  - id: "p0-p6-performance"
+    title: "六轮性能与稳定性打磨"
+    description: "P0–P6 连续优化：主题引导与设置交互修复、流式渲染按帧合并、后端连接与缓存收敛、首屏与工作台窗口化、大文件按需渲染、审计异步落盘。长会话滚动更跟手，大目录/大日志不再卡界面，断线重连与审批路径更稳。"
+    type: "enhance"
+    date: "2026-12-12"
+    tags: ["性能", "稳定性", "界面"]
+    version: "v2.8.9"
+    pr_number: null
   - id: "reconnect-skills-fix"
     title: "重连与技能读取修复"
     description: "修复随包技能在 Agent 侧读不到 SKILL.md 的问题；后端重启或断线重连后旧会话自动恢复，历史事件、会话状态与后续回复不再丢失，流式事件不再卡住。"

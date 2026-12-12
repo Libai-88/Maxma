@@ -2,7 +2,7 @@
 
 > **本文件是项目唯一索引**。代码导航，不是历史记录；与代码/测试冲突时以代码为准并回来改本文。
 > **维护约定**：改动触及目录结构、入口、契约、命令、版本或文档清单时，须在同一次改动里同步更新本文。
-> 更新时间：2026-12-11（`version.py` = v2.8.8）。本轮先在真机清单里验收生成式 UI / 设计画布 / Cowork / 技能安装 / WS 重连，再修掉三个实测缺陷：随包技能只对发现可见但 Agent `read` 被路径策略拒绝（补只读根 `bundledSkillsRoot()`）、后端重启后旧会话发消息报「会话不存在」（RPC 与 REST 子路由统一 `ensureLiveSession` 自动复活）、复活会话事件出口仍指向创建时的临时 io 导致 UI 永久「正在执行」（`PiSessionRecord.io` 每次 RPC 换绑）。此前生成式 UI / 十套撞色主题 / 提示词分层 / 画布多选对齐等成果见 `docs/` 与 `dev_docs/`；发布形态与构建位置见 §打包与 `dev_docs/build-and-artifacts.md`。
+> 更新时间：2026-12-12（`version.py` = v2.8.9）。P0–P6 六轮性能与体验优化已落地：主题引导/设置交互/审批假阴性/切页杀任务/审计原子写（P0）、流式渲染按帧合并与后端连接缓存（P1）、主题一致性与请求竞态（P2）、日志异步写/markdown 懒加载/文件树窗口化（P3）、首屏懒加载与轮次 memo（P4）、后端扫描缓存与工作台 memo（P5）、渲染收敛与审计异步落盘（P6）。此前生成式 UI / 十套撞色主题 / 提示词分层 / 画布多选对齐等成果见 `docs/` 与 `dev_docs/`；发布形态与构建位置见 §打包与 `dev_docs/build-and-artifacts.md`。
 
 ## Jet Hub store 结构(stores/jetHub)
 
@@ -660,7 +660,7 @@ git -c core.sshCommand="ssh -i <key> -o IdentitiesOnly=yes -o StrictHostKeyCheck
 
 `version.py` 为单一数据源；发布前核对 `version.py`、`web/package.json`、`desktop/package.json`、`portable.flag` 与 Git tag。
 
-**当前版本 `v2.8.8`**（`version.py` / `web/package.json` / `desktop/package.json` 一致；修复随包技能读取与 WS 重连后会话复活）。发布流程：
+**当前版本 `v2.8.9`**（`version.py` / `web/package.json` / `desktop/package.json` 一致；P0–P6 六轮性能与体验优化后的发布构建）。发布流程：
 
 1. `cmd.exe /c "build-portable.bat"` → `dist\web-portable\`（181 MB，体积构成见上节）
 2. 打包 `dist\MaxmaHere-v<版本>-Portable.zip`（v2.8.0 实测 114 MB；资产名固定这个格式，用户下载后解压即用）
