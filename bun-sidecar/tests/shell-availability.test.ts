@@ -113,3 +113,31 @@ describe("MAXMA_SHELL_FORCE 诊断开关", () => {
     delete process.env.MAXMA_SHELL_FORCE;
   });
 });
+
+describe("无 bash 的工具替换与提示", () => {
+  test("force none：bash 换成 powershell，提示模型改用 powershell", async () => {
+    process.env.MAXMA_SHELL_FORCE = "none";
+    const mod = await import(`../src/kernel/shell-availability?none-tools=${Date.now()}`);
+    expect(mod.substituteShellTool(["read", "bash", "edit"])).toEqual(["read", "powershell", "edit"]);
+    expect(mod.shellFallbackPrompt()).toContain("powershell");
+    expect(mod.ensureBashOnPath().source).toBe("none");
+    delete process.env.MAXMA_SHELL_FORCE;
+  });
+
+  test("force bash：工具表与提示都不动", async () => {
+    process.env.MAXMA_SHELL_FORCE = "bash";
+    process.env.MAXMA_SHELL_FORCE_PATH = "C:\\fake\\bash.exe";
+    const mod = await import(`../src/kernel/shell-availability?bash-tools=${Date.now()}`);
+    expect(mod.substituteShellTool(["read", "bash"])).toEqual(["read", "bash"]);
+    expect(mod.shellFallbackPrompt()).toBeUndefined();
+    expect(mod.ensureBashOnPath().bashPath).toBe("C:\\fake\\bash.exe");
+    delete process.env.MAXMA_SHELL_FORCE;
+    delete process.env.MAXMA_SHELL_FORCE_PATH;
+  });
+
+  test("真实探测结果在进程内缓存", async () => {
+    delete process.env.MAXMA_SHELL_FORCE;
+    const mod = await import(`../src/kernel/shell-availability?cache=${Date.now()}`);
+    expect(mod.bashProbe()).toBe(mod.bashProbe());
+  });
+});

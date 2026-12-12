@@ -79,7 +79,9 @@ settings-permission context-export"
 # 真正未覆盖的是 `PI_PROVIDER_API_RENAMES` 的循环体，而那个数组当前为空，
 # 是为将来 pi 改名预留的适配层）。下限按**两个平台都过**的实测值定，
 # 仍然远高于原来的 34。
-DEBT="engine-info=77 kilo-free=98 plugin-models=98 session-catalog-rpc=98"
+# 2026-12-13 补：shell-availability 是无 bash 降级的关键模块，但现有测试主要覆盖
+# 纯函数分支；全量 suite 下实测 43.16%，先按 DEBT 记 42% 下限，补到 65% 再升 CORE。
+DEBT="engine-info=77 kilo-free=98 plugin-models=98 session-catalog-rpc=98 shell-availability=42"
 
 # 纯类型模块：没有可执行语句，bun 的覆盖率表根本不会列出它。
 # 一旦它长出了运行时代码，就说明它该升到 CORE（脚本会在不同分支上报错）。
