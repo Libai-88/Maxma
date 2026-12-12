@@ -1,0 +1,7 @@
+[desktop-render] 启动 D:\Maxma\MaxmaHere\dist\electron-portable\win-unpacked\MaxmaHere.exe
+[desktop-render] 后端已监听 :52050（由 Electron 壳拉起）
+[desktop-render] 后端被拉起 : True
+[desktop-render] 渲染层已连接 WS : True
+[desktop-render] 主进程存活 : True
+DESKTOP-RENDER-VERIFY: PASS
+[desktop-render] 已关闭（残留进程: 0）

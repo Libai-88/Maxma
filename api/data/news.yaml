@@ -1,4 +1,12 @@
 news:
+  - id: "ci-green-p8-release"
+    title: "CI 全绿与真实用户路径回归"
+    description: "修通持续集成：同步前端 lockfile、修正 Windows 路径在 Linux CI 的探测、隔离后端测试的网络与临时数据目录、补齐便携包 xz 解压依赖的 liblzma DLL。按 8 条真实用户路径回归：首启、无 bash 降级、断线恢复、35 秒长任务、600 文件大目录与 2.5 MiB 大文件、设置防抖与十套主题、四档权限；未发现阻断发布的缺陷。"
+    type: "fix"
+    date: "2026-12-13"
+    tags: ["CI", "稳定性", "发布"]
+    version: "v2.8.11"
+    pr_number: null
   - id: "p7-bugfixes-hardening"
     title: "七项缺陷修复与渲染提速"
     description: "修复扩展对话框超时不生效、断线后会话复活可能双开、收藏文件损坏被清空、事件异常静默丢帧、长任务被 30 秒超时误杀等问题；工作区路径消除符号链接 TOCTOU。同时收敛流式渲染、抽屉与媒体预览按需加载、大文件按需渲染，并补上 Web 便携包的 CI 验证、sha256 校验与旧产物清理。"

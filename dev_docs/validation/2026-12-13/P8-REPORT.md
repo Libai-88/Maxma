@@ -14,7 +14,7 @@ Electron 驱动使用 `desktop/node_modules/electron`。所有日志在本目录
 | 5 | 大文件 / 大目录 | PASS | `ui-workbench-large-dir.log` |
 | 6 | 设置 / 主题 | PASS | `ui-settings.log`、`web-theme.test.log`、`web-themeBoot.test.log` |
 | 7 | 四档权限 | PASS | `bun-permission-mode-contract.test.log` |
-| 8 | 双包冒烟 | Web PASS；Electron 待 W4 | `portable-user-path.log`，Electron 包在发布步骤补 |
+| 8 | 双包冒烟 | PASS | `portable-smoke-v2.8.11.log`、`electron-smoke-v2.8.11.log`、`electron-render-v2.8.11.log`、`release-zip-smoke-v2.8.11.log` |
 
 **未发现产品 BLOCKER。** 本轮修的是验证工具与 Windows 测试隔离；P8 过程中出现的两次“红”
 都定位为测试装置自身的假设过期，不是产品回归。
@@ -67,8 +67,13 @@ Electron 驱动使用 `desktop/node_modules/electron`。所有日志在本目录
   审批门分支覆盖、PUT 改运行中会话的审批行为、非法档位 422、广播事件三侧字段一致、反副本。
 
 ### 8. 双包冒烟
-- Web 便携包：见第 1 项。
-- Electron 包：W4 构建后跑 `desktop` 冒烟，并核对安装包/便携包 sha256；本轮尚未执行。
+- Web 便携包：见第 1 项；v2.8.11 构建后 `portable-smoke-v2.8.11.log` PASS
+  （health v2.8.11、news 56、plugins 1、externals 139/0 missing、stickers 328）。
+- 发布 zip 解压后 `release-zip-smoke-v2.8.11.log` PASS，版本 v2.8.11，确认包内文件完整。
+- Electron 包：`electron-smoke-v2.8.11.log` 后端 PASS；`electron-render-v2.8.11.log`
+  验证 Electron 壳拉起后端、渲染层建立 WS、主进程存活，`DESKTOP-RENDER-VERIFY: PASS`。
+- sha256：Web `1dd43581e48d2f9db72bc8858612028cee7fd1c9a6d5a24ec365313cf1e725c5`；
+  Electron `e01e88481b06afd6fbdded03eb412973de10c7d04397a50484445f0a588abe6c`。
 
 ## 本轮修掉的验证工具问题
 
