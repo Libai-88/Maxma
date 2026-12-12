@@ -135,6 +135,13 @@ describe("市场开启但索引不可用时诚实降级", () => {
 
 describe("卸载只允许市场清单内的扩展", () => {
   test("不在清单里的 id 一律 403（用户手放的扩展不能被远程删）", async () => {
+    // 路由在拒绝之前会拉一次市场索引；这里必须打桩，否则单测会真出网，
+    // 5s 默认超时下在 CI 上必挂（拉 GitHub 的超时是 15s）。
+    globalThis.fetch = (() => {
+      throw new Error("offline");
+    }) as unknown as typeof fetch;
+    clearMarketCache();
+
     // 先造一个用户手放的扩展目录
     const extRoot = path.join(root, "pi", "extensions");
     fs.mkdirSync(path.join(extRoot, "my-handmade"), { recursive: true });

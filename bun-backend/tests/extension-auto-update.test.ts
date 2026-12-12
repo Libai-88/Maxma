@@ -7,12 +7,30 @@
  * 更新会替换磁盘上的可执行代码，误触发的代价远高于漏更新。
  */
 
-import { describe, expect, test, jest } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test, jest } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
 import { isWithinScope, runAutoUpdate, scheduleAutoUpdate, type AutoUpdateCandidate } from "../src/services/extension-auto-update";
+
+// 这一组用例里有多个走「真更新」分支，runAutoUpdate 会把结果写进
+// <data>/api/data/extension-auto-update-last.json。不隔离的话会写进仓库的
+// api/data（全量测试后 git status 多一个改动文件）。
+let testDataDir = "";
+let prevDataDir: string | undefined;
+
+beforeEach(() => {
+  testDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "maxma-au-test-"));
+  prevDataDir = process.env.MAXMA_DATA_DIR;
+  process.env.MAXMA_DATA_DIR = testDataDir;
+});
+
+afterEach(() => {
+  if (prevDataDir === undefined) delete process.env.MAXMA_DATA_DIR;
+  else process.env.MAXMA_DATA_DIR = prevDataDir;
+  fs.rmSync(testDataDir, { recursive: true, force: true });
+});
 
 const OFF = {
   check_on_startup: false,

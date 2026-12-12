@@ -39,6 +39,21 @@ describe("resolveBash", () => {
     expect(probe.bashPath).toBe("C:\\Users\\u\\AppData\\Local\\Programs\\Git\\bin\\bash.exe");
   });
 
+  test("Windows 候选路径始终用反斜杠（不受宿主平台影响）", () => {
+    // 宿主可能是 Linux/macOS；候选路径仍是 Windows 路径，不能混进 `/`。
+    const probe = resolveBash({
+      platform: "win32",
+      env: { LOCALAPPDATA: "C:/Users/u/AppData/Local" },
+      which: () => null,
+      exists: () => false,
+    });
+    expect(probe.probed.length).toBeGreaterThan(0);
+    for (const candidate of probe.probed) {
+      expect(candidate.startsWith("C:\\")).toBe(true);
+      expect(candidate.includes("/")).toBe(false);
+    }
+  });
+
   test("三种都没有：明确返回 none，并带回探测过的候选路径", () => {
     const probe = resolveBash({ platform: "win32", env: {}, which: () => null, exists: () => false });
     expect(probe.source).toBe("none");

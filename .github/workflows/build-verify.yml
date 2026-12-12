@@ -15,10 +15,10 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
-      - name: Set up Node.js 20
+      - name: Set up Node.js 22
         uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
           cache: "npm"
           cache-dependency-path: web/package-lock.json
 
@@ -70,10 +70,10 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
-      - name: Set up Node.js 20
+      - name: Set up Node.js 22
         uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
 
       - name: Set up Bun
         uses: oven-sh/setup-bun@v1
@@ -81,10 +81,17 @@ jobs:
       - name: Install dependencies
         shell: powershell
         run: |
+          # PowerShell 不会因为原生命令非零退出而停；不显式检查，npm ci 失败会被
+          # 下一行淹没，最后只在构建脚本里报「web/node_modules 不存在」。
+          $ErrorActionPreference = "Stop"
           npm --prefix web ci --no-audit --no-fund
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           npm --prefix desktop ci --no-audit --no-fund
-          Push-Location bun-backend; bun install --frozen-lockfile; Pop-Location
-          Push-Location bun-sidecar; bun install --frozen-lockfile; Pop-Location
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Push-Location bun-backend; bun install --frozen-lockfile; $code = $LASTEXITCODE; Pop-Location
+          if ($code -ne 0) { exit $code }
+          Push-Location bun-sidecar; bun install --frozen-lockfile; $code = $LASTEXITCODE; Pop-Location
+          if ($code -ne 0) { exit $code }
 
       - name: Provide the Bun runtime expected by the build script
         shell: powershell
@@ -128,10 +135,10 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
-      - name: Set up Node.js 20
+      - name: Set up Node.js 22
         uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
           cache: "npm"
           cache-dependency-path: web/package-lock.json
 

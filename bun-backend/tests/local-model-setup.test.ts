@@ -1,10 +1,14 @@
 /** tests/local-model-setup.test.ts — 一键接入本机模型的写入边界。 */
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
 import { authHeaderFor } from "./_helpers/auth";
+import { resetDbInitForTest } from "../src/db/core";
+
+// 冷启动会动态 import 整个 server；CI 的 Windows runner 偶尔超过 5s，给足余量。
+setDefaultTimeout(15_000);
 
 let dataDir = "";
 let prevDataDir: string | undefined;
@@ -27,6 +31,8 @@ afterEach(() => {
   else process.env.MAXMA_DATA_DIR = prevDataDir;
   if (prevBundleDir === undefined) delete process.env.MAXMA_BUNDLE_DIR;
   else process.env.MAXMA_BUNDLE_DIR = prevBundleDir;
+  // 先关共享 SQLite 连接再删目录；否则 Windows 上 rmSync 会 EBUSY（Linux 能 unlink，CI 看不出来）。
+  resetDbInitForTest();
   fs.rmSync(dataDir, { recursive: true, force: true });
 });
 

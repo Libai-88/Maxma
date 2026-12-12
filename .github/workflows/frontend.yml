@@ -1,6 +1,9 @@
 name: Frontend
 
-on: [push, pull_request]
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
 
 jobs:
   typecheck-build-guard:
@@ -20,7 +23,8 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          # cn@0.5.2 要求 node >=22；20 只是警告，但会让安装行为与实际运行版本分叉。
+          node-version: "22"
           cache: "npm"
           cache-dependency-path: web/package-lock.json
 

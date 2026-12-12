@@ -53,12 +53,14 @@ export function resolveBash(options: {
   if (platform !== "win32") return { source: "none", probed: [] };
 
   const localAppData = env.LOCALAPPDATA ?? "";
+  // 这些是 Windows 路径，必须用 win32 语义拼接：在 Linux 上 `path.join` 会生成
+  // `C:\Users\...\Local/Programs/Git/bin/bash.exe` 这种混合分隔符，CI 上必挂。
   const candidates = [
     ...WELL_KNOWN_WINDOWS_BASH,
     ...(localAppData
       ? [
-          path.join(localAppData, "Programs", "Git", "bin", "bash.exe"),
-          path.join(localAppData, "Programs", "Git", "usr", "bin", "bash.exe"),
+          path.win32.join(localAppData, "Programs", "Git", "bin", "bash.exe"),
+          path.win32.join(localAppData, "Programs", "Git", "usr", "bin", "bash.exe"),
         ]
       : []),
   ];
