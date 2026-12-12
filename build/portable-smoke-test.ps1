@@ -45,6 +45,10 @@ if (-not (Test-Path $bunExe)) {
     } elseif (Test-Path $packed) {
         $xz = Join-Path $PortableDir "tools\xz.exe"
         if (-not (Test-Path $xz)) { throw "Portable smoke test failed: tools\xz.exe missing, cannot expand bun.exe.xz" }
+        # xz.exe 是动态链接的；DLL 不在同目录时，本机有 MSYS2 也能跑，干净机器上会
+        # 0xC0000139。必须把「同目录」当成产物的一部分来验，而不是相信开发机 PATH。
+        $xzDll = Join-Path $PortableDir "tools\liblzma-5.dll"
+        if (-not (Test-Path $xzDll)) { throw "Portable smoke test failed: tools\liblzma-5.dll missing, xz.exe cannot run on a clean Windows" }
         New-Item -ItemType Directory -Force -Path (Split-Path $cached) | Out-Null
         # 必须用 -RedirectStandardOutput（直接写文件句柄）：PowerShell 管线和
         # Set-Content 都会按字符串处理，二进制会被写坏；-Encoding Byte 在 PS7 也不存在。

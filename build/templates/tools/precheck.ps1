@@ -54,7 +54,7 @@ if (Test-Path $listFile) {
 if ($required.Count -eq 0) {
     $required = @(
         'server.js', 'externals.json', 'version.py', 'portable.flag',
-        'MaxmaHere.exe', 'MaxmaHere.bat', 'tools\xz.exe', 'tools\precheck.ps1', 'bun.exe.xz',
+        'MaxmaHere.exe', 'MaxmaHere.bat', 'tools\xz.exe', 'tools\liblzma-5.dll', 'tools\precheck.ps1', 'bun.exe.xz',
         'tools\runtime-manifest.txt', 'README.txt', 'web\dist\index.html',
         'node_modules\sharp\package.json',
         'node_modules\dsh-codearts-auth\package.json',

@@ -170,6 +170,8 @@ web/src/NUL
 # Misc local artifacts
 botpy.log
 *.dll
+# xz.exe 的动态依赖，必须随包分发；只放行这一枚。
+!resources/xz/liblzma-5.dll
 extracted/
 cov_*.txt
 providers_test.log

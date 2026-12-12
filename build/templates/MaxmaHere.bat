@@ -46,6 +46,12 @@ if not exist "%SCRIPT_DIR%tools\xz.exe" (
     pause
     exit /b 1
 )
+if not exist "%SCRIPT_DIR%tools\liblzma-5.dll" (
+    echo [ERROR] tools\liblzma-5.dll is missing ^(xz.exe runtime dependency^)
+    echo         Re-extract the whole package, see README.txt
+    pause
+    exit /b 1
+)
 "%SCRIPT_DIR%tools\xz.exe" -d -c "%BUN_XZ%" > "%BUN_CACHE%"
 if errorlevel 1 (
     echo [ERROR] Failed to decompress bun.exe.xz

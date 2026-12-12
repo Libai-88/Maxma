@@ -306,12 +306,20 @@ if not exist "%PORTABLE_DIR%\tools\runtime-manifest.txt" (
 
 REM Compress bun.exe with xz: 94MB -> ~25MB, expanded on first launch.
 REM UPX is not an option (JSC has self-modifying code; packed binary segfaults).
-REM tools\xz.exe (124KB) ships alongside so no external dependency is needed.
+REM tools\xz.exe + tools\liblzma-5.dll ship alongside so no external dependency is
+REM needed. xz.exe is dynamically linked to liblzma-5.dll; shipping only the exe
+REM passes on this dev box (MSYS2 DLL is on PATH) but fails on a clean Windows
+REM machine with 0xC0000139. They must stay in the same directory.
 echo [3/3] Compressing runtime (bun.exe -^> bun.exe.xz)...
 if not exist "%PORTABLE_DIR%\tools" mkdir "%PORTABLE_DIR%\tools"
 copy /y "%PROJECT_ROOT%resources\xz\xz.exe" "%PORTABLE_DIR%\tools\xz.exe" >nul
 if errorlevel 1 (
     echo [ERROR] Failed to stage tools\xz.exe.
+    exit /b 1
+)
+copy /y "%PROJECT_ROOT%resources\xz\liblzma-5.dll" "%PORTABLE_DIR%\tools\liblzma-5.dll" >nul
+if errorlevel 1 (
+    echo [ERROR] Failed to stage tools\liblzma-5.dll (xz.exe runtime dependency).
     exit /b 1
 )
 copy /y "%PROJECT_ROOT%resources\xz\SOURCE.json" "%PORTABLE_DIR%\tools\SOURCE.json" >nul
@@ -351,7 +359,7 @@ echo ========================================
 
 REM Post-build verification
 set "VERIFY_OK=1"
-for %%F in (server.js bun.exe.xz portable.flag MaxmaHere.exe MaxmaHere.png MaxmaHere.bat tools\xz.exe tools\precheck.ps1 tools\required-files.txt tools\runtime-manifest.txt README.txt) do (
+for %%F in (server.js bun.exe.xz portable.flag MaxmaHere.exe MaxmaHere.png MaxmaHere.bat tools\xz.exe tools\liblzma-5.dll tools\precheck.ps1 tools\required-files.txt tools\runtime-manifest.txt README.txt) do (
     if not exist "%PORTABLE_DIR%\%%F" (
         echo [VERIFY FAIL] %%F is missing
         set "VERIFY_OK=0"
@@ -389,6 +397,10 @@ if exist "%PORTABLE_DIR%\magpie\magpie-windows-amd64.exe.xz" (
     )
     if not exist "%PORTABLE_DIR%\tools\xz.exe" (
         echo [VERIFY FAIL] tools\xz.exe is missing ^(Install-Magpie.bat needs it^)
+        set "VERIFY_OK=0"
+    )
+    if not exist "%PORTABLE_DIR%\tools\liblzma-5.dll" (
+        echo [VERIFY FAIL] tools\liblzma-5.dll is missing ^(xz.exe dependency^)
         set "VERIFY_OK=0"
     )
 )

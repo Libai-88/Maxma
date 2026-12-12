@@ -4,8 +4,11 @@
   "asset": "xz.exe",
   "sha256": "c3d660fb270ebbcb9d1e2b0658453384793a7e48cbebd4bad0d8a37ecf6526cd",
   "bytes": 127124,
+  "companion_asset": "liblzma-5.dll",
+  "companion_sha256": "dc9edb9bd83b0371fe68d96cb3e70cd17b7a5aba958326a18f8210cb812432e9",
+  "companion_bytes": 191836,
   "license": "0BSD / LGPL-2.1+ (XZ Utils)",
   "homepage": "https://tukaani.org/xz/",
   "source": "https://tukaani.org/xz/",
-  "note": "用于把 bun.exe 压成 bun.exe.xz，首次启动时解压。原样分发，未作修改。仅用到解压功能（xz -d）。"
+  "note": "用于把 bun.exe 压成 bun.exe.xz，首次启动时解压。原样分发，未作修改。仅用到解压功能（xz -d）。xz.exe 动态链接 liblzma-5.dll，两者必须同目录分发；只带 exe 在干净 Windows 上会 0xC0000139。"
 }

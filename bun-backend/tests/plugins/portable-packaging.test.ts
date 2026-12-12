@@ -271,9 +271,12 @@ describe("后端打包契约", () => {
     // 强杀控制台后的兜底出口。Stop 脚本是独立文件，由构建脚本生成，
     // 不在启动器模板里——所以这条查构建脚本。
     expect(buildBat).toContain("Stop MaxmaHere.bat");
-    // 运行时解压：bun 以 .xz 分发，首启解出来再跑。
+    // 运行时解压：bun 以 .xz 分发，首启解出来再跑。xz.exe 动态链接
+    // liblzma-5.dll，两者必须同目录；只验 exe 会在干净 Windows 上漏掉 0xC0000139。
     expect(launcher).toContain("bun.exe.xz");
     expect(launcher).toContain("tools\\xz.exe");
+    expect(launcher).toContain("tools\\liblzma-5.dll");
+    expect(buildBat).toContain("tools\\liblzma-5.dll");
   });
 
   test("Stop 脚本在端口空闲时必须明确报告，而不是抛参数绑定错误", () => {
