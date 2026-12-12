@@ -717,3 +717,12 @@ git -c core.sshCommand="ssh -i <key> -o IdentitiesOnly=yes -o StrictHostKeyCheck
 - 回归：web 306 pass、三端 tsc 干净。真机最终便携包（launcher 环境变量）：流式 1–20 完整输出 4.0s；会话抽屉打开并显示会话条目；工具调用后 `data/api/data/agent_audit.jsonl` 异步落盘（read / ls 记录）。
 - 踩坑：手动 `bun run server.js` 时 `MAXMA_DATA_DIR` 必须传 Windows 路径（`D:\...`），MSYS 的 `/d/...` 会被 Bun 解析成 `D:\d\...`，审计写到错误目录。launcher `MaxmaHere.bat` 传的是正确格式。
 
+### v2.8.9 发布与全新环境仿真（2026-12-12）
+
+- 版本：`version.py` / `web/package.json` / `desktop/package.json` = v2.8.9；tag `v2.8.9` 指向 `70facd8e`。
+- 产物：`MaxmaHere-v2.8.9-Portable.zip`（114 MB，Web）+ `MaxmaHere-2.8.9-portable-x64.zip`（276 MB，Electron）+ `.sha256`。本地哈希与 GitHub 资产 digest 逐字节一致。
+- 发布：[v2.8.9](https://github.com/Libai-88/Maxma/releases/tag/v2.8.9)，正式发布（非 Draft / 非预发布）。
+- 全新环境仿真：zip 解压到独立目录（181 MB）→ 启动器自检 → `/api/health` 200 + v2.8.9；`MAXMA_SHELL_FORCE=none` 验无 bash 降级（shell.forced=none、bash.ok=false）；人格列表、19 个随包技能、magpie/opencode/kilo 渠道、审计异步落盘均正常；浏览器真机聊天流式完整、工具调用 5 步、审计有记录；设 `workspace.root` 后新建会话，工具 target 指向用户目录（`D:\Temp\maxma-fresh-workspace`），工作区读写注入生效。
+- 仿真清理：解压副本 280 MB + 用户工作区 + 误写 `/d/d` 目录 + 启动日志全部删除，端口 8161 释放。
+- 工作区指针：主仓 master 更新到 `70facd8e`；HTTPS 推送被重置时改走 GitHub API 建 tree+commit 更新 ref（只改 gitlink，不上传文件 blob，避开密钥替换污染）。
+
