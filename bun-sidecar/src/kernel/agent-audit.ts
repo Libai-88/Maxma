@@ -14,6 +14,8 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import * as crypto from "node:crypto";
 
+import { enqueueLogLine, setLogRotationLimit } from "../../../bun-shared/log-sink";
+
 const MAX_SNAPSHOT_BYTES = 8 * 1024 * 1024;
 const MAX_AUDIT_BYTES = 16 * 1024 * 1024;
 
@@ -107,27 +109,17 @@ function ensureDir(dir: string): void {
   fs.mkdirSync(dir, { recursive: true });
 }
 
-function rotateIfNeeded(file: string, maxBytes: number): void {
-  try {
-    if (fs.statSync(file).size <= maxBytes) return;
-    const rotated = `${file}.1`;
-    try { fs.rmSync(rotated, { force: true }); } catch { /* best effort */ }
-    fs.renameSync(file, rotated);
-  } catch {
-    // 文件不存在或不可读都无需处理。
-  }
-}
-
 /** 追加一条审计；永不抛出（调用方是工具执行路径）。 */
 export function appendAgentAudit(record: Omit<AgentAuditRecord, "timestamp" | "epoch" | "type">): AgentAuditRecord {
   const time = isoNow();
   const full: AgentAuditRecord = { ...record, ...time, type: "agent_tool" };
   try {
-    ensureDir(agentAuditDir());
-    rotateIfNeeded(agentAuditPath(), MAX_AUDIT_BYTES);
-    fs.appendFileSync(agentAuditPath(), `${JSON.stringify(full)}\n`, "utf8");
+    const file = agentAuditPath();
+    // 轮转阈值在 sink 的 flush 里检查，热路径只剩入队一次内存写。
+    setLogRotationLimit(file, MAX_AUDIT_BYTES);
+    enqueueLogLine(file, JSON.stringify(full));
   } catch (error) {
-    console.warn(`[agent-audit] write failed: ${String(error)}`);
+    console.warn(`[agent-audit] enqueue failed: ${String(error)}`);
   }
   return full;
 }

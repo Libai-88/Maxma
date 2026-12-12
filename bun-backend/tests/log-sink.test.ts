@@ -6,7 +6,7 @@ import * as os from 'node:os'
 import * as path from 'node:path'
 import { afterEach, describe, expect, test } from 'bun:test'
 
-import { enqueueLogLine, flushLogSink, flushLogSinkSync } from '../src/log-sink'
+import { enqueueLogLine, flushLogSink, flushLogSinkSync } from '../../bun-shared/log-sink'
 
 const dirs: string[] = []
 

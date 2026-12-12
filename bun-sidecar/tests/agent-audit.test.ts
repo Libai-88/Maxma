@@ -19,6 +19,7 @@ import {
   recordToolStart,
   snapshotBeforeWrite,
 } from "../src/kernel/agent-audit";
+import { flushLogSink } from "../../bun-shared/log-sink";
 import { PathPolicy } from "../src/kernel/path-policy";
 import { createMaxmaPathPolicyExtension } from "../src/kernel/extensions/maxma-path-policy";
 import { createMaxmaAuditExtension } from "../src/kernel/extensions/maxma-audit";
@@ -42,7 +43,8 @@ afterEach(() => {
   fs.rmSync(root, { recursive: true, force: true });
 });
 
-function readLines(): Array<Record<string, unknown>> {
+async function readLines(): Promise<Array<Record<string, unknown>>> {
+  await flushLogSink();
   try {
     return fs.readFileSync(agentAuditPath(), "utf8")
       .split(/\r?\n/)
@@ -92,7 +94,7 @@ describe("agent-audit", () => {
     expect(freshMeta.existed).toBe(false);
   });
 
-  test("审计记录写入 JSONL；输入中的密钥被打码", () => {
+  test("审计记录写入 JSONL；输入中的密钥被打码", async () => {
     recordToolDenied({
       sessionId: "s1",
       toolName: "bash",
@@ -100,24 +102,24 @@ describe("agent-audit", () => {
       args: { command: "curl --token super-secret https://x" },
       reason: "网络命令默认拒绝",
     });
-    const lines = readLines();
+    const lines = await readLines();
     expect(lines).toHaveLength(1);
     expect(lines[0]?.decision).toBe("denied");
     expect(String(lines[0]?.input_summary)).not.toContain("super-secret");
     expect(String(lines[0]?.input_summary)).toContain("[REDACTED]");
   });
 
-  test("tool start 写快照 id，end 写 end/error，不把成功记成 denied", () => {
+  test("tool start 写快照 id，end 写 end/error，不把成功记成 denied", async () => {
     const file = path.join(root, "b.txt");
     fs.writeFileSync(file, "b", "utf8");
     recordToolStart({ sessionId: "s1", cwd: root, toolName: "edit", toolCallId: "t4", args: { file_path: "b.txt" } });
     recordToolEnd({ sessionId: "s1", toolName: "edit", toolCallId: "t4", isError: false });
-    const lines = readLines();
+    const lines = await readLines();
     expect(lines.map((line) => line.decision)).toEqual(["start", "end"]);
     expect(lines[0]?.snapshot_id).toBeTruthy();
   });
 
-  test("audit extension 实际挂到 tool_execution_start/end", () => {
+  test("audit extension 实际挂到 tool_execution_start/end", async () => {
     const ext = createMaxmaAuditExtension({ sessionId: "s1", cwd: root }) as { factory: (pi: unknown) => void };
     const handlers = new Map<string, (event: unknown) => void>();
     ext.factory({
@@ -133,7 +135,7 @@ describe("agent-audit", () => {
       args: { file_path: "c.txt", content: "new" },
     });
     handlers.get("tool_execution_end")!({ toolName: "write", toolCallId: "t5", isError: false });
-    const lines = readLines();
+    const lines = await readLines();
     expect(lines).toHaveLength(2);
     expect(lines[0]?.decision).toBe("start");
     expect(lines[1]?.decision).toBe("end");
@@ -160,7 +162,7 @@ describe("path policy denied audit", () => {
         input: { file_path: path.join(outside, "secret.txt") },
       }) as { block?: boolean };
       expect(result.block).toBe(true);
-      const lines = readLines();
+      const lines = await readLines();
       expect(lines.at(-1)?.decision).toBe("denied");
       expect(String(lines.at(-1)?.detail)).toContain("路径");
     } finally {

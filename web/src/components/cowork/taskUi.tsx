@@ -7,16 +7,26 @@ import { StatusMark } from '@/components/ui/status-mark'
 import { coworkStatusLabel } from '@/stores/cowork'
 import type { CoworkTask } from '@/types/cowork'
 
+/** 有界缓存：同一条 step/event 的 detail_json 每次渲染都重复 parse，命中即复用。 */
+const cowokJsonCache = new Map<string, Record<string, unknown>>()
+
 export function parseCoworkJson(json: string | undefined): Record<string, unknown> {
   if (!json) return {}
+  const hit = cowokJsonCache.get(json)
+  if (hit) return hit
+  let value: Record<string, unknown> = {}
   try {
-    const value = JSON.parse(json)
-    return value && typeof value === 'object' && !Array.isArray(value)
-      ? (value as Record<string, unknown>)
-      : {}
+    const parsed = JSON.parse(json)
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) value = parsed as Record<string, unknown>
   } catch {
-    return {}
+    /* 脏数据当空对象 */
   }
+  if (cowokJsonCache.size >= 256) {
+    const oldest = cowokJsonCache.keys().next().value
+    if (oldest !== undefined) cowokJsonCache.delete(oldest)
+  }
+  cowokJsonCache.set(json, value)
+  return value
 }
 
 export function relativeTime(iso: string): string {

@@ -705,3 +705,15 @@ git -c core.sshCommand="ssh -i <key> -o IdentitiesOnly=yes -o StrictHostKeyCheck
 - 回归：web 306 pass；后端**全量 624 pass / 0 fail**；三端 tsc 干净。真机：抽屉渲染正常，/api/personas、/api/capabilities、/api/stickers/recommendations 均 200，聊天「42」完整回复。
 - 顺带修掉 P1/P3 遗留的测试环境回归：共享 DB 连接与 code/doc 索引缓存未在测试清理时关闭（Windows EBUSY），相应 afterEach 补 reset；log-sink 并发 append 丢批改每文件串行写；权限模式 PUT 未知会话先判存在性再 RPC（不再靠错误文案）；便携包契约断言跟随 precheck.ps1 的实际位置。
 
+### P6 前端渲染、异步审计与大文件（2026-12-12）
+
+- ChatView 顶层订阅收敛：version / workbench / provider 改细粒度 selector，通道状态订阅下沉到子组件；流式 token 期间整页根组件不再每帧重渲染。
+- FilePreview：>200 行启用 windowRange（20px 行高，可视区 ±24 行），搜索命中与滚动位置保留。
+- 审计异步化：agent-audit 与 hooks/audit 统一走 `bun-shared/log-sink.ts`，50ms 批量异步写 + shutdown/exit 同步兜底，同步 appendFileSync 退出热路径。
+- 工作区目录扫描：Dirent 自带类型，普通文件不再逐个 lstat，符号链接保留一次 stat。
+- diff 视图窗口化：行高实测 20.8px（不内联高度），windowRange ±24 行，万行 patch DOM < 100。
+- 启动期轮次改按需解析：TurnsCache 存原始字符串，get 时才 JSON.parse + migrateLegacyTurn；storage 事件增量更新。
+- 微优化：cowork / ProjectSettings 渲染期 JSON.parse 有界缓存；turnStore 持久化用 length×2 估算替代每次分配 Blob。
+- 回归：web 306 pass、三端 tsc 干净。真机最终便携包（launcher 环境变量）：流式 1–20 完整输出 4.0s；会话抽屉打开并显示会话条目；工具调用后 `data/api/data/agent_audit.jsonl` 异步落盘（read / ls 记录）。
+- 踩坑：手动 `bun run server.js` 时 `MAXMA_DATA_DIR` 必须传 Windows 路径（`D:\...`），MSYS 的 `/d/...` 会被 Bun 解析成 `D:\d\...`，审计写到错误目录。launcher `MaxmaHere.bat` 传的是正确格式。
+

@@ -47,7 +47,7 @@ import { startBackgroundSync, stopBackgroundSync } from "./services/opencode-zen
 import { startKiloBackgroundSync, stopKiloBackgroundSync } from "./services/kilo-free";
 import { registerMagpieRoutes, startMagpieBootstrap } from "./services/magpie";
 import { closeSharedConnections, initializeDatabase } from "./db/core";
-import { flushLogSink, flushLogSinkSync } from "./log-sink";
+import { flushLogSink, flushLogSinkSync } from "../../bun-shared/log-sink";
 import { getMetrics } from "./metrics";
 import { getErrorCollector } from "./error-collector";
 import { startLlmUsageRetentionTask } from "./llm-usage-ledger";

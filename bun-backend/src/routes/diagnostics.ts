@@ -16,7 +16,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { getErrorCollector } from "../error-collector";
-import { enqueueLogLine } from "../log-sink";
+import { enqueueLogLine } from "../../../bun-shared/log-sink";
 import { getLogsDir } from "../app-paths";
 
 function frontendDiagLogPath(): string {

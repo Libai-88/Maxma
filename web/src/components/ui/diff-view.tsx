@@ -1,4 +1,7 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+
 import { cn } from "@/lib/utils"
+import { windowRange } from '@/components/workbench/fileTreeModel'
 
 /** File headers and changed text can have the same prefix, even "+++ ". */
 function patchLines(patch: string): string[] {
@@ -59,15 +62,48 @@ function DiffStats({ added, removed, className }: { added: number; removed: numb
   )
 }
 
+// 实测 text-meta(13px) × leading-[1.6] = 20.8px；行高不再内联，交给 line-height。
+const DIFF_LINE_H = 20.8
+
 /** A patch as a diff: hunks with added and removed lines coloured, headers dropped. */
 function DiffView({ patch, className }: { patch: string; className?: string }) {
-  const lines = patchLines(patch)
+  const lines = useMemo(() => patchLines(patch), [patch])
+  const [scrollTop, setScrollTop] = useState(0)
+  const [viewportHeight, setViewportHeight] = useState(320)
+  const scrollerRef = useRef<HTMLDivElement>(null)
+  const rafRef = useRef(0)
+  const windowed = useMemo(
+    () => windowRange(lines.length, scrollTop, viewportHeight, DIFF_LINE_H, 24, 200),
+    [lines.length, scrollTop, viewportHeight],
+  )
+  const shown = windowed ? lines.slice(windowed.start, windowed.end) : lines
+
+  useEffect(() => {
+    const el = scrollerRef.current
+    if (!el) return
+    const measure = () => setViewportHeight(el.clientHeight || 320)
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
+
   return (
     <div
+      ref={scrollerRef}
       data-slot="diff-view"
       className={cn("scrollbar-thin max-h-80 overflow-auto border-y border-[var(--nd-rule)] bg-[var(--nd-paper-sunken)] py-1 font-mono text-meta leading-[1.6]", className)}
+      onScroll={(e) => {
+        if (!windowed) return
+        const top = e.currentTarget.scrollTop
+        if (rafRef.current) cancelAnimationFrame(rafRef.current)
+        rafRef.current = requestAnimationFrame(() => setScrollTop(top))
+      }}
     >
-      {lines.map((line, index) => (
+      {windowed && windowed.start > 0 && <div aria-hidden style={{ height: windowed.start * DIFF_LINE_H, flexShrink: 0 }} />}
+      {shown.map((line, rowIndex) => {
+        const index = windowed ? windowed.start + rowIndex : rowIndex
+        return (
         <div
           key={index}
           className={cn(
@@ -80,7 +116,9 @@ function DiffView({ patch, className }: { patch: string; className?: string }) {
         >
           {line || " "}
         </div>
-      ))}
+        )
+      })}
+      {windowed && windowed.end < lines.length && <div aria-hidden style={{ height: (lines.length - windowed.end) * DIFF_LINE_H, flexShrink: 0 }} />}
     </div>
   )
 }

@@ -226,12 +226,6 @@ export function listTree(root: WorkspaceRoot, relative: string, showIgnored: boo
       break;
     }
     const child = path.join(fullPath, item.name);
-    let childStat: fs.Stats;
-    try {
-      childStat = fs.lstatSync(child);
-    } catch {
-      continue;
-    }
     const type: TreeEntryType = item.isDirectory()
       ? "dir"
       : item.isFile()
@@ -239,6 +233,18 @@ export function listTree(root: WorkspaceRoot, relative: string, showIgnored: boo
         : item.isSymbolicLink()
           ? "symlink"
           : "other";
+    // Dirent 已给出类型；目录不展示 size/mtime，跳过 lstat 省一次系统调用。
+    // 文件与符号链接仍需 size/mtime（预览/排序），保留一次 lstat。
+    if (type === "dir") {
+      entries.push({ name: item.name, path: relativeDisplay(root, child), type, size: 0, mtime: 0 });
+      continue;
+    }
+    let childStat: fs.Stats;
+    try {
+      childStat = fs.lstatSync(child);
+    } catch {
+      continue;
+    }
     entries.push({
       name: item.name,
       path: relativeDisplay(root, child),

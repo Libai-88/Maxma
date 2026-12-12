@@ -14,13 +14,24 @@ import type {
   CoworkProject,
 } from '@/types/cowork'
 
+const rootsCache = new Map<string, string[]>()
+
 function parseList(json: string): string[] {
+  const hit = rootsCache.get(json)
+  if (hit) return hit
+  let parsed: string[] = []
   try {
-    const parsed = JSON.parse(json)
-    return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === 'string') : []
+    const value = JSON.parse(json)
+    if (Array.isArray(value)) parsed = value.filter((item): item is string => typeof item === 'string')
   } catch {
-    return []
+    /* 脏数据当空数组 */
   }
+  if (rootsCache.size >= 128) {
+    const oldest = rootsCache.keys().next().value
+    if (oldest !== undefined) rootsCache.delete(oldest)
+  }
+  rootsCache.set(json, parsed)
+  return parsed
 }
 
 function ConnectorsList({ list }: { list: CoworkConnectorList | null }) {

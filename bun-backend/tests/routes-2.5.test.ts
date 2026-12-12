@@ -12,7 +12,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { authHeaderFor } from "./_helpers/auth";
 import { appVersion } from "../src/app-version";
-import { flushLogSink } from "../src/log-sink";
+import { flushLogSink } from "../../bun-shared/log-sink";
 import { resetDbInitForTest } from "../src/db/core";
 
 // 版本断言一律与单一数据源比对，不写死字面量：写死会让每次升版本都红一次，

@@ -15,7 +15,7 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { enqueueLogLine } from "./log-sink";
+import { enqueueLogLine } from "../../bun-shared/log-sink";
 
 import { getLogsDir, dataDir, isPortable } from "./app-paths";
 import { localTimestamp } from "./services/memory-store";

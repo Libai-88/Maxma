@@ -6,7 +6,7 @@
  * 不引入完整 highlight.js，避免为右侧预览增加启动成本。
  */
 
-import { lazy, Suspense, useMemo } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { Copy, ExternalLink, FileWarning, FolderOpen, Pencil, Plus, Save, X } from 'lucide-react'
 
 import { LoadingState } from '@/components/ui/surface'
@@ -15,7 +15,7 @@ import { Markdown } from '@/components/common/Markdown'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import type { WorkspaceTreeEntry } from '@/types/workspace'
-import { breadcrumbSegments } from './fileTreeModel'
+import { breadcrumbSegments, windowRange } from './fileTreeModel'
 import { OfficePreview, type OfficeFormat } from './OfficePreview'
 
 // CodeMirror 只在进入编辑态才加载，避免拖慢聊天主包。
@@ -113,14 +113,47 @@ function tokenizeLine(line: string, ext: string) {
   return parts
 }
 
+const CODE_LINE_H = 20
+
 function CodeView({ content, name }: { content: string; name: string }) {
   const ext = extOf(name)
   const lines = useMemo(() => content.split('\n'), [content])
-  const shown = lines.slice(0, 5000)
+  const [scrollTop, setScrollTop] = useState(0)
+  const [viewportHeight, setViewportHeight] = useState(480)
+  const scrollerRef = useRef<HTMLDivElement>(null)
+  const rafRef = useRef(0)
+  const windowed = useMemo(
+    () => windowRange(lines.length, scrollTop, viewportHeight, CODE_LINE_H, 24, 200),
+    [lines.length, scrollTop, viewportHeight],
+  )
+  const shown = windowed ? lines.slice(windowed.start, windowed.end) : lines.slice(0, 5000)
+
+  useEffect(() => {
+    const el = scrollerRef.current
+    if (!el) return
+    const measure = () => setViewportHeight(el.clientHeight || 480)
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
+
   return (
-    <div className="min-h-0 flex-1 overflow-auto scrollbar-thin border-y border-[var(--nd-rule)] bg-[var(--nd-paper)]">
+    <div
+      ref={scrollerRef}
+      className="min-h-0 flex-1 overflow-auto scrollbar-thin border-y border-[var(--nd-rule)] bg-[var(--nd-paper)]"
+      onScroll={(e) => {
+        if (!windowed) return
+        const top = e.currentTarget.scrollTop
+        if (rafRef.current) cancelAnimationFrame(rafRef.current)
+        rafRef.current = requestAnimationFrame(() => setScrollTop(top))
+      }}
+    >
       <div className="min-w-max py-2 font-mono text-caption leading-5">
-        {shown.map((line, index) => (
+        {windowed && windowed.start > 0 && <div aria-hidden style={{ height: windowed.start * CODE_LINE_H, flexShrink: 0 }} />}
+        {shown.map((line, rowIndex) => {
+          const index = windowed ? windowed.start + rowIndex : rowIndex
+          return (
           <div key={index} className="flex">
             <span className="w-10 shrink-0 select-none border-r border-border/60 pr-2 text-right tabular-nums text-muted-foreground/60">{index + 1}</span>
             <code className="md-code block whitespace-pre pl-3 pr-3 text-foreground">
@@ -129,9 +162,11 @@ function CodeView({ content, name }: { content: string; name: string }) {
               )) : line}
             </code>
           </div>
-        ))}
+          )
+        })}
+        {windowed && windowed.end < lines.length && <div aria-hidden style={{ height: (lines.length - windowed.end) * CODE_LINE_H, flexShrink: 0 }} />}
       </div>
-      {lines.length > shown.length && <p className="border-t border-border px-3 py-2 text-caption text-muted-foreground">仅显示前 5000 行，共 {lines.length} 行。</p>}
+      {!windowed && lines.length > shown.length && <p className="border-t border-border px-3 py-2 text-caption text-muted-foreground">仅显示前 5000 行，共 {lines.length} 行。</p>}
     </div>
   )
 }

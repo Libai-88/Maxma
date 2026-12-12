@@ -9,6 +9,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { agentAuditDir } from "../agent-audit";
+import { enqueueLogLine, setLogRotationLimit } from "../../../../bun-shared/log-sink";
 import type { HookRunRecord } from "./hook-types";
 
 const MAX_AUDIT_BYTES = 8 * 1024 * 1024;
@@ -32,16 +33,9 @@ export function recordHookRun(input: {
 }): void {
   if (input.records.length === 0) return;
   try {
-    fs.mkdirSync(agentAuditDir(), { recursive: true });
     const file = hooksAuditPath();
-    try {
-      if (fs.statSync(file).size > MAX_AUDIT_BYTES) {
-        fs.rmSync(`${file}.1`, { force: true });
-        fs.renameSync(file, `${file}.1`);
-      }
-    } catch {
-      /* 文件不存在 */
-    }
+    // 轮转检查下沉到 log-sink 的 flush，不再每条钩子都 stat/rename。
+    setLogRotationLimit(file, MAX_AUDIT_BYTES);
     const timestamp = new Date().toISOString();
     const lines = input.records.map((record) => JSON.stringify({
       ...record,
@@ -50,7 +44,7 @@ export function recordHookRun(input: {
       ...(input.toolName ? { tool_name: input.toolName } : {}),
       ...(input.summary ? { summary: input.summary } : {}),
     } satisfies HooksAuditEntry));
-    fs.appendFileSync(file, `${lines.join("\n")}\n`, "utf8");
+    for (const line of lines) enqueueLogLine(file, line);
   } catch (error) {
     console.warn("[hooks] audit write failed:", error);
   }

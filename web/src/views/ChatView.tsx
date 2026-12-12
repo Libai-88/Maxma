@@ -38,14 +38,25 @@ export default function ChatView() {
   const sessions = useSessionStore((s) => s.sessions)
   const switchSession = useSessionStore((s) => s.switchSession)
   const refreshSessions = useSessionStore((s) => s.refreshSessions)
-  const { hasProviders, loaded: providerLoaded, loadProviders } = useProviderStore()
+  const hasProviders = useProviderStore((s) => s.hasProviders)
+  const providerLoaded = useProviderStore((s) => s.loaded)
   const availableModels = useChatStore((s) => s.availableModels)
   const fetchAvailableModels = useChatStore((s) => s.fetchAvailableModels)
   const markSessionView = useChatStore((s) => s.markSessionView)
   const channels = useChatStore((s) => s.channels)
-  const chatVersion = useChatStore((s) => s.version)
-  void chatVersion
-  const workbench = useWorkbenchStore()
+  // 旧实现订阅 version 只为让 channel 上的 taskBrief/taskReview 可变对象触发重渲染。
+  // 改成派生字符串 selector：每次 bump 都重算，但值不变时 zustand 不会重渲染整页。
+  const channelUiStamp = useChatStore((s) => {
+    const ch = s.channels.get(sessionId ?? '')
+    return ch ? JSON.stringify([ch.taskBrief, ch.taskReview]) : ''
+  })
+  void channelUiStamp
+  const workbenchOpen = useWorkbenchStore((s) => s.isOpen)
+  const workbenchActions = useRef({
+    toggle: () => useWorkbenchStore.getState().toggle(),
+    addCard: (payload: Parameters<ReturnType<typeof useWorkbenchStore.getState>['addCard']>[0]) => useWorkbenchStore.getState().addCard(payload),
+    markArtifactActionSubmitted: (id: string, action: string) => useWorkbenchStore.getState().markArtifactActionSubmitted(id, action),
+  })
 
   const chat = useChat(sessionId)
   const {
@@ -100,7 +111,7 @@ export default function ChatView() {
   }, [sessionId, markSessionView])
 
   const loadProvidersWithStatus = async () => {
-    await loadProviders()
+    await useProviderStore.getState().loadProviders()
     setProviderLoadFailed(!useProviderStore.getState().loaded && useProviderStore.getState().allProviders.length === 0)
   }
 
@@ -285,13 +296,13 @@ export default function ChatView() {
     }
   }
 
-  const handlePin = (payload: { type: 'code' | 'table' | 'summary'; title: string; content: string; sourceTool?: string }) => workbench.addCard(payload)
+  const handlePin = (payload: { type: 'code' | 'table' | 'summary'; title: string; content: string; sourceTool?: string }) => workbenchActions.current.addCard(payload)
 
   // 工作台面板 memo 依赖稳定回调：ref 转发到最新的 hook 函数，语义不变。
   const artifactActionRef = useRef<(payload: { artifactId: string; actionId: string; token: string }) => void>(() => {})
   artifactActionRef.current = (payload) => {
     if (sendArtifactAction(payload.artifactId, payload.actionId, payload.token)) {
-      workbench.markArtifactActionSubmitted(payload.artifactId, payload.actionId)
+      workbenchActions.current.markArtifactActionSubmitted(payload.artifactId, payload.actionId)
     }
   }
   const handleArtifactAction = useCallback(
@@ -377,7 +388,7 @@ export default function ChatView() {
           />
         )}
         {planMode && <span className="rounded-md border border-border px-2.5 py-1.5 text-caption text-muted-foreground">计划模式</span>}
-        <Button variant="ghost" size="icon-sm" aria-label="工作台" aria-expanded={workbench.isOpen} onClick={() => workbench.toggle()}><PanelRight /></Button>
+        <Button variant="ghost" size="icon-sm" aria-label="工作台" aria-expanded={workbenchOpen} onClick={() => workbenchActions.current.toggle()}><PanelRight /></Button>
         <div className="relative">
           <Button variant="ghost" size="icon-sm" aria-label="更多会话操作" aria-expanded={moreMenuOpen} onClick={() => { setMoreMenuOpen((v) => !v); setNameDraft(currentSession?.name ?? '') }}>···</Button>
           {moreMenuOpen && (
@@ -570,7 +581,7 @@ export default function ChatView() {
             )}
         </div>
 
-        <WorkbenchHost isOpen={workbench.isOpen} onArtifactAction={handleArtifactAction} allTurns={allTurns} sessionId={sessionId} taskTrackerData={taskTrackerData} goalState={goalState} />
+        <WorkbenchHost isOpen={workbenchOpen} onArtifactAction={handleArtifactAction} allTurns={allTurns} sessionId={sessionId} taskTrackerData={taskTrackerData} goalState={goalState} />
 
         {/* 实时纠偏：悬浮小窗（只在流式进行中出现，可拖动/收起/关闭） */}
         <SteeringWindow

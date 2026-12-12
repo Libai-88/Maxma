@@ -30,34 +30,60 @@ import { createLogger } from '@/utils/logger'
 
 const log = createLogger('chat')
 
-export function loadAllTurnsFromStorage(): Map<string, ChatTurn[]> {
-  const map = new Map<string, ChatTurn[]>()
-  // COMPAT-STORAGE-001：存储不可用（隐私模式/禁用）时安全降级为空缓存——
-  // 此前直接访问 localStorage.length 在模块加载期抛 SecurityError，应用白屏
-  try {
-    const keysFound = safeKeys()
-    for (const key of keysFound) {
-      if (!key.startsWith(TURNS_KEY_PREFIX)) continue
-      const sid = key.slice(TURNS_KEY_PREFIX.length)
-      try {
-        const raw = safeGetItem(key) || '[]'
-        const data = JSON.parse(raw)
-        if (Array.isArray(data)) {
-          const migrated = data.map(migrateLegacyTurn)
-          log.debug(`从 localStorage 加载会话 ${sid}: ${data.length} 条 turn (迁移 ${migrated.length}), 序列化长度 ${raw.length}`)
-          map.set(sid, migrated)
-        } else {
-          log.warn(`键 ${key} 的数据不是数组，跳过`)
-        }
-      } catch (e) {
-        log.error(`解析 localStorage 键 ${key} 失败:`, e)
-      }
+/**
+ * 会话轮次缓存：首次 get 时才解析该会话的 localStorage 数据。
+ * 旧实现在模块加载期同步解析全部会话（20×500 轮实测约 16ms 阻塞首屏），
+ * 而首屏通常只需要当前会话；按需加载后其余会话在点击/恢复时才解析。
+ */
+class TurnsCache {
+  private parsed = new Map<string, ChatTurn[]>()
+  private missing = new Set<string>()
+
+  get(sid: string): ChatTurn[] | undefined {
+    const cached = this.parsed.get(sid)
+    if (cached) return cached
+    if (this.missing.has(sid)) return undefined
+    let raw: string | null
+    try {
+      raw = safeGetItem(TURNS_KEY_PREFIX + sid)
+    } catch {
+      // COMPAT-STORAGE-001：隐私模式/禁用存储时降级为空缓存，不白屏。
+      this.missing.add(sid)
+      return undefined
     }
-    log.debug(`localStorage 中共 ${keysFound.length} 个 ${TURNS_KEY_PREFIX}* 键, 恢复 ${map.size} 个会话的缓存`)
-  } catch (e) {
-    log.warn('读取 localStorage 失败（存储不可用？），按空缓存启动:', e)
+    if (!raw) {
+      this.missing.add(sid)
+      return undefined
+    }
+    try {
+      const data = JSON.parse(raw)
+      if (!Array.isArray(data)) {
+        this.missing.add(sid)
+        return undefined
+      }
+      const turns = data.map(migrateLegacyTurn)
+      this.parsed.set(sid, turns)
+      return turns
+    } catch (e) {
+      log.error(`解析 localStorage 会话 ${sid} 失败:`, e)
+      this.missing.add(sid)
+      return undefined
+    }
   }
-  return map
+
+  set(sid: string, turns: ChatTurn[]): void {
+    this.parsed.set(sid, turns)
+    this.missing.delete(sid)
+  }
+
+  delete(sid: string): void {
+    this.parsed.delete(sid)
+    this.missing.delete(sid)
+  }
+
+  has(sid: string): boolean {
+    return this.parsed.has(sid) || this.missing.has(sid)
+  }
 }
 
 /** PERF-PERSIST-CAP-001：localStorage 持久化轮次上限（与后端 get_messages
@@ -72,7 +98,8 @@ export function saveTurnsToStorage(sid: string, data: ChatTurn[]) {
   const toPersist = data.length > MAX_PERSISTED_TURNS ? data.slice(-MAX_PERSISTED_TURNS) : data
   const tryWrite = () => {
     const serialized = JSON.stringify(toPersist)
-    const size = new Blob([serialized]).size
+    // UTF-16 码元 ×2 近似字节：只用于日志与配额判断，省掉每次持久化分配一份 Blob。
+    const size = serialized.length * 2
     if (!safeSetItem(key, serialized)) {
       // COMPAT-STORAGE-001：存储不可用（SecurityError）与配额超限统一走
       // 下面的清理/降级路径
@@ -156,10 +183,8 @@ export function touch() {
 export function getSessionStore() { return useSessionStore.getState() }
 
 export const refreshSessions = () => getSessionStore().refreshSessions().catch(() => {/* 保留现有列表，静默失败 */})
-// 模块级缓存：首次 import 时从 localStorage 恢复所有会话的历史消息
-// （修复：此前为 new Map()，导致 loadAllTurnsFromStorage 成为死代码，
-//   页面刷新后 turnsCache 为空，旧会话点击后无历史显示）
-export const turnsCache = loadAllTurnsFromStorage()
+// 模块级缓存：首次读取某个会话时才解析它的 localStorage 数据。
+export const turnsCache = new TurnsCache()
 
 // MULTI-WINDOW-002：跨窗口 turns 缓存同步。storage 事件由"其他窗口"的
 // 持久化触发（本窗口写入不触发自身事件）——窗口 A 产生新轮次后，窗口 B

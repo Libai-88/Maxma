@@ -11,6 +11,7 @@ import * as path from "node:path";
 import { spawnSync } from "node:child_process";
 import type { Hono } from "hono";
 
+import { resetDbInitForTest } from "../src/db/core";
 import { authHeaderFor } from "./_helpers/auth";
 
 let dataDir = "";
@@ -28,6 +29,7 @@ beforeEach(() => {
 afterEach(() => {
   if (prevDataDir === undefined) delete process.env.MAXMA_DATA_DIR;
   else process.env.MAXMA_DATA_DIR = prevDataDir;
+  resetDbInitForTest();
   fs.rmSync(dataDir, { recursive: true, force: true });
   fs.rmSync(workspaceDir, { recursive: true, force: true });
 });
