@@ -319,7 +319,7 @@ if errorlevel 1 (
 )
 copy /y "%PROJECT_ROOT%resources\xz\liblzma-5.dll" "%PORTABLE_DIR%\tools\liblzma-5.dll" >nul
 if errorlevel 1 (
-    echo [ERROR] Failed to stage tools\liblzma-5.dll (xz.exe runtime dependency).
+    echo [ERROR] Failed to stage tools\liblzma-5.dll - xz.exe runtime dependency.
     exit /b 1
 )
 copy /y "%PROJECT_ROOT%resources\xz\SOURCE.json" "%PORTABLE_DIR%\tools\SOURCE.json" >nul
