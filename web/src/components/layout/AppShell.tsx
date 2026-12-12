@@ -1,15 +1,17 @@
-import { useState, useEffect } from 'react'
+import { Suspense, lazy, useState, useEffect } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { Toaster } from '@/components/ui/sonner'
 import { ErrorBoundary } from '@/components/common/ErrorBoundary'
 import { ConfirmDialog } from '@/components/common/ConfirmDialog'
-import { MediaViewer } from '@/components/common/MediaViewer'
 import { Sidebar } from '@/components/layout/Sidebar'
-import { SessionDrawer } from '@/components/layout/SessionDrawer'
-import { GlobalCommandPalette } from '@/components/layout/GlobalCommandPalette'
 import { startNewSession } from '@/lib/sessionIntent'
 import { useExtensionUpdateNotice } from '@/hooks/useExtensionUpdateNotice'
+
+// P4：这三件全局浮层连同其图标/命令表是首屏 chunk 的最大头，只在用到时再加载。
+const SessionDrawer = lazy(() => import('@/components/layout/SessionDrawer').then((module) => ({ default: module.SessionDrawer })))
+const GlobalCommandPalette = lazy(() => import('@/components/layout/GlobalCommandPalette').then((module) => ({ default: module.GlobalCommandPalette })))
+const MediaViewer = lazy(() => import('@/components/common/MediaViewer').then((module) => ({ default: module.MediaViewer })))
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const [sessionDrawerOpen, setSessionDrawerOpen] = useState(false)
@@ -57,20 +59,26 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <div className="app-shell bg-background text-foreground">
         <a href="#main-content" className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:m-2 focus:rounded-md focus:bg-popover focus:px-3 focus:py-2">跳到主要内容</a>
         <Sidebar onToggleSessions={() => setSessionDrawerOpen((v) => !v)} onOpenPalette={() => setPaletteOpen(true)} />
-        <SessionDrawer open={sessionDrawerOpen} onClose={() => setSessionDrawerOpen(false)} />
+        <Suspense fallback={null}>
+          <SessionDrawer open={sessionDrawerOpen} onClose={() => setSessionDrawerOpen(false)} />
+        </Suspense>
         <main id="main-content" className="app-main" tabIndex={-1} aria-label="对话工作区">
           <ErrorBoundary resetKey={location.pathname}>{children}</ErrorBoundary>
         </main>
       </div>
       {paletteOpen && (
-        <GlobalCommandPalette
-          onClose={() => setPaletteOpen(false)}
-          onOpenSessions={() => setSessionDrawerOpen(true)}
-        />
+        <Suspense fallback={null}>
+          <GlobalCommandPalette
+            onClose={() => setPaletteOpen(false)}
+            onOpenSessions={() => setSessionDrawerOpen(true)}
+          />
+        </Suspense>
       )}
       <Toaster position="bottom-right" />
       <ConfirmDialog />
-      <MediaViewer />
+      <Suspense fallback={null}>
+        <MediaViewer />
+      </Suspense>
     </TooltipProvider>
   )
 }

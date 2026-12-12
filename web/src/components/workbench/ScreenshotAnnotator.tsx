@@ -9,6 +9,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
 import { ArrowUpRight, Square, Text as TextIcon, Trash2, Undo2, X } from 'lucide-react'
+import { useDialogFocus } from '@/hooks/useDialogFocus'
 
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
@@ -58,6 +59,7 @@ export function ScreenshotAnnotator({
   onClose: () => void
   onSend: (dataUrl: string) => void
 }) {
+  const rootRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const imageRef = useRef<HTMLImageElement | null>(null)
   const [tool, setTool] = useState<Tool>('rect')
@@ -183,8 +185,11 @@ export function ScreenshotAnnotator({
     onSend(canvas.toDataURL('image/png'))
   }
 
+  // 全屏模态：焦点移入、Tab 循环、关闭归还。组件只在打开时挂载。
+  useDialogFocus(rootRef, true)
+
   return (
-    <div className="fixed inset-0 z-[60] flex flex-col bg-background/95 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label="截图标注" data-tool={tool} data-shape-count={shapes.length}>
+    <div ref={rootRef} className="fixed inset-0 z-[60] flex flex-col bg-background/95 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label="截图标注" data-tool={tool} data-shape-count={shapes.length}>
       <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-2">
         <div className="flex items-center gap-1">
           {[

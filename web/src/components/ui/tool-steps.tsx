@@ -128,7 +128,7 @@ function totalStats(steps: Step[]) {
  * What the agent is doing this moment belongs on the turn's status line,
  * not here.
  */
-function StepGroup({
+const StepGroup = React.memo(function StepGroup({
   steps,
   summary,
   labels,
@@ -158,6 +158,6 @@ function StepGroup({
       {open && <StepList steps={steps} labels={labels} />}
     </div>
   )
-}
+})
 
 export { StepGroup, StepList, StepRow, OutputBlock }

@@ -21,7 +21,7 @@
  * UI 骨架会先出现，数据随后填进去。闭合前如果解析失败，Renderer 只是
  * 不渲染内容，不会抛错到聊天流。
  */
-import { useMemo } from 'react'
+import { memo, useMemo } from 'react'
 
 import { Renderer } from '@openuidev/react-lang'
 
@@ -79,7 +79,7 @@ export interface ChatGenUiBlockProps {
  *
  * 没有围栏时只有一段文本，渲染结果与直接使用 `StickerRichText` 完全一致。
  */
-export function ChatGenUiBlock({ content, streaming = false, className, onSendToChat }: ChatGenUiBlockProps) {
+export const ChatGenUiBlock = memo(function ChatGenUiBlock({ content, streaming = false, className, onSendToChat }: ChatGenUiBlockProps) {
   const segments = useMemo(() => splitGenUiSegments(content), [content])
 
   // 没有任何 UI 段 → 走原路径，避免多包一层 DOM 改变排版。
@@ -135,4 +135,4 @@ export function ChatGenUiBlock({ content, streaming = false, className, onSendTo
       })}
     </div>
   )
-}
+})

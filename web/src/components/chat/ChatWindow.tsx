@@ -17,6 +17,9 @@ import { StickerRichText } from '@/components/common/StickerRichText'
 import { ChatGenUiBlock } from '@/genui/ChatGenUiBlock'
 import { Sticker } from '@/components/common/Sticker'
 
+/** StepGroup 是 memo 的：labels 必须是模块级常量，否则每次渲染都换引用、memo 全失效。 */
+const STEP_LABELS = { detail: '调用参数', output: '输出', error: '错误' }
+
 export interface ChatWindowProps {
   turns: ChatTurn[]
   currentTurn: ChatTurn | null
@@ -200,9 +203,16 @@ function TurnBlock({ turn, isLast, onAction, onCite, onPin, onSendToChat }: {
   onPin: ChatWindowProps['onPin']
   onSendToChat?: ChatWindowProps['onSendToChat']
 }) {  const speaking = useTtsRuntime((s) => s.speaking)
-  const steps = turn.events
-    .filter((e): e is ToolCall => e.kind === 'tool')
-    .map((tc, i) => toolToStep(tc, turn.id, i))
+  // 历史轮次的步骤在流式期间不变：签名不变就复用数组，StepGroup 的 memo 才真正生效。
+  const stepsKey = turn.events
+    .map((e) => (e.kind === 'tool' ? `${e.status}:${e.output?.length ?? 0}:${e.input.length}` : e.kind))
+    .join('|')
+  const steps = useMemo(
+    () => turn.events
+      .filter((e): e is ToolCall => e.kind === 'tool')
+      .map((tc, i) => toolToStep(tc, turn.id, i)),
+    [turn.id, stepsKey],
+  )
   const askBlocks = turn.events.filter((e) => e.kind === 'tool' && e.interaction) as ToolCall[]
   const systemNotes: Notice[] = turn.events
     .filter((e): e is Extract<TurnEvent, { kind: 'system' }> => e.kind === 'system')
@@ -237,7 +247,7 @@ function TurnBlock({ turn, isLast, onAction, onCite, onPin, onSendToChat }: {
 
       {steps.length > 0 && (
         <div className="max-w-full">
-          <StepGroup steps={steps} defaultOpen={steps.some((s) => s.status === 'running')} summary={steps.some((s) => s.status === 'running') ? `正在执行 ${steps.filter((s) => s.status !== 'done').length} 步` : `执行了 ${steps.length} 步`} labels={{ detail: '调用参数', output: '输出', error: '错误' }} />
+          <StepGroup steps={steps} defaultOpen={steps.some((s) => s.status === 'running')} summary={steps.some((s) => s.status === 'running') ? `正在执行 ${steps.filter((s) => s.status !== 'done').length} 步` : `执行了 ${steps.length} 步`} labels={STEP_LABELS} />
         </div>
       )}
 

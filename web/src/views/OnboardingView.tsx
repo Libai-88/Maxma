@@ -1,9 +1,10 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { MessageSquare, Wrench, Layers, Brain, UserRound, Lock, Info, type LucideIcon } from 'lucide-react'
 import { useOnboardingStore } from '@/stores/onboarding'
 import { useHealthStore } from '@/stores/health'
 import { cn } from '@/lib/utils'
+import { useDialogFocus } from '@/hooks/useDialogFocus'
 import { getThemeMode, readStoredTheme, setTheme, themeId, type ThemeId } from '@/lib/theme'
 
 const titles = ['欢迎使用', '连接模型', '设定工作区', '快速了解']
@@ -58,6 +59,9 @@ function OnboardingInner({ paused }: { paused: boolean }) {
   const [language, setLanguage] = useState<'zh-CN' | 'en'>(() => useOnboardingStore.getState().snapshot.preferences.language)
   const [workspace, setWorkspace] = useState<'personal' | 'project'>(() => useOnboardingStore.getState().snapshot.preferences.workspace)
   const [themeMode, setThemeMode] = useState<ThemeId>(readTheme)
+  const sectionRef = useRef<HTMLElement>(null)
+  // 引导页是全屏模态：焦点移入、Tab 循环、关闭归还；切到别的页隐藏时停用。
+  useDialogFocus(sectionRef, !paused)
 
   useEffect(() => {
     updatePreferences({ displayName, language, workspace })
@@ -80,6 +84,7 @@ function OnboardingInner({ paused }: { paused: boolean }) {
       role="presentation"
     >
       <section
+        ref={sectionRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="onboarding-title"

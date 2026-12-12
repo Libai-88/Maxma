@@ -640,6 +640,13 @@ bash scripts/verify-all-gates.sh             # 交付前全部闸门
 回归：三端 `tsc --noEmit` 干净；web **306 pass**、后端定向 **48 pass**、sidecar 定向 **49 pass**。
 局限：纯 Web 形态无桌面桥时文件 Pane 不挂载（`availableWorkbenchTabs` 按能力裁剪），FileTree 窗口化只做到纯函数与逻辑覆盖，未做真机 DOM 计数。
 
+### P4 首屏、渲染与扫描（同日追加）
+
+首屏：`GlobalCommandPalette` / `SessionDrawer` / `MediaViewer` 改 `React.lazy` + `Suspense`（命令面板只在 Ctrl+K 时挂载）。实测首屏 JS **205 KB → 200 KB gz**；真机 Ctrl+K 前不请求 `GlobalCommandPalette` chunk，按下后加载且面板可见。结论：首屏大头的 `theme-*.js`（540 KB raw）是 App/`@base-ui`/lucide 的共享图，拆 vendor 反而让总量升到 239–345 KB（实测），不再做体积手术。
+渲染：`ChatGenUiBlock`、`StepGroup` 加 `React.memo`；`TurnBlock` 的 `steps` 按签名 memo（token 期数组引用不变），`STEP_LABELS` 提到模块级；`onSendToChat` 用 ref + `useCallback` 稳定。聊天流历史轮次的 Markdown 解析与步骤折叠在 token 期间不再重算。
+后端：`listSnapshots` 加目录签名 + 2s TTL 缓存（`resetSnapshotCacheForTest`，`audit-snapshot-cache.test.ts` 覆盖复用/新增失效/不返回内容本体）。
+可访问性：新增 `hooks/useDialogFocus.ts`（移入、Tab 循环、关闭归还）；接入 `ScreenshotAnnotator`、`OnboardingView` 两个真模态。`SteeringWindow`/`TaskReviewWindow` 是刻意的非模态浮层（前者明确不抢焦点），`StickerPicker`/`GlobalCommandPalette` 已自带焦点逻辑，均不改。
+
 **推送通道（2026-12-12 修正）**：本机 `github.com` 443 直连被重置，`git push` 走 HTTPS 必失败。`gh api` 可用，但**不要用 API 逐文件建树推提交**——工具读取文件时会对密钥做替换，上传的 blob 内容被污染（`.github/workflows/*.yml` 里出现 `{{SECRET_...}}` 占位符，GitHub 校验工作流失败，ref 更新返回 404；且树会混入未跟踪文件）。正确做法：用仓库 deploy key 走 SSH 直推：
 
 ```bash

@@ -90,10 +90,41 @@ interface SnapshotMetadata {
   content_base64?: string;
 }
 
-function listSnapshots(): Array<Omit<SnapshotMetadata, "content_base64">> {
+/**
+ * 快照列表缓存：每次请求都递归 readdir + 解析全部 JSON 是 O(历史) 开销。
+ * 目录签名（会话目录名 + mtime）不变、且未超过 TTL 时直接复用上次结果。
+ */
+const SNAPSHOT_CACHE_TTL_MS = 2000;
+type SnapshotList = Array<Omit<SnapshotMetadata, "content_base64">>;
+const snapshotCache = new Map<string, { sig: string; at: number; items: SnapshotList }>();
+
+export function resetSnapshotCacheForTest(): void {
+  snapshotCache.clear();
+}
+
+function snapshotDirSig(dir: string): string {
+  const sessions = fs.readdirSync(dir, { withFileTypes: true }).filter((entry) => entry.isDirectory());
+  return sessions
+    .map((session) => {
+      const full = path.join(dir, session.name);
+      try {
+        return `${session.name}:${fs.statSync(full).mtimeMs}`;
+      } catch {
+        return session.name;
+      }
+    })
+    .sort()
+    .join("|");
+}
+
+export function listSnapshots(): SnapshotList {
   const dir = snapshotsDir();
   if (!fs.existsSync(dir)) return [];
-  const result: Array<Omit<SnapshotMetadata, "content_base64">> = [];
+  const sig = snapshotDirSig(dir);
+  const now = Date.now();
+  const cached = snapshotCache.get(dir);
+  if (cached && cached.sig === sig && now - cached.at < SNAPSHOT_CACHE_TTL_MS) return cached.items;
+  const result: SnapshotList = [];
   for (const session of fs.readdirSync(dir, { withFileTypes: true })) {
     if (!session.isDirectory()) continue;
     const sessionDir = path.join(dir, session.name);
@@ -109,7 +140,10 @@ function listSnapshots(): Array<Omit<SnapshotMetadata, "content_base64">> {
       }
     }
   }
-  return result.sort((a, b) => b.created_at - a.created_at).slice(0, 100);
+  result.sort((a, b) => b.created_at - a.created_at);
+  const items = result.slice(0, 100);
+  snapshotCache.set(dir, { sig, at: now, items });
+  return items;
 }
 
 function findSnapshot(id: string): SnapshotMetadata | null {
