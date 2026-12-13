@@ -14,6 +14,7 @@ import type { ChatTurn, MemoryToolEvent, ThinkingBlock, ToolCall } from '../src/
 import type { SessionChannel } from '../src/stores/chat.ts'
 import {
   backendMessagesToTurns,
+  appendShellDelta,
   findLastPureThinking,
   findLastThinking,
   findRunningMemoryTool,
@@ -345,6 +346,36 @@ describe('backendMessagesToTurns（HISTORY-REFS-001：后端历史 → 轮次）
       { role: 'ai', content: '答十' },
     ], 21)
     expect(other[0].id).not.toBe(tail[0].id)
+  })
+})
+
+describe('appendShellDelta（T1：用户 shell 实时输出）', () => {
+  function shellTurn(content: string): ChatTurn {
+    return {
+      id: 'shell-1',
+      userMessage: '! echo hi',
+      refs: [],
+      events: [{ kind: 'system', detail: 'shell_running', content, timestamp: 1 }],
+      finalAnswer: null,
+    }
+  }
+
+  test('追加到最后一个 shell_running，忽略普通系统事件和已完成 shell', () => {
+    const turns = [
+      { ...shellTurn('old'), events: [{ kind: 'system' as const, detail: 'shell', content: 'done', timestamp: 1 }] },
+      shellTurn('$ echo hi\n'),
+    ]
+    expect(appendShellDelta(turns, 'hi\n')).toBe(true)
+    expect(turns[1].events[0]).toMatchObject({ kind: 'system', detail: 'shell_running', content: '$ echo hi\nhi\n' })
+  })
+
+  test('没有占位轮次返回 false；超上限截断，避免 DOM 无限增长', () => {
+    expect(appendShellDelta([], 'x')).toBe(false)
+    const turns = [shellTurn('$ yes\n')]
+    appendShellDelta(turns, 'y'.repeat(20), 10)
+    const ev = turns[0].events[0] as { content: string }
+    expect(ev.content.length).toBe(10)
+    expect(ev.content.endsWith('y')).toBe(true)
   })
 })
 

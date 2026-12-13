@@ -102,6 +102,18 @@ export interface IrcMessageEvent {
   payload: { from: string; to: string; body: string; id: string }
 }
 
+/**
+ * 用户 shell 的实时输出块（T1）。
+ *
+ * sidecar 在命令执行期间逐块发 `bash_execution_update`，不是模型 token；
+ * 前端把它追加到 `detail: "shell_running"` 的系统事件里，命令结束再由
+ * `runShellCommand` 落成最终退出码/截断信息。
+ */
+export interface BashExecutionUpdateEvent {
+  type: 'bash_execution_update'
+  payload: { id: string; delta: string }
+}
+
 export interface AnswerEvent {
   type: 'answer'
   payload: {
@@ -569,6 +581,7 @@ export type ServerEvent =
   | NoticeEvent
   | SessionDiagnosticsEvent
   | IrcMessageEvent
+  | BashExecutionUpdateEvent
   | AnswerEvent
   | CustomMessageEvent
   | LlmUsageEvent

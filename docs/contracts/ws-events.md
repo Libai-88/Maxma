@@ -50,6 +50,7 @@
 | `context_compressing` / `context_compressed` | `{ reason, action }` / `{ summary_preview?, before_tokens?, skipped?, aborted?, will_retry?, error_message? }` |
 | `retry_start` / `retry_end` | `{ attempt, max_attempts, delay_ms, error_message }` / `{ success, attempt, final_error? }` |
 | `notice` | `{ level, message, source? }` |
+| `bash_execution_update` | `{ id, delta }` 用户 shell（`!` / `!!` / `/shell`）执行期间的逐块输出；由 kernel `session-lifecycle` 直接广播，不经过模型。命令结束的退出码/截断信息仍由 `POST /api/sessions/:id/shell` 回执提供 |
 | `plan_proposed` / `plan_completed` | `{ plan_id, steps, plan_text }` / `{ summary: { total_steps } }` |
 | `goal_updated` | `{ goal, state }` |
 | `permission_mode_updated` | `{ permission_mode }` **不由 `events.ts` 映射**，而是 `bridge-pi.ts` 的 `writePermissionMode` 直发：内核每次真正写 `record.permissionMode`（四档 `set_permission_mode`／两态 `set_auto_approve` 两条路径）都广播一次；档位取值域 = `MAXMA_PERMISSION_MODES`，被拒的写入不发。前端「自动执行」开关与权限选择器都以这条为收敛点（PERM-ANNOUNCE-001） |

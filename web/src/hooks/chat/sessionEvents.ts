@@ -39,7 +39,7 @@ import { showToast } from '@/lib/toast'
 import { createLogger } from '@/utils/logger'
 import { knownInboundEventTypes, warnUnknownInboundEvent } from './eventRegistry'
 import type { SessionChannel } from './turnStore'
-import { findRunningMemoryTool, findTurnByBackendId } from '@/hooks/chatTurns'
+import { appendShellDelta, findRunningMemoryTool, findTurnByBackendId } from '@/hooks/chatTurns'
 import {
   getChatStore,
   getSessionStore,
@@ -202,6 +202,16 @@ export function handleSessionEvent(sid: string, event: ServerEvent, ch: SessionC
         content: event.payload.content,
         timestamp: Date.now(),
       })
+    }
+    return true
+  }
+
+  // T1：用户 shell 执行期间的逐块输出。占位轮次由 runShellCommand 先 push
+  // 到 ch.turns（不是 currentTurn，因为它不经过模型），这里按 detail 找到它。
+  if (event.type === 'bash_execution_update') {
+    const delta = event.payload.delta
+    if (typeof delta === 'string' && delta && appendShellDelta(ch.turns, delta)) {
+      touch()
     }
     return true
   }

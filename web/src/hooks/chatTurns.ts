@@ -326,3 +326,26 @@ export function findRunningMemoryTool(events: MemoryToolEvent[], toolName: strin
   }
   return undefined
 }
+
+/**
+ * T1：把用户 shell 的实时输出块追加到最后一个 `shell_running` 系统事件。
+ *
+ * 返回是否找到占位轮次；找不到时调用方静默忽略（可能是另一个窗口/扩展
+ * 触发的 shell，当前页面没有它的占位）。上限只防 DOM 失控，最终结果会由
+ * `runShellCommand` 整体替换。
+ */
+export function appendShellDelta(turns: ChatTurn[], delta: string, maxChars = 200_000): boolean {
+  if (!delta) return false
+  for (let i = turns.length - 1; i >= 0; i--) {
+    const events = turns[i].events
+    for (let j = events.length - 1; j >= 0; j--) {
+      const ev = events[j]
+      if (ev.kind === 'system' && ev.detail === 'shell_running') {
+        const room = maxChars - ev.content.length
+        if (room > 0) ev.content += delta.slice(0, room)
+        return true
+      }
+    }
+  }
+  return false
+}

@@ -45,9 +45,32 @@ export async function runShellCommand(
   const cmd = command.trim()
   if (!cmd) return '用法：/shell [--no-context] <命令>（或 !命令 / !!命令）'
   if (!sessionId) return 'shell 执行失败：没有活动会话'
+  const channel = useChatStore.getState().getChannel(sessionId)
+  if (!channel) return 'shell 执行失败：会话通道未建立'
+  if (channel.isStreaming || channel.currentTurn) {
+    return '正在生成回复，等本轮结束后再执行 shell 命令'
+  }
+  // T1：先落一个“运行中”的占位轮次，再发请求。sidecar 的
+  // bash_execution_update 会按 detail=shell_running 找到它并逐块追加；
+  // 若等 HTTP 返回后再 push，长命令执行期间界面看起来像卡死。
+  const turnId = `shell-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
+  const startedAt = Date.now()
+  channel.turns.push({
+    id: turnId,
+    userMessage: `${excludeFromContext ? '!!' : '!'} ${cmd}`,
+    refs: [],
+    events: [{
+      kind: 'system',
+      detail: 'shell_running',
+      content: `$ ${cmd}\n`,
+      timestamp: startedAt,
+    }],
+    memoryEvents: [],
+    finalAnswer: null,
+  })
+  useChatStore.getState().bump()
   try {
     const result = await api.runShell(sessionId, cmd, excludeFromContext)
-    const channel = useChatStore.getState().getChannel(sessionId)
     const status: string[] = [
       `退出码：${result.exit_code ?? '—'}${result.cancelled ? '（已取消）' : ''}`,
     ]
@@ -57,23 +80,35 @@ export async function runShellCommand(
         : `输出已截断${result.full_output_error ? `：${result.full_output_error}` : ''}`)
     }
     if (excludeFromContext) status.push('本次输出不进入下一轮模型上下文（!!）')
-    channel.turns.push({
-      id: `shell-${Date.now()}`,
-      userMessage: `${excludeFromContext ? '!!' : '!'} ${cmd}`,
-      refs: [],
-      events: [{
-        kind: 'system',
-        detail: 'shell',
-        content: [`$ ${cmd}`, ...status, '', result.output || '(无输出)'].join('\n'),
-        timestamp: Date.now(),
-      }],
-      memoryEvents: [],
-      finalAnswer: null,
-    })
+    const target = channel.turns.find((t) => t.id === turnId)
+    const content = [`$ ${cmd}`, ...status, '', result.output || '(无输出)'].join('\n')
+    if (target) {
+      target.events = [{ kind: 'system', detail: 'shell', content, timestamp: Date.now() }]
+    } else {
+      channel.turns.push({
+        id: turnId,
+        userMessage: `${excludeFromContext ? '!!' : '!'} ${cmd}`,
+        refs: [],
+        events: [{ kind: 'system', detail: 'shell', content, timestamp: Date.now() }],
+        memoryEvents: [],
+        finalAnswer: null,
+      })
+    }
     useChatStore.getState().bump()
     return
   } catch (e) {
-    return 'shell 执行失败：' + (e instanceof Error ? e.message : String(e))
+    const message = e instanceof Error ? e.message : String(e)
+    const target = channel.turns.find((t) => t.id === turnId)
+    if (target) {
+      target.events = [{
+        kind: 'system',
+        detail: 'shell',
+        content: `$ ${cmd}\n\n错误：${message}`,
+        timestamp: Date.now(),
+      }]
+      useChatStore.getState().bump()
+    }
+    return 'shell 执行失败：' + message
   }
 }
 

@@ -89,6 +89,23 @@ describe("回合富化层（阶段 2.3b）", () => {
     expect(tok.payload.turn_id.length).toBeGreaterThan(0);
   }, 15000);
 
+  test("bash_execution_update 原样透传给前端（T1 用户 shell 实时输出）", async () => {
+    const { onKernelEvent } = await import("../src/routes/chat-ws");
+    const sid = "sess-shell-1";
+    const { hub, sent } = makeHub(sid);
+
+    await onKernelEvent(hub as never, sid, {
+      type: "bash_execution_update",
+      payload: { id: "exec-1", delta: "line1\n" },
+    });
+
+    const frame = sent.find((f) => f.type === "bash_execution_update") as {
+      payload: { id: string; delta: string };
+    };
+    expect(frame).toBeDefined();
+    expect(frame.payload).toEqual({ id: "exec-1", delta: "line1\n" });
+  });
+
   test("answer 吞流、done 重合成 answer(turn_id)+done(context_usage,empty)", async () => {
     const { onKernelEvent, handleChatMessage } = await import("../src/routes/chat-ws");
     const sid = "sess-turn-2";

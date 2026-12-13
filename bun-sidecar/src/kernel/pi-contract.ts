@@ -531,6 +531,10 @@ export const MAXMA_ENGINE_WS_EVENTS = [
   "retry_end",
   "todo_reminder",
   "irc_message",
+  // T1：用户 shell（`!`/`!!`/`/shell`）执行期间的逐块输出，由 kernel 的
+  // session-lifecycle 直接广播，不经过模型。前端据此做实时输出，命令结束由
+  // REST 的 runShell 回执补退出码/截断信息。
+  "bash_execution_update",
   "notice",
   "plan_proposed",
   "plan_completed",

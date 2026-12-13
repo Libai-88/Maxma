@@ -68,6 +68,8 @@ export const SERVER_EVENT_HANDLER_TYPES: Record<ServerEvent['type'], true> = {
   notice: true,
   session_diagnostics: true,
   irc_message: true,
+  // T1：用户 shell 执行期间的逐块输出（不经过模型）
+  bash_execution_update: true,
   // 审批与心跳
   ask_user: true,
   // QUEUE-001：pi 的 steering/followUp 队列快照
