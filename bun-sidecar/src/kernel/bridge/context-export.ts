@@ -10,6 +10,7 @@
  * 消息的读写规则分到多个文件。 */
 
 import { applyGoalAction } from "../goal";
+import { resolveProjectTrust } from "../project-trust";
 import type { RpcContext } from "./shared";
 
 // ---- abort_compaction ----
@@ -81,10 +82,23 @@ export async function rpcGetContextUsage(ctx: RpcContext): Promise<void> {
 export async function rpcReloadSessionResources(ctx: RpcContext): Promise<void> {
   const { io, record, params, id } = ctx;
     try {
+      // W0b：信任改变后不能只 reload——SettingsManager 还保留着旧 trust 状态，
+      // reload() 会继续按旧状态加载项目资源。这里按当前信任存储重新判定一次。
+      if (record.cwd && record.agentDir) {
+        const trust = await resolveProjectTrust(record.cwd, record.agentDir, record.session.settingsManager);
+        record.session.settingsManager.setProjectTrusted(trust.trusted);
+      }
       await record.session.reload();
       const templates = record.session.promptTemplates.length;
       const tools = record.session.getAllTools().length;
-      io.send(id, { ok: true, templates, tools });
+      io.send(id, {
+        ok: true,
+        templates,
+        tools,
+        project_trusted: record.cwd && record.agentDir
+          ? record.session.settingsManager.isProjectTrusted()
+          : undefined,
+      });
     } catch (error) {
       io.sendError(id, `资源重载失败：${error instanceof Error ? error.message : String(error)}`);
     }

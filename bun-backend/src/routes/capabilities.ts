@@ -36,6 +36,7 @@ import { getPanel } from "./settings-panels";
 import { memoryStats } from "./memory";
 import { shellStatus } from "../../../bun-sidecar/src/kernel/shell-availability";
 import { discoverMaxmaSkills } from "../../../bun-sidecar/src/kernel/skills";
+import { isProjectTrusted, projectTrustStorePath, setProjectTrusted } from "../../../bun-sidecar/src/kernel/project-trust";
 import {
   MARKET_PUBLIC_KEY_B64,
   PackageIntegrityError,
@@ -214,7 +215,7 @@ function analyzeConfigSources(): Record<string, unknown> {
 
     // ── 引擎层：pi 自己读写（Maxma 只注入路径）──
     { name: "引擎配置目录", path: agentDir, priority: 7, exists: existsDir(agentDir), scope: "engine", description: "pi 的 settings/auth/models/mcp/sessions（PI_CODING_AGENT_DIR）", reader: "pi getAgentDir()" },
-    { name: "项目 .pi 目录", path: path.join(sessionCwd, ".pi"), priority: 8, exists: existsDir(path.join(sessionCwd, ".pi")), scope: "project", description: "pi 的项目级设置与资源（需项目信任）", reader: "pi DefaultResourceLoader" },
+    { name: "项目 .pi 目录", path: path.join(sessionCwd, ".pi"), priority: 8, exists: existsDir(path.join(sessionCwd, ".pi")), scope: "project", description: "pi 的项目级设置与资源（受项目信任控制）", reader: "pi DefaultResourceLoader + kernel/project-trust.ts" },
     { name: "项目上下文文件", path: path.join(sessionCwd, "AGENTS.md"), priority: 9, exists: existsFile(path.join(sessionCwd, "AGENTS.md")) || existsFile(path.join(sessionCwd, "CLAUDE.md")), scope: "project", description: "AGENTS.md / CLAUDE.md：pi 按目录层级自动注入（免信任）", reader: "pi resource-loader contextFiles" },
     { name: "技能目录", path: path.join(os.homedir(), ".agents", "skills"), priority: 10, exists: existsDir(path.join(os.homedir(), ".agents", "skills")), scope: "user", description: "用户级与项目级技能（.agents/skills + 随包 .maxma/skills）", reader: "kernel/skills.ts" },
   ];
@@ -262,12 +263,35 @@ function analyzeConfigSources(): Record<string, unknown> {
     });
   }
 
+  const defaultProjectTrustRaw = String(getSettingValue("defaultProjectTrust") ?? "ask");
+  const defaultProjectTrust = defaultProjectTrustRaw === "always" || defaultProjectTrustRaw === "never"
+    ? defaultProjectTrustRaw
+    : "ask";
+  const storedTrusted = isProjectTrusted(agentDir, sessionCwd);
+  const projectTrusted = defaultProjectTrust === "always"
+    ? true
+    : defaultProjectTrust === "never"
+      ? false
+      : storedTrusted;
+
   return {
     sources,
     active_count: activeSources.length,
     total_count: sources.length,
     conflicts,
     resolution_order: sources.map((s) => s.name),
+    project_trust: {
+      cwd: sessionCwd,
+      trusted: projectTrusted,
+      stored: storedTrusted,
+      default_project_trust: defaultProjectTrust,
+      source: defaultProjectTrust === "always"
+        ? "default:always"
+        : defaultProjectTrust === "never"
+          ? "default:never"
+          : storedTrusted ? "project-store" : "default:ask",
+      store_path: projectTrustStorePath(agentDir),
+    },
   };
 }
 
@@ -517,6 +541,55 @@ export function createCapabilitiesRoutes(deps: CapabilitiesDeps): Hono {
     }
 
     return c.json(result);
+  });
+
+  // 项目信任：W0b 的读写口。信任键用 realpath(cwd)，与内核解析保持同一套规则。
+  // 这里只改信任存储；已存在的会话需要用户点「重新加载」或新建会话后生效。
+  const projectTrustStatus = (cwd: string) => {
+    const agentDir = process.env.PI_CODING_AGENT_DIR
+      ? path.resolve(process.env.PI_CODING_AGENT_DIR)
+      : path.join(os.homedir(), ".pi", "agent");
+    const defaultRaw = String(getSettingValue("defaultProjectTrust") ?? "ask");
+    const defaultProjectTrust = defaultRaw === "always" || defaultRaw === "never" ? defaultRaw : "ask";
+    const stored = isProjectTrusted(agentDir, cwd);
+    const trusted = defaultProjectTrust === "always" ? true : defaultProjectTrust === "never" ? false : stored;
+    return {
+      cwd: path.resolve(cwd),
+      trusted,
+      stored,
+      default_project_trust: defaultProjectTrust,
+      source: defaultProjectTrust === "always"
+        ? "default:always"
+        : defaultProjectTrust === "never"
+          ? "default:never"
+          : stored ? "project-store" : "default:ask",
+      store_path: projectTrustStorePath(agentDir),
+    };
+  };
+
+  app.get("/api/project-trust", (c) => {
+    const cwd = c.req.query("cwd") || path.resolve(
+      process.env.MAXMA_DATA_DIR ?? process.env.MAXMA_PROJECT_ROOT ?? bundleDir(),
+    );
+    return c.json(projectTrustStatus(cwd));
+  });
+
+  app.post("/api/project-trust", async (c) => {
+    const body = await c.req.json().catch(() => ({})) as Record<string, unknown>;
+    const cwd = typeof body.cwd === "string" && body.cwd.trim() ? body.cwd.trim() : "";
+    if (!cwd) return c.json({ detail: "缺少 cwd" }, 400);
+    if (typeof body.trusted !== "boolean") return c.json({ detail: "trusted 必须是布尔值" }, 400);
+    const resolved = path.resolve(cwd);
+    try {
+      if (!fs.statSync(resolved).isDirectory()) return c.json({ detail: "cwd 不是目录" }, 400);
+    } catch {
+      return c.json({ detail: "cwd 不存在" }, 400);
+    }
+    const agentDir = process.env.PI_CODING_AGENT_DIR
+      ? path.resolve(process.env.PI_CODING_AGENT_DIR)
+      : path.join(os.homedir(), ".pi", "agent");
+    setProjectTrusted(agentDir, resolved, body.trusted);
+    return c.json({ ...projectTrustStatus(resolved), changed: true });
   });
 
   // Skills 自动发现：使用 pi 官方 loader，和实际会话使用同一套默认目录。

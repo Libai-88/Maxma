@@ -15,6 +15,7 @@
 import {
   DefaultResourceLoader,
   SessionManager,
+  SettingsManager,
   createAgentSession,
   createCodemodeExtension,
   createMcpExtension,
@@ -34,6 +35,7 @@ import { createMaxmaAuditExtension } from "./extensions/maxma-audit";
 import { createMaxmaHooksExtension } from "./extensions/maxma-hooks";
 import { loadHooksConfig } from "./hooks/config";
 import { PathPolicy } from "./path-policy";
+import { resolveProjectTrust, type ProjectTrustDecision } from "./project-trust";
 import {
   buildExtensionsSnapshot,
   filterDisabledExtensions,
@@ -149,14 +151,19 @@ function buildResourceLoader(
   opts: MaxmaSessionOptions,
   agentDir: string,
   onDiscovered: (base: LoadExtensionsResult) => void,
+  settingsManager: SettingsManager,
+  projectTrusted: boolean,
 ): DefaultResourceLoader {
   const cwd = opts.cwd ?? process.cwd();
   const disabledIds = normalizeDisabledIds(opts.disabledExtensions);
   const loaderOptions: ConstructorParameters<typeof DefaultResourceLoader>[0] = {
     cwd,
     agentDir,
+    settingsManager,
     extensionFactories: buildExtensionFactories(opts),
-    additionalSkillPaths: maxmaSkillPaths(cwd, opts.skillsEnabled !== false),
+    // 项目 `.agents/skills` 是项目资源：只有信任后才交给 pi。用户级技能与
+    // 随包技能不受影响；这里必须和上面的 resolveProjectTrust 使用同一个结果。
+    additionalSkillPaths: maxmaSkillPaths(cwd, opts.skillsEnabled !== false, projectTrusted),
     ...(opts.skillsEnabled === false ? { noSkills: true } : {}),
     // 官方选项：整体替换 / 追加系统提示词（直映 create_session RPC 的
     // system_prompt / append_system_prompt 参数）。
@@ -180,6 +187,8 @@ export interface MaxmaSessionResult {
   session: AgentSession;
   /** 本次加载的扩展快照（清单 + 错误 + 警告），同时写入进程内缓存。 */
   extensions: ExtensionsSnapshot;
+  /** 本次项目信任判定；能力页/日志用它解释为什么项目资源没加载。 */
+  projectTrust: ProjectTrustDecision;
 }
 
 /**
@@ -193,6 +202,14 @@ export async function createMaxmaSessionWithExtensions(
   const agentDir = opts.agentDir ?? getAgentDir();
   const disabledIds = normalizeDisabledIds(opts.disabledExtensions);
 
+  // 信任必须在 loader 构造前解析：`additionalSkillPaths` 是宿主显式路径，
+  // pi 不会对它们再做项目信任判断。若先构造 loader 再 reload，项目
+  // `.agents/skills` 已经先注入了（审计里的 trust-probe 就是这么漏的）。
+  const settingsManager = SettingsManager.create(cwd, agentDir, { projectTrusted: false });
+  const projectTrust = await resolveProjectTrust(cwd, agentDir, settingsManager);
+  settingsManager.setProjectTrusted(projectTrust.trusted);
+  await settingsManager.reload();
+
   // 会话承载：官方三态——内存（inMemory）/ 从磁盘恢复（sessionFile）/ 新建持久化。
   // 恢复时传 cwd 覆盖：便携包可能被整体搬目录，跟着旧 header 的绝对路径会指向
   // 不存在的位置；以当前 cwd 为准，历史消息本身不受影响。
@@ -205,8 +222,11 @@ export async function createMaxmaSessionWithExtensions(
   let discovered: LoadExtensionsResult | undefined;
   const resourceLoader = buildResourceLoader(opts, agentDir, (base) => {
     discovered = base;
-  });
-  await resourceLoader.reload();
+  }, settingsManager, projectTrust.trusted);
+  // 回调是 pi 的正式信任入口：reload 会先跑一遍“强制不信任”的 bootstrap，
+  // 再按这里的返回值加载项目扩展/settings。返回预先解析的结果，避免第二次
+  // 读文件时和 loadProjectTrustExtensions 的临时 false 状态打架。
+  await resourceLoader.reload({ resolveProjectTrust: async () => projectTrust.trusted });
 
   const defaultTools = [
     ...MAXMA_DEFAULT_PI_TOOLS,
@@ -215,6 +235,8 @@ export async function createMaxmaSessionWithExtensions(
 
   const { session, extensionsResult } = await createAgentSession({
     cwd,
+    agentDir,
+    settingsManager,
     sessionManager,
     resourceLoader,
     // 官方选项：auth/model 运行时（kernel/model.ts resolvePiModel 产物——
@@ -255,7 +277,7 @@ export async function createMaxmaSessionWithExtensions(
   });
   recordExtensionsSnapshot(snapshot);
 
-  return { session, extensions: snapshot };
+  return { session, extensions: snapshot, projectTrust };
 }
 
 /**
@@ -277,6 +299,10 @@ export async function probeExtensionsSnapshot(opts: MaxmaSessionOptions = {}): P
   const cwd = opts.cwd ?? process.cwd();
   const agentDir = opts.agentDir ?? getAgentDir();
   const disabledIds = normalizeDisabledIds(opts.disabledExtensions);
+  const settingsManager = SettingsManager.create(cwd, agentDir, { projectTrusted: false });
+  const projectTrust = await resolveProjectTrust(cwd, agentDir, settingsManager);
+  settingsManager.setProjectTrusted(projectTrust.trusted);
+  await settingsManager.reload();
   let discovered: LoadExtensionsResult | undefined;
   const resourceLoader = buildResourceLoader(
     { ...opts, mcpServers: undefined, permissionMode: "auto", requestFingerprintSecret: undefined },
@@ -284,8 +310,10 @@ export async function probeExtensionsSnapshot(opts: MaxmaSessionOptions = {}): P
     (base) => {
       discovered = base;
     },
+    settingsManager,
+    projectTrust.trusted,
   );
-  await resourceLoader.reload();
+  await resourceLoader.reload({ resolveProjectTrust: async () => projectTrust.trusted });
   const loaded = resourceLoader.getExtensions();
   const snapshot = buildExtensionsSnapshot({
     loaded,

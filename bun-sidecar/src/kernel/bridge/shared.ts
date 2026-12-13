@@ -31,6 +31,9 @@ export interface PiSessionRecord {
   io: PiBridgeIo;
   engine: "pi";
   session: PiAgentSession;
+  /** 会话工作目录与 pi agent 目录：项目信任重载（W0b）需要按同一 realpath 重新判定。 */
+  cwd?: string;
+  agentDir?: string;
   unsubscribe: () => void;
   promptQueue: Promise<void>;
   currentGuard: PiDoneGuard | null;

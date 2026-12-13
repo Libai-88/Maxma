@@ -8,7 +8,7 @@
  * 原始 `BASE` 与 Token，因此由 `index.ts` 注入，而不是在这里再算一遍。
  */
 
-import type { ActivityClearResponse, ActivityRecentResponse, ActivityStatsResponse, AuditLogListResponse, AuditLogStats, BlockerEntry, CapabilitiesResponse, HealthResponse, ListBlockerResponse, ListNewsResponse, LlmUsageResponse, MetricsHistoryResponse, MetricsSnapshot } from '@/types'
+import type { ActivityClearResponse, ActivityRecentResponse, ActivityStatsResponse, AuditLogListResponse, AuditLogStats, BlockerEntry, CapabilitiesResponse, HealthResponse, ListBlockerResponse, ListNewsResponse, LlmUsageResponse, MetricsHistoryResponse, MetricsSnapshot, ProjectTrustStatus } from '@/types'
 
 type Request = <T>(url: string, options?: RequestInit) => Promise<T>
 
@@ -196,6 +196,17 @@ export function createSystemApi({ request, getToken, ensureTokenLoaded, baseUrl:
     /** 获取能力仪表盘数据 */
     getCapabilities: () =>
       request<CapabilitiesResponse>('/capabilities'),
+
+    /** 读取某个项目目录的信任状态（W0b）。 */
+    getProjectTrust: (cwd?: string) =>
+      request<ProjectTrustStatus>(`/project-trust${cwd ? `?cwd=${encodeURIComponent(cwd)}` : ''}`),
+
+    /** 信任/取消信任一个项目目录；只改信任存储，已有会话需 reload 或新建。 */
+    setProjectTrust: (cwd: string, trusted: boolean) =>
+      request<ProjectTrustStatus & { changed: boolean }>('/project-trust', {
+        method: 'POST',
+        body: JSON.stringify({ cwd, trusted }),
+      }),
 
     // ── Plugin 管理 ──
   }

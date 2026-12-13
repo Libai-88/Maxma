@@ -23,19 +23,39 @@ export function bundledSkillsRoot(): string {
   return path.join(maxmaBundleRoot(), ".maxma", "skills");
 }
 
-export function maxmaSkillPaths(cwd: string, enabled = true): string[] {
+/**
+ * 技能搜索路径。
+ *
+ * `projectTrusted` 是安全开关：`cwd/.agents/skills` 属于项目资源，只有项目被
+ * 显式信任后才交给 pi 的 `additionalSkillPaths`。默认 false——调用方忘了传时
+ * 宁可少加载项目技能，也不能把未信任项目里的指令注入会话。
+ *
+ * `discoverMaxmaSkills()` 是“发现/展示”接口，可以显式传 true 先把项目技能
+ * 列出来；真正建会话的 `pi-session.ts` 必须传信任解析结果。
+ */
+export function maxmaSkillPaths(cwd: string, enabled = true, projectTrusted = false): string[] {
   if (!enabled) return [];
   return [...new Set([
-    path.join(cwd, ".agents", "skills"),
+    ...(projectTrusted ? [path.join(cwd, ".agents", "skills")] : []),
     path.join(os.homedir(), ".agents", "skills"),
     bundledSkillsRoot(),
   ])];
 }
 
+export interface DiscoverMaxmaSkillsOptions {
+  /** 发现接口默认展示项目技能；建会话路径必须按项目信任结果显式传入。 */
+  projectTrusted?: boolean;
+}
+
 /** Discover Pi defaults and Agent Skills directories used by Maxma projects. */
-export function discoverMaxmaSkills(cwd?: string): SkillDiscoveryResult {
+export function discoverMaxmaSkills(cwd?: string, options: DiscoverMaxmaSkillsOptions = {}): SkillDiscoveryResult {
   const root = path.resolve(cwd ?? process.env.MAXMA_DATA_DIR ?? process.env.MAXMA_PROJECT_ROOT ?? path.join(import.meta.dir, "../../.."));
-  const result = loadSkills({ cwd: root, agentDir: getAgentDir(), skillPaths: maxmaSkillPaths(root), includeDefaults: true });
+  const result = loadSkills({
+    cwd: root,
+    agentDir: getAgentDir(),
+    skillPaths: maxmaSkillPaths(root, true, options.projectTrusted ?? true),
+    includeDefaults: true,
+  });
   return {
     skills: result.skills.map((skill) => ({
       name: skill.name,

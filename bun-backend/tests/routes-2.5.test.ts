@@ -569,6 +569,48 @@ describe("capabilities 聚合（阶段 2.5c）", () => {
     expect([...endpoints].sort()).toEqual(endpoints);
   });
 
+  test("GET/POST /api/project-trust 按 realpath 记录并回读项目信任", async () => {
+    const project = fs.mkdtempSync(path.join(os.tmpdir(), "maxma-trust-route-"));
+    const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "maxma-trust-agent-"));
+    const prevAgentDir = process.env.PI_CODING_AGENT_DIR;
+    process.env.PI_CODING_AGENT_DIR = agentDir;
+    try {
+      const app = await makeApp();
+      const url = `/api/project-trust?cwd=${encodeURIComponent(project)}`;
+      const initial = await app.request(url, { headers: authHeader() });
+      expect(initial.status).toBe(200);
+      const initialBody = await initial.json() as Record<string, unknown>;
+      expect(initialBody.trusted).toBe(false);
+      expect(initialBody.default_project_trust).toBe("ask");
+
+      const trusted = await app.request("/api/project-trust", {
+        method: "POST",
+        headers: { ...authHeader(), "content-type": "application/json" },
+        body: JSON.stringify({ cwd: project, trusted: true }),
+      });
+      expect(trusted.status).toBe(200);
+      const trustedBody = await trusted.json() as Record<string, unknown>;
+      expect(trustedBody.trusted).toBe(true);
+      expect(trustedBody.stored).toBe(true);
+      expect(fs.existsSync(path.join(agentDir, "maxma-project-trust.json"))).toBe(true);
+
+      const reread = await app.request(url, { headers: authHeader() });
+      expect((await reread.json() as Record<string, unknown>).trusted).toBe(true);
+
+      const untrusted = await app.request("/api/project-trust", {
+        method: "POST",
+        headers: { ...authHeader(), "content-type": "application/json" },
+        body: JSON.stringify({ cwd: project, trusted: false }),
+      });
+      expect((await untrusted.json() as Record<string, unknown>).trusted).toBe(false);
+    } finally {
+      if (prevAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+      else process.env.PI_CODING_AGENT_DIR = prevAgentDir;
+      fs.rmSync(project, { recursive: true, force: true });
+      fs.rmSync(agentDir, { recursive: true, force: true });
+    }
+  });
+
   test("GET /api/skills/discovered → discovered skills array", async () => {
     const app = await makeApp();
     const res = await app.request("/api/skills/discovered", { headers: authHeader() });

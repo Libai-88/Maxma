@@ -10,7 +10,7 @@
  */
 
 import { randomUUID } from "node:crypto";
-import { SessionManager } from "@earendil-works/pi-coding-agent";
+import { SessionManager, getAgentDir } from "@earendil-works/pi-coding-agent";
 import type { AgentSession as PiAgentSession } from "@earendil-works/pi-coding-agent";
 
 import { MAXMA_DEFAULT_PI_TOOLS, createMaxmaSession } from "./pi-session";
@@ -203,6 +203,8 @@ export async function handlePiCreateSession(
   // record 先行占位（gate 经闭包读 record.permissionMode，set_auto_approve 运行时切换）
   const record = {
     engine: "pi",
+    cwd,
+    agentDir: getAgentDir(),
     session: undefined as unknown as PiAgentSession,
     unsubscribe: () => {},
     promptQueue: Promise.resolve(),

@@ -6,6 +6,16 @@
 
 // === Capabilities 能力仪表盘 ===
 
+/** 项目信任状态（GET/POST /api/project-trust）。 */
+export interface ProjectTrustStatus {
+  cwd: string
+  trusted: boolean
+  stored: boolean
+  default_project_trust: 'ask' | 'always' | 'never'
+  source: string
+  store_path: string
+}
+
 export interface CapabilitiesResponse {
   /** 命令执行环境（2026-12）：bash 缺失时本会话已切到 powershell，UI 用它给安装提示。 */
   shell?: {
@@ -32,6 +42,8 @@ export interface CapabilitiesResponse {
     total_count: number
     conflicts: Array<{ scope: string; sources: string[]; severity: string; note: string }>
     resolution_order: string[]
+    /** 项目信任闸门状态（W0）：未信任时 .pi 扩展/设置/技能不加载。 */
+    project_trust?: ProjectTrustStatus
   }
   // ── Phase 4 能力发现清单（动态计算） ──
   version?: string

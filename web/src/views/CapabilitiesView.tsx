@@ -68,6 +68,7 @@ export default function CapabilitiesView() {
   const [error, setError] = useState('')
   const [data, setData] = useState<CapabilitiesResponse | null>(null)
   const [toolQuery, setToolQuery] = useState('')
+  const [trustBusy, setTrustBusy] = useState(false)
 
   async function load() {
     setLoading(true)
@@ -85,6 +86,21 @@ export default function CapabilitiesView() {
   useEffect(() => {
     void load()
   }, [])
+
+  async function toggleProjectTrust() {
+    const trust = data?.config_sources?.project_trust
+    if (!trust || trustBusy) return
+    setTrustBusy(true)
+    setError('')
+    try {
+      await api.setProjectTrust(trust.cwd, !trust.trusted)
+      await load()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    } finally {
+      setTrustBusy(false)
+    }
+  }
 
   const settings = data?.settings ?? {}
   const tools: ToolItem[] = data?.tools ?? []
@@ -311,6 +327,43 @@ export default function CapabilitiesView() {
               {configSources && (
                 <Disclosure title="配置来源" summary={`${configSources.active_count}/${configSources.total_count} 活跃 · 只列真的有读取方的位置`}>
                   <p className="mb-3 max-w-[72ch] font-mono text-micro leading-relaxed text-muted-foreground">「存在」指文件或目录在磁盘上；「读取方」是消费它的模块。</p>
+                  {configSources.project_trust ? (
+                    <div className="mb-4 border-y border-[var(--nd-rule)] py-3">
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="min-w-0">
+                          <div className="text-ui font-medium text-foreground">
+                            项目信任 · {configSources.project_trust.trusted ? '已信任' : '未信任'}
+                          </div>
+                          <div className="mt-0.5 break-words font-mono text-micro text-muted-foreground">
+                            {configSources.project_trust.cwd}
+                          </div>
+                          <div className="mt-0.5 text-meta text-muted-foreground">
+                            默认 {configSources.project_trust.default_project_trust} · 来源 {configSources.project_trust.source}
+                            {configSources.project_trust.default_project_trust === 'ask'
+                              ? ' · 非交互下未登记即拒绝'
+                              : ''}
+                          </div>
+                        </div>
+                        {configSources.project_trust.default_project_trust === 'ask' ? (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant={configSources.project_trust.trusted ? 'outline' : 'default'}
+                            disabled={trustBusy}
+                            onClick={() => void toggleProjectTrust()}
+                          >
+                            {trustBusy ? <Loader2 className="size-3.5 animate-spin" /> : null}
+                            {configSources.project_trust.trusted ? '取消信任' : '信任此项目'}
+                          </Button>
+                        ) : null}
+                      </div>
+                      {configSources.project_trust.default_project_trust !== 'ask' ? (
+                        <p className="mt-2 text-meta text-muted-foreground">
+                          当前由 pi 全局设置 {configSources.project_trust.default_project_trust} 决定；改默认值请到运行设置，项目级开关只在 ask 下生效。
+                        </p>
+                      ) : null}
+                    </div>
+                  ) : null}
                   {configSources.sources.map((s) => (
                     <div key={s.name} className={'flex items-baseline gap-3 border-b border-[var(--nd-rule)] py-2.5 text-meta ' + (s.exists ? '' : 'opacity-45')}>
                       <span className="min-w-6 shrink-0 font-mono text-micro text-muted-foreground">#{s.priority}</span>

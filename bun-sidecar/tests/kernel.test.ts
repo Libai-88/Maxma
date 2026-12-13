@@ -12,6 +12,7 @@ import * as path from "node:path";
 
 import { createMaxmaApprovalExtension, MAXMA_APPROVAL_EXTENSION_NAME } from "../src/kernel/extensions/maxma-approval";
 import { approvalExtensionFor, createMaxmaSession } from "../src/kernel/pi-session";
+import { setProjectTrusted } from "../src/kernel/project-trust";
 import { discoverMaxmaSkills } from "../src/kernel/skills";
 import type { ApprovalGate, ApprovalRequest, ApprovalDecision } from "../src/kernel/types";
 
@@ -126,8 +127,9 @@ describe("kernel: maxma-approval extension", () => {
 });
 
 describe("kernel: createMaxmaSession", () => {
-  test("discovers project Agent Skills and exposes them to Pi sessions", async () => {
+  test("项目 Agent Skills 只在显式信任后进入会话", async () => {
     const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "maxma-skills-"));
+    const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "maxma-agent-"));
     const skillDir = path.join(cwd, ".agents", "skills", "verification-skill");
     fs.mkdirSync(skillDir, { recursive: true });
     fs.writeFileSync(
@@ -136,20 +138,32 @@ describe("kernel: createMaxmaSession", () => {
     );
 
     try {
+      // 发现接口可以先展示项目技能；它不建会话，不等于注入。
       const discovered = discoverMaxmaSkills(cwd);
       expect(discovered.skills.map((skill) => skill.name)).toContain("verification-skill");
 
-      const session = await createMaxmaSession({ inMemory: true, cwd });
+      const untrusted = await createMaxmaSession({ inMemory: true, cwd, agentDir });
       try {
-        expect(session.resourceLoader.getSkills().skills.map((skill) => skill.name)).toContain("verification-skill");
-        const expanded = (session as unknown as { _expandSkillCommand(text: string): string })
+        expect(untrusted.resourceLoader.getSkills().skills.map((skill) => skill.name))
+          .not.toContain("verification-skill");
+      } finally {
+        untrusted.dispose();
+      }
+
+      setProjectTrusted(agentDir, cwd, true);
+      const trusted = await createMaxmaSession({ inMemory: true, cwd, agentDir });
+      try {
+        expect(trusted.resourceLoader.getSkills().skills.map((skill) => skill.name))
+          .toContain("verification-skill");
+        const expanded = (trusted as unknown as { _expandSkillCommand(text: string): string })
           ._expandSkillCommand("/skill:verification-skill");
         expect(expanded).toContain("Use this skill for verification.");
       } finally {
-        session.dispose();
+        trusted.dispose();
       }
     } finally {
       fs.rmSync(cwd, { recursive: true, force: true });
+      fs.rmSync(agentDir, { recursive: true, force: true });
     }
   });
 
