@@ -1,0 +1,4 @@
+== queue mode apply-override 2026-12-13T11:47:09.6616203+08:00 ==
+{"before":"one-at-a-time","afterOverride":"one-at-a-time","afterSync":"all"}
+== new session with agent settings all 2026-12-13T11:53:47.3991626+08:00 ==
+{"case":"new-session settings=all","steeringMode":"one-at-a-time","followUpMode":"one-at-a-time"}

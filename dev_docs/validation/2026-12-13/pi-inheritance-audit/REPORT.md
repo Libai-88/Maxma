@@ -1,0 +1,781 @@
+# Maxma × pi 继承度审计（2026-12-13）
+
+## 0. 结论
+
+**Maxma 不是“完美继承 pi”，而是“pi 内核 + Maxma 外壳”的高完成度移植。**
+
+- **主干已经接上**：`AgentSession`、`SessionManager`、JSONL 会话、恢复/分叉/树/标签、压缩、重试、steer/follow-up、取消、模型运行时、自定义 provider、扩展加载、技能/提示词、MCP 官方扩展、自定义工具适配，都有真实代码路径。
+- **但外围能力仍是“部分继承”**：工具发现、MCP 认证、扩展命令/消息渲染、项目信任、提示控制面五块没有完整对齐；设置默认值/枚举和工具目录还存在“界面与引擎不一致”。
+- **最严重的问题不是功能缺失，而是安全边界**：项目 `.pi/extensions` 会在没有信任确认的情况下执行；pi 自己的 `defaultProjectTrust: "never"` 也会被忽略。扩展拥有 sidecar 进程权限，这是可执行代码边界问题，不是普通提示词注入。
+
+如果只用一句话概括：**Maxma 已经把 pi 的“骨架”接上了，但还没有把 pi 的“神经末梢”和“安全闸门”接完。**
+
+> 执行更新（2026-12-13）：W0a 项目信任闸门与 W0b 信任存储/UI 已实现，原始审计证据保留在下方；修复记录见第 17 节。P0 的 `defaultProjectTrust:"never"` 被忽略、项目扩展未确认即执行、项目 `.agents/skills` 绕过信任三条已经关闭。
+
+---
+
+## 1. 审计口径
+
+“完美继承”按五条判：
+
+1. **同一语义源**：优先使用 pi 官方 API/类型/配置，而不是在宿主侧重写一套近似实现。
+2. **同一能力面**：pi 会话里模型能看到的工具、命令、消息、MCP 工具/资源，Maxma 里也要能看到或用得到。
+3. **同一安全边界**：项目信任、路径策略、审批门、扩展加载顺序不能因为换宿主而失效。
+4. **同一默认值/枚举**：设置面板的默认值、合法值、生效时机要和引擎一致。
+5. **宿主专属 UI 不算缺口**：TUI 主题、终端图片渲染、键盘快捷键、全屏模式、`doubleEscapeAction` 等是 pi CLI 的宿主形态，Maxma 有自己的 Web/Electron UI，不要求逐项复刻。
+
+审计方法：
+
+- 静态：逐文件读 Maxma 的 kernel/bridge/backend/web 链路，对照 `pi-coding-agent@1.5.0` 的 `d.ts` 与 `docs/`。
+- 动态：在隔离临时项目 `D:\Temp\maxma-trust-probe` 里跑真实 Bun 探针；不污染用户真实 `agentDir`，不改产品代码。
+- 基线：`main` / `release/v2.8.12` / tag `v2.8.12` 均指向 `ced3313b7899ec0b0e2a1cfcc37ebd77dbd8fb4`；v2.8.12 回归为 backend 638 pass、sidecar 417 pass、web 309 pass，三端 `tsc` 0 错。
+- 证据：`dev_docs/validation/2026-12-13/pi-inheritance-audit/trust-probe.log`、`queue-mode-probe.log`、`tool-surface-probe.log`。
+
+---
+
+## 2. 继承度矩阵
+
+| 域 | 状态 | 已继承 | 主要缺口 |
+|---|---|---|---|
+| 会话内核 | ✅ 基本完整 | `createAgentSession`、`SessionManager`、JSONL、恢复、分叉、树、标签、压缩、重试、steer/follow-up、取消、`agent_settled → done` | `get_entries` 增量游标、`clone`、`clear_queue` 未接；历史重建有损 |
+| 工具系统 | ◐ 部分 | 7 个内置工具、20+ 自定义工具、扩展工具、嵌套 `parentToolCallId`、`tool_execution_*` 事件 | `tool_search` 完全缺失；`codemode` 只在有 MCP 时装配；自定义工具丢掉 `signal/onUpdate/ctx`；所有工具默认全激活 |
+| MCP | ◐ 部分 | stdio / streamable-http、官方 `createMcpExtension`、`codemode`、allow/block → `direct/hidden` | 自定义 YAML `loadConfig` 整体替换 pi 的 `mcp.json` 发现；OAuth/`auth`/`description`/`deferred`/`autoEnableCodemode` 未继承；`reload_mcp_for_session` 是 noop；`discovered_mcp` 恒为 `[]` |
+| 模型与鉴权 | ◐ 部分 | `ModelRuntime`、`models.json`、自定义 provider、运行时 API key、思维档位枚举、usage/cost、虚拟模型 `routedModel` | `ModelRuntime.login/logout` 零调用；Web 端没有 pi 的订阅账号/OAuth 登录入口；`temperature` 完全丢弃，`max_tokens` 只影响自定义 provider 注册、不能逐轮控制 |
+| 扩展体系 | ◐ 部分 | 扩展加载、禁用清单、扩展市场、`uiContext` 的 `confirm/select/input/editor/notify` | 扩展命令、`messageRenderers`、`entryRenderers`、`toolRenderers`、`flags` 没有进入 Maxma 的发现/渲染链路；`commandContextActions` 未绑定；项目扩展绕过信任 |
+| 技能与提示 | ◐ 部分 | `DefaultResourceLoader` 扫描技能、prompt templates；`/api/skills/discovered`；`appendSystemPrompt` 人设 | 没有 `get_commands`，斜杠菜单只列 10 条硬编码 + prompt templates，看不到扩展命令和 `/skill:<name>`；技能发现根目录与会话根目录不保证一致 |
+| 安全边界 | ❌ 未继承 | Maxma 自己的 blocker/path-policy/approval/audit 内联扩展是真实生效的 | pi 的项目信任闸门没有接：`.pi/extensions` 未确认即执行；`defaultProjectTrust: "never"` 被忽略；项目 `.agents/skills` 即使 `resolveProjectTrust=false` 仍加载 |
+| 设置契约 | ◐ 部分 | `pi-contract.ts` 的键登记 + 边界测试；`settings-global.ts` 持久化；`tool_availability` 三态 | 默认值/枚举与 pi 漂移（`steeringMode`、`followUpMode`、`retry`）；`applyOverrides` 在 `createAgentSession` 之后才执行；`set_settings` 不调用 `syncQueueModesFromSettings` |
+| 可观测性/导出 | ✅ 基本完整 | `get_session_stats`、context usage、usage/cost、HTML/JSONL 导出、`context_edit`、checkpoint | `discovered_mcp` 恒空；能力页工具目录是静态表，和真实会话工具面不一致 |
+
+状态说明：✅ = 主干完整；◐ = 已接主路径但有实质缺口；❌ = 关键边界未接；N/A = 宿主专属、不计入缺口。
+
+---
+
+## 3. P0：项目信任边界被绕过
+
+### 3.1 事实
+
+`bun-sidecar/src/kernel/pi-session.ts:209` 和 `:288` 都调用了：
+
+```ts
+await resourceLoader.reload();
+```
+
+没有传 `resolveProjectTrust`。
+
+pi 的 `DefaultResourceLoader.reload()` 只有在传入该回调时才解析项目信任：
+
+- `dist/core/resource-loader.d.ts:24-28`：
+
+```ts
+export interface ResourceLoaderReloadOptions {
+    resolveProjectTrust?: (input: {
+        extensionsResult: LoadExtensionsResult;
+    }) => Promise<boolean>;
+}
+```
+
+- `dist/core/settings-manager.js:238`：`projectTrusted` 缺省值是 `true`。
+- `docs/security.md:75-82`：RPC 模式不能弹信任提示；`defaultProjectTrust: "ask"` 或 `"never"` 应 **跳过**受保护项目资源，只有 `"always"` 才加载。
+
+Maxma 现在的实际效果等于 `always`，而且连 pi 自己的 `defaultProjectTrust: "never"` 都不看。
+
+### 3.2 实测证据
+
+临时项目 `D:\Temp\maxma-trust-probe`，项目扩展 `.pi/extensions/probe.js` 顶层写 `loaded.marker`。
+
+```text
+== DefaultResourceLoader metadata ==
+{
+  "keys": ["path","resolvedPath","sourceInfo","handlers","tools","messageRenderers","entryRenderers","commands","flags","shortcuts"],
+  "first": { "path": "D:\\Temp\\maxma-trust-probe\\.pi\\extensions\\probe.js" },
+  "projectTrusted": true
+}
+
+== createMaxmaSession ==
+created 01a26d7e-d2fb-70c3-a52e-6b56683f193c
+marker_exists=True
+loaded
+```
+
+更严重的是，即使把 pi 的全局设置写成 `{"defaultProjectTrust":"never"}`，仍然加载：
+
+```json
+{"projectTrusted":true,"extensionCount":1,"defaultProjectTrust":"never"}
+marker_exists=True
+```
+
+对照组：显式传 `resolveProjectTrust: async () => false` 后：
+
+```json
+{"projectTrusted":false,"extensionCount":0,"errors":[]}
+marker_exists=False
+```
+
+说明 **闸门本身是有效的，Maxma 只是没有接**。
+
+### 3.3 影响
+
+- 用户打开/克隆一个包含 `.pi/extensions/*.js` 的仓库，扩展代码会在 sidecar 进程里执行。扩展可以读写文件、发网络请求、调用工具，权限就是进程权限。
+- 项目 `.pi/settings.json`、`.pi/skills`、`.pi/prompts` 也会随信任状态加载；这不只是“代码执行”，还包括系统提示词和技能注入。
+- `bun-backend/src/routes/capabilities.ts:217` 的文案写着“项目 `.pi` 目录……（需项目信任）”，与真实行为直接矛盾。
+- `disabled_extensions` 只对 `<agentDir>/extensions` 下的用户扩展生效；项目扩展在 UI 里通常显示为 `scope: "other"`，不可禁用。`extensionsOverride` 也是在模块 import 之后才过滤，顶层副作用已经发生。
+
+### 3.4 第二个洞：项目 `.agents/skills` 绕过信任
+
+`bun-sidecar/src/kernel/skills.ts:26-33`：
+
+```ts
+export function maxmaSkillPaths(cwd: string, enabled = true): string[] {
+  if (!enabled) return [];
+  return [...new Set([
+    path.join(cwd, ".agents", "skills"),
+    path.join(os.homedir(), ".agents", "skills"),
+    bundledSkillsRoot(),
+  ])];
+}
+```
+
+`pi-session.ts:158-159` 把它作为 `additionalSkillPaths` 无条件传给 `DefaultResourceLoader`。`additionalSkillPaths` 是宿主显式路径，不经过 pi 的项目信任判断。
+
+实测：即使 `resolveProjectTrust: false`，项目 `.agents/skills/trust-probe-skill/SKILL.md` 仍然被加载：
+
+```json
+{
+  "projectTrusted": false,
+  "skills": [
+    {
+      "name": "trust-probe-skill",
+      "source": "local",
+      "file": "D:\\Temp\\maxma-trust-probe\\.agents\\skills\\trust-probe-skill\\SKILL.md"
+    }
+  ]
+}
+```
+
+影响：恶意仓库可以通过 `.agents/skills` 注入“技能说明”，诱导模型读取/外发工作区内容；虽然不如扩展代码执行直接，但仍是信任边界失效。**修项目信任时必须同时把 `cwd/.agents/skills` 纳入项目路径判定，不能只给 `reload()` 加回调。**
+
+### 3.5 建议修复
+
+1. `buildResourceLoader` 增加 `projectTrusted` / `resolveProjectTrust` 选项；两个 `reload()` 调用都传入。
+2. RPC/非交互模式的默认值按 pi 语义处理：`always → true`；`ask`/`never → false`。`ask` 不要静默当成 `always`。
+3. 新增项目信任存储（建议复用 `<agentDir>/trust.json` 的语义，或 Maxma 自己的 `project_trust.json`），前端提供“仅本次 / 始终信任 / 拒绝”的确认。
+4. 把 `maxmaSkillPaths(cwd)` 拆成“用户/随包路径”和“项目路径”；项目路径只在信任时加入 `additionalSkillPaths`。
+5. 增加回归测试：
+   - 项目 `.pi/extensions` 在未信任时不执行（用临时 marker 文件断言）。
+   - `defaultProjectTrust:"never"` 时不加载。
+   - 项目 `.agents/skills` 在未信任时不进入 `loader.getSkills()`。
+   - 信任后重新加载，扩展/技能出现。
+
+**这是需要产品拍板的默认策略：安全默认应当是“拒绝”，再让用户显式信任，而不是“默认全开”。**
+
+---
+
+## 4. P1：工具发现没有继承
+
+### 4.1 事实
+
+`bun-sidecar/src/kernel/pi-session.ts:120-135`：
+
+```ts
+if (opts.mcpServers && opts.mcpServers.length > 0) {
+  extensionFactories.push(createCodemodeExtension());
+  extensionFactories.push(
+    createMcpExtension({ loadConfig: () => ({ servers, errors: [] }) }),
+  );
+}
+```
+
+只有存在 MCP 时才加 `codemode`；全仓没有 `createToolSearchExtension`，也没有 `tool_search` 的注册/激活路径。
+
+pi 的 `docs/sdk.md:116` 写得很明确：
+
+> The CLI loads `codemode`, `tool_search`, and MCP as built-in extensions. SDK sessions do not; add `createCodemodeExtension()`, `createToolSearchExtension()`, and `createMcpExtension()` to the `extensionFactories` ...
+> `codemode` and `tool_search` are registered inactive: enable them through the `defaultTools` setting (`["+codemode", "+tool_search"]` ...), or let the MCP extension activate them.
+
+Maxma 的 `defaultTools` 是本地变量（`pi-session.ts:211-214`），不是 pi 的 `defaultTools` 设置；随后 `session.setActiveToolsByName(session.getAllTools())`（`:242-244`）把所有已注册工具全部激活。
+
+实测不带 bridge 的普通会话：
+
+```json
+{ "custom": 20, "active": 27, "hasToolSearch": false }
+```
+
+27 个工具里没有 `tool_search`，也没有 `codemode`（因为测试没有 MCP）。bridge 形状再加 `submit_plan`，实际是 28 个 active tools。
+
+### 4.2 影响
+
+- 所有自定义工具 schema 每轮都在上下文里；工具越多，上下文越贵，模型越容易选错。
+- 没有 MCP 时没有 `codemode`，pi 的“用代码批量编排工具”优势完全用不上。
+- MCP 的 `deferred` exposure 没有入口：`mcp.ts` 只把 allow/block 映射成 `direct/hidden`，没有 `deferred`；即使以后有人配置 `deferred`，没有 `tool_search` 也无法把工具加载出来。
+- `tool_search` 还是 pi 处理大量 MCP 工具的核心机制；Maxma 现在的“工具全量直出”在 MCP 工具多时会很快撞上下文上限。
+
+### 4.3 建议修复
+
+1. `buildExtensionFactories` 无论有没有 MCP，都加入 `createCodemodeExtension()` 和 `createToolSearchExtension()`。
+2. 用 pi 的 `defaultTools` 设置激活：`["+codemode", "+tool_search"]`，或在 `setActiveToolsByName` 里显式加入这两个名字；不要靠“全量激活”碰运气。
+3. `mcp.ts` 增加 `deferred` 映射：支持 `exposure: "deferred"` / `deferred_tools`，并保留 `description`（`tool_search` 排序会用到）。
+4. `pi-contract.ts` 增加 `createToolSearchExtension`、`tool_search`、`defaultTools` 的登记和边界测试。
+5. 验收：普通会话 `getActiveToolNames()` 包含 `tool_search`；有 MCP 时 `codemode` 可用；`deferred` 工具初始不在 active 列表，调用 `tool_search` 后可被模型直接调用。
+
+---
+
+## 5. P1：MCP 只继承了传输层
+
+### 5.1 配置发现被整体替换
+
+`bun-sidecar/src/kernel/mcp.ts:11` 自己写着：
+
+> `oauth / tls_verify / sse_read_timeout` 暂不透传。
+
+`pi-session.ts:129-132` 用 `createMcpExtension({ loadConfig: () => ({ servers, errors: [] }) })` 整体替换 pi 的默认 `mcp.json` 发现。
+
+pi 的 `dist/extensions/mcp/config.d.ts:1-29` 说明：
+
+- 服务器来自 `<agentDir>/mcp.json` 和（受信任项目的）`<project>/.pi/mcp.json`。
+- HTTP 服务器没有 `Authorization` 时，遇到 401 会用 OAuth 登录。
+- `autoEnableCodemode` 默认 true，当 `codemode` exposure 的服务器连接时激活 codemode。
+
+Maxma 的 YAML 适配只复制：
+
+- stdio：`command/args/env/cwd/timeout`
+- http：`url/headers/timeout`
+- allow/block → `exposure/toolExposure`
+
+没有复制 `description`、`oauth`、`auth`、`exposure`（除 allow/block 推导）、`autoEnableCodemode`；`enabled:false` 直接跳过。
+
+后果：
+
+- 用户在 `~/.pi/agent/mcp.json` 或项目 `.pi/mcp.json` 里已有的 MCP 配置不会生效。`capabilities.ts:230-250` 已经把这个覆盖关系写进“配置冲突”提示，说明产品自己也知道。
+- 从 pi CLI 迁移过来的用户，需要把 MCP 服务器重新录入 Maxma 的 YAML。
+- `description` 丢失会让未来 `tool_search` 的服务器级排序/`describeNamespace()` 缺少语义信息。
+
+### 5.2 MCP OAuth 是“状态展示”，不是“连接凭据”
+
+`bun-backend/src/routes/mcp-oauth.ts` 把 token 写到 `api/data/mcp_oauth_tokens.yaml`；`bun-backend/src/routes/mcp/oauth-routes.ts:143-150` 只用它来返回 `/api/mcp/oauth/status/*`。全仓没有把 token 注入 `mcp_servers.yaml` 的 headers，也没有写 pi 的 `~/.pi/agent/mcp-auth.json`。
+
+pi 的 `docs/mcp.md:115-131`：
+
+> Pi ... stores tokens in `~/.pi/agent/mcp-auth.json`, and refreshes access tokens when they expire or the server rejects them.
+
+也就是说：
+
+- UI 里点“授权”后，状态接口会显示“已授权”；
+- 但 pi 的 MCP 扩展连接服务器时不会读这份 YAML token；
+- 服务器仍然会 401，除非用户手动把 token 填进 headers。
+
+这是典型的“界面有、链路没有”。
+
+### 5.3 热重载与自动发现
+
+- `bun-sidecar/src/kernel/bridge/interaction.ts:60-66` 的 `reload_mcp_for_session` 直接返回 `{status:"noop"}`，而 `docs/contracts/agent-rpc.md:61` 写的是“重连 MCP 并 `refreshMCPTools`；配置变更后必须调用或新建会话”。文档与实现漂移。
+- `bun-backend/src/routes/capabilities.ts:461-462` 的 `discovered_mcp` 恒为 `[]`，因为 kernel 没有对应 RPC；能力页的“自动发现”区域永远是空的。
+- `mcp.ts` 的 `scope: "extension"` 让所有服务器都绕过 pi 的 project/global 配置优先级；项目信任对 MCP 配置也不起作用（因为根本不读项目 `mcp.json`）。
+
+### 5.4 建议修复
+
+两条路线，建议优先 A：
+
+**A. 回到 pi 原生配置（推荐，继承度最高）**
+
+- `createMcpExtension()` 不传 `loadConfig`，让 pi 自己读 `mcp.json` / `.pi/mcp.json` / `mcp-auth.json`。
+- Maxma 的 `mcp_servers.yaml` 改成“导入/导出/迁移”层：启动时把 YAML 合并进 `mcp.json`，或提供一次性迁移；UI 仍可编辑 YAML，但写回 `mcp.json`。
+- `loadMcpConfig({ projectTrusted })` 自然继承项目信任；OAuth/`description`/`deferred`/`autoEnableCodemode` 全部回来。
+
+**B. 保留 YAML，但补齐适配**
+
+- 复制 `description`、`oauth`、`auth`、`exposure`、`autoEnableCodemode`。
+- 把 Maxma OAuth token 适配成 pi 的 `mcp-auth.json`，或反向让 pi 的 OAuth 结果写回 YAML。
+- 支持 `deferred`；接 `tool_search`。
+- `reload_mcp_for_session` 要么真正重建 MCP 扩展/会话，要么把文档改成“noop，需重建会话”，不要让 UI 和契约撒谎。
+- `discovered_mcp` 从 pi 的 MCP 连接状态/配置中生成。
+
+---
+
+## 6. P1：扩展命令与自定义消息没有进入 UI
+
+### 6.1 扩展对象有能力，Maxma 没消费
+
+pi 的 `Extension` 接口（`dist/core/extensions/types.d.ts:1743-1757`）包含：
+
+```ts
+handlers, tools, messageRenderers, toolRenderers,
+entryRenderers, commands, flags, shortcuts
+```
+
+实测加载的扩展对象也确实有这些键：
+
+```json
+["path","resolvedPath","sourceInfo","handlers","tools",
+ "messageRenderers","entryRenderers","commands","flags","shortcuts"]
+```
+
+Maxma 的 `bindExtensions`（`pi-session.ts:239-241`）只传了 `uiContext`：
+
+```ts
+await session.bindExtensions({
+  ...(opts.uiContext ? { uiContext: opts.uiContext, mode: "rpc" } : {}),
+});
+```
+
+`ExtensionBindings` 还支持 `commandContextActions`、`abortHandler`、`shutdownHandler`、`onError`（`agent-session.d.ts:168-175`），Maxma 都没有绑定。
+
+### 6.2 命令发现缺失
+
+全仓 `rg "get_commands|getRegisteredCommands|getCommands"` 零命中。
+
+pi 的 `AgentSession` 暴露 `session.extensionRunner.getRegisteredCommands()`；`docs/rpc-commands.md:788-834` 也有 `get_commands` 契约；`docs/extensions.md:1770` 说 `pi.getCommands()` 包含扩展命令、prompt templates、skill commands。
+
+Maxma 只实现了 `list_prompt_templates`（`context-export.ts:146-156`），前端斜杠菜单是：
+
+- 10 条硬编码命令；
+- `list_prompt_templates` 返回的 prompt templates。
+
+扩展通过 `pi.registerCommand()` 注册的命令、技能目录生成的 `/skill:<name>` 都不会出现在补全里。用户只能盲打；打错就变成普通文本发给模型。
+
+### 6.3 自定义消息被丢弃
+
+`events.ts:192-219` 的 `message_end`：
+
+```ts
+if (message?.role && message.role !== "assistant") return null;
+```
+
+`custom` 角色的消息直接返回 `null`；全仓 `rg "messageRenderer|registerMessageRenderer|sendCustomMessage"` 零命中。
+
+pi 扩展用 `pi.sendMessage()` 注入的自定义消息、用 `registerMessageRenderer()` 注册的渲染器，在 Maxma 里既没有事件，也没有 UI 落点。扩展“能跑”，但用户“看不见”。
+
+### 6.4 建议修复
+
+1. 新增 `get_commands` RPC：合并
+   - `session.extensionRunner.getRegisteredCommands()`；
+   - `session.promptTemplates`；
+   - `session.resourceLoader.getSkills()` 生成的 `/skill:<name>`。
+2. 前端斜杠菜单改用 `get_commands`，保留本地 10 条作为 fallback；每条标注 source（extension/template/skill/local）。
+3. `message_end` 增加 `custom` 分支，发 `custom_message` 事件；前端至少渲染为系统卡片/通知，支持 `messageRenderers` 的简化映射。
+4. `bindExtensions` 补 `commandContextActions`、`abortHandler`、`onError`；命令里调用 `newSession/fork/navigateTree/switchSession/reload` 时映射到 Maxma 现有 RPC。
+5. 扩展快照（`extensions.ts`）增加 `commands`、`tools`、`messageRenderers` 的只读摘要，扩展页不再只显示“启用/禁用”。
+
+---
+
+## 7. P1：提示与模型控制面存在“死参数”
+
+### 7.1 `thinking` / `temperature` / `max_tokens` 的传递链
+
+前端 `web/src/hooks/useChat.ts:456-461` 每轮发送：
+
+```ts
+temperature: cs.temperature,
+max_tokens: cs.maxTokens,
+thinking: cs.thinkingLevel,
+```
+
+后端 `bun-backend/src/routes/chat/client-messages.ts:525-539` 把它们塞进 `promptOptions`：
+
+```ts
+...(payload.thinking ? { thinking_level: payload.thinking } : {}),
+...(payload.temperature ... ? { temperature: payload.temperature } : {}),
+...(payload.max_tokens ... ? { max_tokens: ... } : {}),
+```
+
+然后 `hub.callRpc("prompt", { message, ...promptOptions })`（`:569-573`）。
+
+但 `bun-sidecar/src/kernel/bridge/session-lifecycle.ts:20-41` 的 `rpcPrompt` 只读 `params.message`，其余全部忽略。
+
+pi 的 `PromptOptions`（`agent-session.d.ts:179-190`）只有：
+
+```ts
+expandPromptTemplates, images, streamingBehavior, source, preflightResult
+```
+
+没有 `temperature` / `max_tokens`；`thinking` 应该走 `session.setThinkingLevel()`，但 Maxma 没有 `set_thinking_level` RPC（只有 `get_thinking_levels`）。
+
+### 7.2 精确影响
+
+- `temperature`：全仓只有前端 store、后端 envelope、`dsh` 插件的独立桥使用；主聊天链路没有任何引擎消费者。**完全无效。**
+- `max_tokens`：在 `bridge-pi.ts:263-265` 传给 `resolvePiModel`，只在“注册自定义 provider”时作为 `model.maxTokens` 生效；对 registry 里已有的模型、对逐轮请求无效。UI 写的“单轮 max_tokens”不成立。
+- `thinking`：每轮发送的 `thinking_level` 被 `rpcPrompt` 丢弃。设置页的 `thinkingBudgets` 是引擎真实设置，但“当前会话思考档位”选择器不生效。
+- `images`：`rpcPrompt` 没有 `images` 参数；`useComposerAttachments` 把图片上传成路径引用，模型只能通过 `read` 工具间接看到。`images.autoResize` / `blockImages` 对 `read` 工具进入上下文的图片有效，但“把图片作为用户消息原生发送”没有接。
+- 自定义 provider 注册时 `input: ["text"]`（`model.ts:136`），即使以后接图片，声明也不支持图片能力。
+
+### 7.3 模型 OAuth
+
+全仓 `rg "modelRuntime\\.login|\\.logout\\(|AuthInteraction"` 零命中。
+
+`web/src/components/jetHub/ProviderPanel.tsx:623` 直接写着：
+
+> `{current.id} 不使用浏览器授权登录（它有自己的接入口，尚未接入）。`
+
+pi 的 `ModelRuntime.login(providerId, type, interaction)` / `logout()` 是公开 API（`model-runtime.d.ts:107-108`），`AuthInteraction` 支持 `prompt/notify`（`pi-ai/dist/auth/types.d.ts:161-165`）。Maxma 没有把 Web 端的“浏览器打开授权页 + 粘贴回调 URL”映射进去。
+
+### 7.4 建议修复
+
+1. **立刻做**：增加 `set_thinking_level` RPC；`rpcPrompt` 在调用 `orchestratePiPrompt` 前按 `thinking_level` 调用 `session.setThinkingLevel()`，或前端改为显式 RPC。
+2. **不要再假装支持**：`temperature` 和逐轮 `max_tokens` 在 pi 1.5 的 `PromptOptions` 里没有落点。要么从 UI 移除/标灰，要么在 provider 适配层实现请求级参数（风险高，需单独设计），不要继续静默丢弃。
+3. **模型登录**：用 `ModelRuntime.login` + `AuthInteraction` 接一个 Web 授权流；至少支持“打开授权页 → 回调 URL → 完成登录/登出”。如果只支持 API key，ProviderPanel 的文案要明确写“当前宿主仅支持 API key”。
+4. **图片**：如果要做原生多模态，给 `prompt` RPC 增加 `images`，前端把附件转成 `ImageContent`；同时自定义 provider 的 `input` 不能写死 `["text"]`。如果暂不做，UI 把“发送图片”改成“加入图片引用（模型按需读取）”，不要暗示原生图片消息。
+
+---
+
+## 8. P1：设置默认值、枚举与生效时机漂移
+
+### 8.1 队列模式：`applyOverrides` 不会更新运行时
+
+`bun-sidecar/src/kernel/bridge/settings-permission.ts:34-51` 的 `set_settings` 只做：
+
+```ts
+record.session.settingsManager.applyOverrides(overrides);
+await record.session.settingsManager.flush();
+```
+
+`pi-session.ts:375-383` 在 `createAgentSession` 之后才 `applyOverrides`。
+
+pi 的 `AgentSession` 只在 `reload()` 里调用 `syncQueueModesFromSettings()`（`agent-session.js:2200-2203`、`:3026`），构造时不调用；`applyOverrides` 也不会自动同步。
+
+实测：
+
+```json
+{"before":"one-at-a-time","afterOverride":"one-at-a-time","afterSync":"all"}
+```
+
+即：`applyOverrides({steeringMode:"all"})` 后当前会话仍是 `one-at-a-time`；手动 `syncQueueModesFromSettings()` 才变成 `all`。
+
+新会话也不读 settings 文件里的队列模式。把 `agent/settings.json` 写成 `{"steeringMode":"all","followUpMode":"all"}` 后新建会话：
+
+```json
+{"case":"new-session settings=all","steeringMode":"one-at-a-time","followUpMode":"one-at-a-time"}
+```
+
+说明 `AgentSession` 构造时并没有把队列模式从 settings 同步到 agent；Maxma 既没有在构造前注入 SettingsManager，也没有在构造后调用 `syncQueueModesFromSettings()`。因此设置页改“转向模式/追补模式”对当前会话和新会话都不生效。
+
+### 8.2 UI 默认值/枚举与 pi 不一致
+
+`web/src/views/SettingsView.tsx`：
+
+- `steeringMode` 默认显示 `'all'`（`:376`），pi 默认是 `one-at-a-time`（`settings-defaults.d.ts:5`）。
+- `followUpMode` 选项是 `queue` / `steer`（`:385-388`），pi 的合法枚举是 `all` / `one-at-a-time`（`settings-defaults.d.ts:6`）。`queue` 和 `steer` 不是合法值。
+- `retry.enabled` 用 `=== true` 判断（`:359`），缺省显示关闭；pi 默认 `true`。
+- `retry.baseDelayMs` fallback 是 `1000`（`:367`），pi 默认 `2000`（`settings-defaults.d.ts:19`）。
+
+这些不是“审美差异”，是用户拨了开关但引擎不按这个值跑，或者 UI 显示的值根本不是引擎默认值。
+
+### 8.3 建议修复
+
+1. `createMaxmaSession` 接受一个已 `applyOverrides` 的 `SettingsManager`，在 `createAgentSession` 之前传入；或者创建后立刻调用 `session.syncQueueModesFromSettings()`，并对 `thinking` 调 `setThinkingLevel`。
+2. `set_settings` 对受运行时缓存的键做同步：
+   - `steeringMode` / `followUpMode` → `syncQueueModesFromSettings()`；
+   - `defaultThinkingLevel` → 按产品语义决定是否 `setThinkingLevel`；
+   - `retry.enabled` / `autoCompaction` → 对应 setter（如果引擎有）。
+3. 修正 SettingsView 的默认值和枚举；`followUpMode` 改为 `all` / `one-at-a-time`。
+4. 在 `pi-contract.ts` 增加“默认值/枚举快照”，测试直接对照 pi 的 `SETTINGS_DEFAULTS`；不要让 UI 手抄第二份。
+5. 验收：改 `steeringMode` 后当前会话 `session.steeringMode` 立即变化；新会话也按新值启动。
+
+---
+
+## 9. P1：自定义工具丢掉了取消与进度能力
+
+### 9.1 事实
+
+pi 的 `ToolDefinition.execute` 签名（`dist/core/extensions/types.d.ts:533`）：
+
+```ts
+execute(
+  toolCallId: string,
+  params: Static<TParams>,
+  signal: AbortSignal | undefined,
+  onUpdate: AgentToolUpdateCallback<TDetails> | undefined,
+  ctx: ExtensionToolContext,
+): Promise<AgentToolResult<TDetails>>;
+```
+
+Maxma 的 `MaxmaToolDescriptor.execute` 只有两个参数（`bun-sidecar/src/tools/descriptor.ts:44-57`）：
+
+```ts
+execute(toolCallId: string, params: Record<string, unknown>): Promise<MaxmaToolResult>;
+```
+
+`adaptDescriptorToPi`（`bun-sidecar/src/kernel/tools.ts:41-56`）也只转两个参数：
+
+```ts
+async execute(toolCallId, params) {
+  const result = await descriptor.execute(toolCallId, params);
+  return { details: undefined, ...result };
+}
+```
+
+`signal`、`onUpdate`、`ctx` 全部被忽略。文件里的注释“Maxma 执行体不消费 signal/onUpdate/ctx（纯读写本地文件）”与事实不符：`web_fetch`、`browser_*`、`office`、`code_search` 都可能是长耗时/可取消操作。
+
+`events.ts:150-152` 虽然把 `tool_execution_update` 映射成 `tool_update`，但 Maxma 自定义工具从不调用 `onUpdate`，所以这个事件对它们基本不会出现。
+
+### 9.2 影响
+
+- 用户点“取消”时，长耗时的 web/browser/office 工具不会收到 abort signal，可能继续跑、继续写文件、继续占用网络。
+- 工具无法推送部分结果/进度，前端只能等 `tool_end`。
+- 扩展工具（走 pi 原生 `defineTool`）有 signal/onUpdate；Maxma 自定义工具没有，工具面行为不一致。
+
+### 9.3 建议修复
+
+1. `MaxmaToolDescriptor.execute` 增加可选第三/第四/第五参数：`signal?: AbortSignal`、`onUpdate?: ...`、`ctx?: ...`；保持向后兼容（现有实现可以不声明）。
+2. `adaptDescriptorToPi` 原样透传三个参数。
+3. 先接 `web_fetch`、`browser_*`、`office`、`code_search` 的 abort；`onUpdate` 至少让长任务能发“进度/阶段”事件。
+4. 增加测试：取消会话后，长工具收到 `signal.aborted`；`onUpdate` 能产生 `tool_update` 事件。
+
+---
+
+## 10. P2：会话历史与可移植性有损
+
+- `context-export.ts:206-242` 的 `get_messages` 只把 content 里的 text block 拼成字符串，返回 `role/content/usage/provider/model/timestamp`。工具结果、`custom`、`compactionSummary` 等条目不会以原样进入前端。
+- `web/src/hooks/chatTurns.ts:68-100` 的 `backendMessagesToTurns()` 只认 `human` / `ai`，工具消息明确跳过。清掉 localStorage 后，历史只剩用户/助手文本，工具卡片、压缩摘要、扩展自定义消息都丢失。
+- 全仓没有 `get_entries` RPC（pi 有 `since` 游标，可跨重启增量同步并保留压缩前历史）；没有 `clone_session`（pi 的 `clone` 复制当前活动分支）；没有 `clear_queue`。
+- 已有 `get_tree` / `navigate_tree` / `fork_session` / `undo`，所以“树/分叉”本身是继承的，缺的是“历史重建/复制/队列清理”这几个边缘能力。
+
+建议：短期至少让 `get_messages` 保留 `custom`/`toolResult` 的原始 role + structured content，或新增 `get_entries` 给前端做增量恢复；中期补 `clone_session` 和 `clear_queue`。这不是 P0，但会让“重启后继续聊”体验明显弱于 pi CLI。
+
+---
+
+## 11. P2：能力页工具目录与真实会话不一致
+
+`bun-backend/src/routes/tools.ts:38-70` 的 `currentToolList()` 是手写静态表，26 个工具。它会按 `sub_agents` 面板加 `subagent`，但不会按 cwd/平台/浏览器/画布条件变化。
+
+实测：
+
+- 不带 bridge 的 `createMaxmaSession` + `buildPiCustomTools(cwd)`：7 个内置 + 20 个自定义 = **27 个 active tools**。
+- 带 `submit_plan` 的 bridge 形状：7 个内置 + 21 个自定义 = **28 个 active tools**。
+
+对比静态表：
+
+- 静态表有 `submit_plan`，bridge 会话也确实有；但静态表没有 `send_meme`、`meme_list`，真实会话有。
+- 静态表没有 `browser_navigate/browser_read/browser_act`（桌面端才注册）；
+- 静态表没有 `canvas_read/canvas_apply/canvas_export`（画布会话才注册）。
+
+所以“26 个工具”与真实会话不是简单少一个，而是**有增有减**；普通 bridge 会话至少是 28，加上桌面浏览器/画布可到 34。
+
+更可惜的是，仓库里已经有 `bun-sidecar/src/kernel/capabilities.generated.ts`，里面按 `GENERATED_ENABLED_TOOLS` / `GENERATED_CUSTOM_TOOLS` / `GENERATED_CONDITIONAL_TOOLS` / `GENERATED_EXTRA_TOOLS` 分好了；但 `routes/tools.ts` 没有用它，而是继续维护第二份静态表。
+
+建议：
+
+1. `currentToolList()` 改成从 `GENERATED_*` + 当前面板/平台条件生成，或直接从真实会话 `getAllTools()` 快照读取。
+2. `tool_availability` 覆盖动态工具；没有会话时至少按 `GENERATED_*` 输出全部候选并标 `conditional`。
+3. 增加测试：`currentToolList()` 的 name 集合 == `buildPiCustomTools(cwd)` + 内置工具 + 条件工具的并集（允许显式排除）。
+4. 能力页显示“已配置/当前会话可用/条件可用”三态，而不是一个静态数字。
+
+---
+
+## 12. P2：设置契约与文档漂移
+
+Maxma 的 `pi-contract.ts` 是一个很好的设计：把对 pi 的名字依赖集中登记，并用 `pi-contract.test.ts` / `engine-boundary.test.ts` 对照已安装包和三侧源码。它已经抓到了很多 OMP → pi 的迁移问题。
+
+但当前契约只保证“名字存在”，不保证：
+
+- **默认值/枚举**一致（`steeringMode`、`followUpMode`、`retry.enabled`、`retry.baseDelayMs` 就是漏网）。
+- **消费路径**真实存在（`images.*` 登记为 `consumer:"pi"`，但主聊天没有原生图片路径）。
+- **RPC 语义**与文档一致（`reload_mcp_for_session` 文档写“重连”，实现是 noop）。
+- **工具目录**与真实会话一致（静态 26 vs bridge 会话 28）。
+
+建议把契约升级成四层：
+
+1. **名字层**：现有 `PI_*` 列表。
+2. **默认值/枚举层**：从 pi 的 `SETTINGS_DEFAULTS` / schema 生成快照，测试对照；UI 从 API 读，不手抄。
+3. **消费路径层**：每个登记项必须有“谁读/谁写/什么条件下生效”的测试或代码引用；`consumer:"pi"` 不能只靠注释。
+4. **RPC 契约层**：`docs/contracts/agent-rpc.md` 的方法与 kernel handler 做表驱动测试；文档写“重连”就必须有重连，否则改文档。
+
+---
+
+## 13. 已经继承得好的部分
+
+这部分要明确说清楚，避免把 Maxma 误判成“只套了个壳”：
+
+- **会话内核**：官方 `createAgentSession` + `SessionManager`；恢复、分叉、树、标签、压缩、重试、steer/follow-up、取消、`agent_settled` 的 done 语义都接了。
+- **模型层**：`ModelRuntime`、`models.json`、自定义 provider、运行时 API key、思考档位枚举、usage/cost、虚拟模型 `routedModel`。
+- **扩展基础**：`DefaultResourceLoader`、`bindExtensions`、真实 `uiContext`（`confirm/select/input/editor/notify` 能落到前端）、禁用清单、扩展市场。
+- **技能/提示词**：ResourceLoader 扫描技能与 prompt templates；`/api/skills/discovered`；`appendSystemPrompt` 人设注入。
+- **MCP 传输**：官方 `createMcpExtension`、stdio/http、`codemode`（有 MCP 时）、allow/block → direct/hidden。
+- **自定义工具**：官方 `defineTool`、TypeBox schema、`annotations`、嵌套 `parentToolCallId`、工具事件。
+- **可观测/导出**：`get_session_stats`、context usage、HTML/JSONL 导出、`context_edit`、checkpoint、`get_tree`。
+- **Maxma 自己的安全扩展**：blocker、path-policy、approval、audit 都是真实 inline extension，不是装饰。
+
+问题不是“没接 pi”，而是“接上了主库，边缘能力还没有完全对齐”。
+
+---
+
+## 14. 建议整改顺序
+
+| 阶段 | 内容 | 验收 | 风险 |
+|---|---|---|---|
+| W0 安全热修 | 项目信任默认拒绝；`.pi` 扩展/设置/技能、`cwd/.agents/skills` 纳入信任；UI 信任确认 | 未信任时 marker 不写出；`defaultProjectTrust:"never"` 不加载；`.agents/skills` 不进入 `getSkills()` | 高：会改变现有项目扩展行为，需要产品确认默认策略 |
+| W1 工具发现 | 常驻 `codemode` + `tool_search`；`defaultTools` 激活；MCP `deferred` | 普通会话有 `tool_search`；无 MCP 也有 `codemode`；deferred 工具可被搜出 | 中：工具上下文/激活策略变化，需要回归工具选择 |
+| W2 MCP 原生化 | 优先回到 `mcp.json` / `mcp-auth.json`；YAML 做导入/导出；`reload_mcp` 真实实现或改文档 | pi 已有 MCP 配置可用；OAuth 登录后能连上；`discovered_mcp` 非空 | 高：涉及配置迁移与 OAuth 流程 |
+| W3 控制面 | `set_thinking_level`；`temperature`/`max_tokens` 移除或明确标不支持；模型 OAuth；图片决策 | 改思考档位当前会话立即生效；不再有静默丢弃的参数 | 中：UI 变更，需产品确认 |
+| W4 扩展面 | `get_commands`、斜杠菜单、custom message、`commandContextActions` | 扩展命令/技能命令可见；自定义消息可见；命令内 newSession/fork 可用 | 中：前端交互改动 |
+| W5 设置契约 | 默认值/枚举快照；构造前注入 SettingsManager；`set_settings` 同步 | 设置页默认值 = pi 默认；队列模式即时生效 | 低-中：测试覆盖要求高 |
+| W6 历史/目录 | `get_entries`、`clone_session`、`clear_queue`；能力页工具目录真实化 | 清 localStorage 后工具/摘要可恢复；能力页数字 = 实际 | 低：增量功能 |
+
+**建议先做 W0，且 W0 不要和 W1–W6 混在一个 PR 里。** 项目信任是安全边界，应该单独评审、单独回归、单独发补丁。
+
+---
+
+## 15. 需要拍板的问题
+
+1. **项目信任默认值**：`never`（最安全，但项目扩展全失效）/ `ask`（RPC 下等同拒绝 + UI 询问）/ `always`（保持现状）。建议 `ask → 非交互拒绝 + 显式信任 UI`。
+2. **MCP 路线**：回到 pi 原生 `mcp.json`（继承度最高，但要迁移 YAML），还是保留 YAML + 补齐 OAuth/deferred 适配（改动小，但永远差一层）？
+3. **`temperature` / `max_tokens`**：从 UI 移除，还是做 provider 适配层？pi 1.5 的 `PromptOptions` 没有这两个字段，硬接会侵入 provider 请求层。
+4. **图片**：做原生 `images` 多模态，还是明确改成“图片引用，模型按需 read”？
+5. **扩展命令优先级**：先做 `get_commands`（可见性），还是先做 `commandContextActions`（命令内 newSession/fork 的能力）？
+
+---
+
+## 16. 复现与证据
+
+证据目录：`dev_docs/validation/2026-12-13/pi-inheritance-audit/`
+
+- `trust-probe.log`
+  - `DefaultResourceLoader` 元数据：`projectTrusted:true`、`extensionCount:1`；
+  - `createMaxmaSession` 写出 `loaded.marker`；
+  - `defaultProjectTrust:"never"` 仍为 `true/1`；
+  - 显式拒绝对照：`false/0`、marker 不存在；
+  - 项目 `.agents/skills` 在 `projectTrusted:false` 下仍加载。
+- `queue-mode-probe.log`
+  - `before=one-at-a-time`、`afterOverride=one-at-a-time`、`afterSync=all`；
+  - 新会话 settings 写成 `all` 仍得到 `one-at-a-time/one-at-a-time`。
+- `tool-surface-probe.log`
+  - 不带 bridge：`custom=20`、`active=27`、`hasToolSearch=false`；
+  - bridge 形状（加 `submit_plan`）：`custom=21`、`active=28`、`hasToolSearch=false`。
+
+复现要点：
+
+- 临时项目：`D:\Temp\maxma-trust-probe`，扩展 `.pi/extensions/probe.js` 顶层写 `loaded.marker`；技能 `.agents/skills/trust-probe-skill/SKILL.md`。
+- 隔离 `agentDir`：`D:\Temp\maxma-trust-probe\agent`、`...\agent-never`；不要用真实 `~/.pi/agent`。
+- 运行目录：`D:\Maxma\MaxmaHere\bun-sidecar`；使用 Bun 直接跑 `.mjs` 探针。
+- 所有探针只验证“是否加载/是否生效”，不验证 UI 像素、打包产物或真实 MCP 服务器连接。
+
+**边界说明**：本报告没有修改产品代码，也没有提交 git；`trust-probe`/`queue-mode`/`tool-surface` 是行为探针，不是产品功能。真实 MCP OAuth、长工具取消、模型 OAuth 登录属于代码路径判断，未做端到端联网验证。临时探针项目与仓库内 `.tmp-*` 文件已清理，仅保留上述日志。
+
+---
+
+## 17. W0 修复记录（2026-12-13）
+
+> 这一节是执行记录，不改变第 0–16 节的原始审计证据。
+
+### 17.1 W0a 项目信任闸门
+
+改动：
+
+- 新增 `bun-sidecar/src/kernel/project-trust.ts`：
+  - `defaultProjectTrust` 的 `always/never/ask` 语义；
+  - `ask` 下按 `realpath(cwd)` 查 Maxma 项目信任存储；
+  - `agent/maxma-project-trust.json` 原子写、损坏文件按“无记录”处理（安全侧拒绝）。
+- `bun-sidecar/src/kernel/pi-session.ts`：
+  - 信任在 `DefaultResourceLoader` 构造前解析，避免 `additionalSkillPaths` 先注入；
+  - `SettingsManager.create(cwd, agentDir, { projectTrusted: false })` 作为基线；
+  - `resourceLoader.reload({ resolveProjectTrust })` 两处都传；
+  - `settingsManager` 同时传给 loader 与 `createAgentSession`。
+- `bun-sidecar/src/kernel/skills.ts`：
+  - `maxmaSkillPaths(cwd, enabled, projectTrusted=false)`，项目 `.agents/skills` 只在信任后加入；
+  - `discoverMaxmaSkills()` 默认仍展示项目技能，但建会话路径显式按信任结果传。
+- `bun-backend/src/routes/capabilities.ts`：
+  - 项目 `.pi` 文案改为“受项目信任控制”；
+  - `config_sources.project_trust` 暴露 cwd / trusted / stored / default / source / store_path；
+  - 新增 `GET/POST /api/project-trust`。
+- `web/src/views/CapabilitiesView.tsx`：
+  - 配置来源里展示项目信任状态；
+  - `ask` 模式下提供“信任此项目/取消信任”按钮。
+- `bun-sidecar/src/kernel/bridge/context-export.ts`：
+  - `reload_session_resources` 重载前按当前信任存储重新判定一次，避免 SettingsManager 保留旧 trust 状态。
+
+### 17.2 实测结果
+
+`trust-probe-w0a.log`：
+
+```json
+{"case":"ask","trust":{"trusted":false,"source":"default:ask"},"marker":false,"projectExtension":false,"projectSkill":false}
+{"case":"never","trust":{"trusted":false,"source":"default:never"},"marker":false,"projectExtension":false,"projectSkill":false}
+{"case":"always","trust":{"trusted":true,"source":"default:always"},"marker":true,"projectExtension":true,"projectSkill":true}
+{"case":"store-separate-project","trust":{"trusted":true,"source":"project-store"},"marker":true,"projectExtension":true,"projectSkill":true}
+```
+
+结论：未信任时项目扩展不执行、项目技能不进入会话；`never` 被尊重；`always` 和显式项目记录可放行。
+
+### 17.3 测试与剩余边界
+
+- `bun-sidecar/tests/project-trust.test.ts`：4 例覆盖 ask/never/always/store。
+- `bun-sidecar/tests/kernel.test.ts`：项目技能改为“未信任不加载、显式信任后加载”。
+- `bun-sidecar/tests/skills.test.ts`：默认路径不含项目技能。
+- `bun-backend/tests/routes-2.5.test.ts`：`GET/POST /api/project-trust` 真实读写。
+- sidecar 全量 429 pass；三端 `tsc` 0 错。
+
+剩余边界（明确记录，不假装已解决）：
+
+- W0b 的“信任后当前会话立即加载项目 `.agents/skills`”仍受 loader 构造时 `additionalSkillPaths` 固定影响；当前会话 reload 能重新判定 `.pi` 扩展并加载，但项目技能需要新建会话。后续可在 `extendResources` 或重建 loader 上补。
+- 项目信任存储目前是 Maxma 自己的 `maxma-project-trust.json`，没有写回 pi 的 per-project trust store；`defaultProjectTrust` 仍以 pi 全局设置为准。
+- 信任 UI 尚未在聊天页的项目卡上做二次确认；能力页按钮已经可用。
+
+---
+
+## 18. W1–W6 执行记录（2026-12-13，按批准顺序）
+
+> 这一节记录本轮实际落地的代码与验证，不把“已接 RPC”说成“端到端全量继承”。
+
+### 18.1 W1 工具发现与能力目录
+
+- `createToolSearchExtension()` 常驻注册；默认活动集显式加入 `tool_search`。
+- 移除 `setActiveToolsByName(getAllTools())` 的全量激活；改为“registry 白名单 + 活动集收窄”：
+  - `deferred` / `codemode` / `hidden` 自定义工具仍注册，但不默认进入活动集；
+  - `tool_search` 命中后再激活。
+- `read_only` 档不再装配 codemode；MCP 的 `codemode` 暴露降级为 `deferred`（`applyMcpExposurePolicy`），由 tool_search 逐个加载。
+- MCP YAML 支持 `exposure` / `tool_exposure` 透传。
+- 后端工具清单一律从 `capabilities.generated.ts` 派生，新增 `tool_search` 展示项；能力页 `features.tools.discovery` 暴露 `tool_search: always`、`codemode: mcp-only`、`read_only_mcp_exposure: deferred`。
+- 测试：`kernel.test.ts` 新增“默认活动集含 tool_search、不含 powershell”“deferred 工具 Search 后进入活动集”“read_only 暴露降级”。
+
+### 18.2 W2 MCP 原生化
+
+- `loadMergedMcpConfig()`：原生 `<agentDir>/mcp.json` + 受信任项目 `.pi/mcp.json` + Maxma YAML 合并。
+  - 项目条目带 `command`/`url`/`type` 时整体替换；只带 `enabled`/`exposure`/`toolExposure` 时字段覆盖。
+  - YAML 同名条目覆盖原生；YAML 条目以 `extension` scope 注入，避免 `/mcp` 把改动写回 YAML。
+  - 损坏的 `mcp.json` 只报稳定错误，不阻断其他来源。
+- `createMcpExtension({ loadConfig })` 使用合并视图；仍由 pi 默认 `mcp-auth.json` 做 OAuth 凭据存储。
+- `reload_mcp_for_session` 不再 noop：真实 `session.reload()`，返回 MCP 工具数/服务器名。
+- `/api/capabilities.discovered_mcp` 从活跃会话真实 `mcp__` 工具读取。
+- 测试：`mcp-config.test.ts` 覆盖原生/项目信任/损坏 JSON；`bridge-pi-rpc.test.ts` 覆盖 reload 回执。
+
+### 18.3 W3 提示控制面
+
+- 新增 `set_thinking_level` RPC（7 档校验，落到 `session.setThinkingLevel`，回执真实档位）。
+- `prompt` 接受 `thinking_level`，在排队执行前设置；不再把 `temperature` / `max_tokens` 塞进 `PromptOptions`。
+- 后端聊天链路删除 `temperature` / `max_tokens` prompt 参数；前端不再发送；设置页/聊天模型面板改为“由模型与 provider 决定”，去掉无效旋钮。
+- 测试：`get_session_state` 与 `set_thinking_level` 回执一致（按模型能力钳制）。
+
+### 18.4 W4 扩展命令
+
+- 新增 `get_commands` RPC：`session.extensionRunner.getRegisteredCommands()`，只回 source/scope，不外泄绝对路径。
+- 新增 `GET /api/sessions/:id/commands`；前端斜杠菜单合并“本地命令 + 提示词模板 + 扩展命令”，扩展命令带“扩展”标记。
+- 未完成：自定义消息（custom message）专用渲染器与 `commandContextActions` 的完整交互，仍需单独做，不在本轮假装完成。
+
+### 18.5 W5 设置契约
+
+- 设置页默认值与 pi `settings-defaults` 对齐：`steeringMode`/`followUpMode` 默认 `one-at-a-time`，`followUpMode` 枚举改为 `one-at-a-time|all`，`retry.enabled` 默认 true，`retry.baseDelayMs` 默认 2000。
+- 会话构造前注入 `SettingsManager`（W0a 已完成）；`set_settings` 继续走 `applyOverrides + flush`，`set_thinking_level` 走 session 级真值。
+- 未完成：模型 OAuth 登录面；需要 provider 级 OAuth 设计与凭据迁移，不在本轮硬塞。
+
+### 18.6 W6 历史与可移植性
+
+- 新增 `get_entries` RPC：返回 append-only `sessionManager.getEntries()`，带 total/truncated。
+- 新增 `clone_session` RPC：`SessionManager.forkFrom` 复制当前叶为止完整历史；后端 `/clone` 自动 resume 成活会话。
+- 新增 `clear_queue` RPC：`session.clearQueue()` 清空 steer/followUp 队列并回执文本。
+- 新增后端 `/entries`、`/clone`、`/queue/clear`；前端 API 已接。
+- 未完成：结构化历史恢复（把 entries 重新灌回新会话的 UI）仍只做到“可读 + 可克隆”，没有做全量导入向导。
+
+### 18.7 回归结果
+
+- `bun-sidecar`：429 pass / 0 fail。
+- `bun-backend`：639 pass / 1 fail；唯一失败是既有 `magpie provider > magpie 不可达时同步失败但保留现有模型` 的全量套件环境竞争（单独跑通过，与本轮改动文件无关；延迟 bootstrap 定时器会改 `MAXMA_DATA_DIR` 上下文）。需要在后续单独修测试隔离，不能当作已通过。
+- `web`：309 pass / 0 fail；`bun run build` 成功。
+- 三端 `tsc --noEmit`：0 错。
+
+### 18.8 明确的未完成项
+
+- 模型 OAuth 登录（W3 剩余）。
+- 自定义消息渲染与扩展命令上下文动作（W4 剩余）。
+- 结构化历史导入向导（W6 剩余）。
+- 信任后当前会话项目技能热加入（W0 已知边界）。
+- `bun-backend` 的 magpie 全量套件 flake（测试隔离问题）。
+
