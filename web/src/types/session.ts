@@ -36,6 +36,10 @@ export interface SessionHistoryEntry {
 
 export interface SessionHistoryResponse {
   sessions: SessionHistoryEntry[]
+  /** 后端还有下一页（S3 抽屉“加载更多”）。 */
+  has_more?: boolean
+  offset?: number
+  query?: string
 }
 
 export interface SessionDiagnostic {

@@ -15,11 +15,19 @@ export function handleListPersistedSessions(
   params: Record<string, unknown>,
   id: number | null,
 ): void {
-  const raw = Number(params?.limit);
-  const limit = Number.isFinite(raw) ? Math.min(Math.max(Math.trunc(raw), 1), 200) : 50;
+  const rawLimit = Number(params?.limit);
+  const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(Math.trunc(rawLimit), 1), 200) : 50;
+  const rawOffset = Number(params?.offset);
+  const offset = Number.isFinite(rawOffset) ? Math.min(Math.max(Math.trunc(rawOffset), 0), 100_000) : 0;
+  const query = typeof params?.query === "string" ? params.query.trim().slice(0, 200) : "";
   // file 是后端内部用于 resume 的路径，不给前端（也不给 REST 响应）。
-  const sessions = listPersistedSessions(limit).map(({ file: _file, ...rest }) => rest);
-  deps.io.send(id, { sessions });
+  const { sessions, hasMore } = listPersistedSessions(limit, undefined, query, offset);
+  deps.io.send(id, {
+    sessions: sessions.map(({ file: _file, ...rest }) => rest),
+    has_more: hasMore,
+    offset,
+    query,
+  });
 }
 
 /** `delete_persisted_session`：只删磁盘文件，hub 里活着的会话由 destroy_session 管。 */

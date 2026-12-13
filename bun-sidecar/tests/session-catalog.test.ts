@@ -64,7 +64,7 @@ describe("session-catalog（磁盘发现）", () => {
     writeSession({ preview: "重启前的问题" });
     writeSession({ id: "fedcba9876543210fedcba9876543210", preview: "数组形式的问题", contentType: "array" });
 
-    const list = listPersistedSessions(50, root);
+    const list = listPersistedSessions(50, root).sessions;
     expect(list).toHaveLength(2);
     const byId = new Map(list.map((s) => [s.session_id, s]));
     expect(byId.get(SID)?.message_count).toBe(2);
@@ -76,7 +76,7 @@ describe("session-catalog（磁盘发现）", () => {
     writeSession({ name: "排版与空态的收口" });
     writeSession({ id: "fedcba9876543210fedcba9876543210" });
 
-    const list = listPersistedSessions(50, root);
+    const list = listPersistedSessions(50, root).sessions;
     const byId = new Map(list.map((s) => [s.session_id, s]));
     // 名字不在 header 里，而在一条 session_info 条目里：漏读它，重命名过的会话
     // 一重启就退回「会话 <id 前 8 位>」。
@@ -88,7 +88,7 @@ describe("session-catalog（磁盘发现）", () => {
     const file = writeSession({ name: "待删的会话" });
     fs.writeFileSync(path.join(sessionDir(root), "broken.jsonl"), '{"type":"session","vers');
 
-    expect(listPersistedSessions(50, root).map((s) => s.session_id)).toEqual([SID]);
+    expect(listPersistedSessions(50, root).sessions.map((s) => s.session_id)).toEqual([SID]);
     expect(findPersistedSession(SID, root)?.name).toBe("待删的会话");
     // 带连字符的 uuid 用同一份归一化规则匹配。
     expect(findPersistedSession("01234567-89ab-cdef-0123-456789abcdef", root)?.session_id).toBe(SID);
@@ -99,6 +99,29 @@ describe("session-catalog（磁盘发现）", () => {
     expect(findPersistedSession(SID, root)).toBeNull();
   });
 
+  test("S3：offset/has_more 分页与 query 服务端搜索", () => {
+    writeSession({ preview: "苹果采购清单", name: "水果" });
+    writeSession({ id: "fedcba9876543210fedcba9876543210", preview: "香蕉库存", name: "仓库" });
+    writeSession({ id: "00112233445566778899aabbccddeeff", preview: "橙子价格", name: "报价" });
+
+    const first = listPersistedSessions(2, root);
+    expect(first.sessions).toHaveLength(2);
+    expect(first.hasMore).toBe(true);
+    const second = listPersistedSessions(2, root, "", 2);
+    expect(second.sessions).toHaveLength(1);
+    expect(second.hasMore).toBe(false);
+    expect(new Set([...first.sessions, ...second.sessions].map((s) => s.session_id)).size).toBe(3);
+
+    const apple = listPersistedSessions(50, root, "苹果");
+    expect(apple.sessions).toHaveLength(1);
+    expect(apple.sessions[0]!.preview).toContain("苹果");
+    expect(apple.hasMore).toBe(false);
+    // 名字也参与搜索（重命名过的会话不该只能靠预览找）。
+    const named = listPersistedSessions(50, root, "仓库");
+    expect(named.sessions).toHaveLength(1);
+    expect(named.sessions[0]!.name).toBe("仓库");
+  });
+
   test("normalizeSessionId：只接受 32 位 hex 或其无损 uuid", () => {
     expect(normalizeSessionId(SID)).toBe(SID);
     expect(normalizeSessionId("01234567-89AB-CDEF-0123-456789ABCDEF")).toBe(SID);
@@ -106,3 +129,4 @@ describe("session-catalog（磁盘发现）", () => {
     expect(normalizeSessionId(undefined)).toBeNull();
   });
 });
+

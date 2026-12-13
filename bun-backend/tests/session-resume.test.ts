@@ -70,7 +70,7 @@ function makeApp(sessions = new Map()) {
 describe("session catalog（磁盘发现）", () => {
   test("列出 fixture 会话：id 归一化、消息数、预览", () => {
     writeSession();
-    const list = listPersistedSessions();
+    const list = listPersistedSessions().sessions;
     expect(list).toHaveLength(1);
     expect(list[0]!.session_id).toBe(SID);
     expect(list[0]!.message_count).toBe(2);
@@ -87,7 +87,7 @@ describe("session catalog（磁盘发现）", () => {
 
   test("会话名随文件回读：重启后标题不退回 id", async () => {
     writeSession(SID, "重启前的问题", "排版与空态的收口");
-    const list = listPersistedSessions();
+    const list = listPersistedSessions().sessions;
     expect(list).toHaveLength(1);
     expect(list[0]!.name).toBe("排版与空态的收口");
     // 同一份磁盘数据经 REST 出去也要带 name（历史列表用它当标题）。
@@ -101,7 +101,7 @@ describe("session catalog（磁盘发现）", () => {
     writeSession();
     const dir = sessionDir();
     fs.writeFileSync(path.join(dir, "broken.jsonl"), '{"type":"session","vers');
-    const list = listPersistedSessions();
+    const list = listPersistedSessions().sessions;
     expect(list.map((s) => s.session_id)).toEqual([SID]);
   });
 });
@@ -111,11 +111,34 @@ describe("REST：history / resume / delete", () => {
     writeSession();
     const res = await makeApp().request("/api/sessions/history");
     expect(res.status).toBe(200);
-    const body = (await res.json()) as { sessions: Array<Record<string, unknown>> };
+    const body = (await res.json()) as { sessions: Array<Record<string, unknown>>; has_more: boolean };
     expect(body.sessions).toHaveLength(1);
     expect(body.sessions[0]!.session_id).toBe(SID);
     expect(body.sessions[0]!.active).toBe(false);
     expect("file" in body.sessions[0]!).toBe(false);
+  });
+
+  test("history 支持 offset/query，并返回 has_more（S3 抽屉分页搜索）", async () => {
+    writeSession(SID, "苹果采购清单");
+    writeSession("fedcba9876543210fedcba9876543210", "香蕉库存");
+    const app = makeApp();
+
+    const first = (await (await app.request("/api/sessions/history?limit=1&offset=0")).json()) as {
+      sessions: Array<{ session_id: string }>;
+      has_more: boolean;
+    };
+    expect(first.sessions).toHaveLength(1);
+    expect(first.has_more).toBe(true);
+
+    const searched = (await (await app.request("/api/sessions/history?query=%E8%8B%B9%E6%9E%9C")).json()) as {
+      sessions: Array<{ preview: string }>;
+      has_more: boolean;
+    };
+    expect(searched.sessions).toHaveLength(1);
+    expect(searched.sessions[0]!.preview).toContain("苹果");
+    expect(searched.has_more).toBe(false);
+
+    expect((await app.request("/api/sessions/history?offset=-1")).status).toBe(400);
   });
 
   test("history 的 active 跟随 hub 状态", async () => {

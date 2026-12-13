@@ -25,8 +25,12 @@ export function createSessionsApi(request: Request) {
       request<ListSessionsResponse>('/sessions'),
 
     /** 磁盘上的历史会话（重启后仍可见）；`active` 标记是否已在本进程 hub 中。 */
-    listSessionHistory: (limit: number = 50) =>
-      request<SessionHistoryResponse>(`/sessions/history?limit=${limit}`),
+    listSessionHistory: (limit: number = 50, offset: number = 0, query: string = '') => {
+      const params = new URLSearchParams({ limit: String(limit), offset: String(offset) })
+      const q = query.trim()
+      if (q) params.set('query', q)
+      return request<SessionHistoryResponse>(`/sessions/history?${params.toString()}`)
+    },
 
     /** 把历史会话恢复到内核（id 不变，前端 turns 缓存/WS 直接接上）。 */
     resumeSession: (id: string) =>

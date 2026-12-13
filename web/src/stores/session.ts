@@ -71,8 +71,15 @@ function invalidateChatSession(sid: string): void {
 interface SessionState {
   sessionId: string
   sessions: SessionInfo[]
+  /** 历史抽屉当前的服务端搜索词（空串 = 不过滤）。 */
+  historyQuery: string
+  /** 后端还有更早的磁盘会话可分页（S3）。 */
+  historyHasMore: boolean
+  historyLoading: boolean
   initIfNeeded: (retries?: number, delayMs?: number) => Promise<boolean>
-  refreshSessions: () => Promise<void>
+  refreshSessions: (query?: string) => Promise<void>
+  setHistoryQuery: (query: string) => Promise<void>
+  loadMoreHistory: () => Promise<void>
   createSession: () => Promise<void>
   switchSession: (id: string) => Promise<void>
   deleteSession: (id: string) => Promise<void>
@@ -157,22 +164,29 @@ export const useSessionStore = create<SessionState>()((set, get) => {
     }
   }
 
-  let _refreshInFlight: Promise<void> | null = null
-  async function refreshSessions() {
-    // SESSION-REFRESH-RACE-001：in-flight 去重——复用同一个在途 promise，
-    // 同一时刻只允许一个列表请求。失败时保留现有数据（不置空）并抛错。
-    if (_refreshInFlight) return _refreshInFlight
-    _refreshInFlight = (async () => {
+  const _refreshInFlight = new Map<string, Promise<void>>()
+  /** 当前搜索词下，已经拉取的历史条目原始条数（用于 offset）。 */
+  let _historyOffset = 0
+
+  async function refreshSessions(query?: string): Promise<void> {
+    const q = (query ?? get().historyQuery).trim()
+    // SESSION-REFRESH-RACE-001：同关键词 in-flight 去重；不同关键词各自请求，
+    // 旧请求回来后若搜索词已变则丢弃，避免搜索结果被慢请求覆盖。
+    const existing = _refreshInFlight.get(q)
+    if (existing) return existing
+    set({ historyLoading: true })
+    const promise = (async () => {
       try {
         // 活会话来自内核内存表，历史会话来自磁盘——两边合并成一个列表。
         // 历史请求失败不阻断：至少把本进程里活着的会话显示出来。
         const [live, history] = await Promise.all([
           api.listSessions(),
-          api.listSessionHistory().catch((err) => {
+          api.listSessionHistory(50, 0, q).catch((err) => {
             log.warn('listSessionHistory failed, showing live sessions only:', err)
             return null
           }),
         ])
+        if (get().historyQuery.trim() !== q) return
         const liveIds = new Set(live.sessions.map((s) => s.session_id))
         const persisted = (history?.sessions ?? [])
           .filter((h) => !liveIds.has(h.session_id))
@@ -182,22 +196,72 @@ export const useSessionStore = create<SessionState>()((set, get) => {
             created_at: h.created_at,
             last_active: toMillis(h.updated_at),
             preview: h.preview,
+            name: h.name,
             persisted: true,
             active: false,
             is_subagent: false,
           } satisfies SessionInfo))
           .sort((a, b) => (b.last_active ?? 0) - (a.last_active ?? 0))
+        _historyOffset = history?.sessions.length ?? 0
         set({
           sessions: [
             ...live.sessions.map((s) => ({ ...s, active: true })),
             ...persisted,
           ],
+          historyHasMore: history?.has_more === true,
+          historyLoading: false,
         })
+      } catch (e) {
+        if (get().historyQuery.trim() === q) set({ historyLoading: false })
+        throw e
       } finally {
-        _refreshInFlight = null
+        _refreshInFlight.delete(q)
       }
     })()
-    return _refreshInFlight
+    _refreshInFlight.set(q, promise)
+    return promise
+  }
+
+  async function setHistoryQuery(query: string): Promise<void> {
+    const next = query.trim()
+    if (next === get().historyQuery) return
+    set({ historyQuery: next, historyHasMore: false })
+    await refreshSessions(next)
+  }
+
+  async function loadMoreHistory(): Promise<void> {
+    const { historyQuery, historyHasMore, historyLoading } = get()
+    if (!historyHasMore || historyLoading) return
+    const q = historyQuery.trim()
+    const offset = _historyOffset
+    set({ historyLoading: true })
+    try {
+      const history = await api.listSessionHistory(50, offset, q)
+      if (get().historyQuery.trim() !== q) return
+      const existingIds = new Set(get().sessions.map((s) => s.session_id))
+      const newItems = history.sessions
+        .filter((h) => !existingIds.has(h.session_id))
+        .map((h) => ({
+          session_id: h.session_id,
+          message_count: h.message_count,
+          created_at: h.created_at,
+          last_active: toMillis(h.updated_at),
+          preview: h.preview,
+          name: h.name,
+          persisted: true,
+          active: false,
+          is_subagent: false,
+        } satisfies SessionInfo))
+      _historyOffset = offset + history.sessions.length
+      set({
+        sessions: [...get().sessions, ...newItems],
+        historyHasMore: history.has_more === true && history.sessions.length > 0,
+        historyLoading: false,
+      })
+    } catch (e) {
+      log.warn('loadMoreHistory failed:', e)
+      if (get().historyQuery.trim() === q) set({ historyLoading: false })
+    }
   }
 
   async function _createSession() {
@@ -342,8 +406,13 @@ export const useSessionStore = create<SessionState>()((set, get) => {
   return {
     sessionId: '',
     sessions: [],
+    historyQuery: '',
+    historyHasMore: false,
+    historyLoading: false,
     initIfNeeded,
     refreshSessions,
+    setHistoryQuery,
+    loadMoreHistory,
     createSession,
     switchSession,
     deleteSession,

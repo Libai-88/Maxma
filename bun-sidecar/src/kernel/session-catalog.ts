@@ -157,17 +157,44 @@ export function resetSessionCatalogCache(): void {
   dirScanCache.clear();
 }
 
-/** 列出历史会话，按文件修改时间倒序。损坏文件静默跳过。 */
-export function listPersistedSessions(limit = 50, cwd: string = maxmaProjectRoot()): PersistedSessionInfo[] {
+/**
+ * 列出历史会话，按文件修改时间倒序。损坏文件静默跳过。
+ *
+ * `query` 在服务端按会话名/最后一条用户消息/会话 id 过滤；`offset` 用于
+ * 抽屉“加载更多”。此前只接受 limit，前端拿到 50 条后只能本地搜索/滚动，
+ * 第 51 条起的历史永远不可见（S3）。
+ */
+export function listPersistedSessions(
+  limit = 50,
+  cwd: string = maxmaProjectRoot(),
+  query = "",
+  offset = 0,
+): { sessions: PersistedSessionInfo[]; hasMore: boolean } {
   const dir = sessionDir(cwd);
-  const stamped = (listSessionFiles(dir) ?? []).slice(0, limit);
-
+  const files = listSessionFiles(dir) ?? [];
+  const needle = query.trim().toLowerCase();
+  const safeLimit = Math.max(1, Math.trunc(limit));
+  const safeOffset = Math.max(0, Math.trunc(offset));
+  const wanted = safeOffset + safeLimit + 1;
   const sessions: PersistedSessionInfo[] = [];
-  for (const item of stamped) {
+
+  for (const item of files) {
+    // 不带搜索词时，解析到足够判断 has_more 即可停；带搜索词时必须扫到
+    // 足够多的命中项，否则“加载更多”会被前面不匹配的文件挡住。
+    if (sessions.length >= wanted) break;
     const info = readOne(item.file);
-    if (info) sessions.push(info);
+    if (!info) continue;
+    if (needle) {
+      const haystack = `${info.name}\n${info.preview}\n${info.session_id}`.toLowerCase();
+      if (!haystack.includes(needle)) continue;
+    }
+    sessions.push(info);
   }
-  return sessions;
+
+  return {
+    sessions: sessions.slice(safeOffset, safeOffset + safeLimit),
+    hasMore: sessions.length > safeOffset + safeLimit,
+  };
 }
 
 /** 删除历史会话文件（仅磁盘，不碰内存会话）。返回是否删除。 */

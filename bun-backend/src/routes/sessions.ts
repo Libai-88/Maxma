@@ -275,10 +275,19 @@ export function createSessionsRoutes(deps: SessionsDeps): Hono {
     if (!Number.isFinite(limit) || limit < 1 || limit > 200) {
       return c.json({ detail: "limit 必须在 1-200 之间" }, 400);
     }
-    const result = await callRpc<{ sessions: Array<{ session_id: string } & Record<string, unknown>> }>(
+    const offsetRaw = c.req.query("offset");
+    const offset = offsetRaw !== undefined ? Number(offsetRaw) : 0;
+    if (!Number.isFinite(offset) || !Number.isInteger(offset) || offset < 0 || offset > 100_000) {
+      return c.json({ detail: "offset 必须是 0-100000 之间的整数" }, 400);
+    }
+    const query = (c.req.query("query") ?? "").trim().slice(0, 200);
+    const result = await callRpc<{
+      sessions: Array<{ session_id: string } & Record<string, unknown>>;
+      has_more?: boolean;
+    }>(
       deps,
       "list_sessions",
-      { limit },
+      { limit, offset, ...(query ? { query } : {}) },
     );
     if (!result.ok) return c.json({ detail: result.error }, 502);
     const live = deps.hub.sessions;
@@ -287,6 +296,9 @@ export function createSessionsRoutes(deps: SessionsDeps): Hono {
         ...session,
         active: live.has(session.session_id),
       })),
+      has_more: result.result.has_more === true,
+      offset,
+      query,
     });
   });
 

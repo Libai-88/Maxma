@@ -205,6 +205,14 @@ export type MaxmaEvent =
         id: string;
       };
     }
+  // T1：用户 shell 执行期间的逐块输出（kernel session-lifecycle 直发）。
+  | {
+      type: "bash_execution_update";
+      payload: {
+        id: string;
+        delta: string;
+      };
+    }
   // OMP notice (info/warning/error)
   | {
       type: "notice";

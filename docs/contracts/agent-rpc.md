@@ -10,7 +10,7 @@
 | 方法 | 参数 | 返回 |
 | --- | --- | --- |
 | `create_session` | `{ model, provider?, base_url?, api_key?, provider_type?, context_window?, max_tokens?, system_prompt?, append_system_prompt?, cwd?, tools?, permission_mode?, thinking_level?, skills_enabled?, session_id?, resume_session_id?, settings?, model_catalog? }` | `{ session_id, resumed, diagnostics, model_fallback }`。`resume_session_id` 从磁盘历史 JSONL 恢复（id 沿用原 id）；`session_id` 用于让新建会话的 pi header id 与 hub id 一致；`settings` 为创建后应用的引擎设置（含 `enabledModels`）；`model_catalog` 仅在配置了模型范围时下发，用于把同渠道全部模型注册进 runtime |
-| `list_sessions`（全局） | `{ limit? }` | `{ sessions: [{ session_id, message_count, created_at, updated_at, preview, cwd, active? }] }`，只列 pi 官方 session 目录，不含文件路径 |
+| `list_sessions`（全局） | `{ limit?, offset?, query? }` | `{ sessions: [{ session_id, message_count, created_at, updated_at, preview, cwd, name, active? }], has_more, offset, query }`，只列 pi 官方 session 目录，不含文件路径；`query` 在服务端按名字/预览/id 过滤 |
 | `delete_persisted_session`（全局） | `{ session_id }` | `{ deleted, session_id }`，删磁盘历史文件；不影响 hub 中活会话 |
 | `prompt` | `{ session_id, message }` | `{ ok: true }`，事件经订阅层推送 |
 | `steer` / `follow_up` | `{ session_id, message }` | `{ ok, disposition? }`（活跃回合中立即注入 / 排队到回合结束） |
@@ -88,6 +88,6 @@ REST 面（`bun-backend/src/routes/sessions.ts`）：`GET` / `PUT`
 
 ## 9. 已知不一致
 
-1. `rpc-types.ts` 的 `RpcMethodName` 联合与 `bridge-pi.ts` 实现漂移：kernel 实际实现 22 个方法名（+ `create_session` 独立入口），部分已实现的方法未列入联合，部分列入联合的方法无分支（走 §5 兜底）。**权威是 `PI_RPC_METHODS` 与 `bridge-pi.ts`**，不是 `rpc-types.ts`。
+1. **已收口（2026-12-14，S3）**：`rpc-types.ts` 不再维护 `RpcMethodName` 联合副本；方法名的唯一权威是 `PI_RPC_METHODS` + `bridge-pi.ts` 的 `if (method === "...")` 分支。事件侧 `MaxmaEvent` 已补 `bash_execution_update`（T1 用户 shell 实时输出），不再留“类型声明缺一条、前端靠 unknown 兜底”的洞。
 2. 插件/发现类方法的参数与返回类型未在 `rpc-types.ts` 定义。
 3. 阶段约束：§1–§3 的方法面保持稳定，新增对引擎名字的依赖必须先在 `pi-contract.ts` 登记。

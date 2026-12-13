@@ -27,7 +27,7 @@ const SESSION_WINDOW_THRESHOLD = 200
 
 export function SessionDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
   const navigate = useNavigate()
-  const { sessions, sessionId, switchSession, deleteSession } = useSessionStore()
+  const { sessions, sessionId, switchSession, deleteSession, historyHasMore, historyLoading, setHistoryQuery, loadMoreHistory } = useSessionStore()
   // allSessionStatuses 逐字段去重后引用稳定：只有真正状态变化才重渲染抽屉。
   // 原来订阅 version 每次 token bump 都重跑整列表。
   const statuses = useChatStore((s) => s.allSessionStatuses)
@@ -85,6 +85,15 @@ export function SessionDrawer({ open, onClose }: { open: boolean; onClose: () =>
     setCursor(0)
   }, [query])
 
+  // S3：搜索走服务端（名字/预览/id，支持第 51 条以后的历史），250ms 防抖。
+  // 本地 filterSessions 仍保留，用来即时过滤已加载的活跃会话，避免每个
+  // 按键都打后端；服务端结果回来后 sessions 更新，本地过滤结果也会收敛。
+  useEffect(() => {
+    if (!open) return
+    const timer = window.setTimeout(() => { void setHistoryQuery(query) }, 250)
+    return () => window.clearTimeout(timer)
+  }, [query, open, setHistoryQuery])
+
   // 游标走动时把那一行拉进视口：列表比抽屉高时，↑↓ 才看得见选到哪。
   useEffect(() => {
     if (!open) return
@@ -106,9 +115,13 @@ export function SessionDrawer({ open, onClose }: { open: boolean; onClose: () =>
   }, [open, onClose])
 
   // 关掉再打开时不保留上一次的关键词，避免下次找会话以为列表被吞了。
+  // 服务端搜索词也一起复位，否则下次打开只看到上次过滤后的历史。
   useEffect(() => {
-    if (!open) setQuery('')
-  }, [open])
+    if (!open) {
+      setQuery('')
+      void setHistoryQuery('')
+    }
+  }, [open, setHistoryQuery])
 
   if (!open) return null
 
@@ -197,7 +210,7 @@ export function SessionDrawer({ open, onClose }: { open: boolean; onClose: () =>
           {/* 搜索时把「命中几条 / 一共几条」摆出来：只看到三五条命中，人不知道是筛出来了还是丢了几条。 */}
           {query.trim() && (
             <div className="mt-1 px-0.5 font-mono text-micro text-muted-foreground tabular-nums">
-              匹配 {visible.length} / 共 {sessions.length}
+              匹配 {visible.length} / 已加载 {sessions.length}{historyHasMore ? '+' : ''}
             </div>
           )}
         </div>
@@ -263,6 +276,19 @@ export function SessionDrawer({ open, onClose }: { open: boolean; onClose: () =>
         })}
         {windowed && windowed.end < visible.length && (
           <div aria-hidden style={{ height: (visible.length - windowed.end) * SESSION_ROW_H, flexShrink: 0 }} />
+        )}
+        {historyHasMore && (
+          <div className="px-2 py-2">
+            <Button
+              variant="ghost"
+              size="sm"
+              className="w-full text-caption"
+              disabled={historyLoading}
+              onClick={() => void loadMoreHistory()}
+            >
+              {historyLoading ? '正在加载…' : '加载更多历史'}
+            </Button>
+          </div>
         )}
       </div>
     </div>
