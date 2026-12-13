@@ -498,7 +498,7 @@ describe("kernel: pi RPC 覆盖（状态/树/编辑/导出/权限）", () => {
   });
 
   test("abort_compaction / get_thinking_levels / get_context_usage 都有明确回执", async () => {
-    const { replies, rpc } = await newSession({}, 150);
+    const { replies, errors, rpc } = await newSession({}, 150);
     await rpc("abort_compaction", {}, 151);
     const aborted = resultOf<{ ok: boolean; aborted: string }>(replies, 151);
     expect(aborted.ok).toBe(true);
@@ -524,6 +524,26 @@ describe("kernel: pi RPC 覆盖（状态/树/编辑/导出/权限）", () => {
     expect(retry.ok).toBe(true);
     expect(retry.aborted).toBe(false);
     expect(retry.is_retrying).toBe(false);
+
+    await rpc("bash", { command: "echo maxma-shell-ok" }, 157);
+    const shell = resultOf<{
+      ok: boolean;
+      output: string;
+      exit_code: number | null;
+      exclude_from_context: boolean;
+    }>(replies, 157);
+    expect(shell.ok).toBe(true);
+    expect(shell.output).toContain("maxma-shell-ok");
+    expect(shell.exit_code).toBe(0);
+    expect(shell.exclude_from_context).toBe(false);
+
+    await rpc("bash", { command: "echo hidden-shell-ok", exclude_from_context: true }, 158);
+    const hidden = resultOf<{ output: string; exclude_from_context: boolean }>(replies, 158);
+    expect(hidden.output).toContain("hidden-shell-ok");
+    expect(hidden.exclude_from_context).toBe(true);
+
+    await rpc("bash", {}, 159);
+    expect(errors.some((e) => e.id === 159 && e.message.includes("command"))).toBe(true);
 
     await rpc("get_context_usage", {}, 154);
     const usage = resultOf<{ known: boolean; usage: unknown }>(replies, 154);

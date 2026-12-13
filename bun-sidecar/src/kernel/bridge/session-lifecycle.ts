@@ -15,6 +15,8 @@ import type { PiDoneGuard } from "../events";
 import { rejectPendingPiPlansForSession } from "../plan";
 import { MAX_TOOL_CALLS_PER_TURN } from "./shared";
 import type { RpcContext } from "./shared";
+import { createLocalPowerShellOperations, type BashOperations } from "@earendil-works/pi-coding-agent";
+import { ensureBashOnPath } from "../shell-availability";
 
 const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
 type ThinkingLevel = (typeof THINKING_LEVELS)[number];
@@ -77,6 +79,55 @@ export async function rpcAbortRetry(ctx: RpcContext): Promise<void> {
     });
   } catch (error) {
     io.sendError(id, `取消自动重试失败：${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
+// ---- bash（用户 shell 模式）----
+export async function rpcBash(ctx: RpcContext): Promise<void> {
+  const { io, record, params, id, sessionId } = ctx;
+  const command = typeof params?.command === "string" ? params.command.trim() : "";
+  if (!command) {
+    io.sendError(id, "Missing required parameter: command");
+    return;
+  }
+  if (record.session.isBashRunning) {
+    io.sendError(id, "已有 shell 命令在执行，请等待完成或先取消");
+    return;
+  }
+  const excludeFromContext = params?.exclude_from_context === true;
+  const executionId = typeof params?.execution_id === "string" && params.execution_id
+    ? params.execution_id
+    : `shell-${Date.now()}`;
+  // pi 的 executeBash 默认走 bash；Windows 没有 bash 时用官方 PowerShell
+  // operations 顶替，和会话里的 powershell 工具体验一致。输出仍由 pi 记录成
+  // BashExecutionMessage，`exclude_from_context` 对应 pi CLI 的 `!!`。
+  const operations = process.platform === "win32" && !ensureBashOnPath().bashPath
+    ? createLocalPowerShellOperations() as unknown as BashOperations
+    : undefined;
+  try {
+    const result = await record.session.executeBash(command, (chunk) => {
+      io.sendEvent(sessionId, {
+        type: "bash_execution_update",
+        payload: { id: executionId, delta: chunk },
+      });
+    }, {
+      excludeFromContext,
+      id: executionId,
+      ...(operations ? { operations } : {}),
+    });
+    io.send(id, {
+      ok: true,
+      execution_id: executionId,
+      output: result.output,
+      exit_code: result.exitCode ?? null,
+      cancelled: result.cancelled,
+      truncated: result.truncated,
+      ...(result.fullOutputPath ? { full_output_path: result.fullOutputPath } : {}),
+      ...(result.fullOutputError ? { full_output_error: result.fullOutputError } : {}),
+      exclude_from_context: excludeFromContext,
+    });
+  } catch (error) {
+    io.sendError(id, `shell 执行失败：${error instanceof Error ? error.message : String(error)}`);
   }
 }
 

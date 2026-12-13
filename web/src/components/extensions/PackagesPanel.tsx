@@ -27,9 +27,66 @@ import { confirmAction } from '@/components/common/ConfirmDialog'
 import { PageSection } from '@/components/layout/PageFrame'
 import { cn } from '@/lib/utils'
 import { api } from '@/api'
-import type { PiConfiguredPackage, PiPackageTrust, PiPackageUpdate } from '@/api/packages'
+import type { PiConfiguredPackage, PiPackageFilters, PiPackageTrust, PiPackageUpdate } from '@/api/packages'
 
 type Scope = 'user' | 'project'
+
+const FILTER_TYPES = ['extensions', 'skills', 'prompts', 'themes'] as const
+type FilterType = (typeof FILTER_TYPES)[number]
+
+interface FilterDraft {
+  autoload: boolean
+  enabled: Record<FilterType, boolean>
+  patterns: Record<FilterType, string>
+}
+
+const FILTER_LABELS: Record<FilterType, string> = {
+  extensions: '扩展',
+  skills: '技能',
+  prompts: '提示词',
+  themes: '主题',
+}
+
+function emptyFilterDraft(): FilterDraft {
+  return {
+    autoload: true,
+    enabled: { extensions: true, skills: true, prompts: true, themes: true },
+    patterns: { extensions: '', skills: '', prompts: '', themes: '' },
+  }
+}
+
+/** 从 pi settings 的对象形式还原编辑器状态：缺省=全开，[]=全关。 */
+function draftFromPackage(pkg: PiConfiguredPackage): FilterDraft {
+  const draft = emptyFilterDraft()
+  const filters = pkg.filters
+  if (!filters) return draft
+  draft.autoload = filters.autoload !== false
+  for (const type of FILTER_TYPES) {
+    const value = filters[type]
+    if (value === undefined) continue
+    draft.enabled[type] = value.length > 0
+    draft.patterns[type] = value.join('\n')
+  }
+  return draft
+}
+
+/** 编辑器状态 → pi 对象形式；全部默认时返回 null，恢复字符串形式。 */
+function filtersFromDraft(draft: FilterDraft, scope: Scope): PiPackageFilters | null {
+  const out: PiPackageFilters = {}
+  if (scope === 'project' && !draft.autoload) out.autoload = false
+  for (const type of FILTER_TYPES) {
+    if (!draft.enabled[type]) {
+      out[type] = []
+      continue
+    }
+    const patterns = draft.patterns[type]
+      .split(/[\n,]/)
+      .map((item) => item.trim())
+      .filter(Boolean)
+    if (patterns.length > 0) out[type] = patterns
+  }
+  return Object.keys(out).length > 0 ? out : null
+}
 
 function shortPath(value: string | undefined): string {
   if (!value) return '未安装到磁盘'
@@ -56,6 +113,8 @@ export function PackagesPanel() {
   const [source, setSource] = useState('')
   const [scope, setScope] = useState<Scope>('user')
   const [confirmed, setConfirmed] = useState(false)
+  const [editingFilters, setEditingFilters] = useState<string | null>(null)
+  const [filterDraft, setFilterDraft] = useState<FilterDraft>(emptyFilterDraft)
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -137,6 +196,38 @@ export function PackagesPanel() {
       setTrust(result.trust ?? trust)
       setUpdates((prev) => prev.filter((item) => item.source !== pkg.source))
       setNotice(`已更新 ${pkg.source}`)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    } finally {
+      setBusy('')
+    }
+  }
+
+  function toggleFilters(pkg: PiConfiguredPackage) {
+    const key = `${pkg.scope}:${pkg.source}`
+    if (editingFilters === key) {
+      setEditingFilters(null)
+      return
+    }
+    setEditingFilters(key)
+    setFilterDraft(draftFromPackage(pkg))
+    setError('')
+    setNotice('')
+  }
+
+  async function saveFilters(pkg: PiConfiguredPackage) {
+    const filters = filtersFromDraft(filterDraft, pkg.scope)
+    setBusy(`filters:${pkg.source}`)
+    setError('')
+    setNotice('')
+    try {
+      const result = await api.setPiPackageFilters(pkg.source, pkg.scope, filters)
+      setPackages(result.packages ?? [])
+      setTrust(result.trust ?? trust)
+      setEditingFilters(null)
+      setNotice(filters
+        ? `已更新 ${pkg.source} 的资源过滤；新建会话或重载资源后生效`
+        : `已恢复 ${pkg.source} 的全部资源；新建会话或重载资源后生效`)
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
     } finally {
@@ -283,9 +374,11 @@ export function PackagesPanel() {
           <div className="divide-y divide-[var(--nd-rule)] border-y border-[var(--nd-rule)]">
             {packages.map((pkg) => {
               const availableUpdate = updateBySource.get(pkg.source)
-              const isBusy = busy === `update:${pkg.source}` || busy === `remove:${pkg.source}`
+              const filterKey = `${pkg.scope}:${pkg.source}`
+              const isBusy = busy === `update:${pkg.source}` || busy === `remove:${pkg.source}` || busy === `filters:${pkg.source}`
               return (
-                <div key={`${pkg.scope}:${pkg.source}`} className="grid gap-2 py-4 md:grid-cols-[1fr_auto] md:items-start">
+                <div key={filterKey} className="py-4">
+                  <div className="grid gap-2 md:grid-cols-[1fr_auto] md:items-start">
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
                       <FolderGit2 className="size-3.5 shrink-0 text-muted-foreground" />
@@ -316,6 +409,14 @@ export function PackagesPanel() {
                       variant="ghost"
                       size="xs"
                       disabled={isBusy || Boolean(busy)}
+                      onClick={() => toggleFilters(pkg)}
+                    >
+                      过滤
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="xs"
+                      disabled={isBusy || Boolean(busy)}
                       onClick={() => void update(pkg)}
                     >
                       {busy === `update:${pkg.source}` ? '更新中…' : '更新'}
@@ -331,6 +432,81 @@ export function PackagesPanel() {
                       <span className="sr-only">移除 {pkg.source}</span>
                     </Button>
                   </div>
+                  </div>
+
+                  {editingFilters === filterKey && (
+                    <div className="mt-3 border-l-2 border-[var(--nd-rule)] pl-3">
+                      <div className="mb-2 text-meta leading-relaxed text-muted-foreground">
+                        省略 = 加载该包声明过的全部同名资源；关闭 = <code className="font-mono">[]</code> 全不加载；
+                        自定义支持 glob、<code className="font-mono">!排除</code>、<code className="font-mono">+精确包含</code>、
+                        <code className="font-mono">-精确排除</code>。过滤只能收窄包的 manifest，不能凭空暴露资源。
+                      </div>
+                      {pkg.scope === 'project' && (
+                        <label className="mb-2 flex items-start gap-2 text-meta text-muted-foreground">
+                          <input
+                            type="checkbox"
+                            checked={filterDraft.autoload}
+                            onChange={(e) => setFilterDraft((draft) => ({ ...draft, autoload: e.target.checked }))}
+                            className="mt-0.5 size-3.5 accent-[var(--nd-accent)]"
+                          />
+                          <span>项目条目整体替换用户条目（默认）；取消勾选则写入 autoload=false，作为用户包的过滤增量。</span>
+                        </label>
+                      )}
+                      <div className="grid gap-2 md:grid-cols-2">
+                        {FILTER_TYPES.map((type) => (
+                          <label key={type} className="grid gap-1">
+                            <span className="flex items-center gap-2 font-mono text-micro text-muted-foreground">
+                              <input
+                                type="checkbox"
+                                checked={filterDraft.enabled[type]}
+                                onChange={(e) => setFilterDraft((draft) => ({
+                                  ...draft,
+                                  enabled: { ...draft.enabled, [type]: e.target.checked },
+                                }))}
+                                className="size-3.5 accent-[var(--nd-accent)]"
+                              />
+                              {FILTER_LABELS[type]}
+                            </span>
+                            <textarea
+                              value={filterDraft.patterns[type]}
+                              onChange={(e) => setFilterDraft((draft) => ({
+                                ...draft,
+                                patterns: { ...draft.patterns, [type]: e.target.value },
+                              }))}
+                              disabled={!filterDraft.enabled[type]}
+                              rows={2}
+                              spellCheck={false}
+                              placeholder={filterDraft.enabled[type] ? '留空 = 全部；每行/逗号一个 pattern' : '该类型全部禁用'}
+                              className="w-full resize-y border border-[var(--nd-rule)] bg-transparent px-2 py-1.5 font-mono text-micro text-foreground outline-none focus:border-foreground disabled:opacity-40"
+                            />
+                          </label>
+                        ))}
+                      </div>
+                      <div className="mt-3 flex items-center gap-2">
+                        <Button
+                          size="xs"
+                          disabled={Boolean(busy)}
+                          onClick={() => void saveFilters(pkg)}
+                        >
+                          {busy === `filters:${pkg.source}` ? '保存中…' : '保存过滤'}
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="xs"
+                          disabled={Boolean(busy)}
+                          onClick={() => {
+                            setFilterDraft(emptyFilterDraft())
+                            setNotice('已重置为加载全部资源，点「保存过滤」后生效')
+                          }}
+                        >
+                          重置为全部
+                        </Button>
+                        <Button variant="ghost" size="xs" disabled={Boolean(busy)} onClick={() => setEditingFilters(null)}>
+                          取消
+                        </Button>
+                      </div>
+                    </div>
+                  )}
                 </div>
               )
             })}

@@ -63,6 +63,7 @@ export const SLASH_COMMANDS: SlashCommandDef[] = [
   { name: 'private', description: '切换私密模式', usage: '/private' },
   { name: 'auto', description: '切换自动执行（免确认）', usage: '/auto' },
   { name: 'copy', description: '复制最后一条回答', usage: '/copy' },
+  { name: 'shell', description: '直接执行 shell 命令（等价 !cmd；--no-context 等价 !!cmd）', usage: '/shell [--no-context] <命令>' },
 ]
 
 export interface ChatInputProps {
@@ -78,6 +79,11 @@ export interface ChatInputProps {
   onStop: () => void
   onModelChange?: (providerId: string, modelName: string) => void
   onSlashCommand?: (name: string, args: string) => Promise<string | void>
+  /**
+   * 用户 shell 模式（pi `!` / `!!`）：直接执行命令，不经过模型。
+   * 返回错误文案；undefined 表示已接受并已渲染结果。
+   */
+  onShellCommand?: (command: string, excludeFromContext: boolean) => Promise<string | void>
   reconnectExhausted?: boolean
   onReconnect?: () => void
   /** 私密会话不落草稿（localStorage 里不该留私密对话的内容）。 */
@@ -85,7 +91,7 @@ export interface ChatInputProps {
 }
 
 export function ChatInput(props: ChatInputProps) {
-  const { sessionId, isStreaming, connected, canSend, models, initialProviderId, initialModelName, onSend, onStop, onModelChange, onSlashCommand, reconnectExhausted, onReconnect, draftEnabled = true } = props
+  const { sessionId, isStreaming, connected, canSend, models, initialProviderId, initialModelName, onSend, onStop, onModelChange, onSlashCommand, onShellCommand, reconnectExhausted, onReconnect, draftEnabled = true } = props
   const permission = useSessionPermissionMode(sessionId)
   // R5：当前会话的模型范围以设置页最新值为准；设置页保存后派发
   // maxma:setting-changed，useSetting 会跟着更新，下一次点“下一个模型”就生效，
@@ -435,6 +441,29 @@ export function ChatInput(props: ChatInputProps) {
     }
     if (!connected) {
       setNotice('连接尚未就绪，消息没有发出——请稍候或点「重连」')
+      return
+    }
+    // pi CLI 的 `!` / `!!`：直接跑 shell，不经过模型。`!!` 只留在会话历史，
+    // 不进入下一轮模型上下文。shell 不需要选模型，所以放在 canSend 检查前。
+    if (value.startsWith('!') && !value.startsWith('!=')) {
+      if (!onShellCommand) {
+        setNotice('当前界面未接通 shell 模式')
+        return
+      }
+      const exclude = value.startsWith('!!')
+      const command = value.slice(exclude ? 2 : 1).trim()
+      if (!command) {
+        setNotice('用法：! <命令>（!! 不进入模型上下文）')
+        return
+      }
+      void (async () => {
+        const feedback = await onShellCommand(command, exclude)
+        if (feedback) {
+          setNotice(feedback)
+          return
+        }
+        setText(''); setNotice(''); setRefs([]); clearContext(); setAtOpen(false)
+      })()
       return
     }
     if (!canSend) {

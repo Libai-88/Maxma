@@ -31,9 +31,61 @@ export interface SlashContext {
   sendRaw?: (text: string) => boolean
 }
 
+/**
+ * 用户 shell 模式（pi `!` / `!!`）：命令不经过模型，输出以系统事件落到当前
+ * 会话；`excludeFromContext` 为 true 时 pi 只记历史、不送下一轮上下文。
+ *
+ * 返回错误文案；undefined 表示已执行并已渲染结果。
+ */
+export async function runShellCommand(
+  command: string,
+  excludeFromContext: boolean,
+  sessionId: string,
+): Promise<string | void> {
+  const cmd = command.trim()
+  if (!cmd) return '用法：/shell [--no-context] <命令>（或 !命令 / !!命令）'
+  if (!sessionId) return 'shell 执行失败：没有活动会话'
+  try {
+    const result = await api.runShell(sessionId, cmd, excludeFromContext)
+    const channel = useChatStore.getState().getChannel(sessionId)
+    const status: string[] = [
+      `退出码：${result.exit_code ?? '—'}${result.cancelled ? '（已取消）' : ''}`,
+    ]
+    if (result.truncated) {
+      status.push(result.full_output_path
+        ? `输出已截断，完整输出：${result.full_output_path}`
+        : `输出已截断${result.full_output_error ? `：${result.full_output_error}` : ''}`)
+    }
+    if (excludeFromContext) status.push('本次输出不进入下一轮模型上下文（!!）')
+    channel.turns.push({
+      id: `shell-${Date.now()}`,
+      userMessage: `${excludeFromContext ? '!!' : '!'} ${cmd}`,
+      refs: [],
+      events: [{
+        kind: 'system',
+        detail: 'shell',
+        content: [`$ ${cmd}`, ...status, '', result.output || '(无输出)'].join('\n'),
+        timestamp: Date.now(),
+      }],
+      memoryEvents: [],
+      finalAnswer: null,
+    })
+    useChatStore.getState().bump()
+    return
+  } catch (e) {
+    return 'shell 执行失败：' + (e instanceof Error ? e.message : String(e))
+  }
+}
+
 export async function runSlashCommand(name: string, args: string, ctx: SlashContext): Promise<string | void> {
   const sid = ctx.sessionId
   switch (name) {
+    case 'shell': {
+      // `/shell` 与 `!` 共用执行器；`--no-context` 等价 pi 的 `!!`。
+      const noContext = /^--(?:no-context|silent)\s+/i.test(args)
+      const command = noContext ? args.replace(/^--(?:no-context|silent)\s+/i, '') : args
+      return runShellCommand(command, noContext, sid)
+    }
     case 'help': {
       const lines = ['可用斜杠命令：', ...SLASH_COMMANDS.map((c) => `· ${c.usage ?? '/' + c.name} — ${c.description}`)]
       const ch = useChatStore.getState().getChannel(sid)

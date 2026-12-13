@@ -299,7 +299,12 @@ export function createSessionsRoutes(deps: SessionsDeps): Hono {
     // 非 hex（含 /batch-delete 这类固定路由名）不碰：让原路由自己的校验/逻辑决定。
     if (!sid) return next();
     const r = await ensureLiveSession({ sessions: deps.hub.sessions as never, pendingPlans: deps.hub.pendingPlans as never }, sid);
-    if (subroutes && !r.ok) return c.json({ detail: r.error ?? "会话不存在" }, 404);
+    if (subroutes && !r.ok) {
+      // 用户 shell 是唯一允许在“前端新会话、尚未落盘”时先建会话再执行的子路由；
+      // 其余子路由仍严格 404，避免把任意乱填 sid 变成新会话。
+      if (c.req.path.endsWith("/shell") && !findPersistedSession(sid, maxmaDataRoot())) return next();
+      return c.json({ detail: r.error ?? "会话不存在" }, 404);
+    }
     await next();
   };
   app.use("/api/sessions/:sessionId", rehydrateMw(false));
@@ -860,6 +865,56 @@ export function createSessionsRoutes(deps: SessionsDeps): Hono {
       available: string[];
     }>(deps, "cycle_thinking_level", { session_id: sid });
     if (!result.ok) return c.json({ detail: result.error }, 503);
+    return c.json({ session_id: sid, ...result.result });
+  });
+
+  /**
+   * 用户 shell 模式：直接执行 `!` / `!!` 命令，不经过模型。
+   * 输出由 pi 记录成 BashExecutionMessage；exclude_from_context=true 等价 `!!`，
+   * 只留在会话历史里，下一轮不送模型。
+   */
+  app.post("/api/sessions/:sessionId/shell", async (c) => {
+    const sid = normalizeSessionId(c.req.param("sessionId"));
+    if (!sid) return c.json({ detail: "无效的会话 ID" }, 400);
+    const body = await c.req.json().catch(() => ({})) as Record<string, unknown>;
+    const command = typeof body.command === "string" ? body.command.trim() : "";
+    if (!command) return c.json({ detail: "Missing required parameter: command" }, 400);
+
+    // 新会话在首条消息前只存在于前端：`!` 直接执行时内核还没有这个 sid。
+    // 已落盘的会话按正常复活路径恢复；从未落盘的新会话则用前端生成的 id 建会话，
+    // 否则用户在新会话里输入 `!ls` 会得到「会话不存在」。
+    if (!deps.hub.sessions.has(sid)) {
+      const persisted = findPersistedSession(sid, maxmaDataRoot());
+      if (persisted) {
+        const ensured = await ensureLiveSession(
+          { sessions: deps.hub.sessions as never, pendingPlans: deps.hub.pendingPlans as never },
+          sid,
+        );
+        if (!ensured.ok) return c.json({ detail: ensured.error ?? "会话恢复失败" }, 404);
+      } else {
+        const created = await createSessionViaKernel({ session_id: sid });
+        if (!created.ok) return c.json({ detail: created.error }, 503);
+      }
+    }
+
+    const result = await callRpc<{
+      ok: boolean;
+      execution_id: string;
+      output: string;
+      exit_code: number | null;
+      cancelled: boolean;
+      truncated: boolean;
+      full_output_path?: string;
+      full_output_error?: string;
+      exclude_from_context: boolean;
+    }>(deps, "bash", {
+      session_id: sid,
+      command,
+      execution_id: crypto.randomUUID(),
+      exclude_from_context: body.exclude_from_context === true,
+    });
+    if (!result.ok) return c.json({ detail: result.error }, 422);
+    deps.audit?.("session", "run_shell", sid, String(result.result.exit_code ?? "unknown"));
     return c.json({ session_id: sid, ...result.result });
   });
 

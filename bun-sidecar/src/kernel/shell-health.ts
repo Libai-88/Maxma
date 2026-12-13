@@ -13,7 +13,7 @@
 
 import { spawnSync } from "node:child_process";
 
-import { getPowerShellConfig, getShellConfig } from "@earendil-works/pi-coding-agent";
+import { getPowerShellConfig, getShellConfig, SHELL_COMMAND_ENV_VAR, type ShellConfig } from "@earendil-works/pi-coding-agent";
 
 export interface ShellProbe {
   ok: boolean;
@@ -31,21 +31,48 @@ const CACHE_MS = 60_000;
 let bashCache: CacheEntry | null = null;
 let psCache: CacheEntry | null = null;
 
-function runProbe(resolve: () => { shell: string; args: string[] }): ShellProbe {
-  let config: { shell: string; args: string[] };
+/**
+ * 把探测命令按 pi 的真实传输方式送进 shell。
+ *
+ * Windows 的 Git Bash 配置用 `commandTransport: "env"`：命令必须放进
+ * `PI_BASH_COMMAND`，不能追加到 argv（Git Bash 会把它当成 `$0`）。之前探测
+ * 一律追加 `echo ok`，于是在所有装了 Git Bash 的 Windows 机器上必然失败，
+ * Maxma 误判“bash 不可用”并永久退到 PowerShell。这里按官方 config 分流。
+ */
+export function shellProbeInvocation(config: ShellConfig): {
+  args: string[];
+  env: NodeJS.ProcessEnv;
+  input?: string;
+} {
+  const transport = config.commandTransport ?? "argv";
+  if (transport === "env") {
+    return {
+      args: [...config.args],
+      env: { ...process.env, [SHELL_COMMAND_ENV_VAR]: "echo ok" },
+    };
+  }
+  if (transport === "stdin") {
+    return { args: [...config.args], env: process.env, input: "echo ok\n" };
+  }
+  return { args: [...config.args, "echo ok"], env: process.env };
+}
+
+function runProbe(resolve: () => ShellConfig): ShellProbe {
+  let config: ShellConfig;
   try {
     config = resolve();
   } catch (error) {
     return { ok: false, shell: "", detail: String(error instanceof Error ? error.message : error) };
   }
   try {
-    // 用引擎解析出的参数形状（bash: -c / powershell: -NoProfile … -Command），
-    // 再追加 `echo ok`；stdio 收干净，超时防挂死。
-    const result = spawnSync(config.shell, [...config.args, "echo ok"], {
+    const invocation = shellProbeInvocation(config);
+    // 用引擎解析出的真实传输方式；stdio 收干净，超时防挂死。
+    const result = spawnSync(config.shell, invocation.args, {
       timeout: 5_000,
       windowsHide: true,
       encoding: "utf8",
-      env: process.env,
+      env: invocation.env,
+      ...(invocation.input !== undefined ? { input: invocation.input } : {}),
     });
     const stderr = String(result.stderr ?? "").trim();
     const stdout = String(result.stdout ?? "").trim();

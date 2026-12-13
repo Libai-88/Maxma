@@ -6,11 +6,20 @@
 
 type Request = <T>(url: string, options?: RequestInit) => Promise<T>
 
+export interface PiPackageFilters {
+  autoload?: boolean
+  extensions?: string[]
+  skills?: string[]
+  prompts?: string[]
+  themes?: string[]
+}
+
 export interface PiConfiguredPackage {
   source: string
   scope: 'user' | 'project'
   filtered: boolean
   installedPath?: string
+  filters?: PiPackageFilters
 }
 
 export interface PiPackageUpdate {
@@ -50,6 +59,13 @@ export function createPackagesApi(request: Request) {
       request<{ removed: boolean; source: string; local: boolean }>('/packages/remove', {
         method: 'POST',
         body: JSON.stringify({ source, local }),
+      }),
+
+    /** 对象形式资源过滤；传 null 恢复字符串形式（加载该包全部资源）。 */
+    setPiPackageFilters: (source: string, scope: 'user' | 'project', filters: PiPackageFilters | null) =>
+      request<PiPackagesResponse>('/packages/filters', {
+        method: 'POST',
+        body: JSON.stringify({ source, scope, filters }),
       }),
 
     updatePiPackage: (source: string | undefined) =>

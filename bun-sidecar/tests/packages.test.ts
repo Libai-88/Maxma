@@ -89,4 +89,53 @@ describe("R6 pi packages", () => {
       local: true,
     })).rejects.toThrow(/project|trust|信任/i);
   });
+
+  test("object filters persist, round-trip, and reset to string form", async () => {
+    const { cwd, agentDir, pkg } = tempFixture();
+    const installed = await call("packages_install", {
+      cwd,
+      agent_dir: agentDir,
+      source: pkg,
+      local: false,
+    });
+    const source = installed.packages.find((item: any) => item.scope === "user").source;
+
+    const filtered = await call("packages_set_filters", {
+      cwd,
+      agent_dir: agentDir,
+      source,
+      scope: "user",
+      filters: {
+        extensions: ["index.js", "!legacy.ts"],
+        skills: [],
+        prompts: ["prompts/*.md"],
+      },
+    });
+    const entry = filtered.packages.find((item: any) => item.scope === "user");
+    expect(entry.filtered).toBe(true);
+    expect(entry.filters.extensions).toEqual(["index.js", "!legacy.ts"]);
+    expect(entry.filters.skills).toEqual([]);
+    expect(entry.filters.prompts).toEqual(["prompts/*.md"]);
+
+    const settings = JSON.parse(fs.readFileSync(path.join(agentDir, "settings.json"), "utf8"));
+    expect(settings.packages[0]).toMatchObject({
+      source,
+      extensions: ["index.js", "!legacy.ts"],
+      skills: [],
+      prompts: ["prompts/*.md"],
+    });
+
+    const reset = await call("packages_set_filters", {
+      cwd,
+      agent_dir: agentDir,
+      source,
+      scope: "user",
+      filters: null,
+    });
+    const resetEntry = reset.packages.find((item: any) => item.scope === "user");
+    expect(resetEntry.filtered).toBe(false);
+    expect(resetEntry.filters).toBeUndefined();
+    const resetSettings = JSON.parse(fs.readFileSync(path.join(agentDir, "settings.json"), "utf8"));
+    expect(resetSettings.packages).toContain(source);
+  });
 });

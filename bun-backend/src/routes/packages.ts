@@ -92,6 +92,27 @@ export function createPackagesRoutes(deps: PackagesDeps): Hono {
     return c.json(result.result);
   });
 
+  app.post("/api/packages/filters", async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
+    const source = readString(body.source);
+    const scope: "user" | "project" = body.scope === "project" ? "project" : "user";
+    if (!source) return c.json({ detail: "包来源不能为空" }, 400);
+    if (body.filters !== null && body.filters !== undefined && typeof body.filters !== "object") {
+      return c.json({ detail: "包过滤必须是对象或 null" }, 400);
+    }
+
+    const result = await call("packages_set_filters", {
+      source,
+      scope,
+      filters: body.filters ?? null,
+    });
+    if (!result.ok) {
+      return c.json({ detail: result.error }, rpcErrorStatus(result.error));
+    }
+    deps.audit?.("package_filters", scope, source, "更新 pi 包资源过滤");
+    return c.json(result.result);
+  });
+
   app.post("/api/packages/update", async (c) => {
     const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
     const source = readString(body.source);

@@ -39,6 +39,18 @@ export interface ConfiguredPackage {
   scope: "user" | "project";
   filtered: boolean;
   installedPath?: string;
+  /** settings 里的对象形式过滤；字符串形式没有这个字段。 */
+  filters?: PackageFilters;
+}
+
+export interface PackageFilters {
+  /** project scope 下作为 user 包的过滤增量，而不是替换。 */
+  autoload?: boolean;
+  /** 省略 = 全开；[] = 全关；支持 glob、!exclude、+path、-path。 */
+  extensions?: string[];
+  skills?: string[];
+  prompts?: string[];
+  themes?: string[];
 }
 
 export interface PackageUpdate {
@@ -73,6 +85,59 @@ function scopeKey(cwd: string, agentDir: string): string {
   return `${cwd}\u0000${agentDir}`;
 }
 
+const FILTER_KEYS = ["extensions", "skills", "prompts", "themes"] as const;
+
+function packageSource(entry: unknown): string | undefined {
+  if (typeof entry === "string") return entry;
+  if (entry && typeof entry === "object" && typeof (entry as { source?: unknown }).source === "string") {
+    return (entry as { source: string }).source;
+  }
+  return undefined;
+}
+
+function readFilters(entry: unknown): PackageFilters | undefined {
+  if (!entry || typeof entry !== "object") return undefined;
+  const raw = entry as Record<string, unknown>;
+  const filters: PackageFilters = {};
+  if (typeof raw.autoload === "boolean") filters.autoload = raw.autoload;
+  for (const key of FILTER_KEYS) {
+    if (Array.isArray(raw[key])) {
+      filters[key] = raw[key].filter((value): value is string => typeof value === "string");
+    }
+  }
+  return Object.keys(filters).length > 0 ? filters : undefined;
+}
+
+/**
+ * 校验对象形式过滤。`null`/`undefined` 表示恢复字符串形式（全部资源）。
+ * 空数组合法是 pi 的“该类资源全关”，不能被当成“未设置”吞掉。
+ */
+function cleanFilters(value: unknown): PackageFilters | undefined {
+  if (value === null || value === undefined) return undefined;
+  if (typeof value !== "object" || Array.isArray(value)) {
+    throw new Error("包过滤必须是对象或 null");
+  }
+  const raw = value as Record<string, unknown>;
+  const filters: PackageFilters = {};
+  if (raw.autoload !== undefined) {
+    if (typeof raw.autoload !== "boolean") throw new Error("autoload 必须是布尔值");
+    filters.autoload = raw.autoload;
+  }
+  for (const key of FILTER_KEYS) {
+    if (raw[key] === undefined) continue;
+    if (!Array.isArray(raw[key])) throw new Error(`${key} 过滤必须是字符串数组`);
+    if (raw[key].length > 200) throw new Error(`${key} 过滤项过多`);
+    filters[key] = raw[key].map((item) => {
+      if (typeof item !== "string") throw new Error(`${key} 过滤项必须是字符串`);
+      const pattern = item.trim();
+      if (pattern.length > 512) throw new Error(`${key} 过滤项过长`);
+      if (/[\u0000-\u001f\u007f]/.test(pattern)) throw new Error(`${key} 过滤项包含非法控制字符`);
+      return pattern;
+    }).filter(Boolean);
+  }
+  return Object.keys(filters).length > 0 ? filters : undefined;
+}
+
 async function createContext(params: Record<string, any>) {
   const cwd = typeof params.cwd === "string" && params.cwd.trim()
     ? path.resolve(params.cwd)
@@ -104,9 +169,23 @@ async function listResult(
   trust: ProjectTrustDecision,
   cwd: string,
   agentDir: string,
+  settingsManager: SettingsManager,
 ): Promise<PackagesListResult> {
+  const rawByKey = new Map<string, unknown>();
+  for (const [scope, entries] of [
+    ["user", settingsManager.getGlobalSettings().packages ?? []],
+    ["project", settingsManager.getProjectSettings().packages ?? []],
+  ] as const) {
+    for (const entry of entries) {
+      const source = packageSource(entry);
+      if (source) rawByKey.set(`${scope}:${source}`, entry);
+    }
+  }
   return {
-    packages: manager.listConfiguredPackages(),
+    packages: manager.listConfiguredPackages().map((pkg) => ({
+      ...pkg,
+      filters: readFilters(rawByKey.get(`${pkg.scope}:${pkg.source}`)),
+    })),
     trust,
     cwd,
     agent_dir: agentDir,
@@ -145,7 +224,7 @@ export async function handlePiPackagesRpc(
     await ctx.settingsManager.flush();
     io.send(id, {
       ok: true,
-      ...(await listResult(ctx.manager, ctx.trust, ctx.cwd, ctx.agentDir)),
+      ...(await listResult(ctx.manager, ctx.trust, ctx.cwd, ctx.agentDir, ctx.settingsManager)),
     });
   };
 
@@ -187,6 +266,29 @@ export async function handlePiPackagesRpc(
           const removed = await ctx.manager.removeAndPersist(source, { local });
           await ctx.settingsManager.flush();
           io.send(id, { ok: true, removed, source, local });
+        } finally {
+          busy.delete(key);
+        }
+        return;
+      }
+
+      case "packages_set_filters": {
+        const source = cleanSource(params.source);
+        const scope: "user" | "project" = params.scope === "project" ? "project" : "user";
+        const filters = cleanFilters(params.filters);
+        busy.add(key);
+        try {
+          const current = scope === "project"
+            ? [...(ctx.settingsManager.getProjectSettings().packages ?? [])]
+            : [...(ctx.settingsManager.getGlobalSettings().packages ?? [])];
+          const index = current.findIndex((entry) => packageSource(entry) === source);
+          if (index < 0) {
+            throw new Error(`未找到 ${scope} scope 的包：${source}`);
+          }
+          current[index] = filters ? { source, ...filters } : source;
+          if (scope === "project") ctx.settingsManager.setProjectPackages(current);
+          else ctx.settingsManager.setPackages(current);
+          await finish();
         } finally {
           busy.delete(key);
         }

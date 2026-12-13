@@ -1341,3 +1341,62 @@ Maxma 的 `pi-contract.ts` 是一个很好的设计：把对 pi 的名字依赖�
 - backend：650 pass / 0 fail，3634 expect，55.54s。
 - web：319 pass / 0 fail，1567 expect，516ms。
 - 三端 `tsc --noEmit` 0 错；`web build` 成功（仅既有 chunk 体积 warning）。
+
+## 27. R8：用户 shell、pi 包对象过滤、模型范围搜索折叠
+
+**范围**
+
+- 按用户“除第三方 MCP OAuth 外补齐剩余事项”的要求，本轮完成三项：
+  1. 用户 shell 模式：`!command`（输出进下一轮模型上下文）、`!!command`（只留在会话历史）、`/shell [--no-context] <命令>`。
+  2. pi package 对象形式资源过滤：`autoload` / `extensions` / `skills` / `prompts` / `themes`，支持 glob、`!exclude`、`+path`、`-path`，以及 `[]` 全关。
+  3. 模型范围长列表：搜索、按渠道折叠、已选计数、展开/收起全部。
+- 第三方 MCP OAuth 仍按用户要求暂缓，本轮未做真实账号授权，也不把“暂缓”写成“已验证”。
+
+**实现**
+
+- 用户 shell
+  - `bun-sidecar/src/kernel/bridge/session-lifecycle.ts` 新增 `rpcBash`：调用 `session.executeBash()`；`exclude_from_context` 映射 pi 的 `!!`；通过 `bash_execution_update` 推送增量；回执含 `output/exit_code/cancelled/truncated/full_output_path`。
+  - Windows 无 bash 时用 pi 官方 `createLocalPowerShellOperations()`；有 bash 时走 pi 默认 bash。
+  - `bridge-pi.ts` 分发 `bash`，`pi-contract.ts` 登记契约。
+  - 后端 `POST /api/sessions/:sessionId/shell`；审计只记录退出码，不记录命令正文。
+  - Web `runShell()`；`ChatInput` 识别 `!` / `!!`，`slashCommands.ts` 增加 `/shell`，`ChatView` 注入 `onShellCommand`。
+- 包对象过滤
+  - `packages.ts` 扩展 `PackageFilters`、`readFilters`、`cleanFilters`；`packages_set_filters` 支持 `null` 恢复字符串形式；写后 `flush()` 并回读列表。
+  - 后端 `POST /api/packages/filters`；Web API `setPiPackageFilters()`；`PackagesPanel` 增加“过滤”编辑器和“重置为全部”。
+  - `autoload` 只对 project scope 暴露，写入 `autoload:false` 表示项目条目作为用户包的过滤增量；文案已与实际写入值对齐。
+- 模型范围
+  - `ProvidersView` 按 provider 分组；默认折叠；搜索按 `provider/model + 渠道 label` 过滤并强制展开命中组。
+  - 每组显示“已选 N / 总数”；提供展开/收起全部；搜索期间隐藏全局按钮，避免“搜索强制展开”与“收起全部”语义打架。
+
+**真实验收中发现并修复的继承缺口**
+
+1. **新会话直接执行 `!` 返回 404**
+   - 现象：前端新会话的 32 位 id 在内核尚未落盘，`/shell` 中间件先走 `ensureLiveSession` 并 404。
+   - 修复：仅 `/shell` 在“无落盘记录”时放行到路由，用前端 id 调 `create_session({session_id})` 建会话；已有落盘会话仍走正常复活；其它子路由继续严格 404。
+   - 回归：`bun-backend/tests/sessions-2.2e.test.ts` 新增真实内核测试，随机 32 位 sid 直接 `POST /shell` 成功执行 `echo maxma-lazy-shell-ok`。
+2. **Windows Git Bash 被误判为不可用**
+   - 现象：`shell-health.ts` 的探测一律把 `echo ok` 追加到 argv；pi 1.10 在 Windows Git Bash 上用 `commandTransport:"env"`，命令必须在 `PI_BASH_COMMAND`。结果所有装了 Git Bash 的 Windows 机器都报 `PI_BASH_COMMAND` 缺失，`/api/capabilities` 长期显示 `fallbackActive:true`。
+   - 修复：新增纯函数 `shellProbeInvocation()`，按 `env` / `stdin` / `argv` 三种传输方式构造探测；`bun-sidecar/tests/shell-health.test.ts` 增加 3 个平台无关断言。
+   - 真实验证：修复前 `probeBash()` 失败；修复后 `probeBash(true)` 返回 `ok:true, shell:"C:\\Program Files\\Git\\bin\\bash.exe"`，`/api/capabilities` 返回 `bash.ok:true, source:"path", fallbackActive:false`，服务日志不再出现 `[shell] bash 无法启动`。
+
+**真实接口/UI 验收（8001）**
+
+- shell（bash 路径）：新建 32 位 sid，`POST /api/sessions/:id/shell` 执行 `echo "maxma-r8-bash-ok"`，返回 `output:"maxma-r8-bash-ok\n"`、`exit_code:0`、`truncated:false`。
+- shell（PowerShell 回退路径，修复前）：同一接口在新会话成功执行；`GET /entries` 两条 bash execution 的 `exclude_from_context` 分别为 `false` 与 `true`，证明 `!!` 只留在历史、不进入模型上下文。
+- shell UI：`!echo "maxma-r8-bash-ui-ok"` 在对话流渲染为 `$ echo ... 退出码：0 maxma-r8-bash-ui-ok`；`!!echo maxma-ui-hidden-ok` 同样渲染但不进入下一轮上下文。
+- 包过滤 API：临时本地包 user scope 安装；`POST /api/packages/filters` 写入对象形式（`extensions:["index.js","!legacy.ts"]`、`skills:[]`、`prompts:["prompts/*.md"]`），列表回填 `filtered:true` 与 `filters`；`filters:null` 恢复字符串形式；移除后清理临时包与 `data/pi/settings.json`。
+- 包过滤 UI：`/extensions?tab=packages` 安装临时包后“过滤”编辑器可勾选/禁用四类资源、填写 pattern、保存出现 toast；再次打开“重置为全部”并保存后，settings 回到字符串形式；随后移除成功。
+- 模型范围 UI：默认 6 个渠道全部折叠；搜索 `spark` 只剩 `loomy/spark-x2.6`；勾选后 `GET /api/settings` 返回 `enabledModels:["magpie/loomy/spark-x2.6"]`；点“清空范围”后恢复空数组；展开全部后 1185 个条目可滚动，页面重载回到默认折叠。
+- 清理：测试会话（`b1f660…`、`4f241460…`）、临时包目录、`data/pi/settings.json` 已删除；8001 服务已重启为最新代码（PID 9504）。
+
+**回归**
+
+- sidecar：468 pass / 0 fail，25 snapshots，2179 expect，28.04s（基线 464 + packages 过滤 1 + shell-health 3）。
+- backend：651 pass / 0 fail，3639 expect，55.43s（新增新会话 shell 路由测试 1）。
+- web：319 pass / 0 fail。
+- 三端 `tsc --noEmit` 0 错；`web build` 成功（仅既有 chunk 体积 warning）。
+
+**仍保留的非阻塞项**
+
+- `bash_execution_update` 已发到 WS，但前端 `/shell` 目前只渲染最终 system 事件，未做逐块追加渲染；命令执行中不会像 pi CLI 一样实时刷新输出。
+- 第三方 MCP OAuth 仍未做真实授权，按用户要求暂缓。

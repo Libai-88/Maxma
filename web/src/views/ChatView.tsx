@@ -5,7 +5,7 @@ import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
 import { ChatHeader } from '@/components/chat/ChatHeader'
 import { PermissionModeControl } from '@/components/chat/PermissionModeControl'
-import { runSlashCommand } from '@/components/chat/slashCommands'
+import { runShellCommand, runSlashCommand } from '@/components/chat/slashCommands'
 import { SteeringWindow } from '@/components/chat/SteeringWindow'
 import { TaskReviewWindow } from '@/components/chat/TaskReviewWindow'
 import { ExtensionPromptDialog } from '@/components/chat/ExtensionPromptDialog'
@@ -582,6 +582,7 @@ export default function ChatView() {
                 onStop={() => { if (!cancel()) window.dispatchEvent(new CustomEvent('maxma:error', { detail: { message: '连接已断开，无法停止当前任务' } })) }}
                 onModelChange={onModelChange}
                 onSlashCommand={onSlashCommand}
+                onShellCommand={(command, exclude) => runShellCommand(command, exclude, sessionId)}
                 reconnectExhausted={reconnectExhausted}
                 draftEnabled={!privateMode}
                 onReconnect={reconnect}

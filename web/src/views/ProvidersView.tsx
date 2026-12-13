@@ -8,7 +8,7 @@ import { Spinner } from '@/components/ui/spinner'
 import { confirmAction } from '@/components/common/ConfirmDialog'
 import { showToast } from '@/lib/toast'
 import type { ProviderConfig } from '@/types'
-import { CheckCircle2, Cpu, Download, MemoryStick, MonitorCog, MoreHorizontal, Plus, RefreshCw, Trash2, XCircle } from 'lucide-react'
+import { CheckCircle2, ChevronDown, ChevronRight, Cpu, Download, MemoryStick, MonitorCog, MoreHorizontal, Plus, RefreshCw, Trash2, XCircle } from 'lucide-react'
 import { Disclosure, PageFrame, PageHeader, PageSection } from '@/components/layout/PageFrame'
 import { useSessionStore } from '@/stores/session'
 import type { ModelAuthProvider } from '@/api/modelAuth'
@@ -64,6 +64,8 @@ export default function ProvidersView() {
   const enabledModelsSetting = useSetting<string[]>('enabledModels', [])
   const [enabledModelsDraft, setEnabledModelsDraft] = useState<string[]>([])
   const [scopeSaving, setScopeSaving] = useState(false)
+  const [modelScopeQuery, setModelScopeQuery] = useState('')
+  const [expandedModelProviders, setExpandedModelProviders] = useState<Set<string>>(new Set())
 
   useEffect(() => {
     setEnabledModelsDraft(Array.isArray(enabledModelsSetting) ? enabledModelsSetting : [])
@@ -90,6 +92,40 @@ export default function ProvidersView() {
     }
     return rows
   }, [pluginModels, providers])
+
+  // R5：模型范围可能有数百个条目。按渠道分组并提供搜索，默认折叠；搜索时
+  // 自动展开命中的渠道，避免用户为了找一个模型滚 200 多行。
+  const modelScopeGroups = useMemo(() => {
+    const groups = new Map<string, { provider: string; label: string; rows: typeof modelScopeRows }>()
+    for (const row of modelScopeRows) {
+      const group = groups.get(row.provider)
+      if (group) group.rows.push(row)
+      else groups.set(row.provider, { provider: row.provider, label: row.label, rows: [row] })
+    }
+    return [...groups.values()]
+  }, [modelScopeRows])
+
+  const filteredModelScopeGroups = useMemo(() => {
+    const query = modelScopeQuery.trim().toLowerCase()
+    if (!query) return modelScopeGroups
+    return modelScopeGroups
+      .map((group) => ({
+        ...group,
+        rows: group.rows.filter((row) =>
+          `${row.provider}/${row.model} ${group.label}`.toLowerCase().includes(query),
+        ),
+      }))
+      .filter((group) => group.rows.length > 0)
+  }, [modelScopeGroups, modelScopeQuery])
+
+  const toggleModelProvider = (provider: string) => {
+    setExpandedModelProviders((current) => {
+      const next = new Set(current)
+      if (next.has(provider)) next.delete(provider)
+      else next.add(provider)
+      return next
+    })
+  }
 
   const toggleModelScope = (key: string) => {
     const next = enabledModelsDraft.includes(key)
@@ -423,25 +459,74 @@ export default function ProvidersView() {
               </p>
             ) : (
               <div className="overflow-hidden rounded-md border border-[var(--nd-rule)] bg-[var(--nd-paper)]">
-                <div className="max-h-64 overflow-y-auto">
-                  {modelScopeRows.map((row) => {
-                    const checked = enabledModelsDraft.includes(row.key)
+                <div className="flex flex-col gap-2 border-b border-[var(--nd-rule)] p-2 sm:flex-row">
+                  <Input
+                    value={modelScopeQuery}
+                    onChange={(event) => setModelScopeQuery(event.target.value)}
+                    placeholder="搜索模型或渠道…"
+                    aria-label="搜索模型范围"
+                    className="h-8"
+                  />
+                  {modelScopeQuery.trim() === '' && (
+                    <Button
+                      variant="ghost"
+                      size="xs"
+                      className="shrink-0"
+                      onClick={() => {
+                        const allExpanded = modelScopeGroups.every((group) => expandedModelProviders.has(group.provider))
+                        setExpandedModelProviders(allExpanded
+                          ? new Set()
+                          : new Set(modelScopeGroups.map((group) => group.provider)))
+                      }}
+                    >
+                      {modelScopeGroups.every((group) => expandedModelProviders.has(group.provider)) ? '收起全部' : '展开全部'}
+                    </Button>
+                  )}
+                </div>
+                <div className="max-h-80 overflow-y-auto">
+                  {filteredModelScopeGroups.length === 0 ? (
+                    <div className="px-3 py-6 text-center text-meta text-muted-foreground">没有匹配的模型</div>
+                  ) : filteredModelScopeGroups.map((group) => {
+                    // 搜索时强制展开，避免“搜到了却藏在折叠组里”。
+                    const expanded = modelScopeQuery.trim() !== '' || expandedModelProviders.has(group.provider)
+                    const selected = group.rows.filter((row) => enabledModelsDraft.includes(row.key)).length
                     return (
-                      <label
-                        key={row.key}
-                        className="flex cursor-pointer items-center gap-3 border-b border-[var(--nd-rule)] px-3 py-2.5 last:border-b-0 hover:bg-[var(--nd-paper-sunken)]"
-                      >
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={() => toggleModelScope(row.key)}
-                          className="size-3.5 accent-[var(--nd-accent)]"
-                        />
-                        <span className="min-w-0 flex-1">
-                          <span className="block truncate text-ui text-foreground">{row.model}</span>
-                          <span className="mt-0.5 block truncate font-mono text-micro text-muted-foreground">{row.provider} · {row.label}</span>
-                        </span>
-                      </label>
+                      <div key={group.provider}>
+                        <button
+                          type="button"
+                          className="flex w-full items-center gap-2 border-b border-[var(--nd-rule)] bg-[var(--nd-paper-sunken)] px-3 py-2 text-left hover:bg-[var(--nd-paper)]"
+                          aria-expanded={expanded}
+                          onClick={() => toggleModelProvider(group.provider)}
+                        >
+                          {expanded
+                            ? <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" />
+                            : <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />}
+                          <span className="min-w-0 flex-1 truncate font-mono text-micro text-foreground">{group.label} · {group.provider}</span>
+                          <span className="font-mono text-[10px] text-muted-foreground">
+                            {selected > 0 ? `已选 ${selected} / ` : ''}{group.rows.length}
+                          </span>
+                        </button>
+                        {expanded && group.rows.map((row) => {
+                          const checked = enabledModelsDraft.includes(row.key)
+                          return (
+                            <label
+                              key={row.key}
+                              className="flex cursor-pointer items-center gap-3 border-b border-[var(--nd-rule)] px-3 py-2.5 pl-8 last:border-b-0 hover:bg-[var(--nd-paper-sunken)]"
+                            >
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={() => toggleModelScope(row.key)}
+                                className="size-3.5 accent-[var(--nd-accent)]"
+                              />
+                              <span className="min-w-0 flex-1">
+                                <span className="block truncate text-ui text-foreground">{row.model}</span>
+                                <span className="mt-0.5 block truncate font-mono text-micro text-muted-foreground">{row.provider} · {row.label}</span>
+                              </span>
+                            </label>
+                          )
+                        })}
+                      </div>
                     )
                   })}
                 </div>

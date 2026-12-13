@@ -212,6 +212,30 @@ export function createSessionsApi(request: Request) {
         { method: 'POST' },
       ),
 
+    /**
+     * 用户 shell 模式（pi 的 `!` / `!!`）：直接执行命令，不经过模型。
+     * excludeFromContext=true 时输出只留在会话历史，不进入下一轮模型上下文。
+     */
+    runShell: (sessionId: string, command: string, excludeFromContext = false) =>
+      request<{
+        session_id: string;
+        ok: boolean;
+        execution_id: string;
+        output: string;
+        exit_code: number | null;
+        cancelled: boolean;
+        truncated: boolean;
+        full_output_path?: string;
+        full_output_error?: string;
+        exclude_from_context: boolean;
+      }>(
+        `${sessPath(sessionId)}/shell`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ command, exclude_from_context: excludeFromContext }),
+        },
+      ),
+
     /** 重新加载扩展/技能/模板，不重建会话（历史与分支保留）。 */
     reloadSessionResources: (sessionId: string) =>
       request<{

@@ -118,6 +118,8 @@ const PACKAGE_REQUEST_TIMEOUT_MS = 610000
 export function timeoutForUrl(url: string): number {
   if (/\/model-auth\/login(\?|$)/.test(url)) return AUTH_REQUEST_TIMEOUT_MS
   if (/\/packages\/(install|update)(\?|$)/.test(url)) return PACKAGE_REQUEST_TIMEOUT_MS
+  // 用户 shell 可能跑构建/测试；30s 会先 abort 但后端命令继续跑。
+  if (/\/sessions\/[^/]+\/shell(\?|$)/.test(url)) return AUTH_REQUEST_TIMEOUT_MS
   return /\/(recap|compact)(\?|$)|workspace\/roots\/[^/]+\/run(\?|$)/.test(url)
     ? LONG_REQUEST_TIMEOUT_MS
     : REQUEST_TIMEOUT_MS

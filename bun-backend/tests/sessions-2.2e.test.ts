@@ -224,6 +224,26 @@ describe("sessions 门面（阶段 2.2e）", () => {
     await app.request(`/api/sessions/${imported.session_id}`, { method: "DELETE", headers: h });
   });
 
+  test("shell：前端新会话 id 尚不在内核时也能直接执行", async () => {
+    const app = await makeApp();
+    const h = { "content-type": "application/json", ...authHeader() };
+    const sid = crypto.randomUUID().replace(/-/g, "");
+
+    const resp = await app.request(`/api/sessions/${sid}/shell`, {
+      method: "POST",
+      headers: h,
+      body: JSON.stringify({ command: "echo maxma-lazy-shell-ok" }),
+    });
+    expect(resp.status).toBe(200);
+    const body = (await resp.json()) as { session_id: string; ok: boolean; output: string; exit_code: number | null };
+    expect(body.session_id).toBe(sid);
+    expect(body.ok).toBe(true);
+    expect(body.output).toContain("maxma-lazy-shell-ok");
+    expect(body.exit_code).toBe(0);
+
+    await app.request(`/api/sessions/${sid}`, { method: "DELETE", headers: h });
+  });
+
   test("batch-delete：best-effort 批量删除", async () => {
     const app = await makeApp();
     const h = { "content-type": "application/json", ...authHeader() };
