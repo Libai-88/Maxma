@@ -782,4 +782,3 @@ Maxma 的 `pi-contract.ts` 是一个很好的设计：把对 pi 的名字依赖�
 - 结构化历史导入向导（W6 剩余）。
 - 信任后当前会话项目技能热加入（W0 已知边界）。
 - `bun-backend` 的 magpie 全量套件 flake（测试隔离问题）。
-
