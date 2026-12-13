@@ -157,10 +157,10 @@ async function pumpKiloStream(
  */
 export function registerKiloTransport(
   runtime: { registerProvider: (id: string, config: Record<string, unknown>) => void },
-  modelId: string,
+  modelId: string | readonly string[],
   baseUrl = KILO_DEFAULT_CHAT_BASE_URL,
 ): void {
-  const meta = KILO_MODEL_META[modelId];
+  const modelIds = Array.isArray(modelId) ? [...new Set(modelId)] : [modelId];
   runtime.registerProvider(KILO_PROVIDER_ID, {
     name: "Kilo 免费池",
     baseUrl,
@@ -172,14 +172,17 @@ export function registerKiloTransport(
       supportsDeveloperRole: false,
     },
     streamSimple: kiloStreamSimple,
-    models: [{
-      id: modelId,
-      name: meta?.name ?? modelId,
-      input: ["text"],
-      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-      reasoning: true,
-      contextWindow: meta?.contextWindow ?? 256_000,
-      maxTokens: meta?.maxTokens ?? 32_768,
-    }],
+    models: modelIds.map((id) => {
+      const meta = KILO_MODEL_META[id];
+      return {
+        id,
+        name: meta?.name ?? id,
+        input: ["text"],
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+        reasoning: true,
+        contextWindow: meta?.contextWindow ?? 256_000,
+        maxTokens: meta?.maxTokens ?? 32_768,
+      };
+    }),
   });
 }

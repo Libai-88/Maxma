@@ -29,7 +29,7 @@ import { mapPiAgentEventToMaxma, type PiDoneGuard } from "./events";
 import { nonEmptyStringList } from "./path-policy";
 import { createRequestFingerprintEpoch, createRequestFingerprintSecret } from "./request-telemetry";
 
-import { resolvePiModel } from "./model";
+import { resolvePiModel, registerMaxmaModelCatalog, resolveMaxmaModelScope, type MaxmaModelCatalogEntry } from "./model";
 import { loadPersonaSystemPrompt } from "./persona-prompt";
 import { buildSessionCustomTools } from "./tools";
 import { createSubagentTool, type SubagentLimits } from "./subagent";
@@ -63,6 +63,7 @@ import {
 } from "./bridge/model-auth";
 
 export { MAX_TOOL_CALLS_PER_TURN };
+export { handlePiPackagesRpc };
 export type { PiBridgeDeps, PiBridgeIo, PiSessionRecord, RpcContext };
 
 /**
@@ -322,6 +323,24 @@ export async function handlePiCreateSession(
   record.modelPriceStatus = resolved.priceStatus;
   record.modelCacheStatus = resolved.cacheStatus;
 
+  // R5：enabledModels 里的同渠道其它模型必须先进入 ModelRuntime，否则 scope
+  // resolver 只能看见当前选中的一个，cycleModel 永远原地打转。catalog 由后端
+  // 仅在配置了模型范围时下发；未下发时保持旧行为。
+  const modelCatalog = Array.isArray(params?.model_catalog)
+    ? params.model_catalog as MaxmaModelCatalogEntry[]
+    : undefined;
+  await registerMaxmaModelCatalog(resolved.modelRuntime, modelCatalog);
+
+  const configuredModelScope = (params?.settings as Record<string, unknown> | undefined)?.enabledModels;
+  const modelScope = await resolveMaxmaModelScope(
+    Array.isArray(configuredModelScope) ? configuredModelScope : undefined,
+    resolved.modelRuntime,
+  );
+  const scopeDiagnostics = modelScope.diagnostics.map((diagnostic) => ({
+    type: "warning" as const,
+    message: `模型范围 ${diagnostic.pattern}：${diagnostic.message}`,
+  }));
+
   const thinkingLevel = params?.thinking_level as MaxmaSessionOptions["thinkingLevel"] | undefined;
 
   // 子 Agent 工具的装配条件与面板契约：
@@ -401,6 +420,7 @@ export async function handlePiCreateSession(
     ...(writeAllowlist !== undefined ? { writeAllowlist } : {}),
     modelRuntime: resolved.modelRuntime,
     model: resolved.model,
+    ...(modelScope.scopedModels.length > 0 ? { scopedModels: modelScope.scopedModels } : {}),
     requestFingerprintSecret: record.requestFingerprintSecret,
     requestFingerprintEpoch: record.requestFingerprintEpoch,
     onRequestTelemetry: (telemetry) => {
@@ -414,7 +434,12 @@ export async function handlePiCreateSession(
       loadPersonaSystemPrompt(),
       ...fallbackPrompts,
     ],
-    ...(effectiveTools !== undefined ? { tools: effectiveTools } : {}),
+    ...(tools !== undefined ? { tools: effectiveTools } : {}),
+    // Windows 无 bash 时 effectiveTools 是回退后的活动清单（powershell 顶替
+    // bash，且含 customTools）。此时不能把它塞进 `tools`——那会把包扩展工具
+    // 当 allowlist 外的东西过滤掉；改为只作为活动集，扩展工具仍由 pi 默认
+    // 注册，并在 bindExtensions 后并入活动集。
+    ...(tools === undefined && effectiveTools !== undefined ? { activeTools: effectiveTools } : {}),
     commandContextActions,
     disabledExtensions: normalizeDisabledExtensionIds(params?.disabled_extensions),
   };
@@ -644,7 +669,10 @@ export async function handlePiCreateSession(
   record.unsubscribe = subscribePiSession(sessionId, record, io);
   deps.sessions.set(sessionId, record);
 
-  const initialDiagnosticsForResponse = runtime.takeUnreportedDiagnostics();
+  const initialDiagnosticsForResponse = [
+    ...runtime.takeUnreportedDiagnostics(),
+    ...scopeDiagnostics,
+  ];
   const initialModelFallback = runtime.modelFallbackMessage;
   io.send(id, {
     session_id: sessionId,
@@ -673,6 +701,8 @@ import {
   rpcCompact, rpcSessionRecap,
 } from "./bridge/context-export";
 import { rpcUndo, rpcGetTree, rpcSetTreeLabel, rpcNavigateTree, rpcForkSession, rpcCloneSession } from "./bridge/session-tree";
+import { rpcCycleModel } from "./bridge/model-scope";
+import { handlePiPackagesRpc } from "./bridge/packages";
 
 /**
  * pi 会话的 RPC 分发（dispatcher 检测到 piSessions 命中后进入）。
@@ -724,6 +754,10 @@ export async function handlePiSessionRpc(
   // 注册），`model` 是虚拟选择，`routedModel` 才是**最近一次真正应答的物理模型**。
   // 不暴露它，用户就永远不知道自动路由把他发给了谁。
   if (method === "get_session_state") { return rpcGetSessionState(ctx); }
+
+  // R5：scoped models 的“下一个/上一个模型”。只驱动官方 cycleModel，
+  // 不把模型选择写进全局默认（persist:false 由 bridge/model-scope 控制）。
+  if (method === "cycle_model") { return rpcCycleModel(ctx); }
 
   if (method === "user_response") { return rpcUserResponse(ctx); }
 

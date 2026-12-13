@@ -20,11 +20,12 @@ import {
   type ToolInfo,
 } from '@/components/extensions/types'
 import { ExtensionsPanel } from '@/components/extensions/ExtensionsPanel'
+import { PackagesPanel } from '@/components/extensions/PackagesPanel'
 import { Disclosure, PageFrame, PageHeader, PageSection } from '@/components/layout/PageFrame'
 
 /** 工具与扩展:MCP 服务器 CRUD、已加载 Skills 与工具清单。 */
 
-const VALID_TABS = ['tools', 'skills', 'mcp', 'extensions'] as const
+const VALID_TABS = ['tools', 'skills', 'mcp', 'extensions', 'packages'] as const
 type ExtensionTab = (typeof VALID_TABS)[number]
 
 export default function ExtensionView() {
@@ -148,6 +149,7 @@ export default function ExtensionView() {
           { id: 'skills', label: 'Skills' },
           { id: 'mcp', label: 'MCP 服务' },
           { id: 'extensions', label: '用户扩展' },
+          { id: 'packages', label: 'pi 包' },
         ] as { id: ExtensionTab; label: string }[]).map((t) => (
           <button
             key={t.id}
@@ -170,6 +172,8 @@ export default function ExtensionView() {
         <ExtensionsPanel />
       ) : activeTab === 'mcp' ? (
         <McpSection />
+      ) : activeTab === 'packages' ? (
+        <PackagesPanel />
       ) : loading ? (
         <div role="status" aria-live="polite" className="py-3">
           <span className="sr-only">正在扫描插件与 Skills…</span>

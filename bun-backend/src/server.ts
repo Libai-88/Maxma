@@ -26,6 +26,7 @@ import { loadOrCreateToken } from "./auth";
 import { createAuthMiddleware, extractWsToken } from "./middleware/auth";
 import {
   handlePiCreateSession,
+  handlePiPackagesRpc,
   handlePiSessionRpc,
   type PiSessionRecord,
   type PiPendingPlan,
@@ -158,6 +159,12 @@ function callKernelRpc(
         withAgentWorkspaceDefaults(params),
         0,
       );
+      return;
+    }
+    // R6：包管理不依赖活会话，只依赖工作区与 pi settings。放在 session 查表
+    // 之前，应用刚启动、还没有任何聊天会话时也能安装/更新 pi 包。
+    if (method.startsWith("packages_")) {
+      void handlePiPackagesRpc({ io, sessions: hubSessions, pendingPlans: hubPlans }, method, params, 0);
       return;
     }
     if (sid) {

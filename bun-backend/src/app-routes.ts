@@ -49,6 +49,7 @@ import { createMemoryRoutes } from "./routes/memory";
 import { createMetricsRoutes } from "./routes/metrics-route";
 import { createNewsRoutes } from "./routes/news";
 import { createOnboardingRoutes } from "./routes/onboarding";
+import { createPackagesRoutes } from "./routes/packages";
 import { createPersonaRoutes } from "./routes/persona";
 import { createPluginsRoutes } from "./routes/plugins";
 import { createProvidersRoutes } from "./routes/providers";
@@ -222,6 +223,33 @@ app.route("/", createExtensionMarketRoutes());
         }
       },
       version,
+    }),
+  );
+
+  // R6：pi packages 管理（全局，不要求活会话）
+  app.route(
+    "/",
+    createPackagesRoutes({
+      callRpc: callKernelRpc,
+      audit: (type, target, targetId, detail) => {
+        try {
+          const now = new Date();
+          const p = (n: number) => String(n).padStart(2, "0");
+          const off = -now.getTimezoneOffset();
+          const tz = `${off >= 0 ? "+" : "-"}${p(Math.floor(Math.abs(off) / 60))}${p(Math.abs(off) % 60)}`;
+          appendAuditRecord({
+            timestamp: `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}T${p(now.getHours())}:${p(now.getMinutes())}:${p(now.getSeconds())}${tz}`,
+            epoch: Math.floor(now.getTime() / 1000),
+            type,
+            target,
+            target_id: targetId,
+            detail,
+            status: "ok",
+          });
+        } catch (err) {
+          console.warn(`[audit] 写入审计日志失败: ${String(err)}`);
+        }
+      },
     }),
   );
 

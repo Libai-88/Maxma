@@ -367,7 +367,8 @@ function buildStreamOptions(
   return { ...options, headers };
 }
 
-export function registerOpencodeZenTransport(runtime: { registerProvider: (id: string, config: Record<string, unknown>) => void }, modelId: string, baseUrl = DEFAULT_BASE_URL): void {
+export function registerOpencodeZenTransport(runtime: { registerProvider: (id: string, config: Record<string, unknown>) => void }, modelId: string | readonly string[], baseUrl = DEFAULT_BASE_URL): void {
+  const modelIds = Array.isArray(modelId) ? [...new Set(modelId)] : [modelId];
   runtime.registerProvider("opencode-zen", {
     name: "Maxma 免费模型",
     baseUrl,
@@ -379,14 +380,14 @@ export function registerOpencodeZenTransport(runtime: { registerProvider: (id: s
       supportsDeveloperRole: false,
     },
     streamSimple: opencodeZenStreamSimple,
-    models: [{
-      id: modelId,
-      name: modelId,
+    models: modelIds.map((id) => ({
+      id,
+      name: id,
       input: ["text"],
       cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
       reasoning: true,
       contextWindow: 262144,
       maxTokens: 32768,
-    }],
+    })),
   });
 }

@@ -5,6 +5,7 @@ import { createSettingsPanelsApi } from './settings-panels'
 import { createSessionsApi } from './sessions'
 import { createMcpApi } from './mcp'
 import { createModelAuthApi } from './modelAuth'
+import { createPackagesApi } from './packages'
 import { createSystemApi } from './system'
 import { createPluginsApi } from './plugins'
 import { createRulesApi } from './rules'
@@ -112,8 +113,11 @@ const REQUEST_TIMEOUT_MS = 30000
 const LONG_REQUEST_TIMEOUT_MS = 130000
 /** OAuth 登录要等用户在浏览器授权/输入设备码；后端扩展对话框本身 10 分钟超时，HTTP 层不能先 abort。 */
 const AUTH_REQUEST_TIMEOUT_MS = 610000
+/** pi 包安装/更新走 npm/git，冷缓存下可能超过 2 分钟；给与 OAuth 同级的窗口。 */
+const PACKAGE_REQUEST_TIMEOUT_MS = 610000
 export function timeoutForUrl(url: string): number {
   if (/\/model-auth\/login(\?|$)/.test(url)) return AUTH_REQUEST_TIMEOUT_MS
+  if (/\/packages\/(install|update)(\?|$)/.test(url)) return PACKAGE_REQUEST_TIMEOUT_MS
   return /\/(recap|compact)(\?|$)|workspace\/roots\/[^/]+\/run(\?|$)/.test(url)
     ? LONG_REQUEST_TIMEOUT_MS
     : REQUEST_TIMEOUT_MS
@@ -266,6 +270,7 @@ export const api = {
   ...createPersonaApi(request),
   ...createProvidersApi(request),
   ...createModelAuthApi(request),
+  ...createPackagesApi(request),
   ...createWorkspaceApi({ request, getToken, ensureTokenLoaded }),
   ...createSettingsPanelsApi({ request }),
   ...createCoworkApi({ request, getToken, ensureTokenLoaded }),

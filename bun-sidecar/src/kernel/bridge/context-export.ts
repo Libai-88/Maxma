@@ -117,6 +117,16 @@ export async function rpcReloadSessionResources(ctx: RpcContext): Promise<void> 
         ok: true,
         templates,
         tools,
+        // 让“扩展加载了但模型看不到工具”可被真实核对：返回的是活动集，
+        // 不是 registry 总数。
+        tool_names: record.session.getActiveToolNames(),
+        // 诊断用：扩展工具是否注册、来源路径、暴露级别与默认激活标记。
+        tool_sources: record.session.getAllTools().map((tool) => ({
+          name: tool.name,
+          exposure: tool.exposure,
+          path: tool.sourceInfo?.path,
+          default_active: record.session.getToolDefinition(tool.name)?.defaultActive,
+        })),
         project_trusted: record.cwd && record.agentDir
           ? record.session.settingsManager.isProjectTrusted()
           : undefined,

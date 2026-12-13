@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '@/api'
 import { Button } from '@/components/ui/button'
@@ -12,6 +12,7 @@ import { CheckCircle2, Cpu, Download, MemoryStick, MonitorCog, MoreHorizontal, P
 import { Disclosure, PageFrame, PageHeader, PageSection } from '@/components/layout/PageFrame'
 import { useSessionStore } from '@/stores/session'
 import type { ModelAuthProvider } from '@/api/modelAuth'
+import { useSetting } from '@/hooks/useSetting'
 
 const PRESETS: Array<{ id: string; label: string; baseUrl: string }> = [
   { id: 'openai', label: 'OpenAI', baseUrl: 'https://api.openai.com/v1' },
@@ -58,6 +59,56 @@ export default function ProvidersView() {
   const [magpieRunning, setMagpieRunning] = useState<boolean | null>(null)
   const [magpieBusy, setMagpieBusy] = useState(false)
   const [openActions, setOpenActions] = useState<Record<string, boolean>>({})
+  // R5：enabledModels 的范围编辑。空数组不是“一个都不选”，而是 pi 的
+  // “全部可用”；界面必须把这两层语义说清楚，否则用户会以为清空等于禁用。
+  const enabledModelsSetting = useSetting<string[]>('enabledModels', [])
+  const [enabledModelsDraft, setEnabledModelsDraft] = useState<string[]>([])
+  const [scopeSaving, setScopeSaving] = useState(false)
+
+  useEffect(() => {
+    setEnabledModelsDraft(Array.isArray(enabledModelsSetting) ? enabledModelsSetting : [])
+  }, [enabledModelsSetting])
+
+  const modelScopeRows = useMemo(() => {
+    const rows: Array<{ key: string; provider: string; model: string; label: string }> = []
+    const seen = new Set<string>()
+    for (const provider of providers) {
+      if (provider.enabled === false) continue
+      const providerId = provider.id ?? provider.label
+      for (const model of provider.models ?? []) {
+        const key = `${providerId}/${model}`
+        if (seen.has(key)) continue
+        seen.add(key)
+        rows.push({ key, provider: providerId, model, label: provider.label })
+      }
+    }
+    for (const model of pluginModels) {
+      const key = `${model.provider}/${model.name}`
+      if (seen.has(key)) continue
+      seen.add(key)
+      rows.push({ key, provider: model.provider, model: model.name, label: model.displayName || model.name })
+    }
+    return rows
+  }, [pluginModels, providers])
+
+  const toggleModelScope = (key: string) => {
+    const next = enabledModelsDraft.includes(key)
+      ? enabledModelsDraft.filter((item) => item !== key)
+      : [...enabledModelsDraft, key]
+    setEnabledModelsDraft(next)
+    setScopeSaving(true)
+    void api.setSetting('enabledModels', next)
+      .then(() => {
+        window.dispatchEvent(new CustomEvent('maxma:setting-changed', {
+          detail: { key: 'enabledModels', value: next },
+        }))
+      })
+      .catch((error) => {
+        setEnabledModelsDraft(enabledModelsDraft)
+        showToast('保存模型范围失败：' + (error instanceof Error ? error.message : String(error)), 'error')
+      })
+      .finally(() => setScopeSaving(false))
+  }
 
   // 渠道列表先出来，插件模型和硬件探测在后台补齐。旧实现把三条网络请求串成
   // 一个 loading；只要插件服务慢，整页就只剩一个转圈，用户既看不到渠道也不能操作。
@@ -360,6 +411,56 @@ export default function ProvidersView() {
               {hardware.warnings.length > 0 && <p className="mt-3 font-mono text-micro leading-relaxed text-muted-foreground">{hardware.warnings.join('；')}</p>}
             </section>
           )}
+
+          <PageSection
+            title="模型范围"
+            description="勾选后，输入框的“下一个模型”只在这个范围内循环；不勾任何模型 = 全部可用。范围对新会话生效，当前会话点旁边的切换按钮也会使用最新范围。"
+            actions={<span className="nd-meta">{scopeSaving ? '保存中…' : enabledModelsDraft.length > 0 ? `已选 ${enabledModelsDraft.length} 个` : '全部可用'}</span>}
+          >
+            {modelScopeRows.length === 0 ? (
+              <p className="rounded-md border border-[var(--nd-rule)] bg-[var(--nd-paper)] px-4 py-5 text-body text-muted-foreground">
+                还没有可选模型；先添加渠道或拉取模型后再设置范围。
+              </p>
+            ) : (
+              <div className="overflow-hidden rounded-md border border-[var(--nd-rule)] bg-[var(--nd-paper)]">
+                <div className="max-h-64 overflow-y-auto">
+                  {modelScopeRows.map((row) => {
+                    const checked = enabledModelsDraft.includes(row.key)
+                    return (
+                      <label
+                        key={row.key}
+                        className="flex cursor-pointer items-center gap-3 border-b border-[var(--nd-rule)] px-3 py-2.5 last:border-b-0 hover:bg-[var(--nd-paper-sunken)]"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleModelScope(row.key)}
+                          className="size-3.5 accent-[var(--nd-accent)]"
+                        />
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-ui text-foreground">{row.model}</span>
+                          <span className="mt-0.5 block truncate font-mono text-micro text-muted-foreground">{row.provider} · {row.label}</span>
+                        </span>
+                      </label>
+                    )
+                  })}
+                </div>
+                {enabledModelsDraft.length > 0 && (
+                  <div className="flex items-center justify-between gap-3 border-t border-[var(--nd-rule)] px-3 py-2">
+                    <span className="font-mono text-micro text-muted-foreground">清空后恢复“全部可用”，不是禁用。</span>
+                    <Button variant="ghost" size="xs" disabled={scopeSaving} onClick={() => {
+                      setEnabledModelsDraft([])
+                      setScopeSaving(true)
+                      void api.setSetting('enabledModels', [])
+                        .then(() => window.dispatchEvent(new CustomEvent('maxma:setting-changed', { detail: { key: 'enabledModels', value: [] } })))
+                        .catch((error) => showToast('清空模型范围失败：' + (error instanceof Error ? error.message : String(error)), 'error'))
+                        .finally(() => setScopeSaving(false))
+                    }}>清空范围</Button>
+                  </div>
+                )}
+              </div>
+            )}
+          </PageSection>
 
           <PageSection
             title="已接入渠道"

@@ -112,6 +112,23 @@ export function createSessionsApi(request: Request) {
         },
       ),
 
+    /** R5：在 enabledModels 范围内切到下一个/上一个模型。 */
+    cycleSessionModel: (sessionId: string, direction: 'forward' | 'backward' = 'forward', patterns?: string[]) =>
+      request<{
+        model: { provider: string; id: string; name?: string; thinking_level?: string } | null
+        is_scoped: boolean
+        diagnostics?: Array<{ type: string; code?: string; pattern?: string; message: string }>
+      }>(
+        `${sessPath(sessionId)}/cycle-model`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            direction,
+            ...(patterns !== undefined ? { patterns } : {}),
+          }),
+        },
+      ),
+
     // Server-side feature flag controls availability. No client-side opt-in is needed.
     undoMessages: (sessionId: string, n: number = 1) =>
       request<{ deleted_count: number }>(`${sessPath(sessionId)}/undo?n=${n}`, { method: 'POST' }),

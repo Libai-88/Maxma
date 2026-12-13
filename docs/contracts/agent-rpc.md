@@ -9,7 +9,7 @@
 
 | 方法 | 参数 | 返回 |
 | --- | --- | --- |
-| `create_session` | `{ model, provider?, base_url?, api_key?, provider_type?, context_window?, max_tokens?, system_prompt?, append_system_prompt?, cwd?, tools?, permission_mode?, thinking_level?, skills_enabled?, session_id?, resume_session_id? }` | `{ session_id, resumed }`。`resume_session_id` 从磁盘历史 JSONL 恢复（id 沿用原 id）；`session_id` 用于让新建会话的 pi header id 与 hub id 一致 |
+| `create_session` | `{ model, provider?, base_url?, api_key?, provider_type?, context_window?, max_tokens?, system_prompt?, append_system_prompt?, cwd?, tools?, permission_mode?, thinking_level?, skills_enabled?, session_id?, resume_session_id?, settings?, model_catalog? }` | `{ session_id, resumed, diagnostics, model_fallback }`。`resume_session_id` 从磁盘历史 JSONL 恢复（id 沿用原 id）；`session_id` 用于让新建会话的 pi header id 与 hub id 一致；`settings` 为创建后应用的引擎设置（含 `enabledModels`）；`model_catalog` 仅在配置了模型范围时下发，用于把同渠道全部模型注册进 runtime |
 | `list_sessions`（全局） | `{ limit? }` | `{ sessions: [{ session_id, message_count, created_at, updated_at, preview, cwd, active? }] }`，只列 pi 官方 session 目录，不含文件路径 |
 | `delete_persisted_session`（全局） | `{ session_id }` | `{ deleted, session_id }`，删磁盘历史文件；不影响 hub 中活会话 |
 | `prompt` | `{ session_id, message }` | `{ ok: true }`，事件经订阅层推送 |
@@ -18,6 +18,7 @@
 | `destroy_session` | `{ session_id }` | `{ ok: true }` |
 | `undo` | `{ session_id, steps? }` | `{ removed, turns_removed }` |
 | `compact` | `{ session_id, keep_last?, custom_instructions? }` | 压缩结果；`custom_instructions` 对应 pi 官方 `/compact [instructions]`，用于聚焦摘要重点 |
+| `cycle_model` | `{ session_id, direction?, patterns? }` | R5：按 pi `enabledModels`（或请求携带的最新 `patterns`）解析 scoped models，调官方 `cycleModel()`；回执 `{ model, is_scoped, diagnostics }`，范围非空但零命中返回错误，不退化成全部模型 |
 | `get_messages` / `clear_messages` | `{ session_id, limit? }` | `{ messages: [{role, content}], total }` |
 | `get_health` | `{ session_id }` | 健康信息 |
 

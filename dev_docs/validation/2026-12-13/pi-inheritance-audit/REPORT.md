@@ -1200,9 +1200,105 @@ Maxma 的 `pi-contract.ts` 是一个很好的设计：把对 pi 的名字依赖�
 - 临时 provider `spark-acceptance` 已删除，API key 未写入仓库、日志或记忆。
 - 测试会话（S4 长会话、S5 扩展会话、S3 诊断会话等）已删除；测试扩展和 `settings_overrides.json` 已清理；8001 已重启为 `v2.8.12` / pi `1.10.0` / 27 个原生工具。
 - 仍存边界：
-  - R5 `scoped models / cycleModel` 未开始；模型页仍单选。
+  - R5 `scoped models / cycleModel` 已完成，见 §24。
   - R6 pi `DefaultPackageManager` / packages 入口未开始；Maxma 扩展市场与 pi packages 不是同一套。
   - R7 真实 MCP OAuth 未验证，用户已明确暂缓；`mcp_servers.yaml` 仍只有 stdio filesystem。
   - M2 真实 MCP OAuth 仍暂缓；本轮没有在浏览器走真实账号授权。
   - `get_entries` 的 `since` 增量游标、`abort_retry`、`cycle_thinking_level`、用户 shell 模式等低优先级项仍未做。
   - S3 `model_fallback` 只验证了字段形状与 WS 接线，未真实制造模型回退；S1/S2 多轮子 Agent usage 只有单测覆盖，尚未重新跑真实 Spark 多轮子 Agent。
+
+## 24. R5：scoped models / enabledModels / cycleModel
+
+**问题**
+
+- pi 1.10.0 已公开 `Settings.enabledModels`、`resolveModelScopeWithDiagnostics()`、`AgentSession.setScopedModels()` 与 `cycleModel()`；Maxma 只在设置契约里登记了 `enabledModels`，没有消费面。
+- 自定义渠道 `resolvePiModel()` 只注册当前选中的单个模型，同渠道其它模型不在 `ModelRuntime` 里；即使抄了 `enabledModels`，scope 也解析不到。
+- 输入框没有“下一个模型”入口，模型页没有范围编辑。
+
+**实现**
+
+- `kernel/model.ts`
+  - 新增 `MaxmaModelCatalogEntry` / `registerMaxmaModelCatalog()`：把后端下发的同一渠道全部模型一次注册进 runtime；opencode-zen / kilo-free 的传输注册函数改为接受模型数组，避免逐次 `registerProvider()` 互相覆盖。
+  - 新增 `resolveMaxmaModelScope()`：空模式 = 不限制；非空模式走 pi 官方 `resolveModelScopeWithDiagnostics()`，原样返回 `ScopedModel[]` 与诊断。
+  - 免费车道（opencode-zen / kilo-free）在没有用户 key 时写入 `maxma-free` 哨兵运行时密钥，只为通过 pi 的 `getAvailable()` 可用性判定；传输层仍分别固定 `Bearer public` / 剥掉 Authorization，不改变请求头语义。
+- `kernel/types.ts` / `kernel/pi-session.ts`：`MaxmaSessionOptions.scopedModels` 直通官方 `CreateAgentSessionOptions.scopedModels`。
+- `kernel/bridge-pi.ts`：仅在配置了 `enabledModels` 时读取后端 `model_catalog`，注册全渠道模型；解析 scope 后放进 `baseOptions`；scope 诊断并入 `create_session` 响应的 `diagnostics`。
+- `kernel/bridge/model-scope.ts` + `cycle_model` RPC：按 `enabledModels` 或请求携带的最新 `patterns` 解析 scope；设置 `setScopedModels()` 后调官方 `cycleModel(direction, {persist:false})`；范围非空但零命中时明确报错，不退化成“全部模型”静默循环。
+- 后端 `POST /api/sessions/:sessionId/cycle-model`：存在性 404、RPC 失败 422、回执 `{model, is_scoped, diagnostics}`；`create_session` 在配置了范围时下发 `model_catalog`（含解密后的渠道凭据），未配置时不下发。
+- Web：
+  - 模型页新增「模型范围」：从渠道与插件模型生成可勾选清单，保存 `enabledModels` 并派发 `maxma:setting-changed`；空范围明确标注“恢复全部可用，不是禁用”。
+  - 输入框模型选择器旁新增“切换到下一个模型”按钮，调用 `/cycle-model`，成功后同步本地 provider/model 与 `localStorage`。
+- 契约：`PI_RPC_METHODS` 增加 `cycle_model`；`docs/contracts/agent-rpc.md` 记录参数/回执。
+
+**真实接口验收**
+
+- 设置 `enabledModels=["opencode-zen/mimo-v2.6-flash-free","opencode-zen/nemotron-3.5-lightning-free"]` 后创建会话，响应诊断只剩用户全局技能 warning，模型范围两条 no-match 已消失。
+- `POST /api/sessions/:id/cycle-model` 连续两次：
+  - 第一次：`opencode-zen/mimo-v2.6-flash-free`，`is_scoped=true`；
+  - 第二次：`opencode-zen/nemotron-3.5-lightning-free`，`is_scoped=true`；
+  - 第三次回到 `mimo-v2.6-flash-free`，证明是双向闭合的 scope 循环，不是单次跳转。
+- 反例：裸模型名 `mimo-v2.6-flash-free` 不带 provider 前缀时，创建响应明确返回 no-match；`cycle-model` 返回 422 中文错误，未静默使用全部模型。
+
+**真实 UI 验收**
+
+- 模型页「模型范围」显示 `已选 2 个`；勾选 `group/never-stuck` 后计数变 `已选 3 个` 且设置读回真实写入，再取消后恢复 `已选 2 个`。
+- 对话页输入框出现“切换到下一个模型”按钮；点击后 toast `已切换到 nemotron-3.5-lightning-free`，模型选择器文本同步变化。
+- 验收后已把 `enabledModels` 恢复为空、删除验收会话、关闭临时标签页，并恢复测试前的模型选择。
+
+**回归**
+
+- sidecar：460 pass / 0 fail，25 snapshots，2130 expect，40.25s。
+- backend：648 pass / 0 fail，3620 expect，67.32s。
+- web：319 pass / 0 fail，1567 expect，993ms。
+- 三端 `tsc --noEmit` 0 错；`web build` 成功（仅既有 chunk warning）。
+- 日志：`dev_docs/validation/2026-12-13/r5-sidecar.log`、`r5-backend.log`、`r5-web.log`；真实 UI 证据：`r5-real-ui.md`。
+
+## 25. R6：pi packages 管理面与扩展工具继承
+
+**目标与边界**
+
+- pi 1.10.0 已自带 `DefaultPackageManager`：npm/git/local 来源、安装/更新/移除、user/project scope、settings 持久化、项目信任判断都已实现。Maxma 不重造包管理器，只做宿主适配和管理面。
+- 包管理不依赖某个活会话，只依赖 cwd 与 pi `SettingsManager`；因此 RPC 在 session 查表之前作为全局方法分发，HTTP 也不要求先有活会话。
+- 安装第三方包意味着执行其代码，UI 必须显式确认；项目 scope 在未信任项目时由 pi 拒绝，Maxma 只做 403 映射，不绕过信任。
+
+**实现**
+
+- `bun-sidecar/src/kernel/bridge/packages.ts`（新增）：`packages_list`、`packages_install`、`packages_remove`、`packages_update`、`packages_check_updates`；同一 `cwd + agentDir` 用 busy Set 防并发；`finish()` 统一 `flush()` 并回读列表。
+- `bridge-pi.ts` / `session-bridge.ts` / `server.ts`：全局方法在 session 查表前分发；`PI_RPC_METHODS` 登记 5 个方法。
+- `bun-backend/src/routes/packages.ts`（新增）：`GET /api/packages`、`GET /api/packages/updates`、`POST /api/packages/install|remove|update`；`cwd` 取 `resolveAgentWorkspaceRoot() ?? maxmaProjectRoot()`；项目未信任 403，其余 RPC 错误 422；审计记录安装/移除/更新。
+- Web：`api/packages.ts`、`PackagesPanel.tsx`、`ExtensionView` 的「pi 包」tab；支持来源输入、user/project scope、第三方代码确认、更新/移除、检查更新；安装/更新 HTTP 超时 610s。
+- 测试：`bun-sidecar/tests/packages.test.ts` 2 pass；`bun-backend/tests/packages-route.test.ts` 2 pass；`engine-boundary` 对账覆盖 `packages_*`，避免全局方法漏实现。
+
+**关键继承缺口与修复（本轮最重要）**
+
+- 真实现象：安装带扩展的本地包后，`GET /api/extensions` 能看到包里的 `extensions/hello.ts` 已加载，但 `r6_probe` 工具不在活动集；`POST /reload` 的 `tools:32` 只说明 registry 总数，不能说明扩展工具可用。
+- 根因有两层：
+  1. pi SDK 的 `createAgentSession({ tools })` 中 `tools` 是 **allowlist**；提供时只有匹配工具启用，extension/custom 工具只有在省略 `tools` 时才默认保留。Maxma 以前始终传 `tools: opts.tools ?? registryTools`，包扩展工具连 registry 都进不去。
+  2. 之后 `setActiveToolsByName(activeTools)` 又把活动集收回到 Maxma 默认工具，即使扩展工具注册了也不会被激活。
+- 修复：
+  - `pi-session.ts` 未显式传 `opts.tools` 时不再传 `tools` allowlist；显式传入时保持严格 allowlist（Cowork/子 Agent 仍 fail-closed），并把 Maxma 注入的直接自定义工具名并入 allowlist。
+  - `bindExtensions` 之后先读 `getAllTools()`，只把 `sourceInfo.path` 非 `builtin:` / `<inline:`、非 `mcp__`、`exposure` 为 `direct`/`model-only` 且 `defaultActive !== false` 的扩展工具加入活动集；deferred/codemode 工具仍留给 `tool_search`。
+  - Windows 无 bash 的 powershell 回退不再把回退清单塞进 `tools` allowlist：新增 `MaxmaSessionOptions.activeTools`，bridge 在 `params.tools` 未传时把 `effectiveTools` 作为活动集，包扩展工具仍由 pi 默认注册后并入。
+  - `POST /api/sessions/:id/reload` 回执新增 `tool_names`（真实活动集）与 `tool_sources`（name/exposure/path/default_active），让“加载了但看不到”可直接核对。
+- 新增 `bun-sidecar/tests/package-tools.test.ts` 2 pass：临时 agentDir 放真实扩展，未传 `tools` 时 `r6_test_probe` 进入活动集；显式 `tools:["read"]` 时保持 allowlist，扩展工具不越权激活。
+
+**真实接口验收**
+
+- `GET /api/packages`：`packages:[]`，`trust.trusted=false`，`cwd=D:\Maxma\MaxmaHere`，`agent_dir=D:\Maxma\MaxmaHere\data\pi`。
+- 安装 `D:\Temp\maxma-r6-accept\demo-pi-pack`（user scope）成功，列表读回 source、scope、`installedPath`；用列表 source 移除成功 `{removed:true}`。
+- 未信任项目安装 project scope 返回 403。
+- 真实加载测试包 `D:\Temp\maxma-r6-load\demo-pi-tool` 后新建会话：`GET /api/extensions` 含 `extensions/hello.ts`，scope `other`，enabled true，errors/warnings 皆空。
+- 修复前 `POST /reload` 的 `tool_names` 不含 `r6_probe`；修复后同一会话 `tool_names` 包含 `r6_probe`，`powershell=true`、`bash=false`，`tool_sources` 显示其来源为测试包文件、`exposure=direct`。
+- **真实模型验收（Spark x2.6）**：用 `spark-x2.6` / `spark-acceptance` 创建真实 pi 会话，活动集含 `r6_probe`；模型按指令调用 `r6_probe`，toolResult 为 `r6-ok`，最终回复 `r6-ok`。这证明包扩展工具不是“只注册”，而是模型真实可调用。
+
+**真实 UI 验收**
+
+- 内置浏览器打开 `/extensions?tab=packages`：安装表单、来源输入、user/project scope、第三方代码确认、未信任提示、已配置包列表、LOCAL 标签、安装路径均渲染。
+- 点击移除出现全局 `ConfirmDialog`，确认后 toast「已移除 …」，列表回到「还没有安装 pi 包」。
+
+**回归**
+
+- sidecar：464 pass / 0 fail，25 snapshots，2141 expect，27.27s。
+- backend：650 pass / 0 fail，3634 expect，55.20s。
+- web：319 pass / 0 fail，1567 expect，514ms。
+- 三端 `tsc --noEmit` 0 错；`web build` 成功（仅既有 chunk 体积 warning）。

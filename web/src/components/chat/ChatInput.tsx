@@ -7,7 +7,8 @@ import { readDraft, writeDraft } from '@/lib/composerDraft'
 import { buildModelOptions } from '@/lib/modelOptions'
 import { api } from '@/api'
 import { MODE_SHORT_LABELS, useSessionPermissionMode } from '@/hooks/useSessionPermissionMode'
-import { Paperclip, X, Mic, Layers } from 'lucide-react'
+import { useSetting } from '@/hooks/useSetting'
+import { Paperclip, X, Mic, Layers, ChevronsUpDown } from 'lucide-react'
 import { StickerPicker, type Sticker as StickerItem } from '@/components/chat/StickerPicker'
 import { StickerManagerDialog } from '@/components/chat/StickerManagerDialog'
 import { useChatStore } from '@/stores/chat'
@@ -86,6 +87,12 @@ export interface ChatInputProps {
 export function ChatInput(props: ChatInputProps) {
   const { sessionId, isStreaming, connected, canSend, models, initialProviderId, initialModelName, onSend, onStop, onModelChange, onSlashCommand, reconnectExhausted, onReconnect, draftEnabled = true } = props
   const permission = useSessionPermissionMode(sessionId)
+  // R5：当前会话的模型范围以设置页最新值为准；设置页保存后派发
+  // maxma:setting-changed，useSetting 会跟着更新，下一次点“下一个模型”就生效，
+  // 不必等新建会话。
+  // undefined 表示设置还没读回来：此时让后端沿用会话创建时的范围，
+  // 不要把“未加载”误当成“用户清空了范围”。
+  const enabledModels = useSetting<string[] | undefined>('enabledModels', undefined)
   // 首次挂载就从该会话的草稿起手：ChatInput 通常在会话已就绪后才挂载，
   // 那时 sessionId 不会"变化"，只靠下面的切换 effect 会把刷新后的草稿读丢。
   const [text, setText] = useState(() => (draftEnabled ? readDraft(sessionId) : ''))
@@ -447,6 +454,26 @@ export function ChatInput(props: ChatInputProps) {
   // 选择器按渠道分组：渠道名做小标题，模型名不再逐行重复渠道名。
   const modelOptions = useMemo(() => buildModelOptions(models), [models])
   const modelKey = providerId && modelName ? `${providerId}::${modelName}` : (modelOptions[0]?.value ?? '')
+  const [cyclingModel, setCyclingModel] = useState(false)
+  const cycleModel = async () => {
+    if (!sessionId || cyclingModel) return
+    setCyclingModel(true)
+    try {
+      const result = await api.cycleSessionModel(sessionId, 'forward', enabledModels)
+      if (!result.model) {
+        setNotice('当前范围内只有一个可用模型，无法继续切换')
+        return
+      }
+      setProviderId(result.model.provider)
+      setModelName(result.model.id)
+      onModelChange?.(result.model.provider, result.model.id)
+      setNotice(`已切换到 ${result.model.name || result.model.id}`)
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : String(error))
+    } finally {
+      setCyclingModel(false)
+    }
+  }
 
   // 同一时刻只认一个补全菜单：`/goal @xxx` 这种输入里两个都想开，
   // 叠在一起会挡住候选，谁也说不出 Tab 会选哪个。`@` 更具体，优先它。
@@ -617,6 +644,16 @@ export function ChatInput(props: ChatInputProps) {
               if (pid && name) { setProviderId(pid); setModelName(name); onModelChange?.(pid, name) }
             }}
           />
+          <button
+            type="button"
+            aria-label="切换到下一个模型"
+            title="切换到下一个可用模型（配置了模型范围时只在范围内循环）"
+            disabled={!sessionId || cyclingModel}
+            onClick={() => void cycleModel()}
+            className="inline-flex size-6 shrink-0 items-center justify-center rounded text-muted-foreground transition-colors hover:text-foreground disabled:opacity-40"
+          >
+            <ChevronsUpDown className={cyclingModel ? 'size-3.5 animate-pulse' : 'size-3.5'} />
+          </button>
           {/* THINK-PICK-001：思考档位。只列当前模型支持的档位；当前值若不在
               支持集里也保留一项并标注，避免选择器显示空白。 */}
           <ComposerPick

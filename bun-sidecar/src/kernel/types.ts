@@ -12,7 +12,7 @@
  * 因为它是纯类型（编译期被擦除）所以运行时不报错，`tsc` 却一直红着（TS2305）。
  * 引擎侧"从哪个包拿哪个类型"由 pi-contract.ts 登记，tests/pi-contract.test.ts 对账。
  */
-import type { McpServerEntry, ToolDefinition, ModelRuntime, SessionManager, ExtensionCommandContextActions, SessionStartEvent } from "@earendil-works/pi-coding-agent";
+import type { McpServerEntry, ToolDefinition, ModelRuntime, SessionManager, ExtensionCommandContextActions, SessionStartEvent, ScopedModel } from "@earendil-works/pi-coding-agent";
 import type { Api, Model } from "@earendil-works/pi-ai";
 import type { RequestTelemetry } from "./request-telemetry";
 import type { PermissionDecision } from "./permission-decision";
@@ -87,6 +87,12 @@ export interface MaxmaSessionOptions {
   skillsEnabled?: boolean;
   /** 工具白名单（官方 CreateAgentSessionOptions.tools）。 */
   tools?: string[];
+  /**
+   * `tools` 未提供时，本会话要激活的直接工具名；不传则用 Maxma 默认集。
+   * 用于 Windows 无 bash 的 powershell 回退：既不把 `tools` 当 allowlist
+   * 掐掉包扩展工具，又能按回退清单收窄活动集。
+   */
+  activeTools?: string[];
   /** 权限模式，默认 "ask"。 */
   permissionMode?: MaxmaPermissionMode;
   /**
@@ -143,6 +149,11 @@ export interface MaxmaSessionOptions {
   modelRuntime?: ModelRuntime;
   /** 官方 Model 对象（registry 查找或自定义 provider 注册结果）。 */
   model?: Model<Api>;
+  /**
+   * R5：pi 官方的 scoped models（`--models` / `enabledModels`）。
+   * 有值时 `cycleModel()` 只在这组模型里轮换；空数组表示不限制。
+   */
+  scopedModels?: ScopedModel[];
   /** 思考级别（官方 ThinkingLevel，pi-ai types）。 */
   thinkingLevel?: "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
   /** Provider 请求前的无正文结构摘要与短期前缀指纹。 */

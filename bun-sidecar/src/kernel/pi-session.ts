@@ -234,6 +234,26 @@ export interface MaxmaSessionResult {
 }
 
 /**
+ * pi 扩展（含 npm/git/local 包里的扩展）注册的工具，默认应像 CLI 一样可用。
+ * Maxma 的 activeTools 只列了自己认识的工具，不能再把扩展工具漏掉；否则
+ * “包装上了、扩展也加载了，但模型看不到工具”就是半个继承。
+ *
+ * 只收 direct/model-only 且 defaultActive !== false 的工具；deferred/codemode
+ * 留给 tool_search，内置工具（builtin:）与 MCP 工具不在这里自动激活。
+ */
+function defaultActiveExtensionToolNames(session: AgentSession): string[] {
+  return session.getAllTools()
+    .filter((tool) => {
+      const path = tool.sourceInfo?.path ?? "";
+      if (!path || path.startsWith("builtin:") || path.startsWith("<inline:")) return false;
+      if (tool.name.startsWith("mcp__")) return false;
+      if (tool.exposure !== "direct" && tool.exposure !== "model-only") return false;
+      return session.getToolDefinition(tool.name)?.defaultActive !== false;
+    })
+    .map((tool) => tool.name);
+}
+
+/**
  * 创建 Maxma 会话（pi 承载），并同时返回扩展加载结果。
  * `createMaxmaSession` 是它的窄化包装（老调用方只要 session）。
  */
@@ -279,19 +299,18 @@ export async function createMaxmaSessionWithExtensions(
     )
     .map((tool) => tool.name);
   const activeTools = [
-    ...MAXMA_DEFAULT_PI_TOOLS,
+    ...(opts.activeTools ?? MAXMA_DEFAULT_PI_TOOLS),
     // tool_search 扩展注册为 inactive，必须在默认清单里点名激活。
     // 它不替代直接工具；只是让 deferred/codemode 暴露的工具可被发现。
     MAXMA_TOOL_SEARCH_TOOL,
     ...directCustomToolNames,
   ];
-  // `tools` 在 pi SDK 里同时是 registry 白名单。deferred/codemode 工具必须
-  // 出现在白名单里才能被 tool_search/codemode 找到，但不能因此进入活动集，
-  // 所以白名单 = 活动工具 + 其余自定义工具，创建后再把活动集收回 activeTools。
-  const registryTools = [
-    ...activeTools,
-    ...(opts.customTools ?? []).map((tool) => tool.name),
-  ];
+  // `tools` 在 pi SDK 里是 allowlist：显式传 opts.tools 时把 Maxma 注入的
+  // 直接自定义工具名并进去，否则这些工具会连 registry 都进不去。未传时
+  // 交给 pi 的默认规则，bindExtensions 之后再收窄活动集。
+  const explicitTools = opts.tools !== undefined
+    ? [...new Set([...opts.tools, ...directCustomToolNames])]
+    : undefined;
 
   const { session, extensionsResult } = await createAgentSession({
     cwd,
@@ -304,9 +323,14 @@ export async function createMaxmaSessionWithExtensions(
     // 含 setRuntimeApiKey / registerProvider 注册的自定义 provider）
     ...(opts.modelRuntime !== undefined ? { modelRuntime: opts.modelRuntime } : {}),
     ...(opts.model !== undefined ? { model: opts.model } : {}),
+    ...(opts.scopedModels !== undefined ? { scopedModels: opts.scopedModels } : {}),
     ...(opts.thinkingLevel !== undefined ? { thinkingLevel: opts.thinkingLevel } : {}),
-    // 官方选项：工具白名单（未提供时启用 Maxma 的默认文件与代码工具集）
-    tools: opts.tools ?? registryTools,
+    // 官方选项：工具白名单。显式传入 opts.tools 时保持严格 allowlist（Cowork
+    // 等调用方靠它 fail-closed）；未传时**不要**把 Maxma 的默认清单塞给
+    // createAgentSession——pi 把 `tools` 当 allowlist，清单外的扩展工具会连
+    // registry 都进不去，第 367 行的 setActiveToolsByName 再想启用也找不到。
+    // 先让 pi 按默认规则注册扩展工具，再在 bindExtensions 之后收窄活动集。
+    ...(opts.tools !== undefined ? { tools: explicitTools } : {}),
     ...(opts.customTools !== undefined && opts.customTools.length > 0
       ? { customTools: opts.customTools }
       : {}),
@@ -360,9 +384,12 @@ export async function createMaxmaSessionWithExtensions(
   // 不再 `setActiveToolsByName(getAllTools())`：那会把 pi 的所有内置工具
   // （包括 powershell）和未要求激活的扩展工具一次性塞给模型，等于绕过
   // defaultTools / tools 白名单。这里只把活动集收回到 Maxma 明确选择的
-  // 直接工具；deferred/codemode 工具仍留在 registry，等 tool_search 按需加载。
+  // 直接工具，再加上 pi 扩展声明为默认激活的工具（R6：包生态继承）。
+  // deferred/codemode 工具仍留在 registry，等 tool_search 按需加载。
   if (opts.tools === undefined) {
-    session.setActiveToolsByName(activeTools);
+    session.setActiveToolsByName([
+      ...new Set([...activeTools, ...defaultActiveExtensionToolNames(session)]),
+    ]);
   }
 
   // EXT-VISIBLE-001：官方返回的 extensionsResult 此前被整个丢掉——用户扩展

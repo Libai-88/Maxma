@@ -12,7 +12,13 @@
  * 自定义 provider（ProviderConfigInput，字段默认值镜像 OMP Option B 兜底）。
  */
 
-import { ModelRuntime, type ModelRuntime as ModelRuntimeType } from "@earendil-works/pi-coding-agent";
+import {
+  ModelRuntime,
+  resolveModelScopeWithDiagnostics,
+  type ModelRuntime as ModelRuntimeType,
+  type ModelScopeDiagnostic,
+  type ScopedModel,
+} from "@earendil-works/pi-coding-agent";
 import type { Api, Model } from "@earendil-works/pi-ai";
 import { engineApiNames, resolveEngineApiName } from "./engine-info";
 import { registerOpencodeZenTransport } from "./opencode-zen";
@@ -47,6 +53,97 @@ export interface ResolvedPiModel {
   modelRuntime: ModelRuntimeType;
   priceStatus: "catalog_estimate" | "unknown";
   cacheStatus: "catalog" | "unknown";
+}
+
+/**
+ * R5：把 providers.yaml 里的一个渠道连同它的**全部模型**注册进同一个
+ * ModelRuntime。`resolvePiModel()` 只注册当前选中的那一个模型（自定义渠道的
+ * 单模型 fallback），这会让 `enabledModels` / `cycleModel` 看不到同渠道的其它
+ * 模型。catalog 只在用户配置了模型范围时由后端下发，避免把每个会话都变成
+ * “全渠道模型目录”。
+ */
+export interface MaxmaModelCatalogEntry {
+  provider: string;
+  name?: string;
+  baseUrl?: string;
+  apiKey?: string;
+  providerType?: string;
+  models: string[];
+  contextWindow?: number;
+  maxTokens?: number;
+  reasoning?: boolean;
+}
+
+/** 注册一个渠道的全部模型；内建渠道无需注册，只补运行时密钥。 */
+export async function registerMaxmaModelCatalog(
+  modelRuntime: ModelRuntimeType,
+  entries: readonly MaxmaModelCatalogEntry[] | undefined,
+): Promise<void> {
+  if (!entries?.length) return;
+
+  for (const entry of entries) {
+    const provider = typeof entry?.provider === "string" ? entry.provider.trim() : "";
+    const models = Array.isArray(entry?.models)
+      ? [...new Set(entry.models.filter((id): id is string => typeof id === "string" && id.trim().length > 0))]
+      : [];
+    if (!provider || models.length === 0) continue;
+
+    if (entry.apiKey) {
+      await modelRuntime.setRuntimeApiKey(provider, entry.apiKey);
+    } else if (provider === "opencode-zen" || provider === KILO_PROVIDER_ID) {
+      // 免费车道的传输层自己固定授权（opencode 发 Bearer public、Kilo 剥掉
+      // Authorization），但 pi 的 getAvailable() 仍要求 provider 有“已配置
+      // 凭据”才把模型算进可用列表。放一个哨兵值只为通过可用性判定，不会
+      // 改变请求头语义。
+      await modelRuntime.setRuntimeApiKey(provider, "maxma-free");
+    }
+
+    if (provider === "opencode-zen") {
+      registerOpencodeZenTransport(modelRuntime, models, entry.baseUrl);
+      continue;
+    }
+    if (provider === KILO_PROVIDER_ID) {
+      registerKiloTransport(modelRuntime, models, entry.baseUrl);
+      continue;
+    }
+
+    // 自定义渠道：一次注册整组模型，cycle/scoped 才有可切换目标。
+    if (entry.baseUrl || entry.providerType) {
+      modelRuntime.registerProvider(provider, {
+        name: entry.name ?? provider,
+        ...(entry.baseUrl ? { baseUrl: entry.baseUrl } : {}),
+        ...(entry.apiKey ? { apiKey: entry.apiKey } : {}),
+        api: resolvePiApi(entry.providerType),
+        models: models.map((modelId) => ({
+          id: modelId,
+          name: modelId,
+          input: ["text" as const],
+          cost: ZERO_COST,
+          reasoning: entry.reasoning === true,
+          contextWindow: entry.contextWindow ?? 128_000,
+          maxTokens: entry.maxTokens ?? 8_192,
+        })),
+      });
+      continue;
+    }
+
+    // 插件渠道（Jet Hub 等）的模型由插件注册器提供；逐个尝试，未装时是 no-op。
+    for (const modelId of models) {
+      await registerPluginProviderOn(modelRuntime, provider, modelId);
+    }
+  }
+}
+
+/** 把 `enabledModels` 模式解析成 pi 官方 scoped models；空模式 = 不限制。 */
+export async function resolveMaxmaModelScope(
+  patterns: readonly unknown[] | undefined,
+  modelRuntime: ModelRuntimeType,
+): Promise<{ scopedModels: ScopedModel[]; diagnostics: ModelScopeDiagnostic[] }> {
+  const cleaned = Array.isArray(patterns)
+    ? [...new Set(patterns.filter((p): p is string => typeof p === "string" && p.trim().length > 0).map((p) => p.trim()))]
+    : [];
+  if (cleaned.length === 0) return { scopedModels: [], diagnostics: [] };
+  return await resolveModelScopeWithDiagnostics(cleaned, modelRuntime);
 }
 
 /** 零成本兜底定价（Usage.cost 同形状；自定义端点无目录价可用）。 */

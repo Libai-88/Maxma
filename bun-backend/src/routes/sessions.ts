@@ -28,6 +28,7 @@ import { MAXMA_PERMISSION_MODES } from "../../../bun-sidecar/src/kernel/pi-contr
 import { handleDeletePersistedSession, handleListPersistedSessions } from "../../../bun-sidecar/src/kernel/session-catalog-rpc";
 import { findPersistedSession, normalizeSessionId } from "../../../bun-sidecar/src/kernel/session-catalog";
 import { maxmaDataRoot } from "../../../bun-sidecar/src/kernel/project-paths";
+import type { MaxmaModelCatalogEntry } from "../../../bun-sidecar/src/kernel/model";
 
 /** 会话真实创建时间来自 JSONL header；内存会话没有该字段时回退 now。 */
 function sessionCreatedAt(sid: string): string {
@@ -37,6 +38,8 @@ import { resolveAgentWorkspaceRoot, withAgentWorkspaceDefaults } from "../servic
 import { ensureLiveSession } from "../services/session-rehydrate";
 
 import { engineSettingsForNewSession, getSettingValue } from "../settings-global";
+import { decryptProviderKey, loadProviders } from "./providers";
+import { modelTuning } from "../services/magpie";
 import { readDisabledExtensions } from "../extensions-config";
 import { listWorkspaceRoots } from "../services/workspace-store";
 import { listPathAllowlist } from "../services/path-allowlist";
@@ -154,7 +157,41 @@ export function createSessionsRoutes(deps: SessionsDeps): Hono {
   const app = new Hono();
 
   /**
-   * create_session 的统一出口：新会话与恢复会话的参数面只差 `resume_session_id`，
+   * providers.yaml → pi 模型目录。create_session 只在配置了 enabledModels 时
+   * 下发（避免每个会话都携带凭据）；cycle_model 每次点击都会带上，让“下一个
+   * 模型”在未配置范围时也能看到同渠道的其它模型，而不是只剩当前一个。
+   */
+  function buildModelCatalog(): MaxmaModelCatalogEntry[] {
+    return loadProviders()
+      .filter((provider) => provider.enabled !== false)
+      .map((provider): MaxmaModelCatalogEntry | null => {
+        const providerId = typeof provider.id === "string" ? provider.id : "";
+        const models = Array.isArray(provider.models)
+          ? provider.models.filter((model): model is string => typeof model === "string" && model.trim().length > 0)
+          : [];
+        if (!providerId || models.length === 0) return null;
+        const firstModel = models[0];
+        if (!firstModel) return null;
+        let apiKey: string | undefined;
+        try {
+          apiKey = typeof provider.api_key === "string" ? decryptProviderKey(provider.api_key) : undefined;
+        } catch {
+          // 凭据损坏不该阻断建会话：没有 key 的模型会由 scope 诊断报出来。
+        }
+        return {
+          provider: providerId,
+          name: typeof provider.label === "string" ? provider.label : providerId,
+          ...(typeof provider.base_url === "string" ? { baseUrl: provider.base_url } : {}),
+          ...(apiKey ? { apiKey } : {}),
+          ...(typeof provider.provider_type === "string" ? { providerType: provider.provider_type } : {}),
+          models,
+          ...modelTuning(provider, firstModel),
+        };
+      })
+      .filter((entry): entry is MaxmaModelCatalogEntry => entry !== null);
+  }
+
+  /** create_session 的统一出口：新会话与恢复会话的参数面只差 `resume_session_id`，
    * 复制两份必然漂移（skills/subagent/settings 任何一处改动都要记得改两遍）。
    */
   async function createSessionViaKernel(extra: Record<string, unknown> = {}) {
@@ -167,6 +204,13 @@ export function createSessionsRoutes(deps: SessionsDeps): Hono {
     // 否则相对路径跑在应用目录里，外部项目既读不到、也会被路径策略判越界。
     const workspaceRoot = resolveAgentWorkspaceRoot();
     const pathAllowlist = listPathAllowlist().map((entry) => entry.realpath);
+    // R5：只有用户明确配置了 enabledModels 才下发完整模型目录。否则每个会话
+    // 都携带全渠道凭据既无必要，也扩大了凭据在 RPC 参数里的停留面。
+    const enabledModels = getSettingValue("enabledModels");
+    const modelCatalog =
+      Array.isArray(enabledModels) && enabledModels.some((p) => typeof p === "string" && p.trim())
+        ? buildModelCatalog()
+        : undefined;
     return callRpc<{
       session_id: string;
       resumed?: boolean;
@@ -174,6 +218,7 @@ export function createSessionsRoutes(deps: SessionsDeps): Hono {
       model_fallback?: string | null;
     }>(deps, "create_session", {
       skills_enabled: skillsEnabled,
+      ...(modelCatalog ? { model_catalog: modelCatalog } : {}),
       allowed_roots: workspaceRoot && !allowedRoots.includes(workspaceRoot)
         ? [...allowedRoots, workspaceRoot]
         : allowedRoots,
@@ -353,6 +398,37 @@ export function createSessionsRoutes(deps: SessionsDeps): Hono {
     const record = deps.hub.sessions.get(sid);
     if (!record) return c.json({ detail: "会话已不存在" }, 404);
     return c.json(permissionModeView(sid, record.permissionMode));
+  });
+
+  // ── 模型循环（R5：enabledModels / scoped models）──
+  app.post("/api/sessions/:sessionId/cycle-model", async (c) => {
+    const sid = c.req.param("sessionId");
+    if (!deps.hub.sessions.has(sid)) return c.json({ detail: "会话不存在" }, 404);
+    const body = (await c.req.json().catch(() => ({}))) as {
+      direction?: "forward" | "backward";
+      patterns?: unknown;
+    };
+    // 模型页刚保存的 enabledModels 可能还没同步进当前会话的 SettingsManager；
+    // 前端显式带上 patterns 时优先用这份最新值。
+    const patterns = Array.isArray(body.patterns)
+      ? body.patterns.filter((p): p is string => typeof p === "string" && p.trim().length > 0)
+      : undefined;
+    // 点击“下一个模型”时一并带上目录：未配置 enabledModels 的会话也要能
+    // 在全部可用模型（含同渠道的其它模型）之间循环，而不是只有创建时注册的
+    // 那一个。目录只在用户动作时下发，不扩大每个会话的凭据停留面。
+    const modelCatalog = buildModelCatalog();
+    const result = await callRpc<{
+      model: { provider: string; id: string; name?: string; thinking_level?: string } | null;
+      is_scoped: boolean;
+      diagnostics?: Array<Record<string, unknown>>;
+    }>(deps, "cycle_model", {
+      session_id: sid,
+      ...(body.direction === "backward" ? { direction: "backward" } : {}),
+      ...(patterns !== undefined ? { patterns } : {}),
+      ...(modelCatalog.length > 0 ? { model_catalog: modelCatalog } : {}),
+    });
+    if (!result.ok) return c.json({ detail: result.error }, 422);
+    return c.json(result.result);
   });
 
   // ── 消息（role 映射 user→human / assistant→ai，契约对齐 Python）──

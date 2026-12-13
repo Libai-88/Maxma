@@ -465,6 +465,10 @@ describe("RPC 方法清单与实现必须一致", () => {
     const bridge = read("bun-sidecar/src/kernel/bridge-pi.ts");
     const implemented = new Set<string>();
     for (const m of bridge.matchAll(/method === "([a-z_]+)"/g)) implemented.add(m[1]!);
+    // R6：包管理是全局 RPC，实现在 bridge/packages.ts 的 switch 分支里，
+    // 不在 bridge-pi 的会话分发中；对账时一并扫描，避免把“全局方法”误报成漏实现。
+    const packages = read("bun-sidecar/src/kernel/bridge/packages.ts");
+    for (const m of packages.matchAll(/case "(packages_[a-z_]+)":/g)) implemented.add(m[1]!);
 
     const declaredOnly = PI_RPC_METHODS.filter((m) => !implemented.has(m));
     expect(
