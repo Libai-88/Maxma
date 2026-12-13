@@ -690,7 +690,7 @@ export async function handlePiCreateSession(
 import { writePermissionMode } from "./bridge/permission-write";
 import { rpcUserResponse, rpcExtensionUiResponse, rpcSetAutoApprove, rpcReloadMcpForSession } from "./bridge/interaction";
 import { rpcGetSettings, rpcSetSettings, rpcSetPermissionMode } from "./bridge/settings-permission";
-import { rpcPrompt, rpcSteer, rpcCancel, rpcDestroySession, rpcGetHealth, rpcGetSessionState, rpcSetThinkingLevel, rpcClearQueue } from "./bridge/session-lifecycle";
+import { rpcPrompt, rpcSteer, rpcCancel, rpcDestroySession, rpcGetHealth, rpcGetSessionState, rpcSetThinkingLevel, rpcCycleThinkingLevel, rpcAbortRetry, rpcClearQueue } from "./bridge/session-lifecycle";
 import { rpcCheckpointAction, rpcSetPlanMode, rpcPlanAction, rpcGoalAction, rpcGetGoalState } from "./bridge/plan-goal";
 import {
   rpcAbortCompaction, rpcGetThinkingLevels, rpcGetContextUsage, rpcReloadSessionResources,
@@ -829,6 +829,10 @@ export async function handlePiSessionRpc(
   // 全部 7 档——用户选 `max`、实际跑的是 `medium`，界面上没有任何提示。
   if (method === "get_thinking_levels") { return rpcGetThinkingLevels(ctx); }
   if (method === "set_thinking_level") { return rpcSetThinkingLevel(ctx); }
+  if (method === "cycle_thinking_level") { return rpcCycleThinkingLevel(ctx); }
+
+  // 自动重试可能卡在退避等待；pi CLI 有 abort_retry，RPC 也要有对应入口。
+  if (method === "abort_retry") { return rpcAbortRetry(ctx); }
 
   // ── 上下文用量（CTX-USAGE-001）──
   //

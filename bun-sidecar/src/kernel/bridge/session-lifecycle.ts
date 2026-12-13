@@ -41,6 +41,45 @@ export async function rpcSetThinkingLevel(ctx: RpcContext): Promise<void> {
   }
 }
 
+// ---- cycle_thinking_level ----
+export async function rpcCycleThinkingLevel(ctx: RpcContext): Promise<void> {
+  const { io, record, id } = ctx;
+  try {
+    // pi 按当前模型能力裁剪档位；模型不支持思考时返回 undefined，这里如实
+    // 回 supported:false，不伪造一个“已切换”的档位。
+    const supported = record.session.supportsThinking();
+    const level = supported
+      ? record.session.cycleThinkingLevel({ persist: false })
+      : undefined;
+    io.send(id, {
+      ok: true,
+      supported,
+      level: level ?? record.session.thinkingLevel,
+      available: record.session.getAvailableThinkingLevels(),
+    });
+  } catch (error) {
+    io.sendError(id, `切换思考档位失败：${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
+// ---- abort_retry ----
+export async function rpcAbortRetry(ctx: RpcContext): Promise<void> {
+  const { io, record, id } = ctx;
+  try {
+    // pi 的自动重试可能卡在退避等待；abortRetry 是官方取消入口。没有在重试
+    // 时也返回 aborted:false + 当前状态，调用方可安全重放。
+    const aborted = record.session.isRetrying;
+    record.session.abortRetry();
+    io.send(id, {
+      ok: true,
+      aborted,
+      is_retrying: record.session.isRetrying,
+    });
+  } catch (error) {
+    io.sendError(id, `取消自动重试失败：${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
 // ---- prompt ----
 export async function rpcPrompt(ctx: RpcContext): Promise<void> {
   const { io, record, params, id, sessionId } = ctx;

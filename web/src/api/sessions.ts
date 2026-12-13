@@ -195,9 +195,38 @@ export function createSessionsApi(request: Request) {
         `${sessPath(sessionId)}/thinking-levels`,
       ),
 
+    /** 切到下一个思考档位；模型不支持思考时 supported=false，不伪装成功。 */
+    cycleThinkingLevel: (sessionId: string) =>
+      request<{
+        session_id: string;
+        ok: boolean;
+        supported: boolean;
+        level: string;
+        available: string[];
+      }>(`${sessPath(sessionId)}/thinking-level/cycle`, { method: 'POST' }),
+
+    /** 取消 pi 自动重试的退避等待；没有在重试时 aborted=false。 */
+    abortRetry: (sessionId: string) =>
+      request<{ session_id: string; ok: boolean; aborted: boolean; is_retrying: boolean }>(
+        `${sessPath(sessionId)}/retry/abort`,
+        { method: 'POST' },
+      ),
+
     /** 重新加载扩展/技能/模板，不重建会话（历史与分支保留）。 */
     reloadSessionResources: (sessionId: string) =>
-      request<{ session_id: string; ok: boolean; templates: number; tools: number }>(
+      request<{
+        session_id: string;
+        ok: boolean;
+        templates: number;
+        tools: number;
+        tool_names: string[];
+        tool_sources: Array<{
+          name: string;
+          exposure: string;
+          path?: string;
+          default_active?: boolean;
+        }>;
+      }>(
         `${sessPath(sessionId)}/reload`,
         { method: 'POST' },
       ),
@@ -253,10 +282,20 @@ export function createSessionsApi(request: Request) {
       }>(`${sessPath(sessionId)}/commands`),
 
     /** 原始 append-only entries（含废弃分支/压缩摘要，不是界面消息投影）。 */
-    getEntries: (sessionId: string, limit?: number) =>
-      request<{ session_id: string; entries: unknown[]; total: number; truncated: boolean }>(
-        `${sessPath(sessionId)}/entries${limit ? `?limit=${limit}` : ''}`,
-      ),
+    getEntries: (sessionId: string, limit?: number, since?: string) => {
+      const query = new URLSearchParams();
+      if (limit) query.set('limit', String(limit));
+      if (since) query.set('since', since);
+      const suffix = query.toString() ? `?${query.toString()}` : '';
+      return request<{
+        session_id: string;
+        entries: unknown[];
+        total: number;
+        truncated: boolean;
+        since?: string;
+        leaf_id: string | null;
+      }>(`${sessPath(sessionId)}/entries${suffix}`);
+    },
 
     /** 导入 pi JSONL（或裸 entries）为新会话，不覆盖当前会话。 */
     importSession: (content: string, name?: string, cwd?: string) =>

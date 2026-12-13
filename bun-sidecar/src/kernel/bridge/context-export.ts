@@ -241,10 +241,29 @@ export async function rpcGetEntries(ctx: RpcContext): Promise<void> {
   const limit = typeof params?.limit === "number" && params.limit > 0
     ? Math.min(Math.floor(params.limit), 5000)
     : 5000;
+  const since = typeof params?.since === "string" && params.since.trim()
+    ? params.since.trim()
+    : undefined;
+
+  // pi 的 entry id 是 append-only 树上的稳定游标：传上次看到的最后一条 id，
+  // 只返回它之后的条目。跨客户端重启仍有效；since 不存在时明确报错，不能
+  // 静默退化成“全量”让调用方误以为增量成功。
+  let selected = entries;
+  if (since) {
+    const index = entries.findIndex((entry) => entry.id === since);
+    if (index < 0) {
+      io.sendError(id, `get_entries: since 未命中任何条目：${since}`);
+      return;
+    }
+    selected = entries.slice(index + 1);
+  }
+
   io.send(id, {
-    entries: entries.slice(-limit),
+    entries: selected.slice(-limit),
     total: entries.length,
-    truncated: entries.length > limit,
+    truncated: selected.length > limit,
+    ...(since ? { since } : {}),
+    leaf_id: record.session.sessionManager.getLeafId(),
   });
 }
 

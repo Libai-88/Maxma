@@ -512,6 +512,19 @@ describe("kernel: pi RPC 覆盖（状态/树/编辑/导出/权限）", () => {
     expect(Array.isArray(levels.available)).toBe(true);
     expect(levels.available.length).toBeGreaterThan(0);
 
+    await rpc("cycle_thinking_level", {}, 155);
+    const cycled = resultOf<{ ok: boolean; supported: boolean; level: string; available: string[] }>(replies, 155);
+    expect(cycled.ok).toBe(true);
+    expect(typeof cycled.supported).toBe("boolean");
+    expect(typeof cycled.level).toBe("string");
+    expect(Array.isArray(cycled.available)).toBe(true);
+
+    await rpc("abort_retry", {}, 156);
+    const retry = resultOf<{ ok: boolean; aborted: boolean; is_retrying: boolean }>(replies, 156);
+    expect(retry.ok).toBe(true);
+    expect(retry.aborted).toBe(false);
+    expect(retry.is_retrying).toBe(false);
+
     await rpc("get_context_usage", {}, 154);
     const usage = resultOf<{ known: boolean; usage: unknown }>(replies, 154);
     expect(typeof usage.known).toBe("boolean");
@@ -578,11 +591,30 @@ describe("kernel: pi RPC 覆盖（状态/树/编辑/导出/权限）", () => {
   });
 
   test("get_entries / clear_queue / clone_session：分别返回原始条目、清空队列、拒绝内存克隆", async () => {
-    const { replies, errors, rpc } = await newSession({}, 200);
+    const { replies, errors, sessions, sid, rpc } = await newSession({}, 200);
     await rpc("get_entries", { limit: 10 }, 201);
-    const entries = resultOf<{ entries: unknown[]; total: number; truncated: boolean }>(replies, 201);
+    const entries = resultOf<{ entries: unknown[]; total: number; truncated: boolean; leaf_id: string | null }>(replies, 201);
     expect(Array.isArray(entries.entries)).toBe(true);
     expect(typeof entries.total).toBe("number");
+
+    // since 是 durable 游标：只返回该条目之后的增量，并回 leaf_id。
+    const sm = sessions.get(sid)!.session.sessionManager;
+    const first = sm.appendCustomEntry("r7_probe", { n: 1 });
+    const second = sm.appendCustomEntry("r7_probe", { n: 2 });
+    await rpc("get_entries", { since: first }, 204);
+    const delta = resultOf<{
+      entries: Array<{ id: string }>;
+      total: number;
+      truncated: boolean;
+      since: string;
+      leaf_id: string | null;
+    }>(replies, 204);
+    expect(delta.entries.map((entry) => entry.id)).toEqual([second]);
+    expect(delta.since).toBe(first);
+    expect(delta.leaf_id).toBe(second);
+
+    await rpc("get_entries", { since: "does-not-exist" }, 205);
+    expect(errors.some((e) => e.id === 205 && e.message.includes("since 未命中"))).toBe(true);
 
     await rpc("clear_queue", {}, 202);
     const cleared = resultOf<{ ok: boolean; cleared: number }>(replies, 202);

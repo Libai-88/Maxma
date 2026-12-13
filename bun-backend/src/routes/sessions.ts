@@ -765,10 +765,23 @@ export function createSessionsRoutes(deps: SessionsDeps): Hono {
   app.get("/api/sessions/:sessionId/entries", async (c) => {
     const sid = c.req.param("sessionId");
     const limit = Number(c.req.query("limit")) || undefined;
-    const result = await callRpc<{ entries: unknown[]; total: number; truncated: boolean }>(
+    // pi 的 entry id 是持久游标：since 只返回该条目之后的增量，跨后端重启
+    // 仍有效。空字符串按未传处理；非法 id 由 sidecar 明确报错。
+    const since = c.req.query("since")?.trim() || undefined;
+    const result = await callRpc<{
+      entries: unknown[];
+      total: number;
+      truncated: boolean;
+      since?: string;
+      leaf_id: string | null;
+    }>(
       deps,
       "get_entries",
-      { session_id: sid, ...(limit ? { limit } : {}) },
+      {
+        session_id: sid,
+        ...(limit ? { limit } : {}),
+        ...(since ? { since } : {}),
+      },
     );
     if (!result.ok) return c.json({ detail: result.error }, 404);
     return c.json({ session_id: sid, ...result.result });
@@ -830,6 +843,37 @@ export function createSessionsRoutes(deps: SessionsDeps): Hono {
       { session_id: sid },
     );
     if (!result.ok) return c.json({ detail: result.error }, 404);
+    return c.json({ session_id: sid, ...result.result });
+  });
+
+  /**
+   * 切到下一个思考档位（pi `cycleThinkingLevel`）。模型不支持思考时返回
+   * supported:false + 原档位，不伪装切换成功；持久化交给设置页，这里只在
+   * 当前会话生效。
+   */
+  app.post("/api/sessions/:sessionId/thinking-level/cycle", async (c) => {
+    const sid = c.req.param("sessionId");
+    const result = await callRpc<{
+      ok: boolean;
+      supported: boolean;
+      level: string;
+      available: string[];
+    }>(deps, "cycle_thinking_level", { session_id: sid });
+    if (!result.ok) return c.json({ detail: result.error }, 503);
+    return c.json({ session_id: sid, ...result.result });
+  });
+
+  /**
+   * 取消 pi 的自动重试退避等待。没有在重试时返回 aborted:false，调用方可安全重放。
+   */
+  app.post("/api/sessions/:sessionId/retry/abort", async (c) => {
+    const sid = c.req.param("sessionId");
+    const result = await callRpc<{ ok: boolean; aborted: boolean; is_retrying: boolean }>(
+      deps,
+      "abort_retry",
+      { session_id: sid },
+    );
+    if (!result.ok) return c.json({ detail: result.error }, 503);
     return c.json({ session_id: sid, ...result.result });
   });
 

@@ -1302,3 +1302,42 @@ Maxma 的 `pi-contract.ts` 是一个很好的设计：把对 pi 的名字依赖�
 - backend：650 pass / 0 fail，3634 expect，55.20s。
 - web：319 pass / 0 fail，1567 expect，514ms。
 - 三端 `tsc --noEmit` 0 错；`web build` 成功（仅既有 chunk 体积 warning）。
+
+## 26. R7：低优先级能力补齐（MCP OAuth 仍按用户要求暂缓）
+
+**范围决定**
+
+- 真实第三方 MCP OAuth 仍不在本轮执行：用户此前明确“这个先不管”。本轮只做不依赖外部账号授权的低优先级能力，避免把“暂缓”误写成“已验证”。
+- 已补：`get_entries` 的 `since` durable 游标、`cycle_thinking_level`、`abort_retry`。
+- 仍未做：用户 shell 模式；pi package 的对象形式 `autoload`/`extensions`/`skills`/`prompts`/`themes` 过滤编辑；R5 模型范围的长列表搜索/按渠道折叠。
+
+**实现**
+
+- `bun-sidecar/src/kernel/bridge/context-export.ts`
+  - `get_entries` 接受 `since`：按 pi append-only 树上的稳定 entry id 定位，只返回该条目之后的增量；`since` 不命中任何条目时 `sendError`，不静默退化成全量。
+  - 回执增加 `since`（回显）与 `leaf_id`（当前活动分支叶），客户端一轮即可判断分支是否移动；`limit` 仍对增量结果生效，`truncated` 表示增量被截断。
+- `bun-backend/src/routes/sessions.ts`
+  - `GET /api/sessions/:id/entries?since=<entryId>&limit=<n>` 透传游标；响应含 `entries/total/truncated/since/leaf_id`。
+  - 新增 `POST /api/sessions/:id/thinking-level/cycle`：调官方 `cycleThinkingLevel({persist:false})`；模型不支持思考时回 `supported:false` + 原档位。
+  - 新增 `POST /api/sessions/:id/retry/abort`：调官方 `abortRetry()`；未在重试时回 `aborted:false` + `is_retrying:false`。
+- `bun-sidecar/src/kernel/bridge/session-lifecycle.ts`：新增 `rpcCycleThinkingLevel` / `rpcAbortRetry`，均在 try/catch 内回明确错误。
+- `pi-contract.ts` 登记 `cycle_thinking_level`、`abort_retry`；`bridge-pi.ts` 分发。
+- Web API：`getEntries(sessionId, limit?, since?)`、`cycleThinkingLevel()`、`abortRetry()`；`reloadSessionResources` 回执补 `tool_names/tool_sources` 类型。
+- 测试：`bridge-pi-rpc.test.ts` 增加 `since` 命中/未命中、`cycle_thinking_level`、`abort_retry` 断言；该文件 40 pass。
+
+**真实接口验收（8001）**
+
+- 新建会话后 `GET /thinking-levels`：`available:["off"]`，`current:"off"`。
+- `POST /thinking-level/cycle`：`ok:true`，`supported:false`，`level:"off"`，`available:["off"]`——当前模型不支持思考，接口不伪装切换成功。
+- `POST /retry/abort`：`ok:true`，`aborted:false`，`is_retrying:false`——没有自动重试时安全返回当前状态。
+- `GET /entries` 返回 2 条：`model_change` + `thinking_level_change`，`leaf_id:"84f4b7b9"`。
+- `GET /entries?since=152f2f40` 只返回之后 1 条 `thinking_level_change`，`since` 回显，`leaf_id` 一致。
+- `GET /entries?since=nope` 返回 404 且 detail 为 `get_entries: since 未命中任何条目：nope`，未退化成全量。
+- 验收会话已删除；服务重启为最新 R7 代码。
+
+**回归**
+
+- sidecar：464 pass / 0 fail，25 snapshots，2155 expect，27.53s。
+- backend：650 pass / 0 fail，3634 expect，55.54s。
+- web：319 pass / 0 fail，1567 expect，516ms。
+- 三端 `tsc --noEmit` 0 错；`web build` 成功（仅既有 chunk 体积 warning）。
