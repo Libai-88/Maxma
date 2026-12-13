@@ -118,6 +118,18 @@ export interface DoneEvent {
 }
 
 /**
+ * pi 扩展 `sendMessage({ display: true })` 的自定义消息。
+ * 它不是 assistant 回答，前端只作为轮次内系统卡片渲染。
+ */
+export interface CustomMessageEvent {
+  type: 'custom_message'
+  payload: {
+    custom_type: string
+    content: string
+  }
+}
+
+/**
  * pi 的 Usage 形状（官方 message.usage）。字段名与引擎逐字对齐：
  * `input` / `output` / `cacheRead` / `cacheWrite`，不要按 OpenAI 的
  * `prompt_tokens` 那套猜。后端 llm-usage-ledger 也按同一组键落库。
@@ -514,6 +526,7 @@ export type ServerEvent =
   | NoticeEvent
   | IrcMessageEvent
   | AnswerEvent
+  | CustomMessageEvent
   | LlmUsageEvent
   | DoneEvent
   | ErrorEvent

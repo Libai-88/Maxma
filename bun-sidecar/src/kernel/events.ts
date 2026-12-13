@@ -48,6 +48,10 @@ interface PiMessageLike {
   stopReason?: string;
   errorMessage?: string;
   message?: string;
+  /** pi.Extension 的自定义消息：customType + display 控制是否进入 UI。 */
+  customType?: string;
+  display?: boolean;
+  details?: unknown;
 }
 
 /** 从消息 content 提取纯文本（与 OMP 版 message_end 处理一致）。 */
@@ -192,6 +196,18 @@ export function mapPiAgentEventToMaxma(
   // ── 回答（message_end 携带权威完成消息）──
   if (type === "message_end") {
     const message = e.message as PiMessageLike & { usage?: Record<string, unknown> };
+    // 扩展自定义消息：participates in LLM context，但只有 display:true 才应进入 UI。
+    // 单独映射，不能当成 assistant answer（否则会把扩展文本伪装成模型回答）。
+    if (message?.role === "custom") {
+      if (message.display === false) return null;
+      return {
+        type: "custom_message",
+        payload: {
+          custom_type: message.customType ?? "extension",
+          content: extractText(message),
+        },
+      };
+    }
     if (message?.role && message.role !== "assistant") return null;
     if (message?.stopReason === "error") {
       return {

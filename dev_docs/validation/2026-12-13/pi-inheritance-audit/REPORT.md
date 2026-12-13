@@ -747,11 +747,12 @@ Maxma 的 `pi-contract.ts` 是一个很好的设计：把对 pi 的名字依赖�
 - 后端聊天链路删除 `temperature` / `max_tokens` prompt 参数；前端不再发送；设置页/聊天模型面板改为“由模型与 provider 决定”，去掉无效旋钮。
 - 测试：`get_session_state` 与 `set_thinking_level` 回执一致（按模型能力钳制）。
 
-### 18.4 W4 扩展命令
+### 18.4 W4 扩展命令与自定义消息
 
 - 新增 `get_commands` RPC：`session.extensionRunner.getRegisteredCommands()`，只回 source/scope，不外泄绝对路径。
 - 新增 `GET /api/sessions/:id/commands`；前端斜杠菜单合并“本地命令 + 提示词模板 + 扩展命令”，扩展命令带“扩展”标记。
-- 未完成：自定义消息（custom message）专用渲染器与 `commandContextActions` 的完整交互，仍需单独做，不在本轮假装完成。
+- 自定义消息：`message_end` role=`custom` / `display:true` 映射为 `custom_message`，前端以轮次内系统卡片渲染；`display:false` 保持只进模型上下文、不进 UI，不伪装成 assistant answer。后端 WS 默认透传分支已覆盖。
+- 未完成：`commandContextActions` 的完整交互（newSession/fork/navigateTree/switchSession 的扩展回调），仍需单独做。
 
 ### 18.5 W5 设置契约
 
@@ -769,7 +770,7 @@ Maxma 的 `pi-contract.ts` 是一个很好的设计：把对 pi 的名字依赖�
 
 ### 18.7 回归结果
 
-- `bun-sidecar`：429 pass / 0 fail。
+- `bun-sidecar`：431 pass / 0 fail。
 - `bun-backend`：639 pass / 1 fail；唯一失败是既有 `magpie provider > magpie 不可达时同步失败但保留现有模型` 的全量套件环境竞争（单独跑通过，与本轮改动文件无关；延迟 bootstrap 定时器会改 `MAXMA_DATA_DIR` 上下文）。需要在后续单独修测试隔离，不能当作已通过。
 - `web`：309 pass / 0 fail；`bun run build` 成功。
 - 三端 `tsc --noEmit`：0 错。

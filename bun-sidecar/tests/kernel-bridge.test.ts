@@ -107,6 +107,24 @@ describe("kernel: mapPiAgentEventToMaxma", () => {
     ).toEqual({ type: "answer", payload: { content: "答案", usage: null, provider: null, model: null, request_duration_ms: null, request_shape_hash: null, prefix_fingerprint: null, fingerprint_epoch: null } });
   });
 
+  test("message_end custom display:true → custom_message，不当 assistant answer", () => {
+    expect(
+      mapPiAgentEventToMaxma({
+        type: "message_end",
+        message: { role: "custom", customType: "review-card", display: true, content: "需要你确认" },
+      }),
+    ).toEqual({ type: "custom_message", payload: { custom_type: "review-card", content: "需要你确认" } });
+  });
+
+  test("message_end custom display:false → 不进入 UI", () => {
+    expect(
+      mapPiAgentEventToMaxma({
+        type: "message_end",
+        message: { role: "custom", customType: "hidden-note", display: false, content: "仅供模型" },
+      }),
+    ).toBeNull();
+  });
+
   test("message_end stopReason=error → 保留上游错误，不生成空 answer", () => {
     expect(
       mapPiAgentEventToMaxma({

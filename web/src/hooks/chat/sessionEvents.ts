@@ -190,6 +190,21 @@ export function handleSessionEvent(sid: string, event: ServerEvent, ch: SessionC
     return true
   }
 
+  // 扩展自定义消息：pi 的 `message_end` role=custom / display=true。
+  // 不创建新轮次，挂在当前轮或最近一轮的系统事件区；空闲且没有历史轮次时丢弃。
+  if (event.type === 'custom_message') {
+    const target = ch.currentTurn ?? ch.turns[ch.turns.length - 1]
+    if (target) {
+      target.events.push({
+        kind: 'system',
+        detail: `custom_message:${event.payload.custom_type}`,
+        content: event.payload.content,
+        timestamp: Date.now(),
+      })
+    }
+    return true
+  }
+
   // llm_usage：pi 的权威用量。可能在 done 之后到达，所以挂在 currentTurn 守卫之前。
   if (event.type === 'llm_usage') {
     const target = ch.currentTurn ?? ch.turns[ch.turns.length - 1]
@@ -539,4 +554,4 @@ export function handleMemoryToolEvent(ch: SessionChannel, sid: string, event: Se
     if (ch.turns.includes(targetTurn as ChatTurn)) persistTurns(sid)
     return
   }
-}
+}

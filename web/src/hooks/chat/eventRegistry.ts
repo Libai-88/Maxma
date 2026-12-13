@@ -58,6 +58,7 @@ export const SERVER_EVENT_HANDLER_TYPES: Record<ServerEvent['type'], true> = {
   tool_end: true,
   tool_error: true,
   answer: true,
+  custom_message: true,
   done: true,
   error: true,
   // 重试 / 运行时通知

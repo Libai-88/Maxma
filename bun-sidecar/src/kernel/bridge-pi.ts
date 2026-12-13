@@ -72,7 +72,9 @@ export function subscribePiSession(
     };
     const eventType = incoming.type;
     const isAssistantMessage = incoming.message?.role === "assistant";
+    const isCustomMessage = incoming.message?.role === "custom";
     const isAssistantEnd = eventType === "message_end" && isAssistantMessage;
+    const isVisibleCustomEnd = eventType === "message_end" && isCustomMessage;
     const isCacheWarm = eventType === "entry_appended" && incoming.entry?.type === "usage" && incoming.entry.kind === "cache_warm";
 
     if (eventType === "message_start" && isAssistantMessage) {
@@ -121,7 +123,7 @@ export function subscribePiSession(
       return;
     }
 
-    if (eventType === "message_end" && !isAssistantMessage) return;
+    if (eventType === "message_end" && !isAssistantMessage && !isVisibleCustomEnd) return;
     if (eventType === "tool_execution_start") {
       record.toolCallCount += 1;
       if (record.toolCallCount > MAX_TOOL_CALLS_PER_TURN) {
