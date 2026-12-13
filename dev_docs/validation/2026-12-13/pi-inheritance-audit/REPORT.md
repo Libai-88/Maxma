@@ -1400,3 +1400,95 @@ Maxma 的 `pi-contract.ts` 是一个很好的设计：把对 pi 的名字依赖�
 
 - `bash_execution_update` 已发到 WS，但前端 `/shell` 目前只渲染最终 system 事件，未做逐块追加渲染；命令执行中不会像 pi CLI 一样实时刷新输出。
 - 第三方 MCP OAuth 仍未做真实授权，按用户要求暂缓。
+
+## 28. H1/H2/M1/T1/S3：继承缺口收口（2026-12-14）
+
+**范围**
+
+- H1：长会话历史反向截断。`get_messages` 的 500 条窗口与 500 轮持久化单位不一致；重连/刷新时用后端短窗口全量替换本地更长缓存。
+- H2：`cloneSession` / `exportSessionHtml` / `exportSessionJsonl` / `getSessionStats` 已有 API，Web 无入口。
+- M1：MCP `description` 未进 pi；`tls_verify` 是 Web 假开关，pi 1.10 实际没有按服务器关闭 TLS 校验的配置。
+- T1：用户 shell 的 `bash_execution_update` 已从 sidecar 发出，但 Web 无消费者，长命令看起来卡死。
+- S3：历史抽屉固定只取 50 条、不能服务端搜索；`MaxmaEvent` 与 `RpcMethodName` 存在类型漂移。
+
+**实现与提交**
+
+- H1（`c8a935c0`）
+  - `get_messages` 增加绝对消息下标 `before`（不包含）；返回 `messages/total/start_index/has_more`。不传 `before` 仍取尾部；`before` 超界钳到 `total`；`limit<=0` 回空。
+  - 后端 `GET /api/sessions/:id/messages` 接受 `before`，透传并补 `start_index/has_more`；Web `getMessages(id, limit, before)` 用 `URLSearchParams` 拼查询。
+  - `useChat.loadEarlierHistory()` 先取尾部 500 条，再从 `start_index` 向前翻到 0，最多 400 页；未翻到根时保留 `historyHasMore=true`，不用部分历史覆盖缓存。
+  - `reconcileTurnsWithBackend` 改为防截断：`has_more` 且本地轮数 ≥ `start_index` 时保留本地前段并拼后端尾部，不再无条件 `splice` 全量替换。
+  - `backendMessagesToTurns` 使用绝对消息下标作为 turn id，避免分页窗口 ID 冲突；ChatWindow 增加“加载更早的消息”与滚动位置保持。
+- H2（`d8836431`）
+  - ChatView“更多会话操作”新增克隆、导出 HTML、导出 JSONL、全量 entry 统计。
+  - 克隆后刷新并切换副本；导出后如有桌面桥接则 reveal 路径；统计以只读 JSON 展示，切换会话重置；操作期间统一防连点。
+- M1（`4edde80d`）
+  - `WritableServerConfig` 增加 `description`、`protocol`，YAML 透传给 pi；`protocol` 仅接受 `auto` / `2026-07-28`。
+  - YAML 出现 `tls_verify:false` 时不再静默丢弃，而是在 `unsupported` 给出明确诊断：pi 1.10 没有按服务器关闭 TLS 校验的配置，自签 CA 请加入系统信任链。
+  - Web 移除 MCP 表单的 TLS 复选框，改为说明文字，避免“UI 关了、实际仍在校验”的假开关。
+- T1（`abadd0f8`）
+  - 新增 `BashExecutionUpdateEvent` 并登记 `bash_execution_update`；`eventRegistry`、`ServerEvent`、`MAXMA_ENGINE_WS_EVENTS`、`ws-events.md` 同步。
+  - `runShellCommand` 先 push `detail:"shell_running"` 占位轮，收到增量后追加；最终结果整体替换为 `detail:"shell"` 的退出码/截断信息；生成中拒绝 shell，避免覆盖模型轮次。
+  - `appendShellDelta` 设 200,000 字符上限，防止 DOM 无限增长；失败时同样落错误内容。
+- S3（`a254fdd5`）
+  - `list_sessions` 支持 `offset`（0–100000）与 `query`（trim，≤200 字符），返回 `has_more/offset/query`；扫描到足够条目即停。
+  - 后端 `/api/sessions/history` 接受并校验 `offset/query`；Web `listSessionHistory(limit,offset,query)`。
+  - `stores/session.ts` 按查询词做 in-flight 去重，旧查询响应若搜索词已变则丢弃；新增 `historyQuery/historyHasMore/historyLoading` 与 `loadMoreHistory`。
+  - SessionDrawer 增加 250ms 防抖服务端搜索、关闭复位、底部“加载更多历史”、计数改为“匹配 / 已加载 +”。
+  - `rpc-types.ts` 的 `MaxmaEvent` 补 `bash_execution_update`；`agent-rpc.md` 更新 `list_sessions` 参数/返回，§9 标记 `RpcMethodName` 漂移已收口。
+
+**真实接口/UI 验收（8001）**
+
+- H1 接口：会话 `01a27051` 总消息 7。`limit=5` 返回 `start_index=2`、`has_more=true`、5 条；`before=5` 返回 `start_index=0`、`has_more=false`、5 条；`before=0` 返回 0 条。证明游标向前翻页与边界语义成立。
+- H1 UI 限制：当前真实会话只有个位数消息，“加载更早”按钮按设计不出现；该按钮的可见性需要 >500 条会话，本次未构造超长会话，前端行为由 `chatTurns`/`useChat` 单测覆盖。
+- H2 UI：点击“克隆当前会话”提示“已克隆 12 条 entry，切换到副本”，副本可正常打开；导出 HTML 生成 561,166 字节文件，解码内嵌 `session-data` 得 12 条 entry，且包含 `MAXMA_R9_REAL_OK`；导出 JSONL 为 13 行；全量统计返回 `userMessages:2`、`assistantMessages:2`、`totalMessages:6`、`tokens.input:20032`、`tokens.output:35`、`contextUsage.percent:15.677`。
+- M1 UI：`/extensions?tab=mcp` 的 filesystem 编辑表单“描述”预填“文件系统 MCP - 读写 D:/Maxma 目录”，保存链路写入 `api/data/mcp_servers.yaml` 的 `description`；切到 Streamable HTTP 后显示“TLS 证书”说明“pi 1.10 不支持按服务器关闭证书校验……填了也不会生效的开关已经移除”，页面无可勾选 TLS 开关。真实第三方 MCP OAuth 未执行，仍按用户要求暂缓。
+- T1 UI：执行 `! for i in 1 2 3 4; do echo "MAXMA_T1_$i"; sleep 1; done`，命令运行中已显示 `MAXMA_T1_1 MAXMA_T1_2`，完成后显示 `退出码：0` 与 4 行完整输出。证明增量先到、最终回执后到，不再“长命令卡死”。
+- S3 UI/API：抽屉搜索“你好”显示“匹配 2 / 已加载 4”；`GET /api/sessions/history?limit=2&offset=0` 与 `offset=2` 均返回 2 条且 `has_more=true`，`query=你好` 返回 2 条且 `has_more=false`。当前历史总数不足 50，页面上“加载更多历史”按钮按设计不出现；分页链路由 API 与单测验证。
+
+**回归**
+
+- sidecar：470 pass / 0 fail，25 snapshots，2209 expect，30.77s。
+- backend：653 pass / 0 fail，3652 expect，55.76s。
+- web：322 pass / 0 fail，1575 expect，527ms。
+- 三端 `tsc --noEmit` 0 错；`web build` 成功（20.16s，仅既有 chunk 体积 warning）。
+
+## 29. R9：三端回归与真实 UI/模型验收（2026-12-14）
+
+**服务与基线**
+
+- 停止旧 8001 服务 PID 9504，以最新代码重启 PID 9760；工作目录 `D:\Maxma\MaxmaHere\bun-backend`，`MAXMA_BUN_PORT=8001`，`PI_CODING_AGENT_DIR=D:\Maxma\MaxmaHere\data\pi`；`/api/health` 200。
+- 业务代码 HEAD `a254fdd5`；本报告与验收证据已单独提交；测试后未再改业务代码。
+- 当前基线：sidecar 470 / backend 653 / web 322，全部 0 fail；三端 tsc 0 错；web build 成功。
+
+**真实模型验收**
+
+- 模型：`magpie / loomy/spark-x2.6`；输入“请只回复：MAXMA_R9_REAL_OK（不要解释）”。
+- 结果：模型真实回复 `MAXMA_R9_REAL_OK`；界面显示 `magpie / loomy/spark-x2.6`、`↑20.0K ↓35`、`6.5s`，思考段 `0.4s`；消息已落盘（human `MAXMA_R9_REAL_OK` + ai `MAXMA_R9_REAL_OK`）。
+- 这条链路走的是 Maxma → magpie 本地网关 → spark-x2.6，不是直连 curl 的旁路验证。
+
+**验收中发现的真实故障与纠错**
+
+1. **动态 chunk 加载失败（首次验收）**
+   - 现象：页面错误卡 `Failed to fetch dynamically imported module: http://127.0.0.1:8001/assets/MarkdownImpl-CZkdWzQA.js`。
+   - 原因：浏览器标签页仍持有上一次 `web/dist` 构建的 index，重新构建后带 hash 的 chunk 已改名；服务与代码本身正常。
+   - 处理：刷新页面重新加载新 index 后消失；后续验收未再出现。记录为“构建后旧标签页需硬刷新”的运行期注意事项，不改代码。
+2. **内置渠道凭据解密为空（真实模型首次请求）**
+   - 现象：选择 spark 后报 `No API key for magpie/loomy/spark-x2.6`；`GET /api/providers` 却显示 `api_key_configured:true`。
+   - 根因：当前 `api/data/providers.yaml` 的 `encv1:` 密文与当前 `api/data/credential.key` 不匹配。用同一 key 解密 magpie/opencode-zen/kilo-free 均返回空串；备份目录里旧 `providers.yaml` 的密文可用当前 key 解密，说明是数据目录/密钥被替换后的**凭据不匹配**，不是 pi 或 MCP 继承代码回归。
+   - 处理：先备份 `api/data/providers.yaml` 为临时文件，再用当前 `credential.key` 重新加密三个内置渠道的既有常量（magpie/opencode-zen/kilo-free）；不修改用户自定义渠道，不在报告中复述密钥值。修复后三者在运行时均可解密，spark 真实请求通过；临时备份在验证通过后已删除。
+   - 后续建议：启动时对加密凭据做一次“可解密”自检，失败则在 `/api/providers` 与聊天错误里明确提示“凭据密钥不匹配，请重新填写/迁移 credential.key”，避免只显示刺眼的 `No API key`。本次只做数据修复，未把自检加进代码，避免扩大 R9 范围。
+
+**产物与证据**
+
+- 导出验收文件：`dev_docs/validation/2026-12-13/pi-inheritance-audit/evidence/pi-session-2026-12-13T16-51-38-491Z_01a27051-2f7a-72e0-b7b6-97e3e01f0d67.html`（561,166 字节，12 entry，含验收标记）
+- `dev_docs/validation/2026-12-13/pi-inheritance-audit/evidence/session-2026-12-13T16-52-31-434Z.jsonl`（13 行）
+- 测试克隆会话 `01a27051…` 已在验收后删除；原始会话 `01a1cb99…` 保留。
+- 8001 日志：`server-8001.out.log` / `server-8001.err.log`（运行期文件，未纳入代码提交）。
+
+**仍保留的非阻塞项**
+
+- 第三方 MCP OAuth 真实账号授权：按用户要求继续暂缓，未做，也不标记为已验证。
+- H1 的“加载更早”按钮尚未在 >500 条消息的真实会话中点击；接口分页与前端单测已覆盖，构造超长会话成本高，留作后续真机回归。
+- S3 的“加载更多历史”按钮尚未在 >50 条历史会话中点击；服务端 offset/query 分页已用真实 API 验证。
+- 内置渠道凭据自检尚未代码化，仅完成本次数据修复；后续如再遇到数据目录迁移，应优先实现该诊断。
