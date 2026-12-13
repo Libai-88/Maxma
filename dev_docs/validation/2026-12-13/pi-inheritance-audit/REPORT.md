@@ -995,3 +995,50 @@ Maxma 的 `pi-contract.ts` 是一个很好的设计：把对 pi 的名字依赖�
 - N5 图片块已随 `blocks` 返回，但前端工具卡尚未渲染图片；自定义消息目前以系统事件展示，未做专用卡片。
 - N6 标签编辑（`appendLabelChange`）仍是只读，未接写入。
 - N4 的 codemode / MCP 协议变化只跑了现有自动化与真实简单对话，未对真实 OAuth MCP server 做端到端。
+
+## 21. 第三轮 R0–R4 执行记录（2026-12-13）
+
+按 §19.10 的顺序执行 R1 → R2 → R3 → R4；R0 基线复位与 UI 冒烟在四项完成后执行。
+
+### 21.1 R1 子 Agent 用量进父会话统计
+
+- `subagent` 工具结果新增顶层 `usage`，由各子会话的完整 `Usage`（input/output/cacheRead/cacheWrite/totalTokens/cost）逐项求和；原简化 `usage` 继续给模型/UI。
+- 依据 pi 的调用链：`AgentToolResult.usage` → `createToolResultMessage().usage` → `toolResult.message.usage` → `getSessionStats()` 的 `toolResults` 分支累加。未用中途 `appendUsage()` 改 leaf，避免打乱父会话分支。
+- 新增 `combineSubagentUsage()`；测试断言两个子会话 usage 求和为 input 20 / output 8 / cacheRead 4 / cacheWrite 2 / totalTokens 34，cost 各项翻倍。
+- 提交：`c8f3bf3c feat: account subagent usage in parent session stats (R1)`。
+
+### 21.2 R2 会话树标签编辑
+
+- 新增 RPC `set_tree_label`：`target_id` 必填；`label` 去空白并截断 120 字，空串清除；调用官方 `appendLabelChange`，保持 append-only。
+- 新增 `PUT /api/sessions/:sessionId/tree/label`；前端 API `setTreeLabel`；会话树每行新增“标签”按钮与内联输入（Enter 保存 / Esc 取消），保存后重新拉树。
+- sidecar 测试覆盖写入、回显、清除与未知 entry 报错；三端 `tsc` 通过。
+- 真实 UI 冒烟：在现有会话给 `b01da393` 写入“R2冒烟”，树节点立即回显；随后清空并提示“标签已清除”。append-only 会在该会话留下两条 label entry（一条设置、一条清除），不影响消息内容。
+- 提交：`551c1fdf feat: edit session tree labels from dialog (R2)`。
+
+### 21.3 R3 工具结果图片渲染
+
+- `backendMessagesToTurns` 把 `toolResult.blocks` 的 image 块挂到对应 `ToolCall.images`（孤儿工具结果同样保留）；无文本时 output 回落为 `[图片]`。
+- `ToolCall` / `Step` 增加 `images`；工具卡展开后按 `data:<mime>;base64,...` 渲染缩略图（`max-h-40 max-w-60`、`loading=lazy`）。
+- 测试覆盖“图片归到对应工具卡”和“孤儿结果保留图片”；提交 `acc06a2e feat: render images from tool results in step cards (R3)`。
+
+### 21.4 R4 `/copy` 与最后回答读取
+
+- 新增 RPC `get_last_assistant_text`：从当前分支末尾倒查最后一条含非空 text 的 assistant，返回 `{text,timestamp}`，不改会话。
+- 新增 `GET /api/sessions/:sessionId/last-assistant-text` 与前端 API；`/copy` 优先读引擎，失败回退当前轮/历史 `finalAnswer`，经 `safeCopyText` 写剪贴板。
+- sidecar 测试覆盖跳过 toolResult、取最后 assistant 文本；提交 `23011504 feat: add /copy backed by last assistant text rpc (R4)`。
+
+### 21.5 R0 回归与真实 UI 冒烟
+
+- `bun-sidecar/tests`：450 pass / 0 fail。
+- `bun-backend/tests`：645 pass / 0 fail。
+- `web/tests`：313 pass / 0 fail。
+- 三端 `tsc --noEmit`：0 错；`bun run --cwd web build` 成功（仅既有 chunk size warning）。
+- 用最新代码重启 `127.0.0.1:8001`（`v2.8.12`，pi `1.10.0`，27 个原生工具），`/api/health` 正常；对话页、模型页加载正常。
+- `/copy` 在真实会话中返回“已复制最后一条回答（30 字）”，剪贴板写入成功。
+- 会话树标签在真实 UI 完成“写入→回显→清除”闭环（见 21.2）。
+
+### 21.6 本轮仍未覆盖
+
+- R1 没有跑“真实模型触发 subagent 后父 `getSessionStats()` 增长”的端到端；当前证据是单测求和 + pi 源码调用链（`agent-loop.js` 的 `createToolResultMessage` 与 `getSessionStats` 的 toolResult 分支）。
+- R3 未在真实带图工具结果上做浏览器截图验证；当前证据是转换单测与工具卡渲染代码。
+- R5 `scoped models / cycleModel`、R6 pi 包管理、R7 真实 MCP OAuth 仍未开始；R7 按用户要求暂缓。
