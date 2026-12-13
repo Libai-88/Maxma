@@ -804,6 +804,7 @@ Maxma 的 `pi-contract.ts` 是一个很好的设计：把对 pi 的名字依赖�
   - 向**旧 id** 发 `session_replaced`，前端收到后刷新列表并切到新会话。
 - 前端新增 `SessionReplacedEvent` 与 `sessionEvents` 处理；事件注册表登记，不再当未知事件丢弃。
 - 测试：`ctx.newSession` 旧会话释放、新 id 注册、`session_replaced` 内容；`ctx.switchSession` 打开目标文件并迁移 hub id；`ctx.fork(entryId,{position:"at"})` 保留分叉点消息并迁移 hub id。`position:"before"` 的语义由 pi 官方 runtime 保证，不在 Maxma 侧重复实现。
+- 真实验证发现：runtime `/new` 生成的 UUID 带连字符，Maxma 前端只认 32 位 hex。已在 `buildSessionFor`/`setRebindSession` 边界归一，`session-tree` 的 clone/fork 返回值也归一；否则 `session_replaced` 会被前端判为非法 id。
 
 ### 18.10 M2 MCP OAuth 原生化
 
@@ -838,3 +839,11 @@ Maxma 的 `pi-contract.ts` 是一个很好的设计：把对 pi 的名字依赖�
 - 向导可填会话名、目标 cwd，勾选“导入后立即切换”；cwd 留空仍用后端当前目录，避免旧行为退化。
 - 导入仍走 `POST /api/sessions/import`（导入落盘 + 同 cwd resume），不覆盖当前会话；保留 20MB 与最多 3 标签限制。
 - 未做：批量多选、拖拽、entry 类型分布预览。
+
+### 18.14 真实模型连通验证（2026-12-13，spark-x2.6）
+
+- 直连端点：`https://maas-api.cn-huabei-1.xf-yun.com/v2/chat/completions`，`model=spark-x2.6`，`stream=false`；HTTP 200，返回 `连通正常。`，usage `prompt=30 / completion=39`（含 reasoning 34）。
+- Maxma 真实链路：用 `handlePiCreateSession` 以自定义 provider（`base_url=.../v2`、`provider_type=openai`）创建 in-memory 会话，再走 `prompt` RPC；返回 `Maxma 真实验证通过。`，事件序列含 `thinking_start/thinking_delta/token/answer/done`，证明流式与思考增量都经过 Maxma 事件层。
+- M1 真实替换：同一会话执行扩展 `ctx.newSession()`，首轮返回 `第一轮通过。`；`session_replaced` 后新会话第二轮返回 `替换后通过。`，旧 hub 条目移除、新条目登记。测试用 API key 只放在进程环境变量，未写入 `providers.yaml` 或仓库。
+- 真实验证发现并修复：pi `AgentSessionRuntime.newSession` 由 `SessionManager.create/inMemory` 生成带连字符的 UUID，而 Maxma 前端 `isValidSessionId` 只认 32 位 hex；已在 runtime 边界归一，并同步修正 `session-tree` 的 `clone_session`/`fork_session` 返回值，测试加正则断言。
+- 仍未覆盖：M3 的 OAuth 授权（本次是 API key，不是 OAuth）；M2 的真实 MCP OAuth refresh（没有可用的 OAuth MCP server）；前端导入向导的浏览器交互。以上不能拿 API key 伪造通过。
