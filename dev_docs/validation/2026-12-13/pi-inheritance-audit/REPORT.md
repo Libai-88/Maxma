@@ -1042,3 +1042,42 @@ Maxma 的 `pi-contract.ts` 是一个很好的设计：把对 pi 的名字依赖�
 - R1 没有跑“真实模型触发 subagent 后父 `getSessionStats()` 增长”的端到端；当前证据是单测求和 + pi 源码调用链（`agent-loop.js` 的 `createToolResultMessage` 与 `getSessionStats` 的 toolResult 分支）。
 - R3 未在真实带图工具结果上做浏览器截图验证；当前证据是转换单测与工具卡渲染代码。
 - R5 `scoped models / cycleModel`、R6 pi 包管理、R7 真实 MCP OAuth 仍未开始；R7 按用户要求暂缓。
+
+## 22. Spark x2.6 真实模型验收（2026-12-13）
+
+端点 `https://maas-api.cn-huabei-1.xf-yun.com/v2`，模型 `spark-x2.6`。验收通过临时 provider `spark-acceptance` 接入宿主，不写入仓库；验收后已删除临时 provider 与测试会话。
+
+### 22.1 首次验收发现真实缺陷：子 Agent 不继承父会话当前模型
+
+- 父会话切到 `spark-acceptance/spark-x2.6` 后正常回答 `SPARK_ACCEPTANCE_OK`。
+- 父模型调用 `subagent` 时，子 Agent 报 `No API key found for openai`，任务失败。
+- 根因：`createSubagentTool` 在**会话创建/工具装配时**捕获 `resolved.model`；前端每轮通过 `payload.provider_id/model_name` 切模型只改父 `session.model`，子 Agent 仍拿装配时的默认模型与鉴权。
+- 修复：`CreateSubagentToolDeps` 增加 `getModel()`，建子会话时实时读取父会话当前模型；`bridge-pi.ts` 两处装配都传 `getModel: () => record.session.model`。
+- 新增测试锁“父会话切模型后，新建子会话拿到的是新模型，而不是装配时模型”；sidecar 451 pass / 0 fail。
+- 提交：`98552c16 fix: make subagents inherit the parent's current model`。
+
+### 22.2 R1 真实用量入父账本
+
+修复后同一会话（`bdb4bbdb52834c379fe4c96ccab9da1c`）验证：
+
+- 子 Agent 返回 `SUBAGENT_ECHO_OK`；`subagent` 工具结果 `usage` 为 input 1868 / output 84 / cacheRead 192 / totalTokens 2144。
+- 父会话 stats 从 simple 轮后的 input 9036 / output 28 / cacheRead 10560，变为 subagent 轮后的 input 11175 / output 222 / cacheRead 49984。
+- 增量与消息级 usage 逐项对得上：input +2139 = 父工具调用 104 + 子 Agent 1868 + 父收尾 167；output +194 = 67 + 84 + 43；cacheRead +39424 = 19584 + 192 + 19648。
+- 结论：R1 的“子 Agent 用量进父会话统计”在真实 spark-x2.6 会话中成立。
+
+### 22.3 R3 工具结果图片在真实会话与 UI 中渲染
+
+- 用 `read` 读取 `spark-probe.png`，工具结果 `blocks` 同时包含 text 与 image，image 为 `image/png`、base64 长度 2272。
+- 浏览器真实会话中展开工具卡，出现 `工具结果图片 1` 的 `<img>` 缩略图；说明 N5 的 blocks → R3 的 ToolCall.images → Step 图片渲染链路打通。
+- 说明：`spark-x2.6` 当前不支持视觉输入，模型只看到“Read image file [image/png]”，但这不影响工具结果图片进入宿主与 UI 渲染。
+
+### 22.4 R4 `/copy` 真实回答复制
+
+- 最后一条 assistant 文本为图片读取说明，长度 79 字；`GET /last-assistant-text` 返回同一文本。
+- 在真实会话输入 `/copy`，提示“已复制最后一条回答（79 字）”，与文本长度完全一致，`safeCopyText` 成功。
+
+### 22.5 清理
+
+- 临时 provider `spark-acceptance` 已通过 API 删除（API key 未写入仓库）。
+- 测试会话 `c58ecf19f3fe4ded84d07ea2aadc6574`（首次失败诊断用）与 `bdb4bbdb52834c379fe4c96ccab9da1c`（正式验收）已删除。
+- `spark-probe.png` 与临时验收脚本位于临时/验证目录，验收后清理。
