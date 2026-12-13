@@ -224,11 +224,17 @@ export function useChat(sessionId: string) {
     }
     try {
       const res = await api.getMessages(sid, 500)
+      const hasMore = res.has_more === true
+        || (typeof res.total === 'number' && res.total > res.messages.length)
+      ch.historyHasMore = hasMore
+      ch.historyBefore = typeof res.start_index === 'number'
+        ? res.start_index
+        : (hasMore ? Math.max(0, (res.total ?? 0) - res.messages.length) : null)
       if (!res.messages || res.messages.length === 0) {
         log.debug(`会话 ${sid} 后端无历史消息`)
         return
       }
-      const turns = backendMessagesToTurns(sid, res.messages)
+      const turns = backendMessagesToTurns(sid, res.messages, res.start_index ?? 0)
       if (turns.length > 0) {
         log.debug(`从后端加载会话 ${sid}: ${turns.length} 条 turn`)
         ch.turns.push(...turns)
@@ -262,17 +268,95 @@ export function useChat(sessionId: string) {
     try {
       const res = await api.getMessages(sid, 500)
       const rebuilt = res.messages && res.messages.length > 0
-        ? backendMessagesToTurns(sid, res.messages)
+        ? backendMessagesToTurns(sid, res.messages, res.start_index ?? 0)
         : []
       ch.turns.length = 0
       ch.turns.push(...rebuilt)
       ch.currentTurn = null
+      const hasMore = res.has_more === true
+        || (typeof res.total === 'number' && res.total > res.messages.length)
+      ch.historyHasMore = hasMore
+      ch.historyBefore = typeof res.start_index === 'number'
+        ? res.start_index
+        : (hasMore ? Math.max(0, (res.total ?? 0) - res.messages.length) : null)
       turnsCache.set(sid, rebuilt)
       saveTurnsToStorage(sid, rebuilt)
       if (rebuilt.length > 0) void hydrateTurnStickers(sid, rebuilt)
       touch()
     } catch (e) {
       log.warn('树内导航后重载消息失败:', e)
+    }
+  }
+
+  /**
+   * HISTORY-CURSOR-001：把当前尾部窗口之前的历史一次性补齐。
+   *
+   * 不采用“每点一次取一页、直接 prepend”的做法：本地 turns 缓存可能来自旧版本，
+   * 其 `history-<sid>-<i>` id 是按窗口内下标生成的，直接 prepend 会产生重复轮次。
+   * 这里从游标一路翻到 0，按**完整消息数组**重建一次，ID 与顺序都稳定；代价只在
+   * 用户明确点“加载更早”时发生，不影响正常打开会话。
+   */
+  async function loadEarlierHistory(): Promise<void> {
+    const sid = sidRef.current
+    if (!sid || sid === '__pending__') return
+    const ch = activeChannel.value
+    if (!ch || ch.historyLoading || !ch.historyHasMore) return
+    if (ch.isStreaming || ch.isAwaitingUser || ch.currentTurn) return
+    if (ch.historyBefore !== null && ch.historyBefore <= 0) {
+      ch.historyHasMore = false
+      touch()
+      return
+    }
+    ch.historyLoading = true
+    touch()
+    try {
+      // 先重新取一次尾部窗口：`historyBefore` 只是尾部窗口的起点，不能代表
+      // 当前已经加载的尾部消息本身。重建完整历史必须从“尾部一页 + 更早各页”拼起。
+      const first = await api.getMessages(sid, 500)
+      if (first.messages.length === 0) {
+        ch.historyHasMore = false
+        return
+      }
+      let all = first.messages
+      let before = typeof first.start_index === 'number'
+        ? first.start_index
+        : Math.max(0, (first.total ?? all.length) - all.length)
+      let hasMore = first.has_more === true || before > 0
+      let pages = 1
+      // 安全上限：20 万条消息。正常会话远达不到；避免异常游标造成死循环。
+      while (hasMore && before > 0 && pages < 400) {
+        const page = await api.getMessages(sid, 500, before)
+        if (page.messages.length === 0) {
+          before = 0
+          hasMore = false
+          break
+        }
+        all = [...page.messages, ...all]
+        before = typeof page.start_index === 'number'
+          ? page.start_index
+          : Math.max(0, before - page.messages.length)
+        hasMore = page.has_more === true || before > 0
+        pages += 1
+      }
+      if (before > 0) {
+        // 没有翻到根：不要用部分历史覆盖已有缓存，保留按钮让用户重试。
+        log.warn(`会话 ${sid} 历史未补齐（仍有 ${before} 条更早消息）`)
+        ch.historyHasMore = true
+        return
+      }
+      const rebuilt = backendMessagesToTurns(sid, all)
+      ch.turns.splice(0, ch.turns.length, ...rebuilt)
+      ch.historyHasMore = false
+      ch.historyBefore = null
+      turnsCache.set(sid, rebuilt)
+      saveTurnsToStorage(sid, rebuilt)
+      if (rebuilt.length > 0) void hydrateTurnStickers(sid, rebuilt)
+      touch()
+    } catch (e) {
+      log.warn(`会话 ${sid} 加载更早历史失败:`, e)
+    } finally {
+      ch.historyLoading = false
+      touch()
     }
   }
 
@@ -740,6 +824,9 @@ export function useChat(sessionId: string) {
     reconnectExhausted, reconnect, reconnectAttempts, disconnectedAt, foreignTurnActive,
     send, cancel, answerTaskBrief, executeTaskBrief, cancelTaskBrief, sendCollaborationMessage, sendTaskReview, sendUserResponse, sendExtensionUiResponse, sendArtifactAction, sendPlanResponse, sendPlanMode, sendCheckpointAction, removeTurns,
     reloadTurnsFromBackend,
+    historyHasMore: activeChannel.value.historyHasMore,
+    historyLoading: activeChannel.value.historyLoading,
+    loadEarlierHistory,
     dismissError,
     privateMode, setPrivateMode,
     autoApprove, setAutoApprove,

@@ -444,10 +444,22 @@ export function createSessionsRoutes(deps: SessionsDeps): Hono {
     if (!Number.isFinite(limit) || limit < 1 || limit > 500) {
       return c.json({ detail: "limit 必须在 1-500 之间" }, 400);
     }
-    const result = await callRpc<{ messages: Array<Record<string, unknown>>; total: number }>(
+    // HISTORY-CURSOR-001：`before` 是从尾部数的绝对消息下标（不包含）。
+    // 不传时取尾部一页；前端用 start_index/has_more 继续向前翻。
+    const beforeRaw = c.req.query("before");
+    const before = beforeRaw !== undefined ? Number(beforeRaw) : undefined;
+    if (before !== undefined && (!Number.isFinite(before) || !Number.isInteger(before) || before < 0)) {
+      return c.json({ detail: "before 必须是大于等于 0 的整数" }, 400);
+    }
+    const result = await callRpc<{
+      messages: Array<Record<string, unknown>>;
+      total: number;
+      start_index?: number;
+      has_more?: boolean;
+    }>(
       deps,
       "get_messages",
-      { session_id: sid, limit },
+      { session_id: sid, limit, ...(before !== undefined ? { before } : {}) },
     );
     if (!result.ok) return c.json({ detail: result.error }, 404);
     const normalized = result.result.messages.map((m) => ({
@@ -458,6 +470,8 @@ export function createSessionsRoutes(deps: SessionsDeps): Hono {
       session_id: sid,
       messages: normalized,
       total: result.result.total,
+      start_index: result.result.start_index ?? 0,
+      has_more: result.result.has_more ?? false,
       source: "sidecar", // CACHE-RECONCILE-001：前端据此做缓存校准
     });
   });

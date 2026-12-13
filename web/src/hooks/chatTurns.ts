@@ -85,7 +85,7 @@ export interface BackendMessage {
  * 否则用户气泡会原样显示序列化内容、引用 chip 丢失。
  * 用量按轮汇总：同轮多条 ai 消息的 input/output/cache 相加，provider/model 取最后一条。
  */
-export function backendMessagesToTurns(sid: string, messages: BackendMessage[]): ChatTurn[] {
+export function backendMessagesToTurns(sid: string, messages: BackendMessage[], startIndex = 0): ChatTurn[] {
   const turns: ChatTurn[] = []
   let i = 0
   while (i < messages.length) {
@@ -94,7 +94,7 @@ export function backendMessagesToTurns(sid: string, messages: BackendMessage[]):
       const { cleanText, refs } = parseReferences(msg.content || '')
       const userMessage = refs.length > 0 ? cleanText : (msg.content || '').replace(TIME_SUFFIX_RE, '')
       const turn: ChatTurn = {
-        id: `history-${sid}-${i}`,
+        id: `history-${sid}-${startIndex + i}`,
         userMessage,
         refs,
         events: [],

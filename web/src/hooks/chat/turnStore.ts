@@ -378,11 +378,20 @@ export async function reconcileTurnsWithBackend(sid: string, ch: SessionChannel)
     if (!res.messages || res.messages.length === 0 || res.source !== 'sidecar') {
       return
     }
-    const backendTurns = backendMessagesToTurns(sid, res.messages)
+    const backendTurns = backendMessagesToTurns(sid, res.messages, res.start_index ?? 0)
     if (backendTurns.length === 0) return
 
     // 空闲守卫复查（await 期间状态可能变化）
     if (ch.isStreaming || ch.isAwaitingUser || ch.currentTurn) return
+
+    const hasMore = res.has_more === true
+      || (typeof res.total === 'number' && res.total > res.messages.length)
+    ch.historyHasMore = hasMore
+    ch.historyBefore = hasMore
+      ? (typeof res.start_index === 'number'
+          ? res.start_index
+          : Math.max(0, (res.total ?? 0) - res.messages.length))
+      : null
 
     const local = ch.turns
     const countDiffers = backendTurns.length !== local.length
@@ -394,6 +403,25 @@ export async function reconcileTurnsWithBackend(sid: string, ch: SessionChannel)
       contentDiffers = b.userMessage !== l.userMessage || b.finalAnswer !== l.finalAnswer
     }
     if (!countDiffers && !contentDiffers) return
+
+    if (hasMore) {
+      // HISTORY-CURSOR-001：后端只返回尾部窗口，不能把本地更长的历史截短。
+      // `startIndex` 是尾部窗口第一条消息的绝对下标；本地前 startIndex 轮正是
+      // 它之前的历史，拼上后端窗口即可得到连续、无重复的完整前缀。
+      // 本地比窗口起点还短时说明缓存太旧，先接受尾部窗口，再用“加载更早”补齐。
+      const prefix = typeof res.start_index === 'number'
+        ? res.start_index
+        : Math.max(0, (res.total ?? 0) - res.messages.length)
+      if (local.length >= prefix) {
+        log.warn(`会话 ${sid} 后端只返回尾部窗口（本地 ${local.length} 轮 / 后端 ${backendTurns.length} 轮），保留前 ${prefix} 轮并校准尾部`)
+        const merged = [...local.slice(0, prefix), ...backendTurns]
+        ch.turns.splice(0, ch.turns.length, ...merged)
+        turnsCache.set(sid, merged)
+        saveTurnsToStorage(sid, merged)
+        void hydrateTurnStickers(sid, backendTurns)
+        return
+      }
+    }
 
     log.warn(`会话 ${sid} 缓存与后端不一致（本地 ${local.length} 轮 vs 后端 ${backendTurns.length} 轮，内容差异=${contentDiffers}），以后端为准重建`)
     ch.turns.splice(0, ch.turns.length, ...backendTurns)

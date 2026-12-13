@@ -203,7 +203,9 @@ exports[`contract snapshot: pi RPC shapes (agent-rpc.md §8) create_session / ge
 {
   "id": 4,
   "result": {
+    "has_more": false,
     "messages": [],
+    "start_index": 0,
     "total": 0,
   },
 }

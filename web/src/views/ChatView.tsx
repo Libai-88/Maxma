@@ -72,6 +72,7 @@ export default function ChatView() {
     removeTurns, dismissError, privateMode, setPrivateMode, autoApprove, setAutoApprove,
     reconnectExhausted, reconnect, reconnectAttempts, disconnectedAt, foreignTurnActive, goalState, contextUsage,
     sendPlanMode, sendCheckpointAction, sendGoalAction, reloadTurnsFromBackend, queuedMessages,
+    historyHasMore, historyLoading, loadEarlierHistory,
   } = chat
 
   const [providerLoadFailed, setProviderLoadFailed] = useState(false)
@@ -501,6 +502,9 @@ export default function ChatView() {
               // 复用同一条发送链路：流式守卫、看门狗、轮次落库、重连全部一致，
               // 不必为「从界面发消息」再写一套。
               onSendToChat={handleSendToChat}
+              historyHasMore={historyHasMore}
+              historyLoading={historyLoading}
+              onLoadEarlier={loadEarlierHistory}
             />
           ) : <WelcomeScreen onStart={handleQuickStart} />}
 

@@ -47,6 +47,10 @@ export interface ChatWindowProps {
    * 返回 `false` 表示当前不能发送（未连接 / 正在生成），调用方负责提示。
    */
   onSendToChat?: (message: string) => boolean
+  /** 后端仍有更早的历史分页（HISTORY-CURSOR-001）。 */
+  historyHasMore?: boolean
+  historyLoading?: boolean
+  onLoadEarlier?: () => void | Promise<void>
 }
 
 /** 工具名 → 人类可读的一行（Solid Glass：说清做了什么，而不是工具名+参数）。 */
@@ -383,7 +387,7 @@ function scrollToBottom(el: HTMLDivElement) {
 }
 
 /** 对话窗口：轮次渲染 + 错误横幅 + 自动滚动/跳到最新。 */
-export function ChatWindow(props: ChatWindowProps) {  const { turns, currentTurn, isStreaming, error, errorCategory, errorTraceId, onAction, onRetry, onDismissError, onCite, onPin, onSendToChat, retryFailedVisible, onRetryFailed } = props
+export function ChatWindow(props: ChatWindowProps) {  const { turns, currentTurn, isStreaming, error, errorCategory, errorTraceId, onAction, onRetry, onDismissError, onCite, onPin, onSendToChat, retryFailedVisible, onRetryFailed, historyHasMore, historyLoading, onLoadEarlier } = props
   const hideThinking = useSetting('hideThinkingBlock', false)
   const scrollRef = useRef<HTMLDivElement>(null)
   const contentRef = useRef<HTMLDivElement>(null)
@@ -429,6 +433,20 @@ export function ChatWindow(props: ChatWindowProps) {  const { turns, currentTurn
     if (el) { scrollToBottom(el); setPinned(true) }
   }
 
+  const handleLoadEarlier = async () => {
+    const el = scrollRef.current
+    if (!el || !onLoadEarlier || historyLoading) return
+    // 插入历史后浏览器默认会把视图顶到最上面的新增内容；记录“距底部距离”，
+    // 加载完再还原，用户仍然停在原来读到的那一条。
+    const fromBottom = el.scrollHeight - el.scrollTop
+    await onLoadEarlier()
+    requestAnimationFrame(() => {
+      const next = scrollRef.current
+      if (!next) return
+      next.scrollTop = Math.max(0, next.scrollHeight - fromBottom)
+    })
+  }
+
   const errCls = errorCategory === 'rate_limit'
     ? 'border-destructive/40 bg-destructive/10 text-destructive'
     : 'border-destructive/40 bg-destructive/10 text-destructive'
@@ -437,6 +455,18 @@ export function ChatWindow(props: ChatWindowProps) {  const { turns, currentTurn
     <div className="relative flex min-h-0 flex-1 flex-col">
       <div ref={scrollRef} onScroll={onScroll} className="app-scroll px-4 py-4" role="log" aria-label="对话消息">
         <div ref={contentRef} className="mx-auto flex max-w-3xl flex-col gap-6">
+          {historyHasMore && (
+            <div className="flex justify-center">
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={historyLoading}
+                onClick={() => void handleLoadEarlier()}
+              >
+                {historyLoading ? '正在加载更早的消息…' : '加载更早的消息'}
+              </Button>
+            </div>
+          )}
           {merged.map((turn, i) => (
             <TurnBlock key={turn.id} turn={turn} isLast={i === merged.length - 1} hideThinking={hideThinking} onAction={onAction} onCite={onCite} onPin={onPin} onSendToChat={onSendToChat} />
           ))}

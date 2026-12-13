@@ -327,6 +327,25 @@ describe('backendMessagesToTurns（HISTORY-REFS-001：后端历史 → 轮次）
   test('空历史 → 空轮次数组', () => {
     expect(backendMessagesToTurns(SID, [])).toEqual([])
   })
+
+  test('HISTORY-CURSOR-001：startIndex 让分页窗口的 turn id 保持绝对下标', () => {
+    const tail = backendMessagesToTurns(SID, [
+      { role: 'human', content: '第十轮' },
+      { role: 'ai', content: '答十' },
+    ], 20)
+    expect(tail[0].id).toBe(`history-${SID}-20`)
+    const full = backendMessagesToTurns(SID, [
+      { role: 'human', content: '第十轮' },
+      { role: 'ai', content: '答十' },
+    ])
+    expect(full[0].id).toBe(`history-${SID}-0`)
+    // 同一窗口用不同 startIndex 解析，ID 必须能区分，避免拼历史时相互覆盖。
+    const other = backendMessagesToTurns(SID, [
+      { role: 'human', content: '第十轮' },
+      { role: 'ai', content: '答十' },
+    ], 21)
+    expect(other[0].id).not.toBe(tail[0].id)
+  })
 })
 
 describe('TIME_SUFFIX_RE 本身', () => {

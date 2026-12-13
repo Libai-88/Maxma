@@ -376,7 +376,13 @@ export async function rpcGetLastAssistantText(ctx: RpcContext): Promise<void> {
 export async function rpcGetMessages(ctx: RpcContext): Promise<void> {
   const { io, record, params, id } = ctx;
     // 契约形状与 OMP 版一致：{ messages: [{role, content}], total }（limit<=0 → 空）
-    const limit: number = (params?.limit as number) ?? 50;
+    //
+    // HISTORY-CURSOR-001：`before` 是**从尾部数的绝对消息下标（不包含）**。
+    // 不传 = 取最后 limit 条；传 500 = 取 [start, 500) 这一段，配合
+    // start_index/has_more 前端可以一直向前翻到 0。此前只能取尾部 500 条，
+    // 长会话在换设备/清缓存后永远看不到更早的历史。
+    const limitRaw = Number(params?.limit);
+    const limit = Number.isFinite(limitRaw) ? Math.max(0, Math.trunc(limitRaw)) : 50;
     const messages = record.session.messages as Array<{
       role?: string;
       content?: unknown;
@@ -386,7 +392,12 @@ export async function rpcGetMessages(ctx: RpcContext): Promise<void> {
       timestamp?: unknown;
     }>;
     const total = messages.length;
-    const sliced = limit <= 0 ? [] : messages.slice(-Math.min(limit, total));
+    const beforeRaw = Number(params?.before);
+    const end = Number.isFinite(beforeRaw)
+      ? Math.min(Math.max(Math.trunc(beforeRaw), 0), total)
+      : total;
+    const start = limit <= 0 ? end : Math.max(0, end - Math.min(limit, end));
+    const sliced = messages.slice(start, end);
     const result = sliced.map((m) => {
       let content = "";
       if (typeof m.content === "string") {
@@ -447,7 +458,7 @@ export async function rpcGetMessages(ctx: RpcContext): Promise<void> {
       if (typeof m.timestamp === "number" && Number.isFinite(m.timestamp)) out.timestamp = m.timestamp;
       return out;
     });
-    io.send(id, { messages: result, total });
+    io.send(id, { messages: result, total, start_index: start, has_more: start > 0 });
     return;
   }
 

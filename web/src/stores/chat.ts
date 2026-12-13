@@ -147,6 +147,12 @@ export interface SessionChannel {
   taskReview: TaskReviewState | null
   /** CHAT-UX-012：最近一次失败轮次在 turns 中的索引，供重试定位。 */
   failedTurnIndex?: number | null
+  /** HISTORY-CURSOR-001：当前消息窗口之前是否还有更早的后端历史。 */
+  historyHasMore: boolean
+  /** 下一页“更早历史”的 before 游标（绝对消息下标，不包含）。 */
+  historyBefore: number | null
+  /** 正在向前翻页（防止重复点击/并发请求）。 */
+  historyLoading: boolean
 }
 
 export interface TaskBriefState {
@@ -192,6 +198,9 @@ function createChannel(): SessionChannel {
     taskBrief: null,
     taskReview: null,
     failedTurnIndex: null,
+    historyHasMore: false,
+    historyBefore: null,
+    historyLoading: false,
   }
 }
 

@@ -738,6 +738,40 @@ describe("kernel: pi RPC 覆盖（状态/树/编辑/导出/权限）", () => {
     expect(tail.messages[0]!.provider).toBe("acme");
     expect(tail.messages[0]!.model).toBe("m-1");
     expect(tail.messages[0]!.usage).toEqual({ input: 3, output: 5 });
+
+    // HISTORY-CURSOR-001：before 游标分页
+    await rpc({ limit: 2, before: 2 }, 214);
+    const head = resultOf<{
+      messages: Array<{ role: string }>;
+      total: number;
+      start_index: number;
+      has_more: boolean;
+    }>(replies, 214);
+    expect(head.messages.map((m) => m.role)).toEqual(["user", "assistant"]);
+    expect(head.start_index).toBe(0);
+    expect(head.has_more).toBe(false);
+
+    await rpc({ limit: 1, before: 3 }, 215);
+    const middle = resultOf<{
+      messages: Array<{ role: string }>;
+      start_index: number;
+      has_more: boolean;
+    }>(replies, 215);
+    expect(middle.messages.map((m) => m.role)).toEqual(["tool"]);
+    expect(middle.start_index).toBe(2);
+    expect(middle.has_more).toBe(true);
+
+    await rpc({ limit: 2, before: 0 }, 216);
+    const zero = resultOf<{ messages: unknown[]; start_index: number; has_more: boolean }>(replies, 216);
+    expect(zero.messages).toEqual([]);
+    expect(zero.start_index).toBe(0);
+    expect(zero.has_more).toBe(false);
+
+    // 超过 total 的 before 钳到 total，仍然只取尾部
+    await rpc({ limit: 1, before: 99 }, 217);
+    const clamped = resultOf<{ messages: Array<{ role: string }>; start_index: number }>(replies, 217);
+    expect(clamped.messages.map((m) => m.role)).toEqual(["tool"]);
+    expect(clamped.start_index).toBe(2);
   });
 
   test("get_last_assistant_text：取最后一条有正文的 assistant，跳过纯工具结果", async () => {

@@ -67,6 +67,18 @@ describe("sessions 门面（阶段 2.2e）", () => {
     // limit 越界 → 400（PARAM-RANGE-001）
     const bad = await app.request(`/api/sessions/${created.session_id}/messages?limit=0`, { headers: h });
     expect(bad.status).toBe(400);
+
+    // HISTORY-CURSOR-001：before 必须是非负整数；合法值透传并回 start_index/has_more
+    const badBefore = await app.request(`/api/sessions/${created.session_id}/messages?before=-1`, { headers: h });
+    expect(badBefore.status).toBe(400);
+    const badBeforeText = await app.request(`/api/sessions/${created.session_id}/messages?before=abc`, { headers: h });
+    expect(badBeforeText.status).toBe(400);
+    const paged = (await (
+      await app.request(`/api/sessions/${created.session_id}/messages?limit=5&before=0`, { headers: h })
+    ).json()) as { messages: unknown[]; start_index: number; has_more: boolean };
+    expect(paged.messages).toEqual([]);
+    expect(paged.start_index).toBe(0);
+    expect(paged.has_more).toBe(false);
   });
 
   test("权限模式：GET/PUT 4 档 + 非法值 422", async () => {

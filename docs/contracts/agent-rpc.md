@@ -19,7 +19,8 @@
 | `undo` | `{ session_id, steps? }` | `{ removed, turns_removed }` |
 | `compact` | `{ session_id, keep_last?, custom_instructions? }` | 压缩结果；`custom_instructions` 对应 pi 官方 `/compact [instructions]`，用于聚焦摘要重点 |
 | `cycle_model` | `{ session_id, direction?, patterns? }` | R5：按 pi `enabledModels`（或请求携带的最新 `patterns`）解析 scoped models，调官方 `cycleModel()`；回执 `{ model, is_scoped, diagnostics }`，范围非空但零命中返回错误，不退化成全部模型 |
-| `get_messages` / `clear_messages` | `{ session_id, limit? }` | `{ messages: [{role, content}], total }` |
+| `get_messages` | `{ session_id, limit?, before? }` | `{ messages: [{role, content}], total, start_index, has_more }` |
+| `clear_messages` | `{ session_id }` | `{ status: "cleared" }` |
 | `get_health` | `{ session_id }` | 健康信息 |
 
 引擎只有 `pi` 一个；`engine` 参数不再影响分流。

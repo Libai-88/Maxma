@@ -41,12 +41,19 @@ export function createSessionsApi(request: Request) {
         { method: 'POST' },
       ),
 
-    getMessages: (id: string, limit: number = 50) =>
-      request<{
+    getMessages: (id: string, limit: number = 50, before?: number) => {
+      const query = new URLSearchParams({ limit: String(limit) })
+      if (typeof before === 'number') query.set('before', String(before))
+      return request<{
         session_id: string
         messages: Array<{
           role: string
           content: string
+          blocks?: import('@/hooks/chatTurns').BackendMessageBlock[]
+          tool_call_id?: string
+          tool_name?: string
+          is_error?: boolean
+          duration_ms?: number
           /** pi 的 assistant 消息原始用量（清掉本地缓存后靠它重建每轮脚注）。 */
           usage?: PiUsage | null
           provider?: string | null
@@ -54,8 +61,11 @@ export function createSessionsApi(request: Request) {
           timestamp?: number
         }>
         total?: number
+        start_index?: number
+        has_more?: boolean
         source?: string
-      }>(`${sessPath(id)}/messages?limit=${limit}`),
+      }>(`${sessPath(id)}/messages?${query.toString()}`)
+    },
 
     /** 当前分支最后一条 assistant 的纯文本（/copy 用）。 */
     getLastAssistantText: (id: string) =>
