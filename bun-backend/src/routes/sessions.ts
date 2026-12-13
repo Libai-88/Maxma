@@ -487,6 +487,24 @@ export function createSessionsRoutes(deps: SessionsDeps): Hono {
     return c.json(result.result);
   });
 
+  // ── 树节点标签（TREE-004）──
+  /** 给 entry 打/清标签（pi 的 appendLabelChange）。空字符串 = 清除。 */
+  app.put("/api/sessions/:sessionId/tree/label", async (c) => {
+    const sid = c.req.param("sessionId");
+    const body = await c.req.json().catch(() => ({})) as Record<string, unknown>;
+    const targetId = typeof body.target_id === "string" ? body.target_id : "";
+    if (!targetId) return c.json({ detail: "缺少 target_id" }, 400);
+    const label = typeof body.label === "string" ? body.label : "";
+    const result = await callRpc<Record<string, unknown>>(deps, "set_tree_label", {
+      session_id: sid,
+      target_id: targetId,
+      label,
+    });
+    if (!result.ok) return c.json({ detail: result.error }, 503);
+    deps.audit?.("session", "set_tree_label", sid, `标签 ${targetId.slice(0, 8)}`);
+    return c.json(result.result);
+  });
+
   // ── 树内导航（TREE-002）──
   /**
    * 把 leaf 移到某个 entry。`summarize=true` 时对离开的分支生成摘要（pi 原生）。

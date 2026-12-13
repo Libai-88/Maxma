@@ -114,6 +114,13 @@ export function createSessionsApi(request: Request) {
         }>
       }>(`${sessPath(sessionId)}/tree`),
 
+    /** 给树节点打标签；空字符串清除。 */
+    setTreeLabel: (sessionId: string, targetId: string, label: string) =>
+      request<{ ok: boolean; entry_id: string; target_id: string; label: string | null }>(
+        `${sessPath(sessionId)}/tree/label`,
+        { method: 'PUT', body: JSON.stringify({ target_id: targetId, label }) },
+      ),
+
     /** 把 leaf 移到某个 entry（不删除任何条目）。 */
     navigateTree: (sessionId: string, targetId: string, summarize = false) =>
       request<{ cancelled: boolean; aborted?: boolean; leaf_id: string | null; editor_text?: string | null }>(

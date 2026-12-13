@@ -130,6 +130,25 @@ export async function rpcGetTree(ctx: RpcContext): Promise<void> {
     return;
   }
 
+// ---- set_tree_label ----
+export async function rpcSetTreeLabel(ctx: RpcContext): Promise<void> {
+  const { io, record, params, id } = ctx;
+  const targetId = typeof params?.target_id === "string" ? params.target_id : "";
+  if (!targetId) {
+    io.sendError(id, "Missing required parameter: target_id");
+    return;
+  }
+  const raw = typeof params?.label === "string" ? params.label : "";
+  const label = raw.trim().slice(0, 120);
+  try {
+    // 官方 appendLabelChange：label 为空即清除；条目树 append-only，不删历史。
+    const entryId = record.session.sessionManager.appendLabelChange(targetId, label || undefined);
+    io.send(id, { ok: true, entry_id: entryId, target_id: targetId, label: label || null });
+  } catch (error) {
+    io.sendError(id, `setTreeLabel failed: ${String(error)}`);
+  }
+}
+
 // ---- navigate_tree ----
   // ── 树内导航（TREE-002）──
   //

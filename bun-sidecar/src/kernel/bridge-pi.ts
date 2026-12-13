@@ -630,7 +630,7 @@ import {
   rpcExportSessionJsonl, rpcExportSessionHtml, rpcClearMessages, rpcGetMessages,
   rpcCompact, rpcSessionRecap,
 } from "./bridge/context-export";
-import { rpcUndo, rpcGetTree, rpcNavigateTree, rpcForkSession, rpcCloneSession } from "./bridge/session-tree";
+import { rpcUndo, rpcGetTree, rpcSetTreeLabel, rpcNavigateTree, rpcForkSession, rpcCloneSession } from "./bridge/session-tree";
 
 /**
  * pi 会话的 RPC 分发（dispatcher 检测到 piSessions 命中后进入）。
@@ -717,6 +717,7 @@ export async function handlePiSessionRpc(
   // 这里只做**只读投影**：把官方 SessionTreeNode 压成前端能直接渲染的形状，
   // 不透传原始 entry——它含前端不消费的字段且随 pi 版本变化（前端只认 Maxma 契约）。
   if (method === "get_tree") { return rpcGetTree(ctx); }
+  if (method === "set_tree_label") { return rpcSetTreeLabel(ctx); }
 
   // ── 树内导航（TREE-002）──
   //

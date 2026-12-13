@@ -17,7 +17,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { GitBranch, Loader2, RotateCcw, X } from 'lucide-react'
+import { GitBranch, Loader2, RotateCcw, Tag, X } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -62,6 +62,8 @@ export function SessionTreeDialog({ sessionId, open, onClose, onNavigated, onFor
   const [nodes, setNodes] = useState<TreeNode[]>([])
   const [leafId, setLeafId] = useState<string | null>(null)
   const [busyId, setBusyId] = useState<string | null>(null)
+  const [labelEditId, setLabelEditId] = useState<string | null>(null)
+  const [labelDraft, setLabelDraft] = useState('')
   // TREE-004：切走带未总结的分支时，让 pi 生成分支摘要（默认开，用户可关）。
   const [summarize, setSummarize] = useState(true)
 
@@ -147,6 +149,22 @@ export function SessionTreeDialog({ sessionId, open, onClose, onNavigated, onFor
     }
   }
 
+  async function saveLabel(node: TreeNode) {
+    if (busyId) return
+    setBusyId(node.id)
+    try {
+      await api.setTreeLabel(sessionId, node.id, labelDraft)
+      showToast(labelDraft.trim() ? '标签已保存' : '标签已清除', 'info')
+      setLabelEditId(null)
+      setLabelDraft('')
+      await load()
+    } catch (e) {
+      showToast(`标签保存失败：${e instanceof Error ? e.message : String(e)}`, 'error')
+    } finally {
+      setBusyId(null)
+    }
+  }
+
   return (
     <Dialog open={open} onOpenChange={(v) => { if (!v) onClose() }}>
       <DialogContent className="sm:max-w-2xl">
@@ -202,6 +220,28 @@ export function SessionTreeDialog({ sessionId, open, onClose, onNavigated, onFor
                     {node.label ? ` · ${node.label}` : ''}
                     {node.isLeaf ? ' · 当前位置' : ''}
                   </p>
+                  {labelEditId === node.id ? (
+                    <div className="mt-1.5 flex items-center gap-1.5">
+                      <input
+                        value={labelDraft}
+                        onChange={(e) => setLabelDraft(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') void saveLabel(node)
+                          if (e.key === 'Escape') { setLabelEditId(null); setLabelDraft('') }
+                        }}
+                        maxLength={120}
+                        autoFocus
+                        placeholder="标签名，留空清除"
+                        className="min-w-0 flex-1 border-y border-[var(--nd-rule)] bg-[var(--nd-paper)] px-2 py-1 font-mono text-caption outline-none"
+                      />
+                      <Button size="sm" className="h-6 px-2 text-caption" disabled={busyId !== null} onClick={() => void saveLabel(node)}>
+                        保存
+                      </Button>
+                      <Button size="sm" variant="ghost" className="h-6 px-2 text-caption" onClick={() => { setLabelEditId(null); setLabelDraft('') }}>
+                        取消
+                      </Button>
+                    </div>
+                  ) : null}
                 </div>
                 <div className="flex shrink-0 items-center gap-1 opacity-0 transition-opacity duration-fast ease-standard group-hover:opacity-100 focus-within:opacity-100">
                   <Button
@@ -213,6 +253,19 @@ export function SessionTreeDialog({ sessionId, open, onClose, onNavigated, onFor
                     aria-label={`回到 ${node.id.slice(0, 8)}`}
                   >
                     {busyId === node.id ? <Loader2 className="size-3 animate-spin" /> : '回到这里'}
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="h-6 px-2 text-caption"
+                    disabled={busyId !== null}
+                    onClick={() => {
+                      setLabelEditId(node.id)
+                      setLabelDraft(node.label ?? '')
+                    }}
+                    aria-label={`给 ${node.id.slice(0, 8)} 打标签`}
+                  >
+                    <Tag className="mr-1 size-3" /> 标签
                   </Button>
                   <Button
                     variant="ghost"

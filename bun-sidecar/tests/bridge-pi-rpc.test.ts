@@ -443,6 +443,32 @@ describe("kernel: pi RPC 覆盖（状态/树/编辑/导出/权限）", () => {
     expect(leafId).toBeString();
   });
 
+  test("set_tree_label：写入/清除标签并在 get_tree 回显；未知 entry 报错", async () => {
+    const { replies, errors, sessions, sid, rpc } = await newSession({}, 122);
+    const sm = sessions.get(sid)!.session.sessionManager;
+    const firstId = sm.appendMessage({ role: "user", content: "要打标签的消息", timestamp: Date.now() });
+
+    await rpc("set_tree_label", { target_id: firstId, label: "  发布点  " }, 123);
+    expect(resultOf<{ label: string | null }>(replies, 123).label).toBe("发布点");
+
+    await rpc("get_tree", {}, 124);
+    const tree = resultOf<{ tree: Array<{ id: string; label: string | null }> }>(replies, 124);
+    const find = (nodes: Array<{ id: string; label: string | null; children?: unknown[] }>): { id: string; label: string | null } | undefined => {
+      for (const n of nodes) {
+        if (n.id === firstId) return n;
+        const hit = find((n.children ?? []) as typeof nodes);
+        if (hit) return hit;
+      }
+      return undefined;
+    };
+    expect(find(tree.tree)?.label).toBe("发布点");
+
+    await rpc("set_tree_label", { target_id: firstId, label: "" }, 125);
+    expect(resultOf<{ label: string | null }>(replies, 125).label).toBeNull();
+    await rpc("set_tree_label", { target_id: "no-such-entry", label: "x" }, 126);
+    expect(errors.some((e) => e.id === 126 && e.message.includes("setTreeLabel failed"))).toBe(true);
+  });
+
   test("navigate_tree：缺 target_id 报错；合法目标移动叶指针且不删条目", async () => {
     const { replies, errors, sessions, sid, rpc } = await newSession({}, 130);
     await rpc("navigate_tree", {}, 131);
