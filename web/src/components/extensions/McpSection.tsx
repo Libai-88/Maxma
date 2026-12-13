@@ -170,7 +170,8 @@ export function McpSection() {
       if (form.cwd) body.cwd = form.cwd
     } else {
       body.url = form.url
-      body.tls_verify = form.tls_verify
+      // pi 1.10 没有 per-server TLS 校验开关；不再提交 tls_verify，避免制造
+      // “UI 上关了、实际仍在校验”的假开关。自签证书请走系统信任链。
       const headers = linesToObj(form.headers)
       if (Object.keys(headers).length) body.headers = headers
       if (form.timeout) body.timeout = Number(form.timeout)

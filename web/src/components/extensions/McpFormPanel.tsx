@@ -116,11 +116,10 @@ export function McpFormView({
             <FormField label="请求头（每行 KEY=VALUE）">
               <textarea className={cn(fieldClass, 'h-20 py-1.5')} value={form.headers} onChange={(e) => patch({ headers: e.target.value })} />
             </FormField>
-            <FormField label="TLS 校验">
-              <label className="flex h-9 items-center gap-2 text-sm text-foreground">
-                <input type="checkbox" className="size-4" checked={form.tls_verify} onChange={(e) => patch({ tls_verify: e.target.checked })} />
-                校验服务端证书
-              </label>
+            <FormField label="TLS 证书">
+              <p className="text-xs leading-relaxed text-muted-foreground">
+                pi 1.10 不支持按服务器关闭证书校验。自签证书请先加入系统信任链；填了也不会生效的开关已经移除。
+              </p>
             </FormField>
           </>
         )}

@@ -9,7 +9,9 @@
  *       block:[x]           → toolExposure: { x: "hidden" }
  *       allow:[a,b]         → exposure: "hidden" + toolExposure: { a: "direct", b: "direct" }
  *   - oauth → pi 原生（M2；http server 且无 Authorization header 时启用）
- *   - tls_verify / sse_read_timeout 暂不透传（与 OMP 版口径一致）
+ *   - description/protocol → pi mcp.json 原生字段，原样透传
+ *   - tls_verify → pi 1.10 没有按服务器关闭证书校验的入口；YAML 里的 false 会
+ *     作为 unsupported 诊断上报，而不是静默吞掉假装生效
  */
 
 import * as fs from "node:fs";
@@ -33,6 +35,10 @@ export interface MaxmaMcpLoadResult {
 type WritableServerConfig = {
   type?: "stdio" | "http";
   enabled?: boolean;
+  /** 服务器简介：进入系统提示、tool_search 排序和 describeNamespace()。 */
+  description?: string;
+  /** MCP 协议版本：pi 支持 "auto" 与 "2026-07-28"。 */
+  protocol?: "auto" | "2026-07-28";
   timeout?: number;
   exposure?: string;
   toolExposure?: Record<string, string>;
@@ -166,6 +172,19 @@ export function loadMaxmaMcpEntries(): MaxmaMcpLoadResult | undefined {
     } else {
       unsupported[name] = `Unsupported MCP transport: ${transport}`;
       continue;
+    }
+
+    // M1：description 是 pi mcp.json 的原生字段，不只是 Maxma 的备注。此前
+    // 后端持久化了它、UI 也能填，但这里没带进 config，系统提示/tool_search/
+    // describeNamespace 全看不到。protocol 同理，原样透传。
+    if (typeof entry.description === "string" && entry.description.trim()) {
+      config.description = entry.description.trim();
+    }
+    if (entry.protocol === "auto" || entry.protocol === "2026-07-28") {
+      config.protocol = entry.protocol;
+    }
+    if (entry.tls_verify === false) {
+      unsupported[name] = "pi 1.10 没有按服务器关闭 TLS 校验的配置；请把自签 CA 加入系统信任链";
     }
 
     // pi 官方 exposure：服务器默认可达方式，以及单工具覆盖。
