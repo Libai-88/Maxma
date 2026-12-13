@@ -855,3 +855,81 @@ Maxma 的 `pi-contract.ts` 是一个很好的设计：把对 pi 的名字依赖�
 - 点击退出后 `POST /api/model-auth/logout` 返回 `{ok:true}`，`auth.json` 变为 `{}`，再次查询状态 `configured=false`；隔离目录随后整体删除，真实 token 未写入仓库或用户数据目录。
 - 真实验证发现并修复：退出后页面立即刷新仍可能读到 ModelRuntime 的旧快照，显示“OAuth 已登录”；重进页面才变 0。已在登录/退出成功后做本地状态收敛（`markModelAuth`）；用隔离环境再跑一次“已登录 → 退出”，页面立即变 `0 个已登录` / `未登录`，无需重进。
 - M2 的真实 OAuth MCP server 仍未验证；没有 server 就无法诚实地把 MCP token 迁移/refresh 标成通过。
+
+---
+
+## 19. 第二轮审计：剩余可优化项（2026-12-13，未执行）
+
+> 已过滤 M1–M5 已完成项与“M2 真实 OAuth”这个待外部 server 的验证项。下面按“对 pi 优势的损失”排序，不把宿主 UI 差异算成缺口。
+
+### 19.1 P0：引擎还停在 pi 1.5.0，落后 5 个 minor
+
+- 当前 `bun-sidecar/package.json`、`bun-backend/package.json` 全家桶均钉在 `@earendil-works/* 1.5.0`；npm 最新已到 `1.10.0`（2026-12-11）。
+- 1.6–1.10 的上游修复直接命中 Maxma 已接的能力：
+  - `tool_search` 加载的 MCP 工具在 resume / reload 后丢失（1.6.0，上游 #11996）——W1 的 deferred 工具发现正好依赖它。
+  - RPC `new_session` / `switch_session` / `fork` 重复执行扩展 `session_start`、丢 diagnostics（1.6.0，上游 #10470）——M1 的 runtimeHost 替换正好走这三条。
+  - 同一进程第二次登录 Anthropic / OpenAI Codex / Radius 报 `State mismatch`（1.8.0，上游 #12724）——M3 已把“退出再登录”做成常规路径。
+  - MCP OAuth 回调收到非 URL target 时抛异常，而不是回 400（1.9.0）。
+  - 1.8 增加 MCP 2026-07-28、`pi.appendUsage()`；1.9 增加 codemode `api()`；1.10 增加 pending namespace。这些是新能力，不是单纯修 bug。
+- 静态对比 1.5.0 与 1.10.0 的 `AgentSession` / `AgentSessionRuntime` 公开 d.ts，初查没有公开方法删除，只有新增（如 `takeUnreportedDiagnostics()`）；升级风险主要在依赖链、1.10 codemode breaking change 与内建扩展行为，而不是主会话 API 大改。
+- 建议单独开 `feat/pi-1.10-upgrade`：全家桶统一到 1.10.0（新增 `@earendil-works/pi-schema`），先跑三端测试/tsc/build，再补四条针对性回归（resume 后 deferred 工具、新/切/分叉不重复 session_start、二次 OAuth 登录、MCP OAuth 异常回调），最后跑真实 spark + OpenRouter。**这条不做，“完美继承”就只能停在 1.5 的能力面。**
+
+### 19.2 P1：斜杠菜单看不到技能命令
+
+- pi 的 `get_commands` 口径是“扩展命令 + prompt templates + skills”，技能命令名形如 `skill:<name>`。
+- Maxma 的 `rpcGetCommands()` 只读 `extensionRunner.getRegisteredCommands()`；前端另取 `list_prompt_templates` 补模板，但从未把 `resourceLoader.getSkills()` 合并进来。
+- 结果是 `/skill:<name>` 只能盲打，新装技能在 UI 里没有入口；这削弱了 pi 技能体系的可发现性。
+- 建议：后端按 pi 口径聚合三类命令并标 `source: "skill"`；前端把 `source` 正确映射为“技能”而不是统一显示“扩展”；补一条“临时技能出现在 get_commands”的测试。
+
+### 19.3 P1：清缓存/换设备后，历史只剩纯文本
+
+- `get_messages` 目前把 content 里的 text block 拼成字符串，工具调用、工具结果、图片、自定义消息、压缩摘要都没有结构化返回。
+- 前端 `backendMessagesToTurns()` 也明确跳过 tool 消息；清掉 localStorage 或换设备后，历史里的工具卡片、附件、扩展消息会消失，只剩用户/助手文本。
+- W6 已经接了 `get_entries` 与 JSONL 导入，但前端没有用 append-only entries 重建完整轮次；这是“可移植性”最后一段。
+- 建议：新增 `get_session_turns` 投影 RPC（或扩展 `get_messages` 返回 structured blocks），从 entries 还原 user/assistant/tool/custom/compaction；前端按同一渲染器恢复。验收：导入一个含工具调用与图片的 JSONL，刷新后工具卡片仍在。
+
+### 19.4 P1：手动压缩永远显示“上下文无需压缩”
+
+- `rpcCompact()` 的契约仍沿用旧版 `removed_count`，pi 语义下恒返回 `0`；`web/src/components/chat/slashCommands.ts` 用 `removed_count > 0` 判断，导致每次成功压缩都提示“上下文无需压缩”。
+- pi `CompactionResult` 提供 `tokensBefore` / `estimatedTokensAfter`，这才是压缩效果的真实指标。
+- 建议：回执增加 `tokens_before` / `tokens_after`，前端改成“已压缩：X → 约 Y tokens”；自动压缩的 `context_compressed` 事件也用同一口径，不再显示“移除 0 条消息”。
+
+### 19.5 P1：设置页改了队列模式/缓存预热，当前会话不一定生效
+
+- `rpcSetSettings()` 只做 `applyOverrides + flush`。
+- pi 的 `AgentSession.steeringMode` / `followUpMode` 是构造时从 settings 同步到 agent 的（`syncQueueModesFromSettings()`），之后改 settings 不会自动改 agent；`cacheWarming` 也需要 `setCacheWarmingMode()` 才会触发 `onModeChanged()`。
+- 结果是设置页看起来改成功，当前会话仍按旧模式排队/预热，直到新建会话。W5 只修了默认值和构造前注入，没修这条热生效路径。
+- 建议：`set_settings` 对 `steeringMode` / `followUpMode` 调 `session.setSteeringMode()` / `setFollowUpMode()`；对 `cacheWarming` 调 `setCacheWarmingMode()`；补一条“改设置后当前会话 getter 变化”的测试。
+
+### 19.6 P2：会话树只“切过去”，没有分支摘要和编辑回填
+
+- 后端 `navigate_tree` 已支持 `summarize`，也把 pi 返回的 `editor_text` 透传出来；但前端 `SessionTreeDialog` 固定传 `summarize=false`，API 类型也没声明 `editor_text`，选中用户消息后不会把原文放回输入框。
+- pi 的 `/tree` 语义是“切到该节点 + 可摘要离开的分支 + 若是用户消息则回填编辑器”，Maxma 目前只完成了第一半。
+- 建议：树对话框加“摘要离开的分支”选项；`navigateTree` 返回 `editor_text` 时回填 composer；顺手补标签编辑（pi 有 `appendLabelChange`，当前只读展示）。
+
+### 19.7 P2：子 Agent 的 token/成本没进父会话统计
+
+- `subagent.ts` 已经从子会话结果里取 `usage`，但只放在工具返回值里，没有写入父会话的 usage ledger / `SessionManager.appendUsage()`。
+- 结果是父会话的 `get_session_stats()`、成本脚注、活动页统计都漏掉子 Agent 的模型调用；并行子任务越多，偏差越大。
+- 建议：每个子任务结束后用父 `sessionManager.appendUsage("subagent", provider, model, usage)` 记账（1.5 已有该 API；升级 1.8 后也可走 `pi.appendUsage()`），并在结果里保留 per-task usage 供 UI 展示。
+
+### 19.8 P2：闲置回顾把“回顾提示”写进了真实会话
+
+- `rpcSessionRecap()` 为了拿摘要，直接 `session.prompt("请简要回顾当前对话…")`；`suppressEvents` 只压制事件，不阻止 user/assistant 消息落盘和进入后续上下文。
+- 每次闲置回顾都会给真实会话增加一轮隐藏问答；回顾期间还会全局压制事件，若用户恰好发消息，流式事件可能被吞。
+- 建议：改成不落盘的摘要调用（`generateSummary` 或独立 in-memory 子会话读取父上下文快照），并确保父会话 entry 数不变；补一条“recap 后 session entries 不增加”的测试。
+
+### 19.9 P3：可后续补的边角
+
+- `get_entries` 仍是一次性 `slice(-limit)`，没有 `since` 游标/分页；超长会话恢复时无法增量拉取。
+- 没有 `get_last_assistant_text` RPC，`/copy` 只能逐条点复制；pi 有官方 `getLastAssistantText()`。
+- 没有 pi 包管理入口（npm/git/local package 的安装、更新、禁用）；若要让用户直接吃 pi 生态，需要产品化 `packages` 设置与信任边界。
+- 没有 scoped models / `cycleModel` 的 Web 对应物；多模型轮换仍是 CLI 优势。
+- 会话树标签只读，未接 `appendLabelChange`。
+
+### 19.10 建议执行顺序
+
+1. **先做 19.4 / 19.5 / 19.2**：都是小切口、可测试、直接修用户可见错误。
+2. **再做 19.1 升级 spike**：单独分支，不和其他功能混；升级通过后再评估 19.3 / 19.7 是否能用新 API 简化。
+3. **最后做 19.3 / 19.6 / 19.8**：历史保真、树体验、回顾去污染，改动面较大但收益长期。
+4. 19.9 按产品优先级排，不阻塞主线。
