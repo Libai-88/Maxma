@@ -167,7 +167,12 @@ export function createSessionsRoutes(deps: SessionsDeps): Hono {
     // 否则相对路径跑在应用目录里，外部项目既读不到、也会被路径策略判越界。
     const workspaceRoot = resolveAgentWorkspaceRoot();
     const pathAllowlist = listPathAllowlist().map((entry) => entry.realpath);
-    return callRpc<{ session_id: string; resumed?: boolean }>(deps, "create_session", {
+    return callRpc<{
+      session_id: string;
+      resumed?: boolean;
+      diagnostics?: Array<{ type: "info" | "warning" | "error"; message: string }>;
+      model_fallback?: string | null;
+    }>(deps, "create_session", {
       skills_enabled: skillsEnabled,
       allowed_roots: workspaceRoot && !allowedRoots.includes(workspaceRoot)
         ? [...allowedRoots, workspaceRoot]
@@ -204,6 +209,12 @@ export function createSessionsRoutes(deps: SessionsDeps): Hono {
       session_id: created.result.session_id,
       created_at: sessionCreatedAt(created.result.session_id),
       engine: record?.engine ?? "pi",
+      ...(created.result.diagnostics?.length
+        ? { diagnostics: created.result.diagnostics }
+        : {}),
+      ...(created.result.model_fallback
+        ? { model_fallback: created.result.model_fallback }
+        : {}),
     });
   });
 
@@ -266,7 +277,17 @@ export function createSessionsRoutes(deps: SessionsDeps): Hono {
       return c.json({ detail: "历史会话不存在或已损坏" }, notFound ? 404 : 500);
     }
     deps.audit?.("session", "resume", sid, "恢复历史会话");
-    return c.json({ session_id: result.result.session_id, resumed: true, active: true });
+    return c.json({
+      session_id: result.result.session_id,
+      resumed: true,
+      active: true,
+      ...(result.result.diagnostics?.length
+        ? { diagnostics: result.result.diagnostics }
+        : {}),
+      ...(result.result.model_fallback
+        ? { model_fallback: result.result.model_fallback }
+        : {}),
+    });
   });
 
   // ── 列表 ──
@@ -411,6 +432,21 @@ export function createSessionsRoutes(deps: SessionsDeps): Hono {
     if (!Number.isFinite(keepLast) || keepLast < 1 || keepLast > 500) {
       return c.json({ detail: "keep_last 必须在 1-500 之间" }, 400);
     }
+    // pi 官方 `/compact [instructions]`：自定义要求用于聚焦摘要重点。
+    // 旧客户端只发 query 不带 body，这里必须容忍空 body。
+    let customInstructions: string | undefined;
+    try {
+      const body = await c.req.json() as { custom_instructions?: unknown };
+      if (typeof body.custom_instructions === "string") {
+        const trimmed = body.custom_instructions.trim();
+        if (trimmed.length > 4000) {
+          return c.json({ detail: "custom_instructions 不能超过 4000 字" }, 400);
+        }
+        if (trimmed) customInstructions = trimmed;
+      }
+    } catch {
+      // 空 body / 非 JSON：按“没有自定义要求”处理。
+    }
     const record = deps.hub.sessions.get(sid);
     if (!record) return c.json({ detail: "会话不存在" }, 404);
     if (record.currentGuard !== null) {
@@ -425,7 +461,11 @@ export function createSessionsRoutes(deps: SessionsDeps): Hono {
     }>(
       deps,
       "compact",
-      { session_id: sid, keep_last: keepLast },
+      {
+        session_id: sid,
+        keep_last: keepLast,
+        ...(customInstructions ? { custom_instructions: customInstructions } : {}),
+      },
     );
     if (!result.ok) return c.json({ detail: result.error }, 503);
     return c.json({

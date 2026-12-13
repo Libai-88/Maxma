@@ -214,6 +214,17 @@ export type MaxmaEvent =
         source?: string;
       };
     }
+  // 会话创建/替换后的引擎诊断与模型回退提示（pi AgentSessionRuntime）
+  | {
+      type: "session_diagnostics";
+      payload: {
+        diagnostics: Array<{
+          type: "info" | "warning" | "error";
+          message: string;
+        }>;
+        model_fallback?: string | null;
+      };
+    }
   // PERM-ANNOUNCE-001：`record.permissionMode` 的两个写入方（set_permission_mode 四档 /
   // set_auto_approve 两态）每次写入都广播这一条，前端权限选择器与「自动执行」开关据此
   // 收敛。取值域派生自 `pi-contract.ts` 的 MAXMA_PERMISSION_MODES，不在这里重抄字面量。

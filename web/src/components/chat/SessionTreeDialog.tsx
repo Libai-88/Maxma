@@ -22,6 +22,8 @@ import { GitBranch, Loader2, RotateCcw, Tag, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { api } from '@/api'
+import { useSetting } from '@/hooks/useSetting'
+import { resolveBranchSummary } from '@/lib/branchSummary'
 import { showToast } from '@/lib/toast'
 import { cn } from '@/lib/utils'
 
@@ -65,7 +67,12 @@ export function SessionTreeDialog({ sessionId, open, onClose, onNavigated, onFor
   const [labelEditId, setLabelEditId] = useState<string | null>(null)
   const [labelDraft, setLabelDraft] = useState('')
   // TREE-004：切走带未总结的分支时，让 pi 生成分支摘要（默认开，用户可关）。
+  // branchSummary.skipPrompt=true 时按 pi 官方语义直接默认“不摘要”，不再询问。
+  const skipPrompt = useSetting('branchSummary.skipPrompt', false)
   const [summarize, setSummarize] = useState(true)
+  useEffect(() => {
+    setSummarize(!skipPrompt)
+  }, [skipPrompt])
 
   const load = useCallback(async () => {
     if (!sessionId) return
@@ -96,7 +103,7 @@ export function SessionTreeDialog({ sessionId, open, onClose, onNavigated, onFor
     }
     setBusyId(node.id)
     try {
-      const result = await api.navigateTree(sessionId, node.id, summarize)
+      const result = await api.navigateTree(sessionId, node.id, resolveBranchSummary(skipPrompt, summarize))
       if (result.cancelled) {
         showToast('切换已取消', 'info')
         return
@@ -175,15 +182,21 @@ export function SessionTreeDialog({ sessionId, open, onClose, onNavigated, onFor
           </DialogDescription>
         </DialogHeader>
 
-        <label className="flex items-center gap-2 text-caption text-muted-foreground">
-          <input
-            type="checkbox"
-            checked={summarize}
-            onChange={(e) => setSummarize(e.target.checked)}
-            className="size-3.5 accent-[var(--primary)]"
-          />
-          切走未总结的分支时生成摘要（留在原分支的结论不会丢）
-        </label>
+        {skipPrompt ? (
+          <p className="text-caption text-muted-foreground">
+            已在设置中跳过分支摘要询问，切走分支时默认不生成摘要。
+          </p>
+        ) : (
+          <label className="flex items-center gap-2 text-caption text-muted-foreground">
+            <input
+              type="checkbox"
+              checked={summarize}
+              onChange={(e) => setSummarize(e.target.checked)}
+              className="size-3.5 accent-[var(--primary)]"
+            />
+            切走未总结的分支时生成摘要（留在原分支的结论不会丢）
+          </label>
+        )}
 
         {loading ? (
           <div className="flex items-center justify-center gap-2 py-10 text-sm text-muted-foreground">

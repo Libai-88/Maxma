@@ -11,6 +11,7 @@ import { Paperclip, X, Mic, Layers } from 'lucide-react'
 import { StickerPicker, type Sticker as StickerItem } from '@/components/chat/StickerPicker'
 import { StickerManagerDialog } from '@/components/chat/StickerManagerDialog'
 import { useChatStore } from '@/stores/chat'
+import { useExtensionUiStore } from '@/stores/extensionUi'
 import { THINKING_LEVELS, thinkingLevelLabel } from '@/utils/thinkingLevels'
 import { cn } from '@/lib/utils'
 import { focusRing, interactive } from '@/lib/ui'
@@ -55,7 +56,7 @@ export const SLASH_COMMANDS: SlashCommandDef[] = [
   { name: 'checkpoint', description: '创建检查点；restore 回到检查点', usage: '/checkpoint [restore]' },
   { name: 'undo', description: '撤回上一轮对话', usage: '/undo' },
   { name: 'retry', description: '重试最后一轮', usage: '/retry' },
-  { name: 'compact', description: '压缩上下文历史', usage: '/compact' },
+  { name: 'compact', description: '压缩上下文历史；可附加摘要要求', usage: '/compact [摘要要求]' },
   { name: 'abort-compact', description: '取消正在进行的上下文压缩', usage: '/abort-compact' },
   { name: 'clear', description: '清空当前会话消息', usage: '/clear' },
   { name: 'private', description: '切换私密模式', usage: '/private' },
@@ -88,6 +89,23 @@ export function ChatInput(props: ChatInputProps) {
   // 首次挂载就从该会话的草稿起手：ChatInput 通常在会话已就绪后才挂载，
   // 那时 sessionId 不会"变化"，只靠下面的切换 effect 会把刷新后的草稿读丢。
   const [text, setText] = useState(() => (draftEnabled ? readDraft(sessionId) : ''))
+  // EXT-UI-002：扩展 set_editor_text 预填输入框。输入框可能比事件晚挂载，
+  // 所以文本先存 store，挂载/切会话后在这里取走（取后清空，避免覆盖用户输入）。
+  const pendingEditorText = useExtensionUiStore((s) =>
+    sessionId ? s.uiBySession[sessionId]?.editorText ?? null : null,
+  )
+  const consumeEditorText = useExtensionUiStore((s) => s.consumeEditorText)
+  useEffect(() => {
+    if (!sessionId || pendingEditorText === null) return
+    setText(pendingEditorText)
+    consumeEditorText(sessionId)
+    requestAnimationFrame(() => {
+      const el = document.querySelector<HTMLTextAreaElement>('[data-slot="composer"] textarea')
+      if (!el) return
+      el.focus()
+      el.setSelectionRange(el.value.length, el.value.length)
+    })
+  }, [consumeEditorText, pendingEditorText, sessionId])
   const [contextItems, setContextItems] = useState<ContextItem[]>([])
   const fileRef = useRef<HTMLInputElement>(null)
   // 草稿按会话隔离：切会话必须把半句留在原会话，不能带进另一个对话。

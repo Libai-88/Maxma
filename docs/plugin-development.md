@@ -88,8 +88,9 @@ pi.registerCommand("hello-tools", {
 ```
 
 - 命令名会出现在输入框的 `/` 补全里；`handler(args: string, ctx)`，`args` 是命令后的整行。
-- `ctx.ui` 提供 `select / confirm / input / notify / setStatus`；Maxma 的 Web 会话里
-  `notify` 走的是会话内提示。
+- `ctx.ui` 提供 `select / confirm / input / editor / notify / setStatus / setWidget / setTitle / setEditorText`；
+  Maxma Web 里 `notify` 走会话内提示，状态/挂件显示在输入框上下，`setTitle` 改浏览器标签标题，
+  `setEditorText` 预填输入框。
 
 ## 5. 事件钩子
 

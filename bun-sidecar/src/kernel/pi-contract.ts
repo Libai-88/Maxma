@@ -437,11 +437,11 @@ export const MAXMA_SETTINGS_KEYS: ReadonlyArray<{
   { path: "compaction.reserveTokens", engineReal: true, consumer: "pi", note: "pi CompactionSettings.reserveTokens（默认 16384）：上下文余量低于它时触发自动压缩" },
   { path: "compaction.keepRecentTokens", engineReal: true, consumer: "pi", note: "pi CompactionSettings.keepRecentTokens（默认 20000）：压缩后原样保留的近期 token 数" },
   { path: "branchSummary.reserveTokens", engineReal: true, consumer: "pi", note: "pi BranchSummarySettings.reserveTokens（默认 16384）：切换分支时生成摘要预留的 token" },
-  { path: "branchSummary.skipPrompt", engineReal: true, consumer: "pi", note: "pi BranchSummarySettings.skipPrompt（默认 false）：切换分支时不询问是否摘要" },
+  { path: "branchSummary.skipPrompt", engineReal: true, consumer: "maxma", note: "pi BranchSummarySettings.skipPrompt（默认 false）：跳过摘要询问并默认不摘要；Maxma Web 在 web/src/components/chat/SessionTreeDialog.tsx 消费" },
   { path: "cacheWarming", engineReal: true, consumer: "pi", note: "pi Settings.cacheWarming（off/streaming/idle，默认 streaming）：在跑或空闲时保持 provider 提示缓存热。**仅全局**——pi 文档明示只能写在 agent 目录设置里" },
   { path: "enabledModels", engineReal: true, consumer: "pi", note: "pi Settings.enabledModels（string[]）：模型循环与启动选择的范围；空=全部可用" },
   { path: "defaultThinkingLevel", engineReal: true, consumer: "pi", note: "pi Settings.defaultThinkingLevel（默认 medium）：新会话的思考档位" },
-  { path: "hideThinkingBlock", engineReal: true, consumer: "pi", note: "pi Settings.hideThinkingBlock（默认 false）：隐藏思考块" },
+  { path: "hideThinkingBlock", engineReal: true, consumer: "maxma", note: "pi Settings.hideThinkingBlock（默认 false）：隐藏思考块；Maxma Web 在 web/src/components/chat/ChatWindow.tsx 消费" },
   { path: "images.autoResize", engineReal: true, consumer: "pi", note: "pi ImageSettings.autoResize（默认 true）：发送前把图片缩到 2000×2000 内" },
   { path: "images.blockImages", engineReal: true, consumer: "pi", note: "pi ImageSettings.blockImages（默认 false）：禁止向模型发送图片" },
 
@@ -549,6 +549,8 @@ export const MAXMA_ENGINE_WS_EVENTS = [
   // 转成前端对话框。**不是**引擎原生事件——pi 在 SDK 模式下通过
   // ExtensionUIContext 回调出站，由 kernel 的 extension-ui.ts 转成 WS 帧。
   "extension_ui_request",
+  // S3：会话创建/替换后上报 pi runtime 的诊断与模型回退提示。
+  "session_diagnostics",
 ] as const;
 
 /**

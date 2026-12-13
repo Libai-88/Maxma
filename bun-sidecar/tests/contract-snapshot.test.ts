@@ -119,7 +119,19 @@ function maskRandomIds<T>(value: T): T {
   if (Array.isArray(value)) return value.map(maskRandomIds) as unknown as T;
   if (value && typeof value === "object") {
     const out: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(value as Record<string, unknown>)) out[k] = maskRandomIds(v);
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      // 诊断条数取决于运行机器上的技能/设置目录，不能把绝对路径和条数写进
+      // golden 文件；这里只锁“字段存在”，诊断内容由 session-diagnostics 单测覆盖。
+      if (k === "diagnostics") {
+        out[k] = "<diagnostics>";
+        continue;
+      }
+      if (k === "model_fallback") {
+        out[k] = v === null ? null : "<model_fallback>";
+        continue;
+      }
+      out[k] = maskRandomIds(v);
+    }
     return out as T;
   }
   return value;

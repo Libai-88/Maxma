@@ -161,6 +161,8 @@ export default function SettingsView() {
     const previous = existing ? existing.previous : settingsRef.current[key]
     if (existing) clearTimeout(existing.timer)
     setSettings((s) => ({ ...s, [key]: value }))
+    // 其他页面（聊天渲染器等）通过这个事件即时消费开关，不必等下一次会话。
+    window.dispatchEvent(new CustomEvent('maxma:setting-changed', { detail: { key, value } }))
     const seq = (saveSeq.current.get(key) ?? 0) + 1
     saveSeq.current.set(key, seq)
     const timer = setTimeout(() => {
@@ -168,6 +170,7 @@ export default function SettingsView() {
       void api.setSetting(key, value).catch((e) => {
         if (saveSeq.current.get(key) !== seq) return
         setSettings((s) => ({ ...s, [key]: previous }))
+        window.dispatchEvent(new CustomEvent('maxma:setting-changed', { detail: { key, value: previous } }))
         showToast(`保存失败：${e instanceof Error ? e.message : String(e)}`, 'error')
       })
     }, 400)

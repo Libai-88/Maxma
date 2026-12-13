@@ -117,6 +117,42 @@ describe("扩展 UI 桥", () => {
     expect(bridge.pendingCount()).toBe(0);
   });
 
+  test("setStatus / setWidget / setTitle / set_editor_text 走 fire-and-forget 子协议", () => {
+    const { bridge, emitted } = makeBridge();
+    const ui = bridge.uiContext;
+
+    ui.setStatus("build", "正在构建");
+    ui.setStatus("build", undefined);
+    ui.setWidget("todo", ["一", "二"], { placement: "belowEditor" });
+    ui.setWidget("todo", undefined);
+    ui.setTitle("Maxma — demo");
+    ui.setEditorText("预填文本");
+    ui.pasteToEditor("粘贴文本");
+
+    expect(emitted.map((e) => e.payload.method)).toEqual([
+      "setStatus",
+      "setStatus",
+      "setWidget",
+      "setWidget",
+      "setTitle",
+      "set_editor_text",
+      "set_editor_text",
+    ]);
+    expect(emitted[0]!.payload).toMatchObject({ statusKey: "build", statusText: "正在构建" });
+    expect(emitted[1]!.payload.statusText).toBeUndefined();
+    expect(emitted[2]!.payload).toMatchObject({
+      widgetKey: "todo",
+      widgetLines: ["一", "二"],
+      widgetPlacement: "belowEditor",
+    });
+    expect(emitted[3]!.payload.widgetLines).toBeUndefined();
+    expect(emitted[4]!.payload.title).toBe("Maxma — demo");
+    expect(emitted[5]!.payload.text).toBe("预填文本");
+    expect(emitted[6]!.payload.text).toBe("粘贴文本");
+    // fire-and-forget 不产生待答复请求
+    expect(bridge.pendingCount()).toBe(0);
+  });
+
   test("超时按官方默认值回填：confirm→false，select/input/editor→undefined", async () => {
     const { bridge } = makeBridge(30);
 

@@ -88,6 +88,15 @@ export interface NoticeEvent {
   payload: { level: 'info' | 'warning' | 'error'; message: string; source?: string }
 }
 
+/** 会话创建/替换后的引擎诊断与模型回退提示。 */
+export interface SessionDiagnosticsEvent {
+  type: 'session_diagnostics'
+  payload: {
+    diagnostics: Array<{ type: 'info' | 'warning' | 'error'; message: string }>
+    model_fallback?: string | null
+  }
+}
+
 export interface IrcMessageEvent {
   type: 'irc_message'
   payload: { from: string; to: string; body: string; id: string }
@@ -272,8 +281,17 @@ export interface ExtensionUiRequestEvent {
   type: 'extension_ui_request'
   payload: {
     id: string
-    method: 'select' | 'confirm' | 'input' | 'editor' | 'notify'
-    title: string
+    method:
+      | 'select'
+      | 'confirm'
+      | 'input'
+      | 'editor'
+      | 'notify'
+      | 'setStatus'
+      | 'setWidget'
+      | 'setTitle'
+      | 'set_editor_text'
+    title?: string
     /** select 的候选项。 */
     options?: string[]
     /** confirm 的正文说明。 */
@@ -287,6 +305,15 @@ export interface ExtensionUiRequestEvent {
     notify_type?: 'info' | 'warning' | 'error'
     /** 对话框超时（毫秒）；到期前端可自行收起。 */
     timeout?: number
+    /** setStatus：状态键与文本（undefined 表示清空）。 */
+    statusKey?: string
+    statusText?: string
+    /** setWidget：挂件键、文本行与位置。 */
+    widgetKey?: string
+    widgetLines?: string[]
+    widgetPlacement?: 'aboveEditor' | 'belowEditor'
+    /** set_editor_text：预填输入框的文本。 */
+    text?: string
   }
 }
 
@@ -540,6 +567,7 @@ export type ServerEvent =
   | RetryEndEvent
   | TodoReminderEvent
   | NoticeEvent
+  | SessionDiagnosticsEvent
   | IrcMessageEvent
   | AnswerEvent
   | CustomMessageEvent

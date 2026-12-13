@@ -9,6 +9,7 @@ import { DotLoader } from '@/components/ui/dot-loader'
 import { StatusGlyph, type Activity } from '@/components/ui/status-glyph'
 import { safeCopyText } from '@/lib/clipboard'
 import { useTtsRuntime, stopSpeaking, speakText } from '@/hooks/useTts'
+import { useSetting } from '@/hooks/useSetting'
 import type { ChatTurn, ToolCall, TurnEvent, AskUserInteraction, TurnUsage } from '@/types'
 import type { ParsedRef } from '@/utils/references'
 import { cn } from '@/lib/utils'
@@ -196,9 +197,11 @@ function CopyButton({ text, label = '复制' }: { text: string; label?: string }
   )
 }
 
-function TurnBlock({ turn, isLast, onAction, onCite, onPin, onSendToChat }: {
+function TurnBlock({ turn, isLast, hideThinking, onAction, onCite, onPin, onSendToChat }: {
   turn: ChatTurn
   isLast: boolean
+  /** hideThinkingBlock 设置：只隐藏思考块，becameAnswer 的答案正文不受影响。 */
+  hideThinking: boolean
   onAction: ChatWindowProps['onAction']
   onCite: ChatWindowProps['onCite']
   onPin: ChatWindowProps['onPin']
@@ -223,7 +226,9 @@ function TurnBlock({ turn, isLast, onAction, onCite, onPin, onSendToChat }: {
       status: e.detail === 'retry_start' || e.detail === 'context_compressing' ? 'failed' : 'completed',
     }))
   const thinkingEvents = turn.events.filter((e): e is Extract<TurnEvent, { kind: 'thinking' }> => e.kind === 'thinking')
-  const thinkings = thinkingEvents.filter((e) => !e.consumed && !e.becameAnswer && e.tokens)
+  const thinkings = hideThinking
+    ? []
+    : thinkingEvents.filter((e) => !e.consumed && !e.becameAnswer && e.tokens)
   // 非推理模型的流式回复复用 becameAnswer 的 thinking block：它就是答案正文。
   const streamingAnswer = !turn.finalAnswer
     ? thinkingEvents.filter((e) => e.becameAnswer).map((e) => e.tokens).join('')
@@ -379,6 +384,7 @@ function scrollToBottom(el: HTMLDivElement) {
 
 /** 对话窗口：轮次渲染 + 错误横幅 + 自动滚动/跳到最新。 */
 export function ChatWindow(props: ChatWindowProps) {  const { turns, currentTurn, isStreaming, error, errorCategory, errorTraceId, onAction, onRetry, onDismissError, onCite, onPin, onSendToChat, retryFailedVisible, onRetryFailed } = props
+  const hideThinking = useSetting('hideThinkingBlock', false)
   const scrollRef = useRef<HTMLDivElement>(null)
   const contentRef = useRef<HTMLDivElement>(null)
   const pinnedRef = useRef(true)
@@ -432,7 +438,7 @@ export function ChatWindow(props: ChatWindowProps) {  const { turns, currentTurn
       <div ref={scrollRef} onScroll={onScroll} className="app-scroll px-4 py-4" role="log" aria-label="对话消息">
         <div ref={contentRef} className="mx-auto flex max-w-3xl flex-col gap-6">
           {merged.map((turn, i) => (
-            <TurnBlock key={turn.id} turn={turn} isLast={i === merged.length - 1} onAction={onAction} onCite={onCite} onPin={onPin} onSendToChat={onSendToChat} />
+            <TurnBlock key={turn.id} turn={turn} isLast={i === merged.length - 1} hideThinking={hideThinking} onAction={onAction} onCite={onCite} onPin={onPin} onSendToChat={onSendToChat} />
           ))}
           {isStreaming && !currentTurn?.finalAnswer && (
             <div className="flex items-center gap-2 text-muted-foreground" aria-label="正在生成">

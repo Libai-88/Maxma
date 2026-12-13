@@ -66,6 +66,7 @@ export const SERVER_EVENT_HANDLER_TYPES: Record<ServerEvent['type'], true> = {
   retry_end: true,
   todo_reminder: true,
   notice: true,
+  session_diagnostics: true,
   irc_message: true,
   // 审批与心跳
   ask_user: true,

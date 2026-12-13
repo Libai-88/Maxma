@@ -17,7 +17,7 @@
 | `cancel` | `{ session_id }` | `{ ok: true }` |
 | `destroy_session` | `{ session_id }` | `{ ok: true }` |
 | `undo` | `{ session_id, steps? }` | `{ removed, turns_removed }` |
-| `compact` | `{ session_id, keep_last? }` | 压缩结果 |
+| `compact` | `{ session_id, keep_last?, custom_instructions? }` | 压缩结果；`custom_instructions` 对应 pi 官方 `/compact [instructions]`，用于聚焦摘要重点 |
 | `get_messages` / `clear_messages` | `{ session_id, limit? }` | `{ messages: [{role, content}], total }` |
 | `get_health` | `{ session_id }` | 健康信息 |
 

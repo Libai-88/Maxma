@@ -1,8 +1,10 @@
 import { create } from 'zustand'
 import { api } from '@/api'
 import { useChatStore } from '@/stores/chat'
+import { useExtensionUiStore } from '@/stores/extensionUi'
 import { useSessionTabs } from '@/stores/sessionTabs'
 import { safeGetItem, safeKeys, safeRemoveItem, safeSetItem } from '@/lib/storage'
+import { showToast } from '@/lib/toast'
 import { createLogger } from '@/utils/logger'
 import type { SessionInfo } from '@/types'
 
@@ -26,6 +28,25 @@ function showError(message: string): void {
   }))
 }
 
+/** 会话创建/恢复响应里携带的引擎诊断与模型回退提示。 */
+function reportSessionDiagnostics(result: {
+  diagnostics?: Array<{ type: 'info' | 'warning' | 'error'; message: string }>
+  model_fallback?: string | null
+}): void {
+  for (const diagnostic of result.diagnostics ?? []) {
+    const level = diagnostic.type === 'error'
+      ? 'error'
+      : diagnostic.type === 'warning' ? 'warning' : 'info'
+    const message = diagnostic.message.length > 240
+      ? `${diagnostic.message.slice(0, 240)}…`
+      : diagnostic.message
+    showToast(`[引擎] ${message}`, level)
+  }
+  if (result.model_fallback) {
+    showToast(`[模型回退] ${result.model_fallback}`, 'warning')
+  }
+}
+
 /**
  * 会话删除时断开被删会话的 WS、移除其本地 turns 缓存，并通知内存缓存失效。
  * 通过 `useChatStore.getState()`（而非 hook 调用）在非组件环境访问 store；
@@ -41,6 +62,8 @@ function invalidateChatSession(sid: string): void {
   } catch {
     /* chat store 未就绪时静默，不阻断会话删除 */
   }
+  // EXT-UI-002：扩展状态/挂件/编辑器预填按会话存储，删除会话时一并回收。
+  useExtensionUiStore.getState().clearSession(sid)
   // PERF-CACHE-LEAK-001：释放内存 turnsCache（通过事件通知，避免循环依赖）
   window.dispatchEvent(new CustomEvent('maxma:turnscache-invalidate', { detail: { sid } }))
 }
@@ -179,6 +202,7 @@ export const useSessionStore = create<SessionState>()((set, get) => {
 
   async function _createSession() {
     const res = await api.createSession()
+    reportSessionDiagnostics(res)
     set({ sessionId: res.session_id })
     // COMPAT-STORAGE-001：存储不可用时静默降级
     safeSetItem(STORAGE_KEY, res.session_id)
@@ -203,7 +227,8 @@ export const useSessionStore = create<SessionState>()((set, get) => {
     const target = get().sessions.find(s => s.session_id === id)
     if (target?.persisted) {
       try {
-        await api.resumeSession(id)
+        const resumed = await api.resumeSession(id)
+        reportSessionDiagnostics(resumed)
         await refreshSessions()
       } catch (e) {
         log.warn('resumeSession failed:', e)

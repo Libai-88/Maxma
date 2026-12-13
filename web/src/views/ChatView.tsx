@@ -15,6 +15,7 @@ import { Switch } from '@/components/ui/switch'
 import { ChatWindow } from '@/components/chat/ChatWindow'
 import { SessionTabs } from '@/components/chat/SessionTabs'
 import { ChatInput } from '@/components/chat/ChatInput'
+import { ExtensionUiChrome } from '@/components/chat/ExtensionUiChrome'
 import { ConnectionNoticeBar } from '@/components/chat/ConnectionNoticeBar'
 import { WelcomeScreen } from '@/components/chat/WelcomeScreen'
 import { WorkbenchHost } from '@/components/workbench/WorkbenchHost'
@@ -562,6 +563,8 @@ export default function ChatView() {
             onRetry={reconnect}
           />
 
+          <ExtensionUiChrome sessionId={sessionId} placement="above" />
+
           {isSubagent
             ? <div className="flex items-center justify-center gap-1.5 border-t border-[var(--nd-rule)] py-3 font-mono text-micro text-muted-foreground"><Lock className="size-3" />子 Agent 会话 — 只读</div>
             : (
@@ -584,6 +587,8 @@ export default function ChatView() {
                 onReconnect={reconnect}
               />
             )}
+
+          <ExtensionUiChrome sessionId={sessionId} placement="below" />
         </div>
 
         <WorkbenchHost isOpen={workbenchOpen} onArtifactAction={handleArtifactAction} allTurns={allTurns} sessionId={sessionId} taskTrackerData={taskTrackerData} goalState={goalState} />

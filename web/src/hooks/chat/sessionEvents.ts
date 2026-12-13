@@ -465,6 +465,34 @@ export function handleSessionEvent(sid: string, event: ServerEvent, ch: SessionC
 
   // M1：扩展命令通过 pi runtime 替换了当前会话。事件发在旧 session 上，
   // 收到后刷新列表并切到新 id；不切会让后续消息继续打到已释放的旧会话。
+  // S3：会话创建/替换后的引擎诊断与模型回退。会话级事件，可能在无活跃轮次时到达。
+  if (event.type === 'session_diagnostics') {
+    const diagnostics = Array.isArray(event.payload?.diagnostics) ? event.payload.diagnostics : []
+    const fallback = typeof event.payload?.model_fallback === 'string' ? event.payload.model_fallback : ''
+    for (const diagnostic of diagnostics) {
+      const level = diagnostic.type === 'error' ? 'error' : diagnostic.type === 'warning' ? 'warning' : 'info'
+      const message = diagnostic.message.length > 240
+        ? `${diagnostic.message.slice(0, 240)}…`
+        : diagnostic.message
+      showToast(`[引擎] ${message}`, level)
+    }
+    if (fallback) showToast(`[模型回退] ${fallback}`, 'warning')
+    const target = ch.currentTurn ?? ch.turns[ch.turns.length - 1]
+    if (target && (diagnostics.length > 0 || fallback)) {
+      const lines = [
+        ...diagnostics.map((d) => d.message),
+        ...(fallback ? [`模型回退：${fallback}`] : []),
+      ]
+      target.events.push({
+        kind: 'system',
+        detail: 'session_diagnostics',
+        content: lines.join('\n'),
+        timestamp: Date.now(),
+      })
+    }
+    return true
+  }
+
   if (event.type === 'session_replaced') {
     const nextId = event.payload?.session_id
     if (nextId) {
@@ -491,18 +519,47 @@ export function handleSessionEvent(sid: string, event: ServerEvent, ch: SessionC
 
   // EXT-UI-001：pi 扩展的 ctx.ui 请求。同样是会话级事件、可能在无活跃轮次时到达
   // （扩展可以在 session_start 或任何钩子里问用户），所以也在 turn 守卫之前处理。
-  // notify 是 fire-and-forget → 直接 toast；其余入队交给 ExtensionPromptDialog。
+  // 对话框入队交给 ExtensionPromptDialog；notify/setStatus/setWidget/setTitle/
+  // set_editor_text 是 fire-and-forget，直接更新会话 UI 状态。
   if (event.type === 'extension_ui_request') {
     const req = event.payload
     if (!req?.id || !req.method) return true
+    const ui = useExtensionUiStore.getState()
     if (req.method === 'notify') {
       const level = req.notify_type === 'error' ? 'error' : req.notify_type === 'warning' ? 'warning' : 'info'
-      showToast(`[扩展] ${req.title}`, level)
+      showToast(`[扩展] ${req.title ?? ''}`, level)
+      return true
+    }
+    if (req.method === 'setStatus') {
+      if (typeof req.statusKey === 'string') ui.setStatus(sid, req.statusKey, req.statusText)
+      return true
+    }
+    if (req.method === 'setWidget') {
+      if (typeof req.widgetKey === 'string') {
+        ui.setWidget(
+          sid,
+          req.widgetKey,
+          Array.isArray(req.widgetLines) ? req.widgetLines : undefined,
+          req.widgetPlacement === 'belowEditor' ? 'belowEditor' : 'aboveEditor',
+        )
+      }
+      return true
+    }
+    if (req.method === 'setTitle') {
+      if (typeof req.title === 'string' && req.title) document.title = req.title
+      return true
+    }
+    if (req.method === 'set_editor_text') {
+      if (typeof req.text === 'string') ui.setEditorText(sid, req.text)
+      return true
+    }
+    // 只有四种对话框需要用户应答；未知 fire-and-forget 方法直接忽略。
+    if (req.method !== 'select' && req.method !== 'confirm' && req.method !== 'input' && req.method !== 'editor') {
       return true
     }
     useExtensionUiStore.getState().push(req)
     // 后台窗口时提示——扩展可能在等用户，不提示会一直挂着。
-    showSystemNotification('Maxma — 扩展请求', req.title.slice(0, 80))
+    showSystemNotification('Maxma — 扩展请求', (req.title ?? '扩展请求').slice(0, 80))
     return true
   }
 

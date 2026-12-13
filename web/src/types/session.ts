@@ -38,9 +38,16 @@ export interface SessionHistoryResponse {
   sessions: SessionHistoryEntry[]
 }
 
+export interface SessionDiagnostic {
+  type: 'info' | 'warning' | 'error'
+  message: string
+}
+
 export interface CreateSessionResponse {
   session_id: string
   created_at: number
+  diagnostics?: SessionDiagnostic[]
+  model_fallback?: string | null
 }
 
 export interface ListSessionsResponse {

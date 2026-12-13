@@ -153,6 +153,13 @@ export function createExtensionUiBridge(deps: CreateExtensionUiBridgeDeps): Exte
     });
   }
 
+  const emitEditorText = (text: string): void => {
+    deps.emit({
+      type: "extension_ui_request",
+      payload: { id: newId(), method: "set_editor_text", text },
+    });
+  };
+
   const uiContext: MaxmaExtensionUiContext = {
     async select(title, options, opts) {
       const r = await ask("select", title, { options }, opts, () => ({ cancelled: true }));
@@ -193,29 +200,55 @@ export function createExtensionUiBridge(deps: CreateExtensionUiBridgeDeps): Exte
       });
     },
 
-    // ── 以下为 TUI 专属方法，Web 壳没有对应概念 ──
+    // ── 以下是 TUI 专属方法，Web 壳没有对应概念 ──
     //
     // 逐条对齐 pi 官方 RPC 模式的降级表（docs/rpc-extension-ui.md「Limitations」）：
-    // 对话框类方法在 RPC 下可用，其余要么返回空值、要么是 no-op。
-    // 给安全默认值而非 `undefined`——扩展拿到 undefined 再 `.length` 会当场崩。
+    // 对话框类方法在 RPC 下可用；setStatus/setWidget/setTitle/set_editor_text
+    // 也走 fire-and-forget 子协议（EXT-UI-002）。其余 TUI 专属方法要么返回
+    // 空值、要么是 no-op。给安全默认值而非 `undefined`——扩展拿到 undefined
+    // 再 `.length` 会当场崩。
 
     /** 原始终端输入监听（TUI only）：返回可调用的 no-op 退订函数。 */
     onTerminalInput: () => () => {},
-    setStatus: () => {},
+    setStatus(key, text) {
+      // 官方 RPC：fire-and-forget，statusText 省略即清除该键。
+      deps.emit({
+        type: "extension_ui_request",
+        payload: { id: newId(), method: "setStatus", statusKey: key, statusText: text },
+      });
+    },
     setWorkingMessage: () => {},
     setWorkingVisible: () => {},
     setWorkingIndicator: () => {},
     setHiddenThinkingLabel: () => {},
-    setWidget: () => {},
+    setWidget: ((key: string, content: string[] | undefined, options?: { placement?: "aboveEditor" | "belowEditor" }) => {
+      // 官方 RPC 只支持字符串数组；组件工厂在 Web 壳里没有对应渲染面，忽略。
+      if (content !== undefined && !Array.isArray(content)) return;
+      deps.emit({
+        type: "extension_ui_request",
+        payload: {
+          id: newId(),
+          method: "setWidget",
+          widgetKey: key,
+          widgetLines: content,
+          widgetPlacement: options?.placement ?? "aboveEditor",
+        },
+      });
+    }) as ExtensionUIContext["setWidget"],
     setFooter: () => {},
     setHeader: () => {},
-    setTitle: () => {},
+    setTitle: (title) => {
+      deps.emit({
+        type: "extension_ui_request",
+        payload: { id: newId(), method: "setTitle", title },
+      });
+    },
     /** 自定义 TUI 组件（TUI only）：官方 RPC 模式同样返回 undefined。
      *  泛型签名 `custom<T>` 要求返回 `Promise<T>`，但这里恒为 undefined——
      *  与官方 RPC 实现同形（`custom: async () => undefined`），故需断言。 */
     custom: (async () => undefined) as ExtensionUIContext["custom"],
-    pasteToEditor: () => {},
-    setEditorText: () => {},
+    pasteToEditor: (text) => emitEditorText(text),
+    setEditorText: (text) => emitEditorText(text),
     getEditorText: () => "",
     addAutocompleteProvider: () => {},
     setEditorComponent: () => {},

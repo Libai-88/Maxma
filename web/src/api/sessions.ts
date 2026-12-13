@@ -30,7 +30,13 @@ export function createSessionsApi(request: Request) {
 
     /** 把历史会话恢复到内核（id 不变，前端 turns 缓存/WS 直接接上）。 */
     resumeSession: (id: string) =>
-      request<{ session_id: string, resumed: boolean, active: boolean }>(
+      request<{
+        session_id: string
+        resumed: boolean
+        active: boolean
+        diagnostics?: Array<{ type: 'info' | 'warning' | 'error'; message: string }>
+        model_fallback?: string
+      }>(
         `${sessPath(id)}/resume`,
         { method: 'POST' },
       ),
@@ -77,9 +83,20 @@ export function createSessionsApi(request: Request) {
     recapSession: (id: string) =>
       request<{ answer: string, status: string }>(`${sessPath(id)}/recap`, { method: 'POST' }),
 
-    // GAP-CMD-001：压缩上下文历史（斜杠命令 /compact）
-    compactSession: (id: string, keepLast: number = 20) =>
-      request<{ compressed: boolean, removed_count: number, tokens_before?: number | null, tokens_after?: number | null, detail: string }>(`${sessPath(id)}/compact?keep_last=${keepLast}`, { method: 'POST' }),
+    // GAP-CMD-001：压缩上下文历史（斜杠命令 /compact）；customInstructions
+    // 对应 pi 官方 `/compact [instructions]`，用于聚焦摘要重点。
+    compactSession: (id: string, keepLast: number = 20, customInstructions?: string) =>
+      request<{ compressed: boolean, removed_count: number, tokens_before?: number | null, tokens_after?: number | null, detail: string }>(
+        `${sessPath(id)}/compact?keep_last=${keepLast}`,
+        {
+          method: 'POST',
+          body: JSON.stringify(
+            customInstructions?.trim()
+              ? { custom_instructions: customInstructions.trim() }
+              : {},
+          ),
+        },
+      ),
 
     getSessionPermissionMode: (sessionId: string) =>
       request<SessionPermissionModeResponse>(

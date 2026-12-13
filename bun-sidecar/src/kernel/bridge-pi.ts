@@ -14,6 +14,7 @@ import {
   AgentSessionRuntime,
   SessionManager,
   getAgentDir,
+  type AgentSessionRuntimeDiagnostic,
   type AgentSessionServices,
   type ExtensionCommandContextActions,
 } from "@earendil-works/pi-coding-agent";
@@ -33,6 +34,7 @@ import { loadPersonaSystemPrompt } from "./persona-prompt";
 import { buildSessionCustomTools } from "./tools";
 import { createSubagentTool, type SubagentLimits } from "./subagent";
 import { normalizeDisabledExtensionIds } from "./extensions";
+import { collectSessionDiagnostics } from "./session-diagnostics";
 import { createSubmitPlanTool, rejectPendingPiPlansForSession, type PiPendingPlan } from "./plan";
 import { emptyGoalState, restoreGoalState } from "./goal";
 
@@ -521,21 +523,27 @@ export async function handlePiCreateSession(
   record.approvalGate = initial.approvalGate;
   record.extensionUi = initial.extensionUi;
 
+  const initialDiagnostics = collectSessionDiagnostics(session);
+
   // 官方 runtime：扩展命令的 /new、/fork、/resume 与 CLI 走同一套
   // teardown → createRuntime → rebind 语义。runtime 的 services 只用于读
   // cwd/agentDir；会话真正需要的 loader/settings/model 仍在 createMaxmaSession
   // 内部构造，因此这里用会话自身的对象拼一个最小 services 视图。
-  const servicesFor = (targetSession: PiAgentSession, targetCwd: string): AgentSessionServices => ({
+  const servicesFor = (
+    targetSession: PiAgentSession,
+    targetCwd: string,
+    diagnostics: AgentSessionRuntimeDiagnostic[] = [],
+  ): AgentSessionServices => ({
     cwd: targetCwd,
     agentDir: getAgentDir(),
     modelRuntime: resolved.modelRuntime as never,
     settingsManager: targetSession.settingsManager,
     resourceLoader: targetSession.resourceLoader,
-    diagnostics: [],
+    diagnostics,
   });
   const runtime = new AgentSessionRuntime(
     session,
-    servicesFor(session, cwd),
+    servicesFor(session, cwd, initialDiagnostics),
     async (target) => {
       // pi runtime 的 /new 用 SessionManager.create()/inMemory() 生成的 id 是
       // UUID（带连字符）；Maxma 前端/WS 契约只认 32 位 hex。这里在边界归一，
@@ -548,16 +556,36 @@ export async function handlePiCreateSession(
         sessionManager: target.sessionManager,
         ...(target.sessionStartEvent ? { sessionStartEvent: target.sessionStartEvent } : {}),
       });
+      const diagnostics = collectSessionDiagnostics(built.session);
       return {
         session: built.session,
-        services: servicesFor(built.session, target.cwd),
-        diagnostics: [],
+        services: servicesFor(built.session, target.cwd, diagnostics),
+        diagnostics,
         // AgentSessionRuntime.apply 只消费 session/services/diagnostics/modelFallbackMessage；
         // 扩展快照已由 createMaxmaSession 内部记录（recordExtensionsSnapshot）。
         extensionsResult: undefined as never,
       };
     },
+    initialDiagnostics,
   );
+
+  /**
+   * 会话替换后把 runtime 新收集的诊断送到旧会话订阅者。
+   * 必须在 session_replaced 之前发：前端收到替换后会切到新 id，旧 id 上的
+   * toast 就晚了。
+   */
+  const reportRuntimeDiagnostics = (targetId: string): void => {
+    const diagnostics = runtime.takeUnreportedDiagnostics();
+    const modelFallback = runtime.modelFallbackMessage;
+    if (diagnostics.length === 0 && !modelFallback) return;
+    record.io.sendEvent(targetId, {
+      type: "session_diagnostics",
+      payload: {
+        diagnostics,
+        model_fallback: modelFallback ?? null,
+      },
+    });
+  };
 
   let currentSessionId = sessionId;
   runtime.setBeforeSessionInvalidate(() => {
@@ -595,6 +623,8 @@ export async function handlePiCreateSession(
     deps.sessions.delete(previousId);
     deps.sessions.set(nextId, record);
     currentSessionId = nextId;
+    // 先发诊断，再发 session_replaced：前端收到替换后会切到新 id。
+    reportRuntimeDiagnostics(previousId);
     // 必须发到旧 id：前端此刻还订阅在旧会话上；新 id 要等它切换后再订阅。
     record.io.sendEvent(previousId, {
       type: "session_replaced",
@@ -614,7 +644,16 @@ export async function handlePiCreateSession(
   record.unsubscribe = subscribePiSession(sessionId, record, io);
   deps.sessions.set(sessionId, record);
 
-  io.send(id, { session_id: sessionId, resumed: resume !== null });
+  const initialDiagnosticsForResponse = runtime.takeUnreportedDiagnostics();
+  const initialModelFallback = runtime.modelFallbackMessage;
+  io.send(id, {
+    session_id: sessionId,
+    resumed: resume !== null,
+    // 固定带上字段（可能为空数组）：前端不需要区分“旧内核没有诊断能力”和
+    // “本次没有诊断”，RPC 形状也保持稳定。
+    diagnostics: initialDiagnosticsForResponse,
+    model_fallback: initialModelFallback ?? null,
+  });
 }
 
 // ── 权限模式写入 ──────────────────────────────────────────

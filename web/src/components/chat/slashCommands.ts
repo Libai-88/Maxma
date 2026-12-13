@@ -103,7 +103,9 @@ export async function runSlashCommand(name: string, args: string, ctx: SlashCont
     case 'retry': { ctx.retryLast(); return }
     case 'compact': {
       try {
-        const result = await api.compactSession(sid, 20)
+        // pi 官方语义：`/compact [instructions]`，参数用于聚焦摘要重点。
+        const instructions = args.trim()
+        const result = await api.compactSession(sid, 20, instructions || undefined)
         if (result.compressed === false) return '上下文无需压缩'
         if (typeof result.tokens_before === 'number') {
           const after = typeof result.tokens_after === 'number' ? `约 ${result.tokens_after}` : '约 ?'
