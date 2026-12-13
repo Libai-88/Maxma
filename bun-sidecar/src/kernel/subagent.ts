@@ -76,6 +76,12 @@ export interface CreateSubagentToolDeps {
   cwd: string
   modelRuntime?: ModelRuntime
   model?: Parameters<typeof createMaxmaSession>[0]["model"]
+  /**
+   * 建子会话时取父会话**当前**模型。父会话可在一轮开始时切模型，
+   * 若只在装配工具时捕获初始 model，子 Agent 会拿旧模型/旧鉴权去请求
+   * （真实验收：父会话切到 spark-x2.6 后子 Agent 仍报 No API key found for openai）。
+   */
+  getModel?: () => Parameters<typeof createMaxmaSession>[0]["model"]
   limits?: Partial<SubagentLimits>
   /** 父会话模型名（结果里回给模型看，便于判断是谁干的活）。 */
   parentModel?: string
@@ -356,6 +362,7 @@ export function createSubagentTool(deps: CreateSubagentToolDeps): ToolDefinition
           if (abortSignal?.aborted) throw new Error(SUBAGENT_CANCEL_MESSAGE)
           if (writable) worktree = await createIsolatedWorktree(deps.cwd)
           const childCwd = worktree?.dir ?? deps.cwd
+          const childModel = deps.getModel ? deps.getModel() : deps.model
           session = await factory({
             cwd: childCwd,
             inMemory: true,
@@ -365,7 +372,7 @@ export function createSubagentTool(deps: CreateSubagentToolDeps): ToolDefinition
             permissionMode: "auto",
             systemPrompt: writable ? SUBAGENT_WRITABLE_SYSTEM_PROMPT : SUBAGENT_SYSTEM_PROMPT,
             ...(deps.modelRuntime ? { modelRuntime: deps.modelRuntime } : {}),
-            ...(deps.model ? { model: deps.model } : {}),
+            ...(childModel ? { model: childModel } : {}),
           })
           if (abortSignal?.aborted) throw new Error(SUBAGENT_CANCEL_MESSAGE)
           timer = setTimeout(() => {

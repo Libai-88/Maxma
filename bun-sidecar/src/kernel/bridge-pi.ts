@@ -333,6 +333,8 @@ export async function handlePiCreateSession(
         cwd,
         ...(resolved.modelRuntime ? { modelRuntime: resolved.modelRuntime } : {}),
         ...(resolved.model ? { model: resolved.model } : {}),
+        // 每轮开始时前端可通过 payload 切模型；子 Agent 必须跟父会话当前模型走。
+        getModel: () => record.session.model,
         limits: {
           ...(Number.isFinite(Number(subagentCfg.max_concurrent)) ? { maxConcurrent: Number(subagentCfg.max_concurrent) } : {}),
           ...(Number.isFinite(Number(subagentCfg.timeout_seconds)) ? { timeoutMs: Number(subagentCfg.timeout_seconds) * 1000 } : {}),
@@ -441,6 +443,7 @@ export async function handlePiCreateSession(
           cwd: target.cwd,
           ...(resolved.modelRuntime ? { modelRuntime: resolved.modelRuntime } : {}),
           ...(resolved.model ? { model: resolved.model } : {}),
+          getModel: () => record.session.model,
           limits: {
             ...(Number.isFinite(Number(subagentCfg.max_concurrent)) ? { maxConcurrent: Number(subagentCfg.max_concurrent) } : {}),
             ...(Number.isFinite(Number(subagentCfg.timeout_seconds)) ? { timeoutMs: Number(subagentCfg.timeout_seconds) * 1000 } : {}),

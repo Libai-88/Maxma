@@ -377,6 +377,25 @@ describe("输入边界与结果结构", () => {
         })
     })
 
+    test("每次建子会话都取父会话当前模型，而非装配工具时的初始模型", async () => {
+        let currentModel: unknown = { provider: "openai", id: "default" }
+        const seen: unknown[] = []
+        const tool = createSubagentTool({
+            cwd: process.cwd(),
+            limits: { maxConcurrent: 1, timeoutMs: 5_000 },
+            model: currentModel as never,
+            getModel: () => currentModel as never,
+            createSession: async (options) => {
+                seen.push(options.model)
+                return makeFakeSession(5) as never
+            },
+        })
+        // 父会话在本轮开始前切到 spark；子 Agent 不能继续拿装配时的 openai/default。
+        currentModel = { provider: "spark-acceptance", id: "spark-x2.6" }
+        await executeOf(tool)("call-model", { tasks: [{ prompt: "x" }] })
+        expect(seen).toEqual([{ provider: "spark-acceptance", id: "spark-x2.6" }])
+    })
+
     test("参数归一：越界的并发/超时会被夹到合法区间", () => {
         const tool = createSubagentTool({
             cwd: process.cwd(),
