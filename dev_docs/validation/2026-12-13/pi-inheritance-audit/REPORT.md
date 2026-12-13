@@ -733,9 +733,12 @@ Maxma 的 `pi-contract.ts` 是一个很好的设计：把对 pi 的名字依赖�
   - YAML 同名条目覆盖原生；YAML 条目以 `extension` scope 注入，避免 `/mcp` 把改动写回 YAML。
   - 损坏的 `mcp.json` 只报稳定错误，不阻断其他来源。
 - `createMcpExtension({ loadConfig })` 使用合并视图；仍由 pi 默认 `mcp-auth.json` 做 OAuth 凭据存储。
+- MCP 扩展改为**始终注册**，即使当前没有服务器；`loadConfig` 每次调用都重新读盘，而不是捕获建会话时的快照。否则“先建会话、后加第一个 `mcp.json` 服务器”时，`reload_mcp_for_session` 没有可重载的扩展，只能重建会话。
+- 修掉真正的 reload 根因：pi `AgentSession.reload()` 只有在存在任一 binding（`uiContext`/`commandContextActions`/`shutdownHandler`/`onError`）时才会重新 emit `session_start`。此前 `bindExtensions({})` 让 reload 跳过 MCP/扩展的 session_start，表现为“reload 返回成功、工具没变”。现在始终挂一个 `onError` binding，reload 才真的重连。
+- 真实 stdio MCP 探针（`mcp-reload-probe.log`）：空 `mcp.json` 建会话 → 写入 `probe` 服务器 → `session.reload()` → `mcp__probe__echo` 出现；证明“首服务器热加载”路径可用。
 - `reload_mcp_for_session` 不再 noop：真实 `session.reload()`，返回 MCP 工具数/服务器名。
 - `/api/capabilities.discovered_mcp` 从活跃会话真实 `mcp__` 工具读取。
-- 测试：`mcp-config.test.ts` 覆盖原生/项目信任/损坏 JSON；`bridge-pi-rpc.test.ts` 覆盖 reload 回执。
+- 测试：`mcp-config.test.ts` 覆盖原生/项目信任/损坏 JSON；`bridge-pi-rpc.test.ts` 覆盖 reload 回执；真实探针覆盖首次服务器热加载。
 
 ### 18.3 W3 提示控制面
 

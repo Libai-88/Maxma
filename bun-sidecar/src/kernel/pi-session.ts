@@ -24,6 +24,7 @@ import {
   type AgentSession,
   type InlineExtension,
   type LoadExtensionsResult,
+  type LoadedMcpConfig,
   type ModelRuntime,
 } from "@earendil-works/pi-coding-agent";
 
@@ -73,8 +74,8 @@ export function approvalExtensionFor(
  *   3) 审批扩展（read_only/ask/operate 三档需要；auto 不装）
  *   4) 审计扩展（tool_execution_start/end 写入 JSONL + 写入前快照，恒装配）
  *   5) 遥测扩展（提供指纹 secret + epoch + 回调时）
- *   6) MCP 扩展（官方 createMcpExtension，loadConfig 注入 Maxma 的 mcp_servers.yaml
- *      清单；未提供清单时不装配——SDK 会话默认不加载任何内置扩展，官方文档明示）
+ *   6) MCP 扩展（官方 createMcpExtension，loadConfig 注入合并后的原生 mcp.json +
+ *      Maxma mcp_servers.yaml；始终装配，空清单也保留扩展以便 reload 后接新服务器）
  *
  * 这几项**不接受禁用**：路径/审批/拒止是安全机制，关掉等于静默降级；遥测只在显式
  * 配置指纹时装配。禁用接口在 `kernel/extensions.ts` 里按 scope 硬拒。
@@ -127,54 +128,55 @@ export function buildExtensionFactories(
   // 工具；`tool_search` 本身由 defaultTools 里点名激活，不占默认内置工具位。
   extensionFactories.push(createToolSearchExtension());
   const mode = opts.permissionMode ?? "ask";
-  const mcpConfig = opts.mcpServers !== undefined
-    ? {
-        servers: applyMcpExposurePolicy(
-          opts.mcpServers.map((s) => ({
-            name: s.name,
-            config: s.config,
-            source: s.source,
-            scope: "extension" as const,
-          })),
-          mode,
-        ),
+  const loadMcpSnapshot = (): LoadedMcpConfig => {
+    if (opts.mcpServers !== undefined) {
+      return {
+        servers: opts.mcpServers.map((s) => ({
+          name: s.name,
+          config: s.config,
+          source: s.source,
+          scope: "extension" as const,
+        })),
         errors: [] as string[],
-      }
-    : mcpScope
-      ? loadMergedMcpConfig(mcpScope.cwd, mcpScope.agentDir, mcpScope.projectTrusted)
-      : undefined;
-  if (mcpConfig && mcpConfig.servers.length > 0) {
-    const servers = mcpConfig.servers;
-    const needsCodemode = servers.some((server) => {
-      const config = server.config as unknown as Record<string, unknown>;
-      const exposure = config.exposure === undefined ? "codemode" : config.exposure;
-      const perTool = config.toolExposure && typeof config.toolExposure === "object"
-        ? Object.values(config.toolExposure as Record<string, unknown>)
-        : [];
-      return exposure === "codemode" || perTool.includes("codemode");
-    });
-    // read_only 不装 codemode：MCP 的 codemode 暴露在该档降级为 deferred，
-    // 由 tool_search 逐个加载后直接调用，避免在只读档里塞一个脚本执行器。
-    // `autoEnableCodemode:false` 是 pi mcp.json 的显式关闭，同样尊重。
-    if (mode !== MAXMA_READ_ONLY_PERMISSION_MODE && needsCodemode && mcpConfig.autoEnableCodemode !== false) {
-      extensionFactories.push(createCodemodeExtension());
+      };
     }
-    extensionFactories.push(
-      createMcpExtension({
-        // 原生优先：pi 的 `<agentDir>/mcp.json` + 受信任项目的 `.pi/mcp.json`，
-        // 再叠加 Maxma YAML（导入视图）。不传 loadConfig 时 pi 才走默认发现；
-        // 这里显式返回合并结果，既保留原生条目，也让 YAML 继续生效。
-        loadConfig: () => ({
-          servers,
-          errors: mcpConfig.errors,
-          ...(mcpConfig.autoEnableCodemode !== undefined
-            ? { autoEnableCodemode: mcpConfig.autoEnableCodemode }
-            : {}),
-          ...(mcpConfig.projectConfig ? { projectConfig: mcpConfig.projectConfig } : {}),
-        }),
-      }),
-    );
+    return mcpScope
+      ? loadMergedMcpConfig(mcpScope.cwd, mcpScope.agentDir, mcpScope.projectTrusted)
+      : { servers: [], errors: [] as string[] };
+  };
+  const applyPolicy = (config: ReturnType<typeof loadMcpSnapshot>) => ({
+    ...config,
+    servers: applyMcpExposurePolicy(config.servers, mode),
+  });
+  // read_only 不装 codemode：MCP 的 codemode 暴露在该档降级为 deferred，
+  // 由 tool_search 逐个加载后直接调用，避免在只读档里塞一个脚本执行器。
+  // 非只读档始终注册（inactive）：`autoEnableCodemode:false` 只影响 MCP 是否
+  // 自动激活它，不阻止用户显式 `+codemode`，也不阻止之后改配置后 reload。
+  if (mode !== MAXMA_READ_ONLY_PERMISSION_MODE) {
+    extensionFactories.push(createCodemodeExtension());
   }
+  // MCP 扩展始终注册（即使当前没有服务器）：否则“先建会话、后加第一个
+  // mcp.json 服务器”时 reload_mcp_for_session 没有可重载的扩展，只能重建会话。
+  extensionFactories.push(
+    createMcpExtension({
+      // 原生优先：pi 的 `<agentDir>/mcp.json` + 受信任项目的 `.pi/mcp.json`，
+      // 再叠加 Maxma YAML（导入视图）。不传 loadConfig 时 pi 才走默认发现；
+      // 这里显式返回合并结果，既保留原生条目，也让 YAML 继续生效。
+      // 每次 loadConfig 都重新读盘：`session.reload()` 正是靠这一层看到
+      // 用户刚改过的 mcp.json。若只捕获建会话时的快照，reload 会“假重连”。
+      loadConfig: () => {
+        const current = applyPolicy(loadMcpSnapshot());
+        return {
+          servers: current.servers,
+          errors: current.errors,
+          ...(current.autoEnableCodemode !== undefined
+            ? { autoEnableCodemode: current.autoEnableCodemode }
+            : {}),
+          ...(current.projectConfig ? { projectConfig: current.projectConfig } : {}),
+        };
+      },
+    }),
+  );
   return extensionFactories;
 }
 
@@ -314,8 +316,16 @@ export async function createMaxmaSessionWithExtensions(
   // 任何用 ctx.ui 的扩展都会静默失效：pi 官方示例 confirm-destructive（删除前确认）
   // 在 Maxma 里会静默拒绝一切操作，不报错也不留痕。
   // mode 用 "rpc"：官方文档说该模式下 hasUI=true、对话框可用，TUI 专属方法降级为 no-op。
+  // 官方 `reload()` 只有在存在任一 binding 时才会重新 emit `session_start`：
+  //   const hasBindings = uiContext || commandContextActions || shutdownHandler || onError
+  // RPC 侧通常没有 uiContext；如果只传 `{}`，reload 会跳过 session_start，
+  // MCP/扩展就永远看不到新配置（W2 的“reload 假重连”根因）。这里始终挂一个
+  // onError，既让 reload 生效，也把扩展错误写进日志而不是静默吞掉。
   await session.bindExtensions({
     ...(opts.uiContext ? { uiContext: opts.uiContext, mode: "rpc" as const } : {}),
+    onError: (error) => {
+      console.error("[maxma:extension]", error.error);
+    },
   });
   // 不再 `setActiveToolsByName(getAllTools())`：那会把 pi 的所有内置工具
   // （包括 powershell）和未要求激活的扩展工具一次性塞给模型，等于绕过
