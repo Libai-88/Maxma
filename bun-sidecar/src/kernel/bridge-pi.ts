@@ -22,7 +22,6 @@ import { mapPiAgentEventToMaxma, type PiDoneGuard } from "./events";
 import { nonEmptyStringList } from "./path-policy";
 import { createRequestFingerprintEpoch, createRequestFingerprintSecret } from "./request-telemetry";
 
-import { loadMaxmaMcpEntries } from "./mcp";
 import { resolvePiModel } from "./model";
 import { loadPersonaSystemPrompt } from "./persona-prompt";
 import { buildSessionCustomTools } from "./tools";
@@ -248,8 +247,8 @@ export async function handlePiCreateSession(
     pendingPlans: deps.pendingPlans,
   });
 
-  // MCP 清单：mcp_servers.yaml → 官方 McpServerEntry（createMcpExtension loadConfig 注入）
-  const mcp = loadMaxmaMcpEntries();
+  // MCP 配置由 createMaxmaSession 内的原生 `mcp.json` + YAML 合并视图装配；
+  // 这里不再提前加载 YAML，否则会覆盖 pi 的原生发现。
 
   // 模型与凭据（官方 ModelRuntime：示例 09 setRuntimeApiKey / registerProvider）
   const resolved = await resolvePiModel({
@@ -343,7 +342,6 @@ export async function handlePiCreateSession(
       if (record.modelRequestStartedAt !== null) record.latestRequestTelemetry = telemetry;
     },
     ...(thinkingLevel ? { thinkingLevel } : {}),
-    ...(mcp && mcp.entries.length > 0 ? { mcpServers: mcp.entries } : {}),
     // 能力层（记忆/规则/办公）+ 子 Agent（进程内复用 ModelRuntime）；Cowork 仅隔离会话注册。
     customTools,
     ...(systemPrompt !== undefined ? { systemPrompt } : {}),
@@ -399,15 +397,16 @@ export async function handlePiCreateSession(
 import { writePermissionMode } from "./bridge/permission-write";
 import { rpcUserResponse, rpcExtensionUiResponse, rpcSetAutoApprove, rpcReloadMcpForSession } from "./bridge/interaction";
 import { rpcGetSettings, rpcSetSettings, rpcSetPermissionMode } from "./bridge/settings-permission";
-import { rpcPrompt, rpcSteer, rpcCancel, rpcDestroySession, rpcGetHealth, rpcGetSessionState } from "./bridge/session-lifecycle";
+import { rpcPrompt, rpcSteer, rpcCancel, rpcDestroySession, rpcGetHealth, rpcGetSessionState, rpcSetThinkingLevel, rpcClearQueue } from "./bridge/session-lifecycle";
 import { rpcCheckpointAction, rpcSetPlanMode, rpcPlanAction, rpcGoalAction, rpcGetGoalState } from "./bridge/plan-goal";
 import {
   rpcAbortCompaction, rpcGetThinkingLevels, rpcGetContextUsage, rpcReloadSessionResources,
-  rpcContextEdit, rpcSetSessionName, rpcListPromptTemplates, rpcGetSessionStats,
+  rpcContextEdit, rpcSetSessionName, rpcListPromptTemplates, rpcGetCommands, rpcGetSessionStats,
+  rpcGetEntries,
   rpcExportSessionJsonl, rpcExportSessionHtml, rpcClearMessages, rpcGetMessages,
   rpcCompact, rpcSessionRecap,
 } from "./bridge/context-export";
-import { rpcUndo, rpcGetTree, rpcNavigateTree, rpcForkSession } from "./bridge/session-tree";
+import { rpcUndo, rpcGetTree, rpcNavigateTree, rpcForkSession, rpcCloneSession } from "./bridge/session-tree";
 
 /**
  * pi 会话的 RPC 分发（dispatcher 检测到 piSessions 命中后进入）。
@@ -504,6 +503,7 @@ export async function handlePiSessionRpc(
   // 注意：fork 出的是**磁盘上的新会话文件**，调用方（后端）负责用它的路径走
   // `create_session(resume_session_id)` 把它变成活会话。这里只建文件、返回 id。
   if (method === "fork_session") { return rpcForkSession(ctx); }
+  if (method === "clone_session") { return rpcCloneSession(ctx); }
 
   // ── 会话重命名 / 统计 / 导出（TREE-004）──
   //
@@ -521,6 +521,7 @@ export async function handlePiSessionRpc(
   // 不支持的档位会被静默钳到最接近的值。此前 Maxma 的档位选择器无条件列出
   // 全部 7 档——用户选 `max`、实际跑的是 `medium`，界面上没有任何提示。
   if (method === "get_thinking_levels") { return rpcGetThinkingLevels(ctx); }
+  if (method === "set_thinking_level") { return rpcSetThinkingLevel(ctx); }
 
   // ── 上下文用量（CTX-USAGE-001）──
   //
@@ -558,6 +559,7 @@ export async function handlePiSessionRpc(
   // `session.promptTemplates` 直接可读。此前 Maxma 既没暴露清单，前端斜杠补全
   // 也只认 10 条硬编码命令——用户放进去的模板等于不存在。
   if (method === "list_prompt_templates") { return rpcListPromptTemplates(ctx); }
+  if (method === "get_commands") { return rpcGetCommands(ctx); }
 
   if (method === "get_session_stats") { return rpcGetSessionStats(ctx); }
 
@@ -570,6 +572,8 @@ export async function handlePiSessionRpc(
   if (method === "clear_messages") { return rpcClearMessages(ctx); }
 
   if (method === "get_messages") { return rpcGetMessages(ctx); }
+  if (method === "get_entries") { return rpcGetEntries(ctx); }
+  if (method === "clear_queue") { return rpcClearQueue(ctx); }
 
   if (method === "compact") { return rpcCompact(ctx); }
 

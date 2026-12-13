@@ -24,7 +24,7 @@ export interface SlashCandidate {
   name: string
   description: string
   usage?: string
-  source?: 'local' | 'template'
+  source?: 'local' | 'template' | 'extension'
 }
 
 export const AT_LIST_ID = 'composer-at-list'
@@ -165,6 +165,8 @@ export function SlashCommandList({
           <span className="truncate text-muted-foreground">{command.description}</span>
           {command.source === 'template' ? (
             <span className="ml-auto shrink-0 rounded-sm bg-muted px-1.5 py-0.5 text-caption text-muted-foreground">模板</span>
+          ) : command.source === 'extension' ? (
+            <span className="ml-auto shrink-0 rounded-sm bg-muted px-1.5 py-0.5 text-caption text-muted-foreground">扩展</span>
           ) : null}
         </button>
       ))}

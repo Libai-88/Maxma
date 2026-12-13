@@ -117,10 +117,6 @@ export default function SettingsView() {
 
   const thinkingLevel = useChatStore((s) => s.thinkingLevel)
   const setThinkingLevel = useChatStore((s) => s.setThinkingLevel)
-  const maxTokens = useChatStore((s) => s.maxTokens)
-  const setMaxTokens = useChatStore((s) => s.setMaxTokens)
-  const temperature = useChatStore((s) => s.temperature)
-  const setTemperature = useChatStore((s) => s.setTemperature)
 
   const loadSettings = async () => {
     setLoading(true)
@@ -356,7 +352,7 @@ export default function SettingsView() {
 
           <SettingBlock title="容错" desc="调用失败后的重试次数、基础退避，以及是否自动重试。" active={activeSection === 'retry'}>
             <Row label="自动重试" desc="调用失败时自动重试。">
-              <Switch checked={settings['retry.enabled'] === true} onCheckedChange={() => toggle('retry.enabled')} aria-label="自动重试" />
+              <Switch checked={settings['retry.enabled'] !== false} onCheckedChange={() => toggle('retry.enabled')} aria-label="自动重试" />
             </Row>
             <Row label="最大重试次数">
               <Slider k="retry.maxRetries" min={1} max={10} suffix="次"
@@ -364,7 +360,7 @@ export default function SettingsView() {
             </Row>
             <Row label="基础退避" desc="指数退避的起始间隔。">
               <Slider k="retry.baseDelayMs" min={100} max={5000} step={100} suffix="ms"
-                value={num('retry.baseDelayMs', 1000)} onChange={(v) => set('retry.baseDelayMs', v)} />
+                value={num('retry.baseDelayMs', 2000)} onChange={(v) => set('retry.baseDelayMs', v)} />
             </Row>
           </SettingBlock>
 
@@ -373,23 +369,23 @@ export default function SettingsView() {
               <FieldLabel>转向模式</FieldLabel>
               <FieldDescription>连续发送多条消息时的处理方式。</FieldDescription>
               <select className="mt-1 w-56 border-y border-[var(--nd-rule-strong)] bg-[var(--nd-paper)] px-2 py-1.5 font-mono text-caption" aria-label="转向模式"
-                value={String(settings['steeringMode'] ?? 'all')} onChange={(e) => set('steeringMode', e.target.value)}>
+                value={String(settings['steeringMode'] ?? 'one-at-a-time')} onChange={(e) => set('steeringMode', e.target.value)}>
+                <option value="one-at-a-time">逐条处理（pi 默认）</option>
                 <option value="all">全部接受</option>
-                <option value="one-at-a-time">逐条处理</option>
               </select>
             </Field>
             <Field>
               <FieldLabel>追补模式</FieldLabel>
               <FieldDescription>轮次进行中发出的补充要求如何处理。</FieldDescription>
               <select className="mt-1 w-56 border-y border-[var(--nd-rule-strong)] bg-[var(--nd-paper)] px-2 py-1.5 font-mono text-caption" aria-label="追补模式"
-                value={String(settings['followUpMode'] ?? 'queue')} onChange={(e) => set('followUpMode', e.target.value)}>
-                <option value="queue">排入下一步</option>
-                <option value="steer">立即调整</option>
+                value={String(settings['followUpMode'] ?? 'one-at-a-time')} onChange={(e) => set('followUpMode', e.target.value)}>
+                <option value="one-at-a-time">逐条处理（pi 默认）</option>
+                <option value="all">全部接受</option>
               </select>
             </Field>
           </SettingBlock>
 
-          <SettingBlock title="推理预算" desc="当前会话的思考档位、输出上限与温度；各档预算影响引擎侧的思考开销。" active={activeSection === 'reasoning'}>
+          <SettingBlock title="推理预算" desc="当前会话的思考档位与各档 token 预算；输出上限/温度由模型与 provider 决定。" active={activeSection === 'reasoning'}>
             <Row
               label="思考档位"
               desc={
@@ -412,13 +408,8 @@ export default function SettingsView() {
                 })}
               </select>
             </Row>
-            <Row label="输出上限" desc="单轮 max_tokens（本地发送参数）。">
-              <input type="number" min={1} value={maxTokens} onChange={(e) => setMaxTokens(Number((e.target as HTMLInputElement).value))}
-                className="w-28 border-y border-[var(--nd-rule-strong)] bg-[var(--nd-paper)] px-2 py-1.5 font-mono text-caption" aria-label="输出上限" />
-            </Row>
-            <Row label="温度" desc="0 更确定，1 更多样。">
-              <input type="number" min={0} max={2} step={0.1} value={temperature} onChange={(e) => setTemperature(Number((e.target as HTMLInputElement).value))}
-                className="w-24 border-y border-[var(--nd-rule-strong)] bg-[var(--nd-paper)] px-2 py-1.5 font-mono text-caption" aria-label="温度" />
+            <Row label="输出上限与温度" desc="pi 的 PromptOptions 不暴露这两个参数：输出上限由模型目录决定，温度由 provider 决定；这里不再展示无效旋钮。">
+              <span className="font-mono text-caption text-muted-foreground">由模型 / provider 决定</span>
             </Row>
             <Row label="思考预算 · 极简">
               <Slider k="thinkingBudgets.minimal" min={0} max={32000} step={512} suffix="tokens"

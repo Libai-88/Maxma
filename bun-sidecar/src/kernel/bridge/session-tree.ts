@@ -163,6 +163,36 @@ export async function rpcNavigateTree(ctx: RpcContext): Promise<void> {
     return;
   }
 
+// ---- clone_session ----
+  // ── 克隆当前会话（HIST-CLONE-001）──
+  //
+  // 与 fork_session 的差别：fork 要指定某个 entry 并收窄到它；clone 复制
+  // **当前叶节点为止**的完整历史，不改 leaf。两者都只建磁盘文件，由后端
+  // 走 create_session(resume_session_id) 变成活会话。
+export async function rpcCloneSession(ctx: RpcContext): Promise<void> {
+  const { io, record, id } = ctx;
+  const sm = record.session.sessionManager;
+  const sourceFile = sm.getSessionFile();
+  if (!sourceFile) {
+    io.sendError(id, "当前会话未持久化，无法克隆");
+    return;
+  }
+  if (sm.getEntryCount() === 0) {
+    io.sendError(id, "这个会话还没有内容，无法克隆");
+    return;
+  }
+  try {
+    const cloned = SessionManager.forkFrom(sourceFile, sm.getCwd());
+    io.send(id, {
+      session_id: cloned.getSessionId(),
+      session_file: cloned.getSessionFile() ?? null,
+      entry_count: cloned.getEntryCount(),
+    });
+  } catch (error) {
+    io.sendError(id, `克隆失败：${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
 // ---- fork_session ----
   // ── 分叉（TREE-003）──
   //

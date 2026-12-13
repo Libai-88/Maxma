@@ -16,6 +16,31 @@ import { rejectPendingPiPlansForSession } from "../plan";
 import { MAX_TOOL_CALLS_PER_TURN } from "./shared";
 import type { RpcContext } from "./shared";
 
+const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
+type ThinkingLevel = (typeof THINKING_LEVELS)[number];
+
+function normalizeThinkingLevel(value: unknown): ThinkingLevel | null {
+  return typeof value === "string" && (THINKING_LEVELS as readonly string[]).includes(value)
+    ? (value as ThinkingLevel)
+    : null;
+}
+
+// ---- set_thinking_level ----
+export async function rpcSetThinkingLevel(ctx: RpcContext): Promise<void> {
+  const { io, record, params, id } = ctx;
+  const level = normalizeThinkingLevel(params?.level ?? params?.thinking_level);
+  if (!level) {
+    io.sendError(id, `不支持的思考档位：${String(params?.level ?? params?.thinking_level ?? "")}`);
+    return;
+  }
+  try {
+    record.session.setThinkingLevel(level);
+    io.send(id, { ok: true, level: record.session.thinkingLevel });
+  } catch (error) {
+    io.sendError(id, `设置思考档位失败：${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
 // ---- prompt ----
 export async function rpcPrompt(ctx: RpcContext): Promise<void> {
   const { io, record, params, id, sessionId } = ctx;
@@ -23,6 +48,18 @@ export async function rpcPrompt(ctx: RpcContext): Promise<void> {
     if (!message) {
       io.sendError(id, "Missing required parameter: message");
       return;
+    }
+    // 思考档位是 pi 的 session 级状态（PromptOptions 里没有 temperature/
+    // max_tokens）。在排队执行前设好，保证每个 prompt 用自己的档位；队列
+    // 串行时后一个 prompt 会覆盖前一个，但前一个已经开跑，语义正确。
+    const requestedLevel = params?.thinking_level;
+    if (requestedLevel !== undefined) {
+      const level = normalizeThinkingLevel(requestedLevel);
+      if (!level) {
+        io.sendError(id, `不支持的思考档位：${String(requestedLevel)}`);
+        return;
+      }
+      record.session.setThinkingLevel(level);
     }
     // 队列串行（与 OMP 版同语义：并发 prompt 排队，事件经订阅层转发）
     record.promptQueue = record.promptQueue.then(async () => {
@@ -55,6 +92,24 @@ export async function rpcSteer(ctx: RpcContext): Promise<void> {
     io.send(id, { ok: true, disposition });
     return;
   }
+
+// ---- clear_queue ----
+  // pi 的 steer/followUp 队列会跨轮保留；用户改主意时需要能清空。
+  // `session.clearQueue()` 返回被清掉的 steering/followUp 文本，原样回执。
+export async function rpcClearQueue(ctx: RpcContext): Promise<void> {
+  const { io, record, id } = ctx;
+  try {
+    const cleared = record.session.clearQueue();
+    io.send(id, {
+      ok: true,
+      steering: cleared.steering,
+      follow_up: cleared.followUp,
+      cleared: cleared.steering.length + cleared.followUp.length,
+    });
+  } catch (error) {
+    io.sendError(id, `清空队列失败：${error instanceof Error ? error.message : String(error)}`);
+  }
+}
 
 // ---- cancel ----
 export async function rpcCancel(ctx: RpcContext): Promise<void> {

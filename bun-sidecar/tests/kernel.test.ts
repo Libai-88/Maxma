@@ -12,9 +12,13 @@ import * as path from "node:path";
 
 import { createMaxmaApprovalExtension, MAXMA_APPROVAL_EXTENSION_NAME } from "../src/kernel/extensions/maxma-approval";
 import { approvalExtensionFor, createMaxmaSession } from "../src/kernel/pi-session";
+import { applyMcpExposurePolicy } from "../src/kernel/mcp";
+import { MAXMA_TOOL_SEARCH_TOOL } from "../src/kernel/pi-contract";
 import { setProjectTrusted } from "../src/kernel/project-trust";
 import { discoverMaxmaSkills } from "../src/kernel/skills";
 import type { ApprovalGate, ApprovalRequest, ApprovalDecision } from "../src/kernel/types";
+import { defineTool, type McpServerEntry } from "@earendil-works/pi-coding-agent";
+import { Type } from "typebox";
 
 /** 恒拒门（测试用，模拟超时默认拒绝的终态）。 */
 function denyGate(): ApprovalGate {
@@ -142,7 +146,7 @@ describe("kernel: createMaxmaSession", () => {
       const discovered = discoverMaxmaSkills(cwd);
       expect(discovered.skills.map((skill) => skill.name)).toContain("verification-skill");
 
-      const untrusted = await createMaxmaSession({ inMemory: true, cwd, agentDir });
+      const untrusted = await createMaxmaSession({ inMemory: true, cwd, agentDir, mcpServers: [] });
       try {
         expect(untrusted.resourceLoader.getSkills().skills.map((skill) => skill.name))
           .not.toContain("verification-skill");
@@ -151,7 +155,7 @@ describe("kernel: createMaxmaSession", () => {
       }
 
       setProjectTrusted(agentDir, cwd, true);
-      const trusted = await createMaxmaSession({ inMemory: true, cwd, agentDir });
+      const trusted = await createMaxmaSession({ inMemory: true, cwd, agentDir, mcpServers: [] });
       try {
         expect(trusted.resourceLoader.getSkills().skills.map((skill) => skill.name))
           .toContain("verification-skill");
@@ -168,7 +172,7 @@ describe("kernel: createMaxmaSession", () => {
   });
 
   test("inMemory 会话创建 → 官方 API 面 → dispose", async () => {
-    const session = await createMaxmaSession({ inMemory: true, cwd: import.meta.dir });
+    const session = await createMaxmaSession({ inMemory: true, cwd: import.meta.dir, mcpServers: [] });
 
     // 官方 AgentSession API 面（阶段一桥接依赖的最小集）
     expect(typeof session.prompt).toBe("function");
@@ -196,10 +200,89 @@ describe("kernel: createMaxmaSession", () => {
   });
 
   test("工具白名单生效（官方 CreateAgentSessionOptions.tools）", async () => {
-    const session = await createMaxmaSession({ inMemory: true, cwd: import.meta.dir, tools: ["read"] });
+    const session = await createMaxmaSession({ inMemory: true, cwd: import.meta.dir, tools: ["read"], mcpServers: [] });
     const tools = session.getActiveToolNames();
     expect(tools).toContain("read");
     expect(tools).not.toContain("bash");
     session.dispose();
+  });
+
+  test("默认活动集包含 tool_search，且不会被 getAllTools 全量覆盖", async () => {
+    const session = await createMaxmaSession({ inMemory: true, cwd: import.meta.dir, mcpServers: [] });
+    try {
+      const active = session.getActiveToolNames();
+      expect(active).toContain(MAXMA_TOOL_SEARCH_TOOL);
+      expect(active).toContain("read");
+      // 回归锁：旧实现 bindExtensions 后 setActiveToolsByName(getAllTools())，
+      // 会把未启用的 powershell 也塞进活动集。
+      expect(active).not.toContain("powershell");
+    } finally {
+      session.dispose();
+    }
+  });
+
+  test("deferred 工具在 tool_search 命中后进入活动集", async () => {
+    const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "maxma-tool-search-"));
+    const deferred = defineTool({
+      name: "deferred_echo",
+      label: "Deferred Echo",
+      description: "Echo text after being discovered by tool_search.",
+      parameters: Type.Object({ text: Type.String() }),
+      exposure: "deferred",
+      async execute(_id, params) {
+        return { content: [{ type: "text" as const, text: params.text }], details: undefined };
+      },
+    });
+    const session = await createMaxmaSession({
+      inMemory: true,
+      cwd: import.meta.dir,
+      agentDir,
+      customTools: [deferred],
+      mcpServers: [],
+      // 默认装配路径：deferred 工具会注册进 registry，但不进入活动集；
+      // tool_search 在默认工具清单里，负责按需发现它。
+    });
+    try {
+      expect(session.getActiveToolNames()).not.toContain("deferred_echo");
+      const search = session.getToolDefinition(MAXMA_TOOL_SEARCH_TOOL);
+      expect(search).toBeDefined();
+      const result = await search!.execute(
+        "search-1",
+        { query: "deferred_echo" },
+        undefined,
+        undefined,
+        {} as never,
+      );
+      expect(result.content[0]?.type).toBe("text");
+      expect(session.getActiveToolNames()).toContain("deferred_echo");
+    } finally {
+      session.dispose();
+      fs.rmSync(agentDir, { recursive: true, force: true });
+    }
+  });
+
+  test("read_only 把 MCP codemode 暴露降级为 deferred，其他档位保持原样", () => {
+    const entry = {
+      name: "demo",
+      config: {
+        type: "http",
+        url: "http://127.0.0.1:3000/mcp",
+        exposure: "codemode",
+        toolExposure: { read_doc: "codemode", list_docs: "direct" },
+      },
+      source: "test",
+      scope: "extension",
+    } as unknown as McpServerEntry;
+
+    const [readOnly] = applyMcpExposurePolicy([entry], "read_only");
+    expect((readOnly!.config as Record<string, unknown>).exposure).toBe("deferred");
+    expect((readOnly!.config as Record<string, unknown>).toolExposure).toEqual({
+      read_doc: "deferred",
+      list_docs: "direct",
+    });
+
+    const [ask] = applyMcpExposurePolicy([entry], "ask");
+    expect(ask).toBe(entry);
+    expect((ask!.config as Record<string, unknown>).exposure).toBe("codemode");
   });
 });

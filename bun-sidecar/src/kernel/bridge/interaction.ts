@@ -59,9 +59,19 @@ export async function rpcSetAutoApprove(ctx: RpcContext): Promise<void> {
 
 // ---- reload_mcp_for_session ----
 export async function rpcReloadMcpForSession(ctx: RpcContext): Promise<void> {
-  const { io, record, params, id } = ctx;
-    // 官方语义：MCP 扩展在 session_start 连接服务器，配置变更后需重建会话
-    // （与 OMP 版 reload_mcp 的原始语义一致，非热重载）
-    io.send(id, { status: "noop", detail: "pi 引擎修改 MCP 配置后请重建会话" });
-    return;
+  const { io, record, id } = ctx;
+  // pi 的 `/reload` 会重新加载扩展与 MCP 配置；MCP 扩展在 session_start
+  // 连接服务器，reload 会重建其运行时。此前这里恒 noop，用户改完 mcp.json
+  // 只能重建会话，且 `/api/mcp/reload` 永远报 noop。
+  try {
+    await record.session.reload();
+    const mcpTools = record.session.getAllTools().filter((tool) => tool.name.startsWith("mcp__"));
+    io.send(id, {
+      status: "reloaded",
+      tool_count: mcpTools.length,
+      servers: [...new Set(mcpTools.map((tool) => tool.name.split("__")[1]).filter(Boolean))],
+    });
+  } catch (error) {
+    io.sendError(id, `MCP 重载失败：${error instanceof Error ? error.message : String(error)}`);
   }
+}

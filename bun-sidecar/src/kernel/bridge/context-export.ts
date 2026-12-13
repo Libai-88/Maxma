@@ -170,6 +170,37 @@ export async function rpcListPromptTemplates(ctx: RpcContext): Promise<void> {
     return;
   }
 
+// ---- get_commands ----
+  // pi 扩展通过 `pi.registerCommand()` 注册的命令只在引擎里，前端此前完全看不到；
+  // 用户只有盲打 `/name` 才会触发。`extensionRunner.getRegisteredCommands()` 是
+  // 官方只读清单，和 promptTemplates 一起构成斜杠菜单的完整数据源。
+export async function rpcGetCommands(ctx: RpcContext): Promise<void> {
+  const { io, record, params, id } = ctx;
+  const commands = record.session.extensionRunner.getRegisteredCommands().map((command) => ({
+    name: command.invocationName ?? command.name,
+    ...(command.description ? { description: command.description } : {}),
+    source: (command.sourceInfo as { source?: string } | undefined)?.source ?? "extension",
+    scope: (command.sourceInfo as { scope?: string } | undefined)?.scope ?? "user",
+  }));
+  io.send(id, { commands });
+}
+
+// ---- get_entries ----
+  // pi 的原始 session entries（append-only 树），与 get_messages 的“当前上下文”
+  // 不同：它保留分叉前的废弃分支、压缩摘要与编辑记录，供导入/审计/结构化恢复。
+export async function rpcGetEntries(ctx: RpcContext): Promise<void> {
+  const { io, record, params, id } = ctx;
+  const entries = record.session.sessionManager.getEntries();
+  const limit = typeof params?.limit === "number" && params.limit > 0
+    ? Math.min(Math.floor(params.limit), 5000)
+    : 5000;
+  io.send(id, {
+    entries: entries.slice(-limit),
+    total: entries.length,
+    truncated: entries.length > limit,
+  });
+}
+
 // ---- get_session_stats ----
 export async function rpcGetSessionStats(ctx: RpcContext): Promise<void> {
   const { io, record, params, id } = ctx;

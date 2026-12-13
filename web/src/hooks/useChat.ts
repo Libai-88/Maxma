@@ -453,11 +453,8 @@ export function useChat(sessionId: string) {
         auto_approve: ch.autoApprove,
         provider_id: providerId,
         model_name: modelName,
-        temperature: cs.temperature,
-        max_tokens: cs.maxTokens,
-        // THINKING-WIRE-001：思考开关端到端接线（后端 → create_session → OMP thinkingLevel）
-        // THINKING-LEVELS-001：多级字符串（off/minimal/low/medium/high/xhigh/max），
-        // 后端已支持字符串直传
+        // 思考档位走 pi 的 session.setThinkingLevel；temperature/max_tokens
+        // 不是 pi PromptOptions 的字段，已不再发送（避免假参数）。
         thinking: cs.thinkingLevel,
         ...(cs.taskBriefEnabled ? { task_brief: true } : {}),
       },

@@ -49,6 +49,8 @@ export interface CapabilitiesDeps {
   sessionCount: () => number;
   /** 已挂载的 /api 路由路径清单（endpoints 字段，server.ts 注入）。 */
   endpoints: () => string[];
+  /** 从活跃会话工具表读取的真实 MCP 工具（/api/mcp/discovered 同源）。 */
+  mcpTools?: () => Array<Record<string, unknown>>;
 }
 
 /** 工具按类别分组。 */
@@ -210,7 +212,7 @@ function analyzeConfigSources(): Record<string, unknown> {
     { name: "Maxma 设置覆盖", path: path.join(getApiDataDir(), "settings_overrides.json"), priority: 2, exists: existsFile(path.join(getApiDataDir(), "settings_overrides.json")), scope: "app", description: "设置页显式改动的持久化（建会话时下发引擎）", reader: "settings-global.ts" },
     { name: "Maxma 面板配置", path: path.join(getApiDataDir(), "panel_configs.json"), priority: 3, exists: existsFile(path.join(getApiDataDir(), "panel_configs.json")), scope: "app", description: "TTS / 子 Agent 面板开关", reader: "routes/settings-panels.ts" },
     { name: "Maxma 模型渠道", path: path.join(getApiDataDir(), "providers.yaml"), priority: 4, exists: existsFile(path.join(getApiDataDir(), "providers.yaml")), scope: "app", description: "用户配置的模型提供商与凭据", reader: "routes/providers.ts" },
-    { name: "Maxma MCP 清单", path: path.join(getApiDataDir(), "mcp_servers.yaml"), priority: 5, exists: existsFile(path.join(getApiDataDir(), "mcp_servers.yaml")), scope: "app", description: "MCP 服务器定义（建会话时装配进引擎）", reader: "routes/mcp.ts" },
+    { name: "Maxma MCP 清单", path: path.join(getApiDataDir(), "mcp_servers.yaml"), priority: 5, exists: existsFile(path.join(getApiDataDir(), "mcp_servers.yaml")), scope: "app", description: "MCP 服务器定义（与 pi 原生 mcp.json 合并，同名覆盖）", reader: "kernel/mcp.ts loadMergedMcpConfig" },
     { name: "Maxma 人设与规则", path: path.join(maxmaRoot, "config", "personas"), priority: 6, exists: existsDir(path.join(maxmaRoot, "config", "personas")), scope: "app", description: "SOUL / USER / AGENTS / MAXMA 提示词组件", reader: "kernel/persona-prompt.ts" },
 
     // ── 引擎层：pi 自己读写（Maxma 只注入路径）──
@@ -228,9 +230,8 @@ function analyzeConfigSources(): Record<string, unknown> {
    * 存在只是正常状态，报成「冲突」等于制造噪音。
    *
    * 真实存在的覆盖只有两条，都能在代码里指到：
-   *   1. MCP：`pi-session.ts` 用 `createMcpExtension({loadConfig})` **整体替换**了
-   *      pi 自己的 `mcp.json` 发现——用户在 `~/.pi/agent/mcp.json` 或 `.pi/mcp.json`
-   *      里写的服务器不会生效，只有 Maxma 的 `mcp_servers.yaml` 算数。
+   *   1. MCP：`kernel/mcp.ts` 先读 pi 的原生 `mcp.json`，再叠加 Maxma YAML；
+   *      同名服务器由 YAML 覆盖，其余原生条目保留（W2 已从“整体替换”改为“合并”）。
    *   2. 系统提示词：Maxma 以 `appendSystemPrompt` 追加人设，而 pi 仍会按目录层级
    *      注入 `AGENTS.md` / `CLAUDE.md`——两者都进系统提示，谁也不是"覆盖"谁。
    */
@@ -247,7 +248,7 @@ function analyzeConfigSources(): Record<string, unknown> {
       scope: "mcp",
       sources: ["Maxma MCP 清单", ...piMcpFiles.map((p) => path.basename(path.dirname(p)) + "/mcp.json")],
       severity: "warning",
-      note: "Maxma 用 loadConfig 整体替换了 pi 的 mcp.json 发现：这里的服务器不会生效，只有 Maxma MCP 清单算数。",
+      note: "pi 原生 mcp.json 与 Maxma YAML 会合并；同名服务器以 Maxma 清单为准，其余原生条目保留。",
     });
   }
 
@@ -376,6 +377,13 @@ function buildManifest(deps: CapabilitiesDeps, gathered: Record<string, unknown>
     builtin_count: builtinCount,
     custom_count: customCount,
     categories,
+    // W1 工具发现：tool_search 常驻；codemode 只在非 read_only 档装配，
+    // read_only 下 MCP 的 codemode 暴露会降级为 deferred（由 tool_search 加载）。
+    discovery: {
+      tool_search: "always",
+      codemode: "mcp-only",
+      read_only_mcp_exposure: "deferred",
+    },
   };
 
   const providers = (gathered.providers as Array<Record<string, unknown>>) ?? [];
@@ -482,8 +490,13 @@ export function createCapabilitiesRoutes(deps: CapabilitiesDeps): Hono {
       /* noop */
     }
 
-    // 4. MCP 自动发现——kernel 无对应 RPC → []（同 Python sidecar 不可用分支）
-    result.discovered_mcp = [];
+    // 4. MCP 自动发现——从活跃 pi 会话的工具注册表读 `mcp__<server>__<tool>`；
+    //    没有活跃会话或 MCP 尚未连接时为空数组（不伪造静态条目）。
+    try {
+      result.discovered_mcp = deps.mcpTools?.() ?? [];
+    } catch {
+      result.discovered_mcp = [];
+    }
 
     // 5. Provider 列表（providers.yaml → 前端展示字段映射）
     try {

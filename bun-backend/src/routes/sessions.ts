@@ -533,6 +533,55 @@ export function createSessionsRoutes(deps: SessionsDeps): Hono {
     });
   });
 
+  // ── 克隆会话（HIST-CLONE-001）──
+  /** 复制当前叶为止的完整历史，不改变源会话。 */
+  app.post("/api/sessions/:sessionId/clone", async (c) => {
+    const sid = c.req.param("sessionId");
+    const cloned = await callRpc<{ session_id: string; session_file: string | null; entry_count: number }>(
+      deps,
+      "clone_session",
+      { session_id: sid },
+    );
+    if (!cloned.ok) return c.json({ detail: cloned.error }, 503);
+    if (!cloned.result.session_id) return c.json({ detail: "克隆失败：未生成新会话" }, 500);
+    const resumed = await createSessionViaKernel({ resume_session_id: cloned.result.session_id });
+    if (!resumed.ok) {
+      return c.json({ detail: `克隆已落盘但恢复失败：${resumed.error}`, session_id: cloned.result.session_id }, 500);
+    }
+    deps.audit?.("session", "clone", sid, `克隆 → ${cloned.result.session_id}`);
+    return c.json({
+      session_id: cloned.result.session_id,
+      source_session_id: sid,
+      entry_count: cloned.result.entry_count,
+    });
+  });
+
+  // ── 原始 entries（HIST-ENTRIES-001）──
+  /** pi 的 append-only 树条目；含废弃分支/压缩摘要，不是 get_messages 的投影。 */
+  app.get("/api/sessions/:sessionId/entries", async (c) => {
+    const sid = c.req.param("sessionId");
+    const limit = Number(c.req.query("limit")) || undefined;
+    const result = await callRpc<{ entries: unknown[]; total: number; truncated: boolean }>(
+      deps,
+      "get_entries",
+      { session_id: sid, ...(limit ? { limit } : {}) },
+    );
+    if (!result.ok) return c.json({ detail: result.error }, 404);
+    return c.json({ session_id: sid, ...result.result });
+  });
+
+  // ── 清空 steer/followUp 队列（QUEUE-CLEAR-001）──
+  app.post("/api/sessions/:sessionId/queue/clear", async (c) => {
+    const sid = c.req.param("sessionId");
+    const result = await callRpc<{ ok: boolean; steering: string[]; follow_up: string[]; cleared: number }>(
+      deps,
+      "clear_queue",
+      { session_id: sid },
+    );
+    if (!result.ok) return c.json({ detail: result.error }, 503);
+    return c.json({ session_id: sid, ...result.result });
+  });
+
   // ── 会话重命名（TREE-004）──
   app.put("/api/sessions/:sessionId/name", async (c) => {
     const sid = c.req.param("sessionId");
@@ -659,6 +708,23 @@ export function createSessionsRoutes(deps: SessionsDeps): Hono {
     );
     if (!result.ok) return c.json({ detail: result.error }, 404);
     return c.json({ session_id: sid, templates: result.result.templates });
+  });
+
+  // ── Extension commands（EXT-CMD-001）──
+  /**
+   * 列出 pi 扩展 `pi.registerCommand()` 注册的斜杠命令。与 prompt templates
+   * 分开：命令由扩展 handler 执行，模板会被展开成提示词；前端两类都进菜单，
+   * 但来源标签不同。
+   */
+  app.get("/api/sessions/:sessionId/commands", async (c) => {
+    const sid = c.req.param("sessionId");
+    const result = await callRpc<{ commands: Array<Record<string, unknown>> }>(
+      deps,
+      "get_commands",
+      { session_id: sid },
+    );
+    if (!result.ok) return c.json({ detail: result.error }, 404);
+    return c.json({ session_id: sid, commands: result.result.commands });
   });
 
   // ── 会话统计（TREE-004）──

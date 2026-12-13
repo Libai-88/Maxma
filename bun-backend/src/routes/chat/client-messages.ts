@@ -522,6 +522,10 @@ function validCanvasProject(payload: unknown): Record<string, unknown> | null {
           }
           await record.session.setModel(resolved.model);
         }
+        // pi 的 PromptOptions 只有 images / streamingBehavior / source，没有
+        // temperature/max_tokens；temperature 由模型/provider 决定，max_tokens
+        // 由模型目录决定。此前把这两个塞进 prompt 只是被引擎忽略的假参数，
+        // 会让用户以为调了有效。思考档位走 pi 的 session.setThinkingLevel。
         const promptOptions = {
           ...(typeof payload.thinking === "string" && payload.thinking
             ? { thinking_level: payload.thinking }
@@ -530,12 +534,6 @@ function validCanvasProject(payload: unknown): Record<string, unknown> | null {
               : {}),
           ...(providerId ? { provider_id: providerId } : {}),
           ...(modelName ? { model_name: modelName } : {}),
-          ...(typeof payload.temperature === "number" && payload.temperature >= -1 && payload.temperature <= 2
-            ? { temperature: payload.temperature }
-            : {}),
-          ...(typeof payload.max_tokens === "number" && payload.max_tokens > 0 && payload.max_tokens <= 65536
-            ? { max_tokens: Math.floor(payload.max_tokens) }
-            : {}),
         };
         if (payload.task_brief === true) {
           if (!record || !selectedModel) throw new Error("当前会话没有可用模型，无法进行需求对齐");

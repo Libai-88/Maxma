@@ -623,15 +623,13 @@ export default function ChatView() {
   )
 }
 
-/** 模型参数面板（chat store 的 currentModel / maxTokens / thinkingEnabled 等）。 */
+/** 模型参数面板（chat store 的 currentModel / thinkingEnabled 等）。 */
 function ModelSettings() {
-  const { currentModel, maxTokens, thinkingEnabled, setMaxTokens, toggleThinking } = useChatStore()
+  const { currentModel, thinkingEnabled, toggleThinking } = useChatStore()
   return (
     <div className="flex flex-col gap-2 border-y border-[var(--nd-rule)] py-3 text-meta">
       <p className="text-muted-foreground">当前模型：{currentModel || '默认'}</p>
-      <label className="block">输出上限
-        <input type="number" min={1} value={maxTokens ?? 0} onChange={(e) => setMaxTokens(Number(e.target.value))} className="mt-1 w-full border-x-0 border-y border-[var(--nd-rule-strong)] bg-[var(--nd-paper)] px-2 py-2 font-mono text-meta" />
-      </label>
+      <p className="text-muted-foreground">输出上限 / 温度由模型与 provider 决定（pi 不暴露为 per-prompt 参数）。</p>
       <label className="flex items-center gap-2">思考模式
         <input type="checkbox" checked={thinkingEnabled} onChange={() => toggleThinking(!thinkingEnabled)} />
       </label>

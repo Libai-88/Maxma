@@ -198,6 +198,33 @@ export function createSessionsApi(request: Request) {
         templates: Array<{ name: string; description: string; argument_hint?: string; source: string }>
       }>(`${sessPath(sessionId)}/prompt-templates`),
 
+    /** pi 扩展注册的斜杠命令（由扩展 handler 执行，不是提示词模板）。 */
+    getCommands: (sessionId: string) =>
+      request<{
+        session_id: string
+        commands: Array<{ name: string; description?: string; source: string; scope?: string }>
+      }>(`${sessPath(sessionId)}/commands`),
+
+    /** 原始 append-only entries（含废弃分支/压缩摘要，不是界面消息投影）。 */
+    getEntries: (sessionId: string, limit?: number) =>
+      request<{ session_id: string; entries: unknown[]; total: number; truncated: boolean }>(
+        `${sessPath(sessionId)}/entries${limit ? `?limit=${limit}` : ''}`,
+      ),
+
+    /** 克隆当前会话（复制完整历史，不改源会话）。 */
+    cloneSession: (sessionId: string) =>
+      request<{ session_id: string; source_session_id: string; entry_count: number }>(
+        `${sessPath(sessionId)}/clone`,
+        { method: 'POST', body: '{}' },
+      ),
+
+    /** 清空 steer/followUp 队列。 */
+    clearQueue: (sessionId: string) =>
+      request<{ session_id: string; ok: boolean; steering: string[]; follow_up: string[]; cleared: number }>(
+        `${sessPath(sessionId)}/queue/clear`,
+        { method: 'POST', body: '{}' },
+      ),
+
     /** 会话统计（覆盖含被压缩历史在内的全部 entry）。 */
     getSessionStats: (sessionId: string) =>
       request<Record<string, unknown>>(`${sessPath(sessionId)}/stats`),

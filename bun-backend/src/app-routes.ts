@@ -43,6 +43,7 @@ import { createGitRoutes } from "./routes/git";
 import { createHardwareRoutes } from "./routes/hardware";
 import { createMaxmaBlockerRoutes } from "./routes/maxma-blocker";
 import { createMcpRoutes } from "./routes/mcp";
+import { collectMcpTools } from "./routes/mcp/probe";
 import { createMcpTestRoutes } from "./routes/mcp-test";
 import { createMemoryRoutes } from "./routes/memory";
 import { createMetricsRoutes } from "./routes/metrics-route";
@@ -184,6 +185,7 @@ app.route("/", createExtensionMarketRoutes());
       sessionCount: () => hubSessions.size,
       endpoints: () =>
         [...new Set(app.routes.filter((r) => r.path.startsWith("/api")).map((r) => r.path))].sort(),
+      mcpTools: () => collectMcpTools({ sessions: hubSessions, callRpc: callKernelRpc }),
     }),
   );
 

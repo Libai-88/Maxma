@@ -19,21 +19,22 @@ import {
   createAgentSession,
   createCodemodeExtension,
   createMcpExtension,
+  createToolSearchExtension,
   getAgentDir,
   type AgentSession,
   type InlineExtension,
   type LoadExtensionsResult,
-  type McpServerEntry,
   type ModelRuntime,
 } from "@earendil-works/pi-coding-agent";
 
 import { createMaxmaApprovalExtension } from "./extensions/maxma-approval";
-import { MAXMA_ENABLED_DEFAULT_TOOLS } from "./pi-contract";
+import { MAXMA_ENABLED_DEFAULT_TOOLS, MAXMA_READ_ONLY_PERMISSION_MODE, MAXMA_TOOL_SEARCH_TOOL } from "./pi-contract";
 import { createMaxmaBlockerExtension } from "./extensions/maxma-blocker";
 import { createMaxmaPathPolicyExtension } from "./extensions/maxma-path-policy";
 import { createMaxmaAuditExtension } from "./extensions/maxma-audit";
 import { createMaxmaHooksExtension } from "./extensions/maxma-hooks";
 import { loadHooksConfig } from "./hooks/config";
+import { applyMcpExposurePolicy, loadMergedMcpConfig } from "./mcp";
 import { PathPolicy } from "./path-policy";
 import { resolveProjectTrust, type ProjectTrustDecision } from "./project-trust";
 import {
@@ -78,7 +79,10 @@ export function approvalExtensionFor(
  * 这几项**不接受禁用**：路径/审批/拒止是安全机制，关掉等于静默降级；遥测只在显式
  * 配置指纹时装配。禁用接口在 `kernel/extensions.ts` 里按 scope 硬拒。
  */
-export function buildExtensionFactories(opts: MaxmaSessionOptions): InlineExtension[] {
+export function buildExtensionFactories(
+  opts: MaxmaSessionOptions,
+  mcpScope?: { cwd: string; agentDir: string; projectTrusted: boolean },
+): InlineExtension[] {
   const extensionFactories: InlineExtension[] = [];
   const cwd = opts.cwd ?? process.cwd();
   // A4：用户钩子最先跑（可改写工具入参），之后 blocker/path-policy 再校验一次。
@@ -119,19 +123,55 @@ export function buildExtensionFactories(opts: MaxmaSessionOptions): InlineExtens
   // 审计在审批之后：只有获准执行的调用才进入 tool_execution_start；拒绝由
   // path/approval 扩展直接记 denied。auto 模式没有审批门，审计仍恒装配。
   extensionFactories.push(createMaxmaAuditExtension({ sessionId: opts.sessionId ?? "unknown", cwd }));
-  if (opts.mcpServers && opts.mcpServers.length > 0) {
-    const servers: McpServerEntry[] = opts.mcpServers.map((s) => ({
-      name: s.name,
-      config: s.config,
-      source: s.source,
-      scope: "extension" as const,
-    }));
-    extensionFactories.push(createCodemodeExtension());
+  // 工具发现是常驻能力：即使没有 MCP，插件/用户扩展也可以注册 `deferred`
+  // 工具；`tool_search` 本身由 defaultTools 里点名激活，不占默认内置工具位。
+  extensionFactories.push(createToolSearchExtension());
+  const mode = opts.permissionMode ?? "ask";
+  const mcpConfig = opts.mcpServers !== undefined
+    ? {
+        servers: applyMcpExposurePolicy(
+          opts.mcpServers.map((s) => ({
+            name: s.name,
+            config: s.config,
+            source: s.source,
+            scope: "extension" as const,
+          })),
+          mode,
+        ),
+        errors: [] as string[],
+      }
+    : mcpScope
+      ? loadMergedMcpConfig(mcpScope.cwd, mcpScope.agentDir, mcpScope.projectTrusted)
+      : undefined;
+  if (mcpConfig && mcpConfig.servers.length > 0) {
+    const servers = mcpConfig.servers;
+    const needsCodemode = servers.some((server) => {
+      const config = server.config as unknown as Record<string, unknown>;
+      const exposure = config.exposure === undefined ? "codemode" : config.exposure;
+      const perTool = config.toolExposure && typeof config.toolExposure === "object"
+        ? Object.values(config.toolExposure as Record<string, unknown>)
+        : [];
+      return exposure === "codemode" || perTool.includes("codemode");
+    });
+    // read_only 不装 codemode：MCP 的 codemode 暴露在该档降级为 deferred，
+    // 由 tool_search 逐个加载后直接调用，避免在只读档里塞一个脚本执行器。
+    // `autoEnableCodemode:false` 是 pi mcp.json 的显式关闭，同样尊重。
+    if (mode !== MAXMA_READ_ONLY_PERMISSION_MODE && needsCodemode && mcpConfig.autoEnableCodemode !== false) {
+      extensionFactories.push(createCodemodeExtension());
+    }
     extensionFactories.push(
       createMcpExtension({
-        // 官方 McpExtensionOptions.loadConfig：覆盖默认 mcp.json 发现，
-        // 返回官方 LoadedMcpConfig 形状（servers/errors 必填）。
-        loadConfig: () => ({ servers, errors: [] }),
+        // 原生优先：pi 的 `<agentDir>/mcp.json` + 受信任项目的 `.pi/mcp.json`，
+        // 再叠加 Maxma YAML（导入视图）。不传 loadConfig 时 pi 才走默认发现；
+        // 这里显式返回合并结果，既保留原生条目，也让 YAML 继续生效。
+        loadConfig: () => ({
+          servers,
+          errors: mcpConfig.errors,
+          ...(mcpConfig.autoEnableCodemode !== undefined
+            ? { autoEnableCodemode: mcpConfig.autoEnableCodemode }
+            : {}),
+          ...(mcpConfig.projectConfig ? { projectConfig: mcpConfig.projectConfig } : {}),
+        }),
       }),
     );
   }
@@ -160,7 +200,7 @@ function buildResourceLoader(
     cwd,
     agentDir,
     settingsManager,
-    extensionFactories: buildExtensionFactories(opts),
+    extensionFactories: buildExtensionFactories(opts, { cwd, agentDir, projectTrusted }),
     // 项目 `.agents/skills` 是项目资源：只有信任后才交给 pi。用户级技能与
     // 随包技能不受影响；这里必须和上面的 resolveProjectTrust 使用同一个结果。
     additionalSkillPaths: maxmaSkillPaths(cwd, opts.skillsEnabled !== false, projectTrusted),
@@ -228,8 +268,24 @@ export async function createMaxmaSessionWithExtensions(
   // 读文件时和 loadProjectTrustExtensions 的临时 false 状态打架。
   await resourceLoader.reload({ resolveProjectTrust: async () => projectTrust.trusted });
 
-  const defaultTools = [
+  const directCustomToolNames = (opts.customTools ?? [])
+    .filter((tool) =>
+      tool.defaultActive !== false &&
+      (tool.exposure === undefined || tool.exposure === "direct" || tool.exposure === "model-only")
+    )
+    .map((tool) => tool.name);
+  const activeTools = [
     ...MAXMA_DEFAULT_PI_TOOLS,
+    // tool_search 扩展注册为 inactive，必须在默认清单里点名激活。
+    // 它不替代直接工具；只是让 deferred/codemode 暴露的工具可被发现。
+    MAXMA_TOOL_SEARCH_TOOL,
+    ...directCustomToolNames,
+  ];
+  // `tools` 在 pi SDK 里同时是 registry 白名单。deferred/codemode 工具必须
+  // 出现在白名单里才能被 tool_search/codemode 找到，但不能因此进入活动集，
+  // 所以白名单 = 活动工具 + 其余自定义工具，创建后再把活动集收回 activeTools。
+  const registryTools = [
+    ...activeTools,
     ...(opts.customTools ?? []).map((tool) => tool.name),
   ];
 
@@ -245,7 +301,7 @@ export async function createMaxmaSessionWithExtensions(
     ...(opts.model !== undefined ? { model: opts.model } : {}),
     ...(opts.thinkingLevel !== undefined ? { thinkingLevel: opts.thinkingLevel } : {}),
     // 官方选项：工具白名单（未提供时启用 Maxma 的默认文件与代码工具集）
-    tools: opts.tools ?? defaultTools,
+    tools: opts.tools ?? registryTools,
     ...(opts.customTools !== undefined && opts.customTools.length > 0
       ? { customTools: opts.customTools }
       : {}),
@@ -261,8 +317,12 @@ export async function createMaxmaSessionWithExtensions(
   await session.bindExtensions({
     ...(opts.uiContext ? { uiContext: opts.uiContext, mode: "rpc" as const } : {}),
   });
+  // 不再 `setActiveToolsByName(getAllTools())`：那会把 pi 的所有内置工具
+  // （包括 powershell）和未要求激活的扩展工具一次性塞给模型，等于绕过
+  // defaultTools / tools 白名单。这里只把活动集收回到 Maxma 明确选择的
+  // 直接工具；deferred/codemode 工具仍留在 registry，等 tool_search 按需加载。
   if (opts.tools === undefined) {
-    session.setActiveToolsByName(session.getAllTools().map((tool) => tool.name));
+    session.setActiveToolsByName(activeTools);
   }
 
   // EXT-VISIBLE-001：官方返回的 extensionsResult 此前被整个丢掉——用户扩展
@@ -305,7 +365,7 @@ export async function probeExtensionsSnapshot(opts: MaxmaSessionOptions = {}): P
   await settingsManager.reload();
   let discovered: LoadExtensionsResult | undefined;
   const resourceLoader = buildResourceLoader(
-    { ...opts, mcpServers: undefined, permissionMode: "auto", requestFingerprintSecret: undefined },
+    { ...opts, mcpServers: [], permissionMode: "auto", requestFingerprintSecret: undefined },
     agentDir,
     (base) => {
       discovered = base;

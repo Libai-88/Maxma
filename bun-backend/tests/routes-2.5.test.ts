@@ -57,9 +57,10 @@ describe("tools / plugins / files（阶段 2.5a）", () => {
     expect(res.status).toBe(200);
     const tools = (await res.json()) as Array<Record<string, unknown>>;
     expect(Array.isArray(tools)).toBe(true);
-    expect(tools.length).toBe(26);
+    expect(tools.length).toBe(27);
     expect(tools.some((t) => t.name === "remember_memory" && t.source === "custom")).toBe(true);
     expect(tools.some((t) => t.name === "submit_plan" && t.source === "custom")).toBe(true);
+    expect(tools.some((t) => t.name === "tool_search" && t.category === "system")).toBe(true);
     expect(tools.some((t) => t.name === "code_search" && t.category === "code")).toBe(true);
     expect(tools.some((t) => t.name === "web_search" && t.category === "web")).toBe(true);
     expect(tools.some((t) => t.name === "list_automations")).toBe(false);
@@ -353,7 +354,7 @@ describe("health 四部件（阶段 2.5b）", () => {
       expect(comp.reason_code).toBeUndefined();
       expect(comp.summary).toBeUndefined();
     }
-    expect((body.native_tools as { detail: string }).detail).toBe("26 个工具");
+    expect((body.native_tools as { detail: string }).detail).toBe("27 个工具");
     expect((body.mcp_tools as { detail: string }).detail).toBe("0 个工具（未配置 MCP 服务器）");
     expect(body.provider_diagnostics_enabled).toBe(false);
     expect(typeof body.timestamp).toBe("number");
@@ -443,7 +444,7 @@ describe("capabilities 聚合（阶段 2.5c）", () => {
     const body = (await res.json()) as Record<string, unknown>;
 
     expect(typeof body.settings).toBe("object");
-    expect((body.tools as unknown[]).length).toBe(26);
+    expect((body.tools as unknown[]).length).toBe(27);
     expect(body.tool_categories).toBeDefined();
     const toolNames = (body.tools as Array<{ name: string }>).map((tool) => tool.name).sort();
     const availability = body.tool_availability as Record<string, { status: string; fallback?: string }>;
@@ -538,7 +539,7 @@ describe("capabilities 聚合（阶段 2.5c）", () => {
     expect((cowork.office_com as Record<string, unknown>).enabled).toBe(false);
     expect((cowork.model_router as Record<string, unknown>).local_only_blocks_cloud).toBe(true);
     expect((cowork.share as Record<string, unknown>).includes).toEqual(["artifacts", "sources.json", "README.md"]);
-    expect(feature("tools").builtin_count).toBe(7);
+    expect(feature("tools").builtin_count).toBe(8);
     expect(feature("tools").custom_count).toBe(19);
     // providers 可能含 opencode-zen 内置供应商（后台同步注入，与运行顺序无关）——
     // 只验证形状：providers 数组、total_models 与 providers 长度一致
@@ -609,6 +610,19 @@ describe("capabilities 聚合（阶段 2.5c）", () => {
       fs.rmSync(project, { recursive: true, force: true });
       fs.rmSync(agentDir, { recursive: true, force: true });
     }
+  });
+
+  test("GET /api/capabilities 的 discovered_mcp 来自活跃会话真实工具", async () => {
+    const { createCapabilitiesRoutes } = await import("../src/routes/capabilities");
+    const app = createCapabilitiesRoutes({
+      sessionCount: () => 1,
+      endpoints: () => [],
+      mcpTools: () => [{ name: "mcp__demo__echo", description: "echo", parameters: {}, exposure: "deferred" }],
+    });
+    const res = await app.request("/api/capabilities");
+    expect(res.status).toBe(200);
+    const body = await res.json() as { discovered_mcp: Array<{ name: string }> };
+    expect(body.discovered_mcp.map((tool) => tool.name)).toEqual(["mcp__demo__echo"]);
   });
 
   test("GET /api/skills/discovered → discovered skills array", async () => {

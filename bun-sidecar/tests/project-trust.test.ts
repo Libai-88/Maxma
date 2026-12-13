@@ -43,6 +43,7 @@ describe("kernel: project trust gate", () => {
         cwd: project.cwd,
         agentDir: project.agentDir,
         tools: [],
+        mcpServers: [],
       });
       try {
         expect(result.projectTrust.trusted).toBe(false);
@@ -67,6 +68,7 @@ describe("kernel: project trust gate", () => {
         cwd: project.cwd,
         agentDir: project.agentDir,
         tools: [],
+        mcpServers: [],
       });
       try {
         expect(result.projectTrust.trusted).toBe(false);
@@ -89,6 +91,7 @@ describe("kernel: project trust gate", () => {
         cwd: project.cwd,
         agentDir: project.agentDir,
         tools: [],
+        mcpServers: [],
       });
       try {
         expect(result.projectTrust.trusted).toBe(true);
@@ -113,6 +116,7 @@ describe("kernel: project trust gate", () => {
         cwd: project.cwd,
         agentDir: project.agentDir,
         tools: [],
+        mcpServers: [],
       });
       try {
         expect(trusted.projectTrust.source).toBe("project-store");
@@ -126,6 +130,7 @@ describe("kernel: project trust gate", () => {
         cwd: other.cwd,
         agentDir: project.agentDir,
         tools: [],
+        mcpServers: [],
       });
       try {
         expect(untrusted.projectTrust.trusted).toBe(false);

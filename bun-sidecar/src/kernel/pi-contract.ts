@@ -62,6 +62,7 @@ export const PI_CODING_AGENT_VALUE_EXPORTS = [
   "createAgentSession",
   "createCodemodeExtension",
   "createMcpExtension",
+  "createToolSearchExtension",
   "defineTool",
   "getAgentDir",
   "loadSkills",
@@ -252,8 +253,15 @@ export const MAXMA_CUSTOM_TOOLS = [
  */
 export const MAXMA_CONDITIONAL_TOOLS = ["subagent"] as const;
 
-/** kernel 内建的工具型扩展点（计划模式提交）。 */
-export const MAXMA_ENGINE_TOOL_EXTRAS = ["submit_plan"] as const;
+/** kernel 内建的工具型扩展点（计划模式提交、按需工具发现）。 */
+export const MAXMA_ENGINE_TOOL_EXTRAS = ["submit_plan", "tool_search"] as const;
+
+/**
+ * pi 官方工具发现扩展的工具名。扩展本身注册为 inactive；Maxma 在默认工具
+ * 清单里点名激活它，使 `deferred` / `codemode` 暴露的工具可被搜索后加载。
+ * 与 pi 的 `createToolSearchExtension()` 必须同源，改名时由 pi-contract 测试拦住。
+ */
+export const MAXMA_TOOL_SEARCH_TOOL = "tool_search";
 
 /**
  * pi 的 `ThinkingLevel` 全序（定义在 pi-agent-core 类型里，**不由 pi-coding-agent 根面再导出**）。
@@ -633,6 +641,11 @@ export const PI_RPC_METHODS = [
   "reload_session_resources",
   "get_context_usage",
   "get_thinking_levels",
+  "set_thinking_level",
+  "get_commands",
+  "get_entries",
+  "clone_session",
+  "clear_queue",
   "abort_compaction",
   "export_session_html",
   "export_session_jsonl",
@@ -723,6 +736,13 @@ export const BACKEND_SYNTHESIZED_EVENTS = [
  * 该测试对"审批门实际分支的档位集合"与本清单做**双向**差集校验，漏一侧当场红。
  */
 export const MAXMA_PERMISSION_MODES = ["read_only", "ask", "operate", "auto"] as const;
+
+/**
+ * 只读档的具名引用。需要按档位做能力收窄（如 MCP codemode→deferred）的代码
+ * 引用这个常量，而不是再抄一份 `"read_only"` 字面量——反副本测试会把
+ * 第三个档位字面量当成“第二份清单”。
+ */
+export const MAXMA_READ_ONLY_PERMISSION_MODE = MAXMA_PERMISSION_MODES[0];
 
 /**
  * 档位类型 = 上面清单的派生值（以前是第二个字面量联合，两处可以各漂各的）。

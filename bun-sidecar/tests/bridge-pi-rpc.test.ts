@@ -313,10 +313,26 @@ describe("kernel: pi RPC 覆盖（状态/树/编辑/导出/权限）", () => {
     expect(events.some((e) => e.event.type === "permission_mode_updated")).toBe(true);
   });
 
-  test("reload_mcp_for_session 是显式 noop（不假装热重载）", async () => {
+  test("reload_mcp_for_session 真实执行 reload 并返回 MCP 工具计数", async () => {
     const { replies, rpc } = await newSession({}, 70);
     await rpc("reload_mcp_for_session", {}, 71);
-    expect(resultOf<{ status: string }>(replies, 71).status).toBe("noop");
+    const result = resultOf<{ status: string; tool_count: number }>(replies, 71);
+    expect(result.status).toBe("reloaded");
+    expect(typeof result.tool_count).toBe("number");
+  });
+
+  test("set_thinking_level：非法档位报错，合法档位落到 session", async () => {
+    const { replies, errors, rpc } = await newSession({}, 72);
+    await rpc("set_thinking_level", { level: "ultra" }, 73);
+    expect(errors.some((e) => e.id === 73 && e.message.includes("不支持的思考档位"))).toBe(true);
+
+    await rpc("set_thinking_level", { level: "low" }, 74);
+    const applied = resultOf<{ ok: boolean; level: string }>(replies, 74);
+    expect(applied.ok).toBe(true);
+    await rpc("get_session_state", {}, 75);
+    // pi 会按当前模型能力钳制档位（这里是 off）；断言“回执值 = 会话真实值”，
+    // 而不是假装低档位一定被模型支持。
+    expect(resultOf<{ thinking_level: string }>(replies, 75).thinking_level).toBe(applied.level);
   });
 
   test("get_settings 只回显存在的点路径；set_settings 缺 path 报错", async () => {
@@ -476,6 +492,22 @@ describe("kernel: pi RPC 覆盖（状态/树/编辑/导出/权限）", () => {
     expect(typeof reloaded.tools).toBe("number");
   });
 
+  test("get_entries / clear_queue / clone_session：分别返回原始条目、清空队列、拒绝内存克隆", async () => {
+    const { replies, errors, rpc } = await newSession({}, 200);
+    await rpc("get_entries", { limit: 10 }, 201);
+    const entries = resultOf<{ entries: unknown[]; total: number; truncated: boolean }>(replies, 201);
+    expect(Array.isArray(entries.entries)).toBe(true);
+    expect(typeof entries.total).toBe("number");
+
+    await rpc("clear_queue", {}, 202);
+    const cleared = resultOf<{ ok: boolean; cleared: number }>(replies, 202);
+    expect(cleared.ok).toBe(true);
+    expect(cleared.cleared).toBe(0);
+
+    await rpc("clone_session", {}, 203);
+    expect(errors.some((e) => e.id === 203 && e.message.includes("未持久化"))).toBe(true);
+  });
+
   test("set_session_name：空串清除为 null，正常写入生效", async () => {
     const { replies, sessions, sid, rpc } = await newSession({}, 180);
     await rpc("set_session_name", { name: "  周报会话  " }, 181);
@@ -486,11 +518,14 @@ describe("kernel: pi RPC 覆盖（状态/树/编辑/导出/权限）", () => {
     expect(resultOf<{ name: string | null }>(replies, 182).name).toBeNull();
   });
 
-  test("list_prompt_templates / get_session_stats 透出引擎真实值", async () => {
+  test("list_prompt_templates / get_commands / get_session_stats 透出引擎真实值", async () => {
     const { replies, rpc } = await newSession({}, 190);
     await rpc("list_prompt_templates", {}, 191);
     const tpl = resultOf<{ templates: Array<{ name: string; source: string }> }>(replies, 191);
     expect(Array.isArray(tpl.templates)).toBe(true);
+    await rpc("get_commands", {}, 192);
+    const commands = resultOf<{ commands: Array<{ name: string; source: string }> }>(replies, 192);
+    expect(Array.isArray(commands.commands)).toBe(true);
     for (const t of tpl.templates) {
       expect(typeof t.name).toBe("string");
       // 只给来源标签，不外泄绝对路径
@@ -498,8 +533,8 @@ describe("kernel: pi RPC 覆盖（状态/树/编辑/导出/权限）", () => {
       expect(t.source).not.toContain("\\");
     }
 
-    await rpc("get_session_stats", {}, 192);
-    expect(resultOf(replies, 192).stats).toBeDefined();
+    await rpc("get_session_stats", {}, 193);
+    expect(resultOf(replies, 193).stats).toBeDefined();
   });
 
   test("clear_messages：叶指针回根 + 通知事件 + cleared 回执", async () => {

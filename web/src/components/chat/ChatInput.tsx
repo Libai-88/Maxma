@@ -42,8 +42,9 @@ export interface SlashCommandDef {
   name: string
   description: string
   usage?: string
-  /** PROMPT-TPL-001：来源标记。`template` = pi 发现的提示词模板（非本地命令）。 */
-  source?: 'local' | 'template'
+  /** PROMPT-TPL-001 / EXT-CMD-001：来源标记。`template` = pi 提示词模板，
+   * `extension` = pi 扩展 registerCommand 注册的命令。 */
+  source?: 'local' | 'template' | 'extension'
 }
 
 /** 与旧 useSlashCommands.ts 同一份清单（执行器在 ChatView）。 */
@@ -238,15 +239,27 @@ export function ChatInput(props: ChatInputProps) {
   useEffect(() => {
     if (!sessionId) return
     let alive = true
-    void api.getPromptTemplates(sessionId)
-      .then((res) => {
+    // 模板与扩展命令一起取：两者都进斜杠菜单，但模板会被引擎展开成提示词，
+    // 命令由扩展 handler 执行；缺任何一类，用户都只能盲打。
+    void Promise.all([
+      api.getPromptTemplates(sessionId),
+      api.getCommands(sessionId).catch(() => ({ commands: [] })),
+    ])
+      .then(([tpl, cmd]) => {
         if (!alive) return
-        setTemplates((res.templates ?? []).map((t) => ({
+        const templateItems: SlashCommandDef[] = (tpl.templates ?? []).map((t) => ({
           name: t.name,
           description: t.description || '提示词模板',
           usage: t.argument_hint ? `/${t.name} ${t.argument_hint}` : `/${t.name}`,
           source: 'template' as const,
-        })))
+        }))
+        const commandItems: SlashCommandDef[] = (cmd.commands ?? []).map((command) => ({
+          name: command.name,
+          description: command.description || '扩展命令',
+          usage: `/${command.name}`,
+          source: 'extension' as const,
+        }))
+        setTemplates([...templateItems, ...commandItems])
       })
       .catch(() => { /* 会话未就绪时静默：模板是增强项，不该阻断输入 */ })
     return () => { alive = false }

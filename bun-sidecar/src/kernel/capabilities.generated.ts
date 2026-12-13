@@ -76,6 +76,7 @@ export const GENERATED_CONDITIONAL_TOOLS: readonly string[] = [
 /** 引擎内建的工具型扩展点。 */
 export const GENERATED_EXTRA_TOOLS: readonly string[] = [
   "submit_plan",
+  "tool_search",
 ] as const;
 
 /** 引擎提供但默认不启用的内置工具（如 powershell）。 */
