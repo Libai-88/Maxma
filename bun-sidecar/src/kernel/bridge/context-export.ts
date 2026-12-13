@@ -12,6 +12,8 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 
+import { generateSummary } from "@earendil-works/pi-coding-agent";
+
 import { applyGoalAction } from "../goal";
 import { resolveProjectTrust } from "../project-trust";
 import { importSessionContent } from "../session-import";
@@ -195,14 +197,29 @@ export async function rpcListPromptTemplates(ctx: RpcContext): Promise<void> {
   // 用户只有盲打 `/name` 才会触发。`extensionRunner.getRegisteredCommands()` 是
   // 官方只读清单，和 promptTemplates 一起构成斜杠菜单的完整数据源。
 export async function rpcGetCommands(ctx: RpcContext): Promise<void> {
-  const { io, record, params, id } = ctx;
+  const { io, record, id } = ctx;
   const commands = record.session.extensionRunner.getRegisteredCommands().map((command) => ({
     name: command.invocationName ?? command.name,
     ...(command.description ? { description: command.description } : {}),
     source: (command.sourceInfo as { source?: string } | undefined)?.source ?? "extension",
     scope: (command.sourceInfo as { scope?: string } | undefined)?.scope ?? "user",
   }));
-  io.send(id, { commands });
+  // 与 pi 自己的斜杠清单同构：技能注册为 `skill:<name>`，source 标 skill。
+  // 此前只返回扩展命令，`/skill:xxx` 只能盲打（19.2）。
+  const skills = record.session.resourceLoader.getSkills().skills.map((skill) => ({
+    name: `skill:${skill.name}`,
+    description: skill.description,
+    source: "skill",
+    scope: (skill.sourceInfo as { scope?: string } | undefined)?.scope ?? "user",
+  }));
+  const seen = new Set<string>();
+  io.send(id, {
+    commands: [...commands, ...skills].filter((command) => {
+      if (seen.has(command.name)) return false;
+      seen.add(command.name);
+      return true;
+    }),
+  });
 }
 
 // ---- get_entries ----
@@ -332,6 +349,45 @@ export async function rpcGetMessages(ctx: RpcContext): Promise<void> {
       // 于是"每轮用了多少 token、哪个模型"在历史里永久丢失——清掉 localStorage
       // 缓存后脚注就没了。这里原样带上，字段保持可选：老客户端与既有测试不受影响。
       const out: Record<string, unknown> = { role: m.role ?? "unknown", content };
+      // 结构化块：工具调用/思考/图片只在 content 数组里，纯文本投影会永久丢失。
+      // 保留引擎原形状（只白名单字段，避免把任意内部对象带出去），前端按块重建工具卡。
+      if (Array.isArray(m.content)) {
+        const blocks: Array<Record<string, unknown>> = [];
+        for (const b of m.content) {
+          const block = b as Record<string, unknown>;
+          switch (block?.type) {
+            case "text":
+              blocks.push({ type: "text", text: block.text ?? "" });
+              break;
+            case "thinking":
+              blocks.push({ type: "thinking", thinking: block.thinking ?? "", ...(block.redacted ? { redacted: true } : {}) });
+              break;
+            case "toolCall":
+              blocks.push({
+                type: "toolCall",
+                id: block.id,
+                name: block.name,
+                arguments: block.arguments ?? {},
+                ...(block.namespace ? { namespace: block.namespace } : {}),
+              });
+              break;
+            case "image":
+              blocks.push({ type: "image", data: block.data, mimeType: block.mimeType });
+              break;
+            default:
+              break;
+          }
+        }
+        if (blocks.length > 0) out.blocks = blocks;
+      }
+      // toolResult 的配对键与结果元数据：没有这些，前端无法把结果贴回工具卡。
+      if (m.role === "toolResult") {
+        const tr = m as unknown as Record<string, unknown>;
+        if (typeof tr.toolCallId === "string") out.tool_call_id = tr.toolCallId;
+        if (typeof tr.toolName === "string") out.tool_name = tr.toolName;
+        if (typeof tr.isError === "boolean") out.is_error = tr.isError;
+        if (typeof tr.durationMs === "number") out.duration_ms = tr.durationMs;
+      }
       if (m.usage && typeof m.usage === "object" && !Array.isArray(m.usage)) out.usage = m.usage;
       if (typeof m.provider === "string" && m.provider) out.provider = m.provider;
       if (typeof m.model === "string" && m.model) out.model = m.model;
@@ -346,15 +402,17 @@ export async function rpcGetMessages(ctx: RpcContext): Promise<void> {
 export async function rpcCompact(ctx: RpcContext): Promise<void> {
   const { io, record, params, id } = ctx;
     // 官方 AgentSession.compact()：LLM 生成摘要条目替换旧上下文（非消息截断）。
-    // 契约保持 { compressed, removed_count, detail }；pi 语义下消息不删除，
-    // removed_count 恒 0，摘要在 detail 中体现。
+    // pi 语义下原文 entry 不删除，`removed_count` 不再是效果指标；真正的
+    // 效果看 tokensBefore / estimatedTokensAfter。保留 removed_count=0 兼容旧客户端。
     try {
       const customInstructions = params?.custom_instructions as string | undefined;
       const result = await record.session.compact(customInstructions);
       io.send(id, {
         compressed: true,
         removed_count: 0,
-        detail: `压缩完成（tokensBefore ${result?.tokensBefore ?? "?"}）`,
+        tokens_before: result?.tokensBefore ?? null,
+        tokens_after: result?.estimatedTokensAfter ?? null,
+        detail: `压缩完成（tokens ${result?.tokensBefore ?? "?"} → 约 ${result?.estimatedTokensAfter ?? "?"}）`,
       });
     } catch (err) {
       io.sendError(id, `compact failed: ${String(err)}`);
@@ -364,34 +422,55 @@ export async function rpcCompact(ctx: RpcContext): Promise<void> {
 
 // ---- session_recap ----
 export async function rpcSessionRecap(ctx: RpcContext): Promise<void> {
-  const { io, record, params, id } = ctx;
-    // 会话闲置回顾（GAP-B3-001，Maxma 应用层触发器）：官方
-    // getLastAssistantText() 捕获答案（取代 OMP 版独立订阅捕获）。
-    // 30s 兜底超时——超时返回空内容（前端对空回顾静默跳过）。
-    // RECAP-SILENT-001：回顾 prompt 走官方 prompt，但其流式事件/done 不应
-    // 泄漏给前端（OMP synthetic:true 同语义）——suppressEvents 期间订阅层丢弃。
-    const record0 = record;
-    record0.suppressEvents = true;
-    try {
-      const answer = await new Promise<string>((resolve) => {
-        const timer = setTimeout(() => resolve(""), 30_000);
-        record0.promptQueue = record0.promptQueue
-          .catch(() => {})
-          .then(async () => {
-            try {
-              await record0.session.prompt("请简要回顾当前对话：进展、已确认的事实与待办事项，80 字以内。");
-              await record0.session.waitForIdle();
-              clearTimeout(timer);
-              resolve(record0.session.getLastAssistantText() ?? "");
-            } catch {
-              clearTimeout(timer);
-              resolve("");
-            }
-          });
-      });
-      io.send(id, { recap: answer });
-    } finally {
-      record0.suppressEvents = false;
-    }
+  const { io, record, id } = ctx;
+  // 会话闲置回顾（GAP-B3-001）：只生成摘要，**不往真实会话里写一轮问答**。
+  // 旧实现走 session.prompt，回顾提示与回答会作为 user/assistant 落盘并进入
+  // 后续上下文（19.8）；这里改用 pi 的 generateSummary，直接对当前消息做一次性
+  // 摘要请求，不 append entry、不发会话事件。
+  const messages = record.session.messages;
+  if (!Array.isArray(messages) || messages.length === 0) {
+    io.send(id, { recap: "" });
     return;
   }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 30_000);
+  try {
+    const session = record.session as unknown as {
+      _getSummarizationRequestAuth?: (
+        model: unknown,
+        signal?: AbortSignal,
+      ) => Promise<{
+        model: unknown;
+        apiKey?: string;
+        headers?: Record<string, string>;
+        env?: Record<string, string>;
+        thinkingLevel?: string;
+      }>;
+      agent?: { streamFunction?: unknown };
+      settingsManager?: { getRetrySettings?: () => unknown };
+    };
+    const request = session._getSummarizationRequestAuth
+      ? await session._getSummarizationRequestAuth(record.session.model, controller.signal)
+      : { model: record.session.model };
+    const recap = await generateSummary(
+      messages,
+      request.model as never,
+      undefined,
+      request.apiKey,
+      request.headers,
+      controller.signal,
+      "请简要回顾当前对话：进展、已确认的事实与待办事项，80 字以内。",
+      undefined,
+      request.thinkingLevel as never,
+      session.agent?.streamFunction as never,
+      request.env,
+    );
+    io.send(id, { recap: recap.trim() });
+  } catch {
+    // 回顾是增强项：失败/超时返回空串，前端静默跳过；绝不影响会话本体。
+    io.send(id, { recap: "" });
+  } finally {
+    clearTimeout(timer);
+  }
+}

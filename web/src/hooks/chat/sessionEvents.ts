@@ -272,10 +272,13 @@ export function handleSessionEvent(sid: string, event: ServerEvent, ch: SessionC
     }
     // 在当前 turn 事件流中追加压缩通知
     if (ch.currentTurn) {
+      const tokenNote = typeof payload.before_tokens === 'number'
+        ? `${payload.before_tokens} → 约 ${payload.after_tokens ?? '?'} tokens`
+        : `${payload.removed_count ?? 0} 条消息`
       ch.currentTurn.events.push({
         kind: 'system',
         detail: 'context_compressed',
-        content: `上下文已压缩：移除 ${payload.removed_count ?? 0} 条消息` +
+        content: `上下文已压缩：${tokenNote}` +
           (payload.summary_preview ? `，摘要：${payload.summary_preview}` : ''),
         timestamp: Date.now(),
       })

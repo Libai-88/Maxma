@@ -280,12 +280,13 @@ export function mapPiAgentEventToMaxma(
   }
 
   if (type === "compaction_end") {
-    const result = e.result as { summary?: string; tokensBefore?: number } | undefined;
+    const result = e.result as { summary?: string; tokensBefore?: number; estimatedTokensAfter?: number } | undefined;
     return {
       type: "context_compressed",
       payload: {
         summary_preview: (result?.summary ?? "").slice(0, 200),
         before_tokens: result?.tokensBefore,
+        after_tokens: result?.estimatedTokensAfter,
         action: "context-full",
         skipped: false,
         aborted: e.aborted ?? false,

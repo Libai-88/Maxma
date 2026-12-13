@@ -55,7 +55,7 @@ export interface SessionsDeps {
   version: string;
 }
 
-const ROLE_MAP: Record<string, string> = { user: "human", assistant: "ai" };
+const ROLE_MAP: Record<string, string> = { user: "human", assistant: "ai", toolResult: "tool" };
 
 /**
  * 会话标题的兜底：第一条用户消息的纯文本（≤60 字）。
@@ -404,7 +404,13 @@ export function createSessionsRoutes(deps: SessionsDeps): Hono {
     if (record.currentGuard !== null) {
       return c.json({ detail: "Agent 正在处理中，请等待本轮完成后压缩" }, 409);
     }
-    const result = await callRpc<{ compressed: boolean; removed_count: number; detail: string }>(
+    const result = await callRpc<{
+      compressed: boolean;
+      removed_count: number;
+      tokens_before?: number | null;
+      tokens_after?: number | null;
+      detail: string;
+    }>(
       deps,
       "compact",
       { session_id: sid, keep_last: keepLast },
@@ -413,6 +419,8 @@ export function createSessionsRoutes(deps: SessionsDeps): Hono {
     return c.json({
       compressed: result.result.compressed,
       removed_count: result.result.removed_count,
+      tokens_before: result.result.tokens_before ?? null,
+      tokens_after: result.result.tokens_after ?? null,
       detail: result.result.detail,
     });
   });

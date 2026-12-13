@@ -73,7 +73,7 @@ export function createSessionsApi(request: Request) {
 
     // GAP-CMD-001：压缩上下文历史（斜杠命令 /compact）
     compactSession: (id: string, keepLast: number = 20) =>
-      request<{ compressed: boolean, removed_count: number, detail: string }>(`${sessPath(id)}/compact?keep_last=${keepLast}`, { method: 'POST' }),
+      request<{ compressed: boolean, removed_count: number, tokens_before?: number | null, tokens_after?: number | null, detail: string }>(`${sessPath(id)}/compact?keep_last=${keepLast}`, { method: 'POST' }),
 
     getSessionPermissionMode: (sessionId: string) =>
       request<SessionPermissionModeResponse>(
@@ -116,7 +116,7 @@ export function createSessionsApi(request: Request) {
 
     /** 把 leaf 移到某个 entry（不删除任何条目）。 */
     navigateTree: (sessionId: string, targetId: string, summarize = false) =>
-      request<{ cancelled: boolean; aborted?: boolean; leaf_id: string | null }>(
+      request<{ cancelled: boolean; aborted?: boolean; leaf_id: string | null; editor_text?: string | null }>(
         `${sessPath(sessionId)}/tree/navigate`,
         { method: 'POST', body: JSON.stringify({ target_id: targetId, summarize }) },
       ),

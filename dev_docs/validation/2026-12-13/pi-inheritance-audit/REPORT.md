@@ -933,3 +933,65 @@ Maxma 的 `pi-contract.ts` 是一个很好的设计：把对 pi 的名字依赖�
 2. **再做 19.1 升级 spike**：单独分支，不和其他功能混；升级通过后再评估 19.3 / 19.7 是否能用新 API 简化。
 3. **最后做 19.3 / 19.6 / 19.8**：历史保真、树体验、回顾去污染，改动面较大但收益长期。
 4. 19.9 按产品优先级排，不阻塞主线。
+
+## 20. 第二轮优化执行记录（2026-12-13）
+
+按 §19.10 的顺序执行 N1–N7；M2 的真实 MCP OAuth 按用户要求暂缓。
+
+### 20.1 N1 手动压缩回执
+
+- `rpcCompact()` 改为返回 `tokens_before` / `tokens_after`，`removed_count` 保留为 0 兼容旧客户端；`/api/sessions/:id/compact`、`/compress` 与前端类型同步。
+- `/compact` 提示改为 token 变化；自动压缩 `compaction_end` 事件增加 `after_tokens`，轮次内文案优先显示前后 token。
+- 新增 sidecar compact 回执测试；更新 backend 路由精确响应与 contract snapshot。
+
+### 20.2 N2 设置热生效
+
+- `set_settings` 对 `steeringMode` / `followUpMode` 走 `setSteeringMode` / `setFollowUpMode`，对 `cacheWarming` 走 `setCacheWarmingMode`；非法枚举在落盘前拒绝。
+- 测试断言当前会话 `session.steeringMode` / `followUpMode` 立即变化、`get_settings` 读回新值，非法值不改状态。
+- 设置页“缓存预热”说明从“仅全局生效”改为“保存后当前会话立即生效”。
+
+### 20.3 N3 技能命令进入斜杠菜单
+
+- `get_commands` 现在聚合扩展命令与 `resourceLoader.getSkills().skills`，技能命名为 `skill:<name>`，`source: "skill"`，并按名称去重。
+- 前端命令类型新增 `skill` 来源，补全列表显示“技能”标签，选中后插入 `/skill:<name> `。
+
+### 20.4 N4 升级 pi 1.10.0
+
+- `bun-sidecar` / `bun-backend` 的直接依赖与 overrides 全部升到 `1.10.0`，补 `@earendil-works/pi-schema`；`PI_ENGINE_VERSION` 同步。
+- 1.10 新增 provider api `google-interactions`，已登记进 `PI_PROVIDER_APIS`，避免运行时把新 api 名判成非法。
+- 回归中发现并修复：`google-interactions` 契约对账失败、`compaction_end` 快照新增字段。
+- **真实模型验证**：用 `spark-x2.6` 直连 `https://maas-api.cn-huabei-1.xf-yun.com/v2` 创建 pi 1.10.0 会话，返回 `pi110 通过。`，事件链覆盖 `agent_start → turn_start → message_start/update/end → turn_end → agent_end → agent_settled`。验证脚本与临时目录已清理，API key 未落盘。
+
+### 20.5 N5 历史保真
+
+- `get_messages` 在原有 `{role, content, usage, provider, model, timestamp}` 上增加结构化 `blocks`（text/thinking/toolCall/image），`toolResult` 增加 `tool_call_id` / `tool_name` / `is_error` / `duration_ms`。
+- backend 角色映射新增 `toolResult → tool`；前端 `backendMessagesToTurns` 按 blocks 重建思考块与工具卡，按 `tool_call_id` 把结果贴回调用；孤儿工具结果保留为工具卡；`custom` 消息保留为系统事件。
+- 新增 sidecar 结构化历史测试与前端“工具调用 + 结果重建”测试。
+
+### 20.6 N6 会话树摘要与编辑回填
+
+- `navigateTree` API 类型补 `editor_text`；树对话框新增“切走未总结的分支时生成摘要”开关（默认开），导航时透传 `summarize`。
+- pi 返回 `editor_text` 时通过 `maxma:set-composer` 回填输入框并聚焦；`cancelled` 时明确提示，不再假装切换成功。
+
+### 20.7 N7 闲置回顾去污染
+
+- `session_recap` 不再调用 `session.prompt`，改用 `generateSummary` 对当前消息做一次性摘要；不 append entry、不发会话事件、不压全局事件。
+- 空会话直接返回空 recap；超时/鉴权失败返回空串。新增测试锁“回顾失败时父会话 entry 数与消息数不变”。
+- 说明：当前通过 pi 的 `_getSummarizationRequestAuth` 取摘要请求鉴权（私有方法）；升级引擎时需用契约测试兜住，若上游移除要切换到公开鉴权入口。
+
+### 20.8 回归结果
+
+- `bun-sidecar/tests`：448 pass / 0 fail。
+- `bun-backend/tests`：645 pass / 0 fail。
+- `web/tests`：312 pass / 0 fail。
+- `bun-sidecar` / `bun-backend` / `web` 三端 `tsc --noEmit`：0 错。
+- `bun run --cwd web build`：成功（仅既有 chunk size warning）。
+- 真实 `spark-x2.6` + pi 1.10.0 会话：通过。
+
+### 20.9 仍未覆盖
+
+- M2 真实 MCP OAuth：用户明确暂缓；仓库仍无 OAuth MCP server。
+- 19.7 子 Agent usage 入父账本：不在本轮 N1–N7 顺序内，未改。
+- N5 图片块已随 `blocks` 返回，但前端工具卡尚未渲染图片；自定义消息目前以系统事件展示，未做专用卡片。
+- N6 标签编辑（`appendLabelChange`）仍是只读，未接写入。
+- N4 的 codemode / MCP 协议变化只跑了现有自动化与真实简单对话，未对真实 OAuth MCP server 做端到端。

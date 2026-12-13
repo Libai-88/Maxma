@@ -358,6 +358,28 @@ describe("kernel: pi RPC 覆盖（状态/树/编辑/导出/权限）", () => {
     expect(resultOf<{ ok?: boolean }>(replies, 91).ok).toBe(true);
   });
 
+  test("set_settings 队列模式 / 缓存预热热生效到当前会话", async () => {
+    const { replies, errors, sessions, sid, rpc } = await newSession({}, 92);
+    const session = sessions.get(sid)!.session;
+
+    await rpc("set_settings", { path: "steeringMode", value: "one-at-a-time" }, 93);
+    expect(resultOf<{ ok?: boolean }>(replies, 93).ok).toBe(true);
+    expect(session.steeringMode).toBe("one-at-a-time");
+
+    await rpc("set_settings", { path: "followUpMode", value: "one-at-a-time" }, 94);
+    expect(resultOf<{ ok?: boolean }>(replies, 94).ok).toBe(true);
+    expect(session.followUpMode).toBe("one-at-a-time");
+
+    await rpc("set_settings", { path: "cacheWarming", value: "off" }, 95);
+    await rpc("get_settings", { paths: ["cacheWarming"] }, 96);
+    expect(resultOf<{ settings: Record<string, unknown> }>(replies, 96).settings.cacheWarming).toBe("off");
+
+    // 非法枚举：报错且不改当前会话状态
+    await rpc("set_settings", { path: "steeringMode", value: "sometimes" }, 97);
+    expect(errors.some((e) => e.id === 97 && e.message.includes("不支持的 steeringMode"))).toBe(true);
+    expect(session.steeringMode).toBe("one-at-a-time");
+  });
+
   test("undo：没有用户回合 → 明确 0 撤回；有用户回合 → 叶指针回退", async () => {
     const { replies, sessions, sid, rpc } = await newSession({}, 100);
     await rpc("undo", {}, 101);

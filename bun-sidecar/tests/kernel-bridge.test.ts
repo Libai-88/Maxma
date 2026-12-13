@@ -757,6 +757,27 @@ describe("kernel: pi RPC bridge", () => {
     expect(errors.some((e) => e.id === 55 && e.message.includes("objective is required"))).toBe(true);
   });
 
+  test("session_recap 不再往真实会话写问答（失败时 entries 保持不变）", async () => {
+    const { io, replies } = fakeIo();
+    const sessions = new Map<string, PiSessionRecord>();
+    const pendingPlans = new Map();
+    await handlePiCreateSession({ io, sessions, pendingPlans }, { cwd: import.meta.dir, in_memory: true }, 63);
+    const sid = (replies[0]!.result as { session_id: string }).session_id;
+    const record = sessions.get(sid)!;
+    (record.session.messages as Array<Record<string, unknown>>).push(
+      { role: "user", content: "已经完成的讨论", timestamp: Date.now() },
+    );
+    const before = record.session.sessionManager.getEntryCount();
+    // 摘要请求直接失败：仍必须是空 recap，且父会话没有任何新增 entry。
+    (record.session as unknown as { _getSummarizationRequestAuth?: unknown })._getSummarizationRequestAuth =
+      async () => { throw new Error("no auth"); };
+
+    await handlePiSessionRpc({ io, sessions, pendingPlans }, "session_recap", sid, {}, 64);
+    expect((replies.find((r) => r.id === 64)!.result as { recap: string }).recap).toBe("");
+    expect(record.session.sessionManager.getEntryCount()).toBe(before);
+    expect(record.session.messages).toHaveLength(1);
+  });
+
   test("session_recap 静默旁路 + 已删除的工作流 RPC 必须响亮落到 unsupported 兜底", async () => {
     const { io, replies, errors, events } = fakeIo();
     const sessions = new Map<string, PiSessionRecord>();
@@ -770,7 +791,6 @@ describe("kernel: pi RPC bridge", () => {
     expect(recap.recap).toBe("");
     // RECAP-SILENT-001：回顾期间的 prompt 事件不应泄漏（无 done 事件）
     expect(events.some((e) => e.event.type === "done")).toBe(false);
-
     // `execute_workflow_step` 随死的 REST 工作流面一起删除（2026-11-02：唯一的调用方
     // `routes/workflows.ts` 用空 deps 挂载，sidecar 分支永不可达）。这里锁的是删除后的
     // 形状：调它必须落到 `not yet migrated` 兜底报错，而不是静默黑洞，也不再产生
@@ -786,6 +806,124 @@ describe("kernel: pi RPC bridge", () => {
     expect(errors.some((e) => e.id === 62 && e.message.includes("not yet migrated"))).toBe(true);
     expect(events.some((e) => e.event.type.startsWith("workflow_"))).toBe(false);
     expect(sessions.has(sid)).toBe(true);
+  });
+
+  test("get_messages 保留工具调用/结果/思考块，不再只拼纯文本", async () => {
+    const { io, replies } = fakeIo();
+    const sessions = new Map<string, PiSessionRecord>();
+    await handlePiCreateSession({ io, sessions }, { cwd: import.meta.dir, in_memory: true }, 40);
+    const sid = (replies[0]!.result as { session_id: string }).session_id;
+    const record = sessions.get(sid)!;
+    (record.session.messages as Array<Record<string, unknown>>).push(
+      { role: "user", content: "列目录", timestamp: 1_700_000_000_000 },
+      {
+        role: "assistant",
+        content: [
+          { type: "thinking", thinking: "先看文件" },
+          { type: "toolCall", id: "call-1", name: "bash", arguments: { command: "ls" } },
+        ],
+        timestamp: 1_700_000_001_000,
+      },
+      {
+        role: "toolResult",
+        toolCallId: "call-1",
+        toolName: "bash",
+        isError: false,
+        durationMs: 12,
+        content: [{ type: "text", text: "a.txt\nb.txt" }],
+        timestamp: 1_700_000_002_000,
+      },
+    );
+
+    await handlePiSessionRpc({ io, sessions, pendingPlans: new Map() }, "get_messages", sid, { limit: 10 }, 41);
+    const got = replies.find((r) => r.id === 41)!.result as {
+      messages: Array<Record<string, unknown>>;
+    };
+    const assistant = got.messages.find((m) => m.role === "assistant")!;
+    expect(assistant.blocks).toEqual([
+      { type: "thinking", thinking: "先看文件" },
+      { type: "toolCall", id: "call-1", name: "bash", arguments: { command: "ls" } },
+    ]);
+    expect(assistant.content).toBe("");
+
+    const toolResult = got.messages.find((m) => m.role === "toolResult")!;
+    expect(toolResult.tool_call_id).toBe("call-1");
+    expect(toolResult.tool_name).toBe("bash");
+    expect(toolResult.is_error).toBe(false);
+    expect(toolResult.duration_ms).toBe(12);
+    expect(toolResult.content).toBe("a.txt\nb.txt");
+  });
+
+  test("get_commands 合并技能命令，重名只保留第一条", async () => {
+    const { io, replies, errors } = fakeIo();
+    const sessions = new Map<string, PiSessionRecord>();
+    const record = {
+      io,
+      session: {
+        extensionRunner: {
+          getRegisteredCommands: () => [
+            { name: "deploy", invocationName: "deploy", description: "部署", sourceInfo: { source: "project", scope: "project" } },
+          ],
+        },
+        resourceLoader: {
+          getSkills: () => ({
+            diagnostics: [],
+            skills: [
+              { name: "pdf", description: "PDF 处理", sourceInfo: { source: "user", scope: "user" } },
+              { name: "pdf", description: "重复技能", sourceInfo: { source: "user", scope: "user" } },
+            ],
+          }),
+        },
+      },
+    } as unknown as PiSessionRecord;
+    sessions.set("s-cmd", record);
+
+    await handlePiSessionRpc(
+      { io, sessions, pendingPlans: new Map() } as never,
+      "get_commands",
+      "s-cmd",
+      {},
+      31,
+    );
+
+    expect(errors).toEqual([]);
+    const result = replies.find((r) => r.id === 31)!.result as {
+      commands: Array<{ name: string; source: string; scope?: string }>;
+    };
+    expect(result.commands.map((c) => c.name)).toEqual(["deploy", "skill:pdf"]);
+    expect(result.commands[1]!.source).toBe("skill");
+    expect(result.commands[1]!.scope).toBe("user");
+  });
+
+  test("compact 回执带 tokensBefore / estimatedTokensAfter，removed_count 仅兼容旧客户端", async () => {
+    const { io, replies, errors } = fakeIo();
+    const sessions = new Map<string, PiSessionRecord>();
+    const record = {
+      io,
+      session: {
+        compact: async (customInstructions?: string) => {
+          expect(customInstructions).toBe("保留决策");
+          return { tokensBefore: 1_200, estimatedTokensAfter: 300 };
+        },
+      },
+    } as unknown as PiSessionRecord;
+    sessions.set("s-compact", record);
+
+    await handlePiSessionRpc(
+      { io, sessions, pendingPlans: new Map() } as never,
+      "compact",
+      "s-compact",
+      { custom_instructions: "保留决策" },
+      30,
+    );
+
+    expect(errors).toEqual([]);
+    const result = replies.find((r) => r.id === 30)!.result as Record<string, unknown>;
+    expect(result.compressed).toBe(true);
+    expect(result.removed_count).toBe(0);
+    expect(result.tokens_before).toBe(1_200);
+    expect(result.tokens_after).toBe(300);
+    expect(String(result.detail)).toContain("1200");
   });
 
   test("get_messages / compact / settings / undo 契约形状", async () => {

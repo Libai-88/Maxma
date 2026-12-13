@@ -171,7 +171,10 @@ describe("session-compress REST（阶段 2.3b）", () => {
       sessions,
       callRpc: async (method, params) => {
         calls.push({ method, params });
-        return { ok: true as const, result: { compressed: true, removed_count: 3, detail: "压缩完成" } };
+        return {
+          ok: true as const,
+          result: { compressed: true, removed_count: 3, tokens_before: 1200, tokens_after: 300, detail: "压缩完成" },
+        };
       },
     });
 
@@ -181,7 +184,14 @@ describe("session-compress REST（阶段 2.3b）", () => {
     sessions.set("s1", {});
     const ok = await app.request("/api/sessions/s1/compress", { method: "POST" });
     expect(ok.status).toBe(200);
-    expect(await ok.json()).toEqual({ compressed: true, method: "sidecar", removed_count: 3, detail: "压缩完成" });
+    expect(await ok.json()).toEqual({
+      compressed: true,
+      method: "sidecar",
+      removed_count: 3,
+      tokens_before: 1200,
+      tokens_after: 300,
+      detail: "压缩完成",
+    });
 
     const fresh = await app.request("/api/sessions/s1/fresh-compact", { method: "POST" });
     expect(fresh.status).toBe(200);

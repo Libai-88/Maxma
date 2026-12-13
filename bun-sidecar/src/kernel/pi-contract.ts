@@ -41,7 +41,7 @@
  * `engine-info.ts` 在 pi 报 "0.0.0" 时回落到本值。
  * `scripts/upgrade-pi.mjs` bump 时会一并改写它，避免又多一处手抄。
  */
-export const PI_ENGINE_VERSION = "1.5.0";
+export const PI_ENGINE_VERSION = "1.10.0";
 
 /** Maxma 直接依赖的 pi 包。两处 workspace 必须同版本（engine-boundary 校验）。 */
 export const PI_PACKAGES = [
@@ -284,6 +284,7 @@ export const PI_PROVIDER_APIS = [
   "anthropic-messages",
   "bedrock-converse-stream",
   "google-generative-ai",
+  "google-interactions",
   "google-vertex",
   "mistral-conversations",
   "pi-messages",

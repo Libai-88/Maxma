@@ -62,6 +62,8 @@ export function SessionTreeDialog({ sessionId, open, onClose, onNavigated, onFor
   const [nodes, setNodes] = useState<TreeNode[]>([])
   const [leafId, setLeafId] = useState<string | null>(null)
   const [busyId, setBusyId] = useState<string | null>(null)
+  // TREE-004：切走带未总结的分支时，让 pi 生成分支摘要（默认开，用户可关）。
+  const [summarize, setSummarize] = useState(true)
 
   const load = useCallback(async () => {
     if (!sessionId) return
@@ -92,9 +94,19 @@ export function SessionTreeDialog({ sessionId, open, onClose, onNavigated, onFor
     }
     setBusyId(node.id)
     try {
-      await api.navigateTree(sessionId, node.id, false)
-      setLeafId(node.id)
-      showToast('已切换到该分支点', 'info')
+      const result = await api.navigateTree(sessionId, node.id, summarize)
+      if (result.cancelled) {
+        showToast('切换已取消', 'info')
+        return
+      }
+      setLeafId(result.leaf_id ?? node.id)
+      // pi 在目标为用户消息时回传原文：回填输入框，接着改问法重发，而不是让用户
+      // 自己从气泡里复制。没有原文（assistant/tool 节点）就只切分支。
+      if (result.editor_text) {
+        window.dispatchEvent(new CustomEvent('maxma:set-composer', { detail: result.editor_text }))
+        window.dispatchEvent(new CustomEvent('maxma:focus-composer'))
+      }
+      showToast(result.editor_text ? '已切换，原消息已回填输入框' : '已切换到该分支点', 'info')
       onNavigated?.()
       await load()
     } catch (e) {
@@ -144,6 +156,16 @@ export function SessionTreeDialog({ sessionId, open, onClose, onNavigated, onFor
             这段对话的所有分支。点一行切回该处继续，或从该点分出一个新会话——都不会删除已有内容。
           </DialogDescription>
         </DialogHeader>
+
+        <label className="flex items-center gap-2 text-caption text-muted-foreground">
+          <input
+            type="checkbox"
+            checked={summarize}
+            onChange={(e) => setSummarize(e.target.checked)}
+            className="size-3.5 accent-[var(--primary)]"
+          />
+          切走未总结的分支时生成摘要（留在原分支的结论不会丢）
+        </label>
 
         {loading ? (
           <div className="flex items-center justify-center gap-2 py-10 text-sm text-muted-foreground">

@@ -43,8 +43,8 @@ export interface SlashCommandDef {
   description: string
   usage?: string
   /** PROMPT-TPL-001 / EXT-CMD-001：来源标记。`template` = pi 提示词模板，
-   * `extension` = pi 扩展 registerCommand 注册的命令。 */
-  source?: 'local' | 'template' | 'extension'
+   * `extension` = pi 扩展 registerCommand 注册的命令，`skill` = pi 技能命令。 */
+  source?: 'local' | 'template' | 'extension' | 'skill'
 }
 
 /** 与旧 useSlashCommands.ts 同一份清单（执行器在 ChatView）。 */
@@ -255,9 +255,9 @@ export function ChatInput(props: ChatInputProps) {
         }))
         const commandItems: SlashCommandDef[] = (cmd.commands ?? []).map((command) => ({
           name: command.name,
-          description: command.description || '扩展命令',
-          usage: `/${command.name}`,
-          source: 'extension' as const,
+          description: command.description || (command.source === 'skill' ? '技能命令' : '扩展命令'),
+          usage: command.source === 'skill' ? `/${command.name} ` : `/${command.name}`,
+          source: command.source === 'skill' ? 'skill' as const : 'extension' as const,
         }))
         setTemplates([...templateItems, ...commandItems])
       })

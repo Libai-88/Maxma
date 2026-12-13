@@ -316,7 +316,7 @@ export default function SettingsView() {
           </SettingBlock>
 
           <SettingBlock title="模型行为" desc="缓存预热、默认思考档位，以及回答里是否展示推理过程。" active={activeSection === 'model'}>
-            <Row label="缓存预热" desc="在跑或空闲时保持模型侧提示缓存的热度，减少重复计费。仅全局生效。">
+            <Row label="缓存预热" desc="在跑或空闲时保持模型侧提示缓存的热度，减少重复计费。保存后当前会话立即生效。">
               <select className="border-y border-[var(--nd-rule-strong)] bg-[var(--nd-paper)] px-2 py-1.5 font-mono text-caption" aria-label="缓存预热"
                 value={String(settings['cacheWarming'] ?? 'streaming')} onChange={(e) => set('cacheWarming', e.target.value)}>
                 <option value="streaming">运行中预热</option>

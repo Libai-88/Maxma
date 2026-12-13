@@ -39,11 +39,33 @@ export async function rpcSetSettings(ctx: RpcContext): Promise<void> {
       io.sendError(id, "Missing required parameter: path");
       return;
     }
+    // 先校验再落盘：非法枚举不该先写进 settings 再报错。
+    if (path === "steeringMode" && value !== "all" && value !== "one-at-a-time") {
+      io.sendError(id, `不支持的 steeringMode: ${String(value)}`);
+      return;
+    }
+    if (path === "followUpMode" && value !== "all" && value !== "one-at-a-time") {
+      io.sendError(id, `不支持的 followUpMode: ${String(value)}`);
+      return;
+    }
+    if (path === "cacheWarming" && value !== "off" && value !== "streaming" && value !== "idle") {
+      io.sendError(id, `不支持的 cacheWarming: ${String(value)}`);
+      return;
+    }
     try {
       // 官方 applyOverrides（在现有设置之上叠加）+ flush（落盘挂起写入）
       const overrides = buildNestedOverride(path, value);
       record.session.settingsManager.applyOverrides(overrides as never);
       await record.session.settingsManager.flush();
+      // pi 的队列模式 / 缓存预热是「构造时同步到 agent」的运行时状态：
+      // 只写 settingsManager 不会改当前会话行为，必须走官方 setter 才热生效。
+      if (path === "steeringMode") {
+        record.session.setSteeringMode(value as "all" | "one-at-a-time");
+      } else if (path === "followUpMode") {
+        record.session.setFollowUpMode(value as "all" | "one-at-a-time");
+      } else if (path === "cacheWarming") {
+        record.session.setCacheWarmingMode(value as "off" | "streaming" | "idle");
+      }
       io.send(id, { ok: true });
     } catch (err) {
       io.sendError(id, `Failed to set setting: ${String(err)}`);

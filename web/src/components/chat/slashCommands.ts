@@ -86,7 +86,12 @@ export async function runSlashCommand(name: string, args: string, ctx: SlashCont
     case 'compact': {
       try {
         const result = await api.compactSession(sid, 20)
-        return result.removed_count > 0 ? `上下文已压缩：移除 ${result.removed_count} 条消息` : '上下文无需压缩'
+        if (result.compressed === false) return '上下文无需压缩'
+        if (typeof result.tokens_before === 'number') {
+          const after = typeof result.tokens_after === 'number' ? `约 ${result.tokens_after}` : '约 ?'
+          return `上下文已压缩：${result.tokens_before} → ${after} tokens`
+        }
+        return result.detail || '上下文已压缩'
       } catch (e) { return '压缩失败：' + (e instanceof Error ? e.message : String(e)) }
     }
     case 'clear': {

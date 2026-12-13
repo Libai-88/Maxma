@@ -130,6 +130,7 @@ exports[`contract snapshot: pi event mapping (ws-events.md §3.1) 压缩与重�
   "payload": {
     "aborted": false,
     "action": "context-full",
+    "after_tokens": undefined,
     "before_tokens": 123,
     "error_message": undefined,
     "skipped": false,

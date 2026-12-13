@@ -48,10 +48,30 @@ export function getReconnectDelay(attempts: number): number {
   return Math.round(raw * jitter)
 }
 
+/** pi 消息内容块的结构化投影（HISTORY-FIDELITY-001）。 */
+export interface BackendMessageBlock {
+  type: 'text' | 'thinking' | 'toolCall' | 'image' | string
+  text?: string
+  thinking?: string
+  redacted?: boolean
+  id?: string
+  name?: string
+  arguments?: Record<string, unknown>
+  namespace?: string
+  data?: string
+  mimeType?: string
+}
+
 /** 后端返回的 [{role, content}] 形状（pi 的 assistant 消息自带用量元数据）。 */
 export interface BackendMessage {
   role: string
   content: string
+  blocks?: BackendMessageBlock[]
+  /** toolResult 的配对键与结果元数据 */
+  tool_call_id?: string
+  tool_name?: string
+  is_error?: boolean
+  duration_ms?: number
   usage?: PiUsage | null
   provider?: string | null
   model?: string | null
@@ -84,18 +104,76 @@ export function backendMessagesToTurns(sid: string, messages: BackendMessage[]):
       i++
       const aiContents: string[] = []
       const aiUsages: BackendMessage[] = []
+      const toolsByCallId = new Map<string, ToolCall>()
       const startedAt = typeof msg.timestamp === 'number' ? msg.timestamp : null
       let lastAiTimestamp: number | null = null
       while (i < messages.length && messages[i].role !== 'human') {
         const m = messages[i]
-        if (m.role === 'ai' && m.content) {
-          aiContents.push(m.content)
+        const blocks = Array.isArray(m.blocks) ? m.blocks : []
+        if (m.role === 'ai' || m.role === 'assistant') {
+          let sawTextBlock = false
+          for (const block of blocks) {
+            if (block.type === 'text') {
+              sawTextBlock = true
+              if (block.text) aiContents.push(block.text)
+            } else if (block.type === 'thinking') {
+              turn.events.push({
+                kind: 'thinking',
+                tokens: block.thinking || '',
+                done: true,
+                becameAnswer: false,
+              })
+            } else if (block.type === 'toolCall' && block.id && block.name) {
+              const tool: ToolCall = {
+                kind: 'tool',
+                callId: block.id,
+                name: block.name,
+                input: JSON.stringify(block.arguments ?? {}, null, 2),
+                output: null,
+                elapsed: null,
+                status: 'running',
+              }
+              toolsByCallId.set(block.id, tool)
+              turn.events.push(tool)
+            }
+          }
+          if (!sawTextBlock && m.content) aiContents.push(m.content)
+          if (m.usage) {
+            aiUsages.push(m)
+            if (typeof m.timestamp === 'number') lastAiTimestamp = m.timestamp
+          }
+        } else if (m.role === 'tool' || m.role === 'toolResult') {
+          const callId = m.tool_call_id
+          const tool = callId ? toolsByCallId.get(callId) : undefined
+          const output = m.content || (blocks.filter((b) => b.type === 'image').length > 0 ? '[图片]' : '')
+          if (tool) {
+            tool.output = output
+            tool.elapsed = typeof m.duration_ms === 'number' ? m.duration_ms : null
+            tool.status = m.is_error ? 'error' : 'done'
+          } else if (m.tool_name) {
+            const orphan: ToolCall = {
+              kind: 'tool',
+              ...(callId ? { callId } : {}),
+              name: m.tool_name,
+              input: '{}',
+              output,
+              elapsed: typeof m.duration_ms === 'number' ? m.duration_ms : null,
+              status: m.is_error ? 'error' : 'done',
+            }
+            turn.events.push(orphan)
+          }
+        } else if (m.role === 'custom') {
+          // 扩展自定义消息：历史里至少保留可见文字，不再整条吞掉。
+          const text = blocks.filter((b) => b.type === 'text').map((b) => b.text ?? '').join('') || m.content
+          if (text) {
+            turn.events.push({
+              kind: 'system',
+              detail: 'custom_message',
+              content: text,
+              timestamp: typeof m.timestamp === 'number' ? m.timestamp : Date.now(),
+            })
+          }
         }
-        if (m.role === 'ai' && m.usage) {
-          aiUsages.push(m)
-          if (typeof m.timestamp === 'number') lastAiTimestamp = m.timestamp
-        }
-        // tool 消息跳过（历史回看不需要显示工具调用细节）
         i++
       }
       if (aiUsages.length > 0) {

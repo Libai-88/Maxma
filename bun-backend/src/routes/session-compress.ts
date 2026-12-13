@@ -28,17 +28,34 @@ async function tryCompact(sessionId: string, deps: SessionCompressDeps): Promise
     // 与 Python JsonRpcError 分支同形状（compact 不可用 → 降级说明）
     return { compressed: false, method: "degraded", detail: `compact not supported: ${result.error}` };
   }
-  const r = result.result as { compressed?: boolean; removed_count?: number; detail?: string };
+  const r = result.result as {
+    compressed?: boolean;
+    removed_count?: number;
+    tokens_before?: number | null;
+    tokens_after?: number | null;
+    detail?: string;
+  };
   const removed = r.removed_count;
+  const tokenNote = typeof r.tokens_before === "number"
+    ? `，上下文 ${r.tokens_before} → 约 ${r.tokens_after ?? "?"} tokens`
+    : "";
   recordActivity("compression", "compact", {
     session_id: sessionId,
-    message: `上下文压缩完成，移除 ${removed} 条历史消息`,
-    payload: { method: "sidecar", removed_count: removed, compressed: r.compressed ?? true },
+    message: `上下文压缩完成${tokenNote}`,
+    payload: {
+      method: "sidecar",
+      removed_count: removed,
+      tokens_before: r.tokens_before ?? null,
+      tokens_after: r.tokens_after ?? null,
+      compressed: r.compressed ?? true,
+    },
   });
   return {
     compressed: r.compressed ?? true,
     method: "sidecar",
     removed_count: removed,
+    tokens_before: r.tokens_before ?? null,
+    tokens_after: r.tokens_after ?? null,
     detail: r.detail ?? "压缩完成",
   };
 }

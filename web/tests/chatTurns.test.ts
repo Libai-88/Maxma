@@ -248,6 +248,52 @@ describe('backendMessagesToTurns（HISTORY-REFS-001：后端历史 → 轮次）
     expect(turns[0].usage!.durationMs).toBeNull()
   })
 
+  test('结构化 blocks：工具调用与结果重建为工具卡，思考不再丢失', () => {
+    const turns = backendMessagesToTurns(SID, [
+      { role: 'human', content: '列一下目录' },
+      {
+        role: 'ai',
+        content: '',
+        blocks: [
+          { type: 'thinking', thinking: '先看文件' },
+          { type: 'toolCall', id: 'call-1', name: 'bash', arguments: { command: 'ls' } },
+        ],
+      },
+      {
+        role: 'tool',
+        content: 'a.txt\nb.txt',
+        tool_call_id: 'call-1',
+        tool_name: 'bash',
+        duration_ms: 12,
+        is_error: false,
+      },
+      { role: 'ai', content: '完成', blocks: [{ type: 'text', text: '完成' }] },
+    ])
+    expect(turns).toHaveLength(1)
+    expect(turns[0].finalAnswer).toBe('完成')
+    const thinking = turns[0].events.find((e) => e.kind === 'thinking')
+    expect(thinking).toMatchObject({ kind: 'thinking', tokens: '先看文件', done: true })
+    const tool = turns[0].events.find((e) => e.kind === 'tool')
+    expect(tool).toMatchObject({
+      kind: 'tool',
+      callId: 'call-1',
+      name: 'bash',
+      output: 'a.txt\nb.txt',
+      elapsed: 12,
+      status: 'done',
+    })
+    expect((tool as { input: string }).input).toContain('"command": "ls"')
+  })
+
+  test('工具结果先到 / 没有对应调用：仍保留一张孤儿工具卡（不吞结果）', () => {
+    const turns = backendMessagesToTurns(SID, [
+      { role: 'human', content: '跑' },
+      { role: 'tool', content: 'oops', tool_call_id: 'gone', tool_name: 'bash', is_error: true },
+    ])
+    const tool = turns[0].events.find((e) => e.kind === 'tool')
+    expect(tool).toMatchObject({ callId: 'gone', name: 'bash', output: 'oops', status: 'error' })
+  })
+
   test('空历史 → 空轮次数组', () => {
     expect(backendMessagesToTurns(SID, [])).toEqual([])
   })
