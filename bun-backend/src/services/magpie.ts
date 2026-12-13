@@ -426,7 +426,12 @@ export function registerMagpieRoutes(app: {
  * unref 保证它不吊住进程退出；与 zen 的 SYNC_FIRST_DELAY_MS 同节奏。
  */
 export function startMagpieBootstrap(delayMs = 3_000): void {
+  // 测试/多实例会切换 MAXMA_DATA_DIR；延迟回调必须只在“调度它的那个数据目录”
+  // 仍然有效时运行，否则一个早先 createApp() 的定时器会写进后一个测试的临时目录，
+  // 造成 providers.yaml 串写（magpie 全量套件的既有 flake 根因之一）。
+  const scheduledDataDir = process.env.MAXMA_DATA_DIR;
   const timer = setTimeout(() => {
+    if (process.env.MAXMA_DATA_DIR !== scheduledDataDir) return;
     void (async () => {
       try {
         const provider = await ensureMagpieProvider();

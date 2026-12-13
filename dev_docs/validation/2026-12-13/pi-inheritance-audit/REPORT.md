@@ -35,6 +35,8 @@
 
 ## 2. 继承度矩阵
 
+> 下表是**审计时基线**，保留用于对照；本轮 W0–W6 的实际修复/剩余边界以 §18 为准。
+
 | 域 | 状态 | 已继承 | 主要缺口 |
 |---|---|---|---|
 | 会话内核 | ✅ 基本完整 | `createAgentSession`、`SessionManager`、JSONL、恢复、分叉、树、标签、压缩、重试、steer/follow-up、取消、`agent_settled → done` | `get_entries` 增量游标、`clone`、`clear_queue` 未接；历史重建有损 |
@@ -526,7 +528,7 @@ async execute(toolCallId, params) {
 
 - `context-export.ts:206-242` 的 `get_messages` 只把 content 里的 text block 拼成字符串，返回 `role/content/usage/provider/model/timestamp`。工具结果、`custom`、`compactionSummary` 等条目不会以原样进入前端。
 - `web/src/hooks/chatTurns.ts:68-100` 的 `backendMessagesToTurns()` 只认 `human` / `ai`，工具消息明确跳过。清掉 localStorage 后，历史只剩用户/助手文本，工具卡片、压缩摘要、扩展自定义消息都丢失。
-- 全仓没有 `get_entries` RPC（pi 有 `since` 游标，可跨重启增量同步并保留压缩前历史）；没有 `clone_session`（pi 的 `clone` 复制当前活动分支）；没有 `clear_queue`。
+- 全仓没有 `get_entries` RPC（pi 有 `since` 游标，可跨重启增量同步并保留压缩前历史）；没有 `clone_session`（pi 的 `clone` 复制当前活动分支）；没有 `clear_queue`。**（已在 §18.6 补：`get_entries` / `clone_session` / `clear_queue` / `import_session` 均已接；`since` 增量游标仍未做。）**
 - 已有 `get_tree` / `navigate_tree` / `fork_session` / `undo`，所以“树/分叉”本身是继承的，缺的是“历史重建/复制/队列清理”这几个边缘能力。
 
 建议：短期至少让 `get_messages` 保留 `custom`/`toolResult` 的原始 role + structured content，或新增 `get_entries` 给前端做增量恢复；中期补 `clone_session` 和 `clear_queue`。这不是 P0，但会让“重启后继续聊”体验明显弱于 pi CLI。
@@ -752,7 +754,8 @@ Maxma 的 `pi-contract.ts` 是一个很好的设计：把对 pi 的名字依赖�
 - 新增 `get_commands` RPC：`session.extensionRunner.getRegisteredCommands()`，只回 source/scope，不外泄绝对路径。
 - 新增 `GET /api/sessions/:id/commands`；前端斜杠菜单合并“本地命令 + 提示词模板 + 扩展命令”，扩展命令带“扩展”标记。
 - 自定义消息：`message_end` role=`custom` / `display:true` 映射为 `custom_message`，前端以轮次内系统卡片渲染；`display:false` 保持只进模型上下文、不进 UI，不伪装成 assistant answer。后端 WS 默认透传分支已覆盖。
-- 未完成：`commandContextActions` 的完整交互（newSession/fork/navigateTree/switchSession 的扩展回调），仍需单独做。
+- `commandContextActions` 已接入：`waitForIdle` / `navigateTree` / `reload` 落到当前 `AgentSession`；`newSession` / `fork` / `switchSession` 显式报错——Maxma 的会话替换由后端统一管理，不能让扩展命令在进程内偷偷换掉 bridge 正在跟踪的 session（noop 会让扩展误以为切换成功）。
+- 剩余：完整的 runtimeHost 式会话替换（扩展命令触发新建/分叉/切换），需要 Maxma 自己的会话替换桥；本轮只保证不静默做错。
 
 ### 18.5 W5 设置契约
 
@@ -766,19 +769,25 @@ Maxma 的 `pi-contract.ts` 是一个很好的设计：把对 pi 的名字依赖�
 - 新增 `clone_session` RPC：`SessionManager.forkFrom` 复制当前叶为止完整历史；后端 `/clone` 自动 resume 成活会话。
 - 新增 `clear_queue` RPC：`session.clearQueue()` 清空 steer/followUp 队列并回执文本。
 - 新增后端 `/entries`、`/clone`、`/queue/clear`；前端 API 已接。
-- 未完成：结构化历史恢复（把 entries 重新灌回新会话的 UI）仍只做到“可读 + 可克隆”，没有做全量导入向导。
+- 新增 `import_session` RPC（**全局方法**，不要求目标会话已存在）：接受完整 pi JSONL 或裸 entries，逐行 `JSON.parse` 校验后交给 `SessionManager.forkFrom` 复制成新会话；清掉 fork 产生的临时 `parentSession`，会话 id 归一化为 32 位 hex。
+- 新增后端 `POST /api/sessions/import`：先导入落盘，再用**同一个 cwd** `create_session(resume_session_id)` 恢复成活会话；cwd 不一致会导致 pi 的按 cwd 编码目录找不到文件。
+- 前端会话标签栏新增“导入”入口：选 `.jsonl`（20MB 上限、最多同时 3 个会话），导入后刷新会话列表并切换过去；不覆盖当前会话。
+- 测试：`session-import.test.ts` 覆盖完整 JSONL、裸 entries、空/非法内容；`sessions-2.2e.test.ts` 覆盖 HTTP 导入 → resume → 详情消息数，并清理会话。
+- 剩余：导入 UI 暂未提供“选择目标 cwd”，使用后端当前工作区/请求 cwd；如需指定目录，后续在向导里加目录选择即可。
 
 ### 18.7 回归结果
 
-- `bun-sidecar`：431 pass / 0 fail。
-- `bun-backend`：639 pass / 1 fail；唯一失败是既有 `magpie provider > magpie 不可达时同步失败但保留现有模型` 的全量套件环境竞争（单独跑通过，与本轮改动文件无关；延迟 bootstrap 定时器会改 `MAXMA_DATA_DIR` 上下文）。需要在后续单独修测试隔离，不能当作已通过。
-- `web`：309 pass / 0 fail；`bun run build` 成功。
+- `bun-sidecar`：435 pass / 0 fail（新增 3 个导入单测 + 1 个入口全局分支测试，原 431）。
+- `bun-backend`：641 pass / 0 fail（新增 1 个导入路由测试；原 magpie 全量 flake 已修）。
+- `web`：318 pass / 0 fail；`bun run build` 成功。
 - 三端 `tsc --noEmit`：0 错。
+- magpie flake 根因与修法：`startMagpieBootstrap` 的 3s 延迟回调会跨测试数据目录触发，把前一个测试的真实模型写进后一个测试的 `providers.yaml`。现在回调捕获调度时的 `MAXMA_DATA_DIR`，目录已切换就直接跳过；全量套件不再复现。
+- `sessions-2.2e.test.ts` 的 afterEach 增加 `resetDbInitForTest()` 与 Windows `rmSync` 重试，避免测试会话的 DB/文件句柄把临时目录锁住（单跑也稳定）。
 
 ### 18.8 明确的未完成项
 
 - 模型 OAuth 登录（W3 剩余）。
-- 自定义消息渲染与扩展命令上下文动作（W4 剩余）。
-- 结构化历史导入向导（W6 剩余）。
+- 扩展命令的 runtimeHost 式会话替换（W4 剩余；`newSession`/`fork`/`switchSession` 当前显式报错，不静默 noop）。
 - 信任后当前会话项目技能热加入（W0 已知边界）。
-- `bun-backend` 的 magpie 全量套件 flake（测试隔离问题）。
+- MCP OAuth 凭据迁移 / 真实 OAuth 重连（W2 已知边界）。
+- 导入向导的“选择目标 cwd / 预览 entry 数”增强（W6 当前已能导入并 resume，使用请求或后端当前 cwd）。

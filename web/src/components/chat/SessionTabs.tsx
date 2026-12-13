@@ -4,10 +4,11 @@
  * 切 tab 只切 sessionId，不断开旧通道；后台流式输出继续写入各自 channel。
  */
 
-import { useEffect, useMemo } from 'react'
-import { Plus, X } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Plus, Upload, X } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 
+import { api } from '@/api'
 import { useChatStore } from '@/stores/chat'
 import { useSessionStore } from '@/stores/session'
 import { MAX_SESSION_TABS, useSessionTabs } from '@/stores/sessionTabs'
@@ -22,11 +23,41 @@ export function SessionTabs() {
   const sessionId = useSessionStore((state) => state.sessionId)
   const sessions = useSessionStore((state) => state.sessions)
   const switchSession = useSessionStore((state) => state.switchSession)
+  const refreshSessions = useSessionStore((state) => state.refreshSessions)
   const createSession = useSessionStore((state) => state.createSession)
   const ids = useSessionTabs((state) => state.ids)
   const openTab = useSessionTabs((state) => state.open)
   const closeTab = useSessionTabs((state) => state.close)
   const statuses = useChatStore((state) => state.allSessionStatuses)
+  const importRef = useRef<HTMLInputElement>(null)
+  const [importing, setImporting] = useState(false)
+
+  async function handleImport(file: File | undefined) {
+    if (!file || importing) return
+    if (file.size > 20 * 1024 * 1024) {
+      showToast('导入文件超过 20MB 上限', 'error')
+      return
+    }
+    if (ids.length >= MAX_SESSION_TABS) {
+      showToast(`最多同时开 ${MAX_SESSION_TABS} 个会话，先关一个再导入`)
+      return
+    }
+    setImporting(true)
+    try {
+      const content = await file.text()
+      const imported = await api.importSession(content)
+      showToast(`已导入 ${imported.entry_count} 条历史`, 'info')
+      await refreshSessions()
+      await switchSession(imported.session_id)
+      openTab(imported.session_id)
+      void navigate('/')
+    } catch (e) {
+      showToast(`导入失败：${e instanceof Error ? e.message : String(e)}`, 'error')
+    } finally {
+      setImporting(false)
+      if (importRef.current) importRef.current.value = ''
+    }
+  }
 
   useEffect(() => {
     if (!sessionId) return
@@ -115,6 +146,25 @@ export function SessionTabs() {
           </span>
         )
       })}
+      <input
+        ref={importRef}
+        type="file"
+        accept=".jsonl,application/jsonl,application/x-ndjson,text/plain"
+        className="hidden"
+        onChange={(event) => void handleImport(event.target.files?.[0])}
+      />
+      <button
+        type="button"
+        disabled={importing}
+        title="导入 pi 导出的 JSONL 会话"
+        className={cn(
+          'flex shrink-0 items-center gap-1 border-b-2 border-transparent px-2 py-1 text-caption',
+          importing ? 'cursor-wait text-muted-foreground/60' : 'text-muted-foreground hover:text-foreground',
+        )}
+        onClick={() => importRef.current?.click()}
+      >
+        <Upload className="size-3.5" />{importing ? '导入中' : '导入'}
+      </button>
       <button
         type="button"
         aria-disabled={ids.length >= MAX_SESSION_TABS}

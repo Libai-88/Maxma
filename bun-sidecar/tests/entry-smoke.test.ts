@@ -69,4 +69,39 @@ describe("entry smoke: handleRpcRequest 装配层", () => {
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  test("import_session 走全局分支，不要求目标会话已存在", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "maxma-entry-import-"));
+    const prevAgent = process.env.PI_CODING_AGENT_DIR;
+    process.env.PI_CODING_AGENT_DIR = path.join(dir, "agent");
+    const cap = captureStdout();
+    try {
+      const content = [
+        JSON.stringify({ type: "session", version: 3, id: "source", timestamp: "2026-12-13T00:00:00.000Z", cwd: dir }),
+        JSON.stringify({
+          type: "message",
+          id: "u1",
+          parentId: null,
+          timestamp: "2026-12-13T00:00:01.000Z",
+          message: { role: "user", content: "入口层导入" },
+        }),
+      ].join("\n");
+      await handleRpcRequest({
+        jsonrpc: "2.0",
+        id: 11,
+        method: "import_session",
+        params: { content, cwd: dir },
+      } as never);
+      const line = cap.lines().find((l) => l.includes('"id":11'));
+      expect(line).toBeDefined();
+      const result = (JSON.parse(line!) as { result: { session_id: string; entry_count: number } }).result;
+      expect(result.session_id).toMatch(/^[0-9a-f]{32}$/);
+      expect(result.entry_count).toBe(1);
+    } finally {
+      cap.restore();
+      if (prevAgent === undefined) delete process.env.PI_CODING_AGENT_DIR;
+      else process.env.PI_CODING_AGENT_DIR = prevAgent;
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

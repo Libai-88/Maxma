@@ -405,6 +405,7 @@ import {
   rpcAbortCompaction, rpcGetThinkingLevels, rpcGetContextUsage, rpcReloadSessionResources,
   rpcContextEdit, rpcSetSessionName, rpcListPromptTemplates, rpcGetCommands, rpcGetSessionStats,
   rpcGetEntries,
+  rpcImportSession,
   rpcExportSessionJsonl, rpcExportSessionHtml, rpcClearMessages, rpcGetMessages,
   rpcCompact, rpcSessionRecap,
 } from "./bridge/context-export";
@@ -575,6 +576,7 @@ export async function handlePiSessionRpc(
 
   if (method === "get_messages") { return rpcGetMessages(ctx); }
   if (method === "get_entries") { return rpcGetEntries(ctx); }
+  if (method === "import_session") { return rpcImportSession(ctx); }
   if (method === "clear_queue") { return rpcClearQueue(ctx); }
 
   if (method === "compact") { return rpcCompact(ctx); }

@@ -22,6 +22,7 @@ import {
   type PiSessionRecord,
   type PiPendingPlan,
 } from "../../../bun-sidecar/src/kernel/bridge-pi";
+import { handleImportSessionRpc } from "../../../bun-sidecar/src/kernel/bridge/context-export";
 import type { MaxmaPermissionMode } from "../../../bun-sidecar/src/kernel/types";
 import { MAXMA_PERMISSION_MODES } from "../../../bun-sidecar/src/kernel/pi-contract";
 import { handleDeletePersistedSession, handleListPersistedSessions } from "../../../bun-sidecar/src/kernel/session-catalog-rpc";
@@ -128,6 +129,10 @@ function callRpc<T>(
     }
     if (method === "create_session") {
       void handlePiCreateSession({ io, sessions: deps.hub.sessions, pendingPlans: deps.hub.pendingPlans }, withAgentWorkspaceDefaults(params), 0);
+      return;
+    }
+    if (method === "import_session") {
+      void handleImportSessionRpc(io, params, 0);
       return;
     }
     if (sid) {
@@ -553,6 +558,51 @@ export function createSessionsRoutes(deps: SessionsDeps): Hono {
       session_id: cloned.result.session_id,
       source_session_id: sid,
       entry_count: cloned.result.entry_count,
+    });
+  });
+
+  // ── 导入会话（HIST-IMPORT-001）──
+  /**
+   * 接收 pi 导出的 JSONL（或裸 entries），落成**新会话**后立即 resume。
+   * 不覆盖当前会话；`import_session` 由 kernel 用 forkFrom 复制完整树。
+   */
+  app.post("/api/sessions/import", async (c) => {
+    const body = await c.req.json().catch(() => ({})) as Record<string, unknown>;
+    const content = typeof body.content === "string" ? body.content : "";
+    if (!content.trim()) return c.json({ detail: "缺少 content（pi 会话 JSONL）" }, 400);
+
+    const workspace = withAgentWorkspaceDefaults({
+      ...(typeof body.cwd === "string" && body.cwd.trim() ? { cwd: body.cwd } : {}),
+    }) as { cwd?: string };
+    // 导入与 resume 必须用同一个 cwd：pi 的会话目录按 cwd 编码，两处不一致会
+    // 出现“文件已落盘但 Persisted session not found”。
+    const importCwd = workspace.cwd ?? process.cwd();
+
+    const imported = await callRpc<{ session_id: string; session_file: string; entry_count: number }>(
+      deps,
+      "import_session",
+      {
+        content,
+        cwd: importCwd,
+        ...(typeof body.name === "string" ? { name: body.name } : {}),
+      },
+    );
+    if (!imported.ok) return c.json({ detail: imported.error }, 400);
+    if (!imported.result.session_id) return c.json({ detail: "导入失败：未生成新会话" }, 500);
+
+    const resumed = await createSessionViaKernel({
+      resume_session_id: imported.result.session_id,
+      cwd: importCwd,
+    });
+    if (!resumed.ok) {
+      return c.json({ detail: `导入已落盘但恢复失败：${resumed.error}`, session_id: imported.result.session_id }, 500);
+    }
+    deps.audit?.("session", "import", imported.result.session_id, `导入 ${imported.result.entry_count} 条 entry`);
+    return c.json({
+      session_id: resumed.result.session_id || imported.result.session_id,
+      session_file: imported.result.session_file,
+      entry_count: imported.result.entry_count,
+      active: true,
     });
   });
 

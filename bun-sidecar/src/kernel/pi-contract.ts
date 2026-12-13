@@ -644,6 +644,7 @@ export const PI_RPC_METHODS = [
   "set_thinking_level",
   "get_commands",
   "get_entries",
+  "import_session",
   "clone_session",
   "clear_queue",
   "abort_compaction",

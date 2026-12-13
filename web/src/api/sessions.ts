@@ -211,6 +211,20 @@ export function createSessionsApi(request: Request) {
         `${sessPath(sessionId)}/entries${limit ? `?limit=${limit}` : ''}`,
       ),
 
+    /** 导入 pi JSONL（或裸 entries）为新会话，不覆盖当前会话。 */
+    importSession: (content: string, name?: string, cwd?: string) =>
+      request<{ session_id: string; session_file: string; entry_count: number; active: boolean }>(
+        '/api/sessions/import',
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            content,
+            ...(name ? { name } : {}),
+            ...(cwd ? { cwd } : {}),
+          }),
+        },
+      ),
+
     /** 克隆当前会话（复制完整历史，不改源会话）。 */
     cloneSession: (sessionId: string) =>
       request<{ session_id: string; source_session_id: string; entry_count: number }>(

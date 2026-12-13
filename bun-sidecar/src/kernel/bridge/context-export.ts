@@ -11,6 +11,7 @@
 
 import { applyGoalAction } from "../goal";
 import { resolveProjectTrust } from "../project-trust";
+import { importSessionContent } from "../session-import";
 import type { RpcContext } from "./shared";
 
 // ---- abort_compaction ----
@@ -199,6 +200,40 @@ export async function rpcGetEntries(ctx: RpcContext): Promise<void> {
     total: entries.length,
     truncated: entries.length > limit,
   });
+}
+
+// ---- import_session ----
+// W6：把导出的 JSONL（或裸 entries）恢复成**新会话**。保留 append-only 树与
+// 分叉结构，不覆盖当前会话；后端拿到 session_id 后会走既有 resume 路径。
+// 这是全局方法（不依赖已存在的会话），所以单独给 session-bridge 的全局分支用。
+export async function handleImportSessionRpc(
+  io: { send: (id: number | null, result: unknown) => void; sendError: (id: number | null, message: string) => void },
+  params: Record<string, any> | undefined,
+  id: number | null,
+  defaultCwd: string = process.cwd(),
+): Promise<void> {
+  const content = typeof params?.content === "string" ? params.content : "";
+  if (!content) {
+    io.sendError(id, "缺少 content（pi 会话 JSONL）");
+    return;
+  }
+  const cwd = typeof params?.cwd === "string" && params.cwd.trim()
+    ? params.cwd
+    : defaultCwd;
+  try {
+    const result = importSessionContent(content, {
+      cwd,
+      ...(typeof params?.name === "string" ? { name: params.name } : {}),
+    });
+    io.send(id, result);
+  } catch (error) {
+    io.sendError(id, `导入会话失败：${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
+export async function rpcImportSession(ctx: RpcContext): Promise<void> {
+  const { io, record, params, id } = ctx;
+  await handleImportSessionRpc(io, params, id, record.cwd ?? process.cwd());
 }
 
 // ---- get_session_stats ----

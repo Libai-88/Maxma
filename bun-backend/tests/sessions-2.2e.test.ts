@@ -10,6 +10,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { authHeaderFor } from "./_helpers/auth";
+import { resetDbInitForTest } from "../src/db/core";
 
 let dataDir = "";
 let prevDataDir: string | undefined;
@@ -22,9 +23,10 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  resetDbInitForTest();
   if (prevDataDir === undefined) delete process.env.MAXMA_DATA_DIR;
   else process.env.MAXMA_DATA_DIR = prevDataDir;
-  fs.rmSync(dataDir, { recursive: true, force: true });
+  fs.rmSync(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
 async function makeApp() {
@@ -180,6 +182,46 @@ describe("sessions 门面（阶段 2.2e）", () => {
       sessions: Array<{ session_id: string; name?: string }>;
     };
     expect(listCleared.sessions.find((s) => s.session_id === sid)?.name).toBe("");
+  });
+
+  test("import：JSONL 落成新会话并立即 resume，不覆盖当前会话", async () => {
+    const app = await makeApp();
+    const h = { "content-type": "application/json", ...authHeader() };
+
+    const content = [
+      JSON.stringify({
+        type: "session",
+        version: 3,
+        id: "source-import-session",
+        timestamp: "2026-12-13T00:00:00.000Z",
+        cwd: path.join(dataDir, "project"),
+      }),
+      JSON.stringify({
+        type: "message",
+        id: "u1",
+        parentId: null,
+        timestamp: "2026-12-13T00:00:01.000Z",
+        message: { role: "user", content: "从 JSONL 导入的历史" },
+      }),
+    ].join("\n");
+    fs.mkdirSync(path.join(dataDir, "project"), { recursive: true });
+
+    const importResp = await app.request("/api/sessions/import", {
+      method: "POST",
+      headers: h,
+      body: JSON.stringify({ content }),
+    });
+    const imported = (await importResp.json()) as { session_id: string; entry_count: number; active: boolean; detail?: string };
+    expect(imported.detail).toBeUndefined();
+    expect(imported.session_id).toBeTruthy();
+    expect(imported.entry_count).toBe(1);
+    expect(imported.active).toBe(true);
+
+    const detail = (await (
+      await app.request(`/api/sessions/${imported.session_id}`, { headers: h })
+    ).json()) as { has_active_agent: boolean; message_count: number };
+    expect(detail.message_count).toBe(1);
+    await app.request(`/api/sessions/${imported.session_id}`, { method: "DELETE", headers: h });
   });
 
   test("batch-delete：best-effort 批量删除", async () => {

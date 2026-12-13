@@ -323,6 +323,34 @@ export async function createMaxmaSessionWithExtensions(
   // onError，既让 reload 生效，也把扩展错误写进日志而不是静默吞掉。
   await session.bindExtensions({
     ...(opts.uiContext ? { uiContext: opts.uiContext, mode: "rpc" as const } : {}),
+    // W4：扩展命令的 ctx.* 动作。waitForIdle/navigateTree/reload 直接落到当前
+    // AgentSession；会话替换（newSession/fork/switchSession）在 Maxma 里由后端
+    // 统一管理，不能让一个扩展命令在进程内偷偷换掉 bridge 正在跟踪的 session，
+    // 因此显式报错而不是 noop（noop 会让扩展以为切成功了）。
+    commandContextActions: {
+      waitForIdle: () => session.waitForIdle(),
+      navigateTree: async (targetId, navigateOptions) => {
+        const result = await session.navigateTree(targetId, {
+          summarize: navigateOptions?.summarize,
+          customInstructions: navigateOptions?.customInstructions,
+          replaceInstructions: navigateOptions?.replaceInstructions,
+          label: navigateOptions?.label,
+        });
+        return { cancelled: result.cancelled };
+      },
+      reload: async () => {
+        await session.reload();
+      },
+      newSession: async () => {
+        throw new Error("Maxma RPC 模式下扩展不能替换当前会话；请通过后端新建会话");
+      },
+      fork: async () => {
+        throw new Error("Maxma RPC 模式下扩展不能分叉会话；请使用会话树的分叉入口");
+      },
+      switchSession: async () => {
+        throw new Error("Maxma RPC 模式下扩展不能切换会话；请通过后端恢复/切换入口");
+      },
+    },
     onError: (error) => {
       console.error("[maxma:extension]", error.error);
     },

@@ -15,6 +15,7 @@ import { createInterface } from "node:readline";
 
 import { send, sendError, sendEvent } from "./rpc";
 import { handlePiCreateSession, handlePiSessionRpc, type PiSessionRecord } from "./kernel/bridge-pi";
+import { handleImportSessionRpc } from "./kernel/bridge/context-export";
 import { handleDeletePersistedSession, handleListPersistedSessions } from "./kernel/session-catalog-rpc";
 import { PI_RPC_METHODS } from "./kernel/pi-contract";
 import { rejectPendingPiPlansForSession, type PiPendingPlan } from "./kernel/plan";
@@ -50,6 +51,10 @@ export async function handleRpcRequest(req: RpcRequest): Promise<void> {
   }
   if (method === "delete_persisted_session") {
     handleDeletePersistedSession(bridgeDeps(), params, id);
+    return;
+  }
+  if (method === "import_session") {
+    await handleImportSessionRpc(bridgeDeps().io, params, id);
     return;
   }
 
