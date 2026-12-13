@@ -786,8 +786,8 @@ Maxma 的 `pi-contract.ts` 是一个很好的设计：把对 pi 的名字依赖�
 
 ### 18.8 明确的未完成项
 
-- 真实（联网）模型 OAuth 登录未做端到端验证：M3 的代码路径、provider 过滤与路由门禁已测，但具体 provider 的授权页/设备码/回调仍需用真实账号跑一次。
-- 真实 MCP OAuth 刷新/重连未做端到端验证：M2 已完成旧 YAML → `mcp-auth.json` 迁移、双写、登出双清；pi 自己 refresh 的行为依赖真实 server。
+- 真实（联网）模型 OAuth：已用 OpenRouter 账号完成一次端到端登录/登出（见 18.15）；其它 provider（ChatGPT/Claude/Copilot 等）未逐个账号验证。
+- 真实 MCP OAuth 刷新/重连未做端到端验证：M2 已完成旧 YAML → `mcp-auth.json` 迁移、双写、登出双清；pi 自己 refresh 的行为依赖真实 OAuth MCP server，本轮没有可用 server。
 - 取消信任不会从当前会话移除已追加的项目技能（loader append-only）；已用 UI 文案明确“取消信任后需新建会话”。
 - 导入向导仍是单文件；批量导入/拖拽未做。
 - `fork` 的扩展命令路径复用官方 runtime，尚未加独立端到端测试；`newSession` / `switchSession` 已有测试。
@@ -846,4 +846,12 @@ Maxma 的 `pi-contract.ts` 是一个很好的设计：把对 pi 的名字依赖�
 - Maxma 真实链路：用 `handlePiCreateSession` 以自定义 provider（`base_url=.../v2`、`provider_type=openai`）创建 in-memory 会话，再走 `prompt` RPC；返回 `Maxma 真实验证通过。`，事件序列含 `thinking_start/thinking_delta/token/answer/done`，证明流式与思考增量都经过 Maxma 事件层。
 - M1 真实替换：同一会话执行扩展 `ctx.newSession()`，首轮返回 `第一轮通过。`；`session_replaced` 后新会话第二轮返回 `替换后通过。`，旧 hub 条目移除、新条目登记。测试用 API key 只放在进程环境变量，未写入 `providers.yaml` 或仓库。
 - 真实验证发现并修复：pi `AgentSessionRuntime.newSession` 由 `SessionManager.create/inMemory` 生成带连字符的 UUID，而 Maxma 前端 `isValidSessionId` 只认 32 位 hex；已在 runtime 边界归一，并同步修正 `session-tree` 的 `clone_session`/`fork_session` 返回值，测试加正则断言。
-- 仍未覆盖：M3 的 OAuth 授权（本次是 API key，不是 OAuth）；M2 的真实 MCP OAuth refresh（没有可用的 OAuth MCP server）；前端导入向导的浏览器交互。以上不能拿 API key 伪造通过。
+- 本次 spark 验证不覆盖 M3（API key 不是 OAuth）和 M2 真实 MCP OAuth；M3 的独立真实账号验证见 18.15，M2 仍缺 OAuth MCP server。
+
+### 18.15 真实模型 OAuth 登录/登出（2026-12-13，OpenRouter）
+
+- 用隔离数据目录启动完整 `bun-backend` + 前端，打开 `/providers`，点击 `Sign in with OpenRouter`；后端 `POST /api/model-auth/login 200`，日志出现 pi 的本地回调监听、`auth_url` notify 和 `input` 兜底对话框，证明 M3 的 `AuthInteraction → extension_ui_request` 链路在真实浏览器授权下可走通。
+- 授权完成后 `<agentDir>/auth.json` 写入 `openrouter` OAuth 凭据；`GET /api/model-auth/status?provider=openrouter` 返回 `configured=true`、`using_oauth=true`、`auth_status.source="stored"`；页面显示 `1 个已登录` / `OAuth 已登录`。
+- 点击退出后 `POST /api/model-auth/logout` 返回 `{ok:true}`，`auth.json` 变为 `{}`，再次查询状态 `configured=false`；隔离目录随后整体删除，真实 token 未写入仓库或用户数据目录。
+- 真实验证发现并修复：退出后页面立即刷新仍可能读到 ModelRuntime 的旧快照，显示“OAuth 已登录”；重进页面才变 0。已在登录/退出成功后做本地状态收敛（`markModelAuth`）；用隔离环境再跑一次“已登录 → 退出”，页面立即变 `0 个已登录` / `未登录`，无需重进。
+- M2 的真实 OAuth MCP server 仍未验证；没有 server 就无法诚实地把 MCP token 迁移/refresh 标成通过。
