@@ -60,6 +60,7 @@ export const SLASH_COMMANDS: SlashCommandDef[] = [
   { name: 'clear', description: '清空当前会话消息', usage: '/clear' },
   { name: 'private', description: '切换私密模式', usage: '/private' },
   { name: 'auto', description: '切换自动执行（免确认）', usage: '/auto' },
+  { name: 'copy', description: '复制最后一条回答', usage: '/copy' },
 ]
 
 export interface ChatInputProps {

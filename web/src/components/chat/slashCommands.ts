@@ -5,6 +5,7 @@
 import { api } from '@/api'
 import { useChatStore } from '@/stores/chat'
 import { invalidateTurnsCache } from '@/hooks/useChat'
+import { safeCopyText } from '@/lib/clipboard'
 import { SLASH_COMMANDS } from '@/components/chat/ChatInput'
 
 export interface SlashContext {
@@ -46,6 +47,23 @@ export async function runSlashCommand(name: string, args: string, ctx: SlashCont
       })
       useChatStore.getState().bump()
       return
+    }
+    case 'copy': {
+      const ch = useChatStore.getState().getChannel(sid)
+      let text = ''
+      try {
+        text = (await api.getLastAssistantText(sid)).text
+      } catch {
+        // 后端不可用时回退到前端已渲染的最后一轮回答
+      }
+      if (!text.trim()) {
+        text = ch.currentTurn?.finalAnswer
+          ?? [...ch.turns].reverse().find((t) => t.finalAnswer?.trim())?.finalAnswer
+          ?? ''
+      }
+      if (!text.trim()) return '没有可复制的回答'
+      const ok = await safeCopyText(text)
+      return ok ? `已复制最后一条回答（${text.length} 字）` : '复制失败：剪贴板不可用'
     }
     case 'plan': {
       const next = !ctx.planMode

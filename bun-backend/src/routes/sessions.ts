@@ -360,6 +360,18 @@ export function createSessionsRoutes(deps: SessionsDeps): Hono {
     });
   });
 
+  // ── 最后一条 assistant 文本（/copy 用；只读）──
+  app.get("/api/sessions/:sessionId/last-assistant-text", async (c) => {
+    const sid = c.req.param("sessionId");
+    const result = await callRpc<{ text: string; timestamp: number | null }>(
+      deps,
+      "get_last_assistant_text",
+      { session_id: sid },
+    );
+    if (!result.ok) return c.json({ detail: result.error }, 404);
+    return c.json({ session_id: sid, ...result.result });
+  });
+
   // ── 撤回（UNDO-BUSY-001：运行中拒绝）──
   app.post("/api/sessions/:sessionId/undo", async (c) => {
     const sid = c.req.param("sessionId");

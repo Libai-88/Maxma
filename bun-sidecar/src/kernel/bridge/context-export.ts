@@ -319,6 +319,30 @@ export async function rpcClearMessages(ctx: RpcContext): Promise<void> {
     return;
   }
 
+// ---- get_last_assistant_text ----
+/** 取当前分支最后一条 assistant 的纯文本，供 `/copy` 用；不改动会话。 */
+export async function rpcGetLastAssistantText(ctx: RpcContext): Promise<void> {
+  const { io, record, id } = ctx;
+  const messages = record.session.messages as Array<{ role?: string; content?: unknown; timestamp?: unknown }>;
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i]!;
+    if (m.role !== "assistant") continue;
+    let text = "";
+    if (typeof m.content === "string") text = m.content;
+    else if (Array.isArray(m.content)) {
+      text = m.content
+        .filter((b: unknown): b is { type: string; text?: string } => (b as { type?: string })?.type === "text")
+        .map((b) => b.text ?? "")
+        .join("");
+    }
+    if (text.trim()) {
+      io.send(id, { text, timestamp: typeof m.timestamp === "number" ? m.timestamp : null });
+      return;
+    }
+  }
+  io.send(id, { text: "", timestamp: null });
+}
+
 // ---- get_messages ----
 export async function rpcGetMessages(ctx: RpcContext): Promise<void> {
   const { io, record, params, id } = ctx;

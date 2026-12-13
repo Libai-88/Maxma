@@ -688,6 +688,22 @@ describe("kernel: pi RPC 覆盖（状态/树/编辑/导出/权限）", () => {
     expect(tail.messages[0]!.usage).toEqual({ input: 3, output: 5 });
   });
 
+  test("get_last_assistant_text：取最后一条有正文的 assistant，跳过纯工具结果", async () => {
+    const { io, replies } = fakeIo();
+    const fakeSession = {
+      ...makeFakeSession(),
+      messages: [
+        { role: "user", content: "问", timestamp: 1 },
+        { role: "assistant", content: [{ type: "text", text: "第一版" }], timestamp: 2 },
+        { role: "toolResult", content: "ok" },
+        { role: "assistant", content: [{ type: "thinking", thinking: "想" }, { type: "text", text: "最终 回答" }], timestamp: 3 },
+      ],
+    };
+    const sessions = new Map<string, PiSessionRecord>([["fake-sid", fakeRecord(fakeSession as never)]]);
+    await handlePiSessionRpc({ io, sessions, pendingPlans: new Map() }, "get_last_assistant_text", "fake-sid", {}, 214);
+    expect(resultOf<{ text: string; timestamp: number }>(replies, 214)).toEqual({ text: "最终 回答", timestamp: 3 });
+  });
+
   test("cancel：拒绝全部在途审批与扩展对话框，并 abort 引擎", async () => {
     const { replies, sessions, sid, rpc } = await newSession({}, 220);
     const record = sessions.get(sid)!;

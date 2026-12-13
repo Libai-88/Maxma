@@ -51,6 +51,12 @@ export function createSessionsApi(request: Request) {
         source?: string
       }>(`${sessPath(id)}/messages?limit=${limit}`),
 
+    /** 当前分支最后一条 assistant 的纯文本（/copy 用）。 */
+    getLastAssistantText: (id: string) =>
+      request<{ session_id: string; text: string; timestamp: number | null }>(
+        `${sessPath(id)}/last-assistant-text`,
+      ),
+
     deleteSession: (id: string) =>
       request<{ status: string }>(sessPath(id), { method: 'DELETE' }),
 
