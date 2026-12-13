@@ -29,7 +29,7 @@ import { api } from '@/api'
 import { safeGetItem, safeSetItem } from '@/lib/storage'
 import { showToast } from '@/lib/toast'
 import type { ParsedRef } from '@/utils/references'
-import { Settings2, PanelRight, AlertTriangle, RotateCcw, GitBranch, Lock } from 'lucide-react'
+import { Settings2, PanelRight, AlertTriangle, RotateCcw, GitBranch, Lock, Copy, FileDown, BarChart3 } from 'lucide-react'
 
 const SELECTED_PROVIDER_KEY = 'maxma_selected_provider'
 const SELECTED_MODEL_KEY = 'maxma_selected_model'
@@ -78,6 +78,8 @@ export default function ChatView() {
   const [providerLoadFailed, setProviderLoadFailed] = useState(false)
   const [providerRetrying, setProviderRetrying] = useState(false)
   const [moreMenuOpen, setMoreMenuOpen] = useState(false)
+  const [sessionAction, setSessionAction] = useState<string | null>(null)
+  const [sessionStats, setSessionStats] = useState<Record<string, unknown> | null>(null)
   /** 会话重命名草稿：打开菜单时用当前名字回填（没有名字就是空，不是 id）。 */
   const [nameDraft, setNameDraft] = useState('')
   const currentSession = sessions.find((s) => s.session_id === sessionId)
@@ -90,6 +92,52 @@ export default function ChatView() {
       showToast(r.name ? `已命名为「${r.name}」` : '已清除会话名，标题退回首条消息', 'info')
     } catch (e) {
       showToast(`重命名失败：${e instanceof Error ? e.message : String(e)}`, 'error')
+    }
+  }
+
+  const cloneCurrentSession = async () => {
+    if (!sessionId || sessionAction) return
+    setSessionAction('clone')
+    try {
+      const r = await api.cloneSession(sessionId)
+      await refreshSessions()
+      await switchSession(r.session_id)
+      setMoreMenuOpen(false)
+      showToast(`已克隆 ${r.entry_count} 条 entry，切换到副本`, 'success')
+    } catch (e) {
+      showToast(`克隆失败：${e instanceof Error ? e.message : String(e)}`, 'error')
+    } finally {
+      setSessionAction(null)
+    }
+  }
+
+  const exportCurrentSession = async (kind: 'html' | 'jsonl') => {
+    if (!sessionId || sessionAction) return
+    setSessionAction(kind)
+    try {
+      const r = kind === 'html'
+        ? await api.exportSessionHtml(sessionId)
+        : await api.exportSessionJsonl(sessionId)
+      if (r.path && window.maxmaDesktop?.revealPath) {
+        await window.maxmaDesktop.revealPath(r.path).catch(() => {})
+      }
+      showToast(r.path ? `已导出到 ${r.path}` : '已导出（后端未返回路径）', 'success')
+    } catch (e) {
+      showToast(`导出失败：${e instanceof Error ? e.message : String(e)}`, 'error')
+    } finally {
+      setSessionAction(null)
+    }
+  }
+
+  const loadSessionStats = async () => {
+    if (!sessionId || sessionAction) return
+    setSessionAction('stats')
+    try {
+      setSessionStats(await api.getSessionStats(sessionId))
+    } catch (e) {
+      showToast(`读取统计失败：${e instanceof Error ? e.message : String(e)}`, 'error')
+    } finally {
+      setSessionAction(null)
     }
   }
   const [treeOpen, setTreeOpen] = useState(false)
@@ -116,6 +164,9 @@ export default function ChatView() {
     if (sessionId) markSessionView(sessionId, true)
     return () => { if (sessionId) markSessionView(sessionId, false) }
   }, [sessionId, markSessionView])
+
+  // 统计属于单个会话，切换后必须丢弃，避免在副本/新会话里显示上一份数字。
+  useEffect(() => { setSessionStats(null) }, [sessionId])
 
   const loadProvidersWithStatus = async () => {
     await useProviderStore.getState().loadProviders()
@@ -434,6 +485,51 @@ export default function ChatView() {
                 <GitBranch className="mr-1.5 size-3.5" /> 会话分支
                 <span className="ml-auto text-xs text-muted-foreground">查看 / 分叉</span>
               </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                className="mb-2 w-full justify-start"
+                disabled={!sessionId || sessionAction !== null}
+                onClick={() => void cloneCurrentSession()}
+              >
+                <Copy className="mr-1.5 size-3.5" /> 克隆当前会话
+                <span className="ml-auto text-xs text-muted-foreground">{sessionAction === 'clone' ? '克隆中…' : '保留全部历史'}</span>
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                className="mb-2 w-full justify-start"
+                disabled={!sessionId || sessionAction !== null}
+                onClick={() => void exportCurrentSession('html')}
+              >
+                <FileDown className="mr-1.5 size-3.5" /> 导出 HTML
+                <span className="ml-auto text-xs text-muted-foreground">{sessionAction === 'html' ? '导出中…' : '适合阅读'}</span>
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                className="mb-2 w-full justify-start"
+                disabled={!sessionId || sessionAction !== null}
+                onClick={() => void exportCurrentSession('jsonl')}
+              >
+                <FileDown className="mr-1.5 size-3.5" /> 导出 JSONL
+                <span className="ml-auto text-xs text-muted-foreground">{sessionAction === 'jsonl' ? '导出中…' : '可再导入'}</span>
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                className="mb-2 w-full justify-start"
+                disabled={!sessionId || sessionAction !== null}
+                onClick={() => void loadSessionStats()}
+              >
+                <BarChart3 className="mr-1.5 size-3.5" /> 全量 entry 统计
+                <span className="ml-auto text-xs text-muted-foreground">{sessionAction === 'stats' ? '读取中…' : sessionStats ? '刷新' : '查看'}</span>
+              </Button>
+              {sessionStats && (
+                <pre className="mb-2 max-h-48 overflow-auto whitespace-pre-wrap break-all rounded border border-border bg-muted/40 p-2 font-mono text-micro text-muted-foreground">
+                  {JSON.stringify(sessionStats, null, 2)}
+                </pre>
+              )}
               {/* RELOAD-001：装了新技能/扩展、放了新提示词模板后，不必重建会话。 */}
               <Button
                 variant="outline"
