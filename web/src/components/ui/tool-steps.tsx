@@ -26,6 +26,8 @@ export type Step = {
    * 渲染时缩进一级，表示"这一步是上面那个工具内部做的"。
    */
   nested?: boolean
+  /** 工具结果附带的图片（base64），缩略图直接显示，不额外请求。 */
+  images?: Array<{ data: string; mimeType: string }>
 }
 
 const lineClass =
@@ -62,7 +64,7 @@ function OutputBlock({
 function StepRow({ step, labels }: { step: Step; labels?: Partial<StepLabels> }) {
   const [open, setOpen] = React.useState(false)
   const words = { ...defaultLabels, ...labels }
-  const canOpen = Boolean(step.patch || step.detail || step.output || step.error)
+  const canOpen = Boolean(step.patch || step.detail || step.output || step.error || step.images?.length)
 
   return (
     <div
@@ -91,6 +93,19 @@ function StepRow({ step, labels }: { step: Step; labels?: Partial<StepLabels> })
               <OutputBlock label={words.error} text={step.error} tone="error" />
             ) : (
               step.output && <OutputBlock label={words.output} text={step.output} />
+            )}
+            {step.images && step.images.length > 0 && (
+              <div className="flex flex-wrap gap-2">
+                {step.images.map((img, index) => (
+                  <img
+                    key={index}
+                    src={`data:${img.mimeType};base64,${img.data}`}
+                    alt={`工具结果图片 ${index + 1}`}
+                    loading="lazy"
+                    className="max-h-40 max-w-60 border border-[var(--nd-rule)] object-contain"
+                  />
+                ))}
+              </div>
             )}
           </div>
         ))}

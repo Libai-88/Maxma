@@ -145,11 +145,15 @@ export function backendMessagesToTurns(sid: string, messages: BackendMessage[]):
         } else if (m.role === 'tool' || m.role === 'toolResult') {
           const callId = m.tool_call_id
           const tool = callId ? toolsByCallId.get(callId) : undefined
-          const output = m.content || (blocks.filter((b) => b.type === 'image').length > 0 ? '[图片]' : '')
+          const images = blocks
+            .filter((b) => b.type === 'image' && b.data)
+            .map((b) => ({ data: b.data!, mimeType: b.mimeType ?? 'image/png' }))
+          const output = m.content || (images.length > 0 ? '[图片]' : '')
           if (tool) {
             tool.output = output
             tool.elapsed = typeof m.duration_ms === 'number' ? m.duration_ms : null
             tool.status = m.is_error ? 'error' : 'done'
+            if (images.length > 0) tool.images = images
           } else if (m.tool_name) {
             const orphan: ToolCall = {
               kind: 'tool',
@@ -159,6 +163,7 @@ export function backendMessagesToTurns(sid: string, messages: BackendMessage[]):
               output,
               elapsed: typeof m.duration_ms === 'number' ? m.duration_ms : null,
               status: m.is_error ? 'error' : 'done',
+              ...(images.length > 0 ? { images } : {}),
             }
             turn.events.push(orphan)
           }

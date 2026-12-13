@@ -285,6 +285,36 @@ describe('backendMessagesToTurns（HISTORY-REFS-001：后端历史 → 轮次）
     expect((tool as { input: string }).input).toContain('"command": "ls"')
   })
 
+  test('工具结果带 image 块：图片挂到对应工具卡；孤儿结果也保留图片', () => {
+    const turns = backendMessagesToTurns(SID, [
+      { role: 'human', content: '截图' },
+      {
+        role: 'ai',
+        content: '',
+        blocks: [{ type: 'toolCall', id: 'call-img', name: 'screenshot', arguments: {} }],
+      },
+      {
+        role: 'tool',
+        content: '',
+        tool_call_id: 'call-img',
+        tool_name: 'screenshot',
+        blocks: [{ type: 'image', data: 'AAA', mimeType: 'image/png' }],
+      },
+      {
+        role: 'tool',
+        content: '',
+        tool_call_id: 'gone-img',
+        tool_name: 'screenshot',
+        blocks: [{ type: 'image', data: 'BBB', mimeType: 'image/jpeg' }],
+      },
+    ])
+    const tools = turns[0].events.filter((e) => e.kind === 'tool')
+    expect(tools).toHaveLength(2)
+    expect((tools[0] as { images?: unknown }).images).toEqual([{ data: 'AAA', mimeType: 'image/png' }])
+    expect(tools[0]).toMatchObject({ output: '[图片]' })
+    expect((tools[1] as { images?: unknown }).images).toEqual([{ data: 'BBB', mimeType: 'image/jpeg' }])
+  })
+
   test('工具结果先到 / 没有对应调用：仍保留一张孤儿工具卡（不吞结果）', () => {
     const turns = backendMessagesToTurns(SID, [
       { role: 'human', content: '跑' },

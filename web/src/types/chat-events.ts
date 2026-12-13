@@ -713,6 +713,8 @@ export interface ToolCall {
   elapsed: number | null
   status: 'running' | 'done' | 'error'
   toolData?: Record<string, unknown>
+  /** 工具结果里的图片块（base64），用于工具卡缩略图。 */
+  images?: Array<{ data: string; mimeType: string }>
   /** ask_user 交互工具的额外数据 */
   interaction?: AskUserInteraction
 }
