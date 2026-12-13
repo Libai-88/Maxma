@@ -534,8 +534,13 @@ export async function handlePiCreateSession(
     session,
     servicesFor(session, cwd),
     async (target) => {
+      // pi runtime 的 /new 用 SessionManager.create()/inMemory() 生成的 id 是
+      // UUID（带连字符）；Maxma 前端/WS 契约只认 32 位 hex。这里在边界归一，
+      // 否则 session_replaced 的 id 会被 isValidSessionId 拒掉，界面永远切不过去。
+      const targetId = normalizeSessionId(target.sessionManager.getSessionId())
+        ?? target.sessionManager.getSessionId();
       const built = await buildSessionFor({
-        sessionId: target.sessionManager.getSessionId(),
+        sessionId: targetId,
         cwd: target.cwd,
         sessionManager: target.sessionManager,
         ...(target.sessionStartEvent ? { sessionStartEvent: target.sessionStartEvent } : {}),
@@ -560,7 +565,10 @@ export async function handlePiCreateSession(
     rejectPendingPiPlansForSession(deps.pendingPlans, currentSessionId);
   });
   runtime.setRebindSession(async (replacement) => {
-    const nextId = replacement.sessionManager.getSessionId();
+    const rawNextId = replacement.sessionManager.getSessionId();
+    // 与 buildSessionFor 的 targetId 同一归一规则，否则 builtBySessionId 查不到，
+    // 审批门/扩展 UI 会留在旧 id 上。
+    const nextId = normalizeSessionId(rawNextId) ?? rawNextId;
     const previousId = currentSessionId;
     const built = builtBySessionId.get(nextId);
     builtBySessionId.delete(nextId);

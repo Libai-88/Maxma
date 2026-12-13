@@ -11,6 +11,7 @@
 
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 
+import { normalizeSessionId } from "../session-catalog";
 import { MAX_TOOL_CALLS_PER_TURN } from "./shared";
 import type { RpcContext } from "./shared";
 
@@ -184,7 +185,7 @@ export async function rpcCloneSession(ctx: RpcContext): Promise<void> {
   try {
     const cloned = SessionManager.forkFrom(sourceFile, sm.getCwd());
     io.send(id, {
-      session_id: cloned.getSessionId(),
+      session_id: normalizeSessionId(cloned.getSessionId()) ?? cloned.getSessionId(),
       session_file: cloned.getSessionFile() ?? null,
       entry_count: cloned.getEntryCount(),
     });
@@ -232,7 +233,7 @@ export async function rpcForkSession(ctx: RpcContext): Promise<void> {
       // 收窄到分叉点：forkFrom 复制了整个会话，branch 把 leaf 移过去。
       forked.branch(entryId);
       io.send(id, {
-        session_id: forked.getSessionId(),
+        session_id: normalizeSessionId(forked.getSessionId()) ?? forked.getSessionId(),
         session_file: forked.getSessionFile() ?? null,
         entry_id: entryId,
         entry_count: forked.getEntryCount(),

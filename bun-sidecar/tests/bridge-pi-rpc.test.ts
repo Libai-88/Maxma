@@ -13,6 +13,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { setProjectTrusted } from "../src/kernel/project-trust";
+import { normalizeSessionId } from "../src/kernel/session-catalog";
 
 import {
   handlePiCreateSession,
@@ -669,11 +670,12 @@ describe("kernel: pi RPC 覆盖（状态/树/编辑/导出/权限）", () => {
     const payload = replaced!.event.payload as { previous_session_id: string; session_id: string; reason: string };
     expect(payload.previous_session_id).toBe(sid);
     expect(payload.session_id).not.toBe(sid);
+    expect(payload.session_id).toMatch(/^[0-9a-f]{32}$/);
     expect(payload.reason).toBe("new");
 
     expect(sessions.has(sid)).toBe(false);
     expect(sessions.get(payload.session_id)).toBe(record);
-    expect(record.session.sessionManager.getSessionId()).toBe(payload.session_id);
+    expect(normalizeSessionId(record.session.sessionManager.getSessionId())).toBe(payload.session_id);
     expect(record.session.sessionFile).toBeUndefined();
   });
 
@@ -695,6 +697,7 @@ describe("kernel: pi RPC 覆盖（状态/树/编辑/导出/权限）", () => {
       const payload = replaced!.event.payload as { previous_session_id: string; session_id: string; reason: string };
       expect(payload.previous_session_id).toBe(sid);
       expect(payload.session_id).not.toBe(sid);
+    expect(payload.session_id).toMatch(/^[0-9a-f]{32}$/);
       expect(payload.reason).toBe("resume");
       expect(sessions.has(sid)).toBe(false);
       expect(sessions.get(payload.session_id)).toBe(record);
@@ -721,6 +724,7 @@ describe("kernel: pi RPC 覆盖（状态/树/编辑/导出/权限）", () => {
     const payload = replaced!.event.payload as { previous_session_id: string; session_id: string; reason: string };
     expect(payload.previous_session_id).toBe(sid);
     expect(payload.session_id).not.toBe(sid);
+    expect(payload.session_id).toMatch(/^[0-9a-f]{32}$/);
     expect(payload.reason).toBe("fork");
     expect(sessions.has(sid)).toBe(false);
     expect(sessions.get(payload.session_id)).toBe(record);
