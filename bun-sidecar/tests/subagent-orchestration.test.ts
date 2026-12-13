@@ -19,6 +19,7 @@ import {
   SUBAGENT_CANCEL_MESSAGE,
   SUBAGENT_TIMEOUT_PREFIX,
   createSubagentTool,
+  subagentToolNames,
 } from "../src/kernel/subagent";
 
 type ToolExecute = (
@@ -377,6 +378,59 @@ describe("输入边界与结果结构", () => {
         })
     })
 
+    test("多轮工具调用时汇总全部 assistant usage，而不是只记最后一轮", async () => {
+        const first = {
+            input: 10,
+            output: 4,
+            cacheRead: 2,
+            cacheWrite: 1,
+            totalTokens: 17,
+            cost: { input: 0.01, output: 0.02, cacheRead: 0.003, cacheWrite: 0.004, total: 0.037 },
+        }
+        const second = {
+            input: 20,
+            output: 8,
+            cacheRead: 4,
+            cacheWrite: 2,
+            totalTokens: 34,
+            cost: { input: 0.02, output: 0.04, cacheRead: 0.006, cacheWrite: 0.008, total: 0.074 },
+        }
+        const tool = createSubagentTool({
+            cwd: process.cwd(),
+            limits: { maxConcurrent: 1, timeoutMs: 5_000 },
+            createSession: async () => {
+                const session = makeFakeSession(5)
+                session.messages = [
+                    { role: "assistant", content: "先读文件", usage: first },
+                    { role: "toolResult", content: "文件内容" },
+                    { role: "assistant", content: "最终结论", usage: second },
+                ]
+                return session as never
+            },
+        })
+        const result = await executeOf(tool)("call-usage-multi", { tasks: [{ prompt: "x" }] })
+        expect(result.content[0]!.text).toContain("最终结论")
+        expect(result.content[0]!.text).not.toContain("先读文件")
+        const usage = result.usage as {
+            input: number
+            output: number
+            cacheRead: number
+            cacheWrite: number
+            totalTokens: number
+            cost: { input: number; output: number; cacheRead: number; cacheWrite: number; total: number }
+        }
+        expect(usage).toMatchObject({
+            input: 30,
+            output: 12,
+            cacheRead: 6,
+            cacheWrite: 3,
+            totalTokens: 51,
+            cost: { input: 0.03, output: 0.06, cacheWrite: 0.012 },
+        })
+        expect(usage.cost.cacheRead).toBeCloseTo(0.009)
+        expect(usage.cost.total).toBeCloseTo(0.111)
+    })
+
     test("每次建子会话都取父会话当前模型，而非装配工具时的初始模型", async () => {
         let currentModel: unknown = { provider: "openai", id: "default" }
         const seen: unknown[] = []
@@ -394,6 +448,32 @@ describe("输入边界与结果结构", () => {
         currentModel = { provider: "spark-acceptance", id: "spark-x2.6" }
         await executeOf(tool)("call-model", { tasks: [{ prompt: "x" }] })
         expect(seen).toEqual([{ provider: "spark-acceptance", id: "spark-x2.6" }])
+    })
+
+    test("默认不授予 bash；只有 allow_bash=true 才把 bash 下发给子会话", async () => {
+        const seen: Array<{ tools: string[]; systemPrompt: string; permissionMode: string }> = []
+        const tool = createSubagentTool({
+            cwd: process.cwd(),
+            limits: { maxConcurrent: 1, timeoutMs: 5_000 },
+            createSession: async (options) => {
+                seen.push(options as unknown as { tools: string[]; systemPrompt: string; permissionMode: string })
+                return makeFakeSession(5) as never
+            },
+        })
+        await executeOf(tool)("call-bash-default", { tasks: [{ prompt: "x" }] })
+        expect(seen[0]!.tools).toEqual(["read", "grep", "find", "ls"])
+        expect(seen[0]!.permissionMode).toBe("auto")
+        expect(seen[0]!.systemPrompt).toContain("当前没有 bash")
+
+        await executeOf(tool)("call-bash-explicit", { tasks: [{ prompt: "x" }], allow_bash: true })
+        expect(seen[1]!.tools).toEqual(["read", "grep", "find", "ls", "bash"])
+        expect(seen[1]!.systemPrompt).toContain("需要执行命令时才用 bash")
+    })
+
+    test("writable 只加写工具；bash 仍由 allow_bash 单独控制", () => {
+        expect(subagentToolNames(false, false)).toEqual(["read", "grep", "find", "ls"])
+        expect(subagentToolNames(true, false)).toEqual(["read", "write", "edit", "grep", "find", "ls"])
+        expect(subagentToolNames(true, true)).toEqual(["read", "write", "edit", "grep", "find", "ls", "bash"])
     })
 
     test("参数归一：越界的并发/超时会被夹到合法区间", () => {

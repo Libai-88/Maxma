@@ -21,8 +21,10 @@
  *
  *   - 子会话**不加载** Maxma 的 subagent 工具本身（禁止递归），也不加载审批扩展
  *     （父会话的权限模式已经决定了这次委派是否被批准；子会话没有交互面）。
- *   - 默认只读（read/grep/find/ls/bash）；只有 `writable=true` 时才装 write/edit，
- *     且写入发生在 **git worktree** 隔离目录里，父会话保留合并权（只回 patch，不自动落盘）。
+ *   - 默认只读（read/grep/find/ls），**不默认授予 bash**；只有调用方显式传
+ *     `allow_bash=true` 时才把 bash 加进子会话。`writable=true` 才装 write/edit，
+ *     且写入发生在 **git worktree** 隔离目录里，父会话保留合并权（只回 patch，
+ *     不自动落盘）。bash 本身不是 OS 沙箱。
  *   - 上下文隔离：每个任务一个 in-memory SessionManager，跑完即 dispose；worktree 也清理。
  */
 
@@ -42,26 +44,49 @@ import * as path from "node:path";
 import { createMaxmaSession } from "./pi-session";
 import { TaskGraphError, buildTaskGraph, type TaskGraphNode } from "./task-graph";
 
-/** 子 Agent 只读侦察工具（不含 write/edit/subagent，见头注释）。 */
-export const SUBAGENT_TOOL_NAMES = ["read", "grep", "find", "ls", "bash"] as const;
+/**
+ * 子 Agent 默认只读侦察工具。
+ *
+ * `bash` 不再默认授予：它不是只读工具，且没有 OS 沙箱，`cd`/重定向都能
+ * 绕过“只读”与 worktree 的提示词约束。只有调用方显式传 `allow_bash: true`
+ * 时才把 bash 加进子会话工具表（父会话审批卡会原样显示这个入参）。
+ */
+export const SUBAGENT_TOOL_NAMES = ["read", "grep", "find", "ls"] as const;
 
 /** 明确请求 writable=true 时，子 Agent 才拿到写工具；写入发生在隔离 worktree。 */
-export const SUBAGENT_WRITABLE_TOOL_NAMES = ["read", "write", "edit", "grep", "find", "ls", "bash"] as const;
+export const SUBAGENT_WRITABLE_TOOL_NAMES = ["read", "write", "edit", "grep", "find", "ls"] as const;
+
+/** 显式允许后才授予的 shell 工具。 */
+export const SUBAGENT_BASH_TOOL_NAME = "bash";
+
+/** 按 writable / allow_bash 组合出真正下发给子会话的工具表。 */
+export function subagentToolNames(writable: boolean, allowBash: boolean): string[] {
+  const base = writable ? [...SUBAGENT_WRITABLE_TOOL_NAMES] : [...SUBAGENT_TOOL_NAMES];
+  return allowBash ? [...base, SUBAGENT_BASH_TOOL_NAME] : base;
+}
 
 /** 子 Agent 的系统提示：只做委派出去的这一件事，别扩张。 */
-const SUBAGENT_SYSTEM_PROMPT = [
-  "你是被父 Agent 委派的子 Agent，运行在独立上下文里。",
-  "只完成交给你的这一项任务，不要扩展范围、不要索取额外指令。",
-  "需要看文件就用 read/grep/find/ls，需要执行命令就用 bash。",
-  "最终回复必须是可直接交回给父 Agent 的结论：做了什么、结论是什么、关键证据（文件路径/命令输出）。",
-  "不要复述过程日志，不要寒暄，不要 Markdown 标题。",
-].join("\n");
-
-const SUBAGENT_WRITABLE_SYSTEM_PROMPT = [
-  SUBAGENT_SYSTEM_PROMPT,
-  "你这次被明确允许改文件，但运行在隔离的 git worktree 中；只改这个 worktree，不要尝试访问父工作区。",
-  "修改要小步、可审阅；最终说明改了哪些文件以及为什么。",
-].join("\n");
+function subagentSystemPrompt(writable: boolean, allowBash: boolean): string {
+  const lines = [
+    "你是被父 Agent 委派的子 Agent，运行在独立上下文里。",
+    "只完成交给你的这一项任务，不要扩展范围、不要索取额外指令。",
+    allowBash
+      ? "需要看文件就用 read/grep/find/ls；需要执行命令时才用 bash。"
+      : "需要看文件就用 read/grep/find/ls；当前没有 bash，不要尝试执行 shell 命令。",
+  ];
+  if (writable) {
+    lines.push("你这次被明确允许改文件，但运行在隔离的 git worktree 中；只改这个 worktree，不要尝试访问父工作区。")
+    lines.push(
+      allowBash
+        ? "bash 不是沙箱：命令必须留在当前 worktree，不要 cd 到父工作区或读写其文件。"
+        : "修改要小步、可审阅；最终说明改了哪些文件以及为什么。",
+    )
+    if (allowBash) lines.push("修改要小步、可审阅；最终说明改了哪些文件以及为什么。")
+  }
+  lines.push("最终回复必须是可直接交回给父 Agent 的结论：做了什么、结论是什么、关键证据（文件路径/命令输出）。")
+  lines.push("不要复述过程日志，不要寒暄，不要 Markdown 标题。")
+  return lines.join("\n")
+}
 
 export interface SubagentLimits {
   /** 并行任务上限（官方示例 MAX_CONCURRENCY=4）。 */
@@ -201,44 +226,10 @@ function normalizeLimits(partial?: Partial<SubagentLimits>): SubagentLimits {
   return { maxConcurrent, timeoutMs }
 }
 
-/** 从一个已完成的子会话里取结论与用量。 */
-function readResult(session: AgentSession): {
-  output: string
-  usage: SubagentTaskResult["usage"]
-  rawUsage?: Usage
-} {
-  const messages = session.messages as Array<{
-    role?: string
-    content?: unknown
-    usage?: Usage
-  }>
-  const assistant = [...messages].reverse().find((m) => m.role === "assistant")
-  let text = ""
-  if (typeof assistant?.content === "string") text = assistant.content
-  else if (Array.isArray(assistant?.content)) {
-    text = (assistant.content as Array<{ type?: string; text?: string }>)
-      .filter((b) => b?.type === "text")
-      .map((b) => b.text ?? "")
-      .join("")
-  }
-  const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null)
-  return {
-    output: text.trim(),
-    usage: {
-      input: num(assistant?.usage?.input),
-      output: num(assistant?.usage?.output),
-      cacheRead: num(assistant?.usage?.cacheRead),
-      cacheWrite: num(assistant?.usage?.cacheWrite),
-    },
-    ...(assistant?.usage ? { rawUsage: assistant.usage } : {}),
-  }
-}
-
-/** 多个子任务的完整 usage 相加；没有可计入的 usage 时返回 undefined。 */
-export function combineSubagentUsage(results: SubagentTaskResult[]): Usage | undefined {
-  const usages = results.flatMap((r) => (r.rawUsage ? [r.rawUsage] : []))
+/** 多个 Usage 逐项相加；没有可计入的 usage 时返回 undefined。 */
+export function sumUsages(usages: Usage[]): Usage | undefined {
   if (usages.length === 0) return undefined
-  const total = {
+  const total: Usage = {
     input: 0,
     output: 0,
     cacheRead: 0,
@@ -261,6 +252,49 @@ export function combineSubagentUsage(results: SubagentTaskResult[]): Usage | und
   return total
 }
 
+/** 从一个已完成的子会话里取结论与用量。 */
+function readResult(session: AgentSession): {
+  output: string
+  usage: SubagentTaskResult["usage"]
+  rawUsage?: Usage
+} {
+  const messages = session.messages as Array<{
+    role?: string
+    content?: unknown
+    usage?: Usage
+  }>
+  const assistants = messages.filter((m) => m.role === "assistant")
+  const assistant = assistants[assistants.length - 1]
+  // SUBAGENT-USAGE-001：子 Agent 可能先调用工具再给结论，每次模型请求都有
+  // 独立 assistant.usage。只取最后一条会把前面几轮 token/成本漏出父账本；
+  // 这里汇总子会话内全部 assistant usage，结论仍只取最后一条的文本。
+  const rawUsage = sumUsages(assistants.flatMap((m) => (m.usage ? [m.usage] : [])))
+  let text = ""
+  if (typeof assistant?.content === "string") text = assistant.content
+  else if (Array.isArray(assistant?.content)) {
+    text = (assistant.content as Array<{ type?: string; text?: string }>)
+      .filter((b) => b?.type === "text")
+      .map((b) => b.text ?? "")
+      .join("")
+  }
+  const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null)
+  return {
+    output: text.trim(),
+    usage: {
+      input: num(rawUsage?.input),
+      output: num(rawUsage?.output),
+      cacheRead: num(rawUsage?.cacheRead),
+      cacheWrite: num(rawUsage?.cacheWrite),
+    },
+    ...(rawUsage ? { rawUsage } : {}),
+  }
+}
+
+/** 多个子任务的完整 usage 相加；没有可计入的 usage 时返回 undefined。 */
+export function combineSubagentUsage(results: SubagentTaskResult[]): Usage | undefined {
+  return sumUsages(results.flatMap((r) => (r.rawUsage ? [r.rawUsage] : [])))
+}
+
 /**
  * 子 Agent 工具：`subagent({ tasks: [{ prompt, label? }] })`。
  *
@@ -276,7 +310,8 @@ export function createSubagentTool(deps: CreateSubagentToolDeps): ToolDefinition
     description:
       "把彼此独立、上下文可以隔离的子任务交给子 Agent 并行跑（每个任务独立上下文与独立模型请求）。" +
       `最多 ${limits.maxConcurrent} 个并行，单个任务超时 ${Math.round(limits.timeoutMs / 1000)}s。` +
-      "默认只读（read/grep/find/ls/bash）；只有 writable=true 时才允许 write/edit，且写入发生在 git worktree 隔离目录，返回 patch 由父会话审阅合并。" +
+      "默认只读（read/grep/find/ls），不授予 bash；只有 allow_bash=true 时子会话才会拿到 bash。" +
+      "只有 writable=true 时才允许 write/edit，且写入发生在 git worktree 隔离目录，返回 patch 由父会话审阅合并；bash 不是 OS 沙箱。" +
       "任务可用 depends_on 声明依赖：依赖全部成功后才开跑；上游失败只阻塞它的下游，独立任务继续。" +
       "单个任务可用 retries（0–3）在失败后自动重试。子 Agent 不会再委派。",
     parameters: Type.Object({
@@ -291,12 +326,23 @@ export function createSubagentTool(deps: CreateSubagentToolDeps): ToolDefinition
         { minItems: 1, maxItems: 16 },
       ),
       writable: Type.Optional(Type.Boolean({ description: "是否允许子 Agent 改文件；默认 false，开启后每个任务在独立 git worktree 中运行" })),
+      allow_bash: Type.Optional(Type.Boolean({
+        description:
+          "是否显式允许子 Agent 执行 shell 命令；默认 false。开启后子会话会拿到 bash，" +
+          "命令不是 OS 沙箱，可能访问子会话 cwd 之外；只在确实需要跑命令时开启。",
+      })),
     }),
     annotations: { readOnlyHint: false },
     async execute(_toolCallId, params, signal, onUpdate) {
-      const input = params as { tasks?: Array<SubagentTaskInput & { depends_on?: string[] }>; writable?: boolean }
+      const input = params as {
+        tasks?: Array<SubagentTaskInput & { depends_on?: string[] }>;
+        writable?: boolean;
+        allow_bash?: boolean;
+        allowBash?: boolean;
+      }
       const tasks = (input.tasks ?? []).filter((t) => typeof t.prompt === "string" && t.prompt.trim())
       const writable = input.writable === true
+      const allowBash = input.allow_bash === true || input.allowBash === true
       if (tasks.length === 0) {
         return { content: [{ type: "text", text: "subagent: 没有可执行的任务（tasks 为空）" }], details: { tasks: [] } }
       }
@@ -366,11 +412,11 @@ export function createSubagentTool(deps: CreateSubagentToolDeps): ToolDefinition
           session = await factory({
             cwd: childCwd,
             inMemory: true,
-            tools: writable ? [...SUBAGENT_WRITABLE_TOOL_NAMES] : [...SUBAGENT_TOOL_NAMES],
+            tools: subagentToolNames(writable, allowBash),
             customTools: [],
             skillsEnabled: false,
             permissionMode: "auto",
-            systemPrompt: writable ? SUBAGENT_WRITABLE_SYSTEM_PROMPT : SUBAGENT_SYSTEM_PROMPT,
+            systemPrompt: subagentSystemPrompt(writable, allowBash),
             ...(deps.modelRuntime ? { modelRuntime: deps.modelRuntime } : {}),
             ...(childModel ? { model: childModel } : {}),
           })
