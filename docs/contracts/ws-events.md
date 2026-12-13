@@ -53,6 +53,7 @@
 | `plan_proposed` / `plan_completed` | `{ plan_id, steps, plan_text }` / `{ summary: { total_steps } }` |
 | `goal_updated` | `{ goal, state }` |
 | `permission_mode_updated` | `{ permission_mode }` **不由 `events.ts` 映射**，而是 `bridge-pi.ts` 的 `writePermissionMode` 直发：内核每次真正写 `record.permissionMode`（四档 `set_permission_mode`／两态 `set_auto_approve` 两条路径）都广播一次；档位取值域 = `MAXMA_PERMISSION_MODES`，被拒的写入不发。前端「自动执行」开关与权限选择器都以这条为收敛点（PERM-ANNOUNCE-001） |
+| `session_replaced` | `{ previous_session_id, session_id, reason: "new"\|"fork"\|"resume", session_file? }`。M1：扩展命令经 pi `AgentSessionRuntime` 替换当前会话后，由 `bridge-pi.ts` **发到旧 session id**（前端此刻还订阅在旧 id）；前端收到后刷新列表并切到新会话 |
 | `llm_usage` | `{ kind: "model_request" \| "cache_warm", usage: { input, output, cacheRead, cacheWrite } \| null, provider, model, request_duration_ms, price_status, cache_status, turn_id? }`。**先落成本台账/metrics，再回执前端**（`forwardLlmUsage`）：只发 UI 需要的字段，`turn_id` 用来归属当前轮。`cache_status` 由 cacheRead/cacheWrite 现场派生（payload 常常只给两个数字）。两种来源：`bridge-pi.ts` 的 `message_end` 派生 `model_request`、`entry_appended`（`type==="usage" && kind==="cache_warm"`）派生 `cache_warm`。该映射依赖的条目形状登记在 `PI_DUCK_TYPED_ENTRY_SHAPES`：`kind` 改名会让用量**静默不进账** |
 | `answer`（回合终态补发） | `{ turn_id, content, model?, provider? }`。`finishTurn` 在 `done` 前补发一次完整回答；`model/provider` 是**实际**产出这句话的模型（fallback 池里未必是会话默认模型），客户端据此渲染用量脚注 |
 

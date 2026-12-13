@@ -8,6 +8,11 @@
  */
 
 import { describe, expect, test } from "bun:test";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { SessionManager } from "@earendil-works/pi-coding-agent";
+import { setProjectTrusted } from "../src/kernel/project-trust";
 
 import {
   handlePiCreateSession,
@@ -492,6 +497,37 @@ describe("kernel: pi RPC 覆盖（状态/树/编辑/导出/权限）", () => {
     expect(typeof reloaded.tools).toBe("number");
   });
 
+  test("reload_session_resources 信任后将项目技能热追加到当前会话（M4）", async () => {
+    const project = fs.mkdtempSync(path.join(os.tmpdir(), "maxma-skill-hot-"));
+    const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "maxma-agent-"));
+    const prevAgent = process.env.PI_CODING_AGENT_DIR;
+    process.env.PI_CODING_AGENT_DIR = agentDir;
+    try {
+      const skillDir = path.join(project, ".agents", "skills", "hot-skill");
+      fs.mkdirSync(skillDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(skillDir, "SKILL.md"),
+        "---\nname: hot-skill\ndescription: M4 hot load probe\n---\n\nUse this skill when testing hot load.\n",
+      );
+
+      const { replies, sessions, sid, rpc } = await newSession({ cwd: project }, 172);
+      const record = sessions.get(sid)!;
+      const names = () => record.session.resourceLoader.getSkills().skills.map((skill) => skill.name);
+      expect(names()).not.toContain("hot-skill");
+
+      setProjectTrusted(agentDir, project, true);
+      await rpc("reload_session_resources", {}, 173);
+      const reloaded = resultOf<{ ok?: boolean }>(replies, 173);
+      expect(reloaded.ok).toBe(true);
+      expect(names()).toContain("hot-skill");
+    } finally {
+      if (prevAgent === undefined) delete process.env.PI_CODING_AGENT_DIR;
+      else process.env.PI_CODING_AGENT_DIR = prevAgent;
+      fs.rmSync(project, { recursive: true, force: true });
+      fs.rmSync(agentDir, { recursive: true, force: true });
+    }
+  });
+
   test("get_entries / clear_queue / clone_session：分别返回原始条目、清空队列、拒绝内存克隆", async () => {
     const { replies, errors, rpc } = await newSession({}, 200);
     await rpc("get_entries", { limit: 10 }, 201);
@@ -618,6 +654,77 @@ describe("kernel: pi RPC 覆盖（状态/树/编辑/导出/权限）", () => {
     expect(health.engine).toBe("pi");
     expect(typeof health.streaming).toBe("boolean");
     expect(health.pending_approvals).toBe(0);
+  });
+
+  test("扩展 ctx.newSession 走 pi runtime：旧会话释放、新 id 注册并发 session_replaced", async () => {
+    const { events, sessions, sid } = await newSession({}, 250);
+    const record = sessions.get(sid)!;
+    const ctx = record.session.extensionRunner.createCommandContext();
+    const result = await ctx.newSession();
+    expect(result.cancelled).toBe(false);
+
+    const replaced = events.find((entry) => entry.event.type === "session_replaced");
+    expect(replaced).toBeDefined();
+    expect(replaced!.sessionId).toBe(sid);
+    const payload = replaced!.event.payload as { previous_session_id: string; session_id: string; reason: string };
+    expect(payload.previous_session_id).toBe(sid);
+    expect(payload.session_id).not.toBe(sid);
+    expect(payload.reason).toBe("new");
+
+    expect(sessions.has(sid)).toBe(false);
+    expect(sessions.get(payload.session_id)).toBe(record);
+    expect(record.session.sessionManager.getSessionId()).toBe(payload.session_id);
+    expect(record.session.sessionFile).toBeUndefined();
+  });
+
+  test("扩展 ctx.switchSession 打开目标会话文件并迁移 hub id", async () => {
+    const { events, sessions, sid } = await newSession({}, 252);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "maxma-switch-"));
+    try {
+      const target = SessionManager.create(import.meta.dir, dir);
+      const targetFile = target.getSessionFile();
+      expect(targetFile).toBeTruthy();
+
+      const record = sessions.get(sid)!;
+      const ctx = record.session.extensionRunner.createCommandContext();
+      const result = await ctx.switchSession(targetFile!);
+      expect(result.cancelled).toBe(false);
+
+      const replaced = events.find((entry) => entry.event.type === "session_replaced");
+      expect(replaced).toBeDefined();
+      const payload = replaced!.event.payload as { previous_session_id: string; session_id: string; reason: string };
+      expect(payload.previous_session_id).toBe(sid);
+      expect(payload.session_id).not.toBe(sid);
+      expect(payload.reason).toBe("resume");
+      expect(sessions.has(sid)).toBe(false);
+      expect(sessions.get(payload.session_id)).toBe(record);
+      expect(record.session.sessionFile).toBe(targetFile);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("扩展 ctx.fork 走 pi runtime：从指定 entry 分叉并迁移 hub id", async () => {
+    const { events, sessions, sid } = await newSession({}, 254);
+    const record = sessions.get(sid)!;
+    const entryId = record.session.sessionManager.appendMessage({
+      role: "user",
+      content: "分叉点",
+      timestamp: Date.now(),
+    });
+    const ctx = record.session.extensionRunner.createCommandContext();
+    const result = await ctx.fork(entryId, { position: "at" });
+    expect(result.cancelled).toBe(false);
+
+    const replaced = events.find((entry) => entry.event.type === "session_replaced");
+    expect(replaced).toBeDefined();
+    const payload = replaced!.event.payload as { previous_session_id: string; session_id: string; reason: string };
+    expect(payload.previous_session_id).toBe(sid);
+    expect(payload.session_id).not.toBe(sid);
+    expect(payload.reason).toBe("fork");
+    expect(sessions.has(sid)).toBe(false);
+    expect(sessions.get(payload.session_id)).toBe(record);
+    expect(record.session.sessionManager.getEntries().some((entry) => entry.type === "message")).toBe(true);
   });
 
   test("destroy_session 拆订阅、清 map；之后 RPC 找不到会话", async () => {

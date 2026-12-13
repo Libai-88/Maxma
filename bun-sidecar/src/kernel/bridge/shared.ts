@@ -34,6 +34,8 @@ export interface PiSessionRecord {
   /** 会话工作目录与 pi agent 目录：项目信任重载（W0b）需要按同一 realpath 重新判定。 */
   cwd?: string;
   agentDir?: string;
+  /** create_session 的 skills_enabled；M4 信任后热追加项目技能时据此跳过禁用会话。 */
+  skillsEnabled?: boolean;
   unsubscribe: () => void;
   promptQueue: Promise<void>;
   currentGuard: PiDoneGuard | null;

@@ -280,6 +280,8 @@ export interface ExtensionUiRequestEvent {
     message?: string
     /** input 的占位符 / editor 的预填内容。 */
     placeholder?: string
+    /** input 是否密码框（Maxma 扩展：模型 OAuth 的 secret 输入）。 */
+    secret?: boolean
     prefill?: string
     /** notify 的级别。 */
     notify_type?: 'info' | 'warning' | 'error'
@@ -299,6 +301,20 @@ export interface QueueUpdateEvent {
   payload: {
     steering: string[]
     follow_up: string[]
+  }
+}
+
+/**
+ * M1：扩展命令通过 pi 官方 runtime 替换了当前会话（newSession / fork /
+ * switchSession）。前端还订阅在旧 session id 上，收到后必须切到新会话。
+ */
+export interface SessionReplacedEvent {
+  type: 'session_replaced'
+  payload: {
+    previous_session_id: string
+    session_id: string
+    reason: 'new' | 'fork' | 'resume'
+    session_file?: string | null
   }
 }
 
@@ -539,6 +555,7 @@ export type ServerEvent =
   | AskUserEvent
   | ExtensionUiRequestEvent
   | QueueUpdateEvent
+  | SessionReplacedEvent
   | PlanProposedEvent
   | PlanStepStartEvent
   | PlanStepEndEvent

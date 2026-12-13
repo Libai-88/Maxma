@@ -69,6 +69,15 @@ interface PendingDialog {
   onTimeout: () => ExtensionUiReply;
 }
 
+export interface MaxmaExtensionUiContext extends ExtensionUIContext {
+  /** Maxma 扩展：密码/密钥输入，前端用 password 框；pi 官方 ctx.ui 没有此方法。 */
+  inputSecret(
+    title: string,
+    placeholder?: string,
+    opts?: Parameters<ExtensionUIContext["input"]>[2],
+  ): Promise<string | undefined>;
+}
+
 export interface ExtensionUiBridge {
   /**
    * 完整的官方 `ExtensionUIContext`。
@@ -78,7 +87,7 @@ export interface ExtensionUiBridge {
    * 所以 TUI 专属方法一律给安全的 no-op / 空值——这与 pi 官方 RPC 模式的降级
    * 表（docs/rpc-extension-ui.md「Limitations」）逐条对齐。
    */
-  uiContext: ExtensionUIContext;
+  uiContext: MaxmaExtensionUiContext;
   /** extension_ui_response 到达：兑现对应对话框。返回是否命中在途请求。 */
   resolve(id: string, reply: ExtensionUiReply): boolean;
   /** 在途对话框数（health / 调试）。 */
@@ -144,7 +153,7 @@ export function createExtensionUiBridge(deps: CreateExtensionUiBridgeDeps): Exte
     });
   }
 
-  const uiContext: ExtensionUIContext = {
+  const uiContext: MaxmaExtensionUiContext = {
     async select(title, options, opts) {
       const r = await ask("select", title, { options }, opts, () => ({ cancelled: true }));
       return r.cancelled ? undefined : r.value;
@@ -157,6 +166,17 @@ export function createExtensionUiBridge(deps: CreateExtensionUiBridgeDeps): Exte
 
     async input(title, placeholder, opts) {
       const r = await ask("input", title, { placeholder: placeholder ?? "" }, opts, () => ({ cancelled: true }));
+      return r.cancelled ? undefined : r.value;
+    },
+
+    async inputSecret(title, placeholder, opts) {
+      const r = await ask(
+        "input",
+        title,
+        { placeholder: placeholder ?? "", secret: true },
+        opts,
+        () => ({ cancelled: true }),
+      );
       return r.cancelled ? undefined : r.value;
     },
 

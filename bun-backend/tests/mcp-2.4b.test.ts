@@ -13,17 +13,22 @@ import * as path from "node:path";
 
 let dataDir = "";
 let prevDataDir: string | undefined;
+let prevAgentDir: string | undefined;
 
 beforeEach(() => {
   dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "maxma-mcp-"));
   prevDataDir = process.env.MAXMA_DATA_DIR;
+  prevAgentDir = process.env.PI_CODING_AGENT_DIR;
   process.env.MAXMA_DATA_DIR = dataDir;
+  process.env.PI_CODING_AGENT_DIR = path.join(dataDir, "pi");
   fs.mkdirSync(path.join(dataDir, "api", "data"), { recursive: true });
 });
 
 afterEach(() => {
   if (prevDataDir === undefined) delete process.env.MAXMA_DATA_DIR;
   else process.env.MAXMA_DATA_DIR = prevDataDir;
+  if (prevAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+  else process.env.PI_CODING_AGENT_DIR = prevAgentDir;
   fs.rmSync(dataDir, { recursive: true, force: true });
 });
 
@@ -227,7 +232,58 @@ describe("MCP registry + oauth（阶段 2.4b）", () => {
     expect(((await bad.json()) as { detail: string }).detail).toBe("无效或已过期的 state 参数");
 
     const status = (await (await app.request("/api/mcp/oauth/status/gh", { headers: H })).json()) as Record<string, unknown>;
-    expect(status).toEqual({ server_name: "gh", authorized: false, status: "not_authorized" });
+    expect(status).toEqual({ server_name: "gh", authorized: false, status: "not_authorized", source: "none" });
+  }, 20000);
+
+  test("M2 旧 YAML token 迁移进 pi mcp-auth.json；logout 双清", async () => {
+    fs.writeFileSync(
+      path.join(dataDir, "api", "data", "mcp_servers.yaml"),
+      JSON.stringify({
+        mcp_servers: [{
+          server_id: "remote",
+          transport: "streamable_http",
+          url: "https://mcp.example.com/sse",
+          enabled: true,
+        }],
+      }),
+    );
+    fs.writeFileSync(
+      path.join(dataDir, "api", "data", "mcp_oauth_tokens.yaml"),
+      JSON.stringify({
+        remote: {
+          access_token: "legacy-access",
+          refresh_token: "legacy-refresh",
+          token_type: "Bearer",
+          expires_at: Date.now() / 1000 + 3600,
+          scope: "tools",
+        },
+      }),
+    );
+
+    const app = await makeMcpApp();
+    const status = (await (await app.request("/api/mcp/oauth/status/remote", { headers: H })).json()) as Record<string, unknown>;
+    expect(status.authorized).toBe(true);
+    expect(status.source).toBe("pi");
+
+    const authFile = path.join(dataDir, "pi", "mcp-auth.json");
+    expect(fs.existsSync(authFile)).toBe(true);
+    const auth = JSON.parse(fs.readFileSync(authFile, "utf8")) as Record<string, { tokens?: Record<string, unknown> }>;
+    const state = auth["mcp__remote|https://mcp.example.com/sse"];
+    expect(state?.tokens?.access_token).toBe("legacy-access");
+    expect(state?.tokens?.refresh_token).toBe("legacy-refresh");
+
+    const logout = await app.request("/api/mcp/oauth/logout", {
+      method: "POST",
+      headers: H,
+      body: JSON.stringify({ server_name: "remote" }),
+    });
+    expect(logout.status).toBe(200);
+    expect(((await logout.json()) as { removed: boolean }).removed).toBe(true);
+    expect(fs.existsSync(authFile)).toBe(true);
+    expect(JSON.parse(fs.readFileSync(authFile, "utf8"))["mcp__remote|https://mcp.example.com/sse"]).toBeUndefined();
+
+    const after = (await (await app.request("/api/mcp/oauth/status/remote", { headers: H })).json()) as Record<string, unknown>;
+    expect(after.authorized).toBe(false);
   }, 20000);
 
   test("GET oauth callback（浏览器重定向）返回 HTML 页", async () => {

@@ -9,6 +9,10 @@ import { Plus, Upload, X } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 
 import { api } from '@/api'
+import { Button } from '@/components/ui/button'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
+import { Spinner } from '@/components/ui/spinner'
 import { useChatStore } from '@/stores/chat'
 import { useSessionStore } from '@/stores/session'
 import { MAX_SESSION_TABS, useSessionTabs } from '@/stores/sessionTabs'
@@ -31,8 +35,15 @@ export function SessionTabs() {
   const statuses = useChatStore((state) => state.allSessionStatuses)
   const importRef = useRef<HTMLInputElement>(null)
   const [importing, setImporting] = useState(false)
+  const [importDraft, setImportDraft] = useState<{
+    content: string
+    entryCount: number
+    name: string
+    cwd: string
+    switchNow: boolean
+  } | null>(null)
 
-  async function handleImport(file: File | undefined) {
+  async function openImport(file: File | undefined) {
     if (!file || importing) return
     if (file.size > 20 * 1024 * 1024) {
       showToast('导入文件超过 20MB 上限', 'error')
@@ -42,20 +53,58 @@ export function SessionTabs() {
       showToast(`最多同时开 ${MAX_SESSION_TABS} 个会话，先关一个再导入`)
       return
     }
-    setImporting(true)
     try {
       const content = await file.text()
-      const imported = await api.importSession(content)
+      const lines = content.split(/\r?\n/).filter((line) => line.trim().length > 0)
+      let entryCount = 0
+      for (const line of lines) {
+        let parsed: unknown
+        try {
+          parsed = JSON.parse(line)
+        } catch {
+          throw new Error('文件里有非 JSON 行，可能不是 pi 导出的 JSONL')
+        }
+        if (!parsed || typeof parsed !== 'object') continue
+        if ((parsed as { type?: string }).type === 'session') continue
+        entryCount += 1
+      }
+      setImportDraft({
+        content,
+        entryCount,
+        name: file.name.replace(/\.jsonl?$/i, '').slice(0, 200),
+        cwd: '',
+        switchNow: true,
+      })
+    } catch (e) {
+      showToast(`读取失败：${e instanceof Error ? e.message : String(e)}`, 'error')
+    } finally {
+      if (importRef.current) importRef.current.value = ''
+    }
+  }
+
+  async function confirmImport() {
+    if (!importDraft || importing) return
+    setImporting(true)
+    try {
+      const imported = await api.importSession(
+        importDraft.content,
+        importDraft.name.trim() || undefined,
+        importDraft.cwd.trim() || undefined,
+      )
       showToast(`已导入 ${imported.entry_count} 条历史`, 'info')
-      await refreshSessions()
-      await switchSession(imported.session_id)
-      openTab(imported.session_id)
-      void navigate('/')
+      setImportDraft(null)
+      if (importDraft.switchNow) {
+        await refreshSessions()
+        await switchSession(imported.session_id)
+        openTab(imported.session_id)
+        void navigate('/')
+      } else {
+        await refreshSessions()
+      }
     } catch (e) {
       showToast(`导入失败：${e instanceof Error ? e.message : String(e)}`, 'error')
     } finally {
       setImporting(false)
-      if (importRef.current) importRef.current.value = ''
     }
   }
 
@@ -151,7 +200,7 @@ export function SessionTabs() {
         type="file"
         accept=".jsonl,application/jsonl,application/x-ndjson,text/plain"
         className="hidden"
-        onChange={(event) => void handleImport(event.target.files?.[0])}
+        onChange={(event) => void openImport(event.target.files?.[0])}
       />
       <button
         type="button"
@@ -177,6 +226,49 @@ export function SessionTabs() {
       >
         <Plus className="size-3.5" />新会话
       </button>
+
+      <Dialog open={importDraft !== null} onOpenChange={(open) => { if (!open) setImportDraft(null) }}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>导入 pi 会话</DialogTitle>
+            <DialogDescription>
+              预览 {importDraft?.entryCount ?? 0} 条 entry；导入会复制历史到新会话，不修改原文件。
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3">
+            <label className="block space-y-1">
+              <span className="font-mono text-micro text-muted-foreground">会话名（可选）</span>
+              <Input
+                value={importDraft?.name ?? ''}
+                onChange={(e) => setImportDraft((draft) => draft ? { ...draft, name: e.target.value } : draft)}
+                placeholder="留空则用文件名"
+              />
+            </label>
+            <label className="block space-y-1">
+              <span className="font-mono text-micro text-muted-foreground">目标工作目录（可选）</span>
+              <Input
+                value={importDraft?.cwd ?? ''}
+                onChange={(e) => setImportDraft((draft) => draft ? { ...draft, cwd: e.target.value } : draft)}
+                placeholder="留空=后端当前目录；填项目绝对路径可避免恢复失败"
+              />
+            </label>
+            <label className="flex items-center gap-2 text-meta text-muted-foreground">
+              <input
+                type="checkbox"
+                checked={importDraft?.switchNow ?? true}
+                onChange={(e) => setImportDraft((draft) => draft ? { ...draft, switchNow: e.target.checked } : draft)}
+              />
+              导入后立即切换到这个会话
+            </label>
+          </div>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setImportDraft(null)} disabled={importing}>取消</Button>
+            <Button onClick={() => void confirmImport()} disabled={importing}>
+              {importing ? <Spinner className="size-3" /> : <Upload className="size-3.5" />} 确认导入
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

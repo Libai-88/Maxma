@@ -8,7 +8,8 @@
  *   - allow/block 工具过滤 → 官方 exposure / toolExposure 机制：
  *       block:[x]           → toolExposure: { x: "hidden" }
  *       allow:[a,b]         → exposure: "hidden" + toolExposure: { a: "direct", b: "direct" }
- *   - oauth / tls_verify / sse_read_timeout 暂不透传（与 OMP 版口径一致）
+ *   - oauth → pi 原生（M2；http server 且无 Authorization header 时启用）
+ *   - tls_verify / sse_read_timeout 暂不透传（与 OMP 版口径一致）
  */
 
 import * as fs from "node:fs";
@@ -41,6 +42,8 @@ type WritableServerConfig = {
   cwd?: string;
   url?: string;
   headers?: Record<string, string>;
+  /** pi 原生 OAuth 配置（M2）：只有 http server 且没有 Authorization header 时生效。 */
+  oauth?: Record<string, unknown>;
 };
 
 /** 单条 yaml 条目的最小读取形状（与 src/mcp.ts MaxmaMcpEntry 同一契约）。 */
@@ -76,6 +79,36 @@ function toToolExposure(value: unknown): Record<string, "codemode" | "deferred" 
 
 function toStringArray(v: unknown): string[] | undefined {
   return Array.isArray(v) ? (v.filter((x) => typeof x === "string") as string[]) : undefined;
+}
+
+/**
+ * M2：YAML 的 oauth 块原样投给 pi，但把常见的 snake_case 键翻成 pi 的
+ * camelCase。只保留 pi `validateOAuth` 认识的字段，避免把 UI 私有字段写进
+ * 引擎配置后整条 server 被判非法。
+ */
+function toPiOauth(value: unknown): Record<string, unknown> | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const raw = value as Record<string, unknown>;
+  const pick = (camel: string, snake: string): unknown => raw[camel] ?? raw[snake];
+  const out: Record<string, unknown> = {};
+  const stringFields: Array<[string, string]> = [
+    ["clientId", "client_id"],
+    ["clientSecret", "client_secret"],
+    ["callbackUrl", "callback_url"],
+    ["scope", "scope"],
+    ["clientName", "client_name"],
+    ["clientRegistration", "client_registration"],
+    ["authServerMetadataUrl", "auth_server_metadata_url"],
+  ];
+  for (const [camel, snake] of stringFields) {
+    const v = pick(camel, snake);
+    if (typeof v === "string" && v.length > 0) out[camel] = v;
+  }
+  const port = pick("callbackPort", "callback_port");
+  if (typeof port === "number" && Number.isInteger(port) && port >= 1 && port <= 65535) {
+    out.callbackPort = port;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
 }
 
 export function loadMaxmaMcpEntries(): MaxmaMcpLoadResult | undefined {
@@ -122,6 +155,8 @@ export function loadMaxmaMcpEntries(): MaxmaMcpLoadResult | undefined {
       for (const key of ["url", "headers", "timeout"] as const) {
         if (key in entry) (config as Record<string, unknown>)[key] = entry[key];
       }
+      const oauth = toPiOauth(entry.oauth);
+      if (oauth) config.oauth = oauth;
     } else if (transport === "sse") {
       unsupported[name] = "pi supports stdio and streamable-http MCP transports (sse not supported)";
       continue;

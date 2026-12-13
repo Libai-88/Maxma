@@ -9,6 +9,9 @@
  * 它们共享 `record.session.sessionManager` 这一份消息存储，拆开会让同一份
  * 消息的读写规则分到多个文件。 */
 
+import * as fs from "node:fs";
+import * as path from "node:path";
+
 import { applyGoalAction } from "../goal";
 import { resolveProjectTrust } from "../project-trust";
 import { importSessionContent } from "../session-import";
@@ -88,6 +91,22 @@ export async function rpcReloadSessionResources(ctx: RpcContext): Promise<void> 
       if (record.cwd && record.agentDir) {
         const trust = await resolveProjectTrust(record.cwd, record.agentDir, record.session.settingsManager);
         record.session.settingsManager.setProjectTrusted(trust.trusted);
+        // M4：信任从 false → true 时，当前会话的 loader 构造时并没有把
+        // `<cwd>/.agents/skills` 放进 additionalSkillPaths。仅 reload() 不会
+        // 补这个宿主显式路径；官方 `extendResources()` 可以 append 后再重载，
+        // 不用重建会话、不丢历史。取消信任不做移除（append-only），提示用户
+        // 新建会话才能彻底卸载——这比偷偷保留更可解释。
+        if (trust.trusted && record.skillsEnabled !== false) {
+          const projectSkills = path.join(record.cwd, ".agents", "skills");
+          if (fs.existsSync(projectSkills)) {
+            record.session.resourceLoader.extendResources({
+              skillPaths: [{
+                path: projectSkills,
+                metadata: { source: "project", scope: "project", origin: "top-level" },
+              }],
+            });
+          }
+        }
       }
       await record.session.reload();
       const templates = record.session.promptTemplates.length;

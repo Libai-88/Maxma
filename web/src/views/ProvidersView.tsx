@@ -10,6 +10,8 @@ import { showToast } from '@/lib/toast'
 import type { ProviderConfig } from '@/types'
 import { CheckCircle2, Cpu, Download, MemoryStick, MonitorCog, MoreHorizontal, Plus, RefreshCw, Trash2, XCircle } from 'lucide-react'
 import { Disclosure, PageFrame, PageHeader, PageSection } from '@/components/layout/PageFrame'
+import { useSessionStore } from '@/stores/session'
+import type { ModelAuthProvider } from '@/api/modelAuth'
 
 const PRESETS: Array<{ id: string; label: string; baseUrl: string }> = [
   { id: 'openai', label: 'OpenAI', baseUrl: 'https://api.openai.com/v1' },
@@ -41,6 +43,9 @@ export default function ProvidersView() {
   const [health, setHealth] = useState<Record<string, { ok: boolean; message?: string }>>({})
   const [discovering, setDiscovering] = useState<string | null>(null)
   const [rechecking, setRechecking] = useState<string | null>(null)
+  const [modelAuthProviders, setModelAuthProviders] = useState<ModelAuthProvider[]>([])
+  const [modelAuthBusy, setModelAuthBusy] = useState<string | null>(null)
+  const sessionId = useSessionStore((s) => s.sessionId)
   const [formBusy, setFormBusy] = useState<'test' | 'discover' | null>(null)
   const [formModels, setFormModels] = useState<string[]>([])
   const [pickedModels, setPickedModels] = useState<string[]>([])
@@ -84,6 +89,46 @@ export default function ProvidersView() {
   }, [loadAux])
 
   useEffect(() => { void load() }, [load])
+
+  const loadModelAuth = useCallback(async () => {
+    if (!sessionId) {
+      setModelAuthProviders([])
+      return
+    }
+    try {
+      const res = await api.listModelAuthProviders(sessionId)
+      setModelAuthProviders(res.providers ?? [])
+    } catch {
+      // 没有活跃会话/引擎未就绪时静默：这是附加登录面，不影响自定义渠道主流程。
+      setModelAuthProviders([])
+    }
+  }, [sessionId])
+
+  useEffect(() => { void loadModelAuth() }, [loadModelAuth])
+
+  const loginModelAuth = async (provider: ModelAuthProvider) => {
+    if (!sessionId) { showToast('请先打开一个会话，再登录内置模型', 'error'); return }
+    setModelAuthBusy(provider.id)
+    try {
+      await api.loginModelProvider(sessionId, provider.id, 'oauth')
+      showToast(`已登录 ${provider.name}`)
+      await loadModelAuth()
+    } catch (e) {
+      showToast('登录失败: ' + (e instanceof Error ? e.message : String(e)), 'error')
+    } finally { setModelAuthBusy(null) }
+  }
+
+  const logoutModelAuth = async (provider: ModelAuthProvider) => {
+    if (!sessionId) return
+    setModelAuthBusy(provider.id)
+    try {
+      await api.logoutModelProvider(sessionId, provider.id)
+      showToast(`已退出 ${provider.name}`)
+      await loadModelAuth()
+    } catch (e) {
+      showToast('退出失败: ' + (e instanceof Error ? e.message : String(e)), 'error')
+    } finally { setModelAuthBusy(null) }
+  }
 
   const refreshHardware = async () => {
     setProbing(true)
@@ -244,6 +289,42 @@ export default function ProvidersView() {
         <div className="flex items-center justify-center rounded-lg border border-[var(--nd-rule)] bg-[var(--nd-paper)] py-16"><Spinner /></div>
       ) : (
         <>
+          {modelAuthProviders.length > 0 && (
+            <PageSection
+              title="pi 内置 OAuth 登录"
+              description="直接走 pi 官方 ModelRuntime 登录与凭据存储；授权过程会使用当前会话的对话框。"
+              actions={<span className="nd-meta">{modelAuthProviders.filter((p) => p.configured).length} 个已登录</span>}
+            >
+              <div className="grid gap-px overflow-hidden rounded-md border border-[var(--nd-rule)] bg-[var(--nd-rule)]">
+                {modelAuthProviders.map((provider) => (
+                  <div key={provider.id} className="flex flex-wrap items-center gap-3 bg-[var(--nd-paper)] px-3 py-2.5">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2">
+                        <span className="truncate text-ui font-medium text-foreground">{provider.name}</span>
+                        <span className="font-mono text-micro text-muted-foreground">{provider.id}</span>
+                        {provider.subscription && <span className="nd-badge">订阅</span>}
+                      </div>
+                      <p className="mt-0.5 font-mono text-micro text-muted-foreground">{provider.oauth_name}</p>
+                    </div>
+                    <span className={`nd-badge ${provider.configured ? 'text-emerald-600' : 'text-muted-foreground'}`}>
+                      {provider.configured ? (provider.using_oauth ? 'OAuth 已登录' : '已配置') : '未登录'}
+                    </span>
+                    {provider.using_oauth ? (
+                      <Button size="xs" variant="ghost" disabled={modelAuthBusy === provider.id} onClick={() => void logoutModelAuth(provider)}>
+                        {modelAuthBusy === provider.id ? <Spinner className="size-3" /> : null} 退出
+                      </Button>
+                    ) : (
+                      <Button size="xs" variant="outline" disabled={modelAuthBusy === provider.id || !sessionId} onClick={() => void loginModelAuth(provider)}>
+                        {modelAuthBusy === provider.id ? <Spinner className="size-3" /> : null} {provider.configured ? '改用 OAuth 登录' : provider.login_label}
+                      </Button>
+                    )}
+                  </div>
+                ))}
+              </div>
+              {!sessionId && <p className="mt-2 font-mono text-micro text-muted-foreground">先打开一个会话，才能驱动该会话的 ModelRuntime 登录。</p>}
+            </PageSection>
+          )}
+
           {hardware && (
             <section className="rounded-lg border border-[var(--nd-rule)] bg-[var(--nd-paper)] p-4">
               <div className="flex flex-wrap items-start justify-between gap-3">

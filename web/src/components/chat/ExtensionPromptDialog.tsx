@@ -129,6 +129,8 @@ export function ExtensionPromptDialog({ onReply }: ExtensionPromptDialogProps) {
         {req.method === 'input' ? (
           <Input
             autoFocus
+            type={req.secret ? 'password' : 'text'}
+            autoComplete={req.secret ? 'new-password' : 'off'}
             value={value}
             placeholder={req.placeholder}
             onChange={(e) => setValue(e.target.value)}

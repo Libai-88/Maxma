@@ -10,6 +10,7 @@ import * as path from "node:path";
 import { getMcpOAuthTokensPath } from "../app-paths";
 import { BunYamlSafeParse, writeYamlAtomic } from "../yaml-store";
 import { McpHttpError } from "./mcp-validation";
+import { lookupMcpServerUrl, writePiMcpToken } from "./mcp-auth";
 
 export interface OAuthPendingState {
   server_name: string;
@@ -89,6 +90,10 @@ export async function exchangeOauthCode(
     authorized_at: now,
   };
   saveOauthTokens(tokens);
+  // M2：同一份 token 双写 pi 原生 `mcp-auth.json`。pi 的 MCP 扩展只认这里，
+  // 否则界面显示已授权、引擎仍 401。url 找不到时保留旧行为（迁移期容错）。
+  const serverUrl = lookupMcpServerUrl(serverName);
+  if (serverUrl) writePiMcpToken(serverName, serverUrl, tokens[serverName]!);
   oauthPendingStates.delete(state);
 
   return {

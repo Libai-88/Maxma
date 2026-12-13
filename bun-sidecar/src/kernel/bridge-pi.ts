@@ -10,7 +10,13 @@
  */
 
 import { randomUUID } from "node:crypto";
-import { SessionManager, getAgentDir } from "@earendil-works/pi-coding-agent";
+import {
+  AgentSessionRuntime,
+  SessionManager,
+  getAgentDir,
+  type AgentSessionServices,
+  type ExtensionCommandContextActions,
+} from "@earendil-works/pi-coding-agent";
 import type { AgentSession as PiAgentSession } from "@earendil-works/pi-coding-agent";
 
 import { MAXMA_DEFAULT_PI_TOOLS, createMaxmaSession } from "./pi-session";
@@ -27,7 +33,7 @@ import { loadPersonaSystemPrompt } from "./persona-prompt";
 import { buildSessionCustomTools } from "./tools";
 import { createSubagentTool, type SubagentLimits } from "./subagent";
 import { normalizeDisabledExtensionIds } from "./extensions";
-import { createSubmitPlanTool, type PiPendingPlan } from "./plan";
+import { createSubmitPlanTool, rejectPendingPiPlansForSession, type PiPendingPlan } from "./plan";
 import { emptyGoalState, restoreGoalState } from "./goal";
 
 /**
@@ -47,6 +53,12 @@ import { findPersistedSession, normalizeSessionId } from "./session-catalog";
 // bridge-pi → bridge/x → bridge-pi。
 import { MAX_TOOL_CALLS_PER_TURN } from "./bridge/shared";
 import type { PiBridgeDeps, PiBridgeIo, PiSessionRecord, RpcContext } from "./bridge/shared";
+import {
+  rpcModelAuthProviders,
+  rpcModelAuthStatus,
+  rpcModelLogin,
+  rpcModelLogout,
+} from "./bridge/model-auth";
 
 export { MAX_TOOL_CALLS_PER_TURN };
 export type { PiBridgeDeps, PiBridgeIo, PiSessionRecord, RpcContext };
@@ -163,6 +175,42 @@ export function subscribePiSession(
 }
 
 /**
+ * M1：扩展命令可调用的会话替换入口。
+ *
+ * 真正的 teardown/create/rebind 全部交给 pi 官方 `AgentSessionRuntime`
+ * （与 CLI 的 /new、/resume、/fork 同语义）。本类只负责记录“为什么替换”，
+ * 供 bridge 在 rebind 时发 `session_replaced` 事件。
+ */
+export class MaxmaRuntimeHost {
+  currentReason: "new" | "fork" | "resume" = "new";
+
+  constructor(private readonly runtime: AgentSessionRuntime) {}
+
+  async newSession(options?: Parameters<AgentSessionRuntime["newSession"]>[0]) {
+    this.currentReason = "new";
+    return this.runtime.newSession(options);
+  }
+
+  async fork(entryId: string, options?: Parameters<AgentSessionRuntime["fork"]>[1]) {
+    this.currentReason = "fork";
+    return this.runtime.fork(entryId, options);
+  }
+
+  async switchSession(sessionPath: string, options?: Parameters<AgentSessionRuntime["switchSession"]>[1]) {
+    this.currentReason = "resume";
+    return this.runtime.switchSession(sessionPath, options);
+  }
+
+  get session() {
+    return this.runtime.session;
+  }
+
+  get cwd() {
+    return this.runtime.cwd;
+  }
+}
+
+/**
  * create_session(engine="pi")：建 pi 会话 + 审批门 + 订阅，登记入 deps.sessions。
  * v1 参数面：cwd / system_prompt / append_system_prompt / tools / permission_mode；
  * model/provider 覆写与 MCP 清单在 §6.2 任务 7/6 接入（当前用 pi 默认模型）。
@@ -206,6 +254,7 @@ export async function handlePiCreateSession(
     engine: "pi",
     cwd,
     agentDir: getAgentDir(),
+    skillsEnabled: params?.skills_enabled !== false,
     session: undefined as unknown as PiAgentSession,
     unsubscribe: () => {},
     promptQueue: Promise.resolve(),
@@ -224,30 +273,31 @@ export async function handlePiCreateSession(
     requestFingerprintEpoch: createRequestFingerprintEpoch(),
     extensionUi: undefined as unknown as ExtensionUiBridge,
   } as PiSessionRecord;
+  // 扩展在 session_start 就可能通过 ui.notify 出事件；此时还没走到
+  // subscribePiSession，先把 io 挂上，避免 buildSessionFor 的闭包拿到 undefined。
+  record.io = io;
 
-  const approvalGate = createMaxmaApprovalGate({
-    emit: (event) => io.sendEvent(sessionId, event),
-    mode: () => record.permissionMode,
-  });
-  record.approvalGate = approvalGate;
-
-  // 扩展 UI 桥（EXT-UI-001）：与审批门同构但语义不同——审批超时默认拒绝，
-  // 扩展对话框超时按官方默认值回填。两者不合并，见 extension-ui.ts 头注释。
-  const extensionUi = createExtensionUiBridge({
-    emit: (event) => io.sendEvent(sessionId, event),
-  });
-  record.extensionUi = extensionUi;
-
-  // 计划模式（§6.2 任务 4 自建）：submit_plan 官方自定义工具
-  const submitPlanTool = createSubmitPlanTool({
-    sessionId,
-    isPlanMode: () => record.planMode,
-    onApproved: () => {
-      record.planMode = false;
+  // runtime host 在首次 createMaxmaSession 之后才有（它需要初始 AgentSession），
+  // 但扩展在 bindExtensions 时已经能拿到 ctx.* 动作。动作里用闭包变量延迟取 host；
+  // 初始绑定阶段（扩展加载）若真的调用 newSession，会得到明确的“尚未就绪”错误。
+  let runtimeHost: MaxmaRuntimeHost | null = null;
+  const commandContextActions: ExtensionCommandContextActions = {
+    waitForIdle: () => record.session.waitForIdle(),
+    navigateTree: (targetId, opts) => record.session.navigateTree(targetId, opts),
+    reload: () => record.session.reload(),
+    newSession: async (options) => {
+      if (!runtimeHost) throw new Error("Maxma runtime host 尚未就绪，不能新建会话");
+      return runtimeHost.newSession(options);
     },
-    emit: (event) => io.sendEvent(sessionId, event),
-    pendingPlans: deps.pendingPlans,
-  });
+    fork: async (entryId, options) => {
+      if (!runtimeHost) throw new Error("Maxma runtime host 尚未就绪，不能分叉会话");
+      return runtimeHost.fork(entryId, options);
+    },
+    switchSession: async (sessionPath, options) => {
+      if (!runtimeHost) throw new Error("Maxma runtime host 尚未就绪，不能切换会话");
+      return runtimeHost.switchSession(sessionPath, options);
+    },
+  };
 
   // MCP 配置由 createMaxmaSession 内的原生 `mcp.json` + YAML 合并视图装配；
   // 这里不再提前加载 YAML，否则会覆盖 pi 的原生发现。
@@ -295,11 +345,13 @@ export async function handlePiCreateSession(
   // 再探测，能救回一批「装过 Git 却一直报找不到 bash」的用户（幂等，只动 PATH）。
   ensureBashOnPath();
 
-  const customTools = [
-    ...buildSessionCustomTools(cwd, subagentTool, { sessionId, cwd, sendEvent: io.sendEvent }, params, writeRoots),
-    submitPlanTool,
+  // 只用来推导工具白名单：真正的 customTools 在 buildSessionFor 里按目标
+  // session_id / cwd 重建。这里借用初始 sessionId 生成一次名字即可。
+  const customToolNames = [
+    ...buildSessionCustomTools(cwd, subagentTool, { sessionId, cwd, sendEvent: io.sendEvent }, params, writeRoots)
+      .map((tool) => tool.name),
+    "submit_plan",
   ];
-  const customToolNames = customTools.map((tool) => tool.name);
 
   // Windows 上 bash 可能因目录/ACL 直接起不来（P2）。探测一次：失败时把官方
   // powershell 工具顶替 bash，并把原因写进系统提示，模型不必撞墙后猜。
@@ -326,16 +378,23 @@ export async function handlePiCreateSession(
     }
   }
 
-  const options: MaxmaSessionOptions = {
-    cwd,
+  // 全局设置的引擎侧生效：create_session 带入"用户显式改过、且归引擎消费"的键。
+  // 会话的 SettingsManager 由 pi 自行装配，与后端那个全局单例不是同一个对象，
+  // 所以必须在这里显式下发——否则设置面板改完对实际运行毫无影响（见
+  // bun-backend/src/settings-global.ts 的头注释）。失败不阻断建会话：会话退回
+  // 引擎默认值，并由后端把原因记进日志。
+  const sessionSettings = params?.settings as Record<string, unknown> | undefined;
+
+  // 不含 per-session 对象的稳定选项。newSession / fork / switchSession 复用同一组
+  // 静态输入，只替换 cwd、SessionManager、审批门和扩展 UI 的 session-id 绑定。
+  const baseOptions: Omit<
+    MaxmaSessionOptions,
+    "cwd" | "allowedRoots" | "approvalGate" | "uiContext" | "customTools" | "sessionManager" | "sessionFile" | "inMemory" | "sessionId"
+  > = {
     permissionMode,
-    allowedRoots,
     pathAllowlist,
     ...(writeRoots !== undefined ? { writeRoots } : {}),
     ...(writeAllowlist !== undefined ? { writeAllowlist } : {}),
-    approvalGate,
-    // EXT-UI-001：扩展的 ctx.ui 必须有真实落点，否则 runner 回落 noOpUIContext。
-    uiContext: extensionUi.uiContext,
     modelRuntime: resolved.modelRuntime,
     model: resolved.model,
     requestFingerprintSecret: record.requestFingerprintSecret,
@@ -344,8 +403,6 @@ export async function handlePiCreateSession(
       if (record.modelRequestStartedAt !== null) record.latestRequestTelemetry = telemetry;
     },
     ...(thinkingLevel ? { thinkingLevel } : {}),
-    // 能力层（记忆/规则/办公）+ 子 Agent（进程内复用 ModelRuntime）；Cowork 仅隔离会话注册。
-    customTools,
     ...(systemPrompt !== undefined ? { systemPrompt } : {}),
     skillsEnabled: params?.skills_enabled !== false,
     appendSystemPrompt: [
@@ -354,35 +411,191 @@ export async function handlePiCreateSession(
       ...fallbackPrompts,
     ],
     ...(effectiveTools !== undefined ? { tools: effectiveTools } : {}),
-    inMemory: params?.in_memory === true,
-    sessionId,
-    ...(resume ? { sessionFile: resume.file } : {}),
+    commandContextActions,
     disabledExtensions: normalizeDisabledExtensionIds(params?.disabled_extensions),
   };
 
-  let session: PiAgentSession;
+  interface SessionTarget {
+    sessionId: string;
+    cwd: string;
+    sessionManager?: SessionManager;
+    sessionFile?: string;
+    inMemory?: boolean;
+    sessionStartEvent?: MaxmaSessionOptions["sessionStartEvent"];
+  }
+
+  const builtBySessionId = new Map<string, { approvalGate: MaxmaApprovalGate; extensionUi: ExtensionUiBridge }>();
+
+  const buildSessionFor = async (target: SessionTarget) => {
+    // 审批门/扩展 UI/自定义工具都带 session_id 闭包。会话替换后 id 变了，
+    // 必须整套重建，不能只换 record.session（否则审批与计划事件会发到旧 id）。
+    const targetApprovalGate = createMaxmaApprovalGate({
+      emit: (event) => record.io.sendEvent(target.sessionId, event),
+      mode: () => record.permissionMode,
+    });
+    const targetExtensionUi = createExtensionUiBridge({
+      emit: (event) => record.io.sendEvent(target.sessionId, event),
+    });
+    const targetSubagentTool = subagentCfg?.enabled === true
+      ? createSubagentTool({
+          cwd: target.cwd,
+          ...(resolved.modelRuntime ? { modelRuntime: resolved.modelRuntime } : {}),
+          ...(resolved.model ? { model: resolved.model } : {}),
+          limits: {
+            ...(Number.isFinite(Number(subagentCfg.max_concurrent)) ? { maxConcurrent: Number(subagentCfg.max_concurrent) } : {}),
+            ...(Number.isFinite(Number(subagentCfg.timeout_seconds)) ? { timeoutMs: Number(subagentCfg.timeout_seconds) * 1000 } : {}),
+          } satisfies Partial<SubagentLimits>,
+          ...(params?.model ? { parentModel: String(params.model) } : {}),
+        })
+      : undefined;
+    const targetSubmitPlanTool = createSubmitPlanTool({
+      sessionId: target.sessionId,
+      isPlanMode: () => record.planMode,
+      onApproved: () => {
+        record.planMode = false;
+      },
+      emit: (event) => record.io.sendEvent(target.sessionId, event),
+      pendingPlans: deps.pendingPlans,
+    });
+    const targetCustomTools = [
+      ...buildSessionCustomTools(
+        target.cwd,
+        targetSubagentTool,
+        { sessionId: target.sessionId, cwd: target.cwd, sendEvent: record.io.sendEvent },
+        params,
+        writeRoots,
+      ),
+      targetSubmitPlanTool,
+    ];
+
+    const targetOptions: MaxmaSessionOptions = {
+      ...baseOptions,
+      cwd: target.cwd,
+      allowedRoots: [...new Set([...allowedRoots, target.cwd])],
+      approvalGate: targetApprovalGate,
+      uiContext: targetExtensionUi.uiContext,
+      customTools: targetCustomTools,
+      ...(target.sessionManager
+        ? { sessionManager: target.sessionManager }
+        : {
+            inMemory: target.inMemory === true,
+            sessionId: target.sessionId,
+            ...(target.sessionFile ? { sessionFile: target.sessionFile } : {}),
+          }),
+      ...(target.sessionStartEvent ? { sessionStartEvent: target.sessionStartEvent } : {}),
+    };
+
+    const targetSession = await createMaxmaSession(targetOptions);
+    if (sessionSettings && typeof sessionSettings === "object" && Object.keys(sessionSettings).length > 0) {
+      try {
+        targetSession.settingsManager.applyOverrides(sessionSettings as never);
+        await targetSession.settingsManager.flush();
+      } catch (error) {
+        console.warn(`[kernel] create_session 应用全局设置失败（本会话按引擎默认值运行）: ${String(error)}`);
+      }
+    }
+    builtBySessionId.set(target.sessionId, {
+      approvalGate: targetApprovalGate,
+      extensionUi: targetExtensionUi,
+    });
+    return { session: targetSession, approvalGate: targetApprovalGate, extensionUi: targetExtensionUi };
+  };
+
+  let initial: Awaited<ReturnType<typeof buildSessionFor>>;
   try {
-    session = await createMaxmaSession(options);
+    initial = await buildSessionFor({
+      sessionId,
+      cwd,
+      inMemory: params?.in_memory === true,
+      ...(resume ? { sessionFile: resume.file } : {}),
+    });
   } catch (error) {
     io.sendError(id, `pi create_session failed: ${String(error)}`);
     return;
   }
+  const session = initial.session;
   record.session = session;
+  record.approvalGate = initial.approvalGate;
+  record.extensionUi = initial.extensionUi;
 
-  // 全局设置的引擎侧生效：create_session 带入"用户显式改过、且归引擎消费"的键。
-  // 会话的 SettingsManager 由 pi 自行装配，与后端那个全局单例不是同一个对象，
-  // 所以必须在这里显式下发——否则设置面板改完对实际运行毫无影响（见
-  // bun-backend/src/settings-global.ts 的头注释）。失败不阻断建会话：会话退回
-  // 引擎默认值，并由后端把原因记进日志。
-  const sessionSettings = params?.settings as Record<string, unknown> | undefined;
-  if (sessionSettings && typeof sessionSettings === "object" && Object.keys(sessionSettings).length > 0) {
-    try {
-      session.settingsManager.applyOverrides(sessionSettings as never);
-      await session.settingsManager.flush();
-    } catch (error) {
-      console.warn(`[kernel] create_session 应用全局设置失败（本会话按引擎默认值运行）: ${String(error)}`);
+  // 官方 runtime：扩展命令的 /new、/fork、/resume 与 CLI 走同一套
+  // teardown → createRuntime → rebind 语义。runtime 的 services 只用于读
+  // cwd/agentDir；会话真正需要的 loader/settings/model 仍在 createMaxmaSession
+  // 内部构造，因此这里用会话自身的对象拼一个最小 services 视图。
+  const servicesFor = (targetSession: PiAgentSession, targetCwd: string): AgentSessionServices => ({
+    cwd: targetCwd,
+    agentDir: getAgentDir(),
+    modelRuntime: resolved.modelRuntime as never,
+    settingsManager: targetSession.settingsManager,
+    resourceLoader: targetSession.resourceLoader,
+    diagnostics: [],
+  });
+  const runtime = new AgentSessionRuntime(
+    session,
+    servicesFor(session, cwd),
+    async (target) => {
+      const built = await buildSessionFor({
+        sessionId: target.sessionManager.getSessionId(),
+        cwd: target.cwd,
+        sessionManager: target.sessionManager,
+        ...(target.sessionStartEvent ? { sessionStartEvent: target.sessionStartEvent } : {}),
+      });
+      return {
+        session: built.session,
+        services: servicesFor(built.session, target.cwd),
+        diagnostics: [],
+        // AgentSessionRuntime.apply 只消费 session/services/diagnostics/modelFallbackMessage；
+        // 扩展快照已由 createMaxmaSession 内部记录（recordExtensionsSnapshot）。
+        extensionsResult: undefined as never,
+      };
+    },
+  );
+
+  let currentSessionId = sessionId;
+  runtime.setBeforeSessionInvalidate(() => {
+    record.unsubscribe();
+    record.unsubscribe = () => {};
+    record.approvalGate.rejectAll("session replaced");
+    record.extensionUi.rejectAll();
+    rejectPendingPiPlansForSession(deps.pendingPlans, currentSessionId);
+  });
+  runtime.setRebindSession(async (replacement) => {
+    const nextId = replacement.sessionManager.getSessionId();
+    const previousId = currentSessionId;
+    const built = builtBySessionId.get(nextId);
+    builtBySessionId.delete(nextId);
+    record.session = replacement;
+    record.cwd = replacement.sessionManager.getCwd();
+    if (built) {
+      record.approvalGate = built.approvalGate;
+      record.extensionUi = built.extensionUi;
     }
-  }
+    record.currentGuard = null;
+    record.toolCallCount = 0;
+    record.planMode = false;
+    record.promptQueue = Promise.resolve();
+    record.suppressEvents = false;
+    record.modelRequestStartedAt = null;
+    record.latestRequestTelemetry = null;
+    record.goalState = restoreGoalState(
+      replacement.sessionManager.getEntries() as Array<{ type?: string; customType?: string; data?: unknown }>,
+    );
+    record.unsubscribe = subscribePiSession(nextId, record, record.io);
+    deps.sessions.delete(previousId);
+    deps.sessions.set(nextId, record);
+    currentSessionId = nextId;
+    // 必须发到旧 id：前端此刻还订阅在旧会话上；新 id 要等它切换后再订阅。
+    record.io.sendEvent(previousId, {
+      type: "session_replaced",
+      payload: {
+        previous_session_id: previousId,
+        session_id: nextId,
+        reason: runtimeHost?.currentReason ?? "new",
+        session_file: replacement.sessionFile ?? null,
+      },
+    });
+  });
+  runtimeHost = new MaxmaRuntimeHost(runtime);
 
   record.goalState = restoreGoalState(
     session.sessionManager.getEntries() as Array<{ type?: string; customType?: string; data?: unknown }>,
@@ -443,6 +656,12 @@ export async function handlePiSessionRpc(
   if (method === "destroy_session") { return rpcDestroySession(ctx); }
 
   if (method === "get_health") { return rpcGetHealth(ctx); }
+
+  // M3：pi 原生模型 OAuth 登录面（不代理 token，只驱动官方 ModelRuntime）。
+  if (method === "model_auth_providers") { return rpcModelAuthProviders(ctx); }
+  if (method === "model_auth_status") { return rpcModelAuthStatus(ctx); }
+  if (method === "model_login") { return rpcModelLogin(ctx); }
+  if (method === "model_logout") { return rpcModelLogout(ctx); }
 
   // ── 会话状态（STATE-001）──
   //

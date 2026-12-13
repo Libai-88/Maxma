@@ -52,6 +52,7 @@ import { createOnboardingRoutes } from "./routes/onboarding";
 import { createPersonaRoutes } from "./routes/persona";
 import { createPluginsRoutes } from "./routes/plugins";
 import { createProvidersRoutes } from "./routes/providers";
+import { createModelAuthRoutes } from "./routes/model-auth";
 import { createRestartRoutes } from "./routes/restart";
 import { createRulesRoutes } from "./routes/rules";
 import { createSecurityRoutes } from "./routes/security";
@@ -132,6 +133,8 @@ export function mountAppRoutes(deps: AppRouteDeps): void {
   // ⚠️ 必须在 createProvidersRoutes 之前：它的 /:providerId 会抢走 magpie/status。
   registerMagpieRoutes(app);
   app.route("/", createProvidersRoutes());
+  // M3：pi 原生模型 OAuth 登录面（登录/登出/状态）
+  app.route("/", createModelAuthRoutes({ callRpc: callKernelRpc }));
 
   // 2.4b：MCP 系列（servers CRUD / registry / oauth / test-connection）
   app.route("/", createMcpRoutes({ sessions: hubSessions, callRpc: callKernelRpc }));

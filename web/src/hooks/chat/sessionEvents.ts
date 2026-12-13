@@ -32,6 +32,7 @@ import type {
 import { normalizeContextUsage } from '@/stores/chat'
 import type { GoalChannelState, TaskBriefState } from '@/stores/chat'
 import { useWorkbenchStore } from '@/stores/workbench'
+import { useSessionTabs } from '@/stores/sessionTabs'
 import { useExtensionUiStore } from '@/stores/extensionUi'
 import { showSystemNotification } from '@/lib/notify'
 import { showToast } from '@/lib/toast'
@@ -456,6 +457,21 @@ export function handleSessionEvent(sid: string, event: ServerEvent, ch: SessionC
     const { action, message } = event.payload ?? {}
     if (!message) return true
     showToast(`「${action || '操作'}」失败：${message}`, 'warning')
+    return true
+  }
+
+  // M1：扩展命令通过 pi runtime 替换了当前会话。事件发在旧 session 上，
+  // 收到后刷新列表并切到新 id；不切会让后续消息继续打到已释放的旧会话。
+  if (event.type === 'session_replaced') {
+    const nextId = event.payload?.session_id
+    if (nextId) {
+      const store = getSessionStore()
+      void store.refreshSessions()
+        .then(() => store.switchSession(nextId))
+        .then(() => useSessionTabs.getState().open(nextId))
+        .catch((err) => log.warn('session_replaced switch failed:', err))
+      showToast(`会话已${event.payload.reason === 'fork' ? '分叉' : event.payload.reason === 'resume' ? '切换' : '新建'}`, 'info')
+    }
     return true
   }
 

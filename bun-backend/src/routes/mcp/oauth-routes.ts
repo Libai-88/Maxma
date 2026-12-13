@@ -18,7 +18,9 @@ import {
   loadOauthTokens,
   newOauthState,
   oauthPendingStates,
+  saveOauthTokens,
 } from "../mcp-oauth";
+import { loadPiMcpToken, removePiMcpToken, syncLegacyMcpTokens } from "../mcp-auth";
 import { McpHttpError } from "../mcp-validation";
 import type { ValidationError } from "./validate";
 import { SMITHERY_REGISTRY_URL, fetchRegistry } from "./probe";
@@ -143,13 +145,16 @@ export function registerOAuthRoutes(app: Hono, fail: FailFn, readBody: ReadBodyF
   // GET /mcp/oauth/status/{server_name}
   app.get("/api/mcp/oauth/status/*", (c) => {
     const serverName = decodeURIComponent(c.req.path.split("/api/mcp/oauth/status/")[1] ?? "");
-    const tokens = loadOauthTokens();
-    const tokenInfo = tokens[serverName];
+    const legacy = loadOauthTokens();
+    // M2：旧 YAML → pi 原生存储的幂等补充。返回给界面的仍是统一的 OauthTokenInfo。
+    syncLegacyMcpTokens(legacy);
+    const piToken = loadPiMcpToken(serverName);
+    const tokenInfo = piToken ?? legacy[serverName];
     if (!tokenInfo) {
-      return c.json({ server_name: serverName, authorized: false, status: "not_authorized" });
+      return c.json({ server_name: serverName, authorized: false, status: "not_authorized", source: "none" });
     }
     const expiresAt = Number(tokenInfo.expires_at ?? 0);
-    const isExpired = Date.now() / 1000 > expiresAt;
+    const isExpired = expiresAt > 0 && Date.now() / 1000 > expiresAt;
     const hasRefresh = Boolean(tokenInfo.refresh_token);
     if (isExpired && !hasRefresh) {
       return c.json({
@@ -157,6 +162,7 @@ export function registerOAuthRoutes(app: Hono, fail: FailFn, readBody: ReadBodyF
         authorized: false,
         status: "expired",
         authorized_at: tokenInfo.authorized_at ?? null,
+        source: piToken ? "pi" : "legacy",
       });
     }
     return c.json({
@@ -168,6 +174,23 @@ export function registerOAuthRoutes(app: Hono, fail: FailFn, readBody: ReadBodyF
       authorized_at: tokenInfo.authorized_at ?? null,
       expires_at: expiresAt,
       has_refresh_token: hasRefresh,
+      source: piToken ? "pi" : "legacy",
     });
+  });
+
+  // POST /mcp/oauth/logout — 同时清旧 YAML 与 pi 原生存储，避免“登出后 401 又复活”。
+  app.post("/api/mcp/oauth/logout", async (c) => {
+    const raw = await readBody(c);
+    if (raw.kind !== "object") return c.json(raw.error, 422);
+    const serverName = String(raw.value.server_name ?? "");
+    if (!serverName) return c.json({ detail: "server_name 不能为空" }, 400);
+    const tokens = loadOauthTokens();
+    const hadLegacy = serverName in tokens;
+    if (hadLegacy) {
+      delete tokens[serverName];
+      saveOauthTokens(tokens);
+    }
+    const hadPi = removePiMcpToken(serverName);
+    return c.json({ ok: true, server_name: serverName, removed: hadLegacy || hadPi });
   });
 }

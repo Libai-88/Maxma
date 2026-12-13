@@ -120,6 +120,18 @@ export function McpMarket({ onInstalled }: { onInstalled: () => void }) {
     } finally { setAuthorizing(null) }
   }
 
+  const logout = async (server: RegistryServer) => {
+    if (authorizing) return
+    setAuthorizing(server.name)
+    try {
+      await api.mcpOAuthLogout(server.name)
+      setOauth((prev) => ({ ...prev, [server.name]: { server_name: server.name, authorized: false, status: 'not_authorized', source: 'none' } }))
+      showToast(`已登出 ${server.display_name || server.name}`)
+    } catch (e) {
+      showToast('登出失败: ' + errText(e), 'error')
+    } finally { setAuthorizing(null) }
+  }
+
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE))
 
   return (
@@ -188,6 +200,11 @@ export function McpMarket({ onInstalled }: { onInstalled: () => void }) {
                 {isRegistry && (
                   <Button size="xs" variant="ghost" disabled={authorizing !== null} onClick={() => void authorize(item as RegistryServer)}>
                     {authorizing === key ? <Spinner className="size-3" /> : null} 授权
+                  </Button>
+                )}
+                {isRegistry && status?.authorized && (
+                  <Button size="xs" variant="ghost" disabled={authorizing !== null} onClick={() => void logout(item as RegistryServer)}>
+                    {authorizing === key ? <Spinner className="size-3" /> : null} 登出
                   </Button>
                 )}
               </div>

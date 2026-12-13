@@ -542,6 +542,8 @@ export const MAXMA_ENGINE_WS_EVENTS = [
   "permission_mode_updated",
   // QUEUE-001：pi 的 steering/followUp 队列快照（queue_update）。
   "queue_update",
+  // M1：扩展命令通过 pi runtime 替换了会话；事件发在旧 session 上。
+  "session_replaced",
   // EXT-UI-001：pi 扩展的 ctx.ui.select/confirm/input/editor/notify 经 kernel
   // 转成前端对话框。**不是**引擎原生事件——pi 在 SDK 模式下通过
   // ExtensionUIContext 回调出站，由 kernel 的 extension-ui.ts 转成 WS 帧。
@@ -608,6 +610,11 @@ export const PI_RPC_METHODS = [
   "cancel",
   "destroy_session",
   "get_health",
+  // M3：pi 原生模型 OAuth 登录面（ModelRuntime.login/logout）。
+  "model_auth_providers",
+  "model_auth_status",
+  "model_login",
+  "model_logout",
   "user_response",
   // EXT-UI-001：扩展对话框应答（select/confirm/input/editor）。
   // 与 user_response 分开——那条走审批门（超时默认拒绝），这条走扩展 UI 桥

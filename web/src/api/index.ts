@@ -4,6 +4,7 @@ import { createCoworkApi } from './cowork'
 import { createSettingsPanelsApi } from './settings-panels'
 import { createSessionsApi } from './sessions'
 import { createMcpApi } from './mcp'
+import { createModelAuthApi } from './modelAuth'
 import { createSystemApi } from './system'
 import { createPluginsApi } from './plugins'
 import { createRulesApi } from './rules'
@@ -109,7 +110,10 @@ const REQUEST_TIMEOUT_MS = 30000
 /** 长任务超时：后端 recap/compact 走模型生成、workspace run 允许 60–120s，
  *  统一 30s 会先 abort 但后端继续跑，后续操作被 409 挡住（用户只看到"失败(0)"）。 */
 const LONG_REQUEST_TIMEOUT_MS = 130000
+/** OAuth 登录要等用户在浏览器授权/输入设备码；后端扩展对话框本身 10 分钟超时，HTTP 层不能先 abort。 */
+const AUTH_REQUEST_TIMEOUT_MS = 610000
 export function timeoutForUrl(url: string): number {
+  if (/\/model-auth\/login(\?|$)/.test(url)) return AUTH_REQUEST_TIMEOUT_MS
   return /\/(recap|compact)(\?|$)|workspace\/roots\/[^/]+\/run(\?|$)/.test(url)
     ? LONG_REQUEST_TIMEOUT_MS
     : REQUEST_TIMEOUT_MS
@@ -261,6 +265,7 @@ export const api = {
   ...createRulesApi(request),
   ...createPersonaApi(request),
   ...createProvidersApi(request),
+  ...createModelAuthApi(request),
   ...createWorkspaceApi({ request, getToken, ensureTokenLoaded }),
   ...createSettingsPanelsApi({ request }),
   ...createCoworkApi({ request, getToken, ensureTokenLoaded }),

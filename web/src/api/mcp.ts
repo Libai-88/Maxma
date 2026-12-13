@@ -96,5 +96,11 @@ export function createMcpApi(request: Request) {
 
     mcpOAuthStatus: (serverName: string) =>
       request<OAuthStatusResponse>(`/mcp/oauth/status/${encodeURIComponent(serverName)}`),
+
+    mcpOAuthLogout: (serverName: string) =>
+      request<{ ok: boolean; server_name: string; removed: boolean }>('/mcp/oauth/logout', {
+        method: 'POST',
+        body: JSON.stringify({ server_name: serverName }),
+      }),
   }
 }

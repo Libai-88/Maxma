@@ -71,6 +71,8 @@ export const SERVER_EVENT_HANDLER_TYPES: Record<ServerEvent['type'], true> = {
   ask_user: true,
   // QUEUE-001：pi 的 steering/followUp 队列快照
   queue_update: true,
+  // M1：扩展命令替换了运行时会话，前端需切到新 session id
+  session_replaced: true,
   // EXT-UI-001：pi 扩展的 ctx.ui 请求（select/confirm/input/editor/notify）
   extension_ui_request: true,
   pong: true,

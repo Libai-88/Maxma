@@ -12,7 +12,7 @@
  * 因为它是纯类型（编译期被擦除）所以运行时不报错，`tsc` 却一直红着（TS2305）。
  * 引擎侧"从哪个包拿哪个类型"由 pi-contract.ts 登记，tests/pi-contract.test.ts 对账。
  */
-import type { McpServerEntry, ToolDefinition, ModelRuntime } from "@earendil-works/pi-coding-agent";
+import type { McpServerEntry, ToolDefinition, ModelRuntime, SessionManager, ExtensionCommandContextActions, SessionStartEvent } from "@earendil-works/pi-coding-agent";
 import type { Api, Model } from "@earendil-works/pi-ai";
 import type { RequestTelemetry } from "./request-telemetry";
 import type { PermissionDecision } from "./permission-decision";
@@ -123,6 +123,17 @@ export interface MaxmaSessionOptions {
    */
   sessionFile?: string;
   /**
+   * 直接指定已构造的 SessionManager（运行时替换用）。优先于 `inMemory` /
+   * `sessionFile` / `sessionId`：newSession / fork / switchSession 已经选好了
+   * 目标会话文件，不能再让 createMaxmaSession 自己建一个。
+   */
+  sessionManager?: SessionManager;
+  /**
+   * 官方 session_start 事件（reason: startup/new/resume/fork）。运行时替换时由
+   * AgentSessionRuntime 传入；MCP/扩展据此重新连接或刷新上下文。
+   */
+  sessionStartEvent?: SessionStartEvent;
+  /**
    * 新建会话时写入 pi 会话 header 的 id（`NewSessionOptions.id`）。
    * Maxma 的 hub id 与 pi 文件 id 必须是同一个：否则重启后按 id
    * 恢复会对不上（历史文件里的 id 是 pi 自己生成的）。
@@ -144,6 +155,13 @@ export interface MaxmaSessionOptions {
    * 由 bridge 用 `createExtensionUiBridge({ emit })` 构造后传入。
    */
   uiContext?: import("./extension-ui").ExtensionUiBridge["uiContext"];
+  /**
+   * 扩展命令的 ctx.* 动作（官方 ExtensionCommandContextActions）。缺省时
+   * pi-session 会装一组保守动作：会话替换显式报错，waitForIdle/navigateTree/
+   * reload 直接落到当前会话。bridge 的 runtime host 会覆盖它，让扩展命令能
+   * 真正 newSession / fork / switchSession。
+   */
+  commandContextActions?: ExtensionCommandContextActions;
   /**
    * 被禁用的用户扩展 id 列表（相对 `<agentDir>/extensions` 的 posix 路径）。
    * 由后端从 `api/data/disabled_extensions.json` 读出后随 create_session 下发。

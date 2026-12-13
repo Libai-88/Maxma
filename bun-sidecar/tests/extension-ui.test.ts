@@ -98,6 +98,16 @@ describe("扩展 UI 桥", () => {
     expect(await pe).toBe("改过的");
   });
 
+  test("inputSecret 带 secret 标记，前端可渲染 password 框", async () => {
+    const { bridge, emitted } = makeBridge();
+    const p = bridge.uiContext.inputSecret("输入客户端密钥", "可选");
+    await drain();
+    expect(emitted[0]!.payload.secret).toBe(true);
+    expect(emitted[0]!.payload.placeholder).toBe("可选");
+    bridge.resolve(emitted[0]!.payload.id as string, { value: "s3cret" });
+    expect(await p).toBe("s3cret");
+  });
+
   test("notify 是 fire-and-forget：立即返回、不产生在途请求", async () => {
     const { bridge, emitted } = makeBridge();
     bridge.uiContext.notify("装好了", "info");

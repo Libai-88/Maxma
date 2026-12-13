@@ -255,11 +255,13 @@ export async function createMaxmaSessionWithExtensions(
   // 会话承载：官方三态——内存（inMemory）/ 从磁盘恢复（sessionFile）/ 新建持久化。
   // 恢复时传 cwd 覆盖：便携包可能被整体搬目录，跟着旧 header 的绝对路径会指向
   // 不存在的位置；以当前 cwd 为准，历史消息本身不受影响。
-  const sessionManager = opts.inMemory
-    ? SessionManager.inMemory()
-    : opts.sessionFile
-      ? SessionManager.open(opts.sessionFile, undefined, cwd)
-      : SessionManager.create(cwd, undefined, opts.sessionId ? { id: opts.sessionId } : undefined);
+  const sessionManager = opts.sessionManager
+    ? opts.sessionManager
+    : opts.inMemory
+      ? SessionManager.inMemory()
+      : opts.sessionFile
+        ? SessionManager.open(opts.sessionFile, undefined, cwd)
+        : SessionManager.create(cwd, undefined, opts.sessionId ? { id: opts.sessionId } : undefined);
 
   let discovered: LoadExtensionsResult | undefined;
   const resourceLoader = buildResourceLoader(opts, agentDir, (base) => {
@@ -297,6 +299,7 @@ export async function createMaxmaSessionWithExtensions(
     settingsManager,
     sessionManager,
     resourceLoader,
+    ...(opts.sessionStartEvent !== undefined ? { sessionStartEvent: opts.sessionStartEvent } : {}),
     // 官方选项：auth/model 运行时（kernel/model.ts resolvePiModel 产物——
     // 含 setRuntimeApiKey / registerProvider 注册的自定义 provider）
     ...(opts.modelRuntime !== undefined ? { modelRuntime: opts.modelRuntime } : {}),
@@ -323,11 +326,10 @@ export async function createMaxmaSessionWithExtensions(
   // onError，既让 reload 生效，也把扩展错误写进日志而不是静默吞掉。
   await session.bindExtensions({
     ...(opts.uiContext ? { uiContext: opts.uiContext, mode: "rpc" as const } : {}),
-    // W4：扩展命令的 ctx.* 动作。waitForIdle/navigateTree/reload 直接落到当前
-    // AgentSession；会话替换（newSession/fork/switchSession）在 Maxma 里由后端
-    // 统一管理，不能让一个扩展命令在进程内偷偷换掉 bridge 正在跟踪的 session，
-    // 因此显式报错而不是 noop（noop 会让扩展以为切成功了）。
-    commandContextActions: {
+    // W4：扩展命令的 ctx.* 动作。默认保守：waitForIdle/navigateTree/reload
+    // 落到当前 AgentSession，会话替换显式报错。bridge 传入 runtime host 的
+    // 动作后，newSession/fork/switchSession 才会真正替换运行时。
+    commandContextActions: opts.commandContextActions ?? {
       waitForIdle: () => session.waitForIdle(),
       navigateTree: async (targetId, navigateOptions) => {
         const result = await session.navigateTree(targetId, {

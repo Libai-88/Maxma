@@ -143,4 +143,6 @@ export interface OAuthStatusResponse {
   authorized_at?: number
   expires_at?: number
   has_refresh_token?: boolean
+  /** M2：凭据来源（pi 原生 / 旧 YAML / 无）。 */
+  source?: 'pi' | 'legacy' | 'none'
 }

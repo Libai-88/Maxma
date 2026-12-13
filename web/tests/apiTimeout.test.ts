@@ -22,4 +22,10 @@ describe('timeoutForUrl', () => {
     expect(timeoutForUrl('/api/workspace/roots/r1/run')).toBe(130_000)
     expect(timeoutForUrl('/api/workspace/roots/r1/files')).toBe(30_000)
   })
+
+  test('模型 OAuth 登录要等用户授权，不能按普通请求 30s 超时', () => {
+    expect(timeoutForUrl('/api/model-auth/login')).toBe(610_000)
+    expect(timeoutForUrl('/api/model-auth/login?x=1')).toBe(610_000)
+    expect(timeoutForUrl('/api/model-auth/providers')).toBe(30_000)
+  })
 })

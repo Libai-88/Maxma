@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import type { CapabilitiesResponse, ToolItem } from '@/types'
 import { Disclosure, PageFrame, PageHeader, PageSection } from '@/components/layout/PageFrame'
 import { surfaceCard } from '@/components/ui/surface'
+import { useSessionStore } from '@/stores/session'
 
 interface McpServerItem {
   server_id?: string
@@ -93,7 +94,15 @@ export default function CapabilitiesView() {
     setTrustBusy(true)
     setError('')
     try {
-      await api.setProjectTrust(trust.cwd, !trust.trusted)
+      const nextTrusted = !trust.trusted
+      await api.setProjectTrust(trust.cwd, nextTrusted)
+      // M4：信任后立即让当前会话追加项目技能路径并 reload，不要求用户新建会话。
+      // 取消信任是 append-only loader 的已知边界：项目技能不会从当前会话移除，
+      // 要彻底卸载请新建会话；文案见下方。
+      const sid = useSessionStore.getState().sessionId
+      if (sid && nextTrusted) {
+        await api.reloadSessionResources(sid)
+      }
       await load()
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
@@ -343,6 +352,11 @@ export default function CapabilitiesView() {
                               ? ' · 非交互下未登记即拒绝'
                               : ''}
                           </div>
+                          {configSources.project_trust.trusted && (
+                            <div className="mt-0.5 text-meta text-muted-foreground">
+                              信任后项目技能会热追加到当前会话；取消信任后需新建会话才能彻底移除。
+                            </div>
+                          )}
                         </div>
                         {configSources.project_trust.default_project_trust === 'ask' ? (
                           <Button

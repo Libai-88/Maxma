@@ -754,14 +754,14 @@ Maxma 的 `pi-contract.ts` 是一个很好的设计：把对 pi 的名字依赖�
 - 新增 `get_commands` RPC：`session.extensionRunner.getRegisteredCommands()`，只回 source/scope，不外泄绝对路径。
 - 新增 `GET /api/sessions/:id/commands`；前端斜杠菜单合并“本地命令 + 提示词模板 + 扩展命令”，扩展命令带“扩展”标记。
 - 自定义消息：`message_end` role=`custom` / `display:true` 映射为 `custom_message`，前端以轮次内系统卡片渲染；`display:false` 保持只进模型上下文、不进 UI，不伪装成 assistant answer。后端 WS 默认透传分支已覆盖。
-- `commandContextActions` 已接入：`waitForIdle` / `navigateTree` / `reload` 落到当前 `AgentSession`；`newSession` / `fork` / `switchSession` 显式报错——Maxma 的会话替换由后端统一管理，不能让扩展命令在进程内偷偷换掉 bridge 正在跟踪的 session（noop 会让扩展误以为切换成功）。
-- 剩余：完整的 runtimeHost 式会话替换（扩展命令触发新建/分叉/切换），需要 Maxma 自己的会话替换桥；本轮只保证不静默做错。
+- `commandContextActions` 已接入：`waitForIdle` / `navigateTree` / `reload` 落到当前 `AgentSession`；M1 起 `newSession` / `fork` / `switchSession` 走 pi 官方 `AgentSessionRuntime`（见 18.9），不再显式报错。
+- 剩余：`fork` 的扩展命令端到端用例可继续补；核心替换语义已由官方 runtime 承载。
 
 ### 18.5 W5 设置契约
 
 - 设置页默认值与 pi `settings-defaults` 对齐：`steeringMode`/`followUpMode` 默认 `one-at-a-time`，`followUpMode` 枚举改为 `one-at-a-time|all`，`retry.enabled` 默认 true，`retry.baseDelayMs` 默认 2000。
 - 会话构造前注入 `SettingsManager`（W0a 已完成）；`set_settings` 继续走 `applyOverrides + flush`，`set_thinking_level` 走 session 级真值。
-- 未完成：模型 OAuth 登录面；需要 provider 级 OAuth 设计与凭据迁移，不在本轮硬塞。
+- 模型 OAuth 登录面：M3 已接入 pi `ModelRuntime.login/logout`，见 18.11；登录时的对话框复用 extension UI 链路。
 
 ### 18.6 W6 历史与可移植性
 
@@ -771,23 +771,70 @@ Maxma 的 `pi-contract.ts` 是一个很好的设计：把对 pi 的名字依赖�
 - 新增后端 `/entries`、`/clone`、`/queue/clear`；前端 API 已接。
 - 新增 `import_session` RPC（**全局方法**，不要求目标会话已存在）：接受完整 pi JSONL 或裸 entries，逐行 `JSON.parse` 校验后交给 `SessionManager.forkFrom` 复制成新会话；清掉 fork 产生的临时 `parentSession`，会话 id 归一化为 32 位 hex。
 - 新增后端 `POST /api/sessions/import`：先导入落盘，再用**同一个 cwd** `create_session(resume_session_id)` 恢复成活会话；cwd 不一致会导致 pi 的按 cwd 编码目录找不到文件。
-- 前端会话标签栏新增“导入”入口：选 `.jsonl`（20MB 上限、最多同时 3 个会话），导入后刷新会话列表并切换过去；不覆盖当前会话。
+- 前端会话标签栏新增“导入”入口：选 `.jsonl`（20MB 上限、最多同时 3 个会话），先解析并预览 entry 数，再可填会话名/目标 cwd、选择是否导入后立即切换；导入后刷新会话列表。
 - 测试：`session-import.test.ts` 覆盖完整 JSONL、裸 entries、空/非法内容；`sessions-2.2e.test.ts` 覆盖 HTTP 导入 → resume → 详情消息数，并清理会话。
-- 剩余：导入 UI 暂未提供“选择目标 cwd”，使用后端当前工作区/请求 cwd；如需指定目录，后续在向导里加目录选择即可。
+- 剩余：导入向导目前是单文件、单会话；批量多选/拖拽可后续增强。
 
 ### 18.7 回归结果
 
-- `bun-sidecar`：435 pass / 0 fail（新增 3 个导入单测 + 1 个入口全局分支测试，原 431）。
-- `bun-backend`：641 pass / 0 fail（新增 1 个导入路由测试；原 magpie 全量 flake 已修）。
-- `web`：318 pass / 0 fail；`bun run build` 成功。
+- `bun-sidecar`：443 pass / 0 fail（M1 runtime new/switch/fork 3 个、M3 纯逻辑 3 个、M4 热加载 1 个、secret 输入 1 个；原 435）。
+- `bun-backend`：645 pass / 0 fail（M2 token 迁移/logout 1 个、M3 路由 3 个；原 641）。
+- `web`：319 pass / 0 fail（新增 OAuth 登录超时 1 个）；`bun run build` 成功。
 - 三端 `tsc --noEmit`：0 错。
 - magpie flake 根因与修法：`startMagpieBootstrap` 的 3s 延迟回调会跨测试数据目录触发，把前一个测试的真实模型写进后一个测试的 `providers.yaml`。现在回调捕获调度时的 `MAXMA_DATA_DIR`，目录已切换就直接跳过；全量套件不再复现。
 - `sessions-2.2e.test.ts` 的 afterEach 增加 `resetDbInitForTest()` 与 Windows `rmSync` 重试，避免测试会话的 DB/文件句柄把临时目录锁住（单跑也稳定）。
 
 ### 18.8 明确的未完成项
 
-- 模型 OAuth 登录（W3 剩余）。
-- 扩展命令的 runtimeHost 式会话替换（W4 剩余；`newSession`/`fork`/`switchSession` 当前显式报错，不静默 noop）。
-- 信任后当前会话项目技能热加入（W0 已知边界）。
-- MCP OAuth 凭据迁移 / 真实 OAuth 重连（W2 已知边界）。
-- 导入向导的“选择目标 cwd / 预览 entry 数”增强（W6 当前已能导入并 resume，使用请求或后端当前 cwd）。
+- 真实（联网）模型 OAuth 登录未做端到端验证：M3 的代码路径、provider 过滤与路由门禁已测，但具体 provider 的授权页/设备码/回调仍需用真实账号跑一次。
+- 真实 MCP OAuth 刷新/重连未做端到端验证：M2 已完成旧 YAML → `mcp-auth.json` 迁移、双写、登出双清；pi 自己 refresh 的行为依赖真实 server。
+- 取消信任不会从当前会话移除已追加的项目技能（loader append-only）；已用 UI 文案明确“取消信任后需新建会话”。
+- 导入向导仍是单文件；批量导入/拖拽未做。
+- `fork` 的扩展命令路径复用官方 runtime，尚未加独立端到端测试；`newSession` / `switchSession` 已有测试。
+
+### 18.9 M1 扩展命令 runtimeHost 会话替换
+
+- 采用 pi 官方 `AgentSessionRuntime`（`switchSession` / `newSession` / `fork`），teardown/create/rebind 与 CLI 同语义；没有自建第二套替换桥。
+- `MaxmaSessionOptions` 增加 `sessionManager` 与 `sessionStartEvent`：runtime 选好目标 `SessionManager` 后交给 `createMaxmaSession`，不再让它自己建一个。
+- `MaxmaRuntimeHost` 只记录 `new/fork/resume` 原因；`rebindSession` 统一迁移：
+  - `record.session`、`record.cwd`、`record.unsubscribe`；
+  - `deps.sessions` 的 hub id（旧 id 删除、新 id 登记）；
+  - 审批门、扩展 UI、submit_plan、自定义工具按新 session id 整套重建（`buildSessionFor`），避免审批/计划事件发到旧 id；
+  - 旧审批/扩展对话框 `rejectAll`、旧 pending plan 取消；
+  - 向**旧 id** 发 `session_replaced`，前端收到后刷新列表并切到新会话。
+- 前端新增 `SessionReplacedEvent` 与 `sessionEvents` 处理；事件注册表登记，不再当未知事件丢弃。
+- 测试：`ctx.newSession` 旧会话释放、新 id 注册、`session_replaced` 内容；`ctx.switchSession` 打开目标文件并迁移 hub id；`ctx.fork(entryId,{position:"at"})` 保留分叉点消息并迁移 hub id。`position:"before"` 的语义由 pi 官方 runtime 保证，不在 Maxma 侧重复实现。
+
+### 18.10 M2 MCP OAuth 原生化
+
+- 新增 `bun-backend/src/routes/mcp-auth.ts`：pi `mcp-auth.json` 路径、`mcp__server|url` 键、读/写/删、旧 YAML 幂等迁移。
+- OAuth 回调成功双写：旧 `mcp_oauth_tokens.yaml`（兼容旧界面）+ pi 原生 `mcp-auth.json`；保留 pi 已写入的 `clientInformation` 等字段。
+- `GET /api/mcp/oauth/status/*` 优先读 pi，再退回旧 YAML，并返回 `source: pi|legacy|none`；`POST /api/mcp/oauth/logout` 双清。
+- `mcp.ts` 把 YAML `oauth` 块（含 snake_case）翻成 pi `validateOAuth` 认识的 camelCase；HTTP server 无 Authorization header 时 pi 会走原生 OAuth。
+- 前端 MCP 市场：已授权条目增加“登出”；状态类型补 `source`。
+- 测试：旧 YAML token 迁移成 pi state、logout 双清、状态降级；旧测试的 `not_authorized` 形状同步 `source`。
+
+### 18.11 M3 模型 OAuth 登录面
+
+- 新增 `bun-sidecar/src/kernel/bridge/model-auth.ts`：`listModelAuthProviders` / `modelAuthStatus` / `loginModelProvider` / `logoutModelProvider`；直接调用 pi `ModelRuntime.login/logout`，不复制 provider OAuth。
+- `AuthInteraction` 映射：`auth_url`/`device_code` 打开系统浏览器并 notify；`text/secret/manual_code/select` 转成既有 extension UI 对话框（10 分钟超时），无需第二套前端协议。secret 走新增的 `inputSecret`，前端渲染 password 框，不把密钥明文摊在对话框里。
+- Windows 打开授权页不用 `cmd /c start`（URL 的 `&` 会被 cmd 当命令分隔符），改用 `rundll32 url.dll,FileProtocolHandler`。
+- 新增 RPC `model_auth_providers` / `model_auth_status` / `model_login` / `model_logout`，登记进 `PI_RPC_METHODS`。
+- 新增后端 `/api/model-auth/providers|status|login|logout`，要求活跃 `session_id`（ModelRuntime 挂在会话上）；前端 Provider 页新增“pi 内置 OAuth 登录”区块，登录/退出后刷新状态。
+- 前端 `timeoutForUrl` 为 `/model-auth/login` 单独放宽到 610s；否则 HTTP 层 30s 先 abort，用户还在浏览器里授权，后端却已收不到结果。
+- 测试：sidecar 只列 OAuth provider、未知 provider/无 OAuth provider 明确报错；后端缺 session/provider 门禁、RPC 转发、502 透传。
+
+### 18.12 M4 项目技能热加载
+
+- 根因：`DefaultResourceLoader.additionalSkillPaths` 在构造时固定；信任后仅 `session.reload()` 不会补 `<cwd>/.agents/skills`。
+- `reload_session_resources` 在重新判定信任后，对已信任且 `skills_enabled !== false` 的会话调用官方 `resourceLoader.extendResources({skillPaths:[...]})`，再 reload；不重建会话、不丢历史。
+- 取消信任是 append-only 的已知边界：当前会话不会移除已追加路径；能力页文案明确“取消信任后需新建会话才能彻底移除”。
+- 前端信任按钮在“信任此项目”后自动调用 `reloadSessionResources(activeSessionId)`。
+- 测试：临时项目 `.agents/skills/hot-skill` 在未信任时不加载；写入信任记录并 reload 后出现在 `resourceLoader.getSkills()`。
+
+### 18.13 M5 导入向导增强
+
+- 会话标签栏“导入”从直接上传改为先读文件、逐行 `JSON.parse` 预检、统计 entry 数，再弹向导。
+- 向导可填会话名、目标 cwd，勾选“导入后立即切换”；cwd 留空仍用后端当前目录，避免旧行为退化。
+- 导入仍走 `POST /api/sessions/import`（导入落盘 + 同 cwd resume），不覆盖当前会话；保留 20MB 与最多 3 标签限制。
+- 未做：批量多选、拖拽、entry 类型分布预览。
