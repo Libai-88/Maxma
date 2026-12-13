@@ -106,6 +106,14 @@ export default function ProvidersView() {
 
   useEffect(() => { void loadModelAuth() }, [loadModelAuth])
 
+  const markModelAuth = (providerId: string, configured: boolean, usingOauth: boolean) => {
+    setModelAuthProviders((prev) => prev.map((p) => (
+      p.id === providerId
+        ? { ...p, configured, using_oauth: usingOauth, auth_status: { configured } }
+        : p
+    )))
+  }
+
   const loginModelAuth = async (provider: ModelAuthProvider) => {
     if (!sessionId) { showToast('请先打开一个会话，再登录内置模型', 'error'); return }
     setModelAuthBusy(provider.id)
@@ -113,6 +121,9 @@ export default function ProvidersView() {
       await api.loginModelProvider(sessionId, provider.id, 'oauth')
       showToast(`已登录 ${provider.name}`)
       await loadModelAuth()
+      // 登录/退出后立刻再读 ModelRuntime 可能还是旧快照；动作已经成功，
+      // 先把按钮收敛，避免界面显示“未登录”而用户重复点。
+      markModelAuth(provider.id, true, true)
     } catch (e) {
       showToast('登录失败: ' + (e instanceof Error ? e.message : String(e)), 'error')
     } finally { setModelAuthBusy(null) }
@@ -125,6 +136,7 @@ export default function ProvidersView() {
       await api.logoutModelProvider(sessionId, provider.id)
       showToast(`已退出 ${provider.name}`)
       await loadModelAuth()
+      markModelAuth(provider.id, false, false)
     } catch (e) {
       showToast('退出失败: ' + (e instanceof Error ? e.message : String(e)), 'error')
     } finally { setModelAuthBusy(null) }
