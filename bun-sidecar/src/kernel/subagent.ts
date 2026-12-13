@@ -32,6 +32,7 @@ import {
   type ModelRuntime,
   type ToolDefinition,
 } from "@earendil-works/pi-coding-agent";
+import type { Usage } from "@earendil-works/pi-ai";
 import { Type } from "typebox";
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
@@ -109,6 +110,11 @@ interface SubagentTaskResult {
   output: string
   durationMs: number
   usage: { input: number | null; output: number | null; cacheRead: number | null; cacheWrite: number | null }
+  /**
+   * 子会话 assistant 的完整 usage（含 totalTokens / cost）。
+   * 顶层工具结果用它入父会话统计；上面的简化 usage 只给模型/UI 看。
+   */
+  rawUsage?: Usage
   error?: string
   /** 依赖的上游任务失败，本任务没有执行。 */
   blockedBy?: string
@@ -193,11 +199,12 @@ function normalizeLimits(partial?: Partial<SubagentLimits>): SubagentLimits {
 function readResult(session: AgentSession): {
   output: string
   usage: SubagentTaskResult["usage"]
+  rawUsage?: Usage
 } {
   const messages = session.messages as Array<{
     role?: string
     content?: unknown
-    usage?: { input?: number; output?: number; cacheRead?: number; cacheWrite?: number }
+    usage?: Usage
   }>
   const assistant = [...messages].reverse().find((m) => m.role === "assistant")
   let text = ""
@@ -217,7 +224,35 @@ function readResult(session: AgentSession): {
       cacheRead: num(assistant?.usage?.cacheRead),
       cacheWrite: num(assistant?.usage?.cacheWrite),
     },
+    ...(assistant?.usage ? { rawUsage: assistant.usage } : {}),
   }
+}
+
+/** 多个子任务的完整 usage 相加；没有可计入的 usage 时返回 undefined。 */
+export function combineSubagentUsage(results: SubagentTaskResult[]): Usage | undefined {
+  const usages = results.flatMap((r) => (r.rawUsage ? [r.rawUsage] : []))
+  if (usages.length === 0) return undefined
+  const total = {
+    input: 0,
+    output: 0,
+    cacheRead: 0,
+    cacheWrite: 0,
+    totalTokens: 0,
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+  }
+  for (const u of usages) {
+    total.input += u.input ?? 0
+    total.output += u.output ?? 0
+    total.cacheRead += u.cacheRead ?? 0
+    total.cacheWrite += u.cacheWrite ?? 0
+    total.totalTokens += u.totalTokens ?? 0
+    total.cost.input += u.cost?.input ?? 0
+    total.cost.output += u.cost?.output ?? 0
+    total.cost.cacheRead += u.cost?.cacheRead ?? 0
+    total.cost.cacheWrite += u.cost?.cacheWrite ?? 0
+    total.cost.total += u.cost?.total ?? 0
+  }
+  return total
 }
 
 /**
@@ -341,7 +376,7 @@ export function createSubagentTool(deps: CreateSubagentToolDeps): ToolDefinition
           await session.prompt(node.prompt)
           if (timedOut) throw new Error(`${SUBAGENT_TIMEOUT_PREFIX}（${Math.round(limits.timeoutMs / 1000)}s）`)
           if (cancelled) throw new Error(SUBAGENT_CANCEL_MESSAGE)
-          const { output, usage } = readResult(session)
+          const { output, usage, rawUsage } = readResult(session)
           const patchInfo = worktree ? await worktreePatch(worktree) : undefined
           graph.succeed(node.id)
           results[index] = {
@@ -351,6 +386,7 @@ export function createSubagentTool(deps: CreateSubagentToolDeps): ToolDefinition
             output: output || "（子 Agent 未产出文字结论）",
             durationMs: Date.now() - startedAt,
             usage,
+            ...(rawUsage ? { rawUsage } : {}),
             ...(patchInfo
               ? { patch: patchInfo.patch, patchTruncated: patchInfo.truncated, isolatedWorktree: true }
               : {}),
@@ -444,8 +480,10 @@ export function createSubagentTool(deps: CreateSubagentToolDeps): ToolDefinition
       const okCount = results.filter((r) => r.ok).length
       const finalCounts = graph.counts()
       const summary = `子 Agent 完成 ${okCount}/${tasks.length} 个任务${finalCounts.failed ? `（失败 ${finalCounts.failed}）` : ""}${finalCounts.blocked ? `（阻塞 ${finalCounts.blocked}）` : ""}${deps.parentModel ? `（父模型 ${deps.parentModel}）` : ""}\n\n${lines.join("\n\n")}`
+      const usage = combineSubagentUsage(results)
       return {
         content: [{ type: "text", text: summary }],
+        ...(usage ? { usage } : {}),
         details: { tasks: results, limits, graph: graph.snapshot(), counts: finalCounts },
       }
     },

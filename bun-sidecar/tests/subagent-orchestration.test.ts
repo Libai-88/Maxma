@@ -26,7 +26,11 @@ type ToolExecute = (
   params: unknown,
   signal?: AbortSignal,
   onUpdate?: (update: unknown) => void,
-) => Promise<{ content: Array<{ type: string; text: string }>; details: Record<string, unknown> }>;
+) => Promise<{
+  content: Array<{ type: string; text: string }>;
+  details: Record<string, unknown>;
+  usage?: Record<string, unknown>;
+}>;
 
 interface FakeSession {
   messages: Array<{ role: string; content: string; usage?: Record<string, number> }>;
@@ -335,11 +339,23 @@ describe("输入边界与结果结构", () => {
     })
 
     test("正常完成 → 汇总包含成功计数与用量，details 带 limits", async () => {
+        const usage = {
+            input: 10,
+            output: 4,
+            cacheRead: 2,
+            cacheWrite: 1,
+            totalTokens: 17,
+            cost: { input: 0.01, output: 0.02, cacheRead: 0.003, cacheWrite: 0.004, total: 0.037 },
+        }
         const tool = createSubagentTool({
             cwd: process.cwd(),
             limits: { maxConcurrent: 4, timeoutMs: 60_000 },
             parentModel: "claude-test",
-            createSession: async () => makeFakeSession(5) as never,
+            createSession: async () => {
+                const session = makeFakeSession(5)
+                session.messages = [{ role: "assistant", content: "子任务完成", usage }]
+                return session as never
+            },
         })
         const result = await executeOf(tool)("call-6", { tasks: [{ prompt: "x" }, { prompt: "y", label: "Y" }] })
         const text = result.content[0]!.text
@@ -349,6 +365,16 @@ describe("输入边界与结果结构", () => {
         const details = result.details as { limits: { maxConcurrent: number; timeoutMs: number }; tasks: unknown[] }
         expect(details.limits).toEqual({ maxConcurrent: 4, timeoutMs: 60_000 })
         expect(details.tasks).toHaveLength(2)
+        // 完整 usage 汇总到工具结果顶层：pi 会把它写进 toolResult message.usage，
+        // 父会话 getSessionStats() 因此能统计子 Agent 的 token 与成本。
+        expect(result.usage).toEqual({
+            input: 20,
+            output: 8,
+            cacheRead: 4,
+            cacheWrite: 2,
+            totalTokens: 34,
+            cost: { input: 0.02, output: 0.04, cacheRead: 0.006, cacheWrite: 0.008, total: 0.074 },
+        })
     })
 
     test("参数归一：越界的并发/超时会被夹到合法区间", () => {
