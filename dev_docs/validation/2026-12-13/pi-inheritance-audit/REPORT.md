@@ -1081,3 +1081,128 @@ Maxma 的 `pi-contract.ts` 是一个很好的设计：把对 pi 的名字依赖�
 - 临时 provider `spark-acceptance` 已通过 API 删除（API key 未写入仓库）。
 - 测试会话 `c58ecf19f3fe4ded84d07ea2aadc6574`（首次失败诊断用）与 `bdb4bbdb52834c379fe4c96ccab9da1c`（正式验收）已删除。
 - `spark-probe.png` 与临时验收脚本位于临时/验证目录，验收后清理。
+
+## 23. 第四轮 S1–S7：继承缺口闭环（2026-12-13）
+
+本轮从“Maxma 作为 pi 1.10.0 客制化宿主”继续审计，确认并修复 6 个继承缺口。提交拆为两个：`a9048366`（S1/S2）与 `be51203c`（S3–S6）。S7 回归、真实模型验收和真实 UI 验收在本轮完成。
+
+### 23.1 S1/S2 子 Agent 权限边界与多轮用量
+
+**问题**
+
+- `SUBAGENT_TOOL_NAMES` 原先包含 `bash`；子会话使用 `permissionMode: "auto"` 且没有审批扩展，父会话只审批一次 `subagent` 后，子 Agent 的每条 bash 都不再逐条确认。
+- `readResult()` 只倒查最后一条 assistant 的 `usage`；子 Agent 先调工具再回答时，前面轮次的 token/成本漏记账。原有单测和 Spark 验收都只有一条 assistant，属于假绿。
+
+**修复**
+
+- 只读子 Agent 默认工具收敛为 `read`、`grep`、`find`、`ls`；`writable=true` 只追加 `write`、`edit`。
+- 新增顶层 `allow_bash`（默认 false），只有显式为 true 才下发 `bash`；`writable + bash` 时系统提示明确“bash 不是沙箱，命令必须留在 worktree”。
+- `readResult()` 改为汇总当前分支全部 assistant 消息的 `usage`，结论文本仍取最后一条 assistant；新增 `sumUsages()`，`combineSubagentUsage()` 复用。
+- 新增测试：多轮 usage 10/4/2/1 + 20/8/4/2 汇总为 input 30 / output 12 / cacheRead 6 / cacheWrite 3 / totalTokens 51；三种 `subagentToolNames()` 工具表；默认不授予 bash、`allow_bash=true` 才授予。定向测试 15 pass / 0 fail。
+
+**边界**
+
+- 子会话仍使用 `permissionMode: "auto"`；默认没有 bash 后，风险面已收敛，但审批卡尚未单独标注“高风险能力”。多轮 usage 目前由单测覆盖，尚未用真实 Spark 子 Agent 重新跑多轮场景。
+
+### 23.2 S3 Runtime 诊断与模型回退
+
+**问题**
+
+- `servicesFor()` 两处写死 `diagnostics: []`，没有 `takeUnreportedDiagnostics()`，也没有把 `modelFallbackMessage` 送到前端；设置警告、资源诊断、模型回退可能静默消失。
+
+**修复**
+
+- 新增 `bun-sidecar/src/kernel/session-diagnostics.ts`：从 `settingsManager.drainErrors()`、扩展 errors/warnings、skills/prompts/themes diagnostics 收集，按 `type + message` 去重，单条截断 2000 字。
+- `servicesFor(targetSession, targetCwd, diagnostics)` 接收真实诊断；初始会话和 replacement factory 都回填。
+- 新增 `reportRuntimeDiagnostics(targetId)`：在 `session_replaced` 之前向旧 session id 发 `session_diagnostics`，附带 `takeUnreportedDiagnostics()` 与 `modelFallbackMessage`，避免前端切走后收不到。
+- `create_session` 响应固定增加 `diagnostics` 和 `model_fallback`；WS 事件登记到 `MAXMA_ENGINE_WS_EVENTS`；Web 创建/恢复会话和事件处理都逐条 toast，并写入最近 turn 的 system event。
+
+**真实验收**
+
+- 重启后 `POST /api/sessions` 返回真实诊断：
+  - `技能资源诊断 C:\Users\Libai\.agents\skills\multi-agent-governance\SKILL.md：description is required`
+- 该 warning 来自用户全局技能，不是测试伪造，说明诊断链路已真实打通。
+- `model_fallback` 字段已固定出现在响应中；本轮没有人为制造模型回退，因此只验证了形状与接线，未验证真实回退文案。
+
+### 23.3 S4 `/compact` 自定义摘要指令
+
+**问题**
+
+- sidecar `rpcCompact` 支持 `custom_instructions`，但前端固定 `compactSession(sid, 20)`，后端路由只转 `keep_last`，用户输入被吞。
+
+**修复**
+
+- `compactSession(id, keepLast, customInstructions?)` 第三参数；有内容时发送 `{ custom_instructions }`，空内容保持旧 `{}` 兼容。
+- `/compact [摘要要求]` 的 `args.trim()` 透传；后端路由解析、trim、最长 4000 字，超长 400，空 body 兼容旧客户端。
+- 帮助文案更新；新增 `bun-backend/tests/session-compact.test.ts` 3 pass（透传、空 body、400 字边界）。
+
+**真实验收**
+
+- 在 Spark x2.6 真实长会话中调用 `POST /api/sessions/:id/compact?keep_last=20`，返回 HTTP 200：`tokens_before=22804`，`tokens_after=14521`，`split_turn=true`，`summarized_turns=1`，`kept_turns=1`。
+- 摘要真实包含自定义要求中的 `ALPHA-731`、`R-9`、`12 月 20 日`、`12 月 18 日`。
+- 为了让短会话达到真实压缩条件，验收时临时把 `compaction.keepRecentTokens` 设为 100；验收后已删除该设置覆盖并重启。自定义指令行为与保留预算无关。
+
+### 23.4 S5 扩展 UI fire-and-forget
+
+**问题**
+
+- pi RPC 支持 `setStatus`、`setWidget`、`setTitle`、`set_editor_text`，Maxma `extension-ui.ts` 全部 no-op；Web 只处理对话框和 `notify`。
+
+**修复**
+
+- `extension-ui.ts` 发送 `extension_ui_request`：
+  - `setStatus`：`statusKey` / `statusText`，空值清空。
+  - `setWidget`：只支持字符串数组，`widgetKey` / `widgetLines` / `widgetPlacement`，默认 `aboveEditor`。
+  - `setTitle`：`title`。
+  - `setEditorText` / `pasteToEditor`：`text`。
+- Web `extensionUi` store 按 session 保存 `statuses`、`widgets`、`editorText`；`ExtensionUiChrome` 在输入框前后渲染；`ChatInput` 消费预填并聚焦；删除会话时回收。
+- 新增 `extension-ui.test.ts` 11 pass 和 `extensionUiStore.test.ts` 4 pass。
+
+**真实验收**
+
+- 临时扩展 `/s5-probe` 在真实浏览器中同时触发四条链路。
+- AX 观察到页面标题 `S5_TITLE_OK`、状态行 `S5_STATUS_OK`、`aboveEditor` / `belowEditor` 两组挂件、输入框预填 `S5_EDITOR_TEXT_OK`，并收到 `S5_NOTIFY_OK` 通知。
+- 临时扩展已删除，服务已重启为无临时扩展配置。
+
+### 23.5 S6 设置项真实消费
+
+**问题**
+
+- `hideThinkingBlock` 与 `branchSummary.skipPrompt` 只出现在 `SettingsView.tsx`，Web 渲染/树导航没有消费，属于安慰剂设置。
+
+**修复**
+
+- 新增 `useSetting(key, default)`：首次挂载读真值，监听 `maxma:setting-changed` 即时更新；`SettingsView` 乐观更新和失败回滚都派发事件。
+- `hideThinkingBlock`：`ChatWindow` 读取并传给 `TurnBlock`，隐藏时 `thinkings` 置空；非推理模型的答案正文不受影响。
+- `branchSummary.skipPrompt`：`SessionTreeDialog` 读取；`resolveBranchSummary(skipPrompt, summarize)` 在 skipPrompt=true 时强制 false；隐藏摘要复选框并显示说明。
+- 契约 `consumer` 改为 `maxma`，指向真实消费者；`engine-boundary` 16 pass。
+- 新增 `branchSummary.test.ts` 2 pass。
+
+**真实验收**
+
+- `hideThinkingBlock=true`：真实 Spark 轮次只显示答案，无 `思考` 折叠块。
+- `hideThinkingBlock=false`：同一轮次出现 `思考` 折叠块和模型推理文本。
+- `branchSummary.skipPrompt=true`：分支对话框不再出现摘要复选框，显示“已在设置中跳过分支摘要询问，切走分支时默认不生成摘要。”
+
+### 23.6 S7 回归与证据
+
+- `bun test bun-sidecar/tests`：457 pass / 0 fail，25 snapshots，2122 expect，24.44s。
+- `bun test bun-backend/tests`：648 pass / 0 fail，3618 expect，54.83s。
+- `bun test web/tests`：319 pass / 0 fail，1567 expect，538ms。
+- `bun run --cwd bun-sidecar tsc --noEmit`：0 错。
+- `bun run --cwd bun-backend tsc --noEmit`：0 错。
+- `bun run --cwd web tsc --noEmit`：0 错。
+- `bun run --cwd web build`：成功（仅既有 chunk 体积 warning）。
+- 日志：`dev_docs/validation/2026-12-13/s3-s6-sidecar.log`、`s3-s6-backend.log`、`s3-s6-web.log`；真实 UI 证据：`dev_docs/validation/2026-12-13/s3-s6-real-ui.md`。
+
+### 23.7 清理与仍存边界
+
+- 临时 provider `spark-acceptance` 已删除，API key 未写入仓库、日志或记忆。
+- 测试会话（S4 长会话、S5 扩展会话、S3 诊断会话等）已删除；测试扩展和 `settings_overrides.json` 已清理；8001 已重启为 `v2.8.12` / pi `1.10.0` / 27 个原生工具。
+- 仍存边界：
+  - R5 `scoped models / cycleModel` 未开始；模型页仍单选。
+  - R6 pi `DefaultPackageManager` / packages 入口未开始；Maxma 扩展市场与 pi packages 不是同一套。
+  - R7 真实 MCP OAuth 未验证，用户已明确暂缓；`mcp_servers.yaml` 仍只有 stdio filesystem。
+  - M2 真实 MCP OAuth 仍暂缓；本轮没有在浏览器走真实账号授权。
+  - `get_entries` 的 `since` 增量游标、`abort_retry`、`cycle_thinking_level`、用户 shell 模式等低优先级项仍未做。
+  - S3 `model_fallback` 只验证了字段形状与 WS 接线，未真实制造模型回退；S1/S2 多轮子 Agent usage 只有单测覆盖，尚未重新跑真实 Spark 多轮子 Agent。
