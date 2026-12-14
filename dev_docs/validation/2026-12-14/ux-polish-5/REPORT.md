@@ -207,3 +207,66 @@ seenLabels = ['思考', '思考中…', '思考 · 6.8s']
 
 - 轮 B 没采到 `stepRunning > 0` 的帧（`echo` 太快，200ms 抓不住）；执行中动效的现场证据来自轮 A 的 DOM 帧，不是轮 B
 - 首字插入与 loader 消失是否同帧，采样精度不够（250ms），未判定有无单帧闪烁
+
+---
+
+# 第五批：50ms 精度复采（抓到一处真跳变）
+
+## 采样
+
+同样注入采样器，间隔降到 50ms，两次共 840 帧（440 + 400）。
+
+## 结论一：没有空白帧，但终态是"一帧内补齐"
+
+`loader` 关掉的那一帧：
+
+```
+t=16559  ansLen=101  turnH=319  loader=true
+t=16610  ansLen=136  turnH=370  loader=false
+```
+
+同一帧里答案补完 35 字、高度 +51、loader 消失。**loader 消失前答案已经在**，没有"先空一下再出字"。
+
+首字那一帧同理：
+
+```
+t=13157  ansLen=0    turnH=161  loader=true
+t=13206  ansLen=5    turnH=268  loader=true   ← +107px
+```
+
+高度一次跳 107px（首段文本 + 思考块落位），但 loader 仍在，不是空窗。
+
+## 结论二：贴底时跳变被跟随吃掉
+
+第二轮全程 `maxDistBottom: 0`、末帧 `distBottom: -0`，中间那记 106px 增长发生时 `dist` 仍是 -1。**滚动跟随没有掉队**，用户看到的是内容往上长、滚动条贴着底，不是画面跳。
+
+## 结论三（真问题）：单步工具完成时，组标题凭空消失
+
+50ms 采样抓到的状态切换：
+
+```
+t=7007  steps=1 running=1  gText="正在执行 1 步"  gOpen=true   turnH=177
+t=7053  steps=1 running=0  gText=null            gOpen=null   turnH=129
+```
+
+原因在 `StepGroup`：`if (steps.length === 1 && !running) return <StepRow/>`——**运行中走"组 + 标题"，一完成就切成裸单行**，标题行连同它的 48px 一起消失。
+
+「正在执行 1 步」对一个只有 1 步的组本来就是废话；它在完成瞬间消失更糟，等于先制造一个不存在的信息再删掉。
+
+改：`if (steps.length === 1)`，单步从一开始就走 `StepRow`，运行与完成是同一条渲染路径，高度恒定。
+
+**验收**（`sleep 8` 真实工具轮，终态 DOM）：
+
+```
+slots   = ['reasoning', 'step-row', ...]   ← 没有 step-group
+steps   = 1，pulse = false
+md-code-copy 高 = 24（证明加载的是新构建）
+```
+
+## 观察（非缺陷）
+
+慢模型下，从发问到第一个字能到 14 秒，期间界面只有用户气泡 + loader（`article` 高 97px）。这是模型延迟，不是空窗；loader 一直在。
+
+## 回归
+
+- `web`：typecheck 通过，build 18.81s

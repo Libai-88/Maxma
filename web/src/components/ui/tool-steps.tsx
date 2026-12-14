@@ -182,7 +182,10 @@ const StepGroup = React.memo(function StepGroup({
   const [open, setOpen] = React.useState(defaultOpen)
   const stats = totalStats(steps)
 
-  if (steps.length === 1 && !running) return <StepRow step={steps[0]} labels={labels} />
+  // 单步不需要一个组标题：`正在执行 1 步` 说的就是这一行自己在跑。原先
+  // 只在 done 之后才省掉标题，于是完成那一帧标题凭空消失、整块矮 48px
+  // （50ms 采样实测 turnH 177→129）。运行中也直接给单行。
+  if (steps.length === 1) return <StepRow step={steps[0]} labels={labels} />
 
   return (
     <div data-slot="step-group" className="flex flex-col">
