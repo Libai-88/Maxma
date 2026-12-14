@@ -34,3 +34,23 @@ export function buildModelOptions(models: ModelInfo[]): ModelOption[] {
   // Map 的插入顺序就是渠道第一次出现的顺序，按它铺开即可保持原有优先级。
   return [...byGroup.values()].flat()
 }
+
+/**
+ * 输入框底部那枚 pill 上写什么。
+ *
+ * 条目是 `上游别名/模型`（loomy/spark-x2.6、auto/glm-5.4）——前缀在 24px 高的
+ * 按钮上只占地方，829 窗口实测带上前缀要 133px 才勉强放得下。所以 pill 只留
+ * 最后一个 `/` 之后的模型本名，全名（渠道 · 原名）交给 title。
+ */
+export function modelTriggerLabels(
+  key: string,
+  options: ModelOption[],
+): { short: string; full?: string } {
+  const option = options.find((item) => item.value === key)
+  if (!option) return { short: key }
+  const slash = option.label.lastIndexOf('/')
+  return {
+    short: slash >= 0 ? option.label.slice(slash + 1) : option.label,
+    full: `${option.group} · ${option.label}`,
+  }
+}

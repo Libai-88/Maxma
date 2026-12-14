@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 
-import { buildModelOptions } from '../src/lib/modelOptions.ts'
+import { buildModelOptions, modelTriggerLabels } from '../src/lib/modelOptions.ts'
 import type { ModelInfo } from '../src/types/chat.ts'
 
 function model(patch: Partial<ModelInfo> & Pick<ModelInfo, 'provider' | 'name'>): ModelInfo {
@@ -33,5 +33,32 @@ describe('模型下拉分组', () => {
       model({ provider: 'tao', name: 'glm-4.7:free', providerLabel: 'tao' }),
     ]
     expect(buildModelOptions(duplicated)).toHaveLength(1)
+  })
+})
+
+describe('模型 pill 文案', () => {
+  const options = buildModelOptions([
+    model({ provider: 'maxma-free', name: 'spark-x2.6', providerLabel: 'Maxma 免费模型', displayName: 'loomy/spark-x2.6' }),
+    model({ provider: 'auto', name: 'glm-5.4', providerLabel: 'Maxma 免费模型', displayName: 'auto/glm-5.4' }),
+    model({ provider: 'local', name: 'qwen3-32b', providerLabel: '本地模型' }),
+  ])
+
+  test('pill 只留模型本名，渠道与原名进 title', () => {
+    const labels = modelTriggerLabels('maxma-free::spark-x2.6', options)
+    expect(labels.short).toBe('spark-x2.6')
+    expect(labels.full).toBe('Maxma 免费模型 · loomy/spark-x2.6')
+  })
+
+  test('没有斜杠的模型名原样显示', () => {
+    expect(modelTriggerLabels('local::qwen3-32b', options).short).toBe('qwen3-32b')
+  })
+
+  test('只去掉最后一段前缀，不误伤模型名自身的斜杠', () => {
+    expect(modelTriggerLabels('auto::glm-5.4', options).short).toBe('glm-5.4')
+  })
+
+  test('选项里没有这个 key 时退回 key 本身，不显示空白', () => {
+    expect(modelTriggerLabels('gone::model', options).short).toBe('gone::model')
+    expect(modelTriggerLabels('gone::model', options).full).toBeUndefined()
   })
 })
