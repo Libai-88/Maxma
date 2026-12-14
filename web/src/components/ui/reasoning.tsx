@@ -34,7 +34,7 @@ function Reasoning({
         type="button"
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
-        className="flex w-fit cursor-pointer list-none items-center gap-2 text-ui text-muted-foreground transition-colors duration-fast ease-standard outline-none select-none hover:text-foreground focus-visible:text-foreground"
+        className="flex min-h-6 w-fit cursor-pointer list-none items-center gap-2 text-ui text-muted-foreground transition-colors duration-fast ease-standard outline-none select-none hover:text-foreground focus-visible:text-foreground"
       >
         <span className={cn(thinking && "status-shimmer")}>{thinking ? thinkingLabel : label}</span>
         <ChevronRight className={cn("size-3.5 transition-transform duration-base ease-out-quint", open && "rotate-90")} />

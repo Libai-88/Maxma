@@ -36,7 +36,7 @@ export type Step = {
 }
 
 const lineClass =
-  "flex w-fit max-w-full items-center gap-2 text-ui text-muted-foreground transition-colors duration-fast ease-standard hover:text-foreground disabled:hover:text-muted-foreground"
+  "flex min-h-6 w-fit max-w-full items-center gap-2 text-ui text-muted-foreground transition-colors duration-fast ease-standard hover:text-foreground disabled:hover:text-muted-foreground"
 
 /** A command or its output, kept in its own scroll box so a long one fits. */
 function OutputBlock({
