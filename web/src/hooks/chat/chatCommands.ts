@@ -17,6 +17,7 @@ import { createLogger } from '@/utils/logger'
 import { buildFlatMessage, buildTimestamp } from '@/utils/references'
 import type { ParsedRef } from '@/utils/references'
 import { recapTouch } from './recap'
+import { shouldFinalizeLostStream, LOST_STREAM_PLACEHOLDER } from '@/lib/streamReconcile'
 import { ensureConnected, sendClientMessage, TURN_WATCHDOG_MS } from './sessionConnection'
 import {
   flushPersistTurns,
@@ -41,10 +42,9 @@ const CANCEL_CONVERGE_MS = 8000
  *
  * 结论：**不能只依赖 WS 事件流收敛回合**。流式期间定期问服务端一句
  * `is_streaming`，服务端说结束而本地还在转，就按对账结果收尾并说明。
+ * 判定条件抽在 `lib/streamReconcile`，那份有单测。
  */
 const STREAM_PROBE_MS = 5000
-/** 静默多久才敢信"服务端说结束"（避免刚开轮的时序抖动误杀）。 */
-const STREAM_PROBE_SILENCE_MS = 4000
 
 function clearStreamProbe(ch: { _streamProbe?: ReturnType<typeof setInterval> | null }): void {
   if (ch._streamProbe) {
@@ -64,16 +64,19 @@ function startStreamProbe(sid: string): void {
       return
     }
     const quietFor = Date.now() - (cur.lastActivityAt ?? cur.streamStartedAt ?? Date.now())
-    if (quietFor < STREAM_PROBE_SILENCE_MS) return
     void api.getSessionState(sid).then((state) => {
-      if (state.is_streaming) return
       const live = getChatStore().channels.get(sid)
-      if (!live || !live.isStreaming) return
+      if (!live) return
+      if (!shouldFinalizeLostStream({
+        isStreaming: live.isStreaming,
+        quietMs: quietFor,
+        serverIsStreaming: state.is_streaming,
+      })) return
       log.warn(`服务端已结束但本地仍在流式，按对账结果收尾 (session=${sid})`)
       if (live.currentTurn) {
         const lost = live.currentTurn
         if (!lost.finalAnswer) {
-          lost.finalAnswer = '（服务端已结束这一轮，但界面没收到结束信号。回复可能已写入历史，若历史里也没有请重试）'
+          lost.finalAnswer = LOST_STREAM_PLACEHOLDER
         }
         live.turns.push(lost)
         markFailedTurn(live)

@@ -10,6 +10,7 @@ import { ModelFallbackNotice, readModelFallback, type ModelFallbackData } from '
 import { DotLoader } from '@/components/ui/dot-loader'
 import { StatusGlyph, type Activity } from '@/components/ui/status-glyph'
 import { safeCopyText } from '@/lib/clipboard'
+import { LOST_STREAM_PLACEHOLDER } from '@/lib/streamReconcile'
 import { useTtsRuntime, stopSpeaking, speakText } from '@/hooks/useTts'
 import { useSetting } from '@/hooks/useSetting'
 import { chatSessionAliveCache } from '@/hooks/sessionAliveCache'
@@ -24,6 +25,23 @@ import { HistoryImage } from '@/components/chat/HistoryImage'
 
 /** StepGroup 是 memo 的：labels 必须是模块级常量，否则每次渲染都换引用、memo 全失效。 */
 const STEP_LABELS = { detail: '调用参数', output: '输出', error: '错误' }
+
+/**
+ * 空回复占位文案（PLACEHOLDER-QUIET-001）。
+ *
+ * 这些句子是系统写的，不是模型说的。此前它们和正文同样式渲染（"Maxma" 署名 +
+ * 正文大小），读起来像模型真的回了一句"这一轮处理未生成文字回复"，很怪。
+ * 这里统一降权成提示行。
+ */
+const EMPTY_ANSWER_PLACEHOLDERS = new Set([
+  '（这一轮处理未生成文字回复，请查看工具执行结果或重新提问。）',
+  '（本轮没有生成回复内容，请重试或换一种问法）',
+  '（发生错误，回复未完成）',
+  '（任务超时，回复未完成）',
+  '（连接中断，回复未完成）',
+  '（已请求停止，后端未确认；本条回复可能仍在服务端继续）',
+  LOST_STREAM_PLACEHOLDER,
+])
 
 export interface ChatWindowProps {
   /** 当前会话 id：只用来按会话记/还滚动位置，其余渲染不依赖它。 */
@@ -255,6 +273,8 @@ function TurnBlock({ turn, isLast, hideThinking, onAction, onCite, onPin, onSend
     ? thinkingEvents.filter((e) => e.becameAnswer).map((e) => e.tokens).join('')
     : ''
   const answerText = turn.finalAnswer ?? (streamingAnswer || null)
+  // PLACEHOLDER-QUIET-001：系统写的占位句子降权成提示行，不占"模型回复"的位置。
+  const placeholderAnswer = !!answerText && EMPTY_ANSWER_PLACEHOLDERS.has(answerText.trim())
   const planCard = turn.planCard
 
   return (
@@ -336,7 +356,18 @@ function TurnBlock({ turn, isLast, hideThinking, onAction, onCite, onPin, onSend
         </div>
       )}
 
-      {answerText && (
+      {answerText && placeholderAnswer && (
+        <div className="flex w-full max-w-[92%] items-center gap-2 border-t border-[var(--nd-rule)] pt-2">
+          <p data-slot="turn-placeholder" className="min-w-0 text-caption text-muted-foreground">{answerText}</p>
+          {isLast && (
+            <Button variant="ghost" size="sm" onClick={() => onAction({ action: 'regenerate', data: { index: -1 } })}>
+              重试
+            </Button>
+          )}
+        </div>
+      )}
+
+      {answerText && !placeholderAnswer && (
         <div className="group/answer flex w-full max-w-[92%] flex-col gap-2 border-t border-[var(--nd-rule)] pt-2">
           <p className="nd-eyebrow">
             Maxma

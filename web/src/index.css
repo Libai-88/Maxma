@@ -138,15 +138,14 @@
   .route-enter { animation: none; }
 }
 
-/* 离屏轮次跳过渲染。长会话（几百轮、每轮含整段 Markdown + 工具步骤 + 推理块）里，
-   视口外的轮次每一帧都在参与布局与重绘，滚动越来越卡，而用户根本看不到它们。
-   `content-visibility: auto` 让 Chromium 直接跳过屏外子树，`contain-intrinsic-size`
-   给一个估算高度占位（`auto` 记住上次实测值，避免滚动条跳动）。
-   代价：屏外内容不在渲染树里，Ctrl+F 页内查找、跨屏大范围选择只能命中已渲染部分；
-   滚动条长度在"从没进过视口"的区间按估算值算，所以跳到底部要连续几帧校正（见 ChatWindow.scrollToBottom）。 */
+/* 离屏轮次做布局/绘制隔离。
+   原本这里用 `content-visibility: auto` + `contain-intrinsic-size: auto 600px`
+   让 Chromium 直接跳过屏外子树；实测在聊天的两层容器里（滚动在外层 box，
+   `role="log"` 自己不滚）它会把**视口内的轮次也判定成离屏**——innerText 为空、
+   高度停在估算的 600px，手动滚到历史就整片空白，用户以为消息丢了。
+   改用不含"跳过渲染"的 contain：保留隔离收益，不再有内容空白。 */
 .turn-virtual {
-  content-visibility: auto;
-  contain-intrinsic-size: auto 600px;
+  contain: layout paint style;
 }
 
 /* Office 预览：第三方渲染器只负责页面内容，外框与页码节奏由工作台统一。 */

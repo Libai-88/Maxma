@@ -78,3 +78,45 @@ mimo-v2.6-flash-free ↑0 ↓0 11ms
 4. 发任意消息，等 10–20s。
 
 预期：出现降级卡 + 429 人话错误条，不卡在"正在生成"；刷新后两者仍在。
+
+---
+
+## 补验（视口恢复后）
+
+内置浏览器视口在页面正常渲染后自己恢复到 **829×870**（之前拿到的 `0×0` 是标签刚建、还没完成首帧的瞬时值）。但**截图通道不可靠**：插入一个 `position: fixed` 的红色探针能被截到，而主区内容一片白；同一时刻 `document.elementFromPoint(448,140)` 命中的是正文 `DIV`，`article` 的 `getBoundingClientRect()` 也正常（top 100 / h 246），`opacity`、`visibility`、`transform` 全正常。
+
+结论：**视觉验收改用 DOM 判据**（文本、几何、计算样式），截图只作参考。
+
+### W5 定性：`/cowork` 骨架不可见——不成立
+
+- `/cowork` 页面里**根本没有 `.density-page` 宿主**（`document.querySelector('.density-page') === null`）。
+- 页面本体 `main` 高 870（等于视口高），内容完整（「全部任务 / 任务队列 / 新建第一条任务」）。
+- `.density-page` 只用于路由骨架与新闻页；`RouteSkeleton` 自身有眉标、标题、4 行骨架条，不是"高度 0"。
+
+原假设（"骨架宿主高度 0 导致不可见"）是拿错元素了，无需修改。
+
+### 新发现 P1：滚历史会整片空白（已修）
+
+`.turn-virtual` 原本用 `content-visibility: auto` + `contain-intrinsic-size: auto 600px` 跳过屏外轮次。实测在这套两层容器里（滚动在外层 box，`role="log"` 自己不滚）Chromium 把**视口内的轮次也判定成离屏**：
+
+```
+改前：滚到顶部 → inView=2，每轮 innerText=''，高度停在估算值 600
+改后：滚到顶部 → inView=3，innerText 正常（"收到图片请只回复 OK…"），高度 246
+改后：滚到 45% → inView=6，空轮 0 个
+```
+
+改为 `contain: layout paint style`（保留隔离，不再跳过渲染）。这是"主区全白发、以为消息丢了"的直接原因，也解释了 R14 记录里"旧标签主区全白"。
+
+### 新发现 P2：空回复占位和正文同权（已修）
+
+`（这一轮处理未生成文字回复…）`、`（发生错误，回复未完成）`、`（连接中断，回复未完成）` 这些是系统写的，此前带 "Maxma" 署名、按正文大小渲染，读起来像模型真说了这句话。改为 `data-slot="turn-placeholder"` 的提示行：12px、次要色、不带署名，最后一轮附一个「重试」。判定集合集中在 `ChatWindow` 的 `EMPTY_ANSWER_PLACEHOLDERS`，其中对账器文案复用 `LOST_STREAM_PLACEHOLDER`，避免两处漂移。
+
+### 对账器可测化
+
+`shouldFinalizeLostStream({ isStreaming, quietMs, serverIsStreaming })` 抽到 `web/src/lib/streamReconcile.ts`，5 例单测钉住四个分支（收尾 / 服务端还在跑 / 安静不够 / 本地已收敛）。真机造"终态全丢"成本太高，这条用单测守。
+
+### 回归（补验后）
+
+- `web`：`tsc --noEmit` 通过；`bun test` **383 pass / 51 文件 / 1665 expect**；`bun run build` 通过。
+- `bun-backend`：657 pass / 98 文件（本轮未改后端）。
+- 体量棘轮：0 offender。
