@@ -2,6 +2,7 @@ import * as React from "react"
 import { ChevronRight } from "lucide-react"
 
 import { cn } from "@/lib/utils"
+import { Disclosure } from "@/components/ui/disclosure"
 import { DiffStats, DiffView, patchStats } from "@/components/ui/diff-view"
 import { HistoryImage } from "@/components/chat/HistoryImage"
 import type { ChatImageRef } from "@/types"
@@ -75,7 +76,7 @@ function StepRow({ step, labels }: { step: Step; labels?: Partial<StepLabels> })
   return (
     <div
       data-slot="step-row"
-      className={cn("flex flex-col gap-2", step.nested && "border-l border-border/70 pl-3")}
+      className={cn("flex flex-col", step.nested && "border-l border-border/70 pl-3")}
     >
       <button
         type="button"
@@ -89,8 +90,8 @@ function StepRow({ step, labels }: { step: Step; labels?: Partial<StepLabels> })
         {canOpen && <ChevronRight className={cn("size-3.5 shrink-0 transition-transform duration-base ease-out-quint", open && "rotate-90")} />}
       </button>
 
-      {open &&
-        (step.patch ? (
+      <Disclosure open={open}>
+        {step.patch ? (
           <DiffView patch={step.patch} />
         ) : (
           <div className="flex flex-col gap-2">
@@ -121,7 +122,8 @@ function StepRow({ step, labels }: { step: Step; labels?: Partial<StepLabels> })
               </div>
             )}
           </div>
-        ))}
+        )}
+      </Disclosure>
     </div>
   )
 }
@@ -175,7 +177,7 @@ const StepGroup = React.memo(function StepGroup({
   if (steps.length === 1 && !running) return <StepRow step={steps[0]} labels={labels} />
 
   return (
-    <div data-slot="step-group" className="flex flex-col gap-2">
+    <div data-slot="step-group" className="flex flex-col">
       <button type="button" aria-expanded={open} onClick={() => setOpen((value) => !value)} className={lineClass}>
         <span className="truncate text-ui">
           {summary ?? (running ? `Running ${steps.length} steps` : `Ran ${steps.length} steps`)}
@@ -183,7 +185,7 @@ const StepGroup = React.memo(function StepGroup({
         {stats && <DiffStats {...stats} />}
         <ChevronRight className={cn("size-3.5 shrink-0 transition-transform duration-base ease-out-quint", open && "rotate-90")} />
       </button>
-      {open && <StepList steps={steps} labels={labels} />}
+      <Disclosure open={open}><StepList steps={steps} labels={labels} /></Disclosure>
     </div>
   )
 })
