@@ -320,7 +320,7 @@ function TurnBlock({ turn, isLast, hideThinking, onAction, onCite, onPin, onSend
       )}
 
       {thinkings.map((t, i) => (
-        <Reasoning key={i} thinking={!t.done} label={`思考${t.elapsed ? ` · ${t.elapsed}s` : ''}`} defaultOpen={false}>{t.tokens}</Reasoning>
+        <Reasoning key={i} thinking={!t.done} label={`思考${t.elapsed ? ` · ${t.elapsed}s` : ''}`} thinkingLabel="思考中…" defaultOpen={false}>{t.tokens}</Reasoning>
       ))}
 
       {steps.length > 0 && (
