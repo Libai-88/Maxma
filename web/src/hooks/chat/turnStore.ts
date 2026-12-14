@@ -332,6 +332,54 @@ export function flushAllTurnsOnPageLeave(): void {
 // 无 /g 标志，只替换第一条指令，其余被剥除；带 g 的正则又会在 .test() 间
 // 共享 lastIndex（REGEX-STATE-001）。局部新建正则避免两难。
 
+/**
+ * RECONCILE-KEEP-001：校准前把本地独有的系统留痕搬到后端轮上。
+ *
+ * pi 的 transcript 只有 user/assistant 文本，`model_fallback`（换过渠道）和
+ * `turn_error`（为什么失败）只存在于本地。此前校准直接 `splice` 覆盖，刷新一次
+ * 这些留痕就没了——实测表现正是"R14 降级卡刷新后消失"。这里按相同
+ * userMessage+finalAnswer 对齐，只搬这两类系统事件。
+ */
+const LOCAL_ONLY_DETAILS = new Set(['model_fallback', 'turn_error'])
+
+/** 只取系统事件的签名（events 是联合类型，非系统事件没有 detail/content）。 */
+function systemEventSignature(e: ChatTurn['events'][number]): string {
+  const s = e as { kind: string; detail?: string; content?: string }
+  return `${s.kind}:${s.detail ?? ''}:${s.content ?? ''}`
+}
+
+export function carryLocalSystemEvents(local: ChatTurn[], backend: ChatTurn[]): ChatTurn[] {
+  if (local.length === 0) return backend
+  const byKey = new Map<string, ChatTurn[]>()
+  for (const t of local) {
+    const q = byKey.get(t.userMessage) ?? []
+    q.push(t)
+    byKey.set(t.userMessage, q)
+  }
+  for (const b of backend) {
+    // 只按 userMessage 顺序配对：后端轮的 finalAnswer 是历史占位文案
+    //（"这一轮处理未生成文字回复…"），和本地"（发生错误，回复未完成）"不同，
+    // 用 finalAnswer 一起做 key 会让整条留痕对不上。
+    const src = byKey.get(b.userMessage)?.shift()
+    if (!src?.events?.length) continue
+    const carry = src.events.filter((e) => {
+      const s = e as { kind: string; detail?: string }
+      return s.kind === 'system' && LOCAL_ONLY_DETAILS.has(s.detail ?? '')
+    })
+    if (carry.length === 0) continue
+    if (!b.events) b.events = []
+    const seen = new Set(b.events.map(systemEventSignature))
+    for (const e of carry) {
+      const sig = systemEventSignature(e)
+      if (!seen.has(sig)) {
+        b.events.push(e)
+        seen.add(sig)
+      }
+    }
+  }
+  return backend
+}
+
 async function hydrateTurnSticker(turn: ChatTurn): Promise<boolean> {
   if (!turn.finalAnswer) return false
   const withDirectives = await replaceStickerDirectives(turn.finalAnswer)
@@ -414,7 +462,7 @@ export async function reconcileTurnsWithBackend(sid: string, ch: SessionChannel)
         : Math.max(0, (res.total ?? 0) - res.messages.length)
       if (local.length >= prefix) {
         log.warn(`会话 ${sid} 后端只返回尾部窗口（本地 ${local.length} 轮 / 后端 ${backendTurns.length} 轮），保留前 ${prefix} 轮并校准尾部`)
-        const merged = [...local.slice(0, prefix), ...backendTurns]
+        const merged = [...local.slice(0, prefix), ...carryLocalSystemEvents(local.slice(prefix), backendTurns)]
         ch.turns.splice(0, ch.turns.length, ...merged)
         turnsCache.set(sid, merged)
         saveTurnsToStorage(sid, merged)
@@ -424,10 +472,11 @@ export async function reconcileTurnsWithBackend(sid: string, ch: SessionChannel)
     }
 
     log.warn(`会话 ${sid} 缓存与后端不一致（本地 ${local.length} 轮 vs 后端 ${backendTurns.length} 轮，内容差异=${contentDiffers}），以后端为准重建`)
-    ch.turns.splice(0, ch.turns.length, ...backendTurns)
-    turnsCache.set(sid, backendTurns)
-    saveTurnsToStorage(sid, backendTurns)
-    void hydrateTurnStickers(sid, backendTurns)
+    const rebuilt = carryLocalSystemEvents(local, backendTurns)
+    ch.turns.splice(0, ch.turns.length, ...rebuilt)
+    turnsCache.set(sid, rebuilt)
+    saveTurnsToStorage(sid, rebuilt)
+    void hydrateTurnStickers(sid, rebuilt)
   } catch (e) {
     log.debug(`会话 ${sid} 校准失败（保留本地缓存）:`, e)
   } finally {

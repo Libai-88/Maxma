@@ -294,6 +294,10 @@ async function processKernelEvent(
         trace_id: traceId,
         category,
         diagnostic: diagnosticContext,
+        // MOD-1：降级后仍失败（如免费池 429）时，error 是这一轮最后一条事件，
+        // done 永远不会来——降级摘要必须跟着 error 一起发，否则"为什么换成
+        // 这个模型"在界面上彻底不可见。
+        ...(state?.modelFallback ? { model_fallback: state.modelFallback } : {}),
       });
       return;
     }
@@ -585,6 +589,9 @@ async function finishTurn(hub: ChatWsHub, sessionId: string, state: TurnState): 
       context_usage: contextUsage,
       // UX-EMPTY-001：空回复标记
       empty: !state.finalAnswer,
+      // MOD-1：开轮时的降级广播可能落在断线窗口里，结算时补一次，
+      // 让前端无论如何都能说明"这条回复用的是哪个渠道"。
+      ...(state.modelFallback ? { model_fallback: state.modelFallback } : {}),
     },
   });
 

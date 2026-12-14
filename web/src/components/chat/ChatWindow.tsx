@@ -635,6 +635,15 @@ export function ChatWindow(props: ChatWindowProps) {  const { sessionId, turns, 
           <div className="flex shrink-0 items-center gap-1">
             <Button variant="outline" size="sm" onClick={onRetry}>重试</Button>
             <Button variant="ghost" size="sm" onClick={() => navigate('/providers')}>换渠道</Button>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label="复制错误原因"
+              title="复制错误原因"
+              onClick={() => { void safeCopyText(errorTraceId ? `${error}\ntrace: ${errorTraceId}` : error) }}
+            >
+              <Copy />
+            </Button>
             <Button variant="ghost" size="icon-sm" aria-label="关闭错误" onClick={onDismissError}>✕</Button>
           </div>
         </div>

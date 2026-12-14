@@ -142,6 +142,10 @@ export interface SessionChannel {
   _lastDoneTurnId: string | null
   /** 轮次看门狗定时器（TURN-WATCHDOG-001）：后端任务挂起时强制复位流式状态 */
   _turnWatchdog: ReturnType<typeof setTimeout> | null
+  /** 停止看门狗（CANCEL-CONVERGE-001）：点了停止却没等到 done{cancelled} 时兜底收敛 */
+  _cancelWatchdog?: ReturnType<typeof setTimeout> | null
+  /** 流式对账器（STREAM-RECONCILE-001）：定时比对服务端 is_streaming，丢了终态事件也能收尾 */
+  _streamProbe?: ReturnType<typeof setInterval> | null
   /** 发送时私密模式（PRIVATE-SWITCH-001）：done 落盘判定用发送时值 */
   _privateAtSend: boolean | null
   /** GAP-B1-001：目标模式状态（goal_updated 事件 / goal_action 回执更新） */

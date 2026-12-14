@@ -42,6 +42,15 @@ export interface TurnState {
   approvalCount: number;
   /** 同一 (工具名 + 参数) 的审批次数：模型被拒后原样重试会在这里被计数。 */
   approvalSignatures: Map<string, number>;
+  /**
+   * MOD-1：本轮发生的模型降级。开轮瞬间的广播可能落在 WS 断线窗口里，
+   * done 时再带一次，前端才不会"模型悄悄换了却没人告诉用户"。
+   */
+  modelFallback?: {
+    from: { provider_id: string; model: string; label: string };
+    to: { provider_id: string; model: string; label: string };
+    reason: string;
+  };
 }
 
 export interface PendingTaskBrief {

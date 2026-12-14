@@ -74,6 +74,8 @@ function finalizeInterruptedTurn(
   if (!interrupted) return
   interrupted.finalAnswer = interruptedFinalAnswer(interrupted)
   ch.turns.push(interrupted)
+  // CANCEL-CONVERGE-001：断线已经收尾过一轮，停止看门狗不必再补一刀
+  if (ch._cancelWatchdog) { clearTimeout(ch._cancelWatchdog); ch._cancelWatchdog = null }
   // CHAT-UX-012：中断轮落库 → 绑定失败轮索引供重试定位
   markFailedTurn(ch)
   ch.currentTurn = null

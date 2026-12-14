@@ -29,6 +29,71 @@ import {
 
 const log = createLogger('chat')
 
+/** CANCEL-CONVERGE-001：点停止后等后端 done{cancelled} 的宽限期。 */
+const CANCEL_CONVERGE_MS = 8000
+
+/**
+ * STREAM-RECONCILE-001：流式对账。
+ *
+ * 实测过一整条链：开轮 → 降级到免费池 → 429 → 四个兜底候选全失败 → 后端
+ * 记了 AGENT_ERROR 并回放终态帧，但前端一条都没收到（WS 没断、广播有连接），
+ * 界面于是永久"正在生成"：附件禁用、输入被当 steering、错误无从显示。
+ *
+ * 结论：**不能只依赖 WS 事件流收敛回合**。流式期间定期问服务端一句
+ * `is_streaming`，服务端说结束而本地还在转，就按对账结果收尾并说明。
+ */
+const STREAM_PROBE_MS = 5000
+/** 静默多久才敢信"服务端说结束"（避免刚开轮的时序抖动误杀）。 */
+const STREAM_PROBE_SILENCE_MS = 4000
+
+function clearStreamProbe(ch: { _streamProbe?: ReturnType<typeof setInterval> | null }): void {
+  if (ch._streamProbe) {
+    clearInterval(ch._streamProbe)
+    ch._streamProbe = null
+  }
+}
+
+function startStreamProbe(sid: string): void {
+  const ch = getChatStore().channels.get(sid)
+  if (!ch) return
+  clearStreamProbe(ch)
+  ch._streamProbe = setInterval(() => {
+    const cur = getChatStore().channels.get(sid)
+    if (!cur || !cur.isStreaming) {
+      if (cur) clearStreamProbe(cur)
+      return
+    }
+    const quietFor = Date.now() - (cur.lastActivityAt ?? cur.streamStartedAt ?? Date.now())
+    if (quietFor < STREAM_PROBE_SILENCE_MS) return
+    void api.getSessionState(sid).then((state) => {
+      if (state.is_streaming) return
+      const live = getChatStore().channels.get(sid)
+      if (!live || !live.isStreaming) return
+      log.warn(`服务端已结束但本地仍在流式，按对账结果收尾 (session=${sid})`)
+      if (live.currentTurn) {
+        const lost = live.currentTurn
+        if (!lost.finalAnswer) {
+          lost.finalAnswer = '（服务端已结束这一轮，但界面没收到结束信号。回复可能已写入历史，若历史里也没有请重试）'
+        }
+        live.turns.push(lost)
+        markFailedTurn(live)
+        live.currentTurn = null
+      }
+      live.isStreaming = false
+      live.streamPhase = 'error'
+      live.streamStartedAt = null
+      live.isAwaitingUser = false
+      live._awaitingToolName = null
+      live.error = '这一轮的结束信号没有送达（可能是连接抖动丢了帧）。已按服务端状态收尾，可直接重试。'
+      live.errorCategory = 'system_error'
+      clearStreamProbe(live)
+      if (!live.privateMode) flushPersistTurns(sid)
+    }).catch(() => {
+      /* 对账失败不打扰用户，下一拍再试 */
+    })
+  }, STREAM_PROBE_MS)
+}
+
 export interface ChatRuntime {
   sidRef: MutableRefObject<string>
   activeChannel: { value: SessionChannel }
@@ -52,9 +117,27 @@ export function createChatCommands(rt: ChatRuntime) {
     // 修复 F-001：流式输出期间禁止发送新消息。此前无守卫时 Enter 会覆盖
     // currentTurn，导致正在生成的回复丢失（events 留在被覆盖的 turn 上，
     // 从未 push 进 turns）且新消息的 token 事件被静默丢弃。
+    //
+    // GHOST-STREAM-001：实测存在"isStreaming=true 但 currentTurn 为空"的幽灵态
+    //（上一轮 turn 已丢、结算事件也没到）。此时守卫会把用户每一条输入都拒掉，
+    // UI 又只在 isStreaming 时把它当 steering 收进"实时调整"面板 —— 表现就是
+    // 发了没反应、附件禁用、也没有任何错误。没有轮次可保护，就地复位再发。
     if (ch.isStreaming) {
-      log.warn(`流式输出进行中，拒绝发送 (session=${sidRef.current})`)
-      return false
+      if (!ch.currentTurn) {
+        log.warn(`幽灵流式态（无当前轮次），就本地复位后继续发送 (session=${sidRef.current})`)
+        ch.isStreaming = false
+        ch.streamPhase = 'idle'
+        ch.streamStartedAt = null
+        ch.isAwaitingUser = false
+        ch._awaitingToolName = null
+        if (ch._turnWatchdog) {
+          clearTimeout(ch._turnWatchdog)
+          ch._turnWatchdog = null
+        }
+      } else {
+        log.warn(`流式输出进行中，拒绝发送 (session=${sidRef.current})`)
+        return false
+      }
     }
     ch.isStreaming = true
     ch.taskReview = null
@@ -162,6 +245,8 @@ export function createChatCommands(rt: ChatRuntime) {
       },
     }
     sendClientMessage(ch.ws, msg)
+    // STREAM-RECONCILE-001：开轮即挂对账器，防"终态事件丢失 → 永久转圈"
+    startStreamProbe(sidRef.current)
     return true
   }
 
@@ -285,6 +370,34 @@ export function createChatCommands(rt: ChatRuntime) {
     }
     if (ch.ws.readyState !== WebSocket.OPEN) return false
     sendClientMessage(ch.ws, { type: 'cancel', payload: {} })
+    // CANCEL-CONVERGE-001：停止不能只靠后端的 done{cancelled}。
+    // 实测 WS 在开轮窗口被服务端以 1013 关闭后，cancel 消息发不出去、done 也回不来，
+    // 界面就永远停在 Stop。这里给 8 秒：真收不到回执就本地收尾，并明确告诉用户
+    // "已请求停止、后端未确认"，而不是继续假装在跑。
+    if (ch._cancelWatchdog) clearTimeout(ch._cancelWatchdog)
+    const cancelSid = sid
+    ch._cancelWatchdog = setTimeout(() => {
+      const c = getChatStore().channels.get(cancelSid)
+      if (!c) return
+      c._cancelWatchdog = null
+      if (!c.isStreaming) return
+      log.warn(`停止未收到回执，本地收敛 (session=${cancelSid})`)
+      const stalled = c.currentTurn
+      if (stalled) {
+        stalled.finalAnswer = stalled.finalAnswer || '（已请求停止，后端未确认；本条回复可能仍在服务端继续）'
+        c.turns.push(stalled)
+        markFailedTurn(c)
+        c.currentTurn = null
+      }
+      c.isStreaming = false
+      c.streamPhase = 'error'
+      c.streamStartedAt = null
+      c.isAwaitingUser = false
+      c._awaitingToolName = null
+      c.error = '已请求停止，但后端未确认（可能连接已断）。刷新页面可重新同步状态。'
+      c.errorCategory = 'system_error'
+      if (!c.privateMode) flushPersistTurns(cancelSid)
+    }, CANCEL_CONVERGE_MS)
     return true
   }
 

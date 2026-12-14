@@ -32,6 +32,7 @@ import { showSystemNotification } from '@/lib/notify'
 import { replaceStickerDirectives } from '@/utils/stickerUtils'
 import { autoReadIfEnabled } from '@/hooks/useTts'
 import { userFacingModelError } from '@/utils/modelErrors'
+import { readModelFallback } from '@/lib/modelFallback'
 import { warnUnknownInboundEvent } from './eventRegistry'
 import { applyTurnUsageFromContextUsage } from './sessionEvents'
 import {
@@ -46,6 +47,7 @@ import { createLogger } from '@/utils/logger'
 import {
   getChatStore,
   getSessionStore,
+  flushPersistTurns,
   markFailedTurn,
   persistTurns,
   refreshSessions,
@@ -58,6 +60,33 @@ import { recapSchedule } from './recap'
 /** 流式 token 的用量指标最多 10Hz 写一次，回合结束强制补最终值。 */
 const USAGE_THROTTLE_MS = 100
 const lastUsageWriteAt = new Map<string, number>()
+
+/**
+ * MOD-1：把服务端补发的降级摘要落到本轮（已有就跳过）。
+ *
+ * done 与 error 都是终态，且都可能携带 `model_fallback`：开轮瞬间的广播能
+ * 掉在 WS 断线窗口里，若只在 done 补，任何"降级后仍然失败"的回合（实测就是
+ * 免费池 429）都会彻底看不到换过模型。
+ */
+function appendFallbackNotice(turn: ChatTurn, payload: Record<string, unknown>): void {
+  const raw = payload.model_fallback
+  const fallback = readModelFallback(
+    raw && typeof raw === 'object' ? raw as Record<string, unknown> : undefined,
+  )
+  if (!fallback) return
+  if (turn.events.some((e) => e.kind === 'system' && e.detail === 'model_fallback')) return
+  turn.events.push({
+    kind: 'system',
+    detail: 'model_fallback',
+    content: `本地模型不可用，已自动切换：${fallback.from.label} / ${fallback.from.model} → ${fallback.to.label} / ${fallback.to.model}（${fallback.reason}）`,
+    data: {
+      from: { provider_id: fallback.from.providerId, model: fallback.from.model, label: fallback.from.label },
+      to: { provider_id: fallback.to.providerId, model: fallback.to.model, label: fallback.to.label },
+      reason: fallback.reason,
+    },
+    timestamp: Date.now(),
+  })
+}
 
 function writeLiveContextUsage(sid: string, turn: ChatTurn, tokensText: string, force = false): void {
   if (sid !== getSessionStore().sessionId) return
@@ -366,6 +395,8 @@ switch (event.type) {
   case 'done': {
     ch.taskBrief = null
     if (ch._turnWatchdog) { clearTimeout(ch._turnWatchdog); ch._turnWatchdog = null }
+    // CANCEL-CONVERGE-001：后端的停止回执到了，撤掉本地兜底，别误报"未确认"
+    if (ch._cancelWatchdog) { clearTimeout(ch._cancelWatchdog); ch._cancelWatchdog = null }
     // CHAT-UX-012：本轮成功完成 → 清除失败轮索引，重试回退「取最后一轮」现行为
     ;(ch as ChannelWithFailedTurn).failedTurnIndex = null
     ch.isAwaitingUser = false
@@ -390,6 +421,8 @@ switch (event.type) {
       // 活动时，done 到达后该轮 UI 空白（"发出去没回音"的假死感）。
       // 补占位文案让用户明确知道"本轮没有内容"并可重试。
       const donePayload = event.payload as Record<string, unknown>
+      // MOD-1：结算时补发的降级摘要（done / error 两条终态都要补，见 helper）
+      appendFallbackNotice(turnToFinalize, donePayload)
       if (
         donePayload.empty === true
         && !turnToFinalize.finalAnswer
@@ -438,6 +471,7 @@ switch (event.type) {
     ch.streamPhase = 'error'
     ch.streamStartedAt = null
     if (ch._turnWatchdog) { clearTimeout(ch._turnWatchdog); ch._turnWatchdog = null }
+    if (ch._cancelWatchdog) { clearTimeout(ch._cancelWatchdog); ch._cancelWatchdog = null }
     ch.isAwaitingUser = false
     ch._awaitingToolName = null
     // 修复 ERROR-TURN-OWNERSHIP-001：error 终结轮次同样记录 turn_id，
@@ -457,6 +491,16 @@ switch (event.type) {
     // 若不清空会被下一条 send() 覆盖丢失
     if (ch.currentTurn) {
       const interrupted = ch.currentTurn
+      // MOD-1：降级后仍然失败时 error 是终态，摘要跟着 error 一起补。
+      appendFallbackNotice(interrupted, event.payload as Record<string, unknown>)
+      // ERR-IN-TURN-001：错误条是通道级瞬时状态，done/刷新后就没了；把原因同时
+      // 写进这一轮，用户回头翻还能看到"那次为什么失败"。
+      interrupted.events.push({
+        kind: 'system',
+        detail: 'turn_error',
+        content: ch.error,
+        timestamp: Date.now(),
+      })
       if (!interrupted.finalAnswer) {
         interrupted.finalAnswer = '（发生错误，回复未完成）'
       }
@@ -464,6 +508,10 @@ switch (event.type) {
       // CHAT-UX-012：失败轮落库 → 绑定失败轮索引供重试定位
       markFailedTurn(ch)
       ch.currentTurn = null
+      // ERR-PERSIST-001：失败轮必须立即落盘。此前只 push 不 flush，刷新后
+      // 这一轮只剩历史里的"未生成文字回复"，降级卡与错误原因全丢——实测
+      // 就是这么复现出"R14 的降级提示看不见"的。
+      if (!(ch._privateAtSend ?? ch.privateMode)) flushPersistTurns(sid)
     }
     log.warn(`error: ${event.payload.code} (${event.payload.category ?? 'unknown'})`, event.payload.message)
     break

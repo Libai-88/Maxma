@@ -244,8 +244,12 @@ describe("权限模式 REST 契约（AG-PERM-001 / PERM-LIVE-001）", () => {
     ).not.toMatch(/export type MaxmaPermissionMode\s*=/);
 
     // 3) 消费方必须运行时 import 单源（拿不到常量 = 只能再抄一份）。
+    // R13 把 bridge-pi.ts 拆成纯再导出桶，真正收 RPC 入参的是 bridge/ 下的
+    // 三个 handler；契约要盯的是"谁在校验"，不是"哪个文件名"。
     const consumers: Record<string, string> = {
-      "bun-sidecar/src/kernel/bridge-pi.ts": "RPC 入参校验",
+      "bun-sidecar/src/kernel/bridge/create-session.ts": "建档入参校验",
+      "bun-sidecar/src/kernel/bridge/session-rpc.ts": "set_permission_mode 入参校验",
+      "bun-sidecar/src/kernel/bridge/settings-permission.ts": "设置面板写入校验",
       "bun-backend/src/routes/sessions/shared.ts": "REST 返回值",
     };
     for (const [rel, role] of Object.entries(consumers)) {

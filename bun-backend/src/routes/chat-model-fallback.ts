@@ -7,6 +7,7 @@
 import { resolvePiModel, type ResolvedPiModel } from "../../../bun-sidecar/src/kernel/model";
 import { record as recordActivity } from "../activity-hub";
 import { resolveLocalFallback } from "../services/model-fallback";
+import { getTurnState } from "./chat/turn-state";
 import { decryptProviderKey, findProvider, loadProviders, type ProviderEntry } from "./providers";
 
 export interface AppliedModelFallback {
@@ -51,18 +52,26 @@ export async function applyLocalModelFallback(args: {
     args.modelRuntime,
   );
 
+  const fallbackPayload = {
+    from,
+    to: {
+      provider_id: providerId,
+      model: modelName,
+      label: String(target.label ?? providerId),
+    },
+    reason: `本机模型不可达：${fallback.probeDetail}`,
+  };
+
   args.broadcast(args.sessionId, {
     type: "model_fallback",
-    payload: {
-      from,
-      to: {
-        provider_id: providerId,
-        model: modelName,
-        label: String(target.label ?? providerId),
-      },
-      reason: `本机模型不可达：${fallback.probeDetail}`,
-    },
+    payload: fallbackPayload,
   });
+  // MOD-1：广播可能落在 WS 断线窗口里（实测就是这样：模型换成了 free，
+  // 前端却什么都没收到）。把这条挂到回合状态上，done 时再带一次。
+  const turnState = getTurnState(args.sessionId);
+  if (turnState && turnState.turnId === args.turnId) {
+    turnState.modelFallback = fallbackPayload;
+  }
   recordActivity("turn", "model_fallback", {
     session_id: args.sessionId,
     turn_id: args.turnId,

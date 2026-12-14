@@ -95,6 +95,25 @@ const seenClientMsgIds = new Map<string, string[]>();
 const WS_BACKPRESSURE_LIMIT = 32;
 const wsBackpressure = new WeakMap<ServerWebSocket<WsData>, number>();
 
+/**
+ * WS-SILENT-LOSS-001：把"因为慢消费者被断开"记进诊断库。
+ *
+ * 这条断线的后果不是丢一帧，而是该会话后续的 token / done / error 全部到不了前端，
+ * 界面会一直停在流式。此前只有 console.warn，事后无法回溯"哪次卡死是 1013 造成的"。
+ */
+function recordWsDrop(sessionId: string, kind: "dropped" | "backpressure", frames: number): void {
+  try {
+    getErrorCollector().addError(
+      "WARN",
+      "ws",
+      `WS 因${kind === "dropped" ? "发送失败丢帧" : "背压超限"}关闭（1013），该会话后续事件将无法到达前端`,
+      { session_id: sessionId, frames },
+    );
+  } catch {
+    /* 诊断器自身故障时不影响关闭流程 */
+  }
+}
+
 function handleSendStatus(sessionId: string, ws: ServerWebSocket<WsData>, status: number): void {
   if (status > 0) {
     wsBackpressure.delete(ws);
@@ -102,6 +121,9 @@ function handleSendStatus(sessionId: string, ws: ServerWebSocket<WsData>, status
   }
   if (status === 0) {
     console.warn(`[ws] message dropped for slow consumer ${sessionId.slice(0, 8)} → closing(1013)`);
+    // WS-SILENT-LOSS-001：断线后这一帧之后就再也不会有 done，前端会一直转圈。
+    // 只写 console 的话事后查不到，落一条诊断记录。
+    recordWsDrop(sessionId, "dropped", 0);
     try {
       ws.close(1013, "slow consumer");
     } catch { /* 已断开 */ }
@@ -113,6 +135,7 @@ function handleSendStatus(sessionId: string, ws: ServerWebSocket<WsData>, status
     console.warn(
       `[ws] backpressure ${count} frames for ${sessionId.slice(0, 8)} → closing(1013)`,
     );
+    recordWsDrop(sessionId, "backpressure", count);
     try {
       ws.close(1013, "slow consumer");
     } catch { /* 已断开 */ }
@@ -131,7 +154,31 @@ function broadcastEvent(sessionId: string, event: { type: string; payload?: unkn
       }
     }
   } else {
+    // WS-NO-SUBSCRIBER-001：没有前端连接时这条事件只走 RPC 出口，页面收不到。
+    // 之前完全静默——实测就出现过"模型换了、界面毫无提示"，事后无从判断
+    // 是没发、没连、还是没渲染。这里按类型记一条低噪诊断。
+    recordNoSubscriber(sessionId, event.type);
     rpcSendEvent(sessionId, event);
+  }
+}
+
+/** WS 无订阅者时的事件去向记录（同一会话同一类型 60s 内只记一次，避免刷爆诊断库）。 */
+const noSubscriberLogged = new Map<string, number>();
+function recordNoSubscriber(sessionId: string, type: string): void {
+  const key = `${sessionId}\0${type}`;
+  const now = Date.now();
+  const last = noSubscriberLogged.get(key) ?? 0;
+  if (now - last < 60_000) return;
+  noSubscriberLogged.set(key, now);
+  try {
+    getErrorCollector().addError(
+      "WARN",
+      "ws",
+      `事件 ${type} 广播时该会话没有前端连接，页面不会收到`,
+      { session_id: sessionId, event_type: type },
+    );
+  } catch {
+    /* 诊断器故障不影响事件分发 */
   }
 }
 
