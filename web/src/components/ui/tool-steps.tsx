@@ -18,6 +18,8 @@ export type Step = {
   status: "running" | "done" | "error"
   /** What it was asked to do in full: a command, a query, a path. */
   detail?: string
+  /** 完整的一行动作（未被截断的命令/查询），挂成按钮 title，悬停可读全。 */
+  hint?: string
   /** What `detail` is called when the row is opened. */
   detailLabel?: string
   output?: string
@@ -55,7 +57,9 @@ function OutputBlock({
       <div className="border-b border-[var(--nd-rule)] px-3 py-2 text-caption text-muted-foreground">{label}</div>
       <pre
         className={cn(
-          "scrollbar-thin max-h-64 overflow-auto px-3 py-2 font-mono text-meta leading-[1.6] whitespace-pre-wrap",
+          // 输出里可能有一长串没有空格的字符（base64、minified JS、绝对路径），
+          // pre-wrap 不会断开它，只能横向溢出；anywhere 让它在必要时从任意位置折。
+          "scrollbar-thin max-h-64 overflow-auto px-3 py-2 font-mono text-meta leading-[1.6] whitespace-pre-wrap [overflow-wrap:anywhere]",
           tone === "error" && "text-destructive"
         )}
       >
@@ -76,13 +80,17 @@ function StepRow({ step, labels }: { step: Step; labels?: Partial<StepLabels> })
   return (
     <div
       data-slot="step-row"
-      className={cn("flex flex-col", step.nested && "border-l border-border/70 pl-3")}
+      /* 嵌套步骤已经在 step-list 的 2px 竖线里面了，自己再画一条会并排出现
+         两条颜色不同的线（缩进 12px 处），读起来像两个层级。缩进本身就够。 */
+      className={cn("flex flex-col", step.nested && "pl-3")}
     >
       <button
         type="button"
         aria-expanded={canOpen ? open : undefined}
         disabled={!canOpen}
         onClick={() => setOpen((value) => !value)}
+        // 标签被截断时（长命令/长查询），悬停给出完整那一条。
+        title={step.hint}
         className={cn(lineClass, step.status === "running" && "animate-pulse")}
       >
         <span className="truncate text-ui">{step.label}</span>

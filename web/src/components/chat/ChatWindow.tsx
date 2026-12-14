@@ -78,9 +78,9 @@ export interface ChatWindowProps {
 }
 
 /** 工具名 → 人类可读的一行（Solid Glass：说清做了什么，而不是工具名+参数）。 */
-const stepLabelCache = new Map<string, string>()
+const stepLabelCache = new Map<string, { label: string; hint?: string }>()
 
-function stepLabel(name: string, input: string): string {
+function stepLabel(name: string, input: string): { label: string; hint?: string } {
   const key = `${name}\u0000${input}`
   const cached = stepLabelCache.get(key)
   if (cached !== undefined) return cached
@@ -88,35 +88,46 @@ function stepLabel(name: string, input: string): string {
   try { parsed = JSON.parse(input) } catch { /* plain text input */ }
   const obj = typeof parsed === 'object' && parsed !== null ? parsed as Record<string, unknown> : {}
   const path = typeof obj.file_path === 'string' ? obj.file_path : typeof obj.path === 'string' ? obj.path : typeof obj.notebook_path === 'string' ? obj.notebook_path : ''
-  const short = path ? path.split(/[\\/]/).pop() : ''
+  const short = path ? (path.split(/[\\/]/).pop() ?? '') : ''
   const cmd = typeof obj.command === 'string' ? obj.command : ''
   const query = typeof obj.pattern === 'string' ? obj.pattern : typeof obj.query === 'string' ? obj.query : ''
   const base = toolDisplayName(name)
   let label: string
+  // 折叠态只放一行，长命令截到 60 字符；但截断必须留省略号，并把完整那条
+  // 挂到 hint 上——否则读起来就是句子说到一半断了，且无处置喙。
+  let hint: string | undefined
   if (name === 'read' || name === 'ls' || name === 'edit' || name === 'write') {
     label = short ? `${base} ${short}` : base
+    if (path.length > short.length) hint = path
   } else if (name === 'bash') {
-    label = cmd ? `运行 ${cmd.slice(0, 60)}` : base
+    const full = cmd.trim()
+    label = full ? `运行 ${full.length > 60 ? `${full.slice(0, 60)}…` : full}` : base
+    if (full.length > 60) hint = full
   } else if (name === 'grep' || name === 'find' || name === 'glob' || name === 'web_search' || name === 'tavily_search') {
-    label = query ? `${base} ${query.slice(0, 40)}` : base
+    const full = query.trim()
+    label = full ? `${base} ${full.length > 40 ? `${full.slice(0, 40)}…` : full}` : base
+    if (full.length > 40) hint = full
   } else {
     label = base
   }
+  const out = hint ? { label, hint } : { label }
   if (stepLabelCache.size >= 500) {
     const oldest = stepLabelCache.keys().next().value
     if (oldest !== undefined) stepLabelCache.delete(oldest)
   }
-  stepLabelCache.set(key, label)
-  return label
+  stepLabelCache.set(key, out)
+  return out
 }
 
 function toolToStep(tc: ToolCall, turnId: string, index: number): Step {
+  const named = stepLabel(tc.name, tc.input)
   const step: Step = {
     id: `${turnId}-${index}`,
-    label: stepLabel(tc.name, tc.input),
+    label: named.label,
     status: tc.status,
     detail: tc.input || undefined,
     detailLabel: '调用参数',
+    ...(named.hint ? { hint: named.hint } : {}),
     // NEST-001：子调用缩进显示，让"这次工具是上面那个工具内部发起的"可见。
     ...(tc.parentCallId ? { nested: true } : {}),
     ...(tc.images && tc.images.length > 0 ? { images: tc.images } : {}),

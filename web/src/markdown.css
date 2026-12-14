@@ -58,6 +58,19 @@
   border-radius: var(--radius-md);
   overflow-x: auto;
   margin: 0.5rem 0;
+  /* 长行代码只能横向滚。不加这条，Windows 上是 17px 的系统灰条，跟夜桌
+     对不上；覆盖式滚动条下又完全看不见，读者会以为句子到这儿就完了。 */
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in oklab, var(--foreground) 22%, transparent) transparent;
+}
+.markdown-body pre::-webkit-scrollbar { height: 6px; width: 6px; }
+.markdown-body pre::-webkit-scrollbar-track { background: transparent; }
+.markdown-body pre::-webkit-scrollbar-thumb {
+  background-color: color-mix(in oklab, var(--foreground) 20%, transparent);
+  border-radius: 999px;
+}
+.markdown-body pre:hover::-webkit-scrollbar-thumb {
+  background-color: color-mix(in oklab, var(--foreground) 34%, transparent);
 }
 
 .markdown-body pre code {

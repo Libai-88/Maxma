@@ -56,3 +56,60 @@
 
 - 侧栏宽度过渡已存在（`width 0.2s`），无需改
 - `content-visibility` 相关问题已在 R15 收敛，本轮未再触碰
+
+---
+
+# 第二批：代码块与工具步骤（P1–P4）
+
+## 取样（先造实例，再改）
+
+- 真实工具轮：`spark-direct/spark-x2.6` 发"依次做三件事"，触发 `ls` / `read` / `bash` 三次调用，拿到 `执行了 3 步` 的 `step-group`（153px，三行 41/41/40）
+- 长命令：让模型原样照抄一条 120 字符的 `echo ... && echo ...`，得到被截断的步骤行
+- 长代码块：让模型输出一行约 300 字符无空格字符串，`pre` 宽 511、`scrollWidth 774`、`overflowBy 264`、`scrollbar-width: auto`
+
+## P1 代码块横向滚动条
+
+`markdown.css` 的 `.markdown-body pre` 只有 `overflow-x: auto`，没有细滚动条声明；全站其它滚动区都有 `scrollbar-thin`，只有正文代码块漏了。Windows 上是 17px 系统灰条，覆盖式滚动条下又完全看不见。
+
+改：`scrollbar-width: thin` + `scrollbar-color`，并补 `::-webkit-scrollbar { height: 6px }` 与半透明 thumb，hover 时加深。
+
+**验收**：改前 `scrollbarWidth: auto`，改后 `thin`；长代码块仍 `scrollWidth 2135 / clientWidth 510`，横向可滚，只是条更细、更贴主题。
+
+## P2 嵌套步骤的双竖线
+
+`step-list` 是 `border-l-2 --nd-rule-strong` + `pl-3`，`step-row[nested]` 又自己画 `border-l border-border/70`，两条线在 12px 间距内并排、颜色还不一样。
+
+改：嵌套行去掉自绘边框，只留缩进。
+
+**限制**：真机造不出 `nested`（它只由 codemode 类工具的 `ctx.executeTool()` 产生，当前 27 个原生工具无此调用链）。这条**只有源码判定**，未做真机视觉复核，已在"未闭环"记录。
+
+## P3 步骤标签截断后无处置喙
+
+`stepLabel()` 里 `cmd.slice(0, 60)` 是硬切，没有省略号，`StepRow` 也不带 `title`。真机第 4 行长这样：`运行 ls -la package.json 2>/dev/null && echo "---EXISTS---" || ec`——句子断在半截。
+
+改：截断处补 `…`；`stepLabel` 改为返回 `{label, hint}`，`Step` 新增可选 `hint`，`StepRow` 按钮挂 `title={step.hint}`。
+
+**验收**（真机长命令轮）：
+```
+text  = 运行 echo aaaaaaaa…（60 字符 + …）
+title = echo aaaaaaaaaaaa… && echo bbbbbbbb…（完整 120 字符）
+ell   = true，cssTrunc = false（是数据层截断，不是 CSS）
+```
+
+## P4 工具输出里的超长无空格串
+
+`OutputBlock` 是 `whitespace-pre-wrap`，但没有断词规则；base64 / minified JS / 长路径只能横向溢出。
+
+改：补 `[overflow-wrap:anywhere]`。
+
+**验收**：展开输出后 `overflow-wrap: anywhere`、`white-space: pre-wrap`、`overflowBy 0`（改前同类内容会溢出）。
+
+## 回归
+
+- `web`：typecheck 通过，`383 pass / 0 fail`，build 19.04s
+- 体积棘轮通过
+
+## 未闭环
+
+- P2 的 `nested` 渲染无真机场景，只有源码改动；等有 codemode 工具或子调用时再复核
+- 刷新后只恢复了最后一轮的单步工具行，三条的三步组没有回到历史里（属历史恢复策略，不在本轮范围，另记）
