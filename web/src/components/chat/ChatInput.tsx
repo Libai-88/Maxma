@@ -544,6 +544,20 @@ export function ChatInput(props: ChatInputProps) {
   // 选择器按渠道分组：渠道名做小标题，模型名不再逐行重复渠道名。
   const modelOptions = useMemo(() => buildModelOptions(models), [models])
   const modelKey = providerId && modelName ? `${providerId}::${modelName}` : (modelOptions[0]?.value ?? '')
+  // pill 上只写模型名：下拉条目是 `渠道/模型`，把渠道也摊在 24px 高的按钮上
+  // 会把模型名挤掉一半（829 窗口实测 pill 宽 133px 才刚够放 loomy/spark-x2.6）。
+  const currentModelOption = modelOptions.find((option) => option.value === modelKey)
+  const currentModelFull = currentModelOption
+    ? `${currentModelOption.group} · ${currentModelOption.label}`
+    : undefined
+  const currentModelShort = (() => {
+    if (!currentModelOption) return modelKey
+    const label = currentModelOption.label
+    // 前缀是上游别名（loomy/spark-x2.6、auto/glm-5.4），和下拉里的渠道分组不是一回事，
+    // 所以按最后一个 `/` 取模型本名：qwen/qwen3-32b → qwen3-32b。
+    const slash = label.lastIndexOf('/')
+    return slash >= 0 ? label.slice(slash + 1) : label
+  })()
   const [cyclingModel, setCyclingModel] = useState(false)
   const cycleModel = async () => {
     if (!sessionId || cyclingModel) return
@@ -731,6 +745,10 @@ export function ChatInput(props: ChatInputProps) {
             label="模型"
             value={modelKey}
             options={modelOptions}
+            // 事件里的 label 是 `渠道/模型`（如 loomy/spark-x2.6）：下拉里按渠道分组，
+            // 前缀在 pill 上只是占位。这里只留模型名，全名进 title。
+            shown={currentModelShort}
+            title={currentModelFull}
             onValueChange={(v) => {
               const [pid, name] = v.split('::')
               if (pid && name) { setProviderId(pid); setModelName(name); onModelChange?.(pid, name) }
@@ -751,6 +769,8 @@ export function ChatInput(props: ChatInputProps) {
           <ComposerPick
             label="思考"
             value={thinkingLevel}
+            // "关闭"不是一种档位感受，是个空状态：降一档颜色，别和"权限"抢同样的分量。
+            quiet={thinkingLevel === 'off'}
             options={(() => {
               const supported: string[] = thinkingOptions ?? THINKING_LEVELS.map((l) => l.value)
               const opts: { value: string; label: string }[] = THINKING_LEVELS

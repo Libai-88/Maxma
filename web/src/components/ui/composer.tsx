@@ -247,6 +247,8 @@ function ComposerPick<T extends string>({
   options,
   onValueChange,
   shown,
+  title,
+  quiet = false,
   align = "end",
 }: {
   label: string
@@ -255,6 +257,10 @@ function ComposerPick<T extends string>({
   onValueChange: (value: T) => void
   /** What the trigger says. Defaults to the chosen option's label. */
   shown?: string
+  /** Hover text for the trigger: the full value, when `shown` is a shortened form. */
+  title?: string
+  /** 这一档等于"没开"。三枚 pill 同色时，"关闭/逐次确认"读起来件件同等重要。 */
+  quiet?: boolean
   align?: "start" | "end"
 }) {
   const explained = options.some((option) => option.hint)
@@ -290,7 +296,11 @@ function ComposerPick<T extends string>({
     <DropdownMenu>
       <DropdownMenuTrigger
         aria-label={label}
-        className="glass-held flex h-6 items-center gap-1 rounded-sm px-1.5 text-meta text-muted-foreground transition-colors duration-fast ease-standard outline-none hover:text-foreground focus-visible:text-foreground aria-expanded:text-foreground"
+        title={title}
+        className={cn(
+          "glass-held flex h-6 items-center gap-1 rounded-sm px-1.5 text-meta transition-colors duration-fast ease-standard outline-none hover:text-foreground focus-visible:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/55 aria-expanded:text-foreground",
+          quiet ? "text-muted-foreground/60" : "text-muted-foreground",
+        )}
       >
         <span className="max-w-40 truncate">{shown ?? options.find((option) => option.value === value)?.label}</span>
         <ChevronDown className="size-3 opacity-60" />
