@@ -73,10 +73,10 @@ export interface DshPreparedCall {
  * 从而把「翻译是否正确」与「插件是否联网可用」彻底解耦。
  */
 export interface PluginCallSource {
-  /** 该路由下的模型清单。 */
-  listModels(provider: string): Promise<Array<{ id: string; name?: string }>>;
-  /** 单模型的上下文/输出上限（取不到时返回空对象）。 */
-  resolveModelInfo(provider: string, model: string): Promise<{ contextWindow?: number; maxTokens?: number; reasoning?: boolean }>;
+  /** 该路由下的模型清单（inputModalities 由插件适配器披露，缺省表示未知）。 */
+  listModels(provider: string): Promise<Array<{ id: string; name?: string; inputModalities?: readonly string[] }>>;
+  /** 单模型的上下文/输出上限与输入模态（取不到时返回空对象）。 */
+  resolveModelInfo(provider: string, model: string): Promise<{ contextWindow?: number; maxTokens?: number; reasoning?: boolean; inputModalities?: readonly string[] }>;
   /**
    * 准备一次调用。
    *
@@ -519,7 +519,7 @@ async function pump(
 
 interface LlmRuntimeLike {
   listProviders?: () => Array<{ id: string; name?: string }>;
-  listModels?: (provider: string) => Promise<Array<{ id: string; name?: string }>>;
+  listModels?: (provider: string) => Promise<Array<{ id: string; name?: string; inputModalities?: readonly string[] }>>;
   resolveModelInfo?: (provider: string, model: string, signal?: AbortSignal) => Promise<Record<string, unknown>>;
   prepareCall?: (config: DshGenerateOptions, signal?: AbortSignal) => Promise<DshPreparedCall>;
 }
@@ -542,17 +542,31 @@ export function createLlmRuntimeCallSource(llm: unknown): PluginCallSource {
   return {
     async listModels(provider) {
       const list = await runtime.listModels?.(provider);
-      return Array.isArray(list) ? list.filter((m) => m && typeof m.id === "string") : [];
+      return Array.isArray(list)
+        ? list
+          .filter((m) => m && typeof m.id === "string")
+          .map((m) => ({
+            id: m.id,
+            ...(typeof m.name === "string" ? { name: m.name } : {}),
+            ...(Array.isArray(m.inputModalities)
+              ? { inputModalities: m.inputModalities.filter((item): item is string => typeof item === "string") }
+              : {}),
+          }))
+        : [];
     },
     async resolveModelInfo(provider, model) {
       try {
         const info = await runtime.resolveModelInfo?.(provider, model);
         const context = (info?.context ?? undefined) as { contextWindow?: number } | undefined;
         const reasoning = info?.reasoning as { efforts?: unknown[] } | undefined;
+        const inputModalities = info?.inputModalities;
         return {
           contextWindow: typeof context?.contextWindow === "number" ? context.contextWindow : undefined,
           maxTokens: typeof info?.defaultMaxTokens === "number" ? info.defaultMaxTokens : undefined,
           reasoning: Array.isArray(reasoning?.efforts) && reasoning.efforts.length > 0,
+          ...(Array.isArray(inputModalities)
+            ? { inputModalities: inputModalities.filter((item): item is string => typeof item === "string") }
+            : {}),
         };
       } catch {
         return {};

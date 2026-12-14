@@ -630,6 +630,7 @@ export const PI_RPC_METHODS = [
   "undo",
   "compact",
   "get_messages",
+  "get_message_image",
   "get_last_assistant_text",
   "clear_messages",
   "get_settings",

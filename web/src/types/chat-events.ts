@@ -756,6 +756,8 @@ export interface ToolCall {
   toolData?: Record<string, unknown>
   /** 工具结果里的图片块（base64），用于工具卡缩略图。 */
   images?: Array<{ data: string; mimeType: string }>
+  /** HISTORY-IMAGE-001：工具结果里的大图只回引用，由工具卡按需拉取。 */
+  imageRefs?: ChatImageRef[]
   /** ask_user 交互工具的额外数据 */
   interaction?: AskUserInteraction
 }
@@ -781,6 +783,18 @@ export interface SystemTurnEvent {
 
 export type TurnEvent = ThinkingBlock | ToolCall | MemoryToolEvent | SystemTurnEvent
 
+/**
+ * HISTORY-IMAGE-001：历史大图不在 get_messages 里内联 base64，
+ * 只回绝对 message/block 下标，由气泡内的 <HistoryImage> 按需取回。
+ */
+export interface ChatImageRef {
+  sessionId: string
+  message: number
+  block: number
+  mimeType: string
+  bytes?: number
+}
+
 export interface ChatTurn {
   id: string
   userMessage: string
@@ -800,6 +814,8 @@ export interface ChatTurn {
    * 只用于气泡展示，不参与再次发送。
    */
   images?: string[]
+  /** 历史大图的按需引用（与 images 二选一，见 ChatImageRef）。 */
+  imageRefs?: ChatImageRef[]
   /** pi 报告的每轮用量（模型 / token / 时长 / 缓存）；无 usage 的老轮次为空。 */
   usage?: TurnUsage
   /**

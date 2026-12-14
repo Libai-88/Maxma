@@ -35,7 +35,12 @@ afterEach(() => {
   else process.env.MAXMA_BUNDLE_DIR = prevBundleDir;
   if (prevDeepSeek === undefined) delete process.env.DEEPSEEK_API_KEY;
   else process.env.DEEPSEEK_API_KEY = prevDeepSeek;
-  fs.rmSync(dataDir, { recursive: true, force: true });
+  // Windows 上 sqlite/文件句柄释放有延迟，清理失败不应把功能测试判红。
+  try {
+    fs.rmSync(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  } catch {
+    /* 残留目录交给系统临时目录清理 */
+  }
 });
 /** 读 auth token 生成鉴权头（实现见 tests/_helpers/auth.ts，勿再手搓 sqlite 类型桩）。 */
 function authHeader(): Record<string, string> {
@@ -158,6 +163,36 @@ describe("providers CRUD（阶段 2.4）", () => {
     expect(((await plain.json()) as Record<string, unknown>).reasoning).toBeUndefined();
     expect(((await (await app.request("/api/providers", { headers: h })).json()) as { providers: Array<Record<string, unknown>> }).providers.find((p) => p.id === "plainprov")?.supports_vision).toBeUndefined();
   });
+
+  test("vision_models 按模型覆盖渠道级开关", async () => {
+    const app = await makeApp();
+    const h = jsonH();
+    const created = await app.request("/api/providers", {
+      method: "POST",
+      headers: h,
+      body: JSON.stringify({
+        id: "mixed-vision",
+        label: "Mixed Vision",
+        base_url: "https://api.example.com/v1",
+        api_key: "k",
+        models: ["text-model", "vision-model"],
+        supports_vision: false,
+        vision_models: ["vision-model"],
+      }),
+    });
+    expect(created.status).toBe(200);
+    const body = (await created.json()) as Record<string, unknown>;
+    expect(body.vision_models).toEqual(["vision-model"]);
+
+    const updated = await app.request("/api/providers/mixed-vision", {
+      method: "PUT",
+      headers: h,
+      body: JSON.stringify({ vision_models: ["text-model"], supports_vision: false }),
+    });
+    expect(updated.status).toBe(200);
+    const again = (await updated.json()) as Record<string, unknown>;
+    expect(again.vision_models).toEqual(["text-model"]);
+  }, 20000);
 
   test("校验：缺字段/空 label/非法 URL → 422 Pydantic 形状", async () => {
     const app = await makeApp();

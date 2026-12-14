@@ -534,6 +534,9 @@ export const useChatStore = create<ChatState>()((set, get) => ({
             const hasApiKey = p.api_key_configured === true || Boolean(p.api_key && p.api_key.trim())
             if (!p.enabled || (!isLocalProvider(p.provider_type, p.base_url) && !hasApiKey)) continue
             if (Array.isArray(p.models)) {
+              const visionModels = Array.isArray(p.vision_models) && p.vision_models.length > 0
+                ? new Set(p.vision_models)
+                : null
               for (const m of p.models) {
                 const modelInfo: ModelInfo = {
                   id: `${p.id}/${m}`,
@@ -541,6 +544,7 @@ export const useChatStore = create<ChatState>()((set, get) => ({
                   providerLabel: p.builtin ? 'Maxma 免费模型' : (p.label || p.id),
                   name: m,
                   contextWindow: p.context_window || 128000,
+                  ...(visionModels ? (visionModels.has(m) ? { supportsVision: true } : {}) : (p.supports_vision === true ? { supportsVision: true } : {})),
                 }
                 if (p.builtin && builtinModelNames[m]) modelInfo.displayName = builtinModelNames[m]
                 models.push(modelInfo)
@@ -561,6 +565,7 @@ export const useChatStore = create<ChatState>()((set, get) => ({
                 name: m.id,
                 ...(displayName ? { displayName } : {}),
                 contextWindow: 128000,
+                ...(m.supportsVision === true ? { supportsVision: true } : {}),
                 source: 'plugin',
               })
             }

@@ -88,6 +88,7 @@ export function createProvidersRoutes(): Hono {
     // THINK-CAP-002：显式声明才写（缺省不写 = false，不污染既有 providers.yaml）。
     if (b.reasoning === true) provider.reasoning = true;
     if (b.supports_vision === true) provider.supports_vision = true;
+    if (b.vision_models !== null) provider.vision_models = b.vision_models;
     items.push(provider);
     try {
       saveProviders(items);

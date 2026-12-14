@@ -398,7 +398,7 @@ export async function rpcGetMessages(ctx: RpcContext): Promise<void> {
       : total;
     const start = limit <= 0 ? end : Math.max(0, end - Math.min(limit, end));
     const sliced = messages.slice(start, end);
-    const result = sliced.map((m) => {
+    const result = sliced.map((m, sliceIndex) => {
       let content = "";
       if (typeof m.content === "string") {
         content = m.content;
@@ -417,8 +417,8 @@ export async function rpcGetMessages(ctx: RpcContext): Promise<void> {
       // 保留引擎原形状（只白名单字段，避免把任意内部对象带出去），前端按块重建工具卡。
       if (Array.isArray(m.content)) {
         const blocks: Array<Record<string, unknown>> = [];
-        for (const b of m.content) {
-          const block = b as Record<string, unknown>;
+        for (let blockIndex = 0; blockIndex < m.content.length; blockIndex += 1) {
+          const block = m.content[blockIndex] as Record<string, unknown>;
           switch (block?.type) {
             case "text":
               blocks.push({ type: "text", text: block.text ?? "" });
@@ -435,9 +435,24 @@ export async function rpcGetMessages(ctx: RpcContext): Promise<void> {
                 ...(block.namespace ? { namespace: block.namespace } : {}),
               });
               break;
-            case "image":
-              blocks.push({ type: "image", data: block.data, mimeType: block.mimeType });
+            case "image": {
+              // HISTORY-IMAGE-001：一张 4K 截图 base64 常达数 MB，长会话每次
+              // get_messages 都把它重新塞进 WebSocket 历史，React state 和
+              // localStorage 也跟着膨胀。大图只回“图片引用”，前端按需调用
+              // get_message_image 拉取；小图（图标、贴纸）继续内联，少一次往返。
+              const data = typeof block.data === "string" ? block.data : "";
+              const bytes = Math.max(0, Math.floor(data.length * 0.75));
+              const inline = params?.include_images === true || bytes <= 8 * 1024;
+              blocks.push({
+                type: "image",
+                mimeType: block.mimeType,
+                bytes,
+                ...(inline && data
+                  ? { data }
+                  : { image_ref: { message: start + sliceIndex, block: blockIndex } }),
+              });
               break;
+            }
             default:
               break;
           }
@@ -461,6 +476,42 @@ export async function rpcGetMessages(ctx: RpcContext): Promise<void> {
     io.send(id, { messages: result, total, start_index: start, has_more: start > 0 });
     return;
   }
+
+// ---- get_message_image ----
+  /**
+   * HISTORY-IMAGE-001：按 `get_messages` 返回的 image_ref 取单张原图。
+   * 只做只读投影，不改变会话；message/block 都是绝对下标，越界即报错。
+   */
+export async function rpcGetMessageImage(ctx: RpcContext): Promise<void> {
+  const { io, record, params, id } = ctx;
+  const messageIndex = Number(params?.message);
+  const blockIndex = Number(params?.block);
+  if (!Number.isInteger(messageIndex) || messageIndex < 0) {
+    io.sendError(id, "message 必须是大于等于 0 的整数");
+    return;
+  }
+  if (!Number.isInteger(blockIndex) || blockIndex < 0) {
+    io.sendError(id, "block 必须是大于等于 0 的整数");
+    return;
+  }
+  const messages = record.session.messages as Array<{ content?: unknown }>;
+  const message = messages[messageIndex];
+  if (!message || !Array.isArray(message.content)) {
+    io.sendError(id, `找不到消息图片: message=${messageIndex}`);
+    return;
+  }
+  const block = message.content[blockIndex] as Record<string, unknown> | undefined;
+  if (!block || block.type !== "image" || typeof block.data !== "string" || !block.data) {
+    io.sendError(id, `找不到消息图片: block=${blockIndex}`);
+    return;
+  }
+  io.send(id, {
+    data: block.data,
+    mimeType: typeof block.mimeType === "string" ? block.mimeType : "image/png",
+    bytes: Math.floor(block.data.length * 0.75),
+  });
+  return;
+}
 
 // ---- compact ----
 export async function rpcCompact(ctx: RpcContext): Promise<void> {

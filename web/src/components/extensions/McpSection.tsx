@@ -35,7 +35,7 @@ export function McpSection() {
   const [deletingId, setDeletingId] = useState('')
   const [loadingDetailId, setLoadingDetailId] = useState('')
   const [testingId, setTestingId] = useState<string | null>(null)
-  const [testResultMap, setTestResultMap] = useState<Record<string, { success: boolean; error: string | null }>>({})
+  const [testResultMap, setTestResultMap] = useState<Record<string, { success: boolean; error: string | null; toolCount?: number; serverName?: string; stderrTail?: string; hint?: string }>>({})
   const [toggling, setToggling] = useState<string[]>([])
 
   const loadServers = useCallback(async () => {
@@ -268,7 +268,17 @@ export function McpSection() {
         ? { command: s.command ?? '', args: s.args ?? [], env: s.env ?? {}, transport: 'stdio' }
         : { command: '', args: [], env: {}, transport: s.transport, url: s.url ?? '' }
       const res = await api.testMcpConnection(body)
-      setTestResultMap((prev) => ({ ...prev, [s.server_id]: { success: res.success, error: res.error ?? null } }))
+      setTestResultMap((prev) => ({
+        ...prev,
+        [s.server_id]: {
+          success: res.success,
+          error: res.error ?? null,
+          toolCount: res.tool_count,
+          serverName: res.server_name,
+          stderrTail: res.stderr_tail,
+          hint: res.hint,
+        },
+      }))
     } catch (e) {
       setTestResultMap((prev) => ({ ...prev, [s.server_id]: { success: false, error: e instanceof Error ? e.message : String(e) } }))
     } finally {
@@ -335,7 +345,19 @@ export function McpSection() {
                     </div>
                     {testResultMap[s.server_id] && (
                       <div className={cn('font-mono text-micro', testResultMap[s.server_id].success ? 'text-link' : 'text-destructive')}>
-                        {testResultMap[s.server_id].success ? '✓ 连接正常' : `✗ ${testResultMap[s.server_id].error}`}
+                        <div>
+                          {testResultMap[s.server_id].success
+                            ? `✓ MCP 握手正常${typeof testResultMap[s.server_id].toolCount === 'number' ? ` · ${testResultMap[s.server_id].toolCount} 个工具` : ''}${testResultMap[s.server_id].serverName ? ` · ${testResultMap[s.server_id].serverName}` : ''}`
+                            : `✗ ${testResultMap[s.server_id].error}`}
+                        </div>
+                        {!testResultMap[s.server_id].success && testResultMap[s.server_id].hint && (
+                          <div className="mt-1 text-muted-foreground">{testResultMap[s.server_id].hint}</div>
+                        )}
+                        {!testResultMap[s.server_id].success && testResultMap[s.server_id].stderrTail && (
+                          <pre className="mt-1 max-h-32 overflow-auto whitespace-pre-wrap break-all border-l-2 border-destructive/40 pl-2 text-[11px] text-muted-foreground">
+                            {testResultMap[s.server_id].stderrTail}
+                          </pre>
+                        )}
                       </div>
                     )}
                     <div className="mt-1 flex gap-1">

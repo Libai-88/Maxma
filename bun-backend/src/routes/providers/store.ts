@@ -136,6 +136,20 @@ export function decryptProviderKey(value: unknown): string {
   return decryptApiKey(value, getCredentialKeyPath());
 }
 
+/**
+ * 某个具体模型是否接受图片输入。
+ *
+ * `supports_vision` 是渠道级默认值；`vision_models` 非空时按模型白名单覆盖。
+ * 这样同一渠道可以同时挂文本模型和视觉模型，不会被渠道开关一刀切。
+ */
+export function providerModelSupportsVision(provider: ProviderEntry, modelId: string): boolean {
+  const visionModels = provider.vision_models;
+  if (Array.isArray(visionModels) && visionModels.length > 0) {
+    return visionModels.some((id) => typeof id === "string" && id === modelId);
+  }
+  return provider.supports_vision === true;
+}
+
 // ── 加密迁移（migrate_plaintext_keys_to_encrypted，幂等）──
 
 /**

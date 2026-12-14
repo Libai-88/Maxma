@@ -10,6 +10,7 @@
  */
 
 import type { SessionInfo } from '@/types'
+import { stripAtFileMarkers } from '@/utils/references'
 
 /** 能算标题的最小信息面；组件可以只传自己手上有的字段。 */
 export interface SessionTitleSource {
@@ -26,6 +27,18 @@ function squeeze(text?: string): string {
 }
 
 /**
+ * 首条消息预览可能来自 @file 展开后的 pi 历史：不能把文件正文摊进标题。
+ * 完整块先还原成 @路径；预览被截断、只剩开标签时也只留「前缀 + @路径」。
+ */
+export function sessionPreview(text?: string): string {
+  const cleaned = stripAtFileMarkers(text ?? '')
+  const open = cleaned.indexOf('<file ')
+  if (open < 0) return squeeze(cleaned)
+  const name = /^<file name="([^"]+)"/.exec(cleaned.slice(open))?.[1]
+  return squeeze(cleaned.slice(0, open) + (name ? `@${name}` : ''))
+}
+
+/**
  * 三档回退，越靠前越「人话」：
  *   1. 用户设的名字
  *   2. 内置会话名（如「普通回复」这类 const 会话）
@@ -34,11 +47,11 @@ function squeeze(text?: string): string {
  */
 export function sessionTitle(info: SessionTitleSource | null | undefined): string {
   if (!info) return '新会话'
-  const named = squeeze(info.name)
+  const named = sessionPreview(info.name)
   if (named) return named
   const constName = squeeze(info.const_name)
   if (constName) return constName
-  const preview = squeeze(info.preview)
+  const preview = sessionPreview(info.preview)
   if (preview) return preview
   if ((info.message_count ?? 0) > 0) return `会话 ${info.session_id.slice(0, 8)}`
   return '新会话'

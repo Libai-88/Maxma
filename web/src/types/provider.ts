@@ -39,6 +39,8 @@ export interface ProviderConfig {
   reasoning?: boolean
   /** 该渠道模型是否接受图片输入；开启后 Composer 的图片附件会作为原生 ImageContent 发送。 */
   supports_vision?: boolean
+  /** 该渠道内支持图片输入的模型 id 白名单；非空时覆盖 supports_vision。 */
+  vision_models?: string[]
   // 阶段 3.3：优先级（数字越小优先级越高，0 = 最高），用于 fallback 排序
   priority?: number
   // 阶段 3.3：运行时健康状态（由后台 health_monitor 维护，未持久化）

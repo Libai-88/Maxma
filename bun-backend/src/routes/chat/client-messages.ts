@@ -28,7 +28,7 @@ import { enrichWithEvolutionContext } from "../chat-evolution";
 
 import { record as recordActivity } from "../../activity-hub";
 import { modelTuning } from "../../services/magpie";
-import { decryptProviderKey, findProvider, loadProviders } from "../providers";
+import { decryptProviderKey, findProvider, loadProviders, providerModelSupportsVision } from "../providers";
 import { isPluginProvider } from "../../plugins/dsh";
 import { recordLlmUsageCall } from "../../llm-usage-ledger";
 import { getErrorCollector } from "../../error-collector";
@@ -484,7 +484,7 @@ function validCanvasProject(payload: unknown): Record<string, unknown> | null {
                     apiKey: decryptProviderKey(provider.api_key),
                     providerType: typeof provider.provider_type === "string" ? provider.provider_type : undefined,
                     ...modelTuning(provider, modelName),
-                    supportsVision: provider.supports_vision === true,
+                    supportsVision: providerModelSupportsVision(provider, modelName),
                   }
                 : {}),
               maxTokens: Number(payload.max_tokens) || undefined,

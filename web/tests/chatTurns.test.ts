@@ -332,6 +332,23 @@ describe('backendMessagesToTurns（HISTORY-REFS-001：后端历史 → 轮次）
     expect((tools[1] as { images?: unknown }).images).toEqual([{ data: 'BBB', mimeType: 'image/jpeg' }])
   })
 
+  test('工具结果的大图走 image_ref：工具卡保留引用，不吞图', () => {
+    const turns = backendMessagesToTurns(SID, [
+      { role: 'human', content: '截图' },
+      { role: 'ai', content: '', blocks: [{ type: 'toolCall', id: 'call-big', name: 'screenshot', arguments: {} }] },
+      {
+        role: 'tool',
+        content: '',
+        tool_call_id: 'call-big',
+        tool_name: 'screenshot',
+        blocks: [{ type: 'image', mimeType: 'image/png', bytes: 2048, image_ref: { message: 2, block: 0 } }],
+      },
+    ])
+    const tool = turns[0].events.find((e) => e.kind === 'tool') as { imageRefs?: unknown; output?: string }
+    expect(tool.output).toBe('[图片]')
+    expect(tool.imageRefs).toEqual([{ sessionId: SID, message: 2, block: 0, mimeType: 'image/png', bytes: 2048 }])
+  })
+
   test('工具结果先到 / 没有对应调用：仍保留一张孤儿工具卡（不吞结果）', () => {
     const turns = backendMessagesToTurns(SID, [
       { role: 'human', content: '跑' },

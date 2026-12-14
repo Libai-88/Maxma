@@ -29,6 +29,22 @@ describe('会话标题口径', () => {
     const session = { session_id: 'new-session-id', message_count: 0, name: '' }
     expect(sessionTitle(session)).toBe('新会话')
   })
+
+  test('@file 展开后的预览不把文件正文带进标题', () => {
+    expect(sessionTitle({
+      session_id: 'a1b2c3d4e5',
+      preview: '看这个：<file name="D:\\Maxma\\a.txt">\nSECRET\n</file>\n',
+      message_count: 1,
+    })).toBe('看这个：@D:\\Maxma\\a.txt')
+  })
+
+  test('pi 自动会话名里的 <file> 也还原成 @路径', () => {
+    expect(sessionTitle({
+      session_id: 'a1b2c3d4e5',
+      name: '文件里写了什么？<file name="D:\\Maxma\\a.txt">',
+      message_count: 1,
+    })).toBe('文件里写了什么？@D:\\Maxma\\a.txt')
+  })
 })
 
 describe('会话搜索', () => {

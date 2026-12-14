@@ -186,5 +186,46 @@ export function createUploadRoutes(): Hono {
     return c.json({ deleted: true, file_id: fileId });
   });
 
+  // POST /api/uploads/gc
+  // HISTORY-IMAGE-001：上传目录此前只进不出。按 meta 的 uploaded_at 回收旧文件；
+  // 历史图片现在按需从会话消息取回，不依赖 uploads 目录，所以清理不会丢历史图。
+  app.post("/api/uploads/gc", (c) => {
+    const daysRaw = Number(c.req.query("days") ?? 30);
+    const days = Number.isFinite(daysRaw) ? Math.min(365, Math.max(1, Math.trunc(daysRaw))) : 30;
+    const uploadDir = getUploadsDir();
+    let deletedCount = 0;
+    let freedBytes = 0;
+    if (fs.existsSync(uploadDir)) {
+      const cutoff = Date.now() - days * 24 * 60 * 60 * 1000;
+      for (const name of fs.readdirSync(uploadDir)) {
+        if (!name.endsWith(".meta")) continue;
+        const metaPath = path.join(uploadDir, name);
+        const fileId = name.slice(0, -".meta".length);
+        let uploadedAt = 0;
+        let originalName = "unnamed_file";
+        try {
+          const meta = parseMeta(fs.readFileSync(metaPath, "utf8"));
+          uploadedAt = Number(meta.uploaded_at ?? 0) * 1000;
+          originalName = sanitizeFilename(meta.original_name ?? "");
+        } catch {
+          continue;
+        }
+        const actualFile = path.join(uploadDir, `${fileId}_${originalName}`);
+        if (!uploadedAt || uploadedAt >= cutoff) continue;
+        try {
+          if (fs.existsSync(actualFile)) {
+            freedBytes += fs.statSync(actualFile).size;
+            fs.rmSync(actualFile, { force: true });
+          }
+          fs.rmSync(metaPath, { force: true });
+          deletedCount += 1;
+        } catch {
+          // 单个文件被占用不应中断整轮回收。
+        }
+      }
+    }
+    return c.json({ deleted_count: deletedCount, freed_mb: freedBytes / 1024 / 1024, days });
+  });
+
   return app;
 }

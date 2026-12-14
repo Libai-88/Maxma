@@ -12,7 +12,7 @@
 
 import type { ChatTurn, ToolCall, ThinkingBlock, TurnEvent, MemoryToolEvent, PiUsage } from '@/types'
 import type { SessionChannel } from '@/stores/chat'
-import { parseReferences } from '@/utils/references'
+import { parseReferences, stripAtFileMarkers } from '@/utils/references'
 
 /** 用户消息尾部的时间后缀（发送时附加，历史回看要剥掉）。 */
 export const TIME_SUFFIX_RE = /（\d{4}-\d{2}-\d{2} \w{3} \d{2}:\d{2}）$/
@@ -60,6 +60,9 @@ export interface BackendMessageBlock {
   namespace?: string
   data?: string
   mimeType?: string
+  /** HISTORY-IMAGE-001：大图只回引用，前端按需拉取。 */
+  image_ref?: { message: number; block: number }
+  bytes?: number
 }
 
 /** 后端返回的 [{role, content}] 形状（pi 的 assistant 消息自带用量元数据）。 */
@@ -92,11 +95,24 @@ export function backendMessagesToTurns(sid: string, messages: BackendMessage[], 
     const msg = messages[i]
     if (msg.role === 'human') {
       const { cleanText, refs } = parseReferences(msg.content || '')
-      const humanImages = (Array.isArray(msg.blocks) ? msg.blocks : [])
-        .filter((b) => b.type === 'image' && b.data)
+      const humanBlocks = Array.isArray(msg.blocks) ? msg.blocks.filter((b) => b.type === 'image') : []
+      const humanImages = humanBlocks
+        .filter((b) => b.data)
         .map((b) => `data:${b.mimeType ?? 'image/png'};base64,${b.data}`)
-      const rawUserMessage = refs.length > 0 ? cleanText : (msg.content || '').replace(TIME_SUFFIX_RE, '')
-      const userMessage = rawUserMessage || (humanImages.length > 0 ? '（图片）' : '')
+      const humanImageRefs = humanBlocks
+        .filter((b): b is typeof b & { image_ref: { message: number; block: number } } => !!b.image_ref)
+        .map((b) => ({
+          sessionId: sid,
+          message: b.image_ref.message,
+          block: b.image_ref.block,
+          mimeType: b.mimeType ?? 'image/png',
+          bytes: b.bytes,
+        }))
+      const hasHumanImages = humanImages.length > 0 || humanImageRefs.length > 0
+      const rawUserMessage = stripAtFileMarkers(
+        refs.length > 0 ? cleanText : (msg.content || '').replace(TIME_SUFFIX_RE, ''),
+      )
+      const userMessage = rawUserMessage || (hasHumanImages ? '（图片）' : '')
       const turn: ChatTurn = {
         id: `history-${sid}-${startIndex + i}`,
         userMessage,
@@ -105,6 +121,7 @@ export function backendMessagesToTurns(sid: string, messages: BackendMessage[], 
         memoryEvents: [],
         finalAnswer: null,
         ...(humanImages.length > 0 ? { images: humanImages } : {}),
+        ...(humanImageRefs.length > 0 ? { imageRefs: humanImageRefs } : {}),
       }
       i++
       const aiContents: string[] = []
@@ -153,12 +170,22 @@ export function backendMessagesToTurns(sid: string, messages: BackendMessage[], 
           const images = blocks
             .filter((b) => b.type === 'image' && b.data)
             .map((b) => ({ data: b.data!, mimeType: b.mimeType ?? 'image/png' }))
-          const output = m.content || (images.length > 0 ? '[图片]' : '')
+          const imageRefs = blocks
+            .filter((b): b is BackendMessageBlock & { image_ref: { message: number; block: number } } => !!b.image_ref)
+            .map((b) => ({
+              sessionId: sid,
+              message: b.image_ref.message,
+              block: b.image_ref.block,
+              mimeType: b.mimeType ?? 'image/png',
+              bytes: b.bytes,
+            }))
+          const output = m.content || (images.length > 0 || imageRefs.length > 0 ? '[图片]' : '')
           if (tool) {
             tool.output = output
             tool.elapsed = typeof m.duration_ms === 'number' ? m.duration_ms : null
             tool.status = m.is_error ? 'error' : 'done'
             if (images.length > 0) tool.images = images
+            if (imageRefs.length > 0) tool.imageRefs = imageRefs
           } else if (m.tool_name) {
             const orphan: ToolCall = {
               kind: 'tool',
@@ -169,6 +196,7 @@ export function backendMessagesToTurns(sid: string, messages: BackendMessage[], 
               elapsed: typeof m.duration_ms === 'number' ? m.duration_ms : null,
               status: m.is_error ? 'error' : 'done',
               ...(images.length > 0 ? { images } : {}),
+              ...(imageRefs.length > 0 ? { imageRefs } : {}),
             }
             turn.events.push(orphan)
           }

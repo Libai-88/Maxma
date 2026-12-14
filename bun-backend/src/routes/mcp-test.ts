@@ -1,10 +1,11 @@
 /**
  * routes/mcp-test.ts — POST /api/mcp/test-connection
- * （api/routes/mcp_test.py 的 Bun 直译，阶段二 2.4b）。
+ * （api/routes/mcp_test.py 的 Bun 直译，阶段二 2.4b；R11-8 升级为真实握手）。
  *
- * stdio：命令白名单 + 拒绝 shell 元字符 → 启动子进程，5 秒内未崩溃视为成功。
- * streamable_http：HTTP(S) 可达性探测（GET，5s 超时，
- * 任何 HTTP 响应都视为可达）。
+ * stdio：命令白名单 + 拒绝 shell 元字符 → 启动子进程 → 真正跑一遍
+ * `initialize` + `tools/list`，而不是“5 秒没崩就算成功”。失败时把 stderr
+ * 尾部带回前端，Windows 上 `npx`/`.cmd` 的退出原因终于可见。
+ * streamable_http：HTTP(S) 可达性探测（GET，5s 超时，任何 HTTP 响应都视为可达）。
  */
 
 import { Hono, type Context } from "hono";
@@ -27,10 +28,23 @@ const ALLOWED_COMMANDS = new Set([
 
 const COMMAND_NAME_RE = /^[A-Za-z0-9_.\-]+$/;
 
+const INIT_TIMEOUT_MS = 20_000;
+const LIST_TIMEOUT_MS = 10_000;
+const STDERR_TAIL_BYTES = 8 * 1024;
+
 interface TestResponse {
   success: boolean;
   error: string | null;
   resolved_command: string;
+  /** 真实握手后拿到的工具数；连接失败时不返回。 */
+  tool_count?: number;
+  /** 服务器 self-report（initialize result.serverInfo）。 */
+  server_name?: string;
+  protocol_version?: string;
+  /** 失败诊断：子进程 stderr 尾部。 */
+  stderr_tail?: string;
+  /** 给 Windows 用户的下一步建议。 */
+  hint?: string;
 }
 
 /** Python repr 风格字符串（'rm'；含单引号时用双引号）。 */
@@ -83,6 +97,110 @@ function buildEnv(userEnv: Record<string, string>): Record<string, string> {
   return env;
 }
 
+/**
+ * Windows 的 `npx` 实际是 `npx.cmd`。Bun.spawn 在 Windows 上能直接执行
+ * `.cmd`（实测），所以不要套 cmd.exe——套了反而会因 `/s /c` 的引号规则
+ * 把命令路径当字符串（R11-8 真实探测踩到的就是这一层）。
+ */
+function spawnArgv(name: string, args: string[]): string[] {
+  const resolved = (typeof Bun.which === "function" ? Bun.which(name) : null) ?? name;
+  return [resolved, ...args];
+}
+
+type RpcMessage = { id?: unknown; result?: Record<string, unknown>; error?: { message?: string; code?: number } };
+
+/** 逐行读 JSON-RPC；MCP stdio 的帧就是一行一个 JSON。 */
+function createLineReader(stream: ReadableStream<Uint8Array>) {
+  const decoder = new TextDecoder();
+  let buffer = "";
+  const queue: RpcMessage[] = [];
+  const waiters: Array<{ resolve: (m: RpcMessage) => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout> }> = [];
+  let ended = false;
+  let failure: Error | null = null;
+
+  const settle = (fn: (w: (typeof waiters)[number]) => void) => {
+    const waiter = waiters.shift();
+    if (waiter) {
+      clearTimeout(waiter.timer);
+      fn(waiter);
+    }
+  };
+
+  void (async () => {
+    try {
+      for await (const chunk of stream) {
+        buffer += decoder.decode(chunk, { stream: true });
+        let newline = buffer.indexOf("\n");
+        while (newline >= 0) {
+          const line = buffer.slice(0, newline).trim();
+          buffer = buffer.slice(newline + 1);
+          if (line) {
+            try {
+              queue.push(JSON.parse(line) as RpcMessage);
+            } catch {
+              // 非 JSON 输出（进度条、警告）忽略；真正的错误在 stderr。
+            }
+          }
+          newline = buffer.indexOf("\n");
+        }
+        while (queue.length > 0 && waiters.length > 0) {
+          settle((w) => w.resolve(queue.shift()!));
+        }
+      }
+    } catch (err) {
+      failure = err instanceof Error ? err : new Error(String(err));
+    } finally {
+      ended = true;
+      while (waiters.length > 0) {
+        settle((w) => w.reject(failure ?? new Error("MCP 子进程已退出")));
+      }
+    }
+  })();
+
+  return {
+    next(timeoutMs: number): Promise<RpcMessage> {
+      if (queue.length > 0) return Promise.resolve(queue.shift()!);
+      if (failure) return Promise.reject(failure);
+      if (ended) return Promise.reject(new Error("MCP 子进程已退出"));
+      return new Promise<RpcMessage>((resolve, reject) => {
+        const timer = setTimeout(() => {
+          const idx = waiters.findIndex((w) => w.resolve === resolve);
+          if (idx >= 0) waiters.splice(idx, 1);
+          reject(new Error(`等待 MCP 响应超时（${timeoutMs}ms）`));
+        }, timeoutMs);
+        waiters.push({ resolve, reject, timer });
+      });
+    },
+  };
+}
+
+async function readStderr(stream: ReadableStream<Uint8Array>): Promise<string> {
+  const decoder = new TextDecoder();
+  let text = "";
+  try {
+    for await (const chunk of stream) {
+      text += decoder.decode(chunk, { stream: true });
+      if (text.length > STDERR_TAIL_BYTES * 2) text = text.slice(-STDERR_TAIL_BYTES);
+    }
+  } catch {
+    /* 进程被 kill 时流会报错，保留已读部分 */
+  }
+  return text.slice(-STDERR_TAIL_BYTES).trim();
+}
+
+function windowsHint(command: string, stderr: string): string | undefined {
+  if (process.platform !== "win32") return undefined;
+  if (/is not recognized|不是内部或外部命令|ENOENT|not found/i.test(stderr)) {
+    return command.toLowerCase() === "npx" || command.toLowerCase() === "npm"
+      ? "Windows 上 npx/npm 是 .cmd 包装；Maxma 会优先用 cmd.exe 启动。若仍失败，请确认 Node.js 已安装并在 PATH 中。"
+      : "命令未找到：请确认已安装并在 PATH 中（Windows 下 .cmd/.bat 包装需要 cmd.exe）。";
+  }
+  if (/EACCES|permission denied/i.test(stderr)) {
+    return "命令没有执行权限：请检查文件权限，或改用绝对路径对应的已安装命令。";
+  }
+  return undefined;
+}
+
 export function createMcpTestRoutes(): Hono {
   const app = new Hono();
 
@@ -133,58 +251,117 @@ export function createMcpTestRoutes(): Hono {
     const safeArgs = validateArgs(args);
     if (!safeArgs.ok) return c.json({ detail: safeArgs.error }, 400);
 
+    const argv = spawnArgv(resolved.name, safeArgs.cleaned);
     let proc: ReturnType<typeof Bun.spawn> | null = null;
     try {
-      proc = Bun.spawn([resolved.name, ...safeArgs.cleaned], {
+      proc = Bun.spawn(argv, {
         env: buildEnv(env),
+        stdin: "pipe",
         stdout: "pipe",
         stderr: "pipe",
+        windowsHide: true,
       });
     } catch (err) {
       const msg = err instanceof Error && /not found|ENOENT/i.test(err.message)
         ? `命令不存在: ${String(err)}`
         : `启动失败: ${String(err)}`;
-      return c.json({ success: false, error: msg, resolved_command: resolved.name } satisfies TestResponse);
+      return c.json({
+        success: false,
+        error: msg,
+        resolved_command: resolved.name,
+        hint: windowsHint(resolved.name, msg),
+      } satisfies TestResponse);
     }
 
-    // 5 秒内未退出 = 进程在运行 = 成功
-    const exited = await Promise.race([
-      proc.exited.then((code) => ({ exited: true, code })),
-      Bun.sleep(5_000).then(() => ({ exited: false as const, code: null })),
-    ]);
+    const stdout = proc.stdout;
+    const stderr = proc.stderr;
+    const reader = stdout && typeof stdout !== "number"
+      ? createLineReader(stdout as ReadableStream<Uint8Array>)
+      : null;
+    const stderrPromise = stderr && typeof stderr !== "number"
+      ? readStderr(stderr as ReadableStream<Uint8Array>)
+      : Promise.resolve("");
 
-    if (!exited.exited) {
-      try {
-        proc.kill();
-      } catch {
-        /* noop */
-      }
-      return c.json({ success: true, error: null, resolved_command: resolved.name } satisfies TestResponse);
+    let stderrTail = "";
+    const finish = async (response: TestResponse) => {
+      try { proc?.kill(); } catch { /* noop */ }
+      // kill 后让 stderr 读到最后一行；最多等 300ms，避免测试按钮被拖住。
+      stderrTail = await Promise.race([stderrPromise, Bun.sleep(300).then(() => stderrTail)]);
+      const tail = stderrTail.slice(-2_000);
+      return c.json({
+        ...response,
+        ...(tail ? { stderr_tail: tail } : {}),
+        ...(response.hint ? {} : { hint: windowsHint(resolved.name, tail) }),
+      } satisfies TestResponse);
+    };
+
+    if (!reader) {
+      return finish({ success: false, error: "无法读取 MCP 子进程 stdout", resolved_command: resolved.name });
+    }
+    const stdin = proc.stdin;
+    if (!stdin || typeof stdin === "number") {
+      return finish({ success: false, error: "MCP 子进程 stdin 不可写", resolved_command: resolved.name });
     }
 
-    if (exited.code === 0) {
-      return c.json({ success: true, error: null, resolved_command: resolved.name } satisfies TestResponse);
-    }
-
-    let stderrText = "";
     try {
-      // `proc` 的类型是 `ReturnType<typeof Bun.spawn>`，它的 stderr 是联合类型
-      // （`number | ReadableStream | undefined`），而 new Response() 只接受
-      // BodyInit —— 直接传会 TS2345。这里先判"是不是可读流"再消费，
-      // 是流就用 Response 读文本、否则退化为空串：不把联合硬塞进去，
-      // 也不假设它一定是流（spawn 的 stdio 配置将来变了也不会崩）。
-      const stderr = proc.stderr;
-      if (stderr && typeof stderr !== "number") {
-        stderrText = await new Response(stderr as ReadableStream<Uint8Array>).text();
+      // 1) initialize
+      const initId = 1;
+      const initPayload = {
+        jsonrpc: "2.0",
+        id: initId,
+        method: "initialize",
+        params: {
+          protocolVersion: "2025-06-18",
+          capabilities: {},
+          clientInfo: { name: "maxma-mcp-diagnostic", version: "1.0.0" },
+        },
+      };
+      await stdin.write(`${JSON.stringify(initPayload)}\n`);
+      await stdin.flush();
+
+      let init: RpcMessage | null = null;
+      const initDeadline = Date.now() + INIT_TIMEOUT_MS;
+      while (Date.now() < initDeadline) {
+        const msg = await reader.next(Math.max(1, initDeadline - Date.now()));
+        if (String(msg.id) === String(initId)) { init = msg; break; }
       }
-    } catch {
-      /* noop */
+      if (!init) throw new Error("initialize 没有返回");
+      if (init.error) throw new Error(`initialize 失败: ${init.error.message ?? JSON.stringify(init.error)}`);
+
+      // 2) initialized 通知 + tools/list
+      await stdin.write(`${JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })}\n`);
+      const listId = 2;
+      await stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: listId, method: "tools/list", params: {} })}\n`);
+      await stdin.flush();
+
+      let list: RpcMessage | null = null;
+      const listDeadline = Date.now() + LIST_TIMEOUT_MS;
+      while (Date.now() < listDeadline) {
+        const msg = await reader.next(Math.max(1, listDeadline - Date.now()));
+        if (String(msg.id) === String(listId)) { list = msg; break; }
+      }
+      if (!list) throw new Error("tools/list 没有返回");
+      if (list.error) throw new Error(`tools/list 失败: ${list.error.message ?? JSON.stringify(list.error)}`);
+
+      const tools = Array.isArray(list.result?.tools) ? list.result.tools as unknown[] : [];
+      const serverInfo = init.result?.serverInfo as { name?: unknown } | undefined;
+      const protocolVersion = typeof init.result?.protocolVersion === "string" ? init.result.protocolVersion : undefined;
+      return finish({
+        success: true,
+        error: null,
+        resolved_command: resolved.name,
+        tool_count: tools.length,
+        ...(typeof serverInfo?.name === "string" ? { server_name: serverInfo.name } : {}),
+        ...(protocolVersion ? { protocol_version: protocolVersion } : {}),
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      return finish({
+        success: false,
+        error: `MCP 握手失败: ${message}`,
+        resolved_command: resolved.name,
+      });
     }
-    return c.json({
-      success: false,
-      error: `进程退出码 ${exited.code}: ${stderrText.trim().slice(0, 500)}`,
-      resolved_command: resolved.name,
-    } satisfies TestResponse);
   });
 
   return app;

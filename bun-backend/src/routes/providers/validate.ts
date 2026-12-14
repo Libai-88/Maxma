@@ -98,6 +98,8 @@ export interface CreateBody {
   reasoning: boolean | null;
   /** 该渠道模型是否接受图片输入；缺省 false，避免把 image 块发给纯文本模型。 */
   supports_vision: boolean | null;
+  /** 该渠道内支持图片输入的模型 id 白名单；非空时覆盖 supports_vision。 */
+  vision_models: string[] | null;
 }
 
 // Pydantic v2 lax 模式标量强转（对齐 Python 可观测行为：前端发正确类型，
@@ -266,6 +268,14 @@ export function validateCreate(body: Record<string, unknown>): { ok: true; value
     if (b === null) detail.push(boolTypeError("supports_vision", body.supports_vision).detail[0]!);
     else supportsVision = b;
   }
+  let visionModels: string[] | null = null;
+  if ("vision_models" in body && body.vision_models !== null && body.vision_models !== undefined) {
+    if (!Array.isArray(body.vision_models)) {
+      detail.push(listTypeError("vision_models", body.vision_models).detail[0]!);
+    } else {
+      visionModels = body.vision_models.map((id) => String(id)).filter((id) => id.trim().length > 0);
+    }
+  }
   return {
     ok: true,
     value: {
@@ -287,6 +297,7 @@ export function validateCreate(body: Record<string, unknown>): { ok: true; value
           : null,
       reasoning,
       supports_vision: supportsVision,
+      vision_models: visionModels,
     },
   };
 }
@@ -352,6 +363,12 @@ export function validateUpdate(body: Record<string, unknown>): { ok: true; field
       if (b === null) detail.push(boolTypeError("supports_vision", v).detail[0]!);
       else fields.supports_vision = b;
     }
+  }
+  if ("vision_models" in body) {
+    const v = body.vision_models;
+    if (v === null) fields.vision_models = null;
+    else if (Array.isArray(v)) fields.vision_models = v.map((id) => String(id)).filter((id) => id.trim().length > 0);
+    else detail.push(listTypeError("vision_models", v).detail[0]!);
   }
   for (const key of ["context_window", "max_tokens", "timeout"] as const) {
     if (key in body) {

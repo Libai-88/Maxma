@@ -8,6 +8,7 @@ import { Spinner } from '@/components/ui/spinner'
 import { confirmAction } from '@/components/common/ConfirmDialog'
 import { showToast } from '@/lib/toast'
 import type { ProviderConfig } from '@/types'
+import { ProviderEditDialog } from '@/components/providers/ProviderEditDialog'
 import { CheckCircle2, ChevronDown, ChevronRight, Cpu, Download, MemoryStick, MonitorCog, MoreHorizontal, Plus, RefreshCw, Trash2, XCircle } from 'lucide-react'
 import { Disclosure, PageFrame, PageHeader, PageSection } from '@/components/layout/PageFrame'
 import { useSessionStore } from '@/stores/session'
@@ -39,6 +40,7 @@ export default function ProvidersView() {
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
   const [creating, setCreating] = useState(false)
+  const [editingProvider, setEditingProvider] = useState<ProviderConfig | null>(null)
   const [form, setForm] = useState({ label: '', provider_type: 'openai', base_url: PRESETS[0].baseUrl, api_key: '', reasoning: false, supports_vision: false })
   const [testing, setTesting] = useState<string | null>(null)
   const [health, setHealth] = useState<Record<string, { ok: boolean; message?: string }>>({})
@@ -610,6 +612,9 @@ export default function ProvidersView() {
                       </div>
                       {more && (
                         <div className="provider-more">
+                          <Button variant="ghost" size="xs" disabled={p.builtin} title={p.builtin ? '内置免费模型由 Maxma 管理，不可编辑' : '编辑名称、地址、凭据与模型能力'} onClick={() => setEditingProvider(p)}>
+                            编辑
+                          </Button>
                           <Button variant="ghost" size="xs" disabled={discovering === pid || p.builtin} title={p.builtin ? '内置免费模型的列表由 Maxma 管理' : '从该渠道拉取可用模型并写回'} onClick={() => void discoverForExisting(p)}>
                             {discovering === pid ? <Spinner className="size-3" /> : null} 拉取模型
                           </Button>
@@ -762,6 +767,11 @@ export default function ProvidersView() {
           <p className="mt-8 font-mono text-micro text-muted-foreground">
             模型不可用？<Link to="/help" className="text-foreground underline underline-offset-4">查看帮助</Link>
           </p>
+          <ProviderEditDialog
+            provider={editingProvider}
+            onOpenChange={(open) => { if (!open) setEditingProvider(null) }}
+            onSaved={() => load(false)}
+          />
         </>
       )}
     </PageFrame>

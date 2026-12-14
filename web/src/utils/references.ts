@@ -106,6 +106,22 @@ export function parseReferences(text: string): ParseResult {
   return { cleanText, refs }
 }
 
+/**
+ * @file 展开后 pi 会把 `<file name="...">内容</file>` 原样写进历史。
+ * 历史气泡不该把文件正文摊给用户看：还原成 `@路径`，展开失败则附一句原因。
+ */
+const AT_FILE_BLOCK_RE = /<file name="([^"]+)"(?: type="[^"]+")?(?: error="([^"]*)")?>\s*[\s\S]*?<\/file>\s*/g
+
+export function stripAtFileMarkers(text: string): string {
+  return text
+    .replace(AT_FILE_BLOCK_RE, (_whole, name: string, error: string | undefined) => {
+      const token = /\s/.test(name) ? `@"${name}"` : `@${name}`
+      return error ? `${token}（未展开：${error}）` : token
+    })
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+}
+
 function buildRefsBlock(refs: ParsedRef[]): string {
   if (refs.length === 0) return ''
   return `\n\n${REFS_START}${JSON.stringify(refs)}${REFS_END}`
@@ -142,7 +158,8 @@ const SLASH_COMMAND_RE = /^\/[a-z][\w-]*(\s[\s\S]*)?$/i
 
 export function buildFlatMessage(text: string, timestamp: string, refs: ParsedRef[]): string {
   if (SLASH_COMMAND_RE.test(text.trim())) return text.trim()
-  const base = text + timestamp
+  // 只贴图/只挂文件时正文为空：不要把时间戳当成正文发给模型。
+  const base = text.trim() ? text + timestamp : ''
   if (refs.length === 0) return base
   return base + buildRefsBlock(refs)
 }

@@ -99,7 +99,7 @@ export default function SettingsView() {
   const [extUpdates, setExtUpdates] = useState<ExtensionUpdateConfig>({ check_on_startup: false, auto_update: false, auto_update_scope: 'patch', check_interval_minutes: 0 })
   const [tts, setTts] = useState<TtsConfig>({ enabled: false, provider: 'system', voice: '', speed: 1.0, pitch: 1.0, auto_read: false })
   const [logs, setLogs] = useState<{ files: Array<{ name: string; size_mb: number }>; count: number; total_mb: number; logs_dir: string } | null>(null)
-  const [logsBusy, setLogsBusy] = useState<'load' | 'export' | 'clear' | 'restart' | null>(null)
+  const [logsBusy, setLogsBusy] = useState<'load' | 'export' | 'clear' | 'uploads' | 'restart' | null>(null)
   const [shellInfo, setShellInfo] = useState<{ bashOk: boolean; bashPath?: string; forced?: string; fallback?: boolean } | null>(null)
 
   // THINKING-CAP-001：当前模型**实际支持**的思考档位（pi 按模型裁剪）。
@@ -224,6 +224,17 @@ export default function SettingsView() {
       await loadLogs()
     } catch (e) {
       showToast('清理失败: ' + (e instanceof Error ? e.message : String(e)), 'error')
+    } finally { setLogsBusy(null) }
+  }
+
+  const clearUploads = async () => {
+    if (!await confirmAction({ message: '回收 30 天前的上传文件？历史图片会从会话消息按需读取，不受影响。', confirmText: '回收' })) return
+    setLogsBusy('uploads')
+    try {
+      const res = await api.clearUploads(30)
+      showToast(`已回收 ${res.deleted_count} 个上传文件，释放 ${res.freed_mb.toFixed(1)} MB`)
+    } catch (e) {
+      showToast('回收失败: ' + (e instanceof Error ? e.message : String(e)), 'error')
     } finally { setLogsBusy(null) }
   }
 
@@ -511,6 +522,11 @@ export default function SettingsView() {
                   {logsBusy === 'clear' ? <Spinner className="size-3" /> : null} 清理旧日志
                 </Button>
               </div>
+            </Row>
+            <Row label="上传文件" desc="回收 30 天前的上传缓存；历史图片从会话消息按需读取，不受影响。">
+              <Button variant="outline" size="sm" disabled={logsBusy !== null} onClick={() => void clearUploads()}>
+                {logsBusy === 'uploads' ? <Spinner className="size-3" /> : null} 回收旧上传
+              </Button>
             </Row>
             {logs && (
               <div className="flex flex-col mt-1 gap-1.5 border-y border-[var(--nd-rule)] py-2 font-mono text-caption text-muted-foreground">

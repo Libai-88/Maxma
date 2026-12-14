@@ -40,6 +40,7 @@ export {
   migratePlaintextKeysToEncrypted,
   providersYamlPath,
   providerCredentialStatus,
+  providerModelSupportsVision,
   publicProvider,
   saveProviders,
   type ProviderCredentialStatus,

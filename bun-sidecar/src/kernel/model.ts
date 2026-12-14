@@ -79,6 +79,20 @@ export interface MaxmaModelCatalogEntry {
   maxTokens?: number;
   reasoning?: boolean;
   supportsVision?: boolean;
+  /**
+   * 该渠道内支持图片输入的模型 id 白名单。
+   *
+   * `supportsVision` 是渠道级默认值；一旦给出非空白名单，就以模型级为准。
+   * 一个渠道同时挂文本模型和视觉模型时，不能靠渠道开关表达。
+   */
+  visionModels?: string[];
+}
+
+function modelInput(supportsVision: boolean | undefined, visionModels: readonly string[] | undefined, modelId: string): Array<"text" | "image"> {
+  const vision = Array.isArray(visionModels) && visionModels.length > 0
+    ? visionModels.includes(modelId)
+    : supportsVision === true;
+  return vision ? ["text", "image"] : ["text"];
 }
 
 /** 注册一个渠道的全部模型；内建渠道无需注册，只补运行时密钥。 */
@@ -124,7 +138,7 @@ export async function registerMaxmaModelCatalog(
         models: models.map((modelId) => ({
           id: modelId,
           name: modelId,
-          input: entry.supportsVision === true ? ["text", "image"] : ["text"],
+          input: modelInput(entry.supportsVision, entry.visionModels, modelId),
           cost: ZERO_COST,
           reasoning: entry.reasoning === true,
           contextWindow: entry.contextWindow ?? 128_000,

@@ -35,6 +35,22 @@ describe("R5 model scope", () => {
       .toEqual(["r5-demo/alpha", "r5-demo/beta"]);
   });
 
+  test("visionModels 按模型覆盖渠道级 supportsVision", async () => {
+    const runtime = await ModelRuntime.create();
+    await registerMaxmaModelCatalog(runtime, [{
+      provider: "r5-vision",
+      baseUrl: "http://127.0.0.1:9/v1",
+      apiKey: "test-key",
+      providerType: "openai-completions",
+      models: ["text-model", "vision-model"],
+      supportsVision: false,
+      visionModels: ["vision-model"],
+    }]);
+
+    expect(runtime.getModel("r5-vision", "text-model")?.input).toEqual(["text"]);
+    expect(runtime.getModel("r5-vision", "vision-model")?.input).toEqual(["text", "image"]);
+  });
+
   test("empty scope means unrestricted, and a non-matching pattern is diagnosed", async () => {
     const runtime = await ModelRuntime.create();
     await registerMaxmaModelCatalog(runtime, [{

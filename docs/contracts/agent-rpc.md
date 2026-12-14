@@ -12,7 +12,7 @@
 | `create_session` | `{ model, provider?, base_url?, api_key?, provider_type?, context_window?, max_tokens?, system_prompt?, append_system_prompt?, cwd?, tools?, permission_mode?, thinking_level?, skills_enabled?, session_id?, resume_session_id?, settings?, model_catalog? }` | `{ session_id, resumed, diagnostics, model_fallback }`。`resume_session_id` 从磁盘历史 JSONL 恢复（id 沿用原 id）；`session_id` 用于让新建会话的 pi header id 与 hub id 一致；`settings` 为创建后应用的引擎设置（含 `enabledModels`）；`model_catalog` 仅在配置了模型范围时下发，用于把同渠道全部模型注册进 runtime |
 | `list_sessions`（全局） | `{ limit?, offset?, query? }` | `{ sessions: [{ session_id, message_count, created_at, updated_at, preview, cwd, name, active? }], has_more, offset, query }`，只列 pi 官方 session 目录，不含文件路径；`query` 在服务端按名字/预览/id 过滤 |
 | `delete_persisted_session`（全局） | `{ session_id }` | `{ deleted, session_id }`，删磁盘历史文件；不影响 hub 中活会话 |
-| `prompt` | `{ session_id, message, images? }` | `{ ok: true }`，事件经订阅层推送；`images` 为上传目录内的本地路径，kernel 读盘后转成 pi `ImageContent` |
+| `prompt` | `{ session_id, message, images? }` | `{ ok: true }`，事件经订阅层推送；`images` 为上传目录内的本地路径，kernel 读盘后转成 pi `ImageContent`。R11：正文里的 `@path` 会展开为 `<file name="...">…</file>`，`@"path with spaces"` 同样支持；只允许会话 cwd + uploads 内的真实文件，文本单文件 64KB/总量 256KB/最多 10 个，图片单张 12MB/总量 24MB/最多 8 张 |
 | `steer` / `follow_up` | `{ session_id, message, images? }` | `{ ok, disposition? }`（活跃回合中立即注入 / 排队到回合结束） |
 | `cancel` | `{ session_id }` | `{ ok: true }` |
 | `abort_bash` | `{ session_id }` | `{ ok, aborted, running }`：只中止用户 shell（`AgentSession.abortBash()`），不影响模型回合；没有 shell 在跑时返回 `aborted:false` |
@@ -21,7 +21,8 @@
 | `undo` | `{ session_id, steps? }` | `{ removed, turns_removed }` |
 | `compact` | `{ session_id, keep_last?, custom_instructions? }` | 压缩结果；`custom_instructions` 对应 pi 官方 `/compact [instructions]`，用于聚焦摘要重点 |
 | `cycle_model` | `{ session_id, direction?, patterns? }` | R5：按 pi `enabledModels`（或请求携带的最新 `patterns`）解析 scoped models，调官方 `cycleModel()`；回执 `{ model, is_scoped, diagnostics }`，范围非空但零命中返回错误，不退化成全部模型 |
-| `get_messages` | `{ session_id, limit?, before? }` | `{ messages: [{role, content}], total, start_index, has_more }` |
+| `get_messages` | `{ session_id, limit?, before?, include_images? }` | `{ messages: [{role, content}], total, start_index, has_more }`。R11：`image` block 默认只回 `{ type:"image", mimeType, bytes, image_ref:{message, block} }`，≤8KB 小图或 `include_images:true` 才内联 `data`，避免长会话历史被 base64 撑爆 |
+| `get_message_image` | `{ session_id, message, block }` | `{ data, mimeType, bytes }`：按 `image_ref` 取单张原图；下标越界/非图片块报错 |
 | `clear_messages` | `{ session_id }` | `{ status: "cleared" }` |
 | `get_health` | `{ session_id }` | 健康信息 |
 

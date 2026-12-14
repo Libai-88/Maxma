@@ -343,15 +343,30 @@ describe("MCP test-connection（阶段 2.4b）", () => {
     expect(((await urlScheme.json()) as { error: string }).error).toBe("URL 必须以 http:// 或 https:// 开头");
   }, 20000);
 
-  test("stdio 真实启动：node 常驻进程 5s 超时判成功", async () => {
+  test("stdio 真实握手：initialize + tools/list 拿到工具数", async () => {
+    const app = await makeMcpApp();
+    const fixture = path.join(import.meta.dir, "fixtures", "mcp-echo-server.mjs");
+    const r = await app.request("/api/mcp/test-connection", {
+      method: "POST",
+      headers: H,
+      body: JSON.stringify({ command: "node", args: [fixture] }),
+    });
+    const data = (await r.json()) as { success: boolean; resolved_command: string; tool_count?: number; server_name?: string };
+    expect(data.success).toBe(true);
+    expect(data.resolved_command).toBe("node");
+    expect(data.tool_count).toBe(1);
+    expect(data.server_name).toBe("maxma-fixture-mcp");
+  }, 20000);
+
+  test("stdio 握手失败时回 stderr 尾部，不再只判进程存活", async () => {
     const app = await makeMcpApp();
     const r = await app.request("/api/mcp/test-connection", {
       method: "POST",
       headers: H,
-      body: JSON.stringify({ command: "node", args: ["-e", "setInterval(function(){},30000)"] }),
+      body: JSON.stringify({ command: "node", args: ["-e", "process.stderr.write('fixture boom'), process.exit(7)"] }),
     });
-    const data = (await r.json()) as { success: boolean; resolved_command: string };
-    expect(data.success).toBe(true);
-    expect(data.resolved_command).toBe("node");
+    const data = (await r.json()) as { success: boolean; stderr_tail?: string };
+    expect(data.success).toBe(false);
+    expect(data.stderr_tail ?? "").toContain("fixture boom");
   }, 20000);
 });

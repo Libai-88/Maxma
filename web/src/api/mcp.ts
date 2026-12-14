@@ -49,7 +49,16 @@ export function createMcpApi(request: Request) {
 
     // 测试 MCP 服务器连接（stdio 命令解析 + 子进程启动探测 / URL 类 HTTP 可达性探测）
     testMcpConnection: (body: { command: string; args: string[]; env: Record<string, string>; transport?: string; url?: string }) =>
-      request<{ success: boolean; error: string | null; resolved_command: string }>('/mcp/test-connection', {
+      request<{
+        success: boolean
+        error: string | null
+        resolved_command: string
+        tool_count?: number
+        server_name?: string
+        protocol_version?: string
+        stderr_tail?: string
+        hint?: string
+      }>('/mcp/test-connection', {
         method: 'POST',
         body: JSON.stringify(body),
       }),

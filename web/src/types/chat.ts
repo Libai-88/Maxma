@@ -6,6 +6,8 @@ export interface ModelInfo {
   name: string
   displayName?: string
   contextWindow: number
+  /** 当前模型是否接受图片输入；由渠道/模型能力目录下发，缺省按不支持处理。 */
+  supportsVision?: boolean
   /** 来源：缺省为 providers.yaml 里配置的渠道；`plugin` 表示由插件（Jet Hub）提供。 */
   source?: 'plugin'
 }

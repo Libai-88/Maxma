@@ -3,6 +3,8 @@ import { ChevronRight } from "lucide-react"
 
 import { cn } from "@/lib/utils"
 import { DiffStats, DiffView, patchStats } from "@/components/ui/diff-view"
+import { HistoryImage } from "@/components/chat/HistoryImage"
+import type { ChatImageRef } from "@/types"
 
 /**
  * One call an agent made, said as what it did — "Read search.py", "Searched for …" —
@@ -28,6 +30,8 @@ export type Step = {
   nested?: boolean
   /** 工具结果附带的图片（base64），缩略图直接显示，不额外请求。 */
   images?: Array<{ data: string; mimeType: string }>
+  /** HISTORY-IMAGE-001：大图只带引用，展开工具卡时按需取原图。 */
+  imageRefs?: ChatImageRef[]
 }
 
 const lineClass =
@@ -64,7 +68,9 @@ function OutputBlock({
 function StepRow({ step, labels }: { step: Step; labels?: Partial<StepLabels> }) {
   const [open, setOpen] = React.useState(false)
   const words = { ...defaultLabels, ...labels }
-  const canOpen = Boolean(step.patch || step.detail || step.output || step.error || step.images?.length)
+  const canOpen = Boolean(
+    step.patch || step.detail || step.output || step.error || step.images?.length || step.imageRefs?.length,
+  )
 
   return (
     <div
@@ -104,6 +110,13 @@ function StepRow({ step, labels }: { step: Step; labels?: Partial<StepLabels> })
                     loading="lazy"
                     className="max-h-40 max-w-60 border border-[var(--nd-rule)] object-contain"
                   />
+                ))}
+              </div>
+            )}
+            {step.imageRefs && step.imageRefs.length > 0 && (
+              <div className="flex flex-wrap gap-2">
+                {step.imageRefs.map((ref, index) => (
+                  <HistoryImage key={`${ref.message}-${ref.block}-${index}`} imageRef={ref} alt={`工具结果图片 ${index + 1}`} />
                 ))}
               </div>
             )}

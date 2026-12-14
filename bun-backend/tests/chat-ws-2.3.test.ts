@@ -123,14 +123,20 @@ describe("chat WS（阶段 2.3）", () => {
     const { sid, hub, ws, sent } = await makeSession();
     hub.seenClientMsgIds.set(sid, ["msg-abc"]);
 
-    const before = sent.length;
+    // 只看「这条 chat 有没有起轮」；MCP 连接失败的 extension_ui_request
+    // 可能在这 30ms 内异步到达，与幂等无关（真实链路上也不属于本轮 prompt）。
+    const promptEvents = () =>
+      sent.filter((f) =>
+        ["turn_start", "token", "answer", "done", "error", "tool_start"].includes(String(f.type)),
+      ).length;
+    const before = promptEvents();
     handleChatMessage(
       hub,
       ws,
       JSON.stringify({ type: "chat", payload: { message: "重试", client_msg_id: "msg-abc" } }),
     );
     await Bun.sleep(30);
-    expect(sent.length).toBe(before);
+    expect(promptEvents()).toBe(before);
   }, 15000);
 
   test("BUSY：prompt 进行中发 chat → error {code: BUSY}", async () => {

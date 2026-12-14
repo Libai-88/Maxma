@@ -1547,8 +1547,108 @@ Maxma 的 `pi-contract.ts` 是一个很好的设计：把对 pi 的名字依赖�
 
 **仍保留的非阻塞项**
 
-- Spark X2.6 直连是文本模型：直接向 `maas-api.cn-huabei-1.xf-yun.com/v2` 发送 `image_url` 时模型回复“文本模型无法读取图片”，因此本轮图片链路只由 sidecar/Web 单测覆盖，未能在 Spark 上做真实视觉理解验收；`supports_vision` 保持 false。
+- Spark X2.6 直连是文本模型：直接向 `maas-api.cn-huabei-1.xf-yun.com/v2` 发送 `image_url` 时模型回复“文本模型无法读取图片”。R11 补充实测：`supports_vision=true` 时 `get_messages` 能取回 human image block，刷新后 ChatWindow 能渲染 `<img>`，但 Spark 仍无法识别；`supports_vision=false` 时图片会被内核按 input 丢弃，模型回复“图没传到我这儿”。因此“不支持视觉的模型仍允许附图”是本轮发现的产品缺口，见 §31。
 - 插件 provider（`bun-backend/src/plugins/dsh/pi-providers.ts`）仍写死 `input:["text"]`，插件渠道的视觉能力未接。
 - `@` 文件项目前是文本 `@relative/path` 提及，模型需用 `read` 工具读取；尚未生成附件 chip，也不是 pi CLI 的自动文件注入。
 - MCP 暴露字段只做了路由/YAML 往返，没有用真实 MCP server 验证 `exposure` 对工具可见性的影响；已知 `MCP filesystem` 真实连接仍有 `MCP connection closed` 的独立问题。
 - `tool_exposure` UI 是 JSON 文本编辑，不是键值编辑器；对普通用户不够友好。
+
+## 31. R11 可优化点审计（待排期，2026-12-14）
+
+本轮只做只读审计与一次图片能力实测，未改代码。按优先级：
+
+1. **P0 图片/附件单独发送被输入框拦截**
+   - `web/src/components/chat/ChatInput.tsx:477-479` 在 `text.trim()` 为空时直接 return；`:648` 的 `canSubmit` 也要求文本非空。用户只贴图或只挂文件时，发送按钮不可用/点击无效。
+   - 即使绕过前端，`web/src/utils/references.ts:143-147` 的 `buildFlatMessage()` 在空文本时仍会生成“时间戳 + refs”，模型收到一条没有正文的提示。
+   - 建议：`submit`/`canSubmit` 允许“无正文但有 refs”；`buildFlatMessage` 在空正文时省略时间尾缀；补 `buildFlatMessage('', refs)` 与图片单独发送测试。
+
+2. **P0 不支持视觉的模型仍允许附图，图片被静默丢弃**
+   - 实测：`spark-direct / spark-x2.6` 在 `supports_vision=false` 时附图，模型回复“图没传到我这儿～”；`supports_vision=true` 时同一张图能进 pi/history，但 Spark 仍说“文本模型无法读取图片”。
+   - 前端目前不知道当前选中模型的 `supportsVision`，附图后没有发前提示或拦截；用户会以为图已发送。
+   - 建议：在 composer 发送前按当前模型 capability 校验；不支持时明确提示并阻止发送（或提供“仅发文字”选项）。模型目录 API 需把 `supportsVision` 暴露到 Web。
+
+3. **P0 凭据不可解密提示没有 UI 修复入口**
+   - `ProvidersView` 的渠道卡在 `decrypt_failed` 时提示“请重新填写 API Key”，但“更多”菜单只有拉取模型/检测/删除；创建表单有 `api_key`，编辑路径不存在（`ProvidersView.tsx` 只对 `models`/`enabled` 调 `updateProvider`）。
+   - 用户实际只能删除渠道重建，和诊断文案不一致。
+   - 建议：增加“编辑渠道”抽屉/对话框，复用创建表单；`api_key` 留空表示保留原密文，填写则重新加密；同时支持修改 `base_url`/`models`/`reasoning`/`supports_vision`。
+
+4. **P1 `supports_vision` 是渠道级，不是模型级**
+   - `bun-sidecar/src/kernel/model.ts:71-82` 与 `:124-132` 把 `entry.supportsVision` 应用到该渠道全部模型；一个渠道混有文本模型和视觉模型时无法表达。
+   - 建议：provider 配置增加 `model_capabilities` / `vision_models`，注册时按 model id 决定 `input`；保留渠道级开关作为默认值。
+
+5. **P1 插件 provider 的视觉能力仍写死**
+   - `bun-backend/src/plugins/dsh/pi-providers.ts:90-98` 的 `models.map` 固定 `input:["text"]`；`resolveModelInfo()` 只取 context/maxTokens/reasoning，没有输入模态。
+   - 建议：让 DSH model info 暴露 `input`/`modalities`，或在插件渠道配置中增加按模型的视觉覆盖。
+
+6. **P1 `@` 文件只有文本提及，不是 pi 的 `@file` 内容注入**
+   - 当前 `ChatInput.insertAtMention()` 插入 `@relative/path` 文本；模型必须再调用 `read`，多一轮工具往返。
+   - pi 的 CLI `file-processor.js` 会把 `@file` 展开成 `<file>` 文本和图片附件，但 pi RPC mode 明确不支持 `@file` 参数（`main.js` 报错），所以 Maxma 需要自己实现安全展开，不能直接复用 CLI 入口。
+   - 建议：在 sidecar 增加受限的 `expandAtFiles`（只允许 session cwd/workspace root 内、文本上限、二进制/图片分流），由 prompt 前处理调用；若不做，至少把“模型需自行 read”写进 UI 提示。
+
+7. **P2 历史图片 base64 随 `get_messages` 全量下发，上传目录无回收**
+   - `get_messages` 的 human/tool image block 是 base64；长会话截图会放大历史响应、前端 state 和 localStorage。`uploads/` 也没有按会话删除或过期清理。
+   - 建议：历史接口返回图片 URL/缩略图（或按需拉取），上传文件记录引用计数；会话删除时清理无引用文件。
+
+8. **P2 MCP 真实 stdio 连接诊断不足 + 配置可用性**
+   - `api/data/mcp_servers.yaml` 的 filesystem 仍用 `command: npx`；pi 的 `StdioTransport` 用 `cross-spawn`，理论上支持 Windows `.cmd`，但当前真实验收仍出现 `MCP connection closed`，UI 只显示通用失败，没把 pi 的 `stderrTail` 暴露出来。
+   - 建议：MCP 测试/连接失败时回传 `stderrTail` 与解析后的 command/args/cwd；在 Windows 上显式解析 `npx.cmd`，并给冷启动（首次 npx 下载）更长超时。
+
+9. **P2 交互与质量小项**
+   - `@` 路径含空格时 `insertAtMention()` 的 `prev.replace(/@\S*$/, ...)` 只替换到第一个空格，路径插入后可能留下残词。
+   - `abort_bash` 立即回 `running:true`（真实测试），前端只依赖 `aborted`，语义容易误读。
+   - `web` lint 仍有 1 个 `ChatWindow` exhaustive-deps warning；`lint:colors`/`lint:spacing` 有 3 处既有 `PackagesPanel`/`ExtensionUiChrome` 违规，和本轮改动无关。
+
+
+## 32. R11 实现与真实验收（2026-12-14）
+
+§31 的八项已全部落地；真实链路又抓出三处只看单测发现不了的问题，一并修复。第三方 MCP OAuth 仍按用户要求暂缓。
+
+**实现**
+
+- R11-1 图片/附件单独发送：`buildFlatMessage()` 空正文时不拼时间戳；`ChatInput` 的 `submit` / `canSubmit` 允许“无正文但有 refs/图片”。`web/tests/references.test.ts` 覆盖。
+- R11-2 视觉能力预检：`ModelInfo.supportsVision` 从 provider 的 `supports_vision` / `vision_models` 派生；当前模型未声明视觉时，附图发送前直接拦截并提示。真实 UI 已验证：Spark X2.6（`supports_vision=false`）附图发送，消息不落库、提示“当前模型不支持图片输入”。
+- R11-3 渠道编辑：新增 `ProviderEditDialog`，支持 label / provider_type / base_url / api_key（留空保留密文）/ models / reasoning / supports_vision / vision_models；内置 provider 禁止编辑。真实 UI 保存返回“渠道已更新”。
+- R11-4 模型级视觉：`ModelInfo` / `resolvePiModel` 增加 `visionModels`；`vision_models` 非空白名单时按模型 id 覆盖渠道级开关，空数组回退总开关。sidecar / backend 均有单测。
+- R11-5 插件视觉：`pi-bridge.ts` 保留 `inputModalities`，`modelInput()` 只有含 `image` 才返回 `["text","image"]`；`/api/plugins/:name/models` 给模型附加 `supportsVision`。真实 API：`opencode` 的 `big-pickle`、`mimo-v2.6-flash-free` 为 true，`nemotron-3.5-lightning-free` 不带该字段。
+- R11-6 `@file` 内容注入：新增 `bun-sidecar/src/kernel/at-files.ts`，只扫描 `__refs__` 之前的正文；支持 `@path` 与 `@"path with spaces"`；只允许会话 cwd 与 uploads 内的真实文件（realpath）；文本 `<file>` 包装、图片进 `PromptImage`；单文件 64KB / 总文本 256KB / 10 文件 / 单图 12MB / 总图 24MB / 8 图。`prompt` 与 `steer` 已接入。
+- R11-7 历史图片与上传回收：`get_messages` 对 >8KB 的图片只回 `image_ref`（human 与 toolResult 都覆盖），新增 `get_message_image` RPC 与 `GET /api/sessions/:id/message-image`；前端 `HistoryImage` 按需拉取，工具卡也接 `imageRefs`。`POST /api/uploads/gc?days=` 按 `uploaded_at` 回收旧上传，Settings 维护区新增“回收旧上传”。
+- R11-8 MCP stdio 诊断：`mcp-test` 改为真实 MCP 握手（initialize → initialized → tools/list），返回 `tool_count` / `server_name` / `protocol_version` / `stderr_tail` / `hint`；超时 20s + 10s。UI 显示握手结果与 stderr 折叠块。
+
+**真实验收（8001，Spark X2.6 直连）**
+
+- 历史图片：用 640×640 随机 PNG（1.6MB）发起一轮，`get_messages` 返回 `image_ref`（不再内联 base64）；`GET /message-image` 返回原图 JSON；UI 刷新后先显示“正在加载图片…”，约 2.5s 后渲染 640×640 `<img>`。会话 `6c979650b45b4e02b51aeef0f603c6e2`。
+- `@file` 纯路径：消息“文件里写了什么？只回答标记本身，不要调用工具：@D:\Maxma\MaxmaHere\at-file-probe.txt”，模型原样回答 `ATFILE_MARKER_R11=zebra-731`；pi JSONL 的 human content 里确认是 `<file name="D:\Maxma\MaxmaHere\at-file-probe.txt">…</file>`。会话 `7d4c31614b6b40a8a521e9ddfce654b0`。
+- `@file` 引号路径：`@"D:\...\at probe.txt"`，模型回答 `ATFILE_SPACE_MARKER_R11=quokka-842`。会话 `878a1b252a4c4e23bf90a0c7803b7cab`。
+- MCP filesystem：真实 `npx -y @modelcontextprotocol/server-filesystem D:/Maxma` 握手成功，`tool_count=14`、`server_name=secure-filesystem-server`、`protocol_version=2025-06-18`；证据 `evidence/r11-mcp-filesystem.json`，UI“测试连接”显示“MCP 握手正常 · 14 个工具”。
+- 视觉预检：Spark X2.6 附图发送被拦截，未产生新消息；恢复 `supports_vision=false` 后状态正确。
+- 插件视觉：`GET /api/plugins/codearts-auth/models` 返回的 `opencode` 三个模型中，仅前两个带 `supportsVision:true`。
+
+**验收中抓到的真实问题与纠错**
+
+1. **`@` 前面是中文冒号时不展开**
+   - 首轮真实验收消息写成“看这个：@D:\...”，`expandAtFiles` 只认行首/空白，导致文件没注入、模型收到字面路径。
+   - 修复：`tokenRe` 边界加入 `([{（【「『:：,，;；、`；裸路径末尾的中文句号/逗号在解析前剥掉，避免把“。”当文件名。新增单测；纯路径与引号路径都已真机通过。
+2. **历史气泡和会话标题露出 `<file>` 正文**
+   - `@file` 展开后 pi 把 `<file name="...">内容</file>` 写进 human message；刷新后用户自己的气泡显示整段文件内容，标签页标题也被截成 `<file name=...`。
+   - 修复：`stripAtFileMarkers()` 把完整块还原成 `@路径`（带空格加引号，展开失败附原因）；`chatTurns` 只对 human 消息调用；`sessionPreview()` 处理 pi 自动会话名和截断预览。真实 UI 已确认气泡显示“看这个：@D:\...”，标签页显示“文件里写了什么？…”。
+3. **Windows `.cmd` 被 cmd.exe 二次包裹后无法启动**
+   - 第一版 MCP 深诊断用 `cmd.exe /d /s /c "npx.cmd" ...`，真实探测报 `'"C:\...\npx.cmd"' is not recognized`；fixture 测试发现不了。
+   - 修复：Bun.spawn 在 Windows 上可直接执行 `.cmd`（实测 `npx.cmd --version` 正常）， `spawnArgv()` 改为直接 `[resolved, ...args]`，不再套 cmd.exe。真实 filesystem server 随即握手成功。
+4. **backend 幂等测试被 MCP 通知误伤**
+   - `chat-ws-2.3` 的“重复 client_msg_id 不触发 prompt”用 `sent.length` 判零，但 MCP 连接失败的 `extension_ui_request` 会异步到达，导致 1 fail。
+   - 修复：测试只统计 `turn_start/token/answer/done/error/tool_start` 这类 prompt 生命周期事件，不再把无关通知算成起轮。
+
+**回归**
+
+- sidecar：485 pass / 0 fail（含新增 `at-files` 5、`history-image` 3）。
+- backend：657 pass / 0 fail（含 MCP 握手 11、upload-gc 1；`chat-ws-2.3` 已加固）。
+- web：332 pass / 0 fail（含 references 6、sessionMeta 7、工具结果 image_ref 1）。
+- 三端 `tsc --noEmit` 0 错；`web build` 成功（仅既有 chunk 体积 warning）。
+- 8001 已用最新代码重启；`/api/health` 200；运行时 token 以 `GET /api/auth/token` 为准（`auth_token.yaml` 可能与运行时不一致，验收脚本已改为取运行时 token）。
+
+**仍保留的非阻塞项**
+
+- 第三方 MCP OAuth 真实账号授权：按用户要求继续暂缓。
+- 上传回收只在单测与 UI 入口验证，未在真实用户上传目录执行“回收旧上传”（避免误删历史文件）；`days` 默认 30、范围 1–365。
+- 历史图片接口返回 base64 JSON（体积比原始字节多约 1/3），2MB 图在本地浏览器约 2.5s 解码；后续可考虑 raw bytes + `Content-Type`。
+- 渠道编辑目前不支持删除单个模型/拖拽排序，models 仍是逗号/换行文本。

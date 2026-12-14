@@ -17,6 +17,7 @@ import { toolDisplayName } from '@/components/tools/_shared/displayNames'
 import { StickerRichText } from '@/components/common/StickerRichText'
 import { ChatGenUiBlock } from '@/genui/ChatGenUiBlock'
 import { Sticker } from '@/components/common/Sticker'
+import { HistoryImage } from '@/components/chat/HistoryImage'
 
 /** StepGroup 是 memo 的：labels 必须是模块级常量，否则每次渲染都换引用、memo 全失效。 */
 const STEP_LABELS = { detail: '调用参数', output: '输出', error: '错误' }
@@ -96,6 +97,7 @@ function toolToStep(tc: ToolCall, turnId: string, index: number): Step {
     // NEST-001：子调用缩进显示，让"这次工具是上面那个工具内部发起的"可见。
     ...(tc.parentCallId ? { nested: true } : {}),
     ...(tc.images && tc.images.length > 0 ? { images: tc.images } : {}),
+    ...(tc.imageRefs && tc.imageRefs.length > 0 ? { imageRefs: tc.imageRefs } : {}),
   }
   if (tc.status === 'error') {
     step.error = tc.output ?? '工具执行失败'
@@ -219,6 +221,9 @@ function TurnBlock({ turn, isLast, hideThinking, onAction, onCite, onPin, onSend
     () => turn.events
       .filter((e): e is ToolCall => e.kind === 'tool')
       .map((tc, i) => toolToStep(tc, turn.id, i)),
+    // 只依赖 stepsKey：turn.events 每次流式事件都会换引用，依赖它会让
+    // StepGroup 的 memo 失效；stepsKey 已经把工具状态/输出长度/输入纳入签名。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [turn.id, stepsKey],
   )
   const askBlocks = turn.events.filter((e) => e.kind === 'tool' && e.interaction) as ToolCall[]
@@ -257,6 +262,13 @@ function TurnBlock({ turn, isLast, hideThinking, onAction, onCite, onPin, onSend
                     loading="lazy"
                     className="max-h-56 max-w-full rounded-[6px] border border-[var(--nd-rule)] object-contain"
                   />
+                ))}
+              </div>
+            )}
+            {turn.imageRefs && turn.imageRefs.length > 0 && (
+              <div className="mt-2 flex flex-wrap gap-2">
+                {turn.imageRefs.map((ref, i) => (
+                  <HistoryImage key={`${turn.id}-image-ref-${ref.message}-${ref.block}-${i}`} imageRef={ref} />
                 ))}
               </div>
             )}

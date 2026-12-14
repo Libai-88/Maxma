@@ -18,6 +18,11 @@ const ZERO_COST = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
 const DEFAULT_CONTEXT_WINDOW = 128_000;
 const DEFAULT_MAX_TOKENS = 8_192;
 
+/** 插件模型披露了 image 模态才把 pi 的 input 开放到图片；未知按纯文本处理。 */
+function modelInput(modalities: readonly string[] | undefined): Array<"text" | "image"> {
+  return Array.isArray(modalities) && modalities.includes("image") ? ["text", "image"] : ["text"];
+}
+
 /**
  * 占位 baseUrl。
  *
@@ -90,7 +95,7 @@ export function createPluginProviderRegistrar(host: DshPluginHost) {
       models: models.map((model) => ({
         id: model.id,
         name: model.name || model.id,
-        input: ["text"],
+        input: modelInput(model.inputModalities ?? info.inputModalities),
         cost: { ...ZERO_COST },
         reasoning: info.reasoning === true,
         contextWindow: info.contextWindow ?? DEFAULT_CONTEXT_WINDOW,

@@ -12,6 +12,7 @@
 
 import { orchestratePiPrompt, handlePiCancelGuard } from "../prompt";
 import { loadPromptImages } from "../prompt-images";
+import { expandAtFiles } from "../at-files";
 import type { PiDoneGuard } from "../events";
 import { rejectPendingPiPlansForSession } from "../plan";
 import { MAX_TOOL_CALLS_PER_TURN } from "./shared";
@@ -142,7 +143,13 @@ export async function rpcAbortBash(ctx: RpcContext): Promise<void> {
   const { io, record, id } = ctx;
   try {
     const aborted = record.session.isBashRunning;
-    if (aborted) record.session.abortBash();
+    if (aborted) {
+      record.session.abortBash();
+      // abortBash() 只发终止信号，子进程真正退出是异步的。立刻读
+      // isBashRunning 往往还是 true，调用方会误判“没停掉”。给进程
+      // 一个很短的收尾窗口，返回真实状态；不阻塞正常路径（本来就没跑）。
+      await Bun.sleep(200);
+    }
     io.send(id, { ok: true, aborted, running: record.session.isBashRunning });
   } catch (error) {
     io.sendError(id, `取消 shell 失败：${error instanceof Error ? error.message : String(error)}`);
@@ -167,6 +174,11 @@ export async function rpcPrompt(ctx: RpcContext): Promise<void> {
       io.sendError(id, `图片附件不可用：${loaded.errors.join("；")}`);
       return;
     }
+    // pi RPC mode 不支持 CLI 的 @file 参数，这里补一层受限展开；错误只写
+    // `<file error>` 标记，不阻断整轮。
+    const expanded = expandAtFiles(message, record.cwd ?? process.cwd(), { maxImages: Math.max(0, 8 - loaded.images.length) });
+    const promptMessage = expanded.text;
+    const promptImages = [...loaded.images, ...expanded.images];
     // 思考档位是 pi 的 session 级状态（PromptOptions 里没有 temperature/
     // max_tokens）。在排队执行前设好，保证每个 prompt 用自己的档位；队列
     // 串行时后一个 prompt 会覆盖前一个，但前一个已经开跑，语义正确。
@@ -187,10 +199,10 @@ export async function rpcPrompt(ctx: RpcContext): Promise<void> {
       try {
         await orchestratePiPrompt(
           record.session,
-          message,
+          promptMessage,
           guard,
           (event) => io.sendEvent(sessionId, event),
-          loaded.images.length > 0 ? { images: loaded.images } : {},
+          promptImages.length > 0 ? { images: promptImages } : {},
         );
       } finally {
         if (record.currentGuard === guard) record.currentGuard = null;
@@ -216,10 +228,11 @@ export async function rpcSteer(ctx: RpcContext): Promise<void> {
       io.sendError(id, `图片附件不可用：${loaded.errors.join("；")}`);
       return;
     }
-    const images = loaded.images.length > 0 ? loaded.images : undefined;
+    const expanded = expandAtFiles(message, record.cwd ?? process.cwd(), { maxImages: Math.max(0, 8 - loaded.images.length) });
+    const images = [...loaded.images, ...expanded.images];
     const disposition = method === "steer"
-      ? await record.session.steer(message, images)
-      : await record.session.followUp(message, images);
+      ? await record.session.steer(expanded.text, images.length > 0 ? images : undefined)
+      : await record.session.followUp(expanded.text, images.length > 0 ? images : undefined);
     io.send(id, { ok: true, disposition });
     return;
   }

@@ -187,6 +187,9 @@ export function createSessionsRoutes(deps: SessionsDeps): Hono {
           models,
           ...modelTuning(provider, firstModel),
           ...(provider.supports_vision === true ? { supportsVision: true } : {}),
+          ...(Array.isArray(provider.vision_models)
+            ? { visionModels: provider.vision_models.filter((id): id is string => typeof id === "string" && id.trim().length > 0) }
+            : {}),
         };
       })
       .filter((entry): entry is MaxmaModelCatalogEntry => entry !== null);
@@ -487,6 +490,24 @@ export function createSessionsRoutes(deps: SessionsDeps): Hono {
       has_more: result.result.has_more ?? false,
       source: "sidecar", // CACHE-RECONCILE-001：前端据此做缓存校准
     });
+  });
+
+  // ── 历史图片按需取回（HISTORY-IMAGE-001）──
+  // get_messages 对大图只回 image_ref，避免把整段 base64 塞进每次历史响应。
+  app.get("/api/sessions/:sessionId/message-image", async (c) => {
+    const sid = c.req.param("sessionId");
+    const message = Number(c.req.query("message"));
+    const block = Number(c.req.query("block"));
+    if (!Number.isInteger(message) || message < 0 || !Number.isInteger(block) || block < 0) {
+      return c.json({ detail: "message/block 必须是大于等于 0 的整数" }, 400);
+    }
+    const result = await callRpc<{ data: string; mimeType: string; bytes: number }>(
+      deps,
+      "get_message_image",
+      { session_id: sid, message, block },
+    );
+    if (!result.ok) return c.json({ detail: result.error }, 404);
+    return c.json(result.result);
   });
 
   // ── 最后一条 assistant 文本（/copy 用；只读）──

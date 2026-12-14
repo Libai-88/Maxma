@@ -48,7 +48,7 @@ export function createPluginsApi(request: Request) {
      * 不单独取这一步，插件模型在 pi 侧能解析、在模型选择器里却选不到。
      */
     listPluginModels: (name: string) =>
-      request<{ providers: Array<{ id: string; name: string; models: Array<{ id: string; name?: string }> }> }>(
+      request<{ providers: Array<{ id: string; name: string; models: Array<{ id: string; name?: string; supportsVision?: boolean }> }> }>(
         `/plugins/${encodeURIComponent(name)}/models`,
       ),
 

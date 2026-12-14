@@ -130,7 +130,11 @@ export function createPluginsRoutes(): Hono {
         pluginProviderIds(llm).map(async (id) => {
           const label = host.listProviders().find((item) => item.id === id)?.name;
           try {
-            const models = await source.listModels(id);
+            const models = (await source.listModels(id)).map((model) => ({
+              id: model.id,
+              ...(typeof model.name === "string" ? { name: model.name } : {}),
+              ...(model.inputModalities?.includes("image") ? { supportsVision: true } : {}),
+            }));
             return { id, name: typeof label === "string" && label ? label : id, models };
           } catch {
             return { id, name: typeof label === "string" && label ? label : id, models: [] };

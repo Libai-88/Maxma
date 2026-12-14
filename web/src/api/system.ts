@@ -177,6 +177,12 @@ export function createSystemApi({ request, getToken, ensureTokenLoaded, baseUrl:
         method: 'DELETE',
       }),
 
+    /** 回收旧上传文件（默认 30 天；历史图片按需从会话读取，不依赖 uploads）。 */
+    clearUploads: (days = 30) =>
+      request<{ deleted_count: number; freed_mb: number; days: number }>(`/uploads/gc?days=${days}`, {
+        method: 'POST',
+      }),
+
     // ── Activity 活动中心 ──
 
     /** 获取最近的活动记录 */

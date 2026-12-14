@@ -71,6 +71,12 @@ export function createSessionsApi(request: Request) {
       }>(`${sessPath(id)}/messages?${query.toString()}`)
     },
 
+    /** 历史图片按需取回（HISTORY-IMAGE-001）：get_messages 对大图只回 image_ref。 */
+    getMessageImage: (id: string, message: number, block: number) =>
+      request<{ data: string; mimeType: string; bytes: number }>(
+        `${sessPath(id)}/message-image?message=${message}&block=${block}`,
+      ),
+
     /** 当前分支最后一条 assistant 的纯文本（/copy 用）。 */
     getLastAssistantText: (id: string) =>
       request<{ session_id: string; text: string; timestamp: number | null }>(

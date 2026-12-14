@@ -220,6 +220,12 @@ export function ChatInput(props: ChatInputProps) {
     })
   }, [refs, contextItems])
 
+  const selectedModel = useMemo(
+    () => models.find((model) => model.provider === providerId && model.name === modelName) ?? null,
+    [models, modelName, providerId],
+  )
+  const hasImageRefs = allRefs.some((ref) => ref.type === 'image')
+
   const clearContext = () => {
     setContextItems([])
     try { if (sessionId) clearContextSnapshot(window.localStorage, sessionId) } catch { /* 隐私模式 */ }
@@ -300,8 +306,10 @@ export function ChatInput(props: ChatInputProps) {
   }, [tools, atFiles, atFilter])
 
   const insertAtMention = (mention: ToolMention) => {
-    const insertion = mention.kind === 'file' && mention.path ? `@${mention.path}${mention.path.endsWith('/') ? '' : ' '}` : `@${mention.name} `
-    setText((prev) => prev.replace(/@\S*$/, insertion))
+    const fileToken = mention.kind === 'file' && mention.path
+      ? (/\s/.test(mention.path) ? `@"${mention.path}"` : `@${mention.path}`) + (mention.path.endsWith('/') ? '' : ' ')
+      : `@${mention.name} `
+    setText((prev) => prev.replace(/@(?:"[^"]*"?|\S*)$/, fileToken))
     setAtOpen(false)
     requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('[data-slot="composer"] textarea')?.focus())
   }
@@ -476,7 +484,8 @@ export function ChatInput(props: ChatInputProps) {
 
   const submit = () => {
     const value = text.trim()
-    if (!value) return
+    // 只贴图/只挂文件也是有效消息：正文可以为空，但 refs 必须至少有一条。
+    if (!value && allRefs.length === 0) return
     // `/name args`：命中已知命令就带参数执行；未命中的 `/xxx` 才作为普通消息发出。
     const cmdMatch = value.match(/^\/([A-Za-z_-]+)(?:\s+([\s\S]*))?$/)
     if (cmdMatch && SLASH_COMMANDS.some((c) => c.name === cmdMatch[1])) {
@@ -521,6 +530,10 @@ export function ChatInput(props: ChatInputProps) {
     if (!providerId || !modelName) {
       // 列表暂时为空时仍允许用上次选中的模型发送；两者都缺失才提示
       setNotice('没有可用的模型，消息没有发出——请先在「模型」里添加渠道')
+      return
+    }
+    if (hasImageRefs && selectedModel?.supportsVision !== true) {
+      setNotice('当前模型未声明支持图片输入，图片没有发出。请移除图片，或切换到支持视觉的模型。')
       return
     }
     const sent = onSend(value, allRefs, providerId || undefined, modelName || undefined)
@@ -634,9 +647,11 @@ export function ChatInput(props: ChatInputProps) {
             } else if (slashOpen) {
               setSlashOpen(false)
             }
-            // @ 工具提及：光标前是 @ 开头的片段时打开补全
-            const at = next.match(/@(\S*)$/)
-            if (at) void openAtMenu(at[1])
+            // @ 工具提及：光标前是 @ 开头的片段时打开补全。
+            // R11-8：同时识别 `@"path with spaces"`，否则手动输入带引号路径
+            // 时补全框永远不弹（insertAtMention 生成的就是这种形式）。
+            const at = next.match(/@(?:"([^"]*)"?|(\S*))$/)
+            if (at) void openAtMenu(at[1] ?? at[2] ?? '')
             else if (atOpen) setAtOpen(false)
           }}
           onSubmit={submit}
@@ -645,7 +660,7 @@ export function ChatInput(props: ChatInputProps) {
           onPasteFiles={(files) => void tip(attachments.pickFiles(files))}
           onDropFiles={(files) => void tip(attachments.pickFiles(files))}
           running={busy}
-          canSubmit={canSend && connected && !shellRunning && text.trim().length > 0}
+          canSubmit={canSend && connected && !shellRunning && (text.trim().length > 0 || allRefs.length > 0)}
           placeholder={connected ? '输入消息…（Enter 发送，Shift+Enter 换行）' : '连接已断开…'}
           className="bg-card"
           textareaProps={{
