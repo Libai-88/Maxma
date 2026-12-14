@@ -462,7 +462,7 @@ describe("引擎边界纪律", () => {
 
 describe("RPC 方法清单与实现必须一致", () => {
   test("pi-contract 登记的方法 = bridge-pi 实际分支（双向）", () => {
-    const bridge = read("bun-sidecar/src/kernel/bridge-pi.ts");
+    const bridge = read("bun-sidecar/src/kernel/bridge-pi.ts") + "\n" + read("bun-sidecar/src/kernel/bridge/session-rpc.ts");
     const implemented = new Set<string>();
     for (const m of bridge.matchAll(/method === "([a-z_]+)"/g)) implemented.add(m[1]!);
     // R6：包管理是全局 RPC，实现在 bridge/packages.ts 的 switch 分支里，
@@ -691,7 +691,7 @@ describe("跨侧清单一致性（同一件事不许三处各写各的）", () =
     ).toEqual([]);
 
     // 2) compaction reason：前端联合必须等于 WS 契约域
-    const types = read("web/src/types/chat-events.ts");
+    const types = read("web/src/types/chatEvents/usage.ts"); /* D1 拆分后的 Compaction 词表所在 */
     const m = types.match(/export type CompactionReason = ([^;\n]+)/);
     expect(m, "web 里找不到 CompactionReason 联合类型").not.toBeNull();
     const webReasons = (m![1]!.match(/'[a-z_]+'/g) ?? []).map((s) => s.replace(/'/g, "")).sort();
@@ -851,3 +851,5 @@ describe("跨侧清单一致性（同一件事不许三处各写各的）", () =
     expect(realHits.length, "AGENTS.md 里没有点名任何真实工具，工具面一节可能被删空了").toBeGreaterThan(2);
   });
 });
+
+
