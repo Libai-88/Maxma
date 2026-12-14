@@ -581,6 +581,7 @@ export default function ChatView() {
         <div className="flex min-w-0 flex-1 flex-col">
           {hasMessages ? (
             <ChatWindow
+              sessionId={sessionId}
               turns={turns}
               currentTurn={currentTurn}
               isStreaming={isStreaming}

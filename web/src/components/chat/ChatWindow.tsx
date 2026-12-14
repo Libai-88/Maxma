@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, useCallback } from 'react'
+import { useEffect, useMemo, useRef, useState, useCallback, useLayoutEffect } from 'react'
 import { ArrowDown, Check, Copy, Pencil, Pin, RefreshCw, Volume2, Square, MessageSquareQuote } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Reasoning } from '@/components/ui/reasoning'
@@ -10,6 +10,7 @@ import { StatusGlyph, type Activity } from '@/components/ui/status-glyph'
 import { safeCopyText } from '@/lib/clipboard'
 import { useTtsRuntime, stopSpeaking, speakText } from '@/hooks/useTts'
 import { useSetting } from '@/hooks/useSetting'
+import { chatSessionAliveCache } from '@/hooks/sessionAliveCache'
 import type { ChatTurn, ToolCall, TurnEvent, AskUserInteraction, TurnUsage } from '@/types'
 import type { ParsedRef } from '@/utils/references'
 import { cn } from '@/lib/utils'
@@ -23,6 +24,8 @@ import { HistoryImage } from '@/components/chat/HistoryImage'
 const STEP_LABELS = { detail: '调用参数', output: '输出', error: '错误' }
 
 export interface ChatWindowProps {
+  /** 当前会话 id：只用来按会话记/还滚动位置，其余渲染不依赖它。 */
+  sessionId?: string
   turns: ChatTurn[]
   currentTurn: ChatTurn | null
   isStreaming: boolean
@@ -427,7 +430,7 @@ function scrollToBottom(el: HTMLDivElement, immediate = false) {
 }
 
 /** 对话窗口：轮次渲染 + 错误横幅 + 自动滚动/跳到最新。 */
-export function ChatWindow(props: ChatWindowProps) {  const { turns, currentTurn, isStreaming, error, errorCategory, errorTraceId, onAction, onRetry, onDismissError, onCite, onPin, onSendToChat, retryFailedVisible, onRetryFailed, historyHasMore, historyLoading, onLoadEarlier } = props
+export function ChatWindow(props: ChatWindowProps) {  const { sessionId, turns, currentTurn, isStreaming, error, errorCategory, errorTraceId, onAction, onRetry, onDismissError, onCite, onPin, onSendToChat, retryFailedVisible, onRetryFailed, historyHasMore, historyLoading, onLoadEarlier } = props
   const hideThinking = useSetting('hideThinkingBlock', false)
   const scrollRef = useRef<HTMLDivElement>(null)
   const contentRef = useRef<HTMLDivElement>(null)
@@ -438,8 +441,51 @@ export function ChatWindow(props: ChatWindowProps) {  const { turns, currentTurn
   const glidingRef = useRef(false)
   const [pinned, setPinned] = useState(true)
   const merged = useMemo(() => [...turns, ...(currentTurn ? [currentTurn] : [])], [turns, currentTurn])
+  /** 待落位的视口：切会话时登记，内容长到够长才真正写 scrollTop。 */
+  const restoreRef = useRef<{ sid: string; top: number | null; deadline: number } | null>(null)
+  /** 跟随 effect 认一下当前会话：切换那一拍由恢复逻辑定位，不要抢着贴底。 */
+  const followedSidRef = useRef<string | undefined>(undefined)
+  /** 恢复刚落地：同一次提交里的跟随 effect 要让位一帧。 */
+  const justRestoredRef = useRef(false)
 
   useEffect(() => { pinnedRef.current = pinned }, [pinned])
+
+  useLayoutEffect(() => {
+    if (!sessionId) { restoreRef.current = null; return }
+    restoreRef.current = { sid: sessionId, top: chatSessionAliveCache.restoreScroll(sessionId), deadline: Date.now() + 1500 }
+    followedSidRef.current = undefined
+  }, [sessionId])
+
+  /**
+   * 落位。为什么不一次性写 scrollTop：冷会话的轮次是异步到齐的，
+   * 此刻 scrollHeight 还很小，直接写会被浏览器钳到 0——那正是"切回来跑到顶上"的成因。
+   * 所以等内容长到够长（或超时）再落，且只在确实到位后清账。
+   */
+  useLayoutEffect(() => {
+    const pending = restoreRef.current
+    if (!pending || pending.sid !== sessionId) return
+    const el = scrollRef.current
+    if (!el || merged.length === 0) return
+    if (pending.top === null) {
+      el.scrollTop = el.scrollHeight
+      pinnedRef.current = true
+      setPinned(true)
+      justRestoredRef.current = true
+      restoreRef.current = null
+      return
+    }
+    const max = el.scrollHeight - el.clientHeight
+    if (max + 8 < pending.top) {
+      if (Date.now() > pending.deadline) restoreRef.current = null
+      return
+    }
+    el.scrollTop = Math.min(pending.top, max)
+    const atBottom = max - el.scrollTop < 80
+    pinnedRef.current = atBottom
+    setPinned(atBottom)
+    justRestoredRef.current = true
+    if (Math.abs(el.scrollTop - pending.top) <= 8) restoreRef.current = null
+  }, [sessionId, merged.length])
 
   const glideToBottom = useCallback((el: HTMLDivElement, immediate = false) => {
     glidingRef.current = !immediate
@@ -451,8 +497,13 @@ export function ChatWindow(props: ChatWindowProps) {  const { turns, currentTurn
   // 流式跟随：仅当用户停在底部时自动滚
   useEffect(() => {
     const el = scrollRef.current
-    if (el && pinned) glideToBottom(el)
-  }, [merged.length, currentTurn?.events.length, currentTurn?.finalAnswer, pinned, glideToBottom])
+    if (!el) return
+    // 刚恢复过视口：这一拍不能再用旧会话的 pinned 抢着贴底。
+    if (justRestoredRef.current) { justRestoredRef.current = false; return }
+    // 切会话的第一拍同样让位给恢复逻辑（冷会话还要等轮次到齐）。
+    if (followedSidRef.current !== sessionId) { followedSidRef.current = sessionId; return }
+    if (pinned) glideToBottom(el)
+  }, [merged.length, currentTurn?.events.length, currentTurn?.finalAnswer, pinned, glideToBottom, sessionId])
 
   // token 增长不一定改变 merged/events 引用：内容高度变化时再校正一次，替代 500ms 轮询。
   useEffect(() => {
@@ -469,6 +520,9 @@ export function ChatWindow(props: ChatWindowProps) {  const { turns, currentTurn
   useEffect(() => () => { if (scrollRaf.current) cancelAnimationFrame(scrollRaf.current) }, [])
 
   const onScroll = () => {
+    // 每帧都跟手记一次：切走时不必再找时机保存，回来就能落回原处。
+    const now = scrollRef.current
+    if (now && sessionId) chatSessionAliveCache.rememberScroll(sessionId, now.scrollTop)
     // 自己滑到底部时的 onScroll 不代表用户意图。
     if (glidingRef.current) return
     if (scrollRaf.current) return
@@ -482,6 +536,7 @@ export function ChatWindow(props: ChatWindowProps) {  const { turns, currentTurn
 
   const jumpToLatest = () => {
     const el = scrollRef.current
+    restoreRef.current = null
     if (el) { glideToBottom(el, true); setPinned(true) }
   }
 
@@ -510,8 +565,8 @@ export function ChatWindow(props: ChatWindowProps) {  const { turns, currentTurn
         onScroll={onScroll}
         /* 用户一动滚轮/一摸屏幕，渐近滑行立刻让位给手势——不能让"自动跟随"
            和手动上滑对撞。 */
-        onWheel={() => { glidingRef.current = false; setPinned(false) }}
-        onTouchStart={() => { glidingRef.current = false; setPinned(false) }}
+        onWheel={() => { glidingRef.current = false; restoreRef.current = null; setPinned(false) }}
+        onTouchStart={() => { glidingRef.current = false; restoreRef.current = null; setPinned(false) }}
         className="app-scroll px-4 py-4"
         role="log"
         aria-label="对话消息"
