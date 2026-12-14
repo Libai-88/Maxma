@@ -7,12 +7,12 @@
 
 | 项 | 结论 | 证据 |
 | --- | --- | --- |
-| W1 停止收敛看门狗 | 代码就位，**未真机复现** | 429 在 12s 内就返回，来不及点停止；看门狗分支无真机证据 |
+| W1 停止收敛看门狗 | **真机通过** | 点 Stop 后 **1.2s** 收敛，气泡显示「已停止」并保留已流出半句；`cancelled: true` 落盘 |
 | W1 1013 关闭记诊断 | 完成 | `server.ts` `recordWsDrop()`，两处 1013 前调用 |
 | W2 降级卡（done + error 双路补发） | **真机通过** | 刷新后 `[data-slot="model-fallback"]` 仍在，文案见下 |
 | W3 错误人话回执 + 写进轮次 | **真机通过** | 429 文案 + trace + 重试/换渠道/复制，刷新后仍在 |
 | W4 广播无订阅者可诊断 | 完成，未触发 | 本轮广播都有连接，`[ws]` WARN 未出现（符合预期） |
-| W5 `/cowork` 骨架高度定性 | **未完成** | 内置浏览器视口 `0×0`，任何像素测量无意义 |
+| W5 `/cowork` 骨架高度定性 | **未完成** | 内置浏览器视口 `0×0`；Playwright 配置指向的 Chrome 不存在，按"不额外下载"要求未安装 |
 | STREAM-RECONCILE 对账器（新增） | 代码就位，未真机触发 | 本轮终态帧及时到达，走的是正常 error 路径 |
 
 ## 真机证据
@@ -40,6 +40,16 @@ mimo-v2.6-flash-free ↑0 ↓0 11ms
 - 落盘：`localStorage.maxma_turns_<sid>` 末轮 `events = ["model_fallback","turn_error"]`，`finalAnswer = "（发生错误，回复未完成）"`。
 - 刷新一次后上述两条留痕仍在（`RECONCILE-KEEP-001` 生效）。
 
+停止收敛（`spark-direct::spark-x2.6` 正常模型，800 字任务中途点 Stop）：
+
+```
+点 Stop → 1242ms 后 streaming=false、Stop 按钮消失
+气泡：Thinking… / Maxma 已停止 / 长江是从雪山里走出来的…（已流出半句保留）
+落盘：cancelled = true
+```
+
+停止轮的 `finalAnswer` 在本地快照里为空（取消时没有最终 answer 帧），但刷新后正文由 pi transcript 回填，内容不丢。
+
 ## 三条纠错（原方案不成立的地方）
 
 1. **只靠 `done` 补降级摘要是错的**：降级后仍失败时 `done` 不会来，`error` 才是终态。改为两条终态都带 `model_fallback`。
@@ -57,8 +67,8 @@ mimo-v2.6-flash-free ↑0 ↓0 11ms
 
 ## 未闭环（在下一轮做）
 
-- W1 停止看门狗、STREAM-RECONCILE：需要有"跑得够久"的回合才能验证。当前可用模型里 `spark-direct` 正常、免费池必 429，建议下一轮用 `spark-direct` 发长任务，中途点停止，量 8s 收敛与对账器触发。
-- W5：内置浏览器 `createBrowserTab` 拿到的视口是 `0×0`（`BUA page viewport is unavailable for screenshot capture`），只能做 DOM 断言，做不了高度与视觉验收。要么修 BUA 视口，要么改用本机真实浏览器窗口再验。
+- STREAM-RECONCILE：需要有"终态事件丢失"的回合才会触发。本轮三次真实失败都把 `error` 送到了，对账器没被叫醒。要验证得人为在流式中掐断 WS 帧。
+- W5：内置浏览器 `createBrowserTab` 拿到的视口是 `0×0`（`BUA page viewport is unavailable for screenshot capture`），只能做 DOM 断言，做不了高度与视觉验收；Playwright MCP 指向的 `C:\Users\Libai\AppData\Local\Google\Chrome\Application\chrome.exe` 不存在，按"不额外下载资源"的要求没有安装 Chromium。下一轮要么修 BUA 视口，要么用本机已装的浏览器另配一个 target。
 
 ## 复现步骤
 
