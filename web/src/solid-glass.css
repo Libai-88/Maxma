@@ -102,45 +102,16 @@
 
 /* ---- The scale -------------------------------------------------------------
 
-   Type, motion and lift as tokens, not as numbers written per view.
+   字号只在一处定义：`src/index.css` 的 @theme（micro / caption / meta / ui /
+   body / subtitle / display）。这里曾经又写了一遍，两份 @theme 互相覆盖，
+   谁在后面谁生效——结果是同一页里 12px 与 13px 都在当“说明文字”，看起来发虚。
 
-   Five steps of type read as five steps. Eleven do not: 10.5px next to 11px is
-   not a smaller size, and 12.5px next to 13px is not a step down — they are
-   the same size twice, and a page set in them looks soft rather than close.
+   动效令牌留在本地：快 = 只换颜色，base = 位移/改尺寸，慢 = 整块页面。
+   曲线只留两条，浮层与页面用同一条，页面才不会一个角落 100ms、另一个 200ms。
 
-   So: caption (what is read once, or not at all), meta (a time, a count), ui
-   (a label, a nav item), body (prose), subtitle (a section's head), display
-   (a number that is the point of the screen). A view that needs a seventh
-   size does not have a seventh size — it has a spacing problem.
-
-   Tailwind's own text-xs/text-sm stay: the shadcn components are built on
-   them and they are not being renamed. These are what a view uses. */
+   Tailwind 自带的 text-xs/text-sm 保留：shadcn 组件建在上面，不改名。 */
 
 @theme {
-  /* 11 — a group's name, a code line, a footnote. */
-  --text-caption: 0.6875rem;
-  --text-caption--line-height: 1.45;
-
-  /* 12 — a timestamp, a count, a tag. */
-  --text-meta: 0.75rem;
-  --text-meta--line-height: 1.45;
-
-  /* 13 — a nav item, a panel row, a button's label. */
-  --text-ui: 0.8125rem;
-  --text-ui--line-height: 1.5;
-
-  /* 14 — prose, a message, a form's value. */
-  --text-body: 0.875rem;
-  --text-body--line-height: 1.65;
-
-  /* 16 — the head of a section inside a pane. */
-  --text-subtitle: 1rem;
-  --text-subtitle--line-height: 1.35;
-
-  /* 22 — the one number a screen exists to show. */
-  --text-display: 1.375rem;
-  --text-display--line-height: 1.15;
-
   /* Motion. Fast for a colour, base for anything that moves or resizes, slow
      for a whole slab of the page. The curve is the one float-in already used:
      it leaves quickly and arrives without a bounce. */

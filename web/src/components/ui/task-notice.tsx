@@ -1,4 +1,5 @@
 import { cn } from "@/lib/utils"
+import { StatusDot } from "@/components/ui/status-dot"
 
 export type Notice = {
   id: string
@@ -24,17 +25,8 @@ function TaskNotice({ notices, className }: { notices: Notice[]; className?: str
     <div data-slot="task-notice" className={cn("flex flex-col gap-1", className)}>
       {notices.map((notice) => (
         <div key={notice.id} className="flex max-w-full items-center gap-2 text-ui text-muted-foreground">
-          <span
-            aria-hidden="true"
-            className={cn(
-              "size-1.5 shrink-0 rounded-full",
-              notice.status === "completed"
-                ? "bg-emerald-500/80"
-                : notice.status === "failed"
-                  ? "bg-destructive"
-                  : "bg-muted-foreground/60"
-            )}
-          />
+          {/* 原来是 emerald-500/80，跟站内 success 不是同一个绿；收进 StatusDot 后用语义色。 */}
+          <StatusDot tone={notice.status === 'completed' ? 'success' : notice.status === 'failed' ? 'error' : 'muted'} />
           <span className="truncate">
             {notice.title}
             {notice.note && <span className="text-muted-foreground/70"> · {notice.note}</span>}

@@ -51,7 +51,7 @@ function Tag({
       {going && (
         <span
           aria-hidden="true"
-          className="absolute inset-y-0 left-0 bg-primary/15 transition-[width] duration-150"
+          className="absolute inset-y-0 left-0 bg-primary/15 transition-[width] duration-fast ease-standard"
           style={{ width: `${percent}%` }}
         />
       )}

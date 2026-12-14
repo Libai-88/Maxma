@@ -269,6 +269,26 @@ body {
   color: var(--clash, var(--primary));
 }
 
+/* 中性徽章：模型卡上的「订阅 / 已配置 / 未登录」。
+ *
+ * 这个类名从 ProvidersView 起就一直在用，却**从未定义**过——那些字长年以
+ * 浏览器默认 16px 裸文本出现，还带着卡片里唯一的 16px 字号，把整页的字号
+ * 尺度顶出一个断层。这里补上中性底座，颜色交给调用处的工具类（success/muted）。
+ */
+.nd-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0 0.375rem;
+  border-radius: 3px;
+  border: 1px solid var(--nd-rule);
+  font-family: var(--font-mono);
+  font-size: var(--text-micro, 0.6875rem);
+  line-height: 1.6;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 /* 撞色徽章：小圆角块，字号压到 micro，只在需要"被注意到"的计数上使用。 */
 .nd-badge-clash {
   display: inline-flex;

@@ -354,7 +354,7 @@ export function McpSection() {
                           <div className="mt-1 text-muted-foreground">{testResultMap[s.server_id].hint}</div>
                         )}
                         {!testResultMap[s.server_id].success && testResultMap[s.server_id].stderrTail && (
-                          <pre className="mt-1 max-h-32 overflow-auto whitespace-pre-wrap break-all border-l-2 border-destructive/40 pl-2 text-[11px] text-muted-foreground">
+                          <pre className="mt-1 max-h-32 overflow-auto whitespace-pre-wrap break-all border-l-2 border-destructive/40 pl-2 text-micro text-muted-foreground">
                             {testResultMap[s.server_id].stderrTail}
                           </pre>
                         )}

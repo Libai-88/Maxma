@@ -151,10 +151,28 @@ export function persistTheme(theme: ThemeId): void {
   }
 }
 
-/** 用户主动切换：立即生效 + 落盘。 */
+/** 用户主动切换：交叉淡入生效 + 落盘。
+ *
+ * 主题是整套色板替换（背景、边框、文字、强调色同时变），硬切会在眼睛上"闪一下"。
+ * 支持 View Transition 的浏览器把切换包进一次快照淡入（240ms，与 --motion-base 同档）；
+ * 不支持的、或用户开了"减少动态效果"，就直接切——宁可硬切也不给晕动症添麻烦。
+ */
 export function setTheme(theme: ThemeId): void {
-  applyTheme(theme)
   persistTheme(theme)
+  const doc = document as Document & {
+    startViewTransition?: (cb: () => void) => { finished: Promise<void> }
+  }
+  const reduce = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
+  if (typeof doc.startViewTransition !== 'function' || reduce) {
+    applyTheme(theme)
+    return
+  }
+  try {
+    doc.startViewTransition(() => applyTheme(theme))
+  } catch {
+    // 快照被前一次未结束的过渡占着时 startViewTransition 会抛：退回硬切，别让主题切不动。
+    applyTheme(theme)
+  }
 }
 
 /** 启动时恢复：把上次保存的偏好应用到文档，避免首屏闪一次深色。 */

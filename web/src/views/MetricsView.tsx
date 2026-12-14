@@ -4,6 +4,7 @@ import { useMetricsStore } from '@/stores/metrics'
 import { api } from '@/api'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
+import { StatusDot } from '@/components/ui/status-dot'
 import type { LlmUsageCall, LlmUsageResponse } from '@/types'
 import { cn } from '@/lib/utils'
 import { formatTime } from '@/lib/datetime'
@@ -203,7 +204,7 @@ export default function MetricsView() {
           <div className="metric-note">
             <span>{runtimeErrors === 0 && fiveXx === 0 ? '健康：没有应用错误，也没有 5xx 响应。' : `注意：${runtimeErrors} 个应用错误，${fiveXx} 个 5xx 响应。展开下方对应分区定位。`}</span>
             <span className="flex shrink-0 items-center gap-1.5">
-              <span className={cn('size-1.5 rounded-full', runtimeErrors === 0 && fiveXx === 0 ? 'bg-success' : 'bg-destructive')} aria-hidden />
+              <StatusDot tone={runtimeErrors === 0 && fiveXx === 0 ? 'success' : 'error'} />
               {runtimeErrors === 0 && fiveXx === 0 ? '正常' : '需关注'}
             </span>
           </div>

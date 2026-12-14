@@ -13,12 +13,12 @@ const base = { isStreaming: false, isAwaitingUser: false, disconnectedAt: null, 
 
 describe('sessionTabSignal', () => {
   test('没有状态时不画点', () => {
-    expect(sessionTabSignal(undefined)).toEqual({ dotClassName: null, dotLabel: null, titleSuffix: null })
-    expect(sessionTabSignal(base).dotClassName).toBeNull()
+    expect(sessionTabSignal(undefined)).toEqual({ dotTone: null, dotLabel: null, titleSuffix: null })
+    expect(sessionTabSignal(base).dotTone).toBeNull()
   })
 
   test('新建会话首次连上前（disconnectedAt 仍是 null）不误报断线', () => {
-    expect(sessionTabSignal({ ...base }).dotClassName).toBeNull()
+    expect(sessionTabSignal({ ...base }).dotTone).toBeNull()
   })
 
   test('断线优先于"后台输出中"：断着还画输出中是假话', () => {
@@ -29,7 +29,7 @@ describe('sessionTabSignal', () => {
 
   test('断线给出标题提示（鼠标悬停能看到怎么办）', () => {
     const signal = sessionTabSignal({ ...base, disconnectedAt: 1_000 })
-    expect(signal.dotClassName).toContain('destructive')
+    expect(signal.dotTone).toBe('error')
     expect(signal.titleSuffix).toContain('手动重连')
   })
 

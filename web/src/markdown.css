@@ -6,7 +6,9 @@
  */
 
 .markdown-body {
-  font-size: 0.95rem;
+  /* 0.95rem = 15.2px 是孤儿档：正文必须落在 --text-body（15px）上，
+     否则同一屏会同时出现 15 与 15.2 两种“正文字号”。 */
+  font-size: var(--text-body, 0.9375rem);
   line-height: 1.65;
   color: var(--foreground);
   word-break: break-word;

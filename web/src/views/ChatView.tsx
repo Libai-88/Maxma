@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
+import { StatusDot } from '@/components/ui/status-dot'
 import { ChatHeader } from '@/components/chat/ChatHeader'
 import { PermissionModeControl } from '@/components/chat/PermissionModeControl'
 import { runShellCommand, runSlashCommand } from '@/components/chat/slashCommands'
@@ -647,7 +648,7 @@ export default function ChatView() {
               data-slot="foreign-turn-notice"
               className="mx-4 mb-2 flex items-center gap-2 rounded-md border border-border bg-card px-3 py-2 text-caption text-muted-foreground"
             >
-              <span className="size-1.5 shrink-0 rounded-full bg-primary" aria-hidden="true" />
+              <StatusDot tone="primary" pulse />
               <span className="min-w-0 font-mono text-micro">另一个窗口正在这个会话里生成回复，完成后会自动同步到这里</span>
               {/* 停止是会话级的：另一个窗口发起的那一轮，这里也应该停得掉
                   （真机验过 cancel 对非发起方同样生效，provider 流会被真的中止）。 */}

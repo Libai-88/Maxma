@@ -4,6 +4,7 @@ import { useCapabilitiesStore } from '@/stores/capabilities'
 import { useChatStore } from '@/stores/chat'
 import { cn } from '@/lib/utils'
 import { focusRing, interactive } from '@/lib/ui'
+import { StatusDot } from '@/components/ui/status-dot'
 import { useScrollFade } from '@/lib/useScrollFade'
 
 export interface NavItem { to: string; label: string; icon: typeof MessageSquare; feature?: string }
@@ -117,7 +118,7 @@ export function Sidebar({ onToggleSessions, onOpenPalette }: { onToggleSessions:
                   icon={item.icon}
                   active={isActive(item.to)}
                   trailing={item.to === '/' && hasStreaming
-                    ? <span className="ml-auto size-1.5 animate-pulse rounded-full bg-foreground" aria-label="正在生成" />
+                    ? <StatusDot className="ml-auto" tone="primary" pulse label="正在生成" />
                     : null}
                 />
               ))}

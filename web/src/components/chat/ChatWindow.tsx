@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, useCallback } from 'react'
 import { ArrowDown, Check, Copy, Pencil, Pin, RefreshCw, Volume2, Square, MessageSquareQuote } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Reasoning } from '@/components/ui/reasoning'
@@ -401,14 +401,29 @@ function TurnUsageLine({ usage }: { usage: TurnUsage }) {
  * 高度先按 `contain-intrinsic-size` 估算（600px），真正落进视口后才换成实测值
  * （实测一轮常在 700–900px）。第一次 scrollTop = scrollHeight 之后页面会"变高"，
  * 于是停在新消息上方；再校两帧才稳定。只有贴底（pinned）时才走这里，不会抢用户手势。
+ *
+ * 2026-12 起改成 rAF 渐近：每帧取一次当前 scrollHeight 作为目标、走 34% 的差值。
+ * 硬赋值时文字是"被顶上去"的，渐近才是"滑上去"；同时它天然跟踪 content-visibility
+ * 的高度修正，不需要额外的固定帧数。差值 < 1px 收口，`prefers-reduced-motion` 直接跳。
  */
-function scrollToBottom(el: HTMLDivElement) {
-  let frames = 0
-  const settle = () => {
+function scrollToBottom(el: HTMLDivElement, immediate = false) {
+  const reduced = typeof window.matchMedia === 'function'
+    && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  if (immediate || reduced) {
     el.scrollTop = el.scrollHeight
-    if (frames < 3) { frames += 1; requestAnimationFrame(settle) }
+    return
   }
-  settle()
+  let frames = 0
+  const step = () => {
+    const target = el.scrollHeight
+    const gap = target - el.scrollTop
+    if (gap <= 1) { el.scrollTop = target; return }
+    // 一次跳很远（加载历史 / 切会话）时不演滑行动画，直接到位。
+    if (gap > 1200) { el.scrollTop = target; return }
+    el.scrollTop = el.scrollTop + gap * 0.34
+    if (frames < 12) { frames += 1; requestAnimationFrame(step) }
+  }
+  step()
 }
 
 /** 对话窗口：轮次渲染 + 错误横幅 + 自动滚动/跳到最新。 */
@@ -418,16 +433,26 @@ export function ChatWindow(props: ChatWindowProps) {  const { turns, currentTurn
   const contentRef = useRef<HTMLDivElement>(null)
   const pinnedRef = useRef(true)
   const scrollRaf = useRef(0)
+  // 渐近滚动期间自己写 scrollTop 会触发 onScroll；不设这个标记，滑行途中会被
+  // 判成"用户离开了底部"，滑到一半自己停下。用户真滚动（wheel/touch）才清掉。
+  const glidingRef = useRef(false)
   const [pinned, setPinned] = useState(true)
   const merged = useMemo(() => [...turns, ...(currentTurn ? [currentTurn] : [])], [turns, currentTurn])
 
   useEffect(() => { pinnedRef.current = pinned }, [pinned])
 
+  const glideToBottom = useCallback((el: HTMLDivElement, immediate = false) => {
+    glidingRef.current = !immediate
+    scrollToBottom(el, immediate)
+    // 收口后解除；12 帧上限与 scrollToBottom 内部一致。
+    window.setTimeout(() => { glidingRef.current = false }, 220)
+  }, [])
+
   // 流式跟随：仅当用户停在底部时自动滚
   useEffect(() => {
     const el = scrollRef.current
-    if (el && pinned) scrollToBottom(el)
-  }, [merged.length, currentTurn?.events.length, currentTurn?.finalAnswer, pinned])
+    if (el && pinned) glideToBottom(el)
+  }, [merged.length, currentTurn?.events.length, currentTurn?.finalAnswer, pinned, glideToBottom])
 
   // token 增长不一定改变 merged/events 引用：内容高度变化时再校正一次，替代 500ms 轮询。
   useEffect(() => {
@@ -435,15 +460,17 @@ export function ChatWindow(props: ChatWindowProps) {  const { turns, currentTurn
     const content = contentRef.current
     if (!el || !content) return
     const observer = new ResizeObserver(() => {
-      if (pinnedRef.current) scrollToBottom(el)
+      if (pinnedRef.current) glideToBottom(el)
     })
     observer.observe(content)
     return () => observer.disconnect()
-  }, [])
+  }, [glideToBottom])
 
   useEffect(() => () => { if (scrollRaf.current) cancelAnimationFrame(scrollRaf.current) }, [])
 
   const onScroll = () => {
+    // 自己滑到底部时的 onScroll 不代表用户意图。
+    if (glidingRef.current) return
     if (scrollRaf.current) return
     scrollRaf.current = requestAnimationFrame(() => {
       scrollRaf.current = 0
@@ -455,7 +482,7 @@ export function ChatWindow(props: ChatWindowProps) {  const { turns, currentTurn
 
   const jumpToLatest = () => {
     const el = scrollRef.current
-    if (el) { scrollToBottom(el); setPinned(true) }
+    if (el) { glideToBottom(el, true); setPinned(true) }
   }
 
   const handleLoadEarlier = async () => {
@@ -478,7 +505,17 @@ export function ChatWindow(props: ChatWindowProps) {  const { turns, currentTurn
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
-      <div ref={scrollRef} onScroll={onScroll} className="app-scroll px-4 py-4" role="log" aria-label="对话消息">
+      <div
+        ref={scrollRef}
+        onScroll={onScroll}
+        /* 用户一动滚轮/一摸屏幕，渐近滑行立刻让位给手势——不能让"自动跟随"
+           和手动上滑对撞。 */
+        onWheel={() => { glidingRef.current = false; setPinned(false) }}
+        onTouchStart={() => { glidingRef.current = false; setPinned(false) }}
+        className="app-scroll px-4 py-4"
+        role="log"
+        aria-label="对话消息"
+      >
         <div ref={contentRef} className="mx-auto flex max-w-3xl flex-col gap-6">
           {historyHasMore && (
             <div className="flex justify-center">

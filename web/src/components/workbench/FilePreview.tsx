@@ -10,6 +10,7 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { Copy, ExternalLink, FileWarning, FolderOpen, Pencil, Plus, Save, X } from 'lucide-react'
 
 import { LoadingState } from '@/components/ui/surface'
+import { StatusDot } from '@/components/ui/status-dot'
 import { extOf, formatBytes } from '@/lib/fileMeta'
 import { formatDate } from '@/lib/datetime'
 import { Markdown } from '@/components/common/Markdown'
@@ -294,7 +295,7 @@ export function FilePreview({
         {tabs.map((tab) => (
           <span key={tab.path} className={cn('flex shrink-0 items-center border-b-2 border-transparent text-caption', tab.path === activePath ? 'border-brand text-foreground' : 'text-muted-foreground')}>
             <button type="button" className="max-w-40 truncate px-2 py-1 text-left" title={tab.path} onClick={() => onSelect(tab.path)}>
-              {dirtyPaths.has(tab.path) && <span className="mr-1 inline-block size-1.5 rounded-full bg-primary align-middle" aria-label="有未保存修改" />}
+              {dirtyPaths.has(tab.path) && <StatusDot className="mr-1" tone="primary" label="有未保存修改" />}
               {tab.name}
             </button>
             <button type="button" className="px-1 py-1 hover:text-foreground" aria-label={`关闭 ${tab.name}`} onClick={() => onClose(tab.path)}><X className="size-3" /></button>

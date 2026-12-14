@@ -504,7 +504,7 @@ export default function ProvidersView() {
                             ? <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" />
                             : <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />}
                           <span className="min-w-0 flex-1 truncate font-mono text-micro text-foreground">{group.label} · {group.provider}</span>
-                          <span className="font-mono text-[10px] text-muted-foreground">
+                          <span className="font-mono text-micro text-muted-foreground">
                             {selected > 0 ? `已选 ${selected} / ` : ''}{group.rows.length}
                           </span>
                         </button>

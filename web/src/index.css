@@ -106,6 +106,38 @@
   --scroll-fade-mask: linear-gradient(to bottom, transparent 0, #000 24px, #000 calc(100% - 24px), transparent 100%);
 }
 
+/* 主题交叉淡入：View Transition 的快照层。默认曲线是浏览器自带的，这里换成
+   站内同一条 --ease-standard，跟弹层/面板的动效读起来是同一个性格。 */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 200ms;
+  animation-timing-function: var(--ease-standard, cubic-bezier(0.2, 0, 0, 1));
+}
+
+/* 快照层默认在页面最上层且可命中：淡入还没走完时点第二下主题/密度，
+   点击会落在快照上而不是按钮上（实测自动化点击被 <html> 挡住）。
+   伪元素树的每一层都要显式关掉，只关根层不够。 */
+::view-transition,
+::view-transition-group(root),
+::view-transition-image-pair(root),
+::view-transition-old(root),
+::view-transition-new(root) {
+  pointer-events: none;
+}
+
+/* 页面入场。原来是 `animate-in fade-in duration-200`：200ms 偏慢，切页时旧页先
+   整块消失、新页再淡进来，中间是一段可感知的空白。收到 120ms 且只动透明度，
+   不整页位移——整页位移会把侧栏和滚动条一起带着抖。 */
+@keyframes route-in {
+  from { opacity: 0; }
+}
+.route-enter {
+  animation: route-in var(--motion-fast) var(--ease-out-quint) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .route-enter { animation: none; }
+}
+
 /* 离屏轮次跳过渲染。长会话（几百轮、每轮含整段 Markdown + 工具步骤 + 推理块）里，
    视口外的轮次每一帧都在参与布局与重绘，滚动越来越卡，而用户根本看不到它们。
    `content-visibility: auto` 让 Chromium 直接跳过屏外子树，`contain-intrinsic-size`

@@ -3,6 +3,7 @@ import { Clock3, Loader2, RefreshCw } from 'lucide-react'
 
 import { api } from '@/api'
 import { Button } from '@/components/ui/button'
+import { StatusDot } from '@/components/ui/status-dot'
 import {
   Dialog,
   DialogContent,
@@ -115,7 +116,7 @@ function ActivityList({ events, loading }: { events: CoworkActivityEvent[]; load
     <ul className="divide-y divide-border">
       {events.map((event) => (
         <li key={event.id} className="flex items-start gap-3 px-1 py-2.5">
-          <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-muted-foreground/50" aria-hidden />
+          <StatusDot className="mt-1.5" />
           <div className="min-w-0 flex-1">
             <p className="text-sm text-foreground">
               <span className="font-medium">{label(event.type)}</span>

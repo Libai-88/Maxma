@@ -6,6 +6,7 @@ import type { ActivityStatsResponse } from '@/types'
 import { cn } from '@/lib/utils'
 import { formatTime } from '@/lib/datetime'
 import { confirmAction } from '@/components/common/ConfirmDialog'
+import { StatusDot } from '@/components/ui/status-dot'
 import { Button } from '@/components/ui/button'
 import { Disclosure, PageFrame, PageHeader } from '@/components/layout/PageFrame'
 
@@ -120,12 +121,10 @@ export default function ActivityView() {
                 activity.connectionState === 'connecting' && 'text-status-interrupted',
               )}
             >
-              <span className={cn(
-                'inline-block size-1.5 shrink-0 rounded-full',
-                activity.connectionState === 'online' && 'bg-success',
-                activity.connectionState === 'connecting' && 'bg-status-interrupted',
-                activity.connectionState === 'offline' && 'border border-muted-foreground',
-              )} />
+              <StatusDot
+                tone={activity.connectionState === 'online' ? 'success' : activity.connectionState === 'connecting' ? 'warning' : 'muted'}
+                pulse={activity.connectionState === 'connecting'}
+              />
               {statusLabel}
               {recentPulse && <span className="text-link">· 新事件</span>}
             </span>

@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect } from 'react'
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom'
 import { useCapabilitiesStore } from '@/stores/capabilities'
 import { useOnboardingStore } from '@/stores/onboarding'
-import { Spinner } from '@/components/ui/spinner'
+import { Skeleton } from '@/components/ui/skeleton'
 import { AppShell } from '@/components/layout/AppShell'
 import { QuickChatView } from '@/views/QuickChatView'
 import { useAppInit } from '@/hooks/useAppInit'
@@ -74,6 +74,26 @@ const ROUTES: RouteDef[] = [
   { path: '/feature-unavailable', el: <V.FeatureUnavailable />, title: '功能不可用' },
 ]
 
+/**
+ * 能力清单 / 懒加载 chunk 还没到时的占位。
+ *
+ * 原来这里是一个居中 Spinner：整片画布空着，只有一个小圈在转，慢一点就像
+ * "页面死了"。骨架沿用页面自己的节奏（眉标 → 标题 → 说明 → 内容块），
+ * 首帧就有结构，等的时间也读得出"这页是什么"。
+ */
+function RouteSkeleton() {
+  return (
+    <div className="density-page" aria-busy="true" aria-label="正在加载页面">
+      <Skeleton className="h-2.5 w-14" />
+      <Skeleton className="mt-3 h-5 w-36" />
+      <Skeleton className="mt-2.5 h-3 w-72 max-w-full" />
+      <div className="mt-7 space-y-2.5">
+        {[0, 1, 2, 3].map((row) => <Skeleton key={row} className="h-4 w-full" />)}
+      </div>
+    </div>
+  )
+}
+
 /** 能力守卫：清单未加载先等一次 fetch；后端不可达时乐观放行，不阻塞页面。 */
 function FeatureGate({ feature, children }: { feature?: string; children: React.ReactNode }) {
   const capabilities = useCapabilitiesStore((s) => s.capabilities)
@@ -84,7 +104,7 @@ function FeatureGate({ feature, children }: { feature?: string; children: React.
   }, [capabilities, fetchCapabilities])
 
   if (!feature) return <>{children}</>
-  if (!capabilities) return <div className="flex h-full items-center justify-center"><Spinner /></div>
+  if (!capabilities) return <RouteSkeleton />
 
   const cfg = capabilities.features?.[feature]
   const unavailable = cfg && (cfg.enabled === false || cfg.engine_supported === false)
@@ -100,7 +120,7 @@ function RouteFrame({ def }: { def: RouteDef }) {
     document.title = def.title ? `${def.title} - Maxma` : 'Maxma'
   }, [def.title, location.pathname])
   return (
-    <div className="app-scroll animate-in fade-in duration-200">
+    <div className="app-scroll route-enter">
       <FeatureGate feature={def.feature}>{def.el}</FeatureGate>
     </div>
   )
@@ -108,7 +128,7 @@ function RouteFrame({ def }: { def: RouteDef }) {
 
 function AppRoutes() {
   return (
-    <Suspense fallback={<div className="flex h-full items-center justify-center"><Spinner /></div>}>
+    <Suspense fallback={<RouteSkeleton />}>
       <Routes>
         {ROUTES.map((def) => (
           <Route key={def.path} path={def.path} element={<RouteFrame def={def} />} />

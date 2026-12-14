@@ -437,14 +437,21 @@ export function WorkbenchHost({ isOpen, onArtifactAction, allTurns, sessionId, t
     <>
       <aside
         className={cn(
-          'flex min-w-0 flex-col border-l border-border',
+          'flex min-w-0 flex-col overflow-hidden border-l border-border',
           fullBleed ? 'absolute inset-0 z-20 w-auto bg-background' : 'relative shrink-0 bg-[var(--nd-paper-sunken)]',
+          !fullBleed && 'transition-[width] duration-base ease-out-quint',
+          /* 窄窗/最大化时是盖住对话的整块覆层，没有宽度可过渡；不给它一个入场淡入，
+             点开就是"啪"地糊上来。 */
+          fullBleed && isOpen && 'animate-fade-in',
           dragWidth !== null && 'select-none',
-          !isOpen && 'hidden',
+          fullBleed && !isOpen && 'hidden',
         )}
-        style={fullBleed ? undefined : { width }}
+        /* 关闭时宽度收到 0 而不是 `hidden`：`hidden` 会让主区瞬间变宽，400–860px
+           的跳变是整页最扎眼的一次位移。拖拽期间必须关掉过渡，否则手感是"拖橡皮筋"。 */
+        style={fullBleed ? undefined : { width: isOpen ? width : 0, transition: dragWidth !== null ? 'none' : undefined }}
         aria-label="工作台"
         aria-hidden={isOpen ? undefined : 'true'}
+        inert={!isOpen}
         /* 状态交给 data 属性：`aria-maximized` 不是合法 aria 属性（React 会在控制台告警）。 */
         data-maximized={maximized ? 'true' : 'false'}
         data-narrow-overlay={narrowOverlay ? 'true' : 'false'}
@@ -470,7 +477,7 @@ export function WorkbenchHost({ isOpen, onArtifactAction, allTurns, sessionId, t
               workbench.setWidth(workbench.width + delta)
             }}
             onDoubleClick={() => workbench.toggleMaximized()}
-            className="absolute inset-y-0 -left-1 z-10 w-2 cursor-col-resize touch-none outline-none hover:bg-primary/30 focus-visible:bg-primary/30 focus-visible:ring-2 focus-visible:ring-ring"
+            className="absolute inset-y-0 left-0 z-10 w-1.5 cursor-col-resize touch-none outline-none hover:bg-primary/30 focus-visible:bg-primary/30 focus-visible:ring-2 focus-visible:ring-ring"
           />
         )}
         <div className="flex items-center justify-between border-b border-border px-3 py-2.5">

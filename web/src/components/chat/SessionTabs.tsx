@@ -9,6 +9,7 @@ import { Plus, Upload, X } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 
 import { api } from '@/api'
+import { StatusDot } from '@/components/ui/status-dot'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
@@ -158,8 +159,13 @@ export function SessionTabs() {
     void navigate('/')
   }
 
+  // 标签宽度随数量收敛：三个标签各 176px 时，「导入 / 新会话」会被挤出可视区
+  // （829 宽实测 scrollWidth 656 > clientWidth 597，溢出 59px）。
+  const tabMax = ids.length >= 3 ? 'max-w-28' : ids.length === 2 ? 'max-w-36' : 'max-w-44'
+
   return (
-    <div className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-[var(--nd-rule)] px-2 py-1.5 scrollbar-none" role="tablist" aria-label="并行会话">
+    <div className="flex shrink-0 items-center gap-1 border-b border-[var(--nd-rule)] px-2 py-1.5">
+      <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto scrollbar-none" role="tablist" aria-label="并行会话">
       {ids.map((id) => {
         const active = id === sessionId
         const status = statuses[id]
@@ -170,6 +176,7 @@ export function SessionTabs() {
             key={id}
             className={cn(
               'flex min-w-0 shrink-0 items-center border-b-2 text-caption',
+              tabMax,
               active ? 'border-border bg-accent text-foreground' : 'border-transparent text-muted-foreground hover:bg-accent/30',
             )}
           >
@@ -177,12 +184,16 @@ export function SessionTabs() {
               type="button"
               role="tab"
               aria-selected={active}
-              className="flex min-w-0 max-w-44 items-center gap-1.5 px-2 py-1 text-left"
+              className="flex min-w-0 items-center gap-1.5 px-2 py-1 text-left"
               title={`${titleOf(id)}${signal.titleSuffix ?? ''}`}
               onClick={() => { if (!active) void switchSession(id) }}
             >
-              {signal.dotClassName && (
-                <span className={cn('size-1.5 shrink-0 rounded-full', signal.dotClassName)} aria-label={signal.dotLabel ?? undefined} />
+              {signal.dotTone && (
+                <StatusDot
+                  tone={signal.dotTone}
+                  pulse={signal.dotTone === 'primary'}
+                  label={signal.dotLabel ?? undefined}
+                />
               )}
               <span className="truncate">{titleOf(id)}</span>
               {(status?.unreadEvents ?? 0) > 0 && !active && (
@@ -195,6 +206,9 @@ export function SessionTabs() {
           </span>
         )
       })}
+      </div>
+      {/* 导入 / 新会话固定在右侧，不进滚动区：否则标签一多，它们就被推到视口外。 */}
+      <div className="flex shrink-0 items-center gap-1 border-l border-[var(--nd-rule)] pl-1">
       <input
         ref={importRef}
         type="file"
@@ -226,6 +240,7 @@ export function SessionTabs() {
       >
         <Plus className="size-3.5" />新会话
       </button>
+      </div>
 
       <Dialog open={importDraft !== null} onOpenChange={(open) => { if (!open) setImportDraft(null) }}>
         <DialogContent className="max-w-lg">

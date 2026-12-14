@@ -4,6 +4,7 @@ import { ClipboardList, Plus } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { StatusMark } from '@/components/ui/status-mark'
+import { StatusDot, type DotTone } from '@/components/ui/status-dot'
 import { coworkStatusLabel } from '@/stores/cowork'
 import type { CoworkTask } from '@/types/cowork'
 
@@ -57,18 +58,18 @@ export function baseName(path: string): string {
   return tail || path
 }
 
-function statusDotColor(status: string): string {
-  if (status === 'completed' || status === 'review') return 'bg-success'
-  if (status === 'running' || status === 'planning') return 'bg-primary'
-  if (status === 'failed') return 'bg-destructive'
-  if (status === 'awaiting_plan' || status === 'awaiting_approval') return 'bg-[var(--clash,var(--primary))]'
-  return 'bg-muted-foreground'
+function statusDotTone(status: string): DotTone {
+  if (status === 'completed' || status === 'review') return 'success'
+  if (status === 'running' || status === 'planning') return 'primary'
+  if (status === 'failed') return 'error'
+  if (status === 'awaiting_plan' || status === 'awaiting_approval') return 'warning'
+  return 'muted'
 }
 
 export function StatusPill({ status }: { status: string }) {
   return (
     <span className="nd-status">
-      <span className={cn('size-1.5 shrink-0 rounded-full', statusDotColor(status))} aria-hidden />
+      <StatusDot tone={statusDotTone(status)} pulse={status === 'running' || status === 'planning'} />
       {coworkStatusLabel(status)}
     </span>
   )
@@ -121,7 +122,7 @@ export function TaskListItem({ task, active, onSelect }: { task: CoworkTask; act
       <div className="flex items-start justify-between gap-3">
         <span className="line-clamp-2 pr-1 text-ui font-medium leading-snug text-foreground">{task.title}</span>
         <span className="mt-0.5 flex shrink-0 items-center gap-1.5 font-mono text-micro text-muted-foreground">
-          <span className={cn('size-1 shrink-0 rounded-full', statusDotColor(task.status))} aria-hidden />
+          <StatusDot tone={statusDotTone(task.status)} pulse={task.status === 'running' || task.status === 'planning'} />
           {coworkStatusLabel(task.status)}
         </span>
       </div>

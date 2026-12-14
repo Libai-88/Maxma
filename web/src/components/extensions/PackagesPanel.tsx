@@ -383,24 +383,24 @@ export function PackagesPanel() {
                     <div className="flex flex-wrap items-center gap-2">
                       <FolderGit2 className="size-3.5 shrink-0 text-muted-foreground" />
                       <span className="break-all font-mono text-micro text-foreground">{pkg.source}</span>
-                      <span className="border border-[var(--nd-rule)] px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-wide text-muted-foreground">
+                      <span className="border border-[var(--nd-rule)] px-1.5 py-0.5 font-mono text-micro uppercase tracking-wide text-muted-foreground">
                         {sourceKind(pkg.source)}
                       </span>
-                      <span className="font-mono text-[10px] text-muted-foreground">
+                      <span className="font-mono text-micro text-muted-foreground">
                         {pkg.scope === 'project' ? '项目' : '用户'}
                       </span>
                       {pkg.filtered && (
-                        <span className="font-mono text-[10px] text-muted-foreground" title="settings 里是对象形式，带 autoload/extensions/skills 等过滤">
+                        <span className="font-mono text-micro text-muted-foreground" title="settings 里是对象形式，带 autoload/extensions/skills 等过滤">
                           已过滤资源
                         </span>
                       )}
                       {availableUpdate && (
-                        <span className="inline-flex items-center gap-1 font-mono text-[10px] text-amber-500">
+                        <span className="inline-flex items-center gap-1 font-mono text-micro text-amber-500">
                           <ArrowUpCircle className="size-3" /> 可更新
                         </span>
                       )}
                     </div>
-                    <p className="mt-1 break-all font-mono text-[10px] leading-relaxed text-muted-foreground">
+                    <p className="mt-1 break-all font-mono text-micro leading-relaxed text-muted-foreground">
                       {shortPath(pkg.installedPath)}
                     </p>
                   </div>
