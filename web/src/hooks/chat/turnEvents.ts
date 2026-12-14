@@ -120,15 +120,15 @@ function flushToolUpdates() {
   _toolUpdatePending.clear()
 }
 
-function notifyTurnDone(finalAnswer: string | null): void {
-  if (!finalAnswer) return
-  const plain = finalAnswer
-    .replace(/```[\s\S]*?```/g, '（代码块）')
-    .replace(/[#>*`_~[\]|]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim()
-  if (!plain) return
-  showSystemNotification('Maxma — 任务完成', plain.length > 80 ? plain.slice(0, 80) + '…' : plain)
+function notifyTurnDone(finalAnswer: string | null): void {
+  if (!finalAnswer) return
+  const plain = finalAnswer
+    .replace(/```[\s\S]*?```/g, '（代码块）')
+    .replace(/[#>*`_~[\]|]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+  if (!plain) return
+  showSystemNotification('Maxma — 任务完成', plain.length > 80 ? plain.slice(0, 80) + '…' : plain)
 }
 
 export function handleTurnEvent(sid: string, event: ServerEvent, ch: SessionChannel): void {
@@ -526,6 +526,13 @@ switch (event.type) {
         kind: 'system',
         detail: 'model_fallback',
         content: `本地模型不可用，已自动切换：${event.payload.from.label} / ${event.payload.from.model} → ${event.payload.to.label} / ${event.payload.to.model}（${event.payload.reason}）`,
+        // 结构化一份：回退卡要按"原渠道/新渠道/原因"三段排版，并提供改用入口，
+        // 只靠拼好的中文串回推字段太脆。
+        data: {
+          from: event.payload.from,
+          to: event.payload.to,
+          reason: event.payload.reason,
+        },
         timestamp: Date.now(),
       })
     }

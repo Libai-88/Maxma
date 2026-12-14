@@ -80,6 +80,9 @@ export interface SystemTurnEvent {
   /** 子类型，如 context_compressed */
   detail?: string
   content: string
+  /** 结构化载荷：需要渲染成卡片的通知（如 model_fallback）把字段放这里，
+      content 仍保留纯文本，便于拷贝与旧会话回放。 */
+  data?: Record<string, unknown>
   timestamp: number
 }
 

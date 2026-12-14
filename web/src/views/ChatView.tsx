@@ -27,13 +27,11 @@ import { useSessionStore } from '@/stores/session'
 import { useProviderStore } from '@/stores/provider'
 import { useWorkbenchStore } from '@/stores/workbench'
 import { api } from '@/api'
-import { safeGetItem, safeSetItem } from '@/lib/storage'
+import { safeGetItem } from '@/lib/storage'
+import { setModelSelection, SELECTED_MODEL_KEY, SELECTED_PROVIDER_KEY } from '@/lib/modelSelection'
 import { showToast } from '@/lib/toast'
 import type { ParsedRef } from '@/utils/references'
 import { Settings2, PanelRight, AlertTriangle, RotateCcw, GitBranch, Lock, Copy, FileDown, BarChart3 } from 'lucide-react'
-
-const SELECTED_PROVIDER_KEY = 'maxma_selected_provider'
-const SELECTED_MODEL_KEY = 'maxma_selected_model'
 
 export default function ChatView() {
   const sessionId = useSessionStore((s) => s.sessionId)
@@ -215,8 +213,8 @@ export default function ChatView() {
   }, [isStreaming, shellRunning, cancel])
 
   const onModelChange = (providerId: string, modelName: string) => {
-    safeSetItem(SELECTED_PROVIDER_KEY, providerId)
-    safeSetItem(SELECTED_MODEL_KEY, modelName)
+    // 单一写入点：降级卡与输入框共用同一份选择，避免两边各记一套。
+    setModelSelection(providerId, modelName)
   }
 
   const onSend = (text: string, refs: ParsedRef[], providerId?: string, modelName?: string, clientMsgId?: string): boolean => {

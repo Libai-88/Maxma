@@ -17,6 +17,7 @@ import { THINKING_LEVELS, thinkingLevelLabel } from '@/utils/thinkingLevels'
 import { cn } from '@/lib/utils'
 import { focusRing, interactive } from '@/lib/ui'
 import { clampCursor, moveCursor } from '@/lib/listCursor'
+import { subscribeModelSelection } from '@/lib/modelSelection'
 import {
   clearContextSnapshot,
   contextItemsToRefs,
@@ -156,6 +157,12 @@ export function ChatInput(props: ChatInputProps) {
   const [linkValue, setLinkValue] = useState('')
   const [providerId, setProviderId] = useState(initialProviderId || models[0]?.provider || '')
   const [modelName, setModelName] = useState(initialModelName || models[0]?.name || '')
+  // 降级卡可以把当前模型改到可用渠道：这里订阅同一个来源，pill 立刻跟着变，
+  // 不用刷新页面，也不用把 setter 从 ChatView 一路传进来。
+  useEffect(() => subscribeModelSelection((next) => {
+    setProviderId(next.providerId)
+    setModelName(next.modelName)
+  }), [])
   const [atOpen, setAtOpen] = useState(false)
   const [atFilter, setAtFilter] = useState('')
   const [atActive, setAtActive] = useState(0)

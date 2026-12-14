@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef, useState, useCallback, useLayoutEffect } from 'react'
 import { ArrowDown, Check, Copy, Pencil, Pin, RefreshCw, Volume2, Square, MessageSquareQuote } from 'lucide-react'
+import { useNavigate } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
 import { Reasoning } from '@/components/ui/reasoning'
 import { StepGroup, type Step } from '@/components/ui/tool-steps'
 import { AskCard } from '@/components/ui/ask-card'
 import { TaskNotice, type Notice } from '@/components/ui/task-notice'
+import { ModelFallbackNotice, readModelFallback, type ModelFallbackData } from '@/components/chat/ModelFallbackNotice'
 import { DotLoader } from '@/components/ui/dot-loader'
 import { StatusGlyph, type Activity } from '@/components/ui/status-glyph'
 import { safeCopyText } from '@/lib/clipboard'
@@ -230,13 +232,20 @@ function TurnBlock({ turn, isLast, hideThinking, onAction, onCite, onPin, onSend
     [turn.id, stepsKey],
   )
   const askBlocks = turn.events.filter((e) => e.kind === 'tool' && e.interaction) as ToolCall[]
-  const systemNotes: Notice[] = turn.events
-    .filter((e): e is Extract<TurnEvent, { kind: 'system' }> => e.kind === 'system')
-    .map((e, i) => ({
+  const systemEvents = turn.events.filter((e): e is Extract<TurnEvent, { kind: 'system' }> => e.kind === 'system')
+  // 降级有自己的卡（结论/原渠道/原因 + 改用入口），不再往纯文本通知里塞；
+  // 但旧会话里的事件没有结构化 data，读不出来就仍按原文显示，不能凭空吞掉。
+  const fallbacks: ModelFallbackData[] = []
+  const systemNotes: Notice[] = []
+  systemEvents.forEach((e, i) => {
+    const fallback = e.detail === 'model_fallback' ? readModelFallback(e.data) : null
+    if (fallback) { fallbacks.push(fallback); return }
+    systemNotes.push({
       id: `${turn.id}-sys-${i}`,
       title: e.content,
       status: e.detail === 'retry_start' || e.detail === 'context_compressing' ? 'failed' : 'completed',
-    }))
+    })
+  })
   const thinkingEvents = turn.events.filter((e): e is Extract<TurnEvent, { kind: 'thinking' }> => e.kind === 'thinking')
   const thinkings = hideThinking
     ? []
@@ -291,6 +300,10 @@ function TurnBlock({ turn, isLast, hideThinking, onAction, onCite, onPin, onSend
 
       {askBlocks.map((tc) => tc.interaction && (
         <AskUserBlock key={tc.interaction.interactionId} interaction={tc.interaction} onAction={onAction} />
+      ))}
+
+      {fallbacks.map((fb, i) => (
+        <ModelFallbackNotice key={`${turn.id}-fallback-${i}`} data={fb} />
       ))}
 
       {systemNotes.length > 0 && <TaskNotice notices={systemNotes} />}
@@ -431,6 +444,7 @@ function scrollToBottom(el: HTMLDivElement, immediate = false) {
 
 /** 对话窗口：轮次渲染 + 错误横幅 + 自动滚动/跳到最新。 */
 export function ChatWindow(props: ChatWindowProps) {  const { sessionId, turns, currentTurn, isStreaming, error, errorCategory, errorTraceId, onAction, onRetry, onDismissError, onCite, onPin, onSendToChat, retryFailedVisible, onRetryFailed, historyHasMore, historyLoading, onLoadEarlier } = props
+  const navigate = useNavigate()
   const hideThinking = useSetting('hideThinkingBlock', false)
   const scrollRef = useRef<HTMLDivElement>(null)
   const contentRef = useRef<HTMLDivElement>(null)
@@ -620,6 +634,7 @@ export function ChatWindow(props: ChatWindowProps) {  const { sessionId, turns, 
           </div>
           <div className="flex shrink-0 items-center gap-1">
             <Button variant="outline" size="sm" onClick={onRetry}>重试</Button>
+            <Button variant="ghost" size="sm" onClick={() => navigate('/providers')}>换渠道</Button>
             <Button variant="ghost" size="icon-sm" aria-label="关闭错误" onClick={onDismissError}>✕</Button>
           </div>
         </div>
