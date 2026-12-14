@@ -786,7 +786,9 @@ export function ChatInput(props: ChatInputProps) {
           )}
           {!connected && <span className="text-caption text-muted-foreground">WS 未连接</span>}
           <ComposerFooterEnd>
-            <span className="text-caption text-muted-foreground">输入 / 唤起命令</span>
+            {/* 纯提示，不承载状态：窄屏（手机竖屏）让位给真正要点的控件，
+                桌面哪怕窗口拖窄也还有一整排余地，不必留。 */}
+            <span className="hidden text-caption text-muted-foreground sm:inline">输入 / 唤起命令</span>
           </ComposerFooterEnd>
         </ComposerFooter>
       </div>

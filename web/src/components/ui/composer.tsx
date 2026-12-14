@@ -220,14 +220,17 @@ function ComposerFooter({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="composer-footer"
-      className={cn("mt-1 flex items-center gap-1 pr-[9px] pl-2.5 [&>[data-slot=composer-footer-end]]:ml-auto", className)}
+      // 实测：这一排是 nowrap，窄到 320px 以下时整排溢出父容器，而先被牺牲的是
+      // 最右边的「输入 / 唤起命令」——被压成 12px 宽的一条缝。改成允许换行，
+      // 并让右侧提示整块保宽（shrink-0），放不下就换到下一行，而不是压扁。
+      className={cn("mt-1 flex flex-wrap items-center gap-x-1 gap-y-1 pr-[9px] pl-2.5 [&>[data-slot=composer-footer-end]]:ml-auto", className)}
       {...props}
     />
   )
 }
 
 function ComposerFooterEnd({ className, ...props }: React.ComponentProps<"div">) {
-  return <div data-slot="composer-footer-end" className={cn("flex items-center gap-0.5", className)} {...props} />
+  return <div data-slot="composer-footer-end" className={cn("flex shrink-0 items-center gap-0.5", className)} {...props} />
 }
 
 /**

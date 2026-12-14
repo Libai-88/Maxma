@@ -422,7 +422,10 @@ function fmtTokens(n: number | null): string {
  */
 function TurnUsageLine({ usage }: { usage: TurnUsage }) {
   const parts: string[] = []
-  if (usage.inputTokens !== null || usage.outputTokens !== null) {
+  // 0/0 不是"这轮没消耗"，是渠道没上报 usage（spark 直连就只给耗时）。
+  // 照实显示会读成"模型没读我的字"，所以整项略去，在 title 里说明。
+  const tokensReported = (usage.inputTokens ?? 0) > 0 || (usage.outputTokens ?? 0) > 0
+  if (tokensReported) {
     parts.push(`↑${fmtTokens(usage.inputTokens)} ↓${fmtTokens(usage.outputTokens)}`)
   }
   if (usage.cacheReadTokens !== null && usage.cacheReadTokens > 0) parts.push(`缓存读 ${fmtTokens(usage.cacheReadTokens)}`)
@@ -435,7 +438,7 @@ function TurnUsageLine({ usage }: { usage: TurnUsage }) {
   return (
     <div
       className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-caption tabular-nums text-muted-foreground/80"
-      title={[usage.provider, usage.model].filter(Boolean).join(' / ') || undefined}
+      title={[[usage.provider, usage.model].filter(Boolean).join(' / '), tokensReported ? '' : '该渠道未上报 token 用量'].filter(Boolean).join(' · ') || undefined}
     >
       {usage.model && <span className="truncate max-w-[16ch]">{usage.model}</span>}
       {parts.map((p) => <span key={p}>{p}</span>)}
@@ -486,6 +489,14 @@ export function ChatWindow(props: ChatWindowProps) {  const { sessionId, turns, 
   const glidingRef = useRef(false)
   const [pinned, setPinned] = useState(true)
   const merged = useMemo(() => [...turns, ...(currentTurn ? [currentTurn] : [])], [turns, currentTurn])
+  /** 离开底部那一刻的条数。之后变多，说明脚下还有用户没看见的内容。 */
+  const leftAtRef = useRef(merged.length)
+  const prevPinnedRef = useRef(true)
+  useEffect(() => {
+    // 只在"从贴底变成不贴底"这一拍记账；之后再滚不再改写，否则点永远不亮。
+    if (prevPinnedRef.current && !pinned) leftAtRef.current = merged.length
+    prevPinnedRef.current = pinned
+  }, [pinned, merged.length])
   /** 待落位的视口：切会话时登记，内容长到够长才真正写 scrollTop。 */
   const restoreRef = useRef<{ sid: string; top: number | null; deadline: number } | null>(null)
   /** 跟随 effect 认一下当前会话：切换那一拍由恢复逻辑定位，不要抢着贴底。 */
@@ -641,11 +652,26 @@ export function ChatWindow(props: ChatWindowProps) {  const { sessionId, turns, 
         </div>
       </div>
 
-      {!pinned && (
-        <Button variant="outline" size="icon-sm" className="absolute bottom-4 left-1/2 -translate-x-1/2 elev-1" onClick={jumpToLatest} aria-label="跳到最新">
-          <ArrowDown />
-        </Button>
-      )}
+      {!pinned && (() => {
+        // 光有个箭头，用户不知道"下面到底有没有新东西"：自己在看历史、模型
+        // 还在写，此时按下去可能只是回到一段没变化的旧位置。有新增才点一颗点。
+        const unseen = merged.length > leftAtRef.current || Boolean(isStreaming)
+        return (
+          <Button
+            variant="outline"
+            size="icon-sm"
+            className="absolute bottom-4 left-1/2 -translate-x-1/2 elev-1 animate-in fade-in slide-in-from-bottom-1 duration-150"
+            onClick={jumpToLatest}
+            aria-label={unseen ? '跳到最新（有新内容）' : '跳到最新'}
+            data-unseen={unseen ? 'true' : undefined}
+          >
+            <ArrowDown />
+            {unseen && (
+              <span aria-hidden className="absolute -top-0.5 -right-0.5 size-1.5 rounded-full bg-[var(--brand)] ring-2 ring-background" />
+            )}
+          </Button>
+        )
+      })()}
 
       {!error && retryFailedVisible && onRetryFailed && (
         <div
