@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ChevronDown, GripVertical, Send, StepForward, Trash2 } from 'lucide-react'
 import { Panel } from '@/components/ui/panel'
 import { Button } from '@/components/ui/button'
@@ -53,7 +53,9 @@ export function SteeringWindow({
     else { setText(''); setDismissed(false) }
   }, [visible])
 
-  useEffect(() => {
+  // 与 TaskReviewWindow 同理：位置必须在 paint 前算好。用 useEffect 会先按 CSS 兜底
+  // 的 right/bottom(=视口-16) 画一帧，再跳到 composerReserve=96 那一档，差 80px。
+  useLayoutEffect(() => {
     if (!visible) return
     const box = boxRef.current
     if (!box) return
@@ -129,7 +131,7 @@ export function SteeringWindow({
       // 永远 fixed：此前 `pos === null`（首次使用还没拖过）时退化成
       // `absolute right-4 bottom-32`，会被聊天滚动容器裁切/跟着消息滚走，
       // 看上去就"不是悬浮窗"。没有保存位置时用右下的默认锚点。
-      style={pos ? { left: pos.x, top: pos.y } : { right: 16, bottom: 16 }}
+      style={pos ? { left: pos.x, top: pos.y } : { right: 16, bottom: 16, visibility: 'hidden' }}
     >
       <Panel
         title="实时调整"

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ChevronDown, GripVertical } from 'lucide-react'
 import { Panel } from '@/components/ui/panel'
 import { Button } from '@/components/ui/button'
@@ -48,7 +48,11 @@ export function TaskReviewWindow({
 
   const visible = turnId !== null
 
-  useEffect(() => {
+  // 首帧必须先算好位置再画：state 初值是 null，渲染会落到 CSS 兜底的 right/bottom
+  // （视口 - 16），而真正默认位是 composerReserve=96 那一档，两者差 80px。用 useEffect
+  // 就是"先画在下面一帧，再跳上去"；换成 layout effect 后位置在 paint 前定好，肉眼
+  // 看不到中间位置。
+  useLayoutEffect(() => {
     if (!visible) return
     const box = boxRef.current
     if (!box) return
@@ -115,7 +119,7 @@ export function TaskReviewWindow({
       aria-label="完成后验收"
       data-slot="task-review-window"
       className="fixed z-40 w-[min(360px,calc(100vw-24px))]"
-      style={pos ? { left: pos.x, top: pos.y } : { right: 16, bottom: 16 }}
+      style={pos ? { left: pos.x, top: pos.y } : { right: 16, bottom: 16, visibility: 'hidden' }}
     >
       <Panel
         title="完成后验收"

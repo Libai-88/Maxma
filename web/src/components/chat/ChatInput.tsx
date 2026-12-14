@@ -667,7 +667,7 @@ export function ChatInput(props: ChatInputProps) {
           onDropFiles={(files) => void tip(attachments.pickFiles(files))}
           running={busy}
           canSubmit={canSend && connected && !shellRunning && (text.trim().length > 0 || allRefs.length > 0)}
-          placeholder={connected ? '输入消息…（Enter 发送，Shift+Enter 换行）' : '连接已断开…'}
+          placeholder={!connected ? '连接已断开…' : isStreaming ? '本轮生成中…（要改这一轮用「实时调整」）' : '输入消息…（Enter 发送，Shift+Enter 换行）'}
           className="bg-card"
           textareaProps={{
             'aria-label': '消息输入框',
