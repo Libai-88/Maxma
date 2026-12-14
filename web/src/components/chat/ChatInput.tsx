@@ -534,6 +534,8 @@ export function ChatInput(props: ChatInputProps) {
       setNotice('尚未选择模型，消息没有发出')
       return
     }
+    // 流式中 send() 会被拒，兜底却谎报"连接失败"——说清原因和出口。
+    if (isStreaming) return setNotice('正在生成回复，等本轮结束后再发；要改变这一轮的做法，用「实时调整」')
     if (!providerId || !modelName) {
       // 列表暂时为空时仍允许用上次选中的模型发送；两者都缺失才提示
       setNotice('没有可用的模型，消息没有发出——请先在「模型」里添加渠道')
