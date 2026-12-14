@@ -91,6 +91,28 @@ U7 把 `web/src/components/chat/ChatInput.tsx` 推到 813 行，越过 800 行�
 - `web`：`bun run typecheck` 通过；`bun test` **352 pass / 0 fail**（47 文件，较本轮前 340 增 12 例）；`bun run build` 通过（19.12s）
 - 体量棘轮：通过，0 offender
 
+## 真机复验（2026-12-14 晚，新标签页 829×917 真实视口）
+
+上一轮 U2 因内置浏览器视口 0×0 没能真机复核，这次新开标签页拿到真实视口，补测并全部通过：
+
+| 项 | 真机实测 |
+| --- | --- |
+| U1 | 三标签各 120px，文字区 104/96/36；第二条 `scrollWidth 96 == clientWidth 96` 不截断；关闭按钮 24×24，活动态 `opacity 1`、其余 `0`；tablist `scrollWidth == clientWidth` 无溢出 |
+| U2 | 长会话 log 1371px / 视口 736px；滚到 200 → 切走 → 切回，**`scrollTop` 回到 200**（流式跟随没有把它拽到底） |
+| U3 | 展开采样 `grid-template-rows`：0 → 15.6 → 58.6 → 108 → 160 → 206 → 243 → … → 349px，`transition: grid-template-rows, opacity 0.12s`；收起 0px、`inert=true`、`opacity 0` |
+| U4 | 对话页首屏 7 条骨架全部可见（56×10 / 144×20 / 288×12 / 561×16×4），统一 `rounded-md bg-muted`，无 `/60` 混用 |
+| U5 | 键盘态下 tab 与关闭按钮都是 `0 0 0 2px inset ring/55`；关闭按钮聚焦时 `opacity 1` |
+| U6 | 侧栏 232 → 209 → 189 → 170 → … → 64（约 150ms 连续），`aside` 自身 `overflow: visible`；`localStorage` 写 `1`/`0`；收起后导航 `aria-label` 与 `title` 齐全；展开 64 → 232 |
+| U7 | pill `spark-x2.6` 92×24，title `Spark X2.6 直连 · spark-x2.6`；思考态色 `alpha 0.6`，权限态 `rgb(79,91,84)` 全色 |
+
+真实模型链路：`Spark X2.6 直连 / spark-x2.6` 走通（↑19.9K ↓578，缓存读 448，31.8s）。
+
+## 真机发现（转入下一轮）
+
+- `Magpie 网关`（`http://127.0.0.1:3425/v1`）当时**未监听**，而默认模型正好挂在它下面，首条消息直接失败并降级到 `Maxma 免费模型 / mimo-v2.6-flash-free`，降级后仍失败，气泡里只剩"（发生错误，回复未完成）"。
+- 模型下拉实测 **236 条**，`scrollHeight 7345px` / 可视 351px，**没有搜索框**；`loomy/spark-x2.6`（网关）与 `spark-x2.6`（直连）同名，pill 只显示短名，两者无法分辨。
+- 菜单里 `Magpie 网关` 的 220 个模型被归在 **"Maxma 免费模型"** 标题下，与 `/api/providers` 返回的 `label` 不一致。
+
 ## 未做与遗留
 
 - **MCP 第三方 OAuth**：按用户明确要求排除，本轮未触碰
