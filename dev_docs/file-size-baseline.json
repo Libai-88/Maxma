@@ -1,5 +1,22 @@
 {
   "_comment": "巨型文件体量棘轮基线（每个文件 >800 行）。存量只准降不准涨；新文件越界必须拆分，不许加进基线。",
   "limit": 800,
-  "files": {}
+  "files": {
+    "bun-backend/src/routes/sessions.ts": {
+      "lines": 1194,
+      "meaningful": 1125
+    },
+    "bun-sidecar/src/kernel/bridge-pi.ts": {
+      "lines": 902,
+      "meaningful": 816
+    },
+    "web/src/hooks/useChat.ts": {
+      "lines": 892,
+      "meaningful": 827
+    },
+    "web/src/types/chat-events.ts": {
+      "lines": 828,
+      "meaningful": 761
+    }
+  }
 }

@@ -11,7 +11,8 @@ import { describe, expect, test } from 'bun:test'
 
 import { readFileSync } from 'node:fs'
 
-const typeFile = readFileSync(new URL('../src/types/chat-events.ts', import.meta.url), 'utf8')
+// R13：ChatTurn 定义已从 chat-events.ts 搬到 chatEvents/ui.ts，源文本断言跟着搬。
+const typeFile = readFileSync(new URL('../src/types/chatEvents/ui.ts', import.meta.url), 'utf8')
 const windowFile = readFileSync(new URL('../src/components/chat/ChatWindow.tsx', import.meta.url), 'utf8')
 const eventsFile = readFileSync(new URL('../src/hooks/chat/turnEvents.ts', import.meta.url), 'utf8')
 
