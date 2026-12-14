@@ -8,6 +8,26 @@
 
 import type { ModelInfo } from '@/types/chat'
 
+/**
+ * 选择器里的渠道名。
+ *
+ * 真机上踩到的坑：`magpie`（本机网关，label「Magpie 网关」）被标了 `builtin`，
+ * 于是它下面 220 个模型全挂在「Maxma 免费模型」标题下——渠道名和 /providers 页
+ * 对不上，用户以为自己在用免费池，实际打的是本机网关。
+ *
+ * 有 label 就用 label；只有没写名字时才按 builtin 兜底。
+ */
+export function providerDisplayLabel(provider: {
+  id?: string
+  label?: string
+  builtin?: boolean
+}): string {
+  const label = (provider.label ?? '').trim()
+  if (label) return label
+  if (provider.builtin) return 'Maxma 免费模型'
+  return (provider.id ?? '').trim() || '未命名渠道'
+}
+
 export interface ModelOption {
   /** `provider::name` —— 现有选择器一直用这个作为唯一键。 */
   value: string
@@ -49,8 +69,22 @@ export function modelTriggerLabels(
   const option = options.find((item) => item.value === key)
   if (!option) return { short: key }
   const slash = option.label.lastIndexOf('/')
+  const name = slash >= 0 ? option.label.slice(slash + 1) : option.label
+  // 短名在别的渠道里也出现时，pill 光写 `spark-x2.6` 分不出是「Magpie 网关」还是
+  // 「Spark 直连」——真机就是因为这个把消息打到没启动的本机网关上。撞名才补渠道尾词。
+  const collides = options.some(
+    (item) => item.group !== option.group && (item.label.slice(item.label.lastIndexOf('/') + 1) === name),
+  )
   return {
-    short: slash >= 0 ? option.label.slice(slash + 1) : option.label,
+    short: collides ? `${name} · ${channelTail(option.group)}` : name,
     full: `${option.group} · ${option.label}`,
   }
+}
+
+/** 渠道名里最能区分的那一段：`Spark X2.6 直连` → `直连`，`Magpie 网关` → `网关`。 */
+function channelTail(group: string | undefined): string {
+  // 括号里通常是补充说明（`Jet Hub 自动（临期优先）`），去掉再取最后一段。
+  const cleaned = (group ?? '').replace(/（[^）]*）|\([^)]*\)/g, '').trim()
+  const parts = cleaned.split(/\s+/).filter(Boolean)
+  return parts.length > 0 ? parts[parts.length - 1] : ''
 }

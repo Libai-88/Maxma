@@ -6,6 +6,7 @@ import type {
 import type { ModelInfo, ChatContextUsage } from '@/types/chat'
 import { api } from '@/api'
 import { isLocalProvider } from '@/utils/provider'
+import { providerDisplayLabel } from '@/lib/modelOptions'
 import { safeGetItem, safeKeys, safeRemoveItem } from '@/lib/storage'
 
 export type { ChatContextUsage, ModelInfo } from '@/types/chat'
@@ -541,7 +542,7 @@ export const useChatStore = create<ChatState>()((set, get) => ({
                 const modelInfo: ModelInfo = {
                   id: `${p.id}/${m}`,
                   provider: p.id,
-                  providerLabel: p.builtin ? 'Maxma 免费模型' : (p.label || p.id),
+                  providerLabel: providerDisplayLabel({ id: p.id, label: p.label, builtin: p.builtin }),
                   name: m,
                   contextWindow: p.context_window || 128000,
                   ...(visionModels ? (visionModels.has(m) ? { supportsVision: true } : {}) : (p.supports_vision === true ? { supportsVision: true } : {})),

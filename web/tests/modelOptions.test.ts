@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 
-import { buildModelOptions, modelTriggerLabels } from '../src/lib/modelOptions.ts'
+import { buildModelOptions, modelTriggerLabels, providerDisplayLabel } from '../src/lib/modelOptions.ts'
 import type { ModelInfo } from '../src/types/chat.ts'
 
 function model(patch: Partial<ModelInfo> & Pick<ModelInfo, 'provider' | 'name'>): ModelInfo {
@@ -36,6 +36,24 @@ describe('模型下拉分组', () => {
   })
 })
 
+describe('渠道显示名', () => {
+  test('有 label 就用 label——本机网关不该顶替成"Maxma 免费模型"', () => {
+    expect(providerDisplayLabel({ id: 'magpie', label: 'Magpie 网关', builtin: true })).toBe('Magpie 网关')
+  })
+
+  test('没写 label 时 builtin 才兜底成 Maxma 免费模型', () => {
+    expect(providerDisplayLabel({ id: 'opencode-zen', builtin: true })).toBe('Maxma 免费模型')
+  })
+
+  test('非 builtin 且没名字就退回渠道 id', () => {
+    expect(providerDisplayLabel({ id: 'spark-direct' })).toBe('spark-direct')
+  })
+
+  test('全是空白也不产出一个空标题', () => {
+    expect(providerDisplayLabel({ id: '  ', label: '   ' })).toBe('未命名渠道')
+  })
+})
+
 describe('模型 pill 文案', () => {
   const options = buildModelOptions([
     model({ provider: 'maxma-free', name: 'spark-x2.6', providerLabel: 'Maxma 免费模型', displayName: 'loomy/spark-x2.6' }),
@@ -60,5 +78,21 @@ describe('模型 pill 文案', () => {
   test('选项里没有这个 key 时退回 key 本身，不显示空白', () => {
     expect(modelTriggerLabels('gone::model', options).short).toBe('gone::model')
     expect(modelTriggerLabels('gone::model', options).full).toBeUndefined()
+  })
+
+  test('短名在别的渠道撞车时，pill 补渠道尾词', () => {
+    const ambiguous = buildModelOptions([
+      model({ provider: 'magpie', name: 'spark-x2.6', providerLabel: 'Magpie 网关', displayName: 'loomy/spark-x2.6' }),
+      model({ provider: 'spark-direct', name: 'spark-x2.6', providerLabel: 'Spark X2.6 直连', displayName: 'spark-x2.6' }),
+    ])
+    expect(modelTriggerLabels('magpie::spark-x2.6', ambiguous).short).toBe('spark-x2.6 · 网关')
+    expect(modelTriggerLabels('spark-direct::spark-x2.6', ambiguous).short).toBe('spark-x2.6 · 直连')
+  })
+
+  test('不撞名就保持干净，不给自己加戏', () => {
+    const solo = buildModelOptions([
+      model({ provider: 'spark-direct', name: 'spark-x2.6', providerLabel: 'Spark X2.6 直连', displayName: 'spark-x2.6' }),
+    ])
+    expect(modelTriggerLabels('spark-direct::spark-x2.6', solo).short).toBe('spark-x2.6')
   })
 })
