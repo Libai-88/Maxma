@@ -5,6 +5,7 @@ import { Toaster } from '@/components/ui/sonner'
 import { ErrorBoundary } from '@/components/common/ErrorBoundary'
 import { ConfirmDialog } from '@/components/common/ConfirmDialog'
 import { Sidebar } from '@/components/layout/Sidebar'
+import { Skeleton } from '@/components/ui/skeleton'
 import { startNewSession } from '@/lib/sessionIntent'
 import { useExtensionUpdateNotice } from '@/hooks/useExtensionUpdateNotice'
 import { useMediaViewer } from '@/components/common/MediaViewer'
@@ -20,6 +21,10 @@ const MediaViewer = lazy(() => import('@/components/common/MediaViewer').then((m
  * `Suspense fallback={null}` 的代价：第一次按 Ctrl+K 时 chunk 还在路上，
  * 屏幕上一片空白，看起来像快捷键没生效。占位先把遮罩与面板外壳画出来，
  * 真实面板到了再换进去——用户看到的是"正在开"，不是"没反应"。
+ *
+ * 2026-12：原来这里是 9 条手写的 `animate-pulse`，还混着 `bg-muted` 与
+ * `bg-muted/60` 两种深浅，同一屏里像两套加载态。改用共享 `<Skeleton>`，
+ * 一种底色、一种节奏，行高对齐真实行（36px），换真内容时不跳。
  */
 function OverlaySkeleton({ side }: { side: 'center' | 'left' }) {
   return (
@@ -27,14 +32,18 @@ function OverlaySkeleton({ side }: { side: 'center' | 'left' }) {
       {side === 'center' ? (
         <div className="mx-auto mt-[12vh] w-[min(680px,92vw)] rounded-xl border border-border bg-popover p-2 shadow-lg">
           <div className="mb-2 flex items-center gap-2 px-2 py-1.5">
-            <div className="h-4 w-4 animate-pulse rounded bg-muted" />
-            <div className="h-3 w-28 animate-pulse rounded bg-muted" />
+            <Skeleton className="size-4 rounded" />
+            <Skeleton className="h-3 w-28" />
           </div>
-          {[0, 1, 2].map((row) => <div key={row} className="mb-1 h-9 animate-pulse rounded-md bg-muted/60" />)}
+          <div className="flex flex-col gap-1">
+            {[0, 1, 2].map((row) => <Skeleton key={row} className="h-9" />)}
+          </div>
         </div>
       ) : (
         <div className="h-full w-[min(360px,84vw)] border-r border-border bg-popover p-3 shadow-xl">
-          {[0, 1, 2, 3].map((row) => <div key={row} className="mb-2 h-9 animate-pulse rounded-md bg-muted/60" />)}
+          <div className="flex flex-col gap-2">
+            {[0, 1, 2, 3].map((row) => <Skeleton key={row} className="h-9" />)}
+          </div>
         </div>
       )}
     </div>
