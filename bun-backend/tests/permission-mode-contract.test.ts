@@ -246,7 +246,7 @@ describe("权限模式 REST 契约（AG-PERM-001 / PERM-LIVE-001）", () => {
     // 3) 消费方必须运行时 import 单源（拿不到常量 = 只能再抄一份）。
     const consumers: Record<string, string> = {
       "bun-sidecar/src/kernel/bridge-pi.ts": "RPC 入参校验",
-      "bun-backend/src/routes/sessions.ts": "REST 返回值",
+      "bun-backend/src/routes/sessions/shared.ts": "REST 返回值",
     };
     for (const [rel, role] of Object.entries(consumers)) {
       const src = stripComments(read(rel));
@@ -535,11 +535,11 @@ describe("档位写入必须广播（PERM-ANNOUNCE-001）", () => {
     expect(payloadKey, "载荷字段名必须是 permission_mode（与 REST 视图同名）").toBe("permission_mode");
 
     // 前端类型：接的是同一个事件名、读的是同一个字段名
-    const typesSrc = stripComments(read("web/src/types/chat-events.ts"));
+    const typesSrc = stripComments(read("web/src/types/chatEvents/interaction.ts"));
     const feEvent = typesSrc.match(
       /export interface PermissionModeUpdatedEvent \{\s*type: '([a-z_]+)'\s*payload: \{\s*([a-z_]+):/u,
     );
-    expect(feEvent, "web/src/types/chat-events.ts 里找不到 PermissionModeUpdatedEvent").not.toBeNull();
+    expect(feEvent, "web/src/types/chatEvents/interaction.ts 里找不到 PermissionModeUpdatedEvent").not.toBeNull();
     expect(feEvent![1]!, "前端事件名与 kernel 广播的不是同一条").toBe(eventName);
     expect(feEvent![2]!, "前端读的字段名与 kernel 广播的不是同一个").toBe(payloadKey);
 
@@ -582,10 +582,10 @@ describe("档位写入必须广播（PERM-ANNOUNCE-001）", () => {
   test("反副本：档位广播不许在后端/前端另建第二份状态真值", () => {
     // 只有 kernel 的 writePermissionMode 能写 record.permissionMode；后端路由/前端
     // 若各自缓存一份"当前档位"并据此判断，就是回到本次漂移的老路。
-    const backendSrc = stripComments(read("bun-backend/src/routes/sessions.ts"));
+    const backendSrc = stripComments(sourceFiles("bun-backend/src/routes/sessions").map(read).join("\n"));
     expect(
       backendSrc,
-      "sessions.ts 不许自己写 record.permissionMode——单写者在 kernel，否则广播会漏",
+      "routes/sessions/* 不许自己写 record.permissionMode——单写者在 kernel，否则广播会漏",
     ).not.toMatch(/record\.permissionMode\s*=/);
 
     const kernelSrc = stripComments(kernelBridgeSource());
@@ -594,3 +594,5 @@ describe("档位写入必须广播（PERM-ANNOUNCE-001）", () => {
     expect(kernelSrc).toMatch(/function writePermissionMode\(/);
   });
 });
+
+
