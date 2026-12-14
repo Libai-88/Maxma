@@ -840,6 +840,13 @@
   color: var(--foreground);
 }
 
+/* 四个页签原来只有浏览器默认的焦点框，和外站其余部分的 2px 环对不上。
+   用 inset 环：页签条本身贴着分隔线，向外的环会被裁成一条边。 */
+.detail-tab:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+
 .detail-tab-count {
   font-family: var(--font-mono);
   font-size: 0.6875rem;

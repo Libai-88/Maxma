@@ -5,6 +5,7 @@ import { RefreshCw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
+import { focusRingInset } from '@/lib/ui'
 import { EmptyState } from '@/components/common/EmptyState'
 import { api } from '@/api'
 import { ExtCard } from '@/components/extensions/ExtCard'
@@ -158,6 +159,7 @@ export default function ExtensionView() {
             aria-selected={activeTab === t.id}
             className={cn(
               'min-h-9 border-b-2 px-4 font-mono text-micro transition-colors duration-fast ease-standard first:pl-0',
+              focusRingInset,
               activeTab === t.id ? 'border-brand text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground',
             )}
             onClick={() => setTab(t.id)}
