@@ -119,6 +119,9 @@ export function McpSection() {
         headers: objToLines(full.headers),
         timeout: full.timeout != null ? String(full.timeout) : '',
         tls_verify: full.tls_verify !== false,
+        exposure: full.exposure ?? 'codemode',
+        tool_exposure: full.tool_exposure ? JSON.stringify(full.tool_exposure, null, 2) : '',
+        protocol: full.protocol ?? 'auto',
         allowed_tools: (full.allowed_tools || []).join('\n'),
         blocked_tools: (full.blocked_tools || []).join('\n'),
       })
@@ -180,6 +183,25 @@ export function McpSection() {
     if (allowed.length) body.allowed_tools = allowed
     const blocked = linesToArray(form.blocked_tools)
     if (blocked.length) body.blocked_tools = blocked
+    body.exposure = form.exposure
+    body.protocol = form.protocol
+    if (form.tool_exposure.trim()) {
+      try {
+        const parsed = JSON.parse(form.tool_exposure) as unknown
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('必须是 JSON 对象')
+        const allowed = new Set(['codemode', 'deferred', 'direct', 'hidden'])
+        for (const [name, value] of Object.entries(parsed as Record<string, unknown>)) {
+          if (!name.trim() || typeof value !== 'string' || !allowed.has(value)) {
+            throw new Error(`工具 ${name || '(空)'} 的暴露策略必须是 codemode/deferred/direct/hidden`)
+          }
+        }
+        body.tool_exposure = parsed as Record<string, 'codemode' | 'deferred' | 'direct' | 'hidden'>
+      } catch (e) {
+        setSaveMessage('单工具暴露覆盖格式错误：' + (e instanceof Error ? e.message : String(e)))
+        setSaveMessageOk(false)
+        return
+      }
+    }
 
     setSaving(true)
     setSaveMessage('')
@@ -293,7 +315,7 @@ export function McpSection() {
                     <div className="flex items-baseline justify-between gap-2">
                       <span className="truncate text-ui font-medium text-foreground">{s.server_id}</span>
                       <div className="flex shrink-0 items-center gap-2">
-                        <span className="font-mono text-micro text-muted-foreground">{s.transport === 'streamable_http' ? 'HTTP' : s.transport === 'stdio' ? 'stdio' : s.transport}</span>
+                        <span className="font-mono text-micro text-muted-foreground">{s.transport === 'streamable_http' ? 'HTTP' : s.transport === 'stdio' ? 'stdio' : s.transport}{s.exposure ? ` · ${s.exposure}` : ''}</span>
                         <button
                           type="button"
                           title={s.enabled ? '已启用' : '已停用'}

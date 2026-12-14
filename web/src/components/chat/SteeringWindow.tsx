@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ChevronDown, GripVertical, Send, StepForward } from 'lucide-react'
+import { ChevronDown, GripVertical, Send, StepForward, Trash2 } from 'lucide-react'
 import { Panel } from '@/components/ui/panel'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
@@ -27,14 +27,18 @@ export function SteeringWindow({
   onSteer,
   onFollowUp,
   queued = { steering: [], followUp: [] },
+  onClearQueue,
 }: {
   visible: boolean
   onSteer: (message: string) => boolean
   onFollowUp: (message: string) => boolean
   /** QUEUE-001：pi 的排队快照。连发多条时用户要能看到"还有几条在排队"。 */
   queued?: { steering: string[]; followUp: string[] }
+  /** QUEUE-CLEAR-002：清空排队并把文本回填输入框（pi Esc 的“清队列”语义）。 */
+  onClearQueue?: () => Promise<number> | number | void
 }) {
   const [text, setText] = useState('')
+  const [clearing, setClearing] = useState(false)
   const [dismissed, setDismissed] = useState(false)
   const [collapsed, setCollapsed] = useState(() => {
     try { return localStorage.getItem(COLLAPSED_KEY) === '1' } catch { return false }
@@ -180,6 +184,22 @@ export function SteeringWindow({
                         <li key={i} className="truncate text-foreground/80">{m}</li>
                       ))}
                     </ul>
+                  </div>
+                )}
+                {onClearQueue && (
+                  <div className="mt-1 flex justify-end">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={clearing}
+                      onClick={async () => {
+                        setClearing(true)
+                        try { await onClearQueue() } finally { setClearing(false) }
+                      }}
+                      title="清空排队消息，并把文本放回输入框"
+                    >
+                      <Trash2 data-icon="inline-start" /> 清空排队
+                    </Button>
                   </div>
                 )}
               </div>

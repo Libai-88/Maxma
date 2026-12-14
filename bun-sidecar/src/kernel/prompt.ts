@@ -10,11 +10,19 @@
  */
 
 import type { PiDoneGuard } from "./events";
+import type { PromptImage } from "./prompt-images";
 
 /** pi AgentSession 的 prompt/abort 最小结构面（官方签名）。 */
 export interface PiPromptCapableSession {
-  prompt(text: string, options?: { streamingBehavior?: "steer" | "followUp" }): Promise<void>;
+  prompt(
+    text: string,
+    options?: { streamingBehavior?: "steer" | "followUp"; images?: PromptImage[] },
+  ): Promise<void>;
   abort(): Promise<void>;
+}
+
+export interface PiPromptOptions {
+  images?: PromptImage[];
 }
 
 function errorDiagnostics(error: unknown): Record<string, unknown> {
@@ -34,6 +42,7 @@ export async function orchestratePiPrompt(
   message: string,
   guard: PiDoneGuard,
   sink: (event: { type: string; payload: Record<string, unknown> }) => void,
+  options: PiPromptOptions = {},
   timeoutMs: number = 600_000,
 ): Promise<void> {
   let timedOut = false;
@@ -56,7 +65,7 @@ export async function orchestratePiPrompt(
 
   try {
     await Promise.race([
-      session.prompt(message),
+      session.prompt(message, options),
       new Promise<void>((resolve) => {
         // 仅超时后生效：等待 abort 传播的宽限期，随后解除队列阻塞
         if (!timedOut) return;

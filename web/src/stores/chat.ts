@@ -97,6 +97,8 @@ export interface SessionChannel {
   ws: WebSocket | null
   connected: boolean
   isStreaming: boolean
+  /** 用户 shell（`!` / `/shell`）执行中：与模型流式分开，停止走 abortShell。 */
+  shellRunning: { command: string; turnId: string } | null
   isAwaitingUser: boolean
   turns: ChatTurn[]
   currentTurn: ChatTurn | null
@@ -183,6 +185,7 @@ export interface GoalChannelState {
 function createChannel(): SessionChannel {
   return {
     ws: null, connected: false, isStreaming: false, isAwaitingUser: false,
+    shellRunning: null,
     turns: [], currentTurn: null, error: null, errorCategory: null,
     errorTraceId: null, errorDiagnostic: null, contextUsage: null, taskTrackerData: null,
     queue: { steering: [], followUp: [] },

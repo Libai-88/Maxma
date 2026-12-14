@@ -247,6 +247,19 @@ function TurnBlock({ turn, isLast, hideThinking, onAction, onCite, onPin, onSend
           <div className="max-w-[78%] rounded-[8px] border border-[var(--nd-rule)] bg-[var(--nd-paper-raised)] px-4 py-3 text-body leading-relaxed text-foreground">
             <p className="nd-eyebrow mb-1.5">你</p>
             <StickerRichText content={turn.userMessage} markdown={false} />
+            {turn.images && turn.images.length > 0 && (
+              <div className="mt-2 flex flex-wrap gap-2">
+                {turn.images.map((src, i) => (
+                  <img
+                    key={`${turn.id}-image-${i}`}
+                    src={src}
+                    alt="随消息发送的图片"
+                    loading="lazy"
+                    className="max-h-56 max-w-full rounded-[6px] border border-[var(--nd-rule)] object-contain"
+                  />
+                ))}
+              </div>
+            )}
           </div>
         </div>
       )}

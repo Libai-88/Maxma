@@ -39,7 +39,7 @@ export default function ProvidersView() {
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
   const [creating, setCreating] = useState(false)
-  const [form, setForm] = useState({ label: '', provider_type: 'openai', base_url: PRESETS[0].baseUrl, api_key: '', reasoning: false })
+  const [form, setForm] = useState({ label: '', provider_type: 'openai', base_url: PRESETS[0].baseUrl, api_key: '', reasoning: false, supports_vision: false })
   const [testing, setTesting] = useState<string | null>(null)
   const [health, setHealth] = useState<Record<string, { ok: boolean; message?: string }>>({})
   const [discovering, setDiscovering] = useState<string | null>(null)
@@ -274,9 +274,9 @@ export default function ProvidersView() {
     if (!form.label.trim() || !form.api_key.trim()) { showToast('请填写名称与 API Key', 'warning'); return }
     setCreating(true)
     try {
-      await api.createProvider({ label: form.label.trim(), provider_type: form.provider_type, base_url: form.base_url, api_key: form.api_key, reasoning: form.reasoning, ...(pickedModels.length ? { models: pickedModels } : {}) } as Partial<ProviderConfig>)
+      await api.createProvider({ label: form.label.trim(), provider_type: form.provider_type, base_url: form.base_url, api_key: form.api_key, reasoning: form.reasoning, supports_vision: form.supports_vision, ...(pickedModels.length ? { models: pickedModels } : {}) } as Partial<ProviderConfig>)
       showToast('已添加渠道')
-      setForm({ label: '', provider_type: 'openai', base_url: PRESETS[0].baseUrl, api_key: '', reasoning: false })
+      setForm({ label: '', provider_type: 'openai', base_url: PRESETS[0].baseUrl, api_key: '', reasoning: false, supports_vision: false })
       setFormModels([]); setPickedModels([])
       await load()
     } catch (e) {
@@ -576,7 +576,13 @@ export default function ProvidersView() {
                           <h3 className="provider-name truncate">{p.label}</h3>
                           <div className="provider-badge">
                             <span className="provider-dot" aria-hidden />
-                            {p.builtin ? '内置免费通道' : p.api_key_configured === false ? '未配置 Key' : '已配置凭据'}
+                            {p.builtin
+                              ? '内置免费通道'
+                              : p.api_key_status === 'decrypt_failed'
+                                ? '凭据不可解密'
+                                : p.api_key_configured === false
+                                  ? '未配置 Key'
+                                  : '已配置凭据'}
                             <span aria-hidden>·</span>
                             {p.models.length} 个模型
                           </div>
@@ -584,6 +590,11 @@ export default function ProvidersView() {
                         <Switch checked={p.enabled !== false} onCheckedChange={() => void toggleProvider(p)} aria-label={`启用 ${p.label}`} />
                       </div>
                       <div className="provider-url" title={p.base_url}>{p.base_url}</div>
+                      {p.api_key_status === 'decrypt_failed' && (
+                        <p className="mt-2 flex items-center gap-1 font-mono text-micro text-destructive">
+                          <XCircle className="size-3" /> 密文存在，但当前 credential.key 解不开；请重新填写 API Key。
+                        </p>
+                      )}
                       {st && (
                         <p className={st.ok ? 'mt-2 flex items-center gap-1 font-mono text-micro text-status-done' : 'mt-2 flex items-center gap-1 font-mono text-micro text-destructive'}>
                           {st.ok ? <CheckCircle2 className="size-3" /> : <XCircle className="size-3" />} {st.ok ? '连接正常' : st.message}
@@ -702,6 +713,10 @@ export default function ProvidersView() {
                   <label className="flex items-center justify-between gap-2 text-meta text-muted-foreground sm:col-span-2">
                     <span>该渠道的模型支持思考档位<span className="ml-1 opacity-70">（开启后可在输入框底部切换思考强度）</span></span>
                     <Switch checked={form.reasoning} onCheckedChange={(v) => setForm({ ...form, reasoning: v })} aria-label="支持思考档位" />
+                  </label>
+                  <label className="flex items-center justify-between gap-2 text-meta text-muted-foreground sm:col-span-2">
+                    <span>该渠道的模型支持图片输入<span className="ml-1 opacity-70">（开启后图片附件会作为 pi 原生 ImageContent 发送）</span></span>
+                    <Switch checked={form.supports_vision} onCheckedChange={(v) => setForm({ ...form, supports_vision: v })} aria-label="支持图片输入" />
                   </label>
                 </div>
                 <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--nd-rule)] pt-3">

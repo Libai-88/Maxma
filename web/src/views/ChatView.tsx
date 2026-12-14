@@ -72,8 +72,15 @@ export default function ChatView() {
     removeTurns, dismissError, privateMode, setPrivateMode, autoApprove, setAutoApprove,
     reconnectExhausted, reconnect, reconnectAttempts, disconnectedAt, foreignTurnActive, goalState, contextUsage,
     sendPlanMode, sendCheckpointAction, sendGoalAction, reloadTurnsFromBackend, queuedMessages,
+    shellRunning, clearQueuedMessages,
     historyHasMore, historyLoading, loadEarlierHistory,
   } = chat
+
+  const stopCurrent = () => {
+    void cancel().then((ok) => {
+      if (!ok) window.dispatchEvent(new CustomEvent('maxma:error', { detail: { message: '连接已断开，无法停止当前任务' } }))
+    })
+  }
 
   const [providerLoadFailed, setProviderLoadFailed] = useState(false)
   const [providerRetrying, setProviderRetrying] = useState(false)
@@ -196,15 +203,15 @@ export default function ChatView() {
   // （它们都要导航，放在 Router 里才不会一开始就派发失效事件）。
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || !isStreaming) return
+      if (e.key !== 'Escape' || (!isStreaming && !shellRunning)) return
       // 弹窗自己已经处理过 Esc（Radix 会 preventDefault）：关确认框不应顺带取消生成。
       if (e.defaultPrevented) return
       if ((e.target as Element | null)?.closest?.('[role="dialog"],[role="alertdialog"]')) return
-      cancel()
+      void cancel()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [isStreaming, cancel])
+  }, [isStreaming, shellRunning, cancel])
 
   const onModelChange = (providerId: string, modelName: string) => {
     safeSetItem(SELECTED_PROVIDER_KEY, providerId)
@@ -646,7 +653,7 @@ export default function ChatView() {
                   （真机验过 cancel 对非发起方同样生效，provider 流会被真的中止）。 */}
               <button
                 type="button"
-                onClick={() => { if (!cancel()) window.dispatchEvent(new CustomEvent('maxma:error', { detail: { message: '连接已断开，无法停止当前任务' } })) }}
+                onClick={stopCurrent}
                 data-slot="foreign-turn-stop"
                 className="shrink-0 font-mono text-micro underline underline-offset-2 hover:text-foreground"
               >
@@ -671,6 +678,7 @@ export default function ChatView() {
               <ChatInput
                 sessionId={sessionId}
                 isStreaming={isStreaming}
+                shellRunning={Boolean(shellRunning)}
                 connected={connected}
                 // 模型列表可能暂时为空（provider 刷新/插件重载），但已选中的
                 // provider/model 仍可发送；真正缺模型由 ChatInput 给出明确提示。
@@ -679,7 +687,7 @@ export default function ChatView() {
                 initialProviderId={safeGetItem(SELECTED_PROVIDER_KEY) || ''}
                 initialModelName={safeGetItem(SELECTED_MODEL_KEY) || ''}
                 onSend={onSend}
-                onStop={() => { if (!cancel()) window.dispatchEvent(new CustomEvent('maxma:error', { detail: { message: '连接已断开，无法停止当前任务' } })) }}
+                onStop={stopCurrent}
                 onModelChange={onModelChange}
                 onSlashCommand={onSlashCommand}
                 onShellCommand={(command, exclude) => runShellCommand(command, exclude, sessionId)}
@@ -700,6 +708,7 @@ export default function ChatView() {
           onSteer={(message) => sendCollaboration('steer', message)}
           onFollowUp={(message) => sendCollaboration('follow_up', message)}
           queued={queuedMessages}
+          onClearQueue={clearQueuedMessages}
         />
 
         {/* 完成后验收：悬浮小窗。回答结束即出现并**一直保持悬浮**，直到

@@ -90,6 +90,29 @@ export function McpFormView({
           </label>
         </FormField>
 
+        <FormField label="工具暴露策略">
+          <select className={fieldClass} value={form.exposure} onChange={(e) => patch({ exposure: e.target.value as McpForm['exposure'] })}>
+            <option value="codemode">codemode（默认：由脚本调用）</option>
+            <option value="deferred">deferred（tool_search 按需加载）</option>
+            <option value="direct">direct（直接声明给模型）</option>
+            <option value="hidden">hidden（注册但不可达）</option>
+          </select>
+        </FormField>
+        <FormField label="协议版本">
+          <select className={fieldClass} value={form.protocol} onChange={(e) => patch({ protocol: e.target.value as McpForm['protocol'] })}>
+            <option value="auto">auto（默认，先 initialize）</option>
+            <option value="2026-07-28">2026-07-28（无状态修订版）</option>
+          </select>
+        </FormField>
+        <FormField label="单工具暴露覆盖（JSON，可选）" hint='例如 {"read_file":"direct","write_*":"hidden"}；键为工具名，* 可作通配'>
+          <textarea
+            className={cn(fieldClass, 'h-20 py-1.5')}
+            value={form.tool_exposure}
+            placeholder='{"read_file":"direct"}'
+            onChange={(e) => patch({ tool_exposure: e.target.value })}
+          />
+        </FormField>
+
         {form.transport === 'stdio' ? (
           <>
             <FormField label="命令" hint="npx / python / node / docker 等（仅 stdio）">

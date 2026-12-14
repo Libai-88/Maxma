@@ -18,6 +18,10 @@ export interface ToolMention {
   name: string
   label?: string
   description?: string
+  /** tool = 工具提及；file = 工作区文件路径提及（pi 的 @ 文件补全）。 */
+  kind?: 'tool' | 'file'
+  /** 文件项的真实相对路径；工具项为空。 */
+  path?: string
 }
 
 export interface SlashCandidate {
@@ -102,7 +106,7 @@ export function LinkInputPopover({
   )
 }
 
-/** `@` 工具提及补全。 */
+/** `@` 补全：工作区文件 + 工具提及。 */
 export function AtMentionList({
   matches,
   active,
@@ -112,13 +116,13 @@ export function AtMentionList({
   matches: readonly ToolMention[]
   active: number
   onHover: (index: number) => void
-  onPick: (name: string) => void
+  onPick: (mention: ToolMention) => void
 }) {
   return (
-    <div role="listbox" id={AT_LIST_ID} aria-label="工具提及" className="absolute bottom-full left-0 right-0 z-30 mb-2 max-h-56 overflow-y-auto scrollbar-thin rounded-xl bg-popover p-2">
+    <div role="listbox" id={AT_LIST_ID} aria-label="文件与工具提及" className="absolute bottom-full left-0 right-0 z-30 mb-2 max-h-56 overflow-y-auto scrollbar-thin rounded-xl bg-popover p-2">
       {matches.map((tool, index) => (
         <button
-          key={tool.name}
+          key={`${tool.kind ?? 'tool'}:${tool.path ?? tool.name}`}
           type="button"
           role="option"
           id={atOptionId(index)}
@@ -126,10 +130,13 @@ export function AtMentionList({
           data-active={index === active ? 'true' : undefined}
           className={cn('flex w-full items-baseline gap-2 rounded-lg px-2.5 py-1.5 text-left text-ui', interactive, focusRing, 'hover:bg-accent/50 aria-selected:bg-accent')}
           onMouseEnter={() => onHover(index)}
-          onClick={() => onPick(tool.name)}
+          onClick={() => onPick(tool)}
         >
           <span className="font-mono text-meta">@{tool.name}</span>
           <span className="truncate text-muted-foreground">{tool.label || tool.description || ''}</span>
+          {tool.kind === 'file' && (
+            <span className="ml-auto shrink-0 rounded-sm bg-muted px-1.5 py-0.5 text-caption text-muted-foreground">文件</span>
+          )}
         </button>
       ))}
     </div>

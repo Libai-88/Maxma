@@ -690,7 +690,7 @@ export async function handlePiCreateSession(
 import { writePermissionMode } from "./bridge/permission-write";
 import { rpcUserResponse, rpcExtensionUiResponse, rpcSetAutoApprove, rpcReloadMcpForSession } from "./bridge/interaction";
 import { rpcGetSettings, rpcSetSettings, rpcSetPermissionMode } from "./bridge/settings-permission";
-import { rpcPrompt, rpcSteer, rpcCancel, rpcDestroySession, rpcGetHealth, rpcGetSessionState, rpcSetThinkingLevel, rpcCycleThinkingLevel, rpcAbortRetry, rpcBash, rpcClearQueue } from "./bridge/session-lifecycle";
+import { rpcPrompt, rpcSteer, rpcCancel, rpcDestroySession, rpcGetHealth, rpcGetSessionState, rpcSetThinkingLevel, rpcCycleThinkingLevel, rpcAbortRetry, rpcBash, rpcAbortBash, rpcClearQueue } from "./bridge/session-lifecycle";
 import { rpcCheckpointAction, rpcSetPlanMode, rpcPlanAction, rpcGoalAction, rpcGetGoalState } from "./bridge/plan-goal";
 import {
   rpcAbortCompaction, rpcGetThinkingLevels, rpcGetContextUsage, rpcReloadSessionResources,
@@ -736,6 +736,7 @@ export async function handlePiSessionRpc(
   // 用户 shell 模式：pi CLI 的 `!` / `!!`。不经过模型，但结果进上下文（或
   // exclude_from_context 时只留在会话历史里）。
   if (method === "bash") { return rpcBash(ctx); }
+  if (method === "abort_bash") { return rpcAbortBash(ctx); }
 
   if (method === "destroy_session") { return rpcDestroySession(ctx); }
 

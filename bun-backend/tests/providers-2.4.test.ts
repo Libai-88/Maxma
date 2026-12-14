@@ -105,7 +105,7 @@ describe("providers CRUD（阶段 2.4）", () => {
     expect((await app.request("/api/providers/myprov", { headers: h })).status).toBe(404);
   }, 20000);
 
-  test("可选字段全部落库：reasoning / max_tokens / temperature / top_p / timeout（THINK-CAP-002）", async () => {
+  test("可选字段全部落库：reasoning / supports_vision / max_tokens / temperature / top_p / timeout（THINK-CAP-002）", async () => {
     // 事故形状：POST 只把 context_window 写进条目，max_tokens / temperature /
     // top_p / timeout / extra_headers 校验完就丢——表单能填、保存后读不回来。
     // reasoning 更是从来不存在，于是 kernel 对所有自定义渠道硬编码
@@ -127,11 +127,13 @@ describe("providers CRUD（阶段 2.4）", () => {
         top_p: 0.9,
         timeout: 60,
         reasoning: true,
+        supports_vision: true,
       }),
     });
     expect(created.status).toBe(200);
     const body = (await created.json()) as Record<string, unknown>;
     expect(body.reasoning).toBe(true);
+    expect(body.supports_vision).toBe(true);
     expect(body.max_tokens).toBe(4096);
     expect(body.temperature).toBe(0.7);
     expect(body.top_p).toBe(0.9);
@@ -143,6 +145,7 @@ describe("providers CRUD（阶段 2.4）", () => {
     };
     const again = list.providers.find((p) => p.id === "optprov");
     expect(again?.reasoning).toBe(true);
+    expect(again?.supports_vision).toBe(true);
     expect(again?.max_tokens).toBe(4096);
 
     // 不声明 reasoning 时不写该字段（缺省 = false，不污染既有 providers.yaml）
@@ -153,6 +156,7 @@ describe("providers CRUD（阶段 2.4）", () => {
     });
     expect(plain.status).toBe(200);
     expect(((await plain.json()) as Record<string, unknown>).reasoning).toBeUndefined();
+    expect(((await (await app.request("/api/providers", { headers: h })).json()) as { providers: Array<Record<string, unknown>> }).providers.find((p) => p.id === "plainprov")?.supports_vision).toBeUndefined();
   });
 
   test("校验：缺字段/空 label/非法 URL → 422 Pydantic 形状", async () => {
@@ -235,6 +239,30 @@ describe("providers CRUD（阶段 2.4）", () => {
     expect(r.exitCode).toBe(0);
     expect(r.stdout.toString().trim()).toBe("sk-python-check-42");
   }, 20000);
+
+  test("凭据自检：可解密才 api_key_configured，密钥不匹配暴露 decrypt_failed", async () => {
+    const { encryptApiKeyIfNeeded, providerCredentialStatus, publicProvider } = await import(
+      "../src/routes/providers"
+    );
+    const { generateFernetKey } = await import("../src/security/credential-envelope");
+    const ciphertext = encryptApiKeyIfNeeded("sk-health-check");
+
+    expect(providerCredentialStatus(ciphertext)).toBe("ok");
+    const healthy = publicProvider({ id: "healthy", api_key: ciphertext });
+    expect(healthy.api_key_configured).toBe(true);
+    expect(healthy.api_key_status).toBe("ok");
+
+    // 模拟换机/迁移后 credential.key 与 providers.yaml 密文不匹配。
+    fs.writeFileSync(path.join(dataDir, "api", "data", "credential.key"), generateFernetKey(), "utf8");
+    expect(providerCredentialStatus(ciphertext)).toBe("decrypt_failed");
+    const broken = publicProvider({ id: "broken", api_key: ciphertext });
+    expect(broken.api_key_configured).toBe(false);
+    expect(broken.api_key_status).toBe("decrypt_failed");
+    expect(broken.api_key).toBe("");
+
+    expect(providerCredentialStatus("")).toBe("missing");
+    expect(publicProvider({ id: "empty", api_key: "" }).api_key_status).toBe("missing");
+  });
 
   test("encrypt-keys 迁移：明文加密、已加密跳过（幂等）", async () => {
     const { loadProviders, saveProviders, migratePlaintextKeysToEncrypted } = await import(

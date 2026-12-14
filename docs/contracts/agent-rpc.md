@@ -12,9 +12,11 @@
 | `create_session` | `{ model, provider?, base_url?, api_key?, provider_type?, context_window?, max_tokens?, system_prompt?, append_system_prompt?, cwd?, tools?, permission_mode?, thinking_level?, skills_enabled?, session_id?, resume_session_id?, settings?, model_catalog? }` | `{ session_id, resumed, diagnostics, model_fallback }`。`resume_session_id` 从磁盘历史 JSONL 恢复（id 沿用原 id）；`session_id` 用于让新建会话的 pi header id 与 hub id 一致；`settings` 为创建后应用的引擎设置（含 `enabledModels`）；`model_catalog` 仅在配置了模型范围时下发，用于把同渠道全部模型注册进 runtime |
 | `list_sessions`（全局） | `{ limit?, offset?, query? }` | `{ sessions: [{ session_id, message_count, created_at, updated_at, preview, cwd, name, active? }], has_more, offset, query }`，只列 pi 官方 session 目录，不含文件路径；`query` 在服务端按名字/预览/id 过滤 |
 | `delete_persisted_session`（全局） | `{ session_id }` | `{ deleted, session_id }`，删磁盘历史文件；不影响 hub 中活会话 |
-| `prompt` | `{ session_id, message }` | `{ ok: true }`，事件经订阅层推送 |
-| `steer` / `follow_up` | `{ session_id, message }` | `{ ok, disposition? }`（活跃回合中立即注入 / 排队到回合结束） |
+| `prompt` | `{ session_id, message, images? }` | `{ ok: true }`，事件经订阅层推送；`images` 为上传目录内的本地路径，kernel 读盘后转成 pi `ImageContent` |
+| `steer` / `follow_up` | `{ session_id, message, images? }` | `{ ok, disposition? }`（活跃回合中立即注入 / 排队到回合结束） |
 | `cancel` | `{ session_id }` | `{ ok: true }` |
+| `abort_bash` | `{ session_id }` | `{ ok, aborted, running }`：只中止用户 shell（`AgentSession.abortBash()`），不影响模型回合；没有 shell 在跑时返回 `aborted:false` |
+| `clear_queue` | `{ session_id }` | `{ ok, steering: string[], follow_up: string[], cleared }`：清空排队中的 steer/followUp，前端据此回填输入框 |
 | `destroy_session` | `{ session_id }` | `{ ok: true }` |
 | `undo` | `{ session_id, steps? }` | `{ removed, turns_removed }` |
 | `compact` | `{ session_id, keep_last?, custom_instructions? }` | 压缩结果；`custom_instructions` 对应 pi 官方 `/compact [instructions]`，用于聚焦摘要重点 |

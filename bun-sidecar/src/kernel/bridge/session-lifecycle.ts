@@ -11,6 +11,7 @@
  * 「谁在跑、能不能取消」的判据分散到两个文件。 */
 
 import { orchestratePiPrompt, handlePiCancelGuard } from "../prompt";
+import { loadPromptImages } from "../prompt-images";
 import type { PiDoneGuard } from "../events";
 import { rejectPendingPiPlansForSession } from "../plan";
 import { MAX_TOOL_CALLS_PER_TURN } from "./shared";
@@ -131,12 +132,39 @@ export async function rpcBash(ctx: RpcContext): Promise<void> {
   }
 }
 
+// ---- abort_bash ----
+/**
+ * 取消正在执行的用户 shell。pi CLI 里长命令按 Esc 能停；Maxma 的 `!` 走 REST，
+ * 没有这条 RPC 时 HTTP 请求会一直挂到命令自己结束，停止按钮对 shell 无效。
+ * 语义与 pi `AgentSession.abortBash()` 对齐：不抛错，返回当时是否真的在跑。
+ */
+export async function rpcAbortBash(ctx: RpcContext): Promise<void> {
+  const { io, record, id } = ctx;
+  try {
+    const aborted = record.session.isBashRunning;
+    if (aborted) record.session.abortBash();
+    io.send(id, { ok: true, aborted, running: record.session.isBashRunning });
+  } catch (error) {
+    io.sendError(id, `取消 shell 失败：${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
 // ---- prompt ----
 export async function rpcPrompt(ctx: RpcContext): Promise<void> {
   const { io, record, params, id, sessionId } = ctx;
     const message: string = params?.message as string;
     if (!message) {
       io.sendError(id, "Missing required parameter: message");
+      return;
+    }
+    // 图片在入队前一次性读盘并校验。失败直接回 RPC 错误，不把“缺图”的
+    // prompt 悄悄发出去——模型以为用户没附图，用户以为发了，是最坏的组合。
+    const loaded = loadPromptImages(
+      Array.isArray(params?.images) ? params.images : [],
+      record.cwd,
+    );
+    if (loaded.errors.length > 0) {
+      io.sendError(id, `图片附件不可用：${loaded.errors.join("；")}`);
       return;
     }
     // 思考档位是 pi 的 session 级状态（PromptOptions 里没有 temperature/
@@ -157,8 +185,12 @@ export async function rpcPrompt(ctx: RpcContext): Promise<void> {
       record.currentGuard = guard;
       record.toolCallCount = 0;
       try {
-        await orchestratePiPrompt(record.session, message, guard, (event) =>
-          io.sendEvent(sessionId, event),
+        await orchestratePiPrompt(
+          record.session,
+          message,
+          guard,
+          (event) => io.sendEvent(sessionId, event),
+          loaded.images.length > 0 ? { images: loaded.images } : {},
         );
       } finally {
         if (record.currentGuard === guard) record.currentGuard = null;
@@ -176,9 +208,18 @@ export async function rpcSteer(ctx: RpcContext): Promise<void> {
       io.sendError(id, "Missing required parameter: message");
       return;
     }
+    const loaded = loadPromptImages(
+      Array.isArray(params?.images) ? params.images : [],
+      record.cwd,
+    );
+    if (loaded.errors.length > 0) {
+      io.sendError(id, `图片附件不可用：${loaded.errors.join("；")}`);
+      return;
+    }
+    const images = loaded.images.length > 0 ? loaded.images : undefined;
     const disposition = method === "steer"
-      ? await record.session.steer(message)
-      : await record.session.followUp(message);
+      ? await record.session.steer(message, images)
+      : await record.session.followUp(message, images);
     io.send(id, { ok: true, disposition });
     return;
   }

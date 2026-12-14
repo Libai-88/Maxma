@@ -60,12 +60,18 @@ describe("MCP servers CRUD（阶段 2.4b）", () => {
         env: { API_KEY: "sk-1", X: "1" },
         description: "d",
         allowed_tools: ["t1"],
+        exposure: "deferred",
+        tool_exposure: { read_file: "direct" },
+        protocol: "2026-07-28",
       }),
     });
     expect(created.status).toBe(200);
     const c = (await created.json()) as Record<string, unknown>;
     expect(c.status).toBe("created");
     const server = c.server as Record<string, unknown>;
+    expect(server.exposure).toBe("deferred");
+    expect(server.tool_exposure).toEqual({ read_file: "direct" });
+    expect(server.protocol).toBe("2026-07-28");
     expect((server.env as Record<string, string>).API_KEY).toBe("[REDACTED]");
     expect((server.env as Record<string, string>).X).toBe("[REDACTED]"); // env 容器整体 mask_all
     const servers = c.servers as Array<Record<string, unknown>>;
@@ -176,6 +182,17 @@ describe("MCP servers CRUD（阶段 2.4b）", () => {
     });
     expect(timeoutBad.status).toBe(422);
     expect(((await timeoutBad.json()) as { detail: Array<{ type: string }> }).detail[0]!.type).toBe("float_parsing");
+
+    const badExposure = await app.request("/api/mcp/servers", {
+      method: "POST",
+      headers: H,
+      body: JSON.stringify({ server_id: "x", transport: "stdio", command: "node", exposure: "loud" }),
+    });
+    expect(badExposure.status).toBe(422);
+    expect(((await badExposure.json()) as { detail: Array<{ type: string; loc: string[] }> }).detail[0]).toMatchObject({
+      type: "literal_error",
+      loc: ["body", "exposure"],
+    });
 
     // 空 args 列表：Python `if body.args:` 为假 → 不落盘 args 键
     const emptyArgs = await app.request("/api/mcp/servers", {

@@ -93,13 +93,34 @@ export function findProvider(items: ProviderEntry[], providerId: string): Provid
   return null;
 }
 
-/** 返回给浏览器的安全视图：凭据只在后端运行时解密，绝不下发加密信封。 */
+/**
+ * 返回给浏览器的安全视图：凭据只在后端运行时解密，绝不下发加密信封。
+ *
+ * 注意：`api_key_configured` 不能只看密文是否存在。R9 真实验收就遇到过
+ * providers.yaml 的密文与 credential.key 不匹配：列表显示「已配置」，聊天却报
+ * `No API key`。这里以**解密结果**为准，并把失败原因显式暴露给前端：
+ * - missing：没有填写凭据
+ * - ok：密文/明文可正常用于请求
+ * - decrypt_failed：有密文但当前 credential.key 解不开（迁移/换机/密钥丢失）
+ */
+export type ProviderCredentialStatus = "ok" | "missing" | "decrypt_failed";
+
+export function providerCredentialStatus(
+  value: unknown,
+  keyPath: string = getCredentialKeyPath(),
+): ProviderCredentialStatus {
+  if (typeof value !== "string" || value.length === 0) return "missing";
+  return decryptApiKey(value, keyPath).length > 0 ? "ok" : "decrypt_failed";
+}
+
 export function publicProvider(entry: ProviderEntry): ProviderEntry {
   const { api_key: apiKey, ...publicFields } = entry;
+  const status = providerCredentialStatus(apiKey);
   return {
     ...publicFields,
     api_key: "",
-    api_key_configured: typeof apiKey === "string" && apiKey.length > 0,
+    api_key_configured: status === "ok",
+    api_key_status: status,
   };
 }
 

@@ -183,6 +183,22 @@ describe('backendMessagesToTurns（HISTORY-REFS-001：后端历史 → 轮次）
     expect(turns[0].userMessage).toBe('看看这段')
   })
 
+  test('human 的 image block 还原成气泡缩略图（刷新后用户附图不丢）', () => {
+    const turns = backendMessagesToTurns(SID, [
+      {
+        role: 'human',
+        content: '看图（2026-12-14 Mon 10:30）',
+        blocks: [
+          { type: 'text', text: '看图' },
+          { type: 'image', data: 'aGVsbG8=', mimeType: 'image/webp' },
+        ],
+      },
+      { role: 'ai', content: '看到了' },
+    ])
+    expect(turns[0].images).toEqual(['data:image/webp;base64,aGVsbG8='])
+    expect(turns[0].userMessage).toBe('看图')
+  })
+
   test('没有前置 human 的孤儿消息被跳过，不产生空轮次', () => {
     const turns = backendMessagesToTurns(SID, [
       { role: 'ai', content: '孤儿' },

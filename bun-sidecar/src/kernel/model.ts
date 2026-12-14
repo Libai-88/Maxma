@@ -46,6 +46,12 @@ export interface MaxmaModelParams {
    * 由渠道面板显式声明后才放开——乱开会让 reasoning_effort 打到不支持它的模型上。
    */
   reasoning?: boolean;
+  /**
+   * 该渠道模型是否接受图片输入（providers.yaml 的 `supports_vision`）。
+   * 默认 false：pi 的 Model.input 是请求前的硬约束，乱开会让纯文本模型收到
+   * image 块后整轮报错，而不是优雅降级。
+   */
+  supportsVision?: boolean;
 }
 
 export interface ResolvedPiModel {
@@ -72,6 +78,7 @@ export interface MaxmaModelCatalogEntry {
   contextWindow?: number;
   maxTokens?: number;
   reasoning?: boolean;
+  supportsVision?: boolean;
 }
 
 /** 注册一个渠道的全部模型；内建渠道无需注册，只补运行时密钥。 */
@@ -117,7 +124,7 @@ export async function registerMaxmaModelCatalog(
         models: models.map((modelId) => ({
           id: modelId,
           name: modelId,
-          input: ["text" as const],
+          input: entry.supportsVision === true ? ["text", "image"] : ["text"],
           cost: ZERO_COST,
           reasoning: entry.reasoning === true,
           contextWindow: entry.contextWindow ?? 128_000,
@@ -230,7 +237,7 @@ export async function resolvePiModel(
         {
           id: modelId,
           name: modelId,
-          input: ["text"],
+          input: p.supportsVision === true ? ["text", "image"] : ["text"],
           cost: ZERO_COST,
           reasoning: p.reasoning === true,
           contextWindow: p.contextWindow ?? 128_000,

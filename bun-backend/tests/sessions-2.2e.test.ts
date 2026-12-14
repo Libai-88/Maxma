@@ -253,6 +253,16 @@ describe("sessions 门面（阶段 2.2e）", () => {
     expect(body.output).toContain("maxma-lazy-shell-ok");
     expect(body.exit_code).toBe(0);
 
+    // 没有命令在跑时 abort 是幂等的：返回 aborted=false，而不是 503/404。
+    const abort = await app.request(`/api/sessions/${sid}/shell/abort`, {
+      method: "POST",
+      headers: h,
+      body: "{}",
+    });
+    expect(abort.status).toBe(200);
+    const abortBody = (await abort.json()) as { ok: boolean; aborted: boolean; running: boolean };
+    expect(abortBody).toMatchObject({ ok: true, aborted: false, running: false });
+
     await app.request(`/api/sessions/${sid}`, { method: "DELETE", headers: h });
   });
 

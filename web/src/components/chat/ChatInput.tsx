@@ -36,7 +36,9 @@ import {
   SlashCommandList,
   atOptionId,
   slashOptionId,
+  type ToolMention,
 } from './composerPickers'
+import type { WorkspaceTreeEntry } from '@/types/workspace'
 import { useComposerAttachments } from './useComposerAttachments'
 import { useDictation } from './useDictation'
 
@@ -70,6 +72,8 @@ export interface ChatInputProps {
   /** 当前会话（权限模式切换需要它；未提供时不渲染权限选择器）。 */
   sessionId?: string
   isStreaming: boolean
+  /** 用户 shell 命令执行中：停止按钮走 abortShell，不是 cancel。 */
+  shellRunning?: boolean
   connected: boolean
   canSend: boolean
   models: ModelInfo[]
@@ -91,7 +95,8 @@ export interface ChatInputProps {
 }
 
 export function ChatInput(props: ChatInputProps) {
-  const { sessionId, isStreaming, connected, canSend, models, initialProviderId, initialModelName, onSend, onStop, onModelChange, onSlashCommand, onShellCommand, reconnectExhausted, onReconnect, draftEnabled = true } = props
+  const { sessionId, isStreaming, shellRunning = false, connected, canSend, models, initialProviderId, initialModelName, onSend, onStop, onModelChange, onSlashCommand, onShellCommand, reconnectExhausted, onReconnect, draftEnabled = true } = props
+  const busy = isStreaming || shellRunning
   const permission = useSessionPermissionMode(sessionId)
   // R5：当前会话的模型范围以设置页最新值为准；设置页保存后派发
   // maxma:setting-changed，useSetting 会跟着更新，下一次点“下一个模型”就生效，
@@ -154,8 +159,11 @@ export function ChatInput(props: ChatInputProps) {
   const [atOpen, setAtOpen] = useState(false)
   const [atFilter, setAtFilter] = useState('')
   const [atActive, setAtActive] = useState(0)
-  const [tools, setTools] = useState<Array<{ name: string; label?: string; description?: string }>>([])
+  const [tools, setTools] = useState<ToolMention[]>([])
   const toolsRequested = useRef(false)
+  const [atFiles, setAtFiles] = useState<WorkspaceTreeEntry[]>([])
+  const [atRootId, setAtRootId] = useState('')
+  const atRootsRequested = useRef(false)
   const [slashOpen, setSlashOpen] = useState(false)
   const [slashFilter, setSlashFilter] = useState('')
   const [slashActive, setSlashActive] = useState(0)
@@ -240,20 +248,60 @@ export function ChatInput(props: ChatInputProps) {
     setAtOpen(true)
     setAtActive(0)
     setAtFilter(filter)
-    // 只请求一次：逐字输入 @xxx 时不再重复打 /tools
+    // 工具与工作区根各只请求一次：逐字输入 @xxx 时不再重复打 /tools。
     if (!toolsRequested.current) {
       toolsRequested.current = true
-      try { setTools((await api.listTools()) ?? []) } catch { toolsRequested.current = false }
+      try { setTools(((await api.listTools()) ?? []).map((t) => ({ ...t, kind: 'tool' as const }))) } catch { toolsRequested.current = false }
+    }
+    if (!atRootsRequested.current) {
+      atRootsRequested.current = true
+      try {
+        const { roots } = await api.listWorkspaceRoots()
+        const sorted = [...roots].sort((a, b) => Number(b.available !== false) - Number(a.available !== false) || b.last_used_at - a.last_used_at)
+        setAtRootId(sorted[0]?.id ?? '')
+      } catch { atRootsRequested.current = false }
     }
   }
 
-  const atMatches = useMemo(() => {
-    const q = atFilter.toLowerCase()
-    return tools.filter((t) => t.name.toLowerCase().includes(q)).slice(0, 8)
-  }, [tools, atFilter])
+  // 关闭菜单后允许下次重取工作区根：用户可能刚在文件面板里加了一个根，
+  // 若把“已请求过”永久锁死，@ 文件搜索会一直到刷新页面才看见它。
+  useEffect(() => {
+    if (!atOpen) atRootsRequested.current = false
+  }, [atOpen])
 
-  const insertToolMention = (name: string) => {
-    setText((prev) => prev.replace(/@\S*$/, `@${name} `))
+  // @ 的 pi 语义是“文件搜索”，Maxma 原来只搜工具。这里两者合并：
+  // 文件项排前面（更像 pi），工具项保留，用户仍能 @tool。
+  useEffect(() => {
+    if (!atOpen || !atRootId) return
+    let alive = true
+    const timer = setTimeout(() => {
+      void api.workspaceSearch(atRootId, atFilter)
+        .then((result) => { if (alive) setAtFiles(result.entries.filter((e) => e.type === 'file' || e.type === 'dir').slice(0, 20)) })
+        .catch(() => { if (alive) setAtFiles([]) })
+    }, 120)
+    return () => { alive = false; clearTimeout(timer) }
+  }, [atOpen, atRootId, atFilter])
+
+  const atMatches = useMemo<ToolMention[]>(() => {
+    const q = atFilter.toLowerCase()
+    const files: ToolMention[] = atFiles
+      .filter((entry) => entry.path.toLowerCase().includes(q) || entry.name.toLowerCase().includes(q))
+      .slice(0, 5)
+      .map((entry) => ({
+        name: entry.path,
+        path: entry.path,
+        label: entry.type === 'dir' ? `${entry.path}/` : entry.path,
+        kind: 'file' as const,
+      }))
+    const toolItems: ToolMention[] = tools
+      .filter((t) => t.name.toLowerCase().includes(q))
+      .slice(0, 5)
+    return [...files, ...toolItems]
+  }, [tools, atFiles, atFilter])
+
+  const insertAtMention = (mention: ToolMention) => {
+    const insertion = mention.kind === 'file' && mention.path ? `@${mention.path}${mention.path.endsWith('/') ? '' : ' '}` : `@${mention.name} `
+    setText((prev) => prev.replace(/@\S*$/, insertion))
     setAtOpen(false)
     requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('[data-slot="composer"] textarea')?.focus())
   }
@@ -373,7 +421,7 @@ export function ChatInput(props: ChatInputProps) {
       // 这里让它等同于「采用当前候选」。
       if (atMenu) {
         const pick = atMatches[atActive]
-        if (pick) insertToolMention(pick.name)
+        if (pick) insertAtMention(pick)
       } else {
         const pick = slashMatches[slashActive]
         if (pick) void runSlash(pick.name, '')
@@ -382,7 +430,7 @@ export function ChatInput(props: ChatInputProps) {
     }
     if (event.key === 'Enter' && atMenu) {
       const pick = atMatches[atActive]
-      if (pick) insertToolMention(pick.name)
+      if (pick) insertAtMention(pick)
       return true
     }
     return false
@@ -564,7 +612,7 @@ export function ChatInput(props: ChatInputProps) {
             matches={atMatches}
             active={atActive}
             onHover={setAtActive}
-            onPick={insertToolMention}
+            onPick={insertAtMention}
           />
         )}
         {slashMenuOpen && (
@@ -596,8 +644,8 @@ export function ChatInput(props: ChatInputProps) {
           onKeyDownBeforeSend={handleComposerKey}
           onPasteFiles={(files) => void tip(attachments.pickFiles(files))}
           onDropFiles={(files) => void tip(attachments.pickFiles(files))}
-          running={isStreaming}
-          canSubmit={canSend && connected && text.trim().length > 0}
+          running={busy}
+          canSubmit={canSend && connected && !shellRunning && text.trim().length > 0}
           placeholder={connected ? '输入消息…（Enter 发送，Shift+Enter 换行）' : '连接已断开…'}
           className="bg-card"
           textareaProps={{
@@ -624,7 +672,7 @@ export function ChatInput(props: ChatInputProps) {
                 type="button"
                 className={cn('flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground', interactive, focusRing, 'hover:bg-accent hover:text-foreground disabled:opacity-50')}
                 onClick={() => setAttachMenu((v) => !v)}
-                disabled={uploading || isStreaming}
+                disabled={uploading || busy}
                 aria-label="添加附件：文件、文件夹、链接或表情"
                 title="添加附件（也可直接拖入或粘贴文件）"
               >
@@ -638,7 +686,7 @@ export function ChatInput(props: ChatInputProps) {
                   const message = dictation.toggle((chunk) => setText((prev) => (prev ? `${prev} ${chunk}` : chunk)))
                   if (message) setNotice(message)
                 }}
-                disabled={isStreaming}
+                disabled={busy}
                 aria-pressed={dictation.listening}
                 aria-label={dictation.listening ? '停止语音输入' : '语音输入'}
                 title="语音输入（Web Speech）"

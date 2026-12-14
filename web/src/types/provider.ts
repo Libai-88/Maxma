@@ -14,6 +14,13 @@ export interface ProviderConfig {
   api_key: string
   /** 后端仅返回凭据是否存在，不返回明文或加密信封。 */
   api_key_configured?: boolean
+  /**
+   * 凭据健康状态：
+   * - ok：可正常解密/使用
+   * - missing：未填写
+   * - decrypt_failed：有密文但当前 credential.key 解不开（换机/迁移/密钥丢失）
+   */
+  api_key_status?: 'ok' | 'missing' | 'decrypt_failed'
   base_url: string
   models: string[]
   enabled: boolean
@@ -30,6 +37,8 @@ export interface ProviderConfig {
    * 不开时 pi 对该模型只报「off」一档，输入框底部的思考选择器就只有「关闭」。
    */
   reasoning?: boolean
+  /** 该渠道模型是否接受图片输入；开启后 Composer 的图片附件会作为原生 ImageContent 发送。 */
+  supports_vision?: boolean
   // 阶段 3.3：优先级（数字越小优先级越高，0 = 最高），用于 fallback 排序
   priority?: number
   // 阶段 3.3：运行时健康状态（由后台 health_monitor 维护，未持久化）

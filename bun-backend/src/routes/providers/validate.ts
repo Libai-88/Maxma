@@ -96,6 +96,8 @@ export interface CreateBody {
    * 不支持它的模型。
    */
   reasoning: boolean | null;
+  /** 该渠道模型是否接受图片输入；缺省 false，避免把 image 块发给纯文本模型。 */
+  supports_vision: boolean | null;
 }
 
 // Pydantic v2 lax 模式标量强转（对齐 Python 可观测行为：前端发正确类型，
@@ -258,6 +260,12 @@ export function validateCreate(body: Record<string, unknown>): { ok: true; value
     if (b === null) detail.push(boolTypeError("reasoning", body.reasoning).detail[0]!);
     else reasoning = b;
   }
+  let supportsVision: boolean | null = null;
+  if ("supports_vision" in body && body.supports_vision !== null && body.supports_vision !== undefined) {
+    const b = coerceBool(body.supports_vision);
+    if (b === null) detail.push(boolTypeError("supports_vision", body.supports_vision).detail[0]!);
+    else supportsVision = b;
+  }
   return {
     ok: true,
     value: {
@@ -278,6 +286,7 @@ export function validateCreate(body: Record<string, unknown>): { ok: true; value
           ? (body.extra_headers as Record<string, unknown>)
           : null,
       reasoning,
+      supports_vision: supportsVision,
     },
   };
 }
@@ -333,6 +342,15 @@ export function validateUpdate(body: Record<string, unknown>): { ok: true; field
       const b = coerceBool(v);
       if (b === null) detail.push(boolTypeError("reasoning", v).detail[0]!);
       else fields.reasoning = b;
+    }
+  }
+  if ("supports_vision" in body) {
+    const v = body.supports_vision;
+    if (v === null) fields.supports_vision = null;
+    else {
+      const b = coerceBool(v);
+      if (b === null) detail.push(boolTypeError("supports_vision", v).detail[0]!);
+      else fields.supports_vision = b;
     }
   }
   for (const key of ["context_window", "max_tokens", "timeout"] as const) {

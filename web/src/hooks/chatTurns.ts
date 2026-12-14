@@ -92,7 +92,11 @@ export function backendMessagesToTurns(sid: string, messages: BackendMessage[], 
     const msg = messages[i]
     if (msg.role === 'human') {
       const { cleanText, refs } = parseReferences(msg.content || '')
-      const userMessage = refs.length > 0 ? cleanText : (msg.content || '').replace(TIME_SUFFIX_RE, '')
+      const humanImages = (Array.isArray(msg.blocks) ? msg.blocks : [])
+        .filter((b) => b.type === 'image' && b.data)
+        .map((b) => `data:${b.mimeType ?? 'image/png'};base64,${b.data}`)
+      const rawUserMessage = refs.length > 0 ? cleanText : (msg.content || '').replace(TIME_SUFFIX_RE, '')
+      const userMessage = rawUserMessage || (humanImages.length > 0 ? '（图片）' : '')
       const turn: ChatTurn = {
         id: `history-${sid}-${startIndex + i}`,
         userMessage,
@@ -100,6 +104,7 @@ export function backendMessagesToTurns(sid: string, messages: BackendMessage[], 
         events: [],
         memoryEvents: [],
         finalAnswer: null,
+        ...(humanImages.length > 0 ? { images: humanImages } : {}),
       }
       i++
       const aiContents: string[] = []

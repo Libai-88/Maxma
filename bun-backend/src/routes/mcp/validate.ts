@@ -26,6 +26,11 @@ export interface ValidationError {
 const missing = (field: string, body: unknown): DetailEntry => ({
   type: "missing", loc: ["body", field], msg: "Field required", input: body,
 });
+const literalError = (field: string, value: unknown, expected: string): DetailEntry => ({
+  type: "literal_error", loc: ["body", field], msg: `Input should be ${expected}`, input: value,
+});
+const MCP_EXPOSURES = new Set(["codemode", "deferred", "direct", "hidden"]);
+const MCP_PROTOCOLS = new Set(["auto", "2026-07-28"]);
 const stringType = (loc: (string | number)[], value: unknown): DetailEntry => ({
   type: "string_type", loc, msg: "Input should be a valid string", input: value,
 });
@@ -170,6 +175,33 @@ export function validateCreateBody(body: Record<string, unknown>):
   }
   out.tls_verify = "tls_verify" in body ? checkBool("tls_verify", body.tls_verify, errors, true) : true;
 
+  // pi 原生工具暴露策略 / 协议版本：此前路由层会丢字段，UI 只能手改 YAML。
+  if ("exposure" in body && body.exposure !== null && body.exposure !== undefined) {
+    if (typeof body.exposure !== "string" || !MCP_EXPOSURES.has(body.exposure)) {
+      errors.push(literalError("exposure", body.exposure, "'codemode', 'deferred', 'direct' or 'hidden'"));
+    } else out.exposure = body.exposure;
+  }
+  if ("tool_exposure" in body && body.tool_exposure !== null && body.tool_exposure !== undefined) {
+    const v = checkDict("tool_exposure", body.tool_exposure, errors);
+    if (v) {
+      const invalid = Object.entries(v).find(
+        ([name, mode]) => !name.trim() || typeof mode !== "string" || !MCP_EXPOSURES.has(mode),
+      );
+      if (invalid) {
+        errors.push(literalError(
+          "tool_exposure",
+          v,
+          "a map of tool names to 'codemode', 'deferred', 'direct' or 'hidden'",
+        ));
+      } else out.tool_exposure = v;
+    }
+  }
+  if ("protocol" in body && body.protocol !== null && body.protocol !== undefined) {
+    if (typeof body.protocol !== "string" || !MCP_PROTOCOLS.has(body.protocol)) {
+      errors.push(literalError("protocol", body.protocol, "'auto' or '2026-07-28'"));
+    } else out.protocol = body.protocol;
+  }
+
   if (errors.length > 0) return { ok: false, error: { detail: errors } };
   return { ok: true, value: out };
 }
@@ -205,6 +237,39 @@ export function validateUpdateBody(body: Record<string, unknown>):
       if (n !== null) fields[key] = n;
     }
   }
+  if ("exposure" in body) {
+    const v = body.exposure;
+    if (v === null) fields.exposure = null;
+    else if (typeof v !== "string" || !MCP_EXPOSURES.has(v)) {
+      errors.push(literalError("exposure", v, "'codemode', 'deferred', 'direct' or 'hidden'"));
+    } else fields.exposure = v;
+  }
+  if ("tool_exposure" in body) {
+    const v = body.tool_exposure;
+    if (v === null) fields.tool_exposure = null;
+    else {
+      const d = checkDict("tool_exposure", v, errors);
+      if (d) {
+        const invalid = Object.entries(d).find(
+          ([name, mode]) => !name.trim() || typeof mode !== "string" || !MCP_EXPOSURES.has(mode),
+        );
+        if (invalid) {
+          errors.push(literalError(
+            "tool_exposure",
+            d,
+            "a map of tool names to 'codemode', 'deferred', 'direct' or 'hidden'",
+          ));
+        } else fields.tool_exposure = d;
+      }
+    }
+  }
+  if ("protocol" in body) {
+    const v = body.protocol;
+    if (v === null) fields.protocol = null;
+    else if (typeof v !== "string" || !MCP_PROTOCOLS.has(v)) {
+      errors.push(literalError("protocol", v, "'auto' or '2026-07-28'"));
+    } else fields.protocol = v;
+  }
   if (errors.length > 0) return { ok: false, error: { detail: errors } };
   return { ok: true, fields };
 }
@@ -220,6 +285,9 @@ export function buildServerDict(b: Entry): Entry {
   };
   if (b.allowed_tools !== undefined) d.allowed_tools = b.allowed_tools;
   if (b.blocked_tools !== undefined) d.blocked_tools = b.blocked_tools;
+  if (b.exposure !== undefined) d.exposure = b.exposure;
+  if (b.tool_exposure !== undefined) d.tool_exposure = b.tool_exposure;
+  if (b.protocol !== undefined) d.protocol = b.protocol;
 
   const t = b.transport as string;
   if (t === "stdio") {

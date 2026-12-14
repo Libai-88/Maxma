@@ -21,6 +21,7 @@ import { createMaxmaSession } from "../src/kernel/pi-session";
 import { loadPersonaSystemPrompt } from "../src/kernel/persona-prompt";
 import { restoreGoalState } from "../src/kernel/goal";
 import { orchestratePiPrompt, handlePiCancelGuard } from "../src/kernel/prompt";
+import { rpcAbortBash } from "../src/kernel/bridge/session-lifecycle";
 import {
   handlePiCreateSession,
   handlePiSessionRpc,
@@ -272,16 +273,47 @@ describe("kernel: orchestratePiPrompt", () => {
     const events: Array<{ type: string; payload: Record<string, unknown> }> = [];
     const guard = { done: false };
     const session = { prompt: async () => {}, abort: async () => {} };
-    await orchestratePiPrompt(session, "hi", guard, (e) => events.push(e), 1000);
+    await orchestratePiPrompt(session, "hi", guard, (e) => events.push(e), {}, 1000);
     expect(guard.done).toBe(true);
     expect(events.at(-1)?.type).toBe("done");
+  });
+
+  test("原生图片：PromptOptions.images 原样传给 session.prompt", async () => {
+    const events: Array<{ type: string; payload: Record<string, unknown> }> = [];
+    const guard = { done: false };
+    let seen: unknown;
+    const session = {
+      prompt: async (_text: string, options?: unknown) => { seen = options },
+      abort: async () => {},
+    };
+    const images = [{ type: "image" as const, data: "aGVsbG8=", mimeType: "image/png" }];
+    await orchestratePiPrompt(session, "看图", guard, (e) => events.push(e), { images }, 1000);
+    expect(seen).toEqual({ images });
+    expect(guard.done).toBe(true);
+  });
+
+  test("abort_bash：运行中调用 session.abortBash，并回 running=false", async () => {
+    let aborted = false;
+    let running = true;
+    const replies: unknown[] = [];
+    const session = {
+      get isBashRunning() { return running },
+      abortBash() { aborted = true; running = false },
+    };
+    await rpcAbortBash({
+      io: { send: (_id: number, value: unknown) => replies.push(value), sendError: () => {} },
+      record: { session },
+      id: 1,
+    } as never);
+    expect(aborted).toBe(true);
+    expect(replies[0]).toEqual({ ok: true, aborted: true, running: false });
   });
 
   test("prompt 抛错 → PROMPT_ERROR + done", async () => {
     const events: Array<{ type: string; payload: Record<string, unknown> }> = [];
     const guard = { done: false };
     const session = { prompt: async () => { throw new Error("boom"); }, abort: async () => {} };
-    await orchestratePiPrompt(session, "hi", guard, (e) => events.push(e), 1000);
+    await orchestratePiPrompt(session, "hi", guard, (e) => events.push(e), {}, 1000);
     expect(events.some((e) => e.type === "error" && (e.payload as any).code === "PROMPT_ERROR")).toBe(true);
     const error = events.find((e) => e.type === "error")!;
     expect((error.payload.diagnostic as Record<string, unknown>).name).toBe("Error");
@@ -306,7 +338,7 @@ describe("kernel: orchestratePiPrompt", () => {
         failPrompt?.(new Error("aborted"));
       },
     };
-    await orchestratePiPrompt(session, "hi", guard, (e) => events.push(e), 30);
+    await orchestratePiPrompt(session, "hi", guard, (e) => events.push(e), {}, 30);
     expect(events.some((e) => e.type === "error" && (e.payload as any).code === "PROMPT_TIMEOUT")).toBe(true);
     expect(events.at(-1)?.type).toBe("done");
     expect(aborted).toBe(true);
@@ -451,6 +483,18 @@ describe("kernel: resolvePiModel", () => {
     expect(model.baseUrl).toBe("https://api.example.com/v1");
     expect(model.contextWindow).toBe(64_000);
     expect(model.maxTokens).toBe(4_096);
+    expect(model.input).toEqual(["text"]);
+  });
+
+  test("supportsVision → Model.input 含 image", async () => {
+    const { model } = await resolvePiModel({
+      model: "maxma-vision/my-vlm",
+      baseUrl: "https://api.example.com/v1",
+      apiKey: "sk-test",
+      providerType: "openai-completions",
+      supportsVision: true,
+    });
+    expect(model.input).toContain("image");
   });
 
   test("Maxma provider 类型映射到 pi 支持的 API", async () => {

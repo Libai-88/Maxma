@@ -13,7 +13,16 @@ export interface MCPServerInfo {
   blocked_tools?: string[] | null
   // TLS 校验开关（仅 streamable_http）
   tls_verify?: boolean
+  /** pi MCP 工具暴露策略：codemode / deferred / direct / hidden。 */
+  exposure?: MCPExposure
+  /** 单工具覆盖，键为工具名或 `*` 通配模式。 */
+  tool_exposure?: Record<string, MCPExposure> | null
+  /** MCP 协议版本：auto 或 2026-07-28。 */
+  protocol?: MCPProtocol
 }
+
+export type MCPExposure = 'codemode' | 'deferred' | 'direct' | 'hidden'
+export type MCPProtocol = 'auto' | '2026-07-28'
 
 export interface MCPServerConfig extends MCPServerInfo {
   // stdio 专用
@@ -49,6 +58,9 @@ export interface MCPServerCreateBody {
   headers?: Record<string, string>
   timeout?: number
   tls_verify?: boolean
+  exposure?: MCPExposure
+  tool_exposure?: Record<string, MCPExposure> | null
+  protocol?: MCPProtocol
 }
 
 export interface MCPServerUpdateBody {
@@ -66,6 +78,9 @@ export interface MCPServerUpdateBody {
   headers?: Record<string, string>
   timeout?: number
   tls_verify?: boolean
+  exposure?: MCPExposure
+  tool_exposure?: Record<string, MCPExposure> | null
+  protocol?: MCPProtocol
 }
 
 // OMP 自动发现的 MCP 服务器

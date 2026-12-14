@@ -250,6 +250,13 @@ export function createSessionsApi(request: Request) {
         },
       ),
 
+    /** 取消正在执行的用户 shell（pi abortBash）。 */
+    abortShell: (sessionId: string) =>
+      request<{ session_id: string; ok: boolean; aborted: boolean; running: boolean }>(
+        `${sessPath(sessionId)}/shell/abort`,
+        { method: 'POST', body: '{}' },
+      ),
+
     /** 重新加载扩展/技能/模板，不重建会话（历史与分支保留）。 */
     reloadSessionResources: (sessionId: string) =>
       request<{

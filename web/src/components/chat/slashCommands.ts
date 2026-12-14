@@ -55,6 +55,7 @@ export async function runShellCommand(
   // 若等 HTTP 返回后再 push，长命令执行期间界面看起来像卡死。
   const turnId = `shell-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
   const startedAt = Date.now()
+  channel.shellRunning = { command: cmd, turnId }
   channel.turns.push({
     id: turnId,
     userMessage: `${excludeFromContext ? '!!' : '!'} ${cmd}`,
@@ -109,6 +110,9 @@ export async function runShellCommand(
       useChatStore.getState().bump()
     }
     return 'shell 执行失败：' + message
+  } finally {
+    if (channel.shellRunning?.turnId === turnId) channel.shellRunning = null
+    useChatStore.getState().bump()
   }
 }
 

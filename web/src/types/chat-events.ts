@@ -794,6 +794,12 @@ export interface ChatTurn {
   planCard?: PlanCard
   /** 情绪匹配的贴纸 URL */
   stickerUrl?: string
+  /**
+   * 用户随这一轮发送的图片（data URL）。
+   * 实时轮次来自 composer 的 blob 预览；历史轮次来自 pi user message 的 image block。
+   * 只用于气泡展示，不参与再次发送。
+   */
+  images?: string[]
   /** pi 报告的每轮用量（模型 / token / 时长 / 缓存）；无 usage 的老轮次为空。 */
   usage?: TurnUsage
   /**

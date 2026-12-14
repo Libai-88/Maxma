@@ -662,6 +662,7 @@ export const PI_RPC_METHODS = [
   "cycle_thinking_level",
   "abort_retry",
   "bash",
+  "abort_bash",
   "get_commands",
   "get_entries",
   "import_session",

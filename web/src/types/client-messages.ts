@@ -12,6 +12,11 @@ export interface ChatMessage {
   type: 'chat'
   payload: {
     message: string
+    /**
+     * 图片附件（/api/upload 返回的 `local:<path>` 列表）。
+     * 后端只转发路径，sidecar 读盘并转成 pi 原生 PromptOptions.images。
+     */
+    images?: string[]
     turn_id?: string
     task_brief?: boolean
     /** IDEMPOTENCY-001：客户端消息幂等 id（发送失败重试复用，后端据此去重） */

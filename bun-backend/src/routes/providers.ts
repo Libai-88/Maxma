@@ -39,8 +39,10 @@ export {
   loadProviders,
   migratePlaintextKeysToEncrypted,
   providersYamlPath,
+  providerCredentialStatus,
   publicProvider,
   saveProviders,
+  type ProviderCredentialStatus,
   type ProviderEntry,
 } from "./providers/store";
 

@@ -1492,3 +1492,63 @@ Maxma 的 `pi-contract.ts` 是一个很好的设计：把对 pi 的名字依赖�
 - H1 的“加载更早”按钮尚未在 >500 条消息的真实会话中点击；接口分页与前端单测已覆盖，构造超长会话成本高，留作后续真机回归。
 - S3 的“加载更多历史”按钮尚未在 >50 条历史会话中点击；服务端 offset/query 分页已用真实 API 验证。
 - 内置渠道凭据自检尚未代码化，仅完成本次数据修复；后续如再遇到数据目录迁移，应优先实现该诊断。
+
+## 30. P0/P1/P2：凭据自检、原生图片、shell/队列停止、@ 文件与 MCP 暴露（2026-12-14）
+
+**范围**
+
+- P0：`/api/providers` 的凭据状态从“密文存在即已配置”改为“能解密才算已配置”，并在 Web 渠道卡显示 `decrypt_failed` 诊断。
+- P1：原生图片消息链路（composer 图片 → uploads 路径 → pi `ImageContent`），以及用户图片在历史气泡中的缩略图回显。
+- P1：用户 shell 的 `abort_bash` 与 steer/followUp 队列清空/回填；停止按钮不再只对模型流生效。
+- P2：`@` 补全同时搜索工作区文件与工具；MCP 表单支持 `exposure` / `tool_exposure` / `protocol` 并透传落盘。
+- 未做：第三方 MCP OAuth 真实账号授权（按用户要求继续暂缓）。
+
+**实现**
+
+- P0 凭据自检
+  - `bun-backend/src/routes/providers/store.ts` 新增 `ProviderCredentialStatus = "ok" | "missing" | "decrypt_failed"` 与 `providerCredentialStatus()`；`publicProvider()` 返回 `api_key_configured = status === "ok"` 与 `api_key_status`。
+  - `web/src/views/ProvidersView.tsx` 渠道卡区分“已配置凭据 / 未配置 Key / 凭据不可解密”；后者提示“密文存在，但当前 credential.key 解不开；请重新填写 API Key。”
+  - 单测覆盖加密 Key、换 `credential.key` 导致解密失败、空 Key 三条路径。
+- P1 原生图片
+  - 新增 `bun-sidecar/src/kernel/prompt-images.ts`：只接受 `MAXMA_DATA_DIR/uploads` 内、`realpath` 校验通过的文件；png/jpg/jpeg/webp/gif；单图 ≤12MB、单轮 ≤24MB、最多 8 张；错误为明确中文。
+  - `prompt` / `steer` / `follow_up` 的 RPC 支持 `images?: string[]`，`orchestratePiPrompt` 透传 `PromptOptions.images`。
+  - 后端 `chat/client-messages.ts` 只传图片路径，不传 base64；`supports_vision` 从 provider 透传到 `MaxmaModelParams`，模型 `input` 在开启时为 `["text","image"]`。
+  - Web `ChatTurn.images` 保存本轮图片：实时轮用 composer 的 blob 预览，历史轮从 pi human message 的 `image` block 还原 data URL；`ChatWindow` 在用户气泡内渲染缩略图；纯图片消息回退显示“（图片）”。
+- P1 shell/队列
+  - sidecar 新增 `abort_bash` RPC（`session.abortBash()`），后端 `POST /api/sessions/:sessionId/shell/abort`。
+  - `useChat.cancel()` 在 `shellRunning` 时走 abortShell，否则先清空 steer/followUp 队列再发 `cancel`；`clearQueuedMessages()` 把清掉的文本通过 `maxma:append-composer` 回填输入框。
+  - `SteeringWindow` 增加“清空排队”；`ChatInput`/`ChatView` 在 shell 运行期间也显示停止按钮并拦截发送。
+- P2 `@` 文件搜索
+  - `ChatInput` 打开 `@` 时同时请求工具与工作区根；按根 120ms 防抖搜索，文件项排在工具项前；键盘上下/Enter/Tab 统一走 `insertAtMention()`。
+  - 关闭 `@` 菜单后重置“根已请求”标记，用户新加工作区根后无需刷新页面。
+- P2 MCP 暴露策略
+  - Web 类型/表单/列表增加 `exposure`（codemode/deferred/direct/hidden）、`tool_exposure`（JSON 覆盖，支持 `*`）、`protocol`（auto/2026-07-28）。
+  - 后端校验非法值返回 422 `literal_error`，合法值写入 YAML；编辑回填、保存后列表徽标同步。
+- 契约
+  - `docs/contracts/agent-rpc.md` 补 `prompt/steer/follow_up` 的 `images`、`abort_bash`、`clear_queue`。
+
+**真实验收（8001，Spark X2.6 直连）**
+
+- 新建 `spark-direct` 渠道：`base_url=https://maas-api.cn-huabei-1.xf-yun.com/v2`、`model=spark-x2.6`、`supports_vision=false`；`GET /api/providers` 返回 `api_key_status:"ok"`、`api_key_configured:true`。
+- 文本：经 Maxma WS 真实发送“只回复：MAXMA_R10_REAL_OK”，模型返回 `MAXMA_R10_REAL_OK`；会话 `ba8fbf8e…`，`done` 正常，证据 `evidence/spark-direct-r10-text.jsonl`。
+- shell abort：`POST /api/sessions/:id/shell` 执行 `bun -e "await Bun.sleep(30000)"`，1.8s 后 `POST /shell/abort` 返回 `aborted:true`；原 shell 请求返回 `cancelled:true`，未等到 30s。
+- 队列：Spark 回合进行中发送 `follow_up`，随后 `POST /api/sessions/:id/queue/clear` 返回 `cleared:1`；回合正常 `done`，排队内容未被注入。
+- @ 文件搜索：临时注册 `D:\Maxma\MaxmaHere` 根，`GET /api/workspace/search?q=ChatInput` 返回命中文件；UI 在输入框键入 `@ChatInput` 后补全列表出现“文件”项 `web/src/components/chat/ChatInput.tsx`，截图 `evidence/r10-at-file-search.png`；验收后已删除临时根。
+- MCP 暴露：临时创建 disabled 的 stdio server，PUT `exposure:"deferred"`、`tool_exposure:{"read_file":"direct"}`、`protocol:"2026-07-28"`，GET 回读一致，DELETE 清理；未触发真实 MCP 连接。
+- UI：Providers 页显示 `Spark X2.6 直连` 与绿色“已配置凭据”，URL 正确；截图已留存 `evidence/r10-providers-spark.png`。
+
+**回归**
+
+- sidecar：476 pass / 0 fail（基线 470 + 图片 3 + bridge 3）。
+- backend：654 pass / 0 fail（基线 653 + 凭据状态 1；全量运行不再出现单文件 `EBUSY`）。
+- web：323 pass / 0 fail（基线 322 + human image block 1）。
+- 三端 `tsc --noEmit` 0 错；`web build` 成功（仅既有 chunk 体积 warning）。
+- 8001 服务已用最新代码重启，PID 15112；`/api/health` 200。
+
+**仍保留的非阻塞项**
+
+- Spark X2.6 直连是文本模型：直接向 `maas-api.cn-huabei-1.xf-yun.com/v2` 发送 `image_url` 时模型回复“文本模型无法读取图片”，因此本轮图片链路只由 sidecar/Web 单测覆盖，未能在 Spark 上做真实视觉理解验收；`supports_vision` 保持 false。
+- 插件 provider（`bun-backend/src/plugins/dsh/pi-providers.ts`）仍写死 `input:["text"]`，插件渠道的视觉能力未接。
+- `@` 文件项目前是文本 `@relative/path` 提及，模型需用 `read` 工具读取；尚未生成附件 chip，也不是 pi CLI 的自动文件注入。
+- MCP 暴露字段只做了路由/YAML 往返，没有用真实 MCP server 验证 `exposure` 对工具可见性的影响；已知 `MCP filesystem` 真实连接仍有 `MCP connection closed` 的独立问题。
+- `tool_exposure` UI 是 JSON 文本编辑，不是键值编辑器；对普通用户不够友好。

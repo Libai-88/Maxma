@@ -484,6 +484,7 @@ function validCanvasProject(payload: unknown): Record<string, unknown> | null {
                     apiKey: decryptProviderKey(provider.api_key),
                     providerType: typeof provider.provider_type === "string" ? provider.provider_type : undefined,
                     ...modelTuning(provider, modelName),
+                    supportsVision: provider.supports_vision === true,
                   }
                 : {}),
               maxTokens: Number(payload.max_tokens) || undefined,
@@ -526,7 +527,13 @@ function validCanvasProject(payload: unknown): Record<string, unknown> | null {
         // temperature/max_tokens；temperature 由模型/provider 决定，max_tokens
         // 由模型目录决定。此前把这两个塞进 prompt 只是被引擎忽略的假参数，
         // 会让用户以为调了有效。思考档位走 pi 的 session.setThinkingLevel。
+        // 图片只传路径，真正读盘/转 base64 在 sidecar（PromptOptions.images）。
+        // 不接受前端塞 base64：WS 帧会被大图撑爆，图片数据也会多复制两遍。
+        const imagePaths = Array.isArray(payload.images)
+          ? [...new Set(payload.images.filter((p): p is string => typeof p === "string" && p.trim().length > 0))]
+          : [];
         const promptOptions = {
+          ...(imagePaths.length > 0 ? { images: imagePaths } : {}),
           ...(typeof payload.thinking === "string" && payload.thinking
             ? { thinking_level: payload.thinking }
             : typeof payload.thinking === "boolean"

@@ -6,7 +6,7 @@
  * 单独成文件更便于测试与复用。
  */
 
-import type { MCPTransport } from '@/types'
+import type { MCPExposure, MCPProtocol, MCPTransport } from '@/types'
 
 /** 表单结构：把数组/对象字段都以「每行一条」的文本表示，保存时再解析。 */
 export interface McpForm {
@@ -22,6 +22,10 @@ export interface McpForm {
   headers: string
   timeout: string
   tls_verify: boolean
+  /** pi 原生的工具暴露策略与协议版本；此前只能手改 YAML。 */
+  exposure: MCPExposure
+  tool_exposure: string
+  protocol: MCPProtocol
   allowed_tools: string
   blocked_tools: string
 }
@@ -40,6 +44,9 @@ export function emptyForm(): McpForm {
     headers: '',
     timeout: '',
     tls_verify: true,
+    exposure: 'codemode',
+    tool_exposure: '',
+    protocol: 'auto',
     allowed_tools: '',
     blocked_tools: '',
   }

@@ -186,6 +186,7 @@ export function createSessionsRoutes(deps: SessionsDeps): Hono {
           ...(typeof provider.provider_type === "string" ? { providerType: provider.provider_type } : {}),
           models,
           ...modelTuning(provider, firstModel),
+          ...(provider.supports_vision === true ? { supportsVision: true } : {}),
         };
       })
       .filter((entry): entry is MaxmaModelCatalogEntry => entry !== null);
@@ -941,6 +942,22 @@ export function createSessionsRoutes(deps: SessionsDeps): Hono {
     });
     if (!result.ok) return c.json({ detail: result.error }, 422);
     deps.audit?.("session", "run_shell", sid, String(result.result.exit_code ?? "unknown"));
+    return c.json({ session_id: sid, ...result.result });
+  });
+
+  /**
+   * 取消正在执行的用户 shell。pi `AgentSession.abortBash()` 的薄路由；
+   * 长命令不再只能等它自己结束。
+   */
+  app.post("/api/sessions/:sessionId/shell/abort", async (c) => {
+    const sid = normalizeSessionId(c.req.param("sessionId"));
+    if (!sid) return c.json({ detail: "无效的会话 ID" }, 400);
+    const result = await callRpc<{ ok: boolean; aborted: boolean; running: boolean }>(
+      deps,
+      "abort_bash",
+      { session_id: sid },
+    );
+    if (!result.ok) return c.json({ detail: result.error }, 503);
     return c.json({ session_id: sid, ...result.result });
   });
 

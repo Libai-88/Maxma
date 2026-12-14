@@ -492,19 +492,26 @@ export function useChat(sessionId: string) {
 
     const timestamp = buildTimestamp()
     const flatMsg = buildFlatMessage(text, timestamp, refs)
+    // 图片引用走 pi 原生多模态：只传上传后的本地路径，sidecar 负责读盘。
+    // `local:` 是 /api/upload 的返回格式，sidecar 会校验它位于 uploads 目录内。
+    const imagePaths = refs.flatMap((ref) => (ref.type === 'image' && ref.path ? [ref.path] : []))
 
     // 修复 IDEMPOTENCY-001：客户端消息幂等 id。
     // 网络抖动/重连后用户重发同一消息（文本保留）时复用同一 id，
     // 后端据此去重，避免写文件/bash 等副作用工具重复执行。
     const msgId = clientMsgId ?? generateUUID()
 
+    const imagePreviews = refs.flatMap((ref) =>
+      ref.type === 'image' && ref.preview ? [ref.preview] : [],
+    )
     const turn: ChatTurn = {
       id: generateUUID(),
-      userMessage: text,
+      userMessage: text || (imagePreviews.length > 0 ? '（图片）' : ''),
       refs,
       events: [],
       memoryEvents: [],
       finalAnswer: null,
+      ...(imagePreviews.length > 0 ? { images: imagePreviews } : {}),
     }
     ch.currentTurn = turn
 
@@ -531,6 +538,7 @@ export function useChat(sessionId: string) {
       type: 'chat',
       payload: {
         message: flatMsg,
+        ...(imagePaths.length > 0 ? { images: imagePaths } : {}),
         turn_id: turn.id,
         client_msg_id: msgId,
         private: ch.privateMode,
@@ -613,14 +621,59 @@ export function useChat(sessionId: string) {
     return true
   }
 
-  function cancel(): boolean {
+  /**
+   * 清空 pi 的 steer/followUp 队列，并把被清掉的文本还给输入框。
+   * pi CLI 的 Esc 语义：清队列 + abort + 文本回到编辑器；这里是其中“清队列”
+   * 与“回填”两段，cancel() 负责 abort。
+   */
+  async function clearQueuedMessages(): Promise<number> {
   touch()
     const ch = activeChannel.value
+    const sid = sidRef.current
+    if (!ch || !sid) return 0
+    if (ch.queue.steering.length === 0 && ch.queue.followUp.length === 0) return 0
+    try {
+      const cleared = await api.clearQueue(sid)
+      ch.queue = { steering: [], followUp: [] }
+      const text = [...cleared.steering, ...cleared.follow_up].filter(Boolean).join('\n')
+      if (text) {
+        // 复用输入框已有的外部桥：它会校验 sessionId，并把文本接到当前草稿末尾。
+        window.dispatchEvent(new CustomEvent('maxma:append-composer', { detail: { text, sessionId: sid } }))
+      }
+      useChatStore.getState().bump()
+      return cleared.cleared
+    } catch (error) {
+      log.warn(`清空排队消息失败: ${String(error)}`)
+      return 0
+    }
+  }
+
+  async function cancel(): Promise<boolean> {
+  touch()
+    const ch = activeChannel.value
+    const sid = sidRef.current
     if (!ch.ws || ch.ws.readyState !== WebSocket.OPEN) {
       // 修复 CANCEL-FEEDBACK-001：断线时停止操作静默失败，返回 false
       // 供调用方提示（此前按钮无任何反应，agent 继续运行）
       return false
     }
+    // 用户 shell 不是模型流：cancel RPC 的 session.abort() 管不到 executeBash，
+    // 必须走 pi 的 abortBash()。
+    if (ch.shellRunning) {
+      try {
+        await api.abortShell(sid)
+        return true
+      } catch (error) {
+        log.warn(`取消 shell 失败: ${String(error)}`)
+        return false
+      }
+    }
+    // 与 pi 的 Esc 语义对齐：先清掉排队中的 steer/followUp，再 abort 当前轮。
+    // 队列文本回填输入框，用户不会因为“点了停止”而丢掉刚写的内容。
+    if (ch.queue.steering.length > 0 || ch.queue.followUp.length > 0) {
+      await clearQueuedMessages()
+    }
+    if (ch.ws.readyState !== WebSocket.OPEN) return false
     sendClientMessage(ch.ws, { type: 'cancel', payload: {} })
     return true
   }
@@ -821,6 +874,8 @@ export function useChat(sessionId: string) {
     contextUsage, taskTrackerData,
     // QUEUE-001：排队中的 steering / followUp 消息（运行中连发时可见）
     queuedMessages: activeChannel.value?.queue ?? { steering: [], followUp: [] },
+    shellRunning: activeChannel.value?.shellRunning ?? null,
+    clearQueuedMessages,
     reconnectExhausted, reconnect, reconnectAttempts, disconnectedAt, foreignTurnActive,
     send, cancel, answerTaskBrief, executeTaskBrief, cancelTaskBrief, sendCollaborationMessage, sendTaskReview, sendUserResponse, sendExtensionUiResponse, sendArtifactAction, sendPlanResponse, sendPlanMode, sendCheckpointAction, removeTurns,
     reloadTurnsFromBackend,

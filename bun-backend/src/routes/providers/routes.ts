@@ -87,6 +87,7 @@ export function createProvidersRoutes(): Hono {
     if (b.extra_headers !== null && b.extra_headers !== undefined) provider.extra_headers = b.extra_headers;
     // THINK-CAP-002：显式声明才写（缺省不写 = false，不污染既有 providers.yaml）。
     if (b.reasoning === true) provider.reasoning = true;
+    if (b.supports_vision === true) provider.supports_vision = true;
     items.push(provider);
     try {
       saveProviders(items);
