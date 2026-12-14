@@ -3,6 +3,7 @@ import { describe, expect, test } from 'bun:test'
 import type { ModelOption } from '../src/lib/modelOptions.ts'
 import {
   CHANNEL_EXPAND_LIMIT,
+  ambiguousLabels,
   buildPickerSections,
   filterModelOptions,
   flattenPickerRows,
@@ -45,6 +46,44 @@ describe('按渠道切段', () => {
       ['Spark X2.6 直连', 1],
       ['Kilo 免费池', 1],
     ])
+  })
+})
+
+describe('同名模型', () => {
+  test('跨渠道撞名才算，同渠道重复不算', () => {
+    const dup = ambiguousLabels([
+      opt('Magpie 网关', 'spark-x2.6'),
+      opt('Spark X2.6 直连', 'spark-x2.6'),
+      opt('Kilo 免费池', 'nemotron-3.5-lightning-free'),
+    ])
+    expect(dup.has('spark-x2.6')).toBe(true)
+    expect(dup.has('nemotron-3.5-lightning-free')).toBe(false)
+  })
+
+  test('只有撞名的条目挂渠道徽标，别的行保持干净', () => {
+    const sections = buildPickerSections({
+      options: [
+        opt('Magpie 网关', 'loomy/spark-x2.6'),
+        opt('Spark X2.6 直连', 'spark-x2.6'),
+        opt('Kilo 免费池', 'nemotron-3.5-lightning-free'),
+      ],
+      query: 'spark',
+      currentValue: '',
+      recents: [],
+      expanded: [],
+    })
+    const rows = flattenPickerRows(sections)
+    // 完整标签不同、本名相同，也要认作撞名；徽标取渠道尾词，不整条铺开
+    expect(rows.map((row) => (row.kind === 'option' ? row.badge : null))).toEqual(['网关', '直连'])
+
+    const plain = buildPickerSections({
+      options: [opt('Kilo 免费池', 'nemotron-3.5-lightning-free')],
+      query: 'nemotron',
+      currentValue: '',
+      recents: [],
+      expanded: [],
+    })
+    expect(flattenPickerRows(plain)[0]).toMatchObject({ badge: undefined })
   })
 })
 

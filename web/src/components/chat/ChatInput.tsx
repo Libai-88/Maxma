@@ -1,11 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Composer, ComposerFooter, ComposerFooterEnd, ComposerPick } from '@/components/ui/composer'
-import { SearchablePick } from '@/components/ui/searchable-pick'
+import { ModelPick } from '@/components/chat/ModelPick'
 import type { ModelInfo } from '@/types/chat'
 import type { ParsedRef } from '@/utils/references'
 import { safeCopyText } from '@/lib/clipboard'
 import { readDraft, writeDraft } from '@/lib/composerDraft'
-import { buildModelOptions, modelTriggerLabels } from '@/lib/modelOptions'
 import { api } from '@/api'
 import { MODE_SHORT_LABELS, useSessionPermissionMode } from '@/hooks/useSessionPermissionMode'
 import { useSetting } from '@/hooks/useSetting'
@@ -542,10 +541,6 @@ export function ChatInput(props: ChatInputProps) {
     else setNotice('消息发送失败，请检查连接后重试')
   }
 
-  // 选择器按渠道分组：渠道名做小标题，模型名不再逐行重复渠道名。
-  const modelOptions = useMemo(() => buildModelOptions(models), [models])
-  const modelKey = providerId && modelName ? `${providerId}::${modelName}` : (modelOptions[0]?.value ?? '')
-  const currentModel = modelTriggerLabels(modelKey, modelOptions)
   const [cyclingModel, setCyclingModel] = useState(false)
   const cycleModel = async () => {
     if (!sessionId || cyclingModel) return
@@ -729,16 +724,11 @@ export function ChatInput(props: ChatInputProps) {
           </>}
         />
         <ComposerFooter>
-          <SearchablePick
-            label="模型"
-            value={modelKey}
-            options={modelOptions}
-            shown={currentModel.short}
-            title={currentModel.full}
-            onValueChange={(v) => {
-              const [pid, name] = v.split('::')
-              if (pid && name) { setProviderId(pid); setModelName(name); onModelChange?.(pid, name) }
-            }}
+          <ModelPick
+            providerId={providerId}
+            modelName={modelName}
+            models={models}
+            onPick={(pid, name) => { setProviderId(pid); setModelName(name); onModelChange?.(pid, name) }}
           />
           <button
             type="button"

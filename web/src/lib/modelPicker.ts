@@ -9,6 +9,7 @@
  */
 
 import type { ModelOption } from './modelOptions'
+import { channelTail, shortModelName } from './modelOptions'
 
 /** 最近选过的模型（只存 value，模型下线后自然消失，不会留下点不动的死项）。 */
 export const MODEL_RECENTS_KEY = 'maxma.recent-models.v1'
@@ -68,6 +69,26 @@ function optionRow(option: ModelOption, currentValue: string, badge?: string): P
 }
 
 /**
+ * 哪些模型名在不同渠道里撞了名。
+ *
+ * 真机现场：`loomy/spark-x2.6`（Magpie 网关）与 `spark-x2.6`（Spark 直连）短名
+ * 一样，只看名字选错渠道，消息就直接打到一个没启动的本机网关上。只有撞名的才
+ * 挂渠道徽标——每条都挂等于每条都没挂，反而更吵。
+ */
+export function ambiguousLabels(options: ModelOption[]): Set<string> {
+  const groupsByLabel = new Map<string, Set<string>>()
+  for (const option of options) {
+    const name = shortModelName(option.label)
+    const set = groupsByLabel.get(name) ?? new Set<string>()
+    set.add(option.group ?? '')
+    groupsByLabel.set(name, set)
+  }
+  const ambiguous = new Set<string>()
+  for (const [name, groups] of groupsByLabel) if (groups.size > 1) ambiguous.add(name)
+  return ambiguous
+}
+
+/**
  * 编排成段。
  *
  * - 有查询：命中项按渠道全展开，标题写命中数。
@@ -84,6 +105,10 @@ export function buildPickerSections(input: {
   const { options, query, currentValue, recents, expanded } = input
   const querying = query.trim().length > 0
   const current = options.find((option) => option.value === currentValue)
+  // 只给撞名的条目挂渠道徽标，其余靠分组标题说话。
+  const ambiguous = ambiguousLabels(options)
+  const badgeFor = (option: ModelOption) =>
+    ambiguous.has(shortModelName(option.label)) ? channelTail(option.group) : undefined
 
   if (querying) {
     const hits = filterModelOptions(options, query)
@@ -91,7 +116,7 @@ export function buildPickerSections(input: {
       key: `hit:${group.group}`,
       title: group.group || undefined,
       meta: `${group.options.length}`,
-      rows: group.options.map((option) => optionRow(option, currentValue, group.group)),
+      rows: group.options.map((option) => optionRow(option, currentValue, badgeFor(option))),
     }))
   }
 
@@ -100,7 +125,7 @@ export function buildPickerSections(input: {
     sections.push({
       key: 'current',
       title: '当前',
-      rows: [optionRow(current, currentValue, current.group)],
+      rows: [optionRow(current, currentValue, badgeFor(current))],
     })
   }
   const recentOptions = recents
@@ -112,7 +137,7 @@ export function buildPickerSections(input: {
     sections.push({
       key: 'recents',
       title: '最近使用',
-      rows: recentOptions.map((option) => optionRow(option, currentValue, option.group)),
+      rows: recentOptions.map((option) => optionRow(option, currentValue, badgeFor(option))),
     })
   }
 
@@ -133,7 +158,7 @@ export function buildPickerSections(input: {
         group.options.length > CHANNEL_EXPAND_LIMIT
           ? `${shown.length}/${group.options.length}`
           : `${group.options.length}`,
-      rows: shown.map((option) => optionRow(option, currentValue, group.group)),
+      rows: shown.map((option) => optionRow(option, currentValue, badgeFor(option))),
     })
   }
   return sections

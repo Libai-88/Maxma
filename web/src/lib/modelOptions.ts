@@ -62,18 +62,28 @@ export function buildModelOptions(models: ModelInfo[]): ModelOption[] {
  * 按钮上只占地方，829 窗口实测带上前缀要 133px 才勉强放得下。所以 pill 只留
  * 最后一个 `/` 之后的模型本名，全名（渠道 · 原名）交给 title。
  */
+/**
+ * 去掉上游别名后的模型本名：`loomy/spark-x2.6` → `spark-x2.6`。
+ *
+ * 撞名判定和 pill 文案都看这一段——真机上 `loomy/spark-x2.6`（Magpie 网关）和
+ * `spark-x2.6`（Spark 直连）完整标签不同，本名却一样，只看完整标签会漏判。
+ */
+export function shortModelName(label: string): string {
+  const slash = label.lastIndexOf('/')
+  return slash >= 0 ? label.slice(slash + 1) : label
+}
+
 export function modelTriggerLabels(
   key: string,
   options: ModelOption[],
 ): { short: string; full?: string } {
   const option = options.find((item) => item.value === key)
   if (!option) return { short: key }
-  const slash = option.label.lastIndexOf('/')
-  const name = slash >= 0 ? option.label.slice(slash + 1) : option.label
+  const name = shortModelName(option.label)
   // 短名在别的渠道里也出现时，pill 光写 `spark-x2.6` 分不出是「Magpie 网关」还是
   // 「Spark 直连」——真机就是因为这个把消息打到没启动的本机网关上。撞名才补渠道尾词。
   const collides = options.some(
-    (item) => item.group !== option.group && (item.label.slice(item.label.lastIndexOf('/') + 1) === name),
+    (item) => item.group !== option.group && shortModelName(item.label) === name,
   )
   return {
     short: collides ? `${name} · ${channelTail(option.group)}` : name,
@@ -82,7 +92,7 @@ export function modelTriggerLabels(
 }
 
 /** 渠道名里最能区分的那一段：`Spark X2.6 直连` → `直连`，`Magpie 网关` → `网关`。 */
-function channelTail(group: string | undefined): string {
+export function channelTail(group: string | undefined): string {
   // 括号里通常是补充说明（`Jet Hub 自动（临期优先）`），去掉再取最后一段。
   const cleaned = (group ?? '').replace(/（[^）]*）|\([^)]*\)/g, '').trim()
   const parts = cleaned.split(/\s+/).filter(Boolean)
