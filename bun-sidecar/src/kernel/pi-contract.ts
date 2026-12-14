@@ -450,6 +450,7 @@ export const MAXMA_SETTINGS_KEYS: ReadonlyArray<{
   { path: "workspace.root", engineReal: false, consumer: "maxma", note: "Agent 会话的工作目录（用户在设置里显式选择的项目文件夹）；由 bun-backend/src/routes/sessions.ts 读成 create_session 的 cwd，并并入 allowed_roots。空 = 用应用自身目录" },
   { path: "recap.enabled", engineReal: false, consumer: "maxma", note: "Maxma 应用层闲置回顾开关，读者在 web/src/hooks/useChat.ts" },
   { path: "recap.idleSeconds", engineReal: false, consumer: "maxma", note: "同上，闲置时长阈值" },
+  { path: "nextPromptSuggestions", engineReal: false, consumer: "maxma", note: "Maxma 应用层：每轮答完后是否用当前模型生成三条下一轮提示（输入框上方 chips）。读者在 web/src/views/ChatView.tsx，关掉后不发 /next-prompts" },
 
   // ── 无人消费：上一代引擎遗留，或从来没接线 ──
   { path: "compaction.strategy", engineReal: false, consumer: "none", note: "OMP 遗留：pi 只有摘要式压缩，无 strategy；全仓除面板外无读者" },

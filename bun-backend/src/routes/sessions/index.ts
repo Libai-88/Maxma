@@ -19,6 +19,7 @@ import { registerTree } from "./register-tree";
 import { registerCloneImport } from "./register-clone-import";
 import { registerEntriesName } from "./register-entries-name";
 import { registerRuntimeControls } from "./register-runtime-controls";
+import { registerNextPrompts } from "./register-next-prompts";
 import { registerIntrospection } from "./register-introspection";
 
 export type { SessionHub, SessionsDeps } from "./shared";
@@ -43,6 +44,7 @@ export function createSessionsRoutes(deps: SessionsDeps): Hono {
   registerCloneImport(ctx);
   registerEntriesName(ctx);
   registerRuntimeControls(ctx);
+  registerNextPrompts(ctx);
   registerIntrospection(ctx);
 
   return app;

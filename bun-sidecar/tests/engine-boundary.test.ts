@@ -209,6 +209,8 @@ describe("引擎边界纪律", () => {
       "插件渠道按路由懒注册进引擎 ModelRuntime，同上。",
     "bun-backend/src/plugins/task-brief/index.ts":
       "需求澄清简报直调引擎模型；只用类型 + 一个事件流工厂。",
+    "bun-backend/src/plugins/next-prompt/index.ts":
+      "下一轮提示建议同样直调引擎模型（一次小请求，不进对话历史）；与 task-brief 同一形状，理由相同。",
   };
 
   test("kernel 之外不得有未登记的 @earendil-works import", () => {

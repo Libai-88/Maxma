@@ -353,6 +353,9 @@ export default function SettingsView() {
             <Row label="隐藏思考过程" desc="不展示模型的推理块，只显示最终回答。">
               <Switch checked={settings['hideThinkingBlock'] === true} onCheckedChange={() => toggle('hideThinkingBlock')} aria-label="隐藏思考过程" />
             </Row>
+            <Row label="下一轮提示" desc="每轮答完后，用当前模型替你想三句可以接着说的话，显示在输入框上方；点一下填进草稿，不会自动发送。会多一次小请求。">
+              <Switch checked={settings['nextPromptSuggestions'] !== false} onCheckedChange={() => toggle('nextPromptSuggestions')} aria-label="下一轮提示" />
+            </Row>
           </SettingBlock>
 
           <SettingBlock title="图片" desc="发送图片前的自动缩放与拦截规则。" active={activeSection === 'images'}>

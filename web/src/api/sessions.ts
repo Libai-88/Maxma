@@ -376,6 +376,16 @@ export function createSessionsApi(request: Request) {
         { method: 'POST', body: '{}' },
       ),
 
+    /**
+     * 下一轮提示建议（输入框上方 chips）。
+     * 后端保证不 5xx：模型不可用时返回 source=fallback 的模板建议。
+     */
+    nextPrompts: (sessionId: string, payload: { question: string; answer: string; provider?: string; model?: string }) =>
+      request<{ suggestions: string[]; source: 'model' | 'fallback' }>(
+        `${sessPath(sessionId)}/next-prompts`,
+        { method: 'POST', body: JSON.stringify(payload) },
+      ),
+
     /** 会话统计（覆盖含被压缩历史在内的全部 entry）。 */
     getSessionStats: (sessionId: string) =>
       request<Record<string, unknown>>(`${sessPath(sessionId)}/stats`),

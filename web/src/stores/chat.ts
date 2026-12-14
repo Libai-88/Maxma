@@ -152,6 +152,12 @@ export interface SessionChannel {
   goalState: GoalChannelState | null
   taskBrief: TaskBriefState | null
   taskReview: TaskReviewState | null
+  /**
+   * NEXT-PROMPT-001：输入框上方的下一轮建议。
+   * 与 taskReview 同源（都来自"这一轮答完了"），但生命周期更长：taskReview 会被
+   * 用户"接受/修订"清掉，建议只管展示，换轮或换会话才清。
+   */
+  nextPrompts: NextPromptsState | null
   /** CHAT-UX-012：最近一次失败轮次在 turns 中的索引，供重试定位。 */
   failedTurnIndex?: number | null
   /** HISTORY-CURSOR-001：当前消息窗口之前是否还有更早的后端历史。 */
@@ -160,6 +166,18 @@ export interface SessionChannel {
   historyBefore: number | null
   /** 正在向前翻页（防止重复点击/并发请求）。 */
   historyLoading: boolean
+}
+
+/**
+ * NEXT-PROMPT-001：一轮答完后给"用户会接什么话"的三条建议。
+ *
+ * `loading` 单独存在是为了让 chips 先出骨架：请求要 1—2 秒，什么都不显示的话
+ * 输入框上方会在答完的瞬间空一块、过一会儿又冒出来，比一直不出现更晃眼。
+ */
+export interface NextPromptsState {
+  turnId: string
+  items: string[]
+  loading: boolean
 }
 
 export interface TaskBriefState {
@@ -205,6 +223,7 @@ function createChannel(): SessionChannel {
     goalState: null,
     taskBrief: null,
     taskReview: null,
+    nextPrompts: null,
     failedTurnIndex: null,
     historyHasMore: false,
     historyBefore: null,

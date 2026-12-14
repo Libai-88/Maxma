@@ -8,7 +8,9 @@ import { ChatHeader } from '@/components/chat/ChatHeader'
 import { PermissionModeControl } from '@/components/chat/PermissionModeControl'
 import { runShellCommand, runSlashCommand } from '@/components/chat/slashCommands'
 import { SteeringWindow } from '@/components/chat/SteeringWindow'
-import { TaskReviewWindow } from '@/components/chat/TaskReviewWindow'
+import { NextPromptChips } from '@/components/chat/NextPromptChips'
+import { useNextPrompts } from '@/hooks/useNextPrompts'
+import { focusComposerAtEnd } from '@/lib/focusComposer'
 import { ExtensionPromptDialog } from '@/components/chat/ExtensionPromptDialog'
 import { SessionTreeDialog } from '@/components/chat/SessionTreeDialog'
 import { ContextRing } from '@/components/ui/context-ring'
@@ -150,7 +152,6 @@ export default function ChatView() {
   const [modelSettingsOpen, setModelSettingsOpen] = useState(false)
   const [taskBriefAnswer, setTaskBriefAnswer] = useState('')
   const [taskBriefPrompt, setTaskBriefPrompt] = useState('')
-  const [taskReviewFeedback, setTaskReviewFeedback] = useState('')
   const [planMode, setPlanMode] = useState(false)
   const [quotes, setQuotes] = useState<Array<{ label: string; preview: string }>>([])
   const rootRef = useRef<HTMLDivElement>(null)
@@ -164,6 +165,19 @@ export default function ChatView() {
   const noUsableModels = providerLoaded && availableModels.length === 0
   const isSubagent = sessions.some((s) => s.session_id === sessionId && s.is_subagent)
   const allTurns = useMemo(() => [...turns, ...(currentTurn ? [currentTurn] : [])], [turns, currentTurn])
+
+  // NEXT-PROMPT-001：答完就要三条下一轮建议，逻辑在 useNextPrompts 里
+  // （幂等键、8s 超时、换轮丢弃都在那一处维护）。
+  useNextPrompts({
+    sessionId,
+    turnId: taskReview?.turnId ?? null,
+    answer: taskReview?.answer ?? '',
+    question: allTurns.find((turn) => turn.id === taskReview?.turnId)?.userMessage ?? '',
+    // 与 ChatInput 发送时读的是同一份选择，建议才会用用户正在用的那个渠道。
+    provider: safeGetItem(SELECTED_PROVIDER_KEY) || '',
+    model: safeGetItem(SELECTED_MODEL_KEY) || '',
+    isStreaming,
+  })
 
   // 会话级 presence：切页后仍能看到流式任务状态反馈
   useEffect(() => {
@@ -383,10 +397,24 @@ export default function ChatView() {
     if (!text) return false
     return sendCollaborationMessage(mode, text)
   }
-  const acceptTask = () => { if (sendTaskReview('accept')) setTaskReviewFeedback('') }
-  const reviseTask = () => {
-    const feedback = taskReviewFeedback.trim()
-    if (feedback && sendTaskReview('revise', feedback)) setTaskReviewFeedback('')
+  /** 按反馈让 Agent 重做上一轮。返回 false 时不收用户输入（断线/空内容）。 */
+  const reviseTask = (feedback: string): boolean => {
+    const text = feedback.trim()
+    if (!text) return false
+    return sendTaskReview('revise', text)
+  }
+
+  /** 点一条建议 = 追加进草稿，不自动发送；用掉就把 chips 收起来。 */
+  const pickNextPrompt = (text: string) => {
+    if (!sessionId) return
+    window.dispatchEvent(new CustomEvent('maxma:append-composer', { detail: { text, sessionId } }))
+    const ch = useChatStore.getState().channels.get(sessionId)
+    if (ch?.nextPrompts) {
+      ch.nextPrompts = null
+      useChatStore.getState().bump()
+    }
+    // 点击后光标留在输入框：这条只是候选，用户多半要改一改再发。
+    focusComposerAtEnd()
   }
 
   // ── 无 provider / 无模型引导 ──
@@ -675,7 +703,13 @@ export default function ChatView() {
           {isSubagent
             ? <div className="flex items-center justify-center gap-1.5 border-t border-[var(--nd-rule)] py-3 font-mono text-micro text-muted-foreground"><Lock className="size-3" />子 Agent 会话 — 只读</div>
             : (
-              <ChatInput
+              <>
+                <NextPromptChips
+                  state={channel?.nextPrompts ?? null}
+                  onPick={pickNextPrompt}
+                  onRevise={reviseTask}
+                />
+                <ChatInput
                 sessionId={sessionId}
                 isStreaming={isStreaming}
                 shellRunning={Boolean(shellRunning)}
@@ -695,6 +729,7 @@ export default function ChatView() {
                 draftEnabled={!privateMode}
                 onReconnect={reconnect}
               />
+              </>
             )}
 
           <ExtensionUiChrome sessionId={sessionId} placement="below" />
@@ -711,15 +746,9 @@ export default function ChatView() {
           onClearQueue={clearQueuedMessages}
         />
 
-        {/* 完成后验收：悬浮小窗。回答结束即出现并**一直保持悬浮**，直到
-            用户接受或提交修订；不再内联占消息区与输入框之间的高度。 */}
-        <TaskReviewWindow
-          turnId={taskReview?.turnId ?? null}
-          feedback={taskReviewFeedback}
-          onFeedbackChange={setTaskReviewFeedback}
-          onRevise={reviseTask}
-          onAccept={acceptTask}
-        />
+        {/* 下一轮建议挂在输入框上方（见 ChatInput 前），不再用右下角的悬浮验收窗：
+            那个窗口 360×183 常驻会压掉 13% 的正文视野，而它真正好用的部分
+            ——"下一步说什么"——本来就应该贴着输入框。 */}
 
         {/* EXT-UI-001：pi 扩展的 ctx.ui 对话框。全局模态——不属于某一轮对话，
             所以挂在这里而不是 ChatWindow 里（回合切换不该把它清掉）。 */}

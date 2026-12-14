@@ -199,86 +199,51 @@ app.whenReady().then(async () => {
     }
     if (!result.replySeen) throw new Error("界面上始终没出现回复正文（stage=" + result.stage + "）");
 
-    // 5) 完成后验收必须是一个**一直悬浮**的窗口：
-    //    - position=fixed（不跟消息区滚动、不占消息区高度）；
-    //    - 停靠在视口内；
-    //    - 滚动聊天区后位置不变；
-    //    - 等一会儿仍在（不是闪现）。
-    let review = null;
+    // 5) 下一轮提示 chips（NEXT-PROMPT-001）——它取代了原来的悬浮验收窗。
+    //    这里验的正是"替换后仍然成立"的三件事：
+    //    - 内联在输入框上方，position 不是 fixed（不再压住正文）；
+    //    - 真的拿到了建议；
+    //    - 点一条 → 文本进草稿、chips 收起，且不自动发送。
+    let chips = null;
     for (let i = 0; i < 30; i++) {
       await sleep(500);
-      review = await win.webContents.executeJavaScript(`(() => {
-        const el = document.querySelector('[data-slot="task-review-window"]');
-        if (!el) return null;
-        const cs = getComputedStyle(el);
-        const r = el.getBoundingClientRect();
+      chips = await win.webContents.executeJavaScript(`(() => {
+        const box = document.querySelector('[data-slot="next-prompts"]');
+        if (!box) return null;
+        const buttons = [...box.querySelectorAll('button')].filter((b) => !b.getAttribute('aria-label'));
+        if (buttons.length === 0) return { position: getComputedStyle(box).position, count: 0 };
+        const r = box.getBoundingClientRect();
         return {
-          position: cs.position,
-          rect: { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) },
-          vw: innerWidth, vh: innerHeight,
-          text: el.innerText.slice(0, 160),
+          position: getComputedStyle(box).position,
+          count: buttons.length,
+          first: buttons[0].textContent.trim(),
+          rect: { y: Math.round(r.y), h: Math.round(r.height) },
         };
       })()`).catch(() => null);
-      if (review) break;
+      if (chips && chips.count > 0) break;
     }
-    if (!review) throw new Error("回答结束后没有出现「完成后验收」悬浮窗");
-    if (review.position !== "fixed") throw new Error("完成后验收不是 fixed 定位（position=" + review.position + "）");
-    if (review.rect.x < 0 || review.rect.y < 0 || review.rect.x + review.rect.w > review.vw || review.rect.y + review.rect.h > review.vh) {
-      throw new Error("完成后验收窗口超出视口：" + JSON.stringify(review));
-    }
+    if (!chips || chips.count === 0) throw new Error("没有出现下一轮提示 chips（stage=" + result.stage + "）");
+    if (chips.position === "fixed") throw new Error("下一轮提示被做成悬浮层，会压住正文：" + JSON.stringify(chips));
+    result.promptChips = chips;
+    result.stage = "prompt-chips";
 
-    const scrolled = await win.webContents.executeJavaScript(`(() => {
-      const el = document.querySelector('[data-slot="task-review-window"]');
-      const before = el.getBoundingClientRect();
-      const scrollers = [...document.querySelectorAll('*')].filter((node) => {
-        const s = getComputedStyle(node);
-        return /(auto|scroll)/.test(s.overflowY) && node.scrollHeight > node.clientHeight + 40;
-      });
-      (scrollers[0] || document.scrollingElement).scrollTop += 600;
-      const after = el.getBoundingClientRect();
-      return { dx: Math.round(after.x - before.x), dy: Math.round(after.y - before.y), scrollers: scrollers.length };
+    const picked = await win.webContents.executeJavaScript(`(() => {
+      const box = document.querySelector('[data-slot="next-prompts"]');
+      if (!box) return "";
+      const btn = [...box.querySelectorAll('button')].find((b) => !b.getAttribute('aria-label'));
+      if (!btn) return "";
+      const text = btn.textContent.trim();
+      btn.click();
+      return text;
     })()`);
-    if (Math.abs(scrolled.dx) > 1 || Math.abs(scrolled.dy) > 1) {
-      throw new Error("滚动聊天区后验收窗口跟着移动了（dx=" + scrolled.dx + ", dy=" + scrolled.dy + "）");
-    }
-    await sleep(1500);
-    const stillThere = await win.webContents.executeJavaScript("!!document.querySelector('[data-slot=\"task-review-window\"]')").catch(() => false);
-    if (!stillThere) throw new Error("验收窗口在回答结束后自行消失（未保持悬浮）");
-
-    result.reviewFloating = true;
-    result.reviewState = review;
-    result.stage = "review-floating";
-
-    // 可选存证：DRIVE_SHOT=<png 路径>。默认不写盘，避免验证脚本留下垃圾文件。
-    // 放在点击「结果符合预期」之前——点完窗口就收起了，那样只截到一张没有浮窗的图。
-    if (process.env.DRIVE_SHOT) {
-      try {
-        const image = await win.webContents.capturePage();
-        fs.writeFileSync(process.env.DRIVE_SHOT, image.toPNG());
-        result.shot = process.env.DRIVE_SHOT;
-      } catch (err) {
-        result.shotError = String(err && err.message ? err.message : err);
-      }
-    }
-
-    // 决策后必须收起：点「结果符合预期」→ 后端 accepted → 窗口消失。
-    // 若这里不清，用户会以为"已经处理过"却一直看到同一张卡片。
-    await win.webContents.executeJavaScript(`(() => {
-      const btns = [...document.querySelectorAll('[data-slot="task-review-window"] button')];
-      const accept = btns.find((b) => b.textContent.trim() === '结果符合预期');
-      if (!accept) return false;
-      accept.click();
-      return true;
-    })()`);
-    let cleared = false;
-    for (let i = 0; i < 16; i++) {
-      await sleep(400);
-      cleared = await win.webContents.executeJavaScript("!document.querySelector('[data-slot=\"task-review-window\"]')").catch(() => false);
-      if (cleared) break;
-    }
-    if (!cleared) throw new Error("点「结果符合预期」后验收窗口没有收起");
-    result.reviewCleared = true;
-    result.stage = "review-cleared";
+    if (!picked) throw new Error("点击第一条建议失败");
+    await sleep(400);
+    const draft = await win.webContents.executeJavaScript("(document.querySelector('#composer-textarea') || {}).value || ''");
+    if (!draft.includes(picked)) throw new Error("点击建议后草稿里没有这句话：" + JSON.stringify({ picked, draft }));
+    const chipsGone = await win.webContents.executeJavaScript("!document.querySelector('[data-slot=\"next-prompts\"]')").catch(() => false);
+    if (!chipsGone) throw new Error("用掉一条建议后 chips 没有收起");
+    result.promptPick = { picked, draftChars: draft.length, chipsGone };
+    result.stage = "prompt-picked";
   } catch (err) {
     result.error = String(err && err.message ? err.message : err);
     result.pageText = await win.webContents
@@ -287,5 +252,5 @@ app.whenReady().then(async () => {
   }
 
   process.stdout.write("DRIVE_RESULT " + JSON.stringify(result) + "\n");
-  app.exit(result.replySeen && result.reviewFloating ? 0 : 1);
+  app.exit(result.replySeen && result.promptPick ? 0 : 1);
 });

@@ -74,6 +74,7 @@ try {
     "compaction.reserveTokens", "compaction.keepRecentTokens", "branchSummary.skipPrompt",
     "cacheWarming", "defaultThinkingLevel", "hideThinkingBlock",
     "images.autoResize", "images.blockImages",
+    "nextPromptSuggestions",
   ];
   const missing = want.filter((k) => !paths.has(k));
   if (missing.length) fail(`登记表缺少：${missing.join(", ")}`);

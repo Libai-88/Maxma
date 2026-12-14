@@ -388,3 +388,83 @@ attr   style="left: 453px; top: 590.833px;"  vis=true   ×5（值相同）
 
 - `web`：typecheck 通过，build 18.43s / 19.37s
 - 体积棘轮：`ChatInput.tsx` 799 行（placeholder 三态压成单行才没破 800），`0 offender`
+
+---
+
+# 第八批：把「完成后验收」改成下一轮的输入补全
+
+用户的原话：验收窗"更像是现在流行的 AI 自动填充功能，方便用户快速发送下一轮的提示词"。这批就按这个方向重做，形态由用户拍板：**输入框上方的一行 chips**，旧的验收悬浮窗退场，修订缩成行末一支笔。
+
+## A. 链路
+
+```
+finishTurn（有 finalAnswer）
+  → task_review_update{status:available, turn_id, answer}
+  → 前端 ch.taskReview 就绪
+  → useNextPrompts(sessionId, turnId, answer, question, provider, model)
+  → POST /api/sessions/:id/next-prompts
+  → createNextPrompts()：一次 completeSimple，不进对话历史
+  → { suggestions, source: 'model' | 'fallback' }
+  → 输入框上方的 chips（骨架 → 三条 → 点一条进草稿）
+```
+
+## B. 兜底原则：建议是锦上添花
+
+`createNextPrompts()` 把所有失败都吃掉：模型报错、输出洗不干净、条数不足两条，一律回落 `fallbackSuggestions(question)`（按"解释类/操作类/通用"三套模板）。路由永不 5xx——前端不该因为"想不出一句建议"就整块消失。
+
+## C. 真机踩出来的四个问题
+
+**① 会话里 `session.model` 不是空的，是 pi 的占位值。**
+后端刚重启、会话刚被接回内存时，`record.session.model` 是 `openai/gpt-4o`，`completeSimple` 立刻回 `Provider is not configured: openai`，18ms 就落到模板。判断 `!model` 根本挡不住。改成：前端带上 `provider`/`model` 现解析优先；退回会话模型时**必须先确认它的渠道还在 providers 配置里**。
+
+```
+state hasModel=true provider=spark-direct model=spark-x2.6
+resp={"provider":"openai","model":"gpt-4o","stopReason":"error","errorMessage":"Provider is not configured: openai"}
+```
+
+**② `maxTokens: 300` 全被推理吃掉，正文一个字都没有。**
+spark-x2.6 是推理模型，300 token 不够它先想完。日志里三次失败全是 `stopReason=length` + `raw=""`。提到 1500 后连打四次全部 `source=model`：
+
+```
+try1 9440ms model :: 限流常见的算法有哪些 / 结合电商场景说下限流 / 把限流的实现写成伪代码
+try2 7395ms model :: 限流常用算法具体有哪些 / 按这个思路扩写成说明文档 / 限流在高并发场景怎么落地
+try3 8203ms model :: 常见的限流算法有哪几种 / 写个简单的限流示例代码 / 限流和熔断有什么区别
+try4 7217ms model :: 常见的限流算法有哪些 / 给我写个令牌桶的伪代码 / 限流一般在哪些场景用
+```
+
+**③ 模型偶尔不按 JSON 回。**
+补一层行切分兜底（`parseLines`）：整行就是候选才收，冒号结尾的引子句（"好的，以下三条建议："）、过渡词开头的一律丢。新增 `tests/next-prompt.test.ts` 六条把这个行为钉住——其中"过渡句不许进输入框"那条一开始是红的，正好证明这层不是摆设。
+
+**④ 点 chip 之后焦点掉到 body 上。**
+原因是按钮 `mousedown` 会夺焦，chips 一卸载焦点就没人收。`onMouseDown={e.preventDefault()}` + `focusComposerAtEnd()` 短轮询兜底。真机读数：
+
+```
+{draft: '流量切换具体是怎么实现的', focusedId: 'composer-textarea', caretAtEnd: true, chipsGone: true}
+```
+
+## D. 真机读数（视口 829×870）
+
+```
+chips  rect = {x:248, y:739.9, w:565.3, h:26.7}      ← 输入框（y≈781）正上方，一行
+三条示例：布隆过滤器具体怎么实现的 / 把空值缓存的写法给我看看 / 缓存穿透和雪崩有啥区别
+点第一条 → draft 填入、chips 收起、光标落回输入框末尾
+```
+
+旧的 `.task-review-window`（360×183，压掉消息区 13.4%）已 `git rm`，刷新后页面上再无 `完成后验收` dialog。
+
+## E. 顺带守住的边界
+
+- 引擎边界：路由本想 `import type { Api, Model }`，被 `engine-boundary.test.ts` 拦下。改成从 `Parameters<typeof createNextPrompts>[1]` 推导类型，零新增引擎依赖。
+- 体积棘轮：`ChatView.tsx` 一度 809 行，把焦点逻辑抽到 `lib/focusComposer.ts` 后回到 795 行。
+
+## 回归
+
+- `web`：typecheck 通过，`bun test` 383 pass / 1665 expect，build 18.23s
+- `bun-backend`：`tsc --noEmit` 通过，`bun test` 663 pass / 3744 expect（新增 `next-prompt.test.ts` 6 条）
+- `bun-sidecar`：485 pass / 2250 expect / 25 snapshots
+- 体积棘轮：0 offender（`ChatView.tsx` 795 行）
+
+## 未闭环
+
+- `sendTaskReview('accept')` 前端已无调用点，后端 `task_review_update{accepted}` 分支仍在——后端 `taskReviewStates` 会随会话结束自然清理，暂不补 accept。
+- "关掉 `nextPromptSuggestions` 后不出现 chips"只有单测覆盖，没做真机开关验证。
