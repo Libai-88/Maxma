@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Composer, ComposerFooter, ComposerFooterEnd, ComposerPick } from '@/components/ui/composer'
+import { SearchablePick } from '@/components/ui/searchable-pick'
 import type { ModelInfo } from '@/types/chat'
 import type { ParsedRef } from '@/utils/references'
 import { safeCopyText } from '@/lib/clipboard'
@@ -728,7 +729,7 @@ export function ChatInput(props: ChatInputProps) {
           </>}
         />
         <ComposerFooter>
-          <ComposerPick
+          <SearchablePick
             label="模型"
             value={modelKey}
             options={modelOptions}

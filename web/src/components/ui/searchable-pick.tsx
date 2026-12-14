@@ -1,0 +1,217 @@
+/**
+ * 可搜索的 pill 选择器（输入框底部那三枚里只有「模型」需要）。
+ *
+ * 为什么不复用下拉菜单：菜单的键盘模型是「条目之间移动」，而这里要先有一个能
+ * 打字的搜索框。把输入框塞进菜单里会和 typeahead 抢键，所以换成 Popover + 自己
+ * 维护高亮行；行为上仍是一个单选列表（`role="listbox"` + `option`）。
+ */
+
+import * as React from 'react'
+import { Check, ChevronDown, ChevronRight, Search } from 'lucide-react'
+
+import { cn } from '@/lib/utils'
+import { safeGetItem, safeSetItem } from '@/lib/storage'
+import { parseRecents, pushRecent } from '@/lib/commandRecents'
+import type { ModelOption } from '@/lib/modelOptions'
+import {
+  MODEL_RECENTS_KEY,
+  MODEL_RECENTS_LIMIT,
+  buildPickerSections,
+  flattenPickerRows,
+  type PickerRow,
+} from '@/lib/modelPicker'
+import { Popover, PopoverContent, PopoverTrigger } from './popover'
+
+export function SearchablePick({
+  label,
+  value,
+  options,
+  onValueChange,
+  shown,
+  title,
+  quiet = false,
+  placeholder = '搜索模型或渠道',
+}: {
+  label: string
+  value: string
+  options: ModelOption[]
+  onValueChange: (value: string) => void
+  shown?: string
+  title?: string
+  quiet?: boolean
+  placeholder?: string
+}) {
+  const [open, setOpen] = React.useState(false)
+  const [query, setQuery] = React.useState('')
+  const [index, setIndex] = React.useState(0)
+  const [expanded, setExpanded] = React.useState<string[]>([])
+  const [recents, setRecents] = React.useState<string[]>(() =>
+    parseRecents(safeGetItem(MODEL_RECENTS_KEY), MODEL_RECENTS_LIMIT),
+  )
+  const listRef = React.useRef<HTMLDivElement>(null)
+
+  const sections = React.useMemo(
+    () => buildPickerSections({ options, query, currentValue: value, recents, expanded }),
+    [options, query, value, recents, expanded],
+  )
+  const rows = React.useMemo(() => flattenPickerRows(sections), [sections])
+
+  // 行数变化（搜索、展开）后高亮不能停在越界的位置。
+  React.useEffect(() => {
+    setIndex((current) => (current >= rows.length ? Math.max(0, rows.length - 1) : current))
+  }, [rows.length])
+
+  React.useEffect(() => {
+    if (!open) return
+    setQuery('')
+    setIndex(0)
+  }, [open])
+
+  // 高亮行跟着滚，键盘走到底也不会跑出可视区。
+  React.useEffect(() => {
+    if (!open) return
+    const el = listRef.current?.querySelector<HTMLElement>(`[data-row-index="${index}"]`)
+    el?.scrollIntoView({ block: 'nearest' })
+  }, [index, open])
+
+  const choose = (row: Extract<PickerRow, { kind: 'option' }>) => {
+    const next = pushRecent(recents, row.value, MODEL_RECENTS_LIMIT)
+    setRecents(next)
+    safeSetItem(MODEL_RECENTS_KEY, JSON.stringify(next))
+    onValueChange(row.value)
+    setOpen(false)
+  }
+
+  const activate = (row: PickerRow | undefined) => {
+    if (!row) return
+    if (row.kind === 'channel') {
+      setExpanded((current) =>
+        current.includes(row.group) ? current.filter((item) => item !== row.group) : [...current, row.group],
+      )
+      return
+    }
+    choose(row)
+  }
+
+  const onKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === 'ArrowDown') {
+      event.preventDefault()
+      setIndex((current) => (rows.length === 0 ? 0 : (current + 1) % rows.length))
+      return
+    }
+    if (event.key === 'ArrowUp') {
+      event.preventDefault()
+      setIndex((current) => (rows.length === 0 ? 0 : (current - 1 + rows.length) % rows.length))
+      return
+    }
+    if (event.key === 'Enter') {
+      event.preventDefault()
+      activate(rows[index])
+      return
+    }
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      setOpen(false)
+    }
+  }
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger
+        aria-label={label}
+        title={title}
+        className={cn(
+          'glass-held flex h-6 items-center gap-1 rounded-sm px-1.5 text-meta transition-colors duration-fast ease-standard outline-none hover:text-foreground focus-visible:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/55 aria-expanded:text-foreground',
+          quiet ? 'text-muted-foreground/60' : 'text-muted-foreground',
+        )}
+      >
+        <span className="max-w-40 truncate">
+          {shown ?? options.find((option) => option.value === value)?.label ?? value}
+        </span>
+        <ChevronDown className="size-3 opacity-60" />
+      </PopoverTrigger>
+      <PopoverContent side="top" align="end" className="w-80 gap-0 p-0">
+        <div className="flex items-center gap-1.5 border-b border-border/70 px-2 py-1.5">
+          <Search className="size-3.5 shrink-0 text-muted-foreground" />
+          <input
+            autoFocus
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            onKeyDown={onKeyDown}
+            placeholder={placeholder}
+            aria-label={placeholder}
+            className="min-w-0 flex-1 bg-transparent text-ui outline-none placeholder:text-muted-foreground"
+          />
+          <span className="shrink-0 text-caption text-muted-foreground/70">{rows.length}</span>
+        </div>
+        <div
+          ref={listRef}
+          role="listbox"
+          aria-label={label}
+          className="max-h-[min(52vh,20rem)] overflow-y-auto scrollbar-thin p-1"
+        >
+          {rows.length === 0 && (
+            <p className="px-2 py-6 text-center text-meta text-muted-foreground">没有匹配的模型</p>
+          )}
+          {sections.map((section) => (
+            <div key={section.key} role="group" aria-label={section.title}>
+              {section.title && (
+                <div className="flex items-center justify-between px-1.5 pt-1.5 pb-0.5">
+                  <span className="text-caption text-muted-foreground/80">{section.title}</span>
+                  {section.meta && <span className="text-caption text-muted-foreground/50">{section.meta}</span>}
+                </div>
+              )}
+              {section.rows.map((row) => {
+                const rowIndex = rows.indexOf(row)
+                const active = rowIndex === index
+                if (row.kind === 'channel') {
+                  return (
+                    <button
+                      key={`ch:${row.group}`}
+                      type="button"
+                      data-row-index={rowIndex}
+                      role="option"
+                      aria-selected={false}
+                      aria-expanded={row.expanded}
+                      onMouseEnter={() => setIndex(rowIndex)}
+                      onClick={() => activate(row)}
+                      className={cn(
+                        'flex w-full items-center gap-1.5 rounded-md px-1.5 py-1 text-left text-ui outline-none',
+                        active ? 'bg-accent text-accent-foreground' : 'text-foreground',
+                      )}
+                    >
+                      <ChevronRight className={cn('size-3 shrink-0 text-muted-foreground transition-transform duration-fast', row.expanded && 'rotate-90')} />
+                      <span className="min-w-0 flex-1 truncate">{row.group || '未命名渠道'}</span>
+                      <span className="shrink-0 text-caption text-muted-foreground">{row.count}</span>
+                    </button>
+                  )
+                }
+                return (
+                  <button
+                    key={row.value}
+                    type="button"
+                    data-row-index={rowIndex}
+                    role="option"
+                    aria-selected={row.selected}
+                    onMouseEnter={() => setIndex(rowIndex)}
+                    onClick={() => choose(row)}
+                    className={cn(
+                      'flex w-full items-center gap-1.5 rounded-md px-1.5 py-1 text-left text-ui outline-none',
+                      active ? 'bg-accent text-accent-foreground' : 'text-foreground',
+                    )}
+                  >
+                    <span className="min-w-0 flex-1 truncate">{row.label}</span>
+                    {row.badge && query.trim() === '' && (
+                      <span className="shrink-0 text-caption text-muted-foreground/70">{row.badge}</span>
+                    )}
+                    {row.selected && <Check className="size-3.5 shrink-0" />}
+                  </button>
+                )
+              })}
+            </div>
+          ))}
+        </div>
+      </PopoverContent>
+    </Popover>
+  )
+}
