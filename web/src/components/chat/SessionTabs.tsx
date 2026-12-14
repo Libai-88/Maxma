@@ -17,10 +17,11 @@ import { Spinner } from '@/components/ui/spinner'
 import { useChatStore } from '@/stores/chat'
 import { useSessionStore } from '@/stores/session'
 import { MAX_SESSION_TABS, useSessionTabs } from '@/stores/sessionTabs'
-import { sessionTitle } from '@/lib/sessionMeta'
+import { sessionTitle, tabLabel } from '@/lib/sessionMeta'
 import { sessionTabSignal } from '@/lib/sessionTabSignal'
 import { startNewSession } from '@/lib/sessionIntent'
 import { showToast } from '@/lib/toast'
+import { focusRingInset } from '@/lib/ui'
 import { cn } from '@/lib/utils'
 
 export function SessionTabs() {
@@ -134,6 +135,14 @@ export function SessionTabs() {
   function titleOf(id: string): string {
     return titlesById.get(id) ?? sessionTitle({ session_id: id })
   }
+  // 标签上的字比标题短一档（首句、去掉尾部标点），全量标题留在 title 属性里。
+  const tabLabelsById = useMemo(
+    () => new Map(sessions.map((session) => [session.session_id, tabLabel(session)])),
+    [sessions],
+  )
+  function tabLabelOf(id: string): string {
+    return tabLabelsById.get(id) ?? tabLabel({ session_id: id })
+  }
 
   async function close(id: string) {
     const remaining = ids.filter((item) => item !== id)
@@ -159,9 +168,11 @@ export function SessionTabs() {
     void navigate('/')
   }
 
-  // 标签宽度随数量收敛：三个标签各 176px 时，「导入 / 新会话」会被挤出可视区
-  // （829 宽实测 scrollWidth 656 > clientWidth 597，溢出 59px）。
-  const tabMax = ids.length >= 3 ? 'max-w-28' : ids.length === 2 ? 'max-w-36' : 'max-w-44'
+  // 标签宽度按容器分配，不再按数量写死三档。
+  // 829 宽实测：标签条 441、三标签只用了 304，每个文字区仅 76px（约 6 个汉字），
+  // 剩下 137px 空着；而写死 176 时又会溢出 59px。改成 flex-1 + 上限，
+  // 宽了就长到 144（文字区约 104），窄了就一起缩，不再撑出滚动条。
+  const tabMax = 'max-w-36'
 
   return (
     <div className="flex shrink-0 items-center gap-1 border-b border-[var(--nd-rule)] px-2 py-1.5">
@@ -175,7 +186,7 @@ export function SessionTabs() {
           <span
             key={id}
             className={cn(
-              'flex min-w-0 shrink-0 items-center border-b-2 text-caption',
+              'group flex min-w-0 flex-1 items-center border-b-2 text-caption',
               tabMax,
               active ? 'border-border bg-accent text-foreground' : 'border-transparent text-muted-foreground hover:bg-accent/30',
             )}
@@ -184,7 +195,7 @@ export function SessionTabs() {
               type="button"
               role="tab"
               aria-selected={active}
-              className="flex min-w-0 items-center gap-1.5 px-2 py-1 text-left"
+              className={cn('flex min-w-0 flex-1 items-center gap-1.5 px-2 py-1 text-left', focusRingInset)}
               title={`${titleOf(id)}${signal.titleSuffix ?? ''}`}
               onClick={() => { if (!active) void switchSession(id) }}
             >
@@ -195,12 +206,24 @@ export function SessionTabs() {
                   label={signal.dotLabel ?? undefined}
                 />
               )}
-              <span className="truncate">{titleOf(id)}</span>
+              <span className="truncate">{tabLabelOf(id)}</span>
               {(status?.unreadEvents ?? 0) > 0 && !active && (
                 <span className="shrink-0 font-mono text-micro nd-clash">{status?.unreadEvents}</span>
               )}
             </button>
-            <button type="button" className="px-1 py-1 hover:text-foreground" aria-label={`关闭会话 ${titleOf(id)}`} onClick={() => void close(id)}>
+            {/* 三个 × 常显时，27px 高的条上有三处抢眼的小叉（实测 20×20，
+                是全页唯一小于 24px 的命中区）。只让当前标签的 × 常显，
+                其余的 hover / 键盘聚焦再出现；位置留在流里，出现时不会挤动文字。 */}
+            <button
+              type="button"
+              className={cn(
+                'shrink-0 rounded-sm p-1.5 text-muted-foreground transition-opacity duration-fast ease-standard hover:text-foreground',
+                focusRingInset,
+                active ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100',
+              )}
+              aria-label={`关闭会话 ${titleOf(id)}`}
+              onClick={() => void close(id)}
+            >
               <X className="size-3" />
             </button>
           </span>

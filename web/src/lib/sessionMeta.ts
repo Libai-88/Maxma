@@ -57,6 +57,27 @@ export function sessionTitle(info: SessionTitleSource | null | undefined): strin
   return '新会话'
 }
 
+/** 标签上最多排多少字；再长就该交给 CSS 省略号，而不是把标点留在末尾。 */
+const TAB_LABEL_MAX = 14
+
+/**
+ * 并行会话标签专用的短标题。
+ *
+ * 标签在 829 窗口下只有约 104px 的文字区（约 8 个汉字），
+ * 直接摆整句 `sessionTitle()` 的结果，会被 CSS 从句子中间切断——
+ * 「收到图片请只回复 OK，不要描…」。这里先取首句（问句能保留问号，
+ * 那是最有区分度的一个字），超长再截断并去掉末尾标点，切得整齐一点。
+ * 全量标题仍在 `title` 属性里，这里只负责「一眼能分辨」。
+ */
+export function tabLabel(info: SessionTitleSource | null | undefined): string {
+  const title = sessionTitle(info)
+  const firstBreak = title.search(/[。！？；!?;\n]/)
+  const sentence = (firstBreak >= 0 ? title.slice(0, firstBreak + 1) : title).trim()
+  if (sentence.length <= TAB_LABEL_MAX) return sentence
+  const cut = sentence.slice(0, TAB_LABEL_MAX).replace(/[\s，,、：:；;。！？!?]+$/u, '')
+  return `${cut || sentence.slice(0, TAB_LABEL_MAX)}…`
+}
+
 /** 抽屉里的搜索：名字、内置名、首条消息、会话 id 都算命中，空查询原样返回。 */
 export function filterSessions<T extends SessionTitleSource>(sessions: T[], query: string): T[] {
   const needle = query.trim().toLowerCase()

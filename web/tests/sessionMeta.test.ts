@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 
-import { filterSessions, formatSessionWhen, sessionTitle, sessionWhen } from '../src/lib/sessionMeta.ts'
+import { filterSessions, formatSessionWhen, sessionTitle, sessionWhen, tabLabel } from '../src/lib/sessionMeta.ts'
 
 describe('会话标题口径', () => {
   test('用户设的名字最靠前', () => {
@@ -52,6 +52,35 @@ describe('会话标题口径', () => {
       name: '看图\n\n[Maxma 行为偏好：仅以下与本次请求相关的长期偏好适用]\n- 以后按用户偏好执行',
       message_count: 1,
     })).toBe('看图')
+  })
+})
+
+describe('标签短标题', () => {
+  test('首句保留问号，比整句更好认', () => {
+    expect(tabLabel({ session_id: 's1', preview: '文件里写了什么？只回答标记本身，不要调用工具：' }))
+      .toBe('文件里写了什么？')
+  })
+
+  test('超长句子截到 14 字并去掉末尾标点', () => {
+    expect(tabLabel({ session_id: 's1', preview: '收到图片请只回复 OK，不要描述图片内容。' }))
+      .toBe('收到图片请只回复 OK，不要…')
+  })
+
+  test('截断处是空格时不留下悬空空白', () => {
+    expect(tabLabel({ session_id: 's1', preview: 'Summarize the diff, then list the risks' }))
+      .toBe('Summarize the…')
+  })
+
+  test('短标题原样返回，新会话/id 兜底也走同一口径', () => {
+    expect(tabLabel({ session_id: 's1', name: '排版与空态的收口', message_count: 6 })).toBe('排版与空态的收口')
+    expect(tabLabel({ session_id: 's1', message_count: 0 })).toBe('新会话')
+    expect(tabLabel({ session_id: 'a1b2c3d4e5', message_count: 5 })).toBe('会话 a1b2c3d4')
+  })
+
+  test('正好 14 字不补省略号', () => {
+    const fourteen = '一二三四五六七八九十一二三四'
+    expect(fourteen.length).toBe(14)
+    expect(tabLabel({ session_id: 's1', name: fourteen })).toBe(fourteen)
   })
 })
 

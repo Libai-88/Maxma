@@ -1,0 +1,4 @@
+[magpie] models fetch failed (non-fatal)
+[kilo-free] models fetch failed (non-fatal)
+[shell] bash 无法启动（C:\Program Files\Git\bin\bash.exe）：SystemError: spawnSync C:\Program Files\Git\bin\bash.exe ETIMEDOUT；powershell 可用 → 本会话启用回退
+[shell] bash 无法启动（C:\Program Files\Git\bin\bash.exe）：SystemError: spawnSync C:\Program Files\Git\bin\bash.exe ETIMEDOUT；powershell 可用 → 本会话启用回退

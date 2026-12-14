@@ -1,0 +1,124 @@
+{"timestamp":"2026-07-29T23:45:42+0800","epoch":1785339942,"type":"test","target":"manual-test","detail":"Verification test","data_size":0,"status":"ok"}
+{"timestamp":"2026-08-12T12:42:00+0800","epoch":1786509720,"type":"session","target":"delete","detail":"会话删除: s1","data_size":0,"status":"ok"}
+{"timestamp":"2026-08-12T12:42:00+0800","epoch":1786509720,"type":"session","target":"delete","detail":"会话删除: s1","data_size":0,"status":"ok"}
+{"timestamp":"2026-08-12T12:42:00+0800","epoch":1786509720,"type":"session","target":"delete","detail":"会话删除: s1","data_size":0,"status":"ok"}
+{"timestamp":"2026-08-12T12:42:00+0800","epoch":1786509720,"type":"session","target":"delete","detail":"会话删除: s1","data_size":0,"status":"ok"}
+{"timestamp":"2026-08-12T12:42:00+0800","epoch":1786509720,"type":"session","target":"delete","detail":"会话删除: s1","data_size":0,"status":"ok"}
+{"timestamp":"2026-09-17T04:11:52+0800","epoch":1789589512,"type":"session","target":"delete","detail":"会话删除: s1","data_size":0,"status":"ok"}
+{"timestamp":"2026-09-17T04:11:53+0800","epoch":1789589513,"type":"session","target":"delete","detail":"会话删除: s1","data_size":0,"status":"ok"}
+{"timestamp":"2026-09-17T04:11:53+0800","epoch":1789589513,"type":"session","target":"delete","detail":"会话删除: s1","data_size":0,"status":"ok"}
+{"timestamp":"2026-09-17T04:11:53+0800","epoch":1789589513,"type":"session","target":"delete","detail":"会话删除: s1","data_size":0,"status":"ok"}
+{"timestamp":"2026-09-17T04:11:53+0800","epoch":1789589513,"type":"session","target":"delete","detail":"会话删除: s1","data_size":0,"status":"ok"}
+{"timestamp":"2026-09-17T04:12:07+0800","epoch":1789589527,"type":"session","target":"delete","detail":"会话删除: s1","data_size":0,"status":"ok"}
+{"timestamp":"2026-09-17T04:12:07+0800","epoch":1789589527,"type":"session","target":"delete","detail":"会话删除: s1","data_size":0,"status":"ok"}
+{"timestamp":"2026-09-17T04:12:07+0800","epoch":1789589527,"type":"session","target":"delete","detail":"会话删除: s1","data_size":0,"status":"ok"}
+{"timestamp":"2026-09-17T04:12:07+0800","epoch":1789589527,"type":"session","target":"delete","detail":"会话删除: s1","data_size":0,"status":"ok"}
+{"timestamp":"2026-09-17T04:12:07+0800","epoch":1789589527,"type":"session","target":"delete","detail":"会话删除: s1","data_size":0,"status":"ok"}
+{"timestamp":"2026-09-17T04:26:00+0800","epoch":1789590360,"type":"session","target":"delete","detail":"会话删除: s1","data_size":0,"status":"ok"}
+{"timestamp":"2026-09-17T04:26:00+0800","epoch":1789590360,"type":"session","target":"delete","detail":"会话删除: s1","data_size":0,"status":"ok"}
+{"timestamp":"2026-09-17T04:26:00+0800","epoch":1789590360,"type":"session","target":"delete","detail":"会话删除: s1","data_size":0,"status":"ok"}
+{"timestamp":"2026-09-17T04:26:00+0800","epoch":1789590360,"type":"session","target":"delete","detail":"会话删除: s1","data_size":0,"status":"ok"}
+{"timestamp":"2026-09-17T04:26:00+0800","epoch":1789590360,"type":"session","target":"delete","detail":"会话删除: s1","data_size":0,"status":"ok"}
+{"timestamp":"2026-09-17T04:31:52+0800","epoch":1789590712,"type":"session","target":"delete","detail":"会话删除: s1","data_size":0,"status":"ok"}
+{"timestamp":"2026-09-17T04:31:53+0800","epoch":1789590713,"type":"session","target":"delete","detail":"会话删除: s1","data_size":0,"status":"ok"}
+{"timestamp":"2026-09-17T04:31:53+0800","epoch":1789590713,"type":"session","target":"delete","detail":"会话删除: s1","data_size":0,"status":"ok"}
+{"timestamp":"2026-09-17T04:31:53+0800","epoch":1789590713,"type":"session","target":"delete","detail":"会话删除: s1","data_size":0,"status":"ok"}
+{"timestamp":"2026-09-17T04:31:53+0800","epoch":1789590713,"type":"session","target":"delete","detail":"会话删除: s1","data_size":0,"status":"ok"}
+{"timestamp":"2026-09-17T06:12:41+0800","epoch":1789596761,"type":"session","target":"delete","detail":"会话删除: e3a3ab3108dd4efb9ec5628ce1644a2e","data_size":0,"status":"ok"}
+{"timestamp":"2026-09-17T07:02:28+0800","epoch":1789599748,"type":"session","target":"delete","detail":"会话删除: s1","data_size":0,"status":"ok"}
+{"timestamp":"2026-09-17T07:02:29+0800","epoch":1789599749,"type":"session","target":"delete","detail":"会话删除: s1","data_size":0,"status":"ok"}
+{"timestamp":"2026-09-17T07:02:29+0800","epoch":1789599749,"type":"session","target":"delete","detail":"会话删除: s1","data_size":0,"status":"ok"}
+{"timestamp":"2026-09-17T07:02:29+0800","epoch":1789599749,"type":"session","target":"delete","detail":"会话删除: s1","data_size":0,"status":"ok"}
+{"timestamp":"2026-09-17T07:02:29+0800","epoch":1789599749,"type":"session","target":"delete","detail":"会话删除: s1","data_size":0,"status":"ok"}
+{"timestamp":"2026-09-17T07:03:33+0800","epoch":1789599813,"type":"session","target":"delete","detail":"会话删除: s1","data_size":0,"status":"ok"}
+{"timestamp":"2026-09-17T07:03:33+0800","epoch":1789599813,"type":"session","target":"delete","detail":"会话删除: s1","data_size":0,"status":"ok"}
+{"timestamp":"2026-09-17T07:03:33+0800","epoch":1789599813,"type":"session","target":"delete","detail":"会话删除: s1","data_size":0,"status":"ok"}
+{"timestamp":"2026-09-17T07:03:33+0800","epoch":1789599813,"type":"session","target":"delete","detail":"会话删除: s1","data_size":0,"status":"ok"}
+{"timestamp":"2026-09-17T07:03:33+0800","epoch":1789599813,"type":"session","target":"delete","detail":"会话删除: s1","data_size":0,"status":"ok"}
+{"timestamp":"2026-09-17T07:08:43+0800","epoch":1789600123,"type":"session","target":"delete","detail":"会话删除: f6a4a4b3fa2a4e8b8b90f711971c68b1","data_size":0,"status":"ok"}
+{"timestamp":"2026-09-17T09:33:28+0800","epoch":1789608808,"type":"session","target":"delete","detail":"会话删除: s1","data_size":0,"status":"ok"}
+{"timestamp":"2026-09-17T09:33:28+0800","epoch":1789608808,"type":"session","target":"delete","detail":"会话删除: s1","data_size":0,"status":"ok"}
+{"timestamp":"2026-09-17T09:33:28+0800","epoch":1789608808,"type":"session","target":"delete","detail":"会话删除: s1","data_size":0,"status":"ok"}
+{"timestamp":"2026-09-17T09:33:28+0800","epoch":1789608808,"type":"session","target":"delete","detail":"会话删除: s1","data_size":0,"status":"ok"}
+{"timestamp":"2026-09-17T09:33:28+0800","epoch":1789608808,"type":"session","target":"delete","detail":"会话删除: s1","data_size":0,"status":"ok"}
+{"timestamp":"2026-09-29T18:21:58+0800","epoch":1790677318,"type":"session","target":"delete","detail":"会话删除: s1","data_size":0,"status":"ok"}
+{"timestamp":"2026-09-29T18:21:59+0800","epoch":1790677319,"type":"session","target":"delete","detail":"会话删除: s1","data_size":0,"status":"ok"}
+{"timestamp":"2026-09-29T18:21:59+0800","epoch":1790677319,"type":"session","target":"delete","detail":"会话删除: s1","data_size":0,"status":"ok"}
+{"timestamp":"2026-09-29T18:21:59+0800","epoch":1790677319,"type":"session","target":"delete","detail":"会话删除: s1","data_size":0,"status":"ok"}
+{"timestamp":"2026-09-29T18:21:59+0800","epoch":1790677319,"type":"session","target":"delete","detail":"会话删除: s1","data_size":0,"status":"ok"}
+{"timestamp":"2026-09-30T05:45:39+0800","epoch":1790718339,"type":"session","target":"delete","detail":"会话删除: s1","data_size":0,"status":"ok"}
+{"timestamp":"2026-09-30T05:45:39+0800","epoch":1790718339,"type":"session","target":"delete","detail":"会话删除: s1","data_size":0,"status":"ok"}
+{"timestamp":"2026-09-30T05:45:39+0800","epoch":1790718339,"type":"session","target":"delete","detail":"会话删除: s1","data_size":0,"status":"ok"}
+{"timestamp":"2026-09-30T05:45:39+0800","epoch":1790718339,"type":"session","target":"delete","detail":"会话删除: s1","data_size":0,"status":"ok"}
+{"timestamp":"2026-09-30T05:45:39+0800","epoch":1790718339,"type":"session","target":"delete","detail":"会话删除: s1","data_size":0,"status":"ok"}
+{"timestamp":"2026-09-30T06:11:47+0800","epoch":1790719907,"type":"session","target":"delete","detail":"会话删除: s1","data_size":0,"status":"ok"}
+{"timestamp":"2026-09-30T06:11:48+0800","epoch":1790719908,"type":"session","target":"delete","detail":"会话删除: s1","data_size":0,"status":"ok"}
+{"timestamp":"2026-09-30T06:11:48+0800","epoch":1790719908,"type":"session","target":"delete","detail":"会话删除: s1","data_size":0,"status":"ok"}
+{"timestamp":"2026-09-30T06:11:48+0800","epoch":1790719908,"type":"session","target":"delete","detail":"会话删除: s1","data_size":0,"status":"ok"}
+{"timestamp":"2026-09-30T06:11:48+0800","epoch":1790719908,"type":"session","target":"delete","detail":"会话删除: s1","data_size":0,"status":"ok"}
+{"timestamp":"2026-09-30T06:43:42+0800","epoch":1790721822,"type":"session","target":"delete","detail":"会话删除: s1","data_size":0,"status":"ok"}
+{"timestamp":"2026-09-30T06:43:43+0800","epoch":1790721823,"type":"session","target":"delete","detail":"会话删除: s1","data_size":0,"status":"ok"}
+{"timestamp":"2026-09-30T06:43:43+0800","epoch":1790721823,"type":"session","target":"delete","detail":"会话删除: s1","data_size":0,"status":"ok"}
+{"timestamp":"2026-09-30T06:43:43+0800","epoch":1790721823,"type":"session","target":"delete","detail":"会话删除: s1","data_size":0,"status":"ok"}
+{"timestamp":"2026-09-30T06:43:43+0800","epoch":1790721823,"type":"session","target":"delete","detail":"会话删除: s1","data_size":0,"status":"ok"}
+{"timestamp":"2026-10-01T10:19:54+0800","epoch":1790821194,"type":"session","target":"delete","detail":"会话删除: s1","data_size":0,"status":"ok"}
+{"timestamp":"2026-10-01T10:19:54+0800","epoch":1790821194,"type":"session","target":"delete","detail":"会话删除: s1","data_size":0,"status":"ok"}
+{"timestamp":"2026-10-01T10:19:54+0800","epoch":1790821194,"type":"session","target":"delete","detail":"会话删除: s1","data_size":0,"status":"ok"}
+{"timestamp":"2026-10-01T10:19:54+0800","epoch":1790821194,"type":"session","target":"delete","detail":"会话删除: s1","data_size":0,"status":"ok"}
+{"timestamp":"2026-10-01T10:19:54+0800","epoch":1790821194,"type":"session","target":"delete","detail":"会话删除: s1","data_size":0,"status":"ok"}
+{"timestamp":"2026-10-02T06:34:35+0800","epoch":1790894075,"type":"session","target":"delete","target_id":"ea141716bac54f2e96e92d7729ae8432","detail":"会话删除","status":"ok"}
+{"timestamp":"2026-10-02T06:35:25+0800","epoch":1790894125,"type":"session","target":"delete","target_id":"cca73b3a11a8414195240ab4d612a5ae","detail":"会话删除","status":"ok"}
+{"timestamp":"2026-10-02T06:37:09+0800","epoch":1790894229,"type":"session","target":"delete","target_id":"8265a466734a46d38ab760a042865f98","detail":"会话删除","status":"ok"}
+{"timestamp":"2026-10-02T06:56:22+0800","epoch":1790895382,"type":"session","target":"delete","target_id":"0730d095d5134ee3a0df4d498b22980e","detail":"会话删除","status":"ok"}
+{"timestamp":"2026-10-02T06:57:05+0800","epoch":1790895425,"type":"session","target":"delete","target_id":"14d86ee8931245968ada90cd7aadd0fa","detail":"会话删除","status":"ok"}
+{"timestamp":"2026-10-02T07:12:12+0800","epoch":1790896332,"type":"session","target":"delete","target_id":"0a312550ff3d4f5c9748a6c83fec62b8","detail":"会话删除","status":"ok"}
+{"timestamp":"2026-12-07T23:48:52+0800","epoch":1796658532,"type":"session","target":"resume","target_id":"01a1d08398327465a69e425511765db4","detail":"恢复历史会话","status":"ok"}
+{"timestamp":"2026-12-08T00:50:45+0800","epoch":1796662245,"type":"session","target":"resume","target_id":"01a1d08398327465a69e425511765db4","detail":"恢复历史会话","status":"ok"}
+{"timestamp":"2026-12-13T16:18:44+0800","epoch":1797149924,"type":"session","target":"set_tree_label","target_id":"01a1cb99a2447773b4038a3b3b42ecca","detail":"标签 b01da393","status":"ok"}
+{"timestamp":"2026-12-13T16:19:10+0800","epoch":1797149950,"type":"session","target":"set_tree_label","target_id":"01a1cb99a2447773b4038a3b3b42ecca","detail":"标签 b01da393","status":"ok"}
+{"timestamp":"2026-12-13T17:08:50+0800","epoch":1797152930,"type":"session","target":"delete","target_id":"c58ecf19f3fe4ded84d07ea2aadc6574","detail":"会话删除","status":"ok"}
+{"timestamp":"2026-12-13T17:08:50+0800","epoch":1797152930,"type":"session","target":"delete","target_id":"bdb4bbdb52834c379fe4c96ccab9da1c","detail":"会话删除","status":"ok"}
+{"timestamp":"2026-12-13T18:37:34+0800","epoch":1797158254,"type":"session","target":"delete","target_id":"ff43e75e372f4af1ab8e9c5899a149dc","detail":"会话删除","status":"ok"}
+{"timestamp":"2026-12-13T18:37:34+0800","epoch":1797158254,"type":"session","target":"delete","target_id":"67d72d70c7c74f73ab56f256e0082904","detail":"会话删除","status":"ok"}
+{"timestamp":"2026-12-13T18:37:34+0800","epoch":1797158254,"type":"session","target":"delete","target_id":"028d530b588c464bb38daa7aaee95d5d","detail":"会话删除","status":"ok"}
+{"timestamp":"2026-12-13T18:37:34+0800","epoch":1797158254,"type":"session","target":"delete","target_id":"15f80dd3c7dc48f4839ba841c9550e27","detail":"会话删除","status":"ok"}
+{"timestamp":"2026-12-13T19:34:20+0800","epoch":1797161660,"type":"session","target":"delete","target_id":"b1f6600b37a64d33bb2c97c14d9e8305","detail":"会话删除","status":"ok"}
+{"timestamp":"2026-12-13T19:34:20+0800","epoch":1797161660,"type":"session","target":"delete","target_id":"7f26e9624be14e0eb1c8a9eec887e5ed","detail":"会话删除","status":"ok"}
+{"timestamp":"2026-12-13T19:48:21+0800","epoch":1797162501,"type":"session","target":"delete","target_id":"46216838612a424f8dbb1a98372700dd","detail":"会话删除","status":"ok"}
+{"timestamp":"2026-12-13T19:48:32+0800","epoch":1797162512,"type":"package_install","target":"user","target_id":"D:\\Temp\\maxma-r6-accept\\demo-pi-pack","detail":"开始安装 pi 包","status":"ok"}
+{"timestamp":"2026-12-13T19:48:32+0800","epoch":1797162512,"type":"package_install","target":"user","target_id":"D:\\Temp\\maxma-r6-accept\\demo-pi-pack","detail":"安装完成","status":"ok"}
+{"timestamp":"2026-12-13T19:48:32+0800","epoch":1797162512,"type":"package_remove","target":"user","target_id":"..\\..\\..\\..\\Temp\\maxma-r6-accept\\demo-pi-pack","detail":"已移除 pi 包","status":"ok"}
+{"timestamp":"2026-12-13T19:49:12+0800","epoch":1797162552,"type":"package_install","target":"user","target_id":"D:\\Temp\\maxma-r6-ui\\demo-pi-pack","detail":"开始安装 pi 包","status":"ok"}
+{"timestamp":"2026-12-13T19:49:12+0800","epoch":1797162552,"type":"package_install","target":"user","target_id":"D:\\Temp\\maxma-r6-ui\\demo-pi-pack","detail":"安装完成","status":"ok"}
+{"timestamp":"2026-12-13T19:49:46+0800","epoch":1797162586,"type":"package_remove","target":"user","target_id":"..\\..\\..\\..\\Temp\\maxma-r6-ui\\demo-pi-pack","detail":"已移除 pi 包","status":"ok"}
+{"timestamp":"2026-12-13T19:54:02+0800","epoch":1797162842,"type":"package_install","target":"user","target_id":"D:\\Temp\\maxma-r6-load\\demo-pi-tool","detail":"开始安装 pi 包","status":"ok"}
+{"timestamp":"2026-12-13T19:54:02+0800","epoch":1797162842,"type":"package_install","target":"user","target_id":"D:\\Temp\\maxma-r6-load\\demo-pi-tool","detail":"安装完成","status":"ok"}
+{"timestamp":"2026-12-13T19:55:37+0800","epoch":1797162937,"type":"session","target":"reload","target_id":"5c0c7303f8a74739abcaf18df60d5de4","detail":"templates=0 tools=32","status":"ok"}
+{"timestamp":"2026-12-13T19:58:58+0800","epoch":1797163138,"type":"session","target":"reload","target_id":"b4f642fb36864332aa862338c92c4fde","detail":"templates=0 tools=32","status":"ok"}
+{"timestamp":"2026-12-13T19:59:49+0800","epoch":1797163189,"type":"session","target":"reload","target_id":"92677598efa8439d9c65bb76ae259f26","detail":"templates=0 tools=32","status":"ok"}
+{"timestamp":"2026-12-13T20:01:27+0800","epoch":1797163287,"type":"session","target":"reload","target_id":"766fca1e60ea4631a4fad8083b51f85d","detail":"templates=0 tools=36","status":"ok"}
+{"timestamp":"2026-12-13T20:07:05+0800","epoch":1797163625,"type":"session","target":"delete","target_id":"766fca1e60ea4631a4fad8083b51f85d","detail":"会话删除","status":"ok"}
+{"timestamp":"2026-12-13T20:07:12+0800","epoch":1797163632,"type":"package_remove","target":"user","target_id":"..\\..\\..\\..\\Temp\\maxma-r6-load\\demo-pi-tool","detail":"已移除 pi 包","status":"ok"}
+{"timestamp":"2026-12-13T20:13:31+0800","epoch":1797164011,"type":"session","target":"delete","target_id":"b97f76bc193f4bf88673c446777f6797","detail":"会话删除","status":"ok"}
+{"timestamp":"2026-12-13T23:34:55+0800","epoch":1797176095,"type":"session","target":"run_shell","target_id":"8e6f247b1c504fce95873e42f91d0927","detail":"0","status":"ok"}
+{"timestamp":"2026-12-13T23:34:55+0800","epoch":1797176095,"type":"session","target":"run_shell","target_id":"8e6f247b1c504fce95873e42f91d0927","detail":"0","status":"ok"}
+{"timestamp":"2026-12-13T23:35:03+0800","epoch":1797176103,"type":"package_install","target":"user","target_id":"D:\\Temp\\maxma-r8-pack","detail":"开始安装 pi 包","status":"ok"}
+{"timestamp":"2026-12-13T23:35:03+0800","epoch":1797176103,"type":"package_install","target":"user","target_id":"D:\\Temp\\maxma-r8-pack","detail":"安装完成","status":"ok"}
+{"timestamp":"2026-12-13T23:35:03+0800","epoch":1797176103,"type":"package_filters","target":"user","target_id":"..\\..\\..\\..\\Temp\\maxma-r8-pack","detail":"更新 pi 包资源过滤","status":"ok"}
+{"timestamp":"2026-12-13T23:35:03+0800","epoch":1797176103,"type":"package_filters","target":"user","target_id":"..\\..\\..\\..\\Temp\\maxma-r8-pack","detail":"更新 pi 包资源过滤","status":"ok"}
+{"timestamp":"2026-12-13T23:35:03+0800","epoch":1797176103,"type":"package_remove","target":"user","target_id":"..\\..\\..\\..\\Temp\\maxma-r8-pack","detail":"已移除 pi 包","status":"ok"}
+{"timestamp":"2026-12-13T23:36:14+0800","epoch":1797176174,"type":"package_install","target":"user","target_id":"D:\\Temp\\maxma-r8-pack","detail":"开始安装 pi 包","status":"ok"}
+{"timestamp":"2026-12-13T23:36:14+0800","epoch":1797176174,"type":"package_install","target":"user","target_id":"D:\\Temp\\maxma-r8-pack","detail":"安装完成","status":"ok"}
+{"timestamp":"2026-12-13T23:36:38+0800","epoch":1797176198,"type":"package_filters","target":"user","target_id":"..\\..\\..\\..\\Temp\\maxma-r8-pack","detail":"更新 pi 包资源过滤","status":"ok"}
+{"timestamp":"2026-12-13T23:37:09+0800","epoch":1797176229,"type":"package_filters","target":"user","target_id":"..\\..\\..\\..\\Temp\\maxma-r8-pack","detail":"更新 pi 包资源过滤","status":"ok"}
+{"timestamp":"2026-12-13T23:37:42+0800","epoch":1797176262,"type":"package_remove","target":"user","target_id":"..\\..\\..\\..\\Temp\\maxma-r8-pack","detail":"已移除 pi 包","status":"ok"}
+{"timestamp":"2026-12-13T23:41:02+0800","epoch":1797176462,"type":"session","target":"run_shell","target_id":"b1f6600b37a64d33bb2c97c14d9e8305","detail":"0","status":"ok"}
+{"timestamp":"2026-12-13T23:41:25+0800","epoch":1797176485,"type":"session","target":"run_shell","target_id":"b1f6600b37a64d33bb2c97c14d9e8305","detail":"0","status":"ok"}
+{"timestamp":"2026-12-13T23:50:21+0800","epoch":1797177021,"type":"session","target":"run_shell","target_id":"4f2414600fb747ebb8a542dfc1c87d21","detail":"0","status":"ok"}
+{"timestamp":"2026-12-13T23:50:56+0800","epoch":1797177056,"type":"session","target":"run_shell","target_id":"4f2414600fb747ebb8a542dfc1c87d21","detail":"0","status":"ok"}
+{"timestamp":"2026-12-14T00:51:39+0800","epoch":1797180699,"type":"session","target":"clone","target_id":"01a1cb99a2447773b4038a3b3b42ecca","detail":"克隆 → 01a270512f7a72e0b7b697e3e01f0d67","status":"ok"}
+{"timestamp":"2026-12-14T00:51:57+0800","epoch":1797180717,"type":"session","target":"export","target_id":"01a270512f7a72e0b7b697e3e01f0d67","detail":"pi-session-2026-12-13T16-51-38-491Z_01a27051-2f7a-72e0-b7b6-97e3e01f0d67.html","status":"ok"}
+{"timestamp":"2026-12-14T00:52:31+0800","epoch":1797180751,"type":"session","target":"export_jsonl","target_id":"01a270512f7a72e0b7b697e3e01f0d67","detail":"D:\\Maxma\\MaxmaHere\\bun-backend\\session-2026-12-13T16-52-31-434Z.jsonl","status":"ok"}
+{"timestamp":"2026-12-14T00:52:53+0800","epoch":1797180773,"type":"session","target":"run_shell","target_id":"01a270512f7a72e0b7b697e3e01f0d67","detail":"0","status":"ok"}
+{"timestamp":"2026-12-14T00:56:39+0800","epoch":1797180999,"type":"session","target":"delete","target_id":"01a270512f7a72e0b7b697e3e01f0d67","detail":"会话删除","status":"ok"}
+{"timestamp":"2026-12-14T10:31:55+0800","epoch":1797215515,"type":"session","target":"run_shell","target_id":"ed562099f8c248f8b33dbfabfef3b17e","detail":"unknown","status":"ok"}
