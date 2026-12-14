@@ -1652,3 +1652,21 @@ Maxma 的 `pi-contract.ts` 是一个很好的设计：把对 pi 的名字依赖�
 - 上传回收只在单测与 UI 入口验证，未在真实用户上传目录执行“回收旧上传”（避免误删历史文件）；`days` 默认 30、范围 1–365。
 - 历史图片接口返回 base64 JSON（体积比原始字节多约 1/3），2MB 图在本地浏览器约 2.5s 解码；后续可考虑 raw bytes + `Content-Type`。
 - 渠道编辑目前不支持删除单个模型/拖拽排序，models 仍是逗号/换行文本。
+
+---
+
+## §33 验收后补丁：历史里的行为偏好注入清理
+
+**发现**：真机验收历史图片时，用户气泡与会话标签页出现后端追加的内部文本：
+`[Maxma 行为偏好：仅以下与本次请求相关的长期偏好适用] ...`。
+这是 `enrichWithEvolutionContext()` 为模型追加的上下文，不应作为用户原话展示。
+
+**修复**：
+- `web/src/utils/references.ts` 新增 `stripInjectedContext()`，只切第一个注入头，保留用户真正输入的前缀。
+- `chatTurns.ts` 对 human 历史先 `stripAtFileMarkers()` 再 `stripInjectedContext()`。
+- `sessionMeta.ts` 的标题/预览同样清洗，pi 自动会话名不再带内部规则。
+- 新增 `references.test.ts` 2 例、`sessionMeta.test.ts` 1 例。
+
+**真机确认**：8001 刷新后，历史图片会话标签页与正文气泡都只显示“收到图片请只回复 OK，不要描述图片内容。”，图片缩略图正常，内部偏好文本不再出现。
+
+**回归**：web `tsc --noEmit` 0 错；`bun test` 335 pass / 0 fail；`bun run build` 成功。

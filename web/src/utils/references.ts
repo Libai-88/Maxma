@@ -122,6 +122,18 @@ export function stripAtFileMarkers(text: string): string {
     .trim()
 }
 
+/**
+ * 行为偏好是发给模型的内部上下文，由后端追加在用户消息尾部；历史气泡和会话名
+ * 不该把它当成用户原话展示。只切第一个注入头，保留用户真正输入的前缀。
+ */
+const EVOLUTION_HEADER = '[Maxma 行为偏好：仅以下与本次请求相关的长期偏好适用]'
+
+export function stripInjectedContext(text: string): string {
+  const index = text.indexOf(EVOLUTION_HEADER)
+  if (index < 0) return text
+  return text.slice(0, index).replace(/\n{3,}/g, '\n\n').trim()
+}
+
 function buildRefsBlock(refs: ParsedRef[]): string {
   if (refs.length === 0) return ''
   return `\n\n${REFS_START}${JSON.stringify(refs)}${REFS_END}`

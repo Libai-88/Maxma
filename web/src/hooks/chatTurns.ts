@@ -12,7 +12,7 @@
 
 import type { ChatTurn, ToolCall, ThinkingBlock, TurnEvent, MemoryToolEvent, PiUsage } from '@/types'
 import type { SessionChannel } from '@/stores/chat'
-import { parseReferences, stripAtFileMarkers } from '@/utils/references'
+import { parseReferences, stripAtFileMarkers, stripInjectedContext } from '@/utils/references'
 
 /** 用户消息尾部的时间后缀（发送时附加，历史回看要剥掉）。 */
 export const TIME_SUFFIX_RE = /（\d{4}-\d{2}-\d{2} \w{3} \d{2}:\d{2}）$/
@@ -109,8 +109,10 @@ export function backendMessagesToTurns(sid: string, messages: BackendMessage[], 
           bytes: b.bytes,
         }))
       const hasHumanImages = humanImages.length > 0 || humanImageRefs.length > 0
-      const rawUserMessage = stripAtFileMarkers(
-        refs.length > 0 ? cleanText : (msg.content || '').replace(TIME_SUFFIX_RE, ''),
+      const rawUserMessage = stripInjectedContext(
+        stripAtFileMarkers(
+          refs.length > 0 ? cleanText : (msg.content || '').replace(TIME_SUFFIX_RE, ''),
+        ),
       )
       const userMessage = rawUserMessage || (hasHumanImages ? '（图片）' : '')
       const turn: ChatTurn = {

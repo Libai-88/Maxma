@@ -10,7 +10,7 @@
  */
 
 import type { SessionInfo } from '@/types'
-import { stripAtFileMarkers } from '@/utils/references'
+import { stripAtFileMarkers, stripInjectedContext } from '@/utils/references'
 
 /** 能算标题的最小信息面；组件可以只传自己手上有的字段。 */
 export interface SessionTitleSource {
@@ -31,7 +31,7 @@ function squeeze(text?: string): string {
  * 完整块先还原成 @路径；预览被截断、只剩开标签时也只留「前缀 + @路径」。
  */
 export function sessionPreview(text?: string): string {
-  const cleaned = stripAtFileMarkers(text ?? '')
+  const cleaned = stripInjectedContext(stripAtFileMarkers(text ?? ''))
   const open = cleaned.indexOf('<file ')
   if (open < 0) return squeeze(cleaned)
   const name = /^<file name="([^"]+)"/.exec(cleaned.slice(open))?.[1]

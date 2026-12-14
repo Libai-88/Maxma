@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 
-import { buildFlatMessage, stripAtFileMarkers, type ImageRef } from '../src/utils/references.ts'
+import { buildFlatMessage, stripAtFileMarkers, stripInjectedContext, type ImageRef } from '../src/utils/references.ts'
 
 const image: ImageRef = {
   type: 'image',
@@ -40,5 +40,16 @@ describe('stripAtFileMarkers', () => {
 
   test('普通文本不受影响', () => {
     expect(stripAtFileMarkers('你好')).toBe('你好')
+  })
+})
+
+describe('stripInjectedContext', () => {
+  test('切掉后端追加的行为偏好，只留用户原话', () => {
+    const text = '看图\n\n[Maxma 行为偏好：仅以下与本次请求相关的长期偏好适用]\n- 以后按用户偏好执行：先给方案'
+    expect(stripInjectedContext(text)).toBe('看图')
+  })
+
+  test('没有注入头时原样返回', () => {
+    expect(stripInjectedContext('你好')).toBe('你好')
   })
 })
