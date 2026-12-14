@@ -292,7 +292,7 @@ function TurnBlock({ turn, isLast, hideThinking, onAction, onCite, onPin, onSend
     <article className={cn('group/turn flex flex-col gap-2', !isLast && 'turn-virtual')} aria-label={turn.userMessage ? '对话轮次' : undefined}>
       {turn.userMessage && (
         <div className="flex items-start justify-end gap-2">
-          <div className="max-w-[78%] rounded-[8px] border border-[var(--nd-rule)] bg-[var(--nd-paper-raised)] px-4 py-3 text-body leading-relaxed text-foreground">
+          <div className="max-w-[78%] break-words rounded-[8px] border border-[var(--nd-rule)] bg-[var(--nd-paper-raised)] px-4 py-3 text-body leading-relaxed text-foreground">
             <p className="nd-eyebrow mb-1.5">你</p>
             <StickerRichText content={turn.userMessage} markdown={false} />
             {turn.images && turn.images.length > 0 && (

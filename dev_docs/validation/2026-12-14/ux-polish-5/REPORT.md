@@ -112,4 +112,47 @@ ell   = true，cssTrunc = false（是数据层截断，不是 CSS）
 ## 未闭环
 
 - P2 的 `nested` 渲染无真机场景，只有源码改动；等有 codemode 工具或子调用时再复核
-- 刷新后只恢复了最后一轮的单步工具行，三条的三步组没有回到历史里（属历史恢复策略，不在本轮范围，另记）
+- ~~刷新后只恢复了最后一轮的单步工具行，三步组没有回到历史里~~ → 见下节，**判断有误，已撤回**
+
+---
+
+# 第三批：历史工具步骤（误判纠正）与两处溢出
+
+## A. "工具步骤不进历史"不成立
+
+上一轮我看见刷新后只剩 1 个 `step-row`，推断三步组丢了。按链路逐段查完，**数据与渲染都是通的**：
+
+1. transcript 里有：`toolCall` / `toolResult` 各 6 条，`tool_call_id` / `tool_name` / `is_error` / `duration_ms` 齐全
+2. sidecar `rpcGetMessages` 已保留白名单 blocks（`toolCall` / `toolResult` / `thinking` / `image`）
+3. `/api/sessions/{id}/messages` 实拉结果里 `role=tool` 的 `tool_call_id` 全部有值
+4. 前端 `chatTurns.ts` 用 `tool_call_id` 把结果配回调用，`turn.events` 里就是 `thinking|tool|tool|tool|...`
+
+DOM 实测才是关键：`article[15]` **有 1 个 `step-group`**，`aria-expanded="false"`——`StepGroup` 的 `defaultOpen` 只看有没有 `running` 的步骤，历史轮次全是 `done`，所以默认折叠。点开后 4 行全在：
+
+```
+展开后 rows=4：列出目录 . / 读取 package.json / 运行 find ... / 运行 ls -la package.json ...
+```
+
+**结论**：不是丢失，是折叠态。上一轮那条"未闭环"撤回。顺带确认 P3 在历史数据上也生效：`运行 ls -la package.json 2>/dev/null && echo "---EXISTS---" || ec…`，`title` 有完整命令。
+
+要不要把历史组默认展开？不改。默认展开会让每轮多占 150px，用户要的是清爽；标题"执行了 4 步"已经是入口。
+
+## B1 用户气泡被长 URL 撑破
+
+用户消息气泡（`max-w-[78%]`）没有断词规则，而助手正文的 `.markdown-body` 有 `word-break: break-word`。注入 160 字符的 URL 实测：
+
+| | 气泡宽 | scrollWidth | 溢出 |
+|---|---|---|---|
+| 改前 | 433 | 1442 | **+1010** |
+| 改后 | 433 | 432 | 0 |
+
+改：气泡容器加 `break-words`，复测 `overflow-wrap: break-word`、`overflowBy 0`。
+
+## B2 代码块复制按钮只有 23px 高
+
+全页 79 个 button 里，只有 3 个 `md-code-copy` 不够 24px（42×23），是 V5 统一口径后的漏网。改 `.md-code-copy` 为 `inline-flex` + `min-height: 1.5rem`，复测 42×24。
+
+## 回归
+
+- `web`：typecheck 通过，build 20.35s
+- 全页 button 尺寸扫描：除已修的 3 个外，无 <24px 的可点控件

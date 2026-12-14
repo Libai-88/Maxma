@@ -102,6 +102,11 @@
   top: 0.35rem;
   right: 0.35rem;
   z-index: 1;
+  /* 48×23 是这块唯一没够到 24px 的可点控件（V5 的统一口径）。补到 24 高，
+     视觉上几乎无差，鼠标与触摸都更好点。 */
+  display: inline-flex;
+  align-items: center;
+  min-height: 1.5rem;
   padding: 0.1rem 0.55rem;
   border: 1px solid var(--border);
   border-radius: var(--radius-control);
