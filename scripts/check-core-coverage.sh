@@ -65,7 +65,8 @@ extension-ui opencode-zen persona-prompt shell-health session-catalog extension-
 path-policy command-policy agent-audit maxma-path-policy maxma-audit
 task-graph maxma-hooks hook-types config runner audit capabilities.generated
 shared interaction permission-write plan-goal session-lifecycle session-tree
-settings-permission context-export"
+settings-permission context-export at-files create-session packages session-rpc
+subscribe project-trust prompt-images session-diagnostics session-import"
 
 # 2026-11-18 补：session-catalog 从 DEBT 升进 CORE。它此前是 DEBT（下限 11%），
 # 而"重启后会话名还在吗"这条路径只能靠回读会话文件验证——补上
@@ -81,7 +82,9 @@ settings-permission context-export"
 # 仍然远高于原来的 34。
 # 2026-12-13 补：shell-availability 是无 bash 降级的关键模块，但现有测试主要覆盖
 # 纯函数分支；全量 suite 下实测 43.16%，先按 DEBT 记 42% 下限，补到 65% 再升 CORE。
-DEBT="engine-info=77 kilo-free=98 plugin-models=98 session-catalog-rpc=98 shell-availability=42"
+# 2026-12-15 补：pi 桥按域拆分后的模块统一纳入分类。覆盖率已达门槛的进入 CORE，
+# 其余三项按本机实测下限记入 DEBT，避免新模块免检。
+DEBT="engine-info=77 kilo-free=98 plugin-models=98 session-catalog-rpc=98 shell-availability=42 model-auth=25 model-scope=1 runtime-host=58"
 
 # 纯类型模块：没有可执行语句，bun 的覆盖率表根本不会列出它。
 # 一旦它长出了运行时代码，就说明它该升到 CORE（脚本会在不同分支上报错）。
