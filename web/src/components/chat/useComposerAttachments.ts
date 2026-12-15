@@ -95,14 +95,21 @@ export function useComposerAttachments({ sessionId, setText, onNotice }: UseComp
     return () => window.removeEventListener('maxma:add-file-ref', handler)
   }, [sessionId])
 
-  /** 画布元素选择器：把一段文本接到输入框末尾。 */
+  /**
+   * 把一段文本接到输入框末尾。
+   *
+   * `maxma:append-composer` 现在有两个来源：画布的元素选择器，和"下一轮提示"
+   * 的 chips。两者插入动作相同，但提示语不能共用——点一句建议却弹出
+   * "已插入元素选择器"会让用户以为点错了东西。来源由 dispatch 方在 detail
+   * 里声明，不认识的按画布处理（保持旧行为）。
+   */
   useEffect(() => {
     const handler = (event: Event) => {
-      const detail = (event as CustomEvent<{ text?: unknown; sessionId?: unknown }>).detail
+      const detail = (event as CustomEvent<{ text?: unknown; sessionId?: unknown; source?: unknown }>).detail
       if (!detail || typeof detail.text !== 'string') return
       if (!matchesComposerSession(detail.sessionId, sessionId)) return
       setText((prev) => (prev ? `${prev}\n${detail.text}` : detail.text as string))
-      notifyRef.current('已插入元素选择器')
+      notifyRef.current(detail.source === 'next-prompt' ? '已填到输入框，可改完再发' : '已插入元素选择器')
     }
     window.addEventListener('maxma:append-composer', handler)
     return () => window.removeEventListener('maxma:append-composer', handler)

@@ -407,7 +407,7 @@ export default function ChatView() {
   /** 点一条建议 = 追加进草稿，不自动发送；用掉就把 chips 收起来。 */
   const pickNextPrompt = (text: string) => {
     if (!sessionId) return
-    window.dispatchEvent(new CustomEvent('maxma:append-composer', { detail: { text, sessionId } }))
+    window.dispatchEvent(new CustomEvent('maxma:append-composer', { detail: { text, sessionId, source: 'next-prompt' } }))
     const ch = useChatStore.getState().channels.get(sessionId)
     if (ch?.nextPrompts) {
       ch.nextPrompts = null

@@ -466,5 +466,49 @@ chips  rect = {x:248, y:739.9, w:565.3, h:26.7}      ← 输入框（y≈781）�
 
 ## 未闭环
 
-- `sendTaskReview('accept')` 前端已无调用点，后端 `task_review_update{accepted}` 分支仍在——后端 `taskReviewStates` 会随会话结束自然清理，暂不补 accept。
-- "关掉 `nextPromptSuggestions` 后不出现 chips"只有单测覆盖，没做真机开关验证。
+- ~~`sendTaskReview('accept')` 前端已无调用点~~ → 已确认**不需要补**，见第九批 F1。
+- ~~"关掉 `nextPromptSuggestions` 后不出现 chips"只有单测覆盖~~ → 已真机对照，见第九批 F2。
+
+---
+
+# 第九批：把上一批的两条尾巴收掉
+
+## F1. `accept` 到底要不要补
+
+看代码而不是猜：`client-messages.ts` 里 **任何新的 `chat` 消息都会先 `deleteTaskReviewState(sessionId)`**（第 395 行），`ws-registry` 在连接释放时也删（第 109 行）。加上状态本身是 `Map<sessionId, review>` 一条一覆盖，不会随轮次累积。
+
+结论：**不需要补 accept**。旧前端还在的 `task_review_update{accepted}` 分支保留，向后兼容、无副作用；新前端不发这条，只是少一次广播。
+
+真机复核：chips 出现后直接发下一条消息，400ms 内读到 `{chipsGone: true, draft: ''}` —— 新一轮一开始就把它清干净，没有残留。
+
+## F2. 开关真机对照（同页面、同模型、唯一变量是开关）
+
+**关**（设置 → 模型行为 → 下一轮提示，`aria-checked=false`）：
+
+```
+跑一轮"什么是幂等性" → answer 正常返回 → {chips: false, chipsText: ''}
+```
+
+**开**（同位置点回 `aria-checked=true`）：
+
+```
+跑一轮"什么是最终一致性" →
+最终一致性一般在哪些场景用 / 它和强一致性有什么区别 / 举个实际场景的例子看看
+```
+
+顺带记一个操作坑：这个开关是 base-ui 的 `span[role=switch]`，在页面里调 `el.click()` **不会**改状态，必须发真实指针事件（坐标点击）。以后测这类开关别用 DOM click。
+
+## F3. 顺手修的文案串台
+
+点 chip 时弹出的是「已插入元素选择器」——那是画布的元素选择器借用了同一条 `maxma:append-composer` 事件。现在 dispatch 方在 `detail.source` 里声明来源：
+
+```
+source: 'next-prompt' → 已填到输入框，可改完再发
+其余（画布）        → 已插入元素选择器
+```
+
+## 回归（第九批）
+
+- `web`：typecheck 通过，383 pass / 1665 expect，build 18.35s
+- 体积棘轮：0 offender（`ChatView.tsx` 795 行 / `useComposerAttachments.ts` 204 行）
+- 后端与 sidecar 本批未改，沿用第八批结果（663 / 485 pass）
