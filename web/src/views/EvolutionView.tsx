@@ -144,9 +144,8 @@ export default function EvolutionView() {
   return (
     <PageFrame>
       <PageHeader
-        eyebrow="preferences / learned"
         title="行为偏好"
-        description="把你反复说过的要求固化成规则：什么时候生效、怎么验证、随时可以暂停。普通闲聊不会被拿去猜你的性格。"
+        description="查看从反复要求中形成的规则，以及规则会在何时命中。"
         actions={<Button variant="ghost" size="sm" onClick={() => void load()} disabled={loading}>{loading ? '读取中…' : '刷新'}</Button>}
       />
 

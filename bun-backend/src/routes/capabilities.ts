@@ -111,11 +111,7 @@ function hasPowerShell(): boolean {
   }
 }
 
-/**
- * 「引擎版本」——以前这里读 `bun-sidecar/package.json` 的 `maxma-sidecar`
- * 产品版本（0.1.0）并当作引擎版本展示，跟 pi 实际是哪个版本毫无关系。
- * 现在经 kernel 取 pi 根面导出的 VERSION（内联进 server.js 后依然可读）。
- */
+/** 「引擎版本」——经 kernel 取已安装 pi 根面导出的 VERSION。 */
 function engineVersion(): string | null {
   try {
     return engineIdentity().version || null;
@@ -430,8 +426,7 @@ function buildManifest(deps: CapabilitiesDeps, gathered: Record<string, unknown>
   return {
     version: appVersion(),
     features,
-    // sidecar 已是 in-process，不再是独立进程；version 字段现在如实报引擎版本。
-    // 新前端请优先读 engine（name + version）。
+    // sidecar 状态字段保留兼容形状，version 报引擎版本；新前端优先读 engine（name + version）。
     sidecar: { status: "running", version: engineVersion() },
     // 引擎身份 + 配置目录落点。agent_dir_inside_expected=false 意味着便携/桌面壳
     // 注入的 env 没生效，pi 正在往用户主目录写数据（见 kernel/engine-info.ts）。

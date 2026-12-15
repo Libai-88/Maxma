@@ -76,7 +76,7 @@ export default function RulesView() {
   return (
     <div className="app-scroll mx-auto w-full max-w-2xl px-6 py-6">
       <header className="mb-5 border-b border-[var(--nd-rule-strong)] pb-4">
-        <span className="nd-eyebrow">quality / rules</span>
+        <span className="nd-eyebrow">质量规则</span>
         <h2 className="nd-title">质量规则</h2>
         <p className="nd-prose mt-1 max-w-[64ch]">约束 Agent 产出的校验规则：命中即按严重度提示或拦截。</p>
       </header>

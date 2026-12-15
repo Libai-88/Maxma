@@ -656,7 +656,7 @@ export default function ChatView() {
           {taskBrief && (
             <section aria-live="polite" className="mx-4 mb-3 max-h-[40dvh] shrink-0 overflow-y-auto border-l-2 border-brand bg-[var(--nd-paper)] py-3 pl-4 pr-3">
               <div className="mb-2 flex items-center justify-between">
-                <div><span className="nd-eyebrow">brief / confirm</span><strong className="mt-0.5 block text-ui">把任务说清楚，Agent 才能一次做对</strong></div>
+                <div><span className="nd-eyebrow">需求确认</span><strong className="mt-0.5 block text-ui">把任务说清楚，Agent 才能一次做对</strong></div>
                 <Button variant="ghost" size="sm" onClick={cancelTaskBrief}>取消</Button>
               </div>
               {taskBrief.status === 'thinking' && <p className="flex items-center gap-2 text-sm text-muted-foreground"><Spinner /> 正在提取目标、约束和验收标准…</p>}

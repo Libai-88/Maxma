@@ -254,6 +254,7 @@ export function SessionTabs({ children }: { children?: ReactNode }) {
         </button>
         <button
           type="button"
+          aria-label="新建会话"
           aria-disabled={ids.length >= MAX_SESSION_TABS}
           title={ids.length >= MAX_SESSION_TABS ? `最多 ${MAX_SESSION_TABS} 个并行会话` : '新建会话'}
           className={cn(
@@ -262,7 +263,7 @@ export function SessionTabs({ children }: { children?: ReactNode }) {
           )}
           onClick={() => void add()}
         >
-          <Plus className="size-3.5" /><span className="sr-only">新会话</span>
+          <Plus className="size-3.5" /><span className="sr-only">{ids.length >= MAX_SESSION_TABS ? '已达上限' : '新会话'}</span>
         </button>
       </div>
       {children}

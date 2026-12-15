@@ -49,6 +49,8 @@ if (fs.existsSync(outfile)) fs.rmSync(outfile, { force: true });
 /** 引擎根包：与插件栈同理必须外置 —— 让升级 pi 只换 node_modules，不必重打 server.js。 */
 const ENGINE_ROOTS = [
   "@earendil-works/pi-coding-agent",
+  "@earendil-works/pi-agent-core",
+  "@earendil-works/pi-ai",
 ];
 
 const PLUGIN_ROOTS = [

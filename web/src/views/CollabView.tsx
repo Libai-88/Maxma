@@ -122,7 +122,7 @@ export default function CollabView() {
   return (
     <div className="app-scroll mx-auto w-full max-w-2xl px-6 py-6">
       <header className="mb-5 border-b border-[var(--nd-rule-strong)] pb-4">
-        <span className="nd-eyebrow">collab / session</span>
+        <span className="nd-eyebrow">协作</span>
         <h2 className="nd-title">协作</h2>
         <p className="nd-prose mt-1 max-w-[64ch]">管理会话分享、快照与协作访问。</p>
       </header>

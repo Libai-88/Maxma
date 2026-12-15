@@ -25,9 +25,10 @@
  * **独立的最小 Electron 主进程**，它加载 Maxma 后端托管的前端页面，
  * 注入 token，然后按真实 DOM 钩子操作：
  *   1. 等 `availableModels` 生效（发送按钮从 disabled 变可点）；
- *   2. 往 `.input-area` 输入一句话；
- *   3. 点 `.btn-send`；
- *   4. 断言页面上**真的出现了本次回复的正文**（假服务返回的固定串）。
+ *   2. 往 `[data-slot="composer"] textarea` 输入一句话；
+ *   3. 点语义 aria-label 对应的发送按钮；
+ *   4. 断言页面上**真的出现了本次回复的正文**（假服务返回的固定串）；
+ *   5. 断言下一轮提示 chips 出现、点击后写入草稿并收起。
  *
  * ## 用法
  *
@@ -258,14 +259,19 @@ try {
     } else {
       console.log("✅ 真实界面：输入 → 发送 → 收到回复，全链路通");
     }
-    if (!r.reviewFloating) {
-      fail(`「完成后验收」没有保持悬浮（stage=${r.stage}${r.error ? ", error=" + r.error : ""}）`);
+    if (!r.promptChips) {
+      fail(`没有出现下一轮提示 chips（stage=${r.stage}${r.error ? ", error=" + r.error : ""}）`);
       if (r.pageText) console.error("页面文字片段：\n" + r.pageText);
+    } else if (r.promptChips.position === "fixed") {
+      fail(`下一轮提示被做成悬浮层：${JSON.stringify(r.promptChips)}`);
     } else {
-      console.log(`✅ 完成后验收悬浮窗：position=fixed，滚动聊天区不移动，结束后仍在 ${JSON.stringify(r.reviewState?.rect)}`);
+      console.log(`✅ 下一轮提示：position=${r.promptChips.position}，共 ${r.promptChips.count} 条`);
     }
-    if (!r.reviewCleared) fail("点「结果符合预期」后验收窗口没有收起");
-    else console.log("✅ 验收决策后窗口自动收起，不会残留到下一轮");
+    if (!r.promptPick?.picked || !r.promptPick?.chipsGone) {
+      fail(`点击下一轮提示后未写入草稿或未收起：${JSON.stringify(r.promptPick)}`);
+    } else {
+      console.log(`✅ 点击建议「${r.promptPick.picked}」后草稿已更新，chips 已收起`);
+    }
   }
   if (code !== 0 && !failures.length) fail(`界面驱动退出码非 0：${code}`);
   // ⚠️ 这里**曾经**有一行 `fs.rmSync(driverPath)`（内联模板时代的清理，当时驱动是临时文件）。

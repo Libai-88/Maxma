@@ -198,7 +198,7 @@ export function TaskPassportCard({
               M
             </div>
             <div className="min-w-0">
-              <p className="nd-eyebrow">Maxma / passport</p>
+              <p className="nd-eyebrow">Maxma 任务护照</p>
               <h2 className="nd-title-sm mt-1">交付凭证</h2>
               <p className="mt-1 font-mono text-micro text-muted-foreground">NO. {digestShort} · 签发于 {new Date(passport.issued_at).toLocaleString('zh-CN')}</p>
             </div>

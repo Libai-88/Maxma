@@ -120,13 +120,13 @@ describe("引擎外置（一键换引擎的前提）", () => {
     expect(build).toMatch(/dependencyClosure\(\s*\[\.\.\.PLUGIN_ROOTS,\s*\.\.\.ENGINE_ROOTS\]/);
   });
 
-  test("有换引擎脚本，且它不动 server.js", () => {
+  test("有换引擎脚本，且它只替换外置引擎目录", () => {
     const swapPath = path.join(REPO, "scripts/swap-engine.mjs");
     expect(fs.existsSync(swapPath), "缺少 scripts/swap-engine.mjs").toBe(true);
     const swap = fs.readFileSync(swapPath, "utf8");
     expect(swap).toContain("@earendil-works");
-    // 断言文案本身就说明它不改 server.js
-    expect(swap).toContain("server.js 未改动");
+    expect(swap).toContain('const destScope = path.join(target, "node_modules", ENGINE_SCOPE)');
+    expect(swap).not.toMatch(/writeFileSync|Bun\.write/);
     // 必须带失败回滚
     expect(swap).toContain("restore");
   });

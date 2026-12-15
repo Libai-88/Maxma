@@ -89,7 +89,7 @@ export function ProjectAssetsPane({ projectId, tasks, onNotice }: {
     <div className="space-y-3 p-4">
       <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[var(--nd-rule-strong)] pb-2">
         <div>
-          <span className="nd-eyebrow">assets / references</span>
+          <span className="nd-eyebrow">项目资料</span>
           <h2 className="nd-section-title mt-0.5">项目资产</h2>
           <p className="text-meta text-muted-foreground">只存引用与索引，源文件仍在原工作区；不会复制。</p>
         </div>

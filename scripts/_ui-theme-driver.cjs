@@ -153,7 +153,7 @@ app.whenReady().then(async () => {
       show: false,
       width: 1280,
       height: 900,
-      webPreferences: { sandbox: true, contextIsolation: true },
+      webPreferences: { sandbox: true, contextIsolation: true, backgroundThrottling: false },
     });
     const logs = [];
     win.webContents.on("console-message", (_e, level, message) => {
@@ -212,7 +212,13 @@ app.whenReady().then(async () => {
       if (!row.domReady || row.domReady.theme !== theme) throw new Error(`${theme} DOMContentLoaded 时主题不符`);
 
       const name = `${String(index).padStart(2, "0")}-${theme}.png`;
+      win.setSkipTaskbar(true);
+      win.setOpacity(0.01);
+      win.show();
+      await sleep(350);
       const image = await win.webContents.capturePage();
+      win.hide();
+      win.setOpacity(1);
       const file = path.join(SHOT_DIR, name);
       fs.writeFileSync(file, image.toPNG());
       row.shot = file;

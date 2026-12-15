@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Check, Moon, Sun } from 'lucide-react'
+import { ArrowUp, Check, Moon, Sun } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import {
   applyTheme,
@@ -23,8 +23,8 @@ interface DensityMeta {
 }
 
 const DENSITIES: DensityMeta[] = [
-  { id: 'comfortable', name: '舒适', desc: '导航行高与页面留白更松，适合长时间盯着看。' },
-  { id: 'compact', name: '紧凑', desc: '同样的内容占用更少高度，适合小屏与并排窗口。' },
+  { id: 'comfortable', name: '舒适', desc: '导航行高与页面留白更宽，适合长时间阅读。' },
+  { id: 'compact', name: '紧凑', desc: '减少纵向留白，在同样高度内显示更多内容。' },
 ]
 
 interface MaterialMeta {
@@ -34,8 +34,8 @@ interface MaterialMeta {
 }
 
 const MATERIALS: MaterialMeta[] = [
-  { id: 'paper', name: '纸面', desc: '静态表面是实色纸，玻璃只留给真正浮起来的菜单与弹窗。层级最清楚。' },
-  { id: 'liquid', name: '液态玻璃', desc: '浮层更厚更透，页面背后有一层随配色流动的极光。只作用于浮层，不铺满整页。' },
+  { id: 'paper', name: '纸面', desc: '实色表面，仅在菜单与弹窗上使用玻璃效果。' },
+  { id: 'liquid', name: '液态玻璃', desc: '更厚的半透明浮层与静态柔光背景，强调前后层次。' },
 ]
 
 const MODES: ThemeMode[] = ['light', 'dark']
@@ -54,7 +54,7 @@ function modeLabel(mode: ThemeMode) {
 function ThemePreview({ theme }: { theme: ThemeId }) {
   return (
     <div className={cn('nd-preview border border-[var(--nd-rule)]', modeOf(theme) === 'dark' && 'dark')} data-theme={theme}>
-      <div className="grid grid-cols-1 sm:grid-cols-[104px_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 sm:grid-cols-[92px_minmax(0,1fr)]">
         <aside className="hidden flex-col gap-1 border-r border-[var(--nd-rule)] bg-[var(--background)] p-3 sm:flex" aria-hidden="true">
           <div className="flex items-center gap-1.5 pb-2">
             <span className="block size-2 border border-[var(--primary)]" />
@@ -66,43 +66,50 @@ function ThemePreview({ theme }: { theme: ThemeId }) {
         </aside>
 
         <div className="bg-[var(--background)] p-4">
-          <div className="flex items-baseline justify-between gap-3 border-b border-[var(--nd-rule-strong)] pb-2">
-            <span className="font-mono text-micro text-[var(--muted-foreground)]">case / 014</span>
-            <span className="font-mono text-micro text-[var(--muted-foreground)]">2026-11-23</span>
+          <div className="flex items-center justify-between gap-3 border-b border-[var(--nd-rule-strong)] pb-2">
+            <span className="text-ui font-medium text-[var(--foreground)]">对话</span>
+            <span className="font-mono text-micro text-[var(--muted-foreground)]">Maxma</span>
           </div>
-          <h3 className="mt-3 font-heading text-section leading-tight tracking-[-0.02em] text-[var(--foreground)]">
-            五份 PDF 热导率摘要
-          </h3>
-          <p className="mt-2 max-w-[52ch] text-meta leading-relaxed text-[var(--muted-foreground)]">
-            逐份阅读并标记页码，摘要里每一次引用都要写出文件名与页号。
-          </p>
-          <div className="mt-3 flex items-center gap-3">
-            <span className="inline-flex h-7 items-center border border-[var(--primary)] bg-[var(--primary)] px-2.5 text-micro font-medium text-[var(--primary-foreground)]">
-              开始执行
-            </span>
-            <span className="inline-flex h-7 items-center border border-[var(--clash)] px-2.5 text-micro font-medium text-[var(--clash)]">
-              归档
-            </span>
-            <span className="font-mono text-micro text-[var(--muted-foreground)]">仅本地 · 0 云端请求</span>
+          <div className="mt-3 flex justify-end">
+            <div className="max-w-[86%] rounded-[6px] border border-[var(--nd-rule)] bg-[var(--card)] px-2.5 py-2">
+              <span className="font-mono text-caption text-[var(--muted-foreground)]">你</span>
+              <p className="mt-1 text-meta leading-relaxed text-[var(--foreground)]">整理这份项目需求，并给出执行计划。</p>
+            </div>
           </div>
-          <div className="mt-4 border border-[var(--nd-rule)] bg-[var(--card)] p-3">
-            <div className="flex items-baseline justify-between gap-3">
-              <span className="font-mono text-micro text-[var(--muted-foreground)]">01 执行记录</span>
-              <span className="font-mono text-micro text-[var(--muted-foreground)]">2 / 5</span>
+          <div className="mt-2.5 border-l-2 border-[var(--primary)] pl-2.5">
+            <div className="flex items-baseline justify-between gap-2">
+              <span className="font-mono text-caption text-[var(--muted-foreground)]">Maxma</span>
+              <span className="font-mono text-caption text-[var(--muted-foreground)]">3 步</span>
             </div>
-            <div className="mt-2 h-0.5 w-full bg-[var(--nd-rule)]" aria-hidden="true">
-              <div className="h-full w-2/5 bg-[var(--clash)]" />
+            <p className="mt-1 text-meta leading-relaxed text-[var(--foreground)]">已整理为需求确认、资料读取和结果汇总。</p>
+            <div className="mt-2 flex gap-1.5">
+              <span className="inline-flex h-6 items-center border border-[var(--primary)] bg-[var(--primary)] px-2 text-caption font-medium text-[var(--primary-foreground)]">
+                确认执行
+              </span>
+              <span className="inline-flex h-6 items-center border border-[var(--nd-rule-strong)] px-2 text-caption text-[var(--foreground)]">
+                调整
+              </span>
             </div>
-            <div className="mt-2 flex items-center gap-2 border-t border-[var(--nd-rule)] pt-2">
-              <span className="size-1.5 rounded-full bg-[var(--clash)]" />
-              <span className="text-meta text-[var(--foreground)]">读取 paper-1.pdf</span>
-              <span className="ml-auto font-mono text-micro text-[var(--muted-foreground)]">done</span>
+            <div className="mt-2.5 border border-[var(--nd-rule)] bg-[var(--card)] p-2">
+              <div className="flex items-baseline justify-between gap-2 font-mono text-caption text-[var(--muted-foreground)]">
+                <span>执行进度</span>
+                <span>1 / 3</span>
+              </div>
+              <div className="mt-1.5 h-0.5 w-full bg-[var(--nd-rule)]" aria-hidden="true">
+                <div className="h-full w-1/3 bg-[var(--primary)]" />
+              </div>
+              <div className="mt-1.5 flex items-center gap-1.5 text-caption">
+                <span className="size-1.5 rounded-full bg-[var(--clash)]" />
+                <span className="min-w-0 flex-1 truncate text-[var(--foreground)]">整理当前对话</span>
+                <span className="font-mono text-[var(--muted-foreground)]">完成</span>
+              </div>
             </div>
-            <div className="mt-1 flex items-center gap-2">
-              <span className="size-1.5 rounded-full bg-[var(--muted-foreground)]" />
-              <span className="text-meta text-[var(--muted-foreground)]">读取 paper-2.pdf</span>
-              <span className="ml-auto font-mono text-micro text-[var(--muted-foreground)]">run</span>
-            </div>
+          </div>
+          <div className="mt-3 flex items-center gap-2 rounded-[6px] border border-[var(--nd-rule-strong)] bg-[var(--nd-paper)] px-2 py-1.5">
+            <span className="min-w-0 flex-1 truncate text-caption text-[var(--muted-foreground)]">输入消息…</span>
+            <span className="inline-flex size-5 shrink-0 items-center justify-center bg-[var(--primary)] text-[var(--primary-foreground)]">
+              <ArrowUp className="size-3" />
+            </span>
           </div>
         </div>
       </div>
@@ -150,11 +157,11 @@ export default function AppearanceView() {
         <div className="appearance-controls">
           <section className={`${surfaceCard} p-5`}>
             <div className="flex items-baseline justify-between gap-3">
-              <h2 className="font-heading text-section font-medium text-foreground">正典 · Night Desk</h2>
+              <h2 className="font-heading text-section font-medium text-foreground">默认外观</h2>
               <span className="nd-meta">Flexoki</span>
             </div>
             <p className="mt-1.5 max-w-[58ch] text-caption leading-relaxed text-muted-foreground">
-              同一套骨架换纸色。右侧是真实 token 渲染的工作台缩影，不是另一套配色。
+              默认浅色与深色配色，右侧预览会随当前主题同步更新。
             </p>
             <div className="mt-4 flex flex-wrap items-center gap-2">
               {MODES.map((mode) => {
@@ -188,7 +195,7 @@ export default function AppearanceView() {
               <span className="nd-meta">{density === 'comfortable' ? '舒适' : '紧凑'}</span>
             </div>
             <p className="mt-1.5 max-w-[58ch] text-caption leading-relaxed text-muted-foreground">
-              只调整纵向节奏（导航行高、页面留白、列表间距），字号与控件尺寸不随之变化。
+              调整导航行高、页面留白与列表间距。
             </p>
             <div className="mt-4 inline-flex rounded-[6px] border border-[var(--nd-rule)] bg-[var(--nd-paper-sunken)] px-2 py-1.5">
               {DENSITIES.map((d) => {
@@ -223,7 +230,7 @@ export default function AppearanceView() {
               <span className="nd-meta">{material === 'liquid' ? '液态玻璃' : '纸面'}</span>
             </div>
             <p className="mt-1.5 max-w-[58ch] text-caption leading-relaxed text-muted-foreground">
-              只改变浮层的表面（菜单、弹窗、拖拽窗），不动配色与排版。与上面的主题、密度自由组合。
+              调整菜单、弹窗等浮层的表面效果，可与任意配色组合。
             </p>
             <div className="mt-4 inline-flex rounded-[6px] border border-[var(--nd-rule)] bg-[var(--nd-paper-sunken)] px-2 py-1.5">
               {MATERIALS.map((m) => {
@@ -255,7 +262,7 @@ export default function AppearanceView() {
 
         <aside className="appearance-preview">
           <div className="mb-2 flex items-center justify-between gap-3">
-            <span className="nd-eyebrow">live preview</span>
+            <span className="nd-eyebrow">实时预览</span>
             <span className="nd-meta">{currentFamilyMeta?.name ?? 'Flexoki'} · {modeLabel(currentMode)}</span>
           </div>
           <ThemePreview theme={theme} />
@@ -263,8 +270,8 @@ export default function AppearanceView() {
       </div>
 
       <PageSection
-        title="阅读皮肤"
-        description={`${skins.length} 套非正典配色，每套都能单独选浅色或深色。选中后，右侧预览与整站会立即切换。`}
+        title="更多配色"
+        description={`${skins.length} 套扩展配色，每套包含浅色与深色。`}
         actions={<span className="nd-meta">{skins.length} 套 · {skins.length * MODES.length} 个组合</span>}
       >
         <div className="theme-choice-grid">

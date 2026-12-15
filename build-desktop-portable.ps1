@@ -172,9 +172,8 @@ foreach ($required in @(
     if (-not (Test-Path $required)) { throw "后端运行资源缺失：$required" }
 }
 
-# 引擎版本守卫：暂存树一旦被旧版本污染，包照样能打出来，但桌面版启动即崩
-# （2026-12-15 实测：pi 1.5.0 缺 grok-mermaid，code=1 静默退出）。这里在构建期
-# 比对暂存目录与源码树的版本号，并禁止 Copy-Item 语义造成的同名嵌套副本。
+# 引擎版本守卫：暂存树一旦被旧版本污染，桌面版会在启动或运行时失败。
+# 逐包比对 externals.json 声明的全部 @earendil-works/* 包，同时禁止同名嵌套副本。
 $EnginePkgRelative = "@earendil-works\pi-coding-agent\package.json"
 $engineSourcePkg = Join-Path $BackendNodeModules $EnginePkgRelative
 $engineStagedPkg = Join-Path $BackendBundle "node_modules\$EnginePkgRelative"
@@ -182,13 +181,29 @@ foreach ($pkgPath in @($engineSourcePkg, $engineStagedPkg)) {
     if (-not (Test-Path -LiteralPath $pkgPath)) { throw "引擎包清单缺失：$pkgPath" }
 }
 $engineSourceVersion = (Get-Content -LiteralPath $engineSourcePkg -Raw | ConvertFrom-Json).version
-$engineStagedVersion = (Get-Content -LiteralPath $engineStagedPkg -Raw | ConvertFrom-Json).version
-if ($engineStagedVersion -ne $engineSourceVersion) {
-    throw "引擎版本与源码树不一致：暂存=$engineStagedVersion，源码=$engineSourceVersion。暂存目录疑似被上一次构建污染。"
+$EngineExternalPackages = @($ExternalPackages | Where-Object { $_ -like "@earendil-works/*" })
+if ($EngineExternalPackages.Count -lt 1) {
+    throw "externals.json 没有列出任何 @earendil-works/* 引擎包。"
 }
-$nestedEngineDir = Join-Path $BackendBundle "node_modules\@earendil-works\pi-coding-agent\pi-coding-agent"
-if (Test-Path -LiteralPath $nestedEngineDir) {
-    throw "暂存目录出现同名嵌套副本（Copy-Item 目录语义所致）：$nestedEngineDir"
+foreach ($enginePackage in $EngineExternalPackages) {
+    $sourcePackageJson = Join-Path $BackendNodeModules "$enginePackage\package.json"
+    $stagedPackageDir = Join-Path $BackendBundle "node_modules\$enginePackage"
+    $stagedPackageJson = Join-Path $stagedPackageDir "package.json"
+    foreach ($pkgPath in @($sourcePackageJson, $stagedPackageJson)) {
+        if (-not (Test-Path -LiteralPath $pkgPath)) { throw "引擎包清单缺失：$pkgPath" }
+    }
+    $packageSourceVersion = (Get-Content -LiteralPath $sourcePackageJson -Raw | ConvertFrom-Json).version
+    $packageStagedVersion = (Get-Content -LiteralPath $stagedPackageJson -Raw | ConvertFrom-Json).version
+    if ($packageSourceVersion -ne $engineSourceVersion) {
+        throw "源码树引擎家族版本不一致：$enginePackage=$packageSourceVersion，pi-coding-agent=$engineSourceVersion。"
+    }
+    if ($packageStagedVersion -ne $packageSourceVersion) {
+        throw "引擎版本与源码树不一致：$enginePackage 暂存=$packageStagedVersion，源码=$packageSourceVersion。"
+    }
+    $nestedEngineDir = Join-Path $stagedPackageDir (Split-Path $enginePackage -Leaf)
+    if (Test-Path -LiteralPath $nestedEngineDir) {
+        throw "暂存目录出现同名嵌套副本（Copy-Item 目录语义所致）：$nestedEngineDir"
+    }
 }
 
 Copy-Item -Path (Join-Path $BackendBundle "*") -Destination $RuntimeDir -Recurse -Force

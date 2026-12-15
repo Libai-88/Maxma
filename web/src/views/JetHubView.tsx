@@ -108,7 +108,7 @@ export default function JetHubView() {
       {/* 页头 */}
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <p className="nd-eyebrow">plugin / jet hub</p>
+          <p className="nd-eyebrow">插件</p>
           <h1 className="nd-title mt-2">Jet Hub</h1>
           <p className="mt-2 font-mono text-micro text-muted-foreground">
             多账号与渠道管理 · {store.routes?.length ?? 0} 个渠道 · 账号 {store.accountEnabled()}/{store.accountTotal()} 已启用

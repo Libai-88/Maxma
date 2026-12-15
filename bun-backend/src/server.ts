@@ -17,6 +17,7 @@ import { cors } from "hono/cors";
 
 import { mountAppRoutes } from "./app-routes";
 import { dataDir } from "./app-paths";
+import { appVersion } from "./app-version";
 import { serveFrontend } from "./http-static";
 
 export { serveFrontend };
@@ -68,7 +69,6 @@ import {
   type WsData,
 } from "./routes/chat-ws";
 
-const VERSION = "2.0.0-stage2";
 // 2.5d 默认切换：bun-backend 接管 8000（Python 默认端口）。灰度回退：
 // MAXMA_BUN_PORT=8001 + 前端 MAXMA_API_BASE 指回 Python。
 const PORT = Number(process.env.MAXMA_BUN_PORT ?? 8000);
@@ -257,6 +257,7 @@ export function initAppCowork(app: Hono): void {
 }
 
 export function createApp(): Hono {
+  const version = appVersion();
   const token = loadOrCreateToken();
   // 数据库迁移（对齐 Python db/core.py import 时自动初始化：v1-v7 schema）
   initializeDatabase();
@@ -345,7 +346,7 @@ export function createApp(): Hono {
   // 路由装配整块在 app-routes.ts（挂载顺序有语义，注释都在那边）。
   mountAppRoutes({
     app,
-    version: VERSION,
+    version,
     hubSessions,
     hubPlans,
     callKernelRpc,
@@ -381,7 +382,7 @@ export function createApp(): Hono {
     scheduleAutoUpdate({ list: listMarketEntriesForAutoUpdate, update: updateExtensionSilently });
   }
   // 启动事件（对齐 Python server.py record_activity("system","startup")）
-  recordActivity("system", "startup", { message: `MaxmaHere 后端启动完成 (${VERSION})` });
+  recordActivity("system", "startup", { message: `Maxma 后端启动完成 (${version})` });
 
   coworkDisposers.set(app, () => {
     coworkScheduler?.close();

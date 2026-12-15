@@ -103,7 +103,7 @@ export default function PluginDetailView() {
           <ArrowLeft className="size-3.5" />
           返回插件市场
         </Button>
-        <span className="nd-eyebrow">plugin / detail</span>
+        <span className="nd-eyebrow">插件详情</span>
         <h2 className="nd-title">{pluginName}</h2>
         <p className="nd-prose mt-1">插件详情与配置</p>
       </div>

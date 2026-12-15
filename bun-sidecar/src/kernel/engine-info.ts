@@ -6,16 +6,10 @@
  * `docs`/`kernel/types.ts` 立的纪律是"只有本目录允许 import `@earendil-works/*`"。
  * 后端要展示引擎版本，也必须经这里出去，否则纪律又多一个绕过者。
  *
- * ## 为什么读 pi 的 VERSION 常量而不是它的 package.json
+ * ## 版本来源
  *
- * 发布形态里 pi 被**内联进 `server.js`**（`bun-backend/build-server.mjs` 的 external
- * 清单只含插件栈与 sharp），产物目录根本没有
- * `node_modules/@earendil-works/`——按文件读版本在便携包里必然失败。
- * `VERSION` 是 pi 根面导出的常量，内联后依然可读。
- *
- * 旧实现 `capabilities.ts:sidecarVersion()` 读的是 `bun-sidecar/package.json` 里
- * `maxma-sidecar` 的产品版本（0.1.0），却把它当"引擎版本"展示——那跟 pi 是哪个
- * 版本毫无关系，正是这次审计里"文档/展示与事实脱钩"的一例。
+ * pi 在产物中以外部依赖运行，`VERSION` 会读取包内 package.json 的版本；
+ * 若运行环境拿不到该文件，再回落到 `pi-contract.ts` 的声明值。
  */
 
 import { VERSION as PI_CODING_AGENT_VERSION, getAgentDir } from "@earendil-works/pi-coding-agent";
@@ -23,12 +17,10 @@ import * as path from "node:path";
 
 import { PI_PROVIDER_API_RENAMES, PI_PROVIDER_APIS, PI_ENGINE_VERSION } from "./pi-contract";
 
-/**
- * pi 报的引擎版本（便携包里是 "0.0.0"，见 `PI_ENGINE_VERSION` 的说明）。
- */
+/** pi 根模块导出的当前运行版本。 */
 const PI_REPORTED_VERSION = PI_CODING_AGENT_VERSION;
 
-/** 引擎版本：pi 自己报的优先；产物里它读不到 package.json 会报 0.0.0，此时回落 Maxma 声明值。 */
+/** 引擎版本：优先使用 pi 自报版本，读不到 package.json 时回落 Maxma 声明值。 */
 export function engineVersion(): string {
   return PI_REPORTED_VERSION && PI_REPORTED_VERSION !== "0.0.0"
     ? PI_REPORTED_VERSION

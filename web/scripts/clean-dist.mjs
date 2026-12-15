@@ -11,6 +11,26 @@ import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 
+const RETRYABLE = new Set(["EACCES", "EBUSY", "EPERM", "ENOTEMPTY"]);
+const RETRY_DELAYS = [100, 200, 400, 800, 1200, 1600, 2000, 2000, 2000];
+
+function sleep(ms) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+function renameWithRetry(from, to) {
+  for (let attempt = 0; attempt <= RETRY_DELAYS.length; attempt += 1) {
+    try {
+      renameSync(from, to);
+      return;
+    } catch (error) {
+      const delay = RETRY_DELAYS[attempt];
+      if (!RETRYABLE.has(error.code) || delay === undefined) throw error;
+      sleep(delay);
+    }
+  }
+}
+
 const distDir = join(process.cwd(), "dist");
 if (!existsSync(distDir)) {
   console.log("[clean-dist] dist 不存在，无需清理");
@@ -27,13 +47,13 @@ if (entries.length === 0) {
   const moved = [];
   try {
     for (const name of entries) {
-      renameSync(join(distDir, name), join(quarantined, name));
+      renameWithRetry(join(distDir, name), join(quarantined, name));
       moved.push(name);
     }
   } catch (error) {
     for (const name of moved.reverse()) {
       try {
-        renameSync(join(quarantined, name), join(distDir, name));
+        renameWithRetry(join(quarantined, name), join(distDir, name));
       } catch {
         /* 保留原错误，由调用方看到失败的构建 */
       }

@@ -250,6 +250,7 @@ function ComposerPick<T extends string>({
   shown,
   title,
   quiet = false,
+  showLabel = false,
   align = "end",
 }: {
   label: string
@@ -262,6 +263,8 @@ function ComposerPick<T extends string>({
   title?: string
   /** 这一档等于"没开"。三枚 pill 同色时，"关闭/逐次确认"读起来件件同等重要。 */
   quiet?: boolean
+  /** 在下拉触发器里同时显示字段名与当前值。 */
+  showLabel?: boolean
   align?: "start" | "end"
 }) {
   const explained = options.some((option) => option.hint)
@@ -276,6 +279,8 @@ function ComposerPick<T extends string>({
       last.options.push(option)
     }
   }
+  const current = options.find((option) => option.value === value)
+  const currentLabel = shown ?? current?.label ?? value
   const renderItem = (option: (typeof options)[number]) => (
     <DropdownMenuRadioItem
       key={option.value}
@@ -296,14 +301,14 @@ function ComposerPick<T extends string>({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
-        aria-label={label}
+        aria-label={`${label}：${currentLabel}`}
         title={title}
         className={cn(
           "glass-held flex h-6 items-center gap-1 rounded-sm px-1.5 text-meta transition-colors duration-fast ease-standard outline-none hover:text-foreground focus-visible:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/55 aria-expanded:text-foreground",
           quiet ? "text-muted-foreground/60" : "text-muted-foreground",
         )}
       >
-        <span className="max-w-40 truncate">{shown ?? options.find((option) => option.value === value)?.label}</span>
+        <span className="max-w-40 truncate">{showLabel ? `${label} ${currentLabel}` : currentLabel}</span>
         <ChevronDown className="size-3 opacity-60" />
       </DropdownMenuTrigger>
       {/* 模型名普遍比选项长（nvidia/nemotron-3.5-super-vl-free 这类），给分组留宽一点，

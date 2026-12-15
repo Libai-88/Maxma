@@ -145,9 +145,8 @@ export default function PluginListView() {
   return (
     <PageFrame>
       <PageHeader
-        eyebrow="plugins / registry"
         title="插件"
-        description="随 Maxma 一起发布的插件：可以按需启用、配置或卸载。要找某个插件，用列表上方的搜索和分类。"
+        description="启用、配置或卸载 Maxma 插件。"
       />
 
       {/* 安装 / 启用框 */}
@@ -252,7 +251,7 @@ export default function PluginListView() {
         <LoadingState label="加载中…" className="justify-center py-12" />
       ) : filteredPlugins.length === 0 ? (
         <div className="border-y border-[var(--nd-rule)] py-10">
-          <span className="nd-eyebrow">plugins / 00</span>
+          <span className="nd-eyebrow">插件</span>
           <div className="nd-title-sm mt-1">
             {store.plugins.length === 0 ? '没有可启用的插件' : '没有匹配的插件'}
           </div>

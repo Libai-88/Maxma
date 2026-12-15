@@ -160,8 +160,13 @@ app.whenReady().then(async () => {
               // 窄窗口下侧栏 + 表格最容易把页面撑出横向滚动条，而截图本身看不出来
               // （多出来的部分在画面外）。
               overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
-              // 页头标题：会话名/首条消息的兜底效果在这里落地（以前恒为「会话 <id 前 8 位>」）。
-              header: (document.querySelector('header h1')?.textContent ?? '').trim(),
+              // 单标签渲染页头 h1；多标签渲染 tablist，选中标签的 title 保留完整会话名。
+              header: (() => {
+                const heading = (document.querySelector('header h1')?.textContent ?? '').trim();
+                if (heading) return heading;
+                const tab = document.querySelector('[aria-label="并行会话"] [role="tab"][aria-selected="true"]');
+                return (tab?.getAttribute('title') || tab?.textContent || '').trim();
+              })(),
             };
           })()`,
         )

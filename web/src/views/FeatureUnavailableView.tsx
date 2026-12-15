@@ -58,7 +58,7 @@ export default function FeatureUnavailableView() {
   return (
     <div className="flex h-full items-center justify-center p-6">
       <div className="w-full max-w-md border-y border-[var(--nd-rule-strong)] py-8">
-        <span className="nd-eyebrow">feature / unavailable</span>
+        <span className="nd-eyebrow">功能不可用</span>
         <h1 className="nd-title mt-1">功能不可用</h1>
         <p className="mb-1 mt-2 text-ui font-medium text-foreground">
           {featureTitle ? `「${featureTitle}」` : '该功能'}当前未启用。

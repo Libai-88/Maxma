@@ -68,7 +68,7 @@ export function ProjectWorkspace({ project, tasks, tab, onTabChange, onProjectUp
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="nd-eyebrow hidden xl:inline">project</span>
+              <span className="nd-eyebrow hidden xl:inline">项目</span>
               <span className="hidden h-px w-6 bg-[var(--nd-rule-strong)] xl:block" aria-hidden />
               {navigation ? <span className="min-w-0 xl:hidden">{navigation}</span> : null}
               <span className="hidden font-mono text-micro text-muted-foreground xl:inline">项目</span>

@@ -33,7 +33,7 @@ export default function NotFoundView() {
     <div className="flex h-full items-center justify-center p-6">
       <div className="w-full max-w-md border-y border-[var(--nd-rule-strong)] py-8">
         <MapPin className="size-5 text-muted-foreground" />
-        <span className="nd-eyebrow mt-2">error / 404</span>
+        <span className="nd-eyebrow mt-2">404</span>
         <h1 className="mt-1 font-heading text-hero leading-none text-foreground">404</h1>
         <p className="mb-1 mt-2 text-ui font-medium text-foreground">页面不存在或已移动</p>
         <p className="mb-4 max-w-[52ch] text-meta leading-relaxed text-muted-foreground">

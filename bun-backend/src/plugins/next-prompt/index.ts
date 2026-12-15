@@ -120,10 +120,30 @@ export function fallbackSuggestions(question: string): string[] {
   return ["再展开讲讲", "换成更短的版本", "有什么容易踩的坑"];
 }
 
+async function withDeadline<T>(
+  promise: Promise<T>,
+  timeoutMs: number,
+  onTimeout: () => void,
+): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      onTimeout();
+      reject(new Error("next-prompt timeout"));
+    }, timeoutMs);
+  });
+  try {
+    return await Promise.race([promise, timeout]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
 export async function createNextPrompts(
   input: NextPromptInput,
   model: Model<Api>,
   runtime: Pick<ModelRuntime, "completeSimple">,
+  budgetMs = 20_000,
 ): Promise<NextPromptResult> {
   const request = [
     `用户这一轮问的是：\n${input.question.slice(0, 2000) || "（无文本，可能是工具触发）"}`,
@@ -133,27 +153,37 @@ export async function createNextPrompts(
   // 实测同一个模型约有 1/3 的概率不按 JSON 回（或者只给一条、混进推销句）。
   // 更常见的是 `stopReason=length` + 正文为空：spark-x2.6 这类推理模型会先把
   // 预算花在思考上，300 token 根本轮不到正文。所以 maxTokens 给足 1500，
-  // 重试只作为兜底，两次加起来不能把前端超时撑爆。
-  const startedAt = Date.now();
+  // 同时用 20s 硬预算兜底：适配器响应取消就中止上游请求，不响应也按时回落模板。
+  const deadline = Date.now() + Math.max(1, budgetMs);
   for (let attempt = 0; attempt < 2; attempt += 1) {
+    const remainingMs = deadline - Date.now();
+    if (remainingMs <= 0) break;
+    const controller = new AbortController();
     try {
-      const response = await runtime.completeSimple(
-        model,
-        {
-          systemPrompt:
-            attempt === 0
-              ? SYSTEM_PROMPT
-              : `${SYSTEM_PROMPT}\n\n注意：上一次回复不合格。这一次只输出一个 JSON 对象，一行，不要任何解释或前后缀。`,
-          messages: [{ role: "user", content: request, timestamp: Date.now() }],
-        },
-        { temperature: attempt === 0 ? 0.7 : 0.4, maxTokens: 1500 },
+      const response = await withDeadline(
+        runtime.completeSimple(
+          model,
+          {
+            systemPrompt:
+              attempt === 0
+                ? SYSTEM_PROMPT
+                : `${SYSTEM_PROMPT}\n\n注意：上一次回复不合格。这一次只输出一个 JSON 对象，一行，不要任何解释或前后缀。`,
+            messages: [{ role: "user", content: request, timestamp: Date.now() }],
+          },
+          {
+            temperature: attempt === 0 ? 0.7 : 0.4,
+            maxTokens: 1500,
+            signal: controller.signal,
+          },
+        ),
+        remainingMs,
+        () => controller.abort(),
       );
       const suggestions = parseSuggestions(responseText(response.content));
       if (suggestions.length >= 2) return { suggestions: suggestions.slice(0, 3), source: "model" };
     } catch {
       // 上游报错也走重试；两次都失败才落兜底。
     }
-    if (Date.now() - startedAt > 12000) break;
   }
   return { suggestions: fallbackSuggestions(input.question), source: "fallback" };
 }

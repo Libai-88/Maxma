@@ -201,9 +201,8 @@ export default function HelpView() {
   return (
     <PageFrame width="reading">
       <PageHeader
-        eyebrow="help / about"
         title="帮助与关于"
-        description="第一次用、或者想弄清某个功能怎么开，从这里查。常见问题按需展开，不用从头读到尾。"
+        description="查看常见问题、功能说明与使用入口。"
       />
 
         <PageSection title="Maxma 是什么？">

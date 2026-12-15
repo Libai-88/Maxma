@@ -42,7 +42,7 @@ export function ProjectSwitcher({ projects, tasks, projectId, onSelectProject, o
       </PopoverTrigger>
       <PopoverContent align="start" className="w-72 gap-0 p-0">
         <div className="border-b border-[var(--nd-rule)] px-3 py-2">
-          <span className="nd-eyebrow">projects / {projects.length}</span>
+          <span className="nd-eyebrow">项目 {projects.length}</span>
         </div>
         <div className="max-h-72 overflow-y-auto scrollbar-thin">
           <button

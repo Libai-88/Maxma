@@ -389,7 +389,6 @@ function TurnBlock({ turn, isLast, hideThinking, onAction, onCite, onPin, onSend
             <ChatGenUiBlock content={answerText} streaming={!turn.finalAnswer} onSendToChat={onSendToChat} />
           </div>
           {turn.stickerUrl && <Sticker src={turn.stickerUrl} className="mt-1" />}
-          {turn.usage && <TurnUsageLine usage={turn.usage} />}
           <div className="flex flex-wrap items-center gap-0.5 opacity-70 transition-opacity duration-fast ease-standard group-hover/answer:opacity-100 focus-within:opacity-100">
             <CopyButton text={answerText} />
             <Button
@@ -410,6 +409,7 @@ function TurnBlock({ turn, isLast, hideThinking, onAction, onCite, onPin, onSend
                 <Button variant="ghost" size="icon-sm" aria-label="编辑并重发" onClick={() => onAction({ action: 'edit_resend', data: { index: -1 } })}><Pencil /></Button>
               </>
             )}
+            {turn.usage && <TurnUsageLine usage={turn.usage} />}
           </div>
         </div>
       )}
@@ -446,14 +446,21 @@ function TurnUsageLine({ usage }: { usage: TurnUsage }) {
   if (usage.requests > 1) parts.push(`${usage.requests} 次请求`)
   if (usage.warmCalls > 0) parts.push(`预热 ${usage.warmCalls} 次`)
   if (usage.cacheStatus === 'unknown') parts.push('缓存未观测')
+  const model = usage.model?.trim()
+  const friendlyModel = model ? (model.split('/').pop() || model) : '本轮用量'
+  const detail = [
+    [usage.provider, model].filter(Boolean).join(' / '),
+    parts.join(' · '),
+    tokensReported ? '' : '该渠道未上报 token 用量',
+  ].filter(Boolean).join(' · ')
   return (
-    <div
-      className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-caption tabular-nums text-muted-foreground/80"
-      title={[[usage.provider, usage.model].filter(Boolean).join(' / '), tokensReported ? '' : '该渠道未上报 token 用量'].filter(Boolean).join(' · ') || undefined}
+    <span
+      className="ml-1 inline-flex min-w-0 items-center text-caption text-muted-foreground"
+      title={detail || undefined}
+      aria-label={detail || friendlyModel}
     >
-      {usage.model && <span className="truncate max-w-[16ch]">{usage.model}</span>}
-      {parts.map((p) => <span key={p}>{p}</span>)}
-    </div>
+      <span className="truncate max-w-[18ch]">{friendlyModel}</span>
+    </span>
   )
 }
 

@@ -141,8 +141,8 @@ describe("依赖树可复现性", () => {
       }
       if (back[pkg] && /[\^~]/.test(back[pkg])) drift.push(`${pkg} 不是精确锁定：${back[pkg]}`);
       // 声明版本必须等于契约里的 PI_ENGINE_VERSION —— capabilities 展示的引擎
-      // 版本靠这个常量，它和真实锁定值漂移 = 界面上报假版本。（pi 自 2026-12 起
-      // 外置，不再内联进 server.js；常量仍保留为单一声明源与打包期核对点。）
+      // 版本靠这个常量，它和真实锁定值漂移 = 界面上报假版本。引擎外置为
+      // node_modules 依赖；常量保留为单一声明源与打包期核对点。
       if (back[pkg] && back[pkg] !== PI_ENGINE_VERSION) {
         drift.push(`${pkg}: package.json=${back[pkg]} 但 PI_ENGINE_VERSION=${PI_ENGINE_VERSION}`);
       }
@@ -174,8 +174,8 @@ describe("依赖树可复现性", () => {
     }
     expect(
       drift,
-      `引擎家族包在两 workspace 解析成不同版本——"精确锁定 0.99.0"只对 3 个直接包成立，` +
-        `家族包走 ^ 范围时两棵树会各装一套：\n  ${drift.join("\n  ")}`,
+      `引擎家族包在两 workspace 解析成不同版本——精确锁定必须覆盖全部家族包，` +
+        `仅锁直接依赖时传递包会在两棵树各装一套：\n  ${drift.join("\n  ")}`,
     ).toEqual([]);
   });
 

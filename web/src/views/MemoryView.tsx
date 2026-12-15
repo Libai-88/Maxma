@@ -330,7 +330,7 @@ export default function MemoryView() {
         </div>
       ) : facts.length === 0 ? (
         <div className="memory-empty">
-          <span className="nd-eyebrow">memory / 00</span>
+          <span className="nd-eyebrow">记忆</span>
           <div className="nd-title-sm">{searchQuery ? '未匹配到记忆' : '暂无记忆数据'}</div>
           <p className="memory-empty__copy">
             {!searchQuery ? '记忆只在你明确要求（“记住……”）或 Agent 调用 remember_memory 时写入，不会自行推断。' : '尝试其他搜索词或清除筛选条件。'}

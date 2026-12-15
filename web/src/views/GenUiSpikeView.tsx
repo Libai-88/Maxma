@@ -146,9 +146,8 @@ export default function GenUiSpikeView() {
   return (
     <PageFrame>
       <PageHeader
-        eyebrow="spike / generative ui"
         title="生成式 UI 验证"
-        description="OpenUI Lang 白名单组件渲染。模型只能挑已注册组件、只能填 schema 内的 props。"
+        description="使用白名单组件渲染 OpenUI Lang，并校验组件参数。"
       />
 
       <PageSection title="输入">

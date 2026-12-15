@@ -181,7 +181,7 @@ bash scripts/verify-all-gates.sh               # 交付前全部闸门
 | `check-accent-text.mjs` / `check-contrast.mjs` / `check-no-purple.mjs` / `check-chroma.mjs` | 主色填充锁、对比度、无紫、饱和度守卫 |
 | `gen-capabilities.ts` | 生成/校验能力清单 `capabilities.generated.ts` |
 | `git-pr-flow.sh` | 分支与 PR 流程 |
-| `upgrade-pi.mjs` / `swap-engine.mjs` | 仓库内升级 pi / 已部署产物替换引擎 |
+| `upgrade-pi.mjs` / `swap-engine.mjs` | 仓库内受控升级 pi 引擎 / 已部署产物替换外置引擎并运行便携冒烟 |
 | `fetch-magpie-installer.mjs` | 下载官方 Magpie 安装包到 `resources/magpie/` |
 | `build-sticker-pack.ts` / `audit-sticker-licenses.ts` | 重建内置表情索引 / 审计市场目录字段 |
 | `pack-portable-zip.py` | 把 `dist/web-portable` 打成顶层目录为 `MaxmaHere` 的发布 zip 并生成 `.sha256` |

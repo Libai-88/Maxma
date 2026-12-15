@@ -5,7 +5,7 @@
  * `engine-boundary.test.ts` / `pi-contract.test.ts` 间接带出来。间接覆盖对
  * 平台敏感：Windows 34.38%、ubuntu CI 30.91%，跌破下限。
  *
- * 注：`PI_PROVIDER_API_RENAMES` 当前是**空数组**（pi 1.5.0 没有改名），所以
+ * 注：`PI_PROVIDER_API_RENAMES` 当前是**空数组**（已安装 engine 的 API 名未改名），所以
  * `engineApiNames` / `resolveEngineApiName` 里的 rename 循环体永远不执行。
  * 这不是逻辑缺陷，是「为将来的改名预留的适配层」；覆盖率补不上那几行，
  * 但其余分支都能测。
@@ -64,8 +64,8 @@ describe("versionAtLeast", () => {
 
   test("major / minor 优先于 patch", () => {
     expect(versionAtLeast("2.0.0", "1.99.99")).toBe(true);
-    expect(versionAtLeast("1.5.0", "1.4.99")).toBe(true);
-    expect(versionAtLeast("1.4.99", "1.5.0")).toBe(false);
+    expect(versionAtLeast("1.10.0", "1.9.99")).toBe(true);
+    expect(versionAtLeast("1.9.99", "1.10.0")).toBe(false);
   });
 
   test("段数不足按 0 补齐", () => {

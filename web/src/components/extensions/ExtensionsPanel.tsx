@@ -168,7 +168,7 @@ export function ExtensionsPanel() {
   if (error && !data) {
     return (
       <div className="border-y border-[var(--nd-rule)] py-10">
-        <span className="nd-eyebrow">extensions / unavailable</span>
+        <span className="nd-eyebrow">扩展不可用</span>
         <div className="nd-title-sm mt-1 text-destructive">扩展清单暂时不可用</div>
         <p className="mt-1.5 max-w-[60ch] font-mono text-micro text-muted-foreground">{error}</p>
         <Button className="mt-3" variant="outline" onClick={() => void load()}>
@@ -283,7 +283,7 @@ export function ExtensionsPanel() {
 
       {extensions.length === 0 ? (
         <div className="border-y border-[var(--nd-rule)] py-8">
-          <span className="nd-eyebrow">extensions / 00</span>
+          <span className="nd-eyebrow">扩展</span>
           <div className="nd-title-sm mt-1">未发现任何扩展</div>
           <p className="mt-1.5 max-w-[64ch] text-meta text-muted-foreground">
             用上面的「新建扩展」生成一个能跑的骨架；也可以把已有扩展放进上面的用户扩展目录，pi 会在下次会话创建时加载。

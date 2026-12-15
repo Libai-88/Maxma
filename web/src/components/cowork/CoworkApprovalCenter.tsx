@@ -125,7 +125,7 @@ export function CoworkApprovalCenter({ open, onOpenChange, onOpenTask }: {
             <div className="py-8">
               <div className="flex items-center gap-2 border-b border-[var(--nd-rule)] pb-2">
                 <ClipboardList className="size-3.5 text-muted-foreground" aria-hidden />
-                <span className="nd-eyebrow">queue / empty</span>
+                <span className="nd-eyebrow">待处理队列</span>
               </div>
               <p className="nd-title-sm mt-4">没有待批准的操作</p>
               <p className="mt-2 max-w-[52ch] text-caption leading-relaxed text-muted-foreground">任务需要你确认时会出现在这里。</p>

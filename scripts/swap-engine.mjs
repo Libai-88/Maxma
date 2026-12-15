@@ -1,158 +1,190 @@
 #!/usr/bin/env node
 /**
- * scripts/swap-engine.mjs — 只换引擎，不重打后端产物。
+ * scripts/swap-engine.mjs — 替换已部署产物中的 @earendil-works/* 引擎。
  *
- * ## 为什么可以这么做
+ * 引擎在 server.js 之外，替换只涉及产物目录的 node_modules/@earendil-works。
+ * 脚本校验源引擎全家桶版本一致、缺包即失败；复制后整批校验版本。便携目录
+ * 在 Windows 上会自动运行 build/portable-smoke-test.ps1，冒烟通过才清理旧备份。
  *
- * `server.js` 曾经把 `@earendil-works/*` 内联进去（34.7MB 里有 1210 处引擎符号），
- * 于是"升级 pi"= 重跑 build-server + 重打便携包，用户手里那一份只能整体替换。
- *
- * 2026-12 起 `bun-backend/build-server.mjs` 把引擎根包列进 `ENGINE_ROOTS`，
- * 走 external 路线（`import` 而非内联）。`server.js` 因此只剩 Maxma 自己的代码
- * （约 14.7MB），引擎在运行时从 `node_modules/@earendil-works/*` 解析。
- * 换引擎 = 换那个目录，`server.js` 一个字节都不用动。
- *
- * 本脚本对**已部署的产物目录**（`dist/bun-server` 或便携包根）做这件事：
- * 从源 workspace 的 node_modules 里把新版本引擎闭包拷过去，逐个校验，
- * 失败就整批回滚（旧目录先改名留底）。
- *
- * ## 用法
- *
- *   node scripts/swap-engine.mjs <产物目录>             从 bun-backend/node_modules 取
+ * 用法：
+ *   node scripts/swap-engine.mjs <产物目录>
  *   node scripts/swap-engine.mjs <产物目录> --from bun-sidecar
- *   node scripts/swap-engine.mjs <产物目录> --dry-run   只打印要做什么
- *
- * 产物目录就是含 `server.js` 的那一层（便携包里 `dist\web-portable\` 的根，
- * 或 `dist\bun-server\`）。引擎装到它下面的 `node_modules\@earendil-works\`。
- *
- * 退出码 0 = 引擎已替换且新版本可解析；1 = 失败（已回滚）。
+ *   node scripts/swap-engine.mjs <产物目录> --dry-run
  */
 
+import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const ENGINE_SCOPE = "@earendil-works";
+const WORKSPACES = ["bun-backend", "bun-sidecar"];
 
 const args = process.argv.slice(2);
 const DRY = args.includes("--dry-run");
 const fromIdx = args.indexOf("--from");
-const SOURCE_WS = fromIdx >= 0 ? args[fromIdx + 1] : "bun-backend";
-const targetDir = args.find((a) => !a.startsWith("--") && a !== SOURCE_WS);
+if (fromIdx >= 0 && (!args[fromIdx + 1] || args[fromIdx + 1].startsWith("--"))) {
+  console.error("✗ --from 后缺少 workspace 名称");
+  process.exit(1);
+}
+const sourceWs = fromIdx >= 0 ? args[fromIdx + 1] : "bun-backend";
+const sourceArg = fromIdx >= 0 ? args[fromIdx + 1] : "";
+const targetArg = args.find((arg) => !arg.startsWith("--") && arg !== sourceArg);
 
-if (!targetDir) {
+if (!targetArg) {
   console.error("用法：node scripts/swap-engine.mjs <产物目录> [--from bun-backend|bun-sidecar] [--dry-run]");
   process.exit(1);
 }
+if (!WORKSPACES.includes(sourceWs)) {
+  console.error(`✗ --from 仅支持 ${WORKSPACES.join(" / ")}`);
+  process.exit(1);
+}
 
-const target = path.resolve(targetDir);
+const target = path.resolve(targetArg);
 const serverJs = path.join(target, "server.js");
 if (!fs.existsSync(serverJs)) {
-  console.error(`✗ ${target} 下没有 server.js —— 这个目录不是后端产物（应含 server.js 与 node_modules）。`);
+  console.error(`✗ ${target} 下没有 server.js`);
   process.exit(1);
 }
 
-const sourceModules = path.join(ROOT, SOURCE_WS, "node_modules");
-if (!fs.existsSync(path.join(sourceModules, ENGINE_SCOPE))) {
-  console.error(`✗ ${SOURCE_WS}/node_modules 里没有 ${ENGINE_SCOPE}，先在该 workspace 跑 bun install。`);
+const sourceModules = path.join(ROOT, sourceWs, "node_modules");
+const sourceScope = path.join(sourceModules, ENGINE_SCOPE);
+if (!fs.existsSync(sourceScope)) {
+  console.error(`✗ ${sourceWs}/node_modules 里没有 ${ENGINE_SCOPE}，请先在该 workspace 运行 bun install`);
   process.exit(1);
 }
 
-// ── 1. 从 externals.json 取引擎闭包清单（与 build-server.mjs 同源）─────────
-const manifestPath = path.join(target, "externals.json");
-let enginePkgs;
-if (fs.existsSync(manifestPath)) {
-  const all = JSON.parse(fs.readFileSync(manifestPath, "utf8")).packages ?? [];
-  enginePkgs = all.filter((p) => p.startsWith(`${ENGINE_SCOPE}/`));
-} else {
-  // 没有清单时退回目录扫描：产物里现有哪些引擎包，就换哪些。
-  const scopeDir = path.join(target, "node_modules", ENGINE_SCOPE);
-  enginePkgs = fs.existsSync(scopeDir)
-    ? fs.readdirSync(scopeDir).map((n) => `${ENGINE_SCOPE}/${n}`)
-    : [];
-}
-if (enginePkgs.length === 0) {
-  console.error(`✗ ${target} 里找不到任何 ${ENGINE_SCOPE}/* 包，无法判断该换什么。`);
-  process.exit(1);
-}
-
-const srcVersion = (() => {
-  try {
-    return JSON.parse(fs.readFileSync(path.join(sourceModules, ENGINE_SCOPE, "pi-coding-agent", "package.json"), "utf8")).version;
-  } catch {
-    return "unknown";
+function readScopeVersions(scopeDir) {
+  if (!fs.existsSync(scopeDir)) return new Map();
+  const versions = new Map();
+  for (const entry of fs.readdirSync(scopeDir, { withFileTypes: true })) {
+    if (!entry.isDirectory() || entry.name.startsWith(".")) continue;
+    const pkgName = `${ENGINE_SCOPE}/${entry.name}`;
+    const pkgFile = path.join(scopeDir, entry.name, "package.json");
+    if (!fs.existsSync(pkgFile)) throw new Error(`${pkgName} 缺少 package.json`);
+    const version = JSON.parse(fs.readFileSync(pkgFile, "utf8")).version;
+    if (!version) throw new Error(`${pkgName} 的 package.json 没有 version`);
+    versions.set(pkgName, String(version));
   }
-})();
-console.log(`源：${SOURCE_WS}/node_modules（pi-coding-agent ${srcVersion}）`);
+  return versions;
+}
+
+let sourceVersions;
+try {
+  sourceVersions = readScopeVersions(sourceScope);
+} catch (err) {
+  console.error(`✗ 读取源引擎失败：${err.message}`);
+  process.exit(1);
+}
+if (sourceVersions.size === 0) {
+  console.error(`✗ ${sourceScope} 下没有任何引擎包`);
+  process.exit(1);
+}
+
+const srcVersion = sourceVersions.get("@earendil-works/pi-coding-agent");
+if (!srcVersion) {
+  console.error("✗ 源引擎缺少 @earendil-works/pi-coding-agent");
+  process.exit(1);
+}
+const sourceDrift = [...sourceVersions]
+  .filter(([, version]) => version !== srcVersion)
+  .map(([pkg, version]) => `${pkg}=${version}`);
+if (sourceDrift.length > 0) {
+  console.error(`✗ 源引擎家族版本不一致（基准 ${srcVersion}）：\n  ${sourceDrift.join("\n  ")}`);
+  process.exit(1);
+}
+
+const manifestPath = path.join(target, "externals.json");
+let manifestEnginePackages = [];
+if (fs.existsSync(manifestPath)) {
+  const packages = JSON.parse(fs.readFileSync(manifestPath, "utf8")).packages ?? [];
+  manifestEnginePackages = packages.filter((pkg) => typeof pkg === "string" && pkg.startsWith(`${ENGINE_SCOPE}/`));
+}
+const missingSource = manifestEnginePackages.filter((pkg) => !sourceVersions.has(pkg));
+if (missingSource.length > 0) {
+  console.error(`✗ 源引擎缺少产物声明包，拒绝混合版本：\n  ${missingSource.join("\n  ")}`);
+  process.exit(1);
+}
+
+const enginePackages = [...sourceVersions.keys()].sort();
+console.log(`源：${sourceWs}/node_modules（pi-coding-agent ${srcVersion}，${enginePackages.length} 个引擎包）`);
 console.log(`目标：${target}`);
-console.log(`将替换 ${enginePkgs.length} 个引擎包`);
+console.log(`将替换 ${enginePackages.length} 个引擎包`);
 
 if (DRY) {
-  for (const p of enginePkgs) console.log(`  · ${p}`);
+  for (const pkg of enginePackages) console.log(`  · ${pkg}@${sourceVersions.get(pkg)}`);
   console.log("\n（--dry-run：未改动任何文件）");
   process.exit(0);
 }
 
-// ── 2. 备份旧引擎目录（整批改名，失败时换回来）──────────────────────────
 const destScope = path.join(target, "node_modules", ENGINE_SCOPE);
 const backupScope = `${destScope}.old-${Date.now()}`;
 const hadOld = fs.existsSync(destScope);
-if (hadOld) {
-  fs.renameSync(destScope, backupScope);
-  console.log(`已把旧引擎移到 ${path.basename(backupScope)}（成功后删除，失败则还原）`);
-}
+if (hadOld) fs.renameSync(destScope, backupScope);
 
 function restore() {
-  if (!hadOld) return;
-  fs.rmSync(destScope, { recursive: true, force: true });
-  fs.renameSync(backupScope, destScope);
-  console.error("已还原旧引擎目录。");
+  try {
+    fs.rmSync(destScope, { recursive: true, force: true });
+  } catch { /* 目标已不存在 */ }
+  if (hadOld && fs.existsSync(backupScope)) fs.renameSync(backupScope, destScope);
 }
 
-let failed = false;
+let smokePassed = false;
+let portableDetected = false;
 try {
   fs.mkdirSync(destScope, { recursive: true });
-  for (const pkg of enginePkgs) {
-    const src = path.join(sourceModules, pkg);
-    if (!fs.existsSync(path.join(src, "package.json"))) {
-      // 某些引擎包可能只存在于产物里（源 workspace 没装），跳过但不静默。
-      console.warn(`  ⚠ 源里没有 ${pkg}，保留旧版本该包`);
-      const oldPkg = path.join(backupScope, pkg.slice(ENGINE_SCOPE.length + 1));
-      if (fs.existsSync(oldPkg)) {
-        fs.cpSync(oldPkg, path.join(destScope, pkg.slice(ENGINE_SCOPE.length + 1)), { recursive: true });
-      }
-      continue;
-    }
-    fs.cpSync(src, path.join(destScope, pkg.slice(ENGINE_SCOPE.length + 1)), { recursive: true });
-    if (!fs.existsSync(path.join(destScope, pkg.slice(ENGINE_SCOPE.length + 1), "package.json"))) {
-      throw new Error(`${pkg} 拷贝后缺少 package.json`);
-    }
-    console.log(`  ✓ ${pkg}`);
+  for (const pkg of enginePackages) {
+    const name = pkg.slice(ENGINE_SCOPE.length + 1);
+    fs.cpSync(path.join(sourceModules, pkg), path.join(destScope, name), { recursive: true });
   }
 
-  // ── 3. 校验：产物里的引擎版本必须等于源版本 ─────────────────────────────
-  const gotVersion = JSON.parse(
-    fs.readFileSync(path.join(destScope, "pi-coding-agent", "package.json"), "utf8"),
-  ).version;
-  if (gotVersion !== srcVersion) {
-    throw new Error(`版本校验失败：产物里是 ${gotVersion}，源是 ${srcVersion}`);
+  const installed = readScopeVersions(destScope);
+  const missing = manifestEnginePackages.filter((pkg) => !installed.has(pkg));
+  if (missing.length > 0) throw new Error(`替换后缺少声明包：${missing.join(", ")}`);
+  const drift = [...installed].filter(([, version]) => version !== srcVersion);
+  if (drift.length > 0) {
+    throw new Error(`替换后家族版本不一致：${drift.map(([pkg, version]) => `${pkg}=${version}`).join(", ")}`);
   }
-  console.log(`\n✓ 引擎已换成 ${gotVersion}（server.js 未改动）`);
+  console.log(`✓ ${installed.size} 个引擎包已验证为 ${srcVersion}`);
+
+  portableDetected =
+    process.platform === "win32" &&
+    fs.existsSync(path.join(target, "portable.flag")) &&
+    fs.existsSync(path.join(target, "version.py"));
+  if (portableDetected) {
+    const smokeScript = path.join(ROOT, "build", "portable-smoke-test.ps1");
+    console.log(`\n运行便携包冒烟：${path.relative(ROOT, smokeScript)}`);
+    const smoke = spawnSync(
+      "powershell.exe",
+      ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", smokeScript, "-PortableDir", target],
+      { cwd: ROOT, stdio: "inherit" },
+    );
+    if (smoke.error) throw new Error(`无法启动便携包冒烟：${smoke.error.message}`);
+    if (smoke.status !== 0) throw new Error(`便携包冒烟失败（exit ${smoke.status ?? "unknown"}）`);
+    smokePassed = true;
+  }
 } catch (err) {
-  failed = true;
   console.error(`\n✗ 换引擎失败：${err.message}`);
   restore();
+  process.exit(1);
 }
 
-if (failed) process.exit(1);
-
 if (hadOld) {
-  try {
-    fs.rmSync(backupScope, { recursive: true, force: true });
-  } catch {
-    console.warn(`⚠ 旧引擎目录 ${path.basename(backupScope)} 删不掉（可能被占用），可稍后手动删除。`);
+  if (smokePassed) {
+    try {
+      fs.rmSync(backupScope, { recursive: true, force: true });
+      console.log("旧引擎备份已清理");
+    } catch {
+      console.warn(`⚠ 旧引擎备份暂时无法删除：${backupScope}`);
+    }
+  } else {
+    const reason = !portableDetected
+      ? "当前产物不含 portable.flag / version.py，未运行自动冒烟"
+      : "非 Windows 环境，未运行便携包冒烟";
+    console.log(`\n旧引擎备份已保留：${backupScope}`);
+    console.log(`${reason}；完成产物验证后可删除该备份。`);
   }
 }
 
-console.log("重启后端即生效；建议跑一次便携冒烟：build\\portable-smoke-test.ps1");
+console.log("引擎替换完成；重启后端后生效。");

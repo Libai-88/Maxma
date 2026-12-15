@@ -165,15 +165,24 @@ Vite 关闭 `emptyOutDir` 后，有两处需要显式清理：
 
 zip 内各条目保存 mtime，因此同一份源码重复构建得到的 zip 哈希可能不同；`.sha256` 用于确认分发副本一致，不用于判断源码是否变化。
 
-### 4.8 引擎替换
+### 4.8 引擎升级与替换
 
-引擎外置后，已部署产物可通过以下命令替换引擎目录：
+仓库内升级：
 
 ```text
-node scripts/swap-engine.mjs <产物目录>
+node scripts/upgrade-pi.mjs --check
+node scripts/upgrade-pi.mjs <version|latest> [--force] [--dry-run]
 ```
 
-脚本执行备份、复制新依赖闭包、版本校验，失败时回滚。仓库内升级依赖使用 `scripts/upgrade-pi.mjs`。
+脚本从两个 workspace 读取全部 `@earendil-works/*` 直接依赖与 overrides，要求精确且同版本；验证 npm 目标版本、上游 Breaking Changes、两把 `bun.lock` 的解析结果。升级后写入清单与 `pi-contract.ts`，运行 `bun install`、类型检查、契约/边界测试、前后端全量测试、锁校验与真实前端消息往返。任一步失败会恢复清单、锁文件、契约文件与原依赖树。`--dry-run` 只执行验证，不写文件。
+
+已部署产物替换：
+
+```text
+node scripts/swap-engine.mjs <产物目录> [--from bun-backend|bun-sidecar] [--dry-run]
+```
+
+脚本校验源引擎家族版本一致、目标 `externals.json` 声明包齐全，替换目标 `node_modules/@earendil-works` 后逐包校验版本；失败时恢复旧目录。Windows 便携包会自动运行 `build/portable-smoke-test.ps1`，通过后清理旧引擎备份，未通过则保留备份并报告路径。替换完成后重启后端生效。
 
 ## 5. 回归测试
 

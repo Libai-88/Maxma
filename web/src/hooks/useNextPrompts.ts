@@ -48,15 +48,15 @@ export function useNextPrompts({
     ch.nextPrompts = { turnId, items: [], loading: true }
     useChatStore.getState().bump()
 
-    // 后端单次约 6s，解析不过会重试一次（预算 8s 内），所以前端放到 15s，
-    // 只当"真卡住"时兜底撤掉骨架。
+    // 后端硬预算 20s，这里为网络与序列化留出余量；
+    // 只在真正卡住时撤掉骨架。
     const timer = setTimeout(() => {
       const cur = channel()
       if (cur?.nextPrompts?.turnId === turnId && cur.nextPrompts.loading) {
         cur.nextPrompts = null
         useChatStore.getState().bump()
       }
-    }, 15000)
+    }, 28_000)
 
     void api
       .nextPrompts(sessionId, { question, answer, provider, model })

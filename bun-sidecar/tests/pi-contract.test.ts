@@ -313,9 +313,8 @@ describe("pi 契约对账：安装包必须真实提供 Maxma 声明的消费面
     const engine = new Set(literals);
 
     // 方向一：我们准备接受的每一个名字，引擎必须真的认识。
-    // 这条断言存在的原因是修 bug 时曾一度"新旧两个名字都收"——在 0.99.0 上接受
-    // `azure` 会让 Azure 渠道从"静默回落"变成"发送时报错"，等于新造一条用户可见
-    // 的报错路径。接受集必须由引擎版本决定，不由我们的好意决定。
+    // 接受集由引擎版本决定。让引擎不认识的 api 名进入接受集，会让 Azure 渠道
+    // 从静默回落变成发送时报错。
     const accepted = engineApiNames();
     const unknown = accepted.filter((x) => !engine.has(x));
     expect(
@@ -384,12 +383,10 @@ describe("pi 契约对账：settings 点路径必须与引擎 Settings 类型一
   /**
    * 从已安装 pi 的 settings-schema.d.ts 推导"引擎真实存在的点路径"。
    *
-   * 1.5.0 起 Settings 字段改由 **TypeBox schema** 声明（1.2.0 的 schema 化迁移）：
-   * `SettingsSchema: Type.TObject<{ ... }>`，字段是对象字面量的键而非 interface
-   * 成员；`Settings` 接口只剩 `extends Omit<SettingsInput, …>` 加回的
-   * `retry`/`skills` 两项（retry 的子键与 schema 内联声明一致）。
-   * 0.99.0 时代"读 settings-manager.d.ts 的 interface Settings"的解析器随之失效
-   * （解析不到 → 对账整段静默跳过，正是这次升级暴露的形状）。
+   * 当前引擎的 Settings 字段由 **TypeBox schema** 声明：
+   * `SettingsSchema: Type.TObject<{ ... }>`，字段是对象字面量的键；`Settings`
+   * 接口通过 `extends Omit<SettingsInput, …>` 补充 `retry`/`skills`。
+   * 解析器从 schema 声明读取真实点路径。
    */
   function engineSettingPaths(): Set<string> {
     const file = path.join(pkgDir("@earendil-works/pi-coding-agent"), "dist/core/settings-schema.d.ts");

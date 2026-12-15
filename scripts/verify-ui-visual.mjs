@@ -37,6 +37,12 @@ const SEED_NAME = "排版与空态的收口";
 const RENAME_PROBE = `
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+const currentTitle = () => {
+  const heading = (document.querySelector('header h1')?.textContent ?? '').trim();
+  if (heading) return heading;
+  const tab = document.querySelector('[aria-label="并行会话"] [role="tab"][aria-selected="true"]');
+  return (tab?.getAttribute('title') || tab?.textContent || '').trim();
+};
 
 // 一、会话抽屉的键盘路径：打开 → 搜一个会话名 → 读「匹配 N / 共 M」 → 回车打开并收起。
 //    只验鼠标点击证明不了「不用鼠标」这条路。
@@ -55,7 +61,7 @@ else {
     setter.call(search, ${JSON.stringify(SEED_NAME)});
     search.dispatchEvent(new Event('input', { bubbles: true }));
     await sleep(400);
-    const countText = (panel.textContent || '').match(/匹配\\s*(\\d+)\\s*\\/\\s*共\\s*(\\d+)/);
+    const countText = (panel.textContent || '').match(/匹配\\s*(\\d+)\\s*\\/\\s*已加载\\s*(\\d+)/);
     const matched = countText ? Number(countText[1]) : -1;
     const total = countText ? Number(countText[2]) : -1;
     search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
@@ -72,7 +78,7 @@ open.click();
 await sleep(600);
 const nameInput = document.querySelector('#session-name-input');
 if (!nameInput) return { ok: false, why: 'no-name-input', drawer };
-const before = (document.querySelector('header h1')?.textContent ?? '').trim();
+const before = currentTitle();
 setter.call(nameInput, '重命名自检');
 nameInput.dispatchEvent(new Event('input', { bubbles: true }));
 await sleep(300);
@@ -80,7 +86,7 @@ const save = Array.from(document.querySelectorAll('[role="menu"] button')).find(
 if (!save) return { ok: false, why: 'no-save-button', before, drawer };
 save.click();
 await sleep(1500);
-const after = (document.querySelector('header h1')?.textContent ?? '').trim();
+const after = currentTitle();
 
 // 三、输入框的斜杠菜单：以前候选只会跟着鼠标高亮，方向键在输入框里什么都不做。
 //    打一个斜杠 → ↑↓ 应当真的移动选中项 → Esc 收起菜单但保留已经打下的字。
@@ -172,7 +178,7 @@ if (select) {
   await sleep(300);
 }
 const labelsHttp = labelTexts();
-const http = has(labelsHttp, 'URL') && has(labelsHttp, '超时（毫秒，可选）') && has(labelsHttp, '请求头（每行 KEY=VALUE）') && has(labelsHttp, 'TLS 校验') && !has(labelsHttp, '命令');
+const http = has(labelsHttp, 'URL') && has(labelsHttp, '超时（毫秒，可选）') && has(labelsHttp, '请求头（每行 KEY=VALUE）') && has(labelsHttp, 'TLS 证书') && !has(labelsHttp, '命令');
 const stdioGone = !has(labelsHttp, '命令');
 const save = byText('button', '创建服务器');
 const back = byText('button', '返回列表');
@@ -308,9 +314,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const bar = document.querySelector('[aria-label="并行会话"]');
 if (!bar) return { ok: false, why: 'no-tabbar' };
 const tabsBefore = bar.querySelectorAll('[role="tab"]').length;
-const plus = Array.from(bar.querySelectorAll('button')).find(
-  (b) => b.getAttribute('role') !== 'tab' && (b.textContent ?? '').trim() === '新会话',
-);
+const plus = bar.closest('header')?.querySelector('button[aria-label="新建会话"]');
 if (!plus) return { ok: false, why: 'no-new-session-button', tabsBefore };
 plus.click();
 await sleep(250);

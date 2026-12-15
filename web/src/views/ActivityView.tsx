@@ -108,9 +108,8 @@ export default function ActivityView() {
   return (
     <PageFrame className="activity-frame">
       <PageHeader
-        eyebrow="activity / live"
         title="活动中心"
-        description="Maxma 每做一步都留了痕：对话轮次、调了哪个工具、计划与审批。想弄清刚才到底发生了什么，就从上往下翻。"
+        description="查看最近的对话、工具调用、计划与审批记录。"
         actions={
           <>
             <span

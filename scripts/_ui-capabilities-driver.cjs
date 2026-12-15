@@ -68,6 +68,18 @@ app.whenReady().then(async () => {
     result.sourcesExpanded = expanded;
     if (!expanded) throw new Error("找不到「配置来源」展开按钮");
     await sleep(250);
+    const envExpanded = await win.webContents.executeJavaScript(`
+      (() => {
+        const btn = Array.from(document.querySelectorAll('button.page-disclosure-trigger'))
+          .find((el) => (el.textContent || '').includes('运行环境'));
+        if (!btn) return false;
+        if (btn.getAttribute('aria-expanded') !== 'true') btn.click();
+        return true;
+      })()
+    `).catch(() => false);
+    result.envExpanded = envExpanded;
+    if (!envExpanded) throw new Error("找不到「运行环境」展开按钮");
+    await sleep(150);
     text = await win.webContents.executeJavaScript("document.body.innerText").catch(() => "");
     result.pageText = text.slice(0, 2500);
 

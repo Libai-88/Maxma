@@ -752,7 +752,7 @@ export function ChatInput(props: ChatInputProps) {
           {/* THINK-PICK-001：思考档位。只列当前模型支持的档位；当前值若不在
               支持集里也保留一项并标注，避免选择器显示空白。 */}
           <ComposerPick
-            label="思考"
+            label="思考" showLabel
             value={thinkingLevel}
             // "关闭"不是一种档位感受，是个空状态：降一档颜色，别和"权限"抢同样的分量。
             quiet={thinkingLevel === 'off'}
@@ -780,7 +780,7 @@ export function ChatInput(props: ChatInputProps) {
           ) : null}
           {sessionId && (
             <ComposerPick
-              label="权限"
+              label="权限" showLabel
               value={permission.current ?? 'ask'}
               options={permission.modes.map((mode) => ({ value: mode, label: MODE_SHORT_LABELS[mode] }))}
               onValueChange={(v) => void permission.change(v as Parameters<typeof permission.change>[0])}

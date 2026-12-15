@@ -231,7 +231,7 @@ export default function CoworkView() {
             <header className="flex shrink-0 flex-wrap items-end justify-between gap-4 border-b border-[var(--nd-rule-strong)] px-5 pb-3 pt-4">
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="nd-eyebrow hidden xl:inline">workspace / all</span>
+                  <span className="nd-eyebrow hidden xl:inline">全部工作区</span>
                   <span className="hidden h-px w-8 bg-[var(--nd-rule-strong)] xl:block" aria-hidden />
                   <span className="xl:hidden">{projectSwitcher}</span>
                   {health && <span className="font-mono text-micro text-muted-foreground">{health.active_sessions} 个运行中会话</span>}

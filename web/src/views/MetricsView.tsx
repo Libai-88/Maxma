@@ -161,9 +161,8 @@ export default function MetricsView() {
   return (
     <PageFrame>
       <PageHeader
-        eyebrow="metrics"
         title="运行指标"
-        description="想确认 Maxma 现在健不健康：响应快不快、模型有没有出错、工具卡在哪一步。数字都来自后端实时统计。"
+        description="查看请求、模型与工具调用的实时统计。"
         actions={
           <>
             <span className="nd-meta">
@@ -187,7 +186,7 @@ export default function MetricsView() {
         </div>
       ) : !snapshot ? (
         <div className="rounded-lg border border-[var(--nd-rule)] bg-[var(--nd-paper)] px-6 py-12">
-          <span className="nd-eyebrow">metrics / 00</span>
+          <span className="nd-eyebrow">运行指标</span>
           <div className="nd-title-sm mt-2">暂无数据</div>
           <p className="mt-2 max-w-[52ch] text-body text-muted-foreground">后端还没收到指标，或服务刚启动。刷新一次试试；如果仍然为空，先确认后端健康检查。</p>
           <Button variant="outline" size="sm" className="mt-4" onClick={() => void refresh()}>再刷新一次</Button>

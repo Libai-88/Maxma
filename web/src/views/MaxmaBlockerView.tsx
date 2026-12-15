@@ -101,7 +101,7 @@ export default function MaxmaBlockerView() {
           <>
             <div className="flex items-start justify-between gap-4 border-b border-[var(--nd-rule-strong)] pb-4">
               <div>
-                <span className="nd-eyebrow">safety / blocker</span>
+                <span className="nd-eyebrow">安全边界</span>
                 <h2 className="nd-title">拒止锚</h2>
                 <p className="mt-1 font-mono text-micro text-muted-foreground">MaxmaBlocker</p>
               </div>
@@ -154,7 +154,7 @@ export default function MaxmaBlockerView() {
               <div className="border-y border-[var(--nd-rule)] py-6 font-mono text-micro text-muted-foreground">加载中...</div>
             ) : entries.length === 0 ? (
               <div className="border-y border-[var(--nd-rule)] py-8">
-                <span className="nd-eyebrow">blocker / 00</span>
+                <span className="nd-eyebrow">暂无拒止锚</span>
                 <h3 className="nd-title-sm mt-1">还没有任何拒止锚</h3>
                 <p className="mt-1.5 max-w-[64ch] text-meta leading-relaxed text-muted-foreground">
                   当前没有放置任何拒止锚，AI 的文件操作只受会话权限模式的逐次确认约束（会话默认「每次确认」，<code className={codeCls}>auto</code> 档不弹确认）。如果有不希望 AI 触及的敏感目录（财务 / 私人笔记 / 密钥），点击下方添加拒止锚，将目录强制阻断。
@@ -178,7 +178,7 @@ export default function MaxmaBlockerView() {
         ) : (
           <>
             <div className="border-b border-[var(--nd-rule-strong)] pb-4">
-              <span className="nd-eyebrow">blocker / new</span>
+              <span className="nd-eyebrow">新建拒止锚</span>
               <h2 className="nd-title">添加拒止锚</h2>
             </div>
             <div className="flex max-w-xl flex-col gap-3 border-y border-[var(--nd-rule)] py-3">

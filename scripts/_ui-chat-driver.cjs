@@ -49,14 +49,14 @@ const MODEL_NAME = process.env.DRIVE_MODEL || "";
  *
  * 现在的真实钩子（改界面时请同步这里）：
  *   - 输入框：`components/ui/composer.tsx` 的 textarea（ChatInput 传 `aria-label`）
- *   - 发送按钮：同一文件的 Button，`aria-label` 默认 "Send"（流式中变 "Stop"）
+ *   - 发送按钮：同一文件的 Button，`aria-label` 随界面语言变化（当前为「发送消息」，默认 "Send"）
  * 优先用 aria-label / data-slot 这类**语义钩子**，不用样式类名——样式会随设计改，
  * 语义钩子改的时候通常也会顺手改测试。
  */
 const SEL = {
   input: '[data-slot="composer"] textarea',
-  send: '[data-slot="composer"] button[aria-label="Send"]',
-  stop: '[data-slot="composer"] button[aria-label="Stop"]',
+  send: '[data-slot="composer"] button[aria-label="发送消息"], [data-slot="composer"] button[aria-label="Send"]',
+  stop: '[data-slot="composer"] button[aria-label="停止生成"], [data-slot="composer"] button[aria-label="停止命令"], [data-slot="composer"] button[aria-label="Stop"]',
 };
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

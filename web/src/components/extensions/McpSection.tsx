@@ -290,7 +290,7 @@ export function McpSection() {
     <div className="flex flex-col gap-4">
       <div className="flex items-baseline justify-between gap-3 border-b border-[var(--nd-rule-strong)] pb-2">
         <div>
-          <span className="nd-eyebrow">mcp / servers</span>
+          <span className="nd-eyebrow">MCP</span>
           <h2 className="mt-0.5 font-heading text-title text-foreground">MCP 服务</h2>
         </div>
         {mode === 'list' ? (

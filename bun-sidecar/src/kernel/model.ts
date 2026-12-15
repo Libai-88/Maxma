@@ -174,10 +174,8 @@ const ZERO_COST = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
  * 的 `engineApiNames()`**：契约登记引擎认识的 api 与改过名的成对记录，
  * 实际接受哪一边由**已安装引擎的版本**决定。
  *
- * 这里原本自己抄了 10 项清单；后来我一度改成"新旧名字都收"，那是错的——
- * 在 0.99.0 上接受 `azure` 会让用户配置从"回落 openai-completions"变成
- * "发送时报错"，修 bug 反而造出一条新的用户可见报错路径。版本选实名，
- * 两个方向都能解析，升级当天不用改任何用户配置。
+ * 接受集由已安装引擎决定。把引擎不认识的 api 名放进接受集，会让用户配置
+ * 从静默回落变成发送时报错；版本选实名后，升级无需修改用户配置。
  */
 const PI_APIS = new Set<string>(engineApiNames());
 const PROVIDER_API_ALIASES: Record<string, Api> = {
@@ -186,7 +184,7 @@ const PROVIDER_API_ALIASES: Record<string, Api> = {
   deepseek: "openai-completions",
   qwen: "openai-completions",
   ollama: "openai-completions",
-  // 1.0.3 起 Azure 的 provider 键改为 `azure`（KnownProvider），api 名不变
+  // Azure 的 provider 键是 `azure`，API 名是 `azure-openai-responses`
   azure: "azure-openai-responses",
   anthropic: "anthropic-messages",
   google: "google-generative-ai",

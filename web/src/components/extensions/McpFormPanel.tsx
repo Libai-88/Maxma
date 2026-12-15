@@ -15,7 +15,6 @@ import type { McpForm } from '@/components/extensions/mcpForm'
 export function McpEmptyState({ onAdd, onExample }: { onAdd: () => void; onExample: () => void }) {
   return (
     <EmptyState
-      eyebrow="mcp / 00"
       title="开始使用 MCP 服务器"
       hint="MCP 是一种让 Maxma 与外部工具和服务安全连接的通用方式。通过添加 MCP 服务器，你的 AI 就能读取文件、查询信息、运行命令，能力大幅扩展。"
       variant="guided"

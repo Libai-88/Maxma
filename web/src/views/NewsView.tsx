@@ -112,7 +112,7 @@ export default function NewsView() {
       <div className="mx-auto flex w-full max-w-3xl flex-col gap-5 px-6 py-6">
         <div className="flex items-end justify-between gap-4 border-b border-[var(--nd-rule-strong)] pb-4">
           <div>
-            <span className="nd-eyebrow">changelog / updates</span>
+            <span className="nd-eyebrow">更新动态</span>
             <h2 className="nd-title">更新动态</h2>
           </div>
           {!loading && !loadError && (
@@ -127,7 +127,7 @@ export default function NewsView() {
               </div>
             ) : loadError ? (
               <div className="border-y border-[var(--nd-rule)] py-10">
-                <span className="nd-eyebrow">changelog / 00</span>
+                <span className="nd-eyebrow">更新记录</span>
                 <div className="nd-title-sm mt-1">加载失败</div>
                 <p className="mt-1.5 max-w-[60ch] text-meta leading-relaxed text-muted-foreground">
                   无法获取更新动态，可能是后端未启动或网络异常。
@@ -141,7 +141,7 @@ export default function NewsView() {
               </div>
             ) : news.length === 0 ? (
               <div className="border-y border-[var(--nd-rule)] py-10">
-                <span className="nd-eyebrow">changelog / 00</span>
+                <span className="nd-eyebrow">更新记录</span>
                 <div className="nd-title-sm mt-1">暂无更新动态</div>
                 <div className="mt-1.5 text-meta text-muted-foreground">Maxma 新版本与功能更新会在这里展示。</div>
               </div>

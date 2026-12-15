@@ -32,14 +32,9 @@
 /**
  * 引擎版本号——**Maxma 侧的声明值**。
  *
- * 为什么不直接信 pi 自己的 `VERSION`：pi 用
- * `VERSION = pkg.version || "0.0.0"`（`dist/config.js:430`）从**模块旁边的
- * package.json** 读版本。而发布形态里 pi 被 `bun build` 内联进 `server.js`
- * （external 清单不含 `@earendil-works`），产物目录里没有那份 package.json，
- * 于是 `VERSION === "0.0.0"`——dev 环境正确、便携包里谎报。
- * 这里显式声明一份，由测试断言它与两个 workspace 实际锁定的版本一致；
- * `engine-info.ts` 在 pi 报 "0.0.0" 时回落到本值。
- * `scripts/upgrade-pi.mjs` bump 时会一并改写它，避免又多一处手抄。
+ * pi 以外部依赖运行并从自身 package.json 读取版本；当运行环境拿不到该文件时，
+ * `engine-info.ts` 回落到本值。测试会断言它与两个 workspace 的锁定版本一致，
+ * `scripts/upgrade-pi.mjs` 升级时同步改写。
  */
 export const PI_ENGINE_VERSION = "1.10.0";
 
@@ -293,21 +288,13 @@ export const PI_PROVIDER_APIS = [
 /**
  * 引擎改过名的 api 标识（成对登记，附生效版本）。
  *
- * ⚠️ 这里**不是**"两个名字都当合法值"的白名单——那样做会让当前 0.99.0 运行时
- * 接受一个引擎并不认识的 api 名，把"回落 openai-completions"换成"发送时报错"，
- * 等于新造一条用户可见的报错路径。正确做法是按**已安装引擎的版本**选定实名，
- * 两个方向都能解析（见 `engine-info.ts` 的 `engineApiNames()`）。
+ * 这里登记引擎实际改过名的 API 标识。解析时按**已安装引擎的版本**选择实名
+ * （见 `engine-info.ts` 的 `engineApiNames()`），避免把引擎不认识的 api 名
+ * 当成合法值。
  *
- * ## 1.0.3 Azure 改名的实测结论（2026-11-08 升级 1.5.0 时对账修正）
- *
- * 上游 1.0.3 的 Breaking Changes 原文是 "Renamed the Azure provider from
- * `azure-openai-responses` to `azure`"——当时被误读成 **api 名**改了，登记成
- * `azure-openai-responses → azure`。对账已安装 1.5.0 的真实面后证伪：
- * `KnownApi`（pi-ai/dist/types.d.ts）里 `azure-openai-responses` **一直在**，
- * `azure` 从来不在；真正改的是 **provider 键**（`KnownProvider` 新增 `azure`），
- * 两者是不同维度的词表。api 名从未变，改名表因此为空；
- * provider 键 → api 的映射在 `kernel/model.ts` 的 `PROVIDER_API_ALIASES`
- * （`azure → azure-openai-responses`）。
+ * 当前引擎的 `KnownApi` 包含 `azure-openai-responses`，不包含 `azure`；
+ * `azure` 是 provider 键，映射位于 `kernel/model.ts` 的 `PROVIDER_API_ALIASES`
+ * （`azure → azure-openai-responses`）。API 名称表为空。
  */
 export const PI_PROVIDER_API_RENAMES: ReadonlyArray<{
   from: string;
@@ -459,7 +446,7 @@ export const MAXMA_SETTINGS_KEYS: ReadonlyArray<{
   { path: "compaction.idleEnabled", engineReal: false, consumer: "none", note: "OMP 遗留，无读者" },
   { path: "compaction.idleThresholdTokens", engineReal: false, consumer: "none", note: "OMP 遗留，无读者" },
   { path: "compaction.idleTimeoutSeconds", engineReal: false, consumer: "none", note: "OMP 遗留，无读者" },
-  { path: "retry.maxDelayMs", engineReal: true, consumer: "none", note: "1.5.0 起引擎 RetrySettings 新增 maxDelayMs（此前实名是 maxAgentDelayMs）；面板未暴露该键，直接编辑 settings.json 可生效" },
+  { path: "retry.maxDelayMs", engineReal: true, consumer: "none", note: "引擎 RetrySettings 使用 maxDelayMs；面板未暴露该键，直接编辑 settings.json 可生效" },
   { path: "retry.modelFallback", engineReal: false, consumer: "none", note: "OMP 遗留：pi RetrySettings 无该键，全仓无读者" },
   { path: "retry.fallbackChains", engineReal: false, consumer: "none", note: "OMP 遗留：pi 无该键，全仓无读者" },
   { path: "tools.approvalMode", engineReal: false, consumer: "none", note: "OMP 遗留：pi 无权限系统，审批由 kernel/approval-gate.ts 经 create_session 的 permission_mode 实现，不经 settings" },
@@ -479,7 +466,7 @@ export const MAXMA_SETTINGS_KEYS: ReadonlyArray<{
     path: "vault.enabled",
     engineReal: false,
     consumer: "none",
-    note: "面板文案称「允许 read 工具通过 vault:// URL 读取/编辑 Obsidian 保管库」，但全仓（web/后端/kernel/api/config）除面板自身外零个 vault 读者，pi 0.99.0 的 read 工具也不提供 vault:// —— 一个描述不存在能力的开关",
+    note: "面板文案称「允许 read 工具通过 vault:// URL 读取/编辑 Obsidian 保管库」，但全仓（web/后端/kernel/api/config）除面板自身外没有 vault 读者，pi 的 read 工具也不提供 vault://；该开关描述的能力不存在",
   },
 ];
 

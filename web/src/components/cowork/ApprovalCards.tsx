@@ -34,7 +34,7 @@ export function PlanApprovalCard({ approval, busy, onDecide }: {
           <ClipboardList className="size-3.5 text-link" aria-hidden />
         </div>
         <div className="min-w-0 flex-1">
-          <p className="nd-eyebrow">plan / awaiting</p>
+          <p className="nd-eyebrow">计划待确认</p>
           <h3 className="mt-1 text-ui font-medium text-foreground">计划等待批准</h3>
           <p className="mt-1 font-mono text-micro text-muted-foreground">
             批准后才会开始写产物。计划 10 分钟内有效。
@@ -143,7 +143,7 @@ export function ToolApprovalCard({ approval, busy, onDecide }: {
           <AlertTriangle className="size-3.5 text-destructive" aria-hidden />
         </div>
         <div className="min-w-0 flex-1">
-          <p className="nd-eyebrow">tool / awaiting</p>
+          <p className="nd-eyebrow">工具待确认</p>
           <h3 className="mt-1 text-ui font-medium text-foreground">操作等待批准</h3>
           <p className="mt-1 whitespace-pre-wrap text-body leading-relaxed text-foreground">{question}</p>
           <p className="mt-1.5 font-mono text-micro text-muted-foreground">

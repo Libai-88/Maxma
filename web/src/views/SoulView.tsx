@@ -79,7 +79,7 @@ export default function SoulView() {
   return (
     <div className="app-scroll mx-auto w-full max-w-2xl px-6 py-6">
       <header className="mb-5 border-b border-[var(--nd-rule-strong)] pb-4">
-        <span className="nd-eyebrow">persona / voice</span>
+        <span className="nd-eyebrow">角色设定</span>
         <h2 className="nd-title">角色设定</h2>
         <p className="nd-prose mt-1 max-w-[64ch]">人设与语气主体。切换后对新会话生效。</p>
       </header>
@@ -117,14 +117,14 @@ export default function SoulView() {
             ))}
             {personas.length === 0 && (
               <div className="border-b border-[var(--nd-rule)] py-6">
-                <span className="nd-eyebrow">persona / 00</span>
+                <span className="nd-eyebrow">角色</span>
                 <p className="mt-1 text-meta text-muted-foreground">创建一个人设来定义 Maxma 的语气与性格。</p>
               </div>
             )}
           </section>
 
           <section className="mt-5 border-t border-[var(--nd-rule-strong)] pt-3">
-            <span className="nd-eyebrow">new persona</span>
+            <span className="nd-eyebrow">新建角色</span>
             <div className="mt-1.5 flex items-end gap-2">
               <Input className="max-w-xs" value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="新人设名称"
                 onKeyDown={(e) => { if (e.key === 'Enter') void createPersona() }} />

@@ -22,6 +22,14 @@ function formatValue(v: unknown): string {
   return String(v)
 }
 
+function formatPlatform(platform?: string): string {
+  if (!platform) return '未知'
+  if (platform === 'win32' || platform === 'win64') return 'Windows'
+  if (platform === 'darwin') return 'macOS'
+  if (platform === 'linux') return 'Linux'
+  return platform
+}
+
 const categoryLabels: Record<string, string> = {
   file: '文件操作',
   code: '代码',
@@ -139,9 +147,8 @@ export default function CapabilitiesView() {
   return (
     <PageFrame>
       <PageHeader
-        eyebrow="capabilities"
         title="能力清单"
-        description="这页回答两件事：Maxma 现在有多少能耐、这些能耐从哪来。工具按职责分类；页尾的运行配置只在排查环境时才需要打开。"
+        description="查看可用工具、模型渠道、MCP 与扩展的当前状态。"
         actions={
           <>
             {data ? <span className="nd-meta">{tools.length} 个工具 · {providers.length} 个提供商 · {mcpServers.length} 个 MCP</span> : null}
@@ -173,12 +180,6 @@ export default function CapabilitiesView() {
             <CapStat value={memory?.total ?? 0} label="记忆条数" className="cap-stat--wide" />
           </div>
 
-          {(env.cwd || env.platform) && (
-            <p className="mt-3 truncate font-mono text-micro text-muted-foreground" title={`${env.cwd ?? ''} · ${env.platform ?? ''}`}>
-              {env.cwd ? `工作目录 ${env.cwd}` : ''}{env.cwd && env.platform ? ' · ' : ''}{env.platform ? `平台 ${env.platform}` : ''}
-            </p>
-          )}
-
           {toolAvailability.bash?.status === 'fallback' && (
             <p className="mt-2 font-mono text-micro text-muted-foreground">
               本机没有 bash，会话工具已降级为 {toolAvailability.bash.fallback ?? 'powershell'}；下方 bash 标为“降级”。
@@ -192,7 +193,7 @@ export default function CapabilitiesView() {
 
           <PageSection
             title={`工具能力${normalizedQuery ? ` · 匹配 ${filteredToolCount}` : ''}`}
-            description="按职责分组，而不是把工具名平铺成一张长名单。悬停工具名可看完整说明；搜索会同时匹配名称、标签和描述。"
+            description="按用途分组。搜索会匹配名称、标签和说明，悬停可查看详情。"
             actions={
               <label className="relative block">
                 <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
@@ -243,7 +244,7 @@ export default function CapabilitiesView() {
           </PageSection>
 
           {(providers.length > 0 || extensionsEnabled || mcpServers.length > 0 || (discoveredMcp?.length ?? 0) > 0) && (
-            <PageSection title="接入与扩展" description="模型渠道、MCP 服务器和随包扩展；这些是“能连到哪里、被什么守着”的清单。">
+            <PageSection title="接入与扩展" description="模型渠道、MCP 服务器和随包扩展的当前状态。">
               <Disclosure
                 title="连接清单"
                 summary={`${providers.length} 个提供商 · ${mcpServers.length + (discoveredMcp?.length ?? 0)} 个 MCP${extensionsEnabled ? ` · ${bundledExtensions.length} 个扩展` : ''}`}
@@ -316,8 +317,30 @@ export default function CapabilitiesView() {
             </PageSection>
           )}
 
-          <PageSection title="运行配置" description="排查环境、路径或配置来源时再展开。这里的内容不会影响日常使用。">
+          <PageSection title="运行配置" description="排查环境、路径或配置来源时展开。">
             <div className="flex flex-col gap-2.5">
+              {(env.cwd || env.platform) && (
+                <Disclosure
+                  title="运行环境"
+                  summary={[formatPlatform(env.platform), env.cwd ? '会话工作目录' : ''].filter(Boolean).join(' · ')}
+                >
+                  <dl className="border-t border-[var(--nd-rule)] text-caption">
+                    {env.platform && (
+                      <div className="grid grid-cols-[120px_minmax(0,1fr)] gap-3 border-b border-[var(--nd-rule)] py-2">
+                        <dt className="text-muted-foreground">运行平台</dt>
+                        <dd className="text-foreground">{formatPlatform(env.platform)}</dd>
+                      </div>
+                    )}
+                    {env.cwd && (
+                      <div className="grid grid-cols-[120px_minmax(0,1fr)] gap-3 border-b border-[var(--nd-rule)] py-2">
+                        <dt className="shrink-0 text-muted-foreground">会话工作目录</dt>
+                        <dd className="break-all font-mono text-micro text-foreground">{env.cwd}</dd>
+                      </div>
+                    )}
+                  </dl>
+                </Disclosure>
+              )}
+
               <Disclosure title="运行时设置" summary={`${Object.keys(settings).length} 个配置项`}>
                 {Object.keys(settings).length === 0 ? (
                   <p className="text-caption text-muted-foreground">后端没有上报运行时设置项，通常是刚启动还没读到配置。</p>

@@ -70,6 +70,22 @@ describe("next prompt suggestions", () => {
     expect(result.suggestions).toHaveLength(3);
   });
 
+  test("上游不响应取消时，预算到期仍按时回落模板", async () => {
+    let signal: AbortSignal | undefined;
+    const hangingRuntime = {
+      completeSimple: (_model: unknown, _context: unknown, options?: { signal?: AbortSignal }) => {
+        signal = options?.signal;
+        return new Promise(() => {});
+      },
+    };
+    const startedAt = Date.now();
+    const result = await createNextPrompts(INPUT, MODEL, hangingRuntime as never, 25);
+    expect(result.source).toBe("fallback");
+    expect(result.suggestions).toHaveLength(3);
+    expect(signal?.aborted).toBe(true);
+    expect(Date.now() - startedAt).toBeLessThan(1_000);
+  });
+
   test("兜底模板按问题类型分流：解释类 / 操作类 / 通用", () => {
     expect(fallbackSuggestions("为什么会有缓存穿透")).toContain("举个具体例子");
     expect(fallbackSuggestions("帮我跑一下这个脚本")).toContain("再跑一遍看结果");

@@ -16,7 +16,7 @@
 #     dist/utils/photon.js）——若将来重启单文件编译路线，坑还在，只是换了肇事者。
 #
 # 开发模式：bun run src/session-bridge.ts（stdio 入口，仅供契约/手工调试）
-# 生产形态：bun.exe + 打包后的 server.js（bun-backend/build-server.mjs，pi 内联其中）
+# 生产形态：bun.exe + 打包后的 server.js（bun-backend/build-server.mjs）；@earendil-works/* 引擎外置在 node_modules
 
 # 验证 sidecar 类型可编译（本脚本的唯一实际职责）
 Write-Host "Testing sidecar typecheck..."

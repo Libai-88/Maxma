@@ -78,9 +78,8 @@ export default function UserView() {
   return (
     <PageFrame width="reading">
       <PageHeader
-        eyebrow="profile / user"
         title="用户"
-        description="AI 每次对话都会先读这份档案：写清你是谁、在意什么，回答就更贴你。不知道写什么可以先留空，它会从聊天里慢慢了解你。"
+        description="维护你的称呼、偏好与背景信息，供后续对话参考。"
         actions={
           <>
             {USER_TEMPLATES.map((t) => (

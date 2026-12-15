@@ -174,9 +174,8 @@ export default function PrivacyView() {
   return (
     <PageFrame>
       <PageHeader
-        eyebrow="privacy / local"
         title="隐私仪表盘"
-        description="数据存在哪、发出过哪些网络请求、怎么清掉或加密——都在这页。删除不可撤销，动手前先看清范围。"
+        description="查看本地数据位置、网络请求与清理选项。"
         actions={<span className="nd-meta">本地优先 · 不上传云端</span>}
       />
 

@@ -43,7 +43,7 @@ export function ProjectTasksPane({ tasks, selectedId, loading, onSelect, onNewTa
           <div className="flex h-full min-h-[280px] flex-col justify-center px-6">
             <div className="flex items-center gap-3 border-b border-[var(--nd-rule)] pb-3">
               <CheckCircle2 className="size-4 text-muted-foreground/60" aria-hidden />
-              <span className="nd-eyebrow">no selection</span>
+              <span className="nd-eyebrow">未选择任务</span>
             </div>
             <p className="nd-title-sm mt-4">选择一个任务</p>
             <p className="mt-2 max-w-sm text-caption leading-relaxed text-muted-foreground">

@@ -287,10 +287,8 @@ export default function ExtensionView() {
             </div>
           )}
 
-          {/* 工具 tab 空态：整块空态走 canonical EmptyState，眉标仍沿用本页的 tools / 00 */}
           {activeTab === 'tools' && builtinTools.length === 0 && customTools.length === 0 && (
             <EmptyState
-              eyebrow="tools / 00"
               title="还没有可用的工具"
               hint="内置工具随版本发布；自己写的工具放进扩展目录后，刷新这一页就会出现。"
             />
