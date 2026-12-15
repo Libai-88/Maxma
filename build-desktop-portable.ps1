@@ -80,6 +80,19 @@ try {
 } finally { Pop-Location }
 
 Write-Host "[3/5] 用 Bun 直接构建后端（跳过会清理端口的便携脚本）..."
+# dist\bun-server 也是"上一次构建的产物树"，必须镜像清理，理由与 $RuntimeDir 相同
+# （第 34-41 行）。这一处曾漏掉，代价极大：2026-12-15 重打包时，目录里还留着
+# 11-08 的 pi-coding-agent 1.5.0，而 Copy-Item 的目录语义是"拷到目的地里面"，
+# 新版 1.10.0 被塞进 pi-coding-agent\pi-coding-agent\ 嵌套层，外层旧版原样保留
+# —— 打出来的桌面包跑的是 1.5.0，启动即报 Cannot find package 'grok-mermaid'。
+$BackendBundleDir = Join-Path $DistRoot "bun-server"
+if (Test-Path -LiteralPath $BackendBundleDir) {
+    $resolvedBundleDir = [System.IO.Path]::GetFullPath($BackendBundleDir)
+    if (-not $resolvedBundleDir.StartsWith([System.IO.Path]::GetFullPath($DistRoot), [System.StringComparison]::OrdinalIgnoreCase)) {
+        throw "拒绝清理 dist 之外的暂存目录：$resolvedBundleDir"
+    }
+    Remove-Item -LiteralPath $resolvedBundleDir -Recurse -Force
+}
 $BackendDir = Join-Path $ProjectRoot "bun-backend"
 $SidecarDir = Join-Path $ProjectRoot "bun-sidecar"
 Push-Location $BackendDir
@@ -137,6 +150,11 @@ foreach ($package in $ExternalPackages) {
         throw "插件依赖未安装：$package（请在 bun-backend 运行 bun install）"
     }
     New-Item -ItemType Directory -Force -Path (Split-Path $destination) | Out-Null
+    # 目标已存在时 Copy-Item 会把源目录拷进目标**里面**，形成多一层同名嵌套，
+    # 而外层旧版本会原地保留。先删后拷才能保证"包目录 = 源码树里的那一份"。
+    if (Test-Path -LiteralPath $destination) {
+        Remove-Item -LiteralPath $destination -Recurse -Force
+    }
     Copy-Item -LiteralPath $source -Destination $destination -Recurse -Force
 }
 Write-Host "      插件栈已暂存（$(@($ExternalPackages).Count) 个包）"
@@ -153,6 +171,26 @@ foreach ($required in @(
 )) {
     if (-not (Test-Path $required)) { throw "后端运行资源缺失：$required" }
 }
+
+# 引擎版本守卫：暂存树一旦被旧版本污染，包照样能打出来，但桌面版启动即崩
+# （2026-12-15 实测：pi 1.5.0 缺 grok-mermaid，code=1 静默退出）。这里在构建期
+# 比对暂存目录与源码树的版本号，并禁止 Copy-Item 语义造成的同名嵌套副本。
+$EnginePkgRelative = "@earendil-works\pi-coding-agent\package.json"
+$engineSourcePkg = Join-Path $BackendNodeModules $EnginePkgRelative
+$engineStagedPkg = Join-Path $BackendBundle "node_modules\$EnginePkgRelative"
+foreach ($pkgPath in @($engineSourcePkg, $engineStagedPkg)) {
+    if (-not (Test-Path -LiteralPath $pkgPath)) { throw "引擎包清单缺失：$pkgPath" }
+}
+$engineSourceVersion = (Get-Content -LiteralPath $engineSourcePkg -Raw | ConvertFrom-Json).version
+$engineStagedVersion = (Get-Content -LiteralPath $engineStagedPkg -Raw | ConvertFrom-Json).version
+if ($engineStagedVersion -ne $engineSourceVersion) {
+    throw "引擎版本与源码树不一致：暂存=$engineStagedVersion，源码=$engineSourceVersion。暂存目录疑似被上一次构建污染。"
+}
+$nestedEngineDir = Join-Path $BackendBundle "node_modules\@earendil-works\pi-coding-agent\pi-coding-agent"
+if (Test-Path -LiteralPath $nestedEngineDir) {
+    throw "暂存目录出现同名嵌套副本（Copy-Item 目录语义所致）：$nestedEngineDir"
+}
+
 Copy-Item -Path (Join-Path $BackendBundle "*") -Destination $RuntimeDir -Recurse -Force
 
 $PersonaDir = Join-Path $RuntimeDir "config\personas"

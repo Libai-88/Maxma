@@ -512,3 +512,75 @@ source: 'next-prompt' → 已填到输入框，可改完再发
 - `web`：typecheck 通过，383 pass / 1665 expect，build 18.35s
 - 体积棘轮：0 offender（`ChatView.tsx` 795 行 / `useComposerAttachments.ts` 204 行）
 - 后端与 sidecar 本批未改，沿用第八批结果（663 / 485 pass）
+
+## 第十批：桌面便携包重新构建，并修掉「包里跑旧引擎」
+
+### A. 问题的发现方式
+
+用户问「桌面端应用都重新构建打包好了吗」。查产物：`dist\electron-portable\MaxmaHere-2.8.12-portable-x64.zip` 停在 **12-13 03:11**，chips 那批（12-14/15）完全不在包里，于是先用总控脚本重打了一遍。打完照例启动 `win-unpacked\MaxmaHere.exe` 冒烟，后端**起不来**：
+
+```
+[stderr] error: Cannot find package 'grok-mermaid' from
+  '...\resources\maxma\node_modules\@earendil-works\pi-coding-agent\dist\modes\interactive\components\mermaid.js'
+[stderr] 后端退出 code=1 signal=null
+```
+
+### B. 根因不是缺一个包，是暂存目录留了旧引擎
+
+`grok-mermaid` 是 pi **1.5.0** 的依赖（1.10.0 已改名 `lovely-mermaid`）。真正的问题在版本：
+
+```
+bun-backend\node_modules\@earendil-works\pi-coding-agent  → 1.10.0（12-13 15:28）
+dist\bun-server\node_modules\@earendil-works\...\         → 1.5.0 （11-08 00:30）
+dist\bun-server\...\pi-coding-agent\pi-coding-agent\       → 1.10.0（嵌套副本）
+```
+
+`dist\bun-server` 是**上一轮构建的产物树**，脚本从没清过它；而 `Copy-Item <目录> -Destination <已存在目录> -Recurse -Force` 的语义是「拷到目的地**里面**」，于是 1.10.0 被塞进了一层同名嵌套，外层 1.5.0 原样原地保留。打出来的包跑的是 1.5.0，1.5.0 要 `grok-mermaid`，而 externals 清单按 1.10.0 推导，自然没有这个包。
+
+**这条 bug 比「缺包」更重**：即使手工补上 `grok-mermaid` 让服务起来，包里跑的仍是旧引擎，N4「升级 pi 1.10.0」的成果等于全丢。
+
+### C. 三处修复（`build-desktop-portable.ps1`）
+
+1. **[3/5] 前镜像清理 `dist\bun-server`** —— 与脚本里 `$RuntimeDir`、`web\dist` 已有的处理一致：暂存树按镜像语义，这轮没有的就不该留下。带 `StartsWith($DistRoot)` 路径护栏。
+2. **复制前先删目标** —— 插件栈 139 个包的循环里，目标已存在时先 `Remove-Item -Recurse -Force` 再拷，杜绝同名嵌套。
+3. **引擎版本守卫** —— 暂存后比对 `dist\bun-server` 与 `bun-backend\node_modules` 里 `@earendil-works/pi-coding-agent/package.json` 的 version，不一致直接 throw；同时禁止 `pi-coding-agent\pi-coding-agent` 这种嵌套目录存在。这类问题以前只能靠「装完起不来」发现，现在构建期就拦。
+
+### D. 重打结果与真机验收
+
+```
+[完成] MaxmaHere-2.8.12-portable-x64.zip (266.2 MB)   ← 上一版 286.1 MB，旧引擎残留消失
+[校验] SHA-256: 3c6253dddd7ad1ba498baf5f7440db4fc64a3f8ec8b935ea7165915c0094ca46
+暂存引擎 1.10.0，嵌套副本 False
+```
+
+启动 `win-unpacked\MaxmaHere.exe`（`MAXMA_API_PORT=8011`），`/api/health`：
+
+```json
+{"status":"ok","version":"v2.8.12",
+ "engine":{"name":"@earendil-works/pi-coding-agent","version":"1.10.0",
+           "agent_dir_inside_expected":true},
+ "native_tools":{"status":"ok","detail":"27 个工具"}}
+```
+
+桌面窗口标题为 `对话 - Maxma`。用内置浏览器接**同一个 8011 后端**（Electron 壳里的页面就是这份 dist）跑真实模型 `spark-x2.6`：
+
+```
+问「什么是幂等性？」→ 30.5s 完成（思考 24.9s），用量 ↑20.1K ↓598
+chips（data-slot="next-prompts"）：
+  支付场景怎么实现幂等 / 按这个思路写个幂等接口 / 查询和修改哪个天然幂等
+点第一条 chip 后：
+{draft:'支付场景怎么实现幂等', focusedId:'composer-textarea', caretAtEnd:true, chipsGone:true}
+```
+
+与 Web 侧读数一致，说明打包产物里的 chips、焦点回填、文案（「已填到输入框，可改完再发」）都正常。
+
+### E. 两个收尾提醒（下次打包前必看）
+
+- 冒烟时为了能在桌面版里连真实模型，往 `win-unpacked\data\api\data\` 铺了 `providers.yaml` + `credential.key`，跑出了一份 `maxma.db`。**这三样都会被脚本第 358 行的卫生检查拦下**，下次打包前删掉 `data\api\data\{maxma.db,credential.key,providers.yaml,onboarding.json}` 即可（脚本报错信息里已写明路径）。
+- 顺手删了上一轮遗留的 `MaxmaHere-2.8.12-portable-x64.zip.local.sha256`（12-13，非脚本命名规则，脚本清不到）。
+
+## 回归（第十批）
+
+- 桌面打包脚本：PowerShell 语法检查通过，五步全绿，产物 266.2 MB
+- 包内复核：`ChatView-D1L7Mrc5.js` 与仓库最新 dist 同名同源；引擎 1.10.0；139 个插件包、18 个技能、内置人格齐全
+- 源码未改前端/后端逻辑，沿用第九批回归结果
