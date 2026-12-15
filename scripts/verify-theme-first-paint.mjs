@@ -10,7 +10,7 @@
  *
  * 用法：
  *   bun scripts/verify-theme-first-paint.mjs
- *   THEME_SHOT_DIR=dev_docs/validation/<日期>/themes bun scripts/verify-theme-first-paint.mjs
+ *   THEME_SHOT_DIR=artifacts/validation/<日期>/themes bun scripts/verify-theme-first-paint.mjs
  */
 import * as fs from "node:fs";
 import * as path from "node:path";

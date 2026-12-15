@@ -81,11 +81,12 @@ start.bat
 
 ## 构建
 
-> 构建流程、**产物固定位置**、验证方式与踩坑记录统一见
+> 构建流程、**产物固定位置**、验证方式与构建约束统一见
 > [dev_docs/build-and-artifacts.md](dev_docs/build-and-artifacts.md)。
 
 ```bat
-build\build-server.bat    REM 产出 dist\bun-server（server.js + bun.exe + sharp 原生件 + 插件栈）
+cd web && npm run build   REM 前端构建 → web\dist（固定）
+build\build-server.bat    REM 产出 web\dist 与 dist\bun-server（server.js + bun.exe + sharp 原生件 + 插件栈）
 build-portable.bat        REM 组装 Web 便携包到 dist\web-portable
 ```
 
@@ -95,7 +96,7 @@ Windows 桌面便携版：
 powershell -NoProfile -ExecutionPolicy Bypass -File build-desktop-portable.ps1 -SkipDependencyInstall
 ```
 
-输出 `dist\electron-portable\MaxmaHere-2.6.13-portable-x64.zip` 及同名 `.sha256` 校验文件。
+输出 `dist\electron-portable\MaxmaHere-<版本>-portable-x64.zip` 及同名 `.sha256` 校验文件。
 
 便携包冒烟检查：
 

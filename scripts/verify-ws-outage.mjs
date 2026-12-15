@@ -22,7 +22,7 @@
  * ## 用法
  *
  *   bun scripts/verify-ws-outage.mjs
- *   WS_OUTAGE_SHOT_DIR=dev_docs/validation/<日期>/ws-outage bun scripts/verify-ws-outage.mjs
+ *   WS_OUTAGE_SHOT_DIR=artifacts/validation/<日期>/ws-outage bun scripts/verify-ws-outage.mjs
  *
  * 退出码 0 = 两个场景都通过。端口固定为 8271/8272/8280（与 harness 文档一致），
  * 跑之前确认没有被旧进程占用；脚本失败时会打印后端/代理/驱动的尾部日志。

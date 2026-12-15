@@ -1,3 +1,0 @@
-before []
-after ["mcp__probe__echo"]
-PASS: first MCP server appeared after reload

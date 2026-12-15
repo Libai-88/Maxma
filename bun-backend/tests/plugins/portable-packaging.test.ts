@@ -23,7 +23,9 @@
 
 import { describe, expect, test } from "bun:test";
 
+import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
+import * as os from "node:os";
 import * as path from "node:path";
 
 const repoRoot = path.resolve(import.meta.dir, "../../..");
@@ -184,8 +186,8 @@ describe("后端打包契约", () => {
   });
 
   test("桌面链暂存 web\\dist 必须先清后拷（镜像语义）", () => {
-    // vite 关闭了 emptyOutDir（safe-delete 钩子会静默拦截 rmSync），仓库 dist 由
-    // web/scripts/clean-dist.mjs 保证干净；但桌面链是往**上次构建残留**的
+    // vite 关闭了 emptyOutDir，仓库 dist 由 web/scripts/clean-dist.mjs 保证干净；
+    // 但桌面链是往**上次构建残留**的
     // win-unpacked 里叠加拷贝 —— 不先清的话旧 hash chunk 永远留在 ZIP 里
     //（实测 JetHubView 新旧两个 bundle 并存）。
     const desktopPs1 = fs.readFileSync(path.join(repoRoot, "build-desktop-portable.ps1"), "utf8");
@@ -197,13 +199,40 @@ describe("后端打包契约", () => {
   });
 
   test("前端构建必须先清空 dist（clean-dist 接入 build 脚本）", () => {
-    // vite.config.ts emptyOutDir:false（safe-delete 钩子拦截 rmSync），若没有
-    // clean-dist 前置步骤，web\dist 会永远累积旧 hash chunk。
+    // vite.config.ts emptyOutDir:false，若没有 clean-dist 前置步骤，
+    // web\dist 会永远累积旧 hash chunk。
     const webPkg = JSON.parse(fs.readFileSync(path.join(repoRoot, "web/package.json"), "utf8"));
     expect(webPkg.scripts.build).toContain("clean-dist.mjs");
     const cleaner = fs.readFileSync(path.join(repoRoot, "web/scripts/clean-dist.mjs"), "utf8");
-    // 用 rename 隔离而不是 rmSync（rmSync 会被 safe-delete 钩子静默拦截）
+    // 保留 dist 目录，只隔离目录内条目，兼容 Windows 下不可重命名的目录 ACL。
     expect(cleaner).toContain("renameSync");
+  });
+
+  test("clean-dist 保留 dist 根目录并可连续清空旧产物", () => {
+    const fixtureRoot = fs.mkdtempSync(path.join(os.tmpdir(), "maxma-clean-dist-"));
+    const cleaner = path.join(repoRoot, "web/scripts/clean-dist.mjs");
+    try {
+      const dist = path.join(fixtureRoot, "dist");
+      const assets = path.join(dist, "assets");
+      fs.mkdirSync(assets, { recursive: true });
+      fs.writeFileSync(path.join(dist, "index.html"), "old index");
+      fs.writeFileSync(path.join(assets, "old-hash.js"), "old chunk");
+
+      const first = spawnSync("node", [cleaner], { cwd: fixtureRoot, encoding: "utf8" });
+      expect(first.status, first.stderr).toBe(0);
+      expect(fs.statSync(dist).isDirectory()).toBe(true);
+      expect(fs.readdirSync(dist)).toEqual([]);
+      expect(fs.readdirSync(fixtureRoot).filter((name) => name.startsWith("dist_old_"))).toHaveLength(1);
+
+      fs.writeFileSync(path.join(dist, "index.html"), "next index");
+      const second = spawnSync("node", [cleaner], { cwd: fixtureRoot, encoding: "utf8" });
+      expect(second.status, second.stderr).toBe(0);
+      expect(fs.statSync(dist).isDirectory()).toBe(true);
+      expect(fs.readdirSync(dist)).toEqual([]);
+      expect(fs.readdirSync(fixtureRoot).filter((name) => name.startsWith("dist_old_"))).toHaveLength(2);
+    } finally {
+      fs.rmSync(fixtureRoot, { recursive: true, force: true });
+    }
   });
 
   test("两条便携构建链都在构建期拦住缺失的插件栈", () => {

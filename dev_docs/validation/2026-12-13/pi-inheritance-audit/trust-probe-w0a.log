@@ -1,6 +1,0 @@
-== W0a trust gate 2026-12-13T12:16:04.1894051+08:00 ==
-{"case":"ask","trust":{"trusted":false,"source":"default:ask","reason":"defaultProjectTrust=ask and no project trust record (non-interactive)","defaultProjectTrust":"ask"},"marker":false,"projectExtension":false,"projectSkill":false}
-{"case":"never","trust":{"trusted":false,"source":"default:never","reason":"pi settings defaultProjectTrust=never","defaultProjectTrust":"never"},"marker":false,"projectExtension":false,"projectSkill":false}
-{"case":"always","trust":{"trusted":true,"source":"default:always","reason":"pi settings defaultProjectTrust=always","defaultProjectTrust":"always"},"marker":true,"projectExtension":true,"projectSkill":true}
-{"case":"store","trust":{"trusted":true,"source":"project-store","reason":"explicit project trust record","defaultProjectTrust":"ask"},"marker":false,"projectExtension":true,"projectSkill":true}
-{"case":"store-separate-project","trust":{"trusted":true,"source":"project-store","reason":"explicit project trust record","defaultProjectTrust":"ask"},"marker":true,"projectExtension":true,"projectSkill":true}

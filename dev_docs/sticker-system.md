@@ -1,4 +1,4 @@
-# Maxma 表情系统（dsh-meme 源码移植，v2.7.0）
+# Maxma 表情系统
 
 > 基座：`yyh-001/dsh-meme` 0.1.85（MIT）。本仓为 **vendored source port**，不是 npm 依赖；
 > `bun-shared/dsh-meme/memes.ts` 保留上游核心逻辑，DSH 宿主绑定改为 Maxma adapter。
@@ -86,7 +86,7 @@ https://cdn.jsdelivr.net/gh/yyh-001/dsh-meme@main/docs/remote-packs.json
 `official` = GitHub raw；`mirror` = `ghfast.top/gh-proxy.com/ghproxy.net`；自定义 = HTTPS URL。
 不接 Giphy/Tenor、不需要 Key、**不会自动安装**，必须用户点安装。
 
-默认目录源的 `docs/remote-packs.json` 是空占位，`fetchMarketCatalog` 会把空目录当作失败而不是成功候选；否则竞速会先返回 `packs=0`，掩盖有内容的 catalog。当前实测默认目录最终命中 jsDelivr 的 `dsh-meme-packs`，20 个带 64 位 SHA-256 的包。目录条目透传 `license/homepage`，市场行显示许可证；缺失时显示「许可证未声明」，不把它当成已审核。有 `homepage` 的条目显示可点击「来源」，缺来源的条目明确显示「来源未提供」；`openExternal` 只放行 http/https/mailto 等安全协议。市场行下方固定提示：许可证与来源由目录声明，安装前请自行核对授权范围，应用不会执行图库内脚本。
+默认目录源的 `docs/remote-packs.json` 是空占位，`fetchMarketCatalog` 会把空目录当作失败而不是成功候选，避免竞速先返回 `packs=0` 掩盖有内容的 catalog。目录条目透传 `license/homepage`，市场行显示许可证；缺失时显示「许可证未声明」，不把它当成已审核。有 `homepage` 的条目显示可点击「来源」，缺来源的条目明确显示「来源未提供」；`openExternal` 只放行 http/https/mailto 等安全协议。市场行下方固定提示：许可证与来源由目录声明，安装前请自行核对授权范围，应用不会执行图库内脚本。
 
 许可证/来源审计：
 
@@ -96,7 +96,7 @@ bun scripts/audit-sticker-licenses.ts --strict  # 缺 license/重复 id/坏 sha2
 bun scripts/audit-sticker-licenses.ts --json
 ```
 
-审计只证明字段存在、格式合法、id 不重复，**不能证明第三方授权真实有效**；真正的版权审核仍需项目 owner 人工确认。2026-11-19 实测：20 个包，license 全部非空，6 个缺 homepage（只警告，不阻断安装），strict 通过。
+审计只证明字段存在、格式合法、id 不重复，**不能证明第三方授权真实有效**；真正的版权审核仍需项目 owner 人工确认。
 
 安装流程：ZIP → SHA-256（必填）→ 解压校验 → stage/bak → rename → 写 `.dsh-remote.json` → 启用 pack。
 失败时旧 pack 不动；Windows SQLite 句柄用 50ms×100 重试 rename/remove；校验 index.db 时复制到系统临时目录，避免 stage 内句柄导致 `EPERM`。
@@ -131,8 +131,7 @@ ZIP 边界：≤200MB、解压≤300MB、条目≤5000、压缩比≤100、拒�
   `personal`/`noncommercial-fan` 是否可用于你的场景需 owner 自行判断，安装器不替用户
   做法律结论。
 - `packId=all` 全量返回，未做分页；默认 limit 2000。
-- P6 基线（临时用户图库 5000 行 + 内置 328 行，Windows/Bun 1.3.14）：`indexPayload limit=500` 56.6ms、`limit=2000` 53.7ms、`limit=5000` 54.1ms（单次冷/热未区分；只测响应构造，不含网络）。
-- 真实 UI e2e 已覆盖：焦点进入搜索框、Tab 不逃逸、Escape 关闭并归还焦点、CDP 单点触控、键盘 Enter、CDP 双指捏合、Chromium IME 组合输入、管理面板真实可见、桌面深/浅色 + 768px 窄窗共 6 张像素基线（`dev_docs/visual/sticker-baseline/`，2% 阈值）。仍不覆盖真机触屏硬件、系统级中文输入法候选窗、跨平台字体差异。
+- 真实 UI e2e 已覆盖：焦点进入搜索框、Tab 不逃逸、Escape 关闭并归还焦点、CDP 单点触控、键盘 Enter、CDP 双指捏合、Chromium IME 组合输入、管理面板真实可见、桌面深/浅色 + 768px 窄窗共 6 张像素基线（`artifacts/visual/sticker-baseline/`，通过 `--update-baseline` 生成，2% 阈值）。仍不覆盖真机触屏硬件、系统级中文输入法候选窗、跨平台字体差异。
 - 视觉基线是**产品回归基线**，不是设计稿验收；仓库没有外部设计稿，当前 UI 作为
   设计基线。最低支持窗口宽度 768px；390px 手机宽度不属于当前桌面应用的支持范围。
 - 离线：市场目录不可达时返回 `ok:false + warning`，不抛异常；本地内置/用户图库索引仍可读（`tests/stickers-market.test.ts`）。
@@ -152,19 +151,4 @@ cmd /c build-portable.bat
 .\build\portable-smoke-test.ps1 -PortableDir 'dist\electron-portable\win-unpacked\resources\maxma' -SeedDefaults -Port 8011
 ```
 
-当前实测（2026-11-19，本轮改动后）：backend 331 pass / 0 fail（51 files，2183 expect）；
-sidecar 234 pass / 0 fail + `tsc --noEmit` 通过；web 52 pass / 0 fail + typecheck + build +
-两道 lint 通过；UI 表情 e2e 三个场景（深色桌面/浅色桌面/768px 窄窗）全通过，console
-warning/error 为 0；市场 strict 审计 20 包、0 fatal、6 个 homepage 警告。桌面与 Web
-便携 smoke 见下方最终产物。
-
-最终产物（2026-11-21 按工作台面板入口改造后的源码重建；贴纸内容未变）：
-
-- 桌面：`dist/electron-portable/MaxmaHere-2.7.0-portable-x64.zip`，252,511,068 bytes，SHA-256
-  `b720b4f7f7f1d48c601980bc0375abf6b9d738a5d731eb145089ba2a75f1088a`。
-- Web：`dist/web-portable/MaxmaHere-Portable-2.7.0.zip`，83,662,340 bytes，SHA-256
-  `a8a8bba137959d7d3d88f04b60ce35570f9a03880f5c587526dfc55324954cc4`；包内
-  `config/stickers/index.db` 实测 328 行、`captioned_at` 328，且包含 `bun.exe`、`web/dist`。
-- 两个 zip 内均为最新前端 `web/dist/assets/ChatView-C_iLwSy1.js`；桌面包内资源路径带
-  `resources/maxma/` 前缀。桌面与 Web 便携 smoke 均通过（328 张内置图、图片 200、
-  管理路由无 Token 401、插件运行时 23 个外部包 0 缺失）。
+界面截图输出到 `artifacts/visual/sticker-current/`（设置 `UI_KEEP_SHOTS=1`），基线在 `artifacts/visual/sticker-baseline/`，两者都在 `.gitignore` 忽略的 `artifacts/` 下。

@@ -1,23 +1,13 @@
 /**
- * scripts/clean-dist.mjs — 构建前清空 dist（vite.config.ts emptyOutDir:false 的配套）。
+ * 构建前清空 web/dist，配合 vite.config.ts 的 emptyOutDir:false，
+ * 避免旧 hash chunk 累积在新产物旁边。
  *
- * ## 为什么不能直接 rmSync
- *
- * 本仓库有 safe-delete 钩子：对超过阈值的删除（>50 个文件）会转 tryTrash 并**静默
- * 失败**——`rmSync` 不删但退出码为 0（vite.config.ts 的注释记录过这个坑）。所以
- * 这里用 **rename** 隔离：把旧 dist 整体改名成 `_old-<时间戳>`（rename 不受钩子
- * 拦截），vite 写入全新的 dist。
- *
- * ## 为什么必须清
- *
- * 关掉 emptyOutDir 后 dist 会**永远累积**旧 hash 的 chunk（实测 JetHubView 同时存在
- * 新旧两个 bundle）。index.html 只引用新 hash，旧文件功能上无害，但：产物体积
- * 虚涨、排障时「文件时间戳没变」的怀疑会被旧文件搅浑（PLUGIN-001 复查期间真实发生）。
- *
- * 旧 `_old-*` 目录做**尽力删除**（rmSync；被钩子拦截就留着，不报错——它们不进产物，
- * 产物只拷 dist）。
+ * 保留 dist 目录本身，只把目录内条目移到同卷的 dist_old_* 隔离目录。
+ * Windows 下 dist 的 ACL 可能允许修改、删除子项但不允许重命名目录本身，
+ * 直接 renameSync(distDir, ...) 会 EPERM。隔离目录超过 60 秒后尽力清理，
+ * 清理失败不阻断构建，也不影响 dist 中的新产物。
  */
-import { existsSync, readdirSync, renameSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 
@@ -27,24 +17,46 @@ if (!existsSync(distDir)) {
   process.exit(0);
 }
 
-// 1. 旧 dist 整体改名隔离（rename 不被 safe-delete 钩子拦截）
-// 时间戳到毫秒 + 随机后缀：同一秒内连跑两次构建也不会撞名。
-const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 23);
-const quarantined = `${distDir}_old_${stamp}_${randomUUID().slice(0, 8)}`;
-renameSync(distDir, quarantined);
-console.log(`[clean-dist] dist -> ${quarantined.split(/[\\/]/).pop()}`);
+const entries = readdirSync(distDir);
+if (entries.length === 0) {
+  console.log("[clean-dist] dist 已为空，无需清理");
+} else {
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 23);
+  const quarantined = `${distDir}_old_${stamp}_${randomUUID().slice(0, 8)}`;
+  mkdirSync(quarantined, { recursive: true });
+  const moved = [];
+  try {
+    for (const name of entries) {
+      renameSync(join(distDir, name), join(quarantined, name));
+      moved.push(name);
+    }
+  } catch (error) {
+    for (const name of moved.reverse()) {
+      try {
+        renameSync(join(quarantined, name), join(distDir, name));
+      } catch {
+        /* 保留原错误，由调用方看到失败的构建 */
+      }
+    }
+    try {
+      rmSync(quarantined, { recursive: true, force: true });
+    } catch {
+      /* 隔离目录清理失败不影响原目录恢复 */
+    }
+    throw error;
+  }
+  console.log(`[clean-dist] 已隔离 ${moved.length} 项旧产物 -> ${quarantined.split(/[\\/]/).pop()}`);
+}
 
-// 2. 尽力删除历史隔离目录（失败静默：不进产物，只占工作区）
-const parent = join(process.cwd());
-for (const name of readdirSync(parent)) {
+for (const name of readdirSync(process.cwd())) {
   if (!name.startsWith("dist_old_")) continue;
-  const p = join(parent, name);
+  const p = join(process.cwd(), name);
   try {
     const age = Date.now() - statSync(p).mtimeMs;
-    if (age < 60_000) continue; // 刚隔离的这次保留（回滚保险）
+    if (age < 60_000) continue;
     rmSync(p, { recursive: true, force: true });
     if (!existsSync(p)) console.log(`[clean-dist] 已删除历史隔离目录 ${name}`);
   } catch {
-    /* safe-delete 钩子拦截时静默保留 */
+    /* 占用或权限限制时保留隔离目录，下次构建再清理 */
   }
 }

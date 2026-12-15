@@ -57,6 +57,9 @@ export default defineConfig(({ mode }) => {
     server: {
       host: '127.0.0.1',
       port: webPort,
+      watch: {
+        ignored: ['**/dist', '**/dist/**', '**/dist_old_*', '**/dist_old_*/**'],
+      },
       proxy: {
         '/api': `http://127.0.0.1:${apiPort}`,
         '/ws': {

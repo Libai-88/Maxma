@@ -40,9 +40,9 @@ build_portable.log
 config/stickers/index.db
 config/stickers/manifest.json
 
-# Local verification logs
+# Local verification output and logs
 /.tmp-*.log
-/artifacts/*.log
+/artifacts/
 
 # Runtime user data (never commit)
 api/data/const-sessions/

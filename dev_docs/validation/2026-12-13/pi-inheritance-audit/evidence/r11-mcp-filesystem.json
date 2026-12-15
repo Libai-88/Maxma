@@ -1,9 +1,0 @@
-{
-  "success": true,
-  "error": null,
-  "resolved_command": "npx",
-  "tool_count": 14,
-  "server_name": "secure-filesystem-server",
-  "protocol_version": "2025-06-18",
-  "stderr_tail": "Secure MCP Filesystem Server running on stdio\nClient does not support MCP Roots, using allowed directories set from server args: [ 'D:\\\\Maxma' ]"
-}

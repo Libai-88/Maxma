@@ -1,3 +1,0 @@
-shell: {"forced":"none","bash":{"ok":false,"source":"none"},"fallbackActive":true}
-
-✅ 无 bash 降级验证通过（forced=none / bash.ok=false / fallbackActive=true）

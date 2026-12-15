@@ -1,34 +1,17 @@
 /**
- * scripts/verify-ui-visual.mjs — 六个关键页面截图存证（美学改动的"看得见"验收）。
+ * scripts/verify-ui-visual.mjs — 关键页面截图存证（真实 Electron 窗口验收）。
  *
- * ## 为什么需要它
+ * 启动真实后端与 Electron 窗口，按 PAGES 清单逐页截图，并输出尺寸、平均亮度、
+ * 落点路由与 console error 检查结果。chat-session 通过本地假模型灌入真实轮次，
+ * chat-empty 指向独立的空会话；宽屏与 960×720 窄窗各跑一趟。
  *
- * 2026-11-18 的排版整理把 33 个视图的 125 处任意字号收进六档阶梯，并统一了
- * 动效时长与浮层层级。这类改动**不改变任何契约**：tsc 全绿、307 个后端测试全绿、
- * 六个 verify-ui 脚本全绿，界面依然可能"某处挤了、某处被截断"。
+ * 用法：
+ *   bun scripts/verify-ui-visual.mjs                    # 写到 artifacts/visual/<今天>/
+ *   bun scripts/verify-ui-visual.mjs --update-baseline  # 覆盖 artifacts/visual/baseline/
+ *   VISUAL_SEED=0 bun scripts/verify-ui-visual.mjs      # 不灌会话
  *
- * 现有的六个 UI 脚本只断言文本与状态（全仓库 `capturePage` 0 命中），看不见"好看不好看"。
- * 这个脚本补上那一格：把 6 个关键页面按固定窗口尺寸截图落盘，并给出每张图的
- * 尺寸与平均亮度，供前后对照与未来的回看。
- *
- * ## 2026-11-18 补：chat-session 之前是**假绿**
- *
- * 早先只 `POST /api/sessions` 建了个空会话就截图，于是 chat-session 与 chat-empty
- * 是同一张图（连字节数都一样）——"有会话的对话页"这条存证实际上什么都没看。
- * 现在先注册一个本地假模型（OpenAI 兼容 SSE），再用 WS 真发三个回合，
- * 让这一页有真实的轮次、步骤与 Markdown 结构可看。
- *
- * ## 用法
- *
- *   bun scripts/verify-ui-visual.mjs                 # 写到 dev_docs/visual/<今天>/
- *   bun scripts/verify-ui-visual.mjs --update-baseline  # 覆盖 dev_docs/visual/baseline/
- *   VISUAL_SEED=0 bun scripts/verify-ui-visual.mjs   # 不灌会话（chat-session 会退回空态）
- *
- * 退出码 0 = 所有页面都截到了图，且没有高等级 console error。
- *
- * 页面清单在下方 PAGES；2026-12-10 起从 6 页扩到 21 页（含 Cowork / 记忆 /
- * 提供商 / 插件 / 协作等主力页）。新增页面只需要加一行 `{ name, path }`，
- * 通用检查（落点路由、宽高比、亮度、console error）会自动覆盖。
+ * 输出目录已被 .gitignore 忽略。退出码 0 = 所有页面都截到了图，且没有高等级 console error。
+ * 新增页面只需要在 PAGES 里加一行 `{ name, path }`，通用检查会自动覆盖。
  */
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -417,10 +400,11 @@ return {
 };
 `;
 
-const updateBaseline = process.argv.includes("--update-baseline");const stamp = new Date().toISOString().slice(0, 10);
+const updateBaseline = process.argv.includes("--update-baseline");
+const stamp = new Date().toISOString().slice(0, 10);
 const outDir = updateBaseline
-  ? path.join(REPO, "dev_docs", "visual", "baseline")
-  : path.join(REPO, "dev_docs", "visual", stamp);
+  ? path.join(REPO, "artifacts", "visual", "baseline")
+  : path.join(REPO, "artifacts", "visual", stamp);
 
 /**
  * 六个页面：空对话、有会话的对话、指标、设置、扩展、外观。

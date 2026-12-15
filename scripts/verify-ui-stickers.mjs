@@ -8,7 +8,7 @@
  *   4. 断言选择器打开、焦点在搜索框、Tab 不逃逸、Escape 关闭并归还焦点；
  *   5. 真实触控 + 键盘 Enter 各插入一个 `[表情: …]`；
  *   6. 重新打开选择器，点「管理图库」，断言管理对话框出现；
- *   7. 截图与 `dev_docs/visual/sticker-baseline/` 做像素回归（--update-baseline 更新基线）。
+ *   7. 截图与 `artifacts/visual/sticker-baseline/` 做像素回归（--update-baseline 生成基线）。
  *
  * 用法：bun scripts/verify-ui-stickers.mjs [--update-baseline]
  */
@@ -23,9 +23,9 @@ const BACKEND_PORT = Number(process.env.BACKEND_PORT ?? 8120);
 const base = `http://127.0.0.1:${BACKEND_PORT}`;
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "maxma-uisticker-"));
 const shotDir = process.env.UI_KEEP_SHOTS
-  ? path.join(REPO, "dev_docs", "visual", "sticker-current")
+  ? path.join(REPO, "artifacts", "visual", "sticker-current")
   : fs.mkdtempSync(path.join(os.tmpdir(), "maxma-uisticker-shots-"));
-const baselineDir = path.join(REPO, "dev_docs", "visual", "sticker-baseline");
+const baselineDir = path.join(REPO, "artifacts", "visual", "sticker-baseline");
 const updateBaseline = process.argv.includes("--update-baseline");
 
 let backend = null;

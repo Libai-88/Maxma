@@ -182,7 +182,7 @@ export async function handlePiSessionRpc(
 
   // ── 分叉（TREE-003）──
   //
-  // 从某条 entry 分出新会话。实现路径**实测选定**（见 pi-shell-capability-plan.md §二.3）：
+  // 从某条 entry 分出新会话。实现路径：
   //   `SessionManager.forkFrom(src, cwd)` 复制整个会话 → `branch(targetId)` 收窄到分叉点。
   // 不走 `AgentSessionRuntime.fork`：那需要改 `record` 的会话持有结构与生命周期，风险高。
   //

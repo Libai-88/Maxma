@@ -118,7 +118,7 @@ try {
     ...process.env,
     DRIVE_BASE: base,
     DRIVE_WORKSPACE: workspaceDir,
-    DRIVE_SHOT_DIR: path.join(REPO, "dev_docs", "visual"),
+    DRIVE_SHOT_DIR: path.join(REPO, "artifacts", "visual"),
   };
   delete driverEnv.ELECTRON_RUN_AS_NODE;
   delete driverEnv.ELECTRON_NO_ATTACH_CONSOLE;
