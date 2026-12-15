@@ -119,7 +119,7 @@ async function makeContactSheet(files) {
       figure{margin:0;background:#222;border:1px solid #333;border-radius:8px;overflow:hidden}
       img{display:block;width:100%;height:auto}
       figcaption{padding:5px 7px;font-family:ui-monospace,monospace;color:#bbb;font-size:11px}
-    </style><h1>Maxma v2.8.12 · 10 套主题家族 × 浅/深（${files.length} 个 ID）</h1><main>${cards}</main>`;
+    </style><h1>Maxma v2.8.13 · 10 套主题家族 × 浅/深（${files.length} 个 ID）</h1><main>${cards}</main>`;
     const sheet = new BrowserWindow({
       show: false,
       width: 1600,

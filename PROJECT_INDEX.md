@@ -2,7 +2,7 @@
 
 > 本文件是项目唯一索引，记录现行结构、入口、契约与命令，不记录历史验收或发布流水。
 > 改动触及目录结构、入口、契约、命令、版本或文档清单时，同步更新本文。
-> 当前版本：`v2.8.12`（`version.py`）。架构总览见 [docs/00-当前架构.md](docs/00-当前架构.md)，构建与产物位置见 [dev_docs/build-and-artifacts.md](dev_docs/build-and-artifacts.md)。
+> 当前版本：`v2.8.13`（`version.py`）。架构总览见 [docs/00-当前架构.md](docs/00-当前架构.md)，构建与产物位置见 [dev_docs/build-and-artifacts.md](dev_docs/build-and-artifacts.md)。
 
 ## 入口
 
