@@ -141,9 +141,8 @@ export default function AppearanceView() {
   return (
     <PageFrame>
       <PageHeader
-        eyebrow="appearance"
         title="外观"
-        description="先挑一套配色，再定深色还是浅色。改完当屏就能看到效果，选择会留在本机，下次打开还是它。"
+        description="选择配色和明暗模式。更改即时生效，偏好保存在本机。"
         actions={<span className="nd-meta">{currentFamilyMeta?.name ?? 'Flexoki'} · {modeLabel(currentMode)} · 本机保存</span>}
       />
 

@@ -3,14 +3,6 @@ import { FolderOpen, HardDrive, Loader2, Plus, ShieldCheck } from 'lucide-react'
 
 import { api } from '@/api'
 import { Button } from '@/components/ui/button'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { MODE_LABELS, MODE_ORDER } from '@/hooks/useSessionPermissionMode'
@@ -89,7 +81,7 @@ export function NewTaskDialog({ open, onOpenChange, projectId, projectTitle, pro
         if (previewRequest.current === requestId) setRouteLoading(false)
       })
     }, 450)
-    return () => clearTimeout(timer)
+    return () => { clearTimeout(timer); previewRequest.current += 1 }
   }, [open, projectId, effectivePolicy, effectiveProfile, title, objective])
 
   function reset(): void {
@@ -139,168 +131,159 @@ export function NewTaskDialog({ open, onOpenChange, projectId, projectTitle, pro
     }
   }
 
+  function cancel() {
+    if (busy) return
+    reset()
+    onOpenChange(false)
+  }
+
+  if (!open) return null
   return (
-    <Dialog open={open} onOpenChange={(next) => { if (!next) reset(); onOpenChange(next) }}>
-      <DialogContent className="sm:max-w-2xl">
-        <DialogHeader>
-          <DialogTitle className="nd-title-sm">新建任务</DialogTitle>
-          <DialogDescription className="max-w-[56ch] text-body leading-relaxed">
-            {projectTitle
-              ? `任务会归入「${projectTitle}」，并使用项目的指令、默认模板和资产。`
-              : '源工作区只读；产物写入任务自己的 staging 目录，验收后才算交付。'}
-          </DialogDescription>
-        </DialogHeader>
+    <section
+      aria-labelledby="new-task-title"
+      className="mx-auto flex min-h-0 w-full max-w-[808px] flex-1 flex-col px-4 sm:px-6"
+      onKeyDown={(event) => { if (event.key === 'Escape' && !event.nativeEvent.isComposing) cancel() }}
+    >
+      <header className="shrink-0 border-b border-[var(--nd-rule)] py-4">
+        <h1 id="new-task-title" className="nd-title-sm">新建任务</h1>
+        {projectTitle && <p className="mt-1 truncate text-meta text-muted-foreground">项目 · {projectTitle}</p>}
+      </header>
+      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto scrollbar-thin px-1 py-4">
+        <div className="flex flex-wrap items-center gap-2 text-meta">
+          <span className="text-muted-foreground">模板</span>
+          {TASK_TEMPLATES.map((template) => (
+            <Button key={template.label} variant="ghost" size="sm" type="button"
+              onClick={() => { setTitle(template.title); setObjective(template.objective) }}>{template.label}</Button>
+          ))}
+        </div>
+        <label className="block">
+          <span className="text-caption text-muted-foreground">标题</span>
+          <Input
+            className="mt-1.5"
+            value={title}
+            onChange={(event) => setTitle(event.target.value)}
+            placeholder="例如：整理本周实验记录"
+            maxLength={200}
+            autoFocus
+          />
+        </label>
+        <label className="block">
+          <span className="text-caption text-muted-foreground">目标</span>
+          <Textarea
+            className="mt-1.5 min-h-24"
+            value={objective}
+            onChange={(event) => setObjective(event.target.value)}
+            placeholder="要完成什么、交付什么格式、有哪些约束"
+          />
+        </label>
 
-        <div className="space-y-5">
-          <div>
-            <span className="nd-eyebrow">templates / 03</span>
-            <div className="mt-2 border-t border-[var(--nd-rule)]">
-              {TASK_TEMPLATES.map((template, index) => (
-                <button
-                  key={template.label}
-                  type="button"
-                  onClick={() => { setTitle(template.title); setObjective(template.objective) }}
-                  className="group flex w-full items-center gap-3 border-b border-[var(--nd-rule)] py-2.5 text-left text-ui text-foreground transition-colors duration-fast ease-standard hover:text-brand"
-                >
-                  <span className="nd-index">0{index + 1}</span>
-                  <span className="min-w-0 flex-1">{template.label}</span>
-                  <span className="font-mono text-micro text-muted-foreground opacity-0 transition-opacity duration-fast ease-standard group-hover:opacity-100 group-focus-visible:opacity-100">填入 →</span>
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <label className="block">
-            <span className="text-caption text-muted-foreground">标题</span>
+        <div>
+          <label htmlFor="task-workspace" className="text-caption text-muted-foreground">源工作区</label>
+          <div className="mt-1.5 flex gap-2">
             <Input
-              className="mt-1.5"
-              value={title}
-              onChange={(event) => setTitle(event.target.value)}
-              placeholder="例如：整理本周实验记录"
-              maxLength={200}
-              autoFocus
+              id="task-workspace" className="min-w-0 font-mono text-meta"
+              value={workspace}
+              onChange={(event) => setWorkspace(event.target.value)}
+              placeholder="绝对路径，例如 D:\\项目\\资料"
             />
-          </label>
-          <label className="block">
-            <span className="text-caption text-muted-foreground">目标</span>
-            <Textarea
-              className="mt-1.5 min-h-24"
-              value={objective}
-              onChange={(event) => setObjective(event.target.value)}
-              placeholder="要完成什么、交付什么格式、有哪些约束"
-            />
-            <span className="mt-1.5 block font-mono text-micro text-muted-foreground">目标会作为任务正文保存；行宽按 56ch 阅读。</span>
-          </label>
-
-          <div>
-            <span className="text-caption text-muted-foreground">源工作区</span>
-            <div className="mt-1.5 flex gap-2">
-              <Input
-                className="font-mono text-micro"
-                value={workspace}
-                onChange={(event) => setWorkspace(event.target.value)}
-                placeholder="绝对路径，例如 D:\\项目\\资料"
-              />
-              <Button variant="outline" size="sm" type="button" onClick={() => void chooseFolder()}>
-                <FolderOpen className="size-3.5" aria-hidden />
-                选择
-              </Button>
-            </div>
-            <p className="mt-1.5 text-caption text-muted-foreground">
-              {projectTitle ? '必须位于项目的工作区根内；任务只能读取这里。' : '任务只能读取这里；不能直接改源文件。'}
-            </p>
+            <Button variant="outline" size="sm" type="button" onClick={() => void chooseFolder()}>
+              <FolderOpen className="size-3.5" aria-hidden />
+              选择
+            </Button>
           </div>
-
-          <label className="block">
-            <span className="text-caption text-muted-foreground">权限</span>
-            <select
-              value={permission}
-              onChange={(event) => setPermission(event.target.value)}
-              className="mt-1.5 h-9 w-full border-0 border-y border-[var(--nd-rule-strong)] bg-[var(--nd-paper-sunken)] px-0 text-ui text-foreground outline-none focus-visible:border-brand"
-            >
-              {MODE_ORDER.map((mode) => (
-                <option key={mode} value={mode}>{MODE_LABELS[mode]}</option>
-              ))}
-            </select>
-          </label>
-
-          <section className="border-t border-[var(--nd-rule-strong)] pt-4">
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <div className="flex items-center gap-2">
-                {effectivePolicy === 'local_only' ? <HardDrive className="size-3.5 text-muted-foreground" aria-hidden /> : <ShieldCheck className="size-3.5 text-muted-foreground" aria-hidden />}
-                <span className="nd-eyebrow">routing</span>
-                <h3 className="nd-section-title">模型路由与数据边界</h3>
-              </div>
-              <span className="font-mono text-micro text-muted-foreground">
-                {effectivePolicy === 'local_only' ? '仅本地 · 0 次云端请求' : '允许云端 · 发送前确认'}
-              </span>
-            </div>
-            <div className="mt-3 grid gap-0 border-t border-[var(--nd-rule)] sm:grid-cols-3">
-              {PROFILE_OPTIONS.map((option) => {
-                const disabled = effectivePolicy === 'local_only' && option.value !== 'private'
-                const active = effectiveProfile === option.value
-                return (
-                  <button
-                    key={option.value}
-                    type="button"
-                    disabled={disabled}
-                    aria-pressed={active}
-                    onClick={() => setProfile(option.value)}
-                    className={[
-                      'border-b border-[var(--nd-rule)] px-0 py-3 text-left transition-colors duration-fast ease-standard',
-                      active ? 'border-t-2 border-t-brand' : 'border-t border-t-[var(--nd-rule)]',
-                      disabled ? 'cursor-not-allowed opacity-45' : 'hover:text-brand',
-                    ].join(' ')}
-                  >
-                    <span className="block text-ui font-medium text-foreground">{option.label}</span>
-                    <span className="mt-1 block text-caption leading-relaxed text-muted-foreground">{option.detail}</span>
-                  </button>
-                )
-              })}
-            </div>
-            <p className="mt-3 font-mono text-micro leading-relaxed text-muted-foreground" aria-live="polite">
-              {routeLoading
-                ? '正在检查可用模型…'
-                : routeError
-                  ? `预检失败：${routeError}`
-                  : route
-                    ? `${route.provider_label} · ${route.model} · ${routeCostText(route)}。${route.reason}`
-                    : '还没有可用的模型渠道；创建后需要先配置模型。'}
-            </p>
-            {route?.fallback && (
-              <p className="mt-1 font-mono text-micro text-muted-foreground">已回退：{route.fallback.from_model} → {route.model}（{route.fallback.reason}）</p>
-            )}
-            {effectivePolicy === 'cloud' && (
-              <label className="mt-3 flex items-start gap-2 border-t border-[var(--nd-rule)] pt-3 text-meta text-foreground">
-                <input
-                  type="checkbox"
-                  className="mt-0.5 size-4 shrink-0"
-                  checked={cloudConsent}
-                  onChange={(event) => setCloudConsent(event.target.checked)}
-                />
-                我确认这个任务的资料可能发送到云端模型；本机可用时不会发送。
-              </label>
-            )}
-          </section>
+          <p className="mt-1.5 text-caption text-muted-foreground">
+            {projectTitle ? '必须位于项目的工作区根内；任务只能读取这里。' : '任务只能读取这里；不能直接改源文件。'}
+          </p>
         </div>
 
-        {error && (
-          <p className="border-l-2 border-destructive pl-3 text-meta leading-relaxed text-destructive">
-            {error}
-          </p>
-        )}
-
-        <DialogFooter>
-          <Button variant="ghost" disabled={busy} onClick={() => onOpenChange(false)}>取消</Button>
-          <Button
-            disabled={busy || !title.trim() || !objective.trim() || !workspace.trim() || (effectivePolicy === 'cloud' && !cloudConsent)}
-            onClick={() => void submit()}
+        <label className="block">
+          <span className="text-caption text-muted-foreground">权限</span>
+          <select
+            value={permission}
+            onChange={(event) => setPermission(event.target.value)}
+            className="mt-1.5 h-9 w-full border-0 border-y border-[var(--nd-rule-strong)] bg-[var(--nd-paper-sunken)] px-0 text-ui text-foreground outline-none focus-visible:border-brand"
           >
-            {busy ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <Plus className="size-4" aria-hidden />}
-            创建任务
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+            {MODE_ORDER.map((mode) => (
+              <option key={mode} value={mode}>{MODE_LABELS[mode]}</option>
+            ))}
+          </select>
+        </label>
+
+        <section className="border-t border-[var(--nd-rule-strong)] pt-4">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <div className="flex items-center gap-2">
+              {effectivePolicy === 'local_only' ? <HardDrive className="size-3.5 text-muted-foreground" aria-hidden /> : <ShieldCheck className="size-3.5 text-muted-foreground" aria-hidden />}
+              <h3 className="nd-section-title">模型路由与数据边界</h3>
+            </div>
+            <span className="font-mono text-micro text-muted-foreground">
+              {effectivePolicy === 'local_only' ? '仅本地 · 0 次云端请求' : '允许云端 · 发送前确认'}
+            </span>
+          </div>
+          <div className="mt-3 grid gap-x-4 border-t border-[var(--nd-rule)] sm:grid-cols-3">
+            {PROFILE_OPTIONS.map((option) => {
+              const disabled = effectivePolicy === 'local_only' && option.value !== 'private'
+              const active = effectiveProfile === option.value
+              return (
+                <button
+                  key={option.value}
+                  type="button"
+                  disabled={disabled}
+                  aria-pressed={active}
+                  onClick={() => setProfile(option.value)}
+                  className={[
+                    'border-b border-[var(--nd-rule)] px-0 py-3 text-left transition-colors duration-fast ease-standard',
+                    active ? 'border-t-2 border-t-brand' : 'border-t border-t-[var(--nd-rule)]',
+                    disabled ? 'cursor-not-allowed opacity-45' : 'hover:text-brand',
+                  ].join(' ')}
+                >
+                  <span className="block text-ui font-medium text-foreground">{option.label}</span>
+                  <span className="mt-1 block text-caption leading-relaxed text-muted-foreground">{option.detail}</span>
+                </button>
+              )
+            })}
+          </div>
+          <p className="mt-3 font-mono text-micro leading-relaxed text-muted-foreground" aria-live="polite">
+            {routeLoading
+              ? '正在检查可用模型…'
+              : routeError
+                ? `预检失败：${routeError}`
+                : route
+                  ? `${route.provider_label} · ${route.model} · ${routeCostText(route)}。${route.reason}`
+                  : '还没有可用的模型渠道；创建后需要先配置模型。'}
+          </p>
+          {route?.fallback && (
+            <p className="mt-1 font-mono text-micro text-muted-foreground">已回退：{route.fallback.from_model} → {route.model}（{route.fallback.reason}）</p>
+          )}
+          {effectivePolicy === 'cloud' && (
+            <label className="mt-3 flex items-start gap-2 border-t border-[var(--nd-rule)] pt-3 text-meta text-foreground">
+              <input
+                type="checkbox"
+                className="mt-0.5 size-4 shrink-0"
+                checked={cloudConsent}
+                onChange={(event) => setCloudConsent(event.target.checked)}
+              />
+              我确认此任务的资料可能发送到云端模型。
+            </label>
+          )}
+        </section>
+      </div>
+
+      {error && (
+        <p role="alert" className="max-h-20 overflow-auto border-l-2 border-destructive pl-3 text-meta leading-relaxed text-destructive">
+          {error}
+        </p>
+      )}
+
+      <footer className="flex shrink-0 justify-end gap-2 border-t border-[var(--nd-rule)] py-3">
+        <Button variant="ghost" disabled={busy} onClick={cancel}>取消</Button>
+        <Button
+          disabled={busy || !title.trim() || !objective.trim() || !workspace.trim() || (effectivePolicy === 'cloud' && !cloudConsent)}
+          onClick={() => void submit()}
+        >
+          {busy ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <Plus className="size-4" aria-hidden />}
+          创建任务
+        </Button>
+      </footer>
+    </section>
   )
 }

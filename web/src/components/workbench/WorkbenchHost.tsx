@@ -8,7 +8,7 @@
 
 import { Suspense, lazy, memo, useEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from 'react'
-import { Maximize2, Minimize2, Check, ChevronDown, Plus, Search, X } from 'lucide-react'
+import { ArrowLeft, Maximize2, Minimize2, Check, ChevronDown, Plus, Search, X } from 'lucide-react'
 
 import type { ChatTurn } from '@/types'
 import type { GoalChannelState } from '@/stores/chat'
@@ -210,7 +210,7 @@ function PanePicker({
             </Button>
           </div>
         </div>
-        <div className="max-h-[min(540px,calc(100vh-300px))] overflow-y-auto scrollbar-thin p-1.5">
+        <div className="max-h-[min(540px,calc(100dvh-220px))] overflow-y-auto scrollbar-thin p-1.5">
           {groups.map((group, groupIndex) => (
             <div key={group.id} role="group" aria-labelledby={`workbench-pane-group-${group.id}`}>
               <div
@@ -305,8 +305,21 @@ export function WorkbenchHost({ isOpen, onArtifactAction, allTurns, sessionId, t
   const maximized = workbench.maximized
   // 窄窗里再挤出 320px 给工作台，聊天区只剩两百多像素，欢迎卡会竖排。
   // 此时工作台改为覆盖聊天区的整宽面板，关掉就回到完整对话。
-  const narrowOverlay = !maximized && viewportWidth < 1000
+  const narrowOverlay = viewportWidth < 1000
   const fullBleed = maximized || narrowOverlay
+  const paneRef = useRef<HTMLElement>(null)
+  useEffect(() => {
+    if (!isOpen || !fullBleed) return
+    const chat = paneRef.current?.previousElementSibling
+    if (!(chat instanceof HTMLElement)) return
+    const previous = document.activeElement
+    chat.inert = true
+    paneRef.current?.querySelector('button')?.focus()
+    return () => {
+      chat.inert = false
+      if (previous instanceof HTMLElement && previous.isConnected) previous.focus({ preventScroll: true })
+    }
+  }, [isOpen, fullBleed])
 
   useEffect(() => {
     if (!isOpen) setPickerOpen(false)
@@ -435,7 +448,7 @@ export function WorkbenchHost({ isOpen, onArtifactAction, allTurns, sessionId, t
 
   return (
     <>
-      <aside
+      <aside ref={paneRef}
         className={cn(
           'flex min-w-0 flex-col overflow-hidden border-l border-border',
           fullBleed ? 'absolute inset-0 z-20 w-auto bg-background' : 'relative shrink-0 bg-[var(--nd-paper-sunken)]',
@@ -482,9 +495,10 @@ export function WorkbenchHost({ isOpen, onArtifactAction, allTurns, sessionId, t
         )}
         <div className="flex items-center justify-between border-b border-border px-3 py-2.5">
           <span className="flex items-center gap-2 text-sm font-medium">
-            工作台
-            {maximized && <span className="text-micro font-normal text-muted-foreground">已最大化</span>}
-            {narrowOverlay && <span className="text-micro font-normal text-muted-foreground">窄窗全宽</span>}
+            {narrowOverlay ? (
+              <Button variant="ghost" size="sm" onClick={() => workbench.close()}><ArrowLeft /> 返回对话</Button>
+            ) : '工作台'}
+            {!narrowOverlay && maximized && <span className="text-micro font-normal text-muted-foreground">已最大化</span>}
           </span>
           <div className="flex items-center gap-1">
             {workbench.cards.length > 0 && (
@@ -513,9 +527,11 @@ export function WorkbenchHost({ isOpen, onArtifactAction, allTurns, sessionId, t
                 {maximized ? <Minimize2 className="size-3.5" /> : <Maximize2 className="size-3.5" />}
               </Button>
             )}
-            <Button variant="ghost" size="icon-sm" onClick={() => workbench.close()} aria-label="关闭工作台">
-              <X className="size-3.5" />
-            </Button>
+            {!narrowOverlay && (
+              <Button variant="ghost" size="icon-sm" onClick={() => workbench.close()} aria-label="关闭工作台">
+                <X className="size-3.5" />
+              </Button>
+            )}
           </div>
         </div>
         <div className="relative shrink-0 border-b border-border px-2 py-1.5">

@@ -160,6 +160,8 @@
 
 /* ---- Settings: grouped navigation, one chapter at a time ------------------ */
 
+.settings-section-picker { display: none; }
+
 .settings-split {
   display: grid;
   grid-template-columns: 220px minmax(0, 1fr);
@@ -1446,45 +1448,19 @@
     gap: 24px;
   }
 
-  .settings-aside {
-    position: static;
-    overflow-x: auto;
-    padding-bottom: 12px;
-    border-bottom: 1px solid var(--nd-rule);
+  .settings-aside { position: static; }
+  .settings-nav-group { display: none; }
+  .settings-section-picker {
+    display: block;
+    width: 100%;
+    padding: 10px 12px;
+    border: 1px solid var(--nd-rule-strong);
+    border-radius: var(--radius-lg);
+    background: var(--nd-paper);
   }
 
-  .settings-nav-group {
-    display: flex;
-    align-items: center;
-    gap: 2px;
-  }
-
-  .settings-nav-group + .settings-nav-group {
-    margin-top: 8px;
-  }
-
-  .settings-nav-label {
-    width: 3.5rem;
-    flex: none;
-    margin: 0;
-  }
-
-  .settings-nav-item {
-    width: auto;
-    flex: none;
-    border-left: 0;
-    border-bottom: 2px solid transparent;
-    border-radius: 4px;
-    white-space: nowrap;
-  }
-
-  .settings-nav-item.is-active {
-    border-bottom-color: var(--brand);
-  }
-
-  .settings-nav-count {
-    display: none;
-  }
+  .settings-row { flex-wrap: wrap; }
+  .settings-row > * { max-width: 100%; }
 
   .appearance-grid {
     grid-template-columns: 1fr;

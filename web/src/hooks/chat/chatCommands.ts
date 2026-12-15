@@ -336,7 +336,7 @@ export function createChatCommands(rt: ChatRuntime) {
       const text = [...cleared.steering, ...cleared.follow_up].filter(Boolean).join('\n')
       if (text) {
         // 复用输入框已有的外部桥：它会校验 sessionId，并把文本接到当前草稿末尾。
-        window.dispatchEvent(new CustomEvent('maxma:append-composer', { detail: { text, sessionId: sid } }))
+        window.dispatchEvent(new CustomEvent('maxma:append-composer', { detail: { text, sessionId: sid, source: 'queue' } }))
       }
       useChatStore.getState().bump()
       return cleared.cleared

@@ -1,6 +1,8 @@
-import { NavLink, useLocation } from 'react-router-dom'
-import { useState } from 'react'
-import { MessageSquare, Cpu, Brain, Compass, BarChart3, Blocks, Puzzle, Activity, Settings2, PanelLeft, PanelLeftClose, PanelLeftOpen, Moon, ClipboardList, Search } from 'lucide-react'
+import { NavLink, useLocation, useNavigate } from 'react-router-dom'
+import { useEffect, useState } from 'react'
+import { MessageSquare, Cpu, Brain, Blocks, Puzzle, Settings2, PanelLeft, PanelLeftClose, PanelLeftOpen, SquarePen, ClipboardList, Search } from 'lucide-react'
+import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
+import { startNewSession } from '@/lib/sessionIntent'
 import { useCapabilitiesStore } from '@/stores/capabilities'
 import { useChatStore } from '@/stores/chat'
 import { cn } from '@/lib/utils'
@@ -9,40 +11,19 @@ import { safeGetItem, safeSetItem } from '@/lib/storage'
 import { StatusDot } from '@/components/ui/status-dot'
 import { useScrollFade } from '@/lib/useScrollFade'
 
-/** 收起成图标轨后留在本地：829 这种窄窗口每次启动都要手动收一次太烦。 */
 const COLLAPSE_KEY = 'maxma_sidebar_collapsed'
 
-export interface NavItem { to: string; label: string; icon: typeof MessageSquare; feature?: string }
-export interface NavGroup { key: string; label: string; items: NavItem[] }
-
-/** Sidebar and the global command palette read the same navigation model. */
-export const NAV_GROUPS: NavGroup[] = [
-  {
-    key: 'work', label: '工作', items: [
-      { to: '/', label: '对话', icon: MessageSquare },
-      { to: '/cowork', label: '任务', icon: ClipboardList, feature: 'cowork' },
-      { to: '/providers', label: '模型', icon: Cpu },
-      { to: '/memory', label: '记忆', icon: Brain, feature: 'memory' },
-      { to: '/evolution', label: '偏好', icon: Compass, feature: 'memory' },
-    ],
-  },
-  {
-    key: 'tools', label: '工具', items: [
-      { to: '/metrics', label: '运行指标', icon: BarChart3 },
-      { to: '/extensions', label: '工具与扩展', icon: Blocks },
-      { to: '/plugins', label: '插件', icon: Puzzle, feature: 'plugins' },
-      { to: '/activity', label: '活动', icon: Activity },
-    ],
-  },
-]
+function navigationMode(): 'desktop' | 'drawer' | 'rail' {
+  if (window.innerWidth < 768) return 'drawer'
+  return window.innerWidth < 1100 ? 'rail' : 'desktop'
+}
 
 /** 一行导航。三处（工作/工具/系统）原本各手写一遍同样的类串，改一次要改三处。 */
-function NavRow({ to, label, icon: Icon, active, trailing, collapsed }: {
+function NavRow({ to, label, icon: Icon, active, collapsed }: {
   to: string
   label: string
   icon: typeof MessageSquare
   active: boolean
-  trailing?: React.ReactNode
   collapsed?: boolean
 }) {
   return (
@@ -53,8 +34,8 @@ function NavRow({ to, label, icon: Icon, active, trailing, collapsed }: {
       aria-label={label}
       title={collapsed ? label : undefined}
       className={cn(
-        'group relative flex items-center gap-2.5 density-row text-ui',
-        collapsed ? 'justify-center px-0' : 'px-4',
+        'group relative flex items-center gap-2.5 min-h-9 density-row text-ui',
+        collapsed ? 'justify-center px-0' : 'px-5',
         interactive, focusRing,
         active
           ? 'text-[var(--link)]'
@@ -71,27 +52,52 @@ function NavRow({ to, label, icon: Icon, active, trailing, collapsed }: {
           active ? 'opacity-100' : 'opacity-0 group-hover:opacity-30',
         )}
       />
-      <Icon className="size-3.5 shrink-0" />
+      <Icon className="size-4 shrink-0" />
       {!collapsed && <span className="truncate">{label}</span>}
-      {!collapsed && trailing}
     </NavLink>
   )
 }
 
-export function Sidebar({ onToggleSessions, onOpenPalette }: { onToggleSessions: () => void; onOpenPalette: () => void }) {
-  const capabilities = useCapabilitiesStore((s) => s.capabilities)
-  const channels = useChatStore((s) => s.channels)
-  const version = useChatStore((s) => s.version)
-  void version
-  const hasStreaming = Array.from(channels.values()).some((c) => c.isStreaming)
+type SidebarProps = { onToggleSessions: () => void; onOpenPalette: () => void }
+
+export function Sidebar(props: SidebarProps) {
+  const [mode, setMode] = useState<ReturnType<typeof navigationMode>>(navigationMode)
+  const [open, setOpen] = useState(false)
   const location = useLocation()
+  useEffect(() => {
+    const resize = () => setMode(navigationMode())
+    window.addEventListener('resize', resize)
+    return () => window.removeEventListener('resize', resize)
+  }, [])
+  useEffect(() => setOpen(false), [location, mode])
+
+  if (mode !== 'drawer') return <Navigation key={mode} {...props} mode={mode} />
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger aria-label="打开导航" className={cn('absolute top-1.5 left-1.5 z-30 grid size-9 place-items-center rounded-md hover:bg-accent', focusRing)}>
+        <PanelLeft className="size-4" />
+      </DialogTrigger>
+      <DialogContent className="top-0 left-0 h-dvh w-[min(280px,84vw)] translate-x-0 translate-y-0 gap-0 rounded-none p-0">
+        <DialogTitle className="sr-only">导航</DialogTitle>
+        <Navigation {...props} mode={mode} onDismiss={() => setOpen(false)} />
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function Navigation({ onToggleSessions, onOpenPalette, mode, onDismiss }: SidebarProps & {
+  mode: ReturnType<typeof navigationMode>
+  onDismiss?: () => void
+}) {
+  const capabilities = useCapabilitiesStore((s) => s.capabilities)
+  const hasStreaming = useChatStore((s) => Array.from(s.channels.values()).some((c) => c.isStreaming))
+  const location = useLocation()
+  const navigate = useNavigate()
   const navScrollRef = useScrollFade<HTMLElement>()
-  const [collapsed, setCollapsed] = useState(() => safeGetItem(COLLAPSE_KEY) === '1')
+  const [collapsed, setCollapsed] = useState(() => mode === 'rail' || (mode === 'desktop' && safeGetItem(COLLAPSE_KEY) === '1'))
   const toggleCollapsed = () => {
-    setCollapsed((value) => {
-      safeSetItem(COLLAPSE_KEY, value ? '0' : '1')
-      return !value
-    })
+    if (mode === 'desktop') safeSetItem(COLLAPSE_KEY, collapsed ? '0' : '1')
+    setCollapsed(!collapsed)
   }
 
   const hasFeature = (name?: string) => {
@@ -103,24 +109,22 @@ export function Sidebar({ onToggleSessions, onOpenPalette }: { onToggleSessions:
     return !cfg || cfg.enabled !== false
   }
 
-  const visibleGroups = NAV_GROUPS
-    .map((g) => ({ ...g, items: g.items.filter((i) => hasFeature(i.feature)) }))
-    .filter((g) => g.items.length > 0)
-
+  const action = cn('flex min-h-10 items-center gap-2.5 rounded-lg text-ui', collapsed ? 'justify-center' : 'px-3', interactive, focusRing)
   const isActive = (to: string) => to === '/' ? location.pathname === '/' : location.pathname === to || location.pathname.startsWith(`${to}/`)
 
   return (
     <aside
+      onClick={(e) => { if ((e.target as Element).closest('a,button')) onDismiss?.() }}
       className={cn(
         // 不加 overflow-hidden：焦点环画在行外侧，会被裁成一条边。
         // 收窄时文字本来就已卸载，没有需要裁的东西。
         'flex h-full shrink-0 flex-col border-r border-[var(--nd-rule)] bg-background',
         'transition-[width] duration-base ease-out-quint',
-        collapsed ? 'w-16' : 'w-[232px]',
+        mode === 'drawer' ? 'w-full' : collapsed ? 'w-16' : 'w-[204px]',
       )}
       aria-label="主导航"
     >
-      <div className={cn('flex h-16 shrink-0 items-center border-b border-[var(--nd-rule)]', collapsed ? 'justify-center px-0' : 'gap-2.5 px-4')}>
+      <div className={cn('flex h-12 shrink-0 items-center border-b border-[var(--nd-rule)]', collapsed ? 'justify-center px-0' : 'gap-2.5 px-4')}>
         {/* The mark, not a placeholder square: the ink of the brand, a stroke
             that reads as an M at 24px and as a glyph at 16px. */}
         <div className="nd-mark flex size-7 shrink-0 items-center justify-center" title={collapsed ? 'Maxma' : undefined}>
@@ -132,36 +136,29 @@ export function Sidebar({ onToggleSessions, onOpenPalette }: { onToggleSessions:
       </div>
 
       <nav ref={navScrollRef} className="flex flex-col flex-1 density-stack overflow-y-auto scrollbar-thin scroll-fade px-0 py-4" aria-label="页面导航">
-        {visibleGroups.map((group) => (
-          <div key={group.key} role="group" aria-label={group.label}>
-            {/* 收起时组标题换成一条细分隔线：图标轨上留一行「工作 / 工具」，
-                既占宽度又读不出层级。 */}
-            {collapsed
-              ? <span aria-hidden="true" className="mx-3 mb-1.5 block border-t border-[var(--nd-rule)]" />
-              : <p className="px-4 pb-1.5 font-mono text-micro text-muted-foreground">{group.label}</p>}
-            <div className="flex flex-col">
-              {group.items.map((item) => (
-                <NavRow
-                  key={item.to}
-                  to={item.to}
-                  label={item.label}
-                  icon={item.icon}
-                  active={isActive(item.to)}
-                  collapsed={collapsed}
-                  trailing={item.to === '/' && hasStreaming
-                    ? <StatusDot className="ml-auto" tone="primary" pulse label="正在生成" />
-                    : null}
-                />
-              ))}
-            </div>
-          </div>
-        ))}
+        <div className="flex flex-col gap-1" role="group" aria-label="工作">
+          <button type="button" className={cn(action, 'mx-2 bg-primary text-primary-foreground hover:bg-primary/90')}
+            aria-label="新对话" title="新对话（Ctrl/⌘+N）" onClick={() => void startNewSession().then(() => navigate('/'))}>
+            <SquarePen className="size-4" />
+            {!collapsed && <>新对话<kbd className="ml-auto font-mono text-micro opacity-75">Ctrl N</kbd></>}
+          </button>
+          <button type="button" onClick={onToggleSessions} aria-label="会话列表" title="会话列表"
+            className={cn(action, 'mx-2 hover:bg-accent', isActive('/') && 'bg-accent text-link')}>
+            <MessageSquare className="size-4" />
+            {!collapsed && '会话'}
+            {hasStreaming && <StatusDot tone="primary" pulse label="正在生成" />}
+          </button>
+          {hasFeature('cowork') && <NavRow to="/cowork" label="任务" icon={ClipboardList} active={isActive('/cowork')} collapsed={collapsed} />}
+        </div>
+        <div className="flex flex-col border-t border-[var(--nd-rule)] pt-3" role="group" aria-label="模型与工具">
+          <NavRow to="/providers" label="模型" icon={Cpu} active={isActive('/providers')} collapsed={collapsed} />
+          {hasFeature('memory') && <NavRow to="/memory" label="记忆与偏好" icon={Brain} active={isActive('/memory') || isActive('/evolution')} collapsed={collapsed} />}
+          <NavRow to="/extensions" label="工具与扩展" icon={Blocks} active={isActive('/extensions')} collapsed={collapsed} />
+          {hasFeature('plugins') && <NavRow to="/plugins" label="插件" icon={Puzzle} active={isActive('/plugins')} collapsed={collapsed} />}
+        </div>
       </nav>
 
-      <div className="flex flex-col border-t border-[var(--nd-rule-strong)] py-3" role="group" aria-label="系统">
-        {collapsed
-          ? <span aria-hidden="true" className="mx-3 mb-1.5 block border-t border-[var(--nd-rule)]" />
-          : <p className="px-4 pb-1.5 font-mono text-micro text-muted-foreground">系统</p>}
+      <div className="flex flex-col border-t border-[var(--nd-rule)] py-3" role="group" aria-label="系统">
         <button
           type="button"
           onClick={onOpenPalette}
@@ -179,26 +176,8 @@ export function Sidebar({ onToggleSessions, onOpenPalette }: { onToggleSessions:
           {!collapsed && <span className="truncate">命令</span>}
           {!collapsed && <kbd className="ml-auto shrink-0 font-mono text-micro text-muted-foreground/70">Ctrl K</kbd>}
         </button>
-        {/* 会话不是路由，是一个抽屉，所以它不是一个 NavRow：同样的形状，
-            同样的焦点环，只是没有“当前页”。 */}
-        <button
-          type="button"
-          onClick={onToggleSessions}
-          aria-label="会话列表"
-          title={collapsed ? '会话列表' : undefined}
-          className={cn(
-            'flex items-center gap-2.5 py-2 text-left text-ui text-muted-foreground',
-            collapsed ? 'justify-center px-0' : 'px-4',
-            interactive, focusRing,
-            'hover:bg-foreground/[0.04] hover:text-foreground',
-          )}
-        >
-          <PanelLeft className="size-3.5 shrink-0" />
-          {!collapsed && <span className="truncate">会话</span>}
-        </button>
         <NavRow to="/settings" label="设置" icon={Settings2} active={isActive('/settings')} collapsed={collapsed} />
-        <NavRow to="/appearance" label="外观" icon={Moon} active={isActive('/appearance')} collapsed={collapsed} />
-        {/* 收起/展开固定在最后一行：位置不变，肌肉记忆才不会每次重找。 */}
+        {mode !== 'drawer' && (
         <button
           type="button"
           onClick={toggleCollapsed}
@@ -214,6 +193,7 @@ export function Sidebar({ onToggleSessions, onOpenPalette }: { onToggleSessions:
           {collapsed ? <PanelLeftOpen className="size-3.5 shrink-0" /> : <PanelLeftClose className="size-3.5 shrink-0" />}
           {!collapsed && <span className="truncate">收起侧栏</span>}
         </button>
+        )}
       </div>
     </aside>
   )

@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Composer, ComposerFooter, ComposerFooterEnd, ComposerPick } from '@/components/ui/composer'
+import { CollaborationControls, type CollaborationControlsProps } from './CollaborationControls'
 import { ModelPick } from '@/components/chat/ModelPick'
 import type { ModelInfo } from '@/types/chat'
 import type { ParsedRef } from '@/utils/references'
@@ -69,7 +70,7 @@ export const SLASH_COMMANDS: SlashCommandDef[] = [
   { name: 'shell', description: '直接执行 shell 命令（等价 !cmd；--no-context 等价 !!cmd）', usage: '/shell [--no-context] <命令>' },
 ]
 
-export interface ChatInputProps {
+export interface ChatInputProps extends Pick<CollaborationControlsProps, 'queued' | 'onClearQueue'> {
   /** 当前会话（权限模式切换需要它；未提供时不渲染权限选择器）。 */
   sessionId?: string
   isStreaming: boolean
@@ -81,6 +82,7 @@ export interface ChatInputProps {
   initialProviderId?: string
   initialModelName?: string
   onSend: (text: string, refs: ParsedRef[], providerId?: string, modelName?: string, clientMsgId?: string) => boolean
+  onCollaboration: (mode: 'steer' | 'follow_up', message: string) => boolean
   onStop: () => void
   onModelChange?: (providerId: string, modelName: string) => void
   onSlashCommand?: (name: string, args: string) => Promise<string | void>
@@ -89,14 +91,12 @@ export interface ChatInputProps {
    * 返回错误文案；undefined 表示已接受并已渲染结果。
    */
   onShellCommand?: (command: string, excludeFromContext: boolean) => Promise<string | void>
-  reconnectExhausted?: boolean
-  onReconnect?: () => void
   /** 私密会话不落草稿（localStorage 里不该留私密对话的内容）。 */
   draftEnabled?: boolean
 }
 
 export function ChatInput(props: ChatInputProps) {
-  const { sessionId, isStreaming, shellRunning = false, connected, canSend, models, initialProviderId, initialModelName, onSend, onStop, onModelChange, onSlashCommand, onShellCommand, reconnectExhausted, onReconnect, draftEnabled = true } = props
+  const { sessionId, isStreaming, shellRunning = false, connected, canSend, models, initialProviderId, initialModelName, onSend, onStop, onModelChange, onSlashCommand, onShellCommand, draftEnabled = true } = props
   const busy = isStreaming || shellRunning
   const permission = useSessionPermissionMode(sessionId)
   // R5：当前会话的模型范围以设置页最新值为准；设置页保存后派发
@@ -108,6 +108,7 @@ export function ChatInput(props: ChatInputProps) {
   // 首次挂载就从该会话的草稿起手：ChatInput 通常在会话已就绪后才挂载，
   // 那时 sessionId 不会"变化"，只靠下面的切换 effect 会把刷新后的草稿读丢。
   const [text, setText] = useState(() => (draftEnabled ? readDraft(sessionId) : ''))
+  const [notice, setNotice] = useState('')
   // EXT-UI-002：扩展 set_editor_text 预填输入框。输入框可能比事件晚挂载，
   // 所以文本先存 store，挂载/切会话后在这里取走（取后清空，避免覆盖用户输入）。
   const pendingEditorText = useExtensionUiStore((s) =>
@@ -131,12 +132,11 @@ export function ChatInput(props: ChatInputProps) {
   const textRef = useRef('')
   textRef.current = text
   const draftSessionRef = useRef(sessionId)
-  useEffect(() => {
-    const previous = draftSessionRef.current
-    if (previous === sessionId) return
-    if (draftEnabled) writeDraft(previous, textRef.current)
+  useLayoutEffect(() => {
+    if (draftSessionRef.current === sessionId) return
     draftSessionRef.current = sessionId
     setText(draftEnabled ? readDraft(sessionId) : '')
+    setNotice('')
   }, [draftEnabled, sessionId])
   useEffect(() => {
     if (!draftEnabled) return
@@ -144,7 +144,7 @@ export function ChatInput(props: ChatInputProps) {
     return () => clearTimeout(timer)
   }, [draftEnabled, sessionId, text])
   // 卸载/切会话时同步落盘：只清定时器会丢掉最后 400ms 内没触发的草稿。
-  useEffect(() => {
+  useLayoutEffect(() => {
     return () => {
       if (draftEnabled) writeDraft(sessionId, textRef.current)
     }
@@ -155,8 +155,10 @@ export function ChatInput(props: ChatInputProps) {
   const restoreStickerFocus = useRef(false)
   const [linkMode, setLinkMode] = useState(false)
   const [linkValue, setLinkValue] = useState('')
-  const [providerId, setProviderId] = useState(initialProviderId || models[0]?.provider || '')
-  const [modelName, setModelName] = useState(initialModelName || models[0]?.name || '')
+  const [chosenProvider, setProviderId] = useState(initialProviderId)
+  const [chosenModel, setModelName] = useState(initialModelName)
+  const providerId = chosenProvider || models[0]?.provider || ''
+  const modelName = chosenModel || models[0]?.name || ''
   // 降级卡可以把当前模型改到可用渠道：这里订阅同一个来源，pill 立刻跟着变，
   // 不用刷新页面，也不用把 setter 从 ChatView 一路传进来。
   useEffect(() => subscribeModelSelection((next) => {
@@ -174,7 +176,6 @@ export function ChatInput(props: ChatInputProps) {
   const [slashOpen, setSlashOpen] = useState(false)
   const [slashFilter, setSlashFilter] = useState('')
   const [slashActive, setSlashActive] = useState(0)
-  const [notice, setNotice] = useState('')
   const attachments = useComposerAttachments({ sessionId, setText, onNotice: setNotice })
   /** hook 返回「需要提示给用户的话」，空串表示无事发生。 */
   const tip = async (pending: Promise<string> | string) => {
@@ -489,6 +490,15 @@ export function ChatInput(props: ChatInputProps) {
     }
   }
 
+  const adjust = (mode: 'steer' | 'follow_up') => {
+    if (!text.trim() || !connected || !isStreaming) return
+    if (allRefs.length) return setNotice('调整仅支持文字，请先移除附件和引用')
+    if (text.trim().length > 4000) return setNotice('调整内容限 4000 字')
+    if (!props.onCollaboration(mode, text.trim())) return setNotice('调整未送达，请重试')
+    setText('')
+    setNotice('')
+  }
+
   const submit = () => {
     const value = text.trim()
     // 只贴图/只挂文件也是有效消息：正文可以为空，但 refs 必须至少有一条。
@@ -534,8 +544,7 @@ export function ChatInput(props: ChatInputProps) {
       setNotice('尚未选择模型，消息没有发出')
       return
     }
-    // 流式中 send() 会被拒，兜底却谎报"连接失败"——说清原因和出口。
-    if (isStreaming) return setNotice('正在生成回复，等本轮结束后再发；要改变这一轮的做法，用「实时调整」')
+    if (isStreaming) return adjust('steer')
     if (!providerId || !modelName) {
       // 列表暂时为空时仍允许用上次选中的模型发送；两者都缺失才提示
       setNotice('没有可用的模型，消息没有发出——请先在「模型」里添加渠道')
@@ -579,7 +588,7 @@ export function ChatInput(props: ChatInputProps) {
   const activeOptionId = atMenuOpen ? atOptionId(atActive) : slashMenuOpen ? slashOptionId(slashActive) : undefined
 
   return (
-    <div className="shrink-0 px-4 pb-4">
+    <div className="chat-input shrink-0 px-3 pb-3 sm:px-4">
       {notice && (
         <div className="mx-auto mb-2 flex max-w-3xl items-center justify-between border-y border-[var(--nd-rule)] px-2 py-1.5 font-mono text-micro text-muted-foreground">
           <span className="min-w-0 flex-1 truncate">{notice}</span>
@@ -589,13 +598,7 @@ export function ChatInput(props: ChatInputProps) {
           </div>
         </div>
       )}
-      {reconnectExhausted && (
-        <div className="mx-auto mb-2 flex max-w-3xl items-center justify-between border-l-2 border-destructive px-2 py-1.5 font-mono text-micro text-destructive">
-          <span>连接已断开且自动重连失败</span>
-          <button className="underline" onClick={onReconnect}>手动重连</button>
-        </div>
-      )}
-      <div className="relative mx-auto max-w-3xl">
+      <div className="relative mx-auto max-w-[760px]">
         {attachMenu && (
           <AttachMenu
             onPickImage={() => { setAttachMenu(false); fileRef.current?.click() }}
@@ -666,8 +669,10 @@ export function ChatInput(props: ChatInputProps) {
           onPasteFiles={(files) => void tip(attachments.pickFiles(files))}
           onDropFiles={(files) => void tip(attachments.pickFiles(files))}
           running={busy}
+          sendLabel="发送消息"
+          stopLabel={shellRunning ? '停止命令' : '停止生成'}
           canSubmit={canSend && connected && !shellRunning && (text.trim().length > 0 || allRefs.length > 0)}
-          placeholder={!connected ? '连接已断开…' : isStreaming ? '本轮生成中…（要改这一轮用「实时调整」）' : '输入消息…（Enter 发送，Shift+Enter 换行）'}
+          placeholder={!connected ? '连接已断开…' : isStreaming ? '补充要求，Enter 立即调整' : '输入消息…（Enter 发送，Shift+Enter 换行）'}
           className="bg-card"
           textareaProps={{
             'aria-label': '消息输入框',
@@ -732,6 +737,14 @@ export function ChatInput(props: ChatInputProps) {
             ))}
           </>}
         />
+        {isStreaming && (
+          <CollaborationControls
+            queued={props.queued}
+            onClearQueue={props.onClearQueue}
+            disabled={!connected || !text.trim()}
+            onAdjust={adjust}
+          />
+        )}
         <ComposerFooter>
           <ModelPick
             providerId={providerId}
@@ -786,7 +799,6 @@ export function ChatInput(props: ChatInputProps) {
               onValueChange={(v) => void permission.change(v as Parameters<typeof permission.change>[0])}
             />
           )}
-          {!connected && <span className="text-caption text-muted-foreground">WS 未连接</span>}
           <ComposerFooterEnd>
             {/* 纯提示，不承载状态：窄屏（手机竖屏）让位给真正要点的控件，
                 桌面哪怕窗口拖窄也还有一整排余地，不必留。 */}

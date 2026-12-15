@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { Link } from 'react-router-dom'
 import { api, type SubAgentConfig, type TtsConfig, type ExtensionUpdateConfig } from '@/api'
 import { useChatStore } from '@/stores/chat'
 import { useSessionStore } from '@/stores/session'
@@ -262,10 +263,15 @@ export default function SettingsView() {
   return (
     <PageFrame>
       <PageHeader
-        eyebrow="settings"
         title="设置"
-        description="改完就生效，不用重启。按议题找到要调的那一项，每一项下面都写了它影响什么；拿不准就先保持默认。"
-        actions={<span className="nd-meta">11 个分区 · 自动保存</span>}
+        description="更改会自动保存。"
+        actions={
+          <>
+            <Button nativeButton={false} variant="outline" size="sm" render={<Link to="/appearance" />}>外观</Button>
+            <Button nativeButton={false} variant="ghost" size="sm" render={<Link to="/metrics" />}>运行指标</Button>
+            <Button nativeButton={false} variant="ghost" size="sm" render={<Link to="/activity" />}>活动</Button>
+          </>
+        }
       />
 
       {panelLoadError && (
@@ -286,11 +292,19 @@ export default function SettingsView() {
         <>
           <div className="settings-split">
             <aside className="settings-aside" aria-label="设置分区">
+              <select aria-label="设置分区" className="settings-section-picker" value={activeSection} onChange={(event) => setActiveSection(event.target.value)}>
+                {SECTION_GROUPS.map((group) => (
+                  <optgroup key={group} label={group}>
+                    {SECTIONS.filter((item) => item.group === group).map((item) => (
+                      <option key={item.key} value={item.key}>{item.label}</option>
+                    ))}
+                  </optgroup>
+                ))}
+              </select>
               {SECTION_GROUPS.map((group) => (
                 <div key={group} className="settings-nav-group">
                   <p className="settings-nav-label">{group}</p>
                   {SECTIONS.filter((section) => section.group === group).map((section) => {
-                    const index = SECTIONS.findIndex((item) => item.key === section.key) + 1
                     const active = activeSection === section.key
                     return (
                       <button
@@ -301,7 +315,6 @@ export default function SettingsView() {
                         className={active ? 'settings-nav-item is-active' : 'settings-nav-item'}
                       >
                         <span>{section.label}</span>
-                        <span className="settings-nav-count">{String(index).padStart(2, '0')}</span>
                       </button>
                     )
                   })}

@@ -138,9 +138,8 @@ export default function ExtensionView() {
   return (
     <PageFrame>
       <PageHeader
-        eyebrow="tools / skills / mcp"
         title="工具与扩展"
-        description="Maxma 现在能用的工具、技能、MCP 服务和用户扩展都在这里。不能用的会写明原因，停用与改地址都在原处。"
+        description="管理工具、技能、MCP 服务与用户扩展。"
         actions={<Button variant="ghost" size="sm" onClick={() => void load()} disabled={loading}>{loading ? <RefreshCw className="size-3.5" /> : <RefreshCw className="size-3.5" />} {loading ? '刷新中…' : '刷新'}</Button>}
       />
 

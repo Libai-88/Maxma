@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { AlertTriangle, Bell, BellOff, Loader2, Plus, RefreshCw } from 'lucide-react'
 
 import { api } from '@/api'
@@ -35,6 +35,17 @@ export default function CoworkView() {
   const [projectTab, setProjectTab] = useState<ProjectTab>('tasks')
   const [notice, setNotice] = useState('')
   const [creatingTask, setCreatingTask] = useState(false)
+  const taskTrigger = useRef<HTMLElement | null>(null)
+  function openTaskForm() {
+    taskTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    setCreatingTask(true)
+  }
+  useEffect(() => {
+    if (!creatingTask && taskTrigger.current) {
+      taskTrigger.current.focus({ preventScroll: true })
+      taskTrigger.current = null
+    }
+  }, [creatingTask])
   const [creatingProject, setCreatingProject] = useState(false)
   const [activityOpen, setActivityOpen] = useState(false)
   const [approvalOpen, setApprovalOpen] = useState(false)
@@ -133,11 +144,12 @@ export default function CoworkView() {
   }
 
   const detailPane = (
-    <TaskDetail
+    <TaskDetail key={selectedId}
       onDownload={(artifact) => void download(artifact)}
       onOpenApprovals={() => { setApprovalOpen(true); void fetchApprovals('pending') }}
     />
   )
+  const empty = !project && !loading && !tasks.length
   const projectRoots = project ? parseRoots(project.workspace_roots_json) : []
   const projectSwitcher = (
     <ProjectSwitcher
@@ -162,7 +174,20 @@ export default function CoworkView() {
           <span className="min-w-0 break-words">项目列表读取失败：{projectsError}</span>
         </div>
       )}
-      <div className="grid min-h-0 flex-1 grid-cols-1 xl:grid-cols-[220px_minmax(0,1fr)]">
+      <div style={creatingTask ? { display: 'none' } : undefined} className={empty ? 'flex min-h-0 flex-1 flex-col' : 'grid min-h-0 flex-1 grid-cols-1 xl:grid-cols-[220px_minmax(0,1fr)]'}>
+        {empty ? (
+          <div className="flex min-h-0 flex-1 flex-col overflow-auto">
+            <header className="flex items-center gap-2 border-b border-[var(--nd-rule)] px-4 py-2">
+              {projectSwitcher}
+              <Button className="ml-auto" variant="ghost" size="icon-sm" aria-label={notifyOn ? '关闭桌面通知' : '开启桌面通知'} onClick={toggleNotify}>
+                {notifyOn ? <Bell /> : <BellOff />}
+              </Button>
+              <Button variant="ghost" size="sm" onClick={() => { void fetchTasks(); void fetchHealth() }}><RefreshCw />刷新</Button>
+            </header>
+            {error ? <p role="alert" className="m-auto p-5 text-destructive">{error}</p> : <EmptyState onCreate={openTaskForm} />}
+          </div>
+        ) : <>
+
         <CoworkProjectsRail
           projects={projects}
           tasks={tasks}
@@ -184,7 +209,7 @@ export default function CoworkView() {
             tab={projectTab}
             onTabChange={setProjectTab}
             onProjectUpdated={(updated) => setProjects((list) => list.map((item) => (item.id === updated.id ? updated : item)))}
-            onNewTask={() => setCreatingTask(true)}
+            onNewTask={openTaskForm}
             notifyOn={notifyOn}
             onToggleNotify={toggleNotify}
             notice={notice}
@@ -196,7 +221,7 @@ export default function CoworkView() {
               selectedId={selectedId}
               loading={loading}
               onSelect={(id) => void selectTask(id)}
-              onNewTask={() => setCreatingTask(true)}
+              onNewTask={openTaskForm}
             >
               {detailPane}
             </ProjectTasksPane>
@@ -225,14 +250,14 @@ export default function CoworkView() {
                   {loading ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : <RefreshCw className="size-3.5" aria-hidden />}
                   刷新
                 </Button>
-                <Button size="sm" onClick={() => setCreatingTask(true)}>
+                <Button size="sm" onClick={openTaskForm}>
                   <Plus className="size-3.5" aria-hidden />
                   新建任务
                 </Button>
               </div>
             </header>
 
-            <div className="grid min-h-0 flex-1 grid-cols-1 md:grid-cols-[220px_minmax(0,1fr)] xl:grid-cols-[300px_minmax(0,1fr)]">
+            <div className="grid min-h-0 flex-1 grid-cols-1 max-md:grid-rows-[minmax(6rem,28%)_minmax(0,1fr)] md:grid-cols-[220px_minmax(0,1fr)] xl:grid-cols-[300px_minmax(0,1fr)]">
               <aside className="flex min-h-0 flex-col border-b border-[var(--nd-rule)] md:border-b-0 md:border-r">
                 <div className="flex shrink-0 items-center justify-between px-4 pb-2 pt-3">
                   <span className="nd-eyebrow">任务队列</span>
@@ -263,11 +288,12 @@ export default function CoworkView() {
                     <span className="min-w-0 break-words">{error}</span>
                   </div>
                 )}
-                {tasks.length === 0 && !loading ? <EmptyState onCreate={() => setCreatingTask(true)} /> : detailPane}
+                {detailPane}
               </main>
             </div>
           </div>
         )}
+        </>}
       </div>
 
       <NewTaskDialog

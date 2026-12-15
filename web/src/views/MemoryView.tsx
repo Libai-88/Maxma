@@ -222,11 +222,11 @@ export default function MemoryView() {
   return (
     <PageFrame>
       <PageHeader
-        eyebrow="memory"
         title="记忆"
-        description="你让它记住的事都在这儿：偏好、背景、做过的决定。人格 / 项目 / 会话三层分开看，每条都能改、能删。"
+        description="查看和编辑人格、项目与会话记忆。"
         actions={
           <>
+            <Button nativeButton={false} variant="outline" size="sm" render={<Link to="/evolution" />}>偏好</Button>
             <input
               ref={importRef}
               type="file"

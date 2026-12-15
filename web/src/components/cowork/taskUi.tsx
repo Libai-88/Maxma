@@ -136,43 +136,12 @@ export function TaskListItem({ task, active, onSelect }: { task: CoworkTask; act
 }
 
 export function EmptyState({ onCreate }: { onCreate: () => void }) {
-  const steps = [
-    { title: '选一个文件夹', detail: '只读取这里；源文件不会被直接改。' },
-    { title: '写一句目标', detail: '可以直接套用周报、论文摘要或表格汇总模板。' },
-    { title: '批准计划，再看产物', detail: '先批准再执行；产物在独立 staging，验收后才交付。' },
-  ]
   return (
-    <div className="flex h-full items-start p-6">
-      <div className="w-full max-w-2xl">
-        <div className="flex items-start gap-4 border-b border-[var(--nd-rule-strong)] pb-6">
-          <span className="nd-index pt-1">01</span>
-          <div className="min-w-0">
-            <div className="flex items-center gap-2 font-mono text-micro text-muted-foreground">
-              <ClipboardList className="size-3.5" aria-hidden />
-              还没有任务
-            </div>
-            <h2 className="nd-title mt-3">第一条任务，<br />从一句话开始。</h2>
-            <p className="mt-3 max-w-[52ch] text-body leading-relaxed text-muted-foreground">
-              不需要配置模型地址或权限文件。选文件夹、写目标、批准计划，就能拿到可回滚的产物。
-            </p>
-            <Button className="mt-5" onClick={onCreate}>
-              <Plus className="size-4" aria-hidden />
-              新建第一条任务
-            </Button>
-          </div>
-        </div>
-        <ol className="mt-6">
-          {steps.map((step, index) => (
-            <li key={step.title} className="grid grid-cols-[2rem_minmax(0,1fr)] gap-3 border-b border-[var(--nd-rule)] py-3">
-              <span className="nd-index pt-1">0{index + 1}</span>
-              <div>
-                <p className="text-ui font-medium text-foreground">{step.title}</p>
-                <p className="mt-1 text-caption leading-relaxed text-muted-foreground">{step.detail}</p>
-              </div>
-            </li>
-          ))}
-        </ol>
-      </div>
+    <div className="m-auto max-w-lg px-6 py-10 text-center">
+      <ClipboardList className="mx-auto mb-4 size-7 text-link" aria-hidden />
+      <h1 className="font-heading text-title font-medium">创建第一个任务</h1>
+      <p className="mt-3 text-body text-muted-foreground">选择工作目录，写下目标。确认计划后，Maxma 会在独立目录中生成交付物。</p>
+      <Button className="mt-6" onClick={onCreate}><Plus aria-hidden />新建任务</Button>
     </div>
   )
 }

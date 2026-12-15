@@ -6,15 +6,9 @@
 import type { WorkbenchPaneProps } from './paneProps'
 
 export function ReasoningPane({ allTurns }: WorkbenchPaneProps) {
-  return (
-    <div className="flex flex-col gap-2">
-      {allTurns.flatMap((turn, ti) => turn.events
-        .filter((ev) => ev.kind === 'thinking')
-        .map((ev, ei) => (
-          <div key={`${ti}-${ei}`} className="border-b border-[var(--nd-rule)] py-2.5 font-mono text-micro leading-relaxed text-muted-foreground">
-            {ev.kind === 'thinking' ? ev.tokens.slice(0, 200) : null}
-          </div>
-        )))}
-    </div>
-  )
+  const entries = allTurns.flatMap((turn) => turn.events.flatMap((event, index) => {
+    if (event.kind !== 'thinking' || event.consumed || event.becameAnswer || !event.tokens.trim()) return []
+    return [<p key={turn.id + '-' + index} className="whitespace-pre-wrap break-words border-b border-[var(--nd-rule)] py-3 text-meta leading-relaxed">{event.tokens}</p>]
+  }))
+  return <div className="text-muted-foreground">{entries.length ? entries : <p className="p-3 text-meta">当前会话暂无推理记录</p>}</div>
 }

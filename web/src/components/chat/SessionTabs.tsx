@@ -4,7 +4,7 @@
  * 切 tab 只切 sessionId，不断开旧通道；后台流式输出继续写入各自 channel。
  */
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Plus, Upload, X } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 
@@ -23,8 +23,9 @@ import { startNewSession } from '@/lib/sessionIntent'
 import { showToast } from '@/lib/toast'
 import { focusRingInset } from '@/lib/ui'
 import { cn } from '@/lib/utils'
+import { ChatHeader } from './ChatHeader'
 
-export function SessionTabs() {
+export function SessionTabs({ children }: { children?: ReactNode }) {
   const navigate = useNavigate()
   const sessionId = useSessionStore((state) => state.sessionId)
   const sessions = useSessionStore((state) => state.sessions)
@@ -168,102 +169,103 @@ export function SessionTabs() {
     void navigate('/')
   }
 
-  // 标签宽度按容器分配，不再按数量写死三档。
-  // 829 宽实测：标签条 441、三标签只用了 304，每个文字区仅 76px（约 6 个汉字），
-  // 剩下 137px 空着；而写死 176 时又会溢出 59px。改成 flex-1 + 上限，
-  // 宽了就长到 144（文字区约 104），窄了就一起缩，不再撑出滚动条。
-  const tabMax = 'max-w-36'
+  const current = sessions.find((session) => session.session_id === sessionId)
+  const title = sessionTitle(current ?? (sessionId ? { session_id: sessionId } : null))
+  const listRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    listRef.current?.querySelector('[aria-selected="true"]')?.parentElement?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }, [sessionId, ids])
 
   return (
-    <div className="flex shrink-0 items-center gap-1 border-b border-[var(--nd-rule)] px-2 py-1.5">
-      <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto scrollbar-none" role="tablist" aria-label="并行会话">
-      {ids.map((id) => {
-        const active = id === sessionId
-        const status = statuses[id]
-        // 后台会话断线/没答完时，标签上必须能看出来——否则用户以为后台还在跑。
-        const signal = sessionTabSignal(status)
-        return (
-          <span
-            key={id}
-            className={cn(
-              'group flex min-w-0 flex-1 items-center border-b-2 text-caption',
-              tabMax,
-              active ? 'border-border bg-accent text-foreground' : 'border-transparent text-muted-foreground hover:bg-accent/30',
-            )}
-          >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={active}
-              className={cn('flex min-w-0 flex-1 items-center gap-1.5 px-2 py-1 text-left', focusRingInset)}
-              title={`${titleOf(id)}${signal.titleSuffix ?? ''}`}
-              onClick={() => { if (!active) void switchSession(id) }}
-            >
-              {signal.dotTone && (
-                <StatusDot
-                  tone={signal.dotTone}
-                  pulse={signal.dotTone === 'primary'}
-                  label={signal.dotLabel ?? undefined}
-                />
-              )}
-              <span className="truncate">{tabLabelOf(id)}</span>
-              {(status?.unreadEvents ?? 0) > 0 && !active && (
-                <span className="shrink-0 font-mono text-micro nd-clash">{status?.unreadEvents}</span>
-              )}
-            </button>
-            {/* 三个 × 常显时，27px 高的条上有三处抢眼的小叉（实测 20×20，
-                是全页唯一小于 24px 的命中区）。只让当前标签的 × 常显，
-                其余的 hover / 键盘聚焦再出现；位置留在流里，出现时不会挤动文字。 */}
-            <button
-              type="button"
+    <header className="flex h-12 shrink-0 items-center gap-1 border-b border-[var(--nd-rule)] pr-2 pl-12 md:px-3">
+      {ids.length <= 1 && (
+        <ChatHeader title={title} fixed={current?.is_const} onClose={sessionId ? () => void close(sessionId) : undefined} />
+      )}
+      <div ref={listRef} className={cn('min-w-0 flex-1 items-center gap-1 overflow-x-auto scrollbar-none', ids.length > 1 ? 'flex' : 'hidden')} role="tablist" aria-label="并行会话">
+        {ids.map((id) => {
+          const active = id === sessionId
+          const status = statuses[id]
+          // 后台会话断线/没答完时，标签上必须能看出来——否则用户以为后台还在跑。
+          const signal = sessionTabSignal(status)
+          return (
+            <span
+              key={id}
               className={cn(
-                'shrink-0 rounded-sm p-1.5 text-muted-foreground transition-opacity duration-fast ease-standard hover:text-foreground',
-                focusRingInset,
-                active ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100',
+                'group flex min-w-24 max-w-44 flex-1 items-center border-b-2 text-meta',
+                active ? 'border-brand bg-accent text-foreground' : 'border-transparent text-muted-foreground hover:bg-accent/30',
               )}
-              aria-label={`关闭会话 ${titleOf(id)}`}
-              onClick={() => void close(id)}
             >
-              <X className="size-3" />
-            </button>
-          </span>
-        )
-      })}
+              <button
+                type="button"
+                role="tab"
+                aria-selected={active}
+                className={cn('flex min-w-0 flex-1 items-center gap-1.5 px-2 py-2 text-left', focusRingInset)}
+                title={`${titleOf(id)}${signal.titleSuffix ?? ''}`}
+                onClick={() => { if (!active) void switchSession(id) }}
+              >
+                {signal.dotTone && (
+                  <StatusDot
+                    tone={signal.dotTone}
+                    pulse={signal.dotTone === 'primary'}
+                    label={signal.dotLabel ?? undefined}
+                  />
+                )}
+                <span className="truncate">{tabLabelOf(id)}</span>
+                {(status?.unreadEvents ?? 0) > 0 && !active && (
+                  <span className="shrink-0 font-mono text-micro nd-clash">{status?.unreadEvents}</span>
+                )}
+              </button>
+              <button
+                type="button"
+                className={cn(
+                  'shrink-0 rounded-sm p-2.5 text-muted-foreground transition-opacity duration-fast ease-standard hover:text-foreground',
+                  focusRingInset,
+                  active ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100',
+                )}
+                aria-label={`关闭会话 ${titleOf(id)}`}
+                onClick={() => void close(id)}
+              >
+                <X className="size-3" />
+              </button>
+            </span>
+          )
+        })}
       </div>
       {/* 导入 / 新会话固定在右侧，不进滚动区：否则标签一多，它们就被推到视口外。 */}
-      <div className="flex shrink-0 items-center gap-1 border-l border-[var(--nd-rule)] pl-1">
-      <input
-        ref={importRef}
-        type="file"
-        accept=".jsonl,application/jsonl,application/x-ndjson,text/plain"
-        className="hidden"
-        onChange={(event) => void openImport(event.target.files?.[0])}
-      />
-      <button
-        type="button"
-        disabled={importing}
-        title="导入 pi 导出的 JSONL 会话"
-        className={cn(
-          'flex shrink-0 items-center gap-1 border-b-2 border-transparent px-2 py-1 text-caption',
-          importing ? 'cursor-wait text-muted-foreground/60' : 'text-muted-foreground hover:text-foreground',
-        )}
-        onClick={() => importRef.current?.click()}
-      >
-        <Upload className="size-3.5" />{importing ? '导入中' : '导入'}
-      </button>
-      <button
-        type="button"
-        aria-disabled={ids.length >= MAX_SESSION_TABS}
-        title={ids.length >= MAX_SESSION_TABS ? `最多 ${MAX_SESSION_TABS} 个并行会话` : '新建会话'}
-        className={cn(
-          'flex shrink-0 items-center gap-1 border-b-2 border-transparent px-2 py-1 text-caption',
-          ids.length >= MAX_SESSION_TABS ? 'cursor-not-allowed text-muted-foreground/60' : 'text-muted-foreground hover:text-foreground',
-        )}
-        onClick={() => void add()}
-      >
-        <Plus className="size-3.5" />新会话
-      </button>
+      <div className="ml-auto flex shrink-0 items-center gap-1 border-l border-[var(--nd-rule)] pl-2">
+        <input
+          ref={importRef}
+          type="file"
+          accept=".jsonl,application/jsonl,application/x-ndjson,text/plain"
+          className="hidden"
+          onChange={(event) => void openImport(event.target.files?.[0])}
+        />
+        <button
+          type="button"
+          disabled={importing}
+          title="导入 pi 导出的 JSONL 会话"
+          className={cn(
+            'flex shrink-0 items-center min-h-8 min-w-8 justify-center gap-1 px-2 text-meta',
+            importing ? 'cursor-wait text-muted-foreground/60' : 'text-muted-foreground hover:text-foreground',
+          )}
+          onClick={() => importRef.current?.click()}
+        >
+          <Upload className="size-3.5" /><span className="max-lg:sr-only">{importing ? '导入中' : '导入'}</span>
+        </button>
+        <button
+          type="button"
+          aria-disabled={ids.length >= MAX_SESSION_TABS}
+          title={ids.length >= MAX_SESSION_TABS ? `最多 ${MAX_SESSION_TABS} 个并行会话` : '新建会话'}
+          className={cn(
+            'flex shrink-0 items-center min-h-8 min-w-8 justify-center gap-1 px-2 text-meta',
+            ids.length >= MAX_SESSION_TABS ? 'cursor-not-allowed text-muted-foreground/60' : 'text-muted-foreground hover:text-foreground',
+          )}
+          onClick={() => void add()}
+        >
+          <Plus className="size-3.5" /><span className="sr-only">新会话</span>
+        </button>
       </div>
+      {children}
 
       <Dialog open={importDraft !== null} onOpenChange={(open) => { if (!open) setImportDraft(null) }}>
         <DialogContent className="max-w-lg">
@@ -307,6 +309,6 @@ export function SessionTabs() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </div>
+    </header>
   )
 }

@@ -9,7 +9,8 @@
   /* 0.95rem = 15.2px 是孤儿档：正文必须落在 --text-body（15px）上，
      否则同一屏会同时出现 15 与 15.2 两种“正文字号”。 */
   font-size: var(--text-body, 0.9375rem);
-  line-height: 1.65;
+  line-height: 1.8;
+  overflow-wrap: anywhere;
   color: var(--foreground);
   word-break: break-word;
 }
@@ -35,7 +36,7 @@
 .markdown-body h5 { font-size: 0.92em; }
 .markdown-body h6 { font-size: 0.86em; color: var(--muted-foreground); }
 
-.markdown-body p { margin: 0.5rem 0; }
+.markdown-body p { margin: 0.75rem 0; }
 .markdown-body ul,
 .markdown-body ol { margin: 0.5rem 0; padding-left: 1.25rem; }
 .markdown-body ul { list-style: disc; }
@@ -77,7 +78,7 @@
   background: none;
   padding: 0;
   border-radius: 0;
-  font-size: 0.85em;
+  font-size: 0.9em;
   line-height: 1.6;
 }
 
@@ -149,7 +150,10 @@
 .markdown-body th,
 .markdown-body td {
   border: 1px solid var(--border);
-  padding: 0.35rem 0.7rem;
+  padding: 0.5rem 0.75rem;
+  min-width: 6em;
+  vertical-align: top;
+  font-size: var(--text-ui);
   text-align: left;
 }
 .markdown-body th { background: var(--muted); font-weight: 600; }

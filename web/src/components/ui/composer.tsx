@@ -81,9 +81,7 @@ function Composer({
 }) {
   const textarea = React.useRef<HTMLTextAreaElement>(null)
   const ready = canSubmit ?? value.trim().length > 0
-  // While a turn runs the mark stops it — unless something has been typed,
-  // which is then queued behind the turn like any other message.
-  const stops = running && !ready
+  const stops = running
   const Icon = stops ? Square : ArrowUp
 
   const resize = React.useCallback(() => {
@@ -199,7 +197,7 @@ function Composer({
               stops
                 ? "text-muted-foreground hover:text-foreground"
                 : ready
-                  ? "text-foreground"
+                  ? "bg-primary text-primary-foreground hover:bg-primary/90"
                   : "text-muted-foreground/50 hover:bg-transparent disabled:opacity-100"
             )}
           >

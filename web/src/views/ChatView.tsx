@@ -4,10 +4,8 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
 import { StatusDot } from '@/components/ui/status-dot'
-import { ChatHeader } from '@/components/chat/ChatHeader'
 import { PermissionModeControl } from '@/components/chat/PermissionModeControl'
 import { runShellCommand, runSlashCommand } from '@/components/chat/slashCommands'
-import { SteeringWindow } from '@/components/chat/SteeringWindow'
 import { NextPromptChips } from '@/components/chat/NextPromptChips'
 import { useNextPrompts } from '@/hooks/useNextPrompts'
 import { focusComposerAtEnd } from '@/lib/focusComposer'
@@ -86,6 +84,15 @@ export default function ChatView() {
   const [providerLoadFailed, setProviderLoadFailed] = useState(false)
   const [providerRetrying, setProviderRetrying] = useState(false)
   const [moreMenuOpen, setMoreMenuOpen] = useState(false)
+  const menuRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!moreMenuOpen) return
+    const dismiss = (event: PointerEvent) => {
+      if (!menuRef.current?.contains(event.target as Node)) setMoreMenuOpen(false)
+    }
+    document.addEventListener('pointerdown', dismiss)
+    return () => document.removeEventListener('pointerdown', dismiss)
+  }, [moreMenuOpen])
   const [sessionAction, setSessionAction] = useState<string | null>(null)
   const [sessionStats, setSessionStats] = useState<Record<string, unknown> | null>(null)
   /** 会话重命名草稿：打开菜单时用当前名字回填（没有名字就是空，不是 id）。 */
@@ -455,8 +462,8 @@ export default function ChatView() {
             ))}
           </ol>
           <div className="mt-6 flex gap-2">
-            <Button render={<Link to="/providers" />}>前往模型设置</Button>
-            <Button variant="outline" render={<Link to="/help" />}>了解更多</Button>
+            <Button nativeButton={false} render={<Link to="/providers" />}>前往模型设置</Button>
+            <Button nativeButton={false} variant="outline" render={<Link to="/help" />}>了解更多</Button>
           </div>
           <p className="mt-4 text-xs text-muted-foreground">内置免费模型无需 API Key；Ollama 适合完全离线运行。</p>
         </div>
@@ -467,9 +474,8 @@ export default function ChatView() {
   const models: ModelInfo[] = availableModels
 
   return (
-    <div ref={rootRef} className="relative flex h-full flex-col">
-      <SessionTabs />
-      <ChatHeader>
+    <div ref={rootRef} className="chat-view relative flex h-full min-h-0 flex-col">
+      <SessionTabs>
         {contextWindowOf(contextUsage).window > 0 && (
           <ContextRing
             used={contextWindowOf(contextUsage).used}
@@ -479,12 +485,18 @@ export default function ChatView() {
             freeLabel="剩余"
           />
         )}
-        {planMode && <span className="rounded-md border border-border px-2.5 py-1.5 text-caption text-muted-foreground">计划模式</span>}
+        {planMode && <span className="shrink-0 text-caption text-muted-foreground max-sm:sr-only">计划模式</span>}
         <Button variant="ghost" size="icon-sm" aria-label="工作台" aria-expanded={workbenchOpen} onClick={() => workbenchActions.current.toggle()}><PanelRight /></Button>
-        <div className="relative">
+        <div className="relative" ref={menuRef} onKeyDown={(event) => {
+          if (event.key === 'Escape' && moreMenuOpen) {
+            event.stopPropagation()
+            setMoreMenuOpen(false)
+            menuRef.current?.querySelector('button')?.focus()
+          }
+        }}>
           <Button variant="ghost" size="icon-sm" aria-label="更多会话操作" aria-expanded={moreMenuOpen} onClick={() => { setMoreMenuOpen((v) => !v); setNameDraft(currentSession?.name ?? '') }}>···</Button>
           {moreMenuOpen && (
-            <div role="menu" aria-label="更多会话操作" className="absolute right-0 top-9 z-40 w-72 rounded-[12px] border border-[var(--nd-rule-strong)] bg-popover p-4 elev-3">
+            <div role="menu" aria-label="更多会话操作" className="absolute right-0 top-9 z-40 max-h-[calc(100dvh-4rem)] w-72 max-w-[calc(100vw-1rem)] overflow-y-auto scrollbar-thin rounded-[12px] border border-[var(--nd-rule-strong)] bg-popover p-4 elev-3">
               <p className="mb-2 text-meta font-medium">会话设置</p>
               {/* 会话名此前只有 API、没有入口：每个会话的标题都是「会话 e941c2cb」。 */}
               <label className="mb-1 block text-caption text-muted-foreground" htmlFor="session-name-input">会话名称</label>
@@ -601,10 +613,10 @@ export default function ChatView() {
             </div>
           )}
         </div>
-      </ChatHeader>
+      </SessionTabs>
 
       <div className="relative flex min-h-0 flex-1">
-        <div className="flex min-w-0 flex-1 flex-col">
+        <div className="chat-column flex min-h-0 min-w-0 flex-1 flex-col" data-empty={!hasMessages}>
           {hasMessages ? (
             <ChatWindow
               sessionId={sessionId}
@@ -637,10 +649,12 @@ export default function ChatView() {
               historyLoading={historyLoading}
               onLoadEarlier={loadEarlierHistory}
             />
-          ) : <WelcomeScreen onStart={handleQuickStart} />}
+          ) : (
+            <h2 className="mx-auto mb-5 w-[calc(100%-2rem)] max-w-[760px] shrink-0 text-left font-heading text-title font-medium tracking-tight max-sm:text-display">今天想弄清楚什么？</h2>
+          )}
 
           {taskBrief && (
-            <section aria-live="polite" className="mx-4 mb-3 border-l-2 border-brand bg-[var(--nd-paper)] py-3 pl-4 pr-3">
+            <section aria-live="polite" className="mx-4 mb-3 max-h-[40dvh] shrink-0 overflow-y-auto border-l-2 border-brand bg-[var(--nd-paper)] py-3 pl-4 pr-3">
               <div className="mb-2 flex items-center justify-between">
                 <div><span className="nd-eyebrow">brief / confirm</span><strong className="mt-0.5 block text-ui">把任务说清楚，Agent 才能一次做对</strong></div>
                 <Button variant="ghost" size="sm" onClick={cancelTaskBrief}>取消</Button>
@@ -710,45 +724,34 @@ export default function ChatView() {
                   onRevise={reviseTask}
                 />
                 <ChatInput
-                sessionId={sessionId}
-                isStreaming={isStreaming}
-                shellRunning={Boolean(shellRunning)}
-                connected={connected}
-                // 模型列表可能暂时为空（provider 刷新/插件重载），但已选中的
-                // provider/model 仍可发送；真正缺模型由 ChatInput 给出明确提示。
-                canSend={connected}
-                models={models}
-                initialProviderId={safeGetItem(SELECTED_PROVIDER_KEY) || ''}
-                initialModelName={safeGetItem(SELECTED_MODEL_KEY) || ''}
-                onSend={onSend}
-                onStop={stopCurrent}
-                onModelChange={onModelChange}
-                onSlashCommand={onSlashCommand}
-                onShellCommand={(command, exclude) => runShellCommand(command, exclude, sessionId)}
-                reconnectExhausted={reconnectExhausted}
-                draftEnabled={!privateMode}
-                onReconnect={reconnect}
-              />
+                  sessionId={sessionId}
+                  isStreaming={isStreaming}
+                  shellRunning={Boolean(shellRunning)}
+                  connected={connected}
+                  // 模型列表可能暂时为空（provider 刷新/插件重载），但已选中的
+                  // provider/model 仍可发送；真正缺模型由 ChatInput 给出明确提示。
+                  canSend={connected}
+                  models={models}
+                  initialProviderId={safeGetItem(SELECTED_PROVIDER_KEY) || ''}
+                  initialModelName={safeGetItem(SELECTED_MODEL_KEY) || ''}
+                  onSend={onSend}
+                  onCollaboration={sendCollaboration}
+                  queued={queuedMessages}
+                  onClearQueue={clearQueuedMessages}
+                  onStop={stopCurrent}
+                  onModelChange={onModelChange}
+                  onSlashCommand={onSlashCommand}
+                  onShellCommand={(command, exclude) => runShellCommand(command, exclude, sessionId)}
+                  draftEnabled={!privateMode}
+                />
               </>
             )}
 
+          {!hasMessages && !isSubagent && <WelcomeScreen onStart={handleQuickStart} />}
           <ExtensionUiChrome sessionId={sessionId} placement="below" />
         </div>
 
         <WorkbenchHost isOpen={workbenchOpen} onArtifactAction={handleArtifactAction} allTurns={allTurns} sessionId={sessionId} taskTrackerData={taskTrackerData} goalState={goalState} />
-
-        {/* 实时纠偏：悬浮小窗（只在流式进行中出现，可拖动/收起/关闭） */}
-        <SteeringWindow
-          visible={isStreaming}
-          onSteer={(message) => sendCollaboration('steer', message)}
-          onFollowUp={(message) => sendCollaboration('follow_up', message)}
-          queued={queuedMessages}
-          onClearQueue={clearQueuedMessages}
-        />
-
-        {/* 下一轮建议挂在输入框上方（见 ChatInput 前），不再用右下角的悬浮验收窗：
-            那个窗口 360×183 常驻会压掉 13% 的正文视野，而它真正好用的部分
-            ——"下一步说什么"——本来就应该贴着输入框。 */}
 
         {/* EXT-UI-001：pi 扩展的 ctx.ui 对话框。全局模态——不属于某一轮对话，
             所以挂在这里而不是 ChatWindow 里（回合切换不该把它清掉）。 */}

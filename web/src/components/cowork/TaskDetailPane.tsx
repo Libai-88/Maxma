@@ -312,7 +312,7 @@ export function TaskDetail({ onDownload, onOpenApprovals }: {
   const requestArtifactExport = useCoworkStore((state) => state.requestArtifactExport)
   const requestArtifactDelete = useCoworkStore((state) => state.requestArtifactDelete)
   const [studio, setStudio] = useState<CoworkArtifact | null>(null)
-  const [detailTab, setDetailTab] = useState<'steps' | 'artifacts' | 'backups' | 'logs'>('steps')
+  const [selectedTab, setDetailTab] = useState<'steps' | 'artifacts' | 'backups' | 'logs'>()
   const [acceptOpen, setAcceptOpen] = useState(false)
   const [memoryDraft, setMemoryDraft] = useState('')
   const [writeMemory, setWriteMemory] = useState(true)
@@ -439,6 +439,7 @@ export function TaskDetail({ onDownload, onOpenApprovals }: {
   }
 
   const { task, steps, artifacts, events, latest_run: latestRun } = detail
+  const detailTab = selectedTab ?? (artifacts.length ? 'artifacts' : 'steps')
   const pending = pendingApprovals(detail)
   const routeEvent = parseRouteEvent(events)
   // 审批卡只在对应状态显示；旧轮/已恢复任务可能残留 pending 记录，不能当作可操作。
@@ -475,43 +476,12 @@ export function TaskDetail({ onDownload, onOpenApprovals }: {
           </div>
         </div>
 
-        <dl className="mt-4 grid gap-x-8 gap-y-2.5 font-mono text-micro xl:grid-cols-2">
-          <div className="flex min-w-0 gap-3 border-b border-[var(--nd-rule)] pb-2">
-            <dt className="w-16 shrink-0 text-muted-foreground">源工作区</dt>
-            <dd className="truncate text-foreground" title={task.workspace_root}>{task.workspace_root}</dd>
-          </div>
-          <div className="flex min-w-0 gap-3 border-b border-[var(--nd-rule)] pb-2">
-            <dt className="w-16 shrink-0 text-muted-foreground">产物目录</dt>
-            <dd className="truncate text-foreground" title={task.staging_root}>{task.staging_root}</dd>
-          </div>
-          <div className="flex gap-3 border-b border-[var(--nd-rule)] pb-2">
-            <dt className="w-16 shrink-0 text-muted-foreground">权限</dt>
-            <dd className="text-foreground">{task.permission_mode}</dd>
-          </div>
-          <div className="flex gap-3 border-b border-[var(--nd-rule)] pb-2">
-            <dt className="w-16 shrink-0 text-muted-foreground">更新时间</dt>
-            <dd className="text-foreground">{new Date(task.updated_at).toLocaleString('zh-CN')}</dd>
-          </div>
-        </dl>
-
-        {routeEvent && (
-          <p className="mt-3 border-l-2 border-[var(--brand)] pl-3 font-mono text-micro leading-relaxed text-muted-foreground">
-            <span className="text-foreground">本次模型路由</span>
-            <span className="mx-1.5" aria-hidden>·</span>
-            {routeBadgeText(routeEvent)}
-            {typeof routeEvent.reason === 'string' && <><br />{routeEvent.reason}</>}
-          </p>
-        )}
         {latestRun?.error && (
           <p className="mt-3 border-l-2 border-destructive pl-3 font-mono text-micro leading-relaxed text-foreground">
             {latestRun.error}
           </p>
         )}
       </header>
-
-      {artifacts.length > 0 && (
-        <TaskPassportCard taskId={task.id} status={task.status} artifactCount={artifacts.length} updatedAt={task.updated_at} />
-      )}
 
       {acceptNote && (
         <p className="border-l-2 border-success pl-3 font-mono text-micro text-foreground">{acceptNote}</p>
@@ -567,19 +537,6 @@ export function TaskDetail({ onDownload, onOpenApprovals }: {
         <button
           type="button"
           role="tab"
-          id="detail-tab-steps"
-          data-tab="steps"
-          aria-selected={detailTab === 'steps'}
-          aria-controls="detail-panel"
-          tabIndex={detailTab === 'steps' ? 0 : -1}
-          className={detailTab === 'steps' ? 'detail-tab is-active' : 'detail-tab'}
-          onClick={() => setDetailTab('steps')}
-        >
-          执行步骤 <span className="detail-tab-count">{steps.filter((step) => step.status === 'completed').length}/{steps.length}</span>
-        </button>
-        <button
-          type="button"
-          role="tab"
           id="detail-tab-artifacts"
           data-tab="artifacts"
           aria-selected={detailTab === 'artifacts'}
@@ -589,6 +546,19 @@ export function TaskDetail({ onDownload, onOpenApprovals }: {
           onClick={() => setDetailTab('artifacts')}
         >
           交付物 <span className="detail-tab-count">{artifacts.length}</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          id="detail-tab-steps"
+          data-tab="steps"
+          aria-selected={detailTab === 'steps'}
+          aria-controls="detail-panel"
+          tabIndex={detailTab === 'steps' ? 0 : -1}
+          className={detailTab === 'steps' ? 'detail-tab is-active' : 'detail-tab'}
+          onClick={() => setDetailTab('steps')}
+        >
+          执行步骤 <span className="detail-tab-count">{steps.filter((step) => step.status === 'completed').length}/{steps.length}</span>
         </button>
         <button
           type="button"
@@ -644,6 +614,41 @@ export function TaskDetail({ onDownload, onOpenApprovals }: {
           </div>
         )}
       </div>
+      <details>
+        <summary className="cursor-pointer text-meta text-muted-foreground">工作区、权限与模型路由</summary>
+        <dl className="mt-4 grid gap-x-8 gap-y-2.5 font-mono text-micro xl:grid-cols-2">
+          <div className="flex min-w-0 gap-3 border-b border-[var(--nd-rule)] pb-2">
+            <dt className="w-16 shrink-0 text-muted-foreground">源工作区</dt>
+            <dd className="truncate text-foreground" title={task.workspace_root}>{task.workspace_root}</dd>
+          </div>
+          <div className="flex min-w-0 gap-3 border-b border-[var(--nd-rule)] pb-2">
+            <dt className="w-16 shrink-0 text-muted-foreground">产物目录</dt>
+            <dd className="truncate text-foreground" title={task.staging_root}>{task.staging_root}</dd>
+          </div>
+          <div className="flex gap-3 border-b border-[var(--nd-rule)] pb-2">
+            <dt className="w-16 shrink-0 text-muted-foreground">权限</dt>
+            <dd className="text-foreground">{task.permission_mode}</dd>
+          </div>
+          <div className="flex gap-3 border-b border-[var(--nd-rule)] pb-2">
+            <dt className="w-16 shrink-0 text-muted-foreground">更新时间</dt>
+            <dd className="text-foreground">{new Date(task.updated_at).toLocaleString('zh-CN')}</dd>
+          </div>
+        </dl>
+
+        {routeEvent && (
+          <p className="mt-3 border-l-2 border-[var(--brand)] pl-3 font-mono text-micro leading-relaxed text-muted-foreground">
+            <span className="text-foreground">本次模型路由</span>
+            <span className="mx-1.5" aria-hidden>·</span>
+            {routeBadgeText(routeEvent)}
+            {typeof routeEvent.reason === 'string' && <><br />{routeEvent.reason}</>}
+          </p>
+        )}
+      </details>
+
+      {artifacts.length > 0 && (
+        <TaskPassportCard taskId={task.id} status={task.status} artifactCount={artifacts.length} updatedAt={task.updated_at} />
+      )}
+
       <Dialog open={acceptOpen} onOpenChange={setAcceptOpen}>
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>

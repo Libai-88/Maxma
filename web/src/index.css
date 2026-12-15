@@ -60,12 +60,41 @@
     overflow: hidden;
   }
   #root, #app { height: 100vh; height: 100dvh; }
+  :where(button, a, select, summary, input):focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
   ::selection { background: var(--ring); color: var(--foreground); }
 }
 
 /* 应用级布局：滚动容器在各视图内部，body 不滚动 */
 .app-shell { height: 100vh; height: 100dvh; display: flex; overflow: hidden; }
 .app-main { flex: 1; min-width: 0; overflow: hidden; display: flex; flex-direction: column; }
+@media (width < 768px) {
+  .app-main:not(:has(.chat-view)) { padding-top: 48px; }
+}
+.chat-column[data-empty='true'] {
+  justify-content: safe center;
+  padding-bottom: min(7vh, 64px);
+  overflow-y: auto;
+}
+.chat-column[data-empty='true'] .chat-input :is([role='listbox'], [role='menu']) {
+  max-height: min(26dvh, 16rem);
+  overflow-y: auto;
+}
+.chat-column[data-empty='true'] [data-slot='composer'] textarea { min-height: 72px; }
+.chat-column [data-slot='composer'] textarea { max-height: min(25dvh, 200px); font-size: var(--text-body); }
+@media (prefers-reduced-motion: no-preference) {
+  .chat-column[data-empty='false'] .chat-input { animation: composer-arrive 180ms var(--nd-ease); }
+  @keyframes composer-arrive {
+    from { opacity: .55; transform: translateY(-24px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+}
+@media (max-height: 440px) {
+  .chat-column[data-empty='true'] { padding-bottom: 0; }
+  .chat-column[data-empty='true'] [data-slot='composer'] textarea { min-height: 36px; }
+}
 .app-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 
 /* 密度：只切纵向节奏（导航行高 / 页面留白 / 列表间距），不动字号与控件尺寸。

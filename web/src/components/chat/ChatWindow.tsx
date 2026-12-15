@@ -149,7 +149,7 @@ function toolToStep(tc: ToolCall, turnId: string, index: number): Step {
 
 function activityOf(events: TurnEvent[]): Activity {
   const running = events.find((e) => e.kind === 'tool' && e.status === 'running') as ToolCall | undefined
-  if (!running) return 'thinking'
+  if (!running) return events.some((e) => e.kind === 'thinking' && e.becameAnswer) ? 'writing' : 'thinking'
   const n = running.name
   if (n === 'grep' || n === 'find' || n === 'glob' || n === 'web_search' || n === 'tavily_search') return 'searching'
   if (n === 'bash' || n === 'python' || n === 'run_python') return 'running'
@@ -379,7 +379,7 @@ function TurnBlock({ turn, isLast, hideThinking, onAction, onCite, onPin, onSend
       )}
 
       {answerText && !placeholderAnswer && (
-        <div className="group/answer flex w-full max-w-[92%] flex-col gap-2 border-t border-[var(--nd-rule)] pt-2">
+        <div className="group/answer flex w-full min-w-0 flex-col gap-2 border-t border-[var(--nd-rule)] pt-2">
           <p className="nd-eyebrow">
             Maxma
             {/* 停止/取消也是"这一轮结束了"，但内容是半句——不标出来会被读成模型只说了几个字。 */}
@@ -390,7 +390,7 @@ function TurnBlock({ turn, isLast, hideThinking, onAction, onCite, onPin, onSend
           </div>
           {turn.stickerUrl && <Sticker src={turn.stickerUrl} className="mt-1" />}
           {turn.usage && <TurnUsageLine usage={turn.usage} />}
-          <div className="flex items-center gap-0.5 opacity-0 transition-opacity duration-fast ease-standard group-hover/answer:opacity-100 focus-within:opacity-100">
+          <div className="flex flex-wrap items-center gap-0.5 opacity-70 transition-opacity duration-fast ease-standard group-hover/answer:opacity-100 focus-within:opacity-100">
             <CopyButton text={answerText} />
             <Button
               variant="ghost" size="icon-sm" aria-label={speaking ? '停止朗读' : '朗读回复'}
@@ -638,7 +638,7 @@ export function ChatWindow(props: ChatWindowProps) {  const { sessionId, turns, 
         role="log"
         aria-label="对话消息"
       >
-        <div ref={contentRef} className="mx-auto flex max-w-3xl flex-col gap-6">
+        <div ref={contentRef} className="mx-auto flex max-w-[760px] flex-col gap-6">
           {historyHasMore && (
             <div className="flex justify-center">
               <Button
@@ -655,7 +655,7 @@ export function ChatWindow(props: ChatWindowProps) {  const { sessionId, turns, 
             <TurnBlock key={turn.id} turn={turn} isLast={i === merged.length - 1} hideThinking={hideThinking} onAction={onAction} onCite={onCite} onPin={onPin} onSendToChat={onSendToChat} />
           ))}
           {isStreaming && !currentTurn?.finalAnswer && (
-            <div className="flex items-center gap-2 text-muted-foreground" aria-label="正在生成">
+            <div role="status" className="-mt-3 flex items-center gap-2 text-muted-foreground" aria-label="正在生成">
               <StatusGlyph activity={activityOf(currentTurn?.events ?? [])} className="size-4" />
               <DotLoader />
             </div>

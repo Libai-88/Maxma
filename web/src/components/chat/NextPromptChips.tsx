@@ -56,7 +56,7 @@ export function NextPromptChips({
         {[88, 104, 76].map((width) => (
           <span
             key={width}
-            className="h-6 shrink-0 animate-pulse rounded-full bg-[var(--nd-rule)]"
+            className="h-6 shrink-0 rounded-md bg-[var(--nd-rule)]"
             style={{ width }}
           />
         ))}
@@ -64,10 +64,8 @@ export function NextPromptChips({
     )
   }
 
-  if (state.items.length === 0) return null
-
   return (
-    <div className="mx-4 mb-1.5" data-slot="next-prompts">
+    <div className="mx-auto mb-1.5 w-[calc(100%-2rem)] max-w-[760px] shrink-0" data-slot="next-prompts">
       {revising ? (
         <div className="flex items-end gap-2">
           <textarea
@@ -116,7 +114,7 @@ export function NextPromptChips({
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => onPick(item)}
               title={item}
-              className="shrink-0 rounded-full border border-border bg-card px-3 py-1 text-caption text-muted-foreground transition-colors duration-fast ease-standard hover:border-[var(--nd-rule-strong)] hover:text-foreground"
+              className="shrink-0 rounded-md border border-border bg-card px-3 py-1.5 text-caption text-muted-foreground transition-colors duration-fast ease-standard hover:border-[var(--nd-rule-strong)] hover:text-foreground"
             >
               {item}
             </button>
@@ -127,9 +125,10 @@ export function NextPromptChips({
             onClick={() => setRevising(true)}
             aria-label="按反馈重做这一轮"
             title="按反馈重做这一轮"
-            className="ml-auto grid size-6 shrink-0 place-items-center rounded-full text-muted-foreground/70 transition-colors duration-fast hover:text-foreground"
+            className="ml-auto flex min-h-8 min-w-8 shrink-0 items-center justify-center gap-1 rounded-md text-meta text-muted-foreground transition-colors duration-fast hover:text-foreground"
           >
-            <Pencil className="size-3" />
+            <Pencil className="size-3.5" />
+            {state.items.length === 0 && '按反馈重做'}
           </button>
         </div>
       )}

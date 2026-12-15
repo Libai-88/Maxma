@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 
+import { filterNextPrompts } from '@/lib/nextPrompts'
 import { api } from '@/api'
 import { useSetting } from '@/hooks/useSetting'
 import { useChatStore } from '@/stores/chat'
@@ -63,7 +64,7 @@ export function useNextPrompts({
         const cur = channel()
         // 中途换了轮次（用户又发了一条）就丢弃：建议只对刚答完的那一轮有效。
         if (!cur || cur.nextPrompts?.turnId !== turnId) return
-        cur.nextPrompts = { turnId, items: Array.isArray(res.suggestions) ? res.suggestions : [], loading: false }
+        cur.nextPrompts = { turnId, items: filterNextPrompts(res.suggestions, answer, question), loading: false }
         useChatStore.getState().bump()
       })
       .catch(() => {
