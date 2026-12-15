@@ -202,7 +202,7 @@ export function SearchablePick({
                   >
                     <span className="min-w-0 flex-1 truncate">{row.label}</span>
                     {row.badge && (
-                      <span className="shrink-0 rounded-sm bg-muted px-1 text-caption leading-4 text-muted-foreground">
+                      <span className="shrink-0 rounded-sm bg-muted px-1 py-0.5 text-caption leading-4 text-muted-foreground">
                         {row.badge}
                       </span>
                     )}

@@ -32,7 +32,7 @@ export function ExtensionUiChrome({ sessionId, placement }: ExtensionUiChromePro
         <div
           key={`status-${key}`}
           title={key}
-          className="truncate rounded border border-border/70 bg-card px-2 py-1 font-mono text-micro text-muted-foreground"
+          className="truncate rounded border border-border/70 bg-card px-2 py-1.5 font-mono text-micro text-muted-foreground"
         >
           {text}
         </div>

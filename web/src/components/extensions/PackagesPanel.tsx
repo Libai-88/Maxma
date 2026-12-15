@@ -282,7 +282,7 @@ export function PackagesPanel() {
                 disabled={Boolean(busy)}
               />
             </label>
-            <div className="flex h-9 items-center border border-[var(--nd-rule)] p-0.5" role="radiogroup" aria-label="安装范围">
+            <div className="flex h-9 items-center border border-[var(--nd-rule)] px-2 py-1.5" role="radiogroup" aria-label="安装范围">
               {(['user', 'project'] as Scope[]).map((value) => {
                 const disabled = value === 'project' && !trust?.trusted
                 return (
@@ -327,9 +327,9 @@ export function PackagesPanel() {
           {trust && (
             <div className={cn(
               'mt-3 flex items-start gap-2 border-l-2 py-2 pl-3 text-meta leading-relaxed',
-              trust.trusted ? 'border-[var(--nd-rule)] text-muted-foreground' : 'border-amber-500/60 text-muted-foreground',
+              trust.trusted ? 'border-[var(--nd-rule)] text-muted-foreground' : 'border-status-warn/60 text-muted-foreground',
             )}>
-              {trust.trusted ? <ShieldCheck className="mt-0.5 size-3.5 shrink-0 text-status-done" /> : <ShieldAlert className="mt-0.5 size-3.5 shrink-0 text-amber-500" />}
+              {trust.trusted ? <ShieldCheck className="mt-0.5 size-3.5 shrink-0 text-status-done" /> : <ShieldAlert className="mt-0.5 size-3.5 shrink-0 text-status-warn" />}
               <span>
                 {trust.trusted
                   ? `项目已信任（${trust.source}）；project scope 可安装到 ${trust.reason}。`
@@ -383,7 +383,7 @@ export function PackagesPanel() {
                     <div className="flex flex-wrap items-center gap-2">
                       <FolderGit2 className="size-3.5 shrink-0 text-muted-foreground" />
                       <span className="break-all font-mono text-micro text-foreground">{pkg.source}</span>
-                      <span className="border border-[var(--nd-rule)] px-1.5 py-0.5 font-mono text-micro uppercase tracking-wide text-muted-foreground">
+                      <span className="border border-[var(--nd-rule)] px-2 py-1.5 font-mono text-micro uppercase tracking-wide text-muted-foreground">
                         {sourceKind(pkg.source)}
                       </span>
                       <span className="font-mono text-micro text-muted-foreground">
@@ -395,7 +395,7 @@ export function PackagesPanel() {
                         </span>
                       )}
                       {availableUpdate && (
-                        <span className="inline-flex items-center gap-1 font-mono text-micro text-amber-500">
+                        <span className="inline-flex items-center gap-1 font-mono text-micro text-status-warn">
                           <ArrowUpCircle className="size-3" /> 可更新
                         </span>
                       )}

@@ -9,7 +9,7 @@ import { readDraft, writeDraft } from '@/lib/composerDraft'
 import { api } from '@/api'
 import { MODE_SHORT_LABELS, useSessionPermissionMode } from '@/hooks/useSessionPermissionMode'
 import { useSetting } from '@/hooks/useSetting'
-import { Paperclip, X, Mic, Layers, ChevronsUpDown } from 'lucide-react'
+import { Paperclip, Mic, ChevronsUpDown } from 'lucide-react'
 import { StickerPicker, type Sticker as StickerItem } from '@/components/chat/StickerPicker'
 import { StickerManagerDialog } from '@/components/chat/StickerManagerDialog'
 import { useChatStore } from '@/stores/chat'
@@ -43,6 +43,7 @@ import {
 import type { WorkspaceTreeEntry } from '@/types/workspace'
 import { useComposerAttachments } from './useComposerAttachments'
 import { useDictation } from './useDictation'
+import { ComposerTags } from './ComposerTags'
 
 export interface SlashCommandDef {
   name: string
@@ -721,21 +722,7 @@ export function ChatInput(props: ChatInputProps) {
               </button>
             </>
           }
-          tags={<>
-            {refs.map((r, i) => (
-              <span key={`ref-${i}`} className="inline-flex items-center gap-2 rounded-md border border-border bg-card px-2.5 py-1.5 text-caption text-muted-foreground">
-                {r.label}
-                <button type="button" onClick={() => setRefs((prev) => prev.filter((_, j) => j !== i))} aria-label={`移除 ${r.label}`} className="hover:text-foreground"><X className="size-3" /></button>
-              </span>
-            ))}
-            {contextItems.map((item) => (
-              <span key={item.id} className="inline-flex items-center gap-2 rounded-md border border-border bg-card px-2.5 py-1.5 text-caption text-muted-foreground" title={item.kind}>
-                <Layers className="size-3" />
-                {item.label}
-                <button type="button" onClick={() => dropContextItem(item.id)} aria-label={`移除 ${item.label}`} className="hover:text-foreground"><X className="size-3" /></button>
-              </span>
-            ))}
-          </>}
+          tags={<ComposerTags refs={refs} contextItems={contextItems} onRemoveRef={(index) => setRefs((prev) => prev.filter((_, j) => j !== index))} onRemoveContext={dropContextItem} />}
         />
         {isStreaming && (
           <CollaborationControls
@@ -758,7 +745,7 @@ export function ChatInput(props: ChatInputProps) {
             title="切换到下一个可用模型（配置了模型范围时只在范围内循环）"
             disabled={!sessionId || cyclingModel}
             onClick={() => void cycleModel()}
-            className="inline-flex size-6 shrink-0 items-center justify-center rounded text-muted-foreground transition-colors hover:text-foreground disabled:opacity-40"
+            className="inline-flex size-6 shrink-0 items-center justify-center rounded text-muted-foreground transition-colors duration-fast ease-standard hover:text-foreground disabled:opacity-40"
           >
             <ChevronsUpDown className={cyclingModel ? 'size-3.5 animate-pulse' : 'size-3.5'} />
           </button>

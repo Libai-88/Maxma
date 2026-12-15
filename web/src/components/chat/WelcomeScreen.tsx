@@ -14,7 +14,7 @@ export function WelcomeScreen({ onStart }: { onStart: (message: string) => void 
           type="button"
           title={prompt}
           onClick={() => onStart(prompt)}
-          className="min-h-9 rounded-md px-2 py-2 text-ui text-muted-foreground transition-colors hover:bg-accent hover:text-link"
+          className="min-h-9 rounded-md px-2 py-2 text-ui text-muted-foreground transition-colors duration-fast ease-standard hover:bg-accent hover:text-link"
         >
           {title}
         </button>

@@ -30,7 +30,7 @@ function OverlaySkeleton({ side }: { side: 'center' | 'left' }) {
   return (
     <div className="fixed inset-0 z-50 bg-black/15 backdrop-blur-[2px]" aria-busy="true" aria-label="正在打开">
       {side === 'center' ? (
-        <div className="mx-auto mt-[12vh] w-[min(680px,92vw)] rounded-xl border border-border bg-popover p-2 shadow-lg">
+        <div className="mx-auto mt-[12vh] w-[min(680px,92vw)] rounded-xl border border-border bg-popover p-2 elev-3">
           <div className="mb-2 flex items-center gap-2 px-2 py-1.5">
             <Skeleton className="size-4 rounded" />
             <Skeleton className="h-3 w-28" />
@@ -40,7 +40,7 @@ function OverlaySkeleton({ side }: { side: 'center' | 'left' }) {
           </div>
         </div>
       ) : (
-        <div className="h-full w-[min(360px,84vw)] border-r border-border bg-popover p-3 shadow-xl">
+        <div className="h-full w-[min(360px,84vw)] border-r border-border bg-popover p-3 elev-3">
           <div className="flex flex-col gap-2">
             {[0, 1, 2, 3].map((row) => <Skeleton key={row} className="h-9" />)}
           </div>
