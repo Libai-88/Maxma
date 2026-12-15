@@ -47,6 +47,8 @@ config/stickers/manifest.json
 # Runtime user data (never commit)
 api/data/const-sessions/
 api/data/maxma.db
+api/data/maxma.db-wal
+api/data/maxma.db-shm
 api/data/settings_overrides.json
 api/data/pi/
 api/data/user_rules.json
