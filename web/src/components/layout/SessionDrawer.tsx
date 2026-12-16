@@ -21,7 +21,7 @@ import { cn } from '@/lib/utils'
  *      鼠标移上去时才让位给删除按钮，行宽不跳。
  */
 /** 行高固定才能用占位撑出滚动高度；>200 行启用窗口，DOM 只保留可见区。 */
-const SESSION_ROW_H = 32
+const SESSION_ROW_H = 36
 const SESSION_OVERSCAN = 8
 const SESSION_WINDOW_THRESHOLD = 200
 
@@ -150,7 +150,7 @@ export function SessionDrawer({ open, onClose }: { open: boolean; onClose: () =>
 
   return (
     <div className="flex h-full w-64 shrink-0 flex-col border-r border-[var(--nd-rule-strong)] bg-background" aria-label="会话列表">
-      <div className="flex h-14 items-center justify-between border-b border-[var(--nd-rule-strong)] px-3">
+      <div className="flex h-14 items-center justify-between border-b border-[var(--nd-rule-strong)] px-4">
         <span className="font-mono text-micro text-muted-foreground">sessions</span>
         <div className="flex items-center gap-1">
           <Button variant="ghost" size="icon-sm" onClick={() => void handleCreate()} aria-label="新建会话"><Plus /></Button>
@@ -159,15 +159,15 @@ export function SessionDrawer({ open, onClose }: { open: boolean; onClose: () =>
       </div>
 
       {sessions.length > 0 && (
-        <div className="border-b border-[var(--nd-rule)] px-2 py-2">
+        <div className="border-b border-[var(--nd-rule)] px-3 py-3">
           <label className="relative flex items-center">
-            <Search className="pointer-events-none absolute left-2 size-3.5 text-muted-foreground" aria-hidden />
+            <Search className="pointer-events-none absolute left-3 size-3.5 text-muted-foreground" aria-hidden />
             <input
               ref={searchRef}
               value={query}
               placeholder="搜索会话…"
               aria-label="搜索会话"
-              className="w-full rounded-sm border-y border-[var(--nd-rule-strong)] bg-[var(--nd-paper)] py-1.5 pr-7 pl-7 text-ui text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-brand"
+              className="w-full rounded-md border-y border-[var(--nd-rule-strong)] bg-[var(--nd-paper)] py-2 pr-9 pl-9 text-ui text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-brand"
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === 'ArrowDown') {
@@ -200,7 +200,7 @@ export function SessionDrawer({ open, onClose }: { open: boolean; onClose: () =>
               <button
                 type="button"
                 aria-label="清除搜索"
-                className="absolute right-1 flex size-5 items-center justify-center rounded-sm text-muted-foreground hover:text-foreground"
+                className="absolute right-1.5 flex size-6 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
                 onClick={() => setQuery('')}
               >
                 <X className="size-3" />
@@ -209,7 +209,7 @@ export function SessionDrawer({ open, onClose }: { open: boolean; onClose: () =>
           </label>
           {/* 搜索时把「命中几条 / 一共几条」摆出来：只看到三五条命中，人不知道是筛出来了还是丢了几条。 */}
           {query.trim() && (
-            <div className="mt-1 px-0.5 font-mono text-micro text-muted-foreground tabular-nums">
+            <div className="mt-2 px-0.5 font-mono text-micro text-muted-foreground tabular-nums">
               匹配 {visible.length} / 已加载 {sessions.length}{historyHasMore ? '+' : ''}
             </div>
           )}
@@ -250,7 +250,7 @@ export function SessionDrawer({ open, onClose }: { open: boolean; onClose: () =>
               data-session-index={index}
               style={{ height: SESSION_ROW_H, boxSizing: 'border-box' }}
               className={cn(
-                'group flex items-center gap-1 border-b border-[var(--nd-rule)] py-1.5 pl-2 pr-1 transition-colors duration-fast ease-standard',
+                'group flex items-center gap-2 border-b border-[var(--nd-rule)] py-2 pl-3 pr-2 transition-colors duration-fast ease-standard',
                 active ? 'border-l-2 border-l-brand text-foreground' : 'border-l-2 border-l-transparent hover:bg-[var(--nd-paper-sunken)]',
                 onCursor && !active && 'bg-foreground/[0.04]',
               )}

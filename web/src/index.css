@@ -82,7 +82,7 @@
   max-height: min(26dvh, 16rem);
   overflow-y: auto;
 }
-.chat-column[data-empty='true'] [data-slot='composer'] textarea { min-height: 72px; }
+.chat-column[data-empty='true'] [data-slot='composer'] textarea { min-height: 64px; }
 .chat-column [data-slot='composer'] textarea { max-height: min(25dvh, 200px); font-size: var(--text-body); }
 @media (prefers-reduced-motion: no-preference) {
   .chat-column[data-empty='false'] .chat-input { animation: composer-arrive 180ms var(--nd-ease); }

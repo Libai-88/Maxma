@@ -14,21 +14,11 @@ import {
 } from "@/components/ui/dropdown-menu"
 
 /**
- * Where a message is written: a pane of glass holding, on one line that
- * wraps, whatever is offered before the text (`leading`: an attach button),
- * whatever is attached (`tags`), the text itself, and the mark that sends it.
+ * Message composer: attachments and context sit above a full-width text area,
+ * while secondary tools live on a bottom bar with the send/stop action.
  *
- * The send mark has no block behind it in any state: the button is its mark,
- * and the mark's brightness says what it will do. Ready to send it is as
- * bright as the text being typed; with nothing to send it is dim; while a
- * turn runs (`running`) it is the quiet square that stops it.
- *
- * Enter sends, Shift+Enter breaks the line. Backspace at the very start of
- * the text is handed to `onBackspaceAtStart`, for reaching the tag before it.
- *
- * A menu hanging above the line (`/` commands, `@` mentions) can claim a key
- * first through `onKeyDownBeforeSend`: return true and the key is spent there,
- * so Enter picks a candidate instead of sending half a command.
+ * Enter sends and Shift+Enter breaks the line. Menus can claim keys first
+ * through `onKeyDownBeforeSend`, so Enter picks a candidate instead of sending.
  */
 function Composer({
   value,
@@ -115,31 +105,25 @@ function Composer({
     <div
       data-slot="composer"
       className={cn(
-        "group/composer relative rounded-[12px] border border-[var(--nd-rule-strong)] bg-[var(--nd-paper)] py-2 pr-1 pl-2 transition-colors duration-fast ease-standard focus-within:border-brand/70",
+        "group/composer relative rounded-[14px] border border-[var(--nd-rule-strong)] bg-[var(--nd-paper)] p-3 transition-[border-color,box-shadow,background-color] duration-fast ease-standard focus-within:border-brand/75 focus-within:shadow-[0_0_0_3px_var(--nd-brand-wash)]",
         className
       )}
       {...props}
     >
-      {above && <div className="flex flex-wrap gap-2 px-1.5 pt-0.5 pb-2">{above}</div>}
-      {/* items-end keeps both controls pinned to the last line once the
-          textarea grows. On one line every child is 32px tall, so that reads
-          as centred. Wraps when the tags and the input can no longer share a
-          line, which drops the input onto its own row instead of crushing it. */}
-      <div className="flex flex-wrap items-end gap-1">
-        {leading}
-        {tags}
-        {/* The text and the mark that sends it stay together: when the tags
-            leave them no room on the line, both go to the next one, and the
-            mark is never left on a line of its own. */}
-        <div className={cn("flex min-w-48 flex-1 items-end gap-1", Boolean(tags) && "ml-1.5", !leading && !tags && "pl-1.5")}>
-          <textarea
-            {...textareaProps}
-            ref={textarea}
-            rows={1}
-            value={value}
-            placeholder={placeholder}
-            onChange={(event) => onValueChange(event.target.value)}
-            onKeyDown={(event) => {
+      {(above || tags) && (
+        <div className="mb-2 flex flex-wrap items-center gap-2 px-0.5">
+          {above}
+          {tags}
+        </div>
+      )}
+      <textarea
+        {...textareaProps}
+        ref={textarea}
+        rows={1}
+        value={value}
+        placeholder={placeholder}
+        onChange={(event) => onValueChange(event.target.value)}
+        onKeyDown={(event) => {
               // Enter that picks a candidate in an input method belongs to the
               // input method, not to sending. Safari reports that key after
               // composition has ended, with keyCode 229 as the only sign.
@@ -161,49 +145,50 @@ function Composer({
                 event.preventDefault()
                 submit()
               }
-            }}
-            onPaste={(event) => {
+        }}
+        onPaste={(event) => {
               // 截图/复制的图片、从资源管理器复制的文件走这里；纯文本照常贴。
               if (!onPasteFiles) return
               const files = Array.from(event.clipboardData?.files ?? [])
               if (files.length === 0) return
               event.preventDefault()
               onPasteFiles(files)
-            }}
-            onDragOver={(event) => {
+        }}
+        onDragOver={(event) => {
               if (!onDropFiles) return
               // 必须 preventDefault 才允许放下；否则浏览器会直接导航到该文件。
               if (event.dataTransfer?.types.includes("Files")) event.preventDefault()
-            }}
-            onDrop={(event) => {
+        }}
+        onDrop={(event) => {
               if (!onDropFiles) return
               const files = Array.from(event.dataTransfer?.files ?? [])
               if (files.length === 0) return
               event.preventDefault()
               onDropFiles(files)
-            }}
-            className={cn(
-              // The placeholder keeps to one line: wrapped, it makes an empty box two lines tall.
-              "scrollbar-thin max-h-50 min-w-0 flex-1 resize-none bg-transparent py-1.5 text-sm leading-6 text-foreground outline-none placeholder:overflow-hidden placeholder:text-ellipsis placeholder:whitespace-nowrap placeholder:text-muted-foreground"
-            )}
-          />
-          <Button
-            size="icon"
-            aria-label={stops ? stopLabel : sendLabel}
-            disabled={!stops && !ready}
-            onClick={stops ? onStop : submit}
-            className={cn(
-              "shrink-0 rounded-md bg-transparent transition-colors duration-fast ease-standard hover:bg-accent",
-              stops
-                ? "text-muted-foreground hover:text-foreground"
-                : ready
-                  ? "bg-primary text-primary-foreground hover:bg-primary/90"
-                  : "text-muted-foreground/50 hover:bg-transparent disabled:opacity-100"
-            )}
-          >
-            <Icon className={cn("size-4", stops && "size-2.5 fill-current")} />
-          </Button>
-        </div>
+        }}
+        className={cn(
+          // The placeholder keeps to one line: wrapped, it makes an empty box two lines tall.
+          "scrollbar-thin block max-h-50 min-w-0 w-full resize-none bg-transparent px-0.5 py-0.5 text-sm leading-6 text-foreground outline-none placeholder:overflow-hidden placeholder:text-ellipsis placeholder:whitespace-nowrap placeholder:text-muted-foreground"
+        )}
+      />
+      <div className="mt-2.5 flex min-h-8 items-center justify-between gap-3 border-t border-[var(--nd-rule)] pt-2.5">
+        {leading ? <div className="flex min-w-0 flex-wrap items-center gap-1.5">{leading}</div> : <span aria-hidden />}
+        <Button
+          size="icon"
+          aria-label={stops ? stopLabel : sendLabel}
+          disabled={!stops && !ready}
+          onClick={stops ? onStop : submit}
+          className={cn(
+            "size-8 shrink-0 rounded-lg bg-transparent transition-colors duration-fast ease-standard hover:bg-accent",
+            stops
+              ? "text-muted-foreground hover:text-foreground"
+              : ready
+                ? "bg-primary text-primary-foreground hover:bg-primary/90"
+                : "text-muted-foreground/50 hover:bg-transparent disabled:opacity-100"
+          )}
+        >
+          <Icon className={cn("size-4", stops && "size-2.5 fill-current")} />
+        </Button>
       </div>
     </div>
   )
@@ -221,7 +206,7 @@ function ComposerFooter({ className, ...props }: React.ComponentProps<"div">) {
       // 实测：这一排是 nowrap，窄到 320px 以下时整排溢出父容器，而先被牺牲的是
       // 最右边的「输入 / 唤起命令」——被压成 12px 宽的一条缝。改成允许换行，
       // 并让右侧提示整块保宽（shrink-0），放不下就换到下一行，而不是压扁。
-      className={cn("mt-1 flex flex-wrap items-center gap-x-1 gap-y-1 pr-[9px] pl-2.5 [&>[data-slot=composer-footer-end]]:ml-auto", className)}
+      className={cn("mt-2 flex flex-wrap items-center gap-x-1.5 gap-y-1.5 px-1 [&>[data-slot=composer-footer-end]]:ml-auto", className)}
       {...props}
     />
   )
@@ -304,7 +289,7 @@ function ComposerPick<T extends string>({
         aria-label={`${label}：${currentLabel}`}
         title={title}
         className={cn(
-          "glass-held flex h-6 items-center gap-1 rounded-sm px-1.5 text-meta transition-colors duration-fast ease-standard outline-none hover:text-foreground focus-visible:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/55 aria-expanded:text-foreground",
+          "glass-held flex h-7 items-center gap-1 rounded-md px-2 text-meta transition-colors duration-fast ease-standard outline-none hover:text-foreground focus-visible:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/55 aria-expanded:text-foreground",
           quiet ? "text-muted-foreground/60" : "text-muted-foreground",
         )}
       >

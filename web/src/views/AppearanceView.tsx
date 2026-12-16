@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ArrowUp, Check, Moon, Sun } from 'lucide-react'
+import { ArrowUp, Check, Mic, Moon, Paperclip, Sun } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import {
   applyTheme,
@@ -53,63 +53,75 @@ function modeLabel(mode: ThemeMode) {
  *  sample book never keeps a second copy of the palette in TSX. */
 function ThemePreview({ theme }: { theme: ThemeId }) {
   return (
-    <div className={cn('nd-preview border border-[var(--nd-rule)]', modeOf(theme) === 'dark' && 'dark')} data-theme={theme}>
-      <div className="grid grid-cols-1 sm:grid-cols-[92px_minmax(0,1fr)]">
-        <aside className="hidden flex-col gap-1 border-r border-[var(--nd-rule)] bg-[var(--background)] p-3 sm:flex" aria-hidden="true">
-          <div className="flex items-center gap-1.5 pb-2">
-            <span className="block size-2 border border-[var(--primary)]" />
+    <div
+      className={cn(
+        'nd-preview overflow-hidden rounded-xl border border-[var(--nd-rule-strong)] bg-[var(--background)]',
+        modeOf(theme) === 'dark' && 'dark',
+      )}
+      data-theme={theme}
+    >
+      <div className="grid grid-cols-1 sm:grid-cols-[104px_minmax(0,1fr)]">
+        <aside className="hidden flex-col gap-1.5 border-r border-[var(--nd-rule)] bg-[var(--nd-paper)] p-3.5 sm:flex" aria-hidden="true">
+          <div className="flex items-center gap-2 pb-3">
+            <span className="nd-mark flex size-6 items-center justify-center font-heading text-caption font-semibold text-[var(--brand)]">M</span>
             <span className="font-heading text-meta font-semibold text-[var(--foreground)]">Maxma</span>
           </div>
-          <span className="border-l-2 border-[var(--primary)] py-1.5 pl-2 font-mono text-micro text-[var(--foreground)]">对话</span>
-          <span className="border-l-2 border-transparent py-1.5 pl-2 font-mono text-micro text-[var(--muted-foreground)]">任务</span>
-          <span className="border-l-2 border-transparent py-1.5 pl-2 font-mono text-micro text-[var(--muted-foreground)]">项目</span>
+          <span className="rounded-md border-l-2 border-[var(--clash)] bg-[var(--nd-brand-wash)] py-2 pr-2 pl-2.5 font-mono text-micro text-[var(--foreground)]">对话</span>
+          <span className="border-l-2 border-transparent py-2 pl-2.5 font-mono text-micro text-[var(--muted-foreground)]">任务</span>
+          <span className="border-l-2 border-transparent py-2 pl-2.5 font-mono text-micro text-[var(--muted-foreground)]">项目</span>
         </aside>
 
         <div className="bg-[var(--background)] p-4">
-          <div className="flex items-center justify-between gap-3 border-b border-[var(--nd-rule-strong)] pb-2">
+          <div className="flex items-center justify-between gap-3 border-b border-[var(--nd-rule-strong)] pb-3">
             <span className="text-ui font-medium text-[var(--foreground)]">对话</span>
-            <span className="font-mono text-micro text-[var(--muted-foreground)]">Maxma</span>
+            <span className="rounded-full bg-[var(--nd-clash-wash)] px-2 py-0.5 font-mono text-micro text-[var(--clash)]">Maxma</span>
           </div>
-          <div className="mt-3 flex justify-end">
-            <div className="max-w-[86%] rounded-[6px] border border-[var(--nd-rule)] bg-[var(--card)] px-2.5 py-2">
+          <div className="mt-3.5 flex justify-end">
+            <div className="max-w-[88%] rounded-lg border border-[var(--nd-rule)] bg-[var(--nd-paper-raised)] px-3 py-2.5">
               <span className="font-mono text-caption text-[var(--muted-foreground)]">你</span>
               <p className="mt-1 text-meta leading-relaxed text-[var(--foreground)]">整理这份项目需求，并给出执行计划。</p>
             </div>
           </div>
-          <div className="mt-2.5 border-l-2 border-[var(--primary)] pl-2.5">
+          <div className="mt-3 border-l-2 border-[var(--primary)] pl-3">
             <div className="flex items-baseline justify-between gap-2">
               <span className="font-mono text-caption text-[var(--muted-foreground)]">Maxma</span>
               <span className="font-mono text-caption text-[var(--muted-foreground)]">3 步</span>
             </div>
             <p className="mt-1 text-meta leading-relaxed text-[var(--foreground)]">已整理为需求确认、资料读取和结果汇总。</p>
-            <div className="mt-2 flex gap-1.5">
+            <div className="mt-2.5 flex gap-2">
               <span className="inline-flex h-6 items-center border border-[var(--primary)] bg-[var(--primary)] px-2 text-caption font-medium text-[var(--primary-foreground)]">
                 确认执行
               </span>
-              <span className="inline-flex h-6 items-center border border-[var(--nd-rule-strong)] px-2 text-caption text-[var(--foreground)]">
+              <span className="inline-flex h-6 items-center border border-[var(--nd-rule-strong)] bg-[var(--nd-paper-sunken)] px-2 text-caption text-[var(--foreground)]">
                 调整
               </span>
             </div>
-            <div className="mt-2.5 border border-[var(--nd-rule)] bg-[var(--card)] p-2">
+            <div className="mt-3 border border-[var(--nd-rule)] bg-[var(--nd-paper)] p-2.5">
               <div className="flex items-baseline justify-between gap-2 font-mono text-caption text-[var(--muted-foreground)]">
                 <span>执行进度</span>
                 <span>1 / 3</span>
               </div>
-              <div className="mt-1.5 h-0.5 w-full bg-[var(--nd-rule)]" aria-hidden="true">
-                <div className="h-full w-1/3 bg-[var(--primary)]" />
+              <div className="mt-2 h-1 w-full overflow-hidden rounded-full bg-[var(--nd-rule)]" aria-hidden="true">
+                <div className="h-full w-1/3 rounded-full bg-[var(--primary)]" />
               </div>
-              <div className="mt-1.5 flex items-center gap-1.5 text-caption">
+              <div className="mt-2 flex items-center gap-2 text-caption">
                 <span className="size-1.5 rounded-full bg-[var(--clash)]" />
                 <span className="min-w-0 flex-1 truncate text-[var(--foreground)]">整理当前对话</span>
                 <span className="font-mono text-[var(--muted-foreground)]">完成</span>
               </div>
             </div>
           </div>
-          <div className="mt-3 flex items-center gap-2 rounded-[6px] border border-[var(--nd-rule-strong)] bg-[var(--nd-paper)] px-2 py-1.5">
-            <span className="min-w-0 flex-1 truncate text-caption text-[var(--muted-foreground)]">输入消息…</span>
-            <span className="inline-flex size-5 shrink-0 items-center justify-center bg-[var(--primary)] text-[var(--primary-foreground)]">
-              <ArrowUp className="size-3" />
-            </span>
+          <div className="mt-3.5 rounded-lg border border-[var(--nd-rule-strong)] bg-[var(--nd-paper)] p-2.5">
+            <span className="block px-1 text-caption text-[var(--muted-foreground)]">输入消息…</span>
+            <div className="mt-2 flex items-center justify-between gap-2 border-t border-[var(--nd-rule)] pt-2">
+              <div className="flex items-center gap-1.5 text-[var(--muted-foreground)]" aria-hidden="true">
+                <Paperclip className="size-3" />
+                <Mic className="size-3" />
+              </div>
+              <span className="inline-flex size-6 shrink-0 items-center justify-center rounded-md bg-[var(--primary)] text-[var(--primary-foreground)]">
+                <ArrowUp className="size-3.5" />
+              </span>
+            </div>
           </div>
         </div>
       </div>
@@ -286,8 +298,16 @@ export default function AppearanceView() {
                 <p className="theme-choice-desc">{family.desc}</p>
                 <div className="theme-swatches" aria-hidden="true">
                   {MODES.map((mode) => (
-                    <div key={mode} data-theme={themeId(family.id, mode)} className={cn('theme-swatch flex items-end', mode === 'dark' && 'dark')}>
-                      <span className="h-1 w-full" style={{ background: 'var(--primary)' }} />
+                    <div key={mode} data-theme={themeId(family.id, mode)} className={cn('theme-swatch', mode === 'dark' && 'dark')}>
+                      <div className="theme-swatch-stage">
+                        <div className="theme-swatch-panel">
+                          <span className="theme-swatch-line" />
+                          <span className="theme-swatch-line theme-swatch-line--short" />
+                        </div>
+                        <span className="theme-swatch-accent" />
+                        <span className="theme-swatch-clash" />
+                      </div>
+                      <span className="theme-swatch-label">{modeLabel(mode)}</span>
                     </div>
                   ))}
                 </div>

@@ -18,14 +18,14 @@ export function ExtCard({
   description?: string
 }) {
   return (
-    <div className="border-b border-[var(--nd-rule)] py-2.5">
-      <div className="flex items-baseline justify-between gap-2">
+    <div className="border-b border-[var(--nd-rule)] py-3.5">
+      <div className="flex items-baseline justify-between gap-3">
         <span className="text-ui font-medium text-foreground">{name}</span>
         {source && (
           <span className={cn('shrink-0 font-mono text-micro', sourceWarn ? 'text-destructive' : 'text-muted-foreground')}>{source}</span>
         )}
       </div>
-      {description && <div className="mt-0.5 text-meta leading-relaxed text-muted-foreground">{description}</div>}
+      {description && <div className="mt-1 text-meta leading-relaxed text-muted-foreground">{description}</div>}
     </div>
   )
 }

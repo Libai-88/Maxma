@@ -591,7 +591,7 @@ export function ChatInput(props: ChatInputProps) {
   return (
     <div className="chat-input shrink-0 px-3 pb-3 sm:px-4">
       {notice && (
-        <div className="mx-auto mb-2 flex max-w-3xl items-center justify-between border-y border-[var(--nd-rule)] px-2 py-1.5 font-mono text-micro text-muted-foreground">
+        <div className="mx-auto mb-2.5 flex max-w-3xl items-center justify-between gap-3 rounded-lg border border-[var(--nd-rule)] bg-[var(--nd-paper)] px-3.5 py-2.5 font-mono text-micro text-muted-foreground">
           <span className="min-w-0 flex-1 truncate">{notice}</span>
           <div className="flex items-center gap-2">
             <button className="text-foreground hover:underline" onClick={() => { void safeCopyText(notice) }}>复制</button>
@@ -697,7 +697,7 @@ export function ChatInput(props: ChatInputProps) {
               />
               <button
                 type="button"
-                className={cn('flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground', interactive, focusRing, 'hover:bg-accent hover:text-foreground disabled:opacity-50')}
+                className={cn('flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground', interactive, focusRing, 'hover:bg-accent hover:text-foreground disabled:opacity-50')}
                 onClick={() => setAttachMenu((v) => !v)}
                 disabled={uploading || busy}
                 aria-label="添加附件：文件、文件夹、链接或表情"
@@ -707,7 +707,7 @@ export function ChatInput(props: ChatInputProps) {
               </button>
               <button
                 type="button"
-                className={cn('flex size-7 shrink-0 items-center justify-center rounded-md', interactive, focusRing,
+                className={cn('flex size-8 shrink-0 items-center justify-center rounded-lg', interactive, focusRing,
                   dictation.listening ? 'text-foreground' : 'text-muted-foreground hover:bg-accent hover:text-foreground')}
                 onClick={() => {
                   const message = dictation.toggle((chunk) => setText((prev) => (prev ? `${prev} ${chunk}` : chunk)))
@@ -722,7 +722,9 @@ export function ChatInput(props: ChatInputProps) {
               </button>
             </>
           }
-          tags={<ComposerTags refs={refs} contextItems={contextItems} onRemoveRef={(index) => setRefs((prev) => prev.filter((_, j) => j !== index))} onRemoveContext={dropContextItem} />}
+          tags={allRefs.length > 0 || contextItems.length > 0
+            ? <ComposerTags refs={refs} contextItems={contextItems} onRemoveRef={(index) => setRefs((prev) => prev.filter((_, j) => j !== index))} onRemoveContext={dropContextItem} />
+            : undefined}
         />
         {isStreaming && (
           <CollaborationControls
