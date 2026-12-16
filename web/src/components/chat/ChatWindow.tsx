@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, useCallback, useLayoutEffect } from 'react'
+import { useEffect, useMemo, useRef, useState, useCallback, useLayoutEffect, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { ArrowDown, Check, Copy, Pencil, Pin, RefreshCw, Volume2, Square, MessageSquareQuote } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
@@ -13,7 +13,7 @@ import { safeCopyText } from '@/lib/clipboard'
 import { LOST_STREAM_PLACEHOLDER } from '@/lib/streamReconcile'
 import { useTtsRuntime, stopSpeaking, speakText } from '@/hooks/useTts'
 import { useSetting } from '@/hooks/useSetting'
-import { chatSessionAliveCache } from '@/hooks/sessionAliveCache'
+import { chatSessionAliveCache, type ScrollAnchor } from '@/hooks/sessionAliveCache'
 import type { ChatTurn, ToolCall, TurnEvent, AskUserInteraction, TurnUsage } from '@/types'
 import type { ParsedRef } from '@/utils/references'
 import { cn } from '@/lib/utils'
@@ -22,6 +22,10 @@ import { StickerRichText } from '@/components/common/StickerRichText'
 import { ChatGenUiBlock } from '@/genui/ChatGenUiBlock'
 import { Sticker } from '@/components/common/Sticker'
 import { HistoryImage } from '@/components/chat/HistoryImage'
+import { useFrontendStore } from '@/stores/frontend'
+import { formatDuration } from '@/lib/datetime'
+import { Trace, TraceLine, type TraceStatus } from '@/components/ui/trace'
+import type { PlanCard } from '@/types/chatEvents/interaction'
 
 /** StepGroup 是 memo 的：labels 必须是模块级常量，否则每次渲染都换引用、memo 全失效。 */
 const STEP_LABELS = { detail: '调用参数', output: '输出', error: '错误' }
@@ -65,7 +69,7 @@ export interface ChatWindowProps {
   onDismissError: () => void
   onCite: (ref: ParsedRef) => void
   onPin: (payload: { type: 'code' | 'table' | 'summary'; title: string; content: string; sourceTool?: string }) => void
-  onPlanRespond?: (payload: unknown) => void
+  onPlanRespond?: (payload: { action: string; data?: unknown }) => boolean | void
   /**
    * 生成式界面里的动作（`SendToChat` / `@ToAssistant`）落成一条真实的用户消息。
    * 返回 `false` 表示当前不能发送（未连接 / 正在生成），调用方负责提示。
@@ -132,6 +136,9 @@ function toolToStep(tc: ToolCall, turnId: string, index: number): Step {
     ...(tc.parentCallId ? { nested: true } : {}),
     ...(tc.images && tc.images.length > 0 ? { images: tc.images } : {}),
     ...(tc.imageRefs && tc.imageRefs.length > 0 ? { imageRefs: tc.imageRefs } : {}),
+    elapsed: tc.elapsed,
+    toolName: tc.name,
+    ...(tc.toolData ? { toolData: tc.toolData } : {}),
   }
   if (tc.status === 'error') {
     step.error = tc.output ?? '工具执行失败'
@@ -223,6 +230,121 @@ function MultiChoiceCard({ interaction, options, onAction }: { interaction: AskU
   )
 }
 
+const PLAN_STATUS_TEXT: Record<PlanCard['status'], string> = {
+  pending: '待确认',
+  approved: '已完成',
+  modified: '已修改',
+  rejected: '已拒绝',
+  running: '执行中',
+  failed: '执行失败',
+  replanning: '重新规划中',
+}
+
+function planStepStatus(status: string | undefined): TraceStatus {
+  if (status === 'done') return 'done'
+  if (status === 'running') return 'running'
+  if (status === 'failed') return 'error'
+  if (status === 'skipped') return 'skipped'
+  return 'pending'
+}
+
+function PlanCardView({
+  plan,
+  onRespond,
+}: {
+  plan: PlanCard
+  onRespond?: ChatWindowProps['onPlanRespond']
+}) {
+  const [editing, setEditing] = useState(false)
+  const [draft, setDraft] = useState(plan.planText || plan.steps.join('\n'))
+  const [submitted, setSubmitted] = useState(false)
+  const respond = (action: 'approve' | 'modify' | 'reject', modifiedPlan?: string) => {
+    if (!onRespond) return
+    const ok = onRespond({ action: 'plan_respond', data: { planId: plan.planId, action, ...(modifiedPlan ? { modifiedPlan } : {}) } })
+    if (ok !== false) {
+      setSubmitted(true)
+      if (action === 'modify') setEditing(false)
+    }
+  }
+  const status = plan.status
+  const statusText = submitted && plan.status === 'pending' ? '已提交' : PLAN_STATUS_TEXT[plan.status]
+
+  return (
+    <section
+      data-slot="plan-card"
+      data-status={status}
+      aria-label={`执行计划，${statusText}`}
+      className={cn(
+        'flex min-w-0 flex-col rounded-xl border border-[var(--nd-rule)] border-l-2 border-l-link bg-[var(--nd-paper)] p-4',
+        status === 'rejected' && 'border-l-[var(--nd-rule-strong)] opacity-85',
+        status === 'failed' && 'border-l-destructive',
+      )}
+    >
+      <header className="flex items-center justify-between gap-3">
+        <p className="nd-eyebrow">执行计划</p>
+        <span
+          className={cn(
+            'shrink-0 rounded-md px-2 py-0.5 font-mono text-micro',
+            status === 'pending' && 'bg-link/10 text-link',
+            status === 'running' && 'bg-link/10 text-link',
+            status === 'failed' && 'bg-destructive/10 text-destructive',
+            status !== 'pending' && status !== 'running' && status !== 'failed' && 'bg-foreground/5 text-muted-foreground',
+          )}
+        >
+          {statusText}
+        </span>
+      </header>
+      {plan.steps.length > 0 && (
+        <Trace className="mt-3 gap-2">
+          {plan.steps.map((st, i) => {
+            const desc = typeof st === 'string' ? st : (st as { description?: string }).description ?? JSON.stringify(st)
+            return (
+              <TraceLine
+                key={i}
+                status={planStepStatus(plan.stepStatuses?.[String(i)])}
+                title={desc}
+                wrapTitle
+                className="w-full items-start"
+                titleClassName={plan.stepStatuses?.[String(i)] === 'done' ? 'text-muted-foreground line-through decoration-border' : undefined}
+              />
+            )
+          })}
+        </Trace>
+      )}
+      {plan.planText && (
+        <div className="mt-3 max-h-56 overflow-auto scrollbar-thin rounded-lg border border-[var(--nd-rule)] bg-[var(--nd-paper-sunken)] px-3 py-2 text-meta leading-relaxed whitespace-pre-wrap text-muted-foreground">
+          {plan.planText}
+        </div>
+      )}
+      {plan.status === 'pending' && !submitted && onRespond && (
+        <div className="mt-3.5 flex flex-col gap-2 border-t border-[var(--nd-rule)] pt-3">
+          {editing ? (
+            <>
+              <textarea
+                aria-label="修改计划"
+                value={draft}
+                onChange={(event) => setDraft(event.target.value)}
+                rows={6}
+                className="w-full resize-y rounded-lg border border-[var(--nd-rule-strong)] bg-[var(--nd-paper)] px-3 py-2 text-ui leading-relaxed outline-none focus-visible:border-brand"
+              />
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Button size="sm" disabled={!draft.trim()} onClick={() => respond('modify', draft.trim())}>提交修改</Button>
+                <Button size="sm" variant="ghost" onClick={() => { setEditing(false); setDraft(plan.planText || plan.steps.join('\n')) }}>取消</Button>
+              </div>
+            </>
+          ) : (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Button size="sm" onClick={() => respond('approve')}>批准执行</Button>
+              <Button size="sm" variant="outline" onClick={() => setEditing(true)}>修改计划</Button>
+              <Button size="sm" variant="destructive" onClick={() => respond('reject')}>拒绝</Button>
+            </div>
+          )}
+        </div>
+      )}
+    </section>
+  )
+}
+
 function CopyButton({ text, label = '复制' }: { text: string; label?: string }) {
   const [copied, setCopied] = useState(false)
   return (
@@ -237,7 +359,7 @@ function CopyButton({ text, label = '复制' }: { text: string; label?: string }
   )
 }
 
-function TurnBlock({ turn, isLast, hideThinking, onAction, onCite, onPin, onSendToChat }: {
+function TurnBlock({ turn, isLast, hideThinking, onAction, onCite, onPin, onSendToChat, onPlanRespond }: {
   turn: ChatTurn
   isLast: boolean
   /** hideThinkingBlock 设置：只隐藏思考块，becameAnswer 的答案正文不受影响。 */
@@ -246,10 +368,14 @@ function TurnBlock({ turn, isLast, hideThinking, onAction, onCite, onPin, onSend
   onCite: ChatWindowProps['onCite']
   onPin: ChatWindowProps['onPin']
   onSendToChat?: ChatWindowProps['onSendToChat']
+  onPlanRespond?: ChatWindowProps['onPlanRespond']
 }) {  const speaking = useTtsRuntime((s) => s.speaking)
+  const isKanna = useFrontendStore((state) => state.frontend === 'kanna')
   // 历史轮次的步骤在流式期间不变：签名不变就复用数组，StepGroup 的 memo 才真正生效。
   const stepsKey = turn.events
-    .map((e) => (e.kind === 'tool' ? `${e.status}:${e.output?.length ?? 0}:${e.input.length}` : e.kind))
+    .map((e) => (e.kind === 'tool'
+      ? `${e.status}:${e.output?.length ?? 0}:${e.input.length}:${e.elapsed ?? ''}:${e.toolData ? Object.keys(e.toolData).length : 0}`
+      : e.kind))
     .join('|')
   const steps = useMemo(
     () => turn.events
@@ -289,11 +415,21 @@ function TurnBlock({ turn, isLast, hideThinking, onAction, onCite, onPin, onSend
   const planCard = turn.planCard
 
   return (
-    <article className={cn('group/turn flex flex-col gap-2', !isLast && 'turn-virtual')} aria-label={turn.userMessage ? '对话轮次' : undefined}>
+    <article
+      data-message-id={turn.id}
+      data-scroll-anchor={turn.userMessage ? 'true' : 'false'}
+      className={cn('group/turn flex flex-col gap-2', !isLast && 'turn-virtual')}
+      aria-label={turn.userMessage ? '对话轮次' : undefined}
+    >
       {turn.userMessage && (
         <div className="flex items-start justify-end gap-2">
-          <div className="max-w-[78%] break-words rounded-[8px] border border-[var(--nd-rule)] bg-[var(--nd-paper-raised)] px-4 py-3 text-body leading-relaxed text-foreground">
-            <p className="nd-eyebrow mb-1.5">你</p>
+          <div
+            className={cn(
+              'max-w-[78%] break-words rounded-lg border border-[var(--nd-rule)] px-4 py-3 text-body leading-relaxed text-foreground',
+              isKanna ? 'kanna-user-bubble bg-[var(--nd-paper)] py-2.5' : 'bg-[var(--nd-paper-raised)]',
+            )}
+          >
+            {!isKanna && <p className="nd-eyebrow mb-1.5">你</p>}
             <StickerRichText content={turn.userMessage} markdown={false} />
             {turn.images && turn.images.length > 0 && (
               <div className="mt-2 flex flex-wrap gap-2">
@@ -303,7 +439,7 @@ function TurnBlock({ turn, isLast, hideThinking, onAction, onCite, onPin, onSend
                     src={src}
                     alt="随消息发送的图片"
                     loading="lazy"
-                    className="max-h-56 max-w-full rounded-[6px] border border-[var(--nd-rule)] object-contain"
+                    className="max-h-56 max-w-full rounded-md border border-[var(--nd-rule)] object-contain"
                   />
                 ))}
               </div>
@@ -320,7 +456,15 @@ function TurnBlock({ turn, isLast, hideThinking, onAction, onCite, onPin, onSend
       )}
 
       {thinkings.map((t, i) => (
-        <Reasoning key={i} thinking={!t.done} label={`思考${t.elapsed ? ` · ${t.elapsed}s` : ''}`} thinkingLabel="思考中…" defaultOpen={false}>{t.tokens}</Reasoning>
+        <Reasoning
+          key={i}
+          thinking={!t.done}
+          label="已思考"
+          description={t.elapsed != null ? formatDuration(t.elapsed * 1000) : undefined}
+          thinkingLabel="思考中…"
+        >
+          {t.tokens}
+        </Reasoning>
       ))}
 
       {steps.length > 0 && (
@@ -339,20 +483,7 @@ function TurnBlock({ turn, isLast, hideThinking, onAction, onCite, onPin, onSend
 
       {systemNotes.length > 0 && <TaskNotice notices={systemNotes} />}
 
-      {planCard && (
-        <div className="border-l-2 border-link bg-[var(--nd-paper)] py-3 pl-4 pr-3">
-          <p className="nd-eyebrow">执行计划 · {planCard.status === 'approved' ? '已完成' : planCard.status === 'running' ? '执行中' : planCard.status === 'pending' ? '待确认' : planCard.status}</p>
-          <ol className="mt-2 space-y-1.5 text-ui">
-            {planCard.steps.map((st, i) => (
-              <li key={i} className={cn('grid grid-cols-[1.5rem_minmax(0,1fr)] gap-1', planCard.stepStatuses?.[String(i)] === 'done' && 'text-muted-foreground line-through')}>
-                <span className="nd-index pt-0.5">{String(i + 1).padStart(2, '0')}</span>
-                <span>{typeof st === 'string' ? st : (st as { description?: string }).description ?? JSON.stringify(st)}</span>
-              </li>
-            ))}
-          </ol>
-          {planCard.planText && <pre className="mt-2 max-h-56 overflow-auto scrollbar-thin border-y border-[var(--nd-rule)] bg-[var(--nd-paper-sunken)] p-2.5 font-mono text-micro leading-relaxed text-muted-foreground">{planCard.planText}</pre>}
-        </div>
-      )}
+      {planCard && <PlanCardView plan={planCard} onRespond={onPlanRespond} />}
 
       {turn.memoryEvents && turn.memoryEvents.length > 0 && (
         <TaskNotice notices={turn.memoryEvents.map((m, i) => ({ id: `${turn.id}-mem-${i}`, title: `记忆：${m.name}`, status: m.status === 'error' ? 'failed' : 'completed', note: m.status === 'running' ? '处理中' : undefined }))} />
@@ -361,8 +492,13 @@ function TurnBlock({ turn, isLast, hideThinking, onAction, onCite, onPin, onSend
       {/* 一个字都没流出来就被停止：没有 answerText，答案块不渲染，
           标记必须单独给，否则这一轮在界面上完全消失（只剩用户那句话）。 */}
       {turn.cancelled && !answerText && (
-        <div className="flex w-full max-w-[92%] items-center gap-2 border-t border-[var(--nd-rule)] pt-2">
-          <p className="nd-eyebrow">Maxma</p>
+        <div
+          className={cn(
+            'flex w-full items-center gap-2',
+            !isKanna && 'max-w-[92%] border-t border-[var(--nd-rule)] pt-2',
+          )}
+        >
+          {!isKanna && <p className="nd-eyebrow">Maxma</p>}
           <span data-slot="turn-cancelled" className="font-mono text-micro text-muted-foreground">已停止</span>
         </div>
       )}
@@ -379,12 +515,21 @@ function TurnBlock({ turn, isLast, hideThinking, onAction, onCite, onPin, onSend
       )}
 
       {answerText && !placeholderAnswer && (
-        <div className="group/answer flex w-full min-w-0 flex-col gap-2 border-t border-[var(--nd-rule)] pt-2">
-          <p className="nd-eyebrow">
-            Maxma
-            {/* 停止/取消也是"这一轮结束了"，但内容是半句——不标出来会被读成模型只说了几个字。 */}
-            {turn.cancelled && <span data-slot="turn-cancelled" className="ml-2 font-mono text-micro text-muted-foreground">已停止</span>}
-          </p>
+        <div
+          className={cn(
+            'group/answer flex w-full min-w-0 flex-col',
+            isKanna ? 'kanna-answer gap-1.5' : 'gap-2 border-t border-[var(--nd-rule)] pt-2',
+          )}
+        >
+          {!isKanna ? (
+            <p className="nd-eyebrow">
+              Maxma
+              {/* 停止/取消也是"这一轮结束了"，但内容是半句——不标出来会被读成模型只说了几个字。 */}
+              {turn.cancelled && <span data-slot="turn-cancelled" className="ml-2 font-mono text-micro text-muted-foreground">已停止</span>}
+            </p>
+          ) : turn.cancelled ? (
+            <span data-slot="turn-cancelled" className="font-mono text-micro text-muted-foreground">已停止</span>
+          ) : null}
           <div className="nd-prose text-body leading-relaxed">
             <ChatGenUiBlock content={answerText} streaming={!turn.finalAnswer} onSendToChat={onSendToChat} />
           </div>
@@ -494,8 +639,36 @@ function scrollToBottom(el: HTMLDivElement, immediate = false) {
   step()
 }
 
+/** 取当前视口顶部第一条可见消息，作为切换会话后恢复阅读位置的锚点。 */
+function readScrollAnchor(el: HTMLDivElement): ScrollAnchor | null {
+  const items = Array.from(el.querySelectorAll<HTMLElement>('[data-message-id]'))
+  if (items.length === 0) return null
+  const viewportTop = el.getBoundingClientRect().top
+  let low = 0
+  let high = items.length - 1
+  let index = items.length - 1
+  while (low <= high) {
+    const mid = (low + high) >> 1
+    if (items[mid].getBoundingClientRect().bottom > viewportTop + 1) {
+      index = mid
+      high = mid - 1
+    } else {
+      low = mid + 1
+    }
+  }
+  const item = items[index]
+  const id = item?.dataset.messageId
+  if (!id) return null
+  return {
+    id,
+    offset: item.getBoundingClientRect().top - viewportTop,
+    fromEnd: items.length - 1 - index,
+  }
+}
+
 /** 对话窗口：轮次渲染 + 错误横幅 + 自动滚动/跳到最新。 */
 export function ChatWindow(props: ChatWindowProps) {  const { sessionId, turns, currentTurn, isStreaming, error, errorCategory, errorTraceId, onAction, onRetry, onDismissError, onCite, onPin, onSendToChat, retryFailedVisible, onRetryFailed, historyHasMore, historyLoading, onLoadEarlier } = props
+  const onPlanRespond = props.onPlanRespond
   const navigate = useNavigate()
   const hideThinking = useSetting('hideThinkingBlock', false)
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -515,20 +688,53 @@ export function ChatWindow(props: ChatWindowProps) {  const { sessionId, turns, 
     if (prevPinnedRef.current && !pinned) leftAtRef.current = merged.length
     prevPinnedRef.current = pinned
   }, [pinned, merged.length])
-  /** 待落位的视口：切会话时登记，内容长到够长才真正写 scrollTop。 */
-  const restoreRef = useRef<{ sid: string; top: number | null; deadline: number } | null>(null)
+  /** 待落位的视口：切会话时登记，按锚点消息恢复，静态像素位置仅作回退。 */
+  const restoreRef = useRef<{ sid: string; top: number | null; anchor: ScrollAnchor | null; deadline: number } | null>(null)
   /** 跟随 effect 认一下当前会话：切换那一拍由恢复逻辑定位，不要抢着贴底。 */
   const followedSidRef = useRef<string | undefined>(undefined)
   /** 恢复刚落地：同一次提交里的跟随 effect 要让位一帧。 */
   const justRestoredRef = useRef(false)
+  /** 会话切换后等待缓存位置落地的超时守卫，保证隐藏态一定会解除。 */
+  const pendingScrollTimerRef = useRef<number | null>(null)
 
   useEffect(() => { pinnedRef.current = pinned }, [pinned])
 
   useLayoutEffect(() => {
-    if (!sessionId) { restoreRef.current = null; return }
-    restoreRef.current = { sid: sessionId, top: chatSessionAliveCache.restoreScroll(sessionId), deadline: Date.now() + 1500 }
+    if (pendingScrollTimerRef.current !== null) {
+      window.clearTimeout(pendingScrollTimerRef.current)
+      pendingScrollTimerRef.current = null
+    }
+    const el = scrollRef.current
+    if (!sessionId) {
+      restoreRef.current = null
+      el?.removeAttribute('data-pending-scroll')
+      return
+    }
+    const saved = chatSessionAliveCache.restoreViewport(sessionId)
+    restoreRef.current = {
+      sid: sessionId,
+      top: saved?.scrollTop ?? null,
+      anchor: saved?.anchor ?? null,
+      deadline: Date.now() + 1500,
+    }
     followedSidRef.current = undefined
+    const shouldHide = Boolean(restoreRef.current.anchor) || (restoreRef.current.top !== null && restoreRef.current.top > 0)
+    if (el) {
+      if (shouldHide) el.setAttribute('data-pending-scroll', 'true')
+      else el.removeAttribute('data-pending-scroll')
+    }
+    if (shouldHide) {
+      pendingScrollTimerRef.current = window.setTimeout(() => {
+        pendingScrollTimerRef.current = null
+        if (restoreRef.current?.sid === sessionId) restoreRef.current = null
+        scrollRef.current?.removeAttribute('data-pending-scroll')
+      }, 1500)
+    }
   }, [sessionId])
+
+  useEffect(() => () => {
+    if (pendingScrollTimerRef.current !== null) window.clearTimeout(pendingScrollTimerRef.current)
+  }, [])
 
   /**
    * 落位。为什么不一次性写 scrollTop：冷会话的轮次是异步到齐的，
@@ -539,18 +745,48 @@ export function ChatWindow(props: ChatWindowProps) {  const { sessionId, turns, 
     const pending = restoreRef.current
     if (!pending || pending.sid !== sessionId) return
     const el = scrollRef.current
-    if (!el || merged.length === 0) return
-    if (pending.top === null) {
+    if (!el) return
+    if (Date.now() > pending.deadline) {
+      restoreRef.current = null
+      el.removeAttribute('data-pending-scroll')
+      return
+    }
+    if (merged.length === 0) return
+    const finishRestore = () => {
+      restoreRef.current = null
+      el.removeAttribute('data-pending-scroll')
+      if (pendingScrollTimerRef.current !== null) {
+        window.clearTimeout(pendingScrollTimerRef.current)
+        pendingScrollTimerRef.current = null
+      }
+    }
+    if (pending.anchor) {
+      const items = Array.from(el.querySelectorAll<HTMLElement>('[data-message-id]'))
+      const byId = items.find((item) => item.dataset.messageId === pending.anchor?.id)
+      const fallbackIndex = items.length - 1 - pending.anchor.fromEnd
+      const target = byId ?? (fallbackIndex >= 0 && fallbackIndex < items.length ? items[fallbackIndex] : undefined)
+      if (target) {
+        const targetOffset = target.getBoundingClientRect().top - el.getBoundingClientRect().top
+        const max = el.scrollHeight - el.clientHeight
+        el.scrollTop = Math.max(0, Math.min(max, el.scrollTop + targetOffset - pending.anchor.offset))
+        const atBottom = max - el.scrollTop < 80
+        pinnedRef.current = atBottom
+        setPinned(atBottom)
+        justRestoredRef.current = true
+        finishRestore()
+        return
+      }
+    }
+    if (pending.top === null || pending.top <= 0) {
       el.scrollTop = el.scrollHeight
       pinnedRef.current = true
       setPinned(true)
       justRestoredRef.current = true
-      restoreRef.current = null
+      finishRestore()
       return
     }
     const max = el.scrollHeight - el.clientHeight
     if (max + 8 < pending.top) {
-      if (Date.now() > pending.deadline) restoreRef.current = null
       return
     }
     el.scrollTop = Math.min(pending.top, max)
@@ -558,14 +794,21 @@ export function ChatWindow(props: ChatWindowProps) {  const { sessionId, turns, 
     pinnedRef.current = atBottom
     setPinned(atBottom)
     justRestoredRef.current = true
-    if (Math.abs(el.scrollTop - pending.top) <= 8) restoreRef.current = null
+    if (Math.abs(el.scrollTop - pending.top) <= 8) {
+      finishRestore()
+    }
   }, [sessionId, merged.length])
 
   const glideToBottom = useCallback((el: HTMLDivElement, immediate = false) => {
     glidingRef.current = !immediate
+    if (immediate) el.removeAttribute('data-autoscrolling')
+    else el.setAttribute('data-autoscrolling', 'true')
     scrollToBottom(el, immediate)
     // 收口后解除；12 帧上限与 scrollToBottom 内部一致。
-    window.setTimeout(() => { glidingRef.current = false }, 220)
+    window.setTimeout(() => {
+      glidingRef.current = false
+      el.removeAttribute('data-autoscrolling')
+    }, 240)
   }, [])
 
   // 流式跟随：仅当用户停在底部时自动滚
@@ -596,7 +839,7 @@ export function ChatWindow(props: ChatWindowProps) {  const { sessionId, turns, 
   const onScroll = () => {
     // 每帧都跟手记一次：切走时不必再找时机保存，回来就能落回原处。
     const now = scrollRef.current
-    if (now && sessionId) chatSessionAliveCache.rememberScroll(sessionId, now.scrollTop)
+    if (now && sessionId) chatSessionAliveCache.rememberScroll(sessionId, now.scrollTop, readScrollAnchor(now))
     // 自己滑到底部时的 onScroll 不代表用户意图。
     if (glidingRef.current) return
     if (scrollRaf.current) return
@@ -611,21 +854,91 @@ export function ChatWindow(props: ChatWindowProps) {  const { sessionId, turns, 
   const jumpToLatest = () => {
     const el = scrollRef.current
     restoreRef.current = null
+    pinnedRef.current = true
     if (el) { glideToBottom(el, true); setPinned(true) }
+  }
+
+  const releaseFollow = (el: HTMLDivElement | null) => {
+    glidingRef.current = false
+    restoreRef.current = null
+    el?.removeAttribute('data-autoscrolling')
+    el?.removeAttribute('data-pending-scroll')
+    pinnedRef.current = false
+    setPinned(false)
+  }
+
+  const handleScrollKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    const el = scrollRef.current
+    if (!el || el.scrollHeight <= el.clientHeight) return
+    const target = event.target as HTMLElement | null
+    if (target && target !== el) {
+      if (target.closest('input, textarea, select, button, a, summary, [contenteditable="true"], [role="button"], [role="textbox"]')) return
+    }
+    const page = Math.max(160, Math.round(el.clientHeight * 0.85))
+    const line = 96
+    let next: number | null = null
+    switch (event.key) {
+      case 'ArrowUp':
+        next = el.scrollTop - line
+        break
+      case 'ArrowDown':
+        next = el.scrollTop + line
+        break
+      case 'PageUp':
+        next = el.scrollTop - page
+        break
+      case 'PageDown':
+        next = el.scrollTop + page
+        break
+      case ' ':
+      case 'Spacebar':
+        next = el.scrollTop + (event.shiftKey ? -page : page)
+        break
+      case 'Home':
+        next = 0
+        break
+      case 'End':
+        next = el.scrollHeight
+        break
+      default:
+        return
+    }
+    event.preventDefault()
+    releaseFollow(el)
+    el.scrollTop = Math.max(0, Math.min(el.scrollHeight - el.clientHeight, next))
   }
 
   const handleLoadEarlier = async () => {
     const el = scrollRef.current
     if (!el || !onLoadEarlier || historyLoading) return
-    // 插入历史后浏览器默认会把视图顶到最上面的新增内容；记录“距底部距离”，
-    // 加载完再还原，用户仍然停在原来读到的那一条。
+    // 先记第一条可见消息及其在视口内的位置；重建后按同一消息恢复。
+    // 轮次 id 在完整重建时会重排，因此再记一个“距末尾第几条”作为稳定回退。
+    const items = Array.from(el.querySelectorAll<HTMLElement>('[data-message-id]'))
+    const viewportTop = el.getBoundingClientRect().top
+    const visibleIndex = items.findIndex((item) => item.getBoundingClientRect().bottom > viewportTop + 1)
+    const anchorIndex = visibleIndex >= 0 ? visibleIndex : 0
+    const anchor = items[anchorIndex]
+    const anchorId = anchor?.dataset.messageId ?? null
+    const anchorOffset = anchor ? anchor.getBoundingClientRect().top - viewportTop : 0
+    const fromEnd = items.length > 0 ? items.length - 1 - anchorIndex : 0
+    // 回退方案：记录距底部距离，用户仍停在原来读到的那一条。
     const fromBottom = el.scrollHeight - el.scrollTop
     await onLoadEarlier()
-    requestAnimationFrame(() => {
+    const restore = () => {
       const next = scrollRef.current
       if (!next) return
-      next.scrollTop = Math.max(0, next.scrollHeight - fromBottom)
-    })
+      const nextItems = Array.from(next.querySelectorAll<HTMLElement>('[data-message-id]'))
+      const byId = anchorId ? nextItems.find((item) => item.dataset.messageId === anchorId) : undefined
+      const fallbackIndex = nextItems.length - 1 - fromEnd
+      const target = byId ?? (fallbackIndex >= 0 ? nextItems[fallbackIndex] : undefined)
+      if (target) {
+        const delta = target.getBoundingClientRect().top - next.getBoundingClientRect().top - anchorOffset
+        next.scrollTop = Math.max(0, next.scrollTop + delta)
+      } else {
+        next.scrollTop = Math.max(0, next.scrollHeight - fromBottom)
+      }
+    }
+    requestAnimationFrame(() => requestAnimationFrame(restore))
   }
 
   const errCls = errorCategory === 'rate_limit'
@@ -637,15 +950,18 @@ export function ChatWindow(props: ChatWindowProps) {  const { sessionId, turns, 
       <div
         ref={scrollRef}
         onScroll={onScroll}
+        onKeyDown={handleScrollKeyDown}
         /* 用户一动滚轮/一摸屏幕，渐近滑行立刻让位给手势——不能让"自动跟随"
            和手动上滑对撞。 */
-        onWheel={() => { glidingRef.current = false; restoreRef.current = null; setPinned(false) }}
-        onTouchStart={() => { glidingRef.current = false; restoreRef.current = null; setPinned(false) }}
-        className="app-scroll px-4 py-4"
+        onWheel={() => releaseFollow(scrollRef.current)}
+        onTouchStart={() => releaseFollow(scrollRef.current)}
+        className="app-scroll chat-scroll px-4 py-4"
         role="log"
+        tabIndex={0}
         aria-label="对话消息"
+        aria-relevant="additions"
       >
-        <div ref={contentRef} className="mx-auto flex max-w-[760px] flex-col gap-6">
+        <div ref={contentRef} className="chat-thread mx-auto flex max-w-[760px] flex-col gap-6">
           {historyHasMore && (
             <div className="flex justify-center">
               <Button
@@ -659,7 +975,7 @@ export function ChatWindow(props: ChatWindowProps) {  const { sessionId, turns, 
             </div>
           )}
           {merged.map((turn, i) => (
-            <TurnBlock key={turn.id} turn={turn} isLast={i === merged.length - 1} hideThinking={hideThinking} onAction={onAction} onCite={onCite} onPin={onPin} onSendToChat={onSendToChat} />
+            <TurnBlock key={turn.id} turn={turn} isLast={i === merged.length - 1} hideThinking={hideThinking} onAction={onAction} onCite={onCite} onPin={onPin} onSendToChat={onSendToChat} onPlanRespond={onPlanRespond} />
           ))}
           {isStreaming && !currentTurn?.finalAnswer && (
             <div role="status" className="-mt-3 flex items-center gap-2 text-muted-foreground" aria-label="正在生成">

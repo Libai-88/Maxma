@@ -22,7 +22,7 @@ import * as crypto from "node:crypto";
 
 import type { PiSessionRecord } from "../../../../bun-sidecar/src/kernel/bridge-pi";
 import { canvasCommandBroker } from "../../../../bun-sidecar/src/tools/canvas-broker";
-import { resolvePiModel } from "../../../../bun-sidecar/src/kernel/model";
+import { applyRequestedThinking, resolvePiModel } from "../../../../bun-sidecar/src/kernel/model";
 import { createTaskBrief } from "../../plugins/task-brief";
 import { enrichWithEvolutionContext } from "../chat-evolution";
 
@@ -457,6 +457,11 @@ function validCanvasProject(payload: unknown): Record<string, unknown> | null {
 
     void (async () => {
       try {
+        const requestedThinkingLevel = typeof payload.thinking === "string" && payload.thinking
+          ? payload.thinking
+          : typeof payload.thinking === "boolean"
+            ? payload.thinking ? "high" : "off"
+            : undefined;
         let providerId = typeof payload.provider_id === "string" ? payload.provider_id : "";
         let modelName = typeof payload.model_name === "string" ? payload.model_name : "";
         let selectedModel = record?.session.model;
@@ -511,6 +516,7 @@ function validCanvasProject(payload: unknown): Record<string, unknown> | null {
             }
           }
 
+          resolved = { ...resolved, model: applyRequestedThinking(resolved.model, requestedThinkingLevel) };
           selectedModel = resolved.model;
           record.modelPriceStatus = resolved.priceStatus;
           record.modelCacheStatus = resolved.cacheStatus;
@@ -522,6 +528,12 @@ function validCanvasProject(payload: unknown): Record<string, unknown> | null {
             activeTurn.modelName = modelName;
           }
           await record.session.setModel(resolved.model);
+        } else if (record?.session.model) {
+          const adapted = applyRequestedThinking(record.session.model, requestedThinkingLevel);
+          if (adapted !== record.session.model) {
+            await record.session.setModel(adapted);
+            selectedModel = adapted;
+          }
         }
         // pi 的 PromptOptions 只有 images / streamingBehavior / source，没有
         // temperature/max_tokens；temperature 由模型/provider 决定，max_tokens
@@ -534,11 +546,7 @@ function validCanvasProject(payload: unknown): Record<string, unknown> | null {
           : [];
         const promptOptions = {
           ...(imagePaths.length > 0 ? { images: imagePaths } : {}),
-          ...(typeof payload.thinking === "string" && payload.thinking
-            ? { thinking_level: payload.thinking }
-            : typeof payload.thinking === "boolean"
-              ? { thinking_level: payload.thinking ? "high" : "off" }
-              : {}),
+          ...(requestedThinkingLevel ? { thinking_level: requestedThinkingLevel } : {}),
           ...(providerId ? { provider_id: providerId } : {}),
           ...(modelName ? { model_name: modelName } : {}),
         };

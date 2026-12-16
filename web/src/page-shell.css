@@ -31,16 +31,16 @@
 .page-eyebrow {
   display: block;
   margin-bottom: 8px;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.04em;
   text-transform: uppercase;
 }
 
 .page-title {
   font-family: var(--font-heading);
   font-size: clamp(2rem, 3vw, 2.75rem);
-  font-weight: 500;
-  line-height: 1.06;
-  letter-spacing: -0.03em;
+  font-weight: 600;
+  line-height: 1.15;
+  letter-spacing: -0.015em;
   color: var(--foreground);
   text-wrap: balance;
 }
@@ -79,9 +79,9 @@
 .page-section-title {
   font-family: var(--font-heading);
   font-size: 1.25rem;
-  font-weight: 500;
-  line-height: 1.2;
-  letter-spacing: -0.015em;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
   color: var(--foreground);
 }
 
@@ -105,7 +105,7 @@
 .page-disclosure {
   overflow: hidden;
   border: 1px solid var(--nd-rule);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   background: var(--nd-paper);
 }
 
@@ -180,10 +180,11 @@
 
 .settings-nav-label {
   margin: 0 0 6px 14px;
-  font-family: var(--font-mono);
-  font-size: 0.6875rem;
+  font-family: var(--font-sans);
+  font-size: 0.75rem;
+  font-weight: 500;
   line-height: 1.4;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.04em;
   text-transform: uppercase;
   color: var(--nd-quiet);
 }
@@ -196,7 +197,7 @@
   gap: 10px;
   padding: 9px 14px;
   border-left: 2px solid transparent;
-  border-radius: 0 6px 6px 0;
+  border-radius: var(--radius-md);
   color: var(--nd-quiet);
   font-size: 0.875rem;
   line-height: 1.4;
@@ -215,6 +216,7 @@
   border-left-color: var(--clash, var(--brand));
   color: var(--foreground);
   background: color-mix(in oklab, var(--brand) 8%, transparent);
+  font-weight: 500;
 }
 
 .settings-nav-count {
@@ -230,7 +232,7 @@
 .settings-block {
   overflow: hidden;
   border: 1px solid var(--nd-rule);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   background: var(--nd-paper);
   box-shadow: 0 32px 90px -78px color-mix(in oklab, #000 70%, transparent);
 }
@@ -243,16 +245,16 @@
 .settings-block-title {
   font-family: var(--font-heading);
   font-size: 1.25rem;
-  font-weight: 500;
-  line-height: 1.2;
-  letter-spacing: -0.015em;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
   color: var(--foreground);
 }
 
 .settings-block-desc {
   max-width: 70ch;
-  margin-top: 8px;
-  font-size: 0.8125rem;
+  margin-top: 6px;
+  font-size: 0.875rem;
   line-height: 1.65;
   color: var(--nd-quiet);
 }
@@ -269,14 +271,63 @@
   color: var(--nd-quiet);
 }
 
-.settings-block-body .field {
+.settings-block-body .field,
+.settings-block-body [data-slot="field"] {
   padding: 18px 26px;
   border-bottom: 1px solid var(--nd-rule);
 }
 
 .settings-block-body .field:last-child,
+.settings-block-body [data-slot="field"]:last-child,
 .settings-block-body .settings-row:last-child {
   border-bottom: 0;
+}
+
+.settings-block-body > :last-child {
+  border-bottom: 0;
+}
+
+.settings-block-body [data-slot="field"] {
+  gap: 4px;
+}
+
+.settings-block-body [data-slot="field"] [data-slot="field-label"] {
+  font-family: var(--font-sans);
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1.45;
+  color: var(--foreground);
+}
+
+.settings-block-body [data-slot="field"] [data-slot="field-description"] {
+  margin: 0;
+  font-family: var(--font-sans);
+  font-size: 0.8125rem;
+  line-height: 1.6;
+  color: var(--nd-quiet);
+}
+
+.settings-block-body [data-slot="field"] select {
+  width: min(100%, 22rem);
+  margin-top: 8px;
+  font-family: var(--font-sans);
+  font-size: 0.8125rem;
+}
+
+.settings-block-body select {
+  font-family: var(--font-sans);
+  font-size: 0.8125rem;
+}
+
+.settings-block-hint {
+  padding: 12px 26px 18px;
+  font-size: 0.8125rem;
+  line-height: 1.65;
+  color: var(--nd-quiet);
+}
+
+.settings-logs {
+  padding: 12px 26px;
 }
 
 .settings-row {
@@ -289,14 +340,15 @@
 
 .settings-row-label {
   font-size: 0.875rem;
-  line-height: 1.4;
+  font-weight: 500;
+  line-height: 1.45;
   color: var(--foreground);
 }
 
 .settings-row-desc {
   max-width: 68ch;
-  margin-top: 5px;
-  font-size: 0.75rem;
+  margin-top: 4px;
+  font-size: 0.8125rem;
   line-height: 1.6;
   color: var(--nd-quiet);
 }
@@ -308,7 +360,7 @@
   grid-template-columns: repeat(4, minmax(0, 1fr));
   overflow: hidden;
   border: 1px solid var(--nd-rule);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   background: var(--nd-rule);
   gap: 1px;
 }
@@ -397,7 +449,7 @@
   grid-template-columns: repeat(5, minmax(0, 1fr));
   overflow: hidden;
   border: 1px solid var(--nd-rule);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   background: var(--nd-paper);
 }
 
@@ -440,7 +492,7 @@
   break-inside: avoid;
   padding: 20px 22px;
   border: 1px solid var(--nd-rule);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   background: var(--nd-paper);
 }
 
@@ -480,7 +532,7 @@
   align-items: center;
   padding: 5px 9px;
   border: 1px solid var(--nd-rule);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: var(--nd-paper-sunken);
   font-family: var(--font-mono);
   font-size: 0.6875rem;
@@ -502,7 +554,7 @@
   flex-direction: column;
   padding: 20px 22px;
   border: 1px solid var(--nd-rule);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   background: var(--nd-paper);
   transition: border-color 120ms var(--nd-ease), background-color 120ms var(--nd-ease);
 }
@@ -585,7 +637,7 @@
 .provider-notes {
   padding: 18px 20px;
   border: 1px solid var(--nd-rule);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   background: var(--nd-paper-sunken);
   font-size: 0.8125rem;
   line-height: 1.7;
@@ -667,7 +719,7 @@
 .memory-card {
   padding: 20px 22px;
   border: 1px solid var(--nd-rule);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   background: var(--nd-paper);
   transition: border-color 120ms var(--nd-ease), background-color 120ms var(--nd-ease);
 }
@@ -759,7 +811,7 @@
   flex-direction: column;
   padding: 18px 18px 16px;
   border: 1px solid var(--nd-rule);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   background: var(--nd-paper);
   text-align: left;
   transition: border-color 120ms var(--nd-ease), background-color 120ms var(--nd-ease);
@@ -817,7 +869,7 @@
   overflow: hidden;
   padding: 8px;
   border: 1px solid var(--nd-rule);
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   background: var(--background);
 }
 
@@ -830,7 +882,7 @@
   gap: 5px;
   padding: 7px 8px;
   border: 1px solid var(--nd-rule);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: var(--nd-paper-raised);
 }
 
@@ -929,7 +981,7 @@
 
 .detail-log {
   border: 1px solid var(--nd-rule);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   background: var(--nd-paper);
   padding: 4px 20px;
 }
@@ -941,7 +993,7 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   overflow: hidden;
   border: 1px solid var(--nd-rule);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   background: var(--nd-rule);
   gap: 1px;
 }
@@ -985,7 +1037,7 @@
   gap: 10px 32px;
   padding: 18px 22px;
   border: 1px solid var(--nd-rule);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   background: var(--nd-paper);
 }
 
@@ -1045,7 +1097,7 @@
 
 .privacy-select {
   border: 1px solid var(--nd-rule-strong);
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   background: var(--nd-paper-sunken);
   padding: 8px 11px;
   font-family: var(--font-mono);
@@ -1170,7 +1222,7 @@
   gap: 5px;
   padding: 5px 8px;
   border: 1px solid var(--nd-rule);
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   color: var(--nd-quiet);
   font-family: var(--font-mono);
   font-size: 0.6875rem;
@@ -1328,7 +1380,7 @@
   align-items: center;
   justify-content: center;
   border: 1px solid var(--nd-rule);
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   color: var(--nd-quiet);
 }
 
@@ -1381,7 +1433,7 @@
 .evolution-preview {
   overflow: hidden;
   border: 1px solid var(--nd-rule);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   background: var(--nd-paper);
   padding: 16px 18px;
 }
@@ -1438,7 +1490,7 @@
 .ext-tool-group {
   overflow: hidden;
   border: 1px solid var(--nd-rule);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   background: var(--nd-paper);
 }
 

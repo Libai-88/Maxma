@@ -1,22 +1,18 @@
 import * as React from "react"
-import { ChevronRight } from "lucide-react"
 
 import { cn } from "@/lib/utils"
-import { Disclosure } from "@/components/ui/disclosure"
+import { TraceCollapsible, TraceLine, useTraceOpen } from "@/components/ui/trace"
 
 /**
- * The model's thinking, folded away by default: it explains an answer but is
- * not the answer. While the turn is still thinking with no answer yet, the
- * header says so, so the wait does not look like nothing is happening.
- *
- * 2026-12：原生 `<details>` 换成受控按钮 + Disclosure——原来展开是"啪"一下，
- * 只有箭头在转，动作和内容对不上。
+ * The model's thinking: opens while it streams, closes when it finishes, and
+ * keeps the reader's manual open/close choice for the rest of its lifetime.
  */
 function Reasoning({
   children,
   thinking = false,
-  label = "Thought process",
-  thinkingLabel = "Thinking…",
+  label = "思考",
+  thinkingLabel = "思考中…",
+  description,
   defaultOpen = false,
   className,
 }: {
@@ -24,26 +20,41 @@ function Reasoning({
   thinking?: boolean
   label?: string
   thinkingLabel?: string
+  description?: string
   defaultOpen?: boolean
   className?: string
 }) {
-  const [open, setOpen] = React.useState(defaultOpen)
+  const sawRunningRef = React.useRef(thinking)
+  if (thinking) sawRunningRef.current = true
+  const autoOpen = thinking || (!sawRunningRef.current && defaultOpen)
+  const { open, setOpen } = useTraceOpen(autoOpen)
+  const title = thinking ? thinkingLabel : label
+  const content = children.trim()
+
+  const line = (
+    <TraceLine
+      status={thinking ? "running" : "done"}
+      title={title}
+      description={thinking ? undefined : description}
+    />
+  )
+
+  if (!content) {
+    return <div data-slot="reasoning" className={cn("flex flex-col", className)}>{line}</div>
+  }
+
   return (
-    <div data-slot="reasoning" className={cn("group/reasoning", className)}>
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={() => setOpen((value) => !value)}
-        className="flex min-h-6 w-fit cursor-pointer list-none items-center gap-2 text-ui text-muted-foreground transition-colors duration-fast ease-standard outline-none select-none hover:text-foreground focus-visible:text-foreground"
+    <div data-slot="reasoning" className={cn("flex flex-col", className)}>
+      <TraceCollapsible
+        open={open}
+        onOpenChange={setOpen}
+        trigger={line}
+        contentClassName="pb-0.5"
       >
-        <span className={cn(thinking && "status-shimmer")}>{thinking ? thinkingLabel : label}</span>
-        <ChevronRight className={cn("size-3.5 transition-transform duration-base ease-out-quint", open && "rotate-90")} />
-      </button>
-      <Disclosure open={open}>
-        <p className="border-l-2 border-border pl-3 text-ui leading-relaxed whitespace-pre-wrap text-muted-foreground">
+        <p className="text-ui leading-relaxed whitespace-pre-wrap text-muted-foreground">
           {children}
         </p>
-      </Disclosure>
+      </TraceCollapsible>
     </div>
   )
 }

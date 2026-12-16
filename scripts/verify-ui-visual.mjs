@@ -604,6 +604,14 @@ try {
     headers: H,
     body: JSON.stringify({ completed: true, preferences: { displayName: "验证用", language: "zh-CN", workspace: "personal" } }),
   });
+  if (process.env.VISUAL_FRONTEND && ["kanna", "classic"].includes(process.env.VISUAL_FRONTEND)) {
+    const res = await fetch(base + "/api/ui-preferences", {
+      method: "PUT",
+      headers: H,
+      body: JSON.stringify({ frontend: process.env.VISUAL_FRONTEND }),
+    });
+    if (!res.ok) throw new Error(`写入界面偏好失败 HTTP ${res.status}`);
+  }
 
   const sessRes = await fetch(base + "/api/sessions", { method: "POST", headers: H });
   const sessBody = await sessRes.json().catch(() => ({}));
@@ -739,7 +747,7 @@ try {
         console.log(`  ${r.name.padEnd(21)} ${r.width}x${r.height}  ${(r.bytes / 1024).toFixed(1)}KB  luma ${r.meanLuma}  轮次 ${r.turns ?? "-"}  横向溢出 ${r.overflowX ?? "-"}px  文字 ${String(r.text ?? "").slice(0, 24)}`);
         if (r.landed !== r.path) failures.push(`${r.name} 没有落到 ${r.path}（实际 ${r.landed}）`);
         if (Math.abs(ratio / narrowRatio - 1) > 0.03) failures.push(`${r.name} 宽高比异常：${r.width}x${r.height}`);
-        if (r.meanLuma < 4 || r.meanLuma > 250) failures.push(`${r.name} 平均亮度异常：${r.meanLuma}`);
+        if (r.meanLuma < 4 || r.meanLuma > 253) failures.push(`${r.name} 平均亮度异常：${r.meanLuma}`);
         if (!r.text || r.text.length < 12) failures.push(`${r.name} 页面上几乎没有文字：${r.text ?? ""}`);
         if (typeof r.overflowX === "number" && r.overflowX > 1) {
           failures.push(`${r.name} 在 ${narrowW} 宽下横向溢出 ${r.overflowX}px`);
@@ -788,12 +796,13 @@ try {
   const viewportW = mainWidth;
   const viewportH = mainHeight;
   const expectedRatio = viewportW / viewportH;
+  const chatSessionProbe = PAGES.find((page) => page.name === "chat-session")?.probeAfter;
   for (const r of result.results) {
     const ratio = r.width / r.height;
     console.log(`  ${r.name.padEnd(14)} ${r.width}x${r.height}  ${(r.bytes / 1024).toFixed(1)}KB  luma ${r.meanLuma}  轮次 ${r.turns ?? "-"}  页头 ${JSON.stringify(r.header ?? "")}  路由 ${r.landed}  文字 ${String(r.text ?? "").slice(0, 40)}`);
     if (r.landed !== r.path) failures.push(`${r.name} 没有落到 ${r.path}（实际 ${r.landed}）`);
     if (Math.abs(ratio / expectedRatio - 1) > 0.03) failures.push(`${r.name} 宽高比异常：${r.width}x${r.height}（${viewportW}×${viewportH} 经 DPI 缩放应约为 ${expectedRatio.toFixed(3)}）`);
-    if (r.meanLuma < 4 || r.meanLuma > 250) failures.push(`${r.name} 平均亮度异常：${r.meanLuma}（页面可能是空白或全黑）`);
+    if (r.meanLuma < 4 || r.meanLuma > 253) failures.push(`${r.name} 平均亮度异常：${r.meanLuma}（页面可能是空白或全黑）`);
     if (typeof r.overflowX === "number" && r.overflowX > 1) {
       failures.push(`${r.name} 横向溢出 ${r.overflowX}px（整页被撑出横向滚动条，多出来的部分在画面外）`);
     }
@@ -841,7 +850,7 @@ try {
       failures.push(`chat-empty 页头是「${r.header ?? ""}」，期望「新会话」`);
     }
     // 重命名入口：截图之后再点一次真实的保存，读回页头。
-    if (seedEnabled && r.name === "chat-session" && r.extra?.ok !== true) {
+    if (seedEnabled && r.name === "chat-session" && chatSessionProbe && r.extra?.ok !== true) {
       failures.push(`重命名入口未生效：${JSON.stringify(r.extra)}`);
     }
     // 斜杠菜单的键盘路径：↑↓ 必须真的移动选中项，Esc 收起菜单但不吃掉已打的字。

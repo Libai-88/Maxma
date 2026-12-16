@@ -9,6 +9,7 @@ import {
   Cpu,
   HelpCircle,
   Layers,
+  LayoutTemplate,
   Lock,
   MessageSquare,
   Moon,
@@ -24,6 +25,7 @@ import {
 } from 'lucide-react'
 
 import { useCapabilitiesStore } from '@/stores/capabilities'
+import { useFrontendStore } from '@/stores/frontend'
 import { moveCursor } from '@/lib/listCursor'
 import { parseRecents, pushRecent, withRecents } from '@/lib/commandRecents'
 import { focusComposer } from '@/lib/newSession'
@@ -83,6 +85,7 @@ export function GlobalCommandPalette({
 }) {
   const navigate = useNavigate()
   const capabilities = useCapabilitiesStore((state) => state.capabilities)
+  const frontend = useFrontendStore((state) => state.frontend)
   const [query, setQuery] = useState('')
   const [index, setIndex] = useState(0)
   const [recents, setRecents] = useState<string[]>(() => parseRecents(safeGetItem(RECENTS_KEY)))
@@ -120,6 +123,16 @@ export function GlobalCommandPalette({
       group: '快捷操作',
       icon: PanelLeft,
       run: onOpenSessions,
+    },
+    {
+      id: 'switch-frontend',
+      label: frontend === 'kanna' ? '切换到经典界面' : '切换到 Kanna 界面',
+      hint: frontend === 'kanna' ? '立即回退现有稳定界面' : '轻量阅读布局与悬浮输入区',
+      group: '快捷操作',
+      icon: LayoutTemplate,
+      run: () => {
+        void useFrontendStore.getState().setFrontend(frontend === 'kanna' ? 'classic' : 'kanna')
+      },
     },
     ...PAGE_COMMANDS.filter((command) => isFeatureAvailable(command.feature, capabilities)).map((command) => ({
       ...command,
@@ -218,7 +231,7 @@ export function GlobalCommandPalette({
             placeholder="搜索页面或操作…"
             className="h-7 min-w-0 flex-1 bg-transparent text-ui outline-none placeholder:text-muted-foreground"
           />
-          <kbd className="rounded border border-[var(--nd-rule)] px-2 py-1.5 font-mono text-micro text-muted-foreground">Esc</kbd>
+          <kbd className="rounded-sm border border-[var(--nd-rule)] px-2 py-1.5 font-mono text-micro text-muted-foreground">Esc</kbd>
         </div>
 
         <div ref={listRef} id="global-command-list" role="listbox" className="max-h-[min(440px,58vh)] overflow-y-auto scrollbar-thin p-1.5">

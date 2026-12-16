@@ -267,7 +267,7 @@ export default function SettingsView() {
         description="更改会自动保存。"
         actions={
           <>
-            <Button nativeButton={false} variant="outline" size="sm" render={<Link to="/appearance" />}>外观</Button>
+            <Button nativeButton={false} variant="ghost" size="sm" render={<Link to="/appearance" />}>外观</Button>
             <Button nativeButton={false} variant="ghost" size="sm" render={<Link to="/metrics" />}>运行指标</Button>
             <Button nativeButton={false} variant="ghost" size="sm" render={<Link to="/activity" />}>活动</Button>
           </>
@@ -509,7 +509,7 @@ export default function SettingsView() {
                 ) : null}
               </div>
             </Row>
-            <p className="px-4 pb-3 text-caption text-muted-foreground">
+            <p className="settings-block-hint">
               对当前已打开的会话不生效：新建一个会话，Agent 才会在那个目录里工作。
             </p>
           </SettingBlock>
@@ -545,7 +545,7 @@ export default function SettingsView() {
               </Button>
             </Row>
             {logs && (
-              <div className="flex flex-col mt-1 gap-1.5 border-y border-[var(--nd-rule)] py-2 font-mono text-caption text-muted-foreground">
+              <div className="settings-logs flex flex-col gap-1.5 border-y border-[var(--nd-rule)] font-mono text-caption text-muted-foreground">
                 <p className="truncate font-mono">{logs.logs_dir}</p>
                 {logs.files.slice(0, 8).map((f) => (
                   <p key={f.name} className="flex justify-between gap-2"><span className="truncate font-mono">{f.name}</span><span>{f.size_mb.toFixed(2)} MB</span></p>

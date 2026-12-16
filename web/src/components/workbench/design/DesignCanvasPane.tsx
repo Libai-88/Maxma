@@ -485,7 +485,7 @@ export function DesignCanvasPane({
             type="button"
             aria-label="缩小"
             onClick={() => zoomTo(view.scale * 0.85)}
-            className="inline-flex h-6 w-6 items-center justify-center rounded text-muted-foreground duration-fast hover:bg-muted/50 hover:text-foreground"
+            className="inline-flex h-6 w-6 items-center justify-center rounded-sm text-muted-foreground duration-fast hover:bg-muted/50 hover:text-foreground"
           >
             <ZoomOut className="size-3.5" />
           </button>
@@ -493,7 +493,7 @@ export function DesignCanvasPane({
             type="button"
             title="适应画布"
             onClick={fitToScreen}
-            className="h-6 min-w-11 rounded px-1 text-caption tabular-nums text-muted-foreground duration-fast hover:bg-muted/50 hover:text-foreground"
+            className="h-6 min-w-11 rounded-sm px-1 text-caption tabular-nums text-muted-foreground duration-fast hover:bg-muted/50 hover:text-foreground"
           >
             {Math.round(view.scale * 100)}%
           </button>
@@ -501,7 +501,7 @@ export function DesignCanvasPane({
             type="button"
             aria-label="放大"
             onClick={() => zoomTo(view.scale * 1.18)}
-            className="inline-flex h-6 w-6 items-center justify-center rounded text-muted-foreground duration-fast hover:bg-muted/50 hover:text-foreground"
+            className="inline-flex h-6 w-6 items-center justify-center rounded-sm text-muted-foreground duration-fast hover:bg-muted/50 hover:text-foreground"
           >
             <ZoomIn className="size-3.5" />
           </button>
@@ -509,13 +509,13 @@ export function DesignCanvasPane({
             type="button"
             aria-label="适应画布"
             onClick={fitToScreen}
-            className="inline-flex h-6 w-6 items-center justify-center rounded text-muted-foreground duration-fast hover:bg-muted/50 hover:text-foreground"
+            className="inline-flex h-6 w-6 items-center justify-center rounded-sm text-muted-foreground duration-fast hover:bg-muted/50 hover:text-foreground"
           >
             <Maximize2 className="size-3.5" />
           </button>
         </div>
 
-        <div className="pointer-events-none absolute bottom-2 left-14 z-10 max-w-[60%] rounded bg-background/80 px-1.5 py-1 text-caption text-muted-foreground">
+        <div className="pointer-events-none absolute bottom-2 left-14 z-10 max-w-[60%] rounded-sm bg-background/80 px-1.5 py-1 text-caption text-muted-foreground">
           {toolMeta.hint}
           <span className="mx-1 text-border">·</span>
           {project.artboard.width}×{project.artboard.height}

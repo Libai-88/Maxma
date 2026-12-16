@@ -50,6 +50,7 @@ api/data/maxma.db
 api/data/maxma.db-wal
 api/data/maxma.db-shm
 api/data/settings_overrides.json
+api/data/ui_preferences.json
 api/data/pi/
 api/data/user_rules.json
 api/data/session_map.db

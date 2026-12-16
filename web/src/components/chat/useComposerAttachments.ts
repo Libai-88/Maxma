@@ -16,11 +16,34 @@ import { api } from '@/api'
 import { matchesComposerSession } from '@/lib/composerSession'
 import type { ParsedRef } from '@/utils/references'
 
+export interface PendingAttachment {
+  id: string
+  label: string
+  kind: 'image' | 'file'
+  mime?: string
+  size?: number
+  status: 'uploading' | 'error'
+  error?: string
+  preview?: string
+}
+
+export interface RefMeta {
+  kind: 'image' | 'file' | 'folder' | 'link' | 'quote' | 'context' | 'tool'
+  mime?: string
+  size?: number
+}
+
 export interface ComposerAttachments {
   refs: ParsedRef[]
   /** 手动加入的引用（不含工作台上下文）。 */
   setRefs: React.Dispatch<React.SetStateAction<ParsedRef[]>>
   uploading: boolean
+  /** 正在上传或上传失败的附件；成功后转入 refs。 */
+  pending: PendingAttachment[]
+  /** 上传失败条目可移除。 */
+  removePending: (id: string) => void
+  /** 附件展示元数据，不进入发送给模型的引用 JSON。 */
+  refMeta: WeakMap<ParsedRef, RefMeta>
   /** 加文件/文件夹引用；返回需要提示给用户的话，空串表示无需提示。 */
   addPathRefs: (kind: 'file' | 'folder') => Promise<string>
   /** 加链接引用。 */
@@ -40,9 +63,25 @@ export interface UseComposerAttachmentsOptions {
 export function useComposerAttachments({ sessionId, setText, onNotice }: UseComposerAttachmentsOptions) {
   const [refs, setRefs] = useState<ParsedRef[]>([])
   const [uploading, setUploading] = useState(false)
+  const [pending, setPending] = useState<PendingAttachment[]>([])
+  const [refMeta] = useState(() => new WeakMap<ParsedRef, RefMeta>())
+  const pendingSeq = useRef(0)
   // 回调进事件监听时用 ref 取最新值，避免每来一条事件都重新订阅。
   const notifyRef = useRef(onNotice)
   notifyRef.current = onNotice
+
+  const nextPendingId = useCallback(() => {
+    pendingSeq.current += 1
+    return `attachment-${Date.now()}-${pendingSeq.current}`
+  }, [])
+
+  const removePending = useCallback((id: string) => {
+    setPending((prev) => {
+      const target = prev.find((item) => item.id === id)
+      if (target?.preview?.startsWith('blob:')) URL.revokeObjectURL(target.preview)
+      return prev.filter((item) => item.id !== id)
+    })
+  }, [])
 
   /** 截图标注：data URL → 上传 → 图片引用，与普通粘贴图片同一条链路。 */
   useEffect(() => {
@@ -54,22 +93,39 @@ export function useComposerAttachments({ sessionId, setText, onNotice }: UseComp
       const label = detail.label
       void (async () => {
         setUploading(true)
+        const id = nextPendingId()
+        const mime = 'image/png'
         try {
           const comma = dataUrl.indexOf(',')
           const binary = atob(dataUrl.slice(comma + 1))
           const bytes = new Uint8Array(binary.length)
           for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index)
-          const file = new File([bytes], label, { type: 'image/png' })
+          const file = new File([bytes], label, { type: mime })
+          const preview = URL.createObjectURL(file)
+          setPending((prev) => [...prev, {
+            id,
+            label,
+            kind: 'image',
+            mime,
+            size: file.size,
+            status: 'uploading',
+            preview,
+          }])
           const response = await api.uploadImage(file)
-          setRefs((prev) => [...prev, {
+          const ref = {
             type: 'image',
             label: response.filename,
             path: response.path,
-            preview: URL.createObjectURL(file),
-          } as ParsedRef])
+            preview,
+          } as ParsedRef
+          refMeta.set(ref, { kind: 'image', mime, size: file.size })
+          setRefs((prev) => [...prev, ref])
+          setPending((prev) => prev.filter((item) => item.id !== id))
           notifyRef.current('截图已加入对话')
         } catch (error) {
-          notifyRef.current('截图上传失败：' + (error instanceof Error ? error.message : String(error)))
+          const reason = error instanceof Error ? error.message : String(error)
+          setPending((prev) => prev.map((item) => item.id === id ? { ...item, status: 'error', error: reason } : item))
+          notifyRef.current('截图上传失败：' + reason)
         } finally {
           setUploading(false)
         }
@@ -77,7 +133,7 @@ export function useComposerAttachments({ sessionId, setText, onNotice }: UseComp
     }
     window.addEventListener('maxma:add-image-ref', handler)
     return () => window.removeEventListener('maxma:add-image-ref', handler)
-  }, [sessionId])
+  }, [sessionId, nextPendingId, refMeta])
 
   /** 文件面板的「加入对话」：只认当前会话的引用。 */
   useEffect(() => {
@@ -87,13 +143,15 @@ export function useComposerAttachments({ sessionId, setText, onNotice }: UseComp
       if (!matchesComposerSession(detail.sessionId, sessionId)) return
       setRefs((prev) => {
         if (prev.some((ref) => ref.type === 'file' && ref.path === detail.path)) return prev
-        return [...prev, { type: 'file', label: detail.label, path: detail.path } as ParsedRef]
+        const ref = { type: 'file', label: detail.label, path: detail.path } as ParsedRef
+        refMeta.set(ref, { kind: 'file' })
+        return [...prev, ref]
       })
       notifyRef.current('已加入对话引用')
     }
     window.addEventListener('maxma:add-file-ref', handler)
     return () => window.removeEventListener('maxma:add-file-ref', handler)
-  }, [sessionId])
+  }, [sessionId, refMeta])
 
   useEffect(() => {
     const handler = (event: Event) => {
@@ -118,33 +176,37 @@ export function useComposerAttachments({ sessionId, setText, onNotice }: UseComp
       const picked = await bridge.pickPath(kind)
       if (picked.canceled || !picked.path) return ''
       const path = picked.path
-      setRefs((prev) => [...prev, {
+      const ref = {
         type: kind === 'file' ? 'file' : 'folder',
         label: path.split(/[\\/]/).pop() || path,
         path,
-      } as ParsedRef])
+      } as ParsedRef
+      refMeta.set(ref, { kind: kind === 'file' ? 'file' : 'folder' })
+      setRefs((prev) => [...prev, ref])
       return ''
     } catch (error) {
       return `${kind === 'file' ? '文件' : '文件夹'}选择失败：${error instanceof Error ? error.message : String(error)}`
     }
-  }, [])
+  }, [refMeta])
 
   const addLinkRef = useCallback((raw: string): string => {
     const url = raw.trim()
     if (!url) return ''
     try {
       const parsed = new URL(url)
-      setRefs((prev) => [...prev, {
+      const ref = {
         type: 'web_link',
         label: parsed.hostname,
         url: parsed.toString(),
         domain: parsed.hostname,
-      } as ParsedRef])
+      } as ParsedRef
+      refMeta.set(ref, { kind: 'link' })
+      setRefs((prev) => [...prev, ref])
       return ''
     } catch {
       return '链接格式无效，请填写完整的 http(s) 地址'
     }
-  }, [])
+  }, [refMeta])
 
   /**
    * 选/拖/粘贴进来的文件。
@@ -161,38 +223,81 @@ export function useComposerAttachments({ sessionId, setText, onNotice }: UseComp
   const pickFiles = useCallback(async (input: FileList | File[] | null): Promise<string> => {
     const list = input ? Array.from(input) : []
     if (list.length === 0) return ''
+    const prepared = list.map((file) => {
+      const isImage = file.type.startsWith('image/')
+      return {
+        file,
+        id: nextPendingId(),
+        isImage,
+        preview: isImage ? URL.createObjectURL(file) : undefined,
+      }
+    })
+    setPending((prev) => [
+      ...prev,
+      ...prepared.map(({ file, id, isImage, preview }): PendingAttachment => ({
+        id,
+        label: file.name,
+        kind: isImage ? 'image' : 'file',
+        mime: file.type || undefined,
+        size: file.size,
+        status: 'uploading',
+        preview,
+      })),
+    ])
     setUploading(true)
     const failures: string[] = []
     try {
-      for (const file of list) {
+      for (const item of prepared) {
         try {
-          const response = await api.uploadImage(file)
+          const response = await api.uploadImage(item.file)
           // 上传接口只回 file_id/filename/path，没有 mime；用本地 File 的 type 判断即可。
-          const isImage = file.type.startsWith('image/')
-          setRefs((prev) => [...prev, isImage
+          const ref = (item.isImage
             ? {
                 type: 'image',
                 label: response.filename,
                 path: response.path,
-                preview: URL.createObjectURL(file),
+                preview: item.preview,
               } as ParsedRef
             : {
                 type: 'file',
                 label: response.filename,
                 path: response.path,
-              } as ParsedRef])
+              } as ParsedRef)
+          refMeta.set(ref, {
+            kind: item.isImage ? 'image' : 'file',
+            mime: item.file.type || undefined,
+            size: item.file.size,
+          })
+          setRefs((prev) => [...prev, ref])
+          setPending((prev) => prev.filter((entry) => entry.id !== item.id))
         } catch (error) {
-          failures.push(`${file.name}：${error instanceof Error ? error.message : String(error)}`)
+          const reason = error instanceof Error ? error.message : String(error)
+          failures.push(`${item.file.name}：${reason}`)
+          setPending((prev) => prev.map((entry) => entry.id === item.id
+            ? { ...entry, status: 'error', error: reason }
+            : entry))
         }
       }
       return failures.length === 0 ? '' : '部分文件没能添加——' + failures.join('；')
     } finally {
       setUploading(false)
     }
-  }, [])
+  }, [nextPendingId, refMeta])
 
   /** 兼容旧调用点：图片选择器仍然走同一条上传链路。 */
   const pickImages = pickFiles
 
-  return { refs, setRefs, uploading, addPathRefs, addLinkRef, pickImages, pickFiles, setNotice: onNotice }
+  return {
+    refs,
+    setRefs,
+    uploading,
+    pending,
+    removePending,
+    refMeta,
+    addPathRefs,
+    addLinkRef,
+    pickImages,
+    pickFiles,
+    setNotice: onNotice,
+  }
 }

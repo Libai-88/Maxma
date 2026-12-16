@@ -80,7 +80,7 @@ export function CanvasCardsDrawer({
                   type="button"
                   aria-label="移除卡片"
                   onClick={() => onRemoveCard(card.id)}
-                  className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-muted/60 hover:text-foreground"
+                  className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:bg-muted/60 hover:text-foreground"
                 >
                   <X size={12} />
                 </button>

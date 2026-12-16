@@ -20,7 +20,7 @@ function AskCard({
   className?: string
 }) {
   return (
-    <div data-slot="ask-card" className={cn("glass-panel rounded-md px-3.5 py-3", className)}>
+    <div data-slot="ask-card" className={cn("glass-panel rounded-lg px-3.5 py-3", className)}>
       <p className="text-meta text-status-interrupted">{eyebrow}</p>
       <p className="mt-1 text-body leading-relaxed whitespace-pre-wrap">{question}</p>
       {options.length > 0 && (

@@ -105,7 +105,7 @@ function Composer({
     <div
       data-slot="composer"
       className={cn(
-        "group/composer relative rounded-[14px] border border-[var(--nd-rule-strong)] bg-[var(--nd-paper)] p-3 transition-[border-color,box-shadow,background-color] duration-fast ease-standard focus-within:border-brand/75 focus-within:shadow-[0_0_0_3px_var(--nd-brand-wash)]",
+        "group/composer relative rounded-xl border border-[var(--nd-rule-strong)] bg-[var(--nd-paper)] p-3 transition-[border-color,box-shadow,background-color] duration-fast ease-standard focus-within:border-brand/75 focus-within:shadow-[0_0_0_3px_var(--nd-brand-wash)]",
         className
       )}
       {...props}
@@ -171,15 +171,16 @@ function Composer({
           "scrollbar-thin block max-h-50 min-w-0 w-full resize-none bg-transparent px-0.5 py-0.5 text-sm leading-6 text-foreground outline-none placeholder:overflow-hidden placeholder:text-ellipsis placeholder:whitespace-nowrap placeholder:text-muted-foreground"
         )}
       />
-      <div className="mt-2.5 flex min-h-8 items-center justify-between gap-3 border-t border-[var(--nd-rule)] pt-2.5">
+      <div data-slot="composer-bar" className="mt-2.5 flex min-h-8 items-center justify-between gap-3 border-t border-[var(--nd-rule)] pt-2.5">
         {leading ? <div className="flex min-w-0 flex-wrap items-center gap-1.5">{leading}</div> : <span aria-hidden />}
         <Button
+          data-slot="composer-send"
           size="icon"
           aria-label={stops ? stopLabel : sendLabel}
           disabled={!stops && !ready}
           onClick={stops ? onStop : submit}
           className={cn(
-            "size-8 shrink-0 rounded-lg bg-transparent transition-colors duration-fast ease-standard hover:bg-accent",
+            "size-8 shrink-0 rounded-md bg-transparent transition-colors duration-fast ease-standard hover:bg-accent",
             stops
               ? "text-muted-foreground hover:text-foreground"
               : ready

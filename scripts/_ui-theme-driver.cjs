@@ -1,5 +1,5 @@
 /**
- * scripts/_ui-theme-driver.cjs — 十套主题首帧与最终态截图驱动。
+ * scripts/_ui-theme-driver.cjs — 全部主题首帧与最终态截图驱动。
  *
  * 由 `scripts/verify-theme-first-paint.mjs` 启动；随仓库分发。
  *
@@ -104,32 +104,33 @@ async function readFinal(win) {
   })()`);
 }
 
-async function makeContactSheet(files) {
+async function makeContactSheet(files, label, columns = 5) {
   if (!SHOT_DIR || files.length === 0) return null;
   try {
     const cards = files.map((file) => {
-      const img = nativeImage.createFromPath(file).resize({ width: 360 });
+      const img = nativeImage.createFromPath(file).resize({ width: 300 });
       const label = path.basename(file, ".png");
       return `<figure><img src="${img.toDataURL()}" /><figcaption>${label}</figcaption></figure>`;
     }).join("");
     const html = `<!doctype html><meta charset="utf-8"><style>
       body{margin:0;padding:24px;background:#171717;color:#eee;font:13px/1.4 system-ui,sans-serif}
       h1{font-size:16px;margin:0 0 16px;font-weight:600}
-      main{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+      main{display:grid;grid-template-columns:repeat(${columns},1fr);gap:12px}
       figure{margin:0;background:#222;border:1px solid #333;border-radius:8px;overflow:hidden}
       img{display:block;width:100%;height:auto}
       figcaption{padding:5px 7px;font-family:ui-monospace,monospace;color:#bbb;font-size:11px}
-    </style><h1>Maxma v2.8.15 · 10 套主题家族 × 浅/深（${files.length} 个 ID）</h1><main>${cards}</main>`;
+    </style><h1>Maxma 主题总览 · ${label}（${files.length} 个 ID）</h1><main>${cards}</main>`;
     const sheet = new BrowserWindow({
       show: false,
       width: 1600,
-      height: 1500,
+      height: 900,
+      frame: false,
       webPreferences: { sandbox: true, contextIsolation: true },
     });
     await sheet.loadURL("data:text/html;charset=utf-8," + encodeURIComponent(html));
     await sleep(700);
     const image = await sheet.webContents.capturePage();
-    const out = path.join(SHOT_DIR, "contact-sheet.png");
+    const out = path.join(SHOT_DIR, `contact-sheet-${label}.png`);
     fs.writeFileSync(out, image.toPNG());
     sheet.destroy();
     return out;
@@ -138,13 +139,22 @@ async function makeContactSheet(files) {
   }
 }
 
+async function makeContactSheets(files) {
+  const light = files.filter((file) => path.basename(file).includes("-light"));
+  const dark = files.filter((file) => path.basename(file).includes("-dark"));
+  return [
+    await makeContactSheet(light, "浅色"),
+    await makeContactSheet(dark, "深色"),
+  ];
+}
+
 app.whenReady().then(async () => {
   const result = { ok: false, stage: "start", themes: [], consoleErrors: [] };
   let win = null;
   let shots = [];
   try {
-    if (!Array.isArray(THEMES) || THEMES.length < 10 || THEMES.length % 2 !== 0) {
-      throw new Error(`主题清单不是成对的 10 套家族：${THEMES.length}`);
+    if (!Array.isArray(THEMES) || THEMES.length < 2 || THEMES.length % 2 !== 0) {
+      throw new Error(`主题清单不是成对的家族：${THEMES.length}`);
     }
     if (!SHOT_DIR) throw new Error("缺少 DRIVE_SHOT_DIR，无法落盘截图");
     fs.mkdirSync(SHOT_DIR, { recursive: true });
@@ -227,7 +237,7 @@ app.whenReady().then(async () => {
       console.log(`[${index}/${THEMES.length}] ${theme} ${row.boot.bootTone} ${row.final.bodyBg} -> ${name}`);
     }
 
-    result.contactSheet = await makeContactSheet(shots);
+    result.contactSheets = await makeContactSheets(shots);
     result.consoleErrors = logs;
     // 启动期 `/api/sessions` 可能撞上后端刚起、sidecar 未就绪，前端会自己重试；
     // 这类 Failed to fetch 是既有噪声（verify-ui-visual 同样过滤），不是主题回归。

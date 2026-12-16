@@ -14,6 +14,7 @@ import {
 import { readDensity, setDensity, type DensityId } from '@/lib/density'
 import { readMaterial, setMaterial, type MaterialId } from '@/lib/material'
 import { PageFrame, PageHeader, PageSection } from '@/components/layout/PageFrame'
+import { FrontendPicker } from '@/components/layout/FrontendPicker'
 import { surfaceCard } from '@/components/ui/surface'
 
 interface DensityMeta {
@@ -161,12 +162,14 @@ export default function AppearanceView() {
     <PageFrame>
       <PageHeader
         title="外观"
-        description="选择配色和明暗模式。更改即时生效，偏好保存在本机。"
+        description="选择界面风格、配色和明暗模式。更改即时生效，偏好保存在本机。"
         actions={<span className="nd-meta">{currentFamilyMeta?.name ?? 'Flexoki'} · {modeLabel(currentMode)} · 本机保存</span>}
       />
 
       <div className="appearance-grid">
         <div className="appearance-controls">
+          <FrontendPicker />
+
           <section className={`${surfaceCard} p-5`}>
             <div className="flex items-baseline justify-between gap-3">
               <h2 className="font-heading text-section font-medium text-foreground">默认外观</h2>
@@ -186,7 +189,7 @@ export default function AppearanceView() {
                     onClick={() => selectTheme(id)}
                     aria-pressed={selected}
                     className={cn(
-                      'inline-flex h-8 items-center gap-1.5 rounded-[5px] border px-3 font-mono text-micro transition-colors duration-fast ease-standard',
+                      'inline-flex h-8 items-center gap-1.5 rounded-md border px-3 font-mono text-micro transition-colors duration-fast ease-standard',
                       selected
                         ? 'border-brand bg-[var(--nd-brand-wash)] text-foreground'
                         : 'border-[var(--nd-rule)] text-muted-foreground hover:border-[var(--nd-rule-strong)] hover:text-foreground',
@@ -209,7 +212,7 @@ export default function AppearanceView() {
             <p className="mt-1.5 max-w-[58ch] text-caption leading-relaxed text-muted-foreground">
               调整导航行高、页面留白与列表间距。
             </p>
-            <div className="mt-4 inline-flex rounded-[6px] border border-[var(--nd-rule)] bg-[var(--nd-paper-sunken)] px-2 py-1.5">
+            <div className="mt-4 inline-flex rounded-lg border border-[var(--nd-rule)] bg-[var(--nd-paper-sunken)] px-2 py-1.5">
               {DENSITIES.map((d) => {
                 const active = density === d.id
                 return (
@@ -219,7 +222,7 @@ export default function AppearanceView() {
                     onClick={() => selectDensity(d.id)}
                     aria-pressed={active}
                     className={cn(
-                      'inline-flex h-8 items-center gap-1.5 rounded-[4px] px-3 text-meta transition-colors duration-fast ease-standard',
+                      'inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-meta transition-colors duration-fast ease-standard',
                       active
                         ? 'bg-[var(--nd-paper-raised)] font-medium text-foreground'
                         : 'text-muted-foreground hover:text-foreground',
@@ -244,7 +247,7 @@ export default function AppearanceView() {
             <p className="mt-1.5 max-w-[58ch] text-caption leading-relaxed text-muted-foreground">
               调整菜单、弹窗等浮层的表面效果，可与任意配色组合。
             </p>
-            <div className="mt-4 inline-flex rounded-[6px] border border-[var(--nd-rule)] bg-[var(--nd-paper-sunken)] px-2 py-1.5">
+            <div className="mt-4 inline-flex rounded-lg border border-[var(--nd-rule)] bg-[var(--nd-paper-sunken)] px-2 py-1.5">
               {MATERIALS.map((m) => {
                 const active = material === m.id
                 return (
@@ -254,7 +257,7 @@ export default function AppearanceView() {
                     onClick={() => selectMaterial(m.id)}
                     aria-pressed={active}
                     className={cn(
-                      'inline-flex h-8 items-center gap-1.5 rounded-[4px] px-3 text-meta transition-colors duration-fast ease-standard',
+                      'inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-meta transition-colors duration-fast ease-standard',
                       active
                         ? 'bg-[var(--nd-paper-raised)] font-medium text-foreground'
                         : 'text-muted-foreground hover:text-foreground',
@@ -322,7 +325,7 @@ export default function AppearanceView() {
                         onClick={() => selectTheme(id)}
                         aria-pressed={selected}
                         className={cn(
-                          'inline-flex h-7 items-center gap-1.5 rounded-[4px] border px-2.5 font-mono text-micro transition-colors duration-fast ease-standard',
+                          'inline-flex h-7 items-center gap-1.5 rounded-md border px-2.5 font-mono text-micro transition-colors duration-fast ease-standard',
                           selected
                             ? 'border-brand bg-[var(--nd-brand-wash)] text-foreground'
                             : 'border-[var(--nd-rule)] text-muted-foreground hover:border-[var(--nd-rule-strong)] hover:text-foreground',

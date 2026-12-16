@@ -53,7 +53,7 @@ function OnboardingInner({ paused }: { paused: boolean }) {
         onKeyDown={e => { if (e.key === 'Escape') complete() }}
         className="max-h-[calc(100dvh-2rem)] w-full max-w-[500px] overflow-y-auto rounded-xl border border-[var(--nd-rule-strong)] bg-popover p-6 elev-3 sm:p-8"
       >
-        <h2 id="onboarding-title" className="font-heading text-title font-medium">欢迎使用 Maxma</h2>
+        <h2 id="onboarding-title" className="font-heading text-title font-semibold tracking-[-0.01em]">欢迎使用 Maxma</h2>
         <p className="mt-3 text-body text-muted-foreground" role="status">
           {providerReady ? '模型已就绪，随时可以开始对话。' : '选择内置模型，或连接自己的云端或本地模型。'}
         </p>

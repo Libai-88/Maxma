@@ -93,3 +93,35 @@ describe("tool 耗时测算", () => {
     expect(mapped.payload.tool_call_id).toBeUndefined();
   });
 });
+
+describe("tool_data 结构化结果", () => {
+  test("details 为普通对象时透传为 tool_data", () => {
+    const details = {
+      ok: true,
+      query: "maxma",
+      results: [{ title: "Maxma", url: "https://example.com", snippet: "..." }],
+    };
+    const mapped = mapPiAgentEventToMaxma({
+      type: "tool_execution_end",
+      toolName: "web_search",
+      isError: false,
+      result: { content: [{ type: "text", text: "..." }], details },
+    }) as any;
+    expect(mapped.type).toBe("tool_end");
+    expect(mapped.payload.tool_data).toEqual(details);
+  });
+
+  test("非对象、数组或超限 details 不产生 tool_data", () => {
+    const invalid = ["text", [1, 2], null, { huge: "x".repeat(200_001) }];
+    for (const details of invalid) {
+      const mapped = mapPiAgentEventToMaxma({
+        type: "tool_execution_end",
+        toolName: "web_search",
+        isError: false,
+        result: { content: [], details },
+      }) as any;
+      expect(mapped.type).toBe("tool_end");
+      expect(mapped.payload.tool_data).toBeUndefined();
+    }
+  });
+});

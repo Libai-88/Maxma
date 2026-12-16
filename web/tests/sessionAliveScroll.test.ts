@@ -20,8 +20,10 @@ describe('会话视口缓存', () => {
   test('滚动位置能存能还', () => {
     const cache = new SessionAliveCache()
     cache.touch('a')
-    cache.rememberScroll('a', 640)
+    const anchor = { id: 'history-a-7', offset: -42, fromEnd: 3 }
+    cache.rememberScroll('a', 640, anchor)
     expect(cache.restoreScroll('a')).toBe(640)
+    expect(cache.restoreViewport('a')).toEqual({ scrollTop: 640, anchor })
   })
 
   test('切换时重复 touch 不会把已记的位置冲成 0', () => {
@@ -32,6 +34,14 @@ describe('会话视口缓存', () => {
     // 否则每次切回来都从顶部开始，前面记的全白记。
     cache.touch('a', { scrollTop: 0 })
     expect(cache.restoreScroll('a')).toBe(640)
+  })
+
+  test('清除锚点后只保留像素位置', () => {
+    const cache = new SessionAliveCache()
+    cache.touch('a')
+    cache.rememberScroll('a', 640, { id: 'm7', offset: -12, fromEnd: 2 })
+    cache.rememberScroll('a', 700, null)
+    expect(cache.restoreViewport('a')).toEqual({ scrollTop: 700 })
   })
 
   test('负数被夹到 0', () => {

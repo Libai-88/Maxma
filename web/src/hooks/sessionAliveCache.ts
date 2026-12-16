@@ -1,7 +1,16 @@
 export const MAX_ALIVE_SESSIONS = 5
 
+export interface ScrollAnchor {
+  id: string
+  /** 锚点消息顶部相对滚动视口顶部的像素偏移。 */
+  offset: number
+  /** 锚点距末尾的轮次数，消息 id 重排时用作稳定回退。 */
+  fromEnd: number
+}
+
 export interface SessionViewport {
   scrollTop: number
+  anchor?: ScrollAnchor
 }
 
 /**
@@ -37,14 +46,27 @@ export class SessionAliveCache {
     return null
   }
 
-  rememberScroll(sessionId: string, scrollTop: number): void {
+  rememberScroll(sessionId: string, scrollTop: number, anchor?: ScrollAnchor | null): void {
     const viewport = this.entries.get(sessionId)
     if (!viewport) return
     viewport.scrollTop = Math.max(0, scrollTop)
+    if (anchor !== undefined) {
+      if (anchor) viewport.anchor = anchor
+      else delete viewport.anchor
+    }
   }
 
   restoreScroll(sessionId: string): number | null {
     return this.entries.get(sessionId)?.scrollTop ?? null
+  }
+
+  restoreViewport(sessionId: string): SessionViewport | null {
+    const viewport = this.entries.get(sessionId)
+    if (!viewport) return null
+    return {
+      scrollTop: viewport.scrollTop,
+      ...(viewport.anchor ? { anchor: { ...viewport.anchor } } : {}),
+    }
   }
 
   remove(sessionId: string): void {

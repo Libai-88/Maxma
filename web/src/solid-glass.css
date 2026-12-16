@@ -38,8 +38,8 @@
 
 @theme inline {
   --font-heading: var(--font-sans);
-  --font-sans: "Geist Variable", ui-sans-serif, system-ui, -apple-system, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
-  --font-mono: "Geist Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-sans: "Geist Variable", "Noto Sans SC", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+  --font-mono: "Geist Mono Variable", "Noto Sans Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, "Noto Sans SC", "PingFang SC", "Microsoft YaHei UI", monospace;
 
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -138,9 +138,9 @@
 /* ---- The panes in daylight ------------------------------------------------ */
 
 :root {
-  --radius: 0.875rem;
+  --radius: 1rem;
   /* What a control is rounded by: a step down from a pane. */
-  --radius-control: 0.7rem;
+  --radius-control: 0.625rem;
 
   /* The page is opaque, a cool grey deep enough for a pane to stand out on;
      the panes on it are smoked white glass, not paper. */
@@ -584,7 +584,7 @@
    when its row is chosen, as in a list of calendars — is a checkbox, and is
    finished as one: the same corners, and (below) the same pane or groove. */
 [class*="data-[active=true]:bg-sidebar-primary"] {
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
 }
 
 /* A switch, a box and a radio have to keep their border — what is inside them

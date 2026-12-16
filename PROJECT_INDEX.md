@@ -63,16 +63,18 @@ web/src/main.tsx
   - `sessionEvents.ts` / `turnEvents.ts`：会话级与回合级事件处理
   - `chatCommands.ts`：发送、协作、验收、取消与命令
   - `recap.ts`：闲置回顾
-- Store：`stores/` 包含 `activity`、`capabilities`、`chat`、`cowork`、`extensionUi`、`health`、`jetHub`、`metrics`、`onboarding`、`plugin`、`provider`、`session`、`sessionTabs`、`workbench`。
-- 组件：`components/layout/`（AppShell、Sidebar、SessionDrawer、命令面板）、`components/chat/`（对话、输入、模型选择、权限、协作、验收建议、会话树、贴纸）、`components/workbench/`（工作台宿主与各 Pane、Konva 设计画布）、`components/cowork/`、`components/extensions/`、`components/providers/`、`components/mcp/`、`components/jetHub/`、`components/common/`、`components/ui/`、`components/tools/_shared/`。
+- Store：`stores/` 包含 `activity`、`capabilities`、`chat`、`cowork`、`extensionUi`、`frontend`、`health`、`jetHub`、`metrics`、`onboarding`、`plugin`、`provider`、`session`、`sessionTabs`、`workbench`。
+- 组件：`components/layout/`（AppShell、KannaSidebar、Sidebar、FrontendPicker、SessionDrawer、命令面板）、`components/chat/`（对话、输入、模型选择、权限、协作、验收建议、会话树、贴纸）、`components/workbench/`（工作台宿主与各 Pane、Konva 设计画布）、`components/cowork/`、`components/extensions/`、`components/providers/`、`components/mcp/`、`components/jetHub/`、`components/common/`、`components/ui/`、`components/tools/_shared/`。
 - 生成式 UI：`genui/` 包含 `library.tsx`（组件/动作白名单与 schema 提示词）、`ChatGenUiBlock.tsx`、`actionHandler.ts`、`dataSources.ts`、`ChartView.tsx`、`chartGeometry.ts`。
 - 样式层顺序在 `index.css` 固定：
   1. `solid-glass.css` — 基础 token、材质、动效、层级
-  2. `theme-palettes.css` — 十套主题家族 × 浅/深共 20 组语义 token
+  2. `theme-palettes.css` — 十一套主题家族 × 浅/深共 22 组语义 token
   3. `night-desk.css` — 默认纸面材质覆盖，浮层保留玻璃
-  4. `liquid-glass.css` — 可选液态材质，仅 `<html data-material="liquid">` 命中
-  5. `page-shell.css`、`markdown.css` — 页面壳与正文排版
-- 主题：`lib/theme.ts` 是唯一入口，支持十套家族与浅/深两态，默认 `flexoki-dark`，存储键 `maxma.theme`。
+  4. `kanna.css` — Kanna 壳层（`.kanna-shell`）与共享界面风格选择器
+  5. `liquid-glass.css` — 可选液态材质，仅 `<html data-material="liquid">` 命中
+  6. `page-shell.css`、`markdown.css` — 页面壳与正文排版
+- 界面壳层：`lib/frontend.ts` 管理 `kanna`（默认）/ `classic` 两套壳层，写入 `<html data-frontend>`；`stores/frontend.ts` 同步本地缓存并通过 `/api/ui-preferences` 保存到数据目录。两套壳层共享同一后端、会话与主题 token；外观页 `FrontendPicker`、侧栏底部入口与命令面板均可切换。
+- 主题：`lib/theme.ts` 是唯一入口，支持十一套家族与浅/深两态，默认 `flexoki-dark`，存储键 `maxma.theme`。
 - 材质：`lib/material.ts` 管理 `paper`（默认）/ `liquid`，与主题正交。
 - 密度：`lib/density.ts` 管理 `comfortable` / `compact`，只影响纵向节奏。
 - 设计守卫：`web/scripts/check-type-scale.mjs`、`check-css-weight.mjs`、`check-spacing.mjs`、`check-hardcoded-colors.mjs`；根脚本 `scripts/check-contrast.mjs`、`check-no-purple.mjs`、`check-chroma.mjs`、`check-accent-text.mjs`。规则见 [dev_docs/design-system.md](dev_docs/design-system.md)。
@@ -100,7 +102,7 @@ web/src/main.tsx
 - 会话：`routes/sessions.ts`、`routes/session-compress.ts`、`const-session-store.ts`、`services/session-rehydrate.ts`。
 - 模型提供商：`routes/providers.ts`（凭据信封加密）、`balance.ts`、`services/opencode-zen.ts`、`services/kilo-free.ts`、`routes/hardware.ts`、`routes/model-auth.ts`。
 - MCP：`routes/mcp.ts`、`mcp-oauth.ts`、`mcp-auth.ts`、`mcp-test.ts`、`mcp-validation.ts`。
-- 设置：`routes/settings.ts`、`settings-panels.ts`、`settings-global.ts`、`config-settings.ts`。
+- 设置：`routes/settings.ts`、`settings-panels.ts`、`settings-global.ts`、`config-settings.ts`、`routes/ui-preferences.ts`（界面壳层偏好）。
 - 记忆与人设：`routes/memory.ts`、`routes/persona.ts`、`routes/evolution.ts`、`evolution-ledger.ts`。
 - 能力与扩展：`routes/capabilities.ts`、`routes/plugins.ts` + `plugins/`、`routes/extensions.ts`、`extensions-config.ts`、`routes/extension-market.ts`。
 - 表情：`routes/stickers.ts`、`sticker-upload.ts`、`sticker-favorites.ts`、`stickers/`（服务、构建、市场、迁移、兼容层）。
@@ -197,7 +199,7 @@ bash scripts/verify-all-gates.sh               # 交付前全部闸门
 | `verify-ui-workbench.mjs` | 工作台、浏览器、设计画布全流程，截图输出到 `artifacts/visual/` |
 | `verify-ui-stickers.mjs` | 表情选择器/管理面板交互与像素回归，基线在 `artifacts/visual/sticker-baseline/` |
 | `verify-ui-permission-modes.mjs` | 四档权限界面矩阵，截图目录由 `PERMISSION_SHOT_DIR` 指定 |
-| `verify-theme-first-paint.mjs` | 20 个主题首帧一致性，截图目录由 `THEME_SHOT_DIR` 指定 |
+| `verify-theme-first-paint.mjs` | 22 个主题首帧一致性，截图目录由 `THEME_SHOT_DIR` 指定 |
 | `verify-ws-outage.mjs` | WS 断线重连与在途轮次恢复，截图目录由 `WS_OUTAGE_SHOT_DIR` 指定 |
 | `_ui-*-driver.cjs` | 由对应 `verify-*` 脚本启动的 Electron 驱动，不单独运行；选择器使用 `data-slot` / `aria-label` 语义钩子 |
 

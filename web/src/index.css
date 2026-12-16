@@ -2,23 +2,24 @@
 @import "tw-animate-css";
 @import "@fontsource-variable/geist";
 @import "@fontsource-variable/geist-mono";
-@import "@fontsource-variable/newsreader";
 @import "./solid-glass.css";
 @import "./theme-palettes.css";
 @import "./night-desk.css";
+@import "./kanna.css";
 /* 可选材质层：只在 <html data-material="liquid"> 时命中，默认零影响。
    放在 night-desk 之后，才能覆盖它的浮层变量。 */
 @import "./liquid-glass.css";
 @import "./page-shell.css";
 @import "./markdown.css";
+@import "./code-block.css";
 
 /* Night Desk scale. Six reading sizes are enough; title and hero are display
    faces, not another row of body copy. `text-micro` exists because 72 places
    already asked for it while the token itself was missing. */
 @theme {
-  --font-heading: "Newsreader Variable", "Noto Serif SC", "Songti SC", Georgia, serif;
-  --font-sans: "Geist Variable", "Noto Sans SC", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
-  --font-mono: "Geist Mono Variable", "Noto Sans Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-heading: "Geist Variable", "Noto Sans SC", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+  --font-sans: "Geist Variable", "Noto Sans SC", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+  --font-mono: "Geist Mono Variable", "Noto Sans Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, "Noto Sans SC", "PingFang SC", "Microsoft YaHei UI", monospace;
 
   --text-micro: 0.6875rem;
   --text-micro--line-height: 1.4;
@@ -33,21 +34,21 @@
   --text-subtitle: 1.0625rem;
   --text-subtitle--line-height: 1.35;
   --text-display: 1.375rem;
-  --text-display--line-height: 1.15;
+  --text-display--line-height: 1.2;
   --text-section: 1.125rem;
   --text-section--line-height: 1.25;
   --text-title: 2rem;
-  --text-title--line-height: 1.1;
+  --text-title--line-height: 1.18;
   --text-hero: 2.75rem;
   --text-hero--line-height: 1.02;
 
-  --radius-sm: 3px;
-  --radius-md: 4px;
-  --radius-lg: 6px;
-  --radius-xl: 12px;
-  --radius-2xl: 16px;
-  --radius-3xl: 24px;
-  --radius-4xl: 32px;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 16px;
+  --radius-xl: 24px;
+  --radius-2xl: 32px;
+  --radius-3xl: 40px;
+  --radius-4xl: 48px;
 }
 
 
@@ -96,6 +97,26 @@
   .chat-column[data-empty='true'] [data-slot='composer'] textarea { min-height: 36px; }
 }
 .app-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+
+/* 自动跟随期间隐藏滚动条视觉噪音；手动滚轮/触摸会立刻解除。 */
+.chat-scroll[data-autoscrolling='true'] {
+  scrollbar-color: transparent transparent;
+}
+.chat-scroll[data-autoscrolling='true']::-webkit-scrollbar-thumb {
+  background: transparent;
+}
+.chat-scroll:focus-visible {
+  outline: 2px solid color-mix(in oklab, var(--ring) 48%, transparent);
+  outline-offset: -2px;
+}
+
+/* 切回已记住位置的会话时，等 scrollTop 落稳后再显示，避免先从顶部闪一帧。 */
+.chat-scroll[data-pending-scroll='true'] {
+  overflow-anchor: none;
+}
+.chat-scroll[data-pending-scroll='true'] > * {
+  visibility: hidden;
+}
 
 /* 密度：只切纵向节奏（导航行高 / 页面留白 / 列表间距），不动字号与控件尺寸。
    字号属于尺度（--text-* 六档），密度属于呼吸感；绑在一起会让"更紧凑"顺势

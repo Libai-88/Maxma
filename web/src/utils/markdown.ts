@@ -252,9 +252,22 @@ md.use(texmath, {
 
 // 自定义 fence 渲染器：```html 代码块渲染为实际 HTML，而非源代码显示
 // 内容先经过 sanitizeHtml，避免 LLM 通过 html 代码块注入脚本。
-const defaultFence = md.renderer.rules.fence
+// 其它语言输出带原始文本的占位容器，由 MarkdownImpl 挂载 React CodeBlock，
+// 这样行号、换行、复制和语法高亮共用同一套交互。
+const defaultCodeBlock = md.renderer.rules.code_block
 
-md.renderer.rules.fence = function (tokens, idx, options, env, self) {
+function parseFenceTitle(info: string): string | undefined {
+  const match = /\b(?:title|filename)=["']([^"']+)["']/.exec(info)
+  return match?.[1]?.trim() || undefined
+}
+
+function renderCodeHost(content: string, language: string, title?: string): string {
+  const safeLanguage = md.utils.escapeHtml(language || 'text')
+  const safeTitle = title ? ` data-title="${md.utils.escapeHtml(title)}"` : ''
+  return `<div class="md-code-host" data-md-code-block="true" data-language="${safeLanguage}"${safeTitle}><pre><code>${md.utils.escapeHtml(content)}</code></pre></div>`
+}
+
+md.renderer.rules.fence = function (tokens, idx) {
   const token = tokens[idx]
   const info = token.info ? token.info.trim() : ''
   const lang = info.split(/\s+/)[0].toLowerCase()
@@ -264,11 +277,13 @@ md.renderer.rules.fence = function (tokens, idx, options, env, self) {
     return sanitizeHtml(token.content)
   }
 
-  // 其他语言：使用默认渲染（转义后包裹 <pre><code>）
-  if (defaultFence) {
-    return defaultFence(tokens, idx, options, env, self)
-  }
-  return self.renderToken(tokens, idx, options)
+  return renderCodeHost(token.content, lang || 'text', parseFenceTitle(info))
+}
+
+md.renderer.rules.code_block = function (tokens, idx) {
+  const token = tokens[idx]
+  if (token) return renderCodeHost(token.content, 'text')
+  return defaultCodeBlock ? defaultCodeBlock(tokens, idx, {}, {}, md.renderer) : ''
 }
 
 // ── 渲染缓存 ──────────────────────────────────────────────

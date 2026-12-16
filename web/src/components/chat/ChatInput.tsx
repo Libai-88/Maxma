@@ -45,6 +45,8 @@ import { useComposerAttachments } from './useComposerAttachments'
 import { useDictation } from './useDictation'
 import { ComposerTags } from './ComposerTags'
 
+const STANDARD_THINKING_VALUES = new Set(['off', 'minimal', 'low', 'medium', 'high'])
+
 export interface SlashCommandDef {
   name: string
   description: string
@@ -365,11 +367,16 @@ export function ChatInput(props: ChatInputProps) {
   // STATE-001：pi 的会话状态。`routed_model` 只在虚拟模型被选中且已有成功应答时非空。
   // 每轮结束后刷新一次——路由结果是"最近一次成功应答"的物理模型，跑完才准。
   const [routedModel, setRoutedModel] = useState<{ provider: string; id: string; name: string } | null>(null)
+  const [liveModel, setLiveModel] = useState<{ provider: string; id: string } | null>(null)
   useEffect(() => {
     if (!sessionId || isStreaming) return
     let alive = true
     void api.getSessionState(sessionId)
-      .then((st) => { if (alive) setRoutedModel(st.routed_model ?? null) })
+      .then((st) => {
+        if (!alive) return
+        setRoutedModel(st.routed_model ?? null)
+        setLiveModel(st.model ? { provider: st.model.provider, id: st.model.id } : null)
+      })
       .catch(() => { /* 会话未就绪时静默：这是展示增强，不该阻断输入 */ })
     return () => { alive = false }
   }, [sessionId, isStreaming])
@@ -390,6 +397,21 @@ export function ChatInput(props: ChatInputProps) {
       .catch(() => { /* 静默：这是增强项 */ })
     return () => { alive = false }
   }, [sessionId, isStreaming])
+
+  // 标准五档始终可选；xhigh / max 只在当前选中模型确实是后端最近一次会话模型且
+  // 引擎声明支持时露出，避免切换模型后沿用上一个模型的扩展档位。
+  const thinkingMenuOptions = useMemo(() => {
+    const extended = liveModel?.provider === providerId && liveModel.id === modelName
+      ? thinkingOptions ?? []
+      : []
+    const options: { value: string; label: string }[] = THINKING_LEVELS
+      .filter((level) => STANDARD_THINKING_VALUES.has(level.value) || extended.includes(level.value))
+      .map((level) => ({ value: level.value as string, label: level.label as string }))
+    if (!options.some((option) => option.value === thinkingLevel)) {
+      options.push({ value: thinkingLevel, label: `${thinkingLevelLabel(thinkingLevel)}（当前模型不支持）` })
+    }
+    return options
+  }, [liveModel, modelName, providerId, thinkingLevel, thinkingOptions])
 
   const slashMatches = useMemo(() => {
     // 只按第一个词过滤：`/goal 完成周报` 仍应命中 goal（参数不算过滤文本）
@@ -591,7 +613,7 @@ export function ChatInput(props: ChatInputProps) {
   return (
     <div className="chat-input shrink-0 px-3 pb-3 sm:px-4">
       {notice && (
-        <div className="mx-auto mb-2.5 flex max-w-3xl items-center justify-between gap-3 rounded-lg border border-[var(--nd-rule)] bg-[var(--nd-paper)] px-3.5 py-2.5 font-mono text-micro text-muted-foreground">
+        <div className="chat-input-notice mx-auto mb-2.5 flex max-w-3xl items-center justify-between gap-3 rounded-lg border border-[var(--nd-rule)] bg-[var(--nd-paper)] px-3.5 py-2.5 font-mono text-micro text-muted-foreground">
           <span className="min-w-0 flex-1 truncate">{notice}</span>
           <div className="flex items-center gap-2">
             <button className="text-foreground hover:underline" onClick={() => { void safeCopyText(notice) }}>复制</button>
@@ -599,7 +621,7 @@ export function ChatInput(props: ChatInputProps) {
           </div>
         </div>
       )}
-      <div className="relative mx-auto max-w-[760px]">
+      <div className="chat-input-inner relative mx-auto max-w-[760px]">
         {attachMenu && (
           <AttachMenu
             onPickImage={() => { setAttachMenu(false); fileRef.current?.click() }}
@@ -722,8 +744,18 @@ export function ChatInput(props: ChatInputProps) {
               </button>
             </>
           }
-          tags={allRefs.length > 0 || contextItems.length > 0
-            ? <ComposerTags refs={refs} contextItems={contextItems} onRemoveRef={(index) => setRefs((prev) => prev.filter((_, j) => j !== index))} onRemoveContext={dropContextItem} />
+          tags={allRefs.length > 0 || contextItems.length > 0 || attachments.pending.length > 0
+            ? (
+                <ComposerTags
+                  refs={refs}
+                  contextItems={contextItems}
+                  pending={attachments.pending}
+                  refMeta={attachments.refMeta}
+                  onRemoveRef={(index) => setRefs((prev) => prev.filter((_, j) => j !== index))}
+                  onRemovePending={attachments.removePending}
+                  onRemoveContext={dropContextItem}
+                />
+              )
             : undefined}
         />
         {isStreaming && (
@@ -747,27 +779,18 @@ export function ChatInput(props: ChatInputProps) {
             title="切换到下一个可用模型（配置了模型范围时只在范围内循环）"
             disabled={!sessionId || cyclingModel}
             onClick={() => void cycleModel()}
-            className="inline-flex size-6 shrink-0 items-center justify-center rounded text-muted-foreground transition-colors duration-fast ease-standard hover:text-foreground disabled:opacity-40"
+            className="inline-flex size-6 shrink-0 items-center justify-center rounded-sm text-muted-foreground transition-colors duration-fast ease-standard hover:text-foreground disabled:opacity-40"
           >
             <ChevronsUpDown className={cyclingModel ? 'size-3.5 animate-pulse' : 'size-3.5'} />
           </button>
-          {/* THINK-PICK-001：思考档位。只列当前模型支持的档位；当前值若不在
-              支持集里也保留一项并标注，避免选择器显示空白。 */}
+          {/* THINK-PICK-001：思考档位直接作用于下一轮请求，不要求先到渠道设置里
+              打开能力开关；当前值若不在支持集里也保留并标注，避免显示空白。 */}
           <ComposerPick
             label="思考" showLabel
             value={thinkingLevel}
             // "关闭"不是一种档位感受，是个空状态：降一档颜色，别和"权限"抢同样的分量。
             quiet={thinkingLevel === 'off'}
-            options={(() => {
-              const supported: string[] = thinkingOptions ?? THINKING_LEVELS.map((l) => l.value)
-              const opts: { value: string; label: string }[] = THINKING_LEVELS
-                .filter((l) => supported.includes(l.value))
-                .map((l) => ({ value: l.value as string, label: l.label as string }))
-              if (!opts.some((o) => o.value === thinkingLevel)) {
-                opts.push({ value: thinkingLevel, label: `${thinkingLevelLabel(thinkingLevel)}（当前模型不支持）` })
-              }
-              return opts
-            })()}
+            options={thinkingMenuOptions}
             onValueChange={(v) => setThinkingLevel(v)}
           />
           {/* STATE-001：虚拟模型被选中时，显示**实际应答的物理模型**。

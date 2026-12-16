@@ -40,3 +40,14 @@ export function formatTime(value: string | number | Date, fallback = ''): string
   const d = toDate(value)
   return d ? d.toLocaleTimeString(LOCALE, TIME_OPTIONS) : fallback
 }
+
+/** 耗时：毫秒以下按毫秒，秒级保留一位小数，分钟级用 m:ss。 */
+export function formatDuration(ms: number): string {
+  if (!Number.isFinite(ms) || ms < 0) return ''
+  if (ms < 1000) return `${Math.round(ms)}ms`
+  if (ms < 60_000) return `${(ms / 1000).toFixed(ms < 10_000 ? 1 : 0)}s`
+  const totalSeconds = Math.round(ms / 1000)
+  const minutes = Math.floor(totalSeconds / 60)
+  const seconds = totalSeconds % 60
+  return `${minutes}:${String(seconds).padStart(2, '0')}`
+}

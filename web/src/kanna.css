@@ -1,0 +1,955 @@
+/*
+ * Kanna shell: a quiet reading canvas, a compact session rail and a floating
+ * composer. Everything shell-specific is scoped under `.kanna-shell`; the
+ * frontend picker is shared by both shells.
+ */
+
+/* ---- Frontend picker (shared) ------------------------------------------- */
+
+.frontend-choice-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.frontend-choice {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 11px;
+  padding: 12px;
+  border: 1px solid var(--nd-rule);
+  border-radius: var(--radius-lg);
+  background: transparent;
+  color: var(--foreground);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 120ms var(--nd-ease), background-color 120ms var(--nd-ease);
+}
+
+.frontend-choice:hover {
+  border-color: var(--nd-rule-strong);
+  background: color-mix(in oklab, var(--foreground) 3%, transparent);
+}
+
+.frontend-choice.is-active {
+  border-color: color-mix(in oklab, var(--brand) 64%, var(--nd-rule-strong));
+  background: color-mix(in oklab, var(--nd-paper) 90%, var(--brand) 10%);
+}
+
+.frontend-choice:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.frontend-choice-preview {
+  display: flex;
+  height: 84px;
+  overflow: hidden;
+  border: 1px solid var(--nd-rule);
+  border-radius: var(--radius-md);
+  background: var(--background);
+}
+
+.frontend-mini-sidebar {
+  display: flex;
+  width: 30%;
+  flex: none;
+  flex-direction: column;
+  gap: 5px;
+  padding: 9px 7px;
+  border-right: 1px solid var(--nd-rule);
+  background: var(--nd-paper);
+}
+
+.frontend-mini-sidebar span {
+  display: block;
+  width: 78%;
+  height: 4px;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--foreground) 14%, transparent);
+}
+
+.frontend-mini-sidebar span:first-child {
+  width: 58%;
+  background: color-mix(in oklab, var(--foreground) 32%, transparent);
+}
+
+.frontend-mini-sidebar span:last-child {
+  width: 46%;
+}
+
+.frontend-choice-preview--kanna .frontend-mini-sidebar {
+  background: color-mix(in oklab, var(--nd-paper) 72%, var(--background));
+}
+
+.frontend-choice-preview--classic .frontend-mini-sidebar {
+  width: 26%;
+  background: var(--nd-paper-sunken);
+}
+
+.frontend-mini-main {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 8px;
+}
+
+.frontend-mini-line {
+  display: block;
+  width: 68%;
+  height: 4px;
+  margin-inline: auto;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--foreground) 18%, transparent);
+}
+
+.frontend-mini-line--short {
+  width: 42%;
+}
+
+.frontend-choice-preview--classic .frontend-mini-line {
+  width: 78%;
+  margin-inline: 0;
+}
+
+.frontend-choice-preview--classic .frontend-mini-line--short {
+  width: 52%;
+}
+
+.frontend-mini-composer {
+  position: absolute;
+  right: 14%;
+  bottom: 8px;
+  left: 14%;
+  height: 14px;
+  border: 1px solid var(--nd-rule-strong);
+  border-radius: 999px;
+  background: var(--nd-paper);
+}
+
+.frontend-choice-preview--classic .frontend-mini-composer {
+  right: 8px;
+  left: 8px;
+  border-radius: var(--radius-sm);
+}
+
+.frontend-choice-copy {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.frontend-choice-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-ui);
+  font-weight: 500;
+  color: var(--foreground);
+}
+
+.frontend-choice-tag {
+  padding: 1px 6px;
+  border: 1px solid var(--nd-rule);
+  border-radius: 999px;
+  color: var(--nd-quiet);
+  font-family: var(--font-mono);
+  font-size: var(--text-micro);
+  font-weight: 400;
+  line-height: 1.5;
+}
+
+.frontend-choice-desc {
+  color: var(--nd-quiet);
+  font-size: var(--text-caption);
+  line-height: 1.55;
+}
+
+/* ---- Shell frame --------------------------------------------------------- */
+
+.kanna-shell.app-shell {
+  display: flex;
+  height: 100dvh;
+  overflow: hidden;
+  background: var(--background);
+  color: var(--foreground);
+}
+
+.kanna-sidebar-root {
+  position: relative;
+  z-index: 40;
+  display: flex;
+  height: 100%;
+  flex: none;
+}
+
+.kanna-main {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--background);
+}
+
+.kanna-mobile-trigger,
+.kanna-mobile-backdrop {
+  display: none;
+}
+
+/* ---- Sidebar ------------------------------------------------------------- */
+
+.kanna-sidebar {
+  display: flex;
+  width: 268px;
+  height: 100%;
+  flex: none;
+  flex-direction: column;
+  overflow: hidden;
+  border-right: 1px solid var(--nd-rule);
+  background: color-mix(in oklab, var(--nd-paper) 72%, var(--background));
+  color: var(--foreground);
+  transition: width 160ms var(--nd-ease), background-color 160ms var(--nd-ease);
+}
+
+.kanna-sidebar[data-collapsed="true"] {
+  width: 64px;
+}
+
+.kanna-sidebar :where(button, a):focus-visible {
+  outline-offset: -2px;
+}
+
+.kanna-sidebar-head {
+  display: flex;
+  height: 52px;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 10px;
+}
+
+.kanna-brand {
+  display: inline-flex;
+  min-width: 0;
+  height: 34px;
+  align-items: center;
+  gap: 8px;
+  padding: 0 6px;
+  border-radius: var(--radius-md);
+  color: var(--foreground);
+  text-decoration: none;
+  transition: background-color 120ms var(--nd-ease);
+}
+
+.kanna-brand:hover {
+  background: color-mix(in oklab, var(--foreground) 6%, transparent);
+}
+
+.kanna-brand-mark {
+  display: inline-flex;
+  width: 26px;
+  height: 26px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-md);
+  background: color-mix(in oklab, var(--brand) 15%, transparent);
+  color: var(--brand);
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--brand) 24%, transparent);
+}
+
+.kanna-brand-word {
+  font-family: var(--font-sans);
+  font-size: var(--text-micro);
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  color: var(--foreground);
+}
+
+.kanna-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+}
+
+.kanna-icon-btn {
+  display: inline-flex;
+  width: 30px;
+  height: 30px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--nd-quiet);
+  cursor: pointer;
+  transition: background-color 120ms var(--nd-ease), color 120ms var(--nd-ease);
+}
+
+.kanna-icon-btn:hover {
+  background: color-mix(in oklab, var(--foreground) 7%, transparent);
+  color: var(--foreground);
+}
+
+.kanna-sidebar-scroll {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 10px;
+  overflow-y: auto;
+  padding: 6px 10px 12px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--nd-rule-strong) transparent;
+}
+
+.kanna-new-chat {
+  display: flex;
+  width: 100%;
+  height: 36px;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+  border: 1px solid var(--nd-rule);
+  border-radius: var(--radius-md);
+  background: var(--nd-paper);
+  color: var(--foreground);
+  font-size: var(--text-meta);
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 120ms var(--nd-ease), background-color 120ms var(--nd-ease);
+}
+
+.kanna-new-chat:hover {
+  border-color: var(--nd-rule-strong);
+  background: var(--nd-paper-raised);
+}
+
+.kanna-new-chat kbd,
+.kanna-search kbd {
+  margin-left: auto;
+  padding: 1px 5px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: color-mix(in oklab, var(--foreground) 6%, transparent);
+  color: var(--nd-quiet);
+  font-family: var(--font-mono);
+  font-size: var(--text-micro);
+  font-weight: 400;
+  line-height: 1.5;
+}
+
+.kanna-search {
+  display: flex;
+  width: 100%;
+  height: 32px;
+  flex: none;
+  align-items: center;
+  gap: 7px;
+  padding: 0 9px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--nd-quiet);
+  font-size: var(--text-meta);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 120ms var(--nd-ease), color 120ms var(--nd-ease);
+}
+
+.kanna-search:hover {
+  background: color-mix(in oklab, var(--foreground) 6%, transparent);
+  color: var(--foreground);
+}
+
+.kanna-section {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.kanna-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px 4px;
+}
+
+.kanna-section-head .kanna-section-label {
+  padding: 0;
+}
+
+.kanna-section > .kanna-section-label {
+  padding: 6px 8px 4px;
+}
+
+.kanna-section-label {
+  font-family: var(--font-sans);
+  font-size: var(--text-caption);
+  font-weight: 500;
+  line-height: 1.4;
+  letter-spacing: 0.04em;
+  color: var(--nd-quiet);
+}
+
+.kanna-section-link {
+  padding: 2px 6px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--nd-quiet);
+  font-size: var(--text-caption);
+  cursor: pointer;
+  transition: background-color 120ms var(--nd-ease), color 120ms var(--nd-ease);
+}
+
+.kanna-section-link:hover {
+  background: color-mix(in oklab, var(--foreground) 6%, transparent);
+  color: var(--foreground);
+}
+
+.kanna-session-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.kanna-session-row {
+  display: flex;
+  width: 100%;
+  height: 32px;
+  align-items: center;
+  gap: 8px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--nd-quiet);
+  font-size: var(--text-meta);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 120ms var(--nd-ease), color 120ms var(--nd-ease);
+}
+
+.kanna-session-row:hover {
+  background: color-mix(in oklab, var(--foreground) 5%, transparent);
+  color: var(--foreground);
+}
+
+.kanna-session-row.is-active {
+  background: color-mix(in oklab, var(--foreground) 7%, transparent);
+  color: var(--foreground);
+}
+
+.kanna-session-bullet {
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--foreground) 22%, transparent);
+}
+
+.kanna-session-row.is-active .kanna-session-bullet {
+  background: var(--brand);
+}
+
+.kanna-session-title {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kanna-session-time {
+  flex: none;
+  margin-left: auto;
+  color: var(--nd-faint);
+  font-family: var(--font-mono);
+  font-size: var(--text-micro);
+}
+
+.kanna-empty-note {
+  margin: 0;
+  padding: 4px 9px 6px;
+  color: var(--nd-faint);
+  font-size: var(--text-caption);
+}
+
+.kanna-nav-row {
+  display: flex;
+  width: 100%;
+  min-height: 32px;
+  align-items: center;
+  gap: 9px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--nd-quiet);
+  font-size: var(--text-meta);
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color 120ms var(--nd-ease), color 120ms var(--nd-ease);
+}
+
+.kanna-nav-row:hover {
+  background: color-mix(in oklab, var(--foreground) 5%, transparent);
+  color: var(--foreground);
+}
+
+.kanna-nav-row.is-active {
+  background: color-mix(in oklab, var(--foreground) 7%, transparent);
+  color: var(--foreground);
+}
+
+.kanna-nav-row.is-active svg {
+  color: var(--brand);
+}
+
+.kanna-short-tag {
+  margin-left: auto;
+  color: var(--nd-faint);
+  font-family: var(--font-mono);
+  font-size: var(--text-micro);
+}
+
+.kanna-sidebar-foot {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 1px;
+  padding: 8px 10px 10px;
+  border-top: 1px solid var(--nd-rule);
+}
+
+.kanna-connection {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 9px 8px;
+  color: var(--nd-quiet);
+  font-size: var(--text-caption);
+}
+
+.kanna-live-mark {
+  margin-left: auto;
+  padding: 1px 5px;
+  border-radius: var(--radius-sm);
+  background: var(--nd-brand-wash);
+  color: var(--brand);
+  font-family: var(--font-mono);
+  font-size: var(--text-micro);
+}
+
+.kanna-collapse-row {
+  margin-top: 2px;
+}
+
+.kanna-sidebar[data-collapsed="true"] .kanna-sidebar-head {
+  justify-content: center;
+  padding: 0 8px;
+}
+
+.kanna-sidebar[data-collapsed="true"] .kanna-brand {
+  justify-content: center;
+  padding: 0;
+}
+
+.kanna-sidebar[data-collapsed="true"] .kanna-sidebar-scroll {
+  align-items: center;
+  padding-inline: 8px;
+}
+
+.kanna-sidebar[data-collapsed="true"] .kanna-new-chat {
+  width: 36px;
+  justify-content: center;
+  padding: 0;
+}
+
+.kanna-sidebar[data-collapsed="true"] .kanna-section,
+.kanna-sidebar[data-collapsed="true"] .kanna-sidebar-foot {
+  align-items: center;
+  width: 100%;
+}
+
+.kanna-sidebar[data-collapsed="true"] .kanna-nav-row {
+  width: 36px;
+  justify-content: center;
+  padding: 0;
+}
+
+.kanna-sidebar[data-collapsed="true"] .kanna-sidebar-foot {
+  padding-inline: 8px;
+}
+
+/* ---- Conversation -------------------------------------------------------- */
+
+.kanna-shell .session-bar {
+  height: 46px;
+  gap: 6px;
+  padding: 0 16px;
+  border-bottom-color: var(--nd-rule);
+  background: color-mix(in oklab, var(--background) 92%, var(--nd-paper) 8%);
+}
+
+.kanna-shell .session-bar h1 {
+  color: var(--nd-quiet);
+  font-size: var(--text-meta);
+  font-weight: 500;
+}
+
+.kanna-shell .chat-scroll {
+  padding: 28px clamp(16px, 4vw, 36px) 22px;
+}
+
+.kanna-shell .chat-thread {
+  gap: 30px;
+}
+
+.kanna-shell article[aria-label="对话轮次"] {
+  gap: 10px;
+}
+
+.kanna-shell .kanna-user-bubble {
+  max-width: min(82%, 620px);
+  padding: 10px 15px;
+  border-color: color-mix(in oklab, var(--foreground) 8%, transparent);
+  border-radius: var(--radius-lg) var(--radius-lg) var(--radius-sm) var(--radius-lg);
+  background: color-mix(in oklab, var(--foreground) 5.5%, var(--background)) !important;
+  box-shadow: none;
+}
+
+.kanna-shell .kanna-answer {
+  gap: 9px;
+}
+
+.kanna-shell .kanna-answer .nd-prose {
+  font-size: var(--text-body);
+  line-height: 1.72;
+}
+
+.kanna-shell .kanna-answer .nd-prose > :first-child {
+  margin-top: 0;
+}
+
+.kanna-shell .nd-prose :where(h1, h2, h3, h4) {
+  font-family: var(--font-sans);
+  letter-spacing: -0.01em;
+}
+
+.kanna-shell .chat-column[data-empty="true"] {
+  justify-content: safe center;
+  padding-bottom: min(10vh, 96px);
+}
+
+.kanna-shell .chat-column[data-empty="true"] > h2 {
+  margin-bottom: 18px;
+  font-family: var(--font-sans);
+  font-size: clamp(1.65rem, 2.6vw, 2.15rem);
+  font-weight: 600;
+  line-height: 1.18;
+  letter-spacing: -0.01em;
+  color: var(--foreground);
+}
+
+.kanna-shell .welcome-screen {
+  gap: 8px;
+  margin-top: 12px;
+  padding-inline: 8px;
+}
+
+.kanna-shell .welcome-screen button {
+  min-height: 32px;
+  padding: 5px 12px;
+  border: 1px solid var(--nd-rule);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--nd-quiet);
+  font-size: var(--text-caption);
+  transition: border-color 120ms var(--nd-ease), background-color 120ms var(--nd-ease), color 120ms var(--nd-ease);
+}
+
+.kanna-shell .welcome-screen button:hover {
+  border-color: var(--nd-rule-strong);
+  background: color-mix(in oklab, var(--foreground) 5%, transparent);
+  color: var(--foreground);
+}
+
+/* ---- Composer ------------------------------------------------------------ */
+
+.kanna-shell .chat-input {
+  padding: 0 clamp(16px, 4vw, 36px) 14px;
+  background: var(--background);
+}
+
+.kanna-shell .chat-input-inner {
+  max-width: 760px;
+}
+
+.kanna-shell .chat-input-notice {
+  max-width: 760px;
+  border-radius: var(--radius-md);
+}
+
+.kanna-shell .chat-input [data-slot="composer"] {
+  padding: 12px 14px 10px;
+  border-radius: var(--radius-xl);
+  border-color: var(--nd-rule-strong) !important;
+  background: var(--nd-paper) !important;
+  box-shadow:
+    0 18px 42px -32px color-mix(in oklab, var(--foreground) 38%, transparent),
+    0 1px 0 color-mix(in oklab, var(--background) 55%, transparent) inset !important;
+}
+
+.kanna-shell .chat-input [data-slot="composer"]:focus-within {
+  border-color: color-mix(in oklab, var(--brand) 58%, var(--nd-rule-strong)) !important;
+  box-shadow:
+    0 0 0 3px var(--nd-brand-wash),
+    0 18px 42px -32px color-mix(in oklab, var(--foreground) 38%, transparent) !important;
+}
+
+.kanna-shell .chat-input [data-slot="composer"] textarea {
+  min-height: 42px;
+  padding: 4px 6px;
+  font-size: var(--text-subtitle);
+  line-height: 1.55;
+}
+
+.kanna-shell .chat-column[data-empty="true"] [data-slot="composer"] textarea {
+  min-height: 48px;
+}
+
+.kanna-shell [data-slot="composer-bar"] {
+  min-height: 32px;
+  gap: 8px;
+  margin-top: 8px;
+  padding-top: 7px;
+  border-top-color: color-mix(in oklab, var(--foreground) 7%, transparent);
+}
+
+.kanna-shell [data-slot="composer-bar"] button {
+  border-radius: var(--radius-md);
+}
+
+.kanna-shell [data-slot="composer-send"] {
+  width: 30px;
+  height: 30px;
+  border-radius: 999px;
+}
+
+.kanna-shell [data-slot="composer-footer"] {
+  gap: 6px 8px;
+  margin-top: 8px;
+  padding: 0 8px;
+  color: var(--nd-quiet);
+  font-size: var(--text-caption);
+}
+
+.kanna-shell [data-slot="composer-footer"] button {
+  border-radius: var(--radius-md);
+}
+
+/* ---- Pages and settings -------------------------------------------------- */
+
+.kanna-shell .page-frame {
+  max-width: 1080px;
+  padding: 30px clamp(20px, 3.2vw, 44px) 72px;
+}
+
+.kanna-shell .page-header {
+  align-items: flex-end;
+  gap: 24px;
+  margin-bottom: 26px;
+  padding-bottom: 20px;
+  border-bottom-color: var(--nd-rule);
+}
+
+.kanna-shell .page-eyebrow {
+  display: none;
+}
+
+.kanna-shell .page-title,
+.kanna-shell .page-section-title,
+.kanna-shell .settings-block-title,
+.kanna-shell :where(h1, h2, h3).font-heading {
+  font-family: var(--font-sans);
+  letter-spacing: -0.015em;
+}
+
+.kanna-shell .page-title {
+  font-size: clamp(1.65rem, 2.6vw, 2.15rem);
+  font-weight: 600;
+  line-height: 1.15;
+}
+
+.kanna-shell .page-lede {
+  margin-top: 8px;
+  max-width: 62ch;
+  color: var(--nd-quiet);
+  font-size: var(--text-meta);
+  line-height: 1.65;
+}
+
+.kanna-shell .page-section {
+  margin-top: 32px;
+}
+
+.kanna-shell .page-section-title {
+  font-weight: 600;
+}
+
+.kanna-shell .settings-nav-item.is-active {
+  border-left-color: var(--brand);
+  background: color-mix(in oklab, var(--foreground) 6%, transparent);
+}
+
+/* ---- Responsive ---------------------------------------------------------- */
+
+@media (max-width: 900px) {
+  .kanna-sidebar-root {
+    position: static;
+    width: 0;
+    height: auto;
+    z-index: auto;
+  }
+
+  .kanna-mobile-trigger {
+    position: fixed;
+    top: 10px;
+    left: 10px;
+    z-index: 68;
+    display: inline-flex;
+    width: 34px;
+    height: 34px;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid var(--nd-rule);
+    border-radius: var(--radius-md);
+    background: var(--nd-paper);
+    color: var(--foreground);
+    box-shadow: 0 8px 22px -18px color-mix(in oklab, var(--foreground) 45%, transparent);
+    cursor: pointer;
+  }
+
+  .kanna-mobile-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 70;
+    display: block;
+    background: color-mix(in oklab, var(--background) 38%, transparent);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 180ms var(--nd-ease);
+  }
+
+  .kanna-mobile-backdrop[data-open="true"] {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .kanna-sidebar {
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 72;
+    width: min(82vw, 292px);
+    height: 100dvh;
+    background: var(--nd-paper);
+    box-shadow: 18px 0 48px -34px color-mix(in oklab, var(--foreground) 50%, transparent);
+    transform: translateX(-102%);
+    transition: transform 200ms var(--nd-ease);
+  }
+
+  .kanna-sidebar[data-mobile-open="true"] {
+    transform: translateX(0);
+  }
+
+  .kanna-shell > [aria-label="会话列表"] {
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 74;
+    width: min(84vw, 320px);
+    height: 100dvh;
+    background: var(--background);
+    box-shadow: 18px 0 48px -34px color-mix(in oklab, var(--foreground) 50%, transparent);
+  }
+
+  .kanna-shell .session-bar {
+    padding-right: 10px;
+    padding-left: 54px;
+  }
+
+  .kanna-shell .kanna-main:not(:has(.chat-view)) {
+    padding-top: 48px;
+  }
+
+  .kanna-shell .chat-scroll {
+    padding: 20px 16px 18px;
+  }
+
+  .kanna-shell .chat-column[data-empty="true"] > h2 {
+    width: calc(100% - 1.5rem);
+  }
+
+  .kanna-shell .chat-input {
+    padding: 0 12px 12px;
+  }
+
+  .kanna-shell .page-frame {
+    padding: 24px 18px 64px;
+  }
+}
+
+@media (max-width: 640px) {
+  .frontend-choice-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .kanna-shell .page-header {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .kanna-shell .page-actions {
+    justify-content: flex-start;
+  }
+
+  .kanna-shell .chat-column[data-empty="true"] {
+    padding-bottom: min(7vh, 56px);
+  }
+
+  .kanna-shell .kanna-user-bubble {
+    max-width: 88%;
+  }
+
+  .kanna-shell .chat-input [data-slot="composer"] {
+    padding: 10px 12px 9px;
+    border-radius: var(--radius-lg);
+  }
+}
+
+@media (max-height: 440px) {
+  .kanna-shell .chat-column[data-empty="true"] [data-slot="composer"] textarea {
+    min-height: 36px;
+  }
+}

@@ -102,7 +102,7 @@ export function CanvasLayers({
                 aria-label={element.hidden ? '显示图层' : '隐藏图层'}
                 title={element.hidden ? '显示图层' : '隐藏图层'}
                 onClick={() => onToggleHidden(element.id)}
-                className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-background/70 hover:text-foreground"
+                className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:bg-background/70 hover:text-foreground"
               >
                 {element.hidden ? <EyeOff size={12} /> : <Eye size={12} />}
               </button>
@@ -111,7 +111,7 @@ export function CanvasLayers({
                 aria-label={element.locked ? '解锁图层' : '锁定图层'}
                 title={element.locked ? '解锁图层' : '锁定图层'}
                 onClick={() => onToggleLocked(element.id)}
-                className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded hover:bg-background/70 ${
+                className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-sm hover:bg-background/70 ${
                   element.locked ? 'text-link' : 'text-muted-foreground hover:text-foreground'
                 }`}
               >
@@ -123,7 +123,7 @@ export function CanvasLayers({
                   aria-label="上移一层"
                   title="上移一层"
                   onClick={() => onReorder(element.id, 'forward')}
-                  className="inline-flex h-4 w-5 items-center justify-center rounded text-muted-foreground hover:bg-background/70 hover:text-foreground"
+                  className="inline-flex h-4 w-5 items-center justify-center rounded-sm text-muted-foreground hover:bg-background/70 hover:text-foreground"
                 >
                   <ChevronUp size={11} />
                 </button>
@@ -132,7 +132,7 @@ export function CanvasLayers({
                   aria-label="下移一层"
                   title="下移一层"
                   onClick={() => onReorder(element.id, 'backward')}
-                  className="inline-flex h-4 w-5 items-center justify-center rounded text-muted-foreground hover:bg-background/70 hover:text-foreground"
+                  className="inline-flex h-4 w-5 items-center justify-center rounded-sm text-muted-foreground hover:bg-background/70 hover:text-foreground"
                 >
                   <ChevronDown size={11} />
                 </button>

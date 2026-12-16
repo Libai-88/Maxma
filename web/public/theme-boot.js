@@ -16,7 +16,7 @@
   function read(key) {
     try { return localStorage.getItem(key); } catch (e) { return null; }
   }
-  var FAMILIES = ['flexoki', 'everforest', 'primrose', 'sakura', 'kanagawa', 'sweetcool', 'deepsea', 'wisteria', 'azure', 'camellia'];
+  var FAMILIES = ['flexoki', 'mono', 'everforest', 'primrose', 'sakura', 'kanagawa', 'sweetcool', 'deepsea', 'wisteria', 'azure', 'camellia'];
   var theme = read('maxma.theme');
   // 旧两态值迁移（与 lib/theme.ts 的 readStoredTheme 同规则）。
   if (theme === 'light') theme = 'flexoki-light';
@@ -34,4 +34,8 @@
 
   var material = read('maxma.material');
   if (material === 'liquid') root.setAttribute('data-material', 'liquid');
+
+  // Kanna 壳层默认启用；经典用户读取本地缓存，后端偏好会在启动完成后覆盖。
+  var frontend = read('maxma.frontend');
+  root.setAttribute('data-frontend', frontend === 'classic' ? 'classic' : 'kanna');
 })();

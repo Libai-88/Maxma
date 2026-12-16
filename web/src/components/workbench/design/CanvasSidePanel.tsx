@@ -49,7 +49,7 @@ export function CanvasSidePanel({
           type="button"
           aria-label="关闭侧栏"
           onClick={onClose}
-          className="inline-flex h-6 w-6 items-center justify-center rounded text-muted-foreground hover:bg-muted/50 hover:text-foreground"
+          className="inline-flex h-6 w-6 items-center justify-center rounded-sm text-muted-foreground hover:bg-muted/50 hover:text-foreground"
         >
           <X className="size-3.5" />
         </button>

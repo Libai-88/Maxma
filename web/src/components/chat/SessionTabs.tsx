@@ -177,7 +177,7 @@ export function SessionTabs({ children }: { children?: ReactNode }) {
   }, [sessionId, ids])
 
   return (
-    <header className="flex h-12 shrink-0 items-center gap-1 border-b border-[var(--nd-rule)] pr-2 pl-12 md:px-3">
+    <header className="session-bar flex h-12 shrink-0 items-center gap-1 border-b border-[var(--nd-rule)] pr-2 pl-12 md:px-3">
       {ids.length <= 1 && (
         <ChatHeader title={title} fixed={current?.is_const} onClose={sessionId ? () => void close(sessionId) : undefined} />
       )}

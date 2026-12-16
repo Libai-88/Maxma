@@ -131,7 +131,7 @@ function CommandPalette({
             placeholder="输入命令…"
             className="h-6 min-w-0 flex-1 bg-transparent text-caption outline-none placeholder:text-muted-foreground"
           />
-          <kbd className="rounded border border-border px-2 py-1.5 text-micro text-muted-foreground">Esc</kbd>
+          <kbd className="rounded-sm border border-border px-2 py-1.5 text-micro text-muted-foreground">Esc</kbd>
         </div>
         <div id="workbench-command-list" role="listbox" className="max-h-72 overflow-y-auto scrollbar-thin p-1">
           {filtered.length === 0 && <p className="px-3 py-6 text-center text-micro text-muted-foreground">没有匹配的命令</p>}

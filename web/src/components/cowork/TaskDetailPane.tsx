@@ -664,7 +664,7 @@ export function TaskDetail({ onDownload, onOpenApprovals }: {
               <label className="flex items-start gap-2 text-sm text-foreground">
                 <input
                   type="checkbox"
-                  className="mt-0.5 size-4 rounded border-border"
+                  className="mt-0.5 size-4 rounded-sm border-border"
                   checked={writeMemory}
                   onChange={(event) => setWriteMemory(event.target.checked)}
                 />

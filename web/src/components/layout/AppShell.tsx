@@ -5,10 +5,13 @@ import { Toaster } from '@/components/ui/sonner'
 import { ErrorBoundary } from '@/components/common/ErrorBoundary'
 import { ConfirmDialog } from '@/components/common/ConfirmDialog'
 import { Sidebar } from '@/components/layout/Sidebar'
+import { KannaSidebar } from '@/components/layout/KannaSidebar'
 import { Skeleton } from '@/components/ui/skeleton'
 import { startNewSession } from '@/lib/sessionIntent'
 import { useExtensionUpdateNotice } from '@/hooks/useExtensionUpdateNotice'
 import { useMediaViewer } from '@/components/common/MediaViewer'
+import { useFrontendStore } from '@/stores/frontend'
+import { cn } from '@/lib/utils'
 
 // P4：这三件全局浮层连同其图标/命令表是首屏 chunk 的最大头，只在用到时再加载。
 const SessionDrawer = lazy(() => import('@/components/layout/SessionDrawer').then((module) => ({ default: module.SessionDrawer })))
@@ -32,7 +35,7 @@ function OverlaySkeleton({ side }: { side: 'center' | 'left' }) {
       {side === 'center' ? (
         <div className="mx-auto mt-[12vh] w-[min(680px,92vw)] rounded-xl border border-border bg-popover p-2 elev-3">
           <div className="mb-2 flex items-center gap-2 px-2 py-1.5">
-            <Skeleton className="size-4 rounded" />
+            <Skeleton className="size-4 rounded-md" />
             <Skeleton className="h-3 w-28" />
           </div>
           <div className="flex flex-col gap-1">
@@ -63,6 +66,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     if (mediaOpen) setMediaEverOpened(true)
   }, [sessionDrawerOpen, mediaOpen])
   const location = useLocation()
+  const frontend = useFrontendStore((state) => state.frontend)
   useExtensionUpdateNotice()
   const navigate = useNavigate()
 
@@ -102,15 +106,28 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <TooltipProvider>
-      <div className="app-shell bg-background text-foreground">
+      <div
+        className={cn('app-shell bg-background text-foreground', frontend === 'kanna' && 'kanna-shell')}
+        data-shell={frontend}
+      >
         <a href="#main-content" className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:m-2 focus:rounded-md focus:bg-popover focus:px-3 focus:py-2">跳到主要内容</a>
-        <Sidebar onToggleSessions={() => setSessionDrawerOpen((v) => !v)} onOpenPalette={() => setPaletteOpen(true)} />
+        {frontend === 'kanna' ? (
+          <KannaSidebar
+            onToggleSessions={() => setSessionDrawerOpen((v) => !v)}
+            onOpenPalette={() => setPaletteOpen(true)}
+          />
+        ) : (
+          <Sidebar
+            onToggleSessions={() => setSessionDrawerOpen((v) => !v)}
+            onOpenPalette={() => setPaletteOpen(true)}
+          />
+        )}
         {drawerEverOpened && (
           <Suspense fallback={sessionDrawerOpen ? <OverlaySkeleton side="left" /> : null}>
             <SessionDrawer open={sessionDrawerOpen} onClose={() => setSessionDrawerOpen(false)} />
           </Suspense>
         )}
-        <main id="main-content" className="app-main" tabIndex={-1} aria-label="对话工作区">
+        <main id="main-content" className={cn('app-main', frontend === 'kanna' && 'kanna-main')} tabIndex={-1} aria-label="对话工作区">
           <ErrorBoundary resetKey={location.pathname}>{children}</ErrorBoundary>
         </main>
       </div>

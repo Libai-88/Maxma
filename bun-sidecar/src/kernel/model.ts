@@ -95,6 +95,29 @@ function modelInput(supportsVision: boolean | undefined, visionModels: readonly 
   return vision ? ["text", "image"] : ["text"];
 }
 
+/**
+ * 把用户在当前回合选择的思考档位应用到模型对象。
+ *
+ * 渠道配置里的 reasoning 只负责声明长期能力；用户主动选择非关闭档位时，应该直接
+ * 对当前回合生效，而不是要求先去设置页开开关。Spark X2.6 的 OpenAI 兼容端点用
+ * `reasoning_effort: "none"` 关闭思考，因此为它补齐 off 映射。
+ */
+export function applyRequestedThinking(model: Model<Api>, requestedLevel: string | undefined): Model<Api> {
+  if (!requestedLevel) return model;
+  const isSpark = model.id.startsWith("spark-") || /xf-yun\.com/i.test(model.baseUrl ?? "");
+  const needsReasoning = isSpark || requestedLevel !== "off";
+  if (!needsReasoning) return model;
+  const hasSparkOffMapping = !isSpark || model.thinkingLevelMap?.off === "none";
+  if (model.reasoning === true && hasSparkOffMapping) return model;
+  return {
+    ...model,
+    reasoning: true,
+    ...(isSpark
+      ? { thinkingLevelMap: { ...(model.thinkingLevelMap ?? {}), off: model.thinkingLevelMap?.off ?? "none" } }
+      : {}),
+  };
+}
+
 /** 注册一个渠道的全部模型；内建渠道无需注册，只补运行时密钥。 */
 export async function registerMaxmaModelCatalog(
   modelRuntime: ModelRuntimeType,

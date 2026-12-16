@@ -1,0 +1,108 @@
+/* Shared code surface: Markdown fences, tool output, plans and terminal logs. */
+
+[data-slot="code-block-code"] {
+  display: flex;
+  width: max-content;
+  min-width: max-content;
+  flex-direction: column;
+}
+
+[data-slot="code-block"][data-wrap="true"] [data-slot="code-block-code"] {
+  width: 100%;
+  min-width: 0;
+}
+
+.code-block-line {
+  position: relative;
+  display: grid;
+  width: 100%;
+  min-width: max-content;
+  min-height: 1.6em;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+[data-slot="code-block"][data-numbered="true"] .code-block-line {
+  grid-template-columns: 2.5rem minmax(0, 1fr);
+  column-gap: 0.75rem;
+}
+
+[data-slot="code-block"][data-numbered="true"] .code-block-line::before {
+  content: counter(code-line);
+  counter-increment: code-line;
+  color: var(--muted-foreground);
+  opacity: 0.55;
+  text-align: right;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+[data-slot="code-block"][data-wrap="true"] .code-block-line {
+  min-width: 0;
+}
+
+.code-block-line-content {
+  min-width: 0;
+  white-space: pre;
+}
+
+[data-slot="code-block"][data-wrap="true"] .code-block-line-content {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.code-block-line[data-variant="highlighted"] {
+  background: color-mix(in oklab, var(--foreground) 5%, transparent);
+  color: var(--muted-foreground);
+}
+
+.code-block-line[data-variant="added"] {
+  background: color-mix(in oklab, var(--success) 11%, transparent);
+}
+
+.code-block-line[data-variant="removed"] {
+  background: color-mix(in oklab, var(--destructive) 11%, transparent);
+}
+
+.code-block-line[data-variant="added"] .code-block-line-content::before,
+.code-block-line[data-variant="removed"] .code-block-line-content::before {
+  display: inline-block;
+  width: 1ch;
+  margin-right: 0.55rem;
+  font-weight: 600;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.code-block-line[data-variant="added"] .code-block-line-content::before {
+  content: "+";
+  color: var(--success);
+}
+
+.code-block-line[data-variant="removed"] .code-block-line-content::before {
+  content: "−";
+  color: var(--destructive);
+}
+
+/* Markdown fence hosts are replaced in place by the React CodeBlock. */
+.markdown-body .md-code-host {
+  min-width: 0;
+  margin: 0.65rem 0;
+}
+
+.markdown-body .md-code-host > pre {
+  margin: 0;
+  overflow-x: auto;
+  border: 1px solid var(--nd-rule);
+  border-radius: var(--radius-lg);
+  background: var(--nd-paper-sunken);
+  padding: 0.75rem;
+  font-family: var(--font-mono);
+  font-size: var(--text-meta);
+  line-height: 1.6;
+}
+
+.markdown-body .md-code-host > pre code {
+  background: none;
+  padding: 0;
+  font-size: inherit;
+}

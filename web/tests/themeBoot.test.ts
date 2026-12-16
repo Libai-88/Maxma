@@ -11,6 +11,7 @@ import { describe, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 
 import { DENSITY_STORAGE_KEY } from '../src/lib/density'
+import { FRONTEND_STORAGE_KEY } from '../src/lib/frontend'
 import { MATERIAL_STORAGE_KEY } from '../src/lib/material'
 import { THEME_FAMILY_IDS, THEME_STORAGE_KEY } from '../src/lib/theme'
 
@@ -18,10 +19,28 @@ const boot = readFileSync(new URL('../public/theme-boot.js', import.meta.url), '
 const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8')
 
 describe('theme-boot.js 与外观模块', () => {
-  test('三个存储键与常量一致', () => {
+  test('四个存储键与常量一致', () => {
     expect(boot).toContain(THEME_STORAGE_KEY)
     expect(boot).toContain(DENSITY_STORAGE_KEY)
     expect(boot).toContain(MATERIAL_STORAGE_KEY)
+    expect(boot).toContain(FRONTEND_STORAGE_KEY)
+  })
+
+  test('默认启用 Kanna 壳层，本地缓存经典选择时可恢复', () => {
+    const run = (stored: string | null) => {
+      const attrs: Record<string, string> = {}
+      const root = {
+        setAttribute: (key: string, value: string) => { attrs[key] = value },
+        classList: { toggle: () => {} },
+      }
+      new Function('document', 'localStorage', boot)(
+        { documentElement: root },
+        { getItem: (key: string) => key === FRONTEND_STORAGE_KEY ? stored : null },
+      )
+      return attrs['data-frontend']
+    }
+    expect(run(null)).toBe('kanna')
+    expect(run('classic')).toBe('classic')
   })
 
   test('每个主题家族都在脚本的白名单里（新增主题忘了同步会打回默认）', () => {

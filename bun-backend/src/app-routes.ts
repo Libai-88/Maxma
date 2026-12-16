@@ -66,6 +66,7 @@ import { createStickerUploadRoutes } from "./routes/sticker-upload";
 import { createStickerRoutes, createLegacyStickerCompatRoutes } from "./routes/stickers";
 import { createToolsRoutes } from "./routes/tools";
 import { createTranscriptsRoutes } from "./routes/transcripts";
+import { createUiPreferencesRoutes } from "./routes/ui-preferences";
 import { createUploadRoutes } from "./routes/upload";
 import { createWorkspaceRoutes } from "./routes/workspace";
 
@@ -109,6 +110,7 @@ export function mountAppRoutes(deps: AppRouteDeps): void {
   app.route("/", createRulesRoutes());
   app.route("/", createMaxmaBlockerRoutes());
   app.route("/", createSettingsRoutes());
+  app.route("/", createUiPreferencesRoutes());
   app.route("/", createTranscriptsRoutes());
   app.route("/", createMemoryRoutes());
   app.route("/", createEvolutionRoutes());

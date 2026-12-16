@@ -204,7 +204,7 @@ export function StickerPicker({ onSelect, onSendNow, onManage, onClose }: Sticke
                   aria-label={s.label}
                   title={settings?.pickerSendOnClick ? `点击直接发送：${s.label}` : `插入：${s.label}`}
                 >
-                  <img src={s.url} alt={s.label} className="size-10 rounded object-contain" loading="lazy" decoding="async" />
+                  <img src={s.url} alt={s.label} className="size-10 rounded-md object-contain" loading="lazy" decoding="async" />
                 </button>
                 {settings?.pickerSendOnClick && (
                   <span className="pointer-events-none absolute right-1 top-1 rounded-full bg-primary/90 p-0.5 text-primary-foreground opacity-0 transition-opacity duration-fast group-hover:opacity-100">

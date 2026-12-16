@@ -34,7 +34,7 @@ function Panel({
     <section
       data-slot="panel"
       aria-label={title}
-      className={cn("glass-panel flex min-h-0 flex-col overflow-hidden rounded-[4px]", className)}
+      className={cn("glass-panel flex min-h-0 flex-col overflow-hidden rounded-lg", className)}
       {...props}
     >
       <header data-slot="panel-header" className={cn("flex h-9 shrink-0 items-center gap-1 border-b border-[var(--nd-rule)] pr-1.5", bar ? "pl-1.5" : "pl-3.5")}>

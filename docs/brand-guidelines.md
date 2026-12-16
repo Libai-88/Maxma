@@ -2,7 +2,7 @@
 
 > **唯一事实源**：本文档定义 Maxma 的品牌身份、视觉规范与声音准则。
 > 代码侧的活规范是 `web/src/night-desk.css`（材质、排版、`nd-*` 结构原语）、
-> `web/src/index.css`（字号与基座）、`web/src/theme-palettes.css`（十套主题）、
+> `web/src/index.css`（字号与基座）、`web/src/theme-palettes.css`（十一套主题）、
 > `web/src/solid-glass.css`（语义 token 与浮层材质）。本文档与代码不一致时，以代码为准并回头修订本文档。
 >
 > **v3.0（2026-11-23）**：视觉身份由 Solid Glass 整站玻璃切换为 **Night Desk 夜色工作台**：
@@ -16,8 +16,8 @@
 - **材质**：Ink（墨）/ Paper（纸）/ Glass（浮层玻璃），三层，不混用
 - **基底**：Flexoki `#100F0F` 深墨；内容纸面从当前主题混合，不写死第二套灰
 - **主色**：中性墨与纸占 90% 以上；品牌青只给可交互、当前、聚焦
-- **字体**：Newsreader + Noto Serif SC（标题）/ Geist + Noto Sans SC（正文）/ Geist Mono（数据）
-- **形态**：4px 纸面、6px 控件、12px 浮层；999px 只给圆点、头像、开关
+- **字体**：Geist + Noto Sans SC（标题与正文）/ Geist Mono + Noto Sans SC（数据）
+- **形态**：6px 标记、10px 控件、16px 纸面、24px 浮层；999px 只给圆点、头像、开关
 - **状态**：6px 语义圆点 + 12px 文字；文字用前景色，不靠彩色胶囊
 - **声音三特质**：克制 · 有分量 · 有温度
 
@@ -88,7 +88,7 @@ AI 感的根源不是紫色、Inter 或玻璃本身，而是**每一个选择都
 
 ### 2.3 颜色
 
-House palette 是 **Flexoki**，默认 `flexoki-dark`；Everforest / Kanagawa / Primrose / Sakura 是「阅读皮肤」，统一收在 `/appearance` 的折叠区，功能与持久化全部保留。
+House palette 是 **Flexoki**，默认 `flexoki-dark`；Monochrome / Everforest / Kanagawa / Primrose / Sakura 等是扩展配色，统一收在 `/appearance`，功能与持久化全部保留。Monochrome 的浅色为纯白底黑字，深色为纯黑底白字。
 
 | 角色 | Dark | Light | 用途 |
 | --- | --- | --- | --- |
@@ -109,36 +109,38 @@ House palette 是 **Flexoki**，默认 `flexoki-dark`；Everforest / Kanagawa / 
 - **强调色彩度上限**：OKLCH chroma ≤ 0.12（暗态彩度高亮件另计）。颜色靠色相区分，不靠饱和度堆亮度——荧光橄榄（`#8DA101`，S 99%）、霓虹粉（`#F15FB4`，S 84%）这类"太鲜艳"的值一律压到 S ≤ 45% 再进 token；改色只降 chroma、不动色相与明度，对比度由 `check-contrast.mjs` 兜底。
 - 状态是 **6px 语义圆点 + 12px 文字**：圆点带颜色，文字用 `--foreground`；不铺状态底色，不做多色胶囊。
 - 语义色文字必须可读：11px 与正文阈值 4.5:1，大字号 3:1。当前 16 个主题×路由组合的实测最低值为 4.56:1。
-- 十套主题的 `--nd-quiet` 按各自墨/纸亮度单独定标，不用一个百分比硬套十套主题。
+- 各套主题的 `--nd-quiet` 按各自墨/纸亮度单独定标。
 
 ### 2.4 字体
 
 | 角色 | 字体栈 | 用途 |
 | --- | --- | --- |
-| Heading | `"Newsreader Variable", "Noto Serif SC", "Songti SC", Georgia, serif` | 页面标题、卷宗标题、凭证标题 |
-| Sans | `"Geist Variable", "Noto Sans SC", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif` | 导航、按钮、正文、表单 |
-| Mono | `"Geist Mono Variable", "Noto Sans Mono", ui-monospace, SFMono-Regular, Menlo, monospace` | 编号、时间、路径、日志、指纹 |
+| Heading | `"Geist Variable", "Noto Sans SC", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif` | 页面标题、卷宗标题、凭证标题 |
+| Sans | `"Geist Variable", "Noto Sans SC", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif` | 导航、按钮、正文、表单 |
+| Mono | `"Geist Mono Variable", "Noto Sans Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, "Noto Sans SC", "PingFang SC", "Microsoft YaHei UI", monospace` | 编号、时间、路径、日志、指纹 |
 
 字号阶（`web/src/index.css`）：
 
 | Token | 尺寸 / 行高 | 角色 |
 | --- | --- | --- |
-| `--text-micro` / `--text-caption` | 11 / 16 | 脚注、单位、极短标签 |
-| `--text-meta` | 12 / 18 | 时间、计数、路径、状态词 |
-| `--text-ui` | 13 / 20 | 导航、按钮、表格单元 |
-| `--text-body` | 14 / 23 | 正文、聊天、表单值 |
-| `--text-subtitle` | 16 / 22 | 小节头、卡头 |
-| `--text-display` | 20 / 23 | 卷宗分节标题、凭证标题 |
-| `--text-title` | 28 / 31 | 页面标题、任务标题 |
-| `--text-hero` | 40 / 41 | 欢迎屏唯一大字 |
+| `--text-micro` | 11 / 1.4 | 脚注、单位、极短标签 |
+| `--text-caption` | 12 / 1.45 | 分组标签、脚注、代码块 |
+| `--text-meta` | 13 / 1.45 | 时间、计数、路径、状态词 |
+| `--text-ui` | 14 / 1.5 | 导航、按钮、表格单元 |
+| `--text-body` | 15 / 1.7 | 正文、聊天、表单值 |
+| `--text-subtitle` | 17 / 1.35 | 小节头、卡头 |
+| `--text-display` | 22 / 1.2 | 指标大数、紧凑标题 |
+| `--text-section` | 18 / 1.25 | 页面分区标题 |
+| `--text-title` | 32 / 1.18 | 页面标题、任务标题 |
+| `--text-hero` | 44 / 1.02 | 欢迎屏唯一大字 |
 
 规则：
 
 - 正文行宽 62–68ch；任务目标 62ch，聊天 68ch，表单帮助 56ch。
-- Display 级拉丁字距 `-0.02em`；中文不加字距。
+- 标题字距控制在 `-0.015em` 以内，避免中文挤压；正文保持 `normal`。
 - 计数、大小、哈希、ID 用 `font-variant-numeric: tabular-nums`。
 - **最低 11px**；`text-[10px]` 为 0，未定义 `text-micro` 为 0。
-- CJK 用系统 Noto Sans SC / Noto Serif SC 可变字体；不许把中文交给无语义的默认回退。
+- CJK 用系统 Noto Sans SC 可变字体；不许把中文交给无语义的默认回退。
 
 ### 2.5 空间、圆角、高度
 
@@ -146,7 +148,7 @@ House palette 是 **Flexoki**，默认 `flexoki-dark`；Everforest / Kanagawa / 
 - 页面沟槽：宽屏 32px，829px 为 20px。
 - 分节间距：32–40px，用线或足够留白分隔，不靠卡片。
 - 纸面内边距：20–24px；列表行：10–14px。
-- 圆角：`4px` 纸面 / 段控件外框、`6px` 控件与按钮、`12px` 浮层；`999px` 只给圆点、头像、开关、圆形图标底。
+- 圆角：`6px` 标记与徽章、`10px` 控件与按钮、`16px` 纸面卡片、`24px` 浮层；`999px` 只给圆点、头像、开关、圆形图标底。
 - 高度：
   - L0 页面与线：无阴影。
   - L1 纸面：1px 发丝线 + 可选 1px 顶边；无大柔光。
@@ -178,11 +180,11 @@ House palette 是 **Flexoki**，默认 `flexoki-dark`；Everforest / Kanagawa / 
 
 ### 3.1 壳与侧栏
 
-- 232px 不透明墨侧栏，1px 右线；品牌标记为定制 M 笔画 + `Maxma` 字标，不用圆角方块。
-- 分组标签 11–12px 中文，不做全大写 + 宽字距。
-- 当前页 = 2px 品牌左线 + 前景文字；不做圆角填充行。
-- 快捷键在 tooltip，不做导航徽标。
-- 829px 下导航可用、无横向滚动、每一项焦点可见。
+默认入口使用 Kanna 壳层，经典 Maxma 壳层可在外观页、侧栏底部或命令面板随时切换。两套壳层共享同一后端、会话与主题 token。
+
+- Kanna：268px 纸色侧栏，1px 右线；品牌标记 + `MAXMA` 字标。会话按时间直列，工作区导航使用轻量圆角选中态；主区对话列 760px，输入框为圆角悬浮纸面。窄屏时侧栏使用遮罩抽屉，桌面端可收为 64px 图标轨。
+- 经典 Maxma：232px 不透明墨侧栏，当前页用 2px 品牌左线标记；分组标签 11–12px 中文，快捷键在 tooltip。
+- 两套壳层在移动端均保留左上角导航入口、无横向滚动，所有操作项焦点可见。
 
 ### 3.2 对话：摊开的笔记本
 

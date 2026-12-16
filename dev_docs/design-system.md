@@ -1,6 +1,6 @@
 # 设计系统（尺度、材质、状态）
 
-> 事实源：`web/src/index.css`（字号、圆角、密度）、`web/src/solid-glass.css`（材质、动效、层级）、`web/src/theme-palettes.css`（十套主题 × 浅/深）、`web/src/night-desk.css`（纸面材质覆盖）、`web/src/liquid-glass.css`（可选液态材质）、`docs/brand-guidelines.md`（品牌）。
+> 事实源：`web/src/index.css`（字号、圆角、密度）、`web/src/solid-glass.css`（材质、动效、层级）、`web/src/theme-palettes.css`（十一套主题 × 浅/深）、`web/src/night-desk.css`（纸面材质覆盖）、`web/src/kanna.css`（Kanna 壳层）、`web/src/liquid-glass.css`（可选液态材质）、`docs/brand-guidelines.md`（品牌）。
 
 ## 一、材质规则
 
@@ -23,9 +23,9 @@
 | `text-ui` | 14px / 1.5 | 导航项、面板行、按钮、菜单项、表单 |
 | `text-body` | 15px / 1.7 | 消息正文、说明段落 |
 | `text-subtitle` | 17px / 1.35 | 面板内小节标题、卡片标题 |
-| `text-display` | 22px / 1.15 | 指标大数、紧凑标题 |
+| `text-display` | 22px / 1.2 | 指标大数、紧凑标题 |
 | `text-section` | 18px / 1.25 | 页面分区标题 |
-| `text-title` | 32px / 1.1 | 页面级标题 |
+| `text-title` | 32px / 1.18 | 页面级标题 |
 | `text-hero` | 44px / 1.02 | 欢迎页与主视觉标题 |
 
 规则：
@@ -33,7 +33,7 @@
 - 不写 `text-[13.5px]` 等任意字号；确需新尺寸时先确认能否用现有档位或通过字重、间距解决。
 - Tailwind 内置 `text-xs` / `text-sm` 保留给 shadcn 基础组件。
 - 数字列、耗时、Token 数使用 `tabular-nums`。
-- 圆角只用 `--radius-sm/md/lg/xl/2xl/3xl/4xl`（3/4/6/12/16/24/32px）或胶囊值，不写任意圆角字面量。
+- 圆角只用 `--radius-sm/md/lg/xl/2xl/3xl/4xl`（6/10/16/24/32/40/48px）或胶囊值，不写任意圆角字面量。
 
 ## 三、动效
 
@@ -91,11 +91,12 @@ interactive     // transition-colors duration-fast ease-standard
 
 `web/src/lib/theme.ts` 是主题读写的唯一入口，组件只调用 `setTheme`。启动时由 `restoreTheme()` 恢复；`maxma.theme` 保存完整的 `family-mode` ID。旧的 `light` / `dark` 自动迁移到 `flexoki-light` / `flexoki-dark`。
 
-十套家族，每套都有 `light` / `dark`：
+十一套家族，每套都有 `light` / `dark`：
 
 | 家族 | 中文名 | ID 前缀 |
 | --- | --- | --- |
 | Flexoki | 暖纸 | `flexoki-` |
+| Monochrome | 墨白 | `mono-` |
 | Everforest | 苔原 | `everforest-` |
 | Primrose Peach | 蜜桃 | `primrose-` |
 | Light Pink | 樱花 | `sakura-` |
@@ -123,6 +124,14 @@ interactive     // transition-colors duration-fast ease-standard
 | `--density-page` | 1.5rem | 1.125rem | 页面留白（`.density-page`、`.ds-view`） |
 
 密度只影响纵向节奏，不改字号与控件尺寸。
+
+### 6.4 界面壳层
+
+`web/src/lib/frontend.ts` 定义两套壳层：`kanna`（默认）与 `classic`。当前选择写入 `<html data-frontend>` 与 `localStorage` 的 `maxma.frontend`，并通过 `GET/PUT /api/ui-preferences` 保存到 `api/data/ui_preferences.json`，跨端口与重启恢复。
+
+- Kanna 壳层：`KannaSidebar` 负责 268px 会话侧栏、最近对话与导航；主区使用 760px 对话列、圆角悬浮输入区与轻量页头。样式全部收在 `web/src/kanna.css` 的 `.kanna-shell` 作用域内。
+- 经典 Maxma：沿用 `Sidebar`、原有页面密度与工作台布局，样式不命中 `.kanna-shell`。
+- 切换入口：外观页 `FrontendPicker` 与命令面板中的界面切换项在两套壳层中都可用；Kanna 侧栏底部另有“经典界面”入口。两套壳层共享同一后端与状态。
 
 ## 七、滚动边缘与长会话渲染
 

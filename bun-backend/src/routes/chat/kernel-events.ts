@@ -48,6 +48,19 @@ import {
 /** PERF-TOOL-OUTPUT-001：工具输出/错误截断（与 Python 版同阈值）。 */
 const MAX_TOOL_OUTPUT_LEN = 100_000;
 const MAX_TOOL_ERROR_LEN = 20_000;
+/** 结构化工具结果的转发上限，与 sidecar 侧保持一致。 */
+const MAX_TOOL_DATA_LEN = 200_000;
+
+function sanitizeToolData(raw: unknown): Record<string, unknown> | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  try {
+    const serialized = JSON.stringify(raw);
+    if (!serialized || serialized.length > MAX_TOOL_DATA_LEN) return undefined;
+  } catch {
+    return undefined;
+  }
+  return raw as Record<string, unknown>;
+}
 
 /** MEMORY-EVENTS-001：写类记忆工具（done 后合成 memory_* 事件流）。 */
 const MEMORY_WRITE_TOOLS = new Set(["remember_memory"]);
@@ -184,6 +197,7 @@ async function processKernelEvent(
         rawOutput = rawOutput.slice(0, MAX_TOOL_OUTPUT_LEN) + "\n…（输出过长，已截断）";
         truncated = true;
       }
+      const toolData = sanitizeToolData(payload.tool_data);
       send("tool_end", {
         ...(state ? { turn_id: state.turnId } : {}),
         tool_name: toolName,
@@ -191,6 +205,7 @@ async function processKernelEvent(
         output: rawOutput,
         elapsed: payload.elapsed ?? 0,
         truncated,
+        ...(toolData ? { tool_data: toolData } : {}),
       });
       // Phase 2.2：写类工具输出 → 合成 artifact 事件（用未截断原文提取路径）
       if (FILE_WRITING_TOOLS.has(toolName)) {

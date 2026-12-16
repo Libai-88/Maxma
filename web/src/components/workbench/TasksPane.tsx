@@ -5,15 +5,19 @@
  * 计划来自 ChatTurn.planCard。这里只做投影与展示，不修改执行引擎状态。
  */
 
-import { CheckCircle2, Circle, ListTodo, Target, XCircle } from 'lucide-react'
+import { ListTodo } from 'lucide-react'
 
 import { cn } from '@/lib/utils'
-import { StatusMark } from '@/components/ui/status-mark'
+import { TraceLine, type TraceStatus } from '@/components/ui/trace'
 import type { WorkbenchPaneProps } from './paneProps'
 import { normalizeTasks, recentPlans } from './tasksModel'
 
-function statusIcon(status: string) {
-  return <StatusMark status={status} />
+function taskTraceStatus(status: string): TraceStatus {
+  if (status === 'completed' || status === 'done') return 'done'
+  if (status === 'in_progress' || status === 'running') return 'running'
+  if (status === 'failed') return 'error'
+  if (status === 'cancelled' || status === 'deleted') return 'skipped'
+  return 'pending'
 }
 
 function statusText(status: string) {
@@ -23,6 +27,42 @@ function statusText(status: string) {
   if (status === 'cancelled') return '已取消'
   if (status === 'deleted') return '已删除'
   return '待办'
+}
+
+function goalTraceStatus(status: string): TraceStatus {
+  if (status === 'complete') return 'done'
+  if (status === 'active') return 'running'
+  if (status === 'budget-limited') return 'error'
+  if (status === 'dropped') return 'skipped'
+  return 'pending'
+}
+
+function goalStatusText(status: string): string {
+  if (status === 'active') return '进行中'
+  if (status === 'complete') return '已完成'
+  if (status === 'paused') return '已暂停'
+  if (status === 'budget-limited') return '预算受限'
+  if (status === 'dropped') return '已放弃'
+  return status
+}
+
+function planStatusText(status: string): string {
+  if (status === 'running') return '执行中'
+  if (status === 'approved') return '已完成'
+  if (status === 'pending') return '待确认'
+  if (status === 'modified') return '已修改'
+  if (status === 'rejected') return '已拒绝'
+  if (status === 'failed') return '执行失败'
+  if (status === 'replanning') return '重新规划中'
+  return status
+}
+
+function planStepTraceStatus(status: string): TraceStatus {
+  if (status === 'done') return 'done'
+  if (status === 'running') return 'running'
+  if (status === 'failed') return 'error'
+  if (status === 'skipped') return 'skipped'
+  return 'pending'
 }
 
 export function TasksPane({
@@ -45,20 +85,17 @@ export function TasksPane({
       )}
 
       {goalState?.goal && (
-        <section className="border-y border-[var(--nd-rule)] py-2">
-          <div className="flex items-center gap-1.5 font-mono text-micro text-muted-foreground"><Target className="size-3.5" />目标</div>
-          <p className="mt-1 text-ui text-foreground">{goalState.goal.objective}</p>
-          <p className="mt-1 flex flex-wrap items-center gap-2 font-mono text-micro text-muted-foreground">
-            <span className={cn(
-              'inline-flex items-center gap-1',
-              goalState.goal.status === 'active' && 'text-foreground',
-              goalState.goal.status === 'complete' && 'text-foreground',
-            )}>
-              <span className={cn('size-1', goalState.goal.status === 'active' ? 'bg-primary' : 'bg-muted-foreground')} />
-              {goalState.goal.status === 'active' ? '进行中' : goalState.goal.status === 'complete' ? '已完成' : goalState.goal.status}
-            </span>
-            <span>已用 {goalState.goal.tokensUsed ?? 0} tokens</span>
-            {goalState.goal.tokenBudget ? <span>/ {goalState.goal.tokenBudget}</span> : null}
+        <section className="rounded-xl border border-[var(--nd-rule)] bg-[var(--nd-paper)] p-3">
+          <TraceLine
+            status={goalTraceStatus(goalState.goal.status)}
+            title={goalState.goal.objective}
+            description={goalStatusText(goalState.goal.status)}
+            wrapTitle
+            className="w-full items-start"
+          />
+          <p className="mt-1.5 pl-6 font-mono text-micro text-muted-foreground">
+            已用 {goalState.goal.tokensUsed ?? 0} tokens
+            {goalState.goal.tokenBudget ? ` / ${goalState.goal.tokenBudget}` : ''}
           </p>
         </section>
       )}
@@ -68,15 +105,19 @@ export function TasksPane({
           <h3 className="nd-eyebrow border-b border-[var(--nd-rule-strong)] pb-2">任务（{tasks.length}）</h3>
           <div className="overflow-y-auto scrollbar-thin border-t border-[var(--nd-rule)]">
             {tasks.map((task) => (
-              <div key={task.id} className="flex items-start gap-2 border-b border-[var(--nd-rule)] px-2 py-1.5">
-                <span className={cn('mt-0.5', task.status === 'completed' && 'text-link', task.status === 'failed' && 'text-destructive', task.status !== 'completed' && task.status !== 'failed' && 'text-muted-foreground')}>
-                  {statusIcon(task.status)}
-                </span>
+              <div key={task.id} className="flex items-start gap-2 border-b border-[var(--nd-rule)] px-2 py-2 last:border-b-0">
                 <div className="min-w-0 flex-1">
-                  <p className="text-ui text-foreground">{task.subject}</p>
-                  {task.description && <p className="text-meta text-muted-foreground">{task.description}</p>}
+                  <TraceLine
+                    status={taskTraceStatus(task.status)}
+                    title={task.subject}
+                    wrapTitle
+                    className="w-full items-start"
+                  />
+                  {task.description && (
+                    <p className="mt-0.5 pl-6 text-meta leading-relaxed text-muted-foreground">{task.description}</p>
+                  )}
                 </div>
-                <span className="shrink-0 font-mono text-micro text-muted-foreground">{statusText(task.status)}</span>
+                <span className="mt-0.5 shrink-0 font-mono text-micro text-muted-foreground">{statusText(task.status)}</span>
               </div>
             ))}
           </div>
@@ -87,20 +128,29 @@ export function TasksPane({
         <section className="flex min-h-0 flex-col">
           <h3 className="nd-eyebrow border-b border-[var(--nd-rule-strong)] pb-2">最近计划</h3>
           {plans.map(({ turn, plan }) => (
-            <div key={`${turn.id}-${plan.planId}`} className="border-b border-[var(--nd-rule)] py-2">
+            <div key={`${turn.id}-${plan.planId}`} className="border-b border-[var(--nd-rule)] py-2.5 last:border-b-0">
               <div className="flex items-center justify-between gap-2 font-mono text-micro">
                 <span className="text-foreground">计划 {plan.steps.length} 步</span>
-                <span className="text-muted-foreground">{plan.status === 'running' ? '执行中' : plan.status === 'approved' ? '已确认' : plan.status}</span>
+                <span className={cn(
+                  'text-muted-foreground',
+                  plan.status === 'running' && 'text-link',
+                  plan.status === 'failed' && 'text-destructive',
+                )}>
+                  {planStatusText(plan.status)}
+                </span>
               </div>
-              <ol className="mt-1.5 space-y-1">
+              <ol className="mt-2 flex flex-col gap-1.5">
                 {plan.steps.map((step, index) => {
                   const stepStatus = plan.stepStatuses?.[String(index)] ?? (index < (plan.currentStepIndex ?? -1) ? 'done' : 'pending')
                   return (
-                    <li key={index} className="flex items-start gap-2 text-meta">
-                      <span className={cn('mt-0.5', stepStatus === 'done' && 'text-link', stepStatus === 'failed' && 'text-destructive', stepStatus !== 'done' && stepStatus !== 'failed' && 'text-muted-foreground')}>
-                        {stepStatus === 'done' ? <CheckCircle2 className="size-3.5" /> : stepStatus === 'failed' ? <XCircle className="size-3.5" /> : <Circle className="size-3.5" />}
-                      </span>
-                      <span className={cn('min-w-0 flex-1', stepStatus === 'done' && 'text-muted-foreground line-through decoration-border')}>{step}</span>
+                    <li key={index}>
+                      <TraceLine
+                        status={planStepTraceStatus(stepStatus)}
+                        title={step}
+                        wrapTitle
+                        className="w-full items-start"
+                        titleClassName={stepStatus === 'done' ? 'text-muted-foreground line-through decoration-border' : undefined}
+                      />
                     </li>
                   )
                 })}

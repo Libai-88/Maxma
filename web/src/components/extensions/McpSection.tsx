@@ -291,7 +291,7 @@ export function McpSection() {
       <div className="flex items-baseline justify-between gap-3 border-b border-[var(--nd-rule-strong)] pb-2">
         <div>
           <span className="nd-eyebrow">MCP</span>
-          <h2 className="mt-0.5 font-heading text-title text-foreground">MCP 服务</h2>
+          <h2 className="mt-0.5 font-heading text-title font-semibold tracking-[-0.01em] text-foreground">MCP 服务</h2>
         </div>
         {mode === 'list' ? (
           <Button variant="outline" size="sm" onClick={startAdd}>添加 MCP 服务器</Button>

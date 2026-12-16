@@ -32,7 +32,7 @@ export function HistoryImage({ imageRef, alt = '随消息发送的图片' }: { i
 
   if (failed) {
     return (
-      <div className="flex h-24 min-w-32 items-center justify-center rounded-[6px] border border-dashed border-[var(--nd-rule-strong)] px-3 font-mono text-micro text-muted-foreground">
+      <div className="flex h-24 min-w-32 items-center justify-center rounded-md border border-dashed border-[var(--nd-rule-strong)] px-3 font-mono text-micro text-muted-foreground">
         历史图片加载失败
       </div>
     )
@@ -40,7 +40,7 @@ export function HistoryImage({ imageRef, alt = '随消息发送的图片' }: { i
 
   if (!src) {
     return (
-      <div className="flex h-24 min-w-32 items-center justify-center rounded-[6px] border border-[var(--nd-rule)] px-3 font-mono text-micro text-muted-foreground">
+      <div className="flex h-24 min-w-32 items-center justify-center rounded-md border border-[var(--nd-rule)] px-3 font-mono text-micro text-muted-foreground">
         正在加载图片…
       </div>
     )
@@ -51,7 +51,7 @@ export function HistoryImage({ imageRef, alt = '随消息发送的图片' }: { i
       src={src}
       alt={alt}
       loading="lazy"
-      className="max-h-56 max-w-full rounded-[6px] border border-[var(--nd-rule)] object-contain"
+      className="max-h-56 max-w-full rounded-md border border-[var(--nd-rule)] object-contain"
     />
   )
 }

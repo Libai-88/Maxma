@@ -9,6 +9,7 @@
  */
 
 import type { ActivityClearResponse, ActivityRecentResponse, ActivityStatsResponse, AuditLogListResponse, AuditLogStats, BlockerEntry, CapabilitiesResponse, HealthResponse, ListBlockerResponse, ListNewsResponse, LlmUsageResponse, MetricsHistoryResponse, MetricsSnapshot, ProjectTrustStatus } from '@/types'
+import type { UiPreferences } from '@/lib/frontend'
 
 type Request = <T>(url: string, options?: RequestInit) => Promise<T>
 
@@ -24,6 +25,19 @@ export function createSystemApi({ request, getToken, ensureTokenLoaded, baseUrl:
   return {
     health: () =>
       request<HealthResponse>('/health'),
+
+    getUiPreferences: async () => {
+      const response = await request<{ preferences: UiPreferences }>('/ui-preferences')
+      return response.preferences
+    },
+
+    setUiPreferences: async (patch: Partial<UiPreferences>) => {
+      const response = await request<{ ok: boolean; preferences: UiPreferences }>('/ui-preferences', {
+        method: 'PUT',
+        body: JSON.stringify(patch),
+      })
+      return response.preferences
+    },
 
     restart: async () => {
       // ensureTokenLoaded 内部已做「已加载则直接返回」，无需再判标志位。

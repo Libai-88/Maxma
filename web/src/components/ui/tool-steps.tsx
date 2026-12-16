@@ -1,9 +1,16 @@
 import * as React from "react"
-import { ChevronRight } from "lucide-react"
+import { ExternalLink } from "lucide-react"
 
 import { cn } from "@/lib/utils"
-import { Disclosure } from "@/components/ui/disclosure"
+import { formatDuration } from "@/lib/datetime"
+import { CodeBlock } from "@/components/ui/code-block"
 import { DiffStats, DiffView, patchStats } from "@/components/ui/diff-view"
+import {
+  TraceCollapsible,
+  TraceLine,
+  useTraceOpen,
+  type TraceStatus,
+} from "@/components/ui/trace"
 import { HistoryImage } from "@/components/chat/HistoryImage"
 import type { ChatImageRef } from "@/types"
 
@@ -16,6 +23,12 @@ export type Step = {
   /** What the call did, in one line. */
   label: string
   status: "running" | "done" | "error"
+  /** 工具耗时（秒），由后端 tool_end / tool_error 上报。 */
+  elapsed?: number | null
+  /** 工具名，用于识别具备结构化结果的工具。 */
+  toolName?: string
+  /** 后端 tool_end 附带的真实结构化数据。 */
+  toolData?: Record<string, unknown>
   /** What it was asked to do in full: a command, a query, a path. */
   detail?: string
   /** 完整的一行动作（未被截断的命令/查询），挂成按钮 title，悬停可读全。 */
@@ -37,8 +50,63 @@ export type Step = {
   imageRefs?: ChatImageRef[]
 }
 
-const lineClass =
-  "flex min-h-6 w-fit max-w-full items-center gap-2 text-ui text-muted-foreground transition-colors duration-fast ease-standard hover:text-foreground disabled:hover:text-muted-foreground"
+type SubagentTaskView = {
+  id?: string
+  label: string
+  ok: boolean
+  output: string
+  error?: string
+  durationMs: number
+  blockedBy?: string
+  patch?: string
+  patchTruncated?: boolean
+  isolatedWorktree?: boolean
+}
+
+type WebSource = {
+  title: string
+  url: string
+  snippet?: string
+}
+
+function parseSubagentTasks(data: Record<string, unknown> | undefined): SubagentTaskView[] {
+  if (!data || !Array.isArray(data.tasks)) return []
+  const tasks: SubagentTaskView[] = []
+  for (const raw of data.tasks) {
+    if (!raw || typeof raw !== "object") continue
+    const item = raw as Record<string, unknown>
+    if (typeof item.label !== "string") continue
+    tasks.push({
+      id: typeof item.id === "string" ? item.id : undefined,
+      label: item.label,
+      ok: item.ok === true,
+      output: typeof item.output === "string" ? item.output : "",
+      error: typeof item.error === "string" ? item.error : undefined,
+      durationMs: typeof item.durationMs === "number" ? item.durationMs : 0,
+      blockedBy: typeof item.blockedBy === "string" ? item.blockedBy : undefined,
+      patch: typeof item.patch === "string" ? item.patch : undefined,
+      patchTruncated: item.patchTruncated === true,
+      isolatedWorktree: item.isolatedWorktree === true,
+    })
+  }
+  return tasks
+}
+
+function parseWebSources(data: Record<string, unknown> | undefined): WebSource[] {
+  if (!data || !Array.isArray(data.results)) return []
+  const results: WebSource[] = []
+  for (const raw of data.results) {
+    if (!raw || typeof raw !== "object") continue
+    const item = raw as Record<string, unknown>
+    if (typeof item.url !== "string" || !item.url) continue
+    results.push({
+      title: typeof item.title === "string" && item.title.trim() ? item.title : item.url,
+      url: item.url,
+      snippet: typeof item.snippet === "string" ? item.snippet : undefined,
+    })
+  }
+  return results
+}
 
 /** A command or its output, kept in its own scroll box so a long one fits. */
 function OutputBlock({
@@ -53,28 +121,110 @@ function OutputBlock({
   className?: string
 }) {
   return (
-    <div data-slot="output-block" className={cn("overflow-hidden border-y border-[var(--nd-rule)] bg-[var(--nd-paper-sunken)]", className)}>
-      <div className="border-b border-[var(--nd-rule)] px-3 py-2 text-caption text-muted-foreground">{label}</div>
-      <pre
-        className={cn(
-          // 输出里可能有一长串没有空格的字符（base64、minified JS、绝对路径），
-          // pre-wrap 不会断开它，只能横向溢出；anywhere 让它在必要时从任意位置折。
-          "scrollbar-thin max-h-64 overflow-auto px-3 py-2 font-mono text-meta leading-[1.6] whitespace-pre-wrap [overflow-wrap:anywhere]",
-          tone === "error" && "text-destructive"
+    <div data-slot="output-block" className={cn("min-w-0", className)}>
+      <CodeBlock
+        code={text}
+        language="text"
+        title={label}
+        size="sm"
+        wrap
+        maxHeightClass="max-h-64"
+        tone={tone === "error" ? "destructive" : "default"}
+        className="rounded-lg"
+      />
+    </div>
+  )
+}
+
+function SubagentTaskRow({ task }: { task: SubagentTaskView }) {
+  const hasContent = Boolean(task.output || task.error || task.patch)
+  const status: TraceStatus = task.ok ? "done" : task.blockedBy ? "skipped" : "error"
+  const { open, setOpen } = useTraceOpen(!task.ok && hasContent)
+  const duration = task.durationMs > 0 ? formatDuration(task.durationMs) : undefined
+  const line = (
+    <TraceLine
+      status={status}
+      title={task.label}
+      description={duration}
+      wrapTitle
+      className="items-start"
+    />
+  )
+  if (!hasContent) return <div data-slot="subagent-task">{line}</div>
+  return (
+    <div data-slot="subagent-task" data-status={status}>
+      <TraceCollapsible open={open} onOpenChange={setOpen} trigger={line} contentClassName="pb-0.5">
+        {task.error && (
+          <p className="pb-1.5 text-ui leading-relaxed whitespace-pre-wrap text-destructive">
+            {task.error}
+            {task.blockedBy ? `（被 ${task.blockedBy} 阻塞）` : ""}
+          </p>
         )}
-      >
-        {text}
-      </pre>
+        {task.output && (
+          <pre className="scrollbar-thin max-h-64 overflow-auto rounded-lg border border-[var(--nd-rule)] bg-[var(--nd-paper-sunken)] px-3 py-2 font-sans text-ui leading-relaxed whitespace-pre-wrap text-foreground [overflow-wrap:anywhere]">
+            {task.output}
+          </pre>
+        )}
+        {task.patch && (
+          <div className="mt-2 flex flex-col gap-1.5">
+            <p className="text-caption text-muted-foreground">
+              隔离 worktree 补丁{task.patchTruncated ? "（已截断）" : ""}
+            </p>
+            <DiffView patch={task.patch} />
+          </div>
+        )}
+      </TraceCollapsible>
+    </div>
+  )
+}
+
+function SourceList({ results }: { results: WebSource[] }) {
+  return (
+    <div data-slot="tool-sources" className="flex flex-col gap-1.5">
+      {results.map((result, index) => (
+        <a
+          key={`${result.url}-${index}`}
+          href={result.url}
+          target="_blank"
+          rel="noreferrer noopener"
+          className="group/source flex min-w-0 flex-col gap-0.5 rounded-lg border border-[var(--nd-rule)] bg-[var(--nd-paper)] px-3 py-2 no-underline transition-colors duration-fast ease-standard hover:border-[var(--nd-rule-strong)] hover:bg-accent/50"
+        >
+          <span className="flex items-start gap-2 text-ui text-foreground transition-colors group-hover/source:text-link">
+            <span className="mt-0.5 shrink-0 font-mono text-micro tabular-nums text-muted-foreground">{index + 1}</span>
+            <span className="min-w-0 flex-1 break-words">{result.title}</span>
+            <ExternalLink className="mt-0.5 size-3 shrink-0 text-muted-foreground" aria-hidden />
+          </span>
+          {result.snippet && (
+            <span className="line-clamp-2 pl-5 text-meta leading-relaxed text-muted-foreground">{result.snippet}</span>
+          )}
+          <span className="truncate pl-5 font-mono text-micro text-muted-foreground/75">{result.url}</span>
+        </a>
+      ))}
     </div>
   )
 }
 
 /** One call on one line; opened, the call itself — or its diff, when it changed a file. */
 function StepRow({ step, labels }: { step: Step; labels?: Partial<StepLabels> }) {
-  const [open, setOpen] = React.useState(false)
   const words = { ...defaultLabels, ...labels }
+  const subagentTasks = step.toolName === "subagent" ? parseSubagentTasks(step.toolData) : []
+  const webSources = step.toolName === "web_search" || step.toolName === "tavily_search"
+    ? parseWebSources(step.toolData)
+    : []
+  const hasStructured = subagentTasks.length > 0 || webSources.length > 0
   const canOpen = Boolean(
-    step.patch || step.detail || step.output || step.error || step.images?.length || step.imageRefs?.length,
+    hasStructured || step.patch || step.detail || step.output || step.error || step.images?.length || step.imageRefs?.length,
+  )
+  const status: TraceStatus = step.status === "running" ? "running" : step.status === "error" ? "error" : "done"
+  const { open, setOpen } = useTraceOpen(step.status === "error")
+  const duration = step.elapsed != null && step.elapsed > 0 ? formatDuration(step.elapsed * 1000) : undefined
+  const line = (
+    <TraceLine
+      status={status}
+      title={step.label}
+      description={duration}
+      trailing={step.patch ? <DiffStats {...patchStats(step.patch)} /> : undefined}
+    />
   )
 
   return (
@@ -84,30 +234,32 @@ function StepRow({ step, labels }: { step: Step; labels?: Partial<StepLabels> })
          两条颜色不同的线（缩进 12px 处），读起来像两个层级。缩进本身就够。 */
       className={cn("flex flex-col", step.nested && "pl-3")}
     >
-      <button
-        type="button"
-        aria-expanded={canOpen ? open : undefined}
+      <TraceCollapsible
+        open={open}
+        onOpenChange={setOpen}
+        trigger={line}
+        triggerTitle={step.hint}
         disabled={!canOpen}
-        onClick={() => setOpen((value) => !value)}
-        // 标签被截断时（长命令/长查询），悬停给出完整那一条。
-        title={step.hint}
-        className={cn(lineClass, step.status === "running" && "animate-pulse")}
+        contentClassName="flex flex-col gap-2 pb-1"
       >
-        <span className="truncate text-ui">{step.label}</span>
-        {step.patch && <DiffStats {...patchStats(step.patch)} />}
-        {canOpen && <ChevronRight className={cn("size-3.5 shrink-0 transition-transform duration-base ease-out-quint", open && "rotate-90")} />}
-      </button>
-
-      <Disclosure open={open}>
-        {step.patch ? (
+        {step.patch && !hasStructured ? (
           <DiffView patch={step.patch} />
         ) : (
-          <div className="flex flex-col gap-2">
+          <>
+            {subagentTasks.length > 0 && (
+              <div data-slot="subagent-tasks" className="flex flex-col gap-1">
+                {subagentTasks.map((task, index) => (
+                  <SubagentTaskRow key={task.id ?? `${task.label}-${index}`} task={task} />
+                ))}
+              </div>
+            )}
+            {webSources.length > 0 && <SourceList results={webSources} />}
+            {step.patch && <DiffView patch={step.patch} />}
             {step.detail && <OutputBlock label={step.detailLabel ?? words.detail} text={step.detail} />}
             {step.error ? (
               <OutputBlock label={words.error} text={step.error} tone="error" />
             ) : (
-              step.output && <OutputBlock label={words.output} text={step.output} />
+              !hasStructured && step.output && <OutputBlock label={words.output} text={step.output} />
             )}
             {step.images && step.images.length > 0 && (
               <div className="flex flex-wrap gap-2">
@@ -129,22 +281,22 @@ function StepRow({ step, labels }: { step: Step; labels?: Partial<StepLabels> })
                 ))}
               </div>
             )}
-          </div>
+          </>
         )}
-      </Disclosure>
+      </TraceCollapsible>
     </div>
   )
 }
 
 type StepLabels = { detail: string; output: string; error: string }
-const defaultLabels: StepLabels = { detail: "Input", output: "Output", error: "Error" }
+const defaultLabels: StepLabels = { detail: "调用参数", output: "输出", error: "错误" }
 
 /** Calls as a list of what each one did; a row opens to the call itself. */
 function StepList({ steps, labels, className }: { steps: Step[]; labels?: Partial<StepLabels>; className?: string }) {
   return (
-    <div data-slot="step-list" className={cn("flex flex-col border-l-2 border-[var(--nd-rule-strong)] pl-3", className)}>
+    <div data-slot="step-list" className={cn("flex flex-col border-l border-[var(--nd-rule)] pl-3", className)}>
       {steps.map((step) => (
-        <div key={step.id} className="border-b border-[var(--nd-rule)] py-2 last:border-b-0">
+        <div key={step.id} className="border-b border-[var(--nd-rule)] px-2 py-2 last:border-b-0">
           <StepRow step={step} labels={labels} />
         </div>
       ))}
@@ -179,8 +331,11 @@ const StepGroup = React.memo(function StepGroup({
   defaultOpen?: boolean
 }) {
   const running = steps.some((step) => step.status === "running")
-  const [open, setOpen] = React.useState(defaultOpen)
+  const hasError = steps.some((step) => step.status === "error")
+  const { open, setOpen } = useTraceOpen(defaultOpen || running || hasError)
   const stats = totalStats(steps)
+  const elapsedSeconds = steps.reduce((sum, step) => sum + (typeof step.elapsed === "number" && step.elapsed > 0 ? step.elapsed : 0), 0)
+  const duration = !running && elapsedSeconds > 0 ? formatDuration(elapsedSeconds * 1000) : undefined
 
   // 单步不需要一个组标题：`正在执行 1 步` 说的就是这一行自己在跑。原先
   // 只在 done 之后才省掉标题，于是完成那一帧标题凭空消失、整块矮 48px
@@ -189,14 +344,21 @@ const StepGroup = React.memo(function StepGroup({
 
   return (
     <div data-slot="step-group" className="flex flex-col">
-      <button type="button" aria-expanded={open} onClick={() => setOpen((value) => !value)} className={lineClass}>
-        <span className="truncate text-ui">
-          {summary ?? (running ? `Running ${steps.length} steps` : `Ran ${steps.length} steps`)}
-        </span>
-        {stats && <DiffStats {...stats} />}
-        <ChevronRight className={cn("size-3.5 shrink-0 transition-transform duration-base ease-out-quint", open && "rotate-90")} />
-      </button>
-      <Disclosure open={open}><StepList steps={steps} labels={labels} /></Disclosure>
+      <TraceCollapsible
+        open={open}
+        onOpenChange={setOpen}
+        trigger={(
+          <TraceLine
+            status={running ? "running" : hasError ? "error" : "done"}
+            title={summary ?? (running ? `正在执行 ${steps.length} 步` : `执行了 ${steps.length} 步`)}
+            description={duration}
+            trailing={stats ? <DiffStats {...stats} /> : undefined}
+          />
+        )}
+        contentClassName="pb-1"
+      >
+        <StepList steps={steps} labels={labels} />
+      </TraceCollapsible>
     </div>
   )
 })

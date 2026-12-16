@@ -66,7 +66,7 @@ function Tag({
           type="button"
           aria-label={removeLabel}
           onClick={onRemove}
-          className="relative shrink-0 rounded p-0.5 text-muted-foreground outline-none hover:text-foreground focus-visible:text-foreground [&_svg]:size-3"
+          className="relative shrink-0 rounded-sm p-0.5 text-muted-foreground outline-none hover:text-foreground focus-visible:text-foreground [&_svg]:size-3"
         >
           <X />
         </button>

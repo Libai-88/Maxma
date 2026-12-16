@@ -40,6 +40,26 @@ export interface MaxmaEventLike {
 const TOOL_START_LIMIT = 512;
 const toolStartTimestamps = new Map<string, number>();
 
+/** 结构化工具结果的体积上限：超出时省略 `tool_data`，由前端回退到文本输出。 */
+const MAX_TOOL_DATA_JSON_LEN = 200_000;
+
+/**
+ * 提取工具结果里的 `details` 供前端结构化展示（仅普通对象）。
+ * 不可序列化或体积超限时返回 undefined，避免超大对象进入事件流。
+ */
+function extractToolData(result: unknown): Record<string, unknown> | undefined {
+  if (!result || typeof result !== "object") return undefined;
+  const details = (result as { details?: unknown }).details;
+  if (!details || typeof details !== "object" || Array.isArray(details)) return undefined;
+  try {
+    const serialized = JSON.stringify(details);
+    if (!serialized || serialized.length > MAX_TOOL_DATA_JSON_LEN) return undefined;
+  } catch {
+    return undefined;
+  }
+  return details as Record<string, unknown>;
+}
+
 interface PiMessageLike {
   role?: string;
   content?: string | Array<{ type?: string; text?: string }>;
@@ -181,6 +201,7 @@ export function mapPiAgentEventToMaxma(
         },
       };
     }
+    const toolData = extractToolData(e.result);
     return {
       type: "tool_end",
       payload: {
@@ -189,6 +210,7 @@ export function mapPiAgentEventToMaxma(
         ...(typeof e.parentToolCallId === "string" && e.parentToolCallId ? { parent_tool_call_id: e.parentToolCallId } : {}),
         output: JSON.stringify(e.result ?? {}),
         elapsed,
+        ...(toolData ? { tool_data: toolData } : {}),
       },
     };
   }

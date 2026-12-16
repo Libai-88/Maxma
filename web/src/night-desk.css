@@ -9,8 +9,8 @@
  * Here the page is ink, the work is paper, and glass is reserved for things
  * that genuinely float: menus, dialogs, popovers, command surfaces. Paper is
  * flat, has a hairline, and casts no shadow. A selected row is marked by a
- * 2px rule, not by a filled capsule. Numbers are set in mono; titles are set
- * in a serif face. The result should feel authored rather than generated.
+ * 2px rule, not by a filled capsule. Numbers are set in mono; titles share
+ * the sans stack so Chinese and Latin stay balanced.
  */
 
 :root,
@@ -57,6 +57,18 @@
 [data-theme="primrose-light"] { --nd-quiet-strength: 74%; }
 [data-theme="sakura-light"] { --nd-quiet-strength: 84%; }
 [data-theme="kanagawa-light"] { --nd-quiet-strength: 84%; }
+[data-theme="mono-light"] {
+  --nd-paper: color-mix(in oklab, var(--background) 96%, var(--foreground) 4%);
+  --nd-paper-raised: color-mix(in oklab, var(--background) 91%, var(--foreground) 9%);
+  --nd-paper-sunken: color-mix(in oklab, var(--background) 98%, var(--foreground) 2%);
+  --nd-quiet-strength: 72%;
+}
+[data-theme="mono-dark"] {
+  --nd-paper: color-mix(in oklab, var(--background) 82%, var(--foreground) 18%);
+  --nd-paper-raised: color-mix(in oklab, var(--background) 74%, var(--foreground) 26%);
+  --nd-paper-sunken: color-mix(in oklab, var(--background) 90%, var(--foreground) 10%);
+  --nd-quiet-strength: 68%;
+}
 
 /* ---- Ground and material -------------------------------------------------- */
 
@@ -84,7 +96,7 @@ body {
   backdrop-filter: none !important;
   border: 1px solid var(--nd-rule) !important;
   box-shadow: none !important;
-  border-radius: 4px;
+  border-radius: var(--radius-lg);
 }
 
 /* Controls sit on paper; they are not panes of glass. The old material gave
@@ -116,10 +128,10 @@ body {
   box-shadow: none !important;
 }
 
-/* Paper is cut, not rounded. Components may still opt into a circle (dots,
-   avatars) or explicitly no radius; everything else lands on the 4px paper edge. */
-.bg-card:not(.rounded-full):not(.rounded-none) {
-  border-radius: 4px;
+/* Unmarked cards take the paper radius. Components that carry their own
+   rounded-* utility keep that choice instead of being flattened back out. */
+.bg-card:not([class*="rounded-"]) {
+  border-radius: var(--radius-lg);
 }
 
 /* The two draggable review windows are the only page-level things that truly
@@ -129,7 +141,7 @@ body {
   -webkit-backdrop-filter: var(--nd-float-blur) !important;
   backdrop-filter: var(--nd-float-blur) !important;
   border: 1px solid var(--nd-rule-strong) !important;
-  border-radius: 12px;
+  border-radius: var(--radius-xl);
   box-shadow:
     0 22px 60px -28px color-mix(in oklab, #000 78%, transparent),
     0 1px 0 color-mix(in oklab, #fff 7%, transparent) inset !important;
@@ -193,7 +205,7 @@ body {
   border: 0 !important;
   border-top: 1px solid var(--nd-rule-strong) !important;
   border-bottom: 1px solid var(--nd-rule) !important;
-  border-radius: 6px !important;
+  border-radius: var(--radius-md) !important;
   box-shadow: none !important;
 }
 
@@ -202,7 +214,7 @@ body {
   padding: 0.45rem 0.75rem;
   border-width: 1px;
   border-color: var(--nd-rule-strong);
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   background-color: var(--nd-paper-sunken);
   line-height: 1.45;
 }
@@ -220,8 +232,9 @@ body {
 .nd-eyebrow {
   font-family: var(--font-mono);
   font-size: 0.75rem;
+  font-weight: 500;
   line-height: 1.4;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.04em;
   color: var(--nd-quiet);
 }
 
@@ -241,7 +254,7 @@ body {
  */
 .nd-mark {
   border: 1px solid transparent;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   /* 两层背景：内层铺纸色只填 padding-box，外层渐变只露在 border-box。 */
   background:
     linear-gradient(var(--nd-paper-raised), var(--nd-paper-raised)) padding-box,
@@ -292,7 +305,7 @@ body {
   align-items: center;
   gap: 0.25rem;
   padding: 0.2rem 0.5rem;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   border: 1px solid var(--nd-rule);
   background: var(--nd-paper-sunken);
   font-family: var(--font-mono);
@@ -308,7 +321,7 @@ body {
   align-items: center;
   gap: 0.25rem;
   padding: 0.2rem 0.5rem;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   background-color: var(--clash-muted, var(--brand-muted));
   color: var(--clash, var(--primary));
   font-family: var(--font-mono);
@@ -320,8 +333,9 @@ body {
 .nd-title {
   font-family: var(--font-heading);
   font-size: 2rem;
-  line-height: 1.1;
-  letter-spacing: -0.025em;
+  font-weight: 600;
+  line-height: 1.15;
+  letter-spacing: -0.015em;
   color: var(--foreground);
   text-wrap: balance;
 }
@@ -329,15 +343,17 @@ body {
 .nd-title-sm {
   font-family: var(--font-heading);
   font-size: 1.375rem;
-  line-height: 1.18;
-  letter-spacing: -0.014em;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
   color: var(--foreground);
 }
 
 .nd-section-title {
   font-family: var(--font-heading);
   font-size: 1.125rem;
-  line-height: 1.25;
+  font-weight: 600;
+  line-height: 1.3;
   letter-spacing: -0.01em;
   color: var(--foreground);
 }
@@ -417,7 +433,7 @@ body {
   justify-content: center;
   padding: 0.1rem 0.3rem;
   border: 1px solid var(--nd-rule-strong);
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   color: var(--nd-quiet);
   font-family: var(--font-mono);
   font-size: 0.6875rem;
@@ -425,13 +441,13 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-/* A row is a row: no card, no radius, no shadow. The selected row is marked by
-   a rule at its left edge, the way a margin mark works in a printed document. */
+/* A row stays light: no card, no shadow, a soft corner for the hover wash.
+   The selected row is marked by a rule at its left edge. */
 .nd-row {
   position: relative;
   border: 0;
   border-bottom: 1px solid var(--nd-rule);
-  border-radius: 0;
+  border-radius: var(--radius-md);
   background: transparent;
   box-shadow: none;
   text-align: left;
@@ -483,7 +499,7 @@ body {
   justify-content: center;
   gap: 0.45rem;
   border: 1px solid var(--nd-rule);
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   padding-inline: 0.85rem;
   background: transparent;
   color: var(--foreground);

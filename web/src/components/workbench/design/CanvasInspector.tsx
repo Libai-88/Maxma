@@ -168,7 +168,7 @@ function ToggleRow({ label, value, onChange, options }: {
             key={option.id}
             type="button"
             onClick={() => onChange(option.id)}
-            className={`h-6 flex-1 rounded text-caption transition-colors duration-fast ${
+            className={`h-6 flex-1 rounded-sm text-caption transition-colors duration-fast ${
               value === option.id ? 'bg-primary/10 text-link' : 'text-muted-foreground hover:text-foreground'
             }`}
           >
@@ -286,7 +286,7 @@ function TextControls({ element, onPatch }: { element: DesignTextElement; onPatc
               key={weight}
               type="button"
               onClick={() => onPatch({ fontWeight: weight })}
-              className={`h-7 flex-1 rounded text-caption transition-colors duration-fast ${
+              className={`h-7 flex-1 rounded-sm text-caption transition-colors duration-fast ${
                 element.fontWeight === weight ? 'bg-primary/10 text-link' : 'text-muted-foreground hover:text-foreground'
               }`}
             >

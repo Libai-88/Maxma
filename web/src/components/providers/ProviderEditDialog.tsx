@@ -35,7 +35,6 @@ export function ProviderEditDialog({ provider, onOpenChange, onSaved }: Provider
   const [baseUrl, setBaseUrl] = useState('')
   const [apiKey, setApiKey] = useState('')
   const [modelsText, setModelsText] = useState('')
-  const [reasoning, setReasoning] = useState(false)
   const [supportsVision, setSupportsVision] = useState(false)
   const [visionModelsText, setVisionModelsText] = useState('')
   const [saving, setSaving] = useState(false)
@@ -47,7 +46,6 @@ export function ProviderEditDialog({ provider, onOpenChange, onSaved }: Provider
     setBaseUrl(provider.base_url ?? '')
     setApiKey('')
     setModelsText((provider.models ?? []).join('\n'))
-    setReasoning(provider.reasoning === true)
     setSupportsVision(provider.supports_vision === true)
     setVisionModelsText((provider.vision_models ?? []).join('\n'))
     setSaving(false)
@@ -68,7 +66,6 @@ export function ProviderEditDialog({ provider, onOpenChange, onSaved }: Provider
         provider_type: providerType.trim() || 'openai',
         base_url: baseUrl.trim(),
         models: splitModels(modelsText),
-        reasoning,
         supports_vision: supportsVision,
         // 显式传空数组 = 清空白名单，回退到 supports_vision 总开关。
         vision_models: visionModels,
@@ -124,10 +121,6 @@ export function ProviderEditDialog({ provider, onOpenChange, onSaved }: Provider
               value={modelsText}
               onChange={(event) => setModelsText(event.target.value)}
             />
-          </label>
-          <label className="flex items-center justify-between gap-2 text-meta text-muted-foreground sm:col-span-2">
-            <span>该渠道的模型支持思考档位</span>
-            <Switch checked={reasoning} onCheckedChange={setReasoning} aria-label="支持思考档位" />
           </label>
           <label className="flex items-center justify-between gap-2 text-meta text-muted-foreground sm:col-span-2">
             <span>该渠道默认支持图片输入</span>

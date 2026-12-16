@@ -377,7 +377,11 @@ export default function ChatView() {
       void removeRoundsAndResend((payload.data as { index: number }).index, false)
     } else if (payload.action === 'plan_respond') {
       const d = payload.data as { planId: string; action: 'approve' | 'modify' | 'reject'; modifiedPlan?: string }
-      sendPlanResponse(d.planId, d.action, d.modifiedPlan)
+      if (!sendPlanResponse(d.planId, d.action, d.modifiedPlan)) {
+        showToast('连接已断开，无法提交计划', 'error')
+        return false
+      }
+      return true
     }
   }
 
@@ -496,7 +500,7 @@ export default function ChatView() {
         }}>
           <Button variant="ghost" size="icon-sm" aria-label="更多会话操作" aria-expanded={moreMenuOpen} onClick={() => { setMoreMenuOpen((v) => !v); setNameDraft(currentSession?.name ?? '') }}>···</Button>
           {moreMenuOpen && (
-            <div role="menu" aria-label="更多会话操作" className="absolute right-0 top-9 z-40 max-h-[calc(100dvh-4rem)] w-72 max-w-[calc(100vw-1rem)] overflow-y-auto scrollbar-thin rounded-[12px] border border-[var(--nd-rule-strong)] bg-popover p-4 elev-3">
+            <div role="menu" aria-label="更多会话操作" className="absolute right-0 top-9 z-40 max-h-[calc(100dvh-4rem)] w-72 max-w-[calc(100vw-1rem)] overflow-y-auto scrollbar-thin rounded-lg border border-[var(--nd-rule-strong)] bg-popover p-4 elev-3">
               <p className="mb-2 text-meta font-medium">会话设置</p>
               {/* 会话名此前只有 API、没有入口：每个会话的标题都是「会话 e941c2cb」。 */}
               <label className="mb-1 block text-caption text-muted-foreground" htmlFor="session-name-input">会话名称</label>
@@ -514,7 +518,7 @@ export default function ChatView() {
                 <Button variant="outline" size="sm" className="h-8 shrink-0" disabled={!sessionId} onClick={() => void saveSessionName()}>保存</Button>
               </div>
               <p className="mb-3 text-caption text-muted-foreground">留空即清除；没设名字时标题取首条消息。</p>
-              <p className="mb-3 text-caption text-muted-foreground">输入 <code className="rounded bg-muted px-1.5 py-1.5">/</code> 查看全部命令（如 /goal、/plan、/undo）</p>
+              <p className="mb-3 text-caption text-muted-foreground">输入 <code className="rounded-sm bg-muted px-1.5 py-1.5">/</code> 查看全部命令（如 /goal、/plan、/undo）</p>
               {goalState?.goal && (
                 <p className="mb-2 text-meta text-muted-foreground">
                   目标：{goalState.goal.objective}
@@ -572,7 +576,7 @@ export default function ChatView() {
                 <span className="ml-auto text-xs text-muted-foreground">{sessionAction === 'stats' ? '读取中…' : sessionStats ? '刷新' : '查看'}</span>
               </Button>
               {sessionStats && (
-                <pre className="mb-2 max-h-48 overflow-auto whitespace-pre-wrap break-all rounded border border-border bg-muted/40 p-2 font-mono text-micro text-muted-foreground">
+                <pre className="mb-2 max-h-48 overflow-auto whitespace-pre-wrap break-all rounded-md border border-border bg-muted/40 p-2 font-mono text-micro text-muted-foreground">
                   {JSON.stringify(sessionStats, null, 2)}
                 </pre>
               )}
@@ -641,6 +645,7 @@ export default function ChatView() {
                 setQuotes((q) => (q.some((x) => x.preview === preview) ? q : [...q, { label: `引用 ${q.length + 1}`, preview }]))
               }}
               onPin={handlePin}
+              onPlanRespond={handleToolAction}
               // 生成式界面的按钮点下去 = 一条真实用户消息。走 onSend 是为了
               // 复用同一条发送链路：流式守卫、看门狗、轮次落库、重连全部一致，
               // 不必为「从界面发消息」再写一套。
@@ -650,7 +655,7 @@ export default function ChatView() {
               onLoadEarlier={loadEarlierHistory}
             />
           ) : (
-            <h2 className="mx-auto mb-5 w-[calc(100%-2rem)] max-w-[760px] shrink-0 text-left font-heading text-title font-medium tracking-tight max-sm:text-display">今天想弄清楚什么？</h2>
+            <h2 className="mx-auto mb-5 w-[calc(100%-2rem)] max-w-[760px] shrink-0 text-left font-heading text-title font-semibold tracking-[-0.01em] max-sm:text-display">今天想弄清楚什么？</h2>
           )}
 
           {taskBrief && (
@@ -770,16 +775,14 @@ export default function ChatView() {
   )
 }
 
-/** 模型参数面板（chat store 的 currentModel / thinkingEnabled 等）。 */
+/** 模型参数面板（chat store 的 currentModel 等）。 */
 function ModelSettings() {
-  const { currentModel, thinkingEnabled, toggleThinking } = useChatStore()
+  const { currentModel } = useChatStore()
   return (
     <div className="flex flex-col gap-2 border-y border-[var(--nd-rule)] py-3 text-meta">
       <p className="text-muted-foreground">当前模型：{currentModel || '默认'}</p>
       <p className="text-muted-foreground">输出上限 / 温度由模型与 provider 决定（pi 不暴露为 per-prompt 参数）。</p>
-      <label className="flex items-center gap-2">思考模式
-        <input type="checkbox" checked={thinkingEnabled} onChange={() => toggleThinking(!thinkingEnabled)} />
-      </label>
+      <p className="text-muted-foreground">思考强度在输入框底部直接切换，下一轮消息生效。</p>
     </div>
   )
 }

@@ -4,8 +4,10 @@ import { App } from './router'
 import { request } from '@/api'
 import { waitForBackend } from '@/utils/env'
 import { restoreTheme } from '@/lib/theme'
+import { restoreFrontend } from '@/lib/frontend'
 import { restoreDensity } from '@/lib/density'
 import { restoreMaterial } from '@/lib/material'
+import { useFrontendStore } from '@/stores/frontend'
 import { bootHintText, bootStatusText } from '@/lib/bootStatus'
 import { showToast } from '@/lib/toast'
 
@@ -93,6 +95,7 @@ async function boot() {
   // 先把上次保存的主题与密度贴上再等后端：否则选了浅色/紧凑的人每次启动
   // 都会先看到一屏默认外观（等后端就绪的这段时间不短，闪烁很明显）。
   restoreTheme()
+  restoreFrontend()
   restoreDensity()
   restoreMaterial()
   const splash = document.getElementById('app-loading')
@@ -129,6 +132,9 @@ async function boot() {
     }
     return
   }
+
+  // 后端保存的壳层选择是跨端口/重启的权威值；渲染前恢复可避免先闪错界面。
+  await useFrontendStore.getState().hydrate()
 
   {
     // 诊断：在控制台/自动化里直接检查 store 与 WS 状态（只读 UI 状态，不含凭据）。

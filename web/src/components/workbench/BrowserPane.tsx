@@ -338,7 +338,7 @@ export function BrowserPane({ isOpen, activeTab, overlayOpen, sessionId }: Workb
                   type="button"
                   aria-label={`关闭页签 ${label}`}
                   title="关闭页签"
-                  className="mr-1 grid h-5 w-5 shrink-0 place-items-center rounded text-muted-foreground opacity-60 outline-none hover:bg-destructive/10 hover:text-destructive focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring group-hover:opacity-100"
+                  className="mr-1 grid h-5 w-5 shrink-0 place-items-center rounded-sm text-muted-foreground opacity-60 outline-none hover:bg-destructive/10 hover:text-destructive focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring group-hover:opacity-100"
                   onClick={() => removeTab(tab.id)}
                 >
                   <X className="h-3 w-3" />

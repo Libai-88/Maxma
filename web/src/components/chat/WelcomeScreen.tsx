@@ -7,7 +7,7 @@ const SUGGESTIONS: Array<{ title: string; prompt: string }> = [
 
 export function WelcomeScreen({ onStart }: { onStart: (message: string) => void }) {
   return (
-    <div className="flex shrink-0 flex-wrap justify-center gap-x-2 px-3 sm:gap-x-5">
+    <div className="welcome-screen flex shrink-0 flex-wrap justify-center gap-x-2 px-3 sm:gap-x-5">
       {SUGGESTIONS.map(({ title, prompt }) => (
         <button
           key={title}

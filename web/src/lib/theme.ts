@@ -1,5 +1,5 @@
 /**
- * 主题（十套内置配色 × 浅色 / 深色）的唯一入口。
+ * 主题（十一套内置配色 × 浅色 / 深色）的唯一入口。
  *
  * 此前主题只有 light / dark 两态：选择即生效、写进 localStorage，
  * 但启动时没人读——重启后选了浅色的人照样看到深色，直到再点开外观页。
@@ -12,6 +12,7 @@
 
 export const THEME_FAMILY_IDS = [
   'flexoki',
+  'mono',
   'everforest',
   'primrose',
   'sakura',
@@ -40,6 +41,12 @@ export const THEME_FAMILIES: readonly ThemeFamilyMeta[] = [
     name: '暖纸',
     en: 'Flexoki',
     desc: '暖白纸底配深墨文字，铜青作主色。',
+  },
+  {
+    id: 'mono',
+    name: '墨白',
+    en: 'Monochrome',
+    desc: '纯白纸底黑墨与纯黑底白墨，只靠明暗建立层级。',
   },
   {
     id: 'everforest',
