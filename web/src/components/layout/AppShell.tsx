@@ -67,6 +67,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }, [sessionDrawerOpen, mediaOpen])
   const location = useLocation()
   const frontend = useFrontendStore((state) => state.frontend)
+  const hideKannaSidebar = frontend === 'kanna' && location.pathname === '/settings'
   useExtensionUpdateNotice()
   const navigate = useNavigate()
 
@@ -111,23 +112,28 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         data-shell={frontend}
       >
         <a href="#main-content" className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:m-2 focus:rounded-md focus:bg-popover focus:px-3 focus:py-2">跳到主要内容</a>
-        {frontend === 'kanna' ? (
+        {frontend === 'kanna' && !hideKannaSidebar ? (
           <KannaSidebar
             onToggleSessions={() => setSessionDrawerOpen((v) => !v)}
             onOpenPalette={() => setPaletteOpen(true)}
           />
-        ) : (
+        ) : frontend === 'classic' ? (
           <Sidebar
             onToggleSessions={() => setSessionDrawerOpen((v) => !v)}
             onOpenPalette={() => setPaletteOpen(true)}
           />
-        )}
+        ) : null}
         {drawerEverOpened && (
           <Suspense fallback={sessionDrawerOpen ? <OverlaySkeleton side="left" /> : null}>
             <SessionDrawer open={sessionDrawerOpen} onClose={() => setSessionDrawerOpen(false)} />
           </Suspense>
         )}
-        <main id="main-content" className={cn('app-main', frontend === 'kanna' && 'kanna-main')} tabIndex={-1} aria-label="对话工作区">
+        <main
+          id="main-content"
+          className={cn('app-main', frontend === 'kanna' && 'kanna-main', hideKannaSidebar && 'kanna-main--settings')}
+          tabIndex={-1}
+          aria-label="对话工作区"
+        >
           <ErrorBoundary resetKey={location.pathname}>{children}</ErrorBoundary>
         </main>
       </div>

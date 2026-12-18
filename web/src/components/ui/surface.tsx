@@ -3,7 +3,7 @@ import { Loader2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
 /** 纸面卡片：全站最常用的视觉单元，className 只补内边距/布局。 */
-export const surfaceCard = 'rounded-lg border border-[var(--nd-rule)] bg-[var(--nd-paper)]'
+export const surfaceCard = 'rounded-[14px] bg-[var(--nd-surface)] shadow-[var(--nd-shadow-soft)]'
 
 /** 统一的加载态：spinner + 一句人话，标点与字号一致。 */
 export function LoadingState({ label = '加载中…', className }: { label?: string; className?: string }) {

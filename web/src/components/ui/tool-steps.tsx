@@ -189,7 +189,7 @@ function SourceList({ results }: { results: WebSource[] }) {
           rel="noreferrer noopener"
           className="group/source flex min-w-0 flex-col gap-0.5 rounded-lg border border-[var(--nd-rule)] bg-[var(--nd-paper)] px-3 py-2 no-underline transition-colors duration-fast ease-standard hover:border-[var(--nd-rule-strong)] hover:bg-accent/50"
         >
-          <span className="flex items-start gap-2 text-ui text-foreground transition-colors group-hover/source:text-link">
+          <span className="flex items-start gap-2 text-ui text-foreground transition-colors duration-fast ease-standard group-hover/source:text-link">
             <span className="mt-0.5 shrink-0 font-mono text-micro tabular-nums text-muted-foreground">{index + 1}</span>
             <span className="min-w-0 flex-1 break-words">{result.title}</span>
             <ExternalLink className="mt-0.5 size-3 shrink-0 text-muted-foreground" aria-hidden />

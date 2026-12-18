@@ -118,7 +118,7 @@ function checkTheme(css, label, selector, limits) {
   const primaryFg = parseColor(token(b, "primary-foreground"));
   const link = parseColor(token(b, "link"));
   // 撞色（clash）：一旦定义就必须达标——它用在徽章、状态点、当前项竖线上，
-  // 读不清就等于没做。未定义时跳过（理论上十套都已定义）。
+  // 读不清就等于没做。未定义时跳过（五套都已定义）。
   const clashRaw = token(b, "clash");
   const clash = clashRaw ? parseColor(clashRaw) : null;
   // 青柠这类“只做填充”的强调色：不承担正文对比，但压在它上面的字必须读得清。

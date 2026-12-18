@@ -1,10 +1,8 @@
 import { useEffect, useMemo, useRef, useState, useCallback, useLayoutEffect, type KeyboardEvent as ReactKeyboardEvent } from 'react'
-import { ArrowDown, Check, Copy, Pencil, Pin, RefreshCw, Volume2, Square, MessageSquareQuote } from 'lucide-react'
+import { ArrowDown, Copy, Pencil, Pin, RefreshCw, Volume2, Square, MessageSquareQuote } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
-import { Reasoning } from '@/components/ui/reasoning'
-import { StepGroup, type Step } from '@/components/ui/tool-steps'
-import { AskCard } from '@/components/ui/ask-card'
+import type { Step } from '@/components/ui/tool-steps'
 import { TaskNotice, type Notice } from '@/components/ui/task-notice'
 import { ModelFallbackNotice, readModelFallback, type ModelFallbackData } from '@/components/chat/ModelFallbackNotice'
 import { DotLoader } from '@/components/ui/dot-loader'
@@ -14,21 +12,17 @@ import { LOST_STREAM_PLACEHOLDER } from '@/lib/streamReconcile'
 import { useTtsRuntime, stopSpeaking, speakText } from '@/hooks/useTts'
 import { useSetting } from '@/hooks/useSetting'
 import { chatSessionAliveCache, type ScrollAnchor } from '@/hooks/sessionAliveCache'
-import type { ChatTurn, ToolCall, TurnEvent, AskUserInteraction, TurnUsage } from '@/types'
+import type { ChatTurn, ToolCall, TurnEvent } from '@/types'
 import type { ParsedRef } from '@/utils/references'
 import { cn } from '@/lib/utils'
-import { toolDisplayName } from '@/components/tools/_shared/displayNames'
 import { StickerRichText } from '@/components/common/StickerRichText'
 import { ChatGenUiBlock } from '@/genui/ChatGenUiBlock'
 import { Sticker } from '@/components/common/Sticker'
 import { HistoryImage } from '@/components/chat/HistoryImage'
 import { useFrontendStore } from '@/stores/frontend'
-import { formatDuration } from '@/lib/datetime'
-import { Trace, TraceLine, type TraceStatus } from '@/components/ui/trace'
-import type { PlanCard } from '@/types/chatEvents/interaction'
-
-/** StepGroup 是 memo 的：labels 必须是模块级常量，否则每次渲染都换引用、memo 全失效。 */
-const STEP_LABELS = { detail: '调用参数', output: '输出', error: '错误' }
+import { ActivityGroup } from '@/components/chat/ActivityGroup'
+import { groupTurnActivity } from '@/lib/turnActivity'
+import { AskUserBlock, CopyButton, PlanCardView, TurnUsageBadge, toolToStep } from './ChatTurnParts'
 
 /**
  * 空回复占位文案（PLACEHOLDER-QUIET-001）。
@@ -79,79 +73,8 @@ export interface ChatWindowProps {
   historyHasMore?: boolean
   historyLoading?: boolean
   onLoadEarlier?: () => void | Promise<void>
-}
-
-/** 工具名 → 人类可读的一行（Solid Glass：说清做了什么，而不是工具名+参数）。 */
-const stepLabelCache = new Map<string, { label: string; hint?: string }>()
-
-function stepLabel(name: string, input: string): { label: string; hint?: string } {
-  const key = `${name}\u0000${input}`
-  const cached = stepLabelCache.get(key)
-  if (cached !== undefined) return cached
-  let parsed: unknown = input
-  try { parsed = JSON.parse(input) } catch { /* plain text input */ }
-  const obj = typeof parsed === 'object' && parsed !== null ? parsed as Record<string, unknown> : {}
-  const path = typeof obj.file_path === 'string' ? obj.file_path : typeof obj.path === 'string' ? obj.path : typeof obj.notebook_path === 'string' ? obj.notebook_path : ''
-  const short = path ? (path.split(/[\\/]/).pop() ?? '') : ''
-  const cmd = typeof obj.command === 'string' ? obj.command : ''
-  const query = typeof obj.pattern === 'string' ? obj.pattern : typeof obj.query === 'string' ? obj.query : ''
-  const base = toolDisplayName(name)
-  let label: string
-  // 折叠态只放一行，长命令截到 60 字符；但截断必须留省略号，并把完整那条
-  // 挂到 hint 上——否则读起来就是句子说到一半断了，且无处置喙。
-  let hint: string | undefined
-  if (name === 'read' || name === 'ls' || name === 'edit' || name === 'write') {
-    label = short ? `${base} ${short}` : base
-    if (path.length > short.length) hint = path
-  } else if (name === 'bash') {
-    const full = cmd.trim()
-    label = full ? `运行 ${full.length > 60 ? `${full.slice(0, 60)}…` : full}` : base
-    if (full.length > 60) hint = full
-  } else if (name === 'grep' || name === 'find' || name === 'glob' || name === 'web_search' || name === 'tavily_search') {
-    const full = query.trim()
-    label = full ? `${base} ${full.length > 40 ? `${full.slice(0, 40)}…` : full}` : base
-    if (full.length > 40) hint = full
-  } else {
-    label = base
-  }
-  const out = hint ? { label, hint } : { label }
-  if (stepLabelCache.size >= 500) {
-    const oldest = stepLabelCache.keys().next().value
-    if (oldest !== undefined) stepLabelCache.delete(oldest)
-  }
-  stepLabelCache.set(key, out)
-  return out
-}
-
-function toolToStep(tc: ToolCall, turnId: string, index: number): Step {
-  const named = stepLabel(tc.name, tc.input)
-  const step: Step = {
-    id: `${turnId}-${index}`,
-    label: named.label,
-    status: tc.status,
-    detail: tc.input || undefined,
-    detailLabel: '调用参数',
-    ...(named.hint ? { hint: named.hint } : {}),
-    // NEST-001：子调用缩进显示，让"这次工具是上面那个工具内部发起的"可见。
-    ...(tc.parentCallId ? { nested: true } : {}),
-    ...(tc.images && tc.images.length > 0 ? { images: tc.images } : {}),
-    ...(tc.imageRefs && tc.imageRefs.length > 0 ? { imageRefs: tc.imageRefs } : {}),
-    elapsed: tc.elapsed,
-    toolName: tc.name,
-    ...(tc.toolData ? { toolData: tc.toolData } : {}),
-  }
-  if (tc.status === 'error') {
-    step.error = tc.output ?? '工具执行失败'
-  } else if (tc.output != null) {
-    // diff 内容（file_edit / write 的统一补丁）走 DiffView
-    const data = tc.toolData as { diff?: string; patch?: string } | undefined
-    const patch = data?.diff ?? data?.patch
-    if (patch) { step.patch = patch; step.output = undefined }
-    else step.output = tc.output
-  } else if (tc.partialResult) {
-    step.output = tc.partialResult
-  }
-  return step
+  dockedInteractionId?: string | null
+  dockedPlanId?: string | null
 }
 
 function activityOf(events: TurnEvent[]): Activity {
@@ -164,202 +87,18 @@ function activityOf(events: TurnEvent[]): Activity {
   return 'running'
 }
 
-/** ask_user 五种交互模式 → AskCard / 审批卡。 */
-function AskUserBlock({ interaction, onAction }: { interaction: AskUserInteraction; onAction: ChatWindowProps['onAction'] }) {
-  if (interaction.mode === 'approval') {
-    const responded = interaction.responded
-    return (
-      <div className="border-l-2 border-[var(--clash,var(--primary))] bg-[var(--nd-paper)] py-3 pl-4 pr-3">
-        <p className="nd-eyebrow nd-clash">需要确认{interaction.risk_level ? ` · 风险 ${interaction.risk_level === 'high' ? '高' : interaction.risk_level === 'medium' ? '中' : '低'}` : ''}</p>
-        <p className="mt-1.5 text-body whitespace-pre-wrap">{interaction.question}</p>
-        {interaction.code && <pre className="mt-2 max-h-48 overflow-auto scrollbar-thin border-y border-[var(--nd-rule)] bg-[var(--nd-paper-sunken)] p-2.5 font-mono text-micro leading-relaxed text-muted-foreground">{interaction.code}</pre>}
-        {interaction.tool_input && (
-          <pre className="mt-2 max-h-48 overflow-auto scrollbar-thin border-y border-[var(--nd-rule)] bg-[var(--nd-paper-sunken)] p-2.5 font-mono text-micro leading-relaxed text-muted-foreground">{JSON.stringify(interaction.tool_input, null, 2)}</pre>
-        )}
-        {responded ? (
-          <p className="mt-2 flex items-center gap-2 font-mono text-micro text-muted-foreground"><Check className="size-3.5" /> {responded === 'yes' ? '已批准' : '已拒绝'}</p>
-        ) : interaction.submitted ? (
-          <p className="mt-2 font-mono text-micro text-muted-foreground">已提交，等待结果…</p>
-        ) : (
-          <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-            <Button size="sm" onClick={() => onAction({ action: 'user_response', data: { interactionId: interaction.interactionId, response: 'yes' } })}>批准</Button>
-            <Button size="sm" variant="outline" title="批准这次，并把本会话切到自动执行（不再逐次询问）" onClick={() => onAction({ action: 'approve_and_auto', data: { interactionId: interaction.interactionId } })}>批准并自动执行</Button>
-            <Button size="sm" variant="destructive" onClick={() => onAction({ action: 'user_response', data: { interactionId: interaction.interactionId, response: 'no' } })}>拒绝</Button>
-          </div>
-        )}
-      </div>
-    )
-  }
-  const options = interaction.options.map((o) => typeof o === 'string' ? o : o.label)
-  const multi = interaction.mode === 'multi_choice'
-  if (multi) {
-    return <MultiChoiceCard interaction={interaction} options={options} onAction={onAction} />
-  }
-  const disabled = interaction.submitted || interaction.responded != null
-  return (
-    <AskCard
-      question={interaction.question}
-      options={disabled ? [] : options}
-      eyebrow={interaction.mode === 'confirm' ? '请确认' : '需要你的回答'}
-      onAnswer={disabled ? undefined : (option) => onAction({ action: 'user_response', data: { interactionId: interaction.interactionId, response: option } })}
-    />
-  )
-}
-
-function MultiChoiceCard({ interaction, options, onAction }: { interaction: AskUserInteraction; options: string[]; onAction: ChatWindowProps['onAction'] }) {
-  const [picked, setPicked] = useState<string[]>([])
-  const disabled = interaction.submitted || interaction.responded != null
-  return (
-    <div className="border-l-2 border-[var(--clash,var(--primary))] bg-[var(--nd-paper)] py-3 pl-4 pr-3">
-      <p className="nd-eyebrow nd-clash">可多选</p>
-      <p className="mt-1.5 text-body whitespace-pre-wrap">{interaction.question}</p>
-      <div className="mt-2.5 flex flex-col gap-2">
-        {options.map((o) => (
-          <label key={o} className="flex cursor-pointer items-center gap-2 text-ui">
-            <input type="checkbox" checked={picked.includes(o)} disabled={disabled} onChange={(e) => setPicked((p) => e.target.checked ? [...p, o] : p.filter((x) => x !== o))} />
-            {o}
-          </label>
-        ))}
-      </div>
-      {!disabled && (
-        <Button size="sm" className="mt-2.5" disabled={picked.length === 0} onClick={() => onAction({ action: 'user_response', data: { interactionId: interaction.interactionId, response: picked } })}>
-          提交
-        </Button>
-      )}
-    </div>
-  )
-}
-
-const PLAN_STATUS_TEXT: Record<PlanCard['status'], string> = {
-  pending: '待确认',
-  approved: '已完成',
-  modified: '已修改',
-  rejected: '已拒绝',
-  running: '执行中',
-  failed: '执行失败',
-  replanning: '重新规划中',
-}
-
-function planStepStatus(status: string | undefined): TraceStatus {
-  if (status === 'done') return 'done'
-  if (status === 'running') return 'running'
-  if (status === 'failed') return 'error'
-  if (status === 'skipped') return 'skipped'
-  return 'pending'
-}
-
-function PlanCardView({
-  plan,
-  onRespond,
+function TurnBlock({
+  turn,
+  isLast,
+  hideThinking,
+  onAction,
+  onCite,
+  onPin,
+  onSendToChat,
+  onPlanRespond,
+  dockedInteractionId,
+  dockedPlanId,
 }: {
-  plan: PlanCard
-  onRespond?: ChatWindowProps['onPlanRespond']
-}) {
-  const [editing, setEditing] = useState(false)
-  const [draft, setDraft] = useState(plan.planText || plan.steps.join('\n'))
-  const [submitted, setSubmitted] = useState(false)
-  const respond = (action: 'approve' | 'modify' | 'reject', modifiedPlan?: string) => {
-    if (!onRespond) return
-    const ok = onRespond({ action: 'plan_respond', data: { planId: plan.planId, action, ...(modifiedPlan ? { modifiedPlan } : {}) } })
-    if (ok !== false) {
-      setSubmitted(true)
-      if (action === 'modify') setEditing(false)
-    }
-  }
-  const status = plan.status
-  const statusText = submitted && plan.status === 'pending' ? '已提交' : PLAN_STATUS_TEXT[plan.status]
-
-  return (
-    <section
-      data-slot="plan-card"
-      data-status={status}
-      aria-label={`执行计划，${statusText}`}
-      className={cn(
-        'flex min-w-0 flex-col rounded-xl border border-[var(--nd-rule)] border-l-2 border-l-link bg-[var(--nd-paper)] p-4',
-        status === 'rejected' && 'border-l-[var(--nd-rule-strong)] opacity-85',
-        status === 'failed' && 'border-l-destructive',
-      )}
-    >
-      <header className="flex items-center justify-between gap-3">
-        <p className="nd-eyebrow">执行计划</p>
-        <span
-          className={cn(
-            'shrink-0 rounded-md px-2 py-0.5 font-mono text-micro',
-            status === 'pending' && 'bg-link/10 text-link',
-            status === 'running' && 'bg-link/10 text-link',
-            status === 'failed' && 'bg-destructive/10 text-destructive',
-            status !== 'pending' && status !== 'running' && status !== 'failed' && 'bg-foreground/5 text-muted-foreground',
-          )}
-        >
-          {statusText}
-        </span>
-      </header>
-      {plan.steps.length > 0 && (
-        <Trace className="mt-3 gap-2">
-          {plan.steps.map((st, i) => {
-            const desc = typeof st === 'string' ? st : (st as { description?: string }).description ?? JSON.stringify(st)
-            return (
-              <TraceLine
-                key={i}
-                status={planStepStatus(plan.stepStatuses?.[String(i)])}
-                title={desc}
-                wrapTitle
-                className="w-full items-start"
-                titleClassName={plan.stepStatuses?.[String(i)] === 'done' ? 'text-muted-foreground line-through decoration-border' : undefined}
-              />
-            )
-          })}
-        </Trace>
-      )}
-      {plan.planText && (
-        <div className="mt-3 max-h-56 overflow-auto scrollbar-thin rounded-lg border border-[var(--nd-rule)] bg-[var(--nd-paper-sunken)] px-3 py-2 text-meta leading-relaxed whitespace-pre-wrap text-muted-foreground">
-          {plan.planText}
-        </div>
-      )}
-      {plan.status === 'pending' && !submitted && onRespond && (
-        <div className="mt-3.5 flex flex-col gap-2 border-t border-[var(--nd-rule)] pt-3">
-          {editing ? (
-            <>
-              <textarea
-                aria-label="修改计划"
-                value={draft}
-                onChange={(event) => setDraft(event.target.value)}
-                rows={6}
-                className="w-full resize-y rounded-lg border border-[var(--nd-rule-strong)] bg-[var(--nd-paper)] px-3 py-2 text-ui leading-relaxed outline-none focus-visible:border-brand"
-              />
-              <div className="flex flex-wrap items-center gap-1.5">
-                <Button size="sm" disabled={!draft.trim()} onClick={() => respond('modify', draft.trim())}>提交修改</Button>
-                <Button size="sm" variant="ghost" onClick={() => { setEditing(false); setDraft(plan.planText || plan.steps.join('\n')) }}>取消</Button>
-              </div>
-            </>
-          ) : (
-            <div className="flex flex-wrap items-center gap-1.5">
-              <Button size="sm" onClick={() => respond('approve')}>批准执行</Button>
-              <Button size="sm" variant="outline" onClick={() => setEditing(true)}>修改计划</Button>
-              <Button size="sm" variant="destructive" onClick={() => respond('reject')}>拒绝</Button>
-            </div>
-          )}
-        </div>
-      )}
-    </section>
-  )
-}
-
-function CopyButton({ text, label = '复制' }: { text: string; label?: string }) {
-  const [copied, setCopied] = useState(false)
-  return (
-    <Button
-      variant="ghost"
-      size="icon-sm"
-      aria-label={label}
-      onClick={() => { void safeCopyText(text).then((ok) => { if (ok) { setCopied(true); setTimeout(() => setCopied(false), 1500) } }) }}
-    >
-      {copied ? <Check /> : <Copy />}
-    </Button>
-  )
-}
-
-function TurnBlock({ turn, isLast, hideThinking, onAction, onCite, onPin, onSendToChat, onPlanRespond }: {
   turn: ChatTurn
   isLast: boolean
   /** hideThinkingBlock 设置：只隐藏思考块，becameAnswer 的答案正文不受影响。 */
@@ -369,23 +108,18 @@ function TurnBlock({ turn, isLast, hideThinking, onAction, onCite, onPin, onSend
   onPin: ChatWindowProps['onPin']
   onSendToChat?: ChatWindowProps['onSendToChat']
   onPlanRespond?: ChatWindowProps['onPlanRespond']
+  dockedInteractionId?: string | null
+  dockedPlanId?: string | null
 }) {  const speaking = useTtsRuntime((s) => s.speaking)
   const isKanna = useFrontendStore((state) => state.frontend === 'kanna')
-  // 历史轮次的步骤在流式期间不变：签名不变就复用数组，StepGroup 的 memo 才真正生效。
-  const stepsKey = turn.events
-    .map((e) => (e.kind === 'tool'
-      ? `${e.status}:${e.output?.length ?? 0}:${e.input.length}:${e.elapsed ?? ''}:${e.toolData ? Object.keys(e.toolData).length : 0}`
-      : e.kind))
-    .join('|')
-  const steps = useMemo(
-    () => turn.events
-      .filter((e): e is ToolCall => e.kind === 'tool')
-      .map((tc, i) => toolToStep(tc, turn.id, i)),
-    // 只依赖 stepsKey：turn.events 每次流式事件都会换引用，依赖它会让
-    // StepGroup 的 memo 失效；stepsKey 已经把工具状态/输出长度/输入纳入签名。
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [turn.id, stepsKey],
-  )
+  const activityGroups = groupTurnActivity(turn.events, { hideThinking })
+  const stepsByEventIndex = new Map<number, Step>()
+  let toolIndex = 0
+  turn.events.forEach((event, eventIndex) => {
+    if (event.kind !== 'tool') return
+    stepsByEventIndex.set(eventIndex, toolToStep(event, turn.id, toolIndex))
+    toolIndex += 1
+  })
   const askBlocks = turn.events.filter((e) => e.kind === 'tool' && e.interaction) as ToolCall[]
   const systemEvents = turn.events.filter((e): e is Extract<TurnEvent, { kind: 'system' }> => e.kind === 'system')
   // 降级有自己的卡（结论/原渠道/原因 + 改用入口），不再往纯文本通知里塞；
@@ -402,9 +136,6 @@ function TurnBlock({ turn, isLast, hideThinking, onAction, onCite, onPin, onSend
     })
   })
   const thinkingEvents = turn.events.filter((e): e is Extract<TurnEvent, { kind: 'thinking' }> => e.kind === 'thinking')
-  const thinkings = hideThinking
-    ? []
-    : thinkingEvents.filter((e) => !e.consumed && !e.becameAnswer && e.tokens)
   // 非推理模型的流式回复复用 becameAnswer 的 thinking block：它就是答案正文。
   const streamingAnswer = !turn.finalAnswer
     ? thinkingEvents.filter((e) => e.becameAnswer).map((e) => e.tokens).join('')
@@ -455,26 +186,20 @@ function TurnBlock({ turn, isLast, hideThinking, onAction, onCite, onPin, onSend
         </div>
       )}
 
-      {thinkings.map((t, i) => (
-        <Reasoning
-          key={i}
-          thinking={!t.done}
-          label="已思考"
-          description={t.elapsed != null ? formatDuration(t.elapsed * 1000) : undefined}
-          thinkingLabel="思考中…"
-        >
-          {t.tokens}
-        </Reasoning>
+      {activityGroups.map((group) => (
+        <div key={group.id} className="max-w-full">
+          <ActivityGroup group={group} stepsByEventIndex={stepsByEventIndex} />
+        </div>
       ))}
 
-      {steps.length > 0 && (
-        <div className="max-w-full">
-          <StepGroup steps={steps} defaultOpen={steps.some((s) => s.status === 'running')} summary={steps.some((s) => s.status === 'running') ? `正在执行 ${steps.filter((s) => s.status !== 'done').length} 步` : `执行了 ${steps.length} 步`} labels={STEP_LABELS} />
-        </div>
-      )}
-
       {askBlocks.map((tc) => tc.interaction && (
-        <AskUserBlock key={tc.interaction.interactionId} interaction={tc.interaction} onAction={onAction} />
+        <AskUserBlock
+          key={tc.interaction.interactionId}
+          interaction={tc.interaction}
+          onAction={onAction}
+          docked={isKanna && tc.interaction.interactionId === dockedInteractionId}
+          compactReceipt={isKanna}
+        />
       ))}
 
       {fallbacks.map((fb, i) => (
@@ -483,7 +208,14 @@ function TurnBlock({ turn, isLast, hideThinking, onAction, onCite, onPin, onSend
 
       {systemNotes.length > 0 && <TaskNotice notices={systemNotes} />}
 
-      {planCard && <PlanCardView plan={planCard} onRespond={onPlanRespond} />}
+      {planCard && (
+        <PlanCardView
+          plan={planCard}
+          onRespond={onPlanRespond}
+          docked={isKanna && planCard.planId === dockedPlanId}
+          compactReceipt={isKanna}
+        />
+      )}
 
       {turn.memoryEvents && turn.memoryEvents.length > 0 && (
         <TaskNotice notices={turn.memoryEvents.map((m, i) => ({ id: `${turn.id}-mem-${i}`, title: `记忆：${m.name}`, status: m.status === 'error' ? 'failed' : 'completed', note: m.status === 'running' ? '处理中' : undefined }))} />
@@ -534,78 +266,46 @@ function TurnBlock({ turn, isLast, hideThinking, onAction, onCite, onPin, onSend
             <ChatGenUiBlock content={answerText} streaming={!turn.finalAnswer} onSendToChat={onSendToChat} />
           </div>
           {turn.stickerUrl && <Sticker src={turn.stickerUrl} className="mt-1" />}
-          <div className="flex flex-wrap items-center gap-0.5 opacity-70 transition-opacity duration-fast ease-standard group-hover/answer:opacity-100 focus-within:opacity-100">
-            <CopyButton text={answerText} />
-            <Button
-              variant="ghost" size="icon-sm" aria-label={speaking ? '停止朗读' : '朗读回复'}
-              onClick={() => { if (speaking) stopSpeaking(); else void speakText(answerText) }}
+          <div className="flex min-h-7 flex-wrap items-center gap-0.5">
+            <div
+              className={cn(
+                'flex items-center gap-0.5 transition-opacity duration-fast ease-standard group-hover/answer:opacity-100 focus-within:opacity-100',
+                isLast ? 'opacity-65' : 'opacity-0',
+              )}
             >
-              {speaking ? <Square /> : <Volume2 />}
-            </Button>
-            <Button variant="ghost" size="icon-sm" aria-label="引用选中" onClick={() => onCite({ type: 'selection', label: '对话引用', preview: answerText } as ParsedRef)}>
-              <MessageSquareQuote />
-            </Button>
-            <Button variant="ghost" size="icon-sm" aria-label="置顶到工作台" onClick={() => onPin({ type: 'summary', title: turn.userMessage.slice(0, 30) || '回复', content: answerText })}>
-              <Pin />
-            </Button>
-            {isLast && (
-              <>
-                <Button variant="ghost" size="icon-sm" aria-label="重新生成" onClick={() => onAction({ action: 'regenerate', data: { index: -1 } })}><RefreshCw /></Button>
-                <Button variant="ghost" size="icon-sm" aria-label="编辑并重发" onClick={() => onAction({ action: 'edit_resend', data: { index: -1 } })}><Pencil /></Button>
-              </>
-            )}
-            {turn.usage && <TurnUsageLine usage={turn.usage} />}
+              <CopyButton text={answerText} />
+              {isLast && (
+                <Button variant="ghost" size="icon-sm" aria-label="重新生成" onClick={() => onAction({ action: 'regenerate', data: { index: -1 } })}>
+                  <RefreshCw />
+                </Button>
+              )}
+            </div>
+            <span
+              className="flex items-center gap-0.5 opacity-0 transition-opacity duration-fast ease-standard group-hover/answer:opacity-100 focus-within:opacity-100"
+            >
+              <Button
+                variant="ghost" size="icon-sm" aria-label={speaking ? '停止朗读' : '朗读回复'}
+                onClick={() => { if (speaking) stopSpeaking(); else void speakText(answerText) }}
+              >
+                {speaking ? <Square /> : <Volume2 />}
+              </Button>
+              <Button variant="ghost" size="icon-sm" aria-label="引用选中" onClick={() => onCite({ type: 'selection', label: '对话引用', preview: answerText } as ParsedRef)}>
+                <MessageSquareQuote />
+              </Button>
+              <Button variant="ghost" size="icon-sm" aria-label="置顶到工作台" onClick={() => onPin({ type: 'summary', title: turn.userMessage.slice(0, 30) || '回复', content: answerText })}>
+                <Pin />
+              </Button>
+              {isLast && (
+                <Button variant="ghost" size="icon-sm" aria-label="编辑并重发" onClick={() => onAction({ action: 'edit_resend', data: { index: -1 } })}>
+                  <Pencil />
+                </Button>
+              )}
+            </span>
+            {turn.usage && <TurnUsageBadge usage={turn.usage} />}
           </div>
         </div>
       )}
     </article>
-  )
-}
-
-function fmtTokens(n: number | null): string {
-  if (n === null) return '—'
-  if (n < 1000) return String(n)
-  if (n < 1_000_000) return `${(n / 1000).toFixed(1)}K`
-  return `${(n / 1_000_000).toFixed(2)}M`
-}
-
-/**
- * 每轮用量脚注（pi 的 `llm_usage` / `answer.usage` 派生）。
- *
- * pi 会在每次模型请求结束时给出 input/output/cacheRead/cacheWrite 与耗时；
- * fallback 或多步轮次会有多次请求，这里按轮累加（耗时取最后一次，那是产出
- * 最终回答的那次）。缓存预热单独标出——它真实读取缓存，但不进命中率。
- */
-function TurnUsageLine({ usage }: { usage: TurnUsage }) {
-  const parts: string[] = []
-  // 0/0 不是"这轮没消耗"，是渠道没上报 usage（spark 直连就只给耗时）。
-  // 照实显示会读成"模型没读我的字"，所以整项略去，在 title 里说明。
-  const tokensReported = (usage.inputTokens ?? 0) > 0 || (usage.outputTokens ?? 0) > 0
-  if (tokensReported) {
-    parts.push(`↑${fmtTokens(usage.inputTokens)} ↓${fmtTokens(usage.outputTokens)}`)
-  }
-  if (usage.cacheReadTokens !== null && usage.cacheReadTokens > 0) parts.push(`缓存读 ${fmtTokens(usage.cacheReadTokens)}`)
-  if (usage.durationMs !== null) {
-    parts.push(usage.durationMs < 1000 ? `${Math.round(usage.durationMs)}ms` : `${(usage.durationMs / 1000).toFixed(1)}s`)
-  }
-  if (usage.requests > 1) parts.push(`${usage.requests} 次请求`)
-  if (usage.warmCalls > 0) parts.push(`预热 ${usage.warmCalls} 次`)
-  if (usage.cacheStatus === 'unknown') parts.push('缓存未观测')
-  const model = usage.model?.trim()
-  const friendlyModel = model ? (model.split('/').pop() || model) : '本轮用量'
-  const detail = [
-    [usage.provider, model].filter(Boolean).join(' / '),
-    parts.join(' · '),
-    tokensReported ? '' : '该渠道未上报 token 用量',
-  ].filter(Boolean).join(' · ')
-  return (
-    <span
-      className="ml-1 inline-flex min-w-0 items-center text-caption text-muted-foreground"
-      title={detail || undefined}
-      aria-label={detail || friendlyModel}
-    >
-      <span className="truncate max-w-[18ch]">{friendlyModel}</span>
-    </span>
   )
 }
 
@@ -667,7 +367,7 @@ function readScrollAnchor(el: HTMLDivElement): ScrollAnchor | null {
 }
 
 /** 对话窗口：轮次渲染 + 错误横幅 + 自动滚动/跳到最新。 */
-export function ChatWindow(props: ChatWindowProps) {  const { sessionId, turns, currentTurn, isStreaming, error, errorCategory, errorTraceId, onAction, onRetry, onDismissError, onCite, onPin, onSendToChat, retryFailedVisible, onRetryFailed, historyHasMore, historyLoading, onLoadEarlier } = props
+export function ChatWindow(props: ChatWindowProps) {  const { sessionId, turns, currentTurn, isStreaming, error, errorCategory, errorTraceId, onAction, onRetry, onDismissError, onCite, onPin, onSendToChat, retryFailedVisible, onRetryFailed, historyHasMore, historyLoading, onLoadEarlier, dockedInteractionId, dockedPlanId } = props
   const onPlanRespond = props.onPlanRespond
   const navigate = useNavigate()
   const hideThinking = useSetting('hideThinkingBlock', false)
@@ -975,7 +675,19 @@ export function ChatWindow(props: ChatWindowProps) {  const { sessionId, turns, 
             </div>
           )}
           {merged.map((turn, i) => (
-            <TurnBlock key={turn.id} turn={turn} isLast={i === merged.length - 1} hideThinking={hideThinking} onAction={onAction} onCite={onCite} onPin={onPin} onSendToChat={onSendToChat} onPlanRespond={onPlanRespond} />
+            <TurnBlock
+              key={turn.id}
+              turn={turn}
+              isLast={i === merged.length - 1}
+              hideThinking={hideThinking}
+              onAction={onAction}
+              onCite={onCite}
+              onPin={onPin}
+              onSendToChat={onSendToChat}
+              onPlanRespond={onPlanRespond}
+              dockedInteractionId={dockedInteractionId}
+              dockedPlanId={dockedPlanId}
+            />
           ))}
           {isStreaming && !currentTurn?.finalAnswer && (
             <div role="status" className="-mt-3 flex items-center gap-2 text-muted-foreground" aria-label="正在生成">

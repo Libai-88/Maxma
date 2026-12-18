@@ -7,6 +7,7 @@ import { restoreTheme } from '@/lib/theme'
 import { restoreFrontend } from '@/lib/frontend'
 import { restoreDensity } from '@/lib/density'
 import { restoreMaterial } from '@/lib/material'
+import { restoreTypography } from '@/lib/typography'
 import { useFrontendStore } from '@/stores/frontend'
 import { bootHintText, bootStatusText } from '@/lib/bootStatus'
 import { showToast } from '@/lib/toast'
@@ -98,6 +99,7 @@ async function boot() {
   restoreFrontend()
   restoreDensity()
   restoreMaterial()
+  restoreTypography()
   const splash = document.getElementById('app-loading')
   const setBootStatus = (text: string) => {
     const el = document.getElementById('boot-status-text')

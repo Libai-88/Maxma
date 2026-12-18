@@ -6,7 +6,7 @@ import { api } from '@/api'
 import { useChatStore } from '@/stores/chat'
 import { invalidateTurnsCache } from '@/hooks/useChat'
 import { safeCopyText } from '@/lib/clipboard'
-import { SLASH_COMMANDS } from '@/components/chat/ChatInput'
+import { SLASH_COMMANDS } from '@/components/chat/slashCommandDefs'
 
 export interface SlashContext {
   sessionId: string

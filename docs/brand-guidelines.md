@@ -2,7 +2,7 @@
 
 > **唯一事实源**：本文档定义 Maxma 的品牌身份、视觉规范与声音准则。
 > 代码侧的活规范是 `web/src/night-desk.css`（材质、排版、`nd-*` 结构原语）、
-> `web/src/index.css`（字号与基座）、`web/src/theme-palettes.css`（十一套主题）、
+> `web/src/index.css`（字号与基座）、`web/src/theme-palettes.css`（五套主题）、
 > `web/src/solid-glass.css`（语义 token 与浮层材质）。本文档与代码不一致时，以代码为准并回头修订本文档。
 >
 > **v3.0（2026-11-23）**：视觉身份由 Solid Glass 整站玻璃切换为 **Night Desk 夜色工作台**：
@@ -88,7 +88,7 @@ AI 感的根源不是紫色、Inter 或玻璃本身，而是**每一个选择都
 
 ### 2.3 颜色
 
-House palette 是 **Flexoki**，默认 `flexoki-dark`；Monochrome / Everforest / Kanagawa / Primrose / Sakura 等是扩展配色，统一收在 `/appearance`，功能与持久化全部保留。Monochrome 的浅色为纯白底黑字，深色为纯黑底白字。
+House palette 是 **Flexoki**，默认 `flexoki-dark`。五套家族为 Flexoki 暖纸、Monochrome 墨白、Everforest 苔原、Kanagawa 墨浪、Camellia 茶花，统一收在 `/appearance`。Monochrome 的浅色为纯白底黑字，深色为纯黑底白字。
 
 | 角色 | Dark | Light | 用途 |
 | --- | --- | --- | --- |
@@ -96,11 +96,11 @@ House palette 是 **Flexoki**，默认 `flexoki-dark`；Monochrome / Everforest 
 | Paper / surface | `color-mix(background 92%, foreground 8%)` | 同式 | 任务卷宗、表单、列表 |
 | Paper raised | `color-mix(background 87%, foreground 13%)` | 同式 | 浮起的纸、输入底 |
 | Text | `#CECDC3` | `#100F0F` | 主文字 |
-| Muted | `#878580` | `#6F6E69` | 次级文字，最低 4.5:1 |
-| Brand / action | `#3AA99F` | `#24837B` | 主操作、当前、聚焦 |
-| Success | `#879A39` | `#66800B` | 完成、通过 |
-| Attention | `#D0A215` | `#AD8301` | 等待、暂停、警示 |
-| Failure | `#D14D41` | `#AF3029` | 失败、拒绝、破坏性操作 |
+| Muted | `#878580` | `#66655F` | 次级文字，最低 4.5:1 |
+| Brand / action | `#3AA99F` | `#217A72` | 主操作、当前、聚焦 |
+| Success | `#9BB05A` | `#5C741A` | 完成、通过 |
+| Attention | `#D9AE4A` | `#8A6900` | 等待、暂停、警示 |
+| Failure | `#D96C62` | `#AF3029` | 失败、拒绝、破坏性操作 |
 
 规则：
 
@@ -108,8 +108,8 @@ House palette 是 **Flexoki**，默认 `flexoki-dark`；Monochrome / Everforest 
 - **禁止紫色、蓝紫渐变、环境径向光晕**；禁止硬编码 `#hex` / `oklch()` / `rgb()`，颜色只从语义 token 来。
 - **强调色彩度上限**：OKLCH chroma ≤ 0.12（暗态彩度高亮件另计）。颜色靠色相区分，不靠饱和度堆亮度——荧光橄榄（`#8DA101`，S 99%）、霓虹粉（`#F15FB4`，S 84%）这类"太鲜艳"的值一律压到 S ≤ 45% 再进 token；改色只降 chroma、不动色相与明度，对比度由 `check-contrast.mjs` 兜底。
 - 状态是 **6px 语义圆点 + 12px 文字**：圆点带颜色，文字用 `--foreground`；不铺状态底色，不做多色胶囊。
-- 语义色文字必须可读：11px 与正文阈值 4.5:1，大字号 3:1。当前 16 个主题×路由组合的实测最低值为 4.56:1。
-- 各套主题的 `--nd-quiet` 按各自墨/纸亮度单独定标。
+- 语义色文字必须可读：11px 与正文阈值 4.5:1，大字号 3:1；五套家族各自定义状态、语法、图表与撞色 token。
+- 各套主题的 `--nd-quiet` 与 `--nd-faint` 按各自墨/纸亮度单独定标。
 
 ### 2.4 字体
 
@@ -215,10 +215,9 @@ House palette 是 **Flexoki**，默认 `flexoki-dark`；Monochrome / Everforest 
 
 ### 3.5 外观：材料样本册
 
-- 主块是正典 Night Desk（Flexoki）大预览 + 一句说明 + 浅/深切换 + 当前标记。
-- 密度是分段控件，不是两张卡。
-- 其余四套阅读皮肤收进 `<details>`，每行有色条、名称、en、描述、浅/深文字切换。
-- 预览用真实 `data-theme` token，不另抄色值。
+- 左侧依次是前端壳层、明暗模式、界面/代码字号、密度与材质控件；右侧是实时对话预览。
+- 五套主题家族全部以卡片平铺展示，每张卡有主色与撞色双色块、名称、英文名和一句说明；奇数末卡横向铺满。
+- 所有预览与色块使用真实 `data-theme` token，不另抄色值。
 
 ### 3.6 长尾页面
 

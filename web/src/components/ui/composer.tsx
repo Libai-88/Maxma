@@ -39,6 +39,7 @@ function Composer({
   onPasteFiles,
   onDropFiles,
   className,
+  onMouseDown,
   ...props
 }: Omit<React.ComponentProps<"div">, "onSubmit"> & {
   value: string
@@ -108,6 +109,13 @@ function Composer({
         "group/composer relative rounded-xl border border-[var(--nd-rule-strong)] bg-[var(--nd-paper)] p-3 transition-[border-color,box-shadow,background-color] duration-fast ease-standard focus-within:border-brand/75 focus-within:shadow-[0_0_0_3px_var(--nd-brand-wash)]",
         className
       )}
+      onMouseDown={(event) => {
+        onMouseDown?.(event)
+        if (event.defaultPrevented) return
+        const target = event.target as HTMLElement
+        if (target.closest('button, input, textarea, select, a, [role="button"]')) return
+        textarea.current?.focus()
+      }}
       {...props}
     >
       {(above || tags) && (
@@ -290,11 +298,11 @@ function ComposerPick<T extends string>({
         aria-label={`${label}：${currentLabel}`}
         title={title}
         className={cn(
-          "glass-held flex h-7 items-center gap-1 rounded-md px-2 text-meta transition-colors duration-fast ease-standard outline-none hover:text-foreground focus-visible:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/55 aria-expanded:text-foreground",
+          "glass-held flex h-7 items-center gap-1 rounded-lg px-2 text-caption transition-colors duration-fast ease-standard outline-none hover:text-foreground focus-visible:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/55 aria-expanded:text-foreground",
           quiet ? "text-muted-foreground/60" : "text-muted-foreground",
         )}
       >
-        <span className="max-w-40 truncate">{showLabel ? `${label} ${currentLabel}` : currentLabel}</span>
+        <span className="max-w-44 truncate">{showLabel ? `${label} ${currentLabel}` : currentLabel}</span>
         <ChevronDown className="size-3 opacity-60" />
       </DropdownMenuTrigger>
       {/* 模型名普遍比选项长（nvidia/nemotron-3.5-super-vl-free 这类），给分组留宽一点，

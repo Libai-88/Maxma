@@ -160,6 +160,29 @@ export interface HighlightToken {
   style?: React.CSSProperties
 }
 
+interface HighlightTokenSource {
+  color?: string
+  fontStyle?: number
+  htmlStyle?: Record<string, string>
+}
+
+/** Shiki 4 exposes token colors on `color`/`fontStyle`; style tokens with CSS variables. */
+export function highlightTokenStyle(token: HighlightTokenSource): React.CSSProperties | undefined {
+  if (token.htmlStyle) return token.htmlStyle as React.CSSProperties
+  const style: React.CSSProperties = {}
+  if (token.color) style.color = token.color
+  if (token.fontStyle) {
+    if (token.fontStyle & 1) style.fontStyle = 'italic'
+    if (token.fontStyle & 2) style.fontWeight = 600
+    const decorations = [
+      token.fontStyle & 4 ? 'underline' : '',
+      token.fontStyle & 8 ? 'line-through' : '',
+    ].filter(Boolean)
+    if (decorations.length > 0) style.textDecoration = decorations.join(' ')
+  }
+  return Object.keys(style).length > 0 ? style : undefined
+}
+
 export type HighlightedLines = HighlightToken[][]
 
 export interface LoadedHighlighter {
@@ -205,7 +228,7 @@ export function loadHighlighter(language: string): Promise<LoadedHighlighter | n
         return result.tokens.map((line) =>
           line.map((token) => ({
             content: token.content,
-            style: token.htmlStyle as React.CSSProperties | undefined,
+            style: highlightTokenStyle(token),
           })),
         )
       },

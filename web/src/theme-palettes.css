@@ -1,18 +1,17 @@
 /*
- * Maxma 内置主题调色板：十一套家族 × 浅色 / 深色。
+ * Maxma 内置主题调色板：五套家族 × 浅色 / 深色。
  *
- * 这一层只覆盖语义 token，不改 Solid Glass 的材质规则：面板的透明度、
- * 边缘光、阴影与模糊仍在 solid-glass.css 里。所有色值都不含紫色；
- * 浅色家族的 accent 若对正文不够，只用于装饰，主文字另取深一档。
+ * 每一套都定义完整的语义层：纸面、浮层、边框、正文与次要文字、主色、
+ * 链接、状态、代码语法、图表、撞色与 Solid Glass 材质 token。组件只读语义变量，
+ * 主题切换由 [data-theme] 触发；外观页的预览块复用同一组真实 token。
  *
- * 选择器用 [data-theme]，而不是 :root[data-theme]：外观页的每张主题卡
- * 会把 data-theme 套在自己的预览块上，这样预览用的就是真实 token，
- * 不是 TSX 里另抄一份 hex。
+ * 对比度目标：正文 ≥ 7:1，次要文字、链接、按钮字、状态与语法文字 ≥ 4.5:1。
+ * 撞色与主色分离，只在徽章、状态点、图表第二系列等小面积出现。
  */
 
 /* 暖纸 · 浅色 — Flexoki */
 [data-theme="flexoki-light"] {
-  color-scheme: light;
+  --color-scheme: light;
   --background: #FFFCF0;
   --foreground: #100F0F;
   --panel: oklch(0.9520 0.0130 92.0 / 44%);
@@ -20,7 +19,7 @@
   --card-foreground: #100F0F;
   --popover: oklch(0.9520 0.0130 92.0 / 96%);
   --popover-foreground: #100F0F;
-  --primary: #24837B;
+  --primary: #217A72;
   --primary-foreground: #FFFFFF;
   --secondary: oklch(0.9100 0.0130 92.0 / 16%);
   --secondary-foreground: #100F0F;
@@ -28,9 +27,10 @@
   --muted-foreground: #66655F;
   --accent: oklch(0.9100 0.0130 92.0 / 10%);
   --accent-foreground: #100F0F;
+  --destructive: #AF3029;
   --border: oklch(0.8650 0.0130 92.0 / 55%);
   --input: oklch(0.8450 0.0130 92.0 / 70%);
-  --ring: #24837B;
+  --ring: #217A72;
 
   --glass-rim: oklch(1 0 0 / 90%);
   --glass-inner: oklch(1 0 0 / 35%);
@@ -42,64 +42,74 @@
   --glass-lift: oklch(0 0 0 / 14%);
   --glass-control: oklch(1 0 0 / 55%);
   --glass-control-rim: oklch(1 0 0 / 80%);
-  --glass-state: oklch(0.5544 0.0863 186.7 / 9%);
+  --glass-state: oklch(0.5266 0.0821 186.2 / 9%);
   --glass-state-rim: oklch(1 0 0 / 85%);
   --glass-state-edge: oklch(0.1696 0.0017 92.0 / 13%);
-  --glass-state-armed: oklch(0.5544 0.0863 186.7 / 26%);
+  --glass-state-armed: oklch(0.5266 0.0821 186.2 / 26%);
   --hover: oklch(0.1696 0.0017 92.0 / 10%);
   --hover-faint: oklch(0.1696 0.0017 92.0 / 5.5%);
   --primary-solid: 88%;
   --primary-rim: oklch(1 0 0 / 30%);
   --primary-under: oklch(0 0 0 / 45%);
   --primary-inner: oklch(1 0 0 / 7%);
-  --primary-edge: oklch(0.5544 0.0863 186.7 / 30%);
+  --primary-edge: oklch(0.5266 0.0821 186.2 / 30%);
   --field: oklch(1 0 0 / 60%);
   --field-rim: oklch(1 0 0);
   --field-edge: oklch(0.1696 0.0017 92.0 / 14%);
   --well-shade: oklch(0 0 0 / 14%);
   --well-rim: oklch(1 0 0 / 85%);
-  --focus-line: oklch(0.5544 0.0863 186.7 / 50%);
+  --focus-line: oklch(0.5266 0.0821 186.2 / 50%);
   --knob: oklch(1 0 0);
   --knob-shade: oklch(0 0 0 / 30%);
   --mark-solid: 84%;
   --mark-rim: oklch(1 0 0);
   --mark-edge: oklch(0.1696 0.0017 92.0 / 22%);
   --mark-line: oklch(0.1696 0.0017 92.0 / 30%);
-  --light-1: oklch(0.5544 0.0863 186.7 / 7%);
-  --light-2: oklch(0.5665 0.1523 45.0 / 10%);
-  --light-3: oklch(0.5544 0.0863 186.7 / 4%);
+  --light-1: oklch(0.5266 0.0821 186.2 / 7%);
+  --light-2: oklch(0.4497 0.1128 349.0 / 10%);
+  --light-3: oklch(0.5266 0.0821 186.2 / 4%);
 
-  --brand: #24837B;
+  --brand: #217A72;
   --brand-foreground: #FFFFFF;
-  --brand-muted: oklch(0.5544 0.0863 186.7 / 12%);
+  --brand-muted: oklch(0.5266 0.0821 186.2 / 12%);
 
-  --link: #217A72;
-  --code-inline: var(--link);
-  --syn-keyword: var(--link);
-  --syn-string: var(--brand);
-  --syn-name: var(--link);
+  --link: #1B6B64;
+  --code-inline: #A04A24;
+  --syn-keyword: #1F756E;
+  --syn-string: #6B7218;
+  --syn-number: #9D4A1F;
+  --syn-name: #2A5D96;
+
+  --success: #5C741A;
+  --status-running: #66655F;
+  --status-done: #23629E;
+  --status-interrupted: var(--clash);
+  --status-warn: #8A6900;
+
+  --chart-1: #217A72;
+  --chart-2: #81375F;
+  --chart-3: #A57A1A;
+  --chart-4: #647E3C;
+  --chart-5: #476B9E;
 
   --sidebar: oklch(0.9537 0.0040 92.0 / 44%);
   --sidebar-foreground: #100F0F;
-  --sidebar-primary: #24837B;
+  --sidebar-primary: #217A72;
   --sidebar-primary-foreground: #FFFFFF;
   --sidebar-accent: oklch(0.8463 0.0040 92.0 / 16%);
   --sidebar-accent-foreground: #100F0F;
   --sidebar-border: oklch(0.8463 0.0040 92.0 / 55%);
-  --sidebar-ring: #24837B;
+  --sidebar-ring: #217A72;
 
-  /* 撞色：与主色相隔约 150°–170°，chroma 0.112（守卫上限 0.12），
-     对比 7.73（WCAG AA 需 4.5）。#81375F。
-     只在徽章/状态点/图表第二系列这类小面积用，不做大面积主色。 */
-  --clash: oklch(0.45 0.112 349);
+  --clash: oklch(0.4497 0.1128 349.0);
   --clash-foreground: #FFFFFF;
-  --clash-muted: oklch(0.45 0.112 349 / 12%);
-  --clash-rule: oklch(0.45 0.112 349 / 45%);
+  --clash-muted: oklch(0.4497 0.1128 349.0 / 12%);
+  --clash-rule: oklch(0.4497 0.1128 349.0 / 45%);
 }
 
 /* 暖纸 · 深色 — Flexoki */
 [data-theme="flexoki-dark"] {
-  color-scheme: dark;
+  --color-scheme: dark;
   --background: #100F0F;
   --foreground: #CECDC3;
   --panel: oklch(0.2228 0.0040 70.0 / 32%);
@@ -115,15 +125,16 @@
   --muted-foreground: #878580;
   --accent: oklch(0.3300 0.0050 70.0 / 10%);
   --accent-foreground: #CECDC3;
+  --destructive: #D96C62;
   --border: oklch(0.3651 0.0055 70.0 / 45%);
   --input: oklch(0.3900 0.0055 70.0 / 60%);
   --ring: #3AA99F;
 
   --glass-rim: oklch(1 0 0 / 16%);
   --glass-inner: oklch(1 0 0 / 4%);
-  --glass-edge: oklch(1 0.0000 70.0 / 6%);
+  --glass-edge: oklch(1 0 0 / 6%);
   --popover-edge: var(--glass-edge);
-  --popover-under: oklch(0 0.0000 70.0 / 0%);
+  --popover-under: oklch(0 0 0 / 0%);
   --glass-shade: oklch(0 0 0 / 60%);
   --glass-contact: oklch(0 0 0 / 10%);
   --glass-lift: oklch(0 0 0 / 22%);
@@ -133,8 +144,8 @@
   --glass-state-rim: var(--glass-control-rim);
   --glass-state-edge: var(--glass-edge);
   --glass-state-armed: var(--glass-control-rim);
-  --hover: oklch(1 0.0000 70.0 / 8%);
-  --hover-faint: oklch(1 0.0000 70.0 / 4%);
+  --hover: oklch(1 0 0 / 8%);
+  --hover-faint: oklch(1 0 0 / 4%);
   --primary-solid: 86%;
   --primary-rim: oklch(1 0 0);
   --primary-under: oklch(0 0 0 / 22%);
@@ -142,7 +153,7 @@
   --primary-edge: oklch(1 0 0 / 26%);
   --field: oklch(1 0 0 / 6%);
   --field-rim: oklch(1 0 0 / 15%);
-  --field-edge: oklch(1 0.0000 70.0 / 8%);
+  --field-edge: oklch(1 0 0 / 8%);
   --well-shade: oklch(0 0 0 / 38%);
   --well-rim: oklch(1 0 0 / 9%);
   --focus-line: oklch(1 0 0 / 40%);
@@ -150,8 +161,8 @@
   --knob-shade: oklch(0 0 0 / 55%);
   --mark-solid: 68%;
   --mark-rim: oklch(1 0 0);
-  --mark-edge: oklch(1 0.0000 70.0 / 22%);
-  --mark-line: oklch(1 0.0000 70.0 / 46%);
+  --mark-edge: oklch(1 0 0 / 22%);
+  --mark-line: oklch(1 0 0 / 46%);
   --light-1: transparent;
   --light-2: transparent;
   --light-3: transparent;
@@ -161,10 +172,23 @@
   --brand-muted: oklch(0.6701 0.0999 186.6 / 15%);
 
   --link: #3AA99F;
-  --code-inline: var(--link);
-  --syn-keyword: var(--link);
-  --syn-string: var(--brand);
-  --syn-name: var(--link);
+  --code-inline: #E79C6C;
+  --syn-keyword: #65C9BF;
+  --syn-string: #AEBE6B;
+  --syn-number: #E5A66B;
+  --syn-name: #8AB4EA;
+
+  --success: #9BB05A;
+  --status-running: #878580;
+  --status-done: #7CA6E0;
+  --status-interrupted: var(--clash);
+  --status-warn: #D9AE4A;
+
+  --chart-1: #3AA99F;
+  --chart-2: #ED99C3;
+  --chart-3: #D7B04E;
+  --chart-4: #99AD60;
+  --chart-5: #7FA8E3;
 
   --sidebar: oklch(0.2228 0.0025 70.0 / 32%);
   --sidebar-foreground: #CECDC3;
@@ -175,18 +199,15 @@
   --sidebar-border: oklch(0.3651 0.0040 70.0 / 45%);
   --sidebar-ring: #3AA99F;
 
-  /* 撞色：与主色相隔约 150°–170°，chroma 0.112（守卫上限 0.12），
-     对比 9.06（WCAG AA 需 4.5）。#ED99C3。
-     只在徽章/状态点/图表第二系列这类小面积用，不做大面积主色。 */
-  --clash: oklch(0.78 0.112 349);
+  --clash: oklch(0.7793 0.1127 348.7);
   --clash-foreground: #1B2028;
-  --clash-muted: oklch(0.78 0.112 349 / 12%);
-  --clash-rule: oklch(0.78 0.112 349 / 45%);
+  --clash-muted: oklch(0.7793 0.1127 348.7 / 12%);
+  --clash-rule: oklch(0.7793 0.1127 348.7 / 45%);
 }
 
 /* 墨白 · 浅色 — Monochrome */
 [data-theme="mono-light"] {
-  color-scheme: light;
+  --color-scheme: light;
   --background: #FFFFFF;
   --foreground: #000000;
   --panel: oklch(0.9700 0 0 / 72%);
@@ -202,32 +223,33 @@
   --muted-foreground: #525252;
   --accent: oklch(0.8200 0 0 / 10%);
   --accent-foreground: #000000;
+  --destructive: #B42318;
   --border: oklch(0.8000 0 0 / 55%);
   --input: oklch(0.7600 0 0 / 72%);
   --ring: #000000;
 
-  --glass-rim: oklch(1 0 0 / 94%);
-  --glass-inner: oklch(1 0 0 / 38%);
+  --glass-rim: oklch(1 0 0 / 90%);
+  --glass-inner: oklch(1 0 0 / 35%);
   --glass-edge: oklch(0 0 0 / 10%);
-  --popover-edge: oklch(0 0 0 / 24%);
+  --popover-edge: oklch(0 0 0 / 22%);
   --popover-under: oklch(0 0 0 / 16%);
-  --glass-shade: oklch(0 0 0 / 26%);
+  --glass-shade: oklch(0 0 0 / 28%);
   --glass-contact: oklch(0 0 0 / 6%);
   --glass-lift: oklch(0 0 0 / 14%);
-  --glass-control: oklch(1 0 0 / 65%);
-  --glass-control-rim: oklch(1 0 0 / 85%);
+  --glass-control: oklch(1 0 0 / 55%);
+  --glass-control-rim: oklch(1 0 0 / 80%);
   --glass-state: oklch(0 0 0 / 8%);
   --glass-state-rim: oklch(1 0 0 / 85%);
   --glass-state-edge: oklch(0 0 0 / 13%);
   --glass-state-armed: oklch(0 0 0 / 20%);
-  --hover: oklch(0 0 0 / 8%);
-  --hover-faint: oklch(0 0 0 / 4%);
+  --hover: oklch(0 0 0 / 10%);
+  --hover-faint: oklch(0 0 0 / 5.5%);
   --primary-solid: 88%;
   --primary-rim: oklch(1 0 0 / 30%);
   --primary-under: oklch(0 0 0 / 45%);
   --primary-inner: oklch(1 0 0 / 7%);
   --primary-edge: oklch(0 0 0 / 30%);
-  --field: oklch(1 0 0 / 65%);
+  --field: oklch(1 0 0 / 60%);
   --field-rim: oklch(1 0 0);
   --field-edge: oklch(0 0 0 / 14%);
   --well-shade: oklch(0 0 0 / 14%);
@@ -248,10 +270,23 @@
   --brand-muted: oklch(0 0 0 / 10%);
 
   --link: #000000;
-  --code-inline: var(--link);
-  --syn-keyword: var(--link);
-  --syn-string: var(--brand);
-  --syn-name: var(--link);
+  --code-inline: #333333;
+  --syn-keyword: #000000;
+  --syn-string: #3F3F3F;
+  --syn-number: #5C5C5C;
+  --syn-name: #2E2E2E;
+
+  --success: #2F6B3B;
+  --status-running: #525252;
+  --status-done: #545454;
+  --status-interrupted: var(--status-warn);
+  --status-warn: #8A5A00;
+
+  --chart-1: #1A1A1A;
+  --chart-2: #4D4D4D;
+  --chart-3: #737373;
+  --chart-4: #999999;
+  --chart-5: #BFBFBF;
 
   --sidebar: oklch(0.9600 0 0 / 72%);
   --sidebar-foreground: #000000;
@@ -262,7 +297,7 @@
   --sidebar-border: oklch(0.8000 0 0 / 55%);
   --sidebar-ring: #000000;
 
-  --clash: #525252;
+  --clash: #4A4A4A;
   --clash-foreground: #FFFFFF;
   --clash-muted: oklch(0.3200 0 0 / 12%);
   --clash-rule: oklch(0.3200 0 0 / 45%);
@@ -270,7 +305,7 @@
 
 /* 墨白 · 深色 — Monochrome */
 [data-theme="mono-dark"] {
-  color-scheme: dark;
+  --color-scheme: dark;
   --background: #000000;
   --foreground: #FFFFFF;
   --panel: oklch(0.1800 0 0 / 48%);
@@ -286,27 +321,28 @@
   --muted-foreground: #B5B5B5;
   --accent: oklch(0.3600 0 0 / 10%);
   --accent-foreground: #FFFFFF;
+  --destructive: #FF7B72;
   --border: oklch(0.4200 0 0 / 55%);
   --input: oklch(0.4600 0 0 / 66%);
   --ring: #FFFFFF;
 
-  --glass-rim: oklch(1 0 0 / 18%);
+  --glass-rim: oklch(1 0 0 / 16%);
   --glass-inner: oklch(1 0 0 / 4%);
-  --glass-edge: oklch(1 0 0 / 7%);
+  --glass-edge: oklch(1 0 0 / 6%);
   --popover-edge: var(--glass-edge);
   --popover-under: oklch(0 0 0 / 0%);
-  --glass-shade: oklch(0 0 0 / 62%);
+  --glass-shade: oklch(0 0 0 / 60%);
   --glass-contact: oklch(0 0 0 / 10%);
-  --glass-lift: oklch(0 0 0 / 24%);
+  --glass-lift: oklch(0 0 0 / 22%);
   --glass-control: oklch(1 0 0 / 7%);
-  --glass-control-rim: oklch(1 0 0 / 12%);
+  --glass-control-rim: oklch(1 0 0 / 11%);
   --glass-state: var(--glass-control);
   --glass-state-rim: var(--glass-control-rim);
   --glass-state-edge: var(--glass-edge);
   --glass-state-armed: var(--glass-control-rim);
   --hover: oklch(1 0 0 / 8%);
   --hover-faint: oklch(1 0 0 / 4%);
-  --primary-solid: 88%;
+  --primary-solid: 86%;
   --primary-rim: oklch(1 0 0);
   --primary-under: oklch(0 0 0 / 22%);
   --primary-inner: oklch(0 0 0 / 7%);
@@ -317,7 +353,7 @@
   --well-shade: oklch(0 0 0 / 38%);
   --well-rim: oklch(1 0 0 / 9%);
   --focus-line: oklch(1 0 0 / 40%);
-  --knob: oklch(0.9700 0 0);
+  --knob: oklch(0.97 0 0);
   --knob-shade: oklch(0 0 0 / 55%);
   --mark-solid: 68%;
   --mark-rim: oklch(1 0 0);
@@ -332,10 +368,23 @@
   --brand-muted: oklch(1 0 0 / 15%);
 
   --link: #FFFFFF;
-  --code-inline: var(--link);
-  --syn-keyword: var(--link);
-  --syn-string: var(--brand);
-  --syn-name: var(--link);
+  --code-inline: #E0E0E0;
+  --syn-keyword: #FFFFFF;
+  --syn-string: #CFCFCF;
+  --syn-number: #A8A8A8;
+  --syn-name: #E6E6E6;
+
+  --success: #74D68B;
+  --status-running: #B5B5B5;
+  --status-done: #C0C0C0;
+  --status-interrupted: var(--status-warn);
+  --status-warn: #F0C36A;
+
+  --chart-1: #FFFFFF;
+  --chart-2: #C4C4C4;
+  --chart-3: #969696;
+  --chart-4: #686868;
+  --chart-5: #3F3F3F;
 
   --sidebar: oklch(0.2000 0 0 / 44%);
   --sidebar-foreground: #FFFFFF;
@@ -354,118 +403,130 @@
 
 /* 苔原 · 浅色 — Everforest */
 [data-theme="everforest-light"] {
-  color-scheme: light;
+  --color-scheme: light;
   --background: #FDF6E3;
-  --foreground: #47535B;
+  --foreground: #3B4A4F;
   --panel: oklch(0.9530 0.0180 95.0 / 44%);
   --card: oklch(0.9330 0.0200 95.0 / 60%);
-  --card-foreground: #47535B;
+  --card-foreground: #3B4A4F;
   --popover: oklch(0.9530 0.0180 95.0 / 96%);
-  --popover-foreground: #47535B;
-  --primary: #909D5D;
-  --primary-foreground: #16181A;
+  --popover-foreground: #3B4A4F;
+  --primary: #7D9152;
+  --primary-foreground: #161A16;
   --secondary: oklch(0.9200 0.0180 95.0 / 16%);
-  --secondary-foreground: #47535B;
+  --secondary-foreground: #3B4A4F;
   --muted: oklch(0.9200 0.0180 95.0 / 10%);
-  --muted-foreground: #4F5B54;
+  --muted-foreground: #58645E;
   --accent: oklch(0.9200 0.0180 95.0 / 10%);
-  --accent-foreground: #47535B;
+  --accent-foreground: #3B4A4F;
+  --destructive: #A54535;
   --border: oklch(0.8600 0.0140 95.0 / 55%);
   --input: oklch(0.8200 0.0140 95.0 / 70%);
-  --ring: #909D5D;
+  --ring: #7D9152;
 
   --glass-rim: oklch(1 0 0 / 90%);
   --glass-inner: oklch(1 0 0 / 35%);
-  --glass-edge: oklch(0.4348 0.0140 95.0 / 10%);
-  --popover-edge: oklch(0.4348 0.0140 95.0 / 22%);
-  --popover-under: oklch(0.4348 0.0140 95.0 / 16%);
+  --glass-edge: oklch(0.3980 0.0209 220.1 / 10%);
+  --popover-edge: oklch(0.3980 0.0209 220.1 / 22%);
+  --popover-under: oklch(0.3980 0.0209 220.1 / 16%);
   --glass-shade: oklch(0 0 0 / 28%);
   --glass-contact: oklch(0 0 0 / 6%);
   --glass-lift: oklch(0 0 0 / 14%);
   --glass-control: oklch(1 0 0 / 55%);
   --glass-control-rim: oklch(1 0 0 / 80%);
-  --glass-state: oklch(0.6697 0.0880 118.2 / 9%);
+  --glass-state: oklch(0.6255 0.0904 123.4 / 9%);
   --glass-state-rim: oklch(1 0 0 / 85%);
-  --glass-state-edge: oklch(0.4348 0.0140 95.0 / 13%);
-  --glass-state-armed: oklch(0.6697 0.0880 118.2 / 26%);
-  --hover: oklch(0.4348 0.0140 95.0 / 10%);
-  --hover-faint: oklch(0.4348 0.0140 95.0 / 5.5%);
+  --glass-state-edge: oklch(0.3980 0.0209 220.1 / 13%);
+  --glass-state-armed: oklch(0.6255 0.0904 123.4 / 26%);
+  --hover: oklch(0.3980 0.0209 220.1 / 10%);
+  --hover-faint: oklch(0.3980 0.0209 220.1 / 5.5%);
   --primary-solid: 88%;
   --primary-rim: oklch(1 0 0 / 30%);
   --primary-under: oklch(0 0 0 / 45%);
   --primary-inner: oklch(1 0 0 / 7%);
-  --primary-edge: oklch(0.6697 0.0880 118.2 / 30%);
+  --primary-edge: oklch(0.6255 0.0904 123.4 / 30%);
   --field: oklch(1 0 0 / 60%);
   --field-rim: oklch(1 0 0);
-  --field-edge: oklch(0.4348 0.0140 95.0 / 14%);
+  --field-edge: oklch(0.3980 0.0209 220.1 / 14%);
   --well-shade: oklch(0 0 0 / 14%);
   --well-rim: oklch(1 0 0 / 85%);
-  --focus-line: oklch(0.4875 0.0700 125.5 / 50%);
+  --focus-line: oklch(0.6255 0.0904 123.4 / 50%);
   --knob: oklch(1 0 0);
   --knob-shade: oklch(0 0 0 / 30%);
   --mark-solid: 84%;
   --mark-rim: oklch(1 0 0);
-  --mark-edge: oklch(0.4348 0.0140 95.0 / 22%);
-  --mark-line: oklch(0.4348 0.0140 95.0 / 30%);
-  --light-1: oklch(0.6697 0.0880 118.2 / 7%);
-  --light-2: oklch(0.6343 0.1118 236.3 / 10%);
-  --light-3: oklch(0.6697 0.0880 118.2 / 4%);
+  --mark-edge: oklch(0.3980 0.0209 220.1 / 22%);
+  --mark-line: oklch(0.3980 0.0209 220.1 / 30%);
+  --light-1: oklch(0.6255 0.0904 123.4 / 7%);
+  --light-2: oklch(0.5124 0.1057 31.0 / 10%);
+  --light-3: oklch(0.6255 0.0904 123.4 / 4%);
 
-  --brand: #909D5D;
-  --brand-foreground: #16181A;
-  --brand-muted: oklch(0.6697 0.0880 118.2 / 12%);
+  --brand: #7D9152;
+  --brand-foreground: #161A16;
+  --brand-muted: oklch(0.6255 0.0904 123.4 / 12%);
 
-  --link: #56673A;
-  --code-inline: var(--link);
-  --syn-keyword: var(--link);
-  --syn-string: var(--brand);
-  --syn-name: var(--link);
+  --link: #4C6239;
+  --code-inline: #9A4C32;
+  --syn-keyword: #4E6B3B;
+  --syn-string: #866516;
+  --syn-number: #A05138;
+  --syn-name: #3D6278;
+
+  --success: #487236;
+  --status-running: #58645E;
+  --status-done: #456B82;
+  --status-interrupted: var(--clash);
+  --status-warn: #825F19;
+
+  --chart-1: #6F8549;
+  --chart-2: #9A4D40;
+  --chart-3: #AC873F;
+  --chart-4: #4F6F84;
+  --chart-5: #897F68;
 
   --sidebar: oklch(0.9522 0.0140 95.0 / 44%);
-  --sidebar-foreground: #47535B;
-  --sidebar-primary: #909D5D;
-  --sidebar-primary-foreground: #16181A;
+  --sidebar-foreground: #3B4A4F;
+  --sidebar-primary: #7D9152;
+  --sidebar-primary-foreground: #161A16;
   --sidebar-accent: oklch(0.9101 0.0140 95.0 / 16%);
-  --sidebar-accent-foreground: #47535B;
+  --sidebar-accent-foreground: #3B4A4F;
   --sidebar-border: oklch(0.9101 0.0140 95.0 / 55%);
-  --sidebar-ring: #909D5D;
+  --sidebar-ring: #7D9152;
 
-  /* 撞色：与主色相隔约 150°–170°，chroma 0.112（守卫上限 0.12），
-     对比 7.37（WCAG AA 需 4.5）。#843655。
-     只在徽章/状态点/图表第二系列这类小面积用，不做大面积主色。 */
-  --clash: oklch(0.45 0.112 358);
+  --clash: oklch(0.5124 0.1057 31.0);
   --clash-foreground: #FFFFFF;
-  --clash-muted: oklch(0.45 0.112 358 / 12%);
-  --clash-rule: oklch(0.45 0.112 358 / 45%);
+  --clash-muted: oklch(0.5124 0.1057 31.0 / 12%);
+  --clash-rule: oklch(0.5124 0.1057 31.0 / 45%);
 }
 
 /* 苔原 · 深色 — Everforest */
 [data-theme="everforest-dark"] {
-  color-scheme: dark;
+  --color-scheme: dark;
   --background: #2D353B;
-  --foreground: #D3C6AA;
+  --foreground: #D8CCB2;
   --panel: oklch(0.3900 0.0150 227.0 / 32%);
   --card: oklch(0.4300 0.0160 227.0 / 46%);
-  --card-foreground: #D3C6AA;
+  --card-foreground: #D8CCB2;
   --popover: oklch(0.3900 0.0150 227.0 / 96%);
-  --popover-foreground: #D3C6AA;
+  --popover-foreground: #D8CCB2;
   --primary: #A7C080;
   --primary-foreground: #1B211B;
   --secondary: oklch(0.4500 0.0150 227.0 / 18%);
-  --secondary-foreground: #D3C6AA;
+  --secondary-foreground: #D8CCB2;
   --muted: oklch(0.4500 0.0150 227.0 / 10%);
   --muted-foreground: #AFBAB2;
   --accent: oklch(0.4500 0.0150 227.0 / 10%);
-  --accent-foreground: #D3C6AA;
+  --accent-foreground: #D8CCB2;
+  --destructive: #E68B7A;
   --border: oklch(0.4900 0.0180 227.0 / 45%);
   --input: oklch(0.5100 0.0180 227.0 / 60%);
   --ring: #A7C080;
 
   --glass-rim: oklch(1 0 0 / 16%);
   --glass-inner: oklch(1 0 0 / 4%);
-  --glass-edge: oklch(1 0.0000 227.0 / 6%);
+  --glass-edge: oklch(1 0 0 / 6%);
   --popover-edge: var(--glass-edge);
-  --popover-under: oklch(0 0.0000 227.0 / 0%);
+  --popover-under: oklch(0 0 0 / 0%);
   --glass-shade: oklch(0 0 0 / 60%);
   --glass-contact: oklch(0 0 0 / 10%);
   --glass-lift: oklch(0 0 0 / 22%);
@@ -475,8 +536,8 @@
   --glass-state-rim: var(--glass-control-rim);
   --glass-state-edge: var(--glass-edge);
   --glass-state-armed: var(--glass-control-rim);
-  --hover: oklch(1 0.0000 227.0 / 8%);
-  --hover-faint: oklch(1 0.0000 227.0 / 4%);
+  --hover: oklch(1 0 0 / 8%);
+  --hover-faint: oklch(1 0 0 / 4%);
   --primary-solid: 86%;
   --primary-rim: oklch(1 0 0);
   --primary-under: oklch(0 0 0 / 22%);
@@ -484,7 +545,7 @@
   --primary-edge: oklch(1 0 0 / 26%);
   --field: oklch(1 0 0 / 6%);
   --field-rim: oklch(1 0 0 / 15%);
-  --field-edge: oklch(1 0.0000 227.0 / 8%);
+  --field-edge: oklch(1 0 0 / 8%);
   --well-shade: oklch(0 0 0 / 38%);
   --well-rim: oklch(1 0 0 / 9%);
   --focus-line: oklch(1 0 0 / 40%);
@@ -492,8 +553,8 @@
   --knob-shade: oklch(0 0 0 / 55%);
   --mark-solid: 68%;
   --mark-rim: oklch(1 0 0);
-  --mark-edge: oklch(1 0.0000 227.0 / 22%);
-  --mark-line: oklch(1 0.0000 227.0 / 46%);
+  --mark-edge: oklch(1 0 0 / 22%);
+  --mark-line: oklch(1 0 0 / 46%);
   --light-1: transparent;
   --light-2: transparent;
   --light-3: transparent;
@@ -503,404 +564,67 @@
   --brand-muted: oklch(0.7732 0.0906 125.8 / 15%);
 
   --link: #A7C080;
-  --code-inline: var(--link);
-  --syn-keyword: var(--link);
-  --syn-string: var(--brand);
-  --syn-name: var(--link);
+  --code-inline: #E9A37D;
+  --syn-keyword: #A7C080;
+  --syn-string: #D8C376;
+  --syn-number: #E8A27B;
+  --syn-name: #8FB8D0;
+
+  --success: #9FCB8E;
+  --status-running: #AFBAB2;
+  --status-done: #93B9D1;
+  --status-interrupted: var(--clash);
+  --status-warn: #DAB56B;
+
+  --chart-1: #A7C080;
+  --chart-2: #E5A18C;
+  --chart-3: #D9BA73;
+  --chart-4: #8DB6CE;
+  --chart-5: #B2A68A;
 
   --sidebar: oklch(0.3597 0.0140 227.0 / 32%);
-  --sidebar-foreground: #D3C6AA;
+  --sidebar-foreground: #D8CCB2;
   --sidebar-primary: #A7C080;
   --sidebar-primary-foreground: #1B211B;
   --sidebar-accent: oklch(0.4312 0.0140 227.0 / 18%);
-  --sidebar-accent-foreground: #D3C6AA;
+  --sidebar-accent-foreground: #D8CCB2;
   --sidebar-border: oklch(0.4312 0.0140 227.0 / 45%);
   --sidebar-ring: #A7C080;
 
-  /* 撞色：与主色相隔约 150°–170°，chroma 0.112（守卫上限 0.12），
-     对比 5.94（WCAG AA 需 4.5）。#F499AD。
-     只在徽章/状态点/图表第二系列这类小面积用，不做大面积主色。 */
-  --clash: oklch(0.78 0.112 6);
-  --clash-foreground: #1B2028;
-  --clash-muted: oklch(0.78 0.112 6 / 12%);
-  --clash-rule: oklch(0.78 0.112 6 / 45%);
-}
-
-/* 蜜桃 · 浅色 — Primrose Peach */
-[data-theme="primrose-light"] {
-  color-scheme: light;
-  --background: #FFF7F3;
-  --foreground: #46302C;
-  --panel: oklch(0.9600 0.0120 50.0 / 44%);
-  --card: oklch(0.9250 0.0160 50.0 / 60%);
-  --card-foreground: #46302C;
-  --popover: oklch(0.9600 0.0120 50.0 / 96%);
-  --popover-foreground: #46302C;
-  --primary: #AA5365;
-  --primary-foreground: #FFFFFF;
-  --secondary: oklch(0.9250 0.0160 50.0 / 16%);
-  --secondary-foreground: #46302C;
-  --muted: oklch(0.9250 0.0160 50.0 / 10%);
-  --muted-foreground: #5A4034;
-  --accent: oklch(0.9250 0.0160 50.0 / 10%);
-  --accent-foreground: #46302C;
-  --border: oklch(0.8700 0.0180 50.0 / 55%);
-  --input: oklch(0.8700 0.0180 50.0 / 70%);
-  --ring: #AA5365;
-
-  --glass-rim: oklch(1 0 0 / 90%);
-  --glass-inner: oklch(1 0 0 / 35%);
-  --glass-edge: oklch(0.3337 0.0160 50.0 / 10%);
-  --popover-edge: oklch(0.3337 0.0160 50.0 / 22%);
-  --popover-under: oklch(0.3337 0.0160 50.0 / 16%);
-  --glass-shade: oklch(0 0 0 / 28%);
-  --glass-contact: oklch(0 0 0 / 6%);
-  --glass-lift: oklch(0 0 0 / 14%);
-  --glass-control: oklch(1 0 0 / 55%);
-  --glass-control-rim: oklch(1 0 0 / 80%);
-  --glass-state: oklch(0.5545 0.1290 8.9 / 9%);
-  --glass-state-rim: oklch(1 0 0 / 85%);
-  --glass-state-edge: oklch(0.3337 0.0160 50.0 / 13%);
-  --glass-state-armed: oklch(0.5545 0.1290 8.9 / 26%);
-  --hover: oklch(0.3337 0.0160 50.0 / 10%);
-  --hover-faint: oklch(0.3337 0.0160 50.0 / 5.5%);
-  --primary-solid: 88%;
-  --primary-rim: oklch(1 0 0 / 30%);
-  --primary-under: oklch(0 0 0 / 45%);
-  --primary-inner: oklch(1 0 0 / 7%);
-  --primary-edge: oklch(0.5545 0.1290 8.9 / 30%);
-  --field: oklch(1 0 0 / 60%);
-  --field-rim: oklch(1 0 0);
-  --field-edge: oklch(0.3337 0.0160 50.0 / 14%);
-  --well-shade: oklch(0 0 0 / 14%);
-  --well-rim: oklch(1 0 0 / 85%);
-  --focus-line: oklch(0.5545 0.1290 8.9 / 50%);
-  --knob: oklch(1 0 0);
-  --knob-shade: oklch(0 0 0 / 30%);
-  --mark-solid: 84%;
-  --mark-rim: oklch(1 0 0);
-  --mark-edge: oklch(0.3337 0.0160 50.0 / 22%);
-  --mark-line: oklch(0.3337 0.0160 50.0 / 30%);
-  --light-1: oklch(0.5545 0.1290 8.9 / 7%);
-  --light-2: oklch(0.6765 0.0853 192.4 / 10%);
-  --light-3: oklch(0.5545 0.1290 8.9 / 4%);
-
-  --brand: #AA5365;
-  --brand-foreground: #FFFFFF;
-  --brand-muted: oklch(0.5545 0.1290 8.9 / 12%);
-
-  --link: #AA5365;
-  --code-inline: var(--link);
-  --syn-keyword: var(--link);
-  --syn-string: var(--brand);
-  --syn-name: var(--link);
-
-  --sidebar: oklch(0.9881 0.0067 50.0 / 44%);
-  --sidebar-foreground: #46302C;
-  --sidebar-primary: #AA5365;
-  --sidebar-primary-foreground: #FFFFFF;
-  --sidebar-accent: oklch(0.9212 0.0160 50.0 / 16%);
-  --sidebar-accent-foreground: #46302C;
-  --sidebar-border: oklch(0.9212 0.0160 50.0 / 55%);
-  --sidebar-ring: #AA5365;
-
-  /* 撞色：与主色相隔约 150°–170°，chroma 0.112（守卫上限 0.12），
-     对比 6.81（WCAG AA 需 4.5）。#00684C。
-     只在徽章/状态点/图表第二系列这类小面积用，不做大面积主色。 */
-  --clash: oklch(0.45 0.112 171);
-  --clash-foreground: #FFFFFF;
-  --clash-muted: oklch(0.45 0.112 171 / 12%);
-  --clash-rule: oklch(0.45 0.112 171 / 45%);
-}
-
-/* 蜜桃 · 深色 — Primrose Peach */
-[data-theme="primrose-dark"] {
-  color-scheme: dark;
-  --background: #201A18;
-  --foreground: #F0E6DC;
-  --panel: oklch(0.2700 0.0120 40.0 / 32%);
-  --card: oklch(0.3100 0.0140 40.0 / 46%);
-  --card-foreground: #F0E6DC;
-  --popover: oklch(0.2700 0.0120 40.0 / 96%);
-  --popover-foreground: #F0E6DC;
-  --primary: #EAB8C0;
-  --primary-foreground: #2B1A1F;
-  --secondary: oklch(0.3200 0.0120 40.0 / 18%);
-  --secondary-foreground: #F0E6DC;
-  --muted: oklch(0.3200 0.0120 40.0 / 10%);
-  --muted-foreground: #D6CEC2;
-  --accent: oklch(0.3200 0.0120 40.0 / 10%);
-  --accent-foreground: #F0E6DC;
-  --border: oklch(0.3950 0.0160 40.0 / 45%);
-  --input: oklch(0.4100 0.0160 40.0 / 60%);
-  --ring: #EAB8C0;
-
-  --glass-rim: oklch(1 0 0 / 16%);
-  --glass-inner: oklch(1 0 0 / 4%);
-  --glass-edge: oklch(1 0.0000 40.0 / 6%);
-  --popover-edge: var(--glass-edge);
-  --popover-under: oklch(0 0.0000 40.0 / 0%);
-  --glass-shade: oklch(0 0 0 / 60%);
-  --glass-contact: oklch(0 0 0 / 10%);
-  --glass-lift: oklch(0 0 0 / 22%);
-  --glass-control: oklch(1 0 0 / 7%);
-  --glass-control-rim: oklch(1 0 0 / 11%);
-  --glass-state: var(--glass-control);
-  --glass-state-rim: var(--glass-control-rim);
-  --glass-state-edge: var(--glass-edge);
-  --glass-state-armed: var(--glass-control-rim);
-  --hover: oklch(1 0.0000 40.0 / 8%);
-  --hover-faint: oklch(1 0.0000 40.0 / 4%);
-  --primary-solid: 86%;
-  --primary-rim: oklch(1 0 0);
-  --primary-under: oklch(0 0 0 / 22%);
-  --primary-inner: oklch(0 0 0 / 7%);
-  --primary-edge: oklch(1 0 0 / 26%);
-  --field: oklch(1 0 0 / 6%);
-  --field-rim: oklch(1 0 0 / 15%);
-  --field-edge: oklch(1 0.0000 40.0 / 8%);
-  --well-shade: oklch(0 0 0 / 38%);
-  --well-rim: oklch(1 0 0 / 9%);
-  --focus-line: oklch(1 0 0 / 40%);
-  --knob: oklch(0.97 0 0);
-  --knob-shade: oklch(0 0 0 / 55%);
-  --mark-solid: 68%;
-  --mark-rim: oklch(1 0 0);
-  --mark-edge: oklch(1 0.0000 40.0 / 22%);
-  --mark-line: oklch(1 0.0000 40.0 / 46%);
-  --light-1: transparent;
-  --light-2: transparent;
-  --light-3: transparent;
-
-  --brand: #EAB8C0;
-  --brand-foreground: #2B1A1F;
-  --brand-muted: oklch(0.8291 0.0580 8.0 / 15%);
-
-  --link: #EAB8C0;
-  --code-inline: var(--link);
-  --syn-keyword: var(--link);
-  --syn-string: var(--brand);
-  --syn-name: var(--link);
-
-  --sidebar: oklch(0.2728 0.0160 40.0 / 32%);
-  --sidebar-foreground: #F0E6DC;
-  --sidebar-primary: #EAB8C0;
-  --sidebar-primary-foreground: #2B1A1F;
-  --sidebar-accent: oklch(0.3689 0.0160 40.0 / 18%);
-  --sidebar-accent-foreground: #F0E6DC;
-  --sidebar-border: oklch(0.3689 0.0160 40.0 / 45%);
-  --sidebar-ring: #EAB8C0;
-
-  /* 撞色：与主色相隔约 150°–170°，chroma 0.112（守卫上限 0.12），
-     对比 7.26（WCAG AA 需 4.5）。#64CFAC。
-     只在徽章/状态点/图表第二系列这类小面积用，不做大面积主色。 */
-  --clash: oklch(0.78 0.112 170);
-  --clash-foreground: #1B2028;
-  --clash-muted: oklch(0.78 0.112 170 / 12%);
-  --clash-rule: oklch(0.78 0.112 170 / 45%);
-}
-
-/* 樱花 · 浅色 — Light Pink */
-[data-theme="sakura-light"] {
-  color-scheme: light;
-  --background: #F8F3F5;
-  --foreground: #54494B;
-  --panel: oklch(0.9550 0.0080 350.0 / 44%);
-  --card: oklch(0.9200 0.0120 350.0 / 60%);
-  --card-foreground: #54494B;
-  --popover: oklch(0.9550 0.0080 350.0 / 96%);
-  --popover-foreground: #54494B;
-  --primary: #96435F;
-  --primary-foreground: #FFFFFF;
-  --secondary: oklch(0.9200 0.0120 350.0 / 16%);
-  --secondary-foreground: #54494B;
-  --muted: oklch(0.9200 0.0120 350.0 / 10%);
-  --muted-foreground: #6B6265;
-  --accent: oklch(0.9200 0.0120 350.0 / 10%);
-  --accent-foreground: #54494B;
-  --border: oklch(0.8650 0.0140 350.0 / 55%);
-  --input: oklch(0.8650 0.0140 350.0 / 70%);
-  --ring: #96435F;
-
-  --glass-rim: oklch(1 0 0 / 90%);
-  --glass-inner: oklch(1 0 0 / 35%);
-  --glass-edge: oklch(0.4171 0.0120 350.0 / 10%);
-  --popover-edge: oklch(0.4171 0.0120 350.0 / 22%);
-  --popover-under: oklch(0.4171 0.0120 350.0 / 16%);
-  --glass-shade: oklch(0 0 0 / 28%);
-  --glass-contact: oklch(0 0 0 / 6%);
-  --glass-lift: oklch(0 0 0 / 14%);
-  --glass-control: oklch(1 0 0 / 55%);
-  --glass-control-rim: oklch(1 0 0 / 80%);
-  --glass-state: oklch(0.4994 0.1331 1.4 / 9%);
-  --glass-state-rim: oklch(1 0 0 / 85%);
-  --glass-state-edge: oklch(0.4171 0.0120 350.0 / 13%);
-  --glass-state-armed: oklch(0.4994 0.1331 1.4 / 26%);
-  --hover: oklch(0.4171 0.0120 350.0 / 10%);
-  --hover-faint: oklch(0.4171 0.0120 350.0 / 5.5%);
-  --primary-solid: 88%;
-  --primary-rim: oklch(1 0 0 / 30%);
-  --primary-under: oklch(0 0 0 / 45%);
-  --primary-inner: oklch(1 0 0 / 7%);
-  --primary-edge: oklch(0.4994 0.1331 1.4 / 30%);
-  --field: oklch(1 0 0 / 60%);
-  --field-rim: oklch(1 0 0);
-  --field-edge: oklch(0.4171 0.0120 350.0 / 14%);
-  --well-shade: oklch(0 0 0 / 14%);
-  --well-rim: oklch(1 0 0 / 85%);
-  --focus-line: oklch(0.4994 0.1331 1.4 / 50%);
-  --knob: oklch(1 0 0);
-  --knob-shade: oklch(0 0 0 / 30%);
-  --mark-solid: 84%;
-  --mark-rim: oklch(1 0 0);
-  --mark-edge: oklch(0.4171 0.0120 350.0 / 22%);
-  --mark-line: oklch(0.4171 0.0120 350.0 / 30%);
-  --light-1: oklch(0.4994 0.1331 1.4 / 7%);
-  --light-2: oklch(0.7495 0.0900 355.1 / 10%);
-  --light-3: oklch(0.4994 0.1331 1.4 / 4%);
-
-  --brand: #96435F;
-  --brand-foreground: #FFFFFF;
-  --brand-muted: oklch(0.4994 0.1331 1.4 / 12%);
-
-  --link: #96435F;
-  --code-inline: var(--link);
-  --syn-keyword: var(--link);
-  --syn-string: var(--brand);
-  --syn-name: var(--link);
-
-  --sidebar: oklch(0.9598 0.0066 350.0 / 44%);
-  --sidebar-foreground: #54494B;
-  --sidebar-primary: #96435F;
-  --sidebar-primary-foreground: #FFFFFF;
-  --sidebar-accent: oklch(0.8729 0.0120 350.0 / 16%);
-  --sidebar-accent-foreground: #54494B;
-  --sidebar-border: oklch(0.8729 0.0120 350.0 / 55%);
-  --sidebar-ring: #96435F;
-
-  /* 撞色：与主色相隔约 150°–170°，chroma 0.112（守卫上限 0.12），
-     对比 6.29（WCAG AA 需 4.5）。#006843。
-     只在徽章/状态点/图表第二系列这类小面积用，不做大面积主色。 */
-  --clash: oklch(0.45 0.112 163);
-  --clash-foreground: #FFFFFF;
-  --clash-muted: oklch(0.45 0.112 163 / 12%);
-  --clash-rule: oklch(0.45 0.112 163 / 45%);
-}
-
-/* 樱花 · 深色 — Light Pink */
-[data-theme="sakura-dark"] {
-  color-scheme: dark;
-  --background: #1B191A;
-  --foreground: #F5F5F5;
-  --panel: oklch(0.2550 0.0060 350.0 / 32%);
-  --card: oklch(0.2900 0.0080 350.0 / 46%);
-  --card-foreground: #F5F5F5;
-  --popover: oklch(0.2550 0.0060 350.0 / 96%);
-  --popover-foreground: #F5F5F5;
-  --primary: #C987A5;
-  --primary-foreground: #221018;
-  --secondary: oklch(0.3000 0.0070 350.0 / 18%);
-  --secondary-foreground: #F5F5F5;
-  --muted: oklch(0.3000 0.0070 350.0 / 10%);
-  --muted-foreground: #ACA6A8;
-  --accent: oklch(0.3000 0.0070 350.0 / 10%);
-  --accent-foreground: #F5F5F5;
-  --border: oklch(0.3800 0.0100 350.0 / 45%);
-  --input: oklch(0.3950 0.0100 350.0 / 60%);
-  --ring: #C987A5;
-
-  --glass-rim: oklch(1 0 0 / 16%);
-  --glass-inner: oklch(1 0 0 / 4%);
-  --glass-edge: oklch(1 0.0000 350.0 / 6%);
-  --popover-edge: var(--glass-edge);
-  --popover-under: oklch(0 0.0000 350.0 / 0%);
-  --glass-shade: oklch(0 0 0 / 60%);
-  --glass-contact: oklch(0 0 0 / 10%);
-  --glass-lift: oklch(0 0 0 / 22%);
-  --glass-control: oklch(1 0 0 / 7%);
-  --glass-control-rim: oklch(1 0 0 / 11%);
-  --glass-state: var(--glass-control);
-  --glass-state-rim: var(--glass-control-rim);
-  --glass-state-edge: var(--glass-edge);
-  --glass-state-armed: var(--glass-control-rim);
-  --hover: oklch(1 0.0000 350.0 / 8%);
-  --hover-faint: oklch(1 0.0000 350.0 / 4%);
-  --primary-solid: 86%;
-  --primary-rim: oklch(1 0 0);
-  --primary-under: oklch(0 0 0 / 22%);
-  --primary-inner: oklch(0 0 0 / 7%);
-  --primary-edge: oklch(1 0 0 / 26%);
-  --field: oklch(1 0 0 / 6%);
-  --field-rim: oklch(1 0 0 / 15%);
-  --field-edge: oklch(1 0.0000 350.0 / 8%);
-  --well-shade: oklch(0 0 0 / 38%);
-  --well-rim: oklch(1 0 0 / 9%);
-  --focus-line: oklch(1 0 0 / 40%);
-  --knob: oklch(0.97 0 0);
-  --knob-shade: oklch(0 0 0 / 55%);
-  --mark-solid: 68%;
-  --mark-rim: oklch(1 0 0);
-  --mark-edge: oklch(1 0.0000 350.0 / 22%);
-  --mark-line: oklch(1 0.0000 350.0 / 46%);
-  --light-1: transparent;
-  --light-2: transparent;
-  --light-3: transparent;
-
-  --brand: #C987A5;
-  --brand-foreground: #221018;
-  --brand-muted: oklch(0.6970 0.0880 333.0 / 15%);
-
-  --link: #C987A5;
-  --code-inline: var(--link);
-  --syn-keyword: var(--link);
-  --syn-string: var(--brand);
-  --syn-name: var(--link);
-
-  --sidebar: oklch(0.2649 0.0000 350.0 / 32%);
-  --sidebar-foreground: #F5F5F5;
-  --sidebar-primary: #C987A5;
-  --sidebar-primary-foreground: #221018;
-  --sidebar-accent: oklch(0.3904 0.0000 350.0 / 18%);
-  --sidebar-accent-foreground: #F5F5F5;
-  --sidebar-border: oklch(0.3904 0.0000 350.0 / 45%);
-  --sidebar-ring: #C987A5;
-
-  /* 撞色：与主色相隔约 150°–170°，chroma 0.112（守卫上限 0.12），
-     对比 8.69（WCAG AA 需 4.5）。#7DCC95。
-     只在徽章/状态点/图表第二系列这类小面积用，不做大面积主色。 */
-  --clash: oklch(0.78 0.112 153);
-  --clash-foreground: #1B2028;
-  --clash-muted: oklch(0.78 0.112 153 / 12%);
-  --clash-rule: oklch(0.78 0.112 153 / 45%);
+  --clash: oklch(0.7694 0.0868 37.9);
+  --clash-foreground: #1B211B;
+  --clash-muted: oklch(0.7694 0.0868 37.9 / 12%);
+  --clash-rule: oklch(0.7694 0.0868 37.9 / 45%);
 }
 
 /* 墨浪 · 浅色 — Kanagawa */
 [data-theme="kanagawa-light"] {
-  color-scheme: light;
-  --background: #F5EFD9;
-  --foreground: #3F4650;
+  --color-scheme: light;
+  --background: #F4EED8;
+  --foreground: #333B46;
   --panel: oklch(0.9400 0.0300 95.0 / 44%);
   --card: oklch(0.9050 0.0340 95.0 / 60%);
-  --card-foreground: #3F4650;
+  --card-foreground: #333B46;
   --popover: oklch(0.9400 0.0300 95.0 / 96%);
-  --popover-foreground: #3F4650;
+  --popover-foreground: #333B46;
   --primary: #4D699B;
   --primary-foreground: #FFFFFF;
   --secondary: oklch(0.9050 0.0340 95.0 / 16%);
-  --secondary-foreground: #3F4650;
+  --secondary-foreground: #333B46;
   --muted: oklch(0.9050 0.0340 95.0 / 10%);
-  --muted-foreground: #625F55;
+  --muted-foreground: #5C5B52;
   --accent: oklch(0.9050 0.0340 95.0 / 10%);
-  --accent-foreground: #3F4650;
+  --accent-foreground: #333B46;
+  --destructive: #B23E3E;
   --border: oklch(0.8000 0.0200 95.0 / 55%);
   --input: oklch(0.8000 0.0200 95.0 / 70%);
   --ring: #4D699B;
 
   --glass-rim: oklch(1 0 0 / 90%);
   --glass-inner: oklch(1 0 0 / 35%);
-  --glass-edge: oklch(0.3916 0.0193 95.0 / 10%);
-  --popover-edge: oklch(0.3916 0.0193 95.0 / 22%);
-  --popover-under: oklch(0.3916 0.0193 95.0 / 16%);
+  --glass-edge: oklch(0.3494 0.0221 256.4 / 10%);
+  --popover-edge: oklch(0.3494 0.0221 256.4 / 22%);
+  --popover-under: oklch(0.3494 0.0221 256.4 / 16%);
   --glass-shade: oklch(0 0 0 / 28%);
   --glass-contact: oklch(0 0 0 / 6%);
   --glass-lift: oklch(0 0 0 / 14%);
@@ -908,10 +632,10 @@
   --glass-control-rim: oklch(1 0 0 / 80%);
   --glass-state: oklch(0.5211 0.0862 261.5 / 9%);
   --glass-state-rim: oklch(1 0 0 / 85%);
-  --glass-state-edge: oklch(0.3916 0.0193 95.0 / 13%);
+  --glass-state-edge: oklch(0.3494 0.0221 256.4 / 13%);
   --glass-state-armed: oklch(0.5211 0.0862 261.5 / 26%);
-  --hover: oklch(0.3916 0.0193 95.0 / 10%);
-  --hover-faint: oklch(0.3916 0.0193 95.0 / 5.5%);
+  --hover: oklch(0.3494 0.0221 256.4 / 10%);
+  --hover-faint: oklch(0.3494 0.0221 256.4 / 5.5%);
   --primary-solid: 88%;
   --primary-rim: oklch(1 0 0 / 30%);
   --primary-under: oklch(0 0 0 / 45%);
@@ -919,7 +643,7 @@
   --primary-edge: oklch(0.5211 0.0862 261.5 / 30%);
   --field: oklch(1 0 0 / 60%);
   --field-rim: oklch(1 0 0);
-  --field-edge: oklch(0.3916 0.0193 95.0 / 14%);
+  --field-edge: oklch(0.3494 0.0221 256.4 / 14%);
   --well-shade: oklch(0 0 0 / 14%);
   --well-rim: oklch(1 0 0 / 85%);
   --focus-line: oklch(0.5211 0.0862 261.5 / 50%);
@@ -927,56 +651,53 @@
   --knob-shade: oklch(0 0 0 / 30%);
   --mark-solid: 84%;
   --mark-rim: oklch(1 0 0);
-  --mark-edge: oklch(0.3916 0.0193 95.0 / 22%);
-  --mark-line: oklch(0.3916 0.0193 95.0 / 30%);
+  --mark-edge: oklch(0.3494 0.0221 256.4 / 22%);
+  --mark-line: oklch(0.3494 0.0221 256.4 / 30%);
   --light-1: oklch(0.5211 0.0862 261.5 / 7%);
-  --light-2: oklch(0.6314 0.1523 57.3 / 10%);
+  --light-2: oklch(0.5125 0.0899 64.9 / 10%);
   --light-3: oklch(0.5211 0.0862 261.5 / 4%);
 
   --brand: #4D699B;
   --brand-foreground: #FFFFFF;
   --brand-muted: oklch(0.5211 0.0862 261.5 / 12%);
 
-  --link: oklch(0.4811 0.0862 261.5);
-  --code-inline: var(--link);
-  --syn-keyword: var(--link);
-  --syn-string: var(--brand);
-  --syn-name: var(--link);
+  --link: #3F5C88;
+  --code-inline: #9F4A38;
+  --syn-keyword: #405D8C;
+  --syn-string: #4D6B37;
+  --syn-number: #835719;
+  --syn-name: #2C606B;
+
+  --success: #4E7038;
+  --status-running: #5C5B52;
+  --status-done: #3F618E;
+  --status-interrupted: var(--clash);
+  --status-warn: #7E5F1C;
+
+  --chart-1: #4D699B;
+  --chart-2: #96662A;
+  --chart-3: #5E7D45;
+  --chart-4: #B65A52;
+  --chart-5: #A08632;
 
   --sidebar: oklch(0.8927 0.0200 95.0 / 44%);
-  --sidebar-foreground: #3F4650;
+  --sidebar-foreground: #333B46;
   --sidebar-primary: #4D699B;
   --sidebar-primary-foreground: #FFFFFF;
   --sidebar-accent: oklch(0.6282 0.0133 95.0 / 16%);
-  --sidebar-accent-foreground: #3F4650;
+  --sidebar-accent-foreground: #333B46;
   --sidebar-border: oklch(0.6282 0.0133 95.0 / 55%);
   --sidebar-ring: #4D699B;
 
-  /* 撞色：与主色相隔约 150°–170°，chroma 0.112（守卫上限 0.12），
-     对比 6.41（WCAG AA 需 4.5）。#7F4400。
-     只在徽章/状态点/图表第二系列这类小面积用，不做大面积主色。 */
-  --clash: oklch(0.45 0.112 64);
+  --clash: oklch(0.5125 0.0899 64.9);
   --clash-foreground: #FFFFFF;
-  --clash-muted: oklch(0.45 0.112 64 / 12%);
-  --clash-rule: oklch(0.45 0.112 64 / 45%);
-  /* ---- 撞色（clash）----------------------------------------------------
-   * Kanagawa 的主题描述本来就写着「墨蓝、浪白与**橘**」，但橘色一直只以
-   * 状态色（--status-interrupted）的形式存在，没被当成设计语言用。
-   * 现在 --status-interrupted 反过来指向 --clash，两者是同一个颜色——
-   * 「需要注意」这件事在界面上只有一种颜色，不再有两套橘/彩。
-   * 这里把它提到强调层：主色是蓝（220°），撞色是橘（58°），相隔 162°，
-   * 接近互补但不取满 180°——满互补在低饱和体系里会互相削弱。
-   *
-   * 数值不是随手挑的：
-   * - hue 58 与 --status-interrupted 同源（现已合并为同一个 token）。
-   * - chroma 0.115 在守卫上限 0.12 内（官方 lotusOrange #CC6D00 是 0.152，超标）。
-   * - 浅态 L=0.50 让对比度到 5.18（WCAG AA 需 4.5）；再高就掉到 4 以下。
-   */
+  --clash-muted: oklch(0.5125 0.0899 64.9 / 12%);
+  --clash-rule: oklch(0.5125 0.0899 64.9 / 45%);
 }
 
 /* 墨浪 · 深色 — Kanagawa */
 [data-theme="kanagawa-dark"] {
-  color-scheme: dark;
+  --color-scheme: dark;
   --background: #1B2028;
   --foreground: #DCD7BA;
   --panel: oklch(0.2907 0.0208 257.0 / 32%);
@@ -992,15 +713,16 @@
   --muted-foreground: #C8C093;
   --accent: oklch(0.3600 0.0220 258.0 / 10%);
   --accent-foreground: #DCD7BA;
+  --destructive: #E46868;
   --border: oklch(0.4283 0.0281 258.0 / 45%);
   --input: oklch(0.4500 0.0281 258.0 / 60%);
   --ring: #7E9CD8;
 
   --glass-rim: oklch(1 0 0 / 16%);
   --glass-inner: oklch(1 0 0 / 4%);
-  --glass-edge: oklch(1 0.0000 257.0 / 6%);
+  --glass-edge: oklch(1 0 0 / 6%);
   --popover-edge: var(--glass-edge);
-  --popover-under: oklch(0 0.0000 257.0 / 0%);
+  --popover-under: oklch(0 0 0 / 0%);
   --glass-shade: oklch(0 0 0 / 60%);
   --glass-contact: oklch(0 0 0 / 10%);
   --glass-lift: oklch(0 0 0 / 22%);
@@ -1010,8 +732,8 @@
   --glass-state-rim: var(--glass-control-rim);
   --glass-state-edge: var(--glass-edge);
   --glass-state-armed: var(--glass-control-rim);
-  --hover: oklch(1 0.0000 257.0 / 8%);
-  --hover-faint: oklch(1 0.0000 257.0 / 4%);
+  --hover: oklch(1 0 0 / 8%);
+  --hover-faint: oklch(1 0 0 / 4%);
   --primary-solid: 86%;
   --primary-rim: oklch(1 0 0);
   --primary-under: oklch(0 0 0 / 22%);
@@ -1019,7 +741,7 @@
   --primary-edge: oklch(1 0 0 / 26%);
   --field: oklch(1 0 0 / 6%);
   --field-rim: oklch(1 0 0 / 15%);
-  --field-edge: oklch(1 0.0000 257.0 / 8%);
+  --field-edge: oklch(1 0 0 / 8%);
   --well-shade: oklch(0 0 0 / 38%);
   --well-rim: oklch(1 0 0 / 9%);
   --focus-line: oklch(1 0 0 / 40%);
@@ -1027,8 +749,8 @@
   --knob-shade: oklch(0 0 0 / 55%);
   --mark-solid: 68%;
   --mark-rim: oklch(1 0 0);
-  --mark-edge: oklch(1 0.0000 257.0 / 22%);
-  --mark-line: oklch(1 0.0000 257.0 / 46%);
+  --mark-edge: oklch(1 0 0 / 22%);
+  --mark-line: oklch(1 0 0 / 46%);
   --light-1: transparent;
   --light-2: transparent;
   --light-3: transparent;
@@ -1038,10 +760,23 @@
   --brand-muted: oklch(0.6937 0.0951 263.7 / 15%);
 
   --link: #7E9CD8;
-  --code-inline: var(--link);
-  --syn-keyword: var(--link);
-  --syn-string: var(--brand);
-  --syn-name: var(--link);
+  --code-inline: #E89082;
+  --syn-keyword: #7E9CD8;
+  --syn-string: #98BB6C;
+  --syn-number: #E6C384;
+  --syn-name: #7FB4CA;
+
+  --success: #98BB6C;
+  --status-running: #C8C093;
+  --status-done: #7E9CD8;
+  --status-interrupted: var(--clash);
+  --status-warn: #E6C384;
+
+  --chart-1: #7E9CD8;
+  --chart-2: #E8A867;
+  --chart-3: #98BB6C;
+  --chart-4: #E6C384;
+  --chart-5: #E46868;
 
   --sidebar: oklch(0.2907 0.0208 257.0 / 32%);
   --sidebar-foreground: #DCD7BA;
@@ -1052,812 +787,138 @@
   --sidebar-border: oklch(0.4283 0.0220 257.0 / 45%);
   --sidebar-ring: #7E9CD8;
 
-  /* 撞色：与主色相隔约 150°–170°，chroma 0.112（守卫上限 0.12），
-     对比 7.97（WCAG AA 需 4.5）。#E8A867。
-     只在徽章/状态点/图表第二系列这类小面积用，不做大面积主色。 */
-  --clash: oklch(0.78 0.112 66);
+  --clash: oklch(0.7789 0.1114 65.4);
   --clash-foreground: #1B2028;
-  --clash-muted: oklch(0.78 0.112 66 / 12%);
-  --clash-rule: oklch(0.78 0.112 66 / 45%);
-  /* 撞色：与浅态同 hue / chroma，只把 L 提到 0.75。
-   * 深底上需要更高亮度才看得清——L=0.75 时对 #1B2028 对比度 7.15，
-   * 而浅态那个 L=0.50 在深底上只有 1.9，完全不可读。 */
+  --clash-muted: oklch(0.7789 0.1114 65.4 / 12%);
+  --clash-rule: oklch(0.7789 0.1114 65.4 / 45%);
 }
 
-[data-theme="sweetcool-light"] {
-
-  color-scheme: light;
-  --background: #F9E6EC;
-  --foreground: #1A1A1D;
-  --panel: oklch(0.9118 0.0110 350.0 / 44%);
-  --card: oklch(0.8798 0.0150 350.0 / 60%);
-  --card-foreground: #1A1A1D;
-  --popover: oklch(0.9118 0.0110 350.0 / 96%);
-  --popover-foreground: #1A1A1D;
-  --primary: #1A1A1D;
-  --primary-foreground: #FFFFFF;
-  --secondary: oklch(0.8718 0.0140 350.0 / 16%);
-  --secondary-foreground: #1A1A1D;
-  --muted: oklch(0.8718 0.0140 350.0 / 10%);
-  --muted-foreground: #5E4F57;
-  --accent: oklch(0.8718 0.0140 350.0 / 10%);
-  --accent-foreground: #1A1A1D;
-  --border: oklch(0.8268 0.0150 350.0 / 55%);
-  --input: oklch(0.8068 0.0150 350.0 / 70%);
-  --ring: #1A1A1D;
-
-  --glass-rim: oklch(1 0 0 / 90%);
-  --glass-inner: oklch(1 0 0 / 35%);
-  --glass-edge: oklch(0.1383 0.0017 350.0 / 10%);
-  --popover-edge: oklch(0.1383 0.0017 350.0 / 22%);
-  --popover-under: oklch(0.1383 0.0017 350.0 / 16%);
-  --glass-shade: oklch(0 0 0 / 28%);
-  --glass-contact: oklch(0 0 0 / 6%);
-  --glass-lift: oklch(0 0 0 / 14%);
-  --glass-control: oklch(1 0 0 / 55%);
-  --glass-control-rim: oklch(1 0 0 / 80%);
-  --glass-state: oklch(0.4687 0.0863 1 / 9%);
-  --glass-state-rim: oklch(1 0 0 / 85%);
-  --glass-state-edge: oklch(0.1383 0.0017 350.0 / 13%);
-  --glass-state-armed: oklch(0.4687 0.0863 1.0 / 26%);
-  --hover: oklch(0.1383 0.0017 350.0 / 10%);
-  --hover-faint: oklch(0.1383 0.0017 350.0 / 5.5%);
-  --primary-solid: 88%;
-  --primary-rim: oklch(1 0 0 / 30%);
-  --primary-under: oklch(0 0 0 / 45%);
-  --primary-inner: oklch(1 0 0 / 7%);
-  --primary-edge: oklch(0.4687 0.0863 1.0 / 30%);
-  --field: oklch(1 0 0 / 60%);
-  --field-rim: oklch(1 0 0);
-  --field-edge: oklch(0.1383 0.0017 350.0 / 14%);
-  --well-shade: oklch(0 0 0 / 14%);
-  --well-rim: oklch(1 0 0 / 85%);
-  --focus-line: oklch(0.3000 0.0900 350.0 / 50%);
-  --knob: oklch(1 0 0);
-  --knob-shade: oklch(0 0 0 / 30%);
-  --mark-solid: 84%;
-  --mark-rim: oklch(1 0 0);
-  --mark-edge: oklch(0.1383 0.0017 350.0 / 22%);
-  --mark-line: oklch(0.1383 0.0017 350.0 / 30%);
-  --light-1: oklch(0.4687 0.0863 1.0 / 7%);
-  --light-2: oklch(0.4187 0.0900 163.0 / 10%);
-  --light-3: oklch(0.4687 0.0863 1.0 / 4%);
-
-  --brand: #1A1A1D;
-  --brand-foreground: #FFFFFF;
-  --brand-muted: oklch(0.3000 0.0900 350.0 / 12%);
-
-  --link: #1A1A1D;
-  --code-inline: var(--link);
-  --syn-keyword: var(--link);
-  --syn-string: var(--brand);
-  --syn-name: var(--link);
-
-  --sidebar: oklch(0.9118 0.0040 350.0 / 44%);
-  --sidebar-foreground: #1A1A1D;
-  --sidebar-primary: #1A1A1D;
-  --sidebar-primary-foreground: #FFFFFF;
-  --sidebar-accent: oklch(0.8268 0.0040 350.0 / 16%);
-  --sidebar-accent-foreground: #1A1A1D;
-  --sidebar-border: oklch(0.8268 0.0040 350.0 / 55%);
-  --sidebar-ring: #1A1A1D;
-
-  
-  --clash: oklch(0.5000 0.1900 2.6);
-  --clash-foreground: #FFFFFF;
-  --clash-muted: oklch(0.5000 0.1900 2.6 / 12%);
-  --clash-rule: oklch(0.5000 0.1900 2.6 / 45%);
-}
-[data-theme="sweetcool-dark"] {
-
-  color-scheme: dark;
-  --background: #1A1A1D;
-  --foreground: #F2ECEE;
-  --panel: oklch(0.2941 0.0100 350.0 / 32%);
-  --card: oklch(0.3341 0.0140 350.0 / 46%);
-  --card-foreground: #F2ECEE;
-  --popover: oklch(0.2941 0.0100 350.0 / 96%);
-  --popover-foreground: #F2ECEE;
-  --primary: oklch(0.6600 0.2100 2.6);
-  --primary-foreground: #1A1A1D;
-  --secondary: oklch(0.3391 0.0130 350.0 / 18%);
-  --secondary-foreground: #F2ECEE;
-  --muted: oklch(0.3391 0.0130 350.0 / 10%);
-  --muted-foreground: #B9A8B0;
-  --accent: oklch(0.3391 0.0130 350.0 / 10%);
-  --accent-foreground: #F2ECEE;
-  --border: oklch(0.3841 0.0140 350.0 / 45%);
-  --input: oklch(0.4041 0.0140 350.0 / 60%);
-  --ring: oklch(0.6600 0.2100 2.6);
-
-  --glass-rim: oklch(1 0 0 / 16%);
-  --glass-inner: oklch(1 0 0 / 4%);
-  --glass-edge: oklch(1.0 0.0000 350.0 / 6%);
-  --popover-edge: var(--glass-edge);
-  --popover-under: oklch(1.0 0.0000 350.0 / 0%);
-  --glass-shade: oklch(0 0 0 / 60%);
-  --glass-contact: oklch(0 0 0 / 10%);
-  --glass-lift: oklch(0 0 0 / 22%);
-  --glass-control: oklch(1 0 0 / 7%);
-  --glass-control-rim: oklch(1 0 0 / 11%);
-  --glass-state: var(--glass-control);
-  --glass-state-rim: var(--glass-control-rim);
-  --glass-state-edge: var(--glass-edge);
-  --glass-state-armed: var(--glass-control-rim);
-  --hover: oklch(1.0 0.0000 350.0 / 8%);
-  --hover-faint: oklch(1.0 0.0000 350.0 / 4%);
-  --primary-solid: 86%;
-  --primary-rim: oklch(1 0 0);
-  --primary-under: oklch(0 0 0 / 22%);
-  --primary-inner: oklch(0 0 0 / 7%);
-  --primary-edge: oklch(1 0 0 / 26%);
-  --field: oklch(1 0 0 / 6%);
-  --field-rim: oklch(1 0 0 / 15%);
-  --field-edge: oklch(1.0 0.0000 350.0 / 8%);
-  --well-shade: oklch(0 0 0 / 38%);
-  --well-rim: oklch(1 0 0 / 9%);
-  --focus-line: oklch(1 0 0 / 40%);
-  --knob: oklch(0.9627 0 0);
-  --knob-shade: oklch(0 0 0 / 55%);
-  --mark-solid: 68%;
-  --mark-rim: oklch(1 0 0);
-  --mark-edge: oklch(1.0 0.0000 350.0 / 22%);
-  --mark-line: oklch(1.0 0.0000 350.0 / 46%);
-  --light-1: transparent;
-  --light-2: transparent;
-  --light-3: transparent;
-
-  --brand: oklch(0.6600 0.2100 2.6);
-  --brand-foreground: #1A1A1D;
-  --brand-muted: oklch(0.7127 0.0900 1.0 / 15%);
-
-  --link: oklch(0.6600 0.2100 2.6);
-  --code-inline: var(--link);
-  --syn-keyword: var(--link);
-  --syn-string: var(--brand);
-  --syn-name: var(--link);
-
-  --sidebar: oklch(0.2941 0.0040 350.0 / 32%);
-  --sidebar-foreground: #F2ECEE;
-  --sidebar-primary: oklch(0.6600 0.2100 2.6);
-  --sidebar-primary-foreground: #1A1A1D;
-  --sidebar-accent: oklch(0.3841 0.0040 350.0 / 18%);
-  --sidebar-accent-foreground: #F2ECEE;
-  --sidebar-border: oklch(0.3841 0.0040 350.0 / 45%);
-  --sidebar-ring: oklch(0.6600 0.2100 2.6);
-
-  
-  --clash: oklch(0.7727 0.060 163.0);
-  --clash-foreground: #1E1B1D;
-  --clash-muted: oklch(0.7727 0.060 163.0 / 12%);
-  --clash-rule: oklch(0.7727 0.060 163.0 / 45%);
-}
-[data-theme="deepsea-light"] {
-
-  color-scheme: light;
-  --background: #F5EFEA;
-  --foreground: #17242F;
-  --panel: oklch(0.9254 0.0110 248.0 / 44%);
-  --card: oklch(0.8934 0.0150 248.0 / 60%);
-  --card-foreground: #17242F;
-  --popover: oklch(0.9254 0.0110 248.0 / 96%);
-  --popover-foreground: #17242F;
-  --primary: #122E8A;
-  --primary-foreground: #FFFFFF;
-  --secondary: oklch(0.8854 0.0140 248.0 / 16%);
-  --secondary-foreground: #17242F;
-  --muted: oklch(0.8854 0.0140 248.0 / 10%);
-  --muted-foreground: #55606D;
-  --accent: oklch(0.8854 0.0140 248.0 / 10%);
-  --accent-foreground: #17242F;
-  --border: oklch(0.8404 0.0150 248.0 / 55%);
-  --input: oklch(0.8204 0.0150 248.0 / 70%);
-  --ring: #122E8A;
-
-  --glass-rim: oklch(1 0 0 / 90%);
-  --glass-inner: oklch(1 0 0 / 35%);
-  --glass-edge: oklch(0.1635 0.0017 248.0 / 10%);
-  --popover-edge: oklch(0.1635 0.0017 248.0 / 22%);
-  --popover-under: oklch(0.1635 0.0017 248.0 / 16%);
-  --glass-shade: oklch(0 0 0 / 28%);
-  --glass-contact: oklch(0 0 0 / 6%);
-  --glass-lift: oklch(0 0 0 / 14%);
-  --glass-control: oklch(1 0 0 / 55%);
-  --glass-control-rim: oklch(1 0 0 / 80%);
-  --glass-state: oklch(0.4939 0.0863 249 / 9%);
-  --glass-state-rim: oklch(1 0 0 / 85%);
-  --glass-state-edge: oklch(0.1635 0.0017 248.0 / 13%);
-  --glass-state-armed: oklch(0.4939 0.0863 249.0 / 26%);
-  --hover: oklch(0.1635 0.0017 248.0 / 10%);
-  --hover-faint: oklch(0.1635 0.0017 248.0 / 5.5%);
-  --primary-solid: 88%;
-  --primary-rim: oklch(1 0 0 / 30%);
-  --primary-under: oklch(0 0 0 / 45%);
-  --primary-inner: oklch(1 0 0 / 7%);
-  --primary-edge: oklch(0.4939 0.0863 249.0 / 30%);
-  --field: oklch(1 0 0 / 60%);
-  --field-rim: oklch(1 0 0);
-  --field-edge: oklch(0.1635 0.0017 248.0 / 14%);
-  --well-shade: oklch(0 0 0 / 14%);
-  --well-rim: oklch(1 0 0 / 85%);
-  --focus-line: oklch(0.4939 0.0863 249.0 / 50%);
-  --knob: oklch(1 0 0);
-  --knob-shade: oklch(0 0 0 / 30%);
-  --mark-solid: 84%;
-  --mark-rim: oklch(1 0 0);
-  --mark-edge: oklch(0.1635 0.0017 248.0 / 22%);
-  --mark-line: oklch(0.1635 0.0017 248.0 / 30%);
-  --light-1: oklch(0.4939 0.0863 249.0 / 7%);
-  --light-2: oklch(0.4439 0.0900 51.0 / 10%);
-  --light-3: oklch(0.4939 0.0863 249.0 / 4%);
-
-  --brand: #122E8A;
-  --brand-foreground: #FFFFFF;
-  --brand-muted: oklch(0.4939 0.0900 249.0 / 12%);
-
-  --link: #122E8A;
-  --code-inline: var(--link);
-  --syn-keyword: var(--link);
-  --syn-string: var(--brand);
-  --syn-name: var(--link);
-
-  --sidebar: oklch(0.9254 0.0040 248.0 / 44%);
-  --sidebar-foreground: #17242F;
-  --sidebar-primary: #122E8A;
-  --sidebar-primary-foreground: #FFFFFF;
-  --sidebar-accent: oklch(0.8404 0.0040 248.0 / 16%);
-  --sidebar-accent-foreground: #17242F;
-  --sidebar-border: oklch(0.8404 0.0040 248.0 / 55%);
-  --sidebar-ring: #122E8A;
-
-  
-  --clash: oklch(0.4439 0.105 51.0);
-  --clash-foreground: #FFFFFF;
-  --clash-muted: oklch(0.4439 0.105 51.0 / 12%);
-  --clash-rule: oklch(0.4439 0.105 51.0 / 45%);
-}
-[data-theme="deepsea-dark"] {
-
-  color-scheme: dark;
-  --background: #0B1330;
-  --foreground: #F5EFEA;
-  --panel: oklch(0.2737 0.0100 248.0 / 32%);
-  --card: oklch(0.3137 0.0140 248.0 / 46%);
-  --card-foreground: #F5EFEA;
-  --popover: oklch(0.2737 0.0100 248.0 / 96%);
-  --popover-foreground: #F5EFEA;
-  --primary: oklch(0.6400 0.1500 265.4);
-  --primary-foreground: #0B1330;
-  --secondary: oklch(0.3187 0.0130 248.0 / 18%);
-  --secondary-foreground: #F5EFEA;
-  --muted: oklch(0.3187 0.0130 248.0 / 10%);
-  --muted-foreground: #A3ACB5;
-  --accent: oklch(0.3187 0.0130 248.0 / 10%);
-  --accent-foreground: #F5EFEA;
-  --border: oklch(0.3637 0.0140 248.0 / 45%);
-  --input: oklch(0.3837 0.0140 248.0 / 60%);
-  --ring: oklch(0.6400 0.1500 265.4);
-
-  --glass-rim: oklch(1 0 0 / 16%);
-  --glass-inner: oklch(1 0 0 / 4%);
-  --glass-edge: oklch(1.0 0.0000 248.0 / 6%);
-  --popover-edge: var(--glass-edge);
-  --popover-under: oklch(1.0 0.0000 248.0 / 0%);
-  --glass-shade: oklch(0 0 0 / 60%);
-  --glass-contact: oklch(0 0 0 / 10%);
-  --glass-lift: oklch(0 0 0 / 22%);
-  --glass-control: oklch(1 0 0 / 7%);
-  --glass-control-rim: oklch(1 0 0 / 11%);
-  --glass-state: var(--glass-control);
-  --glass-state-rim: var(--glass-control-rim);
-  --glass-state-edge: var(--glass-edge);
-  --glass-state-armed: var(--glass-control-rim);
-  --hover: oklch(1.0 0.0000 248.0 / 8%);
-  --hover-faint: oklch(1.0 0.0000 248.0 / 4%);
-  --primary-solid: 86%;
-  --primary-rim: oklch(1 0 0);
-  --primary-under: oklch(0 0 0 / 22%);
-  --primary-inner: oklch(0 0 0 / 7%);
-  --primary-edge: oklch(1 0 0 / 26%);
-  --field: oklch(1 0 0 / 6%);
-  --field-rim: oklch(1 0 0 / 15%);
-  --field-edge: oklch(1.0 0.0000 248.0 / 8%);
-  --well-shade: oklch(0 0 0 / 38%);
-  --well-rim: oklch(1 0 0 / 9%);
-  --focus-line: oklch(1 0 0 / 40%);
-  --knob: oklch(0.9590 0 0);
-  --knob-shade: oklch(0 0 0 / 55%);
-  --mark-solid: 68%;
-  --mark-rim: oklch(1 0 0);
-  --mark-edge: oklch(1.0 0.0000 248.0 / 22%);
-  --mark-line: oklch(1.0 0.0000 248.0 / 46%);
-  --light-1: transparent;
-  --light-2: transparent;
-  --light-3: transparent;
-
-  --brand: oklch(0.6400 0.1500 265.4);
-  --brand-foreground: #0B1330;
-  --brand-muted: oklch(0.7090 0.0900 249.0 / 15%);
-
-  --link: oklch(0.6400 0.1500 265.4);
-  --code-inline: var(--link);
-  --syn-keyword: var(--link);
-  --syn-string: var(--brand);
-  --syn-name: var(--link);
-
-  --sidebar: oklch(0.2737 0.0040 248.0 / 32%);
-  --sidebar-foreground: #F5EFEA;
-  --sidebar-primary: oklch(0.6400 0.1500 265.4);
-  --sidebar-primary-foreground: #0B1330;
-  --sidebar-accent: oklch(0.3637 0.0040 248.0 / 18%);
-  --sidebar-accent-foreground: #F5EFEA;
-  --sidebar-border: oklch(0.3637 0.0040 248.0 / 45%);
-  --sidebar-ring: oklch(0.6400 0.1500 265.4);
-
-  
-  --clash: oklch(0.7690 0.105 51.0);
-  --clash-foreground: #101923;
-  --clash-muted: oklch(0.7690 0.105 51.0 / 12%);
-  --clash-rule: oklch(0.7690 0.105 51.0 / 45%);
-}
-[data-theme="wisteria-light"] {
-
-  color-scheme: light;
-  --background: #F2F0F4;
-  --foreground: #2E2A33;
-  --panel: oklch(0.9278 0.0110 128.0 / 44%);
-  --card: oklch(0.8958 0.0150 128.0 / 60%);
-  --card-foreground: #2E2A33;
-  --popover: oklch(0.9278 0.0110 128.0 / 96%);
-  --popover-foreground: #2E2A33;
-  --primary: #91C53A;
-  --primary-foreground: #1B1D18;
-  --secondary: oklch(0.8878 0.0140 128.0 / 16%);
-  --secondary-foreground: #2E2A33;
-  --muted: oklch(0.8878 0.0140 128.0 / 10%);
-  --muted-foreground: #635E6A;
-  --accent: oklch(0.8878 0.0140 128.0 / 10%);
-  --accent-foreground: #2E2A33;
-  --border: oklch(0.8428 0.0150 128.0 / 55%);
-  --input: oklch(0.8228 0.0150 128.0 / 70%);
-  --ring: #5E55A2;
-
-  --glass-rim: oklch(1 0 0 / 90%);
-  --glass-inner: oklch(1 0 0 / 35%);
-  --glass-edge: oklch(0.1648 0.0017 128.0 / 10%);
-  --popover-edge: oklch(0.1648 0.0017 128.0 / 22%);
-  --popover-under: oklch(0.1648 0.0017 128.0 / 16%);
-  --glass-shade: oklch(0 0 0 / 28%);
-  --glass-contact: oklch(0 0 0 / 6%);
-  --glass-lift: oklch(0 0 0 / 14%);
-  --glass-control: oklch(1 0 0 / 55%);
-  --glass-control-rim: oklch(1 0 0 / 80%);
-  --glass-state: oklch(0.4952 0.0863 296 / 9%);
-  --glass-state-rim: oklch(1 0 0 / 85%);
-  --glass-state-edge: oklch(0.1648 0.0017 128.0 / 13%);
-  --glass-state-armed: oklch(0.4952 0.0863 296.0 / 26%);
-  --hover: oklch(0.1648 0.0017 128.0 / 10%);
-  --hover-faint: oklch(0.1648 0.0017 128.0 / 5.5%);
-  --primary-solid: 88%;
-  --primary-rim: oklch(1 0 0 / 30%);
-  --primary-under: oklch(0 0 0 / 40%);
-  --primary-inner: oklch(0 0 0 / 6%);
-  --primary-edge: oklch(0.7607 0.1737 128.0 / 30%);
-  --field: oklch(1 0 0 / 60%);
-  --field-rim: oklch(1 0 0);
-  --field-edge: oklch(0.1648 0.0017 128.0 / 14%);
-  --well-shade: oklch(0 0 0 / 14%);
-  --well-rim: oklch(1 0 0 / 85%);
-  --focus-line: oklch(0.4952 0.0863 296.0 / 50%);
-  --knob: oklch(1 0 0);
-  --knob-shade: oklch(0 0 0 / 30%);
-  --mark-solid: 84%;
-  --mark-rim: oklch(1 0 0);
-  --mark-edge: oklch(0.1648 0.0017 128.0 / 22%);
-  --mark-line: oklch(0.1648 0.0017 128.0 / 30%);
-  --light-1: oklch(0.4952 0.0863 296.0 / 7%);
-  --light-2: oklch(0.4452 0.0900 128.0 / 10%);
-  --light-3: oklch(0.4952 0.0863 296.0 / 4%);
-
-  --brand: #5E55A2;
-  --brand-foreground: #FFFFFF;
-  --brand-muted: oklch(0.4952 0.0900 296.0 / 12%);
-
-  --link: #534A96;
-  --code-inline: var(--link);
-  --syn-keyword: var(--link);
-  --syn-string: var(--brand);
-  --syn-name: var(--link);
-
-  --sidebar: oklch(0.9278 0.0040 128.0 / 44%);
-  --sidebar-foreground: #2E2A33;
-  --sidebar-primary: #91C53A;
-  --sidebar-primary-foreground: #1B1D18;
-  --sidebar-accent: oklch(0.8428 0.0040 128.0 / 16%);
-  --sidebar-accent-foreground: #2E2A33;
-  --sidebar-border: oklch(0.8428 0.0040 128.0 / 55%);
-  --sidebar-ring: #5E55A2;
-
-  
-  --clash: oklch(0.4500 0.1200 128.0);
-  --clash-foreground: #FFFFFF;
-  --clash-muted: oklch(0.4500 0.1200 128.0 / 12%);
-  --clash-rule: oklch(0.4500 0.1200 128.0 / 45%);
-
-  /* 青柠实色只做填充（竖线、徽章），文字一律走 --clash(深橄榄)：
-     纯 #91C53A 在浅纸上做文字只有 1.8:1，做填充配墨字是 8.3:1。 */
-  --clash-fill: #91C53A;
-  --clash-fill-foreground: #1B1D18;
-}
-[data-theme="wisteria-dark"] {
-
-  color-scheme: dark;
-  --background: #1B1D18;
-  --foreground: #E4E2D8;
-  --panel: oklch(0.3018 0.0100 128.0 / 32%);
-  --card: oklch(0.3418 0.0140 128.0 / 46%);
-  --card-foreground: #E4E2D8;
-  --popover: oklch(0.3018 0.0100 128.0 / 96%);
-  --popover-foreground: #E4E2D8;
-  --primary: #91C53A;
-  --primary-foreground: #1B1D18;
-  --secondary: oklch(0.3468 0.0130 128.0 / 18%);
-  --secondary-foreground: #E4E2D8;
-  --muted: oklch(0.3468 0.0130 128.0 / 10%);
-  --muted-foreground: #ACAF9F;
-  --accent: oklch(0.3468 0.0130 128.0 / 10%);
-  --accent-foreground: #E4E2D8;
-  --border: oklch(0.3918 0.0140 128.0 / 45%);
-  --input: oklch(0.4118 0.0140 128.0 / 60%);
-  --ring: #91C53A;
-
-  --glass-rim: oklch(1 0 0 / 16%);
-  --glass-inner: oklch(1 0 0 / 4%);
-  --glass-edge: oklch(1.0 0.0000 128.0 / 6%);
-  --popover-edge: var(--glass-edge);
-  --popover-under: oklch(1.0 0.0000 128.0 / 0%);
-  --glass-shade: oklch(0 0 0 / 60%);
-  --glass-contact: oklch(0 0 0 / 10%);
-  --glass-lift: oklch(0 0 0 / 22%);
-  --glass-control: oklch(1 0 0 / 7%);
-  --glass-control-rim: oklch(1 0 0 / 11%);
-  --glass-state: var(--glass-control);
-  --glass-state-rim: var(--glass-control-rim);
-  --glass-state-edge: var(--glass-edge);
-  --glass-state-armed: var(--glass-control-rim);
-  --hover: oklch(1.0 0.0000 128.0 / 8%);
-  --hover-faint: oklch(1.0 0.0000 128.0 / 4%);
-  --primary-solid: 86%;
-  --primary-rim: oklch(1 0 0);
-  --primary-under: oklch(0 0 0 / 22%);
-  --primary-inner: oklch(0 0 0 / 7%);
-  --primary-edge: oklch(1 0 0 / 26%);
-  --field: oklch(1 0 0 / 6%);
-  --field-rim: oklch(1 0 0 / 15%);
-  --field-edge: oklch(1.0 0.0000 128.0 / 8%);
-  --well-shade: oklch(0 0 0 / 38%);
-  --well-rim: oklch(1 0 0 / 9%);
-  --focus-line: oklch(1 0 0 / 40%);
-  --knob: oklch(0.9655 0 0);
-  --knob-shade: oklch(0 0 0 / 55%);
-  --mark-solid: 68%;
-  --mark-rim: oklch(1 0 0);
-  --mark-edge: oklch(1.0 0.0000 128.0 / 22%);
-  --mark-line: oklch(1.0 0.0000 128.0 / 46%);
-  --light-1: transparent;
-  --light-2: transparent;
-  --light-3: transparent;
-
-  --brand: #91C53A;
-  --brand-foreground: #1B1D18;
-  --brand-muted: oklch(0.7155 0.0900 296.0 / 15%);
-
-  --link: oklch(0.8000 0.1600 128.0);
-  --code-inline: var(--link);
-  --syn-keyword: var(--link);
-  --syn-string: var(--brand);
-  --syn-name: var(--link);
-
-  --sidebar: oklch(0.3018 0.0040 128.0 / 32%);
-  --sidebar-foreground: #E4E2D8;
-  --sidebar-primary: #91C53A;
-  --sidebar-primary-foreground: #1B1D18;
-  --sidebar-accent: oklch(0.3918 0.0040 128.0 / 18%);
-  --sidebar-accent-foreground: #E4E2D8;
-  --sidebar-border: oklch(0.3918 0.0040 128.0 / 45%);
-  --sidebar-ring: #91C53A;
-
-  
-  --clash: oklch(0.7500 0.1000 286.5);
-  --clash-foreground: #1B1D18;
-  --clash-muted: oklch(0.7500 0.1000 286.5 / 12%);
-  --clash-rule: oklch(0.7500 0.1000 286.5 / 45%);
-
-  /* 青柠实色只做填充（竖线、徽章），文字一律走 --clash(深橄榄)：
-     纯 #91C53A 在浅纸上做文字只有 1.8:1，做填充配墨字是 8.3:1。 */
-  --clash-fill: #91C53A;
-  --clash-fill-foreground: #1B1D18;
-}
-[data-theme="azure-light"] {
-
-  color-scheme: light;
-  --background: #F1F7F9;
-  --foreground: #16283B;
-  --panel: oklch(0.9421 0.0110 232.0 / 44%);
-  --card: oklch(0.9101 0.0150 232.0 / 60%);
-  --card-foreground: #16283B;
-  --popover: oklch(0.9421 0.0110 232.0 / 96%);
-  --popover-foreground: #16283B;
-  --primary: #113056;
-  --primary-foreground: #FFFFFF;
-  --secondary: oklch(0.9021 0.0140 232.0 / 16%);
-  --secondary-foreground: #16283B;
-  --muted: oklch(0.9021 0.0140 232.0 / 10%);
-  --muted-foreground: #55626F;
-  --accent: oklch(0.9021 0.0140 232.0 / 10%);
-  --accent-foreground: #16283B;
-  --border: oklch(0.8571 0.0150 232.0 / 55%);
-  --input: oklch(0.8371 0.0150 232.0 / 70%);
-  --ring: #113056;
-
-  --glass-rim: oklch(1 0 0 / 90%);
-  --glass-inner: oklch(1 0 0 / 35%);
-  --glass-edge: oklch(0.1645 0.0017 232.0 / 10%);
-  --popover-edge: oklch(0.1645 0.0017 232.0 / 22%);
-  --popover-under: oklch(0.1645 0.0017 232.0 / 16%);
-  --glass-shade: oklch(0 0 0 / 28%);
-  --glass-contact: oklch(0 0 0 / 6%);
-  --glass-lift: oklch(0 0 0 / 14%);
-  --glass-control: oklch(1 0 0 / 55%);
-  --glass-control-rim: oklch(1 0 0 / 80%);
-  --glass-state: oklch(0.4949 0.0863 250 / 9%);
-  --glass-state-rim: oklch(1 0 0 / 85%);
-  --glass-state-edge: oklch(0.1645 0.0017 232.0 / 13%);
-  --glass-state-armed: oklch(0.4949 0.0863 250.0 / 26%);
-  --hover: oklch(0.1645 0.0017 232.0 / 10%);
-  --hover-faint: oklch(0.1645 0.0017 232.0 / 5.5%);
-  --primary-solid: 88%;
-  --primary-rim: oklch(1 0 0 / 30%);
-  --primary-under: oklch(0 0 0 / 45%);
-  --primary-inner: oklch(1 0 0 / 7%);
-  --primary-edge: oklch(0.4949 0.0863 250.0 / 30%);
-  --field: oklch(1 0 0 / 60%);
-  --field-rim: oklch(1 0 0);
-  --field-edge: oklch(0.1645 0.0017 232.0 / 14%);
-  --well-shade: oklch(0 0 0 / 14%);
-  --well-rim: oklch(1 0 0 / 85%);
-  --focus-line: oklch(0.4949 0.0863 250.0 / 50%);
-  --knob: oklch(1 0 0);
-  --knob-shade: oklch(0 0 0 / 30%);
-  --mark-solid: 84%;
-  --mark-rim: oklch(1 0 0);
-  --mark-edge: oklch(0.1645 0.0017 232.0 / 22%);
-  --mark-line: oklch(0.1645 0.0017 232.0 / 30%);
-  --light-1: oklch(0.4949 0.0863 250.0 / 7%);
-  --light-2: oklch(0.4449 0.0900 212.0 / 10%);
-  --light-3: oklch(0.4949 0.0863 250.0 / 4%);
-
-  --brand: #113056;
-  --brand-foreground: #FFFFFF;
-  --brand-muted: oklch(0.4949 0.0900 250.0 / 12%);
-
-  --link: #0E2A4B;
-  --code-inline: var(--link);
-  --syn-keyword: var(--link);
-  --syn-string: var(--brand);
-  --syn-name: var(--link);
-
-  --sidebar: oklch(0.9421 0.0040 232.0 / 44%);
-  --sidebar-foreground: #16283B;
-  --sidebar-primary: #113056;
-  --sidebar-primary-foreground: #FFFFFF;
-  --sidebar-accent: oklch(0.8571 0.0040 232.0 / 16%);
-  --sidebar-accent-foreground: #16283B;
-  --sidebar-border: oklch(0.8571 0.0040 232.0 / 55%);
-  --sidebar-ring: #113056;
-
-  
-  --clash: oklch(0.5000 0.0900 215.0);
-  --clash-foreground: #FFFFFF;
-  --clash-muted: oklch(0.5000 0.0900 215.0 / 12%);
-  --clash-rule: oklch(0.5000 0.0900 215.0 / 45%);
-}
-[data-theme="azure-dark"] {
-
-  color-scheme: dark;
-  --background: #113056;
-  --foreground: #E3F0F3;
-  --panel: oklch(0.3833 0.0100 232.0 / 32%);
-  --card: oklch(0.4233 0.0140 232.0 / 46%);
-  --card-foreground: #E3F0F3;
-  --popover: oklch(0.3833 0.0100 232.0 / 96%);
-  --popover-foreground: #E3F0F3;
-  --primary: #91CFD5;
-  --primary-foreground: #113056;
-  --secondary: oklch(0.4283 0.0130 232.0 / 18%);
-  --secondary-foreground: #E3F0F3;
-  --muted: oklch(0.4283 0.0130 232.0 / 10%);
-  --muted-foreground: #A8C3CA;
-  --accent: oklch(0.4283 0.0130 232.0 / 10%);
-  --accent-foreground: #E3F0F3;
-  --border: oklch(0.4733 0.0140 232.0 / 45%);
-  --input: oklch(0.4933 0.0140 232.0 / 60%);
-  --ring: #91CFD5;
-
-  --glass-rim: oklch(1 0 0 / 16%);
-  --glass-inner: oklch(1 0 0 / 4%);
-  --glass-edge: oklch(1.0 0.0000 232.0 / 6%);
-  --popover-edge: var(--glass-edge);
-  --popover-under: oklch(1.0 0.0000 232.0 / 0%);
-  --glass-shade: oklch(0 0 0 / 60%);
-  --glass-contact: oklch(0 0 0 / 10%);
-  --glass-lift: oklch(0 0 0 / 22%);
-  --glass-control: oklch(1 0 0 / 7%);
-  --glass-control-rim: oklch(1 0 0 / 11%);
-  --glass-state: var(--glass-control);
-  --glass-state-rim: var(--glass-control-rim);
-  --glass-state-edge: var(--glass-edge);
-  --glass-state-armed: var(--glass-control-rim);
-  --hover: oklch(1.0 0.0000 232.0 / 8%);
-  --hover-faint: oklch(1.0 0.0000 232.0 / 4%);
-  --primary-solid: 86%;
-  --primary-rim: oklch(1 0 0);
-  --primary-under: oklch(0 0 0 / 22%);
-  --primary-inner: oklch(0 0 0 / 7%);
-  --primary-edge: oklch(1 0 0 / 26%);
-  --field: oklch(1 0 0 / 6%);
-  --field-rim: oklch(1 0 0 / 15%);
-  --field-edge: oklch(1.0 0.0000 232.0 / 8%);
-  --well-shade: oklch(0 0 0 / 38%);
-  --well-rim: oklch(1 0 0 / 9%);
-  --focus-line: oklch(1 0 0 / 40%);
-  --knob: oklch(0.9950 0 0);
-  --knob-shade: oklch(0 0 0 / 55%);
-  --mark-solid: 68%;
-  --mark-rim: oklch(1 0 0);
-  --mark-edge: oklch(1.0 0.0000 232.0 / 22%);
-  --mark-line: oklch(1.0 0.0000 232.0 / 46%);
-  --light-1: transparent;
-  --light-2: transparent;
-  --light-3: transparent;
-
-  --brand: #91CFD5;
-  --brand-foreground: #113056;
-  --brand-muted: oklch(0.8271 0.0900 250.0 / 15%);
-
-  --link: #9BD6DB;
-  --code-inline: var(--link);
-  --syn-keyword: var(--link);
-  --syn-string: var(--brand);
-  --syn-name: var(--link);
-
-  --sidebar: oklch(0.3833 0.0040 232.0 / 32%);
-  --sidebar-foreground: #E3F0F3;
-  --sidebar-primary: #91CFD5;
-  --sidebar-primary-foreground: #113056;
-  --sidebar-accent: oklch(0.4733 0.0040 232.0 / 18%);
-  --sidebar-accent-foreground: #E3F0F3;
-  --sidebar-border: oklch(0.4733 0.0040 232.0 / 45%);
-  --sidebar-ring: #91CFD5;
-
-  
-  --clash: oklch(0.8000 0.0700 232.0);
-  --clash-foreground: #113056;
-  --clash-muted: oklch(0.8000 0.0700 232.0 / 12%);
-  --clash-rule: oklch(0.8000 0.0700 232.0 / 45%);
-}
+/* 茶花 · 浅色 — Camellia */
 [data-theme="camellia-light"] {
-
-  color-scheme: light;
-  --background: #F1DDDF;
-  --foreground: #2A2320;
-  --panel: oklch(0.8842 0.0110 35.0 / 44%);
-  --card: oklch(0.8522 0.0150 35.0 / 60%);
-  --card-foreground: #2A2320;
-  --popover: oklch(0.8842 0.0110 35.0 / 96%);
-  --popover-foreground: #2A2320;
-  --primary: #B00727;
+  --color-scheme: light;
+  --background: #F7ECEC;
+  --foreground: #2B2224;
+  --panel: oklch(0.9650 0.0100 17.4 / 44%);
+  --card: oklch(0.9300 0.0153 17.4 / 60%);
+  --card-foreground: #2B2224;
+  --popover: oklch(0.9750 0.0080 17.4 / 96%);
+  --popover-foreground: #2B2224;
+  --primary: #A61D3A;
   --primary-foreground: #FFFFFF;
-  --secondary: oklch(0.8442 0.0140 35.0 / 16%);
-  --secondary-foreground: #2A2320;
-  --muted: oklch(0.8442 0.0140 35.0 / 10%);
-  --muted-foreground: #6A5A55;
-  --accent: oklch(0.8442 0.0140 35.0 / 10%);
-  --accent-foreground: #2A2320;
-  --border: oklch(0.7992 0.0150 35.0 / 55%);
-  --input: oklch(0.7792 0.0150 35.0 / 70%);
-  --ring: #B00727;
+  --secondary: oklch(0.9250 0.0140 17.4 / 16%);
+  --secondary-foreground: #2B2224;
+  --muted: oklch(0.9250 0.0140 17.4 / 10%);
+  --muted-foreground: #695A5D;
+  --accent: oklch(0.9250 0.0140 17.4 / 10%);
+  --accent-foreground: #2B2224;
+  --destructive: #AA3D29;
+  --border: oklch(0.8800 0.0140 17.4 / 55%);
+  --input: oklch(0.8600 0.0140 17.4 / 70%);
+  --ring: #A61D3A;
 
   --glass-rim: oklch(1 0 0 / 90%);
   --glass-inner: oklch(1 0 0 / 35%);
-  --glass-edge: oklch(0.0988 0.0017 35.0 / 10%);
-  --popover-edge: oklch(0.0988 0.0017 35.0 / 22%);
-  --popover-under: oklch(0.0988 0.0017 35.0 / 16%);
+  --glass-edge: oklch(0.2631 0.0142 17.4 / 10%);
+  --popover-edge: oklch(0.2631 0.0142 17.4 / 22%);
+  --popover-under: oklch(0.2631 0.0142 17.4 / 16%);
   --glass-shade: oklch(0 0 0 / 28%);
   --glass-contact: oklch(0 0 0 / 6%);
   --glass-lift: oklch(0 0 0 / 14%);
   --glass-control: oklch(1 0 0 / 55%);
   --glass-control-rim: oklch(1 0 0 / 80%);
-  --glass-state: oklch(0.4292 0.0863 21 / 9%);
+  --glass-state: oklch(0.4745 0.1704 15.9 / 9%);
   --glass-state-rim: oklch(1 0 0 / 85%);
-  --glass-state-edge: oklch(0.0988 0.0017 35.0 / 13%);
-  --glass-state-armed: oklch(0.4292 0.0863 21.0 / 26%);
-  --hover: oklch(0.0988 0.0017 35.0 / 10%);
-  --hover-faint: oklch(0.0988 0.0017 35.0 / 5.5%);
+  --glass-state-edge: oklch(0.2631 0.0142 17.4 / 13%);
+  --glass-state-armed: oklch(0.4745 0.1704 15.9 / 26%);
+  --hover: oklch(0.2631 0.0142 17.4 / 10%);
+  --hover-faint: oklch(0.2631 0.0142 17.4 / 5.5%);
   --primary-solid: 88%;
   --primary-rim: oklch(1 0 0 / 30%);
   --primary-under: oklch(0 0 0 / 45%);
   --primary-inner: oklch(1 0 0 / 7%);
-  --primary-edge: oklch(0.4292 0.0863 21.0 / 30%);
+  --primary-edge: oklch(0.4745 0.1704 15.9 / 30%);
   --field: oklch(1 0 0 / 60%);
   --field-rim: oklch(1 0 0);
-  --field-edge: oklch(0.0988 0.0017 35.0 / 14%);
+  --field-edge: oklch(0.2631 0.0142 17.4 / 14%);
   --well-shade: oklch(0 0 0 / 14%);
   --well-rim: oklch(1 0 0 / 85%);
-  --focus-line: oklch(0.4292 0.0863 21.0 / 50%);
+  --focus-line: oklch(0.4745 0.1704 15.9 / 50%);
   --knob: oklch(1 0 0);
   --knob-shade: oklch(0 0 0 / 30%);
   --mark-solid: 84%;
   --mark-rim: oklch(1 0 0);
-  --mark-edge: oklch(0.0988 0.0017 35.0 / 22%);
-  --mark-line: oklch(0.0988 0.0017 35.0 / 30%);
-  --light-1: oklch(0.4292 0.0863 21.0 / 7%);
-  --light-2: oklch(0.3792 0.0900 183.0 / 10%);
-  --light-3: oklch(0.4292 0.0863 21.0 / 4%);
+  --mark-edge: oklch(0.2631 0.0142 17.4 / 22%);
+  --mark-line: oklch(0.2631 0.0142 17.4 / 30%);
+  --light-1: oklch(0.4745 0.1704 15.9 / 7%);
+  --light-2: oklch(0.4928 0.0758 186.6 / 10%);
+  --light-3: oklch(0.4745 0.1704 15.9 / 4%);
 
-  --brand: #B00727;
+  --brand: #A61D3A;
   --brand-foreground: #FFFFFF;
-  --brand-muted: oklch(0.4292 0.0900 21.0 / 12%);
+  --brand-muted: oklch(0.4745 0.1704 15.9 / 12%);
 
-  --link: #A00826;
-  --code-inline: var(--link);
-  --syn-keyword: var(--link);
-  --syn-string: var(--brand);
-  --syn-name: var(--link);
+  --link: #941934;
+  --code-inline: #9D3D2F;
+  --syn-keyword: #A61D3A;
+  --syn-string: #1E6C64;
+  --syn-number: #8F5B1B;
+  --syn-name: #71424F;
 
-  --sidebar: oklch(0.8842 0.0040 35.0 / 44%);
-  --sidebar-foreground: #2A2320;
-  --sidebar-primary: #B00727;
+  --success: #286C5E;
+  --status-running: #695A5D;
+  --status-done: #426B7C;
+  --status-interrupted: var(--status-warn);
+  --status-warn: #825A18;
+
+  --chart-1: #A61D3A;
+  --chart-2: #1F6F68;
+  --chart-3: #A7772A;
+  --chart-4: #C27B8B;
+  --chart-5: #4E6E74;
+
+  --sidebar: oklch(0.9580 0.0040 17.4 / 44%);
+  --sidebar-foreground: #2B2224;
+  --sidebar-primary: #A61D3A;
   --sidebar-primary-foreground: #FFFFFF;
-  --sidebar-accent: oklch(0.7992 0.0040 35.0 / 16%);
-  --sidebar-accent-foreground: #2A2320;
-  --sidebar-border: oklch(0.7992 0.0040 35.0 / 55%);
-  --sidebar-ring: #B00727;
+  --sidebar-accent: oklch(0.9250 0.0040 17.4 / 16%);
+  --sidebar-accent-foreground: #2B2224;
+  --sidebar-border: oklch(0.8800 0.0040 17.4 / 55%);
+  --sidebar-ring: #A61D3A;
 
-  
-  --clash: #1F6F68;
+  --clash: oklch(0.4928 0.0758 186.6);
   --clash-foreground: #FFFFFF;
-  /* 与其余 19 套同口径：muted 12%、rule 45%，避免同色叠同色导致徽章文字不可见。 */
-  --clash-muted: #1F6F681F;
-  --clash-rule: #1F6F6873;
+  --clash-muted: oklch(0.4928 0.0758 186.6 / 12%);
+  --clash-rule: oklch(0.4928 0.0758 186.6 / 45%);
 }
-[data-theme="camellia-dark"] {
 
-  color-scheme: dark;
+/* 茶花 · 深色 — Camellia */
+[data-theme="camellia-dark"] {
+  --color-scheme: dark;
   --background: #1A1012;
-  --foreground: #F0E4E2;
+  --foreground: #F2E8E6;
   --panel: oklch(0.2623 0.0100 35.0 / 32%);
   --card: oklch(0.3023 0.0140 35.0 / 46%);
-  --card-foreground: #F0E4E2;
+  --card-foreground: #F2E8E6;
   --popover: oklch(0.2623 0.0100 35.0 / 96%);
-  --popover-foreground: #F0E4E2;
-  --primary: #E72D48;
-  --primary-foreground: #0B0708;
+  --popover-foreground: #F2E8E6;
+  --primary: #DF5F75;
+  --primary-foreground: #180A0D;
   --secondary: oklch(0.3073 0.0130 35.0 / 18%);
-  --secondary-foreground: #F0E4E2;
+  --secondary-foreground: #F2E8E6;
   --muted: oklch(0.3073 0.0130 35.0 / 10%);
-  --muted-foreground: #B5A6A2;
+  --muted-foreground: #B8A8AA;
   --accent: oklch(0.3073 0.0130 35.0 / 10%);
-  --accent-foreground: #F0E4E2;
+  --accent-foreground: #F2E8E6;
+  --destructive: #F29A7E;
   --border: oklch(0.3523 0.0140 35.0 / 45%);
   --input: oklch(0.3723 0.0140 35.0 / 60%);
-  --ring: #E72D48;
+  --ring: #DF5F75;
 
   --glass-rim: oklch(1 0 0 / 16%);
   --glass-inner: oklch(1 0 0 / 4%);
-  --glass-edge: oklch(1.0 0.0000 35.0 / 6%);
+  --glass-edge: oklch(1 0 0 / 6%);
   --popover-edge: var(--glass-edge);
-  --popover-under: oklch(1.0 0.0000 35.0 / 0%);
+  --popover-under: oklch(0 0 0 / 0%);
   --glass-shade: oklch(0 0 0 / 60%);
   --glass-contact: oklch(0 0 0 / 10%);
   --glass-lift: oklch(0 0 0 / 22%);
@@ -1867,8 +928,8 @@
   --glass-state-rim: var(--glass-control-rim);
   --glass-state-edge: var(--glass-edge);
   --glass-state-armed: var(--glass-control-rim);
-  --hover: oklch(1.0 0.0000 35.0 / 8%);
-  --hover-faint: oklch(1.0 0.0000 35.0 / 4%);
+  --hover: oklch(1 0 0 / 8%);
+  --hover-faint: oklch(1 0 0 / 4%);
   --primary-solid: 86%;
   --primary-rim: oklch(1 0 0);
   --primary-under: oklch(0 0 0 / 22%);
@@ -1876,48 +937,60 @@
   --primary-edge: oklch(1 0 0 / 26%);
   --field: oklch(1 0 0 / 6%);
   --field-rim: oklch(1 0 0 / 15%);
-  --field-edge: oklch(1.0 0.0000 35.0 / 8%);
+  --field-edge: oklch(1 0 0 / 8%);
   --well-shade: oklch(0 0 0 / 38%);
   --well-rim: oklch(1 0 0 / 9%);
   --focus-line: oklch(1 0 0 / 40%);
-  --knob: oklch(0.9515 0 0);
+  --knob: oklch(0.97 0 0);
   --knob-shade: oklch(0 0 0 / 55%);
   --mark-solid: 68%;
   --mark-rim: oklch(1 0 0);
-  --mark-edge: oklch(1.0 0.0000 35.0 / 22%);
-  --mark-line: oklch(1.0 0.0000 35.0 / 46%);
+  --mark-edge: oklch(1 0 0 / 22%);
+  --mark-line: oklch(1 0 0 / 46%);
   --light-1: transparent;
   --light-2: transparent;
   --light-3: transparent;
 
-  --brand: #E72D48;
-  --brand-foreground: #0B0708;
-  --brand-muted: oklch(0.7015 0.0900 21.0 / 15%);
+  --brand: #DF5F75;
+  --brand-foreground: #180A0D;
+  --brand-muted: oklch(0.6515 0.1604 12.1 / 15%);
 
-  --link: #F0556C;
-  --code-inline: var(--link);
-  --syn-keyword: var(--link);
-  --syn-string: var(--brand);
-  --syn-name: var(--link);
+  --link: #F08B9D;
+  --code-inline: #EE9A84;
+  --syn-keyword: #F08B9D;
+  --syn-string: #7FC4B6;
+  --syn-number: #E6BC7B;
+  --syn-name: #D8A4B0;
+
+  --success: #7FC4B6;
+  --status-running: #B8A8AA;
+  --status-done: #8CB6C1;
+  --status-interrupted: var(--status-warn);
+  --status-warn: #E6BC7B;
+
+  --chart-1: #DF5F75;
+  --chart-2: #7FC4B6;
+  --chart-3: #E6BC7B;
+  --chart-4: #D8A4B0;
+  --chart-5: #8CB6C1;
 
   --sidebar: oklch(0.2623 0.0040 35.0 / 32%);
-  --sidebar-foreground: #F0E4E2;
-  --sidebar-primary: #E72D48;
-  --sidebar-primary-foreground: #0B0708;
+  --sidebar-foreground: #F2E8E6;
+  --sidebar-primary: #DF5F75;
+  --sidebar-primary-foreground: #180A0D;
   --sidebar-accent: oklch(0.3523 0.0040 35.0 / 18%);
-  --sidebar-accent-foreground: #F0E4E2;
+  --sidebar-accent-foreground: #F2E8E6;
   --sidebar-border: oklch(0.3523 0.0040 35.0 / 45%);
-  --sidebar-ring: #E72D48;
+  --sidebar-ring: #DF5F75;
 
-  
-  --clash: oklch(0.7800 0.0800 180.0);
-  --clash-foreground: #1A1012;
-  --clash-muted: oklch(0.7800 0.0800 180.0 / 12%);
-  --clash-rule: oklch(0.7800 0.0800 180.0 / 45%);
+  --clash: oklch(0.7703 0.0729 180.0);
+  --clash-foreground: #101A18;
+  --clash-muted: oklch(0.7703 0.0729 180.0 / 12%);
+  --clash-rule: oklch(0.7703 0.0729 180.0 / 45%);
 }
 
-/* 减少透明度的系统偏好：base 的 :root/.dark 兜底会被上面的主题块按源码顺序覆盖，
- * 所以这里按当前主题的 background / foreground 合成不透明面板，保住无障碍设置。 */
+/* 减少透明度的系统偏好：按当前主题的 background / foreground 合成不透明面板，
+ * 保住无障碍设置，同时不覆盖任何主题自己的色相。 */
 @media (prefers-reduced-transparency: reduce) {
   [data-theme] {
     --panel: color-mix(in oklab, var(--background) 94%, var(--foreground) 6%);

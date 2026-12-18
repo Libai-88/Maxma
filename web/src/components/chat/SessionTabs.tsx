@@ -17,6 +17,7 @@ import { Spinner } from '@/components/ui/spinner'
 import { useChatStore } from '@/stores/chat'
 import { useSessionStore } from '@/stores/session'
 import { MAX_SESSION_TABS, useSessionTabs } from '@/stores/sessionTabs'
+import { useFrontendStore } from '@/stores/frontend'
 import { sessionTitle, tabLabel } from '@/lib/sessionMeta'
 import { sessionTabSignal } from '@/lib/sessionTabSignal'
 import { startNewSession } from '@/lib/sessionIntent'
@@ -35,7 +36,12 @@ export function SessionTabs({ children }: { children?: ReactNode }) {
   const ids = useSessionTabs((state) => state.ids)
   const openTab = useSessionTabs((state) => state.open)
   const closeTab = useSessionTabs((state) => state.close)
+  const reorderTab = useSessionTabs((state) => state.reorder)
   const statuses = useChatStore((state) => state.allSessionStatuses)
+  const frontend = useFrontendStore((state) => state.frontend)
+  const isKanna = frontend === 'kanna'
+  const [draggingId, setDraggingId] = useState<string | null>(null)
+  const [dropTargetId, setDropTargetId] = useState<string | null>(null)
   const importRef = useRef<HTMLInputElement>(null)
   const [importing, setImporting] = useState(false)
   const [importDraft, setImportDraft] = useState<{
@@ -190,18 +196,61 @@ export function SessionTabs({ children }: { children?: ReactNode }) {
           return (
             <span
               key={id}
+              draggable={ids.length > 1}
+              data-dragging={draggingId === id ? 'true' : undefined}
+              data-drop-target={dropTargetId === id && draggingId !== id ? 'true' : undefined}
+              onDragStart={(event) => {
+                if (ids.length <= 1) return
+                event.dataTransfer.effectAllowed = 'move'
+                event.dataTransfer.setData('text/plain', id)
+                setDraggingId(id)
+              }}
+              onDragEnd={() => {
+                setDraggingId(null)
+                setDropTargetId(null)
+              }}
+              onDragOver={(event) => {
+                if (!draggingId || draggingId === id) return
+                event.preventDefault()
+                event.dataTransfer.dropEffect = 'move'
+                if (dropTargetId !== id) setDropTargetId(id)
+              }}
+              onDrop={(event) => {
+                event.preventDefault()
+                if (draggingId && draggingId !== id) reorderTab(draggingId, id)
+                setDraggingId(null)
+                setDropTargetId(null)
+              }}
               className={cn(
-                'group flex min-w-24 max-w-44 flex-1 items-center border-b-2 text-meta',
-                active ? 'border-brand bg-accent text-foreground' : 'border-transparent text-muted-foreground hover:bg-accent/30',
+                'group flex min-w-24 max-w-44 flex-1 items-center text-meta',
+                isKanna
+                  ? 'kanna-session-tab'
+                  : 'border-b-2',
+                !isKanna && (active ? 'border-brand bg-accent text-foreground' : 'border-transparent text-muted-foreground hover:bg-accent/30'),
+                isKanna && active && 'is-active',
+                draggingId === id && 'is-dragging',
+                dropTargetId === id && draggingId !== id && 'is-drop-target',
               )}
             >
               <button
                 type="button"
                 role="tab"
                 aria-selected={active}
-                className={cn('flex min-w-0 flex-1 items-center gap-1.5 px-2 py-2 text-left', focusRingInset)}
+                className={cn(
+                  'flex min-w-0 flex-1 items-center gap-1.5 text-left',
+                  isKanna ? 'h-8 rounded-full px-3' : 'px-2 py-2',
+                  focusRingInset,
+                )}
                 title={`${titleOf(id)}${signal.titleSuffix ?? ''}`}
                 onClick={() => { if (!active) void switchSession(id) }}
+                onKeyDown={(event) => {
+                  if (!event.altKey || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return
+                  const index = ids.indexOf(id)
+                  const target = ids[index + (event.key === 'ArrowLeft' ? -1 : 1)]
+                  if (!target) return
+                  event.preventDefault()
+                  reorderTab(id, target)
+                }}
               >
                 {signal.dotTone && (
                   <StatusDot
@@ -218,9 +267,11 @@ export function SessionTabs({ children }: { children?: ReactNode }) {
               <button
                 type="button"
                 className={cn(
-                  'shrink-0 rounded-sm p-2.5 text-muted-foreground transition-opacity duration-fast ease-standard hover:text-foreground',
+                  'shrink-0 text-muted-foreground transition-opacity duration-fast ease-standard hover:text-foreground',
                   focusRingInset,
-                  active ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100',
+                  isKanna
+                    ? 'mr-1 rounded-full p-1.5 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100'
+                    : cn('rounded-sm p-2.5', active ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100'),
                 )}
                 aria-label={`关闭会话 ${titleOf(id)}`}
                 onClick={() => void close(id)}
@@ -232,7 +283,10 @@ export function SessionTabs({ children }: { children?: ReactNode }) {
         })}
       </div>
       {/* 导入 / 新会话固定在右侧，不进滚动区：否则标签一多，它们就被推到视口外。 */}
-      <div className="ml-auto flex shrink-0 items-center gap-1 border-l border-[var(--nd-rule)] pl-2">
+      <div className={cn(
+        'ml-auto flex shrink-0 items-center gap-1',
+        isKanna ? 'pl-1' : 'border-l border-[var(--nd-rule)] pl-2',
+      )}>
         <input
           ref={importRef}
           type="file"
@@ -246,6 +300,7 @@ export function SessionTabs({ children }: { children?: ReactNode }) {
           title="导入 pi 导出的 JSONL 会话"
           className={cn(
             'flex shrink-0 items-center min-h-8 min-w-8 justify-center gap-1 px-2 text-meta',
+            isKanna && 'kanna-session-action',
             importing ? 'cursor-wait text-muted-foreground/60' : 'text-muted-foreground hover:text-foreground',
           )}
           onClick={() => importRef.current?.click()}
@@ -259,6 +314,7 @@ export function SessionTabs({ children }: { children?: ReactNode }) {
           title={ids.length >= MAX_SESSION_TABS ? `最多 ${MAX_SESSION_TABS} 个并行会话` : '新建会话'}
           className={cn(
             'flex shrink-0 items-center min-h-8 min-w-8 justify-center gap-1 px-2 text-meta',
+            isKanna && 'kanna-session-action',
             ids.length >= MAX_SESSION_TABS ? 'cursor-not-allowed text-muted-foreground/60' : 'text-muted-foreground hover:text-foreground',
           )}
           onClick={() => void add()}
@@ -278,7 +334,7 @@ export function SessionTabs({ children }: { children?: ReactNode }) {
           </DialogHeader>
           <div className="space-y-3">
             <label className="block space-y-1">
-              <span className="font-mono text-micro text-muted-foreground">会话名（可选）</span>
+              <span className="text-caption text-muted-foreground">会话名（可选）</span>
               <Input
                 value={importDraft?.name ?? ''}
                 onChange={(e) => setImportDraft((draft) => draft ? { ...draft, name: e.target.value } : draft)}
@@ -286,7 +342,7 @@ export function SessionTabs({ children }: { children?: ReactNode }) {
               />
             </label>
             <label className="block space-y-1">
-              <span className="font-mono text-micro text-muted-foreground">目标工作目录（可选）</span>
+              <span className="text-caption text-muted-foreground">目标工作目录（可选）</span>
               <Input
                 value={importDraft?.cwd ?? ''}
                 onChange={(e) => setImportDraft((draft) => draft ? { ...draft, cwd: e.target.value } : draft)}

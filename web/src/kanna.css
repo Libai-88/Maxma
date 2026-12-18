@@ -198,6 +198,10 @@
   background: var(--background);
 }
 
+.kanna-main--settings {
+  padding-top: 0 !important;
+}
+
 .kanna-mobile-trigger,
 .kanna-mobile-backdrop {
   display: none;
@@ -212,8 +216,8 @@
   flex: none;
   flex-direction: column;
   overflow: hidden;
-  border-right: 1px solid var(--nd-rule);
-  background: color-mix(in oklab, var(--nd-paper) 72%, var(--background));
+  border-right: 1px solid color-mix(in oklab, var(--nd-rule) 82%, transparent);
+  background: var(--nd-surface);
   color: var(--foreground);
   transition: width 160ms var(--nd-ease), background-color 160ms var(--nd-ease);
 }
@@ -321,11 +325,11 @@
   align-items: center;
   gap: 8px;
   padding: 0 10px;
-  border: 1px solid var(--nd-rule);
+  border: 0;
   border-radius: var(--radius-md);
-  background: var(--nd-paper);
+  background: var(--nd-surface-raised);
   color: var(--foreground);
-  font-size: var(--text-meta);
+  font-size: var(--text-ui);
   font-weight: 500;
   text-align: left;
   cursor: pointer;
@@ -333,8 +337,7 @@
 }
 
 .kanna-new-chat:hover {
-  border-color: var(--nd-rule-strong);
-  background: var(--nd-paper-raised);
+  background: color-mix(in oklab, var(--foreground) 9%, var(--nd-surface));
 }
 
 .kanna-new-chat kbd,
@@ -363,7 +366,7 @@
   border-radius: var(--radius-md);
   background: transparent;
   color: var(--nd-quiet);
-  font-size: var(--text-meta);
+  font-size: var(--text-ui);
   text-align: left;
   cursor: pointer;
   transition: background-color 120ms var(--nd-ease), color 120ms var(--nd-ease);
@@ -439,7 +442,7 @@
   border-radius: var(--radius-md);
   background: transparent;
   color: var(--nd-quiet);
-  font-size: var(--text-meta);
+  font-size: var(--text-ui);
   text-align: left;
   cursor: pointer;
   transition: background-color 120ms var(--nd-ease), color 120ms var(--nd-ease);
@@ -501,7 +504,7 @@
   border-radius: var(--radius-md);
   background: transparent;
   color: var(--nd-quiet);
-  font-size: var(--text-meta);
+  font-size: var(--text-ui);
   text-align: left;
   text-decoration: none;
   cursor: pointer;
@@ -535,7 +538,7 @@
   flex-direction: column;
   gap: 1px;
   padding: 8px 10px 10px;
-  border-top: 1px solid var(--nd-rule);
+  border-top: 1px solid color-mix(in oklab, var(--nd-rule) 76%, transparent);
 }
 
 .kanna-connection {
@@ -601,17 +604,70 @@
 /* ---- Conversation -------------------------------------------------------- */
 
 .kanna-shell .session-bar {
-  height: 46px;
+  height: 48px;
   gap: 6px;
   padding: 0 16px;
-  border-bottom-color: var(--nd-rule);
-  background: color-mix(in oklab, var(--background) 92%, var(--nd-paper) 8%);
+  border-bottom-color: color-mix(in oklab, var(--nd-rule) 76%, transparent);
+  background: var(--nd-canvas);
 }
 
 .kanna-shell .session-bar h1 {
   color: var(--nd-quiet);
   font-size: var(--text-meta);
   font-weight: 500;
+}
+
+.kanna-shell .session-bar [role="tablist"] {
+  gap: 4px;
+}
+
+.kanna-shell .kanna-session-tab {
+  height: 34px;
+  border: 0;
+  border-radius: 999px;
+  color: var(--nd-quiet);
+  transition:
+    background-color 140ms var(--nd-ease),
+    color 140ms var(--nd-ease),
+    opacity 140ms var(--nd-ease),
+    box-shadow 140ms var(--nd-ease),
+    transform 140ms var(--nd-ease);
+}
+
+.kanna-shell .kanna-session-tab:hover {
+  background: color-mix(in oklab, var(--foreground) 5%, transparent);
+  color: var(--foreground);
+}
+
+.kanna-shell .kanna-session-tab.is-active {
+  background: color-mix(in oklab, var(--foreground) 8%, transparent);
+  color: var(--foreground);
+}
+
+.kanna-shell .kanna-session-tab.is-dragging {
+  opacity: 0.42;
+  transform: scale(0.98);
+}
+
+.kanna-shell .kanna-session-tab.is-drop-target {
+  box-shadow:
+    inset 2px 0 0 var(--brand),
+    0 0 0 1px color-mix(in oklab, var(--brand) 42%, transparent);
+}
+
+.kanna-shell .kanna-session-action {
+  border-radius: 999px;
+  transition: background-color 140ms var(--nd-ease), color 140ms var(--nd-ease);
+}
+
+.kanna-shell .kanna-session-action:hover {
+  background: color-mix(in oklab, var(--foreground) 6%, transparent);
+}
+
+@media (hover: none) {
+  .kanna-shell .kanna-session-tab button[aria-label^="关闭会话"] {
+    opacity: 0.72;
+  }
 }
 
 .kanna-shell .chat-scroll {
@@ -628,10 +684,10 @@
 
 .kanna-shell .kanna-user-bubble {
   max-width: min(82%, 620px);
-  padding: 10px 15px;
-  border-color: color-mix(in oklab, var(--foreground) 8%, transparent);
-  border-radius: var(--radius-lg) var(--radius-lg) var(--radius-sm) var(--radius-lg);
-  background: color-mix(in oklab, var(--foreground) 5.5%, var(--background)) !important;
+  padding: 11px 15px;
+  border: 0 !important;
+  border-radius: 16px 16px 4px 16px;
+  background: color-mix(in oklab, var(--foreground) 6%, var(--nd-canvas)) !important;
   box-shadow: none;
 }
 
@@ -655,46 +711,86 @@
 
 .kanna-shell .chat-column[data-empty="true"] {
   justify-content: safe center;
-  padding-bottom: min(10vh, 96px);
+  gap: 0;
+  padding-bottom: min(8vh, 72px);
 }
 
-.kanna-shell .chat-column[data-empty="true"] > h2 {
-  margin-bottom: 18px;
+.kanna-shell .empty-hero-heading {
+  width: calc(100% - 2 * clamp(16px, 4vw, 36px));
+  max-width: 760px;
+  margin: 0 auto 22px;
+  text-align: left;
+}
+
+.kanna-shell .empty-hero-heading h2 {
   font-family: var(--font-sans);
-  font-size: clamp(1.65rem, 2.6vw, 2.15rem);
+  font-size: clamp(1.7rem, 2.7vw, 2.2rem);
   font-weight: 600;
   line-height: 1.18;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.02em;
   color: var(--foreground);
+}
+
+.kanna-shell .empty-hero-heading p {
+  max-width: 46ch;
+  margin-top: 8px;
+  color: var(--nd-quiet);
+  font-size: var(--text-ui);
+  line-height: 1.65;
+}
+
+.kanna-shell .empty-context {
+  display: flex;
+  width: calc(100% - 2 * clamp(16px, 4vw, 36px));
+  max-width: 760px;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px 14px;
+  margin: 10px auto 0;
+  color: var(--nd-quiet);
+  font-size: var(--text-caption);
+}
+
+.kanna-shell .empty-context-item {
+  display: inline-flex;
+  max-width: 100%;
+  align-items: center;
+  gap: 5px;
+}
+
+.kanna-shell .empty-context-item span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .kanna-shell .welcome-screen {
   gap: 8px;
-  margin-top: 12px;
+  margin-top: 14px;
   padding-inline: 8px;
 }
 
 .kanna-shell .welcome-screen button {
   min-height: 32px;
   padding: 5px 12px;
-  border: 1px solid var(--nd-rule);
+  border: 0;
   border-radius: 999px;
-  background: transparent;
+  background: color-mix(in oklab, var(--foreground) 4%, transparent);
   color: var(--nd-quiet);
   font-size: var(--text-caption);
   transition: border-color 120ms var(--nd-ease), background-color 120ms var(--nd-ease), color 120ms var(--nd-ease);
 }
 
 .kanna-shell .welcome-screen button:hover {
-  border-color: var(--nd-rule-strong);
-  background: color-mix(in oklab, var(--foreground) 5%, transparent);
+  background: color-mix(in oklab, var(--foreground) 8%, transparent);
   color: var(--foreground);
 }
 
 /* ---- Composer ------------------------------------------------------------ */
 
 .kanna-shell .chat-input {
-  padding: 0 clamp(16px, 4vw, 36px) 14px;
+  padding: 0 clamp(16px, 4vw, 36px) 16px;
   background: var(--background);
 }
 
@@ -708,39 +804,43 @@
 }
 
 .kanna-shell .chat-input [data-slot="composer"] {
-  padding: 12px 14px 10px;
-  border-radius: var(--radius-xl);
-  border-color: var(--nd-rule-strong) !important;
-  background: var(--nd-paper) !important;
+  padding: 14px 16px 12px;
+  border-radius: 24px;
+  border-color: transparent !important;
+  background: var(--nd-surface) !important;
   box-shadow:
-    0 18px 42px -32px color-mix(in oklab, var(--foreground) 38%, transparent),
-    0 1px 0 color-mix(in oklab, var(--background) 55%, transparent) inset !important;
+    inset 0 0 0 0.5px color-mix(in oklab, var(--foreground) 18%, transparent),
+    var(--nd-shadow-soft) !important;
 }
 
 .kanna-shell .chat-input [data-slot="composer"]:focus-within {
-  border-color: color-mix(in oklab, var(--brand) 58%, var(--nd-rule-strong)) !important;
   box-shadow:
+    inset 0 0 0 0.5px color-mix(in oklab, var(--brand) 58%, transparent),
     0 0 0 3px var(--nd-brand-wash),
-    0 18px 42px -32px color-mix(in oklab, var(--foreground) 38%, transparent) !important;
+    var(--nd-shadow-soft) !important;
 }
 
 .kanna-shell .chat-input [data-slot="composer"] textarea {
-  min-height: 42px;
+  min-height: 44px;
   padding: 4px 6px;
-  font-size: var(--text-subtitle);
-  line-height: 1.55;
+  font-size: var(--text-body);
+  line-height: 1.65;
 }
 
 .kanna-shell .chat-column[data-empty="true"] [data-slot="composer"] textarea {
-  min-height: 48px;
+  min-height: 52px;
 }
 
 .kanna-shell [data-slot="composer-bar"] {
   min-height: 32px;
   gap: 8px;
-  margin-top: 8px;
-  padding-top: 7px;
-  border-top-color: color-mix(in oklab, var(--foreground) 7%, transparent);
+  margin-top: 9px;
+  padding-top: 9px;
+  border-top: 0;
+  background-image: linear-gradient(to right, transparent, var(--nd-rule) 12%, var(--nd-rule) 88%, transparent);
+  background-repeat: no-repeat;
+  background-size: 100% 1px;
+  background-position: top;
 }
 
 .kanna-shell [data-slot="composer-bar"] button {
@@ -754,15 +854,438 @@
 }
 
 .kanna-shell [data-slot="composer-footer"] {
-  gap: 6px 8px;
+  gap: 6px 7px;
   margin-top: 8px;
-  padding: 0 8px;
+  padding: 0 6px;
   color: var(--nd-quiet);
   font-size: var(--text-caption);
 }
 
 .kanna-shell [data-slot="composer-footer"] button {
   border-radius: var(--radius-md);
+}
+
+.thinking-control {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 2px 3px 0;
+}
+
+.thinking-control-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--nd-quiet);
+  font-size: var(--text-caption);
+}
+
+.thinking-control-value {
+  color: var(--foreground);
+  font-weight: 500;
+}
+
+.thinking-slider-wrap {
+  display: flex;
+  align-items: center;
+  margin-top: 8px;
+}
+
+.thinking-slider-wrap input {
+  width: 100%;
+  height: 26px;
+  margin: 0;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+  outline: none;
+}
+
+.thinking-slider-wrap input:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.thinking-slider-wrap input::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 999px;
+  background:
+    linear-gradient(90deg, var(--brand), var(--clash, var(--brand))) 0 0 / var(--thinking-progress) 100% no-repeat,
+    color-mix(in oklab, var(--foreground) 14%, transparent);
+}
+
+.thinking-slider-wrap input::-webkit-slider-thumb {
+  width: 18px;
+  height: 18px;
+  margin-top: -6px;
+  appearance: none;
+  border: 1px solid color-mix(in oklab, var(--foreground) 18%, transparent);
+  border-radius: 999px;
+  background: var(--background);
+  box-shadow: 0 2px 8px color-mix(in oklab, var(--foreground) 24%, transparent);
+  transition: transform 140ms var(--nd-ease), box-shadow 140ms var(--nd-ease);
+}
+
+.thinking-slider-wrap input:hover::-webkit-slider-thumb {
+  transform: scale(1.06);
+}
+
+.thinking-slider-wrap input:focus-visible::-webkit-slider-thumb {
+  box-shadow:
+    0 0 0 3px var(--nd-brand-wash),
+    0 2px 8px color-mix(in oklab, var(--foreground) 24%, transparent);
+}
+
+.thinking-slider-wrap input::-moz-range-track {
+  height: 6px;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--foreground) 14%, transparent);
+}
+
+.thinking-slider-wrap input::-moz-range-progress {
+  height: 6px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--brand), var(--clash, var(--brand)));
+}
+
+.thinking-slider-wrap input::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border: 1px solid color-mix(in oklab, var(--foreground) 18%, transparent);
+  border-radius: 999px;
+  background: var(--background);
+  box-shadow: 0 2px 8px color-mix(in oklab, var(--foreground) 24%, transparent);
+}
+
+.thinking-ticks {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 0 8px;
+}
+
+.thinking-ticks span {
+  width: 4px;
+  height: 4px;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--foreground) 18%, transparent);
+  transition: background-color 140ms var(--nd-ease);
+}
+
+.thinking-ticks span.is-reached {
+  background: var(--brand);
+}
+
+/* ---- Pending interaction dock -------------------------------------------- */
+
+.kanna-shell .pending-dock {
+  flex: none;
+  padding: 0 clamp(16px, 4vw, 36px) 10px;
+  background: var(--background);
+  outline: none;
+}
+
+.kanna-shell .pending-dock-card {
+  position: relative;
+  width: 100%;
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 14px 16px 10px;
+  border: 0;
+  border-radius: 24px;
+  background: var(--nd-surface);
+  box-shadow:
+    inset 0 0 0 0.5px color-mix(in oklab, var(--foreground) 16%, transparent),
+    var(--nd-shadow-soft);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .kanna-shell .pending-dock-card {
+    animation: pending-dock-in 180ms var(--nd-ease) both;
+  }
+
+  @keyframes pending-dock-in {
+    from {
+      opacity: 0;
+      transform: translateY(6px) scale(0.992);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+  }
+}
+
+.pending-dock-queue {
+  display: flex;
+  width: fit-content;
+  margin: 0 0 4px auto;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--foreground) 6%, transparent);
+  color: var(--nd-quiet);
+  font-size: var(--text-micro);
+}
+
+.pending-dock-body {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pending-dock-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.pending-dock-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--nd-quiet);
+  font-size: var(--text-caption);
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.pending-dock-eyebrow.is-alert {
+  color: var(--clash, var(--brand));
+}
+
+.pending-dock-tag {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--foreground) 7%, transparent);
+  color: var(--nd-quiet);
+  font-size: var(--text-micro);
+  font-weight: 400;
+}
+
+.pending-dock-question {
+  margin: 0;
+  color: var(--foreground);
+  font-size: var(--text-body);
+  line-height: 1.6;
+  white-space: pre-wrap;
+}
+
+.pending-dock-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.pending-dock-actions [data-slot="button"] {
+  border-radius: 12px;
+}
+
+.pending-dock-danger {
+  color: var(--destructive) !important;
+}
+
+.pending-dock-error {
+  margin: 0;
+  color: var(--destructive);
+  font-size: var(--text-caption);
+  line-height: 1.45;
+}
+
+.pending-dock-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.pending-dock-option-button {
+  justify-content: flex-start;
+  gap: 8px;
+  height: auto;
+  min-height: 32px;
+  padding: 5px 10px 5px 7px;
+  border-radius: 12px !important;
+  background: color-mix(in oklab, var(--foreground) 4%, transparent);
+  color: var(--foreground);
+  text-align: left;
+}
+
+.pending-dock-option-button:hover {
+  background: color-mix(in oklab, var(--foreground) 8%, transparent);
+}
+
+.pending-dock-option-key {
+  display: inline-flex;
+  width: 18px;
+  height: 18px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  background: color-mix(in oklab, var(--foreground) 8%, transparent);
+  color: var(--nd-quiet);
+  font-family: var(--font-mono);
+  font-size: var(--text-micro);
+}
+
+.pending-dock-option-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.pending-dock-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 9px;
+  border-radius: 12px;
+  color: var(--foreground);
+  font-size: var(--text-ui);
+  line-height: 1.5;
+  cursor: pointer;
+  transition: background-color 120ms var(--nd-ease);
+}
+
+.pending-dock-option:hover {
+  background: color-mix(in oklab, var(--foreground) 4%, transparent);
+}
+
+.pending-dock-option.is-picked {
+  background: var(--nd-brand-wash);
+}
+
+.pending-dock-option input {
+  accent-color: var(--brand);
+}
+
+.pending-dock-details {
+  overflow: hidden;
+  border: 0 !important;
+  border-radius: 12px !important;
+  background: var(--nd-surface-sunken) !important;
+  box-shadow: none !important;
+}
+
+.pending-dock-details .page-disclosure-trigger {
+  padding: 8px 10px;
+}
+
+.pending-dock-details .page-disclosure-title {
+  color: var(--nd-quiet);
+  font-size: var(--text-caption);
+  font-weight: 500;
+}
+
+.pending-dock-details .page-disclosure-action {
+  font-size: var(--text-caption);
+}
+
+.pending-dock-details .page-disclosure-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 10px 10px;
+  border-top: 1px solid var(--nd-rule);
+}
+
+.pending-dock-detail-label {
+  margin: 0 0 4px;
+  color: var(--nd-quiet);
+  font-size: var(--text-micro);
+}
+
+.pending-dock-pre {
+  max-height: 160px;
+  margin: 0;
+  overflow: auto;
+  color: var(--nd-ink-2);
+  font-family: var(--font-mono);
+  font-size: var(--text-code);
+  line-height: 1.55;
+  white-space: pre-wrap;
+}
+
+.pending-dock-steps {
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: var(--nd-surface-sunken);
+}
+
+.pending-dock-steps [data-slot="trace-line"] {
+  color: var(--nd-ink-2);
+}
+
+.pending-dock-plan-text {
+  max-height: 180px;
+  margin: 0;
+  overflow: auto;
+  color: var(--nd-ink-2);
+  font-size: var(--text-ui);
+  line-height: 1.6;
+  white-space: pre-wrap;
+}
+
+.pending-dock-editing {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pending-dock-textarea {
+  width: 100%;
+  min-height: 96px;
+  resize: vertical;
+  border: 1px solid var(--nd-rule);
+  border-radius: 12px;
+  background: var(--nd-surface-sunken);
+  padding: 9px 11px;
+  color: var(--foreground);
+  font-family: var(--font-sans);
+  font-size: var(--text-ui);
+  line-height: 1.55;
+  outline: none;
+}
+
+.pending-dock-textarea:focus-visible {
+  border-color: var(--brand);
+  box-shadow: 0 0 0 3px var(--nd-brand-wash);
+}
+
+.pending-dock-answer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pending-dock-hint {
+  margin: 0;
+  color: var(--nd-quiet);
+  font-size: var(--text-caption);
+}
+
+.pending-dock-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid color-mix(in oklab, var(--nd-rule) 78%, transparent);
+  color: var(--nd-faint);
+  font-size: var(--text-micro);
+}
+
+.pending-dock-foot kbd {
+  padding: 0 3px;
+  border-radius: 4px;
+  background: color-mix(in oklab, var(--foreground) 6%, transparent);
+  font-family: var(--font-mono);
+  font-size: var(--text-micro);
 }
 
 /* ---- Pages and settings -------------------------------------------------- */
@@ -815,8 +1338,7 @@
 }
 
 .kanna-shell .settings-nav-item.is-active {
-  border-left-color: var(--brand);
-  background: color-mix(in oklab, var(--foreground) 6%, transparent);
+  background: color-mix(in oklab, var(--brand) 10%, transparent);
 }
 
 /* ---- Responsive ---------------------------------------------------------- */
@@ -906,12 +1428,25 @@
     padding: 20px 16px 18px;
   }
 
-  .kanna-shell .chat-column[data-empty="true"] > h2 {
+  .kanna-shell .empty-hero-heading {
+    width: calc(100% - 1.5rem);
+  }
+
+  .kanna-shell .empty-context {
     width: calc(100% - 1.5rem);
   }
 
   .kanna-shell .chat-input {
     padding: 0 12px 12px;
+  }
+
+  .kanna-shell .pending-dock {
+    padding: 0 12px 8px;
+  }
+
+  .kanna-shell .pending-dock-card {
+    padding: 12px 12px 9px;
+    border-radius: 16px;
   }
 
   .kanna-shell .page-frame {

@@ -1,6 +1,6 @@
 # 设计系统（尺度、材质、状态）
 
-> 事实源：`web/src/index.css`（字号、圆角、密度）、`web/src/solid-glass.css`（材质、动效、层级）、`web/src/theme-palettes.css`（十一套主题 × 浅/深）、`web/src/night-desk.css`（纸面材质覆盖）、`web/src/kanna.css`（Kanna 壳层）、`web/src/liquid-glass.css`（可选液态材质）、`docs/brand-guidelines.md`（品牌）。
+> 事实源：`web/src/index.css`（字号、圆角、密度）、`web/src/solid-glass.css`（材质、动效、层级）、`web/src/theme-palettes.css`（五套主题 × 浅/深）、`web/src/night-desk.css`（纸面材质覆盖）、`web/src/kanna.css`（Kanna 壳层）、`web/src/liquid-glass.css`（可选液态材质）、`docs/brand-guidelines.md`（品牌）。
 
 ## 一、材质规则
 
@@ -80,7 +80,7 @@ interactive     // transition-colors duration-fast ease-standard
 | `web/scripts/check-hardcoded-colors.mjs` | `.tsx` 不含硬编码颜色与非语义调色板类 |
 | `scripts/check-accent-text.mjs` | 主色只做填充，不用于文字/边框/焦点 |
 | `scripts/check-contrast.mjs` | 直接读取 CSS token 计算 WCAG 对比度；正文与次要文字、按钮、链接达到门槛 |
-| `scripts/check-no-purple.mjs` | 270°–325° 紫色相禁用；仅 `wisteria-light` / `wisteria-dark` 家族块显式豁免 |
+| `scripts/check-no-purple.mjs` | 270°–325° 紫色相禁用，覆盖全部 CSS 与五套主题块 |
 | `scripts/check-chroma.mjs` | 强调色 OKLCH chroma ≤ 0.22（含 `--clash`） |
 
 守卫失败时修改 token 或实现，不放宽守卫。
@@ -89,22 +89,16 @@ interactive     // transition-colors duration-fast ease-standard
 
 ### 6.1 主题
 
-`web/src/lib/theme.ts` 是主题读写的唯一入口，组件只调用 `setTheme`。启动时由 `restoreTheme()` 恢复；`maxma.theme` 保存完整的 `family-mode` ID。旧的 `light` / `dark` 自动迁移到 `flexoki-light` / `flexoki-dark`。
+`web/src/lib/theme.ts` 是主题读写的唯一入口，组件只调用 `setTheme`。启动时由 `restoreTheme()` 恢复；`maxma.theme` 保存完整的 `family-mode` ID。旧的 `light` / `dark` 自动迁移到 `flexoki-light` / `flexoki-dark`，已停用家族迁移到相近家族并保留明暗模式。
 
-十一套家族，每套都有 `light` / `dark`：
+五套家族，每套都有 `light` / `dark`：
 
 | 家族 | 中文名 | ID 前缀 |
 | --- | --- | --- |
 | Flexoki | 暖纸 | `flexoki-` |
 | Monochrome | 墨白 | `mono-` |
 | Everforest | 苔原 | `everforest-` |
-| Primrose Peach | 蜜桃 | `primrose-` |
-| Light Pink | 樱花 | `sakura-` |
 | Kanagawa | 墨浪 | `kanagawa-` |
-| Sweet Cool | 甜酷 | `sweetcool-` |
-| Deep Sea | 深海 | `deepsea-` |
-| Wisteria | 藤紫 | `wisteria-` |
-| Azure | 蔚蓝 | `azure-` |
 | Camellia | 茶花 | `camellia-` |
 
 默认 `flexoki-dark`。外观页的家族卡使用真实 `data-theme` token 预览，不在 TSX 中复制色值。

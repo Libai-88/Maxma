@@ -21,21 +21,44 @@
      backdrop-filter 声明——玻璃层数守卫按声明条数计数，看不到层叠。 */
   --nd-float-blur: blur(20px) saturate(120%);
   --nd-popover-blur: blur(18px) saturate(115%);
-  --nd-paper: color-mix(in oklab, color-mix(in oklab, var(--background) 94%, var(--primary) 6%), var(--foreground) 6%);
-  --nd-paper-raised: color-mix(in oklab, color-mix(in oklab, var(--background) 92%, var(--primary) 8%), var(--foreground) 11%);
-  --nd-paper-sunken: color-mix(in oklab, color-mix(in oklab, var(--background) 97%, var(--clash, var(--primary)) 3%), var(--foreground) 3%);
-  --nd-rule: color-mix(in oklab, color-mix(in oklab, var(--foreground) 72%, var(--primary) 28%) 18%, transparent 82%);
-  --nd-rule-strong: color-mix(in oklab, color-mix(in oklab, var(--foreground) 71%, var(--primary) 29%) 28%, transparent 72%);
-  /* Quiet metadata still has to pass AA at 11px. The strength is per palette
-     because the ten families have very different ink/ground luminance. */
+  /* 语义层：页面、表面、墨色、分隔与强调色。组件优先读这一层，主题只负责
+     提供底层的 background / foreground / brand。 */
+  --nd-canvas: var(--background);
+  --nd-surface: color-mix(in oklab, var(--background) 96%, var(--foreground) 4%);
+  --nd-surface-raised: color-mix(in oklab, var(--background) 92%, var(--foreground) 8%);
+  --nd-surface-sunken: color-mix(in oklab, var(--background) 98%, var(--foreground) 2%);
+  --nd-ink: var(--foreground);
+  --nd-ink-2: color-mix(in oklab, var(--foreground) 78%, var(--background));
+  --nd-paper: var(--nd-surface);
+  --nd-paper-raised: var(--nd-surface-raised);
+  --nd-paper-sunken: var(--nd-surface-sunken);
+  --nd-rule: color-mix(in oklab, var(--foreground) 13%, transparent);
+  --nd-rule-strong: color-mix(in oklab, var(--foreground) 22%, transparent);
+  /* Quiet metadata and faint annotations still have to pass AA at 11px.
+     Each palette and mode sets its own mix against the paper surface. */
   --nd-quiet-strength: 68%;
+  --nd-faint-strength: 60%;
   --nd-quiet: color-mix(in oklab, var(--foreground) var(--nd-quiet-strength), var(--background));
-  --nd-faint: color-mix(in oklab, var(--foreground) 38%, var(--background));
+  --nd-faint: color-mix(in oklab, var(--foreground) var(--nd-faint-strength), var(--background));
+  --nd-accent: var(--brand);
   --nd-brand-wash: color-mix(in oklab, var(--brand) 11%, transparent);
   --nd-clash-wash: color-mix(in oklab, var(--clash, var(--primary)) 11%, transparent);
   --grad-a: linear-gradient(135deg, var(--brand), var(--clash, var(--brand)));
   --grad-b: linear-gradient(135deg, var(--clash, var(--brand)), var(--brand));
   --nd-ease: cubic-bezier(0.2, 0, 0, 1);
+  --nd-shadow-ink: var(--foreground);
+  --nd-shadow-soft:
+    0 1px 2px color-mix(in oklab, var(--nd-shadow-ink) 5%, transparent),
+    0 18px 42px -30px color-mix(in oklab, var(--nd-shadow-ink) 24%, transparent);
+  --nd-shadow-pop:
+    0 24px 64px -28px color-mix(in oklab, var(--nd-shadow-ink) 44%, transparent),
+    0 4px 14px -8px color-mix(in oklab, var(--nd-shadow-ink) 18%, transparent);
+  --nd-shadow-float:
+    0 28px 72px -32px color-mix(in oklab, var(--nd-shadow-ink) 50%, transparent);
+}
+
+[data-theme$="-dark"] {
+  --nd-shadow-ink: oklch(0 0 0);
 }
 
 /* The Appearance sample book renders real theme tokens inside a nested
@@ -45,30 +68,18 @@
   box-shadow: 0 18px 50px -36px color-mix(in oklab, var(--foreground) 38%, transparent);
 }
 
-/* Ink does not have the same weight on every ground. These are the measured
-   minimum mixes that keep 11px metadata at 4.5:1 on `--nd-paper`. */
-[data-theme="flexoki-dark"] { --nd-quiet-strength: 66%; }
-[data-theme="everforest-dark"] { --nd-quiet-strength: 84%; }
-[data-theme="primrose-dark"] { --nd-quiet-strength: 70%; }
-[data-theme="sakura-dark"] { --nd-quiet-strength: 60%; }
-[data-theme="kanagawa-dark"] { --nd-quiet-strength: 70%; }
-[data-theme="flexoki-light"] { --nd-quiet-strength: 60%; }
-[data-theme="everforest-light"] { --nd-quiet-strength: 90%; }
-[data-theme="primrose-light"] { --nd-quiet-strength: 74%; }
-[data-theme="sakura-light"] { --nd-quiet-strength: 84%; }
-[data-theme="kanagawa-light"] { --nd-quiet-strength: 84%; }
-[data-theme="mono-light"] {
-  --nd-paper: color-mix(in oklab, var(--background) 96%, var(--foreground) 4%);
-  --nd-paper-raised: color-mix(in oklab, var(--background) 91%, var(--foreground) 9%);
-  --nd-paper-sunken: color-mix(in oklab, var(--background) 98%, var(--foreground) 2%);
-  --nd-quiet-strength: 72%;
-}
-[data-theme="mono-dark"] {
-  --nd-paper: color-mix(in oklab, var(--background) 82%, var(--foreground) 18%);
-  --nd-paper-raised: color-mix(in oklab, var(--background) 74%, var(--foreground) 26%);
-  --nd-paper-sunken: color-mix(in oklab, var(--background) 90%, var(--foreground) 10%);
-  --nd-quiet-strength: 68%;
-}
+/* Ink does not have the same weight on every ground. Quiet metadata keeps a
+   readable margin above 4.5:1; faint annotations stay subtler and still pass. */
+[data-theme="flexoki-light"] { --nd-quiet-strength: 63%; --nd-faint-strength: 58%; }
+[data-theme="flexoki-dark"] { --nd-quiet-strength: 69%; --nd-faint-strength: 65%; }
+[data-theme="mono-light"] { --nd-quiet-strength: 53%; --nd-faint-strength: 48%; }
+[data-theme="mono-dark"] { --nd-quiet-strength: 63%; --nd-faint-strength: 58%; }
+[data-theme="everforest-light"] { --nd-quiet-strength: 83%; --nd-faint-strength: 79%; }
+[data-theme="everforest-dark"] { --nd-quiet-strength: 80%; --nd-faint-strength: 76%; }
+[data-theme="kanagawa-light"] { --nd-quiet-strength: 79%; --nd-faint-strength: 75%; }
+[data-theme="kanagawa-dark"] { --nd-quiet-strength: 69%; --nd-faint-strength: 65%; }
+[data-theme="camellia-light"] { --nd-quiet-strength: 70%; --nd-faint-strength: 66%; }
+[data-theme="camellia-dark"] { --nd-quiet-strength: 62%; --nd-faint-strength: 58%; }
 
 /* ---- Ground and material -------------------------------------------------- */
 
@@ -86,17 +97,17 @@ body {
   background-color: var(--nd-paper) !important;
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
-  border: 1px solid var(--nd-rule) !important;
-  box-shadow: none !important;
+  border: 1px solid color-mix(in oklab, var(--nd-rule) 76%, transparent) !important;
+  box-shadow: var(--nd-shadow-soft) !important;
 }
 
 .glass-panel {
   background-color: var(--nd-paper) !important;
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
-  border: 1px solid var(--nd-rule) !important;
-  box-shadow: none !important;
-  border-radius: var(--radius-lg);
+  border: 1px solid color-mix(in oklab, var(--nd-rule) 76%, transparent) !important;
+  box-shadow: var(--nd-shadow-soft) !important;
+  border-radius: 16px;
 }
 
 /* Controls sit on paper; they are not panes of glass. The old material gave
@@ -140,11 +151,9 @@ body {
   background-color: color-mix(in oklab, var(--popover) 88%, transparent) !important;
   -webkit-backdrop-filter: var(--nd-float-blur) !important;
   backdrop-filter: var(--nd-float-blur) !important;
-  border: 1px solid var(--nd-rule-strong) !important;
+  border: 1px solid color-mix(in oklab, var(--nd-rule-strong) 72%, transparent) !important;
   border-radius: var(--radius-xl);
-  box-shadow:
-    0 22px 60px -28px color-mix(in oklab, #000 78%, transparent),
-    0 1px 0 color-mix(in oklab, #fff 7%, transparent) inset !important;
+  box-shadow: var(--nd-shadow-float) !important;
 }
 
 /* Only a surface that is actually in the air keeps the glass. */
@@ -157,10 +166,8 @@ body {
   -webkit-backdrop-filter: var(--nd-popover-blur) !important;
   backdrop-filter: var(--nd-popover-blur) !important;
   background-color: color-mix(in oklab, color-mix(in oklab, var(--popover) 97%, var(--primary) 3%) 94%, var(--background) 6%) !important;
-  border: 1px solid var(--nd-rule-strong) !important;
-  box-shadow:
-    0 18px 50px -24px color-mix(in oklab, #000 72%, transparent),
-    0 1px 0 color-mix(in oklab, #fff 8%, transparent) inset !important;
+  border: 1px solid color-mix(in oklab, var(--nd-rule-strong) 68%, transparent) !important;
+  box-shadow: var(--nd-shadow-pop) !important;
 }
 
 /* Reduced transparency wins over the two decorative blur rules above. The
@@ -287,7 +294,7 @@ body {
  * 不做大面积主色——大面积撞色会与主色互相削弱，也让层级失焦（这是
  * night-desk 文件头那条"玻璃遍铺没有层级"的同一个道理）。
  *
- * 未定义 --clash 的场合（理论上现在十套都有，但保底）会回落到主色，
+ * 未定义 --clash 的场合（五套都有，保留兜底）会回落到主色，
  * 所以这些类在任何主题下都不会失效。
  */
 .nd-clash {

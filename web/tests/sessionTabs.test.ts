@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 
-import { MAX_SESSION_TABS, dropTabIds, parseTabIds, pushTabId } from '../src/stores/sessionTabs.ts'
+import { MAX_SESSION_TABS, dropTabIds, parseTabIds, pushTabId, reorderTabIds } from '../src/stores/sessionTabs.ts'
 
 describe('并行会话 tab', () => {
   test('最近打开的会话排第一，重复打开不新增', () => {
@@ -26,5 +26,14 @@ describe('并行会话 tab', () => {
     // 删的 id 不在标签里时原样返回：不要因为一次无关删除把标签栏洗一遍。
     expect(dropTabIds(['a', 'b'], ['zzz'])).toEqual(['a', 'b'])
     expect(dropTabIds([], ['a'])).toEqual([])
+  })
+
+  test('拖拽或键盘排序把来源标签移到目标标签的位置', () => {
+    expect(reorderTabIds(['a', 'b', 'c'], 'a', 'c')).toEqual(['b', 'c', 'a'])
+    expect(reorderTabIds(['a', 'b', 'c'], 'b', 'c')).toEqual(['a', 'c', 'b'])
+    expect(reorderTabIds(['a', 'b', 'c'], 'c', 'a')).toEqual(['c', 'a', 'b'])
+    expect(reorderTabIds(['a', 'b', 'c'], 'b', 'a')).toEqual(['b', 'a', 'c'])
+    expect(reorderTabIds(['a', 'b'], 'a', 'a')).toEqual(['a', 'b'])
+    expect(reorderTabIds(['a', 'b'], 'x', 'a')).toEqual(['a', 'b'])
   })
 })

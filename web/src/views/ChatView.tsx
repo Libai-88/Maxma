@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
@@ -16,6 +15,10 @@ import { Switch } from '@/components/ui/switch'
 import { ChatWindow } from '@/components/chat/ChatWindow'
 import { SessionTabs } from '@/components/chat/SessionTabs'
 import { ChatInput } from '@/components/chat/ChatInput'
+import { PendingInteractionDock } from '@/components/chat/PendingInteractionDock'
+import { ModelSettings, contextWindowOf } from '@/components/chat/ChatModelSettings'
+import { NoProviderGuide, ProviderLoadFailure } from '@/components/chat/ChatSetupGate'
+import { EmptyContext, EmptyHeroHeading } from '@/components/chat/KannaEmptyState'
 import { ExtensionUiChrome } from '@/components/chat/ExtensionUiChrome'
 import { ConnectionNoticeBar } from '@/components/chat/ConnectionNoticeBar'
 import { WelcomeScreen } from '@/components/chat/WelcomeScreen'
@@ -25,13 +28,19 @@ import { useChat } from '@/hooks/useChat'
 import { useChatStore } from '@/stores/chat'
 import { useSessionStore } from '@/stores/session'
 import { useProviderStore } from '@/stores/provider'
+import { useFrontendStore } from '@/stores/frontend'
 import { useWorkbenchStore } from '@/stores/workbench'
 import { api } from '@/api'
 import { safeGetItem } from '@/lib/storage'
-import { setModelSelection, SELECTED_MODEL_KEY, SELECTED_PROVIDER_KEY } from '@/lib/modelSelection'
+import {
+  setModelSelection,
+  SELECTED_MODEL_KEY,
+  SELECTED_PROVIDER_KEY,
+} from '@/lib/modelSelection'
+import { pendingInteractionsFromTurns, pendingPlanFromTurns } from '@/lib/pendingInteractions'
 import { showToast } from '@/lib/toast'
 import type { ParsedRef } from '@/utils/references'
-import { Settings2, PanelRight, AlertTriangle, RotateCcw, GitBranch, Lock, Copy, FileDown, BarChart3 } from 'lucide-react'
+import { PanelRight, RotateCcw, GitBranch, Lock, Copy, FileDown, BarChart3 } from 'lucide-react'
 
 export default function ChatView() {
   const sessionId = useSessionStore((s) => s.sessionId)
@@ -40,6 +49,7 @@ export default function ChatView() {
   const refreshSessions = useSessionStore((s) => s.refreshSessions)
   const hasProviders = useProviderStore((s) => s.hasProviders)
   const providerLoaded = useProviderStore((s) => s.loaded)
+  const frontend = useFrontendStore((s) => s.frontend)
   const availableModels = useChatStore((s) => s.availableModels)
   const fetchAvailableModels = useChatStore((s) => s.fetchAvailableModels)
   const markSessionView = useChatStore((s) => s.markSessionView)
@@ -172,6 +182,13 @@ export default function ChatView() {
   const noUsableModels = providerLoaded && availableModels.length === 0
   const isSubagent = sessions.some((s) => s.session_id === sessionId && s.is_subagent)
   const allTurns = useMemo(() => [...turns, ...(currentTurn ? [currentTurn] : [])], [turns, currentTurn])
+  // 通道里的轮次对象是原地更新的；每次渲染直接派生，确保实时到达与提交后的
+  // 待处理状态都能立即反映到停靠区。
+  const pendingInteractions = pendingInteractionsFromTurns(allTurns)
+  const pendingPlan = pendingPlanFromTurns(allTurns)
+  const dockedInteractionId = frontend === 'kanna' ? pendingInteractions[0]?.interaction.interactionId ?? null : null
+  const dockedPlanId = frontend === 'kanna' ? pendingPlan?.plan.planId ?? null : null
+  const dockActive = Boolean(dockedInteractionId || dockedPlanId)
 
   // NEXT-PROMPT-001：答完就要三条下一轮建议，逻辑在 useNextPrompts 里
   // （幂等键、8s 超时、换轮丢弃都在那一处维护）。
@@ -346,14 +363,17 @@ export default function ChatView() {
   const handleToolAction = (payload: { action: string; data?: unknown }) => {
     if (payload.action === 'user_response') {
       const d = payload.data as { interactionId: string; response: string | string[] }
-      if (sendUserResponse(d.interactionId, d.response)) {
-        markInteractionSubmitted(d.interactionId)
-        const resp = Array.isArray(d.response) ? d.response[0] : d.response
-        if (resp === 'yes' || resp === 'no') markInteractionResponded(d.interactionId, resp)
+      if (!sendUserResponse(d.interactionId, d.response)) {
+        showToast('连接已断开，无法提交', 'error')
+        return false
       }
+      markInteractionSubmitted(d.interactionId)
+      const resp = Array.isArray(d.response) ? d.response[0] : d.response
+      if (resp === 'yes' || resp === 'no') markInteractionResponded(d.interactionId, resp)
+      return true
     } else if (payload.action === 'approve_and_auto') {
       const d = payload.data as { interactionId: string }
-      if (!sendUserResponse(d.interactionId, 'yes')) { showToast('连接已断开，无法批准', 'error'); return }
+      if (!sendUserResponse(d.interactionId, 'yes')) { showToast('连接已断开，无法批准', 'error'); return false }
       markInteractionSubmitted(d.interactionId)
       markInteractionResponded(d.interactionId, 'yes')
       // 本会话切到自动执行：内核广播 permission_mode_updated，选择器随之收敛
@@ -364,6 +384,7 @@ export default function ChatView() {
           showToast('已切换到自动执行（本会话）')
         })
         .catch((e) => showToast('切换权限模式失败: ' + (e instanceof Error ? e.message : String(e)), 'error'))
+      return true
     } else if (payload.action === 'set_ask_submitted') {
       markInteractionSubmitted((payload.data as { interactionId: string }).interactionId)
     } else if (payload.action === 'set_responded') {
@@ -381,6 +402,14 @@ export default function ChatView() {
         showToast('连接已断开，无法提交计划', 'error')
         return false
       }
+      const nextStatus = d.action === 'approve' ? 'approved' : d.action === 'reject' ? 'rejected' : 'modified'
+      const ch = channels.get(sessionId)
+      for (const turn of [...(ch?.turns ?? []), ...(ch?.currentTurn ? [ch.currentTurn] : [])]) {
+        if (turn.planCard?.planId === d.planId && turn.planCard.status === 'pending') {
+          turn.planCard.status = nextStatus
+        }
+      }
+      useChatStore.getState().bump()
       return true
     }
   }
@@ -430,49 +459,11 @@ export default function ChatView() {
 
   // ── 无 provider / 无模型引导 ──
   if (providerLoadFailed) {
-    return (
-      <div className="flex h-full items-center justify-center p-6">
-        <div className="w-full max-w-md rounded-xl bg-card p-6 text-center">
-          <AlertTriangle className="mx-auto mb-3 size-6 text-muted-foreground" />
-          <h3 className="text-base font-semibold">无法加载模型配置</h3>
-          <p className="mt-2 text-sm text-muted-foreground">后端服务可能未就绪，请稍后重试。</p>
-          <Button className="mt-4" disabled={providerRetrying} onClick={() => void retryLoadProviders()}>
-            {providerRetrying ? <Spinner className="mr-2" /> : <RotateCcw className="mr-2" />} 重试
-          </Button>
-        </div>
-      </div>
-    )
+    return <ProviderLoadFailure retrying={providerRetrying} onRetry={() => void retryLoadProviders()} />
   }
 
   if (!hasProviders || noUsableModels) {
-    return (
-      <div className="flex h-full items-center justify-center p-6">
-        <div className="w-full max-w-lg rounded-xl bg-card p-7">
-          <Settings2 className="mb-4 size-7 text-muted-foreground" />
-          <h3 className="text-lg font-semibold">{noUsableModels ? '还差一步即可开始' : '开始使用 Maxma'}</h3>
-          <p className="mt-2 text-sm text-muted-foreground">
-            {noUsableModels ? '已找到模型提供商，但还没有可选择的模型。请在模型设置中拉取或填写模型 ID。' : 'Maxma 已内置免费模型通道，无需 API Key；也支持云端服务和本地模型。'}
-          </p>
-          <ol className="flex flex-col mt-5 gap-3">
-            {[
-              '点击下方按钮进入「模型 MODELS」设置页',
-              '优先选择内置免费模型；也可以选择 DeepSeek、Qwen 或 OpenAI 等外部服务',
-              '云端服务填入 API Key；Ollama 等本地服务无需 Key，保存后拉取模型',
-            ].map((text, i) => (
-              <li key={i} className="flex gap-3 text-sm">
-                <span className="flex size-6 shrink-0 items-center justify-center border-l-2 border-brand pl-3 font-mono text-micro text-foreground tabular-nums">{i + 1}</span>
-                <span className="text-muted-foreground">{text}</span>
-              </li>
-            ))}
-          </ol>
-          <div className="mt-6 flex gap-2">
-            <Button nativeButton={false} render={<Link to="/providers" />}>前往模型设置</Button>
-            <Button nativeButton={false} variant="outline" render={<Link to="/help" />}>了解更多</Button>
-          </div>
-          <p className="mt-4 text-xs text-muted-foreground">内置免费模型无需 API Key；Ollama 适合完全离线运行。</p>
-        </div>
-      </div>
-    )
+    return <NoProviderGuide noUsableModels={noUsableModels} />
   }
 
   const models: ModelInfo[] = availableModels
@@ -653,9 +644,11 @@ export default function ChatView() {
               historyHasMore={historyHasMore}
               historyLoading={historyLoading}
               onLoadEarlier={loadEarlierHistory}
+              dockedInteractionId={dockedInteractionId}
+              dockedPlanId={dockedPlanId}
             />
           ) : (
-            <h2 className="mx-auto mb-5 w-[calc(100%-2rem)] max-w-[760px] shrink-0 text-left font-heading text-title font-semibold tracking-[-0.01em] max-sm:text-display">今天想弄清楚什么？</h2>
+            <EmptyHeroHeading kanna={frontend === 'kanna'} />
           )}
 
           {taskBrief && (
@@ -723,11 +716,21 @@ export default function ChatView() {
             ? <div className="flex items-center justify-center gap-1.5 border-t border-[var(--nd-rule)] py-3 font-mono text-micro text-muted-foreground"><Lock className="size-3" />子 Agent 会话 — 只读</div>
             : (
               <>
-                <NextPromptChips
-                  state={channel?.nextPrompts ?? null}
-                  onPick={pickNextPrompt}
-                  onRevise={reviseTask}
-                />
+                {!dockActive && (
+                  <NextPromptChips
+                    state={channel?.nextPrompts ?? null}
+                    onPick={pickNextPrompt}
+                    onRevise={reviseTask}
+                  />
+                )}
+                {frontend === 'kanna' && (
+                  <PendingInteractionDock
+                    interactions={pendingInteractions}
+                    plan={pendingPlan}
+                    onAction={handleToolAction}
+                    onPlanRespond={handleToolAction}
+                  />
+                )}
                 <ChatInput
                   sessionId={sessionId}
                   isStreaming={isStreaming}
@@ -752,7 +755,15 @@ export default function ChatView() {
               </>
             )}
 
-          {!hasMessages && !isSubagent && <WelcomeScreen onStart={handleQuickStart} />}
+          {!hasMessages && !isSubagent && frontend === 'kanna' && (
+            <EmptyContext />
+          )}
+
+          {!hasMessages && !isSubagent && (
+            <>
+              <WelcomeScreen onStart={handleQuickStart} />
+            </>
+          )}
           <ExtensionUiChrome sessionId={sessionId} placement="below" />
         </div>
 
@@ -773,29 +784,4 @@ export default function ChatView() {
       </div>
     </div>
   )
-}
-
-/** 模型参数面板（chat store 的 currentModel 等）。 */
-function ModelSettings() {
-  const { currentModel } = useChatStore()
-  return (
-    <div className="flex flex-col gap-2 border-y border-[var(--nd-rule)] py-3 text-meta">
-      <p className="text-muted-foreground">当前模型：{currentModel || '默认'}</p>
-      <p className="text-muted-foreground">输出上限 / 温度由模型与 provider 决定（pi 不暴露为 per-prompt 参数）。</p>
-      <p className="text-muted-foreground">思考强度在输入框底部直接切换，下一轮消息生效。</p>
-    </div>
-  )
-}
-
-/** 上下文用量取值归一：WS payload 是 snake_case、store 通道是 camelCase，两种都接。 */
-function contextWindowOf(usage: unknown): { used: number; window: number } {
-  const u = (usage ?? {}) as Record<string, unknown>
-  const num = (a: unknown, b: unknown) => {
-    const v = typeof a === 'number' ? a : typeof b === 'number' ? b : 0
-    return Number.isFinite(v) ? v : 0
-  }
-  return {
-    used: num(u.estimated_tokens, u.estimatedTokens),
-    window: num(u.max_tokens, u.maxTokens),
-  }
 }

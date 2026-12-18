@@ -4,10 +4,8 @@
  * 用户对紫色是硬否决：270°–330° 的蓝紫/紫罗兰看起来像“AI 默认紫”，
  * 不允许出现在任何界面、语法高亮或背景第二色相里。
  *
- * 这里扫两份事实源：`theme-palettes.css` 的 10 个主题块，以及 `solid-glass.css`
- * 的基础兜底。把 `oklch()` 的色相与 hex 色值都换算成 HSL 色相；只拦
- * **270°–325°** 的紫罗兰带——再往右是洋红/粉色（Sakura 的 #F15FB4 是 325.1°），
- * 那是用户明确要的女性向配色，不是紫。
+ * 这里扫全部样式表：主题块与基础兜底都通过 oklch 色相和 hex 的 HSL 色相检查。
+ * 只拦 **270°–325°** 的紫罗兰带，洋红/粉色从 325° 起不属于紫色。
  *
  * 退出码 0 = 没有紫色相；1 = 命中或读不到文件。
  */
@@ -55,25 +53,6 @@ function hexToHue(hex) {
 const MIN_OKLCH_CHROMA = 0.02;
 const MIN_HSL_SAT = 0.10;
 
-/** 用户点名的唯一紫色例外：藤紫家族块。 */
-const PURPLE_EXEMPT_SELECTOR = /\[data-theme="wisteria-(?:light|dark)"\]/g;
-
-/** 把文件里每个豁免主题块的 [start,end) 偏移算出来，命中在块内就放过。 */
-function exemptRanges(css) {
-  const ranges = [];
-  for (const m of css.matchAll(PURPLE_EXEMPT_SELECTOR)) {
-    const start = m.index;
-    const open = css.indexOf("{", start);
-    const end = css.indexOf("\n}", open);
-    if (open >= 0 && end >= 0) ranges.push([start, end]);
-  }
-  return ranges;
-}
-
-function inExempt(index, ranges) {
-  return ranges.some(([start, end]) => index >= start && index <= end);
-}
-
 function hslSaturation(hex) {
   let body = hex.replace("#", "");
   if (body.length === 3) body = body.split("").map((c) => c + c).join("");
@@ -99,12 +78,11 @@ for (const file of FILES) {
   }
   scannedFiles++;
 
-  const exempt = exemptRanges(css);
   for (const match of css.matchAll(/oklch\(\s*[0-9.]+(?:%|deg)?\s+([0-9.]+)(?:%|deg)?\s+([0-9.]+)(?:deg)?/g)) {
     const chroma = Number(match[1]);
     const hue = Number(match[2]);
     if (chroma < MIN_OKLCH_CHROMA) continue;
-    if (isPurple(hue) && !inExempt(match.index, exempt)) {
+    if (isPurple(hue)) {
       violations.push(`${file}: oklch(${match[1]} ${match[2]}) hue ${hue}°`);
     }
   }
@@ -112,7 +90,7 @@ for (const file of FILES) {
     const sat = hslSaturation(match[0]);
     if (sat === null || sat < MIN_HSL_SAT) continue;
     const hue = hexToHue(match[0]);
-    if (hue !== null && isPurple(hue) && !inExempt(match.index, exempt)) {
+    if (hue !== null && isPurple(hue)) {
       violations.push(`${file}: ${match[0]} hue ${hue.toFixed(1)}°`);
     }
   }

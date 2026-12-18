@@ -28,18 +28,27 @@ export function SearchablePick({
   options,
   onValueChange,
   shown,
+  triggerContent,
   title,
   quiet = false,
   placeholder = '搜索模型或渠道',
+  footer,
+  closeOnSelect = true,
 }: {
   label: string
   value: string
   options: ModelOption[]
   onValueChange: (value: string) => void
   shown?: string
+  /** Trigger body when one part (such as a status suffix) must stay untruncated. */
+  triggerContent?: React.ReactNode
   title?: string
   quiet?: boolean
   placeholder?: string
+  /** Optional controls kept inside the same popover, below the option list. */
+  footer?: React.ReactNode
+  /** Keep the popover open after choosing a model so related settings stay reachable. */
+  closeOnSelect?: boolean
 }) {
   const [open, setOpen] = React.useState(false)
   const [query, setQuery] = React.useState('')
@@ -79,7 +88,7 @@ export function SearchablePick({
     setRecents(next)
     safeSetItem(MODEL_RECENTS_KEY, JSON.stringify(next))
     onValueChange(row.value)
-    setOpen(false)
+    if (closeOnSelect) setOpen(false)
   }
 
   const activate = (row: PickerRow | undefined) => {
@@ -121,17 +130,21 @@ export function SearchablePick({
         aria-label={label}
         title={title}
         className={cn(
-          'glass-held flex h-6 items-center gap-1 rounded-sm px-1.5 text-meta transition-colors duration-fast ease-standard outline-none hover:text-foreground focus-visible:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/55 aria-expanded:text-foreground',
+          'glass-held flex h-7 items-center gap-1 rounded-lg px-2 text-caption transition-colors duration-fast ease-standard outline-none hover:text-foreground focus-visible:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/55 aria-expanded:text-foreground',
           quiet ? 'text-muted-foreground/60' : 'text-muted-foreground',
         )}
       >
-        <span className="max-w-40 truncate">
-          {shown ?? options.find((option) => option.value === value)?.label ?? value}
-        </span>
-        <ChevronDown className="size-3 opacity-60" />
+        {triggerContent ? (
+          <span className="flex min-w-0 max-w-56 items-center gap-1">{triggerContent}</span>
+        ) : (
+          <span className="max-w-56 truncate">
+            {shown ?? options.find((option) => option.value === value)?.label ?? value}
+          </span>
+        )}
+        <ChevronDown className="size-3 shrink-0 opacity-60" />
       </PopoverTrigger>
-      <PopoverContent side="top" align="end" className="w-80 gap-0 p-0">
-        <div className="flex items-center gap-1.5 border-b border-border/70 px-2 py-1.5">
+      <PopoverContent side="top" align="start" className="w-80 gap-0 p-0">
+        <div className="flex items-center gap-2 border-b border-border/70 px-2.5 py-2">
           <Search className="size-3.5 shrink-0 text-muted-foreground" />
           <input
             autoFocus
@@ -148,7 +161,7 @@ export function SearchablePick({
           ref={listRef}
           role="listbox"
           aria-label={label}
-          className="max-h-[min(52vh,20rem)] overflow-y-auto scrollbar-thin p-1"
+          className="max-h-[min(46vh,18rem)] overflow-y-auto scrollbar-thin p-1.5"
         >
           {rows.length === 0 && (
             <p className="px-2 py-6 text-center text-meta text-muted-foreground">没有匹配的模型</p>
@@ -173,10 +186,11 @@ export function SearchablePick({
                       role="option"
                       aria-selected={false}
                       aria-expanded={row.expanded}
+                      title={row.group || '未命名渠道'}
                       onMouseEnter={() => setIndex(rowIndex)}
                       onClick={() => activate(row)}
                       className={cn(
-                        'flex w-full items-center gap-1.5 rounded-md px-1.5 py-1 text-left text-ui outline-none',
+                        'flex w-full items-center gap-1.5 rounded-lg px-2 py-1.5 text-left text-ui outline-none',
                         active ? 'bg-accent text-accent-foreground' : 'text-foreground',
                       )}
                     >
@@ -193,10 +207,11 @@ export function SearchablePick({
                     data-row-index={rowIndex}
                     role="option"
                     aria-selected={row.selected}
+                    title={row.label}
                     onMouseEnter={() => setIndex(rowIndex)}
                     onClick={() => choose(row)}
                     className={cn(
-                      'flex w-full items-center gap-1.5 rounded-md px-1.5 py-1 text-left text-ui outline-none',
+                      'flex w-full items-center gap-1.5 rounded-lg px-2 py-1.5 text-left text-ui outline-none',
                       active ? 'bg-accent text-accent-foreground' : 'text-foreground',
                     )}
                   >
@@ -213,6 +228,11 @@ export function SearchablePick({
             </div>
           ))}
         </div>
+        {footer ? (
+          <div className="border-t border-border/70 p-2.5">
+            {footer}
+          </div>
+        ) : null}
       </PopoverContent>
     </Popover>
   )

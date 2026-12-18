@@ -2,7 +2,7 @@
 
 > 本文件是项目唯一索引，记录现行结构、入口、契约与命令，不记录历史验收或发布流水。
 > 改动触及目录结构、入口、契约、命令、版本或文档清单时，同步更新本文。
-> 当前版本：`v2.8.15`（`version.py`）。架构总览见 [docs/00-当前架构.md](docs/00-当前架构.md)，构建与产物位置见 [dev_docs/build-and-artifacts.md](dev_docs/build-and-artifacts.md)。
+> 当前版本：`v2.8.16`（`version.py`）。架构总览见 [docs/00-当前架构.md](docs/00-当前架构.md)，构建与产物位置见 [dev_docs/build-and-artifacts.md](dev_docs/build-and-artifacts.md)。
 
 ## 入口
 
@@ -68,15 +68,17 @@ web/src/main.tsx
 - 生成式 UI：`genui/` 包含 `library.tsx`（组件/动作白名单与 schema 提示词）、`ChatGenUiBlock.tsx`、`actionHandler.ts`、`dataSources.ts`、`ChartView.tsx`、`chartGeometry.ts`。
 - 样式层顺序在 `index.css` 固定：
   1. `solid-glass.css` — 基础 token、材质、动效、层级
-  2. `theme-palettes.css` — 十一套主题家族 × 浅/深共 22 组语义 token
+  2. `theme-palettes.css` — 五套主题家族 × 浅/深共 10 组语义 token
   3. `night-desk.css` — 默认纸面材质覆盖，浮层保留玻璃
   4. `kanna.css` — Kanna 壳层（`.kanna-shell`）与共享界面风格选择器
   5. `liquid-glass.css` — 可选液态材质，仅 `<html data-material="liquid">` 命中
   6. `page-shell.css`、`markdown.css` — 页面壳与正文排版
 - 界面壳层：`lib/frontend.ts` 管理 `kanna`（默认）/ `classic` 两套壳层，写入 `<html data-frontend>`；`stores/frontend.ts` 同步本地缓存并通过 `/api/ui-preferences` 保存到数据目录。两套壳层共享同一后端、会话与主题 token；外观页 `FrontendPicker`、侧栏底部入口与命令面板均可切换。
-- 主题：`lib/theme.ts` 是唯一入口，支持十一套家族与浅/深两态，默认 `flexoki-dark`，存储键 `maxma.theme`。
+- 主题：`lib/theme.ts` 是唯一入口，支持五套家族与浅/深两态，默认 `flexoki-dark`，存储键 `maxma.theme`。
 - 材质：`lib/material.ts` 管理 `paper`（默认）/ `liquid`，与主题正交。
 - 密度：`lib/density.ts` 管理 `comfortable` / `compact`，只影响纵向节奏。
+- 字号：`lib/typography.ts` 管理界面与代码各四档缩放，写入 `data-ui-scale` / `data-code-scale`；首帧由 `public/theme-boot.js` 同步。
+- 对话交互：`lib/turnActivity.ts` 把相邻思考与工具调用归组为可折叠活动；`lib/pendingInteractions.ts` 派生待处理审批、询问与计划，Kanna 壳层在输入器上方停靠并保留历史回执。
 - 设计守卫：`web/scripts/check-type-scale.mjs`、`check-css-weight.mjs`、`check-spacing.mjs`、`check-hardcoded-colors.mjs`；根脚本 `scripts/check-contrast.mjs`、`check-no-purple.mjs`、`check-chroma.mjs`、`check-accent-text.mjs`。规则见 [dev_docs/design-system.md](dev_docs/design-system.md)。
 
 ### 工作台
@@ -199,7 +201,7 @@ bash scripts/verify-all-gates.sh               # 交付前全部闸门
 | `verify-ui-workbench.mjs` | 工作台、浏览器、设计画布全流程，截图输出到 `artifacts/visual/` |
 | `verify-ui-stickers.mjs` | 表情选择器/管理面板交互与像素回归，基线在 `artifacts/visual/sticker-baseline/` |
 | `verify-ui-permission-modes.mjs` | 四档权限界面矩阵，截图目录由 `PERMISSION_SHOT_DIR` 指定 |
-| `verify-theme-first-paint.mjs` | 22 个主题首帧一致性，截图目录由 `THEME_SHOT_DIR` 指定 |
+| `verify-theme-first-paint.mjs` | 10 个主题首帧一致性，截图目录由 `THEME_SHOT_DIR` 指定 |
 | `verify-ws-outage.mjs` | WS 断线重连与在途轮次恢复，截图目录由 `WS_OUTAGE_SHOT_DIR` 指定 |
 | `_ui-*-driver.cjs` | 由对应 `verify-*` 脚本启动的 Electron 驱动，不单独运行；选择器使用 `data-slot` / `aria-label` 语义钩子 |
 

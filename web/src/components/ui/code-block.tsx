@@ -183,7 +183,7 @@ export function CodeBlock({
         tabIndex={0}
         style={{ counterReset: 'code-line 0' }}
         className={cn(
-          'scrollbar-thin min-h-0 min-w-0 overflow-auto px-3 py-2.5 font-mono text-meta leading-[1.6] outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/45',
+          'scrollbar-thin min-h-0 min-w-0 overflow-auto px-3 py-2.5 font-mono text-code leading-[1.6] outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/45',
           size === 'sm' && 'px-3 py-2 text-micro',
           maxHeightClass,
           wrap && 'whitespace-pre-wrap [overflow-wrap:anywhere]',

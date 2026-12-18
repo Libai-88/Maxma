@@ -1,26 +1,15 @@
 /**
- * 主题（十一套内置配色 × 浅色 / 深色）的唯一入口。
+ * 主题（五套内置配色 × 浅色 / 深色）的唯一入口。
  *
- * 此前主题只有 light / dark 两态：选择即生效、写进 localStorage，
- * 但启动时没人读——重启后选了浅色的人照样看到深色，直到再点开外观页。
- * 引导页更糟：它往 `maxma-theme` 写，外观页读的是 `maxma.theme`，两个键互不相识。
- *
- * 现在把读、写、应用、启动恢复都收在这里；组件只调用 `setTheme`。
- * 旧版本存下的 `light` / `dark` 继续可用，分别迁移到暖纸的浅色 / 深色，
- * 不因为升级把用户已经选过的明暗丢掉（COMPAT-STORAGE-001）。
+ * 读写、应用与启动恢复都收在这里，组件只调用 `setTheme`。旧版本保存的
+ * 两态值或已停用家族 ID 会在读取时映射到当前家族，并保留原来的明暗模式。
  */
 
 export const THEME_FAMILY_IDS = [
   'flexoki',
   'mono',
   'everforest',
-  'primrose',
-  'sakura',
   'kanagawa',
-  'sweetcool',
-  'deepsea',
-  'wisteria',
-  'azure',
   'camellia',
 ] as const
 
@@ -40,67 +29,31 @@ export const THEME_FAMILIES: readonly ThemeFamilyMeta[] = [
     id: 'flexoki',
     name: '暖纸',
     en: 'Flexoki',
-    desc: '暖白纸底配深墨文字，铜青作主色。',
+    desc: '暖白纸底与深墨文字，铜青主色适合长时间阅读和写作。',
   },
   {
     id: 'mono',
     name: '墨白',
     en: 'Monochrome',
-    desc: '纯白纸底黑墨与纯黑底白墨，只靠明暗建立层级。',
+    desc: '纯白底黑字与纯黑底白字，只用明暗建立清晰层级。',
   },
   {
     id: 'everforest',
     name: '苔原',
     en: 'Everforest',
-    desc: '低饱和苔绿与米白纸底，深色采用灰绿背景。',
-  },
-  {
-    id: 'primrose',
-    name: '蜜桃',
-    en: 'Primrose Peach',
-    desc: '暖白底配莓红主色，深色为深棕底与柔粉强调。',
-  },
-  {
-    id: 'sakura',
-    name: '樱花',
-    en: 'Light Pink',
-    desc: '浅灰粉底配玫红主色，深色保留灰粉并压低亮度。',
+    desc: '米白与灰绿林荫，低饱和苔绿配陶土色点缀。',
   },
   {
     id: 'kanagawa',
     name: '墨浪',
     en: 'Kanagawa',
-    desc: '米色与墨蓝两种底，配群青主色和橙色小面积点缀。',
-  },
-  {
-    id: 'sweetcool',
-    name: '甜酷',
-    en: 'Sweet Cool',
-    desc: '浅粉底配炭黑主色，深色以炭黑为底配亮粉强调。',
-  },
-  {
-    id: 'deepsea',
-    name: '深海',
-    en: 'Deep Sea',
-    desc: '暖白底配深海军蓝，深色以深蓝为底、亮蓝作强调。',
-  },
-  {
-    id: 'wisteria',
-    name: '藤紫',
-    en: 'Wisteria',
-    desc: '浅灰底配青柠绿主色与紫色辅助色，深色为灰绿底。',
-  },
-  {
-    id: 'azure',
-    name: '蔚蓝',
-    en: 'Azure',
-    desc: '浅蓝白底配深海军蓝，深色以深蓝为底配浅青主色。',
+    desc: '砂纸与墨蓝夜海，群青主色配秋赭色小面积点缀。',
   },
   {
     id: 'camellia',
     name: '茶花',
     en: 'Camellia',
-    desc: '浅粉底配茶花红，深色为深红黑底与亮红强调色。',
+    desc: '浅绯纸底与深绛红，青玉色撞色带来克制的辨识度。',
   },
 ]
 
@@ -108,6 +61,15 @@ export const THEME_FAMILIES: readonly ThemeFamilyMeta[] = [
 export const THEME_STORAGE_KEY = 'maxma.theme'
 
 export const DEFAULT_THEME: ThemeId = 'flexoki-dark'
+
+const LEGACY_THEME_FAMILIES: Readonly<Record<string, ThemeFamilyId>> = {
+  primrose: 'camellia',
+  sakura: 'camellia',
+  sweetcool: 'camellia',
+  deepsea: 'kanagawa',
+  wisteria: 'kanagawa',
+  azure: 'kanagawa',
+}
 
 export function themeId(family: ThemeFamilyId, mode: ThemeMode): ThemeId {
   return `${family}-${mode}`
@@ -126,13 +88,25 @@ export function isThemeId(value: unknown): value is ThemeId {
   return THEME_FAMILY_IDS.some((family) => value === `${family}-light` || value === `${family}-dark`)
 }
 
+export function resolveStoredTheme(value: unknown): ThemeId {
+  if (value === 'light') return 'flexoki-light'
+  if (value === 'dark') return 'flexoki-dark'
+  if (isThemeId(value)) return value
+
+  if (typeof value === 'string') {
+    const match = /^([a-z]+)-(light|dark)$/.exec(value)
+    if (match) {
+      const family = LEGACY_THEME_FAMILIES[match[1]]
+      if (family) return themeId(family, match[2] as ThemeMode)
+    }
+  }
+
+  return DEFAULT_THEME
+}
+
 export function readStoredTheme(): ThemeId {
   try {
-    const value = globalThis.localStorage?.getItem(THEME_STORAGE_KEY)
-    // 旧两态版本的值：迁移到暖纸家族，避免升级后选中态凭空消失。
-    if (value === 'light') return 'flexoki-light'
-    if (value === 'dark') return 'flexoki-dark'
-    return isThemeId(value) ? value : DEFAULT_THEME
+    return resolveStoredTheme(globalThis.localStorage?.getItem(THEME_STORAGE_KEY))
   } catch {
     return DEFAULT_THEME
   }

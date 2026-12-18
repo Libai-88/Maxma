@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
+import { ArrowLeft } from 'lucide-react'
 import { api, type SubAgentConfig, type TtsConfig, type ExtensionUpdateConfig } from '@/api'
 import { useChatStore } from '@/stores/chat'
 import { useSessionStore } from '@/stores/session'
@@ -91,6 +92,7 @@ function Slider({ k, min, max, step = 1, suffix, value, onChange }: {
 }
 
 export default function SettingsView() {
+  const navigate = useNavigate()
   const [settings, setSettings] = useState<Settings>({})
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
@@ -261,12 +263,16 @@ export default function SettingsView() {
   }
 
   return (
-    <PageFrame>
+    <PageFrame className="settings-frame">
       <PageHeader
         title="设置"
         description="更改会自动保存。"
         actions={
           <>
+            <Button variant="ghost" size="sm" onClick={() => navigate('/')}>
+              <ArrowLeft className="size-3.5" aria-hidden />
+              返回对话
+            </Button>
             <Button nativeButton={false} variant="ghost" size="sm" render={<Link to="/appearance" />}>外观</Button>
             <Button nativeButton={false} variant="ghost" size="sm" render={<Link to="/metrics" />}>运行指标</Button>
             <Button nativeButton={false} variant="ghost" size="sm" render={<Link to="/activity" />}>活动</Button>
@@ -275,14 +281,14 @@ export default function SettingsView() {
       />
 
       {panelLoadError && (
-        <div role="alert" className="mb-4 flex items-center justify-between border-l-2 border-destructive py-1.5 pl-3 font-mono text-caption text-muted-foreground">
+        <div role="alert" className="mb-4 flex items-center justify-between border-l-2 border-destructive py-1.5 pl-3 text-caption text-muted-foreground">
           <span>{panelLoadError}</span>
           <Button variant="ghost" size="sm" onClick={() => window.location.reload()}>重试面板</Button>
         </div>
       )}
 
       {loading ? (
-        <div className="py-16 font-mono text-caption text-muted-foreground">正在读取设置…</div>
+        <div className="py-16 text-caption text-muted-foreground">正在读取设置…</div>
       ) : loadError ? (
         <div className="py-16">
           <p className="text-ui text-destructive">加载失败: {loadError}</p>
@@ -344,7 +350,7 @@ export default function SettingsView() {
 
           <SettingBlock title="模型行为" desc="缓存预热、默认思考档位，以及回答里是否展示推理过程。" active={activeSection === 'model'}>
             <Row label="缓存预热" desc="在跑或空闲时保持模型侧提示缓存的热度，减少重复计费。保存后当前会话立即生效。">
-              <select className="border-y border-[var(--nd-rule-strong)] bg-[var(--nd-paper)] px-2 py-1.5 font-mono text-caption" aria-label="缓存预热"
+              <select className="settings-select" aria-label="缓存预热"
                 value={String(settings['cacheWarming'] ?? 'streaming')} onChange={(e) => set('cacheWarming', e.target.value)}>
                 <option value="streaming">运行中预热</option>
                 <option value="idle">空闲也预热</option>
@@ -352,7 +358,7 @@ export default function SettingsView() {
               </select>
             </Row>
             <Row label="默认思考档位" desc="新会话使用的推理强度。已有会话不受影响。">
-              <select className="border-y border-[var(--nd-rule-strong)] bg-[var(--nd-paper)] px-2 py-1.5 font-mono text-caption" aria-label="默认思考档位"
+              <select className="settings-select" aria-label="默认思考档位"
                 value={String(settings['defaultThinkingLevel'] ?? 'medium')} onChange={(e) => set('defaultThinkingLevel', e.target.value)}>
                 <option value="off">关闭</option>
                 <option value="minimal">最简</option>
@@ -398,7 +404,7 @@ export default function SettingsView() {
             <Field>
               <FieldLabel>转向模式</FieldLabel>
               <FieldDescription>连续发送多条消息时的处理方式。</FieldDescription>
-              <select className="mt-1 w-56 border-y border-[var(--nd-rule-strong)] bg-[var(--nd-paper)] px-2 py-1.5 font-mono text-caption" aria-label="转向模式"
+              <select className="settings-select mt-1 w-56" aria-label="转向模式"
                 value={String(settings['steeringMode'] ?? 'one-at-a-time')} onChange={(e) => set('steeringMode', e.target.value)}>
                 <option value="one-at-a-time">逐条处理（pi 默认）</option>
                 <option value="all">全部接受</option>
@@ -407,7 +413,7 @@ export default function SettingsView() {
             <Field>
               <FieldLabel>追补模式</FieldLabel>
               <FieldDescription>轮次进行中发出的补充要求如何处理。</FieldDescription>
-              <select className="mt-1 w-56 border-y border-[var(--nd-rule-strong)] bg-[var(--nd-paper)] px-2 py-1.5 font-mono text-caption" aria-label="追补模式"
+              <select className="settings-select mt-1 w-56" aria-label="追补模式"
                 value={String(settings['followUpMode'] ?? 'one-at-a-time')} onChange={(e) => set('followUpMode', e.target.value)}>
                 <option value="one-at-a-time">逐条处理（pi 默认）</option>
                 <option value="all">全部接受</option>
@@ -424,7 +430,7 @@ export default function SettingsView() {
                   : '影响 send 时的 thinking 参数（引擎侧预算）。'
               }
             >
-              <select className="w-32 border-y border-[var(--nd-rule-strong)] bg-[var(--nd-paper)] px-2 py-1.5 font-mono text-caption" aria-label="思考档位"
+              <select className="settings-select w-32" aria-label="思考档位"
                 value={thinkingLevel} onChange={(e) => setThinkingLevel(e.target.value)}>
                 {THINKING_LEVELS.map((l) => {
                   // 引擎没报告可用档位时不标注（宁可不标也不要标错）；
@@ -439,7 +445,7 @@ export default function SettingsView() {
               </select>
             </Row>
             <Row label="输出上限与温度" desc="pi 的 PromptOptions 不暴露这两个参数：输出上限由模型目录决定，温度由 provider 决定；这里不再展示无效旋钮。">
-              <span className="font-mono text-caption text-muted-foreground">由模型 / provider 决定</span>
+              <span className="text-caption text-muted-foreground">由模型 / provider 决定</span>
             </Row>
             <Row label="思考预算 · 极简">
               <Slider k="thinkingBudgets.minimal" min={0} max={32000} step={512} suffix="tokens"
@@ -614,7 +620,7 @@ export default function SettingsView() {
               <select
                 value={extUpdates.auto_update_scope}
                 onChange={(e) => { const next = { ...extUpdates, auto_update_scope: e.target.value as 'patch' | 'all' }; setExtUpdates(next); void api.updateExtensionUpdateConfig(next) }}
-                className="border-y border-[var(--nd-rule-strong)] bg-[var(--nd-paper)] px-2 py-1.5 font-mono text-caption outline-none focus-visible:border-ring"
+                className="settings-select"
                 aria-label="更新范围"
                 disabled={!extUpdates.auto_update}
               >
@@ -627,7 +633,7 @@ export default function SettingsView() {
                 type="number" min={0} max={1440} value={extUpdates.check_interval_minutes}
                 onChange={(e) => setExtUpdates({ ...extUpdates, check_interval_minutes: Number(e.target.value) })}
                 onBlur={() => void api.updateExtensionUpdateConfig(extUpdates)}
-                className="w-24 border-y border-[var(--nd-rule-strong)] bg-[var(--nd-paper)] px-2 py-1.5 font-mono text-caption outline-none focus-visible:border-ring"
+                className="settings-number w-24"
                 aria-label="后台检查间隔"
               />
             </Row>
@@ -651,7 +657,7 @@ export default function SettingsView() {
                 type="number" min={1} max={8} value={subagent.max_concurrent}
                 onChange={(e) => setSubAgent({ ...subagent, max_concurrent: Number(e.target.value) })}
                 onBlur={() => void api.updateSubAgentConfig(subagent)}
-                className="w-20 border-y border-[var(--nd-rule-strong)] bg-[var(--nd-paper)] px-2 py-1.5 font-mono text-caption outline-none focus-visible:border-ring"
+                className="settings-number w-20"
                 aria-label="最大并行"
               />
             </Row>
@@ -660,7 +666,7 @@ export default function SettingsView() {
                 type="number" min={30} max={1800} value={subagent.timeout_seconds}
                 onChange={(e) => setSubAgent({ ...subagent, timeout_seconds: Number(e.target.value) })}
                 onBlur={() => void api.updateSubAgentConfig(subagent)}
-                className="w-24 border-y border-[var(--nd-rule-strong)] bg-[var(--nd-paper)] px-2 py-1.5 font-mono text-caption outline-none focus-visible:border-ring"
+                className="settings-number w-24"
                 aria-label="单任务超时"
               />
             </Row>

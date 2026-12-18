@@ -16,15 +16,38 @@
   function read(key) {
     try { return localStorage.getItem(key); } catch (e) { return null; }
   }
-  var FAMILIES = ['flexoki', 'mono', 'everforest', 'primrose', 'sakura', 'kanagawa', 'sweetcool', 'deepsea', 'wisteria', 'azure', 'camellia'];
-  var theme = read('maxma.theme');
-  // 旧两态值迁移（与 lib/theme.ts 的 readStoredTheme 同规则）。
-  if (theme === 'light') theme = 'flexoki-light';
-  if (theme === 'dark') theme = 'flexoki-dark';
-  if (FAMILIES.indexOf(String(theme).replace(/-(light|dark)$/, '')) < 0 || !/-(light|dark)$/.test(String(theme))) {
-    theme = 'flexoki-dark';
+  var FAMILIES = ['flexoki', 'mono', 'everforest', 'kanagawa', 'camellia'];
+  var LEGACY_FAMILIES = {
+    primrose: 'camellia',
+    sakura: 'camellia',
+    sweetcool: 'camellia',
+    deepsea: 'kanagawa',
+    wisteria: 'kanagawa',
+    azure: 'kanagawa',
+  };
+  var storedTheme = read('maxma.theme');
+  var family = '';
+  var mode = '';
+  // 与 lib/theme.ts 的 resolveStoredTheme 同规则。
+  if (storedTheme === 'light') {
+    family = 'flexoki';
+    mode = 'light';
+  } else if (storedTheme === 'dark') {
+    family = 'flexoki';
+    mode = 'dark';
+  } else {
+    var match = String(storedTheme).match(/^([a-z]+)-(light|dark)$/);
+    if (match) {
+      family = LEGACY_FAMILIES[match[1]] || match[1];
+      mode = match[2];
+    }
   }
-  var light = String(theme).slice(-5) === 'light';
+  if (FAMILIES.indexOf(family) < 0 || !mode) {
+    family = 'flexoki';
+    mode = 'dark';
+  }
+  var theme = family + '-' + mode;
+  var light = mode === 'light';
   root.setAttribute('data-theme', theme);
   root.classList.toggle('dark', !light);
   root.setAttribute('data-boot-tone', light ? 'light' : 'dark');
@@ -34,6 +57,12 @@
 
   var material = read('maxma.material');
   if (material === 'liquid') root.setAttribute('data-material', 'liquid');
+
+  var scales = ['compact', 'standard', 'large', 'xlarge'];
+  var uiScale = read('maxma.ui_scale');
+  var codeScale = read('maxma.code_scale');
+  root.setAttribute('data-ui-scale', scales.indexOf(uiScale) >= 0 ? uiScale : 'standard');
+  root.setAttribute('data-code-scale', scales.indexOf(codeScale) >= 0 ? codeScale : 'standard');
 
   // Kanna 壳层默认启用；经典用户读取本地缓存，后端偏好会在启动完成后覆盖。
   var frontend = read('maxma.frontend');

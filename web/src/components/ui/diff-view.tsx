@@ -92,7 +92,7 @@ function DiffView({ patch, className }: { patch: string; className?: string }) {
     <div
       ref={scrollerRef}
       data-slot="diff-view"
-      className={cn("scrollbar-thin max-h-80 overflow-auto border-y border-[var(--nd-rule)] bg-[var(--nd-paper-sunken)] py-1 font-mono text-meta leading-[1.6]", className)}
+      className={cn("scrollbar-thin max-h-80 overflow-auto border-y border-[var(--nd-rule)] bg-[var(--nd-paper-sunken)] py-1 font-mono text-code leading-[1.6]", className)}
       onScroll={(e) => {
         if (!windowed) return
         const top = e.currentTarget.scrollTop

@@ -39,6 +39,18 @@ export function dropTabIds(ids: string[], gone: Iterable<string>): string[] {
   return ids.filter((id) => !dead.has(id))
 }
 
+/** 把 source 移到 target 当前占用的位置；无效或原地拖放保持原顺序。 */
+export function reorderTabIds(ids: string[], sourceId: string, targetId: string): string[] {
+  if (sourceId === targetId) return ids
+  const from = ids.indexOf(sourceId)
+  const to = ids.indexOf(targetId)
+  if (from < 0 || to < 0) return ids
+  const next = [...ids]
+  const [moved] = next.splice(from, 1)
+  next.splice(to, 0, moved)
+  return next
+}
+
 function readInitial(): string[] {
   return parseTabIds(safeGetItem(STORAGE_KEY))
 }
@@ -51,6 +63,7 @@ interface SessionTabsState {
   ids: string[]
   open: (id: string) => void
   close: (id: string) => void
+  reorder: (sourceId: string, targetId: string) => void
   /** 会话被删（含批量删除）时收掉对应标签。 */
   closeMany: (ids: Iterable<string>) => void
   /** 清临时会话后按「还活着的 id」收尾，留下仍在的。 */
@@ -69,6 +82,13 @@ export const useSessionTabs = create<SessionTabsState>()((set, get) => ({
   },
   close: (id) => {
     const next = get().ids.filter((item) => item !== id)
+    persist(next)
+    set({ ids: next })
+  },
+  reorder: (sourceId, targetId) => {
+    const current = get().ids
+    const next = reorderTabIds(current, sourceId, targetId)
+    if (next === current || next.every((id, index) => id === current[index])) return
     persist(next)
     set({ ids: next })
   },

@@ -7,35 +7,109 @@
  *    计费、可用性、能不能出图都不一样，静默切换是上一轮真机上踩到的坑。
  */
 
-import { useMemo } from 'react'
+import { useMemo, type CSSProperties } from 'react'
 import { toast } from 'sonner'
 
 import type { ModelInfo } from '@/types/chat'
 import { buildModelOptions, modelTriggerLabels } from '@/lib/modelOptions'
 import { SearchablePick } from '@/components/ui/searchable-pick'
+import { thinkingLevelLabel } from '@/utils/thinkingLevels'
+
+function ThinkingSlider({
+  options,
+  value,
+  onChange,
+}: {
+  options: Array<{ value: string; label: string }>
+  value: string
+  onChange: (value: string) => void
+}) {
+  const index = Math.max(0, options.findIndex((option) => option.value === value))
+  const max = Math.max(0, options.length - 1)
+  const current = options[index]
+  const progress = max === 0 ? 0 : (index / max) * 100
+
+  return (
+    <div className="thinking-control">
+      <div className="thinking-control-head">
+        <span>思考强度</span>
+        <span className="thinking-control-value">{current?.label ?? thinkingLevelLabel(value)}</span>
+      </div>
+      <div
+        className="thinking-slider-wrap"
+        style={{ '--thinking-progress': `${progress}%` } as CSSProperties}
+      >
+        <input
+          type="range"
+          min={0}
+          max={max}
+          step={1}
+          value={index}
+          disabled={options.length <= 1}
+          aria-label="思考强度"
+          aria-valuetext={current?.label ?? value}
+          onChange={(event) => {
+            const next = options[Number(event.target.value)]
+            if (next) onChange(next.value)
+          }}
+        />
+      </div>
+      <div className="thinking-ticks" aria-hidden="true">
+        {options.map((option, tickIndex) => (
+          <span
+            key={option.value}
+            className={tickIndex <= index ? 'is-reached' : undefined}
+            title={option.label}
+          />
+        ))}
+      </div>
+    </div>
+  )
+}
 
 export function ModelPick({
   providerId,
   modelName,
   models,
   onPick,
+  thinkingLevel,
+  thinkingOptions,
+  onThinkingChange,
 }: {
   providerId: string
   modelName: string
   models: ModelInfo[]
   onPick: (provider: string, name: string) => void
+  thinkingLevel: string
+  thinkingOptions: Array<{ value: string; label: string }>
+  onThinkingChange: (value: string) => void
 }) {
   const options = useMemo(() => buildModelOptions(models), [models])
   const value = providerId && modelName ? `${providerId}::${modelName}` : (options[0]?.value ?? '')
   const labels = modelTriggerLabels(value, options)
+  const thinkingLabel = thinkingLevelLabel(thinkingLevel)
 
   return (
     <SearchablePick
-      label="模型"
+      label="模型与思考"
       value={value}
       options={options}
-      shown={labels.short}
-      title={labels.full}
+      shown={`${labels.short} · ${thinkingLabel}`}
+      triggerContent={
+        <>
+          <span className="min-w-0 truncate">{labels.short}</span>
+          <span className="shrink-0 font-medium">· {thinkingLabel}</span>
+        </>
+      }
+      title={`${labels.full} · 思考 ${thinkingLabel}`}
+      closeOnSelect={false}
+      footer={
+        <ThinkingSlider
+          options={thinkingOptions}
+          value={thinkingLevel}
+          onChange={onThinkingChange}
+        />
+      }
       onValueChange={(next) => {
         const [provider, name] = next.split('::')
         if (!provider || !name) return

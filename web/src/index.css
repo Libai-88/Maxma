@@ -31,6 +31,8 @@
   --text-ui--line-height: 1.5;
   --text-body: 0.9375rem;
   --text-body--line-height: 1.7;
+  --text-code: 0.78125rem;
+  --text-code--line-height: 1.6;
   --text-subtitle: 1.0625rem;
   --text-subtitle--line-height: 1.35;
   --text-display: 1.375rem;
@@ -51,6 +53,29 @@
   --radius-4xl: 48px;
 }
 
+/* 字号尺度：UI 与代码分开缩放，默认落在稳定的阅读档位。 */
+:root {
+  --fs-ui-scale: 1;
+  --fs-code-scale: 1;
+  --text-micro: calc(0.6875rem * var(--fs-ui-scale));
+  --text-caption: calc(0.75rem * var(--fs-ui-scale));
+  --text-meta: calc(0.75rem * var(--fs-ui-scale));
+  --text-ui: calc(0.8125rem * var(--fs-ui-scale));
+  --text-body: calc(0.9375rem * var(--fs-ui-scale));
+  --text-code: calc(0.78125rem * var(--fs-code-scale));
+  --text-subtitle: calc(1.0625rem * var(--fs-ui-scale));
+  --text-display: calc(1.375rem * var(--fs-ui-scale));
+  --text-section: calc(1.125rem * var(--fs-ui-scale));
+  --text-title: calc(2rem * var(--fs-ui-scale));
+  --text-hero: calc(2.75rem * var(--fs-ui-scale));
+}
+html[data-ui-scale="compact"] { --fs-ui-scale: 0.94; }
+html[data-ui-scale="large"] { --fs-ui-scale: 1.08; }
+html[data-ui-scale="xlarge"] { --fs-ui-scale: 1.16; }
+html[data-code-scale="compact"] { --fs-code-scale: 0.92; }
+html[data-code-scale="large"] { --fs-code-scale: 1.08; }
+html[data-code-scale="xlarge"] { --fs-code-scale: 1.16; }
+
 
 @layer base {
   * { @apply border-border; }
@@ -59,6 +84,8 @@
     @apply bg-background text-foreground font-sans antialiased;
     margin: 0;
     overflow: hidden;
+    font-optical-sizing: auto;
+    text-rendering: optimizeLegibility;
   }
   #root, #app { height: 100vh; height: 100dvh; }
   :where(button, a, select, summary, input):focus-visible {

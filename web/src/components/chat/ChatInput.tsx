@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Composer, ComposerFooter, ComposerFooterEnd, ComposerPick } from '@/components/ui/composer'
+import { Composer, ComposerFooter, ComposerPick } from '@/components/ui/composer'
 import { CollaborationControls, type CollaborationControlsProps } from './CollaborationControls'
 import { ModelPick } from '@/components/chat/ModelPick'
 import type { ModelInfo } from '@/types/chat'
@@ -7,7 +7,7 @@ import type { ParsedRef } from '@/utils/references'
 import { safeCopyText } from '@/lib/clipboard'
 import { readDraft, writeDraft } from '@/lib/composerDraft'
 import { api } from '@/api'
-import { MODE_SHORT_LABELS, useSessionPermissionMode } from '@/hooks/useSessionPermissionMode'
+import { MODE_LABELS, MODE_SHORT_LABELS, useSessionPermissionMode } from '@/hooks/useSessionPermissionMode'
 import { useSetting } from '@/hooks/useSetting'
 import { Paperclip, Mic, ChevronsUpDown } from 'lucide-react'
 import { StickerPicker, type Sticker as StickerItem } from '@/components/chat/StickerPicker'
@@ -44,34 +44,7 @@ import type { WorkspaceTreeEntry } from '@/types/workspace'
 import { useComposerAttachments } from './useComposerAttachments'
 import { useDictation } from './useDictation'
 import { ComposerTags } from './ComposerTags'
-
-const STANDARD_THINKING_VALUES = new Set(['off', 'minimal', 'low', 'medium', 'high'])
-
-export interface SlashCommandDef {
-  name: string
-  description: string
-  usage?: string
-  /** PROMPT-TPL-001 / EXT-CMD-001：来源标记。`template` = pi 提示词模板，
-   * `extension` = pi 扩展 registerCommand 注册的命令，`skill` = pi 技能命令。 */
-  source?: 'local' | 'template' | 'extension' | 'skill'
-}
-
-/** 与旧 useSlashCommands.ts 同一份清单（执行器在 ChatView）。 */
-export const SLASH_COMMANDS: SlashCommandDef[] = [
-  { name: 'help', description: '显示全部斜杠命令', usage: '/help' },
-  { name: 'plan', description: '切换计划模式（先规划后执行）', usage: '/plan' },
-  { name: 'goal', description: '设置/替换目标；子命令 pause/resume/drop', usage: '/goal <目标> | pause | resume | drop' },
-  { name: 'checkpoint', description: '创建检查点；restore 回到检查点', usage: '/checkpoint [restore]' },
-  { name: 'undo', description: '撤回上一轮对话', usage: '/undo' },
-  { name: 'retry', description: '重试最后一轮', usage: '/retry' },
-  { name: 'compact', description: '压缩上下文历史；可附加摘要要求', usage: '/compact [摘要要求]' },
-  { name: 'abort-compact', description: '取消正在进行的上下文压缩', usage: '/abort-compact' },
-  { name: 'clear', description: '清空当前会话消息', usage: '/clear' },
-  { name: 'private', description: '切换私密模式', usage: '/private' },
-  { name: 'auto', description: '切换自动执行（免确认）', usage: '/auto' },
-  { name: 'copy', description: '复制最后一条回答', usage: '/copy' },
-  { name: 'shell', description: '直接执行 shell 命令（等价 !cmd；--no-context 等价 !!cmd）', usage: '/shell [--no-context] <命令>' },
-]
+import { SLASH_COMMANDS, STANDARD_THINKING_VALUES, type SlashCommandDef } from './slashCommandDefs'
 
 export interface ChatInputProps extends Pick<CollaborationControlsProps, 'queued' | 'onClearQueue'> {
   /** 当前会话（权限模式切换需要它；未提供时不渲染权限选择器）。 */
@@ -771,6 +744,9 @@ export function ChatInput(props: ChatInputProps) {
             providerId={providerId}
             modelName={modelName}
             models={models}
+            thinkingLevel={thinkingLevel}
+            thinkingOptions={thinkingMenuOptions}
+            onThinkingChange={setThinkingLevel}
             onPick={(pid, name) => { setProviderId(pid); setModelName(name); onModelChange?.(pid, name) }}
           />
           <button
@@ -783,16 +759,6 @@ export function ChatInput(props: ChatInputProps) {
           >
             <ChevronsUpDown className={cyclingModel ? 'size-3.5 animate-pulse' : 'size-3.5'} />
           </button>
-          {/* THINK-PICK-001：思考档位直接作用于下一轮请求，不要求先到渠道设置里
-              打开能力开关；当前值若不在支持集里也保留并标注，避免显示空白。 */}
-          <ComposerPick
-            label="思考" showLabel
-            value={thinkingLevel}
-            // "关闭"不是一种档位感受，是个空状态：降一档颜色，别和"权限"抢同样的分量。
-            quiet={thinkingLevel === 'off'}
-            options={thinkingMenuOptions}
-            onValueChange={(v) => setThinkingLevel(v)}
-          />
           {/* STATE-001：虚拟模型被选中时，显示**实际应答的物理模型**。
               不显示的话，用户永远不知道自动路由把他发给了谁。 */}
           {routedModel && routedModel.id !== modelName ? (
@@ -805,17 +771,17 @@ export function ChatInput(props: ChatInputProps) {
           ) : null}
           {sessionId && (
             <ComposerPick
-              label="权限" showLabel
+              label="权限"
+              shown={MODE_SHORT_LABELS[permission.current ?? 'ask']}
               value={permission.current ?? 'ask'}
-              options={permission.modes.map((mode) => ({ value: mode, label: MODE_SHORT_LABELS[mode] }))}
+              options={permission.modes.map((mode) => ({
+                value: mode,
+                label: MODE_SHORT_LABELS[mode],
+                hint: MODE_LABELS[mode],
+              }))}
               onValueChange={(v) => void permission.change(v as Parameters<typeof permission.change>[0])}
             />
           )}
-          <ComposerFooterEnd>
-            {/* 纯提示，不承载状态：窄屏（手机竖屏）让位给真正要点的控件，
-                桌面哪怕窗口拖窄也还有一整排余地，不必留。 */}
-            <span className="hidden text-caption text-muted-foreground sm:inline">输入 / 唤起命令</span>
-          </ComposerFooterEnd>
         </ComposerFooter>
       </div>
     </div>
