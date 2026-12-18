@@ -40,12 +40,12 @@ app.whenReady().then(async () => {
     // 数字框防抖竞态：连续快速改 4 次，最终落盘的必须是最后一个值。
     // 400ms 尾随防抖 + 每键序号；旧响应覆盖新值会让重载后回到中间值。
     const original = await win.webContents.executeJavaScript(`(() => {
-      const i = document.querySelector('input[aria-label="compaction.reserveTokens"]');
+      const i = document.querySelector('input[data-setting-key="compaction.reserveTokens"]');
       return i ? i.value : null; })()`);
     if (original !== null) {
       for (const v of ["17000", "18000", "19000", "21000"]) {
         await win.webContents.executeJavaScript(`(() => {
-          const i = document.querySelector('input[aria-label="compaction.reserveTokens"]');
+          const i = document.querySelector('input[data-setting-key="compaction.reserveTokens"]');
           if (!i) return false;
           const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
           setter.call(i, ${JSON.stringify(v)});
@@ -62,14 +62,14 @@ app.whenReady().then(async () => {
         await sleep(300);
       }
       const saved = await win.webContents.executeJavaScript(`(() => {
-        const i = document.querySelector('input[aria-label="compaction.reserveTokens"]');
+        const i = document.querySelector('input[data-setting-key="compaction.reserveTokens"]');
         return i ? i.value : null; })()`);
       result.debounceValue = saved;
       result.debounceOk = saved === "21000";
       // 还原，避免这轮验证改掉临时数据目录里的默认值。
       if (original !== "21000") {
         await win.webContents.executeJavaScript(`(() => {
-          const i = document.querySelector('input[aria-label="compaction.reserveTokens"]');
+          const i = document.querySelector('input[data-setting-key="compaction.reserveTokens"]');
           if (!i) return false;
           const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
           setter.call(i, ${JSON.stringify(original)});

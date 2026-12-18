@@ -10,6 +10,11 @@
    放在 night-desk 之后，才能覆盖它的浮层变量。 */
 @import "./liquid-glass.css";
 @import "./page-shell.css";
+@import "./settings-shell.css";
+@import "./settings-controls.css";
+@import "./settings-conversation.css";
+@import "./settings-work.css";
+@import "./settings-feedback.css";
 @import "./markdown.css";
 @import "./code-block.css";
 
