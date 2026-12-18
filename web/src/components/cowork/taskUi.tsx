@@ -1,8 +1,6 @@
 import type { ReactNode } from 'react'
-import { ClipboardList, Plus } from 'lucide-react'
 
 import { cn } from '@/lib/utils'
-import { Button } from '@/components/ui/button'
 import { StatusMark } from '@/components/ui/status-mark'
 import { StatusDot, type DotTone } from '@/components/ui/status-dot'
 import { coworkStatusLabel } from '@/stores/cowork'
@@ -74,7 +72,6 @@ export function StatusPill({ status }: { status: string }) {
     </span>
   )
 }
-
 export function StepIcon({ status }: { status: string }) {
   return <StatusMark status={status} size="md" />
 }
@@ -132,16 +129,5 @@ export function TaskListItem({ task, active, onSelect }: { task: CoworkTask; act
         <span className="shrink-0">{relativeTime(task.updated_at)}</span>
       </div>
     </button>
-  )
-}
-
-export function EmptyState({ onCreate }: { onCreate: () => void }) {
-  return (
-    <div className="m-auto max-w-lg px-6 py-10 text-center">
-      <ClipboardList className="mx-auto mb-4 size-7 text-link" aria-hidden />
-      <h1 className="font-heading text-title font-semibold tracking-[-0.01em]">创建第一个任务</h1>
-      <p className="mt-3 text-body text-muted-foreground">选择工作目录，写下目标。确认计划后，Maxma 会在独立目录中生成交付物。</p>
-      <Button className="mt-6" onClick={onCreate}><Plus aria-hidden />新建任务</Button>
-    </div>
   )
 }

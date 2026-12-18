@@ -27,7 +27,7 @@ export function ProjectTasksPane({ tasks, selectedId, loading, onSelect, onNewTa
           ) : tasks.length === 0 ? (
             <div className="px-4 py-6 text-caption leading-relaxed text-muted-foreground">
               <p>这个项目还没有任务。</p>
-              <Button className="mt-3" variant="outline" size="sm" onClick={onNewTask}>新建任务</Button>
+              <Button className="mt-3" variant="outline" size="sm" data-cowork-new-task onClick={onNewTask}>新建任务</Button>
             </div>
           ) : (
             <div>

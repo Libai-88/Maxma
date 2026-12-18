@@ -89,7 +89,7 @@ export function ProjectWorkspace({ project, tasks, tab, onTabChange, onProjectUp
               {busy ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : <RefreshCw className="size-3.5" aria-hidden />}
               刷新
             </Button>
-            <Button size="sm" onClick={onNewTask}>
+            <Button size="sm" data-cowork-new-task onClick={onNewTask}>
               <Plus className="size-3.5" aria-hidden />
               新建任务
             </Button>

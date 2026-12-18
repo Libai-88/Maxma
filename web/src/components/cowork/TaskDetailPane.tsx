@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   Archive,
   Check,
@@ -170,10 +170,11 @@ function EventLog({ events }: { events: CoworkEvent[] }) {
   )
 }
 
-function DetailActions({ onAccept, onPackage, hasArtifacts }: {
+function DetailActions({ onAccept, onPackage, hasArtifacts, handoffRecovery }: {
   onAccept: () => void
   onPackage: () => void
   hasArtifacts: boolean
+  handoffRecovery: boolean
 }) {
   const task = useCoworkStore((state) => state.detail?.task ?? null)
   const action = useCoworkStore((state) => state.action)
@@ -197,7 +198,7 @@ function DetailActions({ onAccept, onPackage, hasArtifacts }: {
 
   async function begin(kind: 'run' | 'resume'): Promise<void> {
     setRouteError('')
-    if (!needsCloudConfirm) {
+    if (!needsCloudConfirm || handoffRecovery) {
       if (kind === 'run') await runTask()
       else await resumeTask()
       return
@@ -220,7 +221,7 @@ function DetailActions({ onAccept, onPackage, hasArtifacts }: {
         {canStart && (
           <Button size="sm" disabled={busy} onClick={() => void begin('run')}>
             {action === 'run' ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : <Play className="size-3.5" aria-hidden />}
-            开始执行
+            {task.status === 'draft' ? '继续生成计划' : '开始执行'}
           </Button>
         )}
         {canResume && (
@@ -296,9 +297,18 @@ function DetailActions({ onAccept, onPackage, hasArtifacts }: {
   )
 }
 
-export function TaskDetail({ onDownload, onOpenApprovals }: {
+export function TaskDetail({
+  onDownload,
+  onOpenApprovals,
+  recoveryNotice = '',
+  autoFocusTitle = false,
+  onTitleFocused,
+}: {
   onDownload: (artifact: CoworkArtifact) => void
   onOpenApprovals: () => void
+  recoveryNotice?: string
+  autoFocusTitle?: boolean
+  onTitleFocused?: () => void
 }) {
   const detail = useCoworkStore((state) => state.detail)
   const detailLoading = useCoworkStore((state) => state.detailLoading)
@@ -321,7 +331,14 @@ export function TaskDetail({ onDownload, onOpenApprovals }: {
   const [acceptNote, setAcceptNote] = useState('')
   const [actionNote, setActionNote] = useState('')
   const [packageBusy, setPackageBusy] = useState(false)
+  const titleRef = useRef<HTMLHeadingElement | null>(null)
   const detailArtifacts = detail?.artifacts
+
+  useEffect(() => {
+    if (!autoFocusTitle || !detail?.task.id) return
+    titleRef.current?.focus()
+    onTitleFocused?.()
+  }, [autoFocusTitle, detail?.task.id, onTitleFocused])
 
   // 产物 SSE 只刷新 detail；打开中的弹层要跟随同一路径的最新版本，
   // 否则 Agent 写入新版本后，用户仍盯着旧字节。
@@ -465,13 +482,14 @@ export function TaskDetail({ onDownload, onOpenApprovals }: {
           </div>
           <div className="mt-4 flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
             <div className="min-w-0 flex-1">
-              <h1 className="nd-title">{task.title}</h1>
+              <h1 ref={titleRef} tabIndex={-1} className="nd-title outline-none">{task.title}</h1>
               <p className="nd-prose mt-3 whitespace-pre-wrap text-muted-foreground">{task.objective}</p>
             </div>
             <DetailActions
               onAccept={openAccept}
               onPackage={() => void downloadPackage()}
               hasArtifacts={artifacts.length > 0 && !packageBusy}
+              handoffRecovery={Boolean(recoveryNotice && task.status === 'draft')}
             />
           </div>
         </div>
@@ -483,6 +501,11 @@ export function TaskDetail({ onDownload, onOpenApprovals }: {
         )}
       </header>
 
+      {recoveryNotice && task.status === 'draft' && (
+        <p role="status" className="handoff-recovery-note">
+          {recoveryNotice}
+        </p>
+      )}
       {acceptNote && (
         <p className="border-l-2 border-success pl-3 font-mono text-micro text-foreground">{acceptNote}</p>
       )}

@@ -72,6 +72,10 @@ export function PlanApprovalCard({ approval, busy, onDecide }: {
             </div>
           )}
         </div>
+      ) : planText ? (
+        <div className="mt-3 max-h-64 overflow-auto whitespace-pre-wrap border-y border-[var(--nd-rule)] bg-[var(--nd-paper-sunken)] px-3 py-2.5 text-body leading-relaxed text-foreground">
+          {planText}
+        </div>
       ) : (
         <div className="mt-3 whitespace-pre-wrap border-y border-[var(--nd-rule)] bg-[var(--nd-paper-sunken)] px-3 py-2.5 text-body leading-relaxed text-foreground">
           模型没有附带计划正文；步骤见下方。

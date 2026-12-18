@@ -13,6 +13,7 @@ import { maybeNotifyCowork } from '@/utils/coworkNotify'
 import type {
   CoworkApproval,
   CoworkApprovalView,
+  CreateCoworkTaskInput,
   CoworkEvent,
   CoworkFileBackup,
   CoworkHealth,
@@ -24,6 +25,12 @@ import type {
 const log = createLogger('cowork')
 
 export type CoworkConnection = 'idle' | 'connecting' | 'open' | 'reconnecting'
+
+export interface CoworkHandoffResult {
+  task: CoworkTask
+  started: boolean
+  startError?: string
+}
 
 export const COWORK_STATUS_LABELS: Record<string, string> = {
   draft: '待启动',
@@ -120,6 +127,10 @@ interface CoworkState {
     data_policy?: string
     model_policy?: CoworkModelPolicy
   }) => Promise<CoworkTask>
+  handoffTask: (
+    input: CreateCoworkTaskInput,
+    onPhase?: (phase: 'creating' | 'starting') => void,
+  ) => Promise<CoworkHandoffResult>
   runTask: () => Promise<void>
   pauseTask: () => Promise<void>
   resumeTask: () => Promise<void>
@@ -394,6 +405,31 @@ export const useCoworkStore = create<CoworkState>()((set, get) => {
       await get().fetchTasks()
       await get().selectTask(task.id)
       return task
+    },
+
+    handoffTask: async (input, onPhase) => {
+      onPhase?.('creating')
+      set({ action: 'handoff', error: '' })
+      try {
+        const { task } = await api.createCoworkTask(input)
+        onPhase?.('starting')
+        await get().selectTask(task.id)
+        try {
+          const result = await api.startCoworkTask(task.id)
+          await get().fetchTasks()
+          await get().refreshDetail()
+          set({ error: '' })
+          if (result.run_id) await connect(task.id)
+          return { task, started: true }
+        } catch (err) {
+          const startError = err instanceof Error ? err.message : String(err)
+          await get().fetchTasks()
+          await get().refreshDetail()
+          return { task, started: false, startError }
+        }
+      } finally {
+        set({ action: '' })
+      }
     },
 
     runTask: () => withAction('run', async () => {

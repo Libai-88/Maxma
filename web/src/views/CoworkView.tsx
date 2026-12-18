@@ -7,15 +7,15 @@ import { CoworkActivityDialog } from '@/components/cowork/CoworkActivityDialog'
 import { CoworkApprovalCenter } from '@/components/cowork/CoworkApprovalCenter'
 import { CoworkProjectsRail } from '@/components/cowork/CoworkProjectsRail'
 import { NewProjectDialog } from '@/components/cowork/NewProjectDialog'
-import { NewTaskDialog } from '@/components/cowork/NewTaskDialog'
 import { ProjectTasksPane } from '@/components/cowork/ProjectTasksPane'
 import { ProjectSwitcher } from '@/components/cowork/ProjectSwitcher'
 import { ProjectWorkspace, type ProjectTab } from '@/components/cowork/ProjectWorkspace'
-import { baseName, EmptyState, TaskListItem, parseRoots } from '@/components/cowork/taskUi'
+import { TaskHandoff } from '@/components/cowork/TaskHandoff'
+import { baseName, TaskListItem, parseRoots } from '@/components/cowork/taskUi'
 import { TaskDetail } from '@/components/cowork/TaskDetailPane'
-import { useCoworkStore } from '@/stores/cowork'
+import { useCoworkStore, type CoworkHandoffResult } from '@/stores/cowork'
 import { notifyEnabled, setNotifyEnabled } from '@/utils/coworkNotify'
-import type { CoworkArtifact, CoworkProject } from '@/types/cowork'
+import type { CoworkArtifact, CoworkProject, CoworkTask } from '@/types/cowork'
 
 export default function CoworkView() {
   const tasks = useCoworkStore((state) => state.tasks)
@@ -35,16 +35,44 @@ export default function CoworkView() {
   const [projectTab, setProjectTab] = useState<ProjectTab>('tasks')
   const [notice, setNotice] = useState('')
   const [creatingTask, setCreatingTask] = useState(false)
+  const [focusCreatedTaskId, setFocusCreatedTaskId] = useState<string | null>(null)
+  const [recoveryNotice, setRecoveryNotice] = useState<{ taskId: string; message: string } | null>(null)
   const taskTrigger = useRef<HTMLElement | null>(null)
+  const restoreTaskFocus = useRef(false)
   function openTaskForm() {
     taskTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    restoreTaskFocus.current = false
     setCreatingTask(true)
   }
+  function closeTaskForm(): void {
+    restoreTaskFocus.current = true
+    setCreatingTask(false)
+  }
+  const onTitleFocused = useCallback(() => setFocusCreatedTaskId(null), [])
+  function onHandoffCreated(task: CoworkTask, result: CoworkHandoffResult): void {
+    taskTrigger.current = null
+    restoreTaskFocus.current = false
+    setFocusCreatedTaskId(task.id)
+    setRecoveryNotice(result.started
+      ? null
+      : {
+          taskId: task.id,
+          message: `任务已创建，计划尚未开始${result.startError ? `：${result.startError}` : '。'}`,
+        })
+    setCreatingTask(false)
+  }
   useEffect(() => {
-    if (!creatingTask && taskTrigger.current) {
-      taskTrigger.current.focus({ preventScroll: true })
-      taskTrigger.current = null
-    }
+    if (creatingTask || !restoreTaskFocus.current) return
+    const trigger = taskTrigger.current
+    restoreTaskFocus.current = false
+    taskTrigger.current = null
+    const frame = requestAnimationFrame(() => {
+      const target = trigger?.isConnected
+        ? trigger
+        : document.querySelector<HTMLElement>('[data-cowork-new-task]')
+      target?.focus({ preventScroll: true })
+    })
+    return () => cancelAnimationFrame(frame)
   }, [creatingTask])
   const [creatingProject, setCreatingProject] = useState(false)
   const [activityOpen, setActivityOpen] = useState(false)
@@ -147,10 +175,25 @@ export default function CoworkView() {
     <TaskDetail key={selectedId}
       onDownload={(artifact) => void download(artifact)}
       onOpenApprovals={() => { setApprovalOpen(true); void fetchApprovals('pending') }}
+      recoveryNotice={recoveryNotice?.taskId === selectedId ? recoveryNotice.message : ''}
+      autoFocusTitle={focusCreatedTaskId !== null && focusCreatedTaskId === selectedId}
+      onTitleFocused={onTitleFocused}
     />
   )
   const empty = !project && !loading && !tasks.length
   const projectRoots = project ? parseRoots(project.workspace_roots_json) : []
+  const handoff = (mode: 'empty' | 'create') => (
+    <TaskHandoff
+      key={`${mode}-${projectId ?? 'all'}`}
+      mode={mode}
+      projectId={projectId ?? undefined}
+      projectTitle={project?.title}
+      projectRoots={projectRoots}
+      projectDataPolicy={project?.data_policy}
+      onCancel={mode === 'create' ? closeTaskForm : undefined}
+      onCreated={onHandoffCreated}
+    />
+  )
   const projectSwitcher = (
     <ProjectSwitcher
       projects={projects}
@@ -174,9 +217,12 @@ export default function CoworkView() {
           <span className="min-w-0 break-words">项目列表读取失败：{projectsError}</span>
         </div>
       )}
-      <div style={creatingTask ? { display: 'none' } : undefined} className={empty ? 'flex min-h-0 flex-1 flex-col' : 'grid min-h-0 flex-1 grid-cols-1 xl:grid-cols-[220px_minmax(0,1fr)]'}>
+      {creatingTask ? (
+        <div className="cowork-handoff-host">{handoff('create')}</div>
+      ) : (
+      <div className={empty ? 'flex min-h-0 flex-1 flex-col' : 'grid min-h-0 flex-1 grid-cols-1 xl:grid-cols-[220px_minmax(0,1fr)]'}>
         {empty ? (
-          <div className="flex min-h-0 flex-1 flex-col overflow-auto">
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
             <header className="flex items-center gap-2 border-b border-[var(--nd-rule)] px-4 py-2">
               {projectSwitcher}
               <Button className="ml-auto" variant="ghost" size="icon-sm" aria-label={notifyOn ? '关闭桌面通知' : '开启桌面通知'} onClick={toggleNotify}>
@@ -184,7 +230,9 @@ export default function CoworkView() {
               </Button>
               <Button variant="ghost" size="sm" onClick={() => { void fetchTasks(); void fetchHealth() }}><RefreshCw />刷新</Button>
             </header>
-            {error ? <p role="alert" className="m-auto p-5 text-destructive">{error}</p> : <EmptyState onCreate={openTaskForm} />}
+            {error
+              ? <p role="alert" className="m-auto p-5 text-destructive">{error}</p>
+              : <div className="cowork-handoff-host">{handoff('empty')}</div>}
           </div>
         ) : <>
 
@@ -216,15 +264,19 @@ export default function CoworkView() {
             onNoticeClose={() => setNotice('')}
             navigation={projectSwitcher}
           >
-            <ProjectTasksPane
-              tasks={visibleTasks}
-              selectedId={selectedId}
-              loading={loading}
-              onSelect={(id) => void selectTask(id)}
-              onNewTask={openTaskForm}
-            >
-              {detailPane}
-            </ProjectTasksPane>
+            {visibleTasks.length === 0 && !loading ? (
+              <div className="cowork-handoff-host">{handoff('empty')}</div>
+            ) : (
+              <ProjectTasksPane
+                tasks={visibleTasks}
+                selectedId={selectedId}
+                loading={loading}
+                onSelect={(id) => void selectTask(id)}
+                onNewTask={openTaskForm}
+              >
+                {detailPane}
+              </ProjectTasksPane>
+            )}
           </ProjectWorkspace>
         ) : (
           <div className="flex min-h-0 flex-col">
@@ -250,7 +302,7 @@ export default function CoworkView() {
                   {loading ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : <RefreshCw className="size-3.5" aria-hidden />}
                   刷新
                 </Button>
-                <Button size="sm" onClick={openTaskForm}>
+                <Button size="sm" data-cowork-new-task onClick={openTaskForm}>
                   <Plus className="size-3.5" aria-hidden />
                   新建任务
                 </Button>
@@ -295,15 +347,8 @@ export default function CoworkView() {
         )}
         </>}
       </div>
+      )}
 
-      <NewTaskDialog
-        open={creatingTask}
-        onOpenChange={setCreatingTask}
-        projectId={projectId ?? undefined}
-        projectTitle={project?.title}
-        projectRoots={projectRoots}
-        projectDataPolicy={project?.data_policy}
-      />
       <CoworkApprovalCenter
         open={approvalOpen}
         onOpenChange={setApprovalOpen}
