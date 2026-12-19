@@ -1,13 +1,5 @@
 import MarkdownIt from 'markdown-it'
-import texmath from 'markdown-it-texmath'
 import taskLists from 'markdown-it-task-lists'
-import katex from 'katex'
-
-const md = new MarkdownIt({
-  html: true,    // 透传原始 HTML（LLM 直接输出交互式 HTML 的关键功能）
-  breaks: true,  // \n → <br>，适配聊天场景的换行
-  linkify: true, // 自动识别 URL 为可点击链接
-})
 
 // ── 贴纸路径重写（STICKER-RENDER-001）────────────────────────
 // get_sticker 工具返回相对 config/stickers 的路径（如「日常/xxx.webp」），
@@ -68,15 +60,7 @@ export function expandStickerTags(input: string): string {
     .join('')
 }
 
-// markdown-it 的 image token 渲染：![sticker](日常/xxx.webp) 走这里
-const defaultImageRule = md.renderer.rules.image
-md.renderer.rules.image = function (tokens, idx, options, env, self) {
-  const token = tokens[idx]
-  const src = token.attrGet('src')
-  if (src) token.attrSet('src', resolveStickerSrc(src))
-  if (defaultImageRule) return defaultImageRule(tokens, idx, options, env, self)
-  return self.renderToken(tokens, idx, options)
-}
+// markdown-it 的 image token 渲染（贴纸路径重写）在 createRenderer 中挂载。
 
 // ── XSS 防御：无外部依赖的轻量级 HTML 消毒 ─────────────────
 // 因运行环境限制无法新增 npm 包，使用浏览器原生 DOMParser 实现。
@@ -233,57 +217,146 @@ export function sanitizeHtml(input: string): string {
   return wrapper.innerHTML
 }
 
-// GFM 任务列表：- [x] 已完成 / - [ ] 未完成
-md.use(taskLists, { enabled: true })
+// ── 渲染器 ────────────────────────────────────────────────
+// 无公式渲染器常驻；katex 只在正文首次出现数学公式时按需加载并挂载 texmath。
 
-// 数学公式支持：$...$ / $$...$$ / \(...\) / \[...\]
-md.use(texmath, {
-  engine: katex,
-  delimiters: [
-    'dollars',     // $...$ 和 $$...$$
-    'parentheses', // \(...\)
-    'brackets',    // \[...\]
-  ],
-  allow_escape: true,    // \$ 转义为字面 $ 符号
-  katexOptions: {
-    throwOnError: false, // 公式渲染失败时降级显示原文，不抛异常
-  },
-})
+type MathPlugin = (md: unknown, options?: Record<string, unknown>) => void
 
-// 自定义 fence 渲染器：```html 代码块渲染为实际 HTML，而非源代码显示
-// 内容先经过 sanitizeHtml，避免 LLM 通过 html 代码块注入脚本。
-// 其它语言输出带原始文本的占位容器，由 MarkdownImpl 挂载 React CodeBlock，
-// 这样行号、换行、复制和语法高亮共用同一套交互。
-const defaultCodeBlock = md.renderer.rules.code_block
+function createRenderer(engine?: unknown, mathPlugin?: MathPlugin): MarkdownIt {
+  const md = new MarkdownIt({
+    html: true,    // 透传原始 HTML（LLM 直接输出交互式 HTML 的关键功能）
+    breaks: true,  // \n → <br>，适配聊天场景的换行
+    linkify: true, // 自动识别 URL 为可点击链接
+  })
 
-function parseFenceTitle(info: string): string | undefined {
-  const match = /\b(?:title|filename)=["']([^"']+)["']/.exec(info)
-  return match?.[1]?.trim() || undefined
-}
-
-function renderCodeHost(content: string, language: string, title?: string): string {
-  const safeLanguage = md.utils.escapeHtml(language || 'text')
-  const safeTitle = title ? ` data-title="${md.utils.escapeHtml(title)}"` : ''
-  return `<div class="md-code-host" data-md-code-block="true" data-language="${safeLanguage}"${safeTitle}><pre><code>${md.utils.escapeHtml(content)}</code></pre></div>`
-}
-
-md.renderer.rules.fence = function (tokens, idx) {
-  const token = tokens[idx]
-  const info = token.info ? token.info.trim() : ''
-  const lang = info.split(/\s+/)[0].toLowerCase()
-
-  // ```html 代码块：输出原始内容作为实际 HTML（不包裹 <pre><code>）
-  if (lang === 'html') {
-    return sanitizeHtml(token.content)
+  // markdown-it 的 image token 渲染：![sticker](日常/xxx.webp) 走这里
+  const defaultImageRule = md.renderer.rules.image
+  md.renderer.rules.image = function (tokens, idx, options, env, self) {
+    const token = tokens[idx]
+    const src = token.attrGet('src')
+    if (src) token.attrSet('src', resolveStickerSrc(src))
+    if (defaultImageRule) return defaultImageRule(tokens, idx, options, env, self)
+    return self.renderToken(tokens, idx, options)
   }
 
-  return renderCodeHost(token.content, lang || 'text', parseFenceTitle(info))
+  // GFM 任务列表：- [x] 已完成 / - [ ] 未完成
+  md.use(taskLists, { enabled: true })
+
+  // 数学公式支持：$...$ / $$...$$ / \(...\) / \[...\]（katex 就绪后才挂载）
+  if (engine && mathPlugin) {
+    md.use(mathPlugin, {
+      engine,
+      delimiters: [
+        'dollars',     // $...$ 和 $$...$$
+        'parentheses', // \(...\)
+        'brackets',    // \[...\]
+      ],
+      allow_escape: true,    // \$ 转义为字面 $ 符号
+      katexOptions: {
+        throwOnError: false, // 公式渲染失败时降级显示原文，不抛异常
+      },
+    })
+  }
+
+  // 自定义 fence 渲染器：```html 代码块渲染为实际 HTML，而非源代码显示
+  // 内容先经过 sanitizeHtml，避免 LLM 通过 html 代码块注入脚本。
+  // 其它语言输出带原始文本的占位容器，由 MarkdownImpl 挂载 React CodeBlock，
+  // 这样行号、换行、复制和语法高亮共用同一套交互。
+  const defaultCodeBlock = md.renderer.rules.code_block
+
+  function parseFenceTitle(info: string): string | undefined {
+    const match = /\b(?:title|filename)=["']([^"']+)["']/.exec(info)
+    return match?.[1]?.trim() || undefined
+  }
+
+  function renderCodeHost(content: string, language: string, title?: string): string {
+    const safeLanguage = md.utils.escapeHtml(language || 'text')
+    const safeTitle = title ? ` data-title="${md.utils.escapeHtml(title)}"` : ''
+    return `<div class="md-code-host" data-md-code-block="true" data-language="${safeLanguage}"${safeTitle}><pre><code>${md.utils.escapeHtml(content)}</code></pre></div>`
+  }
+
+  md.renderer.rules.fence = function (tokens, idx) {
+    const token = tokens[idx]
+    const info = token.info ? token.info.trim() : ''
+    const lang = info.split(/\s+/)[0].toLowerCase()
+
+    // ```html 代码块：输出原始内容作为实际 HTML（不包裹 <pre><code>）
+    if (lang === 'html') {
+      return sanitizeHtml(token.content)
+    }
+
+    return renderCodeHost(token.content, lang || 'text', parseFenceTitle(info))
+  }
+
+  md.renderer.rules.code_block = function (tokens, idx) {
+    const token = tokens[idx]
+    if (token) return renderCodeHost(token.content, 'text')
+    return defaultCodeBlock ? defaultCodeBlock(tokens, idx, {}, {}, md.renderer) : ''
+  }
+
+  return md
 }
 
-md.renderer.rules.code_block = function (tokens, idx) {
-  const token = tokens[idx]
-  if (token) return renderCodeHost(token.content, 'text')
-  return defaultCodeBlock ? defaultCodeBlock(tokens, idx, {}, {}, md.renderer) : ''
+const baseRenderer = createRenderer()
+
+let mathRenderer: MarkdownIt | null = null
+let mathLoadPromise: Promise<void> | null = null
+const mathReadyListeners = new Set<() => void>()
+
+/** katex 渲染器是否已就绪；未就绪时含公式的内容先按原文显示。 */
+export function isMathRendererReady(): boolean {
+  return mathRenderer !== null
+}
+
+export function subscribeMathRenderer(listener: () => void): () => void {
+  mathReadyListeners.add(listener)
+  return () => { mathReadyListeners.delete(listener) }
+}
+
+/**
+ * 按需加载 katex 并挂载数学公式渲染器；失败时保持无公式渲染器，
+ * 下次遇到含公式内容仍会重试。
+ */
+export function ensureMathRenderer(): Promise<void> {
+  if (mathRenderer) return Promise.resolve()
+  mathLoadPromise ??= Promise.all([import('katex'), import('markdown-it-texmath')])
+    .then(([katexModule, texmathModule]) => {
+      mathRenderer = createRenderer(katexModule.default, texmathModule.default)
+      const listeners = [...mathReadyListeners]
+      mathReadyListeners.clear()
+      for (const listener of listeners) listener()
+    })
+    .catch(() => {
+      mathLoadPromise = null
+    })
+  return mathLoadPromise
+}
+
+/**
+ * 正文是否含数学公式标记（围栏代码块与行内代码之外）。
+ * 检测偏保守：多判只多一点加载成本，漏判会让公式在渲染器就绪后仍不重算，
+ * 因此宁可多触发。最终是否渲染为公式仍由 texmath 在渲染器里决定。
+ */
+export function contentHasMath(markdown: string): boolean {
+  if (!markdown) return false
+  let fence: string | null = null
+  for (const rawLine of markdown.split('\n')) {
+    const line = rawLine.trimStart()
+    const fenceMatch = /^(`{3,}|~{3,})/.exec(line)
+    if (fenceMatch) {
+      const marker = fenceMatch[1][0]
+      if (!fence) fence = marker
+      else if (fence === marker) fence = null
+      continue
+    }
+    if (fence) continue
+    const withoutInlineCode = line.replace(/`[^`]*`/g, '')
+    const withoutEscapedDollars = withoutInlineCode.replace(/\\\$/g, '')
+    if (withoutEscapedDollars.includes('$$')) return true
+    if (withoutEscapedDollars.includes('\\(') || withoutEscapedDollars.includes('\\[')) return true
+    if (/\$[^$\n]+\$/.test(withoutEscapedDollars)) return true
+  }
+  return false
 }
 
 // ── 渲染缓存 ──────────────────────────────────────────────
@@ -294,16 +367,22 @@ const rawRenderCache = new Map<string, string>()
 
 function getCachedRender(input: string, sanitize = true): string {
   const cache = sanitize ? renderCache : rawRenderCache
+  const needsMath = contentHasMath(input)
+  // katex 未就绪：含公式的内容先按原文渲染且不落缓存，渲染器就绪后重算。
+  const bypassCache = needsMath && !mathRenderer
   // 命中：删除再插入以刷新为"最新"（近似 LRU）
-  if (cache.has(input)) {
+  if (!bypassCache && cache.has(input)) {
     const cached = cache.get(input)!
     cache.delete(input)
     cache.set(input, cached)
     return cached
   }
-  // 未命中：渲染并缓存（贴纸标记先展开成 <img>，再走 markdown + 消毒）
-  const html = md.render(expandStickerTags(input))
+  if (bypassCache) void ensureMathRenderer()
+  const renderer = needsMath && mathRenderer ? mathRenderer : baseRenderer
+  // 贴纸标记先展开成 <img>，再走 markdown + 消毒
+  const html = renderer.render(expandStickerTags(input))
   const output = sanitize ? sanitizeHtml(html) : html
+  if (bypassCache) return output
   if (cache.size >= RENDER_CACHE_MAX) {
     // 删除最早插入的条目
     const firstKey = cache.keys().next().value

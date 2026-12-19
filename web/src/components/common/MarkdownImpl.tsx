@@ -1,6 +1,12 @@
-import { useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { renderMarkdown, renderMarkdownRaw, contentNeedsIsolation } from '@/utils/markdown'
+import {
+  renderMarkdown,
+  renderMarkdownRaw,
+  contentNeedsIsolation,
+  isMathRendererReady,
+  subscribeMathRenderer,
+} from '@/utils/markdown'
 import { useMediaViewer } from '@/components/common/MediaViewer'
 import { HtmlSandbox } from '@/components/common/HtmlSandbox'
 import { CodeBlock } from '@/components/ui/code-block'
@@ -31,6 +37,17 @@ export function Markdown({
   /** 流式接收中：禁用沙箱，避免 iframe 因内容频繁变化而反复重载。 */
   streaming?: boolean
 }) {
+  const [mathReady, setMathReady] = useState(() => isMathRendererReady())
+  // katex 按需加载：就绪前含公式的内容按原文显示，就绪后重算一次。
+  useEffect(() => {
+    if (mathReady) return
+    if (isMathRendererReady()) {
+      setMathReady(true)
+      return
+    }
+    return subscribeMathRenderer(() => setMathReady(true))
+  }, [mathReady])
+
   const useSandbox = useMemo(() => {
     if (streaming || raw || !content) return false
     try {
@@ -42,7 +59,11 @@ export function Markdown({
     }
   }, [content, streaming, raw])
 
-  const html = useMemo(() => (raw ? renderMarkdownRaw(content) : renderMarkdown(content)), [content, raw])
+  const html = useMemo(() => {
+    // mathReady 变化时重算：公式渲染器就绪前按原文渲染，就绪后替换。
+    void mathReady
+    return raw ? renderMarkdownRaw(content) : renderMarkdown(content)
+  }, [content, raw, mathReady])
   const ref = useRef<HTMLDivElement>(null)
   const openMedia = useMediaViewer((s) => s.open)
   const [codeBlocks, setCodeBlocks] = useState<Array<{
