@@ -31,37 +31,9 @@ import { genUiToolProvider } from '@/genui/dataSources'
 import { handleGenUiAction, type GenUiActionEvent } from '@/genui/actionHandler'
 import { showError } from '@/lib/toast'
 import { confirmAction } from '@/components/common/ConfirmDialog'
+import { splitGenUiSegments } from '@/genui/segments'
 
-/** 识别 ` ```openui ` / ` ```oui ` 围栏；`openui` 是主名，`oui` 是简写容错。 */
-const FENCE_RE = /```(?:openui|oui)[ \t]*\r?\n([\s\S]*?)(?:```|$)/g
-
-interface Segment {
-  kind: 'text' | 'ui'
-  content: string
-}
-
-/**
- * 把正文切成文本段与 UI 段。
- *
- * 未闭合围栏（流式末尾）也会被识别为 UI 段，`open: true` 让调用方决定
- * 是否按流式渲染。
- */
-export function splitGenUiSegments(content: string): Array<Segment & { open?: boolean }> {
-  const segments: Array<Segment & { open?: boolean }> = []
-  let last = 0
-  FENCE_RE.lastIndex = 0
-  for (const match of content.matchAll(FENCE_RE)) {
-    const index = match.index ?? 0
-    if (index > last) segments.push({ kind: 'text', content: content.slice(last, index) })
-    const body = match[1] ?? ''
-    // match[0] 以 ``` 结尾说明围栏已闭合；否则是流式截断。
-    const closed = match[0].trimEnd().endsWith('```') && match[0].length > body.length
-    segments.push({ kind: 'ui', content: body.trim(), open: !closed })
-    last = index + match[0].length
-  }
-  if (last < content.length) segments.push({ kind: 'text', content: content.slice(last) })
-  return segments
-}
+export { splitGenUiSegments } from '@/genui/segments'
 
 export interface ChatGenUiBlockProps {
   content: string

@@ -1,10 +1,8 @@
 import * as React from 'react'
-import {
-  createHighlighterCore,
-  type HighlighterCore,
-  type ThemeRegistration,
+import type {
+  HighlighterCore,
+  ThemeRegistration,
 } from 'shiki/core'
-import { createJavaScriptRegexEngine } from 'shiki/engine/javascript'
 
 const languages = {
   bash: () => import('shiki/langs/shellscript.mjs'),
@@ -194,11 +192,17 @@ let highlighterPromise: Promise<HighlighterCore> | undefined
 const languagePromises = new Map<string, Promise<LoadedHighlighter | null>>()
 
 function getHighlighter() {
-  highlighterPromise ??= createHighlighterCore({
-    themes: [maxmaTheme],
-    langs: [],
-    engine: createJavaScriptRegexEngine({ forgiving: true }),
-  })
+  highlighterPromise ??= (async () => {
+    const [{ createHighlighterCore }, { createJavaScriptRegexEngine }] = await Promise.all([
+      import('shiki/core'),
+      import('shiki/engine/javascript'),
+    ])
+    return createHighlighterCore({
+      themes: [maxmaTheme],
+      langs: [],
+      engine: createJavaScriptRegexEngine({ forgiving: true }),
+    })
+  })()
   return highlighterPromise
 }
 

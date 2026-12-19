@@ -9,7 +9,7 @@
  */
 
 import { describe, expect, test } from 'bun:test'
-import { splitGenUiSegments } from '../src/genui/ChatGenUiBlock.tsx'
+import { hasGenUiSegment, splitGenUiSegments } from '../src/genui/segments.ts'
 
 describe('splitGenUiSegments', () => {
   test('无围栏 -> 单个 text 段，内容原样', () => {
@@ -46,5 +46,18 @@ describe('splitGenUiSegments', () => {
     expect(segs).toHaveLength(1)
     expect(segs[0]!.kind).toBe('text')
     expect(segs[0]!.content).toContain('console.log(1)')
+  })
+})
+
+describe('hasGenUiSegment', () => {
+  test('有 openui 围栏（含流式未闭合）返回 true', () => {
+    expect(hasGenUiSegment('看这个：\n```openui\nroot = Stack([m1])\n```')).toBe(true)
+    expect(hasGenUiSegment('```oui\nroot = Stack([])\n')).toBe(true)
+  })
+
+  test('普通文本与普通代码块返回 false', () => {
+    expect(hasGenUiSegment('普通回答')).toBe(false)
+    expect(hasGenUiSegment('```js\nconsole.log(1)\n```')).toBe(false)
+    expect(hasGenUiSegment('')).toBe(false)
   })
 })

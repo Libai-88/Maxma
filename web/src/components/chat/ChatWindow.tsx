@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, useCallback, useLayoutEffect, type KeyboardEvent as ReactKeyboardEvent } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, useCallback, useLayoutEffect, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { ArrowDown, Copy, Pencil, Pin, RefreshCw, Volume2, Square, MessageSquareQuote } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
@@ -16,7 +16,7 @@ import type { ChatTurn, ToolCall, TurnEvent } from '@/types'
 import type { ParsedRef } from '@/utils/references'
 import { cn } from '@/lib/utils'
 import { StickerRichText } from '@/components/common/StickerRichText'
-import { ChatGenUiBlock } from '@/genui/ChatGenUiBlock'
+import { hasGenUiSegment } from '@/genui/segments'
 import { Sticker } from '@/components/common/Sticker'
 import { HistoryImage } from '@/components/chat/HistoryImage'
 import { useFrontendStore } from '@/stores/frontend'
@@ -25,6 +25,9 @@ import { groupTurnActivity } from '@/lib/turnActivity'
 import { AskUserBlock, CopyButton, PlanCardView, toolToStep } from './ChatTurnParts'
 import { TurnReceipt } from './TurnReceipt'
 import { ConversationRoute } from './ConversationRoute'
+
+// 生成式 UI 渲染器与库（zod + OpenUI）只在正文出现 openui 围栏时加载。
+const ChatGenUiBlock = lazy(() => import('@/genui/ChatGenUiBlock').then((module) => ({ default: module.ChatGenUiBlock })))
 
 /**
  * 空回复占位文案（PLACEHOLDER-QUIET-001）。
@@ -266,7 +269,13 @@ function TurnBlock({
             <span data-slot="turn-cancelled" className="font-mono text-micro text-muted-foreground">已停止</span>
           ) : null}
           <div className="nd-prose text-body leading-relaxed">
-            <ChatGenUiBlock content={answerText} streaming={!turn.finalAnswer} onSendToChat={onSendToChat} />
+            {hasGenUiSegment(answerText) ? (
+              <Suspense fallback={null}>
+                <ChatGenUiBlock content={answerText} streaming={!turn.finalAnswer} onSendToChat={onSendToChat} />
+              </Suspense>
+            ) : (
+              <StickerRichText content={answerText} streaming={!turn.finalAnswer} />
+            )}
           </div>
           {turn.stickerUrl && <Sticker src={turn.stickerUrl} className="mt-1" />}
           <div className="flex min-h-7 w-full flex-wrap items-center gap-x-2 gap-y-1">

@@ -40,19 +40,23 @@ import path from "node:path";
 const ROOT = path.resolve(process.cwd(), "src");
 const BASELINE = path.resolve(process.cwd(), "scripts", "type-scale-baseline.json");
 
-/** 六档阶梯。任意字号按最近的档位归并。 */
+/** 字号阶梯。任意字号按最近的档位归并（与 index.css 的 @theme 一致）。 */
 const SCALE = {
-  10: "caption",
-  "10.5": "caption",
-  11: "caption",
-  "11.5": "meta",
-  12: "meta",
+  10: "micro",
+  "10.5": "micro",
+  11: "micro",
+  "11.5": "caption",
+  12: "caption",
   "12.5": "ui",
   13: "ui",
   14: "body",
-  15: "subtitle",
+  15: "body",
+  16: "subtitle",
   17: "subtitle",
+  18: "section",
   22: "display",
+  32: "title",
+  44: "hero",
 };
 
 const files = [];
@@ -101,7 +105,7 @@ for (const file of files) {
       const raw = m[1];
       const unit = m[2];
       const hint = unit === "px"
-        ? (SCALE[raw] ? `→ text-${SCALE[raw]}` : "→ 先决定它是 caption/meta/ui/body/subtitle/display 中的哪一档")
+        ? (SCALE[raw] ? `→ text-${SCALE[raw]}` : "→ 先决定它属于哪一档（见 dev_docs/design-system.md 字号表）")
         : `→ 换成 px 档位（${unit} 会随父级字号漂移）`;
       add("fontSize", rel, n, m[0], hint);
     }
@@ -192,6 +196,6 @@ for (const v of violations) {
     : `${v.file}:${v.lines.slice(v.allowed).slice(0, 3).join(",")}`;
   console.error(`  ${where}  ${v.token}  ${v.hint}`);
 }
-console.error("\n档位：caption 11 / meta 12 / ui 13 / body 14 / subtitle 16 / display 22");
+console.error("\n档位：micro 11 / caption 12 / meta 12 / ui 13 / body 15 / subtitle 17 / section 18 / display 22 / title 32 / hero 44");
 console.error("高度：elev-1（贴在页面上）/ elev-2（页面由它铺开）/ elev-3（浮在上面）");
 process.exit(1);
