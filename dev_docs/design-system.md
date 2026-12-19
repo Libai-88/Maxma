@@ -13,15 +13,16 @@
 
 ## 二、字号与圆角
 
-字号事实源是 `web/src/index.css` 的 `@theme`：
+字号事实源是 `web/src/index.css` 的 `@theme`（默认 `--fs-ui-scale: 1`、`--fs-code-scale: 1`，四档缩放只改这两个系数）：
 
 | token | 值 / 行高 | 用途 |
 | --- | --- | --- |
 | `text-micro` | 11px / 1.4 | 极小的辅助标签、trace、代码注记 |
 | `text-caption` | 12px / 1.45 | 分组标签、脚注、代码块、时间与计数 |
-| `text-meta` | 13px / 1.45 | 时间戳、标签、副文案、表格与行内信息 |
-| `text-ui` | 14px / 1.5 | 导航项、面板行、按钮、菜单项、表单 |
+| `text-meta` | 12px / 1.45 | 时间戳、标签、副文案、表格与行内信息 |
+| `text-ui` | 13px / 1.5 | 导航项、面板行、按钮、菜单项、表单 |
 | `text-body` | 15px / 1.7 | 消息正文、说明段落 |
+| `text-code` | 12.5px / 1.6 | 代码块与行内代码（跟随 `--fs-code-scale`） |
 | `text-subtitle` | 17px / 1.35 | 面板内小节标题、卡片标题 |
 | `text-display` | 22px / 1.2 | 指标大数、紧凑标题 |
 | `text-section` | 18px / 1.25 | 页面分区标题 |
@@ -33,7 +34,7 @@
 - 不写 `text-[13.5px]` 等任意字号；确需新尺寸时先确认能否用现有档位或通过字重、间距解决。
 - Tailwind 内置 `text-xs` / `text-sm` 保留给 shadcn 基础组件。
 - 数字列、耗时、Token 数使用 `tabular-nums`。
-- 圆角只用 `--radius-sm/md/lg/xl/2xl/3xl/4xl`（6/10/16/24/32/40/48px）或胶囊值，不写任意圆角字面量。
+- 圆角只用 `--radius-sm/md/lg/xl/2xl/3xl/4xl`（6/10/16/24/32/40/48px）、守卫允许的小尺寸字面量 3/4/12 与胶囊值 999px；守卫的圆角判定集是 3/4/6/12/16/24/32/999/9999，其余一律走 token。
 
 ## 三、动效
 
@@ -142,14 +143,13 @@ interactive     // transition-colors duration-fast ease-standard
 `ChatWindow` 的 `TurnBlock` 给非最后一轮的 `<article>` 加 `.turn-virtual`：
 
 ```css
-.turn-virtual { content-visibility: auto; contain-intrinsic-size: auto 600px; }
+.turn-virtual { contain: layout paint style; }
 ```
 
-Chromium 跳过屏外子树的样式、布局与绘制，不改变 DOM 与滚动位置。约束：
+`contain` 把每一轮的布局、绘制与样式影响限制在自身子树内，不改变 DOM 与滚动位置，也不跳过渲染。约束：
 
-- 屏外高度为估算值，滚动条在未访问区间可能偏短；`scrollToBottom()` 做多帧校正，访问过的轮次会记住实测高度。
-- 屏外内容不在渲染树中，页内 Ctrl+F 与跨屏选择只覆盖已渲染部分；全文检索走会话搜索。
-- React 组件仍挂载；这是渲染跳过，不是 DOM 虚拟化。
+- React 组件与 DOM 仍全部挂载；这是渲染隔离，不是 DOM 虚拟化。
+- 页内 Ctrl+F 与跨屏选择覆盖全部轮次；全文检索走会话搜索。
 
 ## 八、视觉验收
 

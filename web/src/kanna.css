@@ -671,7 +671,7 @@
   height: 28px;
   padding: 0 9px;
   border: 1px solid var(--nd-rule-strong);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: var(--nd-paper);
   color: var(--foreground);
   font: inherit;

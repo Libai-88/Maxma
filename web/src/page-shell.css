@@ -498,7 +498,7 @@
   grid-template-columns: 10px minmax(0, 1fr);
   gap: 9px;
   align-items: start;
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   padding: 6px 8px 7px 4px;
   text-align: left;
   transition: background-color 120ms var(--nd-ease);
@@ -885,7 +885,7 @@
   width: 24px;
   height: 24px;
   place-items: center;
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   color: var(--nd-quiet);
   transition: color 120ms var(--nd-ease), background-color 120ms var(--nd-ease);
 }
@@ -1034,7 +1034,7 @@
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 16px 24px;
   margin: 2px 0 2px 66px;
-  border-radius: 14px;
+  border-radius: var(--radius-lg);
   background: var(--nd-paper-sunken);
   padding: 16px 18px;
 }
@@ -1744,7 +1744,7 @@
   gap: 16px;
   overflow: hidden;
   border-left: 1px solid var(--nd-rule-strong);
-  border-radius: 22px 0 0 22px;
+  border-radius: var(--radius-xl) 0 0 var(--radius-xl);
   padding: 24px;
   background: var(--nd-paper);
   transform: none;
@@ -1958,7 +1958,7 @@
 .appearance-preview__compare select {
   height: 32px;
   border: 1px solid var(--nd-rule);
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   background: var(--nd-paper);
   padding: 0 26px 0 10px;
   color: var(--foreground);
@@ -2029,7 +2029,7 @@
   min-height: 410px;
   overflow: hidden;
   border: 1px solid var(--nd-rule);
-  border-radius: 20px;
+  border-radius: var(--radius-xl);
   background: var(--nd-canvas);
   color: var(--nd-ink);
   box-shadow: var(--nd-shadow-soft);
@@ -2120,7 +2120,7 @@
 
 .specimen-prose code,
 .specimen-code code {
-  border-radius: 5px;
+  border-radius: var(--radius-sm);
   background: var(--nd-paper-sunken);
   padding: 2px 5px;
   color: var(--nd-ink);
