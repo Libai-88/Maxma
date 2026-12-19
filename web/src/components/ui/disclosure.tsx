@@ -20,14 +20,16 @@ import { cn } from "@/lib/utils"
  */
 const ANIMATE_LIMIT = 600
 
-export function Disclosure({
+export function CollapsePanel({
   open,
   children,
   className,
+  innerClassName,
 }: {
   open: boolean
   children: React.ReactNode
   className?: string
+  innerClassName?: string
 }) {
   /** 首帧不渲染；展开过一次之后留在树上。 */
   const [mounted, setMounted] = React.useState(open)
@@ -78,8 +80,24 @@ export function Disclosure({
       )}
     >
       <div ref={innerRef} className="min-h-0 overflow-hidden" inert={!open}>
-        <div className="pt-2">{children}</div>
+        <div className={innerClassName}>{children}</div>
       </div>
     </div>
+  )
+}
+
+export function Disclosure({
+  open,
+  children,
+  className,
+}: {
+  open: boolean
+  children: React.ReactNode
+  className?: string
+}) {
+  return (
+    <CollapsePanel open={open} className={className} innerClassName="pt-2">
+      {children}
+    </CollapsePanel>
   )
 }

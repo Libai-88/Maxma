@@ -1,0 +1,780 @@
+.plan-approval {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.plan-objective-toggle {
+  width: fit-content;
+  margin-top: 0.45rem;
+  border-radius: var(--radius-sm);
+  color: var(--link);
+  font-size: var(--text-caption);
+  line-height: 1.4;
+}
+
+.plan-objective-toggle:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.plan-objective-toggle:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.plan-scope {
+  border: 1px solid var(--nd-rule-strong);
+  border-radius: var(--radius-xl);
+  background: var(--nd-paper-sunken);
+  padding: 1rem 1.1rem;
+}
+
+.plan-scope-head {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.plan-scope-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.9rem;
+  margin-top: 0.85rem;
+}
+
+.plan-scope-item {
+  min-width: 0;
+  border-top: 1px solid var(--nd-rule);
+  padding-top: 0.65rem;
+}
+
+.plan-scope-label {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: var(--nd-quiet);
+  font-size: var(--text-micro);
+  line-height: 1.4;
+}
+
+.plan-scope-tag {
+  margin-left: auto;
+  border: 1px solid var(--nd-rule);
+  border-radius: var(--radius-sm);
+  padding: 0.08rem 0.34rem;
+  color: var(--foreground);
+  font-family: var(--font-mono);
+  font-size: var(--text-micro);
+}
+
+.plan-scope-value {
+  margin-top: 0.35rem;
+  overflow: hidden;
+  color: var(--foreground);
+  font-family: var(--font-mono);
+  font-size: var(--text-caption);
+  line-height: 1.45;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.plan-scope-note {
+  margin-top: 0.85rem;
+  border-top: 1px solid var(--nd-rule);
+  padding-top: 0.7rem;
+  color: var(--muted-foreground);
+  font-size: var(--text-caption);
+  line-height: 1.55;
+}
+
+.plan-approval-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+  align-items: start;
+}
+
+.plan-review-paper,
+.plan-decision {
+  min-width: 0;
+  border: 1px solid var(--nd-rule);
+  border-radius: var(--radius-xl);
+  background: var(--nd-paper);
+  padding: 1.15rem;
+}
+
+.plan-decision {
+  border-color: var(--nd-rule-strong);
+  background: var(--nd-paper-sunken);
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.plan-paper-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  border-bottom: 1px solid var(--nd-rule-strong);
+  padding-bottom: 0.85rem;
+}
+
+.plan-paper-title {
+  margin-top: 0.25rem;
+  color: var(--foreground);
+  font-family: var(--font-heading);
+  font-size: 1.05rem;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  line-height: 1.35;
+}
+
+.plan-paper-count {
+  flex-shrink: 0;
+  border: 1px solid var(--nd-rule);
+  border-radius: var(--radius-sm);
+  padding: 0.2rem 0.45rem;
+  color: var(--nd-quiet);
+  font-family: var(--font-mono);
+  font-size: var(--text-micro);
+  line-height: 1.4;
+}
+
+.plan-steps {
+  list-style: none;
+  margin-top: 0.35rem;
+}
+
+.plan-step-row {
+  border-bottom: 1px solid var(--nd-rule);
+}
+
+.plan-step-row:last-child {
+  border-bottom: 0;
+}
+
+.plan-step {
+  display: grid;
+  grid-template-columns: 2rem minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 0.75rem;
+  width: 100%;
+  border-radius: var(--radius-md);
+  padding: 0.85rem 0.45rem;
+  text-align: left;
+}
+
+button.plan-step {
+  color: inherit;
+  transition: background-color 120ms var(--nd-ease);
+}
+
+button.plan-step:hover {
+  background: color-mix(in oklab, var(--foreground) 4%, transparent);
+}
+
+.plan-step-index {
+  padding-top: 0.16rem;
+  color: var(--nd-quiet);
+  font-family: var(--font-mono);
+  font-size: var(--text-micro);
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+}
+
+.plan-step-copy {
+  max-width: 68ch;
+  color: var(--foreground);
+  font-size: var(--text-ui);
+  line-height: 1.65;
+  white-space: pre-wrap;
+}
+
+.plan-full-plan {
+  border-top: 1px solid var(--nd-rule);
+  margin-top: 0.35rem;
+  padding-top: 0.75rem;
+}
+
+.plan-full-plan-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  border-radius: var(--radius-sm);
+  color: var(--link);
+  font-size: var(--text-caption);
+  line-height: 1.4;
+}
+
+.plan-full-plan-toggle:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.plan-full-plan-body {
+  margin-top: 0.75rem;
+  border: 1px solid var(--nd-rule);
+  border-radius: var(--radius-lg);
+  background: var(--nd-paper-sunken);
+  padding: 1rem 1.1rem;
+}
+
+.plan-primary-plan {
+  padding-top: 0.95rem;
+}
+
+.plan-markdown {
+  min-width: 0;
+}
+
+.plan-markdown .markdown-body {
+  color: var(--foreground);
+  font-family: var(--font-sans);
+  font-size: var(--text-body);
+  line-height: 1.78;
+}
+
+.plan-markdown .markdown-body :where(p, ul, ol, blockquote, h1, h2, h3, h4) {
+  max-width: 68ch;
+}
+
+.plan-markdown .markdown-body table {
+  width: 100%;
+}
+
+.plan-empty {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  margin-top: 0.9rem;
+  border-top: 1px solid var(--nd-rule);
+  border-bottom: 1px solid var(--nd-rule);
+  padding: 1rem 0.25rem;
+  color: var(--muted-foreground);
+  font-size: var(--text-ui);
+  line-height: 1.6;
+}
+
+.plan-edit-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  border-bottom: 1px solid var(--nd-rule);
+  margin-top: 0.55rem;
+  padding-bottom: 0.65rem;
+}
+
+.plan-edit-mode {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.38rem;
+  border-radius: var(--radius-md);
+  padding: 0.42rem 0.62rem;
+  color: var(--nd-quiet);
+  font-size: var(--text-caption);
+  line-height: 1.4;
+  transition: background-color 120ms var(--nd-ease), color 120ms var(--nd-ease);
+}
+
+.plan-edit-mode:hover {
+  color: var(--foreground);
+  background: color-mix(in oklab, var(--foreground) 4%, transparent);
+}
+
+.plan-edit-mode.is-active {
+  color: var(--foreground);
+  background: color-mix(in oklab, var(--foreground) 7%, transparent);
+}
+
+.plan-edit-mode > span {
+  font-family: var(--font-mono);
+  font-size: var(--text-micro);
+  color: var(--nd-quiet);
+}
+
+.plan-revision-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.9rem;
+  margin-top: 0.9rem;
+}
+
+.plan-step-nav {
+  min-width: 0;
+}
+
+.plan-step-nav-title {
+  color: var(--nd-quiet);
+  font-family: var(--font-mono);
+  font-size: var(--text-micro);
+  letter-spacing: 0.03em;
+  margin-bottom: 0.45rem;
+}
+
+.plan-step-nav ol {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+  gap: 0.3rem;
+}
+
+.plan-step-nav button {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  width: 100%;
+  border-radius: var(--radius-md);
+  padding: 0.48rem 0.55rem;
+  color: var(--muted-foreground);
+  font-size: var(--text-caption);
+  line-height: 1.45;
+  text-align: left;
+  transition: background-color 120ms var(--nd-ease), color 120ms var(--nd-ease);
+}
+
+.plan-step-nav button:hover:not(:disabled) {
+  color: var(--foreground);
+  background: color-mix(in oklab, var(--foreground) 5%, transparent);
+}
+
+.plan-step-nav button:disabled {
+  opacity: 0.42;
+}
+
+.plan-step-nav button .nd-index {
+  flex-shrink: 0;
+  padding-top: 0.12rem;
+}
+
+.plan-editor-wrap {
+  min-width: 0;
+}
+
+.plan-editor-label {
+  display: block;
+  margin-bottom: 0.4rem;
+  color: var(--nd-quiet);
+  font-size: var(--text-micro);
+}
+
+textarea.plan-editor {
+  field-sizing: content;
+  min-height: 24rem;
+  width: 100%;
+  resize: vertical;
+  border: 1px solid var(--nd-rule);
+  border-radius: var(--radius-lg);
+  background-color: var(--nd-paper-sunken) !important;
+  padding: 1rem 1.05rem;
+  color: var(--foreground);
+  font-family: var(--font-sans);
+  font-size: var(--text-body);
+  line-height: 1.75;
+  white-space: pre-wrap;
+}
+
+textarea.plan-editor:focus-visible {
+  border-color: var(--brand);
+}
+
+.plan-editor-foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.35rem 0.9rem;
+  margin-top: 0.45rem;
+  color: var(--nd-quiet);
+  font-family: var(--font-mono);
+  font-size: var(--text-micro);
+  line-height: 1.45;
+}
+
+.plan-editor-foot .is-over-limit {
+  color: var(--destructive);
+}
+
+.plan-diff {
+  border: 1px solid var(--nd-rule);
+  border-radius: var(--radius-lg);
+  background: var(--nd-paper-sunken);
+  margin-top: 0.9rem;
+  overflow: hidden;
+  padding: 0.35rem 0;
+}
+
+.plan-diff-line {
+  display: grid;
+  grid-template-columns: 1.25rem 2.5rem minmax(0, 1fr);
+  gap: 0.45rem;
+  border-left: 2px solid transparent;
+  padding: 0.22rem 0.75rem 0.22rem 0.55rem;
+  font-family: var(--font-mono);
+  font-size: var(--text-micro);
+  line-height: 1.55;
+}
+
+.plan-diff-line.is-added {
+  border-left-color: var(--success);
+  background: color-mix(in oklab, var(--success) 9%, transparent);
+}
+
+.plan-diff-line.is-removed {
+  border-left-color: var(--destructive);
+  background: color-mix(in oklab, var(--destructive) 9%, transparent);
+}
+
+.plan-diff-sign {
+  color: var(--nd-quiet);
+  text-align: center;
+}
+
+.plan-diff-line.is-added .plan-diff-sign {
+  color: var(--success);
+}
+
+.plan-diff-line.is-removed .plan-diff-sign {
+  color: var(--destructive);
+}
+
+.plan-diff-number {
+  color: var(--nd-faint);
+  text-align: right;
+  user-select: none;
+}
+
+.plan-diff-line code {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  color: var(--foreground);
+  font: inherit;
+}
+
+.plan-diff-omitted,
+.plan-diff-empty {
+  padding: 0.55rem 0.9rem;
+  color: var(--nd-quiet);
+  font-family: var(--font-mono);
+  font-size: var(--text-micro);
+}
+
+.plan-diff-empty {
+  margin-top: 0.9rem;
+  border: 1px solid var(--nd-rule);
+  border-radius: var(--radius-lg);
+  background: var(--nd-paper-sunken);
+  font-family: var(--font-sans);
+  font-size: var(--text-caption);
+}
+
+.plan-decision-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.plan-change-count {
+  color: var(--nd-quiet);
+  font-family: var(--font-mono);
+  font-size: var(--text-micro);
+}
+
+.plan-timer {
+  border: 1px solid var(--nd-rule);
+  border-radius: var(--radius-lg);
+  background: var(--nd-paper);
+  padding: 0.78rem 0.85rem;
+}
+
+.plan-timer.is-urgent {
+  border-color: color-mix(in oklab, var(--status-warn) 48%, var(--nd-rule));
+  background: color-mix(in oklab, var(--status-warn) 6%, var(--nd-paper));
+}
+
+.plan-timer.is-expired {
+  border-color: color-mix(in oklab, var(--destructive) 48%, var(--nd-rule));
+  background: color-mix(in oklab, var(--destructive) 6%, var(--nd-paper));
+}
+
+.plan-timer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.plan-timer-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.38rem;
+  color: var(--nd-quiet);
+  font-size: var(--text-micro);
+}
+
+.plan-timer-value {
+  color: var(--foreground);
+  font-family: var(--font-mono);
+  font-size: var(--text-caption);
+  font-variant-numeric: tabular-nums;
+}
+
+.plan-timer.is-urgent .plan-timer-label,
+.plan-timer.is-urgent .plan-timer-value {
+  color: var(--status-warn);
+}
+
+.plan-timer.is-expired .plan-timer-label,
+.plan-timer.is-expired .plan-timer-value {
+  color: var(--destructive);
+}
+
+.plan-timer-track {
+  height: 0.22rem;
+  margin-top: 0.6rem;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--nd-rule);
+}
+
+.plan-timer-track > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--brand);
+  transition: width 900ms linear;
+}
+
+.plan-timer.is-urgent .plan-timer-track > span {
+  background: var(--status-warn);
+}
+
+.plan-timer.is-expired .plan-timer-track > span {
+  background: var(--destructive);
+}
+
+.plan-grant-note {
+  border-left: 2px solid var(--nd-rule-strong);
+  padding-left: 0.75rem;
+  color: var(--muted-foreground);
+  font-size: var(--text-caption);
+  line-height: 1.55;
+}
+
+.plan-grant-note p + p {
+  margin-top: 0.22rem;
+}
+
+.plan-note-field label {
+  display: block;
+  margin-bottom: 0.35rem;
+  color: var(--nd-quiet);
+  font-size: var(--text-micro);
+}
+
+textarea.plan-note-input,
+textarea.plan-reject-input {
+  border: 1px solid var(--nd-rule);
+  border-radius: var(--radius-md);
+  background-color: var(--nd-paper) !important;
+  padding: 0.65rem 0.75rem;
+  font-size: var(--text-caption);
+  line-height: 1.55;
+}
+
+.plan-decision-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 0.52rem;
+}
+
+.plan-note-toggle {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 0.35rem;
+  border-radius: var(--radius-sm);
+  color: var(--link);
+  font-size: var(--text-caption);
+  line-height: 1.4;
+}
+
+.plan-note-toggle:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.plan-confirm-box,
+.plan-reject-box {
+  border: 1px solid color-mix(in oklab, var(--destructive) 34%, var(--nd-rule));
+  border-radius: var(--radius-lg);
+  background: color-mix(in oklab, var(--destructive) 5%, var(--nd-paper));
+  padding: 0.8rem;
+}
+
+.plan-confirm-box p,
+.plan-reject-box p {
+  color: var(--muted-foreground);
+  font-size: var(--text-caption);
+  line-height: 1.5;
+}
+
+.plan-reject-box h3 {
+  color: var(--foreground);
+  font-size: var(--text-ui);
+  font-weight: 600;
+  margin-bottom: 0.2rem;
+}
+
+.plan-reject-box textarea {
+  margin-top: 0.65rem;
+}
+
+.plan-confirm-actions,
+.plan-reject-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin-top: 0.65rem;
+}
+
+.plan-decision-alert {
+  border-left: 2px solid var(--status-warn);
+  padding-left: 0.65rem;
+  color: var(--muted-foreground);
+  font-size: var(--text-caption);
+  line-height: 1.5;
+}
+
+.plan-decision-alert.is-error {
+  border-left-color: var(--destructive);
+  color: var(--destructive);
+}
+
+.plan-receipt {
+  border: 1px solid var(--nd-rule);
+  border-radius: var(--radius-lg);
+  background: var(--nd-paper-sunken);
+}
+
+.plan-receipt-summary {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  list-style: none;
+  padding: 0.78rem 0.95rem;
+  cursor: pointer;
+}
+
+.plan-receipt-summary::-webkit-details-marker {
+  display: none;
+}
+
+.plan-receipt-summary.is-static {
+  cursor: default;
+}
+
+.plan-receipt-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  flex-shrink: 0;
+  border: 1px solid var(--nd-rule);
+  border-radius: 999px;
+  color: var(--link);
+}
+
+.plan-receipt-chevron {
+  transition: transform 140ms var(--nd-ease);
+}
+
+.plan-receipt[open] > .plan-receipt-summary .plan-receipt-chevron {
+  transform: rotate(180deg);
+}
+
+.plan-receipt-body {
+  border-top: 1px solid var(--nd-rule);
+  padding: 0.8rem 0.95rem 0.9rem;
+}
+
+.plan-receipt-reason + .plan-receipt-plan {
+  margin-top: 0.75rem;
+}
+
+.plan-receipt-plan > summary {
+  width: fit-content;
+  cursor: pointer;
+  color: var(--link);
+  font-size: var(--text-caption);
+}
+
+.plan-receipt-markdown {
+  margin-top: 0.65rem;
+}
+
+.plan-receipt-markdown .markdown-body {
+  font-size: var(--text-caption);
+  line-height: 1.7;
+}
+
+.plan-edit-mode:focus-visible,
+.plan-full-plan-toggle:focus-visible,
+.plan-step-nav button:focus-visible,
+.plan-note-toggle:focus-visible,
+.plan-receipt-summary:focus-visible,
+button.plan-step:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+@container (min-width: 900px) {
+  .plan-approval-grid {
+    grid-template-columns: minmax(0, 1fr) minmax(17rem, 21rem);
+  }
+
+  .plan-decision {
+    position: sticky;
+    top: 1rem;
+  }
+}
+
+@container (min-width: 1000px) {
+  .plan-revision-layout.has-steps {
+    grid-template-columns: minmax(10rem, 13rem) minmax(0, 1fr);
+  }
+
+  .plan-step-nav ol {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@container (max-width: 640px) {
+  .plan-scope-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .plan-review-paper,
+  .plan-decision {
+    padding: 0.9rem;
+    border-radius: var(--radius-lg);
+  }
+
+  .plan-step {
+    gap: 0.55rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .plan-timer-track > span,
+  .plan-receipt-chevron,
+  button.plan-step,
+  .plan-edit-mode,
+  .plan-step-nav button {
+    transition: none;
+  }
+}

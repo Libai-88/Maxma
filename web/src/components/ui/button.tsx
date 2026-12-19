@@ -3,19 +3,19 @@ import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "@/lib/utils"
 
 const buttonVariants = cva(
-  "group/button inline-flex shrink-0 items-center justify-center rounded-md border border-transparent bg-clip-padding text-ui font-medium whitespace-nowrap transition-colors duration-fast ease-standard outline-none select-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30 disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-2 aria-invalid:ring-destructive/20 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+  "group/button inline-flex shrink-0 items-center justify-center rounded-md border border-transparent bg-clip-padding text-ui font-medium whitespace-nowrap transition-[color,background-color,border-color,box-shadow,scale] duration-fast ease-standard outline-none select-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30 disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-2 aria-invalid:ring-destructive/20 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
   {
     variants: {
       variant: {
-        default: "bg-primary text-primary-foreground hover:bg-primary/[0.88]",
+        default: "press-scale bg-primary text-primary-foreground hover:bg-primary/[0.88]",
         outline:
-          "border-border bg-transparent hover:border-foreground/25 hover:bg-foreground/[0.05]",
+          "press-scale border-border bg-transparent hover:border-foreground/25 hover:bg-foreground/[0.05]",
         secondary:
-          "bg-secondary text-secondary-foreground hover:bg-foreground/[0.08]",
+          "press-scale bg-secondary text-secondary-foreground hover:bg-foreground/[0.08]",
         ghost:
-          "hover:bg-foreground/[0.06] hover:text-foreground aria-expanded:bg-foreground/[0.08]",
+          "press-scale hover:bg-foreground/[0.06] hover:text-foreground aria-expanded:bg-foreground/[0.08]",
         destructive:
-          "border-destructive/35 bg-transparent text-destructive hover:bg-destructive/10 focus-visible:border-destructive/50 focus-visible:ring-destructive/20",
+          "press-scale border-destructive/35 bg-transparent text-destructive hover:bg-destructive/10 focus-visible:border-destructive/50 focus-visible:ring-destructive/20",
         link: "text-link underline-offset-4 hover:underline",
       },
       size: {

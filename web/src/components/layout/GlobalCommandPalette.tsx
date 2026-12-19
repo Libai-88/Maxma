@@ -188,7 +188,7 @@ export function GlobalCommandPalette({
         role="dialog"
         aria-modal="true"
         aria-label="全局命令面板"
-        className="w-[min(560px,calc(100vw-2rem))] overflow-hidden rounded-xl border border-[var(--nd-rule-strong)] bg-popover/95 text-foreground elev-3"
+        className="motion-pop-in w-[min(560px,calc(100vw-2rem))] overflow-hidden rounded-xl border border-[var(--nd-rule-strong)] bg-popover/95 text-foreground elev-3"
         onPointerDown={(event) => event.stopPropagation()}
         onKeyDown={(event) => {
           if (event.key === 'Escape') {

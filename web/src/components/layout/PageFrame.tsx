@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { ChevronDown } from 'lucide-react'
+import { CollapsePanel } from '@/components/ui/disclosure'
 import { cn } from '@/lib/utils'
 
 /**
@@ -109,10 +110,12 @@ export function Disclosure({
         </span>
         <span className="page-disclosure-action">
           {open ? '收起' : '展开'}
-          <ChevronDown className={cn('size-3.5 transition-transform duration-150', open && 'rotate-180')} aria-hidden />
+          <ChevronDown className={cn('size-3.5 transition-transform duration-fast ease-out-quint', open && 'rotate-180')} aria-hidden />
         </span>
       </button>
-      {open ? <div className={cn('page-disclosure-body', bodyClassName)}>{children}</div> : null}
+      <CollapsePanel open={open} innerClassName={cn('page-disclosure-body', bodyClassName)}>
+        {children}
+      </CollapsePanel>
     </div>
   )
 }

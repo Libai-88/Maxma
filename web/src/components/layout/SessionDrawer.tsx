@@ -149,7 +149,7 @@ export function SessionDrawer({ open, onClose }: { open: boolean; onClose: () =>
   }
 
   return (
-    <div className="flex h-full w-64 shrink-0 flex-col border-r border-[var(--nd-rule-strong)] bg-background" aria-label="会话列表">
+    <div className="motion-drawer-left-in flex h-full w-64 shrink-0 flex-col border-r border-[var(--nd-rule-strong)] bg-background" aria-label="会话列表">
       <div className="flex h-14 items-center justify-between border-b border-[var(--nd-rule-strong)] px-4">
         <span className="font-mono text-micro text-muted-foreground">sessions</span>
         <div className="flex items-center gap-1">

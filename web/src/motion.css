@@ -1,0 +1,53 @@
+/*
+ * Shared micro-motion. Only transform and opacity run here; colour and border
+ * transitions stay with the component that owns them. The global
+ * prefers-reduced-motion block in index.css removes these animations.
+ */
+@media (prefers-reduced-motion: no-preference) {
+  .motion-overlay-in {
+    animation: motion-overlay-in 140ms var(--ease-standard, cubic-bezier(0.2, 0, 0, 1)) both;
+  }
+
+  .motion-pop-in {
+    animation: motion-pop-in 180ms var(--ease-out-quint, cubic-bezier(0.22, 1, 0.36, 1)) both;
+  }
+
+  .motion-drawer-left-in {
+    animation: motion-drawer-left-in 180ms var(--ease-out-quint, cubic-bezier(0.22, 1, 0.36, 1)) both;
+  }
+
+  .motion-drawer-right-in {
+    animation: motion-drawer-right-in 180ms var(--ease-out-quint, cubic-bezier(0.22, 1, 0.36, 1)) both;
+  }
+
+  .press-scale:active {
+    scale: 0.97;
+    transition-duration: 75ms;
+  }
+
+  @keyframes motion-overlay-in {
+    from {
+      opacity: 0;
+    }
+  }
+
+  @keyframes motion-pop-in {
+    from {
+      transform: translateY(-6px) scale(0.985);
+    }
+  }
+
+  @keyframes motion-drawer-left-in {
+    from {
+      opacity: 0;
+      transform: translateX(-8px);
+    }
+  }
+
+  @keyframes motion-drawer-right-in {
+    from {
+      opacity: 0;
+      transform: translateX(10px);
+    }
+  }
+}

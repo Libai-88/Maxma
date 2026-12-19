@@ -109,14 +109,14 @@ function CommandPalette({
 
   return (
     <div
-      className="fixed inset-0 z-[80] flex items-start justify-center bg-background/60 px-4 pt-[16vh] backdrop-blur-sm"
+      className="motion-overlay-in fixed inset-0 z-[80] flex items-start justify-center bg-background/60 px-4 pt-[16vh] backdrop-blur-sm"
       onPointerDown={onClose}
     >
       <div
         role="dialog"
         aria-modal="true"
         aria-label="命令面板"
-        className="w-[min(440px,calc(100vw-2rem))] overflow-hidden rounded-xl border border-border bg-popover text-foreground"
+        className="motion-pop-in w-[min(440px,calc(100vw-2rem))] overflow-hidden rounded-xl border border-border bg-popover text-foreground"
         onPointerDown={(event) => event.stopPropagation()}
       >
         <div className="flex items-center gap-2 border-b border-border px-3 py-2.5">
@@ -195,7 +195,7 @@ function PanePicker({
         id="workbench-pane-picker"
         role="dialog"
         aria-label="工作台面板"
-        className="absolute inset-x-2 top-full z-50 mt-1 overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground elev-3"
+        className="motion-pop-in absolute inset-x-2 top-full z-50 mt-1 overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground elev-3"
         onPointerDown={(event) => event.stopPropagation()}
         onKeyDown={keyDown}
       >
@@ -450,7 +450,8 @@ export function WorkbenchHost({ isOpen, onArtifactAction, allTurns, sessionId, t
     <>
       <aside ref={paneRef}
         className={cn(
-          'flex min-w-0 flex-col overflow-hidden border-l border-border',
+          'flex min-w-0 flex-col overflow-hidden',
+          isOpen && 'border-l border-border',
           fullBleed ? 'absolute inset-0 z-20 w-auto bg-background' : 'relative shrink-0 bg-[var(--nd-paper-sunken)]',
           !fullBleed && 'transition-[width] duration-base ease-out-quint',
           /* 窄窗/最大化时是盖住对话的整块覆层，没有宽度可过渡；不给它一个入场淡入，
@@ -469,7 +470,7 @@ export function WorkbenchHost({ isOpen, onArtifactAction, allTurns, sessionId, t
         data-maximized={maximized ? 'true' : 'false'}
         data-narrow-overlay={narrowOverlay ? 'true' : 'false'}
       >
-        {!fullBleed && (
+        {!fullBleed && isOpen && (
           <div
             role="separator"
             aria-orientation="vertical"

@@ -124,6 +124,10 @@
   background: color-mix(in oklab, var(--foreground) 4%, transparent);
 }
 
+.page-disclosure-trigger:active {
+  background: color-mix(in oklab, var(--foreground) 7%, transparent);
+}
+
 .page-disclosure-title {
   display: block;
   font-size: 0.9375rem;

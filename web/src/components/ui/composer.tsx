@@ -188,7 +188,7 @@ function Composer({
           disabled={!stops && !ready}
           onClick={stops ? onStop : submit}
           className={cn(
-            "size-8 shrink-0 rounded-md bg-transparent transition-colors duration-fast ease-standard hover:bg-accent",
+            "size-8 shrink-0 rounded-md bg-transparent hover:bg-accent",
             stops
               ? "text-muted-foreground hover:text-foreground"
               : ready

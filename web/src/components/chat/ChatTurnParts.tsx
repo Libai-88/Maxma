@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Check, Copy, Gauge, X } from 'lucide-react'
+import { Check, Copy, X } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { AskCard } from '@/components/ui/ask-card'
@@ -9,7 +9,7 @@ import { safeCopyText } from '@/lib/clipboard'
 import { cn } from '@/lib/utils'
 import { toolDisplayName } from '@/components/tools/_shared/displayNames'
 import { isInteractionPending } from '@/lib/pendingInteractions'
-import type { AskUserInteraction, ToolCall, TurnUsage } from '@/types'
+import type { AskUserInteraction, ToolCall } from '@/types'
 import type { PlanCard } from '@/types/chatEvents/interaction'
 import type { ChatWindowProps } from './ChatWindow'
 
@@ -367,54 +367,5 @@ export function CopyButton({ text, label = '复制' }: { text: string; label?: s
     >
       {copied ? <Check /> : <Copy />}
     </Button>
-  )
-}
-
-function fmtTokens(n: number | null): string {
-  if (n === null) return '—'
-  if (n < 1000) return String(n)
-  if (n < 1_000_000) return `${(n / 1000).toFixed(1)}K`
-  return `${(n / 1_000_000).toFixed(2)}M`
-}
-
-/**
- * 每轮用量脚注（pi 的 `llm_usage` / `answer.usage` 派生）。
- *
- * pi 会在每次模型请求结束时给出 input/output/cacheRead/cacheWrite 与耗时；
- * fallback 或多步轮次会有多次请求，这里按轮累加（耗时取最后一次，那是产出
- * 最终回答的那次）。缓存预热单独标出——它真实读取缓存，但不进命中率。
- */
-export function TurnUsageBadge({ usage }: { usage: TurnUsage }) {
-  const parts: string[] = []
-  // 0/0 不是"这轮没消耗"，是渠道没上报 usage（spark 直连就只给耗时）。
-  // 照实显示会读成"模型没读我的字"，所以整项略去，在 title 里说明。
-  const tokensReported = (usage.inputTokens ?? 0) > 0 || (usage.outputTokens ?? 0) > 0
-  if (tokensReported) {
-    parts.push(`↑${fmtTokens(usage.inputTokens)} ↓${fmtTokens(usage.outputTokens)}`)
-  }
-  if (usage.cacheReadTokens !== null && usage.cacheReadTokens > 0) parts.push(`缓存读 ${fmtTokens(usage.cacheReadTokens)}`)
-  if (usage.durationMs !== null) {
-    parts.push(usage.durationMs < 1000 ? `${Math.round(usage.durationMs)}ms` : `${(usage.durationMs / 1000).toFixed(1)}s`)
-  }
-  if (usage.requests > 1) parts.push(`${usage.requests} 次请求`)
-  if (usage.warmCalls > 0) parts.push(`预热 ${usage.warmCalls} 次`)
-  if (usage.cacheStatus === 'unknown') parts.push('缓存未观测')
-  const model = usage.model?.trim()
-  const friendlyModel = model ? (model.split('/').pop() || model) : '本轮用量'
-  const detail = [
-    [usage.provider, model].filter(Boolean).join(' / '),
-    parts.join(' · '),
-    tokensReported ? '' : '该渠道未上报 token 用量',
-  ].filter(Boolean).join(' · ')
-  return (
-    <span
-      data-slot="turn-usage"
-      role="img"
-      className="ml-1 inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground/65 transition-colors duration-fast ease-standard hover:bg-foreground/5 hover:text-foreground"
-      title={detail || undefined}
-      aria-label={detail || friendlyModel}
-    >
-      <Gauge className="size-3.5" aria-hidden />
-    </span>
   )
 }

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { NavLink, useLocation, useNavigate } from 'react-router-dom'
+import { useAutoAnimate } from '@formkit/auto-animate/react'
 import {
   Blocks,
   Brain,
@@ -25,6 +26,7 @@ import { useHealthStore } from '@/stores/health'
 import { useSessionStore } from '@/stores/session'
 import { safeGetItem, safeSetItem } from '@/lib/storage'
 import { formatSessionWhen, sessionTitle, sessionWhen } from '@/lib/sessionMeta'
+import { sessionTabSignal } from '@/lib/sessionTabSignal'
 import { startNewSession } from '@/lib/sessionIntent'
 import { cn } from '@/lib/utils'
 
@@ -111,6 +113,11 @@ export function KannaSidebar({
   const isActive = (to: string) =>
     to === '/' ? location.pathname === '/' : location.pathname === to || location.pathname.startsWith(`${to}/`)
 
+  // 最近对话最多 14 行：新建、重命名重排时保持位置连续，不用于消息流或长列表。
+  const [recentListRef] = useAutoAnimate<HTMLDivElement>({
+    duration: 140,
+    easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+  })
   const recentSessions = useMemo(() => sessions.slice(0, 14), [sessions])
   const anyStreaming = useMemo(
     () => Object.values(statuses).some((status) => status.isStreaming),
@@ -252,11 +259,12 @@ export function KannaSidebar({
                   全部
                 </button>
               </div>
-              <div className="kanna-session-list">
-                {recentSessions.length === 0 && <p className="kanna-empty-note">还没有对话</p>}
+              {recentSessions.length === 0 && <p className="kanna-empty-note">还没有对话</p>}
+              <div ref={recentListRef} className="kanna-session-list">
                 {recentSessions.map((session) => {
                   const active = session.session_id === sessionId
                   const status = statuses[session.session_id]
+                  const signal = sessionTabSignal(status)
                   const title = sessionTitle(session)
                   const when = formatSessionWhen(sessionWhen(session))
                   return (
@@ -265,11 +273,15 @@ export function KannaSidebar({
                       type="button"
                       className={cn('kanna-session-row', active && 'is-active')}
                       aria-current={active ? 'page' : undefined}
-                      title={title}
+                      title={[title, signal.dotLabel].filter(Boolean).join(' · ')}
                       onClick={() => void openSession(session.session_id)}
                     >
-                      {status?.isStreaming ? (
-                        <StatusDot tone="primary" pulse label="正在生成" />
+                      {signal.dotTone ? (
+                        <StatusDot
+                          tone={signal.dotTone}
+                          pulse={signal.dotTone === 'primary'}
+                          label={signal.dotLabel ?? undefined}
+                        />
                       ) : (
                         <span className="kanna-session-bullet" aria-hidden="true" />
                       )}

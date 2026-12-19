@@ -13,7 +13,12 @@ const base = { isStreaming: false, isAwaitingUser: false, disconnectedAt: null, 
 
 describe('sessionTabSignal', () => {
   test('没有状态时不画点', () => {
-    expect(sessionTabSignal(undefined)).toEqual({ dotTone: null, dotLabel: null, titleSuffix: null })
+    expect(sessionTabSignal(undefined)).toEqual({
+      dotTone: null,
+      dotLabel: null,
+      statusLabel: null,
+      titleSuffix: null,
+    })
     expect(sessionTabSignal(base).dotTone).toBeNull()
   })
 
@@ -24,6 +29,7 @@ describe('sessionTabSignal', () => {
   test('断线优先于"后台输出中"：断着还画输出中是假话', () => {
     const signal = sessionTabSignal({ ...base, isStreaming: true, disconnectedAt: 1_000 })
     expect(signal.dotLabel).toBe('连接已断开')
+    expect(signal.statusLabel).toBe('已断开')
     expect(signal.titleSuffix).toContain('连接已断开')
   })
 
@@ -36,11 +42,14 @@ describe('sessionTabSignal', () => {
   test('流式中/等待审批各自有点', () => {
     expect(sessionTabSignal({ ...base, isStreaming: true }).dotLabel).toBe('后台输出中')
     expect(sessionTabSignal({ ...base, isAwaitingUser: true }).dotLabel).toBe('等待审批')
+    expect(sessionTabSignal({ ...base, isStreaming: true }).statusLabel).toBe('生成中')
+    expect(sessionTabSignal({ ...base, isAwaitingUser: true }).statusLabel).toBe('待确认')
   })
 
   test('有未完成轮次（模型报错/中断）也有标记，并说明可重试', () => {
     const signal = sessionTabSignal({ ...base, failedTurnIndex: 2 })
     expect(signal.dotLabel).toBe('有未完成的回复')
+    expect(signal.statusLabel).toBe('待重试')
     expect(signal.titleSuffix).toContain('可重试')
   })
 })

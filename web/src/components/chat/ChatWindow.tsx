@@ -22,7 +22,8 @@ import { HistoryImage } from '@/components/chat/HistoryImage'
 import { useFrontendStore } from '@/stores/frontend'
 import { ActivityGroup } from '@/components/chat/ActivityGroup'
 import { groupTurnActivity } from '@/lib/turnActivity'
-import { AskUserBlock, CopyButton, PlanCardView, TurnUsageBadge, toolToStep } from './ChatTurnParts'
+import { AskUserBlock, CopyButton, PlanCardView, toolToStep } from './ChatTurnParts'
+import { TurnReceipt } from './TurnReceipt'
 
 /**
  * 空回复占位文案（PLACEHOLDER-QUIET-001）。
@@ -266,7 +267,7 @@ function TurnBlock({
             <ChatGenUiBlock content={answerText} streaming={!turn.finalAnswer} onSendToChat={onSendToChat} />
           </div>
           {turn.stickerUrl && <Sticker src={turn.stickerUrl} className="mt-1" />}
-          <div className="flex min-h-7 flex-wrap items-center gap-0.5">
+          <div className="flex min-h-7 w-full flex-wrap items-center gap-x-2 gap-y-1">
             <div
               className={cn(
                 'flex items-center gap-0.5 transition-opacity duration-fast ease-standard group-hover/answer:opacity-100 focus-within:opacity-100',
@@ -301,7 +302,7 @@ function TurnBlock({
                 </Button>
               )}
             </span>
-            {turn.usage && <TurnUsageBadge usage={turn.usage} />}
+            {turn.usage && <TurnReceipt usage={turn.usage} />}
           </div>
         </div>
       )}

@@ -11,6 +11,7 @@
 @import "./liquid-glass.css";
 @import "./page-shell.css";
 @import "./cowork-handoff.css";
+@import "./plan-approval.css";
 @import "./settings-shell.css";
 @import "./settings-controls.css";
 @import "./settings-conversation.css";
@@ -18,6 +19,7 @@
 @import "./settings-feedback.css";
 @import "./markdown.css";
 @import "./code-block.css";
+@import "./motion.css";
 
 /* Night Desk scale. Six reading sizes are enough; title and hero are display
    faces, not another row of body copy. `text-micro` exists because 72 places

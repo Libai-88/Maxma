@@ -25,6 +25,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import {
+  approvalPayload,
   coworkStepLabel,
   isPlanApproval,
   pendingApprovals,
@@ -47,8 +48,10 @@ import {
 import { CoworkArtifactStudio } from './CoworkArtifactStudio'
 import { ArtifactsList, FileBackupsSection } from './TaskDetailArtifacts'
 import { TaskPassportCard } from './TaskPassportCard'
-import { PlanApprovalCard, ToolApprovalCard } from './ApprovalCards'
-
+import { ToolApprovalCard } from './ApprovalCards'
+import { PlanApprovalWorkbench } from './PlanApprovalWorkbench'
+import { PlanDecisionReceipt, type LocalPlanDecision } from './PlanDecisionReceipt'
+import { plainPlanStepText, type PlanDecisionAction, type PlanDecisionResult } from './planApprovalModel'
 
 function StepsTimeline({ steps }: { steps: CoworkStep[] }) {
   if (steps.length === 0) {
@@ -72,7 +75,7 @@ function StepsTimeline({ steps }: { steps: CoworkStep[] }) {
                   'text-ui',
                   step.status === 'completed' ? 'text-muted-foreground line-through decoration-[var(--nd-rule-strong)]' : 'text-foreground',
                 )}>
-                  {step.label}
+                  {plainPlanStepText(step.label)}
                 </span>
                 <span className="font-mono text-micro text-muted-foreground">{coworkStepLabel(step.status)}</span>
               </div>
@@ -170,11 +173,12 @@ function EventLog({ events }: { events: CoworkEvent[] }) {
   )
 }
 
-function DetailActions({ onAccept, onPackage, hasArtifacts, handoffRecovery }: {
+function DetailActions({ onAccept, onPackage, hasArtifacts, handoffRecovery, quiet = false }: {
   onAccept: () => void
   onPackage: () => void
   hasArtifacts: boolean
   handoffRecovery: boolean
+  quiet?: boolean
 }) {
   const task = useCoworkStore((state) => state.detail?.task ?? null)
   const action = useCoworkStore((state) => state.action)
@@ -231,7 +235,7 @@ function DetailActions({ onAccept, onPackage, hasArtifacts, handoffRecovery }: {
           </Button>
         )}
         {canPause && (
-          <Button size="sm" variant="outline" disabled={busy} onClick={() => void pauseTask()}>
+          <Button size="sm" variant={quiet ? 'ghost' : 'outline'} disabled={busy} onClick={() => void pauseTask()}>
             {action === 'pause' ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : <Pause className="size-3.5" aria-hidden />}
             暂停
           </Button>
@@ -249,7 +253,13 @@ function DetailActions({ onAccept, onPackage, hasArtifacts, handoffRecovery }: {
           </Button>
         )}
         {canCancel && (
-          <Button size="sm" variant="destructive" disabled={busy} onClick={() => void cancelTask()}>
+          <Button
+            size="sm"
+            variant={quiet ? 'ghost' : 'destructive'}
+            className={quiet ? 'text-destructive' : undefined}
+            disabled={busy}
+            onClick={() => void cancelTask()}
+          >
             {action === 'cancel' ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : <Square className="size-3.5" aria-hidden />}
             取消
           </Button>
@@ -331,6 +341,8 @@ export function TaskDetail({
   const [acceptNote, setAcceptNote] = useState('')
   const [actionNote, setActionNote] = useState('')
   const [packageBusy, setPackageBusy] = useState(false)
+  const [objectiveExpanded, setObjectiveExpanded] = useState(false)
+  const [planDecision, setPlanDecision] = useState<LocalPlanDecision | null>(null)
   const titleRef = useRef<HTMLHeadingElement | null>(null)
   const detailArtifacts = detail?.artifacts
 
@@ -359,8 +371,6 @@ export function TaskDetail({
     const timer = setInterval(() => { void refreshDetail() }, 2000)
     return () => clearInterval(timer)
   }, [studio, refreshDetail])
-
-
 
   function openAccept(): void {
     if (!detail) return
@@ -395,7 +405,6 @@ export function TaskDetail({
       setAcceptBusy(false)
     }
   }
-
 
   async function exportArtifact(artifact: CoworkArtifact): Promise<void> {
     setActionNote('')
@@ -439,6 +448,43 @@ export function TaskDetail({
     setActionNote(`已恢复 ${baseName(backup.original_path)}；恢复前版本也已自动备份。`)
   }
 
+  async function handlePlanDecide(
+    approvalId: string,
+    action: PlanDecisionAction,
+    options?: { reason?: string; modified_plan?: string },
+  ): Promise<PlanDecisionResult> {
+    const current = useCoworkStore.getState()
+    const approval = current.detail?.approvals.find((item) => item.id === approvalId)
+    const task = current.detail?.task
+    const payload = approval ? approvalPayload(approval) : {}
+    const originalPlan = typeof payload.plan_text === 'string' ? payload.plan_text : ''
+    const reason = options?.reason?.trim() ?? ''
+    await decideApproval(approvalId, action, options)
+    const after = useCoworkStore.getState()
+    if (after.error) return { ok: false, error: after.error }
+    if (!task || after.detail?.task.id !== task.id) return { ok: false, error: '任务已切换，请回到原任务完成审批。' }
+    if (after.detail.approvals.some((item) => item.id === approvalId && item.status === 'pending')) {
+      return { ok: false, error: '审批尚未完成，请稍后重试。' }
+    }
+    setPlanDecision({
+      taskId: task.id,
+      approvalId,
+      runId: approval?.run_id ?? current.detail?.latest_run?.id ?? null,
+      action,
+      reason,
+      submittedPlan: action === 'modify' && options?.modified_plan ? options.modified_plan : originalPlan || null,
+      decidedAt: new Date().toISOString(),
+    })
+    if (action !== 'reject') setDetailTab('steps')
+    return { ok: true }
+  }
+
+  useEffect(() => {
+    if (!planDecision || planDecision.action === 'reject') return
+    const frame = window.requestAnimationFrame(() => document.getElementById('detail-tab-steps')?.focus())
+    return () => window.cancelAnimationFrame(frame)
+  }, [planDecision])
+
   if (detailLoading && !detail) {
     return (
       <div className="flex h-full items-center justify-center gap-2 text-sm text-muted-foreground">
@@ -466,30 +512,49 @@ export function TaskDetail({
     : []
   const artifactApprovals = pending.filter((approval) => approval.kind === 'export' || approval.kind === 'delete')
   const busy = Boolean(action)
+  const isPlanReview = Boolean(planApproval)
 
   return (
     <div className="flex min-h-full flex-col gap-5 bg-[var(--nd-paper)] p-5">
-      <header className="nd-case">
+      <header className={cn('nd-case', isPlanReview && 'plan-review-case')}>
         <div className="nd-case-head">
           <div className="nd-case-kicker">
             <StatusPill status={task.status} />
             <ConnectBadge connection={connection} />
-            <span className="inline-flex items-center gap-1.5">
-              {task.data_policy === 'local_only' ? <HardDrive className="size-3" aria-hidden /> : <ShieldCheck className="size-3" aria-hidden />}
-              {task.data_policy === 'local_only' ? '仅本地 · 0 云端请求' : '允许云端'}
-            </span>
+            {!isPlanReview && (
+              <span className="inline-flex items-center gap-1.5">
+                {task.data_policy === 'local_only' ? <HardDrive className="size-3" aria-hidden /> : <ShieldCheck className="size-3" aria-hidden />}
+                {task.data_policy === 'local_only' ? '仅本地 · 0 云端请求' : '允许云端'}
+              </span>
+            )}
             {latestRun && <span>第 {latestRun.attempt} 次运行</span>}
           </div>
           <div className="mt-4 flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
             <div className="min-w-0 flex-1">
               <h1 ref={titleRef} tabIndex={-1} className="nd-title outline-none">{task.title}</h1>
-              <p className="nd-prose mt-3 whitespace-pre-wrap text-muted-foreground">{task.objective}</p>
+              <p className={cn(
+                'nd-prose mt-3 whitespace-pre-wrap text-muted-foreground',
+                isPlanReview && !objectiveExpanded && 'line-clamp-2',
+              )}>
+                {task.objective}
+              </p>
+              {isPlanReview && task.objective.length > 100 && (
+                <button
+                  type="button"
+                  className="plan-objective-toggle"
+                  aria-expanded={objectiveExpanded}
+                  onClick={() => setObjectiveExpanded((value) => !value)}
+                >
+                  {objectiveExpanded ? '收起目标原文' : '展开目标原文'}
+                </button>
+              )}
             </div>
             <DetailActions
               onAccept={openAccept}
               onPackage={() => void downloadPackage()}
               hasArtifacts={artifacts.length > 0 && !packageBusy}
               handoffRecovery={Boolean(recoveryNotice && task.status === 'draft')}
+              quiet={isPlanReview}
             />
           </div>
         </div>
@@ -523,11 +588,14 @@ export function TaskDetail({
         </button>
       )}
 
+      <PlanDecisionReceipt detail={detail} local={planDecision} />
       {planApproval && (
-        <PlanApprovalCard
+        <PlanApprovalWorkbench
+          key={planApproval.id}
+          task={task}
           approval={planApproval}
           busy={busy}
-          onDecide={(id, act, options) => void decideApproval(id, act, options)}
+          onDecide={handlePlanDecide}
         />
       )}
       {toolApprovals.map((approval) => (

@@ -42,12 +42,12 @@ export function CanvasCardsDrawer({
   return (
     <>
       <div
-        className="absolute inset-0 z-20 bg-foreground/15"
+        className="motion-overlay-in absolute inset-0 z-20 bg-foreground/15"
         role="presentation"
         onClick={onClose}
         onKeyDown={(event) => { if (event.key === 'Escape') onClose() }}
       />
-      <aside className="elev-3 absolute inset-y-0 right-0 z-30 flex w-[min(340px,88%)] flex-col border-l border-border/70 bg-background">
+      <aside className="motion-drawer-right-in elev-3 absolute inset-y-0 right-0 z-30 flex w-[min(340px,88%)] flex-col border-l border-border/70 bg-background">
         <div className="flex items-center justify-between border-b border-border/60 px-3 py-2.5">
           <div>
             <h3 className="text-xs font-medium text-foreground">资料卡片</h3>

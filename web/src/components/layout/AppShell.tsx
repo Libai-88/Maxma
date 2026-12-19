@@ -18,37 +18,49 @@ const SessionDrawer = lazy(() => import('@/components/layout/SessionDrawer').the
 const GlobalCommandPalette = lazy(() => import('@/components/layout/GlobalCommandPalette').then((module) => ({ default: module.GlobalCommandPalette })))
 const MediaViewer = lazy(() => import('@/components/common/MediaViewer').then((module) => ({ default: module.MediaViewer })))
 
-/**
- * 懒加载浮层的占位。
- *
- * `Suspense fallback={null}` 的代价：第一次按 Ctrl+K 时 chunk 还在路上，
- * 屏幕上一片空白，看起来像快捷键没生效。占位先把遮罩与面板外壳画出来，
- * 真实面板到了再换进去——用户看到的是"正在开"，不是"没反应"。
- *
- * 2026-12：原来这里是 9 条手写的 `animate-pulse`，还混着 `bg-muted` 与
- * `bg-muted/60` 两种深浅，同一屏里像两套加载态。改用共享 `<Skeleton>`，
- * 一种底色、一种节奏，行高对齐真实行（36px），换真内容时不跳。
- */
+/** 懒加载浮层的占位：外壳尺寸与真实面板一致，chunk 到位时不跳。 */
 function OverlaySkeleton({ side }: { side: 'center' | 'left' }) {
+  if (side === 'left') {
+    return (
+      <div
+        className="motion-drawer-left-in flex h-full w-64 shrink-0 flex-col border-r border-[var(--nd-rule-strong)] bg-background"
+        aria-busy="true"
+        aria-label="正在打开会话列表"
+      >
+        <div className="flex h-14 shrink-0 items-center justify-between border-b border-[var(--nd-rule-strong)] px-4">
+          <Skeleton className="h-3 w-16" />
+          <div className="flex gap-1">
+            <Skeleton className="size-7 rounded-md" />
+            <Skeleton className="size-7 rounded-md" />
+          </div>
+        </div>
+        <div className="flex flex-col gap-1.5 p-3">
+          <Skeleton className="h-8 w-full rounded-md" />
+          {[0, 1, 2, 3, 4].map((row) => (
+            <Skeleton key={row} className="h-8 w-full rounded-md" />
+          ))}
+        </div>
+      </div>
+    )
+  }
+
   return (
-    <div className="fixed inset-0 z-50 bg-black/15 backdrop-blur-[2px]" aria-busy="true" aria-label="正在打开">
-      {side === 'center' ? (
-        <div className="mx-auto mt-[12vh] w-[min(680px,92vw)] rounded-xl border border-border bg-popover p-2 elev-3">
-          <div className="mb-2 flex items-center gap-2 px-2 py-1.5">
-            <Skeleton className="size-4 rounded-md" />
-            <Skeleton className="h-3 w-28" />
-          </div>
-          <div className="flex flex-col gap-1">
-            {[0, 1, 2].map((row) => <Skeleton key={row} className="h-9" />)}
-          </div>
+    <div
+      className="fixed inset-0 z-[90] flex items-start justify-center bg-black/30 px-4 pt-[12vh] backdrop-blur-md"
+      aria-busy="true"
+      aria-label="正在打开命令面板"
+    >
+      <div className="motion-pop-in w-[min(560px,calc(100vw-2rem))] overflow-hidden rounded-xl border border-[var(--nd-rule-strong)] bg-popover/95 text-foreground elev-3">
+        <div className="flex items-center gap-2.5 border-b border-[var(--nd-rule)] px-4 py-3">
+          <Skeleton className="size-4 rounded-md" />
+          <Skeleton className="h-3.5 w-32" />
         </div>
-      ) : (
-        <div className="h-full w-[min(360px,84vw)] border-r border-border bg-popover p-3 elev-3">
-          <div className="flex flex-col gap-2">
-            {[0, 1, 2, 3].map((row) => <Skeleton key={row} className="h-9" />)}
-          </div>
+        <div className="flex flex-col gap-1 p-1.5">
+          {[0, 1, 2, 3, 4].map((row) => (
+            <Skeleton key={row} className="h-8 w-full rounded-md" />
+          ))}
         </div>
-      )}
+      </div>
     </div>
   )
 }
@@ -138,12 +150,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </main>
       </div>
       {paletteOpen && (
-        <Suspense fallback={<OverlaySkeleton side="center" />}>
-          <GlobalCommandPalette
-            onClose={() => setPaletteOpen(false)}
-            onOpenSessions={() => setSessionDrawerOpen(true)}
-          />
-        </Suspense>
+        <div className="motion-overlay-in relative z-[90]">
+          <Suspense fallback={<OverlaySkeleton side="center" />}>
+            <GlobalCommandPalette
+              onClose={() => setPaletteOpen(false)}
+              onOpenSessions={() => setSessionDrawerOpen(true)}
+            />
+          </Suspense>
+        </div>
       )}
       <Toaster position="bottom-right" />
       <ConfirmDialog />

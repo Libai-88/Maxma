@@ -9,7 +9,6 @@ import { Plus, Upload, X } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 
 import { api } from '@/api'
-import { StatusDot } from '@/components/ui/status-dot'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
@@ -25,6 +24,52 @@ import { showToast } from '@/lib/toast'
 import { focusRingInset } from '@/lib/ui'
 import { cn } from '@/lib/utils'
 import { ChatHeader } from './ChatHeader'
+
+function SessionNameEditor({
+  value,
+  onChange,
+  onCommit,
+  onCancel,
+  ariaLabel,
+  className,
+}: {
+  value: string
+  onChange: (value: string) => void
+  onCommit: () => void
+  onCancel: () => void
+  ariaLabel: string
+  className?: string
+}) {
+  const inputRef = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    inputRef.current?.focus()
+    inputRef.current?.select()
+  }, [])
+
+  return (
+    <input
+      ref={inputRef}
+      value={value}
+      maxLength={80}
+      spellCheck={false}
+      aria-label={ariaLabel}
+      className={cn('session-name-input', className)}
+      onChange={(event) => onChange(event.target.value)}
+      onBlur={onCommit}
+      onKeyDown={(event) => {
+        event.stopPropagation()
+        if (event.key === 'Enter') {
+          event.preventDefault()
+          onCommit()
+        } else if (event.key === 'Escape') {
+          event.preventDefault()
+          onCancel()
+        }
+      }}
+    />
+  )
+}
 
 export function SessionTabs({ children }: { children?: ReactNode }) {
   const navigate = useNavigate()
@@ -51,6 +96,12 @@ export function SessionTabs({ children }: { children?: ReactNode }) {
     cwd: string
     switchNow: boolean
   } | null>(null)
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const [nameDraft, setNameDraft] = useState('')
+  const [savingName, setSavingName] = useState(false)
+  const renameStartRef = useRef('')
+  const finishRenameRef = useRef(false)
+  const restoreEditFocusRef = useRef<string | null>(null)
 
   async function openImport(file: File | undefined) {
     if (!file || importing) return
@@ -151,6 +202,56 @@ export function SessionTabs({ children }: { children?: ReactNode }) {
     return tabLabelsById.get(id) ?? tabLabel({ session_id: id })
   }
 
+  function beginRename(id: string) {
+    if (savingName || editingId) return
+    finishRenameRef.current = false
+    const explicitName = sessions.find((session) => session.session_id === id)?.name?.trim()
+    const initialName = (explicitName || titleOf(id)).slice(0, 80)
+    renameStartRef.current = initialName
+    setNameDraft(initialName)
+    setEditingId(id)
+  }
+
+  async function finishRename(id: string, commit: boolean) {
+    if (finishRenameRef.current) return
+    finishRenameRef.current = true
+    const currentName = (sessions.find((session) => session.session_id === id)?.name ?? '').trim()
+    const nextName = nameDraft.trim()
+    const initialName = renameStartRef.current.trim()
+    restoreEditFocusRef.current = id
+    setEditingId(null)
+    window.setTimeout(() => { finishRenameRef.current = false }, 0)
+    if (!commit || nextName === initialName || (!nextName && !currentName)) return
+    setSavingName(true)
+    try {
+      await api.setSessionName(id, nextName)
+      await refreshSessions()
+    } catch (error) {
+      showToast(`重命名失败：${error instanceof Error ? error.message : String(error)}`, 'error')
+    } finally {
+      setSavingName(false)
+    }
+  }
+
+  useEffect(() => {
+    const id = restoreEditFocusRef.current
+    if (!id || editingId) return
+    restoreEditFocusRef.current = null
+    requestAnimationFrame(() => {
+      if (document.getElementById('session-title')) {
+        document.getElementById('session-title')?.focus()
+        return
+      }
+      const tab = [...(listRef.current?.querySelectorAll<HTMLElement>('[role="tab"]') ?? [])]
+        .find((element) => element.dataset.sessionId === id)
+      tab?.focus()
+    })
+  }, [editingId])
+
+  useEffect(() => {
+    if (editingId && editingId !== sessionId) setEditingId(null)
+  }, [editingId, sessionId])
+
   async function close(id: string) {
     const remaining = ids.filter((item) => item !== id)
     closeTab(id)
@@ -177,6 +278,7 @@ export function SessionTabs({ children }: { children?: ReactNode }) {
 
   const current = sessions.find((session) => session.session_id === sessionId)
   const title = sessionTitle(current ?? (sessionId ? { session_id: sessionId } : null))
+  const singleSignal = sessionId ? sessionTabSignal(statuses[sessionId]) : null
   const listRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
     listRef.current?.querySelector('[aria-selected="true"]')?.parentElement?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
@@ -185,7 +287,27 @@ export function SessionTabs({ children }: { children?: ReactNode }) {
   return (
     <header className="session-bar flex h-12 shrink-0 items-center gap-1 border-b border-[var(--nd-rule)] pr-2 pl-12 md:px-3">
       {ids.length <= 1 && (
-        <ChatHeader title={title} fixed={current?.is_const} onClose={sessionId ? () => void close(sessionId) : undefined} />
+        editingId && sessionId ? (
+          <div className="flex min-w-0 flex-1 items-center">
+            <SessionNameEditor
+              value={nameDraft}
+              onChange={setNameDraft}
+              onCommit={() => void finishRename(sessionId, true)}
+              onCancel={() => void finishRename(sessionId, false)}
+              ariaLabel="会话名称"
+              className="session-name-input--header"
+            />
+          </div>
+        ) : (
+          <ChatHeader
+            title={title}
+            fixed={current?.is_const}
+            onClose={sessionId ? () => void close(sessionId) : undefined}
+            statusLabel={singleSignal?.statusLabel}
+            statusTone={singleSignal?.dotTone}
+            onRename={sessionId ? () => beginRename(sessionId) : undefined}
+          />
+        )
       )}
       <div ref={listRef} className={cn('min-w-0 flex-1 items-center gap-1 overflow-x-auto scrollbar-none', ids.length > 1 ? 'flex' : 'hidden')} role="tablist" aria-label="并行会话">
         {ids.map((id) => {
@@ -196,7 +318,7 @@ export function SessionTabs({ children }: { children?: ReactNode }) {
           return (
             <span
               key={id}
-              draggable={ids.length > 1}
+              draggable={ids.length > 1 && editingId !== id}
               data-dragging={draggingId === id ? 'true' : undefined}
               data-drop-target={dropTargetId === id && draggingId !== id ? 'true' : undefined}
               onDragStart={(event) => {
@@ -222,7 +344,7 @@ export function SessionTabs({ children }: { children?: ReactNode }) {
                 setDropTargetId(null)
               }}
               className={cn(
-                'group flex min-w-24 max-w-44 flex-1 items-center text-meta',
+                'group flex min-w-28 max-w-52 flex-1 items-center text-meta',
                 isKanna
                   ? 'kanna-session-tab'
                   : 'border-b-2',
@@ -232,52 +354,77 @@ export function SessionTabs({ children }: { children?: ReactNode }) {
                 dropTargetId === id && draggingId !== id && 'is-drop-target',
               )}
             >
-              <button
-                type="button"
-                role="tab"
-                aria-selected={active}
-                className={cn(
-                  'flex min-w-0 flex-1 items-center gap-1.5 text-left',
-                  isKanna ? 'h-8 rounded-full px-3' : 'px-2 py-2',
-                  focusRingInset,
-                )}
-                title={`${titleOf(id)}${signal.titleSuffix ?? ''}`}
-                onClick={() => { if (!active) void switchSession(id) }}
-                onKeyDown={(event) => {
-                  if (!event.altKey || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return
-                  const index = ids.indexOf(id)
-                  const target = ids[index + (event.key === 'ArrowLeft' ? -1 : 1)]
-                  if (!target) return
-                  event.preventDefault()
-                  reorderTab(id, target)
-                }}
-              >
-                {signal.dotTone && (
-                  <StatusDot
-                    tone={signal.dotTone}
-                    pulse={signal.dotTone === 'primary'}
-                    label={signal.dotLabel ?? undefined}
-                  />
-                )}
-                <span className="truncate">{tabLabelOf(id)}</span>
-                {(status?.unreadEvents ?? 0) > 0 && !active && (
-                  <span className="shrink-0 font-mono text-micro nd-clash">{status?.unreadEvents}</span>
-                )}
-              </button>
-              <button
-                type="button"
-                className={cn(
-                  'shrink-0 text-muted-foreground transition-opacity duration-fast ease-standard hover:text-foreground',
-                  focusRingInset,
-                  isKanna
-                    ? 'mr-1 rounded-full p-1.5 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100'
-                    : cn('rounded-sm p-2.5', active ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100'),
-                )}
-                aria-label={`关闭会话 ${titleOf(id)}`}
-                onClick={() => void close(id)}
-              >
-                <X className="size-3" />
-              </button>
+              {editingId === id ? (
+                <SessionNameEditor
+                  value={nameDraft}
+                  onChange={setNameDraft}
+                  onCommit={() => void finishRename(id, true)}
+                  onCancel={() => void finishRename(id, false)}
+                  ariaLabel={`重命名会话 ${titleOf(id)}`}
+                  className="mx-1 min-w-0 flex-1"
+                />
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    data-session-id={id}
+                    className={cn(
+                      'flex min-w-0 flex-1 items-center gap-1.5 text-left',
+                      isKanna ? 'h-8 rounded-full px-3' : 'px-2 py-2',
+                      focusRingInset,
+                    )}
+                    title={`${titleOf(id)}${signal.titleSuffix ?? ''}${ids.length > 1 ? ' · 双击重命名' : ''}`}
+                    onClick={() => { if (!active) void switchSession(id) }}
+                    onDoubleClick={(event) => {
+                      event.preventDefault()
+                      beginRename(id)
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key === 'F2') {
+                        event.preventDefault()
+                        beginRename(id)
+                        return
+                      }
+                      if (!event.altKey || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return
+                      const index = ids.indexOf(id)
+                      const target = ids[index + (event.key === 'ArrowLeft' ? -1 : 1)]
+                      if (!target) return
+                      event.preventDefault()
+                      reorderTab(id, target)
+                    }}
+                  >
+                    {signal.statusLabel && (
+                      <span
+                        className="session-tab-state shrink-0"
+                        data-tone={signal.dotTone ?? 'muted'}
+                        title={signal.dotLabel ?? undefined}
+                      >
+                        {signal.statusLabel}
+                      </span>
+                    )}
+                    <span className="truncate">{tabLabelOf(id)}</span>
+                    {(status?.unreadEvents ?? 0) > 0 && !active && (
+                      <span className="shrink-0 font-mono text-micro nd-clash">{status?.unreadEvents}</span>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    className={cn(
+                      'shrink-0 text-muted-foreground transition-opacity duration-fast ease-standard hover:text-foreground',
+                      focusRingInset,
+                      isKanna
+                        ? 'mr-1 rounded-full p-1.5 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100'
+                        : cn('rounded-sm p-2.5', active ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100'),
+                    )}
+                    aria-label={`关闭会话 ${titleOf(id)}`}
+                    onClick={() => void close(id)}
+                  >
+                    <X className="size-3" />
+                  </button>
+                </>
+              )}
             </span>
           )
         })}
