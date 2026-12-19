@@ -65,7 +65,8 @@ web/src/main.tsx
   - `recap.ts`：闲置回顾
 - Store：`stores/` 包含 `activity`、`capabilities`、`chat`、`cowork`、`extensionUi`、`frontend`、`health`、`jetHub`、`metrics`、`onboarding`、`plugin`、`provider`、`session`、`sessionTabs`、`workbench`。
 - 组件：`components/layout/`（AppShell、KannaSidebar、Sidebar、FrontendPicker、SessionDrawer、命令面板）、`components/chat/`（对话、输入、模型选择、权限、协作、验收建议、会话树、贴纸）、`components/workbench/`（工作台宿主与各 Pane、Konva 设计画布）、`components/cowork/`、`components/extensions/`、`components/providers/`、`components/mcp/`、`components/jetHub/`、`components/common/`、`components/ui/`、`components/tools/_shared/`。
-- 生成式 UI：`genui/` 包含 `library.tsx`（组件/动作白名单与 schema 提示词）、`ChatGenUiBlock.tsx`、`actionHandler.ts`、`dataSources.ts`、`ChartView.tsx`、`chartGeometry.ts`。
+- 模型页：`views/ProvidersView.tsx` 只做拼装；状态与请求在 `hooks/useProvidersPage.ts`；展示组件在 `components/providers/`（Runway 行、添加来源、创建表单、授权、高级设置）；预设与模型范围纯函数在 `lib/providerPresets.ts`、`lib/providerScope.ts`。
+- 生成式 UI：`genui/` 包含 `library.tsx`（组件/动作白名单与 schema 提示词）、`segments.ts`（围栏切分与存在性判断）、`ChatGenUiBlock.tsx`、`actionHandler.ts`、`dataSources.ts`、`ChartView.tsx`、`chartGeometry.ts`。
 - 样式层顺序在 `index.css` 固定：
   1. `solid-glass.css` — 基础 token、材质、动效、层级
   2. `theme-palettes.css` — 五套主题家族 × 浅/深共 10 组语义 token
