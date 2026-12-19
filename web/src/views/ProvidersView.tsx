@@ -5,11 +5,12 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
 import { Spinner } from '@/components/ui/spinner'
+import { StatusDot } from '@/components/ui/status-dot'
 import { confirmAction } from '@/components/common/ConfirmDialog'
 import { showToast } from '@/lib/toast'
 import type { ProviderConfig } from '@/types'
 import { ProviderEditDialog } from '@/components/providers/ProviderEditDialog'
-import { CheckCircle2, ChevronDown, ChevronRight, Cpu, Download, MemoryStick, MonitorCog, MoreHorizontal, Plus, RefreshCw, Trash2, XCircle } from 'lucide-react'
+import { ArrowDown, ArrowUp, CheckCircle2, ChevronDown, ChevronRight, Cpu, Download, MemoryStick, MonitorCog, Plus, RefreshCw, Trash2 } from 'lucide-react'
 import { Disclosure, PageFrame, PageHeader, PageSection } from '@/components/layout/PageFrame'
 import { useSessionStore } from '@/stores/session'
 import type { ModelAuthProvider } from '@/api/modelAuth'
@@ -17,6 +18,7 @@ import { getModelSelection } from '@/lib/modelSelection'
 import { shortModelName } from '@/lib/modelOptions'
 import { useChatStore } from '@/stores/chat'
 import { useSetting } from '@/hooks/useSetting'
+import { moveProviderId, orderProviderRunway, type ProviderRunwayEntry } from '@/lib/providerRunway'
 
 const PRESETS: Array<{ id: string; label: string; baseUrl: string }> = [
   { id: 'openai', label: 'OpenAI', baseUrl: 'https://api.openai.com/v1' },
@@ -37,6 +39,49 @@ const PRESETS: Array<{ id: string; label: string; baseUrl: string }> = [
   { id: 'magpie', label: 'Magpie 网关', baseUrl: 'http://127.0.0.1:3425/v1' },
 ]
 
+function providerKindLabel(provider: ProviderConfig): string {
+  if (provider.builtin) return '内置免费'
+  if (provider.provider_type === 'anthropic') return 'Anthropic'
+  if (provider.provider_type === 'ollama' || provider.provider_type === 'lmstudio') return '本地服务'
+  return provider.provider_type || 'OpenAI 兼容'
+}
+
+function credentialLabel(provider: ProviderConfig): string {
+  if (provider.builtin) return '由 Maxma 管理'
+  if (provider.api_key_status === 'decrypt_failed') return '凭据不可解密'
+  if (provider.api_key_configured === false) return '未配置 Key'
+  return '凭据可用'
+}
+
+interface RunwayHealth {
+  label: string
+  detail: string
+  tone: 'success' | 'warning' | 'error' | 'muted'
+  latencyMs: number | null
+}
+
+function runwayHealth(
+  provider: ProviderConfig,
+  local: { ok: boolean; message?: string; latencyMs?: number } | undefined,
+): RunwayHealth {
+  const latencyMs = local?.latencyMs ?? provider.health_latency_ms ?? null
+  if (local) {
+    return local.ok
+      ? { label: '连接正常', detail: local.message || '刚完成的连接测试通过', tone: 'success', latencyMs }
+      : { label: '连接失败', detail: local.message || '连接测试未通过', tone: 'error', latencyMs }
+  }
+  if (provider.health_status === 'ok') {
+    return { label: '最近检测正常', detail: provider.health_summary || provider.health_detail || '后台健康检查正常', tone: 'success', latencyMs }
+  }
+  if (provider.health_status === 'degraded') {
+    return { label: '需要关注', detail: provider.health_summary || provider.health_detail || '最近一次健康检查降级', tone: 'warning', latencyMs }
+  }
+  if (provider.health_status === 'error') {
+    return { label: '最近检测失败', detail: provider.health_summary || provider.health_detail || '最近一次健康检查失败', tone: 'error', latencyMs }
+  }
+  return { label: '尚未检测', detail: '还没有可用的最近健康结果', tone: 'muted', latencyMs }
+}
+
 export default function ProvidersView() {
   const availableModels = useChatStore((s) => s.availableModels)
   const [providers, setProviders] = useState<ProviderConfig[]>([])
@@ -47,7 +92,7 @@ export default function ProvidersView() {
   const [editingProvider, setEditingProvider] = useState<ProviderConfig | null>(null)
   const [form, setForm] = useState({ label: '', provider_type: 'openai', base_url: PRESETS[0].baseUrl, api_key: '', supports_vision: false })
   const [testing, setTesting] = useState<string | null>(null)
-  const [health, setHealth] = useState<Record<string, { ok: boolean; message?: string }>>({})
+  const [health, setHealth] = useState<Record<string, { ok: boolean; message?: string; latencyMs?: number }>>({})
   const [discovering, setDiscovering] = useState<string | null>(null)
   const [rechecking, setRechecking] = useState<string | null>(null)
   const [modelAuthProviders, setModelAuthProviders] = useState<ModelAuthProvider[]>([])
@@ -70,6 +115,7 @@ export default function ProvidersView() {
   const enabledModelsSetting = useSetting<string[]>('enabledModels', [])
   const [enabledModelsDraft, setEnabledModelsDraft] = useState<string[]>([])
   const [scopeSaving, setScopeSaving] = useState(false)
+  const [reordering, setReordering] = useState<string | null>(null)
   const [modelScopeQuery, setModelScopeQuery] = useState('')
   const [expandedModelProviders, setExpandedModelProviders] = useState<Set<string>>(new Set())
 
@@ -295,7 +341,7 @@ export default function ProvidersView() {
     try {
       // 用已保存的 Key 测（旧实现如此；表单里的「测试连接」才测输入的 Key）
       const res = await api.testExistingProvider(id)
-      setHealth((h) => ({ ...h, [id]: { ok: res.status === 'ok', message: res.detail ?? undefined } }))
+      setHealth((h) => ({ ...h, [id]: { ok: res.status === 'ok', message: res.detail ?? undefined, latencyMs: res.latency_ms ?? undefined } }))
     } catch (e) {
       setHealth((h) => ({ ...h, [id]: { ok: false, message: e instanceof Error ? e.message : String(e) } }))
     } finally { setTesting(null) }
@@ -323,7 +369,7 @@ export default function ProvidersView() {
     setRechecking(pid)
     try {
       const res = await api.checkProviderHealth(pid)
-      setHealth((h) => ({ ...h, [pid]: { ok: res.status === 'ok', message: res.detail ?? res.summary ?? undefined } }))
+      setHealth((h) => ({ ...h, [pid]: { ok: res.status === 'ok', message: res.detail ?? res.summary ?? undefined, latencyMs: res.latency_ms ?? undefined } }))
       await load()
     } catch (e) {
       showToast('检测失败: ' + (e instanceof Error ? e.message : String(e)), 'error')
@@ -376,6 +422,26 @@ export default function ProvidersView() {
 
   const toggleActions = (pid: string) => setOpenActions((state) => ({ ...state, [pid]: !state[pid] }))
 
+  const runway = useMemo(() => orderProviderRunway(providers), [providers])
+  const enabledRunway = useMemo(() => runway.filter((entry) => entry.provider.enabled !== false), [runway])
+
+  const moveProvider = async (provider: ProviderConfig, direction: -1 | 1) => {
+    const pid = provider.id ?? provider.label
+    const ids = runway.map((entry) => entry.provider.id ?? entry.provider.label)
+    const next = moveProviderId(ids, pid, direction)
+    if (!next || reordering) return
+    setReordering(pid)
+    try {
+      const result = await api.reorderProviders(next)
+      setProviders(result.providers ?? [])
+      showToast(direction < 0 ? `已将 ${provider.label} 上移` : `已将 ${provider.label} 下移`)
+    } catch (error) {
+      showToast('调整渠道顺序失败：' + (error instanceof Error ? error.message : String(error)), 'error')
+    } finally {
+      setReordering(null)
+    }
+  }
+
   const selection = getModelSelection()
   const providerId = selection.providerId || availableModels[0]?.provider
   const modelName = selection.modelName || availableModels[0]?.name
@@ -407,85 +473,184 @@ export default function ProvidersView() {
             actions={<span className="nd-meta">{providers.filter((p) => p.enabled !== false).length} 个启用</span>}
           >
             {loadError ? (
-              <div className="rounded-lg border border-[var(--nd-rule)] bg-[var(--nd-paper)] px-5 py-8">
+              <div className="provider-state-panel">
                 <p className="font-heading text-section text-foreground">读取渠道失败</p>
                 <p className="mt-2 text-body text-muted-foreground">{loadError}</p>
                 <Button className="mt-3" variant="outline" onClick={() => void load()}>重试</Button>
               </div>
             ) : providers.length === 0 ? (
-              <div className="rounded-lg border border-[var(--nd-rule)] bg-[var(--nd-paper)] px-5 py-8">
-                <p className="font-heading text-section text-foreground">尚未配置任何渠道。</p>
-                <p className="mt-2 text-body text-muted-foreground">内置免费通道无需配置即可使用；也可以在下方添加自定义渠道。</p>
+              <div className="provider-state-panel provider-state-panel--empty">
+                <span className="nd-eyebrow">从第一条路线开始</span>
+                <p className="mt-2 font-heading text-section text-foreground">尚未配置任何渠道。</p>
+                <p className="mt-2 max-w-[64ch] text-body leading-relaxed text-muted-foreground">
+                  可以填写云端 API Key、使用 OAuth 登录，也可以探测本机 Ollama、LM Studio 或同步 Magpie。
+                </p>
+                <Button
+                  className="mt-4"
+                  size="sm"
+                  onClick={() => document.getElementById('add-model')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+                >
+                  查看接入方式
+                </Button>
               </div>
             ) : (
-              <div className="provider-grid">
-                {providers.map((p) => {
-                  const pid = p.id ?? p.label
-                  const st = health[pid]
-                  const more = Boolean(openActions[pid])
-                  return (
-                    <article key={pid} className={p.enabled === false ? 'provider-card is-off' : 'provider-card'}>
-                      <div className="provider-card-head">
-                        <div className="min-w-0">
-                          <h3 className="provider-name truncate">{p.label}</h3>
-                          <div className="provider-badge">
-                            <span className="provider-dot" aria-hidden />
-                            {p.builtin
-                              ? '内置免费通道'
-                              : p.api_key_status === 'decrypt_failed'
-                                ? '凭据不可解密'
-                                : p.api_key_configured === false
-                                  ? '未配置 Key'
-                                  : '已配置凭据'}
-                            <span aria-hidden>·</span>
-                            {p.models.length} 个模型
+              <>
+                <div className="provider-route-strip" aria-label="渠道优先顺序">
+                  <div className="provider-route-strip__head">
+                    <span className="nd-eyebrow">渠道优先顺序</span>
+                    <p>
+                      列表顺序同时决定本地模型故障时的回退遍历顺序。Maxma 会先尝试有凭据的云端渠道，再尝试其他本机服务。
+                    </p>
+                  </div>
+                  {enabledRunway.length > 0 ? (
+                    <div className="provider-route-strip__track">
+                      {enabledRunway.slice(0, 5).map((entry, index) => {
+                        const provider = entry.provider
+                        const isCurrent = provider.id === providerId
+                        return (
+                          <div key={provider.id ?? provider.label} className="provider-route-stop" data-current={isCurrent || undefined}>
+                            <span className="provider-route-stop__node" aria-hidden>{index + 1}</span>
+                            <span className="provider-route-stop__copy">
+                              <strong>{provider.label}</strong>
+                              <small>{isCurrent ? '当前模型' : entry.isLocal ? '本机后备' : '云端后备'}</small>
+                            </span>
+                          </div>
+                        )
+                      })}
+                      {enabledRunway.length > 5 && (
+                        <span className="provider-route-strip__more">+{enabledRunway.length - 5}</span>
+                      )}
+                    </div>
+                  ) : (
+                    <p className="provider-route-strip__none">所有渠道均已停用，启用后才会形成路由顺序。</p>
+                  )}
+                </div>
+
+                <div className="provider-runway" role="list" aria-label="模型渠道">
+                  {runway.map((entry: ProviderRunwayEntry) => {
+                    const p = entry.provider
+                    const pid = p.id ?? p.label
+                    const state = runwayHealth(p, health[pid])
+                    const expanded = Boolean(openActions[pid])
+                    const isCurrent = p.id === providerId
+                    const enabled = p.enabled !== false
+                    const models = p.models ?? []
+                    return (
+                      <article
+                        key={pid}
+                        role="listitem"
+                        className={`provider-runway-row${enabled ? '' : ' is-off'}${expanded ? ' is-expanded' : ''}`}
+                      >
+                        <div className="provider-runway__order">
+                          <span className="provider-runway__rank">#{entry.rank}</span>
+                          <div className="provider-runway__move">
+                            <button
+                              type="button"
+                              aria-label={`上移 ${p.label}`}
+                              disabled={entry.rank === 1 || Boolean(reordering)}
+                              onClick={() => void moveProvider(p, -1)}
+                            >
+                              <ArrowUp className="size-3" aria-hidden />
+                            </button>
+                            <button
+                              type="button"
+                              aria-label={`下移 ${p.label}`}
+                              disabled={entry.rank === runway.length || Boolean(reordering)}
+                              onClick={() => void moveProvider(p, 1)}
+                            >
+                              <ArrowDown className="size-3" aria-hidden />
+                            </button>
                           </div>
                         </div>
-                        <Switch checked={p.enabled !== false} onCheckedChange={() => void toggleProvider(p)} aria-label={`启用 ${p.label}`} />
-                      </div>
-                      <div className="provider-url" title={p.base_url}>{p.base_url}</div>
-                      {p.api_key_status === 'decrypt_failed' && (
-                        <p className="mt-2 flex items-center gap-1 font-mono text-micro text-destructive">
-                          <XCircle className="size-3" /> 密文存在，但当前 credential.key 解不开；请重新填写 API Key。
-                        </p>
-                      )}
-                      {st && (
-                        <p className={st.ok ? 'mt-2 flex items-center gap-1 font-mono text-micro text-status-done' : 'mt-2 flex items-center gap-1 font-mono text-micro text-destructive'}>
-                          {st.ok ? <CheckCircle2 className="size-3" /> : <XCircle className="size-3" />} {st.ok ? '连接正常' : st.message}
-                        </p>
-                      )}
-                      <div className="provider-card-foot">
-                        <Button variant="ghost" size="xs" disabled={testing === pid} onClick={() => void testProvider(pid)}>
-                          {testing === pid ? <Spinner className="size-3" /> : null} 测试
-                        </Button>
-                        <Button variant="ghost" size="xs" onClick={() => toggleActions(pid)} aria-expanded={more}>
-                          <MoreHorizontal className="size-3.5" /> {more ? '收起' : '更多'}
-                        </Button>
-                      </div>
-                      {more && (
-                        <div className="provider-more">
-                          <Button variant="ghost" size="xs" disabled={p.builtin} title={p.builtin ? '内置免费模型由 Maxma 管理，不可编辑' : '编辑名称、地址、凭据与模型能力'} onClick={() => setEditingProvider(p)}>
-                            编辑
-                          </Button>
-                          <Button variant="ghost" size="xs" disabled={discovering === pid || p.builtin} title={p.builtin ? '内置免费模型的列表由 Maxma 管理' : '从该渠道拉取可用模型并写回'} onClick={() => void discoverForExisting(p)}>
-                            {discovering === pid ? <Spinner className="size-3" /> : null} 拉取模型
-                          </Button>
-                          <Button variant="ghost" size="xs" disabled={rechecking === pid} onClick={() => void recheckHealth(p)}>
-                            {rechecking === pid ? <Spinner className="size-3" /> : null} 检测
-                          </Button>
-                          <Button variant="ghost" size="xs" aria-label="删除渠道" onClick={() => void removeProvider(pid)} className="text-muted-foreground hover:text-destructive">
-                            <Trash2 className="size-3.5" /> 删除
-                          </Button>
+
+                        <div className="provider-runway__identity">
+                          <div className="provider-runway__title">
+                            <h3>{p.label}</h3>
+                            {isCurrent && <span className="provider-tag is-current">当前模型</span>}
+                            <span className="provider-tag">{providerKindLabel(p)}</span>
+                            {p.builtin && <span className="provider-tag">内置</span>}
+                          </div>
+                          <p title={p.base_url}>{p.base_url}</p>
+                          <div className="provider-runway__meta">
+                            <span>{models.length} 个模型</span>
+                            <span>{credentialLabel(p)}</span>
+                            {entry.isLocal && <span>本机地址</span>}
+                          </div>
                         </div>
-                      )}
-                    </article>
-                  )
-                })}
-              </div>
+
+                        <div className="provider-runway__health" data-tone={state.tone}>
+                          <span className="provider-runway__health-main">
+                            <StatusDot tone={state.tone} size="md" />
+                            <strong>{state.label}</strong>
+                          </span>
+                          <span>
+                            {state.latencyMs != null ? `最近延迟 ${Math.round(state.latencyMs)}ms` : state.detail}
+                          </span>
+                        </div>
+
+                        <div className="provider-runway__actions">
+                          <label className="provider-runway__switch">
+                            <span>{enabled ? '启用' : '停用'}</span>
+                            <Switch checked={enabled} onCheckedChange={() => void toggleProvider(p)} aria-label={`启用 ${p.label}`} />
+                          </label>
+                          <div>
+                            <Button variant="ghost" size="xs" disabled={testing === pid} onClick={() => void testProvider(pid)}>
+                              {testing === pid ? <Spinner className="size-3" /> : null} 测试
+                            </Button>
+                            <Button variant="ghost" size="xs" aria-expanded={expanded} onClick={() => toggleActions(pid)}>
+                              {expanded ? '收起' : '详情'} <ChevronDown className={expanded ? 'size-3.5 rotate-180 transition-transform' : 'size-3.5 transition-transform'} aria-hidden />
+                            </Button>
+                          </div>
+                        </div>
+
+                        {expanded && (
+                          <div className="provider-inspector">
+                            <div className="provider-inspector__fact">
+                              <span className="nd-eyebrow">连接地址</span>
+                              <code>{p.base_url}</code>
+                              <p>{credentialLabel(p)}。Key 经信封加密存储，界面只显示脱敏值。</p>
+                            </div>
+                            <div className="provider-inspector__fact" data-tone={state.tone}>
+                              <span className="nd-eyebrow">最近健康结果</span>
+                              <strong>{state.label}{state.latencyMs != null ? ` · ${Math.round(state.latencyMs)}ms` : ''}</strong>
+                              <p>{state.detail}</p>
+                            </div>
+                            <div className="provider-inspector__models">
+                              <span className="nd-eyebrow">模型覆盖 · {models.length}</span>
+                              {models.length > 0 ? (
+                                <div>
+                                  {models.slice(0, 12).map((model) => <span key={model} className="cap-tool-chip">{model}</span>)}
+                                  {models.length > 12 && <span className="nd-meta">另有 {models.length - 12} 个</span>}
+                                </div>
+                              ) : (
+                                <p>还没有写入模型列表，可展开下方“拉取模型”或编辑渠道补充。</p>
+                              )}
+                            </div>
+                            <div className="provider-inspector__actions">
+                              <Button variant="ghost" size="xs" disabled={rechecking === pid} onClick={() => void recheckHealth(p)}>
+                                {rechecking === pid ? <Spinner className="size-3" /> : <CheckCircle2 className="size-3.5" />} 重新检测
+                              </Button>
+                              <Button variant="ghost" size="xs" disabled={p.builtin} title={p.builtin ? '内置模型由 Maxma 管理' : '编辑渠道'} onClick={() => setEditingProvider(p)}>
+                                编辑
+                              </Button>
+                              <Button variant="ghost" size="xs" disabled={discovering === pid || p.builtin} title={p.builtin ? '内置模型的列表由 Maxma 管理' : '拉取模型并写回'} onClick={() => void discoverForExisting(p)}>
+                                {discovering === pid ? <Spinner className="size-3" /> : null} 拉取模型
+                              </Button>
+                              <Button variant="ghost" size="xs" aria-label="删除渠道" onClick={() => void removeProvider(pid)} className="text-muted-foreground hover:text-destructive">
+                                <Trash2 className="size-3.5" /> 删除
+                              </Button>
+                            </div>
+                          </div>
+                        )}
+                      </article>
+                    )
+                  })}
+                </div>
+              </>
             )}
           </PageSection>
 
-          <PageSection title="添加模型">
+          <PageSection id="add-model" title="添加模型">
             <div className="flex flex-col gap-2.5">
               {/* Magpie 是可选的第三方网关：装了就自动接入，没装不影响任何现有渠道。
                   这里只做引导与重新检测，不代装、不静默写入。 */}

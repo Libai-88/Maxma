@@ -136,10 +136,18 @@ export async function resolveLocalFallback(
   if (!baseUrl || !isLocalProviderUrl(baseUrl)) return null;
   const probe = await probeLocalModelCached(baseUrl);
   if (probe.reachable) return null;
+  const orderedProviders = providers
+    .map((entry, index) => ({ entry, index }))
+    .sort((a, b) => {
+      const aPriority = typeof a.entry.priority === "number" ? a.entry.priority : 1000 + a.index;
+      const bPriority = typeof b.entry.priority === "number" ? b.entry.priority : 1000 + b.index;
+      return aPriority - bPriority || a.index - b.index;
+    })
+    .map(({ entry }) => entry);
   try {
     const failedId = String(provider.id ?? "");
     // 1) 优先云端：本地挂了不依赖本机硬件重新探测，直接换到有凭据的云渠道。
-    for (const entry of providers) {
+    for (const entry of orderedProviders) {
       const id = String(entry.id ?? "");
       if (!id || id === failedId || entry.enabled === false) continue;
       const entryUrl = typeof entry.base_url === "string" ? entry.base_url : "";
@@ -163,7 +171,7 @@ export async function resolveLocalFallback(
       };
     }
     // 2) 再试另一台本机服务（例如 Ollama 挂了但 LM Studio 在跑）。
-    for (const entry of providers) {
+    for (const entry of orderedProviders) {
       const id = String(entry.id ?? "");
       if (!id || id === failedId || entry.enabled === false) continue;
       const entryUrl = typeof entry.base_url === "string" ? entry.base_url : "";

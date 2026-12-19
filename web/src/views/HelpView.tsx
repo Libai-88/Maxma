@@ -1,7 +1,45 @@
-import { Link } from 'react-router-dom'
-import type { ReactNode } from 'react'
-import { Brain, Layers, Lock, MessageSquare, UserRound, Wrench, type LucideIcon } from 'lucide-react'
+import { useEffect, useMemo, type ReactNode } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
+import {
+  ArrowRight,
+  Brain,
+  CheckCircle2,
+  Cpu,
+  FolderOpen,
+  Layers,
+  Lock,
+  MessageSquare,
+  RefreshCw,
+  UserRound,
+  Wrench,
+  type LucideIcon,
+} from 'lucide-react'
 import { Disclosure, PageFrame, PageHeader, PageSection } from '@/components/layout/PageFrame'
+import { useCapabilitiesStore } from '@/stores/capabilities'
+import { useChatStore } from '@/stores/chat'
+import { useProviderStore } from '@/stores/provider'
+import { useSessionStore } from '@/stores/session'
+
+type SetupTone = 'ready' | 'idle' | 'issue' | 'pending'
+
+interface SetupStatus {
+  id: string
+  label: string
+  tone: SetupTone
+  value: string
+  detail: string
+}
+
+interface HelpIntent {
+  id: string
+  icon: LucideIcon
+  title: string
+  description: string
+  state: string
+  tone: SetupTone
+  actionLabel: string
+  onSelect: () => void
+}
 
 interface Capability {
   icon: LucideIcon
@@ -198,12 +236,280 @@ function CompareCellView({ cell }: { cell: CompareCell }) {
 }
 
 export default function HelpView() {
+  const navigate = useNavigate()
+  const sessionId = useSessionStore((s) => s.sessionId)
+  const sessionCount = useSessionStore((s) => s.sessions.length)
+  const providerLoaded = useProviderStore((s) => s.loaded)
+  const providerLoading = useProviderStore((s) => s.loading)
+  const providerTotal = useProviderStore((s) => s.allProviders.length)
+  const providerEnabled = useProviderStore((s) => s.enabledProviders.length)
+  const providersAttention = useProviderStore((s) => s.providersNeedingAttention.length)
+  const providerError = useProviderStore((s) => s.errorMessage)
+  const currentModel = useChatStore((s) => s.currentModel)
+  const chatStatus = useChatStore((s) => (sessionId ? s.allSessionStatuses[sessionId] : undefined))
+  const capabilityManifest = useCapabilitiesStore((s) => s.capabilities)
+  const capabilitiesLoading = useCapabilitiesStore((s) => s.loading)
+  const capabilitiesError = useCapabilitiesStore((s) => s.error)
+  const toolCount = useCapabilitiesStore((s) => s.toolCount)
+  const version = useCapabilitiesStore((s) => s.version)
+
+  useEffect(() => {
+    if (!providerLoaded) void useProviderStore.getState().loadProviders(1)
+  }, [providerLoaded])
+
+  useEffect(() => {
+    void useCapabilitiesStore.getState().fetchCapabilities()
+  }, [])
+
+  const mcpCount = capabilityManifest?.mcp_servers?.length ?? 0
+  const serviceTone: SetupTone = capabilityManifest
+    ? 'ready'
+    : capabilitiesError
+      ? 'issue'
+      : capabilitiesLoading
+        ? 'pending'
+        : 'pending'
+  const providerTone: SetupTone = providerError
+    ? 'issue'
+    : providerEnabled > 0
+      ? providersAttention > 0 ? 'issue' : 'ready'
+      : providerLoaded ? 'idle' : 'pending'
+  const sessionTone: SetupTone = !sessionId
+    ? 'pending'
+    : chatStatus?.connected ? 'ready' : 'idle'
+  const toolTone: SetupTone = toolCount > 0 || mcpCount > 0
+    ? 'ready'
+    : capabilityManifest ? 'idle' : 'pending'
+
+  const setupStatuses = useMemo<SetupStatus[]>(() => [
+    {
+      id: 'service',
+      label: '后端服务',
+      tone: serviceTone,
+      value: capabilityManifest ? (version ? `已连接 · v${version}` : '已连接') : capabilitiesError ? '读取失败' : '读取中',
+      detail: capabilitiesError || (capabilityManifest ? '能力清单与工具目录已返回。' : '正在读取能力清单。'),
+    },
+    {
+      id: 'providers',
+      label: '模型渠道',
+      tone: providerTone,
+      value: providerLoading && !providerLoaded
+        ? '读取中'
+        : providerError
+          ? '读取失败'
+          : providerEnabled > 0
+            ? `${providerEnabled} 个已启用`
+            : providerLoaded ? '尚未配置' : '等待读取',
+      detail: providerError || (providerTotal > 0
+        ? `共 ${providerTotal} 个渠道${providersAttention > 0 ? `，${providersAttention} 个需要检查` : ''}。`
+        : '还没有配置模型渠道。'),
+    },
+    {
+      id: 'session',
+      label: '当前会话',
+      tone: sessionTone,
+      value: !sessionId
+        ? '尚未就绪'
+        : chatStatus?.connected
+          ? chatStatus.isStreaming ? '正在生成' : '已连接'
+          : '等待连接',
+      detail: !sessionId
+        ? `本地会话列表已有 ${sessionCount} 项。`
+        : currentModel ? `当前模型：${currentModel}` : '会话存在，尚未收到模型事件。',
+    },
+    {
+      id: 'tools',
+      label: '工具与扩展',
+      tone: toolTone,
+      value: capabilityManifest ? `${toolCount} 个工具` : '等待读取',
+      detail: capabilityManifest
+        ? `${mcpCount} 个 MCP 服务已进入能力清单。`
+        : '读取能力清单后可核对工具和 MCP 服务数量。',
+    },
+  ], [
+    capabilityManifest,
+    capabilitiesError,
+    chatStatus?.connected,
+    chatStatus?.isStreaming,
+    currentModel,
+    mcpCount,
+    providerEnabled,
+    providerError,
+    providerLoaded,
+    providerLoading,
+    providersAttention,
+    providerTotal,
+    serviceTone,
+    sessionCount,
+    sessionId,
+    sessionTone,
+    providerTone,
+    toolCount,
+    toolTone,
+    version,
+  ])
+
+  const focusWhenReady = (selector: string) => {
+    let attempts = 0
+    const run = () => {
+      const target = document.querySelector<HTMLElement>(selector)
+      if (!target) {
+        attempts += 1
+        if (attempts < 30) window.setTimeout(run, 70)
+        return
+      }
+      const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
+      target.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' })
+      const focusable = target.matches('input, button, select, textarea, a')
+        ? target
+        : target.querySelector<HTMLElement>('input, button, select, textarea, a')
+      ;(focusable ?? target).focus({ preventScroll: true })
+    }
+    window.setTimeout(run, 50)
+  }
+
+  const goToSection = (to: string, selector: string) => {
+    navigate(to)
+    focusWhenReady(selector)
+  }
+
+  const startConversation = () => {
+    navigate('/')
+    let attempts = 0
+    const run = () => {
+      if (document.querySelector('[data-slot="composer"] textarea')) {
+        window.dispatchEvent(new CustomEvent('maxma:focus-composer'))
+        return
+      }
+      attempts += 1
+      if (attempts < 30) window.setTimeout(run, 70)
+    }
+    window.setTimeout(run, 50)
+  }
+
+  const repairTarget = providerError || providersAttention > 0
+    ? '/providers'
+    : sessionId && chatStatus && !chatStatus.connected
+      ? '/'
+      : capabilitiesError
+        ? '/metrics'
+        : '/providers'
+  const repairSelector = repairTarget.startsWith('/providers') ? '[id="add-model"] button' : '[id="metric-diagnosis"]'
+  const issueCount = [
+    serviceTone === 'issue',
+    providerTone === 'issue',
+    sessionId && chatStatus && !chatStatus.connected,
+  ].filter(Boolean).length
+
+  const intents: HelpIntent[] = [
+    {
+      id: 'chat',
+      icon: MessageSquare,
+      title: '开始对话',
+      description: '回到当前会话，直接聚焦输入框。',
+      state: sessionId ? (chatStatus?.connected ? '会话已连接' : '会话等待连接') : '会话尚未就绪',
+      tone: sessionTone,
+      actionLabel: '进入对话',
+      onSelect: startConversation,
+    },
+    {
+      id: 'provider',
+      icon: Cpu,
+      title: '连接模型',
+      description: '添加云端渠道，或探测本机 Ollama / LM Studio。',
+      state: providerEnabled > 0 ? `${providerEnabled} 个渠道已启用` : providerLoaded ? '尚未配置渠道' : '正在读取渠道',
+      tone: providerTone,
+      actionLabel: '打开模型设置',
+      onSelect: () => goToSection('/providers', '[id="add-model"] button'),
+    },
+    {
+      id: 'files',
+      icon: FolderOpen,
+      title: '让 AI 读写文件',
+      description: '查看 MCP 服务、内置工具与 Skills 的接入入口。',
+      state: capabilityManifest ? `工具 ${toolCount} · MCP ${mcpCount}` : '等待能力清单',
+      tone: toolTone,
+      actionLabel: '打开工具与扩展',
+      onSelect: () => goToSection('/extensions?tab=mcp', '[role="tab"][aria-selected="true"]'),
+    },
+    {
+      id: 'repair',
+      icon: RefreshCw,
+      title: '修复连接',
+      description: '跳到当前最可能需要检查的页面，不自动修改配置。',
+      state: issueCount > 0 ? `${issueCount} 个检查项` : capabilitiesError ? '能力清单不可读' : '当前未见异常',
+      tone: issueCount > 0 || capabilitiesError ? 'issue' : 'ready',
+      actionLabel: '前往检查',
+      onSelect: () => {
+        if (repairTarget === '/') startConversation()
+        else goToSection(repairTarget, repairSelector)
+      },
+    },
+  ]
+
   return (
     <PageFrame width="reading">
       <PageHeader
         title="帮助与关于"
-        description="查看常见问题、功能说明与使用入口。"
+        description="先核对当前接入状态，再按意图直达对应入口，最后查静态说明。"
       />
+
+        <PageSection
+          id="setup-guide"
+          title="实时接入台"
+          description="状态来自当前会话、渠道列表与能力清单；这里只读取，不会替你修改配置。"
+          actions={<span className="nd-meta">只读状态</span>}
+        >
+          {(capabilitiesError || providerError) && (
+            <p className="help-live-fallback">
+              部分实时状态暂时不可读，下方静态说明与常见问题仍然可用。
+            </p>
+          )}
+
+          <div className="help-status-strip" aria-label="当前接入状态">
+            {setupStatuses.map((status) => (
+              <div key={status.id} className="help-status" data-tone={status.tone}>
+                <div className="help-status__top">
+                  <span className="help-status__dot" aria-hidden />
+                  <span>{status.label}</span>
+                </div>
+                <strong>{status.value}</strong>
+                <p>{status.detail}</p>
+              </div>
+            ))}
+          </div>
+
+          <div className="help-intent-grid" aria-label="按意图开始使用">
+            {intents.map((intent) => {
+              const Icon = intent.icon
+              return (
+                <button
+                  key={intent.id}
+                  type="button"
+                  className="help-intent"
+                  data-tone={intent.tone}
+                  onClick={intent.onSelect}
+                >
+                  <span className="help-intent__icon"><Icon className="size-4" aria-hidden /></span>
+                  <span className="help-intent__copy">
+                    <span className="help-intent__title">{intent.title}</span>
+                    <span className="help-intent__description">{intent.description}</span>
+                  </span>
+                  <span className="help-intent__footer">
+                    <span className="help-intent__state">
+                      <CheckCircle2 className="size-3" aria-hidden />
+                      {intent.state}
+                    </span>
+                    <span className="help-intent__action">
+                      {intent.actionLabel}
+                      <ArrowRight className="size-3.5" aria-hidden />
+                    </span>
+                  </span>
+                </button>
+              )
+            })}
+          </div>
+        </PageSection>
 
         <PageSection title="Maxma 是什么？">
           <p className="mb-2.5 max-w-[68ch] text-body leading-relaxed text-muted-foreground">

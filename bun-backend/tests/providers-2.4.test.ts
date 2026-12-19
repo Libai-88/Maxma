@@ -368,4 +368,72 @@ describe("providers CRUD（阶段 2.4）", () => {
     expect(providers.some((entry) => entry.id === "opencode-zen" && entry.enabled === true)).toBe(true);
   }, 20000);
 
+  test("渠道重排：完整 ID 校验、priority 持久化与回读顺序一致", async () => {
+    const app = await makeApp();
+    const h = jsonH();
+    await app.request("/api/providers", { headers: h });
+
+    for (const id of ["runway-a", "runway-b"]) {
+      const created = await app.request("/api/providers", {
+        method: "POST",
+        headers: h,
+        body: JSON.stringify({
+          id,
+          label: id,
+          base_url: `https://${id}.example.com/v1`,
+          api_key: "test-key",
+          models: [`${id}-model`],
+          priority: 9,
+        }),
+      });
+      expect(created.status).toBe(200);
+      expect(((await created.json()) as Record<string, unknown>).priority).toBe(9);
+    }
+
+    const before = (await (await app.request("/api/providers", { headers: h })).json()) as {
+      providers: Array<Record<string, unknown>>;
+    };
+    const reversedIds = before.providers.map((entry) => String(entry.id)).reverse();
+    const reordered = await app.request("/api/providers/reorder", {
+      method: "POST",
+      headers: h,
+      body: JSON.stringify({ ids: reversedIds }),
+    });
+    expect(reordered.status).toBe(200);
+    const reorderedBody = (await reordered.json()) as { providers: Array<Record<string, unknown>> };
+    expect(reorderedBody.providers.map((entry) => entry.id)).toEqual(reversedIds);
+    expect(reorderedBody.providers.map((entry) => entry.priority)).toEqual(
+      reversedIds.map((_, index) => index),
+    );
+
+    const persisted = (await (await app.request("/api/providers", { headers: h })).json()) as {
+      providers: Array<Record<string, unknown>>;
+    };
+    expect(persisted.providers.map((entry) => entry.id)).toEqual(reversedIds);
+    expect(persisted.providers.map((entry) => entry.priority)).toEqual(
+      reversedIds.map((_, index) => index),
+    );
+
+    const duplicate = await app.request("/api/providers/reorder", {
+      method: "POST",
+      headers: h,
+      body: JSON.stringify({ ids: [reversedIds[0], reversedIds[0]] }),
+    });
+    expect(duplicate.status).toBe(409);
+
+    const missing = await app.request("/api/providers/reorder", {
+      method: "POST",
+      headers: h,
+      body: JSON.stringify({ ids: reversedIds.slice(1) }),
+    });
+    expect(missing.status).toBe(409);
+
+    const wrongShape = await app.request("/api/providers/reorder", {
+      method: "POST",
+      headers: h,
+      body: JSON.stringify({ ids: [reversedIds[0], 1] }),
+    });
+    expect(wrongShape.status).toBe(422);
+  }, 20000);
+
 });

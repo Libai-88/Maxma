@@ -79,6 +79,7 @@ export interface CreateBody {
   base_url: string;
   models: string[];
   enabled: boolean;
+  priority: number;
   context_window: number | null;
   max_tokens: number | null;
   temperature: number | null;
@@ -248,6 +249,7 @@ export function validateCreate(body: Record<string, unknown>): { ok: true; value
   const contextWindow = optInt(body, "context_window", detail);
   const maxTokens = optInt(body, "max_tokens", detail);
   const timeout = optInt(body, "timeout", detail);
+  const priority = optInt(body, "priority", detail) ?? 0;
   const temperature = optFloat(body, "temperature", detail);
   const topP = optFloat(body, "top_p", detail);
 
@@ -286,6 +288,7 @@ export function validateCreate(body: Record<string, unknown>): { ok: true; value
       base_url: body.base_url as string,
       models,
       enabled,
+      priority,
       context_window: contextWindow,
       max_tokens: maxTokens,
       temperature,
@@ -370,7 +373,7 @@ export function validateUpdate(body: Record<string, unknown>): { ok: true; field
     else if (Array.isArray(v)) fields.vision_models = v.map((id) => String(id)).filter((id) => id.trim().length > 0);
     else detail.push(listTypeError("vision_models", v).detail[0]!);
   }
-  for (const key of ["context_window", "max_tokens", "timeout"] as const) {
+  for (const key of ["priority", "context_window", "max_tokens", "timeout"] as const) {
     if (key in body) {
       const v = body[key];
       if (v === null) fields[key] = null;

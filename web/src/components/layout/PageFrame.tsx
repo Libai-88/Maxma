@@ -54,12 +54,14 @@ export function PageHeader({
 
 /** A major chapter on a page. The heading is structural, not decorative. */
 export function PageSection({
+  id,
   title,
   description,
   actions,
   children,
   className,
 }: {
+  id?: string
   title: string
   description?: string
   actions?: ReactNode
@@ -67,7 +69,7 @@ export function PageSection({
   className?: string
 }) {
   return (
-    <section className={cn('page-section', className)}>
+    <section id={id} className={cn('page-section', className)}>
       <header className="page-section-head">
         <div>
           <h2 className="page-section-title">{title}</h2>
@@ -86,6 +88,7 @@ export function PageSection({
  * logs and advanced forms stop competing with the summary above them.
  */
 export function Disclosure({
+  id,
   title,
   summary,
   children,
@@ -93,6 +96,7 @@ export function Disclosure({
   className,
   bodyClassName,
 }: {
+  id?: string
   title: ReactNode
   summary?: ReactNode
   children: ReactNode
@@ -102,7 +106,7 @@ export function Disclosure({
 }) {
   const [open, setOpen] = useState(defaultOpen)
   return (
-    <div className={cn('page-disclosure', open && 'is-open', className)}>
+    <div id={id} className={cn('page-disclosure', open && 'is-open', className)}>
       <button type="button" className="page-disclosure-trigger" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
         <span className="min-w-0">
           <span className="page-disclosure-title">{title}</span>

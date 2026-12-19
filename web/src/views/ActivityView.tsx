@@ -2,23 +2,24 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Info, List, RefreshCw, Trash2 } from 'lucide-react'
 import { useActivityStore } from '@/stores/activity'
-import type { ActivityStatsResponse } from '@/types'
+import type { ActivityRecord, ActivityStatsResponse } from '@/types'
 import { cn } from '@/lib/utils'
 import { formatTime } from '@/lib/datetime'
 import { confirmAction } from '@/components/common/ConfirmDialog'
 import { StatusDot } from '@/components/ui/status-dot'
 import { Button } from '@/components/ui/button'
 import { Disclosure, PageFrame, PageHeader } from '@/components/layout/PageFrame'
-
-const CATEGORY_LABELS: Record<string, string> = {
-  turn: '对话',
-  tool: '工具',
-  plan: '计划',
-  compression: '压缩',
-  approval: '审批',
-  memory: '记忆',
-  system: '系统',
-}
+import {
+  ACTIVITY_CATEGORY_LABELS,
+  activityCallId,
+  activityCategoryLabel,
+  activityEventLabel,
+  announceActivityRecord,
+  buildActivityEpisodes,
+  countEpisodeNodes,
+  filterActivityEpisodes,
+  type ActivityEpisodeNode,
+} from '@/lib/activityEpisodes'
 
 const STATUS_LABELS: Record<string, string> = {
   connecting: '连接中',
@@ -33,75 +34,123 @@ const STATUS_TITLES: Record<string, string> = {
 }
 
 const INTRO_CATS: { cat: string; label: string; meaning: string; color: string }[] = [
-  { cat: 'turn', label: '对话', meaning: 'AI 对话的一轮交互（用户提问 + AI 回复）', color: 'text-success' },
-  { cat: 'tool', label: '工具', meaning: 'AI 调用了一个工具（如文件读写、MCP、搜索等）', color: 'text-link' },
+  { cat: 'turn', label: '对话', meaning: '一轮交互的起点、终止与错误', color: 'text-success' },
+  { cat: 'tool', label: '工具', meaning: '工具调用的开始、完成与失败，按调用 ID 合并', color: 'text-link' },
   { cat: 'plan', label: '计划', meaning: 'AI 制定或更新了执行计划', color: '' },
-  { cat: 'compression', label: '压缩', meaning: '上下文超长时被自动压缩以节省 Token', color: 'text-status-interrupted' },
-  { cat: 'approval', label: '审批', meaning: 'AI 请求执行敏感操作，等待用户批准或已批准/拒绝', color: 'text-destructive' },
-  { cat: 'memory', label: '记忆', meaning: 'AI 写入或更新了长期记忆（前往「记忆」页面查看）', color: '' },
-  { cat: 'system', label: '系统', meaning: 'Maxma 自身的事件（启动、重启、配置变更等）', color: '' },
+  { cat: 'compression', label: '压缩', meaning: '上下文超长时的压缩记录', color: 'text-status-interrupted' },
+  { cat: 'approval', label: '审批', meaning: '需要用户确认或已经裁决的操作', color: 'text-destructive' },
+  { cat: 'memory', label: '记忆', meaning: '长期记忆的写入与更新事件', color: '' },
+  { cat: 'system', label: '系统', meaning: 'Maxma 自身的启动、重启等事件，单列在系统车道', color: '' },
 ]
 
-/** 运行时类型守卫：校验后端返回的 stats 结构是否符合 ActivityStatsResponse */
 function isActivityStats(data: unknown): data is ActivityStatsResponse {
   if (!data || typeof data !== 'object') return false
-  const d = data as Record<string, unknown>
+  const value = data as Record<string, unknown>
   return (
-    typeof d.total === 'number' &&
-    typeof d.by_category === 'object' && d.by_category !== null &&
-    typeof d.started_at === 'number' &&
-    typeof d.uptime_seconds === 'number'
+    typeof value.total === 'number'
+    && typeof value.by_category === 'object'
+    && value.by_category !== null
+    && typeof value.started_at === 'number'
+    && typeof value.uptime_seconds === 'number'
   )
 }
 
+function shortId(id: string): string {
+  return id ? id.slice(0, 8) : '—'
+}
+
+function formatDuration(ms: number): string {
+  if (ms < 1000) return `${ms}ms`
+  if (ms < 60_000) return `${(ms / 1000).toFixed(ms >= 10_000 ? 0 : 1)}s`
+  return `${Math.floor(ms / 60_000)}m ${Math.round((ms % 60_000) / 1000)}s`
+}
+
+function nodeStatusLabel(node: ActivityEpisodeNode): string {
+  if (node.status === 'error') return '失败'
+  if (node.status === 'start') return '开始'
+  if (node.status === 'end') return '完成'
+  return activityEventLabel({ event_type: node.eventType })
+}
+
+function fallbackCategoryCounts(records: readonly ActivityRecord[]): Record<string, number> {
+  const counts: Record<string, number> = {}
+  for (const record of records) {
+    if (!record.category) continue
+    counts[record.category] = (counts[record.category] ?? 0) + 1
+  }
+  return counts
+}
+
 export default function ActivityView() {
-  // 只订阅用到的字段：SSE 每来一条事件就换一次 records，整对象订阅会连无关字段一起重渲染。
   const activity = {
-    lastEventAt: useActivityStore((s) => s.lastEventAt),
-    stats: useActivityStore((s) => s.stats),
-    records: useActivityStore((s) => s.records),
-    connectionState: useActivityStore((s) => s.connectionState),
-    clear: useActivityStore((s) => s.clear),
-    fetchRecent: useActivityStore((s) => s.fetchRecent),
+    lastEventAt: useActivityStore((state) => state.lastEventAt),
+    stats: useActivityStore((state) => state.stats),
+    records: useActivityStore((state) => state.records),
+    connectionState: useActivityStore((state) => state.connectionState),
+    clear: useActivityStore((state) => state.clear),
+    fetchRecent: useActivityStore((state) => state.fetchRecent),
   }
   const [categoryFilter, setCategoryFilter] = useState('all')
   const [recentPulse, setRecentPulse] = useState(false)
 
   useEffect(() => {
-    const s = useActivityStore.getState()
-    void s.fetchRecent(100)
-    void s.fetchStats()
-    s.startStream()
-    return () => { useActivityStore.getState().stopStream() }
+    const store = useActivityStore.getState()
+    void store.fetchRecent(100)
+    void store.fetchStats()
+    store.startStream()
+    return () => {
+      useActivityStore.getState().stopStream()
+    }
   }, [])
 
   useEffect(() => {
     if (!activity.lastEventAt) return
     setRecentPulse(true)
-    const t = setTimeout(() => setRecentPulse(false), 2000)
-    return () => clearTimeout(t)
+    const timer = window.setTimeout(() => setRecentPulse(false), 2000)
+    return () => window.clearTimeout(timer)
   }, [activity.lastEventAt])
 
-  const safeStats: ActivityStatsResponse = isActivityStats(activity.stats)
-    ? activity.stats
-    : { total: 0, by_category: {}, started_at: 0, uptime_seconds: 0 }
-  const statsTotal = safeStats.total
-  const statsByCategory = safeStats.by_category
-
-  const records = categoryFilter === 'all'
-    ? activity.records
-    : activity.records.filter(r => r.category === categoryFilter)
-  const displayRecords = [...records].reverse()
-  const timeByTs = useMemo(
-    () => new Map(activity.records.map((r) => [r.timestamp, formatTime(r.timestamp * 1000)])),
+  const fallbackCounts = useMemo(
+    () => fallbackCategoryCounts(activity.records),
     [activity.records],
   )
+  const safeStats: ActivityStatsResponse = isActivityStats(activity.stats)
+    ? activity.stats
+    : {
+        total: activity.records.length,
+        by_category: fallbackCounts,
+        started_at: 0,
+        uptime_seconds: 0,
+      }
+  const filterCounts = Object.keys(safeStats.by_category).length > 0
+    ? safeStats.by_category
+    : fallbackCounts
+  const statsTotal = safeStats.total || activity.records.length
 
+  const episodeView = useMemo(
+    () => buildActivityEpisodes(activity.records),
+    [activity.records],
+  )
+  const visibleView = useMemo(
+    () => filterActivityEpisodes(episodeView, categoryFilter),
+    [categoryFilter, episodeView],
+  )
+  const visibleSteps = countEpisodeNodes(visibleView)
+  const visibleFragments = visibleView.episodes.length
+    + (visibleView.systemRecords.length > 0 ? 1 : 0)
+    + (visibleView.unassignedRecords.length > 0 ? 1 : 0)
+
+  const latestRecord = activity.lastEventAt ? activity.records.at(-1) : undefined
+  const liveAnnouncement = announceActivityRecord(latestRecord)
   const statusLabel = STATUS_LABELS[activity.connectionState] ?? ''
   const statusTitle = STATUS_TITLES[activity.connectionState] ?? ''
 
-  async function handleClear() {
-    if (!(await confirmAction({ message: '确定清空当前活动记录吗？此操作不可撤销（不影响审计日志与已保存的会话）。', danger: true, confirmText: '清空' }))) return
+  const handleClear = async () => {
+    if (!(await confirmAction({
+      message: '确定清空当前活动记录吗？此操作不可撤销（不影响审计日志与已保存的会话）。',
+      danger: true,
+      confirmText: '清空',
+    }))) return
     void activity.clear()
   }
 
@@ -109,7 +158,7 @@ export default function ActivityView() {
     <PageFrame className="activity-frame">
       <PageHeader
         title="活动中心"
-        description="查看最近的对话、工具调用、计划与审批记录。"
+        description="按会话回合还原因果链，查看工具耗时、失败位置与系统事件。"
         actions={
           <>
             <span
@@ -139,61 +188,144 @@ export default function ActivityView() {
 
       <div className="activity-toolbar">
         <div className="activity-filters" role="group" aria-label="按类别筛选活动">
-          <button type="button" className={cn('activity-filter', categoryFilter === 'all' && 'is-active')} onClick={() => setCategoryFilter('all')}>
+          <button
+            type="button"
+            className={cn('activity-filter', categoryFilter === 'all' && 'is-active')}
+            onClick={() => setCategoryFilter('all')}
+          >
             全部 <span>{statsTotal}</span>
           </button>
-          {Object.entries(statsByCategory).map(([cat, count]) => (
-            <button key={cat} type="button" className={cn('activity-filter', categoryFilter === cat && 'is-active')} onClick={() => setCategoryFilter(cat)}>
-              {CATEGORY_LABELS[cat] ?? cat} <span>{count}</span>
+          {Object.entries(filterCounts).filter(([, count]) => count > 0).map(([cat, count]) => (
+            <button
+              key={cat}
+              type="button"
+              className={cn('activity-filter', categoryFilter === cat && 'is-active')}
+              onClick={() => setCategoryFilter(cat)}
+            >
+              {ACTIVITY_CATEGORY_LABELS[cat] ?? cat} <span>{count}</span>
             </button>
           ))}
         </div>
-        <span className="nd-meta">{displayRecords.length} / {activity.records.length} 条</span>
+        <span className="nd-meta">
+          {visibleFragments} 个片段 · {visibleSteps} 个步骤
+        </span>
       </div>
 
-      {/* 读屏器只播报最新一条，不再把整块列表当变更念一遍。 */}
       <div className="sr-only" aria-live="polite" aria-atomic="true">
-        {displayRecords[0] ? `${CATEGORY_LABELS[displayRecords[0].category] ?? displayRecords[0].category}：${displayRecords[0].message}` : ''}
+        {liveAnnouncement}
       </div>
 
-      <div className={cn('activity-log', displayRecords.length < 12 && 'is-short')} aria-label="活动记录">
-        {displayRecords.map((record, index) => (
-          <div
-            key={`${record.timestamp}-${record.event_type}-${record.session_id || record.turn_id || ''}-${index}`}
-            className={cn(
-              'activity-row',
-              record.level === 'warn' && 'is-warn',
-              record.level === 'error' && 'is-error',
-            )}
-          >
-            <div className="activity-time">{timeByTs.get(record.timestamp) ?? formatTime(record.timestamp * 1000)}</div>
-            <div className={cn(
-              'activity-category',
-              record.category === 'tool' && 'text-link',
-              record.category === 'turn' && 'text-success',
-              record.category === 'compression' && 'text-status-interrupted',
-              record.category === 'approval' && 'text-destructive',
-            )}>
-              {CATEGORY_LABELS[record.category] ?? record.category}
-            </div>
-            <div className="activity-copy">
-              <span className="activity-message" title={record.message}>{record.message}</span>
-              {(record.tool_name || record.session_id) && (
-                <span className="activity-meta">
-                  {record.tool_name ? <span>{record.tool_name}</span> : null}
-                  {record.session_id ? <span>{record.session_id.slice(0, 8)}</span> : null}
-                </span>
-              )}
-            </div>
-          </div>
-        ))}
-        {displayRecords.length > 0 && (
-          <div className="activity-tail" aria-hidden="true">
-            <span className="activity-tail-dot" />
-            <span>已到达当前末尾</span>
-            <span>{displayRecords.length} 条 · 新事件会自动追加</span>
+      <div className={cn('activity-causal', activity.records.length === 0 && 'is-empty')} aria-label="活动因果片段">
+        {activity.records.length > 0 && visibleSteps === 0 && (
+          <div className="activity-filter-empty">
+            <span className="nd-eyebrow">当前筛选</span>
+            <p>这个类别暂时没有事件。切换到“全部”查看完整因果链。</p>
           </div>
         )}
+
+        {visibleView.episodes.length > 0 && (
+          <div className="activity-episode-list">
+            {visibleView.episodes.map((episode, index) => (
+              <article key={episode.id} className="activity-episode">
+                <header className="activity-episode__head">
+                  <span className="activity-episode__ordinal">{String(index + 1).padStart(2, '0')}</span>
+                  <div className="activity-episode__copy">
+                    <div className="activity-episode__meta">
+                      <time dateTime={new Date(episode.startedAt * 1000).toISOString()}>
+                        {formatTime(episode.startedAt * 1000)}
+                      </time>
+                      <span>会话 {shortId(episode.sessionId)}</span>
+                      <span>回合 {shortId(episode.turnId)}</span>
+                    </div>
+                    <h2 title={episode.title}>{episode.title}</h2>
+                  </div>
+                  <span className="activity-episode__count">{episode.nodes.length} 步</span>
+                </header>
+
+                <ol className="activity-spine">
+                  {episode.nodes.map((node) => (
+                    <li
+                      key={node.id}
+                      className="activity-step"
+                      data-status={node.status}
+                      data-level={node.level}
+                    >
+                      <div className="activity-step__rail" aria-hidden>
+                        <span className="activity-step__dot" />
+                        <span className="activity-step__line" />
+                      </div>
+                      <div className="activity-step__body">
+                        <div className="activity-step__head">
+                          <span className="activity-step__category">{activityCategoryLabel(node.category)}</span>
+                          <strong>{node.label}</strong>
+                          <span className="activity-step__badge" data-status={node.status}>{nodeStatusLabel(node)}</span>
+                          {node.durationMs != null && (
+                            <span className="activity-step__duration">{formatDuration(node.durationMs)}</span>
+                          )}
+                          <time dateTime={new Date(node.timestamp * 1000).toISOString()}>
+                            {formatTime(node.timestamp * 1000)}
+                          </time>
+                        </div>
+                        <p>{node.message}</p>
+                        {(node.callId || node.records.length > 1) && (
+                          <div className="activity-step__meta">
+                            {node.callId ? <span>调用 {shortId(node.callId)}</span> : null}
+                            {node.records.length > 1 ? <span>合并 {node.records.length} 条事件</span> : null}
+                          </div>
+                        )}
+                      </div>
+                    </li>
+                  ))}
+                </ol>
+              </article>
+            ))}
+          </div>
+        )}
+
+        {visibleView.systemRecords.length > 0 && (
+          <section className="activity-lane" aria-labelledby="activity-system-lane">
+            <header className="activity-lane__head">
+              <div>
+                <span className="nd-eyebrow">独立车道</span>
+                <h2 id="activity-system-lane">系统事件</h2>
+              </div>
+              <span>{visibleView.systemRecords.length} 条</span>
+            </header>
+            <div className="activity-lane__list">
+              {visibleView.systemRecords.map((record, index) => (
+                <div key={`${record.timestamp}-${record.event_type}-system-${index}`} className="activity-lane-row">
+                  <time>{formatTime(record.timestamp * 1000)}</time>
+                  <span className="activity-lane-row__label">{activityEventLabel(record)}</span>
+                  <p>{record.message}</p>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {visibleView.unassignedRecords.length > 0 && (
+          <section className="activity-lane activity-lane--loose" aria-labelledby="activity-unassigned-lane">
+            <header className="activity-lane__head">
+              <div>
+                <span className="nd-eyebrow">旧记录与缺少关联字段</span>
+                <h2 id="activity-unassigned-lane">未归属事件</h2>
+              </div>
+              <span>{visibleView.unassignedRecords.length} 条</span>
+            </header>
+            <div className="activity-lane__list">
+              {visibleView.unassignedRecords.map((record, index) => (
+                <div key={`${record.timestamp}-${record.event_type}-loose-${index}`} className="activity-lane-row">
+                  <time>{formatTime(record.timestamp * 1000)}</time>
+                  <span className="activity-lane-row__label">
+                    {activityCategoryLabel(record.category)} · {activityEventLabel(record)}
+                  </span>
+                  <p>{record.message || '未记录消息'}</p>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
         {activity.records.length === 0 && (
           <div className="activity-empty">
             <div className="activity-empty-icon">
@@ -206,7 +338,7 @@ export default function ActivityView() {
               <p className="activity-empty-copy">
                 {activity.connectionState === 'connecting'
                   ? '首次进入页面时会与后端建立 SSE 推送，通常 1–2 秒内完成。'
-                  : '开始一段对话或让 AI 执行任务后，内部活动会实时出现在这里。'}
+                  : '开始一段对话或让 AI 执行任务后，同一回合的步骤会在这里聚成一条因果链。'}
               </p>
               {activity.connectionState !== 'connecting' && (
                 <Link to="/" className="activity-empty-link">返回对话 →</Link>
@@ -216,15 +348,48 @@ export default function ActivityView() {
         )}
       </div>
 
-      <Disclosure title="事件类型与连接状态" summary="7 类事件；实时 / 连接中 / 离线三种状态的含义" className="mt-4 shrink-0">
+      <Disclosure
+        title={`原始事件（${activity.records.length}）`}
+        summary="保留后端字段原文；需要核对事件关联或排查旧记录时再展开"
+        className="mt-4 shrink-0"
+      >
+        {activity.records.length === 0 ? (
+          <p className="text-meta text-muted-foreground">当前缓冲区没有原始事件。</p>
+        ) : (
+          <div className="activity-raw-list">
+            {[...activity.records].reverse().map((record, index) => {
+              const callId = activityCallId(record)
+              return (
+                <div key={`${record.timestamp}-${record.event_type}-raw-${index}`} className="activity-raw-row">
+                  <div className="activity-raw-row__head">
+                    <time>{formatTime(record.timestamp * 1000)}</time>
+                    <span>{record.category}</span>
+                    <span>{record.event_type}</span>
+                    {record.tool_name ? <span>{record.tool_name}</span> : null}
+                  </div>
+                  <p>{record.message || '未记录消息'}</p>
+                  <div className="activity-raw-row__meta">
+                    {record.session_id ? <span>session {shortId(record.session_id)}</span> : null}
+                    {record.turn_id ? <span>turn {shortId(record.turn_id)}</span> : null}
+                    {callId ? <span>call {shortId(callId)}</span> : null}
+                    {record.level && record.level !== 'info' ? <span>{record.level}</span> : null}
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        )}
+      </Disclosure>
+
+      <Disclosure title="事件类型与连接状态" summary="7 类事件；实时、连接中、离线三种状态的含义" className="mt-3 shrink-0">
         <p className="mb-3 max-w-[72ch] text-meta leading-relaxed text-muted-foreground">
-          活动中心聚合运行时事件：时间、类别、消息，以及（若涉及）工具名与会话 ID。顶部状态从「连接中」进入「实时」；断线后会退回每 5 秒轮询。
+          同一 <code>session_id + turn_id</code> 归为一个回合；工具开始与结束按调用 ID 合并，旧记录缺少调用 ID 时按同回合的工具名配对。
         </p>
         <div className="activity-legend">
-          {INTRO_CATS.map(c => (
-            <div key={c.cat} className="activity-legend-row">
-              <span className={cn('activity-legend-name', c.color)}>{c.label}</span>
-              <span>{c.meaning}</span>
+          {INTRO_CATS.map((item) => (
+            <div key={item.cat} className="activity-legend-row">
+              <span className={cn('activity-legend-name', item.color)}>{item.label}</span>
+              <span>{item.meaning}</span>
             </div>
           ))}
         </div>

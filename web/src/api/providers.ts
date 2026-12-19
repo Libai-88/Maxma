@@ -14,6 +14,12 @@ export function createProvidersApi(request: Request) {
     listProviders: () =>
       request<ListProvidersResponse>('/providers'),
 
+    reorderProviders: (ids: string[]) =>
+      request<ListProvidersResponse>('/providers/reorder', {
+        method: 'POST',
+        body: JSON.stringify({ ids }),
+      }),
+
     /** Magpie 本机网关是否在跑（后端探测 127.0.0.1 或 gateway.json 里的端口）。 */
     magpieStatus: () =>
       request<{ running: boolean; provider_id: string }>('/providers/magpie/status'),

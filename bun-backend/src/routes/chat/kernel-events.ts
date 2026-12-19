@@ -153,7 +153,18 @@ async function processKernelEvent(
 
     case "tool_start": {
       const toolName = String(payload.tool_name ?? "");
-      recordActivity("tool", "tool_start", { session_id: sessionId, tool_name: toolName, message: "调用工具" });
+      const toolCallId = typeof payload.tool_call_id === "string"
+        ? payload.tool_call_id
+        : typeof payload.call_id === "string"
+          ? payload.call_id
+          : undefined;
+      recordActivity("tool", "tool_start", {
+        session_id: sessionId,
+        turn_id: state?.turnId,
+        tool_name: toolName,
+        message: "调用工具",
+        ...(toolCallId ? { payload: { tool_call_id: toolCallId } } : {}),
+      });
       try {
         getMetrics().recordToolCall(toolName);
       } catch {
@@ -162,7 +173,6 @@ async function processKernelEvent(
       if (state && MEMORY_WRITE_TOOLS.has(toolName)) {
         state.memoryActivity.push({ kind: "start", tool_name: toolName, input: payload.input ?? "" });
       }
-      const toolCallId = typeof payload.tool_call_id === "string" ? payload.tool_call_id : undefined;
       if (state) {
         send("tool_start", {
           turn_id: state.turnId,
@@ -176,7 +186,18 @@ async function processKernelEvent(
 
     case "tool_end": {
       const toolName = String(payload.tool_name ?? "");
-      recordActivity("tool", "tool_end", { session_id: sessionId, tool_name: toolName, message: "工具执行完成" });
+      const toolCallId = typeof payload.tool_call_id === "string"
+        ? payload.tool_call_id
+        : typeof payload.call_id === "string"
+          ? payload.call_id
+          : undefined;
+      recordActivity("tool", "tool_end", {
+        session_id: sessionId,
+        turn_id: state?.turnId,
+        tool_name: toolName,
+        message: "工具执行完成",
+        ...(toolCallId ? { payload: { tool_call_id: toolCallId } } : {}),
+      });
       if (state && MEMORY_WRITE_TOOLS.has(toolName)) {
         state.memoryActivity.push({
           kind: "end",
@@ -220,11 +241,18 @@ async function processKernelEvent(
 
     case "tool_error": {
       const toolName = String(payload.tool_name ?? "");
+      const toolCallId = typeof payload.tool_call_id === "string"
+        ? payload.tool_call_id
+        : typeof payload.call_id === "string"
+          ? payload.call_id
+          : undefined;
       recordActivity("tool", "tool_error", {
         session_id: sessionId,
+        turn_id: state?.turnId,
         tool_name: toolName,
         level: "error",
         message: String(payload.error ?? "") || "工具执行出错",
+        ...(toolCallId ? { payload: { tool_call_id: toolCallId } } : {}),
       });
       // DIAG-WIRE-001：工具执行错误写入收集器（诊断报告可定位到工具）
       try {
@@ -299,6 +327,7 @@ async function processKernelEvent(
       }
       recordActivity("turn", "error", {
         session_id: sessionId,
+        turn_id: state?.turnId,
         level: "error",
         message: errorMessage,
       });

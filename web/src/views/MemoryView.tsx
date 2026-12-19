@@ -1,27 +1,29 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
-import { Download, Pencil, Search, Upload, X } from 'lucide-react'
+import { Download, History, Pencil, Plus, RefreshCw, Search, Upload, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { Textarea } from '@/components/ui/textarea'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Spinner } from '@/components/ui/spinner'
 import { Skeleton } from '@/components/ui/skeleton'
+import { Textarea } from '@/components/ui/textarea'
 import { confirmAction } from '@/components/common/ConfirmDialog'
 import { PageFrame, PageHeader } from '@/components/layout/PageFrame'
 import { api } from '@/api'
+import { useSessionStore } from '@/stores/session'
+import { cn } from '@/lib/utils'
 import { createLogger } from '@/utils/logger'
 import { toErrorMessage } from '@/utils/error'
 import { formatDate } from '@/lib/datetime'
+import {
+  describeMemoryConflict,
+  groupMemoryLedger,
+  type MemoryConflictRecord,
+  type MemoryLedgerFact,
+  type MemoryLedgerSourceProject,
+} from '@/lib/memoryLedger'
 
 const log = createLogger('MemoryView')
-
-interface MemoryFact {
-  id: string
-  content: string
-  category: string
-  updatedAt: string
-  scope?: 'persona' | 'project' | 'session'
-  source?: string
-}
 
 interface MemoryStats {
   total: number
@@ -32,22 +34,47 @@ interface MemoryStats {
 type MemoryScopeFilter = 'all' | 'persona' | 'project' | 'session'
 
 const SCOPE_LABELS: Record<MemoryScopeFilter, string> = {
-  all: '全部',
-  persona: '人格',
-  project: '项目',
-  session: '会话',
+  all: '三层总览',
+  persona: '人格层',
+  project: '项目层',
+  session: '会话层',
 }
+
+const MEMORY_EXAMPLES = [
+  {
+    layer: '人格',
+    category: '偏好',
+    text: '请记住，回答尽量先给结论，再展开依据。',
+  },
+  {
+    layer: '项目',
+    category: '约束',
+    text: '请记住，这个项目使用 Bun，不引入 npm 脚本。',
+  },
+  {
+    layer: '会话',
+    category: '结论',
+    text: '请记住，这次会议的目标是周五前完成迁移。',
+  },
+]
 
 const PAGE_SIZE = 50
 
 const selectCls =
-  'border-y border-[var(--nd-rule-strong)] bg-[var(--nd-paper)] px-2 py-2 font-mono text-meta text-foreground outline-none transition-colors duration-fast ease-standard focus-visible:border-brand disabled:cursor-not-allowed disabled:opacity-50 [&>option]:bg-[var(--nd-paper)] [&>option]:text-foreground'
+  'rounded-md border border-[var(--nd-rule-strong)] bg-[var(--nd-paper)] px-3 py-2 font-mono text-meta text-foreground outline-none transition-colors duration-fast ease-standard focus-visible:border-brand disabled:cursor-not-allowed disabled:opacity-50 [&>option]:bg-[var(--nd-paper)] [&>option]:text-foreground'
 
 function categoryLabel(cat: string): string {
   return cat || '未分类'
 }
 
+function compactId(id: string): string {
+  if (id.length <= 14) return id
+  return `${id.slice(0, 6)}…${id.slice(-5)}`
+}
+
 export default function MemoryView() {
+  const navigate = useNavigate()
+  const sessions = useSessionStore((s) => s.sessions)
   const [searchQuery, setSearchQuery] = useState('')
   const [categoryFilter, setCategoryFilter] = useState('all')
   const [scope, setScope] = useState<MemoryScopeFilter>('all')
@@ -58,16 +85,25 @@ export default function MemoryView() {
   const [editContent, setEditContent] = useState('')
   const [editCategory, setEditCategory] = useState('preference')
   const [stats, setStats] = useState<MemoryStats>({ total: 0, categories: {} })
-  const [facts, setFacts] = useState<MemoryFact[]>([])
+  const [facts, setFacts] = useState<MemoryLedgerFact[]>([])
+  const [projects, setProjects] = useState<MemoryLedgerSourceProject[]>([])
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE)
+  const [conflictOpen, setConflictOpen] = useState(false)
+  const [conflicts, setConflicts] = useState<MemoryConflictRecord[]>([])
+  const [conflictLoading, setConflictLoading] = useState(false)
+  const [conflictError, setConflictError] = useState('')
 
   const factsSeq = useRef(0)
   const debounceTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const refreshTimer = useRef<ReturnType<typeof setInterval> | null>(null)
   const mountedRef = useRef(true)
-  const filtersRef = useRef<{ searchQuery: string; categoryFilter: string; scope: MemoryScopeFilter }>({ searchQuery: '', categoryFilter: 'all', scope: 'all' })
+  const filtersRef = useRef<{ searchQuery: string; categoryFilter: string; scope: MemoryScopeFilter }>({
+    searchQuery: '',
+    categoryFilter: 'all',
+    scope: 'all',
+  })
   filtersRef.current = { searchQuery, categoryFilter, scope }
 
   const resetPagination = useCallback(() => setVisibleCount(PAGE_SIZE), [])
@@ -84,24 +120,37 @@ export default function MemoryView() {
         if (cat) params.set('category', cat)
         if (sc !== 'all') params.set('scope', sc)
         const qs = params.toString()
-        const data = await api.request<MemoryFact[]>(`/memory${qs ? '?' + qs : ''}`)
+        const data = await api.request<MemoryLedgerFact[]>(`/memory${qs ? `?${qs}` : ''}`)
         if (seq !== factsSeq.current || !mountedRef.current) return
         setFacts(Array.isArray(data) ? data : [])
         if (reset) resetPagination()
         setLoadError('')
-      } catch (e) {
+      } catch (error) {
         if (seq !== factsSeq.current || !mountedRef.current) return
-        setLoadError(toErrorMessage(e))
+        setLoadError(toErrorMessage(error))
       }
       try {
         const statsData = await api.request<MemoryStats>(`/memory/stats?scope=${sc}`)
         if (seq === factsSeq.current && mountedRef.current) setStats(statsData)
       } catch {
-        /* ignore */
+        /* 统计失败不覆盖已经拿到的记忆正文 */
       }
     },
     [resetPagination],
   )
+
+  const loadConflicts = useCallback(async () => {
+    setConflictLoading(true)
+    try {
+      const records = await api.request<MemoryConflictRecord[]>('/memory/conflicts')
+      setConflicts(Array.isArray(records) ? records : [])
+      setConflictError('')
+    } catch (error) {
+      setConflictError(toErrorMessage(error))
+    } finally {
+      setConflictLoading(false)
+    }
+  }, [])
 
   useEffect(() => {
     mountedRef.current = true
@@ -123,6 +172,21 @@ export default function MemoryView() {
     }
   }, [loadFacts])
 
+  useEffect(() => {
+    let cancelled = false
+    void api.listCoworkProjects()
+      .then((result) => {
+        if (cancelled) return
+        setProjects((result.projects ?? []).map((project) => ({ id: project.id, title: project.title })))
+      })
+      .catch(() => {
+        if (!cancelled) setProjects([])
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
   const debouncedSearch = () => {
     if (debounceTimer.current) clearTimeout(debounceTimer.current)
     debounceTimer.current = setTimeout(() => {
@@ -133,13 +197,18 @@ export default function MemoryView() {
 
   const categoryOptions = useMemo(() => {
     const cats = new Set<string>(Object.keys(stats.categories ?? {}))
-    for (const f of facts) if (f.category) cats.add(f.category)
+    for (const fact of facts) if (fact.category) cats.add(fact.category)
     return [...cats].sort()
   }, [stats.categories, facts])
 
   const displayFacts = useMemo(() => facts.slice(0, visibleCount), [facts, visibleCount])
+  const ledgerSections = useMemo(
+    () => groupMemoryLedger(displayFacts, sessions, projects),
+    [displayFacts, sessions, projects],
+  )
+  const hasActiveFilter = Boolean(searchQuery.trim()) || categoryFilter !== 'all' || scope !== 'all'
 
-  const startEdit = (fact: MemoryFact) => {
+  const startEdit = (fact: MemoryLedgerFact) => {
     setEditingId(fact.id)
     setEditContent(fact.content)
     setEditCategory(fact.category)
@@ -152,7 +221,7 @@ export default function MemoryView() {
   }
 
   const saveEdit = async (id: string) => {
-    if (savingEdit) return
+    if (savingEdit || !editContent.trim()) return
     setSavingEdit(true)
     try {
       await api.request(`/memory/${encodeURIComponent(id)}`, {
@@ -162,9 +231,9 @@ export default function MemoryView() {
       setEditingId(null)
       await loadFacts(false)
       toast.success('记忆已更新')
-    } catch (e) {
-      log.warn('[memory] saveEdit failed:', e)
-      toast.error('记忆保存失败: ' + toErrorMessage(e))
+    } catch (error) {
+      log.warn('[memory] saveEdit failed:', error)
+      toast.error(`记忆保存失败：${toErrorMessage(error)}`)
     } finally {
       setSavingEdit(false)
     }
@@ -176,9 +245,9 @@ export default function MemoryView() {
       await api.request(`/memory/${encodeURIComponent(id)}`, { method: 'DELETE' })
       await loadFacts(false)
       toast.success('记忆已删除')
-    } catch (e) {
-      log.warn('[memory] delete failed:', e)
-      toast.error('记忆删除失败: ' + toErrorMessage(e))
+    } catch (error) {
+      log.warn('[memory] delete failed:', error)
+      toast.error(`记忆删除失败：${toErrorMessage(error)}`)
     }
   }
 
@@ -192,9 +261,9 @@ export default function MemoryView() {
       link.download = `maxma-memory-${new Date().toISOString().slice(0, 10)}.json`
       link.click()
       URL.revokeObjectURL(url)
-      toast.success('记忆已导出（人格/项目/会话三层）')
-    } catch (e) {
-      toast.error('导出失败: ' + toErrorMessage(e))
+      toast.success('记忆已导出（人格、项目、会话三层）')
+    } catch (error) {
+      toast.error(`导出失败：${toErrorMessage(error)}`)
     }
   }
 
@@ -210,20 +279,50 @@ export default function MemoryView() {
       })
       await loadFacts(true)
       toast.success(`已合并导入：人格 ${result.persona} 条、项目 ${result.projects} 个、会话 ${result.sessions} 个`)
-    } catch (e) {
-      log.warn('[memory] import failed:', e)
-      toast.error('导入失败: ' + toErrorMessage(e))
+    } catch (error) {
+      log.warn('[memory] import failed:', error)
+      toast.error(`导入失败：${toErrorMessage(error)}`)
     } finally {
       setImporting(false)
       if (importRef.current) importRef.current.value = ''
     }
   }
 
+  const clearFilters = () => {
+    setSearchQuery('')
+    setCategoryFilter('all')
+    setScope('all')
+    filtersRef.current = { searchQuery: '', categoryFilter: 'all', scope: 'all' }
+    resetPagination()
+    void loadFacts(true)
+  }
+
+  const openConflictLedger = () => {
+    setConflictOpen(true)
+    void loadConflicts()
+  }
+
+  const prefillMemoryPrompt = () => {
+    navigate('/')
+    let attempts = 0
+    const apply = () => {
+      const composer = document.querySelector<HTMLTextAreaElement>('[data-slot="composer"] textarea')
+      if (!composer) {
+        attempts += 1
+        if (attempts < 24) window.setTimeout(apply, 60)
+        return
+      }
+      window.dispatchEvent(new CustomEvent('maxma:set-composer', { detail: '请记住，' }))
+      window.dispatchEvent(new CustomEvent('maxma:focus-composer'))
+    }
+    window.setTimeout(apply, 40)
+  }
+
   return (
     <PageFrame>
       <PageHeader
         title="记忆"
-        description="查看和编辑人格、项目与会话记忆。"
+        description="按人格、项目与会话三层查看记忆，以及每一条事实的真实来源。"
         actions={
           <>
             <Button nativeButton={false} variant="outline" size="sm" render={<Link to="/evolution" />}>偏好</Button>
@@ -233,7 +332,7 @@ export default function MemoryView() {
               accept="application/json,.json"
               className="hidden"
               aria-label="导入记忆 JSON"
-              onChange={(e) => void handleImport(e.target.files?.[0])}
+              onChange={(event) => void handleImport(event.target.files?.[0])}
             />
             <Button variant="ghost" size="sm" onClick={() => void handleExport()}>
               <Download className="mr-1.5 size-3.5" /> 导出
@@ -241,9 +340,6 @@ export default function MemoryView() {
             <Button variant="ghost" size="sm" disabled={importing} onClick={() => importRef.current?.click()}>
               <Upload className="mr-1.5 size-3.5" /> {importing ? '导入中…' : '导入'}
             </Button>
-            {/* 角色设定页（/soul）建好之后一直没有入口：路由在，但侧栏与命令面板
-                都没链过去，等于不存在。放在这里是因为「人格」和「记忆」本来就是
-                同一件事的两面——记忆里存的偏好，塑造的是这个人格。 */}
             <Link to="/soul">
               <Button variant="ghost" size="sm">角色设定</Button>
             </Link>
@@ -251,41 +347,55 @@ export default function MemoryView() {
         }
       />
 
-      <div className="flex flex-wrap items-center gap-1 border-b border-[var(--nd-rule)] pb-2">
-        {(['all', 'persona', 'project', 'session'] as MemoryScopeFilter[]).map((item) => (
-          <button
-            key={item}
-            type="button"
-            aria-pressed={scope === item}
-            onClick={() => { setScope(item); filtersRef.current.scope = item; resetPagination(); void loadFacts(true) }}
-            className={`border-b-2 px-3 py-1.5 text-ui transition-colors duration-fast ${scope === item ? 'border-brand text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'}`}
-          >
-            {SCOPE_LABELS[item]}
-          </button>
-        ))}
+      <div className="memory-ledger-bar">
+        <div className="memory-scope-tabs" role="group" aria-label="按记忆层级筛选">
+          {(['all', 'persona', 'project', 'session'] as MemoryScopeFilter[]).map((item) => (
+            <button
+              key={item}
+              type="button"
+              aria-pressed={scope === item}
+              onClick={() => {
+                setScope(item)
+                filtersRef.current.scope = item
+                resetPagination()
+                void loadFacts(true)
+              }}
+              className={cn('memory-scope-tab', scope === item && 'is-active')}
+            >
+              {SCOPE_LABELS[item]}
+            </button>
+          ))}
+        </div>
+        <button type="button" className="memory-history-trigger" onClick={openConflictLedger}>
+          <History className="size-3.5" aria-hidden />
+          变更记录
+        </button>
       </div>
 
       {!loading && (
         <div className="memory-summary">
           <span className="memory-summary__item"><strong>{stats.total}</strong> 条记忆</span>
-          {Object.entries(stats.categories ?? {}).filter(([, count]) => count > 0).map(([cat, count]) => (
+          {stats.scopes && Object.entries(stats.scopes).filter(([, count]) => count > 0).map(([layer, count]) => (
+            <span key={layer} className="memory-summary__item">{SCOPE_LABELS[layer as MemoryScopeFilter] ?? layer} <strong>{count}</strong></span>
+          ))}
+          {Object.entries(stats.categories ?? {}).filter(([, count]) => count > 0).slice(0, 4).map(([cat, count]) => (
             <span key={cat} className="memory-summary__item">{categoryLabel(cat)} <strong>{count}</strong></span>
           ))}
           {facts.length !== stats.total ? <span className="memory-summary__item">当前列表 <strong>{facts.length}</strong></span> : null}
         </div>
       )}
 
-      <div className="memory-toolbar border-b border-[var(--nd-rule)] pb-3">
-        <label className="relative min-w-[200px] flex-1">
-          <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
+      <div className="memory-toolbar">
+        <label className="relative min-w-[220px] flex-1">
+          <Search className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
           <input
             value={searchQuery}
             placeholder="搜索记忆内容"
             aria-label="搜索记忆内容"
-            className="w-full border-y border-[var(--nd-rule-strong)] bg-[var(--nd-paper)] py-2 pl-8 pr-2 text-ui text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-brand"
-            onChange={(e) => {
-              setSearchQuery(e.target.value)
-              filtersRef.current.searchQuery = e.target.value
+            className="memory-search-input"
+            onChange={(event) => {
+              setSearchQuery(event.target.value)
+              filtersRef.current.searchQuery = event.target.value
               debouncedSearch()
             }}
           />
@@ -294,17 +404,15 @@ export default function MemoryView() {
           value={categoryFilter}
           aria-label="按分类筛选记忆"
           className={selectCls}
-          onChange={(e) => {
-            setCategoryFilter(e.target.value)
-            filtersRef.current.categoryFilter = e.target.value
+          onChange={(event) => {
+            setCategoryFilter(event.target.value)
+            filtersRef.current.categoryFilter = event.target.value
             void loadFacts(true)
           }}
         >
           <option value="all">全部分类</option>
           {categoryOptions.map((cat) => (
-            <option key={cat} value={cat}>
-              {categoryLabel(cat)}
-            </option>
+            <option key={cat} value={cat}>{categoryLabel(cat)}</option>
           ))}
         </select>
       </div>
@@ -321,97 +429,206 @@ export default function MemoryView() {
           ))}
         </div>
       ) : loadError ? (
-        <div className="border-l-2 border-destructive py-3 pl-4">
-          <div className="text-ui font-medium text-destructive">加载失败</div>
+        <div className="memory-error-panel">
+          <div className="text-ui font-medium text-destructive">记忆暂时不可读</div>
           <div className="mt-1 text-meta text-muted-foreground">{loadError}</div>
           <button type="button" className="mt-2 text-ui text-foreground underline underline-offset-4" onClick={() => void loadFacts(true)}>
             重试
           </button>
         </div>
       ) : facts.length === 0 ? (
-        <div className="memory-empty">
-          <span className="nd-eyebrow">记忆</span>
-          <div className="nd-title-sm">{searchQuery ? '未匹配到记忆' : '暂无记忆数据'}</div>
-          <p className="memory-empty__copy">
-            {!searchQuery ? '记忆只在你明确要求（“记住……”）或 Agent 调用 remember_memory 时写入，不会自行推断。' : '尝试其他搜索词或清除筛选条件。'}
-          </p>
-          <Link to="/" className="memory-empty__link">
-            返回对话 →
-          </Link>
-        </div>
+        hasActiveFilter ? (
+          <div className="memory-empty memory-empty--filtered">
+            <span className="nd-eyebrow">当前筛选</span>
+            <div className="nd-title-sm">没有符合条件的记忆</div>
+            <p className="memory-empty__copy">可以清除搜索、层级或分类条件后查看完整账本。</p>
+            <Button variant="outline" size="sm" className="mt-4" onClick={clearFilters}>清除筛选</Button>
+          </div>
+        ) : (
+          <div className="memory-empty memory-empty--first">
+            <div className="memory-empty__intro">
+              <span className="nd-eyebrow">三层记忆账本</span>
+              <div className="nd-title-sm">还没有写入任何记忆</div>
+              <p className="memory-empty__copy">
+                记忆只会在你明确说出“请记住……”或 Agent 调用记忆工具时写入。每条记忆都保留所属层级、分类、更新时间和能核对的来源。
+              </p>
+              <Button size="sm" className="mt-4" onClick={prefillMemoryPrompt}>
+                <Plus className="size-3.5" /> 从一句“请记住”开始
+              </Button>
+            </div>
+            <div className="memory-example-list" aria-label="记忆示例">
+              {MEMORY_EXAMPLES.map((example, index) => (
+                <div key={example.layer} className="memory-example">
+                  <span className="memory-example__index">{String(index + 1).padStart(2, '0')}</span>
+                  <div>
+                    <div className="memory-example__meta">
+                      <span>{example.layer}</span>
+                      <span>{example.category}</span>
+                    </div>
+                    <p>{example.text}</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )
       ) : (
         <>
-          <div className="memory-list">
-            {displayFacts.map((fact) => {
-              const scopeLabel = fact.scope === 'persona' ? '人格' : fact.scope === 'project' ? '项目' : fact.scope === 'session' ? '会话' : ''
-              return (
-                <article key={fact.id} className="memory-card group">
-                  <div className="memory-card-head">
-                    <div className="memory-card-tags">
-                      <span className="cap-tool-chip text-foreground">{categoryLabel(fact.category)}</span>
-                      {scopeLabel ? <span className="cap-tool-chip">{scopeLabel}</span> : null}
-                      {fact.source ? <span className="nd-meta">{fact.source}</span> : null}
+          <div className="memory-ledger">
+            {ledgerSections.map((section, sectionIndex) => (
+              <section key={section.key} className="memory-layer" aria-labelledby={`memory-layer-${section.key}`}>
+                <header className="memory-layer__head">
+                  <div className="memory-layer__title">
+                    <span className="memory-layer__ordinal">{String(sectionIndex + 1).padStart(2, '0')}</span>
+                    <div>
+                      <h2 id={`memory-layer-${section.key}`}>{section.label}</h2>
+                      <p>{section.description}</p>
                     </div>
-                    {editingId !== fact.id && (
-                      <div className="memory-actions">
-                        <button
-                          type="button"
-                          aria-label="编辑记忆"
-                          title="编辑"
-                          onClick={() => startEdit(fact)}
-                          className="rounded-sm p-1.5 text-muted-foreground transition-colors duration-fast ease-standard hover:bg-[var(--nd-paper-sunken)] hover:text-foreground"
-                        >
-                          <Pencil className="size-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          aria-label="删除记忆"
-                          title="删除"
-                          onClick={() => void handleDelete(fact.id)}
-                          className="rounded-sm p-1.5 text-muted-foreground transition-colors duration-fast ease-standard hover:bg-[var(--nd-paper-sunken)] hover:text-destructive"
-                        >
-                          <X className="size-3.5" />
-                        </button>
-                      </div>
-                    )}
                   </div>
+                  <span className="memory-layer__count">{section.entries.length} 条</span>
+                </header>
 
-                  {editingId === fact.id ? (
-                    <div className="mt-3 flex flex-col gap-2">
-                      <Textarea rows={4} value={editContent} onChange={(e) => setEditContent(e.target.value)} aria-label="编辑记忆内容" />
-                      <div className="flex flex-wrap items-center gap-2">
-                        <select value={editCategory} className={selectCls} onChange={(e) => setEditCategory(e.target.value)} aria-label="记忆分类">
-                          {categoryOptions.map((cat) => (
-                            <option key={cat} value={cat}>{categoryLabel(cat)}</option>
-                          ))}
-                        </select>
-                        <Button size="sm" disabled={savingEdit} onClick={() => void saveEdit(fact.id)}>{savingEdit ? '保存中…' : '保存'}</Button>
-                        <Button size="sm" variant="ghost" onClick={cancelEdit}>取消</Button>
+                <div className="memory-entry-list">
+                  {section.entries.map((entry, index) => (
+                    <article
+                      key={entry.id}
+                      className={cn('memory-entry', editingId === entry.id && 'is-editing')}
+                    >
+                      <div className="memory-entry__spine" aria-hidden>
+                        <span className="memory-entry__spine-index">{String(index + 1).padStart(2, '0')}</span>
+                        <span className="memory-entry__spine-line" />
                       </div>
-                    </div>
-                  ) : (
-                    <>
-                      <div className="memory-content cursor-text" onDoubleClick={() => startEdit(fact)}>{fact.content}</div>
-                      <div className="memory-meta">
-                        <span>更新于 {formatDate(fact.updatedAt, fact.updatedAt)}</span>
-                        <span>双击正文可编辑</span>
+
+                      <div className="memory-entry__main">
+                        <div className="memory-entry__head">
+                          <div className="memory-entry__tags">
+                            <span className="cap-tool-chip text-foreground">{categoryLabel(entry.category)}</span>
+                            <span className="memory-entry__id" title={entry.id}>#{compactId(entry.id)}</span>
+                          </div>
+                          {editingId !== entry.id && (
+                            <div className="memory-actions">
+                              <button
+                                type="button"
+                                aria-label="编辑记忆"
+                                title="编辑"
+                                onClick={() => startEdit(entry)}
+                                className="rounded-sm p-1.5 text-muted-foreground transition-colors duration-fast ease-standard hover:bg-[var(--nd-paper-sunken)] hover:text-foreground"
+                              >
+                                <Pencil className="size-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                aria-label="删除记忆"
+                                title="删除"
+                                onClick={() => void handleDelete(entry.id)}
+                                className="rounded-sm p-1.5 text-muted-foreground transition-colors duration-fast ease-standard hover:bg-[var(--nd-paper-sunken)] hover:text-destructive"
+                              >
+                                <X className="size-3.5" />
+                              </button>
+                            </div>
+                          )}
+                        </div>
+
+                        {editingId === entry.id ? (
+                          <div className="memory-entry__editor">
+                            <Textarea rows={4} value={editContent} onChange={(event) => setEditContent(event.target.value)} aria-label="编辑记忆内容" />
+                            <div className="flex flex-wrap items-center gap-2">
+                              <select value={editCategory} className={selectCls} onChange={(event) => setEditCategory(event.target.value)} aria-label="记忆分类">
+                                {categoryOptions.map((cat) => (
+                                  <option key={cat} value={cat}>{categoryLabel(cat)}</option>
+                                ))}
+                              </select>
+                              <Button size="sm" disabled={savingEdit || !editContent.trim()} onClick={() => void saveEdit(entry.id)}>
+                                {savingEdit ? '保存中…' : '保存'}
+                              </Button>
+                              <Button size="sm" variant="ghost" onClick={cancelEdit}>取消</Button>
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="memory-content cursor-text" onDoubleClick={() => startEdit(entry)}>{entry.content}</div>
+                        )}
                       </div>
-                    </>
-                  )}
-                </article>
-              )
-            })}
+
+                      <aside className="memory-entry__provenance" aria-label="来源与更新时间">
+                        <div>
+                          <span className="memory-entry__provenance-label">来源</span>
+                          <span className="memory-source-kind">{entry.sourceInfo.kindLabel}</span>
+                          <strong title={entry.sourceInfo.raw || undefined}>{entry.sourceInfo.label}</strong>
+                        </div>
+                        <div>
+                          <span className="memory-entry__provenance-label">更新</span>
+                          <span>{entry.updatedAt ? formatDate(entry.updatedAt, entry.updatedAt) : '未记录时间'}</span>
+                        </div>
+                      </aside>
+                    </article>
+                  ))}
+                </div>
+              </section>
+            ))}
           </div>
+
           {displayFacts.length < facts.length && (
-            <div className="mt-4 flex">
-              <Button variant="ghost" onClick={() => setVisibleCount((c) => c + PAGE_SIZE)}>
+            <div className="mt-5 flex">
+              <Button variant="ghost" onClick={() => setVisibleCount((count) => count + PAGE_SIZE)}>
                 加载更多（{facts.length - displayFacts.length} 条）
               </Button>
             </div>
           )}
         </>
       )}
+
+      <Dialog open={conflictOpen} onOpenChange={setConflictOpen}>
+        <DialogContent className="memory-ledger-drawer">
+          <DialogHeader>
+            <span className="nd-eyebrow">后端留痕</span>
+            <DialogTitle>记忆变更记录</DialogTitle>
+            <DialogDescription>
+              这里展示合并导入与冲突裁决的原始记录，不改写记忆正文。
+            </DialogDescription>
+          </DialogHeader>
+          <div className="memory-ledger-drawer__toolbar">
+            <span>{conflicts.length} 条记录</span>
+            <Button variant="ghost" size="xs" disabled={conflictLoading} onClick={() => void loadConflicts()}>
+              {conflictLoading ? <Spinner className="size-3" /> : <RefreshCw className="size-3" />} 刷新
+            </Button>
+          </div>
+          <div className="memory-ledger-drawer__body">
+            {conflictLoading && conflicts.length === 0 ? (
+              <div className="memory-ledger-drawer__state">正在读取变更记录…</div>
+            ) : conflictError ? (
+              <div className="memory-ledger-drawer__state is-error">
+                <p>{conflictError}</p>
+                <Button variant="outline" size="xs" onClick={() => void loadConflicts()}>重试</Button>
+              </div>
+            ) : conflicts.length === 0 ? (
+              <div className="memory-ledger-drawer__state">
+                <p>还没有导入或裁决记录。</p>
+                <span>发生记忆合并或冲突处理后会出现在这里。</span>
+              </div>
+            ) : (
+              <ol className="memory-change-list">
+                {[...conflicts].reverse().map((record, index) => {
+                  const view = describeMemoryConflict(record)
+                  return (
+                    <li key={`${record.timestamp ?? 'record'}-${index}`} className="memory-change-item">
+                      <div className="memory-change-item__head">
+                        <strong>{view.title}</strong>
+                        <time>{record.timestamp ? formatDate(record.timestamp, record.timestamp) : '未记录时间'}</time>
+                      </div>
+                      <p>{view.detail}</p>
+                      {view.facts.length > 0 && (
+                        <ul>
+                          {view.facts.map((fact) => <li key={fact}>{fact}</li>)}
+                        </ul>
+                      )}
+                    </li>
+                  )
+                })}
+              </ol>
+            )}
+          </div>
+        </DialogContent>
+      </Dialog>
     </PageFrame>
   )
 }
-

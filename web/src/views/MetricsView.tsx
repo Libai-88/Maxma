@@ -11,6 +11,7 @@ import { formatTime } from '@/lib/datetime'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
 import { Disclosure, PageFrame, PageHeader, PageSection } from '@/components/layout/PageFrame'
+import { buildMetricDiagnosis, type DiagnosisState } from '@/lib/metricDiagnostics'
 
 interface BarItem {
   label: string
@@ -80,6 +81,13 @@ function formatCost(n: number): string {
   if (n < 0.001) return `$${n.toFixed(5)}`
   if (n < 1) return `$${n.toFixed(4)}`
   return `$${n.toFixed(2)}`
+}
+
+function lampTone(id: string, state: DiagnosisState): 'success' | 'warning' | 'error' | 'muted' | 'primary' {
+  if (state === 'issue') return 'error'
+  if (state === 'observed') return id === 'model' ? 'primary' : 'success'
+  if (state === 'idle') return 'muted'
+  return 'primary'
 }
 
 export default function MetricsView() {
@@ -154,9 +162,18 @@ export default function MetricsView() {
   const toolHistorySeries = history ? history.snapshots.map((s) => s.tools?.total_calls ?? 0) : []
   const llmHistorySeries = history ? history.snapshots.map((s) => s.llm?.total_tokens_out ?? 0) : []
   const runtimeErrors = snapshot ? Object.values(snapshot.errors).reduce((sum, count) => sum + count, 0) : 0
-  const fiveXx = snapshot
-    ? Object.entries(snapshot.http.status_codes).filter(([code]) => code.startsWith('5')).reduce((sum, [, count]) => sum + count, 0)
-    : 0
+  const diagnosis = snapshot ? buildMetricDiagnosis(snapshot, history, recentCalls) : null
+
+  const revealEvidence = (targetId: string) => {
+    const target = document.getElementById(targetId)
+    if (!target) return
+    const trigger = target.querySelector<HTMLButtonElement>(':scope > .page-disclosure-trigger')
+    if (trigger && trigger.getAttribute('aria-expanded') !== 'true') trigger.click()
+    target.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    const focusTarget = trigger ?? target
+    if (!focusTarget.hasAttribute('tabindex')) focusTarget.setAttribute('tabindex', '-1')
+    focusTarget.focus({ preventScroll: true })
+  }
 
   return (
     <PageFrame>
@@ -193,24 +210,64 @@ export default function MetricsView() {
         </div>
       ) : (
         <>
-          <div className="metric-overview">
+          {diagnosis && (
+            <section id="metric-diagnosis" className="metric-diagnosis" aria-labelledby="metric-diagnosis-title">
+              <div className="metric-diagnosis__lead">
+                <span className="nd-eyebrow">当前判断</span>
+                <h2 id="metric-diagnosis-title">{diagnosis.summary}</h2>
+              </div>
+
+              <div className="metric-diagnosis__lamps" aria-label="运行链路观察状态">
+                {diagnosis.lamps.map((lamp) => (
+                  <div key={lamp.id} className="metric-lamp" data-state={lamp.state}>
+                    <div className="metric-lamp__head">
+                      <StatusDot tone={lampTone(lamp.id, lamp.state)} size="sm" />
+                      <span>{lamp.label}</span>
+                      <strong>{lamp.value}</strong>
+                    </div>
+                    <p>{lamp.detail}</p>
+                  </div>
+                ))}
+              </div>
+
+              {diagnosis.findings.length > 0 ? (
+                <div className="metric-findings" aria-label="值得先看">
+                  <span className="metric-findings__label">值得先看</span>
+                  <div className="metric-findings__list">
+                    {diagnosis.findings.map((finding) => (
+                      <button
+                        key={finding.id}
+                        type="button"
+                        className="metric-finding"
+                        data-tone={finding.tone}
+                        onClick={() => revealEvidence(finding.targetId)}
+                      >
+                        <span className="metric-finding__mark" aria-hidden />
+                        <span className="metric-finding__copy">
+                          <strong>{finding.title}</strong>
+                          <span>{finding.detail}</span>
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <p className="metric-findings__clear">当前窗口没有需要优先处理的项目。</p>
+              )}
+            </section>
+          )}
+
+          <div id="metrics-overview" className="metric-overview">
             <MetricKpi value={snapshot.http.total_requests} label="HTTP 请求" hint={`采样 ${snapshot.http.latency_ms.count} 次延迟`} />
             <MetricKpi value={`${snapshot.http.latency_ms.avg_ms.toFixed(1)}ms`} label="平均延迟" hint={`峰值 ${snapshot.http.latency_ms.max_ms.toFixed(1)}ms`} />
             <MetricKpi value={snapshot.tools.total_calls} label="工具调用" hint={snapshot.tools.total_errors > 0 ? `${snapshot.tools.total_errors} 次错误` : '当前无工具错误'} error={snapshot.tools.total_errors > 0} />
             <MetricKpi value={snapshot.llm.total_calls} label="模型请求" hint={`输出 ${formatTokens(snapshot.llm.total_tokens_out)} tokens`} />
           </div>
 
-          <div className="metric-note">
-            <span>{runtimeErrors === 0 && fiveXx === 0 ? '健康：没有应用错误，也没有 5xx 响应。' : `注意：${runtimeErrors} 个应用错误，${fiveXx} 个 5xx 响应。展开下方对应分区定位。`}</span>
-            <span className="flex shrink-0 items-center gap-1.5">
-              <StatusDot tone={runtimeErrors === 0 && fiveXx === 0 ? 'success' : 'error'} />
-              {runtimeErrors === 0 && fiveXx === 0 ? '正常' : '需关注'}
-            </span>
-          </div>
-
           <PageSection title="运行明细" description="默认展开 HTTP 这一组；其余先给一行摘要，需要时再展开。">
             <div className="flex flex-col gap-2.5">
               <Disclosure
+                id="metric-http"
                 title="HTTP 请求"
                 summary={`${snapshot.http.total_requests} 次请求 · 平均 ${snapshot.http.latency_ms.avg_ms.toFixed(1)}ms · 最大 ${snapshot.http.latency_ms.max_ms.toFixed(1)}ms`}
                 defaultOpen
@@ -237,6 +294,7 @@ export default function MetricsView() {
               </Disclosure>
 
               <Disclosure
+                id="metric-tools"
                 title="工具调用"
                 summary={`${snapshot.tools.total_calls} 次调用 · ${snapshot.tools.total_errors} 次错误 · ${Object.keys(snapshot.tools.by_tool).length} 种工具`}
               >
@@ -252,6 +310,7 @@ export default function MetricsView() {
               </Disclosure>
 
               <Disclosure
+                id="metric-llm"
                 title="模型用量"
                 summary={`${snapshot.llm.total_calls} 次请求 · 输入 ${formatTokens(snapshot.llm.total_tokens_in)} · 输出 ${formatTokens(snapshot.llm.total_tokens_out)} · 缓存命中 ${snapshot.llm.cache_hit_rate === null ? '未知' : `${(snapshot.llm.cache_hit_rate * 100).toFixed(1)}%`}`}
               >
@@ -286,6 +345,7 @@ export default function MetricsView() {
               </Disclosure>
 
               <Disclosure
+                id="metric-recent"
                 title="最近模型请求"
                 summary={`${recentCalls.length} 条记录 · 保留 30 天`}
                 className="mt-0"
@@ -340,7 +400,7 @@ export default function MetricsView() {
               </Disclosure>
 
               {runtimeErrors > 0 && (
-                <Disclosure title="错误统计" summary={`${runtimeErrors} 个应用错误`}>
+                <Disclosure id="metric-errors" title="错误统计" summary={`${runtimeErrors} 个应用错误`}>
                   <p className="mb-3 max-w-[68ch] font-mono text-micro leading-relaxed text-muted-foreground">按类别聚合的应用级错误。某类别突增说明对应子系统可能异常。</p>
                   <div className="metric-detail-grid metric-detail-grid--three gap-px overflow-hidden rounded-md border border-[var(--nd-rule)] bg-[var(--nd-rule)]">
                     {Object.entries(snapshot.errors).map(([category, count]) => (
@@ -350,7 +410,7 @@ export default function MetricsView() {
                 </Disclosure>
               )}
 
-              <Disclosure title="历史趋势" summary={`${history?.snapshots.length ?? 0} 个采样点 · 可切 30 分钟 ~ 24 小时`}>
+              <Disclosure id="metric-history" title="历史趋势" summary={`${history?.snapshots.length ?? 0} 个采样点 · 可切 30 分钟 ~ 24 小时`}>
                 <div className="mb-4 flex flex-wrap items-center gap-2 border-b border-[var(--nd-rule)] pb-2">
                   <select
                     value={historyWindow}

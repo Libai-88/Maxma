@@ -89,6 +89,42 @@ describe("回合富化层（阶段 2.3b）", () => {
     expect(tok.payload.turn_id.length).toBeGreaterThan(0);
   }, 15000);
 
+  test("工具事件写入活动时间线时携带 turn_id 与 tool_call_id", async () => {
+    const { onKernelEvent, handleChatMessage } = await import("../src/routes/chat-ws");
+    const { getActivityHub } = await import("../src/activity-hub");
+    const sid = "sess-tool-correlation";
+    const { hub, ws } = makeHub(sid);
+
+    handleChatMessage(hub as never, ws as never, JSON.stringify({ type: "chat", payload: { message: "查一下" } }));
+    await Bun.sleep(10);
+    const turnStart = getActivityHub().listBySession(sid).find((entry) => entry.event_type === "turn_start");
+    expect(turnStart).toBeDefined();
+
+    await onKernelEvent(hub as never, sid, {
+      type: "tool_start",
+      payload: { tool_name: "bash", tool_call_id: "call-42", input: "pwd" },
+    });
+    await onKernelEvent(hub as never, sid, {
+      type: "tool_end",
+      payload: { tool_name: "bash", tool_call_id: "call-42", output: "/tmp", elapsed: 3 },
+    });
+    await onKernelEvent(hub as never, sid, {
+      type: "tool_error",
+      payload: { tool_name: "read", call_id: "call-legacy", error: "找不到文件" },
+    });
+
+    const toolRecords = getActivityHub()
+      .listBySession(sid)
+      .filter((entry) => entry.category === "tool");
+    expect(toolRecords.map((entry) => entry.event_type)).toEqual(["tool_start", "tool_end", "tool_error"]);
+    expect(toolRecords.every((entry) => entry.turn_id === turnStart!.turn_id)).toBe(true);
+    expect(toolRecords.map((entry) => entry.payload.tool_call_id)).toEqual([
+      "call-42",
+      "call-42",
+      "call-legacy",
+    ]);
+  }, 15000);
+
   test("bash_execution_update 原样透传给前端（T1 用户 shell 实时输出）", async () => {
     const { onKernelEvent } = await import("../src/routes/chat-ws");
     const sid = "sess-shell-1";

@@ -24,6 +24,7 @@ import { ActivityGroup } from '@/components/chat/ActivityGroup'
 import { groupTurnActivity } from '@/lib/turnActivity'
 import { AskUserBlock, CopyButton, PlanCardView, toolToStep } from './ChatTurnParts'
 import { TurnReceipt } from './TurnReceipt'
+import { ConversationRoute } from './ConversationRoute'
 
 /**
  * 空回复占位文案（PLACEHOLDER-QUIET-001）。
@@ -152,6 +153,7 @@ function TurnBlock({
       data-scroll-anchor={turn.userMessage ? 'true' : 'false'}
       className={cn('group/turn flex flex-col gap-2', !isLast && 'turn-virtual')}
       aria-label={turn.userMessage ? '对话轮次' : undefined}
+      tabIndex={-1}
     >
       {turn.userMessage && (
         <div className="flex items-start justify-end gap-2">
@@ -698,6 +700,8 @@ export function ChatWindow(props: ChatWindowProps) {  const { sessionId, turns, 
           )}
         </div>
       </div>
+
+      <ConversationRoute turns={merged} scrollRef={scrollRef} />
 
       {!pinned && (() => {
         // 光有个箭头，用户不知道"下面到底有没有新东西"：自己在看历史、模型

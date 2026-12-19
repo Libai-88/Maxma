@@ -58,6 +58,32 @@ export function createProvidersRoutes(): Hono {
     return c.json({ providers: loadProviders().map(publicProvider) });
   });
 
+  // 原子重排：页面上的跑道顺序与回退遍历顺序写回同一份 providers 列表。
+  app.post("/api/providers/reorder", async (c) => {
+    const raw = await readJsonBody(c);
+    if (raw.kind !== "object") return jsonError(c, raw);
+    const ids = (raw.value as Record<string, unknown>).ids;
+    if (!Array.isArray(ids) || ids.some((id) => typeof id !== "string")) {
+      return c.json({ detail: "ids 必须是渠道 ID 字符串数组" }, 422);
+    }
+    const items = loadProviders();
+    if (ids.length !== items.length || new Set(ids).size !== ids.length) {
+      return c.json({ detail: "渠道顺序必须完整且不能重复" }, 409);
+    }
+    const byId = new Map(items.map((item) => [String(item.id ?? ""), item]));
+    if (ids.some((id) => !byId.has(id))) {
+      return c.json({ detail: "渠道顺序包含未知 ID" }, 409);
+    }
+    const ordered = ids.map((id, index) => ({ ...byId.get(id)!, priority: index }));
+    try {
+      saveProviders(ordered);
+    } catch (err) {
+      if (err instanceof YamlCorruptedError) return corruptResponse(c);
+      throw err;
+    }
+    return c.json({ providers: ordered.map(publicProvider) });
+  });
+
   // 端点 2: POST /providers
   app.post("/api/providers", async (c) => {
     const raw = await readJsonBody(c);
@@ -77,6 +103,7 @@ export function createProvidersRoutes(): Hono {
       base_url: b.base_url,
       models: [...b.models],
       enabled: b.enabled,
+      priority: b.priority,
     };
     // 可选字段逐个落库。此前只写了 context_window，max_tokens / temperature /
     // top_p / timeout / extra_headers 校验完就丢——表单能填、保存后读不回来，
