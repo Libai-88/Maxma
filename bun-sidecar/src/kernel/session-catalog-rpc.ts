@@ -8,7 +8,21 @@
  */
 
 import type { PiBridgeIo } from "./bridge-pi";
-import { deletePersistedSession, listPersistedSessions, normalizeSessionId } from "./session-catalog";
+import {
+  deletePersistedSession,
+  deletePersistedSessionAcross,
+  listPersistedSessions,
+  listPersistedSessionsAcross,
+  normalizeSessionId,
+} from "./session-catalog";
+
+function workspaceRootsFromParams(params: Record<string, unknown>): string[] | null {
+  if (!Array.isArray(params?.cwds)) return null;
+  const roots = params.cwds
+    .filter((entry): entry is string => typeof entry === "string" && entry.trim().length > 0)
+    .slice(0, 128);
+  return roots.length > 0 ? roots : null;
+}
 
 export function handleListPersistedSessions(
   deps: { io: PiBridgeIo },
@@ -21,7 +35,10 @@ export function handleListPersistedSessions(
   const offset = Number.isFinite(rawOffset) ? Math.min(Math.max(Math.trunc(rawOffset), 0), 100_000) : 0;
   const query = typeof params?.query === "string" ? params.query.trim().slice(0, 200) : "";
   // file 是后端内部用于 resume 的路径，不给前端（也不给 REST 响应）。
-  const { sessions, hasMore } = listPersistedSessions(limit, undefined, query, offset);
+  const cwds = workspaceRootsFromParams(params);
+  const { sessions, hasMore } = cwds
+    ? listPersistedSessionsAcross(limit, cwds, query, offset)
+    : listPersistedSessions(limit, undefined, query, offset);
   deps.io.send(id, {
     sessions: sessions.map(({ file: _file, ...rest }) => rest),
     has_more: hasMore,
@@ -41,7 +58,10 @@ export function handleDeletePersistedSession(
     deps.io.sendError(id, "session_id 必须是 32 位十六进制");
     return;
   }
-  const deleted = deletePersistedSession(sessionId);
+  const cwds = workspaceRootsFromParams(params);
+  const deleted = cwds
+    ? deletePersistedSessionAcross(sessionId, cwds)
+    : deletePersistedSession(sessionId);
   if (!deleted) {
     deps.io.sendError(id, `Persisted session not found: ${sessionId}`);
     return;

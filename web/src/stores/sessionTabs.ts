@@ -28,6 +28,19 @@ export function pushTabId(ids: string[], id: string): string[] {
 }
 
 /**
+ * 用新会话原地替换旧标签：保留旧标签的位置与其余标签，不触发上限挤占。
+ * 旧标签不在列表里时退化为普通打开。
+ */
+export function replaceTabId(ids: string[], oldId: string, newId: string): string[] {
+  if (!newId || oldId === newId) return ids
+  const index = ids.indexOf(oldId)
+  if (index < 0) return pushTabId(ids, newId)
+  const next = [...ids]
+  next[index] = newId
+  return next.filter((id, i) => next.indexOf(id) === i)
+}
+
+/**
  * 会话被删掉之后，标签栏里那一条也得跟着消失。
  *
  * 删会话走的是 store 里的 deleteSession，标签栏只认 id、不认会话是否存在，
@@ -62,6 +75,8 @@ function persist(ids: string[]) {
 interface SessionTabsState {
   ids: string[]
   open: (id: string) => void
+  /** 用新会话 id 原地替换旧标签，不触发上限挤占。 */
+  replace: (oldId: string, newId: string) => void
   close: (id: string) => void
   reorder: (sourceId: string, targetId: string) => void
   /** 会话被删（含批量删除）时收掉对应标签。 */
@@ -77,6 +92,13 @@ export const useSessionTabs = create<SessionTabsState>()((set, get) => ({
     const current = get().ids
     if (current[0] === id) return
     const next = pushTabId(current, id)
+    persist(next)
+    set({ ids: next })
+  },
+  replace: (oldId, newId) => {
+    const current = get().ids
+    const next = replaceTabId(current, oldId, newId)
+    if (next === current) return
     persist(next)
     set({ ids: next })
   },

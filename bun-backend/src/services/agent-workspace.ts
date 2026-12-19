@@ -14,8 +14,15 @@
  */
 
 import { realpathSync, statSync } from "node:fs";
+import * as path from "node:path";
 
+import {
+  findPersistedSessionAcross,
+  type PersistedSessionLocation,
+} from "../../../bun-sidecar/src/kernel/session-catalog";
+import { maxmaDataRoot } from "../../../bun-sidecar/src/kernel/project-paths";
 import { getSettingValue } from "../settings-global";
+import { listWorkspaceRoots } from "./workspace-store";
 
 /** 用户在设置里选择的工作区；未设置或不可用时返回 undefined。 */
 export function resolveAgentWorkspaceRoot(): string | undefined {
@@ -29,6 +36,60 @@ export function resolveAgentWorkspaceRoot(): string | undefined {
     console.warn(`[workspace] 设置里的工作区不可用（${raw}）：${String(err)}`);
     return undefined;
   }
+}
+
+/**
+ * 显式选择工作区时的校验与规范化。
+ *
+ * 与设置项不同，显式选择失败必须把原因告诉用户，不能悄悄退回应用目录。
+ */
+export function resolveExplicitWorkspaceRoot(
+  raw: unknown,
+): { ok: true; cwd: string } | { ok: false; detail: string } {
+  if (typeof raw !== "string" || raw.trim().length === 0) {
+    return { ok: false, detail: "工作区路径不能为空" };
+  }
+  const candidate = raw.trim();
+  if (candidate.includes("\0")) return { ok: false, detail: "工作区路径无效" };
+  try {
+    const absolute = path.resolve(candidate);
+    const stat = statSync(absolute);
+    if (!stat.isDirectory()) return { ok: false, detail: "工作区路径不是文件夹" };
+    return { ok: true, cwd: realpathSync.native(absolute) };
+  } catch {
+    return { ok: false, detail: "工作区文件夹不存在或不可访问" };
+  }
+}
+
+/**
+ * 已知的会话工作区根：应用默认目录、当前设置目录、以及用户授权过的工作区。
+ * 用于跨目录列出、恢复和删除 pi 的历史会话。
+ */
+export function knownAgentWorkspaceRoots(): string[] {
+  const candidates: string[] = [maxmaDataRoot(), process.cwd()];
+  const configured = resolveAgentWorkspaceRoot();
+  if (configured) candidates.push(configured);
+  for (const root of listWorkspaceRoots()) {
+    if (root.realpath) candidates.push(root.realpath);
+    else if (root.path) candidates.push(root.path);
+  }
+
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const raw of candidates) {
+    if (typeof raw !== "string" || raw.trim().length === 0) continue;
+    const resolved = path.resolve(raw);
+    const key = process.platform === "win32" ? resolved.toLowerCase() : resolved;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(resolved);
+  }
+  return result;
+}
+
+/** 在所有已知工作区里定位一份磁盘会话。 */
+export function locatePersistedSession(sessionId: string): PersistedSessionLocation | null {
+  return findPersistedSessionAcross(sessionId, knownAgentWorkspaceRoots());
 }
 
 /**

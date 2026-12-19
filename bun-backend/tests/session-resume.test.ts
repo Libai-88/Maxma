@@ -20,6 +20,7 @@ import * as path from "node:path";
 import { createSessionsRoutes } from "../src/routes/sessions";
 import { findPersistedSession, listPersistedSessions, normalizeSessionId, sessionDir } from "../../bun-sidecar/src/kernel/session-catalog";
 import type { PiBridgeIo } from "../../bun-sidecar/src/kernel/bridge-pi";
+import { addWorkspaceRoot } from "../src/services/workspace-store";
 
 let dataDir = "";
 const prev = { data: process.env.MAXMA_DATA_DIR, pi: process.env.PI_CODING_AGENT_DIR };
@@ -55,6 +56,18 @@ function writeSession(id = SID, preview = "重启前的问题", name?: string): 
   if (name !== undefined) {
     lines.push(JSON.stringify({ type: "session_info", id: "m3", parentId: "m2", timestamp: "2026-11-12T10:00:03.000Z", name }));
   }
+  fs.writeFileSync(file, lines.join("\n") + "\n");
+  return file;
+}
+
+function writeSessionIn(cwd: string, id = SID, preview = "工作区里的历史"): string {
+  const dir = sessionDir(cwd);
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, `2026-11-13T10-00-00-000Z_${id}.jsonl`);
+  const lines = [
+    JSON.stringify({ type: "session", version: 3, id, timestamp: "2026-11-13T10:00:00.000Z", cwd }),
+    JSON.stringify({ type: "message", id: "m1", parentId: null, timestamp: "2026-11-13T10:00:01.000Z", message: { role: "user", content: preview } }),
+  ];
   fs.writeFileSync(file, lines.join("\n") + "\n");
   return file;
 }
@@ -160,6 +173,24 @@ describe("REST：history / resume / delete", () => {
     const file = writeSession();
     const res = await makeApp().request(`/api/sessions/${SID}`, { method: "DELETE" });
     expect(res.status).toBe(200);
+    expect(fs.existsSync(file)).toBe(false);
+  });
+
+  test("已授权工作区中的历史会话会被列出，并可在该工作区删除", async () => {
+    const workspace = path.join(dataDir, "project-workspace");
+    fs.mkdirSync(workspace, { recursive: true });
+    addWorkspaceRoot(workspace);
+    const file = writeSessionIn(workspace);
+    const app = makeApp();
+
+    const history = (await (await app.request("/api/sessions/history")).json()) as {
+      sessions: Array<{ session_id: string; cwd?: string }>;
+    };
+    const row = history.sessions.find((session) => session.session_id === SID);
+    expect(row?.cwd).toBe(fs.realpathSync.native(workspace));
+
+    const removed = await app.request(`/api/sessions/${SID}`, { method: "DELETE" });
+    expect(removed.status).toBe(200);
     expect(fs.existsSync(file)).toBe(false);
   });
 });

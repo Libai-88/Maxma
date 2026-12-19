@@ -5,9 +5,12 @@
  */
 
 import { callRpc, sessionCreatedAt } from "./shared";
-import { ensureLiveSession } from "../../services/session-rehydrate";
-import { normalizeSessionId, findPersistedSession } from "../../../../bun-sidecar/src/kernel/session-catalog";
 import { maxmaDataRoot } from "../../../../bun-sidecar/src/kernel/project-paths";
+import { addWorkspaceRoot } from "../../services/workspace-store";
+import {
+  resolveAgentWorkspaceRoot,
+  resolveExplicitWorkspaceRoot,
+} from "../../services/agent-workspace";
 import type { SessionsRouteCtx } from "./context";
 
 export function registerSessionCreate(ctx: SessionsRouteCtx): void {
@@ -16,6 +19,28 @@ export function registerSessionCreate(ctx: SessionsRouteCtx): void {
 
   // ── 创建 ──
   app.post("/api/sessions", async (c) => {
+    const body = await c.req.json().catch(() => null) as { cwd?: unknown } | null;
+    const hasCwdField = Boolean(body && typeof body === "object" && Object.prototype.hasOwnProperty.call(body, "cwd"));
+    let explicitCwd: string | undefined;
+    if (hasCwdField) {
+      const rawCwd = body?.cwd;
+      if (rawCwd === null || rawCwd === "") {
+        // 显式选择“应用目录（默认）”时不能被当前 workspace.root 设置带回旧目录。
+        explicitCwd = maxmaDataRoot();
+      } else {
+        const resolved = resolveExplicitWorkspaceRoot(rawCwd);
+        if (!resolved.ok) return c.json({ detail: resolved.detail }, 400);
+        explicitCwd = resolved.cwd;
+        try {
+          addWorkspaceRoot(explicitCwd);
+        } catch (error) {
+          return c.json({
+            detail: error instanceof Error ? error.message : "无法添加工作区",
+          }, 400);
+        }
+      }
+    }
+
     // 让 kernel 使用 Maxma 项目根目录；bun-backend 的 cwd 通常是子目录。
     // skills.enabled 走应用层参数（显式覆盖优先，缺省视为开启）；其余"归引擎消费"
     // 的显式改动经 settings 下发，由 kernel 在新会话上 applyOverrides。
@@ -24,13 +49,14 @@ export function registerSessionCreate(ctx: SessionsRouteCtx): void {
     // 子 Agent：pi SDK 的进程内会话（kernel/subagent.ts）。开关与并发/超时来自
     // 设置面板（panel_configs.json 的 sub_agents），在会话创建时随工具一起装配——
     // 面板改完对新会话生效，与「归引擎消费」的设置同一套时序。
-    const created = await createSessionViaKernel();
+    const created = await createSessionViaKernel(explicitCwd ? { cwd: explicitCwd } : {});
     if (!created.ok) return c.json({ detail: created.error }, 500);
     const record = deps.hub.sessions.get(created.result.session_id);
     return c.json({
       session_id: created.result.session_id,
       created_at: sessionCreatedAt(created.result.session_id),
       engine: record?.engine ?? "pi",
+      cwd: record?.cwd ?? explicitCwd ?? resolveAgentWorkspaceRoot() ?? maxmaDataRoot(),
       ...(created.result.diagnostics?.length
         ? { diagnostics: created.result.diagnostics }
         : {}),

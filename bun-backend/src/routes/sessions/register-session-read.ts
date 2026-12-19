@@ -6,6 +6,7 @@
 
 import { sessionCreatedAt, firstUserText } from "./shared";
 import { normalizeSessionId } from "../../../../bun-sidecar/src/kernel/session-catalog";
+import { maxmaDataRoot } from "../../../../bun-sidecar/src/kernel/project-paths";
 import type { SessionsRouteCtx } from "./context";
 
 export function registerSessionRead(ctx: SessionsRouteCtx): void {
@@ -21,7 +22,12 @@ export function registerSessionRead(ctx: SessionsRouteCtx): void {
     const sid = normalizeSessionId(c.req.param("sessionId"));
     if (!sid) return c.json({ detail: "会话 id 必须是 32 位十六进制" }, 400);
     if (deps.hub.sessions.has(sid)) {
-      return c.json({ session_id: sid, resumed: true, active: true });
+      return c.json({
+        session_id: sid,
+        resumed: true,
+        active: true,
+        cwd: deps.hub.sessions.get(sid)?.cwd ?? "",
+      });
     }
     const result = await createSessionViaKernel({ session_id: sid, resume_session_id: sid });
     if (!result.ok) {
@@ -33,6 +39,7 @@ export function registerSessionRead(ctx: SessionsRouteCtx): void {
       session_id: result.result.session_id,
       resumed: true,
       active: true,
+      cwd: deps.hub.sessions.get(result.result.session_id)?.cwd ?? "",
       ...(result.result.diagnostics?.length
         ? { diagnostics: result.result.diagnostics }
         : {}),
@@ -52,11 +59,12 @@ export function registerSessionRead(ctx: SessionsRouteCtx): void {
       is_const: false,
       const_name: "",
       engine: record.engine,
+      cwd: record.cwd ?? "",
       // 标题来源：用户设的名字优先，其次首条用户消息；两者都没有时才由前端退回 id。
       name: record.session.sessionName ?? "",
       preview: firstUserText(record.session.messages as unknown as Array<Record<string, unknown>>),
     }));
-    return c.json({ sessions });
+    return c.json({ sessions, default_cwd: maxmaDataRoot() });
   });
 
   // ── 详情 ──
@@ -72,6 +80,7 @@ export function registerSessionRead(ctx: SessionsRouteCtx): void {
       is_const: false,
       const_name: "",
       engine: record.engine,
+      cwd: record.cwd ?? "",
       name: record.session.sessionName ?? "",
       preview: firstUserText(record.session.messages as unknown as Array<Record<string, unknown>>),
     });

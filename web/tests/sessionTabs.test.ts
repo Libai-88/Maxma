@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 
-import { MAX_SESSION_TABS, dropTabIds, parseTabIds, pushTabId, reorderTabIds } from '../src/stores/sessionTabs.ts'
+import { MAX_SESSION_TABS, dropTabIds, parseTabIds, pushTabId, reorderTabIds, replaceTabId } from '../src/stores/sessionTabs.ts'
 
 describe('并行会话 tab', () => {
   test('最近打开的会话排第一，重复打开不新增', () => {
@@ -35,5 +35,14 @@ describe('并行会话 tab', () => {
     expect(reorderTabIds(['a', 'b', 'c'], 'b', 'a')).toEqual(['b', 'a', 'c'])
     expect(reorderTabIds(['a', 'b'], 'a', 'a')).toEqual(['a', 'b'])
     expect(reorderTabIds(['a', 'b'], 'x', 'a')).toEqual(['a', 'b'])
+  })
+
+  test('原地替换旧标签不挤占其他标签，旧标签缺席时按打开处理', () => {
+    expect(replaceTabId(['a', 'b', 'c'], 'a', 'n')).toEqual(['n', 'b', 'c'])
+    expect(replaceTabId(['a', 'b', 'c'], 'b', 'n')).toEqual(['a', 'n', 'c'])
+    expect(replaceTabId(['a', 'b'], 'x', 'n')).toEqual(['n', 'a', 'b'])
+    expect(replaceTabId(['a', 'n', 'c'], 'a', 'n')).toEqual(['n', 'c'])
+    expect(replaceTabId(['a', 'b'], 'a', 'a')).toEqual(['a', 'b'])
+    expect(replaceTabId(['a', 'b'], 'a', '')).toEqual(['a', 'b'])
   })
 })

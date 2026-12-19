@@ -118,7 +118,7 @@ interface DirScanCache {
 }
 
 const DIR_SCAN_TTL_MS = 5_000;
-const DIR_SCAN_MAX_ENTRIES = 4;
+const DIR_SCAN_MAX_ENTRIES = 128;
 const dirScanCache = new Map<string, DirScanCache>();
 
 /** 扫描会话目录（带缓存）。导出供测试验证缓存命中与刷新。 */
@@ -195,6 +195,100 @@ export function listPersistedSessions(
     sessions: sessions.slice(safeOffset, safeOffset + safeLimit),
     hasMore: sessions.length > safeOffset + safeLimit,
   };
+}
+
+function uniqueSessionRoots(roots: string[]): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const raw of roots) {
+    if (typeof raw !== "string" || raw.trim().length === 0) continue;
+    const resolved = path.resolve(raw);
+    const key = process.platform === "win32" ? resolved.toLowerCase() : resolved;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(resolved);
+  }
+  return result;
+}
+
+/**
+ * 跨工作区列出磁盘会话。
+ *
+ * pi 的会话目录按 cwd 分桶，用户切换工作区后如果只扫描应用目录，之前
+ * 在其他项目里产生的对话会从历史列表消失。这里把已知工作区根逐个扫描，
+ * 以 session_id 去重，再按最近修改时间排序分页。
+ */
+export function listPersistedSessionsAcross(
+  limit = 50,
+  roots: string[] = [maxmaProjectRoot()],
+  query = "",
+  offset = 0,
+): { sessions: PersistedSessionInfo[]; hasMore: boolean } {
+  const uniqueRoots = uniqueSessionRoots(roots);
+  if (uniqueRoots.length === 0) return listPersistedSessions(limit, undefined, query, offset);
+  if (uniqueRoots.length === 1) return listPersistedSessions(limit, uniqueRoots[0], query, offset);
+
+  const needle = query.trim().toLowerCase();
+  const byId = new Map<string, PersistedSessionInfo>();
+  for (const root of uniqueRoots) {
+    const files = listSessionFiles(sessionDir(root)) ?? [];
+    for (const item of files) {
+      const info = readOne(item.file);
+      if (!info) continue;
+      if (needle) {
+        const haystack = `${info.name}\n${info.preview}\n${info.session_id}`.toLowerCase();
+        if (!haystack.includes(needle)) continue;
+      }
+      const current = byId.get(info.session_id);
+      if (current && current.updated_at >= info.updated_at) continue;
+      // 便携包可能整体搬目录；列表展示与恢复都以实际命中的工作区根为准。
+      byId.set(info.session_id, { ...info, cwd: root });
+    }
+  }
+
+  const sessions = [...byId.values()].sort((a, b) => {
+    const delta = Date.parse(b.updated_at) - Date.parse(a.updated_at);
+    return Number.isFinite(delta) && delta !== 0 ? delta : a.session_id.localeCompare(b.session_id);
+  });
+  const safeLimit = Math.max(1, Math.trunc(limit));
+  const safeOffset = Math.max(0, Math.trunc(offset));
+  return {
+    sessions: sessions.slice(safeOffset, safeOffset + safeLimit),
+    hasMore: sessions.length > safeOffset + safeLimit,
+  };
+}
+
+export interface PersistedSessionLocation {
+  info: PersistedSessionInfo;
+  /** 该会话所在的工作区根；恢复时作为 cwd 传给引擎。 */
+  root: string;
+}
+
+/** 在多个已知工作区根中按 session_id 查找历史会话。 */
+export function findPersistedSessionAcross(
+  sessionId: string,
+  roots: string[] = [maxmaProjectRoot()],
+): PersistedSessionLocation | null {
+  const wanted = normalizeSessionId(sessionId);
+  if (!wanted) return null;
+  for (const root of uniqueSessionRoots(roots)) {
+    const found = findPersistedSession(wanted, root);
+    if (found) return { info: { ...found, cwd: root }, root };
+  }
+  return null;
+}
+
+/** 在多个已知工作区根中删除历史会话文件。 */
+export function deletePersistedSessionAcross(
+  sessionId: string,
+  roots: string[] = [maxmaProjectRoot()],
+): boolean {
+  const wanted = normalizeSessionId(sessionId);
+  if (!wanted) return false;
+  for (const root of uniqueSessionRoots(roots)) {
+    if (deletePersistedSession(wanted, root)) return true;
+  }
+  return false;
 }
 
 /** 删除历史会话文件（仅磁盘，不碰内存会话）。返回是否删除。 */

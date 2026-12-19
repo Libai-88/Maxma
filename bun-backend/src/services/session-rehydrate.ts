@@ -12,9 +12,8 @@
  */
 
 import { handlePiCreateSession, type PiBridgeIo } from "../../../bun-sidecar/src/kernel/bridge-pi";
-import { findPersistedSession, normalizeSessionId } from "../../../bun-sidecar/src/kernel/session-catalog";
-import { maxmaDataRoot } from "../../../bun-sidecar/src/kernel/project-paths";
-import { withAgentWorkspaceDefaults } from "./agent-workspace";
+import { normalizeSessionId } from "../../../bun-sidecar/src/kernel/session-catalog";
+import { locatePersistedSession, withAgentWorkspaceDefaults } from "./agent-workspace";
 
 export interface RehydrateDeps {
   sessions: Map<string, unknown>;
@@ -40,7 +39,7 @@ export function ensureLiveSession(deps: RehydrateDeps, sidRaw: string): Promise<
   if (!sid) return Promise.resolve({ ok: false, error: "无效的会话 ID" });
   if (deps.sessions.has(sid)) return Promise.resolve({ ok: true });
 
-  const persisted = findPersistedSession(sid, maxmaDataRoot());
+  const persisted = locatePersistedSession(sid);
   if (!persisted) return Promise.resolve({ ok: false, error: `会话不存在：${sid}` });
 
   const running = inFlight.get(sid);
@@ -58,7 +57,7 @@ export function ensureLiveSession(deps: RehydrateDeps, sidRaw: string): Promise<
     };
     void handlePiCreateSession(
       { io, sessions: deps.sessions as never, pendingPlans: deps.pendingPlans as never },
-      withAgentWorkspaceDefaults({ resume_session_id: sid }),
+      withAgentWorkspaceDefaults({ resume_session_id: sid, cwd: persisted.root }),
       0,
     );
   });

@@ -3,7 +3,10 @@
  * 三条 create_session 入口都走它——漏一处，UI 会话就会在应用目录里工作。
  */
 import { describe, expect, test } from "bun:test";
-import { mergeWorkspaceDefaults } from "../src/services/agent-workspace";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { mergeWorkspaceDefaults, resolveExplicitWorkspaceRoot } from "../src/services/agent-workspace";
 
 describe("mergeWorkspaceDefaults", () => {
   test("没设工作区：参数原样返回", () => {
@@ -25,5 +28,36 @@ describe("mergeWorkspaceDefaults", () => {
   test("调用方显式指定 cwd：尊重它，不覆盖", () => {
     const params = { cwd: "D:\\cowork-task", allowed_roots: [] };
     expect(mergeWorkspaceDefaults(params, "D:\\proj")).toBe(params);
+  });
+});
+
+describe("resolveExplicitWorkspaceRoot", () => {
+  test("有效文件夹返回 realpath，文件与不存在路径返回明确原因", () => {
+    const temp = fs.mkdtempSync(path.join(os.tmpdir(), "maxma-workspace-"));
+    try {
+      const folder = path.join(temp, "project");
+      fs.mkdirSync(folder);
+      const file = path.join(temp, "note.txt");
+      fs.writeFileSync(file, "x");
+
+      expect(resolveExplicitWorkspaceRoot(folder)).toEqual({
+        ok: true,
+        cwd: fs.realpathSync.native(folder),
+      });
+      expect(resolveExplicitWorkspaceRoot(file)).toEqual({
+        ok: false,
+        detail: "工作区路径不是文件夹",
+      });
+      expect(resolveExplicitWorkspaceRoot(path.join(temp, "missing"))).toEqual({
+        ok: false,
+        detail: "工作区文件夹不存在或不可访问",
+      });
+      expect(resolveExplicitWorkspaceRoot("   ")).toEqual({
+        ok: false,
+        detail: "工作区路径不能为空",
+      });
+    } finally {
+      fs.rmSync(temp, { recursive: true, force: true });
+    }
   });
 });

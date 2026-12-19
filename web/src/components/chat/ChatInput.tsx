@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Composer, ComposerFooter, ComposerPick } from '@/components/ui/composer'
 import { CollaborationControls, type CollaborationControlsProps } from './CollaborationControls'
 import { ModelPick } from '@/components/chat/ModelPick'
+import { WorkspacePicker } from '@/components/chat/WorkspacePicker'
 import type { ModelInfo } from '@/types/chat'
 import type { ParsedRef } from '@/utils/references'
 import { safeCopyText } from '@/lib/clipboard'
@@ -740,6 +741,7 @@ export function ChatInput(props: ChatInputProps) {
           />
         )}
         <ComposerFooter>
+          {sessionId ? <WorkspacePicker sessionId={sessionId} align="start" /> : null}
           <ModelPick
             providerId={providerId}
             modelName={modelName}

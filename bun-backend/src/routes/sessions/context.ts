@@ -9,9 +9,11 @@
 import type { Hono, MiddlewareHandler } from "hono";
 
 import type { MaxmaModelCatalogEntry } from "../../../../bun-sidecar/src/kernel/model";
-import { normalizeSessionId, findPersistedSession } from "../../../../bun-sidecar/src/kernel/session-catalog";
-import { maxmaDataRoot } from "../../../../bun-sidecar/src/kernel/project-paths";
-import { resolveAgentWorkspaceRoot } from "../../services/agent-workspace";
+import { normalizeSessionId } from "../../../../bun-sidecar/src/kernel/session-catalog";
+import {
+  locatePersistedSession,
+  resolveAgentWorkspaceRoot,
+} from "../../services/agent-workspace";
 import { ensureLiveSession } from "../../services/session-rehydrate";
 import { engineSettingsForNewSession, getSettingValue } from "../../settings-global";
 import { modelTuning } from "../../services/magpie";
@@ -86,6 +88,15 @@ export function createSessionsRouteContext(app: Hono, deps: SessionsDeps): Sessi
     // 用户在设置里选过“工作区”时，Agent 的 cwd 就是它，并确保它在允许根内——
     // 否则相对路径跑在应用目录里，外部项目既读不到、也会被路径策略判越界。
     const workspaceRoot = resolveAgentWorkspaceRoot();
+    // 恢复历史会话时必须回到它原来所在的工作区根，不能套用当前默认目录。
+    // pi 的会话目录按 cwd 分桶，cwd 不一致会直接找不到 JSONL。
+    let effectiveExtra = extra;
+    const resumeId = normalizeSessionId(extra.resume_session_id);
+    const hasExplicitCwd = typeof extra.cwd === "string" && extra.cwd.trim().length > 0;
+    if (resumeId && !hasExplicitCwd) {
+      const located = locatePersistedSession(resumeId);
+      if (located) effectiveExtra = { ...extra, cwd: located.root };
+    }
     const pathAllowlist = listPathAllowlist().map((entry) => entry.realpath);
     // R5：只有用户明确配置了 enabledModels 才下发完整模型目录。否则每个会话
     // 都携带全渠道凭据既无必要，也扩大了凭据在 RPC 参数里的停留面。
@@ -111,7 +122,7 @@ export function createSessionsRouteContext(app: Hono, deps: SessionsDeps): Sessi
       // EXT-TOGGLE-001：用户扩展禁用清单（相对 `<agentDir>/extensions` 的路径）。
       // 内核只看 scope=user 的扩展，内联安全扩展不受影响。
       disabled_extensions: readDisabledExtensions(),
-      ...extra,
+      ...effectiveExtra,
     });
   }
 
@@ -127,7 +138,7 @@ export function createSessionsRouteContext(app: Hono, deps: SessionsDeps): Sessi
     if (subroutes && !r.ok) {
       // 用户 shell 是唯一允许在“前端新会话、尚未落盘”时先建会话再执行的子路由；
       // 其余子路由仍严格 404，避免把任意乱填 sid 变成新会话。
-      if (c.req.path.endsWith("/shell") && !findPersistedSession(sid, maxmaDataRoot())) return next();
+      if (c.req.path.endsWith("/shell") && !locatePersistedSession(sid)) return next();
       return c.json({ detail: r.error ?? "会话不存在" }, 404);
     }
     await next();

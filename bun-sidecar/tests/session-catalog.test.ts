@@ -13,8 +13,11 @@ import * as os from "node:os";
 import * as path from "node:path";
 
 import {
+  deletePersistedSessionAcross,
   deletePersistedSession,
+  findPersistedSessionAcross,
   findPersistedSession,
+  listPersistedSessionsAcross,
   listPersistedSessions,
   normalizeSessionId,
   sessionDir,
@@ -55,6 +58,18 @@ function writeSession(opts: WriteOpts = {}): string {
   if (opts.name !== undefined) {
     lines.push(JSON.stringify({ type: "session_info", id: "m3", parentId: "m2", timestamp: "2026-11-18T10:00:03.000Z", name: opts.name }));
   }
+  fs.writeFileSync(file, lines.join("\n") + "\n");
+  return file;
+}
+
+function writeSessionIn(cwd: string, id: string, preview: string): string {
+  const dir = sessionDir(cwd);
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, `2026-11-19T10-00-00-000Z_${id}.jsonl`);
+  const lines = [
+    JSON.stringify({ type: "session", version: 3, id, timestamp: "2026-11-19T10:00:00.000Z", cwd }),
+    JSON.stringify({ type: "message", id: "m1", parentId: null, timestamp: "2026-11-19T10:00:01.000Z", message: { role: "user", content: preview } }),
+  ];
   fs.writeFileSync(file, lines.join("\n") + "\n");
   return file;
 }
@@ -127,6 +142,30 @@ describe("session-catalog（磁盘发现）", () => {
     expect(normalizeSessionId("01234567-89AB-CDEF-0123-456789ABCDEF")).toBe(SID);
     expect(normalizeSessionId("not-hex")).toBeNull();
     expect(normalizeSessionId(undefined)).toBeNull();
+  });
+
+  test("跨工作区列出、定位与删除磁盘会话", () => {
+    const workspaceA = path.join(root, "workspace-a");
+    const workspaceB = path.join(root, "workspace-b");
+    fs.mkdirSync(workspaceA, { recursive: true });
+    fs.mkdirSync(workspaceB, { recursive: true });
+    const otherId = "fedcba9876543210fedcba9876543210";
+    const fileA = writeSessionIn(workspaceA, SID, "A 工作区的对话");
+    const fileB = writeSessionIn(workspaceB, otherId, "B 工作区的对话");
+
+    const listed = listPersistedSessionsAcross(50, [workspaceA, workspaceB]);
+    expect(listed.sessions.map((item) => item.session_id).sort()).toEqual([SID, otherId].sort());
+    expect(listed.sessions.find((item) => item.session_id === SID)?.cwd).toBe(workspaceA);
+    expect(listed.sessions.find((item) => item.session_id === otherId)?.cwd).toBe(workspaceB);
+    expect(listPersistedSessionsAcross(50, [workspaceA, workspaceB], "B 工作区").sessions).toHaveLength(1);
+
+    const located = findPersistedSessionAcross(otherId, [workspaceA, workspaceB]);
+    expect(located?.root).toBe(workspaceB);
+    expect(located?.info.cwd).toBe(workspaceB);
+
+    expect(deletePersistedSessionAcross(SID, [workspaceA, workspaceB])).toBe(true);
+    expect(fs.existsSync(fileA)).toBe(false);
+    expect(fs.existsSync(fileB)).toBe(true);
   });
 });
 

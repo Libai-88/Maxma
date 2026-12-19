@@ -22,6 +22,29 @@ export interface SystemApiDeps {
 }
 
 export function createSystemApi({ request, getToken, ensureTokenLoaded, baseUrl: BASE }: SystemApiDeps) {
+  const pickPath = async (type: 'file' | 'folder'): Promise<{ path: string | null }> => {
+    const bridge = typeof window !== 'undefined' ? window.maxmaDesktop : undefined
+    if (bridge?.pickPath) {
+      const picked = await bridge.pickPath(type)
+      return { path: picked.canceled ? null : picked.path ?? null }
+    }
+    try {
+      return await request<{ path: string | null }>(`/select-file?type=${type}`)
+    } catch (error) {
+      const status = error && typeof error === 'object' && 'status' in error
+        ? (error as { status?: unknown }).status
+        : undefined
+      if (status === 501) {
+        throw new Error(
+          type === 'folder'
+            ? '当前为浏览器模式，请在输入框下方的工作区选择器中手动输入文件夹路径，或使用桌面端。'
+            : '当前为浏览器模式，请使用上传入口，或使用桌面端选择文件。',
+        )
+      }
+      throw error
+    }
+  }
+
   return {
     health: () =>
       request<HealthResponse>('/health'),
@@ -73,11 +96,9 @@ export function createSystemApi({ request, getToken, ensureTokenLoaded, baseUrl:
 
     // ── Persona 人设 ──
 
-    selectFile: (type: 'file' | 'folder') =>
-      request<{ path: string | null }>(`/select-file?type=${type}`),
+    selectFile: (type: 'file' | 'folder') => pickPath(type),
 
-    selectFolder: () =>
-      request<{ path: string | null }>('/select-file?type=folder'),
+    selectFolder: () => pickPath('folder'),
 
     // ── 路径安全检查 ──
 

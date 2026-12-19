@@ -6,8 +6,8 @@
 
 import { callRpc } from "./shared";
 import { ensureLiveSession } from "../../services/session-rehydrate";
-import { normalizeSessionId, findPersistedSession } from "../../../../bun-sidecar/src/kernel/session-catalog";
-import { maxmaDataRoot } from "../../../../bun-sidecar/src/kernel/project-paths";
+import { normalizeSessionId } from "../../../../bun-sidecar/src/kernel/session-catalog";
+import { locatePersistedSession } from "../../services/agent-workspace";
 import type { SessionsRouteCtx } from "./context";
 
 export function registerRuntimeControls(ctx: SessionsRouteCtx): void {
@@ -81,7 +81,7 @@ export function registerRuntimeControls(ctx: SessionsRouteCtx): void {
     // 已落盘的会话按正常复活路径恢复；从未落盘的新会话则用前端生成的 id 建会话，
     // 否则用户在新会话里输入 `!ls` 会得到「会话不存在」。
     if (!deps.hub.sessions.has(sid)) {
-      const persisted = findPersistedSession(sid, maxmaDataRoot());
+      const persisted = locatePersistedSession(sid);
       if (persisted) {
         const ensured = await ensureLiveSession(
           { sessions: deps.hub.sessions as never, pendingPlans: deps.hub.pendingPlans as never },

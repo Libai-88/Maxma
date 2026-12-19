@@ -59,11 +59,11 @@ function sessionsOf(result: unknown): Array<Record<string, unknown>> {
 const SID = "0123456789abcdef0123456789abcdef";
 
 /** 在 pi 的会话目录里写一个最小可读的会话文件。 */
-function writeSession(id = SID, preview = "你好世界") {
-  const dir = sessionDir();
+function writeSession(id = SID, preview = "你好世界", cwd?: string) {
+  const dir = sessionDir(cwd);
   fs.mkdirSync(dir, { recursive: true });
   const file = path.join(dir, `${id}.jsonl`);
-  const header = { type: "session", id, cwd: root, timestamp: "2026-12-07T00:00:00.000Z" };
+  const header = { type: "session", id, cwd: cwd ?? root, timestamp: "2026-12-07T00:00:00.000Z" };
   const msg = { type: "message", message: { role: "user", content: preview } };
   fs.writeFileSync(file, `${JSON.stringify(header)}\n${JSON.stringify(msg)}\n`, "utf8");
   return file;
@@ -106,6 +106,23 @@ describe("handleListPersistedSessions", () => {
       handleListPersistedSessions({ io }, { limit }, 1);
       expect(sessionsOf(sent[0]!.result)).toHaveLength(1);
     }
+  });
+
+  test("传入 cwds 时跨工作区列出，并回传实际工作区 cwd", () => {
+    const workspaceA = path.join(root, "rpc-a");
+    const workspaceB = path.join(root, "rpc-b");
+    fs.mkdirSync(workspaceA, { recursive: true });
+    fs.mkdirSync(workspaceB, { recursive: true });
+    const otherId = "fedcba9876543210fedcba9876543210";
+    writeSession(SID, "A 会话", workspaceA);
+    writeSession(otherId, "B 会话", workspaceB);
+
+    const { io, sent } = fakeIo();
+    handleListPersistedSessions({ io }, { cwds: [workspaceA, workspaceB] }, 9);
+    const sessions = sessionsOf(sent[0]!.result);
+    expect(sessions).toHaveLength(2);
+    expect(sessions.find((item) => item.session_id === SID)?.cwd).toBe(workspaceA);
+    expect(sessions.find((item) => item.session_id === otherId)?.cwd).toBe(workspaceB);
   });
 });
 
@@ -153,5 +170,16 @@ describe("handleDeletePersistedSession", () => {
     handleDeletePersistedSession({ io }, { session_id: upper }, 8);
     expect(errors).toHaveLength(0);
     expect(sent[0]!.result).toEqual({ deleted: true, session_id: SID });
+  });
+
+  test("传入 cwds 时可删除非默认工作区的历史会话", () => {
+    const workspace = path.join(root, "rpc-delete");
+    fs.mkdirSync(workspace, { recursive: true });
+    const file = writeSession(SID, "待删", workspace);
+    const { io, sent, errors } = fakeIo();
+    handleDeletePersistedSession({ io }, { session_id: SID, cwds: [workspace] }, 10);
+    expect(errors).toHaveLength(0);
+    expect(sent[0]!.result).toEqual({ deleted: true, session_id: SID });
+    expect(fs.existsSync(file)).toBe(false);
   });
 });

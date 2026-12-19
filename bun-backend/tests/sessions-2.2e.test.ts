@@ -81,6 +81,82 @@ describe("sessions 门面（阶段 2.2e）", () => {
     expect(paged.has_more).toBe(false);
   });
 
+  test("POST /api/sessions 支持显式工作区，并在创建/列表/详情返回真实 cwd", async () => {
+    const app = await makeApp();
+    const h = { "content-type": "application/json", ...authHeader() };
+    const workspace = fs.mkdtempSync(path.join(dataDir, "workspace-"));
+    const expectedCwd = fs.realpathSync.native(workspace);
+
+    const createdResp = await app.request("/api/sessions", {
+      method: "POST",
+      headers: h,
+      body: JSON.stringify({ cwd: workspace }),
+    });
+    expect(createdResp.status).toBe(200);
+    const created = (await createdResp.json()) as { session_id: string; cwd?: string };
+    expect(created.cwd).toBe(expectedCwd);
+
+    const list = (await (await app.request("/api/sessions", { headers: h })).json()) as {
+      sessions: Array<{ session_id: string; cwd?: string }>;
+      default_cwd?: string;
+    };
+    expect(list.default_cwd).toBeTruthy();
+    expect(list.sessions.find((session) => session.session_id === created.session_id)?.cwd).toBe(expectedCwd);
+
+    const detail = (await (
+      await app.request(`/api/sessions/${created.session_id}`, { headers: h })
+    ).json()) as { cwd?: string };
+    expect(detail.cwd).toBe(expectedCwd);
+
+    const invalid = await app.request("/api/sessions", {
+      method: "POST",
+      headers: h,
+      body: JSON.stringify({ cwd: path.join(workspace, "missing") }),
+    });
+    expect(invalid.status).toBe(400);
+    expect(((await invalid.json()) as { detail?: string }).detail).toContain("不存在");
+
+    const notFolder = path.join(workspace, "note.txt");
+    fs.writeFileSync(notFolder, "x");
+    const invalidFile = await app.request("/api/sessions", {
+      method: "POST",
+      headers: h,
+      body: JSON.stringify({ cwd: notFolder }),
+    });
+    expect(invalidFile.status).toBe(400);
+
+    await app.request(`/api/sessions/${created.session_id}`, { method: "DELETE", headers: h });
+  });
+
+  test("POST /api/sessions {cwd:null} 明确使用应用默认目录，不受旧设置影响", async () => {
+    const app = await makeApp();
+    const h = { "content-type": "application/json", ...authHeader() };
+    const custom = path.join(dataDir, "custom-workspace");
+    fs.mkdirSync(custom, { recursive: true });
+    const set = await app.request("/api/settings", {
+      method: "PUT",
+      headers: h,
+      body: JSON.stringify({ path: "workspace.root", value: custom }),
+    });
+    expect(set.status).toBe(200);
+
+    const createdResp = await app.request("/api/sessions", {
+      method: "POST",
+      headers: h,
+      body: JSON.stringify({ cwd: null }),
+    });
+    expect(createdResp.status).toBe(200);
+    const created = (await createdResp.json()) as { session_id: string; cwd?: string };
+    expect(created.cwd).toBe(fs.realpathSync.native(dataDir));
+
+    await app.request(`/api/sessions/${created.session_id}`, { method: "DELETE", headers: h });
+    await app.request("/api/settings", {
+      method: "PUT",
+      headers: h,
+      body: JSON.stringify({ path: "workspace.root", value: "" }),
+    });
+  });
+
   test("权限模式：GET/PUT 4 档 + 非法值 422", async () => {
     const app = await makeApp();
     const h = { "content-type": "application/json", ...authHeader() };

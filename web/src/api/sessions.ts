@@ -18,8 +18,16 @@ export const sessPath = (id: string) => `/sessions/${encodeURIComponent(id)}`
 
 export function createSessionsApi(request: Request) {
   return {
-    createSession: () =>
-      request<CreateSessionResponse>('/sessions', { method: 'POST' }),
+    /**
+     * cwd 省略 = 使用当前 workspace.root 设置；
+     * cwd 为 null = 明确使用应用默认目录（不受旧设置影响）；
+     * cwd 为字符串 = 在该工作区创建会话。
+     */
+    createSession: (cwd?: string | null) =>
+      request<CreateSessionResponse>('/sessions', {
+        method: 'POST',
+        ...(cwd !== undefined ? { body: JSON.stringify({ cwd }) } : {}),
+      }),
 
     listSessions: () =>
       request<ListSessionsResponse>('/sessions'),
@@ -38,6 +46,7 @@ export function createSessionsApi(request: Request) {
         session_id: string
         resumed: boolean
         active: boolean
+        cwd?: string
         diagnostics?: Array<{ type: 'info' | 'warning' | 'error'; message: string }>
         model_fallback?: string
       }>(

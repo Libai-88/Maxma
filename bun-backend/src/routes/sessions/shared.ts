@@ -16,9 +16,11 @@ import { handleImportSessionRpc } from "../../../../bun-sidecar/src/kernel/bridg
 import type { MaxmaPermissionMode } from "../../../../bun-sidecar/src/kernel/types";
 import { MAXMA_PERMISSION_MODES } from "../../../../bun-sidecar/src/kernel/pi-contract";
 import { handleDeletePersistedSession, handleListPersistedSessions } from "../../../../bun-sidecar/src/kernel/session-catalog-rpc";
-import { findPersistedSession } from "../../../../bun-sidecar/src/kernel/session-catalog";
-import { maxmaDataRoot } from "../../../../bun-sidecar/src/kernel/project-paths";
-import { withAgentWorkspaceDefaults } from "../../services/agent-workspace";
+import {
+  knownAgentWorkspaceRoots,
+  locatePersistedSession,
+  withAgentWorkspaceDefaults,
+} from "../../services/agent-workspace";
 import { ensureLiveSession } from "../../services/session-rehydrate";
 
 /** Bun 后端的会话注册表（kernel 桥经 deps 注入）。 */
@@ -50,7 +52,7 @@ export interface CreateSessionRpcResult {
 
 /** 会话真实创建时间来自 JSONL header；内存会话没有该字段时回退 now。 */
 export function sessionCreatedAt(sid: string): string {
-  return findPersistedSession(sid, maxmaDataRoot())?.created_at ?? new Date().toISOString();
+  return locatePersistedSession(sid)?.info.created_at ?? new Date().toISOString();
 }
 
 /**
@@ -114,11 +116,17 @@ export function callRpc<T>(
     };
     const sid = params.session_id as string | undefined;
     if (method === "list_sessions") {
-      handleListPersistedSessions({ io }, params, 0);
+      handleListPersistedSessions({ io }, {
+        ...params,
+        cwds: Array.isArray(params.cwds) ? params.cwds : knownAgentWorkspaceRoots(),
+      }, 0);
       return;
     }
     if (method === "delete_persisted_session") {
-      handleDeletePersistedSession({ io }, params, 0);
+      handleDeletePersistedSession({ io }, {
+        ...params,
+        cwds: Array.isArray(params.cwds) ? params.cwds : knownAgentWorkspaceRoots(),
+      }, 0);
       return;
     }
     if (method === "create_session") {

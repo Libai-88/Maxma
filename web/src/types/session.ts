@@ -20,6 +20,8 @@ export interface SessionInfo {
   /** 最后一条用户消息摘要（历史会话列表显示用）。 */
   preview?: string
   updated_at?: number | string
+  /** 会话实际运行的工作目录；默认会话指向 Maxma 应用目录。 */
+  cwd?: string
 }
 
 /** `GET /api/sessions/history` 的条目（磁盘 pi 会话，恢复前不在 hub 中）。 */
@@ -32,6 +34,8 @@ export interface SessionHistoryEntry {
   /** 用户设的会话名（存在会话文件里），未设时为空串。 */
   name?: string
   active?: boolean
+  /** 会话实际运行的工作目录；默认会话指向 Maxma 应用目录。 */
+  cwd?: string
 }
 
 export interface SessionHistoryResponse {
@@ -50,12 +54,16 @@ export interface SessionDiagnostic {
 export interface CreateSessionResponse {
   session_id: string
   created_at: number
+  /** 新会话实际绑定的工作目录。 */
+  cwd?: string
   diagnostics?: SessionDiagnostic[]
   model_fallback?: string | null
 }
 
 export interface ListSessionsResponse {
   sessions: SessionInfo[]
+  /** 未显式选择工作区时，后端使用的默认工作目录。 */
+  default_cwd?: string
 }
 
 /** 会话权限模式四档；与 kernel 的 `MaxmaPermissionMode` 同名同义，由

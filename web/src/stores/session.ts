@@ -10,6 +10,13 @@ import type { SessionInfo } from '@/types'
 
 const log = createLogger('session')
 
+export interface WorkspaceBindResult {
+  sessionId: string
+  cwd: string
+  replacedEmpty: boolean
+  previousSessionId: string
+}
+
 const STORAGE_KEY = 'maxma_session_id'
 // 与 chat store 的 turns 缓存键前缀保持一致（用于孤儿缓存清理）。
 const TURNS_KEY_PREFIX = 'maxma_turns_'
@@ -71,6 +78,8 @@ function invalidateChatSession(sid: string): void {
 interface SessionState {
   sessionId: string
   sessions: SessionInfo[]
+  /** 后端未显式选择工作区时使用的默认目录。 */
+  defaultCwd: string
   /** 历史抽屉当前的服务端搜索词（空串 = 不过滤）。 */
   historyQuery: string
   /** 后端还有更早的磁盘会话可分页（S3）。 */
@@ -80,7 +89,12 @@ interface SessionState {
   refreshSessions: (query?: string) => Promise<void>
   setHistoryQuery: (query: string) => Promise<void>
   loadMoreHistory: () => Promise<void>
-  createSession: () => Promise<void>
+  createSession: (cwd?: string | null) => Promise<void>
+  /**
+   * 在指定工作区开启对话：当前会话为空时原地替换，已有内容时保留原会话并新建。
+   * cwd=null 明确使用应用默认目录；省略/undefined 不由该入口使用。
+   */
+  bindWorkspace: (cwd: string | null) => Promise<WorkspaceBindResult | null>
   switchSession: (id: string) => Promise<void>
   deleteSession: (id: string) => Promise<void>
   batchDelete: (ids: string[]) => Promise<void>
@@ -197,6 +211,7 @@ export const useSessionStore = create<SessionState>()((set, get) => {
             last_active: toMillis(h.updated_at),
             preview: h.preview,
             name: h.name,
+            cwd: h.cwd,
             persisted: true,
             active: false,
             is_subagent: false,
@@ -208,6 +223,7 @@ export const useSessionStore = create<SessionState>()((set, get) => {
             ...live.sessions.map((s) => ({ ...s, active: true })),
             ...persisted,
           ],
+          defaultCwd: live.default_cwd ?? get().defaultCwd,
           historyHasMore: history?.has_more === true,
           historyLoading: false,
         })
@@ -248,6 +264,7 @@ export const useSessionStore = create<SessionState>()((set, get) => {
           last_active: toMillis(h.updated_at),
           preview: h.preview,
           name: h.name,
+          cwd: h.cwd,
           persisted: true,
           active: false,
           is_subagent: false,
@@ -264,24 +281,72 @@ export const useSessionStore = create<SessionState>()((set, get) => {
     }
   }
 
-  async function _createSession() {
-    const res = await api.createSession()
+  async function _createSession(cwd?: string | null) {
+    const res = await api.createSession(cwd)
     reportSessionDiagnostics(res)
     set({ sessionId: res.session_id })
     // COMPAT-STORAGE-001：存储不可用时静默降级
     safeSetItem(STORAGE_KEY, res.session_id)
+    return res
   }
 
   // UX-CREATE-DEDUP-001：创建请求在途标记（防连点）
   let _createInFlight = false
 
-  async function createSession() {
+  async function createSession(cwd?: string | null) {
     // UX-CREATE-DEDUP-001：新建会话防连点（快速双击会创建一串空会话）
     if (_createInFlight) return
     _createInFlight = true
     try {
-      await _createSession()
+      await _createSession(cwd)
       await refreshSessions().catch((err) => log.warn('refreshSessions after create failed:', err))
+    } finally {
+      _createInFlight = false
+    }
+  }
+
+  async function bindWorkspace(cwd: string | null): Promise<WorkspaceBindResult | null> {
+    if (_createInFlight) return null
+    _createInFlight = true
+    const previousSessionId = get().sessionId
+    const previous = get().sessions.find((session) => session.session_id === previousSessionId)
+    const channel = previousSessionId ? useChatStore.getState().channels.get(previousSessionId) : undefined
+    const streaming = Boolean(channel?.isStreaming || channel?.currentTurn)
+    const hasMessages = (previous?.message_count ?? 0) > 0
+      || Boolean(channel?.turns.length)
+      || Boolean(channel?.currentTurn)
+    const replacedEmpty = Boolean(previousSessionId && !hasMessages && !streaming)
+    try {
+      const replacingEmpty = Boolean(previousSessionId && replacedEmpty)
+      const res = replacingEmpty ? await api.createSession(cwd) : await _createSession(cwd)
+      if (replacingEmpty && previousSessionId) {
+        // 先原地替换空会话的标签再切 sessionId：否则标签栏会把新会话当成第 4 个，
+        // 把另一个标签挤掉并弹出与本次切换无关的「已收起」提示。
+        reportSessionDiagnostics(res)
+        useSessionTabs.getState().replace(previousSessionId, res.session_id)
+        set({ sessionId: res.session_id })
+        safeSetItem(STORAGE_KEY, res.session_id)
+      } else {
+        useSessionTabs.getState().open(res.session_id)
+      }
+      // 先刷新一次，让输入框下方的选择器立即读到新会话的真实 cwd。
+      await refreshSessions().catch((err) => log.warn('refreshSessions after workspace bind failed:', err))
+      if (previousSessionId && previousSessionId !== res.session_id && replacedEmpty) {
+        try {
+          await api.deleteSession(previousSessionId)
+          invalidateChatSession(previousSessionId)
+          useSessionTabs.getState().closeMany([previousSessionId])
+          await refreshSessions().catch((err) => log.warn('refreshSessions after empty session cleanup failed:', err))
+        } catch (err) {
+          log.warn('delete replaced empty session failed:', err)
+        }
+      }
+      return {
+        sessionId: res.session_id,
+        cwd: res.cwd ?? '',
+        replacedEmpty,
+        previousSessionId,
+      }
     } finally {
       _createInFlight = false
     }
@@ -406,6 +471,7 @@ export const useSessionStore = create<SessionState>()((set, get) => {
   return {
     sessionId: '',
     sessions: [],
+    defaultCwd: '',
     historyQuery: '',
     historyHasMore: false,
     historyLoading: false,
@@ -414,6 +480,7 @@ export const useSessionStore = create<SessionState>()((set, get) => {
     setHistoryQuery,
     loadMoreHistory,
     createSession,
+    bindWorkspace,
     switchSession,
     deleteSession,
     batchDelete,

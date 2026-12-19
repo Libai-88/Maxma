@@ -222,7 +222,7 @@ export function WorkspaceSection({ controller }: { controller: SettingsControlle
       </SettingRow>
 
       <InlineNotice tone="warning">
-        工作目录对新会话生效。当前已经打开的会话仍使用它启动时的目录。
+        工作目录对新会话生效，也可以在输入框下方随时切换工作区。当前已经打开的会话仍使用它启动时的目录。
       </InlineNotice>
     </SettingsSheet>
   )
