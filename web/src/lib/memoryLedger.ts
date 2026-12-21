@@ -206,6 +206,10 @@ export function describeMemoryConflict(record: MemoryConflictRecord): {
     if (id) facts.push(`ID：${id}`)
     if (source) facts.push(`来源：${source}`)
     if (category) facts.push(`分类：${category}`)
+    const fields = Array.isArray(record.fields)
+      ? record.fields.filter((item): item is string => typeof item === 'string')
+      : []
+    if (fields.length > 0) facts.push(`改动：${fields.join('、')}`)
     return {
       title: record.action === 'update' ? `编辑${scopeLabel}` : `删除${scopeLabel}`,
       detail: record.action === 'update' ? '记忆内容或分类被修改' : '这条记忆已被删除',

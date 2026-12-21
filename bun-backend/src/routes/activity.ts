@@ -54,8 +54,15 @@ export function createActivityRoutes(): Hono {
   app.delete("/api/activity", (c) => {
     const count = getActivityHub().clear();
     // 用户点「清空」就是要清干净：只清内存会让刷新后历史又冒出来。
-    const purged = clearActivityHistory();
-    return c.json({ cleared: count, purged });
+    const result = clearActivityHistory();
+    if (result.error) {
+      // 内存已清、库没清：必须如实告知，否则用户以为清干净了，刷新后记录回来。
+      return c.json(
+        { cleared: count, purged: result.purged, detail: `清空历史失败：${result.error}` },
+        500,
+      );
+    }
+    return c.json({ cleared: count, purged: result.purged });
   });
 
   app.get("/api/activity/stream", (c) => {

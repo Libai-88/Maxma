@@ -30,7 +30,7 @@ import {
   previewExportTarget,
   restoreFileBackup,
 } from "../services/cowork-source-safety";
-import { getConnection } from "../db/core";
+import { withConnection } from "../db/core";
 import { CoworkOrchestrator } from "../services/cowork-orchestrator";
 import { normalizeModelProfile, resolveCoworkModelRoute, type CoworkModelRoute } from "../services/cowork-model";
 import { trimText } from "../services/cowork-store-support";
@@ -124,7 +124,7 @@ export function createCoworkRoutes(deps: CoworkRoutesDeps): Hono {
   app.get("/api/cowork/approvals", (c) => {    if (!enabled()) return c.json({ detail: "Cowork 任务层未启用" }, 503);
     const status = trimText(c.req.query("status"), 20) || "pending";
     const taskId = trimText(c.req.query("task_id"), 200) || undefined;
-    const approvals = listApprovals(getConnection(), { status, taskId });
+    const approvals = withConnection((db) => listApprovals(db, { status, taskId }));
     return c.json({ approvals, batchable_count: approvals.filter((item) => item.batchable).length });
   });
 
@@ -133,7 +133,7 @@ export function createCoworkRoutes(deps: CoworkRoutesDeps): Hono {
     try {
       const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
       const ids = Array.isArray(body.ids) ? body.ids.map((id) => trimText(id, 200)).filter(Boolean) : [];
-      const safe = batchableApprovals(getConnection(), ids);
+      const safe = withConnection((db) => batchableApprovals(db, ids));
       const approved: typeof safe = [];
       const failed: Array<{ id: string; error: string }> = [];
       for (const approval of safe) {
@@ -428,7 +428,7 @@ export function createCoworkRoutes(deps: CoworkRoutesDeps): Hono {
   app.get("/api/cowork/tasks/:id/file-backups", (c) => {
     try {
       const task = getStore().getTask(c.req.param("id"));
-      return c.json({ backups: listFileBackups(getConnection(), task.id) });
+      return c.json({ backups: withConnection((db) => listFileBackups(db, task.id)) });
     } catch (err) {
       return coworkErrorResponse(c, err, 500);
     }
@@ -437,7 +437,7 @@ export function createCoworkRoutes(deps: CoworkRoutesDeps): Hono {
   app.post("/api/cowork/file-backups/:id/restore", (c) => {
     if (!enabled()) return c.json({ detail: "Cowork 任务层未启用" }, 503);
     try {
-      const backup = restoreFileBackup(getConnection(), c.req.param("id"));
+      const backup = withConnection((db) => restoreFileBackup(db, c.req.param("id")));
       getStore().appendEvent(backup.task_id, null, "cowork.file.restored", {
         backup_id: backup.id,
         path: backup.original_path,
@@ -556,7 +556,7 @@ export function createCoworkRoutes(deps: CoworkRoutesDeps): Hono {
           const result = (() => {
             getStore().claimApproval(approvalId, "approved", reason || "用户批准导出");
             try {
-              return exportArtifactToWorkspace(getConnection(), task, artifact, targetPath);
+              return withConnection((db) => exportArtifactToWorkspace(db, task, artifact, targetPath));
             } catch (error) {
               try { getStore().releaseApprovalClaim(approvalId); } catch { /* best-effort */ }
               throw error;
@@ -588,7 +588,7 @@ export function createCoworkRoutes(deps: CoworkRoutesDeps): Hono {
           const result = (() => {
             getStore().claimApproval(approvalId, "approved", reason || "用户批准删除");
             try {
-              return deleteStagedArtifact(getConnection(), task, artifact);
+              return withConnection((db) => deleteStagedArtifact(db, task, artifact));
             } catch (error) {
               try { getStore().releaseApprovalClaim(approvalId); } catch { /* best-effort */ }
               throw error;

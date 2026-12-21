@@ -33,6 +33,25 @@ import { httpGetModels, jsonError, readJsonBody, validateTestBody } from "./prob
 import { validateProviderBaseUrl } from "./url-policy";
 import { migratePlaintextKeysToEncrypted } from "./store";
 
+/** 把持久化健康状态并到渠道对象上（列表与重排共用，避免两处返回形状不一致）。 */
+function withHealth(providers: ProviderEntry[]) {
+  const health = readAllProviderHealth();
+  return providers.map((provider) => {
+    const base = publicProvider(provider);
+    const record = health.get(String(provider.id));
+    if (!record) return base;
+    return {
+      ...base,
+      health_status: record.status,
+      health_detail: record.detail,
+      health_latency_ms: record.latency_ms,
+      consecutive_failures: record.consecutive_failures,
+      last_check_time: record.last_checked_at,
+      last_ok_at: record.last_ok_at,
+    };
+  });
+}
+
 /** 损坏文件 → 503 响应（PROVIDERS-CORRUPT-001）。 */
 function corruptResponse(c: import("hono").Context) {
   return c.json(
@@ -58,23 +77,7 @@ export function createProvidersRoutes(): Hono {
     }
     // 一次带出持久化健康状态：前端刷新后仍能看到「上次成功/失败次数」，
     // 不必等用户再手动探一次。
-    const health = readAllProviderHealth();
-    return c.json({
-      providers: loadProviders().map((provider) => {
-        const base = publicProvider(provider);
-        const record = health.get(String(provider.id));
-        if (!record) return base;
-        return {
-          ...base,
-          health_status: record.status,
-          health_detail: record.detail,
-          health_latency_ms: record.latency_ms,
-          consecutive_failures: record.consecutive_failures,
-          last_check_time: record.last_checked_at,
-          last_ok_at: record.last_ok_at,
-        };
-      }),
-    });
+    return c.json({ providers: withHealth(loadProviders()) });
   });
 
   // 原子重排：页面上的跑道顺序与回退遍历顺序写回同一份 providers 列表。
@@ -100,7 +103,7 @@ export function createProvidersRoutes(): Hono {
       if (err instanceof YamlCorruptedError) return corruptResponse(c);
       throw err;
     }
-    return c.json({ providers: ordered.map(publicProvider) });
+    return c.json({ providers: withHealth(ordered) });
   });
 
   // 端点 2: POST /providers

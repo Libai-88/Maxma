@@ -79,7 +79,9 @@ export default function PluginListView() {
 
   useEffect(() => {
     void caps.fetchCapabilities()
-    void store.loadPlugins()
+    // loadPlugins 失败会 throw，错误已写进 store.error；这里必须接住，
+    // 否则成为未处理的 Promise 拒绝。
+    void store.loadPlugins().catch(() => {})
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   const filteredPlugins = useMemo(() => {
@@ -256,6 +258,20 @@ export default function PluginListView() {
       {/* 加载状态 */}
       {store.loading ? (
         <LoadingState label="加载中…" className="justify-center py-12" />
+      ) : store.error && store.plugins.length === 0 ? (
+        <div className="border-y border-[var(--nd-rule)] py-10" role="alert">
+          <span className="nd-eyebrow">插件</span>
+          <div className="nd-title-sm mt-1 text-destructive">读取插件列表失败</div>
+          <div className="mt-1.5 max-w-[60ch] text-meta text-muted-foreground">{store.error}</div>
+          <Button
+            variant="outline"
+            size="sm"
+            className="mt-3"
+            onClick={() => void store.loadPlugins().catch(() => {})}
+          >
+            重试
+          </Button>
+        </div>
       ) : filteredPlugins.length === 0 ? (
         <div className="border-y border-[var(--nd-rule)] py-10">
           <span className="nd-eyebrow">插件</span>

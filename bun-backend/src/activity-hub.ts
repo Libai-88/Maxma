@@ -37,18 +37,30 @@ const RETENTION_DAYS = 30;
  * payload 来自任意工具输出，可能是循环引用、BigInt 或带函数的对象。
  * 这些值留在内存缓冲里会让 /api/activity/recent 整体 JSON 序列化失败、
  * 接口 500——一条坏遥测拖垮整页。入口处做一次 JSON 往返，坏值降级为空对象。
+ *
+ * 超限时按字段逐个截断而不是整体丢弃：只留一句「payload 过大」等于把
+ * 排查所需的上下文全部删掉，而落库的历史正要用它回溯「昨天那次失败」。
  */
 function sanitizePayload(payload: Record<string, unknown> | undefined): Record<string, unknown> {
   try {
     const raw = JSON.stringify(payload ?? {});
-    if (raw.length > MAX_PAYLOAD_JSON) {
-      return { truncated: true, reason: "payload 过大" };
-    }
     const parsed = JSON.parse(raw) as unknown;
-    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-      return parsed as Record<string, unknown>;
+    const source = parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : {};
+    if (raw.length <= MAX_PAYLOAD_JSON) return source;
+    const keys = Object.keys(source);
+    if (keys.length === 0) return {};
+    const budget = Math.max(64, Math.floor(MAX_PAYLOAD_JSON / keys.length) - 32);
+    const trimmed: Record<string, unknown> = { _truncated: true };
+    for (const key of keys) {
+      const value = source[key];
+      const asText = typeof value === "string" ? value : JSON.stringify(value ?? null);
+      trimmed[key] = typeof asText === "string" && asText.length > budget
+        ? `${asText.slice(0, budget)}…`
+        : value;
     }
-    return {};
+    return trimmed;
   } catch {
     return {};
   }
@@ -97,14 +109,54 @@ export function pruneActivityEvents(retentionDays = RETENTION_DAYS): number {
   }
 }
 
-/** 用户主动清空：连库一起清，否则刷新后历史又冒出来。 */
-export function clearActivityHistory(): number {
+let retentionTimer: ReturnType<typeof setInterval> | null = null;
+
+/**
+ * 启动活动记录的保留期任务：立刻清一次，之后每 24 小时一次。
+ *
+ * 此前只有 pruneActivityEvents 的定义而没有任何调用方——30 天保留策略
+ * 是死代码，activity_events 只增不减。
+ */
+export function startActivityRetentionTask(): void {
+  if (retentionTimer) return;
+  pruneActivityEvents();
+  retentionTimer = setInterval(() => {
+    try {
+      pruneActivityEvents();
+    } catch (error) {
+      console.warn(`[activity] 保留期清理失败：${String(error)}`);
+    }
+  }, 24 * 60 * 60 * 1000);
+  retentionTimer.unref?.();
+}
+
+export interface ClearActivityResult {
+  purged: number;
+  error: string | null;
+}
+
+/**
+ * 用户主动清空：连库一起清，否则刷新后历史又冒出来。
+ *
+ * 失败要报出去：此前 catch 后返回 0，与「库里本来就是空的」不可区分，
+ * 接口回 200、界面显示已清空，刷新后记录全回来。
+ */
+export function clearActivityHistory(): ClearActivityResult {
   try {
-    const result = withConnection((db) => db.query("DELETE FROM activity_events").run());
-    return Number(result.changes ?? 0);
+    const purged = withConnection((db) => {
+      const result = db.query("DELETE FROM activity_events").run();
+      // 自增序号一起归零，清空后第一条记录的 id 不会接着之前的编号。
+      try {
+        db.query("DELETE FROM sqlite_sequence WHERE name = 'activity_events'").run();
+      } catch {
+        // sqlite_sequence 只在存在 AUTOINCREMENT 表时才有，缺表不影响清空
+      }
+      return Number(result.changes ?? 0);
+    });
+    return { purged, error: null };
   } catch (error) {
-    console.warn(`[activity] 清空历史失败（非致命）：${String(error)}`);
-    return 0;
+    console.warn(`[activity] 清空历史失败：${String(error)}`);
+    return { purged: 0, error: error instanceof Error ? error.message : String(error) };
   }
 }
 

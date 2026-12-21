@@ -90,6 +90,7 @@ export default function ActivityView() {
     clear: useActivityStore((state) => state.clear),
     fetchRecent: useActivityStore((state) => state.fetchRecent),
     loadError: useActivityStore((state) => state.loadError),
+    historyError: useActivityStore((state) => state.historyError),
     hasMoreHistory: useActivityStore((state) => state.hasMoreHistory),
     loadingHistory: useActivityStore((state) => state.loadingHistory),
     loadOlderHistory: useActivityStore((state) => state.loadOlderHistory),
@@ -332,9 +333,32 @@ export default function ActivityView() {
           </section>
         )}
 
+        {activity.records.length > 0 && activity.loadError && (
+          <div className="activity-history-error" role="alert">
+            <span>活动记录操作失败：{activity.loadError}</span>
+            <Button variant="ghost" size="sm" onClick={() => void activity.fetchRecent()}>
+              <RefreshCw />
+              重试
+            </Button>
+          </div>
+        )}
+
         {activity.records.length > 0 && (
           <div className="activity-history-more">
-            {activity.hasMoreHistory ? (
+            {activity.historyError ? (
+              <div className="activity-history-error" role="alert">
+                <span>加载更早的记录失败：{activity.historyError}</span>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={activity.loadingHistory}
+                  onClick={() => void activity.loadOlderHistory()}
+                >
+                  <RefreshCw />
+                  重试
+                </Button>
+              </div>
+            ) : activity.hasMoreHistory ? (
               <Button
                 variant="ghost"
                 size="sm"

@@ -23,6 +23,8 @@ export default function CollabView() {
   const [shares, setShares] = useState<SessionShare[]>([])
   const [snapshots, setSnapshots] = useState<SessionSnapshot[]>([])
   const [loading, setLoading] = useState(true)
+  /** 读取失败原因：此前 catch 成空数组，页面显示「还没有分享/快照」，把故障说成「你没有」。 */
+  const [loadError, setLoadError] = useState('')
   const [creating, setCreating] = useState(false)
   const [snapshotting, setSnapshotting] = useState(false)
   const [restoring, setRestoring] = useState('')
@@ -33,16 +35,27 @@ export default function CollabView() {
   const load = useCallback(async () => {
     if (!sessionId) return
     setLoading(true)
+    setLoadError('')
     try {
-      // 后端返回数组本身（不是 {shares:[]}），失败时给空数组而不是让整页报错。
-      const [shareRows, snapRows] = await Promise.all([
-        api.listSessionShares(sessionId).catch(() => [] as SessionShare[]),
-        api.listSessionSnapshots(sessionId).catch(() => [] as SessionSnapshot[]),
+      // 两个请求互不连坐：一个失败仍展示另一个，但失败的那半必须说出来。
+      const [shareRes, snapRes] = await Promise.allSettled([
+        api.listSessionShares(sessionId),
+        api.listSessionSnapshots(sessionId),
       ])
-      const shareList = Array.isArray(shareRows) ? shareRows : []
-      const snapList = Array.isArray(snapRows) ? snapRows : []
-      setShares(shareList.filter((s) => !s.revoked))
-      setSnapshots(snapList)
+      const failures: string[] = []
+      if (shareRes.status === 'fulfilled') {
+        const rows = Array.isArray(shareRes.value) ? shareRes.value : []
+        setShares(rows.filter((s) => !s.revoked))
+      } else {
+        failures.push(`分享链接：${shareRes.reason instanceof Error ? shareRes.reason.message : String(shareRes.reason)}`)
+      }
+      if (snapRes.status === 'fulfilled') {
+        const rows = Array.isArray(snapRes.value) ? snapRes.value : []
+        setSnapshots(rows)
+      } else {
+        failures.push(`快照：${snapRes.reason instanceof Error ? snapRes.reason.message : String(snapRes.reason)}`)
+      }
+      if (failures.length > 0) setLoadError(failures.join('；'))
     } finally { setLoading(false) }
   }, [sessionId])
 
@@ -132,6 +145,16 @@ export default function CollabView() {
         <h2 className="nd-title">协作</h2>
         <p className="nd-prose mt-1 max-w-[64ch]">管理会话分享、快照与协作访问。</p>
       </header>
+
+      {loadError && (
+        <div className="mb-4 flex items-start justify-between gap-3 border-l-2 border-destructive py-1.5 pl-3" role="alert">
+          <div className="min-w-0">
+            <p className="font-mono text-micro text-destructive">读取协作信息失败</p>
+            <p className="mt-1 break-words text-caption text-muted-foreground">{loadError}</p>
+          </div>
+          <Button variant="ghost" size="sm" onClick={() => void load()}>重试</Button>
+        </div>
+      )}
 
       {loading ? (
         <div className="py-16" role="status" aria-label="正在读取协作信息"><Spinner /></div>

@@ -18,10 +18,12 @@ let readAllProviderHealth: typeof import("../src/services/provider-health").read
 let forgetProviderHealth: typeof import("../src/services/provider-health").forgetProviderHealth;
 let hub: typeof import("../src/activity-hub");
 let initDb: typeof import("../src/db/core").initializeDatabase;
+let withConnection: typeof import("../src/db/core").withConnection;
 
 beforeAll(async () => {
   const db = await import("../src/db/core");
   initDb = db.initializeDatabase;
+  withConnection = db.withConnection;
   initDb();
   const health = await import("../src/services/provider-health");
   recordProviderHealth = health.recordProviderHealth;
@@ -135,16 +137,20 @@ describe("活动记录落库", () => {
     expect(older.records.every((r) => r.timestamp < oldest)).toBe(true);
   });
 
-  test("payload 过大时被替换成截断标记，不会撑爆库", () => {
+  test("payload 过大时逐字段截断，键名保留、不会撑爆库", () => {
     hub.record("tool", "tool_end", {
       message: "big payload",
       session_id: "s4",
-      payload: { blob: "y".repeat(20_000) },
+      payload: { blob: "y".repeat(20_000), tool: "write" },
     });
     const { records } = hub.readActivityHistory({ sessionId: "s4", limit: 5 });
     const target = records.find((r) => r.message === "big payload");
     expect(target).toBeDefined();
-    expect(target!.payload.truncated).toBe(true);
+    expect(target!.payload._truncated).toBe(true);
+    // 关键上下文不能被整体丢弃：键还在，值被缩短。
+    expect(target!.payload.tool).toBe("write");
+    expect(String(target!.payload.blob).length).toBeLessThan(20_000);
+    expect(JSON.stringify(target!.payload).length).toBeLessThanOrEqual(8 * 1024);
   });
 
   test("payload 无法序列化时不抛错，记录仍落库", () => {
@@ -157,9 +163,25 @@ describe("活动记录落库", () => {
 
   test("清空会连数据库一起清", () => {
     hub.record("tool", "tool_end", { message: "to-be-cleared", session_id: "s6" });
-    hub.clearActivityHistory();
+    const result = hub.clearActivityHistory();
+    expect(result.error).toBeNull();
     const { records } = hub.readActivityHistory({ limit: 10 });
     expect(records).toHaveLength(0);
+  });
+
+  test("清空后自增序号归零，id 不接着旧编号", () => {
+    hub.record("tool", "tool_end", { message: "seq-a", session_id: "s8" });
+    hub.record("tool", "tool_end", { message: "seq-b", session_id: "s8" });
+    hub.clearActivityHistory();
+    hub.record("tool", "tool_end", { message: "seq-c", session_id: "s8" });
+    const row = withConnection((db) =>
+      db.query("SELECT id FROM activity_events WHERE message = 'seq-c'").get(),
+    ) as { id: number } | null;
+    expect(row?.id).toBe(1);
+  });
+
+  test("保留期任务可启动且不阻塞退出", () => {
+    expect(() => hub.startActivityRetentionTask()).not.toThrow();
   });
 
   test("超期记录可被清理", () => {

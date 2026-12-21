@@ -132,7 +132,7 @@ export function CoworkApprovalCenter({ open, onOpenChange, onOpenTask }: {
         )}
 
         <div className="max-h-[55vh] overflow-y-auto scrollbar-thin border-t border-[var(--nd-rule)]">
-          {loading ? (
+          {loading && approvals.length === 0 ? (
             <div className="flex items-center gap-2 px-4 py-8 text-caption text-muted-foreground" role="status">
               <Loader2 className="size-3.5 animate-spin" aria-hidden />
               正在读取待批准操作…

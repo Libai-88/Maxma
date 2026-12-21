@@ -17,6 +17,7 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { createHash } from "node:crypto";
 
 import { dataDir, getPersonasDataDir } from "../app-paths";
 
@@ -145,18 +146,33 @@ export function projectFacts(document: Record<string, unknown>, scope: MemorySco
   return facts;
 }
 
+/**
+ * 缺 id 的会话事件的稳定 ID：内容 + 同内容出现序号做哈希。
+ *
+ * 删除路由也要用同一个算法，否则这类历史条目在界面上看得见却删不掉。
+ */
+export function fallbackSessionEventId(source: string, content: string, occurrence: number): string {
+  return `${source}-${createHash("sha256").update(`${content}\u0000${occurrence}`).digest("hex").slice(0, 12)}`;
+}
+
 function readSessionEvents(file: string, source: string): MemoryFactRecord[] {
   const raw = readSizeLimited(file);
   if (raw === null) return [];
   const out: MemoryFactRecord[] = [];
+  const seenContent = new Map<string, number>();
   for (const line of raw.split(/\r?\n/)) {
     if (!line.trim()) continue;
     try {
       const parsed = JSON.parse(line) as Record<string, unknown>;
       if (typeof parsed.content !== "string" || !parsed.content.trim()) continue;
+      const content = parsed.content;
+      const occurrence = seenContent.get(content) ?? 0;
+      seenContent.set(content, occurrence + 1);
       out.push({
-        id: typeof parsed.id === "string" ? parsed.id : `${source}-${out.length}`,
-        content: parsed.content,
+        // 缺 id 的行用内容哈希兜底，不用数组下标：下标会随删除前移，
+        // 用户删掉一条后，界面持有的旧 id 会指向另一条记录。
+        id: typeof parsed.id === "string" ? parsed.id : fallbackSessionEventId(source, content, occurrence),
+        content,
         category: typeof parsed.category === "string" ? parsed.category : "事件",
         updatedAt: typeof parsed.updatedAt === "string" ? parsed.updatedAt : "",
         scope: "session",

@@ -3283,6 +3283,20 @@
   padding: 16px 0 4px;
 }
 
+.activity-history-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 12px;
+  border-left: 2px solid var(--destructive);
+  padding: 4px 0 4px 10px;
+  color: var(--destructive);
+  font-family: var(--font-mono);
+  font-size: var(--text-micro);
+  line-height: 1.5;
+}
+
 .activity-raw-list {
   display: flex;
   flex-direction: column;

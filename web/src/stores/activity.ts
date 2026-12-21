@@ -38,11 +38,20 @@ function createSSELineReader(
   void pump()
 }
 
-/** 合并事件缓冲：按时间升序、上限 500 条。纯函数便于单测，store 与 SSE 共用。 */
-export function mergeActivityRecords(prev: ActivityRecord[], pending: ActivityRecord[]): ActivityRecord[] {
+/** 实时缓冲上限（SSE 推送与轮询快照的窗口）。 */
+const LIVE_LIMIT = 500
+/** 叠加了「加载更早」的历史后允许的总条数。 */
+const HISTORY_LIMIT = 2500
+
+/** 合并事件缓冲：按时间升序、默认上限 500 条。纯函数便于单测，store 与 SSE 共用。 */
+export function mergeActivityRecords(
+  prev: ActivityRecord[],
+  pending: ActivityRecord[],
+  limit: number = LIVE_LIMIT,
+): ActivityRecord[] {
   if (pending.length === 0) return prev
   const records = [...prev, ...pending]
-  return records.length > 500 ? records.slice(-500) : records
+  return records.length > limit ? records.slice(-limit) : records
 }
 
 interface ActivityState {
@@ -53,9 +62,13 @@ interface ActivityState {
   connectionState: ConnectionState
   /** 拉取失败的原因。此前失败只写日志，页面显示「还没有记录」，与真实故障无法区分。 */
   loadError: string | null
+  /** 「加载更早」失败的原因：与实时拉取的错误分开，才能重试对应的那一个。 */
+  historyError: string | null
   /** 是否还有更早的历史可加载（内存缓冲之外的数据库记录）。 */
   hasMoreHistory: boolean
   loadingHistory: boolean
+  /** 已从历史加载的条数：决定缓冲上限（有历史时不再按 500 截断）。 */
+  historyLoaded: number
   fetchRecent: (limit?: number) => Promise<void>
   fetchStats: () => Promise<void>
   loadOlderHistory: () => Promise<void>
@@ -84,20 +97,25 @@ export const useActivityStore = create<ActivityState>()((set, get) => {
       const data = await api.getActivityRecent(limit)
       _flushActivity() // 快照到达前先并入缓冲，避免覆盖未落库事件
       const snapshot = data.records || []
+      const stamps = snapshot.map((r) => r.timestamp ?? 0)
       // ACTIVITY-MERGE-001：快照全量替换会覆盖 SSE push 的新记录——
       // 合并策略：保留本地时间戳晚于快照最新时间的记录，与快照按时间升序合并去重。
-      const snapshotLatest = snapshot.length > 0
-        ? Math.max(...snapshot.map(r => r.timestamp ?? 0))
-        : 0
-      const localNewer = get().records.filter(r => (r.timestamp ?? 0) > snapshotLatest)
+      const snapshotLatest = stamps.length > 0 ? Math.max(...stamps) : 0
+      const snapshotEarliest = stamps.length > 0 ? Math.min(...stamps) : Number.POSITIVE_INFINITY
+      const prev = get().records
+      const localNewer = prev.filter((r) => (r.timestamp ?? 0) > snapshotLatest)
+      // 早于快照窗口的记录是用户点「加载更早」取回来的历史：
+      // 此前这里只保留 localNewer，轮询一次就把历史全抹掉。
+      const older = prev.filter((r) => (r.timestamp ?? 0) < snapshotEarliest)
       const seen = new Set<string>()
-      const merged = [...localNewer, ...snapshot].filter((r) => {
+      const merged = [...older, ...localNewer, ...snapshot].filter((r) => {
         const key = `${r.timestamp}-${r.category}-${r.event_type}-${r.session_id}-${r.tool_name}-${r.message}`
         if (seen.has(key)) return false
         seen.add(key)
         return true
       })
-      set({ records: merged.sort((a, b) => (a.timestamp ?? 0) - (b.timestamp ?? 0)).slice(-500), loadError: null })
+      const cap = Math.min(HISTORY_LIMIT, LIVE_LIMIT + older.length)
+      set({ records: merged.sort((a, b) => (a.timestamp ?? 0) - (b.timestamp ?? 0)).slice(-cap), loadError: null })
     } catch (e) {
       // 失败要能被用户看见：此前只 log.error，页面显示「还没有活动记录」，
       // 用户无法区分「真的没有」和「读取失败」。
@@ -118,25 +136,38 @@ export const useActivityStore = create<ActivityState>()((set, get) => {
     const oldest = state.records.length > 0
       ? Math.min(...state.records.map((r) => r.timestamp ?? 0))
       : undefined
-    set({ loadingHistory: true })
+    set({ loadingHistory: true, historyError: null })
     try {
       const data = await api.getActivityHistory({
         limit: 100,
         ...(oldest !== undefined && oldest > 0 ? { before: oldest } : {}),
       })
-      const seen = new Set(state.records.map((r) => `${r.timestamp}-${r.category}-${r.event_type}-${r.session_id}-${r.tool_name}-${r.message}`))
+      // await 之后重新取当前记录：请求在途时 SSE 或轮询可能已经写入新记录，
+      // 用发起前的快照合并会把它们覆盖掉。
+      const current = get().records
+      const seen = new Set(current.map((r) => `${r.timestamp}-${r.category}-${r.event_type}-${r.session_id}-${r.tool_name}-${r.message}`))
       const fresh = (data.records ?? []).filter((r) => {
         const key = `${r.timestamp}-${r.category}-${r.event_type}-${r.session_id}-${r.tool_name}-${r.message}`
         if (seen.has(key)) return false
         seen.add(key)
         return true
       })
-      const merged = [...fresh, ...state.records]
+      const merged = [...fresh, ...current]
         .sort((a, b) => (a.timestamp ?? 0) - (b.timestamp ?? 0))
-      set({ records: merged, hasMoreHistory: data.hasMore ?? false, loadingHistory: false, loadError: null })
+        .slice(-HISTORY_LIMIT)
+      set({
+        records: merged,
+        hasMoreHistory: data.hasMore ?? false,
+        loadingHistory: false,
+        historyLoaded: get().historyLoaded + fresh.length,
+        historyError: null,
+      })
     } catch (e) {
       log.error('Failed to load activity history:', e)
-      set({ loadingHistory: false, loadError: e instanceof Error ? e.message : String(e) })
+      set({
+        loadingHistory: false,
+        historyError: e instanceof Error ? e.message : String(e),
+      })
     }
   }
 
@@ -165,7 +196,7 @@ export const useActivityStore = create<ActivityState>()((set, get) => {
     const pending = _pendingRecords
     _pendingRecords = []
     set((s) => ({
-      records: mergeActivityRecords(s.records, pending),
+      records: mergeActivityRecords(s.records, pending, s.historyLoaded > 0 ? HISTORY_LIMIT : LIVE_LIMIT),
       lastEventAt: Date.now(),
     }))
   }
@@ -204,13 +235,17 @@ export const useActivityStore = create<ActivityState>()((set, get) => {
     if (_intentionalClose) return
     const gen = ++_connectGeneration
     setConn(false, true)
+    // 本次连接专用的控制器与超时器：定时器回调读共享的 abortController 会打到
+    // 之后新建的连接（旧定时器没在 fetch 失败时清掉，15s 后把新连接掐断）。
+    const controller = new AbortController()
+    let timeoutId: ReturnType<typeof setTimeout> | null = null
 
     try {
       const base = getBackendOrigin()
-      abortController = new AbortController()
+      abortController = controller
 
       // 15s 超时：覆盖 ensureTokenLoaded + fetch 全过程
-      const timeoutId = setTimeout(() => abortController?.abort(), 15000)
+      timeoutId = setTimeout(() => controller.abort(), 15000)
 
       // 确保 Token 已加载
       await ensureTokenLoaded()
@@ -222,9 +257,9 @@ export const useActivityStore = create<ActivityState>()((set, get) => {
       // getBackendOrigin() 恒为空串，拼接结果是页面 origin 下的相对路径。
       const response = await fetch(`${base}/api/activity/stream`, {
         headers: tokenToUse ? { 'X-Maxma-Token': tokenToUse } : undefined,
-        signal: abortController.signal,
+        signal: controller.signal,
       })
-      clearTimeout(timeoutId)
+      if (timeoutId) clearTimeout(timeoutId)
 
       if (!response.ok) {
         throw new Error(`SSE connection failed: ${response.status}`)
@@ -272,6 +307,9 @@ export const useActivityStore = create<ActivityState>()((set, get) => {
         },
       )
     } catch (err) {
+      // 无论成功失败都清掉连接超时器：fetch 失败时它若留着，15 秒后会
+      // abort 掉之后新建的连接。
+      if (timeoutId) clearTimeout(timeoutId)
       // 超时 abort = 连接失败，走降级轮询；主动 stopStream/startStream 清理的
       // abort 静默忽略。判断依据：代数落后（已有新连接接管）或主动关闭标志。
       if (err instanceof DOMException && err.name === 'AbortError') {
@@ -341,9 +379,18 @@ export const useActivityStore = create<ActivityState>()((set, get) => {
     _flushActivity()
     try {
       await api.clearActivity()
-      set({ records: [], lastEventAt: null })
+      set({
+        records: [],
+        lastEventAt: null,
+        historyLoaded: 0,
+        hasMoreHistory: true,
+        historyError: null,
+      })
     } catch (e) {
+      // 清空失败（例如库被占用）要显示出来：此前只写日志，内存已清但库里还在，
+      // 刷新后记录全回来，用户不知道发生了什么。
       log.error('Failed to clear activity:', e)
+      set({ loadError: e instanceof Error ? e.message : String(e) })
     }
   }
 
@@ -354,8 +401,10 @@ export const useActivityStore = create<ActivityState>()((set, get) => {
     // 三态视觉反馈：初始 connecting 让首屏 UI 不显示「离线」误导 Novice。
     connectionState: 'connecting',
     loadError: null,
+    historyError: null,
     hasMoreHistory: true,
     loadingHistory: false,
+    historyLoaded: 0,
     fetchRecent,
     fetchStats,
     loadOlderHistory,

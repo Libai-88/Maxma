@@ -54,7 +54,7 @@ import { getMetrics } from "./metrics";
 import { getErrorCollector } from "./error-collector";
 import { startLlmUsageRetentionTask } from "./llm-usage-ledger";
 import { getApiDataDir } from "./app-paths";
-import { record as recordActivity } from "./activity-hub";
+import { record as recordActivity, startActivityRetentionTask } from "./activity-hub";
 import { send as rpcSend, sendError as rpcSendError, sendEvent as rpcSendEvent } from "./rpc";
 import type { ServerWebSocket } from "bun";
 import {
@@ -473,6 +473,7 @@ export async function gracefulShutdown(reason: string): Promise<void> {
 
 export function startServer() {
   startLlmUsageRetentionTask();
+  startActivityRetentionTask();
   initAppCowork(app);
   // 显式带上 WsData 泛型：不写的话 Bun.serve 推导出 `ServerWebSocket<undefined>`，
   // 于是下面 websocket 回调里 `ws.data` 是 undefined、`server.upgrade({data})`

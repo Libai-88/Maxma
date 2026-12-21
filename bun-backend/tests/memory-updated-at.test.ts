@@ -150,3 +150,42 @@ describe("变更记录覆盖日常编辑与删除", () => {
     expect(ledger.some((item) => item.action === "resolve")).toBe(true);
   });
 });
+
+describe("会话层缺 id 的历史条目", () => {
+  test("id 用内容哈希兜底，删除前一条后其余 id 不变", async () => {
+    const dir = store.sessionsDir();
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(
+      path.join(dir, "legacy.jsonl"),
+      [
+        JSON.stringify({ content: "第一条" }),
+        JSON.stringify({ content: "第二条" }),
+      ].join("\n") + "\n",
+      "utf8",
+    );
+    const before = store.listMemories("session").filter((f) => f.source === "legacy");
+    expect(before).toHaveLength(2);
+    const secondId = before[1]!.id;
+
+    const res = await app.request(
+      `/api/memory/${encodeURIComponent(before[0]!.id)}?scope=session&source=legacy`,
+      { method: "DELETE" },
+    );
+    expect(res.status).toBe(200);
+
+    const after = store.listMemories("session").filter((f) => f.source === "legacy");
+    expect(after).toHaveLength(1);
+    expect(after[0]!.id).toBe(secondId);
+  });
+});
+
+describe("编辑长度上限与新建一致", () => {
+  test("content 超过 4000 字符返回 400", async () => {
+    const created = store.addMemory({ scope: "persona", content: "短", category: "偏好" });
+    const res = await app.request(
+      `/api/memory/${created.id}?scope=persona`,
+      { ...jsonInit({ content: "长".repeat(4001) }), method: "PUT" },
+    );
+    expect(res.status).toBe(400);
+  });
+});

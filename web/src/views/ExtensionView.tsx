@@ -54,6 +54,8 @@ export default function ExtensionView() {
   const [tools, setTools] = useState<ToolInfo[]>([])
   const [mcpServers, setMcpServers] = useState<McpServerInfo[]>([])
   const [skills, setSkills] = useState<DiscoveredSkill[]>([])
+  /** Skills 发现失败单独记：此前 catch 成空数组，页面显示「未发现 Skills」。 */
+  const [skillsError, setSkillsError] = useState('')
   const [systemStatus, setSystemStatus] = useState<{ sidecar_available: boolean }>({ sidecar_available: false })
 
 
@@ -118,8 +120,10 @@ export default function ExtensionView() {
       try {
         const discovered = await api.request<{ name: string; description: string; source: string }[]>('/skills/discovered')
         setSkills(Array.isArray(discovered) ? discovered : [])
-      } catch {
+        setSkillsError('')
+      } catch (e) {
         setSkills([])
+        setSkillsError(e instanceof Error ? e.message : String(e))
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
@@ -277,7 +281,14 @@ export default function ExtensionView() {
                     />
                   ))}
                 </div>
-                {skills.length === 0 && (
+                {skills.length === 0 && skillsError && (
+                  <div className="border-y border-[var(--nd-rule)] py-6" role="alert">
+                    <div className="font-mono text-micro text-destructive">读取已发现的 Skills 失败</div>
+                    <div className="mt-1 max-w-[60ch] text-meta text-muted-foreground">{skillsError}</div>
+                    <Button variant="outline" size="sm" className="mt-3" onClick={() => void load()}>重试</Button>
+                  </div>
+                )}
+                {skills.length === 0 && !skillsError && (
                   <div className="border-y border-[var(--nd-rule)] py-6">
                     <div className="font-mono text-micro text-foreground">未发现 Skills</div>
                     <div className="mt-1 text-meta text-muted-foreground">Pi 会从当前配置的技能目录自动加载可用技能。</div>

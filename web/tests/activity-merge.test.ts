@@ -34,4 +34,11 @@ describe('mergeActivityRecords', () => {
     const prev = [rec(1)]
     expect(mergeActivityRecords(prev, [])).toBe(prev)
   })
+
+  test('加载过历史后可传入更大上限，不再按 500 截断', () => {
+    const prev = Array.from({ length: 600 }, (_, i) => rec(i))
+    const merged = mergeActivityRecords(prev, [rec(2000)], 2500)
+    expect(merged.length).toBe(601)
+    expect(merged.at(-1)!.message).toBe('msg-2000')
+  })
 })

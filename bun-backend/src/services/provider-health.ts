@@ -56,40 +56,44 @@ export function recordProviderHealth(
   try {
     const now = Date.now() / 1000;
     return withConnection((db) => {
-      const existing = db
-        .query("SELECT consecutive_failures, last_ok_at FROM provider_health WHERE provider_id = ?")
-        .get(providerId) as { consecutive_failures: number | null; last_ok_at: number | null } | null;
-      const failures = result.ok ? 0 : Math.max(0, Number(existing?.consecutive_failures ?? 0)) + 1;
-      const lastOk = result.ok ? now : (existing?.last_ok_at ?? null);
-      db.query(
-        `INSERT INTO provider_health
-           (provider_id, status, latency_ms, detail, consecutive_failures, last_ok_at, last_checked_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, julianday('now'))
-         ON CONFLICT(provider_id) DO UPDATE SET
-           status = excluded.status,
-           latency_ms = excluded.latency_ms,
-           detail = excluded.detail,
-           consecutive_failures = excluded.consecutive_failures,
-           last_ok_at = excluded.last_ok_at,
-           last_checked_at = excluded.last_checked_at,
-           updated_at = julianday('now')`,
-      ).run(
-        providerId,
-        result.ok ? "ok" : "error",
-        latency,
-        detail,
-        failures,
-        lastOk,
-        now,
-      );
+      // 累加放在 SQL 里做（读-改-写在两条并发探测间会互相覆盖：
+      // 两次失败都读到 n，最终写 n+1 而不是 n+2，用户看到的次数偏小）。
+      const row = db
+        .query(
+          `INSERT INTO provider_health
+             (provider_id, status, latency_ms, detail, consecutive_failures, last_ok_at, last_checked_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, julianday('now'))
+           ON CONFLICT(provider_id) DO UPDATE SET
+             status = excluded.status,
+             latency_ms = excluded.latency_ms,
+             detail = excluded.detail,
+             consecutive_failures = CASE WHEN excluded.status = 'ok'
+               THEN 0 ELSE provider_health.consecutive_failures + 1 END,
+             last_ok_at = CASE WHEN excluded.status = 'ok'
+               THEN excluded.last_ok_at ELSE provider_health.last_ok_at END,
+             last_checked_at = excluded.last_checked_at,
+             updated_at = julianday('now')
+           RETURNING provider_id, status, latency_ms, detail, consecutive_failures,
+                     last_ok_at, last_checked_at`,
+        )
+        .get(
+          providerId,
+          result.ok ? "ok" : "error",
+          latency,
+          detail,
+          result.ok ? 0 : 1,
+          result.ok ? now : null,
+          now,
+        ) as HealthDbRow | null;
+      if (!row) return null;
       return {
-        provider_id: providerId,
-        status: result.ok ? "ok" : "error",
-        latency_ms: latency,
-        detail,
-        consecutive_failures: failures,
-        last_ok_at: lastOk,
-        last_checked_at: now,
+        provider_id: row.provider_id,
+        status: normalizeStatus(row.status),
+        latency_ms: row.latency_ms,
+        detail: row.detail,
+        consecutive_failures: Number(row.consecutive_failures ?? 0),
+        last_ok_at: row.last_ok_at,
+        last_checked_at: Number(row.last_checked_at ?? now),
       } satisfies ProviderHealthRow;
     });
   } catch (error) {

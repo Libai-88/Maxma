@@ -56,6 +56,15 @@ function resolveExportTarget(
     const relative = requested || defaultName;
     if (relative.includes("..")) throw new Error("导出路径不合法");
     const target = path.resolve(baseDir, relative.toLowerCase().endsWith(".pptx") ? relative : `${relative}.pptx`);
+    const rel = path.relative(baseDir, target);
+    if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) throw new Error("导出路径不合法");
+    // 与工作区分支同样做真实路径复查：已存在的目标可能是符号链接，
+    // 写进去会落到导出目录之外。
+    if (fs.existsSync(target)) {
+      const real = fs.realpathSync.native(target);
+      const realRel = path.relative(fs.realpathSync.native(baseDir), real);
+      if (realRel.startsWith("..") || path.isAbsolute(realRel)) throw new Error("导出路径指向导出目录外");
+    }
     return { baseDir, target, rootId: null };
   }
   touchWorkspaceRoot(root.id);

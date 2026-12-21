@@ -75,6 +75,9 @@ export default function EvolutionView() {
   const [learnText, setLearnText] = useState('')
   const [scope, setScope] = useState('global')
   const [notice, setNotice] = useState('')
+  /** 读取失败单独记：此前写进 notice（只显示在「加一条偏好」区），
+   *  用户看到的却是「还没有行为偏好 + 统计全 0」。 */
+  const [loadError, setLoadError] = useState('')
   const [previewQuery, setPreviewQuery] = useState('')
   const [preview, setPreview] = useState<{ injection: string; matches: PreviewMatch[] } | null>(null)
   const [previewing, setPreviewing] = useState(false)
@@ -85,8 +88,9 @@ export default function EvolutionView() {
       const [ruleData, statData] = await Promise.all([api.listEvolutionRules('active'), api.getEvolutionStats()])
       setRules(((ruleData.rules ?? []) as Array<Record<string, unknown>>).map(asRule))
       setStats(statData)
+      setLoadError('')
     } catch (error) {
-      setNotice(error instanceof Error ? error.message : '读取行为偏好失败')
+      setLoadError(error instanceof Error ? error.message : '读取行为偏好失败')
     } finally {
       setLoading(false)
     }
@@ -240,6 +244,11 @@ export default function EvolutionView() {
       >
         {loading ? (
           <p className="evolution-empty">正在读取…</p>
+        ) : loadError ? (
+          <div role="alert">
+            <p className="evolution-empty text-destructive">读取行为偏好失败：{loadError}</p>
+            <Button variant="outline" size="sm" className="mt-2" onClick={() => void load()}>重试</Button>
+          </div>
         ) : rules.length === 0 ? (
           <p className="evolution-empty">还没有行为偏好。说一句「以后……」或「请记住……」即可开始。</p>
         ) : (

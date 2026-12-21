@@ -29,7 +29,8 @@ export function useProvidersPage() {
   const [editingProvider, setEditingProvider] = useState<ProviderConfig | null>(null)
   const [form, setForm] = useState<ProviderFormState>(() => createEmptyProviderForm())
   const [testing, setTesting] = useState<string | null>(null)
-  const [health, setHealth] = useState<ProviderHealthMap>({})
+  // 健康状态以后端落库值为准（listProviders 带回），不再用本地临时结果覆盖。
+  const [health] = useState<ProviderHealthMap>({})
   const [discovering, setDiscovering] = useState<string | null>(null)
   const [rechecking, setRechecking] = useState<string | null>(null)
   const [modelAuthProviders, setModelAuthProviders] = useState<ModelAuthProvider[]>([])
@@ -279,11 +280,12 @@ export function useProvidersPage() {
   const testProvider = async (id: string) => {
     setTesting(id)
     try {
-      // 用已保存的 Key 测（旧实现如此；表单里的「测试连接」才测输入的 Key）
-      const res = await api.testExistingProvider(id)
-      setHealth((h) => ({ ...h, [id]: { ok: res.status === 'ok', message: res.detail ?? undefined, latencyMs: res.latency_ms ?? undefined } }))
+      // 走 /health 而不是 /test：只有它会把结果落库。此前测试结果只存在
+      // 本地 state 里并优先于持久化值，刷新后「连续失败/上次成功」永远看不到。
+      await api.checkProviderHealth(id)
+      await load()
     } catch (e) {
-      setHealth((h) => ({ ...h, [id]: { ok: false, message: e instanceof Error ? e.message : String(e) } }))
+      showToast('测试失败: ' + (e instanceof Error ? e.message : String(e)), 'error')
     } finally { setTesting(null) }
   }
 
@@ -308,8 +310,8 @@ export function useProvidersPage() {
     const pid = p.id ?? p.label
     setRechecking(pid)
     try {
-      const res = await api.checkProviderHealth(pid)
-      setHealth((h) => ({ ...h, [pid]: { ok: res.status === 'ok', message: res.detail ?? res.summary ?? undefined, latencyMs: res.latency_ms ?? undefined } }))
+      await api.checkProviderHealth(pid)
+      // 结果已落库，重新拉列表即可看到最新失败次数与上次成功时间。
       await load()
     } catch (e) {
       showToast('检测失败: ' + (e instanceof Error ? e.message : String(e)), 'error')
@@ -342,8 +344,11 @@ export function useProvidersPage() {
   }
 
   const toggleProvider = async (p: ProviderConfig) => {
+    // 与界面判定保持同一口径：缺省 enabled 视为启用，否则 `!undefined` 恒为 true，
+    // 点开关写回 true、界面纹丝不动。
+    const enabled = p.enabled !== false
     try {
-      await api.updateProvider(p.id ?? p.label, { enabled: !p.enabled })
+      await api.updateProvider(p.id ?? p.label, { enabled: !enabled })
       await load()
     } catch (e) {
       showToast('切换失败: ' + (e instanceof Error ? e.message : String(e)), 'error')

@@ -15,6 +15,7 @@ import {
   appendConflictDecision,
   conflictsLogPath,
   exportMemoryBundle,
+  fallbackSessionEventId,
   importMemoryBundle,
   listMemories,
   loadYamlDocument,
@@ -30,6 +31,14 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 const PROJECTION_OPERATIONS_KEY = "_maxma_ltm_projection_operations";
+
+/** 这次编辑实际改了哪些字段：变更记录里写出来，用户才知道动过什么。 */
+function changedFields(body: { content?: string; category?: string }): string[] {
+  const fields: string[] = [];
+  if (typeof body.content === "string") fields.push("内容");
+  if (typeof body.category === "string") fields.push("分类");
+  return fields;
+}
 
 export function memoryFilePath(): string {
   return personaMemoryPath();
@@ -204,13 +213,24 @@ export function createMemoryRoutes(): Hono {
         const lines = readSessionLines(target.file);
         let found = false;
         const remaining: string[] = [];
+        // 缺 id 的历史行按内容哈希匹配，与列表展示的 id 用同一算法——
+        // 否则这类条目看得见、却删不掉（DELETE 永远 404）。
+        const seenContent = new Map<string, number>();
         for (const line of lines) {
           if (!line.trim()) continue;
           try {
-            const parsed = JSON.parse(line) as { id?: unknown };
-            if (parsed && typeof parsed === "object" && parsed.id === memoryId) {
-              found = true;
-              continue;
+            const parsed = JSON.parse(line) as { id?: unknown; content?: unknown };
+            if (parsed && typeof parsed === "object") {
+              const content = typeof parsed.content === "string" ? parsed.content : "";
+              const occurrence = seenContent.get(content) ?? 0;
+              seenContent.set(content, occurrence + 1);
+              const effectiveId = typeof parsed.id === "string"
+                ? parsed.id
+                : fallbackSessionEventId(target.source ?? "", content, occurrence);
+              if (effectiveId === memoryId) {
+                found = true;
+                continue;
+              }
             }
           } catch { /* 坏行原样保留 */ }
           remaining.push(line);
@@ -256,6 +276,11 @@ export function createMemoryRoutes(): Hono {
       source?: unknown;
       key?: unknown;
     };
+    // 与 addMemory 的长度约束对齐：同一份记忆，新建时有 4000 上限，
+    // 编辑时没有就会写出新建路径拒绝接收的条目。
+    if (typeof body.content === "string" && body.content.length > 4_000) {
+      return c.json({ detail: "content 超过 4000 字符" }, 400);
+    }
     try {
       const target = resolveMemoryTarget(
         c.req.query("scope") ?? body.scope,
@@ -288,6 +313,7 @@ export function createMemoryRoutes(): Hono {
           id: memoryId,
           ...(typeof body.category === "string" ? { category: body.category } : {}),
           ...(target.source ? { source: target.source } : {}),
+          ...(changedFields(body).length > 0 ? { fields: changedFields(body) } : {}),
         });
         return c.json({ status: "updated", id: memoryId, scope: target.scope });
       }
@@ -319,6 +345,7 @@ export function createMemoryRoutes(): Hono {
         id: memoryId,
         ...(typeof body.category === "string" ? { category: body.category } : {}),
         ...(target.source ? { source: target.source } : {}),
+        ...(changedFields(body).length > 0 ? { fields: changedFields(body) } : {}),
       });
       return c.json({ status: "updated", id: memoryId, scope: target.scope });
     } catch (error) {

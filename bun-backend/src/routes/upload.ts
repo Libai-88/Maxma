@@ -44,6 +44,14 @@ export function sanitizeFilename(name: string): string {
   if (["CON", "NUL", "PRN", "AUX"].includes(stem) || stem.startsWith("COM") || stem.startsWith("LPT")) {
     safe = `_${safe}`;
   }
+  // 长度上限：落盘名是 `<fileId>_<name>`（33 字符前缀），超长文件名在
+  // Windows 上会 ENAMETOOLONG 变成 500。截断时保住扩展名。
+  const MAX_NAME_LEN = 120;
+  if (safe.length > MAX_NAME_LEN) {
+    const dot = safe.lastIndexOf(".");
+    const extPart = dot > 0 && safe.length - dot <= 12 ? safe.slice(dot) : "";
+    safe = `${safe.slice(0, MAX_NAME_LEN - extPart.length)}${extPart}`;
+  }
   return safe || "unnamed_file";
 }
 
@@ -109,13 +117,23 @@ export function createUploadRoutes(): Hono {
     const fileId = randomUUID().replace(/-/g, "");
     const safeName = `${fileId}_${originalName}`;
     const filePath = path.join(uploadDir, safeName);
-    fs.writeFileSync(filePath, content);
-
-    fs.writeFileSync(
-      path.join(uploadDir, `${fileId}.meta`),
-      `original_name=${originalName}\nsize=${content.length}\nuploaded_at=${Date.now() / 1000}\n`,
-      "utf8",
-    );
+    const metaPath = path.join(uploadDir, `${fileId}.meta`);
+    try {
+      fs.writeFileSync(filePath, content);
+      fs.writeFileSync(
+        metaPath,
+        `original_name=${originalName}\nsize=${content.length}\nuploaded_at=${Date.now() / 1000}\n`,
+        "utf8",
+      );
+    } catch (error) {
+      // 写到一半失败会留下没有 .meta 的孤儿文件：列表里看不见也删不掉。
+      try { fs.rmSync(filePath, { force: true }); } catch { /* 未写成 */ }
+      try { fs.rmSync(metaPath, { force: true }); } catch { /* 未写成 */ }
+      return c.json(
+        { detail: `保存上传文件失败：${error instanceof Error ? error.message : String(error)}` },
+        500,
+      );
+    }
 
     return c.json({
       file_id: fileId,
