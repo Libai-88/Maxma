@@ -77,9 +77,13 @@ export async function rpcSetPlanMode(ctx: RpcContext): Promise<void> {
     const enabled = params?.enabled === true;
     record.planMode = enabled;
     if (enabled) {
-      record.promptQueue = record.promptQueue.then(async () => {
-        await record.session.followUp(PI_PLAN_MODE_DIRECTIVE).catch(() => {});
-      });
+      const generation = record.promptGeneration;
+      record.promptQueue = record.promptQueue
+        .catch(() => {})
+        .then(async () => {
+          if (generation !== record.promptGeneration) return;
+          await record.session.followUp(PI_PLAN_MODE_DIRECTIVE).catch(() => {});
+        });
     }
     io.send(id, { ok: true, enabled });
     return;
@@ -130,9 +134,13 @@ export async function rpcGoalAction(ctx: RpcContext): Promise<void> {
     io.sendEvent(sessionId, goalUpdatedEvent(record.goalState));
     const reminder = goalReminder(record.goalState);
     if (reminder) {
-      record.promptQueue = record.promptQueue.then(async () => {
-        await record.session.followUp(reminder).catch(() => {});
-      });
+      const generation = record.promptGeneration;
+      record.promptQueue = record.promptQueue
+        .catch(() => {})
+        .then(async () => {
+          if (generation !== record.promptGeneration) return;
+          await record.session.followUp(reminder).catch(() => {});
+        });
     }
     io.send(id, {
       ok: true,

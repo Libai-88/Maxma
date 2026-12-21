@@ -73,7 +73,16 @@ describe("browser agent server", () => {
       body: JSON.stringify({ action: "snapshot", request_id: "req-snap-0002" }),
     });
     expect(newRequest.status).toBe(200);
-    expect(calls.map((call) => call.action)).toEqual(["open", "snapshot"]);
+    for (const [action, requestId] of [["network", "req-net-0003"], ["performance", "req-perf-0004"], ["dialogs", "req-dialog-0005"]]) {
+      const response = await fetch(endpoint, {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-maxma-browser-secret": config.secret },
+        body: JSON.stringify({ action, request_id: requestId }),
+      });
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({ ok: true, result: { action } });
+    }
+    expect(calls.map((call) => call.action)).toEqual(["open", "snapshot", "network", "performance", "dialogs"]);
 
     const failed = await fetch(endpoint, {
       method: "POST",
@@ -90,7 +99,7 @@ describe("browser agent server", () => {
     });
     expect(unknown.status).toBe(400);
     expect(await unknown.json()).toEqual({ ok: false, error: "unknown action: explode" });
-    expect(calls.map((call) => call.action)).toEqual(["open", "snapshot", "extract"]);
+    expect(calls.map((call) => call.action)).toEqual(["open", "snapshot", "network", "performance", "dialogs", "extract"]);
 
     const malformed = await fetch(endpoint, {
       method: "POST",

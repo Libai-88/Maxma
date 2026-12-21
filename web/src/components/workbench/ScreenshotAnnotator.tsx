@@ -12,6 +12,7 @@ import { ArrowUpRight, Square, Text as TextIcon, Trash2, Undo2, X } from 'lucide
 import { useDialogFocus } from '@/hooks/useDialogFocus'
 
 import { Button } from '@/components/ui/button'
+import { Textarea } from '@/components/ui/textarea'
 import { cn } from '@/lib/utils'
 
 type Tool = 'rect' | 'arrow' | 'text'
@@ -57,7 +58,7 @@ export function ScreenshotAnnotator({
 }: {
   image: { dataUrl: string; width: number; height: number }
   onClose: () => void
-  onSend: (dataUrl: string) => void
+  onSend: (dataUrl: string, comment?: string) => void
 }) {
   const rootRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -66,6 +67,7 @@ export function ScreenshotAnnotator({
   const [colorIndex, setColorIndex] = useState(0)
   const [shapes, setShapes] = useState<Shape[]>([])
   const [draft, setDraft] = useState<Shape | null>(null)
+  const [comment, setComment] = useState('')
   const [ready, setReady] = useState(false)
   const drawingRef = useRef(false)
 
@@ -182,7 +184,7 @@ export function ScreenshotAnnotator({
   function save() {
     const canvas = canvasRef.current
     if (!canvas) return
-    onSend(canvas.toDataURL('image/png'))
+    onSend(canvas.toDataURL('image/png'), comment.trim())
   }
 
   // 全屏模态：焦点移入、Tab 循环、关闭归还。组件只在打开时挂载。
@@ -230,11 +232,20 @@ export function ScreenshotAnnotator({
           onPointerCancel={up}
         />
       </div>
-      <div className="flex shrink-0 items-center justify-between gap-2 border-t border-border px-3 py-2 text-caption text-muted-foreground">
-        <span>{image.width} × {image.height} · 标注只作用于这张截图，不改动网页</span>
-        <div className="flex gap-1">
-          <Button variant="outline" size="sm" onClick={onClose}>取消</Button>
-          <Button size="sm" onClick={save}>加入对话</Button>
+      <div className="flex shrink-0 flex-col gap-2 border-t border-border px-3 py-2">
+        <Textarea
+          value={comment}
+          onChange={(event) => setComment(event.target.value)}
+          placeholder="可选：为这张截图写一条批注或问题…"
+          maxLength={2_000}
+          className="min-h-14 resize-none text-caption"
+        />
+        <div className="flex items-center justify-between gap-2 text-caption text-muted-foreground">
+          <span>{image.width} × {image.height} · 标注只作用于这张截图，不改动网页</span>
+          <div className="flex shrink-0 gap-1">
+            <Button variant="outline" size="sm" onClick={onClose}>取消</Button>
+            <Button size="sm" onClick={save}>加入对话</Button>
+          </div>
         </div>
       </div>
     </div>

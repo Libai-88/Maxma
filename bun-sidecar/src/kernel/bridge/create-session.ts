@@ -22,7 +22,7 @@ import { powershellFallbackNote, probeBash, probePowerShell } from "../shell-hea
 import { createMaxmaApprovalGate, type MaxmaApprovalGate } from "../approval-gate";
 import { createExtensionUiBridge, type ExtensionUiBridge } from "../extension-ui";
 import { mapPiAgentEventToMaxma, type PiDoneGuard } from "../events";
-import { nonEmptyStringList } from "../path-policy";
+import { PathPolicy, nonEmptyStringList } from "../path-policy";
 import { createRequestFingerprintEpoch, createRequestFingerprintSecret } from "../request-telemetry";
 
 import { resolvePiModel, registerMaxmaModelCatalog, resolveMaxmaModelScope, type MaxmaModelCatalogEntry } from "../model";
@@ -80,6 +80,22 @@ export async function handlePiCreateSession(
   // Cowork 的写根是独立契约：显式 `[]` 表示 fail-closed，没传则沿用 allowedRoots。
   const writeRoots = Array.isArray(params?.write_roots) ? nonEmptyStringList(params?.write_roots) : undefined;
   const writeAllowlist = writeRoots === undefined ? undefined : nonEmptyStringList(params?.write_allowlist);
+  const createCanvasPolicy = (targetCwd: string) => new PathPolicy({
+    cwd: targetCwd,
+    roots: [...new Set([...allowedRoots, targetCwd])],
+    allowlist: pathAllowlist,
+    ...(writeRoots !== undefined ? { writeRoots } : {}),
+    ...(writeAllowlist !== undefined ? { writeAllowlist } : {}),
+    readRoots: [
+      ...new Set([
+        ...allowedRoots,
+        targetCwd,
+        ...pathAllowlist,
+        ...(writeRoots ?? []),
+        ...(writeAllowlist ?? []),
+      ]),
+    ],
+  });
   const rawMode = params?.permission_mode as string | undefined;
   const permissionMode: MaxmaPermissionMode =
     MAXMA_PERMISSION_MODES.includes(rawMode as MaxmaPermissionMode)
@@ -108,6 +124,7 @@ export async function handlePiCreateSession(
     session: undefined as unknown as PiAgentSession,
     unsubscribe: () => {},
     promptQueue: Promise.resolve(),
+    promptGeneration: 0,
     currentGuard: null,
     toolCallCount: 0,
     permissionMode,
@@ -218,7 +235,13 @@ export async function handlePiCreateSession(
   // 只用来推导工具白名单：真正的 customTools 在 buildSessionFor 里按目标
   // session_id / cwd 重建。这里借用初始 sessionId 生成一次名字即可。
   const customToolNames = [
-    ...buildSessionCustomTools(cwd, subagentTool, { sessionId, cwd, sendEvent: io.sendEvent }, params, writeRoots)
+    ...buildSessionCustomTools(
+      cwd,
+      subagentTool,
+      { sessionId, cwd, sendEvent: io.sendEvent, pathPolicy: createCanvasPolicy(cwd) },
+      params,
+      writeRoots,
+    )
       .map((tool) => tool.name),
     "submit_plan",
   ];
@@ -338,7 +361,7 @@ export async function handlePiCreateSession(
       ...buildSessionCustomTools(
         target.cwd,
         targetSubagentTool,
-        { sessionId: target.sessionId, cwd: target.cwd, sendEvent: record.io.sendEvent },
+        { sessionId: target.sessionId, cwd: target.cwd, sendEvent: record.io.sendEvent, pathPolicy: createCanvasPolicy(target.cwd) },
         params,
         writeRoots,
       ),
@@ -484,6 +507,7 @@ export async function handlePiCreateSession(
     record.currentGuard = null;
     record.toolCallCount = 0;
     record.planMode = false;
+    record.promptGeneration += 1;
     record.promptQueue = Promise.resolve();
     record.suppressEvents = false;
     record.modelRequestStartedAt = null;

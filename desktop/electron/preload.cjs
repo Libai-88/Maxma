@@ -17,6 +17,7 @@ contextBridge.exposeInMainWorld("maxmaDesktop", {
   revealPath: (pathValue) => invoke("maxma:reveal-path", pathValue),
   openPath: (pathValue) => invoke("maxma:open-path", pathValue),
   notify: (payload) => invoke("maxma:notify", payload),
+  openPopout: (payload) => invoke("maxma:open-popout", payload),
   browser: {
     show: (bounds) => invoke("maxma:browser:show", bounds),
     hide: () => invoke("maxma:browser:hide"),
@@ -33,6 +34,8 @@ contextBridge.exposeInMainWorld("maxmaDesktop", {
     external: () => invoke("maxma:browser:external"),
     capture: () => invoke("maxma:browser:capture"),
     pickElement: () => invoke("maxma:browser:pick-element"),
+    diagnostics: () => invoke("maxma:browser:diagnostics"),
+    handleDialog: (payload) => invoke("maxma:browser:handle-dialog", payload),
     setPolicy: (policy) => invoke("maxma:browser:set-policy", policy),
     revealDownload: (id) => invoke("maxma:browser:reveal-download", id),
     clearData: () => invoke("maxma:browser:clear-data"),

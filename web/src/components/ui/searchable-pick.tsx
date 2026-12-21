@@ -58,6 +58,7 @@ export function SearchablePick({
     parseRecents(safeGetItem(MODEL_RECENTS_KEY), MODEL_RECENTS_LIMIT),
   )
   const listRef = React.useRef<HTMLDivElement>(null)
+  const listboxId = React.useId()
 
   const sections = React.useMemo(
     () => buildPickerSections({ options, query, currentValue: value, recents, expanded }),
@@ -120,14 +121,17 @@ export function SearchablePick({
     }
     if (event.key === 'Escape') {
       event.preventDefault()
+      event.stopPropagation()
       setOpen(false)
     }
   }
 
+  const displayText = shown ?? options.find((option) => option.value === value)?.label ?? value
+
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
-        aria-label={label}
+        aria-label={`${label}：${displayText}`}
         title={title}
         className={cn(
           'glass-held flex h-7 items-center gap-1 rounded-lg px-2 text-caption transition-colors duration-fast ease-standard outline-none hover:text-foreground focus-visible:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/55 aria-expanded:text-foreground',
@@ -138,16 +142,21 @@ export function SearchablePick({
           <span className="flex min-w-0 max-w-56 items-center gap-1">{triggerContent}</span>
         ) : (
           <span className="max-w-56 truncate">
-            {shown ?? options.find((option) => option.value === value)?.label ?? value}
+            {displayText}
           </span>
         )}
         <ChevronDown className="size-3 shrink-0 opacity-60" />
       </PopoverTrigger>
-      <PopoverContent side="top" align="start" className="w-80 gap-0 p-0">
+      <PopoverContent side="top" align="start" className="w-80 max-w-[calc(100vw-2rem)] gap-0 p-0">
         <div className="flex items-center gap-2 border-b border-border/70 px-2.5 py-2">
           <Search className="size-3.5 shrink-0 text-muted-foreground" />
           <input
             autoFocus
+            role="combobox"
+            aria-expanded={open}
+            aria-controls={listboxId}
+            aria-autocomplete="list"
+            aria-activedescendant={rows.length > 0 ? `${listboxId}-option-${index}` : undefined}
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             onKeyDown={onKeyDown}
@@ -159,6 +168,7 @@ export function SearchablePick({
         </div>
         <div
           ref={listRef}
+          id={listboxId}
           role="listbox"
           aria-label={label}
           className="max-h-[min(46vh,18rem)] overflow-y-auto scrollbar-thin p-1.5"
@@ -181,12 +191,15 @@ export function SearchablePick({
                   return (
                     <button
                       key={`ch:${row.group}`}
+                      id={`${listboxId}-option-${rowIndex}`}
                       type="button"
+                      tabIndex={-1}
                       data-row-index={rowIndex}
                       role="option"
                       aria-selected={false}
                       aria-expanded={row.expanded}
                       title={row.group || '未命名渠道'}
+                      onMouseDown={(event) => event.preventDefault()}
                       onMouseEnter={() => setIndex(rowIndex)}
                       onClick={() => activate(row)}
                       className={cn(
@@ -203,11 +216,14 @@ export function SearchablePick({
                 return (
                   <button
                     key={row.value}
+                    id={`${listboxId}-option-${rowIndex}`}
                     type="button"
+                    tabIndex={-1}
                     data-row-index={rowIndex}
                     role="option"
                     aria-selected={row.selected}
                     title={row.label}
+                    onMouseDown={(event) => event.preventDefault()}
                     onMouseEnter={() => setIndex(rowIndex)}
                     onClick={() => choose(row)}
                     className={cn(

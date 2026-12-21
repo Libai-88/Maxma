@@ -1,4 +1,5 @@
 const { app, BrowserWindow, dialog, ipcMain, Notification, shell } = require("electron");
+const crypto = require("node:crypto");
 const { spawn } = require("node:child_process");
 const fs = require("node:fs");
 const http = require("node:http");
@@ -23,6 +24,7 @@ const backendScript = path.join(bundleDir, "server.js");
 const backendLogDir = path.join(dataDir, "logs");
 const piAgentDir = path.join(dataDir, "pi");
 const downloadsDir = path.join(dataDir, "downloads");
+const uploadsDir = path.join(dataDir, "uploads");
 const runtimeDirs = [
   dataDir,
   path.join(dataDir, "electron"),
@@ -32,6 +34,7 @@ const runtimeDirs = [
   piAgentDir,
   backendLogDir,
   downloadsDir,
+  uploadsDir,
 ];
 for (const directory of runtimeDirs) fs.mkdirSync(directory, { recursive: true });
 
@@ -48,11 +51,16 @@ app.setName("MaxmaHere");
 let backend = null;
 let backendLog = null;
 let mainWindow = null;
+const popoutWindows = new Set();
+const POPOUT_PANES = new Set(["files", "changes", "commands", "reasoning", "tasks"]);
 let backendPort = null;
+let backendSpawnError = null;
+let wakeBackendWait = null;
 let appOrigin = null;
 let browserController = null;
 let browserAgentServer = null;
 let isQuitting = false;
+const backendBootNonce = crypto.randomBytes(32).toString("hex");
 
 const lockAcquired = app.requestSingleInstanceLock();
 if (!lockAcquired) app.quit();
@@ -90,18 +98,106 @@ function getAvailablePort() {
   });
 }
 
-function checkHealth(port) {
+function checkHealth(port, expectedNonce) {
   return new Promise((resolve) => {
+    let settled = false;
+    const finish = (ok) => {
+      if (settled) return;
+      settled = true;
+      resolve(ok);
+    };
     const request = http.get(
       { hostname: "127.0.0.1", port, path: "/api/health", timeout: 1000 },
       (response) => {
-        response.resume();
-        resolve(response.statusCode >= 200 && response.statusCode < 500);
+        if (response.statusCode !== 200) {
+          response.resume();
+          finish(false);
+          return;
+        }
+        let text = "";
+        const limit = 64 * 1024;
+        response.setEncoding("utf8");
+        response.on("data", (chunk) => {
+          if (text.length < limit) text += String(chunk).slice(0, limit - text.length);
+        });
+        response.on("end", () => {
+          try {
+            const health = JSON.parse(text);
+            finish(
+              health?.status === "ok" &&
+              typeof health?.version === "string" &&
+              typeof expectedNonce === "string" &&
+              expectedNonce.length > 0 &&
+              health?.desktop_nonce === expectedNonce,
+            );
+          } catch {
+            finish(false);
+          }
+        });
+        response.on("error", () => finish(false));
       },
     );
-    request.once("timeout", () => request.destroy());
-    request.once("error", () => resolve(false));
+    request.once("timeout", () => {
+      request.destroy();
+      finish(false);
+    });
+    request.once("error", () => finish(false));
   });
+}
+
+function readJsonFile(file) {
+  try {
+    return JSON.parse(fs.readFileSync(file, "utf8"));
+  } catch {
+    return null;
+  }
+}
+
+function resolveRealDirectory(value) {
+  if (typeof value !== "string" || !value.trim() || value.includes("\0") || !path.isAbsolute(value)) return null;
+  try {
+    const real = fs.realpathSync.native(path.resolve(value));
+    return fs.statSync(real).isDirectory() ? real : null;
+  } catch {
+    return null;
+  }
+}
+
+function getAuthorizedLocalRoots() {
+  const candidates = [];
+  const workspaces = readJsonFile(path.join(dataDir, "api", "data", "workspaces.json"));
+  if (Array.isArray(workspaces?.roots)) {
+    for (const root of workspaces.roots) {
+      if (root?.realpath) candidates.push(root.realpath);
+      if (root?.path) candidates.push(root.path);
+    }
+  }
+  const allowlist = readJsonFile(path.join(dataDir, "api", "data", "path-allowlist.json"));
+  if (Array.isArray(allowlist?.entries)) {
+    for (const entry of allowlist.entries) {
+      if (entry?.realpath) candidates.push(entry.realpath);
+      if (entry?.path) candidates.push(entry.path);
+    }
+  }
+  candidates.push(downloadsDir, uploadsDir);
+  const seen = new Set();
+  const roots = [];
+  for (const candidate of candidates) {
+    const real = resolveRealDirectory(candidate);
+    if (!real) continue;
+    const key = process.platform === "win32" ? real.toLowerCase() : real;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    roots.push(real);
+  }
+  return roots;
+}
+
+function isPathWithinRoot(candidate, root) {
+  const relative = path.relative(root, candidate);
+  if (!relative) return true;
+  if (path.isAbsolute(relative)) return false;
+  return relative !== ".." && !relative.startsWith(`..${path.sep}`);
 }
 
 /**
@@ -150,11 +246,23 @@ function checkEngineAgentDir(port) {
 async function waitForBackend(port, timeoutMs = 90_000) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
+    if (backendSpawnError) {
+      throw new Error(`Maxma 后端启动失败：${backendSpawnError.message}，请查看 data/logs/desktop-backend.log`);
+    }
     if (!backend || backend.exitCode !== null) {
       throw new Error("Maxma 后端提前退出，请查看 data/logs/desktop-backend.log");
     }
-    if (await checkHealth(port)) return;
-    await new Promise((resolve) => setTimeout(resolve, 350));
+    if (await checkHealth(port, backendBootNonce)) return;
+    await new Promise((resolve) => {
+      let timer;
+      const done = () => {
+        clearTimeout(timer);
+        if (wakeBackendWait === done) wakeBackendWait = null;
+        resolve();
+      };
+      timer = setTimeout(done, 350);
+      wakeBackendWait = done;
+    });
   }
   throw new Error("Maxma 后端启动超时，请查看 data/logs/desktop-backend.log");
 }
@@ -168,6 +276,7 @@ async function startBackend() {
   // MAXMA_API_PORT，把用户值静默覆盖掉。只有未设置/非法值才回退到随机空闲口。
   const configuredPort = getConfiguredPort();
   backendPort = configuredPort ?? (await getAvailablePort());
+  backendSpawnError = null;
   backendLog = fs.createWriteStream(path.join(backendLogDir, "desktop-backend.log"), { flags: "a" });
   backend = spawn(backendExe, ["run", backendScript], {
     cwd: bundleDir,
@@ -184,11 +293,16 @@ async function startBackend() {
       MAXMA_BUN_HOST: "127.0.0.1",
       MAXMA_ENV: "production",
       PI_CODING_AGENT_DIR: piAgentDir,
+      MAXMA_DESKTOP_BOOT_NONCE: backendBootNonce,
     },
   });
   backend.stdout.on("data", (chunk) => writeBackendLog(chunk, "stdout"));
   backend.stderr.on("data", (chunk) => writeBackendLog(chunk, "stderr"));
-  backend.once("error", (error) => writeBackendLog(`${error.stack || error}\n`, "stderr"));
+  backend.once("error", (error) => {
+    backendSpawnError = error instanceof Error ? error : new Error(String(error));
+    writeBackendLog(`${error.stack || error}\n`, "stderr");
+    wakeBackendWait?.();
+  });
   backend.once("exit", (code, signal) => {
     writeBackendLog(`后端退出 code=${code} signal=${signal}\n`, "stderr");
     if (!isQuitting && app.isReady()) {
@@ -242,7 +356,16 @@ function registerDesktopIpc() {
       throw new Error("无效路径");
     }
     if (!fs.existsSync(pathValue)) throw new Error("路径不存在");
-    shell.showItemInFolder(pathValue);
+    let realPath;
+    try {
+      realPath = fs.realpathSync.native(path.resolve(pathValue));
+    } catch {
+      throw new Error("路径不存在");
+    }
+    if (!getAuthorizedLocalRoots().some((root) => isPathWithinRoot(realPath, root))) {
+      throw new Error("拒绝访问未授权的路径");
+    }
+    shell.showItemInFolder(realPath);
   });
 
   ipcMain.handle("maxma:notify", async (event, payloadValue) => {
@@ -264,12 +387,62 @@ function registerDesktopIpc() {
     return { shown: true };
   });
 
+  ipcMain.handle("maxma:open-popout", async (event, payloadValue) => {
+    if (!isTrustedSender(event)) throw new Error("拒绝来自非应用页面的独立窗口请求");
+    if (!appOrigin) throw new Error("应用页面尚未就绪");
+    const payload = payloadValue && typeof payloadValue === "object" ? payloadValue : {};
+    const pane = typeof payload.pane === "string" ? payload.pane : "";
+    if (!POPOUT_PANES.has(pane)) throw new Error("这个面板不支持独立窗口打开");
+    const sessionId = typeof payload.sessionId === "string" ? payload.sessionId.trim().slice(0, 200) : "";
+    if (/[\u0000-\u001f\u007f]/.test(sessionId)) throw new Error("会话标识不合法");
+    const title = typeof payload.title === "string" && payload.title.trim()
+      ? payload.title.trim().slice(0, 80)
+      : "工作台";
+    const popout = new BrowserWindow({
+      title: `${title} - Maxma`,
+      width: 1120,
+      height: 820,
+      minWidth: 720,
+      minHeight: 520,
+      show: false,
+      backgroundColor: "#101114",
+      autoHideMenuBar: true,
+      webPreferences: {
+        preload: path.join(__dirname, "preload.cjs"),
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true,
+        webSecurity: true,
+      },
+    });
+    popoutWindows.add(popout);
+    popout.webContents.setWindowOpenHandler(({ url }) => {
+      openExternalUrl(url);
+      return { action: "deny" };
+    });
+    popout.webContents.on("will-navigate", (navEvent, url) => {
+      if (url !== appOrigin && !url.startsWith(`${appOrigin}/`)) {
+        navEvent.preventDefault();
+        openExternalUrl(url);
+      }
+    });
+    popout.once("ready-to-show", () => { if (!popout.isDestroyed()) popout.show(); });
+    popout.on("closed", () => { popoutWindows.delete(popout); });
+    const query = `popout=1&pane=${encodeURIComponent(pane)}&session=${encodeURIComponent(sessionId)}`;
+    void popout.loadURL(`${appOrigin}/?${query}`);
+    return { ok: true };
+  });
+
   ipcMain.handle("maxma:open-path", async (event, pathValue) => {
     if (!isTrustedSender(event)) throw new Error("拒绝来自非应用页面的系统打开请求");
     // P1 只用于文件面板的 HTML「系统打开」。不能把 shell.openPath 变成
     // 任意可执行文件的启动器——渲染层一旦被注入，这就是一条执行链。
     assertOpenableHtml(pathValue);
-    const result = await shell.openPath(pathValue);
+    const realPath = fs.realpathSync.native(path.resolve(pathValue));
+    if (!getAuthorizedLocalRoots().some((root) => isPathWithinRoot(realPath, root))) {
+      throw new Error("拒绝访问未授权的路径");
+    }
+    const result = await shell.openPath(realPath);
     if (result) throw new Error(result);
   });
 
@@ -278,6 +451,7 @@ function registerDesktopIpc() {
     isTrustedSender,
     openExternal: openExternalUrl,
     downloadsDir,
+    getAllowedUploadRoots: getAuthorizedLocalRoots,
     policyPath: path.join(dataDir, "api", "data", "browser-policy.json"),
   });
   browserController.registerIpc(ipcMain);
@@ -318,6 +492,10 @@ function createWindow() {
   mainWindow.once("ready-to-show", () => mainWindow && mainWindow.show());
   mainWindow.on("closed", () => {
     browserController?.destroy();
+    for (const popout of popoutWindows) {
+      if (!popout.isDestroyed()) popout.close();
+    }
+    popoutWindows.clear();
     mainWindow = null;
   });
   void mainWindow.loadURL(appOrigin);

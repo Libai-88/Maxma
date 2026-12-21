@@ -36,6 +36,7 @@ let browserAgentDir = "";
 const externalUrls = [];
 let interactivePage = null;
 let interactivePageUrl = "";
+const popoutWindows = [];
 
 async function waitText(target, needle, stage, timeoutMs = 45_000) {
   const deadline = Date.now() + timeoutMs;
@@ -362,6 +363,33 @@ ipcMain.handle("maxma:open-path", async (_event, pathValue) => {
   assertOpenableHtml(pathValue);
   return undefined;
 });
+ipcMain.handle("maxma:open-popout", async (_event, payload) => {
+  const pane = typeof payload?.pane === "string" ? payload.pane : "";
+  const sessionId = typeof payload?.sessionId === "string" ? payload.sessionId : "";
+  if (!["files", "changes", "commands", "reasoning", "tasks"].includes(pane)) {
+    throw new Error("这个面板不支持独立窗口打开");
+  }
+  const popout = new BrowserWindow({
+    show: false,
+    width: 960,
+    height: 720,
+    webPreferences: {
+      preload: PRELOAD,
+      partition: PARTITION,
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  });
+  popoutWindows.push(popout);
+  popout.on("closed", () => {
+    const index = popoutWindows.indexOf(popout);
+    if (index >= 0) popoutWindows.splice(index, 1);
+  });
+  const query = `popout=1&pane=${encodeURIComponent(pane)}&session=${encodeURIComponent(sessionId)}`;
+  await popout.loadURL(`${ORIGIN}/?${query}`);
+  return { ok: true };
+});
 
 app.whenReady().then(async () => {
   win = new BrowserWindow({
@@ -388,6 +416,7 @@ app.whenReady().then(async () => {
     openExternal: (url) => externalUrls.push(url),
     partition: BROWSER_PARTITION,
     downloadsDir: path.join(browserAgentDir, "downloads"),
+    getAllowedUploadRoots: () => [browserAgentDir],
     policyPath: path.join(browserAgentDir, "browser-policy.json"),
   });
   browserController.registerIpc(ipcMain);
@@ -408,6 +437,13 @@ app.whenReady().then(async () => {
       response.end("maxma download body\n");
       return;
     }
+    if (request.url.startsWith("/slow")) {
+      setTimeout(() => {
+        response.writeHead(200, { "content-type": "text/plain; charset=utf-8" });
+        response.end("slow ok");
+      }, 160);
+      return;
+    }
     response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
     response.end(`<!doctype html><html lang="zh"><head><meta charset="utf-8"><title>Maxma Native Gate</title></head>
 <body>
@@ -425,6 +461,11 @@ app.whenReady().then(async () => {
   <div id="pad" aria-label="Drag pad" style="width:240px;height:120px;background:#d8d8d8;margin-top:12px">Drag here</div>
   <div id="dragout">No drag</div>
   <pre id="note">native pre block</pre>
+  <button id="slow" type="button">Slow fetch</button>
+  <div id="slowout">No slow</div>
+  <button id="confirm" type="button">Ask confirm</button>
+  <div id="dialogout">No dialog</div>
+  <div id="hidden-note" style="display:none">Hidden note</div>
   <img id="allowlist-probe" src="http://blocked.invalid/pixel.png" alt="" width="1" height="1">
   <script>
     const name = document.querySelector('#name');
@@ -455,6 +496,17 @@ app.whenReady().then(async () => {
       dragout.textContent = 'Drag ' + dragStart.x + ',' + dragStart.y + ' -> ' + Math.round(event.offsetX) + ',' + Math.round(event.offsetY);
     });
     document.addEventListener('mouseup', () => { dragStart = null; });
+    document.querySelector('#slow').addEventListener('click', () => {
+      fetch('/slow?token=secret').then((response) => response.text()).then((text) => {
+        document.querySelector('#slowout').textContent = 'Slow ' + text;
+      });
+    });
+    document.querySelector('#confirm').addEventListener('click', () => {
+      setTimeout(() => {
+        const ok = window.confirm('Maxma confirm?');
+        document.querySelector('#dialogout').textContent = ok ? 'Dialog accepted' : 'Dialog dismissed';
+      }, 50);
+    });
   </script>
 </body></html>`);
   });
@@ -902,6 +954,97 @@ app.whenReady().then(async () => {
     result.checks.image = true;
     await setInput(win, 'input[placeholder="按文件名过滤…"]', "");
 
+    // PDF 真实选区批注：文本层选中 → 批注输入框 → 文件批注列表 + 对话上下文 chip
+    await setInput(win, 'input[placeholder="按文件名过滤…"]', "sample.pdf");
+    await waitFor(win, `document.querySelector('[role="tree"]')?.innerText.includes("sample.pdf")`, "过滤出 PDF");
+    await clickButton(win, `(button) => button.innerText.includes("sample.pdf")`);
+    await waitFor(win, `document.querySelector('canvas[aria-label="sample.pdf"]')`, "PDF 画布");
+    await waitFor(win, `document.querySelectorAll('canvas[aria-label="sample.pdf"] ~ div span').length > 0`, "PDF 文本层");
+    const pdfSelected = await js(win, `(() => {
+      const canvas = document.querySelector('canvas[aria-label="sample.pdf"]');
+      const wrap = canvas?.parentElement;
+      const span = wrap?.querySelector('div.absolute span');
+      if (!wrap || !span || !span.firstChild) return false;
+      const range = document.createRange();
+      range.selectNodeContents(span);
+      const selection = window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+      wrap.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+      return true;
+    })()`);
+    if (!pdfSelected) throw new Error("PDF 文本层无法建立选区");
+    await waitFor(win, `document.querySelector('textarea[aria-label="批注内容"]')`, "打开 PDF 批注输入框");
+    await setInput(win, 'textarea[aria-label="批注内容"]', "核对 PDF 选区内容");
+    await clickButton(win, `(button) => button.textContent.trim() === "加入批注"`);
+    await waitText(win, "文件批注（1）", "PDF 批注进入侧车列表");
+    const pdfChip = await js(win, `Boolean(document.querySelector('[aria-label="移除 sample.pdf · 第 1 页"]'))`);
+    if (!pdfChip) throw new Error("PDF 批注没有同步到对话输入框");
+    result.checks.pdfAnnotation = { selected: true, chip: pdfChip };
+
+    // DOCX 段落级选区批注 + 重新绑定
+    await setInput(win, 'input[placeholder="按文件名过滤…"]', "sample.docx");
+    await waitFor(win, `document.querySelector('[role="tree"]')?.innerText.includes("sample.docx")`, "过滤出 DOCX");
+    await clickButton(win, `(button) => button.innerText.includes("sample.docx")`);
+    await waitFor(win, `document.querySelector('.office-docx')?.innerText.includes("Second paragraph")`, "DOCX 渲染");
+    const docxSelected = await js(win, `(() => {
+      const host = document.querySelector('.office-docx');
+      const paragraphs = host ? [...host.querySelectorAll('p')] : [];
+      const target = paragraphs.find((node) => node.textContent.includes("Second paragraph"));
+      if (!target) return false;
+      const range = document.createRange();
+      range.selectNodeContents(target);
+      const selection = window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+      host.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+      return true;
+    })()`);
+    if (!docxSelected) throw new Error("DOCX 段落无法建立选区");
+    await waitFor(win, `document.querySelector('textarea[aria-label="批注内容"]')`, "打开 DOCX 批注输入框");
+    await waitText(win, "第 2 段", "DOCX 段落锚点");
+    await setInput(win, 'textarea[aria-label="批注内容"]', "核对第二段内容");
+    await clickButton(win, `(button) => button.textContent.trim() === "加入批注"`);
+    await waitText(win, "文件批注（1）", "DOCX 批注进入侧车列表");
+    await waitText(win, "段落：第 2 段", "DOCX 批注展示段落元数据");
+    const docxChip = await js(win, `Boolean(document.querySelector('[aria-label="移除 sample.docx · 第 2 段"]'))`);
+    if (!docxChip) throw new Error("DOCX 批注没有同步到对话输入框");
+
+    await clickButton(win, `(button) => button.getAttribute('aria-label') === "重新绑定选区"`);
+    await waitText(win, "请在文档中重新选择批注位置。", "进入重新绑定状态");
+    const rebound = await js(win, `(() => {
+      const host = document.querySelector('.office-docx');
+      const target = host ? [...host.querySelectorAll('p')].find((node) => node.textContent.includes("Maxma DOCX annotation test")) : null;
+      if (!host || !target) return false;
+      const range = document.createRange();
+      range.selectNodeContents(target);
+      const selection = window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+      host.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+      return true;
+    })()`);
+    if (!rebound) throw new Error("DOCX 重新绑定选区失败");
+    await waitFor(win, `!document.body.innerText.includes("请在文档中重新选择批注位置。")`, "退出重新绑定状态");
+    const reboundOk = await js(win, `(() => {
+      const tray = document.querySelector('section[aria-label="文件批注"]');
+      return Boolean(tray && tray.innerText.includes("sample.docx · 第 1 段") && tray.innerText.includes("Maxma DOCX annotation test")) ;
+    })()`);
+    if (!reboundOk) throw new Error("重新绑定后批注目标没有更新");
+    result.checks.officeAnnotation = { paragraph: 2, chip: docxChip, rebound: reboundOk };
+
+    for (const label of ["sample.pdf", "sample.docx"]) {
+      const closed = await js(win, `(() => {
+        const button = document.querySelector('button[aria-label=${JSON.stringify(`关闭 ${label}`)}]');
+        if (!button) return false;
+        button.click();
+        return true;
+      })()`);
+      if (!closed) throw new Error(`找不到关闭 ${label}`);
+      await sleep(150);
+    }
+    await setInput(win, 'input[placeholder="按文件名过滤…"]', "");
+
     // 收掉临时预览，保留 README 作为视觉基线
     for (const label of ["dot.png", "binary.bin", "index.html", "zz-large.log"]) {
       const closed = await js(win, `(() => {
@@ -914,6 +1057,48 @@ app.whenReady().then(async () => {
       await sleep(150);
     }
     await waitText(win, "file pane reads this text", "回到 README 预览");
+
+    // ── 窗口变换：文件树/预览分栏拖拽、预览独占、Esc 逐层退出 ──
+    const splitBefore = await js(win, `(() => {
+      const frame = document.querySelector('[data-workbench-pane="files"] [data-split-frame="true"]');
+      const sep = frame?.querySelector('[role="separator"]');
+      const preview = frame?.querySelector('[data-split-secondary="true"]');
+      return {
+        mode: frame?.dataset.splitMode ?? "",
+        ratio: Number(sep?.getAttribute("aria-valuenow") || 0),
+        handleHeight: sep ? sep.getBoundingClientRect().height : 0,
+        previewHeight: preview ? preview.getBoundingClientRect().height : 0,
+      };
+    })()`);
+    if (splitBefore.mode !== "split" || splitBefore.ratio !== 38 || splitBefore.handleHeight < 8) {
+      throw new Error(`文件分栏初始状态异常：${JSON.stringify(splitBefore)}`);
+    }
+    await pressKeyOn(win, '[data-workbench-pane="files"] [role="separator"]', "ArrowDown");
+    await waitFor(win, `Number(document.querySelector('[data-workbench-pane="files"] [role="separator"]')?.getAttribute("aria-valuenow") || 0) > 38`, "分栏键盘调整");
+    await js(win, `(() => {
+      const sep = document.querySelector('[data-workbench-pane="files"] [role="separator"]');
+      sep?.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+      return true;
+    })()`);
+    await waitFor(win, `Number(document.querySelector('[data-workbench-pane="files"] [role="separator"]')?.getAttribute("aria-valuenow") || 0) === 38`, "分栏双击复位");
+    await clickButton(win, `(button) => button.getAttribute("aria-label") === "独占文件面板"`);
+    await waitFor(win, `document.querySelector('[data-workbench-pane="files"] [data-split-frame="true"]')?.dataset.splitMode === "secondary" && !document.querySelector('[data-workbench-pane="files"] [role="tree"]')?.getClientRects().length`, "文件预览独占面板");
+    const previewFocusState = await js(win, `(() => {
+      const frame = document.querySelector('[data-workbench-pane="files"] [data-split-frame="true"]');
+      const preview = frame?.querySelector('[data-split-secondary="true"]');
+      return {
+        mode: frame?.dataset.splitMode ?? "",
+        previewHeight: preview ? preview.getBoundingClientRect().height : 0,
+        treeVisible: Boolean(document.querySelector('[data-workbench-pane="files"] [role="tree"]')?.getClientRects().length),
+        returnButton: Boolean(document.querySelector('button[aria-label="返回文件树"]')),
+      };
+    })()`);
+    if (previewFocusState.previewHeight <= splitBefore.previewHeight || previewFocusState.treeVisible || !previewFocusState.returnButton) {
+      throw new Error(`预览独占未撑满面板：before=${JSON.stringify(splitBefore)} after=${JSON.stringify(previewFocusState)}`);
+    }
+    await js(win, `window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`);
+    await waitFor(win, `document.querySelector('[data-workbench-pane="files"] [data-split-frame="true"]')?.dataset.splitMode === "split"`, "Esc 退出预览专注");
+    result.checks.filesLayout = { before: splitBefore, focus: previewFocusState };
 
     // 键盘调整宽度（分隔条聚焦后 ← 加宽 24）
     const widthBefore = await js(win, `document.querySelector('aside[aria-label="工作台"]').offsetWidth`);
@@ -940,6 +1125,64 @@ app.whenReady().then(async () => {
     await waitFor(win, `document.querySelector('aside[aria-label="工作台"]')?.getAttribute("data-maximized") === "false"`, "还原工作台");
     const restoredWidth = await js(win, `document.querySelector('aside[aria-label="工作台"]').offsetWidth`);
     result.checks.restoreWidth = restoredWidth;
+
+    // ── P2 窗口变换：面板标题拖拽条、应用内浮窗、系统独立窗口 ──
+    const chipInfo = await js(win, `(() => {
+      const nodes = [...document.querySelectorAll('[data-pane-chip]')];
+      return {
+        chips: nodes.filter((node) => node.draggable === true).length,
+        chipIds: nodes.map((node) => node.dataset.paneChip),
+        floatButton: Boolean(document.querySelector('button[aria-label="浮出为应用内窗口"]')),
+        popoutAvailable: Boolean(window.maxmaDesktop?.openPopout),
+      };
+    })()`);
+    if (chipInfo.chips < 2 || !chipInfo.floatButton || !chipInfo.popoutAvailable) {
+      throw new Error(`窗口变换入口缺失：${JSON.stringify(chipInfo)}`);
+    }
+    await clickButton(win, `(button) => button.getAttribute("aria-label") === "浮出为应用内窗口"`);
+    await waitFor(win, `document.querySelector('[data-workbench-pane="files"][data-floating="true"]')`, "浮出为应用内窗口");
+    const floatingBefore = await js(win, `(() => {
+      const shell = document.querySelector('[data-workbench-pane="files"][data-floating="true"]');
+      const r = shell?.getBoundingClientRect();
+      return { x: r?.left ?? 0, y: r?.top ?? 0, width: r?.width ?? 0, height: r?.height ?? 0 };
+    })()`);
+    if (floatingBefore.width > 900 || floatingBefore.x < 0 || floatingBefore.x + floatingBefore.width > await js(win, "window.innerWidth") + 2) {
+      throw new Error(`悬浮窗口超出视口：${JSON.stringify(floatingBefore)}`);
+    }
+    await js(win, `(() => {
+      const header = document.querySelector('header[aria-label="文件悬浮窗口标题栏"]');
+      header?.focus();
+      header?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+      return true;
+    })()`);
+    await waitFor(win, `(() => {
+      const shell = document.querySelector('[data-workbench-pane="files"][data-floating="true"]');
+      return shell && shell.getBoundingClientRect().left > ${floatingBefore.x};
+    })()`, "悬浮窗口键盘移动");
+    const floatingAfter = await js(win, `(() => {
+      const shell = document.querySelector('[data-workbench-pane="files"][data-floating="true"]');
+      const r = shell?.getBoundingClientRect();
+      return { x: r?.left ?? 0, y: r?.top ?? 0, width: r?.width ?? 0, height: r?.height ?? 0 };
+    })()`);
+    await js(win, `document.querySelector('header[aria-label="文件悬浮窗口标题栏"] button[aria-label="停靠回工作台"]')?.click()`);
+    await waitFor(win, `!document.querySelector('[data-workbench-pane="files"][data-floating="true"]')`, "停靠回工作台");
+    await clickButton(win, `(button) => button.getAttribute("aria-label") === "独立窗口打开"`);
+    const popoutDeadline = Date.now() + 12_000;
+    while (Date.now() < popoutDeadline && popoutWindows.length === 0) await sleep(200);
+    if (popoutWindows.length === 0) throw new Error("没有创建独立窗口");
+    const popout = popoutWindows[0];
+    await waitFor(popout, `document.querySelector('[data-popout-pane="files"]') && document.body.innerText.includes("工作台 · 文件")`, "独立窗口面板加载");
+    const popoutInfo = await js(popout, `({
+      pane: document.querySelector('[data-popout-pane]')?.dataset.popoutPane ?? "",
+      hasTree: Boolean(document.querySelector('[role="tree"]')),
+      hasTitle: document.body.innerText.includes("独立窗口"),
+    })`);
+    if (popoutInfo.pane !== "files" || !popoutInfo.hasTitle) {
+      throw new Error(`独立窗口内容异常：${JSON.stringify(popoutInfo)}`);
+    }
+    popout.close();
+    await waitFor(win, `document.querySelector('[data-workbench-pane="files"]')?.getAttribute('data-floating') === 'false'`, "关闭独立窗口后主窗口正常");
+    result.checks.windowTransforms = { chips: chipInfo.chips, floatingBefore, floatingAfter, popout: popoutInfo };
 
     // 文件面板基线截图（含真实文件树/预览）
     result.screenshots.files = await captureWindow("workbench-p1-files.png");
@@ -982,7 +1225,7 @@ app.whenReady().then(async () => {
     await waitFor(win, `document.querySelector('.cm-content')?.innerText.includes("maxma-keepalive")`, "输入未保存草稿");
     await waitFor(win, `(() => { const b = document.querySelector('button[aria-label="保存文件"]'); return b && !b.disabled; })()`, "草稿 dirty");
     await clickButton(win, `(button) => button.getAttribute("aria-label") === "关闭工作台"`);
-    await waitFor(win, `document.querySelector('aside[aria-label="工作台"]')?.classList.contains("hidden")`, "工作台关闭只隐藏");
+    await waitFor(win, `(() => { const aside = document.querySelector('aside[aria-label="工作台"]'); return Boolean(aside && (aside.classList.contains("hidden") || aside.inert === true)); })()`, "工作台关闭只隐藏");
     await ensureWorkbenchOpen(win);
     await waitFor(win, `document.querySelector('.cm-content')?.innerText.includes("maxma-keepalive")`, "重开工作台后草稿仍在");
     await clickButton(win, `(button) => button.getAttribute("aria-label") === "保存文件"`);
@@ -1015,6 +1258,23 @@ app.whenReady().then(async () => {
       enabled: Boolean(document.querySelector('input[aria-label="命令"]')),
     })`);
     result.screenshots.commands = await captureWindow("workbench-p2-commands.png");
+    await clickButton(win, `(button) => button.getAttribute("aria-label") === "专注命令输出"`);
+    await waitFor(win, `document.querySelector('[data-workbench-pane="commands"] [data-split-frame="true"]')?.dataset.splitMode === "secondary"`, "命令输出专注");
+    const commandFocus = await js(win, `(() => {
+      const frame = document.querySelector('[data-workbench-pane="commands"] [data-split-frame="true"]');
+      const input = document.querySelector('input[aria-label="命令"]');
+      return {
+        mode: frame?.dataset.splitMode ?? "",
+        inputVisible: Boolean(input?.getClientRects().length),
+        returnButton: [...document.querySelectorAll('button[aria-label="返回命令输入"]')].some((node) => node.getClientRects().length > 0),
+      };
+    })()`);
+    if (commandFocus.inputVisible || !commandFocus.returnButton) {
+      throw new Error(`命令输出专注未接管面板：${JSON.stringify(commandFocus)}`);
+    }
+    await js(win, `window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`);
+    await waitFor(win, `document.querySelector('[data-workbench-pane="commands"] [data-split-frame="true"]')?.dataset.splitMode === "split"`, "Esc 退出命令输出专注");
+    result.checks.commandFocus = commandFocus;
 
     // ── P2 变更/diff + P3 Git 写：暂存、diff、提交、不 push ──
     await clickTab(win, "变更");
@@ -1022,11 +1282,24 @@ app.whenReady().then(async () => {
     await waitText(win, "src/main.ts", "变更面板列出 main.ts");
     await clickButton(win, `(button) => button.innerText.includes("README.md")`);
     await waitText(win, "maxma-editor-smoke", "diff 显示编辑内容");
-    result.checks.diff = await js(win, `({
-      header: [...document.querySelectorAll("span")].map((node) => node.innerText).find((text) => text.includes("已修改")) ?? "",
-      patch: [...document.querySelectorAll("pre")].map((node) => node.innerText).join("\\n").slice(0, 500),
-    })`);
+    result.checks.diff = await js(win, `(() => {
+      const pane = document.querySelector('[data-workbench-pane="changes"]');
+      return {
+        header: [...(pane?.querySelectorAll("span") ?? [])].map((node) => node.innerText).find((text) => text.includes("已修改")) ?? "",
+        patch: [...(pane?.querySelectorAll("pre") ?? [])].map((node) => node.innerText).join("\\n").slice(0, 500),
+      };
+    })()`);
     result.screenshots.changes = await captureWindow("workbench-p2-changes.png");
+    await clickButton(win, `(button) => button.getAttribute("aria-label") === "diff 独占面板"`);
+    await waitFor(win, `document.querySelector('[data-workbench-pane="changes"] [data-split-frame="true"]')?.dataset.splitMode === "secondary"`, "diff 独占面板");
+    const changesFocus = await js(win, `(() => {
+      const frame = document.querySelector('[data-workbench-pane="changes"] [data-split-frame="true"]');
+      return { mode: frame?.dataset.splitMode ?? "", returnButton: Boolean(document.querySelector('button[aria-label="退出 diff 专注"]')) };
+    })()`);
+    if (!changesFocus.returnButton) throw new Error(`diff 专注缺少退出按钮：${JSON.stringify(changesFocus)}`);
+    await js(win, `window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`);
+    await waitFor(win, `document.querySelector('[data-workbench-pane="changes"] [data-split-frame="true"]')?.dataset.splitMode === "split"`, "Esc 退出 diff 专注");
+    result.checks.changesFocus = changesFocus;
     await clickButton(win, `(button) => button.innerText.trim() === "全部暂存"`);
     // 暂存/提交都走 confirmAction 确认门；按钮文案与面板上的一致，必须限定在
     // alertdialog 内点击，否则 .find() 会一直命中面板上那个同名按钮。
@@ -1186,6 +1459,29 @@ app.whenReady().then(async () => {
       panel: true,
     };
 
+    // 页面诊断面板：网络 / 控制台 / 性能三个分类，打开时隐藏原生 view，关闭后恢复。
+    result.stage = "browser-diagnostics-panel";
+    await clickButton(win, `(button) => button.getAttribute("aria-label") === "页面诊断"`);
+    await waitText(win, "页面诊断", "浏览器诊断面板");
+    await waitBrowser((state) => state.visible === false, "诊断面板隐藏原生浏览器");
+    await waitFor(win, `document.querySelector('[aria-label="页面诊断面板"] [role="tab"]')`, "等待诊断分类");
+    const diagTabs = await js(win, `[...document.querySelectorAll('[aria-label="页面诊断面板"] [role="tab"]')].map((node) => node.innerText.trim())`);
+    if (JSON.stringify(diagTabs) !== JSON.stringify(["网络", "控制台", "性能"])) {
+      throw new Error(`浏览器诊断分类不对：${JSON.stringify(diagTabs)}`);
+    }
+    const diagNetwork = await js(win, `document.querySelector('[aria-label="页面诊断面板"]')?.innerText ?? ""`);
+    if (!diagNetwork.includes("页面诊断") || !diagNetwork.includes("网络")) {
+      throw new Error(`浏览器诊断面板没有渲染网络信息：${diagNetwork.slice(0, 400)}`);
+    }
+    await clickButton(win, `(button) => Boolean(button.closest('[aria-label="页面诊断面板"]')) && button.innerText.trim() === "性能"`);
+    await waitText(win, "页面加载", "诊断性能页");
+    await clickButton(win, `(button) => Boolean(button.closest('[aria-label="页面诊断面板"]')) && button.innerText.trim() === "控制台"`);
+    await waitFor(win, `(() => { const panel = document.querySelector('[aria-label="页面诊断面板"]'); return Boolean(panel && (panel.innerText.includes("最近") || panel.innerText.includes("当前页签还没有控制台输出"))); })()`, "诊断控制台页");
+    result.screenshots.browserDiagnostics = await captureWindow("workbench-p1-browser-diagnostics.png");
+    await clickButton(win, `(button) => Boolean(button.closest('[aria-label="页面诊断面板"]')) && button.innerText.trim() === "关闭"`);
+    await waitBrowser((state) => state.visible === true, "关闭诊断面板恢复浏览器");
+    result.checks.browserDiagnostics = { tabs: diagTabs, visibleWhileOpen: false };
+
     // 网络 allowlist：先验证白名单 UI 可打开，再用真实请求验证主请求与子资源拦截。
     result.stage = "browser-allowlist-panel";
     await clickButton(win, `(button) => button.getAttribute("aria-label") === "网络 allowlist"`);
@@ -1325,6 +1621,26 @@ app.whenReady().then(async () => {
     await browserController.ensure().view.webContents.executeJavaScript(
       'document.querySelector("pre").dispatchEvent(new MouseEvent("click", { bubbles: true }))',
     );
+    await waitFor(win, `document.querySelector('textarea[aria-label="批注内容"]')`, "打开网页批注输入框");
+    await setInput(win, 'textarea[aria-label="批注内容"]', "检查这个代码块的排版");
+    await clickButton(win, `(button) => button.textContent.trim() === "加入批注"`);
+    await waitText(win, "网页批注（1）", "网页批注进入侧车列表");
+    const annotationChip = await js(win, `Boolean(document.querySelector('[aria-label="移除 网页元素 pre"]'))`);
+    if (!annotationChip) throw new Error("网页批注没有同步到对话输入框");
+    await clickButton(win, `(button) => button.getAttribute("aria-label") === "拾取网页元素"`);
+    const secondPickDeadline = Date.now() + 4000;
+    let secondOverlay = false;
+    while (Date.now() < secondPickDeadline) {
+      secondOverlay = await browserController.ensure().view.webContents.executeJavaScript('Boolean(document.querySelector("[data-maxma-pick]"))').catch(() => false);
+      if (secondOverlay) break;
+      await sleep(150);
+    }
+    if (!secondOverlay) throw new Error("第二次元素拾取覆盖层没有注入页面");
+    await browserController.ensure().view.webContents.executeJavaScript(
+      'document.querySelector("pre").dispatchEvent(new MouseEvent("click", { bubbles: true }))',
+    );
+    await waitFor(win, `document.querySelector('textarea[aria-label="批注内容"]')`, "再次打开网页批注输入框");
+    await clickButton(win, `(button) => button.textContent.trim() === "仅引用"`);
     await waitText(win, "已引用网页元素", "元素拾取结果");
     // 拾取结果现在走"上下文条目"（composer 上方的 chip），不再注入 textarea 正文；
     // 只有拿不到会话时才有 append-composer 文本兜底。两条路都算通过。
@@ -1333,7 +1649,7 @@ app.whenReady().then(async () => {
     if (!pickedChip && !(composer.includes("引用网页元素") && composer.includes("pre"))) {
       throw new Error(`元素拾取没有落到上下文条目，也没有回填 textarea：chip=${pickedChip} composer=${composer.slice(0, 200)}`);
     }
-    result.checks.elementPicker = { overlay: true, target: "pre", chip: pickedChip, composer: composer.slice(-120) };
+    result.checks.elementPicker = { overlay: true, target: "pre", chip: pickedChip, composer: composer.slice(-120), annotation: annotationChip };
 
     // Windows 缩放等价：webContents zoom 125%/150%，native view 必须跟着 DIP 缩放
     result.checks.zoom = [await checkZoomAlignment(1.25), await checkZoomAlignment(1.5)];
@@ -1426,7 +1742,7 @@ app.whenReady().then(async () => {
     // 老脚本假定「点了必然多一个 tab」，空会话下必然超时。
     // 只点 tablist 里那个「+ 新会话」按钮：单 tab 时标签本身也叫「新会话」，
     // 不排除 [role="tab"] 就会点到当前标签上（切换自指 = 空操作）。
-    await clickButton(win, `(button) => Boolean(button.closest('[aria-label="并行会话"]')) && !button.closest('[role="tab"]') && button.innerText.trim() === "新会话"`);
+    await clickButton(win, `(button) => button.getAttribute("aria-label") === "新建会话"`);
     const clickDeadline = Date.now() + 8000;
     let tabOutcome = "";
     let tabsNow = [];

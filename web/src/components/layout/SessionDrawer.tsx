@@ -9,6 +9,7 @@ import { filterSessions, formatSessionWhen, sessionTitle, sessionWhen } from '@/
 import { clampCursor, moveCursor } from '@/lib/listCursor'
 import { windowRange } from '@/components/workbench/fileTreeModel'
 import { startNewSession } from '@/lib/sessionIntent'
+import { focusRing, focusRingInset } from '@/lib/ui'
 import { cn } from '@/lib/utils'
 
 /**
@@ -151,7 +152,7 @@ export function SessionDrawer({ open, onClose }: { open: boolean; onClose: () =>
   return (
     <div className="motion-drawer-left-in flex h-full w-64 shrink-0 flex-col border-r border-[var(--nd-rule-strong)] bg-background" aria-label="会话列表">
       <div className="flex h-14 items-center justify-between border-b border-[var(--nd-rule-strong)] px-4">
-        <span className="font-mono text-micro text-muted-foreground">sessions</span>
+        <span className="font-mono text-micro text-muted-foreground">会话</span>
         <div className="flex items-center gap-1">
           <Button variant="ghost" size="icon-sm" onClick={() => void handleCreate()} aria-label="新建会话"><Plus /></Button>
           <Button variant="ghost" size="icon-sm" onClick={onClose} aria-label="关闭会话列表"><X /></Button>
@@ -167,7 +168,7 @@ export function SessionDrawer({ open, onClose }: { open: boolean; onClose: () =>
               value={query}
               placeholder="搜索会话…"
               aria-label="搜索会话"
-              className="w-full rounded-md border-y border-[var(--nd-rule-strong)] bg-[var(--nd-paper)] py-2 pr-9 pl-9 text-ui text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-brand"
+              className={cn('w-full rounded-md border-y border-[var(--nd-rule-strong)] bg-[var(--nd-paper)] py-2 pr-9 pl-9 text-ui text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-brand', focusRing)}
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === 'ArrowDown') {
@@ -200,7 +201,7 @@ export function SessionDrawer({ open, onClose }: { open: boolean; onClose: () =>
               <button
                 type="button"
                 aria-label="清除搜索"
-                className="absolute right-1.5 flex size-6 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
+                className={cn('absolute right-1.5 flex size-6 items-center justify-center rounded-md text-muted-foreground transition-colors duration-fast ease-standard hover:bg-accent hover:text-foreground', focusRing)}
                 onClick={() => setQuery('')}
               >
                 <X className="size-3" />
@@ -255,19 +256,19 @@ export function SessionDrawer({ open, onClose }: { open: boolean; onClose: () =>
                 onCursor && !active && 'bg-foreground/[0.04]',
               )}
             >
-              <button className="flex min-w-0 flex-1 items-center gap-2 text-left" onClick={() => handleSwitch(s.session_id)} title={sessionTitle(s)}>
+              <button type="button" className={cn('flex min-w-0 flex-1 items-center gap-2 rounded-sm text-left', focusRingInset)} onClick={() => handleSwitch(s.session_id)} title={sessionTitle(s)}>
                 <MessageSquare className="size-3.5 shrink-0 text-muted-foreground" />
                 <span className="min-w-0 flex-1 truncate text-ui">{sessionTitle(s)}</span>
               </button>
               {/* 时间与删除共用一个格子：悬停时时间让位，行宽不跳。 */}
               <div className="relative flex h-6 w-14 shrink-0 items-center justify-end">
                 <span
-                  className={cn('truncate font-mono text-micro text-muted-foreground tabular-nums transition-opacity duration-fast ease-standard group-hover:opacity-0', status && 'pr-1')}
+                  className={cn('truncate font-mono text-micro text-muted-foreground tabular-nums transition-opacity duration-fast ease-standard group-hover:opacity-0 max-sm:opacity-0', status && 'pr-1')}
                   title={when || undefined}
                 >
                   {status ?? when}
                 </span>
-                <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center opacity-0 transition-opacity duration-fast ease-standard group-hover:pointer-events-auto group-hover:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100">
+                <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center opacity-0 transition-opacity duration-fast ease-standard group-hover:pointer-events-auto group-hover:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100 max-sm:pointer-events-auto max-sm:opacity-100">
                   <Button variant="ghost" size="icon-sm" onClick={() => void handleDelete(s.session_id)} aria-label={`删除会话 ${sessionTitle(s)}`}><Trash2 /></Button>
                 </div>
               </div>

@@ -23,6 +23,9 @@ const AGENT_ACTIONS = new Set([
   "forward",
   "act",
   "console",
+  "network",
+  "performance",
+  "dialogs",
   "tabs",
   "close_tab",
   "downloads",
@@ -104,19 +107,35 @@ function startBrowserAgentServer({ controller, dataDir, logger = console }) {
   return {
     configPath,
     start() {
-      return new Promise((resolve) => {
-        serverInstance.listen(0, "127.0.0.1", () => {
-          server = serverInstance;
-          const address = server.address();
-          writeConfig(configPath, {
-            port: address.port,
-            secret,
-            pid: process.pid,
-            started_at: Date.now(),
+      return new Promise((resolve, reject) => {
+        const onStartError = (error) => {
+          serverInstance.removeListener("listening", onListening);
+          reject(error instanceof Error ? error : new Error(String(error)));
+        };
+        const onListening = () => {
+          serverInstance.removeListener("error", onStartError);
+          serverInstance.on("error", (error) => {
+            logger.warn?.("[browser-agent]", error instanceof Error ? error.message : String(error));
           });
-          logger.info?.(`[browser-agent] listening on 127.0.0.1:${address.port}`);
-          resolve({ port: address.port });
-        });
+          try {
+            server = serverInstance;
+            const address = server.address();
+            writeConfig(configPath, {
+              port: address.port,
+              secret,
+              pid: process.pid,
+              started_at: Date.now(),
+            });
+            logger.info?.(`[browser-agent] listening on 127.0.0.1:${address.port}`);
+            resolve({ port: address.port });
+          } catch (error) {
+            try { serverInstance.close(); } catch { /* already closed */ }
+            server = null;
+            reject(error instanceof Error ? error : new Error(String(error)));
+          }
+        };
+        serverInstance.once("error", onStartError);
+        serverInstance.listen(0, "127.0.0.1", onListening);
       });
     },
     stop() {

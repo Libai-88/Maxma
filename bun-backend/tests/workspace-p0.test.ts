@@ -439,6 +439,81 @@ describe("workspace P0", () => {
     expect(empty.status).toBe(400);
   });
 
+  test("run：默认拒绝网络命令，显式 allow_network 才放行策略", async () => {
+    const app = await makeApp();
+    const root = await addRoot(app, workspaceDir);
+    const denied = await call(app, "/api/workspace/run", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ root_id: root.id, command: "echo curl", timeout_ms: 10000 }),
+    });
+    expect(denied.status).toBe(403);
+    expect(((await denied.json()) as { error: { code: string } }).error.code).toBe("COMMAND_NETWORK_DENIED");
+
+    const allowed = await call(app, "/api/workspace/run", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ root_id: root.id, command: "echo curl", timeout_ms: 10000, allow_network: true }),
+    });
+    expect(allowed.status).toBe(200);
+    const body = (await allowed.json()) as { exitCode: number; stdout: string; cancelled: boolean };
+    expect(body.exitCode).toBe(0);
+    expect(body.stdout.trim()).toBe("curl");
+    expect(body.cancelled).toBe(false);
+  });
+
+  test("run：可按 run_id 主动停止命令并返回 cancelled", async () => {
+    const app = await makeApp();
+    const root = await addRoot(app, workspaceDir);
+    const runId = `run-${Date.now()}`;
+    const running = call(app, "/api/workspace/run", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        root_id: root.id,
+        run_id: runId,
+        command: 'node -e "setTimeout(() => {}, 10000)"',
+        timeout_ms: 30000,
+      }),
+    });
+
+    let cancelled = false;
+    const deadline = Date.now() + 5000;
+    while (Date.now() < deadline && !cancelled) {
+      const stopped = await call(app, "/api/workspace/run/cancel", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ run_id: runId }),
+      });
+      expect(stopped.status).toBe(200);
+      cancelled = ((await stopped.json()) as { cancelled: boolean }).cancelled;
+      if (!cancelled) await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    expect(cancelled).toBe(true);
+
+    const response = await running;
+    expect(response.status).toBe(200);
+    const result = (await response.json()) as { cancelled: boolean; timedOut: boolean; durationMs: number };
+    expect(result.cancelled).toBe(true);
+    expect(result.timedOut).toBe(false);
+    expect(result.durationMs).toBeLessThan(8000);
+
+    const again = await call(app, "/api/workspace/run/cancel", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ run_id: runId }),
+    });
+    expect(again.status).toBe(200);
+    expect(((await again.json()) as { cancelled: boolean }).cancelled).toBe(false);
+
+    const invalid = await call(app, "/api/workspace/run", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ root_id: root.id, run_id: "bad id!", command: "echo x" }),
+    });
+    expect(invalid.status).toBe(400);
+  });
+
   test("git 写：stage/commit 需显式确认，不自动 push", async () => {
     const run = (...args: string[]) => {
       const result = spawnSync("git", args, { cwd: workspaceDir, encoding: "utf8" });

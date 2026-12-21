@@ -1,10 +1,12 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { ArrowLeft } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Textarea } from '@/components/ui/textarea'
 import { confirmAction } from '@/components/common/ConfirmDialog'
+import { PluginRestartNotice } from '@/components/common/PluginRestartNotice'
 import { useScrollFade } from '@/lib/useScrollFade'
 import { api } from '@/api'
 import { usePluginStore } from '@/stores/plugin'
@@ -39,6 +41,7 @@ export default function PluginDetailView() {
   const [pluginConfig, setPluginConfig] = useState<Record<string, unknown>>({})
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [savingConfig, setSavingConfig] = useState(false)
 
   async function loadDetail() {
     setLoading(true)
@@ -68,8 +71,8 @@ export default function PluginDetailView() {
     if (!detail || toggling) return
     setToggling(true)
     try {
-      await store.togglePlugin(pluginName, !detail.enabled)
-      setDetail({ ...detail, enabled: !detail.enabled })
+      const result = await store.togglePlugin(pluginName, !detail.enabled)
+      setDetail({ ...detail, enabled: result.enabled })
     } catch {
       // Error handled by store
     } finally {
@@ -88,11 +91,16 @@ export default function PluginDetailView() {
   }
 
   async function handleConfigUpdate(config: Record<string, unknown>) {
+    setSavingConfig(true)
+    setError('')
     try {
-      await api.updatePluginConfig(pluginName, config)
+      const result = await api.updatePluginConfig(pluginName, config)
       setPluginConfig(config)
+      if (result.restart_required) store.markRestartRequired()
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
+    } finally {
+      setSavingConfig(false)
     }
   }
 
@@ -108,10 +116,15 @@ export default function PluginDetailView() {
         <p className="nd-prose mt-1">插件详情与配置</p>
       </div>
 
+      <PluginRestartNotice restartRequired={store.restartRequired} />
+
       {loading ? (
-        <div className="py-12 font-mono text-micro text-muted-foreground">加载中...</div>
+        <div className="py-12 font-mono text-micro text-muted-foreground" role="status" aria-label="正在加载插件详情">加载中…</div>
       ) : error ? (
-        <div className="border-l-2 border-destructive py-1.5 pl-3 font-mono text-micro text-destructive">{error}</div>
+        <div className="border-l-2 border-destructive py-1.5 pl-3 font-mono text-micro text-destructive">
+          <p>{error}</p>
+          <Button variant="outline" size="sm" className="mt-2" onClick={() => void loadDetail()}>重试</Button>
+        </div>
       ) : detail ? (
         <>
           {/* 基本信息 */}
@@ -181,6 +194,7 @@ export default function PluginDetailView() {
               <PluginConfigPanelView
                 schema={detail.config_schema}
                 config={pluginConfig}
+                saving={savingConfig}
                 onUpdate={(c) => void handleConfigUpdate(c)}
               />
             ) : (
@@ -221,7 +235,7 @@ function InfoItem({ label, value, link }: { label: string; value?: string; link?
           {link}
         </a>
       ) : (
-        <span className="text-sm text-foreground">{value}</span>
+        <span className="text-ui text-foreground">{value}</span>
       )}
     </div>
   )
@@ -231,10 +245,12 @@ function InfoItem({ label, value, link }: { label: string; value?: string; link?
 function PluginConfigPanelView({
   schema,
   config,
+  saving,
   onUpdate,
 }: {
   schema: PluginConfigSchema
   config: Record<string, unknown>
+  saving: boolean
   onUpdate: (config: Record<string, unknown>) => void
 }) {
   const [localConfig, setLocalConfig] = useState<Record<string, unknown>>({ ...config })
@@ -266,8 +282,8 @@ function PluginConfigPanelView({
         />
       ))}
       <div className="mt-6 flex gap-3">
-        <Button type="submit">保存配置</Button>
-        <Button type="button" variant="outline" onClick={() => setLocalConfig({ ...config })}>
+        <Button type="submit" disabled={saving}>{saving ? '保存中…' : '保存配置'}</Button>
+        <Button type="button" variant="outline" disabled={saving} onClick={() => setLocalConfig({ ...config })}>
           重置
         </Button>
       </div>
@@ -288,13 +304,31 @@ function ConfigField({
   value: unknown
   onChange: (v: unknown) => void
 }) {
+  const [objectText, setObjectText] = useState(() => (
+    prop.type === 'object' && value !== undefined && value !== null
+      ? JSON.stringify(value, null, 2)
+      : ''
+  ))
+  const [objectInvalid, setObjectInvalid] = useState(false)
+  const lastEmittedRef = useRef<unknown>(undefined)
+
+  useEffect(() => {
+    if (prop.type !== 'object') return
+    if (value === lastEmittedRef.current) {
+      lastEmittedRef.current = undefined
+      return
+    }
+    setObjectText(value !== undefined && value !== null ? JSON.stringify(value, null, 2) : '')
+    setObjectInvalid(false)
+  }, [value, prop.type])
+
   return (
     <div className="mb-5">
-      <label htmlFor={id} className="mb-1.5 block text-sm font-medium text-foreground">
+      <label htmlFor={id} className="mb-1.5 block text-ui font-medium text-foreground">
         {prop.title || id}
         {required && <span className="ml-1 text-destructive">*</span>}
       </label>
-      {prop.description && <p className="mb-2 mt-1 text-xs text-muted-foreground">{prop.description}</p>}
+      {prop.description && <p className="mb-2 mt-1 text-caption text-muted-foreground">{prop.description}</p>}
 
       {prop.type === 'string' && !prop.enum && (
         <Input
@@ -330,7 +364,7 @@ function ConfigField({
       )}
 
       {prop.type === 'boolean' && (
-        <label className="flex cursor-pointer items-center gap-2 text-sm text-foreground">
+        <label className="flex cursor-pointer items-center gap-2 text-ui text-foreground">
           <input
             id={id}
             type="checkbox"
@@ -340,6 +374,45 @@ function ConfigField({
           />
           <span>启用</span>
         </label>
+      )}
+
+      {prop.type === 'object' && (
+        <div>
+          <Textarea
+            id={id}
+            rows={4}
+            value={objectText}
+            aria-invalid={objectInvalid}
+            aria-label={`${prop.title || id} JSON`}
+            placeholder="{}"
+            className="font-mono text-micro"
+            onChange={(e) => {
+              const text = e.target.value
+              setObjectText(text)
+              if (!text.trim()) {
+                setObjectInvalid(false)
+                lastEmittedRef.current = {}
+                onChange({})
+                return
+              }
+              try {
+                const parsed: unknown = JSON.parse(text)
+                if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) {
+                  setObjectInvalid(false)
+                  lastEmittedRef.current = parsed
+                  onChange(parsed)
+                } else {
+                  setObjectInvalid(true)
+                }
+              } catch {
+                setObjectInvalid(true)
+              }
+            }}
+          />
+          {objectInvalid && (
+            <p className="mt-1 text-caption text-destructive">请输入合法的 JSON 对象，例如 {'{"key": "value"}'}</p>
+          )}
+        </div>
       )}
     </div>
   )

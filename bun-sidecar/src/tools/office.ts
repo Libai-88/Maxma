@@ -478,19 +478,15 @@ function pptxDeckInput(params: Record<string, unknown>, content: string, title: 
   };
 }
 
-async function pdfText(absolutePath: string): Promise<string> {
-  const command = Bun.which("pdftotext");
-  if (!command) {
-    throw new Error("当前系统未提供 pdftotext，无法在本地读取 PDF；可配置支持 PDF 的 MCP 工具。");
+async function pdfText(bytes: Parameters<typeof unzipSync>[0]): Promise<string> {
+  try {
+    const unpdf = await import("unpdf");
+    const pdf = await unpdf.getDocumentProxy(bytes);
+    const extracted = await unpdf.extractText(pdf, { mergePages: true });
+    return Array.isArray(extracted.text) ? extracted.text.join("\n\n") : String(extracted.text ?? "");
+  } catch (error) {
+    throw new Error(`PDF 解析失败：${error instanceof Error ? error.message : String(error)}`);
   }
-  const process = Bun.spawn([command, "-layout", absolutePath, "-"], { stdout: "pipe", stderr: "pipe" });
-  const [stdout, stderr] = await Promise.all([
-    new Response(process.stdout).text(),
-    new Response(process.stderr).text(),
-  ]);
-  const exitCode = await process.exited;
-  if (exitCode !== 0) throw new Error(stderr.trim() || `pdftotext 退出码：${exitCode}`);
-  return stdout;
 }
 
 async function readFileContent(cwd: string, requestedPath: string, writeRoots?: string[]): Promise<{ text: string; format: string; path: string }> {
@@ -506,7 +502,7 @@ async function readFileContent(cwd: string, requestedPath: string, writeRoots?: 
   if (extension === ".docx") return { text: docxText(bytes), format: "docx", path: absolutePath };
   if (extension === ".xlsx") return { text: xlsxText(bytes), format: "xlsx", path: absolutePath };
   if (extension === ".pptx") return { text: pptxText(bytes), format: "pptx", path: absolutePath };
-  if (extension === ".pdf") return { text: await pdfText(absolutePath), format: "pdf", path: absolutePath };
+  if (extension === ".pdf") return { text: await pdfText(bytes), format: "pdf", path: absolutePath };
   throw new Error("支持的格式：DOCX、XLSX、PPTX、PDF、CSV、TSV、TXT、Markdown、JSON、YAML。");
 }
 

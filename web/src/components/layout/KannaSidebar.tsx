@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
 import { NavLink, useLocation, useNavigate } from 'react-router-dom'
-import { useAutoAnimate } from '@formkit/auto-animate/react'
 import {
   Blocks,
   Brain,
@@ -113,11 +112,6 @@ export function KannaSidebar({
   const isActive = (to: string) =>
     to === '/' ? location.pathname === '/' : location.pathname === to || location.pathname.startsWith(`${to}/`)
 
-  // 最近对话最多 14 行：新建、重命名重排时保持位置连续，不用于消息流或长列表。
-  const [recentListRef] = useAutoAnimate<HTMLDivElement>({
-    duration: 140,
-    easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
-  })
   const recentSessions = useMemo(() => sessions.slice(0, 14), [sessions])
   const anyStreaming = useMemo(
     () => Object.values(statuses).some((status) => status.isStreaming),
@@ -260,7 +254,7 @@ export function KannaSidebar({
                 </button>
               </div>
               {recentSessions.length === 0 && <p className="kanna-empty-note">还没有对话</p>}
-              <div ref={recentListRef} className="kanna-session-list">
+              <div className="kanna-session-list">
                 {recentSessions.map((session) => {
                   const active = session.session_id === sessionId
                   const status = statuses[session.session_id]

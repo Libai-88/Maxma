@@ -31,9 +31,13 @@ import * as crypto from "node:crypto";
 
 import { getConnection, withTransaction } from "../db/core";
 import type { PiSessionRecord } from "../../../bun-sidecar/src/kernel/bridge-pi";
+import { ensureLiveSession } from "../services/session-rehydrate";
+import { locatePersistedSession } from "../services/agent-workspace";
 
 interface CollabDeps {
   sessions: Map<string, PiSessionRecord>;
+  /** 会话复活需要同一份挂起计划表；缺省为空表（测试/最小装配）。 */
+  pendingPlans?: Map<string, unknown>;
   /** 走内核 RPC（快照恢复要挪会话树的叶子）。 */
   callRpc: (method: string, params: Record<string, unknown>) => Promise<{
     ok: boolean;
@@ -140,22 +144,44 @@ export function createCollabRoutes(deps: CollabDeps): Hono {
     const sessionId = c.req.param("sessionId");
     const body = (await c.req.json().catch(() => ({}))) as {
       session_id?: string;
-      access_mode?: string;
-      expires_in_hours?: number | null;
-      password?: string | null;
-      max_access?: number | null;
+      access_mode?: unknown;
+      expires_in_hours?: unknown;
+      password?: unknown;
+      max_access?: unknown;
     };
+    const accessMode = body.access_mode === undefined || body.access_mode === null ? "read" : body.access_mode;
+    if (accessMode !== "read") {
+      return c.json({ detail: "当前仅支持只读分享（access_mode=read）" }, 400);
+    }
+    let expiresInHours: number | null = null;
+    if (body.expires_in_hours !== undefined && body.expires_in_hours !== null) {
+      if (typeof body.expires_in_hours !== "number" || !Number.isFinite(body.expires_in_hours) || body.expires_in_hours <= 0) {
+        return c.json({ detail: "expires_in_hours 必须是正数" }, 400);
+      }
+      expiresInHours = body.expires_in_hours;
+    }
+    if (body.password !== undefined && body.password !== null && typeof body.password !== "string") {
+      return c.json({ detail: "password 必须是字符串" }, 400);
+    }
+    let maxAccess: number | null = null;
+    if (body.max_access !== undefined && body.max_access !== null) {
+      if (typeof body.max_access !== "number" || !Number.isFinite(body.max_access) || body.max_access <= 0) {
+        return c.json({ detail: "max_access 必须是正数" }, 400);
+      }
+      maxAccess = Math.floor(body.max_access);
+      if (maxAccess < 1) return c.json({ detail: "max_access 必须是正整数" }, 400);
+    }
+    if (!deps.sessions.has(sessionId) && !locatePersistedSession(sessionId)) {
+      return c.json({ detail: "会话不存在" }, 404);
+    }
     const shareId = crypto.randomBytes(16).toString("base64url").slice(0, 22);
     const now = new Date();
     let expiresAt: string | null = null;
-    if (body.expires_in_hours) {
-      expiresAt = new Date(now.getTime() + body.expires_in_hours * 3600 * 1000).toISOString();
+    if (expiresInHours !== null) {
+      expiresAt = new Date(now.getTime() + expiresInHours * 3600 * 1000).toISOString();
     }
-    const passwordHash = body.password ? hashSharePassword(body.password) : null;
-    const maxAccess =
-      typeof body.max_access === "number" && Number.isFinite(body.max_access) && body.max_access > 0
-        ? Math.floor(body.max_access)
-        : null;
+    const password = typeof body.password === "string" ? body.password : "";
+    const passwordHash = password ? hashSharePassword(password) : null;
 
     withTransaction((db) => {
       db.query(
@@ -166,7 +192,7 @@ export function createCollabRoutes(deps: CollabDeps): Hono {
         shareUrlFor(shareId),
         now.toISOString(),
         expiresAt,
-        body.access_mode ?? "read",
+        accessMode,
         "current_user",
         passwordHash ? 1 : 0,
         passwordHash,
@@ -181,17 +207,14 @@ export function createCollabRoutes(deps: CollabDeps): Hono {
       created_by: "current_user",
       created_at: now.toISOString(),
       expires_at: expiresAt,
-      access_mode: body.access_mode ?? "read",
+      access_mode: accessMode,
       password_protected: Boolean(passwordHash),
       access_count: 0,
       max_access: maxAccess,
     });
   });
 
-  app.get("/api/shares/:shareId", (c) => {
-    const shareId = c.req.param("shareId");
-    // 密码走 query 而不是头：分享页是浏览器直接打开的链接，不能带自定义头。
-    const providedPassword = c.req.query("password") ?? "";
+  async function readShare(c: import("hono").Context, shareId: string, providedPassword: string) {
     const db = getConnection();
     try {
       const row = db
@@ -224,35 +247,73 @@ export function createCollabRoutes(deps: CollabDeps): Hono {
         return c.json({ detail: "Share access limit reached" }, 410);
       }
 
-      // 三闸都过了才计数。
-      db.query("UPDATE collab_shares SET access_count = access_count + 1 WHERE id = ?").run(shareId);
-      const share = shareRowToDict({ ...row, access_count: accessCount + 1 });
+      // 会话不在当前进程时先按持久化 JSONL 复活；读不到就不计数、不返回“空会话”。
+      const sessionId = String(row.session_id);
+      if (!deps.sessions.has(sessionId)) {
+        const restored = await ensureLiveSession(
+          {
+            sessions: deps.sessions as never,
+            pendingPlans: (deps.pendingPlans ?? new Map()) as never,
+          },
+          sessionId,
+        );
+        if (!restored.ok) {
+          return c.json(
+            { detail: `分享的会话暂不可读取：${restored.error ?? "会话未能恢复"}` },
+            503,
+          );
+        }
+      }
+      const record = deps.sessions.get(sessionId);
+      if (!record) {
+        return c.json({ detail: "分享的会话暂不可读取：会话未能恢复" }, 503);
+      }
 
-      // 会话消息：pi 会话 in-process 直查。后端重启后会话不在内存里，不能再用
-      // 空数组冒充"空会话"——那是读不到，不是没有消息。
-      const record = deps.sessions.get(row.session_id as string);
-      const messages = record ? record.session.messages : [];
+      // 三闸与可读性都通过才计数：条件原子更新，避免并发同时通过检查超额。
+      const claimed = db.query(
+        "UPDATE collab_shares SET access_count = access_count + 1 WHERE id = ? AND revoked = 0 AND (max_access IS NULL OR access_count < max_access)",
+      ).run(shareId);
+      if (Number(claimed.changes ?? 0) === 0) {
+        return c.json({ detail: "Share access limit reached" }, 410);
+      }
+      const latestRow = db.query("SELECT * FROM collab_shares WHERE id = ?").get(shareId) as
+        | Record<string, unknown>
+        | undefined;
+      const share = shareRowToDict(latestRow ?? { ...row, access_count: accessCount + 1 });
       return c.json({
         share,
-        session_id: row.session_id,
-        messages,
-        live: Boolean(record),
-        ...(record ? {} : { live_reason: '会话未在当前进程中驻留，消息暂不可读' }),
+        session_id: sessionId,
+        messages: record.session.messages,
+        live: true,
       });
     } finally {
       db.close();
     }
+  }
+
+  app.get("/api/shares/:shareId", async (c) => {
+    const shareId = c.req.param("shareId");
+    // 密码只走 header/请求体，不进 URL query，避免访问日志与历史记录留痕。
+    const providedPassword = c.req.header("x-share-password") ?? "";
+    return await readShare(c, shareId, providedPassword);
+  });
+
+  app.post("/api/shares/:shareId/unlock", async (c) => {
+    const shareId = c.req.param("shareId");
+    const body = await c.req.json().catch(() => ({})) as { password?: unknown };
+    const providedPassword = typeof body.password === "string" ? body.password : "";
+    return await readShare(c, shareId, providedPassword);
   });
 
   app.delete("/api/shares/:shareId", (c) => {
     const shareId = c.req.param("shareId");
-    withTransaction((db) => {
+    const revoked = withTransaction((db) => {
       const row = db.query("SELECT id FROM collab_shares WHERE id = ?").get(shareId);
-      if (!row) {
-        throw Object.assign(new Error("Share not found"), { status: 404 });
-      }
+      if (!row) return false;
       db.query("UPDATE collab_shares SET revoked = 1 WHERE id = ?").run(shareId);
+      return true;
     });
+    if (!revoked) return c.json({ detail: "Share not found" }, 404);
     return c.json({ ok: true });
   });
 
@@ -333,6 +394,10 @@ export function createCollabRoutes(deps: CollabDeps): Hono {
     if (!deps.sessions.has(sessionId)) {
       return c.json({ detail: "会话不在运行中，先打开该会话再恢复" }, 409);
     }
+    const record = deps.sessions.get(sessionId);
+    if (record?.currentGuard != null) {
+      return c.json({ detail: "Agent 正在处理中，请等待本轮完成后再恢复快照" }, 409);
+    }
 
     const result = await deps.callRpc("navigate_tree", { session_id: sessionId, target_id: leafId });
     if (!result.ok) {
@@ -343,13 +408,13 @@ export function createCollabRoutes(deps: CollabDeps): Hono {
 
   app.delete("/api/snapshots/:snapshotId", (c) => {
     const snapshotId = c.req.param("snapshotId");
-    withTransaction((db) => {
+    const deleted = withTransaction((db) => {
       const row = db.query("SELECT id FROM collab_snapshots WHERE id = ?").get(snapshotId);
-      if (!row) {
-        throw Object.assign(new Error("Snapshot not found"), { status: 404 });
-      }
+      if (!row) return false;
       db.query("DELETE FROM collab_snapshots WHERE id = ?").run(snapshotId);
+      return true;
     });
+    if (!deleted) return c.json({ detail: "Snapshot not found" }, 404);
     return c.json({ ok: true });
   });
 

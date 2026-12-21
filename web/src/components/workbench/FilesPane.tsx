@@ -16,16 +16,32 @@ import { cn } from '@/lib/utils'
 import type { DocIndexRootStatus, DocSearchHit, WorkspaceRoot, WorkspaceTreeEntry } from '@/types/workspace'
 import type { WorkbenchPaneProps } from './paneProps'
 import { FilePreview, type EditorDraft, type PreviewData, type PreviewTab } from './FilePreview'
-import type { OfficeFormat } from './OfficePreview'
+import type { OfficeFormat, OfficeSelection } from './OfficePreview'
 import { FileTree } from './FileTree'
 import { FilesToolbar } from './FilesToolbar'
+import { FilesContextMenu } from './FilesContextMenu'
+import { SplitFrame } from './SplitFrame'
+import {
+  buildWorkspaceCodeIndex,
+  buildWorkspaceDocIndex,
+  searchWorkspaceDocIndex,
+} from './workspaceIndexing'
+import { SPLIT_BOUNDS, SPLIT_DEFAULTS, SPLIT_SNAP_POINTS } from '@/lib/windowLayout'
+import { useWorkbenchStore } from '@/stores/workbench'
+import {
+  clearWorkspaceSnapshot,
+  loadWorkspaceSnapshot,
+  saveWorkspaceSnapshot,
+} from './workspaceDraftCache'
 import { confirmAction } from '@/components/common/ConfirmDialog'
 import { useTransientNotice } from './useTransientNotice'
+import { notifyWorkspaceRootsChanged } from './workspaceRootsBus'
 import {
   IMAGE_EXT,
   OFFICE_EXT,
   disposePreview,
   emitFileContext,
+  emitOfficeSelectionContext,
   isBinaryMessage,
   isConflictMessage,
   joinAbsolute,
@@ -51,6 +67,7 @@ export function FilesPane({ sessionId }: WorkbenchPaneProps) {
   const [drafts, setDrafts] = useState<Record<string, EditorDraft>>({})
   const [statPatch, setStatPatch] = useState<{ path: string; size: number; mtime: number; token: number } | null>(null)
   const [editingPath, setEditingPath] = useState('')
+  const [hydratedRoot, setHydratedRoot] = useState('')
   const [removingRoot, setRemovingRoot] = useState(false)
   const [loadingRoots, setLoadingRoots] = useState(true)
   const [error, setError] = useState('')
@@ -71,15 +88,20 @@ export function FilesPane({ sessionId }: WorkbenchPaneProps) {
   const editingPathRef = useRef('')
   const rootEpochRef = useRef(0)
   const refreshRef = useRef<(payload: unknown) => void>(() => {})
+  const loadPreviewRef = useRef<(entry: WorkspaceTreeEntry, force?: boolean) => void>(() => {})
   const previewSeqRef = useRef<Record<string, number>>({})
 
   const activeRoot = useMemo(() => roots.find((root) => root.id === rootId) ?? roots[0] ?? null, [roots, rootId])
+  const activeRootId = activeRoot?.id ?? ''
   const activeTab = tabs.find((tab) => tab.path === activePath) ?? null
 
   useEffect(() => { draftsRef.current = drafts }, [drafts])
   useEffect(() => { editingPathRef.current = editingPath }, [editingPath])
   const activePreview = activeTab ? previews[activeTab.path] ?? { kind: 'loading' as const } : null
   const activeDraft = activeTab ? drafts[activeTab.path] ?? null : null
+  const filesLayout = useWorkbenchStore((state) => state.splitLayouts.files)
+  const setSplitMode = useWorkbenchStore((state) => state.setSplitMode)
+  const setSplitRatio = useWorkbenchStore((state) => state.setSplitRatio)
   const dirtyPaths = useMemo(
     () => new Set(tabs.filter((tab) => drafts[tab.path]?.dirty).map((tab) => tab.path)),
     [drafts, tabs],
@@ -99,6 +121,7 @@ export function FilesPane({ sessionId }: WorkbenchPaneProps) {
     setDocStatus(null)
     setDocHits([])
     setDocQuery('')
+    setDocSearching(false)
     void api.docIndexStatus(rootId)
       .then((result) => {
         if (!alive) return
@@ -154,6 +177,35 @@ export function FilesPane({ sessionId }: WorkbenchPaneProps) {
     setRootId((current) => sorted.some((root) => root.id === current) ? current : sorted[0]?.id ?? '')
   }
 
+  // 切会话/离开对话页会卸载本组件：挂载后按当前工作区根恢复 tab 与未保存草稿。
+  useEffect(() => {
+    if (!activeRootId || hydratedRoot === activeRootId) return
+    rootEpochRef.current += 1
+    for (const preview of Object.values(previewsRef.current)) disposePreview(preview)
+    previewsRef.current = {}
+    setPreviews({})
+    const snapshot = loadWorkspaceSnapshot(activeRootId)
+    const nextTabs = snapshot?.tabs ?? []
+    const nextDrafts = snapshot?.drafts ?? {}
+    const nextActive = snapshot?.activePath && nextTabs.some((tab) => tab.path === snapshot.activePath)
+      ? snapshot.activePath
+      : nextTabs[nextTabs.length - 1]?.path ?? ''
+    setTabs(nextTabs)
+    setDrafts(nextDrafts)
+    setActivePath(nextActive)
+    setEditingPath(snapshot?.editingPath && nextTabs.some((tab) => tab.path === snapshot.editingPath) ? snapshot.editingPath : '')
+    setFilter('')
+    setRevealPath(null)
+    setHydratedRoot(activeRootId)
+    const restored = nextTabs.find((tab) => tab.path === nextActive)
+    if (restored) loadPreviewRef.current(restored)
+  }, [activeRootId, hydratedRoot])
+
+  useEffect(() => {
+    if (!activeRootId || hydratedRoot !== activeRootId) return
+    saveWorkspaceSnapshot(activeRootId, { tabs, activePath, editingPath, drafts })
+  }, [activeRootId, hydratedRoot, tabs, activePath, editingPath, drafts])
+
   function hasDirtyFiles(): boolean {
     return Object.values(drafts).some((draft) => draft.dirty)
   }
@@ -172,9 +224,13 @@ export function FilesPane({ sessionId }: WorkbenchPaneProps) {
     setEditingPath('')
     setTabs([])
     setActivePath('')
+    setHydratedRoot('')
+    if (activeRootId) clearWorkspaceSnapshot(activeRootId)
     setFilter('')
     setRevealPath(null)
+    setIndexing(false)
     setDocIndexing(false)
+    setDocSearching(false)
     setDocStatus(null)
     setRefreshToken((token) => token + 1)
   }
@@ -199,6 +255,7 @@ export function FilesPane({ sessionId }: WorkbenchPaneProps) {
       if (!picked.path) return
       const result = await api.addWorkspaceRoot(picked.path)
       applyRoots([...roots.filter((root) => root.id !== result.root.id), result.root])
+      notifyWorkspaceRootsChanged()
       resetFiles()
       setRootId(result.root.id)
     } catch (e) {
@@ -214,6 +271,7 @@ export function FilesPane({ sessionId }: WorkbenchPaneProps) {
     try {
       await api.removeWorkspaceRoot(activeRoot.id)
       applyRoots(roots.filter((root) => root.id !== activeRoot.id))
+      notifyWorkspaceRootsChanged()
       resetFiles()
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
@@ -235,10 +293,17 @@ export function FilesPane({ sessionId }: WorkbenchPaneProps) {
     try {
       const result = await api.renameWorkspaceRoot(activeRoot.id, label)
       applyRoots(roots.map((root) => root.id === result.root.id ? result.root : root))
+      notifyWorkspaceRootsChanged()
       setRenaming(false)
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
     }
+  }
+
+  function patchTabStat(path: string, size: number, mtime?: number) {
+    setTabs((current) => current.map((tab) => tab.path === path
+      ? { ...tab, size, ...(mtime !== undefined ? { mtime } : {}) }
+      : tab))
   }
 
   async function loadPreview(entry: WorkspaceTreeEntry, force = false) {
@@ -263,10 +328,11 @@ export function FilesPane({ sessionId }: WorkbenchPaneProps) {
           return
         }
         const preview: PreviewData = ext === 'pdf'
-          ? { kind: 'pdf', url, size: blob.size }
+          ? { kind: 'pdf', url, blob, size: blob.size }
           : { kind: 'image', url, size: blob.size, mime: blob.type }
         previewsRef.current = { ...previewsRef.current, [entry.path]: preview }
         setPreviews(previewsRef.current)
+        patchTabStat(entry.path, blob.size)
         return
       }
       if (OFFICE_EXT.has(ext)) {
@@ -275,6 +341,7 @@ export function FilesPane({ sessionId }: WorkbenchPaneProps) {
         const preview: PreviewData = { kind: 'office', format: ext as OfficeFormat, blob }
         previewsRef.current = { ...previewsRef.current, [entry.path]: preview }
         setPreviews(previewsRef.current)
+        patchTabStat(entry.path, blob.size)
         return
       }
       const result = await api.workspaceFile(root.id, entry.path)
@@ -282,6 +349,7 @@ export function FilesPane({ sessionId }: WorkbenchPaneProps) {
       const preview = textPreviewOf(entry.name, result.file.content, result.file.hash)
       previewsRef.current = { ...previewsRef.current, [entry.path]: preview }
       setPreviews(previewsRef.current)
+      patchTabStat(entry.path, result.file.size, result.file.mtime)
     } catch (e) {
       if (stale()) return
       const message = e instanceof Error ? e.message : String(e)
@@ -291,6 +359,10 @@ export function FilesPane({ sessionId }: WorkbenchPaneProps) {
       previewsRef.current = { ...previewsRef.current, [entry.path]: preview }
       setPreviews(previewsRef.current)
     }
+  }
+
+  loadPreviewRef.current = (entry, force) => {
+    void loadPreview(entry, force)
   }
 
   refreshRef.current = (payload) => {
@@ -385,9 +457,11 @@ export function FilesPane({ sessionId }: WorkbenchPaneProps) {
     const tab = activeTab
     const draft = tab ? drafts[tab.path] : null
     if (!root || !tab || !draft || !draft.dirty || draft.saving) return
+    const epoch = rootEpochRef.current
     setDrafts((current) => current[tab.path] ? { ...current, [tab.path]: { ...current[tab.path], saving: true, error: '', conflict: false } } : current)
     try {
       const result = await api.workspaceWrite(root.id, tab.path, draft.content, draft.baseHash)
+      if (epoch !== rootEpochRef.current) return
       const file = result.file
       const preview = textPreviewOf(tab.name, file.content, file.hash)
       previewsRef.current = { ...previewsRef.current, [tab.path]: preview }
@@ -400,6 +474,7 @@ export function FilesPane({ sessionId }: WorkbenchPaneProps) {
       }))
       notify('已保存')
     } catch (e) {
+      if (epoch !== rootEpochRef.current) return
       const message = e instanceof Error ? e.message : String(e)
       const conflict = isConflictMessage(message)
       setDrafts((current) => current[tab.path] ? {
@@ -413,8 +488,10 @@ export function FilesPane({ sessionId }: WorkbenchPaneProps) {
     const root = activeRoot
     const tab = activeTab
     if (!root || !tab) return
+    const epoch = rootEpochRef.current
     try {
       const result = await api.workspaceFile(root.id, tab.path)
+      if (epoch !== rootEpochRef.current) return
       const preview = textPreviewOf(tab.name, result.file.content, result.file.hash)
       previewsRef.current = { ...previewsRef.current, [tab.path]: preview }
       setPreviews(previewsRef.current)
@@ -434,7 +511,7 @@ export function FilesPane({ sessionId }: WorkbenchPaneProps) {
       }))
       notify('已重新加载磁盘版本')
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      if (epoch === rootEpochRef.current) setError(e instanceof Error ? e.message : String(e))
     }
   }
 
@@ -460,6 +537,15 @@ export function FilesPane({ sessionId }: WorkbenchPaneProps) {
     const absolute = joinAbsolute(activeRoot.path, tab.path)
     emitFileContext(absolute, tab.name, sessionId)
     notify('已加入对话引用')
+  }
+
+  function addOfficeSelection(selection: OfficeSelection) {
+    if (!activeRoot || !activeTab) return
+    if (emitOfficeSelectionContext(activeRoot.path, activeTab.path, activeTab.name, selection, sessionId)) {
+      notify('已引用 Office 选区，可在输入框移除')
+    } else {
+      setError('选区内容为空，无法加入引用')
+    }
   }
 
   function copyPath(tab: PreviewTab) {
@@ -491,85 +577,48 @@ export function FilesPane({ sessionId }: WorkbenchPaneProps) {
 
   async function buildCodeIndex() {
     if (!activeRoot || indexing) return
-    setIndexing(true)
-    setError('')
-    try {
-      await api.codeIndexBuild(activeRoot.id, true)
-      for (let attempt = 0; attempt < 80; attempt += 1) {
-        await new Promise((resolve) => setTimeout(resolve, 500))
-        const result = await api.codeIndexStatus()
-        const row = result.roots.find((candidate) => candidate.root_id === activeRoot.id)
-        if (row?.status === 'error') throw new Error(row.error ?? '代码索引失败')
-        if (row?.status === 'ready') {
-          notify(`代码索引就绪：${row.fileCount} 个文件`, 3000)
-          return
-        }
-      }
-      throw new Error('代码索引仍在后台进行，可稍后重试或查看服务日志')
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
-    } finally {
-      setIndexing(false)
-    }
+    await buildWorkspaceCodeIndex({
+      rootId: activeRoot.id,
+      epoch: rootEpochRef.current,
+      getEpoch: () => rootEpochRef.current,
+      notify,
+      setError,
+      setIndexing,
+    })
   }
 
   async function buildDocIndex() {
     if (!activeRoot || docIndexing) return
-    const rootId = activeRoot.id
-    const epoch = rootEpochRef.current
-    setDocIndexing(true)
-    setError('')
-    try {
-      await api.docIndexBuild(rootId, true)
-      for (let attempt = 0; attempt < 120; attempt += 1) {
-        await new Promise((resolve) => setTimeout(resolve, 500))
-        if (epoch !== rootEpochRef.current) return
-        const result = await api.docIndexStatus(rootId)
-        const row = result.roots[0]
-        if (!row) throw new Error('文档索引状态不可用')
-        setDocStatus(row)
-        if (row.status === 'error') throw new Error(row.error ?? '文档索引失败')
-        if (row.status === 'ready') {
-          notify(
-            `文档索引就绪：${row.fileCount} 个文件 / ${row.chunkCount} 块` +
-              (row.unsupportedCount > 0 ? `，${row.unsupportedCount} 个未识别` : ''),
-            4000,
-          )
-          return
-        }
-      }
-      throw new Error('文档索引仍在后台进行，可稍后重试')
-    } catch (e) {
-      if (epoch === rootEpochRef.current) setError(e instanceof Error ? e.message : String(e))
-    } finally {
-      if (epoch === rootEpochRef.current) setDocIndexing(false)
-    }
+    await buildWorkspaceDocIndex({
+      rootId: activeRoot.id,
+      epoch: rootEpochRef.current,
+      getEpoch: () => rootEpochRef.current,
+      notify,
+      setError,
+      setDocIndexing,
+      setDocStatus,
+    })
   }
 
   async function searchDocIndex() {
     if (!activeRoot || docSearching) return
     const query = docQuery.trim()
-    if (!query) {
-      setDocHits([])
-      return
-    }
-    const epoch = rootEpochRef.current
-    setDocSearching(true)
-    setError('')
-    try {
-      const { hits } = await api.docIndexSearch(query, activeRoot.id, 20)
-      if (epoch !== rootEpochRef.current) return
-      setDocHits(hits)
-      if (hits.length === 0) notify('文档索引里没有匹配片段；如果文件是新加的，先重建索引。', 4000)
-    } catch (e) {
-      if (epoch === rootEpochRef.current) setError(e instanceof Error ? e.message : String(e))
-    } finally {
-      if (epoch === rootEpochRef.current) setDocSearching(false)
-    }
+    if (!query) { setDocHits([]); return }
+    await searchWorkspaceDocIndex({
+      rootId: activeRoot.id,
+      query,
+      epoch: rootEpochRef.current,
+      getEpoch: () => rootEpochRef.current,
+      notify,
+      setError,
+      setDocHits,
+      setDocSearching,
+    })
   }
 
   function openDocHit(hit: DocSearchHit) {
-    if (tabs.some((tab) => tab.path === hit.relPath)) setActivePath(hit.relPath)
+    const name = hit.relPath.split('/').pop() || hit.relPath
+    openFile({ name, path: hit.relPath, type: 'file', size: 0, mtime: 0 })
     setFilter('')
     setRevealPath({ path: hit.relPath, token: Date.now() })
   }
@@ -610,7 +659,8 @@ export function FilesPane({ sessionId }: WorkbenchPaneProps) {
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-2">
+    <div className="relative flex min-h-0 flex-1 flex-col gap-2">
+      {filesLayout.mode !== 'secondary' && (
       <FilesToolbar
         roots={roots}
         activeRoot={activeRoot}
@@ -643,6 +693,7 @@ export function FilesPane({ sessionId }: WorkbenchPaneProps) {
         docHits={docHits}
         onOpenDocHit={openDocHit}
       />
+      )}
 
       {(error || notice) && (
         <div className={cn(
@@ -654,58 +705,80 @@ export function FilesPane({ sessionId }: WorkbenchPaneProps) {
         </div>
       )}
 
-      <div className="flex h-[38%] min-h-28 flex-col">
-        <FileTree
-          root={activeRoot}
-          showIgnored={showIgnored}
-          filter={filter}
-          refreshToken={refreshToken}
-          currentPath={activePath}
-          revealPath={revealPath}
-          statPatch={statPatch}
-          onOpenFile={openFile}
-          onContextMenu={(entry, event: ReactMouseEvent) => {
-            setMenu({ entry, x: event.clientX, y: event.clientY })
-          }}
-        />
-      </div>
-
-      <FilePreview
-        tabs={tabs}
-        activePath={activePath}
-        rootLabel={activeRoot.label}
-        preview={activePreview}
-        editing={editingPath === activePath}
-        draft={activeDraft}
-        dirtyPaths={dirtyPaths}
-        onSelect={(path) => setActivePath(path)}
-        onClose={(path) => void closeTab(path)}
-        onNavigate={(path) => {
-          setFilter('')
-          setRevealPath({ path, token: Date.now() })
-        }}
-        onAddToChat={addToChat}
-        onReveal={reveal}
-        onCopyPath={copyPath}
-        onOpenExternal={openExternal}
-        onToggleEdit={toggleEdit}
-        onChangeDraft={changeDraft}
-        onSave={() => void saveDraft()}
-        onReload={() => void reloadDraft()}
+      <SplitFrame
+        className="flex-1"
+        mode={filesLayout.mode}
+        ratio={filesLayout.ratio}
+        defaultRatio={SPLIT_DEFAULTS.files.ratio}
+        minRatio={SPLIT_BOUNDS.files.min}
+        maxRatio={SPLIT_BOUNDS.files.max}
+        snapPoints={SPLIT_SNAP_POINTS.files}
+        primaryLabel="文件树"
+        secondaryLabel="文件预览"
+        onModeChange={(mode) => setSplitMode('files', mode)}
+        onRatioChange={(ratio) => setSplitRatio('files', ratio)}
+        primary={(
+          <div className="flex min-h-0 flex-1 flex-col">
+            <FileTree
+              root={activeRoot}
+              showIgnored={showIgnored}
+              filter={filter}
+              refreshToken={refreshToken}
+              currentPath={activePath}
+              revealPath={revealPath}
+              statPatch={statPatch}
+              onOpenFile={openFile}
+              onContextMenu={(entry, event: ReactMouseEvent) => {
+                setMenu({ entry, x: event.clientX, y: event.clientY })
+              }}
+            />
+          </div>
+        )}
+        secondary={(
+          <FilePreview
+            tabs={tabs}
+            activePath={activePath}
+            rootLabel={activeRoot.label}
+            sessionId={sessionId}
+            rootId={activeRoot.id}
+            rootPath={activeRoot.path}
+            preview={activePreview}
+            editing={editingPath === activePath}
+            draft={activeDraft}
+            dirtyPaths={dirtyPaths}
+            previewFocused={filesLayout.mode === 'secondary'}
+            onTogglePreviewFocus={() => setSplitMode('files', filesLayout.mode === 'secondary' ? 'split' : 'secondary')}
+            onSelect={(path) => setActivePath(path)}
+            onClose={(path) => void closeTab(path)}
+            onNavigate={(path) => {
+              setFilter('')
+              setRevealPath({ path, token: Date.now() })
+            }}
+            onAddToChat={addToChat}
+            onOfficeSelection={addOfficeSelection}
+            onReveal={reveal}
+            onCopyPath={copyPath}
+            onOpenExternal={openExternal}
+            onToggleEdit={toggleEdit}
+            onChangeDraft={changeDraft}
+            onSave={() => void saveDraft()}
+            onReload={() => void reloadDraft()}
+          />
+        )}
       />
 
-      {menu && (
-        <div
-          className="fixed z-50 min-w-40 rounded-lg border border-border bg-popover p-2 text-caption"
-          style={{ left: Math.min(menu.x, window.innerWidth - 180), top: Math.min(menu.y, window.innerHeight - 150) }}
-          onPointerDown={(event) => event.stopPropagation()}
+      {filesLayout.mode === 'primary' && (
+        <Button
+          variant="secondary"
+          size="xs"
+          className="absolute right-2 top-2 z-10"
+          onClick={() => setSplitMode('files', 'split')}
         >
-          {menu.entry.type === 'file' && <button type="button" className="flex w-full rounded-md px-2 py-1.5 text-left hover:bg-accent" onClick={() => contextAction('open', menu.entry)}>打开</button>}
-          <button type="button" className="flex w-full rounded-md px-2 py-1.5 text-left hover:bg-accent" onClick={() => contextAction('reveal', menu.entry)}>在资源管理器显示</button>
-          <button type="button" className="flex w-full rounded-md px-2 py-1.5 text-left hover:bg-accent" onClick={() => contextAction('copy', menu.entry)}>复制相对路径</button>
-          {menu.entry.type === 'file' && <button type="button" className="flex w-full rounded-md px-2 py-1.5 text-left hover:bg-accent" onClick={() => contextAction('chat', menu.entry)}>加入对话</button>}
-        </div>
+          返回分栏
+        </Button>
       )}
+
+      {menu && <FilesContextMenu entry={menu.entry} x={menu.x} y={menu.y} onAction={contextAction} />}
     </div>
   )
 }

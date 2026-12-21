@@ -30,7 +30,7 @@ export function ArtifactsList({ artifacts, onDownload, onPreview, onExport, onDe
 }) {
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
   if (artifacts.length === 0) {
-    return <p className="px-4 py-6 text-sm text-muted-foreground">还没有交付物。产物只会落在任务 staging 目录。</p>
+    return <p className="px-4 py-6 text-ui text-muted-foreground">还没有交付物。产物只会落在任务 staging 目录。</p>
   }
   const groups = new Map<string, CoworkArtifact[]>()
   for (const artifact of artifacts) {
@@ -122,7 +122,7 @@ export function FileBackupsSection({ backups, busy, onRestore, hideTitle = false
         <li key={backup.id} className="flex items-start gap-3 px-4 py-3">
           <HardDrive className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
           <div className="min-w-0 flex-1">
-            <p className="truncate text-sm text-foreground" title={backup.original_path}>{baseName(backup.original_path)}</p>
+            <p className="truncate text-ui text-foreground" title={backup.original_path}>{baseName(backup.original_path)}</p>
             <p className="mt-0.5 break-all font-mono text-caption text-muted-foreground">{backup.original_path}</p>
             <p className="mt-1 text-caption text-muted-foreground">
               {backup.reason === 'pre_restore' ? '恢复前自动备份' : '导出前备份'}

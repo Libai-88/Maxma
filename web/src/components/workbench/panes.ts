@@ -63,7 +63,7 @@ export const WORKBENCH_PANES: readonly WorkbenchPaneMeta[] = [
     id: 'reasoning',
     label: '推理',
     group: 'conversation',
-    summary: '查看思考过程与工具时间线',
+    summary: '查看思考过程与推理记录',
     icon: Brain,
     requires: 'none',
     keepAlive: true,

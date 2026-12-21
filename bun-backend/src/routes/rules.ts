@@ -148,6 +148,9 @@ export function createRulesRoutes(): Hono {
       return c.json({ detail: "name, description, language, severity 为必填字段" }, 422);
     }
     const ruleId = body.id || `custom-${crypto.randomUUID().slice(0, 8).replace(/-/g, "")}`;
+    if (loadBuiltinRules().some((r) => r.id === ruleId)) {
+      return c.json({ detail: `规则 ID '${ruleId}' 与内置规则冲突` }, 409);
+    }
     const custom = readJsonArray(userRulesFile());
     if (custom.some((r) => r.id === ruleId)) {
       return c.json({ detail: `规则 ID '${ruleId}' 已存在` }, 409);
@@ -179,6 +182,10 @@ export function createRulesRoutes(): Hono {
     const updates = Object.fromEntries(
       Object.entries(body).filter(([, v]) => v !== undefined && v !== null),
     );
+    if ("id" in updates) {
+      if (updates.id !== ruleId) return c.json({ detail: "规则 ID 不可修改" }, 400);
+      delete updates.id;
+    }
     if (Object.keys(updates).length === 0) {
       return c.json({ detail: "未提供任何更新字段" }, 400);
     }

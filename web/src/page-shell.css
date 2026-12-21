@@ -128,6 +128,11 @@
   background: color-mix(in oklab, var(--foreground) 7%, transparent);
 }
 
+.page-disclosure-trigger:focus-visible {
+  outline: 2px solid color-mix(in oklab, var(--ring) 55%, transparent);
+  outline-offset: -2px;
+}
+
 .page-disclosure-title {
   display: block;
   font-size: 0.9375rem;
@@ -1330,6 +1335,11 @@
   color: var(--foreground);
 }
 
+.memory-scope-tab:focus-visible {
+  outline: 2px solid color-mix(in oklab, var(--ring) 55%, transparent);
+  outline-offset: -2px;
+}
+
 .memory-history-trigger {
   display: inline-flex;
   align-items: center;
@@ -1352,6 +1362,11 @@
   border-color: var(--nd-rule-strong);
   background: var(--nd-paper-sunken);
   color: var(--foreground);
+}
+
+.memory-history-trigger:focus-visible {
+  outline: 2px solid color-mix(in oklab, var(--ring) 55%, transparent);
+  outline-offset: -2px;
 }
 
 .memory-toolbar {
@@ -2825,6 +2840,11 @@
 
 .activity-filter.is-active span {
   color: var(--foreground);
+}
+
+.activity-filter:focus-visible {
+  outline: 2px solid color-mix(in oklab, var(--ring) 55%, transparent);
+  outline-offset: -2px;
 }
 
 .activity-causal {

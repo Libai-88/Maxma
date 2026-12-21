@@ -171,6 +171,22 @@ describe("扩展 UI 桥", () => {
     expect(bridge.pendingCount()).toBe(0);
   });
 
+  test("signal 已中止或中途中止时立即撤回对话框并清理监听", async () => {
+    const { bridge, emitted } = makeBridge();
+    const already = new AbortController();
+    already.abort();
+    expect(await bridge.uiContext.confirm("已中止", "不应弹窗", { signal: already.signal })).toBe(false);
+    expect(emitted).toHaveLength(0);
+
+    const controller = new AbortController();
+    const pending = bridge.uiContext.select("取消我", ["a", "b"], { signal: controller.signal });
+    await drain();
+    expect(bridge.pendingCount()).toBe(1);
+    controller.abort();
+    expect(await pending).toBeUndefined();
+    expect(bridge.pendingCount()).toBe(0);
+  });
+
   test("rejectAll 清空在途对话框（会话销毁/取消时防 promise 泄漏）", async () => {
     const { bridge } = makeBridge();
     const p1 = bridge.uiContext.confirm("一", "1");

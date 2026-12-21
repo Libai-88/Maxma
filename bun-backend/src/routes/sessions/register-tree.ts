@@ -79,7 +79,10 @@ export function registerTree(ctx: SessionsRouteCtx): void {
     const body = await c.req.json().catch(() => ({})) as Record<string, unknown>;
     const entryId = typeof body.entry_id === "string" ? body.entry_id : "";
     if (!entryId) return c.json({ detail: "缺少 entry_id" }, 400);
-
+    const activeRecord = deps.hub.sessions.get(sid);
+    if (activeRecord?.currentGuard != null) {
+      return c.json({ detail: "Agent 正在处理中，请等待本轮完成后再分叉" }, 409);
+    }
     const forked = await callRpc<{ session_id: string; session_file: string | null; entry_count: number }>(
       deps,
       "fork_session",

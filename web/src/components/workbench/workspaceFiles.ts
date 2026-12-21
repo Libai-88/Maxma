@@ -7,6 +7,7 @@
 import { normalizeContextItem } from '@/context/contextItems'
 import { emitContextItem } from '@/context/contextBus'
 import type { PreviewData } from './FilePreview'
+import type { OfficeSelection } from './OfficePreview'
 
 export const IMAGE_EXT = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'avif', 'svg'])
 export const MARKDOWN_EXT = new Set(['md', 'markdown'])
@@ -33,6 +34,37 @@ export function emitFileContext(
 ): void {
   const item = normalizeContextItem({ kind, path, label }, sessionId ?? '')
   if (item) emitContextItem(item)
+}
+
+/** Office 选区（段落或单元格）显式进入对话上下文，整篇文档不自动引用。 */
+export function emitOfficeSelectionContext(
+  rootPath: string,
+  tabPath: string,
+  fileName: string,
+  selection: OfficeSelection,
+  sessionId: string | undefined,
+): boolean {
+  const location = selection.cell
+    ? `${selection.sheet ?? '工作表'}!${selection.cell}`
+    : selection.slide
+      ? `第 ${selection.slide} 页`
+      : ''
+  const label = location ? `${fileName} · ${location}` : `${fileName} · 选区`
+  const text = selection.text.trim() || (selection.cell ? `（空单元格 ${location}）` : '')
+  const meta: Record<string, string> = {}
+  if (selection.slide) meta['幻灯片'] = `第 ${selection.slide} 页`
+  if (selection.sheet) meta['工作表'] = selection.sheet
+  if (selection.cell) meta['单元格'] = selection.cell
+  const item = normalizeContextItem({
+    kind: 'office-paragraph',
+    label,
+    path: joinAbsolute(rootPath, tabPath),
+    text,
+    ...(Object.keys(meta).length ? { meta } : {}),
+  }, sessionId ?? '')
+  if (!item) return false
+  emitContextItem(item)
+  return true
 }
 
 /** 预览里的 blob URL 必须显式释放，否则整面板关掉后仍持有内存。 */

@@ -363,4 +363,49 @@ describe("sessions 门面（阶段 2.2e）", () => {
     expect(batch.deleted).toContain(s1.session_id);
     expect(batch.deleted).not.toContain("ghost");
   });
+
+  test("batch-delete 同时删除磁盘持久化会话，避免重启后复活", async () => {
+    const app = await makeApp();
+    const h = { "content-type": "application/json", ...authHeader() };
+    const workspace = path.join(dataDir, "project");
+    fs.mkdirSync(workspace, { recursive: true });
+    const { addWorkspaceRoot } = await import("../src/services/workspace-store");
+    addWorkspaceRoot(workspace, "批量删除测试工作区");
+    const content = [
+      JSON.stringify({
+        type: "session",
+        version: 3,
+        id: "source-batch-delete",
+        timestamp: "2026-12-13T00:00:00.000Z",
+        cwd: workspace,
+      }),
+      JSON.stringify({
+        type: "message",
+        id: "m1",
+        parentId: null,
+        timestamp: "2026-12-13T00:00:01.000Z",
+        message: { role: "user", content: "导入后应被批量删除" },
+      }),
+    ].join("\n");
+    const importedResp = await app.request("/api/sessions/import", {
+      method: "POST",
+      headers: h,
+      body: JSON.stringify({ content, cwd: workspace }),
+    });
+    expect(importedResp.status).toBe(200);
+    const imported = (await importedResp.json()) as { session_id: string; session_file: string };
+    expect(fs.existsSync(imported.session_file)).toBe(true);
+    const persistedPath = imported.session_file;
+
+    const batch = (await (
+      await app.request("/api/sessions/batch-delete", {
+        method: "POST",
+        headers: h,
+        body: JSON.stringify({ session_ids: [imported.session_id] }),
+      })
+    ).json()) as { deleted: string[]; count: number };
+    expect(batch.count).toBe(1);
+    expect(batch.deleted).toContain(imported.session_id);
+    expect(fs.existsSync(persistedPath)).toBe(false);
+  });
 });

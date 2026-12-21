@@ -11,6 +11,7 @@ import { Hono } from "hono";
 
 import { loadOrCreateToken } from "../auth";
 import { getHealthReport, type HealthDeps } from "../health";
+import { requestIsLoopback } from "../middleware/loopback";
 
 interface CoreDeps extends HealthDeps {
   version: string;
@@ -22,7 +23,8 @@ export function createCoreRoutes(deps: CoreDeps): Hono {
   app.get("/api/health", async (c) => {
     try {
       const report = await getHealthReport(deps);
-      return c.json(report);
+      const desktopNonce = process.env.MAXMA_DESKTOP_BOOT_NONCE?.trim();
+      return c.json(desktopNonce ? { ...report, desktop_nonce: desktopNonce } : report);
     } catch (err) {
       // 健康检查自身故障不应 500 崩溃前端轮询——回退 degraded 骨架
       console.warn(`[health] report failed: ${String(err)}`);
@@ -39,6 +41,11 @@ export function createCoreRoutes(deps: CoreDeps): Hono {
   });
 
   app.get("/api/auth/token", (c) => {
+    // Token 只能发给本机回环来源：即使部署时把 MAXMA_BUN_HOST 开成对外监听，
+    // 远程请求也不能免鉴权自取 Token。
+    if (!requestIsLoopback(c)) {
+      return c.json({ detail: "Token 仅允许本机回环访问" }, 403);
+    }
     return c.json({ token: loadOrCreateToken() });
   });
 

@@ -39,6 +39,7 @@ export function SkillMarket({
       </div>
       <div className="my-3 flex items-end gap-2">
         <Input
+          aria-label="搜索技能"
           value={state.skillQuery}
           placeholder="搜索中文或英文技能"
           onChange={(e) => state.setSkillQuery(e.target.value)}
@@ -51,9 +52,9 @@ export function SkillMarket({
         </Button>
       </div>
       {state.error ? (
-        <p className="border-l-2 border-destructive py-1.5 pl-3 font-mono text-micro text-destructive">{state.error}</p>
+        <p role="alert" className="border-l-2 border-destructive py-1.5 pl-3 font-mono text-micro text-destructive">{state.error}</p>
       ) : state.loading ? (
-        <div className="py-6 font-mono text-micro text-muted-foreground">正在搜索 SkillHub…</div>
+        <div role="status" className="py-6 font-mono text-micro text-muted-foreground">正在搜索 SkillHub…</div>
       ) : (
         <div className="grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] border-t border-[var(--nd-rule)]">
           {state.skills.map((item) => {

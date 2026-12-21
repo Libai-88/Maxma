@@ -50,7 +50,7 @@ describe("浏览器网络 allowlist", () => {
     expect(() => normalizePolicy({ mode: "nope" })).toThrow("网络模式");
   });
 
-  test("策略文件原子读写，坏文件回退到默认 all", () => {
+  test("策略文件原子读写，缺失用默认 all，损坏按空 allowlist 失败关闭", () => {
     const dir = mkdtempSync(join(tmpdir(), "maxma-net-policy-"));
     const file = join(dir, "policy.json");
     try {
@@ -58,7 +58,7 @@ describe("浏览器网络 allowlist", () => {
       writePolicy(file, { mode: "allowlist", domains: ["Example.com", "example.com"] });
       expect(readPolicy(file)).toEqual({ version: 1, mode: "allowlist", domains: ["example.com"] });
       writeFileSync(file, "{bad", "utf8");
-      expect(readPolicy(file)).toMatchObject({ mode: "all", domains: [] });
+      expect(readPolicy(file)).toEqual({ version: 1, mode: "allowlist", domains: [] });
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

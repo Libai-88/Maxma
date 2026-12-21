@@ -14,10 +14,12 @@ export interface PluginState {
   error: string
   installing: boolean
   installProgress: { spec: string; status: string } | null
+  restartRequired: boolean
   loadPlugins: () => Promise<void>
   installPlugin: (request: InstallPluginRequest) => Promise<InstallPluginResponse>
   uninstallPlugin: (name: string) => Promise<void>
-  togglePlugin: (name: string, enabled: boolean) => Promise<void>
+  togglePlugin: (name: string, enabled: boolean) => Promise<{ enabled: boolean; restartRequired: boolean }>
+  markRestartRequired: () => void
   getPluginDetail: (name: string) => Promise<PluginDetail>
   clearError: () => void
 }
@@ -49,10 +51,14 @@ export const usePluginStore = create<PluginState>()((set, get) => {
     try {
       const result = await api.installPlugin(request)
       if (result.ok && result.plugin) {
-        patch({ plugins: [...get().plugins, result.plugin] })
+        patch({
+          plugins: [...get().plugins, result.plugin],
+          ...(result.restart_required ? { restartRequired: true } : {}),
+        })
       } else if (result.ok) {
         // 安装成功但响应中没有 plugin 对象，重新加载列表
         await loadPlugins()
+        if (result.restart_required) patch({ restartRequired: true })
       }
       patch({ installProgress: { spec: request.spec, status: 'success' } })
       return result
@@ -77,14 +83,22 @@ export const usePluginStore = create<PluginState>()((set, get) => {
 
   async function togglePlugin(name: string, enabled: boolean) {
     try {
-      await api.togglePlugin(name, enabled)
+      const result = await api.togglePlugin(name, enabled)
+      const nextEnabled = typeof result.enabled === 'boolean' ? result.enabled : enabled
+      const restartRequired = Boolean(result.restart_required)
       patch({
-        plugins: get().plugins.map(p => p.name === name ? { ...p, enabled } : p),
+        plugins: get().plugins.map(p => p.name === name ? { ...p, enabled: nextEnabled } : p),
+        ...(restartRequired ? { restartRequired: true } : {}),
       })
+      return { enabled: nextEnabled, restartRequired }
     } catch (e) {
       patch({ error: toErrorMessage(e) })
       throw e
     }
+  }
+
+  function markRestartRequired() {
+    patch({ restartRequired: true })
   }
 
   async function getPluginDetail(name: string): Promise<PluginDetail> {
@@ -107,11 +121,13 @@ export const usePluginStore = create<PluginState>()((set, get) => {
     error: '',
     installing: false,
     installProgress: null,
+    restartRequired: false,
     // actions
     loadPlugins,
     installPlugin,
     uninstallPlugin,
     togglePlugin,
+    markRestartRequired,
     getPluginDetail,
     clearError,
   }

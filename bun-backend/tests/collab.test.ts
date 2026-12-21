@@ -70,6 +70,10 @@ function sessionRecord(leafId: string | null, messageCount = 3): PiSessionRecord
   } as unknown as PiSessionRecord;
 }
 
+function liveSessions(messageCount = 2): Map<string, PiSessionRecord> {
+  return new Map([[SESSION_ID, sessionRecord("leaf-live", messageCount)]]);
+}
+
 async function createShare(
   app: Hono,
   body: Record<string, unknown>,
@@ -115,43 +119,73 @@ describe("分享密码派生", () => {
 
 describe("分享读取的三道闸", () => {
   test("没设密码：直接可读，返回前端的真实路由", async () => {
-    const app = makeApp();
+    const app = makeApp({ sessions: liveSessions() });
     const { id, body } = await createShare(app, { access_mode: "read" });
     // 后端曾经返回 /collab/shares/<id>，而前端路由是 /share/:id —— 复制出去 404。
     expect(body.share_url).toBe(`/share/${id}`);
 
     const res = await app.request(`/api/shares/${id}`);
     expect(res.status).toBe(200);
+    const payload = (await res.json()) as { live: boolean; messages: unknown[] };
+    expect(payload.live).toBe(true);
+    expect(payload.messages).toHaveLength(2);
   });
 
   test("设了密码：不带密码 401，带错密码 401，带对密码 200", async () => {
-    const app = makeApp();
+    const app = makeApp({ sessions: liveSessions() });
     const { id } = await createShare(app, { password: "secret" });
 
     const noPassword = await app.request(`/api/shares/${id}`);
     expect(noPassword.status).toBe(401);
     expect(((await noPassword.json()) as { password_required?: boolean }).password_required).toBe(true);
 
-    const wrong = await app.request(`/api/shares/${id}?password=nope`);
+    const wrong = await app.request(`/api/shares/${id}/unlock`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ password: "nope" }),
+    });
     expect(wrong.status).toBe(401);
 
-    const right = await app.request(`/api/shares/${id}?password=secret`);
+    // 密码不再接受 URL query（避免留在访问日志里）；正确密码走 POST 解锁。
+    const viaQuery = await app.request(`/api/shares/${id}?password=secret`);
+    expect(viaQuery.status).toBe(401);
+
+    const right = await app.request(`/api/shares/${id}/unlock`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ password: "secret" }),
+    });
     expect(right.status).toBe(200);
+
+    const viaHeader = await app.request(`/api/shares/${id}`, {
+      headers: { "x-share-password": "secret" },
+    });
+    expect(viaHeader.status).toBe(200);
   });
 
   test("密码错误的尝试不消耗访问额度", async () => {
-    const app = makeApp();
+    const app = makeApp({ sessions: liveSessions() });
     const { id } = await createShare(app, { password: "secret", max_access: 1 });
 
     // 先错三次，再对一次——那一次必须仍然成功。
     for (let i = 0; i < 3; i++) {
-      expect((await app.request(`/api/shares/${id}?password=bad`)).status).toBe(401);
+      const wrong = await app.request(`/api/shares/${id}/unlock`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ password: "bad" }),
+      });
+      expect(wrong.status).toBe(401);
     }
-    expect((await app.request(`/api/shares/${id}?password=secret`)).status).toBe(200);
+    const right = await app.request(`/api/shares/${id}/unlock`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ password: "secret" }),
+    });
+    expect(right.status).toBe(200);
   });
 
   test("max_access 到顶后 410，且超额那次不计数", async () => {
-    const app = makeApp();
+    const app = makeApp({ sessions: liveSessions() });
     const { id } = await createShare(app, { max_access: 2 });
 
     const first = await app.request(`/api/shares/${id}`);
@@ -170,7 +204,7 @@ describe("分享读取的三道闸", () => {
   });
 
   test("过期后 410", async () => {
-    const app = makeApp();
+    const app = makeApp({ sessions: liveSessions() });
     const { id } = await createShare(app, { expires_in_hours: 1 });
 
     // 直接把过期时间改到过去（不 sleep 真实时间）。
@@ -189,7 +223,7 @@ describe("分享读取的三道闸", () => {
   });
 
   test("撤销后 404", async () => {
-    const app = makeApp();
+    const app = makeApp({ sessions: liveSessions() });
     const { id } = await createShare(app, {});
     expect((await app.request(`/api/shares/${id}`)).status).toBe(200);
 
@@ -201,6 +235,27 @@ describe("分享读取的三道闸", () => {
   test("不存在的分享 404", async () => {
     const app = makeApp();
     expect((await app.request("/api/shares/nope")).status).toBe(404);
+    expect((await app.request("/api/shares/nope", { method: "DELETE" })).status).toBe(404);
+    expect((await app.request("/api/snapshots/nope", { method: "DELETE" })).status).toBe(404);
+  });
+
+  test("会话离线且无法恢复时返回 503，不空冒充也不消耗访问额度", async () => {
+    const sessions = liveSessions();
+    const app = makeApp({ sessions });
+    const { id } = await createShare(app, { max_access: 1 });
+    sessions.clear();
+    const res = await app.request(`/api/shares/${id}`);
+    expect(res.status).toBe(503);
+    expect(((await res.json()) as { detail: string }).detail).toContain("暂不可读取");
+
+    const { getConnection } = await import("../src/db/core");
+    const db = getConnection();
+    try {
+      const row = db.query("SELECT access_count FROM collab_shares WHERE id = ?").get(id) as { access_count: number };
+      expect(row.access_count).toBe(0);
+    } finally {
+      db.close();
+    }
   });
 });
 
@@ -310,6 +365,32 @@ describe("快照", () => {
     const res = await app.request(`/api/snapshots/${created.snapshot_id}/restore`, { method: "POST" });
     expect(res.status).toBe(500);
     expect(((await res.json()) as { detail: string }).detail).toContain("boom");
+  });
+
+  test("Agent 正在处理中时拒绝恢复快照且不调用内核 RPC", async () => {
+    const record = sessionRecord("leaf-7");
+    const sessions = new Map<string, PiSessionRecord>([[SESSION_ID, record]]);
+    const calls: string[] = [];
+    const app = makeApp({
+      sessions,
+      callRpc: async (method) => {
+        calls.push(method);
+        return { ok: true };
+      },
+    });
+    const created = (await (
+      await app.request(`/api/sessions/${SESSION_ID}/snapshots`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ title: "忙碌时" }),
+      })
+    ).json()) as { snapshot_id: string };
+
+    (record as unknown as { currentGuard?: unknown }).currentGuard = "running";
+    const res = await app.request(`/api/snapshots/${created.snapshot_id}/restore`, { method: "POST" });
+    expect(res.status).toBe(409);
+    expect(((await res.json()) as { detail: string }).detail).toContain("处理中");
+    expect(calls).toHaveLength(0);
   });
 
   test("列表带 restorable 标记；删除后 404", async () => {

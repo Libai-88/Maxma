@@ -292,14 +292,26 @@ export function scanExtensionImports(extensionDir: string): ImportScanResult {
   const unresolvable: UnresolvableDynamicImport[] = [];
 
   let files: string[] = [];
-  try {
-    files = fs
-      .readdirSync(extensionDir, { withFileTypes: true })
-      .filter((entry) => entry.isFile() && /\.(ts|js|mts|mjs|cjs|tsx|jsx)$/.test(entry.name))
-      .map((entry) => path.join(extensionDir, entry.name));
-  } catch {
-    return { unresolved: [], unresolvable: [] };
-  }
+  const skippedDirs = new Set(["node_modules", ".git", "dist", "build", ".cache"]);
+  const collect = (dir: string): string[] => {
+    const collected: string[] = [];
+    let entries: fs.Dirent[] = [];
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return collected;
+    }
+    for (const entry of entries) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        if (!skippedDirs.has(entry.name)) collected.push(...collect(full));
+      } else if (entry.isFile() && /\.(ts|js|mts|mjs|cjs|tsx|jsx)$/.test(entry.name)) {
+        collected.push(full);
+      }
+    }
+    return collected;
+  };
+  files = collect(extensionDir);
 
   for (const file of files) {
     let source: string;

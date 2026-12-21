@@ -1,0 +1,270 @@
+/**
+ * PdfPreview — 可控 PDF 渲染器（支持文本层选区）。
+ *
+ * PDF.js 动态加载，worker 本地打包，避免便携版离线时依赖 CDN。
+ * 只支持文本层选区；扫描 PDF 没有文本层时明确提示，不做 OCR。
+ */
+import { useEffect, useRef, useState } from 'react'
+import { ChevronLeft, ChevronRight, FileWarning, Loader2 } from 'lucide-react'
+import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
+
+import { Button } from '@/components/ui/button'
+
+export interface PdfSelection {
+  text: string
+  page: number
+  rect?: { x: number; y: number; width: number; height: number }
+}
+
+interface PositionedText {
+  text: string
+  left: number
+  top: number
+  fontSize: number
+  width: number
+  angle: number
+}
+
+interface PdfPageLike {
+  getViewport: (params: { scale: number }) => { width: number; height: number; transform: number[] }
+  render: (params: { canvasContext: CanvasRenderingContext2D; viewport: unknown; transform?: number[] }) => { cancel: () => void; promise: Promise<void> }
+  getTextContent: () => Promise<{ items: Array<Record<string, unknown>> }>
+}
+
+interface PdfDocumentLike {
+  numPages: number
+  getPage: (page: number) => Promise<PdfPageLike>
+  destroy: () => Promise<void>
+}
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value))
+}
+
+function isTextItem(item: Record<string, unknown>): item is Record<string, unknown> & {
+  str: string
+  transform: number[]
+  width?: number
+  height?: number
+} {
+  return typeof item.str === 'string' && item.str.length > 0 && Array.isArray(item.transform)
+}
+
+export function PdfPreview({
+  blob,
+  name,
+  onSelection,
+}: {
+  blob: Blob
+  name: string
+  onSelection?: (selection: PdfSelection) => void
+}) {
+  const containerRef = useRef<HTMLDivElement | null>(null)
+  const canvasRef = useRef<HTMLCanvasElement | null>(null)
+  const textLayerRef = useRef<HTMLDivElement | null>(null)
+  const [doc, setDoc] = useState<PdfDocumentLike | null>(null)
+  const [pageCount, setPageCount] = useState(0)
+  const [page, setPage] = useState(1)
+  const [viewportWidth, setViewportWidth] = useState(0)
+  const [loading, setLoading] = useState(true)
+  const [rendering, setRendering] = useState(false)
+  const [error, setError] = useState('')
+  const [textItems, setTextItems] = useState<PositionedText[]>([])
+  const [canvasSize, setCanvasSize] = useState({ width: 0, height: 0 })
+  const [noTextLayer, setNoTextLayer] = useState(false)
+
+  useEffect(() => {
+    const parent = containerRef.current?.parentElement
+    if (!parent) return
+    const measure = () => {
+      const next = Math.round(parent.clientWidth)
+      if (next > 0) setViewportWidth((current) => current === 0 || Math.abs(current - next) >= 24 ? next : current)
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(parent)
+    return () => observer.disconnect()
+  }, [])
+
+  useEffect(() => {
+    let disposed = false
+    let loaded: PdfDocumentLike | null = null
+    setLoading(true)
+    setError('')
+    setDoc(null)
+    setPageCount(0)
+    setPage(1)
+    setTextItems([])
+    setNoTextLayer(false)
+    void (async () => {
+      try {
+        const pdfjs = await import('pdfjs-dist')
+        pdfjs.GlobalWorkerOptions.workerSrc = workerUrl
+        const bytes = await blob.arrayBuffer()
+        const task = pdfjs.getDocument({ data: bytes })
+        loaded = await task.promise as unknown as PdfDocumentLike
+        if (disposed) {
+          void loaded.destroy()
+          return
+        }
+        setDoc(loaded)
+        setPageCount(loaded.numPages)
+        setLoading(false)
+      } catch (reason) {
+        if (disposed) return
+        setError(reason instanceof Error ? reason.message : 'PDF 解析失败')
+        setLoading(false)
+      }
+    })()
+    return () => {
+      disposed = true
+      if (loaded) void loaded.destroy()
+    }
+  }, [blob])
+
+  useEffect(() => {
+    if (!doc || viewportWidth === 0) return
+    let cancelled = false
+    let renderTask: { cancel: () => void; promise: Promise<void> } | null = null
+    setRendering(true)
+    setError('')
+    void (async () => {
+      try {
+        const pdfPage = await doc.getPage(page)
+        if (cancelled) return
+        const base = pdfPage.getViewport({ scale: 1 })
+        const scale = clamp((viewportWidth - 24) / base.width, 0.45, 1.8)
+        const viewport = pdfPage.getViewport({ scale })
+        const canvas = canvasRef.current
+        if (!canvas) return
+        const outputScale = Math.min(2, window.devicePixelRatio || 1)
+        canvas.width = Math.max(1, Math.round(viewport.width * outputScale))
+        canvas.height = Math.max(1, Math.round(viewport.height * outputScale))
+        const ctx = canvas.getContext('2d')
+        if (!ctx) throw new Error('无法创建 PDF 画布')
+        renderTask = pdfPage.render({
+          canvasContext: ctx,
+          viewport,
+          transform: outputScale !== 1 ? [outputScale, 0, 0, outputScale, 0, 0] : undefined,
+        })
+        await renderTask.promise
+        if (cancelled) return
+        const content = await pdfPage.getTextContent()
+        const pdfjs = await import('pdfjs-dist')
+        const positions: PositionedText[] = []
+        for (const raw of content.items) {
+          if (!isTextItem(raw)) continue
+          const transformed = pdfjs.Util.transform(viewport.transform, raw.transform)
+          const fontSize = Math.hypot(transformed[2]!, transformed[3]!) || (Number(raw.height) || 10) * scale
+          if (fontSize <= 0) continue
+          positions.push({
+            text: raw.str,
+            left: transformed[4]!,
+            top: transformed[5]! - fontSize,
+            fontSize,
+            width: (Number(raw.width) || raw.str.length * fontSize * 0.6) * scale,
+            angle: Math.atan2(transformed[1]!, transformed[0]!),
+          })
+        }
+        setCanvasSize({ width: viewport.width, height: viewport.height })
+        setTextItems(positions)
+        setNoTextLayer(positions.length === 0)
+      } catch (reason) {
+        if (!cancelled) setError(reason instanceof Error ? reason.message : 'PDF 渲染失败')
+      } finally {
+        if (!cancelled) setRendering(false)
+      }
+    })()
+    return () => {
+      cancelled = true
+      renderTask?.cancel()
+    }
+  }, [doc, page, viewportWidth])
+
+  function captureSelection() {
+    const host = textLayerRef.current
+    if (!host) return
+    const selection = window.getSelection()
+    if (!selection || selection.isCollapsed) return
+    const range = selection.getRangeAt(0)
+    const anchorInside = host.contains(selection.anchorNode) && host.contains(selection.focusNode)
+    if (!anchorInside) return
+    const text = selection.toString().replace(/\s+/g, ' ').trim()
+    if (!text) return
+    const hostRect = host.getBoundingClientRect()
+    const rect = range.getBoundingClientRect()
+    onSelection?.({
+      text,
+      page,
+      rect: rect.width > 0 && rect.height > 0
+        ? {
+            x: Math.round(rect.left - hostRect.left),
+            y: Math.round(rect.top - hostRect.top),
+            width: Math.round(rect.width),
+            height: Math.round(rect.height),
+          }
+        : undefined,
+    })
+  }
+
+  return (
+    <div ref={containerRef} className="flex min-h-0 flex-1 flex-col gap-1.5">
+      <div className="flex shrink-0 items-center justify-between gap-2">
+        <p className="min-w-0 truncate text-caption text-muted-foreground" title={name}>{name}</p>
+        <div className="flex shrink-0 items-center gap-1">
+          <Button variant="ghost" size="icon-xs" aria-label="上一页" disabled={page <= 1 || loading} onClick={() => setPage((value) => Math.max(1, value - 1))}>
+            <ChevronLeft className="size-3.5" />
+          </Button>
+          <span className="min-w-14 text-center text-caption tabular-nums text-muted-foreground">{pageCount > 0 ? `${page} / ${pageCount}` : '—'}</span>
+          <Button variant="ghost" size="icon-xs" aria-label="下一页" disabled={page >= pageCount || loading} onClick={() => setPage((value) => Math.min(Math.max(1, pageCount), value + 1))}>
+            <ChevronRight className="size-3.5" />
+          </Button>
+        </div>
+      </div>
+      <div className="relative min-h-0 flex-1 overflow-auto scrollbar-thin border-y border-[var(--nd-rule)] bg-[var(--nd-paper-sunken)] p-3">
+        {loading && <div className="absolute inset-0 z-10 flex items-center justify-center gap-2 text-caption text-muted-foreground"><Loader2 className="size-3.5 animate-spin" />正在解析 PDF…</div>}
+        {error && <div className="flex items-center gap-2 p-4 text-caption text-destructive"><FileWarning className="size-4 shrink-0" />{error}</div>}
+        <div className="mx-auto" style={{ width: canvasSize.width > 0 ? canvasSize.width : undefined }}>
+          <div
+            className="relative mx-auto select-text"
+            style={{ width: canvasSize.width > 0 ? canvasSize.width : 480, height: canvasSize.height > 0 ? canvasSize.height : 320 }}
+            onMouseUp={captureSelection}
+          >
+            <canvas ref={canvasRef} className="block max-w-none" style={{ width: canvasSize.width > 0 ? canvasSize.width : undefined, height: canvasSize.height > 0 ? canvasSize.height : undefined }} aria-label={name} />
+            <div ref={textLayerRef} className="absolute inset-0 overflow-hidden" style={{ userSelect: 'text' }} aria-hidden={textItems.length === 0}>
+              {textItems.map((item, index) => (
+                <span
+                  key={index}
+                  style={{
+                    position: 'absolute',
+                    left: item.left,
+                    top: item.top,
+                    width: Math.max(1, item.width),
+                    fontSize: item.fontSize,
+                    lineHeight: 1,
+                    whiteSpace: 'pre',
+                    color: 'transparent',
+                    transformOrigin: '0 0',
+                    transform: `rotate(${item.angle}rad)`,
+                    userSelect: 'text',
+                    pointerEvents: 'auto',
+                  }}
+                >
+                  {item.text}
+                </span>
+              ))}
+            </div>
+          </div>
+        </div>
+        {!loading && !error && noTextLayer && (
+          <p className="mt-2 text-center text-caption text-muted-foreground">此 PDF 没有文本层，无法选中文本或添加批注。</p>
+        )}
+        {rendering && !loading && (
+          <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-background/40">
+            <Loader2 className="size-4 animate-spin text-muted-foreground" />
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}

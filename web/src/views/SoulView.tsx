@@ -85,7 +85,7 @@ export default function SoulView() {
       </header>
 
       {loading ? (
-        <div className="py-16"><Spinner /></div>
+        <div className="py-16" role="status" aria-label="正在读取人设"><Spinner /></div>
       ) : (
         <>
           <section className="flex flex-col border-t border-[var(--nd-rule)]">
@@ -96,6 +96,7 @@ export default function SoulView() {
                   {renaming === p.id ? (
                     <div className="flex items-center gap-2">
                       <Input className="h-7 w-48" value={renameValue} onChange={(e) => setRenameValue(e.target.value)}
+                        aria-label="重命名人设"
                         onKeyDown={(e) => { if (e.key === 'Enter') void renamePersona(p.id) }} autoFocus />
                       <Button variant="ghost" size="icon-sm" aria-label="确认重命名" onClick={() => void renamePersona(p.id)}><Check /></Button>
                     </div>
@@ -127,6 +128,7 @@ export default function SoulView() {
             <span className="nd-eyebrow">新建角色</span>
             <div className="mt-1.5 flex items-end gap-2">
               <Input className="max-w-xs" value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="新人设名称"
+                aria-label="新人设名称"
                 onKeyDown={(e) => { if (e.key === 'Enter') void createPersona() }} />
               <Button size="sm" disabled={creating || !newName.trim()} onClick={() => void createPersona()}>
                 {creating ? <Spinner className="size-3" /> : <Plus />} 创建

@@ -115,6 +115,14 @@ describe("M4 导出审批、备份恢复与交付包 REST", () => {
     expect(fs.readFileSync(path.join(workspace, "report.v2.docx"), "utf8")).toBe("artifact-v1");
     expect(fs.readFileSync(path.join(workspace, "report.docx"), "utf8")).toBe("user-file");
 
+    const duplicate = await instance.request(`/api/cowork/approvals/${approval.id}/decide`, {
+      method: "POST",
+      headers: headers(),
+      body: JSON.stringify({ action: "approve" }),
+    });
+    expect(duplicate.status).toBe(409);
+    expect(fs.existsSync(path.join(workspace, "report.v3.docx"))).toBe(false);
+
     const backups = await instance.request(`/api/cowork/tasks/${task.id}/file-backups`, { headers: headers() });
     expect(backups.status).toBe(200);
     const backupList = ((await backups.json()) as { backups: Array<{ id: string; backup_path: string }> }).backups;
@@ -211,8 +219,7 @@ describe("M4 导出审批、备份恢复与交付包 REST", () => {
     expect(body.route.cost.note).toContain("无法估算");
   });
 
-  test("批量审批拒绝计划/写工具；项目 local_only 不能被任务覆盖", async () => {
-    const instance = await makeApp();
+  test("批量审批拒绝计划/写工具；项目 local_only 不能被任务覆盖", async () => {    const instance = await makeApp();
     const projectRes = await instance.request("/api/cowork/projects", {
       method: "POST",
       headers: headers(),
@@ -256,5 +263,72 @@ describe("M4 导出审批、备份恢复与交付包 REST", () => {
     expect(list.status).toBe(200);
     const listBody = (await list.json()) as { approvals: Array<{ batchable: boolean }> };
     expect(listBody.approvals.every((item) => item.batchable === false)).toBe(true);
+  });
+
+  test("批量审批中单项失败时逐项返回失败原因，不整体 500", async () => {
+    const instance = await makeApp();
+    const task = await createTask(instance);
+    const { CoworkStore } = await import("../src/services/cowork-store");
+    const store = new CoworkStore();
+    const safeA = store.createApproval({
+      taskId: task.id,
+      runId: null,
+      kind: "tool",
+      payload: { tool_name: "read", risk_level: "low", question: "读取 A？" },
+    });
+    const safeB = store.createApproval({
+      taskId: task.id,
+      runId: null,
+      kind: "tool",
+      payload: { tool_name: "read", risk_level: "low", question: "读取 B？" },
+    });
+    store.close();
+
+    const batch = await instance.request("/api/cowork/approvals/batch", {
+      method: "POST",
+      headers: headers(),
+      body: JSON.stringify({ ids: [safeA.id, safeB.id] }),
+    });
+    expect(batch.status).toBe(200);
+    const body = (await batch.json()) as {
+      approved: number;
+      approvals: unknown[];
+      failed: Array<{ id: string; error: string }>;
+    };
+    expect(body.approved).toBe(0);
+    expect(body.approvals).toHaveLength(0);
+    expect(body.failed.map((item) => item.id).sort()).toEqual([safeA.id, safeB.id].sort());
+    expect(body.failed.every((item) => item.error.length > 0)).toBe(true);
+  });
+
+  test("导出审批按 target_file 落到自定义文件名", async () => {
+    const instance = await makeApp();
+    const task = await createTask(instance);
+    const artifactPath = path.join(task.staging_root, "report.docx");
+    fs.mkdirSync(path.dirname(artifactPath), { recursive: true });
+    fs.writeFileSync(artifactPath, "custom-target-bytes");
+    const { CoworkStore } = await import("../src/services/cowork-store");
+    const store = new CoworkStore();
+    const artifact = store.addArtifact({ taskId: task.id, runId: null, path: artifactPath, kind: "docx" });
+    store.close();
+
+    const requestExport = await instance.request(
+      `/api/cowork/tasks/${task.id}/artifacts/${artifact.id}/export`,
+      {
+        method: "POST",
+        headers: headers(),
+        body: JSON.stringify({ target_path: path.join(workspace, "final-report.docx") }),
+      },
+    );
+    expect(requestExport.status).toBe(201);
+    const approval = ((await requestExport.json()) as { approval: { id: string } }).approval;
+    const decide = await instance.request(`/api/cowork/approvals/${approval.id}/decide`, {
+      method: "POST",
+      headers: headers(),
+      body: JSON.stringify({ action: "approve" }),
+    });
+    expect(decide.status).toBe(200);
+    expect(fs.readFileSync(path.join(workspace, "final-report.docx"), "utf8")).toBe("custom-target-bytes");
+    expect(fs.existsSync(path.join(workspace, "report.docx"))).toBe(false);
   });
 });

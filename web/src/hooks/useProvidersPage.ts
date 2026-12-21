@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '@/api'
 import { confirmAction } from '@/components/common/ConfirmDialog'
 import { showToast } from '@/lib/toast'
@@ -51,13 +51,17 @@ export function useProvidersPage() {
   // “全部可用”；界面必须把这两层语义说清楚，否则用户会以为清空等于禁用。
   const enabledModelsSetting = useSetting<string[]>('enabledModels', [])
   const [enabledModelsDraft, setEnabledModelsDraft] = useState<string[]>([])
+  const enabledModelsDraftRef = useRef<string[]>([])
+  const scopeSaveSeqRef = useRef(0)
   const [scopeSaving, setScopeSaving] = useState(false)
   const [reordering, setReordering] = useState<string | null>(null)
   const [modelScopeQuery, setModelScopeQuery] = useState('')
   const [expandedModelProviders, setExpandedModelProviders] = useState<Set<string>>(new Set())
 
   useEffect(() => {
-    setEnabledModelsDraft(Array.isArray(enabledModelsSetting) ? enabledModelsSetting : [])
+    const next = Array.isArray(enabledModelsSetting) ? enabledModelsSetting : []
+    enabledModelsDraftRef.current = next
+    setEnabledModelsDraft(next)
   }, [enabledModelsSetting])
 
   const modelScopeRows = useMemo(
@@ -91,9 +95,12 @@ export function useProvidersPage() {
   }
 
   const toggleModelScope = (key: string) => {
-    const next = enabledModelsDraft.includes(key)
-      ? enabledModelsDraft.filter((item) => item !== key)
-      : [...enabledModelsDraft, key]
+    const previous = enabledModelsDraftRef.current
+    const next = previous.includes(key)
+      ? previous.filter((item) => item !== key)
+      : [...previous, key]
+    const seq = ++scopeSaveSeqRef.current
+    enabledModelsDraftRef.current = next
     setEnabledModelsDraft(next)
     setScopeSaving(true)
     void api.setSetting('enabledModels', next)
@@ -103,19 +110,31 @@ export function useProvidersPage() {
         }))
       })
       .catch((error) => {
-        setEnabledModelsDraft(enabledModelsDraft)
+        if (seq === scopeSaveSeqRef.current) {
+          enabledModelsDraftRef.current = previous
+          setEnabledModelsDraft(previous)
+        }
         showToast('保存模型范围失败：' + (error instanceof Error ? error.message : String(error)), 'error')
       })
-      .finally(() => setScopeSaving(false))
+      .finally(() => { if (seq === scopeSaveSeqRef.current) setScopeSaving(false) })
   }
 
   const clearModelScope = () => {
+    const previous = enabledModelsDraftRef.current
+    const seq = ++scopeSaveSeqRef.current
+    enabledModelsDraftRef.current = []
     setEnabledModelsDraft([])
     setScopeSaving(true)
     void api.setSetting('enabledModels', [])
       .then(() => window.dispatchEvent(new CustomEvent('maxma:setting-changed', { detail: { key: 'enabledModels', value: [] } })))
-      .catch((error) => showToast('清空模型范围失败：' + (error instanceof Error ? error.message : String(error)), 'error'))
-      .finally(() => setScopeSaving(false))
+      .catch((error) => {
+        if (seq === scopeSaveSeqRef.current) {
+          enabledModelsDraftRef.current = previous
+          setEnabledModelsDraft(previous)
+        }
+        showToast('清空模型范围失败：' + (error instanceof Error ? error.message : String(error)), 'error')
+      })
+      .finally(() => { if (seq === scopeSaveSeqRef.current) setScopeSaving(false) })
   }
 
   // 渠道列表先出来，插件模型和硬件探测在后台补齐。旧实现把三条网络请求串成
@@ -246,7 +265,8 @@ export function useProvidersPage() {
     if (!form.label.trim() || !form.api_key.trim()) { showToast('请填写名称与 API Key', 'warning'); return }
     setCreating(true)
     try {
-      await api.createProvider({ label: form.label.trim(), provider_type: form.provider_type, base_url: form.base_url, api_key: form.api_key, supports_vision: form.supports_vision, ...(pickedModels.length ? { models: pickedModels } : {}) } as Partial<ProviderConfig>)
+      const providerId = `custom-${globalThis.crypto?.randomUUID?.().replace(/-/g, '').slice(0, 10) ?? Date.now().toString(36)}`
+      await api.createProvider({ id: providerId, label: form.label.trim(), provider_type: form.provider_type, base_url: form.base_url, api_key: form.api_key, supports_vision: form.supports_vision, ...(pickedModels.length ? { models: pickedModels } : {}) } as Partial<ProviderConfig>)
       showToast('已添加渠道')
       setForm(createEmptyProviderForm())
       setFormModels([]); setPickedModels([])

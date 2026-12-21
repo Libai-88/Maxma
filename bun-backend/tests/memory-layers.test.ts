@@ -66,6 +66,95 @@ describe("三层记忆", () => {
     expect(fs.existsSync(path.join(dataDir, "memory", "sessions", "s-1.jsonl"))).toBe(true);
   });
 
+  test("project / session 层记忆可按 scope+source 编辑与删除", async () => {
+    const routes = app();
+    const project = await routes.request("/api/memory", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ scope: "project", key: "proj1", content: "旧项目记忆", category: "事实" }),
+    });
+    expect(project.status).toBe(201);
+    const session = await routes.request("/api/memory", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ scope: "session", key: "sess1", content: "旧会话事件", category: "事件" }),
+    });
+    expect(session.status).toBe(201);
+
+    const all = await (await routes.request("/api/memory?scope=all")).json() as Array<{
+      id: string; scope: string; source: string; content: string; category: string;
+    }>;
+    const projectFact = all.find((fact) => fact.scope === "project" && fact.source === "proj1")!;
+    const sessionFact = all.find((fact) => fact.scope === "session" && fact.source === "sess1")!;
+    expect(projectFact).toBeTruthy();
+    expect(sessionFact).toBeTruthy();
+
+    const putProject = await routes.request(
+      `/api/memory/${encodeURIComponent(projectFact.id)}?scope=project&source=proj1`,
+      {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ content: "新项目记忆", category: "偏好" }),
+      },
+    );
+    expect(putProject.status).toBe(200);
+    const putSession = await routes.request(
+      `/api/memory/${encodeURIComponent(sessionFact.id)}?scope=session&source=sess1`,
+      {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ content: "新会话事件", category: "偏好" }),
+      },
+    );
+    expect(putSession.status).toBe(200);
+
+    const updated = await (await routes.request("/api/memory?scope=all")).json() as Array<{
+      id: string; scope: string; content: string; category: string;
+    }>;
+    const updatedProject = updated.find((fact) => fact.id === projectFact.id)!;
+    const updatedSession = updated.find((fact) => fact.id === sessionFact.id)!;
+    expect(updatedProject.content).toBe("新项目记忆");
+    expect(updatedProject.category).toBe("偏好");
+    expect(updatedSession.content).toBe("新会话事件");
+    expect(updatedSession.category).toBe("偏好");
+    expect(fs.readFileSync(path.join(dataDir, "memory", "sessions", "sess1.jsonl"), "utf8")).toContain("新会话事件");
+    expect(fs.readFileSync(path.join(dataDir, "memory", "projects", "proj1.yaml"), "utf8")).toContain("新项目记忆");
+
+    const delProject = await routes.request(
+      `/api/memory/${encodeURIComponent(projectFact.id)}?scope=project&source=proj1`,
+      { method: "DELETE" },
+    );
+    expect(delProject.status).toBe(200);
+    const delSession = await routes.request(
+      `/api/memory/${encodeURIComponent(sessionFact.id)}?scope=session&source=sess1`,
+      { method: "DELETE" },
+    );
+    expect(delSession.status).toBe(200);
+    const after = await (await routes.request("/api/memory?scope=all")).json() as Array<{ id: string }>;
+    expect(after.some((fact) => fact.id === projectFact.id || fact.id === sessionFact.id)).toBe(false);
+    expect(fs.readFileSync(path.join(dataDir, "memory", "sessions", "sess1.jsonl"), "utf8")).not.toContain("新会话事件");
+
+    const missing = await routes.request(`/api/memory/${encodeURIComponent(projectFact.id)}?scope=project&source=proj1`, { method: "DELETE" });
+    expect(missing.status).toBe(404);
+  });
+
+  test("编辑/删除同样校验 scope 与 source，拒绝路径穿越", async () => {
+    const routes = app();
+    const badScope = await routes.request("/api/memory/x?scope=all", { method: "DELETE" });
+    expect(badScope.status).toBe(400);
+    const missingSource = await routes.request("/api/memory/x?scope=project", { method: "DELETE" });
+    expect(missingSource.status).toBe(400);
+    const traversalPut = await routes.request("/api/memory/x?scope=project&source=../escape", {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ content: "x" }),
+    });
+    expect(traversalPut.status).toBe(400);
+    const traversalSession = await routes.request("/api/memory/x?scope=session&source=../escape", { method: "DELETE" });
+    expect(traversalSession.status).toBe(400);
+    expect(fs.existsSync(path.join(dataDir, "memory", "escape.yaml"))).toBe(false);
+  });
+
   test("非法 key 被拒绝，不拼路径", async () => {
     const routes = app();
     const response = await routes.request("/api/memory", {

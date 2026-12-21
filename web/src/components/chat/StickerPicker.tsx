@@ -101,13 +101,24 @@ export function StickerPicker({ onSelect, onSendNow, onManage, onClose }: Sticke
         }
         if (packsRes.status === 'fulfilled') setPacks(packsRes.value.packs ?? [])
         if (settingsRes.status === 'fulfilled') {
-          setSettings(settingsRes.value.settings)
-          setPackId(settingsRes.value.settings.packId || 'all')
+          const loaded = settingsRes.value.settings
+          setSettings(loaded)
+          const active = loaded.packId
+            && loaded.packId !== 'all'
+            && !loaded.enabledPacks.includes(loaded.packId)
+            ? 'all'
+            : (loaded.packId || 'all')
+          setPackId(active)
         }
       })
       .finally(() => { if (!cancelled) setLoading(false) })
     return () => { cancelled = true }
   }, [])
+
+  useEffect(() => {
+    if (!settings) return
+    if (packId !== 'all' && !settings.enabledPacks.includes(packId)) setPackId('all')
+  }, [packId, settings])
 
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -154,7 +165,7 @@ export function StickerPicker({ onSelect, onSendNow, onManage, onClose }: Sticke
 
       <div className="mb-2 flex flex-wrap gap-1">
         <Button size="xs" variant={packId === 'all' ? 'secondary' : 'ghost'} onClick={() => setPackId('all')}>全部图库</Button>
-        {(packs.length ? packs : []).filter((p) => p.enabled || p.id === settings?.packId).map((p) => (
+        {(packs.length ? packs : []).filter((p) => p.enabled).map((p) => (
           <Button key={p.id} size="xs" variant={packId === p.id ? 'secondary' : 'ghost'} onClick={() => setPackId(p.id)} title={p.description}>
             {p.name}<span className="ml-1 text-muted-foreground">{p.count}</span>
           </Button>

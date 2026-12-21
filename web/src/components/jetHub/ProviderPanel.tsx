@@ -385,8 +385,8 @@ export function ProviderPanel({
                       <ActButton disabled={store.pending === 'retest-all'} title="逐个重测该渠道全部账号，并清掉已恢复的限流标记" onClick={() => void retestAll()}>重测全部</ActButton>
                     </>
                   )}
-                  <ActButton disabled={store.pending === 'provider-order'} title="上移该渠道（顺序即插件的自动选号优先级）" onClick={() => moveProviderItem(-1)}>↑</ActButton>
-                  <ActButton disabled={store.pending === 'provider-order'} title="下移该渠道" onClick={() => moveProviderItem(1)}>↓</ActButton>
+                  <ActButton disabled={store.pending === 'provider-order'} title="上移该渠道（顺序即插件的自动选号优先级）" ariaLabel="上移渠道" onClick={() => moveProviderItem(-1)}>↑</ActButton>
+                  <ActButton disabled={store.pending === 'provider-order'} title="下移该渠道" ariaLabel="下移渠道" onClick={() => moveProviderItem(1)}>↓</ActButton>
                   {canPermanentLock && (
                     <ActButton
                       active={permanentLockState?.locked}
@@ -538,7 +538,7 @@ export function ProviderPanel({
               {store.login && store.login.provider === current.id && (
                 <div className="border-l-2 border-link bg-[var(--nd-brand-wash)] py-3 pl-4">
                   <div className="mb-2 flex items-center justify-between">
-                    <span className="text-sm font-semibold text-foreground">{store.login.status === 'waiting' ? '等待浏览器授权…' : '登录会话'}</span>
+                    <span className="text-ui font-semibold text-foreground">{store.login.status === 'waiting' ? '等待浏览器授权…' : '登录会话'}</span>
                     {store.login.status === 'waiting' && <span className="font-mono text-micro text-muted-foreground">已轮询 {store.login.polls} 次</span>}
                   </div>
                   <p className="font-mono text-micro text-muted-foreground">插件可能已自动打开系统浏览器。若没有，请手动打开下面的链接完成授权；授权成功后该账号会自动出现在列表里。</p>
@@ -579,8 +579,8 @@ export function ProviderPanel({
                           {account.enabled === false ? '启用' : '停用'}
                         </ActButton>
                         <ActButton disabled={store.pending === `update:${account.id}`} title="修改账号备注名" onClick={() => void renameAccount(account)}>改名</ActButton>
-                        <ActButton title="上移（提高自动选号优先级）" onClick={() => void moveAccount(String(account.id), -1)}>↑</ActButton>
-                        <ActButton title="下移" onClick={() => void moveAccount(String(account.id), 1)}>↓</ActButton>
+                        <ActButton title="上移（提高自动选号优先级）" ariaLabel="上移账号" onClick={() => void moveAccount(String(account.id), -1)}>↑</ActButton>
+                        <ActButton title="下移" ariaLabel="下移账号" onClick={() => void moveAccount(String(account.id), 1)}>↓</ActButton>
                         {isCline && (
                           <ActButton disabled={Boolean(store.clineRequestLogLoading)} title="查看该账号最近发出的请求流水" onClick={() => openClineLog(String(account.id))}>请求日志</ActButton>
                         )}
@@ -606,7 +606,7 @@ export function ProviderPanel({
                       </div>
                       {isOpencode && proxyEditing === account.id && (
                         <div className="mt-2 flex flex-wrap items-center gap-2">
-                          <Input value={proxyDraft} placeholder="http://user:pass@host:port 或 socks5://host:port（留空 = 直连）" onChange={(e) => setProxyDraft(e.target.value)} className="max-w-sm" />
+                          <Input value={proxyDraft} placeholder="http://user:pass@host:port 或 socks5://host:port（留空 = 直连）" aria-label="出口代理地址" onChange={(e) => setProxyDraft(e.target.value)} className="max-w-sm" />
                           <Button size="xs" onClick={() => void saveProxy(account.id)}>保存</Button>
                           <ActButton disabled={store.pending === `opencode:test:${proxyDraft}`} onClick={() => void testProxy(account.id)}>测试</ActButton>
                           {proxyTestResult[account.id] && <span className="font-mono text-micro text-muted-foreground">{proxyTestResult[account.id]}</span>}

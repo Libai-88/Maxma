@@ -220,11 +220,19 @@ export default function MemoryView() {
     setEditCategory('preference')
   }
 
-  const saveEdit = async (id: string) => {
+  const memoryEntryQuery = (entry: Pick<MemoryLedgerFact, 'scope' | 'source'>): string => {
+    const params = new URLSearchParams()
+    if (entry.scope) params.set('scope', entry.scope)
+    if (entry.source) params.set('source', entry.source)
+    const query = params.toString()
+    return query ? `?${query}` : ''
+  }
+
+  const saveEdit = async (entry: MemoryLedgerFact) => {
     if (savingEdit || !editContent.trim()) return
     setSavingEdit(true)
     try {
-      await api.request(`/memory/${encodeURIComponent(id)}`, {
+      await api.request(`/memory/${encodeURIComponent(entry.id)}${memoryEntryQuery(entry)}`, {
         method: 'PUT',
         body: JSON.stringify({ content: editContent, category: editCategory }),
       })
@@ -239,10 +247,10 @@ export default function MemoryView() {
     }
   }
 
-  const handleDelete = async (id: string) => {
+  const handleDelete = async (entry: MemoryLedgerFact) => {
     if (!(await confirmAction({ title: '删除记忆', message: '确定删除此记忆？', confirmText: '删除', danger: true }))) return
     try {
-      await api.request(`/memory/${encodeURIComponent(id)}`, { method: 'DELETE' })
+      await api.request(`/memory/${encodeURIComponent(entry.id)}${memoryEntryQuery(entry)}`, { method: 'DELETE' })
       await loadFacts(false)
       toast.success('记忆已删除')
     } catch (error) {
@@ -303,7 +311,7 @@ export default function MemoryView() {
   }
 
   const prefillMemoryPrompt = () => {
-    navigate('/')
+    void navigate('/')
     let attempts = 0
     const apply = () => {
       const composer = document.querySelector<HTMLTextAreaElement>('[data-slot="composer"] textarea')
@@ -520,7 +528,7 @@ export default function MemoryView() {
                                 type="button"
                                 aria-label="删除记忆"
                                 title="删除"
-                                onClick={() => void handleDelete(entry.id)}
+                                onClick={() => void handleDelete(entry)}
                                 className="rounded-sm p-1.5 text-muted-foreground transition-colors duration-fast ease-standard hover:bg-[var(--nd-paper-sunken)] hover:text-destructive"
                               >
                                 <X className="size-3.5" />
@@ -538,7 +546,7 @@ export default function MemoryView() {
                                   <option key={cat} value={cat}>{categoryLabel(cat)}</option>
                                 ))}
                               </select>
-                              <Button size="sm" disabled={savingEdit || !editContent.trim()} onClick={() => void saveEdit(entry.id)}>
+                              <Button size="sm" disabled={savingEdit || !editContent.trim()} onClick={() => void saveEdit(entry)}>
                                 {savingEdit ? '保存中…' : '保存'}
                               </Button>
                               <Button size="sm" variant="ghost" onClick={cancelEdit}>取消</Button>

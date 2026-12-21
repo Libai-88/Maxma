@@ -75,14 +75,15 @@ export function NewProjectDialog({ open, onOpenChange, onCreated }: {
 
         <div className="space-y-3">
           <label className="block space-y-1.5">
-            <span className="text-sm font-medium text-foreground">项目名称</span>
+            <span className="text-ui font-medium text-foreground">项目名称</span>
             <Input value={title} onChange={(event) => setTitle(event.target.value)} maxLength={200} autoFocus placeholder="例如：热电材料周报" />
           </label>
           <div className="space-y-1.5">
-            <span className="text-sm font-medium text-foreground">工作区根（可选）</span>
+            <span className="text-ui font-medium text-foreground">工作区根（可选）</span>
             <div className="flex gap-2">
               <Input
-                className="font-mono text-xs"
+                className="font-mono text-caption"
+                aria-label="工作区根（可选）"
                 value={root}
                 onChange={(event) => setRoot(event.target.value)}
                 placeholder="绝对路径，例如 D:\\项目\\资料"
@@ -95,7 +96,7 @@ export function NewProjectDialog({ open, onOpenChange, onCreated }: {
             <p className="text-caption text-muted-foreground">项目任务的源工作区必须落在这个根内。</p>
           </div>
           <label className="block space-y-1.5">
-            <span className="text-sm font-medium text-foreground">项目指令（可选）</span>
+            <span className="text-ui font-medium text-foreground">项目指令（可选）</span>
             <Textarea
               className="min-h-24"
               value={instructions}
@@ -106,7 +107,7 @@ export function NewProjectDialog({ open, onOpenChange, onCreated }: {
         </div>
 
         {error && (
-          <p className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">{error}</p>
+          <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-ui text-destructive">{error}</p>
         )}
 
         <DialogFooter>

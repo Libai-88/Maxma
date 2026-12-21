@@ -24,6 +24,7 @@ export type OfficeSelection = {
   slide?: number
   sheet?: string
   cell?: string
+  paragraph?: number
 }
 
 interface OfficePreviewProps {
@@ -52,6 +53,16 @@ function columnLetter(index: number): string {
     value = Math.floor((value - 1) / 26)
   }
   return name
+}
+
+function docxParagraphIndex(host: HTMLElement, node: Node | null): number | undefined {
+  if (!node) return undefined
+  const element = node instanceof Element ? node : node.parentElement
+  const block = element?.closest('p')
+  if (!block || !host.contains(block)) return undefined
+  const paragraphs = Array.from(host.querySelectorAll('p'))
+  const index = paragraphs.indexOf(block as HTMLParagraphElement)
+  return index >= 0 ? index + 1 : undefined
 }
 
 function SheetTable({ sheet, onSelection }: { sheet: SheetPreview; onSelection?: (selection: OfficeSelection) => void }) {
@@ -210,7 +221,8 @@ function DocxPreview({ blob, onSelection }: { blob: Blob; onSelection?: (selecti
           const text = selection.toString().trim()
           const host = hostRef.current
           if (!host || !text || !host.contains(selection.anchorNode)) return
-          onSelection?.({ text })
+          const paragraph = docxParagraphIndex(host, selection.anchorNode)
+          onSelection?.({ text, ...(paragraph ? { paragraph } : {}) })
         }}
       />
     </div>

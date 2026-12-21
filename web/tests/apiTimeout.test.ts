@@ -18,9 +18,18 @@ describe('timeoutForUrl', () => {
     expect(timeoutForUrl('/api/sessions/abc/compact?keep_last=20')).toBe(130_000)
   })
 
-  test('workspace run 用长超时；其它 workspace 路径不受影响', () => {
-    expect(timeoutForUrl('/api/workspace/roots/r1/run')).toBe(130_000)
-    expect(timeoutForUrl('/api/workspace/roots/r1/files')).toBe(30_000)
+  test('workspace run 真实路由命中长超时；其它 workspace 路径不受影响', () => {
+    expect(timeoutForUrl('/workspace/run')).toBe(130_000)
+    expect(timeoutForUrl('/api/workspace/run')).toBe(130_000)
+    expect(timeoutForUrl('/workspace/run/cancel')).toBe(30_000)
+    expect(timeoutForUrl('/workspace/file')).toBe(30_000)
+    expect(timeoutForUrl('/workspace/roots/r1/files')).toBe(30_000)
+  })
+
+  test('git push / pr 命中长超时；普通 git 查询仍为 30s', () => {
+    expect(timeoutForUrl('/git/push')).toBe(130_000)
+    expect(timeoutForUrl('/git/pr')).toBe(130_000)
+    expect(timeoutForUrl('/git/status?root_id=r1')).toBe(30_000)
   })
 
   test('模型 OAuth 登录要等用户授权，不能按普通请求 30s 超时', () => {

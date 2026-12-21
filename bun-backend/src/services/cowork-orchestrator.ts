@@ -460,21 +460,40 @@ export class CoworkOrchestrator {
     const planId = str(payload.plan_id);
     if (!planId) throw new CoworkConflictError("计划审批缺少 plan_id");
     if (!task.session_id) throw new CoworkConflictError("任务没有 session_id");
-    const reply = await this.rpcSession(task.session_id, "plan_action", {
-      plan_id: planId,
-      action,
-      ...(reason ? { reason } : {}),
-      ...(modifiedPlan ? { modified_plan: modifiedPlan } : {}),
-    });
-    if (!reply.ok) throw new CoworkConflictError(reply.error ?? "plan_action failed");
+    const status = action === "approve" ? "approved" : action === "modify" ? "modified" : "rejected";
+    this.store.claimApproval(approvalId, status, reason || null);
+    let reply;
+    try {
+      reply = await this.rpcSession(task.session_id, "plan_action", {
+        plan_id: planId,
+        action,
+        ...(reason ? { reason } : {}),
+        ...(modifiedPlan ? { modified_plan: modifiedPlan } : {}),
+      });
+    } catch (error) {
+      this.store.releaseApprovalClaim(approvalId);
+      throw error;
+    }
+    if (!reply.ok) {
+      this.store.releaseApprovalClaim(approvalId);
+      throw new CoworkConflictError(reply.error ?? "plan_action failed");
+    }
     const matched = asRecord(reply.result).matched === true;
-    if (!matched) throw new CoworkConflictError("计划已超时或不在途，无法批准");
+    if (!matched) {
+      this.store.releaseApprovalClaim(approvalId);
+      throw new CoworkConflictError("计划已超时或不在途，无法批准");
+    }
     if (action !== "reject") {
       // 批准/修改后才放开写工具；计划期只暴露只读工具。
-      this.applyToolPhase(task.session_id, false);
+      try {
+        this.applyToolPhase(task.session_id, false);
+        this.rememberSession(task, latest.id);
+      } catch (error) {
+        this.store.releaseApprovalClaim(approvalId);
+        throw error;
+      }
     }
-    const status = action === "approve" ? "approved" : action === "modify" ? "modified" : "rejected";
-    this.store.resolveApproval(approvalId, status, reason || null);
+    this.store.finalizeApproval(approvalId);
     if (action === "reject") {
       if (task.status === "awaiting_plan") this.store.transitionTask(task.id, "planning");
       this.store.appendEvent(task.id, approval.run_id, "cowork.plan.rejected", { reason });
@@ -491,7 +510,10 @@ export class CoworkOrchestrator {
     if (approval.kind !== "tool") throw new CoworkConflictError("审批不是工具审批");
     if (approval.status !== "pending") throw new CoworkConflictError(`审批已处理：${approval.status}`);
     const task = this.store.getTask(approval.task_id);
-    if (task.status !== "awaiting_approval") throw new CoworkConflictError(`当前状态 ${task.status} 不需要工具审批`);
+    const hasPendingToolApproval = this.store.getPendingApprovals(task.id).some((item) => item.kind === "tool");
+    if (task.status !== "awaiting_approval" && !(task.status === "running" && hasPendingToolApproval)) {
+      throw new CoworkConflictError(`当前状态 ${task.status} 不需要工具审批`);
+    }
     const latest = this.store.getLatestRun(task.id);
     if (!latest || (approval.run_id && approval.run_id !== latest.id)) {
       throw new CoworkConflictError("工具审批不属于当前运行");
@@ -506,12 +528,22 @@ export class CoworkOrchestrator {
     const interactionId = str(payload.interaction_id);
     if (!interactionId) throw new CoworkConflictError("工具审批缺少 interaction_id");
     if (!task.session_id) throw new CoworkConflictError("任务没有 session_id");
-    const reply = await this.rpcSession(task.session_id, "user_response", {
-      interaction_id: interactionId,
-      response: approved ? "yes" : "no",
-    });
-    if (!reply.ok) throw new CoworkConflictError(reply.error ?? "user_response failed");
-    this.store.resolveApproval(approvalId, approved ? "approved" : "rejected", reason || null);
+    this.store.claimApproval(approvalId, approved ? "approved" : "rejected", reason || null);
+    let reply;
+    try {
+      reply = await this.rpcSession(task.session_id, "user_response", {
+        interaction_id: interactionId,
+        response: approved ? "yes" : "no",
+      });
+    } catch (error) {
+      this.store.releaseApprovalClaim(approvalId);
+      throw error;
+    }
+    if (!reply.ok) {
+      this.store.releaseApprovalClaim(approvalId);
+      throw new CoworkConflictError(reply.error ?? "user_response failed");
+    }
+    this.store.finalizeApproval(approvalId);
     if (task.status === "awaiting_approval") this.store.transitionTask(task.id, "running");
     this.store.appendEvent(task.id, approval.run_id, "cowork.tool.decided", {
       approved,

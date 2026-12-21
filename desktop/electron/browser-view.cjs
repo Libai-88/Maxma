@@ -82,6 +82,7 @@ function createBrowserController({
   partition = "persist:maxma-browser",
   downloadsDir,
   policyPath,
+  getAllowedUploadRoots,
   maxDownloads = MAX_DOWNLOAD_RECORDS,
   maxDownloadBytes = MAX_DOWNLOAD_BYTES,
 }) {
@@ -217,7 +218,7 @@ function createBrowserController({
     browserSession = electronSession.fromPartition(partition);
     browserSession.setPermissionRequestHandler((_webContents, _permission, callback) => callback(false));
     browserSession.webRequest.onBeforeRequest(
-      { urls: ["http://*/*", "https://*/*"] },
+      { urls: ["http://*/*", "https://*/*", "ws://*/*", "wss://*/*"] },
       (details, callback) => {
         const host = hostOf(details.url);
         if (host && isHostAllowed(host, netPolicy)) {
@@ -351,7 +352,10 @@ function createBrowserController({
       emit();
     });
     contents.on("did-stop-loading", () => emit());
-    contents.on("did-navigate", () => emit());
+    contents.on("did-navigate", (_event, url, httpResponseCode, httpStatusText) => {
+      try { tab.cdp.recordNavigation(url, httpResponseCode, httpStatusText); } catch { /* diagnostics best effort */ }
+      emit();
+    });
     contents.on("did-navigate-in-page", () => emit());
     contents.on("page-title-updated", () => emit());
     contents.on("did-fail-load", (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
@@ -395,7 +399,7 @@ function createBrowserController({
     const tab = {
       id: `tab-${++tabSeq}`,
       view,
-      cdp: createCdpBrowser(() => view),
+      cdp: createCdpBrowser(() => view, { getAllowedUploadRoots }),
       lastError: null,
       createdAt: Date.now(),
     };
@@ -416,7 +420,13 @@ function createBrowserController({
     assertNetworkAllowed(url);
     tab.lastError = null;
     try {
-      await tab.view.webContents.loadURL(url);
+      // 先启动导航再挂 CDP：在未开始导航的隐藏 WebContentsView 上直接
+      // debugger.sendCommand 会挂起；导航开始后 attach 才能立刻拿到后续
+      // 子资源请求，主文档由 did-navigate 补记。
+      const loadPromise = tab.view.webContents.loadURL(url);
+      loadPromise.catch(() => undefined);
+      await tab.cdp.attach().catch(() => undefined);
+      await loadPromise;
       return tab;
     } catch (error) {
       // 下载导航（Content-Disposition: attachment）在 Chromium 里会以
@@ -735,6 +745,22 @@ function createBrowserController({
       const result = await tab.cdp.console({ clear: args.clear === true });
       return tabResult(tab, { action, ...result });
     }
+    if (action === "network") {
+      const result = await tab.cdp.network({ clear: args.clear === true });
+      return tabResult(tab, {
+        action,
+        ...result,
+        blocked: blocked.filter((item) => !item.tabId || item.tabId === tab.id).slice(0, MAX_BLOCKED_RECORDS),
+      });
+    }
+    if (action === "performance") {
+      const result = await tab.cdp.performance();
+      return tabResult(tab, { action, ...result });
+    }
+    if (action === "dialogs") {
+      const result = tab.cdp.dialogs({ clear: args.clear === true });
+      return tabResult(tab, { action, ...result });
+    }
     if (action === "scroll") {
       const dx = Math.max(-5000, Math.min(5000, Number(args.dx) || 0));
       const dy = Math.max(-100000, Math.min(100000, Number(args.dy) || 0));
@@ -776,6 +802,32 @@ function createBrowserController({
     if (!target.startsWith(`${root}${path.sep}`)) throw new Error("拒绝打开下载目录以外的路径");
     if (!fs.existsSync(target)) throw new Error("下载文件不存在");
     shell.showItemInFolder(target);
+  }
+
+  async function diagnostics(tab = getActiveTab()) {
+    if (!tab) throw new Error("浏览器尚未创建");
+    await tab.cdp.attach().catch(() => undefined);
+    const [networkResult, consoleResult, performanceResult] = await Promise.all([
+      tab.cdp.network(),
+      tab.cdp.console(),
+      tab.cdp.performance(),
+    ]);
+    const dialogResult = tab.cdp.dialogs();
+    const info = tabState(tab);
+    return {
+      tabId: tab.id,
+      url: info.url,
+      title: info.title,
+      capturedAt: Date.now(),
+      network: {
+        ...networkResult,
+        blocked: blocked.filter((item) => !item.tabId || item.tabId === tab.id).slice(0, MAX_BLOCKED_RECORDS),
+      },
+      console: consoleResult,
+      performance: performanceResult,
+      dialog: dialogResult.pending,
+      recentDialogs: dialogResult.recent,
+    };
   }
 
   function registerIpc(ipcMain) {
@@ -833,7 +885,9 @@ function createBrowserController({
 
     ipcMain.handle("maxma:browser:back", async (event) => {
       assertTrusted(event);
-      const contents = getActiveTab()?.view.webContents;
+      const tab = getActiveTab();
+      if (tab) await tab.cdp.attach().catch(() => undefined);
+      const contents = tab?.view.webContents;
       if (contents?.navigationHistory?.canGoBack?.()) contents.navigationHistory.goBack();
       else contents?.goBack?.();
       setTimeout(() => emit(), 80);
@@ -842,7 +896,9 @@ function createBrowserController({
 
     ipcMain.handle("maxma:browser:forward", async (event) => {
       assertTrusted(event);
-      const contents = getActiveTab()?.view.webContents;
+      const tab = getActiveTab();
+      if (tab) await tab.cdp.attach().catch(() => undefined);
+      const contents = tab?.view.webContents;
       if (contents?.navigationHistory?.canGoForward?.()) contents.navigationHistory.goForward();
       else contents?.goForward?.();
       setTimeout(() => emit(), 80);
@@ -851,7 +907,9 @@ function createBrowserController({
 
     ipcMain.handle("maxma:browser:reload", async (event) => {
       assertTrusted(event);
-      getActiveTab()?.view.webContents.reload();
+      const tab = getActiveTab();
+      if (tab) await tab.cdp.attach().catch(() => undefined);
+      tab?.view.webContents.reload();
     });
 
     ipcMain.handle("maxma:browser:stop", async (event) => {
@@ -892,6 +950,18 @@ function createBrowserController({
       await session.clearCache();
       return state();
     });
+
+    ipcMain.handle("maxma:browser:diagnostics", async (event) => {
+      assertTrusted(event);
+      return diagnostics(ensureTab());
+    });
+
+    ipcMain.handle("maxma:browser:handle-dialog", async (event, payload) => {
+      assertTrusted(event);
+      const tab = ensureTab();
+      await tab.cdp.handleDialog(payload && typeof payload === "object" ? payload : {});
+      return diagnostics(tab);
+    });
   }
 
   return {
@@ -902,6 +972,7 @@ function createBrowserController({
     capturePage,
     captureData,
     pickElement,
+    diagnostics,
     getBounds,
     agentExecute,
     setNetworkPolicy,

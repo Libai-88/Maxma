@@ -388,11 +388,18 @@ export function createSubagentTool(deps: CreateSubagentToolDeps): ToolDefinition
       ): Promise<void> => {
         const label = node.label
         const startedAt = Date.now()
+        const STOP = Symbol("subagent-stopped")
         let session: AgentSession | undefined
         let worktree: Worktree | undefined
         let timer: ReturnType<typeof setTimeout> | undefined
         let timedOut = false
         let cancelled = false
+        let abandoned = false
+        let signalStop: (() => void) | undefined
+        const stopped = new Promise<typeof STOP>((resolve) => {
+          signalStop = () => resolve(STOP)
+        })
+        const timeoutError = () => new Error(`${SUBAGENT_TIMEOUT_PREFIX}（${Math.round(limits.timeoutMs / 1000)}s）`)
         const abortChild = () => {
           try {
             void session?.abort().catch(() => {})
@@ -403,13 +410,33 @@ export function createSubagentTool(deps: CreateSubagentToolDeps): ToolDefinition
         const onParentAbort = () => {
           cancelled = true
           abortChild()
+          signalStop?.()
         }
         try {
-          if (abortSignal?.aborted) throw new Error(SUBAGENT_CANCEL_MESSAGE)
-          if (writable) worktree = await createIsolatedWorktree(deps.cwd)
+          if (abortSignal?.aborted) {
+            cancelled = true
+            throw new Error(SUBAGENT_CANCEL_MESSAGE)
+          }
+          timer = setTimeout(() => {
+            timedOut = true
+            abortChild()
+            signalStop?.()
+          }, limits.timeoutMs)
+          abortSignal?.addEventListener("abort", onParentAbort, { once: true })
+          if (writable) {
+            const pendingWorktree = createIsolatedWorktree(deps.cwd).then((created) => {
+              if (abandoned) void cleanupWorktree(created)
+              return created
+            })
+            const worktreeResult = await Promise.race([pendingWorktree, stopped])
+            if (worktreeResult === STOP) {
+              throw timedOut ? timeoutError() : new Error(SUBAGENT_CANCEL_MESSAGE)
+            }
+            worktree = worktreeResult
+          }
           const childCwd = worktree?.dir ?? deps.cwd
           const childModel = deps.getModel ? deps.getModel() : deps.model
-          session = await factory({
+          const pendingSession = factory({
             cwd: childCwd,
             inMemory: true,
             tools: subagentToolNames(writable, allowBash),
@@ -419,15 +446,21 @@ export function createSubagentTool(deps: CreateSubagentToolDeps): ToolDefinition
             systemPrompt: subagentSystemPrompt(writable, allowBash),
             ...(deps.modelRuntime ? { modelRuntime: deps.modelRuntime } : {}),
             ...(childModel ? { model: childModel } : {}),
+          }).then((created) => {
+            if (abandoned) {
+              try { created.dispose() } catch { /* 已释放 */ }
+            }
+            return created
           })
-          if (abortSignal?.aborted) throw new Error(SUBAGENT_CANCEL_MESSAGE)
-          timer = setTimeout(() => {
-            timedOut = true
-            abortChild()
-          }, limits.timeoutMs)
-          abortSignal?.addEventListener("abort", onParentAbort, { once: true })
+          const sessionResult = await Promise.race([pendingSession, stopped])
+          if (sessionResult === STOP) {
+            throw timedOut ? timeoutError() : new Error(SUBAGENT_CANCEL_MESSAGE)
+          }
+          session = sessionResult
+          if (timedOut) throw timeoutError()
+          if (cancelled || abortSignal?.aborted) throw new Error(SUBAGENT_CANCEL_MESSAGE)
           await session.prompt(node.prompt)
-          if (timedOut) throw new Error(`${SUBAGENT_TIMEOUT_PREFIX}（${Math.round(limits.timeoutMs / 1000)}s）`)
+          if (timedOut) throw timeoutError()
           if (cancelled) throw new Error(SUBAGENT_CANCEL_MESSAGE)
           const { output, usage, rawUsage } = readResult(session)
           const patchInfo = worktree ? await worktreePatch(worktree) : undefined
@@ -475,6 +508,7 @@ export function createSubagentTool(deps: CreateSubagentToolDeps): ToolDefinition
             error: reason,
           }
         } finally {
+          abandoned = true
           if (timer !== undefined) clearTimeout(timer)
           abortSignal?.removeEventListener("abort", onParentAbort)
           try { session?.dispose() } catch { /* 已释放 */ }

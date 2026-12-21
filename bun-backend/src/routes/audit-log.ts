@@ -41,7 +41,10 @@ function loadAgentRecords(limit = 2000): AuditRecord[] {
     if (!fs.existsSync(file)) return [];
     const lines = fs.readFileSync(file, "utf8").split(/\r?\n/).filter(Boolean);
     const records: AuditRecord[] = [];
-    for (const line of lines.slice(-limit)) {
+    const selected = !Number.isFinite(limit) || limit <= 0 || limit >= lines.length
+      ? lines
+      : lines.slice(-limit);
+    for (const line of selected) {
       try {
         const parsed = JSON.parse(line) as unknown;
         if (parsed && typeof parsed === "object") records.push(parsed as AuditRecord);
@@ -295,7 +298,7 @@ export function createAuditLogRoutes(): Hono {
   });
 
   app.get("/api/audit-log/stats", (c) => {
-    return c.json({ stats: computeStats([...loadRecords(), ...loadAgentRecords()]) });
+    return c.json({ stats: computeStats([...loadRecords(), ...loadAgentRecords(Number.POSITIVE_INFINITY)]) });
   });
 
   app.post("/api/audit-log/clear", (c) => {

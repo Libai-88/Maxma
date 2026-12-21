@@ -18,8 +18,12 @@ import {
   importMemoryBundle,
   listMemories,
   loadYamlDocument,
+  localTimestamp,
   memoryStats as layerStats,
   personaMemoryPath,
+  projectsDir,
+  safeMemoryKey,
+  sessionsDir,
   type MemoryScope,
 } from "../services/memory-store";
 import * as fs from "node:fs";
@@ -45,6 +49,51 @@ function writeDocument(filePath: string, document: Record<string, unknown>): voi
     }
     throw err;
   }
+}
+
+type MemoryLayer = MemoryScope;
+
+interface MemoryTarget {
+  scope: MemoryLayer;
+  file: string;
+  /** 读取 JSONL 时用于生成缺 id 条目的投影 id（source 文件名）。 */
+  source?: string;
+}
+
+function resolveMemoryTarget(scopeRaw: unknown, sourceRaw: unknown): MemoryTarget {
+  const scope: MemoryLayer = scopeRaw === undefined || scopeRaw === "" || scopeRaw === null
+    ? "persona"
+    : scopeRaw === "persona" || scopeRaw === "project" || scopeRaw === "session"
+      ? scopeRaw
+      : (() => { throw new Error("无效 scope，仅支持 persona/project/session") })();
+  if (scope === "persona") return { scope, file: memoryFilePath() };
+  const source = typeof sourceRaw === "string" ? sourceRaw.trim() : "";
+  if (!source) throw new Error(scope === "project" ? "项目层记忆需要 source（项目 key）" : "会话层记忆需要 source（会话 key）");
+  const key = safeMemoryKey(source, scope === "project" ? "project key" : "session key");
+  return scope === "project"
+    ? { scope, file: path.join(projectsDir(), `${key}.yaml`), source: key }
+    : { scope, file: path.join(sessionsDir(), `${key}.jsonl`), source: key };
+}
+
+function writeTextAtomic(filePath: string, content: string): void {
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  const tmp = `${filePath}.${process.pid}.${Date.now()}.tmp`;
+  fs.writeFileSync(tmp, content, "utf8");
+  try {
+    fs.renameSync(tmp, filePath);
+  } catch (err) {
+    try { fs.rmSync(tmp, { force: true }); } catch { /* best-effort */ }
+    throw err;
+  }
+}
+
+const MAX_MEMORY_FILE_BYTES = 8 * 1024 * 1024;
+
+function readSessionLines(filePath: string): string[] {
+  if (!fs.existsSync(filePath)) return [];
+  const stat = fs.statSync(filePath);
+  if (!stat.isFile() || stat.size > MAX_MEMORY_FILE_BYTES) throw new Error("会话记忆文件不可读或超过大小上限");
+  return fs.readFileSync(filePath, "utf8").split(/\r?\n/);
 }
 
 function parseScope(value: string | undefined): MemoryScope | "all" {
@@ -149,44 +198,101 @@ export function createMemoryRoutes(): Hono {
 
   app.delete("/api/memory/:memoryId", (c) => {
     const memoryId = c.req.param("memoryId");
-    const file = memoryFilePath();
-    const document = loadYamlDocument(file);
-    if (document === null) return c.json({ detail: "记忆存储不可读" }, 503);
-
-    const matchingKey = Object.keys(document).find(
-      (key) => key === memoryId && key !== PROJECTION_OPERATIONS_KEY,
-    );
-    if (matchingKey === undefined) {
-      return c.json({ detail: `未找到 ID 为 ${memoryId} 的记忆` }, 404);
+    try {
+      const target = resolveMemoryTarget(c.req.query("scope"), c.req.query("source") ?? c.req.query("key"));
+      if (target.scope === "session") {
+        const lines = readSessionLines(target.file);
+        let found = false;
+        const remaining: string[] = [];
+        for (const line of lines) {
+          if (!line.trim()) continue;
+          try {
+            const parsed = JSON.parse(line) as { id?: unknown };
+            if (parsed && typeof parsed === "object" && parsed.id === memoryId) {
+              found = true;
+              continue;
+            }
+          } catch { /* 坏行原样保留 */ }
+          remaining.push(line);
+        }
+        if (!found) return c.json({ detail: `未找到 ID 为 ${memoryId} 的记忆` }, 404);
+        writeTextAtomic(target.file, remaining.length ? `${remaining.join("\n")}\n` : "");
+        return c.json({ status: "deleted", id: memoryId, scope: target.scope });
+      }
+      const document = loadYamlDocument(target.file);
+      if (document === null) return c.json({ detail: "记忆存储不可读" }, 503);
+      const matchingKey = Object.keys(document).find(
+        (key) => key === memoryId && key !== PROJECTION_OPERATIONS_KEY,
+      );
+      if (matchingKey === undefined) {
+        return c.json({ detail: `未找到 ID 为 ${memoryId} 的记忆` }, 404);
+      }
+      delete document[matchingKey];
+      writeDocument(target.file, document);
+      return c.json({ status: "deleted", id: memoryId, scope: target.scope });
+    } catch (error) {
+      return c.json({ detail: error instanceof Error ? error.message : String(error) }, 400);
     }
-    delete document[matchingKey];
-    writeDocument(file, document);
-    return c.json({ status: "deleted", id: memoryId });
   });
 
   app.put("/api/memory/:memoryId", async (c) => {
     const memoryId = c.req.param("memoryId");
-    const body = (await c.req.json().catch(() => ({}))) as { content?: string; category?: string };
-    const file = memoryFilePath();
-    const document = loadYamlDocument(file);
-    if (document === null) return c.json({ detail: "记忆存储不可读" }, 503);
-
-    const matchingKey = Object.keys(document).find(
-      (key) => key === memoryId && key !== PROJECTION_OPERATIONS_KEY,
-    );
-    if (matchingKey === undefined) {
-      return c.json({ detail: `未找到 ID 为 ${memoryId} 的记忆` }, 404);
+    const body = (await c.req.json().catch(() => ({}))) as {
+      content?: string;
+      category?: string;
+      scope?: unknown;
+      source?: unknown;
+      key?: unknown;
+    };
+    try {
+      const target = resolveMemoryTarget(
+        c.req.query("scope") ?? body.scope,
+        c.req.query("source") ?? body.source ?? body.key ?? c.req.query("key"),
+      );
+      if (target.scope === "session") {
+        const lines = readSessionLines(target.file);
+        let matched = false;
+        const updatedLines: string[] = [];
+        for (const line of lines) {
+          if (!line.trim()) continue;
+          let output = line;
+          try {
+            const parsed = JSON.parse(line) as Record<string, unknown>;
+            if (parsed && typeof parsed === "object" && parsed.id === memoryId) {
+              matched = true;
+              if (typeof body.content === "string") parsed.content = body.content;
+              if (typeof body.category === "string") parsed.category = body.category;
+              parsed.updatedAt = localTimestamp();
+              output = JSON.stringify(parsed);
+            }
+          } catch { /* 坏行原样保留 */ }
+          updatedLines.push(output);
+        }
+        if (!matched) return c.json({ detail: `未找到 ID 为 ${memoryId} 的记忆` }, 404);
+        writeTextAtomic(target.file, `${updatedLines.join("\n")}\n`);
+        return c.json({ status: "updated", id: memoryId, scope: target.scope });
+      }
+      const document = loadYamlDocument(target.file);
+      if (document === null) return c.json({ detail: "记忆存储不可读" }, 503);
+      const matchingKey = Object.keys(document).find(
+        (key) => key === memoryId && key !== PROJECTION_OPERATIONS_KEY,
+      );
+      if (matchingKey === undefined) {
+        return c.json({ detail: `未找到 ID 为 ${memoryId} 的记忆` }, 404);
+      }
+      const entry = document[matchingKey];
+      if (entry === null || typeof entry !== "object") {
+        return c.json({ detail: "记忆条目格式异常" }, 400);
+      }
+      const mutable = entry as Record<string, unknown>;
+      if (typeof body.content === "string") mutable.description = body.content;
+      if (typeof body.category === "string") mutable.theme = body.category;
+      document[matchingKey] = mutable;
+      writeDocument(target.file, document);
+      return c.json({ status: "updated", id: memoryId, scope: target.scope });
+    } catch (error) {
+      return c.json({ detail: error instanceof Error ? error.message : String(error) }, 400);
     }
-    const entry = document[matchingKey];
-    if (entry === null || typeof entry !== "object") {
-      return c.json({ detail: "记忆条目格式异常" }, 400);
-    }
-    const mutable = entry as Record<string, unknown>;
-    if (body.content !== undefined && body.content !== null) mutable.description = body.content;
-    if (body.category !== undefined && body.category !== null) mutable.theme = body.category;
-    document[matchingKey] = mutable;
-    writeDocument(file, document);
-    return c.json({ status: "updated", id: memoryId });
   });
 
   return app;

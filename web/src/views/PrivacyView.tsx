@@ -29,6 +29,33 @@ const storageItems: StorageItem[] = [
 
 const emptyStats: AuditLogStats = { total: 0, by_type: {}, by_status: {}, top_targets: [] }
 
+const AUDIT_TYPE_LABELS: Record<string, string> = {
+  api_call: 'API 调用',
+  file_access: '文件访问',
+  config_change: '配置变更',
+  session: '会话',
+  tool: '工具调用',
+  auth: '认证',
+}
+
+const AUDIT_STATUS_LABELS: Record<string, string> = {
+  ok: '成功',
+  success: '成功',
+  allowed: '已允许',
+  denied: '已拒绝',
+  blocked: '已阻止',
+  error: '失败',
+  failed: '失败',
+}
+
+function auditTypeLabel(type: string): string {
+  return AUDIT_TYPE_LABELS[type] ?? type
+}
+
+function auditStatusLabel(status: string): string {
+  return AUDIT_STATUS_LABELS[status] ?? status
+}
+
 function isOmpDisabledError(msg: string): boolean {
   return /404/.test(msg) && /OMP replaces/i.test(msg)
 }
@@ -230,7 +257,7 @@ export default function PrivacyView() {
                 {Object.entries(auditStats.by_type).slice(0, 5).map(([type, count]) => (
                   <div key={type}>
                     <span className="privacy-metric-value">{count}</span>
-                    <span className="privacy-metric-label">{type}</span>
+                    <span className="privacy-metric-label">{auditTypeLabel(type)}</span>
                   </div>
                 ))}
               </div>
@@ -285,9 +312,9 @@ export default function PrivacyView() {
                 {auditLog.map((entry, idx) => (
                   <div key={idx} className="privacy-log-row">
                     <span className="privacy-log-time">{formatDate(entry.timestamp, '-')}</span>
-                    <span className="privacy-log-type">{entry.type}</span>
+                    <span className="privacy-log-type">{auditTypeLabel(entry.type)}</span>
                     <span className="privacy-log-target" title={entry.target}>{entry.target}</span>
-                    <span className="privacy-log-status">{entry.status}</span>
+                    <span className="privacy-log-status">{auditStatusLabel(entry.status)}</span>
                   </div>
                 ))}
               </div>
@@ -323,7 +350,7 @@ export default function PrivacyView() {
           </div>
         </Disclosure>
         {actionMessage && (
-          <div className={'mt-3 border-l-2 py-1 pl-3 font-mono text-micro ' + (actionMessageType === 'ok' ? 'border-link text-foreground' : 'border-destructive text-destructive')}>
+          <div role="status" className={'mt-3 border-l-2 py-1 pl-3 font-mono text-micro ' + (actionMessageType === 'ok' ? 'border-link text-foreground' : 'border-destructive text-destructive')}>
             {actionMessage}
           </div>
         )}

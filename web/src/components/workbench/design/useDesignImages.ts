@@ -66,7 +66,7 @@ async function persistDesignAsset(source: string, name: string, mimeHint: string
     createdAt: Date.now(),
   }
   const stored = await saveDesignAsset(asset)
-  void stored
+  if (!stored) throw new Error('浏览器存储不可用，图片无法持久化')
   imageCache.set(asset.id, finalImage)
   return asset
 }

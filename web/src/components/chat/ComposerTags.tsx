@@ -7,6 +7,7 @@ import {
   Image as ImageIcon,
   Layers,
   LoaderCircle,
+  MessageSquareText,
   Quote,
   Wrench,
   X,
@@ -165,9 +166,9 @@ export function ComposerTags({
       {contextItems.map((item) => (
         <TagShell
           key={item.id}
-          icon={<Layers className="size-3.5" />}
+          icon={item.annotation ? <MessageSquareText className="size-3.5" /> : <Layers className="size-3.5" />}
           title={item.label}
-          subtitle={item.kind}
+          subtitle={item.annotation ? `批注 · ${item.annotation.comment.slice(0, 42)}` : item.kind}
           onRemove={() => onRemoveContext(item.id)}
         />
       ))}

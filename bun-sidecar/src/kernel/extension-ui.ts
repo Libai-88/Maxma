@@ -125,13 +125,20 @@ export function createExtensionUiBridge(deps: CreateExtensionUiBridgeDeps): Exte
     onTimeout: () => ExtensionUiReply,
   ): Promise<ExtensionUiReply> {
     return new Promise<ExtensionUiReply>((resolve) => {
+      if (opts?.signal?.aborted) {
+        resolve({ cancelled: true });
+        return;
+      }
       const id = newId();
       const ms = opts?.timeout && opts.timeout > 0 ? opts.timeout : fallbackTimeout;
+      let removeAbortListener: (() => void) | undefined;
 
       const finish = (reply: ExtensionUiReply): void => {
         const entry = pending.get(id);
         if (!entry) return;
         clearTimeout(entry.timer);
+        removeAbortListener?.();
+        removeAbortListener = undefined;
         pending.delete(id);
         resolve(reply);
       };
@@ -144,7 +151,11 @@ export function createExtensionUiBridge(deps: CreateExtensionUiBridgeDeps): Exte
       pending.set(id, entry);
 
       // 官方 signal：扩展可主动撤下对话框（如用户已切走页面）。
-      opts?.signal?.addEventListener("abort", () => finish({ cancelled: true }), { once: true });
+      if (opts?.signal) {
+        const onAbort = () => finish({ cancelled: true });
+        opts.signal.addEventListener("abort", onAbort, { once: true });
+        removeAbortListener = () => opts.signal?.removeEventListener("abort", onAbort);
+      }
 
       deps.emit({
         type: "extension_ui_request",

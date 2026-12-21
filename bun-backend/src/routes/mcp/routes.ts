@@ -174,7 +174,7 @@ export function createMcpRoutes(deps: McpDeps): Hono {
   });
 
   // DELETE /mcp/servers/{id}
-  app.delete("/api/mcp/servers/:serverId", (c) => {
+  app.delete("/api/mcp/servers/:serverId", async (c) => {
     const serverId = c.req.param("serverId");
     try {
       const entries = loadRaw();
@@ -183,6 +183,13 @@ export function createMcpRoutes(deps: McpDeps): Hono {
       const removed = entries.find((e) => e.server_id === serverId)!;
       saveRaw(newEntries);
       const result = reloadView(newEntries);
+      for (const sid of [...deps.sessions.keys()]) {
+        try {
+          await deps.callRpc("reload_mcp_for_session", { session_id: sid });
+        } catch {
+          /* 单个会话刷新失败不影响删除落盘 */
+        }
+      }
       return c.json({ ...result, status: "deleted", removed: removed.server_id });
     } catch (err) {
       return fail(c, err);

@@ -170,6 +170,49 @@ async function main() {
     throw new Error(`console 没有拿到页面日志：${JSON.stringify(logs)}`);
   }
 
+  // 诊断读取、网络空闲等待和对话框处理。
+  await call(browserActTool(), "e2e-wait-visible", { action: "wait", selector: "#greet", state: "visible", timeoutMs: 1000 });
+  await call(browserActTool(), "e2e-wait-hidden", { action: "wait", selector: "#hidden-note", state: "hidden", timeoutMs: 1000 });
+  await call(browserActTool(), "e2e-slow-click", { action: "click", selector: "#slow" });
+  const networkIdle = jsonOf(
+    await call(browserActTool(), "e2e-wait-network", { action: "waitForNetworkIdle", timeoutMs: 3000, idleMs: 200 }),
+    "waitForNetworkIdle",
+  );
+  if (networkIdle.acted !== "waitForNetworkIdle" || typeof networkIdle.waitedMs !== "number") {
+    throw new Error(`waitForNetworkIdle 没有完成：${JSON.stringify(networkIdle)}`);
+  }
+  const network = jsonOf(await call(browserReadTool(), "e2e-network", { action: "network" }), "network");
+  const slowEntry = (network.requests ?? []).find((item) => String(item.url).includes("/slow"));
+  if (!slowEntry || !String(slowEntry.url).includes("token=REDACTED") || String(slowEntry.url).includes("secret")) {
+    throw new Error(`网络诊断没有捕获或正确脱敏 /slow 请求：${JSON.stringify(network).slice(0, 1200)}`);
+  }
+  if (slowEntry.status !== 200 || slowEntry.failed) {
+    throw new Error(`网络诊断的 /slow 状态不对：${JSON.stringify(slowEntry)}`);
+  }
+  const performanceDiag = jsonOf(await call(browserReadTool(), "e2e-performance", { action: "performance" }), "performance");
+  if (!performanceDiag.metrics || typeof performanceDiag.metrics !== "object" || !performanceDiag.navigation) {
+    throw new Error(`性能诊断缺少指标：${JSON.stringify(performanceDiag).slice(0, 800)}`);
+  }
+
+  await call(browserActTool(), "e2e-confirm-click", { action: "click", selector: "#confirm" });
+  let dialogs = null;
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    dialogs = jsonOf(await call(browserReadTool(), `e2e-dialogs-${attempt}`, { action: "dialogs" }), "dialogs");
+    if (dialogs.pending) break;
+  }
+  if (!dialogs?.pending || dialogs.pending.type !== "confirm") {
+    throw new Error(`没有捕获到页面确认对话框：${JSON.stringify(dialogs)}`);
+  }
+  const handledDialog = jsonOf(
+    await call(browserActTool(), "e2e-dialog-accept", { action: "handleDialog", accept: true }),
+    "handleDialog",
+  );
+  if (!handledDialog.handled || !handledDialog.accepted) {
+    throw new Error(`handleDialog 没有接受对话框：${JSON.stringify(handledDialog)}`);
+  }
+  await call(browserActTool(), "e2e-wait-dialog", { action: "wait", text: "Dialog accepted", timeoutMs: 2000 });
+
   const badRef = textOf(
     await call(browserActTool(), "e2e-bad-ref", { action: "click", ref: "e999" }),
   );
@@ -278,6 +321,17 @@ async function main() {
     clickResult: expected,
     evaluated: evaluated.value,
     consoleLog: (logs.logs ?? []).find((entry) => String(entry.text).includes("maxma-greeted"))?.text,
+    networkDiagnostics: {
+      requestCount: network.requests?.length ?? 0,
+      slowUrl: slowEntry.url,
+      slowStatus: slowEntry.status,
+      networkIdleMs: networkIdle.waitedMs,
+    },
+    performanceDiagnostics: {
+      navigation: performanceDiag.navigation,
+      metricCount: Object.keys(performanceDiag.metrics ?? {}).length,
+    },
+    dialogHandled: handledDialog.dialog?.type,
     invalidRefRejected: badRef.slice(0, 160),
     tabCountBefore: tabsBefore.tabs.length,
     tabCountAfterNew: tabsAfter.tabs.length,

@@ -5,12 +5,20 @@
  * 计划来自 ChatTurn.planCard。这里只做投影与展示，不修改执行引擎状态。
  */
 
-import { ListTodo } from 'lucide-react'
+import { useState } from 'react'
+import { ListTodo, MessageSquarePlus } from 'lucide-react'
 
 import { cn } from '@/lib/utils'
 import { TraceLine, type TraceStatus } from '@/components/ui/trace'
 import type { WorkbenchPaneProps } from './paneProps'
 import { normalizeTasks, recentPlans } from './tasksModel'
+import { annotationToContextItem, type AnnotationTarget } from '@/context/annotations'
+import { emitContextItem } from '@/context/contextBus'
+import { useAnnotationStore } from '@/stores/annotations'
+import { AnnotationComposer } from './AnnotationComposer'
+import { AnnotationTray } from './AnnotationTray'
+
+const PLAN_ANNOTATION_FILTER = { surface: 'plan' as const }
 
 function taskTraceStatus(status: string): TraceStatus {
   if (status === 'completed' || status === 'done') return 'done'
@@ -66,6 +74,7 @@ function planStepTraceStatus(status: string): TraceStatus {
 }
 
 export function TasksPane({
+  sessionId,
   allTurns: turns,
   goalState,
   taskTrackerData,
@@ -73,9 +82,42 @@ export function TasksPane({
   const tasks = normalizeTasks(taskTrackerData)
   const plans = recentPlans(turns).flatMap((turn) => turn.planCard ? [{ turn, plan: turn.planCard }] : [])
   const empty = !goalState?.goal && tasks.length === 0 && plans.length === 0
+  const [annotationDraft, setAnnotationDraft] = useState<{ target: AnnotationTarget; location: string } | null>(null)
+
+  function beginPlanAnnotation(planId: string, step: string, index: number, status: string) {
+    setAnnotationDraft({
+      target: {
+        surface: 'plan',
+        label: `计划步骤 ${index + 1}`,
+        quote: step,
+        meta: { 计划: planId, 步骤: index + 1, 状态: status },
+      },
+      location: `第 ${index + 1} 步`,
+    })
+  }
+
+  function submitPlanAnnotation(comment: string) {
+    if (!annotationDraft) return
+    const annotation = useAnnotationStore.getState().addAnnotation(sessionId, annotationDraft.target, comment)
+    setAnnotationDraft(null)
+    if (!annotation) return
+    const item = annotationToContextItem(annotation)
+    if (item) emitContextItem(item)
+  }
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2">
+      {annotationDraft && (
+        <AnnotationComposer
+          title={annotationDraft.target.label}
+          location={annotationDraft.location}
+          quote={annotationDraft.target.quote}
+          placeholder="说明这个计划步骤要调整什么…"
+          onCancel={() => setAnnotationDraft(null)}
+          onSubmit={submitPlanAnnotation}
+        />
+      )}
+      <AnnotationTray sessionId={sessionId} filter={PLAN_ANNOTATION_FILTER} title="计划批注" />
       {empty && (
         <div className="flex flex-1 flex-col items-center justify-center gap-2 p-6 text-center">
           <ListTodo className="size-7 text-muted-foreground" />
@@ -143,14 +185,25 @@ export function TasksPane({
                 {plan.steps.map((step, index) => {
                   const stepStatus = plan.stepStatuses?.[String(index)] ?? (index < (plan.currentStepIndex ?? -1) ? 'done' : 'pending')
                   return (
-                    <li key={index}>
-                      <TraceLine
-                        status={planStepTraceStatus(stepStatus)}
-                        title={step}
-                        wrapTitle
-                        className="w-full items-start"
-                        titleClassName={stepStatus === 'done' ? 'text-muted-foreground line-through decoration-border' : undefined}
-                      />
+                    <li key={index} className="group flex items-start gap-1">
+                      <div className="min-w-0 flex-1">
+                        <TraceLine
+                          status={planStepTraceStatus(stepStatus)}
+                          title={step}
+                          wrapTitle
+                          className="w-full items-start"
+                          titleClassName={stepStatus === 'done' ? 'text-muted-foreground line-through decoration-border' : undefined}
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        aria-label={`批注计划步骤 ${index + 1}`}
+                        title="批注此步骤"
+                        className="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-sm text-muted-foreground opacity-0 transition-opacity duration-fast ease-standard hover:bg-accent hover:text-foreground group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none"
+                        onClick={() => beginPlanAnnotation(plan.planId, step, index, stepStatus)}
+                      >
+                        <MessageSquarePlus className="size-3.5" />
+                      </button>
                     </li>
                   )
                 })}

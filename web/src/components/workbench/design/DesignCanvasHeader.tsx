@@ -134,7 +134,7 @@ export function DesignCanvasHeader({
       >
         <LayoutTemplate className="size-3.5" />
       </RailButton>
-      <RailButton label="引用选中元素到对话" disabled={!canReference} onClick={onReference}>
+      <RailButton label="批注或引用选中元素" disabled={!canReference} onClick={onReference}>
         <MessageSquarePlus className="size-3.5" />
       </RailButton>
       <RailButton label="撤销" disabled={!canUndo} onClick={onUndo}><Undo2 className="size-3.5" /></RailButton>

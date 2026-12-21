@@ -4,7 +4,7 @@ import { useChat } from '@/hooks/useChat'
 import { StickerRichText } from '@/components/common/StickerRichText'
 import { Button } from '@/components/ui/button'
 import { sessionTitle } from '@/lib/sessionMeta'
-import { X } from 'lucide-react'
+import { ArrowUp, X } from 'lucide-react'
 
 /** 独立轻量聊天页（/quick-chat.html），与主应用共享 Pinia→zustand store、主题与后端 API。 */
 export function QuickChatView() {
@@ -33,7 +33,7 @@ export function QuickChatView() {
 
   useEffect(() => {
     if (messagesRef.current) messagesRef.current.scrollTop = messagesRef.current.scrollHeight
-  }, [mergedTurns.length, isStreaming])
+  }, [mergedTurns.length, isStreaming, currentTurn?.finalAnswer])
 
   useEffect(() => {
     void initIfNeeded().then((ok) => {
@@ -76,26 +76,29 @@ export function QuickChatView() {
     <div className="flex h-full flex-col bg-background text-foreground">
       <header className="flex h-12 shrink-0 items-center gap-2 border-b border-border px-3">
         <div className="size-5 rounded-md bg-foreground/85" aria-hidden="true" />
-        <span className="text-sm font-medium">Quick Chat</span>
+        <span className="text-ui font-medium">快捷对话</span>
         {!dismissed && <Button variant="ghost" size="icon-sm" className="ml-auto" onClick={closeWindow} aria-label="关闭窗口"><X /></Button>}
       </header>
 
       {dismissed ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-3 text-center" role="status">
-          <p className="text-sm">Quick Chat 已收起</p>
-          <p className="max-w-xs text-xs text-muted-foreground">彻底关闭请点标签页或窗口自带的 ✕；重新打开请访问 /quick-chat.html</p>
+          <p className="text-ui">快捷对话已收起</p>
+          <p className="max-w-xs text-caption text-muted-foreground">彻底关闭请点标签页或窗口自带的 ✕；重新打开请访问 /quick-chat.html</p>
           <Button variant="outline" size="sm" onClick={() => setDismissed(false)}>返回对话</Button>
         </div>
       ) : (
         <>
           {globalError && (
-            <div role="alert" className="cursor-pointer border-b border-border bg-destructive/10 px-3 py-2.5 text-xs text-destructive" onClick={() => setGlobalError('')}>{globalError}</div>
+            <div role="alert" className="flex items-start gap-2 border-b border-border bg-destructive/10 px-3 py-2.5 text-caption text-destructive">
+              <span className="min-w-0 flex-1 break-words">{globalError}</span>
+              <button type="button" onClick={() => setGlobalError('')} aria-label="关闭错误" className="shrink-0 rounded-sm px-1 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/55">✕</button>
+            </div>
           )}
           <div ref={messagesRef} className="flex flex-col flex-1 gap-3 overflow-y-auto scrollbar-thin p-4">
             {mergedTurns.length === 0 && (
-              <div className="pt-16 text-center text-sm text-muted-foreground">
+              <div className="pt-16 text-center text-ui text-muted-foreground">
                 <p>快速提问，不中断主窗口工作</p>
-                <p className="mt-1 text-xs">本页是独立页面，与主窗口共用同一后端与会话</p>
+                <p className="mt-1 text-caption">本页是独立页面，与主窗口共用同一后端与会话</p>
               </div>
             )}
             {mergedTurns.map((turn) => (
@@ -132,10 +135,17 @@ export function QuickChatView() {
                 onKeyDown={onKeyDown}
                 disabled={isStreaming}
                 maxLength={100000}
+                aria-label="消息输入框"
                 placeholder="输入消息… (Enter 发送, Shift+Enter 换行)"
-                className="max-h-40 min-h-10 flex-1 resize-none bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+                className="max-h-40 min-h-10 flex-1 resize-none bg-transparent text-ui leading-relaxed outline-none placeholder:text-muted-foreground"
               />
-              {isStreaming && <Button variant="outline" size="sm" onClick={cancel}>停止</Button>}
+              {isStreaming ? (
+                <Button variant="outline" size="sm" className="shrink-0" onClick={cancel}>停止</Button>
+              ) : (
+                <Button size="icon-sm" className="shrink-0" disabled={!inputText.trim()} onClick={onSend} aria-label="发送消息">
+                  <ArrowUp />
+                </Button>
+              )}
             </div>
             <div className="mt-2 flex items-center gap-2">
               <select

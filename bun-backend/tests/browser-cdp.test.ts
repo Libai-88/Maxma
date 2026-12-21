@@ -10,6 +10,7 @@ const {
   parseKeyChord,
   truncateJson,
 } = require("../../desktop/electron/browser-cdp.cjs");
+const { createNetworkCollector, redactUrl } = require("../../desktop/electron/browser-diagnostics.cjs");
 
 function ax(role: string, name: string, extra: Record<string, unknown> = {}) {
   return {
@@ -105,6 +106,70 @@ test("truncateJson 对循环引用也不抛", () => {
   expect(typeof truncateJson(cyclic)).toBe("string");
 });
 
+describe("浏览器诊断数据层", () => {
+  test("redactUrl 脱敏敏感查询参数并去掉 hash", () => {
+    expect(redactUrl("https://example.com/search?q=hello&token=abc&api_key=xyz#section"))
+      .toBe("https://example.com/search?q=hello&token=REDACTED&api_key=REDACTED");
+    expect(redactUrl("not a url")).toBe("not a url");
+  });
+
+  test("网络采集器记录请求状态、耗时、失败与待完成数量，并有界", () => {
+    let clock = 1000;
+    const collector = createNetworkCollector({ maxEntries: 2, now: () => clock });
+    collector.onEvent("Network.requestWillBeSent", {
+      requestId: "r1",
+      timestamp: 1,
+      request: { method: "get", url: "https://example.com/api?token=secret" },
+    });
+    expect(collector.pendingCount()).toBe(1);
+    expect(collector.isIdle(500)).toBe(false);
+    collector.onEvent("Network.responseReceived", {
+      requestId: "r1",
+      type: "Fetch",
+      response: { status: 200, statusText: "OK", mimeType: "application/json" },
+    });
+    collector.onEvent("Network.loadingFinished", {
+      requestId: "r1",
+      timestamp: 1.25,
+      encodedDataLength: 123,
+    });
+    expect(collector.pendingCount()).toBe(0);
+    const first = collector.snapshot();
+    expect(first.requests[0]).toMatchObject({
+      method: "GET",
+      url: "https://example.com/api?token=REDACTED",
+      status: 200,
+      type: "Fetch",
+      durationMs: 250,
+      size: 123,
+      failed: false,
+    });
+
+    clock += 600;
+    expect(collector.isIdle(500)).toBe(true);
+    collector.onEvent("Network.requestWillBeSent", {
+      requestId: "r2",
+      timestamp: 2,
+      request: { method: "POST", url: "https://example.com/fail" },
+    });
+    collector.onEvent("Network.loadingFailed", {
+      requestId: "r2",
+      timestamp: 2.1,
+      errorText: "net::ERR_FAILED",
+      blockedReason: "other",
+    });
+    collector.onEvent("Network.requestWillBeSent", {
+      requestId: "r3",
+      timestamp: 3,
+      request: { method: "GET", url: "https://example.com/third" },
+    });
+    const capped = collector.snapshot();
+    expect(capped.requests).toHaveLength(2);
+    expect(capped.requests.map((item: { url: string }) => item.url)).toContain("https://example.com/third");
+    expect(capped.requests[0]).toMatchObject({ failed: true, error: "net::ERR_FAILED", blockedReason: "other" });
+  });
+});
+
 describe("浏览器视觉坐标与上传路径", () => {
   test("坐标归一：四舍五入、拒绝负数与非有限值", () => {
     expect(normalizePoint(10.4, 20.6)).toEqual({ x: 10, y: 21 });
@@ -119,15 +184,24 @@ describe("浏览器视觉坐标与上传路径", () => {
     try {
       const file = join(root, "a.txt");
       writeFileSync(file, "upload", "utf8");
-      expect(normalizeUploadPaths([file, file])).toEqual([file]);
-      expect(() => normalizeUploadPaths(["relative.txt"])).toThrow("绝对路径");
-      expect(() => normalizeUploadPaths([join(root, "missing.txt")])).toThrow("不存在");
-      expect(() => normalizeUploadPaths([root])).toThrow("不是普通文件");
-      expect(() => normalizeUploadPaths([])).toThrow("files 数组");
-      expect(() => normalizeUploadPaths(Array.from({ length: 11 }, (_, index) => join(root, `${index}.txt`)))).toThrow("最多上传 10 个");
-      expect(basename(normalizeUploadPaths([file])[0])).toBe("a.txt");
+      expect(normalizeUploadPaths([file, file], [root])).toEqual([file]);
+      expect(() => normalizeUploadPaths(["relative.txt"], [root])).toThrow("绝对路径");
+      expect(() => normalizeUploadPaths([join(root, "missing.txt")], [root])).toThrow("不存在");
+      expect(() => normalizeUploadPaths([root], [root])).toThrow("不是普通文件");
+      expect(() => normalizeUploadPaths([], [root])).toThrow("files 数组");
+      expect(() => normalizeUploadPaths(Array.from({ length: 11 }, (_, index) => join(root, `${index}.txt`)), [root])).toThrow("最多上传 10 个");
+      expect(basename(normalizeUploadPaths([file], [root])[0])).toBe("a.txt");
       mkdirSync(join(root, "sub"));
-      expect(() => normalizeUploadPaths([join(root, "sub")])).toThrow("不是普通文件");
+      expect(() => normalizeUploadPaths([join(root, "sub")], [root])).toThrow("不是普通文件");
+      const outside = mkdtempSync(join(tmpdir(), "maxma-cdp-outside-"));
+      try {
+        const outsideFile = join(outside, "b.txt");
+        writeFileSync(outsideFile, "outside", "utf8");
+        expect(() => normalizeUploadPaths([outsideFile], [root])).toThrow("授权目录");
+        expect(() => normalizeUploadPaths([file], [])).toThrow("授权目录");
+      } finally {
+        rmSync(outside, { recursive: true, force: true });
+      }
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

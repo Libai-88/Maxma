@@ -8,13 +8,14 @@ import { createLogger } from '@/utils/logger'
 
 const log = createLogger('MaxmaBlockerView')
 
-const codeCls = 'rounded-sm bg-muted px-2 py-1 font-mono text-xs'
+const codeCls = 'rounded-sm bg-muted px-2 py-1 font-mono text-code'
 const strongCls = 'font-semibold text-foreground'
 
 export default function MaxmaBlockerView() {
   const [showForm, setShowForm] = useState(false)
   const [entries, setEntries] = useState<BlockerEntry[]>([])
   const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState('')
   const [saving, setSaving] = useState(false)
   const [formError, setFormError] = useState('')
   const [formPath, setFormPath] = useState('')
@@ -22,11 +23,13 @@ export default function MaxmaBlockerView() {
 
   async function loadEntries() {
     setLoading(true)
+    setLoadError('')
     try {
       const res = await api.listBlockers()
       setEntries(Array.isArray(res.entries) ? res.entries : [])
     } catch (e) {
       log.error('加载拒止锚失败', e)
+      setLoadError(e instanceof Error ? e.message : '读取拒止锚失败')
     } finally {
       setLoading(false)
     }
@@ -151,7 +154,12 @@ export default function MaxmaBlockerView() {
             </details>
 
             {loading ? (
-              <div className="border-y border-[var(--nd-rule)] py-6 font-mono text-micro text-muted-foreground">加载中...</div>
+              <div className="border-y border-[var(--nd-rule)] py-6 font-mono text-micro text-muted-foreground" role="status">加载中…</div>
+            ) : loadError ? (
+              <div className="border-y border-[var(--nd-rule)] py-6">
+                <p className="font-mono text-micro text-destructive">读取拒止锚失败：{loadError}</p>
+                <Button variant="outline" size="sm" className="mt-2" onClick={() => void loadEntries()}>重试</Button>
+              </div>
             ) : entries.length === 0 ? (
               <div className="border-y border-[var(--nd-rule)] py-8">
                 <span className="nd-eyebrow">暂无拒止锚</span>
@@ -183,21 +191,21 @@ export default function MaxmaBlockerView() {
             </div>
             <div className="flex max-w-xl flex-col gap-3 border-y border-[var(--nd-rule)] py-3">
               <div className="flex flex-col gap-1.5">
-                <label className="font-mono text-micro text-muted-foreground">目录</label>
+                <label htmlFor="blocker-path" className="font-mono text-micro text-muted-foreground">目录</label>
                 <div className="flex items-end gap-2">
-                  <Input className="font-mono" value={formPath} onChange={(e) => setFormPath(e.target.value)} placeholder="输入或选择目录路径" />
+                  <Input id="blocker-path" className="font-mono" value={formPath} onChange={(e) => setFormPath(e.target.value)} placeholder="输入或选择目录路径" />
                   <Button variant="outline" onClick={pickDir}>选择目录</Button>
                 </div>
               </div>
               <div className="flex flex-col gap-1.5">
-                <label className="font-mono text-micro text-muted-foreground">描述（可选）</label>
-                <Input value={formDesc} onChange={(e) => setFormDesc(e.target.value)} placeholder="用途说明" />
+                <label htmlFor="blocker-desc" className="font-mono text-micro text-muted-foreground">描述（可选）</label>
+                <Input id="blocker-desc" value={formDesc} onChange={(e) => setFormDesc(e.target.value)} placeholder="用途说明" />
               </div>
               {formError && <div className="border-l-2 border-destructive py-1.5 pl-3 font-mono text-micro text-destructive">{formError}</div>}
               <div className="flex gap-2">
                 <Button variant="ghost" onClick={cancelForm}>取消</Button>
                 <Button disabled={saving || !formPath.trim()} onClick={handleSave}>
-                  {saving ? '创建中...' : '创建拒止锚'}
+                  {saving ? '创建中…' : '创建拒止锚'}
                 </Button>
               </div>
             </div>

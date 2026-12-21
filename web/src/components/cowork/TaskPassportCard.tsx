@@ -194,7 +194,7 @@ export function TaskPassportCard({
       <section className="hidden border-y border-[var(--nd-rule-strong)] py-4 xl:block" aria-label="Maxma 任务护照">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="flex min-w-0 items-start gap-3">
-            <div className="grid size-11 shrink-0 -rotate-2 place-items-center border border-success/60 font-heading text-base font-semibold text-success" aria-hidden>
+            <div className="grid size-11 shrink-0 -rotate-2 place-items-center border border-success/60 font-heading text-subtitle font-semibold text-success" aria-hidden>
               M
             </div>
             <div className="min-w-0">

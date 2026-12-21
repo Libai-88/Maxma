@@ -159,7 +159,7 @@ export async function rpcAbortBash(ctx: RpcContext): Promise<void> {
 // ---- prompt ----
 export async function rpcPrompt(ctx: RpcContext): Promise<void> {
   const { io, record, params, id, sessionId } = ctx;
-    const message: string = params?.message as string;
+    const message = typeof params?.message === "string" ? params.message : "";
     if (!message) {
       io.sendError(id, "Missing required parameter: message");
       return;
@@ -179,35 +179,42 @@ export async function rpcPrompt(ctx: RpcContext): Promise<void> {
     const expanded = expandAtFiles(message, record.cwd ?? process.cwd(), { maxImages: Math.max(0, 8 - loaded.images.length) });
     const promptMessage = expanded.text;
     const promptImages = [...loaded.images, ...expanded.images];
-    // 思考档位是 pi 的 session 级状态（PromptOptions 里没有 temperature/
-    // max_tokens）。在排队执行前设好，保证每个 prompt 用自己的档位；队列
-    // 串行时后一个 prompt 会覆盖前一个，但前一个已经开跑，语义正确。
+    // 思考档位是 pi 的 session 级状态；在排队回调真正开跑前设置，
+    // 保证每个 prompt 用自己的档位且不会提前覆盖前一个排队任务。
     const requestedLevel = params?.thinking_level;
+    let level: ThinkingLevel | null = null;
     if (requestedLevel !== undefined) {
-      const level = normalizeThinkingLevel(requestedLevel);
+      level = normalizeThinkingLevel(requestedLevel);
       if (!level) {
         io.sendError(id, `不支持的思考档位：${String(requestedLevel)}`);
         return;
       }
-      record.session.setThinkingLevel(level);
     }
+    const generation = record.promptGeneration;
     // 队列串行（与 OMP 版同语义：并发 prompt 排队，事件经订阅层转发）
-    record.promptQueue = record.promptQueue.then(async () => {
-      const guard: PiDoneGuard = { done: false };
-      record.currentGuard = guard;
-      record.toolCallCount = 0;
-      try {
-        await orchestratePiPrompt(
-          record.session,
-          promptMessage,
-          guard,
-          (event) => io.sendEvent(sessionId, event),
-          promptImages.length > 0 ? { images: promptImages } : {},
-        );
-      } finally {
-        if (record.currentGuard === guard) record.currentGuard = null;
-      }
-    });
+    record.promptQueue = record.promptQueue
+      .catch(() => {})
+      .then(async () => {
+        if (generation !== record.promptGeneration) return;
+        const guard: PiDoneGuard = { done: false };
+        record.currentGuard = guard;
+        record.toolCallCount = 0;
+        try {
+          if (level) record.session.setThinkingLevel(level);
+          await orchestratePiPrompt(
+            record.session,
+            promptMessage,
+            guard,
+            (event) => io.sendEvent(sessionId, event),
+            promptImages.length > 0 ? { images: promptImages } : {},
+          );
+        } finally {
+          if (record.currentGuard === guard) record.currentGuard = null;
+        }
+      })
+      .catch((error) => {
+        console.warn("[kernel] prompt 队列任务异常:", error instanceof Error ? error.message : String(error));
+      });
     io.send(id, { ok: true });
     return;
   }
@@ -258,6 +265,12 @@ export async function rpcClearQueue(ctx: RpcContext): Promise<void> {
 // ---- cancel ----
 export async function rpcCancel(ctx: RpcContext): Promise<void> {
   const { io, record, params, id, sessionId } = ctx;
+    record.promptGeneration += 1;
+    try {
+      record.session.clearQueue();
+    } catch {
+      // best-effort
+    }
     handlePiCancelGuard(record.currentGuard, (event) => io.sendEvent(sessionId, event));
     // 官方 abort()：停止活动操作并等待 idle；同时拒绝全部在途审批防挂起
     record.approvalGate.rejectAll("cancelled");
@@ -272,9 +285,23 @@ export async function rpcCancel(ctx: RpcContext): Promise<void> {
 export async function rpcDestroySession(ctx: RpcContext): Promise<void> {
   const { io, record, params, id, deps, sessionId } = ctx;
     record.unsubscribe();
+    record.unsubscribe = () => {};
+    record.promptGeneration += 1;
+    try {
+      record.session.clearQueue();
+    } catch {
+      // best-effort
+    }
+    handlePiCancelGuard(record.currentGuard, (event) => io.sendEvent(sessionId, event));
+    record.currentGuard = null;
     record.approvalGate.rejectAll("session destroyed");
     record.extensionUi.rejectAll();
     rejectPendingPiPlansForSession(deps.pendingPlans, sessionId);
+    try {
+      await record.session.abort();
+    } catch {
+      // best-effort
+    }
     try {
       record.session.dispose();
     } catch {

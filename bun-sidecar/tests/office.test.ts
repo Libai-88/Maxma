@@ -32,6 +32,31 @@ afterEach(async () => {
   await Promise.all(dirs.map((dir) => fs.rm(dir, { recursive: true, force: true }).catch(() => {})));
 });
 
+function makeSimplePdf(text: string) {
+  const escaped = text.replace(/\\/g, "\\\\").replace(/\(/g, "\\(").replace(/\)/g, "\\)");
+  const stream = `BT /F1 14 Tf 72 720 Td (${escaped}) Tj ET`;
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+    `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+  ];
+  let output = "%PDF-1.4\n";
+  const offsets = [0];
+  objects.forEach((body, index) => {
+    offsets.push(output.length);
+    output += `${index + 1} 0 obj\n${body}\nendobj\n`;
+  });
+  const xref = output.length;
+  output += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  for (let index = 1; index <= objects.length; index += 1) {
+    output += `${String(offsets[index]).padStart(10, "0")} 00000 n \n`;
+  }
+  output += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return Buffer.from(output, "latin1");
+}
+
 describe("office tools", () => {
   test("reads DOCX paragraph text inside the workspace", async () => {
     const root = await makeTemp();
@@ -233,6 +258,29 @@ describe("office tools", () => {
     expect(text).toContain("• 要点保留");
   });
 
+  test("applies multiple annotation edits in one DOCX update without losing untouched text", async () => {
+    const root = await makeTemp();
+    await writeOfficeFileTool(root).execute("test", {
+      path: "annotated.docx",
+      content: "# 季度总结\n收入待确认\n成本待确认\n保留段",
+    });
+    const output = await editOfficeFileTool(root).execute("test", {
+      path: "annotated.docx",
+      edits: [
+        { kind: "docx", find: "收入待确认", replace: "收入已确认" },
+        { kind: "docx", find: "成本待确认", replace: "成本已确认" },
+      ],
+    });
+    expect(output.details).toMatchObject({ ok: true, edits: 2 });
+    const read = await readOfficeFileTool(root).execute("test", { path: "annotated.docx" });
+    const text = String(read.content[0]?.text ?? "");
+    expect(text).toContain("# 季度总结");
+    expect(text).toContain("收入已确认");
+    expect(text).toContain("成本已确认");
+    expect(text).toContain("保留段");
+    expect(text).not.toContain("待确认");
+  });
+
   test("edits a selected PPTX slide title in place", async () => {
     const root = await makeTemp();
     const write = writeOfficeFileTool(root);
@@ -283,6 +331,14 @@ describe("office tools", () => {
     });
     expect(output.details).toMatchObject({ ok: false });
     expect(String(output.content[0]?.text ?? "")).toContain("出现 2 次");
+  });
+
+  test("reads PDF text through bundled unpdf without external pdftotext", async () => {
+    const root = await makeTemp();
+    await fs.writeFile(path.join(root, "memo.pdf"), makeSimplePdf("Maxma PDF annotation test"));
+    const output = await readOfficeFileTool(root).execute("test", { path: "memo.pdf" });
+    expect(output.details).toMatchObject({ ok: true, format: "pdf" });
+    expect(String(output.content[0]?.text ?? "")).toContain("Maxma PDF annotation test");
   });
 
   test("writes DOCX and XLSX without overwriting by default", async () => {

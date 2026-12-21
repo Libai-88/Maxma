@@ -69,7 +69,7 @@ export default function ChatView() {
   const workbenchOpen = useWorkbenchStore((s) => s.isOpen)
   const workbenchActions = useRef({
     toggle: () => useWorkbenchStore.getState().toggle(),
-    addCard: (payload: Parameters<ReturnType<typeof useWorkbenchStore.getState>['addCard']>[0]) => useWorkbenchStore.getState().addCard(payload),
+    addCard: (payload: Parameters<ReturnType<typeof useWorkbenchStore.getState>['addCard']>[0], targetSessionId?: string) => useWorkbenchStore.getState().addCard(payload, targetSessionId),
     markArtifactActionSubmitted: (id: string, action: string) => useWorkbenchStore.getState().markArtifactActionSubmitted(id, action),
   })
 
@@ -335,13 +335,18 @@ export default function ChatView() {
     if (!message) return
     const roundsToRemove = ch.turns.length - index
     if (roundsToRemove > 100) { showToast('对话过长，无法重新生成该轮（最多撤回 100 轮）', 'error'); return }
+    if (resend && !connected) { showToast('连接已断开，无法重新生成，请等待连接恢复后再试', 'error'); return }
     regenInFlight.current = true
     try {
       const result = await api.undoMessages(sessionId, roundsToRemove)
       if (result.deleted_count <= 0) { showToast('重新生成失败：无法撤回该轮对话', 'error'); return }
       removeTurns(roundsToRemove)
       if (resend) {
-        if (!onSend(message, [])) showToast('暂时无法发送，请等待连接完成后再试', 'error')
+        if (!onSend(message, [])) {
+          window.dispatchEvent(new CustomEvent('maxma:set-composer', { detail: message }))
+          window.dispatchEvent(new CustomEvent('maxma:focus-composer'))
+          showToast('暂时无法发送，原消息已放回输入框，请等待连接完成后再试', 'error')
+        }
       } else {
         window.dispatchEvent(new CustomEvent('maxma:set-composer', { detail: message }))
         window.dispatchEvent(new CustomEvent('maxma:focus-composer'))
@@ -414,7 +419,7 @@ export default function ChatView() {
     }
   }
 
-  const handlePin = (payload: { type: 'code' | 'table' | 'summary'; title: string; content: string; sourceTool?: string }) => workbenchActions.current.addCard(payload)
+  const handlePin = (payload: { type: 'code' | 'table' | 'summary'; title: string; content: string; sourceTool?: string }) => workbenchActions.current.addCard(payload, sessionId)
 
   // 工作台面板 memo 依赖稳定回调：ref 转发到最新的 hook 函数，语义不变。
   const artifactActionRef = useRef<(payload: { artifactId: string; actionId: string; token: string }) => void>(() => {})
@@ -524,7 +529,7 @@ export default function ChatView() {
                 disabled={!sessionId}
               >
                 <GitBranch className="mr-1.5 size-3.5" /> 会话分支
-                <span className="ml-auto text-xs text-muted-foreground">查看 / 分叉</span>
+                <span className="ml-auto text-caption text-muted-foreground">查看 / 分叉</span>
               </Button>
               <Button
                 variant="outline"
@@ -534,7 +539,7 @@ export default function ChatView() {
                 onClick={() => void cloneCurrentSession()}
               >
                 <Copy className="mr-1.5 size-3.5" /> 克隆当前会话
-                <span className="ml-auto text-xs text-muted-foreground">{sessionAction === 'clone' ? '克隆中…' : '保留全部历史'}</span>
+                <span className="ml-auto text-caption text-muted-foreground">{sessionAction === 'clone' ? '克隆中…' : '保留全部历史'}</span>
               </Button>
               <Button
                 variant="outline"
@@ -544,7 +549,7 @@ export default function ChatView() {
                 onClick={() => void exportCurrentSession('html')}
               >
                 <FileDown className="mr-1.5 size-3.5" /> 导出 HTML
-                <span className="ml-auto text-xs text-muted-foreground">{sessionAction === 'html' ? '导出中…' : '适合阅读'}</span>
+                <span className="ml-auto text-caption text-muted-foreground">{sessionAction === 'html' ? '导出中…' : '适合阅读'}</span>
               </Button>
               <Button
                 variant="outline"
@@ -554,7 +559,7 @@ export default function ChatView() {
                 onClick={() => void exportCurrentSession('jsonl')}
               >
                 <FileDown className="mr-1.5 size-3.5" /> 导出 JSONL
-                <span className="ml-auto text-xs text-muted-foreground">{sessionAction === 'jsonl' ? '导出中…' : '可再导入'}</span>
+                <span className="ml-auto text-caption text-muted-foreground">{sessionAction === 'jsonl' ? '导出中…' : '可再导入'}</span>
               </Button>
               <Button
                 variant="outline"
@@ -564,7 +569,7 @@ export default function ChatView() {
                 onClick={() => void loadSessionStats()}
               >
                 <BarChart3 className="mr-1.5 size-3.5" /> 全量 entry 统计
-                <span className="ml-auto text-xs text-muted-foreground">{sessionAction === 'stats' ? '读取中…' : sessionStats ? '刷新' : '查看'}</span>
+                <span className="ml-auto text-caption text-muted-foreground">{sessionAction === 'stats' ? '读取中…' : sessionStats ? '刷新' : '查看'}</span>
               </Button>
               {sessionStats && (
                 <pre className="mb-2 max-h-48 overflow-auto whitespace-pre-wrap break-all rounded-md border border-border bg-muted/40 p-2 font-mono text-micro text-muted-foreground">
@@ -591,11 +596,11 @@ export default function ChatView() {
                 <RotateCcw className="mr-1.5 size-3.5" /> 重新加载技能与模板
               </Button>
               <Button variant="outline" size="sm" className="mb-2 w-full justify-start" onClick={() => setModelSettingsOpen((v) => !v)}>
-                模型参数 <span className="ml-auto text-xs text-muted-foreground">{modelSettingsOpen ? '收起' : '展开'}</span>
+                模型参数 <span className="ml-auto text-caption text-muted-foreground">{modelSettingsOpen ? '收起' : '展开'}</span>
               </Button>
               {modelSettingsOpen && <ModelSettings />}
               {taskTrackerData && <div className="mb-2 border-l-2 border-[var(--nd-rule-strong)] py-2 pl-3 font-mono text-micro text-muted-foreground">任务状态：{JSON.stringify(taskTrackerData).slice(0, 120)}</div>}
-              <div className="flex items-center justify-between px-1 py-1.5 text-sm">
+              <div className="flex items-center justify-between px-1 py-1.5 text-ui">
                 <span>自动执行（策略内免确认）</span>
                 <Switch checked={autoApprove} onCheckedChange={setAutoApprove} aria-label="自动执行" />
               </div>
@@ -657,24 +662,24 @@ export default function ChatView() {
                 <div><span className="nd-eyebrow">需求确认</span><strong className="mt-0.5 block text-ui">把任务说清楚，Agent 才能一次做对</strong></div>
                 <Button variant="ghost" size="sm" onClick={cancelTaskBrief}>取消</Button>
               </div>
-              {taskBrief.status === 'thinking' && <p className="flex items-center gap-2 text-sm text-muted-foreground"><Spinner /> 正在提取目标、约束和验收标准…</p>}
+              {taskBrief.status === 'thinking' && <p className="flex items-center gap-2 text-ui text-muted-foreground"><Spinner /> 正在提取目标、约束和验收标准…</p>}
               {taskBrief.status === 'clarify' && (
                 <div className="flex flex-col gap-2">
-                  <p className="text-xs text-muted-foreground">当前执行准备度 {Math.round((taskBrief.confidence ?? 0.5) * 100)}%</p>
-                  <ol className="list-decimal space-y-1 pl-5 text-sm">{taskBrief.questions?.map((q: string, i: number) => <li key={i}>{q}</li>)}</ol>
-                  <textarea value={taskBriefAnswer} onChange={(e) => setTaskBriefAnswer(e.target.value)} rows={4} maxLength={4000} placeholder="按问题编号回答即可，也可以写成一段话" className="w-full border-x-0 border-y border-[var(--nd-rule-strong)] bg-[var(--nd-paper)] px-2 py-2 text-ui outline-none focus-visible:border-brand" />
+                  <p className="text-caption text-muted-foreground">当前执行准备度 {Math.round((taskBrief.confidence ?? 0.5) * 100)}%</p>
+                  <ol className="list-decimal space-y-1 pl-5 text-ui">{taskBrief.questions?.map((q: string, i: number) => <li key={i}>{q}</li>)}</ol>
+                  <textarea value={taskBriefAnswer} onChange={(e) => setTaskBriefAnswer(e.target.value)} rows={4} maxLength={4000} aria-label="回答需求确认问题" placeholder="按问题编号回答即可，也可以写成一段话" className="w-full border-x-0 border-y border-[var(--nd-rule-strong)] bg-[var(--nd-paper)] px-2 py-2 text-ui outline-none focus-visible:border-brand focus-visible:ring-2 focus-visible:ring-ring/35" />
                   <Button size="sm" disabled={!taskBriefAnswer.trim()} onClick={submitTaskBriefAnswer}>继续对齐 →</Button>
                 </div>
               )}
               {taskBrief.status === 'ready' && (
                 <div className="flex flex-col gap-2">
-                  <p className="text-xs text-muted-foreground">执行准备度 {Math.round((taskBrief.confidence ?? 0.9) * 100)}%</p>
-                  <textarea value={taskBriefPrompt} onChange={(e) => setTaskBriefPrompt(e.target.value)} rows={6} maxLength={20000} className="w-full border-x-0 border-y border-[var(--nd-rule-strong)] bg-[var(--nd-paper)] px-2 py-2 text-ui outline-none focus-visible:border-brand" />
+                  <p className="text-caption text-muted-foreground">执行准备度 {Math.round((taskBrief.confidence ?? 0.9) * 100)}%</p>
+                  <textarea value={taskBriefPrompt} onChange={(e) => setTaskBriefPrompt(e.target.value)} rows={6} maxLength={20000} aria-label="确认后的执行指令" className="w-full border-x-0 border-y border-[var(--nd-rule-strong)] bg-[var(--nd-paper)] px-2 py-2 text-ui outline-none focus-visible:border-brand focus-visible:ring-2 focus-visible:ring-ring/35" />
                   <Button size="sm" disabled={!taskBriefPrompt.trim()} onClick={() => executeTaskBrief(taskBriefPrompt.trim())}>确认并开始执行 →</Button>
                 </div>
               )}
               {taskBrief.status === 'fallback' && (
-                <div className="flex flex-col gap-2"><p className="text-sm text-destructive">需求对齐暂不可用：{taskBrief.error || '模型没有生成有效指令'}</p><Button size="sm" onClick={() => executeTaskBrief(undefined, true)}>使用原始请求执行</Button></div>
+                <div className="flex flex-col gap-2"><p className="text-ui text-destructive">需求对齐暂不可用：{taskBrief.error || '模型没有生成有效指令'}</p><Button size="sm" onClick={() => executeTaskBrief(undefined, true)}>使用原始请求执行</Button></div>
               )}
             </section>
           )}
@@ -695,7 +700,7 @@ export default function ChatView() {
                 type="button"
                 onClick={stopCurrent}
                 data-slot="foreign-turn-stop"
-                className="shrink-0 font-mono text-micro underline underline-offset-2 hover:text-foreground"
+                className="shrink-0 rounded-sm font-mono text-micro underline underline-offset-2 hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/55"
               >
                 停止生成
               </button>

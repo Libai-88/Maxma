@@ -11,6 +11,7 @@
 
 const fs = require("node:fs");
 const path = require("node:path");
+const { createNetworkCollector } = require("./browser-diagnostics.cjs");
 
 const NON_TARGET_ROLES = new Set(["RootWebArea", "WebArea", "document", "browser"]);
 
@@ -36,7 +37,9 @@ const INTERACTIVE_ROLES = new Set([
 
 const MAX_ELEMENTS = 120;
 const MAX_TEXT = 12_000;
-const MAX_LOGS = 80;
+const MAX_LOGS = 200;
+const MAX_DIALOGS = 20;
+const DIALOG_AUTO_DISMISS_MS = 30_000;
 
 function axValue(value) {
   if (!value || typeof value !== "object") return "";
@@ -246,32 +249,69 @@ function normalizePoint(x, y, maxX = Infinity, maxY = Infinity) {
 
 /**
  * 上传文件路径校验（纯函数，便于单测）：
- * 只收绝对路径、必须存在且是普通文件；拒绝 NUL、目录、超过 512 MiB，
- * 最多 10 个。路径不会回显给页面，只交给 CDP 的 DOM.setFileInputFiles。
+ * 只收授权目录内的绝对路径、必须存在且是普通文件；拒绝 NUL、目录、
+ * 超过 512 MiB，最多 10 个。路径不会回显给页面，只交给 CDP 的
+ * DOM.setFileInputFiles。
  */
-function normalizeUploadPaths(files) {
+function isPathInsideRoot(candidate, root) {
+  const relative = path.relative(root, candidate);
+  if (!relative) return true;
+  if (path.isAbsolute(relative)) return false;
+  return relative !== ".." && !relative.startsWith(`..${path.sep}`);
+}
+
+function normalizeUploadRoots(allowedRoots) {
+  const roots = [];
+  if (!Array.isArray(allowedRoots)) return roots;
+  for (const raw of allowedRoots) {
+    if (typeof raw !== "string" || !raw.trim() || raw.includes("\0") || !path.isAbsolute(raw)) continue;
+    try {
+      const real = fs.realpathSync.native(path.resolve(raw));
+      if (fs.statSync(real).isDirectory()) roots.push(real);
+    } catch {
+      // Unavailable roots cannot authorize files.
+    }
+  }
+  return roots;
+}
+
+function normalizeUploadPaths(files, allowedRoots = []) {
   if (!Array.isArray(files) || files.length === 0) throw new Error("upload 需要 files 数组");
   if (files.length > 10) throw new Error("一次最多上传 10 个文件");
+  const roots = normalizeUploadRoots(allowedRoots);
+  if (roots.length === 0) throw new Error("upload 没有可用的授权目录");
   const normalized = [];
   for (const raw of files) {
     if (typeof raw !== "string" || !raw.trim()) throw new Error("files 里必须是非空路径字符串");
     if (raw.includes("\0")) throw new Error("文件路径包含 NUL 字节");
     if (!path.isAbsolute(raw)) throw new Error("upload 只接受绝对路径");
     const candidate = path.resolve(raw);
+    let real;
+    try {
+      real = fs.realpathSync.native(candidate);
+    } catch {
+      throw new Error(`文件不存在：${candidate}`);
+    }
     let stat;
     try {
-      stat = fs.statSync(candidate);
+      stat = fs.statSync(real);
     } catch {
       throw new Error(`文件不存在：${candidate}`);
     }
     if (!stat.isFile()) throw new Error(`不是普通文件：${candidate}`);
+    if (!roots.some((root) => isPathInsideRoot(real, root))) {
+      throw new Error(`文件不在授权目录内：${candidate}`);
+    }
     if (stat.size > 512 * 1024 * 1024) throw new Error(`文件超过 512 MiB：${candidate}`);
     if (!normalized.includes(candidate)) normalized.push(candidate);
   }
   return normalized;
 }
 
-function createCdpBrowser(getView) {
+function createCdpBrowser(getView, options = {}) {
+  const getAllowedUploadRoots = typeof options.getAllowedUploadRoots === "function"
+    ? options.getAllowedUploadRoots
+    : () => [];
   let attached = false;
   let attachPromise = null;
   let boundWebContents = null;
@@ -279,6 +319,11 @@ function createCdpBrowser(getView) {
   let refs = new Map();
   let logs = [];
   let lastError = "";
+  let focusEmulationEnabled = false;
+  let pendingDialog = null;
+  let dialogHistory = [];
+  let dialogTimer = null;
+  const network = createNetworkCollector();
 
   function currentView() {
     const view = getView();
@@ -293,28 +338,95 @@ function createCdpBrowser(getView) {
     if (logs.length > MAX_LOGS) logs = logs.slice(-MAX_LOGS);
   }
 
+  function locationFromStack(stackTrace) {
+    const frame = Array.isArray(stackTrace?.callFrames) ? stackTrace.callFrames[0] : null;
+    if (!frame) return {};
+    const location = {};
+    if (frame.url) location.url = String(frame.url).slice(0, 500);
+    if (Number.isFinite(frame.lineNumber)) location.line = frame.lineNumber + 1;
+    if (Number.isFinite(frame.columnNumber)) location.column = frame.columnNumber + 1;
+    return location;
+  }
+
+  function pushDialogHistory(entry) {
+    dialogHistory.push({ at: Date.now(), ...entry });
+    if (dialogHistory.length > MAX_DIALOGS) dialogHistory = dialogHistory.slice(-MAX_DIALOGS);
+  }
+
+  function clearDialogTimer() {
+    if (dialogTimer) {
+      clearTimeout(dialogTimer);
+      dialogTimer = null;
+    }
+  }
+
+  function finishPendingDialog(action) {
+    if (!pendingDialog) return null;
+    clearDialogTimer();
+    const dialog = { ...pendingDialog };
+    pendingDialog = null;
+    pushDialogHistory({ ...dialog, action });
+    return dialog;
+  }
+
+  function scheduleDialogAutoDismiss() {
+    clearDialogTimer();
+    dialogTimer = setTimeout(() => {
+      dialogTimer = null;
+      if (!pendingDialog) return;
+      void send("Page.handleJavaScriptDialog", { accept: false })
+        .catch(() => undefined)
+        .finally(() => finishPendingDialog("auto_dismissed"));
+    }, DIALOG_AUTO_DISMISS_MS);
+    dialogTimer.unref?.();
+  }
+
   function onDebuggerMessage(_event, method, params) {
-    if (method === "Runtime.consoleAPICalled") {
+    if (method.startsWith("Network.")) {
+      network.onEvent(method, params);
+    } else if (method === "Runtime.consoleAPICalled") {
       const args = Array.isArray(params?.args) ? params.args : [];
       const text = args.map((arg) => {
         if (typeof arg.value === "string") return arg.value;
         if (typeof arg.value === "number" || typeof arg.value === "boolean") return String(arg.value);
         return arg.description || arg.unserializableValue || arg.type || "?";
       }).join(" ");
-      pushLog({ level: String(params?.type || "log"), text: text.slice(0, 2000) });
+      pushLog({
+        level: String(params?.type || "log"),
+        text: text.slice(0, 2000),
+        ...locationFromStack(params?.stackTrace),
+      });
     } else if (method === "Runtime.exceptionThrown") {
-      const description = params?.exceptionDetails?.exception?.description
-        || params?.exceptionDetails?.text
-        || "页面异常";
+      const details = params?.exceptionDetails || {};
+      const description = details.exception?.description || details.text || "页面异常";
       lastError = String(description).slice(0, 500);
-      pushLog({ level: "error", text: lastError });
+      pushLog({
+        level: "error",
+        text: lastError,
+        ...(details.url ? { url: String(details.url).slice(0, 500) } : {}),
+        ...(Number.isFinite(details.lineNumber) ? { line: details.lineNumber + 1 } : {}),
+        ...(Number.isFinite(details.columnNumber) ? { column: details.columnNumber + 1 } : {}),
+      });
     } else if (method === "Log.entryAdded") {
       const entry = params?.entry || {};
       pushLog({
         level: String(entry.level || "log"),
         text: String(entry.text || "").slice(0, 2000),
         url: entry.url ? String(entry.url).slice(0, 500) : undefined,
+        line: Number.isFinite(entry.lineNumber) ? entry.lineNumber + 1 : undefined,
       });
+    } else if (method === "Page.javascriptDialogOpening") {
+      const dialog = {
+        type: String(params?.type || "alert"),
+        message: String(params?.message || "").slice(0, 2000),
+        defaultPrompt: String(params?.defaultPrompt || "").slice(0, 1000),
+        url: params?.url ? String(params.url).slice(0, 500) : undefined,
+      };
+      if (pendingDialog) finishPendingDialog("superseded");
+      pendingDialog = { ...dialog, openedAt: Date.now() };
+      scheduleDialogAutoDismiss();
+    } else if (method === "Page.javascriptDialogClosed") {
+      finishPendingDialog(params?.result ? "accepted" : "dismissed");
     }
   }
 
@@ -322,10 +434,22 @@ function createCdpBrowser(getView) {
     attached = false;
     boundWebContents = null;
     refs = new Map();
+    focusEmulationEnabled = false;
+    clearDialogTimer();
+    pendingDialog = null;
   }
 
   async function rawSend(contents, method, params = {}) {
     return contents.debugger.sendCommand(method, params);
+  }
+
+  async function enableFocusEmulation() {
+    if (focusEmulationEnabled) return;
+    const contents = await ensureAttached();
+    // WebContentsView 在主窗口不活跃时会让页面进入 blur 状态，Chromium
+    // 会丢弃 Input 域发来的键盘/鼠标事件。AI 操控需要页面始终接受输入。
+    await rawSend(contents, "Emulation.setFocusEmulationEnabled", { enabled: true }).catch(() => undefined);
+    focusEmulationEnabled = true;
   }
 
   async function ensureAttached() {
@@ -349,10 +473,9 @@ function createCdpBrowser(getView) {
       await rawSend(contents, "Runtime.enable").catch(() => undefined);
       await rawSend(contents, "Log.enable").catch(() => undefined);
       await rawSend(contents, "Page.enable").catch(() => undefined);
+      await rawSend(contents, "Network.enable").catch(() => undefined);
+      await rawSend(contents, "Performance.enable").catch(() => undefined);
       await rawSend(contents, "Accessibility.enable").catch(() => undefined);
-      // WebContentsView 在主窗口不活跃时会让页面进入 blur 状态，Chromium
-      // 会丢弃 Input 域发来的键盘/鼠标事件。AI 操控需要页面始终接受输入。
-      await rawSend(contents, "Emulation.setFocusEmulationEnabled", { enabled: true }).catch(() => undefined);
       return contents;
     })();
     try {
@@ -372,6 +495,9 @@ function createCdpBrowser(getView) {
     boundWebContents = null;
     attached = false;
     refs = new Map();
+    focusEmulationEnabled = false;
+    clearDialogTimer();
+    pendingDialog = null;
     if (!contents || contents.isDestroyed()) return;
     try {
       contents.debugger.removeListener("message", onDebuggerMessage);
@@ -550,7 +676,7 @@ function createCdpBrowser(getView) {
   }
 
   async function upload(args) {
-    const files = normalizeUploadPaths(args?.files);
+    const files = normalizeUploadPaths(args?.files, getAllowedUploadRoots());
     const target = await resolveTarget(args);
     const kind = await callOn(target.objectId, "function(){ return this.type || this.tagName.toLowerCase(); }");
     if (kind?.result?.value !== "file") throw new Error("upload 目标必须是 input[type=file]");
@@ -690,6 +816,35 @@ function createCdpBrowser(getView) {
     return { acted: "evaluate", value: result?.result?.value ?? null, type: result?.result?.type ?? "undefined" };
   }
 
+  async function evaluateCondition(expression) {
+    const result = await send("Runtime.evaluate", { expression, returnByValue: true });
+    if (result?.exceptionDetails) {
+      throw new Error(`等待条件异常：${result.exceptionDetails.exception?.description || result.exceptionDetails.text || "unknown"}`);
+    }
+    return result?.result?.value === true;
+  }
+
+  function selectorCondition(selector, state) {
+    const quoted = JSON.stringify(selector);
+    if (state === "attached") return `Boolean(document.querySelector(${quoted}))`;
+    if (state === "hidden") {
+      return `(() => {
+        const el = document.querySelector(${quoted});
+        if (!el) return true;
+        const rect = el.getBoundingClientRect();
+        const style = getComputedStyle(el);
+        return rect.width === 0 || rect.height === 0 || style.display === "none" || style.visibility === "hidden" || style.visibility === "collapse" || Number(style.opacity) === 0;
+      })()`;
+    }
+    return `(() => {
+      const el = document.querySelector(${quoted});
+      if (!el) return false;
+      const rect = el.getBoundingClientRect();
+      const style = getComputedStyle(el);
+      return rect.width > 0 && rect.height > 0 && style.display !== "none" && style.visibility !== "hidden" && style.visibility !== "collapse" && Number(style.opacity) !== 0;
+    })()`;
+  }
+
   async function waitFor(args) {
     const timeoutMs = Math.max(1, Math.min(15_000, Number(args.timeoutMs) || 5000));
     if (Number.isFinite(Number(args.ms)) && Number(args.ms) > 0) {
@@ -698,23 +853,86 @@ function createCdpBrowser(getView) {
     }
     const selector = typeof args.selector === "string" ? args.selector.trim().slice(0, 500) : "";
     const text = typeof args.text === "string" ? args.text.slice(0, 500) : "";
+    const state = ["attached", "visible", "hidden"].includes(args.state) ? args.state : "attached";
+    if (state !== "attached" && !selector) throw new Error(`wait state=${state} 需要 selector`);
     if (!selector && !text) throw new Error("wait 需要 selector、text 或 ms");
     const started = Date.now();
+    const textCondition = `(document.body?.innerText || "").includes(${JSON.stringify(text)})`;
+    const selectorConditionExpression = selector ? selectorCondition(selector, state) : "";
     const expression = selector && text
-      ? `Boolean(document.querySelector(${JSON.stringify(selector)})) && (document.body?.innerText || "").includes(${JSON.stringify(text)})`
+      ? `(${selectorConditionExpression}) && ${textCondition}`
       : selector
-        ? `Boolean(document.querySelector(${JSON.stringify(selector)}))`
-        : `(document.body?.innerText || "").includes(${JSON.stringify(text)})`;
+        ? selectorConditionExpression
+        : textCondition;
     while (Date.now() - started < timeoutMs) {
-      const present = await send("Runtime.evaluate", { expression, returnByValue: true });
-      if (present?.result?.value === true) return { acted: "wait", selector: selector || undefined, text: text || undefined, waitedMs: Date.now() - started };
+      if (await evaluateCondition(expression)) {
+        return {
+          acted: "wait",
+          selector: selector || undefined,
+          text: text || undefined,
+          state: selector ? state : undefined,
+          waitedMs: Date.now() - started,
+        };
+      }
       await new Promise((resolve) => setTimeout(resolve, 200));
     }
     throw new Error(`等待超时：${selector || text}（${timeoutMs}ms）`);
   }
 
+  async function waitForNetworkIdle(args = {}) {
+    const timeoutMs = Math.max(1, Math.min(15_000, Number(args.timeoutMs) || 5000));
+    const idleMs = Math.max(100, Math.min(5000, Number(args.idleMs) || 500));
+    await ensureAttached();
+    const started = Date.now();
+    const idleSince = () => Math.max(started, network.lastActivityAt());
+    while (Date.now() - started < timeoutMs) {
+      if (network.pendingCount() === 0 && Date.now() - idleSince() >= idleMs) {
+        return {
+          acted: "waitForNetworkIdle",
+          waitedMs: Date.now() - started,
+          idleMs,
+          pending: 0,
+        };
+      }
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    throw new Error(`等待网络空闲超时（${timeoutMs}ms，仍有 ${network.pendingCount()} 个请求）`);
+  }
+
+  function dialogsSnapshot({ clear = false } = {}) {
+    const snapshot = {
+      pending: pendingDialog ? { ...pendingDialog } : null,
+      recent: dialogHistory.slice(-MAX_DIALOGS),
+    };
+    if (clear) dialogHistory = [];
+    return snapshot;
+  }
+
+  async function handleDialog(args = {}) {
+    await ensureAttached();
+    if (!pendingDialog) return { acted: "handleDialog", handled: false, pending: null };
+    const dialog = { ...pendingDialog };
+    const accept = args.accept === true;
+    const promptText = typeof args.promptText === "string" ? args.promptText.slice(0, 1000) : undefined;
+    const command = { accept };
+    if (dialog.type === "prompt" && promptText !== undefined) command.promptText = promptText;
+    try {
+      await send("Page.handleJavaScriptDialog", command);
+    } catch (error) {
+      finishPendingDialog("error");
+      throw error;
+    }
+    finishPendingDialog(accept ? "accepted" : "dismissed");
+    return { acted: "handleDialog", handled: true, accepted: accept, dialog };
+  }
+
   async function act(args = {}) {
     const action = typeof args.action === "string" ? args.action : "";
+    if (action === "click" || action === "fill" || action === "type" || action === "press"
+      || action === "hover" || action === "select" || action === "check" || action === "uncheck"
+      || action === "drag" || action === "upload" || action === "scrollIntoView") {
+      await enableFocusEmulation().catch(() => undefined);
+    }
     if (action === "click") return clickTarget(args);
     if (action === "fill" || action === "type") return fill({ ...args, action });
     if (action === "press") return press(args);
@@ -725,6 +943,8 @@ function createCdpBrowser(getView) {
     if (action === "upload") return upload(args);
     if (action === "scrollIntoView") return scrollTarget(args);
     if (action === "wait") return waitFor(args);
+    if (action === "waitForNetworkIdle") return waitForNetworkIdle(args);
+    if (action === "handleDialog") return handleDialog(args);
     if (action === "evaluate") return evaluate(args);
     if (action === "batch") return runBatch(args);
     throw new Error(`未知浏览器操作：${action}`);
@@ -782,12 +1002,57 @@ function createCdpBrowser(getView) {
     return { logs: current, error: lastError || undefined };
   }
 
+  async function networkSnapshot({ clear = false } = {}) {
+    await ensureAttached();
+    return network.snapshot({ clear });
+  }
+
+  function recordNavigation(url, status, statusText) {
+    network.recordDocument({ url, status, statusText });
+  }
+
+  async function performanceSnapshot() {
+    await ensureAttached();
+    const metricsResult = await send("Performance.getMetrics").catch(() => null);
+    const navigationResult = await send("Runtime.evaluate", {
+      expression: `(() => {
+        const nav = performance.getEntriesByType("navigation")[0];
+        const resources = performance.getEntriesByType("resource");
+        if (!nav) return { domContentLoadedMs: null, loadEventMs: null, domInteractiveMs: null, durationMs: null, transferSize: null, encodedBodySize: null, decodedBodySize: null, resourceCount: resources.length };
+        return {
+          domContentLoadedMs: Math.round(nav.domContentLoadedEventEnd),
+          loadEventMs: Math.round(nav.loadEventEnd),
+          domInteractiveMs: Math.round(nav.domInteractive),
+          durationMs: Math.round(nav.duration),
+          transferSize: nav.transferSize,
+          encodedBodySize: nav.encodedBodySize,
+          decodedBodySize: nav.decodedBodySize,
+          resourceCount: resources.length
+        };
+      })()`,
+      returnByValue: true,
+    }).catch(() => null);
+    const metrics = {};
+    for (const item of metricsResult?.metrics ?? []) {
+      if (item?.name && Number.isFinite(Number(item.value))) metrics[item.name] = Number(item.value);
+    }
+    return {
+      metrics,
+      navigation: navigationResult?.result?.value ?? null,
+    };
+  }
+
   return {
     attach: ensureAttached,
     detach,
     snapshot,
     act,
     console: consoleLogs,
+    network: networkSnapshot,
+    recordNavigation,
+    performance: performanceSnapshot,
+    dialogs: dialogsSnapshot,
+    handleDialog,
     truncateJson,
   };
 }

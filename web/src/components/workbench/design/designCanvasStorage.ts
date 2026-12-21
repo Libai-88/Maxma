@@ -3,7 +3,7 @@
  *
  * 项目只存元素元数据和 assetId，图片本体存 assets store；这样撤销快照
  * 不会把整张图复制几十份，刷新后也能恢复。IndexedDB 不可用时项目回退
- * localStorage，图片则只在当前内存里可用（会明确提示）。
+ * localStorage；图片无法落库时写入直接失败，由调用方中止并提示，不会留下半成品。
  */
 import type { DesignAsset, DesignProject } from '@/types/designCanvas'
 import { normalizeDesignAsset, normalizeDesignProject } from './canvasModel'

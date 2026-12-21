@@ -5,7 +5,9 @@ import { X, Settings, Search } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
+import { focusRing } from '@/lib/ui'
 import { confirmAction } from '@/components/common/ConfirmDialog'
+import { PluginRestartNotice } from '@/components/common/PluginRestartNotice'
 import { PageFrame, PageHeader } from '@/components/layout/PageFrame'
 import { LoadingState } from '@/components/ui/surface'
 import { usePluginStore } from '@/stores/plugin'
@@ -149,6 +151,8 @@ export default function PluginListView() {
         description="启用、配置或卸载 Maxma 插件。"
       />
 
+      <PluginRestartNotice restartRequired={store.restartRequired} />
+
       {/* 安装 / 启用框 */}
       <div className="mb-4 border-y border-[var(--nd-rule)] py-3">
         <div className="flex flex-col gap-2">
@@ -198,6 +202,7 @@ export default function PluginListView() {
           <Input
             value={query}
             placeholder="搜索插件名称、描述、标签..."
+            aria-label="搜索插件"
             className="pl-8"
             onChange={(e) => emitFilter(e.target.value, category, enabled)}
           />
@@ -205,7 +210,7 @@ export default function PluginListView() {
             <button
               type="button"
               aria-label="清除搜索"
-              className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+              className={cn('absolute right-2 top-1/2 -translate-y-1/2 rounded-sm text-muted-foreground transition-colors duration-fast ease-standard hover:text-foreground', focusRing)}
               onClick={() => emitFilter('', category, enabled)}
             >
               <X className="size-3.5" />
@@ -214,7 +219,8 @@ export default function PluginListView() {
         </div>
         <div className="flex flex-wrap gap-2 border-b border-[var(--nd-rule)] pb-2">
           <select
-            className="h-8 border-y border-[var(--nd-rule-strong)] bg-[var(--nd-paper)] px-2 font-mono text-micro text-foreground outline-none focus-visible:border-brand"
+            aria-label="插件分类"
+            className="h-8 border-y border-[var(--nd-rule-strong)] bg-[var(--nd-paper)] px-2 font-mono text-micro text-foreground outline-none focus-visible:border-brand focus-visible:ring-2 focus-visible:ring-ring/35"
             value={category}
             onChange={(e) => emitFilter(query, e.target.value as PluginCategory | '', enabled)}
           >
@@ -225,7 +231,8 @@ export default function PluginListView() {
             ))}
           </select>
           <select
-            className="h-8 border-y border-[var(--nd-rule-strong)] bg-[var(--nd-paper)] px-2 font-mono text-micro text-foreground outline-none focus-visible:border-brand"
+            aria-label="启用状态"
+            className="h-8 border-y border-[var(--nd-rule-strong)] bg-[var(--nd-paper)] px-2 font-mono text-micro text-foreground outline-none focus-visible:border-brand focus-visible:ring-2 focus-visible:ring-ring/35"
             value={enabled}
             onChange={(e) => emitFilter(query, category, e.target.value as '' | 'true' | 'false')}
           >
@@ -240,7 +247,7 @@ export default function PluginListView() {
       {store.error && (
         <div className="mb-4 flex items-center justify-between border-l-2 border-destructive py-1.5 pl-3 font-mono text-micro text-destructive">
           <span>{store.error}</span>
-          <button type="button" aria-label="关闭" onClick={() => store.clearError()} className="leading-none">
+          <button type="button" aria-label="关闭错误" onClick={() => store.clearError()} className={cn('rounded-sm leading-none', focusRing)}>
             ✕
           </button>
         </div>
@@ -302,6 +309,7 @@ function PluginCardView({
       )}
       onClick={onOpen}
       onKeyDown={(e) => {
+        if (e.target !== e.currentTarget) return
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault()
           onOpen()
@@ -329,6 +337,7 @@ function PluginCardView({
             size="icon-xs"
             variant="ghost"
             title="配置"
+            aria-label="配置插件"
             onClick={(e) => {
               e.stopPropagation()
               onConfigure()
@@ -340,6 +349,7 @@ function PluginCardView({
             size="icon-xs"
             variant="ghost"
             title="卸载"
+            aria-label="卸载插件"
             onClick={(e) => {
               e.stopPropagation()
               onUninstall()

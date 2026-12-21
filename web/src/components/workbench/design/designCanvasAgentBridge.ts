@@ -115,9 +115,11 @@ async function executeRead(controller: CanvasAgentController): Promise<unknown> 
 async function executeApply(
   controller: CanvasAgentController,
   rawArgs: Record<string, unknown>,
-): Promise<CanvasAgentApplyResult & { summary: ReturnType<typeof summarizeDesignProject> }> {
-  const project = controller.getProject()
-  if (!project) throw new Error('画布项目尚未加载')
+): Promise<CanvasAgentApplyResult & {
+  summary: ReturnType<typeof summarizeDesignProject>
+  baseUpdatedAt: number
+}> {
+  if (!controller.getProject()) throw new Error('画布项目尚未加载')
   const operations = normalizeAgentOperations(rawArgs.operations)
   const first = operations[0]
   if (operations.length === 1 && first && (first.op === 'undo' || first.op === 'redo')) {
@@ -140,13 +142,16 @@ async function executeApply(
     operation.asset = asset
   }
 
+  // 图片落库期间本地可能继续编辑：所有 await 结束后再取最新快照与选区。
+  const latest = controller.getProject()
+  if (!latest) throw new Error('画布项目尚未加载')
   const selectedBefore = controller.getSelectedId()
   const selectedIdsBefore = controller.getSelectedIds()
-  const result = applyDesignOperations(project, operations, selectedBefore, selectedIdsBefore)
+  const result = applyDesignOperations(latest, operations, selectedBefore, selectedIdsBefore)
   // 用 commitProject 的返回值作为回执，不要回读 controller.getProject()：
   // 那条路径读的是 React state，commit 后要到下一次渲染才更新，同步回读会拿到
   // 写入前的旧项目（表现为 addedIds 有值但 summary.elements 为空）。
-  let nextProject = project
+  let nextProject = latest
   if (result.changed) {
     const committed = controller.commitProject(() => result.project)
     if (!committed) throw new Error('画布写入没有产生新项目')
@@ -157,6 +162,7 @@ async function executeApply(
   return {
     ...result,
     project: nextProject,
+    baseUpdatedAt: latest.updatedAt,
     summary: summarizeDesignProject(nextProject, result.selectedId, result.selectedIds),
   }
 }
@@ -314,7 +320,7 @@ async function runInOneWindow<T>(requestId: string, task: () => Promise<T>): Pro
  */
 export function applyRemoteCanvasPatch(sessionId: string, payload: unknown): boolean {
   if (!payload || typeof payload !== 'object') return false
-  const record = payload as { request_id?: unknown; project?: unknown }
+  const record = payload as { request_id?: unknown; project?: unknown; base_updated_at?: unknown }
   const requestId = typeof record.request_id === 'string' ? record.request_id : ''
   // 本窗口就是执行者：它的画面已经是这份项目，再套一遍是白做功。
   if (requestId && handledHere(requestId)) {
@@ -338,6 +344,21 @@ export function applyRemoteCanvasPatch(sessionId: string, payload: unknown): boo
     console.debug('[canvas][patch] skip: no controller', { sessionId: sessionId.slice(0, 8) })
     return false
   }
+  const baseUpdatedAt = typeof record.base_updated_at === "number" && Number.isFinite(record.base_updated_at)
+    ? record.base_updated_at
+    : null
+  const current = controller.getProject()
+  if (current) {
+    if (baseUpdatedAt !== null) {
+      if (current.updatedAt !== baseUpdatedAt) {
+        console.debug("[canvas][patch] skip: local project diverged", { requestId: requestId.slice(0, 8) })
+        return false
+      }
+    } else if (candidate.updatedAt <= current.updatedAt) {
+      console.debug("[canvas][patch] skip: stale project", { requestId: requestId.slice(0, 8) })
+      return false
+    }
+  }
   const applied = controller.commitProject(() => candidate, { history: false })
   console.debug('[canvas][patch] applied', { requestId: requestId.slice(0, 8), elements: candidate.elements.length, ok: Boolean(applied) })
   return Boolean(applied)
@@ -349,7 +370,7 @@ export async function handleCanvasAgentCommand(
   payload: CanvasAgentRequestPayload,
   respond: (result: CanvasAgentCommandResult) => void,
   /** 把"应用后的整张项目"交给连接层广播；缺省则不广播（单窗口/旧调用方）。 */
-  sendPatch?: (patch: { request_id: string; project: DesignProject }) => void,
+  sendPatch?: (patch: { request_id: string; project: DesignProject; base_updated_at?: number }) => void,
 ): Promise<void> {
   const requestId = typeof payload.request_id === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(payload.request_id)
     ? payload.request_id
@@ -367,9 +388,15 @@ export async function handleCanvasAgentCommand(
     // apply 成功：执行窗口握有应用后的整张项目（工具回执里被裁掉了），
     // 由它上报，后端转给同会话的其它窗口，避免"这边画完、那边还是旧画面"。
     if (action === 'apply' && result.ok && sendPatch) {
-      const applied = (result.result as { project?: unknown } | null)?.project
-      if (applied && typeof applied === 'object') {
-        sendPatch({ request_id: requestId, project: applied as DesignProject })
+      const applied = result.result as { project?: unknown; baseUpdatedAt?: unknown } | null
+      if (applied?.project && typeof applied.project === 'object') {
+        sendPatch({
+          request_id: requestId,
+          project: applied.project as DesignProject,
+          ...(typeof applied.baseUpdatedAt === 'number' && Number.isFinite(applied.baseUpdatedAt)
+            ? { base_updated_at: applied.baseUpdatedAt }
+            : {}),
+        })
       }
     }
   } catch (error) {

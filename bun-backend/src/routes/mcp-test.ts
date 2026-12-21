@@ -5,21 +5,25 @@
  * stdio：命令白名单 + 拒绝 shell 元字符 → 启动子进程 → 真正跑一遍
  * `initialize` + `tools/list`，而不是“5 秒没崩就算成功”。失败时把 stderr
  * 尾部带回前端，Windows 上 `npx`/`.cmd` 的退出原因终于可见。
- * streamable_http：HTTP(S) 可达性探测（GET，5s 超时，任何 HTTP 响应都视为可达）。
+ * streamable_http：URL 校验 + 手动跟随重定向并逐跳复检 + 2xx 才视为可达。
  */
 
 import { Hono, type Context } from "hono";
+
+import { McpHttpError, validateEnvVars } from "./mcp-validation";
+import { findEntry, loadRaw } from "./mcp/store";
+import { validateProviderBaseUrl } from "./providers/url-policy";
 
 // 子进程环境变量白名单——仅透传系统必需变量
 const ALLOWED_ENV_KEYS = new Set([
   "PATH", "TEMP", "TMP", "COMSPEC", "PATHEXT", "SYSTEMROOT", "WINDIR",
 ]);
 
-// 用户显式传入 env 的黑名单
-const FORBIDDEN_ENV_KEYS = new Set([
-  "LD_PRELOAD", "LD_LIBRARY_PATH", "DYLD_INSERT_LIBRARIES",
-  "NODE_OPTIONS", "PYTHONPATH", "PYTHONSTARTUP", "BUN_OPTIONS",
-]);
+  // 兼容保留：测试子进程仍使用独立入口，但所有进程统一校验完整黑名单。
+  const FORBIDDEN_ENV_KEYS = new Set([
+    "LD_PRELOAD", "LD_LIBRARY_PATH", "DYLD_INSERT_LIBRARIES",
+    "NODE_OPTIONS", "PYTHONPATH", "PYTHONSTARTUP", "BUN_OPTIONS",
+  ]);
 
 // 命令白名单（大小写不敏感）
 const ALLOWED_COMMANDS = new Set([
@@ -205,11 +209,19 @@ export function createMcpTestRoutes(): Hono {
   const app = new Hono();
 
   app.post("/api/mcp/test-connection", async (c: Context) => {
-    let body: Record<string, unknown>;
-    try {
-      body = (await c.req.json()) as Record<string, unknown>;
-    } catch {
-      body = {};
+    const requested = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
+    const serverId = typeof requested.server_id === "string" ? requested.server_id.trim() : "";
+    let body: Record<string, unknown> = requested;
+    if (serverId) {
+      const stored = findEntry(loadRaw(), serverId);
+      if (!stored) {
+        return c.json({
+          success: false,
+          error: `MCP 服务器 '${serverId}' 不存在`,
+          resolved_command: "",
+        } satisfies TestResponse, 404);
+      }
+      body = stored;
     }
     const transport = typeof body.transport === "string" ? body.transport : "stdio";
     const command = typeof body.command === "string" ? body.command : "";
@@ -217,7 +229,18 @@ export function createMcpTestRoutes(): Hono {
     const env = body.env && typeof body.env === "object" && !Array.isArray(body.env)
       ? (body.env as Record<string, string>)
       : {};
+    const headers = body.headers && typeof body.headers === "object" && !Array.isArray(body.headers)
+      ? body.headers as Record<string, unknown>
+      : {};
     const url = typeof body.url === "string" ? body.url : "";
+    try {
+      validateEnvVars(env);
+    } catch (err) {
+      if (err instanceof McpHttpError) {
+        return c.json({ success: false, error: err.detail, resolved_command: "" } satisfies TestResponse, 400);
+      }
+      throw err;
+    }
 
     // Pi 当前仅支持 stdio 与 streamable_http。
     if (transport !== "stdio" && transport !== "streamable_http") {
@@ -233,9 +256,89 @@ export function createMcpTestRoutes(): Hono {
       if (!trimmed.startsWith("http://") && !trimmed.startsWith("https://")) {
         return c.json({ success: false, error: "URL 必须以 http:// 或 https:// 开头", resolved_command: "" } satisfies TestResponse);
       }
+      const requestHeaders: Record<string, string> = {};
+      for (const [key, value] of Object.entries(headers)) {
+        if (!key.trim() || typeof value !== "string") continue;
+        if (value === "[REDACTED]") {
+          return c.json({
+            success: false,
+            error: `请求头 ${key} 是脱敏占位符，无法用于连接测试`,
+            resolved_command: trimmed,
+          } satisfies TestResponse);
+        }
+        requestHeaders[key] = value;
+      }
+      const validateHop = (rawUrl: string): URL | null => {
+        if (!rawUrl.startsWith("http://") && !rawUrl.startsWith("https://")) return null;
+        try {
+          return new URL(validateProviderBaseUrl(rawUrl));
+        } catch {
+          return null;
+        }
+      };
+      const initial = validateHop(trimmed);
+      if (!initial) {
+        return c.json({
+          success: false,
+          error: "URL 不合法或指向受限地址",
+          resolved_command: trimmed,
+        } satisfies TestResponse);
+      }
       try {
-        await fetch(trimmed, { redirect: "follow", signal: AbortSignal.timeout(5_000) });
-        return c.json({ success: true, error: null, resolved_command: trimmed } satisfies TestResponse);
+        let current = initial.toString();
+        const initialOrigin = initial.origin;
+        for (let hop = 0; hop < 5; hop += 1) {
+          const currentUrl = validateHop(current);
+          if (!currentUrl) {
+            return c.json({
+              success: false,
+              error: "重定向目标不合法或指向受限地址",
+              resolved_command: trimmed,
+            } satisfies TestResponse);
+          }
+          const sameOrigin = currentUrl.origin === initialOrigin;
+          const response = await fetch(currentUrl.toString(), {
+            method: "GET",
+            redirect: "manual",
+            signal: AbortSignal.timeout(5_000),
+            ...(sameOrigin && Object.keys(requestHeaders).length > 0 ? { headers: requestHeaders } : {}),
+          });
+          if (response.status >= 300 && response.status < 400) {
+            const location = response.headers.get("location");
+            try { await response.body?.cancel(); } catch { /* body already closed */ }
+            if (!location) {
+              return c.json({
+                success: false,
+                error: "重定向缺少 Location",
+                resolved_command: trimmed,
+              } satisfies TestResponse);
+            }
+            try {
+              current = new URL(location, currentUrl).toString();
+            } catch {
+              return c.json({
+                success: false,
+                error: "重定向目标不合法或指向受限地址",
+                resolved_command: trimmed,
+              } satisfies TestResponse);
+            }
+            continue;
+          }
+          try { await response.body?.cancel(); } catch { /* body already closed */ }
+          if (response.status < 200 || response.status >= 300) {
+            return c.json({
+              success: false,
+              error: `连接失败: HTTP ${response.status}`,
+              resolved_command: trimmed,
+            } satisfies TestResponse);
+          }
+          return c.json({ success: true, error: null, resolved_command: trimmed } satisfies TestResponse);
+        }
+        return c.json({
+          success: false,
+          error: "重定向次数过多",
+          resolved_command: trimmed,
+        } satisfies TestResponse);
       } catch (err) {
         return c.json({
           success: false,

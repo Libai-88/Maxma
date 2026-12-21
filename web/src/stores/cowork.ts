@@ -111,9 +111,9 @@ interface CoworkState {
   fetchHealth: () => Promise<void>
   fetchTasks: () => Promise<void>
   fetchApprovals: (status?: string) => Promise<void>
-  batchApprove: (ids: string[]) => Promise<void>
+  batchApprove: (ids: string[]) => Promise<{ approved: number; failed: Array<{ id: string; error: string }> } | null>
   fetchFileBackups: () => Promise<void>
-  restoreFileBackup: (id: string) => Promise<void>
+  restoreFileBackup: (id: string) => Promise<boolean>
   requestArtifactExport: (artifactId: string) => Promise<CoworkApprovalView | null>
   requestArtifactDelete: (artifactId: string) => Promise<CoworkApprovalView | null>
   selectTask: (id: string | null) => Promise<void>
@@ -339,12 +339,22 @@ export const useCoworkStore = create<CoworkState>()((set, get) => {
       }
     },
 
-    batchApprove: (ids) => withAction('approval:batch', async () => {
-      await api.batchCoworkApprovals(ids)
-      await get().fetchApprovals()
-      await get().refreshDetail()
-      await get().fetchTasks()
-    }),
+    batchApprove: async (ids) => {
+      if (get().action) return null
+      set({ action: 'approval:batch', error: '' })
+      try {
+        const result = await api.batchCoworkApprovals(ids)
+        await get().fetchApprovals()
+        await get().refreshDetail()
+        await get().fetchTasks()
+        return { approved: result.approved, failed: result.failed ?? [] }
+      } catch (err) {
+        set({ error: err instanceof Error ? err.message : String(err) })
+        return null
+      } finally {
+        set({ action: '' })
+      }
+    },
 
     fetchFileBackups: async () => {
       const id = get().selectedId
@@ -360,11 +370,21 @@ export const useCoworkStore = create<CoworkState>()((set, get) => {
       }
     },
 
-    restoreFileBackup: (id) => withAction(`restore:${id}`, async () => {
-      await api.restoreCoworkFileBackup(id)
-      await get().fetchFileBackups()
-      await get().refreshDetail()
-    }),
+    restoreFileBackup: async (id) => {
+      if (get().action) return false
+      set({ action: `restore:${id}`, error: '' })
+      try {
+        await api.restoreCoworkFileBackup(id)
+        await get().fetchFileBackups()
+        await get().refreshDetail()
+        return true
+      } catch (err) {
+        set({ error: err instanceof Error ? err.message : String(err) })
+        return false
+      } finally {
+        set({ action: '' })
+      }
+    },
 
     requestArtifactExport: async (artifactId) => {
       const taskId = get().selectedId

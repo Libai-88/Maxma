@@ -17,6 +17,23 @@ import { McpMarket } from '@/components/mcp/McpMarket'
 import { emptyForm, linesToArray, linesToObj, objToLines, type McpForm } from '@/components/extensions/mcpForm'
 import { McpEmptyState, McpFormView } from '@/components/extensions/McpFormPanel'
 
+const DISCOVERED_STATUS_LABELS: Record<string, string> = {
+  connected: '已连接',
+  online: '在线',
+  ok: '正常',
+  ready: '就绪',
+  pending: '连接中',
+  connecting: '连接中',
+  error: '异常',
+  failed: '失败',
+  disconnected: '未连接',
+}
+
+function discoveredStatusLabel(status?: string): string {
+  if (!status) return '-'
+  return DISCOVERED_STATUS_LABELS[status] ?? status
+}
+
 /** MCP 服务器 CRUD（等价移植自内嵌的 McpView.vue 的列表 / 表单 / 启停 / 测试 / 删除）。 */
 export function McpSection() {
   const [mode, setMode] = useState<'list' | 'add' | 'edit'>('list')
@@ -251,6 +268,7 @@ export function McpSection() {
       const res = await api.deleteMcpServer(serverId)
       if (res?.servers) setServers(res.servers as MCPServerConfig[])
       else setServers((prev) => prev.filter((s) => s.server_id !== serverId))
+      api.reloadMcp().catch(() => {})
       showGlobal(`已删除 ${serverId}`)
     } catch (e) {
       showGlobal('删除失败: ' + (e instanceof Error ? e.message : String(e)))
@@ -264,10 +282,7 @@ export function McpSection() {
     setTestingId(s.server_id)
     setTestResultMap((prev) => ({ ...prev, [s.server_id]: { success: false, error: '测试中…' } }))
     try {
-      const body = s.transport === 'stdio'
-        ? { command: s.command ?? '', args: s.args ?? [], env: s.env ?? {}, transport: 'stdio' }
-        : { command: '', args: [], env: {}, transport: s.transport, url: s.url ?? '' }
-      const res = await api.testMcpConnection(body)
+      const res = await api.testMcpConnection({ server_id: s.server_id })
       setTestResultMap((prev) => ({
         ...prev,
         [s.server_id]: {
@@ -301,20 +316,20 @@ export function McpSection() {
       </div>
 
       {globalMessage && (
-        <div className="border-y border-[var(--nd-rule)] px-2 py-1.5 font-mono text-micro text-muted-foreground">{globalMessage}</div>
+        <div role="status" className="border-y border-[var(--nd-rule)] px-2 py-1.5 font-mono text-micro text-muted-foreground">{globalMessage}</div>
       )}
 
       {mode === 'list' ? (
         serversLoading ? (
-          <div className="py-10 font-mono text-micro text-muted-foreground">加载中...</div>
+          <div role="status" className="py-10 font-mono text-micro text-muted-foreground">加载中…</div>
         ) : loadError ? (
-          <div className="border-l-2 border-destructive py-2 pl-3 font-mono text-micro text-destructive">
+          <div role="alert" className="border-l-2 border-destructive py-2 pl-3 font-mono text-micro text-destructive">
             加载失败: {loadError}
             <div className="mt-2"><Button size="sm" onClick={() => void loadServers()}>重试</Button></div>
           </div>
         ) : (
           <>
-            <McpMarket onInstalled={() => { void loadServers(); void loadDiscovered() }} />
+            <McpMarket onInstalled={() => { void loadServers(); void loadDiscovered(); api.reloadMcp().catch(() => {}) }} />
 
             {servers.length === 0 ? (
               <McpEmptyState onAdd={startAdd} onExample={startAddWithExample} />
@@ -329,7 +344,9 @@ export function McpSection() {
                         <button
                           type="button"
                           title={s.enabled ? '已启用' : '已停用'}
-                          className={cn('size-3 border', s.enabled ? 'border-brand bg-brand' : 'border-[var(--nd-rule-strong)] bg-transparent')}
+                          aria-label={s.enabled ? `停用 ${s.server_id}` : `启用 ${s.server_id}`}
+                          aria-pressed={s.enabled}
+                          className={cn('size-4 rounded-sm border transition-colors duration-fast focus-visible:ring-2 focus-visible:ring-ring/55', s.enabled ? 'border-brand bg-brand' : 'border-[var(--nd-rule-strong)] bg-transparent')}
                           disabled={toggling.includes(s.server_id)}
                           onClick={() => void toggleServer(s.server_id, !s.enabled)}
                         />
@@ -362,13 +379,13 @@ export function McpSection() {
                     )}
                     <div className="mt-1 flex gap-1">
                       <Button size="xs" variant="ghost" disabled={testingId !== null} onClick={() => void testServer(s)}>
-                        {testingId === s.server_id ? '测试中...' : '测试连接'}
+                        {testingId === s.server_id ? '测试中…' : '测试连接'}
                       </Button>
                       <Button size="xs" variant="ghost" disabled={loadingDetailId === s.server_id} onClick={() => void startEdit(s)}>
-                        {loadingDetailId === s.server_id ? '加载...' : '编辑'}
+                        {loadingDetailId === s.server_id ? '加载中…' : '编辑'}
                       </Button>
                       <Button size="xs" variant="ghost" className="text-destructive" disabled={deletingId === s.server_id} onClick={() => void deleteServer(s.server_id)}>
-                        {deletingId === s.server_id ? '删除中...' : '删除'}
+                        {deletingId === s.server_id ? '删除中…' : '删除'}
                       </Button>
                     </div>
                   </div>
@@ -385,7 +402,7 @@ export function McpSection() {
                     <div key={s.id} className="border-b border-[var(--nd-rule)] py-2">
                       <div className="flex items-baseline gap-2">
                         <span className="text-ui font-medium text-foreground">{s.name}</span>
-                        <span className={cn('font-mono text-micro', s.status === 'connected' ? 'text-link' : 'text-destructive')}>{s.status}</span>
+                        <span className={cn('font-mono text-micro', s.status === 'connected' || s.status === 'online' || s.status === 'ok' ? 'text-link' : 'text-destructive')}>{discoveredStatusLabel(s.status)}</span>
                         <span className="font-mono text-micro text-muted-foreground">自动</span>
                       </div>
                       {s.tools && s.tools.length > 0 && (

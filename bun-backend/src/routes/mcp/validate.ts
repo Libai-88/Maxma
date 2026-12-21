@@ -217,7 +217,17 @@ export function validateUpdateBody(body: Record<string, unknown>):
     if (!(key in body)) continue;
     const v = body[key];
     if (v === null) {
-      fields[key] = null;
+      if (key === "allowed_tools" || key === "blocked_tools" || key === "env" || key === "headers") {
+        fields[key] = null;
+      } else if (key === "enabled" || key === "tls_verify") {
+        errors.push(boolParsing(["body", key], v));
+      } else if (key === "args") {
+        errors.push(listType(["body", key], v));
+      } else if (key === "timeout") {
+        errors.push(floatError(["body", key], v));
+      } else {
+        errors.push(stringType(["body", key], v));
+      }
       continue;
     }
     if (key === "enabled" || key === "tls_verify") {
@@ -235,6 +245,14 @@ export function validateUpdateBody(body: Record<string, unknown>):
     } else if (key === "timeout") {
       const n = checkFloat(key, v, errors);
       if (n !== null) fields[key] = n;
+    }
+  }
+  if ("transport" in body) {
+    const v = body.transport;
+    if (typeof v !== "string" || (v !== "stdio" && v !== "streamable_http")) {
+      errors.push(literalError("transport", v, "'stdio' or 'streamable_http'"));
+    } else {
+      fields.transport = v;
     }
   }
   if ("exposure" in body) {

@@ -10,7 +10,7 @@
  * 边界：
  *   - 只做前端引用，不读磁盘、不调后端；文件是否存在由后续工具自己报错；
  *   - 文本截断 8000 字符，最多 20 条，防止把整本书塞进一次对话；
- *   - 不自动引用 Office 段落：当前没有 Office 预览面板，没有真实入口就不造。
+ *   - 不自动引用 Office 整篇文档；只有用户在预览里显式选中段落或单元格才进入对话。
  */
 
 import type { FolderRef, ImageRef, ParsedRef, WebLinkRef } from '@/utils/references'
@@ -25,9 +25,18 @@ export const CONTEXT_KINDS = [
   'office-paragraph',
   'command-output',
   'web-link',
+  'workbench-annotation',
 ] as const
 
 export type ContextKind = typeof CONTEXT_KINDS[number]
+
+/** 批注载入上下文的最小信息；完整批注线程在工作台批注 store 内管理。 */
+export interface ContextAnnotation {
+  id: string
+  surface: string
+  comment: string
+  targetLabel: string
+}
 
 export const MAX_CONTEXT_ITEMS = 20
 export const MAX_CONTEXT_TEXT = 8_000
@@ -46,6 +55,8 @@ export interface ContextItem {
   text?: string
   /** 来源细节（选择器、工作表名、画板名等），只用于展示与提示模型。 */
   meta?: Record<string, string>
+  /** 用户批注：与普通选区引用的区别是必须把评论正文明确交给模型。 */
+  annotation?: ContextAnnotation
 }
 
 export interface ContextSnapshot {
@@ -89,6 +100,20 @@ function normalizeMeta(value: unknown): Record<string, string> | undefined {
   return Object.keys(out).length > 0 ? out : undefined
 }
 
+function normalizeAnnotation(value: unknown): ContextAnnotation | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined
+  const record = value as Record<string, unknown>
+  if (typeof record.id !== 'string' || !record.id.trim()) return undefined
+  if (typeof record.surface !== 'string' || !record.surface.trim()) return undefined
+  if (typeof record.comment !== 'string' || !record.comment.trim()) return undefined
+  return {
+    id: record.id.slice(0, 80),
+    surface: record.surface.slice(0, 40),
+    comment: clip(record.comment).slice(0, 2_000),
+    targetLabel: typeof record.targetLabel === 'string' ? record.targetLabel.slice(0, 160) : '',
+  }
+}
+
 /**
  * 归一化一个引用；返回 null 表示"这条不该进对话"（缺来源或缺正文）。
  * id 由 kind + 来源 + 文本指纹生成，相同内容重复引用会去重。
@@ -105,7 +130,8 @@ export function normalizeContextItem(raw: unknown, sessionId: string): ContextIt
   const text = asString(record.text)
   if (!path && !url && !text) return null
   const meta = normalizeMeta(record.meta)
-  const identity = `${kind}|${path ?? ''}|${url ?? ''}|${text ?? ''}|${meta ? JSON.stringify(meta) : ''}`
+  const annotation = normalizeAnnotation(record.annotation)
+  const identity = `${kind}|${path ?? ''}|${url ?? ''}|${text ?? ''}|${meta ? JSON.stringify(meta) : ''}|${annotation ? `${annotation.id}|${annotation.comment}` : ''}`
   return {
     id: `ctx_${shortHash(identity)}`,
     kind,
@@ -116,6 +142,7 @@ export function normalizeContextItem(raw: unknown, sessionId: string): ContextIt
     ...(url ? { url } : {}),
     ...(text ? { text: clip(text) } : {}),
     ...(meta ? { meta } : {}),
+    ...(annotation ? { annotation } : {}),
   }
 }
 
@@ -139,6 +166,7 @@ export function contextItemBody(item: ContextItem): string {
     for (const [key, value] of Object.entries(item.meta)) lines.push(`${key}：${value}`)
   }
   if (item.text) lines.push('', item.text)
+  if (item.annotation) lines.push('', `用户批注：${item.annotation.comment}`)
   return lines.join('\n')
 }
 
@@ -153,6 +181,7 @@ export function kindLabel(kind: ContextKind): string {
     case 'office-paragraph': return 'Office 文档内容'
     case 'command-output': return '命令输出'
     case 'web-link': return '网页链接'
+    case 'workbench-annotation': return '工作台批注'
     default: return kind
   }
 }

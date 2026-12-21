@@ -12,6 +12,18 @@ function errText(e: unknown): string {
   return e instanceof Error ? e.message : String(e)
 }
 
+const OAUTH_STATUS_LABELS: Record<string, string> = {
+  authorized: '已授权',
+  not_authorized: '未授权',
+  pending: '授权中',
+  expired: '已过期',
+  error: '异常',
+}
+
+function oauthStatusLabel(status: string): string {
+  return OAUTH_STATUS_LABELS[status] ?? status
+}
+
 /**
  * MCP 市场：Smithery Registry + ModelScope 两个来源，安装后写入本地 MCP 服务器列表；
  * 远程服务器需要 OAuth 时提供「授权」（新窗口打开授权页，随后轮询状态）。
@@ -32,6 +44,43 @@ export function McpMarket({ onInstalled }: { onInstalled: () => void }) {
   const [error, setError] = useState('')
 
   const requestSeq = useRef(0)
+  const authPollTimers = useRef<Map<string, number>>(new Map())
+  const authPollTokens = useRef<Map<string, number>>(new Map())
+  const stopAuthPoll = (serverName: string) => {
+    const timer = authPollTimers.current.get(serverName)
+    if (timer !== undefined) window.clearTimeout(timer)
+    authPollTimers.current.delete(serverName)
+    authPollTokens.current.set(serverName, (authPollTokens.current.get(serverName) ?? 0) + 1)
+  }
+  const startAuthPoll = (serverName: string) => {
+    stopAuthPoll(serverName)
+    const token = authPollTokens.current.get(serverName) ?? 0
+    let attempts = 0
+    const schedule = () => {
+      const timer = window.setTimeout(() => {
+        authPollTimers.current.delete(serverName)
+        if (authPollTokens.current.get(serverName) !== token) return
+        void api.mcpOAuthStatus(serverName).then((status) => {
+          if (authPollTokens.current.get(serverName) !== token) return
+          setOauth((prev) => ({ ...prev, [serverName]: status }))
+          if (status.authorized) return
+          if (attempts < 39) { attempts += 1; schedule() }
+        }).catch(() => {
+          if (authPollTokens.current.get(serverName) === token && attempts < 39) {
+            attempts += 1
+            schedule()
+          }
+        })
+      }, 3000)
+      authPollTimers.current.set(serverName, timer)
+    }
+    schedule()
+  }
+  useEffect(() => () => {
+    for (const timer of authPollTimers.current.values()) window.clearTimeout(timer)
+    authPollTimers.current.clear()
+    authPollTokens.current.clear()
+  }, [])
   const load = useCallback(async (src: 'smithery' | 'modelscope', q: string, p: number) => {
     const seq = ++requestSeq.current
     setLoading(true)
@@ -109,12 +158,7 @@ export function McpMarket({ onInstalled }: { onInstalled: () => void }) {
       const res = await api.mcpOAuthAuthorize(server.name)
       window.open(res.auth_url, '_blank', 'width=600,height=700')
       showToast('已打开授权页面，请在新窗口中完成授权')
-      // 5s 后查一次状态（旧实现同节奏）
-      setTimeout(() => {
-        void api.mcpOAuthStatus(server.name)
-          .then((s) => setOauth((prev) => ({ ...prev, [server.name]: s })))
-          .catch(() => { /* 静默 */ })
-      }, 5000)
+      startAuthPoll(server.name)
     } catch (e) {
       showToast('授权失败: ' + errText(e), 'error')
     } finally { setAuthorizing(null) }
@@ -125,6 +169,7 @@ export function McpMarket({ onInstalled }: { onInstalled: () => void }) {
     setAuthorizing(server.name)
     try {
       await api.mcpOAuthLogout(server.name)
+      stopAuthPoll(server.name)
       setOauth((prev) => ({ ...prev, [server.name]: { server_name: server.name, authorized: false, status: 'not_authorized', source: 'none' } }))
       showToast(`已登出 ${server.display_name || server.name}`)
     } catch (e) {
@@ -140,8 +185,8 @@ export function McpMarket({ onInstalled }: { onInstalled: () => void }) {
         <Globe className="size-3.5 text-muted-foreground" />
         <span className="nd-section-title">MCP 市场</span>
         <div className="ml-auto flex items-center gap-0.5">
-          <Button size="xs" variant="ghost" className={source === 'smithery' ? 'border-b-2 border-brand' : ''} onClick={() => { setSource('smithery'); setPage(1) }}>Smithery</Button>
-          <Button size="xs" variant="ghost" className={source === 'modelscope' ? 'border-b-2 border-brand' : ''} onClick={() => { setSource('modelscope'); setPage(1) }}>ModelScope</Button>
+          <Button size="xs" aria-pressed={source === 'smithery'} variant="ghost" className={source === 'smithery' ? 'border-b-2 border-brand' : ''} onClick={() => { setSource('smithery'); setPage(1) }}>Smithery</Button>
+          <Button size="xs" aria-pressed={source === 'modelscope'} variant="ghost" className={source === 'modelscope' ? 'border-b-2 border-brand' : ''} onClick={() => { setSource('modelscope'); setPage(1) }}>ModelScope</Button>
         </div>
       </div>
 
@@ -161,10 +206,10 @@ export function McpMarket({ onInstalled }: { onInstalled: () => void }) {
         </Button>
       </form>
 
-      {error && <p className="mb-2 border-l-2 border-destructive py-1.5 pl-3 font-mono text-micro text-destructive">市场不可用：{error}</p>}
+      {error && <p role="alert" className="mb-2 border-l-2 border-destructive py-1.5 pl-3 font-mono text-micro text-destructive">市场不可用：{error}</p>}
 
       <div className="flex flex-col border-t border-[var(--nd-rule)]">
-        {loading && <div className="py-6"><Spinner /></div>}
+        {loading && <div className="py-6" role="status" aria-label="正在加载市场条目"><Spinner /></div>}
         {!loading && items.length === 0 && !error && (
           <p className="border-b border-[var(--nd-rule)] py-6 font-mono text-micro text-muted-foreground">没有匹配的条目</p>
         )}
@@ -183,7 +228,7 @@ export function McpMarket({ onInstalled }: { onInstalled: () => void }) {
                 {author && <span className="font-mono text-micro text-muted-foreground">by {author}</span>}
                 {status && (
                   <span className="inline-flex items-center gap-1 font-mono text-micro text-muted-foreground">
-                    <ShieldCheck className="size-3" />{status.authorized ? `已授权（${status.status}）` : '未授权'}
+                    <ShieldCheck className="size-3" />{status.authorized ? `已授权（${oauthStatusLabel(status.status)}）` : '未授权'}
                   </span>
                 )}
                 {isRegistry && typeof (item as RegistryServer).downloads === 'number' && (

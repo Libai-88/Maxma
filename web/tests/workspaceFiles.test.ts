@@ -53,7 +53,7 @@ describe('工作区文件纯函数', () => {
     URL.revokeObjectURL = ((url: string) => { revoked.push(url) }) as typeof URL.revokeObjectURL
     try {
       disposePreview({ kind: 'image', url: 'blob:a', size: 1, mime: 'image/png' })
-      disposePreview({ kind: 'pdf', url: 'blob:b', size: 2 })
+      disposePreview({ kind: 'pdf', url: 'blob:b', blob: new Blob([]), size: 2 })
       disposePreview({ kind: 'text', content: 'x', hash: 'h' })
       disposePreview({ kind: 'error', message: 'boom' })
       disposePreview(undefined)

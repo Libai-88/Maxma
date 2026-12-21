@@ -10,6 +10,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import {
+  Activity,
   ArrowLeft,
   ArrowRight,
   Camera,
@@ -30,10 +31,15 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { normalizeContextItem } from '@/context/contextItems'
 import { emitContextItem } from '@/context/contextBus'
+import { annotationToContextItem, type AnnotationTarget } from '@/context/annotations'
+import { useAnnotationStore } from '@/stores/annotations'
+import { AnnotationComposer } from './AnnotationComposer'
+import { AnnotationTray } from './AnnotationTray'
 import { cn } from '@/lib/utils'
-import type { BrowserBounds, BrowserCapture, BrowserNetworkPolicy, BrowserState, BrowserTabState } from '@/types/desktop'
+import type { BrowserBounds, BrowserCapture, BrowserDiagnostics, BrowserNetworkPolicy, BrowserState, BrowserTabState } from '@/types/desktop'
 import type { WorkbenchPaneProps } from './paneProps'
 import { ScreenshotAnnotator } from '@/components/workbench/ScreenshotAnnotator'
+import { BrowserDiagnosticsPanel } from '@/components/workbench/BrowserDiagnosticsPanel'
 import { confirmAction } from '@/components/common/ConfirmDialog'
 import { formatBytes } from '@/lib/fileMeta'
 
@@ -70,6 +76,8 @@ const DOWNLOAD_LABEL: Record<string, string> = {
   interrupted: '中断',
 }
 
+const BROWSER_ANNOTATION_FILTER = { surface: 'browser' as const }
+
 export function BrowserPane({ isOpen, activeTab, overlayOpen, sessionId }: WorkbenchPaneProps) {
   const active = isOpen && activeTab === 'browser'
   const chatSessionId = sessionId ?? null
@@ -81,7 +89,15 @@ export function BrowserPane({ isOpen, activeTab, overlayOpen, sessionId }: Workb
   const [notice, setNotice] = useState('')
   const [shot, setShot] = useState<BrowserCapture | null>(null)
   const [picking, setPicking] = useState(false)
-  const [panel, setPanel] = useState<'downloads' | 'network' | null>(null)
+  const [annotationDraft, setAnnotationDraft] = useState<{
+    target: AnnotationTarget
+    picked: { selector: string; text?: string; tag?: string }
+  } | null>(null)
+  const [panel, setPanel] = useState<'downloads' | 'network' | 'diagnostics' | null>(null)
+  const [diagnostics, setDiagnostics] = useState<BrowserDiagnostics | null>(null)
+  const [diagnosticsLoading, setDiagnosticsLoading] = useState(false)
+  const [diagnosticsError, setDiagnosticsError] = useState('')
+  const [handlingDialog, setHandlingDialog] = useState(false)
   const [policyMode, setPolicyMode] = useState<BrowserNetworkPolicy['mode']>('all')
   const [policyDomains, setPolicyDomains] = useState('')
   const viewportRef = useRef<HTMLDivElement>(null)
@@ -162,12 +178,14 @@ export function BrowserPane({ isOpen, activeTab, overlayOpen, sessionId }: Workb
     const observer = new ResizeObserver(schedule)
     if (viewportRef.current) observer.observe(viewportRef.current)
     window.addEventListener('resize', schedule)
+    window.addEventListener('maxma:workbench-move', schedule)
     return () => {
       disposed = true
       visibleRef.current = false
       if (frame) cancelAnimationFrame(frame)
       observer.disconnect()
       window.removeEventListener('resize', schedule)
+      window.removeEventListener('maxma:workbench-move', schedule)
     }
   }, [bridge, active, overlayOpen, shot, panel])
 
@@ -194,17 +212,18 @@ export function BrowserPane({ isOpen, activeTab, overlayOpen, sessionId }: Workb
         setNotice('已取消元素拾取')
         return
       }
-      const text = `引用网页元素：${picked.selector}${picked.text ? `（${picked.text.slice(0, 80)}）` : ''}`
-      const item = normalizeContextItem({
-        kind: 'browser-selection',
-        label: `网页元素 ${picked.tag || 'element'}`,
-        url: state?.url && state.url !== 'about:blank' ? state.url : undefined,
-        text: picked.text ? picked.text.slice(0, 2_000) : `选择器：${picked.selector}`,
-        meta: { 选择器: picked.selector, 标签: picked.tag || 'element' },
-      }, chatSessionId ?? '')
-      if (item) emitContextItem(item)
-      else window.dispatchEvent(new CustomEvent('maxma:append-composer', { detail: { text, sessionId: chatSessionId } }))
-      setNotice('已引用网页元素，可在输入框移除')
+      const url = state?.url && state.url !== 'about:blank' ? state.url : undefined
+      setAnnotationDraft({
+        target: {
+          surface: 'browser',
+          label: `网页元素 ${picked.tag || 'element'}`,
+          ...(url ? { url } : {}),
+          quote: picked.text ? picked.text.slice(0, 4_000) : `选择器：${picked.selector}`,
+          meta: { 选择器: picked.selector, 标签: picked.tag || 'element' },
+        },
+        picked,
+      })
+      setNotice('已拾取网页元素，可填写批注或仅引用')
     } catch (reason) {
       setNotice(reason instanceof Error ? reason.message : String(reason))
     } finally {
@@ -212,12 +231,55 @@ export function BrowserPane({ isOpen, activeTab, overlayOpen, sessionId }: Workb
     }
   }
 
-  const sendShot = (dataUrl: string) => {
+  function referencePickedElement() {
+    const current = annotationDraft
+    if (!current) return
+    const picked = current.picked
+    const text = `引用网页元素：${picked.selector}${picked.text ? `（${picked.text.slice(0, 80)}）` : ''}`
+    const item = normalizeContextItem({
+      kind: 'browser-selection',
+      label: `网页元素 ${picked.tag || 'element'}`,
+      url: current.target.url,
+      text: picked.text ? picked.text.slice(0, 2_000) : `选择器：${picked.selector}`,
+      meta: { 选择器: picked.selector, 标签: picked.tag || 'element' },
+    }, chatSessionId ?? '')
+    if (item) emitContextItem(item)
+    else window.dispatchEvent(new CustomEvent('maxma:append-composer', { detail: { text, sessionId: chatSessionId } }))
+    setAnnotationDraft(null)
+    setNotice('已引用网页元素，可在输入框移除')
+  }
+
+  function submitBrowserAnnotation(comment: string) {
+    if (!annotationDraft) return
+    const annotation = useAnnotationStore.getState().addAnnotation(sessionId, annotationDraft.target, comment)
+    if (!annotation) return
+    const item = annotationToContextItem(annotation)
+    if (item) emitContextItem(item)
+    setAnnotationDraft(null)
+    setNotice('已添加网页批注，可在输入框或批注列表查看')
+  }
+
+  const sendShot = (dataUrl: string, comment?: string) => {
+    const trimmed = comment?.trim() ?? ''
     window.dispatchEvent(new CustomEvent('maxma:add-image-ref', {
       detail: { dataUrl, label: `browser-${Date.now()}.png`, sessionId: chatSessionId },
     }))
+    if (trimmed) {
+      const url = state?.url && state.url !== 'about:blank' ? state.url : undefined
+      const annotation = useAnnotationStore.getState().addAnnotation(sessionId, {
+        surface: 'browser',
+        label: '浏览器截图标注',
+        ...(url ? { url } : {}),
+        quote: '浏览器截图（见对话附件）',
+        meta: { 来源: '截图标注' },
+      }, trimmed)
+      if (annotation) {
+        const context = annotationToContextItem(annotation)
+        if (context) emitContextItem(context)
+      }
+    }
     setShot(null)
-    setNotice('截图已加入对话输入框')
+    setNotice(trimmed ? '截图与批注已加入对话' : '截图已加入对话输入框')
   }
 
   const go = async (url: string) => {
@@ -280,6 +342,42 @@ export function BrowserPane({ isOpen, activeTab, overlayOpen, sessionId }: Workb
     setPanel('network')
     setPolicyMode(state?.network.mode ?? 'all')
     setPolicyDomains((state?.network.domains ?? []).join('\n'))
+  }
+
+  const loadDiagnostics = async () => {
+    if (!bridge) return
+    setDiagnosticsLoading(true)
+    setDiagnosticsError('')
+    try {
+      setDiagnostics(await bridge.diagnostics())
+    } catch (reason) {
+      setDiagnosticsError(reason instanceof Error ? reason.message : String(reason))
+    } finally {
+      setDiagnosticsLoading(false)
+    }
+  }
+
+  const openDiagnosticsPanel = () => {
+    if (panel === 'diagnostics') {
+      setPanel(null)
+      return
+    }
+    setPanel('diagnostics')
+    setDiagnosticsError('')
+    void loadDiagnostics()
+  }
+
+  const handlePanelDialog = async (accept: boolean, promptText?: string) => {
+    if (!bridge) return
+    setHandlingDialog(true)
+    setDiagnosticsError('')
+    try {
+      setDiagnostics(await bridge.handleDialog({ accept, ...(promptText !== undefined ? { promptText } : {}) }))
+    } catch (reason) {
+      setDiagnosticsError(reason instanceof Error ? reason.message : String(reason))
+    } finally {
+      setHandlingDialog(false)
+    }
   }
 
   const savePolicy = async () => {
@@ -361,7 +459,7 @@ export function BrowserPane({ isOpen, activeTab, overlayOpen, sessionId }: Workb
         </Button>
       </div>
 
-      <div className="flex items-center gap-1 border-b border-border/60 px-2 py-1.5">
+      <div className="flex min-w-0 flex-wrap items-center gap-1 border-b border-border/60 px-2 py-1.5">
         <Button
           size="icon"
           variant="ghost"
@@ -406,7 +504,7 @@ export function BrowserPane({ isOpen, activeTab, overlayOpen, sessionId }: Workb
         >
           <Globe2 className="h-3.5 w-3.5" />
         </Button>
-        <form className="min-w-0 flex-1" onSubmit={submit}>
+        <form className="min-w-[10rem] flex-1" onSubmit={submit}>
           <Input
             ref={addressRef}
             value={address}
@@ -446,6 +544,17 @@ export function BrowserPane({ isOpen, activeTab, overlayOpen, sessionId }: Workb
           onClick={openNetworkPanel}
         >
           <ShieldCheck className="h-3.5 w-3.5" />
+        </Button>
+        <Button
+          size="icon"
+          variant="ghost"
+          className="h-7 w-7"
+          aria-label="页面诊断"
+          title="网络、控制台与性能诊断"
+          disabled={!bridge}
+          onClick={openDiagnosticsPanel}
+        >
+          <Activity className="h-3.5 w-3.5" />
         </Button>
         <Button
           size="icon"
@@ -504,8 +613,33 @@ export function BrowserPane({ isOpen, activeTab, overlayOpen, sessionId }: Workb
         </div>
       )}
 
+      {annotationDraft && (
+        <div className="shrink-0 px-2 pt-2">
+          <AnnotationComposer
+            title={annotationDraft.target.label}
+            location={annotationDraft.picked.selector}
+            quote={annotationDraft.target.quote}
+            placeholder="说明这个网页元素要问 AI 或要修改什么…"
+            onCancel={() => setAnnotationDraft(null)}
+            onSubmit={submitBrowserAnnotation}
+            onReference={referencePickedElement}
+          />
+        </div>
+      )}
+      <AnnotationTray sessionId={sessionId} filter={BROWSER_ANNOTATION_FILTER} title="网页批注" className="mx-2 mt-2" onNotice={setNotice} />
+
       <div ref={viewportRef} aria-label="浏览器页面区域" data-browser-viewport="true" className={cn('relative min-h-0 flex-1 bg-background')}>
-        {panel === 'downloads' ? (
+        {panel === 'diagnostics' ? (
+          <BrowserDiagnosticsPanel
+            diagnostics={diagnostics}
+            loading={diagnosticsLoading}
+            error={diagnosticsError}
+            onRefresh={() => void loadDiagnostics()}
+            onClose={() => setPanel(null)}
+            onHandleDialog={(accept, promptText) => void handlePanelDialog(accept, promptText)}
+            handlingDialog={handlingDialog}
+          />
+        ) : panel === 'downloads' ? (
           <div className="h-full overflow-y-auto p-3" aria-label="浏览器下载列表">
             <div className="mb-2 flex items-center justify-between">
               <p className="text-sm font-medium">下载</p>

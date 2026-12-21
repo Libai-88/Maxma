@@ -50,7 +50,7 @@ describe("clientIpOf", () => {
     expect(seen).toBe("unknown");
   });
 
-  test("代理头优先于 requestIP（部署在反代后仍按真实客户端计）", async () => {
+  test("默认忽略代理头：伪造 X-Forwarded-For 不能冒充本机或改变来源 IP", async () => {
     const app = new Hono();
     let seen = "";
     app.use("*", async (c, next) => {
@@ -58,11 +58,48 @@ describe("clientIpOf", () => {
       await next();
     });
     app.get("/", (c) => c.text("ok"));
+    // 本地直连（无代理）：即使带 XFF 也只看套接字对端地址。
     await app.fetch(
       new Request("http://127.0.0.1/", { headers: { "x-forwarded-for": "203.0.113.9, 10.0.0.1" } }),
       { server: loopbackServer },
     );
+    expect(seen).toBe("127.0.0.1");
+
+    await app.fetch(
+      new Request("http://127.0.0.1/", { headers: { "x-forwarded-for": "127.0.0.1" } }),
+      { server: { requestIP: () => ({ address: "203.0.113.9" }) } },
+    );
     expect(seen).toBe("203.0.113.9");
+  });
+
+  test("显式配置可信代理后从右向左取第一个非可信地址，并支持 CIDR", async () => {
+    const app = new Hono();
+    let seen = "";
+    app.use("*", async (c, next) => {
+      seen = clientIpOf(c);
+      await next();
+    });
+    app.get("/", (c) => c.text("ok"));
+    const previous = process.env.MAXMA_TRUSTED_PROXIES;
+    process.env.MAXMA_TRUSTED_PROXIES = "127.0.0.1, 10.0.0.0/8";
+    try {
+      await app.fetch(
+        new Request("http://127.0.0.1/", {
+          headers: { "x-forwarded-for": "198.51.100.7, 203.0.113.9, 10.1.2.3" },
+        }),
+        { server: loopbackServer },
+      );
+      expect(seen).toBe("203.0.113.9");
+
+      await app.fetch(
+        new Request("http://127.0.0.1/", { headers: { "x-real-ip": "198.51.100.8" } }),
+        { server: loopbackServer },
+      );
+      expect(seen).toBe("198.51.100.8");
+    } finally {
+      if (previous === undefined) delete process.env.MAXMA_TRUSTED_PROXIES;
+      else process.env.MAXMA_TRUSTED_PROXIES = previous;
+    }
   });
 });
 

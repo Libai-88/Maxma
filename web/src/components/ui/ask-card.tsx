@@ -10,7 +10,7 @@ function AskCard({
   question,
   options = [],
   onAnswer,
-  eyebrow = "Needs your decision",
+  eyebrow = "需要你决定",
   className,
 }: {
   question: string

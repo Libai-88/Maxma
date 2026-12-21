@@ -32,8 +32,9 @@ export function ProviderCreateForm(props: ProviderCreateFormProps) {
           <button
             key={preset.id}
             type="button"
+            aria-pressed={form.provider_type === preset.id}
             onClick={() => onFormChange({ ...form, provider_type: preset.id, base_url: preset.baseUrl })}
-            className={`border-b-2 px-2.5 py-1.5 font-mono text-micro transition-colors duration-fast ease-standard ${form.provider_type === preset.id ? 'border-brand text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'}`}
+            className={`border-b-2 px-2.5 py-1.5 font-mono text-micro transition-colors duration-fast ease-standard focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/55 ${form.provider_type === preset.id ? 'border-brand text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'}`}
           >
             {preset.label}
           </button>

@@ -18,6 +18,7 @@ export function ActButton({
   onClick,
   disabled,
   title,
+  ariaLabel,
   variant = 'outline',
   active,
 }: {
@@ -25,11 +26,12 @@ export function ActButton({
   onClick?: () => void
   disabled?: boolean
   title?: string
+  ariaLabel?: string
   variant?: 'outline' | 'default' | 'destructive' | 'secondary' | 'ghost'
   active?: boolean
 }) {
   return (
-    <Button size="xs" variant={active ? 'default' : variant} title={title} disabled={disabled} onClick={onClick}>
+    <Button size="xs" variant={active ? 'default' : variant} title={title} aria-label={ariaLabel} disabled={disabled} onClick={onClick}>
       {children}
     </Button>
   )
@@ -40,7 +42,7 @@ export function RailRow({ name, meta, active, closed, onClick }: { name: string;
     <button
       type="button"
       className={cn(
-        'flex w-full flex-col items-start border-l-2 border-transparent py-2 pl-2.5 text-left text-ui transition-colors duration-fast ease-standard',
+        'flex w-full flex-col items-start border-l-2 border-transparent py-2 pl-2.5 text-left text-ui transition-colors duration-fast ease-standard focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/55',
         active ? 'border-l-primary bg-[var(--nd-brand-wash)] text-foreground' : 'text-foreground/85 hover:bg-[var(--nd-brand-wash)]',
         closed && 'opacity-60',
       )}

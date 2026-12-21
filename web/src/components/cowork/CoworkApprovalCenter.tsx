@@ -38,11 +38,11 @@ export function CoworkApprovalCenter({ open, onOpenChange, onOpenTask }: {
   const batchApprove = useCoworkStore((state) => state.batchApprove)
   const decideApproval = useCoworkStore((state) => state.decideApproval)
   const [selected, setSelected] = useState<string[]>([])
-  const [note, setNote] = useState('')
+  const [note, setNote] = useState<{ text: string; tone: 'success' | 'error' } | null>(null)
 
   useEffect(() => {
     if (!open) return
-    setNote('')
+    setNote(null)
     setSelected([])
     void fetchApprovals('pending')
     const timer = setInterval(() => { void fetchApprovals('pending') }, 5000)
@@ -58,17 +58,37 @@ export function CoworkApprovalCenter({ open, onOpenChange, onOpenTask }: {
   }
 
   async function approve(approval: CoworkApprovalView): Promise<void> {
-    setNote('')
+    setNote(null)
     await decideApproval(approval.id, 'approve')
-    setNote(`已处理：${approval.title}`)
+    const failure = useCoworkStore.getState().error
+    setNote(failure
+      ? { text: `处理失败：${failure}`, tone: 'error' }
+      : { text: `已处理：${approval.title}`, tone: 'success' })
   }
 
   async function batch(): Promise<void> {
     if (selectedSafe.length === 0) return
-    setNote('')
-    await batchApprove(selectedSafe)
+    const count = selectedSafe.length
+    setNote(null)
+    const result = await batchApprove(selectedSafe)
+    if (!result) {
+      const failure = useCoworkStore.getState().error
+      setNote({ text: failure ? `批量批准失败：${failure}` : '批量批准失败', tone: 'error' })
+      return
+    }
     setSelected([])
-    setNote(`已批量批准 ${selectedSafe.length} 个低风险只读操作。`)
+    if (result.failed.length > 0) {
+      const reasons = result.failed.slice(0, 3)
+        .map((item) => `${item.id.slice(0, 8)}：${item.error}`)
+        .join('；')
+      const prefix = result.approved > 0 ? `已批准 ${result.approved} 个，` : ''
+      const suffix = result.failed.length > 3 ? ' 等' : ''
+      setNote({ text: `${prefix}${result.failed.length} 个失败：${reasons}${suffix}`, tone: 'error' })
+    } else if (result.approved === 0) {
+      setNote({ text: `没有审批被处理（选中 ${count} 个）`, tone: 'error' })
+    } else {
+      setNote({ text: `已批量批准 ${result.approved} 个低风险只读操作。`, tone: 'success' })
+    }
   }
 
   return (
@@ -103,7 +123,12 @@ export function CoworkApprovalCenter({ open, onOpenChange, onOpenTask }: {
         </div>
 
         {note && (
-          <p className="border-l-2 border-success pl-3 text-meta text-success">{note}</p>
+          <p className={note.tone === 'error'
+            ? 'border-l-2 border-destructive pl-3 text-meta text-destructive'
+            : 'border-l-2 border-success pl-3 text-meta text-success'}
+          >
+            {note.text}
+          </p>
         )}
 
         <div className="max-h-[55vh] overflow-y-auto scrollbar-thin border-t border-[var(--nd-rule)]">

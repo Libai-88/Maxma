@@ -72,21 +72,3 @@ export interface CanvasWorkspaceTab {
   pinned: boolean
   sourceTurnId?: string
 }
-
-/** 推理时间线条目 — 从 ChatTurn.events 派生 */
-export interface ReasoningEntry {
-  /** 条目 ID（turnId + event index） */
-  id: string
-  /** 条目类型 */
-  kind: 'thinking' | 'tool' | 'answer'
-  /** 显示文本 */
-  label: string
-  /** 工具名（tool 类型才有） */
-  toolName?: string
-  /** 状态（tool 类型才有） */
-  status?: 'running' | 'done' | 'error'
-  /** 耗时毫秒（tool 类型才有） */
-  elapsed?: number
-  /** 时间戳 */
-  timestamp: number
-}

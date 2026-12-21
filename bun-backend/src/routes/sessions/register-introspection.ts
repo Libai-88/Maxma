@@ -72,11 +72,9 @@ export function registerIntrospection(ctx: SessionsRouteCtx): void {
   // 也适合程序处理；HTML 只用于人看。
   app.post("/api/sessions/:sessionId/export/jsonl", async (c) => {
     const sid = c.req.param("sessionId");
-    const body = await c.req.json().catch(() => ({})) as Record<string, unknown>;
-    const outputPath = typeof body.output_path === "string" ? body.output_path : undefined;
+    // 导出目标由后端固定策略决定，不接受客户端指定任意写盘路径。
     const result = await callRpc<{ ok: boolean; path: string | null }>(deps, "export_session_jsonl", {
       session_id: sid,
-      ...(outputPath !== undefined ? { output_path: outputPath } : {}),
     });
     if (!result.ok) return c.json({ detail: result.error }, 503);
     deps.audit?.("session", "export_jsonl", sid, result.result.path ?? "");
@@ -86,11 +84,8 @@ export function registerIntrospection(ctx: SessionsRouteCtx): void {
   // ── 导出 HTML（TREE-004）──
   app.post("/api/sessions/:sessionId/export", async (c) => {
     const sid = c.req.param("sessionId");
-    const body = await c.req.json().catch(() => ({})) as Record<string, unknown>;
-    const outputPath = typeof body.output_path === "string" ? body.output_path : undefined;
     const result = await callRpc<{ ok: boolean; path: string | null }>(deps, "export_session_html", {
       session_id: sid,
-      ...(outputPath !== undefined ? { output_path: outputPath } : {}),
     });
     if (!result.ok) return c.json({ detail: result.error }, 503);
     deps.audit?.("session", "export", sid, result.result.path ?? "");
@@ -131,12 +126,27 @@ export function registerIntrospection(ctx: SessionsRouteCtx): void {
   });
 
   app.post("/api/sessions/batch-delete", async (c) => {
-    const body = (await c.req.json().catch(() => ({}))) as { session_ids?: string[] };
+    const body = (await c.req.json().catch(() => ({}))) as { session_ids?: unknown };
+    const requested = Array.isArray(body.session_ids)
+      ? body.session_ids.filter((id): id is string => typeof id === "string" && id.trim().length > 0)
+      : [];
     const deleted: string[] = [];
-    for (const sid of body.session_ids ?? []) {
+    const seen = new Set<string>();
+    for (const raw of requested) {
+      const sid = normalizeSessionId(raw) ?? raw;
+      if (seen.has(sid)) continue;
+      seen.add(sid);
+      let removed = false;
       if (deps.hub.sessions.has(sid)) {
         await callRpc(deps, "destroy_session", { session_id: sid });
+        removed = true;
+      }
+      // 内存销毁不等于磁盘删除：批量路径也必须清理持久化 JSONL，否则重启后会话复活。
+      const persisted = await callRpc<{ deleted: boolean }>(deps, "delete_persisted_session", { session_id: sid });
+      if (persisted.ok && persisted.result.deleted) removed = true;
+      if (removed) {
         deleted.push(sid);
+        deps.audit?.("session", "delete", sid, "批量删除会话");
       }
     }
     return c.json({ deleted, count: deleted.length });
@@ -146,7 +156,9 @@ export function registerIntrospection(ctx: SessionsRouteCtx): void {
     const deleted: string[] = [];
     for (const sid of [...deps.hub.sessions.keys()]) {
       await callRpc(deps, "destroy_session", { session_id: sid });
+      await callRpc(deps, "delete_persisted_session", { session_id: sid });
       deleted.push(sid);
+      deps.audit?.("session", "delete", sid, "清理临时会话");
     }
     return c.json({ deleted, count: deleted.length });
   });

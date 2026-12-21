@@ -108,7 +108,13 @@ export function buildExtensionFactories(
     ...(opts.writeRoots !== undefined ? { writeRoots: opts.writeRoots } : {}),
     // Bundled skills are read-only: read access is required or the model sees a
     // skill name in the prompt but gets PATH_OUTSIDE_ROOT when reading SKILL.md.
-    readRoots: [...rootPaths, ...(opts.writeRoots ?? []), bundledSkillsRoot()],
+    readRoots: [
+      ...rootPaths,
+      ...(opts.pathAllowlist ?? []),
+      ...(opts.writeRoots ?? []),
+      ...(opts.writeAllowlist ?? []),
+      bundledSkillsRoot(),
+    ],
     ...(opts.writeAllowlist !== undefined ? { writeAllowlist: opts.writeAllowlist } : {}),
   });
   extensionFactories.push(createMaxmaPathPolicyExtension(pathPolicy, cwd, opts.sessionId));

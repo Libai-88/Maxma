@@ -55,11 +55,13 @@ function NewsCard({ entry }: { entry: NewsEntry }) {
           ))}
         </div>
       )}
-      <div className="flex items-center gap-2">
-        <span className="inline-flex items-center gap-1 font-mono text-micro text-muted-foreground">
-          <GitPullRequest className="size-3" />#{entry.pr_number}
-        </span>
-      </div>
+      {entry.pr_number != null && (
+        <div className="flex items-center gap-2">
+          <span className="inline-flex items-center gap-1 font-mono text-micro text-muted-foreground">
+            <GitPullRequest className="size-3" />#{entry.pr_number}
+          </span>
+        </div>
+      )}
     </article>
   )
 }
@@ -85,7 +87,7 @@ export default function NewsView() {
     setLoadError(false)
     try {
       const res = await api.listNews()
-      setNews(res.news.sort((a, b) => b.pr_number - a.pr_number))
+      setNews([...res.news])
     } catch (e) {
       log.error('加载更新动态失败', e)
       setLoadError(true)
@@ -100,7 +102,7 @@ export default function NewsView() {
     const seen = new Set<string>()
     return news
       .filter(entry => {
-        if (seen.has(entry.version)) return false
+        if (!entry.version || seen.has(entry.version)) return false
         seen.add(entry.version)
         return true
       })
@@ -133,8 +135,9 @@ export default function NewsView() {
                   无法获取更新动态，可能是后端未启动或网络异常。
                 </p>
                 <button
+                  type="button"
                   onClick={() => void loadNews()}
-                  className="mt-3 border-b border-[var(--nd-rule-strong)] pb-2 font-mono text-micro text-foreground hover:border-brand"
+                  className="mt-3 rounded-sm border-b border-[var(--nd-rule-strong)] pb-2 font-mono text-micro text-foreground hover:border-brand focus-visible:ring-2 focus-visible:ring-ring/55"
                 >
                   重试
                 </button>

@@ -30,7 +30,11 @@ beforeEach(() => {
 afterEach(() => {
   if (prevDataDir === undefined) delete process.env.MAXMA_DATA_DIR;
   else process.env.MAXMA_DATA_DIR = prevDataDir;
-  fs.rmSync(dataDir, { recursive: true, force: true });
+  try {
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  } catch {
+    /* Windows SQLite 句柄可能延迟释放 */
+  }
 });
 
 describe("bun-backend 冒烟", () => {
@@ -51,7 +55,8 @@ describe("bun-backend 冒烟", () => {
     }
     expect(typeof body.timestamp).toBe("number");
 
-    const tokenRes = await app.request("/api/auth/token");
+    const loopback = { server: { requestIP: () => ({ address: "127.0.0.1" }) } };
+    const tokenRes = await app.fetch(new Request("http://127.0.0.1/api/auth/token"), loopback);
     expect(tokenRes.status).toBe(200);
     const { token } = (await tokenRes.json()) as { token: string };
     // 与 Python secrets.token_hex(32) 同格式（64 字符 hex）
@@ -74,13 +79,29 @@ describe("bun-backend 冒烟", () => {
     expect(((await denied.json()) as { detail: string }).detail).toContain("Unauthorized");
 
     // 带上真实 token 后：未注册路由 → Hono 404（说明鉴权已通过，到达路由层）
-    const token = (await (await app.request("/api/auth/token")).json() as { token: string }).token;
+    const token = (await (await app.fetch(
+      new Request("http://127.0.0.1/api/auth/token"),
+      { server: { requestIP: () => ({ address: "127.0.0.1" }) } },
+    )).json() as { token: string }).token;
     const ok = await app.request("/api/no-such-route", { headers: { "x-maxma-token": token } });
     expect(ok.status).toBe(404);
 
     // query token 备用路径（SSE/img 场景）
     const viaQuery = await app.request(`/api/no-such-route?token=${token}`);
     expect(viaQuery.status).toBe(404);
+  });
+
+  test("Token 端点仅允许本机回环访问", async () => {
+    const { createApp } = await import("../src/server");
+    const app = createApp();
+    const remote = await app.fetch(new Request("http://127.0.0.1/api/auth/token"), {
+      server: { requestIP: () => ({ address: "203.0.113.9" }) },
+    });
+    expect(remote.status).toBe(403);
+    expect(((await remote.json()) as { detail: string }).detail).toContain("回环");
+
+    const noServer = await app.request("/api/auth/token");
+    expect(noServer.status).toBe(403);
   });
 
   test("OPTIONS 预检放行（CORS 中间件职责，鉴权不拦截）", async () => {

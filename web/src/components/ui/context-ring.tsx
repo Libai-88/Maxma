@@ -27,9 +27,9 @@ function ContextRing({
   used,
   window,
   parts = [],
-  title = "Context window",
-  note = "How much of the window this conversation takes up. Earlier turns are compacted as it fills.",
-  freeLabel = "Free",
+  title = "上下文窗口",
+  note = "这段对话占用的窗口比例；快满时会压缩较早的轮次。",
+  freeLabel = "剩余",
   className,
 }: {
   used: number
@@ -45,7 +45,7 @@ function ContextRing({
   const percent = Math.round(fraction * 100)
   const r = 6
   const around = 2 * Math.PI * r
-  const tone = fraction >= 0.9 ? "text-destructive" : fraction >= 0.7 ? "text-amber-500" : "text-blue-500"
+  const tone = fraction >= 0.9 ? "text-destructive" : fraction >= 0.7 ? "text-status-warn" : "text-link"
   const counted = parts.reduce((sum, part) => sum + part.tokens, 0)
   const free = Math.max(window - Math.max(used, counted), 0)
 
@@ -55,7 +55,7 @@ function ContextRing({
         data-slot="context-ring"
         aria-label={`${title} ${percent}%`}
         className={cn(
-          "glass-held flex size-6 items-center justify-center rounded-sm outline-none hover:bg-accent focus-visible:bg-accent",
+          "glass-held flex size-6 items-center justify-center rounded-sm outline-none hover:bg-accent focus-visible:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/55",
           className
         )}
       >
@@ -70,7 +70,7 @@ function ContextRing({
             strokeWidth="2"
             strokeLinecap="round"
             strokeDasharray={`${around * fraction} ${around}`}
-            className="transition-[stroke-dasharray] duration-500"
+            className="transition-[stroke-dasharray] duration-slow ease-out-quint"
           />
         </svg>
       </PopoverTrigger>
@@ -80,7 +80,7 @@ function ContextRing({
           disabled={!parts.length}
           aria-expanded={detailed}
           onClick={() => setDetailed((open) => !open)}
-          className="flex items-baseline gap-2 text-left text-ui outline-none"
+          className="flex items-baseline gap-2 rounded-sm text-left text-ui outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/55"
         >
           <span className="mr-auto text-muted-foreground">{title}</span>
           <span className="tabular-nums">
@@ -99,12 +99,12 @@ function ContextRing({
             parts.map((part) => (
               <div
                 key={part.key}
-                className={cn("h-full transition-[width] duration-500", part.tint)}
+                className={cn("h-full transition-[width] duration-slow ease-out-quint", part.tint)}
                 style={{ width: `${window > 0 ? (part.tokens / window) * 100 : 0}%` }}
               />
             ))
           ) : (
-            <div className={cn("h-full bg-current transition-[width] duration-500", tone)} style={{ width: `${fraction * 100}%` }} />
+            <div className={cn("h-full bg-current transition-[width] duration-slow ease-out-quint", tone)} style={{ width: `${fraction * 100}%` }} />
           )}
         </div>
 
@@ -112,7 +112,7 @@ function ContextRing({
           <ul className="flex flex-col gap-1 text-meta">
             {[...parts, { key: "free", label: freeLabel, tokens: free, tint: "bg-secondary" }].map((part) => (
               <li key={part.key} className="flex items-center gap-2">
-                <span aria-hidden="true" className={cn("size-2 shrink-0 rounded-[2px]", part.tint)} />
+                <span aria-hidden="true" className={cn("size-2 shrink-0 rounded-[3px]", part.tint)} />
                 <span className="mr-auto">{part.label}</span>
                 <span className="text-muted-foreground tabular-nums">{compactTokens(part.tokens)}</span>
                 <span className="w-11 text-right tabular-nums">{share(part.tokens, window)}</span>

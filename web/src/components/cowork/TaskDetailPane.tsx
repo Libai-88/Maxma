@@ -444,8 +444,10 @@ export function TaskDetail({
 
   async function restore(backup: CoworkFileBackup): Promise<void> {
     setActionNote('')
-    await restoreFileBackup(backup.id)
-    setActionNote(`已恢复 ${baseName(backup.original_path)}；恢复前版本也已自动备份。`)
+    const ok = await restoreFileBackup(backup.id)
+    setActionNote(ok
+      ? `已恢复 ${baseName(backup.original_path)}；恢复前版本也已自动备份。`
+      : (useCoworkStore.getState().error || '恢复失败'))
   }
 
   async function handlePlanDecide(
@@ -507,7 +509,7 @@ export function TaskDetail({
   const routeEvent = parseRouteEvent(events)
   // 审批卡只在对应状态显示；旧轮/已恢复任务可能残留 pending 记录，不能当作可操作。
   const planApproval = task.status === 'awaiting_plan' ? pending.find(isPlanApproval) ?? null : null
-  const toolApprovals = task.status === 'awaiting_approval'
+  const toolApprovals = task.status === 'awaiting_approval' || (task.status === 'running' && pending.some((approval) => !isPlanApproval(approval)))
     ? pending.filter((approval) => !isPlanApproval(approval))
     : []
   const artifactApprovals = pending.filter((approval) => approval.kind === 'export' || approval.kind === 'delete')

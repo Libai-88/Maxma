@@ -442,22 +442,36 @@ export function createExtensionMarketRoutes(): Hono {
     const target = path.join(extensionsDirFor(defaultAgentDir()), id);
     if (fs.existsSync(target)) return c.json({ detail: `扩展已安装：${id}` }, 409);
 
-    const result = await downloadAndVerify(entry, target);
-    if (!result.ok) return c.json({ detail: result.detail }, result.status);
+    const staging = `${target}.install-${crypto.randomUUID()}`;
+    const result = await downloadAndVerify(entry, staging);
+    if (!result.ok) {
+      try { fs.rmSync(staging, { recursive: true, force: true }); } catch { /* best-effort */ }
+      return c.json({ detail: result.detail }, result.status);
+    }
 
-    // 装完立刻验证依赖与可加载性。失败就回滚——留一个装不上的扩展比装失败更糟：
-    // 用户会以为成功了，然后在扩展页看到一个他无法理解的错误。
-    const problems = await verifyInstalledExtension(id, target);
+    // 装完立刻验证依赖与可加载性；失败只清理独立 staging，最终目录从未出现。
+    const problems = await verifyInstalledExtension(id, staging);
     if (problems.length > 0) {
-      // 回滚是尽力而为：扩展自带的原生模块（.node）加载后会锁住目录
-      // （Windows 实测 rm 报 EACCES），删不掉也不能把「装不上」这个真实结论
-      // 变成 500——否则用户看到的是内部错误，而不是「这个扩展加载不了」。
-      try {
-        fs.rmSync(target, { recursive: true, force: true });
-      } catch {
-        /* 残留一个不可加载的目录，下次安装会先 409 拦住，不会更糟 */
-      }
-      return c.json({ detail: `扩展无法加载，已回滚：${problems.join("；")}` }, 422);
+      const cleaned = (() => {
+        try {
+          fs.rmSync(staging, { recursive: true, force: true });
+          return true;
+        } catch {
+          return false;
+        }
+      })();
+      return c.json({
+        detail: cleaned
+          ? `扩展无法加载，已回滚：${problems.join("；")}`
+          : `扩展无法加载，且临时目录清理失败（${staging}）：${problems.join("；")}`,
+      }, 422);
+    }
+
+    try {
+      fs.renameSync(staging, target);
+    } catch (err) {
+      try { fs.rmSync(staging, { recursive: true, force: true }); } catch { /* best-effort */ }
+      return c.json({ detail: `扩展安装落盘失败，未改动正式目录：${(err as Error).message}` }, 500);
     }
 
     // 记录版本与摘要：没有它就无法判断「有没有新版本」。
@@ -513,6 +527,9 @@ export function createExtensionMarketRoutes(): Hono {
   app.delete("/api/extensions/market/:id", async (c) => {
     const id = c.req.param("id");
     if (!/^[a-z0-9][a-z0-9._-]{0,119}$/i.test(id)) return c.json({ detail: "无效的扩展标识" }, 400);
+    if (!getInstallRecord(id)) {
+      return c.json({ detail: "这个扩展不是从市场安装的，无法卸载（可能是手动放置的）" }, 403);
+    }
 
     const { index } = await fetchIndex();
     if (!index || !index.extensions.some((item) => item.id === id)) {

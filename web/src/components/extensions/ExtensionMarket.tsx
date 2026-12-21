@@ -167,16 +167,20 @@ export function ExtensionMarket({ onInstalled }: { onInstalled: () => void }) {
     )
   }
 
-  // 市场关闭：说清原因，不给任何安装入口。
-  if (data && !data.enabled) {
+  // 市场关闭或索引未验签：说清原因，不给任何安装入口。
+  if (data && (!data.enabled || !data.signed)) {
+    const marketEnabled = data.enabled
     return (
       <div className="border-y border-[var(--nd-rule)] py-6">
         <div className="flex items-center gap-2 font-mono text-micro text-muted-foreground">
           <Package className="size-3.5" />
-          扩展市场未启用
+          {marketEnabled ? '扩展市场索引不可用' : '扩展市场未启用'}
         </div>
         <p className="mt-1.5 max-w-[64ch] text-meta leading-relaxed text-muted-foreground">
-          {data.error ?? '市场需要官方签名公钥才能启用。'}没有签名就无法确认「装到的包是官方审核过的那个」，
+          {data.error ?? (marketEnabled
+            ? '索引尚未通过官方签名校验，无法确认扩展来源与完整性。'
+            : '市场需要官方签名公钥才能启用。')}
+          {' '}没有可信签名就无法确认「装到的包是官方审核过的那个」，
           所以这里不提供任何网络安装入口。你仍然可以用上面的「新建扩展」，或把扩展文件夹放进用户扩展目录。
         </p>
       </div>
@@ -202,7 +206,7 @@ export function ExtensionMarket({ onInstalled }: { onInstalled: () => void }) {
           扩展市场
         </div>
         <span className="font-mono text-micro text-muted-foreground">
-          {data?.extensions.length ?? 0} 个 · 索引已签名
+          {data?.extensions.length ?? 0} 个 · {data?.signed ? '索引已签名' : '索引未验签'}
         </span>
         <Input
           value={query}
@@ -325,16 +329,13 @@ export function ExtensionMarket({ onInstalled }: { onInstalled: () => void }) {
                     </Button>
                   </>
                 ) : entry.unmanaged ? (
-                  <Button
-                    variant="outline"
-                    size="xs"
-                    disabled={busyId === entry.id}
-                    onClick={() => void install(entry)}
-                    title="目录已存在。安装会因重名失败——先手动移走那个目录，或直接把它当成你自己的扩展。"
+                  <span
+                    className="inline-flex items-center gap-1 font-mono text-micro text-muted-foreground"
+                    title="目录已存在但不是市场安装的，市场不能覆盖它；可直接把它当成你自己的扩展。"
                   >
-                    <Download className="mr-1 size-3.5" />
-                    重新安装
-                  </Button>
+                    <AlertTriangle className="size-3.5" />
+                    手动放置
+                  </span>
                 ) : (
                   <Button
                     variant="outline"

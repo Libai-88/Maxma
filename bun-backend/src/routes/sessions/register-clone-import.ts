@@ -5,7 +5,8 @@
  */
 
 import { callRpc } from "./shared";
-import { withAgentWorkspaceDefaults } from "../../services/agent-workspace";
+import { withAgentWorkspaceDefaults, resolveExplicitWorkspaceRoot } from "../../services/agent-workspace";
+import { addWorkspaceRoot } from "../../services/workspace-store";
 import type { SessionsRouteCtx } from "./context";
 
 export function registerCloneImport(ctx: SessionsRouteCtx): void {
@@ -45,8 +46,22 @@ export function registerCloneImport(ctx: SessionsRouteCtx): void {
     const content = typeof body.content === "string" ? body.content : "";
     if (!content.trim()) return c.json({ detail: "缺少 content（pi 会话 JSONL）" }, 400);
 
+    let explicitCwd: string | undefined;
+    if (body.cwd !== undefined && body.cwd !== null) {
+      if (typeof body.cwd !== "string") return c.json({ detail: "cwd 必须是字符串" }, 400);
+      if (body.cwd.trim()) {
+        const resolved = resolveExplicitWorkspaceRoot(body.cwd);
+        if (!resolved.ok) return c.json({ detail: resolved.detail }, 400);
+        explicitCwd = resolved.cwd;
+        try {
+          addWorkspaceRoot(explicitCwd);
+        } catch (error) {
+          return c.json({ detail: error instanceof Error ? error.message : "无法添加工作区" }, 400);
+        }
+      }
+    }
     const workspace = withAgentWorkspaceDefaults({
-      ...(typeof body.cwd === "string" && body.cwd.trim() ? { cwd: body.cwd } : {}),
+      ...(explicitCwd ? { cwd: explicitCwd } : {}),
     }) as { cwd?: string };
     // 导入与 resume 必须用同一个 cwd：pi 的会话目录按 cwd 编码，两处不一致会
     // 出现“文件已落盘但 Persisted session not found”。

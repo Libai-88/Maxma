@@ -45,6 +45,23 @@ const categoryLabels: Record<string, string> = {
   other: '其他',
 }
 
+const MCP_STATUS_LABELS: Record<string, string> = {
+  connected: '已连接',
+  online: '在线',
+  ok: '正常',
+  ready: '就绪',
+  pending: '连接中',
+  connecting: '连接中',
+  error: '异常',
+  failed: '失败',
+  disconnected: '未连接',
+}
+
+function mcpStatusLabel(status?: string): string {
+  if (!status) return '-'
+  return MCP_STATUS_LABELS[status] ?? status
+}
+
 const extensionLabels: Record<string, string> = {
   'maxma-approval': '工具审批',
   'maxma-blocker': '路径拒止锚',
@@ -306,7 +323,7 @@ export default function CapabilitiesView() {
                       <>
                         <h4 className="mb-1 mt-4 font-mono text-micro text-muted-foreground">自动发现</h4>
                         {discoveredMcp.map((s, idx) => (
-                          <CompactRow key={s.name ?? idx} name={s.name} meta={s.transport} status={<span className="shrink-0 font-mono text-micro text-muted-foreground">{s.status}</span>} />
+                          <CompactRow key={s.name ?? idx} name={s.name} meta={s.transport} status={<span className="shrink-0 font-mono text-micro text-muted-foreground">{mcpStatusLabel(s.status)}</span>} />
                         ))}
                       </>
                     )}

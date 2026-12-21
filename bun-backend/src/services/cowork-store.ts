@@ -649,22 +649,45 @@ export class CoworkStore {
       .all(taskId) as CoworkApproval[];
   }
 
-  resolveApproval(approvalId: string, status: CoworkApprovalStatus, reason: string | null = null): CoworkApproval {
-    const approval = this.getApproval(approvalId);
-    if (approval.status !== "pending") {
-      throw new CoworkConflictError(`审批已处理：${approval.status}`);
-    }
+  /** 原子占用待处理审批：并发请求只有第一个能完成状态迁移。 */
+  claimApproval(approvalId: string, status: CoworkApprovalStatus, reason: string | null = null): CoworkApproval {
     const resolvedAt = nowIso();
-    this.db
-      .query("UPDATE cowork_approvals SET status = ?, decision_reason = ?, resolved_at = ? WHERE id = ?")
+    const result = this.db
+      .query(
+        "UPDATE cowork_approvals SET status = ?, decision_reason = ?, resolved_at = ? WHERE id = ? AND status = 'pending'",
+      )
       .run(status, reason, resolvedAt, approvalId);
+    if (result.changes === 0) {
+      const existing = this.getApproval(approvalId);
+      throw new CoworkConflictError(`审批已处理：${existing.status}`);
+    }
+    return this.getApproval(approvalId);
+  }
+
+  /** 为已原子占用的审批补写 resolved 事件（副作用成功后再调用）。 */
+  finalizeApproval(approvalId: string): CoworkApproval {
+    const approval = this.getApproval(approvalId);
     this.appendEvent(approval.task_id, approval.run_id, "cowork.approval.resolved", {
       approval_id: approvalId,
       kind: approval.kind,
-      status,
-      reason,
+      status: approval.status,
+      reason: approval.decision_reason,
     });
-    return this.getApproval(approvalId);
+    return approval;
+  }
+
+  /** 审批副作用失败时释放占用，让用户可重试或拒绝。 */
+  releaseApprovalClaim(approvalId: string): void {
+    this.db
+      .query(
+        "UPDATE cowork_approvals SET status = 'pending', decision_reason = NULL, resolved_at = NULL WHERE id = ? AND status IN ('approved', 'rejected', 'modified')",
+      )
+      .run(approvalId);
+  }
+
+  resolveApproval(approvalId: string, status: CoworkApprovalStatus, reason: string | null = null): CoworkApproval {
+    this.claimApproval(approvalId, status, reason);
+    return this.finalizeApproval(approvalId);
   }
 
   /** 审批超时兜底（kernel 侧也会拒绝，但 UI/任务表必须同步显示 expired）。 */

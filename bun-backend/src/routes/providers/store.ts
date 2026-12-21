@@ -114,13 +114,17 @@ export function providerCredentialStatus(
 }
 
 export function publicProvider(entry: ProviderEntry): ProviderEntry {
-  const { api_key: apiKey, ...publicFields } = entry;
+  const { api_key: apiKey, extra_headers: extraHeaders, ...publicFields } = entry;
   const status = providerCredentialStatus(apiKey);
   return {
     ...publicFields,
     api_key: "",
     api_key_configured: status === "ok",
     api_key_status: status,
+    extra_headers_configured: Boolean(
+      extraHeaders && typeof extraHeaders === "object" && !Array.isArray(extraHeaders)
+      && Object.keys(extraHeaders).length > 0,
+    ),
   };
 }
 

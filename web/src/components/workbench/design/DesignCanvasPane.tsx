@@ -14,7 +14,7 @@ import {
 } from 'lucide-react'
 
 import type { WorkbenchPaneProps } from '../paneProps'
-import type { CanvasTool, CanvasView, DesignElement, DesignImageElement } from '@/types/designCanvas'
+import type { CanvasTool, CanvasView, DesignAsset, DesignElement, DesignImageElement } from '@/types/designCanvas'
 import type { AlignTarget } from './canvasSelection'
 import { CanvasStage, type CanvasStageHandle } from './CanvasStage'
 import { TOOLS, RailButton } from './DesignCanvasRail'
@@ -35,8 +35,29 @@ import { exportCanvasPng, exportCanvasSvg, sendCanvasToChat, type CanvasExportDe
 import { useCanvasShortcuts } from './useCanvasShortcuts'
 import { emitContextItem } from '@/context/contextBus'
 import { normalizeContextItem } from '@/context/contextItems'
+import { annotationToContextItem, type AnnotationTarget } from '@/context/annotations'
+import { useAnnotationStore } from '@/stores/annotations'
+import { AnnotationComposer } from '../AnnotationComposer'
+import { AnnotationTray } from '../AnnotationTray'
 
 type SidePanel = 'layers' | 'inspector' | null
+const CANVAS_ANNOTATION_FILTER = { surface: 'canvas' as const }
+
+function selectedElementContext(element: DesignElement): string {
+  const lines = [
+    `元素：${element.name}（${element.type}）`,
+    `位置：x=${Math.round(element.x)} y=${Math.round(element.y)} 尺寸=${Math.round(element.width)}×${Math.round(element.height)}`,
+  ]
+  if (element.type === 'text') {
+    lines.push(`文本：${element.text}`)
+    lines.push(`字号：${element.fontSize} 字重：${element.fontWeight} 对齐：${element.align}`)
+  } else if (element.type === 'image') {
+    lines.push(`图片：${element.alt || element.assetId} 适配：${element.fit}`)
+  } else {
+    lines.push(`填充：${element.fill} 描边：${element.stroke} 圆角：${element.radius}`)
+  }
+  return lines.join('\n')
+}
 
 export function DesignCanvasPane({
   isOpen,
@@ -72,6 +93,7 @@ export function DesignCanvasPane({
   const [nameDraft, setNameDraft] = useState('')
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
+  const [annotationTarget, setAnnotationTarget] = useState<AnnotationTarget | null>(null)
 
   const selectedIds = canvas.selectedIds
   const selectedElements = useMemo(
@@ -83,7 +105,7 @@ export function DesignCanvasPane({
     : null
   const selectionCount = selectedElements.length
   const preset = project ? findArtboardPreset(project.artboard.width, project.artboard.height) : null
-  const canvasReady = project !== null
+  const canvasReady = project !== null && canvas.projectKey === canvasSessionKey
 
   useEffect(() => {
     if (!canvasReady) return
@@ -93,7 +115,7 @@ export function DesignCanvasPane({
       getProject: () => canvasRef.current.project,
       getSelectedId: () => canvasRef.current.selectedId,
       getSelectedIds: () => canvasRef.current.selectedIds,
-      commitProject: (recipe) => canvasRef.current.commitProject(recipe),
+      commitProject: (recipe, options) => canvasRef.current.commitProject(recipe, options),
       select: (id) => canvasRef.current.select(id),
       selectMany: (ids) => canvasRef.current.selectMany(ids),
       exportPng: () => stageRef.current?.exportPng() ?? Promise.reject(new Error('画布尚未就绪')),
@@ -201,7 +223,7 @@ export function DesignCanvasPane({
             if (next.type === 'text') next.fontSize = Math.max(6, Math.round(next.fontSize * scale))
             return next
           })
-          canvas.commitProject((current) => ({
+          canvasRef.current.commitProject((current) => ({
             ...current,
             elements: [...current.elements, ...mapped].slice(0, 200),
             updatedAt: Date.now(),
@@ -215,29 +237,32 @@ export function DesignCanvasPane({
       }
       if (replaceId) {
         const asset = await createDesignAsset(list[0])
-        if (asset) canvas.replaceElementImage(replaceId, asset)
+        if (!asset) {
+          setNotice('图片读取失败，请换一张')
+          return
+        }
+        canvasRef.current.replaceElementImage(replaceId, asset)
         setNotice('已替换图片')
         return
       }
-      let added = 0
+      const assets: DesignAsset[] = []
       for (const file of list) {
         const asset = await createDesignAsset(file)
-        if (!asset) continue
-        canvas.addImage(asset)
-        added += 1
+        if (asset) assets.push(asset)
       }
-      if (added > 0) {
-        setNotice(`已放入 ${added} 张图片`)
+      for (const asset of assets) canvasRef.current.addImage(asset)
+      if (assets.length > 0) {
+        setNotice(`已放入 ${assets.length} 张图片`)
         setTool('select')
       } else {
         setNotice('图片读取失败，请换一张')
       }
-    } catch {
-      setNotice('图片读取失败，请换一张')
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : '图片读取失败，请换一张')
     } finally {
       setBusy(false)
     }
-  }, [canvas])
+  }, [])
 
   const handleTool = (next: CanvasTool) => {
     if (next === 'image') {
@@ -283,22 +308,10 @@ export function DesignCanvasPane({
       setNotice('先在画布上选中一个元素')
       return
     }
-    const lines = [
-      `元素：${selectedElement.name}（${selectedElement.type}）`,
-      `位置：x=${Math.round(selectedElement.x)} y=${Math.round(selectedElement.y)} 尺寸=${Math.round(selectedElement.width)}×${Math.round(selectedElement.height)}`,
-    ]
-    if (selectedElement.type === 'text') {
-      lines.push(`文本：${selectedElement.text}`)
-      lines.push(`字号：${selectedElement.fontSize} 字重：${selectedElement.fontWeight} 对齐：${selectedElement.align}`)
-    } else if (selectedElement.type === 'image') {
-      lines.push(`图片：${selectedElement.alt || selectedElement.assetId} 适配：${selectedElement.fit}`)
-    } else {
-      lines.push(`填充：${selectedElement.fill} 描边：${selectedElement.stroke} 圆角：${selectedElement.radius}`)
-    }
     const item = normalizeContextItem({
       kind: 'canvas-element',
       label: `画布 · ${selectedElement.name}`,
-      text: lines.join('\n'),
+      text: selectedElementContext(selectedElement),
       meta: {
         画板: `${project?.artboard.width ?? 0}×${project?.artboard.height ?? 0}`,
         元素: selectedElement.id,
@@ -309,6 +322,33 @@ export function DesignCanvasPane({
       emitContextItem(item)
       setNotice(`已引用画布元素「${selectedElement.name}」`)
     }
+  }
+
+  const beginCanvasAnnotation = () => {
+    if (!selectedElement) {
+      setNotice('先在画布上选中一个元素')
+      return
+    }
+    setAnnotationTarget({
+      surface: 'canvas',
+      label: `画布 · ${selectedElement.name}`,
+      quote: selectedElementContext(selectedElement),
+      meta: {
+        画板: `${project?.artboard.width ?? 0}×${project?.artboard.height ?? 0}`,
+        元素: selectedElement.id,
+        项目: project?.name ?? '设计画布',
+      },
+    })
+  }
+
+  const submitCanvasAnnotation = (comment: string) => {
+    if (!annotationTarget) return
+    const annotation = useAnnotationStore.getState().addAnnotation(sessionId, annotationTarget, comment)
+    setAnnotationTarget(null)
+    if (!annotation) return
+    const item = annotationToContextItem(annotation)
+    if (item) emitContextItem(item)
+    setNotice(`已添加画布批注：${annotation.target.label}`)
   }
 
   const placeCard = (card: { title: string; content: string }) => {
@@ -424,10 +464,27 @@ export function DesignCanvasPane({
         onExportSvg={() => void runSvgExport()}
         onExportPng={() => void runPngExport()}
         onSendToChat={() => void runSendToChat()}
-        onReference={referenceSelected}
+        onReference={beginCanvasAnnotation}
         onUndo={canvas.undo}
         onRedo={canvas.redo}
       />
+
+      {annotationTarget && (
+        <div className="shrink-0 px-2 pt-2">
+          <AnnotationComposer
+            title={annotationTarget.label}
+            quote={annotationTarget.quote}
+            placeholder="说明这个画布元素要问 AI 或要修改什么…"
+            onCancel={() => setAnnotationTarget(null)}
+            onSubmit={submitCanvasAnnotation}
+            onReference={() => {
+              referenceSelected()
+              setAnnotationTarget(null)
+            }}
+          />
+        </div>
+      )}
+      <AnnotationTray sessionId={sessionId} filter={CANVAS_ANNOTATION_FILTER} title="画布批注" className="mx-2 mt-2" onNotice={setNotice} />
 
       <div ref={hostRef} className="relative min-h-0 flex-1 overflow-hidden bg-muted/30">
         <div ref={stageHostRef} className="absolute inset-y-0 left-11 right-11">

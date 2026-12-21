@@ -134,15 +134,29 @@ export function createCoworkRoutes(deps: CoworkRoutesDeps): Hono {
       const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
       const ids = Array.isArray(body.ids) ? body.ids.map((id) => trimText(id, 200)).filter(Boolean) : [];
       const safe = batchableApprovals(getConnection(), ids);
+      const approved: typeof safe = [];
+      const failed: Array<{ id: string; error: string }> = [];
       for (const approval of safe) {
-        await getOrchestrator().decideTool(approval.id, true, "批量批准低风险只读操作");
-        getStore().appendEvent(approval.task_id, approval.run_id, "cowork.approval.batch", {
-          approval_id: approval.id,
-          tool_name: trimText(approval.payload.tool_name, 100),
-          message: "已批量批准低风险只读操作",
-        });
+        try {
+          await getOrchestrator().decideTool(approval.id, true, "批量批准低风险只读操作");
+          getStore().appendEvent(approval.task_id, approval.run_id, "cowork.approval.batch", {
+            approval_id: approval.id,
+            tool_name: trimText(approval.payload.tool_name, 100),
+            message: "已批量批准低风险只读操作",
+          });
+          approved.push(approval);
+        } catch (err) {
+          failed.push({
+            id: approval.id,
+            error: err instanceof Error ? err.message : String(err),
+          });
+        }
       }
-      return c.json({ approved: safe.length, approvals: safe });
+      return c.json({
+        approved: approved.length,
+        approvals: approved,
+        failed,
+      });
     } catch (err) {
       return coworkErrorResponse(c, err, 500);
     }
@@ -164,10 +178,12 @@ export function createCoworkRoutes(deps: CoworkRoutesDeps): Hono {
   });
 
   app.get("/api/cowork/tasks", (c) => {
+    if (!enabled()) return c.json({ detail: "Cowork 任务层未启用" }, 503);
     return c.json({ tasks: getStore().listTasks(c.req.query("project_id") || undefined) });
   });
 
   app.post("/api/cowork/tasks", async (c) => {
+    if (!enabled()) return c.json({ detail: "Cowork 任务层未启用" }, 503);
     try {
       const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
       const task = getStore().createTask({
@@ -506,6 +522,13 @@ export function createCoworkRoutes(deps: CoworkRoutesDeps): Hono {
       const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
       const action = trimText(body.action, 20);
       const reason = trimText(body.reason, 1000);
+      if (approval.status !== "pending") {
+        throw new CoworkConflictError(`审批已处理：${approval.status}`);
+      }
+      if (approval.expires_at && new Date(approval.expires_at).getTime() <= Date.now()) {
+        getStore().resolveApproval(approval.id, "expired", "approval timeout");
+        throw new CoworkConflictError("审批已过期");
+      }
       if (approval.kind === "plan") {
         if (!["approve", "reject", "modify"].includes(action)) {
           throw new CoworkValidationError("计划审批 action 必须是 approve/reject/modify");
@@ -525,13 +548,21 @@ export function createCoworkRoutes(deps: CoworkRoutesDeps): Hono {
           const artifact = getStore().getTaskDetail(task.id).artifacts
             .find((item: CoworkArtifact) => item.id === payload.artifact_id);
           if (!artifact) throw new CoworkNotFoundError("交付物不存在");
-          const result = exportArtifactToWorkspace(
-            getConnection(),
-            task,
-            artifact,
-            typeof payload.target_path === "string" ? payload.target_path : "",
-          );
-          getStore().resolveApproval(approvalId, "approved", reason || "用户批准导出");
+          const targetPath = typeof payload.target_file === "string" && payload.target_file
+            ? payload.target_file
+            : typeof payload.target_path === "string"
+              ? payload.target_path
+              : "";
+          const result = (() => {
+            getStore().claimApproval(approvalId, "approved", reason || "用户批准导出");
+            try {
+              return exportArtifactToWorkspace(getConnection(), task, artifact, targetPath);
+            } catch (error) {
+              try { getStore().releaseApprovalClaim(approvalId); } catch { /* best-effort */ }
+              throw error;
+            }
+          })();
+          getStore().finalizeApproval(approvalId);
           getStore().appendEvent(task.id, approval.run_id, "cowork.artifact.exported", {
             approval_id: approval.id,
             artifact_id: artifact.id,
@@ -554,8 +585,16 @@ export function createCoworkRoutes(deps: CoworkRoutesDeps): Hono {
           const artifact = getStore().getTaskDetail(task.id).artifacts
             .find((item: CoworkArtifact) => item.id === payload.artifact_id);
           if (!artifact) throw new CoworkNotFoundError("交付物不存在");
-          const result = deleteStagedArtifact(getConnection(), task, artifact);
-          getStore().resolveApproval(approvalId, "approved", reason || "用户批准删除");
+          const result = (() => {
+            getStore().claimApproval(approvalId, "approved", reason || "用户批准删除");
+            try {
+              return deleteStagedArtifact(getConnection(), task, artifact);
+            } catch (error) {
+              try { getStore().releaseApprovalClaim(approvalId); } catch { /* best-effort */ }
+              throw error;
+            }
+          })();
+          getStore().finalizeApproval(approvalId);
           getStore().appendEvent(task.id, approval.run_id, "cowork.artifact.deleted", {
             approval_id: approval.id,
             artifact_id: artifact.id,

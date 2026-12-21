@@ -39,7 +39,7 @@ const LABELS: Record<string, string> = {
 }
 
 function label(type: string): string {
-  return LABELS[type] ?? type
+  return LABELS[type] ?? '其他活动'
 }
 
 function eventMessage(event: CoworkActivityEvent): string {
@@ -96,7 +96,7 @@ export function CoworkActivityDialog({ open, onOpenChange }: {
             刷新
           </Button>
         </div>
-        {error && <p className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">{error}</p>}
+        {error && <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-ui text-destructive">{error}</p>}
         <div className="max-h-[55vh] overflow-y-auto scrollbar-thin">
           <ActivityList events={events} loading={loading} />
         </div>
@@ -107,10 +107,10 @@ export function CoworkActivityDialog({ open, onOpenChange }: {
 
 function ActivityList({ events, loading }: { events: CoworkActivityEvent[]; loading: boolean }) {
   if (loading && events.length === 0) {
-    return <div className="flex items-center gap-2 py-8 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" aria-hidden />正在读取活动</div>
+    return <div role="status" className="flex items-center gap-2 py-8 text-ui text-muted-foreground"><Loader2 className="size-4 animate-spin" aria-hidden />正在读取活动</div>
   }
   if (events.length === 0) {
-    return <p className="py-8 text-center text-sm text-muted-foreground">还没有活动。</p>
+    return <p className="py-8 text-center text-ui text-muted-foreground">还没有活动。</p>
   }
   return (
     <ul className="divide-y divide-border">
@@ -118,7 +118,7 @@ function ActivityList({ events, loading }: { events: CoworkActivityEvent[]; load
         <li key={event.id} className="flex items-start gap-3 px-1 py-2.5">
           <StatusDot className="mt-1.5" />
           <div className="min-w-0 flex-1">
-            <p className="text-sm text-foreground">
+            <p className="text-ui text-foreground">
               <span className="font-medium">{label(event.type)}</span>
               <span className="text-muted-foreground"> · {event.task_title}</span>
             </p>

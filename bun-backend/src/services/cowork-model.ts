@@ -203,12 +203,15 @@ export async function resolveCoworkModelRoute(input: ResolveCoworkModelInput): P
   const maxOutput = Math.max(256, Math.min(32_000, input.maxOutputTokens ?? 8192));
   const localOnly = input.dataPolicy === "local_only";
   const policy = readCoworkModelPolicy(input.modelPolicyJson);
-  const requestedProfile = localOnly ? "private" : (input.longDocument ? "quality" : policy.profile);
+  const baseProfile = localOnly ? "private" : policy.profile;
+  const requestedProfile: CoworkModelProfile = input.longDocument && baseProfile !== "private"
+    ? "quality"
+    : baseProfile;
   const explicit = process.env.MAXMA_COWORK_MODEL?.trim() ?? "";
   const explicitCandidate = explicitRoute(providers, explicit, requestedProfile, input.promptChars, maxOutput);
   if (explicitCandidate) {
-    if (localOnly && explicitCandidate.location === "cloud") {
-      throw new CoworkConflictError("local_only 任务禁止使用云端模型；请改用本机渠道或切换数据策略");
+    if ((localOnly || requestedProfile === "private") && explicitCandidate.location === "cloud") {
+      throw new CoworkConflictError("local_only/private 任务禁止使用云端模型；请改用本机渠道或切换数据策略");
     }
     return explicitCandidate;
   }

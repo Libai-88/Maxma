@@ -191,6 +191,54 @@ describe("stickers favorites（阶段 2.2f）", () => {
   });
 });
 
+describe("stickers 设置与启用图库一致性", () => {
+  test("选中的图库被禁用时自动切到仍启用的图库", async () => {
+    const app = await makeApp();
+    const h = authHeader();
+    const jsonHeaders = { "content-type": "application/json", ...h };
+
+    const form = new FormData();
+    form.append("file", new File([tinyPng()], "sticker.png", { type: "image/png" }));
+    const upload = await app.request("/api/stickers/upload", { method: "POST", headers: h, body: form });
+    expect(upload.status).toBe(200);
+
+    const setActive = await app.request("/api/stickers/settings", {
+      method: "POST",
+      headers: jsonHeaders,
+      body: JSON.stringify({
+        packId: "dsh-meme-user",
+        enabledPacks: ["maxma_builtin", "dsh-meme-user"],
+      }),
+    });
+    expect(setActive.status).toBe(200);
+    expect(((await setActive.json()) as { settings: { packId: string } }).settings.packId).toBe("dsh-meme-user");
+
+    const disableActive = await app.request("/api/stickers/packs/dsh-meme-user", {
+      method: "PATCH",
+      headers: jsonHeaders,
+      body: JSON.stringify({ enabled: false }),
+    });
+    expect(disableActive.status).toBe(200);
+    const disabled = ((await disableActive.json()) as {
+      settings: { packId: string; enabledPacks: string[] };
+    }).settings;
+    expect(disabled.enabledPacks).not.toContain("dsh-meme-user");
+    expect(disabled.packId).toBe(disabled.enabledPacks[0] ?? "");
+
+    const mismatch = await app.request("/api/stickers/settings", {
+      method: "POST",
+      headers: jsonHeaders,
+      body: JSON.stringify({
+        packId: "maxma_builtin",
+        enabledPacks: ["dsh-meme-user"],
+      }),
+    });
+    expect(mismatch.status).toBe(200);
+    const corrected = ((await mismatch.json()) as { settings: { packId: string } }).settings;
+    expect(corrected.packId).toBe("dsh-meme-user");
+  });
+});
+
 describe("stickers upload（阶段 2.2f）", () => {
   test("上传 PNG → 写用户图库 → 列表 → 删除；重复上传幂等", async () => {
     const app = await makeApp();

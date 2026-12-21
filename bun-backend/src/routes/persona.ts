@@ -245,7 +245,7 @@ export function createPersonaRoutes(): Hono {
     }
     try {
       const file =
-        type === "soul" && variant ? personaWritePath(variant) : personaWritePath(VALID_TYPES[type]!);
+        type === "soul" && variant ? getPersonaVariantPath(variant) : personaWritePath(VALID_TYPES[type]!);
       try {
         writeTextAtomically(file, body.content ?? "");
       } catch (err) {

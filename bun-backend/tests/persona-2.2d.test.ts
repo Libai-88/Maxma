@@ -71,12 +71,21 @@ describe("persona 路由（阶段 2.2d）", () => {
     expect(bad.status).toBe(400);
   });
 
-  test("变体文件名防穿越：非法名 400", async () => {
+  test("变体文件名防穿越：GET/PUT 非法名 400 且不写盘", async () => {
     const app = await makeApp();
     const res = await app.request(`/api/persona?type=soul&variant=${encodeURIComponent("../evil.md")}`, {
       headers: authHeader(),
     });
     expect(res.status).toBe(400);
+
+    const put = await app.request(`/api/persona?type=soul&variant=${encodeURIComponent("../evil.md")}`, {
+      method: "PUT",
+      headers: { "content-type": "application/json", ...authHeader() },
+      body: JSON.stringify({ content: "# 穿越写入" }),
+    });
+    expect(put.status).toBe(400);
+    expect(fs.existsSync(path.join(dataDir, "config", "personas", "..", "evil.md"))).toBe(false);
+    expect(fs.existsSync(path.join(dataDir, "config", "evil.md"))).toBe(false);
   });
 
   test("多人格：创建（frontmatter 注入防御）→ 列表 → 切换 → 删除回退", async () => {

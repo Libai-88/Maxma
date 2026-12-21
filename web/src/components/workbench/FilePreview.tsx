@@ -7,7 +7,7 @@
  */
 
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
-import { Copy, ExternalLink, FileWarning, FolderOpen, Pencil, Plus, Save, X } from 'lucide-react'
+import { Copy, ExternalLink, FileWarning, FolderOpen, Maximize2, Minimize2, Pencil, Plus, Save, X } from 'lucide-react'
 
 import { LoadingState } from '@/components/ui/surface'
 import { StatusDot } from '@/components/ui/status-dot'
@@ -18,7 +18,15 @@ import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import type { WorkspaceTreeEntry } from '@/types/workspace'
 import { breadcrumbSegments, windowRange } from './fileTreeModel'
-import { OfficePreview, type OfficeFormat } from './OfficePreview'
+import { OfficePreview, type OfficeFormat, type OfficeSelection } from './OfficePreview'
+import { PdfPreview, type PdfSelection } from './PdfPreview'
+import { AnnotationComposer } from './AnnotationComposer'
+import { AnnotationTray } from './AnnotationTray'
+import { annotationToContextItem, type AnnotationTarget } from '@/context/annotations'
+import { normalizeContextItem } from '@/context/contextItems'
+import { emitContextItem } from '@/context/contextBus'
+import { useAnnotationStore } from '@/stores/annotations'
+import { joinAbsolute } from './workspaceFiles'
 
 // CodeMirror 只在进入编辑态才加载，避免拖慢聊天主包。
 const FileEditor = lazy(() => import('./FileEditor').then((module) => ({ default: module.FileEditor })))
@@ -36,7 +44,7 @@ export type PreviewData =
   | { kind: 'text'; content: string; hash?: string; truncated?: boolean }
   | { kind: 'markdown'; content: string; hash?: string; truncated?: boolean }
   | { kind: 'image'; url: string; size: number; mime: string }
-  | { kind: 'pdf'; url: string; size: number }
+  | { kind: 'pdf'; url: string; blob: Blob; size: number }
   | { kind: 'office'; format: OfficeFormat; blob: Blob }
   | { kind: 'binary'; message: string }
   | { kind: 'error'; message: string }
@@ -55,10 +63,15 @@ interface FilePreviewProps {
   tabs: PreviewTab[]
   activePath: string
   rootLabel: string
+  sessionId?: string
+  rootId?: string
+  rootPath?: string
   preview: PreviewData | null
   editing: boolean
   draft: EditorDraft | null
   dirtyPaths: Set<string>
+  previewFocused?: boolean
+  onTogglePreviewFocus?: () => void
   onSelect: (path: string) => void
   onClose: (path: string) => void
   onNavigate: (path: string) => void
@@ -66,6 +79,7 @@ interface FilePreviewProps {
   onReveal: (tab: PreviewTab) => void
   onCopyPath: (tab: PreviewTab) => void
   onOpenExternal?: (tab: PreviewTab) => void
+  onOfficeSelection?: (selection: OfficeSelection) => void
   onToggleEdit: () => void
   onChangeDraft: (content: string) => void
   onSave: () => void
@@ -191,6 +205,8 @@ function PreviewBody({
   onChangeDraft,
   onSave,
   onOpenExternal,
+  onOfficeSelection,
+  onPdfSelection,
 }: {
   tab: PreviewTab
   preview: PreviewData | null
@@ -199,6 +215,8 @@ function PreviewBody({
   onChangeDraft: (content: string) => void
   onSave: () => void
   onOpenExternal?: (tab: PreviewTab) => void
+  onOfficeSelection?: (selection: OfficeSelection) => void
+  onPdfSelection?: (selection: PdfSelection) => void
 }) {
   if (!preview || preview.kind === 'loading') {
     return <LoadingState label="加载中…" className="flex-1 justify-center text-caption" />
@@ -219,10 +237,10 @@ function PreviewBody({
     return <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto scrollbar-thin p-3"><img src={preview.url} alt={tab.name} className="max-h-full max-w-full object-contain" /></div>
   }
   if (preview.kind === 'pdf') {
-    return <iframe src={preview.url} title={tab.name} className="min-h-0 flex-1 border-y border-[var(--nd-rule)] bg-[var(--nd-paper)]" />
+    return <PdfPreview blob={preview.blob} name={tab.name} onSelection={onPdfSelection} />
   }
   if (preview.kind === 'office') {
-    return <OfficePreview format={preview.format} blob={preview.blob} name={tab.name} />
+    return <OfficePreview format={preview.format} blob={preview.blob} name={tab.name} onSelection={onOfficeSelection} />
   }
   if (editing && draft && !preview.truncated) {
     return (
@@ -259,14 +277,56 @@ function PreviewBody({
   )
 }
 
+type AnnotationDraft = {
+  target: AnnotationTarget
+  location?: string
+  reference?:
+    | { kind: 'office'; selection: OfficeSelection }
+    | { kind: 'pdf'; selection: PdfSelection }
+}
+
+async function blobHash(blob: Blob): Promise<string | undefined> {
+  try {
+    if (typeof crypto === 'undefined' || !crypto.subtle) return undefined
+    const digest = await crypto.subtle.digest('SHA-256', await blob.arrayBuffer())
+    const view = new DataView(digest)
+    let hex = ''
+    for (let index = 0; index < view.byteLength; index += 1) hex += view.getUint8(index).toString(16).padStart(2, '0')
+    return hex.slice(0, 32)
+  } catch {
+    return undefined
+  }
+}
+
+function officeSelectionMeta(selection: OfficeSelection): Record<string, string | number> {
+  const meta: Record<string, string | number> = {}
+  if (selection.slide) meta['幻灯片'] = `第 ${selection.slide} 页`
+  if (selection.sheet) meta['工作表'] = selection.sheet
+  if (selection.cell) meta['单元格'] = selection.cell
+  if (selection.paragraph) meta['段落'] = `第 ${selection.paragraph} 段`
+  return meta
+}
+
+function officeSelectionLocation(selection: OfficeSelection): string | undefined {
+  if (selection.cell) return `${selection.sheet ?? '工作表'} · ${selection.cell}`
+  if (selection.slide) return `第 ${selection.slide} 页`
+  if (selection.paragraph) return `第 ${selection.paragraph} 段`
+  return undefined
+}
+
 export function FilePreview({
   tabs,
   activePath,
   rootLabel,
+  sessionId,
+  rootId,
+  rootPath,
   preview,
   editing,
   draft,
   dirtyPaths,
+  previewFocused = false,
+  onTogglePreviewFocus,
   onSelect,
   onClose,
   onNavigate,
@@ -274,12 +334,126 @@ export function FilePreview({
   onReveal,
   onCopyPath,
   onOpenExternal,
+  onOfficeSelection,
   onToggleEdit,
   onChangeDraft,
   onSave,
   onReload,
 }: FilePreviewProps) {
   const active = tabs.find((tab) => tab.path === activePath) ?? null
+  const [annotationDraft, setAnnotationDraft] = useState<AnnotationDraft | null>(null)
+  const [rebindingId, setRebindingId] = useState<string | null>(null)
+  const fileHashRef = useRef<string | undefined>(undefined)
+  const blob = preview?.kind === 'office' || preview?.kind === 'pdf' ? preview.blob : null
+  const annotationFilter = useMemo(() => ({ path: activePath, rootId }), [activePath, rootId])
+
+  useEffect(() => {
+    let alive = true
+    fileHashRef.current = undefined
+    if (!blob) return
+    void blobHash(blob).then((hash) => {
+      if (!alive || !hash) return
+      fileHashRef.current = hash
+      if (rootId && activePath) useAnnotationStore.getState().markFileChanged(rootId, activePath, hash)
+    })
+    return () => { alive = false }
+  }, [blob, rootId, activePath])
+
+  useEffect(() => {
+    setAnnotationDraft(null)
+    setRebindingId(null)
+  }, [activePath])
+
+  function buildOfficeDraft(selection: OfficeSelection): AnnotationDraft | null {
+    if (!active || preview?.kind !== 'office' || !selection.text.trim()) return null
+    const location = officeSelectionLocation(selection)
+    return {
+      target: {
+        surface: 'office',
+        label: `${active.name}${location ? ` · ${location}` : ' · 选区'}`,
+        path: active.path,
+        format: preview.format,
+        ...(rootId ? { rootId } : {}),
+        ...(fileHashRef.current ? { fileHash: fileHashRef.current } : {}),
+        quote: selection.text,
+        meta: officeSelectionMeta(selection),
+      },
+      location,
+      reference: { kind: 'office', selection },
+    }
+  }
+
+  function buildPdfDraft(selection: PdfSelection): AnnotationDraft | null {
+    if (!active || preview?.kind !== 'pdf' || !selection.text.trim()) return null
+    const meta: Record<string, string | number> = { 页码: `第 ${selection.page} 页` }
+    if (selection.rect) {
+      meta.x = selection.rect.x
+      meta.y = selection.rect.y
+      meta.width = selection.rect.width
+      meta.height = selection.rect.height
+    }
+    return {
+      target: {
+        surface: 'pdf',
+        label: `${active.name} · 第 ${selection.page} 页`,
+        path: active.path,
+        format: 'pdf',
+        ...(rootId ? { rootId } : {}),
+        ...(fileHashRef.current ? { fileHash: fileHashRef.current } : {}),
+        quote: selection.text,
+        meta,
+      },
+      location: `第 ${selection.page} 页`,
+      reference: { kind: 'pdf', selection },
+    }
+  }
+
+  function applyOrRebind(draft: AnnotationDraft | null) {
+    if (!draft) return
+    if (rebindingId) {
+      useAnnotationStore.getState().rebindAnnotation(sessionId, rebindingId, draft.target)
+      setRebindingId(null)
+      setAnnotationDraft(null)
+      return
+    }
+    setAnnotationDraft(draft)
+  }
+
+  function beginOfficeAnnotation(selection: OfficeSelection) {
+    applyOrRebind(buildOfficeDraft(selection))
+  }
+
+  function beginPdfAnnotation(selection: PdfSelection) {
+    applyOrRebind(buildPdfDraft(selection))
+  }
+
+  function submitAnnotation(comment: string) {
+    if (!annotationDraft) return
+    const annotation = useAnnotationStore.getState().addAnnotation(sessionId, annotationDraft.target, comment)
+    if (!annotation) return
+    const item = annotationToContextItem(annotation)
+    if (item) emitContextItem(item)
+    setAnnotationDraft(null)
+  }
+
+  function referenceCurrentSelection() {
+    const reference = annotationDraft?.reference
+    if (!reference) return
+    if (reference.kind === 'office') {
+      onOfficeSelection?.(reference.selection)
+    } else if (active && rootPath) {
+      const item = normalizeContextItem({
+        kind: 'office-paragraph',
+        label: `${active.name} · 第 ${reference.selection.page} 页`,
+        path: joinAbsolute(rootPath, active.path),
+        text: reference.selection.text,
+        meta: { 页码: `第 ${reference.selection.page} 页` },
+      }, sessionId ?? '')
+      if (item) emitContextItem(item)
+    }
+    setAnnotationDraft(null)
+  }
+
   if (!active) {
     return (
       <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 border-y border-dashed border-[var(--nd-rule)] p-6 text-center">
@@ -323,6 +497,18 @@ export function FilePreview({
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-0.5">
+          {onTogglePreviewFocus && (
+            <Button
+              variant={previewFocused ? 'secondary' : 'ghost'}
+              size="icon-xs"
+              aria-label={previewFocused ? '返回文件树' : '独占文件面板'}
+              title={previewFocused ? '返回文件树' : '独占文件面板'}
+              aria-pressed={previewFocused}
+              onClick={onTogglePreviewFocus}
+            >
+              {previewFocused ? <Minimize2 className="size-3.5" /> : <Maximize2 className="size-3.5" />}
+            </Button>
+          )}
           {editable && (
             <Button variant={editing ? 'secondary' : 'ghost'} size="xs" aria-pressed={editing} onClick={onToggleEdit}>
               <Pencil className="mr-1 size-3.5" />{editing ? '预览' : '编辑'}
@@ -344,6 +530,31 @@ export function FilePreview({
           {draft.conflict && <Button variant="ghost" size="xs" onClick={onReload}>重新加载</Button>}
         </div>
       )}
+      {rebindingId && (
+        <div className="flex items-center justify-between gap-2 rounded-md border border-link/40 bg-link/10 px-2 py-1.5 text-caption text-foreground">
+          <span>请在文档中重新选择批注位置。</span>
+          <Button variant="ghost" size="xs" onClick={() => setRebindingId(null)}>取消</Button>
+        </div>
+      )}
+      {annotationDraft && (
+        <AnnotationComposer
+          title={annotationDraft.target.label}
+          location={annotationDraft.location}
+          quote={annotationDraft.target.quote}
+          onCancel={() => setAnnotationDraft(null)}
+          onSubmit={submitAnnotation}
+          onReference={referenceCurrentSelection}
+        />
+      )}
+      <AnnotationTray
+        sessionId={sessionId}
+        filter={annotationFilter}
+        title="文件批注"
+        onRebind={(annotation) => {
+          setAnnotationDraft(null)
+          setRebindingId(annotation.id)
+        }}
+      />
       <PreviewBody
         tab={active}
         preview={preview}
@@ -352,6 +563,8 @@ export function FilePreview({
         onChangeDraft={onChangeDraft}
         onSave={onSave}
         onOpenExternal={onOpenExternal}
+        onOfficeSelection={beginOfficeAnnotation}
+        onPdfSelection={beginPdfAnnotation}
       />
     </div>
   )

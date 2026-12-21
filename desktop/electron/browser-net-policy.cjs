@@ -111,11 +111,17 @@ function policySummary(policy) {
 
 function readPolicy(policyPath) {
   if (!policyPath) return { ...DEFAULT_POLICY, domains: [] };
+  let raw;
   try {
-    const parsed = JSON.parse(fs.readFileSync(policyPath, "utf8"));
-    return normalizePolicy(parsed);
+    raw = fs.readFileSync(policyPath, "utf8");
+  } catch (error) {
+    if (error && error.code === "ENOENT") return { ...DEFAULT_POLICY, domains: [] };
+    return { version: 1, mode: "allowlist", domains: [] };
+  }
+  try {
+    return normalizePolicy(JSON.parse(raw));
   } catch {
-    return { ...DEFAULT_POLICY, domains: [] };
+    return { version: 1, mode: "allowlist", domains: [] };
   }
 }
 

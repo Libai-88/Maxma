@@ -78,6 +78,26 @@ describe("browser agent tools", () => {
     expect(requests[3]?.args).toMatchObject({ action: "click", ref: "e3" });
   });
 
+  test("诊断读取与等待/对话框动作转发到本机端点", async () => {
+    await startMock();
+    const network = await browserReadTool().execute("t6", { action: "network", clear: true });
+    expect((network.content[0] as { text: string }).text).toContain("network");
+    const performance = await browserReadTool().execute("t7", { action: "performance" });
+    expect((performance.content[0] as { text: string }).text).toContain("performance");
+    const dialogs = await browserReadTool().execute("t8", { action: "dialogs" });
+    expect((dialogs.content[0] as { text: string }).text).toContain("dialogs");
+
+    await browserActTool().execute("t9", { action: "waitForNetworkIdle", timeoutMs: 2000, idleMs: 300 });
+    await browserActTool().execute("t10", { action: "handleDialog", accept: true, promptText: "ok" });
+    await browserActTool().execute("t11", { action: "wait", selector: ".ready", state: "visible", timeoutMs: 1500 });
+
+    expect(requests.map((item) => item.action)).toEqual(["network", "performance", "dialogs", "act", "act", "act"]);
+    expect(requests[0]?.args).toMatchObject({ clear: true });
+    expect(requests[3]?.args).toMatchObject({ action: "waitForNetworkIdle", timeoutMs: 2000, idleMs: 300 });
+    expect(requests[4]?.args).toMatchObject({ action: "handleDialog", accept: true, promptText: "ok" });
+    expect(requests[5]?.args).toMatchObject({ action: "wait", selector: ".ready", state: "visible" });
+  });
+
   test("端点失败时返回明确错误，不伪装成功", async () => {
     await startMock(() => ({ nope: true }));
     server!.removeAllListeners("request");

@@ -47,8 +47,8 @@ export function OpenCodePanel({
   return (
     <div className="border-t border-[var(--nd-rule)] pt-4">
       <div className="flex flex-wrap gap-2">
-        <Input type="password" value={apiKey} placeholder="粘贴 API key（sk- 开头，20 位以上）" onChange={(e) => setApiKey(e.target.value)} className="max-w-xs" />
-        <Input value={nickname} placeholder="备注名（可选）" onChange={(e) => setNickname(e.target.value)} className="max-w-[160px]" />
+        <Input aria-label="API key" type="password" value={apiKey} placeholder="粘贴 API key（sk- 开头，20 位以上）" onChange={(e) => setApiKey(e.target.value)} className="max-w-xs" />
+        <Input aria-label="账号备注名" value={nickname} placeholder="备注名（可选）" onChange={(e) => setNickname(e.target.value)} className="max-w-[160px]" />
         <Button size="sm" disabled={store.pending === 'opencode:add'} onClick={() => void submit()}>添加账号</Button>
       </div>
       <p className="mt-2 font-mono text-micro text-muted-foreground">

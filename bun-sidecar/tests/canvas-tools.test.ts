@@ -6,6 +6,7 @@ import path from "node:path";
 import { CanvasCommandBroker, canvasCommandBroker } from "../src/tools/canvas-broker";
 import { canvasApplyTool, canvasExportTool, canvasReadTool, type CanvasToolContext } from "../src/tools/canvas";
 import { buildPiCustomTools } from "../src/kernel/tools";
+import { PathPolicy } from "../src/kernel/path-policy";
 
 const tempDirs: string[] = [];
 
@@ -108,6 +109,8 @@ describe("canvas tools wiring", () => {
     const target = path.join(dir, "out.png");
     const tool = canvasExportTool({
       ...context,
+      cwd: dir,
+      pathPolicy: new PathPolicy({ cwd: dir, roots: [dir] }),
       sendEvent: (_sessionId, event) => {
         canvasCommandBroker.resolve("session-a", {
           request_id: event.payload.request_id,
@@ -129,6 +132,28 @@ describe("canvas tools wiring", () => {
     expect(payload).toMatchObject({ ok: true, width: 1080, height: 1080, elementCount: 3 });
     expect(fs.readFileSync(target)).toEqual(Buffer.from(png, "base64"));
     expect(result.content).toHaveLength(1);
+  });
+
+  test("canvas_export 拒绝写出授权目录之外", async () => {
+    const dir = tempDir();
+    const outside = path.join(tempDir(), "outside.png");
+    const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+    const tool = canvasExportTool({
+      ...context,
+      cwd: dir,
+      pathPolicy: new PathPolicy({ cwd: dir, roots: [dir] }),
+      sendEvent: (_sessionId, event) => {
+        canvasCommandBroker.resolve("session-a", {
+          request_id: event.payload.request_id,
+          result: { name: "x.png", width: 1, height: 1, elementCount: 0, dataUrl: `data:image/png;base64,${png}` },
+        });
+      },
+    });
+    const result = await tool.execute("call-4", { imagePath: outside, includePreview: false });
+    const payload = JSON.parse((result.content[0] as { text: string }).text);
+    expect(payload.ok).toBe(false);
+    expect(payload.error).toContain("路径被拒绝");
+    expect(fs.existsSync(outside)).toBe(false);
   });
 
   test("canvas_apply 把本地图片路径读成 data URL 再发给渲染端", async () => {

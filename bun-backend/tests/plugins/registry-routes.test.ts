@@ -104,7 +104,7 @@ describe("plugin routes", () => {
       body: JSON.stringify({ enabled: false }),
     });
     expect(ok.status).toBe(200);
-    expect(await ok.json()).toEqual({ ok: true });
+    expect(await ok.json()).toEqual({ ok: true, enabled: false, restart_required: true });
     expect(getPlugin("codearts-auth")?.enabled).toBe(false);
     expect(enabledDshSpecifiers()).toEqual([]);
 
@@ -134,7 +134,7 @@ describe("plugin routes", () => {
       body: JSON.stringify({ config: { providers: { trae: { maxMode: true } } } }),
     });
     expect(put.status).toBe(200);
-    expect(await put.json()).toEqual({ ok: true });
+    expect(await put.json()).toEqual({ ok: true, restart_required: true });
 
     const read = await app.request("/api/plugins/codearts-auth/config");
     expect(await read.json()).toEqual({ config: { providers: { trae: { maxMode: true } } } });

@@ -168,8 +168,8 @@ export function setSettingValue(settingPath: string, value: unknown): SettingEnt
   }
 
   const next = { ...readOverrides(), [settingPath]: value };
-  writeOverrides(next);
   getGlobalSettingsSingleton().applyOverrides(buildNestedOverride(settingPath, value) as never);
+  writeOverrides(next);
   return entry;
 }
 

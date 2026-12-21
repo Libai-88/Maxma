@@ -173,6 +173,7 @@ export default function EvolutionView() {
             onChange={(e) => setPreviewQuery(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter') void runPreview() }}
             placeholder="例如：帮我写一个 Python 脚本"
+            aria-label="预览输入"
           />
           <Button size="sm" className="sm:shrink-0" onClick={() => void runPreview()} disabled={!previewQuery.trim() || previewing}>
             {previewing ? '预览中…' : '预览注入'}
@@ -187,7 +188,7 @@ export default function EvolutionView() {
                 <div className="flex flex-wrap gap-2">
                   {preview.matches.map((m) => (
                     <span key={m.id} className="cap-tool-chip">
-                      {m.matched_keywords.slice(0, 2).join(' / ') || m.scope} · score {m.score}
+                      {m.matched_keywords.slice(0, 2).join(' / ') || m.scope} · 分数 {m.score}
                     </span>
                   ))}
                 </div>
@@ -209,6 +210,7 @@ export default function EvolutionView() {
             onKeyDown={(e) => { if (e.key === 'Enter') void learn() }}
             maxLength={4000}
             placeholder="例如：以后回答代码时先给出最小可运行示例"
+            aria-label="偏好内容"
           />
           <Input
             value={scope}
@@ -220,7 +222,7 @@ export default function EvolutionView() {
           />
           <Button size="sm" className="sm:shrink-0" onClick={() => void learn()} disabled={!learnText.trim() || saving}>{saving ? '保存中…' : '记录'}</Button>
         </div>
-        {notice && <p className="mt-3 border-l-2 border-brand py-0.5 pl-3 font-mono text-micro text-foreground">{notice}</p>}
+        {notice && <p role="status" className="mt-3 border-l-2 border-brand py-0.5 pl-3 font-mono text-micro text-foreground">{notice}</p>}
         <Disclosure title="允许的四种句式与注入边界" summary="明确说出的长期要求才会被提炼；字符串匹配，不额外调用模型" className="mt-4">
           <ul className="evolution-explainer">
             {TRIGGER_PATTERNS.map((p) => <li key={p}><code>{p}</code></li>)}

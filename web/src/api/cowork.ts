@@ -121,7 +121,11 @@ export function createCoworkApi({ request, getToken, ensureTokenLoaded }: Cowork
     },
 
     batchCoworkApprovals: (ids: string[]) =>
-      request<{ approved: number }>('/cowork/approvals/batch', {
+      request<{
+        approved: number
+        approvals?: CoworkApprovalList['approvals']
+        failed?: Array<{ id: string; error: string }>
+      }>('/cowork/approvals/batch', {
         method: 'POST',
         body: JSON.stringify({ ids }),
       }),

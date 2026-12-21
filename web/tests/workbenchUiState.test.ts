@@ -1,6 +1,9 @@
 import { describe, expect, test } from 'bun:test'
 
-import { parseWorkspaceUiState, readWorkspaceUiState } from '../src/stores/workbench.ts'
+import { parseWorkspaceUiState, readWorkspaceUiState, useWorkbenchStore } from '../src/stores/workbench.ts'
+import { DEFAULT_PANE_ORDER, normalizeSplitLayouts } from '../src/lib/windowLayout.ts'
+
+const DEFAULT_LAYOUTS = normalizeSplitLayouts(null)
 
 describe('Workbench UI 状态迁移', () => {
   test('v2 键优先，合法 tab/宽度/最大化原样恢复', () => {
@@ -9,7 +12,14 @@ describe('Workbench UI 状态迁移', () => {
         ? JSON.stringify({ isOpen: true, activeTab: 'files', width: 404, maximized: true })
         : JSON.stringify({ isOpen: true, activeTab: 'canvas', width: 500 }),
     })
-    expect(state).toEqual({ isOpen: true, activeTab: 'files', width: 404, maximized: true })
+    expect(state).toEqual({
+      isOpen: true,
+      activeTab: 'files',
+      width: 404,
+      maximized: true,
+      splitLayouts: DEFAULT_LAYOUTS,
+      paneOrder: [...DEFAULT_PANE_ORDER],
+    })
   })
 
   test('v2 缺失时读旧 v1 键', () => {
@@ -24,24 +34,34 @@ describe('Workbench UI 状态迁移', () => {
   })
 
   test('未知 tab、损坏 JSON、false 值都回退到安全默认', () => {
-    expect(parseWorkspaceUiState({ isOpen: 'yes', activeTab: 'terminal' })).toEqual({
+    const fallback = {
       isOpen: false,
-      activeTab: 'reasoning',
+      activeTab: 'reasoning' as const,
       width: 380,
       maximized: false,
+      splitLayouts: DEFAULT_LAYOUTS,
+      paneOrder: [...DEFAULT_PANE_ORDER],
+    }
+    expect(parseWorkspaceUiState({ isOpen: 'yes', activeTab: 'terminal' })).toEqual(fallback)
+    expect(readWorkspaceUiState({ getItem: () => '{broken' })).toEqual(fallback)
+    expect(readWorkspaceUiState(null)).toEqual(fallback)
+  })
+
+  test('分栏布局与面板顺序旧数据回退，新数据按边界归一化', () => {
+    const state = parseWorkspaceUiState({
+      splitLayouts: {
+        files: { mode: 'secondary', ratio: 999 },
+        changes: { mode: 'bad', ratio: 1 },
+        commands: { mode: 'primary', ratio: Number.NaN },
+      },
+      paneOrder: ['files', 'files', 'unknown', 'browser'],
     })
-    expect(readWorkspaceUiState({ getItem: () => '{broken' })).toEqual({
-      isOpen: false,
-      activeTab: 'reasoning',
-      width: 380,
-      maximized: false,
-    })
-    expect(readWorkspaceUiState(null)).toEqual({
-      isOpen: false,
-      activeTab: 'reasoning',
-      width: 380,
-      maximized: false,
-    })
+    expect(state.splitLayouts.files).toEqual({ mode: 'secondary', ratio: 82 })
+    expect(state.splitLayouts.changes).toEqual({ mode: 'split', ratio: 18 })
+    expect(state.splitLayouts.commands).toEqual({ mode: 'primary', ratio: 36 })
+    expect(state.paneOrder.slice(0, 2)).toEqual(['files', 'browser'])
+    expect(state.paneOrder).toContain('reasoning')
+    expect(new Set(state.paneOrder).size).toBe(DEFAULT_PANE_ORDER.length)
   })
 
   test('宽度按 320–860 夹紧，NaN 回落默认', () => {
@@ -50,5 +70,30 @@ describe('Workbench UI 状态迁移', () => {
     expect(parseWorkspaceUiState({ width: 404.4 }).width).toBe(404)
     expect(parseWorkspaceUiState({ width: Number.NaN }).width).toBe(380)
     expect(parseWorkspaceUiState({ width: '404' }).width).toBe(380)
+  })
+
+  test('窗口仓库：分栏模式、面板顺序与浮窗矩形更新', () => {
+    useWorkbenchStore.setState({
+      isOpen: true,
+      maximized: false,
+      splitLayouts: normalizeSplitLayouts(null),
+      paneOrder: [...DEFAULT_PANE_ORDER],
+      floatingPane: null,
+    })
+    const store = useWorkbenchStore.getState()
+    store.setSplitMode('files', 'secondary')
+    store.setSplitRatio('files', 50)
+    expect(useWorkbenchStore.getState().splitLayouts.files).toEqual({ mode: 'secondary', ratio: 50 })
+    store.reorderPane('files', 'browser')
+    const order = useWorkbenchStore.getState().paneOrder
+    expect(order.indexOf('files')).toBeGreaterThan(order.indexOf('browser'))
+    store.floatPane('files', { x: 20, y: 30, width: 500, height: 400 })
+    store.setFloatingRect({ x: 40, y: 50, width: 520, height: 420 })
+    expect(useWorkbenchStore.getState().floatingPane).toEqual({
+      tab: 'files',
+      rect: { x: 40, y: 50, width: 520, height: 420 },
+    })
+    store.dockFloatingPane()
+    expect(useWorkbenchStore.getState().floatingPane).toBeNull()
   })
 })

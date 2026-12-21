@@ -344,10 +344,18 @@ function validCanvasProject(payload: unknown): Record<string, unknown> | null {
   if (msgType === "canvas_project_patch") {
     const project = validCanvasProject(payload);
     if (project) {
-      const requestId = String((payload as { request_id?: unknown }).request_id ?? "");
+      const record = payload as { request_id?: unknown; base_updated_at?: unknown };
+      const requestId = String(record.request_id ?? "");
+      const baseUpdatedAt = typeof record.base_updated_at === "number" && Number.isFinite(record.base_updated_at)
+        ? record.base_updated_at
+        : null;
       hub.broadcast(sessionId, {
         type: "canvas_project_patch",
-        payload: { request_id: requestId, project },
+        payload: {
+          request_id: requestId,
+          project,
+          ...(baseUpdatedAt !== null ? { base_updated_at: baseUpdatedAt } : {}),
+        },
       });
     }
     return;

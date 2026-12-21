@@ -281,7 +281,7 @@ function TurnBlock({
           <div className="flex min-h-7 w-full flex-wrap items-center gap-x-2 gap-y-1">
             <div
               className={cn(
-                'flex items-center gap-0.5 transition-opacity duration-fast ease-standard group-hover/answer:opacity-100 focus-within:opacity-100',
+                'flex items-center gap-0.5 transition-opacity duration-fast ease-standard group-hover/answer:opacity-100 focus-within:opacity-100 max-sm:opacity-100',
                 isLast ? 'opacity-65' : 'opacity-0',
               )}
             >
@@ -293,7 +293,7 @@ function TurnBlock({
               )}
             </div>
             <span
-              className="flex items-center gap-0.5 opacity-0 transition-opacity duration-fast ease-standard group-hover/answer:opacity-100 focus-within:opacity-100"
+              className="flex items-center gap-0.5 opacity-0 transition-opacity duration-fast ease-standard group-hover/answer:opacity-100 focus-within:opacity-100 max-sm:opacity-100"
             >
               <Button
                 variant="ghost" size="icon-sm" aria-label={speaking ? '停止朗读' : '朗读回复'}

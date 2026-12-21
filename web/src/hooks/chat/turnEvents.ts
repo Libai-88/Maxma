@@ -43,6 +43,8 @@ import {
   toolBufferKey,
 } from '@/hooks/chatTurns'
 import { useWorkbenchStore } from '@/stores/workbench'
+import { useAnnotationStore } from '@/stores/annotations'
+import { annotationReplyMeta } from './annotationReplyMeta'
 import { createLogger } from '@/utils/logger'
 import {
   getChatStore,
@@ -448,6 +450,13 @@ switch (event.type) {
       // GAP-A2-001：自动朗读回复（配置启用 auto_read 时）
       if (turnToFinalize.finalAnswer) {
         autoReadIfEnabled(turnToFinalize.finalAnswer)
+        if (donePayload.cancelled !== true && !turnToFinalize.finalAnswer.startsWith('（本轮没有生成回复')) {
+          useAnnotationStore.getState().attachAssistantReply(sid, turnToFinalize.finalAnswer, annotationReplyMeta(turnToFinalize.events))
+        } else if (donePayload.cancelled === true) {
+          useAnnotationStore.getState().clearPendingReply(sid)
+        }
+      } else if (donePayload.cancelled === true) {
+        useAnnotationStore.getState().clearPendingReply(sid)
       }
       // GAP-B3-001：轮次完成 → 调度闲置回顾（用户活动会重置计时）
       recapSchedule(sid, persistTurns)
@@ -470,6 +479,7 @@ switch (event.type) {
   case 'error': {
     ch.streamPhase = 'error'
     ch.streamStartedAt = null
+    useAnnotationStore.getState().clearPendingReply(sid)
     if (ch._turnWatchdog) { clearTimeout(ch._turnWatchdog); ch._turnWatchdog = null }
     if (ch._cancelWatchdog) { clearTimeout(ch._cancelWatchdog); ch._cancelWatchdog = null }
     ch.isAwaitingUser = false
@@ -681,7 +691,7 @@ switch (event.type) {
     // for the active session, preventing a background session from moving
     // a user's workbench focus.
     if (sid === getSessionStore().sessionId) {
-      useWorkbenchStore.getState().addArtifact((event as ArtifactEvent).payload)
+      useWorkbenchStore.getState().addArtifact((event as ArtifactEvent).payload, sid)
     }
     break
   }

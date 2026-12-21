@@ -14,8 +14,8 @@ function ActionShell({ icon, title, desc }: ActionProps) {
     <>
       <span className="shrink-0 text-muted-foreground">{icon}</span>
       <span className="flex min-w-0 flex-col gap-0.5">
-        <span className="text-sm font-semibold text-foreground">{title}</span>
-        <span className="text-xs text-muted-foreground">{desc}</span>
+        <span className="text-ui font-semibold text-foreground">{title}</span>
+        <span className="text-caption text-muted-foreground">{desc}</span>
       </span>
     </>
   )

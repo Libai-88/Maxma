@@ -360,7 +360,7 @@ export function createSessionsApi(request: Request) {
     /** 导入 pi JSONL（或裸 entries）为新会话，不覆盖当前会话。 */
     importSession: (content: string, name?: string, cwd?: string) =>
       request<{ session_id: string; session_file: string; entry_count: number; active: boolean }>(
-        '/api/sessions/import',
+        '/sessions/import',
         {
           method: 'POST',
           body: JSON.stringify({

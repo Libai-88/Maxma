@@ -190,6 +190,7 @@ export default function ActivityView() {
         <div className="activity-filters" role="group" aria-label="按类别筛选活动">
           <button
             type="button"
+            aria-pressed={categoryFilter === 'all'}
             className={cn('activity-filter', categoryFilter === 'all' && 'is-active')}
             onClick={() => setCategoryFilter('all')}
           >
@@ -199,6 +200,7 @@ export default function ActivityView() {
             <button
               key={cat}
               type="button"
+              aria-pressed={categoryFilter === cat}
               className={cn('activity-filter', categoryFilter === cat && 'is-active')}
               onClick={() => setCategoryFilter(cat)}
             >

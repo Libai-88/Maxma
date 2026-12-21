@@ -43,6 +43,7 @@ interface HistoryState {
 
 export interface DesignCanvasController {
   project: DesignProject | null
+  projectKey: string
   loading: boolean
   /** 唯一真源：可能为空、一个或多个。 */
   selectedIds: string[]
@@ -94,6 +95,7 @@ export interface DesignCanvasController {
 export function useDesignCanvas(sessionId: string | undefined): DesignCanvasController {
   const key = sessionId ?? 'global'
   const [project, setProject] = useState<DesignProject | null>(null)
+  const [projectKey, setProjectKey] = useState('')
   const [loading, setLoading] = useState(true)
   const [selectedIds, setSelectedIds] = useState<string[]>([])
   const [history, setHistory] = useState<HistoryState>({ undo: [], redo: [] })
@@ -120,6 +122,9 @@ export function useDesignCanvas(sessionId: string | undefined): DesignCanvasCont
     keyRef.current = key
 
     let cancelled = false
+    projectRef.current = null
+    setProject(null)
+    setProjectKey('')
     setLoading(true)
     setSelectedIds([])
     setHistory({ undo: [], redo: [] })
@@ -128,6 +133,7 @@ export function useDesignCanvas(sessionId: string | undefined): DesignCanvasCont
     if (cached) {
       projectRef.current = cached
       setProject(cached)
+      setProjectKey(key)
       setLoading(false)
       return () => { cancelled = true }
     }
@@ -138,6 +144,7 @@ export function useDesignCanvas(sessionId: string | undefined): DesignCanvasCont
       projectCache.set(key, next)
       projectRef.current = next
       setProject(next)
+      setProjectKey(key)
       setLoading(false)
     })
     return () => { cancelled = true }
@@ -167,7 +174,12 @@ export function useDesignCanvas(sessionId: string | undefined): DesignCanvasCont
     if (!current) return null
     const produced = recipe(current)
     if (!produced || produced === current) return null
-    const next = { ...produced, updatedAt: Date.now() }
+    const next = {
+      ...produced,
+      updatedAt: Number.isFinite(produced.updatedAt) && produced.updatedAt !== current.updatedAt
+        ? produced.updatedAt
+        : Date.now(),
+    }
     if (pushHistory) {
       setHistory((state) => ({
         undo: [...state.undo.slice(-(MAX_HISTORY - 1)), current],
@@ -511,6 +523,7 @@ export function useDesignCanvas(sessionId: string | undefined): DesignCanvasCont
 
   return {
     project,
+    projectKey,
     loading,
     selectedIds,
     selectedId: selectedIds.length === 1 ? selectedIds[0]! : null,

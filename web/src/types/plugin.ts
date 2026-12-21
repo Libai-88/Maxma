@@ -33,6 +33,7 @@ export interface PluginDetail extends Plugin {
   config_schema?: PluginConfigSchema
   installed_at?: string
   last_updated?: string
+  restart_required?: boolean
 }
 
 /** 插件配置 Schema */
@@ -61,5 +62,6 @@ export interface InstallPluginResponse {
   ok: boolean
   plugin?: Plugin
   message?: string
+  restart_required?: boolean
 }
 

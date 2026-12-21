@@ -150,7 +150,14 @@ async function boot() {
   if (splash) splash.remove()
   const root = document.getElementById('app')
   if (root) {
-    createRoot(root).render(<App />)
+    const isPopout = new URLSearchParams(window.location.search).has('popout')
+    if (isPopout) {
+      void import('@/views/PopoutView').then(({ PopoutView }) => {
+        if (root) createRoot(root).render(<PopoutView />)
+      })
+    } else {
+      createRoot(root).render(<App />)
+    }
     // Toaster 随 AppShell 挂载；在此之前派发的 toast 会丢，所以先立标志。
     appMounted = true
   }

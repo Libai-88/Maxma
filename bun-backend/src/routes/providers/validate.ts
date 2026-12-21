@@ -253,8 +253,6 @@ export function validateCreate(body: Record<string, unknown>): { ok: true; value
   const temperature = optFloat(body, "temperature", detail);
   const topP = optFloat(body, "top_p", detail);
 
-  if (detail.length > 0) return { ok: false, error: { detail } };
-
   const str = (v: unknown, d: string): string => (typeof v === "string" ? v : d);
   const models = Array.isArray(body.models) ? body.models.map((m) => String(m)) : [];
   // THINK-CAP-002：可选布尔；缺失/null 视为 false（不乱猜）。
@@ -278,6 +276,7 @@ export function validateCreate(body: Record<string, unknown>): { ok: true; value
       visionModels = body.vision_models.map((id) => String(id)).filter((id) => id.trim().length > 0);
     }
   }
+  if (detail.length > 0) return { ok: false, error: { detail } };
   return {
     ok: true,
     value: {
@@ -309,22 +308,18 @@ export function validateCreate(body: Record<string, unknown>): { ok: true; value
 export function validateUpdate(body: Record<string, unknown>): { ok: true; fields: Record<string, unknown> } | { ok: false; error: ValidationError } {
   const fields: Record<string, unknown> = {};
   const detail: DetailEntry[] = [];
-  const strOrNull = (v: unknown): boolean => v === null || typeof v === "string";
   const dictOrNull = (v: unknown): boolean =>
     v === null || (typeof v === "object" && !Array.isArray(v));
 
   for (const key of ["provider_type", "label", "api_key"] as const) {
     if (key in body) {
-      if (!strOrNull(body[key])) detail.push(stringTypeError(key, body[key]).detail[0]!);
+      if (typeof body[key] !== "string") detail.push(stringTypeError(key, body[key]).detail[0]!);
       else fields[key] = body[key];
     }
   }
   if ("base_url" in body) {
     const v = body.base_url;
-    if (v === null || v === undefined) {
-      // str | None：null 合法（validator 返回 None）
-      fields.base_url = v;
-    } else if (typeof v !== "string") {
+    if (typeof v !== "string") {
       detail.push(stringTypeError("base_url", v).detail[0]!);
     } else {
       try {
@@ -341,13 +336,9 @@ export function validateUpdate(body: Record<string, unknown>): { ok: true; field
     else detail.push(listTypeError("models", v).detail[0]!);
   }
   if ("enabled" in body) {
-    const v = body.enabled;
-    if (v === null) fields.enabled = null;
-    else {
-      const b = coerceBool(v);
-      if (b === null) detail.push(boolTypeError("enabled", v).detail[0]!);
-      else fields.enabled = b;
-    }
+    const b = coerceBool(body.enabled);
+    if (b === null) detail.push(boolTypeError("enabled", body.enabled).detail[0]!);
+    else fields.enabled = b;
   }
   if ("reasoning" in body) {
     const v = body.reasoning;

@@ -5,6 +5,7 @@
  * 存量 api/index.ts 已有 1095 行基线）。这里只做请求拼装，安全边界仍在后端。
  */
 
+import type { WorkbenchAnnotation } from '@/context/annotations'
 import type {
   CodeIndexRootStatus,
   CommandResult,
@@ -65,10 +66,28 @@ export function createWorkspaceApi({ request, getToken, ensureTokenLoaded }: Wor
         body: JSON.stringify({ root_id: rootId, path, content, base_hash: baseHash }),
       }),
 
-    workspaceRun: (rootId: string, command: string, timeoutMs = 60000) =>
+    workspaceRun: (
+      rootId: string,
+      command: string,
+      timeoutMs = 60000,
+      options: { allowNetwork?: boolean; runId?: string; signal?: AbortSignal } = {},
+    ) =>
       request<CommandResult>('/workspace/run', {
         method: 'POST',
-        body: JSON.stringify({ root_id: rootId, command, timeout_ms: timeoutMs }),
+        body: JSON.stringify({
+          root_id: rootId,
+          command,
+          timeout_ms: timeoutMs,
+          ...(options.allowNetwork ? { allow_network: true } : {}),
+          ...(options.runId ? { run_id: options.runId } : {}),
+        }),
+        ...(options.signal ? { signal: options.signal } : {}),
+      }),
+
+    workspaceCancel: (runId: string) =>
+      request<{ cancelled: boolean }>('/workspace/run/cancel', {
+        method: 'POST',
+        body: JSON.stringify({ run_id: runId }),
       }),
 
     gitStatus: (rootId: string) =>
@@ -168,6 +187,16 @@ export function createWorkspaceApi({ request, getToken, ensureTokenLoaded }: Wor
       }
       return res.blob()
     },
+
+    /** 工作台批注线程：localStorage 是即时缓存，这里负责跨重启/跨窗口落盘。 */
+    annotationThreads: (sessionId: string) =>
+      request<{ threads: WorkbenchAnnotation[] }>(`/annotations?session_id=${encodeURIComponent(sessionId)}`),
+
+    syncAnnotationThreads: (sessionId: string, threads: WorkbenchAnnotation[]) =>
+      request<{ ok: boolean; count: number }>('/annotations/sync', {
+        method: 'PUT',
+        body: JSON.stringify({ session_id: sessionId, threads }),
+      }),
 
     /** EventSource 不能带自定义头；预览监听走 query token（同 Cowork SSE）。 */
     prepareWorkspaceWatch: async (rootId: string, path: string): Promise<string> => {

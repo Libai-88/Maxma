@@ -13,6 +13,7 @@ import { readFileSync } from 'node:fs'
 const bridge = readFileSync(new URL('../src/components/workbench/design/designCanvasAgentBridge.ts', import.meta.url), 'utf8')
 const conn = readFileSync(new URL('../src/hooks/chat/sessionConnection.ts', import.meta.url), 'utf8')
 const backend = readFileSync(new URL('../../bun-backend/src/routes/chat/client-messages.ts', import.meta.url), 'utf8')
+const pane = readFileSync(new URL('../src/components/workbench/design/DesignCanvasPane.tsx', import.meta.url), 'utf8')
 
 describe('canvas_project_patch', () => {
   test('前端按 raw type 接收并应用（不进聊天事件流）', () => {
@@ -37,5 +38,13 @@ describe('canvas_project_patch', () => {
     expect(backend).toContain('validCanvasProject')
     expect(backend).toContain('512 * 1024')
     expect(backend).toContain('type: "canvas_project_patch"')
+  })
+
+  test('控制器透传 commit 选项，远端补丁带基线版本避免覆盖本地并发编辑', () => {
+    expect(pane).toContain('canvasRef.current.commitProject(recipe, options)')
+    expect(bridge).toContain('baseUpdatedAt')
+    expect(bridge).toContain('base_updated_at')
+    expect(bridge).toContain('local project diverged')
+    expect(backend).toContain('base_updated_at')
   })
 })

@@ -2,6 +2,7 @@ import * as React from "react"
 import { X } from "lucide-react"
 
 import { cn } from "@/lib/utils"
+import { focusRingInset } from "@/lib/ui"
 import { Button } from "@/components/ui/button"
 
 /**
@@ -18,7 +19,7 @@ function Panel({
   bar,
   actions,
   onClose,
-  closeLabel = "Close",
+  closeLabel = "关闭",
   className,
   children,
   ...props
@@ -70,6 +71,7 @@ function PanelRow({
       aria-current={chosen || undefined}
       className={cn(
         "flex h-8 w-full items-center gap-2 rounded-sm px-2.5 text-left text-ui text-foreground/85 transition-colors duration-fast ease-standard outline-none hover:bg-accent focus-visible:bg-accent [&_svg]:size-3.5 [&_svg]:shrink-0 [&_svg]:text-muted-foreground",
+        focusRingInset,
         chosen && "glass-chosen text-foreground",
         className
       )}

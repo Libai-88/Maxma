@@ -9,6 +9,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 import type { MaxmaToolDescriptor, MaxmaToolResult } from "./descriptor";
+import { PathPolicy } from "../kernel/path-policy";
 import { canvasCommandBroker, type CanvasCommandReply } from "./canvas-broker";
 
 const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
@@ -25,7 +26,25 @@ const IMAGE_MIME: Record<string, string> = {
 export interface CanvasToolContext {
   sessionId: string;
   cwd?: string;
+  pathPolicy?: PathPolicy;
   sendEvent: (sessionId: string, event: { type: string; payload: Record<string, unknown> }) => void;
+}
+
+function checkCanvasPath(
+  rawPath: string,
+  cwd: string | undefined,
+  intent: "read" | "write",
+  policy: PathPolicy | undefined,
+): string {
+  const base = cwd || process.cwd();
+  const checker = policy ?? new PathPolicy({ cwd: base, roots: [base] });
+  const decision = checker.check(rawPath, intent);
+  if (!decision.allowed) {
+    throw new Error(
+      `画布路径被拒绝（${decision.code ?? "PATH_OUTSIDE_ROOT"}）：${decision.reason ?? "路径不在授权工作区内"}`,
+    );
+  }
+  return decision.resolved ?? (path.isAbsolute(rawPath) ? path.resolve(rawPath) : path.resolve(base, rawPath));
 }
 
 function text(value: unknown): MaxmaToolResult {
@@ -43,8 +62,12 @@ function replyOrThrow(reply: CanvasCommandReply): unknown {
   return reply.result;
 }
 
-function readImageDataUrl(imagePath: string, cwd?: string): { dataUrl: string; fileName: string } {
-  const resolved = path.isAbsolute(imagePath) ? imagePath : path.resolve(cwd || process.cwd(), imagePath);
+function readImageDataUrl(
+  imagePath: string,
+  cwd?: string,
+  policy?: PathPolicy,
+): { dataUrl: string; fileName: string } {
+  const resolved = checkCanvasPath(imagePath, cwd, "read", policy);
   const ext = path.extname(resolved).toLowerCase();
   const mime = IMAGE_MIME[ext];
   if (!mime) throw new Error(`不支持的图片格式 ${ext || "(无扩展名)"}；请用 png/jpg/jpeg/webp/gif`);
@@ -58,7 +81,7 @@ function readImageDataUrl(imagePath: string, cwd?: string): { dataUrl: string; f
   };
 }
 
-function attachImages(operations: unknown, cwd?: string): Record<string, unknown>[] {
+function attachImages(operations: unknown, cwd?: string, policy?: PathPolicy): Record<string, unknown>[] {
   if (!Array.isArray(operations)) throw new Error("operations 必须是数组");
   return operations.map((raw, index) => {
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
@@ -70,7 +93,7 @@ function attachImages(operations: unknown, cwd?: string): Record<string, unknown
     if (typeof imagePath !== "string" || !imagePath.trim()) {
       throw new Error(`operations[${index}] add_image 需要 imagePath`);
     }
-    const { dataUrl, fileName } = readImageDataUrl(imagePath.trim(), cwd);
+    const { dataUrl, fileName } = readImageDataUrl(imagePath.trim(), cwd, policy);
     operation.dataUrl = dataUrl;
     operation.fileName = fileName;
     delete operation.imagePath;
@@ -162,7 +185,7 @@ export function canvasApplyTool(context: CanvasToolContext): MaxmaToolDescriptor
     async execute(_toolCallId, rawParams): Promise<MaxmaToolResult> {
       const params = parseArgs(rawParams);
       try {
-        const operations = attachImages(params.operations, context.cwd);
+        const operations = attachImages(params.operations, context.cwd, context.pathPolicy);
         const result = replyOrThrow(await canvasCommandBroker.request(
           context.sessionId,
           "apply",
@@ -228,7 +251,7 @@ export function canvasExportTool(context: CanvasToolContext): MaxmaToolDescripto
         const requested = typeof params.imagePath === "string" && params.imagePath.trim()
           ? params.imagePath.trim()
           : path.join("canvas-exports", `${name}.png`);
-        const target = path.isAbsolute(requested) ? requested : path.resolve(base, requested);
+        const target = checkCanvasPath(requested, base, "write", context.pathPolicy);
         const written = writeExport(result.dataUrl, target);
 
         const blocks: MaxmaToolResult["content"] = [{

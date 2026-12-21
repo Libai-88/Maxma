@@ -375,7 +375,8 @@ export function SessionTabs({ children }: { children?: ReactNode }) {
                       isKanna ? 'h-8 rounded-full px-3' : 'px-2 py-2',
                       focusRingInset,
                     )}
-                    title={`${titleOf(id)}${signal.titleSuffix ?? ''}${ids.length > 1 ? ' · 双击重命名' : ''}`}
+                    title={`${titleOf(id)}${signal.titleSuffix ?? ''}`}
+                    aria-label={`${titleOf(id)}${signal.titleSuffix ?? ''}${ids.length > 1 ? '，双击重命名' : ''}`}
                     onClick={() => { if (!active) void switchSession(id) }}
                     onDoubleClick={(event) => {
                       event.preventDefault()

@@ -56,6 +56,7 @@ function fakeRecord(session: FakeSession): PiSessionRecord {
     session: session as unknown as PiSessionRecord["session"],
     unsubscribe: () => {},
     promptQueue: Promise.resolve(),
+    promptGeneration: 0,
     currentGuard: null,
     toolCallCount: 0,
     permissionMode: "ask",

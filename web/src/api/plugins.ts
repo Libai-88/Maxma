@@ -27,13 +27,13 @@ export function createPluginsApi(request: Request) {
           request<{ ok: boolean }>(`/plugins/${encodeURIComponent(name)}`, { method: 'DELETE' }),
 
     togglePlugin: (name: string, enabled: boolean) =>
-      request<{ ok: boolean }>(`/plugins/${encodeURIComponent(name)}/toggle`, {
+      request<{ ok: boolean; enabled?: boolean; restart_required?: boolean }>(`/plugins/${encodeURIComponent(name)}/toggle`, {
         method: 'PUT',
         body: JSON.stringify({ enabled }),
       }),
 
     updatePluginConfig: (name: string, config: Record<string, unknown>) =>
-      request<{ ok: boolean }>(`/plugins/${encodeURIComponent(name)}/config`, {
+      request<{ ok: boolean; restart_required?: boolean }>(`/plugins/${encodeURIComponent(name)}/config`, {
         method: 'PUT',
         body: JSON.stringify({ config }),
       }),

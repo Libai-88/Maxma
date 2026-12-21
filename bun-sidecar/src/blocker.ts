@@ -20,10 +20,10 @@ import * as path from "node:path";
 export const BLOCKER_FILENAME = ".maxma_blocker";
 
 /** 文件/目录类工具名提示（命中才做路径检查，避免对每个工具做文件系统遍历） */
-const FILE_TOOL_HINTS = /(?:file|write|edit|read|mkdir|rmdir|rename|delete|copy|move|bash|exec|cd)/i;
+const FILE_TOOL_HINTS = /(?:file|write|edit|read|mkdir|rmdir|rename|delete|copy|move|bash|exec|cd|canvas)/i;
 
 /** 常见路径参数键（OMP 文件工具参数名集合） */
-const PATH_KEYS = ["file_path", "filePath", "path", "file", "filename", "directory", "cwd", "dir"];
+const PATH_KEYS = ["file_path", "filePath", "path", "file", "filename", "directory", "cwd", "dir", "imagePath"];
 
 /**
  * 向上遍历路径及其所有父目录，查找 `.maxma_blocker` 标记。
@@ -46,15 +46,27 @@ export function findBlockerPath(p: string): string | null {
   return null;
 }
 
-/** 从工具参数对象中提取候选路径（仅常见路径键的字符串值）。 */
+/** 从工具参数对象中提取候选路径（常见路径键的字符串值，支持嵌套操作数组）。 */
 export function extractPaths(args: unknown): string[] {
-  if (!args || typeof args !== "object" || Array.isArray(args)) return [];
   const out: string[] = [];
-  for (const [key, value] of Object.entries(args as Record<string, unknown>)) {
-    if (PATH_KEYS.includes(key) && typeof value === "string" && value.trim()) {
-      out.push(value.trim());
+  const seen = new Set<object>();
+  const visit = (value: unknown, depth: number): void => {
+    if (depth > 4 || !value || typeof value !== "object") return;
+    if (seen.has(value)) return;
+    seen.add(value);
+    if (Array.isArray(value)) {
+      for (const item of value) visit(item, depth + 1);
+      return;
     }
-  }
+    for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
+      if (PATH_KEYS.includes(key) && typeof child === "string" && child.trim()) {
+        out.push(child.trim());
+      } else if (child && typeof child === "object") {
+        visit(child, depth + 1);
+      }
+    }
+  };
+  visit(args, 0);
   return out;
 }
 

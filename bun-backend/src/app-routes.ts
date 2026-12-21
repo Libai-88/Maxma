@@ -23,6 +23,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { createActivityRoutes } from "./routes/activity";
+import { createAnnotationRoutes } from "./routes/annotations";
 import { appendAuditRecord, createAuditLogRoutes } from "./routes/audit-log";
 import { createCapabilitiesRoutes } from "./routes/capabilities";
 import { createCodeIndexRoutes } from "./routes/code-index";
@@ -111,6 +112,7 @@ export function mountAppRoutes(deps: AppRouteDeps): void {
   app.route("/", createMaxmaBlockerRoutes());
   app.route("/", createSettingsRoutes());
   app.route("/", createUiPreferencesRoutes());
+  app.route("/", createAnnotationRoutes());
   app.route("/", createTranscriptsRoutes());
   app.route("/", createMemoryRoutes());
   app.route("/", createEvolutionRoutes());
@@ -125,8 +127,8 @@ export function mountAppRoutes(deps: AppRouteDeps): void {
     app.route("/", createStickerRoutes());
   }
 
-  // 2.2h：collab（快照恢复要挪会话树的叶子，因此需要内核 RPC）
-  app.route("/", createCollabRoutes({ sessions: hubSessions, callRpc: callKernelRpc }));
+  // 2.2h：collab（快照恢复要挪会话树的叶子，因此需要内核 RPC；分享需复活离线会话）
+  app.route("/", createCollabRoutes({ sessions: hubSessions, pendingPlans: hubPlans, callRpc: callKernelRpc }));
 
   // 2.3b：activity hub REST+SSE / session-compress
   app.route("/", createActivityRoutes());

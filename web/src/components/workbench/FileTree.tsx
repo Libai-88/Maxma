@@ -55,6 +55,10 @@ export function FileTree({ root, showIgnored, filter, refreshToken, currentPath,
   const [searching, setSearching] = useState(false)
   const [searchError, setSearchError] = useState('')
   const treeRef = useRef<HTMLDivElement>(null)
+  const nodesRef = useRef(nodes)
+  nodesRef.current = nodes
+  const loadEpochRef = useRef(0)
+  const loadSeqRef = useRef<Map<string, number>>(new Map())
 
   useEffect(() => {
     if (!statPatch) return
@@ -76,11 +80,17 @@ export function FileTree({ root, showIgnored, filter, refreshToken, currentPath,
   }, [statPatch])
 
   const loadDir = useCallback(async (path: string) => {
+    const epoch = loadEpochRef.current
+    const seq = (loadSeqRef.current.get(path) ?? 0) + 1
+    loadSeqRef.current.set(path, seq)
+    const stale = () => epoch !== loadEpochRef.current || seq !== loadSeqRef.current.get(path)
     setNodes((current) => ({ ...current, [path]: { ...(current[path] ?? { entries: [] }), loading: true, error: undefined } }))
     try {
       const result = await api.workspaceTree(root.id, path, showIgnored)
+      if (stale()) return
       setNodes((current) => ({ ...current, [path]: { entries: result.entries, truncated: result.truncated } }))
     } catch (error) {
+      if (stale()) return
       setNodes((current) => ({
         ...current,
         [path]: {
@@ -92,6 +102,8 @@ export function FileTree({ root, showIgnored, filter, refreshToken, currentPath,
   }, [root.id, showIgnored])
 
   useEffect(() => {
+    loadEpochRef.current += 1
+    loadSeqRef.current.clear()
     setNodes({})
     setExpanded(new Set())
     setFocusedPath('')
@@ -201,10 +213,8 @@ export function FileTree({ root, showIgnored, filter, refreshToken, currentPath,
   }, [focusedPath, displayRows])
 
   useEffect(() => {
-    if (currentPath) {
-      setActivePath(currentPath)
-      setFocusedPath(currentPath)
-    }
+    setActivePath(currentPath)
+    if (currentPath) setFocusedPath(currentPath)
   }, [currentPath])
 
   // 面包屑点击目录/文件：展开祖先目录并聚焦目标，不改变当前打开的预览。
@@ -222,10 +232,10 @@ export function FileTree({ root, showIgnored, filter, refreshToken, currentPath,
       return next
     })
     for (const ancestor of ancestors) {
-      if (!nodes[ancestor]) void loadDir(ancestor)
+      if (!nodesRef.current[ancestor]) void loadDir(ancestor)
     }
     setFocusedPath(revealPath.path)
-  }, [loadDir, nodes, revealPath])
+  }, [loadDir, revealPath])
 
   const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     const action = resolveTreeKey(displayRows, focusedPath, event.key, expanded)

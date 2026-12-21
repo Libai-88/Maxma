@@ -154,7 +154,7 @@ export function createPluginsRoutes(): Hono {
     const body = bodyRecord(await c.req.json().catch(() => ({})));
     const config = bodyRecord(body.config);
     setPluginConfig(name, config);
-    return c.json({ ok: true });
+    return c.json({ ok: true, restart_required: true });
   });
 
   app.put("/api/plugins/:name/toggle", async (c) => {
@@ -164,8 +164,8 @@ export function createPluginsRoutes(): Hono {
     if (typeof body.enabled !== "boolean") {
       return c.json({ detail: "enabled 必须是布尔值" }, 400);
     }
-    setPluginEnabled(name, body.enabled);
-    return c.json({ ok: true });
+    const updated = setPluginEnabled(name, body.enabled);
+    return c.json({ ok: true, enabled: updated?.enabled ?? body.enabled, restart_required: true });
   });
 
   app.post("/api/plugins/install", async (c) => {
@@ -177,7 +177,7 @@ export function createPluginsRoutes(): Hono {
     const existing = listPlugins().find((plugin) => plugin.id === spec || plugin.specifier === spec);
     if (existing) {
       const updated = setPluginEnabled(existing.id, true);
-      return c.json({ ok: true, plugin: updated ? toPlugin(updated) : undefined });
+      return c.json({ ok: true, plugin: updated ? toPlugin(updated) : undefined, restart_required: true });
     }
 
     return c.json(

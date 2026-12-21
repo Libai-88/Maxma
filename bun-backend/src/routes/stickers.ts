@@ -107,7 +107,6 @@ function writeYamlAtomic(file: string, value: unknown): void {
   const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
   try {
     fs.writeFileSync(tmp, Bun.YAML.stringify(value), "utf8");
-    fs.rmSync(file, { force: true });
     fs.renameSync(tmp, file);
   } finally {
     try {
@@ -209,6 +208,14 @@ export function createStickerRoutes(): Hono {
       if (body[key] !== undefined) patch[key] = body[key];
     }
     const settings = saveSettings(patch as never);
+    // 当前选中的图库被停用时自动落到仍启用的图库，避免选择器默认打开空库。
+    if (
+      settings.packId !== "all"
+      && settings.enabledPacks.length > 0
+      && !settings.enabledPacks.includes(settings.packId)
+    ) {
+      return c.json({ ok: true, settings: saveSettings({ packId: settings.enabledPacks[0]! }) });
+    }
     return c.json({ ok: true, settings });
   });
 

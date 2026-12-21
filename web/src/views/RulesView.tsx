@@ -25,15 +25,19 @@ interface QualityRule {
 export default function RulesView() {
   const [rules, setRules] = useState<QualityRule[]>([])
   const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState('')
   const [saving, setSaving] = useState(false)
   const [form, setForm] = useState<{ name: string; description: string; language: string; severity: 'error' | 'warning' | 'info'; pattern: string }>({ name: '', description: '', language: 'markdown', severity: 'warning', pattern: '' })
   const [editingId, setEditingId] = useState<string | null>(null)
 
   const load = async () => {
     setLoading(true)
+    setLoadError('')
     try {
       const res = await api.request<{ rules: QualityRule[] }>('/rules')
       setRules(res.rules ?? [])
+    } catch (e) {
+      setLoadError(e instanceof Error ? e.message : String(e))
     } finally { setLoading(false) }
   }
 
@@ -82,7 +86,12 @@ export default function RulesView() {
       </header>
 
       {loading ? (
-        <div className="py-16"><Spinner /></div>
+        <div className="py-16" role="status" aria-label="正在读取质量规则"><Spinner /></div>
+      ) : loadError ? (
+        <div className="border-y border-[var(--nd-rule)] py-8">
+          <p className="text-ui text-destructive">读取规则失败：{loadError}</p>
+          <Button variant="outline" size="sm" className="mt-3" onClick={() => void load()}>重试</Button>
+        </div>
       ) : (
         <>
           <section className="flex flex-col border-t border-[var(--nd-rule)]">
@@ -123,12 +132,12 @@ export default function RulesView() {
                   <Input className="mt-1" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
                 </label>
                 <label className="font-mono text-micro text-muted-foreground">语言
-                  <select className="mt-1 h-8 w-full border-y border-[var(--nd-rule-strong)] bg-[var(--nd-paper)] px-2 font-mono text-micro" value={form.language} onChange={(e) => setForm({ ...form, language: e.target.value })} aria-label="语言">
+                  <select className="mt-1 h-8 w-full border-y border-[var(--nd-rule-strong)] bg-[var(--nd-paper)] px-2 font-mono text-micro outline-none focus-visible:border-brand focus-visible:ring-2 focus-visible:ring-ring/35" value={form.language} onChange={(e) => setForm({ ...form, language: e.target.value })} aria-label="语言">
                     {['markdown', 'python', 'typescript', 'javascript'].map((l) => <option key={l} value={l}>{l}</option>)}
                   </select>
                 </label>
                 <label className="font-mono text-micro text-muted-foreground">严重度
-                  <select className="mt-1 h-8 w-full border-y border-[var(--nd-rule-strong)] bg-[var(--nd-paper)] px-2 font-mono text-micro" value={form.severity} onChange={(e) => setForm({ ...form, severity: e.target.value as 'error' | 'warning' | 'info' })} aria-label="严重度">
+                  <select className="mt-1 h-8 w-full border-y border-[var(--nd-rule-strong)] bg-[var(--nd-paper)] px-2 font-mono text-micro outline-none focus-visible:border-brand focus-visible:ring-2 focus-visible:ring-ring/35" value={form.severity} onChange={(e) => setForm({ ...form, severity: e.target.value as 'error' | 'warning' | 'info' })} aria-label="严重度">
                     {['info', 'warning', 'error'].map((l) => <option key={l} value={l}>{l}</option>)}
                   </select>
                 </label>
@@ -137,7 +146,7 @@ export default function RulesView() {
                 <Input className="mt-1" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
               </label>
               <label className="block font-mono text-micro text-muted-foreground">匹配模式（正则）
-                <textarea className="mt-1 w-full border-y border-[var(--nd-rule-strong)] bg-[var(--nd-paper)] px-2 py-2 font-mono text-micro" rows={3} value={form.pattern} onChange={(e) => setForm({ ...form, pattern: e.target.value })} />
+                <textarea className="mt-1 w-full border-y border-[var(--nd-rule-strong)] bg-[var(--nd-paper)] px-2 py-2 font-mono text-micro outline-none focus-visible:border-brand focus-visible:ring-2 focus-visible:ring-ring/35" rows={3} value={form.pattern} onChange={(e) => setForm({ ...form, pattern: e.target.value })} />
               </label>
               <div className="flex justify-end gap-2">
                 {editingId && <Button variant="ghost" size="sm" onClick={() => { setEditingId(null); setForm({ name: '', description: '', language: 'markdown', severity: 'warning', pattern: '' }) }}>取消</Button>}

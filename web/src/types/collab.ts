@@ -9,7 +9,7 @@ export interface SessionShare {
   created_by: string
   created_at: string
   expires_at?: string
-  access_mode: 'read' | 'comment' | 'edit'
+  access_mode: 'read'
   password_protected: boolean
   access_count: number
   max_access?: number
@@ -22,7 +22,7 @@ export interface SessionShare {
 /** 创建分享请求 */
 export interface CreateShareRequest {
   session_id: string
-  access_mode: 'read' | 'comment' | 'edit'
+  access_mode: 'read'
   expires_in_hours?: number
   password?: string
   max_access?: number

@@ -19,7 +19,7 @@ function Tag({
   error,
   armed,
   onRemove,
-  removeLabel = "Remove",
+  removeLabel = "移除",
   className,
   children,
   ...props
@@ -51,7 +51,7 @@ function Tag({
       {going && (
         <span
           aria-hidden="true"
-          className="absolute inset-y-0 left-0 bg-primary/15 transition-[width] duration-fast ease-standard"
+          className="absolute inset-y-0 left-0 bg-primary/15 transition-[width] duration-base ease-out-quint"
           style={{ width: `${percent}%` }}
         />
       )}
@@ -66,7 +66,7 @@ function Tag({
           type="button"
           aria-label={removeLabel}
           onClick={onRemove}
-          className="relative shrink-0 rounded-sm p-0.5 text-muted-foreground outline-none hover:text-foreground focus-visible:text-foreground [&_svg]:size-3"
+          className="relative shrink-0 rounded-sm p-0.5 text-muted-foreground outline-none hover:text-foreground focus-visible:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/55 [&_svg]:size-3"
         >
           <X />
         </button>

@@ -4,24 +4,31 @@
  * 职责：
  * - 管理 WorkbenchPanel 的展开/关闭、标签切换
  * - 管理 Canvas 卡片的增删
- * - 从 ChatTurn[] 派生 ReasoningEntry[] 时间线
  *
- * 不管理 WS 通信，不修改 ChatTurn 数据。纯前端状态。
+ * 不管理 WS 通信，不持有对话数据。纯前端状态。
  */
 import { create } from 'zustand'
-import type { ChatTurn } from '@/types'
 import type {
   CanvasCard,
   CanvasCardType,
   CanvasWorkspaceTab,
   InteractiveArtifact,
-  ReasoningEntry,
   WorkbenchTab,
 } from '@/types/workbench'
+import {
+  DEFAULT_PANE_ORDER,
+  SPLIT_DEFAULTS,
+  clampSplitRatio,
+  normalizePaneOrder,
+  normalizeSplitLayouts,
+  reorderPaneOrder,
+  type FloatingRect,
+  type SplitLayouts,
+  type SplitMode,
+  type SplitPaneId,
+} from '@/lib/windowLayout'
 import { generateUUID } from '@/utils/env'
 
-/** 最大保留的 turn 数量（推理时间线） */
-const MAX_TURNS = 3
 const WORKSPACE_STORAGE_KEY = 'maxmahere.canvas-workspace.v1'
 const WORKSPACE_UI_STORAGE_KEY = 'maxmahere.workbench-ui.v2'
 const LEGACY_WORKSPACE_UI_STORAGE_KEY = 'maxmahere.canvas-ui-state.v1'
@@ -42,6 +49,16 @@ interface PersistedWorkspace {
   activeCardId: string | null
 }
 
+interface StoredWorkspaceSnapshot extends PersistedWorkspace {
+  unpinned: string[]
+  removed: Record<string, number>
+}
+
+const REMOVED_TTL_MS = 24 * 60 * 60 * 1000
+const MAX_REMOVED = 200
+const knownRemoved = new Map<string, number>()
+const locallyRestoredIds = new Set<string>()
+
 interface WorkbenchDerived {
   workspaceTabs: CanvasWorkspaceTab[]
   activeCard: CanvasCard | null
@@ -54,6 +71,9 @@ interface WorkbenchState extends WorkbenchDerived {
   sessionTabs: Record<string, WorkbenchTab>
   width: number
   maximized: boolean
+  splitLayouts: SplitLayouts
+  paneOrder: WorkbenchTab[]
+  floatingPane: { tab: WorkbenchTab; rect: FloatingRect } | null
   cards: CanvasCard[]
   activeCardId: string | null
   artifactResults: Map<string, { content: string; error?: string }>
@@ -63,14 +83,21 @@ interface WorkbenchState extends WorkbenchDerived {
   setTab: (tab: WorkbenchTab, sessionId?: string) => void
   setWidth: (width: number) => void
   toggleMaximized: () => void
+  setSplitMode: (id: SplitPaneId, mode: SplitMode) => void
+  setSplitRatio: (id: SplitPaneId, ratio: number) => void
+  resetSplitLayout: (id: SplitPaneId) => void
+  reorderPane: (source: WorkbenchTab, target: WorkbenchTab) => void
+  floatPane: (tab: WorkbenchTab, rect: FloatingRect) => void
+  setFloatingRect: (rect: FloatingRect) => void
+  dockFloatingPane: () => void
   addCard: (params: {
     type: CanvasCardType
     title: string
     content: string
     sourceTool?: string
     sourceTurnId?: string
-  }) => string
-  addArtifact: (artifact: InteractiveArtifact) => boolean
+  }, sessionId?: string) => string
+  addArtifact: (artifact: InteractiveArtifact, sessionId?: string) => boolean
   markArtifactActionSubmitted: (artifactId: string, actionId: string) => void
   revertArtifactAction: (artifactId: string, actionId: string) => void
   setArtifactResult: (artifactId: string, actionId: string, content: string, error?: string) => void
@@ -78,7 +105,6 @@ interface WorkbenchState extends WorkbenchDerived {
   removeCard: (id: string) => void
   selectCard: (id: string) => void
   toggleCardPin: (id: string) => void
-  buildReasoningTimeline: (turns: ChatTurn[]) => ReasoningEntry[]
 }
 
 function deriveCards(cards: CanvasCard[], activeCardId: string | null): WorkbenchDerived {
@@ -100,6 +126,8 @@ export interface WorkbenchUiState {
   activeTab: WorkbenchTab
   width: number
   maximized: boolean
+  splitLayouts: SplitLayouts
+  paneOrder: WorkbenchTab[]
 }
 
 interface StorageLike {
@@ -113,9 +141,18 @@ export function parseWorkspaceUiState(value: unknown): WorkbenchUiState {
     activeTab: 'reasoning',
     width: WORKBENCH_DEFAULT_WIDTH,
     maximized: false,
+    splitLayouts: normalizeSplitLayouts(null),
+    paneOrder: normalizePaneOrder(DEFAULT_PANE_ORDER),
   }
   if (!value || typeof value !== 'object') return fallback
-  const raw = value as { isOpen?: unknown; activeTab?: unknown; width?: unknown; maximized?: unknown }
+  const raw = value as {
+    isOpen?: unknown
+    activeTab?: unknown
+    width?: unknown
+    maximized?: unknown
+    splitLayouts?: unknown
+    paneOrder?: unknown
+  }
   const activeTab = typeof raw.activeTab === 'string' && WORKBENCH_TABS.has(raw.activeTab as WorkbenchTab)
     ? raw.activeTab as WorkbenchTab
     : 'reasoning'
@@ -127,6 +164,8 @@ export function parseWorkspaceUiState(value: unknown): WorkbenchUiState {
     activeTab,
     width,
     maximized: raw.maximized === true,
+    splitLayouts: normalizeSplitLayouts(raw.splitLayouts),
+    paneOrder: normalizePaneOrder(raw.paneOrder),
   }
 }
 
@@ -147,25 +186,62 @@ function loadUiState(): WorkbenchUiState {
   return readWorkspaceUiState()
 }
 
-function restoreWorkspace(): PersistedWorkspace {
-  if (typeof localStorage === 'undefined') return { cards: [], activeCardId: null }
-  try {
-    const value: unknown = JSON.parse(localStorage.getItem(WORKSPACE_STORAGE_KEY) ?? 'null')
-    if (!value || typeof value !== 'object' || !Array.isArray((value as { cards?: unknown }).cards)) {
-      return { cards: [], activeCardId: null }
+function parseStoredSnapshot(value: unknown): StoredWorkspaceSnapshot {
+  const empty: StoredWorkspaceSnapshot = { cards: [], activeCardId: null, unpinned: [], removed: {} }
+  if (!value || typeof value !== 'object' || !Array.isArray((value as { cards?: unknown }).cards)) return empty
+  const raw = value as { cards: unknown[]; activeCardId?: unknown; unpinned?: unknown; removed?: unknown }
+  const now = Date.now()
+  const removed: Record<string, number> = {}
+  if (raw.removed && typeof raw.removed === 'object' && !Array.isArray(raw.removed)) {
+    for (const [id, ts] of Object.entries(raw.removed as Record<string, unknown>)) {
+      if (typeof id !== 'string' || id.length === 0 || id.length > 128) continue
+      if (typeof ts !== 'number' || !Number.isFinite(ts) || now - ts > REMOVED_TTL_MS) continue
+      removed[id] = ts
     }
-    const cards = (value as { cards: unknown[] }).cards
-      .slice(0, MAX_PERSISTED_CARDS)
-      .filter(isStoredCanvasCard)
-      .map(card => ({ ...card, pinned: true }))
-    const requestedActive = (value as { activeCardId?: unknown }).activeCardId
-    const activeCardId = typeof requestedActive === 'string' && cards.some(card => card.id === requestedActive)
-      ? requestedActive
-      : cards[0]?.id ?? null
-    return { cards, activeCardId }
-  } catch {
-    return { cards: [], activeCardId: null }
   }
+  const rawCards = raw.cards.slice(0, MAX_PERSISTED_CARDS).filter(isStoredCanvasCard)
+  const unpinnedFromCards = rawCards.filter(card => card.pinned === false).map(card => card.id)
+  const cards = rawCards
+    .filter(card => card.pinned !== false && !removed[card.id])
+    .map(card => ({ ...card, pinned: true }))
+  const rawUnpinned = Array.isArray(raw.unpinned)
+    ? raw.unpinned.filter((id): id is string => typeof id === 'string' && id.length > 0 && id.length <= 128)
+    : []
+  const unpinned = [...new Set([...rawUnpinned, ...unpinnedFromCards])].filter(id => !removed[id])
+  const requestedActive = raw.activeCardId
+  const activeCardId = typeof requestedActive === 'string' && cards.some(card => card.id === requestedActive)
+    ? requestedActive
+    : cards[0]?.id ?? null
+  return { cards, activeCardId, unpinned, removed }
+}
+
+function readStoredSnapshot(): StoredWorkspaceSnapshot {
+  if (typeof localStorage === 'undefined') return { cards: [], activeCardId: null, unpinned: [], removed: {} }
+  try {
+    return parseStoredSnapshot(JSON.parse(localStorage.getItem(WORKSPACE_STORAGE_KEY) ?? 'null'))
+  } catch {
+    return { cards: [], activeCardId: null, unpinned: [], removed: {} }
+  }
+}
+
+function pruneRemoved(now = Date.now()): void {
+  for (const [id, ts] of knownRemoved) {
+    if (now - ts > REMOVED_TTL_MS) knownRemoved.delete(id)
+  }
+  while (knownRemoved.size > MAX_REMOVED) {
+    const oldest = [...knownRemoved.entries()].sort((a, b) => a[1] - b[1])[0]
+    if (!oldest) break
+    knownRemoved.delete(oldest[0])
+  }
+}
+
+function restoreWorkspace(): PersistedWorkspace {
+  const snapshot = readStoredSnapshot()
+  knownRemoved.clear()
+  for (const [id, ts] of Object.entries(snapshot.removed)) knownRemoved.set(id, ts)
+  pruneRemoved()
+  locallyRestoredIds.clear()
+  return { cards: snapshot.cards, activeCardId: snapshot.activeCardId }
 }
 
 function isStoredCanvasCard(value: unknown): value is CanvasCard {
@@ -219,10 +295,13 @@ export const useWorkbenchStore = create<WorkbenchState>()((set, get) => {
   function persistUiState() {
     try {
       localStorage.setItem(WORKSPACE_UI_STORAGE_KEY, JSON.stringify({
+        version: 2,
         isOpen: get().isOpen,
         activeTab: get().activeTab,
         width: get().width,
         maximized: get().maximized,
+        splitLayouts: get().splitLayouts,
+        paneOrder: get().paneOrder,
       }))
     } catch {
       // 配额异常时静默——面板状态丢失可接受
@@ -231,9 +310,42 @@ export const useWorkbenchStore = create<WorkbenchState>()((set, get) => {
 
   function persistWorkspace() {
     if (typeof localStorage === 'undefined') return
+    const stored = readStoredSnapshot()
+    for (const [id, ts] of Object.entries(stored.removed)) {
+      if (locallyRestoredIds.has(id)) continue
+      const existing = knownRemoved.get(id) ?? 0
+      if (ts > existing) knownRemoved.set(id, ts)
+    }
+    let merged = get().cards
+    if (knownRemoved.size > 0) {
+      const next = merged.filter(card => card.artifact || !knownRemoved.has(card.id))
+      if (next.length !== merged.length) merged = next
+    }
+    const unpinnedIncoming = new Set(stored.unpinned.filter(id => !locallyRestoredIds.has(id)))
+    if (unpinnedIncoming.size > 0) {
+      let changed = false
+      const next = merged.map(card => {
+        if (card.artifact || card.pinned !== true || !unpinnedIncoming.has(card.id)) return card
+        changed = true
+        return { ...card, pinned: false }
+      })
+      if (changed) merged = next
+    }
+    const currentIds = new Set(merged.map(card => card.id))
+    const additions = stored.cards.filter(
+      card => !knownRemoved.has(card.id) && !unpinnedIncoming.has(card.id) && !currentIds.has(card.id),
+    )
+    if (additions.length > 0) merged = [...merged, ...additions]
+    if (merged !== get().cards) {
+      const active = get().activeCardId
+      const activeCardId = merged.some(card => card.id === active) ? active : merged[0]?.id ?? null
+      patch({ cards: merged, activeCardId })
+    }
+    pruneRemoved()
     // Signed actions belong to the active server session. Never retain them in
     // browser storage, even if the card happened to be pinned.
-    const persistedCards = get().cards
+    const cards = get().cards
+    const persistedCards = cards
       .filter(card => card.pinned === true && !card.artifact)
       .slice(0, MAX_PERSISTED_CARDS)
       .map((card) => {
@@ -241,13 +353,20 @@ export const useWorkbenchStore = create<WorkbenchState>()((set, get) => {
         delete copy.artifact
         return copy
       })
+    const unpinned = [...new Set(
+      cards.filter(card => !card.artifact && card.pinned !== true).map(card => card.id),
+    )]
     try {
       localStorage.setItem(WORKSPACE_STORAGE_KEY, JSON.stringify({
+        version: 2,
         cards: persistedCards,
         activeCardId: persistedCards.some(card => card.id === get().activeCardId)
           ? get().activeCardId
           : persistedCards[0]?.id ?? null,
+        unpinned,
+        removed: Object.fromEntries(knownRemoved),
       }))
+      locallyRestoredIds.clear()
     } catch {
       // Storage quota or privacy mode must not make the workbench unusable.
     }
@@ -259,12 +378,13 @@ export const useWorkbenchStore = create<WorkbenchState>()((set, get) => {
   }
 
   function close() {
-    patch({ isOpen: false })
+    patch({ isOpen: false, ...(get().floatingPane ? { floatingPane: null } : {}) })
     persistUiState()
   }
 
   function toggle() {
-    patch({ isOpen: !get().isOpen })
+    const closing = get().isOpen
+    patch({ isOpen: !closing, ...(closing && get().floatingPane ? { floatingPane: null } : {}) })
     persistUiState()
   }
 
@@ -287,13 +407,59 @@ export const useWorkbenchStore = create<WorkbenchState>()((set, get) => {
     persistUiState()
   }
 
+  function setSplitMode(id: SplitPaneId, mode: SplitMode) {
+    const current = get().splitLayouts
+    if (current[id].mode === mode) return
+    patch({ splitLayouts: { ...current, [id]: { ...current[id], mode } } })
+    persistUiState()
+  }
+
+  function setSplitRatio(id: SplitPaneId, ratio: number) {
+    const current = get().splitLayouts
+    const next = clampSplitRatio(id, ratio)
+    if (current[id].ratio === next) return
+    patch({ splitLayouts: { ...current, [id]: { ...current[id], ratio: next } } })
+    persistUiState()
+  }
+
+  function resetSplitLayout(id: SplitPaneId) {
+    const current = get().splitLayouts
+    const fallback = SPLIT_DEFAULTS[id]
+    if (current[id].mode === fallback.mode && current[id].ratio === fallback.ratio) return
+    patch({ splitLayouts: { ...current, [id]: { ...fallback } } })
+    persistUiState()
+  }
+
+  function reorderPane(source: WorkbenchTab, target: WorkbenchTab) {
+    const current = get().paneOrder
+    const next = reorderPaneOrder(current, source, target)
+    if (next.every((tab, index) => tab === current[index])) return
+    patch({ paneOrder: next })
+    persistUiState()
+  }
+
+  function floatPane(tab: WorkbenchTab, rect: FloatingRect) {
+    patch({ floatingPane: { tab, rect } })
+  }
+
+  function setFloatingRect(rect: FloatingRect) {
+    const floating = get().floatingPane
+    if (!floating) return
+    patch({ floatingPane: { ...floating, rect } })
+  }
+
+  function dockFloatingPane() {
+    if (!get().floatingPane) return
+    patch({ floatingPane: null })
+  }
+
   function addCard(params: {
     type: CanvasCardType
     title: string
     content: string
     sourceTool?: string
     sourceTurnId?: string
-  }): string {
+  }, sessionId?: string): string {
     const card: CanvasCard = {
       id: generateUUID(),
       type: params.type,
@@ -304,16 +470,24 @@ export const useWorkbenchStore = create<WorkbenchState>()((set, get) => {
       createdAt: Date.now(),
       pinned: true,
     }
+    knownRemoved.delete(card.id)
+    locallyRestoredIds.delete(card.id)
     patch({ cards: [card, ...get().cards], activeCardId: card.id })
     persistWorkspace()
     open()
-    setTab('canvas')
+    setTab('canvas', sessionId)
     return card.id
   }
 
   function removeCard(id: string) {
     const cards = get().cards
     const index = cards.findIndex(card => card.id === id)
+    const removed = cards[index]
+    if (removed && !removed.artifact) {
+      knownRemoved.set(id, Date.now())
+      locallyRestoredIds.delete(id)
+      pruneRemoved()
+    }
     const next = cards.filter(c => c.id !== id)
     const activeCardId = get().activeCardId === id
       ? (next[index]?.id ?? next[index - 1]?.id ?? null)
@@ -333,7 +507,16 @@ export const useWorkbenchStore = create<WorkbenchState>()((set, get) => {
     const next = get().cards.map(card => {
       if (card.id !== id) return card
       changed = true
-      return { ...card, pinned: card.pinned !== true }
+      const pinned = card.pinned !== true
+      if (!card.artifact) {
+        if (pinned) {
+          knownRemoved.delete(id)
+          locallyRestoredIds.add(id)
+        } else {
+          locallyRestoredIds.delete(id)
+        }
+      }
+      return { ...card, pinned }
     })
     if (changed) {
       patch({ cards: next })
@@ -341,7 +524,7 @@ export const useWorkbenchStore = create<WorkbenchState>()((set, get) => {
     }
   }
 
-  function addArtifact(artifact: InteractiveArtifact) {
+  function addArtifact(artifact: InteractiveArtifact, sessionId?: string) {
     if (!isInteractiveArtifact(artifact)) return false
     if (get().cards.some(card => card.id === artifact.id)) return false
     patch({
@@ -357,7 +540,7 @@ export const useWorkbenchStore = create<WorkbenchState>()((set, get) => {
       activeCardId: artifact.id,
     })
     open()
-    setTab('canvas')
+    setTab('canvas', sessionId)
     return true
   }
 
@@ -412,51 +595,15 @@ export const useWorkbenchStore = create<WorkbenchState>()((set, get) => {
     return get().artifactResults.get(`${artifactId}:${actionId}`)
   }
 
-  function buildReasoningTimeline(turns: ChatTurn[]): ReasoningEntry[] {
-    const recentTurns = turns.slice(-MAX_TURNS)
-    const entries: ReasoningEntry[] = []
-
-    for (const turn of recentTurns) {
-      for (const event of turn.events) {
-        if (event.kind === 'thinking') {
-          if (event.consumed) continue
-          entries.push({
-            id: `${turn.id}-thinking-${entries.length}`,
-            kind: 'thinking',
-            label: event.tokens.slice(0, 200),
-            timestamp: Date.now(),
-          })
-        } else if (event.kind === 'tool') {
-          entries.push({
-            id: `${turn.id}-tool-${entries.length}`,
-            kind: 'tool',
-            label: event.input?.slice(0, 100) || '',
-            toolName: event.name,
-            status: event.status,
-            elapsed: event.elapsed ?? undefined,
-            timestamp: Date.now(),
-          })
-        }
-      }
-      if (turn.finalAnswer) {
-        entries.push({
-          id: `${turn.id}-answer`,
-          kind: 'answer',
-          label: turn.finalAnswer.slice(0, 200),
-          timestamp: Date.now(),
-        })
-      }
-    }
-
-    return entries
-  }
-
   return {
     isOpen: _uiState.isOpen,
     activeTab: _uiState.activeTab,
     sessionTabs: {},
     width: _uiState.width,
     maximized: _uiState.maximized,
+    splitLayouts: _uiState.splitLayouts,
+    paneOrder: _uiState.paneOrder,
+    floatingPane: null,
     cards: restored.cards,
     activeCardId: restored.activeCardId,
     artifactResults: new Map<string, { content: string; error?: string }>(),
@@ -467,6 +614,13 @@ export const useWorkbenchStore = create<WorkbenchState>()((set, get) => {
     setTab,
     setWidth,
     toggleMaximized,
+    setSplitMode,
+    setSplitRatio,
+    resetSplitLayout,
+    reorderPane,
+    floatPane,
+    setFloatingRect,
+    dockFloatingPane,
     addCard,
     addArtifact,
     markArtifactActionSubmitted,
@@ -476,29 +630,91 @@ export const useWorkbenchStore = create<WorkbenchState>()((set, get) => {
     removeCard,
     selectCard,
     toggleCardPin,
-    buildReasoningTimeline,
   }
 })
 
-// MULTI-WINDOW-003：跨窗口画布合并。窗口 B 持久化时全量覆盖会抹掉
-// 窗口 A 新添加的卡片——storage 事件到达时按 card.id 做并集合并。
+// MULTI-WINDOW-003：跨窗口画布同步。完整快照包含 pinned 卡片、unpinned 标记
+// 与删除墓碑；storage 事件按快照对账，移除/取消置顶会同步到其它窗口。
 if (typeof window !== 'undefined') {
   window.addEventListener('storage', (event) => {
+    if (event.key === WORKSPACE_UI_STORAGE_KEY) {
+      try {
+        const parsed = parseWorkspaceUiState(event.newValue ? JSON.parse(event.newValue) : null)
+        useWorkbenchStore.setState({
+          isOpen: parsed.isOpen,
+          activeTab: parsed.activeTab,
+          width: parsed.width,
+          maximized: parsed.maximized,
+          splitLayouts: parsed.splitLayouts,
+          paneOrder: parsed.paneOrder,
+        })
+      } catch {
+        // 忽略损坏的跨窗口 UI 状态
+      }
+      return
+    }
     if (event.key !== WORKSPACE_STORAGE_KEY || !event.newValue) return
     try {
-      const incoming = JSON.parse(event.newValue) as { cards?: unknown[] } | null
-      if (!incoming || !Array.isArray(incoming.cards)) return
-      const current = useWorkbenchStore.getState()
-      const existingIds = new Set(current.cards.map(c => c.id))
-      const newCards = incoming.cards.filter(
-        (c): c is CanvasCard => !!c && typeof c === 'object' && typeof (c as { id?: unknown }).id === 'string' && !existingIds.has((c as { id: string }).id),
-      )
-      if (newCards.length > 0) {
-        useWorkbenchStore.setState((s) => {
-          const cards = [...s.cards, ...newCards]
-          return { cards, ...deriveCards(cards, s.activeCardId) }
-        })
+      const incoming = parseStoredSnapshot(JSON.parse(event.newValue))
+      for (const [id, ts] of Object.entries(incoming.removed)) {
+        if (locallyRestoredIds.has(id)) continue
+        const existing = knownRemoved.get(id) ?? 0
+        if (ts > existing) knownRemoved.set(id, ts)
       }
+      pruneRemoved()
+      useWorkbenchStore.setState((s) => {
+        const removedIds = new Set(knownRemoved.keys())
+        const unpinnedIds = new Set(incoming.unpinned.filter(id => !locallyRestoredIds.has(id)))
+        const incomingMap = new Map(
+          incoming.cards
+            .filter(card => !removedIds.has(card.id) && !unpinnedIds.has(card.id))
+            .map(card => [card.id, card] as const),
+        )
+        const nextCards: CanvasCard[] = []
+        const seen = new Set<string>()
+        for (const card of s.cards) {
+          if (seen.has(card.id)) continue
+          if (card.artifact) {
+            nextCards.push(card)
+            seen.add(card.id)
+            continue
+          }
+          if (removedIds.has(card.id)) {
+            seen.add(card.id)
+            continue
+          }
+          if (unpinnedIds.has(card.id)) {
+            nextCards.push({ ...card, pinned: false })
+            seen.add(card.id)
+            continue
+          }
+          const incomingCard = incomingMap.get(card.id)
+          if (incomingCard) {
+            nextCards.push(incomingCard)
+            seen.add(card.id)
+            incomingMap.delete(card.id)
+            continue
+          }
+          if (card.pinned === true) {
+            seen.add(card.id)
+            continue
+          }
+          nextCards.push(card)
+          seen.add(card.id)
+        }
+        for (const card of incomingMap.values()) {
+          if (seen.has(card.id)) continue
+          nextCards.push(card)
+          seen.add(card.id)
+        }
+        let activeCardId = s.activeCardId
+        if (!nextCards.some(card => card.id === activeCardId)) {
+          activeCardId = incoming.activeCardId && nextCards.some(card => card.id === incoming.activeCardId)
+            ? incoming.activeCardId
+            : nextCards[0]?.id ?? null
+        }
+        return { cards: nextCards, activeCardId, ...deriveCards(nextCards, activeCardId) }
+      })
     } catch {
       // 忽略损坏的跨窗口载荷
     }

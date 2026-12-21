@@ -193,7 +193,14 @@ export function loadHooksConfig(dataDir = maxmaDataRoot()): HooksLoadResult {
     return { hooks: [], configPath, status: "invalid", errors, skipped };
   }
   const expected = computeHooksSignature({ version: 1, hooks: config.hooks as HookDefinition[] }, secret);
-  if (signature.length !== expected.length || !crypto.timingSafeEqual(Buffer.from(signature), Buffer.from(expected))) {
+  const sigPattern = /^sha256=[0-9a-f]{64}$/i;
+  if (!sigPattern.test(signature) || !sigPattern.test(expected)) {
+    errors.push("hooks.json 签名格式无效，整份钩子不加载");
+    return { hooks: [], configPath, status: "invalid", errors, skipped };
+  }
+  const sigBytes = Buffer.from(signature, "utf8");
+  const expectedBytes = Buffer.from(expected, "utf8");
+  if (sigBytes.length !== expectedBytes.length || !crypto.timingSafeEqual(sigBytes, expectedBytes)) {
     errors.push("hooks.json 签名不匹配（配置被修改或密钥不对），整份钩子不加载");
     return { hooks: [], configPath, status: "invalid", errors, skipped };
   }

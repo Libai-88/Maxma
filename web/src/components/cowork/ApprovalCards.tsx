@@ -8,6 +8,17 @@ import { Input } from '@/components/ui/input'
 import { approvalPayload } from '@/stores/cowork'
 import type { CoworkApproval } from '@/types/cowork'
 
+const RISK_LABELS: Record<string, string> = {
+  low: '低',
+  medium: '中',
+  high: '高',
+  critical: '极高',
+}
+
+function riskLabel(risk: string): string {
+  return RISK_LABELS[risk] ?? risk
+}
+
 export function ToolApprovalCard({ approval, busy, onDecide }: {
   approval: CoworkApproval
   busy: boolean
@@ -33,14 +44,14 @@ export function ToolApprovalCard({ approval, busy, onDecide }: {
           <p className="mt-1.5 font-mono text-micro text-muted-foreground">
             工具 <code className="border-b border-[var(--nd-rule)] px-2 py-1.5 font-mono text-foreground">{toolName}</code>
             <span className="mx-1.5" aria-hidden>·</span>
-            风险 {risk}
+            风险 {riskLabel(risk)}
             <span className="mx-1.5" aria-hidden>·</span>
             5 分钟内有效
           </p>
         </div>
       </div>
       {toolInput && (
-        <pre className="mt-3 max-h-40 overflow-auto whitespace-pre-wrap rounded-md border border-border bg-background/60 px-3 py-2 text-xs text-muted-foreground">
+        <pre className="mt-3 max-h-40 overflow-auto whitespace-pre-wrap rounded-md border border-border bg-background/60 px-3 py-2 text-caption text-muted-foreground">
           {toolInput}
         </pre>
       )}

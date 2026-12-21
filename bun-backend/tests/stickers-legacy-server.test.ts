@@ -44,7 +44,8 @@ describe("legacy engine 完整服务装配", () => {
   test("旧分类/图片/随机/收藏/索引可用，新 pack 路由不挂载", async () => {
     const { createApp } = await import("../src/server");
     const app = createApp();
-    const token = (await (await app.request("/api/auth/token")).json() as { token: string }).token;
+    const loopback = { server: { requestIP: () => ({ address: "127.0.0.1" }) } };
+    const token = (await (await app.fetch(new Request("http://127.0.0.1/api/auth/token"), loopback)).json() as { token: string }).token;
     const H = { "x-maxma-token": token, "content-type": "application/json" };
 
     const list = await app.request("/api/stickers", { headers: H });
@@ -81,7 +82,8 @@ describe("legacy engine 完整服务装配", () => {
     process.env.MAXMA_STICKER_ENGINE = "dsh";
     const { createApp } = await import("../src/server");
     const app = createApp();
-    const token = (await (await app.request("/api/auth/token")).json() as { token: string }).token;
+    const loopback = { server: { requestIP: () => ({ address: "127.0.0.1" }) } };
+    const token = (await (await app.fetch(new Request("http://127.0.0.1/api/auth/token"), loopback)).json() as { token: string }).token;
     const H = { "x-maxma-token": token };
     const packs = await app.request("/api/stickers/packs", { headers: H });
     expect(packs.status).toBe(200);

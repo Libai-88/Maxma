@@ -343,6 +343,60 @@ describe("MCP test-connection（阶段 2.4b）", () => {
     expect(((await urlScheme.json()) as { error: string }).error).toBe("URL 必须以 http:// 或 https:// 开头");
   }, 20000);
 
+  test("streamable_http 拒绝受限地址，非 2xx 不算成功，重定向逐跳校验", async () => {
+    const app = await makeMcpApp();
+    const blocked = await app.request("/api/mcp/test-connection", {
+      method: "POST",
+      headers: H,
+      body: JSON.stringify({ transport: "streamable_http", url: "http://169.254.169.254/latest/meta-data" }),
+    });
+    const blockedBody = (await blocked.json()) as { success: boolean; error: string };
+    expect(blockedBody.success).toBe(false);
+    expect(blockedBody.error).toContain("受限");
+
+    let seenHeader = "";
+    const server = Bun.serve({
+      port: 0,
+      fetch(request) {
+        seenHeader = request.headers.get("x-api-key") ?? "";
+        const pathname = new URL(request.url).pathname;
+        if (pathname === "/redirect") return Response.redirect("http://169.254.169.254/latest", 302);
+        if (pathname === "/ok") return new Response("ok", { status: 200 });
+        return new Response("err", { status: 500 });
+      },
+    });
+    try {
+      const base = `http://127.0.0.1:${server.port}`;
+      const ok = await app.request("/api/mcp/test-connection", {
+        method: "POST",
+        headers: H,
+        body: JSON.stringify({ transport: "streamable_http", url: `${base}/ok`, headers: { "x-api-key": "k-1" } }),
+      });
+      expect(((await ok.json()) as { success: boolean }).success).toBe(true);
+      expect(seenHeader).toBe("k-1");
+
+      const failed = await app.request("/api/mcp/test-connection", {
+        method: "POST",
+        headers: H,
+        body: JSON.stringify({ transport: "streamable_http", url: `${base}/fail` }),
+      });
+      const failedBody = (await failed.json()) as { success: boolean; error: string };
+      expect(failedBody.success).toBe(false);
+      expect(failedBody.error).toContain("HTTP 500");
+
+      const redirected = await app.request("/api/mcp/test-connection", {
+        method: "POST",
+        headers: H,
+        body: JSON.stringify({ transport: "streamable_http", url: `${base}/redirect` }),
+      });
+      const redirectBody = (await redirected.json()) as { success: boolean; error: string };
+      expect(redirectBody.success).toBe(false);
+      expect(redirectBody.error).toContain("受限");
+    } finally {
+      server.stop(true);
+    }
+  }, 20000);
+
   test("stdio 真实握手：initialize + tools/list 拿到工具数", async () => {
     const app = await makeMcpApp();
     const fixture = path.join(import.meta.dir, "fixtures", "mcp-echo-server.mjs");

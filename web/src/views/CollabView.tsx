@@ -11,6 +11,12 @@ import { formatDate } from '@/lib/datetime'
 import type { SessionShare, SessionSnapshot } from '@/types/collab'
 import { Trash2, Plus, Copy, RotateCcw, Lock } from 'lucide-react'
 
+function shareModeLabel(mode: string): string {
+  if (mode === 'read') return '只读'
+  if (mode === 'write') return '可写'
+  return mode
+}
+
 /** 协作：会话分享链接与快照管理。 */
 export default function CollabView() {
   const sessionId = useSessionStore((s) => s.sessionId)
@@ -116,7 +122,7 @@ export default function CollabView() {
   }
 
   if (!sessionId) {
-    return <div className="flex h-full items-center justify-center text-sm text-muted-foreground">请选择一个会话</div>
+    return <div className="flex h-full items-center justify-center text-ui text-muted-foreground">请选择一个会话</div>
   }
 
   return (
@@ -128,7 +134,7 @@ export default function CollabView() {
       </header>
 
       {loading ? (
-        <div className="py-16"><Spinner /></div>
+        <div className="py-16" role="status" aria-label="正在读取协作信息"><Spinner /></div>
       ) : (
         <>
           <section>
@@ -177,7 +183,7 @@ export default function CollabView() {
                       )}
                     </p>
                   </div>
-                  <span className="font-mono text-micro text-muted-foreground">{share.access_mode}</span>
+                  <span className="font-mono text-micro text-muted-foreground">{shareModeLabel(share.access_mode)}</span>
                   <Button
                     variant="ghost"
                     size="icon-sm"

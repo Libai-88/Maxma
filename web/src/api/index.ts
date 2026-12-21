@@ -108,8 +108,8 @@ export function resetToken(): void {
 /** 普通请求超时（ms）。修复 TIMEOUT-001：此前 request 无任何超时，
  *  后端挂起（sidecar 死锁等）时 saving/loading 状态永久卡死无法恢复。 */
 const REQUEST_TIMEOUT_MS = 30000
-/** 长任务超时：后端 recap/compact 走模型生成、workspace run 允许 60–120s，
- *  统一 30s 会先 abort 但后端继续跑，后续操作被 409 挡住（用户只看到"失败(0)"）。 */
+/** 长任务超时：recap/compact 走模型生成、workspace run 后端允许 60–120s、
+ *  git push/pr 需要等待远端或 gh；统一 30s 会先 abort 但后端继续跑。 */
 const LONG_REQUEST_TIMEOUT_MS = 130000
 /** OAuth 登录要等用户在浏览器授权/输入设备码；后端扩展对话框本身 10 分钟超时，HTTP 层不能先 abort。 */
 const AUTH_REQUEST_TIMEOUT_MS = 610000
@@ -120,7 +120,8 @@ export function timeoutForUrl(url: string): number {
   if (/\/packages\/(install|update)(\?|$)/.test(url)) return PACKAGE_REQUEST_TIMEOUT_MS
   // 用户 shell 可能跑构建/测试；30s 会先 abort 但后端命令继续跑。
   if (/\/sessions\/[^/]+\/shell(\?|$)/.test(url)) return AUTH_REQUEST_TIMEOUT_MS
-  return /\/(recap|compact)(\?|$)|workspace\/roots\/[^/]+\/run(\?|$)/.test(url)
+  if (/\/workspace\/run(\?|$)|\/git\/(?:push|pr)(\?|$)/.test(url)) return LONG_REQUEST_TIMEOUT_MS
+  return /\/(recap|compact)(\?|$)/.test(url)
     ? LONG_REQUEST_TIMEOUT_MS
     : REQUEST_TIMEOUT_MS
 }
@@ -173,6 +174,8 @@ async function request<T>(url: string, options?: RequestInit): Promise<T> {
     console.warn(`[api] ${url} 401，刷新 Token 后重试一次`)
     resetToken()
     await ensureTokenLoaded()
+    if (token) headers['X-Maxma-Token'] = token
+    else delete headers['X-Maxma-Token']
     res = await doFetch()
   }
   if (!res.ok) {

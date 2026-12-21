@@ -13,8 +13,27 @@ export interface AddContextDetail {
   item: ContextItem
 }
 
+const CONTEXT_CHANNEL = 'maxma-context-bus'
+let channel: BroadcastChannel | null = null
+
+function getChannel(): BroadcastChannel | null {
+  if (typeof window === 'undefined' || typeof BroadcastChannel === 'undefined') return null
+  if (channel) return channel
+  try {
+    channel = new BroadcastChannel(CONTEXT_CHANNEL)
+    channel.onmessage = (event: MessageEvent) => {
+      const item = (event.data as { item?: ContextItem } | null)?.item
+      if (item) window.dispatchEvent(new CustomEvent<AddContextDetail>(ADD_CONTEXT_EVENT, { detail: { item } }))
+    }
+  } catch {
+    channel = null
+  }
+  return channel
+}
+
 export function emitContextItem(item: ContextItem): void {
   window.dispatchEvent(new CustomEvent<AddContextDetail>(ADD_CONTEXT_EVENT, { detail: { item } }))
+  getChannel()?.postMessage({ item })
 }
 
 export function subscribeContextItems(

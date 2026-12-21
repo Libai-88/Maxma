@@ -196,6 +196,57 @@ describe("取消", () => {
     }
   })
 
+  test("子会话创建阶段也会超时并释放迟到创建的会话", async () => {
+    let lateDisposed = 0
+    let releaseFactory: ((session: FakeSession) => void) | undefined
+    const tool = createSubagentTool({
+      cwd: process.cwd(),
+      limits: { maxConcurrent: 1, timeoutMs: 1_000 },
+      createSession: () => new Promise((resolve) => {
+        releaseFactory = resolve as (session: FakeSession) => void
+      }),
+    })
+
+    const startedAt = Date.now()
+    const result = await executeOf(tool)("call-5", { tasks: [{ prompt: "创建卡住", label: "create-slow" }] })
+    const elapsed = Date.now() - startedAt
+    expect(elapsed).toBeGreaterThanOrEqual(900)
+    expect(elapsed).toBeLessThan(5_000)
+    const tasks = (result.details as { tasks: Array<{ ok: boolean; error?: string }> }).tasks
+    expect(tasks[0]!.ok).toBe(false)
+    expect(tasks[0]!.error).toContain(SUBAGENT_TIMEOUT_PREFIX)
+
+    const late = makeFakeSession(0)
+    const originalDispose = late.dispose.bind(late)
+    late.dispose = () => {
+      lateDisposed += 1
+      originalDispose()
+    }
+    releaseFactory?.(late)
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(lateDisposed).toBe(1)
+  })
+
+  test("子会话创建阶段收到父会话取消也能立即结束", async () => {
+    let releaseFactory: ((session: FakeSession) => void) | undefined
+    const tool = createSubagentTool({
+      cwd: process.cwd(),
+      limits: { maxConcurrent: 1, timeoutMs: 10_000 },
+      createSession: () => new Promise((resolve) => {
+        releaseFactory = resolve as (session: FakeSession) => void
+      }),
+    })
+    const controller = new AbortController()
+    const run = executeOf(tool)("call-6", { tasks: [{ prompt: "创建卡住", label: "create-cancel" }] }, controller.signal)
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    controller.abort()
+    const result = await run
+    const tasks = (result.details as { tasks: Array<{ ok: boolean; error?: string }> }).tasks
+    expect(tasks[0]!.ok).toBe(false)
+    expect(tasks[0]!.error).toBe(SUBAGENT_CANCEL_MESSAGE)
+    releaseFactory?.(makeFakeSession(0))
+  })
+
   test("进来之前就已经 abort：一个子会话都不建", async () => {
     let created = 0
     const tool = createSubagentTool({

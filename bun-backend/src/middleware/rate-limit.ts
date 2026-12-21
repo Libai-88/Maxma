@@ -33,19 +33,74 @@ export interface RateLimitOptions {
   now?: () => number;
 }
 
+function normalizeIp(value: string): string {
+  return value.trim().replace(/^::ffff:/i, "");
+}
+
+function ipv4ToInt(ip: string): number | null {
+  const parts = ip.split(".");
+  if (parts.length !== 4) return null;
+  let out = 0;
+  for (const part of parts) {
+    if (!/^\d{1,3}$/.test(part)) return null;
+    const n = Number(part);
+    if (n < 0 || n > 255) return null;
+    out = (out * 256) + n;
+  }
+  return out >>> 0;
+}
+
+function matchesTrustedProxy(address: string, trusted: readonly string[]): boolean {
+  const ip = normalizeIp(address);
+  for (const entry of trusted) {
+    const [rawBase, rawBits] = entry.split("/");
+    const base = normalizeIp(rawBase ?? "");
+    if (!renderableIp(base)) continue;
+    if (rawBits === undefined) {
+      if (ip === base) return true;
+      continue;
+    }
+    const bits = Number(rawBits);
+    if (!Number.isInteger(bits) || bits < 0 || bits > 32) continue;
+    const a = ipv4ToInt(ip);
+    const b = ipv4ToInt(base);
+    if (a === null || b === null) continue;
+    if (bits === 0) return true;
+    const mask = bits === 32 ? 0xffffffff : (~((1 << (32 - bits)) - 1)) >>> 0;
+    if ((a & mask) === (b & mask)) return true;
+  }
+  return false;
+}
+
+function renderableIp(value: string): boolean {
+  return value === "localhost" || ipv4ToInt(value) !== null || value.includes(":");
+}
+
+function trustedProxiesFromEnv(): string[] {
+  return (process.env.MAXMA_TRUSTED_PROXIES ?? "")
+    .split(",")
+    .map((item) => normalizeIp(item))
+    .filter((item) => item.length > 0);
+}
+
 export function clientIpOf(c: Context): string {
-  // 优先反向代理头（与 Python 版行为一致），回退到 Bun 提供的地址
-  const forwarded = c.req.header("x-forwarded-for");
-  if (forwarded) return forwarded.split(",")[0]!.trim();
-  const real = c.req.header("x-real-ip");
-  if (real) return real;
-  // STABILITY-005：Bun 的 Request 没有套接字地址，只读 header 会让**本机所有请求**
-  // 都落进 "unknown" 这个桶——于是桌面壳自己的界面点几次就被自己的限流 429 挡住
-  // （实测：扩展页刷新两次即 "操作过于频繁"）。回环豁免要靠 server.requestIP。
-  // server 由 server.ts 的 app.fetch(req, { server }) 传进来；拿不到就维持 "unknown"
-  // （宁可限流也不要把未知来源当成"本地可信"）。
   const server = (c.env as { server?: BunServerLike } | undefined)?.server;
-  const address = server?.requestIP?.(c.req.raw)?.address;
+  const address = normalizeIp(server?.requestIP?.(c.req.raw)?.address ?? "");
+  // 默认只信套接字对端地址：X-Forwarded-For 可被任意调用方伪造，
+  // 不能让它把请求伪装成 127.0.0.1 而绕过限流。只有显式配置可信代理时才读取代理头。
+  const trusted = trustedProxiesFromEnv();
+  if (address && trusted.length > 0 && matchesTrustedProxy(address, trusted)) {
+    const forwarded = c.req.header("x-forwarded-for");
+    if (forwarded) {
+      const chain = forwarded.split(",").map(normalizeIp).filter(Boolean);
+      for (let i = chain.length - 1; i >= 0; i -= 1) {
+        if (!matchesTrustedProxy(chain[i]!, trusted)) return chain[i]!;
+      }
+      if (chain.length > 0) return chain[chain.length - 1]!;
+    }
+    const real = c.req.header("x-real-ip");
+    if (real?.trim()) return normalizeIp(real);
+  }
   return address || "unknown";
 }
 

@@ -20,6 +20,21 @@
     animation: motion-drawer-right-in 180ms var(--ease-out-quint, cubic-bezier(0.22, 1, 0.36, 1)) both;
   }
 
+  .motion-float-in {
+    animation: motion-float-in 200ms var(--ease-out-quint, cubic-bezier(0.22, 1, 0.36, 1)) both;
+  }
+
+  .motion-split-focus-in {
+    animation: motion-split-focus-in 180ms var(--ease-out-quint, cubic-bezier(0.22, 1, 0.36, 1)) both;
+  }
+
+  .motion-dialog-in {
+    animation: motion-dialog-in 180ms var(--ease-out-quint, cubic-bezier(0.22, 1, 0.36, 1)) both;
+  }
+  .motion-media-in {
+    animation: motion-media-in 200ms var(--ease-out-quint, cubic-bezier(0.22, 1, 0.36, 1)) both;
+  }
+
   .press-scale:active {
     scale: 0.97;
     transition-duration: 75ms;
@@ -48,6 +63,34 @@
     from {
       opacity: 0;
       transform: translateX(10px);
+    }
+  }
+
+  @keyframes motion-float-in {
+    from {
+      opacity: 0;
+      transform: translateY(8px) scale(0.97);
+    }
+  }
+
+  @keyframes motion-split-focus-in {
+    from {
+      opacity: 0.72;
+      transform: translateY(6px);
+    }
+  }
+
+  @keyframes motion-dialog-in {
+    from {
+      opacity: 0;
+      transform: scale(0.975);
+    }
+  }
+
+  @keyframes motion-media-in {
+    from {
+      opacity: 0;
+      transform: scale(0.965);
     }
   }
 }

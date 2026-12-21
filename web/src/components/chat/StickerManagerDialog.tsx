@@ -46,8 +46,9 @@ export function StickerManagerDialog({
   const fileRef = useRef<HTMLInputElement | null>(null)
 
   const reloadPacks = async () => {
-    const res = await getStickerPacks()
-    setPacks(res.packs ?? [])
+    const [packsRes, settingsRes] = await Promise.all([getStickerPacks(), getStickerSettings()])
+    setPacks(packsRes.packs ?? [])
+    if (settingsRes.settings) setSettings(settingsRes.settings)
   }
 
   useEffect(() => {
@@ -64,22 +65,27 @@ export function StickerManagerDialog({
     return () => { cancelled = true }
   }, [open])
 
-  const persist = async (patch: Partial<StickerSettings>) => {
-    if (!settings) return
+  const persist = async (patch: Partial<StickerSettings>): Promise<boolean> => {
+    if (!settings) return false
+    const previous = settings
     const next = { ...settings, ...patch }
     setSettings(next)
     try {
       const res = await saveStickerSettings(patch)
       if (res.settings) setSettings(res.settings)
       setNotice('已保存')
+      return true
     } catch (err) {
+      setSettings(previous)
       setNotice(err instanceof Error ? err.message : '保存失败')
+      return false
     }
   }
 
   const togglePack = async (pack: StickerPack) => {
     if (!settings) return
-    const enabled = settings.enabledPacks.includes(pack.id)
+    const wasEnabled = settings.enabledPacks.includes(pack.id)
+    const enabled = wasEnabled
       ? settings.enabledPacks.filter((id) => id !== pack.id)
       : [...settings.enabledPacks, pack.id]
     if (enabled.length === 0) {
@@ -87,7 +93,13 @@ export function StickerManagerDialog({
       return
     }
     setPacks((prev) => prev.map((p) => p.id === pack.id ? { ...p, enabled: enabled.includes(pack.id) } : p))
-    await persist({ enabledPacks: enabled })
+    const nextPackId = settings.packId === pack.id && !enabled.includes(pack.id)
+      ? enabled[0]!
+      : settings.packId
+    const saved = await persist({ enabledPacks: enabled, packId: nextPackId })
+    if (!saved) {
+      setPacks((prev) => prev.map((p) => p.id === pack.id ? { ...p, enabled: wasEnabled } : p))
+    }
   }
 
   const scan = async (pack: StickerPack) => {

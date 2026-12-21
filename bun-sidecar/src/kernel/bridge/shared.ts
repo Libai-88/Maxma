@@ -38,6 +38,8 @@ export interface PiSessionRecord {
   skillsEnabled?: boolean;
   unsubscribe: () => void;
   promptQueue: Promise<void>;
+  /** 取消/会话替换时递增，用于跳过尚未开始的排队 prompt。 */
+  promptGeneration: number;
   currentGuard: PiDoneGuard | null;
   toolCallCount: number;
   permissionMode: MaxmaPermissionMode;

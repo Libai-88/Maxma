@@ -86,6 +86,9 @@ web/src/main.tsx
 
 - `components/workbench/WorkbenchHost.tsx` 负责 Pane 布局、拖拽调宽、最大化与窄窗覆盖；`panes.ts` 是 Pane 名称、图标、分组与懒加载器的唯一注册表；`paneProps.ts` 提供统一上下文；`WorkbenchPaneShell.tsx` 负责保活与独立错误边界。
 - Pane 覆盖推理、任务、设计画布、文件、变更、命令与内置浏览器；文件 Pane 支持工作区根管理、懒加载文件树、预览、CodeMirror 编辑、文档索引、Git 变更与命令运行器。
+- `components/workbench/workspaceDraftCache.ts` 按工作区根缓存打开的 tab、编辑状态与未保存草稿，切会话/离开对话页或刷新后恢复，保存、丢弃或切换根时清理；Office 预览中选中的段落/单元格只经显式选区进入对话上下文。
+- 命令运行器支持主动停止进程树与按次放行网络命令；长任务请求（`/workspace/run`、`/git/push`、`/git/pr`）使用独立的长超时。
+- 文件、变更、命令面板通过 `workspaceRootsBus.ts` 同步工作区根列表变更；`changesModel.ts` 负责变更路径与分批暂存（重命名会同时带上旧路径）。
 - `components/workbench/design/` 是 Konva 设计画布，包含画板、图层、检查器、卡片抽屉、选择/分组、导出与 Agent 操作桥。
 - 桌面壳通过 preload bridge 提供文件系统、原生选择器、资源管理器定位与 `WebContentsView` 浏览器能力；纯 Web 形态按能力裁剪 Pane 并明确降级。
 

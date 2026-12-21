@@ -15,11 +15,31 @@ function assertOpenableHtml(filePath) {
   if (typeof filePath !== "string" || filePath.length === 0 || filePath.includes("\x00")) {
     throw new Error("无效路径");
   }
-  if (!fs.existsSync(filePath)) throw new Error("路径不存在");
+  if (process.platform === "win32" && /^[A-Za-z]:[^\\/]/.test(filePath)) throw new Error("无效路径");
+  const withoutDrive = process.platform === "win32" ? filePath.replace(/^[A-Za-z]:/, "") : filePath;
+  if (withoutDrive.includes(":")) throw new Error("无效路径");
+  let linkStat;
+  try {
+    linkStat = fs.lstatSync(filePath);
+  } catch {
+    throw new Error("路径不存在");
+  }
+  if (linkStat.isSymbolicLink()) throw new Error("拒绝打开符号链接");
+  if (!linkStat.isFile()) throw new Error("路径不是文件");
   if (!OPENABLE_EXTENSIONS.has(path.extname(filePath).toLowerCase())) {
     throw new Error("只允许从文件面板打开 HTML 文件");
   }
-  if (!fs.statSync(filePath).isFile()) throw new Error("路径不是文件");
+  let realPath;
+  try {
+    realPath = fs.realpathSync.native(path.resolve(filePath));
+  } catch {
+    throw new Error("路径不存在");
+  }
+  const realStat = fs.statSync(realPath);
+  if (!realStat.isFile()) throw new Error("路径不是文件");
+  if (!OPENABLE_EXTENSIONS.has(path.extname(realPath).toLowerCase())) {
+    throw new Error("只允许从文件面板打开 HTML 文件");
+  }
   return true;
 }
 

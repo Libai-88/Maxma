@@ -48,7 +48,9 @@ export function createMcpApi(request: Request) {
       request<DiscoveredServer[]>('/mcp/discovered'),
 
     // 测试 MCP 服务器连接（stdio 命令解析 + 子进程启动探测 / URL 类 HTTP 可达性探测）
-    testMcpConnection: (body: { command: string; args: string[]; env: Record<string, string>; transport?: string; url?: string }) =>
+    testMcpConnection: (body:
+      | { server_id: string }
+      | { command: string; args: string[]; env: Record<string, string>; transport?: string; url?: string }) =>
       request<{
         success: boolean
         error: string | null

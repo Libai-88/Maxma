@@ -18,7 +18,7 @@ export interface GeneratedPane {
 
 /** 工作台面板（右侧可打开的能力面板）。 */
 export const GENERATED_PANES: readonly GeneratedPane[] = [
-  { id: "reasoning", label: "推理", group: "conversation", summary: "查看思考过程与工具时间线" },
+  { id: "reasoning", label: "推理", group: "conversation", summary: "查看思考过程与推理记录" },
   { id: "tasks", label: "任务", group: "conversation", summary: "跟踪目标、计划与进度" },
   { id: "canvas", label: "画布", group: "design", summary: "设计画板：图层、变换、素材与导出" },
   { id: "files", label: "文件", group: "workspace", summary: "浏览、编辑并保存工作区文件" },

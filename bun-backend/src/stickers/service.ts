@@ -93,7 +93,6 @@ export function writeJsonAtomic(file: string, value: unknown): void {  fs.mkdirS
   const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
   try {
     fs.writeFileSync(tmp, JSON.stringify(value, null, 2), "utf8");
-    fs.rmSync(file, { force: true });
     fs.renameSync(tmp, file);
   } finally {
     try {
@@ -534,7 +533,11 @@ export function setPackEnabled(packId: string, enabled: boolean): StickerSetting
   const ids = new Set(current.enabledPacks);
   if (enabled) ids.add(packId);
   else ids.delete(packId);
-  return saveSettings({ enabledPacks: [...ids] });
+  const enabledPacks = [...ids];
+  const nextPackId = !enabled && current.packId === packId && enabledPacks.length > 0
+    ? enabledPacks[0]!
+    : current.packId;
+  return saveSettings({ enabledPacks, packId: nextPackId });
 }
 
 export function setActivePack(packId: string): StickerSettings {

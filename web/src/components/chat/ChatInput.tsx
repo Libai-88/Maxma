@@ -30,6 +30,7 @@ import {
   type ContextItem,
 } from '@/context/contextItems'
 import { subscribeContextItems } from '@/context/contextBus'
+import { markContextAnnotationsSent } from '@/stores/annotations'
 import {
   AT_LIST_ID,
   SLASH_LIST_ID,
@@ -198,7 +199,8 @@ export function ChatInput(props: ChatInputProps) {
     // 同一文件既被手动引用又被上下文引用时只留一条。
     const seen = new Set<string>()
     return [...refs, ...fromContext].filter((ref) => {
-      const key = `${ref.type}|${'path' in ref ? ref.path : ''}|${'url' in ref ? ref.url : ''}|${'text' in ref ? (ref as { text?: string }).text?.slice(0, 64) : ''}`
+      const text = 'text' in ref ? (ref as { text?: string }).text ?? '' : ''
+      const key = `${ref.type}|${'path' in ref ? ref.path : ''}|${'url' in ref ? ref.url : ''}|${text}`
       if (seen.has(key)) return false
       seen.add(key)
       return true
@@ -481,6 +483,7 @@ export function ChatInput(props: ChatInputProps) {
     const value = text.trim() ? `${text.trim()}\n${marker}` : marker
     const sent = onSend(value, allRefs, providerId || undefined, modelName || undefined)
     if (sent) {
+      markContextAnnotationsSent(sessionId, contextItems)
       setText(''); setRefs([]); clearContext(); setNotice(''); closeStickerPicker()
     } else {
       setNotice('表情发送失败，请检查连接后重试')
@@ -552,8 +555,10 @@ export function ChatInput(props: ChatInputProps) {
       return
     }
     const sent = onSend(value, allRefs, providerId || undefined, modelName || undefined)
-    if (sent) { setText(''); setNotice(''); setRefs([]); clearContext(); setAtOpen(false) }
-    else setNotice('消息发送失败，请检查连接后重试')
+    if (sent) {
+      markContextAnnotationsSent(sessionId, contextItems)
+      setText(''); setNotice(''); setRefs([]); clearContext(); setAtOpen(false)
+    } else setNotice('消息发送失败，请检查连接后重试')
   }
 
   const [cyclingModel, setCyclingModel] = useState(false)
@@ -590,8 +595,8 @@ export function ChatInput(props: ChatInputProps) {
         <div className="chat-input-notice mx-auto mb-2.5 flex max-w-3xl items-center justify-between gap-3 rounded-lg border border-[var(--nd-rule)] bg-[var(--nd-paper)] px-3.5 py-2.5 font-mono text-micro text-muted-foreground">
           <span className="min-w-0 flex-1 truncate">{notice}</span>
           <div className="flex items-center gap-2">
-            <button className="text-foreground hover:underline" onClick={() => { void safeCopyText(notice) }}>复制</button>
-            <button className={cn('px-1', interactive, focusRing, 'hover:text-foreground')} onClick={() => setNotice('')} aria-label="关闭提示">✕</button>
+            <button type="button" className="text-foreground hover:underline" onClick={() => { void safeCopyText(notice) }}>复制</button>
+            <button type="button" className={cn('px-1', interactive, focusRing, 'hover:text-foreground')} onClick={() => setNotice('')} aria-label="关闭提示">✕</button>
           </div>
         </div>
       )}
@@ -757,7 +762,7 @@ export function ChatInput(props: ChatInputProps) {
             title="切换到下一个可用模型（配置了模型范围时只在范围内循环）"
             disabled={!sessionId || cyclingModel}
             onClick={() => void cycleModel()}
-            className="inline-flex size-6 shrink-0 items-center justify-center rounded-sm text-muted-foreground transition-colors duration-fast ease-standard hover:text-foreground disabled:opacity-40"
+            className={cn('inline-flex size-7 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors duration-fast ease-standard hover:text-foreground disabled:opacity-40', focusRing)}
           >
             <ChevronsUpDown className={cyclingModel ? 'size-3.5 animate-pulse' : 'size-3.5'} />
           </button>

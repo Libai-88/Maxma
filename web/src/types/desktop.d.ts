@@ -84,6 +84,85 @@ export interface BrowserPickedElement {
   href: string
 }
 
+export interface BrowserNetworkRequest {
+  id: string
+  method: string
+  url: string
+  startedAt: number
+  status: number | null
+  statusText: string
+  mimeType: string
+  type: string
+  fromCache: boolean
+  fromServiceWorker: boolean
+  durationMs: number | null
+  size: number | null
+  failed: boolean
+  error: string
+  blockedReason: string
+}
+
+export interface BrowserConsoleEntry {
+  at: number
+  level: string
+  text: string
+  url?: string
+  line?: number
+  column?: number
+}
+
+export interface BrowserPerformanceNavigation {
+  domContentLoadedMs: number | null
+  loadEventMs: number | null
+  domInteractiveMs: number | null
+  durationMs: number | null
+  transferSize: number | null
+  encodedBodySize: number | null
+  decodedBodySize: number | null
+  resourceCount: number
+}
+
+export interface BrowserPerformanceSnapshot {
+  metrics: Record<string, number>
+  navigation: BrowserPerformanceNavigation | null
+}
+
+export interface BrowserDialogInfo {
+  type: string
+  message: string
+  defaultPrompt: string
+  url?: string
+  openedAt: number
+}
+
+export interface BrowserDialogRecord {
+  at: number
+  type: string
+  message: string
+  defaultPrompt: string
+  url?: string
+  action: string
+}
+
+export interface BrowserDiagnostics {
+  tabId: string
+  url: string
+  title: string
+  capturedAt: number
+  network: {
+    requests: BrowserNetworkRequest[]
+    pending: number
+    blocked: BrowserNetworkBlock[]
+  }
+  console: {
+    logs: BrowserConsoleEntry[]
+    error?: string
+  }
+  performance: BrowserPerformanceSnapshot
+  dialog: BrowserDialogInfo | null
+  recentDialogs: BrowserDialogRecord[]
+}
+
 export interface MaxmaBrowserBridge {
   show: (bounds: BrowserBounds) => Promise<BrowserState>
   hide: () => Promise<void>
@@ -100,6 +179,8 @@ export interface MaxmaBrowserBridge {
   external: () => Promise<void>
   capture: () => Promise<BrowserCapture>
   pickElement: () => Promise<BrowserPickedElement | null>
+  diagnostics: () => Promise<BrowserDiagnostics>
+  handleDialog: (payload: { accept: boolean; promptText?: string }) => Promise<BrowserDiagnostics>
   setPolicy: (policy: BrowserNetworkPolicy) => Promise<BrowserState>
   revealDownload: (id: string) => Promise<void>
   clearData: () => Promise<BrowserState>
@@ -112,12 +193,19 @@ export interface DesktopNotifyPayload {
   body: string
 }
 
+export interface DesktopPopoutPayload {
+  pane: string
+  sessionId: string
+  title?: string
+}
+
 export interface MaxmaDesktopBridge {
   platform?: string
   pickPath: (kind: 'file' | 'folder') => Promise<DesktopPickResult>
   revealPath: (path: string) => Promise<void>
   openPath: (path: string) => Promise<void>
   notify?: (payload: DesktopNotifyPayload) => Promise<{ shown: boolean; reason?: string }>
+  openPopout?: (payload: DesktopPopoutPayload) => Promise<{ ok: boolean }>
   browser?: MaxmaBrowserBridge
 }
 

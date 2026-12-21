@@ -9,6 +9,8 @@ export function finishCoworkRun(input: {
 }, taskId: string, runId: string): void {
   const task = input.store.getTask(taskId);
   if (task.status === "paused" || task.status === "cancelled" || task.status === "completed") return;
+  // 等待用户计划/工具审批不是本轮结束：保留运行态，否则后续批准产生的事件会被丢掉。
+  if (task.status === "awaiting_plan" || task.status === "awaiting_approval") return;
   // 计划阶段没有提交计划就结束：不能停在 planning 让用户误以为还在跑。
   if (task.status === "planning") {
     const message = "Agent 在计划阶段结束，但没有提交计划";
@@ -39,7 +41,7 @@ export function finishCoworkRun(input: {
     }
   }
   try {
-    if (task.status === "running" || task.status === "awaiting_approval" || task.status === "awaiting_plan") {
+    if (task.status === "running") {
       input.store.transitionTask(taskId, "review");
     }
     const latest = input.store.getLatestRun(taskId);

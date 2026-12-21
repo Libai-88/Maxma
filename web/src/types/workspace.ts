@@ -71,6 +71,7 @@ export interface CommandResult {
   signal: string | null
   timedOut: boolean
   truncated: boolean
+  cancelled: boolean
   durationMs: number
 }
 

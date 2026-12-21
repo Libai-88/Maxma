@@ -140,11 +140,18 @@ export function writePiMcpToken(serverName: string, serverUrl: string, tokenInfo
 /** 删除 pi 原生 token；返回是否真的删了条目。 */
 export function removePiMcpToken(serverName: string, serverUrl?: string): boolean {
   const auth = readPiMcpAuth();
-  const url = serverUrl ?? lookupMcpServerUrl(serverName);
-  if (!url) return false;
-  const key = piMcpAuthKey(serverName, url);
-  if (!(key in auth)) return false;
-  delete auth[key];
+  const prefix = `${mcpNamespace(serverName)}|`;
+  const keys = Object.keys(auth).filter((key) => key.startsWith(prefix));
+  if (serverUrl) {
+    try {
+      const exact = piMcpAuthKey(serverName, serverUrl);
+      if (exact in auth && !keys.includes(exact)) keys.push(exact);
+    } catch {
+      /* 非法 URL 不阻断按命名空间清理 */
+    }
+  }
+  if (keys.length === 0) return false;
+  for (const key of keys) delete auth[key];
   writePiMcpAuth(auth);
   return true;
 }

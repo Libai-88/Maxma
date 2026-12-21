@@ -482,7 +482,7 @@ export function startServer() {
     // STABILITY-004：配合 upgrade idleTimeout
     idleTimeout: 120,
     port: PORT,
-    ...(process.env.MAXMA_BUN_HOST ? { hostname: process.env.MAXMA_BUN_HOST } : {}),
+    hostname: process.env.MAXMA_BUN_HOST || "127.0.0.1",
     async fetch(req, server) {
       const url = new URL(req.url);
 

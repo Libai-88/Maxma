@@ -224,6 +224,20 @@ describe("providers CRUD（阶段 2.4）", () => {
     const bBody = (await badUrl.json()) as { detail: Array<{ msg: string; type: string }> };
     expect(bBody.detail[0]!.msg).toContain("base_url must be an absolute HTTP(S) URL");
     expect(bBody.detail[0]!.type).toBe("value_error");
+
+    // 后续可选字段的校验不能被前面的错误提前返回吞掉。
+    for (const invalid of [
+      { reasoning: "maybe" },
+      { supports_vision: "maybe" },
+      { vision_models: "all" },
+    ]) {
+      const res = await app.request("/api/providers", {
+        method: "POST",
+        headers: h,
+        body: JSON.stringify({ id: "x", label: "X", base_url: "https://a.com/v1", ...invalid }),
+      });
+      expect(res.status).toBe(422);
+    }
   }, 20000);
 
   test("URL 校验：元数据地址/带凭据/query 拒绝，本地/私网放行", () => {
