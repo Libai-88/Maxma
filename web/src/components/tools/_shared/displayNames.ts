@@ -38,6 +38,7 @@ export const TOOL_DISPLAY_NAMES: Record<string, string> = {
   deck_apply: '编辑演示文稿',
   deck_export: '导出演示文稿',
   deck_import: '导入演示文稿',
+  deck_templates: '查看演示模板',
   code_search: '代码检索',
   code_symbols: '代码符号',
   code_definition: '查找定义',

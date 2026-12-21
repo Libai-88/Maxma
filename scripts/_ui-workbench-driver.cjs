@@ -630,6 +630,72 @@ app.whenReady().then(async () => {
     };
     result.screenshots.deck = await captureWindow("workbench-deck-generated.png");
 
+    // 模板画廊：三套内置模板可见，插入单页后页数 +1 且元素可编辑。
+    const slidesBeforeTemplate = readBack.result.slideCount;
+    await js(win, `(() => {
+      const btn = document.querySelector('[data-deck-pane="true"] button[aria-label="模板"]');
+      if (!btn) throw new Error("找不到模板按钮");
+      btn.click();
+      return true;
+    })()`);
+    await waitFor(win, `document.querySelector('[data-deck-template-gallery]')`, "模板画廊打开");
+    const templateCards = await js(win, `document.querySelectorAll('[data-deck-template-gallery] button').length`);
+    if (!(templateCards > 0)) throw new Error("模板画廊没有渲染任何模板卡片");
+    // 导入模板入口只做存在性断言：真正点击会触发系统文件选择器，
+    // 无用户激活时 Chromium 会记一条 console 错误，污染验证结果。
+    const templateImportButton = await js(win, `(() => {
+      const btn = [...document.querySelectorAll('[data-deck-template-gallery] button')]
+        .find((item) => item.textContent.includes('导入自己的 PPTX 为模板'));
+      return Boolean(btn);
+    })()`);
+    if (!templateImportButton) throw new Error("模板画廊缺少「导入自己的 PPTX 为模板」入口");
+    // 切到「插入单页」并点第一页版式
+    await js(win, `(() => {
+      const gallery = document.querySelector('[data-deck-template-gallery]');
+      const buttons = [...gallery.parentElement.querySelectorAll('button')];
+      const pageMode = buttons.find((item) => item.textContent.trim() === "插入单页");
+      if (!pageMode) throw new Error("找不到插入单页模式按钮");
+      pageMode.click();
+      return true;
+    })()`);
+    await sleep(150);
+    const insertedPage = await js(win, `(() => {
+      const gallery = document.querySelector('[data-deck-template-gallery="page"]');
+      if (!gallery) return null;
+      const card = gallery.querySelector('[data-deck-template-page]');
+      if (!card) return null;
+      card.click();
+      return true;
+    })()`);
+    if (!insertedPage) throw new Error("模板页卡片点击失败");
+    await sleep(300);
+    const afterTemplate = await js(win, `window.__maxmaDeckAgent.execute("read", {})`);
+    if (!afterTemplate?.ok) throw new Error("插入模板页后读取失败");
+    if (afterTemplate.result.slideCount !== slidesBeforeTemplate + 1) {
+      throw new Error(`插入模板页后页数应为 ${slidesBeforeTemplate + 1}，实际 ${afterTemplate.result.slideCount}`);
+    }
+    const templateSlideId = afterTemplate.result.selectedSlideId;
+    const templateSlide = afterTemplate.result.slides.find((item) => item.slideId === templateSlideId);
+    if (!templateSlide || !templateSlide.elements.length) {
+      throw new Error("模板页没有可编辑元素");
+    }
+    result.checks.deckTemplate = {
+      cards: templateCards,
+      importEntry: templateImportButton,
+      slidesBefore: slidesBeforeTemplate,
+      slidesAfter: afterTemplate.result.slideCount,
+      insertedElements: templateSlide.elements.length,
+      layout: templateSlide.layout,
+    };
+    result.screenshots.deckTemplate = await captureWindow("workbench-deck-template.png");
+    // 关掉画廊，后面的编辑用例继续在舞台上操作
+    await js(win, `(() => {
+      const btn = document.querySelector('[data-deck-pane="true"] button[aria-label="模板"]');
+      btn?.click();
+      return true;
+    })()`);
+    await sleep(150);
+
     // 用户直接编辑：点选文字元素后拖动，坐标必须回写到文档
     const beforeDrag = await js(win, `(() => {
       const nodes = [...document.querySelectorAll('[data-deck-pane="true"] [data-deck-stage="true"] [data-deck-element]')];
@@ -710,8 +776,9 @@ app.whenReady().then(async () => {
     const exported = await js(win, `window.__maxmaDeckAgent.execute("export", {})`);
     if (!exported?.ok) throw new Error("deck_export 快照失败：" + JSON.stringify(exported));
     const exportedDeck = exported.result?.deck;
-    if (!exportedDeck || !Array.isArray(exportedDeck.slides) || exportedDeck.slides.length !== 6) {
-      throw new Error("导出快照页数不符：" + JSON.stringify(exportedDeck?.slides?.length));
+    const expectedSlides = slidesBeforeTemplate + 1;
+    if (!exportedDeck || !Array.isArray(exportedDeck.slides) || exportedDeck.slides.length !== expectedSlides) {
+      throw new Error(`导出快照页数不符（应为 ${expectedSlides}）：${JSON.stringify(exportedDeck?.slides?.length)}`);
     }
     const exportRoundTrip = await js(win, `(async () => {
       const token = await fetch("/api/auth/token").then((r) => r.json()).then((b) => b.token).catch(() => "");
@@ -729,12 +796,16 @@ app.whenReady().then(async () => {
     if (!(exportRoundTrip.bytes > 1000)) throw new Error("导出字节数异常：" + exportRoundTrip.bytes);
     result.checks.deckExport = exportRoundTrip;
 
-    // 演示模式：进入预览、翻页并退出（当前停在第 6 页，所以翻「上一页」）
+    // 演示模式：进入预览、翻页并退出（停在最后一页，所以翻「上一页」）
     await clickButton(win, `(button) => button.getAttribute("aria-label") === "演示模式"`);
     await waitFor(win, `[...document.querySelectorAll('button')].some((b) => b.innerText.trim() === "上一页")`, "进入演示模式");
     result.screenshots.deckPresent = await captureWindow("workbench-deck-present.png");
     await clickButton(win, `(button) => button.innerText.trim() === "上一页"`);
-    await waitFor(win, `document.body.innerText.includes("5 / 6")`, "演示模式翻页");
+    await waitFor(
+      win,
+      `document.body.innerText.includes("${expectedSlides - 1} / ${expectedSlides}")`,
+      "演示模式翻页",
+    );
     await clickButton(win, `(button) => button.getAttribute("aria-label") === "退出演示"`);
     await waitFor(win, `document.querySelector('[data-deck-pane="true"] [data-deck-stage="true"]')`, "退出演示模式");
     result.checks.deckPresent = { entered: true, paged: true, exited: true };

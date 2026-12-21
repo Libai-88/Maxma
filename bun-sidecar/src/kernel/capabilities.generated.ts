@@ -64,6 +64,7 @@ export const GENERATED_CUSTOM_TOOLS: readonly string[] = [
   "deck_apply",
   "deck_export",
   "deck_import",
+  "deck_templates",
   "code_search",
   "code_symbols",
   "code_definition",

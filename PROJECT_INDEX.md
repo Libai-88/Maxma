@@ -91,6 +91,7 @@ web/src/main.tsx
 - 文件、变更、命令面板通过 `workspaceRootsBus.ts` 同步工作区根列表变更；`changesModel.ts` 负责变更路径与分批暂存（重命名会同时带上旧路径）。
 - `components/workbench/design/` 是 Konva 设计画布，包含画板、图层、检查器、卡片抽屉、选择/分组、导出与 Agent 操作桥。
 - `components/workbench/deck/` 是工作台演示文稿：`DeckPane` 按容器宽度切宽/中/窄三档布局，缩略图栏、可编辑舞台与属性检查器共享同一份 `DeckDoc`；`useDeck` 负责撤销栈与 IndexedDB 自动保存，`deckAgentBridge` 让 Agent 的 `deck_*` 工具在当前会话真实面板上执行并跨窗口同步。文档模型与增量操作在 `lib/deck{Themes,Layouts,Operations,Storage}.ts`。
+- 演示模板：`dev_docs/deck-template-source/` 存版式结构稿（hugohe3/ppt-master，MIT），`scripts/gen-deck-templates.mjs` 编译出 `lib/deckTemplates/*.json` 与 `bun-sidecar/src/tools/deck-templates.json`。`lib/deckTokens.ts` 解析语义色 token，`lib/deckTemplateRuntime.ts` 把模板页转成 `DeckSlide`，`lib/deckTemplateStore.ts` 存用户自定义模板（独立 IndexedDB），`components/workbench/deck/DeckTemplateGallery.tsx` 是画廊 UI。
 - 桌面壳通过 preload bridge 提供文件系统、原生选择器、资源管理器定位与 `WebContentsView` 浏览器能力；纯 Web 形态按能力裁剪 Pane 并明确降级。
 
 ### 生成式 UI 约定
@@ -125,7 +126,7 @@ web/src/main.tsx
   - `shared.ts`、`permission-write.ts`、`session-lifecycle.ts`、`interaction.ts`、`settings-permission.ts`、`plan-goal.ts`、`session-tree.ts`、`context-export.ts`
   - `create-session.ts`、`subscribe.ts`、`session-rpc.ts`、`runtime-host.ts`、`model-auth.ts`、`model-scope.ts`、`packages.ts`
 - Kernel：`pi-session`、`prompt`、`events`、`approval-gate`、`permission-decision`、`plan`、`goal`、`task-graph`、`mcp`、`model`、`tools`、`skills`、`subagent`、`extensions`、`plugin-models`、`opencode-zen`、`kilo-free`、`persona-prompt`、`engine-info`、`shell-availability`、`shell-health`、`path-policy`、`command-policy`、`at-files`、`project-paths`、`project-trust`、`agent-audit`、`session-catalog`、`session-import` 等。
-- 工具：`tools/` 包含 `browser`、`canvas`、`canvas-broker`、`deck`、`deck-broker`、`deck-pptx`、`deck-import`、`code`、`cowork`、`doc`、`memory`、`memory-doc`、`merge-memory`、`remember-memory`、`office`、`office-edit`、`ooxml`、`pptx`、`patch`、`rules`、`stickers`、`web`。
+- 工具：`tools/` 包含 `browser`、`canvas`、`canvas-broker`、`deck`、`deck-broker`、`deck-pptx`、`deck-import`、`deck-templates.json`、`code`、`cowork`、`doc`、`memory`、`memory-doc`、`merge-memory`、`remember-memory`、`office`、`office-edit`、`ooxml`、`pptx`、`patch`、`rules`、`stickers`、`web`。
 - 引擎契约：`kernel/pi-contract.ts` 是 Maxma 引用 pi 名称的单一来源（导出符号、事件、工具、ThinkingLevel、provider api、settings 路径、RPC 方法、事件登记）。
 - 契约校验：`tests/pi-contract.test.ts`（对账已安装引擎）、`tests/engine-boundary.test.ts`（边界与版本/锁一致）、`tests/contract-snapshot.test.ts`（我方映射快照）。
 - 权限：四档 `read_only` / `ask` / `operate` / `auto` 在 kernel 内生效，语义见 [dev_docs/permission-modes.md](dev_docs/permission-modes.md)。

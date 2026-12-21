@@ -26,7 +26,7 @@ import { browserActTool, browserNavigateTool, browserReadTool, isBrowserAgentAva
 import { registerRememberMemoryTool } from "../tools/remember-memory";
 import { editOfficeFileTool, readOfficeFileTool, writeOfficeFileTool } from "../tools/office";
 import { canvasApplyTool, canvasExportTool, canvasReadTool, type CanvasToolContext } from "../tools/canvas";
-import { deckApplyTool, deckCreateTool, deckExportTool, deckImportTool, deckReadTool } from "../tools/deck";
+import { deckApplyTool, deckCreateTool, deckExportTool, deckImportTool, deckReadTool, deckTemplatesTool } from "../tools/deck";
 import { coworkUpdateStepsTool } from "../tools/cowork";
 import { codeDefinitionTool, codeDiagnosticsTool, codeReferencesTool, codeSearchTool, codeSymbolsTool } from "../tools/code";
 import { docReadTool, docSearchTool } from "../tools/doc";
@@ -102,6 +102,7 @@ export function buildPiCustomTools(
       canvasApplyTool(canvas),
       canvasExportTool(canvas),
       deckCreateTool(canvas),
+      deckTemplatesTool(),
       deckReadTool(canvas),
       deckApplyTool(canvas),
       deckExportTool(canvas),

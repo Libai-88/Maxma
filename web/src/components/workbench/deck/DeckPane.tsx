@@ -8,6 +8,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import {
   Download,
   FileInput,
+  LayoutTemplate,
   Loader2,
   Play,
   Plus,
@@ -18,8 +19,10 @@ import {
 
 import type { WorkbenchPaneProps } from '../paneProps'
 import type { DeckAspect, DeckDoc, DeckThemeId } from '@/types/deck'
+import type { DeckTemplatePack } from '@/types/deckTemplate'
 import { deckTheme } from '@/lib/deckThemes'
 import { deckStageSize, slideTitle } from '@/lib/deckLayouts'
+import { deckToTemplatePack, saveCustomTemplatePack } from '@/lib/deckTemplateStore'
 import { useDeck } from './useDeck'
 import { normalizeDeckSessionKey, registerDeckAgent } from './deckAgentBridge'
 import { DeckSlideRail } from './DeckSlideRail'
@@ -27,6 +30,7 @@ import { DeckInspector } from './DeckInspector'
 import { DeckStage } from './DeckStage'
 import { DeckSlideView } from './DeckSlideView'
 import { DeckPresenceBar } from './DeckPresenceBar'
+import { DeckTemplateGallery } from './DeckTemplateGallery'
 import { Button } from '@/components/ui/button'
 import { api } from '@/api'
 import { emitContextItem } from '@/context/contextBus'
@@ -43,7 +47,8 @@ export function DeckPane({ sessionId }: WorkbenchPaneProps) {
   const sessionKey = normalizeDeckSessionKey(sessionId)
   const deckState = useDeck(sessionKey)
   const deck = deckState.deck
-  const [panel, setPanel] = useState<'inspector' | 'present' | null>(null)
+  const [panel, setPanel] = useState<'inspector' | 'present' | 'templates' | null>(null)
+  const [templateMode, setTemplateMode] = useState<'deck' | 'page'>('page')
   const [busy, setBusy] = useState('')
   const [notice, setNotice] = useState<string | null>(null)
   const [error, setError] = useState('')
@@ -51,6 +56,7 @@ export function DeckPane({ sessionId }: WorkbenchPaneProps) {
   const [layoutMode, setLayoutMode] = useState<'wide' | 'medium' | 'narrow'>('wide')
   const hostRef = useRef<HTMLDivElement>(null)
   const importRef = useRef<HTMLInputElement>(null)
+  const templateImportRef = useRef<HTMLInputElement>(null)
   const deckRef = useRef(deckState)
   deckRef.current = deckState
 
@@ -137,6 +143,52 @@ export function DeckPane({ sessionId }: WorkbenchPaneProps) {
     } finally {
       setBusy('')
     }
+  }
+
+  /** 把一份 PPTX 存成模板：导入 → 转成模板包 → 落库，不切换当前文档。 */
+  async function importPptxAsTemplate(file: File) {
+    if (!file || busy) return
+    setBusy('template')
+    setError('')
+    try {
+      const result = await api.importDeck(file, file.name)
+      const pack = deckToTemplatePack(result.deck, { name: file.name.replace(/\.pptx$/i, ''), sourcePath: file.name })
+      if (pack.pages.length === 0) {
+        setError('这份 PPTX 没有可复用的版式（可能全是组合对象或 SmartArt）')
+        return
+      }
+      const saved = await saveCustomTemplatePack(pack)
+      setNotice(saved
+        ? `已存为模板「${pack.name}」，共 ${pack.pages.length} 页`
+        : '模板保存失败：本地存储不可用')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setBusy('')
+    }
+  }
+
+  function applyTemplatePack(pack: DeckTemplatePack) {
+    deckState.newDeck({
+      title: pack.name,
+      themeId: pack.themeId,
+      aspect: pack.aspect,
+      templateId: pack.id,
+    })
+    setPanel(null)
+    setNotice(`已用「${pack.name}」新建演示，共 ${pack.pages.length} 页`)
+  }
+
+  function applyTemplatePage(pack: DeckTemplatePack, pageIndex: number) {
+    const page = pack.pages[pageIndex]
+    const inserted = deckState.applyTemplatePage(pack, pageIndex, {
+      ...(slide ? { title: slideTitle(slide) } : {}),
+    })
+    if (!inserted) {
+      setError('插入模板页失败：可能已达到页数上限')
+      return
+    }
+    setNotice(`已插入「${page?.name ?? '模板页'}」`)
   }
 
   function addSlide() {
@@ -250,6 +302,15 @@ export function DeckPane({ sessionId }: WorkbenchPaneProps) {
             <Plus className="size-3.5" />
           </Button>
           <Button
+            variant={panel === 'templates' ? 'secondary' : 'ghost'}
+            size="icon-xs"
+            aria-label="模板"
+            title="模板"
+            onClick={() => setPanel(panel === 'templates' ? null : 'templates')}
+          >
+            <LayoutTemplate className="size-3.5" />
+          </Button>
+          <Button
             variant={presenting ? 'secondary' : 'ghost'}
             size="icon-xs"
             aria-label={presenting ? '退出演示' : '演示模式'}
@@ -280,6 +341,19 @@ export function DeckPane({ sessionId }: WorkbenchPaneProps) {
         }}
       />
 
+      <input
+        ref={templateImportRef}
+        type="file"
+        accept=".pptx"
+        className="hidden"
+        aria-label="选择要存为模板的 PPTX"
+        onChange={(event) => {
+          const file = event.target.files?.[0]
+          event.target.value = ''
+          if (file) void importPptxAsTemplate(file)
+        }}
+      />
+
       {(error || notice) && (
         <div className={cn(
           'mx-2 mt-2 flex items-start justify-between gap-2 rounded-md border px-2 py-1.5 text-micro',
@@ -290,7 +364,35 @@ export function DeckPane({ sessionId }: WorkbenchPaneProps) {
         </div>
       )}
 
-      {presenting && slide ? (
+      {panel === 'templates' ? (
+        <div className="flex min-h-0 flex-1 flex-col pt-2">
+          <div className="flex shrink-0 items-center gap-1 px-2 pb-1.5">
+            {(['page', 'deck'] as const).map((mode) => (
+              <Button
+                key={mode}
+                variant={templateMode === mode ? 'secondary' : 'ghost'}
+                size="xs"
+                onClick={() => setTemplateMode(mode)}
+              >
+                {mode === 'page' ? '插入单页' : '整份新建'}
+              </Button>
+            ))}
+            <span className="ml-auto text-micro text-muted-foreground">
+              {templateMode === 'page' ? '插到当前页之后' : '替换为新演示'}
+            </span>
+          </div>
+          <DeckTemplateGallery
+            mode={templateMode}
+            aspect={deck.aspect}
+            themeId={deck.themeId}
+            previewWidth={hostRef.current?.clientWidth ?? 640}
+            onApplyPack={applyTemplatePack}
+            onApplyPage={applyTemplatePage}
+            onImportTemplate={() => templateImportRef.current?.click()}
+            busy={busy === 'template'}
+          />
+        </div>
+      ) : presenting && slide ? (
         <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 bg-[var(--nd-paper-sunken)] p-4">
           <DeckSlideView
             slide={slide}

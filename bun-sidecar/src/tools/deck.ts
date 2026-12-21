@@ -12,6 +12,9 @@ import { PathPolicy } from "../kernel/path-policy";
 import { deckCommandBroker, type DeckCommandReply } from "./deck-broker";
 import { exportDeckToPptx } from "./deck-pptx";
 import { importPptxToDeck } from "./deck-import";
+// 模板清单由 scripts/gen-deck-templates.mjs 生成。用静态 import 而不是运行时读文件：
+// sidecar 会被 bun 打成单个 server.js，运行时读同目录 JSON 在便携包里必然找不到。
+import deckTemplateManifest from "./deck-templates.json";
 
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 const IMAGE_MIME: Record<string, string> = {
@@ -149,6 +152,26 @@ const SLIDE_SEED_SCHEMA = {
     "title、subtitle、bullets 字符串数组、notes；table={rows:[[...]],headerRow}；chart={chartType:bar|line|pie,labels,series:[{name,values}]}；quote/attribution。",
 };
 
+export function deckTemplatesTool(): MaxmaToolDescriptor {
+  return {
+    name: "deck_templates",
+    label: "查看演示模板",
+    description:
+      "列出可用的演示模板包与各自的版式页。返回每套模板的 id、名称、画布比例、页数与页面版式清单。" +
+      "做整份 PPT 前先调用它挑模板，再把 id 传给 deck_create 的 templateId，就能直接得到一套专业版式，" +
+      "不必从空白封面逐页拼。模板来自 hugohe3/ppt-master（MIT）。",
+    parameters: {
+      type: "object",
+      properties: {},
+      additionalProperties: false,
+    },
+    approval: "read",
+    async execute(): Promise<MaxmaToolResult> {
+      return text({ ok: true, ...deckTemplateManifest });
+    },
+  };
+}
+
 export function deckCreateTool(context: DeckToolContext): MaxmaToolDescriptor {
   return {
     name: "deck_create",
@@ -156,6 +179,8 @@ export function deckCreateTool(context: DeckToolContext): MaxmaToolDescriptor {
     description:
       "在当前会话的工作台里新建一份可编辑演示文稿，并自动打开「演示」面板。返回 deckId、revision 与摘要。" +
       "themeId 可选 midnight/paper/forest/clay/ink；aspect 可选 16:9/4:3。" +
+      "templateId 可传 deck_templates 返回的内置模板包 ID（如 report_core、presentation_core、presentation_core_43），" +
+      "会按该模板整份铺开所有版式页；此时 aspect 与 themeId 缺省跟随模板。" +
       "做整份 PPT 时：先调用 deck_create 建封面，再用 deck_apply 的 add_slide 每次加一页（每次调用只加一页），" +
       "这样用户能实时看到页面逐页出现；不要在聊天里只输出 Markdown 或只写 pptx 文件。",
     parameters: {
@@ -165,9 +190,14 @@ export function deckCreateTool(context: DeckToolContext): MaxmaToolDescriptor {
         subtitle: { type: "string", description: "副标题（可选）" },
         aspect: { type: "string", enum: ["16:9", "4:3"] },
         themeId: { type: "string", enum: ["midnight", "paper", "forest", "clay", "ink"] },
+        templateId: {
+          type: "string",
+          description: "可选：内置模板包 ID，来自 deck_templates；传了则按模板整份铺开页面",
+        },
         slides: { type: "array", maxItems: 40, items: SLIDE_SEED_SCHEMA, description: "可选：初始页面；缺省只创建封面" },
       },
-      required: ["title"],
+      // 带 templateId 时标题可省略（用模板名兜底）。
+      required: [],
       additionalProperties: false,
     },
     approval: "write",

@@ -10,14 +10,36 @@ description: 在工作台「演示」面板里制作演示文稿：逐页生成�
 
 ## 工具与顺序
 
-1. `deck_create(title, subtitle?, themeId?, aspect?)` 建封面，面板会自动打开。
+1. `deck_create(title?, subtitle?, themeId?, aspect?, templateId?)` 建文档，面板会自动打开。
    - `themeId`：`midnight`（深空青）/ `paper`（暖纸）/ `forest`（苔原）/ `clay`（陶土）/ `ink`（墨白）
    - `aspect`：`16:9`（默认）或 `4:3`
+   - `templateId`：内置模板包 ID，见下方「用模板起步」
 2. `deck_apply({ operations: [ { op: "add_slide", ... } ] })` 逐页添加。
    **一次只加一页**：用户能实时看到页面出现，中途可以喊停、改方向或直接编辑。
 3. 要改已有内容：先 `deck_read` 拿 `slideId` 与 `elementId`，再 `deck_apply` 修改。
 4. 全部完成后 `deck_export` 导出原生可编辑 .pptx。
 5. 用户已有 PPT 要改：`deck_import({ filePath })` 导入为可编辑文档。
+
+## 用模板起步
+
+正式材料（对外汇报、方案评审、客户提案、路演）先 `deck_templates` 看可用模板，
+挑一套把 `id` 传给 `deck_create` 的 `templateId`，得到的是**整份排好版式的文档**，
+之后照常用 `deck_apply` 逐页填内容。
+
+| 模板 | 比例 | 页数 | 适合 |
+| --- | --- | --- | --- |
+| `report_core` | 16:9 | 13 | 周报、复盘、评审；自带页眉页脚与页码 |
+| `presentation_core` | 16:9 | 20 | 通用提案与宣讲；含封面、目录、对比、KPI、流程、图表、表格 |
+| `presentation_core_43` | 4:3 | 16 | 投影仪、课堂、学术汇报 |
+
+要点：
+
+- 模板页的元素是普通可编辑元素，改文字/颜色/位置与手绘页完全一样。
+- 模板颜色是语义 token，`set_theme` 换主题时整份自动跟着换，不必逐元素改色。
+- 传了 `templateId` 时 `aspect` 与 `themeId` 缺省跟随模板；显式传值可覆盖。
+- 模板铺开的页数是「骨架」，不是最终篇幅：多余的页用 `remove_slide` 删，
+  不够就 `add_slide` 补，**不要为了凑页数硬填内容**。
+- 用户自己导入的 PPTX 想复用版式，可在演示面板「模板」里「导入自己的 PPTX 为模板」。
 
 ## 版式与字段
 
@@ -72,3 +94,4 @@ description: 在工作台「演示」面板里制作演示文稿：逐页生成�
 - 不要用 `write_office_file` 生成固定模板 PPT 代替演示面板。
 - 不要把幻灯片做成图片或截图：元素必须保持可编辑。
 - 不要在聊天里贴整份 PPTX 的 XML。
+- 不要在没看 `deck_templates` 的情况下自己编造 `templateId`。

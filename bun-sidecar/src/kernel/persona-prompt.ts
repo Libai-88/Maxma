@@ -62,6 +62,7 @@ function deckPrompt(): string {
     "流程固定：先 `read` 技能 `deck`（直接读，不要先问），再 `deck_create` 建封面，然后用 `deck_apply` 的 `add_slide` **每次只加一页**逐页生成——用户能实时看到页面出现，也就能在中途喊停或改方向。",
     "修改已有页面/元素前先 `deck_read` 拿 `slideId` 与 `elementId`，不要猜 ID；编辑已有内容时把上次返回的 `revision` 作为 `baseRevision` 传回，冲突会报错，重新 `deck_read` 后再改。",
     "最后一页做完再 `deck_export` 导出 .pptx 交付；用户要导入已有 PPT 时用 `deck_import`。",
+    "用户要**正式/对外/有设计感**的成套材料时，先 `deck_templates` 看内置模板，挑一套把 id 传给 `deck_create` 的 `templateId`——比从空白封面逐页拼更接近可用成品。模板自带版式与配色，之后照常用 `deck_apply` 逐页填内容。",
     "只是解释概念、写大纲或做流程图时不要占用演示面板。",
   ].join("\n");
 }

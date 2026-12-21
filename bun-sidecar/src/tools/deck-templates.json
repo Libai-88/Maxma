@@ -1,0 +1,281 @@
+{
+  "source": "hugohe3/ppt-master",
+  "license": "MIT",
+  "packs": [
+    {
+      "id": "report_core",
+      "name": "报告核心",
+      "summary": "带页眉页脚与页码的报告版式，适合周报、复盘、评审材料。",
+      "aspect": "16:9",
+      "themeId": "paper",
+      "pageCount": 13,
+      "pages": [
+        {
+          "layout": "cover",
+          "name": "封面",
+          "role": "cover"
+        },
+        {
+          "layout": "section_divider",
+          "name": "章节页",
+          "role": "section"
+        },
+        {
+          "layout": "agenda",
+          "name": "目录",
+          "role": "section"
+        },
+        {
+          "layout": "title_content",
+          "name": "标题与正文",
+          "role": "content"
+        },
+        {
+          "layout": "two_content",
+          "name": "双栏正文",
+          "role": "content"
+        },
+        {
+          "layout": "three_block",
+          "name": "三区块",
+          "role": "content"
+        },
+        {
+          "layout": "kpi_row",
+          "name": "指标行",
+          "role": "data"
+        },
+        {
+          "layout": "chart_insight",
+          "name": "图表洞察",
+          "role": "data"
+        },
+        {
+          "layout": "table_summary",
+          "name": "表格汇总",
+          "role": "data"
+        },
+        {
+          "layout": "process_timeline",
+          "name": "流程时间轴",
+          "role": "content"
+        },
+        {
+          "layout": "matrix_2x2",
+          "name": "四象限",
+          "role": "data"
+        },
+        {
+          "layout": "appendix",
+          "name": "附录",
+          "role": "content"
+        },
+        {
+          "layout": "closing",
+          "name": "结尾",
+          "role": "closing"
+        }
+      ]
+    },
+    {
+      "id": "presentation_core",
+      "name": "演示核心",
+      "summary": "通用 16:9 版式，覆盖封面、目录、对比、KPI、流程、图表与表格。",
+      "aspect": "16:9",
+      "themeId": "midnight",
+      "pageCount": 20,
+      "pages": [
+        {
+          "layout": "title_slide",
+          "name": "封面",
+          "role": "cover"
+        },
+        {
+          "layout": "title_content",
+          "name": "标题与正文",
+          "role": "content"
+        },
+        {
+          "layout": "section_header",
+          "name": "章节页",
+          "role": "section"
+        },
+        {
+          "layout": "two_content",
+          "name": "双栏正文",
+          "role": "content"
+        },
+        {
+          "layout": "comparison",
+          "name": "对比",
+          "role": "content"
+        },
+        {
+          "layout": "title_only",
+          "name": "仅标题",
+          "role": "content"
+        },
+        {
+          "layout": "blank",
+          "name": "空白",
+          "role": "blank"
+        },
+        {
+          "layout": "content_caption",
+          "name": "正文与图注",
+          "role": "content"
+        },
+        {
+          "layout": "picture_caption",
+          "name": "图片与图注",
+          "role": "image"
+        },
+        {
+          "layout": "hero_statement",
+          "name": "主视觉宣言",
+          "role": "image"
+        },
+        {
+          "layout": "editorial_split",
+          "name": "图文分栏",
+          "role": "image"
+        },
+        {
+          "layout": "three_card",
+          "name": "三卡",
+          "role": "content"
+        },
+        {
+          "layout": "kpi_dashboard",
+          "name": "指标看板",
+          "role": "data"
+        },
+        {
+          "layout": "process_timeline",
+          "name": "流程时间轴",
+          "role": "content"
+        },
+        {
+          "layout": "data_story",
+          "name": "数据叙事",
+          "role": "data"
+        },
+        {
+          "layout": "title_picture",
+          "name": "标题与图片",
+          "role": "image"
+        },
+        {
+          "layout": "two_picture_caption",
+          "name": "双图与图注",
+          "role": "image"
+        },
+        {
+          "layout": "screenshot_focus",
+          "name": "截图聚焦",
+          "role": "image"
+        },
+        {
+          "layout": "chart_insight",
+          "name": "图表洞察",
+          "role": "data"
+        },
+        {
+          "layout": "table_summary",
+          "name": "表格汇总",
+          "role": "data"
+        }
+      ]
+    },
+    {
+      "id": "presentation_core_43",
+      "name": "演示核心 4:3",
+      "summary": "面向投影仪与会议室的 4:3 版式，适合课堂与学术汇报。",
+      "aspect": "4:3",
+      "themeId": "ink",
+      "pageCount": 16,
+      "pages": [
+        {
+          "layout": "title_slide",
+          "name": "封面",
+          "role": "cover"
+        },
+        {
+          "layout": "title_content",
+          "name": "标题与正文",
+          "role": "content"
+        },
+        {
+          "layout": "section_header",
+          "name": "章节页",
+          "role": "section"
+        },
+        {
+          "layout": "two_content",
+          "name": "双栏正文",
+          "role": "content"
+        },
+        {
+          "layout": "comparison",
+          "name": "对比",
+          "role": "content"
+        },
+        {
+          "layout": "title_only",
+          "name": "仅标题",
+          "role": "content"
+        },
+        {
+          "layout": "blank",
+          "name": "空白",
+          "role": "blank"
+        },
+        {
+          "layout": "content_caption",
+          "name": "正文与图注",
+          "role": "content"
+        },
+        {
+          "layout": "picture_caption",
+          "name": "图片与图注",
+          "role": "image"
+        },
+        {
+          "layout": "hero_statement",
+          "name": "主视觉宣言",
+          "role": "image"
+        },
+        {
+          "layout": "three_card",
+          "name": "三卡",
+          "role": "content"
+        },
+        {
+          "layout": "kpi_grid",
+          "name": "指标网格",
+          "role": "data"
+        },
+        {
+          "layout": "process_timeline",
+          "name": "流程时间轴",
+          "role": "content"
+        },
+        {
+          "layout": "stacked_split",
+          "name": "上下分栏",
+          "role": "content"
+        },
+        {
+          "layout": "chart_insight",
+          "name": "图表洞察",
+          "role": "data"
+        },
+        {
+          "layout": "table_summary",
+          "name": "表格汇总",
+          "role": "data"
+        }
+      ]
+    }
+  ]
+}

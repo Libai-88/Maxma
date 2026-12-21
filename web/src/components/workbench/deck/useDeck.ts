@@ -11,6 +11,7 @@ import type {
   DeckSummary,
   DeckThemeId,
 } from '@/types/deck'
+import { DECK_MAX_SLIDES } from '@/types/deck'
 import {
   applyDeckTheme,
   createDeckDoc,
@@ -20,6 +21,8 @@ import {
   slideTitle,
 } from '@/lib/deckLayouts'
 import { deckTheme, isDeckThemeId } from '@/lib/deckThemes'
+import { slideFromTemplate, deckTemplatePack } from '@/lib/deckTemplateRuntime'
+import type { DeckTemplatePack } from '@/types/deckTemplate'
 import {
   applyDeckOperations,
   summarizeDeck,
@@ -86,7 +89,8 @@ export interface DeckController {
   beginHistory: () => void
   undo: () => void
   redo: () => void
-  newDeck: (params?: { title?: string; subtitle?: string; themeId?: DeckThemeId; aspect?: DeckAspect }) => DeckDoc
+  newDeck: (params?: { title?: string; subtitle?: string; themeId?: DeckThemeId; aspect?: DeckAspect; templateId?: string }) => DeckDoc
+  applyTemplatePage: (pack: DeckTemplatePack, pageIndex: number, options?: { afterSlideId?: string; title?: string }) => DeckSlide | null
   switchDeck: (deckId: string) => Promise<void>
   importDeckDoc: (raw: unknown, sourcePath?: string) => DeckDoc
   deleteCurrentDeck: () => Promise<void>
@@ -101,10 +105,15 @@ function clip(value: unknown, max: number): string {
 }
 
 function buildDeckFromCreate(params: Record<string, unknown>): DeckDoc {
-  const title = clip(params.title, 160) || '未命名演示'
+  const template = deckTemplatePack(params.templateId)
+  const title = clip(params.title, 160) || (template ? template.name : '未命名演示')
   const subtitle = clip(params.subtitle, 400)
-  const aspect: DeckAspect = params.aspect === '4:3' ? '4:3' : '16:9'
-  const themeId: DeckThemeId = isDeckThemeId(params.themeId) ? params.themeId : 'midnight'
+  const aspect: DeckAspect = params.aspect === '4:3'
+    ? '4:3'
+    : params.aspect === '16:9' ? '16:9' : template?.aspect ?? '16:9'
+  const themeId: DeckThemeId = isDeckThemeId(params.themeId)
+    ? params.themeId
+    : template?.themeId ?? 'midnight'
   const theme = deckTheme(themeId)
   const now = Date.now()
   const seeds = Array.isArray(params.slides) ? params.slides.slice(0, 40) : []
@@ -114,6 +123,14 @@ function buildDeckFromCreate(params: Record<string, unknown>): DeckDoc {
       if (!seed || typeof seed !== 'object' || Array.isArray(seed)) return []
       return [createSlideFromSeed(seed as Record<string, unknown>, theme, aspect)]
     })
+  } else if (template) {
+    // 按模板建文档：整份模板铺开，第一页用用户给的标题。
+    slides = template.pages.map((page, index) => slideFromTemplate(page, {
+      aspect,
+      themeId,
+      sourceAspect: template.aspect,
+      ...(index === 0 ? { title, ...(subtitle ? { subtitle } : {}) } : {}),
+    }))
   } else {
     slides = []
   }
@@ -472,15 +489,64 @@ export function useDeck(sessionKey: string): DeckController {
     void saveDeck(loaded)
   }, [loadDeckIntoState])
 
-  const newDeck = useCallback((params?: { title?: string; subtitle?: string; themeId?: DeckThemeId; aspect?: DeckAspect }) => {
+  const newDeck = useCallback((params?: {
+    title?: string
+    subtitle?: string
+    themeId?: DeckThemeId
+    aspect?: DeckAspect
+    templateId?: string
+  }) => {
     const current = deckRef.current
     if (current) void saveDeck(current)
-    const next = createDeckDoc(params ?? {})
+    // 带模板时走 buildDeckFromCreate：它会按模板铺开整份页面。
+    const next = params?.templateId
+      ? buildDeckFromCreate(params as Record<string, unknown>)
+      : createDeckDoc(params ?? {})
     saveActiveDeckId(keyRef.current, next.id)
     loadDeckIntoState(next)
     void saveDeck(next)
     return next
   }, [loadDeckIntoState])
+
+  /**
+   * 把模板页插到当前页之后。
+   *
+   * 走 commit 而不是直接改 slides：模板页同样是普通 DeckSlide，插入后立刻进入
+   * 撤销栈与自动保存，用户能一键撤回。文本槽用当前页标题兜底，避免插进来一整页
+   * 占位文案。
+   */
+  const applyTemplatePage = useCallback((
+    pack: DeckTemplatePack,
+    pageIndex: number,
+    options?: { afterSlideId?: string; title?: string },
+  ): DeckSlide | null => {
+    const page = pack.pages[pageIndex]
+    if (!page) return null
+    const current = deckRef.current
+    if (!current) return null
+    const afterSlideId = options?.afterSlideId ?? selectedSlideRef.current ?? undefined
+    const title = clip(options?.title, 220) || undefined
+    const slide = slideFromTemplate(page, {
+      aspect: current.aspect,
+      themeId: current.themeId,
+      sourceAspect: pack.aspect,
+      ...(title ? { title } : {}),
+    })
+    const next = commit((deckNow) => {
+      if (deckNow.slides.length >= DECK_MAX_SLIDES) return null
+      const slides = [...deckNow.slides]
+      let insertAt = slides.length
+      if (afterSlideId) {
+        const found = slides.findIndex((item) => item.id === afterSlideId)
+        if (found >= 0) insertAt = found + 1
+      }
+      slides.splice(insertAt, 0, slide)
+      return { ...deckNow, slides, revision: deckNow.revision + 1 }
+    })
+    if (!next) return null
+    selectSlide(slide.id)
+    return slide
+  }, [commit, selectSlide])
 
   const importDeckDoc = useCallback((raw: unknown, sourcePath?: string): DeckDoc => {
     const normalized = normalizeDeckDoc(raw)
@@ -607,6 +673,7 @@ export function useDeck(sessionKey: string): DeckController {
     undo,
     redo,
     newDeck,
+    applyTemplatePage,
     switchDeck,
     importDeckDoc,
     deleteCurrentDeck,
