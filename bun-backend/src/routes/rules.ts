@@ -14,6 +14,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { getApiDataDir, getConfigDir } from "../app-paths";
+import { validateRulePattern } from "../services/rule-engine";
 
 interface Rule {
   id: string;
@@ -147,6 +148,11 @@ export function createRulesRoutes(): Hono {
     if (!body.name || !body.description || !body.language || !body.severity) {
       return c.json({ detail: "name, description, language, severity 为必填字段" }, 422);
     }
+    // 正则必须能编译：规则现在真的会跑，坏正则会静默失效，必须在入口挡住。
+    const patternCheck = validateRulePattern(body.pattern);
+    if (!patternCheck.ok) {
+      return c.json({ detail: patternCheck.error }, 422);
+    }
     const ruleId = body.id || `custom-${crypto.randomUUID().slice(0, 8).replace(/-/g, "")}`;
     if (loadBuiltinRules().some((r) => r.id === ruleId)) {
       return c.json({ detail: `规则 ID '${ruleId}' 与内置规则冲突` }, 409);
@@ -179,6 +185,11 @@ export function createRulesRoutes(): Hono {
       return c.json({ detail: `规则 '${ruleId}' 不存在` }, 404);
     }
     const body = (await c.req.json().catch(() => ({}))) as Partial<Rule>;
+    // 正则必须能编译：规则现在真的会跑，坏正则会静默失效，必须在入口挡住。
+    const patternCheck = validateRulePattern(body.pattern);
+    if (!patternCheck.ok) {
+      return c.json({ detail: patternCheck.error }, 422);
+    }
     const updates = Object.fromEntries(
       Object.entries(body).filter(([, v]) => v !== undefined && v !== null),
     );

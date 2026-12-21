@@ -25,6 +25,8 @@ export type WorkspaceErrorCode =
   | "FILE_CONFLICT"
   | "FILE_WRITE_FAILED"
   | "FILE_TOO_LARGE"
+  | "FILE_EXISTS"
+  | "DIR_NOT_EMPTY"
   | "BINARY_NOT_PREVIEWABLE"
   | "WORKSPACE_ROOT_NOT_FOUND";
 
@@ -159,6 +161,62 @@ export function resolveWorkspacePath(root: WorkspaceRoot, relative: string, allo
     if (error instanceof WorkspaceError) throw error;
     fail("PATH_INVALID", 404, "路径不可访问");
   }
+}
+
+/**
+ * 解析「尚不存在的目标路径」，用于新建与移动目的地。
+ *
+ * 与 resolveWorkspacePath 的差别只有一点：**最后一段允许不存在**（那是要创建的
+ * 名字），但它的父目录必须存在且逐段通过同样的符号链接/越界校验。
+ *
+ * 为什么不能放宽到「任意段可缺失」：那等于允许自动创建多级目录，
+ * 一个打错的路径就会在工作区里留下一串垃圾目录。父目录必须由用户先建。
+ */
+export function resolveWritablePath(root: WorkspaceRoot, relative: string): string {
+  const segments = splitRelativePath(relative, false);
+  if (segments.length === 0) fail("PATH_INVALID", 400, "目标路径不能为空");
+  try {
+    fs.accessSync(root.realpath, fs.constants.R_OK);
+  } catch {
+    fail("WORKSPACE_ROOT_NOT_FOUND", 404, "工作区根不存在或不可访问");
+  }
+
+  const parentSegments = segments.slice(0, -1);
+  let parent = root.realpath;
+  for (const segment of parentSegments) {
+    parent = path.join(parent, segment);
+    let stat: fs.Stats;
+    try {
+      stat = fs.lstatSync(parent);
+    } catch {
+      fail("PATH_INVALID", 404, "上级目录不存在");
+    }
+    if (stat.isSymbolicLink()) {
+      fail("PATH_OUTSIDE_ROOT", 403, "P0 不跟随符号链接或目录联接");
+    }
+    if (!stat.isDirectory()) fail("PATH_INVALID", 400, "上级路径不是目录");
+  }
+
+  // 父目录先按 realpath 归一，再拼最后一段——这样越界判断用的是真实位置。
+  let canonicalParent: string;
+  try {
+    canonicalParent = fs.realpathSync.native(parent);
+    assertInsideRoot(root, canonicalParent);
+  } catch (error) {
+    if (error instanceof WorkspaceError) throw error;
+    fail("PATH_INVALID", 404, "上级目录不可访问");
+  }
+
+  const target = path.join(canonicalParent, segments[segments.length - 1]!);
+  // 目标若已存在，仍要确认它不是指向根外的链接（否则删除会误伤）。
+  try {
+    const stat = fs.lstatSync(target);
+    if (stat.isSymbolicLink()) fail("PATH_OUTSIDE_ROOT", 403, "P0 不跟随符号链接或目录联接");
+  } catch (error) {
+    if (error instanceof WorkspaceError) throw error;
+    // 不存在是正常情况：这正是要创建的目标。
+  }
+  return target;
 }
 
 function relativeDisplay(root: WorkspaceRoot, fullPath: string): string {
@@ -407,6 +465,105 @@ export function writeTextFile(
     mtime: next.mtimeMs,
     size: next.size,
     hash: hashBuffer(Buffer.from(content, "utf8")),
+  };
+}
+
+/**
+ * 新建文件或目录。
+ *
+ * `kind="file"` 时用 `flag: "wx"` 独占创建：已存在就报错，绝不覆盖用户内容。
+ * 父目录必须已存在——自动创建多级目录会让「打错一个路径」变成一堆垃圾目录。
+ */
+export function createEntry(
+  root: WorkspaceRoot,
+  relative: string,
+  kind: "file" | "dir",
+): { path: string; kind: "file" | "dir" } {
+  // 目标本身就是要创建的名字，所以用「允许末段不存在」的解析。
+  const fullPath = resolveWritablePath(root, relative);
+  blockerOf(fullPath);
+  if (fs.existsSync(fullPath)) fail("FILE_EXISTS", 409, "同名文件或目录已存在");
+  const parent = path.dirname(fullPath);
+  if (!fs.existsSync(parent)) fail("PATH_INVALID", 404, "上级目录不存在，请先创建目录");
+  try {
+    if (kind === "dir") fs.mkdirSync(fullPath);
+    else fs.writeFileSync(fullPath, "", { encoding: "utf8", flag: "wx" });
+  } catch {
+    fail("FILE_WRITE_FAILED", 500, "创建失败，请检查磁盘权限");
+  }
+  return { path: relativeDisplay(root, fullPath), kind };
+}
+
+/**
+ * 删除文件或目录。
+ *
+ * 目录只在**空**时删除：递归删除是最容易误伤的操作，交给用户自己先清空。
+ * 想强制递归的场景应该走命令运行器，那里有显式确认。
+ */
+export function deleteEntry(root: WorkspaceRoot, relative: string): { path: string } {
+  const fullPath = resolveWorkspacePath(root, relative);
+  // 删除比写入更危险：根目录本身绝不允许删。
+  if (path.resolve(fullPath) === path.resolve(root.path)) {
+    fail("PATH_INVALID", 400, "不能删除工作区根目录");
+  }
+  blockerOf(fullPath);
+  const stat = fs.existsSync(fullPath) ? fs.lstatSync(fullPath) : null;
+  if (!stat) fail("PATH_INVALID", 404, "目标不存在");
+  if (stat.isSymbolicLink()) {
+    // 只删链接本身，不跟随到目标。
+    fs.unlinkSync(fullPath);
+    return { path: relativeDisplay(root, fullPath) };
+  }
+  if (stat.isDirectory()) {
+    const children = fs.readdirSync(fullPath);
+    if (children.length > 0) fail("DIR_NOT_EMPTY", 409, "目录非空；请先清空内容再删除");
+    fs.rmdirSync(fullPath);
+    return { path: relativeDisplay(root, fullPath) };
+  }
+  fs.unlinkSync(fullPath);
+  return { path: relativeDisplay(root, fullPath) };
+}
+
+/**
+ * 重命名或移动（同一工作区内）。
+ *
+ * 目标已存在时拒绝，不静默覆盖——覆盖用户文件是不可逆的。
+ * 跨设备移动（EXDEV）用「复制 + 删除」兜底，但同盘重命名走 rename 最快。
+ */
+export function moveEntry(
+  root: WorkspaceRoot,
+  fromRelative: string,
+  toRelative: string,
+): { from: string; to: string } {
+  const fromPath = resolveWorkspacePath(root, fromRelative);
+  // 目的地通常还不存在（这正是移动的意义），用「允许末段不存在」的解析。
+  const toPath = resolveWritablePath(root, toRelative);
+  if (path.resolve(fromPath) === path.resolve(root.path)) {
+    fail("PATH_INVALID", 400, "不能移动工作区根目录");
+  }
+  blockerOf(fromPath);
+  blockerOf(toPath);
+  if (!fs.existsSync(fromPath)) fail("PATH_INVALID", 404, "源路径不存在");
+  if (fs.existsSync(toPath)) fail("FILE_EXISTS", 409, "目标路径已存在");
+  if (!fs.existsSync(path.dirname(toPath))) fail("PATH_INVALID", 404, "目标上级目录不存在");
+  // 目录不能移进自己的子目录：那会让源变成不可达的孤儿。
+  const fromResolved = path.resolve(fromPath);
+  const toResolved = path.resolve(toPath);
+  if (toResolved.startsWith(`${fromResolved}${path.sep}`)) {
+    fail("PATH_INVALID", 400, "不能把目录移动到它自己的子目录里");
+  }
+  try {
+    fs.renameSync(fromPath, toPath);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code !== "EXDEV") fail("FILE_WRITE_FAILED", 500, "移动失败，请检查磁盘权限");
+    // 跨盘：复制后删源。
+    fs.cpSync(fromPath, toPath, { recursive: true });
+    fs.rmSync(fromPath, { recursive: true, force: true });
+  }
+  return {
+    from: relativeDisplay(root, fromPath),
+    to: relativeDisplay(root, toPath),
   };
 }
 

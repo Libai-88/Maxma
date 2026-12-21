@@ -4,6 +4,7 @@ import { TooltipProvider } from '@/components/ui/tooltip'
 import { Toaster } from '@/components/ui/sonner'
 import { ErrorBoundary } from '@/components/common/ErrorBoundary'
 import { ConfirmDialog } from '@/components/common/ConfirmDialog'
+import { PromptDialog } from '@/components/common/PromptDialog'
 import { Sidebar } from '@/components/layout/Sidebar'
 import { KannaSidebar } from '@/components/layout/KannaSidebar'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -161,6 +162,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       )}
       <Toaster position="bottom-right" />
       <ConfirmDialog />
+      <PromptDialog />
       {mediaEverOpened && (
         <Suspense fallback={null}>
           <MediaViewer />

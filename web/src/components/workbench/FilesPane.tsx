@@ -19,7 +19,7 @@ import { FilePreview, type EditorDraft, type PreviewData, type PreviewTab } from
 import type { OfficeFormat, OfficeSelection } from './OfficePreview'
 import { FileTree } from './FileTree'
 import { FilesToolbar } from './FilesToolbar'
-import { FilesContextMenu } from './FilesContextMenu'
+import { FilesContextMenu, type FilesMenuAction } from './FilesContextMenu'
 import { SplitFrame } from './SplitFrame'
 import {
   buildWorkspaceCodeIndex,
@@ -34,6 +34,7 @@ import {
   saveWorkspaceSnapshot,
 } from './workspaceDraftCache'
 import { confirmAction } from '@/components/common/ConfirmDialog'
+import { useFileMutations } from './useFileMutations'
 import { useTransientNotice } from './useTransientNotice'
 import { notifyWorkspaceRootsChanged } from './workspaceRootsBus'
 import {
@@ -623,10 +624,27 @@ export function FilesPane({ sessionId }: WorkbenchPaneProps) {
     setRevealPath({ path: hit.relPath, token: Date.now() })
   }
 
-  function contextAction(action: 'open' | 'reveal' | 'copy' | 'chat', entry: WorkspaceTreeEntry) {
+  /** 让文件树重新拉取：bump refreshToken 即可，树自己会重载。 */
+  function refreshAfterWrite() {
+    setRefreshToken((token) => token + 1)
+  }
+
+  const fileMutations = useFileMutations({
+    activeRoot,
+    onRefresh: refreshAfterWrite,
+    onError: setError,
+    onNotice: notify,
+    onFileRemoved: (path) => void closeTab(path),
+  })
+
+  function contextAction(action: FilesMenuAction, entry: WorkspaceTreeEntry) {
     setMenu(null)
     if (action === 'open') { openFile(entry); return }
     if (action === 'reveal') { revealEntry(entry); return }
+    if (action === 'new-file') { void fileMutations.createInDirectory(entry.path, 'file'); return }
+    if (action === 'new-folder') { void fileMutations.createInDirectory(entry.path, 'dir'); return }
+    if (action === 'rename') { void fileMutations.renameEntry(entry); return }
+    if (action === 'delete') { void fileMutations.deleteEntry(entry); return }
     if (!activeRoot) return
     if (action === 'copy') {
       void navigator.clipboard.writeText(entry.path).then(

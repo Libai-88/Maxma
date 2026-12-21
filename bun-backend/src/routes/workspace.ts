@@ -23,7 +23,10 @@ import {
   type WorkspaceRoot,
 } from "../services/workspace-store";
 import {
+  createEntry,
+  deleteEntry,
   listTree,
+  moveEntry,
   readBlobFile,
   readTextFile,
   resolveWorkspacePath,
@@ -146,6 +149,63 @@ export function createWorkspaceRoutes(): Hono {
       const root = rootFor(c, c.req.query("root_id") ?? "");
       touchWorkspaceRoot(root.id);
       return c.json({ file: readTextFile(root, c.req.query("path") ?? "") });
+    } catch (error) {
+      return workspaceError(c, error);
+    }
+  });
+
+  // ── 工作区写操作：新建 / 删除 / 移动 ────────────────────────────────
+  // 此前只有 PUT /api/workspace/file（写已有文件），文件面板在结构上是只读的：
+  // 想新建一个文件必须让 Agent 动手。这三个端点补上用户自己的写能力。
+  app.post("/api/workspace/entry", async (c) => {
+    try {
+      const body = await c.req.json<{
+        root_id?: string;
+        path?: string;
+        kind?: string;
+      }>().catch(() => null);
+      if (!body || typeof body !== "object") {
+        throw new WorkspaceError("PATH_INVALID", 400, "请求体必须是 JSON 对象");
+      }
+      const kind = body.kind === "dir" ? "dir" : "file";
+      const root = rootFor(c, body.root_id ?? "");
+      touchWorkspaceRoot(root.id);
+      return c.json({ entry: createEntry(root, body.path ?? "", kind) });
+    } catch (error) {
+      return workspaceError(c, error);
+    }
+  });
+
+  app.delete("/api/workspace/entry", async (c) => {
+    try {
+      const body = await c.req.json<{
+        root_id?: string;
+        path?: string;
+      }>().catch(() => null);
+      if (!body || typeof body !== "object") {
+        throw new WorkspaceError("PATH_INVALID", 400, "请求体必须是 JSON 对象");
+      }
+      const root = rootFor(c, body.root_id ?? "");
+      touchWorkspaceRoot(root.id);
+      return c.json({ removed: deleteEntry(root, body.path ?? "") });
+    } catch (error) {
+      return workspaceError(c, error);
+    }
+  });
+
+  app.post("/api/workspace/entry/move", async (c) => {
+    try {
+      const body = await c.req.json<{
+        root_id?: string;
+        from?: string;
+        to?: string;
+      }>().catch(() => null);
+      if (!body || typeof body !== "object") {
+        throw new WorkspaceError("PATH_INVALID", 400, "请求体必须是 JSON 对象");
+      }
+      const root = rootFor(c, body.root_id ?? "");
+      touchWorkspaceRoot(root.id);
+      return c.json({ moved: moveEntry(root, body.from ?? "", body.to ?? "") });
     } catch (error) {
       return workspaceError(c, error);
     }

@@ -32,6 +32,8 @@ import { createMaxmaApprovalExtension } from "./extensions/maxma-approval";
 import { MAXMA_ENABLED_DEFAULT_TOOLS, MAXMA_READ_ONLY_PERMISSION_MODE, MAXMA_TOOL_SEARCH_TOOL } from "./pi-contract";
 import { createMaxmaBlockerExtension } from "./extensions/maxma-blocker";
 import { createMaxmaPathPolicyExtension } from "./extensions/maxma-path-policy";
+import { createMaxmaRuleGuardExtension } from "./extensions/maxma-rule-guard";
+import { readAllRules } from "../tools/rules";
 import { createMaxmaAuditExtension } from "./extensions/maxma-audit";
 import { createMaxmaHooksExtension } from "./extensions/maxma-hooks";
 import { loadHooksConfig } from "./hooks/config";
@@ -118,6 +120,9 @@ export function buildExtensionFactories(
     ...(opts.writeAllowlist !== undefined ? { writeAllowlist: opts.writeAllowlist } : {}),
   });
   extensionFactories.push(createMaxmaPathPolicyExtension(pathPolicy, cwd, opts.sessionId));
+  // 质量规则的真实拦截：写在路径策略之后，两者任一 block 都会阻止执行。
+  // 规则每次现读（见 loadRules 注释），用户在规则页改完立即生效。
+  extensionFactories.push(createMaxmaRuleGuardExtension(readAllRules, cwd, opts.sessionId));
   if (opts.requestFingerprintSecret && opts.requestFingerprintEpoch && opts.onRequestTelemetry) {
     extensionFactories.push(createRequestTelemetryExtension(
       opts.requestFingerprintSecret,

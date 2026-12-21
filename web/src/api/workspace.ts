@@ -66,6 +66,27 @@ export function createWorkspaceApi({ request, getToken, ensureTokenLoaded }: Wor
         body: JSON.stringify({ root_id: rootId, path, content, base_hash: baseHash }),
       }),
 
+    /** 新建文件或目录（同名已存在时后端返回 409，不会覆盖）。 */
+    workspaceCreateEntry: (rootId: string, path: string, kind: 'file' | 'dir') =>
+      request<{ entry: { path: string; kind: 'file' | 'dir' } }>('/workspace/entry', {
+        method: 'POST',
+        body: JSON.stringify({ root_id: rootId, path, kind }),
+      }),
+
+    /** 删除文件或空目录（非空目录会被拒绝，避免递归误伤）。 */
+    workspaceDeleteEntry: (rootId: string, path: string) =>
+      request<{ removed: { path: string } }>('/workspace/entry', {
+        method: 'DELETE',
+        body: JSON.stringify({ root_id: rootId, path }),
+      }),
+
+    /** 重命名或移动（目标已存在时拒绝，不覆盖）。 */
+    workspaceMoveEntry: (rootId: string, from: string, to: string) =>
+      request<{ moved: { from: string; to: string } }>('/workspace/entry/move', {
+        method: 'POST',
+        body: JSON.stringify({ root_id: rootId, from, to }),
+      }),
+
     workspaceRun: (
       rootId: string,
       command: string,

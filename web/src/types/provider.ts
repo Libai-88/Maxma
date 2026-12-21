@@ -26,12 +26,16 @@ export interface ProviderConfig {
   enabled: boolean
   /** Maxma-managed provider that is ready without user credentials. */
   builtin?: boolean
-  context_window?: number
-  max_tokens?: number
-  temperature?: number
-  top_p?: number
+  /**
+   * 数值字段可为 null：PUT 是部分更新，省略表示保留原值，null 表示清除回服务端默认。
+   * 编辑对话框清空输入框时传 null，才能真正把参数删掉。
+   */
+  context_window?: number | null
+  max_tokens?: number | null
+  temperature?: number | null
+  top_p?: number | null
   extra_headers?: Record<string, string>
-  timeout?: number
+  timeout?: number | null
   /**
    * THINK-CAP-002：该渠道的模型是否支持思考档位。
    * 不开时 pi 对该模型只报「off」一档，输入框底部的思考选择器就只有「关闭」。

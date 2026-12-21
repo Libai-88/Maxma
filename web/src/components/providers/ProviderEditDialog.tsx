@@ -37,6 +37,15 @@ export function ProviderEditDialog({ provider, onOpenChange, onSaved }: Provider
   const [modelsText, setModelsText] = useState('')
   const [supportsVision, setSupportsVision] = useState(false)
   const [visionModelsText, setVisionModelsText] = useState('')
+  // 采样与窗口参数：后端一直支持，但此前 UI 没有入口，用户建自建渠道时
+  // 连「上下文窗口多大」「是否支持思考档位」都填不了。
+  const [contextWindow, setContextWindow] = useState('')
+  const [maxTokens, setMaxTokens] = useState('')
+  const [temperature, setTemperature] = useState('')
+  const [topP, setTopP] = useState('')
+  const [timeoutSec, setTimeoutSec] = useState('')
+  const [reasoning, setReasoning] = useState(false)
+  const [extraHeadersText, setExtraHeadersText] = useState('')
   const [saving, setSaving] = useState(false)
 
   useEffect(() => {
@@ -48,6 +57,17 @@ export function ProviderEditDialog({ provider, onOpenChange, onSaved }: Provider
     setModelsText((provider.models ?? []).join('\n'))
     setSupportsVision(provider.supports_vision === true)
     setVisionModelsText((provider.vision_models ?? []).join('\n'))
+    setContextWindow(provider.context_window ? String(provider.context_window) : '')
+    setMaxTokens(provider.max_tokens ? String(provider.max_tokens) : '')
+    setTemperature(provider.temperature !== undefined && provider.temperature !== null ? String(provider.temperature) : '')
+    setTopP(provider.top_p !== undefined && provider.top_p !== null ? String(provider.top_p) : '')
+    setTimeoutSec(provider.timeout ? String(provider.timeout) : '')
+    setReasoning(provider.reasoning === true)
+    setExtraHeadersText(
+      provider.extra_headers && Object.keys(provider.extra_headers).length > 0
+        ? Object.entries(provider.extra_headers).map(([key, value]) => `${key}: ${value}`).join('\n')
+        : '',
+    )
     setSaving(false)
   }, [provider])
 
@@ -57,6 +77,45 @@ export function ProviderEditDialog({ provider, onOpenChange, onSaved }: Provider
       showToast('请填写名称与 Base URL', 'warning')
       return
     }
+    // 数值字段在提交前解析：非法值直接指出是哪一项，不让它变成一条笼统的 422。
+    const numeric: Array<{ key: string; raw: string; min: number; max: number; label: string }> = [
+      { key: 'context_window', raw: contextWindow, min: 1, max: 10_000_000, label: '上下文窗口' },
+      { key: 'max_tokens', raw: maxTokens, min: 1, max: 10_000_000, label: '最大输出' },
+      { key: 'temperature', raw: temperature, min: 0, max: 2, label: 'temperature' },
+      { key: 'top_p', raw: topP, min: 0, max: 1, label: 'top_p' },
+      { key: 'timeout', raw: timeoutSec, min: 1, max: 3600, label: '超时（秒）' },
+    ]
+    const parsed: Record<string, number | null> = {}
+    for (const field of numeric) {
+      const raw = field.raw.trim()
+      if (!raw) { parsed[field.key] = null; continue }
+      const value = Number(raw)
+      if (!Number.isFinite(value) || value < field.min || value > field.max) {
+        showToast(`${field.label} 需在 ${field.min}–${field.max} 之间`, 'warning')
+        return
+      }
+      parsed[field.key] = value
+    }
+
+    // 额外请求头按 `Key: Value` 每行一条；解析失败要说清是哪一行。
+    const extraHeaders: Record<string, string> = {}
+    for (const line of extraHeadersText.split('\n')) {
+      const trimmed = line.trim()
+      if (!trimmed) continue
+      const index = trimmed.indexOf(':')
+      if (index <= 0) {
+        showToast(`请求头格式应为「名称: 值」，这一行无法解析：${trimmed.slice(0, 40)}`, 'warning')
+        return
+      }
+      const key = trimmed.slice(0, index).trim()
+      const value = trimmed.slice(index + 1).trim()
+      if (!/^[A-Za-z0-9-]+$/.test(key)) {
+        showToast(`请求头名称只能包含字母、数字与连字符：${key}`, 'warning')
+        return
+      }
+      extraHeaders[key] = value
+    }
+
     const id = provider.id ?? provider.label
     const visionModels = splitModels(visionModelsText)
     setSaving(true)
@@ -69,6 +128,13 @@ export function ProviderEditDialog({ provider, onOpenChange, onSaved }: Provider
         supports_vision: supportsVision,
         // 显式传空数组 = 清空白名单，回退到 supports_vision 总开关。
         vision_models: visionModels,
+        reasoning,
+        context_window: parsed.context_window ?? null,
+        max_tokens: parsed.max_tokens ?? null,
+        temperature: parsed.temperature ?? null,
+        top_p: parsed.top_p ?? null,
+        timeout: parsed.timeout ?? null,
+        extra_headers: extraHeaders,
         ...(apiKey.trim() ? { api_key: apiKey.trim() } : {}),
       })
       showToast('渠道已更新')
@@ -133,6 +199,40 @@ export function ProviderEditDialog({ provider, onOpenChange, onSaved }: Provider
               value={visionModelsText}
               placeholder={supportsVision ? '留空 = 该渠道全部模型都按视觉模型处理' : '填写后只有这些模型接受图片'}
               onChange={(event) => setVisionModelsText(event.target.value)}
+            />
+          </label>
+
+          <div className="sm:col-span-2 mt-1 border-t border-border/70 pt-3">
+            <p className="text-micro text-muted-foreground">
+              采样与窗口参数留空即用服务端默认。自建渠道建议至少填上下文窗口，否则按 128k 估算。
+            </p>
+          </div>
+          <label className="text-meta text-muted-foreground">上下文窗口（tokens）
+            <Input className="mt-1" inputMode="numeric" placeholder="128000" value={contextWindow} onChange={(event) => setContextWindow(event.target.value)} />
+          </label>
+          <label className="text-meta text-muted-foreground">最大输出（tokens）
+            <Input className="mt-1" inputMode="numeric" placeholder="8192" value={maxTokens} onChange={(event) => setMaxTokens(event.target.value)} />
+          </label>
+          <label className="text-meta text-muted-foreground">temperature（0–2）
+            <Input className="mt-1" inputMode="decimal" placeholder="0.7" value={temperature} onChange={(event) => setTemperature(event.target.value)} />
+          </label>
+          <label className="text-meta text-muted-foreground">top_p（0–1）
+            <Input className="mt-1" inputMode="decimal" placeholder="1" value={topP} onChange={(event) => setTopP(event.target.value)} />
+          </label>
+          <label className="text-meta text-muted-foreground">请求超时（秒）
+            <Input className="mt-1" inputMode="numeric" placeholder="120" value={timeoutSec} onChange={(event) => setTimeoutSec(event.target.value)} />
+          </label>
+          <label className="flex items-center justify-between gap-2 text-meta text-muted-foreground">
+            <span>该渠道支持思考档位</span>
+            <Switch checked={reasoning} onCheckedChange={setReasoning} aria-label="该渠道支持思考档位" />
+          </label>
+          <label className="text-meta text-muted-foreground sm:col-span-2">
+            额外请求头（每行一条，格式 名称: 值）
+            <Textarea
+              className="mt-1 min-h-20 font-mono text-caption"
+              value={extraHeadersText}
+              placeholder="X-Custom-Header: value"
+              onChange={(event) => setExtraHeadersText(event.target.value)}
             />
           </label>
         </div>

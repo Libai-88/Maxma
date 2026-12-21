@@ -62,7 +62,7 @@ fi
 CORE_NAMES="events approval-gate mcp model bridge-pi plan goal pi-session pi-contract skills tools
 prompt request-telemetry project-paths subagent extensions maxma-approval maxma-blocker
 extension-ui opencode-zen persona-prompt shell-health session-catalog extension-template
-path-policy command-policy agent-audit maxma-path-policy maxma-audit
+path-policy command-policy agent-audit maxma-path-policy maxma-rule-guard maxma-audit
 task-graph maxma-hooks hook-types config runner audit capabilities.generated
 shared interaction permission-write plan-goal session-lifecycle session-tree
 settings-permission context-export at-files create-session packages session-rpc

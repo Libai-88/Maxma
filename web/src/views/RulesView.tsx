@@ -44,10 +44,23 @@ export default function RulesView() {
   useEffect(() => { void load() }, [])
 
   const submit = async () => {
-    if (!form.name.trim() || !form.pattern.trim()) { showToast('请填写名称与匹配模式', 'warning'); return }
+    if (!form.name.trim() || !form.description.trim() || !form.pattern.trim()) {
+      showToast('请填写名称、说明与匹配模式', 'warning')
+      return
+    }
+    // 前端先验一次正则：后端也会拒，但在这里报错能指出是哪条模式有问题。
+    try {
+      new RegExp(form.pattern)
+    } catch (e) {
+      showToast('匹配模式不是合法的正则：' + (e instanceof Error ? e.message : String(e)), 'error')
+      return
+    }
     setSaving(true)
     try {
-      if (editingId) await api.updateRule(editingId, { ...form, enabled: true })
+      // 编辑时保留原有启停状态：以前这里恒传 enabled:true，用户编辑一条已停用的
+      // 自定义规则会被悄悄打开。
+      const currentEnabled = rules.find((rule) => rule.id === editingId)?.enabled
+      if (editingId) await api.updateRule(editingId, { ...form, ...(currentEnabled !== undefined ? { enabled: currentEnabled } : {}) })
       else await api.createRule({ ...form, enabled: true })
       showToast(editingId ? '已更新' : '已创建')
       setEditingId(null)
@@ -82,7 +95,7 @@ export default function RulesView() {
       <header className="mb-5 border-b border-[var(--nd-rule-strong)] pb-4">
         <span className="nd-eyebrow">质量规则</span>
         <h2 className="nd-title">质量规则</h2>
-        <p className="nd-prose mt-1 max-w-[64ch]">约束 Agent 产出的校验规则：命中即按严重度提示或拦截。</p>
+        <p className="nd-prose mt-1 max-w-[64ch]">约束 Agent 写文件的校验规则：Agent 写入内容命中 error 级规则时会被直接拦截，warning 与 info 仅作提示。</p>
       </header>
 
       {loading ? (
