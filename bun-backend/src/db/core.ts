@@ -21,7 +21,7 @@ export function dbPath(): string {
   return path.join(getApiDataDir(), "maxma.db");
 }
 
-export const SCHEMA_VERSION = 15;
+export const SCHEMA_VERSION = 16;
 
 type Migration = string | ((conn: Database) => void);
 
@@ -146,6 +146,41 @@ function migrateV15MetricsSnapshots(conn: Database): void {
       errors_json TEXT
     );
     INSERT OR IGNORE INTO schema_version (version, applied_at) VALUES (15, julianday('now'));`);
+}
+
+/**
+ * v16：渠道健康状态与活动事件落库。
+ *
+ * 两者此前都只活在内存里：渠道健康存在 hook 的 useState，刷新即丢；
+ * 活动记录是 1000 条环形缓冲，重启即失。用户排查「昨天那次失败」时无据可查。
+ */
+function migrateV16PersistentObservability(conn: Database): void {
+  conn.exec(`
+    CREATE TABLE IF NOT EXISTS provider_health (
+      provider_id TEXT PRIMARY KEY,
+      status TEXT NOT NULL DEFAULT 'unknown',
+      latency_ms INTEGER,
+      detail TEXT,
+      consecutive_failures INTEGER NOT NULL DEFAULT 0,
+      last_ok_at REAL,
+      last_checked_at REAL NOT NULL,
+      updated_at REAL NOT NULL DEFAULT (julianday('now'))
+    );
+    CREATE TABLE IF NOT EXISTS activity_events (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      timestamp REAL NOT NULL,
+      category TEXT NOT NULL,
+      event_type TEXT NOT NULL,
+      session_id TEXT NOT NULL DEFAULT '',
+      turn_id TEXT NOT NULL DEFAULT '',
+      tool_name TEXT NOT NULL DEFAULT '',
+      level TEXT NOT NULL DEFAULT 'info',
+      message TEXT NOT NULL DEFAULT '',
+      payload TEXT NOT NULL DEFAULT '{}'
+    );
+    CREATE INDEX IF NOT EXISTS idx_activity_events_timestamp ON activity_events (timestamp);
+    CREATE INDEX IF NOT EXISTS idx_activity_events_session ON activity_events (session_id);
+    INSERT OR IGNORE INTO schema_version (version, applied_at) VALUES (16, julianday('now'));`);
 }
 
 export const SCHEMA_MIGRATIONS: Migration[] = [
@@ -455,6 +490,8 @@ export const SCHEMA_MIGRATIONS: Migration[] = [
   migrateV14CollabIntegrity,
   // v15: 运行指标快照。此前由 metrics.ts 自开连接时建表，缺 WAL/busy_timeout。
   migrateV15MetricsSnapshots,
+  // v16: 渠道健康状态与活动事件落库。两者此前都只在内存里，重启即失。
+  migrateV16PersistentObservability,
 ];
 
 let initializedForPath: string | null = null;
@@ -488,6 +525,22 @@ export function closeSharedConnections(): void {
     try { db.exec("PRAGMA wal_checkpoint(TRUNCATE)"); } catch { /* 库不可写时直接关 */ }
     try { db.close(); } catch { /* 已关 */ }
     sharedConnections.delete(file);
+  }
+}
+
+/**
+ * 单次操作连接：用完即关。
+ *
+ * 观测类写入（活动事件、渠道健康）用它，而不是共享连接——
+ * 共享连接会在整个进程生命周期里占着数据库文件，Windows 上导致
+ * 临时数据目录无法删除（测试清理失败）、用户切换/迁移数据目录时也会被锁。
+ */
+export function withConnection<T>(fn: (db: Database) => T): T {
+  const db = getConnection();
+  try {
+    return fn(db);
+  } finally {
+    db.close();
   }
 }
 

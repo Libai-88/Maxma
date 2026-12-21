@@ -17,6 +17,7 @@ import { getCredentialKeyPath } from "../../app-paths";
 import { encryptApiKey, isCredentialEnvelope, isLegacyEncrypted } from "../../security/credential-envelope";
 import { ensureOpencodeZenProvider, syncOpencodeZenModels } from "../../services/opencode-zen";
 import { ensureKiloFreeProvider, syncKiloModels } from "../../services/kilo-free";
+import { forgetProviderHealth, readAllProviderHealth, recordProviderHealth } from "../../services/provider-health";
 import {
   YamlCorruptedError,
   decryptProviderKey,
@@ -55,7 +56,25 @@ export function createProvidersRoutes(): Hono {
     } catch (err) {
       console.warn(`[providers] builtin kilo-free injection failed (non-fatal): ${String(err)}`);
     }
-    return c.json({ providers: loadProviders().map(publicProvider) });
+    // 一次带出持久化健康状态：前端刷新后仍能看到「上次成功/失败次数」，
+    // 不必等用户再手动探一次。
+    const health = readAllProviderHealth();
+    return c.json({
+      providers: loadProviders().map((provider) => {
+        const base = publicProvider(provider);
+        const record = health.get(String(provider.id));
+        if (!record) return base;
+        return {
+          ...base,
+          health_status: record.status,
+          health_detail: record.detail,
+          health_latency_ms: record.latency_ms,
+          consecutive_failures: record.consecutive_failures,
+          last_check_time: record.last_checked_at,
+          last_ok_at: record.last_ok_at,
+        };
+      }),
+    });
   });
 
   // 原子重排：页面上的跑道顺序与回退遍历顺序写回同一份 providers 列表。
@@ -238,6 +257,8 @@ export function createProvidersRoutes(): Hono {
       if (err instanceof YamlCorruptedError) return corruptResponse(c);
       throw err;
     }
+    // 渠道删了就清掉它的健康记录，避免留下指向已不存在渠道的孤儿行。
+    forgetProviderHealth(providerId);
     return c.json({ status: "ok" });
   });
 
@@ -265,13 +286,22 @@ export function createProvidersRoutes(): Hono {
     const target = findProvider(loadProviders(), providerId);
     if (!target) return c.json({ detail: `provider '${providerId}' 不存在` }, 404);
     const r = await httpGetModels(String(target.base_url ?? ""), decryptProviderKey(target.api_key));
+    // 落库：此前 consecutive_failures 是当场算的 0/1，刷新就没了，
+    // 用户无法判断「挂了几次、上次成功是什么时候」。
+    const stored = recordProviderHealth(providerId, {
+      ok: r.ok,
+      latencyMs: r.latencyMs,
+      detail: r.detail ?? null,
+    });
     const now = Date.now() / 1000;
     return c.json({
       status: r.ok ? "ok" : "error",
       latency_ms: r.latencyMs,
       detail: r.detail,
-      last_check_time: now,
-      consecutive_failures: r.ok ? 0 : 1,
+      last_check_time: stored?.last_checked_at ?? now,
+      // 失败次数来自历史累计，不是「这次是否失败」。
+      consecutive_failures: stored?.consecutive_failures ?? (r.ok ? 0 : 1),
+      last_ok_at: stored?.last_ok_at ?? null,
     });
   });
 

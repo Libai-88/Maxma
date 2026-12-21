@@ -51,8 +51,14 @@ interface ActivityState {
   lastEventAt: number | null
   /** 三态连接状态：UI 只读这一个，connected/connecting 是它的内部输入。 */
   connectionState: ConnectionState
+  /** 拉取失败的原因。此前失败只写日志，页面显示「还没有记录」，与真实故障无法区分。 */
+  loadError: string | null
+  /** 是否还有更早的历史可加载（内存缓冲之外的数据库记录）。 */
+  hasMoreHistory: boolean
+  loadingHistory: boolean
   fetchRecent: (limit?: number) => Promise<void>
   fetchStats: () => Promise<void>
+  loadOlderHistory: () => Promise<void>
   startStream: () => void
   stopStream: () => void
   clear: () => Promise<void>
@@ -91,9 +97,46 @@ export const useActivityStore = create<ActivityState>()((set, get) => {
         seen.add(key)
         return true
       })
-      set({ records: merged.sort((a, b) => (a.timestamp ?? 0) - (b.timestamp ?? 0)).slice(-500) })
+      set({ records: merged.sort((a, b) => (a.timestamp ?? 0) - (b.timestamp ?? 0)).slice(-500), loadError: null })
     } catch (e) {
+      // 失败要能被用户看见：此前只 log.error，页面显示「还没有活动记录」，
+      // 用户无法区分「真的没有」和「读取失败」。
       log.error('Failed to fetch activity:', e)
+      set({ loadError: e instanceof Error ? e.message : String(e) })
+    }
+  }
+
+  /**
+   * 加载更早的历史记录（从数据库读）。
+   *
+   * 内存缓冲只有 500/1000 条，想看更早的必须走 /activity/history。
+   * 用当前最早一条的时间戳作游标，避免重复或漏读。
+   */
+  async function loadOlderHistory() {
+    const state = get()
+    if (state.loadingHistory || !state.hasMoreHistory) return
+    const oldest = state.records.length > 0
+      ? Math.min(...state.records.map((r) => r.timestamp ?? 0))
+      : undefined
+    set({ loadingHistory: true })
+    try {
+      const data = await api.getActivityHistory({
+        limit: 100,
+        ...(oldest !== undefined && oldest > 0 ? { before: oldest } : {}),
+      })
+      const seen = new Set(state.records.map((r) => `${r.timestamp}-${r.category}-${r.event_type}-${r.session_id}-${r.tool_name}-${r.message}`))
+      const fresh = (data.records ?? []).filter((r) => {
+        const key = `${r.timestamp}-${r.category}-${r.event_type}-${r.session_id}-${r.tool_name}-${r.message}`
+        if (seen.has(key)) return false
+        seen.add(key)
+        return true
+      })
+      const merged = [...fresh, ...state.records]
+        .sort((a, b) => (a.timestamp ?? 0) - (b.timestamp ?? 0))
+      set({ records: merged, hasMoreHistory: data.hasMore ?? false, loadingHistory: false, loadError: null })
+    } catch (e) {
+      log.error('Failed to load activity history:', e)
+      set({ loadingHistory: false, loadError: e instanceof Error ? e.message : String(e) })
     }
   }
 
@@ -310,8 +353,12 @@ export const useActivityStore = create<ActivityState>()((set, get) => {
     lastEventAt: null,
     // 三态视觉反馈：初始 connecting 让首屏 UI 不显示「离线」误导 Novice。
     connectionState: 'connecting',
+    loadError: null,
+    hasMoreHistory: true,
+    loadingHistory: false,
     fetchRecent,
     fetchStats,
+    loadOlderHistory,
     startStream,
     stopStream,
     clear,

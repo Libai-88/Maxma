@@ -217,6 +217,12 @@ export function createMemoryRoutes(): Hono {
         }
         if (!found) return c.json({ detail: `未找到 ID 为 ${memoryId} 的记忆` }, 404);
         writeTextAtomic(target.file, remaining.length ? `${remaining.join("\n")}\n` : "");
+        appendConflictDecision({
+          action: "delete",
+          scope: target.scope,
+          id: memoryId,
+          ...(target.source ? { source: target.source } : {}),
+        });
         return c.json({ status: "deleted", id: memoryId, scope: target.scope });
       }
       const document = loadYamlDocument(target.file);
@@ -229,6 +235,12 @@ export function createMemoryRoutes(): Hono {
       }
       delete document[matchingKey];
       writeDocument(target.file, document);
+      appendConflictDecision({
+        action: "delete",
+        scope: target.scope,
+        id: memoryId,
+        ...(target.source ? { source: target.source } : {}),
+      });
       return c.json({ status: "deleted", id: memoryId, scope: target.scope });
     } catch (error) {
       return c.json({ detail: error instanceof Error ? error.message : String(error) }, 400);
@@ -270,6 +282,13 @@ export function createMemoryRoutes(): Hono {
         }
         if (!matched) return c.json({ detail: `未找到 ID 为 ${memoryId} 的记忆` }, 404);
         writeTextAtomic(target.file, `${updatedLines.join("\n")}\n`);
+        appendConflictDecision({
+          action: "update",
+          scope: target.scope,
+          id: memoryId,
+          ...(typeof body.category === "string" ? { category: body.category } : {}),
+          ...(target.source ? { source: target.source } : {}),
+        });
         return c.json({ status: "updated", id: memoryId, scope: target.scope });
       }
       const document = loadYamlDocument(target.file);
@@ -287,8 +306,20 @@ export function createMemoryRoutes(): Hono {
       const mutable = entry as Record<string, unknown>;
       if (typeof body.content === "string") mutable.description = body.content;
       if (typeof body.category === "string") mutable.theme = body.category;
+      // 更新时间必须跟着改：此前 persona/project 层漏写，界面「更新」列
+      // 永远显示首次写入时间，看起来像编辑没生效。
+      mutable.latest_update_time = localTimestamp();
       document[matchingKey] = mutable;
       writeDocument(target.file, document);
+      // 日常编辑也要留痕：变更记录此前只有导入与裁决两类，
+      // 用户改了什么在记录里查不到。
+      appendConflictDecision({
+        action: "update",
+        scope: target.scope,
+        id: memoryId,
+        ...(typeof body.category === "string" ? { category: body.category } : {}),
+        ...(target.source ? { source: target.source } : {}),
+      });
       return c.json({ status: "updated", id: memoryId, scope: target.scope });
     } catch (error) {
       return c.json({ detail: error instanceof Error ? error.message : String(error) }, 400);

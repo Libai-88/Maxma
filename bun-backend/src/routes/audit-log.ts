@@ -155,7 +155,18 @@ function snapshotDirSig(dir: string): string {
     .map((session) => {
       const full = path.join(dir, session.name);
       try {
-        return `${session.name}:${fs.statSync(full).mtimeMs}`;
+        // 只用目录 mtime 不够：同一毫秒内写入的两个快照签名相同，2 秒缓存窗口里
+        // 新快照会「看不见」。把文件数与最新文件 mtime 一起纳入签名。
+        const files = fs.readdirSync(full);
+        let newest = 0;
+        for (const file of files) {
+          try {
+            newest = Math.max(newest, fs.statSync(path.join(full, file)).mtimeMs);
+          } catch {
+            // 文件正在被替换/删除，跳过即可，下一轮签名会重新计算
+          }
+        }
+        return `${session.name}:${files.length}:${newest}`;
       } catch {
         return session.name;
       }

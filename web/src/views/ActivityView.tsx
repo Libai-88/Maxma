@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Info, List, RefreshCw, Trash2 } from 'lucide-react'
+import { History, Info, List, RefreshCw, Trash2 } from 'lucide-react'
 import { useActivityStore } from '@/stores/activity'
 import type { ActivityRecord, ActivityStatsResponse } from '@/types'
 import { cn } from '@/lib/utils'
@@ -89,6 +89,10 @@ export default function ActivityView() {
     connectionState: useActivityStore((state) => state.connectionState),
     clear: useActivityStore((state) => state.clear),
     fetchRecent: useActivityStore((state) => state.fetchRecent),
+    loadError: useActivityStore((state) => state.loadError),
+    hasMoreHistory: useActivityStore((state) => state.hasMoreHistory),
+    loadingHistory: useActivityStore((state) => state.loadingHistory),
+    loadOlderHistory: useActivityStore((state) => state.loadOlderHistory),
   }
   const [categoryFilter, setCategoryFilter] = useState('all')
   const [recentPulse, setRecentPulse] = useState(false)
@@ -328,6 +332,24 @@ export default function ActivityView() {
           </section>
         )}
 
+        {activity.records.length > 0 && (
+          <div className="activity-history-more">
+            {activity.hasMoreHistory ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={activity.loadingHistory}
+                onClick={() => void activity.loadOlderHistory()}
+              >
+                <History />
+                {activity.loadingHistory ? '加载中…' : '加载更早的记录'}
+              </Button>
+            ) : (
+              <span className="text-meta text-muted-foreground">已经到最早的一条了</span>
+            )}
+          </div>
+        )}
+
         {activity.records.length === 0 && (
           <div className="activity-empty">
             <div className="activity-empty-icon">
@@ -335,14 +357,27 @@ export default function ActivityView() {
             </div>
             <div>
               <p className="activity-empty-title">
-                {activity.connectionState === 'connecting' ? '正在建立实时连接' : '还没有活动记录'}
+                {activity.connectionState === 'connecting'
+                  ? '正在建立实时连接'
+                  : activity.loadError ? '读取活动记录失败' : '还没有活动记录'}
               </p>
               <p className="activity-empty-copy">
                 {activity.connectionState === 'connecting'
                   ? '首次进入页面时会与后端建立 SSE 推送，通常 1–2 秒内完成。'
-                  : '开始一段对话或让 AI 执行任务后，同一回合的步骤会在这里聚成一条因果链。'}
+                  : activity.loadError
+                    ? `${activity.loadError}。点下方重试；若持续失败，请检查后端是否在运行。`
+                    : '开始一段对话或让 AI 执行任务后，同一回合的步骤会在这里聚成一条因果链。'}
               </p>
-              {activity.connectionState !== 'connecting' && (
+              {activity.connectionState !== 'connecting' && activity.loadError && (
+                <button
+                  type="button"
+                  className="activity-empty-link"
+                  onClick={() => void activity.fetchRecent()}
+                >
+                  重试 →
+                </button>
+              )}
+              {activity.connectionState !== 'connecting' && !activity.loadError && (
                 <Link to="/" className="activity-empty-link">返回对话 →</Link>
               )}
             </div>

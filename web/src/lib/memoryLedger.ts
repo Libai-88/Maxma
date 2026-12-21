@@ -191,7 +191,29 @@ export function describeMemoryConflict(record: MemoryConflictRecord): {
     }
   }
 
-  const known = new Set(['timestamp', 'action', 'mode', 'result', 'ids', 'kept', 'reason'])
+  // 日常编辑与删除也留痕：此前「变更记录」只有导入与裁决两类，
+  // 用户改了什么、删了什么在记录里查不到。
+  if (record.action === 'update' || record.action === 'delete') {
+    const asText = (value: unknown): string => (typeof value === 'string' ? value.trim() : '')
+    const scope = asText(record.scope)
+    const scopeLabel = scope === 'persona'
+      ? '人格层'
+      : scope === 'project' ? '项目层' : scope === 'session' ? '会话层' : '记忆'
+    const facts: string[] = []
+    const id = asText(record.id)
+    const source = asText(record.source)
+    const category = asText(record.category)
+    if (id) facts.push(`ID：${id}`)
+    if (source) facts.push(`来源：${source}`)
+    if (category) facts.push(`分类：${category}`)
+    return {
+      title: record.action === 'update' ? `编辑${scopeLabel}` : `删除${scopeLabel}`,
+      detail: record.action === 'update' ? '记忆内容或分类被修改' : '这条记忆已被删除',
+      facts,
+    }
+  }
+
+  const known = new Set(['timestamp', 'action', 'mode', 'result', 'ids', 'kept', 'reason', 'scope', 'id', 'source', 'category'])
   const facts = Object.entries(record)
     .filter(([key]) => !known.has(key))
     .map(([key, value]) => `${key}：${compactUnknown(value)}`)

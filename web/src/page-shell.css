@@ -991,6 +991,18 @@
   line-height: 1.45;
 }
 
+.provider-runway__failures {
+  flex-shrink: 0;
+  border: 1px solid color-mix(in oklab, var(--destructive) 32%, transparent);
+  border-radius: 999px;
+  padding: 1px 6px;
+  color: var(--destructive);
+  font-family: var(--font-mono);
+  font-size: var(--text-micro);
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
 .provider-runway__health > span:last-child {
   display: block;
   overflow: hidden;
@@ -3256,10 +3268,19 @@
   display: inline-block;
   margin-top: 8px;
   border-bottom: 1px solid var(--nd-rule-strong);
+  background: none;
+  padding: 0;
+  cursor: pointer;
   font-family: var(--font-mono);
   font-size: 0.6875rem;
   line-height: 1.5;
   color: var(--foreground);
+}
+
+.activity-history-more {
+  display: flex;
+  justify-content: center;
+  padding: 16px 0 4px;
 }
 
 .activity-raw-list {

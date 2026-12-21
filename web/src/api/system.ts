@@ -224,6 +224,23 @@ export function createSystemApi({ request, getToken, ensureTokenLoaded, baseUrl:
     getActivityRecent: (limit = 100) =>
       request<ActivityRecentResponse>(`/activity/recent?limit=${limit}`),
 
+    /**
+     * 历史活动（从数据库读）。
+     * 内存缓冲只有 1000 条且重启即失，更早的记录走这里；before 是游标。
+     */
+    getActivityHistory: (params: { limit?: number; before?: number; category?: string; sessionId?: string; level?: string } = {}) => {
+      const query = new URLSearchParams()
+      if (params.limit !== undefined) query.set('limit', String(params.limit))
+      if (params.before !== undefined) query.set('before', String(params.before))
+      if (params.category) query.set('category', params.category)
+      if (params.sessionId) query.set('session_id', params.sessionId)
+      if (params.level) query.set('level', params.level)
+      const suffix = query.toString()
+      return request<{ records: ActivityRecentResponse['records']; hasMore: boolean }>(
+        `/activity/history${suffix ? `?${suffix}` : ''}`,
+      )
+    },
+
     /** 获取活动统计信息 */
     getActivityStats: () =>
       request<ActivityStatsResponse>('/activity/stats'),

@@ -25,6 +25,23 @@ interface RunwayHealth {
   detail: string
   tone: 'success' | 'warning' | 'error' | 'muted'
   latencyMs: number | null
+  /** 落库的连续失败次数，跨刷新保留。 */
+  failures: number
+  /** 上次成功的时间戳（秒），null 表示从未成功过。 */
+  lastOkAt: number | null
+}
+
+/** 把秒级时间戳转成「3 分钟前」这类相对描述。 */
+function relativeTime(ts: number | null): string {
+  if (!ts) return ''
+  const diffMs = Date.now() - ts * 1000
+  if (diffMs < 0) return '刚刚'
+  const minutes = Math.floor(diffMs / 60000)
+  if (minutes < 1) return '刚刚'
+  if (minutes < 60) return `${minutes} 分钟前`
+  const hours = Math.floor(minutes / 60)
+  if (hours < 24) return `${hours} 小时前`
+  return `${Math.floor(hours / 24)} 天前`
 }
 
 function runwayHealth(
@@ -32,21 +49,23 @@ function runwayHealth(
   local: { ok: boolean; message?: string; latencyMs?: number } | undefined,
 ): RunwayHealth {
   const latencyMs = local?.latencyMs ?? provider.health_latency_ms ?? null
+  const failures = provider.consecutive_failures ?? 0
+  const lastOkAt = provider.last_ok_at ?? null
   if (local) {
     return local.ok
-      ? { label: '连接正常', detail: local.message || '刚完成的连接测试通过', tone: 'success', latencyMs }
-      : { label: '连接失败', detail: local.message || '连接测试未通过', tone: 'error', latencyMs }
+      ? { label: '连接正常', detail: local.message || '刚完成的连接测试通过', tone: 'success', latencyMs, failures: 0, lastOkAt }
+      : { label: '连接失败', detail: local.message || '连接测试未通过', tone: 'error', latencyMs, failures, lastOkAt }
   }
   if (provider.health_status === 'ok') {
-    return { label: '最近检测正常', detail: provider.health_summary || provider.health_detail || '后台健康检查正常', tone: 'success', latencyMs }
+    return { label: '最近检测正常', detail: provider.health_summary || provider.health_detail || '后台健康检查正常', tone: 'success', latencyMs, failures, lastOkAt }
   }
   if (provider.health_status === 'degraded') {
-    return { label: '需要关注', detail: provider.health_summary || provider.health_detail || '最近一次健康检查降级', tone: 'warning', latencyMs }
+    return { label: '需要关注', detail: provider.health_summary || provider.health_detail || '最近一次健康检查降级', tone: 'warning', latencyMs, failures, lastOkAt }
   }
   if (provider.health_status === 'error') {
-    return { label: '最近检测失败', detail: provider.health_summary || provider.health_detail || '最近一次健康检查失败', tone: 'error', latencyMs }
+    return { label: '最近检测失败', detail: provider.health_summary || provider.health_detail || '最近一次健康检查失败', tone: 'error', latencyMs, failures, lastOkAt }
   }
-  return { label: '尚未检测', detail: '还没有可用的最近健康结果', tone: 'muted', latencyMs }
+  return { label: '尚未检测', detail: '还没有可用的最近健康结果', tone: 'muted', latencyMs, failures, lastOkAt }
 }
 
 export interface ProviderRunwayRowProps {
@@ -123,6 +142,9 @@ export function ProviderRunwayRow(props: ProviderRunwayRowProps) {
         <span className="provider-runway__health-main">
           <StatusDot tone={state.tone} size="md" />
           <strong>{state.label}</strong>
+          {state.failures > 0 && (
+            <span className="provider-runway__failures">连续 {state.failures} 次失败</span>
+          )}
         </span>
         <span>
           {state.latencyMs != null ? `最近延迟 ${Math.round(state.latencyMs)}ms` : state.detail}
@@ -155,6 +177,12 @@ export function ProviderRunwayRow(props: ProviderRunwayRowProps) {
             <span className="nd-eyebrow">最近健康结果</span>
             <strong>{state.label}{state.latencyMs != null ? ` · ${Math.round(state.latencyMs)}ms` : ''}</strong>
             <p>{state.detail}</p>
+            {(state.failures > 0 || state.lastOkAt) && (
+              <p>
+                {state.failures > 0 ? `连续失败 ${state.failures} 次` : '当前没有连续失败'}
+                {state.lastOkAt ? ` · 上次成功 ${relativeTime(state.lastOkAt)}` : ' · 还没有成功记录'}
+              </p>
+            )}
           </div>
           <div className="provider-inspector__models">
             <span className="nd-eyebrow">模型覆盖 · {models.length}</span>

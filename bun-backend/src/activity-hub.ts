@@ -1,10 +1,15 @@
 /**
- * activity-hub.ts — 全局活动事件中心（api/activity_hub.py 的 Bun 直译，阶段二 2.3b）。
+ * activity-hub.ts — 全局活动事件中心。
  *
- * 环形缓冲（MAX_IN_MEMORY=1000）+ record() 安全包装（吞异常、message 截断
- * 120 字符）逐字段对齐 Python 版；新增 subscribe() 订阅器——Python 版 SSE
- * 以 1s 轮询 deque 实现，Bun 单线程下改为记录时同步回调（事件即时送达）。
+ * 内存环形缓冲（MAX_IN_MEMORY=1000）负责实时推送与「最近 N 条」查询；
+ * 同时异步落库（activity_events 表），让重启后的历史可查。
+ *
+ * 为什么两边都留：内存缓冲是 SSE 的即时来源，查询历史走数据库。
+ * 只落库会让每次 SSE 推送都读盘；只留内存则重启即失——这正是此前的缺陷，
+ * 用户排查「昨天那次失败」时无据可查。
  */
+
+import { withConnection } from "./db/core";
 
 export interface ActivityRecord {
   timestamp: number;
@@ -23,6 +28,160 @@ export type ActivityListener = (record: ActivityRecord) => void;
 const MAX_IN_MEMORY = 1000;
 /** message 字段最大长度——防止超长文本撑爆内存环形缓冲。 */
 const MAX_MESSAGE_LEN = 120;
+/** 落库时 payload 的体积上限：超过就截断，避免单条事件把库撑大。 */
+const MAX_PAYLOAD_JSON = 8 * 1024;
+/** 库内保留天数：与用量账本同节奏，超期在启动时清理。 */
+const RETENTION_DAYS = 30;
+
+/**
+ * payload 来自任意工具输出，可能是循环引用、BigInt 或带函数的对象。
+ * 这些值留在内存缓冲里会让 /api/activity/recent 整体 JSON 序列化失败、
+ * 接口 500——一条坏遥测拖垮整页。入口处做一次 JSON 往返，坏值降级为空对象。
+ */
+function sanitizePayload(payload: Record<string, unknown> | undefined): Record<string, unknown> {
+  try {
+    const raw = JSON.stringify(payload ?? {});
+    if (raw.length > MAX_PAYLOAD_JSON) {
+      return { truncated: true, reason: "payload 过大" };
+    }
+    const parsed = JSON.parse(raw) as unknown;
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      return parsed as Record<string, unknown>;
+    }
+    return {};
+  } catch {
+    return {};
+  }
+}
+
+/** 把一条记录写入数据库；失败只告警，不影响主流程。 */
+function persist(record: ActivityRecord): void {
+  try {
+    const payload = JSON.stringify(record.payload ?? {});
+    withConnection((db) =>
+      db
+        .query(
+          `INSERT INTO activity_events
+             (timestamp, category, event_type, session_id, turn_id, tool_name, level, message, payload)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          record.timestamp,
+          record.category,
+          record.event_type,
+          record.session_id,
+          record.turn_id,
+          record.tool_name,
+          record.level,
+          record.message,
+          payload,
+        ),
+    );
+  } catch (error) {
+    // 遥测落库失败绝不影响业务：这是观测数据。
+    console.warn(`[activity] 落库失败（非致命）：${String(error)}`);
+  }
+}
+
+/** 启动时清理超期记录，避免库无限增长。 */
+export function pruneActivityEvents(retentionDays = RETENTION_DAYS): number {
+  try {
+    const cutoff = Date.now() / 1000 - retentionDays * 24 * 3600;
+    const result = withConnection((db) =>
+      db.query("DELETE FROM activity_events WHERE timestamp < ?").run(cutoff),
+    );
+    return Number(result.changes ?? 0);
+  } catch (error) {
+    console.warn(`[activity] 清理超期记录失败（非致命）：${String(error)}`);
+    return 0;
+  }
+}
+
+/** 用户主动清空：连库一起清，否则刷新后历史又冒出来。 */
+export function clearActivityHistory(): number {
+  try {
+    const result = withConnection((db) => db.query("DELETE FROM activity_events").run());
+    return Number(result.changes ?? 0);
+  } catch (error) {
+    console.warn(`[activity] 清空历史失败（非致命）：${String(error)}`);
+    return 0;
+  }
+}
+
+interface ActivityDbRow {
+  timestamp: number;
+  category: string;
+  event_type: string;
+  session_id: string;
+  turn_id: string;
+  tool_name: string;
+  level: string;
+  message: string;
+  payload: string;
+}
+
+function rowToRecord(row: ActivityDbRow): ActivityRecord {
+  let payload: Record<string, unknown> = {};
+  try {
+    const parsed = JSON.parse(row.payload) as unknown;
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) payload = parsed as Record<string, unknown>;
+  } catch {
+    // 坏 payload 按空对象处理
+  }
+  return {
+    timestamp: row.timestamp,
+    category: row.category,
+    event_type: row.event_type,
+    session_id: row.session_id,
+    turn_id: row.turn_id,
+    tool_name: row.tool_name,
+    level: row.level,
+    message: row.message,
+    payload,
+  };
+}
+
+/**
+ * 从数据库读历史活动。
+ *
+ * 支持游标（before 时间戳）以便前端「加载更早」：内存缓冲只有 1000 条，
+ * 想看更早的记录必须走这里。
+ */
+export function readActivityHistory(options: {
+  limit?: number;
+  before?: number;
+  category?: string;
+  sessionId?: string;
+  level?: string;
+} = {}): { records: ActivityRecord[]; hasMore: boolean } {
+  const limit = Math.max(1, Math.min(500, options.limit ?? 100));
+  try {
+    const where: string[] = [];
+    const params: Array<string | number> = [];
+    if (typeof options.before === "number" && Number.isFinite(options.before)) {
+      where.push("timestamp < ?");
+      params.push(options.before);
+    }
+    if (options.category) { where.push("category = ?"); params.push(options.category); }
+    if (options.sessionId) { where.push("session_id = ?"); params.push(options.sessionId); }
+    if (options.level) { where.push("level = ?"); params.push(options.level); }
+    const clause = where.length > 0 ? `WHERE ${where.join(" AND ")}` : "";
+    // 多取一条用于判断是否还有更早的记录。
+    const rows = withConnection((db) =>
+      db
+        .query(`SELECT timestamp, category, event_type, session_id, turn_id, tool_name, level, message, payload
+                FROM activity_events ${clause}
+               ORDER BY timestamp DESC, id DESC
+               LIMIT ?`)
+        .all(...params, limit + 1),
+    ) as ActivityDbRow[];
+    const hasMore = rows.length > limit;
+    return { records: rows.slice(0, limit).map(rowToRecord), hasMore };
+  } catch (error) {
+    console.warn(`[activity] 读取历史失败（非致命）：${String(error)}`);
+    return { records: [], hasMore: false };
+  }
+}
 
 class ActivityHub {
   private buffer: ActivityRecord[] = [];
@@ -50,10 +209,12 @@ class ActivityHub {
       tool_name: opts.tool_name ?? "",
       level: opts.level ?? "info",
       message: opts.message ?? "",
-      payload: opts.payload ?? {},
+      payload: sanitizePayload(opts.payload),
     };
     this.buffer.push(record);
     if (this.buffer.length > MAX_IN_MEMORY) this.buffer.shift();
+    // 落库放在内存写入之后：即使数据库异常，实时推送与内存查询也不受影响。
+    persist(record);
     for (const listener of this.listeners) {
       try {
         listener(record);

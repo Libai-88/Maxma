@@ -1,6 +1,6 @@
 import * as crypto from "node:crypto";
 
-import { getSharedConnection, initializeDatabase } from "./db/core";
+import { getSharedConnection, initializeDatabase, withConnection } from "./db/core";
 
 export const LLM_USAGE_RETENTION_DAYS = 90;
 export const LLM_USAGE_RETENTION_SECONDS = LLM_USAGE_RETENTION_DAYS * 24 * 60 * 60;
@@ -384,13 +384,11 @@ export function getLlmUsageSummary(query: LlmUsageQuery = {}): LlmUsageSummary {
 export function pruneExpiredLlmUsage(now = new Date()): number {
   initializeDatabase();
   const cutoff = new Date(now.getTime() - LLM_USAGE_RETENTION_SECONDS * 1000).toISOString();
-  const db = getSharedConnection();
-  try {
-    const result = db.query("DELETE FROM llm_usage_calls WHERE occurred_at < ?").run(cutoff);
-    return result.changes;
-  } finally {
-    // 共享连接由 gracefulShutdown 统一 checkpoint + close。
-  }
+  // 单次清理用短连接：此前借用共享连接，进程一启动就占住 maxma.db，
+  // Windows 上数据目录无法移动/备份，测试里临时目录也删不掉。
+  return withConnection((db) =>
+    db.query("DELETE FROM llm_usage_calls WHERE occurred_at < ?").run(cutoff).changes,
+  );
 }
 
 let retentionTimer: ReturnType<typeof setInterval> | null = null;

@@ -15,7 +15,7 @@
 
 import { Hono } from "hono";
 
-import { getActivityHub, type ActivityRecord } from "../activity-hub";
+import { clearActivityHistory, getActivityHub, readActivityHistory, type ActivityRecord } from "../activity-hub";
 
 function sseFrame(record: ActivityRecord): string {
   return `event: activity\ndata: ${JSON.stringify(record)}\n\n`;
@@ -36,9 +36,26 @@ export function createActivityRoutes(): Hono {
     return c.json(getActivityHub().stats());
   });
 
+  // 历史活动：内存缓冲只有 1000 条且重启即失，更早的记录从数据库读。
+  // before 是游标（上一页最早一条的 timestamp），用于「加载更早」。
+  app.get("/api/activity/history", (c) => {
+    const limitRaw = Number(c.req.query("limit"));
+    const beforeRaw = Number(c.req.query("before"));
+    const result = readActivityHistory({
+      ...(Number.isFinite(limitRaw) ? { limit: limitRaw } : {}),
+      ...(Number.isFinite(beforeRaw) && beforeRaw > 0 ? { before: beforeRaw } : {}),
+      ...(c.req.query("category") ? { category: c.req.query("category")! } : {}),
+      ...(c.req.query("session_id") ? { sessionId: c.req.query("session_id")! } : {}),
+      ...(c.req.query("level") ? { level: c.req.query("level")! } : {}),
+    });
+    return c.json(result);
+  });
+
   app.delete("/api/activity", (c) => {
     const count = getActivityHub().clear();
-    return c.json({ cleared: count });
+    // 用户点「清空」就是要清干净：只清内存会让刷新后历史又冒出来。
+    const purged = clearActivityHistory();
+    return c.json({ cleared: count, purged });
   });
 
   app.get("/api/activity/stream", (c) => {

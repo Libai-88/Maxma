@@ -57,6 +57,8 @@ export interface ProviderConfig {
   health_summary?: string | null
   last_check_time?: number
   consecutive_failures?: number
+  /** 上次探测成功的时间戳（秒）。落库保存，刷新后仍在。 */
+  last_ok_at?: number | null
 }
 
 export interface ListProvidersResponse {
