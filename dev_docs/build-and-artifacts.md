@@ -241,7 +241,12 @@ git tag
 
 ### 8.2 第三方组件
 
-- **Magpie**：随包分发官方安装包，保持原始内容不变。存在 `resources\magpie\magpie-windows-amd64.exe` 时，`build-portable.bat` 将其压缩为 `.xz` 并缓存；`Install-Magpie.bat` 首次点击时解压到 `data\runtime\` 再启动。`THIRD-PARTY-NOTICE.md`、`README.md` 与 `SOURCE.json` 随包附带。下载官方安装包使用 `node scripts\fetch-magpie-installer.mjs`。
+- **Magpie**：随包分发官方**桌面应用本体**（`magpie-windows-amd64.exe` 是完整 GUI，不是安装程序），保持原始内容不变。
+  - 两条构建链都随包：`build-portable.bat`（Web 链）与 `build-desktop-portable.ps1`（桌面链）。
+  - 桌面链由 `desktop/electron/magpie-boot.cjs` 在首次启动时自动就绪：先探测本机网关（含 `gateway.json` 的自定义端口），已在跑就沿用；没跑但用户装过就拉起用户那份；都没有才用 `tools\xz.exe` 解压到 `data\runtime\` 并启动 GUI。用户无需解压或安装。
+  - 压缩包与 exe 必须同版本：构建脚本用 exe 字节数作指纹（`.exe-size`），不一致就重新压缩，防止「旧 xz 配新 SOURCE.json」的错配。
+  - `THIRD-PARTY-NOTICE.md`、`README.md` 与 `SOURCE.json` 随包附带；桌面链在产物校验阶段强制检查它们与 `xz.exe`/`liblzma-5.dll` 齐备，缺失直接构建失败。
+  - 下载官方包使用 `node scripts\fetch-magpie-installer.mjs`。设 `MAXMA_NO_MAGPIE=1` 可让桌面壳完全不碰 Magpie。
 - **内置表情**：内置图库随包本地分发，不依赖线上 CDN；远程图库通过 `bun-backend/src/stickers/market.ts` 的市场机制按需安装。
 
 ### 8.3 批处理约束

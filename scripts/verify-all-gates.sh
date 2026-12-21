@@ -53,6 +53,12 @@ out=$(cd bun-backend && "$BUN" test 2>&1); rc=$?
 say "backend bun test" "$([ "$rc" = 0 ] && echo PASS || echo FAIL)  $(echo "$out" | grep -E '^ *[0-9]+ (pass|fail)' | tr '\n' ' ')"
 [ "$rc" = 0 ] || FAILS=$((FAILS+1))
 
+# 桌面壳：随包 Magpie 的就绪逻辑（探测/解压缓存/用户自带优先）必须有测试兜着，
+# 否则「打出来的包没有 Magpie」这类问题只会在用户机器上暴露。
+out=$(cd desktop && "$BUN" test 2>&1); rc=$?
+say "desktop bun test" "$([ "$rc" = 0 ] && echo PASS || echo FAIL)  $(echo "$out" | grep -E '^ *[0-9]+ (pass|fail)' | tr '\n' ' ')"
+[ "$rc" = 0 ] || FAILS=$((FAILS+1))
+
 # TEMP-REAP-001：测试临时目录兜底回收。
 #
 # 根因已在库访问层修掉（见索引「Windows 上的 SQLite 句柄」：prepare 会锁句柄，

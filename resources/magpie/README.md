@@ -1,6 +1,7 @@
-# 可选组件：Magpie
+# 随包组件：Magpie 桌面端
 
-本目录内是 **Magpie 官方安装包**（`magpie-windows-amd64.exe`），原样分发，未作任何修改。
+本目录内是 **Magpie 官方桌面应用本体**（`magpie-windows-amd64.exe`），原样分发，未作任何修改。
+它是完整应用（窗口 + 托盘 + 快捷面板 + web 界面），不是安装程序——直接运行即可。
 
 Magpie 是独立开源项目（MIT 许可），不是 Maxma 的一部分。它把你在各家 AI 服务上的
 订阅与 API Key 汇总成一个本地网关，Maxma 能自动识别并接入，**一条配置就能用上
@@ -9,37 +10,38 @@ Magpie 是独立开源项目（MIT 许可），不是 Maxma 的一部分。它�
 > 上游：<https://usemagpie.ai> · 源码：<https://github.com/yetone/magpie>
 > 许可与署名：见同目录 `THIRD-PARTY-NOTICE.md`
 
-## 要不要装
+## 便携包里的行为
 
-| 你的情况 | 建议 |
-|---|---|
-| 已经在用 Magpie | **不用装**，Maxma 会自动识别 |
-| 想用多家模型但懒得逐个配 Key | 装，最省事 |
-| 只用 Maxma 自带免费渠道 | **不用装**，自带渠道照常可用 |
+用户**不需要解压、不需要安装、不需要手动启动**。首次启动 MaxmaHere 时：
 
-不装完全不影响 Maxma 使用。
+1. `desktop/electron/magpie-boot.cjs` 先探测本机 `127.0.0.1:3425`（并读取
+   `~/.config/magpie/gateway.json` 里的自定义端口）。
+2. 网关已在运行 → 直接沿用，什么都不做。你原有那份的配置、订阅、用量都不受影响。
+3. 网关没跑但你装过 Magpie → 拉起**你自己那份**（配置在里面，版本通常更新）。
+4. 都没有 → 用随包的 `tools\xz.exe` 把本目录的 `.xz` 解压到 `data\runtime\`
+   （带尺寸戳缓存，只解一次），再以图形界面启动。
 
-## 怎么装
+## 为什么用 xz 压缩
 
-1. 双击本目录里的 **`Install-Magpie.bat`**。
-   （安装包是 xz 压缩的 `magpie-windows-amd64.exe.xz`——113MB 压到 36MB，占了
-   整包近三成，所以不直接发原文件；脚本在首次运行时解压到 `data\runtime` 再启动，
-   约 10 秒。解压出的就是官方原包，SHA-256 与 `SOURCE.json` 一致。）
-2. 按提示完成安装，启动 Magpie，在它里面登录/填入你的 AI 服务账号。
-3. 重启 Maxma（或打开 Maxma 的「模型渠道」页面点一次「同步」）。
-4. Magpie 会作为一个渠道自动出现，模型列表随你在 Magpie 里的配置更新。
+111 MB 的二进制占了整包近三成。压成 xz 后 36 MB，首次启动解压约 10 秒，
+字节与官方包完全一致（解压结果 SHA-256 与 `SOURCE.json` 相符）。
 
-## 装完之后
+`xz.exe` 与 `liblzma-5.dll` 必须**同目录**（Windows 先找 exe 所在目录），
+构建脚本会一起拷进 `tools\`。
 
-- Maxma 检测的是本机 `127.0.0.1:3425`；你在 Magpie 里改过端口也能自动发现。
-- Magpie 自己会更新，Maxma 不干预它的版本。
-- 想卸载 Magpie：用它的卸载程序，或执行 `magpie uninstall`。Maxma 不受影响。
+## 关闭 Magpie
+
+- 临时：在「模型渠道」页停用该渠道。
+- 整机关闭：启动前设 `MAXMA_NO_MAGPIE=1`，桌面壳不会探测也不会拉起。
+
+不启用完全不影响 Maxma 使用，自带免费渠道照常可用。
 
 ## 出问题
 
-- **Maxma 里看不到 Magpie 渠道**：确认 Magpie 正在运行（托盘图标在），
-  然后在「模型渠道」页点「同步」。仍未出现则重启 Maxma。
-- **渠道出现但模型为空**：说明 Magpie 里还没配任何供应商，去 Magpie 里加一个。
+- **看不到 Magpie 渠道**：确认 Magpie 在运行（托盘图标在），然后在「模型渠道」页点「同步」。
+- **渠道出现但模型为空**：说明 Magpie 里还没配任何供应商，去它的界面里加一个。
+- **解压失败**：确认 `resources\maxma\tools\xz.exe` 与 `liblzma-5.dll` 都在；
+  日志见 `data\logs\desktop-backend.log` 中的 `[magpie-boot]` 行。
 
 ## 安全提示
 

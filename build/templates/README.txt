@@ -52,5 +52,20 @@
 想要彻底卸载，删掉整个解压目录即可。
 
 六、要真正对话
-启动后请在「模型」里选一个供应商（DeepSeek、OpenRouter、本地服务等）；
-安装 Magpie 之后可在「工具与扩展」里接管模型路由。
+启动后请在「模型」里选一个供应商（DeepSeek、OpenRouter、本地服务等）。
+
+关于随包的 Magpie
+----------------
+本包内含 Magpie 桌面端（第三方开源项目，MIT 许可）。它是把各家 AI 服务的订阅与
+API Key 汇总成本地网关的工具，装好后 Maxma 会自动识别，一条配置就能用上全部模型。
+
+你不用做任何准备：首次启动 MaxmaHere 时会自动展开并拉起 Magpie，
+它会出现自己的窗口与托盘图标，在那里登录/填入你的 AI 服务账号即可。
+之后回到 Maxma，「模型渠道」页会自动出现 Magpie 渠道并同步模型列表。
+
+- 如果你机器上本来就装了 Magpie 并且在运行，Maxma 会直接用你那一份，
+  不会启动第二份，你的配置、订阅和用量历史都不受影响。
+- 不想用 Magpie：设置环境变量 MAXMA_NO_MAGPIE=1 后再启动，或在「模型渠道」页停用它。
+  不装/不用都不影响 Maxma 的其它渠道。
+- Magpie 的版本、许可与来源记录在 resources\magpie\SOURCE.json，
+  MIT 署名在 resources\magpie\THIRD-PARTY-NOTICE.md。

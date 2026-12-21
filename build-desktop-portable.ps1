@@ -308,6 +308,81 @@ foreach ($required in @((Join-Path $RuntimeDir "README.txt"), (Join-Path $toolsD
         throw "桌面运行目录缺少用户文档/停止入口：$required"
     }
 }
+# ── Magpie 桌面端（第三方，MIT）随包分发 ────────────────────────────────────
+# Magpie 的 magpie-windows-amd64.exe 是完整桌面应用本体（窗口 + 托盘 + web 界面），
+# 不是安装程序。用户要在图形界面里登录各家 AI 服务、配供应商，所以随包的是 GUI 本体，
+# 首次启动由 desktop/electron/magpie-boot.cjs 自动拉起，用户无需解压或安装。
+#
+# 用 xz 压缩：111 MB → 36 MB（占整包近三成）。解压工具 tools\xz.exe 与
+# liblzma-5.dll 必须同目录（Windows 先找 exe 所在目录），理由见 resources/xz/README.md。
+$MagpieSrc = Join-Path $ProjectRoot "resources\magpie"
+$MagpieOut = Join-Path $RuntimeDir "magpie"
+$MagpiePacked = Join-Path $MagpieSrc "magpie-windows-amd64.exe.xz"
+$MagpiePlain = Join-Path $MagpieSrc "magpie-windows-amd64.exe"
+# ⚠️ 压缩包必须与当前 exe 同版本。曾出现「换了 exe 但 xz 还是旧版」的错配：
+# 打出来的包是旧 Magpie，而 SOURCE.json 记的是新版本哈希，用户无从核对。
+# 用字节数作指纹（与 Install-Magpie.bat 同一判据），不一致就重新压缩。
+if ((Test-Path -LiteralPath $MagpiePlain) -and (Test-Path -LiteralPath $MagpiePacked)) {
+    $plainSize = (Get-Item -LiteralPath $MagpiePlain).Length
+    $stampFile = Join-Path $MagpieSrc ".exe-size"
+    $recorded = if (Test-Path -LiteralPath $stampFile) { (Get-Content -LiteralPath $stampFile -Raw).Trim() } else { "" }
+    if ($recorded -ne "$plainSize") {
+        Write-Host "      压缩包与当前 exe 不匹配（记录 $recorded ≠ 实际 $plainSize），重新压缩..."
+        $xzExe = Join-Path $ProjectRoot "resources\xz\xz.exe"
+        if (-not (Test-Path -LiteralPath $xzExe -PathType Leaf)) {
+            throw "缺少 xz.exe，无法重新压缩 Magpie：$xzExe"
+        }
+        $packProcess = Start-Process -FilePath $xzExe `
+            -ArgumentList @("-9", "-T0", "-k", "-f", "-c", $MagpiePlain) `
+            -NoNewWindow -PassThru `
+            -RedirectStandardOutput $MagpiePacked
+        $packProcess.WaitForExit()
+        if (-not (Test-Path -LiteralPath $MagpiePacked -PathType Leaf) -or
+            (Get-Item -LiteralPath $MagpiePacked).Length -lt 10MB) {
+            throw "Magpie 压缩失败（xz exit=$($packProcess.ExitCode)）"
+        }
+        Set-Content -LiteralPath $stampFile -Value "$plainSize" -NoNewline
+    }
+}
+if ((Test-Path -LiteralPath $MagpiePacked) -or (Test-Path -LiteralPath $MagpiePlain)) {
+    Write-Host "[4/5] 打包 Magpie 桌面端（第三方，MIT；xz 压缩）..."
+    New-Item -ItemType Directory -Force -Path $MagpieOut | Out-Null
+    if (Test-Path -LiteralPath $MagpiePacked) {
+        Copy-Item -LiteralPath $MagpiePacked -Destination (Join-Path $MagpieOut "magpie-windows-amd64.exe.xz") -Force
+    } else {
+        Copy-Item -LiteralPath $MagpiePlain -Destination (Join-Path $MagpieOut "magpie-windows-amd64.exe") -Force
+    }
+    # MIT 署名义务：二进制随包就必须同时带许可声明与来源元数据。
+    foreach ($doc in @("THIRD-PARTY-NOTICE.md", "SOURCE.json", "README.md")) {
+        $docPath = Join-Path $MagpieSrc $doc
+        if (Test-Path -LiteralPath $docPath) {
+            Copy-Item -LiteralPath $docPath -Destination (Join-Path $MagpieOut $doc) -Force
+        }
+    }
+    foreach ($required in @(
+        (Join-Path $MagpieOut "THIRD-PARTY-NOTICE.md"),
+        (Join-Path $MagpieOut "SOURCE.json")
+    )) {
+        if (-not (Test-Path -LiteralPath $required -PathType Leaf)) {
+            throw "Magpie 随包缺少署名材料：$required（MIT 要求二进制与许可声明一同分发）"
+        }
+    }
+    # 解压工具：xz.exe 与 liblzma-5.dll 必须同目录。
+    $xzSrc = Join-Path $ProjectRoot "resources\xz"
+    foreach ($xzFile in @("xz.exe", "liblzma-5.dll")) {
+        $xzPath = Join-Path $xzSrc $xzFile
+        if (-not (Test-Path -LiteralPath $xzPath -PathType Leaf)) {
+            throw "Magpie 随包缺少解压工具：$xzPath（用户机器上不会有 xz，必须随包携带）"
+        }
+        Copy-Item -LiteralPath $xzPath -Destination (Join-Path $toolsDir $xzFile) -Force
+    }
+    Write-Host "      Magpie 桌面端已随包（xz），首次启动自动解压并拉起"
+} else {
+    # 二进制是构建期输入、不入 git；没拉取时明确提示，而不是静默产出一个没有 Magpie 的包。
+    Write-Host "[4/5] 未找到 Magpie 安装包，本次不随包。"
+    Write-Host "      如需随包：node scripts\fetch-magpie-installer.mjs"
+    Write-Host "      注意：缺少 Magpie 时便携包仍可用，但用户拿不到开箱即用的模型网关。"
+}
 New-Item -ItemType Directory -Force -Path (Join-Path $RuntimeDir "macros") | Out-Null
 New-Item -ItemType Directory -Force -Path (Join-Path $RuntimeDir ".maxma\skills"), (Join-Path $RuntimeDir "web\dist") | Out-Null
 Copy-Item -Path (Join-Path $ProjectRoot ".maxma\skills\*") -Destination (Join-Path $RuntimeDir ".maxma\skills") -Recurse -Force
@@ -397,6 +472,26 @@ if (-not (Test-Path (Join-Path $unpackedDir "MaxmaHere.exe")) -or
     -not (Test-Path (Join-Path $unpackedDir "resources\maxma\server.js")) -or
     -not (Test-Path (Join-Path $unpackedDir "resources\maxma\bun.exe"))) {
     throw "桌面运行目录缺少程序或后端资源（server.js / bun.exe）。"
+}
+# Magpie 随包校验：二进制 + MIT 署名 + 解压工具必须同时到位。
+# 缺解压工具时用户拿到的是一个「打不开的压缩包」，所以这里直接失败。
+$unpackedMagpie = Join-Path $unpackedDir "resources\maxma\magpie"
+$unpackedMagpiePacked = Join-Path $unpackedMagpie "magpie-windows-amd64.exe.xz"
+$unpackedMagpiePlain = Join-Path $unpackedMagpie "magpie-windows-amd64.exe"
+if ((Test-Path -LiteralPath $unpackedMagpiePacked) -or (Test-Path -LiteralPath $unpackedMagpiePlain)) {
+    foreach ($required in @(
+        (Join-Path $unpackedMagpie "THIRD-PARTY-NOTICE.md"),
+        (Join-Path $unpackedMagpie "SOURCE.json"),
+        (Join-Path $unpackedDir "resources\maxma\tools\xz.exe"),
+        (Join-Path $unpackedDir "resources\maxma\tools\liblzma-5.dll")
+    )) {
+        if (-not (Test-Path -LiteralPath $required -PathType Leaf)) {
+            throw "Magpie 随包不完整，缺少：$required"
+        }
+    }
+    Write-Host "      [校验] Magpie 二进制、MIT 署名与解压工具齐备"
+} else {
+    Write-Warning "便携包内没有 Magpie 桌面端：用户将无法开箱即用模型网关。如需随包请先运行 node scripts\fetch-magpie-installer.mjs。"
 }
 $dataSeedDir = Join-Path $unpackedDir "data\api\data"
 New-Item -ItemType Directory -Force -Path $dataSeedDir | Out-Null

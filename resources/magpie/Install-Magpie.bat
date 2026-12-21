@@ -1,9 +1,13 @@
 @echo off
 chcp 65001 >nul
 setlocal EnableExtensions
-REM Why this wrapper exists: the upstream installer is a 113 MB Go binary and
-REM ships xz-compressed (25 MB smaller than the rest of the package). This
-REM script expands it into data\runtime\ once and starts it.
+REM Manual launcher for the Web-portable package (build-portable.bat).
+REM The Electron desktop package does NOT need this: desktop/electron/magpie-boot.cjs
+REM unpacks and starts Magpie automatically on first launch.
+REM Keep this script for the Web chain and for users who want to start it by hand.
+REM Why this wrapper exists: the upstream app is a 111 MB Go binary and ships
+REM xz-compressed (36 MB, ~30% of the whole package). This script expands it into
+REM data\runtime\ once and starts it.
 REM Keep every REM line ASCII: cmd reads this file as GBK until chcp 65001.
 set "HERE=%~dp0"
 set "ROOT=%HERE%.."

@@ -8,6 +8,7 @@ const path = require("node:path");
 const { createBrowserController } = require("./browser-view.cjs");
 const { startBrowserAgentServer } = require("./browser-agent-server.cjs");
 const { assertOpenableHtml } = require("./path-actions.cjs");
+const { ensureMagpieReady } = require("./magpie-boot.cjs");
 
 const isWindows = process.platform === "win32";
 const executableDir = app.isPackaged
@@ -513,6 +514,22 @@ if (lockAcquired) {
     try {
       await startBackend();
       createWindow();
+      // 随包 Magpie 的桌面端就绪：不阻塞主窗口显示，失败也只降级为「无 magpie 渠道」。
+      // 用 MAXMA_NO_MAGPIE=1 可整机关闭（企业部署或用户不想用时）。
+      if (process.env.MAXMA_NO_MAGPIE !== "1") {
+        void ensureMagpieReady({
+          bundleDir,
+          dataDir,
+          logger: {
+            info: (message) => writeBackendLog(`${message}\n`, "stdout"),
+            warn: (message) => writeBackendLog(`${message}\n`, "stderr"),
+          },
+        }).then((state) => {
+          writeBackendLog(`[magpie-boot] state=${JSON.stringify(state)}\n`, "stdout");
+        }).catch((error) => {
+          writeBackendLog(`[magpie-boot] failed: ${String(error)}\n`, "stderr");
+        });
+      }
       if (!browserAgentServer && browserController) {
         browserAgentServer = startBrowserAgentServer({
           controller: browserController,
