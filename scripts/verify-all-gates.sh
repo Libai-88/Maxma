@@ -158,6 +158,18 @@ else
   FAILS=$((FAILS+1))
 fi
 
+# token 预算棘轮：工具 schema、常驻系统提示词、注入上下文硬上限只准降不准涨。
+# 功能越加越多时最贵的不是代码行数，而是每一轮都发给模型的东西——新功能往
+# 工具描述里多写说明不会报错，却让每个用户每回合多付 token；这条把那份开销
+# 变成可判定的数（探针见 scripts/token-budget-probe.mjs）。
+token_out=$(node scripts/check-token-budget.mjs 2>&1); token_rc=$?
+if [ "$token_rc" = "0" ]; then
+  say "token budget ratchet" "PASS  $(echo "$token_out" | head -2 | tr '\n' ' ')"
+else
+  say "token budget ratchet" "FAIL  $(echo "$token_out" | grep -E '✗|结论' | head -3 | tr '\n' ' ')"
+  FAILS=$((FAILS+1))
+fi
+
 r=$(cd bun-backend && "$BUN" run build-server.mjs 2>&1 | grep -E "bundle" | tr '\n' ' ')
 case "$r" in *"externals OK"*) say "backend bundle" "PASS  $r";; *) say "backend bundle" "FAIL  $r"; FAILS=$((FAILS+1));; esac
 
