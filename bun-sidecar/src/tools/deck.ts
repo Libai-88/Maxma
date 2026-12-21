@@ -88,6 +88,35 @@ function numberOr(value: unknown, fallback: number): number {
 }
 
 /** 把操作里的 imagePath 转成 data URL；Agent 不需要自己拼 base64。 */
+/** 把 imagePath 读成 data URL，返回可直接下发的图片种子（未给 imagePath 返回 null）。 */
+function resolveSeedImage(value: unknown, cwd?: string, policy?: PathPolicy): Record<string, unknown> | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const record = value as Record<string, unknown>;
+  if (typeof record.imagePath !== "string" || !record.imagePath.trim()) return null;
+  const { dataUrl, fileName } = readImageDataUrl(record.imagePath.trim(), cwd, policy);
+  const next: Record<string, unknown> = {
+    ...record,
+    src: dataUrl,
+    alt: typeof record.alt === "string" && record.alt.trim() ? record.alt : fileName,
+  };
+  delete next.imagePath;
+  return next;
+}
+
+/** deck_create 的 slides 种子里的 image.imagePath 也解析成 data URL。 */
+function attachSeedImages(seeds: unknown, cwd?: string, policy?: PathPolicy): unknown {
+  if (!Array.isArray(seeds)) return seeds;
+  return seeds.map((raw) => {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return raw;
+    const seed = { ...(raw as Record<string, unknown>) };
+    if (seed.image) {
+      const image = resolveSeedImage(seed.image, cwd, policy);
+      if (image) seed.image = image;
+    }
+    return seed;
+  });
+}
+
 function attachImages(operations: unknown, cwd?: string, policy?: PathPolicy): Record<string, unknown>[] {
   if (!Array.isArray(operations)) throw new Error("operations 必须是数组");
   return operations.map((raw, index) => {
@@ -95,6 +124,10 @@ function attachImages(operations: unknown, cwd?: string, policy?: PathPolicy): R
       throw new Error(`operations[${index}] 必须是对象`);
     }
     const operation = { ...(raw as Record<string, unknown>) };
+    if ((operation.op === "add_slide" || operation.op === "set_image") && operation.image) {
+      const image = resolveSeedImage(operation.image, cwd, policy);
+      if (image) return { ...operation, image };
+    }
     if (operation.op === "add_image") {
       const imagePath = operation.imagePath;
       if (typeof imagePath !== "string" || !imagePath.trim()) {
@@ -148,8 +181,12 @@ const SLIDE_SEED_SCHEMA = {
   type: "object",
   additionalProperties: true,
   description:
-    "单页内容：layout=cover|section|title-bullets|two-column|quote|closing|table|chart|blank；" +
-    "title、subtitle、bullets 字符串数组、notes；table={rows:[[...]],headerRow}；chart={chartType:bar|line|pie,labels,series:[{name,values}]}；quote/attribution。",
+    "单页内容：layout=cover|section|title-bullets|two-column|quote|closing|table|chart|image-right|image-left|image-top|image-cover|blank；" +
+    "title、subtitle、bullets 字符串数组、notes；table={rows:[[...]],headerRow}；chart={chartType:bar|line|pie,labels,series:[{name,values}]}；quote/attribution；" +
+    "image={imagePath,alt?,caption?,fit:cover|contain}——配 image-right|image-left|image-top|image-cover 使用，图片放进固定槽位并等比裁切；" +
+    "版式由布局引擎负责：字号按实测自动收缩、要点放不下自动分栏，不要自行计算坐标。" +
+    "文案默认遵守：标题不超过 14 字且结尾不带标点、每页不超过 3 条要点、每条不超过 22 字、一页只讲一个论点；" +
+    "不用「赋能/闭环/抓手/全面提升」这类套话，不用破折号排比，数字后面要跟来源；超出预算会在返回的 messages 里提醒。",
 };
 
 export function deckTemplatesTool(): MaxmaToolDescriptor {
@@ -204,10 +241,11 @@ export function deckCreateTool(context: DeckToolContext): MaxmaToolDescriptor {
     async execute(_toolCallId, rawParams): Promise<MaxmaToolResult> {
       const params = parseArgs(rawParams);
       try {
+        const slides = attachSeedImages(params.slides, context.cwd, context.pathPolicy);
         const result = replyOrThrow(await deckCommandBroker.request(
           context.sessionId,
           "create",
-          params,
+          { ...params, ...(Array.isArray(slides) ? { slides } : {}) },
           context.sendEvent,
         ));
         return text({
@@ -259,8 +297,11 @@ export function deckApplyTool(context: DeckToolContext): MaxmaToolDescriptor {
     description:
       "增量编辑用户眼前的演示文稿。一次调用传 operations 数组，按顺序原子执行，只产生一条撤销记录。" +
       "支持操作：" +
-      "add_slide(layout,title,subtitle,bullets,notes,table,chart,quote,attribution,afterSlideId,index)；" +
-      "update_slide(slideId, title?,subtitle?,bullets?,notes?,background?,layout?)；" +
+      "add_slide(layout,title,subtitle,bullets,notes,table,chart,quote,attribution,image,afterSlideId,index)；" +
+      "image={imagePath,alt?,caption?,fit:cover|contain}，配 image-right|image-left|image-top|image-cover 版式使用固定图片槽位；" +
+      "update_slide(slideId, title?,subtitle?,bullets?,notes?,background?,layout?,image?)；" +
+      "set_image(slideId, image={imagePath,alt?,caption?,fit?}, layout?, elementId?)——给纯文字页插入图片会自动套用图文版式并保留标题与要点；图片需工作区内的文件路径；" +
+      "image:null 清除图片；文字改长时字号会自动收进文本框，不需要手动改 fontSize；" +
       "remove_slide(slideId)；move_slide(slideId,toIndex)；duplicate_slide(slideId)；" +
       "set_theme(themeId=midnight|paper|forest|clay|ink)；set_title(title,subtitle?)；select_slide(slideId)；" +
       "add_element(slideId, element={type:'text'|'shape'|'image'|'table'|'chart', x,y,width,height,...})；" +
@@ -272,6 +313,8 @@ export function deckApplyTool(context: DeckToolContext): MaxmaToolDescriptor {
       "shape：shape=rect|roundRect|ellipse|line,fill,stroke,strokeWidth；" +
       "chart：chartType=bar|line|pie,labels,series:[{name,values}]。颜色用 #RRGGBB。" +
       "逐页生成时每页单独调用一次 deck_apply（只含该页 add_slide），让页面实时出现；" +
+      "标题/要点超字数预算、套话或破折号排比会以「文案提醒」随结果返回，按提醒改完再继续；" +
+      "导出前工作台会自动预检（文字溢出自动收字号、出界/重叠/对比度/图表标签截断会提示或拦下）。" +
       "修改已有内容时传上次返回的 revision 作 baseRevision，冲突会报错并需要 deck_read 后重试。",
     parameters: {
       type: "object",

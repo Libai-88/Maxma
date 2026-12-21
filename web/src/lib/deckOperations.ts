@@ -7,13 +7,21 @@ import {
   DECK_MAX_SLIDES,
   type DeckDoc,
   type DeckElement,
+  type DeckImageElement,
   type DeckSlide,
+  type DeckSlideImageSeed,
   type DeckSlideSeed,
   type DeckSummary,
   type DeckTableElement,
   type DeckTextElement,
 } from '@/types/deck'
 import { deckTheme, deckColor } from './deckThemes'
+import {
+  DECK_IMAGE_LAYOUTS,
+  fitTextElement,
+  isValidDeckImageSrc,
+} from './deckLayoutEngine'
+import { formatCopyIssues, lintSlideCopy } from './deckCopyRules'
 import {
   applyDeckTheme,
   createSlideFromSeed,
@@ -31,6 +39,7 @@ const MUTATING_EXISTING = new Set([
   'duplicate_slide',
   'update_element',
   'remove_element',
+  'set_image',
   'set_theme',
   'set_title',
 ])
@@ -106,6 +115,138 @@ function findSlideIndex(deck: DeckDoc, raw: Record<string, unknown>, defaultSlid
   return deck.slides.length - 1
 }
 
+/** 解析图片种子：null 表示清除图片，undefined 表示输入不合法。 */
+function parseSlideImage(value: unknown): DeckSlideImageSeed | null | undefined {
+  if (value === null) return null
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined
+  const record = value as Record<string, unknown>
+  const src = typeof record.src === 'string' ? record.src : ''
+  if (!isValidDeckImageSrc(src)) return undefined
+  const alt = clip(record.alt, 200)
+  const caption = clip(record.caption, 240)
+  return {
+    src,
+    ...(alt ? { alt } : {}),
+    ...(caption ? { caption } : {}),
+    fit: record.fit === 'contain' ? 'contain' : 'cover',
+  }
+}
+
+/** 布局引擎自己生成的角色：只有这类页面才允许 set_image 重排出图文槽位。 */
+const ENGINE_OWNED_TEXT_ROLES = new Set([
+  'eyebrow', 'title', 'subtitle', 'body', 'body-left', 'body-right', 'quote', 'attribution', 'caption',
+])
+
+function isImageLayoutName(layout: string): boolean {
+  return (DECK_IMAGE_LAYOUTS as readonly string[]).includes(layout)
+}
+
+function readTextRole(slide: DeckSlide, role: string): string {
+  const found = slide.elements.find((element) => element.type === 'text' && element.role === role)
+  return found && found.type === 'text' ? found.text : ''
+}
+
+/** 一页的文案预算检查（工具返回里作为提醒，不拦操作）。 */
+function slideCopyIssues(slide: DeckSlide): string[] {
+  const bullets = ['body', 'body-left', 'body-right'].flatMap((role) => (
+    readTextRole(slide, role).split('\n')
+      .map((line) => line.replace(/^•\s*/, '').trim())
+      .filter(Boolean)
+  ))
+  return formatCopyIssues(lintSlideCopy({
+    title: readTextRole(slide, 'title'),
+    subtitle: readTextRole(slide, 'subtitle'),
+    bullets,
+    quote: readTextRole(slide, 'quote'),
+  }))
+}
+
+/** 整页元素是否都属于「标题/正文/装饰条」这类可安全重排的内容。 */
+function rebuildableAsImageSlot(slide: DeckSlide): boolean {
+  return slide.elements.every((element) => {
+    if (element.type === 'text') return ENGINE_OWNED_TEXT_ROLES.has(element.role ?? '')
+    if (element.type === 'shape') return element.role === 'accent-bar' || element.role === 'scrim'
+    return false
+  })
+}
+
+function replaceImageData(slide: DeckSlide, target: DeckImageElement, image: DeckSlideImageSeed): void {
+  const index = slide.elements.indexOf(target)
+  if (index < 0) return
+  slide.elements[index] = {
+    ...target,
+    src: image.src,
+    alt: image.alt ?? target.alt,
+    fit: image.fit ?? target.fit,
+  }
+}
+
+/**
+ * 把图片放进槽位：
+ * 1. 指定元素 → 只换那张图；
+ * 2. 页面已有一张图（模板/导入页）→ 原位替换，不动版式；
+ * 3. 纯文字/装饰的引擎页 → 用布局引擎重排成图文版式，图片进固定槽位；
+ * 4. 其余（自定义元素、多图）→ 明确拒绝，避免悄悄破坏用户版面。
+ */
+function applySlideImage(
+  slide: DeckSlide,
+  deck: DeckDoc,
+  image: DeckSlideImageSeed | null,
+  options: { elementId?: string; layout?: string } = {},
+): boolean {
+  if (image === null) {
+    const before = slide.elements.length
+    slide.elements = slide.elements.filter((element) => (
+      element.type !== 'image' && !(element.type === 'text' && element.role === 'caption')
+    ))
+    return slide.elements.length !== before
+  }
+  if (options.elementId) {
+    const target = slide.elements.find((element) => element.id === options.elementId)
+    if (!target) throw new Error(`找不到元素 ${options.elementId}`)
+    if (target.type !== 'image') throw new Error('选中的元素不是图片')
+    replaceImageData(slide, target, image)
+    return true
+  }
+  const images = slide.elements.filter((element): element is DeckImageElement => element.type === 'image')
+  if (images.length === 1) {
+    replaceImageData(slide, images[0]!, image)
+    if (image.caption) {
+      const caption = slide.elements.find((element) => element.type === 'text' && element.role === 'caption')
+      if (caption && caption.type === 'text') {
+        const index = slide.elements.indexOf(caption)
+        slide.elements[index] = fitTextElement({ ...caption, text: image.caption })
+      }
+    }
+    return true
+  }
+  if (images.length > 1) throw new Error('该页有多张图片，请指定要替换的图片元素')
+  if (!rebuildableAsImageSlot(slide)) {
+    throw new Error('该页含自定义元素、表格或图表，无法自动套用图文槽位；请先新建一页或手动放置图片')
+  }
+  const wanted = options.layout && isImageLayoutName(options.layout)
+    ? options.layout
+    : isImageLayoutName(slide.layout) ? slide.layout : 'image-right'
+  const bullets = ['body', 'body-left', 'body-right'].flatMap((role) => (
+    readTextRole(slide, role).split('\n')
+      .map((line) => line.replace(/^•\s*/, '').trim())
+      .filter(Boolean)
+  ))
+  const seed: DeckSlideSeed = {
+    layout: wanted,
+    title: readTextRole(slide, 'title') || slideTitle(slide),
+    subtitle: readTextRole(slide, 'subtitle'),
+    ...(bullets.length > 0 ? { bullets } : {}),
+    notes: slide.notes,
+    background: slide.background,
+    image,
+  }
+  const rebuilt = createSlideFromSeed(seed, deckTheme(deck.themeId), deck.aspect)
+  slide.layout = rebuilt.layout
+  slide.elements = rebuilt.elements
+  return true
+}
+
 function slideSeedFromRecord(raw: Record<string, unknown>): DeckSlideSeed {
   const nested = raw.seed && typeof raw.seed === 'object' && !Array.isArray(raw.seed)
     ? raw.seed as Record<string, unknown>
@@ -119,6 +260,10 @@ function slideSeedFromRecord(raw: Record<string, unknown>): DeckSlideSeed {
     background: typeof nested.background === 'string' && nested.background.trim() ? nested.background.trim() : undefined,
     quote: clip(nested.quote, 1200) || undefined,
     attribution: clip(nested.attribution, 160) || undefined,
+  }
+  if (nested.image && typeof nested.image === 'object' && !Array.isArray(nested.image)) {
+    const image = parseSlideImage(nested.image)
+    if (image) seed.image = image
   }
   if (nested.table && typeof nested.table === 'object' && !Array.isArray(nested.table)) {
     const table = nested.table as Record<string, unknown>
@@ -162,7 +307,9 @@ function ensureTextElement(
   const { width: W, height: H } = deckStageSize(deck.aspect)
   const existing = slide.elements.find((element) => element.type === 'text' && element.role === role)
   if (existing && existing.type === 'text') {
-    existing.text = text
+    // 改长文字后按实测重新收字号：不重排会让新文字溢出框外。
+    const index = slide.elements.indexOf(existing)
+    slide.elements[index] = fitTextElement({ ...existing, text })
     return
   }
   const margin = 88
@@ -193,7 +340,7 @@ function ensureTextElement(
     lineHeight: 1.4,
     letterSpacing: 0,
   }
-  slide.elements.push(element)
+  slide.elements.push(fitTextElement(element))
 }
 
 function updateSlideContent(slide: DeckSlide, deck: DeckDoc, patch: Record<string, unknown>): boolean {
@@ -225,12 +372,27 @@ function updateSlideContent(slide: DeckSlide, deck: DeckDoc, patch: Record<strin
     const right = slide.elements.find((element) => element.type === 'text' && element.role === 'body-right')
     if (left && left.type === 'text' && right && right.type === 'text') {
       const half = Math.ceil(bullets.length / 2)
-      left.text = bullets.slice(0, half).map((line) => `• ${line}`).join('\n')
-      right.text = bullets.slice(half).map((line) => `• ${line}`).join('\n')
+      const leftIndex = slide.elements.indexOf(left)
+      const rightIndex = slide.elements.indexOf(right)
+      slide.elements[leftIndex] = fitTextElement({
+        ...left,
+        text: bullets.slice(0, half).map((line) => `• ${line}`).join('\n'),
+      })
+      slide.elements[rightIndex] = fitTextElement({
+        ...right,
+        text: bullets.slice(half).map((line) => `• ${line}`).join('\n'),
+      })
     } else {
       ensureTextElement(slide, deck, 'body', text)
     }
     changed = true
+  }
+  // 图片放在最后处理：先应用同一次 patch 里的标题/要点，再按图文版式重排。
+  if (patch.image !== undefined) {
+    const image = parseSlideImage(patch.image)
+    if (image === undefined) throw new Error('image 需要 data:image/ 开头的图片数据，或设为 null 清除')
+    const options = typeof patch.layout === 'string' && patch.layout.trim() ? { layout: patch.layout } : {}
+    if (applySlideImage(slide, deck, image, options)) changed = true
   }
   return changed
 }
@@ -296,6 +458,7 @@ export function applyDeckOperations(
         selectedSlideId = slide.id
         changed = true
         messages.push(`已新增第 ${insertAt + 1} 页：${slideTitle(slide)}`)
+        messages.push(...slideCopyIssues(slide).slice(0, 4))
         continue
       }
       if (op === 'update_slide') {
@@ -308,6 +471,7 @@ export function applyDeckOperations(
           touchedSlideIds.add(slide.id)
           changed = true
           messages.push(`已更新第 ${slideIndex + 1} 页`)
+          messages.push(...slideCopyIssues(slide).slice(0, 4))
         }
         continue
       }
@@ -393,9 +557,11 @@ export function applyDeckOperations(
         if (typeof rawElement.type !== 'string') throw new Error('add_element 需要 element.type')
         const element = normalizeDeckElement(rawElement, theme, slide.elements.length)
         if (!element) throw new Error(`无法创建 ${String(rawElement.type)} 元素（缺少必要字段或图片过大）`)
-        while (slide.elements.some((item) => item.id === element.id)) element.id = newId('el')
-        slide.elements.push(element)
-        addedElementIds.push(element.id)
+        // 文字按框体实测再收一次字号：Agent 给的框与字号不匹配时不至于溢出。
+        const placed = element.type === 'text' ? fitTextElement(element) : element
+        while (slide.elements.some((item) => item.id === placed.id)) placed.id = newId('el')
+        slide.elements.push(placed)
+        addedElementIds.push(placed.id)
         touchedSlideIds.add(slide.id)
         changed = true
         messages.push(`已在第 ${slideIndex + 1} 页添加元素`)
@@ -415,7 +581,7 @@ export function applyDeckOperations(
         const merged = { ...target, ...patch, id: target.id, type: target.type } as Record<string, unknown>
         const normalized = normalizeDeckElement(merged, theme, targetIndex)
         if (!normalized) throw new Error('更新后的元素不合法')
-        slide.elements[targetIndex] = normalized
+        slide.elements[targetIndex] = normalized.type === 'text' ? fitTextElement(normalized) : normalized
         touchedSlideIds.add(slide.id)
         changed = true
         messages.push(`已更新元素 ${elementId}`)
@@ -431,6 +597,22 @@ export function applyDeckOperations(
         touchedSlideIds.add(slide.id)
         changed = true
         messages.push(`已移除元素 ${elementId}`)
+        continue
+      }
+      if (op === 'set_image') {
+        const slideIndex = findSlideIndex(deck, raw, options.defaultSlideId)
+        const slide = deck.slides[slideIndex]!
+        const image = parseSlideImage(raw.image)
+        if (image === undefined) throw new Error('set_image 需要 image.src（data:image/ 开头的图片数据），或 image:null 清除图片')
+        const changedNow = applySlideImage(slide, deck, image, {
+          ...(typeof raw.elementId === 'string' ? { elementId: raw.elementId } : {}),
+          ...(typeof raw.layout === 'string' ? { layout: raw.layout } : {}),
+        })
+        if (changedNow) {
+          touchedSlideIds.add(slide.id)
+          changed = true
+          messages.push(image ? `已把图片放入第 ${slideIndex + 1} 页的图片槽位` : `已清除第 ${slideIndex + 1} 页的图片`)
+        }
         continue
       }
       if (op === 'add_table') {

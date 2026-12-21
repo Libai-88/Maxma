@@ -24,6 +24,7 @@ import {
   type DeckVerticalAlign,
 } from '@/types/deck'
 import { deckColor, deckTheme, isDeckThemeId, stripHash } from './deckThemes'
+import { isValidDeckImageSrc, layoutSlide } from './deckLayoutEngine'
 
 const ALIGN_SET = new Set<DeckTextAlign>(['left', 'center', 'right'])
 const VALIGN_SET = new Set<DeckVerticalAlign>(['top', 'middle', 'bottom'])
@@ -31,7 +32,6 @@ const FAMILY_SET = new Set<DeckFontFamily>(['sans', 'serif', 'mono'])
 const WEIGHT_SET = new Set<DeckFontWeight>([400, 500, 600, 700])
 const SHAPE_SET = new Set(['rect', 'roundRect', 'ellipse', 'line'])
 const CHART_SET = new Set(['bar', 'line', 'pie'])
-const MAX_IMAGE_SRC = 8_000_000
 
 export function deckStageSize(aspect: DeckAspect): { width: number; height: number } {
   return { width: DECK_STAGE_WIDTH, height: aspect === '4:3' ? 960 : 720 }
@@ -134,7 +134,7 @@ export function normalizeDeckElement(raw: unknown, theme: DeckTheme, index = 0):
   if (type === 'image') {
     const base = baseElement(record, 'image', index)
     const src = typeof record.src === 'string' ? record.src : ''
-    if (!src.startsWith('data:image/') || src.length > MAX_IMAGE_SRC) return null
+    if (!isValidDeckImageSrc(src)) return null
     const image: DeckImageElement = {
       ...base,
       type: 'image',
@@ -208,6 +208,12 @@ function normalizeSlide(raw: unknown, theme: DeckTheme): DeckSlide | null {
       .map((item, elementIndex) => normalizeDeckElement(item, theme, elementIndex))
       .filter((item): item is DeckElement => Boolean(item))
     : []
+  const layoutWarnings = Array.isArray(record.layoutWarnings)
+    ? record.layoutWarnings
+      .filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+      .slice(0, 12)
+      .map((item) => item.slice(0, 300))
+    : []
   return {
     id: typeof record.id === 'string' && /^[A-Za-z0-9_-]{3,80}$/.test(record.id) ? record.id : newId('slide'),
     layout: clip(record.layout, 40, 'blank'),
@@ -215,6 +221,7 @@ function normalizeSlide(raw: unknown, theme: DeckTheme): DeckSlide | null {
     elements,
     notes: clip(record.notes, 5000),
     ...(record.hidden === true ? { hidden: true } : {}),
+    ...(layoutWarnings.length > 0 ? { layoutWarnings } : {}),
   }
 }
 
@@ -249,186 +256,19 @@ export function normalizeDeckDoc(raw: unknown): DeckDoc {
   return doc
 }
 
-function textElement(
-  role: string,
-  text: string,
-  x: number,
-  y: number,
-  width: number,
-  height: number,
-  style: Partial<DeckTextElement> & { color: string; fontSize: number },
-): DeckTextElement {
-  return {
-    id: newId('el'),
-    type: 'text',
-    name: role,
-    role,
-    x,
-    y,
-    width,
-    height,
-    rotation: 0,
-    opacity: 1,
-    text,
-    fontWeight: 400,
-    fontFamily: 'sans',
-    align: 'left',
-    valign: 'top',
-    lineHeight: 1.35,
-    letterSpacing: 0,
-    ...style,
-  }
-}
-
-function shapeElement(
-  role: string,
-  shape: DeckShapeElement['shape'],
-  x: number,
-  y: number,
-  width: number,
-  height: number,
-  fill: string,
-): DeckShapeElement {
-  return {
-    id: newId('el'),
-    type: 'shape',
-    name: role,
-    role,
-    x,
-    y,
-    width,
-    height,
-    rotation: 0,
-    opacity: 1,
-    shape,
-    fill,
-    stroke: 'transparent',
-    strokeWidth: 0,
-  }
-}
-
-function bulletsText(bullets: string[]): string {
-  return bullets.map((line) => `• ${line}`).join('\n')
-}
-
-/** 把版式种子变成带真实元素坐标的幻灯片；Agent 与 UI 新建页面都走这里。 */
+/**
+ * 把版式种子变成带真实元素坐标的幻灯片；Agent 与 UI 新建页面都走这里。
+ * 网格、槽位、字号自适应与图文分栏全部由布局引擎计算（deckLayoutEngine.ts）。
+ */
 export function createSlideFromSeed(seed: DeckSlideSeed, theme: DeckTheme, aspect: DeckAspect): DeckSlide {
-  const { width: W, height: H } = deckStageSize(aspect)
-  const background = deckColor(seed.background, theme.background)
-  const title = clip(seed.title, 220, '未命名幻灯片')
-  const subtitle = clip(seed.subtitle, 400)
-  const bullets = (Array.isArray(seed.bullets) ? seed.bullets : [])
-    .map((line) => clip(line, 600))
-    .filter(Boolean)
-    .slice(0, 12)
-  const layout = seed.layout || (seed.table ? 'table' : seed.chart ? 'chart' : bullets.length > 0 ? 'title-bullets' : 'section')
-  const elements: DeckElement[] = []
-  const margin = 88
-
-  if (layout === 'cover') {
-    elements.push(shapeElement('accent-bar', 'rect', margin, H - 78, W - margin * 2, 8, theme.accent))
-    elements.push(textElement('eyebrow', 'MAXMA · 演示', margin, H * 0.16, W - margin * 2, 34, {
-      fontSize: 18, fontWeight: 700, color: theme.accent, letterSpacing: 2,
-    }))
-    elements.push(textElement('title', title, margin, H * 0.27, W - margin * 2, H * 0.24, {
-      fontSize: aspect === '4:3' ? 58 : 56, fontWeight: 700, color: theme.text, valign: 'bottom', lineHeight: 1.15,
-    }))
-    if (subtitle) {
-      elements.push(textElement('subtitle', subtitle, margin, H * 0.57, W - margin * 2, H * 0.14, {
-        fontSize: 24, color: theme.muted, lineHeight: 1.4,
-      }))
-    }
-  } else if (layout === 'section') {
-    elements.push(shapeElement('accent-bar', 'rect', margin, H * 0.31, 96, 8, theme.accent))
-    elements.push(textElement('title', title, margin, H * 0.36, W - margin * 2, H * 0.2, {
-      fontSize: 48, fontWeight: 700, color: theme.text, lineHeight: 1.2,
-    }))
-    if (subtitle) {
-      elements.push(textElement('subtitle', subtitle, margin, H * 0.59, W - margin * 2, H * 0.12, {
-        fontSize: 24, color: theme.muted,
-      }))
-    }
-  } else if (layout === 'quote') {
-    const quote = clip(seed.quote || title, 1200)
-    elements.push(shapeElement('accent-bar', 'rect', margin, H * 0.24, 8, H * 0.34, theme.accent))
-    elements.push(textElement('quote', `“${quote}”`, margin + 40, H * 0.23, W - margin * 2 - 40, H * 0.38, {
-      fontSize: 38, fontWeight: 500, color: theme.text, lineHeight: 1.4,
-    }))
-    if (seed.attribution) {
-      elements.push(textElement('attribution', `— ${clip(seed.attribution, 160)}`, margin + 40, H * 0.66, W - margin * 2 - 40, 60, {
-        fontSize: 22, color: theme.muted,
-      }))
-    }
-  } else if (layout === 'closing') {
-    elements.push(shapeElement('accent-bar', 'rect', W / 2 - 48, H * 0.3, 96, 8, theme.accent))
-    elements.push(textElement('title', title, margin, H * 0.36, W - margin * 2, H * 0.18, {
-      fontSize: 52, fontWeight: 700, color: theme.text, align: 'center',
-    }))
-    if (subtitle) {
-      elements.push(textElement('subtitle', subtitle, margin, H * 0.58, W - margin * 2, H * 0.1, {
-        fontSize: 24, color: theme.muted, align: 'center',
-      }))
-    }
-  } else if (layout === 'blank') {
-    // 留白页：不预置元素，交给用户或 Agent 精确摆放。
-  } else {
-    const titleY = H * 0.09
-    elements.push(textElement('title', title, margin, titleY, W - margin * 2, H * 0.1, {
-      fontSize: 38, fontWeight: 700, color: theme.text, valign: 'bottom',
-    }))
-    elements.push(shapeElement('accent-bar', 'rect', margin, H * 0.205, 96, 6, theme.accent))
-    if (layout === 'two-column' && bullets.length > 0) {
-      const half = Math.ceil(bullets.length / 2)
-      const columnWidth = (W - margin * 2 - 40) / 2
-      elements.push(textElement('body-left', bulletsText(bullets.slice(0, half)), margin, H * 0.26, columnWidth, H * 0.62, {
-        fontSize: 22, color: theme.text, lineHeight: 1.5,
-      }))
-      if (bullets.length > half) {
-        elements.push(textElement('body-right', bulletsText(bullets.slice(half)), margin + columnWidth + 40, H * 0.26, columnWidth, H * 0.62, {
-          fontSize: 22, color: theme.text, lineHeight: 1.5,
-        }))
-      }
-    } else if (bullets.length > 0) {
-      const bodySize = bullets.length > 7 ? 20 : bullets.length > 5 ? 22 : 24
-      elements.push(textElement('body', bulletsText(bullets), margin, H * 0.26, W - margin * 2, H * 0.63, {
-        fontSize: bodySize, color: theme.text, lineHeight: 1.5,
-      }))
-    }
-    if (layout === 'table' && seed.table?.rows?.length) {
-      const table: DeckTableElement = {
-        id: newId('el'), type: 'table', name: '数据表格', role: 'table',
-        x: margin, y: H * 0.25, width: W - margin * 2, height: H * 0.64,
-        rotation: 0, opacity: 1,
-        rows: seed.table.rows.slice(0, 30).map((row) => row.slice(0, 12).map((cell) => clip(cell, 400))),
-        fontSize: 18, color: theme.text, headerFill: theme.accent, headerColor: theme.accentText, borderColor: theme.border,
-        headerRow: seed.table.headerRow !== false,
-      }
-      elements.push(table)
-    }
-    if (layout === 'chart' && seed.chart?.labels?.length && seed.chart.series?.length) {
-      const chart: DeckChartElement = {
-        id: newId('el'), type: 'chart', name: '数据图表', role: 'chart',
-        x: margin, y: H * 0.25, width: W - margin * 2, height: H * 0.64,
-        rotation: 0, opacity: 1,
-        chartType: CHART_SET.has(String(seed.chart.chartType)) ? seed.chart.chartType as DeckChartElement['chartType'] : 'bar',
-        labels: seed.chart.labels.slice(0, 30).map((label) => clip(label, 60)),
-        series: seed.chart.series.slice(0, 6).map((item) => ({
-          name: clip(item.name, 60, '系列'),
-          values: item.values.slice(0, 30).map((value) => (typeof value === 'number' && Number.isFinite(value) ? value : 0)),
-        })),
-        colors: [...theme.chart],
-        showLegend: true,
-      }
-      elements.push(chart)
-    }
-  }
-
+  const { layout, elements, warnings } = layoutSlide(seed, theme, aspect)
   return {
     id: newId('slide'),
     layout,
-    background,
-    elements: elements.slice(0, DECK_MAX_ELEMENTS_PER_SLIDE),
+    background: deckColor(seed.background, theme.background),
+    elements,
     notes: clip(seed.notes, 5000),
+    ...(warnings.length > 0 ? { layoutWarnings: warnings } : {}),
   }
 }
 

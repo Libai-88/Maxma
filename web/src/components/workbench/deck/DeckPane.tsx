@@ -4,16 +4,19 @@
  * 用户直接编辑；Agent 经 deckAgentBridge 在同一份 DeckDoc 上增量操作；
  * 两者共享撤销栈与自动保存，导出时交给后端写原生 .pptx。
  */
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
+  ClipboardCheck,
   Download,
   FileInput,
+  ImagePlus,
   LayoutTemplate,
   Loader2,
   Play,
   Plus,
   Redo2,
   Square,
+  TriangleAlert,
   Undo2,
 } from 'lucide-react'
 
@@ -22,6 +25,7 @@ import type { DeckAspect, DeckDoc, DeckThemeId } from '@/types/deck'
 import type { DeckTemplatePack } from '@/types/deckTemplate'
 import { deckTheme } from '@/lib/deckThemes'
 import { deckStageSize, slideTitle } from '@/lib/deckLayouts'
+import { autoFixDeck, preflightDeck } from '@/lib/deckPreflight'
 import { deckToTemplatePack, saveCustomTemplatePack } from '@/lib/deckTemplateStore'
 import { useDeck } from './useDeck'
 import { normalizeDeckSessionKey, registerDeckAgent } from './deckAgentBridge'
@@ -43,11 +47,20 @@ import { cn } from '@/lib/utils'
 
 const DECK_ANNOTATION_FILTER = { surface: 'deck' as const }
 
+function readFileAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '')
+    reader.onerror = () => reject(reader.error ?? new Error('读取图片失败'))
+    reader.readAsDataURL(file)
+  })
+}
+
 export function DeckPane({ sessionId }: WorkbenchPaneProps) {
   const sessionKey = normalizeDeckSessionKey(sessionId)
   const deckState = useDeck(sessionKey)
   const deck = deckState.deck
-  const [panel, setPanel] = useState<'inspector' | 'present' | 'templates' | null>(null)
+  const [panel, setPanel] = useState<'inspector' | 'present' | 'templates' | 'preflight' | null>(null)
   const [templateMode, setTemplateMode] = useState<'deck' | 'page'>('page')
   const [busy, setBusy] = useState('')
   const [notice, setNotice] = useState<string | null>(null)
@@ -56,6 +69,7 @@ export function DeckPane({ sessionId }: WorkbenchPaneProps) {
   const [layoutMode, setLayoutMode] = useState<'wide' | 'medium' | 'narrow'>('wide')
   const hostRef = useRef<HTMLDivElement>(null)
   const importRef = useRef<HTMLInputElement>(null)
+  const imageRef = useRef<HTMLInputElement>(null)
   const templateImportRef = useRef<HTMLInputElement>(null)
   const deckRef = useRef(deckState)
   deckRef.current = deckState
@@ -67,6 +81,8 @@ export function DeckPane({ sessionId }: WorkbenchPaneProps) {
   const slide = deck?.slides.find((item) => item.id === deckState.selectedSlideId) ?? deck?.slides[0] ?? null
   const element = slide?.elements.find((item) => item.id === deckState.selectedElementId) ?? null
   const stage = deck ? deckStageSize(deck.aspect) : deckStageSize('16:9')
+  /** 预检跟随文档实时计算：面板、工具条徽标与导出前的判断用同一份结果。 */
+  const livePreflight = useMemo(() => (deck ? preflightDeck(deck) : null), [deck])
 
   useEffect(() => {
     if (!deck) return
@@ -116,13 +132,31 @@ export function DeckPane({ sessionId }: WorkbenchPaneProps) {
     setBusy('export')
     setError('')
     try {
+      // 预检：先自动收起溢出文字的字号，再有阻断项就明确停下（附原因与页号）。
+      let ready = deck
+      const fixed = autoFixDeck(deck)
+      if (fixed.fixed > 0) {
+        const committed = deckState.commit(() => ({ ...fixed.deck, updatedAt: Date.now() }))
+        ready = committed ?? fixed.deck
+      }
+      const report = preflightDeck(ready)
+      if (report.blockers.length > 0) {
+        const first = report.blockers[0]!
+        setPanel('preflight')
+        setError(`预检未通过（${report.blockers.length} 项）：第 ${first.slideIndex + 1} 页 ${first.message}`)
+        return
+      }
       const roots = await api.listWorkspaceRoots()
       const root = roots.roots.find((item) => item.available !== false)
       const result = await api.exportDeck({
-        deck,
+        deck: ready,
         ...(root ? { rootId: root.id } : {}),
       })
-      setNotice(`已导出 ${result.filename}（${Math.max(1, Math.round(result.bytes / 1024))} KB）`)
+      const notes = [
+        report.warnings.length > 0 ? `预检提醒 ${report.warnings.length} 项` : '',
+        fixed.fixed > 0 ? `已自动收起 ${fixed.fixed} 处溢出文字` : '',
+      ].filter(Boolean).join('；')
+      setNotice(`已导出 ${result.filename}（${Math.max(1, Math.round(result.bytes / 1024))} KB）${notes ? `；${notes}` : ''}`)
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
     } finally {
@@ -215,6 +249,42 @@ export function DeckPane({ sessionId }: WorkbenchPaneProps) {
     if (!id) setError('添加文字失败：请先选择一页')
   }
 
+  /** 预检里的溢出文字一键收字号（与导出前的自动修复同一套逻辑）。 */
+  function autoFixOverflow() {
+    if (!deck) return
+    const fixed = autoFixDeck(deck)
+    if (fixed.fixed === 0) {
+      setNotice('没有可自动修复的溢出文字')
+      return
+    }
+    deckState.commit(() => ({ ...fixed.deck, updatedAt: Date.now() }))
+    setNotice(`已自动收起 ${fixed.fixed} 处溢出文字的字号`)
+  }
+
+  /** 把本地图片放进当前页的图片槽位：已有图替换，纯文字页套用图文版式。 */
+  async function insertSlideImage(file: File) {
+    if (!deck || !slide) return
+    setBusy('image')
+    setError('')
+    try {
+      const dataUrl = await readFileAsDataUrl(file)
+      if (!dataUrl) throw new Error('读取图片失败')
+      if (dataUrl.length > 8_000_000) throw new Error('图片过大：请换一张小于约 5.8MB 的图片')
+      const hadImage = slide.elements.some((item) => item.type === 'image')
+      const result = deckState.applyOperations([{
+        op: 'set_image',
+        slideId: slide.id,
+        image: { src: dataUrl, alt: file.name, fit: 'cover' },
+      }], { history: true })
+      if (!result?.changed) throw new Error('当前页未发生改动')
+      setNotice(hadImage ? '已替换图片' : '已插入图片并套用图文版式')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setBusy('')
+    }
+  }
+
   function addAnnotationFromSelection() {
     if (!deck || !slide) return
     const title = slideTitle(slide)
@@ -302,6 +372,16 @@ export function DeckPane({ sessionId }: WorkbenchPaneProps) {
             <Plus className="size-3.5" />
           </Button>
           <Button
+            variant="ghost"
+            size="icon-xs"
+            aria-label="插入或替换图片"
+            title="插入或替换图片"
+            disabled={busy === 'image'}
+            onClick={() => imageRef.current?.click()}
+          >
+            {busy === 'image' ? <Loader2 className="size-3.5 animate-spin" /> : <ImagePlus className="size-3.5" />}
+          </Button>
+          <Button
             variant={panel === 'templates' ? 'secondary' : 'ghost'}
             size="icon-xs"
             aria-label="模板"
@@ -318,6 +398,17 @@ export function DeckPane({ sessionId }: WorkbenchPaneProps) {
             onClick={() => setPanel(presenting ? null : 'present')}
           >
             {presenting ? <Square className="size-3.5" /> : <Play className="size-3.5" />}
+          </Button>
+          <Button
+            variant={panel === 'preflight' ? 'secondary' : 'ghost'}
+            size="icon-xs"
+            aria-label="导出预检"
+            title={livePreflight && livePreflight.blockers.length > 0 ? `导出预检：${livePreflight.blockers.length} 项阻断` : '导出预检'}
+            onClick={() => setPanel(panel === 'preflight' ? null : 'preflight')}
+          >
+            {livePreflight && livePreflight.blockers.length > 0
+              ? <TriangleAlert className="size-3.5 text-destructive" />
+              : <ClipboardCheck className="size-3.5" />}
           </Button>
           <Button variant="ghost" size="icon-xs" aria-label="导入 PPTX" title="导入 PPTX" disabled={busy === 'import'} onClick={() => importRef.current?.click()}>
             {busy === 'import' ? <Loader2 className="size-3.5 animate-spin" /> : <FileInput className="size-3.5" />}
@@ -338,6 +429,19 @@ export function DeckPane({ sessionId }: WorkbenchPaneProps) {
           const file = event.target.files?.[0]
           event.target.value = ''
           if (file) void importPptx(file)
+        }}
+      />
+
+      <input
+        ref={imageRef}
+        type="file"
+        accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml"
+        className="hidden"
+        aria-label="选择要插入的图片"
+        onChange={(event) => {
+          const file = event.target.files?.[0]
+          event.target.value = ''
+          if (file) void insertSlideImage(file)
         }}
       />
 
@@ -364,7 +468,41 @@ export function DeckPane({ sessionId }: WorkbenchPaneProps) {
         </div>
       )}
 
-      {panel === 'templates' ? (
+      {panel === 'preflight' ? (
+        <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-auto px-3 py-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="nd-eyebrow">导出预检 · {deck.slides.length} 页</span>
+            <span className="text-micro text-muted-foreground">
+              {livePreflight && livePreflight.blockers.length > 0 ? `阻断 ${livePreflight.blockers.length}` : '无阻断'} · 提醒 {livePreflight?.warnings.length ?? 0}
+            </span>
+          </div>
+          {!livePreflight || livePreflight.issues.length === 0 ? (
+            <p className="text-caption text-muted-foreground">检查通过：文字在框内、内容未出界、对比度与文案预算正常。</p>
+          ) : (
+            <ul className="flex flex-col gap-1.5">
+              {livePreflight.issues.slice(0, 60).map((issue, index) => (
+                <li
+                  key={`${issue.slideId}-${issue.code}-${issue.elementId ?? index}`}
+                  className={cn(
+                    'border-l-2 py-0.5 pl-2 text-micro',
+                    issue.severity === 'block' ? 'border-destructive text-destructive' : 'border-border text-muted-foreground',
+                  )}
+                >
+                  <span className="font-mono">第 {issue.slideIndex + 1} 页</span> · {issue.message}
+                </li>
+              ))}
+            </ul>
+          )}
+          {livePreflight && (livePreflight.blockers.length > 0 || livePreflight.warnings.length > 0) && (
+            <div className="flex flex-wrap items-center gap-2">
+              {livePreflight.issues.some((issue) => issue.code === 'TEXT_OVERFLOW') && (
+                <Button variant="outline" size="xs" onClick={autoFixOverflow}>自动收字号</Button>
+              )}
+              <span className="text-micro text-muted-foreground">阻断项未清零前导出会被拦下</span>
+            </div>
+          )}
+        </div>
+      ) : panel === 'templates' ? (
         <div className="flex min-h-0 flex-1 flex-col pt-2">
           <div className="flex shrink-0 items-center gap-1 px-2 pb-1.5">
             {(['page', 'deck'] as const).map((mode) => (

@@ -5,7 +5,7 @@
  * 生成稳定 ID，并允许调用方覆盖标题/正文等文本。转换结果是普通 DeckElement，
  * 之后与用户手绘的元素完全同权：可拖拽、可改色、可导出。
  */
-import type { DeckAspect, DeckElement, DeckSlide, DeckTheme, DeckThemeId } from '@/types/deck'
+import type { DeckAspect, DeckElement, DeckSlide, DeckTextElement, DeckTheme, DeckThemeId } from '@/types/deck'
 import type {
   DeckTemplateElement,
   DeckTemplatePack,
@@ -14,6 +14,9 @@ import type {
 } from '@/types/deckTemplate'
 import { deckTheme } from './deckThemes'
 import { resolveDeckToken } from './deckTokens'
+import { fitTextElement } from './deckLayoutEngine'
+import { fitTextToBox } from './deckTextMetrics'
+import { textFitsBox, textStyleOf, trimTextToSlot } from './deckSlotLimits'
 import { deckStageSize } from './deckLayouts'
 
 import presentationCore from './deckTemplates/presentation_core.json'
@@ -113,9 +116,10 @@ const OVERRIDABLE_ROLES = new Set(['title', 'subtitle', 'body'])
 /**
  * 把模板页转换成幻灯片。
  *
- * `texts` 按顺序覆盖 title / subtitle / body 三类文本槽：给了 title 就换掉标题，
- * 给了 bullets 就按行填进 body 槽（多个 body 槽时均分）。没给的槽保留占位文案，
- * 用户点一下就能改。
+ * 模板的文本槽有容量：给了 title/subtitle 就换掉对应槽位；bullets 按每个
+ * body 槽的实测容量依次填（放不下就换下一个槽），仍放不下才把剩余要点移到
+ * 演讲者备注并记录版式提醒。填入的文字先按实测缩字号，缩到下限还放不下就
+ * 按槽位可容纳行数截断，超出部分同样进备注——网格保持原样，信息不丢。
  */
 export function slideFromTemplate(
   page: DeckTemplatePage,
@@ -136,33 +140,99 @@ export function slideFromTemplate(
     .filter((element): element is DeckElement => element !== null)
 
   const bullets = (options.bullets ?? []).map((line) => line.trim()).filter(Boolean)
-  const bodySlots = elements.filter((element) => element.type === 'text' && element.role === 'body')
-  const perSlot = bodySlots.length > 0 ? Math.ceil(bullets.length / bodySlots.length) : 0
-  let bodyCursor = 0
+  const warnings: string[] = []
+  const escaped: string[] = []
+  const touched = new Set<number>()
 
-  for (const element of elements) {
+  // 正文字段槽：按容量顺序装填，装不下的要点先尝试下一个槽，全满才进备注。
+  const bodySlots: Array<{ element: DeckTextElement; index: number }> = []
+  elements.forEach((element, index) => {
+    if (element.type === 'text' && element.role === 'body') bodySlots.push({ element, index })
+  })
+  if (bullets.length > 0 && bodySlots.length > 0) {
+    const slotBullets: string[][] = bodySlots.map(() => [])
+    const overflow: string[] = []
+    let cursor = 0
+    for (const bullet of bullets) {
+      let placed = false
+      while (cursor < bodySlots.length) {
+        const slot = bodySlots[cursor]!.element
+        const assigned = slotBullets[cursor]!
+        const minFont = Math.max(10, Math.round(slot.fontSize * 0.55))
+        const candidate = [...assigned, bullet].map((line) => `• ${line}`).join('\n')
+        if (assigned.length === 0 || textFitsBox(slot, candidate, minFont)) {
+          assigned.push(bullet)
+          placed = true
+          break
+        }
+        cursor += 1
+      }
+      if (!placed) overflow.push(bullet)
+    }
+    bodySlots.forEach((entry, slotIndex) => {
+      const assigned = slotBullets[slotIndex]!
+      if (assigned.length === 0) return
+      entry.element.text = assigned.map((line) => `• ${line}`).join('\n')
+      touched.add(entry.index)
+    })
+    if (overflow.length > 0) {
+      escaped.push(`未排入版式的要点：${overflow.join('；')}`)
+      warnings.push(`要点超出版式槽位容量，${overflow.length} 条已移到备注`)
+    }
+  }
+
+  for (let index = 0; index < elements.length; index += 1) {
+    const element = elements[index]!
     if (element.type !== 'text' || !element.role || !OVERRIDABLE_ROLES.has(element.role)) continue
     if (element.role === 'title' && options.title) {
       element.text = options.title
-      continue
-    }
-    if (element.role === 'subtitle' && options.subtitle) {
+      touched.add(index)
+    } else if (element.role === 'subtitle' && options.subtitle) {
       element.text = options.subtitle
-      continue
-    }
-    if (element.role === 'body' && bullets.length > 0 && bodyCursor < bullets.length) {
-      const slice = bullets.slice(bodyCursor, bodyCursor + perSlot)
-      bodyCursor += perSlot
-      element.text = slice.map((line) => `• ${line}`).join('\n')
+      touched.add(index)
     }
   }
+
+  // 槽内先缩字号；到下限仍溢出则按槽位容量截断，超出部分移到备注。
+  for (const index of touched) {
+    const element = elements[index]
+    if (!element || element.type !== 'text') continue
+    const minFont = Math.max(10, Math.round(element.fontSize * 0.55))
+    const fitted = fitTextElement(element, { minFontSize: minFont })
+    const style = textStyleOf(fitted)
+    const box = { width: fitted.width, height: fitted.height, padding: fitted.padding ?? 0 }
+    const check = fitTextToBox(fitted.text, style, box, {
+      maxFontSize: fitted.fontSize,
+      minFontSize: fitted.fontSize,
+    })
+    if (check.fits) {
+      elements[index] = fitted
+      continue
+    }
+    const trimmed = trimTextToSlot(fitted.text, style, box, fitted.fontSize)
+    elements[index] = { ...fitted, text: trimmed.text }
+    if (trimmed.dropped) {
+      const label = fitted.name || fitted.role || '文本框'
+      escaped.push(`${label}：${trimmed.dropped}`)
+      warnings.push(`「${label}」超出槽位容量，超出部分已移到备注`)
+    }
+  }
+
+  const baseNotes = options.notes ?? ''
+  const notes = escaped.length > 0
+    ? [
+      baseNotes,
+      `【排版降级】以下内容放不进槽位，已移到备注：\n${escaped.join('\n')}`,
+    ].filter(Boolean).join('\n').slice(0, 5000)
+    : baseNotes
 
   return {
     id: newId('slide'),
     layout: page.layout,
     background: resolveDeckToken(page.background, theme),
     elements,
-    notes: options.notes ?? '',
+    notes,
+    ...(warnings.length > 0 ? { layoutWarnings: warnings } : {}),
   }
 }
 

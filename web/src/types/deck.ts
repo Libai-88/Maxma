@@ -106,6 +106,8 @@ export interface DeckSlide {
   elements: DeckElement[]
   notes: string
   hidden?: boolean
+  /** 排版时的降级提醒（缺图回退、槽位内容超限已移到备注等）。 */
+  layoutWarnings?: string[]
 }
 
 export interface DeckDoc {
@@ -122,6 +124,16 @@ export interface DeckDoc {
   importWarnings?: string[]
 }
 
+/** 图文版式的图片种子：只给语义，槽位由布局引擎算。 */
+export interface DeckSlideImageSeed {
+  /** 必须是 data:image/ 开头的图片数据（与元素校验同一口径）。 */
+  src: string
+  alt?: string
+  /** 图片下方图注（image-cover 不使用）。 */
+  caption?: string
+  fit?: 'cover' | 'contain'
+}
+
 export interface DeckSlideSeed {
   layout?: string
   title?: string
@@ -131,6 +143,7 @@ export interface DeckSlideSeed {
   background?: string
   quote?: string
   attribution?: string
+  image?: DeckSlideImageSeed
   table?: {
     rows: string[][]
     headerRow?: boolean
