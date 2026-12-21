@@ -50,6 +50,7 @@ export const DEFAULT_PANE_ORDER: readonly WorkbenchTab[] = [
   'reasoning',
   'tasks',
   'canvas',
+  'deck',
   'files',
   'changes',
   'commands',
@@ -62,6 +63,7 @@ export const POPOUT_PANES: readonly WorkbenchTab[] = [
   'commands',
   'reasoning',
   'tasks',
+  'deck',
 ]
 
 export const WORKBENCH_SNAP_WIDTHS = [380, 520, 680, 860] as const

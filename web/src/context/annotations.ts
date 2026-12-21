@@ -19,6 +19,7 @@ export const ANNOTATION_SURFACES = [
   'canvas',
   'diff',
   'plan',
+  'deck',
 ] as const
 
 export type AnnotationSurface = typeof ANNOTATION_SURFACES[number]
@@ -310,10 +311,22 @@ export function markAnnotationsForFileChange(
   return changed ? next : annotations
 }
 
+export function annotationSurfaceLabel(surface: AnnotationSurface): string {
+  switch (surface) {
+    case 'browser': return '内置浏览器'
+    case 'pdf': return 'PDF 文档'
+    case 'canvas': return '设计画布'
+    case 'deck': return '演示文稿'
+    case 'diff': return '代码变更'
+    case 'plan': return '执行计划'
+    default: return '工作区文件'
+  }
+}
+
 export function annotationThreadText(annotation: WorkbenchAnnotation): string {
   const lines: string[] = [
     `[工作台批注] ${annotation.target.label}`,
-    `来源：${annotation.target.surface === 'browser' ? '内置浏览器' : annotation.target.surface === 'pdf' ? 'PDF 文档' : '工作区文件'}`,
+    `来源：${annotationSurfaceLabel(annotation.target.surface)}`,
   ]
   if (annotation.target.path) lines.push(`路径：${annotation.target.path}`)
   if (annotation.target.url) lines.push(`地址：${annotation.target.url}`)

@@ -1,0 +1,186 @@
+/**
+ * 工作台演示文稿（Deck）文档模型。
+ *
+ * DeckDoc 是编辑态的唯一事实源：幻灯片与元素都有稳定 ID，用户直接编辑、
+ * Agent 增量操作、撤销重做与导出 PPTX 都围绕同一份结构工作。
+ */
+
+export const DECK_STAGE_WIDTH = 1280
+export const DECK_MAX_SLIDES = 80
+export const DECK_MAX_ELEMENTS_PER_SLIDE = 80
+
+export type DeckAspect = '16:9' | '4:3'
+export type DeckThemeId = 'midnight' | 'paper' | 'forest' | 'clay' | 'ink'
+export type DeckFontFamily = 'sans' | 'serif' | 'mono'
+export type DeckFontWeight = 400 | 500 | 600 | 700
+export type DeckTextAlign = 'left' | 'center' | 'right'
+export type DeckVerticalAlign = 'top' | 'middle' | 'bottom'
+export type DeckShapeKind = 'rect' | 'roundRect' | 'ellipse' | 'line'
+export type DeckChartType = 'bar' | 'line' | 'pie'
+
+interface DeckElementBase {
+  id: string
+  type: string
+  name?: string
+  role?: string
+  x: number
+  y: number
+  width: number
+  height: number
+  rotation: number
+  opacity: number
+  locked?: boolean
+  hidden?: boolean
+}
+
+export interface DeckTextElement extends DeckElementBase {
+  type: 'text'
+  text: string
+  fontSize: number
+  fontWeight: DeckFontWeight
+  fontFamily: DeckFontFamily
+  color: string
+  align: DeckTextAlign
+  valign: DeckVerticalAlign
+  lineHeight: number
+  letterSpacing: number
+  fill?: string
+  borderColor?: string
+  borderWidth?: number
+  padding?: number
+}
+
+export interface DeckShapeElement extends DeckElementBase {
+  type: 'shape'
+  shape: DeckShapeKind
+  fill: string
+  stroke: string
+  strokeWidth: number
+  radius?: number
+}
+
+export interface DeckImageElement extends DeckElementBase {
+  type: 'image'
+  src: string
+  alt: string
+  fit: 'cover' | 'contain'
+  radius?: number
+}
+
+export interface DeckTableElement extends DeckElementBase {
+  type: 'table'
+  rows: string[][]
+  fontSize: number
+  color: string
+  headerFill: string
+  headerColor: string
+  borderColor: string
+  headerRow: boolean
+}
+
+export interface DeckChartSeries {
+  name: string
+  values: number[]
+}
+
+export interface DeckChartElement extends DeckElementBase {
+  type: 'chart'
+  chartType: DeckChartType
+  labels: string[]
+  series: DeckChartSeries[]
+  colors: string[]
+  showLegend: boolean
+}
+
+export type DeckElement =
+  | DeckTextElement
+  | DeckShapeElement
+  | DeckImageElement
+  | DeckTableElement
+  | DeckChartElement
+
+export interface DeckSlide {
+  id: string
+  layout: string
+  background: string
+  elements: DeckElement[]
+  notes: string
+  hidden?: boolean
+}
+
+export interface DeckDoc {
+  version: 1
+  id: string
+  title: string
+  aspect: DeckAspect
+  themeId: DeckThemeId
+  slides: DeckSlide[]
+  revision: number
+  createdAt: number
+  updatedAt: number
+  sourcePath?: string
+  importWarnings?: string[]
+}
+
+export interface DeckSlideSeed {
+  layout?: string
+  title?: string
+  subtitle?: string
+  bullets?: string[]
+  notes?: string
+  background?: string
+  quote?: string
+  attribution?: string
+  table?: {
+    rows: string[][]
+    headerRow?: boolean
+  }
+  chart?: {
+    chartType?: DeckChartType
+    labels: string[]
+    series: DeckChartSeries[]
+  }
+}
+
+export interface DeckSummary {
+  deckId: string
+  title: string
+  aspect: DeckAspect
+  themeId: DeckThemeId
+  revision: number
+  updatedAt: number
+  slideCount: number
+  slides: Array<{
+    slideId: string
+    index: number
+    layout: string
+    title: string
+    notes: string
+    elements: Array<{
+      id: string
+      type: DeckElement['type']
+      role?: string
+      name?: string
+      x: number
+      y: number
+      width: number
+      height: number
+      text?: string
+    }>
+  }>
+  selectedSlideId?: string
+}
+
+export interface DeckTheme {
+  id: DeckThemeId
+  label: string
+  background: string
+  surface: string
+  text: string
+  muted: string
+  accent: string
+  accentSoft: string
+  accentText: string
+  border: string
+  chart: string[]
+}

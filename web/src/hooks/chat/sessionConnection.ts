@@ -25,6 +25,7 @@ import { waitForBackend, getWsBase } from '@/utils/env'
 import { getReconnectDelay, interruptedFinalAnswer, isValidSessionId } from '@/hooks/chatTurns'
 import { reconnectHealthBudget } from '@/lib/connectionNotice'
 import { applyRemoteCanvasPatch, handleCanvasAgentCommand } from '@/components/workbench/design/designCanvasAgentBridge'
+import { applyRemoteDeckPatch, handleDeckAgentCommand } from '@/components/workbench/deck/deckAgentBridge'
 import { createLogger } from '@/utils/logger'
 import {
   flushPersistTurns,
@@ -310,6 +311,21 @@ export async function connectSession(sid: string, onEvent: EventSink) {
           payload && typeof payload === 'object' ? payload as Record<string, unknown> : {},
           (result) => sendClientMessage(ws, { type: 'canvas_agent_result', payload: result }),
           (patch) => sendClientMessage(ws, { type: 'canvas_project_patch', payload: patch }),
+        )
+        return
+      }
+      if (rawType === 'deck_project_patch') {
+        const payload = (msg as { payload?: unknown }).payload
+        applyRemoteDeckPatch(sid, payload)
+        return
+      }
+      if (rawType === 'deck_command') {
+        const payload = (msg as { payload?: unknown }).payload
+        void handleDeckAgentCommand(
+          sid,
+          payload && typeof payload === 'object' ? payload as Record<string, unknown> : {},
+          (result) => sendClientMessage(ws, { type: 'deck_agent_result', payload: result }),
+          (patch) => sendClientMessage(ws, { type: 'deck_project_patch', payload: patch }),
         )
         return
       }

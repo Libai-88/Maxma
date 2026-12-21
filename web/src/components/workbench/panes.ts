@@ -18,6 +18,7 @@ import {
   Globe2,
   ListChecks,
   Brain,
+  Presentation,
   SquareTerminal,
   type LucideIcon,
 } from 'lucide-react'
@@ -91,6 +92,17 @@ export const WORKBENCH_PANES: readonly WorkbenchPaneMeta[] = [
     keepAlive: true,
     bodyClassName: 'overflow-hidden',
     load: () => import('./design/DesignCanvasPane').then((module) => ({ default: module.DesignCanvasPane })),
+  },
+  {
+    id: 'deck',
+    label: '演示',
+    group: 'design',
+    summary: '制作与预览演示文稿，逐页修改并导出 PPTX',
+    icon: Presentation,
+    requires: 'none',
+    keepAlive: true,
+    bodyClassName: 'overflow-hidden p-2',
+    load: () => import('./deck/DeckPane').then((module) => ({ default: module.DeckPane })),
   },
   {
     id: 'files',

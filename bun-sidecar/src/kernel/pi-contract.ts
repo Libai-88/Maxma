@@ -232,6 +232,11 @@ export const MAXMA_CUSTOM_TOOLS = [
   "canvas_read",
   "canvas_apply",
   "canvas_export",
+  "deck_create",
+  "deck_read",
+  "deck_apply",
+  "deck_export",
+  "deck_import",
   "code_search",
   "code_symbols",
   "code_definition",
@@ -717,6 +722,8 @@ export const BACKEND_SYNTHESIZED_EVENTS = [
   // 画布内容跨窗口同步：执行窗口把"应用后的整张项目"上报，后端校验后转给同会话
   // 其它连接（不是引擎产出，也不是聊天事件，前端在 canvas_command 分支同级处理）。
   "canvas_project_patch",
+  // 演示文稿内容跨窗口同步：执行窗口上报应用后的 DeckDoc，后端校验后转给同会话其它连接。
+  "deck_project_patch",
   // M2-A：工作区文件监听 SSE（`GET /api/workspace/watch`，`EventSource` 消费）。
   // 不是聊天 WS 帧；登记在这里是为了让后端事件归属对账能看见它，
   // 未来若新增 watch 事件，同样必须在这里认领。

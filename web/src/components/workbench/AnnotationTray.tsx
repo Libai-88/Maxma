@@ -8,6 +8,7 @@ import { Check, Crosshair, MessageSquareText, RotateCcw, Send, Trash2 } from 'lu
 
 import {
   annotationStatusLabel,
+  annotationSurfaceLabel,
   annotationToContextItem,
   type AnnotationSurface,
   type WorkbenchAnnotation,
@@ -100,6 +101,7 @@ export function AnnotationTray({
                   <p className="truncate text-caption text-foreground">{annotation.target.label}</p>
                   <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-micro text-muted-foreground">
                     <span className={cn('font-medium', statusTone(annotation.status))}>{annotationStatusLabel(annotation.status)}</span>
+                    {annotation.target.surface === 'deck' && <span>{annotationSurfaceLabel(annotation.target.surface)}</span>}
                     {annotation.target.meta && Object.entries(annotation.target.meta)
                       .filter(([key]) => key !== '文件版本')
                       .slice(0, 4)

@@ -193,7 +193,7 @@ export async function pptxGenerate(deck: PptxDeck): Promise<Uint8Array> {
  * 在读取母版时中断，导致一张幻灯片都加载不到。写入前移除悬空登记，
  * 让包内声明与实际部件一致。
  */
-function sanitizePptxPackage(bytes: Uint8Array): Uint8Array {
+export function sanitizePptxPackage(bytes: Uint8Array): Uint8Array {
   const files = unzipSync(bytes);
   const contentTypes = files["[Content_Types].xml"];
   if (!contentTypes) return bytes;

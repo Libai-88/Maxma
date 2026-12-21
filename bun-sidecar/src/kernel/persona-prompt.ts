@@ -49,6 +49,23 @@ function canvasPrompt(): string {
   ].join("\n");
 }
 
+/**
+ * 演示文稿的**触发索引**，不是说明书。
+ *
+ * 与画布同构：常驻段只回答「什么时候该想到它」。逐页生成、元素字段、
+ * 版式与冲突处理全在随包技能 `.maxma/skills/deck/SKILL.md`。
+ */
+function deckPrompt(): string {
+  return [
+    "## 工作台演示文稿",
+    "用户要**做一份 PPT / 演示文稿 / 汇报材料**时，右侧「演示」面板就是交付物，不要只在聊天里给大纲，也不要直接写 .pptx 文件。",
+    "流程固定：先 `read` 技能 `deck`（直接读，不要先问），再 `deck_create` 建封面，然后用 `deck_apply` 的 `add_slide` **每次只加一页**逐页生成——用户能实时看到页面出现，也就能在中途喊停或改方向。",
+    "修改已有页面/元素前先 `deck_read` 拿 `slideId` 与 `elementId`，不要猜 ID；编辑已有内容时把上次返回的 `revision` 作为 `baseRevision` 传回，冲突会报错，重新 `deck_read` 后再改。",
+    "最后一页做完再 `deck_export` 导出 .pptx 交付；用户要导入已有 PPT 时用 `deck_import`。",
+    "只是解释概念、写大纲或做流程图时不要占用演示面板。",
+  ].join("\n");
+}
+
 /** 文件签名：mtime + 大小；缺失文件返回占位，配置切换后下一会话自然失效。 */
 function statSig(file: string): string {
   try {
@@ -284,6 +301,7 @@ export function buildPersonaSystemPrompt(options: { dataDir: string; bundleDir?:
     stickerSection,
     genUiPrompt(),
     canvasPrompt(),
+    deckPrompt(),
   ]
     .filter(Boolean)
     .join("\n\n")

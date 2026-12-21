@@ -19,9 +19,9 @@
 
 ## 2. 客户端 → 服务端
 
-入站白名单的**权威定义在 `bun-backend/src/routes/client-message-types.ts` 的 `CLIENT_MESSAGE_TYPES`（17 项）**，`chat-ws.ts` 只再导出；分发在 `handleChatMessage`：
+入站白名单的**权威定义在 `bun-backend/src/routes/client-message-types.ts` 的 `CLIENT_MESSAGE_TYPES`（20 项）**，`chat-ws.ts` 只再导出；分发在 `handleChatMessage`：
 
-`ping` · `chat` · `cancel` · `user_response` · `update_auto_approve` · `plan_response` · `set_plan_mode` · `checkpoint_action` · `goal_action` · `artifact_action` · `steer` · `follow_up` · `task_review` · `task_brief_answer` · `task_brief_execute` · `task_brief_cancel` · `canvas_agent_result`
+`ping` · `chat` · `cancel` · `user_response` · `update_auto_approve` · `plan_response` · `set_plan_mode` · `checkpoint_action` · `goal_action` · `artifact_action` · `steer` · `follow_up` · `task_review` · `task_brief_answer` · `task_brief_execute` · `task_brief_cancel` · `canvas_agent_result` · `canvas_project_patch` · `deck_agent_result` · `deck_project_patch`
 
 要点：`chat` 携带 `message, turn_id, client_msg_id, private, auto_approve, provider_id, model_name, temperature, max_tokens, thinking, task_brief?`；`client_msg_id` 做幂等去重；同会话单连接持有 turn（其他连接发 `chat` → `BUSY` error）；断开不销毁会话。
 
@@ -30,9 +30,13 @@
 唤醒工具 Promise，不广播、不进入回合状态机。它与 `canvas_command` 一起由
 `request_id + sessionId` 双重匹配；请求超时或有别的会话伪造回执都不会串改。
 
-前端 `web/src/types/index.ts` 的 `ClientMessage` 联合现已**覆盖这 17 项**（此前只覆盖 6 项，
+`deck_agent_result` 与 `deck_command` 是演示文稿工具的同形控制面：`DeckPane` 执行完 `deck_command`
+后回执唤醒 `deckCommandBroker`。`canvas_project_patch` / `deck_project_patch` 是执行窗口把「应用后的
+整张文档」上报给后端、再转给同会话其它窗口的单向同步帧（校验形状与体积后原样广播）。
+
+前端 `web/src/types/index.ts` 的 `ClientMessage` 联合现已**覆盖这 20 项**（此前只覆盖 6 项，
 其余以无类型字面量发出），发送统一经 `useChat.ts` 的 `sendClientMessage` 收口点；
-前端登记由 `SERVER_EVENT_HANDLER_TYPES`（`Record<ServerEvent['type'], true>`）在 **编译期** 强制：向 `ServerEvent` 联合加成员而不登记，`tsc` 报 missing property。`canvas_command` / `canvas_agent_result` 是控制面帧，**有意不进** `ServerEvent` 联合。
+前端登记由 `SERVER_EVENT_HANDLER_TYPES`（`Record<ServerEvent['type'], true>`）在 **编译期** 强制：向 `ServerEvent` 联合加成员而不登记，`tsc` 报 missing property。`canvas_command` / `canvas_agent_result` / `deck_command` / `deck_agent_result` 是控制面帧，**有意不进** `ServerEvent` 联合。
 
 ## 3. 服务端 → 客户端
 
@@ -77,6 +81,8 @@
 | `task_review_update` | `{ status: "available"\|"accepted"\|"revising", turn_id, answer?, message? }` 回合验收状态 |
 | `task_brief_update` | `{ turn_id, status: "thinking"\|"clarify"\|"ready"\|"fallback", questions?, execution_prompt?, error? }` 需求澄清状态机 |
 | `canvas_command` | `{ request_id, action: "read"\|"apply"\|"export", args }` 画布工具 → 当前会话渲染端。由 `chat-ws` 的 default 分支透传；不属于引擎事件表，也不进聊天回合。执行结果走入站 `canvas_agent_result` |
+| `deck_command` | `{ request_id, action: "create"\|"read"\|"apply"\|"export"\|"import", args }` 演示文稿工具 → 当前会话 `DeckPane`。执行结果走入站 `deck_agent_result` |
+| `deck_project_patch` | `{ request_id, deck, base_updated_at? }` 执行窗口上报应用后的 `DeckDoc`，后端校验后转给同会话其它窗口（≤2.5 MB，不校验则丢弃） |
 
 登记归属分两张表，由 `bun-sidecar/tests/engine-boundary.test.ts` 与全部后端发射点**双向**对账
 （后端发得出却没任何清单认领 → 红；清单登记了却查不到发射点 → 也红；同一条事件既被说成

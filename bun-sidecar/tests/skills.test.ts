@@ -62,5 +62,6 @@ describe("kernel: Maxma skills", () => {
     expect(names).toContain("writing-polish");
     expect(names).toContain("genui");
     expect(names).toContain("canvas");
+    expect(names).toContain("deck");
   });
 });

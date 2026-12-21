@@ -1,4 +1,5 @@
 import { createWorkspaceApi } from './workspace'
+import { createDeckApi } from './decks'
 import { createProvidersApi } from './providers'
 import { createCoworkApi } from './cowork'
 import { createSettingsPanelsApi } from './settings-panels'
@@ -277,6 +278,7 @@ export const api = {
   ...createModelAuthApi(request),
   ...createPackagesApi(request),
   ...createWorkspaceApi({ request, getToken, ensureTokenLoaded }),
+  ...createDeckApi(request),
   ...createSettingsPanelsApi({ request }),
   ...createCoworkApi({ request, getToken, ensureTokenLoaded }),
 }

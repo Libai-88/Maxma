@@ -85,11 +85,12 @@ web/src/main.tsx
 ### 工作台
 
 - `components/workbench/WorkbenchHost.tsx` 负责 Pane 布局、拖拽调宽、最大化与窄窗覆盖；`panes.ts` 是 Pane 名称、图标、分组与懒加载器的唯一注册表；`paneProps.ts` 提供统一上下文；`WorkbenchPaneShell.tsx` 负责保活与独立错误边界。
-- Pane 覆盖推理、任务、设计画布、文件、变更、命令与内置浏览器；文件 Pane 支持工作区根管理、懒加载文件树、预览、CodeMirror 编辑、文档索引、Git 变更与命令运行器。
+- Pane 覆盖推理、任务、设计画布、演示、文件、变更、命令与内置浏览器；文件 Pane 支持工作区根管理、懒加载文件树、预览、CodeMirror 编辑、文档索引、Git 变更与命令运行器。
 - `components/workbench/workspaceDraftCache.ts` 按工作区根缓存打开的 tab、编辑状态与未保存草稿，切会话/离开对话页或刷新后恢复，保存、丢弃或切换根时清理；Office 预览中选中的段落/单元格只经显式选区进入对话上下文。
 - 命令运行器支持主动停止进程树与按次放行网络命令；长任务请求（`/workspace/run`、`/git/push`、`/git/pr`）使用独立的长超时。
 - 文件、变更、命令面板通过 `workspaceRootsBus.ts` 同步工作区根列表变更；`changesModel.ts` 负责变更路径与分批暂存（重命名会同时带上旧路径）。
 - `components/workbench/design/` 是 Konva 设计画布，包含画板、图层、检查器、卡片抽屉、选择/分组、导出与 Agent 操作桥。
+- `components/workbench/deck/` 是工作台演示文稿：`DeckPane` 按容器宽度切宽/中/窄三档布局，缩略图栏、可编辑舞台与属性检查器共享同一份 `DeckDoc`；`useDeck` 负责撤销栈与 IndexedDB 自动保存，`deckAgentBridge` 让 Agent 的 `deck_*` 工具在当前会话真实面板上执行并跨窗口同步。文档模型与增量操作在 `lib/deck{Themes,Layouts,Operations,Storage}.ts`。
 - 桌面壳通过 preload bridge 提供文件系统、原生选择器、资源管理器定位与 `WebContentsView` 浏览器能力；纯 Web 形态按能力裁剪 Pane 并明确降级。
 
 ### 生成式 UI 约定
@@ -113,7 +114,7 @@ web/src/main.tsx
 - 能力与扩展：`routes/capabilities.ts`、`routes/plugins.ts` + `plugins/`、`routes/extensions.ts`、`extensions-config.ts`、`routes/extension-market.ts`。
 - 表情：`routes/stickers.ts`、`sticker-upload.ts`、`sticker-favorites.ts`、`stickers/`（服务、构建、市场、迁移、兼容层）。
 - Cowork：`routes/cowork.ts`、`cowork-projects.ts`、`cowork-schedules.ts`、`cowork-connectors.ts` 与 `services/cowork-*`。
-- 工作台：`routes/workspace.ts`、`routes/git.ts`、`routes/files.ts`、`routes/code-index.ts`、`routes/doc-index.ts` 与 `services/workspace-*`、`services/git-service.ts`、`services/command-runner.ts`。
+- 工作台：`routes/workspace.ts`、`routes/git.ts`、`routes/files.ts`、`routes/decks.ts`、`routes/code-index.ts`、`routes/doc-index.ts` 与 `services/workspace-*`、`services/git-service.ts`、`services/command-runner.ts`。
 - 可观测与安全：`routes/activity.ts`、`metrics-route.ts`、`metrics.ts`、`diagnostics.ts`、`error-collector.ts`、`health.ts`、`runtime-status.ts`、`audit-log.ts`、`transcripts.ts`、`auth.ts`、`middleware/{auth,rate-limit,request-log,loopback}.ts`、`security/credential-envelope.ts`。
 - 其他：`routes/upload.ts`、`collab.ts`、`deferred-runs.ts`、`restart.ts`、`maxma-blocker.ts`、`rules.ts`、`tools.ts`、`news.ts`、`onboarding.ts`、`genui-spike.ts`、`core.ts`。
 - 存储：`db/core.ts`（`SCHEMA_VERSION = 15`，迁移只追加）、`yaml-store.ts`、`app-paths.ts`、`app-version.ts`、`cors-config.ts`。
@@ -124,7 +125,7 @@ web/src/main.tsx
   - `shared.ts`、`permission-write.ts`、`session-lifecycle.ts`、`interaction.ts`、`settings-permission.ts`、`plan-goal.ts`、`session-tree.ts`、`context-export.ts`
   - `create-session.ts`、`subscribe.ts`、`session-rpc.ts`、`runtime-host.ts`、`model-auth.ts`、`model-scope.ts`、`packages.ts`
 - Kernel：`pi-session`、`prompt`、`events`、`approval-gate`、`permission-decision`、`plan`、`goal`、`task-graph`、`mcp`、`model`、`tools`、`skills`、`subagent`、`extensions`、`plugin-models`、`opencode-zen`、`kilo-free`、`persona-prompt`、`engine-info`、`shell-availability`、`shell-health`、`path-policy`、`command-policy`、`at-files`、`project-paths`、`project-trust`、`agent-audit`、`session-catalog`、`session-import` 等。
-- 工具：`tools/` 包含 `browser`、`canvas`、`canvas-broker`、`code`、`cowork`、`doc`、`memory`、`memory-doc`、`merge-memory`、`remember-memory`、`office`、`office-edit`、`ooxml`、`pptx`、`patch`、`rules`、`stickers`、`web`。
+- 工具：`tools/` 包含 `browser`、`canvas`、`canvas-broker`、`deck`、`deck-broker`、`deck-pptx`、`deck-import`、`code`、`cowork`、`doc`、`memory`、`memory-doc`、`merge-memory`、`remember-memory`、`office`、`office-edit`、`ooxml`、`pptx`、`patch`、`rules`、`stickers`、`web`。
 - 引擎契约：`kernel/pi-contract.ts` 是 Maxma 引用 pi 名称的单一来源（导出符号、事件、工具、ThinkingLevel、provider api、settings 路径、RPC 方法、事件登记）。
 - 契约校验：`tests/pi-contract.test.ts`（对账已安装引擎）、`tests/engine-boundary.test.ts`（边界与版本/锁一致）、`tests/contract-snapshot.test.ts`（我方映射快照）。
 - 权限：四档 `read_only` / `ask` / `operate` / `auto` 在 kernel 内生效，语义见 [dev_docs/permission-modes.md](dev_docs/permission-modes.md)。

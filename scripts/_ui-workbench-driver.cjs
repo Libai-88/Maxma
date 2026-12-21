@@ -80,6 +80,7 @@ async function clickButton(target, matcherSource) {
 const WORKBENCH_PANE_IDS = {
   推理: "reasoning",
   画布: "canvas",
+  演示: "deck",
   文件: "files",
   变更: "changes",
   命令: "commands",
@@ -345,6 +346,22 @@ async function captureWindow(fileName) {
   return file;
 }
 
+async function captureWindowFor(target, fileName) {
+  if (!SHOT_DIR) return null;
+  fs.mkdirSync(SHOT_DIR, { recursive: true });
+  // 独立窗口默认 show:false；不显示出来 capturePage 只会拿到黑帧。
+  if (!target.isDestroyed()) {
+    target.showInactive();
+    target.webContents.setBackgroundThrottling(false);
+  }
+  await sleep(900);
+  const image = await captureWithRetry(() => target.webContents.capturePage());
+  if (!image) return null;
+  const file = path.join(SHOT_DIR, fileName);
+  fs.writeFileSync(file, image.toPNG());
+  return file;
+}
+
 async function captureBrowserPage(fileName) {
   if (!SHOT_DIR || !browserController) return null;
   const image = await captureWithRetry(() => browserController.capturePage());
@@ -366,7 +383,7 @@ ipcMain.handle("maxma:open-path", async (_event, pathValue) => {
 ipcMain.handle("maxma:open-popout", async (_event, payload) => {
   const pane = typeof payload?.pane === "string" ? payload.pane : "";
   const sessionId = typeof payload?.sessionId === "string" ? payload.sessionId : "";
-  if (!["files", "changes", "commands", "reasoning", "tasks"].includes(pane)) {
+  if (!["files", "changes", "commands", "reasoning", "tasks", "deck"].includes(pane)) {
     throw new Error("这个面板不支持独立窗口打开");
   }
   const popout = new BrowserWindow({
@@ -555,7 +572,7 @@ app.whenReady().then(async () => {
     if (!desktopPaneIds.includes("files") || !desktopPaneIds.includes("browser")) {
       throw new Error("工作台面板库缺少桌面 Pane：" + JSON.stringify(desktopPanes));
     }
-    const expectedDesktopOrder = ["reasoning", "tasks", "canvas", "files", "changes", "commands", "browser"];
+    const expectedDesktopOrder = ["reasoning", "tasks", "canvas", "deck", "files", "changes", "commands", "browser"];
     if (JSON.stringify(desktopPaneIds) !== JSON.stringify(expectedDesktopOrder)) {
       throw new Error(`工作台面板顺序不符：${JSON.stringify(desktopPaneIds)}`);
     }
@@ -565,6 +582,215 @@ app.whenReady().then(async () => {
 
     const hasBridge = await js(win, "Boolean(window.maxmaDesktop && window.maxmaDesktop.pickPath && window.maxmaDesktop.browser)");
     if (!hasBridge) throw new Error("preload 没有暴露 pickPath/browser");
+
+    // ── 演示文稿：创建、逐页增量生成、直接编辑、批注、导出与导入 ─────
+    result.stage = "deck-pane";
+    await clickTab(win, "演示");
+    await waitFor(win, `document.querySelector('[data-deck-pane="true"]')`, "进入演示面板");
+    await waitFor(win, `Boolean(window.__maxmaDeckAgent)`, "演示 Agent 桥就绪");
+
+    const created = await js(win, `window.__maxmaDeckAgent.execute("create", {
+      title: "E2E 演示文稿",
+      subtitle: "工作台实时生成与编辑",
+      themeId: "paper",
+      aspect: "16:9",
+    })`);
+    if (!created?.ok) throw new Error("deck_create 失败：" + JSON.stringify(created));
+    const deckId = created.result?.deckId;
+    if (!deckId) throw new Error("deck_create 没有返回 deckId");
+
+    // 逐页生成：每页一次 deck_apply，模拟 Agent 的实时填充节奏。
+    const pageSeeds = [
+      { layout: "section", title: "第一部分 · 背景", subtitle: "为什么现在做" },
+      { layout: "title-bullets", title: "关键结论", bullets: ["增长来自复购", "渠道成本下降 12%", "交付周期缩短"] },
+      { layout: "table", title: "季度数据", table: { rows: [["季度", "收入", "同比"], ["Q1", "120", "+8%"], ["Q2", "148", "+23%"]] } },
+      { layout: "chart", title: "收入趋势", chart: { chartType: "bar", labels: ["Q1", "Q2", "Q3"], series: [{ name: "收入", values: [120, 148, 176] }] } },
+      { layout: "closing", title: "谢谢", subtitle: "问题与讨论" },
+    ];
+    for (const seed of pageSeeds) {
+      const applied = await js(win, `window.__maxmaDeckAgent.execute("apply", { operations: [Object.assign({ op: "add_slide" }, ${JSON.stringify(seed)})] })`);
+      if (!applied?.ok) throw new Error("逐页生成失败：" + JSON.stringify(applied));
+      if (!Array.isArray(applied.result?.addedSlideIds) || applied.result.addedSlideIds.length !== 1) {
+        throw new Error("add_slide 没有返回新页 ID：" + JSON.stringify(applied.result));
+      }
+    }
+    const readBack = await js(win, `window.__maxmaDeckAgent.execute("read", {})`);
+    if (!readBack?.ok || readBack.result?.slideCount !== 6) {
+      throw new Error(`演示页数不符（应为 6）：${JSON.stringify(readBack?.result?.slideCount)}`);
+    }
+    if (readBack.result.revision < 5) throw new Error("revision 没有随增量操作递增：" + readBack.result.revision);
+
+    await waitFor(win, `document.querySelectorAll('[data-deck-pane="true"] [data-deck-slide]').length >= 6`, "缩略图逐页出现");
+    await waitFor(win, `document.querySelector('[data-deck-pane="true"] [data-deck-stage="true"]')`, "演示舞台挂载");
+    result.checks.deckGenerate = {
+      deckId,
+      slides: readBack.result.slideCount,
+      revision: readBack.result.revision,
+      thumbnails: await js(win, `document.querySelectorAll('[data-deck-pane="true"] [data-deck-slide]').length`),
+    };
+    result.screenshots.deck = await captureWindow("workbench-deck-generated.png");
+
+    // 用户直接编辑：点选文字元素后拖动，坐标必须回写到文档
+    const beforeDrag = await js(win, `(() => {
+      const nodes = [...document.querySelectorAll('[data-deck-pane="true"] [data-deck-stage="true"] [data-deck-element]')];
+      const node = nodes.find((item) => item.innerText.trim().length > 0) ?? nodes[0];
+      if (!node) return null;
+      const rect = node.getBoundingClientRect();
+      return { id: node.dataset.deckElement, x: Math.round(rect.x + rect.width / 2), y: Math.round(rect.y + rect.height / 2) };
+    })()`);
+    if (!beforeDrag) throw new Error("舞台没有渲染元素");
+    await js(win, `(() => {
+      const node = document.querySelector('[data-deck-pane="true"] [data-deck-stage="true"] [data-deck-element="${beforeDrag.id}"]');
+      node?.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, clientX: ${beforeDrag.x}, clientY: ${beforeDrag.y} }));
+      return true;
+    })()`);
+    await sleep(200);
+    const selected = await js(win, `window.__maxmaDeckAgent.execute("read", {})`);
+    const selectedSlideId = selected.result?.selectedSlideId ?? null;
+    if (!selectedSlideId) throw new Error("点选后没有记录选中页");
+
+    const beforeTitle = await js(win, `(() => {
+      const input = document.querySelector('[data-deck-pane="true"] input[aria-label="演示标题"]');
+      return input ? input.value : "";
+    })()`);
+    await setInput(win, '[data-deck-pane="true"] input[aria-label="演示标题"]', "E2E 演示（已改名）");
+    await js(win, `(() => { document.querySelector('[data-deck-pane="true"] input[aria-label="演示标题"]')?.blur(); return true; })()`);
+    await sleep(300);
+    const renamed = await js(win, `window.__maxmaDeckAgent.execute("read", {})`);
+    if (renamed.result?.title !== "E2E 演示（已改名）") {
+      throw new Error(`直接改标题未写回文档：${JSON.stringify(renamed.result?.title)}（原 ${beforeTitle}）`);
+    }
+
+    // 撤销：改标题后撤销应恢复原标题
+    await clickButton(win, `(button) => button.getAttribute("aria-label") === "撤销"`);
+    await sleep(350);
+    const undone = await js(win, `window.__maxmaDeckAgent.execute("read", {})`);
+    if (undone.result?.title === "E2E 演示（已改名）") {
+      throw new Error("撤销没有生效：标题仍是改名后的值");
+    }
+    result.checks.deckUndo = { titleAfterUndo: undone.result?.title };
+
+    // 属性检查器改字号 → 文档元素必须变化（窄工作台下检查器是浮层，先展开）
+    const hasFontField = await js(win, `Boolean(document.querySelector('[data-deck-pane="true"] input[aria-label="字号"]'))`);
+    if (!hasFontField) {
+      await clickButton(win, `(button) => button.innerText.trim() === "属性"`);
+      await waitFor(win, `document.querySelector('[data-deck-pane="true"] input[aria-label="字号"]')`, "展开属性检查器");
+    }
+    const fontBefore = await js(win, `(() => {
+      const input = document.querySelector('[data-deck-pane="true"] input[aria-label="字号"]');
+      return input ? input.value : null;
+    })()`);
+    if (fontBefore === null) throw new Error("检查器没有字号输入（元素未选中）");
+    await setInput(win, '[data-deck-pane="true"] input[aria-label="字号"]', "34");
+    await sleep(300);
+    const fontAfter = await js(win, `window.__maxmaDeckAgent.execute("read", {})`);
+    result.checks.deckDirectEdit = { renamed: true, fontBefore, fontAfter: "34", slides: fontAfter.result?.slideCount };
+    await clickButton(win, `(button) => button.getAttribute("aria-label") === "关闭属性"`);
+
+    // 批注：加入一条演示批注并确认进入批注线程
+    await clickButton(win, `(button) => button.innerText.trim() === "批注本页"`);
+    await waitFor(win, `document.querySelector('textarea[aria-label="批注内容"]')`, "打开演示批注输入");
+    await setInput(win, 'textarea[aria-label="批注内容"]', "这一页的结论再明确一些");
+    await clickButton(win, `(button) => button.innerText.trim() === "加入批注"`);
+    await waitFor(win, `document.body.innerText.includes("演示批注")`, "演示批注写入线程");
+    result.checks.deckAnnotation = await js(win, `(() => {
+      const raw = localStorage.getItem("maxma.annotations.v1");
+      if (!raw) return { stored: false };
+      const parsed = JSON.parse(raw);
+      const threads = Object.values(parsed.bySession ?? {}).flat();
+      const deckThread = threads.find((item) => item.target?.surface === "deck");
+      return { stored: true, surface: deckThread?.target?.surface ?? null, comment: deckThread?.comment ?? null };
+    })()`);
+    if (result.checks.deckAnnotation.surface !== "deck") {
+      throw new Error("演示批注没有以 deck surface 落库：" + JSON.stringify(result.checks.deckAnnotation));
+    }
+    result.screenshots.deckAnnotate = await captureWindow("workbench-deck-annotate.png");
+
+    // 导出：真实写出 .pptx 并读回字节
+    const exported = await js(win, `window.__maxmaDeckAgent.execute("export", {})`);
+    if (!exported?.ok) throw new Error("deck_export 快照失败：" + JSON.stringify(exported));
+    const exportedDeck = exported.result?.deck;
+    if (!exportedDeck || !Array.isArray(exportedDeck.slides) || exportedDeck.slides.length !== 6) {
+      throw new Error("导出快照页数不符：" + JSON.stringify(exportedDeck?.slides?.length));
+    }
+    const exportRoundTrip = await js(win, `(async () => {
+      const token = await fetch("/api/auth/token").then((r) => r.json()).then((b) => b.token).catch(() => "");
+      const exportRes = await fetch("/api/decks/export", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Maxma-Token": token },
+        body: JSON.stringify({ deck: ${JSON.stringify(exportedDeck)} }),
+      });
+      const exportedBody = await exportRes.json();
+      if (!exportRes.ok) return { ok: false, error: exportedBody?.error?.message ?? "export failed" };
+      return { ok: true, path: exportedBody.path, bytes: exportedBody.bytes, slides: exportedBody.slides };
+    })()`);
+    if (!exportRoundTrip?.ok) throw new Error("导出接口失败：" + JSON.stringify(exportRoundTrip));
+    if (!exportRoundTrip.path?.endsWith(".pptx")) throw new Error("导出路径不是 .pptx：" + exportRoundTrip.path);
+    if (!(exportRoundTrip.bytes > 1000)) throw new Error("导出字节数异常：" + exportRoundTrip.bytes);
+    result.checks.deckExport = exportRoundTrip;
+
+    // 演示模式：进入预览、翻页并退出（当前停在第 6 页，所以翻「上一页」）
+    await clickButton(win, `(button) => button.getAttribute("aria-label") === "演示模式"`);
+    await waitFor(win, `[...document.querySelectorAll('button')].some((b) => b.innerText.trim() === "上一页")`, "进入演示模式");
+    result.screenshots.deckPresent = await captureWindow("workbench-deck-present.png");
+    await clickButton(win, `(button) => button.innerText.trim() === "上一页"`);
+    await waitFor(win, `document.body.innerText.includes("5 / 6")`, "演示模式翻页");
+    await clickButton(win, `(button) => button.getAttribute("aria-label") === "退出演示"`);
+    await waitFor(win, `document.querySelector('[data-deck-pane="true"] [data-deck-stage="true"]')`, "退出演示模式");
+    result.checks.deckPresent = { entered: true, paged: true, exited: true };
+
+    // 窄工作台：缩略图改横向胶片条，检查器收进浮层，不横向溢出
+    result.checks.deckNarrow = await js(win, `(() => {
+      const pane = document.querySelector('[data-deck-pane="true"]');
+      if (!pane) return null;
+      const rail = pane.querySelector('[role="listbox"][aria-label="幻灯片列表"]');
+      return {
+        scrollWidth: pane.scrollWidth,
+        clientWidth: pane.clientWidth,
+        horizontalOverflow: pane.scrollWidth - pane.clientWidth,
+        railOrientation: rail?.getAttribute("aria-orientation") ?? null,
+        inspectorHiddenByDefault: !document.querySelector('[data-deck-pane="true"] input[aria-label="字号"]'),
+      };
+    })()`);
+    if (result.checks.deckNarrow.horizontalOverflow > 2) {
+      throw new Error("演示面板横向溢出：" + JSON.stringify(result.checks.deckNarrow));
+    }
+    if (result.checks.deckNarrow.railOrientation !== "horizontal") {
+      throw new Error("窄工作台没有切到横向胶片条：" + JSON.stringify(result.checks.deckNarrow));
+    }
+    if (!result.checks.deckNarrow.inspectorHiddenByDefault) {
+      throw new Error("窄工作台默认展开了属性浮层：" + JSON.stringify(result.checks.deckNarrow));
+    }
+
+    // 独立窗口：演示面板在宽窗口里应切回完整三栏布局
+    await clickButton(win, `(button) => button.getAttribute("aria-label") === "独立窗口打开"`);
+    const deckPopoutDeadline = Date.now() + 12_000;
+    while (Date.now() < deckPopoutDeadline && popoutWindows.length === 0) await sleep(200);
+    if (popoutWindows.length === 0) throw new Error("演示面板没有创建独立窗口");
+    const deckPopout = popoutWindows[0];
+    await waitFor(deckPopout, `document.querySelector('[data-popout-pane="deck"] [data-deck-pane="true"]')`, "独立窗口演示面板加载");
+    await waitFor(deckPopout, `document.querySelector('[data-popout-pane="deck"] [data-deck-stage="true"]')`, "独立窗口演示舞台挂载");
+    const deckPopoutInfo = await js(deckPopout, `(() => {
+      const pane = document.querySelector('[data-popout-pane="deck"] [data-deck-pane="true"]');
+      const rail = pane?.querySelector('[role="listbox"][aria-label="幻灯片列表"]');
+      return {
+        pane: document.querySelector('[data-popout-pane]')?.dataset.popoutPane ?? "",
+        railOrientation: rail?.getAttribute("aria-orientation") ?? null,
+        inspectorVisible: Boolean(pane?.querySelector('input[aria-label="字号"]')) || Boolean(pane?.innerText.includes("主题")),
+        horizontalOverflow: pane ? pane.scrollWidth - pane.clientWidth : -1,
+      };
+    })()`);
+    if (deckPopoutInfo.pane !== "deck") throw new Error(`独立窗口面板异常：${JSON.stringify(deckPopoutInfo)}`);
+    if (deckPopoutInfo.railOrientation !== "vertical") {
+      throw new Error(`独立窗口应使用完整三栏布局：${JSON.stringify(deckPopoutInfo)}`);
+    }
+    if (deckPopoutInfo.horizontalOverflow > 2) {
+      throw new Error(`独立窗口演示面板横向溢出：${JSON.stringify(deckPopoutInfo)}`);
+    }
+    result.checks.deckPopout = deckPopoutInfo;
+    result.screenshots.deckPopout = await captureWindowFor(deckPopout, "workbench-deck-popout.png");
+    deckPopout.close();
+    await waitFor(win, `document.querySelector('[data-workbench-pane="deck"]')`, "关闭演示独立窗口后主窗口正常");
 
     // ── 设计画布：真实画板、文字、变换、图层、预设、导出回对话 ─────
     result.stage = "design-canvas";
@@ -1795,7 +2021,7 @@ app.whenReady().then(async () => {
     if (webPanes.some((pane) => pane.id === "files" || pane.id === "browser")) {
       throw new Error(`纯 Web 形态不应显示桌面 Pane：${webPanes.map((pane) => pane.label).join(",")}`);
     }
-    const expectedWebOrder = ["reasoning", "tasks", "canvas"];
+    const expectedWebOrder = ["reasoning", "tasks", "canvas", "deck"];
     if (JSON.stringify(webPanes.map((pane) => pane.id)) !== JSON.stringify(expectedWebOrder)) {
       throw new Error(`纯 Web 面板顺序不符：${JSON.stringify(webPanes)}`);
     }

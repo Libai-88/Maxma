@@ -17,7 +17,7 @@ const PANE_COMPONENTS = new Map(
   WORKBENCH_PANES.map((pane) => [pane.id, lazy(pane.load)] as const),
 )
 
-const POPOUT_TABS = new Set<WorkbenchTab>(['files', 'changes', 'commands', 'reasoning', 'tasks'])
+const POPOUT_TABS = new Set<WorkbenchTab>(['files', 'changes', 'commands', 'reasoning', 'tasks', 'deck'])
 
 function currentPane(): WorkbenchTab {
   if (typeof window === 'undefined') return 'files'

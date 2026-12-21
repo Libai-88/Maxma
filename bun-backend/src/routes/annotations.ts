@@ -17,7 +17,7 @@ const MAX_MESSAGES = 40;
 const MAX_COMMENT = 2_000;
 const MAX_QUOTE = 4_000;
 const MAX_MESSAGE = 16_000;
-const SURFACES = new Set(["office", "pdf", "browser", "canvas", "diff", "plan"]);
+const SURFACES = new Set(["office", "pdf", "browser", "canvas", "diff", "plan", "deck"]);
 const STATUSES = new Set(["queued", "sent", "review", "resolved"]);
 
 interface ThreadInput {

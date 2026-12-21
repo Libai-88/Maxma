@@ -22,6 +22,7 @@ import * as crypto from "node:crypto";
 
 import type { PiSessionRecord } from "../../../../bun-sidecar/src/kernel/bridge-pi";
 import { canvasCommandBroker } from "../../../../bun-sidecar/src/tools/canvas-broker";
+import { deckCommandBroker } from "../../../../bun-sidecar/src/tools/deck-broker";
 import { applyRequestedThinking, resolvePiModel } from "../../../../bun-sidecar/src/kernel/model";
 import { createTaskBrief } from "../../plugins/task-brief";
 import { enrichWithEvolutionContext } from "../chat-evolution";
@@ -332,6 +333,21 @@ function validCanvasProject(payload: unknown): Record<string, unknown> | null {
   return project as Record<string, unknown>;
 }
 
+function validDeckDoc(payload: unknown): Record<string, unknown> | null {
+  if (!payload || typeof payload !== "object") return null;
+  const deck = (payload as { deck?: unknown }).deck;
+  if (!deck || typeof deck !== "object" || Array.isArray(deck)) return null;
+  const candidate = deck as { version?: unknown; title?: unknown; slides?: unknown };
+  if (candidate.version !== 1 || typeof candidate.title !== "string" || !Array.isArray(candidate.slides)) return null;
+  if (candidate.slides.length === 0 || candidate.slides.length > 80) return null;
+  try {
+    if (JSON.stringify(deck).length > 2_500_000) return null;
+  } catch {
+    return null;
+  }
+  return deck as Record<string, unknown>;
+}
+
   // ── canvas_agent_result（回执唤醒 canvas 工具，不进聊天事件流）──
   if (msgType === "canvas_agent_result") {
     canvasCommandBroker.resolve(sessionId, payload);
@@ -354,6 +370,33 @@ function validCanvasProject(payload: unknown): Record<string, unknown> | null {
         payload: {
           request_id: requestId,
           project,
+          ...(baseUpdatedAt !== null ? { base_updated_at: baseUpdatedAt } : {}),
+        },
+      });
+    }
+    return;
+  }
+
+  // ── deck_agent_result（回执唤醒演示工具，不进聊天事件流）──
+  if (msgType === "deck_agent_result") {
+    deckCommandBroker.resolve(sessionId, payload);
+    return;
+  }
+
+  // ── deck_project_patch（执行窗口广播应用后的演示文档，转给同会话其它窗口）──
+  if (msgType === "deck_project_patch") {
+    const deck = validDeckDoc(payload);
+    if (deck) {
+      const record = payload as { request_id?: unknown; base_updated_at?: unknown };
+      const requestId = String(record.request_id ?? "");
+      const baseUpdatedAt = typeof record.base_updated_at === "number" && Number.isFinite(record.base_updated_at)
+        ? record.base_updated_at
+        : null;
+      hub.broadcast(sessionId, {
+        type: "deck_project_patch",
+        payload: {
+          request_id: requestId,
+          deck,
           ...(baseUpdatedAt !== null ? { base_updated_at: baseUpdatedAt } : {}),
         },
       });

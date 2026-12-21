@@ -44,7 +44,7 @@ const PANE_BY_ID = new Map(WORKBENCH_PANES.map((pane) => [pane.id, pane] as cons
 const PANE_COMPONENTS = new Map(
   WORKBENCH_PANES.map((pane) => [pane.id, memo(lazy(pane.load))] as const),
 )
-const POPOUT_SUPPORTED = new Set<WorkbenchTab>(['files', 'changes', 'commands', 'reasoning', 'tasks'])
+const POPOUT_SUPPORTED = new Set<WorkbenchTab>(['files', 'changes', 'commands', 'reasoning', 'tasks', 'deck'])
 
 interface WorkbenchHostProps {
   isOpen: boolean
