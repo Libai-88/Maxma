@@ -81,26 +81,95 @@ describe('布局引擎：自动字号与自动分栏', () => {
     expect(longSize).toBeGreaterThanOrEqual(34)
   })
 
-  test('要点多到单栏放不下时自动平均分两栏', () => {
+  test('要点多到需要双列时自动排成双列卡片', () => {
     const theme = deckTheme('paper')
     const bullets = Array.from({ length: 10 }, (_, i) => `第 ${i + 1} 条：${'很长的要点说明文字'.repeat(20)}`)
     const slide = createSlideFromSeed({ layout: 'title-bullets', title: '分栏', bullets }, theme, '16:9')
-    const left = role(slide, 'body-left')
-    const right = role(slide, 'body-right')
-    expect(left).toBeDefined()
-    expect(right).toBeDefined()
-    expect(role(slide, 'body')).toBeUndefined()
-    if (left && right && left.type === 'text' && right.type === 'text') {
-      expect(left.x + left.width).toBeLessThan(right.x)
-      expect(left.text.split('\n').length + right.text.split('\n').length).toBe(10)
-    }
+    const bodies = slide.elements.filter((element) => (
+      element.type === 'text' && /^body-\d+$/.test(element.role ?? '')
+    ))
+    expect(bodies).toHaveLength(10)
+    const left = bodies.filter((element) => element.x < 640)
+    const right = bodies.filter((element) => element.x >= 640)
+    expect(left).toHaveLength(5)
+    expect(right).toHaveLength(5)
+    const leftRightEdge = Math.max(...left.map((element) => element.x + element.width))
+    const rightLeftEdge = Math.min(...right.map((element) => element.x))
+    expect(leftRightEdge).toBeLessThan(rightLeftEdge)
+    expect(slide.elements.filter((element) => element.type === 'shape' && element.role === 'card')).toHaveLength(10)
   })
 
-  test('两条要点以内仍用单栏，不无谓拆栏', () => {
+  test('两条要点以内仍用单列卡片，不无谓拆栏', () => {
     const theme = deckTheme('paper')
     const slide = createSlideFromSeed({ layout: 'title-bullets', title: '单栏', bullets: ['第一条', '第二条'] }, theme, '16:9')
-    expect(role(slide, 'body')).toBeDefined()
+    const bodies = slide.elements.filter((element) => element.type === 'text' && /^body-\d+$/.test(element.role ?? ''))
+    expect(bodies).toHaveLength(2)
     expect(role(slide, 'body-left')).toBeUndefined()
+    expect(role(slide, 'body-right')).toBeUndefined()
+    expect(bodies[0]!.x).toBe(bodies[1]!.x)
+    expect(bodies[1]!.y).toBeGreaterThan(bodies[0]!.y)
+  })
+
+  test('卡式要点页渲染副标题与圆角卡片装饰，双栏页也有卡片与强调条', () => {
+    const theme = deckTheme('midnight')
+    const slide = createSlideFromSeed({
+      layout: 'title-bullets',
+      title: '关键结论',
+      subtitle: '一页只讲一个论点',
+      bullets: ['增长来自复购', '渠道成本下降', '交付周期缩短'],
+    }, theme, '16:9')
+    const subtitle = role(slide, 'subtitle')
+    expect(subtitle && subtitle.type === 'text' ? subtitle.text : '').toBe('一页只讲一个论点')
+    const cards = slide.elements.filter((element) => element.type === 'shape' && element.role === 'card')
+    expect(cards).toHaveLength(3)
+    expect(cards.every((card) => card.type === 'shape' && card.shape === 'roundRect' && (card.radius ?? 0) >= 12)).toBe(true)
+    const two = createSlideFromSeed({
+      layout: 'two-column',
+      title: '对比',
+      bullets: ['甲方案稳妥', '乙方案更快'],
+    }, theme, '16:9')
+    expect(two.elements.filter((element) => element.type === 'shape' && element.role === 'card')).toHaveLength(2)
+    expect(two.elements.filter((element) => element.type === 'shape' && element.role === 'card-accent')).toHaveLength(2)
+    expect(role(two, 'body-left') && role(two, 'body-right')).toBeDefined()
+  })
+
+  test('stats 版式排关键数字卡片，支持别名并在无数据时降级', () => {
+    const theme = deckTheme('midnight')
+    const slide = createSlideFromSeed({
+      layout: 'kpi',
+      title: '关键数字',
+      stats: [{ value: '128%', label: '同比增速' }, { value: '4.2 亿', label: '季度营收' }, { value: '18', label: '新开门店' }],
+    }, theme, '16:9')
+    expect(slide.layout).toBe('stats')
+    const values = slide.elements.filter((element) => element.type === 'text' && element.role === 'stat-value')
+    expect(values).toHaveLength(3)
+    expect(values.every((element) => element.x >= 0 && element.y >= 0 && element.x + element.width <= 1280 && element.y + element.height <= 720)).toBe(true)
+    const cards = slide.elements.filter((element) => element.type === 'shape' && element.role === 'card')
+    expect(cards).toHaveLength(3)
+    const fallback = createSlideFromSeed({ layout: 'stats', title: '无数字', bullets: ['仅文字'] }, theme, '16:9')
+    expect(fallback.layout).toBe('title-bullets')
+  })
+
+  test('agenda 与 steps 版式落在正文区且元素不越界', () => {
+    const theme = deckTheme('paper')
+    const agenda = createSlideFromSeed({
+      layout: 'agenda', title: '今天讲三件事', bullets: ['收入结构', '渠道效率', '下一步'],
+    }, theme, '16:9')
+    expect(agenda.layout).toBe('agenda')
+    const agendaItems = agenda.elements.filter((element) => /^body-\d+$/.test(element.role ?? ''))
+    expect(agendaItems).toHaveLength(3)
+    const steps = createSlideFromSeed({
+      layout: 'steps', title: '落地路径', bullets: ['现状盘点', '方案设计', '试点验证', '全面推广'],
+    }, theme, '16:9')
+    expect(steps.layout).toBe('steps')
+    expect(steps.elements.filter((element) => element.role === 'step-dot')).toHaveLength(4)
+    expect(steps.elements.filter((element) => /^body-\d+$/.test(element.role ?? ''))).toHaveLength(4)
+    for (const element of [...agenda.elements, ...steps.elements]) {
+      expect(element.x).toBeGreaterThanOrEqual(0)
+      expect(element.y).toBeGreaterThanOrEqual(0)
+      expect(element.x + element.width).toBeLessThanOrEqual(1280)
+      expect(element.y + element.height).toBeLessThanOrEqual(720)
+    }
   })
 
   test('表格页不再同时绘制正文，避免表格与要点重叠', () => {

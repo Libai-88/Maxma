@@ -26,7 +26,7 @@ import {
   type FloatingRect,
   type ViewportSize,
 } from '@/lib/windowLayout'
-import type { WorkbenchPaneProps } from './paneProps'
+import type { WorkbenchDecisionPayload, WorkbenchPaneProps } from './paneProps'
 import { WorkbenchPaneShell } from './WorkbenchPaneShell'
 import { PaneOrderStrip } from './PaneOrderStrip'
 import { CommandPalette, PanePicker, type PaletteCommand, type PaneGroup, type PickerSource } from './WorkbenchOverlays'
@@ -53,6 +53,7 @@ interface WorkbenchHostProps {
   sessionId?: string
   taskTrackerData: Record<string, unknown> | null
   goalState: GoalChannelState | null
+  onDecisionAction?: (payload: WorkbenchDecisionPayload) => boolean | void
 }
 
 function clampWidth(value: number): number {
@@ -63,7 +64,7 @@ function prefersReducedMotion(): boolean {
   return typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
 }
 
-export function WorkbenchHost({ isOpen, onArtifactAction, allTurns, sessionId, taskTrackerData, goalState }: WorkbenchHostProps) {
+export function WorkbenchHost({ isOpen, onArtifactAction, allTurns, sessionId, taskTrackerData, goalState, onDecisionAction }: WorkbenchHostProps) {
   const workbench = useWorkbenchStore()
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [pickerOpen, setPickerOpen] = useState(false)
@@ -375,6 +376,7 @@ export function WorkbenchHost({ isOpen, onArtifactAction, allTurns, sessionId, t
     cards: workbench.cards,
     onArtifactAction,
     onRemoveCard: workbench.removeCard,
+    ...(onDecisionAction ? { onDecisionAction } : {}),
   }), [
     isOpen,
     activeTab,
@@ -388,6 +390,7 @@ export function WorkbenchHost({ isOpen, onArtifactAction, allTurns, sessionId, t
     workbench.cards,
     workbench.removeCard,
     onArtifactAction,
+    onDecisionAction,
   ])
 
   return (

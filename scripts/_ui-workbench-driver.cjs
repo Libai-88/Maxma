@@ -81,11 +81,12 @@ const WORKBENCH_PANE_IDS = {
   推理: "reasoning",
   画布: "canvas",
   演示: "deck",
+  素材: "assets",
   文件: "files",
   变更: "changes",
   命令: "commands",
   浏览器: "browser",
-  任务: "tasks",
+  任务与决策: "tasks",
 };
 
 async function openPaneMenu(target, triggerLabel = "添加工作台面板") {
@@ -572,7 +573,7 @@ app.whenReady().then(async () => {
     if (!desktopPaneIds.includes("files") || !desktopPaneIds.includes("browser")) {
       throw new Error("工作台面板库缺少桌面 Pane：" + JSON.stringify(desktopPanes));
     }
-    const expectedDesktopOrder = ["reasoning", "tasks", "canvas", "deck", "files", "changes", "commands", "browser"];
+    const expectedDesktopOrder = ["reasoning", "tasks", "canvas", "deck", "assets", "files", "changes", "commands", "browser"];
     if (JSON.stringify(desktopPaneIds) !== JSON.stringify(expectedDesktopOrder)) {
       throw new Error(`工作台面板顺序不符：${JSON.stringify(desktopPaneIds)}`);
     }
@@ -1615,8 +1616,8 @@ app.whenReady().then(async () => {
     result.checks.gitWrite = { subject: gitSubject, clean: true, pushed: false };
 
     // ── P2 任务/计划面板：复用现有状态，无第二套模型 ─────────
-    await clickTab(win, "任务");
-    await waitText(win, "还没有任务或计划", "任务面板空态");
+    await clickTab(win, "任务与决策");
+    await waitText(win, "还没有任务、阶段或待决定事项", "任务与决策面板空态");
     result.checks.tasks = true;
     result.screenshots.tasks = await captureWindow("workbench-p3-tasks.png");
 
@@ -2092,7 +2093,7 @@ app.whenReady().then(async () => {
     if (webPanes.some((pane) => pane.id === "files" || pane.id === "browser")) {
       throw new Error(`纯 Web 形态不应显示桌面 Pane：${webPanes.map((pane) => pane.label).join(",")}`);
     }
-    const expectedWebOrder = ["reasoning", "tasks", "canvas", "deck"];
+    const expectedWebOrder = ["reasoning", "tasks", "canvas", "deck", "assets"];
     if (JSON.stringify(webPanes.map((pane) => pane.id)) !== JSON.stringify(expectedWebOrder)) {
       throw new Error(`纯 Web 面板顺序不符：${JSON.stringify(webPanes)}`);
     }

@@ -57,6 +57,23 @@ describe('一页文案检查', () => {
     expect(issues.some((issue) => issue.code === 'DASH_RHETORIC')).toBe(true)
   })
 
+  test('AI 模板腔会被检出', () => {
+    const issues = lintSlideCopy({
+      title: '在当今数字化时代',
+      bullets: ['随着业务的快速发展，团队全面升级', '综上所述，这是一个新篇章'],
+    })
+    const toneIssues = issues.filter((issue) => issue.code === 'AI_TONE')
+    expect(toneIssues.length).toBeGreaterThanOrEqual(2)
+    expect(toneIssues.some((issue) => issue.field === 'title')).toBe(true)
+  })
+
+  test('栏目式标题会被提醒改成结论', () => {
+    const issues = lintSlideCopy({ title: '三季度经营情况分析', bullets: ['复购贡献增长 12%'] })
+    expect(issues.some((issue) => issue.code === 'TOPIC_TITLE' && issue.field === 'title')).toBe(true)
+    const claim = lintSlideCopy({ title: '复购贡献增长 12%' })
+    expect(claim.some((issue) => issue.code === 'TOPIC_TITLE')).toBe(false)
+  })
+
   test('预算常量保持可读的默认值', () => {
     expect(DECK_COPY_BUDGET.titleUnits).toBe(14)
     expect(DECK_COPY_BUDGET.bulletsPerSlide).toBe(3)

@@ -9,6 +9,11 @@ import type { ChatTurn } from '@/types'
 import type { GoalChannelState } from '@/stores/chat'
 import type { CanvasCard, WorkbenchTab } from '@/types/workbench'
 
+export interface WorkbenchDecisionPayload {
+  action: string
+  data?: unknown
+}
+
 export interface ArtifactActionPayload {
   artifactId: string
   actionId: string
@@ -29,4 +34,6 @@ export interface WorkbenchPaneProps {
   cards: CanvasCard[]
   onArtifactAction: (payload: ArtifactActionPayload) => void
   onRemoveCard: (id: string) => void
+  /** 会话级决策动作（user_response / approve_and_auto / plan_respond）。 */
+  onDecisionAction?: (payload: WorkbenchDecisionPayload) => boolean | void
 }

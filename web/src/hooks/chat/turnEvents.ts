@@ -646,8 +646,8 @@ switch (event.type) {
     // 此时 runningTool 不存在，需先创建一个 running 状态的 tool event 承载 interaction 数据，
     // 待用户批准后 ApprovalToolNode 才执行工具，后续 tool_start/tool_end 会通过 findRunningTool
     // 找到这个已存在的 event 并填充 output/elapsed。
-    if (!runningTool && mode === 'approval') {
-      log.debug('approval mode: runningTool 不存在，创建占位 tool event 承载 interaction')
+    if (!runningTool) {
+      log.debug(`${mode} mode: runningTool 不存在，创建占位 tool event 承载 interaction`)
       // 修复 DEEP-JSON-001：深嵌套 tool_input 的 stringify 可能 RangeError 爆栈，
       // 失败时降级为类型提示而不是丢失整个 ask_user 事件（Agent 静默卡审批）
       let inputText = ''

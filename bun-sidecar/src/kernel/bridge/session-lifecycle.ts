@@ -15,6 +15,7 @@ import { loadPromptImages } from "../prompt-images";
 import { expandAtFiles } from "../at-files";
 import type { PiDoneGuard } from "../events";
 import { rejectPendingPiPlansForSession } from "../plan";
+import { rejectPendingAskUser } from "../../tools/ask-user";
 import { MAX_TOOL_CALLS_PER_TURN } from "./shared";
 import type { RpcContext } from "./shared";
 import { createLocalPowerShellOperations, type BashOperations } from "@earendil-works/pi-coding-agent";
@@ -276,6 +277,7 @@ export async function rpcCancel(ctx: RpcContext): Promise<void> {
     record.approvalGate.rejectAll("cancelled");
     // 扩展对话框同理：不清会让扩展 handler 的 promise 永远悬着。
     record.extensionUi.rejectAll();
+    rejectPendingAskUser(sessionId, "cancelled");
     await record.session.abort().catch(() => {});
     io.send(id, { ok: true });
     return;
@@ -296,6 +298,7 @@ export async function rpcDestroySession(ctx: RpcContext): Promise<void> {
     record.currentGuard = null;
     record.approvalGate.rejectAll("session destroyed");
     record.extensionUi.rejectAll();
+    rejectPendingAskUser(sessionId, "session destroyed");
     rejectPendingPiPlansForSession(deps.pendingPlans, sessionId);
     try {
       await record.session.abort();

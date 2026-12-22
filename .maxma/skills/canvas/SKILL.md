@@ -8,6 +8,27 @@ description: 用户要做海报、封面、配图、视觉稿、排版图时必�
 右侧工作台有一块矢量画板，可以放文字、形状、图片，导出 PNG。**它画出来就是交付物**，
 不是示意图——用户要一张能用的图时，交付图片而不是描述图片。
 
+## 工作流（默认引导模式）
+
+新建画布项目自带 `runbook` 状态，`canvas_read` / `canvas_apply` 返回当前阶段与 `blockers`。
+按「对齐 → 研究 → 方案 → 制作 → 导出看图」推进：
+
+1. **brief**：先看用户给的资料与用途；缺关键信息时 `tool_search` 查 `ask_user 提问` 加载提问工具，
+   用选择题对齐尺寸/受众/风格/文案，再 `canvas_apply` 的 `set_brief` 记录。
+2. **research**：用 `web_fetch` 与联网检索查参考构图、配色与行业视觉惯例；桌面端有内置浏览器时
+   先 `tool_search` 搜 `browser`，用 `browser_navigate` + `browser_read action=screenshot savePath="deck-assets/ref-1.png"`
+   看真实参考图并保存。用 `add_research` 记录来源；需要现成图片时用 `deck_assets` 搜素材。
+   确实不需要时显式 `skip_stage`。
+3. **plan**：用 `set_outline` 写构图方案（items：标题/要点/layout），再 `approve_outline`——会弹卡让用户确认；
+   未确认前 `add_text/add_shape/add_image/update/remove` 会被拒绝。用户要改则改 set_outline 再确认。
+4. **build**：按方案一次 `canvas_apply` 批量构图（图片先落工作区再用 `add_image`）。
+5. **review**：`canvas_export` 返回 PNG 看图确认，再交付。
+   快速小任务可用 `set_mode` mode=fast，或用 `skip_stage` 显式跳过并说明原因。
+
+`canvas_read` 若返回 `experienceMemories`，先参考其中的过往经验（与本次要求冲突时以本次为准）。
+开始前用 `search_memories` 查用户过往视觉偏好；用户提出风格纠正时，先用 `canvas_apply` 的 `add_lesson`
+记入当前 runbook，并提醒用户可在任务与决策中心确认存入长期记忆；需要立即生效的偏好再用 `remember_memory` 记一条。
+
 ## 三个工具
 
 画布工具按需加载：先调用 `tool_search`（查询 `canvas`）把这一组加载出来，同一会话加载一次后持续可用。
@@ -41,7 +62,8 @@ description: 用户要做海报、封面、配图、视觉稿、排版图时必�
 `add_text(text,x,y,width,height,fontSize,fontWeight,fontFamily,color,align,lineHeight,letterSpacing,rotation,opacity)`、
 `add_shape(shape=rect|ellipse|line,x,y,width,height,fill,stroke,strokeWidth,radius,gradient,shadow)`、
 `add_image(imagePath,x,y,width,height,fit=cover|contain,radius,shadow)`、
-`update(id,patch)`、`remove(id)`、`duplicate(id)`、`reorder(id,direction=up|down)`、`select(id|null)`、`clear()`。
+`update(id,patch)`、`remove(id)`、`duplicate(id)`、`reorder(id,direction=up|down)`、`select(id|null)`、`clear()`；
+工作流操作：`set_brief(...)`、`add_research(findings[])`、`set_outline(items[])`、`approve_outline`、`skip_stage(stages[],reason)`、`set_mode(mode)`、`add_lesson(lesson)`。
 
 `add_image` 要**绝对路径**的本地图片。手头没有图片时用形状加渐变造背景，不要留一个写着“图片”的占位框。
 

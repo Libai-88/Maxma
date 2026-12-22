@@ -7,12 +7,11 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { MouseEvent as ReactMouseEvent } from 'react'
-import { FolderOpen, FolderPlus, X } from 'lucide-react'
+import { FolderOpen, FolderPlus } from 'lucide-react'
 
 import { extOf } from '@/lib/fileMeta'
 import { api } from '@/api'
 import { Button } from '@/components/ui/button'
-import { cn } from '@/lib/utils'
 import type { DocIndexRootStatus, DocSearchHit, WorkspaceRoot, WorkspaceTreeEntry } from '@/types/workspace'
 import type { WorkbenchPaneProps } from './paneProps'
 import { FilePreview, type EditorDraft, type PreviewData, type PreviewTab } from './FilePreview'
@@ -34,6 +33,8 @@ import {
   saveWorkspaceSnapshot,
 } from './workspaceDraftCache'
 import { confirmAction } from '@/components/common/ConfirmDialog'
+import { saveWorkspaceEntryToLibrary } from '@/lib/assetActions'
+import { FilesNoticeBar } from './FilesNoticeBar'
 import { useFileMutations } from './useFileMutations'
 import { useTransientNotice } from './useTransientNotice'
 import { notifyWorkspaceRootsChanged } from './workspaceRootsBus'
@@ -48,12 +49,6 @@ import {
   joinAbsolute,
   textPreviewOf,
 } from './workspaceFiles'
-
-interface ContextMenuState {
-  entry: WorkspaceTreeEntry
-  x: number
-  y: number
-}
 
 export function FilesPane({ sessionId }: WorkbenchPaneProps) {
   const bridge = window.maxmaDesktop
@@ -75,7 +70,7 @@ export function FilesPane({ sessionId }: WorkbenchPaneProps) {
   const { notice, notify, clear: clearNotice } = useTransientNotice()
   const [renaming, setRenaming] = useState(false)
   const [renameValue, setRenameValue] = useState('')
-  const [menu, setMenu] = useState<ContextMenuState | null>(null)
+  const [menu, setMenu] = useState<{ entry: WorkspaceTreeEntry; x: number; y: number } | null>(null)
   const [revealPath, setRevealPath] = useState<{ path: string; token: number } | null>(null)
   const [indexing, setIndexing] = useState(false)
   const [docIndexing, setDocIndexing] = useState(false)
@@ -637,9 +632,20 @@ export function FilesPane({ sessionId }: WorkbenchPaneProps) {
     onFileRemoved: (path) => void closeTab(path),
   })
 
+  async function saveToLibrary(entry: { path: string; name: string; size: number }) {
+    if (!activeRoot) return
+    try {
+      await saveWorkspaceEntryToLibrary(activeRoot, entry)
+      notify('已存入素材库，可在「素材」面板发送到画布或演示')
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    }
+  }
+
   function contextAction(action: FilesMenuAction, entry: WorkspaceTreeEntry) {
     setMenu(null)
     if (action === 'open') { openFile(entry); return }
+    if (action === 'asset') { void saveToLibrary(entry); return }
     if (action === 'reveal') { revealEntry(entry); return }
     if (action === 'new-file') { void fileMutations.createInDirectory(entry.path, 'file'); return }
     if (action === 'new-folder') { void fileMutations.createInDirectory(entry.path, 'dir'); return }
@@ -713,15 +719,7 @@ export function FilesPane({ sessionId }: WorkbenchPaneProps) {
       />
       )}
 
-      {(error || notice) && (
-        <div className={cn(
-          'flex items-start justify-between gap-2 rounded-md border px-2 py-1.5 text-micro',
-          error ? 'border-destructive/40 bg-destructive/10 text-destructive' : 'border-border bg-accent/40 text-muted-foreground',
-        )}>
-          <span className="min-w-0 flex-1">{error || notice}</span>
-          <button type="button" aria-label="关闭提示" onClick={() => { setError(''); clearNotice() }}><X className="size-3" /></button>
-        </div>
-      )}
+      <FilesNoticeBar error={error} notice={notice} onClose={() => { setError(''); clearNotice() }} />
 
       <SplitFrame
         className="flex-1"
@@ -773,6 +771,7 @@ export function FilesPane({ sessionId }: WorkbenchPaneProps) {
               setRevealPath({ path, token: Date.now() })
             }}
             onAddToChat={addToChat}
+            onSaveAsset={(tab) => void saveToLibrary(tab)}
             onOfficeSelection={addOfficeSelection}
             onReveal={reveal}
             onCopyPath={copyPath}

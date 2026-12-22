@@ -10,6 +10,20 @@ import { useWorkbenchStore } from '@/stores/workbench'
 import type { DeckDoc, DeckSummary } from '@/types/deck'
 import { normalizeDeckDoc } from '@/lib/deckLayouts'
 import { summarizeDeck } from '@/lib/deckOperations'
+import { auditDeck } from '@/lib/deckAudit'
+import { preflightDeck } from '@/lib/deckPreflight'
+import { renderDeckSlides } from '@/lib/deckSnapshot'
+import { iconPngDataUrl, searchDeckIcons } from '@/lib/deckIcons'
+import { deckTheme } from '@/lib/deckThemes'
+import {
+  RUNBOOK_OPERATIONS,
+  applyRunbookOperation,
+  buildBlockers,
+  exportBlockers,
+  markRunbookReviewed,
+  runbookSummary,
+  type RunbookSummary,
+} from '@/lib/runbook'
 import type { DeckAgentController } from './useDeck'
 
 const CONTROLLER_WAIT_MS = 6_000
@@ -69,13 +83,73 @@ function publicSummary(deck: DeckDoc, summary: DeckSummary): DeckSummary {
   return { ...summary, deckId: deck.id, revision: deck.revision }
 }
 
+function runbookOf(deck: DeckDoc | null | undefined): RunbookSummary | null {
+  return deck ? runbookSummary(deck.runbook, deck.revision) : null
+}
+
+function isrunbookOp(operation: unknown): boolean {
+  return Boolean(
+    operation
+    && typeof operation === 'object'
+    && !Array.isArray(operation)
+    && RUNBOOK_OPERATIONS.has(String((operation as { op?: unknown }).op ?? '')),
+  )
+}
+
+const CONTENT_OPS = new Set([
+  'add_slide',
+  'add_template_page',
+  'add_image',
+  'add_icon',
+  'add_table',
+  'add_element',
+])
+
+async function prepareDeckOperations(operations: unknown, deck: DeckDoc): Promise<unknown> {
+  if (!Array.isArray(operations)) return operations
+  const theme = deckTheme(deck.themeId)
+  const out: unknown[] = []
+  for (const operation of operations) {
+    if (!operation || typeof operation !== 'object' || Array.isArray(operation)) {
+      out.push(operation)
+      continue
+    }
+    const record = operation as Record<string, unknown>
+    if (record.op !== 'add_icon') {
+      out.push(operation)
+      continue
+    }
+    const icon = typeof record.icon === 'string' ? record.icon.trim() : ''
+    const slideId = typeof record.slideId === 'string' ? record.slideId : ''
+    const size = typeof record.size === 'number' && Number.isFinite(record.size) ? Math.max(16, Math.min(400, record.size)) : 64
+    const color = typeof record.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(record.color) ? record.color : theme.accent
+    const src = await iconPngDataUrl(icon, color, 256)
+    out.push({
+      op: 'add_element',
+      slideId,
+      element: {
+        type: 'image',
+        name: `icon-${icon}`,
+        src,
+        alt: icon,
+        x: typeof record.x === 'number' ? record.x : 88,
+        y: typeof record.y === 'number' ? record.y : 180,
+        width: size,
+        height: size,
+        fit: 'contain',
+      },
+    })
+  }
+  return out
+}
+
 async function executeDeckAgentAction(
   action: unknown,
   args: unknown,
   sessionKeyInput?: unknown,
 ): Promise<DeckAgentResponse> {
   const sessionKey = normalizeDeckSessionKey(sessionKeyInput ?? currentSessionKey())
-  if (typeof action !== 'string' || !['create', 'read', 'apply', 'export', 'import'].includes(action)) {
+  if (typeof action !== 'string' || !['create', 'read', 'apply', 'export', 'import', 'render', 'icons'].includes(action)) {
     return { ok: false, error: `未知演示动作 ${String(action)}` }
   }
   try {
@@ -92,6 +166,8 @@ async function executeDeckAgentAction(
           title: created.deck.title,
           revision: created.deck.revision,
           summary: publicSummary(created.deck, created.summary),
+          designReview: auditDeck(created.deck),
+          runbook: runbookOf(created.deck),
           deck: created.deck,
         },
       }
@@ -99,18 +175,63 @@ async function executeDeckAgentAction(
     if (action === 'read') {
       const deck = controller.getDeck()
       if (!deck) throw new Error('演示文稿尚未加载')
-      return { ok: true, result: summarizeDeck(deck, controller.getSelectedSlideId()) }
+      const summary = summarizeDeck(deck, controller.getSelectedSlideId())
+      return { ok: true, result: { ...summary, designReview: auditDeck(deck), runbook: runbookOf(deck) } }
     }
     if (action === 'apply') {
-      const operations = rawArgs.operations
+      let before = controller.getDeck()
+      if (!before) throw new Error('演示文稿尚未加载')
       const baseRevision = typeof rawArgs.baseRevision === 'number' && Number.isFinite(rawArgs.baseRevision)
         ? rawArgs.baseRevision
         : undefined
-      const before = controller.getDeck()
-      if (!before) throw new Error('演示文稿尚未加载')
       const baseUpdatedAt = before.updatedAt
-      const result = controller.applyOperations(operations, baseRevision)
-      if (!result) throw new Error('演示文稿尚未加载')
+      const rawList = Array.isArray(rawArgs.operations) ? rawArgs.operations : []
+      const runbookOps = rawList.filter(isrunbookOp)
+      const contentOps = rawList.filter((item) => !isrunbookOp(item))
+      if (runbookOps.length > 0) {
+        let nextrunbook = before.runbook
+        for (const operation of runbookOps) {
+          nextrunbook = applyRunbookOperation(nextrunbook, operation as Record<string, unknown>)
+        }
+        before = controller.updaterunbook(nextrunbook!)
+      }
+      if (contentOps.some((item) => CONTENT_OPS.has(String((item as { op?: unknown } | null)?.op ?? '')))) {
+        const blockers = buildBlockers(before.runbook)
+        if (blockers.length > 0) {
+          throw new Error(blockers.map((item) => item.message).join('；'))
+        }
+      }
+      const operations = await prepareDeckOperations(contentOps, before)
+      let result: {
+        changed: boolean
+        addedSlideIds: string[]
+        addedElementIds: string[]
+        touchedSlideIds: string[]
+        selectedSlideId: string | null
+        messages: string[]
+        revision: number
+        summary: DeckSummary
+        deck: DeckDoc
+      }
+      if (Array.isArray(operations) && operations.length === 0) {
+        const current = controller.getDeck() ?? before
+        const selected = controller.getSelectedSlideId()
+        result = {
+          changed: runbookOps.length > 0,
+          addedSlideIds: [],
+          addedElementIds: [],
+          touchedSlideIds: [],
+          selectedSlideId: selected,
+          messages: runbookOps.length > 0 ? ['工作流已更新'] : [],
+          revision: current.revision,
+          summary: summarizeDeck(current, selected),
+          deck: current,
+        }
+      } else {
+        const applied = controller.applyOperations(operations, baseRevision)
+        if (!applied) throw new Error('演示文稿尚未加载')
+        result = applied as unknown as typeof result
+      }
       return {
         ok: true,
         result: {
@@ -122,19 +243,56 @@ async function executeDeckAgentAction(
           messages: result.messages,
           revision: result.deck.revision,
           summary: publicSummary(result.deck, result.summary),
+          designReview: auditDeck(result.deck),
+          runbook: runbookOf(result.deck),
           baseUpdatedAt,
           deck: result.deck,
         },
       }
     }
+    if (action === 'icons') {
+      const query = typeof rawArgs.query === 'string' ? rawArgs.query : ''
+      return { ok: true, result: { icons: searchDeckIcons(query, 12) } }
+    }
+    if (action === 'render') {
+      const deck = controller.getDeck()
+      if (!deck) throw new Error('演示文稿尚未加载')
+      const scale = typeof rawArgs.scale === 'number' && Number.isFinite(rawArgs.scale)
+        ? Math.min(2, Math.max(1, rawArgs.scale))
+        : 1.25
+      const slides = await renderDeckSlides(deck, rawArgs.indexes, scale)
+      const latest = controller.getDeck() ?? deck
+      const reviewed = controller.updaterunbook(markRunbookReviewed(latest.runbook, deck.revision))
+      return {
+        ok: true,
+        result: {
+          deckId: deck.id,
+          revision: deck.revision,
+          slides,
+          runbook: runbookOf(reviewed),
+        },
+      }
+    }
     if (action === 'export') {
       const snapshot = controller.exportSnapshot()
+      const report = preflightDeck(snapshot.deck)
+      const RunbookBlockers = exportBlockers(snapshot.deck.runbook, snapshot.deck.revision)
       return {
         ok: true,
         result: {
           deck: snapshot.deck,
           suggestedName: snapshot.suggestedName,
           slides: snapshot.deck.slides.length,
+          preflight: {
+            blockers: [
+              ...report.blockers.slice(0, 6).map(({ code, slideIndex, message }) => ({ code, slideIndex, message })),
+              ...RunbookBlockers.map((item) => ({ code: item.code, slideIndex: -1, message: item.message })),
+            ],
+            blockerCount: report.blockers.length + RunbookBlockers.length,
+            warningCount: report.warnings.length,
+          },
+          designReview: auditDeck(snapshot.deck),
+          runbook: runbookOf(snapshot.deck),
         },
       }
     }
@@ -150,6 +308,8 @@ async function executeDeckAgentAction(
         revision: imported.deck.revision,
         warnings: imported.deck.importWarnings ?? [],
         summary: publicSummary(imported.deck, imported.summary),
+        designReview: auditDeck(imported.deck),
+        runbook: runbookOf(imported.deck),
         deck: imported.deck,
       },
     }

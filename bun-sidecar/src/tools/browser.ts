@@ -13,6 +13,27 @@ import { randomUUID } from "node:crypto";
 
 import type { MaxmaToolDescriptor, MaxmaToolResult } from "./descriptor";
 import { maxmaDataRoot } from "../kernel/project-paths";
+import { PathPolicy } from "../kernel/path-policy";
+
+export interface BrowserToolContext {
+  cwd?: string;
+  pathPolicy?: PathPolicy;
+}
+
+/** 把浏览器截图 base64 PNG 落到工作区，供演示/画布作为参考图或配图引用。 */
+export function saveScreenshotData(data: string, savePath: string, context?: BrowserToolContext): string {
+  const base = context?.cwd || process.cwd();
+  const checker = context?.pathPolicy ?? new PathPolicy({ cwd: base, roots: [base] });
+  const decision = checker.check(savePath, "write");
+  if (!decision.allowed) {
+    throw new Error(`截图保存路径被拒绝（${decision.code ?? "PATH_OUTSIDE_ROOT"}）：${decision.reason ?? "路径不在授权工作区内"}`);
+  }
+  const target = decision.resolved ?? (path.isAbsolute(savePath) ? path.resolve(savePath) : path.resolve(base, savePath));
+  const raw = data.includes(",") ? data.slice(data.indexOf(",") + 1) : data;
+  fsSync.mkdirSync(path.dirname(target), { recursive: true });
+  fsSync.writeFileSync(target, Buffer.from(raw, "base64"));
+  return target;
+}
 
 interface BrowserAgentConfig {
   port: number;
@@ -69,7 +90,11 @@ function text(value: string): MaxmaToolResult {
   return { content: [{ type: "text", text: value }] };
 }
 
-async function callBrowser(action: string, args: Record<string, unknown>): Promise<MaxmaToolResult> {
+async function callBrowser(
+  action: string,
+  args: Record<string, unknown>,
+  options?: { saveScreenshotTo?: string; context?: BrowserToolContext },
+): Promise<MaxmaToolResult> {
   const config = await readConfig();
   if (!config) {
     return text("desktop_required：内置浏览器只在 Maxma 桌面端可用；当前没有发现 browser-agent 配置。");
@@ -98,12 +123,26 @@ async function callBrowser(action: string, args: Record<string, unknown>): Promi
 
   const result = payload.result ?? {};
   if (action === "screenshot" && typeof result.data === "string") {
+    let savedPath: string | undefined;
+    if (options?.saveScreenshotTo) {
+      try {
+        savedPath = saveScreenshotData(result.data, options.saveScreenshotTo, options.context);
+      } catch (error) {
+        return text(`浏览器截图已生成但保存失败：${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
+    const summary: Record<string, unknown> = {
+      ok: true,
+      url: result.url ?? "",
+      ...(result.title ? { title: result.title } : {}),
+      ...(savedPath ? { path: savedPath } : {}),
+    };
     return {
       content: [
-        { type: "text", text: `浏览器截图 ${result.url ?? ""}`.trim() },
+        { type: "text", text: JSON.stringify(summary) },
         { type: "image", data: result.data, mimeType: typeof result.mime === "string" ? result.mime : "image/png" },
       ],
-      details: { action, url: result.url, title: result.title },
+      details: { action, url: result.url, title: result.title, ...(savedPath ? { path: savedPath } : {}) },
     };
   }
   const serialized = JSON.stringify(result);
@@ -132,12 +171,12 @@ export function browserNavigateTool(): MaxmaToolDescriptor {
   };
 }
 
-export function browserReadTool(): MaxmaToolDescriptor {
+export function browserReadTool(context?: BrowserToolContext): MaxmaToolDescriptor {
   return {
     name: "browser_read",
     label: "浏览器读页面",
     description:
-      "读取或观察 Maxma 内置浏览器：snapshot 返回正文和带 ref 的可操作元素（role/name/value/checked 等，ref 只在本次快照内有效）；extract 按 CSS selector 取文本；screenshot 返回 PNG；scroll 滚动；back/forward 切换历史；console 取页面日志和最近异常；network 取最近网络请求（方法/URL/状态/耗时/失败，敏感参数脱敏，最多 200 条）；performance 取页面加载与运行时性能指标；dialogs 取当前待处理对话框和最近记录；tabs 列出页签；downloads 列出下载落盘结果。只读工具，不提交表单。可用 tabId 定向后台页签。",
+      "读取或观察 Maxma 内置浏览器：snapshot 返回正文和带 ref 的可操作元素；extract 按 CSS selector 取文本；screenshot 返回 PNG（可传 savePath 存到工作区，供演示/画布引用）；scroll/back/forward；console/network/performance/dialogs/tabs/downloads。只读工具，不提交表单。可用 tabId 定向后台页签。",
     parameters: {
       type: "object",
       properties: {
@@ -148,6 +187,7 @@ export function browserReadTool(): MaxmaToolDescriptor {
         dx: { type: "number", description: "scroll 横向位移" },
         dy: { type: "number", description: "scroll 纵向位移" },
         clear: { type: "boolean", description: "console/network/dialogs 读取后是否清空对应缓冲或历史记录" },
+        savePath: { type: "string", description: "screenshot 保存到工作区的路径（如 deck-assets/ref-1.png）" },
       },
       required: ["action"],
     },
@@ -161,7 +201,9 @@ export function browserReadTool(): MaxmaToolDescriptor {
         dx: params.dx,
         dy: params.dy,
         clear: params.clear,
-      });
+      }, action === "screenshot" && typeof params.savePath === "string" && params.savePath.trim()
+        ? { saveScreenshotTo: params.savePath.trim(), ...(context ? { context } : {}) }
+        : undefined);
     },
   };
 }

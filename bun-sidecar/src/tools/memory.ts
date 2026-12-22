@@ -147,20 +147,20 @@ const searchMemoriesSchema = {
   properties: {
     query: {
       type: "string",
-      description: "检索关键词，匹配记忆内容（留空返回全部记忆）",
+      description: "检索关键词（留空返回全部）",
     },
     category: {
       type: "string",
-      description: "按记忆分类过滤（如 身份/偏好/事实/其他）",
+      description: "分类过滤",
     },
     scope: {
       type: "string",
       enum: ["all", "persona", "project", "session"],
-      description: "记忆层：人格长期记忆 / 项目知识 / 会话事件；默认 all",
+      description: "记忆层，默认 all",
     },
     limit: {
       type: "number",
-      description: "返回条数上限（默认 10，最大 50）",
+      description: "条数上限（默认 10，最大 50）",
     },
   },
   additionalProperties: false,

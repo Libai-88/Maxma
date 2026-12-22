@@ -8,6 +8,7 @@
  * （触发下载、派发 add-image-ref 事件），并把失败翻译成一句可读提示。
  */
 import type { DesignProject } from '@/types/designCanvas'
+import { saveImageToLibrary } from '@/lib/assetActions'
 import { exportDesignSvg } from './canvasSvg'
 import { loadDesignAsset } from './designCanvasStorage'
 import { safeFileName } from './designCanvasHelpers'
@@ -106,6 +107,25 @@ export async function sendCanvasToChat(deps: CanvasExportDeps): Promise<void> {
     deps.setNotice('已发到对话输入框')
   } catch (error) {
     deps.setNotice(error instanceof Error ? error.message : '发送失败')
+  } finally {
+    deps.setBusy(false)
+  }
+}
+
+/** 把当前画板 PNG 存入统一素材库，之后可发送到演示或再次使用。 */
+export async function saveCanvasToLibrary(deps: CanvasExportDeps): Promise<void> {
+  deps.setBusy(true)
+  try {
+    const dataUrl = await deps.buildPngDataUrl()
+    const projectName = deps.getProject()?.name ?? '设计画布'
+    await saveImageToLibrary(dataUrl, {
+      name: `${safeFileName(projectName)}.png`,
+      sourceKind: 'canvas',
+      sourceLabel: `画布 · ${projectName}`,
+    })
+    deps.setNotice('已存入素材库')
+  } catch (error) {
+    deps.setNotice(error instanceof Error ? error.message : '存入素材库失败')
   } finally {
     deps.setBusy(false)
   }

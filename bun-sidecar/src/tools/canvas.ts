@@ -11,6 +11,8 @@ import path from "node:path";
 import type { MaxmaToolDescriptor, MaxmaToolResult } from "./descriptor";
 import { PathPolicy } from "../kernel/path-policy";
 import { canvasCommandBroker, type CanvasCommandReply } from "./canvas-broker";
+import { requestUserAnswer } from "./ask-user";
+import { attachExperienceMemories, loadExperienceMemoriesOnce } from "./experience-memories";
 
 const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
 const MAX_INLINE_IMAGE_CHARS = 5_000_000;
@@ -139,7 +141,8 @@ export function canvasReadTool(context: CanvasToolContext): MaxmaToolDescriptor 
           params,
           context.sendEvent,
         ));
-        return text({ ok: true, project: result });
+        const memories = await loadExperienceMemoriesOnce(context.sessionId, "canvas");
+        return text(attachExperienceMemories({ ok: true, project: result }, memories));
       } catch (error) {
         return failure(error instanceof Error ? error.message : String(error));
       }
@@ -152,10 +155,8 @@ export function canvasApplyTool(context: CanvasToolContext): MaxmaToolDescriptor
     name: "canvas_apply",
     label: "编辑设计画布",
     description:
-      "直接编辑当前设计画布（海报/封面/配图）；一次传 operations 数组（最多 60 条），按顺序原子执行并只留一条撤销。" +
-      "操作：rename、preset、artboard、add_text、add_shape、add_image、update、remove、duplicate、reorder、select、" +
-      "group/ungroup、align/distribute、clear。字段、渐变/投影与排版纪律见技能 canvas。" +
-      "完整构图合并为一次调用；坐标以画板左上角为 0,0。",
+      "编辑当前设计画布（海报/封面/配图）：operations 原子执行并留一条撤销。" +
+      "操作：rename、preset、artboard、add_text、add_shape、add_image、update、remove、duplicate、reorder、group/ungroup、align/distribute、clear；细节见技能 canvas。",
     parameters: {
       type: "object",
       properties: {
@@ -174,6 +175,50 @@ export function canvasApplyTool(context: CanvasToolContext): MaxmaToolDescriptor
     async execute(_toolCallId, rawParams): Promise<MaxmaToolResult> {
       const params = parseArgs(rawParams);
       try {
+        const rawOperations = Array.isArray(params.operations) ? params.operations : [];
+        const wantsApproval = rawOperations.some((item) => (
+          item && typeof item === "object" && !Array.isArray(item)
+          && (item as { op?: unknown }).op === "approve_outline"
+        ));
+        if (wantsApproval) {
+          const read = replyOrThrow(await canvasCommandBroker.request(
+            context.sessionId,
+            "read",
+            {},
+            context.sendEvent,
+          )) as {
+            runbook?: {
+              plan?: Array<{ title?: string; point?: string; layout?: string }>;
+              researchCount?: number;
+              skipped?: string[];
+            };
+          };
+          const runbook = read.runbook;
+          if (!runbook) return failure("当前画布没有工作流状态，无法确认方案");
+          const plan = Array.isArray(runbook.plan) ? runbook.plan : [];
+          if (plan.length === 0) return failure("还没有方案：先用 canvas_apply set_outline 写入构图要点");
+          const skipped = Array.isArray(runbook.skipped) ? runbook.skipped : [];
+          if ((runbook.researchCount ?? 0) === 0 && !skipped.includes("research")) {
+            return failure("还没有记录研究：先用 web_search/web_fetch 查参考并 add_research；或 skip_stage stages=[\"research\"]");
+          }
+          const lines = plan.slice(0, 20).map((item, index) => {
+            const title = item.title ?? "";
+            const point = item.point ? ` — ${item.point}` : "";
+            const layout = item.layout ? ` [${item.layout}]` : "";
+            return `${index + 1}. ${title}${point}${layout}`;
+          });
+          const answer = await requestUserAnswer({
+            sessionId: context.sessionId,
+            toolName: "canvas_apply",
+            question: `按这个方案开始制作吗？\n${lines.join("\n")}`,
+            mode: "single_choice",
+            options: ["按方案开始制作", "先调整方案"],
+            sendEvent: context.sendEvent,
+          });
+          if (answer !== "按方案开始制作") {
+            return failure(`方案尚未确认。按用户意见修改 set_outline 后重新 approve_outline。`);
+          }
+        }
         const operations = attachImages(params.operations, context.cwd, context.pathPolicy);
         const result = replyOrThrow(await canvasCommandBroker.request(
           context.sessionId,
@@ -206,9 +251,8 @@ export function canvasExportTool(context: CanvasToolContext): MaxmaToolDescripto
     name: "canvas_export",
     label: "导出设计画布",
     description:
-      "把当前设计画板按画板尺寸导出为 PNG。默认写到工作区 canvas-exports/ 下并把图片返回给你查看；" +
-      "imagePath 可指定绝对或相对文件路径。toChat=true 会把导出图放进当前会话的对话输入框（仍需用户发送）。" +
-      "适合在构图后做视觉检查，或把成品交给用户。",
+      "按画板尺寸导出 PNG（默认写到 canvas-exports/）并把图片返回给你做视觉检查；" +
+      "imagePath 可指定路径，toChat=true 放进对话输入框。",
     parameters: {
       type: "object",
       properties: {

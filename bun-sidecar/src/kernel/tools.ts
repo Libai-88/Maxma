@@ -27,6 +27,8 @@ import { registerRememberMemoryTool } from "../tools/remember-memory";
 import { editOfficeFileTool, readOfficeFileTool, writeOfficeFileTool } from "../tools/office";
 import { canvasApplyTool, canvasExportTool, canvasReadTool, type CanvasToolContext } from "../tools/canvas";
 import { deckApplyTool, deckCreateTool, deckExportTool, deckImportTool, deckReadTool, deckTemplatesTool } from "../tools/deck";
+import { deckAssetsTool } from "../tools/deck-assets";
+import { askUserTool } from "../tools/ask-user";
 import { coworkUpdateStepsTool } from "../tools/cowork";
 import { codeDefinitionTool, codeDiagnosticsTool, codeReferencesTool, codeSearchTool, codeSymbolsTool } from "../tools/code";
 import { docReadTool, docSearchTool } from "../tools/doc";
@@ -44,12 +46,14 @@ function annotationsFor(approval: MaxmaToolDescriptor["approval"]): ToolDefiniti
  * 常驻声明等于每回合都为用不到的能力付费；约束与用法放在随包技能里，触发提示里引导先搜工具。
  */
 export const MAXMA_DEFERRED_TOOLS: ReadonlySet<string> = new Set([
+  "ask_user",
   "deck_create",
   "deck_templates",
   "deck_read",
   "deck_apply",
   "deck_export",
   "deck_import",
+  "deck_assets",
   "canvas_read",
   "canvas_apply",
   "canvas_export",
@@ -115,10 +119,11 @@ export function buildPiCustomTools(
     // 桌面端不在跑就不注册：这三个工具的描述约 5KB，注册了也只会返回
     // desktop_required，等于每回合白烧一段上下文。Web 端因此完全看不到它们。
     ...(isBrowserAgentAvailable()
-      ? [browserNavigateTool(), browserReadTool(), browserActTool()]
+      ? [browserNavigateTool(), browserReadTool({ ...(cwd ? { cwd } : {}), ...(canvas?.pathPolicy ? { pathPolicy: canvas.pathPolicy } : {}) }), browserActTool()]
       : []),
     webSearchTool(),
     webFetchTool(),
+    ...(canvas ? [askUserTool(canvas)] : []),
     sendMemeTool(),
     memeListTool(),
     memeManageTool(),
@@ -142,6 +147,7 @@ export function buildPiCustomTools(
       deckApplyTool(canvas),
       deckExportTool(canvas),
       deckImportTool(canvas),
+      deckAssetsTool(canvas),
     ] : []),
   ];
   return [

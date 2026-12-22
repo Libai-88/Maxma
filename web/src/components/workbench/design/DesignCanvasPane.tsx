@@ -28,11 +28,14 @@ import {
 } from './canvasModel'
 import { useDesignCanvas } from './useDesignCanvas'
 import { normalizeSessionKey, registerDesignCanvasAgent } from './designCanvasAgentBridge'
-import { createDesignAsset, useDesignImages } from './useDesignImages'
+import { createDesignAsset, createDesignAssetFromDataUrl, useDesignImages } from './useDesignImages'
 import { CANVAS_TEMPLATES, importDesignSvg } from './canvasSvg'
 import { DesignCanvasHeader, CanvasRightRail } from './DesignCanvasHeader'
-import { exportCanvasPng, exportCanvasSvg, sendCanvasToChat, type CanvasExportDeps } from './designCanvasExport'
+import { exportCanvasPng, exportCanvasSvg, saveCanvasToLibrary, sendCanvasToChat, type CanvasExportDeps } from './designCanvasExport'
+import { runbookSummary } from '@/lib/runbook'
+import { useTaskRunbooksStore } from '@/stores/taskRunbooks'
 import { useCanvasShortcuts } from './useCanvasShortcuts'
+import { useAssetDelivery } from '../useAssetDelivery'
 import { emitContextItem } from '@/context/contextBus'
 import { normalizeContextItem } from '@/context/contextItems'
 import { annotationToContextItem, type AnnotationTarget } from '@/context/annotations'
@@ -106,6 +109,43 @@ export function DesignCanvasPane({
   const selectionCount = selectedElements.length
   const preset = project ? findArtboardPreset(project.artboard.width, project.artboard.height) : null
   const canvasReady = project !== null && canvas.projectKey === canvasSessionKey
+
+  useEffect(() => {
+    if (!project?.runbook) return
+    const summary = runbookSummary(project.runbook, project.updatedAt)
+    if (!summary) return
+    useTaskRunbooksStore.getState().register({
+      surface: 'canvas',
+      sessionKey: canvasSessionKey,
+      title: project.name,
+      summary,
+      updatedAt: project.updatedAt,
+    })
+  }, [project, canvasSessionKey])
+
+  useEffect(() => () => useTaskRunbooksStore.getState().clear('canvas', canvasSessionKey), [canvasSessionKey])
+
+  useAssetDelivery('canvas', canvasSessionKey, canvasReady, async (asset) => {
+    if (!asset.dataUrl) return false
+    try {
+      const designAsset = await createDesignAssetFromDataUrl(asset.dataUrl, asset.name, asset.mime)
+      if (!designAsset) {
+        setNotice('素材图片无法解码')
+        return false
+      }
+      const added = canvasRef.current.addImage(designAsset)
+      if (!added) {
+        setNotice('放入画布失败：画布尚未就绪')
+        return false
+      }
+      setTool('select')
+      setNotice(`已将「${asset.name}」放入画布`)
+      return true
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : '素材放入画布失败')
+      return false
+    }
+  })
 
   useEffect(() => {
     if (!canvasReady) return
@@ -374,6 +414,7 @@ export function DesignCanvasPane({
   const runPngExport = () => exportCanvasPng(exportDeps)
   const runSvgExport = () => exportCanvasSvg(exportDeps)
   const runSendToChat = () => sendCanvasToChat(exportDeps)
+  const runSaveToLibrary = () => saveCanvasToLibrary(exportDeps)
 
   useCanvasShortcuts({
     enabled: isOpen && activeTab === 'canvas',
@@ -529,12 +570,14 @@ export function DesignCanvasPane({
           panel={panel}
           drawerOpen={drawerOpen}
           cardCount={cards.length}
+          busy={busy}
           onToggleLayers={() => switchPanel('layers')}
           onToggleInspector={() => switchPanel('inspector')}
           onToggleDrawer={() => {
             setDrawerOpen((open) => !open)
             setPanel(null)
           }}
+          onSaveToLibrary={() => { void runSaveToLibrary() }}
         />
 
         <div className="elev-1 absolute bottom-2 right-2 z-10 flex items-center gap-0.5 rounded-md ring-1 ring-border/70 bg-background/90 px-1 py-0.5">

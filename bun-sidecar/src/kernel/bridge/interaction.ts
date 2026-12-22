@@ -11,6 +11,7 @@
 
 import { writePermissionMode } from "./permission-write";
 import type { RpcContext } from "./shared";
+import { resolveUserAnswer } from "../../tools/ask-user";
 
 // ---- user_response ----
 export async function rpcUserResponse(ctx: RpcContext): Promise<void> {
@@ -21,7 +22,9 @@ export async function rpcUserResponse(ctx: RpcContext): Promise<void> {
       io.sendError(id, "Missing required parameters: interaction_id, response");
       return;
     }
-    record.approvalGate.resolveUserApproval(interactionId, response);
+    if (!resolveUserAnswer(interactionId, response)) {
+      record.approvalGate.resolveUserApproval(interactionId, response);
+    }
     io.send(id, { ok: true });
     return;
   }

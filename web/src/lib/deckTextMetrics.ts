@@ -210,10 +210,12 @@ export function fitTextToBox(
   text: string,
   style: DeckTextStyle,
   box: DeckTextBox,
-  options: { minFontSize?: number; maxFontSize?: number; step?: number } = {},
+  options: { minFontSize?: number; maxFontSize?: number; step?: number; widthSafety?: number } = {},
 ): DeckTextFitResult {
   const padding = Math.max(0, box.padding ?? 0)
-  const innerWidth = Math.max(1, box.width - padding * 2)
+  // 生成版面时由调用方传入 0.97 的宽度余量；预检按 1.0 复测，避免把已留余量的页面误判为溢出。
+  const safety = Math.min(1, Math.max(0.8, options.widthSafety ?? 1))
+  const innerWidth = Math.max(1, (box.width - padding * 2) * safety)
   const innerHeight = Math.max(1, box.height - padding * 2)
   const maxSize = Math.max(8, options.maxFontSize ?? style.fontSize)
   const minSize = Math.max(8, Math.min(maxSize, options.minFontSize ?? Math.max(10, Math.round(maxSize * 0.55))))

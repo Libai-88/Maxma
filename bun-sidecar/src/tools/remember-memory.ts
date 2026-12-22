@@ -30,20 +30,20 @@ const rememberSchema = {
   properties: {
     content: {
       type: "string",
-      description: "要持久化的记忆内容(事实/偏好/身份/信息)",
+      description: "记忆内容",
     },
     category: {
       type: "string",
-      description: "记忆分类(如 身份/偏好/事实/瞬间)",
+      description: "分类",
     },
     scope: {
       type: "string",
       enum: ["persona", "project", "session"],
-      description: "写入哪一层：人格长期记忆（默认）/ 项目知识 / 会话事件",
+      description: "人格(默认)/项目/会话",
     },
     key: {
       type: "string",
-      description: "project/session 层必填：项目 key 或会话 key（字母数字 . _ -）",
+      description: "project/session 层必填",
     },
   },
   required: ["content"],
@@ -55,7 +55,7 @@ export function registerRememberMemoryTool(): MaxmaToolDescriptor {
     name: "remember_memory",
     label: "记住记忆",
     description:
-      "当用户明确要求\"记住\"某个事实、偏好、身份、习惯或信息时，把内容持久化。默认写入人格长期记忆；scope=project 写项目知识（需要 key），scope=session 写会话事件（需要 key）。仅在用户明确要求记忆时调用。",
+      "用户明确要求记住某事实、偏好或信息时持久化；默认人格长期记忆，scope=project/session 需 key。",
     parameters: rememberSchema as unknown as MaxmaToolDescriptor["parameters"],
     approval: "write",
     async execute(

@@ -20,8 +20,17 @@ import {
   DECK_IMAGE_LAYOUTS,
   fitTextElement,
   isValidDeckImageSrc,
+  layoutSlide,
 } from './deckLayoutEngine'
-import { formatCopyIssues, lintSlideCopy } from './deckCopyRules'
+import {
+  extractSlideBulletLines,
+  formatCopyIssues,
+  lintSlideCopy,
+} from './deckCopyRules'
+import {
+  deckTemplatePack,
+  slideFromTemplate,
+} from './deckTemplateRuntime'
 import {
   applyDeckTheme,
   createSlideFromSeed,
@@ -134,8 +143,12 @@ function parseSlideImage(value: unknown): DeckSlideImageSeed | null | undefined 
 
 /** 布局引擎自己生成的角色：只有这类页面才允许 set_image 重排出图文槽位。 */
 const ENGINE_OWNED_TEXT_ROLES = new Set([
-  'eyebrow', 'title', 'subtitle', 'body', 'body-left', 'body-right', 'quote', 'attribution', 'caption',
+  'eyebrow', 'title', 'subtitle', 'body', 'body-left', 'body-right', 'quote', 'attribution', 'caption', 'bullet-index',
 ])
+const ENGINE_OWNED_SHAPE_ROLES = new Set([
+  'accent-bar', 'scrim', 'card', 'card-accent', 'card-index', 'cover-panel', 'cover-ring', 'cover-dot',
+])
+const BODY_ROLE = /^body(?:-(?:left|right|\d+))?$/
 
 function isImageLayoutName(layout: string): boolean {
   return (DECK_IMAGE_LAYOUTS as readonly string[]).includes(layout)
@@ -146,17 +159,16 @@ function readTextRole(slide: DeckSlide, role: string): string {
   return found && found.type === 'text' ? found.text : ''
 }
 
+function isEngineOwnedText(role: string | undefined): boolean {
+  return ENGINE_OWNED_TEXT_ROLES.has(role ?? '') || BODY_ROLE.test(role ?? '')
+}
+
 /** 一页的文案预算检查（工具返回里作为提醒，不拦操作）。 */
 function slideCopyIssues(slide: DeckSlide): string[] {
-  const bullets = ['body', 'body-left', 'body-right'].flatMap((role) => (
-    readTextRole(slide, role).split('\n')
-      .map((line) => line.replace(/^•\s*/, '').trim())
-      .filter(Boolean)
-  ))
   return formatCopyIssues(lintSlideCopy({
     title: readTextRole(slide, 'title'),
     subtitle: readTextRole(slide, 'subtitle'),
-    bullets,
+    bullets: extractSlideBulletLines(slide),
     quote: readTextRole(slide, 'quote'),
   }))
 }
@@ -164,8 +176,8 @@ function slideCopyIssues(slide: DeckSlide): string[] {
 /** 整页元素是否都属于「标题/正文/装饰条」这类可安全重排的内容。 */
 function rebuildableAsImageSlot(slide: DeckSlide): boolean {
   return slide.elements.every((element) => {
-    if (element.type === 'text') return ENGINE_OWNED_TEXT_ROLES.has(element.role ?? '')
-    if (element.type === 'shape') return element.role === 'accent-bar' || element.role === 'scrim'
+    if (element.type === 'text') return isEngineOwnedText(element.role)
+    if (element.type === 'shape') return ENGINE_OWNED_SHAPE_ROLES.has(element.role ?? '')
     return false
   })
 }
@@ -227,11 +239,7 @@ function applySlideImage(
   const wanted = options.layout && isImageLayoutName(options.layout)
     ? options.layout
     : isImageLayoutName(slide.layout) ? slide.layout : 'image-right'
-  const bullets = ['body', 'body-left', 'body-right'].flatMap((role) => (
-    readTextRole(slide, role).split('\n')
-      .map((line) => line.replace(/^•\s*/, '').trim())
-      .filter(Boolean)
-  ))
+  const bullets = extractSlideBulletLines(slide)
   const seed: DeckSlideSeed = {
     layout: wanted,
     title: readTextRole(slide, 'title') || slideTitle(slide),
@@ -264,6 +272,16 @@ function slideSeedFromRecord(raw: Record<string, unknown>): DeckSlideSeed {
   if (nested.image && typeof nested.image === 'object' && !Array.isArray(nested.image)) {
     const image = parseSlideImage(nested.image)
     if (image) seed.image = image
+  }
+  if (Array.isArray(nested.stats)) {
+    const stats = nested.stats.slice(0, 4).flatMap((item) => {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) return []
+      const record = item as Record<string, unknown>
+      const value = clip(record.value, 24)
+      const label = clip(record.label, 80)
+      return value && label ? [{ value, label }] : []
+    })
+    if (stats.length > 0) seed.stats = stats
   }
   if (nested.table && typeof nested.table === 'object' && !Array.isArray(nested.table)) {
     const table = nested.table as Record<string, unknown>
@@ -368,22 +386,35 @@ function updateSlideContent(slide: DeckSlide, deck: DeckDoc, patch: Record<strin
   if (Array.isArray(patch.bullets)) {
     const bullets = stringList(patch.bullets, 12, 600)
     const text = bullets.map((line) => `• ${line}`).join('\n')
-    const left = slide.elements.find((element) => element.type === 'text' && element.role === 'body-left')
-    const right = slide.elements.find((element) => element.type === 'text' && element.role === 'body-right')
-    if (left && left.type === 'text' && right && right.type === 'text') {
-      const half = Math.ceil(bullets.length / 2)
-      const leftIndex = slide.elements.indexOf(left)
-      const rightIndex = slide.elements.indexOf(right)
-      slide.elements[leftIndex] = fitTextElement({
-        ...left,
-        text: bullets.slice(0, half).map((line) => `• ${line}`).join('\n'),
-      })
-      slide.elements[rightIndex] = fitTextElement({
-        ...right,
-        text: bullets.slice(half).map((line) => `• ${line}`).join('\n'),
-      })
+    const isCardLayout = ['title-bullets', 'agenda', 'steps', 'two-column'].includes(slide.layout)
+      && slide.elements.some((element) => element.type === 'text' && /^body(?:-(?:left|right|\d+))?$/.test(element.role ?? ''))
+    if (isCardLayout) {
+      const rebuilt = layoutSlide({
+        layout: slide.layout,
+        title: readTextRole(slide, 'title') || slideTitle(slide),
+        subtitle: readTextRole(slide, 'subtitle'),
+        bullets,
+      }, deckTheme(deck.themeId), deck.aspect)
+      slide.elements = rebuilt.elements
+      slide.layout = rebuilt.layout
     } else {
-      ensureTextElement(slide, deck, 'body', text)
+      const left = slide.elements.find((element) => element.type === 'text' && element.role === 'body-left')
+      const right = slide.elements.find((element) => element.type === 'text' && element.role === 'body-right')
+      if (left && left.type === 'text' && right && right.type === 'text') {
+        const half = Math.ceil(bullets.length / 2)
+        const leftIndex = slide.elements.indexOf(left)
+        const rightIndex = slide.elements.indexOf(right)
+        slide.elements[leftIndex] = fitTextElement({
+          ...left,
+          text: bullets.slice(0, half).map((line) => `• ${line}`).join('\n'),
+        })
+        slide.elements[rightIndex] = fitTextElement({
+          ...right,
+          text: bullets.slice(half).map((line) => `• ${line}`).join('\n'),
+        })
+      } else {
+        ensureTextElement(slide, deck, 'body', text)
+      }
     }
     changed = true
   }
@@ -458,6 +489,52 @@ export function applyDeckOperations(
         selectedSlideId = slide.id
         changed = true
         messages.push(`已新增第 ${insertAt + 1} 页：${slideTitle(slide)}`)
+        messages.push(...slideCopyIssues(slide).slice(0, 4))
+        continue
+      }
+      if (op === 'add_template_page') {
+        if (deck.slides.length >= DECK_MAX_SLIDES) throw new Error(`最多 ${DECK_MAX_SLIDES} 张幻灯片`)
+        const templateId = typeof raw.templateId === 'string' ? raw.templateId.trim() : ''
+        const pack = deckTemplatePack(templateId)
+        if (!pack) {
+          throw new Error(`未知模板包：${templateId || '(空)'}（先调用 deck_templates 查看 id 与 pages[].index）`)
+        }
+        const pageIndex = typeof raw.pageIndex === 'number' && Number.isFinite(raw.pageIndex)
+          ? Math.trunc(raw.pageIndex)
+          : NaN
+        if (!Number.isInteger(pageIndex) || pageIndex < 0 || pageIndex >= pack.pages.length) {
+          throw new Error(`pageIndex 超出范围（0-${pack.pages.length - 1}）`)
+        }
+        const page = pack.pages[pageIndex]!
+        const title = clip(raw.title, 220) || undefined
+        const subtitle = clip(raw.subtitle, 400) || undefined
+        const notes = clip(raw.notes, 5000) || undefined
+        const bullets = stringList(raw.bullets, 12, 600)
+        const slide = slideFromTemplate(page, {
+          aspect: deck.aspect,
+          themeId: deck.themeId,
+          sourceAspect: pack.aspect,
+          ...(title ? { title } : {}),
+          ...(subtitle ? { subtitle } : {}),
+          ...(bullets.length > 0 ? { bullets } : {}),
+          ...(notes ? { notes } : {}),
+        })
+        let insertAt = deck.slides.length
+        if (typeof raw.afterSlideId === 'string' && raw.afterSlideId) {
+          const after = deck.slides.findIndex((item) => item.id === raw.afterSlideId)
+          if (after < 0) throw new Error(`afterSlideId 不存在：${raw.afterSlideId}`)
+          insertAt = after + 1
+        } else if (typeof raw.index === 'number' && Number.isFinite(raw.index)) {
+          insertAt = Math.max(0, Math.min(deck.slides.length, Math.trunc(raw.index)))
+        }
+        deck.slides.splice(insertAt, 0, slide)
+        addedSlideIds.push(slide.id)
+        touchedSlideIds.add(slide.id)
+        lastAddedSlideId = slide.id
+        selectedSlideId = slide.id
+        changed = true
+        messages.push(`已插入第 ${insertAt + 1} 页：模板 ${pack.id}/${pageIndex}（${page.name}）：${slideTitle(slide)}`)
+        messages.push(...(slide.layoutWarnings ?? []).slice(0, 4))
         messages.push(...slideCopyIssues(slide).slice(0, 4))
         continue
       }

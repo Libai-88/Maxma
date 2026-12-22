@@ -23,6 +23,7 @@ import { ExtensionUiChrome } from '@/components/chat/ExtensionUiChrome'
 import { ConnectionNoticeBar } from '@/components/chat/ConnectionNoticeBar'
 import { WelcomeScreen } from '@/components/chat/WelcomeScreen'
 import { WorkbenchHost } from '@/components/workbench/WorkbenchHost'
+import type { WorkbenchDecisionPayload } from '@/components/workbench/paneProps'
 import type { ModelInfo } from '@/types/chat'
 import { useChat } from '@/hooks/useChat'
 import { useChatStore } from '@/stores/chat'
@@ -419,6 +420,10 @@ export default function ChatView() {
     }
   }
 
+  const decisionActionRef = useRef<(payload: WorkbenchDecisionPayload) => boolean | void>(() => {})
+  decisionActionRef.current = handleToolAction
+  const handleDecisionAction = useCallback((payload: WorkbenchDecisionPayload) => decisionActionRef.current(payload), [])
+
   const handlePin = (payload: { type: 'code' | 'table' | 'summary'; title: string; content: string; sourceTool?: string }) => workbenchActions.current.addCard(payload, sessionId)
 
   // 工作台面板 memo 依赖稳定回调：ref 转发到最新的 hook 函数，语义不变。
@@ -772,7 +777,7 @@ export default function ChatView() {
           <ExtensionUiChrome sessionId={sessionId} placement="below" />
         </div>
 
-        <WorkbenchHost isOpen={workbenchOpen} onArtifactAction={handleArtifactAction} allTurns={allTurns} sessionId={sessionId} taskTrackerData={taskTrackerData} goalState={goalState} />
+        <WorkbenchHost isOpen={workbenchOpen} onArtifactAction={handleArtifactAction} allTurns={allTurns} sessionId={sessionId} taskTrackerData={taskTrackerData} goalState={goalState} onDecisionAction={handleDecisionAction} />
 
         {/* EXT-UI-001：pi 扩展的 ctx.ui 对话框。全局模态——不属于某一轮对话，
             所以挂在这里而不是 ChatWindow 里（回合切换不该把它清掉）。 */}

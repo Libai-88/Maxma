@@ -146,14 +146,13 @@ const sendMemeSchema = {
   properties: {
     tag: {
       type: "string",
-      description: `情绪范围(可选): ${MOOD_DICT}。只给 tag = 在该情绪里随机抽;tag + query = 在该情绪里按关键词筛。`,
+      description: `情绪（可选）：${MOOD_DICT}`,
     },
     query: {
       type: "string",
-      description:
-        "关键词(可选): 按 caption/关键词/图名子串搜。中文词,空格分隔多个(如「猫」「生气 猫」「无语」);整词没命中会自动拆词重试。",
+      description: "关键词（可选）：按描述/关键词/图名搜，空格分隔多个词。",
     },
-    limit: { type: "number", description: "本次返回几张候选(1-20,默认 8)。" },
+    limit: { type: "number", description: "候选数(1-20,默认 8)" },
   },
   additionalProperties: false,
 } as const;
@@ -163,9 +162,8 @@ export function sendMemeTool(): MaxmaToolDescriptor {
     name: "send_meme",
     label: "发表情",
     description:
-      "发一张表情包。两种搜法:①只给 tag(情绪)→ 从该情绪里随机抽;②给 query(关键词)→ 在 caption/关键词/图名里搜。两个都给 = 在该情绪里按关键词筛。" +
-      "流程:给 tag/query → 系统返回若干候选(带 caption) → 看描述觉得贴就发;不满意再 search 换一批。" +
-      `情绪字典: ${MOOD_DICT}。Web 聊天把 [表情: 描述] 原样写进回复(描述抄候选原文,不要带路径;冒号用半角 :)。`,
+      "发一张表情包。按 tag（情绪）随机，或按 query 关键词检索；返回带描述的候选。" +
+      `情绪：${MOOD_DICT}。Web 聊天把 [表情: 描述] 写进回复，不要带路径。`,
     parameters: sendMemeSchema as unknown as MaxmaToolDescriptor["parameters"],
     approval: "read",
     async execute(_id, params) {
@@ -450,18 +448,18 @@ export function memeManageTool(): MaxmaToolDescriptor {
     name: "meme_manage",
     label: "表情图库维护",
     description:
-      "维护「我的收藏」图库。action=learn 收录新图（attachmentId/imageUrl/sourcePath 三选一）；action=update 改已有图的分类/描述/关键词（只改 index.db，不动图片）。",
+      "维护「我的收藏」图库：learn 收录新图（attachmentId/imageUrl/sourcePath 三选一），update 改分类/描述。",
     parameters: {
       type: "object",
       properties: {
-        action: { type: "string", enum: ["learn", "update"], description: "learn 收录 / update 修改" },
-        attachmentId: { type: "string", description: "learn：当前会话附件 id/文件名片段" },
-        imageUrl: { type: "string", description: "learn：http(s) 图片直链（≤8MB）" },
-        sourcePath: { type: "string", description: "learn：本地图片绝对路径（仅受信任调用）" },
-        path: { type: "string", description: "update：图片绝对路径（来自 meme_list/send_meme 候选）" },
-        tag: { type: "string", description: "分类 tag（小写英文/数字/-/_）" },
-        caption: { type: "string", description: "描述（≤200 字）" },
-        keywords: { type: "string", description: "关键词（空格分隔，≤200 字）" },
+        action: { type: "string", enum: ["learn", "update"] },
+        attachmentId: { type: "string", description: "learn：会话附件 id/名" },
+        imageUrl: { type: "string", description: "learn：图片 http(s) 直链" },
+        sourcePath: { type: "string", description: "learn：本地路径" },
+        path: { type: "string", description: "update：图片路径" },
+        tag: { type: "string", description: "分类 tag" },
+        caption: { type: "string", description: "描述" },
+        keywords: { type: "string", description: "关键词（空格分隔）" },
       },
       required: ["action"],
       additionalProperties: false,

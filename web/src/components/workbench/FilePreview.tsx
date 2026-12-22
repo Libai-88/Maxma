@@ -7,7 +7,7 @@
  */
 
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
-import { Copy, ExternalLink, FileWarning, FolderOpen, Maximize2, Minimize2, Pencil, Plus, Save, X } from 'lucide-react'
+import { Copy, ExternalLink, FileWarning, FolderOpen, LibraryBig, Maximize2, Minimize2, Pencil, Plus, Save, X } from 'lucide-react'
 
 import { LoadingState } from '@/components/ui/surface'
 import { StatusDot } from '@/components/ui/status-dot'
@@ -76,6 +76,7 @@ interface FilePreviewProps {
   onClose: (path: string) => void
   onNavigate: (path: string) => void
   onAddToChat: (tab: PreviewTab) => void
+  onSaveAsset?: (tab: PreviewTab) => void
   onReveal: (tab: PreviewTab) => void
   onCopyPath: (tab: PreviewTab) => void
   onOpenExternal?: (tab: PreviewTab) => void
@@ -331,6 +332,7 @@ export function FilePreview({
   onClose,
   onNavigate,
   onAddToChat,
+  onSaveAsset,
   onReveal,
   onCopyPath,
   onOpenExternal,
@@ -517,6 +519,11 @@ export function FilePreview({
           {editing && (
             <Button variant="ghost" size="icon-xs" aria-label="保存文件" title="保存（Ctrl+S）" disabled={!draft?.dirty || draft.saving} onClick={onSave}>
               <Save className="size-3.5" />
+            </Button>
+          )}
+          {onSaveAsset && (
+            <Button variant="ghost" size="icon-xs" aria-label="存入素材库" title="存入素材库" onClick={() => onSaveAsset(active)}>
+              <LibraryBig className="size-3.5" />
             </Button>
           )}
           <Button variant="ghost" size="icon-xs" aria-label="加入对话" title="加入对话" onClick={() => onAddToChat(active)}><Plus className="size-3.5" /></Button>

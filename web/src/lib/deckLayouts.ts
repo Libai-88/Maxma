@@ -24,6 +24,7 @@ import {
   type DeckVerticalAlign,
 } from '@/types/deck'
 import { deckColor, deckTheme, isDeckThemeId, stripHash } from './deckThemes'
+import { normalizeRunbookState } from './runbook'
 import { isValidDeckImageSrc, layoutSlide } from './deckLayoutEngine'
 
 const ALIGN_SET = new Set<DeckTextAlign>(['left', 'center', 'right'])
@@ -252,6 +253,7 @@ export function normalizeDeckDoc(raw: unknown): DeckDoc {
     ...(Array.isArray(record.importWarnings)
       ? { importWarnings: record.importWarnings.filter((item): item is string => typeof item === 'string').slice(0, 20).map((item) => item.slice(0, 300)) }
       : {}),
+    ...(normalizeRunbookState(record.runbook) ? { runbook: normalizeRunbookState(record.runbook) } : {}),
   }
   return doc
 }

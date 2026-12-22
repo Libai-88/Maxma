@@ -14,6 +14,7 @@ import {
   FileCode2,
   Frame,
   Layers,
+  LibraryBig,
   FolderOpen,
   LayoutTemplate,
   Loader2,
@@ -217,16 +218,20 @@ export function CanvasRightRail({
   panel,
   drawerOpen,
   cardCount,
+  busy,
   onToggleLayers,
   onToggleInspector,
   onToggleDrawer,
+  onSaveToLibrary,
 }: {
   panel: 'layers' | 'inspector' | null
   drawerOpen: boolean
   cardCount: number
+  busy: boolean
   onToggleLayers: () => void
   onToggleInspector: () => void
   onToggleDrawer: () => void
+  onSaveToLibrary: () => void
 }) {
   return (
     <div className="elev-2 absolute right-2 top-2 z-10 flex flex-col gap-1 rounded-lg ring-1 ring-border/70 bg-background/90 p-1">
@@ -235,6 +240,9 @@ export function CanvasRightRail({
       </RailButton>
       <RailButton label="属性" active={panel === 'inspector'} onClick={onToggleInspector}>
         <SlidersHorizontalIcon />
+      </RailButton>
+      <RailButton label="存入素材库" disabled={busy} onClick={onSaveToLibrary}>
+        <LibraryBig className="size-3.5" />
       </RailButton>
       <button
         type="button"

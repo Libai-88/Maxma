@@ -32,6 +32,7 @@ import { createSubagentTool, type SubagentLimits } from "../subagent";
 import { normalizeDisabledExtensionIds } from "../extensions";
 import { collectSessionDiagnostics } from "../session-diagnostics";
 import { createSubmitPlanTool, rejectPendingPiPlansForSession, type PiPendingPlan } from "../plan";
+import { rejectPendingAskUser } from "../../tools/ask-user";
 import { emptyGoalState, restoreGoalState } from "../goal";
 
 /**
@@ -488,6 +489,7 @@ export async function handlePiCreateSession(
     record.unsubscribe = () => {};
     record.approvalGate.rejectAll("session replaced");
     record.extensionUi.rejectAll();
+    rejectPendingAskUser(currentSessionId, "session replaced");
     rejectPendingPiPlansForSession(deps.pendingPlans, currentSessionId);
   });
   runtime.setRebindSession(async (replacement) => {

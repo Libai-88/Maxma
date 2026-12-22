@@ -4,6 +4,7 @@
  * DeckDoc 是编辑态的唯一事实源：幻灯片与元素都有稳定 ID，用户直接编辑、
  * Agent 增量操作、撤销重做与导出 PPTX 都围绕同一份结构工作。
  */
+import type { RunbookState } from '@/lib/runbook'
 
 export const DECK_STAGE_WIDTH = 1280
 export const DECK_MAX_SLIDES = 80
@@ -122,6 +123,7 @@ export interface DeckDoc {
   updatedAt: number
   sourcePath?: string
   importWarnings?: string[]
+  runbook?: RunbookState
 }
 
 /** 图文版式的图片种子：只给语义，槽位由布局引擎算。 */
@@ -143,6 +145,8 @@ export interface DeckSlideSeed {
   background?: string
   quote?: string
   attribution?: string
+  /** 关键数字卡片：value 是强调数字，label 是它代表的指标。 */
+  stats?: Array<{ value?: string; label?: string }>
   image?: DeckSlideImageSeed
   table?: {
     rows: string[][]

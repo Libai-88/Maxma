@@ -247,6 +247,63 @@ describe("deck export tool", () => {
     expect(fs.statSync(target).size).toBeGreaterThan(1000);
   });
 
+  test("预检阻断时导出失败且不写文件", async () => {
+    const dir = tempDir();
+    const deck = createDeckDoc({ title: "阻断导出" });
+    const tool = deckExportTool({
+      ...context,
+      cwd: dir,
+      pathPolicy: new PathPolicy({ cwd: dir, roots: [dir] }),
+      sendEvent: (_sessionId, event) => {
+        deckCommandBroker.resolve("session-deck", {
+          request_id: event.payload.request_id,
+          result: {
+            deck,
+            suggestedName: "阻断导出",
+            preflight: {
+              blockers: [{ code: "TEXT_OVERFLOW", slideIndex: 0, message: "标题超出文本框" }],
+              blockerCount: 1,
+              warningCount: 2,
+            },
+            designReview: { score: 40, verdict: "needs-work", issues: [] },
+          },
+        });
+      },
+    });
+    const result = await tool.execute("call-8", {});
+    const payload = parse(result);
+    expect(payload.ok).toBe(false);
+    expect(String(payload.error)).toContain("预检未通过");
+    expect(String(payload.error)).toContain("第 1 页");
+    expect(String(payload.error)).toContain("标题超出文本框");
+    expect(fs.readdirSync(dir)).toEqual([]);
+  });
+
+  test("成功导出保留预检提醒数与设计体检", async () => {
+    const dir = tempDir();
+    const deck = createDeckDoc({ title: "工具导出" });
+    const tool = deckExportTool({
+      ...context,
+      cwd: dir,
+      pathPolicy: new PathPolicy({ cwd: dir, roots: [dir] }),
+      sendEvent: (_sessionId, event) => {
+        deckCommandBroker.resolve("session-deck", {
+          request_id: event.payload.request_id,
+          result: {
+            deck,
+            suggestedName: "工具导出",
+            preflight: { blockers: [], blockerCount: 0, warningCount: 2 },
+            designReview: { score: 88, verdict: "good", issues: [] },
+          },
+        });
+      },
+    });
+    const payload = parse(await tool.execute("call-9", {}));
+    expect(payload.ok).toBe(true);
+    expect(payload.warnings).toBe(2);
+    expect(payload.designReview).toMatchObject({ score: 88, verdict: "good" });
+  });
+
   test("拒绝写到工作区外", async () => {
     const dir = tempDir();
     const outside = path.join(tempDir(), "outside.pptx");
@@ -266,6 +323,175 @@ describe("deck export tool", () => {
     const payload = parse(result);
     expect(payload.ok).toBe(false);
     expect(fs.existsSync(outside)).toBe(false);
+  });
+});
+
+describe("deck runbook apply gates", () => {
+  test("approve_outline 会询问用户并只在确认后转发", async () => {
+    const { resolveUserAnswer } = await import("../src/tools/ask-user");
+    let applied: unknown = null;
+    let asked = "";
+    const tool = deckApplyTool({
+      ...context,
+      sendEvent: (_sessionId, event) => {
+        if (event.type === "ask_user") {
+          asked = String(event.payload.question ?? "");
+          queueMicrotask(() => resolveUserAnswer(String(event.payload.interaction_id), "按大纲开始制作"));
+          return;
+        }
+        if (event.type !== "deck_command") return;
+        if (event.payload.action === "read") {
+          deckCommandBroker.resolve("session-deck", {
+            request_id: event.payload.request_id,
+            result: {
+              runbook: {
+                plan: [
+                  { layout: "cover", title: "季度复盘", point: "Q3 结论" },
+                  { layout: "stats", title: "关键数字", point: "复购增长 12%" },
+                ],
+                researchCount: 2,
+                skipped: [],
+              },
+            },
+          });
+          return;
+        }
+        applied = event.payload.args;
+        deckCommandBroker.resolve("session-deck", {
+          request_id: event.payload.request_id,
+          result: { deckId: "deck_1", revision: 1 },
+        });
+      },
+    });
+    const result = await tool.execute("call-w1", { operations: [{ op: "approve_outline" }] });
+    const payload = parse(result);
+    expect(payload.ok).toBe(true);
+    expect(asked).toContain("季度复盘");
+    expect(JSON.stringify(applied)).toContain("approve_outline");
+  });
+
+  test("未记录研究时 approve_outline 直接拒绝，不打扰用户", async () => {
+    let asked = false;
+    const tool = deckApplyTool({
+      ...context,
+      sendEvent: (_sessionId, event) => {
+        if (event.type === "ask_user") {
+          asked = true;
+          return;
+        }
+        if (event.type !== "deck_command") return;
+        deckCommandBroker.resolve("session-deck", {
+          request_id: event.payload.request_id,
+          result: {
+            runbook: {
+              plan: [{ title: "封面", point: "主题" }],
+              researchCount: 0,
+              skipped: [],
+            },
+          },
+        });
+      },
+    });
+    const result = await tool.execute("call-w2", { operations: [{ op: "approve_outline" }] });
+    const payload = parse(result);
+    expect(payload.ok).toBe(false);
+    expect(String(payload.error)).toContain("还没有记录研究");
+    expect(asked).toBe(false);
+  });
+});
+
+describe("deck read visual review", () => {
+  test("visual=true 时把渲染图作为 image 内容块返回", async () => {
+    const tool = deckReadTool({
+      ...context,
+      sendEvent: (_sessionId, event) => {
+        if (event.payload.action === "read") {
+          deckCommandBroker.resolve("session-deck", {
+            request_id: event.payload.request_id,
+            result: { deckId: "deck_1", slideCount: 2, slides: [{ index: 0, slideId: "s1", title: "封面" }] },
+          });
+          return;
+        }
+        if (event.payload.action === "render") {
+          deckCommandBroker.resolve("session-deck", {
+            request_id: event.payload.request_id,
+            result: {
+              slides: [{ index: 0, slideId: "s1", title: "封面", dataUrl: "data:image/png;base64,AAAA" }],
+            },
+          });
+        }
+      },
+    });
+    const result = await tool.execute("call-v", { visual: true, slides: [1] });
+    expect(result.content).toHaveLength(2);
+    expect(result.content[0]?.type).toBe("text");
+    expect(result.content[1]).toEqual({ type: "image", data: "AAAA", mimeType: "image/png" });
+    const text = (result.content[0] as { text: string }).text;
+    expect(text).toContain('"renderedSlides":[0]');
+  });
+});
+
+describe("deck assets tool", () => {
+  test("图标检索走渲染端桥并返回候选", async () => {
+    const { deckAssetsTool } = await import("../src/tools/deck-assets");
+    const tool = deckAssetsTool({
+      ...context,
+      sendEvent: (_sessionId, event) => {
+        deckCommandBroker.resolve("session-deck", {
+          request_id: event.payload.request_id,
+          result: { icons: [{ name: "trending-up", zh: ["增长"] }] },
+        });
+      },
+    });
+    const result = await tool.execute("call-a", { kind: "icon", query: "增长" });
+    const payload = JSON.parse((result.content[0] as { text: string }).text);
+    expect(payload.ok).toBe(true);
+    expect(payload.icons[0].name).toBe("trending-up");
+  });
+
+  test("图片检索下载到工作区并返回 imagePath 与许可", async () => {
+    const { deckAssetsTool, parseCommonsPages } = await import("../src/tools/deck-assets");
+    const dir = tempDir();
+    const payload = {
+      query: {
+        pages: {
+          "1": {
+            title: "File:Team meeting.jpg",
+            imageinfo: [{
+              thumburl: "https://example.test/team.jpg",
+              descriptionurl: "https://commons.example.test/File:Team_meeting.jpg",
+              mime: "image/jpeg",
+              extmetadata: {
+                Artist: { value: "<a href=\"#\">Alice</a>" },
+                LicenseShortName: { value: "CC BY-SA 4.0" },
+              },
+            }],
+          },
+        },
+      },
+    };
+    const parsed = parseCommonsPages(payload);
+    expect(parsed[0]).toMatchObject({ title: "Team meeting.jpg", attribution: "Alice", license: "CC BY-SA 4.0" });
+    const fetchImpl = (async (input: unknown) => {
+      const url = String(input);
+      if (url.includes("commons.wikimedia.org/w/api.php")) {
+        return new Response(JSON.stringify(payload), { status: 200 });
+      }
+      return new Response(new Uint8Array([1, 2, 3, 4]), { status: 200 });
+    }) as unknown as typeof fetch;
+    const tool = deckAssetsTool({
+      ...context,
+      cwd: dir,
+      pathPolicy: new PathPolicy({ cwd: dir, roots: [dir] }),
+      fetchImpl,
+    });
+    const result = await tool.execute("call-b", { kind: "image", query: "team meeting", count: 1 });
+    const meta = JSON.parse((result.content[0] as { text: string }).text);
+    expect(meta.ok).toBe(true);
+    expect(meta.images).toHaveLength(1);
+    expect(String(meta.images[0].imagePath).startsWith(dir)).toBe(true);
+    expect(fs.existsSync(meta.images[0].imagePath)).toBe(true);
+    expect(result.content.some((block) => block.type === "image")).toBe(true);
   });
 });
 

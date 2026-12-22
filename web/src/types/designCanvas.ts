@@ -1,4 +1,6 @@
 
+import type { RunbookState } from '@/lib/runbook'
+
 export type CanvasTool = 'select' | 'pan' | 'text' | 'image' | 'rect' | 'ellipse' | 'line'
 export type CanvasFontFamily = 'sans' | 'serif' | 'mono'
 export type CanvasFontWeight = 400 | 500 | 600 | 700
@@ -121,6 +123,7 @@ export interface DesignProject {
   /** 数组顺序就是图层顺序：0 在最底层，末尾在最上层。 */
   elements: DesignElement[]
   updatedAt: number
+  runbook?: RunbookState
 }
 
 export interface ArtboardPreset {

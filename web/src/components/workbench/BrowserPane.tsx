@@ -18,6 +18,7 @@ import {
   ExternalLink,
   FolderOpen,
   Globe2,
+  LibraryBig,
   Loader2,
   MousePointerClick,
   Plus,
@@ -36,7 +37,8 @@ import { useAnnotationStore } from '@/stores/annotations'
 import { AnnotationComposer } from './AnnotationComposer'
 import { AnnotationTray } from './AnnotationTray'
 import { cn } from '@/lib/utils'
-import type { BrowserBounds, BrowserCapture, BrowserDiagnostics, BrowserNetworkPolicy, BrowserState, BrowserTabState } from '@/types/desktop'
+import type { BrowserBounds, BrowserCapture, BrowserDiagnostics, BrowserDownload, BrowserNetworkPolicy, BrowserState, BrowserTabState } from '@/types/desktop'
+import { saveBrowserDownloadToLibrary, saveBrowserScreenshotToLibrary } from '@/lib/assetActions'
 import type { WorkbenchPaneProps } from './paneProps'
 import { ScreenshotAnnotator } from '@/components/workbench/ScreenshotAnnotator'
 import { BrowserDiagnosticsPanel } from '@/components/workbench/BrowserDiagnosticsPanel'
@@ -257,6 +259,27 @@ export function BrowserPane({ isOpen, activeTab, overlayOpen, sessionId }: Workb
     if (item) emitContextItem(item)
     setAnnotationDraft(null)
     setNotice('已添加网页批注，可在输入框或批注列表查看')
+  }
+
+  async function saveShotToLibrary(dataUrl: string) {
+    const url = state?.url && state.url !== 'about:blank' ? state.url : undefined
+    try {
+      await saveBrowserScreenshotToLibrary(dataUrl, url)
+      setShot(null)
+      setNotice('截图已存入素材库')
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason))
+    }
+  }
+
+  async function saveDownloadToLibrary(item: BrowserDownload) {
+    setError('')
+    try {
+      await saveBrowserDownloadToLibrary(item)
+      setNotice(`已把 ${item.filename} 存入素材库`)
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason))
+    }
   }
 
   const sendShot = (dataUrl: string, comment?: string) => {
@@ -657,16 +680,28 @@ export function BrowserPane({ isOpen, activeTab, overlayOpen, sessionId }: Workb
                     </div>
                     <div className="mt-1 flex items-center justify-between gap-2 text-caption text-muted-foreground">
                       <span>{formatBytes(item.receivedBytes)}{item.totalBytes > 0 ? ` / ${formatBytes(item.totalBytes)}` : ''}</span>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        className="h-7 gap-1 px-2"
-                        disabled={item.state !== 'completed'}
-                        aria-label={`在文件夹中显示 ${item.filename}`}
-                        onClick={() => void bridge?.revealDownload(item.id)}
-                      >
-                        <FolderOpen className="h-3 w-3" /> 在文件夹中显示
-                      </Button>
+                      <div className="flex flex-wrap items-center justify-end gap-1">
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="h-7 gap-1 px-2"
+                          disabled={item.state !== 'completed'}
+                          aria-label={`将 ${item.filename} 存入素材库`}
+                          onClick={() => void saveDownloadToLibrary(item)}
+                        >
+                          <LibraryBig className="h-3 w-3" /> 存入素材库
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="h-7 gap-1 px-2"
+                          disabled={item.state !== 'completed'}
+                          aria-label={`在文件夹中显示 ${item.filename}`}
+                          onClick={() => void bridge?.revealDownload(item.id)}
+                        >
+                          <FolderOpen className="h-3 w-3" /> 在文件夹中显示
+                        </Button>
+                      </div>
                     </div>
                     {item.error && <p className="mt-1 text-caption text-destructive">{item.error}</p>}
                   </div>
@@ -742,6 +777,7 @@ export function BrowserPane({ isOpen, activeTab, overlayOpen, sessionId }: Workb
           image={shot}
           onClose={() => setShot(null)}
           onSend={sendShot}
+          onSaveToLibrary={(dataUrl) => void saveShotToLibrary(dataUrl)}
         />
       )}
     </div>

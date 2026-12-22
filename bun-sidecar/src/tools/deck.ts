@@ -10,6 +10,8 @@ import * as path from "node:path";
 import type { MaxmaToolDescriptor, MaxmaToolResult } from "./descriptor";
 import { PathPolicy } from "../kernel/path-policy";
 import { deckCommandBroker, type DeckCommandReply } from "./deck-broker";
+import { requestUserAnswer } from "./ask-user";
+import { attachExperienceMemories, loadExperienceMemoriesOnce } from "./experience-memories";
 import { exportDeckToPptx } from "./deck-pptx";
 import { importPptxToDeck } from "./deck-import";
 // 模板清单由 scripts/gen-deck-templates.mjs 生成。用静态 import 而不是运行时读文件：
@@ -181,9 +183,7 @@ const SLIDE_SEED_SCHEMA = {
   type: "object",
   additionalProperties: true,
   description:
-    "单页种子：layout=cover|section|title-bullets|two-column|quote|closing|table|chart|image-right|image-left|image-top|image-cover|blank；" +
-    "title、subtitle、bullets[]、notes；table={rows,headerRow}；chart={chartType,labels,series}；quote/attribution；" +
-    "image={imagePath,alt?,caption?,fit} 配图文版式放入固定槽位。版式与文案规则见技能 deck。",
+    "单页种子，版式见技能 deck。字段：layout、title、subtitle、bullets、stats、table、chart、quote、attribution、image{imagePath}、notes。",
 };
 
 export function deckTemplatesTool(): MaxmaToolDescriptor {
@@ -191,7 +191,7 @@ export function deckTemplatesTool(): MaxmaToolDescriptor {
     name: "deck_templates",
     label: "查看演示模板",
     description:
-      "列出内置演示模板包：返回每套的 id、名称、比例、页数与版式页，供 deck_create 的 templateId 使用（来源 hugohe3/ppt-master）。",
+      "列出内置模板包（id、比例、页数与 pages：index/layout/name/role），用于 templateId 或 add_template_page。",
     parameters: {
       type: "object",
       properties: {},
@@ -209,10 +209,8 @@ export function deckCreateTool(context: DeckToolContext): MaxmaToolDescriptor {
     name: "deck_create",
     label: "新建演示文稿",
     description:
-      "在工作台新建可编辑演示文稿并打开「演示」面板，返回 deckId、revision 与摘要。" +
-      "themeId=midnight|paper|forest|clay|ink；aspect=16:9|4:3；" +
-      "templateId 传 deck_templates 的模板 ID 会整份铺开版式页（缺省跟随模板）。" +
-      "整份 PPT 先用它建文档，再用 deck_apply 每次 add_slide 加一页。",
+      "新建可编辑演示文稿（PPT）并打开演示面板。themeId=midnight|paper|forest|clay|ink；aspect=16:9|4:3；" +
+      "templateId 来自 deck_templates 时铺开模板页；其余用 deck_apply。",
     parameters: {
       type: "object",
       properties: {
@@ -222,9 +220,9 @@ export function deckCreateTool(context: DeckToolContext): MaxmaToolDescriptor {
         themeId: { type: "string", enum: ["midnight", "paper", "forest", "clay", "ink"] },
         templateId: {
           type: "string",
-          description: "可选：内置模板包 ID，来自 deck_templates；传了则按模板整份铺开页面",
+          description: "deck_templates 的模板包 ID",
         },
-        slides: { type: "array", maxItems: 40, items: SLIDE_SEED_SCHEMA, description: "可选：初始页面；缺省只创建封面" },
+        slides: { type: "array", maxItems: 40, items: SLIDE_SEED_SCHEMA, description: "可选：初始页面" },
       },
       // 带 templateId 时标题可省略（用模板名兜底）。
       required: [],
@@ -240,12 +238,14 @@ export function deckCreateTool(context: DeckToolContext): MaxmaToolDescriptor {
           "create",
           { ...params, ...(Array.isArray(slides) ? { slides } : {}) },
           context.sendEvent,
-        ));
-        return text({
+        )) as Record<string, unknown>;
+        const deckId = typeof result.deckId === "string" ? result.deckId : undefined;
+        const memories = await loadExperienceMemoriesOnce(context.sessionId, "deck", deckId);
+        return text(attachExperienceMemories({
           ok: true,
-          ...(result as Record<string, unknown>),
+          ...result,
           hint: "演示文稿已创建并显示在工作台。继续用 deck_apply add_slide 逐页添加内容。",
-        });
+        }, memories));
       } catch (error) {
         return failure(error instanceof Error ? error.message : String(error));
       }
@@ -258,23 +258,75 @@ export function deckReadTool(context: DeckToolContext): MaxmaToolDescriptor {
     name: "deck_read",
     label: "读取演示文稿",
     description:
-      "读取当前演示文稿：标题、主题、revision、每页 slideId 与元素 ID/文字/坐标。改已有页或元素前先调用，不要猜 ID。",
+      "读取当前演示文稿：标题、revision、每页 slideId 与元素 ID/文字/坐标，附 designReview；改内容前先读。" +
+      "visual=true 附最多 4 页渲染图（slides 为 1 起页码）。",
     parameters: {
       type: "object",
-      properties: {},
+      properties: {
+        visual: { type: "boolean" },
+        slides: {
+          type: "array",
+          items: { type: "number" },
+          maxItems: 6,
+        },
+      },
       additionalProperties: false,
     },
     approval: "read",
     async execute(_toolCallId, rawParams): Promise<MaxmaToolResult> {
-      parseArgs(rawParams);
+      const params = parseArgs(rawParams);
       try {
         const result = replyOrThrow(await deckCommandBroker.request(
           context.sessionId,
           "read",
           {},
           context.sendEvent,
-        ));
-        return text({ ok: true, ...(result as Record<string, unknown>) });
+        )) as Record<string, unknown>;
+        const deckId = typeof result.deckId === "string" ? result.deckId : undefined;
+        const memories = await loadExperienceMemoriesOnce(context.sessionId, "deck", deckId);
+        if (params.visual !== true) return text(attachExperienceMemories({ ok: true, ...result }, memories));
+        const slideCount = typeof result.slideCount === "number" ? result.slideCount : 0;
+        const requested = Array.isArray(params.slides)
+          ? params.slides
+            .map((value) => Number(value) - 1)
+            .filter((value) => Number.isInteger(value) && value >= 0 && value < slideCount)
+          : [];
+        const indexes = requested.length > 0
+          ? [...new Set(requested)].slice(0, 4)
+          : Array.from({ length: Math.min(4, slideCount) }, (_, index) => index);
+        const rendered = replyOrThrow(await deckCommandBroker.request(
+          context.sessionId,
+          "render",
+          { indexes, scale: 1.25 },
+          context.sendEvent,
+          45_000,
+        )) as {
+          slides?: Array<{ index?: number; slideId?: string; title?: string; dataUrl?: string }>;
+          runbook?: unknown;
+        };
+        const images = (rendered.slides ?? [])
+          .filter((slide) => typeof slide.dataUrl === "string" && slide.dataUrl.startsWith("data:image/png;base64,"));
+        if (images.length === 0) {
+          return text(attachExperienceMemories({ ok: true, ...result, visualWarning: "页面渲染未返回图片" }, memories));
+        }
+        return {
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify(attachExperienceMemories({
+                ok: true,
+                ...result,
+                ...(rendered.runbook ? { runbook: rendered.runbook } : {}),
+                renderedSlides: images.map((slide) => slide.index),
+              }, memories)),
+            },
+            ...images.map((slide) => ({
+              type: "image" as const,
+              data: slide.dataUrl!.slice("data:image/png;base64,".length),
+              mimeType: "image/png",
+            })),
+          ],
+        };
       } catch (error) {
         return failure(error instanceof Error ? error.message : String(error));
       }
@@ -287,11 +339,8 @@ export function deckApplyTool(context: DeckToolContext): MaxmaToolDescriptor {
     name: "deck_apply",
     label: "编辑演示文稿",
     description:
-      "增量编辑演示文稿（PPT/幻灯片）；一次传 operations 数组，按顺序原子执行并只留一条撤销。" +
-      "核心操作：add_slide(layout,title,subtitle,bullets,notes,table,chart,quote,attribution,image,afterSlideId,index)、" +
-      "update_slide、set_image(slideId,image={imagePath,fit}|null)、remove_slide/move_slide/duplicate_slide/select_slide、" +
-      "set_theme、set_title、add_element/update_element/remove_element、add_image、add_table；完整字段与边界见技能 deck。" +
-      "逐页生成时每次只放一条 add_slide；改已有内容传 baseRevision，冲突先 deck_read 再重试；导出前自动预检版式与文案。",
+      "增量编辑演示文稿（PPT）：operations 原子执行，结果含 designReview。" +
+      "操作：add_slide、add_template_page、add_image、add_icon、add_table、update_slide、元素增删改、页面增删/移动/复制；细节见技能 deck。逐页一条 add_slide；改已有内容传 baseRevision。",
     parameters: {
       type: "object",
       properties: {
@@ -300,11 +349,11 @@ export function deckApplyTool(context: DeckToolContext): MaxmaToolDescriptor {
           minItems: 1,
           maxItems: 60,
           items: { type: "object", required: ["op"], additionalProperties: true },
-          description: "按顺序执行的操作列表；单页生成只放一条 add_slide。",
+          description: "操作列表；单页只放一条 add_slide。",
         },
         baseRevision: {
           type: "number",
-          description: "可选：编辑已有页面/元素时传上次 deck_read 或 deck_apply 返回的 revision；追加新页可不传。",
+          description: "编辑已有内容时传上次返回的 revision。",
         },
       },
       required: ["operations"],
@@ -314,6 +363,58 @@ export function deckApplyTool(context: DeckToolContext): MaxmaToolDescriptor {
     async execute(_toolCallId, rawParams): Promise<MaxmaToolResult> {
       const params = parseArgs(rawParams);
       try {
+        const rawOperations = Array.isArray(params.operations) ? params.operations : [];
+        const wantsApproval = rawOperations.some((item) => (
+          item && typeof item === "object" && !Array.isArray(item)
+          && (item as { op?: unknown }).op === "approve_outline"
+        ));
+        if (wantsApproval) {
+          const snapshot = replyOrThrow(await deckCommandBroker.request(
+            context.sessionId,
+            "read",
+            {},
+            context.sendEvent,
+          )) as {
+            runbook?: {
+              plan?: Array<{ title?: string; point?: string; layout?: string }>;
+              researchCount?: number;
+              skipped?: string[];
+            };
+          };
+          const runbook = snapshot.runbook;
+          if (!runbook) {
+            return failure("当前演示文稿没有工作流状态，无法确认大纲");
+          }
+          const plan = Array.isArray(runbook.plan) ? runbook.plan : [];
+          if (plan.length === 0) {
+            return failure("还没有逐页大纲：先 deck_apply set_outline 写入每页标题、结论与版式");
+          }
+          const skipped = Array.isArray(runbook.skipped) ? runbook.skipped : [];
+          if ((runbook.researchCount ?? 0) === 0 && !skipped.includes("research")) {
+            return failure(
+              "还没有记录研究：先用 web_search/web_fetch 查同类案例与主题资料，再用 add_research 记录；" +
+              "确实不需要研究时用 skip_stage stages=[\"research\"]",
+            );
+          }
+          const lines = plan.slice(0, 24).map((item, index) => {
+            const title = item.title ?? "";
+            const point = item.point ? ` — ${item.point}` : "";
+            const layout = item.layout ? ` [${item.layout}]` : "";
+            return `${index + 1}. ${title}${point}${layout}`;
+          });
+          const answer = await requestUserAnswer({
+            sessionId: context.sessionId,
+            toolName: "deck_apply",
+            question: `按这份逐页大纲开始制作吗？\n${lines.join("\n")}`,
+            mode: "single_choice",
+            options: ["按大纲开始制作", "先调整大纲"],
+            sendEvent: context.sendEvent,
+          });
+          if (answer !== "按大纲开始制作") {
+            const reason = answer === null ? "等待超时" : `用户选择：${Array.isArray(answer) ? answer.join("、") : answer}`;
+            return failure(`大纲尚未确认（${reason}）。按用户意见修改 set_outline 后重新 approve_outline。`);
+          }
+        }
         const operations = attachImages(params.operations, context.cwd, context.pathPolicy);
         const result = replyOrThrow(await deckCommandBroker.request(
           context.sessionId,
@@ -343,12 +444,12 @@ export function deckExportTool(context: DeckToolContext): MaxmaToolDescriptor {
     name: "deck_export",
     label: "导出演示文稿",
     description:
-      "把当前工作台演示文稿导出为原生可编辑 .pptx（文本框、形状、图片、表格、图表均保留为 PowerPoint 原生对象）。" +
-      "默认写到工作区 deck-exports/<标题>.pptx；outputPath 可指定相对工作区或绝对路径。导出后可继续用其他工具打开或交付。",
+      "导出原生可编辑 .pptx（文本/形状/图片/表格/图表均为 PowerPoint 对象）。默认写到 deck-exports/<标题>.pptx；" +
+      "outputPath 可指定。预检有阻断会失败并返回原因与 designReview。",
     parameters: {
       type: "object",
       properties: {
-        outputPath: { type: "string", description: "可选：输出 .pptx 路径（相对工作区或绝对路径）" },
+        outputPath: { type: "string", description: "输出 .pptx 路径" },
       },
       additionalProperties: false,
     },
@@ -361,8 +462,27 @@ export function deckExportTool(context: DeckToolContext): MaxmaToolDescriptor {
           "export",
           {},
           context.sendEvent,
-        )) as { deck?: Record<string, unknown>; suggestedName?: string };
+        )) as {
+          deck?: Record<string, unknown>;
+          suggestedName?: string;
+          preflight?: {
+            blockers?: Array<{ code?: string; slideIndex?: number; message?: string }>;
+            blockerCount?: number;
+            warningCount?: number;
+          };
+          designReview?: unknown;
+        };
         if (!result.deck) throw new Error("没有可导出的演示文稿");
+        const blockers = Array.isArray(result.preflight?.blockers) ? result.preflight!.blockers! : [];
+        if (blockers.length > 0) {
+          const first = blockers[0]!;
+          const reason = `第 ${(Number(first.slideIndex) || 0) + 1} 页 ${first.message || first.code || "预检阻断"}`;
+          return text({
+            ok: false,
+            error: `导出前预检未通过（${result.preflight?.blockerCount ?? blockers.length} 项）：${reason}。修复后重试。`,
+            blockers,
+          });
+        }
         const bytes = await exportDeckToPptx(result.deck);
         const base = context.cwd || process.cwd();
         const fileName = `${safeExportName(result.suggestedName ?? result.deck.title)}.pptx`;
@@ -386,6 +506,8 @@ export function deckExportTool(context: DeckToolContext): MaxmaToolDescriptor {
           filename: path.basename(target),
           bytes: bytes.length,
           slides: Array.isArray(result.deck.slides) ? result.deck.slides.length : 0,
+          ...(result.preflight?.warningCount ? { warnings: result.preflight.warningCount } : {}),
+          ...(result.designReview ? { designReview: result.designReview } : {}),
         });
       } catch (error) {
         return failure(error instanceof Error ? error.message : String(error));
@@ -399,12 +521,11 @@ export function deckImportTool(context: DeckToolContext): MaxmaToolDescriptor {
     name: "deck_import",
     label: "导入演示文稿",
     description:
-      "读取工作区内已有的 .pptx 并导入为工作台可编辑演示文稿（覆盖基础文本框、形状、图片、表格）。" +
-      "SmartArt、组合、动画、媒体等复杂对象不会静默丢失，会在 warnings 里列出；原文件保持不变。",
+      "读取工作区内的 .pptx 并导入为可编辑演示文稿（文本框、形状、图片、表格）；复杂对象列入 warnings，原文件不变。",
     parameters: {
       type: "object",
       properties: {
-        filePath: { type: "string", description: "要导入的 .pptx 路径（相对工作区或绝对路径）" },
+        filePath: { type: "string", description: "要导入的 .pptx 路径" },
       },
       required: ["filePath"],
       additionalProperties: false,

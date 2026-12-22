@@ -11,66 +11,79 @@
       "pageCount": 13,
       "pages": [
         {
+          "index": 0,
           "layout": "cover",
           "name": "封面",
           "role": "cover"
         },
         {
+          "index": 1,
           "layout": "section_divider",
           "name": "章节页",
           "role": "section"
         },
         {
+          "index": 2,
           "layout": "agenda",
           "name": "目录",
           "role": "section"
         },
         {
+          "index": 3,
           "layout": "title_content",
           "name": "标题与正文",
           "role": "content"
         },
         {
+          "index": 4,
           "layout": "two_content",
           "name": "双栏正文",
           "role": "content"
         },
         {
+          "index": 5,
           "layout": "three_block",
           "name": "三区块",
           "role": "content"
         },
         {
+          "index": 6,
           "layout": "kpi_row",
           "name": "指标行",
           "role": "data"
         },
         {
+          "index": 7,
           "layout": "chart_insight",
           "name": "图表洞察",
           "role": "data"
         },
         {
+          "index": 8,
           "layout": "table_summary",
           "name": "表格汇总",
           "role": "data"
         },
         {
+          "index": 9,
           "layout": "process_timeline",
           "name": "流程时间轴",
           "role": "content"
         },
         {
+          "index": 10,
           "layout": "matrix_2x2",
           "name": "四象限",
           "role": "data"
         },
         {
+          "index": 11,
           "layout": "appendix",
           "name": "附录",
           "role": "content"
         },
         {
+          "index": 12,
           "layout": "closing",
           "name": "结尾",
           "role": "closing"
@@ -86,101 +99,121 @@
       "pageCount": 20,
       "pages": [
         {
+          "index": 0,
           "layout": "title_slide",
           "name": "封面",
           "role": "cover"
         },
         {
+          "index": 1,
           "layout": "title_content",
           "name": "标题与正文",
           "role": "content"
         },
         {
+          "index": 2,
           "layout": "section_header",
           "name": "章节页",
           "role": "section"
         },
         {
+          "index": 3,
           "layout": "two_content",
           "name": "双栏正文",
           "role": "content"
         },
         {
+          "index": 4,
           "layout": "comparison",
           "name": "对比",
           "role": "content"
         },
         {
+          "index": 5,
           "layout": "title_only",
           "name": "仅标题",
           "role": "content"
         },
         {
+          "index": 6,
           "layout": "blank",
           "name": "空白",
           "role": "blank"
         },
         {
+          "index": 7,
           "layout": "content_caption",
           "name": "正文与图注",
           "role": "content"
         },
         {
+          "index": 8,
           "layout": "picture_caption",
           "name": "图片与图注",
           "role": "image"
         },
         {
+          "index": 9,
           "layout": "hero_statement",
           "name": "主视觉宣言",
           "role": "image"
         },
         {
+          "index": 10,
           "layout": "editorial_split",
           "name": "图文分栏",
           "role": "image"
         },
         {
+          "index": 11,
           "layout": "three_card",
           "name": "三卡",
           "role": "content"
         },
         {
+          "index": 12,
           "layout": "kpi_dashboard",
           "name": "指标看板",
           "role": "data"
         },
         {
+          "index": 13,
           "layout": "process_timeline",
           "name": "流程时间轴",
           "role": "content"
         },
         {
+          "index": 14,
           "layout": "data_story",
           "name": "数据叙事",
           "role": "data"
         },
         {
+          "index": 15,
           "layout": "title_picture",
           "name": "标题与图片",
           "role": "image"
         },
         {
+          "index": 16,
           "layout": "two_picture_caption",
           "name": "双图与图注",
           "role": "image"
         },
         {
+          "index": 17,
           "layout": "screenshot_focus",
           "name": "截图聚焦",
           "role": "image"
         },
         {
+          "index": 18,
           "layout": "chart_insight",
           "name": "图表洞察",
           "role": "data"
         },
         {
+          "index": 19,
           "layout": "table_summary",
           "name": "表格汇总",
           "role": "data"
@@ -196,81 +229,97 @@
       "pageCount": 16,
       "pages": [
         {
+          "index": 0,
           "layout": "title_slide",
           "name": "封面",
           "role": "cover"
         },
         {
+          "index": 1,
           "layout": "title_content",
           "name": "标题与正文",
           "role": "content"
         },
         {
+          "index": 2,
           "layout": "section_header",
           "name": "章节页",
           "role": "section"
         },
         {
+          "index": 3,
           "layout": "two_content",
           "name": "双栏正文",
           "role": "content"
         },
         {
+          "index": 4,
           "layout": "comparison",
           "name": "对比",
           "role": "content"
         },
         {
+          "index": 5,
           "layout": "title_only",
           "name": "仅标题",
           "role": "content"
         },
         {
+          "index": 6,
           "layout": "blank",
           "name": "空白",
           "role": "blank"
         },
         {
+          "index": 7,
           "layout": "content_caption",
           "name": "正文与图注",
           "role": "content"
         },
         {
+          "index": 8,
           "layout": "picture_caption",
           "name": "图片与图注",
           "role": "image"
         },
         {
+          "index": 9,
           "layout": "hero_statement",
           "name": "主视觉宣言",
           "role": "image"
         },
         {
+          "index": 10,
           "layout": "three_card",
           "name": "三卡",
           "role": "content"
         },
         {
+          "index": 11,
           "layout": "kpi_grid",
           "name": "指标网格",
           "role": "data"
         },
         {
+          "index": 12,
           "layout": "process_timeline",
           "name": "流程时间轴",
           "role": "content"
         },
         {
+          "index": 13,
           "layout": "stacked_split",
           "name": "上下分栏",
           "role": "content"
         },
         {
+          "index": 14,
           "layout": "chart_insight",
           "name": "图表洞察",
           "role": "data"
         },
         {
+          "index": 15,
           "layout": "table_summary",
           "name": "表格汇总",
           "role": "data"

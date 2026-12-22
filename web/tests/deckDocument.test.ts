@@ -10,6 +10,7 @@ import {
   slideTitle,
 } from '@/lib/deckLayouts'
 import { applyDeckOperations, countDeckWords, summarizeDeck } from '@/lib/deckOperations'
+import { DECK_TEMPLATE_PACKS } from '@/lib/deckTemplateRuntime'
 import { deckTheme } from '@/lib/deckThemes'
 
 function textOf(deck: DeckDoc, slideIndex: number, role: string): string {
@@ -29,7 +30,7 @@ describe('演示文稿文档模型', () => {
     expect(deckStageSize('4:3')).toEqual({ width: 1280, height: 960 })
   })
 
-  test('版式种子生成真实元素，要点页带项目符号', () => {
+  test('版式种子生成真实元素，要点页使用卡片与序号徽标', () => {
     const theme = deckTheme('paper')
     const slide = createSlideFromSeed({
       layout: 'title-bullets',
@@ -37,8 +38,11 @@ describe('演示文稿文档模型', () => {
       bullets: ['增长来自复购', '渠道成本下降'],
     }, theme, '16:9')
     expect(slide.elements.length).toBeGreaterThanOrEqual(3)
-    const body = slide.elements.find((item) => item.type === 'text' && item.role === 'body')
-    expect(body && body.type === 'text' ? body.text : '').toContain('• 增长来自复购')
+    const bodies = slide.elements.filter((item) => item.type === 'text' && /^body-\d+$/.test(item.role ?? ''))
+    expect(bodies.map((item) => (item.type === 'text' ? item.text : ''))).toEqual(['增长来自复购', '渠道成本下降'])
+    const cards = slide.elements.filter((item) => item.type === 'shape' && item.role === 'card')
+    expect(cards).toHaveLength(2)
+    expect(slide.elements.some((item) => item.type === 'text' && item.role === 'bullet-index')).toBe(true)
   })
 
   test('损坏输入被归一化而不是抛错', () => {
@@ -79,6 +83,49 @@ describe('演示文稿增量操作', () => {
     expect(result.addedSlideIds).toHaveLength(1)
     expect(result.selectedSlideId).toBe(result.addedSlideIds[0]!)
     expect(result.deck.revision).toBe(1)
+  })
+
+  test('add_template_page 按模板单页插入并把标题与要点填进槽位', () => {
+    const deck = createDeckDoc({ title: '模板单页' })
+    const pack = DECK_TEMPLATE_PACKS.find((item) => item.pages.some((page) => (
+      page.elements.some((element) => element.type === 'text' && element.role === 'body')
+        && page.elements.some((element) => element.type === 'text' && element.role === 'title')
+    )))!
+    const pageIndex = pack.pages.findIndex((page) => (
+      page.elements.some((element) => element.type === 'text' && element.role === 'body')
+        && page.elements.some((element) => element.type === 'text' && element.role === 'title')
+    ))
+    const result = applyDeckOperations(deck, [{
+      op: 'add_template_page',
+      templateId: pack.id,
+      pageIndex,
+      title: '模板页标题',
+      bullets: ['要点甲', '要点乙'],
+    }])
+    expect(result.changed).toBe(true)
+    expect(result.deck.slides).toHaveLength(2)
+    const slide = result.deck.slides[1]!
+    expect(slide.layout).toBe(pack.pages[pageIndex]!.layout)
+    const title = slide.elements.find((element) => element.type === 'text' && element.role === 'title')
+    expect(title && title.type === 'text' ? title.text : '').toBe('模板页标题')
+    const bodyText = slide.elements
+      .filter((element) => element.type === 'text' && element.role === 'body')
+      .map((element) => (element.type === 'text' ? element.text : ''))
+      .join('\n')
+    expect(bodyText).toContain('• 要点甲')
+    expect(bodyText).toContain('• 要点乙')
+    expect(result.messages.some((line) => line.includes('模板'))).toBe(true)
+  })
+
+  test('add_template_page 拒绝未知模板与越界页索引，且不落半截改动', () => {
+    const deck = createDeckDoc({ title: '模板边界' })
+    expect(() => applyDeckOperations(deck, [{
+      op: 'add_template_page', templateId: 'nope', pageIndex: 0, title: 'x',
+    }])).toThrow(/未知模板包/)
+    expect(() => applyDeckOperations(deck, [{
+      op: 'add_template_page', templateId: 'report_core', pageIndex: 99, title: 'x',
+    }])).toThrow(/pageIndex/)
+    expect(deck.slides).toHaveLength(1)
   })
 
   test('update_slide 修改标题会写回已有 title 元素', () => {

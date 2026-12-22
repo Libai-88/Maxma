@@ -27,19 +27,19 @@ const mergeSchema = {
       items: { type: "string" },
       minItems: 2,
       maxItems: 10,
-      description: "要合并的记忆 id（2–10 个），必须全部存在",
+      description: "要合并的记忆 id",
     },
     content: {
       type: "string",
-      description: "合并后的内容；省略则用旧描述以“；”连接",
+      description: "合并后内容（省略则拼接旧描述）",
     },
     category: {
       type: "string",
-      description: "合并后的分类；省略沿用第一条的分类",
+      description: "合并后分类",
     },
     reason: {
       type: "string",
-      description: "裁决理由（写入冲突日志，便于回溯）",
+      description: "裁决理由",
     },
     scope: {
       type: "string",
@@ -48,7 +48,7 @@ const mergeSchema = {
     },
     key: {
       type: "string",
-      description: "project 层必填：项目 key",
+      description: "project 层必填",
     },
   },
   required: ["ids", "reason"],

@@ -12,6 +12,7 @@ import type {
   DeckThemeId,
 } from '@/types/deck'
 import { DECK_MAX_SLIDES } from '@/types/deck'
+import { createRunbookState, type RunbookState } from '@/lib/runbook'
 import {
   applyDeckTheme,
   createDeckDoc,
@@ -54,6 +55,7 @@ export interface DeckAgentController {
   createDeck: (params: Record<string, unknown>) => { deck: DeckDoc; summary: DeckSummary }
   importDeck: (raw: unknown) => { deck: DeckDoc; summary: DeckSummary }
   applyOperations: (operations: unknown, baseRevision?: number) => DeckApplyResult & { deck: DeckDoc; summary: DeckSummary }
+  updaterunbook: (runbook: RunbookState) => DeckDoc
   exportSnapshot: () => { deck: DeckDoc; suggestedName: string }
   commitRemote: (deck: DeckDoc, baseUpdatedAt?: number | null) => boolean
   selectSlide: (slideId: string) => void
@@ -152,6 +154,7 @@ function buildDeckFromCreate(params: Record<string, unknown>): DeckDoc {
     revision: 0,
     createdAt: now,
     updatedAt: now,
+    runbook: createRunbookState('guided'),
   })
 }
 
@@ -615,6 +618,13 @@ export function useDeck(sessionKey: string): DeckController {
       })
       if (!result) throw new Error('演示文稿尚未加载')
       return { ...result, summary: summarizeDeck(result.deck, selectedSlideRef.current) }
+    },
+    updaterunbook: (runbook) => {
+      const current = deckRef.current
+      if (!current) throw new Error('演示文稿尚未加载')
+      const updated: DeckDoc = { ...current, runbook, updatedAt: Date.now() }
+      publish(updated)
+      return updated
     },
     exportSnapshot: () => {
       const current = deckRef.current

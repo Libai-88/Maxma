@@ -7,12 +7,12 @@
     "injection.contextTextChars": 8000,
     "injection.evolutionContextChars": 900,
     "injection.evolutionRules": 3,
-    "systemPrompt.chars": 4473,
+    "systemPrompt.chars": 4466,
     "tool.count": 10,
-    "tool.deferredChars": 10153,
+    "tool.deferredChars": 10021,
     "tool.deferredMaxToolChars": 1256,
-    "tool.maxDescriptionChars": 296,
+    "tool.maxDescriptionChars": 167,
     "tool.maxToolChars": 901,
-    "tool.totalChars": 5418
+    "tool.totalChars": 4954
   }
 }

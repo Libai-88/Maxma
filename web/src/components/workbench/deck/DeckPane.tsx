@@ -27,6 +27,11 @@ import { deckTheme } from '@/lib/deckThemes'
 import { deckStageSize, slideTitle } from '@/lib/deckLayouts'
 import { autoFixDeck, preflightDeck } from '@/lib/deckPreflight'
 import { deckToTemplatePack, saveCustomTemplatePack } from '@/lib/deckTemplateStore'
+import { runbookSummary } from '@/lib/runbook'
+import { renderDeckSlide } from '@/lib/deckSnapshot'
+import { saveImageToLibrary, saveReferenceToLibrary } from '@/lib/assetActions'
+import { isDeliverableImage } from '@/lib/assetLibrary'
+import { useTaskRunbooksStore } from '@/stores/taskRunbooks'
 import { useDeck } from './useDeck'
 import { normalizeDeckSessionKey, registerDeckAgent } from './deckAgentBridge'
 import { DeckSlideRail } from './DeckSlideRail'
@@ -35,6 +40,7 @@ import { DeckStage } from './DeckStage'
 import { DeckSlideView } from './DeckSlideView'
 import { DeckPresenceBar } from './DeckPresenceBar'
 import { DeckTemplateGallery } from './DeckTemplateGallery'
+import { useAssetDelivery } from '../useAssetDelivery'
 import { Button } from '@/components/ui/button'
 import { api } from '@/api'
 import { emitContextItem } from '@/context/contextBus'
@@ -84,10 +90,60 @@ export function DeckPane({ sessionId }: WorkbenchPaneProps) {
   /** 预检跟随文档实时计算：面板、工具条徽标与导出前的判断用同一份结果。 */
   const livePreflight = useMemo(() => (deck ? preflightDeck(deck) : null), [deck])
 
+  useAssetDelivery('deck', sessionKey, Boolean(deck) && !deckState.loading, async (asset) => {
+    if (!isDeliverableImage(asset) || !asset.dataUrl) {
+      setError('只有图片素材可以发送到演示')
+      return false
+    }
+    const current = deckRef.current.deck
+    const targetSlideId = deckRef.current.selectedSlideId ?? current?.slides[0]?.id
+    if (!current || !targetSlideId) {
+      setError('演示文稿尚未就绪')
+      return false
+    }
+    const stageSize = deckStageSize(current.aspect)
+    const naturalWidth = Math.max(1, asset.width ?? 4)
+    const naturalHeight = Math.max(1, asset.height ?? 3)
+    const scale = Math.min((stageSize.width * 0.56) / naturalWidth, (stageSize.height * 0.6) / naturalHeight)
+    const width = Math.max(48, Math.round(naturalWidth * scale))
+    const height = Math.max(48, Math.round(naturalHeight * scale))
+    const elementId = deckRef.current.addElement({
+      type: 'image',
+      src: asset.dataUrl,
+      alt: asset.name,
+      fit: 'contain',
+      x: Math.round((stageSize.width - width) / 2),
+      y: Math.round((stageSize.height - height) / 2),
+      width,
+      height,
+    }, targetSlideId)
+    if (!elementId) {
+      setError('无法把素材放入当前页')
+      return false
+    }
+    setNotice(`已将「${asset.name}」插入当前页`)
+    return true
+  })
+
   useEffect(() => {
     if (!deck) return
     return registerDeckAgent(sessionKey, deckRef.current.agentController)
   }, [deck, sessionKey])
+
+  useEffect(() => {
+    if (!deck) return
+    const summary = runbookSummary(deck.runbook, deck.revision)
+    if (!summary) return
+    useTaskRunbooksStore.getState().register({
+      surface: 'deck',
+      sessionKey,
+      title: deck.title,
+      summary,
+      updatedAt: deck.updatedAt,
+    })
+  }, [deck, sessionKey])
+
+  useEffect(() => () => useTaskRunbooksStore.getState().clear('deck', sessionKey), [sessionKey])
 
   useEffect(() => {
     if (!notice) return
@@ -155,8 +211,23 @@ export function DeckPane({ sessionId }: WorkbenchPaneProps) {
       const notes = [
         report.warnings.length > 0 ? `预检提醒 ${report.warnings.length} 项` : '',
         fixed.fixed > 0 ? `已自动收起 ${fixed.fixed} 处溢出文字` : '',
-      ].filter(Boolean).join('；')
-      setNotice(`已导出 ${result.filename}（${Math.max(1, Math.round(result.bytes / 1024))} KB）${notes ? `；${notes}` : ''}`)
+      ].filter(Boolean)
+      try {
+        await saveReferenceToLibrary({
+          name: result.filename,
+          mime: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+          size: result.bytes,
+          path: result.path,
+          sourceKind: 'deck',
+          sourceLabel: `演示 · ${ready.title}`,
+          sourceKey: `deck-export:${result.path}`,
+          ...(result.rootId ? { rootId: result.rootId } : {}),
+        })
+        notes.push('已存入素材库')
+      } catch {
+        // 素材库只做登记，导出文件本身已经写好。
+      }
+      setNotice(`已导出 ${result.filename}（${Math.max(1, Math.round(result.bytes / 1024))} KB）${notes.length ? `；${notes.join('；')}` : ''}`)
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
     } finally {
@@ -259,6 +330,27 @@ export function DeckPane({ sessionId }: WorkbenchPaneProps) {
     }
     deckState.commit(() => ({ ...fixed.deck, updatedAt: Date.now() }))
     setNotice(`已自动收起 ${fixed.fixed} 处溢出文字的字号`)
+  }
+
+  async function saveCurrentSlideToLibrary() {
+    if (!deck || !slide || busy) return
+    setBusy('slide-asset')
+    setError('')
+    try {
+      const index = Math.max(0, deck.slides.findIndex((item) => item.id === slide.id))
+      const snapshot = await renderDeckSlide(deck, slide, index)
+      const safeTitle = deck.title.replace(/[\\/:*?"<>|]/g, '-').trim().slice(0, 80) || '演示'
+      await saveImageToLibrary(snapshot.dataUrl, {
+        name: `${safeTitle}-第${index + 1}页.png`,
+        sourceKind: 'deck',
+        sourceLabel: `演示 · ${deck.title} 第${index + 1}页`,
+      })
+      setNotice(`第 ${index + 1} 页已存入素材库`)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setBusy('')
+    }
   }
 
   /** 把本地图片放进当前页的图片槽位：已有图替换，纯文字页套用图文版式。 */
@@ -580,6 +672,15 @@ export function DeckPane({ sessionId }: WorkbenchPaneProps) {
                 </Button>
                 <Button variant="ghost" size="xs" onClick={pushDeckContext}>
                   加入对话引用
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="xs"
+                  disabled={busy !== ''}
+                  title="将当前页渲染为图片存入素材库"
+                  onClick={() => void saveCurrentSlideToLibrary()}
+                >
+                  {busy === 'slide-asset' ? '保存中…' : '存为素材'}
                 </Button>
                 {layoutMode !== 'wide' && (
                   <Button

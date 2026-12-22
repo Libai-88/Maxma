@@ -3,8 +3,8 @@
   "limit": 800,
   "files": {
     "web/src/components/workbench/FilesPane.tsx": {
-      "lines": 802,
-      "meaningful": 747
+      "lines": 801,
+      "meaningful": 746
     }
   }
 }

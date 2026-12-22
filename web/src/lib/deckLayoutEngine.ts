@@ -13,33 +13,39 @@ import {
   type DeckAspect,
   type DeckChartElement,
   type DeckElement,
-  type DeckFontFamily,
-  type DeckFontWeight,
   type DeckImageElement,
-  type DeckShapeElement,
   type DeckSlideSeed,
   type DeckTableElement,
-  type DeckTextAlign,
   type DeckTextElement,
   type DeckTheme,
-  type DeckVerticalAlign,
 } from '@/types/deck'
 import { fitTextToBox, type DeckTextStyle } from './deckTextMetrics'
+import {
+  DECK_GRID,
+  bulletsText,
+  clip,
+  newId,
+  shapeElement,
+  textElement,
+  type Box,
+  type LayoutContext,
+} from './deckLayoutPrimitives'
+import {
+  agendaList,
+  bulletCards,
+  contentHeader,
+  statsCards,
+  stepFlow,
+  twoColumnCards,
+} from './deckLayoutCards'
+
+export { DECK_GRID } from './deckLayoutPrimitives'
 
 /** 文字测量上限：与 normalizeDeckElement 的图片长度限制对齐。 */
 const MAX_IMAGE_SRC = 8_000_000
 
 /** 16:9 与 4:3 共用宽度，高度按比例切换。 */
 const STAGE_WIDTH = 1280
-
-/** 网格：左右 88、上下 64，正文区从标题分隔线下方开始。 */
-export const DECK_GRID = {
-  marginX: 88,
-  marginTop: 64,
-  marginBottom: 64,
-  gutter: 40,
-  columnGap: 32,
-} as const
 
 const TITLE_BOX = { y: DECK_GRID.marginTop, height: 76 } as const
 const RULE_Y = TITLE_BOX.y + TITLE_BOX.height + 8
@@ -54,6 +60,9 @@ export const DECK_SLIDE_LAYOUTS = [
   'section',
   'title-bullets',
   'two-column',
+  'agenda',
+  'steps',
+  'stats',
   'quote',
   'closing',
   'table',
@@ -64,38 +73,6 @@ export const DECK_SLIDE_LAYOUTS = [
 
 export function isValidDeckImageSrc(src: unknown): src is string {
   return typeof src === 'string' && src.startsWith('data:image/') && src.length <= MAX_IMAGE_SRC
-}
-
-function newId(prefix: string): string {
-  try {
-    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-      return `${prefix}_${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`
-    }
-  } catch { /* fall through */ }
-  return `${prefix}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`
-}
-
-function clip(value: unknown, max: number, fallback = ''): string {
-  if (typeof value !== 'string') return fallback
-  const trimmed = value.trim()
-  if (!trimmed) return fallback
-  return trimmed.length > max ? trimmed.slice(0, max) : trimmed
-}
-
-interface Box {
-  x: number
-  y: number
-  width: number
-  height: number
-}
-
-interface LayoutContext {
-  theme: DeckTheme
-  aspect: DeckAspect
-  W: number
-  H: number
-  /** 内容宽度：舞台宽减左右安全边距。 */
-  CW: number
 }
 
 function stageSize(aspect: DeckAspect): { width: number; height: number } {
@@ -113,88 +90,6 @@ function bodyBox(ctx: LayoutContext): Box {
     y: BODY_TOP,
     width: ctx.CW,
     height: ctx.H - DECK_GRID.marginBottom - BODY_TOP,
-  }
-}
-
-interface TextOptions {
-  fontSize: number
-  minFontSize?: number
-  color: string
-  fontWeight?: DeckFontWeight
-  fontFamily?: DeckFontFamily
-  align?: DeckTextAlign
-  valign?: DeckVerticalAlign
-  lineHeight?: number
-  letterSpacing?: number
-  padding?: number
-  name?: string
-}
-
-function styleOf(opts: TextOptions): DeckTextStyle {
-  return {
-    fontSize: opts.fontSize,
-    fontWeight: opts.fontWeight ?? 400,
-    fontFamily: opts.fontFamily ?? 'sans',
-    letterSpacing: opts.letterSpacing ?? 0,
-    lineHeight: opts.lineHeight ?? 1.35,
-  }
-}
-
-/** 建一个文本框，并按其框体实测选中能放下的字号。 */
-function textElement(role: string, text: string, box: Box, opts: TextOptions): DeckTextElement {
-  const style = styleOf(opts)
-  const fit = fitTextToBox(
-    text,
-    style,
-    { width: box.width, height: box.height, padding: opts.padding ?? 0 },
-    opts.minFontSize !== undefined ? { minFontSize: opts.minFontSize } : {},
-  )
-  return {
-    id: newId('el'),
-    type: 'text',
-    name: opts.name ?? role,
-    role,
-    x: Math.round(box.x),
-    y: Math.round(box.y),
-    width: Math.round(box.width),
-    height: Math.round(box.height),
-    rotation: 0,
-    opacity: 1,
-    text,
-    fontSize: fit.fontSize,
-    fontWeight: (opts.fontWeight ?? 400) as DeckFontWeight,
-    fontFamily: opts.fontFamily ?? 'sans',
-    color: opts.color,
-    align: opts.align ?? 'left',
-    valign: opts.valign ?? 'top',
-    lineHeight: style.lineHeight,
-    letterSpacing: style.letterSpacing,
-    ...(opts.padding ? { padding: opts.padding } : {}),
-  }
-}
-
-function shapeElement(
-  role: string,
-  shape: DeckShapeElement['shape'],
-  box: Box,
-  fill: string,
-  opacity = 1,
-): DeckShapeElement {
-  return {
-    id: newId('el'),
-    type: 'shape',
-    name: role,
-    role,
-    x: Math.round(box.x),
-    y: Math.round(box.y),
-    width: Math.round(box.width),
-    height: Math.round(box.height),
-    rotation: 0,
-    opacity,
-    shape,
-    fill,
-    stroke: 'transparent',
-    strokeWidth: 0,
   }
 }
 
@@ -222,15 +117,12 @@ function imageElement(
   }
 }
 
-function bulletsText(bullets: string[]): string {
-  return bullets.map((line) => `• ${line}`).join('\n')
-}
-
 interface CleanSeed {
   layout: string
   title: string
   subtitle: string
   bullets: string[]
+  stats: Array<{ value: string; label: string }>
   quote: string
   attribution: string
   table?: { rows: string[][]; headerRow: boolean }
@@ -243,11 +135,21 @@ function cleanSeed(seed: DeckSlideSeed): CleanSeed {
     .map((line) => clip(line, 600))
     .filter(Boolean)
     .slice(0, 12)
+  const stats = (Array.isArray(seed.stats) ? seed.stats : [])
+    .slice(0, 4)
+    .flatMap((item) => {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) return []
+      const record = item as { value?: unknown; label?: unknown }
+      const value = clip(record.value, 24)
+      const label = clip(record.label, 80)
+      return value && label ? [{ value, label }] : []
+    })
   const cleaned: CleanSeed = {
     layout: clip(seed.layout, 40).toLowerCase(),
     title: clip(seed.title, 220, '未命名幻灯片'),
     subtitle: clip(seed.subtitle, 400),
     bullets,
+    stats,
     quote: clip(seed.quote, 1200),
     attribution: clip(seed.attribution, 160),
   }
@@ -292,12 +194,23 @@ export function resolveSlideLayout(seed: DeckSlideSeed): string {
   const cleaned = cleanSeed(seed)
   const requested = cleaned.layout
   if (requested) {
+    if (requested === 'stats' || requested === 'kpi' || requested === 'metrics') {
+      if (cleaned.stats.length > 0) return 'stats'
+      if (cleaned.image) return 'image-right'
+      if (cleaned.table) return 'table'
+      if (cleaned.chart) return 'chart'
+      return cleaned.bullets.length > 0 ? 'title-bullets' : 'section'
+    }
+    if (requested === 'agenda' || requested === 'steps') {
+      return cleaned.bullets.length > 0 ? requested : 'section'
+    }
     if (isImageLayout(requested)) {
       if (cleaned.image) return requested
       return cleaned.bullets.length > 0 ? 'title-bullets' : 'section'
     }
     return requested
   }
+  if (cleaned.stats.length > 0) return 'stats'
   if (cleaned.image) return 'image-right'
   if (cleaned.table) return 'table'
   if (cleaned.chart) return 'chart'
@@ -329,7 +242,7 @@ function bulletBlocks(ctx: LayoutContext, bullets: string[], box: Box): DeckElem
     letterSpacing: 0,
     lineHeight: 1.5,
   }
-  const single = fitTextToBox(bulletsText(bullets), style, { width: box.width, height: box.height }, { minFontSize: 14 })
+  const single = fitTextToBox(bulletsText(bullets), style, { width: box.width, height: box.height }, { minFontSize: 14, widthSafety: 0.97 })
   if (bullets.length < 2 || single.fits) {
     return [textElement('body', bulletsText(bullets), box, {
       fontSize: 26,
@@ -359,21 +272,39 @@ function bulletBlocks(ctx: LayoutContext, bullets: string[], box: Box): DeckElem
 }
 
 function layoutCover(ctx: LayoutContext, seed: CleanSeed): DeckElement[] {
-  const { theme, H } = ctx
+  const { theme, H, W } = ctx
+  const panelWidth = Math.round(ctx.CW * 0.26)
+  const panelX = W - DECK_GRID.marginX - panelWidth
   const elements: DeckElement[] = [
-    shapeElement('accent-bar', 'rect', { x: DECK_GRID.marginX, y: H - 80, width: ctx.CW, height: 8 }, theme.accent),
-    textElement('eyebrow', 'MAXMA · 演示', { x: DECK_GRID.marginX, y: Math.round(H * 0.16), width: ctx.CW, height: 34 }, {
-      fontSize: 18,
-      minFontSize: 14,
-      fontWeight: 700,
-      color: theme.accent,
-      letterSpacing: 2,
-    }),
+    shapeElement('cover-panel', 'roundRect', {
+      x: panelX,
+      y: Math.round(H * 0.13),
+      width: panelWidth,
+      height: Math.round(H * 0.74),
+    }, theme.accentSoft, 0.55, { radius: 32 }),
+    shapeElement('cover-ring', 'ellipse', {
+      x: panelX + Math.round(panelWidth * 0.14),
+      y: Math.round(H * 0.25),
+      width: Math.round(panelWidth * 0.68),
+      height: Math.round(panelWidth * 0.68),
+    }, theme.accent, 0.16),
+    shapeElement('cover-dot', 'ellipse', {
+      x: panelX + Math.round(panelWidth * 0.56),
+      y: Math.round(H * 0.52),
+      width: Math.round(panelWidth * 0.2),
+      height: Math.round(panelWidth * 0.2),
+    }, theme.accent),
+    shapeElement('accent-bar', 'rect', {
+      x: DECK_GRID.marginX,
+      y: Math.round(H * 0.62),
+      width: 96,
+      height: 8,
+    }, theme.accent),
     textElement('title', seed.title, {
       x: DECK_GRID.marginX,
-      y: Math.round(H * 0.27),
-      width: ctx.CW,
-      height: Math.round(H * 0.24),
+      y: Math.round(H * 0.18),
+      width: Math.round(ctx.CW * 0.62),
+      height: Math.round(H * 0.34),
     }, {
       fontSize: ctx.aspect === '4:3' ? 58 : 56,
       minFontSize: 34,
@@ -386,8 +317,8 @@ function layoutCover(ctx: LayoutContext, seed: CleanSeed): DeckElement[] {
   if (seed.subtitle) {
     elements.push(textElement('subtitle', seed.subtitle, {
       x: DECK_GRID.marginX,
-      y: Math.round(H * 0.57),
-      width: ctx.CW,
+      y: Math.round(H * 0.66),
+      width: Math.round(ctx.CW * 0.62),
       height: Math.round(H * 0.14),
     }, { fontSize: 24, minFontSize: 16, color: theme.muted, lineHeight: 1.4 }))
   }
@@ -636,25 +567,57 @@ export function layoutSlide(seed: DeckSlideSeed, theme: DeckTheme, aspect: DeckA
     elements = layoutImageTop(ctx, cleaned)
   } else if (layout === 'image-cover') {
     elements = layoutImageCover(ctx, cleaned)
+  } else if (layout === 'stats') {
+    const header = contentHeader(ctx, cleaned.title, cleaned.subtitle)
+    const box: Box = {
+      x: DECK_GRID.marginX,
+      y: header.bodyTop,
+      width: ctx.CW,
+      height: ctx.H - DECK_GRID.marginBottom - header.bodyTop,
+    }
+    elements = [...header.elements, ...statsCards(ctx, cleaned.stats, box)]
+  } else if (layout === 'agenda') {
+    const header = contentHeader(ctx, cleaned.title, cleaned.subtitle)
+    const box: Box = {
+      x: DECK_GRID.marginX,
+      y: header.bodyTop,
+      width: ctx.CW,
+      height: ctx.H - DECK_GRID.marginBottom - header.bodyTop,
+    }
+    elements = [...header.elements, ...agendaList(ctx, cleaned.bullets, box)]
+  } else if (layout === 'steps') {
+    const header = contentHeader(ctx, cleaned.title, cleaned.subtitle)
+    const box: Box = {
+      x: DECK_GRID.marginX,
+      y: header.bodyTop,
+      width: ctx.CW,
+      height: ctx.H - DECK_GRID.marginBottom - header.bodyTop,
+    }
+    elements = [...header.elements, ...stepFlow(ctx, cleaned.bullets, box)]
+  } else if (layout === 'title-bullets' || (layout === 'two-column' && cleaned.bullets.length > 0)) {
+    const header = contentHeader(ctx, cleaned.title, cleaned.subtitle)
+    const box: Box = {
+      x: DECK_GRID.marginX,
+      y: header.bodyTop,
+      width: ctx.CW,
+      height: ctx.H - DECK_GRID.marginBottom - header.bodyTop,
+    }
+    elements = [...header.elements]
+    if (layout === 'title-bullets') {
+      if (cleaned.bullets.length > 0) elements.push(...bulletCards(ctx, cleaned.bullets, box))
+      else if (cleaned.chart) elements.push(chartElement(cleaned.chart, box, ctx.theme))
+      else if (cleaned.table) elements.push(tableElement(cleaned.table.rows, box, ctx.theme, cleaned.table.headerRow))
+    } else {
+      elements.push(...twoColumnCards(ctx, cleaned.bullets, box))
+    }
   } else {
-    // title-bullets / two-column / table / chart 与未知版式共用页头版式。
+    // table / chart / 未知版式共用页头版式。
     const box = bodyBox(ctx)
     elements = headerElements(ctx, cleaned.title)
     if (layout === 'table' && cleaned.table) {
       elements.push(tableElement(cleaned.table.rows, box, theme, cleaned.table.headerRow))
     } else if (layout === 'chart' && cleaned.chart) {
       elements.push(chartElement(cleaned.chart, box, theme))
-    } else if (layout === 'two-column' && cleaned.bullets.length > 0) {
-      const half = Math.ceil(cleaned.bullets.length / 2)
-      const columnWidth = Math.floor((box.width - DECK_GRID.columnGap) / 2)
-      elements.push(textElement('body-left', bulletsText(cleaned.bullets.slice(0, half)), {
-        x: box.x, y: box.y, width: columnWidth, height: box.height,
-      }, { fontSize: 24, minFontSize: 14, color: theme.text, lineHeight: 1.5 }))
-      if (cleaned.bullets.length > half) {
-        elements.push(textElement('body-right', bulletsText(cleaned.bullets.slice(half)), {
-          x: box.x + columnWidth + DECK_GRID.columnGap, y: box.y, width: columnWidth, height: box.height,
-        }, { fontSize: 24, minFontSize: 14, color: theme.text, lineHeight: 1.5 }))
-      }
     } else if (cleaned.bullets.length > 0) {
       elements.push(...bulletBlocks(ctx, cleaned.bullets, box))
     } else if (cleaned.chart) {
@@ -693,7 +656,7 @@ export function fitTextElement(
     element.text,
     style,
     { width: element.width, height: element.height, padding: element.padding ?? 0 },
-    { minFontSize: floor },
+    { minFontSize: floor, widthSafety: 0.97 },
   )
   if (fit.fontSize >= element.fontSize) return element
   return { ...element, fontSize: fit.fontSize }

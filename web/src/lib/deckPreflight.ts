@@ -137,6 +137,17 @@ export function preflightDeck(deck: DeckDoc): DeckPreflightReport {
       const label = elementLabel(element)
       if (overflowAtCurrentFont(element)) {
         push('block', 'TEXT_OVERFLOW', slideIndex, slide.id, `「${label}」文字超出文本框，导出会被裁切（导出时会自动缩字号）`, element.id)
+      } else {
+        const innerWidth = Math.max(1, element.width - (element.padding ?? 0) * 2)
+        const used = fitTextToBox(
+          element.text,
+          textStyleOf(element),
+          { width: element.width, height: element.height, padding: element.padding ?? 0 },
+          { maxFontSize: element.fontSize, minFontSize: element.fontSize },
+        ).width / innerWidth
+        if (used > 0.98) {
+          push('warn', 'TEXT_TIGHT', slideIndex, slide.id, `「${label}」几乎顶满文本框，导出字体替换后可能多折一行；留一点余量或缩短文字`, element.id)
+        }
       }
       if (element.fontSize < 12) {
         push('warn', 'SMALL_TEXT', slideIndex, slide.id, `「${label}」字号 ${Math.round(element.fontSize)}px 偏小，投屏或打印可能看不清`, element.id)

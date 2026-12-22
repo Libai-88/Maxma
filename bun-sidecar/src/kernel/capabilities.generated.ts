@@ -18,14 +18,15 @@ export interface GeneratedPane {
 
 /** 工作台面板（右侧可打开的能力面板）。 */
 export const GENERATED_PANES: readonly GeneratedPane[] = [
-  { id: "reasoning", label: "推理", group: "conversation", summary: "查看思考过程与推理记录" },
-  { id: "tasks", label: "任务", group: "conversation", summary: "跟踪目标、计划与进度" },
-  { id: "canvas", label: "画布", group: "design", summary: "设计画板：图层、变换、素材与导出" },
-  { id: "deck", label: "演示", group: "design", summary: "制作与预览演示文稿，逐页修改并导出 PPTX" },
-  { id: "files", label: "文件", group: "workspace", summary: "浏览、编辑并保存工作区文件" },
-  { id: "changes", label: "变更", group: "workspace", summary: "审阅 diff，暂存并提交" },
-  { id: "commands", label: "命令", group: "workspace", summary: "运行命令并查看输出" },
-  { id: "browser", label: "浏览器", group: "browse", summary: "隔离会话打开网页，交给 Agent" },
+  { id: "reasoning", label: "推理", group: "conversation", summary: "思考与推理" },
+  { id: "tasks", label: "任务与决策", group: "conversation", summary: "目标、进度与决定" },
+  { id: "canvas", label: "画布", group: "design", summary: "设计画板：编辑与导出" },
+  { id: "deck", label: "演示", group: "design", summary: "制作演示文稿并导出 PPTX" },
+  { id: "assets", label: "素材", group: "workspace", summary: "收集素材，发送到对话、画布或演示" },
+  { id: "files", label: "文件", group: "workspace", summary: "浏览编辑工作区文件" },
+  { id: "changes", label: "变更", group: "workspace", summary: "审阅 diff 并提交" },
+  { id: "commands", label: "命令", group: "workspace", summary: "执行命令与输出" },
+  { id: "browser", label: "浏览器", group: "browse", summary: "隔离打开网页，交给 Agent" },
 ] as const;
 
 /** 默认启用的引擎内置工具。 */

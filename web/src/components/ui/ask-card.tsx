@@ -1,4 +1,7 @@
+import { useState } from "react"
 import { cn } from "@/lib/utils"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
 
 /**
  * A decision the agent has put to the user: the question, and its choices as
@@ -19,6 +22,7 @@ function AskCard({
   eyebrow?: string
   className?: string
 }) {
+  const [draft, setDraft] = useState("")
   return (
     <div data-slot="ask-card" className={cn("glass-panel rounded-lg px-3.5 py-3", className)}>
       <p className="text-meta text-status-interrupted">{eyebrow}</p>
@@ -37,6 +41,24 @@ function AskCard({
             </button>
           ))}
         </div>
+      )}
+      {options.length === 0 && onAnswer && (
+        <form
+          className="mt-2.5 flex items-center gap-2"
+          onSubmit={(event) => {
+            event.preventDefault()
+            const answer = draft.trim()
+            if (answer) onAnswer(answer)
+          }}
+        >
+          <Input
+            value={draft}
+            onChange={(event) => setDraft(event.target.value)}
+            placeholder="输入你的回答"
+            aria-label="回答"
+          />
+          <Button type="submit" size="sm" disabled={!draft.trim()}>提交</Button>
+        </form>
       )}
     </div>
   )

@@ -3,6 +3,7 @@
  * 这里不碰 Konva 或 React，便于单测。
  */
 import { generateUUID } from '@/utils/env'
+import { createRunbookState, normalizeRunbookState } from '@/lib/runbook'
 import type {
   ArtboardPreset,
   CanvasFontFamily,
@@ -115,6 +116,7 @@ export function createDefaultProject(name = '未命名设计'): DesignProject {
     artboard: { width: 1080, height: 1080, background: '#FFFFFF' },
     elements: [],
     updatedAt: Date.now(),
+    runbook: createRunbookState('guided'),
   }
 }
 
@@ -432,12 +434,14 @@ export function normalizeDesignProject(value: unknown): DesignProject {
         .filter((element): element is DesignElement => element !== null)
       : [],
   )
+  const runbook = normalizeRunbookState(value.runbook)
   return {
     version: 1,
     name: readString(value.name, '未命名设计', 80),
     artboard,
     elements,
     updatedAt: readNumber(value.updatedAt, Date.now(), 0, Number.MAX_SAFE_INTEGER),
+    ...(runbook ? { runbook } : {}),
   }
 }
 

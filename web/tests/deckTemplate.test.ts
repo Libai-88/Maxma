@@ -127,6 +127,30 @@ describe('模板套用', () => {
     const blankBodies = blank.elements.filter((element) => element.type === 'text' && element.role === 'body')
     expect(blankBodies.length).toBeGreaterThan(0)
     expect(blankBodies.every((element) => element.type === 'text' && element.text.length > 0)).toBe(true)
+
+    const threeCard = pack.pages.find((page) => page.layout === 'three_card')!
+    const cards = slideFromTemplate(threeCard, {
+      aspect: '16:9',
+      themeId: 'midnight',
+      sourceAspect: pack.aspect,
+      title: '三卡',
+      bullets: ['卡片一内容', '卡片二内容', '卡片三内容'],
+    })
+    const cardBodies = cards.elements.filter((element) => element.type === 'text' && element.role === 'body')
+    expect(cardBodies.map((element) => (element.type === 'text' ? element.text : ''))).toEqual([
+      '• 卡片一内容',
+      '• 卡片二内容',
+      '• 卡片三内容',
+    ])
+    const sparse = slideFromTemplate(threeCard, {
+      aspect: '16:9',
+      themeId: 'midnight',
+      sourceAspect: pack.aspect,
+      title: '三卡',
+      bullets: ['只填一张'],
+    })
+    const sparseBodies = sparse.elements.filter((element) => element.type === 'text' && element.role === 'body')
+    expect(sparseBodies.map((element) => (element.type === 'text' ? element.text : ''))).toEqual(['• 只填一张', '', ''])
   })
 
   test('4:3 模板套到 4:3 文档时纵向铺满，元素不被裁切', () => {

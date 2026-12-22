@@ -8,7 +8,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
-import { ArrowUpRight, Square, Text as TextIcon, Trash2, Undo2, X } from 'lucide-react'
+import { ArrowUpRight, LibraryBig, Square, Text as TextIcon, Trash2, Undo2, X } from 'lucide-react'
 import { useDialogFocus } from '@/hooks/useDialogFocus'
 
 import { Button } from '@/components/ui/button'
@@ -55,10 +55,12 @@ export function ScreenshotAnnotator({
   image,
   onClose,
   onSend,
+  onSaveToLibrary,
 }: {
   image: { dataUrl: string; width: number; height: number }
   onClose: () => void
   onSend: (dataUrl: string, comment?: string) => void
+  onSaveToLibrary?: (dataUrl: string) => void
 }) {
   const rootRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -187,6 +189,12 @@ export function ScreenshotAnnotator({
     onSend(canvas.toDataURL('image/png'), comment.trim())
   }
 
+  function saveToLibrary() {
+    const canvas = canvasRef.current
+    if (!canvas || !onSaveToLibrary) return
+    onSaveToLibrary(canvas.toDataURL('image/png'))
+  }
+
   // 全屏模态：焦点移入、Tab 循环、关闭归还。组件只在打开时挂载。
   useDialogFocus(rootRef, true)
 
@@ -244,6 +252,11 @@ export function ScreenshotAnnotator({
           <span>{image.width} × {image.height} · 标注只作用于这张截图，不改动网页</span>
           <div className="flex shrink-0 gap-1">
             <Button variant="outline" size="sm" onClick={onClose}>取消</Button>
+            {onSaveToLibrary && (
+              <Button variant="outline" size="sm" onClick={saveToLibrary}>
+                <LibraryBig className="mr-1 size-3.5" />存入素材库
+              </Button>
+            )}
             <Button size="sm" onClick={save}>加入对话</Button>
           </div>
         </div>

@@ -35,7 +35,7 @@ const LEGACY_WORKSPACE_UI_STORAGE_KEY = 'maxmahere.canvas-ui-state.v1'
 const MAX_PERSISTED_CARDS = 24
 /** 单张卡片内容的最大长度（UTF-16 code units，非字节数）。 */
 const MAX_CARD_CONTENT_LENGTH = 262_144
-const WORKBENCH_TABS: ReadonlySet<WorkbenchTab> = new Set(['reasoning', 'canvas', 'deck', 'files', 'browser', 'changes', 'tasks', 'commands'])
+const WORKBENCH_TABS: ReadonlySet<WorkbenchTab> = new Set(['reasoning', 'canvas', 'deck', 'assets', 'files', 'browser', 'changes', 'tasks', 'commands'])
 export const WORKBENCH_MIN_WIDTH = 320
 export const WORKBENCH_MAX_WIDTH = 860
 const WORKBENCH_DEFAULT_WIDTH = 380

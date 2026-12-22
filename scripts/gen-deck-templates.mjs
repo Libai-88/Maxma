@@ -488,7 +488,7 @@ function main() {
       aspect: data.aspect,
       themeId: pack.themeId,
       pageCount: pages.length,
-      pages: pages.map((page) => ({ layout: page.layout, name: page.name, role: page.role })),
+      pages: pages.map((page, index) => ({ index, layout: page.layout, name: page.name, role: page.role })),
     });
   }
 

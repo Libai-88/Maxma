@@ -19,6 +19,12 @@ import {
   type CanvasAgentApplyResult,
 } from './canvasAgentOperations'
 import { createDesignAssetFromDataUrl } from './useDesignImages'
+import {
+  RUNBOOK_OPERATIONS,
+  applyRunbookOperation,
+  buildBlockers,
+  runbookSummary,
+} from '@/lib/runbook'
 
 const CONTROLLER_WAIT_MS = 6_000
 const POLL_INTERVAL_MS = 50
@@ -109,7 +115,10 @@ async function ensureCanvasReady(sessionKey: string): Promise<CanvasAgentControl
 async function executeRead(controller: CanvasAgentController): Promise<unknown> {
   const project = controller.getProject()
   if (!project) throw new Error('画布项目尚未加载')
-  return summarizeDesignProject(project, controller.getSelectedId())
+  return {
+    ...summarizeDesignProject(project, controller.getSelectedId()),
+    runbook: runbookSummary(project.runbook, project.updatedAt),
+  }
 }
 
 async function executeApply(
@@ -118,9 +127,59 @@ async function executeApply(
 ): Promise<CanvasAgentApplyResult & {
   summary: ReturnType<typeof summarizeDesignProject>
   baseUpdatedAt: number
+  runbook: ReturnType<typeof runbookSummary>
 }> {
   if (!controller.getProject()) throw new Error('画布项目尚未加载')
-  const operations = normalizeAgentOperations(rawArgs.operations)
+  const rawOperations = Array.isArray(rawArgs.operations) ? rawArgs.operations : []
+  const runbookOps = rawOperations.filter((item) => (
+    item && typeof item === 'object' && !Array.isArray(item)
+    && RUNBOOK_OPERATIONS.has(String((item as { op?: unknown }).op ?? ''))
+  ))
+  const contentOps = rawOperations.filter((item) => !runbookOps.includes(item))
+  const before = controller.getProject()!
+  let runbookProject: DesignProject | null = null
+  if (runbookOps.length > 0) {
+    let nextRunbook = before.runbook
+    for (const operation of runbookOps) {
+      nextRunbook = applyRunbookOperation(nextRunbook, operation as Record<string, unknown>)
+    }
+    const committed = controller.commitProject((current) => ({
+      ...current,
+      runbook: nextRunbook!,
+      updatedAt: Date.now(),
+    }), { history: false })
+    runbookProject = committed
+    if (committed) {
+      const blockers = buildBlockers(committed.runbook)
+      if (contentOps.length > 0 && blockers.length > 0) {
+        throw new Error(blockers.map((item) => item.message).join('；'))
+      }
+    }
+  } else {
+    const blockers = buildBlockers(before.runbook)
+    const CONTENT = new Set(['add_text', 'add_shape', 'add_image', 'update', 'remove', 'duplicate', 'clear'])
+    if (contentOps.some((item) => CONTENT.has(String((item as { op?: unknown } | null)?.op ?? ''))) && blockers.length > 0) {
+      throw new Error(blockers.map((item) => item.message).join('；'))
+    }
+  }
+  if (contentOps.length === 0) {
+    const project = runbookProject ?? controller.getProject()!
+    return {
+      project,
+      changed: runbookOps.length > 0,
+      selectedId: controller.getSelectedId(),
+      selectedIds: controller.getSelectedIds(),
+      addedIds: [],
+      changedIds: [],
+      removedIds: [],
+      messages: runbookOps.length > 0 ? ['工作流已更新'] : [],
+      history: false,
+      summary: summarizeDesignProject(project, controller.getSelectedId(), controller.getSelectedIds()),
+      baseUpdatedAt: before.updatedAt,
+      runbook: runbookSummary(project.runbook, project.updatedAt),
+    }
+  }
+  const operations = normalizeAgentOperations(contentOps)
   const first = operations[0]
   if (operations.length === 1 && first && (first.op === 'undo' || first.op === 'redo')) {
     throw new Error(`${first.op} 需要单独调用；本轮 canvas_apply 只接受编辑操作`)
@@ -145,9 +204,10 @@ async function executeApply(
   // 图片落库期间本地可能继续编辑：所有 await 结束后再取最新快照与选区。
   const latest = controller.getProject()
   if (!latest) throw new Error('画布项目尚未加载')
+  const projectForApply = runbookProject ? { ...latest, runbook: runbookProject.runbook } : latest
   const selectedBefore = controller.getSelectedId()
   const selectedIdsBefore = controller.getSelectedIds()
-  const result = applyDesignOperations(latest, operations, selectedBefore, selectedIdsBefore)
+  const result = applyDesignOperations(projectForApply, operations, selectedBefore, selectedIdsBefore)
   // 用 commitProject 的返回值作为回执，不要回读 controller.getProject()：
   // 那条路径读的是 React state，commit 后要到下一次渲染才更新，同步回读会拿到
   // 写入前的旧项目（表现为 addedIds 有值但 summary.elements 为空）。
@@ -164,6 +224,7 @@ async function executeApply(
     project: nextProject,
     baseUpdatedAt: latest.updatedAt,
     summary: summarizeDesignProject(nextProject, result.selectedId, result.selectedIds),
+    runbook: runbookSummary(nextProject.runbook, nextProject.updatedAt),
   }
 }
 

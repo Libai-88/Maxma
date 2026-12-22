@@ -86,8 +86,11 @@ const VALIGN_OPTIONS: Array<{ id: DeckVerticalAlign; label: string }> = [
 const LAYOUT_OPTIONS = [
   { id: 'cover', label: '封面' },
   { id: 'section', label: '章节' },
+  { id: 'agenda', label: '目录' },
   { id: 'title-bullets', label: '要点' },
   { id: 'two-column', label: '两栏' },
+  { id: 'steps', label: '流程' },
+  { id: 'stats', label: '数字' },
   { id: 'quote', label: '引用' },
   { id: 'table', label: '表格' },
   { id: 'chart', label: '图表' },

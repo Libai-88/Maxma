@@ -6,7 +6,7 @@
  * 与套话、排比、标题标点的检查；生成时作为工具返回里的提醒，导出前作为
  * 预检提醒，不阻断用户自己的文字。
  */
-import type { DeckDoc } from '@/types/deck'
+import type { DeckDoc, DeckSlide, DeckTextElement } from '@/types/deck'
 
 export const DECK_COPY_BUDGET = {
   /** 标题视觉字数上限。 */
@@ -22,7 +22,7 @@ export const DECK_COPY_BUDGET = {
 export type DeckCopyField = 'title' | 'subtitle' | 'bullets' | 'quote'
 
 export interface DeckCopyIssue {
-  code: 'TITLE_TOO_LONG' | 'TITLE_TRAILING_PUNCT' | 'TOO_MANY_BULLETS' | 'BULLET_TOO_LONG' | 'CLICHE' | 'DASH_RHETORIC'
+  code: 'TITLE_TOO_LONG' | 'TITLE_TRAILING_PUNCT' | 'TOPIC_TITLE' | 'TOO_MANY_BULLETS' | 'BULLET_TOO_LONG' | 'CLICHE' | 'DASH_RHETORIC' | 'AI_TONE'
   field: DeckCopyField
   index?: number
   message: string
@@ -57,13 +57,31 @@ export function copyUnits(text: string): number {
 }
 
 /** 常见空洞套话：命中即提醒换成具体事实、数字或来源。 */
-const CLICHE_PATTERN = /赋能|闭环|抓手|全面提升|深度融合|智能化转型|全方位|多维度|生态化|矩阵式|打通|壁垒|提质增效|降本增效|颠覆式|革新|重塑|新范式|一站式|无缝衔接/g
+const CLICHE_PATTERN = /赋能|闭环|抓手|全面提升|深度融合|智能化转型|全方位|多维度|生态化|矩阵式|打通|壁垒|提质增效|降本增效|颠覆式|革新|重塑|新范式|一站式|无缝衔接|助力|引领|焕新|数智化|全面升级|显著提升|新引擎|新篇章|新征程|护城河|组合拳|破局|出圈/g
 
 /** 破折号排比：「——」堆出来的解释腔。 */
 const DASH_PATTERN = /——|—{2,}/g
 
+/** AI 模板腔句式：空洞开场、机械总结与对仗句。 */
+const AI_TONE_PATTERNS: Array<{ pattern: RegExp; hint: string }> = [
+  { pattern: /在当今(?:这个)?[^，。]{0,12}(?:时代|社会|环境)/g, hint: '「在当今…时代」开场' },
+  { pattern: /随着[^，。]{1,12}的(?:快速|迅猛|不断|持续)?(?:发展|演进|变化)/g, hint: '「随着…的发展」开场' },
+  { pattern: /总而言之|综上所述|值得注意的是|不难发现|不难看出|众所周知/g, hint: '机械总结句' },
+  { pattern: /不是[^，。]{1,12}而是|并非[^，。]{1,12}而是/g, hint: '「不是…而是…」对仗句' },
+  { pattern: /让我们(?:一起)?(?:走进|来看看|探索|开启)?/g, hint: '「让我们…」引导腔' },
+]
+
 /** 标题结尾标点。 */
 const TITLE_TRAILING_PUNCT = /[\u3002\uff01\uff1f\uff1b\uff0c\u3001.!?;,]\s*$/
+
+/**
+ * 栏目式标题：以「分析 / 概述 / 情况 / 方案」等名词收尾，只说明话题，不给结论。
+ * 来自咨询稿的 action title 纪律：标题应是一句可证伪的结论。
+ */
+const TOPIC_TITLE_SUFFIX = /(?:分析|概述|介绍|情况|说明|汇报|总结|回顾|展望|探讨|研究|方案|规划|讨论|思考|分享|综述|浅析|初探)\s*$/
+
+/** 标题里出现数字、比较或明确动作时，更可能是结论句而不是栏目名。 */
+const CLAIM_HINT = /[0-9%％]|增长|下降|提升|减少|高于|低于|超过|落后|第一|首次|翻倍|持平|亏损|盈利|达成|未达|领先/
 
 function excerptOf(text: string, max = 24): string {
   const clean = text.replace(/\s+/g, ' ').trim()
@@ -102,6 +120,20 @@ function lintText(text: string, field: DeckCopyField, issues: DeckCopyIssue[], i
       excerpt: excerptOf(text),
     })
   }
+  const toneHits = new Set<string>()
+  for (const { pattern, hint } of AI_TONE_PATTERNS) {
+    pattern.lastIndex = 0
+    if (pattern.test(text)) toneHits.add(hint)
+  }
+  if (toneHits.size > 0) {
+    issues.push({
+      code: 'AI_TONE',
+      field,
+      ...(index !== undefined ? { index } : {}),
+      message: `句子像 AI 模板腔（${[...toneHits].join('、')}），换成直接陈述事实、数字或动作`,
+      excerpt: excerptOf(text),
+    })
+  }
 }
 
 export interface DeckCopyInput {
@@ -135,6 +167,14 @@ export function lintSlideCopy(input: DeckCopyInput): DeckCopyIssue[] {
         code: 'TITLE_TRAILING_PUNCT',
         field: 'title',
         message: '标题结尾不带标点',
+        excerpt: excerptOf(title),
+      })
+    }
+    if (TOPIC_TITLE_SUFFIX.test(title) && !CLAIM_HINT.test(title) && copyUnits(title) >= 4) {
+      issues.push({
+        code: 'TOPIC_TITLE',
+        field: 'title',
+        message: '标题像栏目名，不像结论；改成一句带数字或判断的结论（如「复购贡献增长 12%」）',
         excerpt: excerptOf(title),
       })
     }
@@ -175,6 +215,21 @@ export function lintSlideCopy(input: DeckCopyInput): DeckCopyIssue[] {
   return issues
 }
 
+/** 引擎产出的要点正文角色：单栏、双栏与卡片编号都能被文案检查与图文重排读到。 */
+const BULLET_ROLE = /^body(?:-(?:left|right|\d+))?$/
+
+/** 抽取一页里的要点行（去掉模板/旧版式附带的项目符号前缀）。 */
+export function extractSlideBulletLines(slide: Pick<DeckSlide, 'elements'>): string[] {
+  return slide.elements
+    .filter((element): element is DeckTextElement => (
+      element.type === 'text' && BULLET_ROLE.test(element.role ?? '')
+    ))
+    .flatMap((element) => element.text
+      .split('\n')
+      .map((line) => line.replace(/^•\s*/, '').trim())
+      .filter(Boolean))
+}
+
 /** 把检查结果压成一行，附在工具返回的 messages 里给模型看。 */
 export function formatCopyIssues(issues: DeckCopyIssue[]): string[] {
   return issues.map((issue) => `文案提醒：${issue.message}（${issue.excerpt}）`)
@@ -188,15 +243,10 @@ export function lintDeckCopy(deck: DeckDoc): Array<DeckCopyIssue & { slideIndex:
       const found = slide.elements.find((element) => element.type === 'text' && element.role === role)
       return found && found.type === 'text' ? found.text : ''
     }
-    const bulletLines = ['body', 'body-left', 'body-right'].flatMap((role) => (
-      textOf(role).split('\n')
-        .map((line) => line.replace(/^•\s*/, '').trim())
-        .filter(Boolean)
-    ))
     const issues = lintSlideCopy({
       title: textOf('title'),
       subtitle: textOf('subtitle'),
-      bullets: bulletLines,
+      bullets: extractSlideBulletLines(slide),
       quote: textOf('quote'),
     })
     for (const issue of issues) out.push({ ...issue, slideIndex, slideId: slide.id })

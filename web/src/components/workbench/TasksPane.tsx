@@ -1,20 +1,26 @@
 /**
- * TasksPane — 任务/计划面板（P2）。
+ * TasksPane — 会话级任务与决策中心。
  *
- * 不新增第二套任务状态：目标来自 goal_updated，任务来自 task_tracker 工具负载，
- * 计划来自 ChatTurn.planCard。这里只做投影与展示，不修改执行引擎状态。
+ * 待处理提问/审批/计划来自对话轮次，创作阶段来自演示/画布注册的 runbook 快照；
+ * 目标与任务沿用现有投影。这里不新增第二套状态机：所有决策动作回到对话页的
+ * 同一套处理函数，输入框上方的快捷停靠只是同一份数据的另一种呈现。
  */
-
 import { useState } from 'react'
 import { ListTodo, MessageSquarePlus } from 'lucide-react'
 
-import { cn } from '@/lib/utils'
 import { TraceLine, type TraceStatus } from '@/components/ui/trace'
+import { cn } from '@/lib/utils'
+import { pendingInteractionsFromTurns, pendingPlanFromTurns } from '@/lib/pendingInteractions'
+import { normalizeDecisionSession } from '@/lib/taskCenter'
 import type { WorkbenchPaneProps } from './paneProps'
 import { normalizeTasks, recentPlans } from './tasksModel'
+import { PendingInteractionCard, PendingPlanCard } from './TaskDecisionCards'
+import { TaskRunbookCard } from './TaskRunbookCard'
 import { annotationToContextItem, type AnnotationTarget } from '@/context/annotations'
 import { emitContextItem } from '@/context/contextBus'
 import { useAnnotationStore } from '@/stores/annotations'
+import { useTaskRunbooksStore } from '@/stores/taskRunbooks'
+import { useWorkbenchStore } from '@/stores/workbench'
 import { AnnotationComposer } from './AnnotationComposer'
 import { AnnotationTray } from './AnnotationTray'
 
@@ -78,10 +84,20 @@ export function TasksPane({
   allTurns: turns,
   goalState,
   taskTrackerData,
+  onDecisionAction,
 }: WorkbenchPaneProps) {
   const tasks = normalizeTasks(taskTrackerData)
+  const pendingInteractions = pendingInteractionsFromTurns(turns)
+  const pendingPlan = pendingPlanFromTurns(turns)
+  const decisionCount = pendingInteractions.length + (pendingPlan ? 1 : 0)
   const plans = recentPlans(turns).flatMap((turn) => turn.planCard ? [{ turn, plan: turn.planCard }] : [])
-  const empty = !goalState?.goal && tasks.length === 0 && plans.length === 0
+  const decidedPlans = plans.filter(({ plan }) => plan.status !== 'pending')
+  const sessionKey = normalizeDecisionSession(sessionId)
+  const runbookEntries = useTaskRunbooksStore((state) => state.entries)
+  const runbooks = Object.values(runbookEntries)
+    .filter((entry) => entry.sessionKey === sessionKey)
+    .sort((a, b) => Number(a.surface === 'deck') - Number(b.surface === 'deck'))
+  const empty = !goalState?.goal && tasks.length === 0 && decidedPlans.length === 0 && decisionCount === 0 && runbooks.length === 0
   const [annotationDraft, setAnnotationDraft] = useState<{ target: AnnotationTarget; location: string } | null>(null)
 
   function beginPlanAnnotation(planId: string, step: string, index: number, status: string) {
@@ -105,6 +121,12 @@ export function TasksPane({
     if (item) emitContextItem(item)
   }
 
+  function openSurface(surface: 'deck' | 'canvas') {
+    const workbench = useWorkbenchStore.getState()
+    workbench.open()
+    workbench.setTab(surface, sessionId)
+  }
+
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2">
       {annotationDraft && (
@@ -118,12 +140,36 @@ export function TasksPane({
         />
       )}
       <AnnotationTray sessionId={sessionId} filter={PLAN_ANNOTATION_FILTER} title="计划批注" />
+
       {empty && (
         <div className="flex flex-1 flex-col items-center justify-center gap-2 p-6 text-center">
           <ListTodo className="size-7 text-muted-foreground" />
-          <p className="text-caption text-foreground">还没有任务或计划</p>
-          <p className="text-micro text-muted-foreground">用 /goal 设置目标，或让 Agent 在执行中建立任务清单；这里会实时同步。</p>
+          <p className="text-caption text-foreground">还没有任务、阶段或待决定事项</p>
+          <p className="text-micro text-muted-foreground">用 /goal 设置目标，或让 Agent 执行任务；计划、审批、提问与演示/画布的阶段会同步到这里。</p>
         </div>
+      )}
+
+      {decisionCount > 0 && (
+        <section className="flex flex-col gap-2">
+          <h3 className="nd-eyebrow border-b border-[var(--nd-rule-strong)] pb-2">待你决定（{decisionCount}）</h3>
+          {pendingInteractions.map((entry) => (
+            <PendingInteractionCard
+              key={entry.interaction.interactionId}
+              interaction={entry.interaction}
+              onAction={onDecisionAction}
+            />
+          ))}
+          {pendingPlan && (
+            <PendingPlanCard
+              plan={pendingPlan.plan}
+              onRespond={onDecisionAction}
+              onAnnotateStep={(index) => {
+                const step = pendingPlan.plan.steps[index]
+                if (step) beginPlanAnnotation(pendingPlan.plan.planId, step, index, 'pending')
+              }}
+            />
+          )}
+        </section>
       )}
 
       {goalState?.goal && (
@@ -166,10 +212,23 @@ export function TasksPane({
         </section>
       )}
 
-      {plans.length > 0 && (
+      {runbooks.length > 0 && (
+        <section className="flex flex-col gap-2">
+          <h3 className="nd-eyebrow border-b border-[var(--nd-rule-strong)] pb-2">创作进度（{runbooks.length}）</h3>
+          {runbooks.map((entry) => (
+            <TaskRunbookCard
+              key={`${entry.surface}:${entry.sessionKey}`}
+              entry={entry}
+              onOpen={openSurface}
+            />
+          ))}
+        </section>
+      )}
+
+      {decidedPlans.length > 0 && (
         <section className="flex min-h-0 flex-col">
           <h3 className="nd-eyebrow border-b border-[var(--nd-rule-strong)] pb-2">最近计划</h3>
-          {plans.map(({ turn, plan }) => (
+          {decidedPlans.map(({ turn, plan }) => (
             <div key={`${turn.id}-${plan.planId}`} className="border-b border-[var(--nd-rule)] py-2.5 last:border-b-0">
               <div className="flex items-center justify-between gap-2 font-mono text-micro">
                 <span className="text-foreground">计划 {plan.steps.length} 步</span>

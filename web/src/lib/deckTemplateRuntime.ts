@@ -152,26 +152,34 @@ export function slideFromTemplate(
   if (bullets.length > 0 && bodySlots.length > 0) {
     const slotBullets: string[][] = bodySlots.map(() => [])
     const overflow: string[] = []
+    // 多栏/多卡模板按槽位轮流装填：先保证每个槽位都有内容，装不下的再回到前面的槽位补；
+    // 只有一个正文槽时与逐条填充完全一致。
     let cursor = 0
     for (const bullet of bullets) {
       let placed = false
-      while (cursor < bodySlots.length) {
-        const slot = bodySlots[cursor]!.element
-        const assigned = slotBullets[cursor]!
+      for (let attempt = 0; attempt < bodySlots.length; attempt += 1) {
+        const slotIndex = (cursor + attempt) % bodySlots.length
+        const slot = bodySlots[slotIndex]!.element
+        const assigned = slotBullets[slotIndex]!
         const minFont = Math.max(10, Math.round(slot.fontSize * 0.55))
         const candidate = [...assigned, bullet].map((line) => `• ${line}`).join('\n')
         if (assigned.length === 0 || textFitsBox(slot, candidate, minFont)) {
           assigned.push(bullet)
+          cursor = (slotIndex + 1) % bodySlots.length
           placed = true
           break
         }
-        cursor += 1
       }
       if (!placed) overflow.push(bullet)
     }
     bodySlots.forEach((entry, slotIndex) => {
       const assigned = slotBullets[slotIndex]!
-      if (assigned.length === 0) return
+      if (assigned.length === 0) {
+        // 已明确提供要点时，未被用到的模板占位文案不应留在成品页上。
+        entry.element.text = ''
+        touched.delete(entry.index)
+        return
+      }
       entry.element.text = assigned.map((line) => `• ${line}`).join('\n')
       touched.add(entry.index)
     })

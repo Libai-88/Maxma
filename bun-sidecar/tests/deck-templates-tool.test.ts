@@ -10,7 +10,7 @@ describe("deck_templates 工具", () => {
       ok: boolean;
       source: string;
       license: string;
-      packs: Array<{ id: string; pageCount: number; pages: Array<{ layout: string; name: string; role: string }> }>;
+      packs: Array<{ id: string; pageCount: number; pages: Array<{ index: number; layout: string; name: string; role: string }> }>;
     };
     expect(payload.ok).toBe(true);
     expect(payload.source).toBe("hugohe3/ppt-master");
@@ -20,6 +20,9 @@ describe("deck_templates 工具", () => {
       "presentation_core",
       "presentation_core_43",
     ]);
+    for (const pack of payload.packs) {
+      expect(pack.pages.map((page) => page.index)).toEqual(pack.pages.map((_page, index) => index));
+    }
   });
 
   test("每套模板的页数与版式清单一致", async () => {

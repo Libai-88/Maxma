@@ -51,6 +51,7 @@ export const DEFAULT_PANE_ORDER: readonly WorkbenchTab[] = [
   'tasks',
   'canvas',
   'deck',
+  'assets',
   'files',
   'changes',
   'commands',
