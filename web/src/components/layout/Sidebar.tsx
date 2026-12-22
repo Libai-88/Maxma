@@ -77,7 +77,7 @@ export function Sidebar(props: SidebarProps) {
       <DialogTrigger aria-label="打开导航" className={cn('absolute top-1.5 left-1.5 z-30 grid size-9 place-items-center rounded-md hover:bg-accent', focusRing)}>
         <PanelLeft className="size-4" />
       </DialogTrigger>
-      <DialogContent className="top-0 left-0 h-dvh w-[min(280px,84vw)] translate-x-0 translate-y-0 gap-0 rounded-none p-0">
+      <DialogContent motionVariant="drawer-left" className="top-0 left-0 h-dvh w-[min(280px,84vw)] translate-x-0 translate-y-0 gap-0 rounded-none p-0">
         <DialogTitle className="sr-only">导航</DialogTitle>
         <Navigation {...props} mode={mode} onDismiss={() => setOpen(false)} />
       </DialogContent>

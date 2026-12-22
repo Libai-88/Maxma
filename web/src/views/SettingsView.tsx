@@ -171,7 +171,11 @@ export default function SettingsView() {
             changedSections={changedSections}
             summaries={summaries}
           />
-          <main className="settings-main">{renderSection()}</main>
+          <main className="settings-main">
+            <div key={activeSection} className="content-swap-in">
+              {renderSection()}
+            </div>
+          </main>
         </div>
       )}
     </PageFrame>

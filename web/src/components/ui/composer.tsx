@@ -196,7 +196,7 @@ function Composer({
                 : "text-muted-foreground/50 hover:bg-transparent disabled:opacity-100"
           )}
         >
-          <Icon className={cn("size-4", stops && "size-2.5 fill-current")} />
+          <Icon key={stops ? "stop" : "send"} className={cn("trace-icon-enter size-4", stops && "size-2.5 fill-current")} />
         </Button>
       </div>
     </div>

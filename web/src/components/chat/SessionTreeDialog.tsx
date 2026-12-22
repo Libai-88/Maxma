@@ -256,7 +256,7 @@ export function SessionTreeDialog({ sessionId, open, onClose, onNavigated, onFor
                     </div>
                   ) : null}
                 </div>
-                <div className="flex shrink-0 items-center gap-1 opacity-0 transition-opacity duration-fast ease-standard group-hover:opacity-100 focus-within:opacity-100">
+                <div className="flex shrink-0 items-center gap-1 opacity-0 transition-opacity duration-fast ease-standard group-hover:opacity-100 focus-within:opacity-100 max-sm:opacity-100">
                   <Button
                     variant="ghost"
                     size="sm"

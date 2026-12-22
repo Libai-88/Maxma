@@ -76,7 +76,7 @@ export function TraceLine({
         className,
       )}
     >
-      <span data-slot="trace-icon" aria-hidden className="flex size-4 shrink-0 items-center justify-center">
+      <span key={status} data-slot="trace-icon" aria-hidden className="trace-icon-enter flex size-4 shrink-0 items-center justify-center">
         {icon ?? <StatusIcon status={status} />}
       </span>
       <span className="sr-only">{STATUS_TEXT[status]}：</span>

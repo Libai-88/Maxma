@@ -16,7 +16,6 @@ interface DeckStageProps {
   selectedElementId: string | null
   onSelectElement: (elementId: string | null) => void
   onUpdateElement: (elementId: string, patch: Record<string, unknown>) => void
-  onBeginHistory: () => void
   onNotice?: (message: string) => void
 }
 
@@ -46,7 +45,6 @@ export function DeckStage({
   selectedElementId,
   onSelectElement,
   onUpdateElement,
-  onBeginHistory,
   onNotice,
 }: DeckStageProps) {
   const theme = deckTheme(deck.themeId)
@@ -55,6 +53,9 @@ export function DeckStage({
   const [width, setWidth] = useState(0)
   const dragRef = useRef<DragState | null>(null)
   const [dragging, setDragging] = useState(false)
+  const [preview, setPreview] = useState<{ elementId: string; patch: Record<string, unknown> } | null>(null)
+  const previewRef = useRef<{ elementId: string; patch: Record<string, unknown> } | null>(null)
+  const previewFrameRef = useRef(0)
   const lastPatchRef = useRef<{ elementId: string; patch: Record<string, unknown> } | null>(null)
 
   useEffect(() => {
@@ -76,7 +77,19 @@ export function DeckStage({
     return () => observer.disconnect()
   }, [stage.width, stage.height])
 
-  const selected = slide.elements.find((element) => element.id === selectedElementId) ?? null
+  useEffect(() => () => {
+    if (previewFrameRef.current) window.cancelAnimationFrame(previewFrameRef.current)
+  }, [])
+
+  const shownSlide = preview
+    ? {
+        ...slide,
+        elements: slide.elements.map((element) => (
+          element.id === preview.elementId ? { ...element, ...preview.patch } : element
+        )),
+      }
+    : slide
+  const selected = shownSlide.elements.find((element) => element.id === selectedElementId) ?? null
   const scale = width > 0 ? width / stage.width : 1
 
   const startDrag = useCallback((
@@ -87,7 +100,8 @@ export function DeckStage({
     event.preventDefault()
     event.stopPropagation()
     event.currentTarget.setPointerCapture(event.pointerId)
-    onBeginHistory()
+    lastPatchRef.current = null
+    previewRef.current = null
     dragRef.current = {
       mode,
       elementId: selected.id,
@@ -100,47 +114,64 @@ export function DeckStage({
       scale: scale || 1,
     }
     setDragging(true)
-  }, [onBeginHistory, scale, selected])
+  }, [scale, selected])
+
+  const schedulePreview = useCallback((next: { elementId: string; patch: Record<string, unknown> }) => {
+    previewRef.current = next
+    if (previewFrameRef.current) return
+    previewFrameRef.current = window.requestAnimationFrame(() => {
+      previewFrameRef.current = 0
+      setPreview(previewRef.current)
+    })
+  }, [])
 
   const moveDrag = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
     const drag = dragRef.current
     if (!drag) return
     const dx = (event.clientX - drag.startX) / drag.scale
     const dy = (event.clientY - drag.startY) / drag.scale
-    if (drag.mode === 'move') {
-      const patch = {
-        x: Math.round(clampNumber(drag.originX + dx, -stage.width, stage.width)),
-        y: Math.round(clampNumber(drag.originY + dy, -stage.height, stage.height)),
-      }
-      lastPatchRef.current = { elementId: drag.elementId, patch }
-      onUpdateElement(drag.elementId, patch)
-      return
-    }
-    const patch = {
-      width: Math.round(clampNumber(drag.originWidth + dx, 24, stage.width)),
-      height: Math.round(clampNumber(drag.originHeight + dy, 20, stage.height)),
-    }
-    lastPatchRef.current = { elementId: drag.elementId, patch }
-    onUpdateElement(drag.elementId, patch)
-  }, [onUpdateElement, stage.height, stage.width])
+    const patch = drag.mode === 'move'
+      ? {
+          x: Math.round(clampNumber(drag.originX + dx, -stage.width, stage.width)),
+          y: Math.round(clampNumber(drag.originY + dy, -stage.height, stage.height)),
+        }
+      : {
+          width: Math.round(clampNumber(drag.originWidth + dx, 24, stage.width)),
+          height: Math.round(clampNumber(drag.originHeight + dy, 20, stage.height)),
+        }
+    const previous = lastPatchRef.current?.patch
+    const patchRecord = patch as Record<string, unknown>
+    if (previous && Object.keys(patchRecord).every((key) => previous[key] === patchRecord[key])) return
+    const next = { elementId: drag.elementId, patch }
+    lastPatchRef.current = next
+    schedulePreview(next)
+  }, [schedulePreview, stage.height, stage.width])
 
   const endDrag = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
     if (!dragRef.current) return
     if (event.currentTarget.hasPointerCapture(event.pointerId)) {
       event.currentTarget.releasePointerCapture(event.pointerId)
     }
+    if (previewFrameRef.current) {
+      window.cancelAnimationFrame(previewFrameRef.current)
+      previewFrameRef.current = 0
+    }
+    const last = lastPatchRef.current
     dragRef.current = null
+    lastPatchRef.current = null
+    previewRef.current = null
+    setPreview(null)
     setDragging(false)
-  }, [])
+    if (last) onUpdateElement(last.elementId, last.patch)
+  }, [onUpdateElement])
 
   const nudge = useCallback((dx: number, dy: number) => {
     if (!selected) return
-    onBeginHistory()
     onUpdateElement(selected.id, {
       x: Math.round(selected.x + dx),
       y: Math.round(selected.y + dy),
     })
-  }, [onBeginHistory, onUpdateElement, selected])
+  }, [onUpdateElement, selected])
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col" data-deck-stage="true">
@@ -171,7 +202,7 @@ export function DeckStage({
             style={{ width, height: stage.height * scale }}
           >
             <DeckSlideView
-              slide={slide}
+              slide={shownSlide}
               aspect={deck.aspect}
               theme={theme}
               width={width}

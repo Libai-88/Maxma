@@ -72,12 +72,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   // 抽屉/媒体预览只在首次真正打开后才挂载并加载 chunk；
   // 首屏无条件渲染 lazy 仍会立即下载解析，P4 的"用到才加载"因此失效。
   const [drawerEverOpened, setDrawerEverOpened] = useState(false)
+  const [paletteEverOpened, setPaletteEverOpened] = useState(false)
   const mediaOpen = useMediaViewer((s) => s.currentIndex >= 0)
   const [mediaEverOpened, setMediaEverOpened] = useState(false)
   useEffect(() => {
     if (sessionDrawerOpen) setDrawerEverOpened(true)
+    if (paletteOpen) setPaletteEverOpened(true)
     if (mediaOpen) setMediaEverOpened(true)
-  }, [sessionDrawerOpen, mediaOpen])
+  }, [sessionDrawerOpen, paletteOpen, mediaOpen])
   const location = useLocation()
   const frontend = useFrontendStore((state) => state.frontend)
   const hideKannaSidebar = frontend === 'kanna' && location.pathname === '/settings'
@@ -150,10 +152,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <ErrorBoundary resetKey={location.pathname}>{children}</ErrorBoundary>
         </main>
       </div>
-      {paletteOpen && (
-        <div className="motion-overlay-in relative z-[90]">
-          <Suspense fallback={<OverlaySkeleton side="center" />}>
+      {paletteEverOpened && (
+        <div className="relative z-[90]">
+          <Suspense fallback={paletteOpen ? <OverlaySkeleton side="center" /> : null}>
             <GlobalCommandPalette
+              open={paletteOpen}
               onClose={() => setPaletteOpen(false)}
               onOpenSessions={() => setSessionDrawerOpen(true)}
             />

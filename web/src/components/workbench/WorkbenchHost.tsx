@@ -6,7 +6,7 @@
  * 已访问 Pane 保活；关闭工作台只隐藏不卸载。
  */
 
-import { Suspense, lazy, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, lazy, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
 import { AppWindow, ArrowLeft, Maximize2, Minimize2, PictureInPicture2, Search, X } from 'lucide-react'
 
@@ -27,6 +27,7 @@ import {
   type ViewportSize,
 } from '@/lib/windowLayout'
 import type { WorkbenchDecisionPayload, WorkbenchPaneProps } from './paneProps'
+import { WorkbenchPaneSkeleton } from './WorkbenchPaneSkeleton'
 import { WorkbenchPaneShell } from './WorkbenchPaneShell'
 import { PaneOrderStrip } from './PaneOrderStrip'
 import { CommandPalette, PanePicker, type PaletteCommand, type PaneGroup, type PickerSource } from './WorkbenchOverlays'
@@ -73,6 +74,8 @@ export function WorkbenchHost({ isOpen, onArtifactAction, allTurns, sessionId, t
   const [dragWidth, setDragWidth] = useState<number | null>(null)
   const [dragMaxIntent, setDragMaxIntent] = useState(false)
   const [animating, setAnimating] = useState(false)
+  const resizeFrameRef = useRef(0)
+  const pendingWidthRef = useRef<number | null>(null)
   const [viewport, setViewport] = useState<ViewportSize>(() => (
     typeof window === 'undefined' ? { width: 1440, height: 960 } : { width: window.innerWidth, height: window.innerHeight }
   ))
@@ -221,6 +224,10 @@ export function WorkbenchHost({ isOpen, onArtifactAction, allTurns, sessionId, t
     return () => {
       document.body.style.cursor = ''
       document.body.style.userSelect = ''
+      if (resizeFrameRef.current) {
+        window.cancelAnimationFrame(resizeFrameRef.current)
+        resizeFrameRef.current = 0
+      }
     }
   }, [])
 
@@ -282,14 +289,25 @@ export function WorkbenchHost({ isOpen, onArtifactAction, allTurns, sessionId, t
     drag.maxIntent = intent
     const snapped = snapWorkbenchWidth(clampWidth(raw))
     drag.current = snapped
-    setDragMaxIntent(intent)
-    setDragWidth(snapped)
+    setDragMaxIntent((current) => (current === intent ? current : intent))
+    pendingWidthRef.current = snapped
+    if (!resizeFrameRef.current) {
+      resizeFrameRef.current = window.requestAnimationFrame(() => {
+        resizeFrameRef.current = 0
+        if (pendingWidthRef.current !== null) setDragWidth(pendingWidthRef.current)
+      })
+    }
   }
 
   function endResize(event: ReactPointerEvent<HTMLDivElement>, cancelled = false) {
     const drag = dragRef.current
     if (!drag) return
     dragRef.current = null
+    if (resizeFrameRef.current) {
+      window.cancelAnimationFrame(resizeFrameRef.current)
+      resizeFrameRef.current = 0
+    }
+    pendingWidthRef.current = null
     if (event.currentTarget.hasPointerCapture(event.pointerId)) {
       event.currentTarget.releasePointerCapture(event.pointerId)
     }
@@ -360,9 +378,13 @@ export function WorkbenchHost({ isOpen, onArtifactAction, allTurns, sessionId, t
     void window.maxmaDesktop.openPopout({ pane: activeTab, sessionId: sessionId ?? '', title: activeLabel }).catch(() => {})
   }
 
+  const notifyWorkbenchMove = useCallback(() => {
+    window.dispatchEvent(new CustomEvent('maxma:workbench-move'))
+  }, [])
+
   function moveFloatingRect(rect: FloatingRect) {
     workbench.setFloatingRect(rect)
-    window.dispatchEvent(new CustomEvent('maxma:workbench-move'))
+    notifyWorkbenchMove()
   }
 
   const paneProps: WorkbenchPaneProps = useMemo(() => ({
@@ -402,9 +424,12 @@ export function WorkbenchHost({ isOpen, onArtifactAction, allTurns, sessionId, t
           isOpen && 'border-l border-border',
           fullBleed ? 'absolute inset-0 z-20 w-auto bg-background' : 'relative shrink-0 bg-[var(--nd-paper-sunken)]',
           !fullBleed && !dragging && 'transition-[width] duration-base ease-out-quint',
-          fullBleed && isOpen && 'animate-fade-in',
+          narrowOverlay && 'transition-[transform,opacity] duration-base ease-out-quint',
+          narrowOverlay && isOpen && 'workbench-sheet-in',
+          narrowOverlay && !isOpen && 'pointer-events-none translate-x-8 opacity-0',
+          fullBleed && !narrowOverlay && isOpen && 'animate-fade-in',
           dragging && 'select-none',
-          fullBleed && !isOpen && 'hidden',
+          fullBleed && !narrowOverlay && !isOpen && 'hidden',
         )}
         style={fullBleed ? undefined : { width: isOpen ? width : 0 }}
         aria-label="工作台"
@@ -537,15 +562,14 @@ export function WorkbenchHost({ isOpen, onArtifactAction, allTurns, sessionId, t
             onAdd={(trigger) => openPicker('add', trigger)}
             onSelect={selectPane}
           />
-          {pickerOpen && (
-            <PanePicker
-              groups={paneGroups}
-              activeTab={activeTab}
-              source={pickerSource}
-              onSelect={selectPane}
-              onClose={closePicker}
-            />
-          )}
+          <PanePicker
+            open={pickerOpen}
+            groups={paneGroups}
+            activeTab={activeTab}
+            source={pickerSource}
+            onSelect={selectPane}
+            onClose={closePicker}
+          />
         </div>
         <div
           className={cn(
@@ -578,14 +602,9 @@ export function WorkbenchHost({ isOpen, onArtifactAction, allTurns, sessionId, t
                 viewport={viewport}
                 onDockFloating={() => workbench.dockFloatingPane()}
                 onFloatingRectChange={isFloating ? moveFloatingRect : undefined}
+                onFloatingPreview={isFloating ? notifyWorkbenchMove : undefined}
               >
-                <Suspense
-                  fallback={(
-                    <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center">
-                      <p className="text-micro text-muted-foreground">正在加载面板…</p>
-                    </div>
-                  )}
-                >
+                <Suspense fallback={<WorkbenchPaneSkeleton />}>
                   <Pane {...paneInstanceProps} />
                 </Suspense>
               </WorkbenchPaneShell>
@@ -593,7 +612,7 @@ export function WorkbenchHost({ isOpen, onArtifactAction, allTurns, sessionId, t
           })}
         </div>
       </aside>
-      {paletteOpen && <CommandPalette commands={commands} onClose={() => setPaletteOpen(false)} />}
+      <CommandPalette open={paletteOpen} commands={commands} onClose={() => setPaletteOpen(false)} />
     </>
   )
 }

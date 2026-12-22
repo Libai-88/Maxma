@@ -9,6 +9,7 @@ import { useState } from 'react'
 import { ListTodo, MessageSquarePlus } from 'lucide-react'
 
 import { TraceLine, type TraceStatus } from '@/components/ui/trace'
+import { Presence, useRetainedItems } from '@/components/ui/presence'
 import { cn } from '@/lib/utils'
 import { pendingInteractionsFromTurns, pendingPlanFromTurns } from '@/lib/pendingInteractions'
 import { normalizeDecisionSession } from '@/lib/taskCenter'
@@ -90,6 +91,15 @@ export function TasksPane({
   const pendingInteractions = pendingInteractionsFromTurns(turns)
   const pendingPlan = pendingPlanFromTurns(turns)
   const decisionCount = pendingInteractions.length + (pendingPlan ? 1 : 0)
+  const retainedInteractions = useRetainedItems(
+    pendingInteractions,
+    (entry) => entry.interaction.interactionId,
+  )
+  const retainedPlans = useRetainedItems(
+    pendingPlan ? [pendingPlan] : [],
+    (entry) => entry.plan.planId,
+  )
+  const hasDecisionCards = decisionCount > 0 || retainedInteractions.length > 0 || retainedPlans.length > 0
   const plans = recentPlans(turns).flatMap((turn) => turn.planCard ? [{ turn, plan: turn.planCard }] : [])
   const decidedPlans = plans.filter(({ plan }) => plan.status !== 'pending')
   const sessionKey = normalizeDecisionSession(sessionId)
@@ -97,7 +107,7 @@ export function TasksPane({
   const runbooks = Object.values(runbookEntries)
     .filter((entry) => entry.sessionKey === sessionKey)
     .sort((a, b) => Number(a.surface === 'deck') - Number(b.surface === 'deck'))
-  const empty = !goalState?.goal && tasks.length === 0 && decidedPlans.length === 0 && decisionCount === 0 && runbooks.length === 0
+  const empty = !goalState?.goal && tasks.length === 0 && decidedPlans.length === 0 && !hasDecisionCards && runbooks.length === 0
   const [annotationDraft, setAnnotationDraft] = useState<{ target: AnnotationTarget; location: string } | null>(null)
 
   function beginPlanAnnotation(planId: string, step: string, index: number, status: string) {
@@ -149,26 +159,29 @@ export function TasksPane({
         </div>
       )}
 
-      {decisionCount > 0 && (
+      {hasDecisionCards && (
         <section className="flex flex-col gap-2">
           <h3 className="nd-eyebrow border-b border-[var(--nd-rule-strong)] pb-2">待你决定（{decisionCount}）</h3>
-          {pendingInteractions.map((entry) => (
-            <PendingInteractionCard
-              key={entry.interaction.interactionId}
-              interaction={entry.interaction}
-              onAction={onDecisionAction}
-            />
+          {retainedInteractions.map((entry) => (
+            <Presence key={entry.key} open={entry.open}>
+              <PendingInteractionCard
+                interaction={entry.item.interaction}
+                onAction={onDecisionAction}
+              />
+            </Presence>
           ))}
-          {pendingPlan && (
-            <PendingPlanCard
-              plan={pendingPlan.plan}
-              onRespond={onDecisionAction}
-              onAnnotateStep={(index) => {
-                const step = pendingPlan.plan.steps[index]
-                if (step) beginPlanAnnotation(pendingPlan.plan.planId, step, index, 'pending')
-              }}
-            />
-          )}
+          {retainedPlans.map((entry) => (
+            <Presence key={entry.key} open={entry.open}>
+              <PendingPlanCard
+                plan={entry.item.plan}
+                onRespond={onDecisionAction}
+                onAnnotateStep={(index) => {
+                  const step = entry.item.plan.steps[index]
+                  if (step) beginPlanAnnotation(entry.item.plan.planId, step, index, 'pending')
+                }}
+              />
+            </Presence>
+          ))}
         </section>
       )}
 
@@ -258,7 +271,7 @@ export function TasksPane({
                         type="button"
                         aria-label={`批注计划步骤 ${index + 1}`}
                         title="批注此步骤"
-                        className="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-sm text-muted-foreground opacity-0 transition-opacity duration-fast ease-standard hover:bg-accent hover:text-foreground group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none"
+                        className="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-sm text-muted-foreground opacity-0 transition-opacity duration-fast ease-standard hover:bg-accent hover:text-foreground group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none max-sm:opacity-100"
                         onClick={() => beginPlanAnnotation(plan.planId, step, index, stepStatus)}
                       >
                         <MessageSquarePlus className="size-3.5" />

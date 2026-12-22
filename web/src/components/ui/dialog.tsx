@@ -41,17 +41,23 @@ function DialogContent({
   className,
   children,
   showCloseButton = true,
+  motionVariant = "default",
   ...props
 }: DialogPrimitive.Popup.Props & {
   showCloseButton?: boolean
+  motionVariant?: "default" | "drawer-left"
 }) {
+  const motionClass = motionVariant === "drawer-left"
+    ? "duration-180 ease-out-quint data-open:animate-in data-open:fade-in-0 data-open:slide-in-from-left-8 data-closed:opacity-0 data-closed:animate-out data-closed:fade-out-0 data-closed:slide-out-to-left-8"
+    : "duration-180 ease-out-quint data-open:animate-in data-open:fade-in-0 data-open:zoom-in-97 data-closed:opacity-0 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-97"
   return (
     <DialogPortal>
       <DialogOverlay />
       <DialogPrimitive.Popup
         data-slot="dialog-content"
         className={cn(
-          "fixed top-1/2 left-1/2 z-[70] grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-xl bg-popover p-4 text-sm text-popover-foreground ring-1 ring-foreground/10 duration-180 ease-out-quint outline-none sm:max-w-sm data-open:animate-in data-open:fade-in-0 data-open:zoom-in-97 data-closed:opacity-0 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-97",
+          "fixed top-1/2 left-1/2 z-[70] grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-xl bg-popover p-4 text-sm text-popover-foreground ring-1 ring-foreground/10 outline-none sm:max-w-sm",
+          motionClass,
           className
         )}
         {...props}

@@ -3,6 +3,7 @@ import type { KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { Check, Search, X, type LucideIcon } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
+import { trapTabKey, useFocusReturn, usePresence } from '@/components/ui/presence'
 import { cn } from '@/lib/utils'
 import type { WorkbenchTab } from '@/types/workbench'
 import type { WorkbenchPaneGroup, WorkbenchPaneMeta } from './panes'
@@ -16,26 +17,38 @@ export interface PaletteCommand {
 }
 
 export function CommandPalette({
+  open,
   commands,
   onClose,
 }: {
+  open: boolean
   commands: PaletteCommand[]
   onClose: () => void
 }) {
   const [query, setQuery] = useState('')
   const [index, setIndex] = useState(0)
   const inputRef = useRef<HTMLInputElement>(null)
+  const rootRef = useRef<HTMLDivElement>(null)
+  const { mounted, state } = usePresence(open, 140)
+  useFocusReturn(open, rootRef)
   const filtered = commands.filter((command) =>
     `${command.label} ${command.hint}`.toLowerCase().includes(query.trim().toLowerCase()),
   )
 
   useEffect(() => {
-    inputRef.current?.focus()
-  }, [])
+    if (!open) return
+    setQuery('')
+    setIndex(0)
+  }, [open])
 
   useEffect(() => {
     setIndex(0)
   }, [query])
+
+  useEffect(() => {
+    if (!open || !mounted) return
+    inputRef.current?.focus()
+  }, [open, mounted])
 
   const choose = (command: PaletteCommand | undefined) => {
     if (!command) return
@@ -66,16 +79,29 @@ export function CommandPalette({
     }
   }
 
+  if (!mounted) return null
+
   return (
     <div
-      className="motion-overlay-in fixed inset-0 z-[80] flex items-start justify-center bg-background/60 px-4 pt-[16vh] backdrop-blur-sm"
+      ref={rootRef}
+      className="motion-presence fixed inset-0 z-[80] flex items-start justify-center bg-background/60 px-4 pt-[16vh] backdrop-blur-sm"
+      data-presence-state={state}
       onPointerDown={onClose}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape') {
+          event.preventDefault()
+          event.stopPropagation()
+          onClose()
+          return
+        }
+        trapTabKey(event, rootRef.current)
+      }}
     >
       <div
         role="dialog"
         aria-modal="true"
         aria-label="命令面板"
-        className="motion-pop-in w-[min(440px,calc(100vw-2rem))] overflow-hidden rounded-xl border border-border bg-popover text-foreground elev-3"
+        className="motion-presence-pop w-[min(440px,calc(100vw-2rem))] overflow-hidden rounded-xl border border-border bg-popover text-foreground elev-3"
         onPointerDown={(event) => event.stopPropagation()}
       >
         <div className="flex items-center gap-2 border-b border-border px-3 py-2.5">
@@ -133,12 +159,14 @@ export type PaneGroup = {
 export type PickerSource = 'switch' | 'add'
 
 export function PanePicker({
+  open,
   groups,
   activeTab,
   source,
   onSelect,
   onClose,
 }: {
+  open: boolean
   groups: PaneGroup[]
   activeTab: WorkbenchTab
   source: PickerSource
@@ -146,26 +174,42 @@ export function PanePicker({
   onClose: () => void
 }) {
   const firstItemRef = useRef<HTMLButtonElement>(null)
+  const dialogRef = useRef<HTMLDivElement>(null)
+  const { mounted, state } = usePresence(open, 140)
+  useFocusReturn(open, dialogRef)
 
   useEffect(() => {
+    if (!open || !mounted) return
     firstItemRef.current?.focus()
-  }, [])
+  }, [open, mounted])
 
   const keyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (event.key !== 'Escape') return
-    event.preventDefault()
-    event.stopPropagation()
-    onClose()
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      event.stopPropagation()
+      onClose()
+      return
+    }
+    trapTabKey(event, dialogRef.current)
   }
+
+  if (!mounted) return null
 
   return (
     <>
-      <div className="fixed inset-0 z-40" aria-hidden="true" onPointerDown={onClose} />
       <div
+        className="motion-presence fixed inset-0 z-40"
+        data-presence-state={state}
+        aria-hidden="true"
+        onPointerDown={onClose}
+      />
+      <div
+        ref={dialogRef}
         id="workbench-pane-picker"
         role="dialog"
         aria-label="工作台面板"
-        className="motion-pop-in absolute inset-x-2 top-full z-50 mt-1 overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground elev-3"
+        data-presence-state={state}
+        className="motion-presence motion-presence-pop absolute inset-x-2 top-full z-50 mt-1 overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground elev-3"
         onPointerDown={(event) => event.stopPropagation()}
         onKeyDown={keyDown}
       >
@@ -203,6 +247,8 @@ export function PanePicker({
                     data-workbench-pane={pane.id}
                     aria-label={`${active ? '当前面板' : '打开面板'}：${pane.label}`}
                     aria-current={active ? 'page' : undefined}
+                    onPointerEnter={() => void pane.load()}
+                    onFocus={() => void pane.load()}
                     onClick={() => onSelect(pane.id)}
                     className={cn(
                       'flex w-full items-start gap-2.5 rounded-lg px-2 py-2 text-left outline-none transition-colors',

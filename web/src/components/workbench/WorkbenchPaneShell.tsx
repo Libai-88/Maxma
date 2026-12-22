@@ -2,10 +2,19 @@
  * WorkbenchPaneShell — Pane 的统一外壳。
  *
  * 负责：非当前 Pane 仅 hidden 保活；错误只影响当前 Pane；应用内悬浮窗口的
- * 拖动/缩放；以及悬浮状态与停靠状态之间不卸载内容。
+ * 拖动/缩放；浮出/停靠 FLIP 过渡；以及悬浮状态与停靠状态之间不卸载内容。
  */
 
-import { Component, useRef, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
+import {
+  Component,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+} from 'react'
 import { Minimize2, Move } from 'lucide-react'
 
 import type { FloatingRect, ViewportSize } from '@/lib/windowLayout'
@@ -53,6 +62,14 @@ interface WorkbenchPaneShellProps {
   viewport?: ViewportSize
   onDockFloating?: () => void
   onFloatingRectChange?: (rect: FloatingRect) => void
+  /** 拖动过程中的轻量通知（不写 store），让原生浏览器视图跟随。 */
+  onFloatingPreview?: () => void
+}
+
+function prefersReducedMotion(): boolean {
+  return typeof window !== 'undefined'
+    && typeof window.matchMedia === 'function'
+    && window.matchMedia('(prefers-reduced-motion: reduce)').matches
 }
 
 export function WorkbenchPaneShell({
@@ -65,6 +82,7 @@ export function WorkbenchPaneShell({
   viewport,
   onDockFloating,
   onFloatingRectChange,
+  onFloatingPreview,
 }: WorkbenchPaneShellProps) {
   const shellRef = useRef<HTMLDivElement>(null)
   const dragRef = useRef<{
@@ -73,6 +91,59 @@ export function WorkbenchPaneShell({
     startY: number
     startRect: FloatingRect
   } | null>(null)
+  const pendingRectRef = useRef<FloatingRect | null>(null)
+  const frameRef = useRef(0)
+  const floating = Boolean(floatingRect)
+  const lastRectRef = useRef<DOMRect | null>(null)
+  const wasFloatingRef = useRef(floating)
+  const [draftRect, setDraftRect] = useState<FloatingRect | null>(null)
+  const [dragging, setDragging] = useState(false)
+  const [entering, setEntering] = useState(active)
+
+  useEffect(() => {
+    if (!active) {
+      setEntering(false)
+      return
+    }
+    setEntering(true)
+    const timer = window.setTimeout(() => setEntering(false), 140)
+    return () => window.clearTimeout(timer)
+  }, [active])
+
+  useLayoutEffect(() => {
+    const el = shellRef.current
+    if (!el) return
+    const nowFloating = floating
+    const after = el.getBoundingClientRect()
+    const before = lastRectRef.current
+    if (
+      before
+      && wasFloatingRef.current !== nowFloating
+      && !prefersReducedMotion()
+      && typeof el.animate === 'function'
+      && before.width > 0 && before.height > 0
+      && after.width > 0 && after.height > 0
+    ) {
+      const dx = before.left - after.left
+      const dy = before.top - after.top
+      const sx = before.width / after.width
+      const sy = before.height / after.height
+      if (Math.abs(dx) + Math.abs(dy) + Math.abs(1 - sx) + Math.abs(1 - sy) > 0.01) {
+        el.animate([
+          { transform: `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})`, transformOrigin: 'top left' },
+          { transform: 'translate(0, 0) scale(1, 1)', transformOrigin: 'top left' },
+        ], { duration: 200, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' })
+      }
+    }
+    if (after.width > 0 && after.height > 0) lastRectRef.current = after
+    wasFloatingRef.current = nowFloating
+  }, [floatingRect, floating, active])
+
+  useEffect(() => () => {
+    if (frameRef.current) window.cancelAnimationFrame(frameRef.current)
+    document.body.style.cursor = ''
+    document.body.style.userSelect = ''
+  }, [])
 
   function currentViewport(): ViewportSize {
     if (viewport) return viewport
@@ -91,6 +162,8 @@ export function WorkbenchPaneShell({
       startY: event.clientY,
       startRect: floatingRect,
     }
+    pendingRectRef.current = null
+    setDragging(true)
     document.body.style.cursor = mode === 'move' ? 'grabbing' : 'nwse-resize'
     document.body.style.userSelect = 'none'
   }
@@ -103,14 +176,32 @@ export function WorkbenchPaneShell({
     const raw: FloatingRect = drag.mode === 'move'
       ? { ...drag.startRect, x: drag.startRect.x + dx, y: drag.startRect.y + dy }
       : { ...drag.startRect, width: drag.startRect.width + dx, height: drag.startRect.height + dy }
-    onFloatingRectChange(clampFloatingRect(raw, currentViewport()))
+    pendingRectRef.current = clampFloatingRect(raw, currentViewport())
+    if (frameRef.current) return
+    frameRef.current = window.requestAnimationFrame(() => {
+      frameRef.current = 0
+      const next = pendingRectRef.current
+      if (!next) return
+      setDraftRect(next)
+      onFloatingPreview?.()
+    })
   }
 
   function endPointer() {
-    if (!dragRef.current) return
+    const drag = dragRef.current
+    if (!drag) return
     dragRef.current = null
+    if (frameRef.current) {
+      window.cancelAnimationFrame(frameRef.current)
+      frameRef.current = 0
+    }
+    const finalRect = pendingRectRef.current
+    pendingRectRef.current = null
+    setDragging(false)
     document.body.style.cursor = ''
     document.body.style.userSelect = ''
+    setDraftRect(null)
+    if (finalRect && onFloatingRectChange) onFloatingRectChange(finalRect)
   }
 
   function headerKeyDown(event: ReactKeyboardEvent<HTMLElement>) {
@@ -126,21 +217,23 @@ export function WorkbenchPaneShell({
     onFloatingRectChange(clampFloatingRect(next, currentViewport()))
   }
 
-  const visible = active || Boolean(floatingRect)
+  const visible = active || floating
   const label = title ?? '面板'
+  const activeRect = draftRect ?? floatingRect
 
   return (
     <div
       ref={shellRef}
       data-workbench-pane={id}
       data-floating={floatingRect ? 'true' : 'false'}
+      data-floating-dragging={dragging ? 'true' : 'false'}
       className={cn(
         floatingRect
-          ? 'motion-float-in fixed z-30 flex flex-col overflow-hidden rounded-xl border border-border bg-background elev-3'
+          ? 'fixed z-30 flex flex-col overflow-hidden rounded-xl border border-border bg-background elev-3'
           : cn('min-h-0 flex-1 flex-col', visible ? 'flex' : 'hidden'),
       )}
-      style={floatingRect
-        ? { left: floatingRect.x, top: floatingRect.y, width: floatingRect.width, height: floatingRect.height }
+      style={floatingRect && activeRect
+        ? { left: activeRect.x, top: activeRect.y, width: activeRect.width, height: activeRect.height }
         : undefined}
     >
       {floatingRect && (
@@ -171,7 +264,12 @@ export function WorkbenchPaneShell({
           </Button>
         </header>
       )}
-      <div className={cn('min-h-0 flex-1 flex-col', visible ? 'flex' : 'hidden', className)}>
+      <div className={cn(
+        'min-h-0 flex-1 flex-col',
+        visible ? 'flex' : 'hidden',
+        !floatingRect && entering && 'workbench-pane-enter',
+        className,
+      )}>
         <PaneErrorBoundary>{children}</PaneErrorBoundary>
       </div>
       {floatingRect && (

@@ -154,7 +154,7 @@ function TurnBlock({
     <article
       data-message-id={turn.id}
       data-scroll-anchor={turn.userMessage ? 'true' : 'false'}
-      className={cn('group/turn flex flex-col gap-2', !isLast && 'turn-virtual')}
+      className={cn('group/turn flex flex-col gap-2', !isLast && 'turn-virtual', isLast && 'turn-enter')}
       aria-label={turn.userMessage ? '对话轮次' : undefined}
       tabIndex={-1}
     >
@@ -702,7 +702,7 @@ export function ChatWindow(props: ChatWindowProps) {  const { sessionId, turns, 
             />
           ))}
           {isStreaming && !currentTurn?.finalAnswer && (
-            <div role="status" className="-mt-3 flex items-center gap-2 text-muted-foreground" aria-label="正在生成">
+            <div role="status" className="content-swap-in -mt-3 flex items-center gap-2 text-muted-foreground" aria-label="正在生成">
               <StatusGlyph activity={activityOf(currentTurn?.events ?? [])} className="size-4" />
               <DotLoader />
             </div>

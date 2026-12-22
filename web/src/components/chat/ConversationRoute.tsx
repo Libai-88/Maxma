@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { ChevronRight, Route } from 'lucide-react'
+import { usePresence } from '@/components/ui/presence'
 import type { ChatTurn } from '@/types'
 import { cn } from '@/lib/utils'
 import { buildConversationLandmarks, sampleRailLandmarks, type ConversationLandmark } from '@/lib/conversationRoute'
@@ -15,6 +16,7 @@ export function ConversationRoute({ turns, scrollRef }: ConversationRouteProps) 
   const [announcement, setAnnouncement] = useState('')
   const rootRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
+  const panel = usePresence(open, 140)
 
   const landmarks = useMemo(() => buildConversationLandmarks(turns), [turns])
   const railLandmarks = useMemo(() => sampleRailLandmarks(landmarks), [landmarks])
@@ -136,8 +138,12 @@ export function ConversationRoute({ turns, scrollRef }: ConversationRouteProps) 
         })}
       </div>
 
-      {open && (
-        <aside className="conversation-route__panel" aria-label="对话航迹目录">
+      {panel.mounted && (
+        <aside
+          className="conversation-route__panel motion-presence"
+          data-presence-state={panel.state}
+          aria-label="对话航迹目录"
+        >
           <header className="conversation-route__head">
             <div>
               <span className="nd-eyebrow">对话航迹</span>

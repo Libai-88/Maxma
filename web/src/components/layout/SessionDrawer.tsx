@@ -5,6 +5,7 @@ import { useSessionStore } from '@/stores/session'
 import { useChatStore } from '@/stores/chat'
 import { confirmAction } from '@/components/common/ConfirmDialog'
 import { Button } from '@/components/ui/button'
+import { useFocusReturn, usePresence } from '@/components/ui/presence'
 import { filterSessions, formatSessionWhen, sessionTitle, sessionWhen } from '@/lib/sessionMeta'
 import { clampCursor, moveCursor } from '@/lib/listCursor'
 import { windowRange } from '@/components/workbench/fileTreeModel'
@@ -37,8 +38,11 @@ export function SessionDrawer({ open, onClose }: { open: boolean; onClose: () =>
   const [scrollTop, setScrollTop] = useState(0)
   const [viewportHeight, setViewportHeight] = useState(480)
   const listRef = useRef<HTMLDivElement>(null)
+  const rootRef = useRef<HTMLDivElement>(null)
   const searchRef = useRef<HTMLInputElement>(null)
   const scrollRaf = useRef(0)
+  const { mounted, state } = usePresence(open, 200)
+  useFocusReturn(open, rootRef)
 
   const visible = useMemo(() => filterSessions(sessions, query), [sessions, query])
   const windowed = useMemo(
@@ -124,7 +128,7 @@ export function SessionDrawer({ open, onClose }: { open: boolean; onClose: () =>
     }
   }, [open, setHistoryQuery])
 
-  if (!open) return null
+  if (!mounted) return null
 
   const handleCreate = async () => {
     await startNewSession()
@@ -150,7 +154,18 @@ export function SessionDrawer({ open, onClose }: { open: boolean; onClose: () =>
   }
 
   return (
-    <div className="motion-drawer-left-in flex h-full w-64 shrink-0 flex-col border-r border-[var(--nd-rule-strong)] bg-background" aria-label="会话列表">
+    <div
+      ref={rootRef}
+      data-session-drawer="true"
+      data-presence-state={state}
+      aria-hidden={state !== 'open' ? true : undefined}
+      inert={state !== 'open'}
+      className={cn(
+        'motion-presence shrink-0 overflow-hidden transition-[width] duration-base ease-out-quint',
+        state === 'open' ? 'w-64' : 'w-0',
+      )}
+    >
+    <div className="motion-presence-drawer-left flex h-full w-64 shrink-0 flex-col border-r border-[var(--nd-rule-strong)] bg-background" aria-label="会话列表">
       <div className="flex h-14 items-center justify-between border-b border-[var(--nd-rule-strong)] px-4">
         <span className="font-mono text-micro text-muted-foreground">会话</span>
         <div className="flex items-center gap-1">
@@ -292,6 +307,7 @@ export function SessionDrawer({ open, onClose }: { open: boolean; onClose: () =>
           </div>
         )}
       </div>
+    </div>
     </div>
   )
 }

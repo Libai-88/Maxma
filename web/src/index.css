@@ -291,7 +291,13 @@ html[data-code-scale="xlarge"] { --fs-code-scale: 1.16; }
   background: var(--nd-paper-raised);
   box-shadow: var(--nd-shadow-pop);
   transform: translateY(-50%);
-  animation: route-panel-in 150ms var(--nd-ease) both;
+  transition: opacity 140ms var(--ease-standard, cubic-bezier(0.2, 0, 0, 1)), transform 180ms var(--ease-out-quint, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+.conversation-route__panel[data-presence-state='closed'] {
+  opacity: 0;
+  transform: translate(6px, -50%);
+  pointer-events: none;
 }
 
 @keyframes route-panel-in {
@@ -416,7 +422,7 @@ html[data-code-scale="xlarge"] { --fs-code-scale: 1.16; }
 
 @media (prefers-reduced-motion: reduce) {
   .conversation-route__panel {
-    animation: none;
+    transition: none;
   }
 
   .conversation-route__progress > span,

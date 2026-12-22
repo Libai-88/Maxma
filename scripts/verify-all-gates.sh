@@ -115,6 +115,11 @@ ts_out=$(cd web && node scripts/check-type-scale.mjs 2>&1); ts_rc=$?
 say "type scale guard" "$([ "$ts_rc" = 0 ] && echo PASS || echo FAIL)  $(echo "$ts_out" | tail -1)"
 [ "$ts_rc" = 0 ] || FAILS=$((FAILS+1))
 
+# 动效守卫：自定义浮层统一退出过渡、工作台切换与拖拽走本地预览、窄窗滑入与内容切换。
+motion_out=$(cd web && node scripts/check-motion-guard.mjs 2>&1); motion_rc=$?
+say "motion guard" "$([ "$motion_rc" = 0 ] && echo PASS || echo FAIL)  $(echo "$motion_out" | tail -1)"
+[ "$motion_rc" = 0 ] || FAILS=$((FAILS+1))
+
 # 玻璃层数守卫：backdrop-filter 生效声明上限（性能与可读性的硬边界）。
 gw_out=$(cd web && node scripts/check-css-weight.mjs 2>&1); gw_rc=$?
 say "glass weight guard" "$([ "$gw_rc" = 0 ] && echo PASS || echo FAIL)  $(echo "$gw_out" | tail -1)"

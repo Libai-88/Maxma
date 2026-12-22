@@ -416,8 +416,8 @@ export function SessionTabs({ children }: { children?: ReactNode }) {
                       'shrink-0 text-muted-foreground transition-opacity duration-fast ease-standard hover:text-foreground',
                       focusRingInset,
                       isKanna
-                        ? 'mr-1 rounded-full p-1.5 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100'
-                        : cn('rounded-sm p-2.5', active ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100'),
+                        ? 'mr-1 rounded-full p-1.5 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 max-sm:opacity-100'
+                        : cn('rounded-sm p-2.5', active ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 max-sm:opacity-100'),
                     )}
                     aria-label={`关闭会话 ${titleOf(id)}`}
                     onClick={() => void close(id)}

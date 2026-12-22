@@ -10,6 +10,7 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { Copy, ExternalLink, FileWarning, FolderOpen, LibraryBig, Maximize2, Minimize2, Pencil, Plus, Save, X } from 'lucide-react'
 
 import { LoadingState } from '@/components/ui/surface'
+import { useDelayedFlag } from '@/hooks/useDelayedFlag'
 import { StatusDot } from '@/components/ui/status-dot'
 import { extOf, formatBytes } from '@/lib/fileMeta'
 import { formatDate } from '@/lib/datetime'
@@ -219,8 +220,12 @@ function PreviewBody({
   onOfficeSelection?: (selection: OfficeSelection) => void
   onPdfSelection?: (selection: PdfSelection) => void
 }) {
-  if (!preview || preview.kind === 'loading') {
-    return <LoadingState label="加载中…" className="flex-1 justify-center text-caption" />
+  const loading = !preview || preview.kind === 'loading'
+  const showLoading = useDelayedFlag(loading, 150)
+  if (loading) {
+    return showLoading
+      ? <LoadingState label="加载中…" className="flex-1 justify-center text-caption" />
+      : <div className="min-h-0 flex-1" aria-busy="true" />
   }
   if (preview.kind === 'error') {
     return <div className="flex flex-1 items-center gap-2 p-4 text-caption text-destructive"><FileWarning className="size-4 shrink-0" />{preview.message}</div>
@@ -562,17 +567,22 @@ export function FilePreview({
           setRebindingId(annotation.id)
         }}
       />
-      <PreviewBody
-        tab={active}
-        preview={preview}
-        editing={editing}
-        draft={draft}
-        onChangeDraft={onChangeDraft}
-        onSave={onSave}
-        onOpenExternal={onOpenExternal}
-        onOfficeSelection={beginOfficeAnnotation}
-        onPdfSelection={beginPdfAnnotation}
-      />
+      <div
+        key={`${active.path}:${preview?.kind ?? 'loading'}`}
+        className="content-swap-in flex min-h-0 flex-1 flex-col"
+      >
+        <PreviewBody
+          tab={active}
+          preview={preview}
+          editing={editing}
+          draft={draft}
+          onChangeDraft={onChangeDraft}
+          onSave={onSave}
+          onOpenExternal={onOpenExternal}
+          onOfficeSelection={beginOfficeAnnotation}
+          onPdfSelection={beginPdfAnnotation}
+        />
+      </div>
     </div>
   )
 }

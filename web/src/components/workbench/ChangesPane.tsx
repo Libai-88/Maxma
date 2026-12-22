@@ -69,7 +69,7 @@ function PatchView({ diff, onAnnotate }: { diff: GitDiffResult; onAnnotate?: (li
                 type="button"
                 aria-label={`批注第 ${line.newLine ?? line.oldLine ?? index + 1} 行`}
                 title="添加批注"
-                className="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-sm text-muted-foreground opacity-0 transition-opacity duration-fast ease-standard hover:bg-accent hover:text-foreground group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none"
+                className="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-sm text-muted-foreground opacity-0 transition-opacity duration-fast ease-standard hover:bg-accent hover:text-foreground group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none max-sm:opacity-100"
                 onClick={() => onAnnotate(line)}
               >
                 <MessageSquarePlus className="size-3.5" />

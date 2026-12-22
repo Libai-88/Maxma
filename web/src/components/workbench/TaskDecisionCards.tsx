@@ -88,7 +88,7 @@ export function PendingInteractionCard({
 
   return (
     <div
-      className="rounded-xl border border-[var(--nd-rule)] bg-[var(--nd-paper)] p-3"
+      className="content-swap-in rounded-xl border border-[var(--nd-rule)] bg-[var(--nd-paper)] p-3"
       data-decision-id={interaction.interactionId}
       data-decision-kind={approval ? 'approval' : interaction.mode}
       aria-busy={sending || undefined}
@@ -223,7 +223,7 @@ export function PendingPlanCard({
 
   return (
     <div
-      className="rounded-xl border border-[var(--nd-rule)] bg-[var(--nd-paper)] p-3"
+      className="content-swap-in rounded-xl border border-[var(--nd-rule)] bg-[var(--nd-paper)] p-3"
       data-decision-kind="plan"
       data-plan-id={plan.planId}
       aria-busy={sending || undefined}
@@ -245,7 +245,7 @@ export function PendingPlanCard({
                 type="button"
                 aria-label={`批注计划步骤 ${index + 1}`}
                 title="批注此步骤"
-                className="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-sm text-muted-foreground opacity-0 transition-opacity duration-fast ease-standard hover:bg-accent hover:text-foreground group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none"
+                className="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-sm text-muted-foreground opacity-0 transition-opacity duration-fast ease-standard hover:bg-accent hover:text-foreground group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none max-sm:opacity-100"
                 onClick={() => onAnnotateStep(index)}
               >
                 <MessageSquarePlus className="size-3.5" />

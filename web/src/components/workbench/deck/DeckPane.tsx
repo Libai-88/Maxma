@@ -661,7 +661,6 @@ export function DeckPane({ sessionId }: WorkbenchPaneProps) {
                 selectedElementId={deckState.selectedElementId}
                 onSelectElement={deckState.selectElement}
                 onUpdateElement={(elementId, patch) => deckState.updateElement(elementId, patch, slide.id)}
-                onBeginHistory={deckState.beginHistory}
                 onNotice={setNotice}
               />
             )}

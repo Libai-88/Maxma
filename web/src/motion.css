@@ -3,6 +3,67 @@
  * transitions stay with the component that owns them. The global
  * prefers-reduced-motion block in index.css removes these animations.
  */
+
+/* Presence: 挂载后从 closed 翻到 open，关闭时先停在 closed 再卸载。
+   浮层根用 .motion-presence 控制淡入淡出，内部面板用 .motion-presence-* 控制位移。 */
+.motion-presence {
+  transition: opacity 140ms var(--ease-standard, cubic-bezier(0.2, 0, 0, 1));
+}
+.motion-presence[data-presence-state="closed"] {
+  opacity: 0;
+  pointer-events: none;
+}
+.motion-presence-pop,
+.motion-presence-drawer-left,
+.motion-presence-drawer-right {
+  transition: transform 180ms var(--ease-out-quint, cubic-bezier(0.22, 1, 0.36, 1));
+}
+.motion-presence[data-presence-state="closed"] .motion-presence-pop,
+.motion-presence-pop[data-presence-state="closed"] {
+  transform: translateY(-6px) scale(0.985);
+}
+.motion-presence[data-presence-state="closed"] .motion-presence-drawer-left,
+.motion-presence-drawer-left[data-presence-state="closed"] {
+  transform: translateX(-8px);
+}
+.motion-presence[data-presence-state="closed"] .motion-presence-drawer-right,
+.motion-presence-drawer-right[data-presence-state="closed"] {
+  transform: translateX(10px);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .workbench-pane-enter {
+    animation: workbench-pane-enter 120ms var(--ease-out-quint, cubic-bezier(0.22, 1, 0.36, 1));
+  }
+  .workbench-sheet-in {
+    animation: workbench-sheet-in 180ms var(--ease-out-quint, cubic-bezier(0.22, 1, 0.36, 1));
+  }
+  .content-swap-in {
+    animation: content-swap-in 120ms var(--ease-out-quint, cubic-bezier(0.22, 1, 0.36, 1));
+  }
+  .turn-enter {
+    animation: turn-enter 160ms var(--ease-out-quint, cubic-bezier(0.22, 1, 0.36, 1));
+  }
+  .trace-icon-enter {
+    animation: trace-icon-enter 120ms var(--ease-out-quint, cubic-bezier(0.22, 1, 0.36, 1));
+  }
+  @keyframes workbench-pane-enter {
+    from { opacity: 0; transform: translateY(2px); }
+  }
+  @keyframes workbench-sheet-in {
+    from { opacity: 0; transform: translateX(12px); }
+  }
+  @keyframes content-swap-in {
+    from { opacity: 0; }
+  }
+  @keyframes turn-enter {
+    from { opacity: 0; transform: translateY(4px); }
+  }
+  @keyframes trace-icon-enter {
+    from { opacity: 0.4; transform: scale(0.82); }
+  }
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .motion-overlay-in {
     animation: motion-overlay-in 140ms var(--ease-standard, cubic-bezier(0.2, 0, 0, 1)) both;

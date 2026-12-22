@@ -5,7 +5,7 @@
  * 拖动时 1:1 跟随；释放后吸附或进入主/次专注；双击恢复默认比例。
  */
 
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react'
 
 import type { SplitMode } from '@/lib/windowLayout'
@@ -60,8 +60,14 @@ export function SplitFrame({
   } | null>(null)
   const [dragRatio, setDragRatio] = useState<number | null>(null)
   const [dragTarget, setDragTarget] = useState<'primary' | 'secondary' | null>(null)
+  const frameRef = useRef(0)
+  const pendingRef = useRef<{ ratio: number; target: 'primary' | 'secondary' | null } | null>(null)
   const dragging = dragRatio !== null
   const shownRatio = dragRatio ?? ratio
+
+  useEffect(() => () => {
+    if (frameRef.current) window.cancelAnimationFrame(frameRef.current)
+  }, [])
 
   function snap(value: number): number {
     const clamped = clamp(value, minRatio, maxRatio)
@@ -96,13 +102,25 @@ export function SplitFrame({
     const next = clamp(raw, 8, 92)
     drag.current = next
     drag.target = target
-    setDragTarget(target)
-    setDragRatio(Math.round(next))
+    pendingRef.current = { ratio: Math.round(next), target }
+    if (frameRef.current) return
+    frameRef.current = window.requestAnimationFrame(() => {
+      frameRef.current = 0
+      const pending = pendingRef.current
+      if (!pending) return
+      setDragTarget(pending.target)
+      setDragRatio(pending.ratio)
+    })
   }
 
   function finishDrag(cancelled = false) {
     const drag = dragRef.current
     dragRef.current = null
+    if (frameRef.current) {
+      window.cancelAnimationFrame(frameRef.current)
+      frameRef.current = 0
+    }
+    pendingRef.current = null
     document.body.style.cursor = ''
     document.body.style.userSelect = ''
     setDragRatio(null)

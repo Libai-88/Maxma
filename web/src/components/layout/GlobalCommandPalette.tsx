@@ -26,6 +26,7 @@ import {
 
 import { useCapabilitiesStore } from '@/stores/capabilities'
 import { useFrontendStore } from '@/stores/frontend'
+import { useFocusReturn, usePresence } from '@/components/ui/presence'
 import { moveCursor } from '@/lib/listCursor'
 import { parseRecents, pushRecent, withRecents } from '@/lib/commandRecents'
 import { focusComposer } from '@/lib/newSession'
@@ -77,9 +78,11 @@ function isFeatureAvailable(
 }
 
 export function GlobalCommandPalette({
+  open,
   onClose,
   onOpenSessions,
 }: {
+  open: boolean
   onClose: () => void
   onOpenSessions: () => void
 }) {
@@ -91,7 +94,9 @@ export function GlobalCommandPalette({
   const [recents, setRecents] = useState<string[]>(() => parseRecents(safeGetItem(RECENTS_KEY)))
   const inputRef = useRef<HTMLInputElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
-  const restoreFocusRef = useRef<HTMLElement | null>(null)
+  const rootRef = useRef<HTMLDivElement>(null)
+  const { mounted, state } = usePresence(open, 140)
+  useFocusReturn(open, rootRef)
 
   const commands: LauncherCommand[] = [
     {
@@ -150,15 +155,15 @@ export function GlobalCommandPalette({
   const visibleGroups = Array.from(new Set(display.map((command) => command.group)))
 
   useEffect(() => {
-    // 从哪儿按的 Ctrl+K，关掉就回哪儿。否则 Esc 之后焦点掉到 body，
-    // 键盘用户得从头 Tab 一遍才能接着写。
-    restoreFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    if (!open) return
+    setQuery('')
+    setIndex(0)
+  }, [open])
+
+  useEffect(() => {
+    if (!open || !mounted) return
     inputRef.current?.focus()
-    return () => {
-      const previous = restoreFocusRef.current
-      if (previous?.isConnected) previous.focus()
-    }
-  }, [])
+  }, [open, mounted])
 
   useEffect(() => {
     setIndex(0)
@@ -178,9 +183,13 @@ export function GlobalCommandPalette({
     command.run()
   }
 
+  if (!mounted) return null
+
   return (
     <div
-      className="fixed inset-0 z-[90] flex items-start justify-center bg-black/30 px-4 pt-[12vh] backdrop-blur-md"
+      ref={rootRef}
+      className="motion-presence fixed inset-0 z-[90] flex items-start justify-center bg-black/30 px-4 pt-[12vh] backdrop-blur-md"
+      data-presence-state={state}
       onPointerDown={onClose}
       role="presentation"
     >
@@ -188,7 +197,7 @@ export function GlobalCommandPalette({
         role="dialog"
         aria-modal="true"
         aria-label="全局命令面板"
-        className="motion-pop-in w-[min(560px,calc(100vw-2rem))] overflow-hidden rounded-xl border border-[var(--nd-rule-strong)] bg-popover/95 text-foreground elev-3"
+        className="motion-presence-pop w-[min(560px,calc(100vw-2rem))] overflow-hidden rounded-xl border border-[var(--nd-rule-strong)] bg-popover/95 text-foreground elev-3"
         onPointerDown={(event) => event.stopPropagation()}
         onKeyDown={(event) => {
           if (event.key === 'Escape') {

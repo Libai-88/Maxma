@@ -105,7 +105,7 @@ export function DeckSlideRail({
             >
               <div className="flex items-center justify-between gap-1 px-0.5 pb-1">
                 <span className="text-micro tabular-nums text-muted-foreground">{index + 1}</span>
-                <span className="flex items-center gap-0.5 opacity-0 transition-opacity duration-fast group-hover:opacity-100 group-focus-within:opacity-100">
+                <span className="flex items-center gap-0.5 opacity-0 transition-opacity duration-fast group-hover:opacity-100 group-focus-within:opacity-100 max-sm:opacity-100">
                   <button
                     type="button"
                     aria-label={`复制第 ${index + 1} 页`}

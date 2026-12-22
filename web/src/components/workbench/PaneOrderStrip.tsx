@@ -100,6 +100,8 @@ export function PaneOrderStrip({
                   dragClass,
                 )}
                 title={`${label} · 拖动可调整顺序，点击展开面板列表`}
+                onPointerEnter={() => void meta.load()}
+                onFocus={() => void meta.load()}
                 onClick={(event) => onOpenPicker(event.currentTarget)}
               >
                 {ActiveIcon && <ActiveIcon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />}
@@ -125,6 +127,8 @@ export function PaneOrderStrip({
               onDrop={(event) => onDrop(event, tab)}
               onDragEnd={endDrag}
               title={`${label} · 拖动调整顺序`}
+              onPointerEnter={() => void meta.load()}
+              onFocus={() => void meta.load()}
               onClick={() => onSelect(tab)}
               className={cn(
                 'flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors duration-fast hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',

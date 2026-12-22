@@ -163,7 +163,7 @@ export function DeckTemplateGallery({
               role="button"
               tabIndex={0}
               aria-label={`删除模板 ${pack.name}`}
-              className="ml-0.5 rounded p-0.5 opacity-0 transition-opacity duration-fast hover:bg-destructive/15 hover:text-destructive group-hover:opacity-100 focus-visible:opacity-100"
+              className="ml-0.5 rounded p-0.5 opacity-0 transition-opacity duration-fast hover:bg-destructive/15 hover:text-destructive group-hover:opacity-100 focus-visible:opacity-100 max-sm:opacity-100"
               onClick={(event) => { event.stopPropagation(); void removeCustom(pack.id) }}
               onKeyDown={(event) => {
                 if (event.key !== 'Enter' && event.key !== ' ') return
