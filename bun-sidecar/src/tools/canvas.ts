@@ -127,8 +127,7 @@ export function canvasReadTool(context: CanvasToolContext): MaxmaToolDescriptor 
     name: "canvas_read",
     label: "读取设计画布",
     description:
-      "读取当前会话的设计画布：画板尺寸/背景、元素列表（id、类型、名称、坐标、尺寸、文字/颜色/图片资源等）、" +
-      "当前选中元素。改画布前先调用它拿到元素 id；不要凭聊天里的描述猜坐标。",
+      "读取当前设计画布：画板尺寸/背景、元素 id/类型/坐标/文字与颜色、当前选区。改画布前先调用，不要猜 id 或坐标。",
     parameters: { type: "object", properties: {}, additionalProperties: false },
     approval: "read",
     async execute(_toolCallId, rawParams): Promise<MaxmaToolResult> {
@@ -153,20 +152,10 @@ export function canvasApplyTool(context: CanvasToolContext): MaxmaToolDescriptor
     name: "canvas_apply",
     label: "编辑设计画布",
     description:
-      "直接编辑用户眼前的设计画布。一次调用传 operations 数组，按顺序原子执行，只产生一条撤销记录。" +
-      "支持：rename(name) 项目改名；preset(preset=社媒方图/竖版故事/横版封面/A4海报/手机界面/网页首屏) 切画板；" +
-      "artboard(width,height,background) 自定义画板；add_text(text,x,y,width,height,name,fontSize,fontWeight,fontFamily,color,align,lineHeight,letterSpacing,rotation,opacity) 加文字；" +
-      "add_shape(shape=rect|ellipse|line,x,y,width,height,name,fill,stroke,strokeWidth,radius,rotation,opacity,gradient,shadow) 加形状；" +
-      "add_image(imagePath,x,y,width,height,name,fit=cover|contain,radius,rotation,opacity,shadow) 从本地绝对路径加图；" +
-      "gradient={type:\"linear\",angle:180,from:\"#RRGGBB\",to:\"#RRGGBB\"} 线性渐变（angle 0=从下往上，180=从上往下；存在时覆盖 fill），artboard 也接受 gradient 作背景；" +
-      "shadow={color:\"#000000\",blur:24,offsetX:0,offsetY:12,opacity:0.18} 单层投影（形状与图片都支持，全零视为无投影）；" +
-      "update(id,patch) 改属性；remove(id)；duplicate(id)；reorder(id,direction=up|down) 调层级；select(id|null 或 ids:[...]) 设选区；" +
-      "group(ids?) 把至少 2 个元素成组（缺省用当前选区）；ungroup(ids?) 解散这些元素所属的组；" +
-      "align(target=left|hcenter|right|top|vcenter|bottom,ids?) 按**选区包围盒**对齐（元素彼此对齐，不是对齐画板）；" +
-      "distribute(axis=horizontal|vertical,ids?) 等距分布，至少 3 个元素、首尾不动；" +
-      "align/distribute 不传 ids 时用当前选区，所以先 select 再调用，或一次传 ids；clear()。" +
-      "成组后同一 groupId 的元素在界面上整组选中、整组拖动；read 返回的元素带 groupId，改图时不要给同组元素各写一套坐标而破坏相对位置。" +
-      "坐标以画板左上角为 0,0。做完整构图时把全部 add_* 放进同一次调用，不要一次一个元素。",
+      "直接编辑当前设计画布（海报/封面/配图）；一次传 operations 数组（最多 60 条），按顺序原子执行并只留一条撤销。" +
+      "操作：rename、preset、artboard、add_text、add_shape、add_image、update、remove、duplicate、reorder、select、" +
+      "group/ungroup、align/distribute、clear。字段、渐变/投影与排版纪律见技能 canvas。" +
+      "完整构图合并为一次调用；坐标以画板左上角为 0,0。",
     parameters: {
       type: "object",
       properties: {

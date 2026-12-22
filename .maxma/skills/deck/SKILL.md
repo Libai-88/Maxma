@@ -10,6 +10,8 @@ description: 在工作台「演示」面板里制作演示文稿：逐页生成�
 
 ## 工具与顺序
 
+演示工具按需加载：先调用 `tool_search`（查询 `deck`）把这一组加载出来，同一会话加载一次后持续可用。
+
 1. `deck_create(title?, subtitle?, themeId?, aspect?, templateId?)` 建文档，面板会自动打开。
    - `themeId`：`midnight`（深空青）/ `paper`（暖纸）/ `forest`（苔原）/ `clay`（陶土）/ `ink`（墨白）
    - `aspect`：`16:9`（默认）或 `4:3`
@@ -58,6 +60,28 @@ description: 在工作台「演示」面板里制作演示文稿：逐页生成�
 | `blank` | 空白页 | 自行摆元素 |
 
 每页还可以带 `notes`（演讲者备注，用户看得到）。
+
+## deck_apply 操作速查
+
+一次调用传 `operations` 数组，按顺序原子执行，只留一条撤销记录。
+
+- `add_slide(layout,title,subtitle,bullets,notes,table,chart,quote,attribution,image,afterSlideId,index)`
+- `update_slide(slideId, title?,subtitle?,bullets?,notes?,background?,layout?,image?)`
+- `set_image(slideId, image={imagePath,alt?,caption?,fit?}, layout?, elementId?)`：给纯文字页插图会自动套图文版式并保留标题与要点；`image:null` 清除图片
+- `remove_slide(slideId)`、`move_slide(slideId,toIndex)`、`duplicate_slide(slideId)`、`select_slide(slideId)`
+- `set_theme(themeId=midnight|paper|forest|clay|ink)`、`set_title(title,subtitle?)`
+- `add_element(slideId, element={type,x,y,width,height,...})`、`update_element(slideId,elementId,patch)`、`remove_element(slideId,elementId)`
+- `add_image(slideId, imagePath, x,y,width,height,alt,fit)`、`add_table(slideId, rows, x,y,width,height,headerRow)`
+
+图片用工作区内的文件路径；`fit=cover|contain`。文字改长时字号会自动收进文本框，不必手动改 `fontSize`。
+元素字段与 `add_element` 相同：`text`/`shape`/`image`/`table`/`chart`；颜色一律 `#RRGGBB`。
+导出前工作台会自动预检：文字溢出自动收字号，出界/重叠/对比度不足/图表标签截断会提示或拦下。
+
+## 文案纪律
+
+- 标题不超过 14 字且结尾不带标点；每页不超过 3 条要点，每条不超过 22 字；一页只讲一个论点。
+- 不用「赋能/闭环/抓手/全面提升」这类套话，不用破折号排比；数字后面要跟来源。
+- 超出预算会随结果返回「文案提醒」，按提醒改完再继续。
 
 ## 坐标与元素
 

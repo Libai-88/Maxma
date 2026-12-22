@@ -303,12 +303,19 @@ export async function createMaxmaSessionWithExtensions(
   // 读文件时和 loadProjectTrustExtensions 的临时 false 状态打架。
   await resourceLoader.reload({ resolveProjectTrust: async () => projectTrust.trusted });
 
+  const allCustomToolNames = (opts.customTools ?? []).map((tool) => tool.name);
   const directCustomToolNames = (opts.customTools ?? [])
     .filter((tool) =>
       tool.defaultActive !== false &&
       (tool.exposure === undefined || tool.exposure === "direct" || tool.exposure === "model-only")
     )
     .map((tool) => tool.name);
+  // 显式白名单调用方（如 Cowork）点名了某个 deferred 自定义工具时，仍需让它进入
+  // registry，才能由随后的 setActiveToolsByName 激活；不在白名单里的 deferred 工具
+  // 保持不注册，fail-closed 语义不变。
+  const requestedCustomToolNames = opts.tools !== undefined
+    ? allCustomToolNames.filter((name) => opts.tools!.includes(name))
+    : [];
   const activeTools = [
     ...(opts.activeTools ?? MAXMA_DEFAULT_PI_TOOLS),
     // tool_search 扩展注册为 inactive，必须在默认清单里点名激活。
@@ -320,7 +327,7 @@ export async function createMaxmaSessionWithExtensions(
   // 直接自定义工具名并进去，否则这些工具会连 registry 都进不去。未传时
   // 交给 pi 的默认规则，bindExtensions 之后再收窄活动集。
   const explicitTools = opts.tools !== undefined
-    ? [...new Set([...opts.tools, ...directCustomToolNames])]
+    ? [...new Set([...opts.tools, ...directCustomToolNames, ...requestedCustomToolNames])]
     : undefined;
 
   const { session, extensionsResult } = await createAgentSession({

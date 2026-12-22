@@ -38,14 +38,49 @@ function annotationsFor(approval: MaxmaToolDescriptor["approval"]): ToolDefiniti
   return approval === "read" ? { readOnlyHint: true } : { readOnlyHint: false };
 }
 
+/**
+ * 场景化成组工具：默认不声明给模型，由 `tool_search` 按需加载并在会话内保持激活。
+ * 这些工具只在对应场景（演示、画布、Office、文档、代码索引、表情库管理、浏览器）用到，
+ * 常驻声明等于每回合都为用不到的能力付费；约束与用法放在随包技能里，触发提示里引导先搜工具。
+ */
+export const MAXMA_DEFERRED_TOOLS: ReadonlySet<string> = new Set([
+  "deck_create",
+  "deck_templates",
+  "deck_read",
+  "deck_apply",
+  "deck_export",
+  "deck_import",
+  "canvas_read",
+  "canvas_apply",
+  "canvas_export",
+  "read_office_file",
+  "write_office_file",
+  "edit_office_file",
+  "doc_search",
+  "doc_read",
+  "meme_list",
+  "meme_manage",
+  "code_definition",
+  "code_references",
+  "code_symbols",
+  "code_diagnostics",
+  "browser_navigate",
+  "browser_read",
+  "browser_act",
+]);
+
 /** 单个 descriptor → 官方 ToolDefinition（TypeBox parameters + annotations + 签名适配）。 */
-export function adaptDescriptorToPi(descriptor: MaxmaToolDescriptor): ToolDefinition {
+export function adaptDescriptorToPi(
+  descriptor: MaxmaToolDescriptor,
+  exposure?: ToolDefinition["exposure"],
+): ToolDefinition {
   return defineTool({
     name: descriptor.name,
     label: descriptor.label,
     description: descriptor.description,
     parameters: Type.Unsafe(descriptor.parameters) as ToolDefinition["parameters"],
     annotations: annotationsFor(descriptor.approval),
+    ...(exposure ? { exposure } : {}),
     async execute(toolCallId, params) {
       // Maxma 执行体不消费 signal/onUpdate/ctx（纯读写本地文件）
       const result = await descriptor.execute(toolCallId, params as Record<string, unknown>);
@@ -109,7 +144,15 @@ export function buildPiCustomTools(
       deckImportTool(canvas),
     ] : []),
   ];
-  return [...descriptors.map(adaptDescriptorToPi), ...extra];
+  return [
+    ...descriptors.map((descriptor) =>
+      adaptDescriptorToPi(
+        descriptor,
+        MAXMA_DEFERRED_TOOLS.has(descriptor.name) ? "deferred" : undefined,
+      )
+    ),
+    ...extra,
+  ];
 }
 
 /**

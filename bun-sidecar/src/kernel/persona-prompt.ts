@@ -21,11 +21,9 @@ import {
 function genUiPrompt(): string {
   return [
     "## 生成式界面",
-    "要给出**数据、对照、清单或选项**时，用结构化形式一次给完（表格或界面），不要拆成多条短句。",
-    "界面比表格更适合：三项以上要比较、有数量级差异、或要用户点选时——用 `read` 读技能 `genui` 拿组件清单，再用 ```openui 围栏内嵌。",
-    "**写围栏前先 `read` 技能 `genui`**（技能文件是只读的，直接读，不要先问用户要不要读）：组件名、参数形状、动作白名单只在那里有；凭记忆写会用到不存在的组件或自创动作，整块白屏。",
-    "围栏里只写 OpenUI Lang 源码（`root = Stack([...])`），**不要写 JSON**——`{\"root\":\"card\",\"elements\":{...}}` 那种形状解析不了。",
-    "结构之外的话照常用人设的口吻说；两列以内的简单对照用文字或表格就够。",
+    "要给出数据、对照、清单或选项时，优先用结构化形式（表格或界面）一次给完，不要拆成多条短句。",
+    "界面适合三项以上比较、有数量级差异或要用户点选时：先 `read` 技能 `genui`（只读技能直接读，不要问用户）拿组件与动作清单，再用 ```openui 围栏写 OpenUI Lang 源码（如 `root = Stack([...])`，不是 JSON）。",
+    "两列以内简单对照用文字或表格即可。",
   ].join("\n");
 }
 
@@ -43,9 +41,9 @@ function genUiPrompt(): string {
 function canvasPrompt(): string {
   return [
     "## 设计画布",
-    "用户要**做出来一张图**——海报、封面、配图、banner、社媒图、视觉稿、排版样张——时，右侧画布就是交付物，不要只在聊天里描述。",
-    "**先 `read` 技能 `canvas`**（技能文件是只读的，直接读，不要先问用户要不要读）：操作清单、渐变参数、字号与边距尺度只在那里有。然后用 `canvas_read` 拿画板尺寸，把完整构图合并成**一次** `canvas_apply`，最后 `canvas_export` 看图确认没被裁、没重叠。",
-    "只是解释概念、画流程或给数据图表时不要用画布：流程用 mermaid，数据图表用生成式界面。",
+    "用户要做**一张图**（海报、封面、配图、banner、社媒图、视觉稿）时，右侧画布就是交付物，不要只在聊天里描述。",
+    "画布工具按需加载：先 `tool_search` 搜 `canvas`，再 `read` 技能 `canvas`（只读直接读，不要问用户）；然后用 `canvas_read`、一次 `canvas_apply`、`canvas_export` 看图收尾。",
+    "只是解释概念、流程或数据图表时不要用画布：流程用 mermaid，数据图表用生成式界面。",
   ].join("\n");
 }
 
@@ -59,11 +57,9 @@ function deckPrompt(): string {
   return [
     "## 工作台演示文稿",
     "用户要**做一份 PPT / 演示文稿 / 汇报材料**时，右侧「演示」面板就是交付物，不要只在聊天里给大纲，也不要直接写 .pptx 文件。",
-    "流程固定：先 `read` 技能 `deck`（直接读，不要先问），再 `deck_create` 建封面，然后用 `deck_apply` 的 `add_slide` **每次只加一页**逐页生成——用户能实时看到页面出现，也就能在中途喊停或改方向。",
-    "修改已有页面/元素前先 `deck_read` 拿 `slideId` 与 `elementId`，不要猜 ID；编辑已有内容时把上次返回的 `revision` 作为 `baseRevision` 传回，冲突会报错，重新 `deck_read` 后再改。",
-    "最后一页做完再 `deck_export` 导出 .pptx 交付；用户要导入已有 PPT 时用 `deck_import`。",
-    "用户要**正式/对外/有设计感**的成套材料时，先 `deck_templates` 看内置模板，挑一套把 id 传给 `deck_create` 的 `templateId`——比从空白封面逐页拼更接近可用成品。模板自带版式与配色，之后照常用 `deck_apply` 逐页填内容。",
-    "只是解释概念、写大纲或做流程图时不要占用演示面板。",
+    "演示工具按需加载：先 `tool_search` 搜 `deck`，再 `read` 技能 `deck`（只读直接读，不要问用户）。",
+    "流程：`deck_create` 建文档（正式成套材料先 `deck_templates` 挑模板），再用 `deck_apply` 的 `add_slide` **每次只加一页**逐页生成；改已有页先 `deck_read` 拿 ID，并把上次返回的 `revision` 作 `baseRevision` 传回。",
+    "做完用 `deck_export` 导出 .pptx；用户已有 PPT 用 `deck_import`。只是解释概念、写大纲或做流程图时不要占用演示面板。",
   ].join("\n");
 }
 
@@ -178,6 +174,7 @@ function capabilitiesBlock(): string {
     "",
     `可用工具：${tools}`,
     "",
+    "按需工具（deck/canvas/office/doc/代码索引/表情管理/浏览器）默认未加载：需要时先用 `tool_search` 搜工具名或用途，再调用。",
     "以上清单就是你能做的事。不要在清单之外声称有能力，也不要否认清单里已有的能力——",
     "用户会直接验证，说错就是错的。",
   ].join("\n");

@@ -181,12 +181,9 @@ const SLIDE_SEED_SCHEMA = {
   type: "object",
   additionalProperties: true,
   description:
-    "单页内容：layout=cover|section|title-bullets|two-column|quote|closing|table|chart|image-right|image-left|image-top|image-cover|blank；" +
-    "title、subtitle、bullets 字符串数组、notes；table={rows:[[...]],headerRow}；chart={chartType:bar|line|pie,labels,series:[{name,values}]}；quote/attribution；" +
-    "image={imagePath,alt?,caption?,fit:cover|contain}——配 image-right|image-left|image-top|image-cover 使用，图片放进固定槽位并等比裁切；" +
-    "版式由布局引擎负责：字号按实测自动收缩、要点放不下自动分栏，不要自行计算坐标。" +
-    "文案默认遵守：标题不超过 14 字且结尾不带标点、每页不超过 3 条要点、每条不超过 22 字、一页只讲一个论点；" +
-    "不用「赋能/闭环/抓手/全面提升」这类套话，不用破折号排比，数字后面要跟来源；超出预算会在返回的 messages 里提醒。",
+    "单页种子：layout=cover|section|title-bullets|two-column|quote|closing|table|chart|image-right|image-left|image-top|image-cover|blank；" +
+    "title、subtitle、bullets[]、notes；table={rows,headerRow}；chart={chartType,labels,series}；quote/attribution；" +
+    "image={imagePath,alt?,caption?,fit} 配图文版式放入固定槽位。版式与文案规则见技能 deck。",
 };
 
 export function deckTemplatesTool(): MaxmaToolDescriptor {
@@ -194,9 +191,7 @@ export function deckTemplatesTool(): MaxmaToolDescriptor {
     name: "deck_templates",
     label: "查看演示模板",
     description:
-      "列出可用的演示模板包与各自的版式页。返回每套模板的 id、名称、画布比例、页数与页面版式清单。" +
-      "做整份 PPT 前先调用它挑模板，再把 id 传给 deck_create 的 templateId，就能直接得到一套专业版式，" +
-      "不必从空白封面逐页拼。模板来自 hugohe3/ppt-master（MIT）。",
+      "列出内置演示模板包：返回每套的 id、名称、比例、页数与版式页，供 deck_create 的 templateId 使用（来源 hugohe3/ppt-master）。",
     parameters: {
       type: "object",
       properties: {},
@@ -214,12 +209,10 @@ export function deckCreateTool(context: DeckToolContext): MaxmaToolDescriptor {
     name: "deck_create",
     label: "新建演示文稿",
     description:
-      "在当前会话的工作台里新建一份可编辑演示文稿，并自动打开「演示」面板。返回 deckId、revision 与摘要。" +
-      "themeId 可选 midnight/paper/forest/clay/ink；aspect 可选 16:9/4:3。" +
-      "templateId 可传 deck_templates 返回的内置模板包 ID（如 report_core、presentation_core、presentation_core_43），" +
-      "会按该模板整份铺开所有版式页；此时 aspect 与 themeId 缺省跟随模板。" +
-      "做整份 PPT 时：先调用 deck_create 建封面，再用 deck_apply 的 add_slide 每次加一页（每次调用只加一页），" +
-      "这样用户能实时看到页面逐页出现；不要在聊天里只输出 Markdown 或只写 pptx 文件。",
+      "在工作台新建可编辑演示文稿并打开「演示」面板，返回 deckId、revision 与摘要。" +
+      "themeId=midnight|paper|forest|clay|ink；aspect=16:9|4:3；" +
+      "templateId 传 deck_templates 的模板 ID 会整份铺开版式页（缺省跟随模板）。" +
+      "整份 PPT 先用它建文档，再用 deck_apply 每次 add_slide 加一页。",
     parameters: {
       type: "object",
       properties: {
@@ -265,8 +258,7 @@ export function deckReadTool(context: DeckToolContext): MaxmaToolDescriptor {
     name: "deck_read",
     label: "读取演示文稿",
     description:
-      "读取当前工作台演示文稿的标题、主题、版本 revision、每页 slideId 与元素 ID/文字/坐标。" +
-      "修改已有页面或元素前先调用它拿到 slideId 与 elementId，不要猜 ID；add_slide 追加新页可以不需要先读。",
+      "读取当前演示文稿：标题、主题、revision、每页 slideId 与元素 ID/文字/坐标。改已有页或元素前先调用，不要猜 ID。",
     parameters: {
       type: "object",
       properties: {},
@@ -295,27 +287,11 @@ export function deckApplyTool(context: DeckToolContext): MaxmaToolDescriptor {
     name: "deck_apply",
     label: "编辑演示文稿",
     description:
-      "增量编辑用户眼前的演示文稿。一次调用传 operations 数组，按顺序原子执行，只产生一条撤销记录。" +
-      "支持操作：" +
-      "add_slide(layout,title,subtitle,bullets,notes,table,chart,quote,attribution,image,afterSlideId,index)；" +
-      "image={imagePath,alt?,caption?,fit:cover|contain}，配 image-right|image-left|image-top|image-cover 版式使用固定图片槽位；" +
-      "update_slide(slideId, title?,subtitle?,bullets?,notes?,background?,layout?,image?)；" +
-      "set_image(slideId, image={imagePath,alt?,caption?,fit?}, layout?, elementId?)——给纯文字页插入图片会自动套用图文版式并保留标题与要点；图片需工作区内的文件路径；" +
-      "image:null 清除图片；文字改长时字号会自动收进文本框，不需要手动改 fontSize；" +
-      "remove_slide(slideId)；move_slide(slideId,toIndex)；duplicate_slide(slideId)；" +
-      "set_theme(themeId=midnight|paper|forest|clay|ink)；set_title(title,subtitle?)；select_slide(slideId)；" +
-      "add_element(slideId, element={type:'text'|'shape'|'image'|'table'|'chart', x,y,width,height,...})；" +
-      "add_image(slideId, imagePath, x,y,width,height,alt,fit)；" +
-      "update_element(slideId, elementId, patch)；remove_element(slideId, elementId)；" +
-      "add_table(slideId, rows, x,y,width,height,headerRow)。" +
-      "坐标以 1280×720（4:3 为 1280×960）左上角为 0,0。" +
-      "text 元素字段：text,fontSize,fontWeight,fontFamily,color,align,valign,lineHeight,fill；" +
-      "shape：shape=rect|roundRect|ellipse|line,fill,stroke,strokeWidth；" +
-      "chart：chartType=bar|line|pie,labels,series:[{name,values}]。颜色用 #RRGGBB。" +
-      "逐页生成时每页单独调用一次 deck_apply（只含该页 add_slide），让页面实时出现；" +
-      "标题/要点超字数预算、套话或破折号排比会以「文案提醒」随结果返回，按提醒改完再继续；" +
-      "导出前工作台会自动预检（文字溢出自动收字号、出界/重叠/对比度/图表标签截断会提示或拦下）。" +
-      "修改已有内容时传上次返回的 revision 作 baseRevision，冲突会报错并需要 deck_read 后重试。",
+      "增量编辑演示文稿（PPT/幻灯片）；一次传 operations 数组，按顺序原子执行并只留一条撤销。" +
+      "核心操作：add_slide(layout,title,subtitle,bullets,notes,table,chart,quote,attribution,image,afterSlideId,index)、" +
+      "update_slide、set_image(slideId,image={imagePath,fit}|null)、remove_slide/move_slide/duplicate_slide/select_slide、" +
+      "set_theme、set_title、add_element/update_element/remove_element、add_image、add_table；完整字段与边界见技能 deck。" +
+      "逐页生成时每次只放一条 add_slide；改已有内容传 baseRevision，冲突先 deck_read 再重试；导出前自动预检版式与文案。",
     parameters: {
       type: "object",
       properties: {

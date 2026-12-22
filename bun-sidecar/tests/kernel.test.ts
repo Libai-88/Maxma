@@ -261,6 +261,52 @@ describe("kernel: createMaxmaSession", () => {
     }
   });
 
+  test("显式 tools 白名单点名 deferred 自定义工具时仍注册可激活，未点名时不注册", async () => {
+    const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "maxma-tool-allow-"));
+    const deferred = defineTool({
+      name: "deferred_echo",
+      label: "Deferred Echo",
+      description: "Echo text after being discovered by tool_search.",
+      parameters: Type.Object({ text: Type.String() }),
+      exposure: "deferred",
+      async execute(_id, params) {
+        return { content: [{ type: "text" as const, text: params.text }], details: undefined };
+      },
+    });
+    try {
+      const listed = await createMaxmaSession({
+        inMemory: true,
+        cwd: import.meta.dir,
+        agentDir,
+        tools: ["read", "deferred_echo"],
+        customTools: [deferred],
+        mcpServers: [],
+      });
+      try {
+        expect(listed.getToolDefinition("deferred_echo")).toBeDefined();
+        listed.setActiveToolsByName(["read", "deferred_echo"]);
+        expect(listed.getActiveToolNames()).toContain("deferred_echo");
+      } finally {
+        listed.dispose();
+      }
+      const excluded = await createMaxmaSession({
+        inMemory: true,
+        cwd: import.meta.dir,
+        agentDir,
+        tools: ["read"],
+        customTools: [deferred],
+        mcpServers: [],
+      });
+      try {
+        expect(excluded.getToolDefinition("deferred_echo")).toBeUndefined();
+      } finally {
+        excluded.dispose();
+      }
+    } finally {
+      fs.rmSync(agentDir, { recursive: true, force: true });
+    }
+  });
+
   test("read_only 把 MCP codemode 暴露降级为 deferred，其他档位保持原样", () => {
     const entry = {
       name: "demo",

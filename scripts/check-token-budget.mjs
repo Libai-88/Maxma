@@ -28,7 +28,8 @@ const WRITE = process.argv.includes("--write");
 const DEFAULT_COMMENT =
   "上下文/token 预算棘轮基线，由 scripts/check-token-budget.mjs 校验。只准降不准升：" +
   "任一指标高于基线即失败，需要收紧时跑 node scripts/check-token-budget.mjs --write 记账。" +
-  "度量口径见 scripts/token-budget-probe.mjs：工具按最全条件注册统计全部工具 name+description+parameters 的 JSON 字符数；" +
+  "度量口径见 scripts/token-budget-probe.mjs：tool.count/totalChars/max* 只统计直接声明给模型的常驻工具" +
+  "（exposure 为 direct/model-only），tool.deferred* 单独统计按需加载（deferred）工具；" +
   "系统提示词用干净数据目录 + 随包模板人格组装；injection.* 是注入上下文的硬上限。";
 
 /** 同 check-type-budget：本机 PATH 里常没有 bun，找不到就红，绝不静默当成 0。 */

@@ -1,5 +1,5 @@
 {
-  "_comment": "上下文/token 预算棘轮基线，由 scripts/check-token-budget.mjs 校验。只准降不准升：任一指标高于基线即失败，需要收紧时跑 node scripts/check-token-budget.mjs --write 记账。度量口径见 scripts/token-budget-probe.mjs：工具按最全条件注册（含 cowork、写根与 cwd）统计全部工具 name+description+parameters 的 JSON 字符数；系统提示词用干净数据目录 + 随包模板人格组装；injection.* 是注入上下文的硬上限。",
+  "_comment": "上下文/token 预算棘轮基线，由 scripts/check-token-budget.mjs 校验。只准降不准升：任一指标高于基线即失败，需要收紧时跑 node scripts/check-token-budget.mjs --write 记账。度量口径见 scripts/token-budget-probe.mjs：tool.count/totalChars/max* 只统计直接声明给模型的常驻工具（exposure 为 direct/model-only），tool.deferred* 单独统计按需加载（deferred）工具；系统提示词用干净数据目录 + 随包模板人格组装；injection.* 是注入上下文的硬上限。",
   "baseline": {
     "injection.annotationCommentChars": 2000,
     "injection.annotationQuoteChars": 4000,
@@ -7,10 +7,12 @@
     "injection.contextTextChars": 8000,
     "injection.evolutionContextChars": 900,
     "injection.evolutionRules": 3,
-    "systemPrompt.chars": 4784,
-    "tool.count": 30,
-    "tool.maxDescriptionChars": 1426,
-    "tool.maxToolChars": 1852,
-    "tool.totalChars": 18129
+    "systemPrompt.chars": 4473,
+    "tool.count": 10,
+    "tool.deferredChars": 10153,
+    "tool.deferredMaxToolChars": 1256,
+    "tool.maxDescriptionChars": 296,
+    "tool.maxToolChars": 901,
+    "tool.totalChars": 5418
   }
 }

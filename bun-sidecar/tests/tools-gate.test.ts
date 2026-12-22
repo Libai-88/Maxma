@@ -16,6 +16,29 @@ function names(root: string | undefined): string[] {
   }
 }
 
+describe("工具按需加载分组", () => {
+  test("场景化成组工具标为 deferred，常驻组保持直接声明", () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "maxma-deferred-"));
+    const prev = process.env.MAXMA_DATA_DIR;
+    process.env.MAXMA_DATA_DIR = root;
+    try {
+      const session = { sessionId: "t", cwd: root, sendEvent: async () => {} };
+      const tools = buildPiCustomTools(root, [], session, { writeRoots: [root] });
+      const exposureOf = (name: string) => tools.find((t) => t.name === name)?.exposure;
+      for (const name of ["deck_apply", "canvas_apply", "read_office_file", "doc_search", "meme_manage", "code_definition"]) {
+        expect(exposureOf(name)).toBe("deferred");
+      }
+      for (const name of ["remember_memory", "web_search", "send_meme", "list_rules", "code_search", "code_apply_patch"]) {
+        expect(exposureOf(name)).not.toBe("deferred");
+      }
+    } finally {
+      if (prev === undefined) delete process.env.MAXMA_DATA_DIR;
+      else process.env.MAXMA_DATA_DIR = prev;
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("browser 工具的条件装配", () => {
   test("没有 browser-agent.json → 不注册浏览器工具", () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "maxma-gate-"));

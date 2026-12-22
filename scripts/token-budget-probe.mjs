@@ -6,9 +6,10 @@
  * 不依赖本机用户数据（用临时数据目录与只含随包模板的临时 bundle 目录）。
  *
  * 度量口径：
- *   - tool.*        buildPiCustomTools 产出的全部工具（name + description + parameters JSON 字符数）
- *   - systemPrompt  buildPersonaSystemPrompt 在干净随包人格下的字符数
- *   - injection.*   代码里对注入上下文的硬上限（引用条数/单条文本、批注、行为偏好）
+ *   - tool.*          常驻声明给模型的工具（exposure 为 direct/model-only）name+description+parameters JSON 字符数
+ *   - tool.deferred.* 按需加载（deferred）的工具体量：只有 tool_search 命中后才进入活动集，同样要受预算约束
+ *   - systemPrompt    buildPersonaSystemPrompt 在干净随包人格下的字符数
+ *   - injection.*     代码里对注入上下文的硬上限（引用条数/单条文本、批注、行为偏好）
  */
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -48,17 +49,24 @@ try {
     cowork: session,
   });
 
+  const toolSize = (tool) =>
+    JSON.stringify({
+      name: tool.name,
+      description: tool.description,
+      parameters: tool.parameters,
+    }).length;
+  const isResident = (tool) =>
+    tool.exposure === undefined || tool.exposure === "direct" || tool.exposure === "model-only";
+  const residentTools = tools.filter(isResident);
+  const deferredTools = tools.filter((tool) => tool.exposure === "deferred");
+
   let totalChars = 0;
   let maxToolChars = 0;
   let maxToolName = "";
   let maxDescriptionChars = 0;
   let maxDescriptionTool = "";
-  for (const tool of tools) {
-    const size = JSON.stringify({
-      name: tool.name,
-      description: tool.description,
-      parameters: tool.parameters,
-    }).length;
+  for (const tool of residentTools) {
+    const size = toolSize(tool);
     const descriptionChars = typeof tool.description === "string" ? tool.description.length : 0;
     totalChars += size;
     if (size > maxToolChars) {
@@ -68,6 +76,18 @@ try {
     if (descriptionChars > maxDescriptionChars) {
       maxDescriptionChars = descriptionChars;
       maxDescriptionTool = String(tool.name);
+    }
+  }
+
+  let deferredChars = 0;
+  let deferredMaxToolChars = 0;
+  let deferredMaxToolName = "";
+  for (const tool of deferredTools) {
+    const size = toolSize(tool);
+    deferredChars += size;
+    if (size > deferredMaxToolChars) {
+      deferredMaxToolChars = size;
+      deferredMaxToolName = String(tool.name);
     }
   }
 
@@ -81,10 +101,12 @@ try {
   }
 
   const metrics = {
-    "tool.count": tools.length,
+    "tool.count": residentTools.length,
     "tool.totalChars": totalChars,
     "tool.maxToolChars": maxToolChars,
     "tool.maxDescriptionChars": maxDescriptionChars,
+    "tool.deferredChars": deferredChars,
+    "tool.deferredMaxToolChars": deferredMaxToolChars,
     "systemPrompt.chars": systemPromptChars,
     "injection.contextItems": readNumericConst("web/src/context/contextItems.ts", "MAX_CONTEXT_ITEMS"),
     "injection.contextTextChars": readNumericConst("web/src/context/contextItems.ts", "MAX_CONTEXT_TEXT"),
@@ -94,7 +116,15 @@ try {
     "injection.evolutionContextChars": readNumericConst("bun-backend/src/evolution-ledger.ts", "MAX_CONTEXT_CHARS"),
   };
 
-  process.stdout.write(`${JSON.stringify({ metrics, detail: { maxToolName, maxDescriptionTool } })}\n`);
+  process.stdout.write(`${JSON.stringify({
+    metrics,
+    detail: {
+      maxToolName,
+      maxDescriptionTool,
+      deferredMaxToolName,
+      deferredTools: deferredTools.map((tool) => tool.name),
+    },
+  })}\n`);
 } finally {
   try {
     fs.rmSync(tmp, { recursive: true, force: true });
