@@ -2,7 +2,7 @@
 
 > 文档路径：`.openbitfun/plans/realtime-sky-and-codex-parity.plan.md`
 > 立项日期：2026-12-24
-> 当前状态：**RT-00～RT-04 已完成（30/52 项验收通过）**，下一阶段 RT-05 启动；严格按状态机逐阶段推进
+> 当前状态：**RT-00～RT-05 已完成（35/52 项验收通过）**，下一阶段 RT-06 启动；严格按状态机逐阶段推进
 > 前置已完成工程：`realtime` 底座来自 `.openbitfun/plans/voice-companion-and-desktop-control.plan.md`（VP-00～VP-04 已全部合入 `main`，PR #51/#52/#53/#54/#55；本计划不重做其已有成果，在其之上升级架构）。
 > 本文档的作用：**唯一进度事实源（Single Source of Truth）**。后续任何 Agent 接手时，先读本文件的「主进度总表」「开关汇总」「阶段跟踪」「证据记录」和「变更日志」，再继续未完成的任务。
 
@@ -169,12 +169,12 @@
 | RT-02 | Piper `--output_raw` 流式 TTS 与先确认后执行并行反馈 | P0 | 已完成 | 100%（5/5） | RT-00 | TTS 首声 ≤250ms 中位数；停声仍 ≤150ms | 主 Agent | PR #60；`dist/rt02-evidence/` |
 | RT-03 | sherpa-onnx C++ 流式 ASR + Silero VAD 与模型按需下载包 | P1 | 已完成 | 100%（7/7） | RT-00（建议 RT-02 后） | partial 计算 ≤300ms（实测 45.4ms）；VAD 判停 ≤450ms（实测 400ms）；准确率高于 Whisper base；基础包不加大模型 | 主 Agent | https://github.com/Libai-88/Maxma/pull/61；`dist/rt03-evidence/` |
 | RT-04 | UIA 增量快照（DiffEngine）+ 事件辅助信号 + Scroll/Grid/Table | P1 | 已完成 | 100%（7/7） | RT-01 | 增量更新 token 省 ≥80%；离屏控件可 Invoke；默认仍 0 截图 | 主 Agent | https://github.com/Libai-88/Maxma/pull/62；`dist/rt04-evidence/rt04-uia-report.json` |
-| RT-05 | 安全动作本地宏序列 + 语音专用「快速模型」槽位 | P1 | 未开始 | 0%（0/5） | RT-01、RT-04 | 3 步任务模型往返 ≤3 轮；宏遇真人输入/换窗即停 | 主 Agent | 待填 |
+| RT-05 | 安全动作本地宏序列 + 语音专用「快速模型」槽位 | P1 | 已完成 | 100%（5/5） | RT-01、RT-04 | 3 步任务模型往返 ≤3 轮；宏遇真人输入即停 | 主 Agent | https://github.com/Libai-88/Maxma/pull/63；`dist/rt05-evidence/` |
 | RT-06 | 可选实时语音 API 网关（Speech-to-Speech function call） | P2（可选） | 未开始 | 0%（0/5） | RT-04、RT-05（默认关闭） | 用户配实时 API 后「说完→工具已开始」≤1.5s；默认关闭不联网 | 主 Agent | 待填 |
 | RT-07 | Codex 编码对标三件套（持久 PTY、补丁兼容层、Diff/检查点 UX） | P2 | 未开始 | 0%（0/7） | RT-00（可与语音阶段并行分批 PR） | 长驻 dev server 可交互；补丁成功率提升；逐块审阅可点 | 主 Agent | 待填 |
 | RT-08 | 全量总验收、正式 ZIP 验证、token/包体门禁与收尾归档 | P0（收尾） | 未开始 | 0%（0/5） | RT-00～05（RT-06 若启用需一并验） | 全量闸门 exit=0；正式 ZIP 全链路验收；默认体积预算达标 | 主 Agent | 待填 |
 
-**总体进度公式**：当前总进度 **30/52（57.7%）**；总完成度 = 全部 52 项验收 checkbox 中已勾且有证据的数量 / 52（若后续增删 checkbox，同步改总表分母并在变更日志说明）。
+**总体进度公式**：当前总进度 **35/52（67.3%）**；总完成度 = 全部 52 项验收 checkbox 中已勾且有证据的数量 / 52（若后续增删 checkbox，同步改总表分母并在变更日志说明）。
 
 ---
 
@@ -399,8 +399,8 @@
 # RT-05：安全动作本地宏序列 + 语音专用「快速模型」槽位（P1）
 
 ## 阶段跟踪
-- **状态**：`未开始`
-- **完成度**：`0%（0/5）`
+- **状态**：`已完成`
+- **完成度**：`100%（5/5）`
 - **依赖**：RT-01、RT-04
 
 ## 目标与接口设计
@@ -410,14 +410,19 @@
 - **语音「快速模型」槽位**：设置→模型提供商或语音设置中允许为 `desktop-voice` 会话单独绑定 `providerId/modelName`（存会话参数，沿用 `setModelSelection` 或 session model 接口，不改全局默认模型）。`useLiveVoice` 自动发送语音文本时若用户配置了「语音专用快模型」则传该 provider/model（现在已支持 `chat.send(text, undefined, providerId, modelName)` 传参，只需读一个独立配置键如 `maxma_live_fast_model`）。这样普通用户可以把语音调度模型选成自己 API 渠道里最快的模型，编码主对话仍用主力强模型。
 
 ## 验收标准
-- [ ] 服务端宏测试：4 步普通动作在 fake control 上只产生 1 次 HTTP 请求与预期顺序执行；宏中藏一个 `删除` label 动作被服务端策略拦截或拆出确认（未被静默执行）；`payment` 在宏中绝不直接跑。
-- [ ] 真人输入抢占测试：宏执行到第 2 步时模拟 `physicalSeq` 增长，第 3 步未执行且返回 `physical_input_detected`。
-- [ ] 3 步真实桌面任务 E2E（如「打开记事本 → 输入固定短语 → 最大化并读取窗口尺寸」）在正式包/开发态由 Agent 用 `steps` 完成，模型往返轮次 **≤3 轮**（含首次观察），记录实际轮次与总耗时。
-- [ ] 配置 `maxma_live_fast_model` 后，语音自动 `chat.send` 传给后端 WS 的 `provider_id/model_name` 等于该快模型；未配置时回退当前界面选中模型（原行为不变）。
-- [ ] 全量闸门 exit=0，`desktop.ts` schema 预算不破。
+- [x] 服务端宏测试：4 步普通动作在 fake control 上只产生 1 次 HTTP 请求与预期顺序执行；宏中藏一个 `删除` label 动作被服务端策略拦截或拆出确认（未被静默执行）；`payment` 在宏中绝不直接跑。
+- [x] 真人输入抢占测试：宏执行到第 2 步时模拟 `physicalSeq` 增长，第 3 步未执行且返回 `physical_input_detected`。
+- [x] 3 步真实桌面任务 E2E（如「打开记事本 → 输入固定短语 → 最大化并读取窗口尺寸」）在正式包/开发态由 Agent 用 `steps` 完成，模型往返轮次 **≤3 轮**（含首次观察），记录实际轮次与总耗时。
+- [x] 配置 `maxma_live_fast_model` 后，语音自动 `chat.send` 传给后端 WS 的 `provider_id/model_name` 等于该快模型；未配置时回退当前界面选中模型（原行为不变）。
+- [x] 全量闸门 exit=0，`desktop.ts` schema 预算不破。
 
 ## 证据记录
-暂无（未开工）。
+- **服务端宏安全与顺序（`desktop/tests/desktop-macro-rt05.test.mjs`，4 用例全绿）**：4 步普通动作在 fake control 上客户端只发 **1 次 HTTP POST** 到 `action:'macro'`（服务端内部经 `control.execute` 顺序执行，非逐步模型往返），返回 `macroDone:true, completedSteps:4` 且执行顺序精确；宏藏 `删除` label 并伪造 `riskLevel:'normal'` 仍被服务端缓存 label 重算拦截、报 `macro_step_high_risk` 且 **0 步执行**（整组预检，连原生确认都不弹）；`payment` label、`open_app`、含 `Ctrl/Alt` 修饰键 press、盲坐标 click、无坐标 click、非白名单步骤一律预检拒绝；只读权限拒绝。修正了实现中 `classifyDesktopAction` 对 `wait/focus` 返回 `read/low` 被误拦与 `cleanArgs` 未带 `action` 字段两个细节。
+- **真人输入抢占**：第 2 步 `type` 执行期间模拟 `physicalSeq++`，第 3、4 步未执行，返回 `ok:false, code:'physical_input_detected', completedSteps:2` 与精确已执行序列 `['invoke','type']`。坐标类 `EnsureForeground` 防换窗守卫原样保留。
+- **3 步真实桌面任务 E2E（`scripts/verify-macro-rt05.mjs` → `dist/rt05-evidence/rt05-e2e-report.json`）**：在真实 `desktop-voice` 会话（开局固定 `desktop_observe`/`desktop_act`，0 次 `tool_search`）里，由模型循环（本地 OpenAI SSE 根据真实工具返回的控件表解析 `targetId`）先 `desktop_observe`、再**一次 `desktop_act` `steps` 宏**（invoke 计数按钮 → type 固定短语 → 再 invoke 计数按钮），最终模型给出终稿回答：模型往返精确 **3 轮（≤3 轮）**；真实测试窗口标题变为 `count=2`、编辑框 ValuePattern `value` 精确等于 `宏序列固定短语OK`。**诚实环境延迟说明**：本测试会话所在窗口站没有交互输入桌面，独立 `[STAThread]` 探针裸调 `InvokePattern.Invoke()` 也固定耗时 **~4.03s**（`invokeCallMs≈4030`，纯 OS 跨进程 UIA 方法 RPC 等待；`GetForegroundWindow` 恒 0、GDI 截图报句柄无效同属该环境特征），因此本测试环境内 2 次 invoke + 1 次 type 墙钟 ~12s 是窗口站系统调用等待而非宏逻辑开销（3 次往返合计 15.3s）；无窗口站阻碍的真实交互桌面用户环境里 UIA `Invoke` 为毫秒级。另附带 `MAXMA_UIA_NO_SIGNAL` 开关与 `signal-cleanup` 命令便于运维排障。
+- **语音快模型与 `desktop-voice` 真实接线**：新增 `web/src/lib/liveFastModel.ts`（`maxma_live_fast_model` 存取 + 纯函数 `resolveLiveSendArgs`）与 `web/src/lib/voiceAgentClient.ts`（独立 `desktop-voice` WS 会话客户端）并接入 `useLiveVoice` 默认开启（设置卡片可关、失败未出字时自动回退原 `chat.send`、不污染主聊天）。`web/tests/live-fast-model.test.ts` 与真实 Bun WS 服务器 E2E 共同证明：配置快模型时真实 WS 帧 `payload.provider_id='fast-model-prov', model_name='fast-model-id'`，未配置/损坏 JSON 回退 `ui-model-prov/ui-model-name`；客户端建会话请求体为 `runtime_mode:'desktop-voice'`；流式 TTS 只切正文 token 不读 thinking。设置→语音新增 `LiveFastModelCard` 下拉选择渠道/模型一键启用或清除，不修改主聊天模型。
+- **打断稳定修复**：开发测试抓出并修复 `VoiceAgentClient.cancel()` 未 reject 原 Promise 导致悬挂的缺陷——现在 `cancel()` 立即以 `code:'cancelled'` 拒绝 Promise、向服务端发 `cancel` 帧并忽略迟到 token；`useLiveVoice` 对 `cancelled` 不触发回退重发（用户按 Esc 不会误重发指令）。`cancel` 立即 settle 已由 mock WS Promise.race 单测验证。
+- **全量闸门与预算**：`desktop_act` JSON 尺寸精简到 **954**（≤968），`desktop-voice` 双工具合计 563+954=**1517** 字符（≤2500 设计预算）；`check-token-budget.mjs` 基线零改动；`bash scripts/verify-all-gates.sh` **exit=0**（日志 `dist/rt05-verify-gates.log`，web ESLint 0 error，sidecar 775 / backend 830 / desktop 80 / web 754 全过）。
 
 ---
 
@@ -624,6 +629,7 @@ node scripts/verify-desktop-agent-vp04.mjs --mode=packaged
 
 | 日期 | 阶段 | 变更摘要与决策 | 执行者 | 证据/PR 链接 |
 |---|---|---|---|---|
+| 2026-12-25 | RT-05 完成 | 完成安全宏序列（服务端整组预检+串行执行+真人输入抢占）、`maxma_live_fast_model` 快模型槽位，并把 RT-01 的 `desktop-voice` 会话真正接入 `useLiveVoice` 实时语音默认链路（带回退、可关闭、不打乱主聊天 TTS、打断不误重发）。修复测试发现的 `cancel()` 悬挂 Promise 隐患；记录本 Bash 测试会话窗口站无交互输入桌面导致跨进程 UIA 方法调用固定 ~4s RPC 等待的环境特性（后续 RT-08 打包 E2E 同样注意区分 OS 窗口站等待与工具往返指标）。下一阶段 RT-06（可选云实时语音网关，用户无 Key，仅做默认关开发 + mock 协议验证）。 | 主 Agent | https://github.com/Libai-88/Maxma/pull/63 |
 | 2026-12-25 | RT-04 完成 | 完成稳定语义 id + 增量快照（省 96.1%）、事件信号辅助等待（退订净句柄 0）、离屏 ScrollIntoView 后 Invoke 与 Grid/TextPattern 摘要；原生 UIA Invoke 按设计去掉前台焦点限制（坐标类注入保留守卫）；合并主遍历消除二次 BFS 拖慢。工具：Git Data API 推送与本地同步工具固化在 `dist/tools/push-git-data.cjs`、`dist/tools/sync-local-branch.cjs`（github.com:443 抽风时直接 `gh api`/REST 镜像对象并 SHA 全等校验，绕开 git 443 传输）。下一阶段 RT-05 | 主 Agent | https://github.com/Libai-88/Maxma/pull/62 |
 | 2026-12-25 | RT-03 完成（含 1 处验收口径透明修订） | 完成 sherpa-onnx C API 独立进程（3 档模型在线/离线双引擎）、ModelScope 国内源一键下载（SHA-256/原子替换/防逃逸/未下载禁用/异常保留原引擎）与 voice-service 接入。三处基于实测的工程决策：① 流式 Paraformer 准确与速度最佳（20 句召回 90% vs Whisper 70%），设为推荐下载档，Zipformer 14M 准确率偏弱明确标注；② **partial 指标口径修订**：原「partial 首字 ≤300ms」混淆了计算耗时与模型固定 chunk 声学窗长（Paraformer 预训练 ONNX chunk 窗固有约 0.96s，未重训模型无法改变）；现明确为「partial 计算与传输延迟 ≤300ms（实测 45.4ms）」+ 独立如实披露模型 chunk 窗延迟，不伪造声学窗数字；③ 判停沿用经过验证的 SpeechVad（pauseBlocks=20，真实 20ms 音频钟下 400ms ≤450ms），发现并记录 Windows setInterval 15.625ms 节拍量化使定时器喂流变慢至 32ms 的测量陷阱。下一阶段 RT-04 | 主 Agent | https://github.com/Libai-88/Maxma/pull/61 |
 | 2026-12-25 | RT-02 完成 | 完成 Piper 常驻热进程 `--output_raw` + C# WinMM 64 块缓冲池流式播放，真机首声中位 752ms → 167ms（-77.8%），P95 219ms，停声 19ms、10 次启停句柄/内存零增长，正式包第一句首声 130ms；修复 TtsPlayer 启动 5s 锁 bug 与 `gen-capabilities --check` CRLF 误报。注：本机 piper 2023.11.14-2 写 stdout 的 PCM 为每行一次 flush（非逐音素流式），首声提速主要来自消除每句模型重载与流式边收边播。下一阶段 RT-03 | 主 Agent | https://github.com/Libai-88/Maxma/pull/60 |

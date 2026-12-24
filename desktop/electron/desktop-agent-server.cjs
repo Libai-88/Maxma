@@ -40,6 +40,9 @@ function cleanArgs(action, args) {
   str('appName', 100);
   str('text', 4000);
   if (typeof args.sinceSnapshot === 'boolean') out.sinceSnapshot = args.sinceSnapshot;
+  if (action === 'macro' && Array.isArray(args.steps)) {
+    out.steps = args.steps.slice(0, 6).map((s) => { const sa = s && typeof s.action === 'string' ? s.action : ''; const c = cleanArgs(sa, s && typeof s === 'object' ? s : {}); c.action = sa; return c; });
+  }
   num('x'); num('y'); num('delta'); num('hwnd'); num('expectedWindow'); num('ms'); num('maxControls'); num('maxWidth');
   if (Array.isArray(args.keys)) out.keys = args.keys.slice(0, 4).map((k) => String(k).slice(0, 20));
   if (action === 'focus') { /* focus 用 processName/title/hwnd */ }
@@ -59,12 +62,79 @@ function startDesktopAgentServer({ control, dataDir, logger = console, now = () 
     res.end(JSON.stringify(obj));
   }
 
+  const MACRO_STEP_ACTIONS = new Set(['focus', 'invoke', 'type', 'click', 'scroll', 'press', 'wait']);
+  const sleepMs = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  function macroReject(code, error, stepIndex = 0) {
+    return { ok: false, code, error, stepIndex, completedSteps: 0, results: [], retryable: false };
+  }
+
+  async function runMacro(clean, args, mode) {
+    const steps = Array.isArray(clean.steps) ? clean.steps : [];
+    if (steps.length < 2 || steps.length > 4) return macroReject('invalid_args', '安全宏 steps 需 2–4 步');
+    const macroWin = Number(args.expectedWindow || clean.expectedWindow || 0) || 0;
+
+    // 第一步：整组预检（在执行任何动作前完成全部安全策略重算；不信任模型自报 riskLevel 洗白）
+    for (let i = 0; i < steps.length; i++) {
+      const st = steps[i];
+      const sa = String(st.action || '');
+      if (!MACRO_STEP_ACTIONS.has(sa)) {
+        return macroReject('macro_step_forbidden', '宏第 ' + (i + 1) + ' 步动作不允许（仅限 focus/invoke/type/click/scroll/press/wait；open_app/payment/delete 等请拆单步审批）', i);
+      }
+      if (sa === 'press') {
+        const keys = Array.isArray(st.keys) ? st.keys : [];
+        if (!keys.length || keys.some((k) => /ctrl|alt|meta|win|command/i.test(String(k)))) {
+          return macroReject('macro_step_forbidden', '宏内 press 禁止修饰键组合（Ctrl/Alt/Win 等），请拆单步执行', i);
+        }
+      }
+      if ((sa === 'invoke' || sa === 'type') && !st.targetId) return macroReject('invalid_args', '宏内 ' + sa + ' 必须提供 targetId', i);
+      if (sa === 'type' && !(typeof st.text === 'string' && st.text.length > 0)) return macroReject('invalid_args', '宏内 type 需要非空 text', i);
+      if (sa === 'click') {
+        const cLabel = st.targetId ? control.getCachedControl(st.targetId)?.name : '';
+        if (!st.targetId || !cLabel || !Number.isFinite(st.x) || !Number.isFinite(st.y)) return macroReject('macro_step_forbidden', '宏内 click 需带缓存 label 的 targetId 且提供 x/y 坐标（建议优先 invoke）', i);
+      }
+      const saArgs = { ...st, permissionMode: mode };
+      const cached = st.targetId ? control.getCachedControl(st.targetId) : null;
+      const risk = classifyDesktopAction(sa, saArgs, cached?.name || '');
+      if (risk.nativeConfirm || ['payment', 'delete', 'send'].includes(String(risk.risk))) {
+        return macroReject('macro_step_high_risk', '宏第 ' + (i + 1) + ' 步被服务端判定为 ' + risk.risk + ' 风险（' + risk.reason + '），已整组拒绝，请拆为单步原生确认', i);
+      }
+      if (sa === 'wait' && Number(st.ms || 0) > 800) return macroReject('invalid_args', '宏内 wait 步 ms 不能超过 800', i);
+    }
+
+    // 第二步：串行执行，每步前与步骤间隔后均检查 physicalSeq 真人键鼠抢占
+    const seq0 = control.getPhysicalSeq();
+    const results = [];
+    for (let i = 0; i < steps.length; i++) {
+      if (control.getPhysicalSeq() !== seq0) {
+        return { ok: false, code: 'physical_input_detected', error: '宏执行期间检测到真人键鼠输入，已停止后续步骤', completedSteps: i, results, retryable: false };
+      }
+      const st = steps[i];
+      const stepArgs = { ...st, permissionMode: mode, ...(macroWin > 0 ? { expectedWindow: macroWin } : {}) };
+      const r = await runAction(st.action, stepArgs);
+      if (!r || r.ok === false) {
+        return {
+          ok: false, code: r?.code || 'macro_step_failed',
+          error: r?.error || ('宏第 ' + (i + 1) + ' 步执行失败，后续步骤未执行'),
+          completedSteps: i, stoppedAtStep: i, results, retryable: false,
+        };
+      }
+      const d = r.data && typeof r.data === 'object' ? r.data : {};
+      const brief = { step: i + 1, action: st.action, ok: true };
+      for (const k of ['invoked', 'method', 'typed', 'pressed', 'clicked', 'waited', 'focused', 'scrolled']) if (d[k] !== undefined) brief[k] = d[k];
+      results.push(brief);
+      if (i < steps.length - 1) await sleepMs(80);
+    }
+    return { ok: true, data: { macroDone: true, completedSteps: steps.length, results } };
+  }
+
   async function runAction(action, args) {
     const clean = cleanArgs(action, args);
     const mode = typeof args?.permissionMode === 'string' ? args.permissionMode : 'ask';
     if (mode === 'read-only' && !READ_ONLY_OK.has(action)) {
       return { ok: false, code: 'approval_denied', error: '当前会话为只读权限模式，禁止桌面点击/输入/按键/启动应用', retryable: false, hint: '如需执行请在会话设置切换权限模式。' };
     }
+    if (action === 'macro') return runMacro(clean, args, mode);
 
     if (action === 'status') {
       return { ok: true, data: { desktopControl: true, helperRunning: control.isRunning(), physicalSeq: control.getPhysicalSeq() } };

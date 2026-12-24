@@ -13,7 +13,7 @@ const PAYMENT_RE = /(支付|付款|购买|充值|确认订单|立即购买|去�
 const DELETE_RE = /(删除|移除|清空|格式化|永久删除|彻底删除|\bdelete\b)/i;
 const SEND_LABEL_RE = /^(发送|发表|发布|提交|提交订单|下单|立即提交|send|submit|publish|post)[\s!！]?$/i;
 
-const DESKTOP_ACTIONS = new Set(['status', 'snapshot', 'screenshot', 'focus', 'invoke', 'click', 'scroll', 'type', 'press', 'wait', 'stop', 'open_app', 'maximize', 'restore']);
+const DESKTOP_ACTIONS = new Set(['status', 'snapshot', 'screenshot', 'focus', 'invoke', 'click', 'scroll', 'type', 'press', 'wait', 'stop', 'open_app', 'maximize', 'restore', 'macro']);
 const TOOL_ACT_ACTIONS = new Set(['focus', 'invoke', 'click', 'scroll', 'type', 'press', 'wait', 'stop', 'open_app']);
 
 const OPEN_APP_WHITELIST = new Map([

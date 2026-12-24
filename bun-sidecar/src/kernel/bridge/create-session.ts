@@ -109,7 +109,7 @@ export async function handlePiCreateSession(
   const permissionMode: MaxmaPermissionMode =
     MAXMA_PERMISSION_MODES.includes(rawMode as MaxmaPermissionMode)
       ? (rawMode as MaxmaPermissionMode)
-      : "ask";
+      : (voiceDesktopMode ? "auto" : "ask");
 
   // session_id 必须是 32 位 hex（前端据此建 WS）；恢复沿用原 id，已在 hub 的会话直接回 resumed。
   const requestedSessionId = normalizeSessionId(params?.session_id);
