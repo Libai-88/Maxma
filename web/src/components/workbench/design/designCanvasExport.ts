@@ -123,9 +123,9 @@ export async function saveCanvasToLibrary(deps: CanvasExportDeps): Promise<void>
       sourceKind: 'canvas',
       sourceLabel: `画布 · ${projectName}`,
     })
-    deps.setNotice('已存入素材库')
+    deps.setNotice('已收藏到资料库（跨会话可用）')
   } catch (error) {
-    deps.setNotice(error instanceof Error ? error.message : '存入素材库失败')
+    deps.setNotice(error instanceof Error ? error.message : '收藏到资料失败')
   } finally {
     deps.setBusy(false)
   }

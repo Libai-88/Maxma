@@ -116,7 +116,7 @@ export function BrowserMaterialActions({
       })
       if (material) {
         onError('')
-        onNotice('网页选中文字已存入材料库')
+        onNotice('网页选中文字已存到本会话资料')
       }
     } catch (reason) {
       onNotice('')
@@ -154,7 +154,7 @@ export function BrowserMaterialActions({
       })
       if (material) {
         onError('')
-        onNotice('网页截图已存入材料库')
+        onNotice('网页截图已存到本会话资料')
       }
     } catch (reason) {
       onNotice('')
@@ -171,8 +171,8 @@ export function BrowserMaterialActions({
         size="icon"
         variant="ghost"
         className="h-7 w-7"
-        aria-label="将网页选中文字存入材料库"
-        title="将网页选中文字存入材料库"
+        aria-label="将网页选中文字存到本会话"
+        title="存到本会话资料（AI 可读、带来源）"
         disabled={unavailable}
         onMouseDown={(event) => event.preventDefault()}
         onClick={() => void saveSelection()}
@@ -183,8 +183,8 @@ export function BrowserMaterialActions({
         size="icon"
         variant="ghost"
         className="h-7 w-7"
-        aria-label="将网页截图存入材料库"
-        title="将网页截图存入材料库"
+        aria-label="将网页截图存到本会话"
+        title="存到本会话资料（AI 可读、带来源）"
         disabled={unavailable}
         onClick={() => void saveScreenshot()}
       >

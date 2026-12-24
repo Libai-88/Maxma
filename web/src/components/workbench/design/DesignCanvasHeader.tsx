@@ -4,8 +4,7 @@
  * 从 DesignCanvasPane 抽出。两个下拉菜单渲染在 header 内部（`absolute top-full`），
  * 所以它们的开合状态与菜单 DOM 必须留在同一个组件里，否则层级与定位会散掉。
  *
- * ⚠️ RailButton 的 `label` 就是 `aria-label`：真机脚本与无障碍都按它找按钮，
- * 文案不要改。
+ * ⚠️ RailButton 的 `label` 就是 `aria-label`：改文案时需同步检查真机脚本选择器。
  */
 import {
   Check,
@@ -172,7 +171,7 @@ export function DesignCanvasHeader({
       <RailButton label="批注或引用选中元素" disabled={!canReference} onClick={onReference}>
         <MessageSquarePlus className="size-3.5" />
       </RailButton>
-      <RailButton label="将画布选中内容存入材料库" disabled={!canSaveMaterial || busy} onClick={onSaveMaterial}>
+      <RailButton label="将画布选中内容存到本会话" disabled={!canSaveMaterial || busy} onClick={onSaveMaterial}>
         <LibraryBig className="size-3.5" />
       </RailButton>
       <RailButton label="撤销" disabled={!canUndo} onClick={onUndo}><Undo2 className="size-3.5" /></RailButton>
@@ -278,7 +277,7 @@ export function CanvasRightRail({
       <RailButton label="属性" active={panel === 'inspector'} onClick={onToggleInspector}>
         <SlidersHorizontalIcon />
       </RailButton>
-      <RailButton label="存入素材库" disabled={busy} onClick={onSaveToLibrary}>
+      <RailButton label="收藏到资料库" disabled={busy} onClick={onSaveToLibrary}>
         <LibraryBig className="size-3.5" />
       </RailButton>
       <button

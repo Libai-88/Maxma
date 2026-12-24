@@ -247,9 +247,9 @@ export function DeckPane({ sessionId }: WorkbenchPaneProps) {
           sourceKey: `deck-export:${result.path}`,
           ...(result.rootId ? { rootId: result.rootId } : {}),
         })
-        notes.push('已存入素材库')
+        notes.push('已收藏到资料库')
       } catch {
-        // 素材库只做登记，导出文件本身已经写好。
+        // 收藏只做登记，导出文件本身已经写好。
       }
       setNotice(`已导出 ${result.filename}（${Math.max(1, Math.round(result.bytes / 1024))} KB）${notes.length ? `；${notes.join('；')}` : ''}`)
     } catch (err) {
@@ -368,7 +368,7 @@ export function DeckPane({ sessionId }: WorkbenchPaneProps) {
         sourceKind: 'deck',
         sourceLabel: `演示 · ${deck.title} 第${index + 1}页`,
       })
-      setNotice(`第 ${index + 1} 页已存入素材库`)
+      setNotice(`第 ${index + 1} 页已收藏到资料库`)
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
     } finally {
@@ -389,7 +389,7 @@ export function DeckPane({ sessionId }: WorkbenchPaneProps) {
         const currentElement = currentSlide.elements.find((item) => item.id === current.selectedElementId) ?? null
         return buildDeckMaterialDraft(currentDeck, currentSlide, currentElement)
       })
-      if (saved) setNotice(`${element ? '选中内容' : '当前页'}已保存到当前会话材料库`)
+      if (saved) setNotice(`${element ? '选中内容' : '当前页'}已存到本会话资料`)
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
     }
@@ -716,19 +716,20 @@ export function DeckPane({ sessionId }: WorkbenchPaneProps) {
                   加入对话引用
                 </Button>
                 <Button variant="ghost" size="xs" disabled={busy !== '' || sessionMaterial.saving}
-                  title="将当前页渲染为图片存入素材库" onClick={() => void saveCurrentSlideToLibrary()}>
-                  {busy === 'slide-asset' ? '保存中…' : '存为素材'}
+                  aria-label="收藏到资料"
+                  title="收藏当前页图片到资料库（跨会话可用）" onClick={() => void saveCurrentSlideToLibrary()}>
+                  {busy === 'slide-asset' ? '保存中…' : '收藏到资料'}
                 </Button>
                 <Button
                   variant="ghost"
                   size="xs"
                   disabled={!sessionId || busy !== '' || sessionMaterial.saving}
-                  aria-label={element ? '存入材料库：选中内容' : '存入材料库：当前页'}
-                  title={sessionId ? (element ? '将选中内容存入当前会话材料库' : '将当前页存入当前会话材料库') : '当前会话尚未就绪'}
+                  aria-label={element ? '存到本会话：选中内容' : '存到本会话：当前页'}
+                  title={sessionId ? (element ? '将选中内容存到本会话资料（AI 可读、可溯源）' : '将当前页存到本会话资料（AI 可读、可溯源）') : '当前会话尚未就绪'}
                   onClick={() => void saveCurrentSelectionToSession()}
                 >
                   {sessionMaterial.saving ? <Loader2 className="mr-1 size-3 animate-spin" /> : <Save className="mr-1 size-3" />}
-                  存入材料库
+                  存到本会话
                 </Button>
                 {layoutMode !== 'wide' && (
                   <Button

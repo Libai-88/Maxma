@@ -35,7 +35,7 @@ export function FilesContextMenu({
       onPointerDown={(event) => event.stopPropagation()}
     >
       {isFile && <button type="button" className={baseClass} onClick={() => onAction('open', entry)}>打开</button>}
-      {isFile && <button type="button" className={baseClass} onClick={() => onAction('asset', entry)}>存入素材库</button>}
+      {isFile && <button type="button" className={baseClass} onClick={() => onAction('asset', entry)}>收藏到资料</button>}
       <button type="button" className={baseClass} onClick={() => onAction('new-file', { ...entry, path: newParent })}>新建文件</button>
       <button type="button" className={baseClass} onClick={() => onAction('new-folder', { ...entry, path: newParent })}>新建文件夹</button>
       <button type="button" className={baseClass} onClick={() => onAction('rename', entry)}>重命名</button>

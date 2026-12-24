@@ -141,3 +141,17 @@ describe('Workbench UI 状态迁移', () => {
     expect(useWorkbenchStore.getState().floatingPane).toBeNull()
   })
 })
+
+
+describe('旧「素材」面板状态迁移', () => {
+  test('持久化的 activeTab / sessionTabs = assets 归并到资料面板 materials', async () => {
+    const { parseWorkspaceUiState } = await import('../src/stores/workbench.ts')
+    const parsed = parseWorkspaceUiState({
+      isOpen: true,
+      activeTab: 'assets',
+      sessionTabs: { s1: 'assets', s2: 'deck' },
+    })
+    expect(parsed.activeTab).toBe('materials')
+    expect(parsed.sessionTabs).toEqual({ s1: 'materials', s2: 'deck' })
+  })
+})

@@ -636,7 +636,7 @@ export function FilesPane({ sessionId }: WorkbenchPaneProps) {
     if (!activeRoot) return
     try {
       await saveWorkspaceEntryToLibrary(activeRoot, entry)
-      notify('已存入素材库，可在「素材」面板发送到画布或演示')
+      notify('已收藏到「资料」面板（跨会话可用），可发送到对话、画布或演示')
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
     }

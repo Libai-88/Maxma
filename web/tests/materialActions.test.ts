@@ -37,14 +37,30 @@ describe('材料投递', () => {
     expect(useWorkbenchStore.getState()).toMatchObject({ isOpen: true, sessionTabs: { [text.sessionId]: 'deck' } })
   })
 
-  test('拒绝错误会话、非法图片和不支持的对话材料，不切换面板', async () => {
+  test('拒绝错误会话、非法图片和空白文字材料，不切换面板', async () => {
     await expect(deliverMaterial(text, 'canvas', 'session-2', active)).rejects.toThrow('不属于当前会话')
     await expect(deliverMaterial({ ...text, sessionId: 'bad session' }, 'deck', 'bad session', active)).rejects.toThrow('无法将材料投递')
     await expect(deliverMaterial({ ...image, content: 'https://example.com/remote.png' }, 'deck', text.sessionId, active)).rejects.toThrow('不是可插入的图片')
-    await expect(deliverMaterial(image, 'chat', text.sessionId, active)).rejects.toThrow('只有非空文字')
+    await expect(deliverMaterial({ ...text, content: ' ' }, 'chat', text.sessionId, active)).rejects.toThrow('只有非空文字')
     await expect(deliverMaterial(text, 'deck', text.sessionId, () => false)).resolves.toBeUndefined()
     expect(useAssetStore.getState().deliveries).toHaveLength(0)
     expect(useWorkbenchStore.getState().sessionTabs).toBe(workbench.sessionTabs)
+  })
+
+  test('图片材料可直接作为图片引用发到对话输入框', async () => {
+    const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'window')
+    const events: CustomEvent[] = []
+    const fakeWindow = { dispatchEvent: (event: Event) => { events.push(event as CustomEvent); return true } }
+    Object.defineProperty(globalThis, 'window', { configurable: true, value: fakeWindow })
+    try {
+      await deliverMaterial(image, 'chat', text.sessionId, active)
+      expect(events).toHaveLength(1)
+      expect(events[0]?.type).toBe('maxma:add-image-ref')
+      expect(events[0]?.detail).toEqual({ dataUrl: image.content, label: image.title, sessionId: text.sessionId })
+    } finally {
+      if (descriptor) Object.defineProperty(globalThis, 'window', descriptor)
+      else Reflect.deleteProperty(globalThis, 'window')
+    }
   })
 
   test('演示图片使用原尺寸信息；解码期间切换会话则不投递', async () => {

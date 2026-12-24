@@ -254,7 +254,7 @@ export function ScreenshotAnnotator({
             <Button variant="outline" size="sm" onClick={onClose}>取消</Button>
             {onSaveToLibrary && (
               <Button variant="outline" size="sm" onClick={saveToLibrary}>
-                <LibraryBig className="mr-1 size-3.5" />存入素材库
+                <LibraryBig className="mr-1 size-3.5" />收藏到资料
               </Button>
             )}
             <Button size="sm" onClick={save}>加入对话</Button>

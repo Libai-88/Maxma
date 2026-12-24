@@ -271,7 +271,7 @@ export function BrowserPane({ isOpen, activeTab, overlayOpen, sessionId }: Workb
     try {
       await saveBrowserScreenshotToLibrary(dataUrl, url)
       setShot(null)
-      setNotice('截图已存入素材库')
+      setNotice('截图已收藏到资料库（跨会话可用）')
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason))
     }
@@ -281,7 +281,7 @@ export function BrowserPane({ isOpen, activeTab, overlayOpen, sessionId }: Workb
     setError('')
     try {
       await saveBrowserDownloadToLibrary(item)
-      setNotice(`已把 ${item.filename} 存入素材库`)
+      setNotice(`已把 ${item.filename} 收藏到资料库`)
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason))
     }
@@ -699,10 +699,11 @@ export function BrowserPane({ isOpen, activeTab, overlayOpen, sessionId }: Workb
                           variant="ghost"
                           className="h-7 gap-1 px-2"
                           disabled={item.state !== 'completed'}
-                          aria-label={`将 ${item.filename} 存入素材库`}
+                          aria-label={`收藏到资料：${item.filename}`}
+                          title="收藏到资料库（跨会话可用）"
                           onClick={() => void saveDownloadToLibrary(item)}
                         >
-                          <LibraryBig className="h-3 w-3" /> 存入素材库
+                          <LibraryBig className="h-3 w-3" /> 收藏到资料
                         </Button>
                         <Button
                           size="sm"

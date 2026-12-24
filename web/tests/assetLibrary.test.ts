@@ -4,6 +4,8 @@ import {
   assetExtension,
   assetSendTargets,
   assetSourceShort,
+  buildUnifiedLibraryItems,
+  filterUnifiedLibraryItems,
   guessAssetMime,
   isDeliverableImage,
   normalizeAssetRecord,
@@ -133,5 +135,33 @@ describe('素材投递队列', () => {
     expect(useAssetStore.getState().deliveries.some((item) => item.id === first)).toBe(false)
     expect(store.queueDelivery('missing-asset', 'canvas', 'session-1')).toBeNull()
     useAssetStore.setState({ items: [], deliveries: [] })
+  })
+})
+
+
+describe('统一资料列表', () => {
+  const materials = [
+    { id: 'm1', sessionId: 's1', kind: 'text' as const, title: '调研摘要', summary: '核心结论', source: 'https://example.com/a', bytes: 120, createdAt: 300 },
+    { id: 'm2', sessionId: 's1', kind: 'image' as const, title: '配图.png', summary: '', source: 'https://img.example.com', bytes: 300, createdAt: 100 },
+  ]
+  const assets = [
+    normalizeAssetRecord({ ...base, id: 'a1', name: '收藏.png', createdAt: 200 })!,
+    normalizeAssetRecord({ version: 1, id: 'a2', kind: 'file', name: '报告.pdf', mime: 'application/pdf', sourceKind: 'files', sourceLabel: '文件 · 工作区', createdAt: 400, path: 'D:/ws/报告.pdf', size: 1024 })!,
+  ]
+
+  test('合并两个来源并按时间倒序，作用域过滤清晰', () => {
+    const all = buildUnifiedLibraryItems(assets, materials)
+    expect(all.map((item) => item.key)).toEqual(['asset:a2', 'material:m1', 'asset:a1', 'material:m2'])
+    expect(filterUnifiedLibraryItems(all, 'session', 'all', '').map((item) => item.id)).toEqual(['m1', 'm2'])
+    expect(filterUnifiedLibraryItems(all, 'saved', 'all', '').map((item) => item.id)).toEqual(['a2', 'a1'])
+  })
+
+  test('统一搜索覆盖标题、摘要、来源与文件路径，类型筛选跨来源生效', () => {
+    const all = buildUnifiedLibraryItems(assets, materials)
+    expect(filterUnifiedLibraryItems(all, 'all', 'all', 'example.com').map((item) => item.id)).toEqual(['m1', 'a1', 'm2'])
+    expect(filterUnifiedLibraryItems(all, 'all', 'all', '报告.pdf')).toHaveLength(1)
+    expect(filterUnifiedLibraryItems(all, 'all', 'all', 'D:/ws')).toHaveLength(1)
+    expect(filterUnifiedLibraryItems(all, 'all', 'image', '').map((item) => item.id)).toEqual(['a1', 'm2'])
+    expect(filterUnifiedLibraryItems(all, 'session', 'image', '')).toHaveLength(1)
   })
 })

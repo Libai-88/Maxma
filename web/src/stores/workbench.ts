@@ -142,9 +142,10 @@ interface StorageLike {
 function normalizeSessionTabs(raw: unknown): Record<string, WorkbenchTab> {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
   const out: Record<string, WorkbenchTab> = {}
-  for (const [key, value] of Object.entries(raw)) {
+  for (const [key, rawValue] of Object.entries(raw)) {
     if (Object.keys(out).length >= MAX_SESSION_TABS) break
     if (!key || key.length > 128 || FORBIDDEN_SESSION_KEYS.has(key)) continue
+    const value = rawValue === 'assets' ? 'materials' : rawValue
     if (typeof value !== 'string' || !WORKBENCH_TABS.has(value as WorkbenchTab)) continue
     Object.defineProperty(out, key, { value: value as WorkbenchTab, enumerable: true, configurable: true, writable: true })
   }
@@ -172,8 +173,9 @@ export function parseWorkspaceUiState(value: unknown): WorkbenchUiState & { sess
     paneOrder?: unknown
     sessionTabs?: unknown
   }
-  const activeTab = typeof raw.activeTab === 'string' && WORKBENCH_TABS.has(raw.activeTab as WorkbenchTab)
-    ? raw.activeTab as WorkbenchTab
+  const mappedActive = raw.activeTab === 'assets' ? 'materials' : raw.activeTab
+  const activeTab = typeof mappedActive === 'string' && WORKBENCH_TABS.has(mappedActive as WorkbenchTab)
+    ? mappedActive as WorkbenchTab
     : 'reasoning'
   const width = typeof raw.width === 'number' && Number.isFinite(raw.width)
     ? Math.min(WORKBENCH_MAX_WIDTH, Math.max(WORKBENCH_MIN_WIDTH, Math.round(raw.width)))

@@ -177,3 +177,77 @@ export function normalizeDeliveryRecord(value: unknown): AssetDelivery | null {
   if (!id || !assetId || !target || !sessionKey || !createdAt) return null
   return { id, assetId, target, sessionKey, createdAt }
 }
+
+export type LibraryScope = 'all' | 'session' | 'saved'
+export type LibraryKindFilter = 'all' | 'image' | 'text' | 'file'
+
+export interface UnifiedLibraryItem {
+  key: string
+  origin: 'material' | 'asset'
+  id: string
+  title: string
+  kind: 'image' | 'text' | 'file'
+  summary: string
+  source: string
+  bytes: number
+  createdAt: number
+  asset?: WorkbenchAsset
+}
+
+/** 把会话材料与跨会话收藏合成一条时间线，不改写任一底层存储。 */
+export function buildUnifiedLibraryItems(
+  assets: readonly WorkbenchAsset[],
+  materials: readonly {
+    id: string
+    kind: 'image' | 'text'
+    title: string
+    summary?: string
+    source?: string
+    bytes: number
+    createdAt: number
+  }[],
+): UnifiedLibraryItem[] {
+  const merged: UnifiedLibraryItem[] = [
+    ...materials.map((item) => ({
+      key: `material:${item.id}`,
+      origin: 'material' as const,
+      id: item.id,
+      title: item.title,
+      kind: item.kind,
+      summary: item.summary ?? '',
+      source: item.source ?? '',
+      bytes: item.bytes,
+      createdAt: item.createdAt,
+    })),
+    ...assets.map((asset) => ({
+      key: `asset:${asset.id}`,
+      origin: 'asset' as const,
+      id: asset.id,
+      title: asset.name,
+      kind: asset.kind,
+      summary: asset.sourceLabel,
+      source: asset.sourceLabel,
+      bytes: asset.size ?? 0,
+      createdAt: asset.createdAt,
+      asset,
+    })),
+  ]
+  return merged.sort((a, b) => b.createdAt - a.createdAt)
+}
+
+export function filterUnifiedLibraryItems(
+  items: readonly UnifiedLibraryItem[],
+  scope: LibraryScope,
+  kind: LibraryKindFilter,
+  query: string,
+): UnifiedLibraryItem[] {
+  const needle = query.trim().toLowerCase()
+  return items.filter((item) => {
+    if (scope === 'session' && item.origin !== 'material') return false
+    if (scope === 'saved' && item.origin !== 'asset') return false
+    if (kind !== 'all' && item.kind !== kind) return false
+    if (!needle) return true
+    const haystack = `${item.title} ${item.summary} ${item.source} ${item.asset?.path ?? ''} ${item.asset?.url ?? ''}`.toLowerCase()
+    return haystack.includes(needle)
+  })
+}

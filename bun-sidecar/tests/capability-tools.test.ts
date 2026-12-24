@@ -163,6 +163,6 @@ test("统一失败分类经 adaptDescriptorToPi + projectToolResult 输出四类
     expect(out.details?.ok).toBe(false);
     expect(out.details?.failureKind).toBe(cases[i]![1]);
   }
-  expect(CAPABILITY_PANES.length).toBe(10);
+  expect(CAPABILITY_PANES.length).toBe(9);
   expect(evaluateCapabilities({ browserAvailable: true, desktopAvailable: true }).find((c) => c.descriptor.id === "browser")?.descriptor.availability).toBe("available");
 });

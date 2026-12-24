@@ -22,7 +22,7 @@ export interface CapabilityDescriptor {
 }
 
 export type WorkbenchPaneId =
-  | 'reasoning' | 'tasks' | 'canvas' | 'deck' | 'assets' | 'materials'
+  | 'reasoning' | 'tasks' | 'canvas' | 'deck' | 'materials'
   | 'files' | 'changes' | 'commands' | 'browser';
 
 export interface PaneCapabilitySpec {
@@ -46,8 +46,7 @@ export const CAPABILITY_PANES: readonly PaneCapabilitySpec[] = [
   { id: 'tasks', label: '任务与决策', group: 'conversation', summary: '目标、创作阶段与决定', requires: 'none', keepAlive: true, popout: true, bodyClassName: 'overflow-y-auto scrollbar-thin p-2', tools: ['run_status', 'object_search'], objectTypes: ['task'], permissions: ['read'], docsSkill: 'maxma-runtime' },
   { id: 'canvas', label: '画布', group: 'design', summary: '设计画板：编辑与导出', requires: 'none', keepAlive: true, popout: false, bodyClassName: 'overflow-hidden', tools: ['canvas_read', 'canvas_apply', 'canvas_export'], objectTypes: ['canvas'], permissions: ['read', 'write'], docsSkill: 'canvas' },
   { id: 'deck', label: '演示', group: 'design', summary: '制作演示文稿并导出 PPTX', requires: 'none', keepAlive: true, popout: true, bodyClassName: 'overflow-hidden p-2', tools: ['deck_create', 'deck_read', 'deck_apply', 'deck_export', 'deck_import', 'deck_templates', 'deck_assets'], objectTypes: ['deck'], permissions: ['read', 'write'], docsSkill: 'deck' },
-  { id: 'assets', label: '素材', group: 'workspace', summary: '收集素材，发送到对话、画布或演示', requires: 'none', keepAlive: true, popout: false, bodyClassName: 'overflow-hidden p-2', tools: [], objectTypes: ['material'], permissions: ['read'], docsSkill: 'maxma-runtime' },
-  { id: 'materials', label: '材料', group: 'workspace', summary: '研究资料：浏览、预览与复用', requires: 'none', keepAlive: true, popout: false, bodyClassName: 'overflow-hidden p-2', tools: ['material_add', 'material_list', 'material_get', 'object_search'], objectTypes: ['material'], permissions: ['read', 'write'], docsSkill: 'maxma-runtime' },
+  { id: 'materials', label: '资料', group: 'workspace', summary: '统一资料库：查找、预览并投递本会话资料与跨会话收藏', requires: 'none', keepAlive: true, popout: false, bodyClassName: 'overflow-hidden p-2', tools: ['material_add', 'material_list', 'material_get', 'object_search'], objectTypes: ['material'], permissions: ['read', 'write'], docsSkill: 'maxma-runtime' },
   { id: 'files', label: '文件', group: 'workspace', summary: '浏览编辑工作区文件', requires: 'desktop', keepAlive: true, popout: true, bodyClassName: 'overflow-hidden p-2', tools: [], objectTypes: ['file'], permissions: ['filesystem', 'read', 'write'], docsSkill: 'coding-starter' },
   { id: 'changes', label: '变更', group: 'workspace', summary: '审阅 diff 并提交', requires: 'desktop', keepAlive: true, popout: true, bodyClassName: 'overflow-hidden p-2', tools: [], objectTypes: ['file'], permissions: ['filesystem', 'read'], docsSkill: 'coding-starter' },
   { id: 'commands', label: '命令', group: 'workspace', summary: '执行命令与输出', requires: 'desktop', keepAlive: true, popout: true, bodyClassName: 'overflow-hidden p-2', tools: [], objectTypes: ['task'], permissions: ['execute'], docsSkill: 'maxma-runtime' },
@@ -273,7 +272,7 @@ function buildResolvedForSeed(seed: {
 
 const PANE_CAPABILITY_TITLES: Record<string, string> = {
   reasoning: '推理过程面板', tasks: '任务与运行决策', canvas: '设计画布', deck: '演示文稿',
-  assets: '素材收集', materials: '会话材料库', files: '工作区文件', changes: '代码变更审阅',
+  materials: '统一资料库', files: '工作区文件', changes: '代码变更审阅',
   commands: '命令执行面板', browser: '桌面内置浏览器',
 };
 
