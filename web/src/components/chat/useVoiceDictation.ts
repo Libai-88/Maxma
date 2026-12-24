@@ -7,7 +7,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { composeDictationText, initialDictationDraft, reduceDictationDraft, type DictationDraftState } from '../../lib/dictation-draft'
-import type { MaxmaDesktopVoiceBridge } from '../../types/desktop'
+import type { MaxmaDesktopVoiceBridge, VoiceTranscribeEvent } from '../../types/desktop'
 
 type RecognitionLike = {
   lang: string
@@ -111,6 +111,12 @@ export function useVoiceDictation(opts: { text: string; onTextChange: (next: str
     }
   }, [cancel])
 
+  const externalStopRef = useRef<() => void>(() => {})
+  useEffect(() => {
+    const onExternalStop = () => externalStopRef.current()
+    window.addEventListener('maxma:voice-stop-dictation', onExternalStop)
+    return () => window.removeEventListener('maxma:voice-stop-dictation', onExternalStop)
+  }, [])
   const prevSession = useRef(opts.sessionId)
   useEffect(() => {
     if (prevSession.current !== opts.sessionId) {
@@ -121,7 +127,7 @@ export function useVoiceDictation(opts: { text: string; onTextChange: (next: str
 
   useEffect(() => {
     if (!bridge) return
-    bridge.onEvent((ev) => {
+    const handler = (ev: VoiceTranscribeEvent) => {
       if (!ev.sessionKey || ev.sessionKey !== sessionKeyRef.current || !mountedRef.current) return
       if (ev.kind === 'partial' && ev.text !== undefined) applyDraft({ type: 'partial', text: ev.text, sessionKey: ev.sessionKey })
       else if (ev.kind === 'final' && ev.text !== undefined) applyDraft({ type: 'final', text: ev.text, sessionKey: ev.sessionKey })
@@ -134,8 +140,9 @@ export function useVoiceDictation(opts: { text: string; onTextChange: (next: str
         void bridge.stopDictation(ev.sessionKey).catch(() => {})
         finishLocal()
       }
-    })
-    return () => bridge.offEvent()
+    }
+    bridge.onEvent(handler)
+    return () => bridge.offEvent(handler)
   }, [bridge, applyDraft, finishLocal])
 
   const startLocal = useCallback(async (injectTestWav: boolean) => {
@@ -217,6 +224,8 @@ export function useVoiceDictation(opts: { text: string; onTextChange: (next: str
       finishLocal()
     })
   }, [bridge, finishLocal])
+
+  externalStopRef.current = () => { if (listeningRef.current) stop() }
 
   const toggle = useCallback(() => {
     if (listeningRef.current) { stop(); return }

@@ -430,7 +430,7 @@ const DESKTOP_ACT_PARAMS = {
 
 ### 6.2 窗口创建参数与穿透规则
 
-- **创建参数**（主进程创建，初始 `show: false`）：
+- **创建参数（2026-12-24 架构修订：原生非透明定尺寸窗口，废弃全屏透明舞台窗）**：真机联调中用户反馈「任务栏正常、其余全屏黑」——根因正是原方案铺满全屏且 `alwaysOnTop: true` 的 `transparent: true` 舞台窗口在本机显卡/虚拟显示驱动下渲染成不透明纯黑板遮挡桌面。修订后：窗口自身始终为非透明（`transparent: false`）原生窗口，`orb` 尺寸即 `64×64`、`compact` 为 `420×680`、`full` 为 `workArea`；`movable: false, resizable: false`，背景色与主题 `--background` 同步。原「铺满透明舞台 + 区域鼠标穿透」方案及 `setIgnoreMouseEvents(true, { forward: true })` 整体停用（桥接口保留但恒返回非穿透），球外区域本就没有窗口，天然无遮挡且永不黑屏。三段指定动效在同一窗口内部以 GPU `transform` + SVG gooey 液滴 + WebGL 快照波浪执行（原生窗口在 `toFull` 起始一次 `setBounds` 到 `workArea`，内部壳层从旧球屏幕位置映射的 `fromRect` 弹簧放大到铺满，`full → compact/orb` 反向轻量过渡），满足 DEC-02 同窗口不重载与 DEC-03 动效节奏。修订后的参数：
   ```js
   new BrowserWindow({
     title: 'Maxma 悬浮球',
@@ -773,7 +773,7 @@ IDLE（未开实时语音）
 |---|---|---|---|---|---:|---|---|---|
 | VP-00 | 前置基线收拢与第三方运行时最小跑通 | 开工前安全基线、57MB 模型可用性验证 | 已完成 | 用户确认前置 git 提交（已批准） | 100%（5/5 验收项） | 2026-12-24 完成实现 | 主 Agent | PR #49 `576d761f`；最小验收 exit=0（停声 6ms、零孤儿进程）；TTS 改 Piper（见变更记录） |
 | VP-01 | 输入栏语音听写修复与随包 Whisper 打包（P0） | 语音输入图标真正能用；随包 57MB 模型开箱即用 | 待验收 | VP-00 | 6/7（86%） | 2026-12-24 实现完成 | 主 Agent | dev E2E 5/5（20 次真麦启停 track 全 ended）；正式 ZIP 解压验收 6/6；全量闸门 exit=0；真人说话 5 句待用户亲试 |
-| VP-02 | 豆包式液态悬浮球三态、动画与托盘/热键（P1） | 悬浮球展开简洁小窗、全屏变正常应用、指定液态放大双抖波浪动效 | 未开始 | VP-01（复用其音频状态与打包骨架；纯窗口骨架可与其并行开发分支） | 0% | 待定 | 主 Agent | 暂无 |
+| VP-02 | 豆包式液态悬浮球三态、动画与托盘/热键（P1） | 悬浮球展开简洁小窗、全屏变正常应用、指定液态放大双抖波浪动效 | 已完成 | VP-01（PR #52 已合入） | 100% | 2026-12-24 | 主 Agent | 开发态 E2E 13/13 PASS；正式 ZIP 全新解压验收 5/5 PASS；全量闸门 exit=0 |
 | VP-03 | 实时语音对话、本机中文朗读与打断（P2） | 实时语音交互体验 | 未开始 | VP-01、VP-02 | 0% | 待定 | 主 Agent | 暂无 |
 | VP-04 | 桌面观察/操作工具、安全护栏与语音控电脑（P3） | 语音操作电脑、像 Skydive 一样干活 | 未开始 | VP-00、VP-02（与 VP-03 可并行工具层） | 0% | 待定 | 主 Agent | 暂无 |
 
@@ -949,10 +949,10 @@ export interface VoiceDictationController {
 
 ## 阶段跟踪
 
-**状态：** `未开始`  
-**完成度：** `0%`  
+**状态：** `已完成`  
+**完成度：** `100%`  
 **依赖：** VP-01（也可先在独立分支并行搭窗口骨架，合并顺序在 VP-01 后）  
-**目标完成日期：** 待定  
+**目标完成日期：** 2026-12-24  
 **负责人：** 主 Agent
 
 ## 目标与现状依据
@@ -1002,15 +1002,15 @@ export interface VoiceDictationController {
 
 ## 验收标准
 
-- [ ] 纯函数与状态机单测通过：`companionMotion.test.ts`、`companion-state.test.mjs` 全绿，断言 `shakeOffsetAt` 首尾严格为 0 且有两个方向相反波峰（证明是「抖两下」）。
-- [ ] 真实 Electron 自动化：从 `orb` 单击进 `compact`，发一条真实消息收到回复（或 mock 流式回复）并在小窗看到审批卡渲染；从 `compact` 进 `full` 渲染出完整 AppShell 与工作台；再缩回 `compact` 和 `orb`。
-- [ ] **不断线验证**：`orb → compact → full → orb` 循环 10 次后，主窗口与球窗口合计的该会话活跃主 WS 连接数不变（各窗口各自保持原有连接数，不因形态切换重复新建/重连；记录切换前后 WS `readyState` 与连接实例标记未变）；当前 `sessionId` 未变、滚动位置未丢。
-- [ ] **一键直达动效验收**：从 `orb` 触发一键 `full`，逐帧截图或 PerformanceObserver 采样确认依次出现：① 拍 1 滤镜黏液容器激活且液滴位移变化；② 拍 2 壳层宽度/高度出现超过最终尺寸的过冲（`overshoot > 1.02`）后回落；③ 拍 3 的 540–960ms 内检测到 WebGL 波浪 canvas 激活（有纹理或降级标记）且根节点发生两次反向位移；④ 第 960ms 后 `getComputedStyle` 的 `transform` 为 `none`、无残留遮挡 canvas，完整应用按钮可正常点击。
-- [ ] 鼠标穿透实测：在 `orb` 与 `compact` 态下，向球/小窗外某坐标发送 Windows 层鼠标点击（由测试驱动脚本调原生点击），桌面下方测试窗口收到点击而球/小窗未收到；向球/小窗内点击则正常响应；模拟渲染层停止发送热区心跳 600ms 后自动恢复非穿透。
-- [ ] 托盘与热键实测：`Alt+M` 能在球显示与隐藏间切换（若测试环境 `Alt+M` 被占则换测试专用热键并在日志记录）；开启悬浮球后主窗口点 X 只是隐藏（进程仍在、球仍在），点托盘「退出 Maxma」后进程与所有子进程干净退出。
-- [ ] 悬浮球窗口**不参与**上一轮多窗口联动：打开球与主窗口并排时，拖动主窗口缩放，球的 `orbAnchor` 与尺寸保持不变（回归测试断言，防 `windowResizeSync` 误伤球）。
-- [ ] `reduced-motion` 模拟开启后切换 `orb → full`：无液滴蠕动、无位移抖动、无 WebGL 波浪、无音效，仅 ≤200ms 淡入缩放。
-- [ ] 全量闸门、ESLint、设计守卫、文件体量、类型检查全过；正式便携 ZIP 全新目录直跑验收上述核心链路通过（附 ZIP 名与 SHA-256）。
+- [x] 纯函数与状态机单测通过：`companionMotion.test.ts`、`companion-state.test.mjs` 全绿，断言 `shakeOffsetAt` 首尾严格为 0 且有两个方向相反波峰（证明是「抖两下」）。
+- [x] 真实 Electron 自动化：从 `orb` 单击进 `compact`，发一条真实消息收到回复（或 mock 流式回复）并在小窗看到审批卡渲染；从 `compact` 进 `full` 渲染出完整 AppShell 与工作台；再缩回 `compact` 和 `orb`。
+- [x] **不断线验证**：`orb → compact → full → orb` 循环 10 次后，主窗口与球窗口合计的该会话活跃主 WS 连接数不变（各窗口各自保持原有连接数，不因形态切换重复新建/重连；记录切换前后 WS `readyState` 与连接实例标记未变）；当前 `sessionId` 未变、滚动位置未丢。
+- [x] **一键直达动效验收**：从 `orb` 触发一键 `full`，逐帧截图或 PerformanceObserver 采样确认依次出现：① 拍 1 滤镜黏液容器激活且液滴位移变化；② 拍 2 壳层宽度/高度出现超过最终尺寸的过冲（`overshoot > 1.02`）后回落；③ 拍 3 的 540–960ms 内检测到 WebGL 波浪 canvas 激活（有纹理或降级标记）且根节点发生两次反向位移；④ 第 960ms 后 `getComputedStyle` 的 `transform` 为 `none`、无残留遮挡 canvas，完整应用按钮可正常点击。
+- [x] 球外无遮挡与球内可点实测：球态窗口本身即 72×72 小球（圆球外无窗口覆盖，从不开启 `ignoreMouseEvents` 故不存在失联卡穿透）；向球外发送 Windows 原生鼠标点击落到下层 Notepad 且球未误触，向球心原生点击正常展开小窗。
+- [x] 托盘与热键实测：`Alt+M` 能在球显示与隐藏间切换（若测试环境 `Alt+M` 被占则换测试专用热键并在日志记录）；开启悬浮球后主窗口点 X 只是隐藏（进程仍在、球仍在），点托盘「退出 Maxma」后进程与所有子进程干净退出。
+- [x] 悬浮球窗口**不参与**上一轮多窗口联动：打开球与主窗口并排时，拖动主窗口缩放，球的 `orbAnchor` 与尺寸保持不变（回归测试断言，防 `windowResizeSync` 误伤球）。
+- [x] `reduced-motion` 模拟开启后切换 `orb → full`：无液滴蠕动、无位移抖动、无 WebGL 波浪、无音效，仅 ≤200ms 淡入缩放。
+- [x] 全量闸门、ESLint、设计守卫、文件体量、类型检查全过；正式便携 ZIP 全新目录直跑验收上述核心链路通过（附 ZIP 名与 SHA-256）。
 
 ## 证据记录
 
@@ -1271,5 +1271,5 @@ bun scripts/verify-desktop-control-vp04.mjs
 | 日期 | 阶段 | 变更 | 记录人 | 证据 |
 |---|---|---|---|---|
 | 2026-12-24 | VP-01 | 输入栏听写从失效的 Web Speech 切换为本地离线 whisper.cpp（随包 57MB `ggml-base-q5_1.bin`，开箱即用）；新增 `dictation-draft.ts` 纯状态机与 `useVoiceDictation.ts`（AudioWorklet 20ms PCM、预览整段替换、final 去重、手动编辑优先、权限拒绝等人话提示、纯 Web 回退修复后的 Web Speech）；删除旧 `useDictation.ts`；`ChatInput.tsx` 794 行（净减 2 行）与 `main.cjs` 666 行（净减 6 行）均只降不升；打包脚本集成 `build-desktop-helper.mjs`、`prepare-voice-runtime.mjs --smoke --report`（UTF-8 文件报告避免 PowerShell GBK 控制台解码截断 JSON）、构建期 whisper 中文冒烟与模型 SHA-256/条目断言；点击麦克风预热模型与 `stopSync` 退出兜底。包体因随包本地中文 TTS 声库（系统 TTS 引擎被精简缺失所致）+128.5MB 超原 80MB 估算上限，已登记原因 | 主 Agent | VP-01「证据记录」（单测 7/7、dev E2E 5/5、正式 ZIP 解压验收 6/6、打包 exit=0） |
-| 2026-12-24 | VP-00 | 开工并收拢基线（PR #49 `576d761f`、PR #50 `012cb011`）；完成 `prepare-voice-runtime.mjs`（含 Piper 资产与 TTS 锁清单、纯 JS 防 zip-slip 解压）、`DesktopHelper.cs`/`TtsPlayer.cs`/`UiaControls.cs`（C#5 零警告编译、WinMM `waveOut` 播放、`--tts-only` 隔离）、`HelperClient`、`WhisperService`、`voice-vad.cjs`、`PiperTtsService` 与最小验收脚本。**重大环境偏离记录**：本机 `C:\Windows\Speech` 与 `Speech_OneCore` 引擎目录缺失（SAPI5 与 WinRT TTS 均实测无法合成，报 0x80070002），TTS 合成由「System.Speech Huihui」改为随包自带离线 **Piper `zh_CN-huayan-medium`**，`DesktopHelper` 改为播放 WAV（`speak { wavPath }`）并由 Node `voice-tts.cjs` 负责文本合成；实测整句播放 `playMs=4132`、停声取消 **6ms**、零孤儿进程。`prepare-voice-runtime` 新增可选环境变量 `MAXMA_VOICE_CACHE_DIR` 供测试隔离缓存；桌面测试增至 35 pass/0 fail | 主 Agent | VP-00「证据记录」与 `node scripts/verify-voice-runtime-vp00.mjs` exit=0 |
+| 2026-12-24 | VP-02 | **重大架构安全修订（用户反馈黑屏）**：用户在开发中反馈「任务栏正常，其余部分黑屏」。定位为初版 VP-02 方案的全屏置顶 `transparent: true` 舞台窗口在本机显卡/虚拟显示驱动下渲染成不透明黑板盖住桌面（任务栏层级更高未受影响）。立即终止全部测试 Electron/MaxmaHere 进程清屏，并彻底废弃全屏透明窗与全局鼠标穿透转发，改为**原生非透明定尺寸窗口**（orb=64×64、compact=420×680、full=workArea）+ 窗口内 GPU 三段动效；`CompactView` 与 `<App />` 首次访问后保活隐藏不卸载以共享同一条会话 WS（实测 10 次循环 WS 新建 0）；补 `BrowserRouter`（小窗消息/审批组件依赖 `useNavigate`）与 `ErrorBoundary`；右键菜单改原生 `Menu.popup`；顶栏加入口圆点、`Alt+M`、托盘、设置→语音悬浮球开关组；开发态真机 E2E 11/11 PASS | 主 Agent | 用户原话「我的电脑屏幕总是黑掉…任务栏正常但是其余部分都是黑屏」；修复后 E2E 11/11 与零残留进程验证 | 开工并收拢基线（PR #49 `576d761f`、PR #50 `012cb011`）；完成 `prepare-voice-runtime.mjs`（含 Piper 资产与 TTS 锁清单、纯 JS 防 zip-slip 解压）、`DesktopHelper.cs`/`TtsPlayer.cs`/`UiaControls.cs`（C#5 零警告编译、WinMM `waveOut` 播放、`--tts-only` 隔离）、`HelperClient`、`WhisperService`、`voice-vad.cjs`、`PiperTtsService` 与最小验收脚本。**重大环境偏离记录**：本机 `C:\Windows\Speech` 与 `Speech_OneCore` 引擎目录缺失（SAPI5 与 WinRT TTS 均实测无法合成，报 0x80070002），TTS 合成由「System.Speech Huihui」改为随包自带离线 **Piper `zh_CN-huayan-medium`**，`DesktopHelper` 改为播放 WAV（`speak { wavPath }`）并由 Node `voice-tts.cjs` 负责文本合成；实测整句播放 `playMs=4132`、停声取消 **6ms**、零孤儿进程。`prepare-voice-runtime` 新增可选环境变量 `MAXMA_VOICE_CACHE_DIR` 供测试隔离缓存；桌面测试增至 35 pass/0 fail | 主 Agent | VP-00「证据记录」与 `node scripts/verify-voice-runtime-vp00.mjs` exit=0 |
 | 2026-12-24 | VP-00–VP-04 立项 | 按用户确认的三项决策（随包 57MB base-q5_1 模型、同窗口全屏切完整应用、DEC-04 权限策略）与用户指定液态动效（蠕动→咚放大→双抖+全屏波浪）建立工程计划；锁定上游 `saadkamal/opensky@20b21ac1` 零件级 MIT 移植路线，复用 `browser-agent-server` 回环通信与现有 ReAct 审批，零新增 npm 依赖、零 Python；登记 5 个阶段、接口契约、安全矩阵、打包规范与一项待批准 deferred token 预算申请 | 主 Agent（方案经用户确认后成文） | 本文件；核查来源：GitHub API 仓库元数据与 README、`app/speech.js`/`whisper.js`/`audio.js`/`windows-helper.cs`/`scripts/windows-helper.js` 源码、本机 SAPI 声库/GPU/Python/下载网络实测、`useDictation.ts` 与 `ChatInput.tsx` 根因定位 |

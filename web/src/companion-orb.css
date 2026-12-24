@@ -1,0 +1,119 @@
+/* 莫比乌斯银灰悬浮球与液态过渡材质 token（集中在 CSS 中，组件内只引用 var(--*)） */
+:root {
+  --mob-orb-a: #eef1f5;
+  --mob-orb-b: #ccd2db;
+  --mob-orb-c: #a4adba;
+  --mob-hi: #ffffff;
+  --mob-mid: #a6afbc;
+  --mob-lo: #4f5764;
+  --mob-bright: #f2f4f8;
+  --mob-dark: #363d48;
+  --mob-sep: rgba(30, 35, 44, 0.55);
+  --mob-liquid-a: #f3f5f8;
+  --mob-liquid-b: #c6cdd7;
+  --mob-liquid-c: #8e98a6;
+  --mob-liquid-hi: #f4f6f9;
+  --mob-liquid-mid: #c8cfd9;
+  --mob-liquid-lo: #8d97a5;
+  --mob-drop-mid: #cfd6df;
+  --mob-drop-lo: #7b8594;
+  --mob-rim-mid: #aeb7c4;
+  --mob-rim-lo: #5d6775;
+  --mob-sheen: rgba(255, 255, 255, 0.8);
+}
+
+/* 悬浮球态必须把 html/body 背景清透明：否则不透明 body 会在圆窗外四角铺出深色方块 */
+html[data-companion-mode='orb'],
+html[data-companion-mode='orb'] body {
+  background: transparent !important;
+  background-image: none !important;
+}
+
+.companion-orb-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: grab;
+  border: none;
+  outline: none;
+  border-radius: 50%;
+  background: linear-gradient(145deg, var(--mob-orb-a) 0%, var(--mob-orb-b) 56%, var(--mob-orb-c) 100%);
+  box-shadow:
+    inset 0 2px 2px var(--mob-sheen),
+    inset 0 -3px 4px rgba(70, 78, 92, 0.45),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.55),
+    0 4px 12px rgba(20, 26, 36, 0.28);
+  user-select: none;
+  -webkit-user-drag: none;
+  animation: companion-orb-pop 300ms cubic-bezier(0.2, 1.4, 0.4, 1);
+}
+@keyframes companion-orb-pop {
+  from { transform: scale(0.72); opacity: 0; }
+  to { transform: scale(1); opacity: 1; }
+}
+.companion-orb-button:active {
+  cursor: grabbing;
+}
+.companion-orb-button:focus-visible {
+  box-shadow:
+    inset 0 2px 2px var(--mob-sheen),
+    0 0 0 3px var(--brand-muted);
+}
+.companion-mobius-shadow {
+  width: 52px;
+  height: 52px;
+  filter: drop-shadow(0 2px 2px rgba(24, 30, 40, 0.3));
+  pointer-events: none;
+}
+.companion-mobius-svg {
+  display: block;
+  transform-origin: 50% 50%;
+  transform-box: view-box;
+  animation: mobius-slow-turn 22s linear infinite;
+  pointer-events: none;
+}
+.companion-mobius-svg polygon {
+  stroke-width: 0.9;
+  stroke-linejoin: round;
+}
+.companion-orb-button[data-voice-active='1'] .companion-mobius-svg {
+  animation-duration: 4s;
+}
+@keyframes mobius-slow-turn {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.companion-liquid-cover {
+  background: linear-gradient(150deg, var(--mob-liquid-a) 0%, var(--mob-liquid-b) 58%, var(--mob-liquid-c) 100%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .companion-mobius-svg { animation: none; }
+}
+
+/* 3D 莫比乌斯带面片银灰色阶 */
+.companion-mobius-svg .mob-shade-0 { fill: #2a2b2e; stroke: #2a2b2e; }
+.companion-mobius-svg .mob-shade-1 { fill: #393b3e; stroke: #393b3e; }
+.companion-mobius-svg .mob-shade-2 { fill: #444649; stroke: #444649; }
+.companion-mobius-svg .mob-shade-3 { fill: #4f5155; stroke: #4f5155; }
+.companion-mobius-svg .mob-shade-4 { fill: #595b5f; stroke: #595b5f; }
+.companion-mobius-svg .mob-shade-5 { fill: #63656a; stroke: #63656a; }
+.companion-mobius-svg .mob-shade-6 { fill: #6d6f74; stroke: #6d6f74; }
+.companion-mobius-svg .mob-shade-7 { fill: #76787e; stroke: #76787e; }
+.companion-mobius-svg .mob-shade-8 { fill: #808288; stroke: #808288; }
+.companion-mobius-svg .mob-shade-9 { fill: #898b92; stroke: #898b92; }
+.companion-mobius-svg .mob-shade-10 { fill: #91939a; stroke: #91939a; }
+.companion-mobius-svg .mob-shade-11 { fill: #9a9da4; stroke: #9a9da4; }
+.companion-mobius-svg .mob-shade-12 { fill: #a3a6ad; stroke: #a3a6ad; }
+.companion-mobius-svg .mob-shade-13 { fill: #abaeb6; stroke: #abaeb6; }
+.companion-mobius-svg .mob-shade-14 { fill: #b4b7bf; stroke: #b4b7bf; }
+.companion-mobius-svg .mob-shade-15 { fill: #bcbfc7; stroke: #bcbfc7; }
+.companion-mobius-svg .mob-shade-16 { fill: #c4c7d0; stroke: #c4c7d0; }
+.companion-mobius-svg .mob-shade-17 { fill: #cccfd8; stroke: #cccfd8; }
+.companion-mobius-svg .mob-shade-18 { fill: #d5d8e2; stroke: #d5d8e2; }
+.companion-mobius-svg .mob-shade-19 { fill: #dde0ea; stroke: #dde0ea; }
+.companion-mobius-svg .mob-shade-20 { fill: #e4e7f1; stroke: #e4e7f1; }
+.companion-mobius-svg .mob-shade-21 { fill: #eceffa; stroke: #eceffa; }
+.companion-mobius-svg .mob-shade-22 { fill: #f4f7ff; stroke: #f4f7ff; }
+.companion-mobius-svg .mob-shade-23 { fill: #fcffff; stroke: #fcffff; }

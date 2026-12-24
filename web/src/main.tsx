@@ -150,8 +150,21 @@ async function boot() {
   if (splash) splash.remove()
   const root = document.getElementById('app')
   if (root) {
-    const isPopout = new URLSearchParams(window.location.search).has('popout')
-    if (isPopout) {
+    const params = new URLSearchParams(window.location.search)
+    const isPopout = params.has('popout')
+    const companionSurface = params.get('companion')
+    if (companionSurface) {
+      document.title = 'Maxma 悬浮球'
+      if (companionSurface === 'orb') {
+        void import('@/views/companion/OrbRoot').then(({ OrbRoot }) => {
+          if (root) createRoot(root).render(<OrbRoot />)
+        })
+      } else {
+        void import('@/views/companion/CompanionRoot').then(({ CompanionRoot }) => {
+          if (root) createRoot(root).render(<CompanionRoot />)
+        })
+      }
+    } else if (isPopout) {
       void import('@/views/PopoutView').then(({ PopoutView }) => {
         if (root) createRoot(root).render(<PopoutView />)
       })

@@ -13,6 +13,7 @@ const { createRuntimeSupervisor, SUPERVISOR_IPC_CHANNELS } = require("./runtime-
 const { createWorkerPoolClient } = require("./worker-supervisor-client.cjs");
 const { createWindowResizeSync } = require("./window-sync.cjs");
 const { createVoiceService } = require("./voice-service.cjs");
+const { createCompanionDesktop } = require("./companion-desktop.cjs");
 
 const isWindows = process.platform === "win32";
 const executableDir = app.isPackaged
@@ -57,7 +58,7 @@ let appOrigin = null;
 let browserController = null;
 let browserAgentServer = null;
 let runtimeSupervisor = null;
-let voiceService = null;
+let voiceService = null, companionDesktop = null;
 const backendExitListeners = new Set();
 let isQuitting = false;
 const backendBootNonce = crypto.randomBytes(32).toString("hex");
@@ -584,6 +585,7 @@ function createWindow() {
   });
 
   windowResizeSync.track(mainWindow);
+  companionDesktop?.attachMainWindow(mainWindow);
   appOrigin = `http://127.0.0.1:${backendPort}`;
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     openExternalUrl(url);
@@ -620,6 +622,7 @@ if (lockAcquired) {
     try {
       await runtimeSupervisor.start("backend");
       voiceService = createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, powerMonitor, getWindows: () => BrowserWindow.getAllWindows() });
+      companionDesktop = createCompanionDesktop({ app, BrowserWindow, Menu: require("electron").Menu, Tray: require("electron").Tray, nativeImage: require("electron").nativeImage, globalShortcut: require("electron").globalShortcut, ipcMain, screen, bundleDir, dataDir, preloadPath: path.join(__dirname, "preload.cjs"), isTrustedSender, getMainWindow: () => mainWindow, isQuitting: () => isQuitting, getAppOrigin: () => appOrigin });
       createWindow();
       // 随包 Magpie 的桌面端就绪：不阻塞主窗口显示，失败也只降级为「无 magpie 渠道」。
       // 用 MAXMA_NO_MAGPIE=1 可整机关闭（企业部署或用户不想用时）。
@@ -645,12 +648,14 @@ if (lockAcquired) {
   });
 
   app.on("activate", () => {
-    if (BrowserWindow.getAllWindows().length === 0 && backendPort) createWindow();
+    if (mainWindow && !mainWindow.isDestroyed()) { mainWindow.show(); mainWindow.focus(); }
+    else if (BrowserWindow.getAllWindows().length === 0 && backendPort) createWindow();
   });
 }
 
 app.on("before-quit", () => {
   isQuitting = true;
+  companionDesktop?.dispose();
   void voiceService?.stop().catch(() => {});
   void runtimeSupervisor?.stopAll();
   browserAgentServer?.stop();
@@ -662,5 +667,5 @@ app.on("before-quit", () => {
 });
 
 app.on("window-all-closed", () => {
-  if (process.platform !== "darwin") app.quit();
+  if (process.platform !== "darwin" && !companionDesktop?.isRunningInTray()) app.quit();
 });

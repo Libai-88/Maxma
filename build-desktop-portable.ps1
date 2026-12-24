@@ -263,6 +263,7 @@ try {
 } finally { Pop-Location }
 Copy-Item -Path (Join-Path $ProjectRoot "config\rules") -Destination (Join-Path $RuntimeDir "config") -Recurse -Force
 Copy-Item -Path (Join-Path $ProjectRoot "config\stickers") -Destination (Join-Path $RuntimeDir "config") -Recurse -Force
+Copy-Item -LiteralPath (Join-Path $ProjectRoot "build\templates\MaxmaHere.png") -Destination (Join-Path $RuntimeDir "MaxmaHere.png") -Force
 $CustomStickerDir = Join-Path $StickersDir "custom"
 if (Test-Path $CustomStickerDir) {
     $resolvedCustom = [System.IO.Path]::GetFullPath($CustomStickerDir)

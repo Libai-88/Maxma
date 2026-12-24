@@ -139,14 +139,23 @@ function AppRoutes() {
   )
 }
 
-export function App() {
+/** 不带 Router 外壳的完整应用内容，供已包 BrowserRouter 的悬浮球三态共享同一路由上下文。 */
+export function AppContent() {
   useAppInit()
   return (
-    <BrowserRouter>
+    <>
       <AppShell>
         <AppRoutes />
       </AppShell>
       <OnboardingOverlay />
+    </>
+  )
+}
+
+export function App() {
+  return (
+    <BrowserRouter>
+      <AppContent />
     </BrowserRouter>
   )
 }

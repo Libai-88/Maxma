@@ -12,8 +12,33 @@ function invoke(channel, ...args) {
 }
 
 const VOICE_EVENT_CHANNEL = "maxma:voice-event";
-let voiceEventListener = null;
-let companionStateListener = null;
+const COMPANION_STATE_CHANNEL = "maxma:companion-state";
+const COMPANION_SESSION_CHANNEL = "maxma:companion-session-sync";
+const COMPANION_NOTICE_CHANNEL = "maxma:companion-notice";
+
+function makeBridgeListeners(channel, transform) {
+  const callbacks = new Set();
+  const ipcListener = (_event, payload) => {
+    const value = transform ? transform(payload) : payload;
+    for (const cb of [...callbacks]) { try { cb(value); } catch { /* listener isolation */ } }
+  };
+  return {
+    on(cb) {
+      if (typeof cb !== "function") return;
+      if (callbacks.size === 0) ipcRenderer.on(channel, ipcListener);
+      callbacks.add(cb);
+    },
+    off(cb) {
+      if (cb) callbacks.delete(cb); else callbacks.clear();
+      if (callbacks.size === 0) ipcRenderer.removeListener(channel, ipcListener);
+    },
+  };
+}
+
+const voiceListeners = makeBridgeListeners(VOICE_EVENT_CHANNEL);
+const companionStateListeners = makeBridgeListeners(COMPANION_STATE_CHANNEL);
+const companionSessionListeners = makeBridgeListeners(COMPANION_SESSION_CHANNEL, (payload) => payload?.sessionId || "");
+const companionNoticeListeners = makeBridgeListeners(COMPANION_NOTICE_CHANNEL);
 
 contextBridge.exposeInMainWorld("maxmaDesktop", {
   platform: process.platform,
@@ -35,14 +60,29 @@ contextBridge.exposeInMainWorld("maxmaDesktop", {
     cancelDictation: (sessionKey) => invoke("maxma:voice:cancel-dictation", sessionKey),
     speak: (text, opts) => invoke("maxma:voice:speak", text, opts),
     stopSpeaking: () => invoke("maxma:voice:stop-speaking"),
-    onEvent: (callback) => {
-      if (voiceEventListener) ipcRenderer.removeListener(VOICE_EVENT_CHANNEL, voiceEventListener);
-      voiceEventListener = (_event, payload) => callback(payload);
-      ipcRenderer.on(VOICE_EVENT_CHANNEL, voiceEventListener);
-    },
-    offEvent: () => {
-      if (voiceEventListener) { ipcRenderer.removeListener(VOICE_EVENT_CHANNEL, voiceEventListener); voiceEventListener = null; }
-    },
+    onEvent: (callback) => voiceListeners.on(callback),
+    offEvent: (callback) => voiceListeners.off(callback),
+  },
+  companion: {
+    getState: () => invoke("maxma:companion:get-state"),
+    open: (mode) => invoke("maxma:companion:open", mode || "orb"),
+    setMode: (mode, opts) => invoke("maxma:companion:set-mode", mode, opts || {}),
+    setPinned: (pinned) => invoke("maxma:companion:set-pinned", Boolean(pinned)),
+    setOrbAnchor: (anchor) => invoke("maxma:companion:set-orb-anchor", anchor),
+    hideToTray: () => invoke("maxma:companion:hide-to-tray"),
+    showOrbMenu: () => invoke("maxma:companion:show-orb-menu"),
+    setInteractiveRegion: (rect) => invoke("maxma:companion:set-interactive-region", rect || null),
+    setTransitionActive: (active) => invoke("maxma:companion:set-transition-active", Boolean(active)),
+    setBackgroundColor: (color) => invoke("maxma:companion:set-bg-color", color),
+    setEnabled: (flag) => invoke("maxma:companion:set-enabled", Boolean(flag)),
+    captureFrame: () => invoke("maxma:companion:capture-frame"),
+    broadcastSession: (sessionId) => invoke("maxma:companion:broadcast-session", sessionId),
+    onState: (callback) => companionStateListeners.on(callback),
+    offState: (callback) => companionStateListeners.off(callback),
+    onSessionSync: (callback) => companionSessionListeners.on(callback),
+    offSessionSync: (callback) => companionSessionListeners.off(callback),
+    onNotice: (callback) => companionNoticeListeners.on(callback),
+    offNotice: (callback) => companionNoticeListeners.off(callback),
   },
   supervisor: {
     getHealth: () => invoke("maxma:supervisor:get-health"),
