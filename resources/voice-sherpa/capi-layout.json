@@ -1,0 +1,1555 @@
+{
+  "headerSha256": "2a1b95084be8fd1deb3228fcad2fd3f7f0258b64582f7402281ec174c7b7f4ce",
+  "structs": {
+    "FeatureConfig": {
+      "size": 8,
+      "align": 8,
+      "fields": [
+        {
+          "name": "sample_rate",
+          "offset": 0,
+          "size": 4,
+          "type": "int",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "feature_dim",
+          "offset": 4,
+          "size": 4,
+          "type": "int",
+          "isArr": false,
+          "arrLen": 1
+        }
+      ]
+    },
+    "OnlineTransducerModelConfig": {
+      "size": 24,
+      "align": 8,
+      "fields": [
+        {
+          "name": "encoder",
+          "offset": 0,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "decoder",
+          "offset": 8,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "joiner",
+          "offset": 16,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        }
+      ]
+    },
+    "OnlineParaformerModelConfig": {
+      "size": 16,
+      "align": 8,
+      "fields": [
+        {
+          "name": "encoder",
+          "offset": 0,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "decoder",
+          "offset": 8,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        }
+      ]
+    },
+    "OnlineZipformer2CtcModelConfig": {
+      "size": 8,
+      "align": 8,
+      "fields": [
+        {
+          "name": "model",
+          "offset": 0,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        }
+      ]
+    },
+    "OnlineNemoCtcModelConfig": {
+      "size": 8,
+      "align": 8,
+      "fields": [
+        {
+          "name": "model",
+          "offset": 0,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        }
+      ]
+    },
+    "OnlineToneCtcModelConfig": {
+      "size": 8,
+      "align": 8,
+      "fields": [
+        {
+          "name": "model",
+          "offset": 0,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        }
+      ]
+    },
+    "OnlineModelConfig": {
+      "size": 136,
+      "align": 8,
+      "fields": [
+        {
+          "name": "transducer",
+          "offset": 0,
+          "size": 24,
+          "type": "OnlineTransducerModelConfig",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "paraformer",
+          "offset": 24,
+          "size": 16,
+          "type": "OnlineParaformerModelConfig",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "zipformer2_ctc",
+          "offset": 40,
+          "size": 8,
+          "type": "OnlineZipformer2CtcModelConfig",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "tokens",
+          "offset": 48,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "num_threads",
+          "offset": 56,
+          "size": 4,
+          "type": "int",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "provider",
+          "offset": 64,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "debug",
+          "offset": 72,
+          "size": 4,
+          "type": "int",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "model_type",
+          "offset": 80,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "modeling_unit",
+          "offset": 88,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "bpe_vocab",
+          "offset": 96,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "tokens_buf",
+          "offset": 104,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "tokens_buf_size",
+          "offset": 112,
+          "size": 4,
+          "type": "int",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "nemo_ctc",
+          "offset": 120,
+          "size": 8,
+          "type": "OnlineNemoCtcModelConfig",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "t_one_ctc",
+          "offset": 128,
+          "size": 8,
+          "type": "OnlineToneCtcModelConfig",
+          "isArr": false,
+          "arrLen": 1
+        }
+      ]
+    },
+    "OnlineCtcFstDecoderConfig": {
+      "size": 16,
+      "align": 8,
+      "fields": [
+        {
+          "name": "graph",
+          "offset": 0,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "max_active",
+          "offset": 8,
+          "size": 4,
+          "type": "int",
+          "isArr": false,
+          "arrLen": 1
+        }
+      ]
+    },
+    "HomophoneReplacerConfig": {
+      "size": 24,
+      "align": 8,
+      "fields": [
+        {
+          "name": "dict_dir",
+          "offset": 0,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "lexicon",
+          "offset": 8,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "rule_fsts",
+          "offset": 16,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        }
+      ]
+    },
+    "OnlineRecognizerConfig": {
+      "size": 272,
+      "align": 8,
+      "fields": [
+        {
+          "name": "feat_config",
+          "offset": 0,
+          "size": 8,
+          "type": "FeatureConfig",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "model_config",
+          "offset": 8,
+          "size": 136,
+          "type": "OnlineModelConfig",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "decoding_method",
+          "offset": 144,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "max_active_paths",
+          "offset": 152,
+          "size": 4,
+          "type": "int",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "enable_endpoint",
+          "offset": 156,
+          "size": 4,
+          "type": "int",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "rule1_min_trailing_silence",
+          "offset": 160,
+          "size": 4,
+          "type": "float",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "rule2_min_trailing_silence",
+          "offset": 164,
+          "size": 4,
+          "type": "float",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "rule3_min_utterance_length",
+          "offset": 168,
+          "size": 4,
+          "type": "float",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "hotwords_file",
+          "offset": 176,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "hotwords_score",
+          "offset": 184,
+          "size": 4,
+          "type": "float",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "ctc_fst_decoder_config",
+          "offset": 192,
+          "size": 16,
+          "type": "OnlineCtcFstDecoderConfig",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "rule_fsts",
+          "offset": 208,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "rule_fars",
+          "offset": 216,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "blank_penalty",
+          "offset": 224,
+          "size": 4,
+          "type": "float",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "hotwords_buf",
+          "offset": 232,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "hotwords_buf_size",
+          "offset": 240,
+          "size": 4,
+          "type": "int",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "hr",
+          "offset": 248,
+          "size": 24,
+          "type": "HomophoneReplacerConfig",
+          "isArr": false,
+          "arrLen": 1
+        }
+      ]
+    },
+    "OfflineTransducerModelConfig": {
+      "size": 24,
+      "align": 8,
+      "fields": [
+        {
+          "name": "encoder",
+          "offset": 0,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "decoder",
+          "offset": 8,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "joiner",
+          "offset": 16,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        }
+      ]
+    },
+    "OfflineParaformerModelConfig": {
+      "size": 8,
+      "align": 8,
+      "fields": [
+        {
+          "name": "model",
+          "offset": 0,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        }
+      ]
+    },
+    "OfflineNemoEncDecCtcModelConfig": {
+      "size": 8,
+      "align": 8,
+      "fields": [
+        {
+          "name": "model",
+          "offset": 0,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        }
+      ]
+    },
+    "OfflineWhisperModelConfig": {
+      "size": 48,
+      "align": 8,
+      "fields": [
+        {
+          "name": "encoder",
+          "offset": 0,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "decoder",
+          "offset": 8,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "language",
+          "offset": 16,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "task",
+          "offset": 24,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "tail_paddings",
+          "offset": 32,
+          "size": 4,
+          "type": "int",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "enable_token_timestamps",
+          "offset": 36,
+          "size": 4,
+          "type": "int",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "enable_segment_timestamps",
+          "offset": 40,
+          "size": 4,
+          "type": "int",
+          "isArr": false,
+          "arrLen": 1
+        }
+      ]
+    },
+    "OfflineTdnnModelConfig": {
+      "size": 8,
+      "align": 8,
+      "fields": [
+        {
+          "name": "model",
+          "offset": 0,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        }
+      ]
+    },
+    "OfflineSenseVoiceModelConfig": {
+      "size": 24,
+      "align": 8,
+      "fields": [
+        {
+          "name": "model",
+          "offset": 0,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "language",
+          "offset": 8,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "use_itn",
+          "offset": 16,
+          "size": 4,
+          "type": "int",
+          "isArr": false,
+          "arrLen": 1
+        }
+      ]
+    },
+    "OfflineMoonshineModelConfig": {
+      "size": 40,
+      "align": 8,
+      "fields": [
+        {
+          "name": "preprocessor",
+          "offset": 0,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "encoder",
+          "offset": 8,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "uncached_decoder",
+          "offset": 16,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "cached_decoder",
+          "offset": 24,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "merged_decoder",
+          "offset": 32,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        }
+      ]
+    },
+    "OfflineFireRedAsrModelConfig": {
+      "size": 16,
+      "align": 8,
+      "fields": [
+        {
+          "name": "encoder",
+          "offset": 0,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "decoder",
+          "offset": 8,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        }
+      ]
+    },
+    "OfflineDolphinModelConfig": {
+      "size": 8,
+      "align": 8,
+      "fields": [
+        {
+          "name": "model",
+          "offset": 0,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        }
+      ]
+    },
+    "OfflineZipformerCtcModelConfig": {
+      "size": 8,
+      "align": 8,
+      "fields": [
+        {
+          "name": "model",
+          "offset": 0,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        }
+      ]
+    },
+    "OfflineCanaryModelConfig": {
+      "size": 40,
+      "align": 8,
+      "fields": [
+        {
+          "name": "encoder",
+          "offset": 0,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "decoder",
+          "offset": 8,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "src_lang",
+          "offset": 16,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "tgt_lang",
+          "offset": 24,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "use_pnc",
+          "offset": 32,
+          "size": 4,
+          "type": "int",
+          "isArr": false,
+          "arrLen": 1
+        }
+      ]
+    },
+    "OfflineWenetCtcModelConfig": {
+      "size": 8,
+      "align": 8,
+      "fields": [
+        {
+          "name": "model",
+          "offset": 0,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        }
+      ]
+    },
+    "OfflineOmnilingualAsrCtcModelConfig": {
+      "size": 8,
+      "align": 8,
+      "fields": [
+        {
+          "name": "model",
+          "offset": 0,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        }
+      ]
+    },
+    "OfflineMedAsrCtcModelConfig": {
+      "size": 8,
+      "align": 8,
+      "fields": [
+        {
+          "name": "model",
+          "offset": 0,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        }
+      ]
+    },
+    "OfflineFunASRNanoModelConfig": {
+      "size": 88,
+      "align": 8,
+      "fields": [
+        {
+          "name": "encoder_adaptor",
+          "offset": 0,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "llm",
+          "offset": 8,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "embedding",
+          "offset": 16,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "tokenizer",
+          "offset": 24,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "system_prompt",
+          "offset": 32,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "user_prompt",
+          "offset": 40,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "max_new_tokens",
+          "offset": 48,
+          "size": 4,
+          "type": "int",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "temperature",
+          "offset": 52,
+          "size": 4,
+          "type": "float",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "top_p",
+          "offset": 56,
+          "size": 4,
+          "type": "float",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "seed",
+          "offset": 60,
+          "size": 4,
+          "type": "int",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "language",
+          "offset": 64,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "itn",
+          "offset": 72,
+          "size": 4,
+          "type": "int",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "hotwords",
+          "offset": 80,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        }
+      ]
+    },
+    "OfflineFireRedAsrCtcModelConfig": {
+      "size": 8,
+      "align": 8,
+      "fields": [
+        {
+          "name": "model",
+          "offset": 0,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        }
+      ]
+    },
+    "OfflineQwen3ASRModelConfig": {
+      "size": 64,
+      "align": 8,
+      "fields": [
+        {
+          "name": "conv_frontend",
+          "offset": 0,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "encoder",
+          "offset": 8,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "decoder",
+          "offset": 16,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "tokenizer",
+          "offset": 24,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "max_total_len",
+          "offset": 32,
+          "size": 4,
+          "type": "int",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "max_new_tokens",
+          "offset": 36,
+          "size": 4,
+          "type": "int",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "temperature",
+          "offset": 40,
+          "size": 4,
+          "type": "float",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "top_p",
+          "offset": 44,
+          "size": 4,
+          "type": "float",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "seed",
+          "offset": 48,
+          "size": 4,
+          "type": "int",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "hotwords",
+          "offset": 56,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        }
+      ]
+    },
+    "OfflineCohereTranscribeModelConfig": {
+      "size": 32,
+      "align": 8,
+      "fields": [
+        {
+          "name": "encoder",
+          "offset": 0,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "decoder",
+          "offset": 8,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "language",
+          "offset": 16,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "use_punct",
+          "offset": 24,
+          "size": 4,
+          "type": "int",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "use_itn",
+          "offset": 28,
+          "size": 4,
+          "type": "int",
+          "isArr": false,
+          "arrLen": 1
+        }
+      ]
+    },
+    "OfflineModelConfig": {
+      "size": 504,
+      "align": 8,
+      "fields": [
+        {
+          "name": "transducer",
+          "offset": 0,
+          "size": 24,
+          "type": "OfflineTransducerModelConfig",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "paraformer",
+          "offset": 24,
+          "size": 8,
+          "type": "OfflineParaformerModelConfig",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "nemo_ctc",
+          "offset": 32,
+          "size": 8,
+          "type": "OfflineNemoEncDecCtcModelConfig",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "whisper",
+          "offset": 40,
+          "size": 48,
+          "type": "OfflineWhisperModelConfig",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "tdnn",
+          "offset": 88,
+          "size": 8,
+          "type": "OfflineTdnnModelConfig",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "tokens",
+          "offset": 96,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "num_threads",
+          "offset": 104,
+          "size": 4,
+          "type": "int",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "debug",
+          "offset": 108,
+          "size": 4,
+          "type": "int",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "provider",
+          "offset": 112,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "model_type",
+          "offset": 120,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "modeling_unit",
+          "offset": 128,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "bpe_vocab",
+          "offset": 136,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "telespeech_ctc",
+          "offset": 144,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "sense_voice",
+          "offset": 152,
+          "size": 24,
+          "type": "OfflineSenseVoiceModelConfig",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "moonshine",
+          "offset": 176,
+          "size": 40,
+          "type": "OfflineMoonshineModelConfig",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "fire_red_asr",
+          "offset": 216,
+          "size": 16,
+          "type": "OfflineFireRedAsrModelConfig",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "dolphin",
+          "offset": 232,
+          "size": 8,
+          "type": "OfflineDolphinModelConfig",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "zipformer_ctc",
+          "offset": 240,
+          "size": 8,
+          "type": "OfflineZipformerCtcModelConfig",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "canary",
+          "offset": 248,
+          "size": 40,
+          "type": "OfflineCanaryModelConfig",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "wenet_ctc",
+          "offset": 288,
+          "size": 8,
+          "type": "OfflineWenetCtcModelConfig",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "omnilingual",
+          "offset": 296,
+          "size": 8,
+          "type": "OfflineOmnilingualAsrCtcModelConfig",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "medasr",
+          "offset": 304,
+          "size": 8,
+          "type": "OfflineMedAsrCtcModelConfig",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "funasr_nano",
+          "offset": 312,
+          "size": 88,
+          "type": "OfflineFunASRNanoModelConfig",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "fire_red_asr_ctc",
+          "offset": 400,
+          "size": 8,
+          "type": "OfflineFireRedAsrCtcModelConfig",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "qwen3_asr",
+          "offset": 408,
+          "size": 64,
+          "type": "OfflineQwen3ASRModelConfig",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "cohere_transcribe",
+          "offset": 472,
+          "size": 32,
+          "type": "OfflineCohereTranscribeModelConfig",
+          "isArr": false,
+          "arrLen": 1
+        }
+      ]
+    },
+    "OfflineLMConfig": {
+      "size": 16,
+      "align": 8,
+      "fields": [
+        {
+          "name": "model",
+          "offset": 0,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "scale",
+          "offset": 8,
+          "size": 4,
+          "type": "float",
+          "isArr": false,
+          "arrLen": 1
+        }
+      ]
+    },
+    "OfflineRecognizerConfig": {
+      "size": 608,
+      "align": 8,
+      "fields": [
+        {
+          "name": "feat_config",
+          "offset": 0,
+          "size": 8,
+          "type": "FeatureConfig",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "model_config",
+          "offset": 8,
+          "size": 504,
+          "type": "OfflineModelConfig",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "lm_config",
+          "offset": 512,
+          "size": 16,
+          "type": "OfflineLMConfig",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "decoding_method",
+          "offset": 528,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "max_active_paths",
+          "offset": 536,
+          "size": 4,
+          "type": "int",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "hotwords_file",
+          "offset": 544,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "hotwords_score",
+          "offset": 552,
+          "size": 4,
+          "type": "float",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "rule_fsts",
+          "offset": 560,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "rule_fars",
+          "offset": 568,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "blank_penalty",
+          "offset": 576,
+          "size": 4,
+          "type": "float",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "hr",
+          "offset": 584,
+          "size": 24,
+          "type": "HomophoneReplacerConfig",
+          "isArr": false,
+          "arrLen": 1
+        }
+      ]
+    },
+    "OnlineRecognizerResult": {
+      "size": 48,
+      "align": 8,
+      "fields": [
+        {
+          "name": "text",
+          "offset": 0,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "tokens",
+          "offset": 8,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "tokens_arr",
+          "offset": 16,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "timestamps",
+          "offset": 24,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "count",
+          "offset": 32,
+          "size": 4,
+          "type": "int",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "json",
+          "offset": 40,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        }
+      ]
+    },
+    "OfflineRecognizerResult": {
+      "size": 128,
+      "align": 8,
+      "fields": [
+        {
+          "name": "text",
+          "offset": 0,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "timestamps",
+          "offset": 8,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "count",
+          "offset": 16,
+          "size": 4,
+          "type": "int",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "tokens",
+          "offset": 24,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "tokens_arr",
+          "offset": 32,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "json",
+          "offset": 40,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "lang",
+          "offset": 48,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "emotion",
+          "offset": 56,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "event",
+          "offset": 64,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "durations",
+          "offset": 72,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "ys_log_probs",
+          "offset": 80,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "segment_timestamps",
+          "offset": 88,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "segment_durations",
+          "offset": 96,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "segment_texts",
+          "offset": 104,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "segment_texts_arr",
+          "offset": 112,
+          "size": 8,
+          "type": "IntPtr",
+          "isArr": false,
+          "arrLen": 1
+        },
+        {
+          "name": "segment_count",
+          "offset": 120,
+          "size": 4,
+          "type": "int",
+          "isArr": false,
+          "arrLen": 1
+        }
+      ]
+    }
+  }
+}

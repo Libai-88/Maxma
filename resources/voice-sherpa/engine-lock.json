@@ -1,0 +1,24 @@
+{
+  "tag": "v1.13.8",
+  "assetName": "sherpa-onnx-v1.13.8-win-x64-shared-MD-Release-no-tts-lib.tar.bz2",
+  "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.8/sherpa-onnx-v1.13.8-win-x64-shared-MD-Release-no-tts-lib.tar.bz2",
+  "bytes": 6907798,
+  "sha256": "b90992b888710715d613a4fedcd75d5b4db294ef64f3194e4f77ea0a8b387441",
+  "dlls": [
+    {
+      "name": "onnxruntime.dll",
+      "bytes": 17136128,
+      "sha256": "422d776ab0e3218260f7f628fcb84606aaa5c21116f720c8619a6da5e0b2e0f9"
+    },
+    {
+      "name": "onnxruntime_providers_shared.dll",
+      "bytes": 10752,
+      "sha256": "0190137dee4933261c065c5d030c3568a68c7aa43cad942b4726a07011738bc2"
+    },
+    {
+      "name": "sherpa-onnx-c-api.dll",
+      "bytes": 2882048,
+      "sha256": "5616605dc07ffbcf1cd6a001c2c76e826b9e1710e0fe17dfc3412de3a28df6a5"
+    }
+  ]
+}

@@ -1,6 +1,7 @@
 import { ArrowRight, Check, Copy, Folder, Package } from 'lucide-react'
 import { api } from '@/api'
 import { RealtimePerfCard } from './RealtimePerfCard'
+import { VoiceAsrModelsCard } from './VoiceAsrModelsCard'
 import {
   effectiveSetting,
   formatIdleDuration,
@@ -507,6 +508,7 @@ export function VoiceSection({ controller }: { controller: SettingsController })
         }
       />
       <CompanionSettingsRows />
+      <VoiceAsrModelsCard />
       <RealtimePerfCard />
     </SettingsSheet>
   )

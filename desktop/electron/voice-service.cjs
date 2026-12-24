@@ -12,6 +12,8 @@ const { HelperClient } = require('./desktop-helper-client.cjs');
 const { PiperTtsService } = require('./voice-tts.cjs');
 const { createLiveController } = require('./voice-live-controller.cjs');
 const { resolvePerfLogFile, appendRealtimePerfFile } = require('./realtime-perf-log.cjs');
+const { createSherpaBridge, selfTestSherpaModel, modelMatchesEngine } = require('./voice-asr-sherpa.cjs');
+const { getModelsStatus, verifyModelIntegrity, downloadModel } = require('./voice-model-downloader.cjs');
 
 const VOICE_EVENTS = 'maxma:voice-event';
 
@@ -66,6 +68,9 @@ function createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, logger =
   const ttsHelper = new HelperClient({ exePath: helperExe, ttsOnly: true, logger });
   const tts = new PiperTtsService({ ttsDir, helperClient: ttsHelper, logger });
   if (enabled && tts.available()) void tts.warmup().catch(() => {});
+  const sherpaBridge = createSherpaBridge({ bundleDir, dataDir, logger });
+  void sherpaBridge.prewarm().catch(() => {});
+  const asrDownloads = new Map(); // modelId -> { controller }
   const sessions = new Map();
   const senders = new Set();
   let live = null; // VP-03 实时语音会话实例（由 attachLive 挂载）
@@ -94,6 +99,7 @@ function createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, logger =
     const s = sessions.get(key);
     if (!s) return;
     s.closed = true;
+    sherpaBridge.releaseSession(s);
     s.vad.cancel();
     if (s.injectTimer) clearInterval(s.injectTimer);
     if (s.liveInjectTimer) { clearInterval(s.liveInjectTimer); s.liveInjectTimer = null; }
@@ -110,8 +116,13 @@ function createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, logger =
     closeSession(sessionKey, { emitIdle: false });
     const sampleRate = Number(opts.sampleRate) > 0 ? Number(opts.sampleRate) : 48000;
     const lang = typeof opts.lang === 'string' && opts.lang ? opts.lang : 'zh';
+    const activeAsr = sherpaBridge.getActive();
+    const asrMode = activeAsr.engine; // whisper | sherpa-stream | sherpa-sensevoice（模型未就绪时已回退 whisper）
+    const useSherpaStream = asrMode === 'sherpa-stream';
+    const useSherpaOffline = asrMode === 'sherpa-sensevoice';
     const s = {
       sessionKey,
+      asrMode,
       sampleRate,
       lang,
       sender: evt?.sender || null,
@@ -128,9 +139,9 @@ function createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, logger =
     };
     s.vad = new SpeechVad({
       sampleRate,
-      pauseBlocks: Number(opts.pauseBlocks) > 0 ? Number(opts.pauseBlocks) : 40,
+      pauseBlocks: Number(opts.pauseBlocks) > 0 ? Number(opts.pauseBlocks) : (useSherpaStream ? 20 : (opts.mode === 'live' ? 28 : 40)),
       onPreview: (wav) => {
-        if (s.closed || s.previewBusy) return;
+        if (s.closed || s.previewBusy || useSherpaStream || useSherpaOffline) return;
         s.previewBusy = true;
         whisper.transcribePreview(wav, { language: lang }).then((r) => {
           if (!s.closed && r.ok && r.text) emitSession(s, { kind: 'partial', text: r.text, ...(s.isLive ? { live: true } : {}) });
@@ -140,7 +151,17 @@ function createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, logger =
         s.finalChain = s.finalChain.then(async () => {
           if (s.closed) return;
           const asrT0 = Date.now();
-          const r = await whisper.transcribe(u.wav, { language: lang });
+          let r = null;
+          let usedEngine = 'whisper';
+          if (useSherpaStream) {
+            const txt = await sherpaBridge.endStreamUtterance(s);
+            if (txt && !s.closed) { r = { ok: true, text: txt }; usedEngine = 'sherpa-stream'; }
+          } else if (useSherpaOffline) {
+            const { pcm, sampleRate: wavRate } = extractPcmFromWav(u.wav);
+            const txt = await sherpaBridge.transcribeOfflinePcm16k(s, resamplePcmTo16k(pcm, wavRate));
+            if (txt && !s.closed) { r = { ok: true, text: txt }; usedEngine = 'sherpa-sensevoice'; }
+          }
+          if (!r) r = await whisper.transcribe(u.wav, { language: lang });
           const asrMs = Date.now() - asrT0;
           const timings = { asrMs, vadPauseMs: typeof u.pauseMs === 'number' ? u.pauseMs : null };
           if (s.closed) return;
@@ -148,14 +169,32 @@ function createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, logger =
             live?.handleTranscript(s, r.text || '', Boolean(r.ok && r.text), r.message, timings);
           } else if (r.ok && r.text) {
             s.finalCount++;
-            emitSession(s, { kind: 'final', text: r.text });
-            appendPerf({ kind: 'voice', sessionId: s.sessionKey, source: 'dictation', asrMs, vadPauseMs: timings.vadPauseMs });
+            emitSession(s, { kind: 'final', text: r.text, asrEngine: usedEngine });
+            appendPerf({ kind: 'voice', sessionId: s.sessionKey, source: usedEngine, asrMs, vadPauseMs: timings.vadPauseMs });
           } else if (!r.ok) {
             emitSession(s, { kind: 'error', code: r.code, message: r.message });
           }
         });
       },
     });
+    if (useSherpaStream) {
+      const origPush = s.vad.push.bind(s.vad);
+      s.vad.push = (block) => {
+        const wasActive = s.vad.active;
+        const ret = origPush(block);
+        if (!s.closed && !s.pausedByLive) {
+          if (!wasActive && s.vad.active) {
+            const prePcm = Buffer.concat(s.vad.parts || []);
+            sherpaBridge.beginStreamUtterance(s, resamplePcmTo16k(prePcm, sampleRate), (text) => {
+              if (!s.closed && s.vad.active) emitSession(s, { kind: 'partial', text, sherpa: true, asrEngine: 'sherpa-stream', ...(s.isLive ? { live: true } : {}) });
+            }).catch(() => { s._sherpaFailed = true; });
+          } else if (wasActive && s.vad.active) {
+            sherpaBridge.pushStreamFrame(s, resamplePcmTo16k(block, sampleRate));
+          }
+        }
+        return ret;
+      };
+    }
     sessions.set(sessionKey, s);
 
     // 开发/测试环境确定性音频注入（打包态 resolveTestWav 强制返回 null）。
@@ -184,7 +223,7 @@ function createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, logger =
       if (s.closed) return;
       emitSession(s, { kind: 'error', code: err?.voiceCode || 'whisper_start_failed', message: err?.voiceMessage || err?.message || '本地语音识别启动失败' });
     });
-    return { ok: true, sessionKey, injected: Boolean(testWav && opts.injectTestWav) };
+    return { ok: true, sessionKey, injected: Boolean(testWav && opts.injectTestWav), asrEngine: asrMode };
   }
 
   live = createLiveController({ tts, emitSession, closeSession, getSession: (key) => sessions.get(key) || null, logger, appendPerf });
@@ -268,6 +307,71 @@ function createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, logger =
     });
     ipcMain.handle('maxma:voice:get-live-state', trusted(async (_evt, sessionKey) => live.getState(sessionKey)));
     ipcMain.handle('maxma:voice:resume-live-voice', trusted(async (_evt, sessionKey) => live.resumePaused(String(sessionKey || ''))));
+
+    const asrEventChannel = 'maxma:voice-asr-model-event';
+    const sendAsrEvent = (payload) => {
+      for (const w of getWindows()) if (w && !w.isDestroyed()) w.webContents.send(asrEventChannel, payload);
+    };
+    ipcMain.handle('maxma:voice:get-asr-config', trusted(async () => {
+      const models = await getModelsStatus(sherpaBridge.modelsRoot, sherpaBridge.catalog);
+      for (const m of models) m.downloading = asrDownloads.has(m.id);
+      const active = sherpaBridge.getActive();
+      return {
+        ok: true, models,
+        savedEngine: sherpaBridge.readSaved().asrEngine || 'whisper',
+        effectiveEngine: active.engine, activeModelId: active.model?.id || '',
+        fallbackReason: active.fallbackReason || '', envOverride: process.env.MAXMA_VOICE_ASR_ENGINE || '',
+        modelsRoot: sherpaBridge.modelsRoot,
+      };
+    }));
+    ipcMain.handle('maxma:voice:download-asr-model', trusted(async (_evt, modelId) => {
+      const model = (sherpaBridge.catalog.models || []).find((m) => m.id === modelId);
+      if (!model) return { ok: false, message: '未找到该模型配置' };
+      if (asrDownloads.has(model.id)) return { ok: false, message: '该模型正在下载中，请稍候' };
+      const controller = new AbortController();
+      asrDownloads.set(model.id, { controller });
+      sendAsrEvent({ type: 'started', modelId: model.id, percent: 0 });
+      try {
+        await downloadModel({
+          model, modelsRoot: sherpaBridge.modelsRoot, signal: controller.signal,
+          onProgress: (p) => sendAsrEvent({ type: 'progress', ...p }),
+        });
+        sendAsrEvent({ type: 'done', modelId: model.id, percent: 100 });
+        return { ok: true, modelId: model.id };
+      } catch (err) {
+        const msg = err?.code === 'cancelled' ? '下载已取消' : (err?.message || '模型下载失败');
+        sendAsrEvent({ type: 'error', modelId: model.id, message: msg });
+        return { ok: false, code: err?.code || 'download_failed', message: msg };
+      } finally {
+        asrDownloads.delete(model.id);
+      }
+    }));
+    ipcMain.handle('maxma:voice:cancel-asr-model-download', trusted(async (_evt, modelId) => {
+      const d = asrDownloads.get(String(modelId || ''));
+      if (d) d.controller.abort();
+      return { ok: true };
+    }));
+    ipcMain.handle('maxma:voice:set-asr-engine', trusted(async (_evt, opts) => {
+      const target = String(opts?.engine || 'whisper');
+      if (target === 'whisper') {
+        sherpaBridge.writeSaved({ asrEngine: 'whisper', sherpaModelId: '' });
+        await sherpaBridge.dispose();
+        return { ok: true, engine: 'whisper' };
+      }
+      if (!['sherpa-stream', 'sherpa-sensevoice'].includes(target)) return { ok: false, message: '不支持的识别引擎类型' };
+      const modelId = String(opts?.modelId || '');
+      const model = (sherpaBridge.catalog.models || []).find((m) => m.id === modelId);
+      if (!model || !modelMatchesEngine(model, target)) return { ok: false, message: '所选模型与识别引擎类型不匹配' };
+      const modelDir = path.join(sherpaBridge.modelsRoot, model.id);
+      const integrity = await verifyModelIntegrity(sherpaBridge.modelsRoot, model);
+      if (!integrity.ok) return { ok: false, message: '模型文件不完整或 SHA-256 校验未通过，请重新下载' };
+      const st = await selfTestSherpaModel({ engineDir: sherpaBridge.engineDir, modelDir, kind: model.kind });
+      if (!st.ok) return { ok: false, message: '模型自检未通过（' + (st.message || '加载失败') + '），已保持原引擎' };
+      sherpaBridge.writeSaved({ asrEngine: target, sherpaModelId: model.id });
+      await sherpaBridge.dispose();
+      void sherpaBridge.prewarm().catch(() => {});
+      return { ok: true, engine: target, modelId: model.id, selfTestLoadMs: st.loadMs };
+    }));
     ipcMain.handle('maxma:voice:inject-live-test-wav', trusted(async (_evt, sessionKey, wavPath) => {
       if (app?.isPackaged) return { ok: false, code: 'unauthorized', message: '打包态禁止测试音频注入' };
       const s = sessions.get(String(sessionKey || ''));
@@ -308,6 +412,7 @@ function createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, logger =
 
   return {
     live,
+    sherpaBridge,
     perfLogFile: perfFile,
     whisper,
     tts,
@@ -320,10 +425,12 @@ function createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, logger =
       await live?.stopAll?.('shutdown', { emitIdle: false });
       powerMonitor?.off?.('suspend', suspendHandler);
       powerMonitor?.off?.('lock-screen', suspendHandler);
+      sherpaBridge.stopSync();
       whisper.stopSync(); // 同步杀 whisper 进程树：before-quit 不会等 async Promise 完成
       await tts.dispose().catch(() => {});
       await ttsHelper.stop().catch(() => {});
       await whisper.stop().catch(() => {});
+      await sherpaBridge.dispose().catch(() => {});
     },
   };
 }

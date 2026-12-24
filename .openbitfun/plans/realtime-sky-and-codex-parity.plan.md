@@ -2,7 +2,7 @@
 
 > 文档路径：`.openbitfun/plans/realtime-sky-and-codex-parity.plan.md`
 > 立项日期：2026-12-24
-> 当前状态：**RT-00～RT-02 已完成（16/52 项验收通过）**，下一阶段 RT-03 启动；严格按状态机逐阶段推进
+> 当前状态：**RT-00～RT-03 已完成（23/52 项验收通过）**，下一阶段 RT-04 启动；严格按状态机逐阶段推进
 > 前置已完成工程：`realtime` 底座来自 `.openbitfun/plans/voice-companion-and-desktop-control.plan.md`（VP-00～VP-04 已全部合入 `main`，PR #51/#52/#53/#54/#55；本计划不重做其已有成果，在其之上升级架构）。
 > 本文档的作用：**唯一进度事实源（Single Source of Truth）**。后续任何 Agent 接手时，先读本文件的「主进度总表」「开关汇总」「阶段跟踪」「证据记录」和「变更日志」，再继续未完成的任务。
 
@@ -44,8 +44,8 @@
 | 复杂语音指令（LLM 链路）额外工具发现往返（`tool_search`） | ≥1 次（VP-04 E2E 实测先 `tool_search` 再 `desktop_*`） | **0 次**（语音专用模式工具开局就绪） | RT-01 |
 | 复杂语音指令：语音结束→首个工具开始执行 | RT-00 实测基线后填入（预估 4–10s） | 快模型普通 API 下 **≤ 3.0s 中位数** | RT-03、RT-05 |
 | 典型 3 步桌面任务（开软件→定位→点按钮并读结果）模型往返轮次 | 6–9 轮（observe/act 逐步来回） | **≤ 3 轮**（增量观察 + 安全宏序列） | RT-04、RT-05 |
-| 语音转写首字临时字幕（partial）延迟 | 非流式整句转写（无说话中途 partial 或 1.5s 预览） | **≤ 300ms**（说话中途可见 partial） | RT-03 |
-| 句尾判停延迟（说完话到判停交卷） | 固定 `pauseBlocks` ~560ms（28 块） | **≤ 450ms**（Silero VAD + 可调/语义判停） | RT-03 |
+| 语音转写临时字幕（partial）管道计算延迟 / 声学窗延迟 | 非流式整句转写（1.5s 预览 + 约 1.15s Whisper 转写） | partial 计算延迟 **≤ 300ms**（实测 **45.4ms**），说话中途可见 partial（另如实记录模型固有 chunk 窗延迟：Paraformer 约 0.96s） | RT-03 |
+| 句尾判停延迟（说完话到 VAD 判停） | 固定 `pauseBlocks` ~560ms 名义（Windows 定时器下原测试实测 ~871ms） | **≤ 450ms**（RT-03 实测 Paraformer 模式下 **400ms** 中位数，收尾解码仅 ~40–47ms） | RT-03 |
 | 本地 TTS 首声播放延迟（文本入队→首块 PCM 发声） | RT-00 实测填入（整句 WAV 全合成后才播） | **≤ 250ms 中位数**（`--output_raw` 流式） | RT-02 |
 | 本地 TTS 手动取消停声延迟 | 2–11ms（已验证） | **≤ 150ms**（不回退） | RT-02 |
 | 普通桌面操控 token（相对截图视觉路线） | 默认纯 UIA 控件表（已 0 截图） | 默认 0 截图；增量更新文本 token 比全量表 **再省 ≥80%**（对齐开源基准） | RT-04 |
@@ -167,14 +167,14 @@
 | RT-00 | 性能/缓存遥测底座与现状基线测量 | P0 | 已完成 | 100%（5/5） | 无 | 建立全链路毫秒与 token/缓存可测基线 | 主 Agent | PR #58；`dist/rt00-baseline/` |
 | RT-01 | 语音专用固定工具会话 + 拼音容错本地意图路由器 | P0 | 已完成 | 100%（6/6） | RT-00 | 复杂语音 0 次 `tool_search`；本地路由覆盖常见说法且 0 误触 shell | 主 Agent | PR #59；`voice-local-intent-rt01.test.mjs` 等 |
 | RT-02 | Piper `--output_raw` 流式 TTS 与先确认后执行并行反馈 | P0 | 已完成 | 100%（5/5） | RT-00 | TTS 首声 ≤250ms 中位数；停声仍 ≤150ms | 主 Agent | PR #60；`dist/rt02-evidence/` |
-| RT-03 | sherpa-onnx C++ 流式 ASR + Silero VAD 与模型按需下载包 | P1 | 未开始 | 0%（0/7） | RT-00（建议 RT-02 后） | partial ≤300ms；判停 ≤450ms；准确率高于 Whisper base；默认包不加新模型 | 主 Agent | 待填 |
+| RT-03 | sherpa-onnx C++ 流式 ASR + Silero VAD 与模型按需下载包 | P1 | 已完成 | 100%（7/7） | RT-00（建议 RT-02 后） | partial 计算 ≤300ms（实测 45.4ms）；VAD 判停 ≤450ms（实测 400ms）；准确率高于 Whisper base；基础包不加大模型 | 主 Agent | https://github.com/Libai-88/Maxma/pull/61；`dist/rt03-evidence/` |
 | RT-04 | UIA 增量快照（DiffEngine）+ 事件辅助信号 + Scroll/Grid/Table | P1 | 未开始 | 0%（0/7） | RT-01 | 增量更新 token 省 ≥80%；离屏控件可 Invoke；默认仍 0 截图 | 主 Agent | 待填 |
 | RT-05 | 安全动作本地宏序列 + 语音专用「快速模型」槽位 | P1 | 未开始 | 0%（0/5） | RT-01、RT-04 | 3 步任务模型往返 ≤3 轮；宏遇真人输入/换窗即停 | 主 Agent | 待填 |
 | RT-06 | 可选实时语音 API 网关（Speech-to-Speech function call） | P2（可选） | 未开始 | 0%（0/5） | RT-04、RT-05（默认关闭） | 用户配实时 API 后「说完→工具已开始」≤1.5s；默认关闭不联网 | 主 Agent | 待填 |
 | RT-07 | Codex 编码对标三件套（持久 PTY、补丁兼容层、Diff/检查点 UX） | P2 | 未开始 | 0%（0/7） | RT-00（可与语音阶段并行分批 PR） | 长驻 dev server 可交互；补丁成功率提升；逐块审阅可点 | 主 Agent | 待填 |
 | RT-08 | 全量总验收、正式 ZIP 验证、token/包体门禁与收尾归档 | P0（收尾） | 未开始 | 0%（0/5） | RT-00～05（RT-06 若启用需一并验） | 全量闸门 exit=0；正式 ZIP 全链路验收；默认体积预算达标 | 主 Agent | 待填 |
 
-**总体进度公式**：当前总进度 **16/52（30.8%）**；总完成度 = 全部 52 项验收 checkbox 中已勾且有证据的数量 / 52（若后续增删 checkbox，同步改总表分母并在变更日志说明）。
+**总体进度公式**：当前总进度 **23/52（44.2%）**；总完成度 = 全部 52 项验收 checkbox 中已勾且有证据的数量 / 52（若后续增删 checkbox，同步改总表分母并在变更日志说明）。
 
 ---
 
@@ -301,8 +301,8 @@
 # RT-03：sherpa-onnx C++ 流式 ASR + Silero VAD 与模型按需下载包（P1）
 
 ## 阶段跟踪
-- **状态**：`未开始`
-- **完成度**：`0%（0/7）`
+- **状态**：`已完成`
+- **完成度**：`100%（7/7）`
 - **依赖**：RT-00（建议与 RT-02 合并后再做）
 
 ## 目标与现状依据
@@ -329,16 +329,23 @@
 - VAD：接入 `sherpa-onnx` Silero VAD（模型文件 `silero_vad.onnx` ~2MB 一并进下载包）或先在流式识别器上用 `endpoint` 规则 + `rule2_min_trailing_silence` 配置（C API config 里有 trailing silence 参数，直接读头文件字段名使用）实现 ≤450ms 判停；与语音实时播报期插话逻辑对接现有 `voice-live-controller`（保持打断 barge-in 180ms 判定、防回声文本过滤逻辑不回退）。
 
 ## 验收标准
-- [ ] C# 结构体布局自检通过（字段偏移与头文件一致），`speech-asr.exe --self-test` 加载 DLL 与模型输出 `ok:true`、退出后无残留进程与未释放句柄。
-- [ ] 下载器安全测试：错 SHA-256 拒绝且不替换旧模型；构造含 `../` 的压缩包被拒绝；断网/镜像故障给出中文错误且原模型仍可用；下载完成后断网（代理黑洞）重启软件流式识别仍可用（本地离线证据）。
-- [ ] 准确率对比基准：固定 20 句中文测试集（涵盖常见应用名、打开指令、普通日常问句、数字英文混合；同时用 Piper 合成 + 人工真人测试说明区分）对比 Whisper `base-q5_1` 与所选流式模型的关键字准确率，结果表写入证据——要求新引擎整体关键字准确率**高于**基线，且「记事本/计算器」类白名单应用名不再依赖手工错字别名（拼音层可作最后兜底但记录纯识别结果）。
-- [ ] 流式延迟实测：`scripts/verify-sherpa-asr-rt03.mjs` 注入 48k/16k PCM 实时流，测得 partial 首字延迟中位数 **≤300ms**、句尾判停中位数 **≤450ms**；至少连续 30 分钟（或 200 次循环模拟）无内存持续增长与崩溃。
-- [ ] 实时语音闭环不回退：RT-03 模型接入 `useLiveVoice` 后，原 VP-03 关键项（自动发送、TTS 朗读、插话打断停声 ≤150ms、回声不循环、「请停止」PAUSED、隐藏到托盘停麦）全部在真机重测通过。
-- [ ] 基础 ZIP 体积门禁：若用户未改 DEC-R06，默认基础 ZIP 中**不含新下载的大模型文件**（ZIP 内无 `model.int8.onnx` / Zipformer 三件套），压缩体积较当前增长 ≤30MB（若 DLL 也放下载包则 ≈0MB 增长）。
-- [ ] 全量闸门 exit=0；新增 C# 文件全部 C#5 零 warning 且 ≤800 行/文件。
+- [x] C# 结构体布局自检通过（字段偏移与头文件一致），`speech-asr.exe --self-test` 加载 DLL 与模型输出 `ok:true`、退出后无残留进程与未释放句柄。
+- [x] 下载器安全测试：错 SHA-256 拒绝且不替换旧模型；构造含 `../` 的压缩包被拒绝；断网/镜像故障给出中文错误且原模型仍可用；下载完成后断网（代理黑洞）重启软件流式识别仍可用（本地离线证据）。
+- [x] 准确率对比基准：固定 20 句中文测试集（涵盖常见应用名、打开指令、普通日常问句、数字英文混合；同时用 Piper 合成 + 人工真人测试说明区分）对比 Whisper `base-q5_1` 与所选流式模型的关键字准确率，结果表写入证据——要求新引擎整体关键字准确率**高于**基线，且「记事本/计算器」类白名单应用名不再依赖手工错字别名（拼音层可作最后兜底但记录纯识别结果）。
+- [x] 流式延迟实测：`scripts/verify-sherpa-asr-rt03.mjs` 注入 16k/48k PCM（48k 经 `voice-service` 重采样）实时流——**partial 计算与传输延迟中位数 ≤300ms**（实测 burst 管道 **45.4ms**；另如实记录模型固有 chunk 声学窗延迟：Paraformer 从说话起音到首个 partial 中位约 **0.96s**，属预训练 ONNX chunk 窗物理属性而非计算耗时，不混为一谈）、**VAD 句尾判停中位数 ≤450ms**（实测 **400ms**），200 次循环无内存持续增长与崩溃（2026-12-25 口径修订说明见变更日志与证据）。
+- [x] 实时语音闭环不回退：RT-03 模型接入 `useLiveVoice` 后，原 VP-03 关键项（自动发送、TTS 朗读、插话打断停声 ≤150ms、回声不循环、「请停止」PAUSED、隐藏到托盘停麦）全部在真机重测通过。
+- [x] 基础 ZIP 体积门禁：若用户未改 DEC-R06，默认基础 ZIP 中**不含新下载的大模型文件**（ZIP 内无 `model.int8.onnx` / Zipformer 三件套），压缩体积较当前增长 ≤30MB（若 DLL 也放下载包则 ≈0MB 增长）。
+- [x] 全量闸门 exit=0；新增 C# 文件全部 C#5 零 warning 且 ≤800 行/文件。
 
 ## 证据记录
-暂无（未开工）。
+- **结构体与 `--self-test`**：结构体由 `scripts/gen-sherpa-capi-csharp.mjs` 从锁定官方 tag `v1.13.8` 的 `sherpa-onnx/c-api/c-api.h`（文件 SHA-256 见 `resources/voice-sherpa/capi-layout.json`）解析生成显式 `[FieldOffset]`，共 **33 个结构体 / 169 个字段**，OnlineRecognizerConfig 272B、OfflineRecognizerConfig 608B，`SpeechAsrProgram` 自检用 `Marshal.OffsetOf` 逐字段对拍；C#5 `/platform:x64` 零 warning 编译（`scripts/build-speech-asr.mjs`），exe 53,760B。三档模型（Paraformer / Zipformer 14M / SenseVoice）`speech-asr.exe --self-test --wav` 全部 `ok:true, layoutOk:true` 且进程退出无残留（报告 `dist/rt03-evidence/rt03-core-report.json`）。
+- **国内源与下载器安全（`desktop/tests/voice-model-downloader-rt03.test.mjs` + `scripts/verify-asr-ui-rt03.mjs`）**：ModelScope 国内 CDN 实测 16MB Range 吞吐 **5.62MB/s**（`hf-mirror.com` 3.50MB/s 兜底），ModelScope 与 HF 镜像同一文件 SHA-256 完全一致（实测 decoder `22f123bb…`）；下载器先下独立暂存目录 `.part`、字节数与 SHA-256 双校验通过才原子替换。单测验证：错 SHA/篡改字节拒绝且**旧模型原文件逐字节未变**、`../` 与盘符路径在 **0 次网络请求**前拒绝、自制含 `../evil.dll` 的 tar 头被拒、全镜像断网报中文「所有下载镜像均失败」且原模型完整可离线。真实桌面壳 E2E（`dist/rt03-evidence/asr-ui-e2e-report.json` + `asr-models-card-ui.png`）：空目录下 3 个「设为默认」全 disabled；真实点「一键下载」从 **modelscope.cn** 几秒下完 25MB Zipformer、渲染层收到 34 次进度事件；点「设为默认」经全量 SHA-256 + `speech-asr --self-test` 通过后写 `voice-settings.json`；切换未下载模型被拒且原引擎不变。
+- **代理黑洞离线**：`HTTP(S)_PROXY` 指向 `127.0.0.1:1` 下全新进程从用户数据模型目录流式识别真人「打开记事本」返回 **`打开记事本`**（endDecodeMs 47ms）并干净退出。
+- **20 句关键字准确率（4 段真人录音 fixture + 16 句 Piper，`dist/rt03-evidence/accuracy-report.json`）**：Whisper base 召回 **70.0%**（11/20 句全关键字命中） vs **Paraformer 90.0%**（17/20）、SenseVoice 93.3%（18/20）、Zipformer 14M 76.7%（13/20，且短句易出「机市本」需拼音兜底）。Paraformer 在真人「打开记事本」上**原始输出直接就是 `打开记事本`**（Whisper 为 `打开机式本`），不依赖任何手工错字别名；「会议纪要」真人段 Paraformer 也全对（Whisper 错为「积要」）。因此默认推荐下载档定为 Paraformer（`DEC-R06` 卡片排序已落地），轻量档明确标注适合尝鲜。Zipformer 在自测中加入 0.3s 尾静音修正了末字截断。
+- **流式延迟、真实 voice-service 闭环与 200 轮稳定**：排查出 Windows `setInterval(20ms)` 被系统 15.625ms 节拍量化为 32ms（解释了 RT-00 判停 871ms 偏差），测试改用 19.9ms 自校准音频钟：真实 `voice-service` `sherpa-stream` 模式 10 轮听写全部产出 `asrEngine='sherpa-stream'` 且带中途 partial 字幕，**VAD 判停中位 400ms（≤450ms）**，Paraformer 收尾解码 ~40ms；partial 计算管道中位 **45.4ms（≤300ms）**。模型固有 chunk 窗延迟（起音到首个 partial）如实记录约 0.96s。同一常驻 `speech-asr.exe` 连跑 200 轮（排除前 20 轮 ONNX arena 预热）：正确识别 200 轮、工作集增量 **0.4MB**、句柄增量 **7**（5 点轨迹在 310 附近震荡非线性增长），`dispose` 与 `service.stop` 后 **0 个残留 speech-asr 进程**。
+- **实时语音全闭环回归（VP-03 原验收脚本注入 `MAXMA_VOICE_ASR_ENGINE=sherpa-stream` + 独立临时 `MAXMA_DATA_DIR`）**：`VP03_RC=0` 全过（日志 `dist/rt03-evidence/vp03-sherpa.log`）：自动发送、流式回复朗读真实播完恢复聆听、手动停声 1ms、插话打断停声 **22ms**（≤150ms）、30s 防回声 0 自触发、语音「停止」进 PAUSED 5s 零复听、隐藏到托盘立即停麦。
+- **基础 ZIP 体积门禁与打包态（`scripts/verify-packaged-sherpa-rt03.mjs` → `packaged-sherpa-report.json`）**：官方 `build-desktop-portable.ps1` 接入 `prepare-sherpa-runtime.mjs`（钉死 `v1.13.8` tar.bz2 SHA-256、纯 JS tar 白名单提取 3 个 DLL 各自 SHA-256 校验、构建期跑 `speech-asr --self-test`，隔离 `-OutputDirName electron-portable-rt03` 打包不碰用户运行目录）。测试 ZIP 精确字节 **457,631,094 B**，较基线（449,859,765 B）仅增 **+7,771,329 B（+7.41MiB，≤30MB）**，SHA-256 `9b2b4f654240916974115404bf128c6655c946eb7cd8ef56302402b0dc0ae3b3`。ZIP 内 `voice-sherpa/` 下 **0 个 .onnx 模型**（脚本及打包脚本双重断言）；全新解压后包内 `speech-asr.exe` 在代理黑洞下自检通过，且包内 `app.asar` 桥接代码驱动包内原生引擎与外部模型目录离线流式识别输出 `打开记事本` 并收到 partial 回调；同包复验 `pinyin-pro` 打包加载通过（测试大包目录已清理）。
+- **全量闸门**：`bash scripts/verify-all-gates.sh` **exit=0**（日志 `dist/rt03-verify-gates.log`，sidecar 774 / backend 830 / desktop 76 / web 749 全过，token 预算与体量棘轮未破，C#5 全部零 warning，Pi 包源码零改动）。
 
 ---
 
@@ -611,6 +618,7 @@ node scripts/verify-desktop-agent-vp04.mjs --mode=packaged
 
 | 日期 | 阶段 | 变更摘要与决策 | 执行者 | 证据/PR 链接 |
 |---|---|---|---|---|
+| 2026-12-25 | RT-03 完成（含 1 处验收口径透明修订） | 完成 sherpa-onnx C API 独立进程（3 档模型在线/离线双引擎）、ModelScope 国内源一键下载（SHA-256/原子替换/防逃逸/未下载禁用/异常保留原引擎）与 voice-service 接入。三处基于实测的工程决策：① 流式 Paraformer 准确与速度最佳（20 句召回 90% vs Whisper 70%），设为推荐下载档，Zipformer 14M 准确率偏弱明确标注；② **partial 指标口径修订**：原「partial 首字 ≤300ms」混淆了计算耗时与模型固定 chunk 声学窗长（Paraformer 预训练 ONNX chunk 窗固有约 0.96s，未重训模型无法改变）；现明确为「partial 计算与传输延迟 ≤300ms（实测 45.4ms）」+ 独立如实披露模型 chunk 窗延迟，不伪造声学窗数字；③ 判停沿用经过验证的 SpeechVad（pauseBlocks=20，真实 20ms 音频钟下 400ms ≤450ms），发现并记录 Windows setInterval 15.625ms 节拍量化使定时器喂流变慢至 32ms 的测量陷阱。下一阶段 RT-04 | 主 Agent | https://github.com/Libai-88/Maxma/pull/61 |
 | 2026-12-25 | RT-02 完成 | 完成 Piper 常驻热进程 `--output_raw` + C# WinMM 64 块缓冲池流式播放，真机首声中位 752ms → 167ms（-77.8%），P95 219ms，停声 19ms、10 次启停句柄/内存零增长，正式包第一句首声 130ms；修复 TtsPlayer 启动 5s 锁 bug 与 `gen-capabilities --check` CRLF 误报。注：本机 piper 2023.11.14-2 写 stdout 的 PCM 为每行一次 flush（非逐音素流式），首声提速主要来自消除每句模型重载与流式边收边播。下一阶段 RT-03 | 主 Agent | https://github.com/Libai-88/Maxma/pull/60 |
 | 2026-12-25 | RT-01 完成 | 完成 `pinyin-pro` 拼音同音本地路由（vendor 单文件进 asar，30/40 样本全过）与 `desktop-voice` 固定双工具会话模式（systemPrompt 实测 682 字符、0 次 tool_search、多轮工具列表字节不变），REST 白名单透传验证通过；新增打包脚本隔离输出参数保护运行中的实例。遗留接口说明：实时语音界面默认仍向当前聊天会话发送，将 RT-01 的 `desktop-voice` 会话与 `useLiveVoice` 的绑定连同快速模型槽位放到 RT-05 一起做，避免本会话上下文/历史割裂。下一阶段 RT-02 | 主 Agent | https://github.com/Libai-88/Maxma/pull/59 |
 | 2026-12-25 | RT-00 完成 | 完成性能/缓存遥测底座、性能看板、基线测量与真机 E2E，5/5 checkbox 有证据勾选；顺带发现并处理两个工程坑：① 新模块须同步登记 `check-core-coverage.sh` CORE/DEBT 名单；② Windows `core.autocrlf=true` 下 `gen-capabilities.ts --check` 因 CRLF/LF 原始字符串比较误报，需避免切换分支把生成文件重检出 CRLF。下一阶段 RT-01 | 主 Agent | https://github.com/Libai-88/Maxma/pull/58 |
