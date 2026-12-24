@@ -19,7 +19,7 @@ export function registerSessionCreate(ctx: SessionsRouteCtx): void {
 
   // ── 创建 ──
   app.post("/api/sessions", async (c) => {
-    const body = await c.req.json().catch(() => null) as { cwd?: unknown } | null;
+    const body = await c.req.json().catch(() => null) as { cwd?: unknown; runtime_mode?: unknown } | null;
     const hasCwdField = Boolean(body && typeof body === "object" && Object.prototype.hasOwnProperty.call(body, "cwd"));
     let explicitCwd: string | undefined;
     if (hasCwdField) {
@@ -49,7 +49,10 @@ export function registerSessionCreate(ctx: SessionsRouteCtx): void {
     // 子 Agent：pi SDK 的进程内会话（kernel/subagent.ts）。开关与并发/超时来自
     // 设置面板（panel_configs.json 的 sub_agents），在会话创建时随工具一起装配——
     // 面板改完对新会话生效，与「归引擎消费」的设置同一套时序。
-    const created = await createSessionViaKernel(explicitCwd ? { cwd: explicitCwd } : {});
+    const created = await createSessionViaKernel({
+      ...(explicitCwd ? { cwd: explicitCwd } : {}),
+      ...(body?.runtime_mode === 'desktop-voice' ? { runtime_mode: 'desktop-voice' } : {}),
+    });
     if (!created.ok) return c.json({ detail: created.error }, 500);
     const record = deps.hub.sessions.get(created.result.session_id);
     return c.json({

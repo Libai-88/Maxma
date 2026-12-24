@@ -2,7 +2,7 @@
 
 > 文档路径：`.openbitfun/plans/realtime-sky-and-codex-parity.plan.md`
 > 立项日期：2026-12-24
-> 当前状态：**RT-00 已完成（5/52 项验收通过）**，下一阶段 RT-01 启动；严格按状态机逐阶段推进
+> 当前状态：**RT-00、RT-01 已完成（11/52 项验收通过）**，下一阶段 RT-02 启动；严格按状态机逐阶段推进
 > 前置已完成工程：`realtime` 底座来自 `.openbitfun/plans/voice-companion-and-desktop-control.plan.md`（VP-00～VP-04 已全部合入 `main`，PR #51/#52/#53/#54/#55；本计划不重做其已有成果，在其之上升级架构）。
 > 本文档的作用：**唯一进度事实源（Single Source of Truth）**。后续任何 Agent 接手时，先读本文件的「主进度总表」「开关汇总」「阶段跟踪」「证据记录」和「变更日志」，再继续未完成的任务。
 
@@ -165,7 +165,7 @@
 | 阶段 | 名称 | 优先级 | 状态 | 完成度（已勾/总数） | 依赖 | 目标指标 | 负责人 | 证据索引 |
 |---|---|---|---|---|---|---|---|---|
 | RT-00 | 性能/缓存遥测底座与现状基线测量 | P0 | 已完成 | 100%（5/5） | 无 | 建立全链路毫秒与 token/缓存可测基线 | 主 Agent | PR #58；`dist/rt00-baseline/` |
-| RT-01 | 语音专用固定工具会话 + 拼音容错本地意图路由器 | P0 | 未开始 | 0%（0/6） | RT-00 | 复杂语音 0 次 `tool_search`；本地路由覆盖常见说法且 0 误触 shell | 主 Agent | 待填 |
+| RT-01 | 语音专用固定工具会话 + 拼音容错本地意图路由器 | P0 | 已完成 | 100%（6/6） | RT-00 | 复杂语音 0 次 `tool_search`；本地路由覆盖常见说法且 0 误触 shell | 主 Agent | PR #59；`voice-local-intent-rt01.test.mjs` 等 |
 | RT-02 | Piper `--output_raw` 流式 TTS 与先确认后执行并行反馈 | P0 | 未开始 | 0%（0/5） | RT-00 | TTS 首声 ≤250ms 中位数；停声仍 ≤150ms | 主 Agent | 待填 |
 | RT-03 | sherpa-onnx C++ 流式 ASR + Silero VAD 与模型按需下载包 | P1 | 未开始 | 0%（0/7） | RT-00（建议 RT-02 后） | partial ≤300ms；判停 ≤450ms；准确率高于 Whisper base；默认包不加新模型 | 主 Agent | 待填 |
 | RT-04 | UIA 增量快照（DiffEngine）+ 事件辅助信号 + Scroll/Grid/Table | P1 | 未开始 | 0%（0/7） | RT-01 | 增量更新 token 省 ≥80%；离屏控件可 Invoke；默认仍 0 截图 | 主 Agent | 待填 |
@@ -174,7 +174,7 @@
 | RT-07 | Codex 编码对标三件套（持久 PTY、补丁兼容层、Diff/检查点 UX） | P2 | 未开始 | 0%（0/7） | RT-00（可与语音阶段并行分批 PR） | 长驻 dev server 可交互；补丁成功率提升；逐块审阅可点 | 主 Agent | 待填 |
 | RT-08 | 全量总验收、正式 ZIP 验证、token/包体门禁与收尾归档 | P0（收尾） | 未开始 | 0%（0/5） | RT-00～05（RT-06 若启用需一并验） | 全量闸门 exit=0；正式 ZIP 全链路验收；默认体积预算达标 | 主 Agent | 待填 |
 
-**总体进度公式**：当前总进度 **5/52（9.6%）**；总完成度 = 全部 52 项验收 checkbox 中已勾且有证据的数量 / 52（若后续增删 checkbox，同步改总表分母并在变更日志说明）。
+**总体进度公式**：当前总进度 **11/52（21.2%）**；总完成度 = 全部 52 项验收 checkbox 中已勾且有证据的数量 / 52（若后续增删 checkbox，同步改总表分母并在变更日志说明）。
 
 ---
 
@@ -217,8 +217,8 @@
 # RT-01：语音专用固定工具会话 + 拼音容错本地意图路由器（P0）
 
 ## 阶段跟踪
-- **状态**：`未开始`
-- **完成度**：`0%（0/6）`
+- **状态**：`已完成`
+- **完成度**：`100%（6/6）`
 - **依赖**：RT-00
 
 ## 目标与现状依据
@@ -246,15 +246,20 @@
 - 本地窗口低风险动作（第二阶段小步扩展）：`把窗口最大化`/`最大化窗口`/`还原窗口`（作用于当前前台非 Maxma 窗口，低风险可逆）——同样 0 模型 token，但验收里必须有测试证明 `关闭窗口`、`删除文件`、`点击发送`、`输入密码` 一律不被本地拦截。
 
 ## 验收标准
-- [ ] `voice-local-intent` 单测：30 个常见说法/同音拼音误识样本命中率 100%（如「打开机式本」「帮我开个记事本」「启动计算qi」按真实拼音规则判定并记录）；40 个对抗样本（含 shell 名、复合句、长句、非打开动词、付款删除指令）0 误命中。
-- [ ] 语音专用模式集成测试（真实 sidecar `create-session` 参数）：断言该会话发给模型的工具列表包含 `desktop_observe`/`desktop_act`，`tool_search` 不被调用（mock 统计 0 次），且连续两轮工具列表完全不变；该会话 `system_prompt` 长度 ≤900 字符（证据记录精确字符数）。
-- [ ] 默认普通会话 `systemPrompt.chars` ≤4700、`tool.count`=10 等 token 预算探针基线**零变化**（`node scripts/check-token-budget.mjs` exit 0，基线 JSON 不改）。
-- [ ] `pinyin-pro` 在开发态与**正式 ZIP 打包态**都能被主进程正确加载（正式包 E2E 里调用拼音匹配验证无 `MODULE_NOT_FOUND`）。
-- [ ] 本地语音打开指令保持 `modelRequestsAdded = 0`、`localExecMs ≤ 500ms` 中位数（复测 10 次中位数与 P95 写入证据）。
-- [ ] 全量闸门 exit=0；`create-session.ts`/`tools.ts` 等改动行数符合体量棘轮。
+- [x] `voice-local-intent` 单测：30 个常见说法/同音拼音误识样本命中率 100%（如「打开机式本」「帮我开个记事本」「启动计算qi」按真实拼音规则判定并记录）；40 个对抗样本（含 shell 名、复合句、长句、非打开动词、付款删除指令）0 误命中。
+- [x] 语音专用模式集成测试（真实 sidecar `create-session` 参数）：断言该会话发给模型的工具列表包含 `desktop_observe`/`desktop_act`，`tool_search` 不被调用（mock 统计 0 次），且连续两轮工具列表完全不变；该会话 `system_prompt` 长度 ≤900 字符（证据记录精确字符数）。
+- [x] 默认普通会话 `systemPrompt.chars` ≤4700、`tool.count`=10 等 token 预算探针基线**零变化**（`node scripts/check-token-budget.mjs` exit 0，基线 JSON 不改）。
+- [x] `pinyin-pro` 在开发态与**正式 ZIP 打包态**都能被主进程正确加载（正式包 E2E 里调用拼音匹配验证无 `MODULE_NOT_FOUND`）。
+- [x] 本地语音打开指令保持 `modelRequestsAdded = 0`、`localExecMs ≤ 500ms` 中位数（复测 10 次中位数与 P95 写入证据）。
+- [x] 全量闸门 exit=0；`create-session.ts`/`tools.ts` 等改动行数符合体量棘轮。
 
 ## 证据记录
-暂无（未开工）。
+- **拼音同音路由单测（`desktop/tests/voice-local-intent-rt01.test.mjs`）**：30 个常见说法/同音误识样本（「打开机式本」「计蒜器」「流览器」「刘览器」「资元管理器」「帮我开个记事本」等）命中率 **30/30（100%）** 且 appKey 精确匹配；40 个对抗样本（cmd/powershell/复合连接词/长句/付款删除/点击发送/123456/最大化与关闭窗口）误命中 **0/40**；支持注入 `pinyinFn` 的纯函数工厂 `createLocalIntentMatcher`。原有用例与 wiring 用例同步全绿。
+- **语音专用会话集成测试（`bun-sidecar/tests/desktop-voice-session.test.ts`，真实 `handlePiCreateSession` + 本地假 OpenAI SSE + 假桌面 `/execute` HTTP 服务）**：真实会话 `session.getActiveToolNames()` = `["desktop_act","desktop_observe"]`（无 read/bash/tool_search）；`session.systemPrompt` = **682 字符**，且抓包发给 API 的 `messages[0]` system 内容同为 **682 字符**（≤900，无 persona/`<addendum>`/`<project_context>` 拼段）；两轮真实 prompt 共 4 次模型请求，`tools` 序列化字符串每次都完全等于 `["desktop_observe","desktop_act"]`（字节不变，前缀缓存友好），`tool_search` 调用 **0 次**，`desktop_observe` 经真实回环 HTTP 执行成功 **2 次**。RSK-04 透传验证：`bun-backend/tests/session-create-voice-mode.test.ts` 断言 `POST /api/sessions` 只透传精确 `'desktop-voice'` 字面量，其他值与缺省均不下发。
+- **默认 token 预算零变化**：`node scripts/check-token-budget.mjs` exit=0（常驻工具 10 个 / 4,939 字符、systemPrompt 4,696 字符均与基线一致），`dev_docs/token-budget-baseline.json` 零改动。注：常量初放 `pi-contract.ts` 触发 800 行棘轮（808 行），已按规则移入 `persona-prompt.ts`（353 行）而非放宽基线，`pi-contract.ts` 恢复零 diff。
+- **打包态加载（`scripts/verify-packaged-pinyin-rt01.mjs` → `dist/rt01-packaged-pinyin-report.json`）**：`pinyin-pro@3.29.5` 经 `scripts/build-pinyin-vendor.mjs` 预打包为 `electron/vendor/pinyin-pro.cjs`（327,841 B + MIT LICENSE）随 `electron/**` 进 `app.asar`。隔离输出 `electron-portable-rt01` 正式打包（新增 `-OutputDirName` 参数保护正在运行的默认目录）后全新临时目录解压，用包内 `MaxmaHere.exe` 直接 require `app.asar` 内模块跑正反样本全部通过，**0 `MODULE_NOT_FOUND`**。该测试 ZIP 精确字节 **450,323,764 B**（较基线 +463,999 B ≈453KB），SHA-256 `4a5015efb29cf314c8e2d6a5f028162732fec2d8e001a44703825e47150931b8`（注：打包后仅将两个常量定义位置从 pi-contract 挪到 persona-prompt，运行值未变，正式最终包在 RT-08 重新打包复验）。测试大包目录已清理释放约 1.65GB 磁盘。
+- **本地快速指令延迟与零模型调用**：同音路径 10 次真实 `handleTranscript` 本地分支 + 回环 HTTP opener 实测 median **1ms** / P95 **1.46ms**（`localExecMs ≤ 500ms` 达标；控制器内 `perf.localExecMs` 同步记录），`modelRequestsAdded = 0`；真实 OS 打开窗口端到端基线保持 VP-04 的 336ms 路径未改，测试前后用户正在运行的 `MaxmaHere.exe` 实例数不变。
+- **全量闸门**：`bash scripts/verify-all-gates.sh` **exit=0**（日志 `dist/rt01-verify-gates.log`）：sidecar 774 pass、backend 830 pass、desktop 73 pass、web 749 pass，体量棘轮与 token 预算均 PASS，Pi 上游源码零改动。
 
 ---
 
@@ -601,5 +606,6 @@ node scripts/verify-desktop-agent-vp04.mjs --mode=packaged
 
 | 日期 | 阶段 | 变更摘要与决策 | 执行者 | 证据/PR 链接 |
 |---|---|---|---|---|
+| 2026-12-25 | RT-01 完成 | 完成 `pinyin-pro` 拼音同音本地路由（vendor 单文件进 asar，30/40 样本全过）与 `desktop-voice` 固定双工具会话模式（systemPrompt 实测 682 字符、0 次 tool_search、多轮工具列表字节不变），REST 白名单透传验证通过；新增打包脚本隔离输出参数保护运行中的实例。遗留接口说明：实时语音界面默认仍向当前聊天会话发送，将 RT-01 的 `desktop-voice` 会话与 `useLiveVoice` 的绑定连同快速模型槽位放到 RT-05 一起做，避免本会话上下文/历史割裂。下一阶段 RT-02 | 主 Agent | https://github.com/Libai-88/Maxma/pull/59 |
 | 2026-12-25 | RT-00 完成 | 完成性能/缓存遥测底座、性能看板、基线测量与真机 E2E，5/5 checkbox 有证据勾选；顺带发现并处理两个工程坑：① 新模块须同步登记 `check-core-coverage.sh` CORE/DEBT 名单；② Windows `core.autocrlf=true` 下 `gen-capabilities.ts --check` 因 CRLF/LF 原始字符串比较误报，需避免切换分支把生成文件重检出 CRLF。下一阶段 RT-01 | 主 Agent | https://github.com/Libai-88/Maxma/pull/58 |
 | 2026-12-24 | 立项拍板 → RT-00 启动 | 用户批准整体方案并明确四项拍板：① 模型开发期配齐、正式包走国内可达源一键下载（`DEC-R06` 修订）；② `pinyin-pro` 批准引入（`DEC-R07`）；③ 云实时语音做成默认关闭可选档，用户暂无 API Key，仅做开发与 mock 验证、真机云端项留待 Key 不伪造（`DEC-R08`）；④ 稳定性第一、严禁破坏现有 Maxma（`DEC-R04/R05/R09/R10` 授权按推荐默认执行）。RT-00 状态置为 `进行中` | 主 Agent | 本 PR || 2026-12-24 | 立项与调研 | 完成 GitHub 第二轮开源调研（核实 `openai/codex` Apache-2.0 工具契约源码、`sbroenne/mcp-windows` MIT `SnapshotDiffEngine`/`StructureChangeSignal` 源码与公开基准数据、`sherpa-onnx` C API 函数签名与三档模型精确字节体积、`piper --output_raw` 本机实测、`pinyin-pro` npm 体积等）；将 M1–M4 路线细化为 RT-00～RT-08 共 9 个可追踪阶段（52 项验收标准）；确立默认基础 ZIP 不新增大模型、拼音同音路由、事件辅助唤醒等关键取舍 | 主 Agent | 本文件首次入库（https://github.com/Libai-88/Maxma/pull/56） |

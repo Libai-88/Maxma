@@ -30,6 +30,7 @@ import {
 
 import { createMaxmaApprovalExtension } from "./extensions/maxma-approval";
 import { MAXMA_ENABLED_DEFAULT_TOOLS, MAXMA_READ_ONLY_PERMISSION_MODE, MAXMA_TOOL_SEARCH_TOOL } from "./pi-contract";
+import { DESKTOP_VOICE_TOOL_NAMES } from "./persona-prompt";
 import { createMaxmaBlockerExtension } from "./extensions/maxma-blocker";
 import { createMaxmaPathPolicyExtension } from "./extensions/maxma-path-policy";
 import { createMaxmaRuleGuardExtension } from "./extensions/maxma-rule-guard";
@@ -208,6 +209,7 @@ function buildResourceLoader(
   projectTrusted: boolean,
 ): DefaultResourceLoader {
   const cwd = opts.cwd ?? process.cwd();
+  const isDesktopVoice = opts.runtimeMode === 'desktop-voice';
   const disabledIds = normalizeDisabledIds(opts.disabledExtensions);
   const loaderOptions: ConstructorParameters<typeof DefaultResourceLoader>[0] = {
     cwd,
@@ -216,14 +218,16 @@ function buildResourceLoader(
     extensionFactories: buildExtensionFactories(opts, { cwd, agentDir, projectTrusted }),
     // 项目 `.agents/skills` 是项目资源：只有信任后才交给 pi。用户级技能与
     // 随包技能不受影响；这里必须和上面的 resolveProjectTrust 使用同一个结果。
-    additionalSkillPaths: maxmaSkillPaths(cwd, opts.skillsEnabled !== false, projectTrusted),
-    ...(opts.skillsEnabled === false ? { noSkills: true } : {}),
+    additionalSkillPaths: maxmaSkillPaths(cwd, opts.skillsEnabled !== false && !isDesktopVoice, projectTrusted),
+    ...(opts.skillsEnabled === false || isDesktopVoice ? { noSkills: true } : {}),
     // 官方选项：整体替换 / 追加系统提示词（直映 create_session RPC 的
     // system_prompt / append_system_prompt 参数）。
     ...(opts.systemPrompt !== undefined ? { systemPrompt: opts.systemPrompt } : {}),
-    ...(opts.appendSystemPrompt !== undefined && opts.appendSystemPrompt.length > 0
-      ? { appendSystemPromptOverride: (base: string[]) => [...base, ...opts.appendSystemPrompt!] }
-      : {}),
+    ...(isDesktopVoice
+      ? { appendSystemPromptOverride: () => [], agentsFilesOverride: () => ({ agentsFiles: [] }) }
+      : opts.appendSystemPrompt !== undefined && opts.appendSystemPrompt.length > 0
+        ? { appendSystemPromptOverride: (base: string[]) => [...base, ...opts.appendSystemPrompt!] }
+        : {}),
   };
   if (disabledIds.length > 0) {
     // EXT-TOGGLE-001：唯一的禁用挂点。官方在 load 完成后调用它，
@@ -303,6 +307,10 @@ export async function createMaxmaSessionWithExtensions(
   // 读文件时和 loadProjectTrustExtensions 的临时 false 状态打架。
   await resourceLoader.reload({ resolveProjectTrust: async () => projectTrust.trusted });
 
+  const isDesktopVoice = opts.runtimeMode === 'desktop-voice';
+  const voiceCustomTools = (opts.customTools ?? [])
+    .filter((tool) => (DESKTOP_VOICE_TOOL_NAMES as readonly string[]).includes(tool.name))
+    .map((tool) => ({ ...tool, exposure: 'direct' as const, defaultActive: true }));
   const allCustomToolNames = (opts.customTools ?? []).map((tool) => tool.name);
   const directCustomToolNames = (opts.customTools ?? [])
     .filter((tool) =>
@@ -326,9 +334,11 @@ export async function createMaxmaSessionWithExtensions(
   // `tools` 在 pi SDK 里是 allowlist：显式传 opts.tools 时把 Maxma 注入的
   // 直接自定义工具名并进去，否则这些工具会连 registry 都进不去。未传时
   // 交给 pi 的默认规则，bindExtensions 之后再收窄活动集。
-  const explicitTools = opts.tools !== undefined
-    ? [...new Set([...opts.tools, ...directCustomToolNames, ...requestedCustomToolNames])]
-    : undefined;
+  const explicitTools = isDesktopVoice
+    ? [...DESKTOP_VOICE_TOOL_NAMES]
+    : opts.tools !== undefined
+      ? [...new Set([...opts.tools, ...directCustomToolNames, ...requestedCustomToolNames])]
+      : undefined;
 
   const { session, extensionsResult } = await createAgentSession({
     cwd,
@@ -349,9 +359,11 @@ export async function createMaxmaSessionWithExtensions(
     // registry 都进不去，第 367 行的 setActiveToolsByName 再想启用也找不到。
     // 先让 pi 按默认规则注册扩展工具，再在 bindExtensions 之后收窄活动集。
     ...(opts.tools !== undefined ? { tools: explicitTools } : {}),
-    ...(opts.customTools !== undefined && opts.customTools.length > 0
-      ? { customTools: opts.customTools }
-      : {}),
+    ...(isDesktopVoice
+      ? (voiceCustomTools.length > 0 ? { customTools: voiceCustomTools } : {})
+      : opts.customTools !== undefined && opts.customTools.length > 0
+        ? { customTools: opts.customTools }
+        : {}),
   });
 
   // 官方文档要求：MCP 扩展在 session_start 时连接服务器，需 bindExtensions 触发。
@@ -404,7 +416,9 @@ export async function createMaxmaSessionWithExtensions(
   // defaultTools / tools 白名单。这里只把活动集收回到 Maxma 明确选择的
   // 直接工具，再加上 pi 扩展声明为默认激活的工具（R6：包生态继承）。
   // deferred/codemode 工具仍留在 registry，等 tool_search 按需加载。
-  if (opts.tools === undefined) {
+  if (isDesktopVoice) {
+    session.setActiveToolsByName([...DESKTOP_VOICE_TOOL_NAMES]);
+  } else if (opts.tools === undefined) {
     session.setActiveToolsByName([
       ...new Set([...activeTools, ...defaultActiveExtensionToolNames(session)]),
     ]);
