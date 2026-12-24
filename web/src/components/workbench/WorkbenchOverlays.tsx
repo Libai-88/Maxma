@@ -217,7 +217,7 @@ export function PanePicker({
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
               <p className="text-caption font-medium">{source === 'add' ? '打开面板' : '切换面板'}</p>
-              <p className="mt-0.5 text-micro text-muted-foreground">按用途分组，当前面板会保持挂载</p>
+              <p className="mt-0.5 text-micro text-muted-foreground">按用途分组；关闭页签图标即停止并卸载面板</p>
             </div>
             <Button variant="ghost" size="icon-sm" className="-mr-1 -mt-1 shrink-0" aria-label="关闭面板列表" onClick={onClose}>
               <X className="size-3.5" />

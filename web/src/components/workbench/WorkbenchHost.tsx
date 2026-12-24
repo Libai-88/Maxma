@@ -3,7 +3,7 @@
  *
  * Pane 顺序、可用性由 `panes.ts` 单源声明；本文件负责布局、拖拽吸附、
  * 最大化/专注过渡、应用内悬浮窗口、面板顺序以及原生浏览器让位。
- * 已访问 Pane 保活；关闭工作台只隐藏不卸载。
+ * 未关闭的页签切换时保活；关闭页签或工作台立即卸载并移除图标。
  */
 
 import { Suspense, lazy, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
@@ -47,6 +47,7 @@ import {
   WORKBENCH_PANES,
   WORKBENCH_PANE_LABELS,
   availableWorkbenchTabs,
+  closeOpenPane,
   groupedWorkbenchPanes,
   rememberVisitedPane,
   resolveWorkbenchTab,
@@ -195,23 +196,27 @@ export const WorkbenchHost = memo(function WorkbenchHost({ isOpen, onArtifactAct
   )
   const activeLabel = WORKBENCH_PANE_LABELS[activeTab]
   const sessionKey = sessionId ?? 'global'
-  const [visitedBySession, setVisitedBySession] = useState<Record<string, WorkbenchTab[]>>({})
-  const visitedTabs = visitedBySession[sessionKey] ?? [activeTab]
+  const [openBySession, setOpenBySession] = useState<Record<string, WorkbenchTab[]>>({})
   useEffect(() => {
-    setVisitedBySession((current) => {
+    if (!isOpen) {
+      setOpenBySession({})
+      return
+    }
+    setOpenBySession((current) => {
       const stored = current[sessionKey]
-      if (!stored) return { ...current, [sessionKey]: [activeTab] }
-      const next = rememberVisitedPane(stored, activeTab)
-      if (next.length === stored.length && next.every((tab, index) => tab === stored[index])) return current
-      return { ...current, [sessionKey]: next }
+      if (stored?.includes(activeTab)) return current
+      return { ...current, [sessionKey]: rememberVisitedPane(stored ?? [], activeTab) }
     })
-  }, [activeTab, sessionKey])
+  }, [activeTab, isOpen, sessionKey])
 
   useEffect(() => {
     setDiagnosticsOpen(false)
   }, [sessionId, isOpen])
 
-  const mountedTabs = visitedTabs.includes(activeTab) ? visitedTabs : [...visitedTabs, activeTab]
+  const openTabs = isOpen ? (openBySession[sessionKey] ?? []) : []
+  const mountedTabs = isOpen
+    ? (openTabs.includes(activeTab) ? openTabs : [...openTabs, activeTab])
+    : []
   const maxDockWidth = Math.min(WORKBENCH_MAX_WIDTH, Math.max(WORKBENCH_MIN_WIDTH, viewport.width - 620))
   const width = Math.min(dragWidth ?? storedWidth, maxDockWidth)
   const narrowOverlay = viewport.width < 1000
@@ -482,6 +487,17 @@ export const WorkbenchHost = memo(function WorkbenchHost({ isOpen, onArtifactAct
     closePicker()
   }, [sessionId, closePicker])
 
+  function closePane(tab: WorkbenchTab) {
+    const { openTabs: nextOpen, nextActive } = closeOpenPane(mountedTabs, tab, activeTab)
+    if (floating?.tab === tab) useWorkbenchStore.getState().dockFloatingPane()
+    setOpenBySession((current) => ({ ...current, [sessionKey]: nextOpen }))
+    if (nextActive === null) {
+      useWorkbenchStore.getState().close()
+    } else if (nextActive !== activeTab) {
+      useWorkbenchStore.getState().setTab(nextActive, sessionId)
+    }
+  }
+
   function toggleFloating() {
     if (floating?.tab === activeTab) {
       useWorkbenchStore.getState().dockFloatingPane()
@@ -673,6 +689,7 @@ export const WorkbenchHost = memo(function WorkbenchHost({ isOpen, onArtifactAct
             onOpenPicker={(trigger) => openPicker('switch', trigger)}
             onAdd={(trigger) => openPicker('add', trigger)}
             onSelect={selectPane}
+            onClose={closePane}
           />
           <PanePicker
             open={pickerOpen}

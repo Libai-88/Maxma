@@ -128,10 +128,23 @@ export function resolveWorkbenchTab(
   return tabs[0] ?? 'reasoning'
 }
 
-/** 只增不减的已访问集合；用于 Pane keep-alive，重复切换不会重复挂载。 */
+/** 把当前激活 Pane 加入已打开列表（去重、保持顺序）；未关闭的页签切换时保持挂载。 */
 export function rememberVisitedPane(
   visited: readonly WorkbenchTab[],
   active: WorkbenchTab,
 ): WorkbenchTab[] {
   return visited.includes(active) ? [...visited] : [...visited, active]
+}
+
+/** 关闭一个已打开 Pane：返回剩余页签与应切换到的相邻页签；没有剩余页签时 nextActive 为 null。 */
+export function closeOpenPane(
+  opened: readonly WorkbenchTab[],
+  closing: WorkbenchTab,
+  active: WorkbenchTab,
+): { openTabs: WorkbenchTab[]; nextActive: WorkbenchTab | null } {
+  const openTabs = opened.filter((tab) => tab !== closing)
+  if (active !== closing && openTabs.includes(active)) return { openTabs, nextActive: active }
+  if (openTabs.length === 0) return { openTabs, nextActive: null }
+  const closedIndex = Math.max(0, opened.indexOf(closing))
+  return { openTabs, nextActive: openTabs[Math.min(closedIndex, openTabs.length - 1)] ?? null }
 }
