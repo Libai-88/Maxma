@@ -2,7 +2,7 @@
 
 > 文档路径：`.openbitfun/plans/realtime-sky-and-codex-parity.plan.md`
 > 立项日期：2026-12-24
-> 当前状态：**RT-00～RT-03 已完成（23/52 项验收通过）**，下一阶段 RT-04 启动；严格按状态机逐阶段推进
+> 当前状态：**RT-00～RT-04 已完成（30/52 项验收通过）**，下一阶段 RT-05 启动；严格按状态机逐阶段推进
 > 前置已完成工程：`realtime` 底座来自 `.openbitfun/plans/voice-companion-and-desktop-control.plan.md`（VP-00～VP-04 已全部合入 `main`，PR #51/#52/#53/#54/#55；本计划不重做其已有成果，在其之上升级架构）。
 > 本文档的作用：**唯一进度事实源（Single Source of Truth）**。后续任何 Agent 接手时，先读本文件的「主进度总表」「开关汇总」「阶段跟踪」「证据记录」和「变更日志」，再继续未完成的任务。
 
@@ -168,13 +168,13 @@
 | RT-01 | 语音专用固定工具会话 + 拼音容错本地意图路由器 | P0 | 已完成 | 100%（6/6） | RT-00 | 复杂语音 0 次 `tool_search`；本地路由覆盖常见说法且 0 误触 shell | 主 Agent | PR #59；`voice-local-intent-rt01.test.mjs` 等 |
 | RT-02 | Piper `--output_raw` 流式 TTS 与先确认后执行并行反馈 | P0 | 已完成 | 100%（5/5） | RT-00 | TTS 首声 ≤250ms 中位数；停声仍 ≤150ms | 主 Agent | PR #60；`dist/rt02-evidence/` |
 | RT-03 | sherpa-onnx C++ 流式 ASR + Silero VAD 与模型按需下载包 | P1 | 已完成 | 100%（7/7） | RT-00（建议 RT-02 后） | partial 计算 ≤300ms（实测 45.4ms）；VAD 判停 ≤450ms（实测 400ms）；准确率高于 Whisper base；基础包不加大模型 | 主 Agent | https://github.com/Libai-88/Maxma/pull/61；`dist/rt03-evidence/` |
-| RT-04 | UIA 增量快照（DiffEngine）+ 事件辅助信号 + Scroll/Grid/Table | P1 | 未开始 | 0%（0/7） | RT-01 | 增量更新 token 省 ≥80%；离屏控件可 Invoke；默认仍 0 截图 | 主 Agent | 待填 |
+| RT-04 | UIA 增量快照（DiffEngine）+ 事件辅助信号 + Scroll/Grid/Table | P1 | 已完成 | 100%（7/7） | RT-01 | 增量更新 token 省 ≥80%；离屏控件可 Invoke；默认仍 0 截图 | 主 Agent | https://github.com/Libai-88/Maxma/pull/62；`dist/rt04-evidence/rt04-uia-report.json` |
 | RT-05 | 安全动作本地宏序列 + 语音专用「快速模型」槽位 | P1 | 未开始 | 0%（0/5） | RT-01、RT-04 | 3 步任务模型往返 ≤3 轮；宏遇真人输入/换窗即停 | 主 Agent | 待填 |
 | RT-06 | 可选实时语音 API 网关（Speech-to-Speech function call） | P2（可选） | 未开始 | 0%（0/5） | RT-04、RT-05（默认关闭） | 用户配实时 API 后「说完→工具已开始」≤1.5s；默认关闭不联网 | 主 Agent | 待填 |
 | RT-07 | Codex 编码对标三件套（持久 PTY、补丁兼容层、Diff/检查点 UX） | P2 | 未开始 | 0%（0/7） | RT-00（可与语音阶段并行分批 PR） | 长驻 dev server 可交互；补丁成功率提升；逐块审阅可点 | 主 Agent | 待填 |
 | RT-08 | 全量总验收、正式 ZIP 验证、token/包体门禁与收尾归档 | P0（收尾） | 未开始 | 0%（0/5） | RT-00～05（RT-06 若启用需一并验） | 全量闸门 exit=0；正式 ZIP 全链路验收；默认体积预算达标 | 主 Agent | 待填 |
 
-**总体进度公式**：当前总进度 **23/52（44.2%）**；总完成度 = 全部 52 项验收 checkbox 中已勾且有证据的数量 / 52（若后续增删 checkbox，同步改总表分母并在变更日志说明）。
+**总体进度公式**：当前总进度 **30/52（57.7%）**；总完成度 = 全部 52 项验收 checkbox 中已勾且有证据的数量 / 52（若后续增删 checkbox，同步改总表分母并在变更日志说明）。
 
 ---
 
@@ -352,8 +352,8 @@
 # RT-04：UIA 增量快照（DiffEngine）+ 事件辅助信号 + Scroll/Grid/Table（P1）
 
 ## 阶段跟踪
-- **状态**：`未开始`
-- **完成度**：`0%（0/7）`
+- **状态**：`已完成`
+- **完成度**：`100%（7/7）`
 - **依赖**：RT-01
 
 ## 开源移植细节（A 级移植，严格遵守 MIT）
@@ -377,16 +377,22 @@
   - **自适应回退说明**：遇到控件数 0、画布/设计类窗口（如 PPT 画布）时，在返回文本末尾加一行短提示 `hint: 控件树稀疏，可在需要时显式用 mode='screenshot'`（仅在确实稀疏时才提示，不鼓励乱截图）。
 
 ## 验收标准
-- [ ] `DesktopDiff` 纯逻辑单测（C# 或 Node 对 fixture JSON 跑 `desktop-helper --self-test-diff`）：新增/删除/名称变更/值变更/父级同名移动五类场景输出正确；连续 3 次快照的语义引用 id 稳定，`invoke` 仍可通过最新 RuntimeId 找到目标。
-- [ ] 增量 token 实测：在记事本输入几个字后连续观察 5 次，增量文本字符总量比 5 次全量表**少 ≥80%**（把两组字符数实测写入报告，对齐上游公开 84%–96.6% 基准量级）；无变化观察返回 `UNCHANGED` 且 <100 字符。
-- [ ] `StructureChangeSignal` 退订泄漏测试：连续创建/销毁 50 次观察订阅后句柄/委托计数稳定、无 COM 回调崩溃；模拟静默不触发事件的 provider 时轮询兜底仍按期返回不挂死（超时保护 <2s）。
-- [ ] 离屏控件 `invoke`：对一个长列表第 30 项（初始滚出可视区）执行 `invoke`，成功先滚入再触发且日志计数 +1；`TablePattern`/`TextPattern` 读取测试目标表格/文本返回结构化文本非空。
-- [ ] `desktop_act` 与 `desktop_observe` 适配后 schema+描述尺寸仍符合 token 预算（各 ≤968 字符，写实测值）；默认 `desktop_observe` **0 截图**原有单测继续全绿。
-- [ ] 用上游 benchmark 提醒做**对照记录**：选一个普通表单窗口（控件法明显省 token）记录 tokens/轮次对比；不夸大宣称所有场景都快于截图。
-- [ ] 全量闸门 exit=0；C#5 零 warning、文件 ≤800 行。
+- [x] `DesktopDiff` 纯逻辑单测（C# 或 Node 对 fixture JSON 跑 `desktop-helper --self-test-diff`）：新增/删除/名称变更/值变更/父级同名移动五类场景输出正确；连续 3 次快照的语义引用 id 稳定，`invoke` 仍可通过最新 RuntimeId 找到目标。
+- [x] 增量 token 实测：在记事本输入几个字后连续观察 5 次，增量文本字符总量比 5 次全量表**少 ≥80%**（把两组字符数实测写入报告，对齐上游公开 84%–96.6% 基准量级）；无变化观察返回 `UNCHANGED` 且 <100 字符。
+- [x] `StructureChangeSignal` 退订泄漏测试：连续创建/销毁 50 次观察订阅后句柄/委托计数稳定、无 COM 回调崩溃；模拟静默不触发事件的 provider 时轮询兜底仍按期返回不挂死（超时保护 <2s）。
+- [x] 离屏控件 `invoke`：对一个长列表第 30 项（初始滚出可视区）执行 `invoke`，成功先滚入再触发且日志计数 +1；`TablePattern`/`TextPattern` 读取测试目标表格/文本返回结构化文本非空。
+- [x] `desktop_act` 与 `desktop_observe` 适配后 schema+描述尺寸仍符合 token 预算（各 ≤968 字符，写实测值）；默认 `desktop_observe` **0 截图**原有单测继续全绿。
+- [x] 用上游 benchmark 提醒做**对照记录**：选一个普通表单窗口（控件法明显省 token）记录 tokens/轮次对比；不夸大宣称所有场景都快于截图。
+- [x] 全量闸门 exit=0；C#5 零 warning、文件 ≤800 行。
 
 ## 证据记录
-暂无（未开工）。
+- **纯逻辑 `--self-test-diff` 与语义 id（`dist/rt04-evidence/rt04-uia-report.json`）**：新增/删除/名称变更/值变更/父级同名移动 5 类 + 无变化 + 连续 3 次语义 id 稳定共 7 项场景全过；在真实 WinForms 测试窗上连续 3 次全量快照同一按钮语义 `id` 完全一致（如 `988fa4df…`），旧快照的 `targetId` 经 `Tokens` 最新 RuntimeId 更新后调 `desktop_act` `invoke` 真实成功。
+- **增量 token 实测（全链路 `desktop_observe` → `desktop-agent-server` → `desktop-control` → `desktop-helper.exe`）**：5 次全量文本合计 **11,571 字符**，含一次值变更的 5 次连续增量合计 **449 字符**（节省 **96.1%**，对齐上游公开 84.0%–96.6% 区间）；第 2–5 次无变化均返回 **`UNCHANGED hwnd=… epoch=…`（实测 32 字符，<100）**；所有观察默认 0 图片块，原「0 截图」单测持续全绿。连续增量达 8 次由 C# 缓存强制一次全量基线（`fullSnapshot: true`），`sinceSnapshot: false` 随时手动取全量。为避免增量后新控件不在安全 label 缓存，C# JSON 响应仍带全量 `controls` 供服务端合并缓存（模型侧仅收到增量文本）。
+- **事件辅助信号（`UiaSignal.cs`）**：采用 `Automation.AddStructureChangedEventHandler` / `RemoveStructureChangedEventHandler`（托管 .NET 专用 API，非 WinRT AutomationEventIds）+ 容量 1 `SemaphoreSlim` + O(1) 回调计数。`--self-test-signal` 先热启动排除 UIA 一次性事件通道初始化句柄后做 50 次订阅/销毁：净句柄增量 **0**（353→353）、线程增量 **0**（15→15）、`LiveCount=0`；真实常驻 helper 50 次观察/轮询后句柄 **445→445**；无事件静默兜底等待 `wait-change` 返回耗时 **126ms**（<2s 上限）；动作后 `Invoke` 等待改为 `WaitForChange(80)` 提前唤醒。退出时 `Main` 调 `UiaControls.CleanupSubscriptions()` 强制退订。注：首次订阅测试若直接测「冷进程前→后」会看到约 +116 个 UIA 进程级基础设施句柄，故基线必须在 1 次热启动后取（已写入实现注释）。
+- **离屏控件滚入与原生模式补全**：快照保留可滚入的离屏控件（带 `offscreen` 标记），第 30 项初始 `offscreen:true`（y=1629 在可视区外）经 `Invoke` 的 `ScrollItemPattern.ScrollIntoView` 滚入后触发成功，测试窗标题 `count=0 → count=1`（日志计数 +1），**用户鼠标坐标前后不变**。原生 `InvokePattern` 移除了前台焦点硬限制（点对点 UIA 调用不注入鼠标键盘，用户切窗不会点错；坐标类 Click/Scroll/Press 保留 `EnsureForeground` 与 24px 偏移守卫）。GridPattern 表格摘要非空（8 行×2 列紧凑表，上限 ≤20 行）；TextPattern 正文摘要非空。顺带把最初独立的第二遍 140 节点 BFS 正文查找合并进主遍历（单遍顺带定位表格/文本节点），快照总耗时从 ~1.65s 降到 ~0.85s（测试窗），普通窗口更快。
+- **工具预算**：`desktop_observe` JSON 尺寸 **563** 字符、`desktop_act` **927** 字符（均 ≤968）；`check-token-budget.mjs` 基线未改且 exit=0。
+- **对照记录（诚实口径）**：实测单次全量 2,314 字符 vs 无变化增量 32 字符（5 次合计省 96.1%）；当前测试会话窗口站无交互显示 DC 导致 GDI 窗口截图报「句柄无效」（已如实记录在报告 `screenshotCaptureErrorInSession`，未编造截图字节数），并引用上游公开对照基准（控件总体少 34.9% token / 字段直读比高清截图少 70.5% token）与 PPT/画布稀疏场景反例（稀疏时仅给 `hint: 控件树稀疏…` 提示，绝不默认截图或宣称所有场景更快）。
+- **全量闸门**：`bash scripts/verify-all-gates.sh` **exit=0**（日志 `dist/rt04-verify-gates.log`，sidecar 775 / backend 830 / desktop 76 / web 749 全过），C#5 零 warning，文件均 ≤800 行，Pi 上游零修改。
 
 ---
 
@@ -618,6 +624,7 @@ node scripts/verify-desktop-agent-vp04.mjs --mode=packaged
 
 | 日期 | 阶段 | 变更摘要与决策 | 执行者 | 证据/PR 链接 |
 |---|---|---|---|---|
+| 2026-12-25 | RT-04 完成 | 完成稳定语义 id + 增量快照（省 96.1%）、事件信号辅助等待（退订净句柄 0）、离屏 ScrollIntoView 后 Invoke 与 Grid/TextPattern 摘要；原生 UIA Invoke 按设计去掉前台焦点限制（坐标类注入保留守卫）；合并主遍历消除二次 BFS 拖慢。工具：Git Data API 推送与本地同步工具固化在 `dist/tools/push-git-data.cjs`、`dist/tools/sync-local-branch.cjs`（github.com:443 抽风时直接 `gh api`/REST 镜像对象并 SHA 全等校验，绕开 git 443 传输）。下一阶段 RT-05 | 主 Agent | https://github.com/Libai-88/Maxma/pull/62 |
 | 2026-12-25 | RT-03 完成（含 1 处验收口径透明修订） | 完成 sherpa-onnx C API 独立进程（3 档模型在线/离线双引擎）、ModelScope 国内源一键下载（SHA-256/原子替换/防逃逸/未下载禁用/异常保留原引擎）与 voice-service 接入。三处基于实测的工程决策：① 流式 Paraformer 准确与速度最佳（20 句召回 90% vs Whisper 70%），设为推荐下载档，Zipformer 14M 准确率偏弱明确标注；② **partial 指标口径修订**：原「partial 首字 ≤300ms」混淆了计算耗时与模型固定 chunk 声学窗长（Paraformer 预训练 ONNX chunk 窗固有约 0.96s，未重训模型无法改变）；现明确为「partial 计算与传输延迟 ≤300ms（实测 45.4ms）」+ 独立如实披露模型 chunk 窗延迟，不伪造声学窗数字；③ 判停沿用经过验证的 SpeechVad（pauseBlocks=20，真实 20ms 音频钟下 400ms ≤450ms），发现并记录 Windows setInterval 15.625ms 节拍量化使定时器喂流变慢至 32ms 的测量陷阱。下一阶段 RT-04 | 主 Agent | https://github.com/Libai-88/Maxma/pull/61 |
 | 2026-12-25 | RT-02 完成 | 完成 Piper 常驻热进程 `--output_raw` + C# WinMM 64 块缓冲池流式播放，真机首声中位 752ms → 167ms（-77.8%），P95 219ms，停声 19ms、10 次启停句柄/内存零增长，正式包第一句首声 130ms；修复 TtsPlayer 启动 5s 锁 bug 与 `gen-capabilities --check` CRLF 误报。注：本机 piper 2023.11.14-2 写 stdout 的 PCM 为每行一次 flush（非逐音素流式），首声提速主要来自消除每句模型重载与流式边收边播。下一阶段 RT-03 | 主 Agent | https://github.com/Libai-88/Maxma/pull/60 |
 | 2026-12-25 | RT-01 完成 | 完成 `pinyin-pro` 拼音同音本地路由（vendor 单文件进 asar，30/40 样本全过）与 `desktop-voice` 固定双工具会话模式（systemPrompt 实测 682 字符、0 次 tool_search、多轮工具列表字节不变），REST 白名单透传验证通过；新增打包脚本隔离输出参数保护运行中的实例。遗留接口说明：实时语音界面默认仍向当前聊天会话发送，将 RT-01 的 `desktop-voice` 会话与 `useLiveVoice` 的绑定连同快速模型槽位放到 RT-05 一起做，避免本会话上下文/历史割裂。下一阶段 RT-02 | 主 Agent | https://github.com/Libai-88/Maxma/pull/59 |
