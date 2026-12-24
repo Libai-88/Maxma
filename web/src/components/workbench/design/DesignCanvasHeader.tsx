@@ -27,12 +27,16 @@ import {
 } from 'lucide-react'
 
 import type { ArtboardPreset, DesignProject } from '@/types/designCanvas'
+import type { RunbookSummary } from '@/lib/runbook'
+import type { SyncStatus } from '@/types/runtime'
 import { ARTBOARD_PRESETS } from './canvasModel'
 import { CANVAS_TEMPLATES } from './canvasSvg'
 import { RailButton } from './DesignCanvasRail'
 
 export interface DesignCanvasHeaderProps {
   project: DesignProject
+  summary?: RunbookSummary | null
+  syncStatus?: SyncStatus
   /** 当前画板尺寸匹配到的预设；不匹配时展示实际尺寸。 */
   preset: ArtboardPreset | null
   nameDraft: string
@@ -46,6 +50,8 @@ export interface DesignCanvasHeaderProps {
   canUndo: boolean
   canRedo: boolean
   canReference: boolean
+  canSaveMaterial: boolean
+  onSaveMaterial: () => void
   onApplyPreset: (preset: ArtboardPreset) => void
   onApplyTemplate: (template: (typeof CANVAS_TEMPLATES)[number]) => void
   onImport: () => void
@@ -59,6 +65,8 @@ export interface DesignCanvasHeaderProps {
 
 export function DesignCanvasHeader({
   project,
+  summary,
+  syncStatus = 'idle',
   preset,
   nameDraft,
   onNameDraft,
@@ -71,6 +79,8 @@ export function DesignCanvasHeader({
   canUndo,
   canRedo,
   canReference,
+  canSaveMaterial,
+  onSaveMaterial,
   onApplyPreset,
   onApplyTemplate,
   onImport,
@@ -108,6 +118,30 @@ export function DesignCanvasHeader({
         aria-label="设计项目名称"
         className="h-7 min-w-0 flex-1 rounded-md ring-1 ring-transparent bg-transparent px-1 text-ui font-medium text-foreground outline-none duration-fast focus:ring-border/70 focus:bg-background/70"
       />
+      {summary && summary.researchCount > 0 && (
+        <span data-canvas-research-count={summary.researchCount} className="shrink-0 text-micro text-muted-foreground" title={`已记录 ${summary.researchCount} 条研究资料`}>
+          研究 {summary.researchCount}
+        </span>
+      )}
+      {syncStatus !== 'idle' && (
+        <span
+          data-canvas-sync-badge={syncStatus}
+          className={`shrink-0 text-micro ${syncStatus === 'conflict' || syncStatus === 'error' || syncStatus === 'offline' ? 'text-destructive' : 'text-warning'}`}
+        >
+          {syncStatus === 'conflict' ? '同步冲突' : syncStatus === 'offline' || syncStatus === 'error' ? '同步异常' : '待同步'}
+        </span>
+      )}
+      {summary && (summary.researchIds.length > 0 || summary.researchMaterialIds.length > 0 || summary.runIds.length > 0) && (
+        <span
+          className="hidden max-w-[34vw] truncate font-mono text-micro text-muted-foreground lg:inline"
+          title={[...summary.researchIds, ...summary.researchMaterialIds, ...summary.runIds].join('、')}
+          data-artifact-identifiers
+        >
+          {summary.researchIds.length > 0 && `researchId ${summary.researchIds.slice(-1)[0]} · `}
+          {summary.researchMaterialIds.length > 0 && `materialIds ${summary.researchMaterialIds.slice(-2).join('、')} · `}
+          {summary.runIds.length > 0 && `runId ${summary.runIds.slice(-1)[0]}`}
+        </span>
+      )}
       <button
         type="button"
         aria-haspopup="menu"
@@ -137,6 +171,9 @@ export function DesignCanvasHeader({
       </RailButton>
       <RailButton label="批注或引用选中元素" disabled={!canReference} onClick={onReference}>
         <MessageSquarePlus className="size-3.5" />
+      </RailButton>
+      <RailButton label="将画布选中内容存入材料库" disabled={!canSaveMaterial || busy} onClick={onSaveMaterial}>
+        <LibraryBig className="size-3.5" />
       </RailButton>
       <RailButton label="撤销" disabled={!canUndo} onClick={onUndo}><Undo2 className="size-3.5" /></RailButton>
       <RailButton label="重做" disabled={!canRedo} onClick={onRedo}><Redo2 className="size-3.5" /></RailButton>

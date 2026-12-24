@@ -8,7 +8,10 @@
     "esModuleInterop": true,
     "skipLibCheck": true,
     "outDir": "dist",
-    "rootDir": ".."
+    "rootDir": "..",
+    // `@/*` → web/src：`src/deck/rules.ts` 直接复用前端的演示/画布纯规则，
+    // 不抄第二份实现（前端 web/tsconfig.json 里的同名映射指向同一批文件）。
+    "paths": { "@/*": ["../web/src/*"] }
   },
   "include": ["src"]
 }

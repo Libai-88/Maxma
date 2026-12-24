@@ -12,18 +12,20 @@ import type {
   DeckThemeId,
 } from '@/types/deck'
 import { DECK_MAX_SLIDES } from '@/types/deck'
-import { createRunbookState, type RunbookState } from '@/lib/runbook'
+import type { RunbookState } from '@/lib/runbook'
+import { buildDeckFromCreate } from '@/lib/deckCreate'
+import { sessionDeckSync, type DeckSyncStatus } from './deckSync'
+import { advanceDeckReplacement, hasRunbookChange } from './deckRevision'
 import {
   applyDeckTheme,
   createDeckDoc,
-  createSlideFromSeed,
   deckStageSize,
   normalizeDeckDoc,
   slideTitle,
 } from '@/lib/deckLayouts'
-import { deckTheme, isDeckThemeId } from '@/lib/deckThemes'
-import { slideFromTemplate, deckTemplatePack } from '@/lib/deckTemplateRuntime'
+import { slideFromTemplate } from '@/lib/deckTemplateRuntime'
 import type { DeckTemplatePack } from '@/types/deckTemplate'
+import { api } from '@/api'
 import {
   applyDeckOperations,
   summarizeDeck,
@@ -32,16 +34,26 @@ import {
 import {
   deckExportName,
   deleteDeck,
+  isDeckSessionDeleted,
   listDecks,
   loadActiveDeckId,
   loadDeck,
+  onDeckSessionDeleted,
   saveActiveDeckId,
   saveDeck,
-  summarizeDeckList,
 } from '@/lib/deckStorage'
 
 const MAX_HISTORY = 40
 const deckCache = new Map<string, DeckDoc>()
+onDeckSessionDeleted((sessionKey) => { deckCache.delete(sessionKey) })
+
+function deckSyncFor(key: string) {
+  return sessionDeckSync(key, {
+    get: () => api.getDocument('deck', key),
+    put: (deck, baseRevision) => api.putDocument('deck', key, deck as unknown as Record<string, unknown>, baseRevision, deck.revision),
+    save: (deck) => saveDeck(deck, key),
+  })
+}
 
 interface HistoryState {
   undo: DeckDoc[]
@@ -54,9 +66,13 @@ export interface DeckAgentController {
   getSelectedElementId: () => string | null
   createDeck: (params: Record<string, unknown>) => { deck: DeckDoc; summary: DeckSummary }
   importDeck: (raw: unknown) => { deck: DeckDoc; summary: DeckSummary }
-  applyOperations: (operations: unknown, baseRevision?: number) => DeckApplyResult & { deck: DeckDoc; summary: DeckSummary }
+  applyOperations: (
+    operations: unknown,
+    options?: number | { baseRevision?: number; history?: boolean },
+  ) => DeckApplyResult & { deck: DeckDoc; summary: DeckSummary }
   updaterunbook: (runbook: RunbookState) => DeckDoc
   exportSnapshot: () => { deck: DeckDoc; suggestedName: string }
+  flushCanonical: (deck: DeckDoc) => Promise<void>
   commitRemote: (deck: DeckDoc, baseUpdatedAt?: number | null) => boolean
   selectSlide: (slideId: string) => void
 }
@@ -65,6 +81,8 @@ export interface DeckController {
   deck: DeckDoc | null
   loading: boolean
   deckKey: string
+  syncStatus: DeckSyncStatus
+  acceptRemote: () => Promise<boolean>
   decks: DeckSummary[]
   selectedSlideId: string | null
   selectedElementId: string | null
@@ -106,58 +124,6 @@ function clip(value: unknown, max: number): string {
   return trimmed.length > max ? trimmed.slice(0, max) : trimmed
 }
 
-function buildDeckFromCreate(params: Record<string, unknown>): DeckDoc {
-  const template = deckTemplatePack(params.templateId)
-  const title = clip(params.title, 160) || (template ? template.name : '未命名演示')
-  const subtitle = clip(params.subtitle, 400)
-  const aspect: DeckAspect = params.aspect === '4:3'
-    ? '4:3'
-    : params.aspect === '16:9' ? '16:9' : template?.aspect ?? '16:9'
-  const themeId: DeckThemeId = isDeckThemeId(params.themeId)
-    ? params.themeId
-    : template?.themeId ?? 'midnight'
-  const theme = deckTheme(themeId)
-  const now = Date.now()
-  const seeds = Array.isArray(params.slides) ? params.slides.slice(0, 40) : []
-  let slides: DeckSlide[]
-  if (seeds.length > 0) {
-    slides = seeds.flatMap((seed) => {
-      if (!seed || typeof seed !== 'object' || Array.isArray(seed)) return []
-      return [createSlideFromSeed(seed as Record<string, unknown>, theme, aspect)]
-    })
-  } else if (template) {
-    // 按模板建文档：整份模板铺开，第一页用用户给的标题。
-    slides = template.pages.map((page, index) => slideFromTemplate(page, {
-      aspect,
-      themeId,
-      sourceAspect: template.aspect,
-      ...(index === 0 ? { title, ...(subtitle ? { subtitle } : {}) } : {}),
-    }))
-  } else {
-    slides = []
-  }
-  if (slides.length === 0) {
-    slides = [createSlideFromSeed({
-      layout: 'cover',
-      title,
-      ...(subtitle ? { subtitle } : {}),
-      notes: '双击文字直接编辑；让 Maxma 继续生成或选中元素后修改。',
-    }, theme, aspect)]
-  }
-  return normalizeDeckDoc({
-    version: 1,
-    id: `deck_${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36).slice(-4)}`,
-    title,
-    aspect,
-    themeId,
-    slides,
-    revision: 0,
-    createdAt: now,
-    updatedAt: now,
-    runbook: createRunbookState('guided'),
-  })
-}
-
 function upsertSummary(list: DeckSummary[], deck: DeckDoc): DeckSummary[] {
   const next: DeckSummary = {
     deckId: deck.id,
@@ -178,13 +144,14 @@ export function useDeck(sessionKey: string): DeckController {
   const [deck, setDeck] = useState<DeckDoc | null>(null)
   const [deckKey, setDeckKey] = useState('')
   const [loading, setLoading] = useState(true)
+  const [syncStatus, setSyncStatus] = useState<DeckSyncStatus>('idle')
   const [decks, setDecks] = useState<DeckSummary[]>([])
   const [selectedSlideId, setSelectedSlideId] = useState<string | null>(null)
   const [selectedElementId, setSelectedElementId] = useState<string | null>(null)
   const [history, setHistory] = useState<HistoryState>({ undo: [], redo: [] })
 
   const deckRef = useRef<DeckDoc | null>(null)
-  const keyRef = useRef('')
+  const scopeRef = useRef<{ key: string; sync: ReturnType<typeof deckSyncFor> } | null>(null)
   const selectedSlideRef = useRef<string | null>(null)
   const selectedElementRef = useRef<string | null>(null)
   const historyRef = useRef<HistoryState>({ undo: [], redo: [] })
@@ -197,9 +164,12 @@ export function useDeck(sessionKey: string): DeckController {
     setHistory(next)
   }, [])
 
-  const publish = useCallback((next: DeckDoc, options?: { keepSelection?: boolean }) => {
+  const publish = useCallback((next: DeckDoc, options?: { keepSelection?: boolean; remote?: boolean }) => {
+    const scope = scopeRef.current
+    if (!scope) return
+    if (!options?.remote) scope.sync.edit(next)
     deckRef.current = next
-    deckCache.set(keyRef.current, next)
+    deckCache.set(scope.key, next)
     setDeck(next)
     if (!options?.keepSelection) {
       const slideId = selectedSlideRef.current
@@ -272,10 +242,14 @@ export function useDeck(sessionKey: string): DeckController {
   ) => mutate(recipe, options), [mutate])
 
   const loadDeckIntoState = useCallback((next: DeckDoc, selection?: string | null) => {
+    const scope = scopeRef.current
+    if (!scope) return
     deckRef.current = next
-    deckCache.set(keyRef.current, next)
+    deckCache.set(scope.key, next)
+    saveActiveDeckId(scope.key, next.id)
     setDeck(next)
-    setDeckKey(keyRef.current)
+    setDeckKey(scope.key)
+    setLoading(false)
     const slideId = selection && next.slides.some((slide) => slide.id === selection)
       ? selection
       : next.slides[0]?.id ?? null
@@ -287,15 +261,10 @@ export function useDeck(sessionKey: string): DeckController {
     setDecks((current) => upsertSummary(current, next))
   }, [setHistoryState])
 
-  // 切换会话键：保存上一份，恢复该会话最后打开的 deck；没有就建一份默认文档。
   useEffect(() => {
-    const previousKey = keyRef.current
-    const previousDeck = deckRef.current
-    if (previousKey && previousKey !== key && previousDeck) {
-      void saveDeck(previousDeck)
-    }
-    keyRef.current = key
-    let cancelled = false
+    const scope = { key, sync: deckSyncFor(key) }
+    scopeRef.current = scope
+    const isCurrent = () => scopeRef.current === scope && !isDeckSessionDeleted(key)
     deckRef.current = null
     setDeck(null)
     setDeckKey('')
@@ -304,47 +273,75 @@ export function useDeck(sessionKey: string): DeckController {
     setSelectedElementId(null)
     setHistoryState({ undo: [], redo: [] })
 
-    const cached = deckCache.get(key)
-    if (cached) {
-      loadDeckIntoState(cached)
+    const invalidate = (deletedKey: string) => {
+      if (deletedKey !== key || scopeRef.current !== scope) return
+      scopeRef.current = null
+      deckRef.current = null
+      selectedSlideRef.current = null
+      selectedElementRef.current = null
+      setDeck(null)
+      setDeckKey(key)
       setLoading(false)
-      void listDecks().then((items) => { if (!cancelled) setDecks(items) })
-      return () => { cancelled = true }
+      setDecks([])
+      setSelectedSlideId(null)
+      setSelectedElementId(null)
+      setHistoryState({ undo: [], redo: [] })
     }
+    const unsubscribe = onDeckSessionDeleted(invalidate)
+    if (isDeckSessionDeleted(key)) {
+      invalidate(key)
+      return unsubscribe
+    }
+    const refreshSyncStatus = () => {
+      if (isCurrent()) setSyncStatus(scope.sync.getStatus())
+    }
+    const unsubscribeSync = scope.sync.subscribe(refreshSyncStatus)
+    refreshSyncStatus()
 
     void (async () => {
       const activeId = loadActiveDeckId(key)
-      let loaded = activeId ? await loadDeck(activeId) : null
-      if (!loaded) {
+      let local = deckCache.get(key) ?? (activeId ? await loadDeck(activeId) : null)
+      if (!local && key === 'global') {
         const list = await listDecks()
-        if (list.length > 0) loaded = await loadDeck(list[0]!.deckId)
+        if (list.length > 0) local = await loadDeck(list[0]!.deckId)
       }
-      if (cancelled) return
-      const next = loaded ?? createDeckDoc()
-      if (!loaded) {
-        saveActiveDeckId(key, next.id)
-        void saveDeck(next)
+      if (!isCurrent() || deckRef.current) return
+      if (local) loadDeckIntoState(local)
+      const unchanged = () => isCurrent() && deckRef.current === local
+      const loaded = await scope.sync.load(local, unchanged, loadDeckIntoState)
+      if (unchanged()) {
+        const next = loaded ?? createDeckDoc()
+        if (!loaded) scope.sync.seed(next)
+        if (next !== local) loadDeckIntoState(next)
+        else if (scope.sync.isDirty()) void scope.sync.save(next)
       }
-      loadDeckIntoState(next)
-      setLoading(false)
-      void listDecks().then((items) => { if (!cancelled) setDecks(items) })
+      const items = await listDecks()
+      if (isCurrent() && deckRef.current) setDecks(upsertSummary(items, deckRef.current))
     })()
-    return () => { cancelled = true }
+    return () => {
+      unsubscribe()
+      unsubscribeSync()
+      if (!isCurrent()) return
+      const latest = deckRef.current
+      scopeRef.current = null
+      deckRef.current = null
+      if (latest) void scope.sync.save(latest)
+    }
   }, [key, loadDeckIntoState, setHistoryState])
 
-  // 防抖落盘：每次修改 420ms 后写入 IndexedDB；组件卸载/切换时立即保存。
   useEffect(() => {
-    if (!deck || loading) return
-    const timer = window.setTimeout(() => { void saveDeck(deck) }, 420)
-    return () => window.clearTimeout(timer)
-  }, [deck, loading])
-
-  useEffect(() => {
-    return () => {
-      const latest = deckRef.current
-      if (latest) void saveDeck(latest)
+    const scope = scopeRef.current
+    if (!scope || scope.key !== deckKey || !deck || loading) return
+    const saveCurrent = () => {
+      if (scopeRef.current === scope && deckRef.current === deck) void scope.sync.save(deck)
     }
-  }, [])
+    const timer = window.setTimeout(saveCurrent, 420)
+    window.addEventListener('online', saveCurrent)
+    return () => {
+      window.clearTimeout(timer)
+      window.removeEventListener('online', saveCurrent)
+    }
+  }, [deck, deckKey, loading])
 
   const titleHistoryAtRef = useRef(0)
 
@@ -481,16 +478,26 @@ export function useDeck(sessionKey: string): DeckController {
     publish({ ...next, revision: current.revision + 1, updatedAt: Date.now() })
   }, [publish, setHistoryState])
 
-  const switchDeck = useCallback(async (deckId: string) => {
-    if (!deckId || deckId === deckRef.current?.id) return
+  const activateDeck = useCallback((next: DeckDoc): DeckDoc => {
+    const scope = scopeRef.current
+    if (!scope) return next
     const current = deckRef.current
-    if (current) await saveDeck(current)
-    const loaded = await loadDeck(deckId)
-    if (!loaded) return
-    saveActiveDeckId(keyRef.current, loaded.id)
-    loadDeckIntoState(loaded)
-    void saveDeck(loaded)
+    const replacement = advanceDeckReplacement(current, next)
+    if (current) void scope.sync.save(current)
+    scope.sync.edit(replacement)
+    loadDeckIntoState(replacement)
+    void scope.sync.save(replacement)
+    return replacement
   }, [loadDeckIntoState])
+
+  const switchDeck = useCallback(async (deckId: string) => {
+    const scope = scopeRef.current
+    const currentId = deckRef.current?.id
+    if (!scope || !deckId || deckId === currentId) return
+    const loaded = await loadDeck(deckId)
+    if (!loaded || scopeRef.current !== scope || deckRef.current?.id !== currentId) return
+    activateDeck(loaded)
+  }, [activateDeck])
 
   const newDeck = useCallback((params?: {
     title?: string
@@ -499,17 +506,12 @@ export function useDeck(sessionKey: string): DeckController {
     aspect?: DeckAspect
     templateId?: string
   }) => {
-    const current = deckRef.current
-    if (current) void saveDeck(current)
     // 带模板时走 buildDeckFromCreate：它会按模板铺开整份页面。
     const next = params?.templateId
       ? buildDeckFromCreate(params as Record<string, unknown>)
       : createDeckDoc(params ?? {})
-    saveActiveDeckId(keyRef.current, next.id)
-    loadDeckIntoState(next)
-    void saveDeck(next)
-    return next
-  }, [loadDeckIntoState])
+    return activateDeck(next)
+  }, [activateDeck])
 
   /**
    * 把模板页插到当前页之后。
@@ -559,39 +561,53 @@ export function useDeck(sessionKey: string): DeckController {
       updatedAt: Date.now(),
       ...(sourcePath ? { sourcePath } : {}),
     }
-    const current = deckRef.current
-    if (current) void saveDeck(current)
-    saveActiveDeckId(keyRef.current, next.id)
-    loadDeckIntoState(next)
-    void saveDeck(next)
-    return next
-  }, [loadDeckIntoState])
+    return activateDeck(next)
+  }, [activateDeck])
 
   const deleteCurrentDeck = useCallback(async () => {
+    const scope = scopeRef.current
     const current = deckRef.current
-    if (!current) return
+    if (!scope || !current) return
+    const localWrites = scope.sync.discard(current)
+    deckRef.current = null
+    deckCache.delete(scope.key)
+    setDeck(null)
+    saveActiveDeckId(scope.key, '')
+    // A session must not replace its deleted deck with another session's local deck.
+    if (scope.key !== 'global') activateDeck(createDeckDoc())
+    await localWrites
     await deleteDeck(current.id)
-    deckCache.delete(current.id)
     const remaining = await listDecks()
-    if (remaining.length > 0) {
-      const loaded = await loadDeck(remaining[0]!.deckId)
-      if (loaded) {
-        saveActiveDeckId(keyRef.current, loaded.id)
-        loadDeckIntoState(loaded)
-        setDecks(remaining)
-        return
-      }
+    if (scopeRef.current !== scope) return
+    if (scope.key === 'global' && !deckRef.current) {
+      const loaded = remaining[0] ? await loadDeck(remaining[0].deckId) : null
+      if (scopeRef.current !== scope || deckRef.current) return
+      activateDeck(loaded ?? createDeckDoc())
     }
-    const fresh = createDeckDoc()
-    saveActiveDeckId(keyRef.current, fresh.id)
-    loadDeckIntoState(fresh)
-    void saveDeck(fresh)
-    setDecks(summarizeDeckList([fresh]))
-  }, [loadDeckIntoState])
+    setDecks((items) => items.filter((item) => item.deckId !== current.id))
+  }, [activateDeck])
 
   const refreshDecks = useCallback(async () => {
-    setDecks(await listDecks())
+    const scope = scopeRef.current
+    const items = await listDecks()
+    if (scopeRef.current === scope) setDecks(deckRef.current ? upsertSummary(items, deckRef.current) : items)
   }, [])
+
+  const flushCanonical = useCallback(async (candidate: DeckDoc) => {
+    const scope = scopeRef.current
+    if (!scope || scope.key !== key || deckRef.current !== candidate) throw new Error('演示文稿已切换，请重试')
+    const status = await scope.sync.flushCanonical(candidate)
+    if (scopeRef.current !== scope) throw new Error('演示文稿已切换，请重试')
+    switch (status) {
+      case 'synced': return
+      case 'read_only': throw new Error('当前演示文稿来自只读旧快照，Agent 修改未确认写入')
+      case 'offline': throw new Error('统一文档服务不可用，Agent 修改未确认写入')
+      case 'conflict': throw new Error('演示文稿版本冲突，Agent 修改保留在本地草稿中')
+      case 'deleted': throw new Error('演示文稿会话已删除')
+      case 'superseded': throw new Error('演示文稿已变更，Agent 修改未确认写入')
+      case 'disabled': throw new Error('演示文稿未启用统一文档写入')
+    }
+  }, [key])
 
   // Agent 控制器：始终读取 ref，避免异步命令拿到旧 React 闭包。
   const controllerRef = useRef<DeckAgentController>({
@@ -599,22 +615,21 @@ export function useDeck(sessionKey: string): DeckController {
     getSelectedSlideId: () => selectedSlideRef.current,
     getSelectedElementId: () => selectedElementRef.current,
     createDeck: (params) => {
-      const current = deckRef.current
-      if (current) void saveDeck(current)
-      const next = buildDeckFromCreate(params)
-      saveActiveDeckId(keyRef.current, next.id)
-      loadDeckIntoState(next)
-      void saveDeck(next)
-      return { deck: next, summary: summarizeDeck(next, selectedSlideRef.current) }
+      const deck = activateDeck(buildDeckFromCreate(params))
+      return { deck, summary: summarizeDeck(deck, selectedSlideRef.current) }
     },
     importDeck: (raw) => {
-      const next = importDeckDoc(raw)
-      return { deck: next, summary: summarizeDeck(next, selectedSlideRef.current) }
+      const deck = activateDeck(importDeckDoc(raw))
+      return { deck, summary: summarizeDeck(deck, selectedSlideRef.current) }
     },
-    applyOperations: (operations, baseRevision) => {
+    applyOperations: (operations, baseRevisionOrOptions) => {
+      const options = typeof baseRevisionOrOptions === 'number'
+        ? { baseRevision: baseRevisionOrOptions }
+        : (baseRevisionOrOptions ?? {})
       const result = applyOperations(operations, {
-        history: true,
-        ...(typeof baseRevision === 'number' ? { baseRevision } : {}),
+        // 分批投影时只有第一批压撤销：一次工具调用 = 一条撤销记录。
+        history: options.history !== false,
+        ...(typeof options.baseRevision === 'number' ? { baseRevision: options.baseRevision } : {}),
       })
       if (!result) throw new Error('演示文稿尚未加载')
       return { ...result, summary: summarizeDeck(result.deck, selectedSlideRef.current) }
@@ -622,7 +637,13 @@ export function useDeck(sessionKey: string): DeckController {
     updaterunbook: (runbook) => {
       const current = deckRef.current
       if (!current) throw new Error('演示文稿尚未加载')
-      const updated: DeckDoc = { ...current, runbook, updatedAt: Date.now() }
+      if (!hasRunbookChange(current.runbook, runbook)) return current
+      const updated: DeckDoc = {
+        ...current,
+        runbook,
+        revision: current.revision + 1,
+        updatedAt: Date.now(),
+      }
       publish(updated)
       return updated
     },
@@ -631,15 +652,18 @@ export function useDeck(sessionKey: string): DeckController {
       if (!current) throw new Error('演示文稿尚未加载')
       return { deck: current, suggestedName: deckExportName(current) }
     },
+    flushCanonical,
     commitRemote: (candidate, baseUpdatedAt) => {
+      const scope = scopeRef.current
       const current = deckRef.current
-      if (!current || !candidate || candidate.id !== current.id) return false
+      if (!scope || scope.sync.isDirty() || !current || !candidate) return false
       if (typeof baseUpdatedAt === 'number' && Number.isFinite(baseUpdatedAt)) {
         if (current.updatedAt !== baseUpdatedAt) return false
-      } else if (candidate.updatedAt <= current.updatedAt) {
+      } else if (candidate.updatedAt <= current.updatedAt || candidate.revision <= current.revision) {
         return false
       }
-      publish(candidate)
+      const isCurrent = () => scopeRef.current === scope && deckRef.current === current && !scope.sync.isDirty()
+      void scope.sync.follow(candidate, isCurrent, (canonical) => publish(canonical, { remote: true }))
       return true
     },
     selectSlide,
@@ -648,17 +672,27 @@ export function useDeck(sessionKey: string): DeckController {
   useEffect(() => {
     controllerRef.current = {
       ...controllerRef.current,
+      flushCanonical,
       selectSlide,
     }
-  }, [selectSlide])
+  }, [flushCanonical, selectSlide])
+
+  const acceptRemote = useCallback(async () => {
+    const scope = scopeRef.current
+    const draft = deckRef.current
+    if (!scope || scope.key !== key || !draft) return false
+    return scope.sync.acceptRemote(draft, () => scopeRef.current === scope && deckRef.current === draft, loadDeckIntoState)
+  }, [key, loadDeckIntoState])
 
   const canUndo = history.undo.length > 0
   const canRedo = history.redo.length > 0
 
   return {
-    deck,
-    loading,
+    deck: deckKey === key ? deck : null,
+    loading: loading || deckKey !== key,
     deckKey,
+    syncStatus: deckKey === key && deck ? syncStatus : 'idle',
+    acceptRemote,
     decks,
     selectedSlideId,
     selectedElementId,

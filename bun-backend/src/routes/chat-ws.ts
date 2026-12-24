@@ -76,6 +76,8 @@ export interface ChatWsHub {
   ) => Promise<KernelRpcResult>;
   /** 向指定会话广播事件（原始出口，不经富化）。 */
   broadcast: (sessionId: string, event: { type: string; payload?: unknown }) => void;
+  /** R11 Runtime 事件注册表（可选，供统一运行时入口记录命令回执与读取快照）。 */
+  runtimeRegistry?: import("../services/session-runtime").SessionRuntimeRegistry;
 }
 
 export interface WsData {
@@ -108,6 +110,7 @@ export {
 export { onKernelEvent } from "./chat/kernel-events";
 
 export {
+  notifySessionDeleted,
   registerChatConnection,
   unregisterChatConnection,
   wsTryConsume,

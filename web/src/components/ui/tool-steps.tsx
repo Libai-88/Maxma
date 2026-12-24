@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/trace"
 import { HistoryImage } from "@/components/chat/HistoryImage"
 import type { ChatImageRef } from "@/types"
+import type { ToolReceipt } from "@/types/objectReferences"
 
 /**
  * One call an agent made, said as what it did — "Read search.py", "Searched for …" —
@@ -29,6 +30,7 @@ export type Step = {
   toolName?: string
   /** 后端 tool_end 附带的真实结构化数据。 */
   toolData?: Record<string, unknown>
+  receipt?: ToolReceipt
   /** What it was asked to do in full: a command, a query, a path. */
   detail?: string
   /** 完整的一行动作（未被截断的命令/查询），挂成按钮 title，悬停可读全。 */

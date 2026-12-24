@@ -2,11 +2,10 @@
  * kernel/capabilities.generated.ts — 由 scripts/gen-capabilities.ts 生成，请勿手改。
  *
  * 数据源：
- *   web/src/components/workbench/panes.ts        （工作台面板）
- *   bun-sidecar/src/kernel/pi-contract.ts        （工具常量）
+ *   bun-sidecar/src/kernel/capability-registry.ts （统一面板与 deferred 注册表）
+ *   bun-sidecar/src/kernel/pi-contract.ts         （工具契约数组）
  *
- * 改这两个源后运行 `node scripts/gen-capabilities.ts`。
- * bun-sidecar/tests/capabilities.test.ts 会校验本文件与源一致，漂移即红。
+ * 改源后运行 `node scripts/gen-capabilities.ts`；--check 与 capabilities.test.ts 校验漂移。
  */
 
 export interface GeneratedPane {
@@ -19,10 +18,11 @@ export interface GeneratedPane {
 /** 工作台面板（右侧可打开的能力面板）。 */
 export const GENERATED_PANES: readonly GeneratedPane[] = [
   { id: "reasoning", label: "推理", group: "conversation", summary: "思考与推理" },
-  { id: "tasks", label: "任务与决策", group: "conversation", summary: "目标、进度与决定" },
+  { id: "tasks", label: "任务与决策", group: "conversation", summary: "目标、创作阶段与决定" },
   { id: "canvas", label: "画布", group: "design", summary: "设计画板：编辑与导出" },
   { id: "deck", label: "演示", group: "design", summary: "制作演示文稿并导出 PPTX" },
   { id: "assets", label: "素材", group: "workspace", summary: "收集素材，发送到对话、画布或演示" },
+  { id: "materials", label: "材料", group: "workspace", summary: "研究资料：浏览、预览与复用" },
   { id: "files", label: "文件", group: "workspace", summary: "浏览编辑工作区文件" },
   { id: "changes", label: "变更", group: "workspace", summary: "审阅 diff 并提交" },
   { id: "commands", label: "命令", group: "workspace", summary: "执行命令与输出" },
@@ -40,7 +40,7 @@ export const GENERATED_ENABLED_TOOLS: readonly string[] = [
   "ls",
 ] as const;
 
-/** Maxma 自定义工具（按需注册）。 */
+/** Maxma 自定义工具。 */
 export const GENERATED_CUSTOM_TOOLS: readonly string[] = [
   "remember_memory",
   "search_memories",
@@ -66,6 +66,10 @@ export const GENERATED_CUSTOM_TOOLS: readonly string[] = [
   "deck_export",
   "deck_import",
   "deck_templates",
+  "material_add",
+  "material_list",
+  "material_get",
+  "material_research",
   "code_search",
   "code_symbols",
   "code_definition",
@@ -74,6 +78,49 @@ export const GENERATED_CUSTOM_TOOLS: readonly string[] = [
   "code_apply_patch",
   "doc_search",
   "doc_read",
+  "ask_user",
+  "deck_assets",
+  "capability_list",
+  "capability_get",
+  "object_search",
+  "run_status",
+] as const;
+
+/** 按需加载（deferred）的自定义工具。 */
+export const GENERATED_DEFERRED_TOOLS: readonly string[] = [
+  "ask_user",
+  "meme_list",
+  "meme_manage",
+  "code_definition",
+  "code_references",
+  "code_symbols",
+  "code_diagnostics",
+  "doc_search",
+  "doc_read",
+  "read_office_file",
+  "write_office_file",
+  "edit_office_file",
+  "canvas_read",
+  "canvas_apply",
+  "canvas_export",
+  "deck_create",
+  "deck_templates",
+  "deck_read",
+  "deck_apply",
+  "deck_export",
+  "deck_import",
+  "deck_assets",
+  "material_add",
+  "material_list",
+  "material_get",
+  "material_research",
+  "browser_navigate",
+  "browser_read",
+  "browser_act",
+  "capability_list",
+  "capability_get",
+  "object_search",
+  "run_status",
 ] as const;
 
 /** 条件装配的工具（面板/开关开启时才出现）。 */

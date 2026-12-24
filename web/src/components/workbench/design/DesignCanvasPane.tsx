@@ -14,6 +14,8 @@ import {
 } from 'lucide-react'
 
 import type { WorkbenchPaneProps } from '../paneProps'
+import type { MaterialDraft } from '@/api/materials'
+import { useSaveSessionMaterial } from '@/hooks/useSaveSessionMaterial'
 import type { CanvasTool, CanvasView, DesignAsset, DesignElement, DesignImageElement } from '@/types/designCanvas'
 import type { AlignTarget } from './canvasSelection'
 import { CanvasStage, type CanvasStageHandle } from './CanvasStage'
@@ -28,6 +30,9 @@ import {
 } from './canvasModel'
 import { useDesignCanvas } from './useDesignCanvas'
 import { normalizeSessionKey, registerDesignCanvasAgent } from './designCanvasAgentBridge'
+import { getCanvasSyncStatus, loadDesignAsset, subscribeCanvasSyncStatus } from './designCanvasStorage'
+import { useRuntimeRunsStore } from '@/stores/runtimeRuns'
+import type { SyncStatus } from '@/types/runtime'
 import { createDesignAsset, createDesignAssetFromDataUrl, useDesignImages } from './useDesignImages'
 import { CANVAS_TEMPLATES, importDesignSvg } from './canvasSvg'
 import { DesignCanvasHeader, CanvasRightRail } from './DesignCanvasHeader'
@@ -74,6 +79,7 @@ export function DesignCanvasPane({
   // 空会话（store 的空闲值 `''`）统一落成 'global'——两套写法混用会让 Agent
   // 找不到控制器，也会让草稿和 Agent 操作各写各的。
   const canvasSessionKey = normalizeSessionKey(sessionId)
+  const sessionMaterial = useSaveSessionMaterial(sessionId)
   const canvas = useDesignCanvas(canvasSessionKey)
   const project = canvas.project
   const images = useDesignImages(project)
@@ -108,11 +114,22 @@ export function DesignCanvasPane({
     : null
   const selectionCount = selectedElements.length
   const preset = project ? findArtboardPreset(project.artboard.width, project.artboard.height) : null
+  const runbook = project ? runbookSummary(project.runbook, project.updatedAt) : null
   const canvasReady = project !== null && canvas.projectKey === canvasSessionKey
+  const [canvasSyncStatus, setCanvasSyncStatus] = useState<SyncStatus>(() => getCanvasSyncStatus(canvasSessionKey))
+  useEffect(() => {
+    const sync = () => {
+      const next = getCanvasSyncStatus(canvasSessionKey)
+      setCanvasSyncStatus(next)
+      if (sessionId) useRuntimeRunsStore.getState().setSyncStatus('canvas', sessionId, next)
+    }
+    sync()
+    return subscribeCanvasSyncStatus(sync)
+  }, [canvasSessionKey, sessionId])
 
   useEffect(() => {
     if (!project?.runbook) return
-    const summary = runbookSummary(project.runbook, project.updatedAt)
+    const summary = runbook
     if (!summary) return
     useTaskRunbooksStore.getState().register({
       surface: 'canvas',
@@ -121,28 +138,33 @@ export function DesignCanvasPane({
       summary,
       updatedAt: project.updatedAt,
     })
-  }, [project, canvasSessionKey])
+  }, [project, runbook, canvasSessionKey])
 
   useEffect(() => () => useTaskRunbooksStore.getState().clear('canvas', canvasSessionKey), [canvasSessionKey])
 
-  useAssetDelivery('canvas', canvasSessionKey, canvasReady, async (asset) => {
-    if (!asset.dataUrl) return false
+  useAssetDelivery('canvas', canvasSessionKey, canvasReady, async (content, isCurrent) => {
     try {
-      const designAsset = await createDesignAssetFromDataUrl(asset.dataUrl, asset.name, asset.mime)
-      if (!designAsset) {
-        setNotice('素材图片无法解码')
-        return false
+      let added: DesignElement | null
+      if (content.kind === 'image') {
+        const asset = await createDesignAssetFromDataUrl(content.dataUrl, content.name, content.mime)
+        if (!isCurrent()) return false
+        if (!asset) {
+          setNotice('图片无法解码')
+          return false
+        }
+        added = canvasRef.current.addImage(asset, content.materialId)
+      } else {
+        added = canvasRef.current.addCardText(content.text, content.name)
       }
-      const added = canvasRef.current.addImage(designAsset)
       if (!added) {
         setNotice('放入画布失败：画布尚未就绪')
         return false
       }
       setTool('select')
-      setNotice(`已将「${asset.name}」放入画布`)
+      setNotice(`已将「${content.name}」放入画布`)
       return true
     } catch (error) {
-      setNotice(error instanceof Error ? error.message : '素材放入画布失败')
+      if (isCurrent()) setNotice(error instanceof Error ? error.message : '放入画布失败')
       return false
     }
   })
@@ -414,7 +436,42 @@ export function DesignCanvasPane({
   const runPngExport = () => exportCanvasPng(exportDeps)
   const runSvgExport = () => exportCanvasSvg(exportDeps)
   const runSendToChat = () => sendCanvasToChat(exportDeps)
-  const runSaveToLibrary = () => saveCanvasToLibrary(exportDeps)
+  const saveSelectionToSession = async () => {
+    if (busy || sessionMaterial.saving) return
+    setBusy(true)
+    try {
+      const captured = await sessionMaterial.save(async (): Promise<MaterialDraft | null> => {
+        const current = canvasRef.current
+        if (current.projectKey !== canvasSessionKey) throw new Error('当前会话的画布尚未就绪')
+        const currentProject = current.project
+        const selected = currentProject?.elements.filter((element) => current.selectedIds.includes(element.id)) ?? []
+        if (!currentProject || selected.length === 0) throw new Error('先在画布上选中要保存的内容')
+        if (selected.some((item) => item.hidden)) throw new Error('选区包含隐藏元素，无法保存')
+        const element = selected.length === 1 ? selected[0] : null
+        const title = element ? `${currentProject.name} · ${element.name}` : `${currentProject.name} · 选区`
+        const source = `画布 · ${currentProject.name} · ${element?.name ?? '选区'}`
+        if (element?.type === 'text') {
+          if (!element.text.trim()) throw new Error(`元素「${element.name}」没有可保存的文字`)
+          return { kind: 'text', title, source, content: element.text }
+        }
+        if (element?.type === 'image') {
+          const asset = await loadDesignAsset(element.assetId)
+          if (!asset) throw new Error(`图片「${element.name}」的原始素材不可用`)
+          return { kind: 'image', title, source, content: asset.dataUrl }
+        }
+        const stage = stageRef.current
+        if (!stage) throw new Error('画布尚未就绪')
+        const content = await stage.exportSelectionPng(selected.map((item) => item.id))
+        if (!content) throw new Error('选区无法生成图片')
+        return { kind: 'image', title, source, content }
+      })
+      if (captured) setNotice(`已保存选区「${captured.title}」`)
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : '存入材料库失败')
+    } finally {
+      setBusy(false)
+    }
+  }
 
   useCanvasShortcuts({
     enabled: isOpen && activeTab === 'canvas',
@@ -470,6 +527,7 @@ export function DesignCanvasPane({
       data-view-x={view.x}
       data-view-y={view.y}
       data-view-scale={view.scale}
+      data-canvas-sync={canvasSyncStatus}
     >
       <input
         ref={fileInputRef}
@@ -487,6 +545,8 @@ export function DesignCanvasPane({
 
       <DesignCanvasHeader
         project={project}
+        summary={runbook}
+        syncStatus={canvasSyncStatus}
         preset={preset}
         nameDraft={nameDraft}
         onNameDraft={setNameDraft}
@@ -499,6 +559,8 @@ export function DesignCanvasPane({
         canUndo={canvas.canUndo}
         canRedo={canvas.canRedo}
         canReference={Boolean(selectedElement)}
+        canSaveMaterial={Boolean(sessionId) && canvasReady && selectionCount > 0 && !sessionMaterial.saving}
+        onSaveMaterial={() => void saveSelectionToSession()}
         onApplyPreset={canvas.applyPreset}
         onApplyTemplate={applyTemplate}
         onImport={() => openImagePicker()}
@@ -570,14 +632,14 @@ export function DesignCanvasPane({
           panel={panel}
           drawerOpen={drawerOpen}
           cardCount={cards.length}
-          busy={busy}
+          busy={busy || sessionMaterial.saving}
           onToggleLayers={() => switchPanel('layers')}
           onToggleInspector={() => switchPanel('inspector')}
           onToggleDrawer={() => {
             setDrawerOpen((open) => !open)
             setPanel(null)
           }}
-          onSaveToLibrary={() => { void runSaveToLibrary() }}
+          onSaveToLibrary={() => { void saveCanvasToLibrary(exportDeps) }}
         />
 
         <div className="elev-1 absolute bottom-2 right-2 z-10 flex items-center gap-0.5 rounded-md ring-1 ring-border/70 bg-background/90 px-1 py-0.5">

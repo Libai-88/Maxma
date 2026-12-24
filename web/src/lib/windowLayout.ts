@@ -4,6 +4,7 @@
  */
 
 import type { WorkbenchTab } from '@/types/workbench'
+import { WORKBENCH_PANE_DATA } from '@/components/workbench/panes.generated'
 
 export const SPLIT_PANE_IDS = ['files', 'changes', 'commands'] as const
 export type SplitPaneId = typeof SPLIT_PANE_IDS[number]
@@ -46,26 +47,13 @@ export const SPLIT_SNAP_POINTS: Record<SplitPaneId, readonly number[]> = {
   commands: [25, 36, 50, 65],
 }
 
-export const DEFAULT_PANE_ORDER: readonly WorkbenchTab[] = [
-  'reasoning',
-  'tasks',
-  'canvas',
-  'deck',
-  'assets',
-  'files',
-  'changes',
-  'commands',
-  'browser',
-]
+export const DEFAULT_PANE_ORDER: readonly WorkbenchTab[] = WORKBENCH_PANE_DATA.map((pane) => pane.id)
 
-export const POPOUT_PANES: readonly WorkbenchTab[] = [
-  'files',
-  'changes',
-  'commands',
-  'reasoning',
-  'tasks',
-  'deck',
-]
+export const POPOUT_PANES: readonly WorkbenchTab[] = WORKBENCH_PANE_DATA.filter((pane) => pane.popout).map((pane) => pane.id)
+
+/** 共享集合实例，避免各宿主各自 new Set 产生重复定义。 */
+export const WORKBENCH_TAB_SET: ReadonlySet<WorkbenchTab> = new Set(DEFAULT_PANE_ORDER)
+export const POPOUT_PANE_SET: ReadonlySet<WorkbenchTab> = new Set(POPOUT_PANES)
 
 export const WORKBENCH_SNAP_WIDTHS = [380, 520, 680, 860] as const
 export const WORKBENCH_MAXIMIZE_PULL = 64

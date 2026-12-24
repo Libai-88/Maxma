@@ -14,8 +14,9 @@
 
 - 端点 `/ws/chat/{session_id}`（Maxma 会话 ID，非 kernel 会话 ID）
 - 鉴权：Token 放 WS subprotocol（`web/src/utils/wsProtocol.ts` 取首个），回退 header/query；失败 close 4001
-- 帧格式：JSON 文本帧 `{ "type": string, "payload": object }`，双向同构
-- 握手：服务端 accept 后首帧 `hello { protocol_version: 1 }`（`chat-ws.ts`），前端仅记日志、不进事件路由
+- 帧格式：JSON 文本帧 `{ "type": string, "payload": object }`，双向同构；服务端下行事件可附带旁路字段 `runtime: { eventEpoch: string, seq: number }`，旧客户端可忽略
+- 握手：服务端 accept 后首帧 `hello { protocol_version: 1, runtime_protocol_version: 1 }`；`runtime_protocol_version` 用于触发 Runtime 快照/事件恢复，`hello` 不进聊天事件路由
+- Runtime 回放：`GET /api/runtime/{session_id}/events?after={seq}&epoch={eventEpoch}` 返回权威 `snapshot`、`reset`、`truncated` 和有界 `events`；事件缓存不进入模型上下文
 
 ## 2. 客户端 → 服务端
 
@@ -46,7 +47,7 @@
 | --- | --- |
 | `thinking_start` / `thinking_delta` / `thinking_end` | `{}` / `{ delta }` / `{ content }` |
 | `token` | `{ token }` 正文增量 |
-| `tool_start` / `tool_update` / `tool_end` / `tool_error` | `{ tool_name, input }` / `{ partial_result }` / `{ output, elapsed, tool_data? }` / `{ error, elapsed }` |
+| `tool_start` / `tool_update` / `tool_end` / `tool_error` | `{ tool_name, tool_call_id?, run_id?, input }` / `{ tool_call_id?, run_id?, partial_result }` / `{ output, elapsed, tool_data?, run_id? }` / `{ error, elapsed, run_id? }` |
 | `answer` | `{ content }` 最终回答全文 |
 | `done` | `{ turn_id?, context_usage?, cancelled? }`；`cancelled=true` 为取消补发；`context_usage` 是用量到达前端的唯一常规路径 |
 | `error` | `{ code, message, trace_id?, category? }` |
@@ -95,7 +96,8 @@
 
 - `BACKEND_SYNTHESIZED_EVENTS`：`hello` / `pong` / `artifact` / `artifact_result` /
   `collaboration_update` / `action_failed` / `memory_*` / `task_brief_update` / `task_review_update` /
-  `model_fallback`。
+  `model_fallback` / `canvas_project_patch` / `deck_project_patch` /
+  `canvas_sync_conflict` / `deck_sync_conflict`。
   这张表要求每条都能在 `bun-backend/src` 查到字面发射点；`canvas_command` 由 kernel 工具产出、
   后端 default 分支按 `event.type` 透传（没有字面量），因此**有意不登记**，避免制造永远命不中的幻影条目。
 - `MAXMA_ENGINE_WS_EVENTS`（本节只列 §3.1 之外的补充说明）：kernel 产出的事件一律归这张表，

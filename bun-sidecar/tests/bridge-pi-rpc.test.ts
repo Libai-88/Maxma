@@ -20,6 +20,7 @@ import {
   handlePiSessionRpc,
   subscribePiSession,
   MAX_TOOL_CALLS_PER_TURN,
+  MAX_TOOL_CALLS_PER_TURN_CREATION,
   type PiBridgeIo,
   type PiSessionRecord,
 } from "../src/kernel/bridge-pi";
@@ -59,6 +60,7 @@ function fakeRecord(session: FakeSession): PiSessionRecord {
     promptGeneration: 0,
     currentGuard: null,
     toolCallCount: 0,
+    turnMetrics: { startedAt: Date.now(), rounds: 0, toolCalls: 0, toolResultChars: 0, toolImageChars: 0, toolNames: {} },
     permissionMode: "ask",
     approvalGate: undefined as unknown as PiSessionRecord["approvalGate"],
     planMode: false,
@@ -72,6 +74,12 @@ function fakeRecord(session: FakeSession): PiSessionRecord {
     requestFingerprintEpoch: "epoch-1",
     extensionUi: undefined as unknown as PiSessionRecord["extensionUi"],
   };
+}
+
+function guardFor(record: PiSessionRecord): { done: boolean } {
+  const guard = { done: false };
+  record.currentGuard = guard as PiSessionRecord["currentGuard"];
+  return guard;
 }
 
 function makeFakeSession(model = { provider: "acme", id: "m-1", name: "M1" }): FakeSession {
@@ -113,6 +121,42 @@ describe("kernel: subscribePiSession", () => {
     expect(record.modelRequestStartedAt).toBeNull();
   });
 
+  test("回合终态把度量落盘：往返数、工具次数、结果字符", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "maxma-turn-metrics-"));
+    const file = path.join(dir, "turn-metrics.jsonl");
+    process.env.MAXMA_TURN_METRICS_FILE = file;
+    try {
+      const session = makeFakeSession();
+      const record = fakeRecord(session);
+      const { io } = fakeIo();
+      subscribePiSession("s-metrics", record, io);
+
+      session.handler!({ type: "message_start", message: { role: "assistant" } });
+      session.handler!({ type: "tool_execution_start", toolCallId: "mt-1", toolName: "deck_apply", args: {} });
+      session.handler!({
+        type: "tool_execution_end",
+        toolCallId: "mt-1",
+        toolName: "deck_apply",
+        result: { content: [{ type: "text", text: "0123456789" }] },
+      });
+      session.handler!({ type: "agent_settled" });
+
+      const lines = fs.readFileSync(file, "utf8").trim().split("\n");
+      expect(lines).toHaveLength(1);
+      const line = JSON.parse(lines[0]!) as Record<string, unknown>;
+      expect(line.sessionId).toBe("s-metrics");
+      expect(line.outcome).toBe("done");
+      expect(line.rounds).toBe(1);
+      expect(line.toolCalls).toBe(1);
+      expect(line.toolResultChars).toBe(10);
+      expect((line.toolNames as Record<string, number>).deck_apply).toBe(1);
+      expect(line.model).toBe("m-1");
+    } finally {
+      delete process.env.MAXMA_TURN_METRICS_FILE;
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test("user 的 message_end 不转发（子 Agent 的用户消息不该被当成回答）", () => {
     const session = makeFakeSession();
     const record = fakeRecord(session);
@@ -138,7 +182,7 @@ describe("kernel: subscribePiSession", () => {
     expect(events.filter((e) => e.event.type === "tool_start").length).toBe(MAX_TOOL_CALLS_PER_TURN);
     expect(guard.done).toBe(false);
 
-    // 第 51 次 → 熔断
+    // 第 N+1 次 → 熔断（上限由 MAX_TOOL_CALLS_PER_TURN 决定）
     session.handler!({ type: "tool_execution_start", toolCallId: "cov-over", toolName: "bash", args: {} });
     const err = events.find((e) => e.event.type === "error");
     expect(err).toBeDefined();
@@ -152,6 +196,64 @@ describe("kernel: subscribePiSession", () => {
     session.handler!({ type: "tool_execution_start", toolCallId: "cov-over2", toolName: "bash", args: {} });
     expect(events.filter((e) => e.event.type === "done").length).toBe(1);
     expect(events.filter((e) => e.event.type === "tool_start").length).toBe(MAX_TOOL_CALLS_PER_TURN);
+  });
+
+  test("预算告警：用到 70% 时发一条 notice，且只发一次", () => {
+    const session = makeFakeSession();
+    const record = fakeRecord(session);
+    const { io, events } = fakeIo();
+    guardFor(record);
+    subscribePiSession("s-budget", record, io);
+
+    const warnAt = Math.floor(MAX_TOOL_CALLS_PER_TURN * 0.7);
+    for (let i = 0; i < warnAt - 1; i += 1) {
+      session.handler!({ type: "tool_execution_start", toolCallId: `w-${i}`, toolName: "bash", args: {} });
+    }
+    expect(events.filter((e) => e.event.type === "notice")).toHaveLength(0);
+
+    session.handler!({ type: "tool_execution_start", toolCallId: "w-warn", toolName: "bash", args: {} });
+    const notices = events.filter((e) => e.event.type === "notice");
+    expect(notices).toHaveLength(1);
+    expect((notices[0]!.event.payload as { source: string }).source).toBe("budget");
+    expect(String((notices[0]!.event.payload as { message: string }).message)).toContain(`/${MAX_TOOL_CALLS_PER_TURN}`);
+
+    // 之后每次都过这个点，不能重复告警
+    for (let i = 0; i < 3; i += 1) {
+      session.handler!({ type: "tool_execution_start", toolCallId: `w-more-${i}`, toolName: "bash", args: {} });
+    }
+    expect(events.filter((e) => e.event.type === "notice")).toHaveLength(1);
+  });
+
+  test("创作回合按更高额度算：出现 deck_ 工具后不再按普通上限掐断", () => {
+    const session = makeFakeSession();
+    const record = fakeRecord(session);
+    const { io, events } = fakeIo();
+    const guard = guardFor(record);
+    subscribePiSession("s-creation", record, io);
+
+    // 先调一次演示工具，本回合就按创作额度算
+    session.handler!({ type: "tool_execution_start", toolCallId: "d-0", toolName: "deck_apply", args: {} });
+    for (let i = 1; i <= MAX_TOOL_CALLS_PER_TURN; i += 1) {
+      session.handler!({ type: "tool_execution_start", toolCallId: `d-${i}`, toolName: "deck_apply", args: {} });
+    }
+    // 已超过普通上限（MAX_TOOL_CALLS_PER_TURN），但创作额度还在
+    expect(events.some((e) => e.event.type === "error")).toBe(false);
+    expect(guard.done).toBe(false);
+
+    for (let i = MAX_TOOL_CALLS_PER_TURN + 1; i < MAX_TOOL_CALLS_PER_TURN_CREATION; i += 1) {
+      session.handler!({ type: "tool_execution_start", toolCallId: `d-extra-${i}`, toolName: "deck_apply", args: {} });
+    }
+    // 此刻共 MAX_TOOL_CALLS_PER_TURN_CREATION 次：额度内，不报错
+    expect(record.toolCallCount).toBe(MAX_TOOL_CALLS_PER_TURN_CREATION);
+    expect(events.some((e) => e.event.type === "error")).toBe(false);
+
+    session.handler!({ type: "tool_execution_start", toolCallId: "d-over", toolName: "deck_apply", args: {} });
+    const err = events.find((e) => e.event.type === "error");
+    expect(err).toBeDefined();
+    const payload = err!.event.payload as { code: string; message: string };
+    expect(payload.code).toBe("TOOL_LOOP_LIMIT");
+    expect(payload.message).toContain("重试");
+    expect(payload.message).toContain(String(MAX_TOOL_CALLS_PER_TURN_CREATION));
   });
 
   test("闲置回顾静默：suppressEvents 期间丢弃流式与工具事件，只把用量回执成 llm_usage", () => {

@@ -178,6 +178,7 @@ async function processKernelEvent(
           turn_id: state.turnId,
           tool_name: toolName,
           ...(toolCallId ? { tool_call_id: toolCallId } : {}),
+          ...(typeof payload.run_id === "string" ? { run_id: payload.run_id } : {}),
           input: payload.input ?? "",
         });
       } else send("tool_start", payload);
@@ -223,6 +224,7 @@ async function processKernelEvent(
         ...(state ? { turn_id: state.turnId } : {}),
         tool_name: toolName,
         ...(typeof payload.tool_call_id === "string" ? { tool_call_id: payload.tool_call_id } : {}),
+        ...(typeof payload.run_id === "string" ? { run_id: payload.run_id } : {}),
         output: rawOutput,
         elapsed: payload.elapsed ?? 0,
         truncated,
@@ -280,6 +282,7 @@ async function processKernelEvent(
         ...(state ? { turn_id: state.turnId } : {}),
         tool_name: toolName,
         ...(typeof payload.tool_call_id === "string" ? { tool_call_id: payload.tool_call_id } : {}),
+        ...(typeof payload.run_id === "string" ? { run_id: payload.run_id } : {}),
         error: rawError,
       });
       return;

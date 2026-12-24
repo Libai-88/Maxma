@@ -17,13 +17,36 @@ import type { AgentSession as PiAgentSession } from "@earendil-works/pi-coding-a
 import type { MaxmaApprovalGate } from "../approval-gate";
 import type { ExtensionUiBridge } from "../extension-ui";
 import type { PiDoneGuard } from "../events";
+import type { TurnMetricsCursor } from "../turn-metrics";
 import type { RequestTelemetry } from "../request-telemetry";
 import type { PiPendingPlan } from "../plan";
 import type { PiGoalState } from "../goal";
 import type { MaxmaPermissionMode } from "../types";
 
 /** 单回合工具调用上限（引擎隔离各自持镜像）。 */
-export const MAX_TOOL_CALLS_PER_TURN = 50;
+export const MAX_TOOL_CALLS_PER_TURN = 80;
+
+/**
+ * 创作类回合（演示 / 画布）的上限。
+ *
+ * 一份 10 页演示按引导流程走完（对齐 → 研究 → 大纲 → 逐页制作 → 视觉审阅 → 导出）
+ * 轻松超过普通回合的量级；上限按同一口径把人掐在半路，等于白做。
+ */
+export const MAX_TOOL_CALLS_PER_TURN_CREATION = 160;
+
+/** 这些工具一旦在本回合出现过，就按创作回合的额度算。 */
+const CREATION_TOOL_PREFIXES = ["deck_", "canvas_"] as const;
+
+export function isCreationToolName(name: string): boolean {
+  return CREATION_TOOL_PREFIXES.some((prefix) => name.startsWith(prefix));
+}
+
+/** 本回合的额度：开始时按普通回合，出现创作工具后自动抬到创作额度。 */
+export function turnToolBudget(toolNames: Record<string, number>): number {
+  return Object.keys(toolNames).some(isCreationToolName)
+    ? MAX_TOOL_CALLS_PER_TURN_CREATION
+    : MAX_TOOL_CALLS_PER_TURN;
+}
 
 /** pi 引擎会话记录（与 OMP SessionRecord 平行，不混用）。 */
 export interface PiSessionRecord {
@@ -42,6 +65,8 @@ export interface PiSessionRecord {
   promptGeneration: number;
   currentGuard: PiDoneGuard | null;
   toolCallCount: number;
+  /** 本回合度量（往返数、工具结果字符数…）；每次开轮重置。 */
+  turnMetrics: TurnMetricsCursor;
   permissionMode: MaxmaPermissionMode;
   approvalGate: MaxmaApprovalGate;
   /** 计划模式（§6.2 任务 4 自建：submit_plan 工具 + followUp 指令） */

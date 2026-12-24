@@ -16,6 +16,7 @@ export * from './chat-events'
 export * from './client-messages'
 export * from './capabilities'
 export * from './misc'
+export * from './objectReferences'
 
 // === 已按域拆分的类型（保持向后兼容） ===
 // 以下类型的定义已迁移到独立的域文件，此处通过 re-export 保证

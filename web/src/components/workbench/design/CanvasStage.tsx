@@ -34,6 +34,7 @@ import { CanvasElementNode } from './CanvasElementNode'
 
 export interface CanvasStageHandle {
   exportPng: () => Promise<string>
+  exportSelectionPng: (selectedIds: readonly string[]) => Promise<string>
 }
 
 export interface CanvasStageProps {
@@ -455,6 +456,59 @@ export const CanvasStage = forwardRef<CanvasStageHandle, CanvasStageProps>(funct
   }
 
   useImperativeHandle(ref, () => ({
+    exportSelectionPng: async (selectedIds) => {
+      const stage = stageRef.current
+      if (!stage) throw new Error('画布尚未就绪')
+      const selected = project.elements.filter((element) => selectedIds.includes(element.id))
+      if (!selected.length) throw new Error('先在画布上选中元素')
+      if (selected.some((element) => element.hidden)) throw new Error('选区包含隐藏元素，无法保存')
+      const transformer = transformerRef.current
+      const previous = { x: stage.x(), y: stage.y(), scaleX: stage.scaleX(), scaleY: stage.scaleY() }
+      const selectedNodes = selected.map((element) => nodeRefs.current.get(element.id)).filter((node): node is Konva.Node => Boolean(node))
+      const clientBounds = selectedNodes.reduce<{ x: number; y: number; right: number; bottom: number } | null>((current, node) => {
+        const rect = node.getClientRect({ relativeTo: stage })
+        const next = { x: rect.x, y: rect.y, right: rect.x + rect.width, bottom: rect.y + rect.height }
+        return current
+          ? { x: Math.min(current.x, next.x), y: Math.min(current.y, next.y), right: Math.max(current.right, next.right), bottom: Math.max(current.bottom, next.bottom) }
+          : next
+      }, null)
+      if (!clientBounds || selectedNodes.length !== selected.length) throw new Error('选区内容尚未渲染')
+      const visibility = new Map<string, boolean>()
+      for (const element of project.elements) {
+        const node = nodeRefs.current.get(element.id)
+        if (node) {
+          visibility.set(element.id, node.visible())
+          node.visible(selectedIds.includes(element.id) && !element.hidden)
+        }
+      }
+      const overlays = stage.find('.canvas-export-overlay')
+      const overlayVisibility = overlays.map((node) => node.visible())
+      const board = stage.findOne('.artboard')
+      const boardWasVisible = board?.visible() ?? false
+      const transformerWasVisible = transformer?.visible() ?? false
+      board?.visible(false)
+      transformer?.visible(false)
+      overlays.forEach((node) => node.visible(false))
+      stage.scale({ x: 1, y: 1 })
+      stage.position({ x: 0, y: 0 })
+      stage.batchDraw()
+      try {
+        const x = Math.max(0, clientBounds.x)
+        const y = Math.max(0, clientBounds.y)
+        const right = Math.min(project.artboard.width, clientBounds.right)
+        const bottom = Math.min(project.artboard.height, clientBounds.bottom)
+        if (right <= x || bottom <= y) throw new Error('选中内容位于画布之外')
+        return stage.toDataURL({ x, y, width: right - x, height: bottom - y, pixelRatio: 1, mimeType: 'image/png' })
+      } finally {
+        for (const [id, visible] of visibility) nodeRefs.current.get(id)?.visible(visible)
+        overlays.forEach((node, index) => node.visible(overlayVisibility[index] ?? true))
+        board?.visible(boardWasVisible)
+        stage.scale({ x: previous.scaleX, y: previous.scaleY })
+        stage.position({ x: previous.x, y: previous.y })
+        transformer?.visible(transformerWasVisible)
+        stage.batchDraw()
+      }
+    },
     exportPng: async () => {
       const stage = stageRef.current
       if (!stage) throw new Error('画布尚未就绪')
@@ -484,7 +538,7 @@ export const CanvasStage = forwardRef<CanvasStageHandle, CanvasStageProps>(funct
         await nextFrame()
       }
     },
-  }), [project.artboard, width, height])
+  }), [project.artboard, project.elements, width, height])
 
   const editingElement = editingId ? findElement(editingId) : undefined
   const cursorClass = tool === 'pan'
@@ -560,6 +614,7 @@ export const CanvasStage = forwardRef<CanvasStageHandle, CanvasStageProps>(funct
 
           {guides.x !== undefined && (
             <Line
+              name="canvas-export-overlay"
               points={[guides.x, 0, guides.x, project.artboard.height]}
               stroke={DESIGN_GUIDE_COLOR}
               strokeWidth={1 / view.scale}
@@ -569,6 +624,7 @@ export const CanvasStage = forwardRef<CanvasStageHandle, CanvasStageProps>(funct
           )}
           {guides.y !== undefined && (
             <Line
+              name="canvas-export-overlay"
               points={[0, guides.y, project.artboard.width, guides.y]}
               stroke={DESIGN_GUIDE_COLOR}
               strokeWidth={1 / view.scale}
@@ -580,6 +636,7 @@ export const CanvasStage = forwardRef<CanvasStageHandle, CanvasStageProps>(funct
           {draft && tool !== 'text' && tool !== 'image' && tool !== 'select' && (
             tool === 'ellipse' ? (
               <Ellipse
+                name="canvas-export-overlay"
                 x={draft.x + draft.width / 2}
                 y={draft.y + draft.height / 2}
                 radiusX={draft.width / 2}
@@ -592,6 +649,7 @@ export const CanvasStage = forwardRef<CanvasStageHandle, CanvasStageProps>(funct
               />
             ) : tool === 'line' ? (
               <Line
+                name="canvas-export-overlay"
                 points={[draft.x, draft.y, draft.x + draft.width, draft.y]}
                 stroke={DESIGN_SELECTION_COLOR}
                 strokeWidth={2 / view.scale}
@@ -599,6 +657,7 @@ export const CanvasStage = forwardRef<CanvasStageHandle, CanvasStageProps>(funct
               />
             ) : (
               <Rect
+                name="canvas-export-overlay"
                 x={draft.x}
                 y={draft.y}
                 width={draft.width}
@@ -614,6 +673,7 @@ export const CanvasStage = forwardRef<CanvasStageHandle, CanvasStageProps>(funct
 
           {marquee && (
             <Rect
+              name="canvas-export-overlay"
               x={marquee.x}
               y={marquee.y}
               width={marquee.width}

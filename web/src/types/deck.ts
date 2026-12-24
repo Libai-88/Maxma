@@ -66,6 +66,7 @@ export interface DeckImageElement extends DeckElementBase {
   alt: string
   fit: 'cover' | 'contain'
   radius?: number
+  materialId?: string
 }
 
 export interface DeckTableElement extends DeckElementBase {
@@ -113,6 +114,7 @@ export interface DeckSlide {
 
 export interface DeckDoc {
   version: 1
+  schemaVersion?: number
   id: string
   title: string
   aspect: DeckAspect
@@ -128,12 +130,13 @@ export interface DeckDoc {
 
 /** 图文版式的图片种子：只给语义，槽位由布局引擎算。 */
 export interface DeckSlideImageSeed {
-  /** 必须是 data:image/ 开头的图片数据（与元素校验同一口径）。 */
+  /** 支持 data:image/ 图片数据或 material://mat_... 材料引用。 */
   src: string
   alt?: string
   /** 图片下方图注（image-cover 不使用）。 */
   caption?: string
   fit?: 'cover' | 'contain'
+  materialId?: string
 }
 
 export interface DeckSlideSeed {
@@ -161,6 +164,7 @@ export interface DeckSlideSeed {
 
 export interface DeckSummary {
   deckId: string
+  schemaVersion?: number
   title: string
   aspect: DeckAspect
   themeId: DeckThemeId
@@ -183,6 +187,7 @@ export interface DeckSummary {
       width: number
       height: number
       text?: string
+      materialId?: string
     }>
   }>
   selectedSlideId?: string

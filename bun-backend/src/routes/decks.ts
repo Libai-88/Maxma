@@ -115,7 +115,10 @@ export function createDeckRoutes(): Hono {
       return errorResponse(c, 413, "DECK_TOO_LARGE", "演示文稿超过 20 MB 限制");
     }
     try {
-      const bytes = await exportDeckToPptx(body.deck);
+      const bytes = await exportDeckToPptx(
+        body.deck,
+        typeof body.session_id === "string" ? body.session_id : undefined,
+      );
       const resolved = resolveExportTarget(
         typeof body.root_id === "string" ? body.root_id : undefined,
         typeof body.path === "string" ? body.path : undefined,

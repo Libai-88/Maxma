@@ -417,9 +417,8 @@ const _reconcileInFlight = new Set<string>()
 export async function reconcileTurnsWithBackend(sid: string, ch: SessionChannel) {
   if (!sid || sid === '__pending__') return
   if (_reconcileInFlight.has(sid)) return
-  // 空闲守卫：流式/审批/进行中轮次不做校准
+  // 空闲守卫：流式/审批/进行中轮次不做校准（本地空轮次同样要与后端校准，否则他窗口/统一入口写入的消息不显示）
   if (ch.isStreaming || ch.isAwaitingUser || ch.currentTurn) return
-  if (ch.turns.length === 0) return
   _reconcileInFlight.add(sid)
   try {
     const res = await api.getMessages(sid, 500)
@@ -466,6 +465,7 @@ export async function reconcileTurnsWithBackend(sid: string, ch: SessionChannel)
         ch.turns.splice(0, ch.turns.length, ...merged)
         turnsCache.set(sid, merged)
         saveTurnsToStorage(sid, merged)
+        touch()
         void hydrateTurnStickers(sid, backendTurns)
         return
       }
@@ -476,6 +476,7 @@ export async function reconcileTurnsWithBackend(sid: string, ch: SessionChannel)
     ch.turns.splice(0, ch.turns.length, ...rebuilt)
     turnsCache.set(sid, rebuilt)
     saveTurnsToStorage(sid, rebuilt)
+    touch()
     void hydrateTurnStickers(sid, rebuilt)
   } catch (e) {
     log.debug(`会话 ${sid} 校准失败（保留本地缓存）:`, e)

@@ -15,6 +15,9 @@ import { appVersion } from "../src/app-version";
 import { toolAvailability } from "../src/routes/capabilities";
 import { flushLogSink } from "../../bun-shared/log-sink";
 import { resetDbInitForTest } from "../src/db/core";
+import { CUSTOM_TOOL_SPECS } from "../../bun-sidecar/src/kernel/capability-registry";
+
+const EXPECTED_STATIC_TOOL_COUNT = 9 + CUSTOM_TOOL_SPECS.length;
 
 // 版本断言一律与单一数据源比对，不写死字面量：写死会让每次升版本都红一次，
 // 而这条断言真正要守的是"报告里的版本 == version.py"，不是某个具体号。
@@ -57,7 +60,10 @@ describe("tools / plugins / files（阶段 2.5a）", () => {
     expect(res.status).toBe(200);
     const tools = (await res.json()) as Array<Record<string, unknown>>;
     expect(Array.isArray(tools)).toBe(true);
-    expect(tools.length).toBe(27);
+    expect(tools.length).toBe(EXPECTED_STATIC_TOOL_COUNT);
+    for (const name of ["deck_create", "canvas_apply", "browser_navigate", "ask_user", "capability_list", "object_search", "run_status"]) {
+      expect(tools.some((t) => t.name === name)).toBe(true);
+    }
     expect(tools.some((t) => t.name === "remember_memory" && t.source === "custom")).toBe(true);
     expect(tools.some((t) => t.name === "submit_plan" && t.source === "custom")).toBe(true);
     expect(tools.some((t) => t.name === "tool_search" && t.category === "system")).toBe(true);
@@ -354,7 +360,7 @@ describe("health 四部件（阶段 2.5b）", () => {
       expect(comp.reason_code).toBeUndefined();
       expect(comp.summary).toBeUndefined();
     }
-    expect((body.native_tools as { detail: string }).detail).toBe("27 个工具");
+    expect((body.native_tools as { detail: string }).detail).toBe(`${EXPECTED_STATIC_TOOL_COUNT} 个工具`);
     expect((body.mcp_tools as { detail: string }).detail).toBe("0 个工具（未配置 MCP 服务器）");
     expect(body.provider_diagnostics_enabled).toBe(false);
     expect(typeof body.timestamp).toBe("number");
@@ -444,7 +450,7 @@ describe("capabilities 聚合（阶段 2.5c）", () => {
     const body = (await res.json()) as Record<string, unknown>;
 
     expect(typeof body.settings).toBe("object");
-    expect((body.tools as unknown[]).length).toBe(27);
+    expect((body.tools as unknown[]).length).toBe(EXPECTED_STATIC_TOOL_COUNT);
     expect(body.tool_categories).toBeDefined();
     const toolNames = (body.tools as Array<{ name: string }>).map((tool) => tool.name).sort();
     const availability = body.tool_availability as Record<string, { status: string; fallback?: string }>;
@@ -540,7 +546,7 @@ describe("capabilities 聚合（阶段 2.5c）", () => {
     expect((cowork.model_router as Record<string, unknown>).local_only_blocks_cloud).toBe(true);
     expect((cowork.share as Record<string, unknown>).includes).toEqual(["artifacts", "sources.json", "README.md"]);
     expect(feature("tools").builtin_count).toBe(8);
-    expect(feature("tools").custom_count).toBe(19);
+    expect(feature("tools").custom_count).toBe(CUSTOM_TOOL_SPECS.length + 1); // + submit_plan（source: "custom"）
     // providers 可能含 opencode-zen 内置供应商（后台同步注入，与运行顺序无关）——
     // 只验证形状：providers 数组、total_models 与 providers 长度一致
     expect(Array.isArray(feature("models").providers)).toBe(true);

@@ -17,26 +17,35 @@ import { describe, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
+import { execFileSync } from "node:child_process";
 import {
   GENERATED_CONDITIONAL_TOOLS,
   GENERATED_CUSTOM_TOOLS,
+  GENERATED_DEFERRED_TOOLS,
   GENERATED_ENABLED_TOOLS,
   GENERATED_EXTRA_TOOLS,
   GENERATED_PANES,
 } from "../src/kernel/capabilities.generated";
+import { CAPABILITY_PANES, DEFERRED_TOOL_NAMES } from "../src/kernel/capability-registry";
+import { WORKBENCH_PANE_DATA } from "../../web/src/components/workbench/panes.generated";
 
 const REPO = path.resolve(import.meta.dir, "../..");
 const read = (rel: string): string => fs.readFileSync(path.join(REPO, rel), "utf8");
 
 describe("生成的能力清单", () => {
-  test("工作台面板覆盖 pane 注册表里的全部条目", () => {
-    const panesSrc = read("web/src/components/workbench/panes.ts");
-    const declared = [...panesSrc.matchAll(/\{\s*id:\s*'([^']+)',\s*label:\s*'([^']+)',\s*group:\s*'([^']+)'/g)]
-      .map((m) => ({ id: m[1]!, label: m[2]!, group: m[3]! }));
-    expect(declared.length).toBeGreaterThan(0);
+  test("工作台面板元数据由统一注册表生成到 kernel 与 Web 两份产物", () => {
+    const expected = CAPABILITY_PANES.map((p) => ({ id: p.id, label: p.label, group: p.group, summary: p.summary }));
+    expect(GENERATED_PANES.map((p) => ({ id: p.id, label: p.label, group: p.group, summary: p.summary }))).toEqual(expected);
+    expect(WORKBENCH_PANE_DATA.map((p) => ({ id: p.id, label: p.label, group: p.group, summary: p.summary }))).toEqual(expected);
+    const panesTs = read("web/src/components/workbench/panes.ts");
+    expect(panesTs).toContain("WORKBENCH_PANE_DATA.map");
+    expect(panesTs).not.toMatch(/\{\s*id:\s*'browser',\s*label:/);
+    expect(read("web/src/components/workbench/WorkbenchHost.tsx")).toContain("POPOUT_PANE_SET");
+  });
 
-    const generated = GENERATED_PANES.map((p) => ({ id: p.id, label: p.label, group: p.group }));
-    expect(generated).toEqual(declared);
+  test("deferred 工具清单来自统一工具目录且生成文件无漂移", () => {
+    expect([...GENERATED_DEFERRED_TOOLS]).toEqual([...DEFERRED_TOOL_NAMES]);
+    execFileSync(process.execPath, [path.join(REPO, "scripts", "gen-capabilities.ts"), "--check"], { cwd: REPO, stdio: "pipe" });
   });
 
   /**

@@ -5,14 +5,15 @@
  * 目标与任务沿用现有投影。这里不新增第二套状态机：所有决策动作回到对话页的
  * 同一套处理函数，输入框上方的快捷停靠只是同一份数据的另一种呈现。
  */
-import { useState } from 'react'
-import { ListTodo, MessageSquarePlus } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { ListTodo, MessageSquarePlus, RefreshCw } from 'lucide-react'
 
 import { TraceLine, type TraceStatus } from '@/components/ui/trace'
 import { Presence, useRetainedItems } from '@/components/ui/presence'
 import { cn } from '@/lib/utils'
 import { pendingInteractionsFromTurns, pendingPlanFromTurns } from '@/lib/pendingInteractions'
 import { normalizeDecisionSession } from '@/lib/taskCenter'
+import { taskRunReceiptSummary, taskRunReceiptsFromTurns } from '@/lib/taskRunReceipts'
 import type { WorkbenchPaneProps } from './paneProps'
 import { normalizeTasks, recentPlans } from './tasksModel'
 import { PendingInteractionCard, PendingPlanCard } from './TaskDecisionCards'
@@ -22,10 +23,25 @@ import { emitContextItem } from '@/context/contextBus'
 import { useAnnotationStore } from '@/stores/annotations'
 import { useTaskRunbooksStore } from '@/stores/taskRunbooks'
 import { useWorkbenchStore } from '@/stores/workbench'
+import { useRuntimeRunsStore } from '@/stores/runtimeRuns'
+import type { AgentRun } from '@/types/runtime'
+import { Button } from '@/components/ui/button'
 import { AnnotationComposer } from './AnnotationComposer'
 import { AnnotationTray } from './AnnotationTray'
 
 const PLAN_ANNOTATION_FILTER = { surface: 'plan' as const }
+const EMPTY_RUNS: AgentRun[] = []
+
+const RUN_STATE_TEXT: Record<string, string> = {
+  queued: '排队',
+  running: '运行中',
+  waiting_network: '等网络',
+  waiting_user: '待确认',
+  committing: '写入中',
+  succeeded: '成功',
+  failed: '失败',
+  cancelled: '已取消',
+}
 
 function taskTraceStatus(status: string): TraceStatus {
   if (status === 'completed' || status === 'done') return 'done'
@@ -82,6 +98,7 @@ function planStepTraceStatus(status: string): TraceStatus {
 
 export function TasksPane({
   sessionId,
+  visible = true,
   allTurns: turns,
   goalState,
   taskTrackerData,
@@ -103,11 +120,24 @@ export function TasksPane({
   const plans = recentPlans(turns).flatMap((turn) => turn.planCard ? [{ turn, plan: turn.planCard }] : [])
   const decidedPlans = plans.filter(({ plan }) => plan.status !== 'pending')
   const sessionKey = normalizeDecisionSession(sessionId)
+  const runReceiptSummary = taskRunReceiptSummary(taskRunReceiptsFromTurns(turns))
   const runbookEntries = useTaskRunbooksStore((state) => state.entries)
   const runbooks = Object.values(runbookEntries)
     .filter((entry) => entry.sessionKey === sessionKey)
     .sort((a, b) => Number(a.surface === 'deck') - Number(b.surface === 'deck'))
-  const empty = !goalState?.goal && tasks.length === 0 && decidedPlans.length === 0 && !hasDecisionCards && runbooks.length === 0
+  const runs = useRuntimeRunsStore((state) => (sessionId ? state.runs.get(sessionId) : undefined)) ?? EMPTY_RUNS
+  const runsLoading = useRuntimeRunsStore((state) => (sessionId ? state.runsLoading.has(sessionId) : false))
+  const syncStatus = useRuntimeRunsStore((state) => (sessionId ? state.sync[sessionId] : undefined))
+  const syncParts: string[] = []
+  if (syncStatus?.deck && syncStatus.deck !== 'idle') syncParts.push(`演示${syncStatus.deck === 'conflict' ? '冲突' : '待同步'}`)
+  if (syncStatus?.canvas && syncStatus.canvas !== 'idle') syncParts.push(`画布${syncStatus.canvas === 'conflict' ? '冲突' : '待同步'}`)
+  if (syncStatus?.materials && syncStatus.materials !== 'idle') syncParts.push('材料同步中')
+
+  useEffect(() => {
+    if (sessionId && visible) void useRuntimeRunsStore.getState().refreshRuns(sessionId)
+  }, [sessionId, visible])
+
+  const empty = !goalState?.goal && tasks.length === 0 && decidedPlans.length === 0 && !hasDecisionCards && runbooks.length === 0 && runs.length === 0
   const [annotationDraft, setAnnotationDraft] = useState<{ target: AnnotationTarget; location: string } | null>(null)
 
   function beginPlanAnnotation(planId: string, step: string, index: number, status: string) {
@@ -232,9 +262,39 @@ export function TasksPane({
             <TaskRunbookCard
               key={`${entry.surface}:${entry.sessionKey}`}
               entry={entry}
+              receiptSummary={runReceiptSummary}
               onOpen={openSurface}
             />
           ))}
+        </section>
+      )}
+
+      {(runs.length > 0 || syncParts.length > 0) && (
+        <section className="flex flex-col gap-1" data-agent-runs="true" data-runs-count={runs.length}>
+          <div className="flex items-center justify-between border-b border-[var(--nd-rule-strong)] px-2 py-1.5">
+            <h3 className="nd-eyebrow">运行记录（{runs.length}）</h3>
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              aria-label="刷新运行记录"
+              title="刷新运行记录"
+              disabled={!sessionId || runsLoading}
+              onClick={() => { if (sessionId) void useRuntimeRunsStore.getState().refreshRuns(sessionId) }}
+            >
+              <RefreshCw className={cn('size-3', runsLoading && 'animate-spin')} />
+            </Button>
+          </div>
+          {syncParts.length > 0 && <p className="text-micro text-warning" data-task-sync-summary={syncParts.join(' · ')}>{syncParts.join(' · ')}</p>}
+          <ul className="flex flex-col divide-y divide-[var(--nd-rule)]">
+            {runs.slice(0, 8).map((run) => (
+              <li key={run.id} data-agent-run-id={run.runId || run.id} data-agent-run-state={run.state} className="flex items-center justify-between gap-2 py-1.5 text-micro">
+                <span className="min-w-0 flex-1 truncate text-foreground" title={run.error || run.summary}>{run.title}</span>
+                <span className={cn('shrink-0', run.state === 'failed' ? 'text-destructive' : run.state === 'succeeded' ? 'text-muted-foreground' : 'text-warning')}>
+                  {RUN_STATE_TEXT[run.state] ?? run.state}
+                </span>
+              </li>
+            ))}
+          </ul>
         </section>
       )}
 

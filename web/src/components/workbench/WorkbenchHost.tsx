@@ -6,7 +6,7 @@
  * 已访问 Pane 保活；关闭工作台只隐藏不卸载。
  */
 
-import { Suspense, lazy, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, lazy, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
 import { AppWindow, ArrowLeft, Maximize2, Minimize2, PictureInPicture2, Search, X } from 'lucide-react'
 
@@ -16,8 +16,10 @@ import type { WorkbenchTab } from '@/types/workbench'
 import { Button } from '@/components/ui/button'
 import { Tag } from '@/components/ui/tag'
 import { cn } from '@/lib/utils'
+import { pluginRegistryStore, usePluginRegistryState } from '@/lib/pluginRegistry'
 import { useWorkbenchStore, WORKBENCH_MAX_WIDTH, WORKBENCH_MIN_WIDTH } from '@/stores/workbench'
 import {
+  POPOUT_PANE_SET,
   SPLIT_PANE_IDS,
   WORKBENCH_MAXIMIZE_PULL,
   clampFloatingRect,
@@ -26,10 +28,19 @@ import {
   type FloatingRect,
   type ViewportSize,
 } from '@/lib/windowLayout'
-import type { WorkbenchDecisionPayload, WorkbenchPaneProps } from './paneProps'
+import {
+  WorkbenchLiveDataContext,
+  paneConsumesTurnStream,
+  selectPanePropsForTab,
+  type WorkbenchBasePaneProps,
+  type WorkbenchDecisionPayload,
+  type WorkbenchPaneProps,
+} from './paneProps'
 import { WorkbenchPaneSkeleton } from './WorkbenchPaneSkeleton'
 import { WorkbenchPaneShell } from './WorkbenchPaneShell'
 import { PaneOrderStrip } from './PaneOrderStrip'
+import { RuntimeStatusStrip } from './RuntimeStatusStrip'
+import { RuntimeDiagnosticsDrawer } from './RuntimeDiagnosticsDrawer'
 import { CommandPalette, PanePicker, type PaletteCommand, type PaneGroup, type PickerSource } from './WorkbenchOverlays'
 import {
   WORKBENCH_PANES,
@@ -45,7 +56,78 @@ const PANE_BY_ID = new Map(WORKBENCH_PANES.map((pane) => [pane.id, pane] as cons
 const PANE_COMPONENTS = new Map(
   WORKBENCH_PANES.map((pane) => [pane.id, memo(lazy(pane.load))] as const),
 )
-const POPOUT_SUPPORTED = new Set<WorkbenchTab>(['files', 'changes', 'commands', 'reasoning', 'tasks', 'deck'])
+const POPOUT_SUPPORTED: ReadonlySet<WorkbenchTab> = POPOUT_PANE_SET
+
+const dockFloatingAction = () => useWorkbenchStore.getState().dockFloatingPane()
+
+/** 仅推理/任务 Pane 读取上下文里的实时聊天数据；context 更新只穿透这一层，不动外壳与其它 Pane。 */
+const LiveStreamPaneContent = memo(function LiveStreamPaneContent({
+  tab,
+  baseProps,
+  active,
+}: {
+  tab: WorkbenchTab
+  baseProps: WorkbenchBasePaneProps
+  active: boolean
+}) {
+  const live = useContext(WorkbenchLiveDataContext)
+  const Pane = PANE_COMPONENTS.get(tab)!
+  const props: WorkbenchPaneProps = selectPanePropsForTab(baseProps, tab, { active }, live)
+  return <Pane {...props} />
+})
+
+interface PaneSlotProps {
+  tab: WorkbenchTab
+  active: boolean
+  isFloating: boolean
+  floatingRect: FloatingRect | null
+  viewport: ViewportSize
+  baseProps: WorkbenchBasePaneProps
+  browserActiveTab: WorkbenchTab
+  browserOverlayOpen: boolean
+  onFloatingRectChange: (rect: FloatingRect) => void
+  onFloatingPreview: () => void
+}
+
+/** 单个已挂载 Pane 的保活槽位：props 浅相等时跳过重绘，切换 tab 不重新挂载 Pane。 */
+const WorkbenchPaneSlot = memo(function WorkbenchPaneSlot({
+  tab,
+  active,
+  isFloating,
+  floatingRect,
+  viewport,
+  baseProps,
+  browserActiveTab,
+  browserOverlayOpen,
+  onFloatingRectChange,
+  onFloatingPreview,
+}: PaneSlotProps) {
+  const Pane = PANE_COMPONENTS.get(tab)!
+  const meta = PANE_BY_ID.get(tab)!
+  const localProps = useMemo(
+    () => selectPanePropsForTab(baseProps, tab, { active: active || (isFloating && (tab === 'browser' || tab === 'materials')), browserActiveTab, browserOverlayOpen }),
+    [baseProps, tab, active, isFloating, browserActiveTab, browserOverlayOpen],
+  )
+  return (
+    <WorkbenchPaneShell
+      id={tab}
+      active={active}
+      className={meta.bodyClassName}
+      title={meta.label}
+      floatingRect={isFloating ? floatingRect : null}
+      viewport={isFloating ? viewport : undefined}
+      onDockFloating={dockFloatingAction}
+      onFloatingRectChange={isFloating ? onFloatingRectChange : undefined}
+      onFloatingPreview={isFloating ? onFloatingPreview : undefined}
+    >
+      <Suspense fallback={<WorkbenchPaneSkeleton />}>
+        {paneConsumesTurnStream(tab)
+          ? <LiveStreamPaneContent tab={tab} baseProps={baseProps} active={active} />
+          : <Pane {...localProps} />}
+      </Suspense>
+    </WorkbenchPaneShell>
+  )
+})
 
 interface WorkbenchHostProps {
   isOpen: boolean
@@ -65,11 +147,19 @@ function prefersReducedMotion(): boolean {
   return typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
 }
 
-export function WorkbenchHost({ isOpen, onArtifactAction, allTurns, sessionId, taskTrackerData, goalState, onDecisionAction }: WorkbenchHostProps) {
-  const workbench = useWorkbenchStore()
+export const WorkbenchHost = memo(function WorkbenchHost({ isOpen, onArtifactAction, allTurns, sessionId, taskTrackerData, goalState, onDecisionAction }: WorkbenchHostProps) {
+  // 窄 selector 订阅：卡片选中/结果变化、其它会话的 sessionTabs 变化不会重绘宿主。
+  const globalActiveTab = useWorkbenchStore((state) => state.activeTab)
+  const sessionTab = useWorkbenchStore((state) => (sessionId ? state.sessionTabs[sessionId] : undefined))
+  const storedWidth = useWorkbenchStore((state) => state.width)
+  const maximized = useWorkbenchStore((state) => state.maximized)
+  const paneOrder = useWorkbenchStore((state) => state.paneOrder)
+  const floating = useWorkbenchStore((state) => state.floatingPane)
+  const cards = useWorkbenchStore((state) => state.cards)
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [pickerOpen, setPickerOpen] = useState(false)
   const [pickerSource, setPickerSource] = useState<PickerSource>('switch')
+  const [diagnosticsOpen, setDiagnosticsOpen] = useState(false)
   const pickerTriggerRef = useRef<HTMLButtonElement>(null)
   const [dragWidth, setDragWidth] = useState<number | null>(null)
   const [dragMaxIntent, setDragMaxIntent] = useState(false)
@@ -85,17 +175,21 @@ export function WorkbenchHost({ isOpen, onArtifactAction, allTurns, sessionId, t
   const hasDesktopBridge = typeof window !== 'undefined' && Boolean(window.maxmaDesktop?.pickPath)
   const hasBrowser = typeof window !== 'undefined' && Boolean(window.maxmaDesktop?.browser)
   const canPopoutBridge = typeof window !== 'undefined' && Boolean(window.maxmaDesktop?.openPopout)
-  const tabs = availableWorkbenchTabs({ desktop: hasDesktopBridge, browser: hasBrowser })
-  const activeTab = resolveWorkbenchTab(
-    tabs,
-    (sessionId ? workbench.sessionTabs[sessionId] : undefined) ?? workbench.activeTab,
+  const disabledPanes = usePluginRegistryState().disabledPanes
+  useEffect(() => {
+    void pluginRegistryStore.load()
+  }, [])
+  const tabs = useMemo(
+    () => availableWorkbenchTabs({ desktop: hasDesktopBridge, browser: hasBrowser }, disabledPanes),
+    [hasDesktopBridge, hasBrowser, disabledPanes],
   )
+  const activeTab = resolveWorkbenchTab(tabs, sessionTab ?? globalActiveTab)
   const paneGroups: PaneGroup[] = useMemo(
     () => groupedWorkbenchPanes(tabs).map((group) => ({
       ...group,
-      panes: [...group.panes].sort((a, b) => workbench.paneOrder.indexOf(a.id) - workbench.paneOrder.indexOf(b.id)),
+      panes: [...group.panes].sort((a, b) => paneOrder.indexOf(a.id) - paneOrder.indexOf(b.id)),
     })),
-    [tabs, workbench.paneOrder],
+    [tabs, paneOrder],
   )
   const activeLabel = WORKBENCH_PANE_LABELS[activeTab]
   const sessionKey = sessionId ?? 'global'
@@ -110,13 +204,16 @@ export function WorkbenchHost({ isOpen, onArtifactAction, allTurns, sessionId, t
       return { ...current, [sessionKey]: next }
     })
   }, [activeTab, sessionKey])
+
+  useEffect(() => {
+    setDiagnosticsOpen(false)
+  }, [sessionId, isOpen])
+
   const mountedTabs = visitedTabs.includes(activeTab) ? visitedTabs : [...visitedTabs, activeTab]
   const maxDockWidth = Math.min(WORKBENCH_MAX_WIDTH, Math.max(WORKBENCH_MIN_WIDTH, viewport.width - 620))
-  const width = Math.min(dragWidth ?? workbench.width, maxDockWidth)
-  const maximized = workbench.maximized
+  const width = Math.min(dragWidth ?? storedWidth, maxDockWidth)
   const narrowOverlay = viewport.width < 1000
   const fullBleed = maximized || narrowOverlay
-  const floating = workbench.floatingPane
   const canPopout = canPopoutBridge && POPOUT_SUPPORTED.has(activeTab)
   const dragging = dragWidth !== null
 
@@ -323,13 +420,13 @@ export function WorkbenchHost({ isOpen, onArtifactAction, allTurns, sessionId, t
     useWorkbenchStore.getState().setWidth(drag.current)
   }
 
-  const commands: PaletteCommand[] = [
+  const commands: PaletteCommand[] = useMemo(() => [
     ...tabs.map((tab) => ({
       id: `tab-${tab}`,
       label: `切到${WORKBENCH_PANE_LABELS[tab]}`,
       hint: '工作台标签',
       icon: PANE_BY_ID.get(tab)?.icon ?? Search,
-      run: () => workbench.setTab(tab, sessionId),
+      run: () => useWorkbenchStore.getState().setTab(tab, sessionId),
     })),
     {
       id: 'maximize',
@@ -343,9 +440,9 @@ export function WorkbenchHost({ isOpen, onArtifactAction, allTurns, sessionId, t
       label: '关闭工作台',
       hint: '布局',
       icon: X,
-      run: () => workbench.close(),
+      run: () => useWorkbenchStore.getState().close(),
     },
-  ].filter((command) => !(narrowOverlay && command.id === 'maximize'))
+  ].filter((command) => !(narrowOverlay && command.id === 'maximize')), [tabs, sessionId, maximized, narrowOverlay])
 
   const openPicker = (source: PickerSource, trigger: HTMLButtonElement) => {
     pickerTriggerRef.current = trigger
@@ -353,24 +450,24 @@ export function WorkbenchHost({ isOpen, onArtifactAction, allTurns, sessionId, t
     setPickerOpen(true)
   }
 
-  const closePicker = () => {
+  const closePicker = useCallback(() => {
     setPickerOpen(false)
     requestAnimationFrame(() => pickerTriggerRef.current?.focus())
-  }
+  }, [])
 
-  const selectPane = (tab: WorkbenchTab) => {
-    workbench.setTab(tab, sessionId)
+  const selectPane = useCallback((tab: WorkbenchTab) => {
+    useWorkbenchStore.getState().setTab(tab, sessionId)
     closePicker()
-  }
+  }, [sessionId, closePicker])
 
   function toggleFloating() {
     if (floating?.tab === activeTab) {
-      workbench.dockFloatingPane()
+      useWorkbenchStore.getState().dockFloatingPane()
       return
     }
     paneRef.current?.getAnimations().forEach((animation) => animation.cancel())
     const rect: FloatingRect = defaultFloatingRect(viewport)
-    workbench.floatPane(activeTab, rect)
+    useWorkbenchStore.getState().floatPane(activeTab, rect)
   }
 
   function popoutActivePane() {
@@ -382,38 +479,26 @@ export function WorkbenchHost({ isOpen, onArtifactAction, allTurns, sessionId, t
     window.dispatchEvent(new CustomEvent('maxma:workbench-move'))
   }, [])
 
-  function moveFloatingRect(rect: FloatingRect) {
-    workbench.setFloatingRect(rect)
+  const moveFloatingRect = useCallback((rect: FloatingRect) => {
+    useWorkbenchStore.getState().setFloatingRect(rect)
     notifyWorkbenchMove()
-  }
+  }, [notifyWorkbenchMove])
 
-  const paneProps: WorkbenchPaneProps = useMemo(() => ({
+  const handleRemoveCard = useCallback((id: string) => {
+    useWorkbenchStore.getState().removeCard(id)
+  }, [])
+
+  const basePaneProps: WorkbenchBasePaneProps = useMemo(() => ({
     isOpen,
-    activeTab,
-    overlayOpen: paletteOpen || pickerOpen || animating,
     sessionId,
-    allTurns,
-    taskTrackerData,
-    goalState,
-    cards: workbench.cards,
+    cards,
     onArtifactAction,
-    onRemoveCard: workbench.removeCard,
+    onRemoveCard: handleRemoveCard,
     ...(onDecisionAction ? { onDecisionAction } : {}),
-  }), [
-    isOpen,
-    activeTab,
-    paletteOpen,
-    pickerOpen,
-    animating,
-    sessionId,
-    allTurns,
-    taskTrackerData,
-    goalState,
-    workbench.cards,
-    workbench.removeCard,
-    onArtifactAction,
-    onDecisionAction,
-  ])
+  }), [isOpen, sessionId, cards, onArtifactAction, handleRemoveCard, onDecisionAction])
+
+  const liveData = useMemo(() => ({ allTurns, taskTrackerData, goalState }), [allTurns, taskTrackerData, goalState])
+  const browserOverlayOpen = paletteOpen || pickerOpen || animating
 
   return (
     <>
@@ -459,13 +544,13 @@ export function WorkbenchHost({ isOpen, onArtifactAction, allTurns, sessionId, t
               if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
                 event.preventDefault()
                 const delta = event.key === 'ArrowLeft' ? 24 : -24
-                workbench.setWidth(width + delta)
+                useWorkbenchStore.getState().setWidth(width + delta)
               } else if (event.key === 'Home') {
                 event.preventDefault()
-                workbench.setWidth(WORKBENCH_MIN_WIDTH)
+                useWorkbenchStore.getState().setWidth(WORKBENCH_MIN_WIDTH)
               } else if (event.key === 'End') {
                 event.preventDefault()
-                workbench.setWidth(WORKBENCH_MAX_WIDTH)
+                useWorkbenchStore.getState().setWidth(WORKBENCH_MAX_WIDTH)
               } else if (event.key === 'Enter' || event.key === ' ') {
                 event.preventDefault()
                 toggleMaximizedAnimated()
@@ -493,15 +578,15 @@ export function WorkbenchHost({ isOpen, onArtifactAction, allTurns, sessionId, t
             </span>
           </div>
         )}
-        <div className="flex items-center justify-between border-b border-border px-3 py-2.5">
-          <span className="flex items-center gap-2 text-sm font-medium">
+        <div className="flex items-center justify-between gap-2 border-b border-border px-3 py-2.5">
+          <span className="flex min-w-0 items-center gap-2 text-sm font-medium">
             {narrowOverlay ? (
-              <Button variant="ghost" size="sm" onClick={() => workbench.close()}><ArrowLeft /> 返回对话</Button>
+              <Button variant="ghost" size="sm" onClick={() => useWorkbenchStore.getState().close()}><ArrowLeft /> 返回对话</Button>
             ) : '工作台'}
             {!narrowOverlay && maximized && <span className="text-micro font-normal text-muted-foreground">已最大化</span>}
           </span>
           <div className="flex items-center gap-1">
-            {workbench.cards.length > 0 && <Tag title="画布卡片">{workbench.cards.length}</Tag>}
+            {cards.length > 0 && <Tag title="画布卡片">{cards.length}</Tag>}
             <Button
               variant="ghost"
               size="icon-sm"
@@ -547,12 +632,17 @@ export function WorkbenchHost({ isOpen, onArtifactAction, allTurns, sessionId, t
               </Button>
             )}
             {!narrowOverlay && (
-              <Button variant="ghost" size="icon-sm" onClick={() => workbench.close()} aria-label="关闭工作台">
+              <Button variant="ghost" size="icon-sm" onClick={() => useWorkbenchStore.getState().close()} aria-label="关闭工作台">
                 <X className="size-3.5" />
               </Button>
             )}
           </div>
         </div>
+        <RuntimeStatusStrip
+          sessionId={sessionId}
+          isOpen={isOpen}
+          onOpenDiagnostics={() => setDiagnosticsOpen(true)}
+        />
         <div className="relative shrink-0 border-b border-border px-2 py-1.5">
           <PaneOrderStrip
             tabs={mountedTabs.filter((tab) => tabs.includes(tab))}
@@ -580,39 +670,38 @@ export function WorkbenchHost({ isOpen, onArtifactAction, allTurns, sessionId, t
           {floating?.tab === activeTab && (
             <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 p-6 text-center text-caption text-muted-foreground">
               <p>{activeLabel}已浮出为应用内窗口</p>
-              <Button variant="secondary" size="xs" onClick={() => workbench.dockFloatingPane()}>停靠回工作台</Button>
+              <Button variant="secondary" size="xs" onClick={() => useWorkbenchStore.getState().dockFloatingPane()}>停靠回工作台</Button>
             </div>
           )}
-          {mountedTabs.filter((tab) => tabs.includes(tab)).map((tab) => {
-            const Pane = PANE_COMPONENTS.get(tab)
-            const meta = PANE_BY_ID.get(tab)
-            if (!Pane || !meta) return null
-            const isFloating = floating?.tab === tab
-            const paneInstanceProps = tab === 'browser' && isFloating
-              ? { ...paneProps, activeTab: 'browser' as const }
-              : paneProps
-            return (
-              <WorkbenchPaneShell
-                key={tab}
-                id={tab}
-                active={activeTab === tab}
-                className={meta.bodyClassName}
-                title={meta.label}
-                floatingRect={isFloating ? floating.rect : null}
-                viewport={viewport}
-                onDockFloating={() => workbench.dockFloatingPane()}
-                onFloatingRectChange={isFloating ? moveFloatingRect : undefined}
-                onFloatingPreview={isFloating ? notifyWorkbenchMove : undefined}
-              >
-                <Suspense fallback={<WorkbenchPaneSkeleton />}>
-                  <Pane {...paneInstanceProps} />
-                </Suspense>
-              </WorkbenchPaneShell>
-            )
-          })}
+          <WorkbenchLiveDataContext.Provider value={liveData}>
+            {mountedTabs.filter((tab) => tabs.includes(tab)).map((tab) => {
+              if (!PANE_BY_ID.has(tab)) return null
+              const isFloating = floating?.tab === tab
+              return (
+                <WorkbenchPaneSlot
+                  key={tab}
+                  tab={tab}
+                  active={activeTab === tab}
+                  isFloating={isFloating}
+                  floatingRect={isFloating ? floating.rect : null}
+                  viewport={viewport}
+                  baseProps={basePaneProps}
+                  browserActiveTab={activeTab}
+                  browserOverlayOpen={browserOverlayOpen}
+                  onFloatingRectChange={moveFloatingRect}
+                  onFloatingPreview={notifyWorkbenchMove}
+                />
+              )
+            })}
+          </WorkbenchLiveDataContext.Provider>
         </div>
+        <RuntimeDiagnosticsDrawer
+          open={diagnosticsOpen}
+          sessionId={sessionId}
+          onClose={() => setDiagnosticsOpen(false)}
+        />
       </aside>
       <CommandPalette open={paletteOpen} commands={commands} onClose={() => setPaletteOpen(false)} />
     </>
   )
-}
+})

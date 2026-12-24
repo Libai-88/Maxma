@@ -7,7 +7,7 @@ import { Copy, Plus, Trash2 } from 'lucide-react'
 
 import type { DeckDoc } from '@/types/deck'
 import { deckTheme } from '@/lib/deckThemes'
-import { slideTitle } from '@/lib/deckLayouts'
+import { deckStageSize, slideTitle } from '@/lib/deckLayouts'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { DeckSlideView } from './DeckSlideView'
@@ -40,6 +40,8 @@ export function DeckSlideRail({
   const [dropIndex, setDropIndex] = useState<number | null>(null)
   const listRef = useRef<HTMLDivElement>(null)
   const horizontal = orientation === 'horizontal'
+  const stage = deckStageSize(deck.aspect)
+  const thumbnailHeight = Math.round(thumbnailWidth * (stage.height / stage.width))
 
   function commitDrop(targetIndex: number) {
     const sourceId = dragId
@@ -127,7 +129,16 @@ export function DeckSlideRail({
                   </button>
                 </span>
               </div>
-              <div className="pointer-events-none overflow-hidden rounded-sm border border-border/40">
+              {/* 屏外的缩略图跳过渲染与命中测试：长稿（几十页）拖动或编辑时，
+                  整栏重排不再按页数线性变慢。contain-intrinsic-size 占位尺寸与缩略图一致，
+                  滚动条不会因为跳过渲染而跳动。 */}
+              <div
+                className="pointer-events-none overflow-hidden rounded-sm border border-border/40"
+                style={{
+                  contentVisibility: 'auto',
+                  containIntrinsicSize: `auto ${thumbnailHeight}px`,
+                }}
+              >
                 <DeckSlideView slide={slide} aspect={deck.aspect} theme={theme} width={thumbnailWidth} />
               </div>
               <p className="mt-1 line-clamp-1 px-0.5 text-micro text-muted-foreground">{title}</p>

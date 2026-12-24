@@ -23,6 +23,12 @@ export function bundledSkillsRoot(): string {
   return path.join(maxmaBundleRoot(), ".maxma", "skills");
 }
 
+/** 只允许合法技能名，解析到随包 SKILL.md，杜绝 capability 文档接口的路径穿越。 */
+export function bundledSkillFile(skillName: string): string | null {
+  if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(skillName)) return null;
+  return path.join(bundledSkillsRoot(), skillName, "SKILL.md");
+}
+
 /**
  * 技能搜索路径。
  *

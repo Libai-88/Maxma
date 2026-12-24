@@ -11,6 +11,7 @@ import type { DeckDoc, DeckElement, DeckSlide } from '@/types/deck'
 import { deckStageSize, slideTitle } from './deckLayouts'
 import { preflightDeck } from './deckPreflight'
 import { extractSlideBulletLines } from './deckCopyRules'
+import { evaluateDeckRubric } from './deckRubric'
 
 export type DeckAuditSeverity = 'high' | 'medium' | 'tip'
 export type DeckAuditDimension = 'content' | 'design' | 'coherence'
@@ -34,6 +35,13 @@ export interface DeckAuditReport {
   issueCount: number
   truncated: boolean
   issues: DeckAuditIssue[]
+  /** 来源可追溯性：事实页数、其中有出处的页数、研究条目数。 */
+  coverage?: {
+    factualPages: number
+    sourcedPages: number
+    researchCount: number
+    unsourcedNumbers: string[]
+  }
 }
 
 const MAX_ISSUES = 12
@@ -62,6 +70,9 @@ const FIX_BY_CODE: Record<string, string> = {
   NO_CLOSING: '最后补一页 closing：结论、下一步或致谢，别让演示戛然而止',
   NO_SECTION_BREAK: '内容超过 6 页时用 section 分章节，让观众知道讲到哪了',
   TITLE_REPEAT: '两页标题几乎一样；合并内容或把其中一页改成递进的下一个论点',
+  NUMBER_NEEDS_SOURCE: '把该数字的出处补进 add_research（结论里要有同一个数字），或删掉它',
+  RESEARCH_LINK: '先取证再写：用 web_search / web_fetch 拿到可引用的结论，再用 add_research 记下出处',
+  RESEARCH_THIN: '再补一两条不同角度的证据，别让整份演示只有一个来源撑着',
 }
 
 const DIMENSION_BY_CODE: Record<string, DeckAuditDimension> = {
@@ -92,6 +103,9 @@ const DIMENSION_BY_CODE: Record<string, DeckAuditDimension> = {
   NO_CLOSING: 'coherence',
   NO_SECTION_BREAK: 'coherence',
   TITLE_REPEAT: 'coherence',
+  NUMBER_NEEDS_SOURCE: 'content',
+  RESEARCH_LINK: 'content',
+  RESEARCH_THIN: 'content',
 }
 
 function dimensionOf(code: string): DeckAuditDimension {
@@ -312,6 +326,19 @@ export function auditDeck(deck: DeckDoc): DeckAuditReport {
     })
   }
 
+  // 验收判据：页面上的数据能不能对到研究记录里（有没有出处）。
+  const rubric = evaluateDeckRubric(deck, deck.runbook)
+  for (const finding of rubric.findings) {
+    push({
+      code: finding.code,
+      severity: finding.level === 'blocker' ? 'high' : 'medium',
+      ...(finding.slideIndex !== undefined ? { slideIndex: finding.slideIndex } : {}),
+      ...(finding.slideId ? { slideId: finding.slideId } : {}),
+      message: finding.message,
+      fix: finding.fix,
+    })
+  }
+
   const rank: Record<DeckAuditSeverity, number> = { high: 0, medium: 1, tip: 2 }
   allIssues.sort((a, b) => (
     rank[a.severity] - rank[b.severity]
@@ -334,9 +361,13 @@ export function auditDeck(deck: DeckDoc): DeckAuditReport {
   const high = allIssues.filter((issue) => issue.severity === 'high').length
   const medium = allIssues.filter((issue) => issue.severity === 'medium').length
   const tips = allIssues.filter((issue) => issue.severity === 'tip').length
-  const summary = allIssues.length === 0
+  const coverageNote = rubric.coverage.factualPages > 0
+    ? `；事实页来源覆盖 ${rubric.coverage.sourcedPages}/${rubric.coverage.factualPages}`
+    : ''
+  const summary = (allIssues.length === 0
     ? `设计体检 ${score} 分（内容 ${dimensions.content} / 设计 ${dimensions.design} / 连贯 ${dimensions.coherence}）：${deck.slides.length} 页没有明显问题`
-    : `设计体检 ${score} 分（内容 ${dimensions.content} / 设计 ${dimensions.design} / 连贯 ${dimensions.coherence}）：${high} 项必改、${medium} 项建议优化、${tips} 条提示`
+    : `设计体检 ${score} 分（内容 ${dimensions.content} / 设计 ${dimensions.design} / 连贯 ${dimensions.coherence}）：${high} 项必改、${medium} 项建议优化、${tips} 条提示`)
+    + coverageNote
   return {
     score,
     verdict: high > 0 ? 'needs-work' : score >= 85 ? 'good' : score >= 65 ? 'polish' : 'needs-work',
@@ -345,5 +376,6 @@ export function auditDeck(deck: DeckDoc): DeckAuditReport {
     issueCount: allIssues.length,
     truncated: allIssues.length > MAX_ISSUES,
     issues: allIssues.slice(0, MAX_ISSUES),
+    coverage: rubric.coverage,
   }
 }

@@ -4,6 +4,7 @@
  * 验证桌面 preload 选择文件夹 → 文件树/过滤/多 tab/源码预览/重命名根 →
  * 工作台调宽与最大化 → 命令面板 → 真实 WebContentsView 内置浏览器 →
  * 切 tab 隐藏原生 view → 768 窄窗 → 纯 Web 降级。
+ * --r13 单独验证材料研究、任务中心、文档版本和独立窗口。
  */
 
 import * as fs from "node:fs";
@@ -15,19 +16,27 @@ import { requireBun } from "./_bun-bin.mjs";
 const REPO = path.resolve(import.meta.dir, "..");
 const BACKEND_PORT = Number(process.env.BACKEND_PORT ?? 8137);
 const base = process.env.BASE ?? `http://127.0.0.1:${BACKEND_PORT}`;
+const r13 = process.argv.includes("--r13");
+if (r13 && process.env.BASE) throw new Error("--r13 requires the harness-owned backend; unset BASE");
+const suite = r13 ? "R13" : "P1";
 const localBun = path.join(REPO, "bun-sidecar", process.platform === "win32" ? "bun.exe" : "bun");
 let backend = null;
 let dataDir = "";
 let workspaceDir = "";
 let backendOut = "";
+let isolatedEnv = {};
+let isolatedBun = "";
 
 async function waitHealth(timeoutMs = 60_000) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    try {
-      const r = await fetch(base + "/api/health");
-      if (r.ok) return true;
-    } catch { /* 未就绪 */ }
+    if (backend?.exitCode != null || backend?.signalCode != null) return false;
+    if (!backend || backendOut.includes(`[bun-backend] listening on ${base} (`)) {
+      try {
+        const r = await fetch(base + "/api/health", { signal: AbortSignal.timeout(2000) });
+        if (r.ok) return true;
+      } catch { /* 未就绪 */ }
+    }
     await Bun.sleep(400);
   }
   return false;
@@ -85,18 +94,24 @@ if (!process.env.BASE) {
   git("commit", "-m", "initial workspace");
   fs.writeFileSync(path.join(workspaceDir, "src", "main.ts"), "export const ok = true;\nexport const changedOnDisk = true;\n", "utf8");
 
-  const bun = fs.existsSync(localBun) ? localBun : requireBun({ root: REPO, what: "Workbench 文件面板验证" });
-  backend = spawn(bun, ["run", path.join(REPO, "bun-backend", "src", "server.ts")], {    cwd: path.join(REPO, "bun-backend"),
-    env: {
-      ...process.env,
-      MAXMA_DATA_DIR: dataDir,
-      MAXMA_BUNDLE_DIR: REPO,
-      MAXMA_EXE_DIR: REPO,
-      PI_CODING_AGENT_DIR: path.join(dataDir, "pi"),
-      MAXMA_BUN_PORT: String(BACKEND_PORT),
-      MAXMA_API_PORT: String(BACKEND_PORT),
-      MAXMA_BUN_HOST: "127.0.0.1",
-    },
+  isolatedBun = fs.existsSync(localBun) ? localBun : requireBun({ root: REPO, what: "Workbench 文件面板验证" });
+  isolatedEnv = {
+    MAXMA_DATA_DIR: dataDir,
+    MAXMA_AGENT_STORE_DB: path.join(dataDir, "agent-store.db"),
+    MAXMA_DOC_INDEX_DB: path.join(dataDir, "doc-index.db"),
+    MAXMA_USER_SKILLS_DIR: path.join(dataDir, "skills"),
+    MAXMA_BUNDLE_DIR: REPO,
+    MAXMA_EXE_DIR: REPO,
+    PI_CODING_AGENT_DIR: path.join(dataDir, "pi"),
+    MAXMA_BUN_PORT: String(BACKEND_PORT),
+    MAXMA_API_PORT: String(BACKEND_PORT),
+    MAXMA_BUN_HOST: "127.0.0.1",
+    ...(r13 ? { DRIVE_R13_WS_KEY: crypto.randomUUID() } : {}),
+  };
+  const preload = r13 ? ["--preload", path.join(REPO, "scripts", "_ui-workbench-ws-preload.mjs")] : [];
+  backend = spawn(isolatedBun, ["run", ...preload, path.join(REPO, "bun-backend", "src", "server.ts")], {
+    cwd: path.join(REPO, "bun-backend"),
+    env: { ...process.env, ...isolatedEnv },
     stdio: ["ignore", "pipe", "pipe"],
   });
   backend.stdout?.on("data", (chunk) => { backendOut += String(chunk); });
@@ -124,9 +139,12 @@ try {
 
   const driverEnv = {
     ...process.env,
+    ...(r13 ? { ...isolatedEnv, DRIVE_BUN: isolatedBun } : {}),
     DRIVE_BASE: base,
     DRIVE_WORKSPACE: workspaceDir,
-    DRIVE_SHOT_DIR: path.join(REPO, "artifacts", "visual"),
+    DRIVE_DATA_DIR: dataDir,
+    DRIVE_R13: r13 ? "1" : "0",
+    DRIVE_SHOT_DIR: r13 ? "" : path.join(REPO, "artifacts", "visual"),
   };
   delete driverEnv.ELECTRON_RUN_AS_NODE;
   delete driverEnv.ELECTRON_NO_ATTACH_CONSOLE;
@@ -173,7 +191,7 @@ try {
   fail(String(error?.message ?? error));
 } finally {
   try { backend?.kill(); } catch { /* */ }
-  if (dataDir && !process.env.MAXMA_DATA_DIR) {
+  if (dataDir) {
     try { fs.rmSync(dataDir, { recursive: true, force: true }); } catch { /* */ }
   }
   if (workspaceDir) {
@@ -182,8 +200,8 @@ try {
 }
 
 if (failures.length) {
-  console.error(`\n❌ Workbench P1 界面验证失败（${failures.length} 项）`);
+  console.error(`\nWorkbench ${suite} 界面验证失败（${failures.length} 项）`);
   process.exit(1);
 }
-console.log("\n✅ Workbench P1 界面验证通过");
+console.log(`\nWorkbench ${suite} 界面验证通过`);
 process.exit(0);

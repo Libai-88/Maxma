@@ -14,7 +14,6 @@ import {
   createImageElement,
   createShapeElement,
   createTextElement,
-  normalizeDesignProject,
   presetProjectArtboard,
   pruneGroups,
   reorderElements,
@@ -29,7 +28,7 @@ import {
   type AlignTarget,
   type DistributeAxis,
 } from './canvasSelection'
-import { loadDesignProject, saveDesignProject } from './designCanvasStorage'
+import { isCanvasSessionDeleted, loadDesignProject, saveDesignProject, subscribeCanvasDeletion } from './designCanvasStorage'
 
 const MAX_HISTORY = 30
 const projectCache = new Map<string, DesignProject>()
@@ -61,7 +60,7 @@ export interface DesignCanvasController {
   setArtboardGradient: (gradient: CanvasGradient | undefined) => void
   addTextAt: (x: number, y: number) => DesignElement | null
   addShape: (type: 'rect' | 'ellipse' | 'line', x: number, y: number, width: number, height: number) => DesignElement | null
-  addImage: (asset: DesignAsset) => DesignElement | null
+  addImage: (asset: DesignAsset, materialId?: string) => DesignElement | null
   addCardText: (text: string, title: string) => DesignElement | null
   updateElement: (id: string, patch: DesignElementPatch, options?: { history?: boolean }) => void
   updateMany: (patches: readonly { id: string; patch: DesignElementPatch }[], options?: { history?: boolean }) => void
@@ -84,7 +83,7 @@ export interface DesignCanvasController {
   /** Agent 批量操作入口：一次 recipe 只压一条撤销记录。 */
   commitProject: (
     recipe: (current: DesignProject) => DesignProject | null,
-    options?: { history?: boolean },
+    options?: { history?: boolean; preserveTimestamp?: boolean },
   ) => DesignProject | null
   beginHistory: () => void
   undo: () => void
@@ -109,7 +108,7 @@ export function useDesignCanvas(sessionId: string | undefined): DesignCanvasCont
 
   const publish = useCallback((next: DesignProject) => {
     projectRef.current = next
-    projectCache.set(keyRef.current, next)
+    if (keyRef.current === 'global') projectCache.set(keyRef.current, next)
     setProject(next)
   }, [])
 
@@ -129,31 +128,49 @@ export function useDesignCanvas(sessionId: string | undefined): DesignCanvasCont
     setSelectedIds([])
     setHistory({ undo: [], redo: [] })
 
-    const cached = projectCache.get(key)
+    const unsubscribe = subscribeCanvasDeletion((deletedKey) => {
+      projectCache.delete(deletedKey)
+      if (deletedKey !== key) return
+      cancelled = true
+      projectRef.current = null
+      selectedRef.current = []
+      setProject(null)
+      setProjectKey('')
+      setSelectedIds([])
+      setHistory({ undo: [], redo: [] })
+      setLoading(false)
+    })
+    const cleanup = () => { cancelled = true; unsubscribe() }
+    if (isCanvasSessionDeleted(key)) {
+      setLoading(false)
+      return cleanup
+    }
+
+    const cached = key === 'global' ? projectCache.get(key) : undefined
     if (cached) {
       projectRef.current = cached
       setProject(cached)
       setProjectKey(key)
       setLoading(false)
-      return () => { cancelled = true }
+      return cleanup
     }
 
     void loadDesignProject(key).then((stored) => {
       if (cancelled) return
-      const next = stored ? normalizeDesignProject(stored) : createDefaultProject()
-      projectCache.set(key, next)
+      const next = stored ?? createDefaultProject()
+      if (key === 'global') projectCache.set(key, next)
       projectRef.current = next
       setProject(next)
       setProjectKey(key)
       setLoading(false)
     })
-    return () => { cancelled = true }
+    return cleanup
   }, [key])
 
   useEffect(() => {
     if (!project || loading) return
     const timer = window.setTimeout(() => {
-      void saveDesignProject(key, project)
+      if (keyRef.current === key && projectRef.current === project) void saveDesignProject(key, project)
     }, 420)
     return () => window.clearTimeout(timer)
   }, [project, loading, key])
@@ -169,16 +186,15 @@ export function useDesignCanvas(sessionId: string | undefined): DesignCanvasCont
   const mutate = useCallback((
     recipe: (current: DesignProject) => DesignProject | null,
     pushHistory: boolean,
+    preserveTimestamp = false,
   ): DesignProject | null => {
     const current = projectRef.current
     if (!current) return null
     const produced = recipe(current)
     if (!produced || produced === current) return null
-    const next = {
+    const next = preserveTimestamp ? produced : {
       ...produced,
-      updatedAt: Number.isFinite(produced.updatedAt) && produced.updatedAt !== current.updatedAt
-        ? produced.updatedAt
-        : Date.now(),
+      updatedAt: Math.max(Date.now(), current.updatedAt + 1),
     }
     if (pushHistory) {
       setHistory((state) => ({
@@ -201,8 +217,8 @@ export function useDesignCanvas(sessionId: string | undefined): DesignCanvasCont
 
   const commitProject = useCallback((
     recipe: (current: DesignProject) => DesignProject | null,
-    options?: { history?: boolean },
-  ) => mutate(recipe, options?.history !== false), [mutate])
+    options?: { history?: boolean; preserveTimestamp?: boolean },
+  ) => mutate(recipe, options?.history !== false, options?.preserveTimestamp), [mutate])
 
   const select = useCallback((id: string | null) => {
     setSelectedIds(id ? [id] : [])
@@ -280,10 +296,10 @@ export function useDesignCanvas(sessionId: string | undefined): DesignCanvasCont
     return next ? element : null
   }, [mutate])
 
-  const addImage = useCallback((asset: DesignAsset) => {
+  const addImage = useCallback((asset: DesignAsset, materialId?: string) => {
     const current = projectRef.current
     if (!current) return null
-    const element = createImageElement(asset, current.artboard, current.elements)
+    const element = createImageElement(asset, current.artboard, current.elements, materialId)
     const next = mutate((state) => ({ ...state, elements: [...state.elements, element] }), true)
     if (next) setSelectedIds([element.id])
     return next ? element : null
@@ -499,7 +515,7 @@ export function useDesignCanvas(sessionId: string | undefined): DesignCanvasCont
       const previous = state.undo[state.undo.length - 1]
       const current = projectRef.current
       if (!previous || !current) return state
-      publish(previous)
+      publish({ ...previous, updatedAt: Math.max(Date.now(), current.updatedAt + 1) })
       pruneSelection(previous)
       return { undo: state.undo.slice(0, -1), redo: [...state.redo.slice(-(MAX_HISTORY - 1)), current] }
     })
@@ -510,7 +526,7 @@ export function useDesignCanvas(sessionId: string | undefined): DesignCanvasCont
       const nextProject = state.redo[state.redo.length - 1]
       const current = projectRef.current
       if (!nextProject || !current) return state
-      publish(nextProject)
+      publish({ ...nextProject, updatedAt: Math.max(Date.now(), current.updatedAt + 1) })
       pruneSelection(nextProject)
       return { undo: [...state.undo.slice(-(MAX_HISTORY - 1)), current], redo: state.redo.slice(0, -1) }
     })

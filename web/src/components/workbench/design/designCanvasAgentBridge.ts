@@ -19,6 +19,7 @@ import {
   type CanvasAgentApplyResult,
 } from './canvasAgentOperations'
 import { createDesignAssetFromDataUrl } from './useDesignImages'
+import { acceptCanvasProject, commitCanvasProject, getCanvasRevision, isCanvasSessionDeleted, observeCanvasRevision, subscribeCanvasDeletion } from './designCanvasStorage'
 import {
   RUNBOOK_OPERATIONS,
   applyRunbookOperation,
@@ -28,6 +29,7 @@ import {
 
 const CONTROLLER_WAIT_MS = 6_000
 const POLL_INTERVAL_MS = 50
+const pendingApplies = new Map<string, Set<{ payload: string }>>()
 
 export interface CanvasAgentController {
   getProject: () => DesignProject | null
@@ -36,7 +38,7 @@ export interface CanvasAgentController {
   getSelectedIds: () => string[]
   commitProject: (
     recipe: (current: DesignProject) => DesignProject | null,
-    options?: { history?: boolean },
+    options?: { history?: boolean; preserveTimestamp?: boolean },
   ) => DesignProject | null
   select: (id: string | null) => void
   selectMany: (ids: readonly string[]) => void
@@ -60,6 +62,10 @@ type CanvasAgentResponse =
   | { ok: false; error: string }
 
 const controllers = new Map<string, CanvasAgentController>()
+subscribeCanvasDeletion((key) => {
+  controllers.delete(key)
+  pendingApplies.delete(key)
+})
 
 function currentSessionKey(): string {
   return useSessionStore.getState().sessionId || 'global'
@@ -91,6 +97,7 @@ function sanitizeExportName(name: string): string {
 }
 
 async function ensureCanvasReady(sessionKey: string): Promise<CanvasAgentController> {
+  if (isCanvasSessionDeleted(sessionKey)) throw new Error('会话已删除')
   const active = currentSessionKey()
   if (sessionKey !== active) {
     throw new Error(`画布只允许操作当前会话（当前 ${active.slice(0, 8)}，请求 ${sessionKey.slice(0, 8)}）`)
@@ -105,6 +112,7 @@ async function ensureCanvasReady(sessionKey: string): Promise<CanvasAgentControl
 
   const deadline = Date.now() + CONTROLLER_WAIT_MS
   while (Date.now() < deadline) {
+    if (isCanvasSessionDeleted(sessionKey)) throw new Error('会话已删除')
     const controller = controllers.get(sessionKey)
     if (controller) return controller
     await sleep(POLL_INTERVAL_MS)
@@ -121,64 +129,13 @@ async function executeRead(controller: CanvasAgentController): Promise<unknown> 
   }
 }
 
-async function executeApply(
-  controller: CanvasAgentController,
-  rawArgs: Record<string, unknown>,
-): Promise<CanvasAgentApplyResult & {
-  summary: ReturnType<typeof summarizeDesignProject>
-  baseUpdatedAt: number
-  runbook: ReturnType<typeof runbookSummary>
-}> {
-  if (!controller.getProject()) throw new Error('画布项目尚未加载')
+async function stageApply(controller: CanvasAgentController, rawArgs: Record<string, unknown>) {
   const rawOperations = Array.isArray(rawArgs.operations) ? rawArgs.operations : []
   const runbookOps = rawOperations.filter((item) => (
     item && typeof item === 'object' && !Array.isArray(item)
     && RUNBOOK_OPERATIONS.has(String((item as { op?: unknown }).op ?? ''))
   ))
   const contentOps = rawOperations.filter((item) => !runbookOps.includes(item))
-  const before = controller.getProject()!
-  let runbookProject: DesignProject | null = null
-  if (runbookOps.length > 0) {
-    let nextRunbook = before.runbook
-    for (const operation of runbookOps) {
-      nextRunbook = applyRunbookOperation(nextRunbook, operation as Record<string, unknown>)
-    }
-    const committed = controller.commitProject((current) => ({
-      ...current,
-      runbook: nextRunbook!,
-      updatedAt: Date.now(),
-    }), { history: false })
-    runbookProject = committed
-    if (committed) {
-      const blockers = buildBlockers(committed.runbook)
-      if (contentOps.length > 0 && blockers.length > 0) {
-        throw new Error(blockers.map((item) => item.message).join('；'))
-      }
-    }
-  } else {
-    const blockers = buildBlockers(before.runbook)
-    const CONTENT = new Set(['add_text', 'add_shape', 'add_image', 'update', 'remove', 'duplicate', 'clear'])
-    if (contentOps.some((item) => CONTENT.has(String((item as { op?: unknown } | null)?.op ?? ''))) && blockers.length > 0) {
-      throw new Error(blockers.map((item) => item.message).join('；'))
-    }
-  }
-  if (contentOps.length === 0) {
-    const project = runbookProject ?? controller.getProject()!
-    return {
-      project,
-      changed: runbookOps.length > 0,
-      selectedId: controller.getSelectedId(),
-      selectedIds: controller.getSelectedIds(),
-      addedIds: [],
-      changedIds: [],
-      removedIds: [],
-      messages: runbookOps.length > 0 ? ['工作流已更新'] : [],
-      history: false,
-      summary: summarizeDesignProject(project, controller.getSelectedId(), controller.getSelectedIds()),
-      baseUpdatedAt: before.updatedAt,
-      runbook: runbookSummary(project.runbook, project.updatedAt),
-    }
-  }
   const operations = normalizeAgentOperations(contentOps)
   const first = operations[0]
   if (operations.length === 1 && first && (first.op === 'undo' || first.op === 'redo')) {
@@ -201,31 +158,58 @@ async function executeApply(
     operation.asset = asset
   }
 
-  // 图片落库期间本地可能继续编辑：所有 await 结束后再取最新快照与选区。
-  const latest = controller.getProject()
-  if (!latest) throw new Error('画布项目尚未加载')
-  const projectForApply = runbookProject ? { ...latest, runbook: runbookProject.runbook } : latest
-  const selectedBefore = controller.getSelectedId()
-  const selectedIdsBefore = controller.getSelectedIds()
-  const result = applyDesignOperations(projectForApply, operations, selectedBefore, selectedIdsBefore)
-  // 用 commitProject 的返回值作为回执，不要回读 controller.getProject()：
-  // 那条路径读的是 React state，commit 后要到下一次渲染才更新，同步回读会拿到
-  // 写入前的旧项目（表现为 addedIds 有值但 summary.elements 为空）。
-  let nextProject = latest
-  if (result.changed) {
-    const committed = controller.commitProject(() => result.project)
-    if (!committed) throw new Error('画布写入没有产生新项目')
-    nextProject = committed
+  const base = controller.getProject()
+  if (!base) throw new Error('画布项目尚未加载')
+  const selection = controller.getSelectedIds()
+  const selectedId = controller.getSelectedId()
+  let runbook = base.runbook
+  for (const operation of runbookOps) {
+    runbook = applyRunbookOperation(runbook, operation as Record<string, unknown>)
   }
-  if (result.selectedIds.length > 1) controller.selectMany(result.selectedIds)
-  else controller.select(result.selectedId)
+  const contentWrites = new Set(['add_text', 'add_shape', 'add_image', 'update', 'remove', 'duplicate', 'clear'])
+  if (runbookOps.length ? operations.length > 0 : operations.some((item) => contentWrites.has(item?.op))) {
+    const blockers = buildBlockers(runbook)
+    if (blockers.length > 0) throw new Error(blockers.map((item) => item.message).join('；'))
+  }
+  const working = runbookOps.length ? { ...base, runbook } : base
+  const result: CanvasAgentApplyResult = operations.length
+    ? applyDesignOperations(working, operations, selectedId, selection)
+    : {
+      project: working, changed: false, selectedId, selectedIds: selection,
+      addedIds: [], changedIds: [], removedIds: [], messages: [], history: false,
+    }
+  const changed = result.changed || runbookOps.length > 0
+  const project = changed
+    ? { ...(result.changed ? result.project : working), updatedAt: Math.max(Date.now(), base.updatedAt + 1) }
+    : base
   return {
-    ...result,
-    project: nextProject,
-    baseUpdatedAt: latest.updatedAt,
-    summary: summarizeDesignProject(nextProject, result.selectedId, result.selectedIds),
-    runbook: runbookSummary(nextProject.runbook, nextProject.updatedAt),
+    base,
+    selection,
+    applied: {
+      ...result,
+      project,
+      changed,
+      messages: operations.length || !changed ? result.messages : ['工作流已更新'],
+      baseUpdatedAt: base.updatedAt,
+      summary: summarizeDesignProject(project, result.selectedId, result.selectedIds),
+      runbook: runbookSummary(project.runbook, project.updatedAt),
+    },
   }
+}
+
+type StagedApply = Awaited<ReturnType<typeof stageApply>>
+
+function adoptApply(controller: CanvasAgentController, { base, selection, applied }: StagedApply) {
+  const adopted = applied.changed
+    ? controller.commitProject((current) => current === base ? applied.project : null, { history: applied.history, preserveTimestamp: true })
+    : controller.getProject() === base ? base : null
+  if (!adopted) return null
+  const currentSelection = controller.getSelectedIds()
+  if (selection.length === currentSelection.length && selection.every((id, i) => id === currentSelection[i])) {
+    if (applied.selectedIds.length > 1) controller.selectMany(applied.selectedIds)
+    else controller.select(applied.selectedId)
+  }
+  return adopted
 }
 
 async function executeExport(
@@ -261,6 +245,7 @@ async function executeCanvasAgentAction(
   action: unknown,
   args: unknown,
   sessionKeyInput?: unknown,
+  authoritative = false,
 ): Promise<CanvasAgentResponse> {
   const sessionKey = normalizeSessionKey(sessionKeyInput ?? currentSessionKey())
   if (typeof action !== 'string' || !['read', 'apply', 'export'].includes(action)) {
@@ -272,7 +257,12 @@ async function executeCanvasAgentAction(
       ? args as Record<string, unknown>
       : {}
     if (action === 'read') return { ok: true, result: await executeRead(controller) }
-    if (action === 'apply') return { ok: true, result: await executeApply(controller, rawArgs) }
+    if (action === 'apply') {
+      const staged = await stageApply(controller, rawArgs)
+      if (authoritative) return { ok: true, result: await commitStagedApply(sessionKey, controller, staged) }
+      if (!adoptApply(controller, staged)) throw new Error('画布已更新，请重试')
+      return { ok: true, result: staged.applied }
+    }
     return { ok: true, result: await executeExport(controller, rawArgs) }
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : String(error) }
@@ -373,16 +363,19 @@ async function runInOneWindow<T>(requestId: string, task: () => Promise<T>): Pro
   })
 }
 
-/**
- * 别的窗口执行完 canvas_apply 后，后端把「应用后的整张项目」广播回来。
- *
- * 只应用、不回执、不入历史：这不是本窗口发起的编辑，进历史会让本窗口的撤销栈
- * 与真正执行的那个窗口错位。画布面板没开就跳过——它下次打开会从存储里读到最新值。
- */
+/** 接收整张画布快照，只写本地，不回执、不入撤销历史。 */
 export function applyRemoteCanvasPatch(sessionId: string, payload: unknown): boolean {
   if (!payload || typeof payload !== 'object') return false
-  const record = payload as { request_id?: unknown; project?: unknown; base_updated_at?: unknown }
+  const record = payload as { request_id?: unknown; project?: unknown; base_updated_at?: unknown; revision?: unknown }
   const requestId = typeof record.request_id === 'string' ? record.request_id : ''
+  const revision = typeof record.revision === 'number' && Number.isFinite(record.revision)
+    ? Math.max(0, Math.floor(record.revision))
+    : null
+  const sessionKey = normalizeSessionKey(sessionId)
+  if (revision !== null && revision <= getCanvasRevision(sessionKey)) {
+    console.debug('[canvas][patch] skip: stale revision', { requestId: requestId.slice(0, 8), revision })
+    return false
+  }
   // 本窗口就是执行者：它的画面已经是这份项目，再套一遍是白做功。
   if (requestId && handledHere(requestId)) {
     console.debug('[canvas][patch] skip: handled here', { requestId: requestId.slice(0, 8) })
@@ -399,11 +392,14 @@ export function applyRemoteCanvasPatch(sessionId: string, payload: unknown): boo
     return false
   }
 
-  const controller = controllers.get(normalizeSessionKey(sessionId))
+  if (!requestId && revision !== null && [...(pendingApplies.get(sessionKey) ?? [])]
+    .some(({ payload }) => payload === JSON.stringify(candidate))) return false
+  if (revision !== null) observeCanvasRevision(sessionKey, revision)
+  if (isCanvasSessionDeleted(sessionKey)) return false
+  const controller = controllers.get(sessionKey)
   if (!controller) {
-    // 画布面板没开：跳过即可，下次打开会从存储里读到最新项目。
-    console.debug('[canvas][patch] skip: no controller', { sessionId: sessionId.slice(0, 8) })
-    return false
+    void acceptCanvasProject(sessionKey, candidate, revision ?? undefined)
+    return true
   }
   const baseUpdatedAt = typeof record.base_updated_at === "number" && Number.isFinite(record.base_updated_at)
     ? record.base_updated_at
@@ -420,9 +416,38 @@ export function applyRemoteCanvasPatch(sessionId: string, payload: unknown): boo
       return false
     }
   }
-  const applied = controller.commitProject(() => candidate, { history: false })
-  console.debug('[canvas][patch] applied', { requestId: requestId.slice(0, 8), elements: candidate.elements.length, ok: Boolean(applied) })
+  const applied = controller.commitProject((live) => live === current ? candidate : null, { history: false, preserveTimestamp: true })
+  if (applied) acceptCanvasProject(sessionKey, applied, revision ?? undefined)
+  console.debug('[canvas][patch] applied', { requestId: requestId.slice(0, 8), revision, elements: candidate.elements.length, ok: Boolean(applied) })
   return Boolean(applied)
+}
+
+async function commitStagedApply(sessionKey: string, controller: CanvasAgentController, staged: StagedApply) {
+  const { applied, base } = staged
+  const isActive = () => !isCanvasSessionDeleted(sessionKey) && controllers.get(sessionKey) === controller && currentSessionKey() === sessionKey
+  if (!isActive() || controller.getProject() !== base) throw new Error('画布已更新，请重试')
+
+  // REST can broadcast back to the initiating window before the PUT resolves.
+  const entry = { payload: JSON.stringify(applied.project) }
+  const pending = pendingApplies.get(sessionKey) ?? new Set<typeof entry>()
+  pendingApplies.set(sessionKey, pending)
+  pending.add(entry)
+  try {
+    const beforeRevision = getCanvasRevision(sessionKey)
+    const committed = await commitCanvasProject(sessionKey, applied.project, base.updatedAt)
+    const latest = getCanvasRevision(sessionKey)
+    const canAdopt = isActive() && (committed.revision ?? beforeRevision) >= latest
+    if (committed.revision !== undefined) observeCanvasRevision(sessionKey, committed.revision)
+    const adopted = canAdopt ? adoptApply(controller, staged) : null
+    if (committed.featureDisabled && !adopted) throw new Error('画布已更新，请重试')
+    if (adopted && (applied.changed || committed.revision !== undefined)) {
+      acceptCanvasProject(sessionKey, adopted, committed.revision)
+    }
+    return { ...applied, ...committed }
+  } finally {
+    pending.delete(entry)
+    if (!pending.size) pendingApplies.delete(sessionKey)
+  }
 }
 
 /** useChat 收到 canvas_command 时调用；结果由调用方通过原 WS 写回。 */
@@ -431,7 +456,7 @@ export async function handleCanvasAgentCommand(
   payload: CanvasAgentRequestPayload,
   respond: (result: CanvasAgentCommandResult) => void,
   /** 把"应用后的整张项目"交给连接层广播；缺省则不广播（单窗口/旧调用方）。 */
-  sendPatch?: (patch: { request_id: string; project: DesignProject; base_updated_at?: number }) => void,
+  sendPatch?: (patch: { request_id: string; project: DesignProject; revision?: number; base_updated_at?: number }) => void,
 ): Promise<void> {
   const requestId = typeof payload.request_id === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(payload.request_id)
     ? payload.request_id
@@ -439,26 +464,21 @@ export async function handleCanvasAgentCommand(
   if (!requestId) return
   const action = typeof payload.action === 'string' ? payload.action : ''
   try {
-    const result = await runInOneWindow(requestId, () =>
-      executeCanvasAgentAction(action, payload.args, sessionId))
-    if (result === null) return
-    respond({
-      request_id: requestId,
-      ...(result.ok ? { result: result.result } : { error: result.error }),
-    })
-    // apply 成功：执行窗口握有应用后的整张项目（工具回执里被裁掉了），
-    // 由它上报，后端转给同会话的其它窗口，避免"这边画完、那边还是旧画面"。
-    if (action === 'apply' && result.ok && sendPatch) {
-      const applied = result.result as { project?: unknown; baseUpdatedAt?: unknown } | null
-      if (applied?.project && typeof applied.project === 'object') {
-        sendPatch({
-          request_id: requestId,
-          project: applied.project as DesignProject,
-          ...(typeof applied.baseUpdatedAt === 'number' && Number.isFinite(applied.baseUpdatedAt)
-            ? { base_updated_at: applied.baseUpdatedAt }
-            : {}),
-        })
+    const response = await runInOneWindow(requestId, () =>
+      executeCanvasAgentAction(action, payload.args, sessionId, true))
+    if (response === null) return
+    if (!response.ok) {
+      respond({ request_id: requestId, error: response.error })
+      return
+    }
+    if (action === 'apply') {
+      const { featureDisabled, ...applied } = response.result as StagedApply['applied'] & { revision?: number; featureDisabled?: boolean }
+      respond({ request_id: requestId, result: applied })
+      if (featureDisabled && applied.changed) {
+        sendPatch?.({ request_id: requestId, project: applied.project, base_updated_at: applied.baseUpdatedAt })
       }
+    } else {
+      respond({ request_id: requestId, result: response.result })
     }
   } catch (error) {
     respond({

@@ -1,99 +1,60 @@
 #!/usr/bin/env node
 /**
- * scripts/gen-capabilities.ts — 从代码生成「产品能力清单」给提示词用。
+ * scripts/gen-capabilities.ts — 从统一能力注册表与工具契约生成跨端能力清单。
  *
- * ## 为什么需要它
+ * 数据源：
+ *   - 工作台面板：bun-sidecar/src/kernel/capability-registry.ts 的 CAPABILITY_PANES
+ *   - 工具契约数组：bun-sidecar/src/kernel/pi-contract.ts
+ *   - deferred 工具集合：注册表 CUSTOM_TOOL_SPECS 的 deferred 标记
  *
- * `config/personas/MAXMA.md` 曾手写「没有调度器/定时任务，也没有内置浏览器」，
- * 而代码里两者都存在（`BrowserPane` + `/api/cowork/schedules`）。模型据此主动
- * 告诉用户「没有这个功能」——提示词里的事实一旦与代码脱节，就变成用户能直接
- * 撞见的错误行为，而不是文案问题。
+ * 产物（改源后运行 `node scripts/gen-capabilities.ts` 重新生成）：
+ *   - bun-sidecar/src/kernel/capabilities.generated.ts
+ *   - web/src/components/workbench/panes.generated.ts（纯元数据，供 Web 绑定 icon/load）
  *
- * 所以能力清单**不再手写**：从唯一的代码事实源生成。
- *   - 工作台面板：`web/src/components/workbench/panes.ts` 的 pane 注册表
- *   - 工具：`bun-sidecar/src/kernel/pi-contract.ts` 的工具常量
- *
- * ## 为什么生成到 kernel 而不是让 kernel import 前端
- *
- * `engine-boundary` 纪律禁止 kernel 依赖前端源码（前端会 import 引擎类型，
- * 反向依赖会成环）。所以这里用**文本解析**读出前端的面板表，写成 kernel 侧
- * 的一个纯常量文件，再由 `persona-prompt.ts` 拼进系统提示。
- *
- * ## 漂移守卫
- *
- * `bun-sidecar/tests/capabilities.test.ts` 会重新跑本脚本的逻辑并与生成文件比对：
- * 改了 `panes.ts` 却忘了重新生成 → 测试红。这比「记得手动更新文档」可靠。
- *
- * 用法：node scripts/gen-capabilities.ts
- *       node scripts/gen-capabilities.ts --check   # 只校验，不写（测试用）
+ * 漂移守卫：`node scripts/gen-capabilities.ts --check`（CI 与 capabilities.test.ts 调用）。
  */
 
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
+import { CAPABILITY_PANES, DEFERRED_TOOL_NAMES } from "../bun-sidecar/src/kernel/capability-registry.ts";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const PANES = path.join(ROOT, "web/src/components/workbench/panes.ts");
 const CONTRACT = path.join(ROOT, "bun-sidecar/src/kernel/pi-contract.ts");
 const OUT = path.join(ROOT, "bun-sidecar/src/kernel/capabilities.generated.ts");
-
+const WEB_OUT = path.join(ROOT, "web/src/components/workbench/panes.generated.ts");
 const CHECK = process.argv.includes("--check");
 
-export interface PaneCapability {
-  id: string;
-  label: string;
-  group: string;
-  summary: string;
-}
-
-/** 从 pane 注册表文本里抽出每个面板的 id/label/group/summary。 */
-export function parsePanes(text: string): PaneCapability[] {
-  const out: PaneCapability[] = [];
-  // 每个 pane 条目形如：{ id: 'browser', label: '浏览器', group: 'browse', summary: '...', ...
-  const re = /\{\s*id:\s*'([^']+)',\s*label:\s*'([^']+)',\s*group:\s*'([^']+)',\s*summary:\s*'([^']*)'/g;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(text)) !== null) {
-    out.push({ id: m[1]!, label: m[2]!, group: m[3]!, summary: m[4]! });
-  }
-  return out;
-}
-
-/** 从契约文件里抽出数组常量的字符串项。 */
 export function parseStringArray(text: string, constName: string): string[] {
   const start = text.indexOf(`export const ${constName} = [`);
   if (start < 0) return [];
   const end = text.indexOf("] as const", start);
   if (end < 0) return [];
-  const body = text.slice(start, end);
-  return [...body.matchAll(/"([^"]+)"/g)].map((x) => x[1]!);
+  return [...text.slice(start, end).matchAll(/"([^"]+)"/g)].map((x) => x[1]!);
 }
 
 export function buildGeneratedSource(): string {
-  const panes = parsePanes(fs.readFileSync(PANES, "utf8"));
   const contract = fs.readFileSync(CONTRACT, "utf8");
   const custom = parseStringArray(contract, "MAXMA_CUSTOM_TOOLS");
   const builtin = parseStringArray(contract, "PI_BUILTIN_TOOLS");
   const enabled = parseStringArray(contract, "MAXMA_ENABLED_DEFAULT_TOOLS");
   const conditional = parseStringArray(contract, "MAXMA_CONDITIONAL_TOOLS");
   const extras = parseStringArray(contract, "MAXMA_ENGINE_TOOL_EXTRAS");
+  if (!custom.length) throw new Error("pi-contract.ts 里没解析到 MAXMA_CUSTOM_TOOLS");
 
-  if (panes.length === 0) throw new Error("panes.ts 里没解析到任何面板——选择器形状变了？");
-  if (custom.length === 0) throw new Error("pi-contract.ts 里没解析到 MAXMA_CUSTOM_TOOLS");
-
-  const paneLines = panes
+  const paneLines = CAPABILITY_PANES
     .map((p) => `  { id: ${JSON.stringify(p.id)}, label: ${JSON.stringify(p.label)}, group: ${JSON.stringify(p.group)}, summary: ${JSON.stringify(p.summary)} },`)
     .join("\n");
-  const toolLines = (arr: string[]) => arr.map((t) => `  ${JSON.stringify(t)},`).join("\n");
+  const toolLines = (arr: readonly string[]) => arr.map((t) => `  ${JSON.stringify(t)},`).join("\n");
 
   return `/**
  * kernel/capabilities.generated.ts — 由 scripts/gen-capabilities.ts 生成，请勿手改。
  *
  * 数据源：
- *   web/src/components/workbench/panes.ts        （工作台面板）
- *   bun-sidecar/src/kernel/pi-contract.ts        （工具常量）
+ *   bun-sidecar/src/kernel/capability-registry.ts （统一面板与 deferred 注册表）
+ *   bun-sidecar/src/kernel/pi-contract.ts         （工具契约数组）
  *
- * 改这两个源后运行 \`node scripts/gen-capabilities.ts\`。
- * bun-sidecar/tests/capabilities.test.ts 会校验本文件与源一致，漂移即红。
+ * 改源后运行 \`node scripts/gen-capabilities.ts\`；--check 与 capabilities.test.ts 校验漂移。
  */
 
 export interface GeneratedPane {
@@ -113,9 +74,14 @@ export const GENERATED_ENABLED_TOOLS: readonly string[] = [
 ${toolLines(enabled)}
 ] as const;
 
-/** Maxma 自定义工具（按需注册）。 */
+/** Maxma 自定义工具。 */
 export const GENERATED_CUSTOM_TOOLS: readonly string[] = [
 ${toolLines(custom)}
+] as const;
+
+/** 按需加载（deferred）的自定义工具。 */
+export const GENERATED_DEFERRED_TOOLS: readonly string[] = [
+${toolLines(DEFERRED_TOOL_NAMES)}
 ] as const;
 
 /** 条件装配的工具（面板/开关开启时才出现）。 */
@@ -135,18 +101,34 @@ ${toolLines(builtin.filter((t) => !enabled.includes(t)))}
 `;
 }
 
+export function buildWebPanesSource(): string {
+  const rows = CAPABILITY_PANES.map((p) =>
+    `  { id: ${JSON.stringify(p.id)}, label: ${JSON.stringify(p.label)}, group: ${JSON.stringify(p.group)}, summary: ${JSON.stringify(p.summary)}, requires: ${JSON.stringify(p.requires)}, keepAlive: ${p.keepAlive}, popout: ${p.popout}, bodyClassName: ${JSON.stringify(p.bodyClassName)} },`
+  ).join("\n");
+  return `/**
+ * 由 scripts/gen-capabilities.ts 从 capability-registry.ts 生成，请勿手改。
+ * 只包含纯元数据；组件图标与动态 import loader 在 panes.ts 按 id 绑定。
+ */
+export const WORKBENCH_PANE_DATA = [
+${rows}
+] as const;
+`;
+}
+
 const source = buildGeneratedSource();
+const webSource = buildWebPanesSource();
 
 if (CHECK) {
   const current = fs.existsSync(OUT) ? fs.readFileSync(OUT, "utf8") : "";
-  if (current !== source) {
-    console.error("✗ capabilities.generated.ts 与源不一致，请运行：node scripts/gen-capabilities.ts");
+  const webCurrent = fs.existsSync(WEB_OUT) ? fs.readFileSync(WEB_OUT, "utf8") : "";
+  if (current !== source || webCurrent !== webSource) {
+    console.error("✗ 能力生成文件与统一注册表不一致，请运行：node scripts/gen-capabilities.ts");
     process.exit(1);
   }
-  console.log("✓ capabilities.generated.ts 与源一致");
+  console.log("✓ capabilities.generated.ts 与 panes.generated.ts 均与源一致");
   process.exit(0);
 }
 
 fs.writeFileSync(OUT, source, "utf8");
-const panes = parsePanes(fs.readFileSync(PANES, "utf8"));
-console.log(`✓ 已生成 ${path.relative(ROOT, OUT)}（${panes.length} 个面板）`);
+fs.writeFileSync(WEB_OUT, webSource, "utf8");
+console.log(`✓ 已生成 ${path.relative(ROOT, OUT)} 与 ${path.relative(ROOT, WEB_OUT)}（${CAPABILITY_PANES.length} 个面板）`);

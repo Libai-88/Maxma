@@ -264,6 +264,7 @@ export function SessionDrawer({ open, onClose }: { open: boolean; onClose: () =>
             <div
               key={s.session_id}
               data-session-index={index}
+              data-session-id={s.session_id}
               style={{ height: SESSION_ROW_H, boxSizing: 'border-box' }}
               className={cn(
                 'group flex items-center gap-2 border-b border-[var(--nd-rule)] py-2 pl-3 pr-2 transition-colors duration-fast ease-standard',

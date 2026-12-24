@@ -138,6 +138,9 @@ function parseSlideImage(value: unknown): DeckSlideImageSeed | null | undefined 
     ...(alt ? { alt } : {}),
     ...(caption ? { caption } : {}),
     fit: record.fit === 'contain' ? 'contain' : 'cover',
+    ...(typeof record.materialId === 'string' && record.materialId.trim()
+      ? { materialId: record.materialId.trim().slice(0, 160) }
+      : {}),
   }
 }
 
@@ -190,6 +193,7 @@ function replaceImageData(slide: DeckSlide, target: DeckImageElement, image: Dec
     src: image.src,
     alt: image.alt ?? target.alt,
     fit: image.fit ?? target.fit,
+    ...(image.materialId ? { materialId: image.materialId } : target.materialId ? { materialId: target.materialId } : {}),
   }
 }
 
@@ -746,7 +750,6 @@ export function applyDeckOperations(
     messages,
   }
 }
-
 function elementSummaryText(element: DeckElement): string | undefined {
   if (element.type === 'text') return clip(element.text, 160) || undefined
   if (element.type === 'table') return `表格 ${element.rows.length} 行：${element.rows[0]?.slice(0, 4).join(' | ') ?? ''}`
@@ -754,7 +757,6 @@ function elementSummaryText(element: DeckElement): string | undefined {
   if (element.type === 'image') return element.alt ? `图片：${element.alt}` : '图片'
   return undefined
 }
-
 export function summarizeDeck(deck: DeckDoc, selectedSlideId?: string | null): DeckSummary {
   return {
     deckId: deck.id,
@@ -780,6 +782,7 @@ export function summarizeDeck(deck: DeckDoc, selectedSlideId?: string | null): D
         y: Math.round(element.y),
         width: Math.round(element.width),
         height: Math.round(element.height),
+        ...(element.type === 'image' && element.materialId ? { materialId: element.materialId } : {}),
         ...(elementSummaryText(element) ? { text: elementSummaryText(element) } : {}),
       })),
     })),

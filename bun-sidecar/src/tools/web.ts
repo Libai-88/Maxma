@@ -7,7 +7,7 @@
  * - 每一跳重定向都重新做同一套 URL 检查；最多 5 跳。
  * - 响应只接受 text/html / text/plain / application/xhtml+xml，正文最多 2MB，
  *   超时 15s；二进制内容明确拒绝。
- * - 搜索走 DuckDuckGo HTML 端点，不依赖 API Key；结果保留来源 URL 与抓取时间。
+ * - 搜索优先走 Bing HTML，失败时回退 DuckDuckGo HTML，不依赖 API Key；结果保留来源 URL 与抓取时间。
  * - DNS 解析和实际连接之间仍存在 rebinding 窗口，这是本工具已知边界，不宣称
  *   等同于 OS 级网络沙箱。
  */
@@ -15,10 +15,32 @@ import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
 
 import { textResult, type MaxmaToolDescriptor, type MaxmaToolResult } from "./descriptor";
+import { readWebCache, WEB_PAGE_TTL_MS, WEB_SEARCH_TTL_MS, writeWebCache } from "./web-cache";
+import { recordWebFetch, recordWebSearch } from "./web-ledger";
 
 const MAX_BYTES = 2 * 1024 * 1024;
 const MAX_REDIRECTS = 5;
 const FETCH_TIMEOUT_MS = 15_000;
+
+function withWebSignal(signal?: AbortSignal): typeof fetch | undefined {
+  if (!signal) return undefined;
+  return Object.assign((input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) =>
+    fetch(input, { ...init, signal: AbortSignal.any([init?.signal ?? AbortSignal.timeout(FETCH_TIMEOUT_MS), signal]) }),
+  { preconnect: fetch.preconnect });
+}
+
+/** 缓存里存的正文上限：缓存存全文，调用方按自己的 max_chars 截。 */
+const CACHE_TEXT_LIMIT = 100_000;
+
+/** 主容器抽出的正文少于这个长度时，退回整页——很多站点把正文放在 <div> 里。 */
+const MIN_MAIN_TEXT_CHARS = 400;
+
+/** `web_search` 默认连带抓取的正文条数。 */
+export const SEARCH_HARVEST_DEFAULT = 2;
+export const SEARCH_HARVEST_MAX = 3;
+const HARVEST_PER_PAGE_CHARS = 2_000;
+const HARVEST_TOTAL_CHARS = 8_000;
+const HARVEST_TIMEOUT_MS = 20_000;
 const BLOCKED_HOSTS = new Set([
   "localhost",
   "metadata",
@@ -128,6 +150,11 @@ function stripHtml(html: string, maxChars: number): string {
     .replace(/[ \t\f\v]+/g, " ")
     .replace(/\n\s*\n+/g, "\n\n")
     .trim();
+  return capText(text, maxChars);
+}
+
+/** 按字符上限截断正文，并在截断时标明原始长度。 */
+function capText(text: string, maxChars: number): string {
   return text.length > maxChars ? `${text.slice(0, maxChars)}\n\n[内容已截断，原始字符数：${text.length}]` : text;
 }
 
@@ -139,11 +166,15 @@ export interface ParsedPage {
 
 export function parseHtmlPage(html: string, pageUrl: string, maxChars = 20_000): ParsedPage {
   const title = decodeEntities(/<title\b[^>]*>([\s\S]*?)<\/title>/i.exec(html)?.[1] ?? "").trim();
-  const main = /<(article|main)\b[^>]*>([\s\S]*?)<\/\1>/i.exec(html)?.[2]
-    ?? /<body\b[^>]*>([\s\S]*?)<\/body>/i.exec(html)?.[1]
-    ?? html;
+  const body = /<body\b[^>]*>([\s\S]*?)<\/body>/i.exec(html)?.[1] ?? html;
+  const main = /<(article|main)\b[^>]*>([\s\S]*?)<\/\1>/i.exec(html)?.[2] ?? body;
+  const mainText = stripHtml(main, maxChars);
+  // 拿 <article>/<main> 抽出来太空时退回整页：宁可多几行导航，也别让模型拿到一段空白。
+  const text = mainText.length >= MIN_MAIN_TEXT_CHARS || main === body
+    ? mainText
+    : stripHtml(body, maxChars);
   const links: Array<{ title: string; url: string }> = [];
-  for (const match of main.matchAll(/<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)) {
+  for (const match of (main === body ? body : main).matchAll(/<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)) {
     if (links.length >= 50) break;
     const label = decodeEntities(match[2] ?? "").replace(/\s+/g, " ").trim();
     if (!label) continue;
@@ -154,7 +185,7 @@ export function parseHtmlPage(html: string, pageUrl: string, maxChars = 20_000):
       // 忽略坏链接
     }
   }
-  return { title, text: stripHtml(main, maxChars), links };
+  return { title, text, links };
 }
 
 async function readLimited(response: Response): Promise<{ bytes: Uint8Array; truncated: boolean }> {
@@ -189,6 +220,20 @@ export interface FetchPageResult {
   fetchedAt: string;
   redirected: number;
   bytes: number;
+  /** 命中缓存：正文不是这一轮抓的，`fetchedAt` 是当初抓的时间。 */
+  cached?: boolean;
+}
+
+/** 页缓存的键：去掉锚点、统一主机大小写，避免同一页因写法不同各存一份。 */
+export function pageCacheKey(rawUrl: string): string {
+  try {
+    const url = new URL(rawUrl.trim());
+    url.hash = "";
+    url.hostname = url.hostname.toLowerCase();
+    return `page:${url.toString()}`;
+  } catch {
+    return `page:${rawUrl.trim()}`;
+  }
 }
 
 export async function fetchPublicPage(
@@ -198,9 +243,18 @@ export async function fetchPublicPage(
   const maxChars = Math.min(Math.max(options.maxChars ?? 20_000, 1000), 100_000);
   const resolver = options.resolver ?? lookup;
   const fetchImpl = options.fetchImpl ?? fetch;
-  let current = await assertPublicUrl(rawUrl, resolver);
+  // 先校验原始 URL，再读缓存；否则恶意调用方可能用一个曾被缓存的私网 URL 绕过校验。
+  const validated = await assertPublicUrl(rawUrl, resolver);
+
+  // 缓存里存的是完整正文（CACHE_TEXT_LIMIT），这里按调用方的上限再截一次。
+  const cacheKey = pageCacheKey(validated.toString());
+  const hit = readWebCache<FetchPageResult>(cacheKey, WEB_PAGE_TTL_MS);
+  if (hit) {
+    return { ...hit.value, text: capText(hit.value.text, maxChars), cached: true };
+  }
+
+  let current = validated;
   let redirected = 0;
-  const startedAt = Date.now();
   while (true) {
     let response: Response;
     try {
@@ -228,9 +282,9 @@ export async function fetchPublicPage(
     const { bytes } = await readLimited(response);
     const body = new TextDecoder("utf-8", { fatal: false }).decode(bytes);
     const parsed = contentType.includes("text/plain")
-      ? { title: "", text: body.slice(0, maxChars), links: [] }
-      : parseHtmlPage(body, current.toString(), maxChars);
-    return {
+      ? { title: "", text: capText(body, CACHE_TEXT_LIMIT), links: [] }
+      : parseHtmlPage(body, current.toString(), CACHE_TEXT_LIMIT);
+    const result: FetchPageResult = {
       url: current.toString(),
       title: parsed.title,
       text: parsed.text,
@@ -239,6 +293,8 @@ export async function fetchPublicPage(
       redirected,
       bytes: bytes.byteLength,
     };
+    writeWebCache(cacheKey, result);
+    return { ...result, text: capText(parsed.text, maxChars) };
   }
 }
 
@@ -321,7 +377,129 @@ async function searchWeb(query: string, limit: number, fetchImpl: typeof fetch =
   return parseDuckDuckGoResults(await response.text(), limit);
 }
 
-export function webFetchTool(): MaxmaToolDescriptor {
+export interface HarvestedPage {
+  url: string;
+  title: string;
+  /** 正文摘录（≤ perPage）；抓取失败时为空串。 */
+  excerpt: string;
+  /** 对应第几条搜索命中（用于把摘录挂回结果行）。 */
+  hitIndex: number;
+  cached?: boolean;
+  error?: string;
+}
+
+function hostOf(url: string): string {
+  try {
+    return new URL(url).hostname.toLowerCase().replace(/^www\./, "");
+  } catch {
+    return "";
+  }
+}
+
+/** 按句末标点收尾的摘录：截在句子中间比不截更糟，模型会引半句话。 */
+export function excerptOf(text: string, limit: number): string {
+  const flat = text.replace(/\s+/g, " ").trim();
+  if (flat.length <= limit) return flat;
+  const window = flat.slice(0, limit);
+  const cutAt = Math.max(
+    window.lastIndexOf("。"),
+    window.lastIndexOf("！"),
+    window.lastIndexOf("？"),
+    window.lastIndexOf(". "),
+  );
+  return cutAt > limit * 0.6 ? window.slice(0, cutAt + 1) : `${window}…`;
+}
+
+/**
+ * 把搜索命中抓成正文摘录——「一次搜索拿到能引用的内容」是研究阶段的常态动作，
+ * 让模型为每条结果再单独 `web_fetch` 一次，等于把往返数翻倍。
+ *
+ * 同一域名只抓一条（同站两条结果通常讲同一件事）；单页 ≤ perPage、总量 ≤ totalChars；
+ * 有整体超时，超时就返回已抓到的部分，不因为一条慢页拖垮整次搜索。
+ */
+export async function harvestHits(
+  hits: readonly SearchHit[],
+  count: number,
+  options: {
+    fetchImpl?: typeof fetch;
+    resolver?: typeof lookup;
+    maxPerPage?: number;
+    totalChars?: number;
+    timeoutMs?: number;
+  } = {},
+): Promise<{ pages: HarvestedPage[]; attempted: number; timedOut: boolean }> {
+  const wanted = Math.min(Math.max(Math.floor(count), 0), SEARCH_HARVEST_MAX);
+  if (wanted === 0) return { pages: [], attempted: 0, timedOut: false };
+  const perPage = options.maxPerPage ?? HARVEST_PER_PAGE_CHARS;
+  const totalChars = options.totalChars ?? HARVEST_TOTAL_CHARS;
+
+  const picked: Array<{ hit: SearchHit; index: number }> = [];
+  const seenHosts = new Set<string>();
+  for (let index = 0; index < hits.length && picked.length < wanted; index += 1) {
+    const hit = hits[index];
+    if (!hit) continue;
+    const host = hostOf(hit.url);
+    if (!host || seenHosts.has(host)) continue;
+    seenHosts.add(host);
+    picked.push({ hit, index });
+  }
+
+  const settled: Array<{ index: number; page: HarvestedPage }> = [];
+  const jobs = picked.map(async ({ hit, index }) => {
+    try {
+      const page = await fetchPublicPage(hit.url, {
+        maxChars: perPage,
+        ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
+        ...(options.resolver ? { resolver: options.resolver } : {}),
+      });
+      // 摘录里不要带 "内容已截断" 这类标记：那是给完整抓取看的，塞进摘录会占掉正文的预算。
+      const body = page.text.replace(/\n*\[内容已截断，原始字符数：\d+\]\s*$/, "");
+      settled.push({
+        index,
+        page: {
+          url: page.url,
+          title: page.title || hit.title,
+          excerpt: excerptOf(body, perPage),
+          hitIndex: index,
+          ...(page.cached ? { cached: true } : {}),
+        },
+      });
+    } catch (error) {
+      settled.push({
+        index,
+        page: {
+          url: hit.url,
+          title: hit.title,
+          excerpt: "",
+          hitIndex: index,
+          error: error instanceof Error ? error.message : String(error),
+        },
+      });
+    }
+  });
+
+  let timedOut = false;
+  await Promise.race([
+    Promise.all(jobs),
+    new Promise<void>((resolve) => {
+      setTimeout(() => {
+        timedOut = true;
+        resolve();
+      }, options.timeoutMs ?? HARVEST_TIMEOUT_MS);
+    }),
+  ]);
+
+  const pages: HarvestedPage[] = [];
+  let used = 0;
+  for (const item of settled.sort((a, b) => a.index - b.index)) {
+    if (item.page.excerpt && used + item.page.excerpt.length > totalChars) continue;
+    used += item.page.excerpt.length;
+    pages.push(item.page);
+  }
+  return { pages, attempted: picked.length, timedOut };
+}
+
+export function webFetchTool(context?: { sessionId?: string }): MaxmaToolDescriptor {
   return {
     name: "web_fetch",
     label: "抓取网页",
@@ -336,17 +514,23 @@ export function webFetchTool(): MaxmaToolDescriptor {
       additionalProperties: false,
     },
     approval: "read",
-    async execute(_toolCallId, params) {
+    async execute(_toolCallId, params, signal) {
       try {
         const url = String(params.url ?? "").trim();
         if (!url) return textResult("url 不能为空。", { ok: false });
-        const page = await fetchPublicPage(url, { maxChars: Number(params.max_chars ?? 20_000) });
-        const header = [page.title || "(无标题)", page.url, `抓取时间：${page.fetchedAt}`].join("\n");
+        const page = await fetchPublicPage(url, { maxChars: Number(params.max_chars ?? 20_000), fetchImpl: withWebSignal(signal) });
+        if (context?.sessionId) recordWebFetch(context.sessionId, page.url);
+        const header = [
+          page.title || "(无标题)",
+          page.url,
+          `抓取时间：${page.fetchedAt}${page.cached ? "（命中缓存）" : ""}`,
+        ].join("\n");
         return textResult(`${header}\n\n${page.text}`, {
           ok: true,
           url: page.url,
           title: page.title,
           fetchedAt: page.fetchedAt,
+          ...(page.cached ? { cached: true } : {}),
           redirected: page.redirected,
           bytes: page.bytes,
           links: page.links,
@@ -358,36 +542,152 @@ export function webFetchTool(): MaxmaToolDescriptor {
   };
 }
 
-export function webSearchTool(): MaxmaToolDescriptor {
+export interface SearchResultRow extends SearchHit {
+  excerpt?: string;
+  fetchedUrl?: string;
+  harvestError?: string;
+  cached?: boolean;
+}
+
+export interface SearchPayload {
+  query: string;
+  fetchedAt: string;
+  results: SearchResultRow[];
+  /** 抓到的正文条数 / 计划抓取条数。 */
+  harvested: number;
+  attemptedHarvest: number;
+  harvestTimedOut?: boolean;
+  /** 实际抓到正文的 URL（来源账本按它登记）。 */
+  harvestedUrls: string[];
+}
+
+async function searchBroad(
+  query: string,
+  limit: number,
+  harvest: number,
+  options: { fetchImpl?: typeof fetch; resolver?: typeof lookup } = {},
+): Promise<SearchPayload> {
+  const hits = await searchWeb(query, limit, options.fetchImpl ?? fetch);
+  if (hits.length === 0) {
+    return { query, fetchedAt: new Date().toISOString(), results: [], harvested: 0, attemptedHarvest: 0, harvestedUrls: [] };
+  }
+  const { pages, attempted, timedOut } = await harvestHits(hits, harvest, {
+    ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
+    ...(options.resolver ? { resolver: options.resolver } : {}),
+  });
+  const byHit = new Map(pages.map((page) => [page.hitIndex, page]));
+  const results: SearchResultRow[] = hits.map((hit, index) => {
+    const page = byHit.get(index);
+    if (!page) return { ...hit };
+    return {
+      ...hit,
+      ...(page.excerpt ? { excerpt: page.excerpt } : {}),
+      ...(page.url !== hit.url ? { fetchedUrl: page.url } : {}),
+      ...(page.error ? { harvestError: page.error } : {}),
+      ...(page.cached ? { cached: true } : {}),
+    };
+  });
+  const harvestedUrls = pages.filter((page) => page.excerpt).map((page) => page.url);
+  return {
+    query,
+    fetchedAt: new Date().toISOString(),
+    results,
+    harvested: harvestedUrls.length,
+    attemptedHarvest: attempted,
+    ...(timedOut ? { harvestTimedOut: true } : {}),
+    harvestedUrls,
+  };
+}
+
+export interface PublicWebSearchOptions {
+  limit?: number;
+  harvest?: number;
+  fetchImpl?: typeof fetch;
+  resolver?: typeof lookup;
+}
+
+/** 供高层材料编排器复用的搜索入口：共用缓存、正文摘录和安全抓取实现。 */
+export async function searchPublicWeb(
+  query: string,
+  options: PublicWebSearchOptions = {},
+): Promise<{ payload: SearchPayload; cached: boolean }> {
+  const normalized = query.trim();
+  if (!normalized) throw new Error("query 不能为空");
+  const limit = Math.min(Math.max(Math.floor(options.limit ?? 8), 1), 10);
+  const harvestRaw = Number(options.harvest ?? SEARCH_HARVEST_DEFAULT);
+  const harvest = Number.isFinite(harvestRaw)
+    ? Math.min(Math.max(Math.floor(harvestRaw), 0), SEARCH_HARVEST_MAX)
+    : SEARCH_HARVEST_DEFAULT;
+  const cacheKey = `search:${normalized.toLowerCase()}|${limit}|${harvest}`;
+  const hit = readWebCache<SearchPayload>(cacheKey, WEB_SEARCH_TTL_MS);
+  if (hit) return { payload: hit.value, cached: true };
+  const payload = await searchBroad(normalized, limit, harvest, options);
+  writeWebCache(cacheKey, payload);
+  return { payload, cached: false };
+}
+
+function renderSearchText(payload: SearchPayload, cached: boolean): string {
+  const rows = payload.results.map((row, index) => {
+    const lines = [`${index + 1}. ${row.title}`, `   ${row.url}`];
+    if (row.snippet) lines.push(`   ${row.snippet}`);
+    if (row.excerpt) lines.push(`   正文摘录：${row.excerpt}`);
+    return lines.join("\n");
+  });
+  const note = payload.attemptedHarvest > 0
+    ? `（已抓取 ${payload.harvested}/${payload.attemptedHarvest} 条正文摘录${payload.harvestTimedOut ? "，部分超时" : ""}）`
+    : "";
+  return `搜索「${payload.query}」返回 ${payload.results.length} 条${cached ? "（命中缓存）" : ""}${note}：\n\n${rows.join("\n\n")}`;
+}
+
+export function webSearchTool(context?: { sessionId?: string }): MaxmaToolDescriptor {
   return {
     name: "web_search",
     label: "网页搜索",
-    description: "用 Bing 公开网页端点搜索，失败时回退 DuckDuckGo；返回标题、来源 URL 和摘要，不抓取正文。需要正文时继续调用 web_fetch。",
+    description:
+      "网页搜索：返回标题、URL 与摘要，并默认抓取前 2 条正文摘录；需要更完整的正文再用 web_fetch。",
     parameters: {
       type: "object",
       properties: {
         query: { type: "string", description: "搜索关键词" },
         limit: { type: "integer", minimum: 1, maximum: 10, description: "返回结果数，默认 8" },
+        harvest: { type: "integer", minimum: 0, maximum: SEARCH_HARVEST_MAX, description: "连带抓取的正文条数，默认 2；0 只要摘要" },
       },
       required: ["query"],
       additionalProperties: false,
     },
     approval: "read",
-    async execute(_toolCallId, params) {
+    async execute(_toolCallId, params, signal) {
       try {
         const query = String(params.query ?? "").trim();
         if (!query) return textResult("query 不能为空。", { ok: false });
         const limit = Math.min(Math.max(Number(params.limit ?? 8), 1), 10);
-        const hits = await searchWeb(query, limit);
-        if (hits.length === 0) {
-          return textResult(`没有搜到「${query}」的结果；可能是搜索端点限流，请稍后重试。`, { ok: true, query, results: [] });
+        const harvestRaw = Number(params.harvest ?? SEARCH_HARVEST_DEFAULT);
+        const harvest = Number.isFinite(harvestRaw)
+          ? Math.min(Math.max(Math.floor(harvestRaw), 0), SEARCH_HARVEST_MAX)
+          : SEARCH_HARVEST_DEFAULT;
+
+        const { payload, cached } = await searchPublicWeb(query, { limit, harvest, fetchImpl: withWebSignal(signal) });
+
+        // 缓存的正文当初也是真抓下来的，所以命中时照常登记来源账本。
+        if (context?.sessionId) {
+          recordWebSearch(context.sessionId, payload.results.map((row) => row.url));
+          for (const url of payload.harvestedUrls) recordWebFetch(context.sessionId, url);
         }
-        const lines = hits.map((hit, index) => `${index + 1}. ${hit.title}\n   ${hit.url}${hit.snippet ? `\n   ${hit.snippet}` : ""}`);
-        return textResult(`搜索「${query}」返回 ${hits.length} 条：\n\n${lines.join("\n\n")}`, {
+        if (payload.results.length === 0) {
+          return textResult(`没有搜到「${query}」的结果；可能是搜索端点限流，请稍后重试。`, {
+            ok: true,
+            query,
+            results: [],
+          });
+        }
+        return textResult(renderSearchText(payload, cached), {
           ok: true,
-          query,
-          fetchedAt: new Date().toISOString(),
-          results: hits,
+          query: payload.query,
+          fetchedAt: payload.fetchedAt,
+          cached,
+          harvested: payload.harvested,
+          attemptedHarvest: payload.attemptedHarvest,
+          results: payload.results,
         });
       } catch (error) {
         return textResult(`搜索失败：${error instanceof Error ? error.message : String(error)}`, { ok: false });

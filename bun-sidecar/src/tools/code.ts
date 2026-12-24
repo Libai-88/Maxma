@@ -57,9 +57,9 @@ export function codeSymbolsTool(cwd: string): MaxmaToolDescriptor {
     parameters: {
       type: "object",
       properties: {
-        path: { type: "string", description: "相对于当前工作区的文件路径；给 path 时列出该文件符号" },
-        query: { type: "string", description: "按符号名模糊检索；与 path 二选一" },
-        limit: { type: "integer", minimum: 1, maximum: 500, description: "最多返回多少条，默认 100" },
+        path: { type: "string", description: "文件路径，列该文件符号" },
+        query: { type: "string", description: "符号名模糊检索，与 path 二选一" },
+        limit: { type: "integer", minimum: 1, maximum: 500, description: "默认 100" },
       },
       additionalProperties: false,
     },

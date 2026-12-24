@@ -7,6 +7,7 @@
 import PptxGenJS from "pptxgenjs";
 
 import { sanitizePptxPackage } from "./pptx";
+import { loadMaterialImage } from "./material";
 
 const MAX_SLIDES = 80;
 const MAX_ELEMENTS = 80;
@@ -157,8 +158,23 @@ function addShapeElement(pptx: PptxGenJS, slide: PptxGenJS.Slide, element: DeckE
   slide.addShape(shape, options as never);
 }
 
-function addImageElement(pptx: PptxGenJS, slide: PptxGenJS.Slide, element: DeckElementLike): void {
-  const src = typeof element.src === "string" ? element.src : "";
+async function addImageElement(
+  pptx: PptxGenJS,
+  slide: PptxGenJS.Slide,
+  element: DeckElementLike,
+  sessionId?: string,
+): Promise<void> {
+  let src = typeof element.src === "string" ? element.src : "";
+  if (!src.startsWith("data:image/") && sessionId && typeof element.materialId === "string") {
+    const match = /^material:\/\/(mat_[a-z0-9]{1,32})$/.exec(src);
+    if (match && match[1] === element.materialId) {
+      try {
+        src = loadMaterialImage(sessionId, match[1]).dataUrl;
+      } catch {
+        return;
+      }
+    }
+  }
   if (!src.startsWith("data:image/") || src.length > MAX_IMAGE_CHARS) return;
   const x = inch(clamp(element.x, 0, -2000, 6000));
   const y = inch(clamp(element.y, 0, -2000, 6000));
@@ -243,7 +259,7 @@ function addChartElement(pptx: PptxGenJS, slide: PptxGenJS.Slide, element: DeckE
 }
 
 /** 校验并导出 DeckDoc；未知/不支持的元素被忽略，不阻断整份导出。 */
-export async function exportDeckToPptx(rawDeck: unknown): Promise<Buffer> {
+export async function exportDeckToPptx(rawDeck: unknown, sessionId?: string): Promise<Buffer> {
   if (!rawDeck || typeof rawDeck !== "object" || Array.isArray(rawDeck)) throw new Error("演示文稿数据格式不正确");
   const deck = rawDeck as DeckLike;
   const slides = Array.isArray(deck.slides) ? deck.slides.slice(0, MAX_SLIDES) : [];
@@ -269,7 +285,7 @@ export async function exportDeckToPptx(rawDeck: unknown): Promise<Buffer> {
       if (!element || typeof element !== "object" || element.hidden === true) continue;
       if (element.type === "text") addTextElement(pptx, slide, element, theme);
       else if (element.type === "shape") addShapeElement(pptx, slide, element);
-      else if (element.type === "image") addImageElement(pptx, slide, element);
+      else if (element.type === "image") await addImageElement(pptx, slide, element, sessionId);
       else if (element.type === "table") addTableElement(pptx, slide, element);
       else if (element.type === "chart") addChartElement(pptx, slide, element, theme);
     }

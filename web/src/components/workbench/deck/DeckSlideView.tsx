@@ -2,11 +2,14 @@
  * 幻灯片静态渲染：舞台、缩略图与演示模式共用同一份元素绘制。
  * 使用 CSS 绝对定位而不是 canvas，保证文字可选中、可缩放、导出时与屏幕一致。
  */
-import type { CSSProperties } from 'react'
+import { useEffect, useState, type CSSProperties } from 'react'
 
-import type { DeckAspect, DeckElement, DeckSlide, DeckTheme } from '@/types/deck'
+import { api } from '@/api'
+import type { DeckAspect, DeckElement, DeckImageElement, DeckSlide, DeckTheme } from '@/types/deck'
+import { useSessionStore } from '@/stores/session'
 import { DECK_FONT_STACK } from '@/lib/deckThemes'
 import { deckStageSize } from '@/lib/deckLayouts'
+import { isMaterialDeckImageRef } from '@/lib/deckLayoutEngine'
 import {
   computeAxisTicks,
   computeBarRects,
@@ -119,6 +122,49 @@ function ChartContent({ element, theme }: { element: Extract<DeckElement, { type
   )
 }
 
+function materialIdOf(element: DeckImageElement): string {
+  if (element.materialId) return element.materialId
+  return isMaterialDeckImageRef(element.src) ? element.src.slice('material://'.length) : ''
+}
+
+function DeckImageContent({ element }: { element: DeckImageElement }) {
+  const sessionId = useSessionStore((state) => state.sessionId)
+  const materialId = materialIdOf(element)
+  const [resolvedSrc, setResolvedSrc] = useState(() => isMaterialDeckImageRef(element.src) ? '' : element.src)
+
+  useEffect(() => {
+    if (!materialId || !sessionId || !isMaterialDeckImageRef(element.src)) {
+      setResolvedSrc(element.src)
+      return
+    }
+    let active = true
+    setResolvedSrc('')
+    void api.getMaterial(sessionId, materialId).then(({ material }) => {
+      if (active && material.kind === 'image' && material.content.startsWith('data:image/')) {
+        setResolvedSrc(material.content)
+      }
+    }).catch(() => {
+      if (active) setResolvedSrc('')
+    })
+    return () => { active = false }
+  }, [element.src, materialId, sessionId])
+
+  return (
+    <div style={{ ...FILL, borderRadius: element.radius ?? 0, overflow: 'hidden' }}>
+      {resolvedSrc ? (
+        <img
+          src={resolvedSrc}
+          alt={element.alt}
+          draggable={false}
+          style={{ width: '100%', height: '100%', objectFit: element.fit, display: 'block' }}
+        />
+      ) : (
+        <div aria-label="图片材料加载中" style={{ ...FILL, background: 'var(--nd-paper-sunken)' }} />
+      )}
+    </div>
+  )
+}
+
 function ElementContent({ element, theme }: { element: DeckElement; theme: DeckTheme }) {
   if (element.type === 'text') {
     const style: CSSProperties = {
@@ -175,18 +221,7 @@ function ElementContent({ element, theme }: { element: DeckElement; theme: DeckT
       />
     )
   }
-  if (element.type === 'image') {
-    return (
-      <div style={{ ...FILL, borderRadius: element.radius ?? 0, overflow: 'hidden' }}>
-        <img
-          src={element.src}
-          alt={element.alt}
-          draggable={false}
-          style={{ width: '100%', height: '100%', objectFit: element.fit, display: 'block' }}
-        />
-      </div>
-    )
-  }
+  if (element.type === 'image') return <DeckImageContent element={element} />
   if (element.type === 'table') {
     return (
       <div style={{ ...FILL, overflow: 'hidden' }}>

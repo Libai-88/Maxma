@@ -77,6 +77,14 @@ export interface BrowserCapture {
   height: number
 }
 
+export interface BrowserPageIdentity {
+  tabId: string
+  url: string
+}
+
+export type BrowserPageCapture = BrowserCapture & BrowserPageIdentity & { title: string }
+export type BrowserPageSelection = BrowserPageIdentity & { title: string; text: string }
+
 export interface BrowserPickedElement {
   selector: string
   tag: string
@@ -177,7 +185,9 @@ export interface MaxmaBrowserBridge {
   reload: () => Promise<void>
   stop: () => Promise<void>
   external: () => Promise<void>
-  capture: () => Promise<BrowserCapture>
+  capture(): Promise<BrowserCapture>
+  capture(expected: BrowserPageIdentity): Promise<BrowserPageCapture>
+  readSelection?: (expected: BrowserPageIdentity) => Promise<BrowserPageSelection>
   pickElement: () => Promise<BrowserPickedElement | null>
   diagnostics: () => Promise<BrowserDiagnostics>
   handleDialog: (payload: { accept: boolean; promptText?: string }) => Promise<BrowserDiagnostics>
@@ -199,6 +209,23 @@ export interface DesktopPopoutPayload {
   title?: string
 }
 
+export interface DesktopProcessHealth {
+  name: 'backend' | 'sidecar' | 'browser' | 'worker'
+  pid?: number
+  status: 'starting' | 'ready' | 'stopped' | 'failed' | 'restarting'
+  startedAt?: number
+  restartCount: number
+  lastExitCode?: number
+  lastError?: string
+}
+
+export interface DesktopSupervisorBridge {
+  getHealth: () => Promise<{ processes: DesktopProcessHealth[] }>
+  restart: (name: DesktopProcessHealth['name']) => Promise<{ ok: boolean; processes: DesktopProcessHealth[] }>
+  onEvent?: (callback: (health: DesktopProcessHealth[]) => void) => void
+  offEvent?: () => void
+}
+
 export interface MaxmaDesktopBridge {
   platform?: string
   pickPath: (kind: 'file' | 'folder') => Promise<DesktopPickResult>
@@ -207,6 +234,7 @@ export interface MaxmaDesktopBridge {
   notify?: (payload: DesktopNotifyPayload) => Promise<{ shown: boolean; reason?: string }>
   openPopout?: (payload: DesktopPopoutPayload) => Promise<{ ok: boolean }>
   browser?: MaxmaBrowserBridge
+  supervisor?: DesktopSupervisorBridge
 }
 
 declare global {

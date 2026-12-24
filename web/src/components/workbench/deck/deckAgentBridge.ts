@@ -9,8 +9,12 @@ import { useSessionStore } from '@/stores/session'
 import { useWorkbenchStore } from '@/stores/workbench'
 import type { DeckDoc, DeckSummary } from '@/types/deck'
 import { normalizeDeckDoc } from '@/lib/deckLayouts'
+import { loadDeck, saveActiveDeckId, saveDeck } from '@/lib/deckStorage'
+import { chunkDeckOperations } from '@/lib/deckChunks'
 import { summarizeDeck } from '@/lib/deckOperations'
+import { applyDeckOperations, type DeckApplyResult } from '@/lib/deckOperations'
 import { auditDeck } from '@/lib/deckAudit'
+import { exportRubricBlockers } from '@/lib/deckRubric'
 import { preflightDeck } from '@/lib/deckPreflight'
 import { renderDeckSlides } from '@/lib/deckSnapshot'
 import { iconPngDataUrl, searchDeckIcons } from '@/lib/deckIcons'
@@ -25,11 +29,37 @@ import {
   type RunbookSummary,
 } from '@/lib/runbook'
 import type { DeckAgentController } from './useDeck'
+import { contentBaseRevision } from './deckRevision'
 
 const CONTROLLER_WAIT_MS = 6_000
 const POLL_INTERVAL_MS = 50
 const HANDLED_KEY_PREFIX = 'maxma.deck.handled.'
 const HANDLED_TTL_MS = 5 * 60 * 1000
+
+/**
+ * 渲染端的一次命令往返度量：收到 deck_command → 回 deck_agent_result。
+ * 只留最近 50 条在内存里，供 `window.__maxmaDeckPerf()` 读取；
+ * 单次 apply 慢在"等面板挂载"还是"应用+重渲"，看这组数比看总耗时有意义。
+ */
+export interface DeckAgentPerfSample {
+  action: string
+  ms: number
+  argsChars: number
+  resultChars: number
+  ok: boolean
+}
+
+const PERF_SAMPLE_LIMIT = 50
+const perfSamples: DeckAgentPerfSample[] = []
+
+export function deckAgentPerfSamples(): DeckAgentPerfSample[] {
+  return perfSamples.slice()
+}
+
+function recordDeckPerfSample(sample: DeckAgentPerfSample): void {
+  perfSamples.push(sample)
+  if (perfSamples.length > PERF_SAMPLE_LIMIT) perfSamples.shift()
+}
 
 type DeckAgentResponse =
   | { ok: true; result: unknown }
@@ -143,6 +173,14 @@ async function prepareDeckOperations(operations: unknown, deck: DeckDoc): Promis
   return out
 }
 
+/** 让浏览器画一帧：分批投影之间必须真的让出一次渲染，否则用户看不到逐批出现。 */
+function nextFrame(): Promise<void> {
+  return new Promise((resolve) => {
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => resolve())
+    else setTimeout(resolve, 0)
+  })
+}
+
 async function executeDeckAgentAction(
   action: unknown,
   args: unknown,
@@ -188,12 +226,26 @@ async function executeDeckAgentAction(
       const rawList = Array.isArray(rawArgs.operations) ? rawArgs.operations : []
       const runbookOps = rawList.filter(isrunbookOp)
       const contentOps = rawList.filter((item) => !isrunbookOp(item))
+      const operations = await prepareDeckOperations(contentOps, before)
+      if (Array.isArray(operations) && operations.length > 0) {
+        // CAS applies to the invocation's original Deck. Runbook projection below advances
+        // the local revision before content chunks are applied.
+        applyDeckOperations(before, operations as readonly unknown[], {
+          ...(typeof baseRevision === 'number' ? { baseRevision } : {}),
+          defaultSlideId: controller.getSelectedSlideId(),
+        })
+      }
       if (runbookOps.length > 0) {
-        let nextrunbook = before.runbook
+        let nextRunbook = before.runbook
         for (const operation of runbookOps) {
-          nextrunbook = applyRunbookOperation(nextrunbook, operation as Record<string, unknown>)
+          nextRunbook = applyRunbookOperation(nextRunbook, operation as Record<string, unknown>)
         }
-        before = controller.updaterunbook(nextrunbook!)
+        // 先用候选 runbook 做闸门判断，失败时不把研究记录半提交到真实面板。
+        if (contentOps.some((item) => CONTENT_OPS.has(String((item as { op?: unknown } | null)?.op ?? '')))) {
+          const blockers = buildBlockers(nextRunbook)
+          if (blockers.length > 0) throw new Error(blockers.map((item) => item.message).join('；'))
+        }
+        before = controller.updaterunbook(nextRunbook!)
       }
       if (contentOps.some((item) => CONTENT_OPS.has(String((item as { op?: unknown } | null)?.op ?? '')))) {
         const blockers = buildBlockers(before.runbook)
@@ -201,7 +253,6 @@ async function executeDeckAgentAction(
           throw new Error(blockers.map((item) => item.message).join('；'))
         }
       }
-      const operations = await prepareDeckOperations(contentOps, before)
       let result: {
         changed: boolean
         addedSlideIds: string[]
@@ -228,9 +279,47 @@ async function executeDeckAgentAction(
           deck: current,
         }
       } else {
-        const applied = controller.applyOperations(operations, baseRevision)
-        if (!applied) throw new Error('演示文稿尚未加载')
-        result = applied as unknown as typeof result
+        const opList = operations as readonly unknown[]
+        // 先整批校验（纯函数、无副作用）：任何一条不合法就整批拒绝，避免分批投影留下半份结果。
+        applyDeckOperations(before, opList, {
+          defaultSlideId: controller.getSelectedSlideId(),
+        })
+        const chunks = chunkDeckOperations(opList)
+        const merged = {
+          changed: false,
+          addedSlideIds: [] as string[],
+          addedElementIds: [] as string[],
+          touchedSlideIds: [] as string[],
+          messages: [] as string[],
+          selectedSlideId: controller.getSelectedSlideId(),
+        }
+        let final: (DeckApplyResult & { deck: DeckDoc; summary: DeckSummary }) | null = null
+        for (let index = 0; index < chunks.length; index += 1) {
+          const applied = controller.applyOperations(
+            chunks[index]!,
+            index === 0
+              ? { history: true, ...(typeof contentBaseRevision(baseRevision, runbookOps.length > 0) === 'number'
+                ? { baseRevision: contentBaseRevision(baseRevision, runbookOps.length > 0) } : {}) }
+              : { history: false },
+          )
+          if (!applied) throw new Error('演示文稿尚未加载')
+          merged.changed = merged.changed || applied.changed
+          merged.addedSlideIds.push(...applied.addedSlideIds)
+          merged.addedElementIds.push(...applied.addedElementIds)
+          merged.touchedSlideIds.push(...applied.touchedSlideIds)
+          merged.messages.push(...applied.messages)
+          if (applied.selectedSlideId) merged.selectedSlideId = applied.selectedSlideId
+          final = applied
+          // 一批一批亮给用户看：一次工具调用仍只回一个结果，但页面是逐批出现的。
+          if (index < chunks.length - 1) await nextFrame()
+        }
+        if (!final) throw new Error('演示文稿尚未加载')
+        result = {
+          ...merged,
+          revision: final.deck.revision,
+          summary: final.summary,
+          deck: final.deck,
+        }
       }
       return {
         ok: true,
@@ -258,7 +347,7 @@ async function executeDeckAgentAction(
       const deck = controller.getDeck()
       if (!deck) throw new Error('演示文稿尚未加载')
       const scale = typeof rawArgs.scale === 'number' && Number.isFinite(rawArgs.scale)
-        ? Math.min(2, Math.max(1, rawArgs.scale))
+        ? Math.min(2, Math.max(0.5, rawArgs.scale))
         : 1.25
       const slides = await renderDeckSlides(deck, rawArgs.indexes, scale)
       const latest = controller.getDeck() ?? deck
@@ -270,13 +359,16 @@ async function executeDeckAgentAction(
           revision: deck.revision,
           slides,
           runbook: runbookOf(reviewed),
+          deck: reviewed,
         },
       }
     }
     if (action === 'export') {
       const snapshot = controller.exportSnapshot()
       const report = preflightDeck(snapshot.deck)
-      const RunbookBlockers = exportBlockers(snapshot.deck.runbook, snapshot.deck.revision)
+      const designReview = auditDeck(snapshot.deck)
+      const rubricBlockers = exportRubricBlockers(designReview.issues)
+      const RunbookBlockers = exportBlockers(snapshot.deck.runbook, snapshot.deck.revision, rubricBlockers)
       return {
         ok: true,
         result: {
@@ -291,7 +383,7 @@ async function executeDeckAgentAction(
             blockerCount: report.blockers.length + RunbookBlockers.length,
             warningCount: report.warnings.length,
           },
-          designReview: auditDeck(snapshot.deck),
+          designReview,
           runbook: runbookOf(snapshot.deck),
         },
       }
@@ -325,6 +417,7 @@ export interface DeckAgentGlobal {
 declare global {
   interface Window {
     __maxmaDeckAgent?: DeckAgentGlobal
+    __maxmaDeckPerf?: () => DeckAgentPerfSample[]
   }
 }
 
@@ -332,6 +425,7 @@ if (typeof window !== 'undefined') {
   window.__maxmaDeckAgent = {
     execute: (action, args = {}, sessionId) => executeDeckAgentAction(action, args, sessionId),
   }
+  window.__maxmaDeckPerf = deckAgentPerfSamples
 }
 
 function handledByWindow(requestId: string): string | null {
@@ -408,55 +502,93 @@ export function applyRemoteDeckPatch(sessionId: string, payload: unknown): boole
   const requestId = typeof record.request_id === 'string' ? record.request_id : ''
   if (requestId && handledHere(requestId)) return false
   if (!record.deck || typeof record.deck !== 'object') return false
-  const candidate = normalizeDeckDoc(record.deck)
-  const controller = controllers.get(normalizeDeckSessionKey(sessionId))
-  if (!controller) return false
+  const rawDeck = record.deck as { id?: unknown; updatedAt?: unknown }
   const baseUpdatedAt = typeof record.base_updated_at === 'number' && Number.isFinite(record.base_updated_at)
     ? record.base_updated_at
     : null
-  return controller.commitRemote(candidate, baseUpdatedAt)
+  const sessionKey = normalizeDeckSessionKey(sessionId)
+  const controller = controllers.get(sessionKey)
+  const showing = controller?.getDeck()
+  if (controller && showing && typeof rawDeck.id === 'string' && rawDeck.id === showing.id) {
+    // 同一份文稿：先按时间戳挡掉自己推上去的回声和陈旧补丁，省掉一次整篇归一化。
+    if (baseUpdatedAt === null && typeof rawDeck.updatedAt === 'number' && rawDeck.updatedAt <= showing.updatedAt) {
+      return false
+    }
+    return controller.commitRemote(normalizeDeckDoc(record.deck), baseUpdatedAt)
+  }
+  // 面板没在显示这份文稿（未挂载，或看的是另一份）：存进 IndexedDB 并设为该会话的活动文稿，
+  // 下次打开演示面板就直接是 Agent 改过的那份。
+  void adoptRemoteDeck(sessionKey, normalizeDeckDoc(record.deck))
+  return false
+}
+
+async function adoptRemoteDeck(sessionKey: string, candidate: DeckDoc): Promise<void> {
+  try {
+    const existing = await loadDeck(candidate.id)
+    if (existing && existing.updatedAt >= candidate.updatedAt) return
+    await saveDeck(candidate, sessionKey)
+    saveActiveDeckId(sessionKey, candidate.id)
+  } catch {
+    /* 存不进去就算了：面板下次打开仍会按自己的 IndexedDB 显示 */
+  }
 }
 
 export async function handleDeckAgentCommand(
   sessionId: string,
   payload: DeckAgentRequestPayload,
   respond: (result: DeckAgentCommandResult) => void,
-  sendPatch?: (patch: { request_id: string; deck: DeckDoc; base_updated_at?: number }) => void,
 ): Promise<void> {
   const requestId = typeof payload.request_id === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(payload.request_id)
     ? payload.request_id
     : ''
   if (!requestId) return
   const action = typeof payload.action === 'string' ? payload.action : ''
+  const startedAt = performance.now()
+  const argsChars = (() => {
+    try { return JSON.stringify(payload.args ?? {}).length } catch { return 0 }
+  })()
+  const emit = (result: DeckAgentCommandResult) => {
+    respond(result)
+    let resultChars = 0
+    try { resultChars = JSON.stringify(result).length } catch { /* 忽略不可序列化 */ }
+    recordDeckPerfSample({
+      action,
+      ms: Math.round(performance.now() - startedAt),
+      argsChars,
+      resultChars,
+      ok: !result.error,
+    })
+  }
   try {
-    const result = await runInOneWindow(requestId, () =>
-      executeDeckAgentAction(action, payload.args, sessionId))
+    const result = await runInOneWindow(requestId, async () => {
+      const executed = await executeDeckAgentAction(action, payload.args, sessionId)
+      if (executed.ok && ['create', 'import', 'apply', 'render'].includes(action)) {
+        const deck = (executed.result as { deck?: DeckDoc } | null)?.deck
+        const sessionKey = normalizeDeckSessionKey(sessionId)
+        const controller = controllers.get(sessionKey)
+        if (!deck || !controller || sessionKey !== normalizeDeckSessionKey(currentSessionKey())) {
+          throw new Error('演示面板未能保持连接，Agent 修改未确认写入')
+        }
+        await controller.flushCanonical(deck)
+      }
+      return executed
+    })
     if (result === null) return
     if (!result.ok) {
-      respond({ request_id: requestId, error: result.error })
+      emit({ request_id: requestId, error: result.error })
       return
     }
     const raw = result.result as Record<string, unknown> | null
     if (action === 'export') {
-      respond({ request_id: requestId, result: raw ?? {} })
+      emit({ request_id: requestId, result: raw ?? {} })
       return
     }
-    const deck = raw?.deck
     const publicResult: Record<string, unknown> = { ...(raw ?? {}) }
     delete publicResult.deck
     delete publicResult.baseUpdatedAt
-    respond({ request_id: requestId, result: publicResult })
-    if (action === 'apply' && sendPatch && deck && typeof deck === 'object') {
-      sendPatch({
-        request_id: requestId,
-        deck: deck as DeckDoc,
-        ...(typeof raw?.baseUpdatedAt === 'number' && Number.isFinite(raw.baseUpdatedAt)
-          ? { base_updated_at: raw.baseUpdatedAt }
-          : {}),
-      })
-    }
+    emit({ request_id: requestId, result: publicResult })
   } catch (error) {
-    respond({
+    emit({
       request_id: requestId,
       error: error instanceof Error ? error.message : String(error),
     })

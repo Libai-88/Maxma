@@ -84,6 +84,7 @@ export interface DesignTextElement extends DesignElementBase {
 export interface DesignImageElement extends DesignElementBase {
   type: 'image'
   assetId: string
+  materialId?: string
   alt: string
   fit: CanvasImageFit
   radius: number

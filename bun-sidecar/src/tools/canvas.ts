@@ -9,10 +9,31 @@ import fs from "node:fs";
 import path from "node:path";
 
 import type { MaxmaToolDescriptor, MaxmaToolResult } from "./descriptor";
+import { documentReceipt } from "./tool-receipt";
 import { PathPolicy } from "../kernel/path-policy";
 import { canvasCommandBroker, type CanvasCommandReply } from "./canvas-broker";
+import { runCanvasHeadless } from "../canvas/headless";
 import { requestUserAnswer } from "./ask-user";
+import {
+  confirmFastMode,
+  confirmSkipStages,
+  guardedSkipStages,
+  hasOperation,
+  hasResearchInCall,
+  operationRecords,
+  researchGateFailure,
+  researchSourceFailure,
+  sanitizeSkipOperations,
+  skipReason,
+  wantsFastMode,
+  type RunbookSnapshot,
+} from "./runbook-gates";
 import { attachExperienceMemories, loadExperienceMemoriesOnce } from "./experience-memories";
+import { loadMaterialImage } from "./material";
+import {
+  acknowledgeMaterialResearch,
+  pendingMaterialResearch,
+} from "./material-research-ledger";
 
 const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
 const MAX_INLINE_IMAGE_CHARS = 5_000_000;
@@ -30,6 +51,8 @@ export interface CanvasToolContext {
   cwd?: string;
   pathPolicy?: PathPolicy;
   sendEvent: (sessionId: string, event: { type: string; payload: Record<string, unknown> }) => void;
+  /** 读取会话实时权限档位（capability_get 用来判断写入是否需要审批）。 */
+  getPermissionMode?: () => string;
 }
 
 function checkCanvasPath(
@@ -49,9 +72,11 @@ function checkCanvasPath(
   return decision.resolved ?? (path.isAbsolute(rawPath) ? path.resolve(rawPath) : path.resolve(base, rawPath));
 }
 
-function text(value: unknown): MaxmaToolResult {
+function text(value: unknown, details?: unknown): MaxmaToolResult {
+  // 紧凑 JSON：缩进对模型没有收益，却让每次回执多付一倍上下文。
   return {
-    content: [{ type: "text", text: typeof value === "string" ? value : JSON.stringify(value, null, 2) }],
+    content: [{ type: "text", text: typeof value === "string" ? value : JSON.stringify(value) }],
+    ...(details === undefined ? {} : { details }),
   };
 }
 
@@ -63,6 +88,47 @@ function replyOrThrow(reply: CanvasCommandReply): unknown {
   if (!reply.ok) throw new Error(reply.error || "画布命令失败");
   return reply.result;
 }
+
+async function canvasCommandRaw(
+  context: CanvasToolContext,
+  action: "read" | "apply" | "export",
+  args: Record<string, unknown>,
+  timeoutMs?: number,
+): Promise<unknown> {
+  if (canvasCommandBroker.panelAbsent(context.sessionId)) {
+    const headless = await runCanvasHeadless(context, action, args);
+    if (!headless.ok) throw new Error(headless.error);
+    return headless.result;
+  }
+  return replyOrThrow(await canvasCommandBroker.request(
+    context.sessionId,
+    action,
+    args,
+    context.sendEvent,
+    timeoutMs,
+  ));
+}
+
+/** 把材料研究结果自动落进画布 runbook；只同步一次，不增加新的面板入口。 */
+async function syncMaterialResearch(context: CanvasToolContext): Promise<void> {
+  const operation = pendingMaterialResearch(context.sessionId, "canvas");
+  if (!operation) return;
+  await canvasCommandRaw(context, "apply", { operations: [operation] });
+  acknowledgeMaterialResearch(context.sessionId, "canvas", operation);
+}
+
+async function canvasCommand(
+  context: CanvasToolContext,
+  action: "read" | "apply" | "export",
+  args: Record<string, unknown>,
+  timeoutMs?: number,
+): Promise<unknown> {
+  await syncMaterialResearch(context);
+  return canvasCommandRaw(context, action, args, timeoutMs);
+}
+
+/** 供统一运行时入口与 LLM 工具共用同一份画布命令执行体。 */
+export { canvasCommand as runCanvasCommand };
 
 function readImageDataUrl(
   imagePath: string,
@@ -83,7 +149,7 @@ function readImageDataUrl(
   };
 }
 
-function attachImages(operations: unknown, cwd?: string, policy?: PathPolicy): Record<string, unknown>[] {
+function attachImages(operations: unknown, context: CanvasToolContext): Record<string, unknown>[] {
   if (!Array.isArray(operations)) throw new Error("operations 必须是数组");
   return operations.map((raw, index) => {
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
@@ -91,11 +157,19 @@ function attachImages(operations: unknown, cwd?: string, policy?: PathPolicy): R
     }
     const operation = { ...(raw as Record<string, unknown>) };
     if (operation.op !== "add_image") return operation;
+    const materialId = typeof operation.materialId === "string" ? operation.materialId.trim() : "";
+    if (materialId) {
+      const image = loadMaterialImage(context.sessionId, materialId);
+      operation.dataUrl = image.dataUrl;
+      operation.fileName = image.title;
+      operation.materialId = materialId;
+      return operation;
+    }
     const imagePath = operation.imagePath;
     if (typeof imagePath !== "string" || !imagePath.trim()) {
-      throw new Error(`operations[${index}] add_image 需要 imagePath`);
+      throw new Error(`operations[${index}] add_image 需要 imagePath 或 materialId`);
     }
-    const { dataUrl, fileName } = readImageDataUrl(imagePath.trim(), cwd, policy);
+    const { dataUrl, fileName } = readImageDataUrl(imagePath.trim(), context.cwd, context.pathPolicy);
     operation.dataUrl = dataUrl;
     operation.fileName = fileName;
     delete operation.imagePath;
@@ -129,20 +203,15 @@ export function canvasReadTool(context: CanvasToolContext): MaxmaToolDescriptor 
     name: "canvas_read",
     label: "读取设计画布",
     description:
-      "读取当前设计画布：画板尺寸/背景、元素 id/类型/坐标/文字与颜色、当前选区。改画布前先调用，不要猜 id 或坐标。",
+      "改前先读画布尺寸、背景、元素 id/坐标/文字与选区，不要猜 id。",
     parameters: { type: "object", properties: {}, additionalProperties: false },
     approval: "read",
     async execute(_toolCallId, rawParams): Promise<MaxmaToolResult> {
       const params = parseArgs(rawParams);
       try {
-        const result = replyOrThrow(await canvasCommandBroker.request(
-          context.sessionId,
-          "read",
-          params,
-          context.sendEvent,
-        ));
+        const result = await canvasCommand(context, "read", params);
         const memories = await loadExperienceMemoriesOnce(context.sessionId, "canvas");
-        return text(attachExperienceMemories({ ok: true, project: result }, memories));
+        return text(attachExperienceMemories({ ok: true, project: result }, memories), documentReceipt(context.sessionId, "canvas", result, _toolCallId));
       } catch (error) {
         return failure(error instanceof Error ? error.message : String(error));
       }
@@ -155,8 +224,7 @@ export function canvasApplyTool(context: CanvasToolContext): MaxmaToolDescriptor
     name: "canvas_apply",
     label: "编辑设计画布",
     description:
-      "编辑当前设计画布（海报/封面/配图）：operations 原子执行并留一条撤销。" +
-      "操作：rename、preset、artboard、add_text、add_shape、add_image、update、remove、duplicate、reorder、group/ungroup、align/distribute、clear；细节见技能 canvas。",
+      "原子批量编辑画布并留一条撤销：rename、artboard、add_text、add_shape、add_image（materialId 或 imagePath）、update、remove、group 等，见技能 canvas。",
     parameters: {
       type: "object",
       properties: {
@@ -164,7 +232,6 @@ export function canvasApplyTool(context: CanvasToolContext): MaxmaToolDescriptor
           type: "array",
           minItems: 1,
           maxItems: 60,
-          description: "按顺序执行的操作列表；完整构图应合并为一次调用。",
           items: { type: "object", required: ["op"], additionalProperties: true },
         },
       },
@@ -175,36 +242,38 @@ export function canvasApplyTool(context: CanvasToolContext): MaxmaToolDescriptor
     async execute(_toolCallId, rawParams): Promise<MaxmaToolResult> {
       const params = parseArgs(rawParams);
       try {
-        const rawOperations = Array.isArray(params.operations) ? params.operations : [];
-        const wantsApproval = rawOperations.some((item) => (
-          item && typeof item === "object" && !Array.isArray(item)
-          && (item as { op?: unknown }).op === "approve_outline"
-        ));
+        await syncMaterialResearch(context);
+        const rawOperations = operationRecords(params.operations);
+        const wantsApproval = hasOperation(rawOperations, "approve_outline");
+        const skipStages = guardedSkipStages(rawOperations);
+        const fastMode = wantsFastMode(rawOperations);
+        const writesOutline = hasOperation(rawOperations, "set_outline");
+        const addsResearch = hasOperation(rawOperations, "add_research");
+
+        const sourceFailure = addsResearch ? researchSourceFailure(context, rawOperations) : null;
+        if (sourceFailure) return failure(sourceFailure);
+
+        let runbook: RunbookSnapshot | undefined;
+        if (wantsApproval || skipStages.length > 0 || fastMode || writesOutline) {
+          const read = await canvasCommandRaw(context, "read", {}) as { runbook?: RunbookSnapshot };
+          runbook = read.runbook;
+        }
+
+        if (writesOutline) {
+          const blocked = researchGateFailure(runbook, { hasResearchInCall: hasResearchInCall(rawOperations) });
+          if (blocked) return failure(blocked);
+        }
+
         if (wantsApproval) {
-          const read = replyOrThrow(await canvasCommandBroker.request(
-            context.sessionId,
-            "read",
-            {},
-            context.sendEvent,
-          )) as {
-            runbook?: {
-              plan?: Array<{ title?: string; point?: string; layout?: string }>;
-              researchCount?: number;
-              skipped?: string[];
-            };
-          };
-          const runbook = read.runbook;
           if (!runbook) return failure("当前画布没有工作流状态，无法确认方案");
-          const plan = Array.isArray(runbook.plan) ? runbook.plan : [];
+          const plan = Array.isArray(runbook.plan) ? runbook.plan as Array<Record<string, unknown>> : [];
           if (plan.length === 0) return failure("还没有方案：先用 canvas_apply set_outline 写入构图要点");
-          const skipped = Array.isArray(runbook.skipped) ? runbook.skipped : [];
-          if ((runbook.researchCount ?? 0) === 0 && !skipped.includes("research")) {
-            return failure("还没有记录研究：先用 web_search/web_fetch 查参考并 add_research；或 skip_stage stages=[\"research\"]");
-          }
+          const researchBlocked = researchGateFailure(runbook, { hasResearchInCall: false });
+          if (researchBlocked) return failure(researchBlocked);
           const lines = plan.slice(0, 20).map((item, index) => {
-            const title = item.title ?? "";
-            const point = item.point ? ` — ${item.point}` : "";
-            const layout = item.layout ? ` [${item.layout}]` : "";
+            const title = typeof item.title === "string" ? item.title : "";
+            const point = item.point ? ` — ${String(item.point)}` : "";
+            const layout = item.layout ? ` [${String(item.layout)}]` : "";
             return `${index + 1}. ${title}${point}${layout}`;
           });
           const answer = await requestUserAnswer({
@@ -219,13 +288,41 @@ export function canvasApplyTool(context: CanvasToolContext): MaxmaToolDescriptor
             return failure(`方案尚未确认。按用户意见修改 set_outline 后重新 approve_outline。`);
           }
         }
-        const operations = attachImages(params.operations, context.cwd, context.pathPolicy);
-        const result = replyOrThrow(await canvasCommandBroker.request(
-          context.sessionId,
-          "apply",
-          { operations },
-          context.sendEvent,
-        )) as {
+
+        let approvedSkips: string[] = [];
+        if (skipStages.length > 0) {
+          const confirmed = await confirmSkipStages({
+            sessionId: context.sessionId,
+            toolName: "canvas_apply",
+            stages: skipStages,
+            reason: skipReason(rawOperations),
+            sendEvent: context.sendEvent,
+          });
+          if (!confirmed) {
+            return failure(
+              "跳过未获用户确认：先把该阶段做完（研究用 web_search/web_fetch + add_research；方案用 set_outline + approve_outline），" +
+              "或让用户明确同意跳过。",
+            );
+          }
+          approvedSkips = skipStages;
+        }
+
+        if (fastMode) {
+          const confirmed = await confirmFastMode({
+            sessionId: context.sessionId,
+            toolName: "canvas_apply",
+            sendEvent: context.sendEvent,
+          });
+          if (!confirmed) {
+            return failure("快速模式未获用户确认：按引导模式推进（对齐 → 研究 → 方案 → 制作 → 核对），或继续问用户。");
+          }
+        }
+
+        const operations = sanitizeSkipOperations(
+          attachImages(params.operations, context),
+          approvedSkips,
+        );
+        const result = await canvasCommandRaw(context, "apply", { operations }) as {
           changed?: boolean;
           selectedId?: string | null;
           addedIds?: string[];
@@ -233,12 +330,13 @@ export function canvasApplyTool(context: CanvasToolContext): MaxmaToolDescriptor
           summary?: unknown;
           project?: unknown;
         };
+        const receipt = documentReceipt(context.sessionId, "canvas", result, _toolCallId);
         delete result.project;
         return text({
           ok: true,
           ...result,
-          hint: "画布已经更新；需要视觉确认时调用 canvas_export 查看导出图，不要只说“已完成”。",
-        });
+          hint: "画布已经更新；研究材料已自动写入 runbook。图片继续直接使用 runbook.researchMaterialIds / material_research 返回的 materialId；需要视觉确认时调用 canvas_export 查看导出图。",
+        }, receipt);
       } catch (error) {
         return failure(error instanceof Error ? error.message : String(error));
       }
@@ -251,14 +349,13 @@ export function canvasExportTool(context: CanvasToolContext): MaxmaToolDescripto
     name: "canvas_export",
     label: "导出设计画布",
     description:
-      "按画板尺寸导出 PNG（默认写到 canvas-exports/）并把图片返回给你做视觉检查；" +
-      "imagePath 可指定路径，toChat=true 放进对话输入框。",
+      "导出画板 PNG 供视觉检查（默认 canvas-exports/）。",
     parameters: {
       type: "object",
       properties: {
-        imagePath: { type: "string", description: "可选：导出 PNG 的绝对路径或相对工作区路径" },
-        toChat: { type: "boolean", description: "是否把 PNG 放进当前会话输入框（默认 false）" },
-        includePreview: { type: "boolean", description: "是否把 PNG 返回给模型查看（默认 true）" },
+        imagePath: { type: "string", description: "导出路径" },
+        toChat: { type: "boolean", description: "放进对话输入框，默认 false" },
+        includePreview: { type: "boolean", description: "返回预览图给模型，默认 true" },
       },
       additionalProperties: false,
     },
@@ -266,12 +363,7 @@ export function canvasExportTool(context: CanvasToolContext): MaxmaToolDescripto
     async execute(_toolCallId, rawParams): Promise<MaxmaToolResult> {
       const params = parseArgs(rawParams);
       try {
-        const result = replyOrThrow(await canvasCommandBroker.request(
-          context.sessionId,
-          "export",
-          { toChat: params.toChat === true },
-          context.sendEvent,
-        )) as {
+        const result = await canvasCommand(context, "export", { toChat: params.toChat === true }) as {
           name?: string;
           width?: number;
           height?: number;
@@ -307,7 +399,7 @@ export function canvasExportTool(context: CanvasToolContext): MaxmaToolDescripto
             mimeType: "image/png",
           });
         }
-        return { content: blocks, details: { path: written, width: result.width, height: result.height } };
+        return { content: blocks, details: { path: written, width: result.width, height: result.height, ...documentReceipt(context.sessionId, "canvas", result, _toolCallId) } };
       } catch (error) {
         return failure(error instanceof Error ? error.message : String(error));
       }

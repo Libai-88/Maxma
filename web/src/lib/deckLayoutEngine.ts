@@ -71,8 +71,16 @@ export const DECK_SLIDE_LAYOUTS = [
   ...DECK_IMAGE_LAYOUTS,
 ] as const
 
+const MATERIAL_IMAGE_REF = /^material:\/\/mat_[a-z0-9]{1,32}$/
+
+export function isMaterialDeckImageRef(src: unknown): src is string {
+  return typeof src === 'string' && MATERIAL_IMAGE_REF.test(src)
+}
+
 export function isValidDeckImageSrc(src: unknown): src is string {
-  return typeof src === 'string' && src.startsWith('data:image/') && src.length <= MAX_IMAGE_SRC
+  return typeof src === 'string'
+    && (src.startsWith('data:image/') || isMaterialDeckImageRef(src))
+    && src.length <= MAX_IMAGE_SRC
 }
 
 function stageSize(aspect: DeckAspect): { width: number; height: number } {
@@ -99,6 +107,7 @@ function imageElement(
   alt: string,
   box: Box,
   fit: 'cover' | 'contain',
+  materialId?: string,
 ): DeckImageElement {
   return {
     id: newId('el'),
@@ -114,6 +123,7 @@ function imageElement(
     src,
     alt,
     fit,
+    ...(materialId ? { materialId } : {}),
   }
 }
 
@@ -127,7 +137,7 @@ interface CleanSeed {
   attribution: string
   table?: { rows: string[][]; headerRow: boolean }
   chart?: { chartType: DeckChartElement['chartType']; labels: string[]; series: DeckChartElement['series'] }
-  image?: { src: string; alt: string; caption: string; fit: 'cover' | 'contain' }
+  image?: { src: string; alt: string; caption: string; fit: 'cover' | 'contain'; materialId?: string }
 }
 
 function cleanSeed(seed: DeckSlideSeed): CleanSeed {
@@ -180,6 +190,9 @@ function cleanSeed(seed: DeckSlideSeed): CleanSeed {
       alt: clip(rawImage.alt, 200),
       caption: clip(rawImage.caption, 240),
       fit: rawImage.fit === 'contain' ? 'contain' : 'cover',
+      ...(typeof rawImage.materialId === 'string' && rawImage.materialId.trim()
+        ? { materialId: rawImage.materialId.trim().slice(0, 160) }
+        : {}),
     }
   }
   return cleaned
@@ -456,7 +469,7 @@ function layoutImageSplit(ctx: LayoutContext, seed: CleanSeed, side: 'left' | 'r
 
   elements.push(imageElement('image', image.src, image.alt, {
     x: imageX, y: imageY, width: imageWidth, height: imageHeight,
-  }, image.fit))
+  }, image.fit, image.materialId))
   if (image.caption) {
     elements.push(textElement('caption', image.caption, {
       x: imageX, y: imageY + imageHeight + 8, width: imageWidth, height: captionHeight,
@@ -486,7 +499,7 @@ function layoutImageTop(ctx: LayoutContext, seed: CleanSeed): DeckElement[] {
   const captionHeight = image.caption ? 34 : 0
   elements.push(imageElement('image', image.src, image.alt, {
     x: box.x, y: box.y, width: box.width, height: imageHeight,
-  }, image.fit))
+  }, image.fit, image.materialId))
   if (image.caption) {
     elements.push(textElement('caption', image.caption, {
       x: box.x, y: box.y + imageHeight + 8, width: box.width, height: captionHeight,
@@ -509,7 +522,7 @@ function layoutImageCover(ctx: LayoutContext, seed: CleanSeed): DeckElement[] {
   const { theme, W, H } = ctx
   const titleTop = Math.round(H * 0.42)
   const elements: DeckElement[] = [
-    imageElement('image', image.src, image.alt, { x: 0, y: 0, width: W, height: H }, 'cover'),
+    imageElement('image', image.src, image.alt, { x: 0, y: 0, width: W, height: H }, 'cover', image.materialId),
     shapeElement('scrim', 'rect', { x: 0, y: 0, width: W, height: H }, theme.background, 0.62),
     shapeElement('accent-bar', 'rect', { x: DECK_GRID.marginX, y: titleTop - 26, width: 96, height: 6 }, theme.accent),
     textElement('title', seed.title, {

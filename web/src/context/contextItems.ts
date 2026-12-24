@@ -26,6 +26,7 @@ export const CONTEXT_KINDS = [
   'command-output',
   'web-link',
   'workbench-annotation',
+  'session-material',
 ] as const
 
 export type ContextKind = typeof CONTEXT_KINDS[number]
@@ -182,6 +183,7 @@ export function kindLabel(kind: ContextKind): string {
     case 'command-output': return '命令输出'
     case 'web-link': return '网页链接'
     case 'workbench-annotation': return '工作台批注'
+    case 'session-material': return '会话材料'
     default: return kind
   }
 }

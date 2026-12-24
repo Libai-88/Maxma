@@ -2,13 +2,13 @@
  * 工作台素材库状态（zustand 单例）。
  *
  * 列表与 IndexedDB 对账；待投递队列只在内存里保存，由画布/演示面板消费。
- * 素材本体及预览都来自列表里的 WorkbenchAsset，消费方无需重新读取源文件。
+ * 素材从库内取用；会话材料仅将本次插入内容放入队列，不写入素材库。
  */
 import { create } from 'zustand'
 
 import { MAX_ASSET_ITEMS, normalizeAssetRecord } from '@/lib/assetLibrary'
 import { deleteStoredAsset, listStoredAssets, putStoredAsset } from '@/lib/assetStorage'
-import type { AssetDelivery, AssetDeliveryTarget, WorkbenchAsset } from '@/types/assets'
+import type { AssetDelivery, AssetDeliveryTarget, PaneInsertContent, WorkbenchAsset } from '@/types/assets'
 import { generateUUID } from '@/utils/env'
 
 const MAX_DELIVERIES = 20
@@ -30,6 +30,7 @@ interface AssetState {
   upsert: (asset: WorkbenchAsset) => Promise<void>
   remove: (id: string) => Promise<void>
   queueDelivery: (assetId: string, target: AssetDeliveryTarget, sessionKey: string) => string | null
+  queueMaterialDelivery: (materialId: string, content: PaneInsertContent, target: AssetDeliveryTarget, sessionId: string) => string | null
   completeDelivery: (id: string) => void
 }
 
@@ -82,22 +83,29 @@ export const useAssetStore = create<AssetState>()((set, get) => {
     await deleteStoredAsset(id)
   }
 
-  function queueDelivery(assetId: string, target: AssetDeliveryTarget, sessionKey: string): string | null {
-    if (!get().items.some((item) => item.id === assetId)) return null
-    const key = normalizeAssetDeliverySessionKey(sessionKey)
+  function queue(
+    source: { assetId: string } | { materialId: string; content: PaneInsertContent },
+    target: AssetDeliveryTarget,
+    sessionKey: string,
+  ): string {
     const existing = get().deliveries.find((item) => (
-      item.assetId === assetId && item.target === target && item.sessionKey === key
+      item.target === target && item.sessionKey === sessionKey
+      && ('assetId' in source ? item.assetId === source.assetId : item.materialId === source.materialId)
     ))
     if (existing) return existing.id
-    const delivery: AssetDelivery = {
-      id: generateUUID(),
-      assetId,
-      target,
-      sessionKey: key,
-      createdAt: Date.now(),
-    }
+    const delivery: AssetDelivery = { id: generateUUID(), ...source, target, sessionKey, createdAt: Date.now() }
     set({ deliveries: [...get().deliveries, delivery].slice(-MAX_DELIVERIES) })
     return delivery.id
+  }
+
+  function queueDelivery(assetId: string, target: AssetDeliveryTarget, sessionKey: string): string | null {
+    if (!get().items.some((item) => item.id === assetId)) return null
+    return queue({ assetId }, target, normalizeAssetDeliverySessionKey(sessionKey))
+  }
+
+  function queueMaterialDelivery(materialId: string, content: PaneInsertContent, target: AssetDeliveryTarget, sessionId: string): string | null {
+    if (!materialId || !sessionId || normalizeAssetDeliverySessionKey(sessionId) !== sessionId) return null
+    return queue({ materialId, content }, target, sessionId)
   }
 
   function completeDelivery(id: string): void {
@@ -115,6 +123,7 @@ export const useAssetStore = create<AssetState>()((set, get) => {
     upsert,
     remove,
     queueDelivery,
+    queueMaterialDelivery,
     completeDelivery,
   }
 })

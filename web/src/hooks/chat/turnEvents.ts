@@ -16,6 +16,8 @@
  * 两处都在是设计使然：会话状态在 `currentTurn` 为 null 时也要更新。
  */
 
+import { parseToolReceipt } from '@/lib/objectReferences'
+import { notifyMaterialAdded } from '@/lib/materialUpdates'
 import type {
   ArtifactEvent,
   AskUserEvent,
@@ -272,6 +274,10 @@ switch (event.type) {
   }
 
   case 'tool_end': {
+    const receipt = parseToolReceipt(event.payload.tool_data, event.payload.run_id)
+    if (receipt?.references.some((reference) => reference.kind === 'material')) {
+      notifyMaterialAdded(sid)
+    }
     const endCallId = event.payload.tool_call_id
     const tc = findToolCallByCallId(turn.events, endCallId) ?? findRunningTool(turn.events, event.payload.tool_name)
     if (tc) {
@@ -283,6 +289,7 @@ switch (event.type) {
         _toolUpdateBuffers.delete(key)
         _toolUpdatePending.delete(key)
       }
+      if (receipt) tc.receipt = receipt
       tc.output = event.payload.output
       tc.elapsed = event.payload.elapsed ?? null
       tc.status = 'done'

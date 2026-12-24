@@ -130,6 +130,8 @@ export function createSessionsRouteContext(app: Hono, deps: SessionsDeps): Sessi
   // 否则所有 :sessionId 子路由对旧前端/历史会话一律 404（真机复现：
   // 后端重启后 /messages、/state、/thinking-levels 全 404，聊天发不出）。
   const rehydrateMw = (subroutes: boolean): MiddlewareHandler => async (c: any, next: any) => {
+    // 删除历史文件不需要启动内核会话；清空消息等子路由仍需恢复。
+    if (c.req.method === "DELETE" && /^\/api\/sessions\/[^/]+\/?$/.test(c.req.path)) return next();
     const raw = c.req.param("sessionId");
     const sid = normalizeSessionId(raw);
     // 非 hex（含 /batch-delete 这类固定路由名）不碰：让原路由自己的校验/逻辑决定。

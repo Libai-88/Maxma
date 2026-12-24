@@ -15,6 +15,7 @@
 import * as path from "node:path";
 import * as fs from "node:fs/promises";
 import type { MaxmaToolDescriptor } from "./descriptor";
+import { memoryReceipt, type MemoryReceiptContext } from "./memory-receipt";
 import { readDoc, safeKey, shortHash, writeDoc } from "./memory-doc";
 import { memoryFilePath, projectMemoryDir, sessionMemoryDir, localTimestamp } from "./memory";
 
@@ -50,7 +51,7 @@ const rememberSchema = {
   additionalProperties: false,
 } as const;
 
-export function registerRememberMemoryTool(): MaxmaToolDescriptor {
+export function registerRememberMemoryTool(context?: MemoryReceiptContext): MaxmaToolDescriptor {
   return {
     name: "remember_memory",
     label: "记住记忆",
@@ -81,7 +82,7 @@ export function registerRememberMemoryTool(): MaxmaToolDescriptor {
           return { content: [{ type: "text", text: "该会话事件已存在,跳过重复写入。" }], details: { stored: false, reason: "duplicate" } };
         }
         await fs.appendFile(file, `${JSON.stringify({ id, content, category, updatedAt: localTimestamp() })}\n`, "utf8");
-        return { content: [{ type: "text", text: `已记住（会话 ${key}）: ${content}` }], details: { stored: true, id, scope, key } };
+        return { content: [{ type: "text", text: `已记住（会话 ${key}）: ${content}` }], details: { stored: true, id, scope, key, ...memoryReceipt(context, { id, description: content, category, scope, source: key }) } };
       }
 
       if (scope === "project") {
@@ -97,7 +98,7 @@ export function registerRememberMemoryTool(): MaxmaToolDescriptor {
         }
         fresh[id] = entry;
         await writeDoc(file, fresh);
-        return { content: [{ type: "text", text: `已记住（项目 ${key}）: ${content}` }], details: { stored: true, id, scope, key } };
+        return { content: [{ type: "text", text: `已记住（项目 ${key}）: ${content}` }], details: { stored: true, id, scope, key, ...memoryReceipt(context, { id, description: content, category, scope, source: key }) } };
       }
 
       const file = memoryFilePath();
@@ -112,7 +113,7 @@ export function registerRememberMemoryTool(): MaxmaToolDescriptor {
       }
       fresh[id] = entry;
       await writeDoc(file, fresh);
-      return { content: [{ type: "text", text: `已记住: ${content}` }], details: { stored: true, id, scope } };
+      return { content: [{ type: "text", text: `已记住: ${content}` }], details: { stored: true, id, scope, ...memoryReceipt(context, { id, description: content, category, scope }) } };
     },
   };
 }

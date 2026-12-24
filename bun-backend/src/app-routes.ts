@@ -14,6 +14,7 @@ import { getApiDataDir } from "./app-paths";
 import { send as rpcSend, sendError as rpcSendError } from "./rpc";
 import type { KernelRpcResult } from "./routes/chat-ws";
 import type { PiPendingPlan, PiSessionRecord } from "../../bun-sidecar/src/kernel/bridge-pi";
+import type { SessionRuntimeRegistry } from "./services/session-runtime";
 import { registerMagpieRoutes } from "./services/magpie";
 import type { ConnectorRegistry } from "./services/connector-registry";
 import type { CoworkOrchestrator } from "./services/cowork-orchestrator";
@@ -26,6 +27,7 @@ import { createActivityRoutes } from "./routes/activity";
 import { createAnnotationRoutes } from "./routes/annotations";
 import { appendAuditRecord, createAuditLogRoutes } from "./routes/audit-log";
 import { createCapabilitiesRoutes } from "./routes/capabilities";
+import { createCapabilityDocsRoutes } from "./routes/capability-docs";
 import { createCodeIndexRoutes } from "./routes/code-index";
 import { createCollabRoutes } from "./routes/collab";
 import { createCoreRoutes } from "./routes/core";
@@ -36,6 +38,7 @@ import { createCoworkProjectRoutes } from "./routes/cowork-projects";
 import { createCoworkScheduleRoutes } from "./routes/cowork-schedules";
 import { createDiagnosticsRoutes } from "./routes/diagnostics";
 import { createDocIndexRoutes } from "./routes/doc-index";
+import { createDocumentRoutes } from "./routes/docs";
 import { createEvolutionRoutes } from "./routes/evolution";
 import { createExtensionMarketRoutes } from "./routes/extension-market";
 import { createExtensionsRoutes } from "./routes/extensions";
@@ -44,6 +47,7 @@ import { createGenUiSpikeRoutes } from "./routes/genui-spike";
 import { createGitRoutes } from "./routes/git";
 import { createHardwareRoutes } from "./routes/hardware";
 import { createMaxmaBlockerRoutes } from "./routes/maxma-blocker";
+import { createMaterialRoutes } from "./routes/materials";
 import { createMcpRoutes } from "./routes/mcp";
 import { collectMcpTools } from "./routes/mcp/probe";
 import { createMcpTestRoutes } from "./routes/mcp-test";
@@ -51,12 +55,17 @@ import { createMemoryRoutes } from "./routes/memory";
 import { createMetricsRoutes } from "./routes/metrics-route";
 import { createNewsRoutes } from "./routes/news";
 import { createOnboardingRoutes } from "./routes/onboarding";
+import { createObjectRoutes } from "./routes/objects";
 import { createPackagesRoutes } from "./routes/packages";
 import { createPersonaRoutes } from "./routes/persona";
-import { createPluginsRoutes } from "./routes/plugins";
+import { createCapabilityPluginRoutes, createPluginsRoutes } from "./routes/plugins";
+import { getDefaultPluginRegistry } from "../../bun-sidecar/src/plugins/plugin-registry";
+import { ensureCapabilityPluginServiceReady } from "./services/plugin-registry";
 import { createProvidersRoutes } from "./routes/providers";
+import { createResearchRoutes } from "./routes/research";
 import { createModelAuthRoutes } from "./routes/model-auth";
 import { createRestartRoutes } from "./routes/restart";
+import { createRuntimeRoutes } from "./routes/runtime";
 import { createRulesRoutes } from "./routes/rules";
 import { createSecurityRoutes } from "./routes/security";
 import { createSessionCompressRoutes } from "./routes/session-compress";
@@ -80,6 +89,11 @@ export interface AppRouteDeps {
   hubPlans: Map<string, PiPendingPlan>;
   callKernelRpc: (method: string, params: Record<string, unknown>) => Promise<KernelRpcResult>;
   kernelEventSink: (sessionId: string, event: { type: string; payload: Record<string, unknown> }) => void;
+  broadcastEvent: (sessionId: string, event: { type: string; payload: Record<string, unknown> }) => void;
+  runtimeRegistry: SessionRuntimeRegistry;
+  seenClientMsgIds?: Map<string, string[]>;
+  onSessionDeleted: (sessionId: string) => void;
+  ensureLiveSession: (sessionId: string) => Promise<{ ok: boolean; error?: string }>;
   ensureCoworkStore: () => CoworkStore;
   ensureCoworkOrchestrator: () => CoworkOrchestrator;
   ensureCoworkScheduler: () => CoworkScheduler;
@@ -88,8 +102,11 @@ export interface AppRouteDeps {
 }
 
 export function mountAppRoutes(deps: AppRouteDeps): void {
-  const { app, version, hubSessions, hubPlans, callKernelRpc, kernelEventSink } = deps;
+  const { app, version, hubSessions, hubPlans, callKernelRpc, kernelEventSink, runtimeRegistry, ensureLiveSession } = deps;
   const { ensureCoworkStore, ensureCoworkOrchestrator, ensureCoworkScheduler, ensureConnectorRegistry, coworkEnabled } = deps;
+  // 同步注册内置插件与能力 overlay（保证 /api/capabilities 首请求即可见），后台加载受信任目录插件。
+  getDefaultPluginRegistry();
+  void ensureCapabilityPluginServiceReady();
   // 核心路由（2.0：health / auth token；2.5b：health 四部件完整版）
   app.route(
     "/",
@@ -151,11 +168,31 @@ export function mountAppRoutes(deps: AppRouteDeps): void {
 app.route("/", createExtensionsRoutes());
 app.route("/", createExtensionMarketRoutes());
   app.route("/", createRestartRoutes());
+  app.route("/", createRuntimeRoutes({
+    sessions: hubSessions,
+    registry: runtimeRegistry,
+    ensureLiveSession,
+    seenClientMsgIds: deps.seenClientMsgIds,
+    callRpc: callKernelRpc,
+    broadcast: (sid, event) => deps.broadcastEvent(sid, { type: event.type, payload: (event.payload ?? {}) as Record<string, unknown> }),
+    emitKernelEvent: (sid, event) => kernelEventSink(sid, { type: event.type, payload: event.payload ?? {} }),
+  }));
   app.route("/", createUploadRoutes());
   app.route("/", createPluginsRoutes());
+  app.route("/", createCapabilityPluginRoutes({ sessionCount: () => hubSessions.size }));
   app.route("/", createFileRoutes());
   app.route("/", createWorkspaceRoutes());
   app.route("/", createDeckRoutes());
+  app.route("/", createMaterialRoutes({ hasLiveSession: (sessionId) => hubSessions.has(sessionId) }));
+  app.route("/", createResearchRoutes({ hasLiveSession: (sessionId) => hubSessions.has(sessionId) }));
+  app.route("/", createDocumentRoutes({
+    hasLiveSession: (sessionId) => hubSessions.has(sessionId),
+    onDocumentSaved: (sessionId, kind, payload) => {
+      if (kind === "deck") deps.broadcastEvent(sessionId, { type: "deck_project_patch", payload });
+      else deps.broadcastEvent(sessionId, { type: "canvas_project_patch", payload });
+    },
+  }));
+  app.route("/", createObjectRoutes({ hasLiveSession: (sessionId) => hubSessions.has(sessionId) }));
   app.route("/", createSecurityRoutes());
   app.route("/", createGitRoutes());
   app.route("/", createCodeIndexRoutes());
@@ -189,6 +226,7 @@ app.route("/", createExtensionMarketRoutes());
   }));
 
   // 2.5c：capabilities 聚合 + skills/discovered 桩（endpoints 由 app.routes 派生）
+  app.route("/", createCapabilityDocsRoutes({ permissionModeOf: (sessionId) => hubSessions.get(sessionId)?.permissionMode }));
   app.route(
     "/",
     createCapabilitiesRoutes({
@@ -208,8 +246,10 @@ app.route("/", createExtensionMarketRoutes());
         io: { send: rpcSend, sendError: rpcSendError, sendEvent: kernelEventSink },
         sessions: hubSessions,
         pendingPlans: hubPlans,
+        runtimeRegistry,
       },
-      audit: (type, target, targetId, detail) => {
+      onSessionDeleted: deps.onSessionDeleted,
+      audit: (type, target, targetId, detail, status: string = "ok") => {
         try {
           const now = new Date();
           const p = (n: number) => String(n).padStart(2, "0");
@@ -222,7 +262,7 @@ app.route("/", createExtensionMarketRoutes());
             target,
             target_id: targetId,
             detail,
-            status: "ok",
+            status,
           });
         } catch (err) {
           console.warn(`[audit] 写入审计日志失败: ${String(err)}`);

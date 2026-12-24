@@ -30,6 +30,19 @@ export interface MaxmaToolResult {
   details?: unknown;
 }
 
+/** Agent 可区分的四类工具失败：可重试、需要用户确认、能力不可用、输入/前置条件不合法。 */
+export type ToolFailureKind = "retryable" | "needs_confirmation" | "unavailable" | "invalid_input";
+
+export interface ToolFailurePayload {
+  ok: false;
+  failureKind: ToolFailureKind;
+  code: string;
+  error: string;
+  retryable: boolean;
+  needsUser: boolean;
+  hint?: string;
+}
+
 /** 单段文本结果：所有只产出 text 的工具共用的构造。 */
 export function textResult(text: string, details?: unknown): MaxmaToolResult {
   return { content: [{ type: "text", text }], details };
@@ -52,6 +65,11 @@ export interface MaxmaToolDescriptor {
   parameters: Record<string, unknown>;
   /** 审批倾向：read（只读）/ write（有写入副作用）。 */
   approval: "read" | "write";
+  /**
+   * 结果字符预算（缺省 `DEFAULT_RESULT_MAX_CHARS`）。
+   * 只作用于模型可见的文本结果；`details` 不受影响。读全量明细的工具应显式放宽。
+   */
+  resultBudget?: { maxChars?: number; minArrayItems?: number };
   /** 执行体。返回 Promise<MaxmaToolResult>。 */
-  execute(toolCallId: string, params: Record<string, unknown>): Promise<MaxmaToolResult>;
+  execute(toolCallId: string, params: Record<string, unknown>, signal?: AbortSignal): Promise<MaxmaToolResult>;
 }

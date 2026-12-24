@@ -20,9 +20,20 @@ interface PendingCanvasCommand {
 }
 
 const DEFAULT_TIMEOUT_MS = 20_000;
+const ABSENT_COOLDOWN_MS = 60_000;
 
 export class CanvasCommandBroker {
   private readonly pending = new Map<string, PendingCanvasCommand>();
+  private readonly absentUntil = new Map<string, number>();
+
+  panelAbsent(sessionId: string): boolean {
+    const until = this.absentUntil.get(sessionId) ?? 0;
+    if (until <= Date.now()) {
+      this.absentUntil.delete(sessionId);
+      return false;
+    }
+    return true;
+  }
 
   /** 发命令并等回执；超时/没有前端连接都返回可读错误，不 reject。 */
   request(
@@ -36,6 +47,7 @@ export class CanvasCommandBroker {
     return new Promise((resolve) => {
       const timer = setTimeout(() => {
         this.pending.delete(requestId);
+        this.absentUntil.set(sessionId, Date.now() + ABSENT_COOLDOWN_MS);
         resolve({
           ok: false,
           error:

@@ -24,6 +24,7 @@ import { createExtensionUiBridge, type ExtensionUiBridge } from "../extension-ui
 import { mapPiAgentEventToMaxma, type PiDoneGuard } from "../events";
 import { nonEmptyStringList } from "../path-policy";
 import { createRequestFingerprintEpoch, createRequestFingerprintSecret } from "../request-telemetry";
+import { appendTurnMetric, ensureTurnMetrics, measureToolResult } from "../turn-metrics";
 
 import { resolvePiModel, registerMaxmaModelCatalog, resolveMaxmaModelScope, type MaxmaModelCatalogEntry } from "../model";
 import { loadPersonaSystemPrompt } from "../persona-prompt";
@@ -49,7 +50,7 @@ import { findPersistedSession, normalizeSessionId } from "../session-catalog";
 // 已抽到 kernel/bridge/shared.ts（体量棘轮）。放在独立文件是为了打断类型环：
 // bridge/*.ts 需要 PiSessionRecord，若类型留在这里就会形成
 // bridge-pi → bridge/x → bridge-pi。
-import { MAX_TOOL_CALLS_PER_TURN } from "./shared";
+import { turnToolBudget } from "./shared";
 import type { PiBridgeDeps, PiBridgeIo, PiSessionRecord, RpcContext } from "./shared";
 import {
   rpcModelAuthProviders,
@@ -70,8 +71,13 @@ export function subscribePiSession(
   io: PiBridgeIo,
 ): () => void {
   record.io = io;
+  // 工具开始时刻：只为本订阅读的工具耗时服务，按 toolCallId 配对，超限即分批淘汰。
+  const toolStartedAt = new Map<string, number>();
+  const TOOL_TIMER_LIMIT = 256;
   return record.session.subscribe((event: unknown) => {
     const out = record.io;
+    // 非 create_session 路径（手写 record、恢复流程）可能还没挂游标；缺了就补一个。
+    const metrics = ensureTurnMetrics(record);
     const incoming = event as {
       type?: string;
       entry?: { type?: string; kind?: string };
@@ -87,7 +93,30 @@ export function subscribePiSession(
     if (eventType === "message_start" && isAssistantMessage) {
       record.modelRequestStartedAt = performance.now();
       record.latestRequestTelemetry = null;
+      metrics.rounds += 1;
     }
+
+    // 度量游标：工具调用与结果体量按事件累加，回合终态一次性落盘（见 turn-metrics.ts）。
+    const flushTurnMetrics = (outcome: "done" | "error" | "limit", reason?: string) => {
+      if (metrics.flushed) return;
+      metrics.flushed = true;
+      const model = record.session.model;
+      appendTurnMetric({
+        at: Date.now(),
+        sessionId,
+        outcome,
+        ...(reason ? { reason } : {}),
+        rounds: metrics.rounds,
+        toolCalls: metrics.toolCalls,
+        toolResultChars: metrics.toolResultChars,
+        toolImageChars: metrics.toolImageChars,
+        toolNames: { ...metrics.toolNames },
+        toolMs: { ...metrics.toolMs },
+        wallMs: Date.now() - metrics.startedAt,
+        ...(model?.id ? { model: model.id } : {}),
+        ...(model?.provider ? { provider: model.provider } : {}),
+      });
+    };
 
     // Idle recap calls contribute to usage but must never leak generated content or tool events.
     if (record.suppressEvents) {
@@ -131,9 +160,53 @@ export function subscribePiSession(
     }
 
     if (eventType === "message_end" && !isAssistantMessage && !isVisibleCustomEnd) return;
+    if (eventType === "tool_execution_end") {
+      const size = measureToolResult((incoming as { result?: unknown }).result);
+      metrics.toolResultChars += size.chars;
+      metrics.toolImageChars += size.imageChars;
+      const callId = typeof (incoming as { toolCallId?: unknown }).toolCallId === "string"
+        ? (incoming as { toolCallId: string }).toolCallId
+        : "";
+      const startedAt = callId ? toolStartedAt.get(callId) : undefined;
+      if (callId) toolStartedAt.delete(callId);
+      if (startedAt !== undefined) {
+        const toolName = typeof (incoming as { toolName?: unknown }).toolName === "string"
+          ? (incoming as { toolName: string }).toolName
+          : "unknown";
+        metrics.toolMs[toolName] = (metrics.toolMs[toolName] ?? 0) + Math.round(performance.now() - startedAt);
+      }
+    }
     if (eventType === "tool_execution_start") {
       record.toolCallCount += 1;
-      if (record.toolCallCount > MAX_TOOL_CALLS_PER_TURN) {
+      const toolName = typeof (incoming as { toolName?: unknown }).toolName === "string"
+        ? (incoming as { toolName: string }).toolName
+        : "unknown";
+      metrics.toolCalls += 1;
+      metrics.toolNames[toolName] = (metrics.toolNames[toolName] ?? 0) + 1;
+      const startCallId = typeof (incoming as { toolCallId?: unknown }).toolCallId === "string"
+        ? (incoming as { toolCallId: string }).toolCallId
+        : "";
+      if (startCallId) {
+        toolStartedAt.set(startCallId, performance.now());
+        while (toolStartedAt.size > TOOL_TIMER_LIMIT) {
+          const oldest = toolStartedAt.keys().next();
+          if (oldest.done) break;
+          toolStartedAt.delete(oldest.value);
+        }
+      }
+      const budget = turnToolBudget(metrics.toolNames);
+      if (record.toolCallCount === Math.max(1, Math.floor(budget * 0.7)) && !metrics.budgetWarned) {
+        metrics.budgetWarned = true;
+        out.sendEvent(sessionId, {
+          type: "notice",
+          payload: {
+            level: "warning",
+            source: "budget",
+            message: `本轮已用 ${record.toolCallCount}/${budget} 次工具调用；到上限会停在当前步骤，进度保留，点“重试”可接着做。`,
+          },
+        });
+      }
+      if (record.toolCallCount > budget) {
         const guard = record.currentGuard;
         if (guard && !guard.done) {
           guard.done = true;
@@ -141,10 +214,11 @@ export function subscribePiSession(
             type: "error",
             payload: {
               code: "TOOL_LOOP_LIMIT",
-              message: `工具调用次数超过上限（${MAX_TOOL_CALLS_PER_TURN}），已终止本轮`,
+              message: `已达本轮工具调用上限（${budget} 次）：进度都保留着，点“重试”会接着做完。`,
             },
           });
           out.sendEvent(sessionId, { type: "done", payload: {} });
+          flushTurnMetrics("limit", "TOOL_LOOP_LIMIT");
           void record.session.abort().catch(() => {});
         }
         return;
@@ -162,6 +236,11 @@ export function subscribePiSession(
       requestTelemetry: isAssistantEnd ? record.latestRequestTelemetry : null,
     });
     if (mapped) out.sendEvent(sessionId, mapped);
+    if (mapped?.type === "done" || eventType === "agent_settled") flushTurnMetrics("done");
+    if (mapped?.type === "error") {
+      const code = typeof mapped.payload?.code === "string" ? mapped.payload.code : "AGENT_ERROR";
+      flushTurnMetrics(code === "TOOL_LOOP_LIMIT" ? "limit" : "error", code);
+    }
     if (isAssistantEnd) {
       record.modelRequestStartedAt = null;
       record.latestRequestTelemetry = null;

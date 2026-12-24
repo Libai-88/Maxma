@@ -14,8 +14,12 @@ import { randomUUID } from "node:crypto";
 import type { MaxmaToolDescriptor, MaxmaToolResult } from "./descriptor";
 import { maxmaDataRoot } from "../kernel/project-paths";
 import { PathPolicy } from "../kernel/path-policy";
+import { addMaterial } from "../store/agent-store";
+import { materialReceipt } from "./tool-receipt";
+import { startSessionMaterialJob } from "./session-material-jobs";
 
 export interface BrowserToolContext {
+  sessionId?: string;
   cwd?: string;
   pathPolicy?: PathPolicy;
 }
@@ -93,7 +97,7 @@ function text(value: string): MaxmaToolResult {
 async function callBrowser(
   action: string,
   args: Record<string, unknown>,
-  options?: { saveScreenshotTo?: string; context?: BrowserToolContext },
+  options?: { saveScreenshotTo?: string; saveMaterial?: boolean; context?: BrowserToolContext; signal?: AbortSignal },
 ): Promise<MaxmaToolResult> {
   const config = await readConfig();
   if (!config) {
@@ -101,6 +105,9 @@ async function callBrowser(
   }
   let response: Response;
   const requestId = randomUUID();
+  const timeout = AbortSignal.timeout(15_000);
+  const signal = options?.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
+  if (options?.signal?.aborted) return text("会话已删除，截图未写入材料库");
   try {
     response = await fetch(`http://127.0.0.1:${config.port}/execute`, {
       method: "POST",
@@ -109,13 +116,15 @@ async function callBrowser(
         "x-maxma-browser-secret": config.secret,
       },
       body: JSON.stringify({ action, args, request_id: requestId }),
-      signal: AbortSignal.timeout(15_000),
+      signal,
     });
   } catch (error) {
+    if (options?.signal?.aborted) return text("会话已删除，截图未写入材料库");
     const message = error instanceof Error ? error.message : String(error);
     return text(`outcome_unknown：动作 ${action} 已发出，但未收到浏览器结果（${message}；request_id=${requestId}）。不要自动重试；请先用 browser_read snapshot 确认当前状态。`);
   }
   const payload = await response.json().catch(() => null) as { ok?: boolean; error?: string; result?: Record<string, unknown> } | null;
+  if (options?.signal?.aborted) return text("会话已删除，截图未写入材料库");
   if (!response.ok || !payload) {
     return text(`浏览器控制失败：HTTP ${response.status}${payload?.error ? ` — ${payload.error}` : ""}`);
   }
@@ -137,6 +146,18 @@ async function callBrowser(
       ...(result.title ? { title: result.title } : {}),
       ...(savedPath ? { path: savedPath } : {}),
     };
+    if (options?.saveMaterial) {
+      const sessionId = options.context?.sessionId;
+      if (!sessionId) return text("截图入库需要当前会话");
+      try {
+        const data = result.data.replace(/^data:image\/png;base64,/i, "");
+        if (data.length > Math.ceil(5 * 1024 * 1024 / 3) * 4 || Buffer.byteLength(data, "base64") > 5 * 1024 * 1024) throw new Error("截图超过 5MB");
+        const source = typeof result.url === "string" ? result.url : "";
+        const material = addMaterial({ sessionId, kind: "image", title: typeof result.title === "string" ? result.title : "网页截图",
+          source, summary: "网页截图", content: `data:image/png;base64,${data}` });
+        return { ...text(JSON.stringify({ ...summary, materialId: material.id })), details: materialReceipt([material]) };
+      } catch (error) { return text(`截图入库失败：${error instanceof Error ? error.message : String(error)}`); }
+    }
     return {
       content: [
         { type: "text", text: JSON.stringify(summary) },
@@ -187,23 +208,34 @@ export function browserReadTool(context?: BrowserToolContext): MaxmaToolDescript
         dx: { type: "number", description: "scroll 横向位移" },
         dy: { type: "number", description: "scroll 纵向位移" },
         clear: { type: "boolean", description: "console/network/dialogs 读取后是否清空对应缓冲或历史记录" },
-        savePath: { type: "string", description: "screenshot 保存到工作区的路径（如 deck-assets/ref-1.png）" },
+        savePath: { type: "string", description: "截图写入工作区路径" },
+        saveMaterial: { type: "boolean", description: "截图入当前材料库，仅返回 materialId" },
       },
       required: ["action"],
     },
     approval: "read",
     async execute(_id, params) {
       const action = typeof params.action === "string" ? params.action : "";
-      return callBrowser(action, {
-        tab_id: params.tabId,
-        selector: params.selector,
-        limit: params.limit,
-        dx: params.dx,
-        dy: params.dy,
-        clear: params.clear,
-      }, action === "screenshot" && typeof params.savePath === "string" && params.savePath.trim()
-        ? { saveScreenshotTo: params.savePath.trim(), ...(context ? { context } : {}) }
-        : undefined);
+      const saveMaterial = action === "screenshot" && params.saveMaterial === true;
+      if (saveMaterial && !context?.sessionId) return text("截图入库需要当前会话");
+      const job = saveMaterial && context?.sessionId ? startSessionMaterialJob(context.sessionId) : undefined;
+      try {
+        return await callBrowser(action, {
+          tab_id: params.tabId,
+          selector: params.selector,
+          limit: params.limit,
+          dx: params.dx,
+          dy: params.dy,
+          clear: params.clear,
+        }, action === "screenshot" ? {
+          saveScreenshotTo: typeof params.savePath === "string" ? params.savePath.trim() : undefined,
+          saveMaterial,
+          context,
+          signal: job?.signal,
+        } : undefined);
+      } finally {
+        job?.release();
+      }
     },
   };
 }

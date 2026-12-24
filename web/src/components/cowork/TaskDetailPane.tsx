@@ -364,13 +364,13 @@ export function TaskDetail({
     })
   }, [detailArtifacts])
 
-  // 弹层打开期间补一个低频对账：SSE 在断线/重启后可能没有新事件可推，
-  // 只靠事件会让打开中的预览停在旧版本。
+  // 产物弹层打开期间补一个低频对账：SSE 断线/重启后可能没有新事件可推；连接正常（open）
+  // 时事件会到，不必每 2 秒问一次——轮询只在没连上时兜底。
   useEffect(() => {
-    if (!studio) return
+    if (!studio || connection === 'open') return
     const timer = setInterval(() => { void refreshDetail() }, 2000)
     return () => clearInterval(timer)
-  }, [studio, refreshDetail])
+  }, [studio, refreshDetail, connection])
 
   function openAccept(): void {
     if (!detail) return

@@ -199,6 +199,7 @@ export function createImageElement(
   asset: Pick<DesignAsset, 'id' | 'name' | 'width' | 'height'>,
   artboard: DesignArtboard,
   elements: readonly DesignElement[],
+  materialId?: string,
 ): DesignImageElement {
   const maxWidth = artboard.width * 0.64
   const maxHeight = artboard.height * 0.64
@@ -220,6 +221,7 @@ export function createImageElement(
     locked: false,
     hidden: false,
     assetId: asset.id,
+    ...(materialId ? { materialId } : {}),
     alt: asset.name.replace(/\.[^.]+$/, ''),
     fit: 'cover',
     radius: 0,
@@ -301,6 +303,9 @@ function normalizeElement(value: unknown, index: number, seenIds: Set<string>): 
       ...base,
       type,
       assetId,
+      ...(typeof value.materialId === 'string' && value.materialId.trim()
+        ? { materialId: value.materialId.trim().slice(0, 160) }
+        : {}),
       alt: readString(value.alt, base.name, 160),
       fit: IMAGE_FITS.includes(value.fit as CanvasImageFit) ? value.fit as CanvasImageFit : 'cover',
       radius: readNumber(value.radius, 0, 0, 4096),

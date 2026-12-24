@@ -22,16 +22,19 @@ import {
   withAgentWorkspaceDefaults,
 } from "../../services/agent-workspace";
 import { ensureLiveSession } from "../../services/session-rehydrate";
+import type { SessionRuntimeRegistry } from "../../services/session-runtime";
 
 /** Bun 后端的会话注册表（kernel 桥经 deps 注入）。 */
 export interface SessionHub {
   io: PiBridgeIo;
   sessions: Map<string, PiSessionRecord>;
   pendingPlans: Map<string, PiPendingPlan>;
+  runtimeRegistry?: SessionRuntimeRegistry;
 }
 
 export interface SessionsDeps {
   hub: SessionHub;
+  onSessionDeleted?: (sessionId: string) => void;
   /** 审计记录回调（对齐 Python _audit_record，写入共享 audit_log.json）。 */
   audit?: (type: string, target: string, targetId: string, detail: string) => void;
   version: string;
@@ -110,7 +113,10 @@ export function callRpc<T>(
 ): Promise<RpcResult<T>> {
   return new Promise((resolve) => {
     const io: PiBridgeIo = {
-      send: (id, result) => resolve({ ok: true, result: result as T }),
+      send: (id, result) => {
+        if (method === "destroy_session" && sid) deps.hub.runtimeRegistry?.clear(sid);
+        resolve({ ok: true, result: result as T });
+      },
       sendError: (_id, message) => resolve({ ok: false, error: message }),
       sendEvent: (sessionId, event) => deps.hub.io.sendEvent(sessionId, event),
     };

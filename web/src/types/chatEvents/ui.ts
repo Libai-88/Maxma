@@ -7,6 +7,7 @@
 import type { ParsedRef } from '@/utils/references'
 import type { PlanCard } from './interaction'
 import type { TurnUsage } from './usage'
+import type { ToolReceipt } from '../objectReferences'
 
 export interface ThinkingBlock {
   kind: 'thinking'
@@ -56,6 +57,7 @@ export interface ToolCall {
   elapsed: number | null
   status: 'running' | 'done' | 'error'
   toolData?: Record<string, unknown>
+  receipt?: ToolReceipt
   /** 工具结果里的图片块（base64），用于工具卡缩略图。 */
   images?: Array<{ data: string; mimeType: string }>
   /** HISTORY-IMAGE-001：工具结果里的大图只回引用，由工具卡按需拉取。 */

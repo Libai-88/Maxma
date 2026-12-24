@@ -45,6 +45,7 @@ export interface ToolEndEvent {
     output: string
     elapsed: number
     tool_data?: Record<string, unknown>
+    run_id?: string
     tool_call_id?: string
     parent_tool_call_id?: string
   }

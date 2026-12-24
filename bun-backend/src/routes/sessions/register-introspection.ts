@@ -4,9 +4,45 @@
  * 原 sessions.ts 第 1052-1194 行整段搬来，路由注册顺序不变。
  */
 
-import { callRpc } from "./shared";
+import { callRpc, type SessionsDeps } from "./shared";
 import { normalizeSessionId } from "../../../../bun-sidecar/src/kernel/session-catalog";
+import { cleanupSessionData } from "../../services/session-cleanup";
+import { RuntimeCommandEntry } from "../../services/runtime-entry";
+import { sessionHasPersistedArtifacts } from "../docs";
 import type { SessionsRouteCtx } from "./context";
+
+type DeleteAudit = (type: string, target: string, targetId: string, detail: string, status?: string) => void;
+
+const stateEntries = new WeakMap<SessionsDeps, RuntimeCommandEntry>();
+function createStateEntry(deps: SessionsDeps): RuntimeCommandEntry {
+  const entry = new RuntimeCommandEntry({
+    sessions: deps.hub.sessions,
+    callRpc: (method, params) => callRpc(deps, method, params),
+    broadcast: (sid, ev) => deps.hub.io.sendEvent(sid, { type: ev.type, payload: (ev.payload ?? {}) as Record<string, unknown> }),
+    runtimeRegistry: deps.hub.runtimeRegistry,
+  });
+  stateEntries.set(deps, entry);
+  return entry;
+}
+
+async function deleteSession(deps: SessionsDeps, sessionId: string) {
+  const params = { session_id: sessionId };
+  const live = deps.hub.sessions.has(sessionId) && (await callRpc(deps, "destroy_session", params)).ok;
+  // 销毁活会话不会删除 JSONL；从未落盘的会话则没有文件。
+  const persisted = await callRpc<{ deleted: boolean }>(deps, "delete_persisted_session", params);
+  if (!live && !(persisted.ok && persisted.result.deleted) && !sessionHasPersistedArtifacts(sessionId)) return null;
+
+  const result = cleanupSessionData(sessionId);
+  for (const error of result.errors) console.warn(`[session-cleanup] ${sessionId.slice(0, 8)} ${error}`);
+  if (result.errors.length) {
+    const audit: DeleteAudit | undefined = deps.audit;
+    try { audit?.("session", "delete-cleanup", sessionId, "会话清理部分失败：" + result.errors.join("; "), "error"); }
+    catch (error) { console.warn(`[session-cleanup] audit: ${String(error)}`); }
+  }
+  deps.hub.runtimeRegistry?.clear(sessionId);
+  deps.onSessionDeleted?.(sessionId);
+  return { live, errors: result.errors };
+}
 
 export function registerIntrospection(ctx: SessionsRouteCtx): void {
   const { deps } = ctx;
@@ -19,9 +55,10 @@ export function registerIntrospection(ctx: SessionsRouteCtx): void {
    */
   app.get("/api/sessions/:sessionId/state", async (c) => {
     const sid = c.req.param("sessionId");
-    const result = await callRpc<Record<string, unknown>>(deps, "get_session_state", { session_id: sid });
-    if (!result.ok) return c.json({ detail: result.error }, 404);
-    return c.json({ session_id: sid, ...result.result });
+    const entry = stateEntries.get(deps) ?? createStateEntry(deps);
+    const receipt = await entry.execute({ kind: "session_state", sessionId: sid });
+    if (!receipt.ok) return c.json({ detail: receipt.error?.message ?? "会话不存在" }, 404);
+    return c.json({ session_id: sid, ...(receipt.state ?? {}) });
   });
 
   // ── Prompt templates（PROMPT-TPL-001）──
@@ -109,20 +146,11 @@ export function registerIntrospection(ctx: SessionsRouteCtx): void {
   app.delete("/api/sessions/:sessionId", async (c) => {
     const raw = c.req.param("sessionId");
     const sid = normalizeSessionId(raw) ?? raw;
-    const record = deps.hub.sessions.get(sid);
-    if (record) {
-      await callRpc(deps, "destroy_session", { session_id: sid });
-      // 内存会话销毁后，磁盘 JSONL 还在——不删就会在历史列表里"复活"
-      // （用户视角：删掉的会话重启后又出现了）。best-effort：从未落盘的会话没有文件。
-      await callRpc(deps, "delete_persisted_session", { session_id: sid });
-      deps.audit?.("session", "delete", sid, "会话删除");
-      return c.json({ status: "deleted" });
-    }
-    // 磁盘历史会话（重启后、未恢复到 hub）：删文件本身。
-    const removed = await callRpc<{ deleted: boolean }>(deps, "delete_persisted_session", { session_id: sid });
-    if (!removed.ok) return c.json({ detail: "会话不存在" }, 404);
-    deps.audit?.("session", "delete", sid, "历史会话删除");
-    return c.json({ status: "deleted", persisted: true });
+    const removed = await deleteSession(deps, sid);
+    if (!removed) return c.json({ detail: "会话不存在" }, 404);
+    deps.audit?.("session", "delete", sid, removed.live ? "会话删除" : "历史会话删除");
+    return c.json({ status: "deleted", ...(removed.live ? {} : { persisted: true }),
+      ...(removed.errors.length ? { cleanup_errors: removed.errors } : {}) });
   });
 
   app.post("/api/sessions/batch-delete", async (c) => {
@@ -136,18 +164,9 @@ export function registerIntrospection(ctx: SessionsRouteCtx): void {
       const sid = normalizeSessionId(raw) ?? raw;
       if (seen.has(sid)) continue;
       seen.add(sid);
-      let removed = false;
-      if (deps.hub.sessions.has(sid)) {
-        await callRpc(deps, "destroy_session", { session_id: sid });
-        removed = true;
-      }
-      // 内存销毁不等于磁盘删除：批量路径也必须清理持久化 JSONL，否则重启后会话复活。
-      const persisted = await callRpc<{ deleted: boolean }>(deps, "delete_persisted_session", { session_id: sid });
-      if (persisted.ok && persisted.result.deleted) removed = true;
-      if (removed) {
-        deleted.push(sid);
-        deps.audit?.("session", "delete", sid, "批量删除会话");
-      }
+      if (!await deleteSession(deps, sid)) continue;
+      deleted.push(sid);
+      deps.audit?.("session", "delete", sid, "批量删除会话");
     }
     return c.json({ deleted, count: deleted.length });
   });
@@ -155,8 +174,7 @@ export function registerIntrospection(ctx: SessionsRouteCtx): void {
   app.post("/api/sessions/clear-temp", async (c) => {
     const deleted: string[] = [];
     for (const sid of [...deps.hub.sessions.keys()]) {
-      await callRpc(deps, "destroy_session", { session_id: sid });
-      await callRpc(deps, "delete_persisted_session", { session_id: sid });
+      if (!await deleteSession(deps, sid)) continue;
       deleted.push(sid);
       deps.audit?.("session", "delete", sid, "清理临时会话");
     }

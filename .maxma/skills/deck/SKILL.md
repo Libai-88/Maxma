@@ -11,34 +11,38 @@ description: 在工作台「演示」面板里制作演示文稿：逐页生成�
 ## 工作流（默认引导模式）
 
 新建的演示文稿自带工作流状态 `runbook`，`deck_read` / `deck_apply` 返回当前阶段与 `blockers`。
-按「对齐 → 研究 → 大纲 → 制作 → 视觉审阅 → 导出」推进，不要跳步：
+按「对齐 → 研究 → 大纲 → 制作 → 视觉审阅 → 导出」推进，不要跳步。统一工作协议（完整规则与 `failureKind` 表见技能 `maxma-runtime`）：读目标与产物状态 → 查会话材料/对象 → 判断资料 → 缺口才研究并记 `researchId`/`materialIds` → `capability_get` 查能力可用性与文档 → 最小计划 → 修改 → 核对 revision 与成功回执 → 审阅 → 只在成功回执后报告完成。失败先看返回 JSON 的 `failureKind`，`needs_confirmation` 不要盲重试，浏览器显示 `requires_desktop` 时不要调用。
 
 1. **brief**：读用户给的资料；缺关键信息时用 `ask_user` 问 1–3 个选择题（受众、使用场景、页数、风格），
    再用 `deck_apply` 的 `set_brief` 记录 audience / goal / pageCount / style / constraints / assumptions。
-2. **research**：先读用户给的原始资料（Word/Excel/PDF 用 `read_office_file` / `doc_search` / `doc_read`）。
-   再用 `web_fetch` 与联网检索查同主题的事实数据、优秀案例结构与视觉参考；
+2. **research**（默认要做）：先调用 `material_research({ task, needs, include_images? })` 检查当前会话材料；用 `material_get` 读取命中的文字材料，图片材料直接用返回的 `materialId`。文字已齐、只补公网图片时传 `needs: []`、`include_images: true` 和 `image_query`（英文关键词），不要把图片描述写进 `needs`；只有资料缺口时，`material_research` 才联网检索，并把可复用摘录、图片、标题和来源 URL 自动存入本会话材料库。研究结果会自动写入演示 runbook，`deck_read` 的 `runbook.researchMaterialIds` 会列出可复用材料。
+   再读用户给的原始资料（Word/Excel/PDF 用 `read_office_file` / `doc_search` / `doc_read`），必要时用 `web_fetch` 补充已知来源；
    桌面端有内置浏览器时，先 `tool_search` 搜 `browser` 加载浏览器工具，用 `browser_navigate` 打开同类
    优秀演示/版式参考页，`browser_read action=screenshot savePath="deck-assets/ref-1.png"` 把参考版式存进工作区，
    并用 `add_research` 记录（kind=case/visual + source）。参考的是结构与视觉语言，不要照搬整份版权模板。
-   需要现成图片/图标时用 `deck_assets`；也可以先在画布做流程图/示意图，`canvas_export` 得到 PNG 的 `path`
+   需要公网图片时优先用 `material_research`（`include_images: true`）入材料库并拿 `materialId`；只有需要工作区图片文件时才用 `deck_assets`。图标用 `deck_assets`；也可以先在画布做流程图/示意图，`canvas_export` 得到 PNG 的 `path`
    再作为 `imagePath` 放进演示。把发现写进 `add_research`（kind=fact|case|visual|lesson，带 source）；
-   不要只凭模型记忆写完全部内容。确实不需要外部研究时，显式 `skip_stage` 并说明原因。
+   不要只凭模型记忆写完全部内容。
+   没有研究记录时 `set_outline` 会被拒绝；`source` 必须是本会话抓过的 URL、工作区文件，或写明“用户提供”
+   （系统拿来源账本核对，编的链接过不了）。确实不做外部研究时用 `skip_stage stages=["research"]`——
+   那会弹确认卡请用户决定，用户不点就先把研究做完。
 3. **plan**：用 `set_outline` 写逐页大纲（items：layout、title、point），再调用 `approve_outline`——
    它会弹出确认卡请用户确认大纲；未记录 research 时会被拒绝。用户选择调整时改 set_outline 再重新确认。
-4. **build**：大纲未批准前，`add_slide` / `add_template_page` / `add_image` / `add_icon` 等制作操作会被拒绝。
+4. **build**：大纲未批准前，`add_slide` / `add_template_page` / `add_image` / `add_icon` 等制作操作会被拒绝。研究返回的图片必须在 `image`、`add_image` 或 `set_image` 中直接传 `materialId`；不要重新联网下载同一图片或改用工作区临时路径。
    批准后逐页 `add_slide`，每次一页。
 5. **review**：`deck_read({ visual: true, slides: [...] })` 看渲染图并修复。
    每次修改后都必须重新渲染；**导出要求最后一次修改之后渲染过**，否则 `deck_export` 会被拦。
 6. **export**：`deck_export` 通过预检与工作流检查后导出。
 
-快速小任务可用 `set_mode` mode=fast，或用 `skip_stage` 显式跳过阶段（写明原因）；不要默默省略步骤。
+跳过阶段与切快速模式都要用户点确认：`skip_stage`（research/plan/review）与 `set_mode` mode=fast
+会弹确认卡，用户不点就按引导模式继续。被拒绝时不要重试同一句，回到该阶段把它做完。
 
 ## 经验复用
 
-`deck_create` / `deck_read` 若返回 `experienceMemories`，先参考其中的过往经验（与本次要求冲突时以本次为准）。
-开始前用 `search_memories` 查用户过往演示的偏好与反馈；用户提出风格、结构或文案方面的纠正时，
-先用 `deck_apply` 的 `add_lesson` 记入当前文档 runbook，并提醒用户可在任务与决策中心确认存入长期记忆；
-需要立即生效的偏好再用 `remember_memory` 记一条（简短、具体、可执行）。
+`deck_create` 会自动带入工作流经验、版式偏好和内容口径；`deck_read({visual:true})` 在视觉复查前会再带入一次版式相关先验。
+若返回 `experienceMemories`，先参考其中的过往经验（与本次要求冲突时以本次为准），不必重复调用 `search_memories`。
+用户提出风格、结构或文案方面的纠正时，先用 `deck_apply` 的 `add_lesson` 记入当前文档 runbook，
+再在任务与决策中心点击“确认存入”；需要立即生效的偏好再用 `remember_memory` 记一条（分类可用“版式偏好”或“内容口径”）。
 
 ## 工具与顺序
 
@@ -47,19 +51,38 @@ description: 在工作台「演示」面板里制作演示文稿：逐页生成�
 1. `deck_create(title?, subtitle?, themeId?, aspect?, templateId?)` 建文档，面板会自动打开。
    - `themeId`：`midnight`（深空青）/ `paper`（暖纸）/ `forest`（苔原）/ `clay`（陶土）/ `ink`（墨白）
    - `aspect`：`16:9`（默认）或 `4:3`
-   - `templateId`：内置模板包 ID，见下方「用模板起步」
-2. `deck_apply({ operations: [ { op: "add_slide", ... } ] })` 逐页添加。
-   **一次只加一页**：用户能实时看到页面出现，中途可以喊停、改方向或直接编辑。
+   - `templateId`：内置模板包 ID，见下方「版式模板（排版工具，不是内容来源）」
+2. `deck_apply({ operations: [ { op: "add_slide", ... }, ... ] })` 加页面。
+   **一次调用带 3–5 页**：面板会把这一批逐页亮出来（每页单独一次渲染），用户照样看得见进度，
+   但模型只需一次往返。不要一次塞十几页——那会让中途改方向变得困难；也不要每页一次调用——
+   那是在为已经能分批显示的东西反复付往返。
 3. 要改已有内容：先 `deck_read` 拿 `slideId` 与 `elementId`，再 `deck_apply` 修改。
+   `deck_read` 默认只给每页索引；要元素明细用 `detail: "ids"`（id 与文字）或 `"full"`（含坐标尺寸），
+   并用 `slides` 只读要动的那几页——一次读全份是最贵的读法。
 4. 全部完成后 `deck_export` 导出原生可编辑 .pptx。
 5. 用户已有 PPT 要改：`deck_import({ filePath })` 导入为可编辑文档。
 
 ## 视觉审阅（生成后必做）
 
-排版不是算对坐标就算完成。导出前用 `deck_read({ visual: true, slides: [1,2,3] })` 把页面渲染成图，
+排版不是算对坐标就算完成。导出前用 `deck_read({ visual: true, slides: [1,2] })` 把页面渲染成图，
 逐页看：文字有没有溢出/截断、元素有没有遮挡、留白是否失衡、图片主体有没有被裁掉、标题层级是否一眼能读。
-每次最多返回 4 页，按 1–4、5–8 分批看完；发现问题用 `deck_apply` 改，改完重新渲染复查。
+每次最多返回 2 页（图片按 token 计价，页数越多越贵）：按 1–2、3–4 分批看完；
+发现问题用 `deck_apply` 改，改完重新渲染复查。
 `designReview` 只是几何与文案体检，不能代替看图。
+
+## 交付判据（导出前会按它拦）
+
+最后一道闸门是「数据有出处」：页面上带单位或量级的数据（`12%`、`4.2 亿`、`128` 这类），
+必须能在 `add_research` 的 `finding` 里找到同一个数字。对不上时：
+
+- `designReview` 报 `NUMBER_NEEDS_SOURCE`（`high`）并列出缺出处的数字；
+- 事实页来源覆盖率低于一半报 `RESEARCH_LINK`（`high`）；
+- 这两条 `high` 会让 `deck_export` 失败，理由写在返回里。
+
+改法只有两条：**把对应数字的出处补进 `add_research`**（`finding` 里要写出同一个数字与结论），
+或**删掉这个数字**。不要把它改成模糊说法（"大幅增长"）蒙过去——那是把编造留在交付物里。
+`designReview.coverage` 给出 `factualPages` / `sourcedPages` / `researchCount` / `unsourcedNumbers`，
+导出自查前先看一眼它。没有研究记录的稿子（用户确认跳过研究的快稿、快速模式）这两条只提醒不拦。
 
 ## 图标与图片素材
 
@@ -68,6 +91,9 @@ description: 在工作台「演示」面板里制作演示文稿：逐页生成�
 - 图片：`deck_assets({ kind: "image", query: "team meeting" })` 搜 Wikimedia Commons 开放图片，
   自动下载到工作区 `deck-assets/`，返回 `imagePath`、标题、作者与许可；把 `imagePath` 传给
   `add_slide` 的 `image`、`set_image` 或 `add_image`。使用候选人像/作品时保留作者与许可信息（放备注或图注）。
+- 要跨面板复用或同一张图要用多次时，用 `material_add({ path | text, title, summary, source })` 存进本会话材料库，
+  之后传 `materialId`（`image` 种子、`add_image`、`set_image` 都接受），不必反复解析路径；
+  `material_list` 看清单、`material_get` 读文字材料正文（图片不回 base64）。
 
 ## 先定大纲
 
@@ -85,18 +111,18 @@ description: 在工作台「演示」面板里制作演示文稿：逐页生成�
 
 用户确认或改完方向后再逐页 `deck_apply`。这比生成完再返工便宜，也避免整份结构跑偏。
 
-## 用模板起步
+## 版式模板（排版工具，不是内容来源）
 
-正式材料（对外汇报、方案评审、客户提案、路演）先 `deck_templates` 看可用模板，
-挑一套把 `id` 传给 `deck_create` 的 `templateId`，得到的是**整份排好版式的文档**，
-之后照常用 `deck_apply` 逐页填内容。
+模板解决的是「版式怎么排」，不是「说什么」。先由研究结果决定观点与页型，再决定版式：
+用户点名要成套风格，或版式本身有约定（周报页眉页脚、客户提案的封面与目录）时，
+才把 `deck_templates` 的 `id` 传给 `deck_create` 的 `templateId`，得到一份排好版式的骨架文档，
+之后照常用 `deck_apply` 逐页填内容。**不要因为「省事」或「比较快」就默认套模板**——
+套模板填出来的稿子读起来就是填空，那正是要去掉的结果。
 
 只做一页、或给已有演示插入一页版式时，不要从空白 `title-bullets` 硬凑：先 `deck_templates`
 选模板包与页索引（`pages[].index`，从 0 起），再用 `deck_apply` 的 `add_template_page`
 （传 `templateId`、`pageIndex`、`title`、`subtitle`、`bullets`、`notes` 等）插入，模板槽位会自动装填。
-`deck_templates` 的每套包都带封面、标题与正文、双栏/三卡、指标、图表与表格等版式；
-正式/对外单页优先选模板页（封面、三卡、指标看板、图文分栏等），日常简单要点可直接用
-卡式 `title-bullets`。
+`deck_templates` 的每套包都带封面、标题与正文、双栏/三卡、指标、图表与表格等版式。
 
 | 模板 | 比例 | 页数 | 适合 |
 | --- | --- | --- | --- |
@@ -168,8 +194,9 @@ description: 在工作台「演示」面板里制作演示文稿：逐页生成�
 `deck_apply` 结果里的 `designReview` 自查：`high`（阻断）必须修，`medium` 尽量修，
 `tip` 按内容判断。导出前预检有阻断会失败并返回原因，修完再重试。
 
-- 先定风格再铺内容：正式/对外材料先用 `deck_templates` 选模板页或 `templateId`；
-  内部快稿才用默认版式，并混用 `stats`、`chart`、`table`、图文版式，别整份都是文字卡片。
+- 先定观点再定版式：观点来自研究结果；版式先按页型自己排（封面/论点/数据/流程/收尾），
+  版式本身有约定或被用户点名时才用模板页或 `templateId`。混用 `stats`、`chart`、`table`、
+  图文版式，别整份都是文字卡片。
 - 每 2–3 页换一次版式：不要连续 3 页同一 `layout`。封面 + 章节页 + 内容页 + 关键数字/图表 + 结尾，
   节奏有张有弛。
 - 一页一个视觉锚点：大数字用 `stats`（例如「128% / 同比增速」），趋势用 `chart`，
@@ -198,10 +225,11 @@ description: 在工作台「演示」面板里制作演示文稿：逐页生成�
 
 颜色一律 `#RRGGBB`。
 
-## 逐页生成的分工
+## 分批的粒度
 
-- 一页一次 `deck_apply`：标题先定、正文后补都可以，用户看得见进度。
-- 不要把所有页塞进一次调用：那样面板只在最后一次性刷新，用户全程看不到东西。
+- 一次 `deck_apply` 带 3–5 页（面板逐页亮出来，用户看得见进度，模型只付一次往返）。
+- 别把所有页塞进一次调用：中途用户想改方向时，前面的页已经错了。
+- 标题先定、正文后补也可以——用户看得见进度，随时能喊停。
 - 页数按用户要求；没说就 6–10 页，封面 + 章节 + 3–6 页正文 + 结尾。
 
 ## 冲突与边界

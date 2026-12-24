@@ -12,6 +12,7 @@
 
 import type { ChatTurn, ToolCall, ThinkingBlock, TurnEvent, MemoryToolEvent, PiUsage } from '@/types'
 import type { SessionChannel } from '@/stores/chat'
+import { parseToolReceipt } from '@/lib/objectReferences'
 import { parseReferences, stripAtFileMarkers, stripInjectedContext } from '@/utils/references'
 
 /** 用户消息尾部的时间后缀（发送时附加，历史回看要剥掉）。 */
@@ -73,6 +74,8 @@ export interface BackendMessage {
   /** toolResult 的配对键与结果元数据 */
   tool_call_id?: string
   tool_name?: string
+  tool_data?: Record<string, unknown>
+  run_id?: string
   is_error?: boolean
   duration_ms?: number
   usage?: PiUsage | null
@@ -182,7 +185,10 @@ export function backendMessagesToTurns(sid: string, messages: BackendMessage[], 
               bytes: b.bytes,
             }))
           const output = m.content || (images.length > 0 || imageRefs.length > 0 ? '[图片]' : '')
+          const receipt = parseToolReceipt(m.tool_data, m.run_id)
           if (tool) {
+            if (m.tool_data) tool.toolData = m.tool_data
+            if (receipt) tool.receipt = receipt
             tool.output = output
             tool.elapsed = typeof m.duration_ms === 'number' ? m.duration_ms : null
             tool.status = m.is_error ? 'error' : 'done'
@@ -197,6 +203,8 @@ export function backendMessagesToTurns(sid: string, messages: BackendMessage[], 
               output,
               elapsed: typeof m.duration_ms === 'number' ? m.duration_ms : null,
               status: m.is_error ? 'error' : 'done',
+              ...(m.tool_data ? { toolData: m.tool_data } : {}),
+              ...(receipt ? { receipt } : {}),
               ...(images.length > 0 ? { images } : {}),
               ...(imageRefs.length > 0 ? { imageRefs } : {}),
             }

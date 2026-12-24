@@ -37,13 +37,22 @@ import { useAnnotationStore } from '@/stores/annotations'
 import { AnnotationComposer } from './AnnotationComposer'
 import { AnnotationTray } from './AnnotationTray'
 import { cn } from '@/lib/utils'
-import type { BrowserBounds, BrowserCapture, BrowserDiagnostics, BrowserDownload, BrowserNetworkPolicy, BrowserState, BrowserTabState } from '@/types/desktop'
+import type {
+  BrowserBounds,
+  BrowserCapture,
+  BrowserDiagnostics,
+  BrowserDownload,
+  BrowserNetworkPolicy,
+  BrowserState,
+  BrowserTabState,
+} from '@/types/desktop'
 import { saveBrowserDownloadToLibrary, saveBrowserScreenshotToLibrary } from '@/lib/assetActions'
 import type { WorkbenchPaneProps } from './paneProps'
 import { ScreenshotAnnotator } from '@/components/workbench/ScreenshotAnnotator'
 import { BrowserDiagnosticsPanel } from '@/components/workbench/BrowserDiagnosticsPanel'
 import { confirmAction } from '@/components/common/ConfirmDialog'
 import { formatBytes } from '@/lib/fileMeta'
+import { BrowserMaterialActions, BrowserNetworkPolicyPanel } from './browser/BrowserMaterialActions'
 
 const DEFAULT_URL = 'https://www.bing.com'
 const MAX_TABS = 8
@@ -162,11 +171,7 @@ export function BrowserPane({ isOpen, activeTab, overlayOpen, sessionId }: Workb
       if (!visibleRef.current) {
         visibleRef.current = true
         void bridge.show(bounds).then((next) => {
-          if (disposed) {
-            void bridge.hide()
-            return
-          }
-          setState(next)
+          if (!disposed) setState(next)
         }).catch(() => { if (!disposed) visibleRef.current = false })
       } else {
         void bridge.setBounds(bounds)
@@ -590,6 +595,14 @@ export function BrowserPane({ isOpen, activeTab, overlayOpen, sessionId }: Workb
         >
           <Camera className="h-3.5 w-3.5" />
         </Button>
+        <BrowserMaterialActions
+          bridge={bridge}
+          state={state}
+          sessionId={chatSessionId}
+          ready={active && !overlayOpen && !shot && !panel && !loading}
+          onNotice={setNotice}
+          onError={setError}
+        />
         <Button
           size="icon"
           variant="ghost"
@@ -710,39 +723,15 @@ export function BrowserPane({ isOpen, activeTab, overlayOpen, sessionId }: Workb
             )}
           </div>
         ) : panel === 'network' ? (
-          <div className="h-full overflow-y-auto p-3" aria-label="网络 allowlist 设置">
-            <p className="text-sm font-medium">网络 allowlist</p>
-            <p className="mt-1 text-xs text-muted-foreground">默认允许 http/https。切换后只允许列表中的主机及其子域；页面主请求和图片/脚本等子资源都会被拦截。</p>
-            <label className="mt-3 block text-caption font-medium" htmlFor="browser-network-mode">网络模式</label>
-            <select
-              id="browser-network-mode"
-              aria-label="网络访问模式"
-              className="mt-1 h-8 w-full rounded-md border border-input bg-background px-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              value={policyMode}
-              onChange={(event) => setPolicyMode(event.target.value as BrowserNetworkPolicy['mode'])}
-            >
-              <option value="all">全部 http/https</option>
-              <option value="allowlist">仅 allowlist</option>
-            </select>
-            <label className="mt-3 block text-caption font-medium" htmlFor="browser-network-domains">允许的域名</label>
-            <textarea
-              id="browser-network-domains"
-              aria-label="允许的域名"
-              className="mt-1 min-h-24 w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
-              placeholder="example.com&#10;docs.example.com"
-              disabled={policyMode === 'all'}
-              value={policyDomains}
-              onChange={(event) => setPolicyDomains(event.target.value)}
-            />
-            <p className="mt-1 text-caption text-muted-foreground">每行一个或用逗号分隔；写 example.com 会同时允许其子域。最多 200 个。</p>
-            {(state?.network.blocked.length ?? 0) > 0 && (
-              <p className="mt-2 text-caption text-destructive">已拦截 {state?.network.blocked.length} 个请求，最近：{state?.network.blocked[0]?.host}</p>
-            )}
-            <div className="mt-3 flex gap-2">
-              <Button size="sm" onClick={() => void savePolicy()}>保存策略</Button>
-              <Button size="sm" variant="ghost" aria-label="取消网络设置" onClick={() => setPanel(null)}>取消</Button>
-            </div>
-          </div>
+          <BrowserNetworkPolicyPanel
+            state={state}
+            mode={policyMode}
+            domains={policyDomains}
+            onModeChange={setPolicyMode}
+            onDomainsChange={setPolicyDomains}
+            onSave={() => void savePolicy()}
+            onCancel={() => setPanel(null)}
+          />
         ) : bridge ? (
           <div className="pointer-events-none absolute inset-0 grid place-items-center p-6 text-center">
             <div className="max-w-xs space-y-1.5 text-muted-foreground">

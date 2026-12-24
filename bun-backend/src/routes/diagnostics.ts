@@ -29,8 +29,18 @@ function clockStamp(d: Date): string {
   return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
 }
 
+export function runtimeDiagnosticsEnabled(): boolean {
+  return process.env.MAXMA_RUNTIME_DIAGNOSTICS !== "off";
+}
+
 export function createDiagnosticsRoutes(): Hono {
   const app = new Hono();
+  app.use("/api/diagnostics/*", async (c, next) => {
+    if (c.req.method === "GET" && !runtimeDiagnosticsEnabled()) {
+      return c.json({ detail: "运行诊断已关闭（MAXMA_RUNTIME_DIAGNOSTICS=off）", error: { code: "RUNTIME_DIAGNOSTICS_DISABLED" } }, 503);
+    }
+    await next();
+  });
 
   app.post("/api/diagnostics/frontend", async (c) => {
     try {

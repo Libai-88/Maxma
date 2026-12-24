@@ -4,6 +4,8 @@
  * 与 DeckSlideView 共用同一套元素几何、字体栈与图表几何；渲染在 Canvas 上完成，
  * 不依赖浏览器截图或第三方 DOM 转图库，便携包里也能离线运行。
  */
+import { api } from '@/api'
+import { useSessionStore } from '@/stores/session'
 import type {
   DeckAspect,
   DeckChartElement,
@@ -16,6 +18,7 @@ import type {
 } from '@/types/deck'
 import { DECK_FONT_STACK, deckTheme } from './deckThemes'
 import { deckStageSize } from './deckLayouts'
+import { isMaterialDeckImageRef } from './deckLayoutEngine'
 import { wrapTextLines, type DeckTextStyle } from './deckTextMetrics'
 import { textStyleOf } from './deckSlotLimits'
 import {
@@ -33,6 +36,12 @@ export interface DeckSnapshot {
   dataUrl: string
   width: number
   height: number
+}
+
+export interface DeckSnapshotOptions {
+  /** Skip the slide background so a derived selected-element slide remains transparent. */
+  transparent?: boolean
+  bounds?: { x: number; y: number; width: number; height: number }
 }
 
 function fontOf(element: Pick<DeckTextElement, 'fontFamily' | 'fontWeight' | 'fontSize'>): string {
@@ -104,6 +113,18 @@ function drawShape(ctx: CanvasRenderingContext2D, element: Extract<DeckElement, 
 
 async function loadImage(src: string): Promise<HTMLImageElement | null> {
   if (!src) return null
+  if (isMaterialDeckImageRef(src)) {
+    const sessionId = useSessionStore.getState().sessionId
+    const materialId = src.slice('material://'.length)
+    if (!sessionId) return null
+    try {
+      const { material } = await api.getMaterial(sessionId, materialId)
+      if (material.kind !== 'image' || !material.content.startsWith('data:image/')) return null
+      return loadImage(material.content)
+    } catch {
+      return null
+    }
+  }
   return new Promise((resolve) => {
     const image = new Image()
     image.onload = () => resolve(image)
@@ -315,17 +336,28 @@ export async function renderDeckSlide(
   slide: DeckSlide,
   index: number,
   scale = 1.5,
+  options: DeckSnapshotOptions = {},
 ): Promise<DeckSnapshot> {
   const stage = deckStageSize(deck.aspect as DeckAspect)
+  const width = Math.round(stage.width * scale)
+  const height = Math.round(stage.height * scale)
+  const { bounds } = options
+  const left = bounds ? Math.max(0, Math.floor(bounds.x * scale)) : 0
+  const top = bounds ? Math.max(0, Math.floor(bounds.y * scale)) : 0
+  const right = bounds ? Math.min(width, Math.ceil((bounds.x + bounds.width) * scale)) : width
+  const bottom = bounds ? Math.min(height, Math.ceil((bounds.y + bounds.height) * scale)) : height
+  if (right <= left || bottom <= top) throw new Error('选中内容位于幻灯片之外')
   const canvas = document.createElement('canvas')
-  canvas.width = Math.round(stage.width * scale)
-  canvas.height = Math.round(stage.height * scale)
+  canvas.width = right - left
+  canvas.height = bottom - top
   const ctx = canvas.getContext('2d')
   if (!ctx) throw new Error('当前环境不支持 Canvas 渲染')
-  ctx.scale(scale, scale)
-  const theme = deckTheme(deck.themeId)
-  ctx.fillStyle = slide.background || theme.background
-  ctx.fillRect(0, 0, stage.width, stage.height)
+  ctx.setTransform(scale, 0, 0, scale, -left, -top)
+  if (!options.transparent) {
+    const theme = deckTheme(deck.themeId)
+    ctx.fillStyle = slide.background || theme.background
+    ctx.fillRect(0, 0, stage.width, stage.height)
+  }
   for (const element of slide.elements) await drawElement(ctx, element)
   const title = slide.elements.find((element) => element.type === 'text' && element.role === 'title')
   return {

@@ -143,6 +143,7 @@ export function normalizeDeckElement(raw: unknown, theme: DeckTheme, index = 0):
       alt: clip(record.alt, 200),
       fit: record.fit === 'contain' ? 'contain' : 'cover',
       ...(typeof record.radius === 'number' ? { radius: num(record.radius, 0, 0, 200) } : {}),
+      ...(typeof record.materialId === 'string' && record.materialId.trim() ? { materialId: record.materialId.trim().slice(0, 160) } : {}),
     }
     return image
   }

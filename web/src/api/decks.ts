@@ -23,10 +23,11 @@ export interface DeckImportResponse {
 
 export function createDeckApi(request: RequestFn) {
   return {
-    exportDeck: (params: { deck: DeckDoc; rootId?: string; path?: string }) => request<DeckExportResponse>('/decks/export', {
+    exportDeck: (params: { deck: DeckDoc; sessionId?: string; rootId?: string; path?: string }) => request<DeckExportResponse>('/decks/export', {
       method: 'POST',
       body: JSON.stringify({
         deck: params.deck,
+        ...(params.sessionId ? { session_id: params.sessionId } : {}),
         ...(params.rootId ? { root_id: params.rootId } : {}),
         ...(params.path ? { path: params.path } : {}),
       }),

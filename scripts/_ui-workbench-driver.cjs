@@ -27,6 +27,14 @@ const PRELOAD = path.join(__dirname, "..", "desktop", "electron", "preload.cjs")
 const PARTITION = `maxma-uiwb-${process.pid}`;
 const WEB_PARTITION = `maxma-uiwb-web-${process.pid}`;
 const BROWSER_PARTITION = `maxma-uiwb-browser-${process.pid}`;
+const DATA_DIR = process.env.DRIVE_DATA_DIR;
+const R13_SCREENSHOT_TITLE = "R13workbenchmaterial";
+const R13_SCREENSHOT_PATH = "/r13-screenshot";
+if (DATA_DIR) {
+  const profile = path.join(DATA_DIR, "electron");
+  fs.mkdirSync(profile, { recursive: true });
+  app.setPath("userData", profile);
+}
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 let win = null;
@@ -82,6 +90,7 @@ const WORKBENCH_PANE_IDS = {
   画布: "canvas",
   演示: "deck",
   素材: "assets",
+  材料: "materials",
   文件: "files",
   变更: "changes",
   命令: "commands",
@@ -447,6 +456,11 @@ app.whenReady().then(async () => {
 
   // 本地交互页：只用于验收“真实输入能改变页面状态”，不依赖外网。
   interactivePage = http.createServer((request, response) => {
+    if (request.url === R13_SCREENSHOT_PATH) {
+      response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+      response.end(`<!doctype html><meta charset="utf-8"><link rel="icon" href="data:,"><title>${R13_SCREENSHOT_TITLE}</title><body style="background:#395b78;color:white;font:24px sans-serif"><h1>${R13_SCREENSHOT_TITLE}</h1></body>`);
+      return;
+    }
     if (request.url === "/download.txt") {
       response.writeHead(200, {
         "content-type": "text/plain; charset=utf-8",
@@ -551,6 +565,24 @@ app.whenReady().then(async () => {
     await win.loadURL(ORIGIN + "/");
     result.stage = "loaded";
     await waitText(win, "Maxma", "等待对话页加载");
+    if (process.env.DRIVE_R13 === "1") {
+      await require("./_ui-workbench-r13.cjs")({
+        win, result, origin: ORIGIN, dataDir: DATA_DIR, popoutWindows,
+        screenshotFixture: { title: R13_SCREENSHOT_TITLE, url: new URL(R13_SCREENSHOT_PATH, interactivePageUrl).href },
+        readNativeBrowser: async () => ({
+          state: browserController.state(),
+          bounds: browserController.getBounds(),
+          page: await browserController.ensure().view.webContents.executeJavaScript(`({
+            url: location.href, title: document.title, ready: document.readyState,
+            visibility: document.visibilityState,
+          })`),
+        }),
+        js, clickTab, clickButton, waitFor, waitBrowser, setInput, ensureWorkbenchOpen, sleep,
+      });
+      result.ok = true;
+      result.stage = "done";
+      return;
+    }
 
     // P3 浏览器 Agent：未打开浏览器 tab 时也能创建一个隐藏 view 完成加载/读取，
     // 且绝不能突然盖住聊天区。
@@ -573,7 +605,7 @@ app.whenReady().then(async () => {
     if (!desktopPaneIds.includes("files") || !desktopPaneIds.includes("browser")) {
       throw new Error("工作台面板库缺少桌面 Pane：" + JSON.stringify(desktopPanes));
     }
-    const expectedDesktopOrder = ["reasoning", "tasks", "canvas", "deck", "assets", "files", "changes", "commands", "browser"];
+    const expectedDesktopOrder = ["reasoning", "tasks", "canvas", "deck", "assets", "materials", "files", "changes", "commands", "browser"];
     if (JSON.stringify(desktopPaneIds) !== JSON.stringify(expectedDesktopOrder)) {
       throw new Error(`工作台面板顺序不符：${JSON.stringify(desktopPaneIds)}`);
     }
@@ -600,6 +632,39 @@ app.whenReady().then(async () => {
     const deckId = created.result?.deckId;
     if (!deckId) throw new Error("deck_create 没有返回 deckId");
 
+    const e2eMaterialDataUrl = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+    const e2eMaterial = await js(win, `(async () => {
+      const sessionId = localStorage.getItem("maxma_session_id") || "";
+      const tokenResponse = await fetch("/api/auth/token");
+      const token = (await tokenResponse.json()).token;
+      const response = await fetch("/api/materials?session_id=" + encodeURIComponent(sessionId), {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-maxma-token": token },
+        body: JSON.stringify({ kind: "image", title: "R12 真实验收材料", source: "https://example.com/maxma-r12-material", content: ${JSON.stringify(e2eMaterialDataUrl)} }),
+      });
+      return { status: response.status, body: await response.json() };
+    })()`);
+    const e2eMaterialId = e2eMaterial?.body?.material?.id;
+    if (!e2eMaterialId) throw new Error("真实材料写入失败：" + JSON.stringify(e2eMaterial));
+
+    // 先完成研究和逐页大纲闸门，再逐页生成，保持真实 Agent 制作顺序。
+    const outlineItems = [
+      { title: "第一部分 · 背景", point: "为什么现在做", layout: "section" },
+      { title: "关键结论", point: "增长来自复购", layout: "title-bullets" },
+      { title: "季度数据", point: "收入与同比变化", layout: "table" },
+      { title: "收入趋势", point: "季度收入持续增长", layout: "chart" },
+      { title: "谢谢", point: "问题与讨论", layout: "closing" },
+    ];
+    const researchOutline = await js(win, `window.__maxmaDeckAgent.execute("apply", { operations: [
+      { op: "add_research", findings: [{ kind: "visual", finding: "验收用研究结论：季度收入保持增长。", source: "https://example.com/maxma-r12-e2e", materialIds: [${JSON.stringify(e2eMaterialId)}] }] },
+      { op: "set_outline", items: ${JSON.stringify(outlineItems)} },
+    ] })`);
+    if (!researchOutline?.ok) throw new Error("研究/大纲写入失败：" + JSON.stringify(researchOutline));
+    // 真实面板桥直接执行 runbook 操作；用户确认卡由 sidecar 工具通道负责，
+    // 不在面板内重复模拟一层不可见的交互。
+    const approvedOutline = await win.webContents.executeJavaScript(`window.__maxmaDeckAgent.execute("apply", { operations: [{ op: "approve_outline" }] })`);
+    if (!approvedOutline?.ok) throw new Error("大纲确认失败：" + JSON.stringify(approvedOutline));
+
     // 逐页生成：每页一次 deck_apply，模拟 Agent 的实时填充节奏。
     const pageSeeds = [
       { layout: "section", title: "第一部分 · 背景", subtitle: "为什么现在做" },
@@ -620,6 +685,10 @@ app.whenReady().then(async () => {
       throw new Error(`演示页数不符（应为 6）：${JSON.stringify(readBack?.result?.slideCount)}`);
     }
     if (readBack.result.revision < 5) throw new Error("revision 没有随增量操作递增：" + readBack.result.revision);
+    const deckMaterialReference = await js(win, `window.__maxmaDeckAgent.execute("apply", { operations: [{ op: "set_image", slideId: ${JSON.stringify(readBack.result.selectedSlideId)}, image: { src: ${JSON.stringify(e2eMaterialDataUrl)}, materialId: ${JSON.stringify(e2eMaterialId)}, alt: "R12 材料引用" } }] }).then((response) => ({ ok: response?.ok === true, hasMaterial: Boolean(response?.result?.deck?.slides?.some((slide) => slide.elements?.some((element) => element.materialId === ${JSON.stringify(e2eMaterialId)}))), error: response?.error ?? "" }))`);
+    if (!deckMaterialReference?.ok || !deckMaterialReference.hasMaterial) {
+      throw new Error("演示未保留 materialId 引用：" + JSON.stringify(deckMaterialReference));
+    }
 
     await waitFor(win, `document.querySelectorAll('[data-deck-pane="true"] [data-deck-slide]').length >= 6`, "缩略图逐页出现");
     await waitFor(win, `document.querySelector('[data-deck-pane="true"] [data-deck-stage="true"]')`, "演示舞台挂载");
@@ -1001,6 +1070,9 @@ app.whenReady().then(async () => {
     })()`);
     const agentApply = await js(win, `window.__maxmaCanvasAgent.execute('apply', ${JSON.stringify({
       operations: [
+        { op: "add_research", findings: [{ kind: "visual", finding: "验收用研究结论：画布构图保留清晰层次。", source: "https://example.com/maxma-r12-canvas", materialIds: [e2eMaterialId] }] },
+        { op: "set_outline", items: [{ title: "画布主视觉", point: "标题、色块和图片形成层次", layout: "poster" }] },
+        { op: "approve_outline" },
         { op: "rename", name: "Agent 接管画布" },
         { op: "preset", preset: "社媒方图" },
         { op: "clear" },
@@ -1018,6 +1090,7 @@ app.whenReady().then(async () => {
         {
           op: "add_image",
           dataUrl: agentImageDataUrl,
+          materialId: e2eMaterialId,
           fileName: "agent-material.png",
           name: "Agent 素材",
           x: 660, y: 520, width: 340, height: 260,
@@ -1037,6 +1110,9 @@ app.whenReady().then(async () => {
     }
     if (agentRead.result?.elements?.[2]?.type !== "image" || !agentRead.result?.elements?.[2]?.assetId) {
       throw new Error(`Agent 图片没有落成画布元素：${JSON.stringify(agentRead.result?.elements?.[2])}`);
+    }
+    if (agentRead.result?.elements?.[2]?.materialId !== e2eMaterialId) {
+      throw new Error(`Agent 图片没有保留 materialId：${JSON.stringify(agentRead.result?.elements?.[2])}`);
     }
     result.screenshots.designAgent = await captureWindow("workbench-design-canvas-agent.png");
 
@@ -1617,8 +1693,11 @@ app.whenReady().then(async () => {
 
     // ── P2 任务/计划面板：复用现有状态，无第二套模型 ─────────
     await clickTab(win, "任务与决策");
-    await waitText(win, "还没有任务、阶段或待决定事项", "任务与决策面板空态");
-    result.checks.tasks = true;
+    await waitText(win, "创作进度（2）", "任务与决策创作进度");
+    await waitFor(win, `document.querySelectorAll('[data-task-runbook]').length === 2`, "任务中心显示演示与画布阶段");
+    await waitFor(win, `document.querySelector('[data-runbook-research]')`, "任务中心显示研究记录");
+    const taskRunbooks = await js(win, `([...document.querySelectorAll('[data-task-runbook]')]).map((node) => ({ surface: node.getAttribute('data-task-runbook'), text: node.innerText }))`);
+    result.checks.tasks = { runbooks: taskRunbooks, researchVisible: true };
     result.screenshots.tasks = await captureWindow("workbench-p3-tasks.png");
 
     // 命令面板：Ctrl+P 打开，过滤并切换到浏览器
@@ -2093,7 +2172,7 @@ app.whenReady().then(async () => {
     if (webPanes.some((pane) => pane.id === "files" || pane.id === "browser")) {
       throw new Error(`纯 Web 形态不应显示桌面 Pane：${webPanes.map((pane) => pane.label).join(",")}`);
     }
-    const expectedWebOrder = ["reasoning", "tasks", "canvas", "deck", "assets"];
+    const expectedWebOrder = ["reasoning", "tasks", "canvas", "deck", "assets", "materials"];
     if (JSON.stringify(webPanes.map((pane) => pane.id)) !== JSON.stringify(expectedWebOrder)) {
       throw new Error(`纯 Web 面板顺序不符：${JSON.stringify(webPanes)}`);
     }

@@ -14,12 +14,24 @@ import { orchestratePiPrompt, handlePiCancelGuard } from "../prompt";
 import { loadPromptImages } from "../prompt-images";
 import { expandAtFiles } from "../at-files";
 import type { PiDoneGuard } from "../events";
+import { createTurnMetrics } from "../turn-metrics";
 import { rejectPendingPiPlansForSession } from "../plan";
 import { rejectPendingAskUser } from "../../tools/ask-user";
 import { MAX_TOOL_CALLS_PER_TURN } from "./shared";
 import type { RpcContext } from "./shared";
 import { createLocalPowerShellOperations, type BashOperations } from "@earendil-works/pi-coding-agent";
 import { ensureBashOnPath } from "../shell-availability";
+import { clearMaterialResearch } from "../../tools/material-research-ledger";
+import { cancelSessionMaterialJobs } from "../../tools/session-material-jobs";
+import { deckCommandBroker } from "../../tools/deck-broker";
+import { canvasCommandBroker } from "../../tools/canvas-broker";
+import { cancelSessionActiveRuns } from "../../store/run-store";
+
+function cancelSessionWork(sessionId: string): void {
+  try { cancelSessionMaterialJobs(sessionId); } catch { /* best-effort */ }
+  try { deckCommandBroker.cancelSession(sessionId); } catch { /* best-effort */ }
+  try { canvasCommandBroker.cancelSession(sessionId); } catch { /* best-effort */ }
+}
 
 const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
 type ThinkingLevel = (typeof THINKING_LEVELS)[number];
@@ -200,6 +212,7 @@ export async function rpcPrompt(ctx: RpcContext): Promise<void> {
         const guard: PiDoneGuard = { done: false };
         record.currentGuard = guard;
         record.toolCallCount = 0;
+        record.turnMetrics = createTurnMetrics();
         try {
           if (level) record.session.setThinkingLevel(level);
           await orchestratePiPrompt(
@@ -278,6 +291,8 @@ export async function rpcCancel(ctx: RpcContext): Promise<void> {
     // 扩展对话框同理：不清会让扩展 handler 的 promise 永远悬着。
     record.extensionUi.rejectAll();
     rejectPendingAskUser(sessionId, "cancelled");
+    cancelSessionWork(sessionId);
+    try { cancelSessionActiveRuns(sessionId); } catch { /* best-effort */ }
     await record.session.abort().catch(() => {});
     io.send(id, { ok: true });
     return;
@@ -300,6 +315,7 @@ export async function rpcDestroySession(ctx: RpcContext): Promise<void> {
     record.extensionUi.rejectAll();
     rejectPendingAskUser(sessionId, "session destroyed");
     rejectPendingPiPlansForSession(deps.pendingPlans, sessionId);
+    cancelSessionWork(sessionId);
     try {
       await record.session.abort();
     } catch {
@@ -311,6 +327,7 @@ export async function rpcDestroySession(ctx: RpcContext): Promise<void> {
       // best-effort
     }
     deps.sessions.delete(sessionId);
+    clearMaterialResearch(sessionId);
     io.send(id, { ok: true });
     return;
   }

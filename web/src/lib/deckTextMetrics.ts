@@ -38,16 +38,28 @@ export interface DeckTextFitResult {
   fits: boolean
 }
 
-let ctx: CanvasRenderingContext2D | null | undefined
+/**
+ * canvas 只用到这一个方法。声明成结构类型（而不是 DOM 的 CanvasRenderingContext2D），
+ * 这些规则才能在无 DOM 类型库的后端工程里一起做类型检查。
+ */
+interface TextMeasureContext {
+  font: string
+  measureText(text: string): { width: number }
+}
 
-function measureContext(): CanvasRenderingContext2D | null {
+interface MeasureDocument {
+  createElement?: (tag: string) => { getContext?: (type: string) => TextMeasureContext | null }
+}
+
+let ctx: TextMeasureContext | null | undefined
+
+function measureContext(): TextMeasureContext | null {
   if (ctx !== undefined) return ctx
   try {
-    if (typeof document !== 'undefined' && typeof document.createElement === 'function') {
-      ctx = document.createElement('canvas').getContext('2d')
-    } else {
-      ctx = null
-    }
+    const doc = (globalThis as { document?: MeasureDocument }).document
+    ctx = typeof doc?.createElement === 'function'
+      ? doc.createElement('canvas').getContext?.('2d') ?? null
+      : null
   } catch {
     ctx = null
   }

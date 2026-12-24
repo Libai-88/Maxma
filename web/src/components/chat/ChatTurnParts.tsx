@@ -6,6 +6,7 @@ import { AskCard } from '@/components/ui/ask-card'
 import type { Step } from '@/components/ui/tool-steps'
 import { Trace, TraceCollapsible, TraceLine, useTraceOpen, type TraceStatus } from '@/components/ui/trace'
 import { safeCopyText } from '@/lib/clipboard'
+import { parseToolReceipt } from '@/lib/objectReferences'
 import { cn } from '@/lib/utils'
 import { toolDisplayName } from '@/components/tools/_shared/displayNames'
 import { isInteractionPending } from '@/lib/pendingInteractions'
@@ -71,6 +72,7 @@ export function toolToStep(tc: ToolCall, turnId: string, index: number): Step {
     elapsed: tc.elapsed,
     toolName: tc.name,
     ...(tc.toolData ? { toolData: tc.toolData } : {}),
+    receipt: tc.receipt ?? parseToolReceipt(tc.toolData),
   }
   if (tc.status === 'error') {
     step.error = tc.output ?? '工具执行失败'

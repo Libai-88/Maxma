@@ -1,7 +1,8 @@
 /** 工作台层类型定义 */
+import type { WORKBENCH_PANE_DATA } from '@/components/workbench/panes.generated'
 
-/** 工作台面板标签页 */
-export type WorkbenchTab = 'reasoning' | 'canvas' | 'deck' | 'assets' | 'files' | 'browser' | 'changes' | 'tasks' | 'commands'
+/** 工作台面板标签页（由统一能力注册表生成的面板数据派生） */
+export type WorkbenchTab = (typeof WORKBENCH_PANE_DATA)[number]['id']
 
 /** Canvas 卡片类型 */
 export type CanvasCardType =

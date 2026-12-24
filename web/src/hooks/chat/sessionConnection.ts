@@ -21,13 +21,20 @@
 import type { AskUserEvent, ServerEvent } from '@/types'
 import type { SessionChannel } from '@/stores/chat'
 import { getToken, ensureTokenLoaded, resetToken } from '@/api'
+import { applySessionDeletion } from '@/api/sessions'
 import { waitForBackend, getWsBase } from '@/utils/env'
 import { getReconnectDelay, interruptedFinalAnswer, isValidSessionId } from '@/hooks/chatTurns'
 import { reconnectHealthBudget } from '@/lib/connectionNotice'
 import { applyRemoteCanvasPatch, handleCanvasAgentCommand } from '@/components/workbench/design/designCanvasAgentBridge'
 import { applyRemoteDeckPatch, handleDeckAgentCommand } from '@/components/workbench/deck/deckAgentBridge'
+import { notifyDeckSyncConflict } from '@/components/workbench/deck/deckSync'
+import { retryPendingCanvasWrites } from '@/components/workbench/design/designCanvasStorage'
 import { createLogger } from '@/utils/logger'
+import { useSessionRuntimeStore } from '@/stores/sessionRuntime'
+import { useRuntimeRunsStore } from '@/stores/runtimeRuns'
+import { WorkbenchEventBuffer } from '@/lib/workbenchEventBuffer'
 import {
+  disconnectSession,
   flushPersistTurns,
   getChatStore,
   getOrCreateChannel,
@@ -48,15 +55,99 @@ export const MAX_RECONNECT_ATTEMPTS = 20
 /** 事件出口：连接层收到合法帧后交给它。 */
 export type EventSink = (sid: string, event: ServerEvent) => void
 
+// R15：sessionConnection 只接收和路由。高频 hint、诊断事件与远程 patch 统一进入缓冲层合并。
+const turnStartedAtBySession = new Map<string, number>()
+
+function applyCanvasPatchBuffered(sid: string, payload: unknown): void {
+  applyRemoteCanvasPatch(sid, payload)
+}
+
+function applyDeckPatchBuffered(sid: string, payload: unknown): void {
+  applyRemoteDeckPatch(sid, payload)
+}
+
+const workbenchEventBuffer = new WorkbenchEventBuffer({
+  windowMs: 32,
+  onFlush: (batch) => {
+    for (const { sessionId, hint } of batch.hints) {
+      useSessionRuntimeStore.getState().hint(sessionId, hint)
+    }
+    for (const item of batch.diagnostics) {
+      useRuntimeRunsStore.getState().recordDiagnostics(item.sessionId, item.events, item.metrics)
+      if (item.metrics.requestRunRefresh) useRuntimeRunsStore.getState().requestRunsRefresh(item.sessionId)
+    }
+    for (const sessionId of batch.runRefreshSessions) {
+      useRuntimeRunsStore.getState().requestRunsRefresh(sessionId)
+    }
+    for (const patch of batch.patches) {
+      if (patch.kind === 'deck') applyDeckPatchBuffered(patch.sessionId, patch.value)
+      else if (patch.kind === 'canvas') applyCanvasPatchBuffered(patch.sessionId, patch.value)
+      useRuntimeRunsStore.getState().recordDiagnostics(
+        patch.sessionId,
+        [{ type: patch.kind === 'deck' ? 'deck_project_patch' : 'canvas_project_patch', at: Date.now(), ok: true }],
+      )
+    }
+  },
+})
+
+function patchRevisionOf(payload: unknown, innerKey: 'deck' | 'project'): number {
+  if (!payload || typeof payload !== 'object') return 0
+  const record = payload as Record<string, unknown>
+  if (typeof record.revision === 'number' && Number.isFinite(record.revision)) return record.revision
+  const inner = record[innerKey] as { revision?: unknown } | undefined
+  return typeof inner?.revision === 'number' && Number.isFinite(inner.revision) ? inner.revision : 0
+}
+
+function observeChatStreamEvent(sid: string, rawType: string | undefined, payload: unknown): void {
+  const now = Date.now()
+  const p = payload && typeof payload === 'object' ? payload as Record<string, unknown> : {}
+  if (rawType === 'turn_start' || rawType === 'token' || rawType === 'thinking_start') {
+    if (!turnStartedAtBySession.has(sid)) turnStartedAtBySession.set(sid, now)
+  }
+  if (rawType === 'token') {
+    workbenchEventBuffer.pushToken(sid)
+  } else if (rawType === 'tool_start') {
+    workbenchEventBuffer.pushDiagnostic(sid, { type: 'tool_start', at: now, ok: true })
+  } else if (rawType === 'tool_end') {
+    const toolData = p.tool_data as { ok?: unknown } | undefined
+    const ok = toolData?.ok !== false
+    const elapsed = typeof p.elapsed === 'number' && Number.isFinite(p.elapsed) ? Math.round(p.elapsed * 1000) : undefined
+    const chars = typeof p.output === 'string' ? p.output.length : 0
+    workbenchEventBuffer.pushDiagnostic(sid, { type: 'tool_end', at: now, ok }, {
+      ...(elapsed !== undefined ? { lastToolMs: elapsed } : {}),
+      toolResultCharsDelta: chars,
+      requestRunRefresh: true,
+    })
+  } else if (rawType === 'tool_error') {
+    workbenchEventBuffer.pushDiagnostic(sid, { type: 'tool_error', at: now, ok: false }, { requestRunRefresh: true })
+  } else if (rawType === 'done') {
+    const started = turnStartedAtBySession.get(sid)
+    turnStartedAtBySession.delete(sid)
+    workbenchEventBuffer.pushDiagnostic(sid, { type: 'done', at: now, ok: p.cancelled !== true }, {
+      ...(started !== undefined ? { lastTurnMs: Math.max(0, now - started) } : {}),
+      requestRunRefresh: true,
+    })
+  } else if (rawType === 'context_usage') {
+    const pct = p.percentage ?? (p.context_usage as { percentage?: unknown } | undefined)?.percentage
+    if (typeof pct === 'number' && Number.isFinite(pct)) {
+      workbenchEventBuffer.pushDiagnostic(sid, null, { contextUsage: pct })
+    }
+  }
+}
+
 /** 浏览器→服务端 WS 帧的唯一出口（与后端 CLIENT_MESSAGE_TYPES 白名单对账）。 */
 export function sendClientMessage(ws: WebSocket, message: unknown): void {
   ws.send(JSON.stringify(message))
 }
 
 /** 检查通道是否仍有效（未被关闭/移除），防止 await 间隙操作失效。 */
+function isSessionDeleted(sid: string): boolean {
+  return useSessionRuntimeStore.getState().isDeleted(sid)
+}
+
 function isChannelStillValid(sid: string): boolean {
   const ch = getChatStore().channels.get(sid)
-  return !!ch && ch.initialized
+  return !!ch && ch.initialized && !isSessionDeleted(sid)
 }
 
 /**
@@ -88,7 +179,8 @@ function finalizeInterruptedTurn(
   if (!ch.privateMode) persist(sid)
 }
 
-export async function connectSession(sid: string, onEvent: EventSink) {
+export async function connectSession(sid: string, onEvent: EventSink, receiveOnly = false) {
+  if (isSessionDeleted(sid)) return
   if (!isValidSessionId(sid)) {
     log.error(`拒绝连接：非法的 sessionId "${sid}"`)
     return
@@ -117,7 +209,7 @@ export async function connectSession(sid: string, onEvent: EventSink) {
       const delay = getReconnectDelay(ch.reconnectAttempts)
       ch.reconnectAttempts++
       ch.reconnectTimer = setTimeout(() => {
-        connectSession(sid, onEvent).catch(err => {
+        connectSession(sid, onEvent, receiveOnly).catch(err => {
           log.error(`重连失败 (sid=${sid}):`, err)
         })
       }, delay)
@@ -141,7 +233,7 @@ export async function connectSession(sid: string, onEvent: EventSink) {
     const delay = getReconnectDelay(ch.reconnectAttempts)
     ch.reconnectAttempts++
     ch.reconnectTimer = setTimeout(() => {
-      connectSession(sid, onEvent).catch(err => {
+      connectSession(sid, onEvent, receiveOnly).catch(err => {
         log.error(`重连失败 (sid=${sid}):`, err)
         const chInner = getChatStore().channels.get(sid)
         if (chInner && !chInner.error) {
@@ -163,6 +255,7 @@ export async function connectSession(sid: string, onEvent: EventSink) {
   const ws = chFinal.ws  // 本地引用，避免后续代码重复解引用
 
     ws.onopen = () => {
+      if (isSessionDeleted(sid)) return
       touch()
       chFinal.connected = true
       chFinal._disconnectedAt = null
@@ -209,6 +302,7 @@ export async function connectSession(sid: string, onEvent: EventSink) {
       // 连接后立即发送首次 ping，确保健康检测立即生效
       sendPing()
       chFinal._pingTimer = setInterval(sendPing, 30000)
+    if (receiveOnly) return
     // 修复：重连后若上一轮 currentTurn 仍卡住（WS 中断时未收到 done/error），
     // 必须清理否则 isStreaming 永久为 true，且中断的轮次数据会因下次 send 被覆盖而丢失。
     // 后端 WS 断开时已 cancel agent_task，所以这个 currentTurn 永远等不到 done 事件。
@@ -219,6 +313,13 @@ export async function connectSession(sid: string, onEvent: EventSink) {
     // CACHE-RECONCILE-001：重连成功后与后端校准本地缓存——
     // 断线期间其他窗口/其他路径可能已撤回或完成轮次
     void reconcileTurnsWithBackend(sid, chFinal)
+    // R11：Runtime 快照与有界事件回放独立于聊天回合状态机，重连后恢复
+    // 运行态，供工作台其它面板读取同一会话的健康和序列进度。
+    void useSessionRuntimeStore.getState().recover(sid).catch((error) => {
+      log.debug(`Runtime recovery failed (sid=${sid}):`, error)
+    })
+    void retryPendingCanvasWrites(sid)
+    useRuntimeRunsStore.getState().requestRunsRefresh(sid, 120)
   }
 
   ws.onclose = (event) => {
@@ -232,6 +333,7 @@ export async function connectSession(sid: string, onEvent: EventSink) {
       clearInterval(chFinal._pingTimer)
       chFinal._pingTimer = null
     }
+    if (isSessionDeleted(sid)) return
     // 认证失败（Token 过期/轮换）— 刷新 Token 后重连
     if (event.code === 4001) {
       log.debug(`WS auth failure (4001), refreshing token...`)
@@ -246,6 +348,7 @@ export async function connectSession(sid: string, onEvent: EventSink) {
     }
     // 正常关闭（code 1000）— 不重连，视为有意断开
     if (event.code === 1000) {
+      useSessionRuntimeStore.getState().clear(sid)
       log.debug(`WS normal close (1000), session=${sid}, not reconnecting`)
       return
     }
@@ -263,7 +366,7 @@ export async function connectSession(sid: string, onEvent: EventSink) {
     log.debug(`WS closed: session=${sid}, code=${event.code}, reconnecting in ${delay}ms (attempt ${chFinal.reconnectAttempts})`)
     // 修复 R-002：捕获重连 timer 中 connectSession 的未处理 rejection
     chFinal.reconnectTimer = setTimeout(() => {
-      connectSession(sid, onEvent).catch(err => {
+      connectSession(sid, onEvent, receiveOnly).catch(err => {
         log.error(`重连失败 (sid=${sid}):`, err)
         const ch = getChatStore().channels.get(sid)
         if (ch && !ch.error) {
@@ -290,18 +393,50 @@ export async function connectSession(sid: string, onEvent: EventSink) {
       // 阶段〇-3 协议握手帧（docs/contracts/ws-events.md）：记录版本后不进事件
       // 路由。hello 不在 ServerEvent 联合中，经宽化类型识别，后续版本协商在此扩展。
       const rawType = (msg as { type?: string }).type
+      if (rawType === 'session_deleted') {
+        const payload = (msg as { payload?: { session_id?: string } }).payload
+        if (payload?.session_id === sid) {
+          turnStartedAtBySession.delete(sid)
+          void applySessionDeletion(sid).catch((error) => {
+            log.error(`Session cache cleanup failed (sid=${sid}):`, error)
+          })
+          disconnectSession(sid)
+        }
+        return
+      }
+      if (isSessionDeleted(sid)) return
+      if (receiveOnly && rawType !== 'deck_sync_conflict' && rawType !== 'deck_project_patch') {
+        if (rawType === 'pong') chFinal._lastPongAt = Date.now()
+        return
+      }
       if (rawType === 'hello') {
-        const pv = (msg as { payload?: { protocol_version?: number } }).payload?.protocol_version
-        log.info('WS hello: protocol_version =', pv ?? 'unknown', 'session:', sid)
+        const payload = (msg as { payload?: { protocol_version?: number; runtime_protocol_version?: number } }).payload
+        log.info('WS hello: protocol_version =', payload?.protocol_version ?? 'unknown', 'session:', sid)
+        if (payload?.runtime_protocol_version === 1) {
+          void useSessionRuntimeStore.getState().recover(sid).catch((error) => {
+            log.debug(`Runtime recovery failed (sid=${sid}):`, error)
+          })
+        }
+        return
+      }
+      const runtimeHint = (msg as { runtime?: { eventEpoch?: string; seq?: number } }).runtime
+      if (runtimeHint && !receiveOnly) workbenchEventBuffer.pushHint(sid, runtimeHint)
+      if (rawType === 'runtime_state') {
+        if (!receiveOnly) workbenchEventBuffer.pushHint(sid, {})
         return
       }
       // 设计画布 Agent 命令走真实 renderer 画布执行，结果用同一会话 WS 回传；
       // 它不属于 ServerEvent 事件流，避免进入聊天 turn 状态机。
       if (rawType === 'canvas_project_patch') {
-        // 别的窗口把画布改了：跟着更新，但不回执（不回执才不会触发二次广播）。
+        // 别的窗口把画布改了：按 revision 合并后只应用最新补丁，不回执（不回执才不会触发二次广播）。
         const payload = (msg as { payload?: unknown }).payload
-        console.debug('[canvas][patch] recv', { sid: sid.slice(0, 8) })
-        applyRemoteCanvasPatch(sid, payload)
+        workbenchEventBuffer.pushPatch({
+          key: `canvas:${sid}`,
+          kind: 'canvas',
+          sessionId: sid,
+          revision: patchRevisionOf(payload, 'project'),
+          value: payload,
+        })
         return
       }
       if (rawType === 'canvas_command') {
@@ -314,9 +449,22 @@ export async function connectSession(sid: string, onEvent: EventSink) {
         )
         return
       }
+      if (rawType === 'deck_sync_conflict') {
+        if (getChatStore().channels.get(sid)?.ws === ws) {
+          void notifyDeckSyncConflict(sid)
+          useRuntimeRunsStore.getState().setSyncStatus('deck', sid, 'conflict')
+        }
+        return
+      }
       if (rawType === 'deck_project_patch') {
         const payload = (msg as { payload?: unknown }).payload
-        applyRemoteDeckPatch(sid, payload)
+        workbenchEventBuffer.pushPatch({
+          key: `deck:${sid}`,
+          kind: 'deck',
+          sessionId: sid,
+          revision: patchRevisionOf(payload, 'deck'),
+          value: payload,
+        })
         return
       }
       if (rawType === 'deck_command') {
@@ -324,11 +472,15 @@ export async function connectSession(sid: string, onEvent: EventSink) {
         void handleDeckAgentCommand(
           sid,
           payload && typeof payload === 'object' ? payload as Record<string, unknown> : {},
-          (result) => sendClientMessage(ws, { type: 'deck_agent_result', payload: result }),
-          (patch) => sendClientMessage(ws, { type: 'deck_project_patch', payload: patch }),
+          (result) => {
+            if (getChatStore().channels.get(sid)?.ws === ws && ws.readyState === 1) {
+              sendClientMessage(ws, { type: 'deck_agent_result', payload: result })
+            }
+          },
         )
         return
       }
+      if (!receiveOnly) observeChatStreamEvent(sid, rawType, (msg as { payload?: unknown }).payload)
       log.debug('WS event received:', msg.type, 'session:', sid, msg.type === 'ask_user' ? {
         tool_name: (msg as AskUserEvent).payload?.tool_name,
         interaction_id: (msg as AskUserEvent).payload?.interaction_id,
@@ -340,7 +492,8 @@ export async function connectSession(sid: string, onEvent: EventSink) {
   }
 }
 
-export function ensureConnected(sid: string, onEvent: EventSink) {
+export function ensureConnected(sid: string, onEvent: EventSink, receiveOnly = false) {
+  if (isSessionDeleted(sid)) return
   touch()
   if (!sid) {
     log.warn(`跳过空 sid`)
@@ -364,7 +517,7 @@ export function ensureConnected(sid: string, onEvent: EventSink) {
   log.debug(`初始化会话 ${sid} 的 WebSocket 连接`)
   ch.initialized = true
   // 修复 R-002：捕获 connectSession 的未处理 rejection，设置错误状态
-  connectSession(sid, onEvent).catch(err => {
+  connectSession(sid, onEvent, receiveOnly).catch(err => {
     log.error(`connectSession 失败 (sid=${sid}):`, err)
     const ch = getChatStore().channels.get(sid)
     if (ch) {

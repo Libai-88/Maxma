@@ -35,6 +35,8 @@ import { loadProviders } from "./providers";
 import { getPanel } from "./settings-panels";
 import { memoryStats } from "./memory";
 import { shellStatus } from "../../../bun-sidecar/src/kernel/shell-availability";
+import { evaluateCapabilities } from "../../../bun-sidecar/src/kernel/capability-registry";
+import { isBrowserAgentAvailable } from "../../../bun-sidecar/src/tools/browser";
 import { discoverMaxmaSkills } from "../../../bun-sidecar/src/kernel/skills";
 import { isProjectTrusted, projectTrustStorePath, setProjectTrusted } from "../../../bun-sidecar/src/kernel/project-trust";
 import {
@@ -96,6 +98,10 @@ export function toolAvailability(
       out[name] = powershellAvailable
         ? { status: "fallback", fallback: "powershell", reason: "本机没有 bash，会话工具会替换为 powershell" }
         : { status: "unavailable", reason: "本机没有 bash，也没有可用的 powershell" };
+      continue;
+    }
+    if (name.startsWith("browser_") && !isBrowserAgentAvailable()) {
+      out[name] = { status: "unavailable", reason: "内置浏览器需要桌面端浏览器桥，当前环境未连接（可使用 web_search / web_fetch）" };
       continue;
     }
     out[name] = { status: "available" };
@@ -336,6 +342,14 @@ function buildManifest(deps: CapabilitiesDeps, gathered: Record<string, unknown>
   };
 
   features.collab = { enabled: true, persistence: "sqlite" };
+  features.doc_store = {
+    enabled: (process.env.MAXMA_DOC_STORE ?? "on").trim().toLowerCase() !== "off" &&
+      (process.env.MAXMA_DOC_STORE ?? "on").trim().toLowerCase() !== "false" &&
+      process.env.MAXMA_DOC_STORE !== "0",
+    kinds: ["deck", "canvas"],
+    conflict: "base_revision",
+    fallback: "agent-store-shadow",
+  };
 
   // PLUGIN-001：Maxma 插件（kind=dsh）子系统已落地（真实注册表 + 管理页）。
   // marketplace 仍为 false —— 这类插件**没有**签名分发通道，且热插拔无法保证
@@ -474,6 +488,17 @@ export function createCapabilitiesRoutes(deps: CapabilitiesDeps): Hono {
       result.tools = toolList;
       result.tool_categories = categorizeTools(toolList);
       result.tool_availability = toolAvailability(toolList, shellStatus(), hasPowerShell());
+    } catch {
+      /* noop */
+    }
+
+    // 2.1 统一 CapabilityDescriptor（与 Agent 的 capability_list / capability_get 同一注册表）
+    try {
+      const browserAvailable = isBrowserAgentAvailable();
+      result.capability_descriptors = evaluateCapabilities({
+        browserAvailable,
+        desktopAvailable: browserAvailable,
+      }).map((item) => item.descriptor);
     } catch {
       /* noop */
     }

@@ -19,6 +19,7 @@ describe('Workbench UI 状态迁移', () => {
       maximized: true,
       splitLayouts: DEFAULT_LAYOUTS,
       paneOrder: [...DEFAULT_PANE_ORDER],
+      sessionTabs: {},
     })
   })
 
@@ -41,6 +42,7 @@ describe('Workbench UI 状态迁移', () => {
       maximized: false,
       splitLayouts: DEFAULT_LAYOUTS,
       paneOrder: [...DEFAULT_PANE_ORDER],
+      sessionTabs: {},
     }
     expect(parseWorkspaceUiState({ isOpen: 'yes', activeTab: 'terminal' })).toEqual(fallback)
     expect(readWorkspaceUiState({ getItem: () => '{broken' })).toEqual(fallback)
@@ -62,6 +64,48 @@ describe('Workbench UI 状态迁移', () => {
     expect(state.paneOrder.slice(0, 2)).toEqual(['files', 'browser'])
     expect(state.paneOrder).toContain('reasoning')
     expect(new Set(state.paneOrder).size).toBe(DEFAULT_PANE_ORDER.length)
+  })
+
+  test('v3 sessionTabs 持久化、回读归一化与危险键过滤', () => {
+    const parsed = parseWorkspaceUiState({
+      version: 3,
+      isOpen: true,
+      activeTab: 'deck',
+      sessionTabs: { s1: 'deck', s2: 'materials', bad: 'not-a-tab', __proto__: 'deck' },
+    })
+    expect(parsed.sessionTabs).toEqual({ s1: 'deck', s2: 'materials' })
+
+    const many = Object.fromEntries(Array.from({ length: 45 }, (_, i) => [`sess-${i}`, 'files']))
+    expect(Object.keys(parseWorkspaceUiState({ sessionTabs: many }).sessionTabs ?? {})).toHaveLength(32)
+  })
+
+  test('setTab 写入 version:3 与 sessionTabs，重新读取后不丢失', () => {
+    const cache = new Map<string, string>()
+    const fakeStorage = {
+      get length() { return cache.size },
+      key: (i: number) => [...cache.keys()][i] ?? null,
+      getItem: (k: string) => cache.get(k) ?? null,
+      setItem: (k: string, v: string) => { cache.set(k, String(v)) },
+      removeItem: (k: string) => { cache.delete(k) },
+    }
+    const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+    Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: fakeStorage })
+    try {
+      useWorkbenchStore.getState().setTab('deck', 'sess-persist-r15')
+      const storedRaw = cache.get('maxmahere.workbench-ui.v2')
+      expect(storedRaw).toBeTruthy()
+      const stored = JSON.parse(storedRaw!)
+      expect(stored.version).toBe(3)
+      expect(stored.sessionTabs['sess-persist-r15']).toBe('deck')
+      expect(stored.allTurns).toBeUndefined()
+      expect(stored.recentEvents).toBeUndefined()
+
+      const restored = readWorkspaceUiState(fakeStorage)
+      expect(restored.sessionTabs?.['sess-persist-r15']).toBe('deck')
+    } finally {
+      if (descriptor) Object.defineProperty(globalThis, 'localStorage', descriptor)
+      else delete (globalThis as { localStorage?: unknown }).localStorage
+    }
   })
 
   test('宽度按 320–860 夹紧，NaN 回落默认', () => {

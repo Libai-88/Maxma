@@ -19,9 +19,23 @@ interface PendingDeckCommand {
 }
 
 const DEFAULT_TIMEOUT_MS = 20_000;
+/** 一次超时后先当「这个会话没有面板」多久，免得每条命令都白等一轮超时。 */
+const ABSENT_COOLDOWN_MS = 60_000;
 
 export class DeckCommandBroker {
   private readonly pending = new Map<string, PendingDeckCommand>();
+  private readonly absentUntil = new Map<string, number>();
+
+  /** 最近判定过该会话没有面板（冷却期内直接走无面板通路，不再等超时）。 */
+  panelAbsent(sessionId: string): boolean {
+    const until = this.absentUntil.get(sessionId);
+    if (until === undefined) return false;
+    if (until <= Date.now()) {
+      this.absentUntil.delete(sessionId);
+      return false;
+    }
+    return true;
+  }
 
   request(
     sessionId: string,
@@ -34,6 +48,7 @@ export class DeckCommandBroker {
     return new Promise((resolve) => {
       const timer = setTimeout(() => {
         this.pending.delete(requestId);
+        this.absentUntil.set(sessionId, Date.now() + ABSENT_COOLDOWN_MS);
         resolve({
           ok: false,
           error:
@@ -63,6 +78,8 @@ export class DeckCommandBroker {
     if (!pending || pending.sessionId !== sessionId) return false;
     this.pending.delete(record.request_id);
     clearTimeout(pending.timer);
+    // 面板回了话：说明它在线，之前的「无面板」判定作废。
+    this.absentUntil.delete(sessionId);
     if (typeof record.error === "string" && record.error) {
       pending.resolve({ ok: false, error: record.error.slice(0, 4_000) });
     } else {
@@ -78,6 +95,7 @@ export class DeckCommandBroker {
       pending.resolve({ ok: false, error: "会话已结束，演示命令取消" });
       this.pending.delete(requestId);
     }
+    this.absentUntil.delete(sessionId);
   }
 
   get size(): number {

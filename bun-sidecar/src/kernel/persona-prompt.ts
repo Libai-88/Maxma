@@ -11,6 +11,24 @@ import {
 } from "./capabilities.generated";
 
 /**
+ * 检索的**触发索引**：什么时候该先上网、什么时候不该。
+ *
+ * 这一段是缺少它时的直接后果：模型面对"做一份提案"时，模板是一条一步到位的
+ * 合规路径，检索是一条要花 6–10 步、会失败的路径；没有一条常驻规则说"外部事实先查"，
+ * 省力的那条必然胜出。所以这里只写触发条件与代价边界，具体方法在随包技能
+ * `research-evidence` 里。
+ */
+function researchPrompt(): string {
+  return [
+    "## 检索与研究",
+    "用 `material_research` 查材料，缺才联网；截图用 `browser_read` 的 `saveMaterial`，引用 materialId。",
+    "需要外部事实、近期数据、行业做法、优秀范例或视觉参考时，优先走 `material_research`（它会复用材料并按需调用公开网页研究），不要凭记忆写；结论保留来源 URL。",
+    "内部草稿、纯观点或材料已齐时不检索；同一问题不反复搜，≤3 次仍没有就按已有材料写并说明查不到。",
+    "引用只能来自本会话真正抓到的页面、工作区文件或用户提供，不要编来源。",
+  ].join("\n");
+}
+
+/**
  * 生成式界面的**触发索引**，不是说明书。
  *
  * 组件清单、语法规则、动作白名单全在随包技能 `.maxma/skills/genui/SKILL.md`
@@ -42,8 +60,8 @@ function canvasPrompt(): string {
   return [
     "## 设计画布",
     "用户要做**一张图**（海报、封面、配图、banner、社媒图、视觉稿）时，右侧画布就是交付物，不要只在聊天里描述。",
-    "画布工具按需加载：先 `tool_search` 搜 `canvas`，再 `read` 技能 `canvas`（只读直接读，不要问用户）；然后用 `canvas_read`、一次 `canvas_apply`、`canvas_export` 看图收尾。",
-    "只是解释概念、流程或数据图表时不要用画布：流程用 mermaid，数据图表用生成式界面。",
+    "画布工具按需加载：先 `tool_search` 搜 `canvas`，再 `read` 技能 `canvas`（只读直接读，不要问用户）；制作前调用 `material_research` 查本会话材料，资料不足时让它联网入库，再用返回的 materialId；然后用 `canvas_read`、一次 `canvas_apply`、`canvas_export` 看图收尾。",
+    "只是解释概念、流程或数据图表时不要用画布：流程用 mermaid，数据图表用生成式界面。"
   ].join("\n");
 }
 
@@ -52,14 +70,17 @@ function canvasPrompt(): string {
  *
  * 与画布同构：常驻段只回答「什么时候该想到它」。逐页生成、元素字段、
  * 版式与冲突处理全在随包技能 `.maxma/skills/deck/SKILL.md`。
+ *
+ * 这里刻意不点名任何模板：`deck_templates` 是排版工具，一旦写进常驻提示，
+ * 模型就会把「挑一套模板填字」当作默认交付方式，跳过取证那一步。
  */
 function deckPrompt(): string {
   return [
     "## 工作台演示文稿",
-    "用户要**做一份 PPT / 演示文稿 / 汇报材料**时，右侧「演示」面板就是交付物，不要只在聊天里给大纲，也不要直接写 .pptx 文件。",
-    "演示工具按需加载：先 `tool_search` 搜 `deck`，再 `read` 技能 `deck`（只读直接读，不要问用户）。",
-    "流程：`deck_create` 建文档（正式成套材料先 `deck_templates` 挑模板），再用 `deck_apply` 的 `add_slide` **每次只加一页**逐页生成；改已有页先 `deck_read` 拿 ID，并把上次返回的 `revision` 作 `baseRevision` 传回。",
-    "做完用 `deck_export` 导出 .pptx；用户已有 PPT 用 `deck_import`。只是解释概念、写大纲或做流程图时不要占用演示面板。",
+    "用户要**做 PPT / 演示文稿 / 汇报材料**时，右侧「演示」面板就是交付物，不要只在聊天里给大纲，也不要直接写 .pptx 文件。",
+    "先 `tool_search` 搜 `deck`，再 `read` 技能 `deck`（只读直接读，不要问用户）；流程、版式与闸门都在里面。",
+    "对外或需要事实支撑的材料，先调用 `material_research` 查本会话材料；资料不足时联网并保存摘录、图片与来源，再用返回的材料直接制作。模板只是排版工具，不是内容来源。",
+    "做完用 `deck_export` 导出；用户已有 PPT 用 `deck_import`。只是解释概念、写大纲或做流程图时不要占用演示面板。"
   ].join("\n");
 }
 
@@ -165,18 +186,17 @@ function capabilitiesBlock(): string {
     ...GENERATED_CUSTOM_TOOLS,
     ...GENERATED_CONDITIONAL_TOOLS,
     ...GENERATED_EXTRA_TOOLS,
-  ].join(", ");
+  ].join(",");
   return [
-    "## 本机实际能力（由代码生成，以此为准）",
+    "## 本机实际能力",
     "",
-    "工作台面板（右侧可直接打开）：",
+    "工作台面板：",
     panes,
     "",
-    `可用工具：${tools}`,
+    `工具：${tools}`,
     "",
-    "按需工具（deck/canvas/office/doc/代码索引/表情管理/浏览器）默认未加载：需要时先用 `tool_search` 搜工具名或用途，再调用。",
-    "以上清单就是你能做的事。不要在清单之外声称有能力，也不要否认清单里已有的能力——",
-    "用户会直接验证，说错就是错的。",
+    "场景工具用 tool_search 加载；查能力/材料/任务用 capability_list/object_search/run_status。",
+    "以清单为准。",
   ].join("\n");
 }
 
@@ -297,6 +317,7 @@ export function buildPersonaSystemPrompt(options: { dataDir: string; bundleDir?:
     soul,
     user ? `## 用户档案\n${user}` : "",
     stickerSection,
+    researchPrompt(),
     genUiPrompt(),
     canvasPrompt(),
     deckPrompt(),

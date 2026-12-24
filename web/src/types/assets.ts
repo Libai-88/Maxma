@@ -36,10 +36,16 @@ export interface WorkbenchAsset {
   url?: string
 }
 
-export interface AssetDelivery {
+export type PaneInsertContent =
+  | { kind: 'image'; name: string; dataUrl: string; mime: string; width?: number; height?: number; materialId?: string }
+  | { kind: 'text'; name: string; text: string; materialId?: string }
+
+export type AssetDelivery = {
   id: string
-  assetId: string
   target: AssetDeliveryTarget
   sessionKey: string
   createdAt: number
-}
+} & (
+  | { assetId: string; materialId?: never }
+  | { materialId: string; content: PaneInsertContent; assetId?: never }
+)

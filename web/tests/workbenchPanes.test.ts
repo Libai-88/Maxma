@@ -11,9 +11,9 @@ import {
 } from '../src/components/workbench/panes.ts'
 
 describe('Workbench Pane 注册表', () => {
-  test('桌面 + 浏览器桥：九类 Pane 顺序固定，且每个都有中文名', () => {
+  test('桌面 + 浏览器桥：十类 Pane 顺序固定，且每个都有中文名', () => {
     const tabs = availableWorkbenchTabs({ desktop: true, browser: true })
-    expect(tabs).toEqual(['reasoning', 'tasks', 'canvas', 'deck', 'assets', 'files', 'changes', 'commands', 'browser'])
+    expect(tabs).toEqual(['reasoning', 'tasks', 'canvas', 'deck', 'assets', 'materials', 'files', 'changes', 'commands', 'browser'])
     for (const tab of tabs) expect(WORKBENCH_PANE_LABELS[tab]).toBeTruthy()
   })
 
@@ -24,6 +24,7 @@ describe('Workbench Pane 注册表', () => {
       'canvas',
       'deck',
       'assets',
+      'materials',
     ])
   })
 
@@ -62,11 +63,11 @@ describe('Workbench Pane 注册表', () => {
     const groups = groupedWorkbenchPanes(availableWorkbenchTabs({ desktop: true, browser: true }))
     expect(groups.map((group) => group.label)).toEqual(['对话', '设计', '工作区', '网页'])
     expect(groups.flatMap((group) => group.panes.map((pane) => pane.id))).toEqual([
-      'reasoning', 'tasks', 'canvas', 'deck', 'assets', 'files', 'changes', 'commands', 'browser',
+      'reasoning', 'tasks', 'canvas', 'deck', 'assets', 'materials', 'files', 'changes', 'commands', 'browser',
     ])
     const webGroups = groupedWorkbenchPanes(availableWorkbenchTabs({ desktop: false, browser: false }))
     expect(webGroups.flatMap((group) => group.panes.map((pane) => pane.id))).toEqual([
-      'reasoning', 'tasks', 'canvas', 'deck', 'assets',
+      'reasoning', 'tasks', 'canvas', 'deck', 'assets', 'materials',
     ])
   })
 })

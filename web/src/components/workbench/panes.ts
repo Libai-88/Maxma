@@ -16,6 +16,7 @@ import {
   Frame,
   GitCompareArrows,
   Globe2,
+  Boxes,
   LibraryBig,
   ListChecks,
   Brain,
@@ -26,6 +27,7 @@ import {
 
 import type { WorkbenchPaneProps } from './paneProps'
 import type { WorkbenchTab } from '@/types/workbench'
+import { WORKBENCH_PANE_DATA } from './panes.generated'
 
 export type WorkbenchPaneComponent = ComponentType<WorkbenchPaneProps>
 export type WorkbenchPaneGroup = 'conversation' | 'design' | 'workspace' | 'browse'
@@ -60,107 +62,24 @@ export interface WorkbenchPaneMeta {
   load: () => Promise<{ default: WorkbenchPaneComponent }>
 }
 
-export const WORKBENCH_PANES: readonly WorkbenchPaneMeta[] = [
-  {
-    id: 'reasoning',
-    label: '推理',
-    group: 'conversation',
-    summary: '思考与推理',
-    icon: Brain,
-    requires: 'none',
-    keepAlive: true,
-    bodyClassName: 'overflow-y-auto scrollbar-thin p-2',
-    load: () => import('./ReasoningPane').then((module) => ({ default: module.ReasoningPane })),
-  },
-  {
-    id: 'tasks',
-    label: '任务与决策',
-    group: 'conversation',
-    summary: '目标、进度与决定',
-    icon: ListChecks,
-    requires: 'none',
-    keepAlive: true,
-    bodyClassName: 'overflow-y-auto scrollbar-thin p-2',
-    load: () => import('./TasksPane').then((module) => ({ default: module.TasksPane })),
-  },
-  {
-    id: 'canvas',
-    label: '画布',
-    group: 'design',
-    summary: '设计画板：编辑与导出',
-    icon: Frame,
-    requires: 'none',
-    keepAlive: true,
-    bodyClassName: 'overflow-hidden',
-    load: () => import('./design/DesignCanvasPane').then((module) => ({ default: module.DesignCanvasPane })),
-  },
-  {
-    id: 'deck',
-    label: '演示',
-    group: 'design',
-    summary: '制作演示文稿并导出 PPTX',
-    icon: Presentation,
-    requires: 'none',
-    keepAlive: true,
-    bodyClassName: 'overflow-hidden p-2',
-    load: () => import('./deck/DeckPane').then((module) => ({ default: module.DeckPane })),
-  },
-  {
-    id: 'assets',
-    label: '素材',
-    group: 'workspace',
-    summary: '收集素材，发送到对话、画布或演示',
-    icon: LibraryBig,
-    requires: 'none',
-    keepAlive: true,
-    bodyClassName: 'overflow-hidden p-2',
-    load: () => import('./AssetsPane').then((module) => ({ default: module.AssetsPane })),
-  },
-  {
-    id: 'files',
-    label: '文件',
-    group: 'workspace',
-    summary: '浏览编辑工作区文件',
-    icon: FolderClosed,
-    requires: 'desktop',
-    keepAlive: true,
-    bodyClassName: 'overflow-hidden p-2',
-    load: () => import('./FilesPane').then((module) => ({ default: module.FilesPane })),
-  },
-  {
-    id: 'changes',
-    label: '变更',
-    group: 'workspace',
-    summary: '审阅 diff 并提交',
-    icon: GitCompareArrows,
-    requires: 'desktop',
-    keepAlive: true,
-    bodyClassName: 'overflow-hidden p-2',
-    load: () => import('./ChangesPane').then((module) => ({ default: module.ChangesPane })),
-  },
-  {
-    id: 'commands',
-    label: '命令',
-    group: 'workspace',
-    summary: '执行命令与输出',
-    icon: SquareTerminal,
-    requires: 'desktop',
-    keepAlive: true,
-    bodyClassName: 'overflow-hidden p-2',
-    load: () => import('./CommandPane').then((module) => ({ default: module.CommandPane })),
-  },
-  {
-    id: 'browser',
-    label: '浏览器',
-    group: 'browse',
-    summary: '隔离打开网页，交给 Agent',
-    icon: Globe2,
-    requires: 'browser',
-    keepAlive: true,
-    bodyClassName: 'overflow-hidden',
-    load: () => import('./BrowserPane').then((module) => ({ default: module.BrowserPane })),
-  },
-] as const
+/** 图标与动态 import 是 UI 专属绑定；顺序、文案、requires、popout 和 keepAlive 均来自统一注册表。 */
+const PANE_UI: Record<WorkbenchTab, { icon: LucideIcon; load: () => Promise<{ default: WorkbenchPaneComponent }> }> = {
+  reasoning: { icon: Brain, load: () => import('./ReasoningPane').then((module) => ({ default: module.ReasoningPane })) },
+  tasks: { icon: ListChecks, load: () => import('./TasksPane').then((module) => ({ default: module.TasksPane })) },
+  canvas: { icon: Frame, load: () => import('./design/DesignCanvasPane').then((module) => ({ default: module.DesignCanvasPane })) },
+  deck: { icon: Presentation, load: () => import('./deck/DeckPane').then((module) => ({ default: module.DeckPane })) },
+  assets: { icon: LibraryBig, load: () => import('./AssetsPane').then((module) => ({ default: module.AssetsPane })) },
+  materials: { icon: Boxes, load: () => import('./MaterialsPane').then((module) => ({ default: module.MaterialsPane })) },
+  files: { icon: FolderClosed, load: () => import('./FilesPane').then((module) => ({ default: module.FilesPane })) },
+  changes: { icon: GitCompareArrows, load: () => import('./ChangesPane').then((module) => ({ default: module.ChangesPane })) },
+  commands: { icon: SquareTerminal, load: () => import('./CommandPane').then((module) => ({ default: module.CommandPane })) },
+  browser: { icon: Globe2, load: () => import('./BrowserPane').then((module) => ({ default: module.BrowserPane })) },
+}
+
+export const WORKBENCH_PANES: readonly WorkbenchPaneMeta[] = WORKBENCH_PANE_DATA.map((meta) => ({
+  ...meta,
+  ...PANE_UI[meta.id],
+}))
 
 export const WORKBENCH_PANE_LABELS = Object.fromEntries(
   WORKBENCH_PANES.map((pane) => [pane.id, pane.label]),
@@ -173,9 +92,14 @@ export interface WorkbenchBridgeAvailability {
   browser: boolean
 }
 
-/** 按真实运行时桥生成可用 tab；纯 Web 形态不出现任何死入口。 */
-export function availableWorkbenchTabs(bridge: WorkbenchBridgeAvailability): WorkbenchTab[] {
+/** 按真实运行时桥与已启用插件生成可用 tab；纯 Web 或已禁用插件不出现死入口。 */
+export function availableWorkbenchTabs(
+  bridge: WorkbenchBridgeAvailability,
+  disabledPanes: readonly string[] = [],
+): WorkbenchTab[] {
+  const disabled = new Set(disabledPanes)
   return WORKBENCH_PANES.filter((pane) => {
+    if (disabled.has(pane.id)) return false
     if (pane.requires === 'desktop') return bridge.desktop
     if (pane.requires === 'browser') return bridge.desktop && bridge.browser
     return true

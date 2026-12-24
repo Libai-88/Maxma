@@ -10,6 +10,7 @@ import {
   exportBlockers,
   markRunbookReviewed,
   normalizeRunbookState,
+  researchBlockers,
   runbookStageOf,
   runbookSummary,
 } from '@/lib/runbook'
@@ -61,15 +62,57 @@ describe('工作台工作流', () => {
     expect(exportBlockers(state, 4).map((item) => item.code)).toContain('REVIEW_STALE')
   })
 
-  test('skip_stage 与 fast 模式可显式跳过阶段', () => {
-    const skipped = applyRunbookOperation(createRunbookState(), {
+  test('跳过阶段只认用户确认的；模型自证的跳过不解除闸门', () => {
+    const modelSkip = applyRunbookOperation(createRunbookState(), {
       op: 'skip_stage',
       stages: ['research', 'plan'],
+      reason: '我觉得不用研究',
     })
-    expect(buildBlockers(skipped)).toEqual([])
+    expect(modelSkip.skipped.every((item) => item.approvedBy === 'model')).toBe(true)
+    expect(buildBlockers(modelSkip).map((item) => item.code)).toContain('PLAN_NOT_APPROVED')
+    expect(researchBlockers(modelSkip).map((item) => item.code)).toEqual(['RESEARCH_MISSING'])
+
+    const userSkip = applyRunbookOperation(createRunbookState(), {
+      op: 'skip_stage',
+      stages: ['research', 'plan'],
+      reason: '用户确认跳过',
+      approvedBy: 'user',
+    })
+    expect(userSkip.skipped.every((item) => item.approvedBy === 'user')).toBe(true)
+    expect(buildBlockers(userSkip)).toEqual([])
+    expect(researchBlockers(userSkip)).toEqual([])
+
     const fast = applyRunbookOperation(createRunbookState(), { op: 'set_mode', mode: 'fast' })
     expect(runbookStageOf(fast, 0)).toBe('done')
     expect(exportBlockers(fast, 0)).toEqual([])
+  })
+
+  test('旧数据里的字符串跳过记录按已确认迁移', () => {
+    const legacy = normalizeRunbookState({
+      version: 1,
+      mode: 'guided',
+      brief: { audience: '', goal: '', constraints: [], style: '', pageCount: null, assumptions: [] },
+      research: [],
+      plan: [],
+      planApproved: false,
+      reviewedRevision: null,
+      skipped: ['research', 'review'],
+      lessons: [],
+      updatedAt: 1,
+    })
+    expect(legacy?.skipped.map((item) => item.stage)).toEqual(['research', 'review'])
+    expect(legacy?.skipped.every((item) => item.approvedBy === 'user')).toBe(true)
+    expect(researchBlockers(legacy)).toEqual([])
+  })
+
+  test('研究闸门：进大纲前要有研究记录或用户确认跳过', () => {
+    let state = applyRunbookOperation(createRunbookState(), { op: 'set_brief', goal: '季度复盘' })
+    expect(researchBlockers(state).map((item) => item.code)).toEqual(['RESEARCH_MISSING'])
+    state = applyRunbookOperation(state, { op: 'add_research', finding: '复购贡献 12%', source: 'https://example.test/a' })
+    expect(researchBlockers(state)).toEqual([])
+    // fast 模式下不拦
+    const fast = applyRunbookOperation(createRunbookState(), { op: 'set_mode', mode: 'fast' })
+    expect(researchBlockers(fast)).toEqual([])
   })
 
   test('画布项目默认带工作流，规范化后保留', () => {

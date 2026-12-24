@@ -18,6 +18,16 @@ contextBridge.exposeInMainWorld("maxmaDesktop", {
   openPath: (pathValue) => invoke("maxma:open-path", pathValue),
   notify: (payload) => invoke("maxma:notify", payload),
   openPopout: (payload) => invoke("maxma:open-popout", payload),
+  supervisor: {
+    getHealth: () => invoke("maxma:supervisor:get-health"),
+    restart: (name) => invoke("maxma:supervisor:restart", name),
+    onEvent: (callback) => {
+      ipcRenderer.on("maxma:supervisor-event", (_event, health) => callback(health));
+    },
+    offEvent: () => {
+      ipcRenderer.removeAllListeners("maxma:supervisor-event");
+    },
+  },
   browser: {
     show: (bounds) => invoke("maxma:browser:show", bounds),
     hide: () => invoke("maxma:browser:hide"),
@@ -32,7 +42,8 @@ contextBridge.exposeInMainWorld("maxmaDesktop", {
     reload: () => invoke("maxma:browser:reload"),
     stop: () => invoke("maxma:browser:stop"),
     external: () => invoke("maxma:browser:external"),
-    capture: () => invoke("maxma:browser:capture"),
+    capture: (expected) => invoke("maxma:browser:capture", expected),
+    readSelection: (expected) => invoke("maxma:browser:read-selection", expected),
     pickElement: () => invoke("maxma:browser:pick-element"),
     diagnostics: () => invoke("maxma:browser:diagnostics"),
     handleDialog: (payload) => invoke("maxma:browser:handle-dialog", payload),

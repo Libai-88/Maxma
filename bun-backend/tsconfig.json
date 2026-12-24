@@ -25,6 +25,8 @@
     // Some stricter flags (disabled by default)
     "noUnusedLocals": false,
     "noUnusedParameters": false,
-    "noPropertyAccessFromIndexSignature": false
+    "noPropertyAccessFromIndexSignature": false,
+    // 后端会引入侧车的纯规则/存储模块，而这些模块会引用前端 `@/` 路径的共享库。
+    "paths": { "@/*": ["../web/src/*"] }
   }
 }

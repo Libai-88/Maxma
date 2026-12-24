@@ -9,6 +9,7 @@ const { createBrowserController } = require("./browser-view.cjs");
 const { startBrowserAgentServer } = require("./browser-agent-server.cjs");
 const { assertOpenableHtml } = require("./path-actions.cjs");
 const { ensureMagpieReady } = require("./magpie-boot.cjs");
+const { createRuntimeSupervisor, SUPERVISOR_IPC_CHANNELS } = require("./runtime-supervisor.cjs");
 
 const isWindows = process.platform === "win32";
 const executableDir = app.isPackaged
@@ -60,6 +61,8 @@ let wakeBackendWait = null;
 let appOrigin = null;
 let browserController = null;
 let browserAgentServer = null;
+let runtimeSupervisor = null;
+const backendExitListeners = new Set();
 let isQuitting = false;
 const backendBootNonce = crypto.randomBytes(32).toString("hex");
 
@@ -275,8 +278,9 @@ async function startBackend() {
 
   // 用户显式设了 MAXMA_API_PORT 就照用：以前这里总随机取端口，再把它注入回
   // MAXMA_API_PORT，把用户值静默覆盖掉。只有未设置/非法值才回退到随机空闲口。
+  // 重启时复用同一端口：窗口 origin 已固定为该端口，换端口会让已打开的窗口失联。
   const configuredPort = getConfiguredPort();
-  backendPort = configuredPort ?? (await getAvailablePort());
+  if (backendPort === null) backendPort = configuredPort ?? (await getAvailablePort());
   backendSpawnError = null;
   backendLog = fs.createWriteStream(path.join(backendLogDir, "desktop-backend.log"), { flags: "a" });
   backend = spawn(backendExe, ["run", backendScript], {
@@ -295,6 +299,8 @@ async function startBackend() {
       MAXMA_ENV: "production",
       PI_CODING_AGENT_DIR: piAgentDir,
       MAXMA_DESKTOP_BOOT_NONCE: backendBootNonce,
+      // 告诉后端 /api/restart：退出后由父进程 Supervisor 重新拉起，避免双后端抢端口。
+      MAXMA_BACKEND_COMPILED: "1",
     },
   });
   backend.stdout.on("data", (chunk) => writeBackendLog(chunk, "stdout"));
@@ -304,18 +310,90 @@ async function startBackend() {
     writeBackendLog(`${error.stack || error}\n`, "stderr");
     wakeBackendWait?.();
   });
+  const spawnedPid = backend.pid;
   backend.once("exit", (code, signal) => {
     writeBackendLog(`后端退出 code=${code} signal=${signal}\n`, "stderr");
-    if (!isQuitting && app.isReady()) {
-      dialog.showErrorBox("Maxma 后端已退出", "后端进程已停止。日志位于 data/logs/desktop-backend.log。");
-      app.quit();
-    }
+    for (const listener of backendExitListeners) listener({ code, signal, pid: spawnedPid });
   });
 
   await waitForBackend(backendPort);
   // 探活成功后立刻核对引擎数据目录落点（桌面形态一定注入了该变量，
   // 读到 false 就是注入失效——见 checkEngineAgentDir 的注释）。
   await checkEngineAgentDir(backendPort);
+}
+
+function stopBackendProcess() {
+  const proc = backend;
+  if (!proc || proc.exitCode !== null) return Promise.resolve();
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(() => {
+      try { proc.kill("SIGKILL"); } catch { /* 已退出 */ }
+      finish();
+    }, 8000);
+    timer.unref?.();
+    proc.once("exit", finish);
+    try { proc.kill(); } catch { finish(); }
+  });
+}
+
+function createDesktopSupervisor() {
+  return createRuntimeSupervisor({
+    controllers: {
+      backend: {
+        start: async () => {
+          await startBackend();
+          return { pid: backend?.pid };
+        },
+        stop: stopBackendProcess,
+        getPid: () => backend?.pid,
+        onExit: (listener) => { backendExitListeners.add(listener); },
+      },
+      browser: {
+        start: async () => {
+          if (!browserController) throw new Error("浏览器控制器尚未初始化");
+          if (browserAgentServer) {
+            try { browserAgentServer.stop(); } catch { /* 忽略重复停止 */ }
+          }
+          const server = startBrowserAgentServer({ controller: browserController, dataDir, logger: console });
+          browserAgentServer = server;
+          await server.start();
+          return { pid: process.pid };
+        },
+        stop: async () => {
+          if (browserAgentServer) {
+            browserAgentServer.stop();
+            browserAgentServer = null;
+          }
+        },
+      },
+    },
+    // 真实拓扑：Sidecar 内核与 Session Worker 在后端进程内运行，随后端一起恢复。
+    followers: { sidecar: "backend", worker: "backend" },
+    backoff: {
+      baseMs: Number(process.env.MAXMA_SUPERVISOR_BACKOFF_BASE_MS) > 0 ? Number(process.env.MAXMA_SUPERVISOR_BACKOFF_BASE_MS) : 1500,
+      maxMs: 30000,
+      maxRestarts: Number(process.env.MAXMA_SUPERVISOR_MAX_RESTARTS) > 0 ? Number(process.env.MAXMA_SUPERVISOR_MAX_RESTARTS) : 5,
+      stableResetMs: 60000,
+    },
+    onChange: (health) => {
+      for (const win of BrowserWindow.getAllWindows()) {
+        if (!win.isDestroyed()) win.webContents.send(SUPERVISOR_IPC_CHANNELS.event, health);
+      }
+    },
+    onAlert: ({ name, message }) => {
+      writeBackendLog(`[supervisor] ${name}: ${message}\n`, "stderr");
+      if (!isQuitting && app.isReady()) {
+        dialog.showErrorBox("Maxma 进程自动恢复已达上限", `${message}\n\n可在工作台「运行诊断」中手动重启，无需关闭整个桌面端。`);
+      }
+    },
+  });
 }
 
 function openExternalUrl(url) {
@@ -458,6 +536,8 @@ function registerDesktopIpc() {
   browserController.registerIpc(ipcMain);
 }
 
+runtimeSupervisor = createDesktopSupervisor();
+runtimeSupervisor.registerIpc(ipcMain, isTrustedSender);
 registerDesktopIpc();
 
 function createWindow() {
@@ -512,7 +592,7 @@ if (lockAcquired) {
 
   app.whenReady().then(async () => {
     try {
-      await startBackend();
+      await runtimeSupervisor.start("backend");
       createWindow();
       // 随包 Magpie 的桌面端就绪：不阻塞主窗口显示，失败也只降级为「无 magpie 渠道」。
       // 用 MAXMA_NO_MAGPIE=1 可整机关闭（企业部署或用户不想用时）。
@@ -530,14 +610,7 @@ if (lockAcquired) {
           writeBackendLog(`[magpie-boot] failed: ${String(error)}\n`, "stderr");
         });
       }
-      if (!browserAgentServer && browserController) {
-        browserAgentServer = startBrowserAgentServer({
-          controller: browserController,
-          dataDir,
-          logger: console,
-        });
-        await browserAgentServer.start();
-      }
+      void runtimeSupervisor.start("browser");
     } catch (error) {
       dialog.showErrorBox("MaxmaHere 启动失败", error instanceof Error ? error.message : String(error));
       app.quit();
@@ -551,6 +624,7 @@ if (lockAcquired) {
 
 app.on("before-quit", () => {
   isQuitting = true;
+  void runtimeSupervisor?.stopAll();
   browserAgentServer?.stop();
   if (backend && backend.exitCode === null) backend.kill();
   if (backendLog) {

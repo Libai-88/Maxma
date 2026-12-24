@@ -12,7 +12,12 @@
  * create-session / session-rpc），本文件只留导出面——18 个 import 点的路径不变。
  */
 
-export { MAX_TOOL_CALLS_PER_TURN } from "./bridge/shared";
+export {
+  MAX_TOOL_CALLS_PER_TURN,
+  MAX_TOOL_CALLS_PER_TURN_CREATION,
+  isCreationToolName,
+  turnToolBudget,
+} from "./bridge/shared";
 export type { PiBridgeDeps, PiBridgeIo, PiSessionRecord, RpcContext } from "./bridge/shared";
 /**
  * 再导出：bun-backend 的 server.ts / routes/sessions.ts 需要这个类型来构造

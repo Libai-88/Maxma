@@ -1,0 +1,175 @@
+/* Real Electron + UI composer driver for model-driven R13 verification. Never invokes workbench tools directly. */
+delete process.env.ELECTRON_RUN_AS_NODE;
+delete process.env.ELECTRON_NO_ATTACH_CONSOLE;
+
+const { app, BrowserWindow, ipcMain } = require("electron");
+const fs = require("node:fs");
+const path = require("node:path");
+
+const BASE = String(process.env.DRIVE_BASE).replace(/\/$/, "");
+const SESSION_ID = process.env.DRIVE_SESSION_ID;
+const PROVIDER_ID = process.env.DRIVE_PROVIDER;
+const MODEL_NAME = process.env.DRIVE_MODEL;
+const DATA_DIR = process.env.DRIVE_DATA_DIR;
+const CTRL_URL = process.env.DRIVE_CTRL_URL;
+const CTRL_KEY = process.env.DRIVE_CTRL_KEY;
+const PRELOAD = path.join(__dirname, "..", "desktop", "electron", "preload.cjs");
+
+fs.mkdirSync(path.join(DATA_DIR, "electron"), { recursive: true });
+app.setPath("userData", path.join(DATA_DIR, "electron"));
+
+ipcMain.handle("maxma:pick-path", async () => null);
+ipcMain.handle("maxma:reveal-path", async () => undefined);
+ipcMain.handle("maxma:notify", async () => undefined);
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function js(win, code) {
+  return win.webContents.executeJavaScript(code);
+}
+
+async function ctrl(pathname, init) {
+  const response = await fetch(CTRL_URL + pathname, {
+    ...init,
+    headers: { "content-type": "application/json", "x-drive-key": CTRL_KEY, ...(init?.headers || {}) },
+  });
+  if (!response.ok) throw new Error(`control HTTP ${response.status}`);
+  return response.json();
+}
+
+async function sendPrompt(win, text) {
+  const readyDeadline = Date.now() + 90_000;
+  while (Date.now() < readyDeadline) {
+    const ok = await js(win, `Boolean(document.querySelector('[data-slot="composer"] textarea'))`).catch(() => false);
+    if (ok) break;
+    await sleep(500);
+  }
+  await js(win, `(() => {
+    const ta = document.querySelector('[data-slot="composer"] textarea');
+    ta.focus();
+    const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set;
+    setter.call(ta, ${JSON.stringify(text)});
+    ta.dispatchEvent(new Event('input', { bubbles: true }));
+    return true;
+  })()`);
+  const sendDeadline = Date.now() + 60_000;
+  while (Date.now() < sendDeadline) {
+    const st = await js(win, `(() => {
+      const btn = document.querySelector('[data-slot="composer"] button[aria-label="发送消息"], [data-slot="composer"] button[aria-label="Send"]');
+      const stop = document.querySelector('[data-slot="composer"] button[aria-label="停止生成"], [data-slot="composer"] button[aria-label="停止命令"]');
+      return { hasBtn: !!btn, disabled: btn ? btn.disabled : null, streaming: !!stop };
+    })()`);
+    if (st.hasBtn && !st.disabled && !st.streaming) {
+      return js(win, `(() => {
+        const btn = document.querySelector('[data-slot="composer"] button[aria-label="发送消息"], [data-slot="composer"] button[aria-label="Send"]');
+        btn.click();
+        return { clicked: true, at: Date.now() };
+      })()`);
+    }
+    await sleep(500);
+  }
+  throw new Error("composer send button stayed disabled");
+}
+
+async function collect(win) {
+  return js(win, `(() => {
+    const visible = (el) => Boolean(el && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden');
+    const deck = document.querySelector('[data-deck-pane="true"]');
+    const canvas = document.querySelector('[data-design-canvas="true"]');
+    return {
+      deckPaneVisible: visible(deck),
+      canvasPaneVisible: visible(canvas),
+      artifactIdentifiers: [...document.querySelectorAll('[data-artifact-identifiers]')].map((n) => n.getAttribute('title') || n.textContent || ''),
+      taskRunbooks: [...document.querySelectorAll('[data-task-runbook]')].map((n) => ({ kind: n.getAttribute('data-task-runbook'), text: (n.innerText || '').slice(0, 1500) })),
+      interactions: window.__modelTestClicks || [],
+      pageExcerpt: (document.body.innerText || '').slice(-1800),
+    };
+  })()`);
+}
+
+app.whenReady().then(async () => {
+  const win = new BrowserWindow({
+    show: true,
+    width: 1360,
+    height: 900,
+    webPreferences: {
+      preload: PRELOAD,
+      partition: `maxma-model-r13-${process.pid}`,
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  });
+  const consoleErrors = [];
+  const consoleWarnings = [];
+  win.webContents.on("console-message", (_e, level, message) => {
+    if (String(message).startsWith("ResizeObserver loop")) return;
+    // Electron console-message level：2=warning，3=error。
+    if (level >= 3) consoleErrors.push(String(message));
+    else if (level === 2) consoleWarnings.push(String(message));
+  });
+
+
+  await win.loadURL(BASE + "/");
+  await js(win, `(() => {
+    localStorage.setItem('maxma_session_id', ${JSON.stringify(SESSION_ID)});
+    localStorage.setItem('maxma_selected_provider', ${JSON.stringify(PROVIDER_ID)});
+    localStorage.setItem('maxma_selected_model', ${JSON.stringify(MODEL_NAME)});
+    window.__modelTestClicks = [];
+    return true;
+  })()`);
+  await win.webContents.reload();
+  await sleep(5000);
+  win.show();
+  win.focus();
+
+  // Click real confirmation buttons in the UI; never execute workbench tools.
+  const clicker = setInterval(() => {
+    js(win, `(() => {
+      window.__modelTestClicks = window.__modelTestClicks || [];
+      const cards = [...document.querySelectorAll('[data-slot="ask-card"], [data-slot="approval-dock"]')].filter((n) => visible(n) && n.getAttribute('aria-busy') !== 'true');
+      function visible(el) { return el && el.getClientRects().length > 0; }
+      for (const card of cards) {
+        const question = (card.querySelector('.pending-dock-question')?.textContent || '').slice(0, 240);
+        if (card.getAttribute('data-slot') === 'approval-dock') {
+          const btn = [...card.querySelectorAll('button')].find((b) => !b.disabled && b.textContent.trim() === '批准');
+          if (btn) { window.__modelTestClicks.push({ kind: 'approval', question, choice: '批准' }); btn.click(); }
+          continue;
+        }
+        const buttons = [...card.querySelectorAll('.pending-dock-option-button')].filter((b) => !b.disabled);
+        if (!buttons.length) continue;
+        const preferred = buttons.find((b) => /按大纲开始制作|按方案开始制作/.test(b.textContent)) || buttons[0];
+        window.__modelTestClicks.push({ kind: 'choice', question, choice: (preferred.textContent || '').trim().slice(0, 120) });
+        preferred.click();
+      }
+      return true;
+    })()`).catch(() => {});
+  }, 1500);
+
+  let lastSeq = 0;
+  try {
+    while (true) {
+      const { command } = await ctrl(`/command?after=${lastSeq}`);
+      if (!command) { await sleep(400); continue; }
+      lastSeq = command.seq;
+      try {
+        let data = null;
+        if (command.action === "send_prompt") data = await sendPrompt(win, command.text);
+        else if (command.action === "collect") data = { ...(await collect(win)), consoleErrors: [...consoleErrors], consoleWarnings: [...consoleWarnings] };
+        await ctrl("/result", { method: "POST", body: JSON.stringify({ seq: command.seq, ok: true, data }) });
+        if (command.action === "finish") {
+          clearInterval(clicker);
+          setTimeout(() => app.exit(0), 300);
+          return;
+        }
+      } catch (error) {
+        await ctrl("/result", { method: "POST", body: JSON.stringify({ seq: command.seq, ok: false, error: String(error?.message || error) }) }).catch(() => {});
+        if (command.action === "finish") { app.exit(1); return; }
+      }
+    }
+  } catch (error) {
+    clearInterval(clicker);
+    process.stderr.write(`driver fatal: ${String(error?.message || error)}\n`);
+    app.exit(1);
+  }
+});

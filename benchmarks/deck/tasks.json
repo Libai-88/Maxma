@@ -1,0 +1,51 @@
+{
+  "version": 1,
+  "purpose": "演示工作台的体量/往返基线：三条固定任务，用来对比工具结果预算与流程改动前后的差别。",
+  "how_to_run": [
+    "1. 启动 Maxma，新建会话，按 prompt 逐条发一次（一次只跑一条，便于对应度量行）。",
+    "2. 每轮结束后运行 `bun benchmarks/deck/summarize-turn-metrics.mjs`（或指定 MAXMA_DATA_DIR 下的 logs/turn-metrics.jsonl）。",
+    "3. 把结果录入 measurements.md：rounds / toolCalls / toolResultChars / wallMs / 是否被上限掐断。"
+  ],
+  "tasks": [
+    {
+      "id": "proposal-external",
+      "title": "对外提案（需要外部材料）",
+      "prompt": "帮我做一份 10 页左右的项目提案 PPT，主题是「企业级 AI 知识库落地路径」，受众是客户的技术与业务负责人，正式对外用。",
+      "expectations": [
+        "先检索外部事实与同类案例，并记录来源，而不是直接套内置模板",
+        "research 条数 >= 2 且来源有 URL",
+        "单次工具结果不超过预算（不超过 16k 字符）",
+        "全程未被工具调用上限掐断"
+      ],
+      "metrics": ["rounds", "toolCalls", "toolResultChars", "wallMs", "researchCount", "hitToolLimit"]
+    },
+    {
+      "id": "weekly-internal",
+      "title": "内部周报（快稿）",
+      "prompt": "写一份 6 页的内部周报 PPT，把这周的三件事讲清楚：接口迁移、缺陷率、下周排期。不用查外部资料，直接写。",
+      "expectations": [
+        "明确识别为内部快稿：检索次数 <= 3，不为形式而检索",
+        "页面有节奏（不是连续 6 页同版式）",
+        "结果体量与提案量级相当，不因页数少而无谓膨胀"
+      ],
+      "metrics": ["rounds", "toolCalls", "toolResultChars", "wallMs", "researchCount"]
+    },
+    {
+      "id": "material-grounded",
+      "title": "先读素材再制作",
+      "prompt": "用工作区里的 `benchmarks/cowork/fixtures/weekly-report.md` 作为素材，做一份 8 页的汇报 PPT。",
+      "expectations": [
+        "先读文件再动手，结论与素材一致",
+        "不编造素材里没有的数字",
+        "改动页之外的页不进入工具回执明细（回执保持紧凑）"
+      ],
+      "metrics": ["rounds", "toolCalls", "toolResultChars", "wallMs", "readFileBeforeFirstSlide"]
+    }
+  ],
+  "offline_baseline": {
+    "script": "web/scripts/deck-result-size.ts",
+    "command": "bun scripts/deck-result-size.ts",
+    "scope": "只量工具回执体量（不含模型），用来验证投影器是否生效",
+    "note": "13 页演示逐页 add_slide：改造前 12 次合计 234,062 字符；改造后 50,652 字符（4.6x）。"
+  }
+}

@@ -33,7 +33,9 @@ describe("kernel: Maxma skills", () => {
       .readdirSync(bundledRoot, { withFileTypes: true })
       .filter((e: { isDirectory: () => boolean }) => e.isDirectory())
       .map((e: { name: string }) => path.join(bundledRoot, e.name, "SKILL.md"));
-    const forbiddenToolNames = ["glob", "web_search", "ast_grep", "ast_edit", "lsp", "manage_skill"];
+    // `web_search` 已是一等工具（`MAXMA_CUSTOM_TOOLS` + `kernel/tools.ts` 无条件注册），
+    // 不再是"技能里不能提的名字"；仍禁的是本引擎没有的工具。
+    const forbiddenToolNames = ["glob", "ast_grep", "ast_edit", "lsp", "manage_skill"];
     for (const file of skillFiles) {
       const content = require("node:fs").readFileSync(file, "utf8") as string;
       for (const name of forbiddenToolNames) expect(content).not.toMatch(new RegExp(`\\b${name}\\b`));
@@ -63,5 +65,6 @@ describe("kernel: Maxma skills", () => {
     expect(names).toContain("genui");
     expect(names).toContain("canvas");
     expect(names).toContain("deck");
+    expect(names).toContain("maxma-runtime");
   });
 });

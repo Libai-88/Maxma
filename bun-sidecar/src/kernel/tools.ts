@@ -18,6 +18,7 @@ import { defineTool, type ToolDefinition } from "@earendil-works/pi-coding-agent
 import { Type } from "typebox";
 
 import type { MaxmaToolDescriptor } from "../tools/descriptor";
+import { projectToolResult } from "../tools/result-projection";
 import { listRulesTool } from "../tools/rules";
 import { memeListTool, memeManageTool, sendMemeTool } from "../tools/stickers";
 import { searchMemoriesTool } from "../tools/memory";
@@ -28,12 +29,20 @@ import { editOfficeFileTool, readOfficeFileTool, writeOfficeFileTool } from "../
 import { canvasApplyTool, canvasExportTool, canvasReadTool, type CanvasToolContext } from "../tools/canvas";
 import { deckApplyTool, deckCreateTool, deckExportTool, deckImportTool, deckReadTool, deckTemplatesTool } from "../tools/deck";
 import { deckAssetsTool } from "../tools/deck-assets";
+import { materialAddTool, materialGetTool, materialListTool } from "../tools/material";
+import { materialResearchTool } from "../tools/material-research";
 import { askUserTool } from "../tools/ask-user";
 import { coworkUpdateStepsTool } from "../tools/cowork";
 import { codeDefinitionTool, codeDiagnosticsTool, codeReferencesTool, codeSearchTool, codeSymbolsTool } from "../tools/code";
 import { docReadTool, docSearchTool } from "../tools/doc";
 import { applyPatchTool } from "../tools/patch";
 import { webFetchTool, webSearchTool } from "../tools/web";
+import { DEFERRED_TOOL_NAMES } from "./capability-registry";
+import { classifyToolFailure, failureResult, normalizeToolFailureResult } from "../tools/tool-failure";
+import type { MaxmaToolResult } from "../tools/descriptor";
+import { capabilityGetTool, capabilityListTool } from "../tools/capability-tools";
+import { objectSearchTool, runStatusTool } from "../tools/object-search";
+import { activePluginToolRegistrations, isToolDisabledByPlugin } from "../plugins/plugin-registry";
 
 /** OMP approval 字段 → 官方 ToolAnnotations（审批门 needsApprovalForMode 消费）。 */
 function annotationsFor(approval: MaxmaToolDescriptor["approval"]): ToolDefinition["annotations"] {
@@ -45,33 +54,7 @@ function annotationsFor(approval: MaxmaToolDescriptor["approval"]): ToolDefiniti
  * 这些工具只在对应场景（演示、画布、Office、文档、代码索引、表情库管理、浏览器）用到，
  * 常驻声明等于每回合都为用不到的能力付费；约束与用法放在随包技能里，触发提示里引导先搜工具。
  */
-export const MAXMA_DEFERRED_TOOLS: ReadonlySet<string> = new Set([
-  "ask_user",
-  "deck_create",
-  "deck_templates",
-  "deck_read",
-  "deck_apply",
-  "deck_export",
-  "deck_import",
-  "deck_assets",
-  "canvas_read",
-  "canvas_apply",
-  "canvas_export",
-  "read_office_file",
-  "write_office_file",
-  "edit_office_file",
-  "doc_search",
-  "doc_read",
-  "meme_list",
-  "meme_manage",
-  "code_definition",
-  "code_references",
-  "code_symbols",
-  "code_diagnostics",
-  "browser_navigate",
-  "browser_read",
-  "browser_act",
-]);
+export const MAXMA_DEFERRED_TOOLS: ReadonlySet<string> = new Set(DEFERRED_TOOL_NAMES);
 
 /** 单个 descriptor → 官方 ToolDefinition（TypeBox parameters + annotations + 签名适配）。 */
 export function adaptDescriptorToPi(
@@ -85,13 +68,41 @@ export function adaptDescriptorToPi(
     parameters: Type.Unsafe(descriptor.parameters) as ToolDefinition["parameters"],
     annotations: annotationsFor(descriptor.approval),
     ...(exposure ? { exposure } : {}),
-    async execute(toolCallId, params) {
-      // Maxma 执行体不消费 signal/onUpdate/ctx（纯读写本地文件）
-      const result = await descriptor.execute(toolCallId, params as Record<string, unknown>);
+    async execute(toolCallId, params, signal) {
+      // 插件禁用后，已存在的会话无需重建也会在此出口被拦截，统一走结果投影。
+      if (isToolDisabledByPlugin(descriptor.name)) {
+        const blocked = failureResult(
+          "unavailable",
+          "PLUGIN_DISABLED",
+          `工具 ${descriptor.name} 所属的能力插件已禁用，当前调用已被拦截。`,
+          { hint: "改用仍启用的替代能力，或告知用户在运行诊断的能力插件面板重新启用该插件后再试。" },
+        );
+        const details = { ...(blocked.details as Record<string, unknown>), runId: toolCallId };
+        return { details: undefined, ...projectToolResult(normalizeToolFailureResult({ ...blocked, details }), descriptor.resultBudget) };
+      }
+      // Maxma 执行体不消费 signal/onUpdate/ctx（纯读写本地文件）。
+      // 抛出的业务异常与 {ok:false} 返回值统一走失败归一化，保证模型总能读到 failureKind/hint，
+      // 且后端 agent_runs 以 ok:false 的 tool_end 落为 failed 而非无 failureKind 的裸异常。
+      let result: MaxmaToolResult;
+      try {
+        result = await descriptor.execute(toolCallId, params as Record<string, unknown>, signal ?? undefined);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        const rawCode = error && typeof error === "object" && "code" in error ? String((error as { code?: unknown }).code ?? "") : "";
+        const code = rawCode.trim() || "TOOL_EXECUTION_ERROR";
+        const info = classifyToolFailure({ code, message });
+        result = failureResult(info.failureKind, code, message);
+      }
+      const details = result.details && typeof result.details === "object" && !Array.isArray(result.details)
+        ? { ...(result.details as Record<string, unknown>), runId: (result.details as Record<string, unknown>).runId ?? toolCallId }
+        : { runId: toolCallId };
+      const resultWithRun = { ...result, details };
       // 引擎的 AgentToolResult 要求 `details` **必填**，而 descriptor 的 MaxmaToolResult
       // 里它是可选。这个差异在适配层补齐——不改 descriptor（它对引擎无知是刻意的）。
       // 顺序有意：先给默认值再展开，descriptor 真给了 details 时以它为准。
-      return { details: undefined, ...result };
+      //
+      // 结果投影也在这里做：所有自定义工具共享同一个出口，新增工具不会漏。
+      return { details: undefined, ...projectToolResult(normalizeToolFailureResult(resultWithRun), descriptor.resultBudget) };
     },
   }) as ToolDefinition;
 }
@@ -113,16 +124,16 @@ export function buildPiCustomTools(
   },
 ): ToolDefinition[] {
   const descriptors: MaxmaToolDescriptor[] = [
-    registerRememberMemoryTool(),
+    registerRememberMemoryTool(canvas),
     searchMemoriesTool(),
-    mergeMemoriesTool(),
+    mergeMemoriesTool(canvas),
     // 桌面端不在跑就不注册：这三个工具的描述约 5KB，注册了也只会返回
     // desktop_required，等于每回合白烧一段上下文。Web 端因此完全看不到它们。
     ...(isBrowserAgentAvailable()
-      ? [browserNavigateTool(), browserReadTool({ ...(cwd ? { cwd } : {}), ...(canvas?.pathPolicy ? { pathPolicy: canvas.pathPolicy } : {}) }), browserActTool()]
+      ? [browserNavigateTool(), browserReadTool({ cwd, sessionId: canvas?.sessionId, pathPolicy: canvas?.pathPolicy }), browserActTool()]
       : []),
-    webSearchTool(),
-    webFetchTool(),
+    webSearchTool(canvas ? { sessionId: canvas.sessionId } : undefined),
+    webFetchTool(canvas ? { sessionId: canvas.sessionId } : undefined),
     ...(canvas ? [askUserTool(canvas)] : []),
     sendMemeTool(),
     memeListTool(),
@@ -148,15 +159,27 @@ export function buildPiCustomTools(
       deckExportTool(canvas),
       deckImportTool(canvas),
       deckAssetsTool(canvas),
+      materialAddTool(canvas),
+      materialListTool(canvas),
+      materialGetTool(canvas),
+      materialResearchTool(canvas),
+      capabilityListTool(canvas),
+      capabilityGetTool(canvas),
+      objectSearchTool(canvas),
+      runStatusTool(canvas),
     ] : []),
   ];
+  const builtin = descriptors.filter((descriptor) => !isToolDisabledByPlugin(descriptor.name));
+  const names = new Set(builtin.map((descriptor) => descriptor.name));
+  const pluginTools = activePluginToolRegistrations().filter((item) => !names.has(item.descriptor.name));
   return [
-    ...descriptors.map((descriptor) =>
+    ...builtin.map((descriptor) =>
       adaptDescriptorToPi(
         descriptor,
         MAXMA_DEFERRED_TOOLS.has(descriptor.name) ? "deferred" : undefined,
       )
     ),
+    ...pluginTools.map((item) => adaptDescriptorToPi(item.descriptor, item.deferred ? "deferred" : undefined)),
     ...extra,
   ];
 }

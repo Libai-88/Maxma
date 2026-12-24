@@ -241,6 +241,7 @@ $BundledSkillNames = @(
     "execution-playbook",
     "cost-aware",
     "research-evidence",
+    "maxma-runtime",
     "document-quality",
     "security-review",
     "clarify-before-action",

@@ -1,5 +1,6 @@
 import { createWorkspaceApi } from './workspace'
 import { createDeckApi } from './decks'
+import { createMaterialsApi } from './materials'
 import { createProvidersApi } from './providers'
 import { createCoworkApi } from './cowork'
 import { createSettingsPanelsApi } from './settings-panels'
@@ -11,6 +12,8 @@ import { createSystemApi } from './system'
 import { createPluginsApi } from './plugins'
 import { createRulesApi } from './rules'
 import { createPersonaApi } from './persona'
+import { createDocsApi } from './docs'
+import { createRuntimeApi } from './runtime'
 export type { TtsConfig, SubAgentConfig, ExtensionUpdateConfig } from './settings-panels'
 import { getApiBase } from '@/utils/env'
 import { createLogger } from '@/utils/logger'
@@ -133,7 +136,11 @@ const ERROR_CODE_LABELS: Record<string, string> = {
   COMMAND_FAILED: '命令执行失败，请查看诊断日志',
 }
 
-async function request<T>(url: string, options?: RequestInit): Promise<T> {
+async function request<T>(
+  url: string,
+  options?: RequestInit,
+  isExpectedError?: (status: number, body: unknown) => boolean,
+): Promise<T> {
   // 桌面端始终以运行时 Token 为准，避免构建期 token 过期或串台。
   if (!tokenFetchedAtRuntime) {
     await ensureTokenLoaded()
@@ -193,7 +200,7 @@ async function request<T>(url: string, options?: RequestInit): Promise<T> {
       const body = await res.json()
       parsedBody = body
       if (body.detail) {
-        console.warn(`[api] ${url} detail:`, body.detail)
+        if (!isExpectedError?.(res.status, body)) console.warn(`[api] ${url} detail:`, body.detail)
         if (res.status >= 400 && res.status < 500) {
           userMsg = typeof body.detail === 'string' ? body.detail : userMsg
         }
@@ -214,7 +221,15 @@ async function request<T>(url: string, options?: RequestInit): Promise<T> {
     } catch { /* ignore parse errors */ }
     // 状态码与响应体挂到错误上：调用方需要据此分支（例如分享页要分辨
     // 「这个链接要密码」和「这个链接坏了」——把它们压成同一句文案就只能等用户猜）。
-    throw Object.assign(new Error(userMsg), { status: res.status, body: parsedBody })
+    const errorBody = parsedBody as { error?: { currentRevision?: unknown } } | null
+    const currentRevision = errorBody?.error?.currentRevision
+    throw Object.assign(new Error(userMsg), {
+      status: res.status,
+      body: parsedBody,
+      ...(res.status === 409 && typeof currentRevision === 'number' && Number.isSafeInteger(currentRevision) && currentRevision >= 0
+        ? { currentRevision }
+        : {}),
+    })
   }
   return res.json()
 }
@@ -279,8 +294,11 @@ export const api = {
   ...createPackagesApi(request),
   ...createWorkspaceApi({ request, getToken, ensureTokenLoaded }),
   ...createDeckApi(request),
+  ...createMaterialsApi(request),
   ...createSettingsPanelsApi({ request }),
   ...createCoworkApi({ request, getToken, ensureTokenLoaded }),
+  ...createDocsApi(request),
+  ...createRuntimeApi(request),
 }
 
 export { request }

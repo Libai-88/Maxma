@@ -26,6 +26,92 @@ import {
   uninstallPlugin,
   type PluginRecord,
 } from "../plugins/registry";
+import { requestIsLoopback } from "../middleware/loopback";
+import { PluginLoadError } from "../../../bun-sidecar/src/plugins/plugin-contract";
+import { isPluginRegistryEnabled } from "../../../bun-sidecar/src/plugins/plugin-registry";
+import {
+  getCapabilityPluginSnapshot,
+  reloadCapabilityPlugins,
+  setCapabilityPluginEnabled,
+} from "../services/plugin-registry";
+import { getCapabilityPluginHealthList, getProcessHealthList } from "../services/plugin-health";
+
+const PROCESS_NAMES = new Set(["backend", "sidecar", "browser", "worker"]);
+
+/**
+ * 能力插件注册表路由（与上方 DSH 模型插件 `/api/plugins` 相互独立）。
+ * 挂载于 `/api/plugin-registry*` 与 `/api/process-health`。
+ */
+export function createCapabilityPluginRoutes(options: { sessionCount?: () => number } = {}): Hono {
+  const app = new Hono();
+  const fail = (status: 400 | 403 | 404 | 409, code: string, message: string, extra?: Record<string, unknown>) =>
+    ({ status, body: { detail: message, error: { code, message, ...(extra ?? {}) } } }) as const;
+
+  const pluginError = (error: unknown) => {
+    const code = error instanceof PluginLoadError ? error.code : "PLUGIN_LOAD_FAILED";
+    const message = error instanceof Error ? error.message : String(error);
+    const status = code === "PLUGIN_NOT_FOUND" ? 404
+      : ["PLUGIN_DEPENDENCY_IN_USE", "PLUGIN_DEPENDENCY_UNAVAILABLE", "PLUGIN_NOT_LOADABLE"].includes(code) ? 409
+      : 400;
+    const details = error instanceof PluginLoadError ? error.details : undefined;
+    return fail(status, code, message, details);
+  };
+
+  app.get("/api/plugin-registry", async (c) => c.json(await getCapabilityPluginSnapshot()));
+
+  app.get("/api/plugin-registry/health", async (c) => {
+    const registryEnabled = isPluginRegistryEnabled();
+    return c.json({ ok: true, registryEnabled, plugins: await getCapabilityPluginHealthList() });
+  });
+
+  app.put("/api/plugin-registry/:id/toggle", async (c) => {
+    if (!requestIsLoopback(c)) {
+      const out = fail(403, "LOOPBACK_ONLY", "修改能力插件状态仅允许本机请求");
+      return c.json(out.body, out.status);
+    }
+    const body = bodyRecord(await c.req.json().catch(() => ({})));
+    if (typeof body.enabled !== "boolean") {
+      const out = fail(400, "PLUGIN_INVALID_INPUT", "enabled 必须是布尔值");
+      return c.json(out.body, out.status);
+    }
+    try {
+      return c.json(await setCapabilityPluginEnabled(c.req.param("id"), body.enabled));
+    } catch (error) {
+      const out = pluginError(error);
+      return c.json(out.body, out.status);
+    }
+  });
+
+  app.post("/api/plugin-registry/reload", async (c) => {
+    if (!requestIsLoopback(c)) {
+      const out = fail(403, "LOOPBACK_ONLY", "重扫插件目录仅允许本机请求");
+      return c.json(out.body, out.status);
+    }
+    return c.json(await reloadCapabilityPlugins());
+  });
+
+  app.get("/api/process-health", (c) => c.json({
+    ok: true,
+    processes: getProcessHealthList({ activeSessions: options.sessionCount?.() ?? 0 }),
+  }));
+
+  app.post("/api/process-health/restart", async (c) => {
+    if (!requestIsLoopback(c)) {
+      const out = fail(403, "LOOPBACK_ONLY", "进程操作仅允许本机请求");
+      return c.json(out.body, out.status);
+    }
+    const body = bodyRecord(await c.req.json().catch(() => ({})));
+    const name = typeof body.name === "string" ? body.name : "";
+    if (!PROCESS_NAMES.has(name)) {
+      const out = fail(400, "PROCESS_NAME_INVALID", "进程名必须是 backend/sidecar/browser/worker");
+      return c.json(out.body, out.status);
+    }
+    const out = fail(409, "SUPERVISOR_IPC_REQUIRED", "HTTP 回退端点仅提供进程状态读取；进程重启请使用桌面端本地 IPC Supervisor。");
+    return c.json(out.body, out.status);
+  });
+
+  return app;
+}
 
 function bodyRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};

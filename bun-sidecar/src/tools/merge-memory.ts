@@ -15,6 +15,7 @@
 import * as path from "node:path";
 import * as fs from "node:fs/promises";
 import type { MaxmaToolDescriptor } from "./descriptor";
+import { memoryReceipt, type MemoryReceiptContext } from "./memory-receipt";
 import { readDoc, safeKey, shortHash, writeDoc } from "./memory-doc";
 import { maxmaDataRoot } from "../kernel/project-paths";
 import { memoryFilePath, projectMemoryDir, readMemoryLayer, localTimestamp } from "./memory";
@@ -55,7 +56,7 @@ const mergeSchema = {
   additionalProperties: false,
 } as const;
 
-export function mergeMemoriesTool(): MaxmaToolDescriptor {
+export function mergeMemoriesTool(context?: MemoryReceiptContext): MaxmaToolDescriptor {
   return {
     name: "merge_memories",
     label: "合并记忆",
@@ -106,6 +107,7 @@ export function mergeMemoriesTool(): MaxmaToolDescriptor {
           history: [{ merged_from: ids, reason, at: localTimestamp(), previous: history }],
         };
         await writeDoc(file, document);
+        const receipt = memoryReceipt(context, { id: newId, description: mergedContent, category, scope, source: key }, ids);
         await fs.mkdir(path.join(maxmaDataRoot(), "memory"), { recursive: true });
         await fs.appendFile(
           path.join(maxmaDataRoot(), "memory", "conflicts.jsonl"),
@@ -114,7 +116,7 @@ export function mergeMemoriesTool(): MaxmaToolDescriptor {
         );
         return {
           content: [{ type: "text", text: `已合并 ${ids.length} 条记忆为 [${newId}]：${mergedContent}` }],
-          details: { merged: true, id: newId, ids, scope, key, reason },
+          details: { merged: true, id: newId, ids, scope, key, reason, ...receipt },
         };
       } catch (error) {
         return {

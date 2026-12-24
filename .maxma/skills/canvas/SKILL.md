@@ -11,23 +11,24 @@ description: 用户要做海报、封面、配图、视觉稿、排版图时必�
 ## 工作流（默认引导模式）
 
 新建画布项目自带 `runbook` 状态，`canvas_read` / `canvas_apply` 返回当前阶段与 `blockers`。
-按「对齐 → 研究 → 方案 → 制作 → 导出看图」推进：
+按「对齐 → 研究 → 方案 → 制作 → 导出看图」推进。统一工作协议（完整规则与 `failureKind` 表见技能 `maxma-runtime`）：读目标与画布状态 → 查会话材料/对象 → 判断资料 → 缺口才研究并记 `researchId`/`materialIds` → `capability_get` 查能力可用性与文档 → 最小方案 → 修改 → 核对 revision 与成功回执 → 导出看图审阅 → 只在成功回执后报告完成。工具失败先按 `failureKind` 处理。
 
 1. **brief**：先看用户给的资料与用途；缺关键信息时 `tool_search` 查 `ask_user 提问` 加载提问工具，
    用选择题对齐尺寸/受众/风格/文案，再 `canvas_apply` 的 `set_brief` 记录。
-2. **research**：用 `web_fetch` 与联网检索查参考构图、配色与行业视觉惯例；桌面端有内置浏览器时
-   先 `tool_search` 搜 `browser`，用 `browser_navigate` + `browser_read action=screenshot savePath="deck-assets/ref-1.png"`
-   看真实参考图并保存。用 `add_research` 记录来源；需要现成图片时用 `deck_assets` 搜素材。
-   确实不需要时显式 `skip_stage`。
+2. **research**（默认要做）：先调用 `material_research({ task, needs, include_images: true? })` 检查当前会话材料；文字用 `material_get` 读取，图片直接用返回的 `materialId`。只有资料缺口时才联网，网页摘录、图片、标题和来源 URL 会自动保存到本会话材料库，研究结果会自动写入画布 runbook；`canvas_read` 的 `runbook.researchMaterialIds` 会列出可复用材料。公网配图缺口优先交给 `material_research`（文字已齐时传 `needs: []`、`include_images: true` 和 `image_query` 英文关键词）入库拿 `materialId`；需要额外网页参考时再用 `web_fetch`，必要时用 `browser_read action=screenshot saveMaterial=true` 存截图材料。
+   没有研究记录时 `set_outline` 会被拒绝：来源要写本会话真的抓过的 URL、工作区文件路径，或写明“用户提供”，
+   系统会拿本会话的来源账本核对。确实不需要外部参考时用 `skip_stage stages=["research"]`——那会弹确认卡请用户决定。
 3. **plan**：用 `set_outline` 写构图方案（items：标题/要点/layout），再 `approve_outline`——会弹卡让用户确认；
    未确认前 `add_text/add_shape/add_image/update/remove` 会被拒绝。用户要改则改 set_outline 再确认。
-4. **build**：按方案一次 `canvas_apply` 批量构图（图片先落工作区再用 `add_image`）。
+4. **build**：按方案一次 `canvas_apply` 批量构图（图片直接用 `add_image` 的 `materialId`；`material_add` 或 `material_research` 存一次，画布与演示都能引用；只有本地文件才传 `imagePath`，不要重新下载同一图片）。
 5. **review**：`canvas_export` 返回 PNG 看图确认，再交付。
-   快速小任务可用 `set_mode` mode=fast，或用 `skip_stage` 显式跳过并说明原因。
 
-`canvas_read` 若返回 `experienceMemories`，先参考其中的过往经验（与本次要求冲突时以本次为准）。
-开始前用 `search_memories` 查用户过往视觉偏好；用户提出风格纠正时，先用 `canvas_apply` 的 `add_lesson`
-记入当前 runbook，并提醒用户可在任务与决策中心确认存入长期记忆；需要立即生效的偏好再用 `remember_memory` 记一条。
+跳过阶段与切快速模式都要用户点确认：`skip_stage`（research/plan/review）与 `set_mode` mode=fast
+会弹确认卡，用户不点就按引导模式继续。被拒绝时不要重试同一句，回到该阶段把它做完。
+
+`canvas_read` 会自动带入工作流经验、版式偏好和内容口径；若返回 `experienceMemories`，先参考其中的过往经验（与本次要求冲突时以本次为准），不必重复调用 `search_memories`。
+用户提出风格纠正时，先用 `canvas_apply` 的 `add_lesson` 记入当前 runbook，再在任务与决策中心点击“确认存入”；
+需要立即生效的偏好再用 `remember_memory` 记一条（分类可用“版式偏好”或“内容口径”）。
 
 ## 三个工具
 
@@ -61,11 +62,11 @@ description: 用户要做海报、封面、配图、视觉稿、排版图时必�
 `rename(name)`、`preset(preset)`、`artboard(...)`、
 `add_text(text,x,y,width,height,fontSize,fontWeight,fontFamily,color,align,lineHeight,letterSpacing,rotation,opacity)`、
 `add_shape(shape=rect|ellipse|line,x,y,width,height,fill,stroke,strokeWidth,radius,gradient,shadow)`、
-`add_image(imagePath,x,y,width,height,fit=cover|contain,radius,shadow)`、
+`add_image(materialId或imagePath,x,y,width,height,fit=cover|contain,radius,shadow)`、
 `update(id,patch)`、`remove(id)`、`duplicate(id)`、`reorder(id,direction=up|down)`、`select(id|null)`、`clear()`；
 工作流操作：`set_brief(...)`、`add_research(findings[])`、`set_outline(items[])`、`approve_outline`、`skip_stage(stages[],reason)`、`set_mode(mode)`、`add_lesson(lesson)`。
 
-`add_image` 要**绝对路径**的本地图片。手头没有图片时用形状加渐变造背景，不要留一个写着“图片”的占位框。
+`add_image` 传 `materialId`（会话材料图片，首选）或本地图片**绝对路径** `imagePath`。手头没有图片时用形状加渐变造背景，不要留一个写着“图片”的占位框。
 
 字体族只有 `sans` / `serif` / `mono` 三种，字重 `400|500|600|700`。
 

@@ -105,6 +105,7 @@ export type CanvasAgentOperation =
       rotation?: number
       opacity?: number
       shadow?: CanvasShadow
+      materialId?: string
     }
   | { op: 'update'; id: string; patch: Record<string, unknown> }
   | { op: 'remove'; id: string }
@@ -426,6 +427,9 @@ export function applyDesignOperations(
         name: readString(raw.name, base.name, MAX_NAME_LENGTH),
         fit: IMAGE_FITS.includes(raw.fit as CanvasImageFit) ? raw.fit as CanvasImageFit : base.fit,
         radius: clamp(readNumber(raw.radius, base.radius), 0, 4096),
+        ...(typeof raw.materialId === 'string' && raw.materialId.trim()
+          ? { materialId: raw.materialId.trim().slice(0, 160) }
+          : {}),
         rotation: readNumber(raw.rotation, 0),
         opacity: clamp(readNumber(raw.opacity, 1), 0, 1),
         ...(shadow ? { shadow } : {}),
@@ -682,6 +686,7 @@ export function summarizeDesignProject(
       return {
         ...base,
         assetId: element.assetId,
+        ...(element.materialId ? { materialId: element.materialId } : {}),
         alt: element.alt,
         fit: element.fit,
         radius: element.radius,

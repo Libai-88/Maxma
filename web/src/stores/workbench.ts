@@ -18,6 +18,7 @@ import type {
 import {
   DEFAULT_PANE_ORDER,
   SPLIT_DEFAULTS,
+  WORKBENCH_TAB_SET,
   clampSplitRatio,
   normalizePaneOrder,
   normalizeSplitLayouts,
@@ -35,7 +36,9 @@ const LEGACY_WORKSPACE_UI_STORAGE_KEY = 'maxmahere.canvas-ui-state.v1'
 const MAX_PERSISTED_CARDS = 24
 /** 单张卡片内容的最大长度（UTF-16 code units，非字节数）。 */
 const MAX_CARD_CONTENT_LENGTH = 262_144
-const WORKBENCH_TABS: ReadonlySet<WorkbenchTab> = new Set(['reasoning', 'canvas', 'deck', 'assets', 'files', 'browser', 'changes', 'tasks', 'commands'])
+const WORKBENCH_TABS: ReadonlySet<WorkbenchTab> = WORKBENCH_TAB_SET
+const MAX_SESSION_TABS = 32
+const FORBIDDEN_SESSION_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
 export const WORKBENCH_MIN_WIDTH = 320
 export const WORKBENCH_MAX_WIDTH = 860
 const WORKBENCH_DEFAULT_WIDTH = 380
@@ -128,21 +131,36 @@ export interface WorkbenchUiState {
   maximized: boolean
   splitLayouts: SplitLayouts
   paneOrder: WorkbenchTab[]
+  /** v3 新增的可选字段：每会话最后停留的 tab（纯轻量字符串键值，不含正文/工具结果）。 */
+  sessionTabs?: Record<string, WorkbenchTab>
 }
 
 interface StorageLike {
   getItem: (key: string) => string | null
 }
 
-/** 把持久化 JSON 归一化成 UI 状态；未知/损坏值一律回退，不抛给调用方。 */
-export function parseWorkspaceUiState(value: unknown): WorkbenchUiState {
-  const fallback: WorkbenchUiState = {
+function normalizeSessionTabs(raw: unknown): Record<string, WorkbenchTab> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
+  const out: Record<string, WorkbenchTab> = {}
+  for (const [key, value] of Object.entries(raw)) {
+    if (Object.keys(out).length >= MAX_SESSION_TABS) break
+    if (!key || key.length > 128 || FORBIDDEN_SESSION_KEYS.has(key)) continue
+    if (typeof value !== 'string' || !WORKBENCH_TABS.has(value as WorkbenchTab)) continue
+    Object.defineProperty(out, key, { value: value as WorkbenchTab, enumerable: true, configurable: true, writable: true })
+  }
+  return out
+}
+
+/** 把持久化 JSON（v1/v2/v3 或缺省 version）归一化成 UI 状态；未知/损坏值一律回退。 */
+export function parseWorkspaceUiState(value: unknown): WorkbenchUiState & { sessionTabs: Record<string, WorkbenchTab> } {
+  const fallback = {
     isOpen: false,
-    activeTab: 'reasoning',
+    activeTab: 'reasoning' as WorkbenchTab,
     width: WORKBENCH_DEFAULT_WIDTH,
     maximized: false,
     splitLayouts: normalizeSplitLayouts(null),
     paneOrder: normalizePaneOrder(DEFAULT_PANE_ORDER),
+    sessionTabs: {} as Record<string, WorkbenchTab>,
   }
   if (!value || typeof value !== 'object') return fallback
   const raw = value as {
@@ -152,6 +170,7 @@ export function parseWorkspaceUiState(value: unknown): WorkbenchUiState {
     maximized?: unknown
     splitLayouts?: unknown
     paneOrder?: unknown
+    sessionTabs?: unknown
   }
   const activeTab = typeof raw.activeTab === 'string' && WORKBENCH_TABS.has(raw.activeTab as WorkbenchTab)
     ? raw.activeTab as WorkbenchTab
@@ -166,6 +185,7 @@ export function parseWorkspaceUiState(value: unknown): WorkbenchUiState {
     maximized: raw.maximized === true,
     splitLayouts: normalizeSplitLayouts(raw.splitLayouts),
     paneOrder: normalizePaneOrder(raw.paneOrder),
+    sessionTabs: normalizeSessionTabs(raw.sessionTabs),
   }
 }
 
@@ -295,13 +315,14 @@ export const useWorkbenchStore = create<WorkbenchState>()((set, get) => {
   function persistUiState() {
     try {
       localStorage.setItem(WORKSPACE_UI_STORAGE_KEY, JSON.stringify({
-        version: 2,
+        version: 3,
         isOpen: get().isOpen,
         activeTab: get().activeTab,
         width: get().width,
         maximized: get().maximized,
         splitLayouts: get().splitLayouts,
         paneOrder: get().paneOrder,
+        sessionTabs: get().sessionTabs,
       }))
     } catch {
       // 配额异常时静默——面板状态丢失可接受
@@ -598,7 +619,7 @@ export const useWorkbenchStore = create<WorkbenchState>()((set, get) => {
   return {
     isOpen: _uiState.isOpen,
     activeTab: _uiState.activeTab,
-    sessionTabs: {},
+    sessionTabs: _uiState.sessionTabs ?? {},
     width: _uiState.width,
     maximized: _uiState.maximized,
     splitLayouts: _uiState.splitLayouts,
@@ -640,14 +661,16 @@ if (typeof window !== 'undefined') {
     if (event.key === WORKSPACE_UI_STORAGE_KEY) {
       try {
         const parsed = parseWorkspaceUiState(event.newValue ? JSON.parse(event.newValue) : null)
-        useWorkbenchStore.setState({
+        useWorkbenchStore.setState((current) => ({
           isOpen: parsed.isOpen,
           activeTab: parsed.activeTab,
           width: parsed.width,
           maximized: parsed.maximized,
           splitLayouts: parsed.splitLayouts,
           paneOrder: parsed.paneOrder,
-        })
+          // 其它窗口升级前写入的旧快照不带 sessionTabs 时，保留本窗口已知会话映射。
+          sessionTabs: Object.keys(parsed.sessionTabs ?? {}).length > 0 ? parsed.sessionTabs! : current.sessionTabs,
+        }))
       } catch {
         // 忽略损坏的跨窗口 UI 状态
       }

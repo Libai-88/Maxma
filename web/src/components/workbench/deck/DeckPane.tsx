@@ -10,6 +10,7 @@ import {
   Download,
   FileInput,
   ImagePlus,
+  Save,
   LayoutTemplate,
   Loader2,
   Play,
@@ -23,6 +24,7 @@ import {
 import type { WorkbenchPaneProps } from '../paneProps'
 import type { DeckAspect, DeckDoc, DeckThemeId } from '@/types/deck'
 import type { DeckTemplatePack } from '@/types/deckTemplate'
+import { useSaveSessionMaterial } from '@/hooks/useSaveSessionMaterial'
 import { deckTheme } from '@/lib/deckThemes'
 import { deckStageSize, slideTitle } from '@/lib/deckLayouts'
 import { autoFixDeck, preflightDeck } from '@/lib/deckPreflight'
@@ -30,8 +32,9 @@ import { deckToTemplatePack, saveCustomTemplatePack } from '@/lib/deckTemplateSt
 import { runbookSummary } from '@/lib/runbook'
 import { renderDeckSlide } from '@/lib/deckSnapshot'
 import { saveImageToLibrary, saveReferenceToLibrary } from '@/lib/assetActions'
+import { buildDeckMaterialDraft } from './deckMaterial'
 import { isDeliverableImage } from '@/lib/assetLibrary'
-import { useTaskRunbooksStore } from '@/stores/taskRunbooks'
+import { useTaskRunbooksStore } from '@/stores/taskRunbooks'; import { useRuntimeRunsStore } from '@/stores/runtimeRuns'
 import { useDeck } from './useDeck'
 import { normalizeDeckSessionKey, registerDeckAgent } from './deckAgentBridge'
 import { DeckSlideRail } from './DeckSlideRail'
@@ -39,6 +42,7 @@ import { DeckInspector } from './DeckInspector'
 import { DeckStage } from './DeckStage'
 import { DeckSlideView } from './DeckSlideView'
 import { DeckPresenceBar } from './DeckPresenceBar'
+import { DeckSyncIndicator } from './DeckSyncIndicator'
 import { DeckTemplateGallery } from './DeckTemplateGallery'
 import { useAssetDelivery } from '../useAssetDelivery'
 import { Button } from '@/components/ui/button'
@@ -79,6 +83,7 @@ export function DeckPane({ sessionId }: WorkbenchPaneProps) {
   const templateImportRef = useRef<HTMLInputElement>(null)
   const deckRef = useRef(deckState)
   deckRef.current = deckState
+  const sessionMaterial = useSaveSessionMaterial(sessionId ?? '')
 
   const addAnnotation = useAnnotationStore((state) => state.addAnnotation)
   const setAnnotationStatus = useAnnotationStore((state) => state.setAnnotationStatus)
@@ -89,12 +94,10 @@ export function DeckPane({ sessionId }: WorkbenchPaneProps) {
   const stage = deck ? deckStageSize(deck.aspect) : deckStageSize('16:9')
   /** 预检跟随文档实时计算：面板、工具条徽标与导出前的判断用同一份结果。 */
   const livePreflight = useMemo(() => (deck ? preflightDeck(deck) : null), [deck])
+  const runbook = useMemo(() => (deck ? runbookSummary(deck.runbook, deck.revision) : null), [deck])
 
-  useAssetDelivery('deck', sessionKey, Boolean(deck) && !deckState.loading, async (asset) => {
-    if (!isDeliverableImage(asset) || !asset.dataUrl) {
-      setError('只有图片素材可以发送到演示')
-      return false
-    }
+  useAssetDelivery('deck', sessionKey, Boolean(deck) && deckState.deckKey === sessionKey && !deckState.loading, (content) => {
+    setError('')
     const current = deckRef.current.deck
     const targetSlideId = deckRef.current.selectedSlideId ?? current?.slides[0]?.id
     if (!current || !targetSlideId) {
@@ -102,26 +105,46 @@ export function DeckPane({ sessionId }: WorkbenchPaneProps) {
       return false
     }
     const stageSize = deckStageSize(current.aspect)
-    const naturalWidth = Math.max(1, asset.width ?? 4)
-    const naturalHeight = Math.max(1, asset.height ?? 3)
-    const scale = Math.min((stageSize.width * 0.56) / naturalWidth, (stageSize.height * 0.6) / naturalHeight)
-    const width = Math.max(48, Math.round(naturalWidth * scale))
-    const height = Math.max(48, Math.round(naturalHeight * scale))
-    const elementId = deckRef.current.addElement({
-      type: 'image',
-      src: asset.dataUrl,
-      alt: asset.name,
-      fit: 'contain',
-      x: Math.round((stageSize.width - width) / 2),
-      y: Math.round((stageSize.height - height) / 2),
-      width,
-      height,
-    }, targetSlideId)
-    if (!elementId) {
-      setError('无法把素材放入当前页')
+    let input: Record<string, unknown>
+    if (content.kind === 'text') {
+      input = {
+        type: 'text',
+        name: content.name,
+        text: content.text,
+        x: Math.round(stageSize.width * 0.1),
+        y: Math.round(stageSize.height * 0.15),
+        width: Math.round(stageSize.width * 0.8),
+        height: Math.round(stageSize.height * 0.7),
+        fontSize: 28,
+      }
+    } else {
+      if (!isDeliverableImage(content)) {
+        setError('图片超出演示支持的大小或格式')
+        return false
+      }
+      const naturalWidth = Math.max(1, content.width ?? 4)
+      const naturalHeight = Math.max(1, content.height ?? 3)
+      const scale = Math.min((stageSize.width * 0.56) / naturalWidth, (stageSize.height * 0.6) / naturalHeight)
+      const width = Math.max(48, Math.round(naturalWidth * scale))
+      const height = Math.max(48, Math.round(naturalHeight * scale))
+      input = {
+        type: 'image',
+        name: content.name,
+        src: content.dataUrl,
+        alt: content.name,
+        fit: 'contain',
+        ...(content.materialId ? { materialId: content.materialId } : {}),
+        x: Math.round((stageSize.width - width) / 2),
+        y: Math.round((stageSize.height - height) / 2),
+        width,
+        height,
+      }
+    }
+    if (!deckRef.current.addElement(input, targetSlideId)) {
+      setError('无法将内容放入当前页')
       return false
     }
-    setNotice(`已将「${asset.name}」插入当前页`)
+    setNotice(`已将「${content.name}」插入当前页`)
     return true
   })
 
@@ -132,7 +155,7 @@ export function DeckPane({ sessionId }: WorkbenchPaneProps) {
 
   useEffect(() => {
     if (!deck) return
-    const summary = runbookSummary(deck.runbook, deck.revision)
+    const summary = runbook
     if (!summary) return
     useTaskRunbooksStore.getState().register({
       surface: 'deck',
@@ -141,16 +164,16 @@ export function DeckPane({ sessionId }: WorkbenchPaneProps) {
       summary,
       updatedAt: deck.updatedAt,
     })
-  }, [deck, sessionKey])
+  }, [deck, runbook, sessionKey])
 
   useEffect(() => () => useTaskRunbooksStore.getState().clear('deck', sessionKey), [sessionKey])
+  useEffect(() => { useRuntimeRunsStore.getState().setSyncStatus('deck', sessionKey, deckState.syncStatus) }, [deckState.syncStatus, sessionKey])
 
   useEffect(() => {
     if (!notice) return
     const timer = window.setTimeout(() => setNotice(null), 2600)
     return () => window.clearTimeout(timer)
   }, [notice])
-
   // 面板首次挂载时先量宽度再上屏：避免 380px 工作台先按宽布局渲染一帧再跳变。
   useLayoutEffect(() => {
     const host = hostRef.current
@@ -206,6 +229,7 @@ export function DeckPane({ sessionId }: WorkbenchPaneProps) {
       const root = roots.roots.find((item) => item.available !== false)
       const result = await api.exportDeck({
         deck: ready,
+        ...(sessionId ? { sessionId } : {}),
         ...(root ? { rootId: root.id } : {}),
       })
       const notes = [
@@ -333,9 +357,8 @@ export function DeckPane({ sessionId }: WorkbenchPaneProps) {
   }
 
   async function saveCurrentSlideToLibrary() {
-    if (!deck || !slide || busy) return
+    if (!deck || !slide || busy || sessionMaterial.saving) return
     setBusy('slide-asset')
-    setError('')
     try {
       const index = Math.max(0, deck.slides.findIndex((item) => item.id === slide.id))
       const snapshot = await renderDeckSlide(deck, slide, index)
@@ -350,6 +373,25 @@ export function DeckPane({ sessionId }: WorkbenchPaneProps) {
       setError(err instanceof Error ? err.message : String(err))
     } finally {
       setBusy('')
+    }
+  }
+
+  async function saveCurrentSelectionToSession() {
+    if (!sessionId || !deck || !slide || busy || sessionMaterial.saving) return
+    setError('')
+    try {
+      const saved = await sessionMaterial.save(() => {
+        const current = deckRef.current
+        if (current.deckKey !== sessionKey || current.loading) throw new Error('当前会话的演示尚未就绪')
+        const currentDeck = current.deck
+        const currentSlide = currentDeck?.slides.find((item) => item.id === current.selectedSlideId) ?? currentDeck?.slides[0]
+        if (!currentDeck || !currentSlide) throw new Error('当前页尚未就绪')
+        const currentElement = currentSlide.elements.find((item) => item.id === current.selectedElementId) ?? null
+        return buildDeckMaterialDraft(currentDeck, currentSlide, currentElement)
+      })
+      if (saved) setNotice(`${element ? '选中内容' : '当前页'}已保存到当前会话材料库`)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
     }
   }
 
@@ -439,7 +481,7 @@ export function DeckPane({ sessionId }: WorkbenchPaneProps) {
   const presenting = panel === 'present'
 
   return (
-    <div ref={hostRef} className="relative flex min-h-0 flex-1 flex-col" data-deck-pane="true">
+    <div ref={hostRef} className="relative flex min-h-0 flex-1 flex-col" data-deck-pane="true" data-deck-sync={deckState.syncStatus} data-deck-revision={deck.revision}>
       <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border px-2 pb-2">
         <div className="flex min-w-0 items-center gap-1.5">
           <input
@@ -450,8 +492,9 @@ export function DeckPane({ sessionId }: WorkbenchPaneProps) {
             className="min-w-0 max-w-48 truncate rounded-md border border-transparent bg-transparent px-2.5 py-1.5 text-ui font-medium text-foreground outline-none transition-colors duration-fast hover:border-border/60 focus:border-link/60"
           />
           <span className="shrink-0 text-micro tabular-nums text-muted-foreground">
-            {slideIndex + 1}/{deck.slides.length} · {deck.themeId}
+            {slideIndex + 1}/{deck.slides.length} · {deck.themeId}{runbook && runbook.researchCount > 0 ? ` · 研究${runbook.researchCount}` : ''}
           </span>
+          <DeckSyncIndicator status={deckState.syncStatus} acceptRemote={deckState.acceptRemote} setError={setError} />
         </div>
         <div className="flex shrink-0 items-center gap-0.5">
           <Button variant="ghost" size="icon-xs" aria-label="撤销" title="撤销（Ctrl+Z）" disabled={!deckState.canUndo} onClick={deckState.undo}>
@@ -672,14 +715,20 @@ export function DeckPane({ sessionId }: WorkbenchPaneProps) {
                 <Button variant="ghost" size="xs" onClick={pushDeckContext}>
                   加入对话引用
                 </Button>
+                <Button variant="ghost" size="xs" disabled={busy !== '' || sessionMaterial.saving}
+                  title="将当前页渲染为图片存入素材库" onClick={() => void saveCurrentSlideToLibrary()}>
+                  {busy === 'slide-asset' ? '保存中…' : '存为素材'}
+                </Button>
                 <Button
                   variant="ghost"
                   size="xs"
-                  disabled={busy !== ''}
-                  title="将当前页渲染为图片存入素材库"
-                  onClick={() => void saveCurrentSlideToLibrary()}
+                  disabled={!sessionId || busy !== '' || sessionMaterial.saving}
+                  aria-label={element ? '存入材料库：选中内容' : '存入材料库：当前页'}
+                  title={sessionId ? (element ? '将选中内容存入当前会话材料库' : '将当前页存入当前会话材料库') : '当前会话尚未就绪'}
+                  onClick={() => void saveCurrentSelectionToSession()}
                 >
-                  {busy === 'slide-asset' ? '保存中…' : '存为素材'}
+                  {sessionMaterial.saving ? <Loader2 className="mr-1 size-3 animate-spin" /> : <Save className="mr-1 size-3" />}
+                  存入材料库
                 </Button>
                 {layoutMode !== 'wide' && (
                   <Button
@@ -691,7 +740,7 @@ export function DeckPane({ sessionId }: WorkbenchPaneProps) {
                   </Button>
                 )}
               </div>
-              <DeckPresenceBar revision={deck.revision} slides={deck.slides.length} />
+              <DeckPresenceBar revision={deck.revision} slides={deck.slides.length} summary={runbook} />
             </div>
             <AnnotationTray sessionId={sessionId} filter={DECK_ANNOTATION_FILTER} title="演示批注" onNotice={setNotice} />
             {annotationTarget && (

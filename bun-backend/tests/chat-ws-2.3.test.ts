@@ -102,7 +102,10 @@ async function makeSession(): Promise<{
 describe("chat WS（阶段 2.3）", () => {
   test("握手首帧 hello protocol_version=1（阶段〇-3 契约）", async () => {
     const { sent } = await makeSession();
-    expect(sent[0]).toEqual({ type: "hello", payload: { protocol_version: 1 } });
+    expect(sent[0]).toEqual({
+      type: "hello",
+      payload: { protocol_version: 1, runtime_protocol_version: 1 },
+    });
   }, 15000);
 
   test("ping → pong；未知类型静默丢弃", async () => {

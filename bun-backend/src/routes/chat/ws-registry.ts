@@ -86,7 +86,34 @@ export function registerChatConnection(hub: ChatWsHub, sessionId: string, ws: Se
   }
   set.add(ws);
   // server 首帧：协议握手（阶段〇-3 契约）
-  ws.send(JSON.stringify({ type: "hello", payload: { protocol_version: 1 } }));
+  ws.send(JSON.stringify({ type: "hello", payload: { protocol_version: 1, runtime_protocol_version: 1 } }));
+}
+
+export function clearSessionChatState(hub: ChatWsHub, sessionId: string): void {
+  deleteEventChain(sessionId);
+  deleteWsBucket(sessionId);
+  hub.seenClientMsgIds.delete(sessionId);
+  deleteTaskBriefState(sessionId);
+  deleteTaskReviewState(sessionId);
+  deleteTurnState(sessionId);
+}
+
+/** Deletion is a terminal connection notice, not a runtime event for replay. */
+export function notifySessionDeleted(hub: ChatWsHub, sessionId: string): void {
+  const state = getTurnState(sessionId);
+  if (state) state.cancelled = true;
+  clearSessionChatState(hub, sessionId);
+  const connections = hub.connections.get(sessionId);
+  if (!connections?.size) return;
+  const frame = JSON.stringify({ type: "session_deleted", payload: { session_id: sessionId } });
+  for (const ws of connections) {
+    try {
+      ws.send(frame);
+    } catch { /* The window may already have disconnected. */ }
+    try {
+      ws.close(1000, "session deleted");
+    } catch { /* Continue notifying the other windows. */ }
+  }
 }
 
 /** 注销连接（AG-CONTEXT-001：不销毁会话；最后一连接断开时取消在途回合）。 */

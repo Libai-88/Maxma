@@ -6,7 +6,10 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import type { Hono } from "hono";
+import { unzipSync } from "fflate";
+import sharp from "sharp";
 
+import { addMaterial, closeAgentStoreDbs } from "../../bun-sidecar/src/store/agent-store";
 import { resetDbInitForTest } from "../src/db/core";
 import { authHeaderFor } from "./_helpers/auth";
 
@@ -23,6 +26,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  closeAgentStoreDbs();
   if (prevDataDir === undefined) delete process.env.MAXMA_DATA_DIR;
   else process.env.MAXMA_DATA_DIR = prevDataDir;
   resetDbInitForTest();
@@ -91,13 +95,23 @@ async function addRoot(app: Hono): Promise<{ id: string }> {
 }
 
 describe("演示文稿导出/导入路由", () => {
-  test("导出写入授权工作区并落成真实 PPTX", async () => {
+  test("导出将同会话材料图片写入授权工作区的真实 PPTX", async () => {
     const app = await makeApp();
     const root = await addRoot(app);
+    const sessionId = "export-session";
+    const png = await sharp({ create: { width: 2, height: 2, channels: 3, background: "red" } }).png().toBuffer();
+    const material = addMaterial({ sessionId, kind: "image", title: "Reference", content: `data:image/png;base64,${png.toString("base64")}` });
+    const deck = deckPayload();
+    const slide = deck.slides[0]!;
+    const image = { id: "reference", type: "image", x: 100, y: 400, width: 160, height: 160, fit: "contain",
+      materialId: material.id, assetId: "asset-reference", src: `material://${material.id}` };
+    const payload = { ...deck, slides: [{ ...slide, elements: [...slide.elements, image] }] };
+    const request = JSON.stringify({ deck: payload, root_id: root.id, session_id: sessionId });
+    expect(request).not.toContain("base64");
     const response = await call(app, "/api/decks/export", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ deck: deckPayload(), root_id: root.id }),
+      body: request,
     });
     expect(response.status).toBe(200);
     const body = await response.json() as { ok: boolean; path: string; bytes: number; slides: number };
@@ -108,6 +122,9 @@ describe("演示文稿导出/导入路由", () => {
     const bytes = fs.readFileSync(body.path);
     expect(bytes.subarray(0, 2).toString("utf8")).toBe("PK");
     expect(body.bytes).toBe(bytes.length);
+    const media = Object.entries(unzipSync(bytes)).filter(([name]) => /^ppt\/media\/.+\.png$/.test(name));
+    expect(media).toHaveLength(1);
+    expect(Buffer.from(media[0]![1]).equals(png)).toBe(true);
   });
 
   test("拒绝路径穿越到工作区外", async () => {

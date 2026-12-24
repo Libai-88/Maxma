@@ -9,6 +9,18 @@
  */
 
 import type { CreateSessionResponse, ListSessionsResponse, SessionHistoryResponse, SessionPermissionModeResponse, PermissionMode, PiUsage } from '@/types'
+import { deleteSessionDeckCache } from '@/lib/deckStorage'
+import { deleteSessionCanvasCache } from '@/components/workbench/design/designCanvasStorage'
+import { useSessionRuntimeStore } from '@/stores/sessionRuntime'
+import { useRuntimeRunsStore } from '@/stores/runtimeRuns'
+import { clearWorkbenchBufferForSession } from '@/lib/workbenchEventBuffer'
+
+export async function applySessionDeletion(sessionId: string): Promise<void> {
+  clearWorkbenchBufferForSession(sessionId)
+  useRuntimeRunsStore.getState().clearSession(sessionId)
+  useSessionRuntimeStore.getState().markDeleted(sessionId)
+  await Promise.all([deleteSessionDeckCache(sessionId), deleteSessionCanvasCache(sessionId)])
+}
 
 type Request = <T>(url: string, options?: RequestInit) => Promise<T>
 
@@ -92,17 +104,26 @@ export function createSessionsApi(request: Request) {
         `${sessPath(id)}/last-assistant-text`,
       ),
 
-    deleteSession: (id: string) =>
-      request<{ status: string }>(sessPath(id), { method: 'DELETE' }),
+    deleteSession: async (id: string) => {
+      const result = await request<{ status: string }>(sessPath(id), { method: 'DELETE' })
+      if (result.status === 'deleted') await applySessionDeletion(id)
+      return result
+    },
 
-    batchDeleteSessions: (sessionIds: string[]) =>
-      request<{ deleted: string[], count: number }>(`/sessions/batch-delete`, {
+    batchDeleteSessions: async (sessionIds: string[]) => {
+      const result = await request<{ deleted: string[], count: number }>(`/sessions/batch-delete`, {
         method: 'POST',
         body: JSON.stringify({ session_ids: sessionIds }),
-      }),
+      })
+      await Promise.all(result.deleted.map(applySessionDeletion))
+      return result
+    },
 
-    clearTempSessions: () =>
-      request<{ deleted: string[], count: number }>(`/sessions/clear-temp`, { method: 'POST' }),
+    clearTempSessions: async () => {
+      const result = await request<{ deleted: string[], count: number }>(`/sessions/clear-temp`, { method: 'POST' })
+      await Promise.all(result.deleted.map(applySessionDeletion))
+      return result
+    },
 
     // UX-CLEAR-001：清空会话消息（后端销毁 sidecar 会话 + 清空持久化历史）
     clearSessionMessages: (id: string) =>

@@ -23,6 +23,9 @@ import * as crypto from "node:crypto";
 import type { PiSessionRecord } from "../../../../bun-sidecar/src/kernel/bridge-pi";
 import { canvasCommandBroker } from "../../../../bun-sidecar/src/tools/canvas-broker";
 import { deckCommandBroker } from "../../../../bun-sidecar/src/tools/deck-broker";
+import { saveDeckSnapshot } from "../../../../bun-sidecar/src/store/agent-store";
+import { docSourceMode, docStoreEnabled, loadDeckDocument, loadDocument, saveDocument } from "../../../../bun-sidecar/src/store/doc-store";
+import { claimEvent } from "../../../../bun-sidecar/src/store/object-store";
 import { applyRequestedThinking, resolvePiModel } from "../../../../bun-sidecar/src/kernel/model";
 import { createTaskBrief } from "../../plugins/task-brief";
 import { enrichWithEvolutionContext } from "../chat-evolution";
@@ -38,6 +41,7 @@ import { CLIENT_MESSAGE_TYPES } from "../client-message-types";
 import { applyLocalModelFallback } from "../chat-model-fallback";
 import type { ChatWsHub, KernelRpcResult, WsData } from "../chat-ws";
 import { onKernelEvent } from "./kernel-events";
+import { getRuntimeEntryForHub } from "../../services/runtime-entry";
 import { wsTryConsume } from "./ws-registry";
 import {
   deleteTaskBriefState,
@@ -112,44 +116,9 @@ export function handleChatMessage(hub: ChatWsHub, ws: ServerWebSocket<WsData>, r
 
   const payload = (msg.payload ?? {}) as Record<string, unknown>;
 
-  // ── cancel ──
+  // ── cancel（统一经运行时入口；内部保持 AG-IDEMPOTENCY-001 半句补发与顺序）──
   if (msgType === "cancel") {
-    const pendingBrief = getTaskBriefState(sessionId);
-    if (pendingBrief) {
-      deleteTaskBriefState(sessionId);
-      void onKernelEvent(hub, sessionId, { type: "done", payload: { turn_id: pendingBrief.turnId, cancelled: true } });
-      return;
-    }
-    const state = getTurnState(sessionId);
-    if (record?.currentGuard && state) {
-      state.cancelled = true;
-      // AG-IDEMPOTENCY-001：cancel 时已产出的最终回复要补发 answer(partial)，
-      // 并登记幂等 id（在 done{cancelled} 之前送达，保持前端 answer→done 顺序）。
-      //
-      // ⚠️ 只信 `state.finalAnswer`（这一轮自己的 answer 事件），**不能**回查
-      // `get_messages` 取"最后一条 assistant 消息"——流式刚开始时那条是**上一轮**的，
-      // 会把别人的旧回答当成这一轮的回答广播出去（2026-12-10 真机复现：跨窗口停止
-      // 后两端显示的是上一轮的完整文本）。没产出过 answer 时就不补发，前端保留
-      // 自己已经流出来的半句。
-      if (state.finalAnswer) {
-        hub.broadcast(sessionId, {
-          type: "answer",
-          payload: { turn_id: state.turnId, content: state.finalAnswer, partial: true },
-        });
-        if (state.clientMsgId) {
-          const ids = hub.seenClientMsgIds.get(sessionId) ?? [];
-          if (!ids.includes(state.clientMsgId)) {
-            ids.push(state.clientMsgId);
-            hub.seenClientMsgIds.set(sessionId, ids);
-          }
-        }
-      }
-      void hub.callRpc("cancel", { session_id: sessionId }).catch(() => {});
-      return;
-    }
-    if (record) {
-      void hub.callRpc("cancel", { session_id: sessionId }).catch(() => {});
-    }
+    void getRuntimeEntryForHub(hub).execute({ kind: "cancel", sessionId });
     return;
   }
 
@@ -178,9 +147,9 @@ export function handleChatMessage(hub: ChatWsHub, ws: ServerWebSocket<WsData>, r
     if (!message) return;
     deleteTaskBriefState(sessionId);
     const enrichedMessage = enrichWithEvolutionContext(message, sessionId, pending.turnId);
-    void hub.callRpc("prompt", { session_id: sessionId, message: enrichedMessage, ...pending.promptOptions }).then((result) => {
+    void getRuntimeEntryForHub(hub).execute({ kind: "prompt", sessionId, message: enrichedMessage, turnId: pending.turnId, options: pending.promptOptions }).then((result) => {
       if (!result.ok) {
-        void onKernelEvent(hub, sessionId, { type: "error", payload: { code: "TASK_BRIEF_EXECUTE_ERROR", message: result.error } });
+        void onKernelEvent(hub, sessionId, { type: "error", payload: { code: "TASK_BRIEF_EXECUTE_ERROR", message: result.error?.message ?? "prompt failed" } });
         void onKernelEvent(hub, sessionId, { type: "done", payload: { turn_id: pending.turnId } });
       }
     }).catch((error) => {
@@ -223,18 +192,9 @@ export function handleChatMessage(hub: ChatWsHub, ws: ServerWebSocket<WsData>, r
   }
 
   if (msgType === "steer" || msgType === "follow_up") {
-    const state = getTurnState(sessionId);
-    const message = String(payload.message ?? "").trim().slice(0, 4000);
-    if (!state || !record?.currentGuard || !message) return;
-    const mode = msgType === "steer" ? "steer" : "follow_up";
-    void hub.callRpc(mode, { session_id: sessionId, message }).then((result) => {
-      if (!result.ok) {
-        hub.broadcast(sessionId, { type: "collaboration_update", payload: { status: "error", mode, message: result.error } });
-        return;
-      }
-      hub.broadcast(sessionId, { type: "collaboration_update", payload: { status: "queued", mode, message } });
-    }).catch((error) => {
-      hub.broadcast(sessionId, { type: "collaboration_update", payload: { status: "error", mode, message: String(error) } });
+    // 统一入口内部对 INVALID_INPUT / NOT_RUNNING 静默（保持旧 WS 语义），其余回执广播 collaboration_update。
+    void getRuntimeEntryForHub(hub).execute({
+      kind: "steer", sessionId, mode: msgType === "steer" ? "steer" : "follow_up", message: String(payload.message ?? ""),
     });
     return;
   }
@@ -354,53 +314,56 @@ function validDeckDoc(payload: unknown): Record<string, unknown> | null {
     return;
   }
 
-  // ── canvas_project_patch（执行窗口广播"应用后的整张项目"，转给同会话其它窗口）──
-  // 为什么由窗口上报而不是从回执里取：工具层把 project 裁掉了（模型上下文里不需要整张
-  // 画布），所以只有执行窗口自己还握着应用后的项目。
-  if (msgType === "canvas_project_patch") {
-    const project = validCanvasProject(payload);
-    if (project) {
-      const record = payload as { request_id?: unknown; base_updated_at?: unknown };
-      const requestId = String(record.request_id ?? "");
-      const baseUpdatedAt = typeof record.base_updated_at === "number" && Number.isFinite(record.base_updated_at)
-        ? record.base_updated_at
-        : null;
-      hub.broadcast(sessionId, {
-        type: "canvas_project_patch",
-        payload: {
-          request_id: requestId,
-          project,
-          ...(baseUpdatedAt !== null ? { base_updated_at: baseUpdatedAt } : {}),
-        },
-      });
-    }
-    return;
-  }
-
   // ── deck_agent_result（回执唤醒演示工具，不进聊天事件流）──
   if (msgType === "deck_agent_result") {
     deckCommandBroker.resolve(sessionId, payload);
     return;
   }
 
-  // ── deck_project_patch（执行窗口广播应用后的演示文档，转给同会话其它窗口）──
-  if (msgType === "deck_project_patch") {
-    const deck = validDeckDoc(payload);
-    if (deck) {
-      const record = payload as { request_id?: unknown; base_updated_at?: unknown };
-      const requestId = String(record.request_id ?? "");
-      const baseUpdatedAt = typeof record.base_updated_at === "number" && Number.isFinite(record.base_updated_at)
-        ? record.base_updated_at
+  if (msgType === "canvas_project_patch" || msgType === "deck_project_patch") {
+    const kind = msgType === "deck_project_patch" ? "deck" : "canvas";
+    const patch = kind === "deck" ? validDeckDoc(payload) : validCanvasProject(payload);
+    if (!patch) return;
+    const requestId = String(payload.request_id ?? "");
+    const runId = typeof payload.runId === "string" ? payload.runId : typeof payload.run_id === "string" ? payload.run_id : requestId || `run_${crypto.randomUUID()}`;
+    const base = payload.base_updated_at;
+    const baseUpdatedAt = typeof base === "number" && Number.isFinite(base) ? base : null;
+    const requested = kind === "deck" ? patch.revision ?? payload.revision : payload.revision;
+    let revision = typeof requested === "number" && Number.isFinite(requested) ? Math.max(0, Math.floor(requested)) : undefined;
+    let objectId = `${kind}:${sessionId}`;
+    const conflict = (currentRevision: number, reason: "stale_revision" | "conflict") => {
+      const conflictPayload = { request_id: requestId, runId, current_revision: currentRevision, reason };
+      if (kind === "deck") ws.send(JSON.stringify({ type: "deck_sync_conflict", payload: conflictPayload }));
+      else ws.send(JSON.stringify({ type: "canvas_sync_conflict", payload: conflictPayload }));
+    };
+    if (docStoreEnabled()) {
+      const current = kind === "deck" ? loadDeckDocument(sessionId) : loadDocument(sessionId, kind);
+      const encoded = JSON.stringify(patch);
+      if (current && (revision === undefined || current.revision === revision) && JSON.stringify(current.payload) === encoded) return;
+      if (current && (kind === "deck" || baseUpdatedAt !== null) && baseUpdatedAt !== current.updatedAt) {
+        conflict(current.revision, "conflict");
+        return;
+      }
+      const dedupKey = /^[A-Za-z0-9_.:-]{1,200}$/.test(requestId)
+        ? `doc-patch:${crypto.createHash("sha256").update(JSON.stringify([sessionId, kind, requestId, revision, baseUpdatedAt, encoded])).digest("hex")}`
         : null;
-      hub.broadcast(sessionId, {
-        type: "deck_project_patch",
-        payload: {
-          request_id: requestId,
-          deck,
-          ...(baseUpdatedAt !== null ? { base_updated_at: baseUpdatedAt } : {}),
-        },
-      });
-    }
+      const saved = saveDocument({ sessionId, kind, payload: patch, revision,
+        baseRevision: kind === "deck" ? current?.revision ?? null : baseUpdatedAt !== null ? current?.revision : undefined });
+      if (!saved.saved) {
+        conflict(saved.currentRevision ?? current?.revision ?? 0, saved.reason === "stale_revision" ? "stale_revision" : "conflict");
+        return;
+      }
+      if (saved.changed === false || (dedupKey !== null && !claimEvent(dedupKey, sessionId))) return;
+      revision = saved.document?.revision ?? current?.revision ?? revision;
+      objectId = saved.document?.id ?? current?.id ?? objectId;
+      if (kind === "deck" && docSourceMode() === "dual") saveDeckSnapshot(sessionId, saved.document?.payload ?? patch);
+    } else if (kind === "deck" && !saveDeckSnapshot(sessionId, patch).saved) return;
+    const patchPayload = {
+      request_id: requestId, runId, objectId, [kind === "deck" ? "deck" : "project"]: patch, revision: revision ?? 0,
+      ...(baseUpdatedAt !== null ? { base_updated_at: baseUpdatedAt } : {}),
+    };
+    if (kind === "deck") hub.broadcast(sessionId, { type: "deck_project_patch", payload: patchPayload });
+    else hub.broadcast(sessionId, { type: "canvas_project_patch", payload: patchPayload });
     return;
   }
 
@@ -630,11 +593,18 @@ function validDeckDoc(payload: unknown): Record<string, unknown> | null {
         const enrichedMessage = isSlashCommand
           ? userMessage
           : enrichWithEvolutionContext(userMessage, sessionId, turnId);
-        return hub.callRpc("prompt", {
-          session_id: sessionId,
-          message: enrichedMessage,
-          ...promptOptions,
+        const receipt = await getRuntimeEntryForHub(hub).execute({
+          kind: "prompt", sessionId, message: enrichedMessage, turnId,
+          clientMsgId: typeof clientMsgId === "string" ? clientMsgId : undefined,
+          // 上方已完成模型解析与 setModel，这里只传思考档位与图片避免入口重复 setModel。
+          options: {
+            ...(promptOptions.images ? { images: promptOptions.images } : {}),
+            ...(promptOptions.thinking_level ? { thinking_level: promptOptions.thinking_level } : {}),
+          },
         });
+        return receipt.ok
+          ? { ok: true as const, result: receipt.result ?? null }
+          : { ok: false as const, error: receipt.error?.message ?? "prompt failed" };
       } catch (error) {
         await onKernelEvent(hub, sessionId, {
           type: "error",

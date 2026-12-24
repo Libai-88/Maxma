@@ -55,10 +55,12 @@ import { getErrorCollector } from "./error-collector";
 import { startLlmUsageRetentionTask } from "./llm-usage-ledger";
 import { getApiDataDir } from "./app-paths";
 import { record as recordActivity, startActivityRetentionTask } from "./activity-hub";
+import { SessionRuntimeRegistry } from "./services/session-runtime";
 import { send as rpcSend, sendError as rpcSendError, sendEvent as rpcSendEvent } from "./rpc";
 import type { ServerWebSocket } from "bun";
 import {
   handleChatMessage,
+  notifySessionDeleted,
   onKernelEvent,
   registerChatConnection,
   unregisterChatConnection,
@@ -79,6 +81,7 @@ const hubPlans = new Map<string, PiPendingPlan>();
 /** WS 连接注册表与幂等 id（chat WS 层）。 */
 const wsConnections = new Map<string, Set<ServerWebSocket<WsData>>>();
 const seenClientMsgIds = new Map<string, string[]>();
+const runtimeRegistry = new SessionRuntimeRegistry(hubSessions);
 
 /**
  * kernel 事件 → WS 广播原始出口（无连接时保留 stdout 便于诊断）。
@@ -143,9 +146,15 @@ function handleSendStatus(sessionId: string, ws: ServerWebSocket<WsData>, status
 }
 
 function broadcastEvent(sessionId: string, event: { type: string; payload?: unknown }): void {
+  const runtimeEvent = runtimeRegistry.recordEvent(sessionId, event);
   const conns = wsConnections.get(sessionId);
   if (conns && conns.size > 0) {
-    const data = JSON.stringify(event);
+    const data = JSON.stringify({
+      ...event,
+      runtime: runtimeEvent
+        ? { eventEpoch: runtimeEvent.eventEpoch, seq: runtimeEvent.seq }
+        : undefined,
+    });
     for (const ws of conns) {
       try {
         handleSendStatus(sessionId, ws, ws.send(data));
@@ -184,6 +193,10 @@ function recordNoSubscriber(sessionId: string, type: string): void {
 
 /** kernel 事件 → 回合富化层（2.3b：turn_id/截断/artifact/memory/deferred/埋点）。 */
 function kernelEventSink(sessionId: string, event: { type: string; payload: Record<string, unknown> }): void {
+  if (event.type === "session_replaced") {
+    const previous = event.payload.previous_session_id;
+    if (typeof previous === "string") runtimeRegistry.clear(previous);
+  }
   onKernelEvent(chatHub, sessionId, event);
 }
 
@@ -193,25 +206,35 @@ function callKernelRpc(
   params: Record<string, unknown>,
 ): Promise<KernelRpcResult> {
   return new Promise((resolve) => {
-    const io = {
-      send: (id: number | null, result: unknown) => resolve({ ok: true, result }),
-      sendError: (_id: number | null, message: string) => resolve({ ok: false, error: message }),
-      sendEvent: (sid: string, event: { type: string; payload: Record<string, unknown> }) =>
-        kernelEventSink(sid, event),
-    };
     const sid = params.session_id as string | undefined;
+    const io = {
+      send: (_id: number | null, result: unknown) => {
+        if (method === "destroy_session" && sid) runtimeRegistry.clear(sid);
+        else if (sid) runtimeRegistry.touch(sid, true);
+        resolve({ ok: true, result });
+      },
+      // kernel sendError 表示业务失败（缺参、审批拒绝、资源不存在等），不能把
+      // 健康会话误标成 failed；不可捕获的异常在下方 catch 分支单独记录。
+      sendError: (_id: number | null, message: string) => resolve({ ok: false, error: message }),
+      sendEvent: (eventSid: string, event: { type: string; payload: Record<string, unknown> }) =>
+        kernelEventSink(eventSid, event),
+    };
     if (method === "create_session") {
       void handlePiCreateSession(
         { io, sessions: hubSessions, pendingPlans: hubPlans },
         withAgentWorkspaceDefaults(params),
         0,
-      );
+      ).catch((error) => {
+        if (sid) runtimeRegistry.markError(sid, { code: "CREATE_FAILED", message: String(error), retryable: true });
+        resolve({ ok: false, error: String(error) });
+      });
       return;
     }
     // R6：包管理不依赖活会话，只依赖工作区与 pi settings。放在 session 查表
     // 之前，应用刚启动、还没有任何聊天会话时也能安装/更新 pi 包。
     if (method.startsWith("packages_")) {
-      void handlePiPackagesRpc({ io, sessions: hubSessions, pendingPlans: hubPlans }, method, params, 0);
+      void handlePiPackagesRpc({ io, sessions: hubSessions, pendingPlans: hubPlans }, method, params, 0)
+        .catch((error) => resolve({ ok: false, error: String(error) }));
       return;
     }
     if (sid) {
@@ -221,7 +244,14 @@ function callKernelRpc(
           resolve({ ok: false, error: r.error ?? `Session not found: ${sid}` });
           return;
         }
-        void handlePiSessionRpc({ io, sessions: hubSessions, pendingPlans: hubPlans }, method, sid, params, 0);
+        void handlePiSessionRpc({ io, sessions: hubSessions, pendingPlans: hubPlans }, method, sid, params, 0)
+          .catch((error) => {
+            runtimeRegistry.markError(sid, { code: "RPC_FAILED", message: String(error), retryable: true });
+            resolve({ ok: false, error: String(error) });
+          });
+      }).catch((error) => {
+        runtimeRegistry.markError(sid, { code: "RECOVER_FAILED", message: String(error), retryable: true });
+        resolve({ ok: false, error: String(error) });
       });
       return;
     }
@@ -237,6 +267,7 @@ const chatHub: ChatWsHub = {
   seenClientMsgIds,
   callRpc: callKernelRpc,
   broadcast: broadcastEvent,
+  runtimeRegistry,
 };
 
 
@@ -351,6 +382,11 @@ export function createApp(): Hono {
     hubPlans,
     callKernelRpc,
     kernelEventSink,
+    broadcastEvent: (sid: string, event: { type: string; payload: Record<string, unknown> }) => chatHub.broadcast(sid, event),
+    runtimeRegistry,
+    seenClientMsgIds,
+    onSessionDeleted: (sid) => notifySessionDeleted(chatHub, sid),
+    ensureLiveSession: (sid) => ensureLiveSession({ sessions: hubSessions as never, pendingPlans: hubPlans as never }, sid),
     ensureCoworkStore,
     ensureCoworkOrchestrator,
     ensureCoworkScheduler,

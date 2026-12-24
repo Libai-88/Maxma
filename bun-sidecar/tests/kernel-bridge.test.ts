@@ -82,12 +82,12 @@ describe("kernel: mapPiAgentEventToMaxma", () => {
     ).toEqual({
       type: "tool_start",
       // tool_call_id 是审批与工具事件的归属键（同名工具并行时唯一区分）
-      payload: { tool_name: "read", tool_call_id: "c1", input: '{"path":"a.ts"}' },
+      payload: { tool_name: "read", tool_call_id: "c1", run_id: "c1", input: '{"path":"a.ts"}' },
     });
 
     expect(
       mapPiAgentEventToMaxma({ type: "tool_execution_update", toolCallId: "c1", toolName: "read", partialResult: "..." }),
-    ).toEqual({ type: "tool_update", payload: { tool_name: "read", tool_call_id: "c1", partial_result: "..." } });
+    ).toEqual({ type: "tool_update", payload: { tool_name: "read", tool_call_id: "c1", run_id: "c1", partial_result: "..." } });
 
     const end = mapPiAgentEventToMaxma({ type: "tool_execution_end", toolCallId: "c1", toolName: "read", result: "ok", isError: false });
     expect(end?.type).toBe("tool_end");

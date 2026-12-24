@@ -55,7 +55,8 @@ export function createChatHistory(rt: ChatRuntime) {
         return
       }
       const turns = backendMessagesToTurns(sid, res.messages, res.start_index ?? 0)
-      if (turns.length > 0) {
+      // await 期间若 WS 实时流已写入轮次，跳过历史追加避免重复（交给实时状态机/校准处理）。
+      if (turns.length > 0 && ch.turns.length === 0) {
         log.debug(`从后端加载会话 ${sid}: ${turns.length} 条 turn`)
         ch.turns.push(...turns)
         turnsCache.set(sid, turns)

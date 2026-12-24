@@ -18,9 +18,18 @@ import * as os from "node:os";
 import * as path from "node:path";
 
 import { createSessionsRoutes } from "../src/routes/sessions";
+import { createResearchRoutes } from "../src/routes/research";
 import { findPersistedSession, listPersistedSessions, normalizeSessionId, sessionDir } from "../../bun-sidecar/src/kernel/session-catalog";
 import type { PiBridgeIo } from "../../bun-sidecar/src/kernel/bridge-pi";
 import { addWorkspaceRoot } from "../src/services/workspace-store";
+import { addMaterial, closeAgentStoreDbs, openAgentStoreDb, saveDeckSnapshot } from "../../bun-sidecar/src/store/agent-store";
+import { saveDocument } from "../../bun-sidecar/src/store/doc-store";
+import { claimEvent, deleteObject, putObject, putObjectLink } from "../../bun-sidecar/src/store/object-store";
+import { createAgentRun } from "../../bun-sidecar/src/store/run-store";
+import { runRegistry } from "../../bun-sidecar/src/runtime/run-registry";
+import { pendingMaterialResearch, rememberMaterialResearch } from "../../bun-sidecar/src/tools/material-research-ledger";
+import { clearResearchLedger, ledgerSize, recordWebFetch } from "../../bun-sidecar/src/tools/web-ledger";
+import { cleanupSessionData } from "../src/services/session-cleanup";
 
 let dataDir = "";
 const prev = { data: process.env.MAXMA_DATA_DIR, pi: process.env.PI_CODING_AGENT_DIR };
@@ -32,12 +41,25 @@ beforeEach(() => {
   fs.mkdirSync(path.join(dataDir, "api", "data"), { recursive: true });
 });
 
-afterEach(() => {
+afterEach(async () => {
+  closeAgentStoreDbs();
   if (prev.data === undefined) delete process.env.MAXMA_DATA_DIR;
   else process.env.MAXMA_DATA_DIR = prev.data;
   if (prev.pi === undefined) delete process.env.PI_CODING_AGENT_DIR;
   else process.env.PI_CODING_AGENT_DIR = prev.pi;
-  fs.rmSync(dataDir, { recursive: true, force: true });
+  let lastError: unknown;
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    try {
+      fs.rmSync(dataDir, { recursive: true, force: true });
+      lastError = undefined;
+      break;
+    } catch (error) {
+      lastError = error;
+      if ((error as NodeJS.ErrnoException).code !== "EBUSY") throw error;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+  }
+  if (lastError) throw lastError;
 });
 
 const SID = "0123456789abcdef0123456789abcdef";
@@ -169,11 +191,111 @@ describe("REST：history / resume / delete", () => {
     expect(missing.status).toBe(404);
   });
 
-  test("DELETE 删除未恢复的历史会话文件", async () => {
+  test("DELETE removes persisted session data and keeps another session intact", async () => {
+    const other = "fedcba9876543210fedcba9876543210";
     const file = writeSession();
-    const res = await makeApp().request(`/api/sessions/${SID}`, { method: "DELETE" });
-    expect(res.status).toBe(200);
-    expect(fs.existsSync(file)).toBe(false);
+    const otherFile = writeSession(other);
+    const source = "https://example.com/evidence";
+    function seed(sessionId: string) {
+      const material = addMaterial({ sessionId, kind: "text", title: "历史材料", content: "正文" });
+      const runId = `run:${sessionId}`;
+      const researchId = `research:${sessionId}`;
+      const finding = { kind: "fact" as const, question: "Q", finding: "F", source, materialIds: [material.id], researchId, runId };
+      putObject({ id: researchId, type: "research", sessionId, title: "R13", metadata: {
+        runId, status: "reused", materialIds: [material.id], newMaterialIds: [], findings: [], sourceRefs: [],
+      } });
+      putObjectLink({ sessionId, fromId: researchId, toId: material.id, relation: "uses_material", runId });
+      const scratchId = `memory:${sessionId}:scratch`;
+      putObject({ id: scratchId, type: "memory", sessionId, title: "Temporary memory" });
+      putObject({ id: `file:${sessionId}:removed`, type: "file", sessionId, title: "Removed" });
+      expect(deleteObject(`file:${sessionId}:removed`, sessionId)).toBe(true);
+      expect(saveDeckSnapshot(sessionId, { id: `snapshot:${sessionId}`, revision: 1 }).saved).toBe(true);
+      expect(saveDocument({ sessionId, kind: "deck", payload: { slides: [], runbook: {} } }).saved).toBe(true);
+      expect(saveDocument({ sessionId, kind: "canvas", payload: { elements: [], runbook: {} } }).saved).toBe(true);
+      runRegistry.register(createAgentRun({ runId, sessionId, kind: "research", receipt: { researchId } }));
+      runRegistry.register(createAgentRun({ runId: `task:${sessionId}`, sessionId, kind: "task", receipt: { researchId } }));
+      expect(claimEvent(`event:${sessionId}`, sessionId)).toBe(true);
+      rememberMaterialResearch(sessionId, [finding]);
+      recordWebFetch(sessionId, source);
+      return runId;
+    }
+    try {
+      const run = seed(SID);
+      const otherRun = seed(other);
+      const tables = ["materials", "docs", "decks", "session_decks", "objects", "object_links", "agent_runs", "object_event_dedup", "object_tombstones"];
+      const count = (table: string, sessionId: string) => openAgentStoreDb()
+        .query<{ count: number }, [string]>(`SELECT count(*) AS count FROM ${table} WHERE session_id=?`).get(sessionId)!.count;
+      for (const table of tables) expect(count(table, SID)).toBeGreaterThan(0);
+      const otherCounts = tables.map((table) => count(table, other));
+      const res = await makeApp().request(`/api/sessions/${SID}`, { method: "DELETE" });
+      expect(res.status).toBe(200);
+      expect(fs.existsSync(file)).toBe(false);
+      expect(fs.existsSync(otherFile)).toBe(true);
+      closeAgentStoreDbs();
+      for (const table of tables) expect(count(table, SID)).toBe(0);
+      expect(tables.map((table) => count(table, other))).toEqual(otherCounts);
+      expect(runRegistry.get(run)).toBeNull();
+      expect(runRegistry.get(`task:${SID}`)).toBeNull();
+      expect(runRegistry.get(otherRun)).not.toBeNull();
+      expect(pendingMaterialResearch(SID, "deck")).toBeNull();
+      expect(pendingMaterialResearch(other, "deck")).not.toBeNull();
+      expect(ledgerSize(SID)).toBe(0);
+      expect(ledgerSize(other)).toBe(1);
+      expect(cleanupSessionData(SID)).toEqual({ sessionId: SID, materials: 0, decks: 0, documents: 0, objects: 0, runs: 0, events: 0, errors: [] });
+    } finally {
+      cleanupSessionData(other);
+      clearResearchLedger(SID);
+    }
+  });
+
+  test("research POST reuses materials and GET reads bounded records after reopening SQLite", async () => {
+    const other = "fedcba9876543210fedcba9876543210";
+    writeSession("01234567-89ab-cdef-0123-456789abcdef");
+    writeSession(other);
+    const material = addMaterial({ sessionId: SID, kind: "text", title: "Budget", summary: "Budget evidence", content: "Budget source text" });
+    const researchApp = createResearchRoutes();
+    const call = (url: string, init?: RequestInit, remote = "127.0.0.1") => researchApp.fetch(
+      new Request(`http://localhost${url}`, init), { server: { requestIP: () => ({ address: remote }) } },
+    );
+    const response = await call("/api/research?session_id=01234567-89AB-CDEF-0123-456789ABCDEF", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ task: "Budget", needs: ["Budget"], sourcePolicy: { allowWeb: false } }),
+    });
+    expect(response.status).toBe(200);
+    const result = await response.json() as { researchId: string; runId: string; status: string; materialIds: string[]; receipt: unknown };
+    try {
+      expect(result).toMatchObject({ status: "reused", materialIds: [material.id], receipt: { materialIds: [material.id] } });
+      closeAgentStoreDbs();
+      const url = `/api/research/${result.researchId}`;
+      const loaded = await call(`${url}?session_id=${SID}`);
+      expect(loaded.status).toBe(200);
+      expect(loaded.headers.get("Cache-Control")).toBe("no-store");
+      const payload = await loaded.text();
+      expect(payload.length).toBeLessThanOrEqual(8_000);
+      const stored = JSON.parse(payload);
+      expect(stored).toMatchObject({ session_id: SID, research: {
+        researchId: result.researchId, runId: result.runId, status: "reused", materialIds: [material.id], newMaterialIds: [],
+        findings: [{ materialIds: [material.id], source: { kind: "material", value: material.id } }],
+        sourceRefs: [{ kind: "material", value: material.id }],
+      } });
+      for (const kind of ["deck", "canvas"] as const) {
+        const pending = pendingMaterialResearch(SID, kind);
+        expect(pending?.findings[0]?.researchId).toBe(result.researchId);
+        expect(saveDocument({ sessionId: SID, kind, payload: { runbook: { research: pending?.findings } } }).saved).toBe(true);
+      }
+      expect(await (await call(`${url}?session_id=${SID}`)).json()).toEqual(stored);
+      expect((await call(url)).status).toBe(400);
+      expect((await call(`${url}?session_id=${SID}`, {}, "192.0.2.1")).status).toBe(403);
+      expect((await call(`${url}?session_id=${other}`)).status).toBe(404);
+      expect((await call(`/api/research/${material.id}?session_id=${SID}`)).status).toBe(404);
+      putObject({ id: "legacy-research", type: "research", sessionId: SID, title: "Legacy research", metadata: { materialIds: [material.id] } });
+      expect((await call(`/api/research/legacy-research?session_id=${SID}`)).status).toBe(404);
+      expect((await makeApp().request(`/api/sessions/${SID}`, { method: "DELETE" })).status).toBe(200);
+      expect((await call(`${url}?session_id=${SID}`)).status).toBe(404);
+    } finally {
+      cleanupSessionData(SID);
+    }
   });
 
   test("已授权工作区中的历史会话会被列出，并可在该工作区删除", async () => {

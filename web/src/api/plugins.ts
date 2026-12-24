@@ -7,6 +7,7 @@
 
 import type { CreateShareRequest, SessionShare, SessionSnapshot } from '@/types/collab'
 import type { InstallPluginRequest, InstallPluginResponse, Plugin, PluginDetail } from '@/types/plugin'
+import type { CapabilityPluginSnapshot } from '@/types/plugins'
 
 import { sessPath } from './sessions'
 
@@ -31,6 +32,23 @@ export function createPluginsApi(request: Request) {
         method: 'PUT',
         body: JSON.stringify({ enabled }),
       }),
+
+    // ── 能力插件注册表（R16，独立于上面的 DSH 模型插件） ──
+
+    listCapabilityPlugins: () =>
+      request<CapabilityPluginSnapshot>('/plugin-registry'),
+
+    getCapabilityPluginHealth: () =>
+      request<{ ok: boolean; registryEnabled: boolean; plugins: Array<{ id: string; status: string }> }>('/plugin-registry/health'),
+
+    toggleCapabilityPlugin: (id: string, enabled: boolean) =>
+      request<{ ok: boolean; enabled: boolean; active: boolean; restart_required?: boolean; restartRequired?: boolean }>(
+        `/plugin-registry/${encodeURIComponent(id)}/toggle`,
+        { method: 'PUT', body: JSON.stringify({ enabled }) },
+      ),
+
+    reloadCapabilityPlugins: () =>
+      request<CapabilityPluginSnapshot>('/plugin-registry/reload', { method: 'POST' }),
 
     updatePluginConfig: (name: string, config: Record<string, unknown>) =>
       request<{ ok: boolean; restart_required?: boolean }>(`/plugins/${encodeURIComponent(name)}/config`, {

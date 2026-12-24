@@ -27,7 +27,9 @@ import { createRequestFingerprintEpoch, createRequestFingerprintSecret } from ".
 
 import { resolvePiModel, registerMaxmaModelCatalog, resolveMaxmaModelScope, type MaxmaModelCatalogEntry } from "../model";
 import { loadPersonaSystemPrompt } from "../persona-prompt";
+import { createTurnMetrics } from "../turn-metrics";
 import { buildSessionCustomTools } from "../tools";
+import { isToolDisabledByPlugin } from "../../plugins/plugin-registry";
 import { createSubagentTool, type SubagentLimits } from "../subagent";
 import { normalizeDisabledExtensionIds } from "../extensions";
 import { collectSessionDiagnostics } from "../session-diagnostics";
@@ -75,7 +77,9 @@ export async function handlePiCreateSession(
   const cwd: string = params?.cwd ?? maxmaProjectRoot();
   const systemPrompt: string | undefined = params?.system_prompt;
   const appendSystemPrompt: string | undefined = params?.append_system_prompt;
-  const tools: string[] | undefined = Array.isArray(params?.tools) ? params.tools : undefined;
+  const tools: string[] | undefined = Array.isArray(params?.tools)
+    ? params.tools.filter((name: unknown) => typeof name !== "string" || !isToolDisabledByPlugin(name))
+    : undefined;
   const allowedRoots = [...new Set([...nonEmptyStringList(params?.allowed_roots), cwd])];
   const pathAllowlist = nonEmptyStringList(params?.path_allowlist);
   // Cowork 的写根是独立契约：显式 `[]` 表示 fail-closed，没传则沿用 allowedRoots。
@@ -128,6 +132,7 @@ export async function handlePiCreateSession(
     promptGeneration: 0,
     currentGuard: null,
     toolCallCount: 0,
+    turnMetrics: createTurnMetrics(),
     permissionMode,
     approvalGate: undefined as unknown as MaxmaApprovalGate,
     planMode: false,
@@ -362,7 +367,7 @@ export async function handlePiCreateSession(
       ...buildSessionCustomTools(
         target.cwd,
         targetSubagentTool,
-        { sessionId: target.sessionId, cwd: target.cwd, sendEvent: record.io.sendEvent, pathPolicy: createCanvasPolicy(target.cwd) },
+        { sessionId: target.sessionId, cwd: target.cwd, sendEvent: record.io.sendEvent, pathPolicy: createCanvasPolicy(target.cwd), getPermissionMode: () => record.permissionMode },
         params,
         writeRoots,
       ),

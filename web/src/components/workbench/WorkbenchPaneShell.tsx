@@ -7,6 +7,7 @@
 
 import {
   Component,
+  memo,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -72,7 +73,7 @@ function prefersReducedMotion(): boolean {
     && window.matchMedia('(prefers-reduced-motion: reduce)').matches
 }
 
-export function WorkbenchPaneShell({
+export const WorkbenchPaneShell = memo(function WorkbenchPaneShell({
   id,
   active,
   className,
@@ -286,4 +287,4 @@ export function WorkbenchPaneShell({
       )}
     </div>
   )
-}
+})

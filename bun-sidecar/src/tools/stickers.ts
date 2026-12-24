@@ -146,7 +146,8 @@ const sendMemeSchema = {
   properties: {
     tag: {
       type: "string",
-      description: `情绪（可选）：${MOOD_DICT}`,
+      // 情绪词表只写在 description 里一份：两处各抄一遍时，光这一项就多付 70 余字符常驻预算。
+      description: "情绪（可选），取值见工具描述",
     },
     query: {
       type: "string",
@@ -239,10 +240,10 @@ export function sendMemeTool(): MaxmaToolDescriptor {
 const memeListSchema = {
   type: "object",
   properties: {
-    q: { type: "string", description: "关键词（caption/关键词/文件名子串）" },
-    tag: { type: "string", description: "分类/情绪 tag" },
-    packId: { type: "string", description: "图库 id；不传则查全部启用图库" },
-    limit: { type: "number", description: "返回上限 1-50，默认 20" },
+    q: { type: "string", description: "关键词子串" },
+    tag: { type: "string" },
+    packId: { type: "string", description: "图库 id，缺省全部" },
+    limit: { type: "number", description: "1-50，默认 20" },
   },
   additionalProperties: false,
 } as const;
@@ -453,13 +454,13 @@ export function memeManageTool(): MaxmaToolDescriptor {
       type: "object",
       properties: {
         action: { type: "string", enum: ["learn", "update"] },
-        attachmentId: { type: "string", description: "learn：会话附件 id/名" },
-        imageUrl: { type: "string", description: "learn：图片 http(s) 直链" },
-        sourcePath: { type: "string", description: "learn：本地路径" },
-        path: { type: "string", description: "update：图片路径" },
-        tag: { type: "string", description: "分类 tag" },
-        caption: { type: "string", description: "描述" },
-        keywords: { type: "string", description: "关键词（空格分隔）" },
+        attachmentId: { type: "string" },
+        imageUrl: { type: "string" },
+        sourcePath: { type: "string" },
+        path: { type: "string" },
+        tag: { type: "string" },
+        caption: { type: "string" },
+        keywords: { type: "string" },
       },
       required: ["action"],
       additionalProperties: false,

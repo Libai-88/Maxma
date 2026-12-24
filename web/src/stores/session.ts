@@ -7,6 +7,7 @@ import { safeGetItem, safeKeys, safeRemoveItem, safeSetItem } from '@/lib/storag
 import { showToast } from '@/lib/toast'
 import { createLogger } from '@/utils/logger'
 import type { SessionInfo } from '@/types'
+import { useSessionRuntimeStore } from '@/stores/sessionRuntime'
 
 const log = createLogger('session')
 
@@ -71,6 +72,7 @@ function invalidateChatSession(sid: string): void {
   }
   // EXT-UI-002：扩展状态/挂件/编辑器预填按会话存储，删除会话时一并回收。
   useExtensionUiStore.getState().clearSession(sid)
+  useSessionRuntimeStore.getState().clear(sid)
   // PERF-CACHE-LEAK-001：释放内存 turnsCache（通过事件通知，避免循环依赖）
   window.dispatchEvent(new CustomEvent('maxma:turnscache-invalidate', { detail: { sid } }))
 }

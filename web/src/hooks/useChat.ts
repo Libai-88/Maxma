@@ -176,13 +176,14 @@ export function useChat(sessionId: string) {
       connectChannel(newId, handleEventForChannel)
       const ch = getOrCreateChannel(newId)
       const cached = turnsCache.get(newId)
-      if (cached) {
+      if (cached && cached.length > 0) {
         if (ch.turns.length === 0) {
           ch.turns.push(...cached)
           void hydrateTurnStickers(newId, cached)
         }
         void reconcileTurnsWithBackend(newId, ch)
       } else if (ch.turns.length === 0 && !_historyLoadingSids.has(newId)) {
+        // 无缓存或空数组缓存：切到该会话时直接同步拉一次后端历史，不依赖 reconcile 的空闲瞬时状态。
         _historyLoadingSids.add(newId)
         try {
           await hist.loadHistoryFromBackend(newId, ch)

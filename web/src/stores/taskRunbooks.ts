@@ -32,6 +32,11 @@ function sameSnapshot(a: TaskRunbookEntry, b: TaskRunbookEntry): boolean {
     && a.summary.stage === b.summary.stage
     && a.summary.mode === b.summary.mode
     && a.summary.researchCount === b.summary.researchCount
+    && a.summary.researchMaterialIds.join('|') === b.summary.researchMaterialIds.join('|')
+    && a.summary.researchRecords.map((item) => `${item.question}|${item.finding}|${item.source}|${item.researchId ?? ''}|${item.runId ?? ''}`).join('||')
+      === b.summary.researchRecords.map((item) => `${item.question}|${item.finding}|${item.source}|${item.researchId ?? ''}|${item.runId ?? ''}`).join('||')
+    && a.summary.researchIds.join('|') === b.summary.researchIds.join('|')
+    && a.summary.runIds.join('|') === b.summary.runIds.join('|')
     && a.summary.planCount === b.summary.planCount
     && a.summary.planApproved === b.summary.planApproved
     && a.summary.reviewedRevision === b.summary.reviewedRevision

@@ -45,7 +45,11 @@ function estimateDataUrlBytes(dataUrl: string): number {
   return Math.max(0, Math.floor(body * 3 / 4) - padding)
 }
 
-export async function prepareAssetImage(source: string, maxEdge = MAX_EDGE): Promise<PreparedAssetImage> {
+export async function prepareAssetImage(
+  source: string,
+  maxEdge = MAX_EDGE,
+  options?: { rasterOnly?: boolean },
+): Promise<PreparedAssetImage> {
   if (!source.startsWith('data:image/')) throw new Error('仅支持图片素材')
   if (source.length > MAX_SOURCE_DATA_URL) throw new Error('图片超过 20MB，请先压缩后再导入')
   const image = await loadImage(source)
@@ -57,7 +61,8 @@ export async function prepareAssetImage(source: string, maxEdge = MAX_EDGE): Pro
   let dataUrl = source
   let width = naturalWidth
   let height = naturalHeight
-  if (scale < 1 || source.length > RECODE_THRESHOLD || mime === 'image/gif') {
+  const needsRaster = options?.rasterOnly && !/^data:image\/(?:png|jpeg|webp);base64,/.test(source)
+  if (scale < 1 || source.length > RECODE_THRESHOLD || mime === 'image/gif' || needsRaster) {
     const canvas = document.createElement('canvas')
     canvas.width = Math.max(1, Math.round(naturalWidth * scale))
     canvas.height = Math.max(1, Math.round(naturalHeight * scale))
@@ -70,11 +75,8 @@ export async function prepareAssetImage(source: string, maxEdge = MAX_EDGE): Pro
     dataUrl = webp.startsWith('data:image/webp') ? webp : canvas.toDataURL('image/png')
   }
   if (dataUrl.length > MAX_ASSET_IMAGE_DATA_URL) {
-    const compressed = await prepareAssetImage(dataUrl, Math.min(maxEdge, 1280))
-    if (compressed.dataUrl.length >= dataUrl.length) {
-      throw new Error(`图片过大（约 ${Math.max(1, Math.round(estimateDataUrlBytes(dataUrl) / 1024 / 1024))}MB），请压缩后再导入`)
-    }
-    return compressed
+    if (maxEdge > 1280) return prepareAssetImage(dataUrl, 1280, options)
+    throw new Error(`图片过大（约 ${Math.max(1, Math.round(estimateDataUrlBytes(dataUrl) / 1024 / 1024))}MB），请压缩后再导入`)
   }
   return {
     dataUrl,

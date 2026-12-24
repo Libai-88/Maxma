@@ -10,14 +10,16 @@ import type { WorkbenchPaneProps } from '@/components/workbench/paneProps'
 import { WorkbenchPaneShell } from '@/components/workbench/WorkbenchPaneShell'
 import { WORKBENCH_PANES } from '@/components/workbench/panes'
 import type { WorkbenchPaneComponent } from '@/components/workbench/panes'
-import { useChat } from '@/hooks/useChat'
+import { disconnectSession, ensureConnected, useChat } from '@/hooks/useChat'
+import { isValidSessionId } from '@/hooks/chatTurns'
 import { useWorkbenchStore } from '@/stores/workbench'
+import { POPOUT_PANE_SET } from '@/lib/windowLayout'
 
 const PANE_COMPONENTS = new Map(
   WORKBENCH_PANES.map((pane) => [pane.id, lazy(pane.load)] as const),
 )
 
-const POPOUT_TABS = new Set<WorkbenchTab>(['files', 'changes', 'commands', 'reasoning', 'tasks', 'deck'])
+const POPOUT_TABS: ReadonlySet<WorkbenchTab> = POPOUT_PANE_SET
 
 function currentPane(): WorkbenchTab {
   if (typeof window === 'undefined') return 'files'
@@ -66,6 +68,7 @@ function ChatBackedPopout({ pane, sessionId }: { pane: WorkbenchTab; sessionId: 
   const props = useMemo<WorkbenchPaneProps>(() => ({
     isOpen: true,
     activeTab: pane,
+    visible: true,
     overlayOpen: false,
     sessionId,
     allTurns: chat.turns,
@@ -88,6 +91,7 @@ export function PopoutView() {
   const props = useMemo<WorkbenchPaneProps>(() => ({
     isOpen: true,
     activeTab: pane,
+    visible: true,
     overlayOpen: false,
     sessionId,
     allTurns: [],
@@ -97,6 +101,12 @@ export function PopoutView() {
     onArtifactAction: () => {},
     onRemoveCard: removeCard,
   }), [pane, sessionId, cards, removeCard])
+
+  useEffect(() => {
+    if (pane !== 'deck' || !isValidSessionId(sessionId)) return
+    ensureConnected(sessionId, () => {}, true)
+    return () => disconnectSession(sessionId)
+  }, [pane, sessionId])
 
   useEffect(() => {
     document.title = `${meta?.label ?? '工作台'} - Maxma`

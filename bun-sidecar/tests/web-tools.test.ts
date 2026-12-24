@@ -1,6 +1,9 @@
 /** tools/web.test.ts — Web 研究的 SSRF/私网/解析边界。 */
 import { describe, expect, test } from "bun:test";
 
+// 这些用例只测抓取与解析本身，关掉缓存：否则上一次运行留下的缓存会替代本轮抓取。
+process.env.MAXMA_WEB_CACHE = "0";
+
 import {
   assertPublicUrl,
   fetchPublicPage,

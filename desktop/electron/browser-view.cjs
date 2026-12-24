@@ -348,6 +348,7 @@ function createBrowserController({
       }
     });
     contents.on("did-start-loading", () => {
+      tab.navigationVersion++;
       tab.lastError = null;
       emit();
     });
@@ -356,7 +357,10 @@ function createBrowserController({
       try { tab.cdp.recordNavigation(url, httpResponseCode, httpStatusText); } catch { /* diagnostics best effort */ }
       emit();
     });
-    contents.on("did-navigate-in-page", () => emit());
+    contents.on("did-navigate-in-page", (_event, _url, isMainFrame) => {
+      if (isMainFrame) tab.navigationVersion++;
+      emit();
+    });
     contents.on("page-title-updated", () => emit());
     contents.on("did-fail-load", (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
       if (isMainFrame && errorCode !== -3) {
@@ -401,6 +405,7 @@ function createBrowserController({
       view,
       cdp: createCdpBrowser(() => view, { getAllowedUploadRoots }),
       lastError: null,
+      navigationVersion: 0,
       createdAt: Date.now(),
     };
     tabs.push(tab);
@@ -515,7 +520,7 @@ function createBrowserController({
     for (let attempt = 0; attempt < 6; attempt += 1) {
       try {
         const image = await tab.view.webContents.capturePage();
-        if (image.toPNG().length > 0) return image;
+        if (!image.isEmpty()) return image;
       } catch (error) {
         lastError = error;
       }
@@ -535,6 +540,33 @@ function createBrowserController({
     const image = await captureTabImage(tab);
     const size = image.getSize();
     return { dataUrl: image.toDataURL(), width: size.width, height: size.height };
+  }
+
+  async function captureWithSource(expected, capture) {
+    const tab = getActiveTab();
+    const contents = tab?.view.webContents;
+    if (!contents || !expected || expected.tabId !== tab.id || !isAllowedBrowserUrl(expected.url)) {
+      throw new Error("请在当前网页加载完成后重试");
+    }
+    const version = tab.navigationVersion;
+    const isCurrent = () => getActiveTab() === tab && !contents.isDestroyed() &&
+      !contents.isLoading() && tab.navigationVersion === version && contents.getURL() === expected.url;
+    if (!isCurrent()) throw new Error("网页已切换或正在加载，请重试");
+    const source = { tabId: tab.id, url: expected.url, title: contents.getTitle() };
+    const result = await capture(tab, contents);
+    if (!isCurrent()) throw new Error("网页已切换或正在加载，请重试");
+    return { ...result, ...source };
+  }
+
+  function readSelection(expected) {
+    return captureWithSource(expected, async (_tab, contents) => {
+      const text = await contents.executeJavaScriptInIsolatedWorld(1001, [{ code: `(() => {
+        const text = window.getSelection()?.toString() ?? "";
+        return text.slice(0, 200001);
+      })()` }]);
+      if (text.length > 200000) throw new Error("所选文字超过 20 万字，请分段保存");
+      return { text };
+    });
   }
 
   /** 页面内点选元素：高亮悬停目标，点击/Escape 结束，返回可复用的 CSS 选择器。 */
@@ -928,9 +960,14 @@ function createBrowserController({
       return pickElement();
     });
 
-    ipcMain.handle("maxma:browser:capture", async (event) => {
+    ipcMain.handle("maxma:browser:capture", async (event, expected) => {
       assertTrusted(event);
-      return captureData();
+      return expected === undefined ? captureData() : captureWithSource(expected, captureData);
+    });
+
+    ipcMain.handle("maxma:browser:read-selection", async (event, expected) => {
+      assertTrusted(event);
+      return readSelection(expected);
     });
 
     ipcMain.handle("maxma:browser:set-policy", async (event, policy) => {

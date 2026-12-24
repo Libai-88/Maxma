@@ -11,6 +11,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { authHeaderFor } from "./_helpers/auth";
 import { resetDbInitForTest } from "../src/db/core";
+import { addMaterial, closeAgentStoreDbs, listMaterials } from "../../bun-sidecar/src/store/agent-store";
 
 let dataDir = "";
 let prevDataDir: string | undefined;
@@ -23,6 +24,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  closeAgentStoreDbs();
   resetDbInitForTest();
   if (prevDataDir === undefined) delete process.env.MAXMA_DATA_DIR;
   else process.env.MAXMA_DATA_DIR = prevDataDir;
@@ -351,6 +353,8 @@ describe("sessions 门面（阶段 2.2e）", () => {
     const s2 = (await (
       await app.request("/api/sessions", { method: "POST", headers: h })
     ).json()) as { session_id: string };
+    addMaterial({ sessionId: s1.session_id, kind: "text", title: "batch", content: "content" });
+    addMaterial({ sessionId: s2.session_id, kind: "image", title: "batch image", content: "data:image/png;base64,AA==" });
 
     const batch = (await (
       await app.request("/api/sessions/batch-delete", {
@@ -362,6 +366,36 @@ describe("sessions 门面（阶段 2.2e）", () => {
     expect(batch.count).toBe(2);
     expect(batch.deleted).toContain(s1.session_id);
     expect(batch.deleted).not.toContain("ghost");
+    expect(listMaterials(s1.session_id)).toEqual([]);
+    expect(listMaterials(s2.session_id)).toEqual([]);
+  });
+
+  test("clear-temp removes materials for every in-memory session", async () => {
+    const app = await makeApp();
+    const h = authHeader();
+    const first = (await (await app.request("/api/sessions", { method: "POST", headers: h })).json()) as { session_id: string };
+    const second = (await (await app.request("/api/sessions", { method: "POST", headers: h })).json()) as { session_id: string };
+    addMaterial({ sessionId: first.session_id, kind: "text", title: "first", content: "content" });
+    addMaterial({ sessionId: second.session_id, kind: "text", title: "second", content: "content" });
+
+    const cleared = (await (await app.request("/api/sessions/clear-temp", { method: "POST", headers: h })).json()) as { deleted: string[]; count: number };
+    expect(cleared.count).toBe(cleared.deleted.length);
+    expect(cleared.count).toBeGreaterThanOrEqual(2);
+    expect(cleared.deleted).toContain(first.session_id);
+    expect(cleared.deleted).toContain(second.session_id);
+    expect(listMaterials(first.session_id)).toEqual([]);
+    expect(listMaterials(second.session_id)).toEqual([]);
+  });
+
+  test("single delete also removes the session materials", async () => {
+    const app = await makeApp();
+    const h = authHeader();
+    const created = (await (await app.request("/api/sessions", { method: "POST", headers: h })).json()) as { session_id: string };
+    addMaterial({ sessionId: created.session_id, kind: "text", title: "single", content: "content" });
+
+    const deleted = await app.request(`/api/sessions/${created.session_id}`, { method: "DELETE", headers: h });
+    expect(deleted.status).toBe(200);
+    expect(listMaterials(created.session_id)).toEqual([]);
   });
 
   test("batch-delete 同时删除磁盘持久化会话，避免重启后复活", async () => {
