@@ -81,16 +81,31 @@ public static class DesktopActions {
     if (el == null) throw new HelperError("stale_target", "UIA 控件已消失，请重新观察");
     string curName = el.Current.Name ?? "";
     System.Windows.Rect box = el.Current.BoundingRectangle;
+    bool wasOffscreen = false;
+    try { wasOffscreen = el.Current.IsOffscreen; } catch { }
+    if (box.IsEmpty || box.Width < 1) wasOffscreen = true;
+    if (wasOffscreen) {
+      // 离屏/滚动折叠控件先用 UIA ScrollItemPattern 滚入可视区，不盲移鼠标滚轮
+      object spObj;
+      if (el.TryGetCurrentPattern(ScrollItemPattern.Pattern, out spObj)) {
+        try { ((ScrollItemPattern)spObj).ScrollIntoView(); } catch { }
+        Thread.Sleep(80);
+        try { el = root.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.RuntimeIdProperty, entry.runtimeId)); } catch { }
+        if (el != null) { curName = el.Current.Name ?? ""; box = el.Current.BoundingRectangle; }
+      }
+    }
     double cx = box.X + box.Width / 2, cy = box.Y + box.Height / 2;
     double oldCx = entry.x + entry.width / 2, oldCy = entry.y + entry.height / 2;
-    if (!string.Equals(curName.Trim(), entry.name.Trim(), StringComparison.Ordinal) || Math.Abs(cx - oldCx) > 24 || Math.Abs(cy - oldCy) > 24) {
-      throw new HelperError("stale_target", "控件名称或位置已变化（偏移超过 24px），拒绝操作旧坐标");
+    if (!string.Equals(curName.Trim(), entry.name.Trim(), StringComparison.Ordinal) || box.IsEmpty || box.Width < 1 ||
+        (!wasOffscreen && (Math.Abs(cx - oldCx) > 24 || Math.Abs(cy - oldCy) > 24))) {
+      throw new HelperError("stale_target", "控件名称或位置已变化（或滚入后不可见），拒绝操作旧坐标");
     }
+    if (wasOffscreen) { entry.x = box.X; entry.y = box.Y; entry.width = box.Width; entry.height = box.Height; }
     return el;
   }
 
   public static Dictionary<string, object> Invoke(string targetId, long expectedWindow) {
-    EnsureForeground(expectedWindow);
+    // 原生 UIA Pattern 按目标窗口子树内 RuntimeId 点对点调用，不注入鼠标键盘，真人切窗不影响定位（坐标类写操作仍保留 EnsureForeground 守卫）
     UiaControls.TokenEntry entry;
     AutomationElement el = ResolveElement(targetId, out entry);
     string patternUsed = "";
@@ -104,11 +119,12 @@ public static class DesktopActions {
       patternUsed = "expand-collapse";
     } else throw new HelperError("unsupported_desktop", "该控件不支持 Invoke/Toggle/Select 原生模式，可改用 click 坐标兜底");
 
-    Thread.Sleep(60);
+    // 动作后等待界面响应：事件信号提前唤醒，无事件时超时兜底
+    try { UiaSignalHub.WaitForChange(80); } catch { Thread.Sleep(40); }
     IntPtr fg = GetForegroundWindow();
     return new Dictionary<string, object> {
       { "invoked", true }, { "pattern", patternUsed }, { "targetId", targetId },
-      { "window", UiaControls.DescribeWindow(fg) }
+      { "window", UiaControls.DescribeWindow(new IntPtr(entry.hwnd)) }
     };
   }
 

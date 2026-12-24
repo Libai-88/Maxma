@@ -13,6 +13,7 @@ let server: http.Server | null = null;
 let port = 0;
 let received: Array<{ action: string; args: Record<string, unknown>; request_id: string }> = [];
 let modeForNext: "normal" | "timeout" | "window_changed" = "normal";
+let deltaModeNext: "none" | "delta" | "unchanged" = "none";
 const prevDataDir = process.env.MAXMA_DATA_DIR;
 const prevSwitch = process.env.MAXMA_DESKTOP_CONTROL;
 
@@ -28,6 +29,7 @@ beforeEach(async () => {
   delete process.env.MAXMA_DESKTOP_CONTROL;
   received = [];
   modeForNext = "normal";
+  deltaModeNext = "none";
   server = http.createServer((req, res) => {
     let body = "";
     req.on("data", (d) => { body += d; });
@@ -45,6 +47,14 @@ beforeEach(async () => {
         return;
       }
       if (b.action === "snapshot") {
+        if (deltaModeNext !== "none") {
+          const baseData = deltaModeNext === "unchanged"
+            ? { fullSnapshot: false, delta: { fullSnapshot: false, unchanged: true, winChanged: false, lines: [] } }
+            : { fullSnapshot: false, delta: { fullSnapshot: false, unchanged: false, winChanged: false, lines: ["+ d1|button|新按钮|12,34"], added: 1 } };
+          res.writeHead(200, { "content-type": "application/json" });
+          res.end(JSON.stringify({ ok: true, data: { window: { hwnd: 321, pid: 456, title: "记事本", processName: "notepad" }, epoch: 8, controls: [{ id: "d1", name: "新按钮", role: "button", centerX: 12, centerY: 34 }], ...baseData } }));
+          return;
+        }
         res.writeHead(200, { "content-type": "application/json" });
         res.end(JSON.stringify({ ok: true, data: { window: { hwnd: 123, pid: 456, title: "记事本", processName: "notepad" }, epoch: 7, controls: [{ id: "abc123def4567890", name: "保存", role: "button", centerX: 120, centerY: 60 }] } }));
         return;
@@ -165,5 +175,30 @@ describe("desktop_observe / desktop_act 工具契约", () => {
 
     const browserOnly = offCaps.find((c) => c.descriptor.id === "browser")?.toolStates[0];
     expect(browserOnly?.reason).toContain("内置浏览器工具需要桌面端浏览器桥");
+  });
+
+  it("RT-04 增量观察：delta 模式只输出变化行、unchanged 返回极短 UNCHANGED 且 sinceSnapshot 参数透传", async () => {
+    const [obs] = buildDesktopToolDescriptors({ sessionId: "s-delta" });
+    const fullSize = JSON.stringify({ name: obs.name, description: obs.description, parameters: obs.parameters }).length;
+    expect(fullSize).toBeLessThanOrEqual(968);
+
+    deltaModeNext = "delta";
+    const rDelta = await obs.execute("d1", { sinceSnapshot: true }, undefined);
+    const tDelta = (rDelta.content[0] as { text: string }).text;
+    expect(tDelta).toContain("+ d1|button|新按钮");
+    expect(tDelta.length).toBeLessThan(600);
+    expect((received[0].args as Record<string, unknown>).sinceSnapshot).toBe(true);
+
+    received = [];
+    deltaModeNext = "unchanged";
+    const rSame = await obs.execute("d2", { sinceSnapshot: true }, undefined);
+    const tSame = (rSame.content[0] as { text: string }).text;
+    expect(tSame.startsWith("UNCHANGED hwnd=321")).toBe(true);
+    expect(tSame.length).toBeLessThan(100);
+    expect(rSame.content.some((b) => b.type === "image")).toBe(false);
+
+    received = [];
+    await obs.execute("d3", { sinceSnapshot: false }, undefined);
+    expect((received[0].args as Record<string, unknown>).sinceSnapshot).toBe(false);
   });
 });

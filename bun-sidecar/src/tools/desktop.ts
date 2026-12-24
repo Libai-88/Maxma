@@ -135,8 +135,40 @@ const OBSERVE_PARAMS = {
     mode: { type: "string", enum: ["controls", "screenshot", "both"], description: "默认 controls（纯文本控件表，最省 token）" },
     maxControls: { type: "integer", minimum: 1, maximum: 128, description: "最多返回控件数，默认 64" },
     filter: { type: "string", maxLength: 60, description: "可选控件名称过滤子串" },
+    sinceSnapshot: { type: "boolean", description: "默认 true：同窗口重复观察只回变化增量，省 token" },
   },
 } as const;
+
+/** 把 helper 返回的全量或增量快照压缩为发给模型的短文本（增量只回变化，无变化回极短 UNCHANGED）。 */
+function formatObserveText(data: Record<string, unknown>, maxControls: number, filter?: string): string {
+  const win = (data.window || {}) as Record<string, unknown>;
+  const hwnd = String(win.hwnd || "");
+  const epoch = String(data.epoch || "");
+  const delta = data.delta as Record<string, unknown> | undefined;
+  let base: string;
+  if (delta && delta.fullSnapshot === false) {
+    const lines = Array.isArray(delta.lines) ? (delta.lines as string[]) : [];
+    if (delta.unchanged === true && delta.winChanged !== true && lines.length === 0) {
+      return `UNCHANGED hwnd=${hwnd} epoch=${epoch}`;
+    }
+    const head = `hwnd=${hwnd} proc=${String(win.processName || "")} title=${String(win.title || "").replace(/[\r\n]/g, " ").slice(0, 30)} epoch=${epoch} 增量(+新 ~改 -删，未列出的沿用上次表；歧义传 sinceSnapshot=false 看全量)`;
+    base = [head, ...lines].join("\n");
+  } else {
+    base = compactControlTable(data, maxControls, filter);
+    if (data.fullSnapshot === true) base += "\nfullSnapshot: true（全量基线刷新）";
+  }
+  const extras: string[] = [];
+  if (typeof data.tableSummary === "string" && data.tableSummary.trim()) extras.push(data.tableSummary);
+  if (typeof data.docText === "string" && data.docText.trim()) extras.push("正文摘要: " + data.docText);
+  for (const ex of extras) {
+    if (base.length + ex.length + 1 <= 2250) base += "\n" + ex;
+  }
+  const controlsArr = Array.isArray(data.controls) ? data.controls : [];
+  if (controlsArr.length === 0 && !(delta && Array.isArray(delta.lines) && (delta.lines as string[]).length > 0)) {
+    base += "\nhint: 控件树稀疏，可在需要时显式用 mode='screenshot'";
+  }
+  return base.length > 2320 ? base.slice(0, 2310) + "\n…(已截断)" : base;
+}
 
 const ACT_PARAMS = {
   type: 'object',
@@ -180,9 +212,10 @@ export function buildDesktopToolDescriptors(context: DesktopToolContext = {}): M
         let text = "";
         let winInfo: Record<string, unknown> = {};
         if (wantText) {
-          const r = await callServer(cfg, "snapshot", { maxControls: params.filter ? 128 : maxControls }, rid, 12_000, signal);
+          const useDelta = params.sinceSnapshot !== false && !params.filter;
+          const r = await callServer(cfg, "snapshot", { maxControls: params.filter ? 128 : maxControls, sinceSnapshot: useDelta, ...(typeof params.hwnd === "number" && params.hwnd > 0 ? { hwnd: params.hwnd } : {}) }, rid, 12_000, signal);
           if (!r.ok || !r.data) return describeServerFailure(r, "snapshot");
-          text = compactControlTable(r.data, maxControls, typeof params.filter === "string" ? params.filter : undefined);
+          text = formatObserveText(r.data, maxControls, typeof params.filter === "string" ? params.filter : undefined);
           winInfo = (r.data.window || {}) as Record<string, unknown>;
         }
         const blocks: MaxmaToolContent[] = [];
