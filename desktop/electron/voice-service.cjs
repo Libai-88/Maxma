@@ -56,7 +56,7 @@ function upsamplePcm(pcm, fromRate, toRate) {
   return out;
 }
 
-function createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, logger = console, powerMonitor = null, getWindows = () => [], dataDir = null, perfLogFile = null }) {
+function createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, logger = console, powerMonitor = null, getWindows = () => [], dataDir = null, perfLogFile = null, realtimeDeps = {} }) {
   const perfFile = resolvePerfLogFile({ dataDir, perfLogFile });
   const appendPerf = (entry) => appendRealtimePerfFile(perfFile, entry);
   let lastTtsSpeakAt = 0;
@@ -95,10 +95,50 @@ function createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, logger =
     return { code: 'asr_failed', message: msg.slice(0, 160) || '语音处理失败' };
   }
 
+  function disposeRealtimeRunner(s) {
+    if (!s || !s.rtApiRunner) return;
+    const r = s.rtApiRunner;
+    s.rtApiRunner = null;
+    try { r.dispose(); } catch { }
+  }
+
+  function attachRealtimeRunner(s) {
+    if (!s || s.closed || !s.isLive || s.rtApiRunner) return false;
+    const { isRealtimeApiEnabled } = require('./realtime-voice-gateway.cjs');
+    const saved = sherpaBridge.readSaved();
+    if (!isRealtimeApiEnabled(saved.realtimeApi || {})) return false;
+    const { createRealtimeVoiceSessionRunner } = require('./realtime-voice-session.cjs');
+    const dataRoot = dataDir || path.dirname(path.dirname(sherpaBridge.settingsFile));
+    let runner = null;
+    const fallbackToLocal = (reason) => {
+      if (s.closed || s.rtApiRunner !== runner) return;
+      disposeRealtimeRunner(s);
+      try { live?.setBusy?.(s.sessionKey, 'idle'); } catch { }
+      emitSession(s, { kind: 'state', state: 'listening', live: true, reason: 'realtime-api-fallback', message: `极速云语音不可用（${String(reason || '').slice(0, 80)}），已自动切回本地语音管线` });
+    };
+    runner = createRealtimeVoiceSessionRunner({
+      cfg: { ...(saved.realtimeApi || {}) },
+      dataDir: dataRoot,
+      ttsHelper: realtimeDeps.ttsHelper || ttsHelper,
+      logger,
+      wsFactory: realtimeDeps.wsFactory,
+      fetchImpl: realtimeDeps.fetchImpl,
+      onFallback: fallbackToLocal,
+      onNotice: (n) => {
+        if (s.closed) return;
+        emitSession(s, { kind: 'realtime-transcript', role: n.kind === 'realtime-user-transcript' ? 'user' : 'assistant', text: n.text, live: true });
+      },
+    });
+    s.rtApiRunner = runner;
+    runner.start().catch((err) => fallbackToLocal(err?.message || err));
+    return true;
+  }
+
   function closeSession(key, { emitIdle = true } = {}) {
     const s = sessions.get(key);
     if (!s) return;
     s.closed = true;
+    disposeRealtimeRunner(s);
     sherpaBridge.releaseSession(s);
     s.vad.cancel();
     if (s.injectTimer) clearInterval(s.injectTimer);
@@ -196,6 +236,7 @@ function createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, logger =
       };
     }
     sessions.set(sessionKey, s);
+    if (s.isLive) attachRealtimeRunner(s);
 
     // 开发/测试环境确定性音频注入（打包态 resolveTestWav 强制返回 null）。
     const testWav = resolveTestWav({ isPackaged: !!app?.isPackaged, envValue: process.env.MAXMA_VOICE_TEST_WAV });
@@ -272,6 +313,10 @@ function createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, logger =
       if (pcmBuf instanceof ArrayBuffer) bytes = Buffer.from(pcmBuf);
       else if (ArrayBuffer.isView(pcmBuf)) bytes = Buffer.from(pcmBuf.buffer, pcmBuf.byteOffset, pcmBuf.byteLength);
       if (!bytes || bytes.length > 8192) return;
+      if (s.rtApiRunner && s.rtApiRunner.isReady()) {
+        s.rtApiRunner.pushPcmInput(bytes, s.sampleRate);
+        return;
+      }
       if (s.isLive) live.pushPcm(s, bytes);
       else s.vad.push(bytes);
     }));
@@ -305,7 +350,48 @@ function createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, logger =
       if (isTrustedSender && !isTrustedSender(evt)) return;
       live.setBusy(String(sessionKey || ''), busy);
     });
-    ipcMain.handle('maxma:voice:get-live-state', trusted(async (_evt, sessionKey) => live.getState(sessionKey)));
+    ipcMain.handle('maxma:voice:get-live-state', trusted(async (_evt, sessionKey) => {
+      const st = await live.getState(sessionKey);
+      const sk = sessionKey ? String(sessionKey) : (st && st.sessionKey) || '';
+      const s = sk ? sessions.get(sk) : null;
+      return { ...(st || {}), realtimeApiActive: Boolean(s?.rtApiRunner?.isReady?.()), realtimeApiAttached: Boolean(s?.rtApiRunner) };
+    }));
+    ipcMain.handle('maxma:voice:get-realtime-api-config', trusted(async () => {
+      const { isRealtimeApiEnabled } = require('./realtime-voice-gateway.cjs');
+      const rt = sherpaBridge.readSaved().realtimeApi || {};
+      return {
+        ok: true,
+        enabled: isRealtimeApiEnabled(rt),
+        envOff: process.env.MAXMA_VOICE_REALTIME_API === 'off',
+        config: {
+          providerKind: rt.providerKind === 'dashscope-omni' ? 'dashscope-omni' : 'openai-realtime',
+          baseUrl: typeof rt.baseUrl === 'string' ? rt.baseUrl : '',
+          model: typeof rt.model === 'string' ? rt.model : '',
+          enabled: rt.enabled === true,
+          dataBoundaryAck: rt.dataBoundaryAck === true,
+          hasApiKey: Boolean(typeof rt.apiKey === 'string' && rt.apiKey.trim()),
+        },
+      };
+    }));
+    ipcMain.handle('maxma:voice:set-realtime-api-config', trusted(async (_evt, opts) => {
+      const { isRealtimeApiEnabled, isValidRealtimeBaseUrl } = require('./realtime-voice-gateway.cjs');
+      const input = opts && typeof opts === 'object' ? opts : {};
+      const saved = sherpaBridge.readSaved();
+      const prev = saved.realtimeApi || {};
+      const providerKind = input.providerKind || prev.providerKind || 'openai-realtime';
+      if (!['openai-realtime', 'dashscope-omni'].includes(providerKind)) return { ok: false, code: 'invalid_provider', message: '不支持的服务商类型' };
+      const baseUrl = typeof input.baseUrl === 'string' ? input.baseUrl.trim() : (prev.baseUrl || '');
+      if (!isValidRealtimeBaseUrl(baseUrl)) return { ok: false, code: 'invalid_base_url', message: '服务地址仅支持 wss:// 或 https://（本机测试可用 ws://127.0.0.1）' };
+      const apiKey = typeof input.apiKey === 'string' && input.apiKey.trim() ? input.apiKey.trim() : (prev.apiKey || '');
+      const dataBoundaryAck = typeof input.dataBoundaryAck === 'boolean' ? input.dataBoundaryAck : prev.dataBoundaryAck === true;
+      const enabled = input.enabled === true;
+      if (enabled && (!apiKey || !dataBoundaryAck)) {
+        return { ok: false, code: 'consent_or_key_required', message: '开启极速云语音前必须填写 API Key 并勾选确认音频流数据边界（未改动原设置）' };
+      }
+      const nextRt = { providerKind, baseUrl, model: typeof input.model === 'string' ? input.model.trim().slice(0, 80) : (prev.model || ''), enabled, dataBoundaryAck, apiKey };
+      sherpaBridge.writeSaved({ realtimeApi: nextRt });
+      return { ok: true, enabled: isRealtimeApiEnabled(nextRt), restartHint: '正在进行的实时语音会话重开后生效' };
+    }));
     ipcMain.handle('maxma:voice:resume-live-voice', trusted(async (_evt, sessionKey) => live.resumePaused(String(sessionKey || ''))));
 
     const asrEventChannel = 'maxma:voice-asr-model-event';

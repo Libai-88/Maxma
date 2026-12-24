@@ -74,6 +74,8 @@ contextBridge.exposeInMainWorld("maxmaDesktop", {
     downloadAsrModel: (modelId) => invoke("maxma:voice:download-asr-model", modelId),
     cancelAsrModelDownload: (modelId) => invoke("maxma:voice:cancel-asr-model-download", modelId),
     setAsrEngine: (opts) => invoke("maxma:voice:set-asr-engine", opts),
+    getRealtimeApiConfig: () => invoke("maxma:voice:get-realtime-api-config"),
+    setRealtimeApiConfig: (opts) => invoke("maxma:voice:set-realtime-api-config", opts),
     onAsrModelEvent: (callback) => asrModelListeners.on(callback),
     offAsrModelEvent: (callback) => asrModelListeners.off(callback),
   },

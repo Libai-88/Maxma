@@ -115,7 +115,7 @@ function createSherpaBridge({ bundleDir, dataDir, logger = console }) {
     catalog,
     getActive,
     readSaved: () => safeJsonRead(settingsFile),
-    writeSaved: (obj) => writeJsonAtomic(settingsFile, obj),
+    writeSaved: (obj) => writeJsonAtomic(settingsFile, { ...safeJsonRead(settingsFile), ...(obj || {}) }),
     prewarm: () => {
       const a = getActive();
       if (a.engine === 'whisper' || !fs.existsSync(exePath)) return Promise.resolve(false);
