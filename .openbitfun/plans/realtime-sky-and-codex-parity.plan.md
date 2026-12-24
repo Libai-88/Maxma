@@ -2,7 +2,7 @@
 
 > 文档路径：`.openbitfun/plans/realtime-sky-and-codex-parity.plan.md`
 > 立项日期：2026-12-24
-> 当前状态：**RT-00、RT-01 已完成（11/52 项验收通过）**，下一阶段 RT-02 启动；严格按状态机逐阶段推进
+> 当前状态：**RT-00～RT-02 已完成（16/52 项验收通过）**，下一阶段 RT-03 启动；严格按状态机逐阶段推进
 > 前置已完成工程：`realtime` 底座来自 `.openbitfun/plans/voice-companion-and-desktop-control.plan.md`（VP-00～VP-04 已全部合入 `main`，PR #51/#52/#53/#54/#55；本计划不重做其已有成果，在其之上升级架构）。
 > 本文档的作用：**唯一进度事实源（Single Source of Truth）**。后续任何 Agent 接手时，先读本文件的「主进度总表」「开关汇总」「阶段跟踪」「证据记录」和「变更日志」，再继续未完成的任务。
 
@@ -166,7 +166,7 @@
 |---|---|---|---|---|---|---|---|---|
 | RT-00 | 性能/缓存遥测底座与现状基线测量 | P0 | 已完成 | 100%（5/5） | 无 | 建立全链路毫秒与 token/缓存可测基线 | 主 Agent | PR #58；`dist/rt00-baseline/` |
 | RT-01 | 语音专用固定工具会话 + 拼音容错本地意图路由器 | P0 | 已完成 | 100%（6/6） | RT-00 | 复杂语音 0 次 `tool_search`；本地路由覆盖常见说法且 0 误触 shell | 主 Agent | PR #59；`voice-local-intent-rt01.test.mjs` 等 |
-| RT-02 | Piper `--output_raw` 流式 TTS 与先确认后执行并行反馈 | P0 | 未开始 | 0%（0/5） | RT-00 | TTS 首声 ≤250ms 中位数；停声仍 ≤150ms | 主 Agent | 待填 |
+| RT-02 | Piper `--output_raw` 流式 TTS 与先确认后执行并行反馈 | P0 | 已完成 | 100%（5/5） | RT-00 | TTS 首声 ≤250ms 中位数；停声仍 ≤150ms | 主 Agent | PR #60；`dist/rt02-evidence/` |
 | RT-03 | sherpa-onnx C++ 流式 ASR + Silero VAD 与模型按需下载包 | P1 | 未开始 | 0%（0/7） | RT-00（建议 RT-02 后） | partial ≤300ms；判停 ≤450ms；准确率高于 Whisper base；默认包不加新模型 | 主 Agent | 待填 |
 | RT-04 | UIA 增量快照（DiffEngine）+ 事件辅助信号 + Scroll/Grid/Table | P1 | 未开始 | 0%（0/7） | RT-01 | 增量更新 token 省 ≥80%；离屏控件可 Invoke；默认仍 0 截图 | 主 Agent | 待填 |
 | RT-05 | 安全动作本地宏序列 + 语音专用「快速模型」槽位 | P1 | 未开始 | 0%（0/5） | RT-01、RT-04 | 3 步任务模型往返 ≤3 轮；宏遇真人输入/换窗即停 | 主 Agent | 待填 |
@@ -174,7 +174,7 @@
 | RT-07 | Codex 编码对标三件套（持久 PTY、补丁兼容层、Diff/检查点 UX） | P2 | 未开始 | 0%（0/7） | RT-00（可与语音阶段并行分批 PR） | 长驻 dev server 可交互；补丁成功率提升；逐块审阅可点 | 主 Agent | 待填 |
 | RT-08 | 全量总验收、正式 ZIP 验证、token/包体门禁与收尾归档 | P0（收尾） | 未开始 | 0%（0/5） | RT-00～05（RT-06 若启用需一并验） | 全量闸门 exit=0；正式 ZIP 全链路验收；默认体积预算达标 | 主 Agent | 待填 |
 
-**总体进度公式**：当前总进度 **11/52（21.2%）**；总完成度 = 全部 52 项验收 checkbox 中已勾且有证据的数量 / 52（若后续增删 checkbox，同步改总表分母并在变更日志说明）。
+**总体进度公式**：当前总进度 **16/52（30.8%）**；总完成度 = 全部 52 项验收 checkbox 中已勾且有证据的数量 / 52（若后续增删 checkbox，同步改总表分母并在变更日志说明）。
 
 ---
 
@@ -266,8 +266,8 @@
 # RT-02：Piper `--output_raw` 流式 TTS 与先确认后执行并行反馈（P0）
 
 ## 阶段跟踪
-- **状态**：`未开始`
-- **完成度**：`0%（0/5）`
+- **状态**：`已完成`
+- **完成度**：`100%（5/5）`
 - **依赖**：RT-00
 
 ## 目标与现状依据
@@ -282,14 +282,19 @@
 - 混合执行顺序：`useLiveVoice` 在派发工具型回复时，优先播模型首句短确认，工具调用在 sidecar/后端已可并行发生（本阶段先保证 TTS 流式提速，不在本阶段改 pi 事件循环）。
 
 ## 验收标准
-- [ ] `TtsPlayer` 流式模式单测/集成验证：连续播 3 段不同长度文本，`tts_done` 次数与实际发声一致、播放时长非秒退（`playMs` 合理）；停止时 20ms 内新入块全部作废不串音到下一轮。
-- [ ] 基准实测：`node scripts/verify-stream-tts-rt02.mjs` 对同一测试句（如「已为你打开记事本」「今天天气晴朗，适合出去散步」）各跑 10 次比较**旧整句 WAV 首声延迟** vs **新流式首声延迟**，报告中位数/P95，新流式中位数 **≤250ms** 且比旧路径显著降低（降幅写入报告）。
-- [ ] 打断与取消不回退：流式播放中 `stopSpeaking` 停声 ≤150ms；连续启停 10 次后 C# 进程内存不持续上涨（记录句柄/GDI 或工作集前后差值）。
-- [ ] 打包资产自包含：不新增任何 TTS 模型文件；正式 ZIP 内 `piper.exe` 支持 `--output_raw` 打包验收通过。
-- [ ] 全量闸门 exit=0；C# 零 warning、每文件 ≤800 行。
+- [x] `TtsPlayer` 流式模式单测/集成验证：连续播 3 段不同长度文本，`tts_done` 次数与实际发声一致、播放时长非秒退（`playMs` 合理）；停止时 20ms 内新入块全部作废不串音到下一轮。
+- [x] 基准实测：`node scripts/verify-stream-tts-rt02.mjs` 对同一测试句（如「已为你打开记事本」「今天天气晴朗，适合出去散步」）各跑 10 次比较**旧整句 WAV 首声延迟** vs **新流式首声延迟**，报告中位数/P95，新流式中位数 **≤250ms** 且比旧路径显著降低（降幅写入报告）。
+- [x] 打断与取消不回退：流式播放中 `stopSpeaking` 停声 ≤150ms；连续启停 10 次后 C# 进程内存不持续上涨（记录句柄/GDI 或工作集前后差值）。
+- [x] 打包资产自包含：不新增任何 TTS 模型文件；正式 ZIP 内 `piper.exe` 支持 `--output_raw` 打包验收通过。
+- [x] 全量闸门 exit=0；C# 零 warning、每文件 ≤800 行。
 
 ## 证据记录
-暂无（未开工）。
+- **流式模式实现（`voice-tts.cjs` + `TtsPlayer.cs` + `DesktopHelper.cs`）**：常驻预热 `piper --output_raw` 进程，串行逐句喂 stdin + 30ms 尾静默划句，PCM 切 ≤8KB 小片顺序下发 `speak-pcm-start/chunk/end`；C# 用 64 块预分配缓冲池（复用 pin）首块即 `waveOutWrite`，全部块 `WHDR_DONE` 才发 `tts_done`。原 `synthesizeToFile`/`_synthesizeFile` 与 `MAXMA_VOICE_TTS_STREAM=off` 回退保留；旧 helper 返回 `invalid_action` 时自动永久降级 WAV。
+- **3 段连续真机播放（`dist/rt02-evidence/stream-tts-report.json`）**：`playMs` 分别 **797 / 1920 / 5556 ms**（非秒退），每段均有先到的 `first_chunk`（首声 123/132/354ms），3 次真实 `tts_done` 后 `tts.inHelper = 0`、`tts_stopped` 对齐。
+- **首声基准对比（`scripts/verify-stream-tts-rt02.mjs`）**：同一测试句「已为你打开记事本」「今天天气晴朗，适合出去散步」各 10 次（共 20 次/路径）真机实测——旧整句 WAV 首声 median **752ms** / P95 **823ms** vs 新流式首声 median **167ms** / P95 **219ms**（中位数降幅 **77.8%**，P95 也低于 250ms）；另在 `warmup()` 预热后的冷启动首句实测 **123–126ms**（正式包内 **130ms**）。期间排查出 piper 慢的首因是每句冷启动重载模型而非 PCM 输出，并发现并修复 `TtsPlayer.Start()` 的 `lock(ready){ready.Wait(5000)}` 存量锁误用（曾使 helper 每次冷启动硬等 5 秒），以及首次 `waveOutOpen` 驱动初始化约 500ms（已由 `warmup()` 内 50ms 静音流预热吸收）。
+- **打断与 10 次连续启停稳定性**：播放中停声 API **19ms**、helper `tts_stopped` 事件 **19ms**（≤150ms）；停止后 20ms 内向已停止 `streamId` 注入 5 块 PCM，旧流产生新音频事件 **0**（零串音）；10 次快速启停后 helper 句柄增量 **0**、工作集增量 **0 B**（前后均为 414 句柄 / 57,896,960 B），随后再播一句完整 `playMs=3469ms` 正常完成。
+- **打包资产自包含与正式 ZIP 验证（`scripts/verify-packaged-stream-tts-rt02.mjs` → `packaged-stream-tts-report.json`）**：不新增任何 TTS 模型文件（`models` 目录文件名集合与每个文件 SHA-256 与源码完全一致）；正式包内 `piper.exe` 流式链路实测通过（第一句首声 **130ms**、两句 `playMs` 1726/2835ms、取消 1ms 且 `inHelper=0`）。测试 ZIP 精确字节 **450,329,916 B**、SHA-256 `c735a4aac05736cfc4c2b7754a987b6055bc5d91fd3af26c0fc6dce3442fbdd4`（测试大目录已清理）。既有 `verify-voice-runtime-vp00.mjs` 复跑通过（WAV `playMs=4115`、停声 18ms、ttsOnly 拒绝 4/4）。
+- **全量闸门**：`bash scripts/verify-all-gates.sh` **exit=0**（日志 `dist/rt02-verify-gates.log`），含 C#5 零 warning 编译、token 预算与体量棘轮全 PASS。顺带将 `gen-capabilities.ts --check` 改为先归一 CRLF 再比较，根治 Windows 检出误报。
 
 ---
 
@@ -606,6 +611,7 @@ node scripts/verify-desktop-agent-vp04.mjs --mode=packaged
 
 | 日期 | 阶段 | 变更摘要与决策 | 执行者 | 证据/PR 链接 |
 |---|---|---|---|---|
+| 2026-12-25 | RT-02 完成 | 完成 Piper 常驻热进程 `--output_raw` + C# WinMM 64 块缓冲池流式播放，真机首声中位 752ms → 167ms（-77.8%），P95 219ms，停声 19ms、10 次启停句柄/内存零增长，正式包第一句首声 130ms；修复 TtsPlayer 启动 5s 锁 bug 与 `gen-capabilities --check` CRLF 误报。注：本机 piper 2023.11.14-2 写 stdout 的 PCM 为每行一次 flush（非逐音素流式），首声提速主要来自消除每句模型重载与流式边收边播。下一阶段 RT-03 | 主 Agent | https://github.com/Libai-88/Maxma/pull/60 |
 | 2026-12-25 | RT-01 完成 | 完成 `pinyin-pro` 拼音同音本地路由（vendor 单文件进 asar，30/40 样本全过）与 `desktop-voice` 固定双工具会话模式（systemPrompt 实测 682 字符、0 次 tool_search、多轮工具列表字节不变），REST 白名单透传验证通过；新增打包脚本隔离输出参数保护运行中的实例。遗留接口说明：实时语音界面默认仍向当前聊天会话发送，将 RT-01 的 `desktop-voice` 会话与 `useLiveVoice` 的绑定连同快速模型槽位放到 RT-05 一起做，避免本会话上下文/历史割裂。下一阶段 RT-02 | 主 Agent | https://github.com/Libai-88/Maxma/pull/59 |
 | 2026-12-25 | RT-00 完成 | 完成性能/缓存遥测底座、性能看板、基线测量与真机 E2E，5/5 checkbox 有证据勾选；顺带发现并处理两个工程坑：① 新模块须同步登记 `check-core-coverage.sh` CORE/DEBT 名单；② Windows `core.autocrlf=true` 下 `gen-capabilities.ts --check` 因 CRLF/LF 原始字符串比较误报，需避免切换分支把生成文件重检出 CRLF。下一阶段 RT-01 | 主 Agent | https://github.com/Libai-88/Maxma/pull/58 |
 | 2026-12-24 | 立项拍板 → RT-00 启动 | 用户批准整体方案并明确四项拍板：① 模型开发期配齐、正式包走国内可达源一键下载（`DEC-R06` 修订）；② `pinyin-pro` 批准引入（`DEC-R07`）；③ 云实时语音做成默认关闭可选档，用户暂无 API Key，仅做开发与 mock 验证、真机云端项留待 Key 不伪造（`DEC-R08`）；④ 稳定性第一、严禁破坏现有 Maxma（`DEC-R04/R05/R09/R10` 授权按推荐默认执行）。RT-00 状态置为 `进行中` | 主 Agent | 本 PR || 2026-12-24 | 立项与调研 | 完成 GitHub 第二轮开源调研（核实 `openai/codex` Apache-2.0 工具契约源码、`sbroenne/mcp-windows` MIT `SnapshotDiffEngine`/`StructureChangeSignal` 源码与公开基准数据、`sherpa-onnx` C API 函数签名与三档模型精确字节体积、`piper --output_raw` 本机实测、`pinyin-pro` npm 体积等）；将 M1–M4 路线细化为 RT-00～RT-08 共 9 个可追踪阶段（52 项验收标准）；确立默认基础 ZIP 不新增大模型、拼音同音路由、事件辅助唤醒等关键取舍 | 主 Agent | 本文件首次入库（https://github.com/Libai-88/Maxma/pull/56） |

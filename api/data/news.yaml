@@ -1,4 +1,12 @@
 news:
+  - id: "piper-streaming-first-sound-speedup"
+    title: "本地中文朗读升级热进程流式合成，首声延迟降低约 78%"
+    description: "本地 Piper 中文朗读由「每句重启进程重载模型、等整句合成成 WAV 再播」升级为常驻热模型 piper --output_raw 逐句合成并边出 PCM 边送入 WinMM 流式播放队列：实测首声延迟由中位数 752ms 降至 167ms（降低 77.8%，P95 219ms），启动预热后第一句实测约 126–130ms。修复了 TtsPlayer 启动等待锁导致助手进程每次冷启动硬等 5 秒的存量问题，并在启动预热阶段提前热好语音模型与音频驱动。播放完成回调（tts_done）仍严格在全部音频块真实播完后触发；停声延迟约 19ms，停止后迟到的音频块全部丢弃不串音，连续启停无句柄/内存增长。设 MAXMA_VOICE_TTS_STREAM=off 或旧版助手不支持流式命令时自动回退原整句 WAV 路径。"
+    type: "enhance"
+    date: "2026-12-25"
+    tags: ["语音朗读", "TTS", "性能优化"]
+    version: "v2.8.16"
+    pr_number: null
   - id: "voice-local-pinyin-intent-and-fixed-tools"
     title: "语音本地意图支持拼音同音纠错，新增语音专用固定小工具会话模式"
     description: "本地快速打开软件升级拼音同音容错（内置 MIT pinyin-pro 预打包单文件约320KB，随包内置不联网）：「打开机式本」「打开流览器」「打开计蒜器」等识别同音误识可直接本地命中记事本/浏览器/计算器等白名单应用并打开，0 模型请求；30 个同音/自然说法样本全中，40 个 shell/复合句/删除付款/点击对抗样本 0 误触。新增 runtime_mode=desktop-voice 专用会话模式：开局固定直接挂载 desktop_observe/desktop_act 两个工具，配套精简专属提示词（实测发给模型 system 消息仅 682 字符），不拼编码人设与项目上下文，连续多轮工具列表字节完全一致，彻底消除语音复杂指令先调 tool_search 的额外模型往返。"
