@@ -12,6 +12,7 @@ import { startNewSession } from '@/lib/sessionIntent'
 import { useExtensionUpdateNotice } from '@/hooks/useExtensionUpdateNotice'
 import { useMediaViewer } from '@/components/common/MediaViewer'
 import { useFrontendStore } from '@/stores/frontend'
+import { useSessionStore } from '@/stores/session'
 import { cn } from '@/lib/utils'
 
 // P4：这三件全局浮层连同其图标/命令表是首屏 chunk 的最大头，只在用到时再加载。
@@ -85,6 +86,27 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const hideKannaSidebar = frontend === 'kanna' && location.pathname === '/settings'
   useExtensionUpdateNotice()
   const navigate = useNavigate()
+  const currentSessionId = useSessionStore((s) => s.sessionId)
+
+  // 悬浮球跨窗口会话同步：接收对方窗口的切会话广播；本窗口切会话时通知其它窗口。
+  useEffect(() => {
+    const comp = window.maxmaDesktop?.companion
+    if (!comp) return
+    const onSync = (sid: string) => {
+      if (sid && sid !== useSessionStore.getState().sessionId) void useSessionStore.getState().switchSession(sid)
+    }
+    const onOpenSettings = () => { void navigate('/settings?section=voice') }
+    comp.onSessionSync(onSync)
+    window.addEventListener('maxma:companion-open-settings', onOpenSettings)
+    return () => {
+      comp.offSessionSync(onSync)
+      window.removeEventListener('maxma:companion-open-settings', onOpenSettings)
+    }
+  }, [navigate])
+
+  useEffect(() => {
+    if (currentSessionId && window.maxmaDesktop?.companion) void window.maxmaDesktop.companion.broadcastSession(currentSessionId)
+  }, [currentSessionId])
 
   // 全局键都在这一处：Ctrl+K 开命令面板、Ctrl+N 新会话、Ctrl+L 回到输入框。
   // 三个都要导航，所以放在 Router 内层，而不是启动编排里。

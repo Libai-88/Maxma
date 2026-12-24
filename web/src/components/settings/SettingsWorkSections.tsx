@@ -453,6 +453,8 @@ export function ExtensionUpdatesSection({ controller }: { controller: SettingsCo
   )
 }
 
+import { CompanionSettingsRows } from './CompanionSettingsRows'
+
 export function VoiceSection({ controller }: { controller: SettingsController }) {
   const section = sectionMeta('voice')
   const cfg = controller.tts
@@ -503,6 +505,7 @@ export function VoiceSection({ controller }: { controller: SettingsController })
           />
         }
       />
+      <CompanionSettingsRows />
     </SettingsSheet>
   )
 }

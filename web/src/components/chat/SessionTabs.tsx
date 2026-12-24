@@ -5,7 +5,7 @@
  */
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Plus, Upload, X } from 'lucide-react'
+import { CircleDot, Plus, Upload, X } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 
 import { api } from '@/api'
@@ -455,6 +455,17 @@ export function SessionTabs({ children }: { children?: ReactNode }) {
         >
           <Upload className="size-3.5" /><span className="max-lg:sr-only">{importing ? '导入中' : '导入'}</span>
         </button>
+        {window.maxmaDesktop?.companion && !window.location.search.includes('companion=') && (
+          <button
+            type="button"
+            aria-label="打开悬浮球"
+            title="打开悬浮球（也可按 Alt+M）"
+            className={cn('flex shrink-0 items-center min-h-8 min-w-8 justify-center px-2 text-meta text-muted-foreground hover:text-foreground', isKanna && 'kanna-session-action')}
+            onClick={() => { void window.maxmaDesktop?.companion?.open('orb') }}
+          >
+            <CircleDot className="size-3.5" />
+          </button>
+        )}
         <button
           type="button"
           aria-label="新建会话"

@@ -1,0 +1,64 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { OrbView } from '../../components/companion/OrbView'
+
+export function OrbRoot() {
+  const bridge = window.maxmaDesktop?.companion
+  const [orbAnchor, setOrbAnchor] = useState<{ x: number; y: number }>({ x: 0, y: 0 })
+  const anchorRef = useRef(orbAnchor)
+  anchorRef.current = orbAnchor
+  const lastEmitRef = useRef(0)
+
+  useEffect(() => {
+    let alive = true
+    void bridge?.getState().then((s) => {
+      if (!alive) return
+      anchorRef.current = s.orbAnchor
+      setOrbAnchor(s.orbAnchor)
+      document.documentElement.dataset.companionMode = 'orb'
+    })
+    const onState = (s: { orbAnchor?: { x: number; y: number }; visible?: boolean }) => {
+      if (!alive) return
+      if (s.orbAnchor) { anchorRef.current = s.orbAnchor; setOrbAnchor(s.orbAnchor) }
+      if (s.visible === false) window.dispatchEvent(new CustomEvent('maxma:voice-stop-dictation'))
+    }
+    bridge?.onState(onState)
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      e.preventDefault()
+      void bridge?.hideToTray()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => {
+      alive = false
+      bridge?.offState(onState)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [bridge])
+
+  const moveTo = useCallback((x: number, y: number) => {
+    const next = { x, y }
+    anchorRef.current = next
+    setOrbAnchor(next)
+    void bridge?.setOrbAnchor(next)
+  }, [bridge])
+
+  if (!bridge) return <div style={{ position: 'fixed', inset: 0, background: 'transparent' }} />
+
+  return (
+    <div style={{ position: 'fixed', inset: 0, background: 'transparent', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }} data-companion-orb-root="true">
+      <OrbView
+        status="idle"
+        orbAnchor={orbAnchor}
+        onExpand={() => { void bridge.setMode('compact') }}
+        onMenu={() => { void bridge.showOrbMenu?.() }}
+        onDragMoveNative={(x, y) => {
+          const now = Date.now()
+          if (now - lastEmitRef.current < 32) return
+          lastEmitRef.current = now
+          moveTo(x, y)
+        }}
+        onDragEnd={(x, y, moved) => { if (moved) moveTo(x, y) }}
+      />
+    </div>
+  )
+}

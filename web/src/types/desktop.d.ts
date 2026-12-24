@@ -251,7 +251,52 @@ export interface MaxmaDesktopVoiceBridge {
   speak: (text: string, opts?: { rate?: number }) => Promise<{ ok: boolean; message?: string; code?: string }>
   stopSpeaking: () => Promise<{ ok: boolean }>
   onEvent: (callback: (event: VoiceTranscribeEvent) => void) => void
-  offEvent: () => void
+  offEvent: (callback?: (event: VoiceTranscribeEvent) => void) => void
+}
+
+export type CompanionMode = 'orb' | 'compact' | 'full'
+
+export interface CompanionRect { x: number; y: number; width: number; height: number }
+
+export interface CompanionState {
+  mode: CompanionMode
+  visible: boolean
+  pinned: boolean
+  alwaysOnTopEffective: boolean
+  workArea: CompanionRect
+  nativeBounds?: CompanionRect
+  morph?: { seq: number; at?: number; fromMode?: CompanionMode; fromScreen: CompanionRect; toScreen: CompanionRect; toMode: CompanionMode } | null
+  stageBounds: CompanionRect
+  stagePad: number
+  scaleFactor?: number
+  orbAnchor: { x: number; y: number }
+  compactBounds: CompanionRect
+  featureEnabled: boolean
+  transitionSeq?: number
+  transitionId?: string
+}
+
+export interface MaxmaDesktopCompanionBridge {
+  getState: () => Promise<CompanionState>
+  open: (mode?: CompanionMode) => Promise<CompanionState>
+  setMode: (mode: CompanionMode, opts?: { fromAnchor?: { x: number; y: number }; orbAnchor?: { x: number; y: number } }) => Promise<{ ok: boolean; state?: CompanionState } | CompanionState>
+  setPinned: (pinned: boolean) => Promise<CompanionState>
+  setOrbAnchor: (anchor: { x: number; y: number }) => Promise<CompanionState>
+  hideToTray: () => Promise<CompanionState>
+  setInteractiveRegion: (rect: CompanionRect | null) => Promise<{ ok: boolean }>
+  setTransitionActive: (active: boolean) => Promise<{ ok: boolean }>
+  setBackgroundColor?: (color: string) => Promise<{ ok: boolean }>
+  showOrbMenu?: () => Promise<{ ok: boolean }>
+  setBackgroundColor?: (color: string) => Promise<{ ok: boolean }>
+  setEnabled: (flag: boolean) => Promise<{ featureEnabled: boolean }>
+  captureFrame: () => Promise<{ bgra: Uint8Array; width: number; height: number; previewUrl?: string } | null>
+  broadcastSession: (sessionId: string) => Promise<{ ok: boolean }>
+  onState: (callback: (state: CompanionState) => void) => void
+  offState: (callback?: (state: CompanionState) => void) => void
+  onSessionSync: (callback: (sessionId: string) => void) => void
+  offSessionSync: (callback?: (sessionId: string) => void) => void
+  onNotice: (callback: (payload: { type: string; message?: string }) => void) => void
+  offNotice: (callback?: (payload: { type: string; message?: string }) => void) => void
 }
 
 export interface MaxmaDesktopBridge {
@@ -264,6 +309,7 @@ export interface MaxmaDesktopBridge {
   browser?: MaxmaBrowserBridge
   supervisor?: DesktopSupervisorBridge
   voice?: MaxmaDesktopVoiceBridge
+  companion?: MaxmaDesktopCompanionBridge
 }
 
 declare global {
