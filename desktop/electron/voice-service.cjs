@@ -11,6 +11,7 @@ const { WhisperService } = require('./voice-whisper.cjs');
 const { HelperClient } = require('./desktop-helper-client.cjs');
 const { PiperTtsService } = require('./voice-tts.cjs');
 const { createLiveController } = require('./voice-live-controller.cjs');
+const { resolvePerfLogFile, appendRealtimePerfFile } = require('./realtime-perf-log.cjs');
 
 const VOICE_EVENTS = 'maxma:voice-event';
 
@@ -53,7 +54,10 @@ function upsamplePcm(pcm, fromRate, toRate) {
   return out;
 }
 
-function createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, logger = console, powerMonitor = null, getWindows = () => [] }) {
+function createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, logger = console, powerMonitor = null, getWindows = () => [], dataDir = null, perfLogFile = null }) {
+  const perfFile = resolvePerfLogFile({ dataDir, perfLogFile });
+  const appendPerf = (entry) => appendRealtimePerfFile(perfFile, entry);
+  let lastTtsSpeakAt = 0;
   const enabled = process.env.MAXMA_VOICE !== 'off';
   const whisperDir = path.join(bundleDir, 'whisper');
   const ttsDir = path.join(bundleDir, 'tts');
@@ -134,13 +138,17 @@ function createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, logger =
       onUtterance: (u) => {
         s.finalChain = s.finalChain.then(async () => {
           if (s.closed) return;
+          const asrT0 = Date.now();
           const r = await whisper.transcribe(u.wav, { language: lang });
+          const asrMs = Date.now() - asrT0;
+          const timings = { asrMs, vadPauseMs: typeof u.pauseMs === 'number' ? u.pauseMs : null };
           if (s.closed) return;
           if (s.isLive) {
-            live?.handleTranscript(s, r.text || '', Boolean(r.ok && r.text), r.message);
+            live?.handleTranscript(s, r.text || '', Boolean(r.ok && r.text), r.message, timings);
           } else if (r.ok && r.text) {
             s.finalCount++;
             emitSession(s, { kind: 'final', text: r.text });
+            appendPerf({ kind: 'voice', sessionId: s.sessionKey, source: 'dictation', asrMs, vadPauseMs: timings.vadPauseMs });
           } else if (!r.ok) {
             emitSession(s, { kind: 'error', code: r.code, message: r.message });
           }
@@ -178,7 +186,7 @@ function createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, logger =
     return { ok: true, sessionKey, injected: Boolean(testWav && opts.injectTestWav) };
   }
 
-  live = createLiveController({ tts, emitSession, closeSession, getSession: (key) => sessions.get(key) || null, logger });
+  live = createLiveController({ tts, emitSession, closeSession, getSession: (key) => sessions.get(key) || null, logger, appendPerf });
 
   function feedLiveTestWav(s, wavPath) {
     const resolved = resolveTestWav({ isPackaged: !!app?.isPackaged, envValue: wavPath });
@@ -242,6 +250,9 @@ function createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, logger =
       return { ok: true };
     }));
     ipcMain.handle('maxma:voice:speak', trusted(async (_evt, text, opts) => {
+      lastTtsSpeakAt = Date.now();
+      if (opts?.sessionKey) live.markTtsRequested(opts.sessionKey);
+      else for (const key of live.byKey.keys()) live.markTtsRequested(key);
       const r = await tts.speak(text, opts || {});
       if (opts?.live) live.onSpeakText(opts.sessionKey, text);
       return r;
@@ -271,6 +282,11 @@ function createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, logger =
     }));
 
     tts.onEvent((ev) => {
+      if (ev.type === 'queued' && lastTtsSpeakAt > 0) {
+        const ms = Date.now() - lastTtsSpeakAt;
+        lastTtsSpeakAt = 0;
+        live.noteFirstTtsMs(ms);
+      }
       live.onTtsEvent(ev);
       if (ev.type === 'done' || ev.type === 'stopped' || ev.type === 'speaking') {
         broadcast({ kind: 'tts', state: ev.type === 'done' ? 'idle' : ev.type === 'speaking' || ev.type === 'queued' ? 'speaking' : ev.type, tag: ev.tag });
@@ -288,6 +304,7 @@ function createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, logger =
 
   return {
     live,
+    perfLogFile: perfFile,
     whisper,
     tts,
     ttsHelper,

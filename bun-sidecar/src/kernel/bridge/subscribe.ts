@@ -25,6 +25,7 @@ import { mapPiAgentEventToMaxma, type PiDoneGuard } from "../events";
 import { nonEmptyStringList } from "../path-policy";
 import { createRequestFingerprintEpoch, createRequestFingerprintSecret } from "../request-telemetry";
 import { appendTurnMetric, ensureTurnMetrics, measureToolResult } from "../turn-metrics";
+import { appendRealtimePerf, extractTokenUsage, type TokenUsageTelemetry } from "../telemetry-relay";
 
 import { resolvePiModel, registerMaxmaModelCatalog, resolveMaxmaModelScope, type MaxmaModelCatalogEntry } from "../model";
 import { loadPersonaSystemPrompt } from "../persona-prompt";
@@ -74,6 +75,14 @@ export function subscribePiSession(
   // 工具开始时刻：只为本订阅读的工具耗时服务，按 toolCallId 配对，超限即分批淘汰。
   const toolStartedAt = new Map<string, number>();
   const TOOL_TIMER_LIMIT = 256;
+  let perfTurn: {
+    startedAt: number;
+    firstDeltaAt: number | null;
+    firstToolAt: number | null;
+    toolSearchCount: number;
+    rounds: number;
+    usage: TokenUsageTelemetry | null;
+  } | null = null;
   return record.session.subscribe((event: unknown) => {
     const out = record.io;
     // 非 create_session 路径（手写 record、恢复流程）可能还没挂游标；缺了就补一个。
@@ -81,7 +90,8 @@ export function subscribePiSession(
     const incoming = event as {
       type?: string;
       entry?: { type?: string; kind?: string };
-      message?: { role?: string };
+      message?: { role?: string; usage?: unknown };
+      assistantMessageEvent?: { type?: string };
     };
     const eventType = incoming.type;
     const isAssistantMessage = incoming.message?.role === "assistant";
@@ -90,16 +100,54 @@ export function subscribePiSession(
     const isVisibleCustomEnd = eventType === "message_end" && isCustomMessage;
     const isCacheWarm = eventType === "entry_appended" && incoming.entry?.type === "usage" && incoming.entry.kind === "cache_warm";
 
+    if ((eventType === "turn_start" || eventType === "agent_start") && !record.suppressEvents) {
+      perfTurn = { startedAt: performance.now(), firstDeltaAt: null, firstToolAt: null, toolSearchCount: 0, rounds: 0, usage: null };
+    }
     if (eventType === "message_start" && isAssistantMessage) {
       record.modelRequestStartedAt = performance.now();
       record.latestRequestTelemetry = null;
       metrics.rounds += 1;
+      if (!perfTurn && !record.suppressEvents) {
+        perfTurn = { startedAt: record.modelRequestStartedAt, firstDeltaAt: null, firstToolAt: null, toolSearchCount: 0, rounds: 0, usage: null };
+      }
+      if (perfTurn) perfTurn.rounds += 1;
+    }
+    if (perfTurn && eventType === "message_update") {
+      const aeType = incoming.assistantMessageEvent?.type;
+      if (perfTurn.firstDeltaAt === null && (aeType === "text_delta" || aeType === "thinking_delta" || aeType === "toolcall_delta")) {
+        perfTurn.firstDeltaAt = performance.now();
+      }
+    }
+    if (perfTurn && eventType === "tool_execution_start") {
+      const tName = (event as { toolName?: string }).toolName;
+      if (perfTurn.firstToolAt === null) perfTurn.firstToolAt = performance.now();
+      if (tName === "tool_search") perfTurn.toolSearchCount += 1;
+    }
+    if (isAssistantEnd && perfTurn) {
+      perfTurn.usage = extractTokenUsage(incoming.message?.usage);
     }
 
     // 度量游标：工具调用与结果体量按事件累加，回合终态一次性落盘（见 turn-metrics.ts）。
     const flushTurnMetrics = (outcome: "done" | "error" | "limit", reason?: string) => {
       if (metrics.flushed) return;
       metrics.flushed = true;
+      if (perfTurn && !record.suppressEvents) {
+        const p = perfTurn;
+        appendRealtimePerf({
+          at: Date.now(),
+          kind: "llm",
+          sessionId,
+          outcome,
+          promptTokens: p.usage?.promptTokens ?? null,
+          cachedTokens: p.usage?.cachedTokens ?? null,
+          completionTokens: p.usage?.completionTokens ?? null,
+          ttftMs: p.firstDeltaAt !== null ? Math.max(0, Math.round(p.firstDeltaAt - p.startedAt)) : null,
+          firstToolCallMs: p.firstToolAt !== null ? Math.max(0, Math.round(p.firstToolAt - p.startedAt)) : null,
+          toolRoundtrips: p.rounds,
+          toolSearchCount: p.toolSearchCount,
+        });
+      }
+      perfTurn = null;
       const model = record.session.model;
       appendTurnMetric({
         at: Date.now(),

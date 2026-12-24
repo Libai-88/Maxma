@@ -20,9 +20,11 @@ const isWindows = process.platform === "win32";
 const executableDir = app.isPackaged
   ? path.dirname(app.getPath("exe"))
   : path.resolve(__dirname, "..", "..");
-const dataDir = app.isPackaged
-  ? path.join(executableDir, "data")
-  : path.resolve(__dirname, "..", "..", "dist", "electron-dev");
+const dataDir = process.env.MAXMA_DATA_DIR
+  ? path.resolve(process.env.MAXMA_DATA_DIR)
+  : app.isPackaged
+    ? path.join(executableDir, "data")
+    : path.resolve(__dirname, "..", "..", "dist", "electron-dev");
 const bundleDir = app.isPackaged
   ? path.join(process.resourcesPath, "maxma")
   : process.env.MAXMA_BUNDLE_DIR || path.resolve(__dirname, "..", "..", "dist", "electron-runtime");
@@ -617,7 +619,7 @@ if (lockAcquired) {
   app.whenReady().then(async () => {
     try {
       await runtimeSupervisor.start("backend");
-      voiceService = createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, powerMonitor, getWindows: () => BrowserWindow.getAllWindows() });
+      voiceService = createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, powerMonitor, dataDir, getWindows: () => BrowserWindow.getAllWindows() });
       companionDesktop = createCompanionDesktop({ app, BrowserWindow, Menu: require("electron").Menu, Tray: require("electron").Tray, nativeImage: require("electron").nativeImage, globalShortcut: require("electron").globalShortcut, ipcMain, screen, bundleDir, dataDir, preloadPath: path.join(__dirname, "preload.cjs"), isTrustedSender, getMainWindow: () => mainWindow, isQuitting: () => isQuitting, getAppOrigin: () => appOrigin });
       createWindow();
       if (process.env.MAXMA_DESKTOP_CONTROL !== "off") {

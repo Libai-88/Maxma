@@ -67,7 +67,7 @@ path-policy command-policy agent-audit maxma-path-policy maxma-rule-guard maxma-
 task-graph maxma-hooks hook-types config runner audit capabilities.generated
 shared interaction permission-write plan-goal session-lifecycle session-tree
 settings-permission context-export at-files create-session packages session-rpc
-subscribe project-trust prompt-images session-diagnostics session-import turn-metrics
+subscribe project-trust prompt-images session-diagnostics session-import turn-metrics telemetry-relay
 capability-registry"
 
 # 2026-11-18 补：session-catalog 从 DEBT 升进 CORE。它此前是 DEBT（下限 11%），

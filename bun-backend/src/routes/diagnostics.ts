@@ -9,6 +9,7 @@
  *   DELETE /api/diagnostics/error-log       清空内存缓冲区与诊断归档
  *   GET    /api/diagnostics/logs            日志文件列表及大小
  *   DELETE /api/diagnostics/logs            清理旧日志（保留三个活跃文件）
+ *   GET    /api/diagnostics/realtime-perf   实时语音与模型链路最近 50 条性能记录
  */
 
 import { Hono } from "hono";
@@ -31,6 +32,42 @@ function clockStamp(d: Date): string {
 
 export function runtimeDiagnosticsEnabled(): boolean {
   return process.env.MAXMA_RUNTIME_DIAGNOSTICS !== "off";
+}
+
+function realtimePerfFile(): string {
+  const override = process.env.MAXMA_REALTIME_PERF_FILE;
+  if (override && override.trim()) return path.resolve(override.trim());
+  return path.join(getLogsDir(), "realtime-perf.jsonl");
+}
+
+function readRecentRealtimePerf(limit: number): Array<Record<string, unknown>> {
+  try {
+    const file = realtimePerfFile();
+    const size = fs.statSync(file).size;
+    const readBytes = Math.min(size, 512 * 1024);
+    const fd = fs.openSync(file, "r");
+    try {
+      const buf = Buffer.alloc(readBytes);
+      fs.readSync(fd, buf, 0, readBytes, size - readBytes);
+      const lines = buf.toString("utf8").split("\n");
+      const rows: Array<Record<string, unknown>> = [];
+      for (let i = lines.length - 1; i >= 0 && rows.length < limit; i--) {
+        const line = lines[i]!.trim();
+        if (!line) continue;
+        try {
+          const row = JSON.parse(line) as Record<string, unknown>;
+          if (row && typeof row.at === "number" && typeof row.kind === "string") rows.push(row);
+        } catch {
+          // 跨尾部边界的半行直接跳过
+        }
+      }
+      return rows;
+    } finally {
+      fs.closeSync(fd);
+    }
+  } catch {
+    return [];
+  }
 }
 
 export function createDiagnosticsRoutes(): Hono {
@@ -98,6 +135,13 @@ export function createDiagnosticsRoutes(): Hono {
   app.delete("/api/diagnostics/error-log", (c) => {
     const deleted = getErrorCollector().clear();
     return c.json({ status: "ok", deleted });
+  });
+
+  app.get("/api/diagnostics/realtime-perf", (c) => {
+    const items = readRecentRealtimePerf(50);
+    const latestVoice = items.find((x) => x.kind === "voice") ?? null;
+    const latestLlm = items.find((x) => x.kind === "llm") ?? null;
+    return c.json({ ok: true, count: items.length, items, latestVoice, latestLlm });
   });
 
   app.get("/api/diagnostics/logs", (c) => {
