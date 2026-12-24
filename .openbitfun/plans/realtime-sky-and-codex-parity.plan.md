@@ -170,7 +170,7 @@
 | RT-03 | sherpa-onnx C++ 流式 ASR + Silero VAD 与模型按需下载包 | P1 | 已完成 | 100%（7/7） | RT-00（建议 RT-02 后） | partial 计算 ≤300ms（实测 45.4ms）；VAD 判停 ≤450ms（实测 400ms）；准确率高于 Whisper base；基础包不加大模型 | 主 Agent | https://github.com/Libai-88/Maxma/pull/61；`dist/rt03-evidence/` |
 | RT-04 | UIA 增量快照（DiffEngine）+ 事件辅助信号 + Scroll/Grid/Table | P1 | 已完成 | 100%（7/7） | RT-01 | 增量更新 token 省 ≥80%；离屏控件可 Invoke；默认仍 0 截图 | 主 Agent | https://github.com/Libai-88/Maxma/pull/62；`dist/rt04-evidence/rt04-uia-report.json` |
 | RT-05 | 安全动作本地宏序列 + 语音专用「快速模型」槽位 | P1 | 已完成 | 100%（5/5） | RT-01、RT-04 | 3 步任务模型往返 ≤3 轮；宏遇真人输入即停 | 主 Agent | https://github.com/Libai-88/Maxma/pull/63；`dist/rt05-evidence/` |
-| RT-06 | 可选实时语音 API 网关（Speech-to-Speech function call） | P2（可选） | 待验收 | 80%（4/5） | RT-04、RT-05（默认关闭） | 用户配实时 API 后「说完→工具已开始」≤1.5s；默认关闭不联网（仅云端真机项待 Key） | 主 Agent | PR_LINK_RT06 |
+| RT-06 | 可选实时语音 API 网关（Speech-to-Speech function call） | P2（可选） | 待验收 | 80%（4/5） | RT-04、RT-05（默认关闭） | 用户配实时 API 后「说完→工具已开始」≤1.5s；默认关闭不联网（仅云端真机项待 Key） | 主 Agent | https://github.com/Libai-88/Maxma/pull/64 |
 | RT-07 | Codex 编码对标三件套（持久 PTY、补丁兼容层、Diff/检查点 UX） | P2 | 未开始 | 0%（0/7） | RT-00（可与语音阶段并行分批 PR） | 长驻 dev server 可交互；补丁成功率提升；逐块审阅可点 | 主 Agent | 待填 |
 | RT-08 | 全量总验收、正式 ZIP 验证、token/包体门禁与收尾归档 | P0（收尾） | 未开始 | 0%（0/5） | RT-00～05（RT-06 若启用需一并验） | 全量闸门 exit=0；正式 ZIP 全链路验收；默认体积预算达标 | 主 Agent | 待填 |
 
@@ -463,7 +463,7 @@
 - 默认 `off` 状态断言（对应验收 4）：三态纯函数验证默认 `{}` / 缺 `dataBoundaryAck` / 缺 `apiKey` 均 false，完整配置为 true，`MAXMA_VOICE_REALTIME_API=off` 强制 false。在隔离 `voice-service`（注入 WS 构造计数 spy + 空 bundleDir + 内存 whisper stub，零外部子进程）中默认启动 `start-live-voice` 与推音频全程 WS 构造次数 **0**，本地实时语音会话正常 `active:true`。开启合法配置（baseUrl 仅放行 `wss://`/`https://`/本机 `ws://127.0.0.1`、未勾确认拒绝且不写盘、`get` 不回传 Key 明文、`set-asr-engine` 合并写盘不抹掉 `realtimeApi`）后 WS 恰好建立 1 次、音频经 `input_audio_buffer.append` 上行、音频 delta 走本地 `speak-pcm-*` 播放；模拟 WS 异常断开与握手被拒两种故障均自动 dispose 云 runner、发出 `reason:"realtime-api-fallback"` 中文提示并保留本地会话继续收音频，审计日志 `<data>/logs/realtime-voice-api-audit.jsonl` 不含 API Key。
 - 全量闸门：实测 `bash scripts/verify-all-gates.sh` → `GATES_EXIT=0`（全部闸门通过：sidecar 775 pass、backend 830 pass、desktop 89 pass（含新增 RT-06 9 用例）、web 754 pass，token 与体量棘轮均 PASS）。
 
-PR 链接：PR_LINK_RT06
+PR 链接：https://github.com/Libai-88/Maxma/pull/64
 
 ---
 
@@ -635,7 +635,7 @@ node scripts/verify-desktop-agent-vp04.mjs --mode=packaged
 
 | 日期 | 阶段 | 变更摘要与决策 | 执行者 | 证据/PR 链接 |
 |---|---|---|---|---|
-| 2026-12-25 | RT-06 开发完成转「待验收」（4/5，80%） | 新增可选 Speech-to-Speech 实时语音网关（OpenAI Realtime WS 风格 + DashScope Omni 占位，默认完全关闭、未勾数据边界或未填 Key 时 0 外部 WebSocket）。工具仅桥接本机安全服务端（原生确认/防洗白/幂等/只读全保留），按 call_id 去重；断线/报错自动回退本地语音不丢会话。设置→语音新增卡片（不回传 Key 明文、明示计费与音频流边界）。测试期修复流式播放器分片丢失 bug。全计划已勾 checkbox 由 35/52 升至 **39/52（75.0%）**，RT-06 因用户无 API Key 第 3 项保留未勾而记「待验收」（80% 为该阶段完成度，75.0% 为全计划勾选率，两种口径特此写明）。下一阶段 RT-07。 | 主 Agent | PR_LINK_RT06 |
+| 2026-12-25 | RT-06 开发完成转「待验收」（4/5，80%） | 新增可选 Speech-to-Speech 实时语音网关（OpenAI Realtime WS 风格 + DashScope Omni 占位，默认完全关闭、未勾数据边界或未填 Key 时 0 外部 WebSocket）。工具仅桥接本机安全服务端（原生确认/防洗白/幂等/只读全保留），按 call_id 去重；断线/报错自动回退本地语音不丢会话。设置→语音新增卡片（不回传 Key 明文、明示计费与音频流边界）。测试期修复流式播放器分片丢失 bug。全计划已勾 checkbox 由 35/52 升至 **39/52（75.0%）**，RT-06 因用户无 API Key 第 3 项保留未勾而记「待验收」（80% 为该阶段完成度，75.0% 为全计划勾选率，两种口径特此写明）。下一阶段 RT-07。 | 主 Agent | https://github.com/Libai-88/Maxma/pull/64 |
 | 2026-12-25 | RT-05 完成 | 完成安全宏序列（服务端整组预检+串行执行+真人输入抢占）、`maxma_live_fast_model` 快模型槽位，并把 RT-01 的 `desktop-voice` 会话真正接入 `useLiveVoice` 实时语音默认链路（带回退、可关闭、不打乱主聊天 TTS、打断不误重发）。修复测试发现的 `cancel()` 悬挂 Promise 隐患；记录本 Bash 测试会话窗口站无交互输入桌面导致跨进程 UIA 方法调用固定 ~4s RPC 等待的环境特性（后续 RT-08 打包 E2E 同样注意区分 OS 窗口站等待与工具往返指标）。下一阶段 RT-06（可选云实时语音网关，用户无 Key，仅做默认关开发 + mock 协议验证）。 | 主 Agent | https://github.com/Libai-88/Maxma/pull/63 |
 | 2026-12-25 | RT-04 完成 | 完成稳定语义 id + 增量快照（省 96.1%）、事件信号辅助等待（退订净句柄 0）、离屏 ScrollIntoView 后 Invoke 与 Grid/TextPattern 摘要；原生 UIA Invoke 按设计去掉前台焦点限制（坐标类注入保留守卫）；合并主遍历消除二次 BFS 拖慢。工具：Git Data API 推送与本地同步工具固化在 `dist/tools/push-git-data.cjs`、`dist/tools/sync-local-branch.cjs`（github.com:443 抽风时直接 `gh api`/REST 镜像对象并 SHA 全等校验，绕开 git 443 传输）。下一阶段 RT-05 | 主 Agent | https://github.com/Libai-88/Maxma/pull/62 |
 | 2026-12-25 | RT-03 完成（含 1 处验收口径透明修订） | 完成 sherpa-onnx C API 独立进程（3 档模型在线/离线双引擎）、ModelScope 国内源一键下载（SHA-256/原子替换/防逃逸/未下载禁用/异常保留原引擎）与 voice-service 接入。三处基于实测的工程决策：① 流式 Paraformer 准确与速度最佳（20 句召回 90% vs Whisper 70%），设为推荐下载档，Zipformer 14M 准确率偏弱明确标注；② **partial 指标口径修订**：原「partial 首字 ≤300ms」混淆了计算耗时与模型固定 chunk 声学窗长（Paraformer 预训练 ONNX chunk 窗固有约 0.96s，未重训模型无法改变）；现明确为「partial 计算与传输延迟 ≤300ms（实测 45.4ms）」+ 独立如实披露模型 chunk 窗延迟，不伪造声学窗数字；③ 判停沿用经过验证的 SpeechVad（pauseBlocks=20，真实 20ms 音频钟下 400ms ≤450ms），发现并记录 Windows setInterval 15.625ms 节拍量化使定时器喂流变慢至 32ms 的测量陷阱。下一阶段 RT-04 | 主 Agent | https://github.com/Libai-88/Maxma/pull/61 |
