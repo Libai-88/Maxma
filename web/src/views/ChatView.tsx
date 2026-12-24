@@ -40,6 +40,7 @@ import {
 } from '@/lib/modelSelection'
 import { pendingInteractionsFromTurns, pendingPlanFromTurns } from '@/lib/pendingInteractions'
 import { showToast } from '@/lib/toast'
+import { runRollbackBeforeTurn } from '@/lib/rollbackTurn'
 import type { ParsedRef } from '@/utils/references'
 import { PanelRight, RotateCcw, GitBranch, Lock, Copy, FileDown, BarChart3 } from 'lucide-react'
 
@@ -398,6 +399,8 @@ export default function ChatView() {
       markInteractionResponded(d.interactionId, d.responded)
     } else if (payload.action === 'undo') {
       void handleUndo()
+    } else if (payload.action === 'rollback_before_turn') {
+      void runRollbackBeforeTurn({ sessionId, turnIndex: Number((payload.data as { index?: number } | undefined)?.index), turnsLength: channels.get(sessionId)?.turns.length ?? -1, isStreaming, isInFlight: () => undoInFlight.current, setInFlight: (v) => { undoInFlight.current = v }, removeTurns, reload: reloadTurnsFromBackend }); return true
     } else if (payload.action === 'regenerate') {
       void removeRoundsAndResend((payload.data as { index: number }).index, true)
     } else if (payload.action === 'edit_resend') {

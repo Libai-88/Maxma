@@ -88,6 +88,9 @@ export const CUSTOM_TOOL_SPECS: readonly CapabilityToolSpec[] = [
   { name: 'code_symbols', label: 'Code Symbols', summary: '列出文件符号或按名称检索符号', category: 'code', capabilityId: 'code', permissions: ['read', 'filesystem'], approval: 'read', deferred: true },
   { name: 'code_diagnostics', label: 'Code Diagnostics', summary: 'TS/JS 语法级诊断', category: 'code', capabilityId: 'code', permissions: ['read', 'filesystem'], approval: 'read', deferred: true },
   { name: 'code_apply_patch', label: 'Apply Patch', summary: '事务式修改工作区文件并可运行类型检查', category: 'code', capabilityId: 'code', permissions: ['write', 'filesystem', 'execute'], approval: 'write', deferred: false },
+  { name: 'exec_command', label: '持久终端执行', summary: '在持久 ConPTY/管道会话中执行命令并保留会话状态', category: 'code', capabilityId: 'code', permissions: ['execute'], approval: 'write', deferred: true, requiresDesktop: true },
+  { name: 'write_stdin', label: '终端输入与轮询', summary: '向持久终端会话写入交互输入或读取增量输出', category: 'code', capabilityId: 'code', permissions: ['execute'], approval: 'write', deferred: true, requiresDesktop: true },
+  { name: 'apply_patch', label: 'Codex 补丁编辑', summary: '按 Codex *** Begin Patch 格式批量事务编辑文件', category: 'code', capabilityId: 'code', permissions: ['write', 'filesystem'], approval: 'write', deferred: true, requiresDesktop: true },
   { name: 'doc_search', label: 'Document Search', summary: '在文档索引中检索 PDF/Office/文本内容', category: 'doc', capabilityId: 'files', permissions: ['read', 'filesystem'], approval: 'read', deferred: true },
   { name: 'doc_read', label: 'Document Read', summary: '按页码/段落/行号读取文档原文', category: 'doc', capabilityId: 'files', permissions: ['read', 'filesystem'], approval: 'read', deferred: true },
   { name: 'read_office_file', label: 'Read Office File', summary: '读取 DOCX/XLSX/PPTX/PDF 内容', category: 'office', capabilityId: 'office', permissions: ['read', 'filesystem'], approval: 'read', deferred: true },
@@ -142,7 +145,7 @@ const EXTRA_CAPABILITIES: readonly ExtraCapabilitySeed[] = [
   { id: 'research', title: '材料优先研究', description: '先查会话材料，仅缺口联网并把摘录与图片连同来源存入材料库。', scope: 'session', tools: ['material_research', 'web_search', 'web_fetch', 'material_get'], objectTypes: ['research', 'material'], permissions: ['read', 'write', 'network'], docsSkill: 'research-evidence' },
   { id: 'runtime', title: '运行时查询与工作协议', description: '查询能力、会话材料与对象、运行任务与文档 revision，并读取自主工作协议与失败分类。', scope: 'session', tools: ['capability_list', 'capability_get', 'object_search', 'run_status', 'ask_user'], objectTypes: ['task', 'research', 'deck', 'canvas', 'material'], permissions: ['read'], docsSkill: 'maxma-runtime' },
   { id: 'office', title: 'Office 文档读写', description: '读取、生成或按选区修改工作区 Office 文件。', scope: 'session', tools: ['read_office_file', 'write_office_file', 'edit_office_file'], objectTypes: ['file'], permissions: ['read', 'write', 'filesystem'], docsSkill: 'office-starter' },
-  { id: 'code', title: '代码检索与修改', description: '检索代码符号与引用、诊断语法并事务式应用补丁。', scope: 'session', tools: ['code_search', 'code_symbols', 'code_definition', 'code_references', 'code_diagnostics', 'code_apply_patch'], objectTypes: ['file'], permissions: ['read', 'write', 'filesystem', 'execute'], docsSkill: 'coding-starter' },
+  { id: 'code', title: '代码检索与修改', description: '检索代码符号与引用、诊断语法并事务式应用补丁。', scope: 'session', tools: ['code_search', 'code_symbols', 'code_definition', 'code_references', 'code_diagnostics', 'code_apply_patch', 'exec_command', 'write_stdin', 'apply_patch'], objectTypes: ['file'], permissions: ['read', 'write', 'filesystem', 'execute'], docsSkill: 'coding-starter' },
   { id: 'memory', title: '长期记忆', description: '检索、保存与合并跨会话长期记忆。', scope: 'global', tools: ['remember_memory', 'search_memories', 'merge_memories'], objectTypes: ['memory'], permissions: ['read', 'write'], docsSkill: 'maxma-runtime' },
   { id: 'desktop', title: '桌面原生操控', description: '通过 Windows UIA 原生控件模式与名称直接观察和操作桌面应用，默认不截图，高危操作原生确认。', scope: 'session', tools: ['desktop_observe', 'desktop_act'], objectTypes: [], permissions: ['read', 'write'], docsSkill: 'maxma-runtime' },
 ];
@@ -185,8 +188,9 @@ export interface ResolvedCapability {
 
 function toolStateOf(spec: CapabilityToolSpec, env: CapabilityRuntimeEnv): ResolvedToolCapability {
   const mode = env.permissionMode ?? 'ask';
-  const isDesktopTool = spec.capabilityId === 'desktop';
-  const bridgeOk = isDesktopTool ? (env.desktopControlAvailable ?? env.browserAvailable) : env.browserAvailable;
+  const isBrowserTool = spec.name === 'browser_navigate' || spec.name === 'browser_read' || spec.name === 'browser_act';
+  const isDesktopTool = spec.capabilityId === 'desktop' || (spec.requiresDesktop === true && !isBrowserTool);
+  const bridgeOk = isBrowserTool ? env.browserAvailable : isDesktopTool ? (env.desktopControlAvailable ?? env.browserAvailable) : env.browserAvailable;
   const registered = env.knownTools ? env.knownTools.includes(spec.name) : !(spec.requiresDesktop && !bridgeOk);
   let availability: CapabilityAvailability = 'available';
   let reason: string | undefined;

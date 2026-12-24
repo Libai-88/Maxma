@@ -60,7 +60,7 @@ function canvasPrompt(): string {
   return [
     "## 设计画布",
     "用户要做**一张图**（海报、封面、配图、banner、社媒图、视觉稿）时，右侧画布就是交付物，不要只在聊天里描述。",
-    "画布工具按需加载：先 `tool_search` 搜 `canvas`，再 `read` 技能 `canvas`（只读直接读，不问用户）；制作前先 `material_research` 查会话材料，资料不足则联网入库后用返回的 materialId；再用 `canvas_read`、一次 `canvas_apply`、`canvas_export` 看图收尾。",
+    "先 `tool_search` 搜 `canvas` 并 `read` 技能 `canvas`；制作前先 `material_research` 查会话材料，不足联网入库拿 materialId；再 `canvas_read`、一次 `canvas_apply`、`canvas_export` 收尾。",
     "只是解释概念、流程或数据图表时不要用画布：流程用 mermaid，数据图表用生成式界面。"
   ].join("\n");
 }
@@ -195,7 +195,7 @@ function capabilitiesBlock(): string {
     "",
     `工具：${tools}`,
     "",
-    "场景工具用 tool_search 加载；查能力/材料/任务用 capability_list/object_search/run_status（以清单为准）。",
+    "场景工具用 tool_search 加载；查能力/材料/任务用 capability_list 等（以清单为准）。",
   ].join("\n");
 }
 

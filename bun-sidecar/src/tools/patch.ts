@@ -32,7 +32,7 @@ interface Backup {
   bytes?: string;
 }
 
-function resolveInside(cwd: string, requested: string): string {
+export function resolveInside(cwd: string, requested: string): string {
   const root = path.resolve(cwd);
   const absolute = path.resolve(root, requested);
   const relative = path.relative(root, absolute);
@@ -76,7 +76,7 @@ function replaceExact(content: string, oldText: string, newText: string, all: bo
   return content.slice(0, at) + newText + content.slice(at + oldText.length);
 }
 
-function writeAtomic(absolute: string, content: string): void {
+export function writeAtomic(absolute: string, content: string): void {
   fs.mkdirSync(path.dirname(absolute), { recursive: true });
   const temp = `${absolute}.maxma-tmp-${process.pid}-${crypto.randomUUID().slice(0, 8)}`;
   try {

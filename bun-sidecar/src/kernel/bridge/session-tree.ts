@@ -1,9 +1,9 @@
 /**
  * kernel/bridge/session-tree.ts — 会话树导航类 RPC。
  *
- * 从 `kernel/bridge-pi.ts` 拆出（体量棘轮）。**逻辑未改**，只是搬家：
- * 每个 `if (method === "x") { ... }` 的方法体原样复制进 `rpcX(ctx)`，
- * 分发器里对应位置改写成一行调用。
+ * 从 `kernel/bridge-pi.ts` 拆出（体量棘轮）。各 RPC 分发方法对应 `rpcX(ctx)`。
+ * 注：RT-07 修复了 `rpcUndo` 只移动 sessionManager 叶指针却未同步 `agent.state.messages` 的存量缺陷
+ * （统一经 `switchBranchAndSyncMessages` 走公开 API 精确设叶并重建运行时消息投影）。
  *
  * 为什么这四个在一起：`get_tree` / `navigate_tree` / `fork_session` / `undo`
  * 都操作官方 `sessionManager` 的条目树与叶指针。树形状、叶指针移动、
@@ -16,11 +16,21 @@ import { MAX_TOOL_CALLS_PER_TURN } from "./shared";
 import type { RpcContext } from "./shared";
 
 // ---- undo ----
+/**
+ * 精确设置会话分支叶并同步运行时消息上下文（公开 API：branch/resetLeaf + buildSessionProjection）。
+ * 修复存量隐患：此前只调 sm.branch()/resetLeaf() 而未同步 agent.state.messages，
+ * 导致 undo / checkpoint restore 返回成功但 session.messages（模型下一轮上下文与 /messages 拉取源）仍是旧分支内容。
+ */
+export function switchBranchAndSyncMessages(session: RpcContext["record"]["session"], targetLeafId: string | null): void {
+  const sm = session.sessionManager;
+  if (targetLeafId === null) sm.resetLeaf();
+  else sm.branch(targetLeafId);
+  session.agent.state.messages = sm.buildSessionProjection().messages as typeof session.agent.state.messages;
+}
+
 export async function rpcUndo(ctx: RpcContext): Promise<void> {
   const { io, record, params, id } = ctx;
-    // 官方会话语义：会话 append-only（条目不可改/删），"回退"= 官方分支操作
-    // ——把叶指针移到更早条目（branch(parentId) / resetLeaf()），后续追加形成新分支。
-    // 契约形状保持 OMP 版 { removed, turns_removed }：removed 为离开上下文的条目数。
+    // 官方会话语义：会话 append-only（条目不可改/删），"回退"= 把叶指针移到更早条目并同步上下文。
     const steps: number = Math.max(1, Number(params?.steps) || 1);
     const sm = record.session.sessionManager;
     const branch = sm.getBranch() as Array<{ id?: string; type?: string; parentId?: string | null; message?: { role?: string } }>;
@@ -41,8 +51,7 @@ export async function rpcUndo(ctx: RpcContext): Promise<void> {
       return;
     }
     const before = sm.getBranch().length;
-    if (targetParentId === null) sm.resetLeaf(); // 官方：回到首条用户消息之前
-    else sm.branch(targetParentId);
+    switchBranchAndSyncMessages(record.session, targetParentId);
     const after = sm.getBranch().length;
     io.send(id, { removed: Math.max(0, before - after), turns_removed: turns });
     return;

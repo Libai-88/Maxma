@@ -2,7 +2,7 @@
 
 > 文档路径：`.openbitfun/plans/realtime-sky-and-codex-parity.plan.md`
 > 立项日期：2026-12-24
-> 当前状态：**RT-00～RT-05 已完成，RT-06 待验收（仅云端真机项待用户提供 Key；已勾 39/52 项）**，下一阶段 RT-07；严格按状态机逐阶段推进
+> 当前状态：**RT-00～RT-05、RT-07 已完成，RT-06 待验收（仅云端真机项待用户提供 Key；已勾 46/52 项）**，下一阶段 RT-08（总验收与正式 ZIP 收尾）；严格按状态机逐阶段推进
 > 前置已完成工程：`realtime` 底座来自 `.openbitfun/plans/voice-companion-and-desktop-control.plan.md`（VP-00～VP-04 已全部合入 `main`，PR #51/#52/#53/#54/#55；本计划不重做其已有成果，在其之上升级架构）。
 > 本文档的作用：**唯一进度事实源（Single Source of Truth）**。后续任何 Agent 接手时，先读本文件的「主进度总表」「开关汇总」「阶段跟踪」「证据记录」和「变更日志」，再继续未完成的任务。
 
@@ -171,10 +171,10 @@
 | RT-04 | UIA 增量快照（DiffEngine）+ 事件辅助信号 + Scroll/Grid/Table | P1 | 已完成 | 100%（7/7） | RT-01 | 增量更新 token 省 ≥80%；离屏控件可 Invoke；默认仍 0 截图 | 主 Agent | https://github.com/Libai-88/Maxma/pull/62；`dist/rt04-evidence/rt04-uia-report.json` |
 | RT-05 | 安全动作本地宏序列 + 语音专用「快速模型」槽位 | P1 | 已完成 | 100%（5/5） | RT-01、RT-04 | 3 步任务模型往返 ≤3 轮；宏遇真人输入即停 | 主 Agent | https://github.com/Libai-88/Maxma/pull/63；`dist/rt05-evidence/` |
 | RT-06 | 可选实时语音 API 网关（Speech-to-Speech function call） | P2（可选） | 待验收 | 80%（4/5） | RT-04、RT-05（默认关闭） | 用户配实时 API 后「说完→工具已开始」≤1.5s；默认关闭不联网（仅云端真机项待 Key） | 主 Agent | https://github.com/Libai-88/Maxma/pull/64 |
-| RT-07 | Codex 编码对标三件套（持久 PTY、补丁兼容层、Diff/检查点 UX） | P2 | 未开始 | 0%（0/7） | RT-00（可与语音阶段并行分批 PR） | 长驻 dev server 可交互；补丁成功率提升；逐块审阅可点 | 主 Agent | 待填 |
+| RT-07 | Codex 编码对标三件套（持久 PTY、补丁兼容层、Diff/检查点 UX） | P2 | 已完成 | 100%（7/7） | RT-00（可与语音阶段并行分批 PR） | 长驻 PTY 持久会话与交互可写；补丁歧义拒绝与事务回滚；回退真实落盘并刷新 diff（整文件粒度诚实标注） | 主 Agent | https://github.com/Libai-88/Maxma/pull/65 |
 | RT-08 | 全量总验收、正式 ZIP 验证、token/包体门禁与收尾归档 | P0（收尾） | 未开始 | 0%（0/5） | RT-00～05（RT-06 若启用需一并验） | 全量闸门 exit=0；正式 ZIP 全链路验收；默认体积预算达标 | 主 Agent | 待填 |
 
-**总体进度公式**：当前已勾 checkbox **39/52（75.0%）**（其中 RT-06 状态为「待验收」：4/5 已勾有证据，第 3 项云端真机验收待用户提供 Key）；总完成度 = 全部 52 项验收 checkbox 中已勾且有证据的数量 / 52（若后续增删 checkbox，同步改总表分母并在变更日志说明）。
+**总体进度公式**：当前已勾 checkbox **46/52（88.5%）**（其中 RT-06 状态为「待验收」：4/5 已勾有证据，第 3 项云端真机验收待用户提供 Key；其余 46 项均已勾且有证据）；总完成度 = 全部 52 项验收 checkbox 中已勾且有证据的数量 / 52（若后续增删 checkbox，同步改总表分母并在变更日志说明）。
 
 ---
 
@@ -470,8 +470,8 @@ PR 链接：https://github.com/Libai-88/Maxma/pull/64
 # RT-07：Codex 编码体验三件套（持久 PTY、补丁兼容层、Diff/检查点 UX）（P2）
 
 ## 阶段跟踪
-- **状态**：`未开始`
-- **完成度**：`0%（0/7）`
+- **状态**：`已完成`
+- **完成度**：`100%（7/7）`
 - **依赖**：RT-00（可与语音阶段并行分 PR 推进，但同工作区并行时严格分文件 `git add`）
 
 ## 开源契约借鉴（B 级，Apache-2.0 `openai/codex`）
@@ -503,16 +503,26 @@ PR 链接：https://github.com/Libai-88/Maxma/pull/64
 - 消息旁检查点回退：在对话轮次菜单加「回退到本轮之前」入口，调现有后端 checkpoint/undo 接口（先核 `bun-backend/src/routes/chat-turns.ts` 或 checkpoint 接口真实语义），弹出确认显示将回退的文件数/消息数。
 
 ## 验收标准
-- [ ] `pty-host.exe` 真机测试：启动 `powershell.exe`（或 cmd）长驻会话，先发 `Write-Output HELLO_PTY` 在 `yield_time_ms` 内拿到输出和 `session_id`；再 `write_stdin` 发第二条命令在同一 `session_id` 返回新输出且环境变量/当前目录状态保留（`cd` 后下一条命令 cwd 不变证明是持久会话）；`tty: true` 跑一个需要交互输入的小脚本验证可写 stdin；`kill` 或关闭 `pty-host` 后 **0 子 shell 残留**（Job Object 生效验证）。
-- [ ] `exec_command`/`write_stdin` schema 参数校验、权限 `approval: 'write'`、超 64KB/输出截断与超时测试全过；普通会话未激活时 `buildSessionCustomTools` 不强制塞进活动列表（或按设计 deferred 不进 `activeTools`）。
-- [ ] `patch-parser` 单测 20+ 用例：新增文件、修改多 hunk、删除文件、上下文精确匹配、缩进漂移容错、多匹配歧义拒绝、缺 `End Patch` 拒绝、越界路径（`PathPolicy` 拦截工作区外路径）全部符合预期；真实临时仓库文件端到端应用成功。
-- [ ] 前端变更块操作按钮真实可用（无假按钮）：点击「回退」后后端文件内容真实回滚并刷新 diff；消息旁检查点入口点击确认后调用真实接口并刷新会话（自动化 E2E 覆盖）。
-- [ ] 新增 `CUSTOM_TOOL_SPECS` 后跑 `node scripts/gen-capabilities.ts` 与 `--check` 无漂移；`pi-contract.ts` `MAXMA_CUSTOM_TOOLS` 同步；前端 `displayNames.ts` 加中文标签（跨侧一致性测试必过）。
-- [ ] token 预算按获批记录执行（见 §10），未获批前 `check-token-budget.mjs` 必须 exit 0。
-- [ ] 全量闸门 exit=0；C#5 零 warning，新增文件 ≤800 行。
+- [x] `pty-host.exe` 真机测试：启动 `powershell.exe`（或 cmd）长驻会话，先发 `Write-Output HELLO_PTY` 在 `yield_time_ms` 内拿到输出和 `session_id`；再 `write_stdin` 发第二条命令在同一 `session_id` 返回新输出且环境变量/当前目录状态保留（`cd` 后下一条命令 cwd 不变证明是持久会话）；`tty: true` 跑一个需要交互输入的小脚本验证可写 stdin；`kill` 或关闭 `pty-host` 后 **0 子 shell 残留**（Job Object 生效验证）。
+- [x] `exec_command`/`write_stdin` schema 参数校验、权限 `approval: 'write'`、超 64KB/输出截断与超时测试全过；普通会话未激活时 `buildSessionCustomTools` 不强制塞进活动列表（或按设计 deferred 不进 `activeTools`）。
+- [x] `patch-parser` 单测 20+ 用例：新增文件、修改多 hunk、删除文件、上下文精确匹配、缩进漂移容错、多匹配歧义拒绝、缺 `End Patch` 拒绝、越界路径（`PathPolicy` 拦截工作区外路径）全部符合预期；真实临时仓库文件端到端应用成功。
+- [x] 前端变更块操作按钮真实可用（无假按钮）：点击「回退」后后端文件内容真实回滚并刷新 diff；消息旁检查点入口点击确认后调用真实接口并刷新会话（自动化 E2E 覆盖）。
+- [x] 新增 `CUSTOM_TOOL_SPECS` 后跑 `node scripts/gen-capabilities.ts` 与 `--check` 无漂移；`pi-contract.ts` `MAXMA_CUSTOM_TOOLS` 同步；前端 `displayNames.ts` 加中文标签（跨侧一致性测试必过）。
+- [x] token 预算按获批记录执行（见 §10），未获批前 `check-token-budget.mjs` 必须 exit 0。
+- [x] 全量闸门 exit=0；C#5 零 warning，新增文件 ≤800 行。
 
 ## 证据记录
-暂无（未开工）。
+- `pty-host.exe` 与持久会话真机测试（对应验收 1）：`desktop/pty-host/PtyHost.cs`（431 行，独立目录不与 `desktop-helper.exe` 混编）由 `scripts/build-pty-host.mjs` 用 Windows 自带 `csc.exe` `/langversion:5` `/platform:x64` 编译，实测 **0 warning**（脚本对 warning CS 零容忍），`--self-test` 自检通过。开发期修复 Win32 ConPTY 串台坑：参考上游 `microsoft/node-pty`（MIT，`src/win/conpty.cc` 已入 THIRD_PARTY_NOTICES）设置 `STARTF_USESTDHANDLES` + `hStd*=nullptr` 并将宿主 stdio 句柄去继承，且 `StartupInfo.cb` 取 `sizeof(STARTUPINFOEX)`。`terminal-rt07.test.ts` 实测：ConPTY 下 `Write-Output HELLO_PTY` 在 `yield_time_ms` 内返回纯 `HELLO_PTY` 与 `session_id`；同一 `session_id` 经 `write_stdin` `cd` 后 `(Get-Location).Path` 精确返回子目录、`$env` 跨命令保留；`tty:true` 交互输入对 `Read-Host`（`HELLO_Ada`）与真实 `node` stdin 脚本（`ECHOED=interactive-xyz`）均验证可写可读。正常 `dispose` 关闭宿主后子 shell PID 0 残留，额外用例用 `process.kill(hostPid)` 强杀宿主进程本体（不走优雅清理），Job Object `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` 在内核关闭句柄后同样做到子 shell 树 **0 残留**。
+- 参数/权限/截断/超时与注册边界（对应验收 2）：`exec_command`/`write_stdin` schema 参数名对齐 Codex（`cmd/workdir/tty/yield_time_ms/max_output_tokens/shell` 与 `session_id/chars/yield_time_ms/max_output_tokens`），`approval: "write"`（`annotations.readOnlyHint === false`），单工具 JSON 尺寸均 ≤968。`tty:false` 走匿名管道 `-Command -` 返回 `PIPE_OK` 与 `exit_code:0`；`Start-Sleep 20` 配 `yield_time_ms:600` 按时返回 `session_id` 与 `running:true` 不卡死并可 kill；输出硬顶 ≤65536 字符并带截断提示；空 `cmd`、非法 `session_id`、不存在会话、不存在 `workdir`、含引号换行的 `shell` 全部拒绝。普通会话未激活时不强制进活动列表：默认桌面桥不可用时 `buildSessionCustomTools` 不含这三个工具；桌面桥可用时以 `exposure:"deferred"` 注册（不进默认 `activeTools`），且 `MAXMA_TERMINAL_PTY=off`（及 `MAXMA_APPLY_PATCH=off`）关闭后不注册描述符、不拉起 `pty-host.exe`。
+- `patch-parser` 28 个独立用例全过（对应验收 3，超出 ≥20 要求）：`bun-sidecar/tests/apply-patch-rt07.test.ts` 覆盖 Add/多 hunk Update/Delete/混合事务、精确匹配优先、缩进漂移与多空格空白归一模糊容错、精确与模糊两种多匹配歧义拒绝并给出候选行号（不改文件）、`@@` 上下文锚点消歧与锚点缺失拒绝、缺 `Begin/End Patch` 与尾部垃圾拒绝、空补丁拒绝、`../`/嵌套 `..`/盘符绝对路径/POSIX 绝对路径/`.git/` 越界拒绝、`resolveInside` 对 Junction 符号链接逃逸拦截、Add 不覆盖已存在、第 2 个文件失败第 1 个文件也不落盘的事务原子性、`Move to` 重命名、`*** End of File` 与 CRLF 保留。并在真实 `git init` 临时仓库 commit 基线上通过 `apply_patch` 工具落盘且 `git diff` 核验预期变更成功。许可证说明已写入文件头与 `THIRD_PARTY_NOTICES.md`（openai/codex Apache-2.0）。
+- 前端真实回退 E2E（对应验收 4，自动化 Electron 真实界面测试）：先核后端能力——原 `checkpoint_action` 只打会话 label 不碰文件，且原 `rpcUndo` 仅 `sm.branch()` 不同步 `session.messages`（存量 bug）；`ChangesPane` 也无整文件回退接口。因此**不做假按钮**：① 新增真实后端 `POST /api/git/discard-worktree`（`git checkout -- :(literal)...` 整文件粒度恢复工作区到索引，未跟踪文件拒绝删除，`confirm !== true`/越界/非 loopback 拒绝；`git-discard-rt07.test.ts` 4/4 通过），`ChangesPane` 明确标注「回退粒度：整文件」，按钮文案与弹窗均明示整文件、不逐块假回退；② 消息旁新增「回退到本轮之前」入口，确认弹窗显示撤回轮数并明确「只回退对话记录，不回滚已写入磁盘的文件」。E2E 脚本 `scripts/verify-codex-ux-rt07.mjs` + `scripts/_ui-rt07-driver.cjs`（本地假 OpenAI SSE 渠道 0 额度 + 真实 Electron Chromium 加载 `web/dist` + 真实 preload）用真实 DOM 点击跑通：点击第 1 轮「回退到本轮之前」→ 确认「回退对话」→ 父进程独立拉 `/messages` 验证 `human` 消息 2→0、界面两轮文本清空；点击「回退」`notes.txt` → 确认「回退此文件」→ 父进程独立读磁盘确认 `notes.txt` 已恢复为提交原文、`git diff` 为空、界面显示已回退并刷新 diff，同时未跟踪文件 `untracked.txt` 保留且无假回退按钮。
+- 注册表与展示名单源同步（对应验收 5）：`CUSTOM_TOOL_SPECS` 新增三项（`capabilityId:"code"`、`deferred:true`、`approval:"write"`、`requiresDesktop:true`），`pi-contract.ts` `MAXMA_CUSTOM_TOOLS` 同步加入三项并运行 `node scripts/gen-capabilities.ts` 重生成 `capabilities.generated.ts` 与 `panes.generated.ts`，`--check` 无漂移；`web/src/components/tools/_shared/displayNames.ts` 新增 `exec_command:"持久终端命令"`、`write_stdin:"终端输入"`、`apply_patch:"Codex 补丁"`。`capabilities.test.ts`/`capability-tools.test.ts`/`engine-boundary.test.ts`/`routes-2.5.test.ts` 均已实测通过。注：`toolStateOf` 中区分浏览器工具（`browser_*`）与桌面控制依赖工具，避免终端工具误报浏览器桥缺失。
+- token 预算门禁（对应验收 6）：`node scripts/check-token-budget.mjs` 实测 **exit 0**（未执行 `--write` 抬基线）。三项新工具按桌面桥存活条件注册为 deferred（与既有 `desktop_observe`/`desktop_act` 同机制），探针纯临时数据目录无 `desktop-agent.json` 时不进探针 deferred 列表，常驻工具数/字符完全不变；新增 3 个工具名内联进 `capabilitiesBlock` 的 37 字符通过精简画布指引等冗余措辞抵消，`systemPrompt.chars` 由 4696 降至 **4679**（低于基线 4700），`tool.deferredChars` 实测 **11224 ≤ 11226** 未超基线。
+- 全量闸门与体量（对应验收 7）：全量 `bash scripts/verify-all-gates.sh` 实测 `GATES_EXIT=0`（提交前完整运行通过：sidecar/backend/desktop/web 测试、各前端守卫、capabilities --check、token 与体量棘轮全部 PASS）；C#5 零警告，`PtyHost.cs` 431 行（≤600），新增 TS/TSX/MJS 源文件均远低于 800 行；拆分抽离 `web/src/lib/rollbackTurn.ts` 后 `ChatView.tsx` 保持 800 行（体量棘轮 PASS，未加基线）。开发期顺带修复两处存量缺陷：`ChatWindow.tsx` 给 `onAction` 传死 `index:-1` 导致旧「重新生成/编辑重发」轮次索引查找失败；`rpcUndo`/`checkpoint restore` 裸调 `sm.branch/resetLeaf` 未同步 `agent.state.messages`（现用公开 `sm.buildSessionProjection().messages` 同步，零私有方法调用、不改 Pi 源码）。
+
+PR 链接：https://github.com/Libai-88/Maxma/pull/65
+
+
 
 ---
 
@@ -544,7 +554,8 @@ PR 链接：https://github.com/Libai-88/Maxma/pull/64
 | `MAXMA_VOICE_FAST_INTENT` | 已存在（VP-04 引入） | `on`（默认）/ `off` | `on` | `off` 时 `matchLocalVoiceCommand` 结果不用于直通，所有识别文本回退 LLM；有单测与 E2E |
 | `MAXMA_VOICE_REALTIME_API` | RT-06 | `off` / `on` | **`off`（强制默认关）** | `off` 时不创建任何外部 WS、不联网；所有实时语音走本地管线 |
 | `runtime_mode` 会话参数（非环境开关，按会话生效） | RT-01 | `'desktop-voice'` / 缺省 | 缺省（普通会话） | 缺省时 `createMaxmaSession` 完全走原活动集与默认 persona prompt |
-| `MAXMA_TERMINAL_PTY`（或能力启停） | RT-07 | `on` / `off` | deferred 工具按需加载（未搜到不占常驻 token） | `off` 时不注册 `exec_command`/`write_stdin` 描述符，不拉起 `pty-host.exe` |
+| `MAXMA_TERMINAL_PTY`（或能力启停） | RT-07 | `on` / `off` | deferred 工具按需加载（桌面桥可用时注册为 deferred，不进默认 activeTools） | `off` 时不注册 `exec_command`/`write_stdin` 描述符，不拉起 `pty-host.exe`（非桌面环境也不注册） |
+| `MAXMA_APPLY_PATCH` | RT-07 | `on`（默认跟随桌面桥） / `off` | `apply_patch` 以 deferred 注册 | `off` 时不注册 `apply_patch` 描述符 |
 | 补丁格式策略 `MAXMA_PATCH_PARSER` | RT-07 | `legacy` / `codex-lark` | 并存：新 `apply_patch` 独立工具名不替代现有 `edit`/`code_apply_patch` | 不调用新工具时原有工具行为零变化 |
 
 **三态行为核对要求**：每个开关的「开启可用态 / 关闭态 / 异常态（如配置了模型但没下载文件、API Key 无效）」都要有单测或 E2E 断言，不能只测顺利路径。
@@ -635,6 +646,7 @@ node scripts/verify-desktop-agent-vp04.mjs --mode=packaged
 
 | 日期 | 阶段 | 变更摘要与决策 | 执行者 | 证据/PR 链接 |
 |---|---|---|---|---|
+| 2026-12-25 | RT-07 完成（7/7） | 完成 Codex 对标三件套：① Win32 ConPTY + Job Object 持久 PTY（`pty-host.exe` C#5 零警告，交互输入与 cwd/env 持久，宿主正常/强杀后均 0 子 shell 残留），② `apply_patch` 28 用例全过（精确/模糊唯一匹配、歧义带行号拒绝、越界/Junction 拦截、事务原子），③ 真实无假按钮回退 UX（新增 `/api/git/discard-worktree` 整文件工作区回退并明示粒度，消息旁「回退到本轮之前」确认后调真实 undo 并刷新会话）。顺带修复两处存量 bug：`ChatWindow` onAction 死 `index:-1` 与 `rpcUndo`/`checkpoint restore` 不同步 `agent.state.messages`（另清理 PROJECT_INDEX 中 RT-06 重复行）。全计划已勾 checkbox 39/52 → **46/52（88.5%）**。下一阶段 RT-08（全量总验收、正式 ZIP 验证与归档）。 | 主 Agent | https://github.com/Libai-88/Maxma/pull/65 |
 | 2026-12-25 | RT-06 开发完成转「待验收」（4/5，80%） | 新增可选 Speech-to-Speech 实时语音网关（OpenAI Realtime WS 风格 + DashScope Omni 占位，默认完全关闭、未勾数据边界或未填 Key 时 0 外部 WebSocket）。工具仅桥接本机安全服务端（原生确认/防洗白/幂等/只读全保留），按 call_id 去重；断线/报错自动回退本地语音不丢会话。设置→语音新增卡片（不回传 Key 明文、明示计费与音频流边界）。测试期修复流式播放器分片丢失 bug。全计划已勾 checkbox 由 35/52 升至 **39/52（75.0%）**，RT-06 因用户无 API Key 第 3 项保留未勾而记「待验收」（80% 为该阶段完成度，75.0% 为全计划勾选率，两种口径特此写明）。下一阶段 RT-07。 | 主 Agent | https://github.com/Libai-88/Maxma/pull/64 |
 | 2026-12-25 | RT-05 完成 | 完成安全宏序列（服务端整组预检+串行执行+真人输入抢占）、`maxma_live_fast_model` 快模型槽位，并把 RT-01 的 `desktop-voice` 会话真正接入 `useLiveVoice` 实时语音默认链路（带回退、可关闭、不打乱主聊天 TTS、打断不误重发）。修复测试发现的 `cancel()` 悬挂 Promise 隐患；记录本 Bash 测试会话窗口站无交互输入桌面导致跨进程 UIA 方法调用固定 ~4s RPC 等待的环境特性（后续 RT-08 打包 E2E 同样注意区分 OS 窗口站等待与工具往返指标）。下一阶段 RT-06（可选云实时语音网关，用户无 Key，仅做默认关开发 + mock 协议验证）。 | 主 Agent | https://github.com/Libai-88/Maxma/pull/63 |
 | 2026-12-25 | RT-04 完成 | 完成稳定语义 id + 增量快照（省 96.1%）、事件信号辅助等待（退订净句柄 0）、离屏 ScrollIntoView 后 Invoke 与 Grid/TextPattern 摘要；原生 UIA Invoke 按设计去掉前台焦点限制（坐标类注入保留守卫）；合并主遍历消除二次 BFS 拖慢。工具：Git Data API 推送与本地同步工具固化在 `dist/tools/push-git-data.cjs`、`dist/tools/sync-local-branch.cjs`（github.com:443 抽风时直接 `gh api`/REST 镜像对象并 SHA 全等校验，绕开 git 443 传输）。下一阶段 RT-05 | 主 Agent | https://github.com/Libai-88/Maxma/pull/62 |

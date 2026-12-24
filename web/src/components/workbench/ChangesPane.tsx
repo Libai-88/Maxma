@@ -235,6 +235,39 @@ export function ChangesPane({ sessionId }: WorkbenchPaneProps) {
     }
   }
 
+  async function discardWorktree(file: GitFileStatus) {
+    const root = activeRoot
+    if (!root || file.untracked) return
+    if (!(await confirmAction({
+      message: `确认回退文件「${file.path}」的未提交工作区改动？回退粒度为整文件（恢复到暂存区版本，不逐块回退）；仅回退工作区内容，不会删除未跟踪文件。`,
+      confirmText: '回退此文件',
+    }))) return
+    setBusy(true)
+    setError('')
+    try {
+      const nextStatus = await api.gitDiscardWorktree(root.id, [file.path])
+      if (activeRootRef.current?.id !== root.id) return
+      setStatus(nextStatus)
+      const stillChanged = nextStatus.files.find((f) => f.path === file.path)
+      if (stillChanged) {
+        await openDiff(stillChanged, false)
+      } else {
+        // 工作区已恢复干净：仍重新拉一次该路径 diff 以真实刷新视图，再清空选中项
+        try { await api.gitDiff(root.id, file.path, false) } catch { /* best effort */ }
+        if (activeRootRef.current?.id !== root.id) return
+        setSelected(null)
+        setDiff(null)
+        setDiffLoading(false)
+      }
+      setNotice(`已回退 ${file.path} 的工作区改动（整文件粒度），文件已恢复并刷新 diff`)
+      setRefreshToken((value) => value + 1)
+    } catch (e) {
+      if (activeRootRef.current?.id === root.id) setError(e instanceof Error ? e.message : String(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
   async function commit() {
     const root = activeRoot
     if (!root || !status) return
@@ -387,6 +420,7 @@ export function ChangesPane({ sessionId }: WorkbenchPaneProps) {
             <span className="rounded-md bg-accent/50 px-1.5 py-0.5 text-foreground">{status.detached ? 'detached' : status.branch ?? '未知分支'}</span>
             {status.head && <span className="font-mono text-micro">{status.head}</span>}
             <span>{status.files.length} 个变更</span>
+            <span title="当前回退仅支持整文件粒度，不支持单个 hunk 假回退">回退粒度：整文件</span>
             {stageableFiles.length > 0 && (
               <Button
                 variant="ghost"
@@ -434,6 +468,16 @@ export function ChangesPane({ sessionId }: WorkbenchPaneProps) {
                         <Button variant="ghost" size="xs" disabled={busy} onClick={() => void unstage(changePaths(file, 'unstage'), 1)}>取消暂存</Button>
                       ) : (
                         <Button variant="ghost" size="xs" disabled={busy} onClick={() => void stage(changePaths(file, 'stage'), 1)}>暂存</Button>
+                      )}
+                      {!file.untracked && file.worktree !== ' ' && (
+                        <Button
+                          variant="ghost"
+                          size="xs"
+                          disabled={busy}
+                          aria-label={`回退工作区改动 ${file.path}`}
+                          title="回退此文件未提交的工作区改动（整文件粒度）"
+                          onClick={() => void discardWorktree(file)}
+                        >回退</Button>
                       )}
                       {file.staged && file.worktree !== ' ' && (
                         <>

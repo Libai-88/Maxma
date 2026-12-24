@@ -1,4 +1,12 @@
 news:
+  - id: "codex-parity-pty-patch-and-real-rollback"
+    title: "Codex 编码体验对标：持久 PTY 终端、apply_patch 补丁兼容层与真实回退入口"
+    description: "新增持久终端工具 exec_command / write_stdin（C# 独立 pty-host.exe，Win32 ConPTY + Job Object 进程树托管）：同一 session_id 内 cd 目录与环境变量跨命令保留，支持交互脚本输入与 64KB 输出截断，宿主关闭或异常崩溃后子 shell 进程树 0 残留。新增 apply_patch 工具支持 Codex 标准补丁格式，精确匹配优先、缩进/空白漂移模糊匹配仅唯一命中才应用、多处歧义带候选行号拒绝盲改、越界与 .git 路径拦截、全量预演原子落盘。工作区「变更」面板新增整文件工作区回退按钮（明示粒度、确认后真实执行 git checkout 并刷新 diff，未跟踪文件绝不删除）；消息旁新增「回退到本轮之前」入口（确认后调真实 /undo 撤回会话分支并刷新界面，明示只回退对话记录不回滚磁盘文件）。三件套均按需 deferred 加载，支持独立开关关闭。同时修复会话 undo 与检查点恢复只移分支指针却不同步模型上下文消息的存量缺陷。"
+    type: "feat"
+    date: "2026-12-25"
+    tags: ["编码体验", "持久PTY", "apply_patch", "Diff审阅"]
+    version: "v2.8.16"
+    pr_number: null
   - id: "optional-realtime-voice-api-gateway"
     title: "新增可选极速云语音网关（Speech-to-Speech 实时接口），默认完全关闭"
     description: "新增可选实时语音 API 网关，支持 OpenAI Realtime 风格 WS 协议与 DashScope Omni 占位适配（未经真实云厂商 Key 实测），开启后云端语音模型直接调用本机 desktop_observe / desktop_act 两个精简工具，省去本地分段识别往返。默认关闭：未在设置里手动开启、未填 Key 或未勾选「音频流发送给服务商并计费」数据边界确认时，绝不创建任何外部 WebSocket 连接。所有工具调用一律桥回本机安全桌面服务：付款/删除原生确认、缓存 label 防洗白、幂等与只读权限原封不动执行，且网关按 call_id 去重防重放。断线、握手失败或服务端报错时自动切回本地离线语音管线并弹中文提示，不丢会话。设置→语音新增「极速云语音」卡片（Key 不回传明文，支持一键关闭回本地）。"
