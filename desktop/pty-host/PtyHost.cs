@@ -333,16 +333,16 @@ public static class PtyHost {
     if (s.Proc != IntPtr.Zero) { CloseHandle(s.Proc); s.Proc = IntPtr.Zero; }
   }
 
-  static void KillSession(object sid) {
+  static void KillSession(object sid, object rid) {
     string key = KeyOf(sid);
     PtySession s;
     lock (SessionsLock) {
-      if (!Sessions.ContainsKey(key)) { Send(new Dictionary<string, object> { { "ok", false }, { "error", "会话不存在：" + key } }); return; }
+      if (!Sessions.ContainsKey(key)) { Send(new Dictionary<string, object> { { "id", rid }, { "ok", false }, { "error", "会话不存在：" + key } }); return; }
       s = Sessions[key];
       Sessions.Remove(key);
     }
     CleanupSession(s, true);
-    Send(new Dictionary<string, object> { { "ok", true }, { "killed", s.SessionIdObj }, { "pid", s.Pid } });
+    Send(new Dictionary<string, object> { { "id", rid }, { "ok", true }, { "killed", s.SessionIdObj }, { "pid", s.Pid } });
   }
 
   static void CloseAll() {
@@ -407,7 +407,7 @@ public static class PtyHost {
           int hr = ResizePseudoConsole(s.Hpc, new COORD(Math.Max(20, cols), Math.Max(5, rows)));
           Send(new Dictionary<string, object> { { "id", rid }, { "ok", hr == 0 } });
         } else if (cmd == "kill") {
-          KillSession(Arg(req, "sessionId"));
+          KillSession(Arg(req, "sessionId"), rid);
         } else if (cmd == "list") {
           var list = new List<Dictionary<string, object>>();
           lock (SessionsLock) {

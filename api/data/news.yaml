@@ -1,4 +1,12 @@
 news:
+  - id: "rt-release-voice-codex-stability-package"
+    title: "语音与编码体验整合验收包：修复实时语音插话打断后专用会话流未取消问题"
+    description: "整合验收语音与编码对标系列能力并出具正式便携 ZIP（基础包默认不含下载型大模型，较原基线仅增约 7.46MB）。整合测试中修复一处真实插话回归：实时语音走独立 desktop-voice 专用会话时，开口插话（barge-in）、停止词或暂停事件只取消了旧的主聊天流而未取消专用会话的语音流，导致打断后新指令偶发无法发出；现已统一在打断/停止/暂停事件里同步取消专用语音流与旧聊天流，实测插话停声取消耗时 19ms、旧模型流真实中止并自动进入新回合。新增实时语音全链路验收脚本与正式包综合验收脚本，所有测试进程只按 PID 与临时解压目录前缀清理，不触碰用户已有实例。"
+    type: "enhance"
+    date: "2026-12-25"
+    tags: ["语音体验", "插话打断", "稳定性", "便携包"]
+    version: "v2.8.16"
+    pr_number: null
   - id: "codex-parity-pty-patch-and-real-rollback"
     title: "Codex 编码体验对标：持久 PTY 终端、apply_patch 补丁兼容层与真实回退入口"
     description: "新增持久终端工具 exec_command / write_stdin（C# 独立 pty-host.exe，Win32 ConPTY + Job Object 进程树托管）：同一 session_id 内 cd 目录与环境变量跨命令保留，支持交互脚本输入与 64KB 输出截断，宿主关闭或异常崩溃后子 shell 进程树 0 残留。新增 apply_patch 工具支持 Codex 标准补丁格式，精确匹配优先、缩进/空白漂移模糊匹配仅唯一命中才应用、多处歧义带候选行号拒绝盲改、越界与 .git 路径拦截、全量预演原子落盘。工作区「变更」面板新增整文件工作区回退按钮（明示粒度、确认后真实执行 git checkout 并刷新 diff，未跟踪文件绝不删除）；消息旁新增「回退到本轮之前」入口（确认后调真实 /undo 撤回会话分支并刷新界面，明示只回退对话记录不回滚磁盘文件）。三件套均按需 deferred 加载，支持独立开关关闭。同时修复会话 undo 与检查点恢复只移分支指针却不同步模型上下文消息的存量缺陷。"

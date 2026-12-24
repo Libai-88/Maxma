@@ -38,6 +38,7 @@ describe("持久 PTY 工具（exec_command / write_stdin）与注册开关", () 
     const prevData = process.env.MAXMA_DATA_DIR;
     const prevTty = process.env.MAXMA_TERMINAL_PTY;
     const prevPatch = process.env.MAXMA_APPLY_PATCH;
+    const prevParser = process.env.MAXMA_PATCH_PARSER;
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "rt07-reg-"));
     try {
       process.env.MAXMA_DATA_DIR = tmp;
@@ -64,10 +65,25 @@ describe("持久 PTY 工具（exec_command / write_stdin）与注册开关", () 
       const ttyOff = buildSessionCustomTools(tmp, undefined, session, {});
       expect(ttyOff.find((t) => t.name === "exec_command")).toBeUndefined();
       expect(ttyOff.find((t) => t.name === "apply_patch")).toBeDefined();
+      // MAXMA_PATCH_PARSER=legacy 关闭 Codex apply_patch，回退仅保留原有 code_apply_patch/edit
+      process.env.MAXMA_TERMINAL_PTY = "on";
+      process.env.MAXMA_PATCH_PARSER = "legacy";
+      const legacyPatch = buildSessionCustomTools(tmp, undefined, session, {});
+      expect(legacyPatch.find((t) => t.name === "apply_patch")).toBeUndefined();
+      expect(legacyPatch.find((t) => t.name === "exec_command")).toBeDefined();
+      expect(legacyPatch.find((t) => t.name === "code_apply_patch")).toBeDefined();
+      // 异常态：desktop-agent.json 损坏 JSON 或 pid 不存在时三个工具均不注册也不抛错
+      delete process.env.MAXMA_PATCH_PARSER;
+      fs.writeFileSync(path.join(tmp, "api", "data", "desktop-agent.json"), "{bad json");
+      expect(() => buildSessionCustomTools(tmp, undefined, session, {})).not.toThrow();
+      expect(buildSessionCustomTools(tmp, undefined, session, {}).find((t) => t.name === "exec_command")).toBeUndefined();
+      fs.writeFileSync(path.join(tmp, "api", "data", "desktop-agent.json"), JSON.stringify({ port: 45678, secret: "s".repeat(48), pid: 99999999 }));
+      expect(buildSessionCustomTools(tmp, undefined, session, {}).find((t) => t.name === "apply_patch")).toBeUndefined();
     } finally {
       if (prevData === undefined) delete process.env.MAXMA_DATA_DIR; else process.env.MAXMA_DATA_DIR = prevData;
       if (prevTty === undefined) delete process.env.MAXMA_TERMINAL_PTY; else process.env.MAXMA_TERMINAL_PTY = prevTty;
       if (prevPatch === undefined) delete process.env.MAXMA_APPLY_PATCH; else process.env.MAXMA_APPLY_PATCH = prevPatch;
+      if (prevParser === undefined) delete process.env.MAXMA_PATCH_PARSER; else process.env.MAXMA_PATCH_PARSER = prevParser;
       fs.rmSync(tmp, { recursive: true, force: true });
     }
   });
