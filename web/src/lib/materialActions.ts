@@ -34,6 +34,15 @@ export async function deliverMaterial(
   if (!isCurrent()) return
   if (!sessionId || material.sessionId !== sessionId) throw new Error('材料不属于当前会话')
   if (target === 'chat') {
+    if (material.kind === 'image') {
+      if (!/^data:image\/[a-z0-9.+-]+;base64,/i.test(material.content)) throw new Error('材料不是可插入的图片')
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('maxma:add-image-ref', {
+          detail: { dataUrl: material.content, label: material.title, sessionId },
+        }))
+      }
+      return
+    }
     const item = materialToContextItem(material, sessionId)
     if (!item) throw new Error('只有非空文字材料可以加入对话')
     emitContextItem(item)

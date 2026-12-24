@@ -27,8 +27,8 @@ function turns(label: string): ChatTurn[] {
 }
 
 describe('R15 Pane 注册表收敛与 props 隔离', () => {
-  test('Pane 数量不增加，WorkbenchTab / popout / 可用 tabs 全部由注册表派生', () => {
-    expect(WORKBENCH_PANES).toHaveLength(10)
+  test('Pane 数量收敛为 9（素材/材料合并为资料），WorkbenchTab / popout / 可用 tabs 全部由注册表派生', () => {
+    expect(WORKBENCH_PANES).toHaveLength(9)
     expect([...WORKBENCH_TAB_SET].sort()).toEqual([...DEFAULT_PANE_ORDER].sort())
     expect([...POPOUT_PANE_SET].sort()).toEqual([...POPOUT_PANES].sort())
     const webOnly = availableWorkbenchTabs({ desktop: false, browser: false })

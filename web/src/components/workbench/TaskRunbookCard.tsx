@@ -144,7 +144,7 @@ export function TaskRunbookCard({
                     </Button>
                   </div>
                 ))}
-                {materialIds.length > 12 && <span className="text-micro text-muted-foreground">其余 {materialIds.length - 12} 份材料可在材料面板中选择</span>}
+                {materialIds.length > 12 && <span className="text-micro text-muted-foreground">其余 {materialIds.length - 12} 份资料可在「资料」面板查看</span>}
               </div>
             </div>
           )}

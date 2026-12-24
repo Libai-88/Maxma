@@ -465,9 +465,9 @@ export function DesignCanvasPane({
         if (!content) throw new Error('选区无法生成图片')
         return { kind: 'image', title, source, content }
       })
-      if (captured) setNotice(`已保存选区「${captured.title}」`)
+      if (captured) setNotice(`已存到本会话资料「${captured.title}」`)
     } catch (error) {
-      setNotice(error instanceof Error ? error.message : '存入材料库失败')
+      setNotice(error instanceof Error ? error.message : '存到本会话资料失败')
     } finally {
       setBusy(false)
     }

@@ -148,7 +148,7 @@ function Navigation({ onToggleSessions, onOpenPalette, mode, onDismiss }: Sideba
             {!collapsed && '会话'}
             {hasStreaming && <StatusDot tone="primary" pulse label="正在生成" />}
           </button>
-          {hasFeature('cowork') && <NavRow to="/cowork" label="任务" icon={ClipboardList} active={isActive('/cowork')} collapsed={collapsed} />}
+          {hasFeature('cowork') && <NavRow to="/cowork" label="项目任务" icon={ClipboardList} active={isActive('/cowork')} collapsed={collapsed} />}
         </div>
         <div className="flex flex-col border-t border-[var(--nd-rule)] pt-3" role="group" aria-label="模型与工具">
           <NavRow to="/providers" label="模型" icon={Cpu} active={isActive('/providers')} collapsed={collapsed} />

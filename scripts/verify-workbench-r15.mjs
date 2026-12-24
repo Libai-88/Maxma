@@ -344,7 +344,7 @@ async function main() {
   }
 
   // 材料面板：来源域名与研究引用信息
-  await clickChipOrOpenPane("materials", "材料");
+  await clickChipOrOpenPane("materials", "资料");
   await sleep(1200);
   const matCheck = await js((mid) => {
     const card = document.querySelector(`[data-material-id="${mid}"]`);
@@ -530,7 +530,7 @@ async function main() {
   await sleep(200);
 
   // ── Phase 5：sessionTabs/宽度/顺序持久化在真实 reload 后不丢 ──
-  await clickChipOrOpenPane("materials", "材料");
+  await clickChipOrOpenPane("materials", "资料");
   await js(() => {
     const sep = document.querySelector('[role="separator"][aria-label="调整工作台宽度"]');
     sep.focus();

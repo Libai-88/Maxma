@@ -26,7 +26,7 @@ interface AssetState {
   /** 最近一次写入 IndexedDB 是否成功；失败时素材仍可在本次会话使用。 */
   persisted: boolean
   deliveries: AssetDelivery[]
-  load: () => Promise<void>
+  load: (force?: boolean) => Promise<void>
   upsert: (asset: WorkbenchAsset) => Promise<void>
   remove: (id: string) => Promise<void>
   queueDelivery: (assetId: string, target: AssetDeliveryTarget, sessionKey: string) => string | null
@@ -37,8 +37,8 @@ interface AssetState {
 let loadPromise: Promise<void> | null = null
 
 export const useAssetStore = create<AssetState>()((set, get) => {
-  async function load(): Promise<void> {
-    if (get().loaded) return
+  async function load(force = false): Promise<void> {
+    if (get().loaded && !force) return
     if (loadPromise) return loadPromise
     set({ loading: true })
     loadPromise = (async () => {

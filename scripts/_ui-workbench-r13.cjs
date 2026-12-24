@@ -98,8 +98,8 @@ module.exports = async function verifyR13({
   await setInput(win, address, fixtureUrl);
   await js(win, `document.querySelector(${q(address)}).closest('form').requestSubmit()`);
   await waitBrowser((state) => state.url === fixtureUrl && state.visible && !state.loading, "R13 native screenshot page", 12_000);
-  const saveButton = 'button[aria-label="将网页截图存入材料库"]';
-  const success = "网页截图已存入材料库";
+  const saveButton = 'button[aria-label="将网页截图存到本会话"]';
+  const success = "网页截图已存到本会话资料";
   const surfaceUnavailable = /Current display surface not available for capture|浏览器页面尚未产生可截图帧/i;
   const attempts = [];
   result.checks.browserScreenshotMaterial = { attempts };
@@ -417,7 +417,7 @@ module.exports = async function verifyR13({
     result.checks.revisionConflict = { base: first.revision, winner: advanced.revision, rejected: stale.error.code };
 
     stage("delete");
-    await clickTab(win, "材料");
+    await clickTab(win, "资料");
     const row = `[data-material-id="${materialId}"]`;
     await waitFor(win, `document.querySelector(${q(row)})`, "R13 material row", 12_000);
     await clickButton(win, `(button) => button.closest(${q(row)}) && button.getAttribute('aria-label') === ${q(`删除材料 ${fixtureTitle}`)}`);

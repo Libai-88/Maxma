@@ -49,7 +49,7 @@ interface LauncherCommand {
 
 const PAGE_COMMANDS: Array<Omit<LauncherCommand, 'run'> & { to: string }> = [
   { id: 'chat', label: '对话', hint: '回到当前对话', group: '工作', icon: MessageSquare, to: '/' },
-  { id: 'cowork', label: '任务', hint: '任务与执行计划', group: '工作', icon: ClipboardList, to: '/cowork', feature: 'cowork' },
+  { id: 'cowork', label: '项目任务', hint: '项目级任务与执行计划', group: '工作', icon: ClipboardList, to: '/cowork', feature: 'cowork' },
   { id: 'providers', label: '模型', hint: '渠道、路由与密钥', group: '工作', icon: Cpu, to: '/providers' },
   { id: 'memory', label: '记忆', hint: '人格、项目与会话事实', group: '工作', icon: Brain, to: '/memory', feature: 'memory' },
   { id: 'soul', label: '角色设定', hint: '人格档案与激活', group: '工作', icon: UserRound, to: '/soul', feature: 'memory' },

@@ -527,7 +527,7 @@ export function FilePreview({
             </Button>
           )}
           {onSaveAsset && (
-            <Button variant="ghost" size="icon-xs" aria-label="存入素材库" title="存入素材库" onClick={() => onSaveAsset(active)}>
+            <Button variant="ghost" size="icon-xs" aria-label="收藏到资料" title="收藏到资料（跨会话可用）" onClick={() => onSaveAsset(active)}>
               <LibraryBig className="size-3.5" />
             </Button>
           )}

@@ -289,10 +289,10 @@ export function KannaSidebar({
           )}
 
           <nav className="kanna-section" aria-label="页面导航">
-            {!collapsed && <span className="kanna-section-label">工作区</span>}
+            {!collapsed && <span className="kanna-section-label">导航</span>}
             <KannaNavRow to="/" label="对话" icon={MessageSquare} active={isActive('/')} collapsed={collapsed} />
             {hasFeature('cowork') && (
-              <KannaNavRow to="/cowork" label="任务" icon={ClipboardList} active={isActive('/cowork')} collapsed={collapsed} />
+              <KannaNavRow to="/cowork" label="项目任务" icon={ClipboardList} active={isActive('/cowork')} collapsed={collapsed} />
             )}
             <KannaNavRow to="/providers" label="模型" icon={Cpu} active={isActive('/providers')} collapsed={collapsed} />
             {hasFeature('memory') && (

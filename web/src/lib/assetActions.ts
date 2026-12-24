@@ -78,7 +78,7 @@ function buildAssetRecord(input: Omit<WorkbenchAsset, 'version' | 'createdAt' | 
     createdAt: Date.now(),
     ...input,
   })
-  if (!record) throw new Error('素材信息不完整，无法存入素材库')
+  if (!record) throw new Error('资料信息不完整，无法加入资料库')
   return record
 }
 
@@ -152,7 +152,7 @@ export async function saveWorkspaceFileToLibrary(input: WorkspaceAssetInput): Pr
   const ext = assetExtension(input.name)
   if (IMAGE_EXTENSIONS.has(ext)) {
     const blob = await api.workspaceBlob(input.rootId, input.relativePath)
-    if (blob.size > 20 * 1024 * 1024) throw new Error('图片超过 20MB，请先压缩后再存入素材库')
+    if (blob.size > 20 * 1024 * 1024) throw new Error('图片超过 20MB，请先压缩后再导入资料库')
     const mime = blob.type.startsWith('image/') ? blob.type : guessAssetMime(input.name)
     const typed = new Blob([await blob.arrayBuffer()], { type: mime })
     const prepared = await prepareAssetImage(await readFileAsDataUrl(typed))

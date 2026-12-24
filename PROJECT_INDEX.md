@@ -6,6 +6,8 @@
 
 ## 入口
 
+- [CONTEXT.md](CONTEXT.md) — 已拍板的领域词汇（资料/本会话/已收藏、工作区、项目任务）
+- [语音输入、液态悬浮球与桌面语音控制工程计划](.openbitfun/plans/voice-companion-and-desktop-control.plan.md) — VP-00～VP-04 进度台账、接口契约、动效与打包规范
 - [README.md](README.md) — 安装、启动与使用入口
 - [docs/00-当前架构.md](docs/00-当前架构.md) — 当前架构与数据流
 - [docs/security-contract.md](docs/security-contract.md) — 安全边界
@@ -85,7 +87,7 @@ web/src/main.tsx
 ### 工作台
 
 - `components/workbench/WorkbenchHost.tsx` 负责 Pane 布局、拖拽调宽、最大化与窄窗覆盖；`panes.ts` 是 Pane 名称、图标、分组与懒加载器的唯一注册表（`rememberVisitedPane` 去重加入、`closeOpenPane` 移除并选相邻页签）；`paneProps.ts` 提供统一上下文；`WorkbenchPaneShell.tsx` 负责未关闭页签的切换保活与独立错误边界；`PaneOrderStrip.tsx` 只渲染已打开页签并提供逐个关闭入口，关闭页签或工作台立即卸载面板。桌面主窗口与独立弹出窗口由 `desktop/electron/window-sync.cjs` 做联动缩放。
-- Pane 覆盖推理、任务、设计画布、演示、文件、变更、命令与内置浏览器；文件 Pane 支持工作区根管理、懒加载文件树、预览、CodeMirror 编辑、文档索引、Git 变更与命令运行器。
+- Pane 共 9 个：推理、任务与决策、设计画布、演示、**资料**（`materials`）、文件、变更、命令与内置浏览器。原「素材」「材料」两个面板已合并为 `MaterialsPane.tsx` 的统一资料列表：按「本会话 / 已收藏」与类型筛选、统一搜索，底层仍分别复用会话材料表与前端素材 IndexedDB（不新增存储、不丢 `materialId` 溯源与 `material_*` 工具）；旧持久化 `activeTab/sessionTabs = 'assets'` 自动映射到 `'materials'`。各来源入库按钮统一为「收藏到资料」（跨会话）与「存到本会话」（AI 可读、带来源）。左侧 Kanna 侧栏分组标题为「导航」，`/cowork` 入口为「项目任务」；工作台的 workspace 分组名为「资料与文件」。文件 Pane 支持工作区根管理、懒加载文件树、预览、CodeMirror 编辑、文档索引、Git 变更与命令运行器。
 - `components/workbench/workspaceDraftCache.ts` 按工作区根缓存打开的 tab、编辑状态与未保存草稿，切会话/离开对话页或刷新后恢复，保存、丢弃或切换根时清理；Office 预览中选中的段落/单元格只经显式选区进入对话上下文。
 - 命令运行器支持主动停止进程树与按次放行网络命令；长任务请求（`/workspace/run`、`/git/push`、`/git/pr`）使用独立的长超时。
 - 文件、变更、命令面板通过 `workspaceRootsBus.ts` 同步工作区根列表变更；`changesModel.ts` 负责变更路径与分批暂存（重命名会同时带上旧路径）。

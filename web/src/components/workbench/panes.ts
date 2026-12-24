@@ -16,7 +16,6 @@ import {
   Frame,
   GitCompareArrows,
   Globe2,
-  Boxes,
   LibraryBig,
   ListChecks,
   Brain,
@@ -40,7 +39,7 @@ export interface WorkbenchPaneGroupMeta {
 export const WORKBENCH_PANE_GROUPS: readonly WorkbenchPaneGroupMeta[] = [
   { id: 'conversation', label: '对话' },
   { id: 'design', label: '设计' },
-  { id: 'workspace', label: '工作区' },
+  { id: 'workspace', label: '资料与文件' },
   { id: 'browse', label: '网页' },
 ] as const
 
@@ -68,8 +67,7 @@ const PANE_UI: Record<WorkbenchTab, { icon: LucideIcon; load: () => Promise<{ de
   tasks: { icon: ListChecks, load: () => import('./TasksPane').then((module) => ({ default: module.TasksPane })) },
   canvas: { icon: Frame, load: () => import('./design/DesignCanvasPane').then((module) => ({ default: module.DesignCanvasPane })) },
   deck: { icon: Presentation, load: () => import('./deck/DeckPane').then((module) => ({ default: module.DeckPane })) },
-  assets: { icon: LibraryBig, load: () => import('./AssetsPane').then((module) => ({ default: module.AssetsPane })) },
-  materials: { icon: Boxes, load: () => import('./MaterialsPane').then((module) => ({ default: module.MaterialsPane })) },
+  materials: { icon: LibraryBig, load: () => import('./MaterialsPane').then((module) => ({ default: module.MaterialsPane })) },
   files: { icon: FolderClosed, load: () => import('./FilesPane').then((module) => ({ default: module.FilesPane })) },
   changes: { icon: GitCompareArrows, load: () => import('./ChangesPane').then((module) => ({ default: module.ChangesPane })) },
   commands: { icon: SquareTerminal, load: () => import('./CommandPane').then((module) => ({ default: module.CommandPane })) },
