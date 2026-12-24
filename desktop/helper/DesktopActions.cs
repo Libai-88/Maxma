@@ -106,11 +106,21 @@ public static class DesktopActions {
 
   public static Dictionary<string, object> Invoke(string targetId, long expectedWindow) {
     // 原生 UIA Pattern 按目标窗口子树内 RuntimeId 点对点调用，不注入鼠标键盘，真人切窗不影响定位（坐标类写操作仍保留 EnsureForeground 守卫）
+    var swInv = System.Diagnostics.Stopwatch.StartNew();
     UiaControls.TokenEntry entry;
     AutomationElement el = ResolveElement(targetId, out entry);
+    long resolveMs = swInv.ElapsedMilliseconds;
+    var swGet = System.Diagnostics.Stopwatch.StartNew();
     string patternUsed = "";
     object pat;
-    if (el.TryGetCurrentPattern(InvokePattern.Pattern, out pat)) { ((InvokePattern)pat).Invoke(); patternUsed = "invoke"; }
+    long invokeCallMs = 0, getPatMs = 0;
+    if (el.TryGetCurrentPattern(InvokePattern.Pattern, out pat)) {
+      getPatMs = swGet.ElapsedMilliseconds;
+      var swDo = System.Diagnostics.Stopwatch.StartNew();
+      ((InvokePattern)pat).Invoke();
+      invokeCallMs = swDo.ElapsedMilliseconds;
+      patternUsed = "invoke";
+    }
     else if (el.TryGetCurrentPattern(TogglePattern.Pattern, out pat)) { ((TogglePattern)pat).Toggle(); patternUsed = "toggle"; }
     else if (el.TryGetCurrentPattern(SelectionItemPattern.Pattern, out pat)) { ((SelectionItemPattern)pat).Select(); patternUsed = "select"; }
     else if (el.TryGetCurrentPattern(ExpandCollapsePattern.Pattern, out pat)) {
@@ -120,10 +130,12 @@ public static class DesktopActions {
     } else throw new HelperError("unsupported_desktop", "该控件不支持 Invoke/Toggle/Select 原生模式，可改用 click 坐标兜底");
 
     // 动作后等待界面响应：事件信号提前唤醒，无事件时超时兜底
+    var swWait = System.Diagnostics.Stopwatch.StartNew();
     try { UiaSignalHub.WaitForChange(80); } catch { Thread.Sleep(40); }
-    IntPtr fg = GetForegroundWindow();
+    long waitMs = swWait.ElapsedMilliseconds;
     return new Dictionary<string, object> {
       { "invoked", true }, { "pattern", patternUsed }, { "targetId", targetId },
+      { "resolveMs", resolveMs }, { "getPatMs", getPatMs }, { "invokeCallMs", invokeCallMs }, { "waitMs", waitMs },
       { "window", UiaControls.DescribeWindow(new IntPtr(entry.hwnd)) }
     };
   }

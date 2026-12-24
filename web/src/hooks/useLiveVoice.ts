@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { SpeechSentenceBuffer } from '../lib/speech-tts'
-import { getModelSelection } from '../lib/modelSelection'
+import { currentLiveSendArgs, isLiveDedicatedEnabled } from '../lib/liveFastModel'
+import { VoiceAgentClient } from '../lib/voiceAgentClient'
 import type { ParsedRef } from '../utils/references'
 import type { VoiceTranscribeEvent } from '../types/desktop'
 
@@ -63,6 +64,37 @@ export function useLiveVoice({ chat }: { sessionId?: string; chat: LiveChatPort 
   const flushedTurnRef = useRef(false)
   const chatRef = useRef(chat)
   chatRef.current = chat
+  const agentRef = useRef<VoiceAgentClient | null>(null)
+  const dedicatedActiveRef = useRef(false)
+
+  const getOrCreateAgent = useCallback(() => {
+    if (!agentRef.current) {
+      agentRef.current = new VoiceAgentClient({
+        onDelta: (full, delta) => {
+          const key = sessionKeyRef.current
+          if (!activeRef.current || !key || phaseRef.current === 'paused') return
+          setLocalReplyText(full)
+          const sents = bufRef.current.pushDelta(delta)
+          for (const s of sents) void bridge?.speak(s, { live: true, sessionKey: key })
+          if (sents.length > 0) bridge?.setLiveBusy?.(key, 'speaking')
+        },
+        onDone: (full) => {
+          dedicatedActiveRef.current = false
+          const key = sessionKeyRef.current
+          if (!activeRef.current || !key || phaseRef.current === 'paused') return
+          if (full) setLocalReplyText(full)
+          const rest = bufRef.current.flush()
+          for (const s of rest) void bridge?.speak(s, { live: true, sessionKey: key })
+          bridge?.setLiveBusy?.(key, 'idle')
+        },
+        onError: () => {
+          // sendTurn catch 中负责回退/恢复 listening，此处仅清理专用标志
+          dedicatedActiveRef.current = false
+        },
+      })
+    }
+    return agentRef.current
+  }, [bridge])
   const mountedRef = useRef(true)
 
   const releaseMic = useCallback(() => {
@@ -128,6 +160,8 @@ export function useLiveVoice({ chat }: { sessionId?: string; chat: LiveChatPort 
     bufRef.current = new SpeechSentenceBuffer()
     turnIdRef.current = ''
     expectingTurnRef.current = false
+    dedicatedActiveRef.current = false
+    agentRef.current?.cancel()
     if (key) void bridge?.stopLiveVoice?.(key)
     void bridge?.stopSpeaking()
     setPhase('idle')
@@ -194,6 +228,8 @@ export function useLiveVoice({ chat }: { sessionId?: string; chat: LiveChatPort 
     turnIdRef.current = ''
     spokenLenRef.current = 0
     expectingTurnRef.current = false
+    dedicatedActiveRef.current = false
+    agentRef.current?.cancel()
     void bridge?.stopSpeaking()
     chatRef.current.cancel()
     if (key) bridge?.setLiveBusy?.(key, 'idle')
@@ -224,8 +260,26 @@ export function useLiveVoice({ chat }: { sessionId?: string; chat: LiveChatPort 
           spokenLenRef.current = 0
           flushedTurnRef.current = false
           expectingTurnRef.current = true
-          const sel = getModelSelection()
-          chatRef.current.send(ev.text, undefined, sel.providerId || undefined, sel.modelName || undefined)
+          const sendArgs = currentLiveSendArgs(ev.text)
+          if (isLiveDedicatedEnabled()) {
+            dedicatedActiveRef.current = true
+            const client = getOrCreateAgent()
+            void client.sendTurn(sendArgs[0], sendArgs[2], sendArgs[3]).catch((err) => {
+              dedicatedActiveRef.current = false
+              // 用户主动打断/停止触发的取消绝不重发，也不改当前相位
+              if ((err as { code?: string })?.code === 'cancelled') return
+              if (!activeRef.current || phaseRef.current === 'paused') return
+              // 专用会话尚未吐出任何内容即失败（如无渠道/WS不可用）时无缝回退原 chat.send
+              if (!(err as { streamedAny?: boolean })?.streamedAny) {
+                chatRef.current.send(...sendArgs)
+              } else {
+                bridge?.setLiveBusy?.(sessionKeyRef.current, 'idle')
+                setPhase('listening')
+              }
+            })
+          } else {
+            chatRef.current.send(...sendArgs)
+          }
           setPhase('thinking')
         } else if (ev.liveAction === 'stop') {
           bufRef.current.clear()
@@ -266,14 +320,14 @@ export function useLiveVoice({ chat }: { sessionId?: string; chat: LiveChatPort 
     }
     bridge.onEvent(handler)
     return () => bridge.offEvent(handler)
-  }, [bridge, releaseMic])
+  }, [bridge, releaseMic, getOrCreateAgent])
 
   const curTurn = chat.currentTurn
   const userTurns = chat.turns || []
   const activeTurn = curTurn || userTurns[userTurns.length - 1] || null
   const activeAnswer = extractAnswerText(activeTurn)
   useEffect(() => {
-    if (!activeRef.current || phaseRef.current === 'paused' || phaseRef.current === 'idle') return
+    if (!activeRef.current || phaseRef.current === 'paused' || phaseRef.current === 'idle' || dedicatedActiveRef.current) return
     const key = sessionKeyRef.current
     if (!key || !activeTurn || !bridge) return
     if (expectingTurnRef.current && turnIdRef.current !== activeTurn.id) {
@@ -334,6 +388,8 @@ export function useLiveVoice({ chat }: { sessionId?: string; chat: LiveChatPort 
     return () => {
       mountedRef.current = false
       stop()
+      agentRef.current?.close()
+      agentRef.current = null
     }
   }, [stop])
 

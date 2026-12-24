@@ -171,22 +171,23 @@ function formatObserveText(data: Record<string, unknown>, maxControls: number, f
 }
 
 const ACT_PARAMS = {
-  type: 'object',
+  type: "object",
   additionalProperties: false,
-  required: ['action', 'requestKey'],
+  required: ["requestKey"],
   properties: {
-    action: { type: 'string', enum: ['focus', 'invoke', 'click', 'scroll', 'type', 'press', 'wait', 'stop', 'open_app', 'maximize', 'restore'] },
-    requestKey: { type: 'string', minLength: 6, maxLength: 80 },
-    targetId: { type: 'string' },
-    x: { type: 'number' }, y: { type: 'number' },
-    button: { type: 'string', enum: ['left', 'right'] },
-    delta: { type: 'number' },
-    text: { type: 'string', maxLength: 4000 },
-    keys: { type: 'array', items: { type: 'string' }, maxItems: 4 },
-    ms: { type: 'integer', minimum: 50, maximum: 3000 },
-    appName: { type: 'string', maxLength: 100 },
-    expectedWindow: { type: 'integer', description: '窗口句柄；前台不符拒绝以防串点' },
-    riskLevel: { type: 'string', enum: ['normal', 'send', 'delete', 'payment'] },
+    action: { type: "string", enum: ["focus", "invoke", "click", "scroll", "type", "press", "wait", "stop", "open_app", "maximize", "restore"] },
+    requestKey: { type: "string", minLength: 6, maxLength: 80 },
+    targetId: { type: "string" },
+    x: { type: "number" }, y: { type: "number" },
+    button: { type: "string", enum: ["left", "right"] },
+    delta: { type: "number" },
+    text: { type: "string", maxLength: 4000 },
+    keys: { type: "array", items: { type: "string" }, maxItems: 4 },
+    ms: { type: "integer", minimum: 50, maximum: 3000 },
+    appName: { type: "string", maxLength: 60 },
+    expectedWindow: { type: "integer" },
+    riskLevel: { type: "string", enum: ["normal", "send", "delete", "payment"] },
+    steps: { type: "array", maxItems: 4, description: "宏2-4步,每项{action,targetId,text,keys,ms}", items: { type: "object" } },
   },
 } as const;
 
@@ -238,14 +239,15 @@ export function buildDesktopToolDescriptors(context: DesktopToolContext = {}): M
   const desktopAct: MaxmaToolDescriptor = {
     name: "desktop_act",
     label: "原生操作桌面",
-    description: "原生桌面操作：优先 invoke(targetId)（UIA 原生触发不动鼠标）；type 传 targetId 优先原生设值；requestKey 幂等防重；open_app 限白名单。",
+    description: "原生桌面动作或 steps 宏：优先 invoke/原生设值，requestKey 幂等",
     parameters: ACT_PARAMS as unknown as Record<string, unknown>,
     approval: "write",
     resultBudget: { maxChars: 1600 },
     async execute(_toolCallId, params, signal) {
-      const action = String(params.action || "");
+      const isMacro = Array.isArray(params.steps) && params.steps.length > 0;
+      const action = isMacro ? 'macro' : String(params.action || "");
       const allowed = new Set(["focus", "invoke", "click", "scroll", "type", "press", "wait", "stop", "open_app", "maximize", "restore"]);
-      if (!allowed.has(action)) return fail("invalid_action", `非法 action: ${action}`, "invalid_input", "action 只能是白名单内动作。");
+      if (!isMacro && !allowed.has(action)) return fail("invalid_action", `非法 action: ${action}`, "invalid_input", "action 只能是白名单内动作，或改用 steps 宏。");
       const requestKey = typeof params.requestKey === "string" ? params.requestKey.trim() : "";
       if (requestKey.length < 6 || requestKey.length > 80) return fail("invalid_args", "requestKey 长度需 6–80 字符", "invalid_input", "为本次意图提供稳定唯一的 requestKey。");
       const mode = context.getPermissionMode?.() || "ask";
@@ -271,16 +273,17 @@ export function buildDesktopToolDescriptors(context: DesktopToolContext = {}): M
       if (!cfg) return fail("desktop_required", "desktop_required：未检测到桌面助手配置", "unavailable", "桌面控制仅在桌面端开启时可用。");
 
       const args: Record<string, unknown> = { permissionMode: mode };
+      if (isMacro) args.steps = params.steps;
       for (const k of ["targetId", "x", "y", "button", "delta", "text", "keys", "ms", "appName", "expectedWindow", "hwnd", "riskLevel", "targetLabel"] as const) {
         if (params[k] !== undefined) args[k] = params[k];
       }
       const reqId = `da-${sha(`${context.sessionId || "anon"}|${requestKey}`).slice(0, 32)}`;
 
       try {
-        const r = await callServer(cfg, action, args, reqId, action === "type" ? 25_000 : 18_000, signal);
-        if (!r.ok) return describeServerFailure(r, action);
+        const r = await callServer(cfg, action, args, reqId, isMacro ? 40_000 : action === "type" ? 25_000 : 18_000, signal);
+        if (!r.ok) return isMacro ? { content: [{ type: "text" as const, text: JSON.stringify({ ok: false, code: r.code || "macro_failed", error: r.error || "宏未完整执行" }) }], details: { ok: false, action: "macro", requestId: reqId, code: r.code || "macro_failed" } } : describeServerFailure(r, action);
         const d = r.data || {};
-        const summary = JSON.stringify({ ok: true, action, ...summarizeData(d) });
+        const summary = isMacro ? JSON.stringify({ ok: true, macroDone: d.macroDone, completedSteps: d.completedSteps, results: d.results }) : JSON.stringify({ ok: true, action, ...summarizeData(d) });
         return {
           content: [{ type: "text", text: summary.slice(0, 1500) + '\n提示：普通按钮结果已返回，无需截图确认；继续下一步前若目标区域可能变化再 desktop_observe。' }],
           details: { ok: true, action, requestId: reqId },

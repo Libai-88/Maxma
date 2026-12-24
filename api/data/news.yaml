@@ -1,4 +1,12 @@
 news:
+  - id: "voice-macro-steps-and-live-fast-model"
+    title: "桌面动作支持安全本地宏，语音新增专用快模型槽位与固定工具语音会话"
+    description: "desktop_act 新增可选 steps（2–4 步安全宏，一次 HTTP 调用在服务端串行完成）：仅放行 focus/invoke/type/click(带缓存label与坐标)/scroll/press(禁修饰键)/wait(≤800ms)，整组预检重算风险策略，删除/付款/发送/open_app/盲坐标 click 一律在执行前整组拒绝（不弹宏内确认、不被 riskLevel=normal 洗白）；每步及步骤间隔检查真人键鼠序号，一旦真人接管立即停止后续步骤并返回已完成步数。语音侧新增 maxma_live_fast_model 快模型槽位（设置→语音可选渠道/模型单独绑定，不影响主聊天模型，未配置自动回退当前界面模型），并让实时语音默认走独立 desktop-voice 专用会话（固定双工具、不走工具搜索、不污染主聊天上下文），带一键开关、失败无缝回退原聊天会话，插话打断即时取消且不重复发送。"
+    type: "feat"
+    date: "2026-12-25"
+    tags: ["桌面操控", "安全宏", "语音控制", "快速模型"]
+    version: "v2.8.16"
+    pr_number: null
   - id: "uia-incremental-snapshot-and-scroll-patterns"
     title: "桌面原生操控升级增量快照与稳定语义引用，重复观察省 96% 文本"
     description: "desktop_observe 默认开启增量模式（sinceSnapshot=true）：控件引用 id 改为稳定的「父路径+角色+名称+同级序号」哈希并在每次观察刷新最新 RuntimeId 映射，同一窗口重复观察只返回 +新增 / ~变更 / -消失 行，无变化仅回约 32 字符的 UNCHANGED（连续 8 次增量自动全量刷新防失忆，传 sinceSnapshot=false 可随时取全量）。实测 5 次连续观察模型侧文本从 11,571 字符降到 449 字符（省 96.1%）。同时补全离屏控件先 ScrollItemPattern.ScrollIntoView 滚入再 Invoke（不动鼠标、不依赖前台焦点）、Grid/Table 表格前几行文本与 TextPattern 正文摘要，并引入 UIA 结构变化事件信号辅助动作后等待（50ms 轮询兜底、退订零句柄泄漏），稀疏画布窗口才追加可显式截图提示。"

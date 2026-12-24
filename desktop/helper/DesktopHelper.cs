@@ -102,6 +102,8 @@ public static class DesktopHelper {
       }
     });
     stdinThread.IsBackground = true;
+    // UIA 跨进程模式调用（Invoke/ValuePattern）在 STA + CLR COM 消息泵下走正常封送，避免 MTA 每次约 4s 的 RPC 超时等待
+    stdinThread.SetApartmentState(ApartmentState.STA);
     stdinThread.Start();
 
     StdinClosed.Wait();
@@ -228,6 +230,9 @@ public static class DesktopHelper {
         if (req.ContainsKey("sinceSnapshot") && req["sinceSnapshot"] != null) { try { sinceSnap = Convert.ToBoolean(req["sinceSnapshot"]); } catch { } }
         return UiaControls.Snapshot(targetH.ToInt64(), excludePid, IntArg(req, "maxControls", 96), sinceSnap);
       }
+      case "signal-cleanup":
+        UiaSignalHub.Cleanup();
+        return new Dictionary<string, object> { { "cleaned", true } };
       case "wait-change":
         return UiaSignalHub.WaitForChange(IntArg(req, "ms", 200));
       case "invoke":

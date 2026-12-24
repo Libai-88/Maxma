@@ -273,7 +273,7 @@ public static class UiaControls {
       }
     }
 
-    try { UiaSignalHub.EnsureSubscription(h, root); } catch { }
+    try { if (Environment.GetEnvironmentVariable("MAXMA_UIA_NO_SIGNAL") != "1") UiaSignalHub.EnsureSubscription(h, root); } catch { }
 
     var winInfo = DescribeWindow(h);
     var bDict = winInfo["bounds"] as Dictionary<string, object>;
