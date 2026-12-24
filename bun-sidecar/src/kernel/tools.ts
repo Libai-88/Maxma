@@ -141,7 +141,7 @@ export function buildPiCustomTools(
     ...(isDesktopAgentAvailable() && process.env.MAXMA_TERMINAL_PTY !== "off"
       ? [execCommandTool(getSessionTerminalManager(canvas?.sessionId || "__default__", cwd), cwd), writeStdinTool(getSessionTerminalManager(canvas?.sessionId || "__default__", cwd))]
       : []),
-    ...(isDesktopAgentAvailable() && cwd && process.env.MAXMA_APPLY_PATCH !== "off" ? [codexApplyPatchTool(cwd)] : []),
+    ...(isDesktopAgentAvailable() && cwd && process.env.MAXMA_APPLY_PATCH !== "off" && process.env.MAXMA_PATCH_PARSER !== "legacy" ? [codexApplyPatchTool(cwd)] : []),
     webSearchTool(canvas ? { sessionId: canvas.sessionId } : undefined),
     webFetchTool(canvas ? { sessionId: canvas.sessionId } : undefined),
     ...(canvas ? [askUserTool(canvas)] : []),

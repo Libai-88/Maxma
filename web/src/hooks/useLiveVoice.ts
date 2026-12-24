@@ -221,6 +221,12 @@ export function useLiveVoice({ chat }: { sessionId?: string; chat: LiveChatPort 
     else void startFresh()
   }, [resume, startFresh, stop])
 
+  const cancelTurnStreams = useCallback(() => {
+    dedicatedActiveRef.current = false
+    agentRef.current?.cancel()
+    chatRef.current.cancel()
+  }, [])
+
   const interrupt = useCallback(() => {
     const key = sessionKeyRef.current
     bufRef.current.clear()
@@ -228,13 +234,11 @@ export function useLiveVoice({ chat }: { sessionId?: string; chat: LiveChatPort 
     turnIdRef.current = ''
     spokenLenRef.current = 0
     expectingTurnRef.current = false
-    dedicatedActiveRef.current = false
-    agentRef.current?.cancel()
+    cancelTurnStreams()
     void bridge?.stopSpeaking()
-    chatRef.current.cancel()
     if (key) bridge?.setLiveBusy?.(key, 'idle')
     if (activeRef.current) setPhase('listening')
-  }, [bridge])
+  }, [bridge, cancelTurnStreams])
 
   useEffect(() => {
     if (!bridge) return
@@ -285,7 +289,7 @@ export function useLiveVoice({ chat }: { sessionId?: string; chat: LiveChatPort 
           bufRef.current.clear()
           turnIdRef.current = ''
           expectingTurnRef.current = false
-          chatRef.current.cancel()
+          cancelTurnStreams()
           releaseMic()
           setPhase('paused')
         }
@@ -298,13 +302,13 @@ export function useLiveVoice({ chat }: { sessionId?: string; chat: LiveChatPort 
           turnIdRef.current = ''
           spokenLenRef.current = 0
           expectingTurnRef.current = false
-          chatRef.current.cancel()
+          cancelTurnStreams()
           setPhase('listening')
           return
         }
         if (ev.state === 'paused') {
           releaseMic()
-          chatRef.current.cancel()
+          cancelTurnStreams()
           setPhase('paused')
         } else if (ev.state === 'listening' || ev.state === 'idle') {
           if (activeRef.current) setPhase('listening')
@@ -320,7 +324,7 @@ export function useLiveVoice({ chat }: { sessionId?: string; chat: LiveChatPort 
     }
     bridge.onEvent(handler)
     return () => bridge.offEvent(handler)
-  }, [bridge, releaseMic, getOrCreateAgent])
+  }, [bridge, releaseMic, getOrCreateAgent, cancelTurnStreams])
 
   const curTurn = chat.currentTurn
   const userTurns = chat.turns || []

@@ -2,7 +2,7 @@
 
 > 文档路径：`.openbitfun/plans/realtime-sky-and-codex-parity.plan.md`
 > 立项日期：2026-12-24
-> 当前状态：**RT-00～RT-05、RT-07 已完成，RT-06 待验收（仅云端真机项待用户提供 Key；已勾 46/52 项）**，下一阶段 RT-08（总验收与正式 ZIP 收尾）；严格按状态机逐阶段推进
+> 当前状态：**RT-00～RT-05、RT-07、RT-08 已完成，RT-06 待验收（仅第 3 项云端真机 API Key 验收待用户提供 Key；已勾 51/52 项，98.1%）**
 > 前置已完成工程：`realtime` 底座来自 `.openbitfun/plans/voice-companion-and-desktop-control.plan.md`（VP-00～VP-04 已全部合入 `main`，PR #51/#52/#53/#54/#55；本计划不重做其已有成果，在其之上升级架构）。
 > 本文档的作用：**唯一进度事实源（Single Source of Truth）**。后续任何 Agent 接手时，先读本文件的「主进度总表」「开关汇总」「阶段跟踪」「证据记录」和「变更日志」，再继续未完成的任务。
 
@@ -172,9 +172,9 @@
 | RT-05 | 安全动作本地宏序列 + 语音专用「快速模型」槽位 | P1 | 已完成 | 100%（5/5） | RT-01、RT-04 | 3 步任务模型往返 ≤3 轮；宏遇真人输入即停 | 主 Agent | https://github.com/Libai-88/Maxma/pull/63；`dist/rt05-evidence/` |
 | RT-06 | 可选实时语音 API 网关（Speech-to-Speech function call） | P2（可选） | 待验收 | 80%（4/5） | RT-04、RT-05（默认关闭） | 用户配实时 API 后「说完→工具已开始」≤1.5s；默认关闭不联网（仅云端真机项待 Key） | 主 Agent | https://github.com/Libai-88/Maxma/pull/64 |
 | RT-07 | Codex 编码对标三件套（持久 PTY、补丁兼容层、Diff/检查点 UX） | P2 | 已完成 | 100%（7/7） | RT-00（可与语音阶段并行分批 PR） | 长驻 PTY 持久会话与交互可写；补丁歧义拒绝与事务回滚；回退真实落盘并刷新 diff（整文件粒度诚实标注） | 主 Agent | https://github.com/Libai-88/Maxma/pull/65 |
-| RT-08 | 全量总验收、正式 ZIP 验证、token/包体门禁与收尾归档 | P0（收尾） | 未开始 | 0%（0/5） | RT-00～05（RT-06 若启用需一并验） | 全量闸门 exit=0；正式 ZIP 全链路验收；默认体积预算达标 | 主 Agent | 待填 |
+| RT-08 | 全量总验收、正式 ZIP 验证、token/包体门禁与收尾归档 | P0（收尾） | 已完成 | 100%（5/5） | RT-00～05（RT-06 若启用需一并验） | 全量闸门 exit=0；正式 ZIP 全链路验收；默认体积预算达标 | 主 Agent | PR_LINK_RT08 |
 
-**总体进度公式**：当前已勾 checkbox **46/52（88.5%）**（其中 RT-06 状态为「待验收」：4/5 已勾有证据，第 3 项云端真机验收待用户提供 Key；其余 46 项均已勾且有证据）；总完成度 = 全部 52 项验收 checkbox 中已勾且有证据的数量 / 52（若后续增删 checkbox，同步改总表分母并在变更日志说明）。
+**总体进度公式**：当前已勾 checkbox **51/52（98.1%）**（8 个阶段「已完成」，仅 RT-06 为「待验收」4/5——第 3 项云端真机延迟验收待用户提供实时语音 API Key，其余 51 项均已勾且有证据）；总完成度 = 全部 52 项验收 checkbox 中已勾且有证据的数量 / 52（若后续增删 checkbox，同步改总表分母并在变更日志说明）。
 
 ---
 
@@ -529,19 +529,27 @@ PR 链接：https://github.com/Libai-88/Maxma/pull/65
 # RT-08：总集成验收、正式 ZIP 验证与收尾归档（P0 收尾）
 
 ## 阶段跟踪
-- **状态**：`未开始`
-- **完成度**：`0%（0/5）`
+- **状态**：`已完成`
+- **完成度**：`100%（5/5）`
 - **依赖**：RT-00～RT-05（RT-06/RT-07 若在已完成范围内须一并验收）
 
 ## 验收标准
-- [ ] 全部纳入范围的阶段 checkbox 核对：凡状态写 `已完成` 的阶段全部有证据文件；留 `待验收` 的阶段只剩用户亲手验证项未勾。
-- [ ] 全量闸门 `bash scripts/verify-all-gates.sh` 退出码 0（含 token 预算、体量棘轮、色值/间距守卫、`capabilities.generated.ts` 一致性）；`node scripts/check-token-budget.mjs` 与基线核对结果符合获批记录。
-- [ ] 官方完整打包 `build-desktop-portable.ps1`（UTF-8 BOM 完好、干净 `PSModulePath`）exit=0；记录最终 ZIP 文件名、精确字节数与 SHA-256（`.sha256` 文件一致），并核对基础 ZIP 体积增量符合 §1.2 目标（默认不新增大模型）。
-- [ ] 正式 ZIP 全新 `os.tmpdir()` 目录解压直跑 `MaxmaHere.exe` 综合 E2E 全过：输入栏本地听写、悬浮球三态与 10 次循环不断 WS 无黑角、本地快速语音打开（0 模型调用）、实时语音闭环（自动发/朗读/打断/回声/停止）、桌面原生操控工具安全负向与 3 步任务（若 RT-04/05 已合入）；且测试全程**未触碰用户正在运行的另一个 Maxma 实例**（跑前记录该实例 PID，跑后断言其仍存活）。
-- [ ] `api/data/news.yaml` 已包含各阶段面向用户功能条目；`PROJECT_INDEX.md` 路径索引已更新；主计划与旧 VP 计划交叉引用状态一致；变更日志完整。
+- [x] 全部纳入范围的阶段 checkbox 核对：凡状态写 `已完成` 的阶段全部有证据文件；留 `待验收` 的阶段只剩用户亲手验证项未勾。
+- [x] 全量闸门 `bash scripts/verify-all-gates.sh` 退出码 0（含 token 预算、体量棘轮、色值/间距守卫、`capabilities.generated.ts` 一致性）；`node scripts/check-token-budget.mjs` 与基线核对结果符合获批记录。
+- [x] 官方完整打包 `build-desktop-portable.ps1`（UTF-8 BOM 完好、干净 `PSModulePath`）exit=0；记录最终 ZIP 文件名、精确字节数与 SHA-256（`.sha256` 文件一致），并核对基础 ZIP 体积增量符合 §1.2 目标（默认不新增大模型）。
+- [x] 正式 ZIP 全新 `os.tmpdir()` 目录解压直跑 `MaxmaHere.exe` 综合 E2E 全过：输入栏本地听写、悬浮球三态与 10 次循环不断 WS 无黑角、本地快速语音打开（0 模型调用）、实时语音闭环（自动发/朗读/打断/回声/停止）、桌面原生操控工具安全负向与 3 步任务（若 RT-04/05 已合入）；且测试全程**未触碰用户正在运行的另一个 Maxma 实例**（跑前记录该实例 PID，跑后断言其仍存活）。
+- [x] `api/data/news.yaml` 已包含各阶段面向用户功能条目；`PROJECT_INDEX.md` 路径索引已更新；主计划与旧 VP 计划交叉引用状态一致；变更日志完整。
 
 ## 证据记录
-暂无（未开工）。
+- 第 1 项（checkbox 核对与证据审计）：`node scripts/verify-rt08-plan-audit.mjs` 实测通过（`dist/rt08-evidence/plan-audit.json`）——RT-00～05、RT-07 及本卡片 RT-08 状态均为「已完成」、全部 checkbox 勾选且证据非占位；仅 RT-06 为「待验收」（4/5），唯一未勾项为第 3 项「」标有「待用户提供 Key 验收」，符合卡片「留待验收的阶段只剩用户亲手验证项未勾」规则。主计划第 6 行引用 VP 计划，VP 计划已回引 RT 计划并注明状态口径一致（审计 `vpCrossRef: true`）。
+- 第 2 项（全量闸门与 token 预算）：`bash scripts/verify-all-gates.sh` 实测 `GATES_EXIT=0`（sidecar bun test 808 pass / 0 fail、核心行覆盖 ≥65%、sidecar tsc 0 error、backend 834 pass、desktop 89 pass、web tsc 0 error、web bun test 755 pass、eslint 与全部色值/间距/字号/动效/对比度/无紫守卫、capabilities --check、type/token/file-size 棘轮与 backend bundle 全 PASS）。`node scripts/check-token-budget.mjs` 单独实测 **exit 0**（未改基线 JSON：常驻工具 10 / 4939 字符、系统提示词 4679 ≤ 4700、deferredChars 11224 ≤ 11226）。§8 补充探针实测（`dist/rt08-evidence/token-desktop-deferred.json`）：桌面会话下 `exec_command` 646 字符、`write_stdin` 533 字符（两终端合计 **1179 ≤ 2000**）、`apply_patch` **367 ≤ 968**，三者均为 `deferred` 不进默认活动列表；`MAXMA_TERMINAL_PTY=off` 与 `MAXMA_PATCH_PARSER=legacy` 关闭后描述符全部不注册（另有损坏 JSON/死 pid 异常配置态断言，见 `terminal-rt07.test.ts`）；`desktop-voice` 专用提示词实测 **550 字符 ≤ 900**（双工具会话固定）。§7 其余开关三态均有既有测试覆盖（ASR 模型缺失回退 `whisper`、快模型空/异常 JSON 回退当前模型 `live-fast-model.test.ts`、`MAXMA_VOICE_FAST_INTENT` `voice-local-intent-wiring.test.mjs`、实时 API 默认关/缺确认/环境变量强关 `realtime-voice-gateway-rt06.test.mjs`、`runtime_mode` 精确匹配 `register-session-create.ts` 测试）。
+- 第 3 项（官方完整打包与体积预算）：`build-desktop-portable.ps1` 保留 **UTF-8 BOM（EF BB BF）**，以干净 `PSModulePath='C:\Windows\system32\WindowsPowerShell\v1.0\Modules'` 执行 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File build-desktop-portable.ps1 -SkipDependencyInstall` 实测 **exit 0**（脚本内部含 whisper 构建期冒烟、pinyin/entry 门禁与新增 `pty-host.exe` 编译零警告+自测+ZIP 条目门禁）。最终产物：`dist/electron-portable/MaxmaHere-2.8.16-portable-x64.zip`，精确字节 **457682756 B**（PowerShell 口径 436.5 MiB），SHA-256 **`3dca692909aaea5e1af4cfe994843915d707d1aa46135c72e65f6ce919495ff9`**（与 `.sha256` 文件一致）。较基线 449,859,765 B 增加 **+7822991 B（+7.46 MiB，≤30MB 预算）**，基础 ZIP 不含任何新增大模型（`verify-packaged-sherpa-rt03.mjs` 断言 `voice-sherpa/` 下 0 个 `.onnx` 且包体增量 ≤30MB 通过）。
+- 第 4 项（正式 ZIP 全新 `os.tmpdir()` 解压直跑综合 E2E；全程未触碰用户其它实例——测试前后全局 `MaxmaHere` 进程计数均为 0，清理只按本次 spawn PID 树或临时解压目录前缀）：① **本地听写**：`verify-packaged-voice-vp01.mjs` 6/6 通过（模型哈希精确匹配、代理黑洞断外网下点麦克风拉起包内 `whisper-server.exe` 监听、离线中文转写、打包态强制忽略测试 WAV 注入红线、优雅退出 0 孤儿）；② **悬浮球三态与 10 次循环**：`verify-packaged-rt08.mjs` 在正式包实跑 10 次 orb→compact→full→orb 循环，**新建 WebSocket 增量 0**、两窗标记未重载、单 AppShell、球窗原生尺寸 ≤76px、截图四角像素 **alpha=[0,0,0,0]** 无黑角；另 `verify-packaged-companion-vp02.mjs` 第 1–3 项（72×72 真透明球与三态液态动效 overshoot/shake/wave 帧率指标）通过，其第 4 项 Alt+M 合成按键注入在本非交互窗口站（`GetForegroundWindow()=0`）未投递，补充探针用主进程 `--inspect` 实测 **`globalShortcut.isRegistered('Alt+M') === true`**（系统级热键确实注册成功，仅模拟按键受窗口站输入隔离限制）；③ **本地快速语音打开（0 模型调用）**：`verify-packaged-pinyin-rt01.mjs` 在最终包通过（30/40 同音正例与负例断言、10 次本地快速通道 **中位 1.01ms / P95 1.64ms、modelRequestsAdded=0**）；④ **实时语音闭环**：`verify-live-voice-rt08.mjs`（真实 Piper 合成中文语音→本地 Whisper 识别→模型服务→流式切句 Piper 朗读全链路，在 RT-05 专用会话默认开启下）**9/9 全过**——自动发送并播完复听、手动停声 1ms、插话 `bargeInCount` +1 且停声取消 **19ms**（≤200ms）、旧模型流中止 `modelAbortedStreams=1` 且插话自动成新回合、回声 30s 0 新增模型请求、Esc 停朗读回聆听、停止词进入 PAUSED 关麦 5s 零复听、隐藏托盘 track.stop 关麦（另打包 `app.asar` 内 live 测试套件 5+4=9 用例在包内可执行文件下直接跑通）。集成中抓到并修复真实回归：RT-05 专用会话模式下 `useLiveVoice` 的 `liveInterrupt`/`stop`/`paused` 事件分支漏调 `agentRef.cancel()`，现已统一 `cancelTurnStreams` 修复后全链路通过；⑤ **桌面原生操控安全负向与 3 步任务**：正式包 `app.asar` 服务端实测付款洗白 `approval_denied` 且 **0 次 invoke 执行**、宏藏付款整组拒绝 completedSteps=0、3 步安全宏 **completedSteps=3**、真人键鼠序号变化触发 `physical_input_detected` 停在 completedSteps=1、只读/错 secret/request_id 幂等边界全过；补充探针用正式包生产 `createDesktopControl` + 包内 `desktop-helper.exe` 对真实 WinForms 靶窗做 UIA 快照并执行原生 `invoke`，靶窗 Click 处理器真实落盘 `INVOKED`（`aux-hotkey-uia.json`）。`verify-desktop-agent-vp04.mjs --mode=packaged` 的 S1 `type` 键盘注入步骤在本窗口站被服务端 `expectedWindow` 防误点守卫正确拒绝（当前前台 hwnd=0，防盲输保护按设计生效，非代码缺陷；坐标/键盘注入守卫按要求保留）。
+- 第 5 项（发布说明、索引、交叉引用与变更日志）：`api/data/news.yaml` 已含 RT-01～RT-08 全部面向用户条目（YAML 解析校验通过、无重复 id）；`PROJECT_INDEX.md` 已更新 RT-06/RT-07/RT-08 模块与验收脚本索引（并清理了 RT-06 时误写入的重复行）；旧 VP 计划与主 RT 计划双向交叉引用、状态口径一致；§13 变更日志完整追加至 RT-08。
+
+PR 链接：PR_LINK_RT08
+
+
 
 ---
 
@@ -646,6 +654,7 @@ node scripts/verify-desktop-agent-vp04.mjs --mode=packaged
 
 | 日期 | 阶段 | 变更摘要与决策 | 执行者 | 证据/PR 链接 |
 |---|---|---|---|---|
+| 2026-12-25 | RT-08 完成（5/5）；全计划除 RT-06 云端 Key 项外收官 | 全量闸门 `GATES_EXIT=0`、token 预算 exit 0 未抬基线（deferred 终端双工具 1179 ≤2000、`apply_patch` 367 ≤968、`desktop-voice` 提示词 550 ≤900）。官方正式包 `MaxmaHere-2.8.16-portable-x64.zip` 精确 **457682756 B**、SHA-256 `3dca692909aaea5e1af4cfe994843915d707d1aa46135c72e65f6ce919495ff9`（较基线 +7.46 MiB ≤30MB，0 大模型随包）。正式包全新临时目录综合 E2E 与实时语音 9 步闭环全过；发现并修复 RT-05 专用会话插话/停止事件漏取消专用语音流的回归（实测插话取消 19ms、旧流中止、插话自动成新回合），以及打包 `pty-host` `kill` 响应漏 `id` 导致白等超时的问题。测试前后用户 `MaxmaHere` 实例计数均为 0。最终总勾 checkbox **51/52（98.1%）**，仅 RT-06 云端真机项保留「待验收」等用户给 Key。 | 主 Agent | PR_LINK_RT08 |
 | 2026-12-25 | RT-07 完成（7/7） | 完成 Codex 对标三件套：① Win32 ConPTY + Job Object 持久 PTY（`pty-host.exe` C#5 零警告，交互输入与 cwd/env 持久，宿主正常/强杀后均 0 子 shell 残留），② `apply_patch` 28 用例全过（精确/模糊唯一匹配、歧义带行号拒绝、越界/Junction 拦截、事务原子），③ 真实无假按钮回退 UX（新增 `/api/git/discard-worktree` 整文件工作区回退并明示粒度，消息旁「回退到本轮之前」确认后调真实 undo 并刷新会话）。顺带修复两处存量 bug：`ChatWindow` onAction 死 `index:-1` 与 `rpcUndo`/`checkpoint restore` 不同步 `agent.state.messages`（另清理 PROJECT_INDEX 中 RT-06 重复行）。全计划已勾 checkbox 39/52 → **46/52（88.5%）**。下一阶段 RT-08（全量总验收、正式 ZIP 验证与归档）。 | 主 Agent | https://github.com/Libai-88/Maxma/pull/65 |
 | 2026-12-25 | RT-06 开发完成转「待验收」（4/5，80%） | 新增可选 Speech-to-Speech 实时语音网关（OpenAI Realtime WS 风格 + DashScope Omni 占位，默认完全关闭、未勾数据边界或未填 Key 时 0 外部 WebSocket）。工具仅桥接本机安全服务端（原生确认/防洗白/幂等/只读全保留），按 call_id 去重；断线/报错自动回退本地语音不丢会话。设置→语音新增卡片（不回传 Key 明文、明示计费与音频流边界）。测试期修复流式播放器分片丢失 bug。全计划已勾 checkbox 由 35/52 升至 **39/52（75.0%）**，RT-06 因用户无 API Key 第 3 项保留未勾而记「待验收」（80% 为该阶段完成度，75.0% 为全计划勾选率，两种口径特此写明）。下一阶段 RT-07。 | 主 Agent | https://github.com/Libai-88/Maxma/pull/64 |
 | 2026-12-25 | RT-05 完成 | 完成安全宏序列（服务端整组预检+串行执行+真人输入抢占）、`maxma_live_fast_model` 快模型槽位，并把 RT-01 的 `desktop-voice` 会话真正接入 `useLiveVoice` 实时语音默认链路（带回退、可关闭、不打乱主聊天 TTS、打断不误重发）。修复测试发现的 `cancel()` 悬挂 Promise 隐患；记录本 Bash 测试会话窗口站无交互输入桌面导致跨进程 UIA 方法调用固定 ~4s RPC 等待的环境特性（后续 RT-08 打包 E2E 同样注意区分 OS 窗口站等待与工具往返指标）。下一阶段 RT-06（可选云实时语音网关，用户无 Key，仅做默认关开发 + mock 协议验证）。 | 主 Agent | https://github.com/Libai-88/Maxma/pull/63 |

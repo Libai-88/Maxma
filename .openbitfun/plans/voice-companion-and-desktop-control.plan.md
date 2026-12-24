@@ -12,6 +12,7 @@ overview: 在现有 Electron 桌面壳、Bun Sidecar ReAct 工具循环与权限
 - **立项日期**：2026-12-24
 - **基线版本**：`v2.8.16`（`version.py`）
 - **立项 Git 基线**：`1265ffac2c6b4499fab0f4c35c147477acec7eb3`（`origin/main`，PR #48）
+- **后续增量计划交叉引用**：VP-00～VP-04 已全部合入 `main`（PR #51/#52/#53/#54/#55）并保持基线能力；在此之上的「Sky 级实时语音操控 + Codex 体验对标」增量由 `.openbitfun/plans/realtime-sky-and-codex-parity.plan.md`（RT 计划）作为唯一进度事实源跟踪。两份计划对「语音听写、液态悬浮球三态、本地安全桌面控制」的状态认定一致：VP 基线已交付，RT-08 以本 VP 功能的打包验收脚本作为回归基线一并复验。
 - **当前工作区前置状态**：「资料面板合一」独立改动已按用户授权经分支 `feat/unified-library-pane`、PR [#49](https://github.com/Libai-88/Maxma/pull/49) squash 合入 `main`（合并提交 `576d761f`，2026-12-24）；本计划文档经 `docs/voice-companion-plan` 单独合入后，各阶段从干净 `main` 切分支开发，不混进同一分支/PR。
 - **上游参考**：
   - 主借鉴：[saadkamal/opensky](https://github.com/saadkamal/opensky)（Electron + Node，MIT，Windows 签名发布）。只移植指定纯模块与 C# 助手代码，不嵌装 Opensky 整个应用。
