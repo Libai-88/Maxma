@@ -2,7 +2,7 @@
 
 > 文档路径：`.openbitfun/plans/realtime-sky-and-codex-parity.plan.md`
 > 立项日期：2026-12-24
-> 当前状态：**已获用户拍板批准开工（2026-12-24）**，正在执行 RT-00；后续严格按状态机逐阶段推进
+> 当前状态：**RT-00 已完成（5/52 项验收通过）**，下一阶段 RT-01 启动；严格按状态机逐阶段推进
 > 前置已完成工程：`realtime` 底座来自 `.openbitfun/plans/voice-companion-and-desktop-control.plan.md`（VP-00～VP-04 已全部合入 `main`，PR #51/#52/#53/#54/#55；本计划不重做其已有成果，在其之上升级架构）。
 > 本文档的作用：**唯一进度事实源（Single Source of Truth）**。后续任何 Agent 接手时，先读本文件的「主进度总表」「开关汇总」「阶段跟踪」「证据记录」和「变更日志」，再继续未完成的任务。
 
@@ -164,7 +164,7 @@
 
 | 阶段 | 名称 | 优先级 | 状态 | 完成度（已勾/总数） | 依赖 | 目标指标 | 负责人 | 证据索引 |
 |---|---|---|---|---|---|---|---|---|
-| RT-00 | 性能/缓存遥测底座与现状基线测量 | P0 | 进行中 | 0%（0/5） | 无 | 建立全链路毫秒与 token/缓存可测基线 | 主 Agent | 待填 |
+| RT-00 | 性能/缓存遥测底座与现状基线测量 | P0 | 已完成 | 100%（5/5） | 无 | 建立全链路毫秒与 token/缓存可测基线 | 主 Agent | PR #58；`dist/rt00-baseline/` |
 | RT-01 | 语音专用固定工具会话 + 拼音容错本地意图路由器 | P0 | 未开始 | 0%（0/6） | RT-00 | 复杂语音 0 次 `tool_search`；本地路由覆盖常见说法且 0 误触 shell | 主 Agent | 待填 |
 | RT-02 | Piper `--output_raw` 流式 TTS 与先确认后执行并行反馈 | P0 | 未开始 | 0%（0/5） | RT-00 | TTS 首声 ≤250ms 中位数；停声仍 ≤150ms | 主 Agent | 待填 |
 | RT-03 | sherpa-onnx C++ 流式 ASR + Silero VAD 与模型按需下载包 | P1 | 未开始 | 0%（0/7） | RT-00（建议 RT-02 后） | partial ≤300ms；判停 ≤450ms；准确率高于 Whisper base；默认包不加新模型 | 主 Agent | 待填 |
@@ -174,15 +174,15 @@
 | RT-07 | Codex 编码对标三件套（持久 PTY、补丁兼容层、Diff/检查点 UX） | P2 | 未开始 | 0%（0/7） | RT-00（可与语音阶段并行分批 PR） | 长驻 dev server 可交互；补丁成功率提升；逐块审阅可点 | 主 Agent | 待填 |
 | RT-08 | 全量总验收、正式 ZIP 验证、token/包体门禁与收尾归档 | P0（收尾） | 未开始 | 0%（0/5） | RT-00～05（RT-06 若启用需一并验） | 全量闸门 exit=0；正式 ZIP 全链路验收；默认体积预算达标 | 主 Agent | 待填 |
 
-**总体进度公式**：总完成度 = 全部 52 项验收 checkbox 中已勾且有证据的数量 / 52（若后续增删 checkbox，同步改总表分母并在变更日志说明）。
+**总体进度公式**：当前总进度 **5/52（9.6%）**；总完成度 = 全部 52 项验收 checkbox 中已勾且有证据的数量 / 52（若后续增删 checkbox，同步改总表分母并在变更日志说明）。
 
 ---
 
 # RT-00：性能/缓存遥测底座与现状基线测量（P0）
 
 ## 阶段跟踪
-- **状态**：`进行中`
-- **完成度**：`0%（0/5）`
+- **状态**：`已完成`
+- **完成度**：`100%（5/5）`
 - **依赖**：无（所有阶段的测量基准）
 
 ## 目标与现状依据
@@ -200,14 +200,17 @@
 | `scripts/benchmark-realtime-baseline.mjs` | 新增（≤300 行） | 可重复跑的真实链路计时脚本：测现状判停耗时、ASR 耗时（`ggml-base-q5_1.bin` 离线实测 10 次取中位数/P95）、TTS 首句合成耗时、本地快速意图延迟 |
 
 ## 验收标准
-- [ ] `telemetry-relay` 纯函数单测覆盖 OpenAI/DeepSeek 风格缓存字段与无字段（null）三种情况；`bun-sidecar` 相关测试全绿。
-- [ ] 跑通 `node scripts/benchmark-realtime-baseline.mjs`，生成 `dist/rt00-baseline/baseline.json`，把当前 Whisper base 转写 10 次中位数、Piper 整句合成耗时中位数、本地快速意图延迟中位数填入下方证据。
-- [ ] 设置→语音下出现实时性能卡，本地模拟跑一轮后能显示 ASR/工具/TTS 各段耗时与 `tool_search` 计数；渠道不返回缓存字段时显示「渠道未返回」而非假 0。
-- [ ] `GET /api/diagnostics/realtime-perf` 未带 token 401/403，带正确 token 200。
-- [ ] 全量闸门 `bash scripts/verify-all-gates.sh` exit=0，token 预算基线不破。
+- [x] `telemetry-relay` 纯函数单测覆盖 OpenAI/DeepSeek 风格缓存字段与无字段（null）三种情况；`bun-sidecar` 相关测试全绿。
+- [x] 跑通 `node scripts/benchmark-realtime-baseline.mjs`，生成 `dist/rt00-baseline/baseline.json`，把当前 Whisper base 转写 10 次中位数、Piper 整句合成耗时中位数、本地快速意图延迟中位数填入下方证据。
+- [x] 设置→语音下出现实时性能卡，本地模拟跑一轮后能显示 ASR/工具/TTS 各段耗时与 `tool_search` 计数；渠道不返回缓存字段时显示「渠道未返回」而非假 0。
+- [x] `GET /api/diagnostics/realtime-perf` 未带 token 401/403，带正确 token 200。
+- [x] 全量闸门 `bash scripts/verify-all-gates.sh` exit=0，token 预算基线不破。
 
 ## 证据记录
-暂无（未开工）。
+- **遥测纯函数与单测**：`bun-sidecar/src/kernel/telemetry-relay.ts`（行覆盖率 **100.00%**，已纳入 `check-core-coverage.sh` CORE 57 项名单）；单测 `tests/telemetry-relay.test.ts`（OpenAI/DeepSeek/Anthropic/Pi/无字段 null 五种形态）与 `tests/subscribe-perf-relay.test.ts`（真实 `subscribePiSession` 事件流产出 ttftMs/cachedTokens/toolSearchCount）全绿。
+- **基线实测（`dist/rt00-baseline/baseline.json`）**：Whisper `base-q5_1` 转写 10 次 median **1151.5ms** / P95 **1177.5ms**；Piper 整句 WAV 合成 median **745.4ms** / P95 **835.0ms**；本地意图纯匹配 2000 次 median **<0.001ms**（P95 0.002ms，本地打开端到端 `localExecMs` 基线沿用 VP-04 实测 336ms）；实时 VAD（pauseBlocks=28）实测 `pauseMs` 中位数 **871ms**（高于理论 560ms，原因是 setInterval 20ms 在负载下实际周期拉长——已记录为 RT-03 VAD 按 PCM 样本数计时而非墙钟的依据）。
+- **UI 与接口端到端（`scripts/verify-realtime-perf-rt00.mjs` → `dist/rt00-baseline/rt00-e2e-report.json` + `settings-voice-perf.png`）**：真实后端隔离端口下无 token 401、错 token 401、正确 token 200；独立 Electron Chromium 打开 `/settings?section=voice` 渲染真实卡片，显示 ASR/TTS 实测 ms 与 `tool_search` 次数；缺失缓存字段显示「渠道未返回」、追加 800/1000 缓存命中记录后点刷新显示「80%」；测试前后用户正在运行的 `MaxmaHere.exe` 实例数不变。
+- **全量闸门**：`bash scripts/verify-all-gates.sh` **exit=0**（日志 `dist/rt00-baseline/verify-all-gates.log`）：sidecar 773 pass / backend 829 pass / desktop 70 pass / web 749 pass，token 预算与体量棘轮均未破，`node_modules` 内 Pi 源码零改动。
 
 ---
 
@@ -598,4 +601,5 @@ node scripts/verify-desktop-agent-vp04.mjs --mode=packaged
 
 | 日期 | 阶段 | 变更摘要与决策 | 执行者 | 证据/PR 链接 |
 |---|---|---|---|---|
+| 2026-12-25 | RT-00 完成 | 完成性能/缓存遥测底座、性能看板、基线测量与真机 E2E，5/5 checkbox 有证据勾选；顺带发现并处理两个工程坑：① 新模块须同步登记 `check-core-coverage.sh` CORE/DEBT 名单；② Windows `core.autocrlf=true` 下 `gen-capabilities.ts --check` 因 CRLF/LF 原始字符串比较误报，需避免切换分支把生成文件重检出 CRLF。下一阶段 RT-01 | 主 Agent | https://github.com/Libai-88/Maxma/pull/58 |
 | 2026-12-24 | 立项拍板 → RT-00 启动 | 用户批准整体方案并明确四项拍板：① 模型开发期配齐、正式包走国内可达源一键下载（`DEC-R06` 修订）；② `pinyin-pro` 批准引入（`DEC-R07`）；③ 云实时语音做成默认关闭可选档，用户暂无 API Key，仅做开发与 mock 验证、真机云端项留待 Key 不伪造（`DEC-R08`）；④ 稳定性第一、严禁破坏现有 Maxma（`DEC-R04/R05/R09/R10` 授权按推荐默认执行）。RT-00 状态置为 `进行中` | 主 Agent | 本 PR || 2026-12-24 | 立项与调研 | 完成 GitHub 第二轮开源调研（核实 `openai/codex` Apache-2.0 工具契约源码、`sbroenne/mcp-windows` MIT `SnapshotDiffEngine`/`StructureChangeSignal` 源码与公开基准数据、`sherpa-onnx` C API 函数签名与三档模型精确字节体积、`piper --output_raw` 本机实测、`pinyin-pro` npm 体积等）；将 M1–M4 路线细化为 RT-00～RT-08 共 9 个可追踪阶段（52 项验收标准）；确立默认基础 ZIP 不新增大模型、拼音同音路由、事件辅助唤醒等关键取舍 | 主 Agent | 本文件首次入库（https://github.com/Libai-88/Maxma/pull/56） |
