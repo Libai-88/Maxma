@@ -26,7 +26,7 @@ import { PathPolicy, nonEmptyStringList } from "../path-policy";
 import { createRequestFingerprintEpoch, createRequestFingerprintSecret } from "../request-telemetry";
 
 import { resolvePiModel, registerMaxmaModelCatalog, resolveMaxmaModelScope, type MaxmaModelCatalogEntry } from "../model";
-import { loadPersonaSystemPrompt } from "../persona-prompt";
+import { DESKTOP_VOICE_SYSTEM_PROMPT, DESKTOP_VOICE_TOOL_NAMES, loadPersonaSystemPrompt } from "../persona-prompt";
 import { createTurnMetrics } from "../turn-metrics";
 import { buildSessionCustomTools } from "../tools";
 import { isToolDisabledByPlugin } from "../../plugins/plugin-registry";
@@ -76,7 +76,10 @@ export async function handlePiCreateSession(
 ): Promise<void> {
   const io = deps.io;
   const cwd: string = params?.cwd ?? maxmaProjectRoot();
-  const systemPrompt: string | undefined = params?.system_prompt;
+  const voiceDesktopMode = params?.runtime_mode === 'desktop-voice';
+  const systemPrompt: string | undefined = voiceDesktopMode
+    ? (typeof params?.system_prompt === 'string' && params.system_prompt.trim() ? params.system_prompt : DESKTOP_VOICE_SYSTEM_PROMPT)
+    : params?.system_prompt;
   const appendSystemPrompt: string | undefined = params?.append_system_prompt;
   const tools: string[] | undefined = Array.isArray(params?.tools)
     ? params.tools.filter((name: unknown) => typeof name !== "string" || !isToolDisabledByPlugin(name))
@@ -257,7 +260,7 @@ export async function handlePiCreateSession(
   // powershell 工具顶替 bash，并把原因写进系统提示，模型不必撞墙后猜。
   let effectiveTools = tools;
   const fallbackPrompts: string[] = [];
-  if (process.platform === "win32") {
+  if (!voiceDesktopMode && process.platform === "win32") {
     const bash = probeBash();
     if (!bash.ok) {
       const ps = probePowerShell();
@@ -305,18 +308,20 @@ export async function handlePiCreateSession(
     },
     ...(thinkingLevel ? { thinkingLevel } : {}),
     ...(systemPrompt !== undefined ? { systemPrompt } : {}),
-    skillsEnabled: params?.skills_enabled !== false,
-    appendSystemPrompt: [
+    skillsEnabled: voiceDesktopMode ? false : params?.skills_enabled !== false,
+    appendSystemPrompt: voiceDesktopMode ? [] : [
       ...(appendSystemPrompt !== undefined ? [appendSystemPrompt] : []),
       loadPersonaSystemPrompt(),
       ...fallbackPrompts,
     ],
-    ...(tools !== undefined ? { tools: effectiveTools } : {}),
+    ...(voiceDesktopMode
+      ? { runtimeMode: 'desktop-voice' as const, tools: [...DESKTOP_VOICE_TOOL_NAMES] }
+      : tools !== undefined ? { tools: effectiveTools } : {}),
     // Windows 无 bash 时 effectiveTools 是回退后的活动清单（powershell 顶替
     // bash，且含 customTools）。此时不能把它塞进 `tools`——那会把包扩展工具
     // 当 allowlist 外的东西过滤掉；改为只作为活动集，扩展工具仍由 pi 默认
     // 注册，并在 bindExtensions 后并入活动集。
-    ...(tools === undefined && effectiveTools !== undefined ? { activeTools: effectiveTools } : {}),
+    ...(!voiceDesktopMode && tools === undefined && effectiveTools !== undefined ? { activeTools: effectiveTools } : {}),
     commandContextActions,
     disabledExtensions: normalizeDisabledExtensionIds(params?.disabled_extensions),
   };

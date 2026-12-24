@@ -1,4 +1,12 @@
 news:
+  - id: "voice-local-pinyin-intent-and-fixed-tools"
+    title: "语音本地意图支持拼音同音纠错，新增语音专用固定小工具会话模式"
+    description: "本地快速打开软件升级拼音同音容错（内置 MIT pinyin-pro 预打包单文件约320KB，随包内置不联网）：「打开机式本」「打开流览器」「打开计蒜器」等识别同音误识可直接本地命中记事本/浏览器/计算器等白名单应用并打开，0 模型请求；30 个同音/自然说法样本全中，40 个 shell/复合句/删除付款/点击对抗样本 0 误触。新增 runtime_mode=desktop-voice 专用会话模式：开局固定直接挂载 desktop_observe/desktop_act 两个工具，配套精简专属提示词（实测发给模型 system 消息仅 682 字符），不拼编码人设与项目上下文，连续多轮工具列表字节完全一致，彻底消除语音复杂指令先调 tool_search 的额外模型往返。"
+    type: "feat"
+    date: "2026-12-25"
+    tags: ["语音控制", "拼音同音容错", "提示词缓存"]
+    version: "v2.8.16"
+    pr_number: null
   - id: "realtime-perf-telemetry-card"
     title: "新增实时链路性能看板与模型缓存 token 遥测"
     description: "设置→语音新增实时链路性能看板：展示最近一轮语音识别耗时、句尾判停停顿、TTS 首声耗时、打断停声耗时、本地快速直通耗时，以及模型首字延迟（TTFT）、首个工具调用耗时、模型往返轮次与 tool_search 调用次数。模型缓存 token 兼容 OpenAI cached_tokens、DeepSeek prompt_cache_hit_tokens、Anthropic cache_read_input_tokens 归一化读取，渠道未返回缓存字段时如实显示「渠道未返回」，不伪造 0。"

@@ -3,7 +3,9 @@
     # CI（GitHub windows-latest）没有 D: 盘。默认仍只允许 D: 工作区：这条护栏
     # 是给本地构建的（缓存/临时目录固定落在 D:）。CI 显式声明自己例外，
     # 其余路径边界检查（dist 内写、拒绝覆盖外部文件）照旧生效。
-    [switch]$AllowAnyDrive
+    [switch]$AllowAnyDrive,
+    # 可选隔离输出子目录名（仅限 dist 下），用于测试打包不影响正在运行的默认产物
+    [string]$OutputDirName = "electron-portable"
 )
 
 $ErrorActionPreference = "Stop"
@@ -18,7 +20,8 @@ $CacheRoot = Join-Path $DistRoot "cache"
 $BuildTemp = Join-Path $DistRoot "temp"
 $ElectronPackage = Join-Path $ProjectRoot "desktop"
 $RuntimeDir = Join-Path $DistRoot "electron-runtime"
-$OutputDir = Join-Path $DistRoot "electron-portable"
+if ($OutputDirName -notmatch "^[A-Za-z0-9_-]+$") { throw "OutputDirName 仅允许字母数字连字符下划线：$OutputDirName" }
+$OutputDir = Join-Path $DistRoot $OutputDirName
 $BunExe = Join-Path $ProjectRoot "bun-sidecar\bun.exe"
 
 foreach ($path in @($DistRoot, $CacheRoot, $BuildTemp, $RuntimeDir, $OutputDir)) {

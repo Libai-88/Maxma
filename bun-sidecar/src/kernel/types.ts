@@ -93,6 +93,8 @@ export interface MaxmaSessionOptions {
    * 掐掉包扩展工具，又能按回退清单收窄活动集。
    */
   activeTools?: string[];
+  /** 会话运行模式：'desktop-voice' 时固定挂载桌面双工具并裁剪系统提示词，缺省保持原行为。 */
+  runtimeMode?: 'desktop-voice';
   /** 权限模式，默认 "ask"。 */
   permissionMode?: MaxmaPermissionMode;
   /**
