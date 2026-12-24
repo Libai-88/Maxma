@@ -12,6 +12,7 @@
 import { PI_PLAN_MODE_DIRECTIVE, createSubmitPlanTool, rejectPendingPiPlansForSession, resolvePiPlanAction } from "../plan";
 import { applyGoalAction, goalReminder, goalUpdatedEvent, restoreGoalState } from "../goal";
 import type { RpcContext } from "./shared";
+import { switchBranchAndSyncMessages } from "./session-tree";
 
 // ---- checkpoint_action ----
 export async function rpcCheckpointAction(ctx: RpcContext): Promise<void> {
@@ -59,7 +60,8 @@ export async function rpcCheckpointAction(ctx: RpcContext): Promise<void> {
       io.send(id, { ok: true, action, restored: false, detail: "没有可恢复的检查点" });
       return;
     }
-    sm.branch(targetId);
+    // 精确 branch 到 label 目标条目并同步 agent.state.messages（裸 sm.branch 不会更新 session.messages）
+    switchBranchAndSyncMessages(record.session, targetId);
     io.sendEvent(sessionId, {
       type: "notice",
       payload: { level: "info", message: "已恢复到最近检查点", source: "checkpoint" },

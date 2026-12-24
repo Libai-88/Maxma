@@ -1,5 +1,5 @@
 /**
- * services/git-service.ts — 工作区 Git 只读状态与 diff（P2）。
+ * services/git-service.ts — 工作区 Git 状态/diff 与显式确认写操作（stage/unstage/discard-worktree/commit）（P2）。
  *
  * 只允许对用户显式授权的工作区根执行 git；参数不经 shell，path 走
  * workspace-fs 的路径段校验，再以 `--` 结尾传给 git，避免选项注入。
@@ -237,6 +237,47 @@ export async function gitStage(root: WorkspaceRoot, paths: string[]): Promise<Gi
   const result = await git(root.realpath, ["add", "--", ...literals]);
   if (result.status !== 0) throw new GitError("GIT_FAILED", 500, result.stderr.trim() || "暂存失败");
   return gitStatus(root);
+}
+
+/**
+ * 整文件回退未提交的工作区改动（恢复到索引版本）。未跟踪文件绝不删除，
+ * 路径必须是仓库内已跟踪文件并走 literal pathspec，confirm !== true 一律拒绝。
+ */
+export async function gitDiscardWorktree(
+  root: WorkspaceRoot,
+  paths: string[],
+  confirm: boolean,
+): Promise<GitStatusResult & { reverted: string[] }> {
+  if (confirm !== true) throw new GitError("GIT_FAILED", 400, "回退工作区改动必须显式确认");
+  await assertRepo(root);
+  if (!Array.isArray(paths) || paths.length === 0 || paths.length > 50) {
+    throw new GitError("PATH_INVALID", 400, "paths 必须是 1–50 个文件（整文件粒度回退）");
+  }
+  let cleanPaths: string[];
+  try {
+    cleanPaths = paths.map(safeGitPath);
+  } catch (error) {
+    throw new GitError("PATH_INVALID", 400, error instanceof Error ? error.message : "非法相对路径");
+  }
+  const status = await git(root.realpath, ["status", "--porcelain=v1", "-z", "--untracked-files=all", "--", ...cleanPaths.map(literalPath)]);
+  if (status.status !== 0) throw new GitError("GIT_FAILED", 500, status.stderr.trim() || "检查文件状态失败");
+  const entries = parsePorcelain(status.stdout).files;
+  for (const p of cleanPaths) {
+    const entry = entries.find((e) => e.path === p);
+    if (!entry) {
+      if (!fs.existsSync(path.join(root.realpath, p))) {
+        // 已被工作区删除的已跟踪文件允许 checkout 恢复
+        continue;
+      }
+      throw new GitError("PATH_INVALID", 400, `文件当前无未提交工作区变更：${p}`);
+    }
+    if (entry.untracked) throw new GitError("PATH_INVALID", 400, `拒绝删除未跟踪文件（请手动处理）：${p}`);
+  }
+  const literals = cleanPaths.map(literalPath);
+  const result = await git(root.realpath, ["checkout", "--", ...literals]);
+  if (result.status !== 0) throw new GitError("GIT_FAILED", 500, result.stderr.trim() || "回退文件失败");
+  const next = await gitStatus(root);
+  return { ...next, reverted: cleanPaths };
 }
 
 export async function gitUnstage(root: WorkspaceRoot, paths: string[]): Promise<GitStatusResult> {

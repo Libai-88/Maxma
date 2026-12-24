@@ -437,6 +437,9 @@ if ($modelSha -ne "422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8
 }
 & (Join-Path $RuntimeDir "helper\desktop-helper.exe") --self-test | Out-Null
 if ($LASTEXITCODE -ne 0) { throw "desktop-helper.exe --self-test 构建期自检失败" }
+$ptyOut = & node (Join-Path $ProjectRoot "scripts\build-pty-host.mjs") --out-dir (Join-Path $RuntimeDir "helper")
+if ($LASTEXITCODE -ne 0) { throw "pty-host 编译或自检失败：$ptyOut" }
+Write-Host "      [校验] pty-host.exe 编译零警告且 --self-test 通过"
 Write-Host "      [校验] whisper 就绪 $($voiceJson.smoke.readyMs)ms，冒烟识别「$($voiceJson.smoke.text.Trim())」，模型 SHA-256 匹配"
 & node (Join-Path $ProjectRoot "scripts\prepare-sherpa-runtime.mjs") --stage-dir (Join-Path $RuntimeDir "voice-sherpa")
 if ($LASTEXITCODE -ne 0) { throw "sherpa-onnx 引擎暂存或自检失败（语音增强引擎可选，请检查构建缓存）" }
@@ -643,6 +646,7 @@ try {
         "resources/maxma/whisper/models/ggml-base-q5_1.bin",
         "resources/maxma/whisper/LICENSE.whisper.cpp",
         "resources/maxma/helper/desktop-helper.exe",
+        "resources/maxma/helper/pty-host.exe",
         "resources/maxma/tts/piper.exe",
         "resources/maxma/tts/models/zh_CN-huayan-medium.onnx",
         "resources/maxma/voice-sherpa/speech-asr.exe",

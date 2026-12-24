@@ -69,3 +69,15 @@ Workbench 的只读 Office 预览使用以下 npm 包，均为运行时动态加
 - Commit locked: `20b21ac1b82d2a05b92a70ff3d1d26b76f81ac3a`（v0.9.12）
 - License: MIT
 - 借鉴/移植零件：`app/speech.js`（`Room` 底噪自适应公式，移植至 `desktop/electron/voice-vad.cjs`）、`app/whisper.js`（`PackagedServer` 生命周期与随机 `--request-path`、相对模型路径防代码页问题，移植至 `desktop/electron/voice-whisper.cjs` 与 `scripts/prepare-voice-runtime.mjs`）、`app/controls/windows-helper.cs`（UIA 进程外隔离思路，见 `desktop/helper/UiaControls.cs`）
+
+## 编码对标契约参考（OpenAI Codex）
+
+- Upstream: https://github.com/openai/codex
+- License: Apache-2.0
+- 借鉴范围（未修改任何上游仓库代码）：`codex-rs/core/src/tools/handlers/shell_spec.rs` 的 `exec_command`/`write_stdin` 参数命名与交互语义（落到 `bun-sidecar/src/tools/terminal.ts`）、`codex-rs/core/assets/tools/apply_patch.lark` 补丁文法与匹配语义（落到 `bun-sidecar/src/tools/patch-parser.ts` 与 `apply-patch.ts`，文件头标注 `Ported/adapted from openai/codex (Apache-2.0)`）。
+
+## ConPTY 创建参数参考（microsoft/node-pty）
+
+- Upstream: https://github.com/microsoft/node-pty
+- License: MIT，Copyright (c) 2012-2015, Christopher Jeffrey (https://github.com/chjj/)
+- 参考零件：`src/win/conpty.cc` 中 ConPTY 子进程 `STARTUPINFOEX` 的 `dwFlags |= STARTF_USESTDHANDLES` 且 `hStdInput/hStdOutput/hStdError` 置空做法（避免 Windows 把宿主标准管道填给子进程导致串台），落于 `desktop/pty-host/PtyHost.cs`（文件头已注明）。

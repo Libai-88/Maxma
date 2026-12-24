@@ -126,6 +126,12 @@ export function createWorkspaceApi({ request, getToken, ensureTokenLoaded }: Wor
         body: JSON.stringify({ root_id: rootId, paths }),
       }),
 
+    gitDiscardWorktree: (rootId: string, paths: string[]) =>
+      request<GitStatusResult & { reverted: string[] }>('/git/discard-worktree', {
+        method: 'POST',
+        body: JSON.stringify({ root_id: rootId, paths, confirm: true }),
+      }),
+
     gitUnstage: (rootId: string, paths: string[]) =>
       request<GitStatusResult>('/git/unstage', {
         method: 'POST',

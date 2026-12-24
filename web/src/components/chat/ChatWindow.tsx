@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, useCallback, useLayoutEffect, type KeyboardEvent as ReactKeyboardEvent } from 'react'
-import { ArrowDown, Copy, Pencil, Pin, RefreshCw, Volume2, Square, MessageSquareQuote } from 'lucide-react'
+import { ArrowDown, Copy, Pencil, Pin, RefreshCw, Undo2, Volume2, Square, MessageSquareQuote } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
 import type { Step } from '@/components/ui/tool-steps'
@@ -306,6 +306,12 @@ function TurnBlock({
               </Button>
               <Button variant="ghost" size="icon-sm" aria-label="置顶到工作台" onClick={() => onPin({ type: 'summary', title: turn.userMessage.slice(0, 30) || '回复', content: answerText })}>
                 <Pin />
+              </Button>
+              <Button
+                variant="ghost" size="icon-sm" aria-label="回退到本轮之前" title="回退到本轮之前（仅撤回对话消息，不回滚磁盘文件）"
+                onClick={() => onAction({ action: 'rollback_before_turn', data: {} })}
+              >
+                <Undo2 />
               </Button>
               {isLast && (
                 <Button variant="ghost" size="icon-sm" aria-label="编辑并重发" onClick={() => onAction({ action: 'edit_resend', data: { index: -1 } })}>
@@ -692,7 +698,10 @@ export function ChatWindow(props: ChatWindowProps) {  const { sessionId, turns, 
               turn={turn}
               isLast={i === merged.length - 1}
               hideThinking={hideThinking}
-              onAction={onAction}
+              onAction={(payload) => onAction({
+                ...payload,
+                data: { ...((payload.data && typeof payload.data === 'object' ? payload.data : {}) as Record<string, unknown>), index: i },
+              })}
               onCite={onCite}
               onPin={onPin}
               onSendToChat={onSendToChat}

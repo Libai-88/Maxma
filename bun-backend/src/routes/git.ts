@@ -1,8 +1,8 @@
 /**
- * routes/git.ts — 工作区 Git 只读接口（P2）。
+ * routes/git.ts — 工作区 Git 状态/diff 与显式审批操作接口（P2）。
  *
  * 与 workspace 路由同样的边界：需要全局 token + 请求来自 loopback。
- * 这里只提供 status/diff，不接受任意 cwd 或任意 git 参数。
+ * 不接受任意 cwd 或任意 git 参数；写操作（stage/unstage/discard/commit）在 service 层做路径与确认校验。
  */
 
 import type { Context } from "hono";
@@ -10,7 +10,7 @@ import { Hono } from "hono";
 import { requestIsLoopback } from "../middleware/loopback";
 
 import { getWorkspaceRoot } from "../services/workspace-store";
-import { GitError, gitCommit, gitCreatePullRequest, gitDiff, gitPush, gitRemoteStatus, gitStage, gitStatus, gitUnstage } from "../services/git-service";
+import { GitError, gitCommit, gitCreatePullRequest, gitDiff, gitDiscardWorktree, gitPush, gitRemoteStatus, gitStage, gitStatus, gitUnstage } from "../services/git-service";
 
 function rootFor(c: Context, rootId: string) {
   if (!requestIsLoopback(c)) throw new GitError("PATH_INVALID", 403, "Git 接口只允许本机访问");
@@ -63,6 +63,16 @@ export function createGitRoutes(): Hono {
       const body = await c.req.json<{ root_id?: string; paths?: string[] }>().catch(() => null);
       if (!body || typeof body !== "object") throw new GitError("PATH_INVALID", 400, "请求体必须是 JSON 对象");
       return c.json(await gitUnstage(rootFor(c, body.root_id ?? ""), body.paths ?? []));
+    } catch (error) {
+      return gitErrorResponse(c, error);
+    }
+  });
+
+  app.post("/api/git/discard-worktree", async (c) => {
+    try {
+      const body = await c.req.json<{ root_id?: string; paths?: string[]; confirm?: boolean }>().catch(() => null);
+      if (!body || typeof body !== "object") throw new GitError("PATH_INVALID", 400, "请求体必须是 JSON 对象");
+      return c.json(await gitDiscardWorktree(rootFor(c, body.root_id ?? ""), body.paths ?? [], body.confirm === true));
     } catch (error) {
       return gitErrorResponse(c, error);
     }
