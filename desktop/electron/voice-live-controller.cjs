@@ -1,0 +1,249 @@
+/**
+ * voice-live-controller.cjs — VP-03 实时语音对话主进程控制器。
+ *
+ * 复用 voice-service 的本地 Whisper / SpeechVad 会话与 Piper TTS 队列；本模块只负责：
+ *  - 实时状态机（LiveVoiceSession）：listening / thinking / speaking / paused / idle；
+ *  - 播报/思考期 barge-in：提高能量阈值 + 连续有声 ≥180ms，触发后由主进程立即停 TTS（不等渲染层往返）；
+ *  - 回声防护：播报中识别出的文本与当前/最近朗读句相似度 >0.75 判为回声丢弃；
+ *  - 「停止」词进入 paused（停 VAD 输入，由渲染层同步 track.stop 关麦），直到显式重新开启。
+ */
+'use strict';
+
+const { LiveVoiceSession, textSimilarity } = require('./voice-live-session.cjs');
+
+function blockPower(buf) {
+  let sum = 0;
+  const count = Math.floor(buf.length / 2);
+  for (let i = 0; i < count * 2; i += 2) { const v = buf.readInt16LE(i); sum += v * v; }
+  return count ? sum / count : 0;
+}
+
+function createLiveController({ tts, emitSession, closeSession, getSession = () => null, now = () => Date.now(), logger = console }) {
+  const byKey = new Map();
+  const isEnvEnabled = () => process.env.MAXMA_LIVE_VOICE !== 'off';
+
+  function emitState(ctx, state, extra = {}) {
+    emitSession(ctx.s, { kind: 'state', state, live: true, ...extra });
+  }
+
+  function ttsIdle() {
+    return tts.queue.length === 0 && tts.inHelper === 0 && !tts.pumping;
+  }
+
+  function checkResumeListening(ctx) {
+    if (!ctx || ctx.stopped) return;
+    if (!ctx.replyDone || ctx.live.state === 'paused' || ctx.live.state === 'idle') return;
+    if (ttsIdle()) {
+      ctx.live.setBusy('idle');
+      ctx.live.lastTtsEndedAt = now();
+      emitState(ctx, 'listening', { reason: 'tts-done' });
+      return;
+    }
+    if ((ctx.resumeRetries || 0) < 4) {
+      ctx.resumeRetries = (ctx.resumeRetries || 0) + 1;
+      const timer = setTimeout(() => { ctx.resumeRetries = 0; checkResumeListening(ctx); }, 120);
+      timer.unref?.();
+    }
+  }
+
+  function onTtsEvent(ev) {
+    if (ev.type === 'done') {
+      for (const ctx of byKey.values()) {
+        ctx.stats.ttsDoneCount++;
+        if (ctx.live.state === 'speaking') checkResumeListening(ctx);
+      }
+    }
+  }
+
+  async function start(evt, opts, startSessionFn) {
+    if (!isEnvEnabled()) return { ok: false, code: 'asr_failed', message: '实时语音已被 MAXMA_LIVE_VOICE=off 关闭' };
+    await stopAll('restart', { emitIdle: false });
+    const sessionKey = typeof opts.sessionKey === 'string' && opts.sessionKey ? opts.sessionKey.slice(0, 128) : `live-${Date.now()}`;
+    const r = startSessionFn(evt, {
+      sessionKey,
+      lang: typeof opts.lang === 'string' ? opts.lang : 'zh',
+      sampleRate: Number(opts.sampleRate) > 0 ? Number(opts.sampleRate) : 48000,
+      pauseBlocks: Number(opts.pauseBlocks) > 0 ? Number(opts.pauseBlocks) : 28,
+      mode: 'live',
+      injectTestWav: false,
+    });
+    if (!r.ok) return r;
+    const s = r.session || null;
+    const live = new LiveVoiceSession({ onEvent: () => {} });
+    live.start();
+    const ctx = {
+      sessionKey,
+      live,
+      s: getSession(sessionKey),
+      recentSpoken: [],
+      replyDone: true,
+      pausedByLive: false,
+      stopped: false,
+      stats: { sentCount: 0, echoIgnoredCount: 0, bargeInCount: 0, ttsSpokenCount: 0, ttsDoneCount: 0, lastBargeCancelMs: -1, stopWordCount: 0 },
+    };
+    byKey.set(sessionKey, ctx);
+    emitState(ctx, 'listening');
+    return { ok: true, sessionKey, live: true };
+  }
+
+  function attachSession(s) {
+    const ctx = [...byKey.values()].find((c) => c.sessionKey === s.sessionKey);
+    if (ctx) ctx.s = s;
+    return ctx;
+  }
+
+  function pushPcm(s, bytes) {
+    const ctx = byKey.get(s.sessionKey);
+    if (!ctx || ctx.stopped || s.closed || ctx.pausedByLive || !bytes || bytes.length < 2) return;
+    const st = ctx.live.state;
+    if (st === 'paused' || st === 'idle') return;
+    if (st === 'speaking' || st === 'thinking') {
+      s.liveRing = s.liveRing || [];
+      s.liveRing.push(Buffer.from(bytes));
+      if (s.liveRing.length > 18) s.liveRing.shift();
+      const roomLimit = s.vad?.room?.limit || 380 * 380;
+      const loudLimit = Math.max(600 * 600, roomLimit * 2.2);
+      const isLoud = blockPower(bytes) > loudLimit;
+      if (ctx.live.pushBargeInFrame(isLoud, 20)) {
+        const b0 = now();
+        ctx.stats.bargeInCount++;
+        ctx.replyDone = true;
+        void tts.stopSpeaking().then(() => { ctx.stats.lastBargeCancelMs = now() - b0; }).catch(() => {});
+        s.vad?.resetSegment?.();
+        for (const b of s.liveRing) s.vad?.push(b);
+        s.liveRing = [];
+        emitState(ctx, 'listening', { liveInterrupt: true, reason: 'barge-in' });
+      }
+      return;
+    }
+    s.liveRing = [];
+    s.vad?.push(bytes);
+  }
+
+  function handleTranscript(s, text, ok, errorMessage) {
+    const ctx = byKey.get(s.sessionKey);
+    if (!ctx || ctx.stopped) return { action: 'ignore' };
+    if (!ok) {
+      emitSession(s, { kind: 'error', code: 'asr_failed', message: errorMessage || '本地语音识别失败', live: true });
+      if (ctx.live.state !== 'paused') { ctx.live.setBusy('idle'); emitState(ctx, 'listening'); }
+      return { action: 'ignore' };
+    }
+    const clean = String(text || '').trim();
+    if (!clean) {
+      if (ctx.live.state === 'thinking') { ctx.live.setBusy('idle'); emitState(ctx, 'listening'); }
+      return { action: 'ignore', reason: 'empty' };
+    }
+    if (ctx.live.isStopPhrase(clean)) {
+      ctx.live.onTranscript(clean);
+      ctx.pausedByLive = true;
+      s.pausedByLive = true;
+      ctx.replyDone = true;
+      ctx.stats.stopWordCount++;
+      void tts.stopSpeaking();
+      emitSession(s, { kind: 'final', text: clean, live: true, liveAction: 'stop' });
+      emitState(ctx, 'paused', { reason: 'stop-word' });
+      return { action: 'stop' };
+    }
+    const wasSpeaking = ctx.live.state === 'speaking';
+    const echoByRecent = wasSpeaking && ctx.recentSpoken.some((sp) => textSimilarity(clean, sp) > 0.75);
+    if (ctx.live.isEcho(clean) || echoByRecent) {
+      ctx.stats.echoIgnoredCount++;
+      emitSession(s, { kind: 'final', text: clean, live: true, liveAction: 'ignore', reason: 'echo' });
+      return { action: 'ignore', reason: 'echo' };
+    }
+    const decision = ctx.live.onTranscript(clean);
+    if (decision.action === 'send') {
+      ctx.replyDone = false;
+      ctx.recentSpoken = [];
+      ctx.stats.sentCount++;
+      emitSession(s, { kind: 'final', text: decision.text, live: true, liveAction: 'send' });
+      emitState(ctx, 'thinking');
+      return decision;
+    }
+    return decision;
+  }
+
+  function onSpeakText(sessionKey, text) {
+    const ctx = (sessionKey && byKey.get(sessionKey)) || [...byKey.values()][0];
+    if (!ctx || ctx.stopped || ctx.live.state === 'paused' || ctx.live.state === 'idle') return;
+    const clean = String(text || '').trim();
+    if (!clean) return;
+    ctx.live.onTtsStartedSentence(clean);
+    ctx.recentSpoken.push(clean);
+    if (ctx.recentSpoken.length > 4) ctx.recentSpoken.shift();
+    ctx.stats.ttsSpokenCount++;
+    emitState(ctx, 'speaking');
+  }
+
+  function setBusy(sessionKey, busy) {
+    const ctx = byKey.get(sessionKey);
+    if (!ctx || ctx.stopped) return;
+    if (busy === 'idle') {
+      ctx.replyDone = true;
+      checkResumeListening(ctx);
+      if (ctx.live.state === 'thinking' && ttsIdle()) { ctx.live.setBusy('idle'); emitState(ctx, 'listening'); }
+      return;
+    }
+    ctx.live.setBusy(busy);
+    if (ctx.live.state === 'speaking' || ctx.live.state === 'thinking') emitState(ctx, ctx.live.state);
+  }
+
+  function stopByKey(sessionKey, reason = 'stop') {
+    const ctx = byKey.get(sessionKey);
+    if (!ctx) return { ok: true, empty: true };
+    ctx.stopped = true;
+    ctx.live.stop();
+    ctx.pausedByLive = true;
+    if (ctx.s) ctx.s.pausedByLive = true;
+    closeSession(sessionKey, { emitIdle: false });
+    byKey.delete(sessionKey);
+    void tts.stopSpeaking();
+    emitSession(ctx.s || { sessionKey }, { kind: 'state', state: 'idle', live: true, reason });
+    return { ok: true };
+  }
+
+  async function stopAll(reason = 'stop', { emitIdle = true } = {}) {
+    for (const key of [...byKey.keys()]) {
+      if (emitIdle) stopByKey(key, reason);
+      else {
+        const ctx = byKey.get(key);
+        if (ctx) { ctx.stopped = true; closeSession(key, { emitIdle: false }); byKey.delete(key); }
+      }
+    }
+    if (tts) await tts.stopSpeaking().catch(() => {});
+    return { ok: true };
+  }
+
+  function resumePaused(sessionKey) {
+    const ctx = byKey.get(sessionKey);
+    if (!ctx || !ctx.pausedByLive) return { ok: false, code: 'invalid_args', message: '会话未处于暂停态，请重新开启实时语音' };
+    ctx.pausedByLive = false;
+    if (ctx.s) { ctx.s.pausedByLive = false; ctx.s.vad?.resetSegment?.(); ctx.s.liveRing = []; }
+    ctx.live.resume();
+    emitState(ctx, 'listening', { reason: 'resume' });
+    return { ok: true };
+  }
+
+  return {
+    isEnvEnabled,
+    byKey,
+    start,
+    attachSession,
+    pushPcm,
+    handleTranscript,
+    onSpeakText,
+    onTtsEvent,
+    setBusy,
+    stopByKey,
+    stopAll,
+    resumePaused,
+    isActiveKey: (key) => byKey.has(key),
+    getState: (key) => {
+      const ctx = key ? byKey.get(key) : [...byKey.values()][0];
+      if (!ctx) return { ok: true, active: false, state: 'idle', envEnabled: isEnvEnabled(), stats: null };
+      return { ok: true, active: true, sessionKey: ctx.sessionKey, state: ctx.live.state, paused: Boolean(ctx.pausedByLive), ttsInHelper: tts.inHelper, lastSpokenText: ctx.live.lastSpokenText || '', stats: { ...ctx.stats } };
+    },
+  };
+}
+
+module.exports = { createLiveController };

@@ -1,0 +1,86 @@
+import { useEffect, useState } from 'react'
+import { Hand, Mic, MicOff, Play, Square } from 'lucide-react'
+import { useLiveVoice, type LiveChatPort } from '../../hooks/useLiveVoice'
+
+const PHASE_TEXT: Record<string, string> = {
+  idle: '实时语音未开启',
+  listening: '正在聆听，请直接说话',
+  transcribing: '正在识别…',
+  thinking: '正在思考，可随时插话',
+  speaking: '正在朗读，开口或点按钮可打断',
+  paused: '已暂停（说了“停止”）',
+}
+
+export function LiveVoiceBar({ chat, sessionId }: { chat: LiveChatPort; sessionId?: string }) {
+  const live = useLiveVoice({ chat, sessionId })
+  const [showPrivacy, setShowPrivacy] = useState(false)
+  const [envEnabled, setEnvEnabled] = useState(true)
+
+  useEffect(() => {
+    let alive = true
+    void window.maxmaDesktop?.voice?.getLiveState?.().then((s) => { if (alive && s.envEnabled === false) setEnvEnabled(false) }).catch(() => {})
+    return () => { alive = false }
+  }, [])
+
+  if (!envEnabled) return null
+
+  const onMainButton = () => {
+    if (!live.privacyAck && live.phase === 'idle') { setShowPrivacy(true); return }
+    live.toggle()
+  }
+
+  const running = live.phase !== 'idle' && live.phase !== 'paused'
+
+  return (
+    <div className="mx-1 mt-1 rounded-md border border-border bg-card p-2" data-live-voice-bar="true" data-live-phase={live.phase}>
+      {showPrivacy && (
+        <div className="rounded-md border border-border bg-background p-2 text-caption" role="region" aria-label="实时语音数据边界说明">
+          <p className="font-medium text-foreground">开启前请了解数据边界</p>
+          <p className="mt-1 text-muted-foreground">你的声音在本机离线识别（音频不出电脑）；若当前模型在云端，识别出的文字与按需截图会发送给该模型服务商。</p>
+          <div className="mt-2 flex items-center gap-2">
+            <button type="button" className="rounded-md bg-primary px-2 py-1 text-caption text-primary-foreground" onClick={() => { setShowPrivacy(false); void live.startFresh() }}>确认并开启</button>
+            <button type="button" className="px-2 py-1 text-caption text-muted-foreground" onClick={() => setShowPrivacy(false)}>取消</button>
+          </div>
+        </div>
+      )}
+
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          aria-label={live.phase === 'paused' ? '继续实时语音' : running ? '停止实时语音' : '开启实时语音'}
+          title="开启后说话会自动发送并朗读回复；说「停止」或按 Esc 可打断"
+          onClick={onMainButton}
+          className={`flex size-9 shrink-0 items-center justify-center rounded-full ${running ? 'bg-primary text-primary-foreground' : 'bg-muted text-foreground'}`}
+          data-live-main-button="true"
+        >
+          {running ? <Mic className="size-4" /> : live.phase === 'paused' ? <Play className="size-4" /> : <MicOff className="size-4" />}
+        </button>
+        <div className="min-w-0 flex-1">
+          <div className="text-caption font-medium text-foreground">{PHASE_TEXT[live.phase] || live.phase}</div>
+          <div className="text-micro text-muted-foreground">本地离线识别 · 云端模型时文字/按需截图由服务商处理</div>
+        </div>
+        {(live.phase === 'speaking' || live.phase === 'thinking') && (
+          <button type="button" aria-label="打断当前朗读与回复" onClick={live.interrupt} className="flex items-center gap-1 rounded-md border border-border px-2.5 py-1.5 text-caption text-foreground">
+            <Hand className="size-3" />打断
+          </button>
+        )}
+        {live.phase === 'paused' && (
+          <button type="button" aria-label="继续实时聆听" onClick={() => { void live.resume() }} className="rounded-md border border-border px-2.5 py-1.5 text-caption text-foreground">继续</button>
+        )}
+        {running && (
+          <button type="button" aria-label="关闭实时语音并停麦" onClick={live.stop} title="完全关闭实时语音与麦克风" className="flex size-7 items-center justify-center text-muted-foreground hover:text-foreground">
+            <Square className="size-3.5" />
+          </button>
+        )}
+      </div>
+
+      {(live.lastUserText || live.currentReplyText) && (
+        <div className="mt-1 space-y-0.5 text-micro text-muted-foreground" data-live-subtitles="true">
+          {live.lastUserText && <div className="truncate">你：{live.lastUserText}</div>}
+          {live.currentReplyText && <div className="line-clamp-2 text-foreground">AI：{live.currentReplyText}</div>}
+        </div>
+      )}
+      {live.errorMessage && <div role="status" className="mt-1 text-caption text-destructive">{live.errorMessage}</div>}
+    </div>
+  )
+}

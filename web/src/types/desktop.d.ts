@@ -238,6 +238,10 @@ export interface VoiceTranscribeEvent {
   code?: VoiceErrorCode | string
   message?: string
   tag?: string
+  live?: boolean
+  liveAction?: 'send' | 'stop' | 'ignore'
+  liveInterrupt?: boolean
+  reason?: string
 }
 
 export interface MaxmaDesktopVoiceBridge {
@@ -248,7 +252,11 @@ export interface MaxmaDesktopVoiceBridge {
   startLiveVoice?: (opts: { sessionKey: string; lang?: string; sampleRate?: number }) => Promise<{ ok: boolean; message?: string; code?: string }>
   stopLiveVoice?: (sessionKey: string) => Promise<{ ok: boolean }> | void
   setLiveBusy?: (sessionKey: string, busy: 'thinking' | 'speaking' | 'idle') => void
-  speak: (text: string, opts?: { rate?: number }) => Promise<{ ok: boolean; message?: string; code?: string }>
+  getLiveState?: (sessionKey?: string) => Promise<{ ok: boolean; active: boolean; envEnabled?: boolean; sessionKey?: string; state?: string; paused?: boolean; ttsInHelper?: number; lastSpokenText?: string; stats?: { sentCount: number; echoIgnoredCount: number; bargeInCount: number; ttsSpokenCount: number; ttsDoneCount: number; lastBargeCancelMs: number; stopWordCount: number } | null }>
+  resumeLiveVoice?: (sessionKey: string) => Promise<{ ok: boolean; message?: string }>
+  injectLiveTestWav?: (sessionKey: string, wavPath: string) => Promise<{ ok: boolean; approxMs?: number; code?: string; message?: string }>
+  injectLiveTestTranscript?: (sessionKey: string, text: string) => Promise<{ ok: boolean; action?: string; reason?: string; code?: string }>
+  speak: (text: string, opts?: { rate?: number; live?: boolean; sessionKey?: string }) => Promise<{ ok: boolean; message?: string; code?: string }>
   stopSpeaking: () => Promise<{ ok: boolean }>
   onEvent: (callback: (event: VoiceTranscribeEvent) => void) => void
   offEvent: (callback?: (event: VoiceTranscribeEvent) => void) => void

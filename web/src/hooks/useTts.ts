@@ -13,6 +13,11 @@
 import { create } from 'zustand'
 import { api, type TtsConfig } from '@/api'
 import { createLogger } from '@/utils/logger'
+import { stripMarkdownForSpeech } from '@/lib/speech-tts'
+
+function piperVoiceBridge() {
+  return typeof window !== 'undefined' ? window.maxmaDesktop?.voice : undefined
+}
 
 const log = createLogger('tts')
 
@@ -29,6 +34,7 @@ let cachedConfig: TtsConfig | null = null
 let cachedAt = 0
 const CONFIG_TTL_MS = 60_000
 let configPromise: Promise<TtsConfig> | null = null
+let piperListenerInstalled = false
 
 /** 加载 TTS 配置（60s TTL + in-flight 去重；失败回退默认值，不阻塞朗读入口） */
 export async function loadTtsConfig(): Promise<TtsConfig> {
@@ -50,7 +56,7 @@ export async function loadTtsConfig(): Promise<TtsConfig> {
 }
 
 export function isSpeechSupported(): boolean {
-  return typeof window !== 'undefined' && 'speechSynthesis' in window
+  return Boolean(piperVoiceBridge()) || (typeof window !== 'undefined' && 'speechSynthesis' in window)
 }
 
 /** 等待系统语音列表就绪（WebView2/Chrome 首次异步加载）。
@@ -102,7 +108,27 @@ export type SpeakResult =
  * - 'disabled' / 'unsupported' / 'error'：未启动，调用方直接提示
  */
 export async function speakText(text: string): Promise<SpeakResult> {
-  if (!isSpeechSupported() || !text) return 'unsupported'
+  if (!text) return 'unsupported'
+  const piper = piperVoiceBridge()
+  if (piper) {
+    let cfg: TtsConfig
+    try { cfg = await loadTtsConfig() } catch { return 'load-config-failed' }
+    if (!cfg.enabled) return 'disabled'
+    await piper.stopSpeaking().catch(() => {})
+    const clean = stripMarkdownForSpeech(text)
+    if (!clean) return 'error'
+    const r = await piper.speak(clean, { rate: cfg.speed ?? 1.0 }).catch(() => null)
+    if (!r?.ok) { useTtsRuntime.setState({ speaking: false, lastError: r?.message || 'piper-speak-failed' }); return 'error' }
+    useTtsRuntime.setState({ speaking: true, lastError: '' })
+    if (!piperListenerInstalled && piper.onEvent) {
+      piperListenerInstalled = true
+      piper.onEvent((ev) => {
+        if (ev.kind === 'tts' && (ev.state === 'idle' || ev.state === 'stopped')) useTtsRuntime.setState({ speaking: false })
+      })
+    }
+    return 'ok'
+  }
+  if (!isSpeechSupported()) return 'unsupported'
   const synth = window.speechSynthesis
   // 朗读中再次调用 → 打断重读（与"停止"按钮语义一致）
   if (synth.speaking) synth.cancel()
@@ -148,7 +174,8 @@ export async function speakText(text: string): Promise<SpeakResult> {
 
 /** 停止当前朗读 */
 export function stopSpeaking(): void {
-  if (!isSpeechSupported()) return
+  void piperVoiceBridge()?.stopSpeaking()
+  if (!('speechSynthesis' in window)) { useTtsRuntime.setState({ speaking: false, lastError: '' }); return }
   window.speechSynthesis.cancel()
   useTtsRuntime.setState({ speaking: false, lastError: '' })
 }
@@ -161,6 +188,7 @@ export function autoReadIfEnabled(text: string): void {
   if (!isSpeechSupported() || !text) return
   void loadTtsConfig().then((cfg) => {
     if (!cfg.enabled || !cfg.auto_read) return
+    if (piperVoiceBridge()) { void speakText(text); return }
     // 用户正手动朗读时打断（最新动作优先）
     if (window.speechSynthesis.speaking) window.speechSynthesis.cancel()
     void speakText(text)

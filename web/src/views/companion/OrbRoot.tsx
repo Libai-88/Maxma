@@ -4,6 +4,7 @@ import { OrbView } from '../../components/companion/OrbView'
 export function OrbRoot() {
   const bridge = window.maxmaDesktop?.companion
   const [orbAnchor, setOrbAnchor] = useState<{ x: number; y: number }>({ x: 0, y: 0 })
+  const [voiceStatus, setVoiceStatus] = useState<'idle' | 'listening' | 'speaking'>('idle')
   const anchorRef = useRef(orbAnchor)
   anchorRef.current = orbAnchor
   const lastEmitRef = useRef(0)
@@ -22,6 +23,14 @@ export function OrbRoot() {
       if (s.visible === false) window.dispatchEvent(new CustomEvent('maxma:voice-stop-dictation'))
     }
     bridge?.onState(onState)
+    const voiceBridge = window.maxmaDesktop?.voice
+    const onVoice = (ev: { live?: boolean; kind?: string; state?: string }) => {
+      if (!ev.live) return
+      if (ev.state === 'speaking') setVoiceStatus('speaking')
+      else if (ev.state === 'listening') setVoiceStatus('listening')
+      else if (ev.state === 'idle' || ev.state === 'paused') setVoiceStatus('idle')
+    }
+    voiceBridge?.onEvent(onVoice)
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return
       e.preventDefault()
@@ -31,6 +40,7 @@ export function OrbRoot() {
     return () => {
       alive = false
       bridge?.offState(onState)
+      voiceBridge?.offEvent(onVoice)
       window.removeEventListener('keydown', onKey)
     }
   }, [bridge])
@@ -47,7 +57,7 @@ export function OrbRoot() {
   return (
     <div style={{ position: 'fixed', inset: 0, background: 'transparent', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }} data-companion-orb-root="true">
       <OrbView
-        status="idle"
+        status={voiceStatus}
         orbAnchor={orbAnchor}
         onExpand={() => { void bridge.setMode('compact') }}
         onMenu={() => { void bridge.showOrbMenu?.() }}
