@@ -1,4 +1,4 @@
-const { app, BrowserWindow, dialog, ipcMain, Notification, shell } = require("electron");
+const { app, BrowserWindow, dialog, ipcMain, Notification, screen, shell } = require("electron");
 const crypto = require("node:crypto");
 const { spawn } = require("node:child_process");
 const fs = require("node:fs");
@@ -11,6 +11,7 @@ const { assertOpenableHtml } = require("./path-actions.cjs");
 const { ensureMagpieReady } = require("./magpie-boot.cjs");
 const { createRuntimeSupervisor, SUPERVISOR_IPC_CHANNELS } = require("./runtime-supervisor.cjs");
 const { createWorkerPoolClient } = require("./worker-supervisor-client.cjs");
+const { createWindowResizeSync } = require("./window-sync.cjs");
 
 const isWindows = process.platform === "win32";
 const executableDir = app.isPackaged
@@ -55,6 +56,8 @@ let backend = null;
 let backendLog = null;
 let mainWindow = null;
 const popoutWindows = new Set();
+const popoutByKey = new Map();
+const windowResizeSync = createWindowResizeSync({ screen });
 const POPOUT_PANES = new Set(["files", "changes", "commands", "reasoning", "tasks", "deck"]);
 let backendPort = null;
 let backendSpawnError = null;
@@ -493,6 +496,14 @@ function registerDesktopIpc() {
     const title = typeof payload.title === "string" && payload.title.trim()
       ? payload.title.trim().slice(0, 80)
       : "工作台";
+    const popoutKey = `${pane}:${sessionId}`;
+    const existing = popoutByKey.get(popoutKey);
+    if (existing && !existing.isDestroyed()) {
+      if (existing.isMinimized()) existing.restore();
+      existing.show();
+      existing.focus();
+      return { ok: true, reused: true };
+    }
     const popout = new BrowserWindow({
       title: `${title} - Maxma`,
       width: 1120,
@@ -511,6 +522,8 @@ function registerDesktopIpc() {
       },
     });
     popoutWindows.add(popout);
+    popoutByKey.set(popoutKey, popout);
+    windowResizeSync.track(popout);
     popout.webContents.setWindowOpenHandler(({ url }) => {
       openExternalUrl(url);
       return { action: "deny" };
@@ -522,7 +535,10 @@ function registerDesktopIpc() {
       }
     });
     popout.once("ready-to-show", () => { if (!popout.isDestroyed()) popout.show(); });
-    popout.on("closed", () => { popoutWindows.delete(popout); });
+    popout.on("closed", () => {
+      popoutWindows.delete(popout);
+      if (popoutByKey.get(popoutKey) === popout) popoutByKey.delete(popoutKey);
+    });
     const query = `popout=1&pane=${encodeURIComponent(pane)}&session=${encodeURIComponent(sessionId)}`;
     void popout.loadURL(`${appOrigin}/?${query}`);
     return { ok: true };
@@ -575,6 +591,7 @@ function createWindow() {
     },
   });
 
+  windowResizeSync.track(mainWindow);
   appOrigin = `http://127.0.0.1:${backendPort}`;
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     openExternalUrl(url);
@@ -593,6 +610,7 @@ function createWindow() {
       if (!popout.isDestroyed()) popout.close();
     }
     popoutWindows.clear();
+    popoutByKey.clear();
     mainWindow = null;
   });
   void mainWindow.loadURL(appOrigin);

@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
-import type { DragEvent as ReactDragEvent } from 'react'
-import { ChevronDown, Plus } from 'lucide-react'
+import type { DragEvent as ReactDragEvent, MouseEvent as ReactMouseEvent } from 'react'
+import { ChevronDown, Plus, X } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
@@ -17,6 +17,7 @@ export function PaneOrderStrip({
   onOpenPicker,
   onAdd,
   onSelect,
+  onClose,
 }: {
   tabs: WorkbenchTab[]
   activeTab: WorkbenchTab
@@ -24,6 +25,7 @@ export function PaneOrderStrip({
   onOpenPicker: (trigger: HTMLButtonElement) => void
   onAdd: (trigger: HTMLButtonElement) => void
   onSelect: (tab: WorkbenchTab) => void
+  onClose: (tab: WorkbenchTab) => void
 }) {
   const paneOrder = useWorkbenchStore((state) => state.paneOrder)
   const reorderPane = useWorkbenchStore((state) => state.reorderPane)
@@ -77,67 +79,93 @@ export function PaneOrderStrip({
             dragging === tab && 'opacity-45',
             over === tab && dragging !== tab && 'ring-2 ring-link/50',
           )
+          const closeButton = (
+            <button
+              type="button"
+              aria-label={`关闭面板：${label}`}
+              title={`关闭${label}`}
+              onClick={(event) => {
+                event.stopPropagation()
+                onClose(tab)
+              }}
+              className="absolute -right-1.5 -top-1.5 z-10 flex size-4 items-center justify-center rounded-full border border-border bg-background text-muted-foreground opacity-0 hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring group-hover:opacity-100 group-focus-within:opacity-100"
+            >
+              <X className="size-2.5" aria-hidden="true" />
+            </button>
+          )
+          const middleClickClose = (event: ReactMouseEvent<HTMLButtonElement>) => {
+            if (event.button === 1) {
+              event.preventDefault()
+              onClose(tab)
+            }
+          }
           if (active) {
             return (
+              <div key={tab} className="group relative shrink-0">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected="true"
+                  aria-haspopup="dialog"
+                  aria-expanded={pickerOpen}
+                  aria-controls="workbench-pane-picker"
+                  aria-label={`${activeLabel}，展开面板列表`}
+                  data-workbench-pane-switcher="true"
+                  data-pane-chip={tab}
+                  draggable
+                  onDragStart={(event) => onDragStart(event, tab)}
+                  onDragOver={(event) => onDragOver(event, tab)}
+                  onDrop={(event) => onDrop(event, tab)}
+                  onDragEnd={endDrag}
+                  className={cn(
+                    'inline-flex h-7 min-w-0 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md bg-secondary px-2 text-ui font-medium text-secondary-foreground transition-colors duration-fast hover:bg-foreground/[0.08] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                    dragClass,
+                  )}
+                  title={`${label} · 拖动可调整顺序，点击展开面板列表；中键关闭`}
+                  onPointerEnter={() => void meta.load()}
+                  onFocus={() => void meta.load()}
+                  onAuxClick={middleClickClose}
+                  onClick={(event) => onOpenPicker(event.currentTarget)}
+                >
+                  {ActiveIcon && <ActiveIcon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />}
+                  <span className="truncate">{activeLabel}</span>
+                  <ChevronDown
+                    className={cn('size-3 shrink-0 text-muted-foreground transition-transform duration-base ease-out-quint', pickerOpen && 'rotate-180')}
+                    aria-hidden="true"
+                  />
+                </button>
+                {closeButton}
+              </div>
+            )
+          }
+          return (
+            <div key={tab} className="group relative shrink-0">
               <button
-                key={tab}
                 type="button"
                 role="tab"
-                aria-selected="true"
-                aria-haspopup="dialog"
-                aria-expanded={pickerOpen}
-                aria-controls="workbench-pane-picker"
-                aria-label={`${activeLabel}，展开面板列表`}
-                data-workbench-pane-switcher="true"
+                aria-selected="false"
+                aria-label={`切换到${label}`}
                 data-pane-chip={tab}
                 draggable
                 onDragStart={(event) => onDragStart(event, tab)}
                 onDragOver={(event) => onDragOver(event, tab)}
                 onDrop={(event) => onDrop(event, tab)}
                 onDragEnd={endDrag}
-                className={cn(
-                  'inline-flex h-7 min-w-0 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md bg-secondary px-2 text-ui font-medium text-secondary-foreground transition-colors duration-fast hover:bg-foreground/[0.08] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                  dragClass,
-                )}
-                title={`${label} · 拖动可调整顺序，点击展开面板列表`}
+                title={`${label} · 拖动调整顺序；中键或右上角 × 关闭`}
                 onPointerEnter={() => void meta.load()}
                 onFocus={() => void meta.load()}
-                onClick={(event) => onOpenPicker(event.currentTarget)}
+                onAuxClick={middleClickClose}
+                onClick={() => onSelect(tab)}
+                className={cn(
+                  'flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors duration-fast hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                  dragClass,
+                )}
               >
-                {ActiveIcon && <ActiveIcon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />}
-                <span className="truncate">{activeLabel}</span>
-                <ChevronDown
-                  className={cn('size-3 shrink-0 text-muted-foreground transition-transform duration-base ease-out-quint', pickerOpen && 'rotate-180')}
-                  aria-hidden="true"
-                />
+                <Icon className="size-3.5" aria-hidden="true" />
+                <span className="sr-only">{label}</span>
               </button>
-            )
-          }
-          return (
-            <button
-              key={tab}
-              type="button"
-              role="tab"
-              aria-selected="false"
-              aria-label={`切换到${label}`}
-              data-pane-chip={tab}
-              draggable
-              onDragStart={(event) => onDragStart(event, tab)}
-              onDragOver={(event) => onDragOver(event, tab)}
-              onDrop={(event) => onDrop(event, tab)}
-              onDragEnd={endDrag}
-              title={`${label} · 拖动调整顺序`}
-              onPointerEnter={() => void meta.load()}
-              onFocus={() => void meta.load()}
-              onClick={() => onSelect(tab)}
-              className={cn(
-                'flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors duration-fast hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                dragClass,
-              )}
-            >
-              <Icon className="size-3.5" aria-hidden="true" />
-              <span className="sr-only">{label}</span>
-            </button>
+              {closeButton}
+            </div>
           )
         })}
       </div>

@@ -5,6 +5,7 @@ import {
   WORKBENCH_PANES,
   WORKBENCH_PANE_LABELS,
   availableWorkbenchTabs,
+  closeOpenPane,
   groupedWorkbenchPanes,
   rememberVisitedPane,
   resolveWorkbenchTab,
@@ -40,11 +41,20 @@ describe('Workbench Pane 注册表', () => {
     expect(resolveWorkbenchTab([], 'browser')).toBe('reasoning')
   })
 
-  test('已访问 Pane 只增不减，切换回来不丢状态', () => {
+  test('未关闭的 Pane 切换时保留在打开列表且不重复', () => {
     const first = rememberVisitedPane([], 'files')
     const second = rememberVisitedPane(first, 'browser')
     const again = rememberVisitedPane(second, 'files')
     expect(again).toEqual(['files', 'browser'])
+  })
+
+  test('关闭 Pane 立即移除图标并选择相邻页签；关闭最后一个页签返回 null 收起工作台', () => {
+    const opened = ['deck', 'tasks', 'files'] as const
+    expect(closeOpenPane(opened, 'tasks', 'deck')).toEqual({ openTabs: ['deck', 'files'], nextActive: 'deck' })
+    expect(closeOpenPane(opened, 'tasks', 'tasks')).toEqual({ openTabs: ['deck', 'files'], nextActive: 'files' })
+    expect(closeOpenPane(opened, 'files', 'files')).toEqual({ openTabs: ['deck', 'tasks'], nextActive: 'tasks' })
+    expect(closeOpenPane(['deck'], 'deck', 'deck')).toEqual({ openTabs: [], nextActive: null })
+    expect(closeOpenPane(opened, 'deck', 'deck').nextActive).toBe('tasks')
   })
 
   test('每个 Pane 都自带加载器与布局策略，宿主不许再维护第二份 tab 分支', () => {
