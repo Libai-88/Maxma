@@ -1,0 +1,240 @@
+/**
+ * voice-service.cjs — Electron 主进程语音运行时（听写 + 本地 Whisper + Piper 朗读 + TTS 助手隔离）。
+ * 不直接 require('electron')：ipcMain / isTrustedSender / app 均由外部注入，便于测试与回滚开关控制。
+ */
+'use strict';
+
+const fs = require('node:fs');
+const path = require('node:path');
+const { SpeechVad, wave, resamplePcmTo16k } = require('./voice-vad.cjs');
+const { WhisperService } = require('./voice-whisper.cjs');
+const { HelperClient } = require('./desktop-helper-client.cjs');
+const { PiperTtsService } = require('./voice-tts.cjs');
+
+const VOICE_EVENTS = 'maxma:voice-event';
+
+/** 打包态红线：正式安装包强制忽略 MAXMA_VOICE_TEST_WAV（§8.5）。 */
+function resolveTestWav({ isPackaged, envValue }) {
+  if (isPackaged || !envValue || typeof envValue !== 'string') return null;
+  const abs = path.resolve(envValue);
+  try { return fs.existsSync(abs) && fs.statSync(abs).isFile() ? abs : null; } catch { return null; }
+}
+
+function extractPcmFromWav(buf) {
+  let pos = 12;
+  while (pos + 8 <= buf.length) {
+    const id = buf.toString('ascii', pos, pos + 4);
+    const size = buf.readUInt32LE(pos + 4);
+    if (id === 'data') return { pcm: buf.subarray(pos + 8, pos + 8 + size), sampleRate: buf.readUInt32LE(pos + 24) };
+    pos += 8 + size + (size % 2);
+  }
+  throw new Error('测试 WAV 缺少 data 块');
+}
+
+function upsamplePcm(pcm, fromRate, toRate) {
+  if (fromRate === toRate) return pcm;
+  const srcCount = Math.floor(pcm.length / 2);
+  const outCount = Math.floor(srcCount * (toRate / fromRate));
+  const out = Buffer.alloc(outCount * 2);
+  for (let i = 0; i < outCount; i++) {
+    const pos = i * (fromRate / toRate);
+    const idx = Math.floor(pos);
+    const frac = pos - idx;
+    const a = pcm.readInt16LE(Math.min(srcCount - 1, idx) * 2);
+    const b = pcm.readInt16LE(Math.min(srcCount - 1, idx + 1) * 2);
+    out.writeInt16LE(Math.round(a + (b - a) * frac), i * 2);
+  }
+  return out;
+}
+
+function createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, logger = console, powerMonitor = null, getWindows = () => [] }) {
+  const enabled = process.env.MAXMA_VOICE !== 'off';
+  const whisperDir = path.join(bundleDir, 'whisper');
+  const ttsDir = path.join(bundleDir, 'tts');
+  const helperExe = path.join(bundleDir, 'helper', 'desktop-helper.exe');
+  const whisper = new WhisperService({ whisperDir, logger });
+  const ttsHelper = new HelperClient({ exePath: helperExe, ttsOnly: true, logger });
+  const tts = new PiperTtsService({ ttsDir, helperClient: ttsHelper, logger });
+  const sessions = new Map();
+  const senders = new Set();
+  let live = null; // VP-03 实时语音会话实例（由 attachLive 挂载）
+
+  function broadcast(payload) {
+    for (const w of getWindows()) {
+      if (w && !w.isDestroyed()) w.webContents.send(VOICE_EVENTS, payload);
+    }
+  }
+
+  function emitSession(s, payload) {
+    const msg = { sessionKey: s.sessionKey, ...payload };
+    if (s.sender && !s.sender.isDestroyed?.()) s.sender.send(VOICE_EVENTS, msg);
+    else broadcast(msg);
+  }
+
+  function mapGetUserMediaError(err) {
+    const msg = String(err?.message || err || '');
+    if (/denied|NotAllowed|权限/i.test(msg)) return { code: 'mic_denied', message: '麦克风权限被拒绝：请在 Windows 设置 → 隐私 → 麦克风中允许 MaxmaHere 访问' };
+    if (/not found|NotFound/i.test(msg)) return { code: 'mic_not_found', message: '未检测到麦克风设备，请连接麦克风后重试' };
+    if (/in use|NotReadable/i.test(msg)) return { code: 'mic_in_use', message: '麦克风正被其他程序独占占用，请关闭占用后重试' };
+    return { code: 'asr_failed', message: msg.slice(0, 160) || '语音处理失败' };
+  }
+
+  function closeSession(key, { emitIdle = true } = {}) {
+    const s = sessions.get(key);
+    if (!s) return;
+    s.closed = true;
+    s.vad.cancel();
+    if (s.injectTimer) clearInterval(s.injectTimer);
+    sessions.delete(key);
+    if (emitIdle) emitSession(s, { kind: 'state', state: 'idle' });
+  }
+
+  function startSession(evt, opts = {}) {
+    const sessionKey = typeof opts.sessionKey === 'string' ? opts.sessionKey.slice(0, 128) : '';
+    if (!sessionKey) return { ok: false, code: 'asr_failed', message: '缺少会话标识 sessionKey' };
+    if (!enabled) return { ok: false, code: 'asr_failed', message: '语音功能已被配置关闭' };
+    if (!whisper.available()) return { ok: false, code: 'model_missing', message: '随包本地语音识别模型或服务缺失，请重新安装完整便携包' };
+
+    closeSession(sessionKey, { emitIdle: false });
+    const sampleRate = Number(opts.sampleRate) > 0 ? Number(opts.sampleRate) : 48000;
+    const lang = typeof opts.lang === 'string' && opts.lang ? opts.lang : 'zh';
+    const s = {
+      sessionKey,
+      sampleRate,
+      lang,
+      sender: evt?.sender || null,
+      closed: false,
+      previewBusy: false,
+      finalChain: Promise.resolve(),
+      finalCount: 0,
+      injectTimer: null,
+      vad: null,
+    };
+    s.vad = new SpeechVad({
+      sampleRate,
+      pauseBlocks: Number(opts.pauseBlocks) > 0 ? Number(opts.pauseBlocks) : 40,
+      onPreview: (wav) => {
+        if (s.closed || s.previewBusy) return;
+        s.previewBusy = true;
+        whisper.transcribePreview(wav, { language: lang }).then((r) => {
+          if (!s.closed && r.ok && r.text) emitSession(s, { kind: 'partial', text: r.text });
+        }).catch(() => {}).finally(() => { s.previewBusy = false; });
+      },
+      onUtterance: (u) => {
+        s.finalChain = s.finalChain.then(async () => {
+          if (s.closed) return;
+          const r = await whisper.transcribe(u.wav, { language: lang });
+          if (s.closed) return;
+          if (r.ok && r.text) {
+            s.finalCount++;
+            emitSession(s, { kind: 'final', text: r.text });
+          } else if (!r.ok) {
+            emitSession(s, { kind: 'error', code: r.code, message: r.message });
+          }
+        });
+      },
+    });
+    sessions.set(sessionKey, s);
+
+    // 开发/测试环境确定性音频注入（打包态 resolveTestWav 强制返回 null）。
+    const testWav = resolveTestWav({ isPackaged: !!app?.isPackaged, envValue: process.env.MAXMA_VOICE_TEST_WAV });
+    if (opts.injectTestWav && testWav) {
+      const { pcm, sampleRate: wavRate } = extractPcmFromWav(fs.readFileSync(testWav));
+      const pcmAtSession = upsamplePcm(pcm, wavRate, sampleRate);
+      const blockBytes = Math.round(sampleRate / 50) * 2;
+      const silence = Buffer.alloc(blockBytes * 75); // 结尾补 1.5s 静音触发 VAD 判停
+      const stream = Buffer.concat([pcmAtSession, silence]);
+      let offset = 0;
+      s.injectTimer = setInterval(() => {
+        if (s.closed || offset >= stream.length) {
+          if (s.injectTimer) { clearInterval(s.injectTimer); s.injectTimer = null; }
+          return;
+        }
+        const block = stream.subarray(offset, Math.min(stream.length, offset + blockBytes));
+        offset += blockBytes;
+        s.vad.push(block.length === blockBytes ? block : Buffer.concat([block, Buffer.alloc(blockBytes - block.length)]));
+      }, 20);
+    }
+
+    emitSession(s, { kind: 'state', state: 'listening' });
+    return { ok: true, sessionKey, injected: Boolean(testWav && opts.injectTestWav) };
+  }
+
+  if (ipcMain && typeof ipcMain.handle === 'function') {
+    const trusted = (fn) => async (evt, ...args) => {
+      if (isTrustedSender && !isTrustedSender(evt)) throw new Error('拒绝非应用页面的语音调用');
+      try { return await fn(evt, ...args); } catch (err) {
+        const m = mapGetUserMediaError(err);
+        return { ok: false, code: err?.code && String(err.code).length < 32 ? err.code : m.code, message: err?.message || m.message };
+      }
+    };
+    const trustedSync = (fn) => (evt, ...args) => {
+      if (isTrustedSender && !isTrustedSender(evt)) return;
+      fn(evt, ...args);
+    };
+
+    ipcMain.handle('maxma:voice:start-dictation', trusted((evt, opts) => startSession(evt, opts || {})));
+    ipcMain.on('maxma:voice:push-audio', trustedSync((evt, sessionKey, pcmBuf) => {
+      const s = typeof sessionKey === 'string' ? sessions.get(sessionKey) : null;
+      if (!s || s.closed) return;
+      let bytes = null;
+      if (pcmBuf instanceof ArrayBuffer) bytes = Buffer.from(pcmBuf);
+      else if (ArrayBuffer.isView(pcmBuf)) bytes = Buffer.from(pcmBuf.buffer, pcmBuf.byteOffset, pcmBuf.byteLength);
+      if (!bytes || bytes.length > 8192) return;
+      s.vad.push(bytes);
+    }));
+    ipcMain.handle('maxma:voice:stop-dictation', trusted(async (_evt, sessionKey) => {
+      const s = typeof sessionKey === 'string' ? sessions.get(sessionKey) : null;
+      if (!s) return { ok: true, empty: true };
+      if (s.injectTimer) { clearInterval(s.injectTimer); s.injectTimer = null; }
+      emitSession(s, { kind: 'state', state: 'transcribing' });
+      s.vad.finish('manual');
+      await s.finalChain;
+      closeSession(s.sessionKey, { emitIdle: true });
+      return { ok: true };
+    }));
+    ipcMain.handle('maxma:voice:cancel-dictation', trusted((evt, sessionKey) => {
+      closeSession(typeof sessionKey === 'string' ? sessionKey : '', { emitIdle: true });
+      return { ok: true };
+    }));
+    ipcMain.handle('maxma:voice:speak', trusted(async (_evt, text, opts) => {
+      const r = await tts.speak(text, opts || {});
+      return r;
+    }));
+    ipcMain.handle('maxma:voice:stop-speaking', trusted(async () => tts.stopSpeaking()));
+
+    tts.onEvent((ev) => {
+      if (ev.type === 'done' || ev.type === 'stopped' || ev.type === 'speaking') {
+        broadcast({ kind: 'tts', state: ev.type === 'done' ? 'idle' : ev.type === 'speaking' || ev.type === 'queued' ? 'speaking' : ev.type, tag: ev.tag });
+      }
+    });
+  }
+
+  const suspendHandler = () => {
+    for (const key of [...sessions.keys()]) closeSession(key, { emitIdle: true });
+    void tts.stopSpeaking();
+    live?.stop?.('suspend');
+  };
+  powerMonitor?.on?.('suspend', suspendHandler);
+  powerMonitor?.on?.('lock-screen', suspendHandler);
+
+  return {
+    whisper,
+    tts,
+    ttsHelper,
+    sessions,
+    startSession,
+    closeSession,
+    async stop() {
+      for (const key of [...sessions.keys()]) closeSession(key, { emitIdle: false });
+      live?.stop?.('shutdown');
+      powerMonitor?.off?.('suspend', suspendHandler);
+      powerMonitor?.off?.('lock-screen', suspendHandler);
+      await tts.dispose().catch(() => {});
+      await ttsHelper.stop().catch(() => {});
+      await whisper.stop().catch(() => {});
+    },
+  };
+}
+
+module.exports = { createVoiceService, resolveTestWav, extractPcmFromWav, upsamplePcm };

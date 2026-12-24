@@ -771,7 +771,7 @@ IDLE（未开实时语音）
 
 | 阶段 | 主题 | 对应用户诉求 | 状态 | 依赖 | 完成度 | 目标完成日期 | 负责人 | 验收证据摘要 |
 |---|---|---|---|---|---:|---|---|---|
-| VP-00 | 前置基线收拢与第三方运行时最小跑通 | 开工前安全基线、57MB 模型可用性验证 | 未开始 | 用户确认前置 git 提交 | 0% | 待定（批准后启动） | 主 Agent | 暂无 |
+| VP-00 | 前置基线收拢与第三方运行时最小跑通 | 开工前安全基线、57MB 模型可用性验证 | 已完成 | 用户确认前置 git 提交（已批准） | 100%（5/5 验收项） | 2026-12-24 完成实现 | 主 Agent | PR #49 `576d761f`；最小验收 exit=0（停声 6ms、零孤儿进程）；TTS 改 Piper（见变更记录） |
 | VP-01 | 输入栏语音听写修复与随包 Whisper 打包（P0） | 语音输入图标真正能用；随包 57MB 模型开箱即用 | 未开始 | VP-00 | 0% | 待定 | 主 Agent | 暂无 |
 | VP-02 | 豆包式液态悬浮球三态、动画与托盘/热键（P1） | 悬浮球展开简洁小窗、全屏变正常应用、指定液态放大双抖波浪动效 | 未开始 | VP-01（复用其音频状态与打包骨架；纯窗口骨架可与其并行开发分支） | 0% | 待定 | 主 Agent | 暂无 |
 | VP-03 | 实时语音对话、本机中文朗读与打断（P2） | 实时语音交互体验 | 未开始 | VP-01、VP-02 | 0% | 待定 | 主 Agent | 暂无 |
@@ -795,10 +795,10 @@ IDLE（未开实时语音）
 
 ## 阶段跟踪
 
-**状态：** `未开始`  
-**完成度：** `0%`  
-**依赖：** 用户对前置工作区 git 提交的确认  
-**目标完成日期：** 待定  
+**状态：** `待验收`（实现与最小验收全过，待随 VP 阶段合入 PR 复验全量闸门）  
+**完成度：** `100%`  
+**依赖：** 用户对前置工作区 git 提交的确认（已批准，PR #49 已合入）  
+**目标完成日期：** 2026-12-24（已完成实现与最小验收）  
 **负责人：** 主 Agent
 
 ## 目标与现状依据
@@ -836,15 +836,35 @@ IDLE（未开实时语音）
 
 ## 验收标准
 
-- [ ] 前置「资料面板合一」工作区已独立合入 `main`（附 commit SHA / PR 链接；用户明确批准记录），本计划分支从干净 `main` 切出（附分支名）。
-- [ ] `prepare-voice-runtime.mjs` 首次下载/或离线缓存导入成功，模型字节数与 SHA-256（`422f1ae4...`）、zip SHA-256（`ecca07b2...`）全部匹配；故意改坏一个字节的副本测试校验拒绝退出码非 0。
-- [ ] 断网（`--offline-only`）再次运行直接使用缓存成功，无网络请求。
-- [ ] `DesktopHelper.cs` 用 `csc.exe` 预编译零警告零错误通过（`status=0`），`--self-test` 输出包含 `Microsoft Huihui Desktop`（zh-CN）声库与 UIA 可用状态。
-- [ ] 最小验收脚本成功用本地 `whisper-server` 转写出中文测试 WAV 的关键文本（记录实际返回 `text` 与耗时 ms），TTS `speak` 能启动并在 `stop-speak` 后 200ms 内取消；脚本退出后 `tasklist` 确认无残留 `whisper-server.exe` 或 `desktop-helper.exe`。
+- [x] 前置「资料面板合一」工作区已独立合入 `main`（附 commit SHA / PR 链接；用户明确批准记录），本计划分支从干净 `main` 切出（附分支名）。
+- [x] `prepare-voice-runtime.mjs` 首次下载/或离线缓存导入成功，模型字节数与 SHA-256（`422f1ae4...`）、zip SHA-256（`ecca07b2...`）全部匹配；故意改坏一个字节的副本测试校验拒绝退出码非 0。
+- [x] 断网（`--offline-only`）再次运行直接使用缓存成功，无网络请求。
+- [x] `DesktopHelper.cs` 用 `csc.exe` 预编译零警告零错误通过（`status=0`），`--self-test` 输出包含 `Microsoft Huihui Desktop`（zh-CN）声库与 UIA 可用状态（同时如实报告 `sapiDesktopReady:false`，见变更记录 TTS 引擎调整）。
+- [x] 最小验收脚本成功用本地 `whisper-server` 转写出中文测试 WAV 的关键文本（记录实际返回 `text` 与耗时 ms），TTS `speak` 能启动并在 `stop-speak` 后 200ms 内取消；脚本退出后 `tasklist` 确认无残留 `whisper-server.exe` 或 `desktop-helper.exe`。
 
 ## 证据记录
 
-暂无（阶段未开始）。
+执行日期：2026-12-24，分支 `feat/voice-vp00-runtime`（从含 PR #49 的 `main` 切出）。
+
+1. **前置 git 收拢**（用户开工批准原话已登记预算审批表）：
+   - 分支 `feat/unified-library-pane` → PR https://github.com/Libai-88/Maxma/pull/49 → squash 合入 `main`，提交 `576d761f`（38 文件，「资料合一」独立提交，与 VP 代码隔离）。
+   - 计划文档与预算批准记录 → 分支 `docs/voice-companion-plan` → PR https://github.com/Libai-88/Maxma/pull/50 → squash 合入 `main`，提交 `012cb011`。
+2. **`node scripts/verify-voice-runtime-vp00.mjs`**（退出码 `0`，6/6 PASS）：
+   - `--offline-only` 子进程退出码 `0`、`cached: true`（模型 `59,707,625 B`，SHA-256 `422f1ae4…a8898`；whisper zip SHA-256 `ecca07b2…582b`；15 个依赖/后端 DLL 全部就位）。
+   - 篡改副本（偏移 100 处改 1 字节）：`verifyFile` 返回 `ok:false (sha256)`，`ensureAsset` 拒绝抛错；伪装成缓存文件后 CLI `--offline-only` 退出码 **`1`**（非 0 拒绝生效）。
+   - `scripts/build-desktop-helper.mjs`：`csc.exe`（.NET Framework 4.8，C# 5 `/langversion:5`）退出码 `0`、**0 warning / 0 error**，产物 `desktop-helper.exe` 25,600 B，SHA-256 `73cb28d2f62844e4054c30e6f6da12dd7fb3425c293ebcf22567246532e0b4db`（注：VP-03 后续微调 TtsPlayer 后会重算更新）。
+   - `--self-test`：`uiaAvailable: true`、`foreground` 真实窗口（hwnd=198020, pid=9744, title="magpie"）、`systemSpeechTokens` 含 `Microsoft Huihui Desktop - Chinese (Simplified)`；如实报告 `systemSpeechEngineDirExists: false`、`sapiDesktopReady: false`、`activeTtsEngine: "piper-wav-winmm"`。
+   - `whisper-server`（pid `16060`）加载 `ggml-base-q5_1.bin`（`-l zh` + 简体中文 `prompt`）：
+     - `voice-zh-short.wav` → `你好这是语音输入测是今天天气震,不错。`（1084ms，命中 `语音输入`/`天气`/`不错`）
+     - `voice-zh-second.wav` → `请帮我把今天的会议积要整理成三条重点。`（1064ms，命中 `三条重点`/`整理`/`会议`）
+   - Piper TTS（`zh_CN-huayan-medium`）真实合成并播放：`tts_done` 实测 `playMs=4132`（完整音频真实播放，非秒退假完成）；播放中 `stop-speak` 到 `tts_stopped` 实测停声延迟 **6ms**（<200ms）；`--tts-only` 实例对 `click/type/invoke/press` 4 个命令全部返回 `unauthorized`。
+   - 退出后 `tasklist` 实测 `whisper-server.exe = 0`、`desktop-helper.exe = 0`、`piper.exe = 0`。
+3. **桌面单测**：`cd desktop && bun test tests/` → `35 pass / 0 fail`（退出码 0，含 `voice-vad.test.mjs` 6 项、`voice-runtime-assets.test.mjs` 3 项：ZIP 防穿越/防符号链接、1 字节篡改拒绝、Whisper 单飞/预览跳过/硬超时 `asr_timeout`）。
+   **全量闸门**：`bash scripts/verify-all-gates.sh` 干净复跑退出码 **`0`**（日志末行 `全部闸门通过`）：sidecar 763 pass/0 fail、core coverage ≥65%、backend 827 pass/0 fail、desktop 35 pass/0 fail、web tsc 0 error、web 731 pass/0 fail、web build、color/spacing/type-scale/motion/glass/contrast/no-purple/chroma/accent/file-size/capabilities/token/type 守卫全部 PASS。备注：全量闸门两次执行中分别遇到仓库预存测试遗留的子进程未回收（`worker-bridge.js` pid 17508 与后端 `R11_READY` server pid 18792）继承 stdout 管道导致命令替换挂起，手动结束该两个测试遗留子进程后各自测试套件均 0 fail 通过；非本次改动引入（本分支未改动 sidecar/backend 代码）。
+4. **重大环境事实与 TTS 引擎变更（必要偏离说明）**：
+   - 实测 `System.Speech` 与 WinRT `Windows.Media.SpeechSynthesis` **在本机均无法发声**：声库令牌虽在注册表且 `Enabled=True`，但 `C:\Windows\Speech` 与 `C:\Windows\Speech_OneCore` 两个引擎目录在磁盘上**完全不存在**（WinRT 报 `0x80070002` 文件找不到，SAPI 报「当前安全设置不可用」），`HKLM\SOFTWARE\Microsoft\Speech\Engines` 也不存在。原立项假设「Huihui SAPI 可直接发声」不成立。
+   - 决策：改用随包离线自带 **Piper TTS**（`rhasspy/piper` `2023.11.14-2`，MIT，零 Python/零 npm，CPU 推理）+ `zh_CN-huayan-medium` 声库（16kHz→22.05kHz 模型自带 22.05kHz WAV，经 WinMM `waveOut` 直接播放）。`DesktopHelper` 负责低延迟播放与取消（`speak` 参数扩展支持 `wavPath`，文本→WAV 由 `voice-tts.cjs` 完成），外部 `voice.speak(text)` 桥契约不变。外发下载使用 `--http1.1` + Range 分块与 SHA-256 强校验。此偏离替换的是损坏系统组件，用户核心目标（本地中文朗读可用、可打断）完全保留并实测通过。
+   - csc 版本约束：Windows 自带 `csc.exe` 仅支持 **C# 5**，所有 `desktop/helper/*.cs` 不得使用 `?.`/`??=`/模式匹配等 C#6+ 语法；Node 调用 csc 必须使用反斜杠路径或 `path.join`（避免 MSYS 与 `/` 参数混淆）。
 
 ---
 
@@ -1250,4 +1270,5 @@ bun scripts/verify-desktop-control-vp04.mjs
 
 | 日期 | 阶段 | 变更 | 记录人 | 证据 |
 |---|---|---|---|---|
+| 2026-12-24 | VP-00 | 开工并收拢基线（PR #49 `576d761f`、PR #50 `012cb011`）；完成 `prepare-voice-runtime.mjs`（含 Piper 资产与 TTS 锁清单、纯 JS 防 zip-slip 解压）、`DesktopHelper.cs`/`TtsPlayer.cs`/`UiaControls.cs`（C#5 零警告编译、WinMM `waveOut` 播放、`--tts-only` 隔离）、`HelperClient`、`WhisperService`、`voice-vad.cjs`、`PiperTtsService` 与最小验收脚本。**重大环境偏离记录**：本机 `C:\Windows\Speech` 与 `Speech_OneCore` 引擎目录缺失（SAPI5 与 WinRT TTS 均实测无法合成，报 0x80070002），TTS 合成由「System.Speech Huihui」改为随包自带离线 **Piper `zh_CN-huayan-medium`**，`DesktopHelper` 改为播放 WAV（`speak { wavPath }`）并由 Node `voice-tts.cjs` 负责文本合成；实测整句播放 `playMs=4132`、停声取消 **6ms**、零孤儿进程。`prepare-voice-runtime` 新增可选环境变量 `MAXMA_VOICE_CACHE_DIR` 供测试隔离缓存；桌面测试增至 35 pass/0 fail | 主 Agent | VP-00「证据记录」与 `node scripts/verify-voice-runtime-vp00.mjs` exit=0 |
 | 2026-12-24 | VP-00–VP-04 立项 | 按用户确认的三项决策（随包 57MB base-q5_1 模型、同窗口全屏切完整应用、DEC-04 权限策略）与用户指定液态动效（蠕动→咚放大→双抖+全屏波浪）建立工程计划；锁定上游 `saadkamal/opensky@20b21ac1` 零件级 MIT 移植路线，复用 `browser-agent-server` 回环通信与现有 ReAct 审批，零新增 npm 依赖、零 Python；登记 5 个阶段、接口契约、安全矩阵、打包规范与一项待批准 deferred token 预算申请 | 主 Agent（方案经用户确认后成文） | 本文件；核查来源：GitHub API 仓库元数据与 README、`app/speech.js`/`whisper.js`/`audio.js`/`windows-helper.cs`/`scripts/windows-helper.js` 源码、本机 SAPI 声库/GPU/Python/下载网络实测、`useDictation.ts` 与 `ChatInput.tsx` 根因定位 |

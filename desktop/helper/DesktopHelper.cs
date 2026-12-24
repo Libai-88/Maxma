@@ -1,0 +1,187 @@
+// MaxmaHere DesktopHelper — Windows UIA / 原生确认 / TTS 播放常驻子进程。
+// JSON Lines 协议：stdin 每行 { "id": <uint32>, "cmd": "<name>", ... }，stdout 每行响应 { id, ok, data|error, code }。
+// 所有日志走 stderr，stdout 只写 UTF-8 无 BOM JSON，绝不混写日志。
+// 部分 UIA 枚举思路借鉴 Opensky app/controls/windows-helper.cs（MIT, commit 20b21ac1b82d2a05b92a70ff3d1d26b76f81ac3a）。
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Threading;
+using System.Web.Script.Serialization;
+
+public static class DesktopHelper {
+  const string TtsOnlyAllowed = "ping|speak|stop-speak|panic-stop|exit";
+  static readonly JavaScriptSerializer Json = new JavaScriptSerializer { MaxJsonLength = 16 * 1024 * 1024 };
+  static readonly object WriteLock = new object();
+  static StreamWriter writer;
+  static TtsPlayer tts;
+  static volatile bool stopping;
+  static bool ttsOnly;
+  static readonly ManualResetEventSlim StdinClosed = new ManualResetEventSlim(false);
+
+  static void Send(object value) {
+    lock (WriteLock) {
+      writer.WriteLine(Json.Serialize(value));
+    }
+  }
+
+  static void EmitEvent(string eventName, Dictionary<string, object> extra) {
+    var d = new Dictionary<string, object> { { "event", eventName } };
+    if (extra != null) foreach (var kv in extra) d[kv.Key] = kv.Value;
+    Send(d);
+  }
+
+  static object Arg(IDictionary<string, object> req, string key) {
+    object v; return req.TryGetValue(key, out v) ? v : null;
+  }
+
+  static string StrArg(IDictionary<string, object> req, string key) {
+    var v = Arg(req, key);
+    return v == null ? "" : Convert.ToString(v);
+  }
+
+  static long LongArg(IDictionary<string, object> req, string key, long fallback = 0) {
+    var v = Arg(req, key);
+    if (v == null) return fallback;
+    try { return Convert.ToInt64(v); } catch { return fallback; }
+  }
+
+  static int IntArg(IDictionary<string, object> req, string key, int fallback) {
+    var v = Arg(req, key);
+    if (v == null) return fallback;
+    try { return Convert.ToInt32(v); } catch { return fallback; }
+  }
+
+  public static int Main(string[] args) {
+    UiaControls.EnableDpiAwareness();
+    if (args != null) {
+      foreach (string a in args) {
+        if (a == "--self-test") return RunSelfTest();
+        if (a == "--tts-only") ttsOnly = true;
+      }
+    }
+    writer = new StreamWriter(Console.OpenStandardOutput(), new System.Text.UTF8Encoding(false)) { AutoFlush = true };
+    var reader = new StreamReader(Console.OpenStandardInput(), new System.Text.UTF8Encoding(false));
+
+    tts = new TtsPlayer(delegate(Dictionary<string, object> ev) {
+      Send(ev);
+    });
+    tts.Start();
+
+    // 标准输入管道关闭（父进程崩溃/被杀）时自动退出，绝不残留孤儿助手。
+    var stdinThread = new Thread(delegate() {
+      try {
+        string line;
+        while (!stopping && (line = reader.ReadLine()) != null) {
+          HandleLine(line);
+        }
+      } catch (Exception ex) {
+        Console.Error.WriteLine("stdin loop end: " + ex.Message);
+      } finally {
+        stopping = true;
+        StdinClosed.Set();
+      }
+    });
+    stdinThread.IsBackground = true;
+    stdinThread.Start();
+
+    StdinClosed.Wait();
+    try { if (tts != null) tts.Dispose(); } catch { }
+    return 0;
+  }
+
+  static int RunSelfTest() {
+    writer = new StreamWriter(Console.OpenStandardOutput(), new System.Text.UTF8Encoding(false)) { AutoFlush = true };
+    var info = new Dictionary<string, object>();
+    try {
+      var snap = UiaControls.Snapshot(0, Process.GetCurrentProcess().Id, 8);
+      info["uiaAvailable"] = true;
+      info["foreground"] = snap["window"];
+      info["selfTestControls"] = snap["controls"];
+    } catch (Exception ex) {
+      info["uiaAvailable"] = false;
+      info["uiaError"] = ex.Message;
+    }
+    // 列出系统注册的声库令牌名（仅登记信息，不调用缺失的系统引擎）；实际发声由随包 Piper 引擎完成。
+    var tokens = new List<string>();
+    try {
+      using (var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Speech\Voices\Tokens")) {
+        if (key != null) {
+          foreach (string name in key.GetSubKeyNames()) {
+            using (var sub = key.OpenSubKey(name)) {
+              string label = sub != null ? Convert.ToString(sub.GetValue(null)) : name;
+              tokens.Add(label + " [" + name + "]");
+            }
+          }
+        }
+      }
+    } catch { }
+    info["ok"] = true;
+    info["version"] = 1;
+    info["ttsOnly"] = ttsOnly;
+    info["systemSpeechTokens"] = tokens;
+    info["systemSpeechEngineDirExists"] = Directory.Exists(@"C:\Windows\Speech_OneCore\Engines") || Directory.Exists(@"C:\Windows\Speech\Engines");
+    info["activeTtsEngine"] = "piper-wav-winmm";
+    info["sapiDesktopReady"] = info["systemSpeechEngineDirExists"];
+    Send(info);
+    return 0;
+  }
+
+  static void HandleLine(string line) {
+    if (string.IsNullOrWhiteSpace(line)) return;
+    Dictionary<string, object> req;
+    try {
+      req = Json.Deserialize<Dictionary<string, object>>(line);
+    } catch {
+      Send(new Dictionary<string, object> { { "id", null }, { "ok", false }, { "code", "invalid_args" }, { "error", "invalid JSON line" } });
+      return;
+    }
+    object idObj = Arg(req, "id");
+    string cmd = StrArg(req, "cmd");
+    try {
+      if (ttsOnly && !Array.Exists(TtsOnlyAllowed.Split('|'), delegate(string x) { return x == cmd; })) {
+        Send(new Dictionary<string, object> { { "id", idObj }, { "ok", false }, { "code", "unauthorized" }, { "error", "helper 以 --tts-only 启动，拒绝非朗读命令" } });
+        return;
+      }
+      object data = Execute(cmd, req);
+      if (cmd == "exit") {
+        Send(new Dictionary<string, object> { { "id", idObj }, { "ok", true }, { "data", data } });
+        stopping = true;
+        StdinClosed.Set();
+        return;
+      }
+      Send(new Dictionary<string, object> { { "id", idObj }, { "ok", true }, { "data", data } });
+    } catch (HelperError he) {
+      Send(new Dictionary<string, object> { { "id", idObj }, { "ok", false }, { "code", he.Code }, { "error", he.Message } });
+    } catch (Exception ex) {
+      Send(new Dictionary<string, object> { { "id", idObj }, { "ok", false }, { "code", "command_failed" }, { "error", ex.Message } });
+    }
+  }
+
+  static object Execute(string cmd, IDictionary<string, object> req) {
+    switch (cmd) {
+      case "ping":
+        return new Dictionary<string, object> { { "pidsafe", true }, { "version", 1 }, { "ttsOnly", ttsOnly }, { "pid", Process.GetCurrentProcess().Id } };
+      case "focus":
+        return UiaControls.Focus(StrArg(req, "processName"), StrArg(req, "title"), LongArg(req, "hwnd"));
+      case "snapshot":
+        return UiaControls.Snapshot(LongArg(req, "hwnd"), Process.GetCurrentProcess().Id, IntArg(req, "maxControls", 96));
+      case "speak":
+        if (req.ContainsKey("wavPath")) {
+          string p = StrArg(req, "wavPath");
+          if (string.IsNullOrEmpty(p) || !File.Exists(p)) throw new HelperError("asr_failed", "朗读 WAV 不存在");
+          return tts.Enqueue(p, StrArg(req, "tag"));
+        }
+        throw new HelperError("tts_unavailable", "请通过 wavPath 传入本地合成 WAV（Piper 引擎由主进程调度）");
+      case "stop-speak":
+        return tts.StopAll();
+      case "panic-stop":
+        tts.StopAll();
+        return new Dictionary<string, object> { { "stopped", true } };
+      case "exit":
+        return new Dictionary<string, object> { { "bye", true } };
+      default:
+        throw new HelperError("invalid_action", "未实现的命令: " + cmd);
+    }
+  }
+}

@@ -195,3 +195,7 @@ api/data/agent-store.db-shm
 api/data/annotations.db
 api/data/annotations.db-wal
 api/data/annotations.db-shm
+
+# Local voice/TTS third-party binary & model caches (never commit binaries)
+resources/whisper/cache/
+resources/whisper/*.part

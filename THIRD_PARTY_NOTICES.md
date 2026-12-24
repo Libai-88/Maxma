@@ -46,3 +46,26 @@ Workbench 的只读 Office 预览使用以下 npm 包，均为运行时动态加
 
 只使用版式结构稿（几何 + 占位符），未引入该项目的 Python 运行时代码。
 
+
+## 本地语音识别（whisper.cpp）
+
+- Upstream: https://github.com/ggml-org/whisper.cpp
+- Version locked: b5907 (`whisper-bin-x64.zip` 官方预编译，SHA-256 `ecca07b277d943e9b9f4712856a144b857271a6b333104e511e1988e80db582b`)
+- Model: `ggml-base-q5_1.bin`（HF revision `5359861c739e955e79d9a303bcbc70fb988958b1`，SHA-256 `422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898`）
+- License: MIT，Copyright (c) 2023-2026 The ggml authors
+- 随包路径：`resources/maxma/whisper/`（含 `LICENSE.whisper.cpp`）
+
+## 本地中文朗读（Piper TTS）
+
+- Upstream: https://github.com/rhasspy/piper
+- Version locked: release `2023.11.14-2` `piper_windows_amd64.zip`（SHA-256 `f3c58906402b24f3a96d92145f58acba6d86c9b5db896d207f78dc80811efcea`）
+- Voice model: `zh_CN-huayan-medium`（来自 `rhasspy/piper-voices`，SHA-256 `9929917bf8cabb26fd528ea44d3a6699c11e87317a14765312420be230be0f3d`）
+- License: MIT，Copyright (c) 2022 Michael Hansen（Piper 源码与声库模型卡均为 MIT；`piper_phonemize` 内含 espeak-ng 数据，espeak-ng 为 GPL-3.0 构建期预编译依赖，仅作为独立可执行子进程调用）
+- 随包路径：`resources/maxma/tts/`（含 `LICENSE.piper.md`）
+
+## 上游参考移植（Opensky）
+
+- Upstream: https://github.com/saadkamal/opensky
+- Commit locked: `20b21ac1b82d2a05b92a70ff3d1d26b76f81ac3a`（v0.9.12）
+- License: MIT
+- 借鉴/移植零件：`app/speech.js`（`Room` 底噪自适应公式，移植至 `desktop/electron/voice-vad.cjs`）、`app/whisper.js`（`PackagedServer` 生命周期与随机 `--request-path`、相对模型路径防代码页问题，移植至 `desktop/electron/voice-whisper.cjs` 与 `scripts/prepare-voice-runtime.mjs`）、`app/controls/windows-helper.cs`（UIA 进程外隔离思路，见 `desktop/helper/UiaControls.cs`）
