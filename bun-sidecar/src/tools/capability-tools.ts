@@ -9,6 +9,7 @@ import {
   type CapabilityRuntimeEnv,
 } from "../kernel/capability-registry";
 import { isBrowserAgentAvailable } from "./browser";
+import { isDesktopAgentAvailable } from "./desktop";
 import { bundledSkillFile } from "../kernel/skills";
 import { failureResult } from "./tool-failure";
 
@@ -22,6 +23,7 @@ function runtimeEnv(ctx: CapabilityToolContext): CapabilityRuntimeEnv {
   return {
     browserAvailable,
     desktopAvailable: browserAvailable,
+    desktopControlAvailable: isDesktopAgentAvailable(),
     permissionMode: ctx.getPermissionMode?.() ?? "ask",
   };
 }

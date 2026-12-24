@@ -10,6 +10,7 @@
 'use strict';
 
 const { LiveVoiceSession, textSimilarity } = require('./voice-live-session.cjs');
+const { matchLocalVoiceCommand } = require('./voice-local-intent.cjs');
 
 function blockPower(buf) {
   let sum = 0;
@@ -20,6 +21,8 @@ function blockPower(buf) {
 
 function createLiveController({ tts, emitSession, closeSession, getSession = () => null, now = () => Date.now(), logger = console }) {
   const byKey = new Map();
+  let desktopOpener = null;
+  const isFastIntentEnabled = () => process.env.MAXMA_VOICE_FAST_INTENT !== 'off';
   const isEnvEnabled = () => process.env.MAXMA_LIVE_VOICE !== 'off';
 
   function emitState(ctx, state, extra = {}) {
@@ -79,7 +82,7 @@ function createLiveController({ tts, emitSession, closeSession, getSession = () 
       replyDone: true,
       pausedByLive: false,
       stopped: false,
-      stats: { sentCount: 0, echoIgnoredCount: 0, bargeInCount: 0, ttsSpokenCount: 0, ttsDoneCount: 0, lastBargeCancelMs: -1, stopWordCount: 0 },
+      stats: { sentCount: 0, echoIgnoredCount: 0, bargeInCount: 0, ttsSpokenCount: 0, ttsDoneCount: 0, lastBargeCancelMs: -1, stopWordCount: 0, localFastPathCount: 0, lastLocalExecMs: -1 },
     };
     byKey.set(sessionKey, ctx);
     emitState(ctx, 'listening');
@@ -120,7 +123,7 @@ function createLiveController({ tts, emitSession, closeSession, getSession = () 
     s.vad?.push(bytes);
   }
 
-  function handleTranscript(s, text, ok, errorMessage) {
+  async function handleTranscript(s, text, ok, errorMessage) {
     const ctx = byKey.get(s.sessionKey);
     if (!ctx || ctx.stopped) return { action: 'ignore' };
     if (!ok) {
@@ -150,6 +153,25 @@ function createLiveController({ tts, emitSession, closeSession, getSession = () 
       ctx.stats.echoIgnoredCount++;
       emitSession(s, { kind: 'final', text: clean, live: true, liveAction: 'ignore', reason: 'echo' });
       return { action: 'ignore', reason: 'echo' };
+    }
+    // 本地快速通道：明确的「打开记事本/计算器/浏览器」单步白名单指令零模型 token、零 LLM 往返直接原生执行并本地朗读确认
+    if (desktopOpener && isFastIntentEnabled()) {
+      const local = matchLocalVoiceCommand(clean);
+      if (local) {
+        const t0 = now();
+        try {
+          const r = await desktopOpener(local.appKey);
+          const execMs = now() - t0;
+          ctx.stats.localFastPathCount = (ctx.stats.localFastPathCount || 0) + 1;
+          ctx.stats.lastLocalExecMs = execMs;
+          ctx.replyDone = true;
+          const confirmText = r?.ok === false ? `打开${local.label}失败，请稍后重试` : `已为你打开${local.label}`;
+          emitSession(s, { kind: 'final', text: clean, live: true, liveAction: 'local-handled', confirmText });
+          onSpeakText(s.sessionKey, confirmText);
+          void tts.speak(confirmText).catch(() => {});
+          return { action: 'local-handled', text: clean, confirmText };
+        } catch (err) { logger.warn?.('[live-fast-intent] 本地快速执行失败，回退 Agent：' + (err?.message || err)); }
+      }
     }
     const decision = ctx.live.onTranscript(clean);
     if (decision.action === 'send') {
@@ -226,6 +248,7 @@ function createLiveController({ tts, emitSession, closeSession, getSession = () 
 
   return {
     isEnvEnabled,
+    setDesktopOpener: (fn) => { desktopOpener = typeof fn === 'function' ? fn : null; },
     byKey,
     start,
     attachSession,

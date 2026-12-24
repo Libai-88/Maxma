@@ -60,7 +60,7 @@ function canvasPrompt(): string {
   return [
     "## 设计画布",
     "用户要做**一张图**（海报、封面、配图、banner、社媒图、视觉稿）时，右侧画布就是交付物，不要只在聊天里描述。",
-    "画布工具按需加载：先 `tool_search` 搜 `canvas`，再 `read` 技能 `canvas`（只读直接读，不要问用户）；制作前调用 `material_research` 查本会话材料，资料不足时让它联网入库，再用返回的 materialId；然后用 `canvas_read`、一次 `canvas_apply`、`canvas_export` 看图收尾。",
+    "画布工具按需加载：先 `tool_search` 搜 `canvas`，再 `read` 技能 `canvas`（只读直接读，不问用户）；制作前先 `material_research` 查会话材料，资料不足则联网入库后用返回的 materialId；再用 `canvas_read`、一次 `canvas_apply`、`canvas_export` 看图收尾。",
     "只是解释概念、流程或数据图表时不要用画布：流程用 mermaid，数据图表用生成式界面。"
   ].join("\n");
 }
@@ -79,7 +79,7 @@ function deckPrompt(): string {
     "## 工作台演示文稿",
     "用户要**做 PPT / 演示文稿 / 汇报材料**时，右侧「演示」面板就是交付物，不要只在聊天里给大纲，也不要直接写 .pptx 文件。",
     "先 `tool_search` 搜 `deck`，再 `read` 技能 `deck`（只读直接读，不要问用户）；流程、版式与闸门都在里面。",
-    "对外或需要事实支撑的材料，先调用 `material_research` 查本会话材料；资料不足时联网并保存摘录、图片与来源，再用返回的材料直接制作。模板只是排版工具，不是内容来源。",
+    "对外或需事实支撑的材料先调 `material_research` 查本会话材料；不足则联网存摘录、图片与来源后直接制作。模板只是排版工具，非内容来源。",
     "做完用 `deck_export` 导出；用户已有 PPT 用 `deck_import`。只是解释概念、写大纲或做流程图时不要占用演示面板。"
   ].join("\n");
 }
@@ -195,8 +195,7 @@ function capabilitiesBlock(): string {
     "",
     `工具：${tools}`,
     "",
-    "场景工具用 tool_search 加载；查能力/材料/任务用 capability_list/object_search/run_status。",
-    "以清单为准。",
+    "场景工具用 tool_search 加载；查能力/材料/任务用 capability_list/object_search/run_status（以清单为准）。",
   ].join("\n");
 }
 

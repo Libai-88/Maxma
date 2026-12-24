@@ -52,6 +52,18 @@ public static class DesktopHelper {
     try { return Convert.ToInt32(v); } catch { return fallback; }
   }
 
+  static double DoubleArg(IDictionary<string, object> req, string key) {
+    var v = Arg(req, key);
+    if (v == null) throw new HelperError("invalid_args", "缺少数值参数 " + key);
+    try { return Convert.ToDouble(v); } catch { throw new HelperError("invalid_args", "非法数值参数 " + key); }
+  }
+
+  static double? NullableDoubleArg(IDictionary<string, object> req, string key) {
+    var v = Arg(req, key);
+    if (v == null) return null;
+    try { return Convert.ToDouble(v); } catch { return null; }
+  }
+
   public static int Main(string[] args) {
     UiaControls.EnableDpiAwareness();
     if (args != null) {
@@ -62,6 +74,11 @@ public static class DesktopHelper {
     }
     writer = new StreamWriter(Console.OpenStandardOutput(), new System.Text.UTF8Encoding(false)) { AutoFlush = true };
     var reader = new StreamReader(Console.OpenStandardInput(), new System.Text.UTF8Encoding(false));
+
+    if (!ttsOnly) {
+      DesktopSecurity.RegisterEventSink(delegate(string jsonLine) { lock (WriteLock) { writer.WriteLine(jsonLine); } });
+      DesktopSecurity.EnsureHooksStarted();
+    }
 
     tts = new TtsPlayer(delegate(Dictionary<string, object> ev) {
       Send(ev);
@@ -86,6 +103,7 @@ public static class DesktopHelper {
     stdinThread.Start();
 
     StdinClosed.Wait();
+    try { DesktopSecurity.StopHooks(); } catch { }
     try { if (tts != null) tts.Dispose(); } catch { }
     return 0;
   }
@@ -143,6 +161,24 @@ public static class DesktopHelper {
         Send(new Dictionary<string, object> { { "id", idObj }, { "ok", false }, { "code", "unauthorized" }, { "error", "helper 以 --tts-only 启动，拒绝非朗读命令" } });
         return;
       }
+      if (cmd == "confirm-native") {
+        // 原生确认弹窗在独立线程等待，stdin 线程继续响应 ping/panic-stop/状态查询；响应按同一 id 异步回传
+        object cid = idObj;
+        string cTitle = StrArg(req, "title"), cSummary = StrArg(req, "actionSummary"), cKind = StrArg(req, "kind");
+        var ct = new Thread(delegate() {
+          try {
+            var cd = DesktopSecurity.ConfirmNative(cTitle, cSummary, cKind);
+            Send(new Dictionary<string, object> { { "id", cid }, { "ok", true }, { "data", cd } });
+          } catch (HelperError he) {
+            Send(new Dictionary<string, object> { { "id", cid }, { "ok", false }, { "code", he.Code }, { "error", he.Message } });
+          } catch (Exception ex) {
+            Send(new Dictionary<string, object> { { "id", cid }, { "ok", false }, { "code", "command_failed" }, { "error", ex.Message } });
+          }
+        });
+        ct.IsBackground = true;
+        ct.Start();
+        return;
+      }
       object data = Execute(cmd, req);
       if (cmd == "exit") {
         Send(new Dictionary<string, object> { { "id", idObj }, { "ok", true }, { "data", data } });
@@ -164,8 +200,35 @@ public static class DesktopHelper {
         return new Dictionary<string, object> { { "pidsafe", true }, { "version", 1 }, { "ttsOnly", ttsOnly }, { "pid", Process.GetCurrentProcess().Id } };
       case "focus":
         return UiaControls.Focus(StrArg(req, "processName"), StrArg(req, "title"), LongArg(req, "hwnd"));
-      case "snapshot":
-        return UiaControls.Snapshot(LongArg(req, "hwnd"), Process.GetCurrentProcess().Id, IntArg(req, "maxControls", 96));
+      case "snapshot": {
+        int excludePid = IntArg(req, "excludePid", Process.GetCurrentProcess().Id);
+        IntPtr targetH = DesktopActions.ResolveTargetWindow(LongArg(req, "hwnd"), excludePid);
+        return UiaControls.Snapshot(targetH.ToInt64(), excludePid, IntArg(req, "maxControls", 96));
+      }
+      case "invoke":
+        return DesktopActions.Invoke(StrArg(req, "targetId"), LongArg(req, "expectedWindow"));
+      case "click":
+        return DesktopActions.Click(DoubleArg(req, "x"), DoubleArg(req, "y"), StrArg(req, "button"), LongArg(req, "expectedWindow"));
+      case "scroll":
+        return DesktopActions.Scroll(NullableDoubleArg(req, "x"), NullableDoubleArg(req, "y"), IntArg(req, "delta", 120), LongArg(req, "expectedWindow"));
+      case "type":
+        return DesktopActions.TypeText(StrArg(req, "text"), StrArg(req, "targetId"), LongArg(req, "expectedWindow"));
+      case "press": {
+        object keysObj = Arg(req, "keys");
+        var list = new List<string>();
+        var arr = keysObj as System.Collections.IEnumerable;
+        if (arr != null) foreach (object k in arr) if (k != null) list.Add(Convert.ToString(k));
+        return DesktopActions.Press(list.ToArray(), LongArg(req, "expectedWindow"));
+      }
+      case "maximize":
+      case "restore":
+        return DesktopActions.WindowState(cmd, LongArg(req, "hwnd", LongArg(req, "expectedWindow")));
+      case "open_app":
+        return DesktopActions.OpenApp(StrArg(req, "exeName"));
+      case "screenshot":
+        return DesktopActions.Screenshot(StrArg(req, "target"), IntArg(req, "maxWidth", 1400), LongArg(req, "hwnd"));
+      case "confirm-native":
+        return DesktopSecurity.ConfirmNative(StrArg(req, "title"), StrArg(req, "actionSummary"), StrArg(req, "kind"));
       case "speak":
         if (req.ContainsKey("wavPath")) {
           string p = StrArg(req, "wavPath");
@@ -177,7 +240,7 @@ public static class DesktopHelper {
         return tts.StopAll();
       case "panic-stop":
         tts.StopAll();
-        return new Dictionary<string, object> { { "stopped", true } };
+        return DesktopSecurity.PanicRelease();
       case "exit":
         return new Dictionary<string, object> { { "bye", true } };
       default:

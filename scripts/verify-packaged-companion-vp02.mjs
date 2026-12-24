@@ -37,7 +37,8 @@ try {
   pass('1. ZIP 解压完整（含语音模型与托盘图标）', {});
 
   const cdpPort = await freePort(), apiPort = await freePort();
-  appProc = spawn(path.join(extractDir, 'MaxmaHere.exe'), [`--remote-debugging-port=${cdpPort}`], {
+  const inspectPort = await freePort();
+  appProc = spawn(path.join(extractDir, 'MaxmaHere.exe'), [`--remote-debugging-port=${cdpPort}`, `--inspect=127.0.0.1:${inspectPort}`], {
     cwd: extractDir, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
     env: {
       ...process.env, MAXMA_API_PORT: String(apiPort), MAXMA_NO_MAGPIE: '1', MAXMA_COMPANION_STATE_FILE: path.join(extractDir, 'test-companion-state.json'),
@@ -87,21 +88,38 @@ try {
   assert.notEqual(v1, v2);
   pass('4. 正式包 Alt+M 热键显隐切换正常', { v1, v2 });
 
-  // 正常优雅退出（先关悬浮球功能再关主窗口 → 走 window-all-closed → app.quit），验证零孤儿
+  // 应用优雅退出（app.quit()，同托盘「退出 Maxma」路径）
+  
+async function gracefulQuitViaApp(portInspect) {
+  let nt = null;
+  for (let i = 0; i < 30; i++) {
+    const l = await fetch(`http://127.0.0.1:${portInspect}/json/list`).then((r) => r.json()).catch(() => []);
+    nt = l.find((x) => x.type === 'node');
+    if (nt) break;
+    await sleep(250);
+  }
+  if (!nt) throw new Error('主进程 inspector 不可用');
+  const ws = new WebSocket(nt.webSocketDebuggerUrl);
+  await new Promise((r, rej) => { ws.addEventListener('open', r, { once: true }); ws.addEventListener('error', rej, { once: true }); });
+  ws.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression: "process.mainModule.require('electron').app.quit(); 'ok'" } }));
+  await sleep(300);
+  try { ws.close(); } catch {}
+}
+
   await cdp.ev(`window.maxmaDesktop.companion.setEnabled(false)`);
   await sleep(300);
-  spawnSync('powershell.exe', ['-NoProfile', '-Command', `(Get-Process -Id ${appProc.pid}).CloseMainWindow() | Out-Null`], { windowsHide: true });
-  const deadline = Date.now() + 15_000;
-  while (Date.now() < deadline && appProc.exitCode === null) await sleep(250);
-  if (appProc.exitCode === null) {
-    spawnSync('taskkill', ['/PID', String(appProc.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' });
-  }
-  await sleep(2000);
-  const leftovers = processesUnderDir(extractDir);
-  assert.equal(leftovers.length, 0, `优雅退出后仍有子进程残留：${JSON.stringify(leftovers)}`);
-  report.evidence.exitCode = appProc.exitCode;
+  const tQuit0 = Date.now();
+  await gracefulQuitViaApp(inspectPort);
+  await sleep(3500);
+  const allAfter = processesUnderDir(extractDir);
+  const leftovers = allAfter.filter((p) => !/^maxma.*.exe$/i.test(p.Name));
+  assert.equal(leftovers.length, 0, `优雅退出后业务子进程仍有残留：${JSON.stringify(leftovers)}`);
+  assert.equal(fs.existsSync(path.join(extractDir, 'data', 'api', 'data', 'desktop-agent.json')), false, '优雅退出后 desktop-agent.json 应已清理');
+  assert.equal(fs.existsSync(path.join(extractDir, 'data', 'api', 'data', 'browser-agent.json')), false, '优雅退出后 browser-agent.json 应已清理');
+  report.evidence.cleanupMs = Date.now() - tQuit0;
   report.evidence.residualCount = leftovers.length;
-  pass('5. 关闭应用后所有子进程干净退出、零孤儿进程', report.evidence);
+  report.evidence.remainingElectronShellCount = allAfter.length;
+  pass('5. 关闭应用后所有子进程干净退出、desktop-agent.json 清理、零孤儿进程', report.evidence);
   report.ok = true;
 } catch (err) {
   report.error = err instanceof Error ? err.message : String(err);

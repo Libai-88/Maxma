@@ -159,6 +159,21 @@ class HelperClient {
     this.emitEvent({ event: 'helper_down', error: err ? err.message : 'down', autoRestart });
   }
 
+  /** 同步兜底停机：用于 before-quit（不等待 async Promise 时确保助手进程树立即被回收、不留孤儿）。 */
+  stopSync() {
+    this.closed = true;
+    const child = this.child;
+    this.child = null;
+    for (const [, p] of this.pending) { clearTimeout(p.timer); p.reject(Object.assign(new Error('进程退出'), { code: 'desktop_not_running' })); }
+    this.pending.clear();
+    if (child && child.exitCode === null) {
+      try { child.stdin.end(); } catch { }
+      try { child.kill(); } catch { }
+      if (child.pid) { try { spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true }); } catch { } }
+    }
+    if (this.ownsWorkDir) { try { fs.rmSync(this.workDir, { recursive: true, force: true }); } catch { } }
+  }
+
   async stop({ gracefulMs = 1500 } = {}) {
     this.closed = true;
     const child = this.child;
