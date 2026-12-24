@@ -146,7 +146,105 @@ public static class UiaControls {
     }
   }
 
-  public static Dictionary<string, object> Snapshot(long hwndArg, int selfPid, int maxControls) {
+  sealed class SnapshotHistory {
+    public List<DesktopDiff.DiffRow> Rows;
+    public int ConsecutiveDeltas;
+    public string Title, Bounds;
+  }
+  static readonly Dictionary<long, SnapshotHistory> History = new Dictionary<long, SnapshotHistory>();
+
+  public static void CleanupSubscriptions() { UiaSignalHub.Cleanup(); }
+
+  static void CollectChildren(AutomationElement parent, string parentSem, string parentDiff, IntPtr h, int selfPid, int maxControls,
+      List<Dictionary<string, object>> rows, List<DesktopDiff.DiffRow> diffRows, ref int visited, ref bool truncated, Stopwatch watch, int depth,
+      ref AutomationElement firstGrid, ref AutomationElement firstText) {
+    if (depth > 32 || controlsFull(rows.Count, maxControls) || watch.ElapsedMilliseconds > 1500) { truncated = true; return; }
+    var walker = TreeWalker.ControlViewWalker;
+    var nameCounts = new Dictionary<string, int>(StringComparer.Ordinal);
+    var roleCounts = new Dictionary<string, int>(StringComparer.Ordinal);
+
+    AutomationElement node = null;
+    try { node = walker.GetFirstChild(parent); } catch { }
+    int sibGuard = 0;
+    while (node != null && sibGuard++ < 300) {
+      AutomationElement next = null;
+      try { next = walker.GetNextSibling(node); } catch { }
+      if (rows.Count >= maxControls || visited >= 900 || watch.ElapsedMilliseconds > 1500) { truncated = true; break; }
+      visited++;
+      try {
+        if (node.Current.ProcessId != selfPid) {
+          if (firstGrid == null && (node.Current.ControlType == ControlType.DataGrid || node.Current.ControlType == ControlType.Table)) firstGrid = node;
+          if (firstText == null && (node.Current.ControlType == ControlType.Edit || node.Current.ControlType == ControlType.Document)) {
+            object tpCheck; if (node.TryGetCurrentPattern(TextPattern.Pattern, out tpCheck)) firstText = node;
+          }
+          string role = RoleName(node.Current.ControlType);
+          string name = node.Current.Name ?? "";
+          if (name.Length > 96) name = name.Substring(0, 96);
+          var box = node.Current.BoundingRectangle;
+          string roleOccKey = role ?? "other";
+          int rOcc = roleCounts.ContainsKey(roleOccKey) ? roleCounts[roleOccKey] + 1 : 1;
+          roleCounts[roleOccKey] = rOcc;
+          string childDiff = parentDiff + "/" + roleOccKey + "#" + rOcc;
+
+          string semKey = parentSem + "/" + (role ?? "other") + ":" + name;
+          if (role != null && name.Length > 0) {
+            string nKey = role + "|" + name;
+            int nOcc = nameCounts.ContainsKey(nKey) ? nameCounts[nKey] + 1 : 1;
+            nameCounts[nKey] = nOcc;
+            semKey = parentSem + "/" + role + ":" + name + "#" + nOcc;
+          } else {
+            semKey = semKey + "#" + rOcc;
+          }
+
+          if (role != null && name.Length > 0 && !box.IsEmpty && box.Width >= 1 && box.Height >= 1) {
+            bool offscreen = false;
+            try { offscreen = node.Current.IsOffscreen; } catch { }
+            string id = MakeId("sem:" + h.ToInt64() + ":" + semKey);
+            var row = new Dictionary<string, object> {
+              { "id", id }, { "name", name }, { "role", role },
+              { "x", box.X }, { "y", box.Y }, { "width", box.Width }, { "height", box.Height },
+              { "centerX", box.X + box.Width / 2 }, { "centerY", box.Y + box.Height / 2 }
+            };
+            if (offscreen) row["offscreen"] = true;
+            bool? state = null;
+            string valForDiff = "";
+            if (role == "checkbox") {
+              object tog;
+              if (node.TryGetCurrentPattern(TogglePattern.Pattern, out tog)) {
+                state = ((TogglePattern)tog).Current.ToggleState == ToggleState.On;
+              }
+            }
+            if (state.HasValue) { row["state"] = state.Value; valForDiff = "state=" + (state.Value ? "on" : "off"); }
+            if (role == "edit") {
+              object vpObj;
+              if (node.TryGetCurrentPattern(ValuePattern.Pattern, out vpObj)) {
+                string val = "";
+                try { val = ((ValuePattern)vpObj).Current.Value ?? ""; } catch { }
+                if (val.Length > 120) val = val.Substring(0, 120);
+                row["value"] = val;
+                if (valForDiff.Length == 0) valForDiff = val;
+              }
+            }
+            rows.Add(row);
+            diffRows.Add(new DesktopDiff.DiffRow { Id = id, Name = name, Role = role, Value = valForDiff, DiffKey = childDiff, SemKey = semKey, CenterX = box.X + box.Width / 2, CenterY = box.Y + box.Height / 2 });
+            lock (tokenLock) {
+              Tokens[id] = new TokenEntry {
+                runtimeId = node.GetRuntimeId(), name = name, role = role, hwnd = h.ToInt32(),
+                x = box.X, y = box.Y, width = box.Width, height = box.Height,
+                createdAt = DateTime.UtcNow.Ticks
+              };
+            }
+          }
+          if (rows.Count < maxControls) CollectChildren(node, semKey, childDiff, h, selfPid, maxControls, rows, diffRows, ref visited, ref truncated, watch, depth + 1, ref firstGrid, ref firstText);
+        }
+      } catch { }
+      node = next;
+    }
+  }
+
+  static bool controlsFull(int count, int max) { return count >= max; }
+
+  public static Dictionary<string, object> Snapshot(long hwndArg, int selfPid, int maxControls, bool sinceSnapshot = true) {
     EnableDpiAwareness();
     IntPtr h = hwndArg > 0 ? new IntPtr(hwndArg) : GetForegroundWindow();
     if (h == IntPtr.Zero) throw new HelperError("window_not_found", "当前没有前台窗口");
@@ -156,91 +254,67 @@ public static class UiaControls {
     if (maxControls <= 0) maxControls = 96;
     if (maxControls > 128) maxControls = 128;
     int epoch = ++SnapshotEpoch;
-    string prefix = epoch.ToString() + "-" + Guid.NewGuid().ToString("N").Substring(0, 8);
     var controls = new List<Dictionary<string, object>>();
+    var diffRows = new List<DesktopDiff.DiffRow>();
     bool truncated = false;
     int visited = 0;
     var watch = Stopwatch.StartNew();
 
     var root = AutomationElement.FromHandle(h);
-    var walker = TreeWalker.ControlViewWalker;
-    var stack = new Stack<AutomationElement>();
-    stack.Push(root);
-    while (stack.Count > 0) {
-      if (controls.Count >= maxControls || visited >= 512 || watch.ElapsedMilliseconds > 1500) { truncated = true; break; }
-      AutomationElement node;
-      try {
-        node = walker.GetFirstChild(stack.Pop());
-      } catch { continue; }
-      while (node != null) {
-        AutomationElement nextSibling = null;
-        AutomationElement childNext = null;
-        try { nextSibling = walker.GetNextSibling(node); } catch { }
-        visited++;
-        try {
-          if (!node.Current.IsOffscreen && node.Current.ProcessId != selfPid) {
-            string role = RoleName(node.Current.ControlType);
-            var box = node.Current.BoundingRectangle;
-            string name = node.Current.Name ?? "";
-            if (role != null && !box.IsEmpty && box.Width >= 1 && box.Height >= 1 && name.Length > 0) {
-              if (name.Length > 96) name = name.Substring(0, 96);
-              string id = MakeId(prefix + ":" + node.Current.ProcessId + ":" + string.Join(".", node.GetRuntimeId()));
-              var row = new Dictionary<string, object> {
-                { "id", id }, { "name", name }, { "role", role },
-                { "x", box.X }, { "y", box.Y }, { "width", box.Width }, { "height", box.Height },
-                { "centerX", box.X + box.Width / 2 }, { "centerY", box.Y + box.Height / 2 }
-              };
-              bool? state = null;
-              if (role == "checkbox") {
-                object tog;
-                if (node.TryGetCurrentPattern(TogglePattern.Pattern, out tog)) {
-                  state = ((TogglePattern)tog).Current.ToggleState == ToggleState.On;
-                }
-              }
-              if (state.HasValue) row["state"] = state.Value;
-              if (role == "edit") {
-                object vpObj;
-                if (node.TryGetCurrentPattern(ValuePattern.Pattern, out vpObj)) {
-                  string val = "";
-                  try { val = ((ValuePattern)vpObj).Current.Value ?? ""; } catch { }
-                  if (val.Length > 120) val = val.Substring(0, 120);
-                  row["value"] = val;
-                }
-              }
-              controls.Add(row);
-              lock (tokenLock) {
-                Tokens[id] = new TokenEntry {
-                  runtimeId = node.GetRuntimeId(), name = name, role = role, hwnd = h.ToInt32(),
-                  x = box.X, y = box.Y, width = box.Width, height = box.Height,
-                  createdAt = DateTime.UtcNow.Ticks
-                };
-              }
-            }
-            if (stack.Count < 64 && controls.Count < maxControls) {
-              try { childNext = walker.GetFirstChild(node); } catch { }
-              if (childNext != null) stack.Push(childNext);
-            }
-          }
-        } catch { }
-        if (controls.Count >= maxControls) { truncated = true; break; }
-        node = nextSibling;
-      }
-    }
-    if (Tokens.Count > 2000) {
-      lock (tokenLock) {
+    AutomationElement firstGrid = null, firstText = null;
+    CollectChildren(root, "r", "r", h, selfPid, maxControls, controls, diffRows, ref visited, ref truncated, watch, 0, ref firstGrid, ref firstText);
+
+    lock (tokenLock) {
+      if (Tokens.Count > 2000) {
         var old = new List<string>();
         long cutoff = DateTime.UtcNow.AddMinutes(-10).Ticks;
         foreach (var kv in Tokens) if (kv.Value.createdAt < cutoff) old.Add(kv.Key);
         foreach (string k in old) Tokens.Remove(k);
       }
     }
-    return new Dictionary<string, object> {
-      { "window", DescribeWindow(h) },
-      { "epoch", epoch },
-      { "controls", controls },
-      { "truncated", truncated },
-      { "elapsedMs", watch.ElapsedMilliseconds }
+
+    try { UiaSignalHub.EnsureSubscription(h, root); } catch { }
+
+    var winInfo = DescribeWindow(h);
+    var bDict = winInfo["bounds"] as Dictionary<string, object>;
+    string boundsStr = bDict != null ? (Convert.ToString(bDict["x"]) + "," + Convert.ToString(bDict["y"]) + "," + Convert.ToString(bDict["width"]) + "," + Convert.ToString(bDict["height"])) : "";
+    string title = Convert.ToString(winInfo["title"]);
+    long hKey = h.ToInt64();
+
+    SnapshotHistory prev = null;
+    bool hasPrev = History.TryGetValue(hKey, out prev);
+    bool full = !sinceSnapshot || !hasPrev || prev.ConsecutiveDeltas >= 8;
+
+    var res = new Dictionary<string, object> {
+      { "window", winInfo }, { "epoch", epoch }, { "controls", controls },
+      { "truncated", truncated }, { "elapsedMs", watch.ElapsedMilliseconds }
     };
+
+    if (full) {
+      lock (History) {
+        if (History.Count > 32) History.Clear();
+        History[hKey] = new SnapshotHistory { Rows = diffRows, ConsecutiveDeltas = 0, Title = title, Bounds = boundsStr };
+      }
+      res["fullSnapshot"] = true;
+    } else {
+      bool winCh = !string.Equals(prev.Title, title, StringComparison.Ordinal) || !string.Equals(prev.Bounds, boundsStr, StringComparison.Ordinal);
+      var dr = DesktopDiff.Compute(prev.Rows, diffRows, winCh, 1350);
+      prev.Rows = diffRows; prev.Title = title; prev.Bounds = boundsStr; prev.ConsecutiveDeltas++;
+      res["fullSnapshot"] = false;
+      res["delta"] = new Dictionary<string, object> {
+        { "fullSnapshot", false }, { "unchanged", dr.Unchanged }, { "winChanged", dr.WinChanged },
+        { "lines", dr.Lines }, { "added", dr.Added }, { "removed", dr.Removed }, { "changed", dr.Changed }, { "consecutive", prev.ConsecutiveDeltas }
+      };
+    }
+
+    try {
+      string tableSum = UiaPatterns.SummarizeTable(firstGrid, 460);
+      if (!string.IsNullOrEmpty(tableSum)) res["tableSummary"] = tableSum;
+      string docSum = UiaPatterns.ReadTextSummary(firstText, 360);
+      if (!string.IsNullOrEmpty(docSum)) res["docText"] = docSum;
+    } catch { }
+    res["elapsedMs"] = watch.ElapsedMilliseconds; // 更新为含 pattern 摘要的最终快照总耗时
+    return res;
   }
 }
 

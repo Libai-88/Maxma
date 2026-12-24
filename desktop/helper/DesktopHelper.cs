@@ -69,6 +69,8 @@ public static class DesktopHelper {
     if (args != null) {
       foreach (string a in args) {
         if (a == "--self-test") return RunSelfTest();
+        if (a == "--self-test-diff") return RunSelfTestDiff();
+        if (a == "--self-test-signal") return RunSelfTestSignal();
         if (a == "--tts-only") ttsOnly = true;
       }
     }
@@ -103,9 +105,28 @@ public static class DesktopHelper {
     stdinThread.Start();
 
     StdinClosed.Wait();
+    try { UiaControls.CleanupSubscriptions(); } catch { }
     try { DesktopSecurity.StopHooks(); } catch { }
     try { if (tts != null) tts.Dispose(); } catch { }
     return 0;
+  }
+
+  static int RunSelfTestDiff() {
+    writer = new StreamWriter(Console.OpenStandardOutput(), new System.Text.UTF8Encoding(false)) { AutoFlush = true };
+    var res = DesktopDiff.RunSelfTest();
+    Send(res);
+    object okObj = null;
+    bool ok = res.TryGetValue("ok", out okObj) && okObj is bool && (bool)okObj;
+    return ok ? 0 : 1;
+  }
+
+  static int RunSelfTestSignal() {
+    writer = new StreamWriter(Console.OpenStandardOutput(), new System.Text.UTF8Encoding(false)) { AutoFlush = true };
+    var res = UiaSignalHub.SelfTestLeakAndSilent();
+    Send(res);
+    object okObj2 = null;
+    bool ok = res.TryGetValue("ok", out okObj2) && okObj2 is bool && (bool)okObj2;
+    return ok ? 0 : 1;
   }
 
   static int RunSelfTest() {
@@ -203,8 +224,12 @@ public static class DesktopHelper {
       case "snapshot": {
         int excludePid = IntArg(req, "excludePid", Process.GetCurrentProcess().Id);
         IntPtr targetH = DesktopActions.ResolveTargetWindow(LongArg(req, "hwnd"), excludePid);
-        return UiaControls.Snapshot(targetH.ToInt64(), excludePid, IntArg(req, "maxControls", 96));
+        bool sinceSnap = true;
+        if (req.ContainsKey("sinceSnapshot") && req["sinceSnapshot"] != null) { try { sinceSnap = Convert.ToBoolean(req["sinceSnapshot"]); } catch { } }
+        return UiaControls.Snapshot(targetH.ToInt64(), excludePid, IntArg(req, "maxControls", 96), sinceSnap);
       }
+      case "wait-change":
+        return UiaSignalHub.WaitForChange(IntArg(req, "ms", 200));
       case "invoke":
         return DesktopActions.Invoke(StrArg(req, "targetId"), LongArg(req, "expectedWindow"));
       case "click":

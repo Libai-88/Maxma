@@ -1,4 +1,12 @@
 news:
+  - id: "uia-incremental-snapshot-and-scroll-patterns"
+    title: "桌面原生操控升级增量快照与稳定语义引用，重复观察省 96% 文本"
+    description: "desktop_observe 默认开启增量模式（sinceSnapshot=true）：控件引用 id 改为稳定的「父路径+角色+名称+同级序号」哈希并在每次观察刷新最新 RuntimeId 映射，同一窗口重复观察只返回 +新增 / ~变更 / -消失 行，无变化仅回约 32 字符的 UNCHANGED（连续 8 次增量自动全量刷新防失忆，传 sinceSnapshot=false 可随时取全量）。实测 5 次连续观察模型侧文本从 11,571 字符降到 449 字符（省 96.1%）。同时补全离屏控件先 ScrollItemPattern.ScrollIntoView 滚入再 Invoke（不动鼠标、不依赖前台焦点）、Grid/Table 表格前几行文本与 TextPattern 正文摘要，并引入 UIA 结构变化事件信号辅助动作后等待（50ms 轮询兜底、退订零句柄泄漏），稀疏画布窗口才追加可显式截图提示。"
+    type: "enhance"
+    date: "2026-12-25"
+    tags: ["桌面操控", "UIA", "增量快照", "省token"]
+    version: "v2.8.16"
+    pr_number: null
   - id: "sherpa-onnx-streaming-asr-on-demand-models"
     title: "新增 sherpa-onnx 流式语音识别引擎与国内源一键下载增强模型"
     description: "随包内置 sherpa-onnx C++ 引擎（speech-asr.exe 独立进程 + C API DLL，约增 7.4MB 压缩体积，不捆绑任何大模型），Whisper 仍是开箱默认。设置→语音新增「语音识别引擎与模型下载」：可一键从国内 ModelScope 源（失败自动切 hf-mirror 等镜像，全程 SHA-256 与字节数硬校验、.part 临时文件校验通过后才替换、断网或损坏绝不破坏旧模型）下载三档离线模型——推荐流式 Paraformer（约237MB，边讲边出字幕）、高精度 SenseVoice（约239MB，句末精修带标点）、轻量 Zipformer 14M（约25MB）。未下载或自检不过禁止设为默认，下载后存于数据目录升级不丢、断网可离线识别。实测 20 句关键字召回率 Paraformer 90% / SenseVoice 93.3% 优于 Whisper base 70%（真人「打开记事本」原生直出正确）；Paraformer 句尾判停中位约400ms、收尾解码约40ms，识别异常时自动逐句回退 Whisper 兜底。"

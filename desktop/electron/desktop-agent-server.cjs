@@ -39,6 +39,7 @@ function cleanArgs(action, args) {
   str('riskLevel', 20);
   str('appName', 100);
   str('text', 4000);
+  if (typeof args.sinceSnapshot === 'boolean') out.sinceSnapshot = args.sinceSnapshot;
   num('x'); num('y'); num('delta'); num('hwnd'); num('expectedWindow'); num('ms'); num('maxControls'); num('maxWidth');
   if (Array.isArray(args.keys)) out.keys = args.keys.slice(0, 4).map((k) => String(k).slice(0, 20));
   if (action === 'focus') { /* focus 用 processName/title/hwnd */ }
@@ -101,7 +102,7 @@ function startDesktopAgentServer({ control, dataDir, logger = console, now = () 
       let data;
       switch (action) {
         case 'snapshot':
-          data = await control.execute('snapshot', { hwnd: clean.hwnd || 0, maxControls: clean.maxControls || 96, excludePid: process.pid }, 10_000);
+          data = await control.execute('snapshot', { hwnd: clean.hwnd || 0, maxControls: clean.maxControls || 96, excludePid: process.pid, sinceSnapshot: clean.sinceSnapshot !== false }, 10_000);
           break;
         case 'screenshot':
           data = await control.execute('screenshot', { target: clean.target || 'screen', maxWidth: clean.maxWidth || 1400, hwnd: clean.hwnd || clean.expectedWindow || 0 }, 12_000);
