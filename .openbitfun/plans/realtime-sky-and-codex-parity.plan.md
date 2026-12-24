@@ -171,7 +171,7 @@
 | RT-04 | UIA 增量快照（DiffEngine）+ 事件辅助信号 + Scroll/Grid/Table | P1 | 已完成 | 100%（7/7） | RT-01 | 增量更新 token 省 ≥80%；离屏控件可 Invoke；默认仍 0 截图 | 主 Agent | https://github.com/Libai-88/Maxma/pull/62；`dist/rt04-evidence/rt04-uia-report.json` |
 | RT-05 | 安全动作本地宏序列 + 语音专用「快速模型」槽位 | P1 | 已完成 | 100%（5/5） | RT-01、RT-04 | 3 步任务模型往返 ≤3 轮；宏遇真人输入即停 | 主 Agent | https://github.com/Libai-88/Maxma/pull/63；`dist/rt05-evidence/` |
 | RT-06 | 可选实时语音 API 网关（Speech-to-Speech function call） | P2（可选） | 待验收 | 80%（4/5） | RT-04、RT-05（默认关闭） | 用户配实时 API 后「说完→工具已开始」≤1.5s；默认关闭不联网（仅云端真机项待 Key） | 主 Agent | https://github.com/Libai-88/Maxma/pull/64 |
-| RT-07 | Codex 编码对标三件套（持久 PTY、补丁兼容层、Diff/检查点 UX） | P2 | 已完成 | 100%（7/7） | RT-00（可与语音阶段并行分批 PR） | 长驻 PTY 持久会话与交互可写；补丁歧义拒绝与事务回滚；回退真实落盘并刷新 diff（整文件粒度诚实标注） | 主 Agent | PR_LINK_RT07 |
+| RT-07 | Codex 编码对标三件套（持久 PTY、补丁兼容层、Diff/检查点 UX） | P2 | 已完成 | 100%（7/7） | RT-00（可与语音阶段并行分批 PR） | 长驻 PTY 持久会话与交互可写；补丁歧义拒绝与事务回滚；回退真实落盘并刷新 diff（整文件粒度诚实标注） | 主 Agent | https://github.com/Libai-88/Maxma/pull/65 |
 | RT-08 | 全量总验收、正式 ZIP 验证、token/包体门禁与收尾归档 | P0（收尾） | 未开始 | 0%（0/5） | RT-00～05（RT-06 若启用需一并验） | 全量闸门 exit=0；正式 ZIP 全链路验收；默认体积预算达标 | 主 Agent | 待填 |
 
 **总体进度公式**：当前已勾 checkbox **46/52（88.5%）**（其中 RT-06 状态为「待验收」：4/5 已勾有证据，第 3 项云端真机验收待用户提供 Key；其余 46 项均已勾且有证据）；总完成度 = 全部 52 项验收 checkbox 中已勾且有证据的数量 / 52（若后续增删 checkbox，同步改总表分母并在变更日志说明）。
@@ -520,7 +520,7 @@ PR 链接：https://github.com/Libai-88/Maxma/pull/64
 - token 预算门禁（对应验收 6）：`node scripts/check-token-budget.mjs` 实测 **exit 0**（未执行 `--write` 抬基线）。三项新工具按桌面桥存活条件注册为 deferred（与既有 `desktop_observe`/`desktop_act` 同机制），探针纯临时数据目录无 `desktop-agent.json` 时不进探针 deferred 列表，常驻工具数/字符完全不变；新增 3 个工具名内联进 `capabilitiesBlock` 的 37 字符通过精简画布指引等冗余措辞抵消，`systemPrompt.chars` 由 4696 降至 **4679**（低于基线 4700），`tool.deferredChars` 实测 **11224 ≤ 11226** 未超基线。
 - 全量闸门与体量（对应验收 7）：全量 `bash scripts/verify-all-gates.sh` 实测 `GATES_EXIT=0`（提交前完整运行通过：sidecar/backend/desktop/web 测试、各前端守卫、capabilities --check、token 与体量棘轮全部 PASS）；C#5 零警告，`PtyHost.cs` 431 行（≤600），新增 TS/TSX/MJS 源文件均远低于 800 行；拆分抽离 `web/src/lib/rollbackTurn.ts` 后 `ChatView.tsx` 保持 800 行（体量棘轮 PASS，未加基线）。开发期顺带修复两处存量缺陷：`ChatWindow.tsx` 给 `onAction` 传死 `index:-1` 导致旧「重新生成/编辑重发」轮次索引查找失败；`rpcUndo`/`checkpoint restore` 裸调 `sm.branch/resetLeaf` 未同步 `agent.state.messages`（现用公开 `sm.buildSessionProjection().messages` 同步，零私有方法调用、不改 Pi 源码）。
 
-PR 链接：PR_LINK_RT07
+PR 链接：https://github.com/Libai-88/Maxma/pull/65
 
 
 
@@ -646,7 +646,7 @@ node scripts/verify-desktop-agent-vp04.mjs --mode=packaged
 
 | 日期 | 阶段 | 变更摘要与决策 | 执行者 | 证据/PR 链接 |
 |---|---|---|---|---|
-| 2026-12-25 | RT-07 完成（7/7） | 完成 Codex 对标三件套：① Win32 ConPTY + Job Object 持久 PTY（`pty-host.exe` C#5 零警告，交互输入与 cwd/env 持久，宿主正常/强杀后均 0 子 shell 残留），② `apply_patch` 28 用例全过（精确/模糊唯一匹配、歧义带行号拒绝、越界/Junction 拦截、事务原子），③ 真实无假按钮回退 UX（新增 `/api/git/discard-worktree` 整文件工作区回退并明示粒度，消息旁「回退到本轮之前」确认后调真实 undo 并刷新会话）。顺带修复两处存量 bug：`ChatWindow` onAction 死 `index:-1` 与 `rpcUndo`/`checkpoint restore` 不同步 `agent.state.messages`（另清理 PROJECT_INDEX 中 RT-06 重复行）。全计划已勾 checkbox 39/52 → **46/52（88.5%）**。下一阶段 RT-08（全量总验收、正式 ZIP 验证与归档）。 | 主 Agent | PR_LINK_RT07 |
+| 2026-12-25 | RT-07 完成（7/7） | 完成 Codex 对标三件套：① Win32 ConPTY + Job Object 持久 PTY（`pty-host.exe` C#5 零警告，交互输入与 cwd/env 持久，宿主正常/强杀后均 0 子 shell 残留），② `apply_patch` 28 用例全过（精确/模糊唯一匹配、歧义带行号拒绝、越界/Junction 拦截、事务原子），③ 真实无假按钮回退 UX（新增 `/api/git/discard-worktree` 整文件工作区回退并明示粒度，消息旁「回退到本轮之前」确认后调真实 undo 并刷新会话）。顺带修复两处存量 bug：`ChatWindow` onAction 死 `index:-1` 与 `rpcUndo`/`checkpoint restore` 不同步 `agent.state.messages`（另清理 PROJECT_INDEX 中 RT-06 重复行）。全计划已勾 checkbox 39/52 → **46/52（88.5%）**。下一阶段 RT-08（全量总验收、正式 ZIP 验证与归档）。 | 主 Agent | https://github.com/Libai-88/Maxma/pull/65 |
 | 2026-12-25 | RT-06 开发完成转「待验收」（4/5，80%） | 新增可选 Speech-to-Speech 实时语音网关（OpenAI Realtime WS 风格 + DashScope Omni 占位，默认完全关闭、未勾数据边界或未填 Key 时 0 外部 WebSocket）。工具仅桥接本机安全服务端（原生确认/防洗白/幂等/只读全保留），按 call_id 去重；断线/报错自动回退本地语音不丢会话。设置→语音新增卡片（不回传 Key 明文、明示计费与音频流边界）。测试期修复流式播放器分片丢失 bug。全计划已勾 checkbox 由 35/52 升至 **39/52（75.0%）**，RT-06 因用户无 API Key 第 3 项保留未勾而记「待验收」（80% 为该阶段完成度，75.0% 为全计划勾选率，两种口径特此写明）。下一阶段 RT-07。 | 主 Agent | https://github.com/Libai-88/Maxma/pull/64 |
 | 2026-12-25 | RT-05 完成 | 完成安全宏序列（服务端整组预检+串行执行+真人输入抢占）、`maxma_live_fast_model` 快模型槽位，并把 RT-01 的 `desktop-voice` 会话真正接入 `useLiveVoice` 实时语音默认链路（带回退、可关闭、不打乱主聊天 TTS、打断不误重发）。修复测试发现的 `cancel()` 悬挂 Promise 隐患；记录本 Bash 测试会话窗口站无交互输入桌面导致跨进程 UIA 方法调用固定 ~4s RPC 等待的环境特性（后续 RT-08 打包 E2E 同样注意区分 OS 窗口站等待与工具往返指标）。下一阶段 RT-06（可选云实时语音网关，用户无 Key，仅做默认关开发 + mock 协议验证）。 | 主 Agent | https://github.com/Libai-88/Maxma/pull/63 |
 | 2026-12-25 | RT-04 完成 | 完成稳定语义 id + 增量快照（省 96.1%）、事件信号辅助等待（退订净句柄 0）、离屏 ScrollIntoView 后 Invoke 与 Grid/TextPattern 摘要；原生 UIA Invoke 按设计去掉前台焦点限制（坐标类注入保留守卫）；合并主遍历消除二次 BFS 拖慢。工具：Git Data API 推送与本地同步工具固化在 `dist/tools/push-git-data.cjs`、`dist/tools/sync-local-branch.cjs`（github.com:443 抽风时直接 `gh api`/REST 镜像对象并 SHA 全等校验，绕开 git 443 传输）。下一阶段 RT-05 | 主 Agent | https://github.com/Libai-88/Maxma/pull/62 |
