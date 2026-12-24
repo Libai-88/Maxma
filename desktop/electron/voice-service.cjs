@@ -65,6 +65,7 @@ function createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, logger =
   const whisper = new WhisperService({ whisperDir, logger });
   const ttsHelper = new HelperClient({ exePath: helperExe, ttsOnly: true, logger });
   const tts = new PiperTtsService({ ttsDir, helperClient: ttsHelper, logger });
+  if (enabled && tts.available()) void tts.warmup().catch(() => {});
   const sessions = new Map();
   const senders = new Set();
   let live = null; // VP-03 实时语音会话实例（由 attachLive 挂载）
@@ -282,7 +283,10 @@ function createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, logger =
     }));
 
     tts.onEvent((ev) => {
-      if (ev.type === 'queued' && lastTtsSpeakAt > 0) {
+      if (ev.type === 'first_chunk' && typeof ev.firstSoundMs === 'number') {
+        lastTtsSpeakAt = 0;
+        live.noteFirstTtsMs(ev.firstSoundMs);
+      } else if (ev.type === 'queued' && !tts.streamMode && lastTtsSpeakAt > 0) {
         const ms = Date.now() - lastTtsSpeakAt;
         lastTtsSpeakAt = 0;
         live.noteFirstTtsMs(ms);

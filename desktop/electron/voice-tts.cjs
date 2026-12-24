@@ -1,9 +1,14 @@
 /**
- * voice-tts.cjs — Piper 本地离线中文朗读调度（合成 WAV → desktop-helper 的 WinMM 播放队列）。
+ * voice-tts.cjs — Piper 本地离线中文朗读调度（热进程 --output_raw 流式 PCM → desktop-helper WinMM 流式播放队列）。
  *
- * 本机 C:\Windows\Speech 与 Speech_OneCore 引擎目录缺失（System.Speech/WinRT 均报 0x80070002），
- * 因此改用随包自带 Piper（MIT）+ huayan-medium 声库。每句独立 piper.exe 子进程便于强杀取消；
- * 预取下一句（1-ahead prefetch）隐藏合成耗时。临时 WAV 在 helper 读入内存后立即删除。
+ * RT-02 流式架构：
+ *  - 常驻一个预热好的 piper --output_raw 进程（模型只加载一次，避免每句 ~450ms 冷启动重载）；
+ *  - 串行逐句喂 stdin：piper 每行合成完一次性 flush 该句 PCM，以 >=30ms 尾静默确认该行输出结束，
+ *    给每句划定精确边界下发 speak-pcm-start / speak-pcm-chunk / speak-pcm-end；
+ *  - PCM 边收边切 <=8KB 小片经 HelperClient 顺序下发，C# TtsPlayer 首块即写 waveOut，
+ *    直到该句全部 waveOut 块 WHDR_DONE 才发 tts_done（真播完，不是入队假完成）。
+ *  - 旧整句 WAV（_synthesizeFile / synthesizeToFile）保留作基准与自动回退；
+ *    设 MAXMA_VOICE_TTS_STREAM=off 或遇到不支持流式命令的旧 helper 时自动退回旧路径。
  */
 'use strict';
 
@@ -13,12 +18,16 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
+const CHUNK_BYTES = 8 * 1024;
+const LINE_QUIET_MS = 30;
+const WARM_QUIET_MS = 40;
+
 class PiperTtsService {
   constructor(opts) {
     this.ttsDir = opts.ttsDir;
     this.modelPath = opts.modelPath || path.join(this.ttsDir || '', 'models', 'zh_CN-huayan-medium.onnx');
     this.configPath = opts.configPath || `${this.modelPath}.json`;
-    this.helper = opts.helperClient; // 指向以 --tts-only 启动的 HelperClient（即使朗读也不具备桌面点击权限）
+    this.helper = opts.helperClient;
     this.logger = opts.logger || console;
     this.spawnImpl = opts.spawnImpl || spawn;
     this.tempDir = opts.tempDir || fs.mkdtempSync(path.join(os.tmpdir(), 'maxma-tts-'));
@@ -34,7 +43,25 @@ class PiperTtsService {
     this.playingCount = 0;
     this.inHelper = 0;
     this._slotWaiters = [];
+    this.streamMode = opts.stream !== false && process.env.MAXMA_VOICE_TTS_STREAM !== 'off';
+    this.sampleRate = this._readSampleRate();
+    this.worker = null;
+    this.workerState = null;
+    this.workerReady = null;
+    this.workerRate = null;
+    this.closed = false;
+    this._itemMeta = new Map();
+    this._dropDoneTags = new Set();
     this._offHelper = this.helper ? this.helper.onEvent((ev) => this._onHelperEvent(ev)) : null;
+  }
+
+  _readSampleRate() {
+    try {
+      const cfg = JSON.parse(fs.readFileSync(this.configPath, 'utf8'));
+      const sr = Number(cfg?.audio?.sample_rate);
+      if (sr >= 8000 && sr <= 96000) return sr;
+    } catch { /* 配置缺失走默认 */ }
+    return 22050;
   }
 
   onEvent(fn) { this.listeners.add(fn); return () => this.listeners.delete(fn); }
@@ -45,9 +72,19 @@ class PiperTtsService {
   }
 
   _onHelperEvent(ev) {
+    if (String(ev.tag || '').startsWith('__warmup_audio_')) return;
+    if (ev.event === 'tts_first_chunk') {
+      const meta = this._itemMeta.get(ev.tag);
+      const firstSoundMs = meta ? Date.now() - meta.t0 : Number(ev.playStartMs) || 0;
+      this.emit({ type: 'first_chunk', tag: ev.tag, firstSoundMs });
+      return;
+    }
     if (ev.event === 'tts_done' || ev.event === 'tts_error') {
       if (this.inHelper > 0) this.inHelper--;
-      if (ev.event === 'tts_done') {
+      this._itemMeta.delete(ev.tag);
+      if (this._dropDoneTags.has(ev.tag)) {
+        this._dropDoneTags.delete(ev.tag);
+      } else if (ev.event === 'tts_done') {
         this.stats.played++;
         this.emit({ type: 'done', tag: ev.tag, playMs: ev.playMs });
       } else {
@@ -55,6 +92,10 @@ class PiperTtsService {
       }
       this._wake();
     } else if (ev.event === 'tts_stopped') {
+      this.inHelper = 0;
+      this._itemMeta.clear();
+      this._wake();
+    } else if (ev.event === 'helper_down') {
       this.inHelper = 0;
       this._wake();
     }
@@ -101,7 +142,7 @@ class PiperTtsService {
     });
   }
 
-  /** 只合成文本到指定 WAV 路径（供测试样本生成与调试使用，不播放）。 */
+  /** 只合成文本到指定 WAV 路径（供测试样本生成与基准脚本使用，不走常驻流式 worker）。 */
   async synthesizeToFile(text, wavPath, { rate = 1.0 } = {}) {
     if (!this.available()) throw Object.assign(new Error('随包 Piper 朗读引擎未就绪'), { code: 'tts_unavailable' });
     const clean = String(text || '').trim();
@@ -116,8 +157,206 @@ class PiperTtsService {
     }
   }
 
+  _killWorker() {
+    const w = this.worker;
+    this.worker = null;
+    this.workerReady = null;
+    this.workerState = null;
+    if (w && w.exitCode === null) {
+      try { w.kill(); } catch { }
+      try { spawn('taskkill', ['/PID', String(w.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true }).unref(); } catch { }
+    }
+  }
+
+  /** 给常驻 piper 的下一行输入建立 PCM 收集器：收到首字节后连续 quietMs 无新字节即判定该行输出完毕。 */
+  _armLineCollector(state, { quietMs, timeoutMs, onChunk } = {}) {
+    return new Promise((resolve, reject) => {
+      let bytes = 0, firstAt = 0, lastAt = 0, done = false, timer = null, hardTimer = null;
+      const finish = (ok, msg) => {
+        if (done) return;
+        done = true;
+        if (timer) clearInterval(timer);
+        if (hardTimer) clearTimeout(hardTimer);
+        state.collect = null;
+        if (ok) resolve({ bytes, synthMs: firstAt ? lastAt - firstAt : 0 });
+        else reject(Object.assign(new Error(msg || 'piper worker 提前退出'), { code: 'tts_worker_exit' }));
+      };
+      state.collect = {
+        onData: (d) => {
+          if (done) return;
+          const now = Date.now();
+          if (!firstAt) firstAt = now;
+          lastAt = now;
+          bytes += d.length;
+          if (onChunk) onChunk(Buffer.from(d));
+        },
+        onExit: (code) => finish(false, `piper worker 退出 code=${code}`),
+      };
+      timer = setInterval(() => { if (firstAt && Date.now() - lastAt >= quietMs) finish(true); }, 10);
+      hardTimer = setTimeout(() => { if (bytes > 0) finish(true); else finish(false, `piper 合成超时（${timeoutMs}ms）`); }, timeoutMs);
+      if (timer.unref) timer.unref();
+      if (hardTimer.unref) hardTimer.unref();
+    });
+  }
+
+  async _ensureWorker(rate = this.rate) {
+    const effRate = Math.max(0.5, Math.min(2, rate || this.rate));
+    if (this.worker && this.worker.exitCode === null && !this.worker.killed && this.workerReady && this.workerRate === effRate) {
+      return this.workerReady;
+    }
+    this._killWorker();
+    const exe = path.join(this.ttsDir, process.platform === 'win32' ? 'piper.exe' : 'piper');
+    const args = [
+      '-m', path.relative(this.ttsDir, this.modelPath),
+      '-c', path.relative(this.ttsDir, this.configPath),
+      '--espeak_data', path.join(this.ttsDir, 'espeak-ng-data'),
+      '--length_scale', String(1 / effRate), '--sentence_silence', '0.12', '-q', '--output_raw',
+    ];
+    const child = this.spawnImpl(exe, args, { cwd: this.ttsDir, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+    const state = { child, collect: null };
+    child.stdout.on('data', (d) => { state.collect?.onData(d); });
+    child.stderr?.on('data', () => {});
+    child.stdin.on('error', () => {});
+    child.on('error', (err) => { state.collect?.onExit?.(err?.message || 'spawn error'); });
+
+    this.worker = child;
+    this.workerState = state;
+    this.workerRate = effRate;
+
+    this.workerReady = (async () => {
+      try {
+        const warmP = this._armLineCollector(state, { quietMs: WARM_QUIET_MS, timeoutMs: 20_000 });
+        child.stdin.write('你好。\n');
+        await warmP; // 丢弃预热 PCM，模型与音素字典已热
+        if (this.worker !== child || child.exitCode !== null) throw new Error('piper 预热进程提前退出');
+        return child;
+      } catch (err) {
+        if (this.worker === child) this._killWorker();
+        throw err;
+      }
+    })();
+    this.workerReady.catch(() => {});
+    child.once('exit', (code) => {
+      state.collect?.onExit?.(code);
+      if (this.worker === child) { this.worker = null; this.workerReady = null; this.workerState = null; }
+    });
+    return this.workerReady;
+  }
+
+  /** 流式合成一句并把 PCM 顺序送入 C# 流式播放器；返回 'streamed' | 'fallback' | 'cancelled'。 */
+  async _synthesizeOneStream(item, gen) {
+    if (!this.helper) return 'fallback';
+    const tSynth0 = Date.now();
+    try {
+      await this._ensureWorker(item.rate);
+    } catch (err) {
+      this.logger.warn?.(`[tts-stream] 常驻 piper 预热失败，回退整句 WAV：${err?.message || err}`);
+      this.streamMode = false;
+      return 'fallback';
+    }
+    if (gen !== this.generation || this.stopped || !this.workerState) return 'cancelled';
+
+    const streamId = `s-${item.tag}`;
+    const state = this.workerState;
+    let startedHelper = false, sentSlices = 0, endedHelper = false, sendChain = Promise.resolve();
+
+    const sendSlices = (buf) => {
+      for (let off = 0; off < buf.length; off += CHUNK_BYTES) {
+        const slice = buf.subarray(off, Math.min(buf.length, off + CHUNK_BYTES));
+        sendChain = sendChain.then(() => {
+          if (gen !== this.generation || this.stopped) return;
+          return this.helper.request('speak-pcm-chunk', { streamId, dataBase64: slice.toString('base64') }, 5000).then(() => { sentSlices++; });
+        });
+        sendChain.catch(() => {});
+      }
+    };
+
+    sendChain = this.helper.request('speak-pcm-start', {
+      streamId, tag: item.tag, sampleRate: this.sampleRate, channels: 1, bits: 16,
+    }, 5000).then(() => { startedHelper = true; this.inHelper++; });
+    sendChain.catch(() => {});
+
+    let pcmBytes = 0;
+    try {
+      const pcmP = this._armLineCollector(state, { quietMs: LINE_QUIET_MS, timeoutMs: Math.min(30_000, 5_000 + item.text.length * 150), onChunk: sendSlices });
+      state.child.stdin.write(item.text + '\n');
+      const r = await pcmP;
+      pcmBytes = r.bytes;
+      await sendChain;
+    } catch (err) {
+      if (gen !== this.generation || this.stopped) return 'cancelled';
+      if (!startedHelper) {
+        // start 尚未成功（或旧 helper 不支持流式）：用 end 兜底清理并回退 WAV
+        await this.helper.request('speak-pcm-end', { streamId }, 2000).catch(() => {});
+        const code = err?.code || '';
+        if (code === 'invalid_action' || /未实现的命令/.test(String(err?.message || '')) || code === 'asr_timeout') {
+          this.streamMode = false;
+          return 'fallback';
+        }
+        return 'fallback';
+      }
+      // start 已成功：尽量用 end 把 C# 会话收尾
+      if (!endedHelper) {
+        endedHelper = true;
+        await this.helper.request('speak-pcm-end', { streamId }, 2000).catch(() => {});
+      }
+      if (sentSlices > 0) {
+        this.logger.warn?.(`[tts-stream] 流式发送中途异常已用 end 收尾：${err?.message || err}`);
+        return 'streamed';
+      }
+      // 0 字节进入播放器：丢弃这次空会话的 tts_done 事件（inHelper 计数仍由其正常递减），重走整句 WAV
+      this._dropDoneTags.add(item.tag);
+      return 'fallback';
+    }
+
+    if (gen !== this.generation || this.stopped) {
+      if (startedHelper && !endedHelper) {
+        endedHelper = true;
+        await this.helper.request('speak-pcm-end', { streamId }, 2000).catch(() => {});
+      }
+      return 'cancelled';
+    }
+    endedHelper = true;
+    await this.helper.request('speak-pcm-end', { streamId }, 5000);
+    if (pcmBytes === 0) {
+      // 标点等无音频输出句：空流会发 tts_done，这里直接返回即可
+      return 'streamed';
+    }
+    this.stats.synthesized++;
+    this.stats.lastSynthMs = Date.now() - tSynth0;
+    this.emit({ type: 'queued', tag: item.tag });
+    return 'streamed';
+  }
+
   async warmup() {
-    if (this._warmed || !this.available()) return;
+    if (this._warmed || !this.available() || this.closed) return;
+    if (this.streamMode) {
+      try {
+        const helperWarm = this.helper && typeof this.helper.ensureStarted === 'function' ? this.helper.ensureStarted().catch(() => {}) : Promise.resolve();
+        await Promise.all([this._ensureWorker(this.rate), helperWarm]);
+        // 预热 WinMM 音频驱动/会话：走一遍真实 PCM 流链路播 50ms 静音，首句用户语音不再付冷设备初始化
+        if (this.helper && this.helper.isRunning && this.helper.isRunning()) {
+          const warmTag = '__warmup_audio_' + process.pid;
+          const warmDone = new Promise((resolve) => {
+            const off = this.helper.onEvent((ev) => {
+              if ((ev.event === 'tts_done' || ev.event === 'tts_error') && ev.tag === warmTag) { clearTimeout(timer); off(); resolve(); }
+            });
+            const timer = setTimeout(() => { off(); resolve(); }, 3000);
+            if (timer.unref) timer.unref();
+          });
+          try {
+            const sid = 'warm-' + warmTag;
+            await this.helper.request('speak-pcm-start', { streamId: sid, tag: warmTag, sampleRate: this.sampleRate, channels: 1, bits: 16 }, 4000);
+            const silence = Buffer.alloc(Math.floor(this.sampleRate * 2 * 0.05));
+            await this.helper.request('speak-pcm-chunk', { streamId: sid, dataBase64: silence.toString('base64') }, 4000);
+            await this.helper.request('speak-pcm-end', { streamId: sid }, 4000);
+            await warmDone;
+          } catch { /* 音频设备不可用时静默失败，后续 speak 仍可尝试或报错 */ }
+        }
+        this._warmed = true;
+        return;
+      } catch { /* 走旧文件预热兜底 */ }
+    }
     this._warmed = true;
     const tmp = path.join(this.tempDir, `warmup-${process.pid}.wav`);
     try {
@@ -133,9 +372,25 @@ class PiperTtsService {
     if (rate) this.rate = rate;
     this.stopped = false;
     const tag = crypto.randomBytes(6).toString('hex');
-    this.queue.push({ text: clean.slice(0, 1200), tag });
+    const now = Date.now();
+    this.queue.push({ text: clean.slice(0, 1200), tag, rate: this.rate, t0: now });
+    this._itemMeta.set(tag, { t0: now });
     if (!this.pumping) this._pump();
     return { ok: true, tag, queued: this.queue.length };
+  }
+
+  async _pumpWavItem(item, gen) {
+    const wavPath = path.join(this.tempDir, `tts-${item.tag}.wav`);
+    try {
+      await this._synthesizeFile(item.text, wavPath, gen);
+      if (gen !== this.generation || this.stopped) { fs.rmSync(wavPath, { force: true }); return; }
+      await this.helper.request('speak', { wavPath, tag: item.tag }, 8000);
+      this.inHelper++;
+      this.emit({ type: 'queued', tag: item.tag });
+    } catch (err) {
+      try { fs.rmSync(wavPath, { force: true }); } catch { }
+      if (err.code !== 'cancelled') this.emit({ type: 'error', message: err.message });
+    }
   }
 
   async _pump() {
@@ -144,22 +399,17 @@ class PiperTtsService {
     const gen = this.generation;
     try {
       while (this.queue.length > 0 && gen === this.generation && !this.stopped) {
+        if (!this.helper) break;
         if (this.inHelper >= 2) {
           await this._waitSlot(30_000);
           if (gen !== this.generation || this.stopped) break;
         }
         const item = this.queue.shift();
-        const wavPath = path.join(this.tempDir, `tts-${item.tag}.wav`);
-        try {
-          await this._synthesizeFile(item.text, wavPath, gen);
-          if (gen !== this.generation || this.stopped) { fs.rmSync(wavPath, { force: true }); break; }
-          await this.helper.request('speak', { wavPath, tag: item.tag }, 8000);
-          this.inHelper++;
-          this.emit({ type: 'queued', tag: item.tag });
-        } catch (err) {
-          try { fs.rmSync(wavPath, { force: true }); } catch { }
-          if (err.code !== 'cancelled') this.emit({ type: 'error', message: err.message });
+        if (this.streamMode) {
+          const r = await this._synthesizeOneStream(item, gen).catch(() => 'fallback');
+          if (r === 'streamed' || r === 'cancelled') continue;
         }
+        await this._pumpWavItem(item, gen);
       }
     } finally {
       this.pumping = false;
@@ -180,6 +430,7 @@ class PiperTtsService {
     this.generation++;
     this.stopped = true;
     this.queue.length = 0;
+    this._itemMeta.clear();
     const stopTasks = [];
     if (this.activeChild) {
       const child = this.activeChild;
@@ -187,16 +438,22 @@ class PiperTtsService {
       try { child.kill(); } catch { }
       this.activeChild = null;
       if (pid) {
-        // child.kill() 在 Windows 上已直接终止 piper 进程；taskkill 仅后台兜底，不阻塞「音频已停止」确认
         const tk = spawn('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
         tk.once('error', () => {});
         tk.unref?.();
+      }
+    }
+    if (this.workerState?.collect) {
+      this._killWorker();
+      if (!this.closed && this.available() && this.streamMode) {
+        this._ensureWorker(this.rate).catch(() => {});
       }
     }
     if (this.helper && (typeof this.helper.isRunning !== 'function' || this.helper.isRunning())) {
       stopTasks.push(this.helper.request('stop-speak', {}, 2000).catch(() => {}));
     }
     await Promise.all(stopTasks);
+    this.inHelper = 0;
     this.stats.lastCancelMs = Date.now() - t0;
     this.emit({ type: 'stopped' });
     try {
@@ -206,7 +463,9 @@ class PiperTtsService {
   }
 
   async dispose() {
+    this.closed = true;
     await this.stopSpeaking();
+    this._killWorker();
     if (this._offHelper) this._offHelper();
     if (this.ownsTempDir) { try { fs.rmSync(this.tempDir, { recursive: true, force: true }); } catch { } }
   }

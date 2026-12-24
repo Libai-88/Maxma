@@ -10,7 +10,7 @@ using System.Threading;
 using System.Web.Script.Serialization;
 
 public static class DesktopHelper {
-  const string TtsOnlyAllowed = "ping|speak|stop-speak|panic-stop|exit";
+  const string TtsOnlyAllowed = "ping|speak|speak-pcm-start|speak-pcm-chunk|speak-pcm-end|stop-speak|panic-stop|exit";
   static readonly JavaScriptSerializer Json = new JavaScriptSerializer { MaxJsonLength = 16 * 1024 * 1024 };
   static readonly object WriteLock = new object();
   static StreamWriter writer;
@@ -236,6 +236,12 @@ public static class DesktopHelper {
           return tts.Enqueue(p, StrArg(req, "tag"));
         }
         throw new HelperError("tts_unavailable", "请通过 wavPath 传入本地合成 WAV（Piper 引擎由主进程调度）");
+      case "speak-pcm-start":
+        return tts.BeginStream(StrArg(req, "streamId"), StrArg(req, "tag"), IntArg(req, "sampleRate", 22050), IntArg(req, "channels", 1), IntArg(req, "bits", 16));
+      case "speak-pcm-chunk":
+        return tts.FeedStream(StrArg(req, "streamId"), StrArg(req, "dataBase64"));
+      case "speak-pcm-end":
+        return tts.EndStream(StrArg(req, "streamId"));
       case "stop-speak":
         return tts.StopAll();
       case "panic-stop":

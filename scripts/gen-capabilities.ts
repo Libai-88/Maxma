@@ -119,8 +119,9 @@ const source = buildGeneratedSource();
 const webSource = buildWebPanesSource();
 
 if (CHECK) {
-  const current = fs.existsSync(OUT) ? fs.readFileSync(OUT, "utf8") : "";
-  const webCurrent = fs.existsSync(WEB_OUT) ? fs.readFileSync(WEB_OUT, "utf8") : "";
+  const norm = (s: string) => s.replace(/\r\n/g, "\n");
+  const current = fs.existsSync(OUT) ? norm(fs.readFileSync(OUT, "utf8")) : "";
+  const webCurrent = fs.existsSync(WEB_OUT) ? norm(fs.readFileSync(WEB_OUT, "utf8")) : "";
   if (current !== source || webCurrent !== webSource) {
     console.error("✗ 能力生成文件与统一注册表不一致，请运行：node scripts/gen-capabilities.ts");
     process.exit(1);
