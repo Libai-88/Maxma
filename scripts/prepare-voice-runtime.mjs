@@ -289,6 +289,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       out.smoke = await runWhisperSmoke(w.whisperDir, { wavPath: path.join(root, 'scripts', 'fixtures', 'voice-zh-short.wav') });
       if (!out.smoke.ok) throw new Error('whisper smoke 未通过');
     }
+    const reportIdx = argv.indexOf('--report');
+    if (reportIdx >= 0 && argv[reportIdx + 1]) fs.writeFileSync(path.resolve(argv[reportIdx + 1]), JSON.stringify(out, null, 2), { encoding: 'utf8' });
     console.log(JSON.stringify(out));
   })().catch((err) => { console.error(`[prepare-voice-runtime] ${err.message}`); process.exit(1); });
 }

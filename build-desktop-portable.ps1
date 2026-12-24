@@ -413,6 +413,28 @@ if (Test-Path -LiteralPath $resolvedWebDist) {
 }
 New-Item -ItemType Directory -Force -Path $resolvedWebDist | Out-Null
 Copy-Item -Path (Join-Path $ProjectRoot "web\dist\*") -Destination $resolvedWebDist -Recurse -Force
+
+# 本地离线语音（whisper.cpp + 57MB base-q5_1 模型）、Piper 朗读与 C# 桌面助手：
+# 下载/哈希校验/安全解压全在 scripts/prepare-voice-runtime.mjs（带本地持久缓存），这里只做调用与验收。
+Write-Host "[4/5] 准备本地语音与桌面助手运行时（含构建期真实模型冒烟）..."
+$helperOut = & node (Join-Path $ProjectRoot "scripts\build-desktop-helper.mjs") --out-dir (Join-Path $RuntimeDir "helper") 2>&1
+if ($LASTEXITCODE -ne 0) { throw "desktop-helper 编译失败：$helperOut" }
+$voiceReportPath = Join-Path $BuildTemp "voice-runtime-report.json"
+$voiceOut = & node (Join-Path $ProjectRoot "scripts\prepare-voice-runtime.mjs") --stage-dir (Join-Path $RuntimeDir "whisper") --tts-stage-dir (Join-Path $RuntimeDir "tts") --smoke --report $voiceReportPath 2>&1
+if ($LASTEXITCODE -ne 0) { throw "语音运行时准备或构建期冒烟失败：$voiceOut" }
+$voiceJson = [System.IO.File]::ReadAllText($voiceReportPath, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
+if (-not $voiceJson.smoke.ok -or [string]::IsNullOrWhiteSpace($voiceJson.smoke.text)) {
+    throw "whisper-server 构建期冒烟未返回识别文本：$($voiceJson.smoke | ConvertTo-Json -Compress)"
+}
+$modelFile = Join-Path $RuntimeDir "whisper\models\ggml-base-q5_1.bin"
+$modelSha = (Get-FileHash -LiteralPath $modelFile -Algorithm SHA256).Hash.ToLowerInvariant()
+if ($modelSha -ne "422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898") {
+    throw "随包 whisper 模型 SHA-256 不匹配：$modelSha"
+}
+& (Join-Path $RuntimeDir "helper\desktop-helper.exe") --self-test | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "desktop-helper.exe --self-test 构建期自检失败" }
+Write-Host "      [校验] whisper 就绪 $($voiceJson.smoke.readyMs)ms，冒烟识别「$($voiceJson.smoke.text.Trim())」，模型 SHA-256 匹配"
+
 $marker = Join-Path $RuntimeDir "portable.flag"
 Set-Content -LiteralPath $marker -Value "MaxmaHere Portable Desktop Mode" -Encoding utf8
 
@@ -610,6 +632,25 @@ try {
     if ($zipEntryNames -notcontains "resources/maxma/externals.json") {
         throw "便携 ZIP 缺少 externals.json（插件依赖清单）。"
     }
+    foreach ($voiceEntry in @(
+        "resources/maxma/whisper/whisper-server.exe",
+        "resources/maxma/whisper/models/ggml-base-q5_1.bin",
+        "resources/maxma/whisper/LICENSE.whisper.cpp",
+        "resources/maxma/helper/desktop-helper.exe",
+        "resources/maxma/tts/piper.exe",
+        "resources/maxma/tts/models/zh_CN-huayan-medium.onnx"
+    )) {
+        if ($zipEntryNames -notcontains $voiceEntry) { throw "便携 ZIP 缺少语音/助手运行时文件：$voiceEntry" }
+    }
+    if (-not ($zipEntryNames | Where-Object { $_ -like "resources/maxma/whisper/ggml*.dll" })) {
+        throw "便携 ZIP 缺少 whisper ggml 依赖 DLL"
+    }
+    if ($zipEntryNames | Where-Object { $_ -like "*.part" -or $_ -match "whisper/cache" }) {
+        throw "便携 ZIP 混入了下载暂存 .part 或构建缓存目录"
+    }
+    $modelZipEntry = $zip.Entries | Where-Object { $_.FullName.Replace('\', '/') -eq "resources/maxma/whisper/models/ggml-base-q5_1.bin" } | Select-Object -First 1
+    if ($modelZipEntry.Length -ne 59707625) { throw "便携 ZIP 内模型字节数异常：$($modelZipEntry.Length)" }
+    Write-Host "      [校验] 语音/朗读/助手二进制与模型条目、大小及 DLL 齐备"
 } finally {
     $zip.Dispose()
 }

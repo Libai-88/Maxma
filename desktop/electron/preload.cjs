@@ -11,6 +11,10 @@ function invoke(channel, ...args) {
   return ipcRenderer.invoke(channel, ...args);
 }
 
+const VOICE_EVENT_CHANNEL = "maxma:voice-event";
+let voiceEventListener = null;
+let companionStateListener = null;
+
 contextBridge.exposeInMainWorld("maxmaDesktop", {
   platform: process.platform,
   pickPath: (kind) => invoke("maxma:pick-path", kind),
@@ -18,6 +22,28 @@ contextBridge.exposeInMainWorld("maxmaDesktop", {
   openPath: (pathValue) => invoke("maxma:open-path", pathValue),
   notify: (payload) => invoke("maxma:notify", payload),
   openPopout: (payload) => invoke("maxma:open-popout", payload),
+  voice: {
+    startDictation: (opts) => invoke("maxma:voice:start-dictation", opts),
+    pushAudio: (sessionKey, pcmChunk) => {
+      let bytes = null;
+      if (pcmChunk instanceof ArrayBuffer) bytes = new Uint8Array(pcmChunk);
+      else if (ArrayBuffer.isView(pcmChunk)) bytes = new Uint8Array(pcmChunk.buffer, pcmChunk.byteOffset, pcmChunk.byteLength);
+      if (!bytes || bytes.byteLength > 8192) return;
+      ipcRenderer.send("maxma:voice:push-audio", sessionKey, bytes);
+    },
+    stopDictation: (sessionKey) => invoke("maxma:voice:stop-dictation", sessionKey),
+    cancelDictation: (sessionKey) => invoke("maxma:voice:cancel-dictation", sessionKey),
+    speak: (text, opts) => invoke("maxma:voice:speak", text, opts),
+    stopSpeaking: () => invoke("maxma:voice:stop-speaking"),
+    onEvent: (callback) => {
+      if (voiceEventListener) ipcRenderer.removeListener(VOICE_EVENT_CHANNEL, voiceEventListener);
+      voiceEventListener = (_event, payload) => callback(payload);
+      ipcRenderer.on(VOICE_EVENT_CHANNEL, voiceEventListener);
+    },
+    offEvent: () => {
+      if (voiceEventListener) { ipcRenderer.removeListener(VOICE_EVENT_CHANNEL, voiceEventListener); voiceEventListener = null; }
+    },
+  },
   supervisor: {
     getHealth: () => invoke("maxma:supervisor:get-health"),
     restart: (name, sessionId) => invoke("maxma:supervisor:restart", name, sessionId ? { sessionId } : undefined),
