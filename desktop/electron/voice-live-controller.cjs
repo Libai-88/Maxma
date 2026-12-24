@@ -19,9 +19,23 @@ function blockPower(buf) {
   return count ? sum / count : 0;
 }
 
-function createLiveController({ tts, emitSession, closeSession, getSession = () => null, now = () => Date.now(), logger = console }) {
+function createLiveController({ tts, emitSession, closeSession, getSession = () => null, now = () => Date.now(), logger = console, appendPerf = null }) {
   const byKey = new Map();
+  const lastPerf = { lastAsrMs: null, lastVadPauseMs: null, lastFirstTtsChunkMs: null, lastBargeCancelMs: null, localExecMs: null };
   let desktopOpener = null;
+
+  function emitPerfSnapshot(ctx, source) {
+    if (!ctx || !ctx.perfDirty) return;
+    ctx.perfDirty = false;
+    if (typeof appendPerf === 'function') {
+      appendPerf({
+        kind: 'voice', sessionId: ctx.sessionKey, source,
+        asrMs: ctx.perf.lastAsrMs, vadPauseMs: ctx.perf.lastVadPauseMs,
+        firstTtsChunkMs: ctx.perf.lastFirstTtsChunkMs, bargeCancelMs: ctx.perf.lastBargeCancelMs,
+        localExecMs: ctx.perf.localExecMs,
+      });
+    }
+  }
   const isFastIntentEnabled = () => process.env.MAXMA_VOICE_FAST_INTENT !== 'off';
   const isEnvEnabled = () => process.env.MAXMA_LIVE_VOICE !== 'off';
 
@@ -54,6 +68,7 @@ function createLiveController({ tts, emitSession, closeSession, getSession = () 
       for (const ctx of byKey.values()) {
         ctx.stats.ttsDoneCount++;
         if (ctx.live.state === 'speaking') checkResumeListening(ctx);
+        emitPerfSnapshot(ctx, 'tts-done');
       }
     }
   }
@@ -83,6 +98,9 @@ function createLiveController({ tts, emitSession, closeSession, getSession = () 
       pausedByLive: false,
       stopped: false,
       stats: { sentCount: 0, echoIgnoredCount: 0, bargeInCount: 0, ttsSpokenCount: 0, ttsDoneCount: 0, lastBargeCancelMs: -1, stopWordCount: 0, localFastPathCount: 0, lastLocalExecMs: -1 },
+      perf: { ...lastPerf },
+      firstTtsPending: false,
+      perfDirty: false,
     };
     byKey.set(sessionKey, ctx);
     emitState(ctx, 'listening');
@@ -111,7 +129,13 @@ function createLiveController({ tts, emitSession, closeSession, getSession = () 
         const b0 = now();
         ctx.stats.bargeInCount++;
         ctx.replyDone = true;
-        void tts.stopSpeaking().then(() => { ctx.stats.lastBargeCancelMs = now() - b0; }).catch(() => {});
+        void tts.stopSpeaking().then(() => {
+          ctx.stats.lastBargeCancelMs = now() - b0;
+          ctx.perf.lastBargeCancelMs = ctx.stats.lastBargeCancelMs;
+          lastPerf.lastBargeCancelMs = ctx.perf.lastBargeCancelMs;
+          ctx.perfDirty = true;
+          emitPerfSnapshot(ctx, 'barge-in');
+        }).catch(() => {});
         s.vad?.resetSegment?.();
         for (const b of s.liveRing) s.vad?.push(b);
         s.liveRing = [];
@@ -123,9 +147,11 @@ function createLiveController({ tts, emitSession, closeSession, getSession = () 
     s.vad?.push(bytes);
   }
 
-  async function handleTranscript(s, text, ok, errorMessage) {
+  async function handleTranscript(s, text, ok, errorMessage, timings = {}) {
     const ctx = byKey.get(s.sessionKey);
     if (!ctx || ctx.stopped) return { action: 'ignore' };
+    if (timings && typeof timings.asrMs === 'number') { ctx.perf.lastAsrMs = timings.asrMs; lastPerf.lastAsrMs = timings.asrMs; ctx.perfDirty = true; }
+    if (timings && typeof timings.vadPauseMs === 'number') { ctx.perf.lastVadPauseMs = timings.vadPauseMs; lastPerf.lastVadPauseMs = timings.vadPauseMs; ctx.perfDirty = true; }
     if (!ok) {
       emitSession(s, { kind: 'error', code: 'asr_failed', message: errorMessage || '本地语音识别失败', live: true });
       if (ctx.live.state !== 'paused') { ctx.live.setBusy('idle'); emitState(ctx, 'listening'); }
@@ -164,8 +190,12 @@ function createLiveController({ tts, emitSession, closeSession, getSession = () 
           const execMs = now() - t0;
           ctx.stats.localFastPathCount = (ctx.stats.localFastPathCount || 0) + 1;
           ctx.stats.lastLocalExecMs = execMs;
+          ctx.perf.localExecMs = execMs;
+          lastPerf.localExecMs = execMs;
+          ctx.perfDirty = true;
           ctx.replyDone = true;
           const confirmText = r?.ok === false ? `打开${local.label}失败，请稍后重试` : `已为你打开${local.label}`;
+          ctx.firstTtsPending = true;
           emitSession(s, { kind: 'final', text: clean, live: true, liveAction: 'local-handled', confirmText });
           onSpeakText(s.sessionKey, confirmText);
           void tts.speak(confirmText).catch(() => {});
@@ -256,6 +286,20 @@ function createLiveController({ tts, emitSession, closeSession, getSession = () 
     handleTranscript,
     onSpeakText,
     onTtsEvent,
+    noteFirstTtsMs: (ms) => {
+      if (typeof ms !== 'number' || !Number.isFinite(ms)) return;
+      lastPerf.lastFirstTtsChunkMs = ms;
+      for (const ctx of byKey.values()) {
+        if (ctx.firstTtsPending) { ctx.perf.lastFirstTtsChunkMs = ms; ctx.firstTtsPending = false; ctx.perfDirty = true; }
+      }
+    },
+    markTtsRequested: (sessionKey) => {
+      const ctx = (sessionKey && byKey.get(sessionKey)) || null;
+      if (ctx) ctx.firstTtsPending = true;
+    },
+    recordPerfNow: (extra = {}) => {
+      if (typeof appendPerf === 'function') appendPerf({ kind: 'voice', source: 'manual', ...lastPerf, ...extra });
+    },
     setBusy,
     stopByKey,
     stopAll,
@@ -263,8 +307,8 @@ function createLiveController({ tts, emitSession, closeSession, getSession = () 
     isActiveKey: (key) => byKey.has(key),
     getState: (key) => {
       const ctx = key ? byKey.get(key) : [...byKey.values()][0];
-      if (!ctx) return { ok: true, active: false, state: 'idle', envEnabled: isEnvEnabled(), stats: null };
-      return { ok: true, active: true, sessionKey: ctx.sessionKey, state: ctx.live.state, paused: Boolean(ctx.pausedByLive), ttsInHelper: tts.inHelper, lastSpokenText: ctx.live.lastSpokenText || '', stats: { ...ctx.stats } };
+      if (!ctx) return { ok: true, active: false, state: 'idle', envEnabled: isEnvEnabled(), stats: null, perf: { ...lastPerf } };
+      return { ok: true, active: true, sessionKey: ctx.sessionKey, state: ctx.live.state, paused: Boolean(ctx.pausedByLive), ttsInHelper: tts.inHelper, lastSpokenText: ctx.live.lastSpokenText || '', stats: { ...ctx.stats }, perf: { ...ctx.perf } };
     },
   };
 }

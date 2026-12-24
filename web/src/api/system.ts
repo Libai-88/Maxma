@@ -10,6 +10,7 @@
 
 import type { ActivityClearResponse, ActivityRecentResponse, ActivityStatsResponse, AuditLogListResponse, AuditLogStats, BlockerEntry, CapabilitiesResponse, HealthResponse, ListBlockerResponse, ListNewsResponse, LlmUsageResponse, MetricsHistoryResponse, MetricsSnapshot, ProjectTrustStatus } from '@/types'
 import type { UiPreferences } from '@/lib/frontend'
+import type { RealtimePerfResponse } from './realtimePerfTypes'
 
 type Request = <T>(url: string, options?: RequestInit) => Promise<T>
 
@@ -205,6 +206,10 @@ export function createSystemApi({ request, getToken, ensureTokenLoaded, baseUrl:
     /** 获取日志文件列表及大小 */
     getLogFiles: () =>
       request<{ status: string; logs_dir: string; files: Array<{ name: string; size_bytes: number; size_mb: number; path: string }>; count: number; total_bytes: number; total_mb: number }>('/diagnostics/logs'),
+
+    /** 实时语音与模型链路最近性能记录（来自 realtime-perf.jsonl，最多 50 条） */
+    getRealtimePerf: () =>
+      request<RealtimePerfResponse>('/diagnostics/realtime-perf'),
 
     /** 清理旧日志轮转文件（保留当前日志） */
     clearOldLogs: () =>

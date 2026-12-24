@@ -1,4 +1,12 @@
 news:
+  - id: "realtime-perf-telemetry-card"
+    title: "新增实时链路性能看板与模型缓存 token 遥测"
+    description: "设置→语音新增实时链路性能看板：展示最近一轮语音识别耗时、句尾判停停顿、TTS 首声耗时、打断停声耗时、本地快速直通耗时，以及模型首字延迟（TTFT）、首个工具调用耗时、模型往返轮次与 tool_search 调用次数。模型缓存 token 兼容 OpenAI cached_tokens、DeepSeek prompt_cache_hit_tokens、Anthropic cache_read_input_tokens 归一化读取，渠道未返回缓存字段时如实显示「渠道未返回」，不伪造 0。"
+    type: "enhance"
+    date: "2026-12-25"
+    tags: ["语音控制", "性能遥测", "可观测"]
+    version: "v2.8.16"
+    pr_number: null
   - id: "native-desktop-control-tools"
     title: "新增语音/Agent 原生桌面操控：控件级直达、默认不截图、付款删除物理确认"
     description: "Agent 新增 desktop_observe 与 desktop_act 两个按需加载工具：默认通过 Windows UI Automation 原生读取按钮/输入框等控件名称与状态（纯文本结果带严格字符预算，不为普通操作反复截图耗 token），点击优先用原生 InvokePattern、输入文字优先 ValuePattern 直接写入（不改剪贴板），UIA 不支持时才回退模拟坐标点击。具备窗口切换防误点、控件移位防盲点、动作幂等防重放；付款与删除按钮即使权限全开也强制弹出原生确认窗，只接受真人物理鼠标点「确定」（合成点击与键盘均无法代批）；只朗读语音助手以受限模式运行无桌面操控权限，支持 MAXMA_DESKTOP_CONTROL=off 一键关闭。"

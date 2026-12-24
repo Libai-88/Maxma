@@ -111,6 +111,7 @@ class SpeechVad {
     this.soundBlocks = 0;
     this.sincePreview = 0;
     this.hadSpeech = false;
+    this.lastLoudAt = null;
   }
 
   push(bytes) {
@@ -118,6 +119,7 @@ class SpeechVad {
     const data = Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes);
     if (data.length !== this.blockBytes) return false;
     const loud = this.room.loud(data, !this.active);
+    if (loud) this.lastLoudAt = Date.now();
     if (!this.active) {
       this.preRoll.push(data);
       if (this.preRoll.length > this.opts.prerollBlocks) this.preRoll.shift();
@@ -163,7 +165,8 @@ class SpeechVad {
     const wav = this.buildWav();
     const durationMs = this.parts.length * this.opts.blockMs;
     const meaningful = this.soundBlocks >= Math.max(3, this.opts.onsetBlocks) && this.parts.length >= minBlocks;
-    const result = { wav, durationMs, reason, meaningful };
+    const pauseMs = this.lastLoudAt !== null ? Math.max(0, Date.now() - this.lastLoudAt) : null;
+    const result = { wav, durationMs, reason, meaningful, pauseMs };
     this.resetSegment();
     if (meaningful && this.opts.onUtterance) this.opts.onUtterance(result);
     return meaningful ? result : null;
