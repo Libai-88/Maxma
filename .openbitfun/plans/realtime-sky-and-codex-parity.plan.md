@@ -1,0 +1,600 @@
+# Maxma 实时语音操控（Sky 级体验）与 Codex 体验对标工程计划（RT 计划）
+
+> 文档路径：`.openbitfun/plans/realtime-sky-and-codex-parity.plan.md`
+> 立项日期：2026-12-24
+> 当前状态：**计划已立项，待用户审阅拍板后按 RT-00 开工**
+> 前置已完成工程：`realtime` 底座来自 `.openbitfun/plans/voice-companion-and-desktop-control.plan.md`（VP-00～VP-04 已全部合入 `main`，PR #51/#52/#53/#54/#55；本计划不重做其已有成果，在其之上升级架构）。
+> 本文档的作用：**唯一进度事实源（Single Source of Truth）**。后续任何 Agent 接手时，先读本文件的「主进度总表」「开关汇总」「阶段跟踪」「证据记录」和「变更日志」，再继续未完成的任务。
+
+---
+
+## 0. 进度追踪规则（所有执行 Agent 必读，强制遵守）
+
+1. **状态机**：`未开始` → `进行中` → `待验收` → `已完成`。不允许跳级。
+   - `进行中`：正在写代码或测试；同一时刻全局最多 **1** 个阶段为 `进行中`（避免上下文分散与合并冲突）。
+   - `待验收`：自动化验收项 **全部打勾且有真实证据链接**；只允许「必须真人亲手验证」类 checkbox 保留 `[ ]`。
+   - `已完成`：所有 checkbox（含真人确认项，若含的话）均打勾；若用户确认不验收某真人项，须在「变更日志」写明用户原话豁免，不得伪造勾选。
+2. **进度百分比口径**：阶段 `完成度 = 已勾选验收标准数 / 验收标准总数`（四舍五入到整数百分比）；总表每阶段行必须同步填写「已勾数/总数」和百分比。勾选 checkbox 的同时更新总表和「证据记录」，**一次 PR 内完成三处同步**，严禁只勾框不留证据。
+3. **证据格式**：每个勾选项在「证据记录」列出对应的真实文件路径（`dist/<阶段>-evidence/*.json`、单测文件与 pass/fail 计数、全量闸门退出码、正式 ZIP 文件名 + 字节数 + SHA-256）。禁止写「应该可以」「目测正常」而无产物或数字支撑。
+4. **分支与 PR 规范**：阶段分支命名 `feat/rt-XX-<短描述>`（小写连字符），提交遵循 `dev_docs/conventions/git-conventions.md`（Conventional Commits，中文祈使句 subject ≤72 字符）。可多个相邻小阶段合并 PR（在总表同时更新这些阶段行），合并方式 `gh pr create` → `gh pr merge --squash --delete-branch` → 回 `main` `git pull origin main`。
+   - 若 `git push` 遇到 `github.com:443` 直连间歇超时：用 GitHub Git Data API（`api.github.com`，本机实测稳定可达）按本地 `git cat-file` 上传变化的 blob/tree/commit（按 SHA 逐一校验与本地一致，先子 tree 后父 tree，根 tree 最后），再用 `gh pr` 创建与合并。禁止跳过合并直接改远端。
+5. **新功能动态（`api/data/news.yaml`）与索引（`PROJECT_INDEX.md`）**：每个面向用户的阶段合入时在 `api/data/news.yaml` 顶部加 `type: "feat"` 或 `"enhance"` 条目；新增/大改文件在 `PROJECT_INDEX.md` 对应模块条目补路径与职责一句话。计划进度变更本身不必重复刷 `news.yaml`。
+6. **接手恢复规程**：新会话接手第一步运行 `git status --short && git branch --show-current && git log --oneline -8`，再读本计划总表、`git status` 未跟踪文件，确认上一阶段哪些已合入 `main`、哪些只在本地未提交。**严禁 `git add -A` 一把提交混入其他阶段文件**（必须显式列文件路径 `git add`）。
+
+---
+
+## 1. 背景、目标与北极星指标
+
+### 1.1 用户目标（不可曲解）
+
+- 目标体验对标 OpenAI SkyTab（实时语音交互 + 实时电脑操控）：用户一边说话，Maxma 一边同步理解并快速操控电脑，路径短、感觉不到明显延迟，像「跟真人助手对话」。
+- OpenAI 有专门训练的模型；Maxma 接普通第三方 API 模型，**不追求自训模型**，而靠「实时流式识别 + 快速模型 + 最短最经济的 Windows 原生控制路径（坚决不走截图视觉识别主路）」逼近体验。
+- 工程边界（用户拍板）：
+  - **前端**是用户主要自研项目（`web/`），持续做强；
+  - **Pi 后端指上游 npm 包 `@earendil-works/pi-coding-agent`**：只跟上游仓库同步、**绝不修改 `node_modules` 内的 Pi 包源码**。`bun-sidecar/`（Pi 适配与工具层）与 `bun-backend/`（Maxma 自有服务端）属于 Maxma 自有中间层，可以按既有规范最小改动并过全部守卫；
+  - 借鉴或移植 GitHub 开源项目优先，不从零造轮子；每个借鉴项目必须核许可证、注明来源、遵守其许可证义务。
+
+### 1.2 北极星性能指标（每项阶段验收都对照这些数字）
+
+| 指标 | 当前基线（2026-12-24 实测） | 目标值（全部实测出报告） | 验收阶段 |
+|---|---|---|---|
+| 白名单简单语音指令（如「打开记事本」）模型调用次数 | 0（本地快速通道） | **0**（保持） | RT-01 |
+| 白名单语音指令：ASR 定稿→原生动作完成 | 336ms（正式包实测） | **≤ 500ms 中位数**（不回退） | RT-01 |
+| 白名单语音指令：用户语音帧结束→窗口前台 | 约 5.0s（含音频本身 ~3.5s + VAD 尾静音） | 音频帧结束后 **≤ 1.2s**（判停+识别+执行+窗口前台合计） | RT-03 |
+| 复杂语音指令（LLM 链路）额外工具发现往返（`tool_search`） | ≥1 次（VP-04 E2E 实测先 `tool_search` 再 `desktop_*`） | **0 次**（语音专用模式工具开局就绪） | RT-01 |
+| 复杂语音指令：语音结束→首个工具开始执行 | RT-00 实测基线后填入（预估 4–10s） | 快模型普通 API 下 **≤ 3.0s 中位数** | RT-03、RT-05 |
+| 典型 3 步桌面任务（开软件→定位→点按钮并读结果）模型往返轮次 | 6–9 轮（observe/act 逐步来回） | **≤ 3 轮**（增量观察 + 安全宏序列） | RT-04、RT-05 |
+| 语音转写首字临时字幕（partial）延迟 | 非流式整句转写（无说话中途 partial 或 1.5s 预览） | **≤ 300ms**（说话中途可见 partial） | RT-03 |
+| 句尾判停延迟（说完话到判停交卷） | 固定 `pauseBlocks` ~560ms（28 块） | **≤ 450ms**（Silero VAD + 可调/语义判停） | RT-03 |
+| 本地 TTS 首声播放延迟（文本入队→首块 PCM 发声） | RT-00 实测填入（整句 WAV 全合成后才播） | **≤ 250ms 中位数**（`--output_raw` 流式） | RT-02 |
+| 本地 TTS 手动取消停声延迟 | 2–11ms（已验证） | **≤ 150ms**（不回退） | RT-02 |
+| 普通桌面操控 token（相对截图视觉路线） | 默认纯 UIA 控件表（已 0 截图） | 默认 0 截图；增量更新文本 token 比全量表 **再省 ≥80%**（对齐开源基准） | RT-04 |
+| 基础便携 ZIP 因新识别模型增加的大小 | 当前 `449,859,765` B（≈429 MiB） | **默认 0 MB 新增大模型**（新模型走可选一键下载；C API DLL 若随包则压缩后增量 ≤30 MB） | RT-03、RT-08 |
+
+---
+
+## 2. 硬性架构与安全红线（任何阶段不得突破）
+
+1. **Pi 上游零魔改**：绝不编辑 `node_modules/@earendil-works/` 下任何文件，也不写补丁脚本去 patch Pi 安装包。所有适配在 `bun-sidecar/src/`、`bun-backend/src/` 和 `desktop/`、`web/` 中完成。
+2. **默认不走截图视觉主路**：`desktop_observe` 默认 `mode: 'controls'`（纯文本 UIA 控件表），默认不调用 `screenshot`（现有单测 `bun-sidecar/tests/desktop-tools.test.ts` 已断言，必须一直绿）。只有模型/用户显式指定 `mode: 'screenshot'/'both'` 或窗口属于画布/图像类且控件不足时才返回图片。
+3. **本地快速意图只允许「可逆低风险白名单动作」**：打开白名单内置应用、窗口最大化/还原等；**严禁**本地快速直通执行删除、付款、发消息、任意 `type` 文本或模拟坐标点击、启动 `cmd/powershell` 等非白名单程序。涉及这些一律交回带审批与原声确认的 Agent 链路。
+4. **高危动作永远原生确认**：`payment`/`delete` 由服务端 `desktop-policy.cjs` 强制拦截并弹 `confirm-native`，只接受非 `INJECTED` 且发生在弹窗打开后的物理鼠标点击「确定」；缓存的真实 UIA label 优先于模型自报 `targetLabel`/`riskLevel`。本地快速路由、宏序列、实时 API 网关都不能绕过 `desktop-agent-server` 这一层安全闸门。
+5. **悬浮球窗口安全**：`orbWin` 恒 72×72 `transparent: true` 且尺寸永不改变；**严禁创建全屏 `transparent` 置顶窗口**（黑屏事故红线）；绝不把悬浮球接进 `windowResizeSync` 联动缩放。
+6. **测试进程清理保护用户正在运行的实例**：用户试用桌面端正在运行时，**严禁**测试脚本执行 `taskkill /IM MaxmaHere.exe /F` 或按进程名全局强杀（会误杀用户正在看的窗口！）。所有测试必须：
+   - 使用独立 `--remote-debugging-port`、独立 `MAXMA_API_PORT`、独立 `dataDir`（正式包在全新 `os.tmpdir()` 解压目录下跑，`dataDir = <extractDir>/data`）；
+   - 清理时只杀本次 `spawn` 出来的 `child.pid` 进程树（`taskkill /PID <pid> /T /F`）以及按 `ExecutablePath.StartsWith(<extractDir>)` 匹配的子进程；
+   - 关闭应用测优雅退出时通过主进程 inspector 调 `app.quit()`（PowerShell `Process.CloseMainWindow()` 对 Electron 主进程实测 `MainWindowHandle=0` 返回 `False` 无效）。
+7. **PowerShell 编码与 C# 编译纪律**：
+   - `.ps1` 脚本一律纯 ASCII（或显式 UTF-8 BOM）；`build-desktop-portable.ps1` 若用 Edit 工具改过必须恢复 UTF-8 BOM + CRLF（`node` 脚本写回 BOM + CRLF），且文件内不能出现 C 块注释闭合/起始字面序列触发测试正则误判（既有坑）。
+   - C# 用 Windows 自带 `csc.exe`（`/langversion:5`）编译：禁 `?.`、`??=`、`using var`、record、switch 表达式、`out _` 等 C#6+ 特性；零 warning；单文件 ≤800 行。
+   - Windows PowerShell 调用前缀 `PSModulePath='C:\Windows\system32\WindowsPowerShell\v1.0\Modules'`，防止用户模块污染遮蔽 `Get-FileHash`。
+8. **不做假验证**：禁止为了测试通过而把断言改松到失去意义；模型/ASR 本身的识别误差（如 base 小模型同音错字）如实记入证据与风险，不篡改真实转写文本。
+
+---
+
+## 3. 开源项目调研结果与分层复用决策（2026-12-24 实测 GitHub API / npm / 本机二进制）
+
+### 3.1 复用分级定义
+
+- **A 级｜直接拿产物或移植代码**：许可证兼容、代码/二进制接口核实，直接进构建或移植进仓库（注明版权头）。
+- **B 级｜移植契约/工具规格/提示词片段**：取其模型熟悉的 schema 与规范，用自己的执行体实现。
+- **C 级｜借鉴架构思路**：栈不同或过重，只学方法论与设计取舍。
+- **D 级｜对照但不采用**：截图视觉主路或部署太重，不符合我们的路线。
+
+### 3.2 调研明细表（所有 stars、许可证、大小均已 API 实测）
+
+| 项目 | Stars / 维护 | 许可证 | 核实到的硬事实与可复用物 | 级别与落地阶段 |
+|---|---|---|---|---|
+| [`openai/codex`](https://github.com/openai/codex) | ★139,890；2026-12-24 当天有 push | **Apache-2.0** | **Codex 后端本身开源**。`codex-rs/core/src/tools/handlers/shell_spec.rs` 已读：`exec_command` 参数 `{ cmd(必填), workdir, tty(bool), yield_time_ms(默认10000；Windows有效范围10000–30000), max_output_tokens, shell, login }`，返回 `session_id`；`write_stdin` 参数 `{ session_id(number,必填), chars(默认""=只轮询不写), yield_time_ms(非空默认250上限30000；空轮询5000–300000), max_output_tokens }`。`apply_patch_spec.rs` 用 Freeform tool + `codex-rs/core/assets/tools/apply_patch.lark` 语法（Responses API custom grammar 工具）。另有 `compact.rs`、`compact_token_budget.rs`、`compact_retained_tool_outputs.rs` 压缩策略模块 | **B**：只用其契约/语法/提示词思路，**不用其后端运行时**。落 RT-07；压缩预算思路落 RT-04 |
+| [`sbroenne/mcp-windows`](https://github.com/sbroenne/mcp-windows)（Windows MCP Server） | 活跃维护 | **MIT** | C# 仓库，直接含现成源码：`src/Sbroenne.WindowsMcp/Automation/SnapshotDiffEngine.cs`（按**父级作用域语义身份**而非临时 element id 做树 diff，并剪除冗余叶节点）、`StructureChangeSignal.cs`（结构变化事件信号）、`SnapshotStateService.cs`、`UIAutomationService.Patterns.cs`、`.Scroll.cs`、`.Table.cs`、`.Text.cs`。**公开基准（README 引用）**：控件优先总体 **少 34.9% 输入 token、快 34.3% 中位会话时长**（但诚实指出 PPT 画布场景曾慢 35%/多 58% token → 需自适应）；直接读字段比低清截图少 **51.4%** token、比高清截图少 **70.5%**（300 题全对）；**增量变化文本比全量文本少 84.0%–96.6% token** | **A（移植算法到 C#5）**：`SnapshotDiffEngine` 逻辑与 `StructureChangeSignal` 模式落 RT-04。注意原代码是 C#11+（record/with/范围表达式），我们 `csc` 是 C#5，**必须改写为 C#5 而非原样复制**，保留 MIT 版权头 |
+| [`CursorTouch/Windows-MCP`](https://github.com/CursorTouch/Windows-MCP) | ★13,195 | **MIT** | 自述动作间隔延迟典型 0.2–0.5s（含 LLM）；`Snapshot` 支持 `max_tree_elements` 上限与 `use_dom=True` 只读网页内容过滤；README 明确警告 Snapshot 超 10k tokens 会被客户端截断/转存文件，建议缩小树元素上限、传 region | **C**：RT-04 树规模上限、区域/应用聚焦参数与超大控件树降级策略 |
+| [`microsoft/UFO`](https://github.com/microsoft/UFO) | ★10,254；最近 push 2026-10 | **MIT** | Windows 原生 UIA Agent（App Agent + Control Agent 分工），Python 栈 | **C**：借鉴「按目标 App 选择子树/聚焦窗口，不全桌面乱扫」与控件 grounding 流程；不引入其 Python 运行时 |
+| [`pywinauto/pywinauto`](https://github.com/pywinauto/pywinauto) | ★6,518 | BSD-3-Clause | 经典 Windows 自动化库，区分 UIA 与 Win32 后端 | **C**：UIA 不可用应用回退策略参考（不引入 Python） |
+| [`k2-fsa/sherpa-onnx`](https://github.com/k2-fsa/sherpa-onnx) | ★16,854 | **Apache-2.0** | C++/ONNX 运行时，**无需 Python、无需联网**，支持流式与非流式 ASR、VAD（含 Silero VAD）、TTS。官方 release 有 `windows-x64-shared` 预编译 tar.bz2（nightly 包实测 49.0MB，实施时锁定**稳定 tag + SHA256**，禁用可变 nightly tag）。C API 头 `include/sherpa-onnx/c-api/c-api.h` 已核准函数：`SherpaOnnxCreateOnlineRecognizer`、`SherpaOnnxCreateOnlineStream`、`SherpaOnnxCreateOnlineStreamWithHotwords`（支持热词！）、`SherpaOnnxOnlineStreamAcceptWaveform`、`SherpaOnnxIsOnlineStreamReady`、`SherpaOnnxDecodeOnlineStream`、`SherpaOnnxOnlineStreamIsEndpoint`、`SherpaOnnxGetOnlineStreamResultAsJson`、`SherpaOnnxDestroyOnlineStream`、`SherpaOnnxDestroyOnlineRecognizerResult`、`SherpaOnnxDestroyOnlineRecognizer`。npm 上另有官方 `sherpa-onnx-node@2.0.4`（Apache-2.0，JS 包装仅 75KB、无 postinstall，依赖外部原生库） | **A（C API DLL 直接复用）**：用 C# P/Invoke 直调 `sherpa-onnx-c-api.dll` 包成独立 `speech-asr.exe` 子进程（**比 npm 原生 addon 少 ABI/Bun 兼容坑**）。落 RT-03 |
+| 模型：`csukuangfj/sherpa-onnx-streaming-zipformer-zh-14M-2023-02-23`（HF 仓库已 API 核实） | 模型资产（随 sherpa-onnx 生态） | 按模型卡复核（k2-fsa 官方模型，实施时下载 LICENSE/模型卡存包） | **int8 精确体积**：encoder `21,621,684` B + decoder `1,888,682` B + joiner `1,795,562` B = **25,305,928 B（约 24.1 MiB）**，`tokens.txt` 48,697 B | **A（轻量流式模型档）**：RT-03 一键下载「轻量流式语音包」，体积小 |
+| 模型：`csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17` 与 `csukuangfj/sherpa-onnx-streaming-paraformer-bilingual-zh-en` | HF 已 API 核实体积 | 按模型卡复核 | SenseVoice `model.int8.onnx` 实测 **239,233,841 B（≈228 MiB）**（fp32 937MB 勿用）；Paraformer 双语流式 int8 = encoder `165,462,184` + decoder `71,664,561` = **237,126,745 B（≈226 MiB）**。两者都不是几十 MB 的小模型 | **A（高精度可选下载档）**：RT-03 提供为「高精度离线语音包（约230MB）」显式选择下载，**绝不默认塞进基础 ZIP** |
+| [`QwenAudio/SenseVoice`](https://github.com/QwenAudio/SenseVoice)（原 `FunAudioLLM/SenseVoice` 跳转至此） | ★9,995 | **MIT** | 多语种（中/粤/英/日/韩）+ 语种/情感/事件识别 | 模型来源说明参考（代码推理走 sherpa-onnx） |
+| [`modelscope/FunASR`](https://github.com/modelscope/FunASR) | ★21,391 | **MIT** | 中文流式 Paraformer、VAD、标点训练/推理工具包（Python 栈） | **C**：只用于选型对照与测试音频标注参考，不在 Maxma 运行时引入 Python |
+| [`snakers4/silero-vad`](https://github.com/snakers4/silero-vad) | ★10,975 | **MIT** | 工业级 VAD，sherpa-onnx 内置 Silero VAD 支持 | **A（经 sherpa-onnx VAD 或 ONNX 文件）**：RT-03 句尾判停/播报期插话检测升级 |
+| [`pinyin-pro`](https://www.npmjs.com/package/pinyin-pro) | npm 最新 `3.29.5` | **MIT** | npm 实测 `unpackedSize = 950,223` B（≈0.91 MiB，纯 JS 无原生依赖），支持汉字转拼音与拼音匹配 | **A（npm 依赖直接复用）**：RT-01 本地意图用拼音相等做同音容错（如「机式本」与「记事本」拼音同为 `ji shi ben`），淘汰手工硬编码误识别别名表 |
+| 随包 `piper.exe`（`rhasspy/piper` release `2023.11.14-2`） | 已随包（原仓库 MIT，包内已附 `LICENSE.piper.md`） | MIT | 本机 `piper.exe --help` 实测支持 **`--output_raw`（output raw audio to stdout as it becomes available）** 与 `-f -` stdout 输出；原声库 `zh_CN-huayan-medium` 63,201,294 B 已随包 | **A（直接复用现有二进制）**：RT-02 无需换 TTS 引擎/加模型，直接改消费 stdout 流式 PCM + C# `waveOut` 流式环形缓冲播放 |
+| [`openai/codex`] 补充：Compaction 系列源码 | 同上 Apache-2.0 | Apache-2.0 | `compact.rs`、`compact_token_budget.rs`、`compact_retained_tool_outputs.rs` | **C**：RT-04 在普通 API 下控制工具结果保留预算的参考思路 |
+| [`kyutai-labs/moshi`](https://github.com/kyutai-labs/moshi) | ★11,747 | 模型权重许可需单独审（Mimi 编解码器/权重非统一开源商用边界） | 开源全双工语音对话框架（Mimi 流式音频 codec），需 GPU 部署 | **D（不引入）**：需要 GPU 与专门模型权重部署，违背「普通 API + 轻量本地」约束；仅作全双工原理参考 |
+| UI-TARS / 纯视觉 GUI Agent 类项目 | — | — | 以截图视觉定位为主 | **D（明确排除为主路径）**：违背用户「绝不通过截图视觉识别主路」要求 |
+| [`microsoft/node-pty`](https://www.npmjs.com/package/node-pty) | npm 最新 `1.1.0` | **MIT** | 原生 C++ N-API 模块（Windows ConPTY）；在 Bun sidecar 中加载第三方原生 `.node` 有 ABI/运行时兼容风险 | **B/C 备选**：RT-07 持久 PTY 首选 **C# `CreatePseudoConsole` 独立 `pty-host.exe`**（与现有 C# 工具链一致零原生 npm 依赖）；`node-pty` 仅在实测 Bun 加载通过后作为替代选项 |
+
+### 3.3 调研后的关键取舍结论（比原口述方案更准的地方）
+
+1. **SenseVoice-Small / Paraformer-large 并没有预想的小**：int8 模型都要 ~237–239 MB，直接打进包会让 ZIP 再大 ~200MB，跟用户对包体变大的不满正面冲突。因此本计划改为：**基础 ZIP 默认不新增大模型（Whisper 57MB 继续开箱即用兜底）**，流式语音引擎与模型支持**设置内一键下载、SHA-256 校验、本地下载后永久离线使用**；提供 **25.3MB 轻量流式档** 和 **~237MB 高精度档** 两档自选。
+2. **本地意图同音容错不用手工收集错别字别名表**：用 **`pinyin-pro`（MIT，0.95MB）转拼音比对**——「机式本」和「记事本」拼音都是 `ji shi ben`，拼音层相等即可识别同音误识，同时对非目标词保持精确约束。
+3. **UIA 事件不能做纯事件驱动**：直接读 `sbroenne/mcp-windows` 的 `StructureChangeSignal.cs` 源码注释学到关键工程经验——很多 UIA provider 不保证可靠触发事件，纯等事件会永久挂死。正确做法是**「事件辅助唤醒 + 轮询兜底 + 二进制信号量合并爆发事件 + 必须退订 COM 回调」**，最坏情况退化为轮询，最好情况立即唤醒。
+4. **Codex 的开源给我们的是「模型熟悉的工具契约」**：Codex 后端不用，但 `exec_command`/`write_stdin` 参数命名、`apply_patch` 文本语法、工具提示词是模型（含很多训练过通用工具格式的 API 模型）最熟悉的形状。普通 chat-completions API 不支持 Lark grammar Freeform 工具时，用 JSON `{ patch: string }` 包同样的 `*** Begin Patch ... *** End Patch` 正文，兼容面最广。
+
+---
+
+## 4. 架构决策记录（DEC）
+
+| 编号 | 决策 | 来源 | 说明与回退 |
+|---|---|---|---|
+| `DEC-R01` | 不改 `node_modules` 内 Pi 上游源码；适配全部在 sidecar 描述符/会话参数层与 Electron 自有模块完成 | 用户明确拍板 | 上游升级可正常跟随 |
+| `DEC-R02` | 默认 0 截图控件优先；截图仅在显式请求或控件退化场景使用 | 用户明确拍板 | 保留单测断言默认不截图 |
+| `DEC-R03` | 本地快速意图路由与 LLM 工具循环并存（双速架构） | 用户认可的双层路线 + 开源实践 | 本地白名单低风险指令直通；复杂指令进专用固定小工具集会话 |
+| `DEC-R04` | 语音专用会话（`desktop-voice`）开局直接挂载少量固定工具、配精简专属提示词，不走 `tool_search` | 建议默认，待用户确认 | 普通编码会话工具与系统提示保持现状，默认 token 预算基线不破 |
+| `DEC-R05` | 流式 ASR 走 `sherpa-onnx` C API + 独立 C# 子进程（C# P/Invoke），不用 Python、不用 Bun 原生 addon | 建议默认，待用户确认 | 进程崩溃隔离；与 TTS/工具助手分离，互不阻塞 |
+| `DEC-R06` | 默认基础 ZIP 不新增大模型：轻量流式模型（25.3MB）与高精度模型（~237MB）都在设置内一键下载并本地缓存 SHA-256 校验 | 建议默认，待用户确认 | 若用户希望 25.3MB 小模型也随包开箱即用，可在审阅时改为随包（代价 ZIP +约22MB） |
+| `DEC-R07` | 本地意图同音容错引入 `pinyin-pro`（MIT）npm 包 | 建议默认，待用户确认 | 若不想加 npm 依赖，构建期用其生成拼音映射表纯 JSON 内嵌（备选） |
+| `DEC-R08` | 实时语音 API 网关（云语音直连模型 function call）作为**可选极速档默认关闭**，与本地离线语音并存 | 用户认可提供前沿途径，默认项建议 | 开启时明确提示音频流发往该 API 服务商并按其计费 |
+| `DEC-R09` | Codex 对标工具以**新自定义 deferred 工具名**加入（`exec_command`/`write_stdin`/`apply_patch`），不覆盖 Pi 内置 `bash`/`edit` 名 | 建议默认，待用户确认 | 保护现有工具契约与测试；通过场景模式激活给模型用 |
+| `DEC-R10` | 持久 PTY 首选独立 C# `pty-host.exe`（Win32 ConPTY P/Invoke），`node-pty` 仅备选 | 建议默认，待用户确认 | 避免 Bun/Electron 加载原生 `.node` 的 ABI 风险 |
+
+---
+
+## 5. 目标架构分层图（各层只通过窄接口通信）
+
+```text
+┌─ 前端 web/（用户自研）────────────────────────────────────────────────┐
+│ 悬浮球 OrbView / 小窗 LiveVoiceBar / 性能看板 / Diff 逐块审阅 / 设置升级卡片 │
+└───────────────┬─────────────────────────────────────────────────────┘
+                │ IPC（preload 窄桥）+ 会话 WS / HTTP API
+┌───────────────▼─────────────────────────────────────────────────────┐
+│ Electron 主进程 desktop/electron/（实时语音与原生桌面能力层）             │
+│  voice-service / voice-live-controller：本地听写、实时语音编排            │
+│  local-intent（拼音同音路由）→ 本地低风险直通 or 转发 chat.send           │
+│  speech-asr.exe（新 C# 独立进程，P/Invoke sherpa-onnx C API：流式 ASR+VAD）│
+│  voice-tts.cjs（Piper --output_raw 流式）→ TtsPlayer 流式 waveOut 播放    │
+│  desktop-agent-server + desktop-control（现有回环安全闸门，不旁路）      │
+│  desktop-helper.exe（C# UIA：DiffEngine 增量、Scroll/Grid/Table、宏）     │
+└───────────────┬─────────────────────────────────────────────────────┘
+                │ 会话创建参数（system_prompt / tools / runtimeMode）+ 工具回环调用
+┌───────────────▼─────────────────────────────────────────────────────┐
+│ Maxma 中间层 bun-sidecar（自有适配层，不改 Pi 包）                       │
+│  tools/desktop.ts（增量参数、宏序列、预算压缩）                           │
+│  tools/terminal.ts（exec_command / write_stdin，PTY 会话池→pty-host）    │
+│  kernel/tools.ts / create-session.ts / pi-contract.ts（runtimeMode 模式） │
+└───────────────┬─────────────────────────────────────────────────────┘
+                │ @earendil-works/pi-coding-agent 公开接口
+┌───────────────▼─────────────────────────────────────────────────────┐
+│ Pi 上游 SDK（只同步不修改）→ 普通第三方模型 API / 可选实时语音 API 网关   │
+└─────────────────────────────────────────────────────────────────────┘
+```
+
+---
+
+## 6. 主进度总表（每次进度变更必更新此表）
+
+| 阶段 | 名称 | 优先级 | 状态 | 完成度（已勾/总数） | 依赖 | 目标指标 | 负责人 | 证据索引 |
+|---|---|---|---|---|---|---|---|---|
+| RT-00 | 性能/缓存遥测底座与现状基线测量 | P0 | 未开始 | 0%（0/5） | 无 | 建立全链路毫秒与 token/缓存可测基线 | 主 Agent | 待填 |
+| RT-01 | 语音专用固定工具会话 + 拼音容错本地意图路由器 | P0 | 未开始 | 0%（0/6） | RT-00 | 复杂语音 0 次 `tool_search`；本地路由覆盖常见说法且 0 误触 shell | 主 Agent | 待填 |
+| RT-02 | Piper `--output_raw` 流式 TTS 与先确认后执行并行反馈 | P0 | 未开始 | 0%（0/5） | RT-00 | TTS 首声 ≤250ms 中位数；停声仍 ≤150ms | 主 Agent | 待填 |
+| RT-03 | sherpa-onnx C++ 流式 ASR + Silero VAD 与模型按需下载包 | P1 | 未开始 | 0%（0/7） | RT-00（建议 RT-02 后） | partial ≤300ms；判停 ≤450ms；准确率高于 Whisper base；默认包不加新模型 | 主 Agent | 待填 |
+| RT-04 | UIA 增量快照（DiffEngine）+ 事件辅助信号 + Scroll/Grid/Table | P1 | 未开始 | 0%（0/7） | RT-01 | 增量更新 token 省 ≥80%；离屏控件可 Invoke；默认仍 0 截图 | 主 Agent | 待填 |
+| RT-05 | 安全动作本地宏序列 + 语音专用「快速模型」槽位 | P1 | 未开始 | 0%（0/5） | RT-01、RT-04 | 3 步任务模型往返 ≤3 轮；宏遇真人输入/换窗即停 | 主 Agent | 待填 |
+| RT-06 | 可选实时语音 API 网关（Speech-to-Speech function call） | P2（可选） | 未开始 | 0%（0/5） | RT-04、RT-05（默认关闭） | 用户配实时 API 后「说完→工具已开始」≤1.5s；默认关闭不联网 | 主 Agent | 待填 |
+| RT-07 | Codex 编码对标三件套（持久 PTY、补丁兼容层、Diff/检查点 UX） | P2 | 未开始 | 0%（0/7） | RT-00（可与语音阶段并行分批 PR） | 长驻 dev server 可交互；补丁成功率提升；逐块审阅可点 | 主 Agent | 待填 |
+| RT-08 | 全量总验收、正式 ZIP 验证、token/包体门禁与收尾归档 | P0（收尾） | 未开始 | 0%（0/5） | RT-00～05（RT-06 若启用需一并验） | 全量闸门 exit=0；正式 ZIP 全链路验收；默认体积预算达标 | 主 Agent | 待填 |
+
+**总体进度公式**：总完成度 = 全部 52 项验收 checkbox 中已勾且有证据的数量 / 52（若后续增删 checkbox，同步改总表分母并在变更日志说明）。
+
+---
+
+# RT-00：性能/缓存遥测底座与现状基线测量（P0）
+
+## 阶段跟踪
+- **状态**：`未开始`
+- **完成度**：`0%（0/5）`
+- **依赖**：无（所有阶段的测量基准）
+
+## 目标与现状依据
+- 没有测量就没有优化。当前只有零散 token 统计，无法一眼回答「这次语音指令慢在 ASR、判停、模型 TTFT 还是 TTS」，也无法证明 prompt cache 是否命中。
+- 不同普通 API 渠道返回的缓存字段不同（OpenAI `prompt_tokens_details.cached_tokens`、DeepSeek `prompt_cache_hit_tokens`、Anthropic `cache_read_input_tokens`），中间层必须**归一化读取、没有就记 `null`（不伪造 0 或命中）**。
+
+## 改动与新增文件
+| 路径 | 动作 | 职责与约束 |
+|---|---|---|
+| `bun-sidecar/src/kernel/telemetry-relay.ts`（或挂入现有 telemetry 文件，不新建冗余重复） | 新增（≤150 行）或复用现有 | 纯函数从 provider 响应/usage 对象提取 `{ promptTokens, cachedTokens, completionTokens, ttftMs, firstToolCallMs, toolRoundtrips }`；零渠道时不抛错返回 null |
+| `bun-sidecar/src/kernel/bridge/subscribe.ts` / `pi-session.ts` 事件订阅处 | 修改（小行数，注意体量棘轮只降或微增不破） | 记录每次模型请求时间、首 delta 时间、首 tool_call 时间、工具调用名（特别统计 `tool_search` 次数）与 usage 缓存字段 |
+| `desktop/electron/voice-service.cjs`、`voice-live-controller.cjs` | 修改 | 实时会话记录 `lastAsrMs`、`lastVadPauseMs`、`lastFirstTtsChunkMs`、`lastBargeCancelMs`、`localExecMs`，并入 `getLiveState().perf` |
+| `bun-backend/src/routes/diagnostics.ts` | 修改（≤40 行增量） | 增加只读 `GET /api/diagnostics/realtime-perf`（token 鉴权沿用现有中间件）聚合最近 50 条语音/桌面指令阶段耗时 |
+| `web/src/components/settings/RealtimePerfCard.tsx` | 新增（≤180 行） | 设置→语音下的「实时链路性能看板」小卡：展示最近一轮各阶段 ms、缓存命中 tokens/比例（无字段显示「渠道未返回」）、`tool_search` 次数 |
+| `scripts/benchmark-realtime-baseline.mjs` | 新增（≤300 行） | 可重复跑的真实链路计时脚本：测现状判停耗时、ASR 耗时（`ggml-base-q5_1.bin` 离线实测 10 次取中位数/P95）、TTS 首句合成耗时、本地快速意图延迟 |
+
+## 验收标准
+- [ ] `telemetry-relay` 纯函数单测覆盖 OpenAI/DeepSeek 风格缓存字段与无字段（null）三种情况；`bun-sidecar` 相关测试全绿。
+- [ ] 跑通 `node scripts/benchmark-realtime-baseline.mjs`，生成 `dist/rt00-baseline/baseline.json`，把当前 Whisper base 转写 10 次中位数、Piper 整句合成耗时中位数、本地快速意图延迟中位数填入下方证据。
+- [ ] 设置→语音下出现实时性能卡，本地模拟跑一轮后能显示 ASR/工具/TTS 各段耗时与 `tool_search` 计数；渠道不返回缓存字段时显示「渠道未返回」而非假 0。
+- [ ] `GET /api/diagnostics/realtime-perf` 未带 token 401/403，带正确 token 200。
+- [ ] 全量闸门 `bash scripts/verify-all-gates.sh` exit=0，token 预算基线不破。
+
+## 证据记录
+暂无（未开工）。
+
+---
+
+# RT-01：语音专用固定工具会话 + 拼音容错本地意图路由器（P0）
+
+## 阶段跟踪
+- **状态**：`未开始`
+- **完成度**：`0%（0/6）`
+- **依赖**：RT-00
+
+## 目标与现状依据
+- 现状复杂语音指令进普通会话，先触发 `tool_search` 额外一轮模型请求；且动态增删工具破坏 API 前缀缓存。
+- `create-session.ts` 第 79–81 行已支持 `params.system_prompt`、`params.append_system_prompt`、`params.tools`（snake_case 参数已源码核实）；`pi-session.ts` 第 309–320 行 `opts.customTools` 进入 registry，`opts.activeTools` 可指定活动集。我们可以在 sidecar 会话参数层做「语音桌面模式」固定小工具集，**完全不碰 Pi**。
+- 本地意图目前手工别名表脆弱（`voice-local-intent.cjs`），改 `pinyin-pro` 拼音匹配后可泛化到任意同音误识，同时严格限制白名单与命令结构。
+
+## 开源借鉴与复用
+- `pinyin-pro@3.29.5`（MIT）：直接 npm 引入或构建期内嵌纯 JS。落依赖位置优先 `bun-sidecar/package.json`（路由器放 sidecar 纯函数层由主进程调用？主进程 CJS 不宜反向 import TS sidecar → **路由器仍留主进程 `desktop/electron/voice-local-intent.cjs`**：将 `pinyin-pro` 加到 `desktop/package.json` `dependencies` 让 electron-builder 打进 `app.asar`；**并在 RT-01 正式包测试里断言打包态拼音匹配生效**。若 electron-builder `app.asar` 解析失败，备选为构建脚本把 `pinyin-pro` 用 `bun build` 预打包成单文件 `desktop/electron/vendor/pinyin-pro.cjs` 入库（保留 MIT LICENSE 文件），两条路都给出明确验收）。
+
+## 接口设计（语音专用会话模式）
+- 会话创建参数新增 `runtime_mode: 'desktop-voice'`（通过 `bun-backend` 会话创建参数透传白名单加该字段到 sidecar `create_session` `params`，或在 sidecar 侧读 `params.runtime_mode`）：
+  - `tools.ts` 中当 `runtimeMode === 'desktop-voice'` 时：`desktop_observe` 与 `desktop_act` 以 `exposure: 'direct'`（非 deferred）挂载且只挂这两个桌面工具（其他工具按该模式裁剪到最少：固定 2–4 个工具，禁止混入 20 个编码内置工具；**特别注意** Pi 默认 `MAXMA_DEFAULT_PI_TOOLS` 含 read/bash/edit 等编码内置工具——需给该模式显式传 `activeTools: ['desktop_observe', 'desktop_act']` 到 `createMaxmaSession` 覆盖默认活动集，并在 `baseOptions` 里让 `tools` allowlist 同时包含它们）。
+  - `system_prompt` 使用该模式专属精简提示词（目标 **≤900 字符**：说明双工具用法、优先 invoke/type targetId、默认不截图、付款删除原生确认、先回 ≤10 字确认再发工具调用、中文回答简洁），**不拼 4.7k 字符的通用编码人设长段**（保留基础安全与身份核心句）。
+  - 语音模式下模型切渠道/改 provider 不影响工具结构。
+
+## 本地意图路由器接口（`desktop/electron/voice-local-intent.cjs`）
+- 保留 `matchLocalVoiceCommand(text)` 入口（兼容现有调用与单测）并扩展为纯函数可注入拼音函数便于测试。
+- 拼音同音匹配规则（严格防误触）：
+  1. 整句归一化长度 ≤16，且匹配开头打开/激活前缀（`打开|开一下|启动|开启|帮我打开|请打开` 等）；
+  2. 剥掉可选尾缀 `软件|程序|应用|一下`；
+  3. 剩余词转无声调拼音序列（如 `机式本` → `['ji','shi','ben']`），与白名单应用名词的拼音序列**完全相等**才命中（白名单拼音预计算常量表）；
+  4. 白名单仍仅限 `notepad/calc/msedge/explorer`（外加明确配置的安全别名如「记事本/写字板」——`写字板` 是 `write.exe`，不在 `desktop-policy` 白名单则不在本地层放行，先只映射现有 4 个白名单 exe，不扩大安全面）；
+  5. 任何「并/然后/再」等连接词或含额外动作尾词一律判复合返回 null。
+- 本地窗口低风险动作（第二阶段小步扩展）：`把窗口最大化`/`最大化窗口`/`还原窗口`（作用于当前前台非 Maxma 窗口，低风险可逆）——同样 0 模型 token，但验收里必须有测试证明 `关闭窗口`、`删除文件`、`点击发送`、`输入密码` 一律不被本地拦截。
+
+## 验收标准
+- [ ] `voice-local-intent` 单测：30 个常见说法/同音拼音误识样本命中率 100%（如「打开机式本」「帮我开个记事本」「启动计算qi」按真实拼音规则判定并记录）；40 个对抗样本（含 shell 名、复合句、长句、非打开动词、付款删除指令）0 误命中。
+- [ ] 语音专用模式集成测试（真实 sidecar `create-session` 参数）：断言该会话发给模型的工具列表包含 `desktop_observe`/`desktop_act`，`tool_search` 不被调用（mock 统计 0 次），且连续两轮工具列表完全不变；该会话 `system_prompt` 长度 ≤900 字符（证据记录精确字符数）。
+- [ ] 默认普通会话 `systemPrompt.chars` ≤4700、`tool.count`=10 等 token 预算探针基线**零变化**（`node scripts/check-token-budget.mjs` exit 0，基线 JSON 不改）。
+- [ ] `pinyin-pro` 在开发态与**正式 ZIP 打包态**都能被主进程正确加载（正式包 E2E 里调用拼音匹配验证无 `MODULE_NOT_FOUND`）。
+- [ ] 本地语音打开指令保持 `modelRequestsAdded = 0`、`localExecMs ≤ 500ms` 中位数（复测 10 次中位数与 P95 写入证据）。
+- [ ] 全量闸门 exit=0；`create-session.ts`/`tools.ts` 等改动行数符合体量棘轮。
+
+## 证据记录
+暂无（未开工）。
+
+---
+
+# RT-02：Piper `--output_raw` 流式 TTS 与先确认后执行并行反馈（P0）
+
+## 阶段跟踪
+- **状态**：`未开始`
+- **完成度**：`0%（0/5）`
+- **依赖**：RT-00
+
+## 目标与现状依据
+- 现状 `voice-tts.cjs` 等 `piper.exe` 把整句合成成临时 WAV 文件退出后才发给 `TtsPlayer` 播放，首句要等完整合成（数百 ms）。
+- 本机 `piper.exe` 已实测支持 `--output_raw`（stdout 流式输出 raw PCM，边合成边吐）。`TtsPlayer.cs` 当前基于 WinMM `waveOutOpen` 播内存 WAV，本身具备底层 `waveOutWrite` 多块能力，只需增加流式缓冲块循环播放。
+
+## 接口与实现约束
+- `PiperTtsService` 新增流式播放路径（保留原 `synthesizeToFile` 供测试与基准脚本用）：
+  - 每个朗读句 spawn `piper.exe` 参数 `--output_raw`（或等价 `-f -` + `--output_raw` 按 `--help` 实测语义选择，先小规模验证 stdout 为纯 PCM 无 WAV 头、采样率从模型 config JSON 读取——`huayan` 声库采样率读取现有 `model.json` 不硬编码）；
+  - stdout 按 ~20ms PCM 块（`sampleRate * 2 * 0.02` 字节）切分，通过 `desktop-helper-client` 新协议或 `TtsPlayer` 流式会话下发（控制帧与 PCM 分离：避免在 JSON Lines 里塞大 base64 卡顿，可用独立命名管道或 chunked base64 小块 ≤8KB JSON 行——JSON Lines 每行 ≤8KB 开销小且实现简单，实测吞吐验证）；**优选方案**：`TtsPlayer` 支持 `speak-pcm-chunk` / `speak-pcm-end` 命令，Node 把 stdout chunk 攒成 ≤16ms/32ms 的 PCM 块 base64 下发（每行 ~4–6KB，JSON 开销可忽略且绝不卡 stdin 行解析）。
+- `TtsPlayer.cs` 流式队列：开流时先 `waveOutOpen` 按采样率初始化，维护固定 8–12 个 `WAVEHDR` 循环缓冲（预分配复用，避免每块 `AllocHGlobal` 泄漏）；数据到一块写一块；收到 `end` 标记且所有缓冲播完回调后发送 `tts_done`（保证 `tts_done` 仍是**真播完**而不是入队假完成）。`stop-speak` 仍 `waveOutReset` 立即停并释放未播缓冲。注意 C# `waveOut` 回调委托必须静态持有防 GC 回收（现有 `TtsPlayer.cs` 已处理类似生命周期，先读其源码再扩展）。
+- 混合执行顺序：`useLiveVoice` 在派发工具型回复时，优先播模型首句短确认，工具调用在 sidecar/后端已可并行发生（本阶段先保证 TTS 流式提速，不在本阶段改 pi 事件循环）。
+
+## 验收标准
+- [ ] `TtsPlayer` 流式模式单测/集成验证：连续播 3 段不同长度文本，`tts_done` 次数与实际发声一致、播放时长非秒退（`playMs` 合理）；停止时 20ms 内新入块全部作废不串音到下一轮。
+- [ ] 基准实测：`node scripts/verify-stream-tts-rt02.mjs` 对同一测试句（如「已为你打开记事本」「今天天气晴朗，适合出去散步」）各跑 10 次比较**旧整句 WAV 首声延迟** vs **新流式首声延迟**，报告中位数/P95，新流式中位数 **≤250ms** 且比旧路径显著降低（降幅写入报告）。
+- [ ] 打断与取消不回退：流式播放中 `stopSpeaking` 停声 ≤150ms；连续启停 10 次后 C# 进程内存不持续上涨（记录句柄/GDI 或工作集前后差值）。
+- [ ] 打包资产自包含：不新增任何 TTS 模型文件；正式 ZIP 内 `piper.exe` 支持 `--output_raw` 打包验收通过。
+- [ ] 全量闸门 exit=0；C# 零 warning、每文件 ≤800 行。
+
+## 证据记录
+暂无（未开工）。
+
+---
+
+# RT-03：sherpa-onnx C++ 流式 ASR + Silero VAD 与模型按需下载包（P1）
+
+## 阶段跟踪
+- **状态**：`未开始`
+- **完成度**：`0%（0/7）`
+- **依赖**：RT-00（建议与 RT-02 合并后再做）
+
+## 目标与现状依据
+- 现状 Whisper `base-q5_1`（59.7MB）整句非流式，CPU 转写慢且中文短句同音误识明显（实测「打开记事本」→「机式本」）。
+- `sherpa-onnx`（Apache-2.0）官方预编译 C API DLL + C# P/Invoke 是最干净的本地方案：不需要 Python、不需要 Bun 原生 addon 编译，C#5 即可声明 `[DllImport]` 调用。`CreateOnlineStreamWithHotwords` 支持流式热词列表（应用名/专有词走热词文件，比 Whisper `prompt` 更干净——我们实测过 Whisper prompt 加词反而降低通用句准确率，已回滚，不重复那个错误）。
+
+## 模型与运行时包策略（默认基础包不膨胀）
+1. **引擎 DLL**：实现时通过 GitHub Releases API 选 `k2-fsa/sherpa-onnx` **最新非 nightly 稳定 tag**（禁用可变 `nightly` 标签），下载 `sherpa-onnx-<tag>-win-x64-shared.tar.bz2`（tar.bz2 解压用 Node 流式 zlib bzip2？Node 内置不支持 bzip2 → 用随包已自带的 `xz` 不支持 bz2；**Windows 11 自带 `tar.exe`（libarchive bsdtar）原生支持 `.tar.bz2`**，用系统 `tar.exe -xf` 解压到受控目录并防路径逃逸校验，或下载官方 `.zip` 资产如有——实施第一步列出该稳定 tag 全部 assets 选择 `.zip` 优先）。提取必需 C API 与 onnxruntime DLL（以最小依赖集在干净临时目录实测 `LoadLibrary` 通过为准），记录文件清单与 SHA-256 到 `resources/voice-sherpa/manifest.json`。
+2. **随包还是下载（遵守 DEC-R06 待用户审阅默认值）**：
+   - **默认方案（用户未改前按此执行）**：基础 ZIP 只包含 C API 引擎 DLL（前提是压缩后增量 **≤30MB**，实测超限则引擎 DLL 也放进下载包），模型**不随基础包**，在设置→语音提供三张卡片供一键下载：
+     - 「轻量流式（推荐，约 25MB 模型）」：`csukuangfj/sherpa-onnx-streaming-zipformer-zh-14M-2023-02-23` int8 三件套（精确总字节 `25,305,928` B + `tokens.txt`）；
+     - 「高精度中文（约 239MB 模型）」：SenseVoice-Small `model.int8.onnx`（239,233,841 B）——注意 SenseVoice 在 sherpa-onnx 中属于**非流式（offline）**模型，作为「VAD 分段快速高精度复听/句末精修」引擎接入，不做逐字流式，用其极高速度在判停后快速出终稿；计划明确写清：要**边说话边出 partial** 用流式 Zipformer/Paraformer，要**短句极准终稿**用 SenseVoice/Paraformer 终稿复核（可选双引擎流水线：轻量流式出 partial，终稿用同一模型或高精度模型校正）；
+     - 「高精度双语流式（约 237MB 模型）」：Paraformer bilingual int8 encoder+decoder（226 MiB 级），真正边讲边出流式字且质量更高。
+   - 下载实现复用 `scripts/prepare-voice-runtime.mjs` 的镜像数组、`.part` 临时文件 + 原子 rename、SHA-256 与字节数硬校验、解压路径逃逸防护；模型下载后放 `<data>/voice-models/<modelId>/`（用户数据目录，**升级软件版本不丢**），本地下载一次后永久离线可用；下载源失败时展示中文原因并保留当前可用引擎。
+   - 模型许可证：下载同时拉取模型仓库 LICENSE/模型卡说明存到模型目录并在设置卡片显示来源链接与许可证名。
+3. **独立进程 `speech-asr.exe`（C#，放 `desktop/helper-asr/` 单独目录，避免被 `build-desktop-helper.mjs` 的 `desktop/helper/*.cs` glob 混编进 `desktop-helper.exe`）**：
+   - 编译脚本扩展为可指定 `--src-dir` 输出 `speech-asr.exe`；进程通过 stdin JSON Lines 命令 + base64 16kHz PCM 帧（每行 ≤8KB）接收音频，stdout 推 `{ event: 'partial', text, atMs }`、`{ event: 'final', text, ... }`；加载 `sherpa-onnx-c-api.dll` 时用绝对路径 `SetDllDirectory`/`AddDllDirectory`（C# 用 `SetDllDirectory` kernel32 P/Invoke 即可，确保 onnxruntime 依赖从同目录解析）。
+   - 结构体布局必须严格按 C API 头 `SherpaOnnxOnlineRecognizerConfig` 字段顺序写 C# `[StructLayout(LayoutKind.Sequential, CharSet = CharSet.Ansi)]`（`String` 用 `IntPtr` 接收/固定 `CharSet.Ansi` 转换后手动 `Marshal.FreeCoTaskMem`/`FreeHGlobal` 防内存泄漏）——**结构体错一个字段就会读乱指针崩溃，实施第一步先写 `--self-test` 打印 config 字段偏移（`Marshal.OffsetOf`）与官方 C 头注释字段顺序逐字段核对**。
+
+## 接口设计
+- `voice-service` / `voice-whisper` 抽象 ASR 接口：`startStream(lang)` / `pushPcm(pcm16k)` / `getPartial()` / `finishUtterance()`（`onEndpoint` 回调）/ `dispose()`，由环境变量 `MAXMA_VOICE_ASR_ENGINE` 选择 `whisper`（默认兜底，不改基础行为）或 `sherpa-stream`（用户下载对应模型后设为默认推荐）或 `sherpa-sensevoice`（离线句末复核）。**设置卡片「设为默认」只有在对应模型已下载且自检通过时才允许打开**，未下载时按钮置灰并提示「点击下载模型后启用」——杜绝开了不能用。
+- 热词文件：为当前模型生成 UTF-8 `hotwords.txt`（每行 `词 :boost 值` 按 C API 热词格式——实施时读头文件确认热词格式字符串权重写法），内容为常用软件名与操作词（记事本、计算器、资源管理器、浏览器、设置、文件、保存、最大化、还原、关闭窗口等），提升应用名识别率且不污染普通句解码。
+- VAD：接入 `sherpa-onnx` Silero VAD（模型文件 `silero_vad.onnx` ~2MB 一并进下载包）或先在流式识别器上用 `endpoint` 规则 + `rule2_min_trailing_silence` 配置（C API config 里有 trailing silence 参数，直接读头文件字段名使用）实现 ≤450ms 判停；与语音实时播报期插话逻辑对接现有 `voice-live-controller`（保持打断 barge-in 180ms 判定、防回声文本过滤逻辑不回退）。
+
+## 验收标准
+- [ ] C# 结构体布局自检通过（字段偏移与头文件一致），`speech-asr.exe --self-test` 加载 DLL 与模型输出 `ok:true`、退出后无残留进程与未释放句柄。
+- [ ] 下载器安全测试：错 SHA-256 拒绝且不替换旧模型；构造含 `../` 的压缩包被拒绝；断网/镜像故障给出中文错误且原模型仍可用；下载完成后断网（代理黑洞）重启软件流式识别仍可用（本地离线证据）。
+- [ ] 准确率对比基准：固定 20 句中文测试集（涵盖常见应用名、打开指令、普通日常问句、数字英文混合；同时用 Piper 合成 + 人工真人测试说明区分）对比 Whisper `base-q5_1` 与所选流式模型的关键字准确率，结果表写入证据——要求新引擎整体关键字准确率**高于**基线，且「记事本/计算器」类白名单应用名不再依赖手工错字别名（拼音层可作最后兜底但记录纯识别结果）。
+- [ ] 流式延迟实测：`scripts/verify-sherpa-asr-rt03.mjs` 注入 48k/16k PCM 实时流，测得 partial 首字延迟中位数 **≤300ms**、句尾判停中位数 **≤450ms**；至少连续 30 分钟（或 200 次循环模拟）无内存持续增长与崩溃。
+- [ ] 实时语音闭环不回退：RT-03 模型接入 `useLiveVoice` 后，原 VP-03 关键项（自动发送、TTS 朗读、插话打断停声 ≤150ms、回声不循环、「请停止」PAUSED、隐藏到托盘停麦）全部在真机重测通过。
+- [ ] 基础 ZIP 体积门禁：若用户未改 DEC-R06，默认基础 ZIP 中**不含新下载的大模型文件**（ZIP 内无 `model.int8.onnx` / Zipformer 三件套），压缩体积较当前增长 ≤30MB（若 DLL 也放下载包则 ≈0MB 增长）。
+- [ ] 全量闸门 exit=0；新增 C# 文件全部 C#5 零 warning 且 ≤800 行/文件。
+
+## 证据记录
+暂无（未开工）。
+
+---
+
+# RT-04：UIA 增量快照（DiffEngine）+ 事件辅助信号 + Scroll/Grid/Table（P1）
+
+## 阶段跟踪
+- **状态**：`未开始`
+- **完成度**：`0%（0/7）`
+- **依赖**：RT-01
+
+## 开源移植细节（A 级移植，严格遵守 MIT）
+- 来源：`https://github.com/sbroenne/mcp-windows`（MIT）：
+  - `src/Sbroenne.WindowsMcp/Automation/SnapshotDiffEngine.cs`（已读前 80 行：以父级作用域语义身份而非易变 element id 比较树，并剪除 `IsRedundantLeaf`——名称与父节点重复的非交互叶、无名 Image 等）；
+  - `StructureChangeSignal.cs`（已读前 50 行注释与字段：`SemaphoreSlim(0,1)` 合并唤醒、**事件辅助而非纯事件驱动**、轮询仍做正确性兜底、COM handler 必须显式退订防泄漏）。
+- **移植方式**：由于我们 C# 工具链是 C#5（不支持 record/with/`[]` 集合表达式/范围运算符），在 `desktop/helper/DesktopDiff.cs`（≤500 行）用 **C#5 普通类与 List** 重写其语义与 diff 算法，文件头保留原 MIT Copyright 与来源链接；token/引用身份改为稳定的「父路径 + role + name + 同级序号」哈希，映射表保存在 `UiaControls` 快照上下文供 `invoke` 反查最新 RuntimeId。
+
+## 接口设计
+- `desktop_observe` schema 扩展（保持向后兼容 `additionalProperties: false` 下新增可选键）：
+  - `sinceSnapshot: { type: 'boolean', description: '默认 true：同一目标窗口重复观察只回变化增量，token 更省' }`
+  - 行为规则：
+    - 第一次观察某 `hwnd`：返回精简初始表（现有格式兼容）。
+    - 同一 `hwnd` 再次观察且 `desktop_act` 未改变窗口身份：返回紧凑增量文本（`+` 新增、`~` 值/状态变化、`-` 消失，格式含 `id|role|name`），以及窗口标题/尺寸变化；**若无变化返回极短 `UNCHANGED hwnd=...`**。
+    - **token 防失忆兜底**：连续增量达到 N 次（如 8 次）或元素映射缓存被清理时自动返回一次全量精简表并提示 `fullSnapshot: true`；模型显式要求全量或遇到歧义可重发不带增量标记。
+    - `resultBudget.maxChars` 仍 ≤2400；`desktop_act` 工具描述字符预算仍 ≤968（修改后用脚本实测 JSON 尺寸）。
+- UIA 事件辅助：`DesktopHelper` 内为当前观察根元素订阅 `Automation.AddAutomationEventHandler(AutomationEventIds.StructureChangedEvent, ...)`，回调只做「释放信号量（容量 1）+ 递增计数」极快返回，**绝不**在 UIA 回调线程跑复杂遍历；`snapshot` 正常走缓存/轮询生成新快照，信号量只用于「动作后等待界面响应」时提前唤醒检查（如 `wait_for_change` 内部短轮询 50ms 替代固定 300ms sleep，事件信号提前触发立即复查），订阅对象在更换目标/退出时调用 `Automation.RemoveAutomationEventHandler` 强制退订。
+- 原生模式补全：
+  - `invoke` / `type(targetId)` 在元素不可见时先试 `ScrollItemPattern.ScrollIntoView()` 再复验坐标/名称后执行（不盲移鼠标滚轮）；`ResolveElement` 允许目标属于目标窗口子树即使暂时被滚动折叠（先用 UIA 查元素再滚入）。
+  - `desktop_observe` 对 `Table`/`DataGrid` 控件读取 `TablePattern`/`GridPattern` 首 N 行紧凑文本（行数上限 ≤20、字符截断受总预算约束）；`TextPattern` 用于读取文档正文段落摘要（如记事本/Word 正文前 N 字符纯文本，替代截图 OCR）。
+  - **自适应回退说明**：遇到控件数 0、画布/设计类窗口（如 PPT 画布）时，在返回文本末尾加一行短提示 `hint: 控件树稀疏，可在需要时显式用 mode='screenshot'`（仅在确实稀疏时才提示，不鼓励乱截图）。
+
+## 验收标准
+- [ ] `DesktopDiff` 纯逻辑单测（C# 或 Node 对 fixture JSON 跑 `desktop-helper --self-test-diff`）：新增/删除/名称变更/值变更/父级同名移动五类场景输出正确；连续 3 次快照的语义引用 id 稳定，`invoke` 仍可通过最新 RuntimeId 找到目标。
+- [ ] 增量 token 实测：在记事本输入几个字后连续观察 5 次，增量文本字符总量比 5 次全量表**少 ≥80%**（把两组字符数实测写入报告，对齐上游公开 84%–96.6% 基准量级）；无变化观察返回 `UNCHANGED` 且 <100 字符。
+- [ ] `StructureChangeSignal` 退订泄漏测试：连续创建/销毁 50 次观察订阅后句柄/委托计数稳定、无 COM 回调崩溃；模拟静默不触发事件的 provider 时轮询兜底仍按期返回不挂死（超时保护 <2s）。
+- [ ] 离屏控件 `invoke`：对一个长列表第 30 项（初始滚出可视区）执行 `invoke`，成功先滚入再触发且日志计数 +1；`TablePattern`/`TextPattern` 读取测试目标表格/文本返回结构化文本非空。
+- [ ] `desktop_act` 与 `desktop_observe` 适配后 schema+描述尺寸仍符合 token 预算（各 ≤968 字符，写实测值）；默认 `desktop_observe` **0 截图**原有单测继续全绿。
+- [ ] 用上游 benchmark 提醒做**对照记录**：选一个普通表单窗口（控件法明显省 token）记录 tokens/轮次对比；不夸大宣称所有场景都快于截图。
+- [ ] 全量闸门 exit=0；C#5 零 warning、文件 ≤800 行。
+
+## 证据记录
+暂无（未开工）。
+
+---
+
+# RT-05：安全动作本地宏序列 + 语音专用「快速模型」槽位（P1）
+
+## 阶段跟踪
+- **状态**：`未开始`
+- **完成度**：`0%（0/5）`
+- **依赖**：RT-01、RT-04
+
+## 目标与接口设计
+- **本地安全宏序列**：`desktop_act` 参数新增可选 `steps` 数组（`items` 为同一 action 子集 `{ action, targetId, x, y, text, keys, ms }`，2–4 步，`additionalProperties: false`，同时兼容原单步字段）。服务端 `desktop-agent-server.cjs` 循环执行：
+  - **宏白名单步骤类型只允许**：`focus`、`invoke`、`type`、`click`（仅缓存 label 判定为普通风险时）、`scroll`、`press`（不含修饰键高危组合）、`wait`（≤800ms）。含 `payment/delete/send` 风险或 `open_app` 的步骤**必须拆出或整组拒绝转单步审批**，服务端重算每一步 `classifyDesktopAction`（不信任模型在 steps 里写 `riskLevel: normal` 洗白）。
+  - 每步执行前检查 `GetForegroundWindow() === expectedWindow`（C# `EnsureForeground` 已做）与 `control.getPhysicalSeq()` 是否较宏开始变化（检测到真人键鼠即停，返回已完成步索引 + `physical_input_detected`，未执行步骤绝不再跑）。步骤间在 helper 内只做 60–120ms 轻量间隔，一次 HTTP 往返完成多步。
+- **语音「快速模型」槽位**：设置→模型提供商或语音设置中允许为 `desktop-voice` 会话单独绑定 `providerId/modelName`（存会话参数，沿用 `setModelSelection` 或 session model 接口，不改全局默认模型）。`useLiveVoice` 自动发送语音文本时若用户配置了「语音专用快模型」则传该 provider/model（现在已支持 `chat.send(text, undefined, providerId, modelName)` 传参，只需读一个独立配置键如 `maxma_live_fast_model`）。这样普通用户可以把语音调度模型选成自己 API 渠道里最快的模型，编码主对话仍用主力强模型。
+
+## 验收标准
+- [ ] 服务端宏测试：4 步普通动作在 fake control 上只产生 1 次 HTTP 请求与预期顺序执行；宏中藏一个 `删除` label 动作被服务端策略拦截或拆出确认（未被静默执行）；`payment` 在宏中绝不直接跑。
+- [ ] 真人输入抢占测试：宏执行到第 2 步时模拟 `physicalSeq` 增长，第 3 步未执行且返回 `physical_input_detected`。
+- [ ] 3 步真实桌面任务 E2E（如「打开记事本 → 输入固定短语 → 最大化并读取窗口尺寸」）在正式包/开发态由 Agent 用 `steps` 完成，模型往返轮次 **≤3 轮**（含首次观察），记录实际轮次与总耗时。
+- [ ] 配置 `maxma_live_fast_model` 后，语音自动 `chat.send` 传给后端 WS 的 `provider_id/model_name` 等于该快模型；未配置时回退当前界面选中模型（原行为不变）。
+- [ ] 全量闸门 exit=0，`desktop.ts` schema 预算不破。
+
+## 证据记录
+暂无（未开工）。
+
+---
+
+# RT-06（可选极速档）：实时语音 API 网关（P2，默认关闭）
+
+## 阶段跟踪
+- **状态**：`未开始`
+- **完成度**：`0%（0/5）`
+- **依赖**：RT-04、RT-05
+
+## 目标与接口设计
+- 在普通 API 支持范围内，用厂商实时语音接口直接听音频、语义判停、边说话边发 function call，绕开「本地整段 ASR → LLM 文本往返」两段延迟。
+- 新增 `desktop/electron/realtime-voice-gateway.cjs`（独立 WebSocket 客户端，**不动 Pi**）：
+  - 适配接口统一：`connect({ providerKind, apiKey, model, instructions, tools, audioSampleRate })`、`sendAudioPcm(pcm16k)`、`sendToolResult(callId, output)`、`interrupt()`、`close()`。
+  - 首选适配两种通用协议（实现时以官方文档与实测为准，先核对手头用户已配置可用的 API 类型再决定先写哪家）：
+    1. **OpenAI Realtime WebSocket 协议风格**（`session.update` 注册 tools、`input_audio_buffer.append` base64 PCM、`response.function_call_arguments.done` 收工具调用、`conversation.item.create` 回 tool 结果、`response.create`）——部分兼容该协议的第三方国内实时模型也走类似事件；
+    2. **Qwen-Omni-Realtime / DashScope 实时事件协议**（参数名以官方当前文档核实记录到台账附录，不凭记忆写死）。
+  - 本地工具只注册精简 `desktop_observe`/`desktop_act`（桥到本地 `desktop-agent-server` 的同一 HTTP 端点，带 secret；**原生确认、防洗白、只读权限门、幂等全部在服务端原封不动执行**）。付款/删除仍弹本地原生确认窗，实时模型在等确认期间可语音告知「需要你鼠标确认一下」。
+  - 音频输出：模型返回的音频 delta 流（PCM/Opus 按 API 格式解码）送 `TtsPlayer` 或直接 Web Audio `AudioContext` 播放；支持用户说话打断（`response.cancel` + 本地停播）。
+  - 会话审计：用户识别文本与 AI 回复文本以普通消息形式写入会话记录或专用语音日志，保证可追溯。
+
+## 迁移、隐私与回滚
+- 默认 `MAXMA_VOICE_REALTIME_API=off`（且不配置 Key）时完全不加载、不发任何网络请求、UI 仅显示「未启用」。用户手动在设置里选择「极速云语音」并确认数据边界后才启用。
+- 明确文案：「此模式会把麦克风音频流发送给你选择的实时语音 API 服务商，按服务商实时语音价格计费；与本地离线语音不同。」
+- 断线/报错自动降级回本地 `useLiveVoice` 管线并弹中文提示，绝不让用户说话没反应。
+
+## 验收标准
+- [ ] 网关协议单测（mock WebSocket server）：连接鉴权头、工具 schema 注册、收到 function_call 事件后只调一次本地工具并回传正确 `call_id`、打断发送 cancel；错 token/断线返回结构化错误。
+- [ ] 安全网关穿透测试：mock 实时模型连发两次同 `request_id` 付款动作或直接绕过 label 传参，仍被本地 `desktop-agent-server` 拦截且未批准零执行。
+- [ ] 若用户提供了可用的实时 API Key：真机测得「说话结束→首个桌面工具开始执行」中位数 **≤1.5s**、音频往返延迟与断线降级通过，指标写入证据（没有 Key 时本项保留 `[ ]` 标 `待用户提供 Key 验收`，不伪造云端数据）。
+- [ ] 默认 `off` 状态断言：不创建任何外部 WebSocket 连接（抓进程外连或 mock `WebSocket` 构造计数 0），原有本地语音听写/实时语音全部正常。
+- [ ] 全量闸门 exit=0。
+
+## 证据记录
+暂无（未开工）。
+
+---
+
+# RT-07：Codex 编码体验三件套（持久 PTY、补丁兼容层、Diff/检查点 UX）（P2）
+
+## 阶段跟踪
+- **状态**：`未开始`
+- **完成度**：`0%（0/7）`
+- **依赖**：RT-00（可与语音阶段并行分 PR 推进，但同工作区并行时严格分文件 `git add`）
+
+## 开源契约借鉴（B 级，Apache-2.0 `openai/codex`）
+- 来源文件（已在 §3 核实）：
+  - `codex-rs/core/src/tools/handlers/shell_spec.rs`：`exec_command` / `write_stdin` 参数名与语义；
+  - `codex-rs/core/assets/tools/apply_patch.lark` 与 `codex-rs/core/src/tools/handlers/apply_patch_spec.rs`：补丁格式；
+  - `codex-rs/core/src/compact_token_budget.rs` / `compact_retained_tool_outputs.rs`：工具输出保留预算思路。
+- 许可证义务：移植 Lark 语法文件或较长提示词文本时，在对应文件头注明 `Ported/adapted from openai/codex (Apache-2.0)` 并保留 LICENSE/NOTICE 说明；仅借鉴接口字段名不需整段抄注释，写清灵感来源即可。
+
+## 具体实现
+### 1) 持久 PTY 工具（sidecar 自有，不改 Pi `bash`）
+- **后端执行体**：新增 C# 独立小进程 `desktop/pty-host/PtyHost.cs`（编译成 `pty-host.exe`，C#5，≤600 行），通过 Win32 `CreatePseudoConsole` + `CreatePipe` + `CreateProcess`（`STARTUPINFOEX` 带 `PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE`）启动目标 shell（Windows `powershell.exe` 或用户指定 shell）：
+  - 支持多会话：每个会话一行 `{ id, sessionId, cmd }` 启动后循环把 ConPTY 输出经 base64 行回传 stdout 事件 `{ event:'pty_output', sessionId, dataBase64, exited, exitCode }`；stdin 收 `{ cmd:'write', sessionId, text }`（内部 UTF-8 写入 PTY 输入管道）与 `{ cmd:'resize', cols, rows }`、`{ cmd:'kill', sessionId }`；无 `tty` 要求时退回普通匿名管道（与 Codex `tty: false` 一致）。
+  - 退出时清理全部子 shell 进程树（Job Object `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` 把会话子进程放进 Job，句柄一关整树自动死——**用 Win32 Job Object 是防孤儿最稳的原生做法**）。
+- **sidecar 工具层** `bun-sidecar/src/tools/terminal.ts`：
+  - 新增 `exec_command` 与 `write_stdin` 两个 `MaxmaToolDescriptor`（`CUSTOM_TOOL_SPECS` 中 `capabilityId: 'terminal'` 或归入 `'code'`、`deferred: true`、`approval: 'write'`），schema 参数名与 Codex 对齐（`exec_command`: `cmd`(必填 string)、`workdir`、`tty`、`yield_time_ms`、`max_output_tokens`、`shell`；`write_stdin`: `session_id`(number 必填)、`chars`、`yield_time_ms`、`max_output_tokens`）。
+  - 行为：维护会话 Map（`session_id` 自增整数），命令在 `yield_time_ms` 内跑完则直接返回 `{ output, exit_code }`；未跑完返回 `{ session_id, output }`（输出用现有 truncate 按 `max_output_tokens` 粗算截断）。`write_stdin` 带非空 `chars` 时写入并等待（默认 250ms）返回增量输出；`chars` 空则纯轮询已有输出。默认会话不额外污染默认编码工具列表（沿用 deferred 按需加载或按 `runtime_mode` 开启）。
+  - 注意工具预算：两个新工具 description+schema JSON 尺寸控制在 ≤968 或按获批预算流程执行（见 §预算规则）。
+
+### 2) `apply_patch` 兼容层（提升普通模型补丁成功率）
+- 新增 sidecar `apply_patch` 自定义工具（`deferred: true`、`approval: 'write'`）：
+  - 接受参数 `{ patch: string }`（JSON 兼容所有普通 chat-completions API），`description` 明确写出格式骨架：`*** Begin Patch` / `*** Add File: path` / `*** Update File: path` + `@@` 上下文行（`-` 删除 `+` 新增 空格保留）/ `*** Delete File: path` / `*** End Patch`，并把 Codex `apply_patch.lark` 语法语义转成简洁中文/英文说明放进 description（控制长度 ≤968 预算内，详细说明放按需 skill 文档）。
+  - 解析与执行器：基于现有 `bun-sidecar/src/tools/patch.ts` 扩展或独立 `patch-parser.ts`（纯函数可单测）实现 hunk 解析、按上下文精确匹配 → 空白/缩进归一模糊匹配（明确阈值，仅唯一匹配时应用，多匹配报错返回候选行号不瞎改）→ 应用后原子写入并返回统一 diff 摘要（改动文件与 +/- 行数）与失败上下文片段供模型自修正。
+  - 若未来渠道支持 Responses custom freeform 工具，适配器可透传原始 freeform string（本阶段 JSON `{ patch }` 已覆盖普通 API）。
+
+### 3) 前端逐块 Diff 审阅与每轮检查点回退
+- 先盘点现有「变更」面板（`CAPABILITY_PANES` 中 `changes` pane）与 `undo`/`checkpoint` API（`api.undoMessages`、`sendCheckpointAction` 等在 `ChatInput` 已见）能复用什么——**不新造第二套存储**。
+- Diff 逐块视图：在变更面板渲染 unified diff 的 hunk 列表（每个 hunk 显示文件路径、行号区间、`+/-` 代码行），「接受此块 / 拒绝此块」先限定为对**未提交工作区改动**可用（若底层只能整文件回退，则诚实只做「整文件保留/回退」并明确标注粒度，不做假装逐块生效的假按钮——实施第一步先核后端 git diff/checkout 接口能力再定粒度）。
+- 消息旁检查点回退：在对话轮次菜单加「回退到本轮之前」入口，调现有后端 checkpoint/undo 接口（先核 `bun-backend/src/routes/chat-turns.ts` 或 checkpoint 接口真实语义），弹出确认显示将回退的文件数/消息数。
+
+## 验收标准
+- [ ] `pty-host.exe` 真机测试：启动 `powershell.exe`（或 cmd）长驻会话，先发 `Write-Output HELLO_PTY` 在 `yield_time_ms` 内拿到输出和 `session_id`；再 `write_stdin` 发第二条命令在同一 `session_id` 返回新输出且环境变量/当前目录状态保留（`cd` 后下一条命令 cwd 不变证明是持久会话）；`tty: true` 跑一个需要交互输入的小脚本验证可写 stdin；`kill` 或关闭 `pty-host` 后 **0 子 shell 残留**（Job Object 生效验证）。
+- [ ] `exec_command`/`write_stdin` schema 参数校验、权限 `approval: 'write'`、超 64KB/输出截断与超时测试全过；普通会话未激活时 `buildSessionCustomTools` 不强制塞进活动列表（或按设计 deferred 不进 `activeTools`）。
+- [ ] `patch-parser` 单测 20+ 用例：新增文件、修改多 hunk、删除文件、上下文精确匹配、缩进漂移容错、多匹配歧义拒绝、缺 `End Patch` 拒绝、越界路径（`PathPolicy` 拦截工作区外路径）全部符合预期；真实临时仓库文件端到端应用成功。
+- [ ] 前端变更块操作按钮真实可用（无假按钮）：点击「回退」后后端文件内容真实回滚并刷新 diff；消息旁检查点入口点击确认后调用真实接口并刷新会话（自动化 E2E 覆盖）。
+- [ ] 新增 `CUSTOM_TOOL_SPECS` 后跑 `node scripts/gen-capabilities.ts` 与 `--check` 无漂移；`pi-contract.ts` `MAXMA_CUSTOM_TOOLS` 同步；前端 `displayNames.ts` 加中文标签（跨侧一致性测试必过）。
+- [ ] token 预算按获批记录执行（见 §10），未获批前 `check-token-budget.mjs` 必须 exit 0。
+- [ ] 全量闸门 exit=0；C#5 零 warning，新增文件 ≤800 行。
+
+## 证据记录
+暂无（未开工）。
+
+---
+
+# RT-08：总集成验收、正式 ZIP 验证与收尾归档（P0 收尾）
+
+## 阶段跟踪
+- **状态**：`未开始`
+- **完成度**：`0%（0/5）`
+- **依赖**：RT-00～RT-05（RT-06/RT-07 若在已完成范围内须一并验收）
+
+## 验收标准
+- [ ] 全部纳入范围的阶段 checkbox 核对：凡状态写 `已完成` 的阶段全部有证据文件；留 `待验收` 的阶段只剩用户亲手验证项未勾。
+- [ ] 全量闸门 `bash scripts/verify-all-gates.sh` 退出码 0（含 token 预算、体量棘轮、色值/间距守卫、`capabilities.generated.ts` 一致性）；`node scripts/check-token-budget.mjs` 与基线核对结果符合获批记录。
+- [ ] 官方完整打包 `build-desktop-portable.ps1`（UTF-8 BOM 完好、干净 `PSModulePath`）exit=0；记录最终 ZIP 文件名、精确字节数与 SHA-256（`.sha256` 文件一致），并核对基础 ZIP 体积增量符合 §1.2 目标（默认不新增大模型）。
+- [ ] 正式 ZIP 全新 `os.tmpdir()` 目录解压直跑 `MaxmaHere.exe` 综合 E2E 全过：输入栏本地听写、悬浮球三态与 10 次循环不断 WS 无黑角、本地快速语音打开（0 模型调用）、实时语音闭环（自动发/朗读/打断/回声/停止）、桌面原生操控工具安全负向与 3 步任务（若 RT-04/05 已合入）；且测试全程**未触碰用户正在运行的另一个 Maxma 实例**（跑前记录该实例 PID，跑后断言其仍存活）。
+- [ ] `api/data/news.yaml` 已包含各阶段面向用户功能条目；`PROJECT_INDEX.md` 路径索引已更新；主计划与旧 VP 计划交叉引用状态一致；变更日志完整。
+
+## 证据记录
+暂无（未开工）。
+
+---
+
+## 7. 开关汇总与三态行为核对（默认 off 回退 100% 原行为）
+
+| 开关 | 引入阶段 | 取值 | 默认（建议，受 DEC 审阅约束） | off / 未配置时行为与回滚 |
+|---|---|---|---|---|
+| `MAXMA_VOICE_ASR_ENGINE`（或对应设置项 `voiceAsrEngine`） | RT-03 | `whisper` / `sherpa-stream` / `sherpa-sensevoice` | `whisper`（下载并设默认后才切 `sherpa-stream`） | `whisper` 走现有随包 57MB 离线听写与实时语音，零外部依赖变化 |
+| 设置项「语音专用快模型」`maxma_live_fast_model` | RT-05 | `{ providerId, modelName }` JSON 或空 | 空（不设置） | 空时 `useLiveVoice` 沿用 `getModelSelection()` 当前界面选中模型，行为与现在完全一致 |
+| `MAXMA_VOICE_FAST_INTENT` | 已存在（VP-04 引入） | `on`（默认）/ `off` | `on` | `off` 时 `matchLocalVoiceCommand` 结果不用于直通，所有识别文本回退 LLM；有单测与 E2E |
+| `MAXMA_VOICE_REALTIME_API` | RT-06 | `off` / `on` | **`off`（强制默认关）** | `off` 时不创建任何外部 WS、不联网；所有实时语音走本地管线 |
+| `runtime_mode` 会话参数（非环境开关，按会话生效） | RT-01 | `'desktop-voice'` / 缺省 | 缺省（普通会话） | 缺省时 `createMaxmaSession` 完全走原活动集与默认 persona prompt |
+| `MAXMA_TERMINAL_PTY`（或能力启停） | RT-07 | `on` / `off` | deferred 工具按需加载（未搜到不占常驻 token） | `off` 时不注册 `exec_command`/`write_stdin` 描述符，不拉起 `pty-host.exe` |
+| 补丁格式策略 `MAXMA_PATCH_PARSER` | RT-07 | `legacy` / `codex-lark` | 并存：新 `apply_patch` 独立工具名不替代现有 `edit`/`code_apply_patch` | 不调用新工具时原有工具行为零变化 |
+
+**三态行为核对要求**：每个开关的「开启可用态 / 关闭态 / 异常态（如配置了模型但没下载文件、API Key 无效）」都要有单测或 E2E 断言，不能只测顺利路径。
+
+---
+
+## 8. Token、包体与文件体量预算规则
+
+1. **默认会话 token 预算基线不动**：当前 `check-token-budget.mjs` 基线（`tool.count=10`、`tool.totalChars=4939`、`systemPrompt.chars` 基线 4700（实测 4696）、`tool.deferredChars` 基线 11226（实测 11224））在普通默认探针下必须继续通过且**不改基线 JSON**。
+2. **`desktop-voice` 专用会话单独测量**：因其 `system_prompt` 和 active 工具集与普通会话不同，用专用探针参数或 E2E 断言单独记录（工具数 2、工具 schema+描述总字符 ≤2500、专属 `system_prompt` ≤900 字符），不回填进默认预算基线。
+3. **新增 deferred 工具（RT-07）预算处理**：
+   - 若探针环境中桌面 agent 不可用导致新工具未进探针列表，而生产会话会加载这些工具，仍须用脚本单独计算其在 `deferredTools` 中的 `JSON.stringify({name,description,parameters}).length` 总和并写入台账证据；设计预算目标：两个终端工具合计新增 deferredChars ≤2,000，单个 `apply_patch` ≤968（deferredMaxToolChars 不破 968）。
+   - 如果实际导致 `check-token-budget.mjs` 报超基线：**先精简描述/schema**；精简后仍超出且确有必要时，按仓库规则向用户申请一次预算上调（写明精确旧值、新值、用途、收益），**只有用户批准后才运行 `--write` 更新获批字段**。绝不未经批准私自 `--write`。
+4. **包体预算**：默认基础 ZIP 模型新增为 0 MB（DEC-R06 若用户改为随包轻量模型则按 +25,305,928 B raw、实测压缩后大小登记）。`pinyin-pro` 解压后约 0.95MB。C# 新进程两个（`speech-asr.exe`、`pty-host.exe`）各几十 KB，几乎零体积。
+5. **文件体量棘轮**：`web/src`、`bun-sidecar/src`、`bun-backend/src` 所有新文件 ≤800 行，存量 offender 只降不升（`tools.ts` 202 行、`create-session.ts` 564 行、`main.cjs` ≤670 行自觉控制）。C# 每文件 ≤800 行。验收脚本 `.mjs` 建议 ≤600 行（现有 VP 脚本 646 行不影响生产体量预算，但也应避免膨胀）。
+
+---
+
+## 9. 预算变更申请与批准记录表
+
+| 日期 | 申请阶段 | 申请项与数值变化 | 理由 | 用户批准状态（原话/链接） |
+|---|---|---|---|---|
+| 2026-12-24 | RT-01 | 新增 npm 依赖 `pinyin-pro@3.29.5`（MIT，约 0.91 MiB 解压）进 `desktop/package.json` | 本地意图用拼音比对解决 ASR 同音误识，替代手工错字表 | 待用户在审阅本计划时确认（`DEC-R07`） |
+| 2026-12-24 | RT-01 / RT-07 | 暂无 `dev_docs/token-budget-baseline.json` 上调申请 | 默认方案通过精简 schema 与专用会话隔离保持基线不变 | 未申请（若后续必须上调另行填表） |
+
+---
+
+## 10. 风险登记册
+
+| 编号 | 风险 | 概率/影响 | 应对策略 | 触发回退条件 |
+|---|---|---|---|---|
+| `RSK-01` | 14M 轻量流式 Zipformer 模型精度不如预期（尤其环境噪或口音） | 中/中 | 提供 237MB 高精度流式 Paraformer 或 239MB SenseVoice 复核档一键下载切换；拼音容错只放白名单本地意图层 | 20 句测试集关键字准确率不高于现 Whisper base 时，不默认启用该轻量档，默认仍 `whisper` |
+| `RSK-02` | `sherpa-onnx` C API 结构体字段布局写错导致指针崩溃 | 中/高 | 独立 `speech-asr.exe` 进程隔离崩溃；`--self-test` 首步核对 `Marshal.OffsetOf` 与头文件；结构体字符串全用 `IntPtr` + UTF-8 `Marshal.PtrToStringUTF8`（.NET Framework 无 `PtrToStringUTF8` 方法！C# 用 `PtrToStringAnsi` 在系统 ANSI 非 UTF8 下会乱码 → **自写 UTF-8 IntPtr 解码循环**或用官方 JSON 接口 `GetOnlineStreamResultAsJson` 解析 UTF-8 字节，实施时先自写 UTF-8 IntPtr 解码工具函数并单测中文） | 自检不过绝不接入语音主链路，保持 Whisper 默认 |
+| `RSK-03` | 普通 API 不返回 prompt cache 字段，无法证明缓存收益 | 高/低 | 遥测显示「渠道未返回」；确定性收益以 `tool_search` 次数=0、每轮工具列表字节完全一致、首 delta 实测耗时中位数为准 | 不把 `cachedTokens:null` 当成 0 误报 |
+| `RSK-04` | `bun-backend` 会话创建参数转发层过滤掉了 `runtime_mode`/`system_prompt`/`tools` | 中/中 | RT-01 第一步先写一个小集成测试穿透 HTTP `POST /api/sessions` → sidecar `create_session` `params`，确认白名单透传；若后端过滤则最小加白名单字段并过 backend 测试 | 不允许只在前端加参数但后端丢弃的假完成 |
+| `RSK-05` | 原生 addon（`node-pty`）在 Bun/Electron ABI 不兼容 | 中/高 | 默认选 C# `pty-host.exe`（ConPTY 纯 Win32 系统 API，零 npm 原生模块）+ Job Object 防孤儿 | 放弃 `node-pty`，不阻塞 RT-07 主路径 |
+| `RSK-06` | `pinyin-pro` 打进 `app.asar` 后主进程 `require` 找不到 | 中/低 | RT-01 正式 ZIP 打包态测试断言加载与匹配成功；失败则构建期预打包为单个 `.cjs` 文件放 `desktop/electron/vendor/` 随源码直接进 asar（自带 LICENSE） | 以正式包实测为准，不能只看 dev 能跑 |
+| `RSK-07` | UIA `StructureChangedEvent` 回调风暴或未退订泄漏 COM 引用 | 中/高 | 严格按 `StructureChangeSignal` 模式：容量 1 信号量合并、回调 O(1) 立即返回、换目标与关闭必调 `RemoveAutomationEventHandler`、轮询兜底 | 50 次订阅循环测试泄漏超标即去掉事件订阅退回纯轮询（功能仍正确） |
+| `RSK-08` | 增量快照返回 diff 后模型拿旧 token 误点 | 中/高 | token 语义 id 稳定 + 执行前 C# `ResolveElement` 照旧做名称与坐标 24px 校验 + 服务端快照缓存 label；每 8 次强制一次全量刷新；任何 `stale_target` 提示重新 observe | 误点率测试出现即收紧 token 生命周期 |
+| `RSK-09` | 本地快速意图拼音同音误命中造成非预期动作 | 低/高 | 只限 4 个白名单可逆应用打开 + 明确打开动词前缀 + 短句精确拼音全等 + 无连接词；绝不用于点击/删除/输入 | 任一对抗误触样本失败即禁止该规则上线 |
+| `RSK-10` | 测试脚本误杀用户正在试用的 Maxma 实例 | 低/极高 | §2.6 红线强制写入验收脚本审查项：只杀本次 `child.pid` 树或 `<extractDir>` 前缀进程；正式包测试用全新解压目录与独立端口 | 发现任何全局按映像名 `taskkill /IM` 立即 CI/审查拒绝 |
+| `RSK-11` | 实时语音 API 各家事件协议变动或计费贵 | 中/中 | RT-06 可选默认关；单适配器接口隔离；先实现有现成 Key 的一家并在证据写明协议版本 | 无 Key 项如实留待验收不编造；出错自动退回本地语音 |
+| `RSK-12` | Codex `apply_patch` 语法在普通模型上输出不稳定 | 中/中 | description 给严格最小骨架与示例；解析器容错空行/`@@` 变体，失败时返回具体行号与期望上下文片段供模型 1 次内自修正；保留原 `edit` 工具不废 | 基准 50 个补丁任务成功率低于现有 `edit` 则不默认推给模型 |
+
+---
+
+## 11. 统一验收与构建命令速查
+
+```bash
+# 全量闸门（前台约 230–245s，timeout 设 ≥300s）
+bash scripts/verify-all-gates.sh
+
+# token 预算与能力清单漂移
+node scripts/check-token-budget.mjs
+node scripts/gen-capabilities.ts --check
+
+# C# 助手编译（要求零 warning；C#5）
+node scripts/build-desktop-helper.mjs --out-dir dist/electron-runtime/helper --no-cache
+# speech-asr.exe / pty-host.exe 的编译由各自扩展后的构建脚本执行（见 RT-03/RT-07）
+
+# 官方完整便携打包（PowerShell；build-desktop-portable.ps1 必须保留 UTF-8 BOM + CRLF）
+PSModulePath='C:\Windows\system32\WindowsPowerShell\v1.0\Modules' powershell.exe -NoProfile -ExecutionPolicy Bypass -File build-desktop-portable.ps1
+
+# 正式 ZIP 验收脚本（既有 + 各阶段新增；全部在全新临时解压目录、独立端口、按 child.pid 清理）
+node scripts/verify-packaged-voice-vp01.mjs
+node scripts/verify-packaged-companion-vp02.mjs
+node scripts/verify-desktop-agent-vp04.mjs --mode=packaged
+```
+
+---
+
+## 12. 需求追踪矩阵（用户诉求 ↔ 决策 ↔ 阶段 ↔ 验收位置）
+
+| 用户原话/核心诉求 | 对应决策 | 阶段 | 验收位置 |
+|---|---|---|---|
+| 能跟 Maxma 对话，它听到话后快速做对应操作（比如打开某软件要快） | DEC-R03 | RT-01、RT-02、RT-03 | RT-01 本地意图延迟与 0 模型请求 E2E、§1.2 指标 |
+| 不要截图定位再模拟点击，要 Windows 原生路径、省 token、低延迟 | DEC-R02 | 现有 VP-04 + RT-04、RT-05 | 默认 0 截图单测、增量 token 对比报告、invoke 光标不动实测 |
+| 不容易受用户电脑操作影响 | DEC-R02、安全闸门 | 已有 + RT-05 | UIA `Invoke` 不动鼠标、宏遇真人输入即停测试 |
+| 语音输入图标不能是摆设，实时语音对话 + 中文朗读打断 | 已有 VP-01/03 | RT-03 回归 | VP-03/RT-03 真机验收脚本 |
+| OpenAI 有专门模型，我们用普通 API 逼近 SkyTab | DEC-R04、R08 | RT-01（固定小工具集省往返）、RT-03（流式 ASR）、RT-06（可选实时 API 极速档） | 各阶段时延与往返轮次实测 |
+| 不要从零造轮子，去 GitHub 找契合项目移植或借鉴 | DEC-R05、R07、R10 | RT-01～07 | §3 调研表 + 各阶段「开源借鉴/移植细节」与 MIT/Apache 版权头 |
+| Pi 后端保持跟上游同步不额外修改，前端主要自研 | DEC-R01 | 全部阶段 | 验收检查 `git diff` 不含 `node_modules`，适配代码全在 sidecar/Electron/web |
+| 包装成可追溯进度的规范工程 plan，链接给用户审阅 | §0 规则 | 立项（本文档）+ RT-08 | 本文档 PR 合入链接、各阶段状态/百分比/证据/变更日志同步 |
+
+---
+
+## 13. 变更日志与阶段交接记录（倒序追加，最新在上）
+
+| 日期 | 阶段 | 变更摘要与决策 | 执行者 | 证据/PR 链接 |
+|---|---|---|---|---|
+| 2026-12-24 | 立项与调研 | 完成 GitHub 第二轮开源调研（核实 `openai/codex` Apache-2.0 工具契约源码、`sbroenne/mcp-windows` MIT `SnapshotDiffEngine`/`StructureChangeSignal` 源码与公开基准数据、`sherpa-onnx` C API 函数签名与三档模型精确字节体积、`piper --output_raw` 本机实测、`pinyin-pro` npm 体积等）；将 M1–M4 路线细化为 RT-00～RT-08 共 9 个可追踪阶段（52 项验收标准）；确立默认基础 ZIP 不新增大模型、拼音同音路由、事件辅助唤醒等关键取舍 | 主 Agent | 本文件首次入库（https://github.com/Libai-88/Maxma/pull/56） |
