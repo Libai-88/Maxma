@@ -1,4 +1,12 @@
 news:
+  - id: "sherpa-onnx-streaming-asr-on-demand-models"
+    title: "新增 sherpa-onnx 流式语音识别引擎与国内源一键下载增强模型"
+    description: "随包内置 sherpa-onnx C++ 引擎（speech-asr.exe 独立进程 + C API DLL，约增 7.4MB 压缩体积，不捆绑任何大模型），Whisper 仍是开箱默认。设置→语音新增「语音识别引擎与模型下载」：可一键从国内 ModelScope 源（失败自动切 hf-mirror 等镜像，全程 SHA-256 与字节数硬校验、.part 临时文件校验通过后才替换、断网或损坏绝不破坏旧模型）下载三档离线模型——推荐流式 Paraformer（约237MB，边讲边出字幕）、高精度 SenseVoice（约239MB，句末精修带标点）、轻量 Zipformer 14M（约25MB）。未下载或自检不过禁止设为默认，下载后存于数据目录升级不丢、断网可离线识别。实测 20 句关键字召回率 Paraformer 90% / SenseVoice 93.3% 优于 Whisper base 70%（真人「打开记事本」原生直出正确）；Paraformer 句尾判停中位约400ms、收尾解码约40ms，识别异常时自动逐句回退 Whisper 兜底。"
+    type: "feat"
+    date: "2026-12-25"
+    tags: ["语音识别", "流式ASR", "离线模型", "国内源下载"]
+    version: "v2.8.16"
+    pr_number: null
   - id: "piper-streaming-first-sound-speedup"
     title: "本地中文朗读升级热进程流式合成，首声延迟降低约 78%"
     description: "本地 Piper 中文朗读由「每句重启进程重载模型、等整句合成成 WAV 再播」升级为常驻热模型 piper --output_raw 逐句合成并边出 PCM 边送入 WinMM 流式播放队列：实测首声延迟由中位数 752ms 降至 167ms（降低 77.8%，P95 219ms），启动预热后第一句实测约 126–130ms。修复了 TtsPlayer 启动等待锁导致助手进程每次冷启动硬等 5 秒的存量问题，并在启动预热阶段提前热好语音模型与音频驱动。播放完成回调（tts_done）仍严格在全部音频块真实播完后触发；停声延迟约 19ms，停止后迟到的音频块全部丢弃不串音，连续启停无句柄/内存增长。设 MAXMA_VOICE_TTS_STREAM=off 或旧版助手不支持流式命令时自动回退原整句 WAV 路径。"

@@ -438,6 +438,8 @@ if ($modelSha -ne "422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8
 & (Join-Path $RuntimeDir "helper\desktop-helper.exe") --self-test | Out-Null
 if ($LASTEXITCODE -ne 0) { throw "desktop-helper.exe --self-test 构建期自检失败" }
 Write-Host "      [校验] whisper 就绪 $($voiceJson.smoke.readyMs)ms，冒烟识别「$($voiceJson.smoke.text.Trim())」，模型 SHA-256 匹配"
+& node (Join-Path $ProjectRoot "scripts\prepare-sherpa-runtime.mjs") --stage-dir (Join-Path $RuntimeDir "voice-sherpa")
+if ($LASTEXITCODE -ne 0) { throw "sherpa-onnx 引擎暂存或自检失败（语音增强引擎可选，请检查构建缓存）" }
 
 $marker = Join-Path $RuntimeDir "portable.flag"
 Set-Content -LiteralPath $marker -Value "MaxmaHere Portable Desktop Mode" -Encoding utf8
@@ -642,10 +644,15 @@ try {
         "resources/maxma/whisper/LICENSE.whisper.cpp",
         "resources/maxma/helper/desktop-helper.exe",
         "resources/maxma/tts/piper.exe",
-        "resources/maxma/tts/models/zh_CN-huayan-medium.onnx"
+        "resources/maxma/tts/models/zh_CN-huayan-medium.onnx",
+        "resources/maxma/voice-sherpa/speech-asr.exe",
+        "resources/maxma/voice-sherpa/sherpa-onnx-c-api.dll",
+        "resources/maxma/voice-sherpa/onnxruntime.dll",
+        "resources/maxma/voice-sherpa/models-catalog.json"
     )) {
         if ($zipEntryNames -notcontains $voiceEntry) { throw "便携 ZIP 缺少语音/助手运行时文件：$voiceEntry" }
     }
+    if ($zipEntryNames | Where-Object { $_ -like "resources/maxma/voice-sherpa/*.onnx" }) { throw "Base ZIP must not include downloadable sherpa model files under voice-sherpa" }
     if (-not ($zipEntryNames | Where-Object { $_ -like "resources/maxma/whisper/ggml*.dll" })) {
         throw "便携 ZIP 缺少 whisper ggml 依赖 DLL"
     }

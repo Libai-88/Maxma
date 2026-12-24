@@ -36,6 +36,7 @@ function makeBridgeListeners(channel, transform) {
 }
 
 const voiceListeners = makeBridgeListeners(VOICE_EVENT_CHANNEL);
+const asrModelListeners = makeBridgeListeners("maxma:voice-asr-model-event");
 const companionStateListeners = makeBridgeListeners(COMPANION_STATE_CHANNEL);
 const companionSessionListeners = makeBridgeListeners(COMPANION_SESSION_CHANNEL, (payload) => payload?.sessionId || "");
 const companionNoticeListeners = makeBridgeListeners(COMPANION_NOTICE_CHANNEL);
@@ -69,6 +70,12 @@ contextBridge.exposeInMainWorld("maxmaDesktop", {
     injectLiveTestTranscript: (sessionKey, text) => invoke("maxma:voice:inject-live-test-transcript", sessionKey, text),
     onEvent: (callback) => voiceListeners.on(callback),
     offEvent: (callback) => voiceListeners.off(callback),
+    getAsrConfig: () => invoke("maxma:voice:get-asr-config"),
+    downloadAsrModel: (modelId) => invoke("maxma:voice:download-asr-model", modelId),
+    cancelAsrModelDownload: (modelId) => invoke("maxma:voice:cancel-asr-model-download", modelId),
+    setAsrEngine: (opts) => invoke("maxma:voice:set-asr-engine", opts),
+    onAsrModelEvent: (callback) => asrModelListeners.on(callback),
+    offAsrModelEvent: (callback) => asrModelListeners.off(callback),
   },
   companion: {
     getState: () => invoke("maxma:companion:get-state"),

@@ -81,7 +81,7 @@ function createLiveController({ tts, emitSession, closeSession, getSession = () 
       sessionKey,
       lang: typeof opts.lang === 'string' ? opts.lang : 'zh',
       sampleRate: Number(opts.sampleRate) > 0 ? Number(opts.sampleRate) : 48000,
-      pauseBlocks: Number(opts.pauseBlocks) > 0 ? Number(opts.pauseBlocks) : 28,
+      pauseBlocks: Number(opts.pauseBlocks) > 0 ? Number(opts.pauseBlocks) : undefined,
       mode: 'live',
       injectTestWav: false,
     });

@@ -261,6 +261,37 @@ export interface MaxmaDesktopVoiceBridge {
   stopSpeaking: () => Promise<{ ok: boolean }>
   onEvent: (callback: (event: VoiceTranscribeEvent) => void) => void
   offEvent: (callback?: (event: VoiceTranscribeEvent) => void) => void
+  getAsrConfig?: () => Promise<AsrConfigResponse>
+  downloadAsrModel?: (modelId: string) => Promise<{ ok: boolean; modelId?: string; code?: string; message?: string }>
+  cancelAsrModelDownload?: (modelId: string) => Promise<{ ok: boolean }>
+  setAsrEngine?: (opts: { engine: 'whisper' | 'sherpa-stream' | 'sherpa-sensevoice'; modelId?: string }) => Promise<{ ok: boolean; engine?: string; message?: string }>
+  onAsrModelEvent?: (callback: (event: AsrModelEvent) => void) => void
+  offAsrModelEvent?: (callback?: (event: AsrModelEvent) => void) => void
+}
+
+export interface AsrModelStatusItem {
+  id: string; kind: string; title: string; note?: string; license?: string; sourceUrl?: string; domesticSourceUrl?: string
+  recommended?: boolean; totalBytes: number; installed: boolean; verifiedBytes: number; progressBytes: number; downloading?: boolean
+}
+
+export interface AsrConfigResponse {
+  ok: boolean
+  models: AsrModelStatusItem[]
+  savedEngine: string
+  effectiveEngine: string
+  activeModelId: string
+  fallbackReason?: string
+  envOverride?: string
+  modelsRoot?: string
+}
+
+export interface AsrModelEvent {
+  type: 'started' | 'progress' | 'done' | 'error'
+  modelId: string
+  percent?: number
+  fileName?: string
+  mirrorUrl?: string
+  message?: string
 }
 
 export type CompanionMode = 'orb' | 'compact' | 'full'
