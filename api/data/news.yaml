@@ -1,4 +1,12 @@
 news:
+  - id: "optional-realtime-voice-api-gateway"
+    title: "新增可选极速云语音网关（Speech-to-Speech 实时接口），默认完全关闭"
+    description: "新增可选实时语音 API 网关，支持 OpenAI Realtime 风格 WS 协议与 DashScope Omni 占位适配（未经真实云厂商 Key 实测），开启后云端语音模型直接调用本机 desktop_observe / desktop_act 两个精简工具，省去本地分段识别往返。默认关闭：未在设置里手动开启、未填 Key 或未勾选「音频流发送给服务商并计费」数据边界确认时，绝不创建任何外部 WebSocket 连接。所有工具调用一律桥回本机安全桌面服务：付款/删除原生确认、缓存 label 防洗白、幂等与只读权限原封不动执行，且网关按 call_id 去重防重放。断线、握手失败或服务端报错时自动切回本地离线语音管线并弹中文提示，不丢会话。设置→语音新增「极速云语音」卡片（Key 不回传明文，支持一键关闭回本地）。"
+    type: "feat"
+    date: "2026-12-25"
+    tags: ["实时语音", "语音操控", "默认关闭", "安全网关"]
+    version: "v2.8.16"
+    pr_number: null
   - id: "voice-macro-steps-and-live-fast-model"
     title: "桌面动作支持安全本地宏，语音新增专用快模型槽位与固定工具语音会话"
     description: "desktop_act 新增可选 steps（2–4 步安全宏，一次 HTTP 调用在服务端串行完成）：仅放行 focus/invoke/type/click(带缓存label与坐标)/scroll/press(禁修饰键)/wait(≤800ms)，整组预检重算风险策略，删除/付款/发送/open_app/盲坐标 click 一律在执行前整组拒绝（不弹宏内确认、不被 riskLevel=normal 洗白）；每步及步骤间隔检查真人键鼠序号，一旦真人接管立即停止后续步骤并返回已完成步数。语音侧新增 maxma_live_fast_model 快模型槽位（设置→语音可选渠道/模型单独绑定，不影响主聊天模型，未配置自动回退当前界面模型），并让实时语音默认走独立 desktop-voice 专用会话（固定双工具、不走工具搜索、不污染主聊天上下文），带一键开关、失败无缝回退原聊天会话，插话打断即时取消且不重复发送。"

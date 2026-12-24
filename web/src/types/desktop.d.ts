@@ -267,6 +267,29 @@ export interface MaxmaDesktopVoiceBridge {
   setAsrEngine?: (opts: { engine: 'whisper' | 'sherpa-stream' | 'sherpa-sensevoice'; modelId?: string }) => Promise<{ ok: boolean; engine?: string; message?: string }>
   onAsrModelEvent?: (callback: (event: AsrModelEvent) => void) => void
   offAsrModelEvent?: (callback?: (event: AsrModelEvent) => void) => void
+  getRealtimeApiConfig?: () => Promise<RealtimeApiConfigResponse>
+  setRealtimeApiConfig?: (opts: {
+    enabled: boolean
+    providerKind: 'openai-realtime' | 'dashscope-omni'
+    baseUrl?: string
+    model?: string
+    apiKey?: string
+    dataBoundaryAck: boolean
+  }) => Promise<{ ok: boolean; enabled?: boolean; message?: string; code?: string; restartHint?: string }>
+}
+
+export interface RealtimeApiConfigResponse {
+  ok: boolean
+  enabled: boolean
+  envOff?: boolean
+  config: {
+    providerKind: 'openai-realtime' | 'dashscope-omni'
+    baseUrl: string
+    model: string
+    enabled: boolean
+    dataBoundaryAck: boolean
+    hasApiKey: boolean
+  }
 }
 
 export interface AsrModelStatusItem {
