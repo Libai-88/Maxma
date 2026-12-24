@@ -597,4 +597,4 @@ node scripts/verify-desktop-agent-vp04.mjs --mode=packaged
 
 | 日期 | 阶段 | 变更摘要与决策 | 执行者 | 证据/PR 链接 |
 |---|---|---|---|---|
-| 2026-12-24 | 立项与调研 | 完成 GitHub 第二轮开源调研（核实 `openai/codex` Apache-2.0 工具契约源码、`sbroenne/mcp-windows` MIT `SnapshotDiffEngine`/`StructureChangeSignal` 源码与公开基准数据、`sherpa-onnx` C API 函数签名与三档模型精确字节体积、`piper --output_raw` 本机实测、`pinyin-pro` npm 体积等）；将 M1–M4 路线细化为 RT-00～RT-08 共 9 个可追踪阶段（52 项验收标准）；确立默认基础 ZIP 不新增大模型、拼音同音路由、事件辅助唤醒等关键取舍 | 主 Agent | 本文件首次入库（PR 链接回填此处） |
+| 2026-12-24 | 立项与调研 | 完成 GitHub 第二轮开源调研（核实 `openai/codex` Apache-2.0 工具契约源码、`sbroenne/mcp-windows` MIT `SnapshotDiffEngine`/`StructureChangeSignal` 源码与公开基准数据、`sherpa-onnx` C API 函数签名与三档模型精确字节体积、`piper --output_raw` 本机实测、`pinyin-pro` npm 体积等）；将 M1–M4 路线细化为 RT-00～RT-08 共 9 个可追踪阶段（52 项验收标准）；确立默认基础 ZIP 不新增大模型、拼音同音路由、事件辅助唤醒等关键取舍 | 主 Agent | 本文件首次入库（https://github.com/Libai-88/Maxma/pull/56） |
