@@ -3,7 +3,7 @@
 > 契约源：`bun-sidecar/src/kernel/bridge-pi.ts`（权威实现）+ `kernel/pi-contract.ts` 的 `PI_RPC_METHODS`（方法名清单，由 `tests/pi-contract.test.ts` 与已安装引擎对账）。
 > **本文不维护方法名副本**；§8 只记录语义与状态。改任一方法前先改本文与实现。
 > 传输：**in-process 直接函数调用**，没有跨进程 JSON-RPC 层。后端 `server.ts` / `routes/sessions.ts` / `routes/chat-ws.ts` 直接 import `handlePiCreateSession` / `handlePiSessionRpc`。
-> `session-bridge.ts` 的 stdio 入口**无运行时调用方**，仅 dev 入口与契约测试目标；其方法登记表消费 `PI_RPC_METHODS`。
+> `session-bridge.ts` 的 stdio 入口有两种运行方式：默认作为全量 sidecar dev/契约测试入口；当 `MAXMA_SESSION_WORKER_MODE=process`（`SessionWorkerRunner` 拉起时注入 `MAXMA_WORKER_SESSION_ID` 与 `MAXMA_WORKER_PARENT_PID`）时作为**单会话 Worker 独立子进程**的生产入口，拒绝跨 `sessionId` RPC 并支持父进程失联退出与 `worker_shutdown` 优雅释放。其会话方法登记表消费 `PI_RPC_METHODS`。
 
 ## 1. 会话核心
 

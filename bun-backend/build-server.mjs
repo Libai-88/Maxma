@@ -187,3 +187,28 @@ await Bun.write(
   ) + "\n",
 );
 console.log(`[bundle] externals manifest -> ${manifestPath}`);
+
+// R19 会话级 Worker 独立子进程入口：打包态由 bun.exe 直接以文件路径运行，不依赖 dev 源码树。
+// 与 server.js 共用 EXTERNAL_PACKAGES 外置清单（均已在 resources/maxma/node_modules 暂存）。
+const workerBundle = await Bun.build({
+  entrypoints: [path.resolve(root, "..", "bun-sidecar", "src", "session-bridge.ts")],
+  target: "bun",
+  minify: true,
+  throw: false,
+  naming: { entry: "worker-bridge.js" },
+  external: EXTERNAL_PACKAGES,
+});
+if (!workerBundle.success) {
+  console.error("worker bundle failed:\n" + (workerBundle.logs || []).map((l) => l.message).join("\n"));
+  process.exit(1);
+}
+const workerOutfile = path.join(outDir, "worker-bridge.js");
+for (const output of workerBundle.outputs) {
+  const dest = output.path.endsWith("worker-bridge.js") ? workerOutfile : path.join(outDir, path.basename(output.path));
+  await Bun.write(dest, output);
+}
+if (!fs.existsSync(workerOutfile) || fs.readFileSync(workerOutfile, "utf8").includes(INLINE_MARKERS["@earendil-works/pi-coding-agent"])) {
+  console.error(`[bundle] ERROR: worker-bridge.js 缺失或内联了外置引擎包：${workerOutfile}`);
+  process.exit(1);
+}
+console.log(`[bundle] worker-bridge.js ${(fs.statSync(workerOutfile).size / 1024 / 1024).toFixed(1)}MB -> ${workerOutfile}`);

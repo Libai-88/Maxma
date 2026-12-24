@@ -10,6 +10,7 @@ const { startBrowserAgentServer } = require("./browser-agent-server.cjs");
 const { assertOpenableHtml } = require("./path-actions.cjs");
 const { ensureMagpieReady } = require("./magpie-boot.cjs");
 const { createRuntimeSupervisor, SUPERVISOR_IPC_CHANNELS } = require("./runtime-supervisor.cjs");
+const { createWorkerPoolClient } = require("./worker-supervisor-client.cjs");
 
 const isWindows = process.platform === "win32";
 const executableDir = app.isPackaged
@@ -295,7 +296,7 @@ async function startBackend() {
       // configuredPort 命中时 backendPort 就是用户值，注入回去并非覆盖。
       MAXMA_BUN_PORT: String(backendPort),
       MAXMA_API_PORT: String(backendPort),
-      MAXMA_BUN_HOST: "127.0.0.1",
+      MAXMA_BUN_HOST: process.env.MAXMA_BUN_HOST || "127.0.0.1",
       MAXMA_ENV: "production",
       PI_CODING_AGENT_DIR: piAgentDir,
       MAXMA_DESKTOP_BOOT_NONCE: backendBootNonce,
@@ -344,7 +345,19 @@ function stopBackendProcess() {
 }
 
 function createDesktopSupervisor() {
-  return createRuntimeSupervisor({
+  const workerProcessMode = (process.env.MAXMA_SESSION_WORKER_MODE || "inprocess").toLowerCase() === "process";
+  let supervisor = null;
+  let workerClient = null;
+  if (workerProcessMode) {
+    workerClient = createWorkerPoolClient({
+      portOf: () => backendPort || getConfiguredPort() || 8000,
+      log: (line) => writeBackendLog(line, "stderr"),
+      onRefresh: () => { try { supervisor?.refreshHealth(); } catch { /* ignore */ } },
+    });
+    const timer = setInterval(() => { void workerClient.poll(); }, 3000);
+    if (typeof timer.unref === "function") timer.unref();
+  }
+  supervisor = createRuntimeSupervisor({
     controllers: {
       backend: {
         start: async () => {
@@ -373,9 +386,11 @@ function createDesktopSupervisor() {
           }
         },
       },
+      ...(workerClient ? { worker: workerClient.controller } : {}),
     },
-    // 真实拓扑：Sidecar 内核与 Session Worker 在后端进程内运行，随后端一起恢复。
-    followers: { sidecar: "backend", worker: "backend" },
+    // process 模式下 worker 有独立进程池控制器与真实 pid 明细，不再跟随 backend；inprocess 保持原镜像回滚路径。
+    followers: workerProcessMode ? { sidecar: "backend" } : { sidecar: "backend", worker: "backend" },
+    ...(workerClient ? { workerSnapshotOverride: () => workerClient.snapshotHealth() } : {}),
     backoff: {
       baseMs: Number(process.env.MAXMA_SUPERVISOR_BACKOFF_BASE_MS) > 0 ? Number(process.env.MAXMA_SUPERVISOR_BACKOFF_BASE_MS) : 1500,
       maxMs: 30000,
@@ -394,6 +409,7 @@ function createDesktopSupervisor() {
       }
     },
   });
+  return supervisor;
 }
 
 function openExternalUrl(url) {

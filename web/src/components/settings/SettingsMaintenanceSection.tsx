@@ -17,6 +17,7 @@ import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 import { StatusDot } from '@/components/ui/status-dot'
 import { SettingsPanelError, SettingsSheet } from './SettingsPrimitives'
+import { RemoteAccessSection } from './RemoteAccessSection'
 import { sectionState, type SettingsController } from './settingsSectionState'
 
 interface LogsSnapshot {
@@ -377,6 +378,8 @@ export function MaintenanceSection({ controller }: { controller: SettingsControl
           </Button>
         </div>
       </div>
+
+      <RemoteAccessSection />
 
       {receipt ? <p className="settings-ops-receipt" role="status">{receipt}</p> : null}
     </SettingsSheet>

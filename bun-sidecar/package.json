@@ -4,6 +4,12 @@
   "type": "module",
   "private": true,
   "main": "src/session-bridge.ts",
+  "exports": {
+    "./v1": "./src/plugin-sdk/v1/index.ts",
+    "./v1/runtime": "./src/plugin-sdk/v1/runtime.ts",
+    "./v1/testing": "./src/plugin-sdk/v1/testing.ts",
+    "./package.json": "./package.json"
+  },
   "scripts": {
     "start": "bun run src/session-bridge.ts"
   },

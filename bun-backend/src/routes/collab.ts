@@ -33,6 +33,7 @@ import { getConnection, withTransaction } from "../db/core";
 import type { PiSessionRecord } from "../../../bun-sidecar/src/kernel/bridge-pi";
 import { ensureLiveSession } from "../services/session-rehydrate";
 import { locatePersistedSession } from "../services/agent-workspace";
+import { workerProxyMirror } from "../services/session-worker-proxy";
 
 interface CollabDeps {
   sessions: Map<string, PiSessionRecord>;
@@ -283,7 +284,7 @@ export function createCollabRoutes(deps: CollabDeps): Hono {
       return c.json({
         share,
         session_id: sessionId,
-        messages: record.session.messages,
+        messages: Array.isArray(record.session.messages) ? record.session.messages : [],
         live: true,
       });
     } finally {
@@ -341,8 +342,8 @@ export function createCollabRoutes(deps: CollabDeps): Hono {
     // 叶子指针来自真实会话状态；会话不在进程里时没有可恢复的锚点，
     // 只记元数据（restorable=false），不假装存了什么。
     const record = deps.sessions.get(sessionId);
-    const leafId = record ? record.session.sessionManager.getLeafId() : null;
-    const turnCount = record ? record.session.messages.length : 0;
+    const leafId = record ? record.session.sessionManager?.getLeafId?.() ?? null : null;
+    const turnCount = record ? (workerProxyMirror(record)?.messageCount ?? (Array.isArray(record.session.messages) ? record.session.messages.length : 0)) : 0;
 
     const contextUsage = { used: 0, capacity: 0 };
     withTransaction((db) => {

@@ -79,6 +79,8 @@ import { createToolsRoutes } from "./routes/tools";
 import { createTranscriptsRoutes } from "./routes/transcripts";
 import { createUiPreferencesRoutes } from "./routes/ui-preferences";
 import { createUploadRoutes } from "./routes/upload";
+import { createSessionWorkerRoutes } from "./routes/workers";
+import { createRemoteAuthRoutes } from "./routes/remote-auth";
 import { createWorkspaceRoutes } from "./routes/workspace";
 
 /** 装配路由表所需的会话与上电路径（都由 server.ts 的进程骨架提供）。 */
@@ -180,6 +182,8 @@ app.route("/", createExtensionMarketRoutes());
   app.route("/", createUploadRoutes());
   app.route("/", createPluginsRoutes());
   app.route("/", createCapabilityPluginRoutes({ sessionCount: () => hubSessions.size }));
+  app.route("/", createSessionWorkerRoutes());
+  app.route("/", createRemoteAuthRoutes());
   app.route("/", createFileRoutes());
   app.route("/", createWorkspaceRoutes());
   app.route("/", createDeckRoutes());
@@ -247,6 +251,8 @@ app.route("/", createExtensionMarketRoutes());
         sessions: hubSessions,
         pendingPlans: hubPlans,
         runtimeRegistry,
+        externalCallRpc: callKernelRpc,
+        externalEnsureSession: (sid) => deps.ensureLiveSession(sid),
       },
       onSessionDeleted: deps.onSessionDeleted,
       audit: (type, target, targetId, detail, status: string = "ok") => {

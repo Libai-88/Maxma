@@ -11,6 +11,16 @@ import { getApiBase } from '@/utils/env'
 export type RuntimeTransportKind = 'local-ipc' | 'loopback-http' | 'websocket' | 'remote'
 export type ProcessName = 'backend' | 'sidecar' | 'browser' | 'worker'
 
+export interface SessionWorkerHealthItem {
+  sessionId: string
+  pid: number
+  status: string
+  startedAt?: number
+  lastActiveAt?: number
+  restartCount: number
+  rssBytes?: number
+}
+
 export interface ProcessHealth {
   name: ProcessName
   pid?: number
@@ -19,6 +29,9 @@ export interface ProcessHealth {
   restartCount: number
   lastExitCode?: number
   lastError?: string
+  mode?: string
+  detail?: string
+  workers?: SessionWorkerHealthItem[]
 }
 
 export interface RuntimeTransport {
@@ -58,7 +71,7 @@ export class RuntimeTransportError extends Error {
 
 interface SupervisorBridgeLike {
   getHealth: () => Promise<unknown>
-  restart: (name: string) => Promise<unknown>
+  restart: (name: string, sessionId?: string) => Promise<unknown>
 }
 
 function readSupervisorBridge(): SupervisorBridgeLike | undefined {
@@ -94,8 +107,10 @@ export class LocalIpcTransport implements RuntimeTransport {
     const bridge = this.resolveBridge()
     if (method === PROCESS_TRANSPORT_METHODS.getHealth) return bridge.getHealth()
     if (method === PROCESS_TRANSPORT_METHODS.restart) {
-      const name = String((payload as { name?: unknown } | null | undefined)?.name ?? '')
-      return bridge.restart(name)
+      const record = (payload as { name?: unknown; sessionId?: unknown } | null | undefined)
+      const name = String(record?.name ?? '')
+      const sessionId = typeof record?.sessionId === 'string' && record.sessionId ? record.sessionId : undefined
+      return bridge.restart(name, sessionId)
     }
     throw new RuntimeTransportError('METHOD_NOT_SUPPORTED', `本地 IPC 传输不支持方法 ${method}`)
   }
@@ -112,6 +127,7 @@ export interface HttpTransportOptions {
   token?: string
   getToken?: () => string | undefined | Promise<string | undefined>
   fetchImpl?: FetchLike
+  useServerErrorCode?: boolean
 }
 
 async function defaultTokenProvider(): Promise<string | undefined> {
@@ -168,11 +184,13 @@ async function sendHttp(
   let body: unknown = null
   try { body = text ? JSON.parse(text) : null } catch { body = text }
   if (!response.ok) {
-    const record = (body && typeof body === 'object' ? body : {}) as { detail?: unknown; error?: { message?: unknown } }
+    const record = (body && typeof body === 'object' ? body : {}) as { detail?: unknown; error?: { code?: unknown; message?: unknown } }
     const message = typeof record.error?.message === 'string' ? record.error.message
       : typeof record.detail === 'string' ? record.detail
       : `HTTP ${response.status}`
-    throw new RuntimeTransportError(`HTTP_${response.status}`, message, body)
+    const code = options.useServerErrorCode && typeof record.error?.code === 'string' && record.error.code
+      ? record.error.code : `HTTP_${response.status}`
+    throw new RuntimeTransportError(code, message, body)
   }
   return body
 }
@@ -201,19 +219,254 @@ export class LoopbackHttpTransport implements RuntimeTransport {
   }
 }
 
-/** 远程传输：与回环 HTTP 共用请求编解码，但必须显式指定远端 HTTP(S) 基址，默认不启用。 */
+export interface RuntimeRemoteEvent {
+  type: string
+  payload?: unknown
+  seq: number
+  eventEpoch?: string
+  raw: Record<string, unknown>
+}
+
+export interface RemoteTransportOptions extends HttpTransportOptions {
+  baseUrl: string
+  webSocketFactory?: (url: string, protocols?: string[]) => WebSocketLike
+  reconnectDelayMs?: number
+  autoReconnect?: boolean
+}
+
+interface RemoteSessionStream {
+  listeners: Set<(event: RuntimeRemoteEvent) => void>
+  socket: WebSocketLike | null
+  cursorSeq: number
+  epoch?: string
+  seenIds: Set<string>
+  buffering: boolean
+  liveBuffer: RuntimeRemoteEvent[]
+  reconnectTimer: ReturnType<typeof setTimeout> | null
+  attempt: number
+  generation: number
+  closed: boolean
+}
+
+/**
+ * 远程传输：与回环 HTTP 共用六方法请求编解码（透传服务端 error.code），
+ * 并通过 `/ws/chat/:id` 子协议鉴权订阅事件；断线重连后用 `/runtime/:id/events?after=&epoch=` 回放补齐缺口。
+ */
 export class RemoteRuntimeTransport extends LoopbackHttpTransport {
   override readonly kind = 'remote' as const
+  private readonly remoteOptions: RemoteTransportOptions
+  private readonly streams = new Map<string, RemoteSessionStream>()
+  private closed = false
 
-  constructor(options: HttpTransportOptions & { baseUrl: string }) {
+  constructor(options: RemoteTransportOptions) {
     if (!/^https?:\/\//i.test(options.baseUrl || '')) {
       throw new RuntimeTransportError('REMOTE_BASE_URL_INVALID', '远程传输必须显式提供 http(s):// baseUrl')
     }
-    super({ ...options, baseUrl: options.baseUrl.replace(/\/$/, '') })
+    const baseUrl = options.baseUrl.replace(/\/$/, '')
+    super({ ...options, baseUrl, useServerErrorCode: true })
+    this.remoteOptions = { ...options, baseUrl, useServerErrorCode: true }
+  }
+
+  override async connect(): Promise<void> {
+    this.closed = false
+    await super.connect()
+  }
+
+  /** 订阅会话运行时事件（首次订阅自动建立 WS 并回放历史游标之后的缺口）。 */
+  onEvent(sessionId: string, listener: (event: RuntimeRemoteEvent) => void): () => void {
+    this.closed = false
+    let stream = this.streams.get(sessionId)
+    if (!stream) {
+      stream = {
+        listeners: new Set(), socket: null, cursorSeq: 0, seenIds: new Set(),
+        buffering: true, liveBuffer: [], reconnectTimer: null, attempt: 0, generation: 0, closed: false,
+      }
+      this.streams.set(sessionId, stream)
+      void this.openStreamSocket(sessionId, stream)
+    }
+    stream.listeners.add(listener)
+    return () => {
+      stream.listeners.delete(listener)
+      if (stream.listeners.size === 0) this.teardownStream(sessionId, stream)
+    }
+  }
+
+  private async resolveRemoteToken(): Promise<string | undefined> {
+    const opts = this.remoteOptions
+    const provider = opts.getToken ?? (opts.fetchImpl ? undefined : defaultTokenProvider)
+    return opts.token ?? (provider ? await provider() : undefined)
+  }
+
+  private wsUrlFor(sessionId: string): string {
+    const base = new URL(this.remoteOptions.baseUrl)
+    base.protocol = base.protocol === 'https:' ? 'wss:' : 'ws:'
+    const prefix = base.pathname.replace(/\/$/, '')
+    const apiPrefix = prefix.endsWith('/api') ? prefix.slice(0, -4) : prefix
+    return `${base.origin}${apiPrefix}/ws/chat/${encodeURIComponent(sessionId)}`
+  }
+
+  private async openStreamSocket(sessionId: string, stream: RemoteSessionStream): Promise<void> {
+    if (this.closed || stream.closed) return
+    if (stream.reconnectTimer) { clearTimeout(stream.reconnectTimer); stream.reconnectTimer = null }
+    const gen = ++stream.generation
+    const token = await this.resolveRemoteToken()
+    if (this.closed || stream.closed || gen !== stream.generation) return
+    const factory = this.remoteOptions.webSocketFactory ?? ((url: string, protocols?: string[]) => new WebSocket(url, protocols) as unknown as WebSocketLike)
+    const socket = factory(this.wsUrlFor(sessionId), token ? [token] : [])
+    stream.socket = socket
+    stream.buffering = true
+
+    socket.onopen = () => {
+      if (stream.closed || this.closed || gen !== stream.generation) return
+      stream.attempt = 0
+      void this.resyncStream(sessionId, stream, gen)
+    }
+    socket.onmessage = (event) => {
+      if (stream.closed || this.closed || gen !== stream.generation) return
+      const item = parseRemoteEvent(event?.data ?? (event as { data?: unknown })?.data)
+      if (!item) return
+      if (stream.buffering) {
+        stream.liveBuffer.push(item)
+        return
+      }
+      this.deliverRemoteEvents(stream, [item])
+    }
+    const onDead = () => {
+      if (stream.closed || this.closed || gen !== stream.generation) return
+      if (stream.socket === socket) stream.socket = null
+      this.scheduleStreamReconnect(sessionId, stream)
+    }
+    socket.onerror = onDead
+    socket.onclose = onDead
+  }
+
+  private scheduleStreamReconnect(sessionId: string, stream: RemoteSessionStream): void {
+    if (stream.closed || this.closed) return
+    stream.buffering = true
+    stream.liveBuffer = []
+    if (this.remoteOptions.autoReconnect === false || stream.reconnectTimer) return
+    const base = this.remoteOptions.reconnectDelayMs ?? 500
+    const delay = base * Math.min(2 ** stream.attempt, 8)
+    stream.attempt += 1
+    stream.reconnectTimer = setTimeout(() => {
+      stream.reconnectTimer = null
+      void this.openStreamSocket(sessionId, stream)
+    }, delay)
+  }
+
+  private async resyncStream(sessionId: string, stream: RemoteSessionStream, gen: number): Promise<void> {
+    const opts = this.remoteOptions
+    const fetchImpl = opts.fetchImpl ?? ((input: string, init?: RequestInit) => fetch(input, init))
+    const token = await this.resolveRemoteToken()
+    if (stream.closed || this.closed || gen !== stream.generation) return
+    const params = new URLSearchParams({ after: String(stream.cursorSeq) })
+    if (stream.epoch) params.set('epoch', stream.epoch)
+    let replayed: RuntimeRemoteEvent[] = []
+    try {
+      const headers: Record<string, string> = { Accept: 'application/json' }
+      if (token) headers['X-Maxma-Token'] = token
+      const res = await fetchImpl(`${opts.baseUrl}/runtime/${encodeURIComponent(sessionId)}/events?${params.toString()}`, { headers })
+      if (res.ok) {
+        const body = await res.json() as {
+          events?: Array<Record<string, unknown>>
+          snapshot?: { eventEpoch?: unknown; eventSeq?: unknown }
+          reset?: boolean
+        }
+        const snapEpoch = typeof body.snapshot?.eventEpoch === 'string' ? body.snapshot.eventEpoch : undefined
+        if (body.reset && snapEpoch) {
+          stream.epoch = snapEpoch
+          stream.cursorSeq = 0
+          stream.seenIds.clear()
+          stream.liveBuffer = []
+        }
+        replayed = (body.events ?? []).map(parseReplayEvent).filter((e): e is RuntimeRemoteEvent => e !== null)
+      }
+    } catch { /* 网络异常留待下次重连回放 */ }
+    if (stream.closed || this.closed || gen !== stream.generation) return
+    const buffered = stream.liveBuffer
+    stream.liveBuffer = []
+    stream.buffering = false
+    this.deliverRemoteEvents(stream, [...replayed, ...buffered])
+  }
+
+  private deliverRemoteEvents(stream: RemoteSessionStream, items: RuntimeRemoteEvent[]): void {
+    const sorted = [...items].sort((a, b) => a.seq - b.seq)
+    for (const item of sorted) {
+      const id = `${item.eventEpoch ?? stream.epoch ?? ''}:${item.seq}`
+      if (stream.seenIds.has(id)) continue
+      if (stream.epoch && item.eventEpoch && item.eventEpoch !== stream.epoch) continue
+      if (!stream.epoch && item.eventEpoch) stream.epoch = item.eventEpoch
+      stream.seenIds.add(id)
+      if (item.seq > stream.cursorSeq) stream.cursorSeq = item.seq
+      if (stream.seenIds.size > 4000) {
+        const oldest = stream.seenIds.values().next().value
+        if (oldest !== undefined) stream.seenIds.delete(oldest)
+      }
+      for (const listener of stream.listeners) {
+        try { listener(item) } catch { /* 订阅方异常不阻断流 */ }
+      }
+    }
+  }
+
+  private teardownStream(sessionId: string, stream: RemoteSessionStream): void {
+    stream.closed = true
+    stream.generation += 1
+    if (stream.reconnectTimer) { clearTimeout(stream.reconnectTimer); stream.reconnectTimer = null }
+    const socket = stream.socket
+    stream.socket = null
+    if (socket) {
+      socket.onopen = null
+      socket.onmessage = null
+      socket.onerror = null
+      socket.onclose = null
+      try { socket.close(1000, 'unsubscribe') } catch { /* ignore */ }
+    }
+    if (this.streams.get(sessionId) === stream) this.streams.delete(sessionId)
+  }
+
+  override async close(): Promise<void> {
+    this.closed = true
+    for (const [sessionId, stream] of this.streams) this.teardownStream(sessionId, stream)
+    this.streams.clear()
+    await super.close()
   }
 }
 
-interface WebSocketLike {
+function parseReplayEvent(raw: Record<string, unknown>): RuntimeRemoteEvent | null {
+  const seq = Number(raw.seq)
+  if (!Number.isFinite(seq)) return null
+  const eventEpoch = typeof raw.eventEpoch === 'string' ? raw.eventEpoch : undefined
+  return {
+    type: String(raw.type ?? 'unknown'),
+    ...(raw.payload !== undefined ? { payload: raw.payload } : {}),
+    seq,
+    ...(eventEpoch ? { eventEpoch } : {}),
+    raw,
+  }
+}
+
+function parseRemoteEvent(data: unknown): RuntimeRemoteEvent | null {
+  try {
+    const parsed = JSON.parse(typeof data === 'string' ? data : String(data)) as Record<string, unknown> | null
+    if (!parsed || typeof parsed !== 'object') return null
+    const rt = (parsed.runtime && typeof parsed.runtime === 'object' ? parsed.runtime : null) as { seq?: unknown; eventEpoch?: unknown } | null
+    const seq = Number(rt?.seq ?? parsed.seq)
+    if (!Number.isFinite(seq)) return null
+    const eventEpoch = typeof rt?.eventEpoch === 'string' ? rt.eventEpoch
+      : typeof parsed.eventEpoch === 'string' ? parsed.eventEpoch : undefined
+    return {
+      type: String(parsed.type ?? 'unknown'),
+      ...(parsed.payload !== undefined ? { payload: parsed.payload } : {}),
+      seq,
+      ...(eventEpoch ? { eventEpoch } : {}),
+      raw: parsed,
+    }
+  } catch {
+    return null
+  }
+}
+
+export interface WebSocketLike {
   readyState: number
   onopen: ((event?: unknown) => void) | null
   onmessage: ((event: { data: unknown }) => void) | null
@@ -354,8 +607,8 @@ export async function fetchProcessHealth(transport: RuntimeTransport): Promise<P
   return Array.isArray(list) ? (list as ProcessHealth[]) : []
 }
 
-export async function restartRuntimeProcess(transport: RuntimeTransport, name: ProcessName): Promise<ProcessHealth | undefined> {
-  const result = await transport.send(PROCESS_TRANSPORT_METHODS.restart, { name })
+export async function restartRuntimeProcess(transport: RuntimeTransport, name: ProcessName, sessionId?: string): Promise<ProcessHealth | undefined> {
+  const result = await transport.send(PROCESS_TRANSPORT_METHODS.restart, { name, ...(sessionId ? { sessionId } : {}) })
   const record = result as { process?: ProcessHealth; processes?: ProcessHealth[] } | null
   if (record?.process) return record.process
   if (Array.isArray(record?.processes)) return record.processes.find((item) => item.name === name)

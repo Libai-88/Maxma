@@ -53,6 +53,10 @@ export interface CanvasToolContext {
   sendEvent: (sessionId: string, event: { type: string; payload: Record<string, unknown> }) => void;
   /** 读取会话实时权限档位（capability_get 用来判断写入是否需要审批）。 */
   getPermissionMode?: () => string;
+  /** 会话实时消息（object_search 的 kind=conversation 检索早期对话）。 */
+  getSessionMessages?: () => unknown[];
+  /** 完整分支时间线（含压缩前历史，由 sessionManager 分支 entries 转换）。 */
+  getSessionTimeline?: () => unknown[];
 }
 
 function checkCanvasPath(
@@ -349,7 +353,7 @@ export function canvasExportTool(context: CanvasToolContext): MaxmaToolDescripto
     name: "canvas_export",
     label: "导出设计画布",
     description:
-      "导出画板 PNG 供视觉检查（默认 canvas-exports/）。",
+      "导出画板 PNG 供视觉检查。",
     parameters: {
       type: "object",
       properties: {

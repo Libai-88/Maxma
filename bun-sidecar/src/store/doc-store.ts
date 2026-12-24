@@ -32,7 +32,7 @@ export interface SaveDocumentResult {
   saved: boolean;
   document?: StoredDocument;
   changed?: boolean;
-  reason?: "invalid" | "stale_revision" | "conflict" | "disabled";
+  reason?: "invalid" | "stale_revision" | "conflict" | "disabled" | "object_sync_failed";
   currentRevision?: number;
 }
 
@@ -139,7 +139,8 @@ export function saveDocument(input: SaveDocumentInput): SaveDocumentResult {
   const legacy = input.kind === "deck" && docSourceMode() === "legacy";
   if (!legacy) ensureSchema();
   const db = openAgentStoreDb();
-  const result = db.transaction((): SaveDocumentResult => {
+  try {
+    const result = db.transaction((): SaveDocumentResult => {
     const existing = legacy ? loadLegacyDeckDocument(input.sessionId) : loadUnifiedDocument(input.sessionId, input.kind);
     const id = input.id || existing?.id || documentId(input.sessionId, input.kind);
     const byId = sqliteGet<{ session_id: string; kind?: string }>(db, legacy ? "SELECT session_id FROM decks WHERE id=?" : "SELECT session_id, kind FROM docs WHERE id=?", id);
@@ -166,18 +167,18 @@ export function saveDocument(input: SaveDocumentInput): SaveDocumentResult {
     db.run("INSERT INTO docs (id, session_id, kind, revision, updated_at, payload) VALUES (?, ?, ?, ?, ?, ?) " +
       "ON CONFLICT(id) DO UPDATE SET revision = excluded.revision, updated_at = excluded.updated_at, payload = excluded.payload",
       [id, input.sessionId, input.kind, revision, updatedAt, payload]);
-    return { saved: true, changed: true, document: { id, kind: input.kind, sessionId: input.sessionId, revision, updatedAt, payload: body } };
+    const document = { id, kind: input.kind, sessionId: input.sessionId, revision, updatedAt, payload: body };
+    // 业务文档与对象图投影同一事务提交：投影失败整笔回滚，杜绝 docs 新而 objects 旧。
+    // shadow 读路径做新旧对账，off 模式 graphEnabled() 为 false 跳过投影保持旧行为。
+    if (graphEnabled()) syncDocumentObject(document);
+    return { saved: true, changed: true, document };
   }).immediate();
   if (legacy) return result;
-  try {
-    if (result.document) db.transaction(() => {
-      const current = loadUnifiedDocument(input.sessionId, input.kind);
-      if (current?.revision === result.document?.revision && current) syncDocumentObject(current);
-    }).immediate();
-  } catch (error) {
-    console.warn(`[object-graph] 文档索引写入失败（${input.sessionId.slice(0, 8)}）：${String(error)}`);
-  }
   return result;
+  } catch (error) {
+    console.warn(`[object-graph] 文档与对象索引原子写入失败（${input.sessionId.slice(0, 8)}），已回滚：${String(error)}`);
+    return { saved: false, reason: "object_sync_failed" };
+  }
 }
 
 export function listDocumentObjects(sessionId: string, options?: ObjectListOptions): MaxmaObject[] {
@@ -225,14 +226,14 @@ export function deleteSessionDocuments(sessionId: string): number {
   ensureSchema();
   const db = openAgentStoreDb();
   const docs = sqliteAll<{ id: string }>(db, "SELECT id FROM docs WHERE session_id=?", sessionId);
-  const deleted = Number(db.run("DELETE FROM docs WHERE session_id = ?", [sessionId]).changes ?? 0);
-  if (graphEnabled()) {
-    try {
+  return db.transaction(() => {
+    const deleted = Number(db.run("DELETE FROM docs WHERE session_id = ?", [sessionId]).changes ?? 0);
+    if (graphEnabled()) {
       for (const { id } of docs) {
         deleteObject(id, sessionId);
         deleteObject(`${id}:runbook`, sessionId);
       }
-    } catch (error) { console.warn(`[object-graph] Document cleanup failed: ${String(error)}`); }
-  }
-  return deleted;
+    }
+    return deleted;
+  }).immediate();
 }

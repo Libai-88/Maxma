@@ -20,6 +20,11 @@ import { handleDeletePersistedSession, handleListPersistedSessions } from "./ker
 import { PI_RPC_METHODS } from "./kernel/pi-contract";
 import { rejectPendingPiPlansForSession, type PiPendingPlan } from "./kernel/plan";
 import type { RpcRequest } from "./rpc-types";
+import { deckCommandBroker } from "./tools/deck-broker";
+import { canvasCommandBroker } from "./tools/canvas-broker";
+import { rejectPendingAskUser } from "./tools/ask-user";
+import { checkWorkerSessionScope, isWorkerSessionScopedMethod, startParentWatchdog, workerScopeSessionId, withWorkerSessionScopeParams } from "./worker/worker-scope";
+import { ensureScopedWorkerSession, ensureWorkerMirror, handleWorkerLocalRpc, stopWorkerMirrors } from "./worker/worker-local-rpc";
 
 /** 会话表与在途计划审批（kernel 桥经 deps 注入；测试可经 handleRpcRequest 覆盖）。 */
 const piSessions = new Map<string, PiSessionRecord>();
@@ -35,12 +40,42 @@ function bridgeDeps() {
 
 export async function handleRpcRequest(req: RpcRequest): Promise<void> {
   const { method, id } = req;
-  const params = (req.params ?? {}) as Record<string, any>;
+  let params = (req.params ?? {}) as Record<string, any>;
+  const scopedSid = workerScopeSessionId();
+
+  if (scopedSid) {
+    const guard = checkWorkerSessionScope(method, params, scopedSid);
+    if (!guard.ok) {
+      sendError(id, `${guard.code}: ${guard.message}`);
+      return;
+    }
+    if (method === "worker_configure") {
+      await handleWorkerLocalRpc(bridgeDeps(), method, params, id);
+      return;
+    }
+    if (method === "worker_shutdown") {
+      send(id, { ok: true });
+      setTimeout(shutdown, 25);
+      return;
+    }
+    if (method !== "create_session" && isWorkerSessionScopedMethod(method)) {
+      params = withWorkerSessionScopeParams(params, scopedSid);
+      if (!piSessions.has(scopedSid)) {
+        const loaded = await ensureScopedWorkerSession(bridgeDeps(), scopedSid, undefined, method === "prompt");
+        if (!loaded.ok) {
+          sendError(id, loaded.error ?? `Session not found: ${scopedSid}`);
+          return;
+        }
+      }
+    }
+    if (await handleWorkerLocalRpc(bridgeDeps(), method, params, id)) return;
+  }
 
   if (method === "create_session") {
     // 引擎：pi（唯一）。MAXMA_AGENT_ENGINE 回退开关已随 OMP 移除；如需
     // 回滚旧内核请使用 git 历史中的双引擎版本。
     await handlePiCreateSession(bridgeDeps(), params, id);
+    if (scopedSid && piSessions.has(scopedSid)) ensureWorkerMirror(bridgeDeps(), scopedSid, piSessions.get(scopedSid)!);
     return;
   }
 
@@ -82,18 +117,33 @@ export async function handleRpcRequest(req: RpcRequest): Promise<void> {
   sendError(id, `Unknown method: ${method}`);
 }
 
-function shutdown() {
+export function __registerBridgeRecordForTest(sessionId: string, record: PiSessionRecord): void {
+  piSessions.set(sessionId, record);
+}
+
+export function cleanupBridgeSessions(reason = "shutdown"): void {
+  stopWorkerMirrors();
   for (const [sid, record] of piSessions) {
     try {
       record.unsubscribe();
-      record.approvalGate.rejectAll("shutdown");
+      record.approvalGate.rejectAll(reason);
       rejectPendingPiPlansForSession(pendingPlans, sid);
+      deckCommandBroker.cancelSession(sid);
+      canvasCommandBroker.cancelSession(sid);
+      rejectPendingAskUser(sid, reason);
       record.session.dispose();
     } catch {
       // best-effort cleanup
     }
   }
   piSessions.clear();
+}
+
+let shutdownStarted = false;
+function shutdown() {
+  if (shutdownStarted) return;
+  shutdownStarted = true;
+  cleanupBridgeSessions("shutdown");
   rl.close();
   process.exit(0);
 }
@@ -120,4 +170,9 @@ if (import.meta.main || process.env.MAXMA_SIDECAR_COMPILED === "1") {
 
   process.on("SIGTERM", shutdown);
   process.on("SIGINT", shutdown);
+  const parentPid = Number(process.env.MAXMA_WORKER_PARENT_PID);
+  if (workerScopeSessionId() && Number.isInteger(parentPid) && parentPid > 0) {
+    const checkMs = Number(process.env.MAXMA_WORKER_PARENT_CHECK_MS);
+    startParentWatchdog(parentPid, () => shutdown(), Number.isFinite(checkMs) && checkMs >= 50 ? { intervalMs: checkMs } : {});
+  }
 }

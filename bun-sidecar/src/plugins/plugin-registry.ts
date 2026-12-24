@@ -10,33 +10,26 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { setCapabilityOverlayProvider } from "../kernel/capability-registry";
-import { DEFAULT_RESULT_MAX_CHARS } from "../tools/result-projection";
 import { buildPluginCapabilityOverlay } from "./plugin-capability-overlay";
 import type { MaxmaToolDescriptor } from "../tools/descriptor";
 import {
   PLUGIN_API_VERSION,
   PluginLoadError,
   validatePluginManifest,
-  validatePluginToolDescriptor,
   type CapabilityRegistration,
-  type CapabilityRegistry,
   type DocRegistration,
-  type DocsRegistry,
   type MaxmaPlugin,
   type MaxmaPluginManifest,
-  type ObjectRegistry,
-  type ObjectTypeRegistration,
-  type PaneRegistration,
-  type PaneRegistry,
   type PluginContributionSet,
-  type RegisteredTool,
+  type PluginLoadErrorCode,
   type RouteRegistration,
-  type RouteRegistry,
-  type ToolRegistrationOptions,
-  type ToolRegistry,
 } from "./plugin-contract";
+import { createContributionStaging, diffContributions, emptyContributionSet, runPluginRegistrationHooks } from "./plugin-staging";
+import type { PluginCheckIssue, PluginSdkStrictMode } from "./plugin-boundary";
 import {
   BUILTIN_CAPABILITY_PLUGINS,
+  getPluginBoundaryDiagnostics,
+  loadTrustedPluginFromDir,
   loadTrustedPluginsFromDir,
   orderPluginIdsByDependencies,
   type PluginLoadItem,
@@ -62,6 +55,8 @@ export interface PluginRecordView {
   status: PluginRuntimeStatus;
   error?: { code: string; message: string };
   manifest: MaxmaPluginManifest;
+  /** 边界/目录权限静态检查发现的问题（shadow 模式下仍可加载，但会在此列出）。 */
+  diagnostics?: PluginCheckIssue[];
   registered: {
     capabilities: string[];
     tools: string[];
@@ -84,12 +79,24 @@ interface InternalRecord {
   status: PluginRuntimeStatus;
   error?: { code: string; message: string };
   contributions: PluginContributionSet;
+  diagnostics?: PluginCheckIssue[];
   loadedAt?: number;
 }
 
 export interface PluginRegistryOptions {
   storePath?: string | null;
   trustedDir?: string | null;
+}
+
+export interface PluginContributionDiff {
+  tools: { added: string[]; removed: string[] };
+  panes: { added: string[]; removed: string[] };
+  capabilities: { added: string[]; removed: string[] };
+}
+
+export interface PluginReloadResult {
+  plugin: PluginRecordView;
+  diff: PluginContributionDiff;
 }
 
 export interface DisabledContributionSets {
@@ -100,10 +107,6 @@ export interface DisabledContributionSets {
   objectTypes: string[];
 }
 
-
-function emptyContributions(): PluginContributionSet {
-  return { capabilities: [], tools: [], objects: [], routes: [], panes: [], docs: [] };
-}
 
 /** 注册表总开关：MAXMA_PLUGIN_REGISTRY=off 时完全回退旧行为（全部内置可用、不裁剪）。 */
 export function isPluginRegistryEnabled(): boolean {
@@ -264,7 +267,8 @@ export class PluginRegistry {
           ...(item.originDir ? { originDir: item.originDir } : {}),
           enabled,
           status: enabled ? "loaded" : "disabled",
-          contributions: emptyContributions(),
+          contributions: emptyContributionSet(),
+          ...(item.diagnostics?.length ? { diagnostics: item.diagnostics } : {}),
         };
         if (existing) this.records.delete(manifest.id);
         this.records.set(manifest.id, record);
@@ -331,16 +335,15 @@ export class PluginRegistry {
       }
     }
 
-    const staging = emptyContributions();
+    const staging = emptyContributionSet();
     const plugin = record.plugin;
-    const registries = this.buildValidatingRegistries(record, staging);
+    const registries = createContributionStaging(manifest, {
+      source: record.source,
+      staging,
+      isToolNameTaken: (name) => this.isToolNameTakenByOther(manifest.id, name),
+    }).registries;
     try {
-      plugin?.registerCapabilities?.(registries.capabilities);
-      plugin?.registerTools?.(registries.tools);
-      plugin?.registerObjects?.(registries.objects);
-      plugin?.registerRoutes?.(registries.routes);
-      plugin?.registerPanes?.(registries.panes);
-      plugin?.registerDocs?.(registries.docs);
+      runPluginRegistrationHooks(plugin, registries);
     } catch (error) {
       const code = error instanceof PluginLoadError ? error.code : "PLUGIN_LOAD_FAILED";
       const message = error instanceof Error ? error.message : String(error);
@@ -357,101 +360,113 @@ export class PluginRegistry {
   private failRecord(record: InternalRecord, code: string, message: string): void {
     record.status = code === "PLUGIN_API_INCOMPATIBLE" ? "incompatible" : "failed";
     record.error = { code, message };
-    record.contributions = emptyContributions();
+    record.contributions = emptyContributionSet();
   }
 
-  private buildValidatingRegistries(record: InternalRecord, staging: PluginContributionSet): {
-    capabilities: CapabilityRegistry; tools: ToolRegistry; objects: ObjectRegistry;
-    routes: RouteRegistry; panes: PaneRegistry; docs: DocsRegistry;
-  } {
-    const { manifest } = record;
-    const capabilities: CapabilityRegistry = {
-      register: (cap) => {
-        if (!manifest.capabilities.includes(cap.id)) {
-          throw new PluginLoadError("PLUGIN_CAPABILITY_UNDECLARED", `插件 ${manifest.id} 未在 manifest.capabilities 声明能力 ${cap.id}`, manifest.id);
-        }
-        if (staging.capabilities.some((item) => item.id === cap.id)) {
-          throw new PluginLoadError("PLUGIN_CAPABILITY_UNDECLARED", `插件 ${manifest.id} 重复注册能力 ${cap.id}`, manifest.id);
-        }
-        staging.capabilities.push({
-          ...cap,
-          tools: cap.tools ? [...cap.tools] : undefined,
-          objectTypes: cap.objectTypes ? [...cap.objectTypes] : undefined,
-          permissions: cap.permissions ? [...cap.permissions] : undefined,
-        });
-      },
-      list: () => [...staging.capabilities],
-    };
+  private isToolNameTakenByOther(pluginId: string, name: string): boolean {
+    return [...this.records.values()].some((other) =>
+      other.id !== pluginId && this.isEffectivelyEnabled(other.id)
+      && other.contributions.tools.some((item) => item.descriptor.name === name));
+  }
 
-    const tools: ToolRegistry = {
-      register: (descriptor, options?: ToolRegistrationOptions) => {
-        const name = descriptor?.name ?? "";
-        if (!manifest.tools?.includes(name)) {
-          throw new PluginLoadError("PLUGIN_TOOL_UNDECLARED", `插件 ${manifest.id} 未在 manifest.tools 声明工具 ${name || "(空)"}`, manifest.id);
-        }
-        validatePluginToolDescriptor(descriptor);
-        const duplicateExternal = [...this.records.values()].some((other) =>
-          other.id !== manifest.id && this.isEffectivelyEnabled(other.id)
-          && other.contributions.tools.some((item) => item.descriptor.name === name));
-        if (duplicateExternal || staging.tools.some((item) => item.descriptor.name === name)) {
-          throw new PluginLoadError("PLUGIN_TOOL_UNDECLARED", `插件工具 ${name} 与另一已启用插件冲突或重复注册`, manifest.id);
-        }
-        const requestedBudget = descriptor.resultBudget?.maxChars ?? DEFAULT_RESULT_MAX_CHARS;
-        const maxChars = Math.max(1000, Math.min(DEFAULT_RESULT_MAX_CHARS, Math.floor(requestedBudget)));
-        const wrapped: MaxmaToolDescriptor = {
-          ...descriptor,
-          resultBudget: { ...descriptor.resultBudget, maxChars },
-        };
-        // 外部插件工具强制 deferred；内置元数据注册可显式指定但默认也是 deferred。
-        const deferred = record.source === "builtin" ? (options?.deferred ?? true) : true;
-        staging.tools.push({ descriptor: wrapped, deferred, summary: options?.summary ?? descriptor.description.slice(0, 160) });
-      },
-      list: () => [...staging.tools],
-    };
+  private assertNoActiveDependents(id: string, consequence: string): void {
+    const dependents = [...this.records.values()]
+      .filter((other) => other.id !== id && other.enabled && this.isEffectivelyEnabled(other.id) && (other.manifest.dependencies ?? []).includes(id))
+      .map((other) => other.id);
+    if (dependents.length) {
+      throw new PluginLoadError(
+        "PLUGIN_DEPENDENCY_IN_USE",
+        `插件 ${id} 仍被启用中的插件依赖（${dependents.join("、")}），${consequence}`,
+        id,
+        { dependents },
+      );
+    }
+  }
 
-    const objects: ObjectRegistry = {
-      register: (obj: ObjectTypeRegistration) => {
-        if (!manifest.objectTypes?.includes(obj.type)) {
-          throw new PluginLoadError("PLUGIN_OBJECT_UNDECLARED", `插件 ${manifest.id} 未在 manifest.objectTypes 声明对象类型 ${obj.type}`, manifest.id);
-        }
-        if (!staging.objects.some((item) => item.type === obj.type)) staging.objects.push({ ...obj });
-      },
-      list: () => [...staging.objects],
-    };
+  /** 卸载单个受信任插件（内置插件与仍被启用插件依赖的插件拒绝卸载）。 */
+  unloadPlugin(id: string): PluginRecordView {
+    const record = this.records.get(id);
+    if (!record) throw new PluginLoadError("PLUGIN_NOT_FOUND", `能力插件 ${id} 不存在`, id);
+    if (record.builtin) throw new PluginLoadError("PLUGIN_NOT_LOADABLE", `内置能力插件 ${id} 不支持卸载`, id);
+    this.assertNoActiveDependents(id, "不能卸载");
+    this.records.delete(id);
+    this.bump();
+    return this.toView(record);
+  }
 
-    const routes: RouteRegistry = {
-      register: (route: RouteRegistration) => {
-        if (!manifest.scopes.includes("backend") || !route.path.startsWith("/api/") || !/^[A-Z]+$/.test(route.method)) {
-          throw new PluginLoadError("PLUGIN_ROUTE_UNDECLARED", `插件 ${manifest.id} 注册路由需声明 backend scope、合法 HTTP 方法与 /api/ 路径`, manifest.id);
-        }
-        staging.routes.push({ ...route });
-      },
-      list: () => [...staging.routes],
-    };
+  /**
+   * 原子重载单个受信任插件：新实例的导入与全部注册钩子都在注册表状态之外完成，
+   * 只有全部校验通过才替换该插件的贡献。任一环节失败（导入抛错、清单非法、
+   * 声明校验不通过、依赖拓扑冲突、边界/权限检查在 on 模式拒绝）都抛 PluginLoadError
+   * 并完整保留旧实例、旧工具/面板/能力与旧状态，其他插件不受影响。
+   */
+  async reloadTrustedPlugin(id: string, options: { strictMode?: PluginSdkStrictMode } = {}): Promise<PluginReloadResult> {
+    const existing = this.records.get(id);
+    if (!existing) throw new PluginLoadError("PLUGIN_NOT_FOUND", `能力插件 ${id} 不存在`, id);
+    if (existing.builtin || existing.source !== "trusted") {
+      throw new PluginLoadError("PLUGIN_NOT_LOADABLE", `内置或非受信任目录插件 ${id} 不支持单独热重载`, id);
+    }
+    if (!existing.originDir) throw new PluginLoadError("PLUGIN_NOT_LOADABLE", `插件 ${id} 缺少来源目录，无法热重载`, id);
 
-    const panes: PaneRegistry = {
-      register: (pane: PaneRegistration) => {
-        if (!manifest.panes?.includes(pane.id)) {
-          throw new PluginLoadError("PLUGIN_PANE_UNDECLARED", `插件 ${manifest.id} 未在 manifest.panes 声明面板 ${pane.id}`, manifest.id);
-        }
-        if (!staging.panes.some((item) => item.id === pane.id)) staging.panes.push({ ...pane });
-      },
-      list: () => [...staging.panes],
-    };
+    const outcome = await loadTrustedPluginFromDir(existing.originDir, {
+      ...(options.strictMode ? { strictMode: options.strictMode } : {}),
+    });
+    if (!outcome.ok) {
+      const primary = outcome.failures[0] ?? { code: "PLUGIN_LOAD_FAILED", message: "插件加载失败" };
+      throw new PluginLoadError(primary.code as PluginLoadErrorCode, primary.message, id);
+    }
 
-    const docs: DocsRegistry = {
-      register: (doc: DocRegistration) => {
-        const allowedByCapability = Boolean(doc.capabilityId && manifest.capabilities.includes(doc.capabilityId));
-        const allowedById = doc.id.startsWith(`${manifest.id}.`) || doc.id.startsWith(`${manifest.id}:`);
-        if (!doc.title || (!allowedByCapability && !allowedById)) {
-          throw new PluginLoadError("PLUGIN_DOCS_UNDECLARED", `插件 ${manifest.id} 注册的文档 ${doc.id} 未归属其声明的 capability 或插件前缀`, manifest.id);
-        }
-        staging.docs.push({ ...doc });
-      },
-      list: () => [...staging.docs],
-    };
+    const candidate = outcome.plugin;
+    const manifest = validatePluginManifest(candidate.manifest, PLUGIN_API_VERSION);
+    if (manifest.id !== id) {
+      throw new PluginLoadError("PLUGIN_ID_MISMATCH", `插件 ${id} 的目录现在导出 manifest.id ${manifest.id}，热重载已拒绝`, id);
+    }
+    for (const dep of manifest.dependencies ?? []) {
+      const depRecord = this.records.get(dep);
+      if (!depRecord) {
+        throw new PluginLoadError("PLUGIN_DEPENDENCY_MISSING", `插件 ${id} 依赖的插件 ${dep} 未加载`, id);
+      }
+      if (depRecord.status === "failed" || depRecord.status === "incompatible") {
+        throw new PluginLoadError("PLUGIN_DEPENDENCY_UNAVAILABLE", `插件 ${id} 的依赖 ${dep} 未就绪（${depRecord.status}）`, id);
+      }
+    }
+    const knownIds = new Set(this.records.keys());
+    const beforeErrors = orderPluginIdsByDependencies(
+      [...this.records.values()].filter((record) => record.status !== "incompatible").map((record) => record.manifest),
+      knownIds,
+    ).errors;
+    const afterErrors = orderPluginIdsByDependencies(
+      [...this.records.values()]
+        .filter((record) => record.status !== "incompatible")
+        .map((record) => (record.id === id ? manifest : record.manifest)),
+      knownIds,
+    ).errors;
+    for (const [depId, error] of afterErrors) {
+      if (beforeErrors.has(depId)) continue;
+      throw new PluginLoadError(error.code, `热重载 ${id} 会破坏依赖拓扑：${error.message}`, id);
+    }
 
-    return { capabilities, tools, objects, routes, panes, docs };
+    const { staging, registries } = createContributionStaging(manifest, {
+      source: "trusted",
+      isToolNameTaken: (name) => this.isToolNameTakenByOther(id, name),
+    });
+    try {
+      runPluginRegistrationHooks(candidate, registries);
+    } catch (error) {
+      const code = error instanceof PluginLoadError ? error.code : "PLUGIN_LOAD_FAILED";
+      throw new PluginLoadError(code, error instanceof Error ? error.message : String(error), id);
+    }
+
+    const diff = diffContributions(existing.contributions, staging);
+    existing.plugin = candidate;
+    existing.manifest = manifest;
+    existing.contributions = staging;
+    existing.diagnostics = outcome.diagnostics.length ? outcome.diagnostics : undefined;
+    delete existing.error;
+    existing.status = existing.enabled ? "loaded" : "disabled";
+    existing.loadedAt = Date.now();
+    this.bump();
+    return { plugin: this.toView(existing), diff };
   }
 
   recordLoadFailure(input: {
@@ -475,7 +490,7 @@ export class PluginRegistry {
       enabled: this.overrides[input.id] ?? true,
       status: input.status,
       error: { code: input.code, message: input.message },
-      contributions: emptyContributions(),
+      contributions: emptyContributionSet(),
     };
     this.records.set(input.id, record);
     this.bump();
@@ -632,6 +647,7 @@ export class PluginRegistry {
 
   private toView(record: InternalRecord): PluginRecordView {
     const tools = record.contributions.tools.map((item) => item.descriptor.name);
+    const diagnostics = record.diagnostics ?? getPluginBoundaryDiagnostics()[record.id];
     return {
       id: record.id,
       title: record.manifest.title,
@@ -646,6 +662,7 @@ export class PluginRegistry {
       status: record.status,
       ...(record.error ? { error: record.error } : {}),
       manifest: record.manifest,
+      ...(diagnostics?.length ? { diagnostics } : {}),
       registered: {
         capabilities: record.contributions.capabilities.map((item) => item.id),
         tools,

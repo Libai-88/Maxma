@@ -23,6 +23,7 @@ import {
 } from "../../services/agent-workspace";
 import { ensureLiveSession } from "../../services/session-rehydrate";
 import type { SessionRuntimeRegistry } from "../../services/session-runtime";
+import { sessionWorkerMode } from "../../services/session-worker-runner";
 
 /** Bun 后端的会话注册表（kernel 桥经 deps 注入）。 */
 export interface SessionHub {
@@ -30,6 +31,9 @@ export interface SessionHub {
   sessions: Map<string, PiSessionRecord>;
   pendingPlans: Map<string, PiPendingPlan>;
   runtimeRegistry?: SessionRuntimeRegistry;
+  /** 进程模式注入：会话 RPC 经 SessionWorkerRunner 路由到对应 Worker 子进程。 */
+  externalCallRpc?: (method: string, params: Record<string, unknown>) => Promise<{ ok: boolean; result?: unknown; error?: string }>;
+  externalEnsureSession?: (sessionId: string) => Promise<{ ok: boolean; error?: string }>;
 }
 
 export interface SessionsDeps {
@@ -111,6 +115,11 @@ export function callRpc<T>(
   method: string,
   params: Record<string, unknown>,
 ): Promise<RpcResult<T>> {
+  if (sessionWorkerMode() === "process" && deps.hub.externalCallRpc) {
+    return deps.hub.externalCallRpc(method, params).then((r) => r.ok
+      ? { ok: true, result: r.result as T }
+      : { ok: false, error: r.error ?? "RPC failed" });
+  }
   return new Promise((resolve) => {
     const io: PiBridgeIo = {
       send: (id, result) => {

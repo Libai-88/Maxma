@@ -441,12 +441,12 @@ async function main() {
     mainCdp.ev(async ({ sid, t }) => {
       const doc = await fetch(`/api/docs/deck?session_id=${encodeURIComponent(sid)}`, { headers: { 'X-Maxma-Token': t } }).then((r) => r.json());
       const objs = await fetch(`/api/objects?session_id=${encodeURIComponent(sid)}`, { headers: { 'X-Maxma-Token': t } }).then((r) => r.json());
-      return { rev: doc.document?.revision, textHasMark: document.body.innerText.includes('R16-PKG-DUAL-SYNC-MARK') || document.body.innerText.includes('双窗同步标记标题'), objsCount: (objs.objects || []).length };
+      return { rev: doc.document?.revision, textHasMark: document.body.innerText.includes('R16-PKG-DUAL-SYNC-MARK') || document.body.innerText.includes('双窗同步标记标题'), objsCount: (objs.objects || []).length, paneRev: document.querySelector('[data-deck-pane]')?.getAttribute('data-deck-revision'), paneSync: document.querySelector('[data-deck-pane]')?.getAttribute('data-deck-sync') };
     }, { sid: s1, t: cachedToken }),
     popCdp.ev(async ({ sid, t }) => {
       const doc = await fetch(`/api/docs/deck?session_id=${encodeURIComponent(sid)}`, { headers: { 'X-Maxma-Token': t } }).then((r) => r.json());
       const objs = await fetch(`/api/objects?session_id=${encodeURIComponent(sid)}`, { headers: { 'X-Maxma-Token': t } }).then((r) => r.json());
-      return { rev: doc.document?.revision, textHasMark: document.body.innerText.includes('R16-PKG-DUAL-SYNC-MARK') || document.body.innerText.includes('双窗同步标记标题'), objsCount: (objs.objects || []).length };
+      return { rev: doc.document?.revision, textHasMark: document.body.innerText.includes('R16-PKG-DUAL-SYNC-MARK') || document.body.innerText.includes('双窗同步标记标题'), objsCount: (objs.objects || []).length, paneRev: document.querySelector('[data-deck-pane]')?.getAttribute('data-deck-revision'), paneSync: document.querySelector('[data-deck-pane]')?.getAttribute('data-deck-sync') };
     }, { sid: s1, t: cachedToken }),
   ]);
   let mainDomSynced = false;

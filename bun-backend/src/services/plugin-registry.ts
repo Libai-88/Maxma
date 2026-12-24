@@ -83,6 +83,22 @@ export async function reloadCapabilityPlugins() {
   return { ...snapshot, reload: result };
 }
 
+/**
+ * 单插件热重载（只限受信任目录插件）：新实例构建失败时注册表保留旧实例，
+ * 这里只做「调用 + 把新的记录视图与贡献 diff 转出去」。
+ */
+export async function reloadCapabilityPlugin(id: string) {
+  const registry = await ensureCapabilityPluginServiceReady();
+  const result = await registry.reloadTrustedPlugin(id);
+  const health = healthMap().get(id);
+  return {
+    ok: true,
+    plugin: toView(result.plugin, health),
+    diff: result.diff,
+    disabled: registry.getDisabledSets(),
+  };
+}
+
 export function resetCapabilityPluginServiceForTests(): void {
   resetDefaultPluginRegistryForTests();
 }

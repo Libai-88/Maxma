@@ -18,7 +18,7 @@ import { Database } from "bun:sqlite";
 
 import { maxmaDataRoot } from "../kernel/project-paths";
 import { syncMaterialObject, syncDocumentObject } from "./object-adapters";
-import { deleteObject, graphEnabled } from "./object-store";
+import { deleteObject, graphEnabled, graphMode } from "./object-store";
 import { sqliteAll, sqliteGet } from "./sqlite-statements";
 
 export function agentStoreDbPath(): string {
@@ -146,22 +146,29 @@ export function saveDeckSnapshot(sessionId: string, deck: unknown): SaveDeckResu
       return { saved: false, reason: "stale_revision", revision: existing.revision };
     }
     const payload = JSON.stringify(record);
-    db.run(
-      "INSERT INTO decks (id, session_id, revision, updated_at, payload) VALUES (?, ?, ?, ?, ?) " +
-      "ON CONFLICT(id) DO UPDATE SET session_id = excluded.session_id, revision = excluded.revision, " +
-      "updated_at = excluded.updated_at, payload = excluded.payload",
-      [record.id, sessionId, revision, updatedAt, payload],
-    );
-    db.run(
-      "INSERT INTO session_decks (session_id, deck_id, updated_at) VALUES (?, ?, ?) " +
-      "ON CONFLICT(session_id) DO UPDATE SET deck_id = excluded.deck_id, updated_at = excluded.updated_at",
-      [sessionId, record.id, Date.now()],
-    );
-    try {
-      const hasDocs = sqliteGet(db, "SELECT name FROM sqlite_master WHERE type='table' AND name='docs'");
-      const authoritative = hasDocs ? sqliteGet(db, "SELECT revision FROM docs WHERE session_id=? AND kind='deck'", sessionId) : null;
-      if (!authoritative) syncDocumentObject({ id: record.id, kind: "deck", sessionId, revision, updatedAt, payload: record });
-    } catch (error) { console.warn(`[object-graph] Deck snapshot index failed: ${String(error)}`); }
+    const deckId = record.id;
+    const project = (): void => {
+      const hasDocs = sqliteGet<{ name: string }>(db, "SELECT name FROM sqlite_master WHERE type='table' AND name='docs'");
+      const authoritative = hasDocs ? sqliteGet<{ revision: number }>(db, "SELECT revision FROM docs WHERE session_id=? AND kind='deck'", sessionId) : null;
+      if (!authoritative) syncDocumentObject({ id: deckId, kind: "deck", sessionId, revision, updatedAt, payload: record });
+    };
+    db.transaction(() => {
+      db.run(
+        "INSERT INTO decks (id, session_id, revision, updated_at, payload) VALUES (?, ?, ?, ?, ?) " +
+        "ON CONFLICT(id) DO UPDATE SET session_id = excluded.session_id, revision = excluded.revision, " +
+        "updated_at = excluded.updated_at, payload = excluded.payload",
+        [deckId, sessionId, revision, updatedAt, payload],
+      );
+      db.run(
+        "INSERT INTO session_decks (session_id, deck_id, updated_at) VALUES (?, ?, ?) " +
+        "ON CONFLICT(session_id) DO UPDATE SET deck_id = excluded.deck_id, updated_at = excluded.updated_at",
+        [sessionId, deckId, Date.now()],
+      );
+      if (graphMode() === "on") project();
+    }).immediate();
+    if (graphEnabled() && graphMode() !== "on") {
+      try { project(); } catch (error) { console.warn(`[object-graph] Deck snapshot index failed: ${String(error)}`); }
+    }
     return { saved: true, revision };
   } catch (error) {
     // 快照是影子副本：写不进去不能影响面板与聊天流本身。
@@ -282,9 +289,12 @@ export function addMaterial(input: AddMaterialInput): MaterialRow {
       "INSERT INTO materials (id, session_id, kind, title, summary, source, content, bytes, created_at, source_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
       [row.id, row.sessionId, row.kind, row.title, row.summary, row.source, row.content, row.bytes, row.createdAt, sourceKey],
     );
+    if (graphMode() === "on") syncMaterialObject(row);
     return row;
   }).immediate();
-  try { syncMaterialObject(stored); } catch (error) { console.warn(`[object-graph] Material index failed: ${String(error)}`); }
+  if (graphMode() !== "on") {
+    try { syncMaterialObject(stored); } catch (error) { console.warn(`[object-graph] Material index failed: ${String(error)}`); }
+  }
   return stored;
 }
 

@@ -6,6 +6,10 @@
  *
  * 受信任目录插件只读取本地 `<root>/<plugin-id>/plugin.json` 与其目录内入口文件，
  * 不访问网络、不支持 http(s)/data URL、不热加载远程代码。
+ *
+ * 导入边界与目录权限按 `MAXMA_PLUGIN_SDK_STRICT` 三态分流（off/shadow/on）：
+ * shadow 照常加载并把问题记入诊断，on 直接拒绝该插件；`loadTrustedPluginFromDir`
+ * 供注册表做单插件原子热重载（先在状态之外构建并校验新实例）。
  */
 
 import * as fs from "node:fs";
@@ -22,6 +26,13 @@ import {
   type MaxmaPlugin,
   type MaxmaPluginManifest,
 } from "./plugin-contract";
+import {
+  checkPluginImportBoundary,
+  pluginSdkStrictMode,
+  type PluginCheckIssue,
+  type PluginSdkStrictMode,
+} from "./plugin-boundary";
+import { checkPluginDirectoryPermissions } from "./plugin-security";
 
 /** 注册表侧接收加载结果的接口（结构化类型，避免与 plugin-registry 运行时循环依赖）。 */
 export interface PluginLoadItem {
@@ -29,6 +40,8 @@ export interface PluginLoadItem {
   source: "builtin" | "trusted";
   builtin: boolean;
   originDir?: string;
+  /** 边界/目录权限静态检查发现的问题（`shadow` 模式下随加载结果上抛给注册表展示）。 */
+  diagnostics?: PluginCheckIssue[];
 }
 
 export interface PluginLoadSink {
@@ -296,6 +309,41 @@ export interface TrustedLoadResult {
 export interface TrustedLoadOptions {
   importer?: (fileUrl: string) => Promise<Record<string, unknown>>;
   expectedApiVersion?: number;
+  /** 边界严格度；缺省读 `MAXMA_PLUGIN_SDK_STRICT`（默认 shadow）。 */
+  strictMode?: PluginSdkStrictMode;
+}
+
+export interface TrustedPluginDirCandidate {
+  id: string;
+  dir: string;
+  manifest: MaxmaPluginManifest;
+  rawEntry?: string;
+}
+
+export type TrustedPluginImportOutcome =
+  | { ok: true; plugin: MaxmaPlugin; diagnostics: PluginCheckIssue[] }
+  | { ok: false; failures: Array<{ code: string; message: string }>; diagnostics: PluginCheckIssue[] };
+
+export type TrustedPluginDirReadResult =
+  | { ok: true; candidate: TrustedPluginDirCandidate }
+  | { ok: false; id: string; code: string; message: string; originDir: string; manifest?: Partial<MaxmaPluginManifest> };
+
+const boundaryDiagnostics = new Map<string, PluginCheckIssue[]>();
+
+/** 边界/目录权限静态检查诊断（按插件 id 索引；shadow 与 on 模式都会记录）。 */
+export function getPluginBoundaryDiagnostics(): Record<string, PluginCheckIssue[]> {
+  const out: Record<string, PluginCheckIssue[]> = {};
+  for (const [id, issues] of boundaryDiagnostics) out[id] = [...issues];
+  return out;
+}
+
+export function clearPluginBoundaryDiagnostics(): void {
+  boundaryDiagnostics.clear();
+}
+
+function rememberDiagnostics(pluginId: string, issues: PluginCheckIssue[]): void {
+  if (issues.length) boundaryDiagnostics.set(pluginId, [...issues]);
+  else boundaryDiagnostics.delete(pluginId);
 }
 
 function isInsideRoot(candidateReal: string, rootReal: string): boolean {
@@ -305,6 +353,189 @@ function isInsideRoot(candidateReal: string, rootReal: string): boolean {
 
 function defaultImporter(fileUrl: string): Promise<Record<string, unknown>> {
   return import(fileUrl) as Promise<Record<string, unknown>>;
+}
+
+const ENTRY_CANDIDATES = [
+  "sidecar/index.js", "sidecar/index.mjs", "index.js", "index.mjs", "sidecar/index.ts", "index.ts",
+];
+
+function resolveEntryRel(dir: string, rawEntry?: string): string | undefined {
+  if (rawEntry) return rawEntry;
+  for (const candidate of ENTRY_CANDIDATES) {
+    if (fs.existsSync(path.join(dir, candidate))) return candidate;
+  }
+  return undefined;
+}
+
+function fallbackIdFor(name: string): string {
+  return /^[a-z][a-z0-9_-]{0,63}$/.test(name)
+    ? name
+    : `invalid-${name.replace(/[^a-z0-9_-]/gi, "-").slice(0, 30)}`;
+}
+
+/**
+ * 读取并校验插件目录的 `plugin.json`（清单阶段：不含入口模块导入）。
+ * 目录名必须等于 manifest.id；入口不允许写成 URL。
+ */
+export function readTrustedPluginDir(
+  dirPath: string,
+  options: { expectedApiVersion?: number; dirName?: string } = {},
+): TrustedPluginDirReadResult {
+  const dirName = options.dirName ?? path.basename(dirPath);
+  const fallbackId = fallbackIdFor(dirName);
+
+  let realDir: string;
+  try {
+    realDir = fs.realpathSync.native(dirPath);
+  } catch (error) {
+    return { ok: false, id: fallbackId, code: "PLUGIN_PATH_OUTSIDE_ROOT", message: `无法解析插件目录：${String(error)}`, originDir: dirPath };
+  }
+
+  const manifestFile = path.join(realDir, "plugin.json");
+  let rawManifest: Record<string, unknown>;
+  try {
+    const stat = fs.statSync(manifestFile);
+    if (stat.size > 256 * 1024) throw new Error("plugin.json 超过 256KB 上限");
+    rawManifest = JSON.parse(fs.readFileSync(manifestFile, "utf8")) as Record<string, unknown>;
+  } catch (error) {
+    const message = `plugin.json 解析失败：${error instanceof Error ? error.message : String(error)}`;
+    return { ok: false, id: fallbackId, code: "PLUGIN_MANIFEST_INVALID", message, originDir: realDir };
+  }
+
+  try {
+    const manifest = validatePluginManifest(rawManifest, options.expectedApiVersion ?? PLUGIN_API_VERSION);
+    if (manifest.id !== dirName) {
+      throw new PluginLoadError("PLUGIN_ID_MISMATCH", `插件目录名 ${dirName} 与 manifest.id ${manifest.id} 不一致`, manifest.id);
+    }
+    const entryField = typeof rawManifest.entry === "string" ? rawManifest.entry : undefined;
+    if (entryField && /^(https?|wss?|data|file):/i.test(entryField)) {
+      throw new PluginLoadError("PLUGIN_REMOTE_ENTRY_FORBIDDEN", `插件 ${manifest.id} 不允许从 URL 加载入口：${entryField}`, manifest.id);
+    }
+    return {
+      ok: true,
+      candidate: { id: manifest.id, dir: realDir, manifest, ...(entryField ? { rawEntry: entryField } : {}) },
+    };
+  } catch (error) {
+    const code = error instanceof PluginLoadError ? error.code : "PLUGIN_MANIFEST_INVALID";
+    const message = error instanceof Error ? error.message : String(error);
+    const id = typeof rawManifest.id === "string" && /^[a-z][a-z0-9_-]{0,63}$/.test(rawManifest.id) ? rawManifest.id : fallbackId;
+    return {
+      ok: false,
+      id,
+      code,
+      message,
+      originDir: realDir,
+      manifest: rawManifest as Partial<MaxmaPluginManifest>,
+    };
+  }
+}
+
+let importSeq = 0;
+
+/**
+ * Bun 的 ESM 模块缓存键是解析后的文件路径，查询串不参与缓存键（1.3.14 实测），
+ * 因此单靠 `?v=` 无法让改写后的入口重新求值。导入前先清掉插件目录内的缓存条目，
+ * 再配合 mtime + 自增序号查询串导入，才能拿到真正的新模块内容。
+ */
+function purgePluginModuleCache(pluginDir: string): void {
+  const cache = (import.meta as unknown as { require?: { cache?: Record<string, unknown> } }).require?.cache;
+  if (!cache) return;
+  for (const key of Object.keys(cache)) {
+    if (key.startsWith("node:") || key.startsWith("bun:")) continue;
+    let target: string;
+    try { target = path.resolve(key); } catch { continue; }
+    if (isInsideRoot(target, pluginDir)) delete cache[key];
+  }
+}
+
+async function importPluginEntry(
+  candidate: TrustedPluginDirCandidate,
+  entryRel: string,
+  options: TrustedLoadOptions,
+): Promise<MaxmaPlugin> {
+  const entryPath = path.resolve(candidate.dir, entryRel);
+  if (!isInsideRoot(entryPath, candidate.dir) && entryPath !== candidate.dir) {
+    throw new PluginLoadError("PLUGIN_PATH_OUTSIDE_ROOT", `插件 ${candidate.id} 入口文件跳出插件目录：${entryRel}`, candidate.id);
+  }
+  const entryReal = fs.realpathSync.native(entryPath);
+  if (!isInsideRoot(entryReal, candidate.dir)) {
+    throw new PluginLoadError("PLUGIN_PATH_OUTSIDE_ROOT", `插件 ${candidate.id} 入口符号链接指向插件目录外`, candidate.id);
+  }
+  if (!/\.(mjs|cjs|js|ts)$/.test(entryReal)) {
+    throw new PluginLoadError("PLUGIN_LOAD_FAILED", `插件 ${candidate.id} 入口扩展名不受支持`, candidate.id);
+  }
+  // 清缓存 + mtime/自增序号查询串：同一毫秒内连续重载也重新求值入口模块。
+  importSeq += 1;
+  let mtimeMs = 0;
+  try { mtimeMs = fs.statSync(entryReal).mtimeMs; } catch { mtimeMs = 0; }
+  purgePluginModuleCache(candidate.dir);
+  const fileUrl = `${pathToFileURL(entryReal).href}?v=${Math.floor(mtimeMs)}&r=${importSeq}`;
+  const mod = await (options.importer ?? defaultImporter)(fileUrl);
+  const exported = mod.default ?? mod.plugin ?? mod;
+  const resolved = typeof exported === "function" ? await exported() : exported;
+  if (!resolved || typeof resolved !== "object") {
+    throw new Error("插件入口未导出 MaxmaPlugin 对象或工厂函数");
+  }
+  const plugin = resolved as MaxmaPlugin;
+  if (plugin.manifest?.id !== candidate.manifest.id) {
+    throw new PluginLoadError("PLUGIN_ID_MISMATCH", `插件 ${candidate.id} 入口导出的 manifest.id (${plugin.manifest?.id}) 与 plugin.json 不一致`, candidate.id);
+  }
+  validatePluginManifest(plugin.manifest, options.expectedApiVersion ?? PLUGIN_API_VERSION);
+  return plugin;
+}
+
+/**
+ * 单个候选插件的完整加载：三态边界/权限检查 → 入口模块导入。
+ * 不修改任何注册表状态，因此注册表可以先用它构建新实例再原子替换。
+ */
+async function importTrustedPluginCandidate(
+  candidate: TrustedPluginDirCandidate,
+  options: TrustedLoadOptions,
+): Promise<TrustedPluginImportOutcome> {
+  const strict = options.strictMode ?? pluginSdkStrictMode();
+  let diagnostics: PluginCheckIssue[] = [];
+  if (strict !== "off") {
+    diagnostics = [
+      ...checkPluginImportBoundary(candidate.dir, {
+        ...(candidate.rawEntry ? { entry: candidate.rawEntry } : {}),
+        manifest: candidate.manifest,
+      }),
+      ...checkPluginDirectoryPermissions(candidate.dir).issues,
+    ];
+    rememberDiagnostics(candidate.id, diagnostics);
+    if (strict === "on" && diagnostics.length) {
+      return {
+        ok: false,
+        failures: diagnostics.map((issue) => ({ code: issue.code, message: issue.message })),
+        diagnostics,
+      };
+    }
+  }
+
+  const entryRel = resolveEntryRel(candidate.dir, candidate.rawEntry);
+  if (!entryRel) return { ok: true, plugin: { manifest: candidate.manifest }, diagnostics };
+  try {
+    const plugin = await importPluginEntry(candidate, entryRel, options);
+    return { ok: true, plugin, diagnostics };
+  } catch (error) {
+    const code = error instanceof PluginLoadError ? error.code : "PLUGIN_LOAD_FAILED";
+    const message = error instanceof Error ? error.message : String(error);
+    return { ok: false, failures: [{ code, message }], diagnostics };
+  }
+}
+
+/** 按目录加载单个受信任插件（单插件热重载入口：失败时不保留任何半成品状态）。 */
+export async function loadTrustedPluginFromDir(
+  dirPath: string,
+  options: TrustedLoadOptions = {},
+): Promise<TrustedPluginImportOutcome> {
+  const read = readTrustedPluginDir(dirPath, {
+    ...(options.expectedApiVersion !== undefined ? { expectedApiVersion: options.expectedApiVersion } : {}),
+  });
+  if (!read.ok) {
+    return { ok: false, failures: [{ code: read.code, message: read.message }], diagnostics: [] };
+  }
+  return importTrustedPluginCandidate(read.candidate, options);
 }
 
 /**
@@ -326,12 +557,13 @@ export async function loadTrustedPluginsFromDir(
   } catch {
     return { loadedIds, failed };
   }
+  clearPluginBoundaryDiagnostics();
 
   const entries = fs.readdirSync(rootReal, { withFileTypes: true })
     .filter((entry) => !entry.name.startsWith("."))
     .sort((a, b) => a.name.localeCompare(b.name));
 
-  const candidates: Array<{ id: string; dir: string; manifest: MaxmaPluginManifest; rawEntry?: string; mtimeMs: number }> = [];
+  const candidates: TrustedPluginDirCandidate[] = [];
 
   for (const entry of entries) {
     const dirPath = path.join(rootReal, entry.name);
@@ -340,107 +572,65 @@ export async function loadTrustedPluginsFromDir(
     if (!isDir) continue;
     const manifestFile = path.join(dirPath, "plugin.json");
     if (!fs.existsSync(manifestFile)) continue;
-    const fallbackId = /^[a-z][a-z0-9_-]{0,63}$/.test(entry.name) ? entry.name : `invalid-${entry.name.replace(/[^a-z0-9_-]/gi, "-").slice(0, 30)}`;
 
     let realDir: string;
     try {
       realDir = fs.realpathSync.native(dirPath);
     } catch (error) {
-      failed.push({ id: fallbackId, code: "PLUGIN_PATH_OUTSIDE_ROOT", message: `无法解析插件目录：${String(error)}` });
-      sink.recordLoadFailure({ id: fallbackId, status: "failed", code: "PLUGIN_PATH_OUTSIDE_ROOT", message: `无法解析插件目录：${String(error)}`, originDir: dirPath });
+      const msg = `无法解析插件目录：${String(error)}`;
+      failed.push({ id: fallbackIdFor(entry.name), code: "PLUGIN_PATH_OUTSIDE_ROOT", message: msg });
+      sink.recordLoadFailure({ id: fallbackIdFor(entry.name), status: "failed", code: "PLUGIN_PATH_OUTSIDE_ROOT", message: msg, originDir: dirPath });
       continue;
     }
     if (!isInsideRoot(realDir, rootReal)) {
       const msg = `插件目录 ${entry.name} 解析后超出受信任根目录，已拒绝加载`;
       failed.push({ id: entry.name, code: "PLUGIN_PATH_OUTSIDE_ROOT", message: msg });
-      sink.recordLoadFailure({ id: fallbackId, status: "failed", code: "PLUGIN_PATH_OUTSIDE_ROOT", message: msg, originDir: dirPath });
+      sink.recordLoadFailure({ id: fallbackIdFor(entry.name), status: "failed", code: "PLUGIN_PATH_OUTSIDE_ROOT", message: msg, originDir: dirPath });
       continue;
     }
 
-    let rawManifest: Record<string, unknown>;
-    let manifestMtimeMs = 0;
-    try {
-      const stat = fs.statSync(manifestFile);
-      manifestMtimeMs = stat.mtimeMs;
-      if (stat.size > 256 * 1024) throw new Error("plugin.json 超过 256KB 上限");
-      rawManifest = JSON.parse(fs.readFileSync(manifestFile, "utf8")) as Record<string, unknown>;
-    } catch (error) {
-      const msg = `plugin.json 解析失败：${error instanceof Error ? error.message : String(error)}`;
-      failed.push({ id: fallbackId, code: "PLUGIN_MANIFEST_INVALID", message: msg });
-      sink.recordLoadFailure({ id: fallbackId, status: "failed", code: "PLUGIN_MANIFEST_INVALID", message: msg, originDir: realDir });
-      continue;
-    }
-
-    try {
-      const manifest = validatePluginManifest(rawManifest, options.expectedApiVersion ?? PLUGIN_API_VERSION);
-      if (manifest.id !== entry.name) {
-        throw new PluginLoadError("PLUGIN_ID_MISMATCH", `插件目录名 ${entry.name} 与 manifest.id ${manifest.id} 不一致`, manifest.id);
-      }
-      const entryField = typeof rawManifest.entry === "string" ? rawManifest.entry : undefined;
-      if (entryField && /^(https?|wss?|data|file):/i.test(entryField)) {
-        throw new PluginLoadError("PLUGIN_REMOTE_ENTRY_FORBIDDEN", `插件 ${manifest.id} 不允许从 URL 加载入口：${entryField}`, manifest.id);
-      }
-      candidates.push({ id: manifest.id, dir: realDir, manifest, ...(entryField ? { rawEntry: entryField } : {}), mtimeMs: manifestMtimeMs });
-    } catch (error) {
-      const code = error instanceof PluginLoadError ? error.code : "PLUGIN_MANIFEST_INVALID";
-      const message = error instanceof Error ? error.message : String(error);
-      const id = typeof rawManifest.id === "string" && /^[a-z][a-z0-9_-]{0,63}$/.test(rawManifest.id) ? rawManifest.id : fallbackId;
-      failed.push({ id, code, message });
+    const read = readTrustedPluginDir(dirPath, { ...(options.expectedApiVersion !== undefined ? { expectedApiVersion: options.expectedApiVersion } : {}), dirName: entry.name });
+    if (!read.ok) {
+      failed.push({ id: read.id, code: read.code, message: read.message });
       sink.recordLoadFailure({
-        id,
-        manifest: rawManifest as Partial<MaxmaPluginManifest>,
-        status: code === "PLUGIN_API_INCOMPATIBLE" ? "incompatible" : "failed",
-        code,
-        message,
-        originDir: realDir,
+        id: read.id,
+        ...(read.manifest ? { manifest: read.manifest } : {}),
+        status: read.code === "PLUGIN_API_INCOMPATIBLE" ? "incompatible" : "failed",
+        code: read.code,
+        message: read.message,
+        originDir: read.originDir,
       });
+      continue;
     }
+    candidates.push(read.candidate);
   }
 
   // 先解析入口模块（可能失败），再交给 sink.loadBatch 统一做依赖拓扑与注册钩子。
   const batch: PluginLoadItem[] = [];
-  for (const item of candidates) {
-    let entryRel = item.rawEntry;
-    if (!entryRel) {
-      for (const candidate of ["sidecar/index.js", "sidecar/index.mjs", "index.js", "index.mjs"]) {
-        if (fs.existsSync(path.join(item.dir, candidate))) { entryRel = candidate; break; }
-      }
-    }
-    if (!entryRel) {
-      batch.push({ plugin: { manifest: item.manifest }, source: "trusted", builtin: false, originDir: item.dir });
+  for (const candidate of candidates) {
+    const outcome = await importTrustedPluginCandidate(candidate, options);
+    if (outcome.ok) {
+      batch.push({
+        plugin: outcome.plugin,
+        source: "trusted",
+        builtin: false,
+        originDir: candidate.dir,
+        ...(outcome.diagnostics.length ? { diagnostics: outcome.diagnostics } : {}),
+      });
       continue;
     }
-    const entryPath = path.resolve(item.dir, entryRel);
-    try {
-      if (!isInsideRoot(entryPath, item.dir) && entryPath !== item.dir) {
-        throw new PluginLoadError("PLUGIN_PATH_OUTSIDE_ROOT", `插件 ${item.id} 入口文件跳出插件目录：${entryRel}`, item.id);
-      }
-      const entryReal = fs.realpathSync.native(entryPath);
-      if (!isInsideRoot(entryReal, item.dir)) {
-        throw new PluginLoadError("PLUGIN_PATH_OUTSIDE_ROOT", `插件 ${item.id} 入口符号链接指向插件目录外`, item.id);
-      }
-      if (!/\.(mjs|cjs|js|ts)$/.test(entryReal)) {
-        throw new PluginLoadError("PLUGIN_LOAD_FAILED", `插件 ${item.id} 入口扩展名不受支持`, item.id);
-      }
-      const fileUrl = `${pathToFileURL(entryReal).href}?v=${Math.floor(item.mtimeMs)}`;
-      const mod = await (options.importer ?? defaultImporter)(fileUrl);
-      const exported = mod.default ?? mod.plugin ?? mod;
-      const candidate = typeof exported === "function" ? await exported() : exported;
-      if (!candidate || typeof candidate !== "object") {
-        throw new Error("插件入口未导出 MaxmaPlugin 对象或工厂函数");
-      }
-      const plugin = candidate as MaxmaPlugin;
-      if (plugin.manifest?.id !== item.manifest.id) {
-        throw new PluginLoadError("PLUGIN_ID_MISMATCH", `插件 ${item.id} 入口导出的 manifest.id (${plugin.manifest?.id}) 与 plugin.json 不一致`, item.id);
-      }
-      validatePluginManifest(plugin.manifest, options.expectedApiVersion ?? PLUGIN_API_VERSION);
-      batch.push({ plugin, source: "trusted", builtin: false, originDir: item.dir });
-    } catch (error) {
-      const code = error instanceof PluginLoadError ? error.code : "PLUGIN_LOAD_FAILED";
-      const message = error instanceof Error ? error.message : String(error);
-      failed.push({ id: item.id, code, message });
-      sink.recordLoadFailure({ id: item.id, manifest: item.manifest, status: "failed", code, message, originDir: item.dir });
+    for (const failure of outcome.failures) {
+      failed.push({ id: candidate.id, code: failure.code, message: failure.message });
     }
+    const primary = outcome.failures[0] ?? { code: "PLUGIN_LOAD_FAILED", message: "插件加载失败" };
+    sink.recordLoadFailure({
+      id: candidate.id,
+      manifest: candidate.manifest,
+      status: "failed",
+      code: primary.code,
+      message: primary.message,
+      originDir: candidate.dir,
+    });
   }
 
   const results = batch.length ? sink.loadBatch(batch) : [];

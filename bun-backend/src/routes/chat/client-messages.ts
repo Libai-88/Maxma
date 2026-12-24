@@ -43,6 +43,10 @@ import type { ChatWsHub, KernelRpcResult, WsData } from "../chat-ws";
 import { onKernelEvent } from "./kernel-events";
 import { getRuntimeEntryForHub } from "../../services/runtime-entry";
 import { wsTryConsume } from "./ws-registry";
+import { forwardBrokerResultToWorker, getActiveWorkerProxyBridge, isWorkerSessionProxy } from "../../services/session-worker-proxy";
+import { sessionWorkerMode } from "../../services/session-worker-runner";
+import { principalAllowsWsMessage } from "../../middleware/auth-principal";
+import { writeRemoteAudit } from "../../services/remote-auth";
 import {
   deleteTaskBriefState,
   deleteTaskReviewState,
@@ -92,7 +96,7 @@ async function callRpcStrict(
 }
 
 /** 处理一条 client 消息（server.ts websocket.message 调用）。 */
-export function handleChatMessage(hub: ChatWsHub, ws: ServerWebSocket<WsData>, raw: string | Buffer): void {
+export function handleChatMessage(hub: ChatWsHub, ws: ServerWebSocket<WsData>, raw: string | Buffer, opts?: { ensuredRetry?: boolean }): void {
   let msg: Record<string, unknown>;
   try {
     msg = JSON.parse(String(raw)) as Record<string, unknown>;
@@ -113,6 +117,12 @@ export function handleChatMessage(hub: ChatWsHub, ws: ServerWebSocket<WsData>, r
 
   // 白名单外静默丢弃
   if (!CLIENT_MESSAGE_TYPES.has(msgType)) return;
+
+  if (!principalAllowsWsMessage(ws.data?.principal, msgType)) {
+    if (ws.data?.principal?.kind === "remote") writeRemoteAudit("remote_scope_denied", ws.data.principal.deviceId, `WS 消息缺少 runtime:write：${msgType}`, "error");
+    try { ws.send(JSON.stringify({ type: "error", payload: { code: "SCOPE_FORBIDDEN", message: "远程连接缺少 runtime:write 权限" } })); } catch { /* socket closed */ }
+    return;
+  }
 
   const payload = (msg.payload ?? {}) as Record<string, unknown>;
 
@@ -310,13 +320,13 @@ function validDeckDoc(payload: unknown): Record<string, unknown> | null {
 
   // ── canvas_agent_result（回执唤醒 canvas 工具，不进聊天事件流）──
   if (msgType === "canvas_agent_result") {
-    canvasCommandBroker.resolve(sessionId, payload);
+    if (!forwardBrokerResultToWorker(sessionId, "canvas", payload)) canvasCommandBroker.resolve(sessionId, payload);
     return;
   }
 
   // ── deck_agent_result（回执唤醒演示工具，不进聊天事件流）──
   if (msgType === "deck_agent_result") {
-    deckCommandBroker.resolve(sessionId, payload);
+    if (!forwardBrokerResultToWorker(sessionId, "deck", payload)) deckCommandBroker.resolve(sessionId, payload);
     return;
   }
 
@@ -406,6 +416,17 @@ function validDeckDoc(payload: unknown): Record<string, unknown> | null {
   if (msgType === "chat") {
     const userMessage = String(payload.message ?? "").trim();
     if (!userMessage) return;
+    // 进程模式空闲回收/崩溃退出会移除后端代理句柄：WS chat 先在 Worker 内从 JSONL 懒唤醒会话再重入分发。
+    if (sessionWorkerMode() === "process" && !hub.sessions.has(sessionId) && !opts?.ensuredRetry) {
+      const bridge = getActiveWorkerProxyBridge();
+      if (bridge) {
+        void bridge.ensureSession(sessionId).then((res) => {
+          if (res.ok && hub.sessions.has(sessionId)) handleChatMessage(hub, ws, raw, { ensuredRetry: true });
+          else ws.send(JSON.stringify({ type: "error", payload: { code: "SESSION_NOT_FOUND", message: res.error ?? `会话不存在：${sessionId}`, category: "system_error" } }));
+        });
+        return;
+      }
+    }
     deleteTaskReviewState(sessionId);
 
     // IDEMPOTENCY-001：client_msg_id 幂等去重
@@ -479,7 +500,16 @@ function validDeckDoc(payload: unknown): Record<string, unknown> | null {
         let providerId = typeof payload.provider_id === "string" ? payload.provider_id : "";
         let modelName = typeof payload.model_name === "string" ? payload.model_name : "";
         let selectedModel = record?.session.model;
-        if (providerId && modelName) {
+        const workerProxyRecord = isWorkerSessionProxy(record);
+        if (workerProxyRecord) {
+          if (providerId && modelName) {
+            const provider = findProvider(loadProviders(), providerId);
+            if ((!provider && !isPluginProvider(providerId)) || provider?.enabled === false) {
+              throw new Error(`所选提供商不可用：${providerId}`);
+            }
+            selectedModel = { id: modelName, provider: providerId } as NonNullable<typeof selectedModel>;
+          }
+        } else if (providerId && modelName) {
           let provider = findProvider(loadProviders(), providerId);
           // 插件提供的渠道**不在 providers.yaml 里**（凭据与端点在插件自己的适配器里），
           // 所以「查不到就报错」会把插件模型整条链路挡在门外
@@ -542,7 +572,7 @@ function validDeckDoc(payload: unknown): Record<string, unknown> | null {
             activeTurn.modelName = modelName;
           }
           await record.session.setModel(resolved.model);
-        } else if (record?.session.model) {
+        } else if (record?.session.model && !workerProxyRecord) {
           const adapted = applyRequestedThinking(record.session.model, requestedThinkingLevel);
           if (adapted !== record.session.model) {
             await record.session.setModel(adapted);
@@ -564,7 +594,7 @@ function validDeckDoc(payload: unknown): Record<string, unknown> | null {
           ...(providerId ? { provider_id: providerId } : {}),
           ...(modelName ? { model_name: modelName } : {}),
         };
-        if (payload.task_brief === true) {
+        if (payload.task_brief === true && !workerProxyRecord) {
           if (!record || !selectedModel) throw new Error("当前会话没有可用模型，无法进行需求对齐");
           const pending: PendingTaskBrief = {
             turnId,
@@ -600,6 +630,8 @@ function validDeckDoc(payload: unknown): Record<string, unknown> | null {
           options: {
             ...(promptOptions.images ? { images: promptOptions.images } : {}),
             ...(promptOptions.thinking_level ? { thinking_level: promptOptions.thinking_level } : {}),
+            ...(workerProxyRecord && providerId ? { provider_id: providerId } : {}),
+            ...(workerProxyRecord && modelName ? { model_name: modelName } : {}),
           },
         });
         return receipt.ok

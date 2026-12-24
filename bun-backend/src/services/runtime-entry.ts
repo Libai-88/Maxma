@@ -30,6 +30,9 @@ import {
 import { newTurnId } from "../routes/chat-turns";
 import { runtimeV2Mode, type RuntimeError, type SessionRuntimeRegistry } from "./session-runtime";
 import { applyPromptModelSelection } from "./prompt-model";
+import { workbenchPresenceStore } from "./workbench-presence";
+import type { WorkbenchPresence } from "../../../bun-sidecar/src/contracts/context-presence";
+import { applyWorkerProxyPromptModel, isProcessWorkerMode, isWorkerSessionProxy } from "./session-worker-proxy";
 
 export const RUNTIME_COMMAND_KINDS = [
   "prompt",
@@ -168,6 +171,11 @@ export class RuntimeCommandEntry {
     }
   }
 
+  /** 内部 presence 读取接口（易失状态，不参与 revision 判定，不作为顶层命令 kind）。 */
+  getPresence(sessionId: string): WorkbenchPresence | null {
+    return workbenchPresenceStore.get(sessionId);
+  }
+
   private canonicalKind(input: RuntimeCommandInput, sessionId: string): RuntimeCommandKind {
     if (input.kind === "surface_command") return input.surface === "canvas" ? "canvas_command" : "deck_command";
     if (input.kind === "follow_up") return "steer";
@@ -218,7 +226,7 @@ export class RuntimeCommandEntry {
       if (!record) {
         return this.finish({ ok: false, sessionId: input.sessionId, kind: "prompt", commandId, runId: defaultRunId, error: { code: "SESSION_NOT_FOUND", message: "会话未加载到运行时", retryable: true } });
       }
-      const modelFn = this.deps.applyPromptModel ?? applyPromptModelSelection;
+      const modelFn = this.deps.applyPromptModel ?? (isWorkerSessionProxy(record) ? applyWorkerProxyPromptModel : applyPromptModelSelection);
       const modelResult = await modelFn(record, input.options, input.options.thinking_level);
       if (!modelResult.ok) {
         return this.finish({ ok: false, sessionId: input.sessionId, kind: "prompt", commandId, runId: defaultRunId, error: modelResult.error });
@@ -260,21 +268,23 @@ export class RuntimeCommandEntry {
     }
     const state = getTurnState(input.sessionId);
     const record = this.deps.sessions.get(input.sessionId);
-    if (!state || !record?.currentGuard) {
+    // 进程模式下 record 为代理句柄（currentGuard/isStreaming 由 Worker 镜像刷新），后端本地 turnState 可能未登记。
+    const running = Boolean(record && (record.currentGuard || record.session?.isStreaming));
+    if (!running) {
       return this.finish({ ok: false, sessionId: input.sessionId, kind: "steer", commandId, runId: state?.turnId ?? commandId, error: { code: "NOT_RUNNING", message: "当前没有正在运行的回合可转向", retryable: true } });
     }
     try {
       const rpc = await this.deps.callRpc(mode, { session_id: input.sessionId, message });
       if (!rpc.ok) {
         this.deps.broadcast(input.sessionId, { type: "collaboration_update", payload: { status: "error", mode, message: rpc.error } });
-        return this.finish({ ok: false, sessionId: input.sessionId, kind: "steer", commandId, runId: state.turnId, error: { code: "STEER_FAILED", message: rpc.error, retryable: true } });
+        return this.finish({ ok: false, sessionId: input.sessionId, kind: "steer", commandId, runId: state?.turnId ?? commandId, error: { code: "STEER_FAILED", message: rpc.error, retryable: true } });
       }
       this.deps.broadcast(input.sessionId, { type: "collaboration_update", payload: { status: "queued", mode, message } });
-      return this.finish({ ok: true, sessionId: input.sessionId, kind: "steer", commandId, runId: state.turnId, result: rpc.result });
+      return this.finish({ ok: true, sessionId: input.sessionId, kind: "steer", commandId, runId: state?.turnId ?? commandId, result: rpc.result });
     } catch (error) {
       const text = error instanceof Error ? error.message : String(error);
       this.deps.broadcast(input.sessionId, { type: "collaboration_update", payload: { status: "error", mode, message: text } });
-      return this.finish({ ok: false, sessionId: input.sessionId, kind: "steer", commandId, runId: state.turnId, error: { code: "STEER_FAILED", message: text, retryable: true } });
+      return this.finish({ ok: false, sessionId: input.sessionId, kind: "steer", commandId, runId: state?.turnId ?? commandId, error: { code: "STEER_FAILED", message: text, retryable: true } });
     }
   }
 
@@ -290,10 +300,10 @@ export class RuntimeCommandEntry {
     }
     const state = getTurnState(sid);
     const record = this.deps.sessions.get(sid);
-    if (record?.currentGuard && state) {
-      state.cancelled = true;
+    if (record && (record.currentGuard || (isWorkerSessionProxy(record) && record.session?.isStreaming))) {
+      if (state) state.cancelled = true;
       // AG-IDEMPOTENCY-001：只补发本轮自己的 finalAnswer，在 done{cancelled} 之前送达。
-      if (state.finalAnswer) {
+      if (state?.finalAnswer) {
         this.deps.broadcast(sid, { type: "answer", payload: { turn_id: state.turnId, content: state.finalAnswer, partial: true } });
         if (state.clientMsgId) {
           const ids = this.seenIds.get(sid) ?? [];
@@ -304,7 +314,7 @@ export class RuntimeCommandEntry {
         }
       }
       const rpc = await this.callRpcCancel(sid);
-      return this.finish({ ...rpc, sessionId: sid, kind: "cancel", commandId, runId: state.turnId, cancelled: true });
+      return this.finish({ ...rpc, sessionId: sid, kind: "cancel", commandId, runId: state?.turnId ?? commandId, cancelled: true });
     }
     if (record) {
       const rpc = await this.callRpcCancel(sid);
@@ -330,9 +340,11 @@ export class RuntimeCommandEntry {
     }
     const engineState = recordOf(rpc.result);
     const snapshot = this.deps.runtimeRegistry && runtimeV2Mode() !== "off" ? this.deps.runtimeRegistry.getSnapshot(sid) : undefined;
+    const presence = workbenchPresenceStore.get(sid);
     const state: Record<string, unknown> = {
       ...engineState,
       ...(snapshot ? { runtime: snapshot, runtimeStatus: snapshot.status } : {}),
+      ...(presence ? { presence } : {}),
     };
     return this.finish({
       ok: true, sessionId: sid, kind: "session_state", commandId, runId: defaultRunId,
@@ -365,9 +377,19 @@ export class RuntimeCommandEntry {
       const timeoutMs = typeof input.timeoutMs === "number" && Number.isFinite(input.timeoutMs)
         ? Math.min(Math.max(Math.floor(input.timeoutMs), 500), 120_000)
         : undefined;
-      const result = surface === "deck"
-        ? await runDeckCommand(context, action as DeckCommandAction, args, timeoutMs)
-        : await runCanvasCommand(context, action as "read" | "apply" | "export", args, timeoutMs);
+      let result: unknown;
+      if (isProcessWorkerMode()) {
+        // 进程模式：面板命令也在会话 Worker 内执行，面板回执统一回到该 Worker 的 broker。
+        const rpc = await this.deps.callRpc("worker_surface_command", {
+          session_id: sid, surface, action, args, ...(timeoutMs !== undefined ? { timeoutMs } : {}),
+        });
+        if (!rpc.ok) throw new Error(rpc.error);
+        result = rpc.result;
+      } else {
+        result = surface === "deck"
+          ? await runDeckCommand(context, action as DeckCommandAction, args, timeoutMs)
+          : await runCanvasCommand(context, action as "read" | "apply" | "export", args, timeoutMs);
+      }
       const resultRecord = recordOf(result);
       const receiptDoc = documentReceipt(sid, surface, result, commandId) as {
         runId?: string;

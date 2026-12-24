@@ -33,6 +33,9 @@ if (!fs.existsSync(externalsManifest)) {
     `Missing plugin dependency manifest: ${externalsManifest}（bun-backend/build-server.mjs 应当生成它）`,
   );
 }
+if (!fs.existsSync(path.join(runtimeDir, "worker-bridge.js"))) {
+  throw new Error("Missing session worker entry: worker-bridge.js（bun-backend/build-server.mjs 应当生成它）");
+}
 const externalPackages = JSON.parse(fs.readFileSync(externalsManifest, "utf8")).packages;
 if (!Array.isArray(externalPackages) || externalPackages.length < 20) {
   throw new Error(

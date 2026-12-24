@@ -7,9 +7,14 @@ import { readThroughObjects } from "../store/object-store";
 import { getAgentRun, listAgentRuns, toolRunId } from "../store/run-store";
 import { runRegistry } from "../runtime/run-registry";
 import { failureResult } from "./tool-failure";
+import { loadPersistedConversation, searchConversationMessages } from "./conversation-search";
 
 export interface ObjectSearchToolContext {
   sessionId: string;
+  /** 会话实时消息（bridge 注入，压缩后只含活跃上下文）；仅作无完整时间线时的后备。 */
+  getSessionMessages?: () => unknown[];
+  /** 完整会话分支时间线（含压缩点之前全部消息），由 sessionManager 分支 entries 转换。 */
+  getSessionTimeline?: () => unknown[];
 }
 
 function text(payload: unknown, details?: unknown): MaxmaToolResult {
@@ -30,6 +35,84 @@ function matchesQuery(haystack: string, query: string): boolean {
   const hay = haystack.toLowerCase();
   if (hay.includes(q)) return true;
   return q.split(/\s+/).filter((t) => t.length >= 2).every((t) => hay.includes(t));
+}
+
+const CONVERSATION_SWITCH = "MAXMA_CONVERSATION_SEARCH";
+
+/** 会话历史检索开关：默认 on；设为 off 时返回结构化不可用而不是抛异常。 */
+function conversationSearchEnabled(): boolean {
+  return (process.env[CONVERSATION_SWITCH] ?? "").trim().toLowerCase() !== "off";
+}
+
+function conversationMessages(context: ObjectSearchToolContext, sessionId: string): unknown[] {
+  if (context.getSessionTimeline) {
+    try {
+      const full = context.getSessionTimeline();
+      if (Array.isArray(full) && full.length > 0) return full;
+    } catch {
+      // 继续走后备时间线
+    }
+  }
+  let live: unknown[] | null = null;
+  if (context.getSessionMessages) {
+    try {
+      const value = context.getSessionMessages();
+      if (Array.isArray(value)) live = value;
+    } catch { /* ignore */ }
+  }
+  // 压缩后活跃 `session.messages` 只剩摘要与近期消息：磁盘 JSONL 含完整历史且引擎同步落盘，优先取更长的时间线。
+  const persisted = loadPersistedConversation(sessionId);
+  if (persisted && (!live || persisted.length >= live.length)) return persisted;
+  return live ?? persisted ?? [];
+}
+
+/** `kind="conversation"`：只搜本会话的历史消息，不跨会话、不写回 session。 */
+function conversationSearch(
+  context: ObjectSearchToolContext,
+  sessionId: string,
+  params: Record<string, unknown>,
+  query: string,
+): MaxmaToolResult {
+  if (!conversationSearchEnabled()) {
+    return failureResult(
+      "unavailable",
+      "CONVERSATION_SEARCH_DISABLED",
+      "会话历史检索已关闭（MAXMA_CONVERSATION_SEARCH=off）：改用 kind=object 检索材料与对象。",
+    );
+  }
+  const rawCursor = params.cursor;
+  const cursor = typeof rawCursor === "number"
+    ? rawCursor
+    : typeof rawCursor === "string" && rawCursor.trim() ? Number(rawCursor) : Number.NaN;
+  const found = searchConversationMessages({
+    messages: conversationMessages(context, sessionId),
+    query,
+    ...(Number.isFinite(cursor) ? { cursor } : {}),
+    limit: clampLimit(params.limit, 5, 10),
+  });
+  const items = found.items.map(({ index, role, snippet, timestamp }) => ({
+    index, role, snippet, ...(timestamp !== undefined ? { timestamp } : {}),
+  }));
+  const hint = found.nextCursor !== null
+    ? `还有更早命中：再传 kind=conversation 与 cursor=${found.nextCursor} 继续往前翻页。`
+    : (items.length ? undefined : "未命中：缩短关键词，或用空 query 列出最近对话。");
+  return text({
+    ok: true,
+    kind: "conversation",
+    sessionId,
+    query,
+    items,
+    nextCursor: found.nextCursor,
+    totalScanned: found.totalScanned,
+    ...(hint ? { hint } : {}),
+  }, {
+    ok: true,
+    kind: "conversation",
+    nextCursor: found.nextCursor,
+    totalScanned: found.totalScanned,
+    sourceRefs: found.items.map((item) => item.sourceRef),
+    indexes: found.items.map((item) => item.index),
+  });
 }
 
 /** 只读跨源聚合：材料全文 + 对象索引/旧源映射 + 当前会话 Deck/Canvas 文档摘要。 */
@@ -126,16 +209,18 @@ export function objectSearchTool(context: ObjectSearchToolContext): MaxmaToolDes
   return {
     name: "object_search",
     label: "搜索会话对象",
-    description: "搜索当前会话的材料、研究、演示/画布文档与对象（不跨会话）。",
+    description: "搜本会话材料/对象，或 kind=conversation 搜对话。",
     parameters: {
       type: "object",
       properties: {
         sessionId: { type: "string" },
         query: { type: "string" },
-        types: { type: "array", items: { type: "string" }, maxItems: 8 },
+        types: { type: "array", items: { type: "string" } },
+        kind: { type: "string" },
+        cursor: { type: "number" },
+        limit: { type: "number" },
       },
       required: ["query"],
-      additionalProperties: false,
     },
     approval: "read",
     resultBudget: { maxChars: 6_000, minArrayItems: 3 },
@@ -144,6 +229,11 @@ export function objectSearchTool(context: ObjectSearchToolContext): MaxmaToolDes
       const sessionId = sessionGuard(context, params);
       if (typeof sessionId !== "string") return sessionId;
       if (typeof params.query !== "string") return failureResult("invalid_input", "INVALID_INPUT", "query 必须是字符串（空字符串列出最近对象）。");
+      const kind = typeof params.kind === "string" ? params.kind.trim().toLowerCase() : "";
+      if (kind === "conversation") return conversationSearch(context, sessionId, params, params.query);
+      if (kind && kind !== "object") {
+        return failureResult("invalid_input", "UNKNOWN_KIND", `kind 只支持 object（默认）或 conversation：${kind.slice(0, 40)}`);
+      }
       const types = Array.isArray(params.types) ? params.types.filter((t): t is string => typeof t === "string").slice(0, 8) : [];
       const limit = clampLimit(params.limit, 15, 30);
       const results = searchSessionObjects(sessionId, params.query.slice(0, 240), types, limit);
@@ -162,7 +252,7 @@ export function runStatusTool(context: ObjectSearchToolContext): MaxmaToolDescri
   return {
     name: "run_status",
     label: "查询运行状态",
-    description: "查询当前会话的运行任务（单个 runId 或最近任务）和文档 revision、工作流阶段。",
+    description: "查本会话运行任务与文档 revision、阶段。",
     parameters: {
       type: "object",
       properties: { sessionId: { type: "string" }, runId: { type: "string" } },

@@ -1,4 +1,4 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 
 import type { PiSessionRecord } from "../../../bun-sidecar/src/kernel/bridge-pi";
 import { normalizeSessionId } from "../../../bun-sidecar/src/kernel/session-catalog";
@@ -11,6 +11,9 @@ import {
 } from "../services/runtime-entry";
 import type { KernelRpcResult } from "./chat-ws";
 import { requestIsLoopback } from "../middleware/loopback";
+import { workbenchPresenceStore } from "../services/workbench-presence";
+import { getPrincipal, principalHasScope } from "../middleware/auth-principal";
+import { writeRemoteAudit, type RemoteScope } from "../services/remote-auth";
 
 export interface RuntimeRoutesDeps {
   sessions: Map<string, PiSessionRecord>;
@@ -64,8 +67,18 @@ export function createRuntimeRoutes(deps: RuntimeRoutesDeps): Hono {
     return c.json({ sessionId, protocolVersion: 1, after, ...result, ...(mode === "shadow" ? { runtimeMode: mode } : {}) });
   });
 
+  const requireScope = (c: Context, scope: RemoteScope) => {
+    const principal = getPrincipal(c);
+    if (principalHasScope(principal, scope)) return null;
+    const subject = principal?.kind === "remote" ? principal.deviceId : "unknown";
+    writeRemoteAudit("remote_scope_denied", subject, `需要 scope ${scope}`, "error");
+    return c.json({ detail: `缺少权限范围：${scope}`, error: { code: "SCOPE_FORBIDDEN", message: `缺少权限范围：${scope}`, requiredScope: scope, retryable: false } }, 403);
+  };
+
   // R17 统一会话状态：引擎 get_session_state + Runtime 快照经同一入口返回。
   app.get("/api/runtime/:sessionId/state", async (c) => {
+    const denied = requireScope(c, "runtime:read");
+    if (denied) return denied;
     if (runtimeV2Mode() === "off") return c.json(disabled, 503);
     const sessionId = normalizeSessionId(c.req.param("sessionId"));
     if (!sessionId) return c.json({ detail: "无效的会话 ID" }, 400);
@@ -76,7 +89,9 @@ export function createRuntimeRoutes(deps: RuntimeRoutesDeps): Hono {
 
   // R17 统一命令入口：prompt / steer / cancel / session_state / deck_command / canvas_command。
   app.post("/api/runtime/:sessionId/commands", async (c) => {
-    if (!requestIsLoopback(c)) return c.json({ detail: "仅允许本机调用", error: { code: "LOOPBACK_ONLY" } }, 403);
+    if (!requestIsLoopback(c) && getPrincipal(c)?.kind !== "remote") {
+      return c.json({ detail: "仅允许本机调用", error: { code: "LOOPBACK_ONLY" } }, 403);
+    }
     if (runtimeV2Mode() === "off") return c.json(disabled, 503);
     const sessionId = normalizeSessionId(c.req.param("sessionId"));
     if (!sessionId) return c.json({ detail: "无效的会话 ID" }, 400);
@@ -89,6 +104,9 @@ export function createRuntimeRoutes(deps: RuntimeRoutesDeps): Hono {
     if (!isRuntimeCommandInputKind(body.kind)) {
       return c.json({ detail: `不支持的运行时命令 kind：${String(body.kind ?? "")}`, error: { code: "INVALID_INPUT", message: "无效的运行时命令 kind", retryable: false } }, 400);
     }
+    const neededScope: RemoteScope = body.kind === "session_state" ? "runtime:read" : "runtime:write";
+    const denied = requireScope(c, neededScope);
+    if (denied) return denied;
     // 显式挑选允许字段，sessionId 始终以路径为准，allowBusy 不开放给 HTTP 调用方。
     const input: RuntimeCommandInput = {
       kind: body.kind,
@@ -106,6 +124,15 @@ export function createRuntimeRoutes(deps: RuntimeRoutesDeps): Hono {
     };
     const receipt = await entry.execute(input);
     return c.json(receipt, receipt.ok ? 200 : runtimeReceiptHttpStatus(receipt.error?.code));
+  });
+
+  app.put("/api/runtime/:sessionId/presence", async (c) => {
+    const sessionId = normalizeSessionId(c.req.param("sessionId"));
+    if (!sessionId) return c.json({ detail: "无效的会话 ID" }, 400);
+    const body = await c.req.json().catch(() => null);
+    const presence = workbenchPresenceStore.set(sessionId, body);
+    if (!presence) return c.json({ detail: "presence 必须是 JSON 对象" }, 400);
+    return c.json({ ok: true, presence });
   });
 
   return app;

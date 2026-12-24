@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { PiSessionRecord } from "../../../bun-sidecar/src/kernel/bridge-pi";
 import { getTaskBriefState, getTurnState } from "../routes/chat/turn-state";
 import { createAgentRun, getAgentRun, toolRunId, updateAgentRun } from "../../../bun-sidecar/src/store/run-store";
+import { workbenchPresenceStore } from "./workbench-presence";
 
 export const RUNTIME_PROTOCOL_VERSION = 1;
 const MAX_EVENTS = 256;
@@ -271,5 +272,6 @@ export class SessionRuntimeRegistry {
 
   clear(sessionId: string): void {
     this.states.delete(sessionId);
+    workbenchPresenceStore.clear(sessionId);
   }
 }

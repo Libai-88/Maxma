@@ -39,6 +39,7 @@ import {
 import { WorkbenchPaneSkeleton } from './WorkbenchPaneSkeleton'
 import { WorkbenchPaneShell } from './WorkbenchPaneShell'
 import { PaneOrderStrip } from './PaneOrderStrip'
+import { createWorkbenchPresenceReporter } from '@/lib/workbenchPresence'
 import { RuntimeStatusStrip } from './RuntimeStatusStrip'
 import { RuntimeDiagnosticsDrawer } from './RuntimeDiagnosticsDrawer'
 import { CommandPalette, PanePicker, type PaletteCommand, type PaneGroup, type PickerSource } from './WorkbenchOverlays'
@@ -156,6 +157,7 @@ export const WorkbenchHost = memo(function WorkbenchHost({ isOpen, onArtifactAct
   const paneOrder = useWorkbenchStore((state) => state.paneOrder)
   const floating = useWorkbenchStore((state) => state.floatingPane)
   const cards = useWorkbenchStore((state) => state.cards)
+  const activeCardId = useWorkbenchStore((state) => state.activeCardId)
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [pickerOpen, setPickerOpen] = useState(false)
   const [pickerSource, setPickerSource] = useState<PickerSource>('switch')
@@ -237,6 +239,26 @@ export const WorkbenchHost = memo(function WorkbenchHost({ isOpen, onArtifactAct
   useEffect(() => {
     setPickerOpen(false)
   }, [activeTab, sessionId])
+
+  useEffect(() => {
+    if (!sessionId) return
+    const reporter = createWorkbenchPresenceReporter({ sessionId })
+    const pushPresence = () => {
+      const selectedText = typeof window.getSelection === 'function' ? window.getSelection()?.toString().trim() : ''
+      reporter.update({
+        pane: isOpen ? activeTab : null,
+        ...((activeTab === 'deck' || activeTab === 'canvas') ? { objectId: `${activeTab}:${sessionId}` } : {}),
+        ...(activeCardId ? { selectedIds: [activeCardId] } : {}),
+        ...(selectedText ? { selectionText: selectedText.slice(0, 500) } : {}),
+      })
+    }
+    pushPresence()
+    document.addEventListener('selectionchange', pushPresence)
+    return () => {
+      document.removeEventListener('selectionchange', pushPresence)
+      reporter.stop()
+    }
+  }, [sessionId, activeTab, activeCardId, isOpen])
 
   useEffect(() => {
     const onResize = () => {

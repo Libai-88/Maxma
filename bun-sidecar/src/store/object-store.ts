@@ -175,8 +175,21 @@ export function readThroughObject(sessionId: string, id: string): MaxmaObject | 
   if (sessionTombstones(db, sessionId).has(id) || (indexed && indexed.sessionId !== sessionId)) return null;
   if (mode === "on" && indexed) return indexed;
   const legacy = readLegacyObject(db, sessionId, id);
-  if (mode === "shadow") compareShadow(Boolean(indexed) !== Boolean(legacy) || indexed?.revision !== legacy?.revision);
-  return indexed ?? legacy;
+  if (mode === "shadow") {
+    compareShadow(Boolean(indexed) !== Boolean(legacy) || indexed?.revision !== legacy?.revision);
+    return legacy ?? indexed;
+  }
+  // on 模式主读对象图；历史行（有旧源无 objects）按需懒回填，tombstone 已在上方拦截绝不复活。
+  if (!indexed && legacy) {
+    try {
+      return putObject({ id: legacy.id, type: legacy.type, kind: legacy.kind, sessionId: legacy.sessionId,
+        title: legacy.title, summary: legacy.summary, revision: legacy.revision, createdAt: legacy.createdAt,
+        updatedAt: legacy.updatedAt, sourceRef: legacy.sourceRef, metadata: legacy.metadata });
+    } catch (error) {
+      console.warn(`[object-graph] Lazy backfill skipped: ${String(error)}`);
+    }
+  }
+  return legacy ?? indexed;
 }
 
 function readLegacyObject(db: ReturnType<typeof openAgentStoreDb>, sessionId: string, id: string): MaxmaObject | null {

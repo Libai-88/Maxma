@@ -136,7 +136,9 @@ export function createSessionsRouteContext(app: Hono, deps: SessionsDeps): Sessi
     const sid = normalizeSessionId(raw);
     // 非 hex（含 /batch-delete 这类固定路由名）不碰：让原路由自己的校验/逻辑决定。
     if (!sid) return next();
-    const r = await ensureLiveSession({ sessions: deps.hub.sessions as never, pendingPlans: deps.hub.pendingPlans as never }, sid);
+    const r = deps.hub.externalEnsureSession
+      ? await deps.hub.externalEnsureSession(sid)
+      : await ensureLiveSession({ sessions: deps.hub.sessions as never, pendingPlans: deps.hub.pendingPlans as never }, sid);
     if (subroutes && !r.ok) {
       // 用户 shell 是唯一允许在“前端新会话、尚未落盘”时先建会话再执行的子路由；
       // 其余子路由仍严格 404，避免把任意乱填 sid 变成新会话。

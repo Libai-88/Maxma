@@ -18,6 +18,8 @@ import { runRegistry } from "../../../bun-sidecar/src/runtime/run-registry";
 import { clearMaterialResearch } from "../../../bun-sidecar/src/tools/material-research-ledger";
 import { cancelSessionMaterialJobs } from "../../../bun-sidecar/src/tools/session-material-jobs";
 import { clearResearchLedger } from "../../../bun-sidecar/src/tools/web-ledger";
+import { workbenchPresenceStore } from "./workbench-presence";
+import { getExistingSessionWorkerRunner } from "./session-worker-runner";
 
 export interface SessionCleanupResult {
   sessionId: string;
@@ -79,6 +81,8 @@ export function cleanupSessionData(sessionId: string, options?: { stepOverrides?
     if (typeof count === "number") result[name] = count;
   }
   step("runtime", () => { runRegistry.clearSession(sessionId); });
+  step("presence", () => { workbenchPresenceStore.clear(sessionId); });
+  step("worker-process", () => { void getExistingSessionWorkerRunner()?.stopWorker(sessionId, "session-cleanup"); });
   step("research-ledger", () => { clearMaterialResearch(sessionId); });
   step("web-ledger", () => { if (sessionId) clearResearchLedger(sessionId); });
   step("annotations", () => deleteAnnotations(dbPath(), sessionId));

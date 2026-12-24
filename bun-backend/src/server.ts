@@ -24,7 +24,7 @@ export { serveFrontend };
 import { agentDirDiagnostics } from "../../bun-sidecar/src/kernel/engine-info";
 import { buildCorsOrigins } from "./cors-config";
 import { loadOrCreateToken } from "./auth";
-import { createAuthMiddleware, extractWsToken } from "./middleware/auth";
+import { createPrincipalAuthMiddleware, resolveWsUpgradePrincipal } from "./middleware/auth-principal";
 import {
   handlePiCreateSession,
   handlePiPackagesRpc,
@@ -36,6 +36,9 @@ import { createRateLimitMiddleware } from "./middleware/rate-limit";
 import { requestLogMiddleware } from "./middleware/request-log";
 import { withAgentWorkspaceDefaults } from "./services/agent-workspace";
 import { ensureLiveSession } from "./services/session-rehydrate";
+import { knownAgentWorkspaceRoots, locatePersistedSession } from "./services/agent-workspace";
+import { handleImportSessionRpc } from "../../bun-sidecar/src/kernel/bridge/context-export";
+import { handleDeletePersistedSession, handleListPersistedSessions } from "../../bun-sidecar/src/kernel/session-catalog-rpc";
 import { migratePlaintextKeysToEncrypted } from "./routes/providers";
 import { listMarketEntriesForAutoUpdate, updateExtensionSilently } from "./routes/extension-market";
 import { scheduleAutoUpdate } from "./services/extension-auto-update";
@@ -56,6 +59,14 @@ import { startLlmUsageRetentionTask } from "./llm-usage-ledger";
 import { getApiDataDir } from "./app-paths";
 import { record as recordActivity, startActivityRetentionTask } from "./activity-hub";
 import { SessionRuntimeRegistry } from "./services/session-runtime";
+import {
+  SessionWorkerRunner,
+  getExistingSessionWorkerRunner,
+  sessionWorkerMode,
+  setSharedSessionWorkerRunner,
+} from "./services/session-worker-runner";
+import { SessionWorkerProxyBridge, setActiveWorkerProxyBridge } from "./services/session-worker-proxy";
+import { appendAuditRecord } from "./routes/audit-log";
 import { send as rpcSend, sendError as rpcSendError, sendEvent as rpcSendEvent } from "./rpc";
 import type { ServerWebSocket } from "bun";
 import {
@@ -200,8 +211,78 @@ function kernelEventSink(sessionId: string, event: { type: string; payload: Reco
   onKernelEvent(chatHub, sessionId, event);
 }
 
-/** 单请求作用域 RPC 调用（kernel in-process）。 */
+let workerBridgeRuntime: { runner: SessionWorkerRunner; bridge: SessionWorkerProxyBridge } | null = null;
+let lastAuditedWorkerMode: string | null = null;
+
+function auditWorkerModeIfChanged(): void {
+  const mode = sessionWorkerMode();
+  if (lastAuditedWorkerMode === mode) return;
+  lastAuditedWorkerMode = mode;
+  try {
+    const now = new Date();
+    const iso = new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString();
+    appendAuditRecord({
+      timestamp: iso.replace("Z", "") + "+00:00",
+      epoch: Math.floor(Date.now() / 1000),
+      type: "session",
+      target: "session-worker-mode",
+      target_id: mode,
+      detail: `会话执行传输模式：${mode}${mode === "process" ? "（会话级独立 Worker 子进程）" : "（后端进程内）"}`,
+      status: "ok",
+    });
+  } catch { /* 审计写入失败不阻断会话调用 */ }
+}
+
+function getWorkerBridgeRuntime(): { runner: SessionWorkerRunner; bridge: SessionWorkerProxyBridge } {
+  if (workerBridgeRuntime) return workerBridgeRuntime;
+  const bridgeRef: { current?: SessionWorkerProxyBridge } = {};
+  const runner = getExistingSessionWorkerRunner() ?? new SessionWorkerRunner({
+    cwdForSession: (sid) => locatePersistedSession(sid)?.root,
+    onKernelEvent: (sid, ev) => kernelEventSink(sid, ev),
+    onMirror: (sid, mirror, info) => bridgeRef.current?.handleMirror(sid, mirror, info),
+    onWorkerExit: (sid, info, reason) => bridgeRef.current?.handleWorkerExit(sid, info.pid, reason),
+  });
+  setSharedSessionWorkerRunner(runner);
+  const bridge = new SessionWorkerProxyBridge({
+    sessions: hubSessions,
+    runner,
+    onStateChanged: (sid) => runtimeRegistry.touch(sid, true),
+  });
+  bridgeRef.current = bridge;
+  setActiveWorkerProxyBridge(bridge);
+  workerBridgeRuntime = { runner, bridge };
+  return workerBridgeRuntime;
+}
+
+/** 单请求作用域 RPC 调用：inprocess 直连 kernel；process 模式经 SessionWorkerRunner 走子进程。 */
 function callKernelRpc(
+  method: string,
+  params: Record<string, unknown>,
+): Promise<KernelRpcResult> {
+  auditWorkerModeIfChanged();
+  return new Promise((resolve) => {
+    const sid = (params.session_id as string | undefined) ?? (params.sessionId as string | undefined);
+    if (sessionWorkerMode() === "process") {
+      void getWorkerBridgeRuntime().bridge.callRpc(method, params).then(async (routed) => {
+        if (!routed) {
+          if (method === "delete_persisted_session" && sid) {
+            await getWorkerBridgeRuntime().runner.stopWorker(sid, "delete-persisted");
+            getWorkerBridgeRuntime().bridge.removeProxy(sid);
+          }
+          resolve(await runInProcessRpc(method, params));
+          return;
+        }
+        if (routed.ok && sid) runtimeRegistry.touch(sid, true);
+        if (method === "destroy_session" && sid) runtimeRegistry.clear(sid);
+        resolve(routed);
+      }).catch((err) => resolve({ ok: false, error: String(err) }));
+      return;
+    }
+    void runInProcessRpc(method, params).then(resolve);
+  });
+}
+
+function runInProcessRpc(
   method: string,
   params: Record<string, unknown>,
 ): Promise<KernelRpcResult> {
@@ -235,6 +316,18 @@ function callKernelRpc(
     if (method.startsWith("packages_")) {
       void handlePiPackagesRpc({ io, sessions: hubSessions, pendingPlans: hubPlans }, method, params, 0)
         .catch((error) => resolve({ ok: false, error: String(error) }));
+      return;
+    }
+    if (method === "list_sessions") {
+      handleListPersistedSessions({ io }, { ...params, cwds: Array.isArray(params.cwds) ? params.cwds : knownAgentWorkspaceRoots() }, 0);
+      return;
+    }
+    if (method === "delete_persisted_session") {
+      handleDeletePersistedSession({ io }, { ...params, cwds: Array.isArray(params.cwds) ? params.cwds : knownAgentWorkspaceRoots() }, 0);
+      return;
+    }
+    if (method === "import_session") {
+      void handleImportSessionRpc(io, params, 0).catch((error) => resolve({ ok: false, error: String(error) }));
       return;
     }
     if (sid) {
@@ -355,7 +448,7 @@ export function createApp(): Hono {
   // Auth 放行 OPTIONS，预检由 CORS 层返回 204。）
   app.use("*", requestLogMiddleware);
   app.use("*", createRateLimitMiddleware());
-  app.use("*", createAuthMiddleware(() => token));
+  app.use("*", createPrincipalAuthMiddleware(() => token));
   const corsOrigins = new Set(buildCorsOrigins());
   app.use(
     "*",
@@ -386,7 +479,9 @@ export function createApp(): Hono {
     runtimeRegistry,
     seenClientMsgIds,
     onSessionDeleted: (sid) => notifySessionDeleted(chatHub, sid),
-    ensureLiveSession: (sid) => ensureLiveSession({ sessions: hubSessions as never, pendingPlans: hubPlans as never }, sid),
+    ensureLiveSession: (sid) => sessionWorkerMode() === "process"
+      ? getWorkerBridgeRuntime().bridge.ensureSession(sid)
+      : ensureLiveSession({ sessions: hubSessions as never, pendingPlans: hubPlans as never }, sid),
     ensureCoworkStore,
     ensureCoworkOrchestrator,
     ensureCoworkScheduler,
@@ -489,6 +584,11 @@ export async function gracefulShutdown(reason: string): Promise<void> {
   stopBackgroundSync();
   stopKiloBackgroundSync();
   stopTurnWatchdog();
+  if (workerBridgeRuntime) {
+    try { await workerBridgeRuntime.runner.dispose(); } catch { /* best effort */ }
+    workerBridgeRuntime = null;
+    setActiveWorkerProxyBridge(null);
+  }
   try {
     await Promise.race([
       disposeDshPluginHost(),
@@ -529,10 +629,10 @@ export function startServer() {
           .split(",")
           .map((s) => s.trim())
           .filter(Boolean);
-        const token = extractWsToken(req, protocols);
-        if (!token || token !== loadOrCreateToken()) {
-          // 与 Python 版一致：鉴权失败关闭码 4001
-          return new Response("Unauthorized", { status: 401 });
+        const peerAddress = server.requestIP(req)?.address;
+        const wsAuth = resolveWsUpgradePrincipal(req, protocols, peerAddress, loadOrCreateToken());
+        if (!wsAuth.ok) {
+          return new Response("Unauthorized", { status: wsAuth.status });
         }
         // 从路径提取 sessionId（Python 版路由 /ws/chat/{session_id}）
         const match = url.pathname.match(/^\/ws\/chat\/([^/]+)$/);
@@ -544,7 +644,7 @@ export function startServer() {
         // 与 Python 版 auth 中间件在 accept 时注入 subprotocol 同语义；
         // 传空对象 {} 会触发 Bun 的 upgrade headers 校验异常。
         const upgraded = server.upgrade(req, {
-          data: { sessionId } satisfies WsData,
+          data: { sessionId, principal: wsAuth.principal } satisfies WsData,
           // STABILITY-004：半开连接检测由 serve 顶层的 idleTimeout(120s) 承担——
           // 此 Bun 版本的 upgrade 选项不接受 idleTimeout（TS2353 已验证）。
           // 前端 useChat 有自动重连，超时断开可自愈。

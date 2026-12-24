@@ -83,10 +83,12 @@ export function registerRuntimeControls(ctx: SessionsRouteCtx): void {
     if (!deps.hub.sessions.has(sid)) {
       const persisted = locatePersistedSession(sid);
       if (persisted) {
-        const ensured = await ensureLiveSession(
-          { sessions: deps.hub.sessions as never, pendingPlans: deps.hub.pendingPlans as never },
-          sid,
-        );
+        const ensured = deps.hub.externalEnsureSession
+          ? await deps.hub.externalEnsureSession(sid)
+          : await ensureLiveSession(
+            { sessions: deps.hub.sessions as never, pendingPlans: deps.hub.pendingPlans as never },
+            sid,
+          );
         if (!ensured.ok) return c.json({ detail: ensured.error ?? "会话恢复失败" }, 404);
       } else {
         const created = await createSessionViaKernel({ session_id: sid });

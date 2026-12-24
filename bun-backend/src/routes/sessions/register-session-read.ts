@@ -8,6 +8,25 @@ import { sessionCreatedAt, firstUserText } from "./shared";
 import { normalizeSessionId } from "../../../../bun-sidecar/src/kernel/session-catalog";
 import { maxmaDataRoot } from "../../../../bun-sidecar/src/kernel/project-paths";
 import type { SessionsRouteCtx } from "./context";
+import { isWorkerSessionProxy, workerProxyMirror } from "../../services/session-worker-proxy";
+import type { PiSessionRecord } from "../../../../bun-sidecar/src/kernel/bridge-pi";
+
+function sessionListRow(record: PiSessionRecord, sid: string) {
+  const proxyMirror = isWorkerSessionProxy(record) ? workerProxyMirror(record) : undefined;
+  const liveMessages = record.session.messages as unknown as Array<Record<string, unknown>>;
+  return {
+    session_id: sid,
+    message_count: proxyMirror?.messageCount ?? (Array.isArray(liveMessages) ? liveMessages.length : 0),
+    created_at: sessionCreatedAt(sid),
+    has_active_agent: record.currentGuard !== null,
+    is_const: false,
+    const_name: "",
+    engine: record.engine,
+    cwd: record.cwd ?? "",
+    name: proxyMirror?.sessionName ?? record.session.sessionName ?? "",
+    preview: proxyMirror?.preview ?? firstUserText(Array.isArray(liveMessages) ? liveMessages : []),
+  };
+}
 
 export function registerSessionRead(ctx: SessionsRouteCtx): void {
   const { deps, createSessionViaKernel } = ctx;
@@ -51,19 +70,7 @@ export function registerSessionRead(ctx: SessionsRouteCtx): void {
 
   // ── 列表 ──
   app.get("/api/sessions", (c) => {
-    const sessions = [...deps.hub.sessions.entries()].map(([sid, record]) => ({
-      session_id: sid,
-      message_count: record.session.messages.length,
-      created_at: sessionCreatedAt(sid),
-      has_active_agent: record.currentGuard !== null,
-      is_const: false,
-      const_name: "",
-      engine: record.engine,
-      cwd: record.cwd ?? "",
-      // 标题来源：用户设的名字优先，其次首条用户消息；两者都没有时才由前端退回 id。
-      name: record.session.sessionName ?? "",
-      preview: firstUserText(record.session.messages as unknown as Array<Record<string, unknown>>),
-    }));
+    const sessions = [...deps.hub.sessions.entries()].map(([sid, record]) => sessionListRow(record, sid));
     return c.json({ sessions, default_cwd: maxmaDataRoot() });
   });
 
@@ -72,18 +79,7 @@ export function registerSessionRead(ctx: SessionsRouteCtx): void {
     const sid = c.req.param("sessionId");
     const record = deps.hub.sessions.get(sid);
     if (!record) return c.json({ detail: "会话不存在" }, 404);
-    return c.json({
-      session_id: sid,
-      message_count: record.session.messages.length,
-      created_at: sessionCreatedAt(sid),
-      has_active_agent: record.currentGuard !== null,
-      is_const: false,
-      const_name: "",
-      engine: record.engine,
-      cwd: record.cwd ?? "",
-      name: record.session.sessionName ?? "",
-      preview: firstUserText(record.session.messages as unknown as Array<Record<string, unknown>>),
-    });
+    return c.json(sessionListRow(record, sid));
   });
 }
 

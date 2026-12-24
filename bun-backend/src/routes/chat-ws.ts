@@ -82,6 +82,7 @@ export interface ChatWsHub {
 
 export interface WsData {
   sessionId: string;
+  principal?: import("../middleware/auth-principal").Principal;
 }
 
 // ── 实现分片（re-export 保持外部 import 路径不变）────────────

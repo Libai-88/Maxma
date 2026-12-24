@@ -161,6 +161,7 @@ Write-Host "      插件栈已暂存（$(@($ExternalPackages).Count) 个包）"
 
 foreach ($required in @(
     (Join-Path $BackendBundle "server.js"),
+    (Join-Path $BackendBundle "worker-bridge.js"),
     (Join-Path $BackendBundle "node_modules\sharp"),
     (Join-Path $BackendBundle "node_modules\@img\sharp-win32-x64"),
     # 插件栈：缺了只会在桌面版启动、插件加载时暴露 —— 且症状是「插件静默不工作」，
@@ -581,6 +582,7 @@ try {
         $zipEntryNames | Where-Object { $_ -eq $entryName } | Select-Object -First 1
     })
     if (-not $exeEntry -or -not $runtimeEntry -or -not $bunEntry) { throw "便携 ZIP 缺少桌面程序或 Maxma 后端资源（server.js / bun.exe）。" }
+    if ($zipEntryNames -notcontains "resources/maxma/worker-bridge.js") { throw "便携 ZIP 缺少会话 Worker 入口（worker-bridge.js）。" }
     foreach ($docEntry in @("resources/maxma/README.txt", "resources/maxma/tools/precheck.ps1", "resources/maxma/Stop MaxmaHere.bat")) {
         if ($zipEntryNames -notcontains $docEntry) { throw "便携 ZIP 缺少用户文档/停止入口：$docEntry" }
     }

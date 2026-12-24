@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "commit": "6d3a700d",
+  "machine": {
+    "platform": "win32 10.0.28000 x64",
+    "cpu": "AMD Ryzen 7 5800H with Radeon Graphics",
+    "memoryGb": 15.9
+  },
+  "samples": 5,
+  "label": "baseline-r18-median-of-3",
+  "workerMode": "inprocess",
+  "metrics": {
+    "backendHealthMs": {
+      "p50": 3349,
+      "p95": 3480.76
+    },
+    "paneSwitchP95Ms": 15.3,
+    "remotePatchApplyP95Ms": 25.1,
+    "streamLongTasksOver50Ms": 0,
+    "streamFrameGapP95Ms": 6.4,
+    "idleRssMbPerActiveSession": 2.88,
+    "promptRpcAckMsP95": 32.27
+  }
+}

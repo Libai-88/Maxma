@@ -103,6 +103,7 @@ test("legacy detail reads guard missing tables and prefer canonical docs title",
 });
 
 test("shadow material index failures preserve source writes", () => {
+  process.env.MAXMA_OBJECT_GRAPH = "shadow";
   openAgentStoreDb().exec("CREATE TABLE objects(broken TEXT)");
   expect(() => addMaterial({ sessionId: "s", kind: "text", title: "saved", content: "body" })).not.toThrow();
 });

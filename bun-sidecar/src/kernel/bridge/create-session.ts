@@ -35,6 +35,7 @@ import { normalizeDisabledExtensionIds } from "../extensions";
 import { collectSessionDiagnostics } from "../session-diagnostics";
 import { createSubmitPlanTool, rejectPendingPiPlansForSession, type PiPendingPlan } from "../plan";
 import { rejectPendingAskUser } from "../../tools/ask-user";
+import { conversationTimelineFromEntries } from "../../tools/conversation-search";
 import { emptyGoalState, restoreGoalState } from "../goal";
 
 /**
@@ -367,7 +368,7 @@ export async function handlePiCreateSession(
       ...buildSessionCustomTools(
         target.cwd,
         targetSubagentTool,
-        { sessionId: target.sessionId, cwd: target.cwd, sendEvent: record.io.sendEvent, pathPolicy: createCanvasPolicy(target.cwd), getPermissionMode: () => record.permissionMode },
+        { sessionId: target.sessionId, cwd: target.cwd, sendEvent: record.io.sendEvent, pathPolicy: createCanvasPolicy(target.cwd), getPermissionMode: () => record.permissionMode, getSessionMessages: () => record.session.messages, getSessionTimeline: () => { const sm = record.session.sessionManager as unknown as { getBranch?: () => unknown[]; getEntries?: () => unknown[] } | undefined; return conversationTimelineFromEntries(sm?.getBranch?.() ?? sm?.getEntries?.() ?? []); } },
         params,
         writeRoots,
       ),

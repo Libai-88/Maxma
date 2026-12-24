@@ -20,7 +20,7 @@ contextBridge.exposeInMainWorld("maxmaDesktop", {
   openPopout: (payload) => invoke("maxma:open-popout", payload),
   supervisor: {
     getHealth: () => invoke("maxma:supervisor:get-health"),
-    restart: (name) => invoke("maxma:supervisor:restart", name),
+    restart: (name, sessionId) => invoke("maxma:supervisor:restart", name, sessionId ? { sessionId } : undefined),
     onEvent: (callback) => {
       ipcRenderer.on("maxma:supervisor-event", (_event, health) => callback(health));
     },

@@ -31,6 +31,7 @@ import { PluginLoadError } from "../../../bun-sidecar/src/plugins/plugin-contrac
 import { isPluginRegistryEnabled } from "../../../bun-sidecar/src/plugins/plugin-registry";
 import {
   getCapabilityPluginSnapshot,
+  reloadCapabilityPlugin,
   reloadCapabilityPlugins,
   setCapabilityPluginEnabled,
 } from "../services/plugin-registry";
@@ -38,24 +39,27 @@ import { getCapabilityPluginHealthList, getProcessHealthList } from "../services
 
 const PROCESS_NAMES = new Set(["backend", "sidecar", "browser", "worker"]);
 
+const pluginFail = (status: 400 | 403 | 404 | 409, code: string, message: string, extra?: Record<string, unknown>) =>
+  ({ status, body: { detail: message, error: { code, message, ...(extra ?? {}) } } }) as const;
+
+const pluginErrorResponse = (error: unknown) => {
+  const code = error instanceof PluginLoadError ? error.code : "PLUGIN_LOAD_FAILED";
+  const message = error instanceof Error ? error.message : String(error);
+  const status = code === "PLUGIN_NOT_FOUND" ? 404
+    : ["PLUGIN_DEPENDENCY_IN_USE", "PLUGIN_DEPENDENCY_UNAVAILABLE", "PLUGIN_NOT_LOADABLE"].includes(code) ? 409
+    : 400;
+  const details = error instanceof PluginLoadError ? error.details : undefined;
+  return pluginFail(status, code, message, details);
+};
+
 /**
  * 能力插件注册表路由（与上方 DSH 模型插件 `/api/plugins` 相互独立）。
  * 挂载于 `/api/plugin-registry*` 与 `/api/process-health`。
  */
 export function createCapabilityPluginRoutes(options: { sessionCount?: () => number } = {}): Hono {
   const app = new Hono();
-  const fail = (status: 400 | 403 | 404 | 409, code: string, message: string, extra?: Record<string, unknown>) =>
-    ({ status, body: { detail: message, error: { code, message, ...(extra ?? {}) } } }) as const;
-
-  const pluginError = (error: unknown) => {
-    const code = error instanceof PluginLoadError ? error.code : "PLUGIN_LOAD_FAILED";
-    const message = error instanceof Error ? error.message : String(error);
-    const status = code === "PLUGIN_NOT_FOUND" ? 404
-      : ["PLUGIN_DEPENDENCY_IN_USE", "PLUGIN_DEPENDENCY_UNAVAILABLE", "PLUGIN_NOT_LOADABLE"].includes(code) ? 409
-      : 400;
-    const details = error instanceof PluginLoadError ? error.details : undefined;
-    return fail(status, code, message, details);
-  };
+  const fail = pluginFail;
+  const pluginError = pluginErrorResponse;
 
   app.get("/api/plugin-registry", async (c) => c.json(await getCapabilityPluginSnapshot()));
 
@@ -88,6 +92,19 @@ export function createCapabilityPluginRoutes(options: { sessionCount?: () => num
       return c.json(out.body, out.status);
     }
     return c.json(await reloadCapabilityPlugins());
+  });
+
+  app.post("/api/plugin-registry/:id/reload", async (c) => {
+    if (!requestIsLoopback(c)) {
+      const out = fail(403, "LOOPBACK_ONLY", "单插件热重载仅允许本机请求");
+      return c.json(out.body, out.status);
+    }
+    try {
+      return c.json(await reloadCapabilityPlugin(c.req.param("id")));
+    } catch (error) {
+      const out = pluginError(error);
+      return c.json(out.body, out.status);
+    }
   });
 
   app.get("/api/process-health", (c) => c.json({
@@ -274,6 +291,23 @@ export function createPluginsRoutes(): Hono {
       },
       501,
     );
+  });
+
+  /**
+   * 单插件热重载（仅 loopback）：只重载受信任目录里的能力插件，
+   * 内建插件与 DSH 模型插件不支持单独热重载；新实例注册失败时保留旧实例。
+   */
+  app.post("/api/plugins/:name/reload", async (c) => {
+    if (!requestIsLoopback(c)) {
+      const out = pluginFail(403, "LOOPBACK_ONLY", "单插件热重载仅允许本机请求");
+      return c.json(out.body, out.status);
+    }
+    try {
+      return c.json(await reloadCapabilityPlugin(c.req.param("name")));
+    } catch (error) {
+      const out = pluginErrorResponse(error);
+      return c.json(out.body, out.status);
+    }
   });
 
   app.delete("/api/plugins/:name", (c) => {

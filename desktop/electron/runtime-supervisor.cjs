@@ -67,7 +67,7 @@ function createRuntimeSupervisor(options = {}) {
   function snapshotOne(name) {
     const target = canonicalName(name);
     const entry = state[target];
-    return {
+    const base = {
       name,
       ...(entry.pid !== undefined ? { pid: entry.pid } : {}),
       status: entry.status,
@@ -76,6 +76,17 @@ function createRuntimeSupervisor(options = {}) {
       ...(entry.lastExitCode !== undefined ? { lastExitCode: entry.lastExitCode } : {}),
       ...(entry.lastError !== undefined ? { lastError: entry.lastError } : {}),
     };
+    if (target === "worker" && typeof options.workerSnapshotOverride === "function") {
+      try {
+        const override = options.workerSnapshotOverride();
+        if (override && typeof override === "object") {
+          const merged = { ...base, ...override, name: "worker", restartCount: typeof override.restartCount === "number" ? override.restartCount : entry.restartCount };
+          if (merged.pid === undefined) delete merged.pid;
+          return merged;
+        }
+      } catch { /* override 异常回退基础快照 */ }
+    }
+    return base;
   }
 
   function getHealth() {
@@ -249,8 +260,23 @@ function createRuntimeSupervisor(options = {}) {
     return getHealth();
   }
 
-  async function restart(name) {
-    const target = canonicalName(name);
+  async function restart(name, optionsOrSessionId) {
+    let requestedName = name;
+    const explicitSessionId = typeof optionsOrSessionId === "string"
+      ? optionsOrSessionId
+      : (optionsOrSessionId && typeof optionsOrSessionId.sessionId === "string" ? optionsOrSessionId.sessionId : undefined);
+    if (typeof name === "string" && name.startsWith("worker:")) {
+      requestedName = "worker";
+    }
+    const sessionId = explicitSessionId || (typeof name === "string" && name.startsWith("worker:") ? name.slice("worker:".length) : undefined);
+    const target = canonicalName(requestedName);
+    if (sessionId && controllers[target] && typeof controllers[target].restartSession === "function") {
+      stoppingAll = false;
+      await controllers[target].restartSession(sessionId);
+      state[target].restartCount += 1;
+      emitChange();
+      return { ...snapshotOne(target), sessionId };
+    }
     const entry = state[target];
     const controller = controllers[target];
     if (!controller) throw new Error(`进程 ${name} 不可独立重启`);
@@ -274,10 +300,11 @@ function createRuntimeSupervisor(options = {}) {
       if (!isTrustedSender(event)) throw new Error("拒绝来自非应用页面的进程健康请求");
       return { processes: getHealth() };
     });
-    ipcMain.handle(SUPERVISOR_IPC_CHANNELS.restart, async (event, name) => {
+    ipcMain.handle(SUPERVISOR_IPC_CHANNELS.restart, async (event, name, optionsOrSessionId) => {
       if (!isTrustedSender(event)) throw new Error("拒绝来自非应用页面的进程重启请求");
-      if (!PROCESS_NAMES.includes(name)) throw new Error(`未知进程名：${name}`);
-      await restart(name);
+      const baseName = typeof name === "string" && name.startsWith("worker:") ? "worker" : name;
+      if (!PROCESS_NAMES.includes(baseName)) throw new Error(`未知进程名：${name}`);
+      await restart(name, optionsOrSessionId);
       return { ok: true, processes: getHealth() };
     });
   }
@@ -289,7 +316,7 @@ function createRuntimeSupervisor(options = {}) {
     }
   }
 
-  return { start, startAll, stop, stopAll, restart, getHealth, registerIpc };
+  return { start, startAll, stop, stopAll, restart, getHealth, registerIpc, refreshHealth: emitChange };
 }
 
 module.exports = { createRuntimeSupervisor, PROCESS_NAMES, SUPERVISOR_IPC_CHANNELS, DEFAULT_BACKOFF };
