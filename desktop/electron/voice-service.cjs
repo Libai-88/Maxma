@@ -22,10 +22,15 @@ function resolveTestWav({ isPackaged, envValue }) {
 
 function extractPcmFromWav(buf) {
   let pos = 12;
+  let rate = 16000;
   while (pos + 8 <= buf.length) {
     const id = buf.toString('ascii', pos, pos + 4);
     const size = buf.readUInt32LE(pos + 4);
-    if (id === 'data') return { pcm: buf.subarray(pos + 8, pos + 8 + size), sampleRate: buf.readUInt32LE(pos + 24) };
+    if (id === 'fmt ' && size >= 16) rate = buf.readUInt32LE(pos + 12);
+    if (id === 'data') {
+      if (!(rate >= 8000 && rate <= 96000)) throw new Error(`测试 WAV 采样率异常：${rate}`);
+      return { pcm: buf.subarray(pos + 8, pos + 8 + size), sampleRate: rate };
+    }
     pos += 8 + size + (size % 2);
   }
   throw new Error('测试 WAV 缺少 data 块');
@@ -157,6 +162,11 @@ function createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, logger =
     }
 
     emitSession(s, { kind: 'state', state: 'listening' });
+    // 点开听写即预热本地模型（健康检查 + 0.3s 静音预热），第一句说话不必等冷启动。
+    void whisper.start(lang).catch((err) => {
+      if (s.closed) return;
+      emitSession(s, { kind: 'error', code: err?.voiceCode || 'whisper_start_failed', message: err?.voiceMessage || err?.message || '本地语音识别启动失败' });
+    });
     return { ok: true, sessionKey, injected: Boolean(testWav && opts.injectTestWav) };
   }
 
@@ -230,6 +240,7 @@ function createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, logger =
       live?.stop?.('shutdown');
       powerMonitor?.off?.('suspend', suspendHandler);
       powerMonitor?.off?.('lock-screen', suspendHandler);
+      whisper.stopSync(); // 同步杀 whisper 进程树：before-quit 不会等 async Promise 完成
       await tts.dispose().catch(() => {});
       await ttsHelper.stop().catch(() => {});
       await whisper.stop().catch(() => {});

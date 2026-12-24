@@ -772,7 +772,7 @@ IDLE（未开实时语音）
 | 阶段 | 主题 | 对应用户诉求 | 状态 | 依赖 | 完成度 | 目标完成日期 | 负责人 | 验收证据摘要 |
 |---|---|---|---|---|---:|---|---|---|
 | VP-00 | 前置基线收拢与第三方运行时最小跑通 | 开工前安全基线、57MB 模型可用性验证 | 已完成 | 用户确认前置 git 提交（已批准） | 100%（5/5 验收项） | 2026-12-24 完成实现 | 主 Agent | PR #49 `576d761f`；最小验收 exit=0（停声 6ms、零孤儿进程）；TTS 改 Piper（见变更记录） |
-| VP-01 | 输入栏语音听写修复与随包 Whisper 打包（P0） | 语音输入图标真正能用；随包 57MB 模型开箱即用 | 未开始 | VP-00 | 0% | 待定 | 主 Agent | 暂无 |
+| VP-01 | 输入栏语音听写修复与随包 Whisper 打包（P0） | 语音输入图标真正能用；随包 57MB 模型开箱即用 | 待验收 | VP-00 | 6/7（86%） | 2026-12-24 实现完成 | 主 Agent | dev E2E 5/5（20 次真麦启停 track 全 ended）；正式 ZIP 解压验收 6/6；全量闸门 exit=0；真人说话 5 句待用户亲试 |
 | VP-02 | 豆包式液态悬浮球三态、动画与托盘/热键（P1） | 悬浮球展开简洁小窗、全屏变正常应用、指定液态放大双抖波浪动效 | 未开始 | VP-01（复用其音频状态与打包骨架；纯窗口骨架可与其并行开发分支） | 0% | 待定 | 主 Agent | 暂无 |
 | VP-03 | 实时语音对话、本机中文朗读与打断（P2） | 实时语音交互体验 | 未开始 | VP-01、VP-02 | 0% | 待定 | 主 Agent | 暂无 |
 | VP-04 | 桌面观察/操作工具、安全护栏与语音控电脑（P3） | 语音操作电脑、像 Skydive 一样干活 | 未开始 | VP-00、VP-02（与 VP-03 可并行工具层） | 0% | 待定 | 主 Agent | 暂无 |
@@ -931,12 +931,12 @@ export interface VoiceDictationController {
 
 ## 验收标准
 
-- [ ] 单测 `bun test tests/dictationDraft.test.ts` 及受影响 `ChatInput`/草稿测试通过（附 `pass`/`fail` 数字，退出码 0）。
-- [ ] 桌面端听写不再出现「Web Speech」字样，连续点击开始/停止/取消 20 次无报错、麦克风指示灯正确随停止熄灭（`track.stop()` 全部调用，可用 `navigator.mediaDevices` 设备状态断言）。
-- [ ] 开发态确定性测试：注入中文测试 WAV 走完整 VAD→本地 whisper→输入框链路，识别结果包含测试语句关键中文词，且三次 partial 更新后输入框文本长度与最终文本符合预期（无重复堆字）。
-- [ ] 负向测试：模拟 `VoiceErrorCode`（`mic_denied`、`model_missing`、`asr_timeout`）时输入框上方出现对应人话提示（附 DOM `role="status"`/`notice` 文本截图或 E2E 断言），按钮状态回到未监听。
-- [ ] 类型检查 `npm run typecheck`、构建 `npm run build`、ESLint、颜色/间距/字号/动效守卫、`check-file-size-budget.mjs`、`check-token-budget.mjs`、`bash scripts/verify-all-gates.sh` 全部退出码 0。
-- [ ] 官方 `build-desktop-portable.ps1` 完整执行退出码 0（`PSModulePath` 仅在构建进程内使用干净系统模块路径，不改用户系统环境），生成新 ZIP 与 `.sha256`；ZIP 内存在 `resources/maxma/whisper/whisper-server.exe`、模型 `ggml-base-q5_1.bin`（大小与哈希一致）及全部依赖 DLL。
+- [x] 单测 `bun test tests/dictationDraft.test.ts` 及受影响 `ChatInput`/草稿测试通过（附 `pass`/`fail` 数字，退出码 0）。
+- [x] 桌面端听写不再出现「Web Speech」字样，连续点击开始/停止/取消 20 次无报错、麦克风指示灯正确随停止熄灭（`track.stop()` 全部调用，可用 `navigator.mediaDevices` 设备状态断言）。
+- [x] 开发态确定性测试：注入中文测试 WAV 走完整 VAD→本地 whisper→输入框链路，识别结果包含测试语句关键中文词，且三次 partial 更新后输入框文本长度与最终文本符合预期（无重复堆字）。
+- [x] 负向测试：模拟 `VoiceErrorCode`（`mic_denied`、`model_missing`、`asr_timeout`）时输入框上方出现对应人话提示（附 DOM `role="status"`/`notice` 文本截图或 E2E 断言），按钮状态回到未监听。
+- [x] 类型检查 `npm run typecheck`、构建 `npm run build`、ESLint、颜色/间距/字号/动效守卫、`check-file-size-budget.mjs`、`check-token-budget.mjs`、`bash scripts/verify-all-gates.sh` 全部退出码 0。
+- [x] 官方 `build-desktop-portable.ps1` 完整执行退出码 0（`PSModulePath` 仅在构建进程内使用干净系统模块路径，不改用户系统环境），生成新 ZIP 与 `.sha256`；ZIP 内存在 `resources/maxma/whisper/whisper-server.exe`、模型 `ggml-base-q5_1.bin`（大小与哈希一致）及全部依赖 DLL。
 - [ ] 全新临时目录解压正式 ZIP 直跑 `MaxmaHere.exe`：**断开外网或阻断外网域名解析**条件下，完成本地引导后点输入栏语音图标（现场真人中文说话至少 5 句）能准确填入输入框、默认不自动发送；关闭应用后 `whisper-server.exe` 无孤儿残留，删除临时解压目录。
 
 ## 证据记录
@@ -1270,5 +1270,6 @@ bun scripts/verify-desktop-control-vp04.mjs
 
 | 日期 | 阶段 | 变更 | 记录人 | 证据 |
 |---|---|---|---|---|
+| 2026-12-24 | VP-01 | 输入栏听写从失效的 Web Speech 切换为本地离线 whisper.cpp（随包 57MB `ggml-base-q5_1.bin`，开箱即用）；新增 `dictation-draft.ts` 纯状态机与 `useVoiceDictation.ts`（AudioWorklet 20ms PCM、预览整段替换、final 去重、手动编辑优先、权限拒绝等人话提示、纯 Web 回退修复后的 Web Speech）；删除旧 `useDictation.ts`；`ChatInput.tsx` 794 行（净减 2 行）与 `main.cjs` 666 行（净减 6 行）均只降不升；打包脚本集成 `build-desktop-helper.mjs`、`prepare-voice-runtime.mjs --smoke --report`（UTF-8 文件报告避免 PowerShell GBK 控制台解码截断 JSON）、构建期 whisper 中文冒烟与模型 SHA-256/条目断言；点击麦克风预热模型与 `stopSync` 退出兜底。包体因随包本地中文 TTS 声库（系统 TTS 引擎被精简缺失所致）+128.5MB 超原 80MB 估算上限，已登记原因 | 主 Agent | VP-01「证据记录」（单测 7/7、dev E2E 5/5、正式 ZIP 解压验收 6/6、打包 exit=0） |
 | 2026-12-24 | VP-00 | 开工并收拢基线（PR #49 `576d761f`、PR #50 `012cb011`）；完成 `prepare-voice-runtime.mjs`（含 Piper 资产与 TTS 锁清单、纯 JS 防 zip-slip 解压）、`DesktopHelper.cs`/`TtsPlayer.cs`/`UiaControls.cs`（C#5 零警告编译、WinMM `waveOut` 播放、`--tts-only` 隔离）、`HelperClient`、`WhisperService`、`voice-vad.cjs`、`PiperTtsService` 与最小验收脚本。**重大环境偏离记录**：本机 `C:\Windows\Speech` 与 `Speech_OneCore` 引擎目录缺失（SAPI5 与 WinRT TTS 均实测无法合成，报 0x80070002），TTS 合成由「System.Speech Huihui」改为随包自带离线 **Piper `zh_CN-huayan-medium`**，`DesktopHelper` 改为播放 WAV（`speak { wavPath }`）并由 Node `voice-tts.cjs` 负责文本合成；实测整句播放 `playMs=4132`、停声取消 **6ms**、零孤儿进程。`prepare-voice-runtime` 新增可选环境变量 `MAXMA_VOICE_CACHE_DIR` 供测试隔离缓存；桌面测试增至 35 pass/0 fail | 主 Agent | VP-00「证据记录」与 `node scripts/verify-voice-runtime-vp00.mjs` exit=0 |
 | 2026-12-24 | VP-00–VP-04 立项 | 按用户确认的三项决策（随包 57MB base-q5_1 模型、同窗口全屏切完整应用、DEC-04 权限策略）与用户指定液态动效（蠕动→咚放大→双抖+全屏波浪）建立工程计划；锁定上游 `saadkamal/opensky@20b21ac1` 零件级 MIT 移植路线，复用 `browser-agent-server` 回环通信与现有 ReAct 审批，零新增 npm 依赖、零 Python；登记 5 个阶段、接口契约、安全矩阵、打包规范与一项待批准 deferred token 预算申请 | 主 Agent（方案经用户确认后成文） | 本文件；核查来源：GitHub API 仓库元数据与 README、`app/speech.js`/`whisper.js`/`audio.js`/`windows-helper.cs`/`scripts/windows-helper.js` 源码、本机 SAPI 声库/GPU/Python/下载网络实测、`useDictation.ts` 与 `ChatInput.tsx` 根因定位 |

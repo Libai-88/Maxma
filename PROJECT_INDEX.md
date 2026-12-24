@@ -139,11 +139,12 @@ Bun 在 Windows 上，`db.prepare(sql)` 会让文件句柄存活到进程结束�
 
 ## 桌面（`desktop/`）
 
-- `electron/main.cjs`、`preload.cjs`：窗口生命周期、原生选择器、资源管理器定位、窄接口 bridge。
+- `electron/main.cjs`、`preload.cjs`：窗口生命周期、原生选择器、资源管理器定位、窄接口 bridge（含 `window.maxmaDesktop.voice` 本地离线听写与朗读桥）。
 - `electron/browser-view.cjs`：多页签 `WebContentsView`（最多 8 个）、独立 CDP、共享隔离会话、导航历史、下载与网络策略。
 - `electron/browser-cdp.cjs`：无障碍快照与原生鼠标/键盘/拖拽/上传。
 - `electron/browser-agent-server.cjs`：loopback Agent 控制端点（随机 secret、动作白名单、request_id 去重）。
 - `electron/browser-net-policy.cjs`、`browser-downloads.cjs`、`path-actions.cjs`：allowlist、下载文件名与大小边界、路径打开限制。
+- 输入栏听写：`web/src/components/chat/useVoiceDictation.ts`（桌面端走本地离线 Whisper + AudioWorklet `/pcm-worklet.js`，纯 Web 回退修复后的 Web Speech）+ 纯函数草稿状态机 `web/src/lib/dictation-draft.ts`（partial 整段替换、final 去重、手动编辑优先，默认只填草稿手动发送）。
 - 本地语音与桌面助手：`electron/voice-whisper.cjs`（本地 whisper-server 生命周期、随机 `--request-path` 鉴权、串行单飞与预览跳过、60s 空闲回收）、`electron/voice-vad.cjs`（`Room` 底噪自适应与片段 VAD、16kHz 重采样与 WAV 封装）、`electron/voice-tts.cjs`（Piper 本地中文合成 WAV 与预排队列/取消）、`electron/desktop-helper-client.cjs`（`desktop-helper.exe` JSON Lines 子进程管理；`ttsOnly` 隔离实例拒绝桌面操控命令）；`desktop/helper/` 下 C# 源码（`DesktopHelper.cs`、`TtsPlayer.cs` WinMM 播放与毫秒级 `waveOutReset`、`UiaControls.cs` UIA 快照与窗口激活，均限 C# 5 语法由 Windows 自带 `csc.exe` 预编译）。
 - 语音与 TTS 运行时准备：`scripts/prepare-voice-runtime.mjs`（下载/离线缓存 SHA-256 校验、安全解压、暂存 `dist/electron-runtime/whisper` 与 `tts`、`--offline-only` / `--smoke`），`scripts/build-desktop-helper.mjs`（`csc.exe` 零警告编译），`scripts/verify-voice-runtime-vp00.mjs`（端到端最小验收）。锁定清单在 `resources/whisper/manifest.json`（二进制与模型缓存于 gitignore 的 `resources/whisper/cache/`），测试中文 WAV 在 `scripts/fixtures/`。
 - `electron-builder.config.cjs`：桌面包配置；`extraResources` 从 `externals.json` 派生（`runtimeDir/whisper`、`runtimeDir/tts`、`runtimeDir/helper` 自动映射至 `resources/maxma/{whisper,tts,helper}`）。

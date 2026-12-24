@@ -1,4 +1,4 @@
-const { app, BrowserWindow, dialog, ipcMain, Notification, screen, shell } = require("electron");
+const { app, BrowserWindow, dialog, ipcMain, Notification, powerMonitor, screen, shell } = require("electron");
 const crypto = require("node:crypto");
 const { spawn } = require("node:child_process");
 const fs = require("node:fs");
@@ -12,6 +12,7 @@ const { ensureMagpieReady } = require("./magpie-boot.cjs");
 const { createRuntimeSupervisor, SUPERVISOR_IPC_CHANNELS } = require("./runtime-supervisor.cjs");
 const { createWorkerPoolClient } = require("./worker-supervisor-client.cjs");
 const { createWindowResizeSync } = require("./window-sync.cjs");
+const { createVoiceService } = require("./voice-service.cjs");
 
 const isWindows = process.platform === "win32";
 const executableDir = app.isPackaged
@@ -29,17 +30,7 @@ const backendLogDir = path.join(dataDir, "logs");
 const piAgentDir = path.join(dataDir, "pi");
 const downloadsDir = path.join(dataDir, "downloads");
 const uploadsDir = path.join(dataDir, "uploads");
-const runtimeDirs = [
-  dataDir,
-  path.join(dataDir, "electron"),
-  path.join(dataDir, "session"),
-  path.join(dataDir, "cache"),
-  path.join(dataDir, "temp"),
-  piAgentDir,
-  backendLogDir,
-  downloadsDir,
-  uploadsDir,
-];
+const runtimeDirs = [dataDir, ...["electron", "session", "cache", "temp"].map((d) => path.join(dataDir, d)), piAgentDir, backendLogDir, downloadsDir, uploadsDir];
 for (const directory of runtimeDirs) fs.mkdirSync(directory, { recursive: true });
 
 // Keep Electron/Chromium profile files and temporary files beside the portable app.
@@ -66,6 +57,7 @@ let appOrigin = null;
 let browserController = null;
 let browserAgentServer = null;
 let runtimeSupervisor = null;
+let voiceService = null;
 const backendExitListeners = new Set();
 let isQuitting = false;
 const backendBootNonce = crypto.randomBytes(32).toString("hex");
@@ -627,6 +619,7 @@ if (lockAcquired) {
   app.whenReady().then(async () => {
     try {
       await runtimeSupervisor.start("backend");
+      voiceService = createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, powerMonitor, getWindows: () => BrowserWindow.getAllWindows() });
       createWindow();
       // 随包 Magpie 的桌面端就绪：不阻塞主窗口显示，失败也只降级为「无 magpie 渠道」。
       // 用 MAXMA_NO_MAGPIE=1 可整机关闭（企业部署或用户不想用时）。
@@ -658,6 +651,7 @@ if (lockAcquired) {
 
 app.on("before-quit", () => {
   isQuitting = true;
+  void voiceService?.stop().catch(() => {});
   void runtimeSupervisor?.stopAll();
   browserAgentServer?.stop();
   if (backend && backend.exitCode === null) backend.kill();

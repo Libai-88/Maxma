@@ -44,7 +44,7 @@ import {
 } from './composerPickers'
 import type { WorkspaceTreeEntry } from '@/types/workspace'
 import { useComposerAttachments } from './useComposerAttachments'
-import { useDictation } from './useDictation'
+import { useVoiceDictation } from './useVoiceDictation'
 import { ComposerTags } from './ComposerTags'
 import { SLASH_COMMANDS, STANDARD_THINKING_VALUES, type SlashCommandDef } from './slashCommandDefs'
 
@@ -160,7 +160,7 @@ export function ChatInput(props: ChatInputProps) {
     const message = await pending
     if (message) setNotice(message)
   }
-  const dictation = useDictation()
+  const dictation = useVoiceDictation({ text, onTextChange: setText, onNotice: setNotice, sessionId })
   const { refs, setRefs, uploading } = attachments
 
   // C5：工作台上下文总线。面板只发 ContextItem，输入框按会话接收；
@@ -592,7 +592,7 @@ export function ChatInput(props: ChatInputProps) {
   return (
     <div className="chat-input shrink-0 px-3 pb-3 sm:px-4">
       {notice && (
-        <div className="chat-input-notice mx-auto mb-2.5 flex max-w-3xl items-center justify-between gap-3 rounded-lg border border-[var(--nd-rule)] bg-[var(--nd-paper)] px-3.5 py-2.5 font-mono text-micro text-muted-foreground">
+        <div role="status" data-testid="chat-input-notice" className="chat-input-notice mx-auto mb-2.5 flex max-w-3xl items-center justify-between gap-3 rounded-lg border border-[var(--nd-rule)] bg-[var(--nd-paper)] px-3.5 py-2.5 font-mono text-micro text-muted-foreground">
           <span className="min-w-0 flex-1 truncate">{notice}</span>
           <div className="flex items-center gap-2">
             <button type="button" className="text-foreground hover:underline" onClick={() => { void safeCopyText(notice) }}>复制</button>
@@ -708,18 +708,16 @@ export function ChatInput(props: ChatInputProps) {
               </button>
               <button
                 type="button"
+                data-voice-state={dictation.listening ? (dictation.transcribing ? 'transcribing' : 'listening') : 'idle'}
                 className={cn('flex size-8 shrink-0 items-center justify-center rounded-lg', interactive, focusRing,
-                  dictation.listening ? 'text-foreground' : 'text-muted-foreground hover:bg-accent hover:text-foreground')}
-                onClick={() => {
-                  const message = dictation.toggle((chunk) => setText((prev) => (prev ? `${prev} ${chunk}` : chunk)))
-                  if (message) setNotice(message)
-                }}
-                disabled={busy}
+                  dictation.listening ? 'bg-accent text-foreground' : 'text-muted-foreground hover:bg-accent hover:text-foreground')}
+                onClick={dictation.toggle}
+                disabled={busy && !dictation.listening}
                 aria-pressed={dictation.listening}
                 aria-label={dictation.listening ? '停止语音输入' : '语音输入'}
-                title="语音输入（Web Speech）"
+                title="语音输入（本地离线识别）"
               >
-                <Mic className="size-4" />
+                <Mic className={cn('size-4', dictation.listening && 'animate-pulse')} />
               </button>
             </>
           }

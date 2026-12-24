@@ -226,6 +226,34 @@ export interface DesktopSupervisorBridge {
   offEvent?: () => void
 }
 
+export type VoiceErrorCode =
+  | 'mic_denied' | 'mic_not_found' | 'mic_in_use' | 'model_missing'
+  | 'whisper_start_failed' | 'asr_failed' | 'asr_timeout' | 'tts_unavailable' | 'unsupported'
+
+export interface VoiceTranscribeEvent {
+  sessionKey?: string
+  kind: 'state' | 'partial' | 'final' | 'error' | 'tts'
+  state?: 'idle' | 'starting' | 'listening' | 'transcribing' | 'speaking' | 'paused' | string
+  text?: string
+  code?: VoiceErrorCode | string
+  message?: string
+  tag?: string
+}
+
+export interface MaxmaDesktopVoiceBridge {
+  startDictation: (opts: { sessionKey: string; lang?: string; sampleRate?: number; pushToTalk?: boolean; injectTestWav?: boolean }) => Promise<{ ok: boolean; sessionKey?: string; message?: string; code?: string }>
+  pushAudio: (sessionKey: string, pcmChunk: ArrayBuffer) => void
+  stopDictation: (sessionKey: string) => Promise<{ ok: boolean }>
+  cancelDictation: (sessionKey: string) => Promise<{ ok: boolean }>
+  startLiveVoice?: (opts: { sessionKey: string; lang?: string; sampleRate?: number }) => Promise<{ ok: boolean; message?: string; code?: string }>
+  stopLiveVoice?: (sessionKey: string) => Promise<{ ok: boolean }> | void
+  setLiveBusy?: (sessionKey: string, busy: 'thinking' | 'speaking' | 'idle') => void
+  speak: (text: string, opts?: { rate?: number }) => Promise<{ ok: boolean; message?: string; code?: string }>
+  stopSpeaking: () => Promise<{ ok: boolean }>
+  onEvent: (callback: (event: VoiceTranscribeEvent) => void) => void
+  offEvent: () => void
+}
+
 export interface MaxmaDesktopBridge {
   platform?: string
   pickPath: (kind: 'file' | 'folder') => Promise<DesktopPickResult>
@@ -235,6 +263,7 @@ export interface MaxmaDesktopBridge {
   openPopout?: (payload: DesktopPopoutPayload) => Promise<{ ok: boolean }>
   browser?: MaxmaBrowserBridge
   supervisor?: DesktopSupervisorBridge
+  voice?: MaxmaDesktopVoiceBridge
 }
 
 declare global {

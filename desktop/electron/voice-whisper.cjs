@@ -232,6 +232,21 @@ class WhisperService {
     }
   }
 
+  /** 同步兜底停机（before-quit 不等待 async Promise 时确保子进程树已被 taskkill）。 */
+  stopSync() {
+    this.closed = true;
+    if (this.idleTimer) { clearTimeout(this.idleTimer); this.idleTimer = null; }
+    const child = this.child;
+    this.child = null;
+    this.baseUrl = null;
+    this.pid = null;
+    if (child) {
+      try { child.stdin?.end(); } catch { /* ignore */ }
+      try { child.kill(); } catch { /* ignore */ }
+      if (child.pid) defaultKillTree(child.pid);
+    }
+  }
+
   async stop() {
     this.closed = true;
     await this.stopProcess();
