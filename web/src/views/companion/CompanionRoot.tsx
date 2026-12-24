@@ -176,6 +176,7 @@ export function CompanionRoot() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return
       if (e.key !== 'Escape') return
       const tag = (e.target as HTMLElement | null)?.tagName
       if (tag === 'TEXTAREA' || tag === 'INPUT' || (e.target as HTMLElement | null)?.isContentEditable) return

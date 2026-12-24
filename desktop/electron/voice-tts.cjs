@@ -186,12 +186,12 @@ class PiperTtsService {
       const pid = child.pid;
       try { child.kill(); } catch { }
       this.activeChild = null;
-      if (pid) stopTasks.push(new Promise((resolve) => {
-        const { spawn } = require('node:child_process');
+      if (pid) {
+        // child.kill() 在 Windows 上已直接终止 piper 进程；taskkill 仅后台兜底，不阻塞「音频已停止」确认
         const tk = spawn('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
-        tk.once('exit', () => resolve());
-        tk.once('error', () => resolve());
-      }));
+        tk.once('error', () => {});
+        tk.unref?.();
+      }
     }
     if (this.helper && (typeof this.helper.isRunning !== 'function' || this.helper.isRunning())) {
       stopTasks.push(this.helper.request('stop-speak', {}, 2000).catch(() => {}));

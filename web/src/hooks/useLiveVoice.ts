@@ -1,0 +1,329 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { SpeechSentenceBuffer } from '../lib/speech-tts'
+import { getModelSelection } from '../lib/modelSelection'
+import type { ParsedRef } from '../utils/references'
+import type { VoiceTranscribeEvent } from '../types/desktop'
+
+export type LivePhase = 'idle' | 'listening' | 'transcribing' | 'thinking' | 'speaking' | 'paused'
+
+interface TurnLike {
+  id: string
+  finalAnswer?: string | null
+  events?: Array<{ kind: string; becameAnswer?: boolean; tokens?: string }>
+}
+
+export interface LiveChatPort {
+  send: (text: string, refs?: ParsedRef[], providerId?: string, modelName?: string) => unknown
+  cancel: () => unknown
+  isStreaming: boolean
+  currentTurn?: TurnLike | null
+  turns?: TurnLike[]
+  error?: string | null
+}
+
+function extractAnswerText(turn?: TurnLike | null): string {
+  if (!turn) return ''
+  if (turn.finalAnswer) return turn.finalAnswer
+  return (turn.events || []).filter((e) => e.kind === 'thinking' && e.becameAnswer).map((e) => e.tokens || '').join('')
+}
+
+function micErrorText(err: unknown): string {
+  const name = (err as { name?: string })?.name || ''
+  if (name === 'NotAllowedError' || name === 'PermissionDeniedError') return '麦克风权限被拒绝：请在系统设置中允许 MaxmaHere 使用麦克风'
+  if (name === 'NotFoundError') return '未检测到麦克风设备'
+  return `无法开启麦克风：${(err as Error)?.message || '未知原因'}`
+}
+
+export function useLiveVoice({ chat }: { sessionId?: string; chat: LiveChatPort }) {
+  const bridge = typeof window !== 'undefined' ? window.maxmaDesktop?.voice : undefined
+  const [phase, setPhase] = useState<LivePhase>('idle')
+  const phaseRef = useRef(phase)
+  phaseRef.current = phase
+  const [lastUserText, setLastUserText] = useState('')
+  const [errorMessage, setErrorMessage] = useState('')
+  const [privacyAck, setPrivacyAck] = useState(() => {
+    try { return localStorage.getItem('maxma_live_privacy_ack') === '1' } catch { return false }
+  })
+
+  const activeRef = useRef(false)
+  const sessionKeyRef = useRef('')
+  const ctxRef = useRef<AudioContext | null>(null)
+  const streamRef = useRef<MediaStream | null>(null)
+  const nodeRef = useRef<AudioWorkletNode | null>(null)
+  const micOpenRef = useRef(false)
+  const bufRef = useRef(new SpeechSentenceBuffer())
+  const turnIdRef = useRef('')
+  const spokenLenRef = useRef(0)
+  const expectingTurnRef = useRef(false)
+  const flushedTurnRef = useRef(false)
+  const chatRef = useRef(chat)
+  chatRef.current = chat
+  const mountedRef = useRef(true)
+
+  const releaseMic = useCallback(() => {
+    micOpenRef.current = false
+    nodeRef.current?.disconnect()
+    nodeRef.current = null
+    streamRef.current?.getTracks().forEach((t) => { try { t.stop() } catch { /* 已停 */ } })
+    streamRef.current = null
+    const ctx = ctxRef.current
+    ctxRef.current = null
+    if (ctx) void ctx.close().catch(() => {})
+  }, [])
+
+  const openMicOnCtx = useCallback(async (ctx: AudioContext, key: string): Promise<boolean> => {
+    if (window.__MAXMA_VOICE_TEST_INJECT__) { micOpenRef.current = true; return true }
+    let stream: MediaStream
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      })
+    } catch (err) {
+      if (mountedRef.current) setErrorMessage(micErrorText(err))
+      void ctx.close().catch(() => {})
+      return false
+    }
+    try {
+      await ctx.audioWorklet.addModule('/pcm-worklet.js')
+    } catch (err) {
+      stream.getTracks().forEach((t) => t.stop())
+      void ctx.close().catch(() => {})
+      if (mountedRef.current) setErrorMessage('音频处理模块加载失败：' + ((err as Error)?.message || ''))
+      return false
+    }
+    if (!activeRef.current || sessionKeyRef.current !== key || !mountedRef.current) {
+      stream.getTracks().forEach((t) => t.stop())
+      void ctx.close().catch(() => {})
+      return false
+    }
+    const source = ctx.createMediaStreamSource(stream)
+    const node = new AudioWorkletNode(ctx, 'maxma-pcm')
+    const mute = ctx.createGain()
+    mute.gain.value = 0
+    node.port.onmessage = (e: MessageEvent<ArrayBuffer>) => {
+      if (micOpenRef.current && sessionKeyRef.current === key) bridge?.pushAudio(key, e.data)
+    }
+    source.connect(node)
+    node.connect(mute)
+    mute.connect(ctx.destination)
+    ctxRef.current = ctx
+    streamRef.current = stream
+    nodeRef.current = node
+    micOpenRef.current = true
+    void ctx.resume().catch(() => {})
+    return true
+  }, [bridge])
+
+  const stop = useCallback(() => {
+    const key = sessionKeyRef.current
+    activeRef.current = false
+    sessionKeyRef.current = ''
+    releaseMic()
+    bufRef.current.clear()
+    bufRef.current = new SpeechSentenceBuffer()
+    turnIdRef.current = ''
+    expectingTurnRef.current = false
+    if (key) void bridge?.stopLiveVoice?.(key)
+    void bridge?.stopSpeaking()
+    setPhase('idle')
+  }, [bridge, releaseMic])
+
+  const startFresh = useCallback(async () => {
+    if (!bridge?.startLiveVoice) { setErrorMessage('当前环境不支持实时语音'); return }
+    setErrorMessage('')
+    stop()
+    const key = `live-${crypto.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`}`
+    const ctx = new AudioContext()
+    const sampleRate = ctx.sampleRate
+    const res = await bridge.startLiveVoice({ sessionKey: key, lang: 'zh', sampleRate })
+    if (!res.ok) {
+      void ctx.close().catch(() => {})
+      setErrorMessage(res.message || '实时语音启动失败')
+      return
+    }
+    if (!mountedRef.current || activeRef.current || sessionKeyRef.current) {
+      void ctx.close().catch(() => {})
+      void bridge.stopLiveVoice?.(key)
+      return
+    }
+    sessionKeyRef.current = key
+    activeRef.current = true
+    turnIdRef.current = ''
+    bufRef.current = new SpeechSentenceBuffer()
+    ctxRef.current = ctx
+    try { localStorage.setItem('maxma_live_privacy_ack', '1') } catch { /* 隐私模式忽略 */ }
+    setPrivacyAck(true)
+    setPhase('listening')
+    const ok = await openMicOnCtx(ctx, key)
+    if (!ok && !window.__MAXMA_VOICE_TEST_INJECT__) {
+      activeRef.current = false
+      sessionKeyRef.current = ''
+      ctxRef.current = null
+      void bridge.stopLiveVoice?.(key)
+      setPhase('idle')
+    }
+  }, [bridge, openMicOnCtx, stop])
+
+  const resume = useCallback(async () => {
+    const key = sessionKeyRef.current
+    if (!key || !bridge?.resumeLiveVoice) { void startFresh(); return }
+    const r = await bridge.resumeLiveVoice(key)
+    if (!r.ok) { void startFresh(); return }
+    activeRef.current = true
+    const ctx = new AudioContext()
+    ctxRef.current = ctx
+    setPhase('listening')
+    await openMicOnCtx(ctx, key)
+  }, [bridge, openMicOnCtx, startFresh])
+
+  const toggle = useCallback(() => {
+    if (phaseRef.current === 'paused') { void resume(); return }
+    if (activeRef.current) stop()
+    else void startFresh()
+  }, [resume, startFresh, stop])
+
+  const interrupt = useCallback(() => {
+    const key = sessionKeyRef.current
+    bufRef.current.clear()
+    bufRef.current = new SpeechSentenceBuffer()
+    turnIdRef.current = ''
+    spokenLenRef.current = 0
+    expectingTurnRef.current = false
+    void bridge?.stopSpeaking()
+    chatRef.current.cancel()
+    if (key) bridge?.setLiveBusy?.(key, 'idle')
+    if (activeRef.current) setPhase('listening')
+  }, [bridge])
+
+  useEffect(() => {
+    if (!bridge) return
+    const handler = (ev: VoiceTranscribeEvent) => {
+      if (!ev.sessionKey || ev.sessionKey !== sessionKeyRef.current) return
+      if (ev.kind === 'partial' && ev.live) {
+        setLastUserText(ev.text || '')
+        return
+      }
+      if (ev.kind === 'final' && ev.live) {
+        if (ev.liveAction === 'send' && ev.text) {
+          setLastUserText(ev.text)
+          bufRef.current.clear()
+          bufRef.current = new SpeechSentenceBuffer()
+          turnIdRef.current = ''
+          spokenLenRef.current = 0
+          flushedTurnRef.current = false
+          expectingTurnRef.current = true
+          const sel = getModelSelection()
+          chatRef.current.send(ev.text, undefined, sel.providerId || undefined, sel.modelName || undefined)
+          setPhase('thinking')
+        } else if (ev.liveAction === 'stop') {
+          bufRef.current.clear()
+          turnIdRef.current = ''
+          expectingTurnRef.current = false
+          chatRef.current.cancel()
+          releaseMic()
+          setPhase('paused')
+        }
+        return
+      }
+      if (ev.kind === 'state' && ev.live) {
+        if (ev.liveInterrupt) {
+          bufRef.current.clear()
+          bufRef.current = new SpeechSentenceBuffer()
+          turnIdRef.current = ''
+          spokenLenRef.current = 0
+          expectingTurnRef.current = false
+          chatRef.current.cancel()
+          setPhase('listening')
+          return
+        }
+        if (ev.state === 'paused') {
+          releaseMic()
+          chatRef.current.cancel()
+          setPhase('paused')
+        } else if (ev.state === 'listening' || ev.state === 'idle') {
+          if (activeRef.current) setPhase('listening')
+          else setPhase('idle')
+        } else if (ev.state === 'speaking') setPhase('speaking')
+        else if (ev.state === 'thinking') setPhase('thinking')
+        return
+      }
+      if (ev.kind === 'error' && ev.live) {
+        setErrorMessage(ev.message || '语音识别失败')
+        if (activeRef.current) setPhase('listening')
+      }
+    }
+    bridge.onEvent(handler)
+    return () => bridge.offEvent(handler)
+  }, [bridge, releaseMic])
+
+  const curTurn = chat.currentTurn
+  const userTurns = chat.turns || []
+  const activeTurn = curTurn || userTurns[userTurns.length - 1] || null
+  const activeAnswer = extractAnswerText(activeTurn)
+  useEffect(() => {
+    if (!activeRef.current || phaseRef.current === 'paused' || phaseRef.current === 'idle') return
+    const key = sessionKeyRef.current
+    if (!key || !activeTurn || !bridge) return
+    if (expectingTurnRef.current && turnIdRef.current !== activeTurn.id) {
+      turnIdRef.current = activeTurn.id
+      spokenLenRef.current = 0
+      flushedTurnRef.current = false
+      bufRef.current = new SpeechSentenceBuffer()
+      expectingTurnRef.current = false
+    }
+    if (turnIdRef.current !== activeTurn.id) return
+    const full = activeAnswer || ''
+    if (full.length > spokenLenRef.current) {
+      const delta = full.slice(spokenLenRef.current)
+      spokenLenRef.current = full.length
+      const sents = bufRef.current.pushDelta(delta)
+      for (const s of sents) void bridge.speak(s, { live: true, sessionKey: key })
+      if (sents.length > 0) bridge.setLiveBusy?.(key, 'speaking')
+    }
+    if (!chat.isStreaming && !flushedTurnRef.current) {
+      flushedTurnRef.current = true
+      const rest = bufRef.current.flush()
+      for (const s of rest) void bridge.speak(s, { live: true, sessionKey: key })
+      bridge.setLiveBusy?.(key, 'idle')
+    }
+  }, [activeAnswer, chat.isStreaming, activeTurn, bridge])
+
+  useEffect(() => {
+    const onExternalStop = () => stop()
+    const onToggleLive = () => {
+      if (phaseRef.current !== 'idle' && activeRef.current) stop()
+      else void startFresh()
+    }
+    const onKeyCapture = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      if (activeRef.current && (phaseRef.current === 'speaking' || phaseRef.current === 'thinking')) {
+        e.preventDefault()
+        e.stopPropagation()
+        interrupt()
+      }
+    }
+    window.addEventListener('maxma:voice-stop-dictation', onExternalStop)
+    window.addEventListener('maxma:companion-toggle-live', onToggleLive)
+    window.addEventListener('keydown', onKeyCapture, true)
+    return () => {
+      window.removeEventListener('maxma:voice-stop-dictation', onExternalStop)
+      window.removeEventListener('maxma:companion-toggle-live', onToggleLive)
+      window.removeEventListener('keydown', onKeyCapture, true)
+    }
+  }, [interrupt, startFresh, stop])
+
+  useEffect(() => {
+    mountedRef.current = true
+    ;(window as unknown as Record<string, unknown>).__maxmaLiveDebug = {
+      getPhase: () => phaseRef.current,
+      getSessionKey: () => sessionKeyRef.current,
+      isMicOpen: () => micOpenRef.current,
+    }
+    return () => {
+      mountedRef.current = false
+      stop()
+    }
+  }, [stop])
+
+  return { phase, active: activeRef.current, lastUserText, currentReplyText: activeAnswer, errorMessage, privacyAck, toggle, startFresh, stop, interrupt, resume }
+}

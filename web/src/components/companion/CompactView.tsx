@@ -3,6 +3,7 @@ import { Maximize2, Minus, Pin, PinOff, Sparkles } from 'lucide-react'
 import { ChatWindow } from '@/components/chat/ChatWindow'
 import { ChatInput } from '@/components/chat/ChatInput'
 import { PendingInteractionDock } from '@/components/chat/PendingInteractionDock'
+import { LiveVoiceBar } from '@/views/companion/LiveVoiceBar'
 import { useChat } from '@/hooks/useChat'
 import { useSessionStore } from '@/stores/session'
 import { useChatStore } from '@/stores/chat'
@@ -140,7 +141,7 @@ export function CompactView({ pinned, onTogglePin, onExpandFull, onCollapseOrb, 
         </button>
       </header>
 
-      {liveSlot}
+      {liveSlot ?? <LiveVoiceBar chat={chat} sessionId={sessionId} />}
       <div className="px-2 pt-1 text-micro text-muted-foreground">{currentSessionName || '当前会话'}</div>
 
       <div className="relative flex min-h-0 flex-1 flex-col px-1">

@@ -10,6 +10,7 @@ const { SpeechVad, wave, resamplePcmTo16k } = require('./voice-vad.cjs');
 const { WhisperService } = require('./voice-whisper.cjs');
 const { HelperClient } = require('./desktop-helper-client.cjs');
 const { PiperTtsService } = require('./voice-tts.cjs');
+const { createLiveController } = require('./voice-live-controller.cjs');
 
 const VOICE_EVENTS = 'maxma:voice-event';
 
@@ -90,6 +91,7 @@ function createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, logger =
     s.closed = true;
     s.vad.cancel();
     if (s.injectTimer) clearInterval(s.injectTimer);
+    if (s.liveInjectTimer) { clearInterval(s.liveInjectTimer); s.liveInjectTimer = null; }
     sessions.delete(key);
     if (emitIdle) emitSession(s, { kind: 'state', state: 'idle' });
   }
@@ -113,6 +115,10 @@ function createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, logger =
       finalChain: Promise.resolve(),
       finalCount: 0,
       injectTimer: null,
+      liveInjectTimer: null,
+      isLive: opts.mode === 'live',
+      pausedByLive: false,
+      liveRing: [],
       vad: null,
     };
     s.vad = new SpeechVad({
@@ -122,7 +128,7 @@ function createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, logger =
         if (s.closed || s.previewBusy) return;
         s.previewBusy = true;
         whisper.transcribePreview(wav, { language: lang }).then((r) => {
-          if (!s.closed && r.ok && r.text) emitSession(s, { kind: 'partial', text: r.text });
+          if (!s.closed && r.ok && r.text) emitSession(s, { kind: 'partial', text: r.text, ...(s.isLive ? { live: true } : {}) });
         }).catch(() => {}).finally(() => { s.previewBusy = false; });
       },
       onUtterance: (u) => {
@@ -130,7 +136,9 @@ function createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, logger =
           if (s.closed) return;
           const r = await whisper.transcribe(u.wav, { language: lang });
           if (s.closed) return;
-          if (r.ok && r.text) {
+          if (s.isLive) {
+            live?.handleTranscript(s, r.text || '', Boolean(r.ok && r.text), r.message);
+          } else if (r.ok && r.text) {
             s.finalCount++;
             emitSession(s, { kind: 'final', text: r.text });
           } else if (!r.ok) {
@@ -170,6 +178,31 @@ function createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, logger =
     return { ok: true, sessionKey, injected: Boolean(testWav && opts.injectTestWav) };
   }
 
+  live = createLiveController({ tts, emitSession, closeSession, getSession: (key) => sessions.get(key) || null, logger });
+
+  function feedLiveTestWav(s, wavPath) {
+    const resolved = resolveTestWav({ isPackaged: !!app?.isPackaged, envValue: wavPath });
+    if (!resolved) return { ok: false, code: 'unauthorized', message: '测试音频注入仅在非打包开发态可用，或 WAV 文件不存在' };
+    if (s.liveInjectTimer) clearInterval(s.liveInjectTimer);
+    const { pcm, sampleRate: wavRate } = extractPcmFromWav(fs.readFileSync(resolved));
+    const up = upsamplePcm(pcm, wavRate, s.sampleRate);
+    const blockBytes = Math.round(s.sampleRate / 50) * 2;
+    const tailSilence = Buffer.alloc(blockBytes * 38);
+    const stream = Buffer.concat([up, tailSilence]);
+    let offset = 0;
+    s.liveInjectTimer = setInterval(() => {
+      if (s.closed || offset >= stream.length) {
+        if (s.liveInjectTimer) { clearInterval(s.liveInjectTimer); s.liveInjectTimer = null; }
+        return;
+      }
+      const block = stream.subarray(offset, Math.min(stream.length, offset + blockBytes));
+      offset += blockBytes;
+      const full = block.length === blockBytes ? block : Buffer.concat([block, Buffer.alloc(blockBytes - block.length)]);
+      live.pushPcm(s, full);
+    }, 20);
+    return { ok: true, injectedBytes: up.length, approxMs: Math.round((up.length / 2 / s.sampleRate) * 1000) };
+  }
+
   if (ipcMain && typeof ipcMain.handle === 'function') {
     const trusted = (fn) => async (evt, ...args) => {
       if (isTrustedSender && !isTrustedSender(evt)) throw new Error('拒绝非应用页面的语音调用');
@@ -191,7 +224,8 @@ function createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, logger =
       if (pcmBuf instanceof ArrayBuffer) bytes = Buffer.from(pcmBuf);
       else if (ArrayBuffer.isView(pcmBuf)) bytes = Buffer.from(pcmBuf.buffer, pcmBuf.byteOffset, pcmBuf.byteLength);
       if (!bytes || bytes.length > 8192) return;
-      s.vad.push(bytes);
+      if (s.isLive) live.pushPcm(s, bytes);
+      else s.vad.push(bytes);
     }));
     ipcMain.handle('maxma:voice:stop-dictation', trusted(async (_evt, sessionKey) => {
       const s = typeof sessionKey === 'string' ? sessions.get(sessionKey) : null;
@@ -209,11 +243,35 @@ function createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, logger =
     }));
     ipcMain.handle('maxma:voice:speak', trusted(async (_evt, text, opts) => {
       const r = await tts.speak(text, opts || {});
+      if (opts?.live) live.onSpeakText(opts.sessionKey, text);
       return r;
     }));
     ipcMain.handle('maxma:voice:stop-speaking', trusted(async () => tts.stopSpeaking()));
 
+    ipcMain.handle('maxma:voice:start-live-voice', trusted(async (evt, opts) => live.start(evt, opts || {}, startSession)));
+    ipcMain.handle('maxma:voice:stop-live-voice', trusted(async (_evt, sessionKey) => live.stopByKey(String(sessionKey || ''), 'user-stop')));
+    ipcMain.on('maxma:voice:set-live-busy', (evt, sessionKey, busy) => {
+      if (isTrustedSender && !isTrustedSender(evt)) return;
+      live.setBusy(String(sessionKey || ''), busy);
+    });
+    ipcMain.handle('maxma:voice:get-live-state', trusted(async (_evt, sessionKey) => live.getState(sessionKey)));
+    ipcMain.handle('maxma:voice:resume-live-voice', trusted(async (_evt, sessionKey) => live.resumePaused(String(sessionKey || ''))));
+    ipcMain.handle('maxma:voice:inject-live-test-wav', trusted(async (_evt, sessionKey, wavPath) => {
+      if (app?.isPackaged) return { ok: false, code: 'unauthorized', message: '打包态禁止测试音频注入' };
+      const s = sessions.get(String(sessionKey || ''));
+      if (!s || !s.isLive) return { ok: false, code: 'invalid_args', message: '实时语音会话未开启' };
+      return feedLiveTestWav(s, wavPath);
+    }));
+    ipcMain.handle('maxma:voice:inject-live-test-transcript', trusted(async (_evt, sessionKey, text) => {
+      if (app?.isPackaged) return { ok: false, code: 'unauthorized', message: '打包态禁止测试文本注入' };
+      const s = sessions.get(String(sessionKey || ''));
+      if (!s || !s.isLive) return { ok: false, code: 'invalid_args', message: '实时语音会话未开启' };
+      const r = live.handleTranscript(s, String(text || ''), true, '');
+      return { ok: true, action: r.action || 'ignore', reason: r.reason || '' };
+    }));
+
     tts.onEvent((ev) => {
+      live.onTtsEvent(ev);
       if (ev.type === 'done' || ev.type === 'stopped' || ev.type === 'speaking') {
         broadcast({ kind: 'tts', state: ev.type === 'done' ? 'idle' : ev.type === 'speaking' || ev.type === 'queued' ? 'speaking' : ev.type, tag: ev.tag });
       }
@@ -223,12 +281,13 @@ function createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, logger =
   const suspendHandler = () => {
     for (const key of [...sessions.keys()]) closeSession(key, { emitIdle: true });
     void tts.stopSpeaking();
-    live?.stop?.('suspend');
+    void live?.stopAll?.('suspend');
   };
   powerMonitor?.on?.('suspend', suspendHandler);
   powerMonitor?.on?.('lock-screen', suspendHandler);
 
   return {
+    live,
     whisper,
     tts,
     ttsHelper,
@@ -237,7 +296,7 @@ function createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, logger =
     closeSession,
     async stop() {
       for (const key of [...sessions.keys()]) closeSession(key, { emitIdle: false });
-      live?.stop?.('shutdown');
+      await live?.stopAll?.('shutdown', { emitIdle: false });
       powerMonitor?.off?.('suspend', suspendHandler);
       powerMonitor?.off?.('lock-screen', suspendHandler);
       whisper.stopSync(); // 同步杀 whisper 进程树：before-quit 不会等 async Promise 完成
