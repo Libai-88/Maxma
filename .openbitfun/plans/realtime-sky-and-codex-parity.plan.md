@@ -2,7 +2,7 @@
 
 > 文档路径：`.openbitfun/plans/realtime-sky-and-codex-parity.plan.md`
 > 立项日期：2026-12-24
-> 当前状态：**计划已立项，待用户审阅拍板后按 RT-00 开工**
+> 当前状态：**已获用户拍板批准开工（2026-12-24）**，正在执行 RT-00；后续严格按状态机逐阶段推进
 > 前置已完成工程：`realtime` 底座来自 `.openbitfun/plans/voice-companion-and-desktop-control.plan.md`（VP-00～VP-04 已全部合入 `main`，PR #51/#52/#53/#54/#55；本计划不重做其已有成果，在其之上升级架构）。
 > 本文档的作用：**唯一进度事实源（Single Source of Truth）**。后续任何 Agent 接手时，先读本文件的「主进度总表」「开关汇总」「阶段跟踪」「证据记录」和「变更日志」，再继续未完成的任务。
 
@@ -119,13 +119,13 @@
 | `DEC-R01` | 不改 `node_modules` 内 Pi 上游源码；适配全部在 sidecar 描述符/会话参数层与 Electron 自有模块完成 | 用户明确拍板 | 上游升级可正常跟随 |
 | `DEC-R02` | 默认 0 截图控件优先；截图仅在显式请求或控件退化场景使用 | 用户明确拍板 | 保留单测断言默认不截图 |
 | `DEC-R03` | 本地快速意图路由与 LLM 工具循环并存（双速架构） | 用户认可的双层路线 + 开源实践 | 本地白名单低风险指令直通；复杂指令进专用固定小工具集会话 |
-| `DEC-R04` | 语音专用会话（`desktop-voice`）开局直接挂载少量固定工具、配精简专属提示词，不走 `tool_search` | 建议默认，待用户确认 | 普通编码会话工具与系统提示保持现状，默认 token 预算基线不破 |
-| `DEC-R05` | 流式 ASR 走 `sherpa-onnx` C API + 独立 C# 子进程（C# P/Invoke），不用 Python、不用 Bun 原生 addon | 建议默认，待用户确认 | 进程崩溃隔离；与 TTS/工具助手分离，互不阻塞 |
-| `DEC-R06` | 默认基础 ZIP 不新增大模型：轻量流式模型（25.3MB）与高精度模型（~237MB）都在设置内一键下载并本地缓存 SHA-256 校验 | 建议默认，待用户确认 | 若用户希望 25.3MB 小模型也随包开箱即用，可在审阅时改为随包（代价 ZIP +约22MB） |
-| `DEC-R07` | 本地意图同音容错引入 `pinyin-pro`（MIT）npm 包 | 建议默认，待用户确认 | 若不想加 npm 依赖，构建期用其生成拼音映射表纯 JSON 内嵌（备选） |
-| `DEC-R08` | 实时语音 API 网关（云语音直连模型 function call）作为**可选极速档默认关闭**，与本地离线语音并存 | 用户认可提供前沿途径，默认项建议 | 开启时明确提示音频流发往该 API 服务商并按其计费 |
-| `DEC-R09` | Codex 对标工具以**新自定义 deferred 工具名**加入（`exec_command`/`write_stdin`/`apply_patch`），不覆盖 Pi 内置 `bash`/`edit` 名 | 建议默认，待用户确认 | 保护现有工具契约与测试；通过场景模式激活给模型用 |
-| `DEC-R10` | 持久 PTY 首选独立 C# `pty-host.exe`（Win32 ConPTY P/Invoke），`node-pty` 仅备选 | 建议默认，待用户确认 | 避免 Bun/Electron 加载原生 `.node` 的 ABI 风险 |
+| `DEC-R04` | 语音专用会话（`desktop-voice`）开局直接挂载少量固定工具、配精简专属提示词，不走 `tool_search` | 用户授权默认（2026-12-24「我不管你咋搞……觉得说清楚就开工」） | 普通编码会话工具与系统提示保持现状，默认 token 预算基线不破 |
+| `DEC-R05` | 流式 ASR 走 `sherpa-onnx` C API + 独立 C# 子进程（C# P/Invoke），不用 Python、不用 Bun 原生 addon | 用户授权默认 | 进程崩溃隔离；与 TTS/工具助手分离，互不阻塞 |
+| `DEC-R06` | 开发期把各档模型在本地配齐自测；正式基础 ZIP **不新增大模型**，改为设置内「一键下载 / 用户自配置」，**必须优先国内可达源（ModelScope 优先、`hf-mirror.com` 兜底已实测 HTTP 200 1.4s）并实测国内网络下载成功率**，下载后缓存于 `<data>/voice-models/<id>/` 永久离线可用并做 SHA-256 校验 | 用户明确拍板（「开发的时候配置齐全……有国内源就做成用户点击下载自己配置……把国内用户网络环境考虑好」） | 若某模型找不到可用国内源且 `hf-mirror` 也不可达，该模型卡不得标「一键下载可用」，须换有国内源的同档模型或如实标注需自备文件导入 |
+| `DEC-R07` | 本地意图同音容错引入 `pinyin-pro`（MIT）npm 包 | 用户明确批准（「第二点你觉得合适你就加，能提升效果就行」） | 若不想加 npm 依赖，构建期用其生成拼音映射表纯 JSON 内嵌（备选） |
+| `DEC-R08` | 实时语音 API 网关（云语音直连模型 function call）作为**可选极速档默认关闭**，与本地离线语音并存 | 用户明确批准开发（「如果云实时语音能好使，那就加上去……目前没有语音模型的api……只能开发但是验证不了真实模型情况」） | 开启时明确提示音频流发往服务商并计费；**无 Key 期间只以 mock WS 协议测试验收，云端真机指标项保留 `[ ]` 标待 Key，严禁伪造云端实测，也不得影响本地链路稳定性** |
+| `DEC-R09` | Codex 对标工具以**新自定义 deferred 工具名**加入（`exec_command`/`write_stdin`/`apply_patch`），不覆盖 Pi 内置 `bash`/`edit` 名 | 用户授权默认 | 保护现有工具契约与测试；通过场景模式激活给模型用 |
+| `DEC-R10` | 持久 PTY 首选独立 C# `pty-host.exe`（Win32 ConPTY P/Invoke），`node-pty` 仅备选 | 用户授权默认 | 避免 Bun/Electron 加载原生 `.node` 的 ABI 风险 |
 
 ---
 
@@ -164,7 +164,7 @@
 
 | 阶段 | 名称 | 优先级 | 状态 | 完成度（已勾/总数） | 依赖 | 目标指标 | 负责人 | 证据索引 |
 |---|---|---|---|---|---|---|---|---|
-| RT-00 | 性能/缓存遥测底座与现状基线测量 | P0 | 未开始 | 0%（0/5） | 无 | 建立全链路毫秒与 token/缓存可测基线 | 主 Agent | 待填 |
+| RT-00 | 性能/缓存遥测底座与现状基线测量 | P0 | 进行中 | 0%（0/5） | 无 | 建立全链路毫秒与 token/缓存可测基线 | 主 Agent | 待填 |
 | RT-01 | 语音专用固定工具会话 + 拼音容错本地意图路由器 | P0 | 未开始 | 0%（0/6） | RT-00 | 复杂语音 0 次 `tool_search`；本地路由覆盖常见说法且 0 误触 shell | 主 Agent | 待填 |
 | RT-02 | Piper `--output_raw` 流式 TTS 与先确认后执行并行反馈 | P0 | 未开始 | 0%（0/5） | RT-00 | TTS 首声 ≤250ms 中位数；停声仍 ≤150ms | 主 Agent | 待填 |
 | RT-03 | sherpa-onnx C++ 流式 ASR + Silero VAD 与模型按需下载包 | P1 | 未开始 | 0%（0/7） | RT-00（建议 RT-02 后） | partial ≤300ms；判停 ≤450ms；准确率高于 Whisper base；默认包不加新模型 | 主 Agent | 待填 |
@@ -181,7 +181,7 @@
 # RT-00：性能/缓存遥测底座与现状基线测量（P0）
 
 ## 阶段跟踪
-- **状态**：`未开始`
+- **状态**：`进行中`
 - **完成度**：`0%（0/5）`
 - **依赖**：无（所有阶段的测量基准）
 
@@ -303,6 +303,7 @@
      - 「轻量流式（推荐，约 25MB 模型）」：`csukuangfj/sherpa-onnx-streaming-zipformer-zh-14M-2023-02-23` int8 三件套（精确总字节 `25,305,928` B + `tokens.txt`）；
      - 「高精度中文（约 239MB 模型）」：SenseVoice-Small `model.int8.onnx`（239,233,841 B）——注意 SenseVoice 在 sherpa-onnx 中属于**非流式（offline）**模型，作为「VAD 分段快速高精度复听/句末精修」引擎接入，不做逐字流式，用其极高速度在判停后快速出终稿；计划明确写清：要**边说话边出 partial** 用流式 Zipformer/Paraformer，要**短句极准终稿**用 SenseVoice/Paraformer 终稿复核（可选双引擎流水线：轻量流式出 partial，终稿用同一模型或高精度模型校正）；
      - 「高精度双语流式（约 237MB 模型）」：Paraformer bilingual int8 encoder+decoder（226 MiB 级），真正边讲边出流式字且质量更高。
+   - **国内网络硬约束（DEC-R06 用户拍板）**：下载源数组按国内可达性排序——优先 ModelScope 国内 CDN（RT-03 第一步检索并锁定准确模型仓库 ID 与文件 URL，实测无代理 HTTP 200 与下载速率）→ `hf-mirror.com`（已实测 API HTTP 200）→ GitHub Release 可信加速前缀兜底；开发期在本地开发数据目录把 25.3MB 轻量流式与高精度档全部下载配齐自测；正式包绝不预装新大模型；
    - 下载实现复用 `scripts/prepare-voice-runtime.mjs` 的镜像数组、`.part` 临时文件 + 原子 rename、SHA-256 与字节数硬校验、解压路径逃逸防护；模型下载后放 `<data>/voice-models/<modelId>/`（用户数据目录，**升级软件版本不丢**），本地下载一次后永久离线可用；下载源失败时展示中文原因并保留当前可用引擎。
    - 模型许可证：下载同时拉取模型仓库 LICENSE/模型卡说明存到模型目录并在设置卡片显示来源链接与许可证名。
 3. **独立进程 `speech-asr.exe`（C#，放 `desktop/helper-asr/` 单独目录，避免被 `build-desktop-helper.mjs` 的 `desktop/helper/*.cs` glob 混编进 `desktop-helper.exe`）**：
@@ -529,7 +530,7 @@
 
 | 日期 | 申请阶段 | 申请项与数值变化 | 理由 | 用户批准状态（原话/链接） |
 |---|---|---|---|---|
-| 2026-12-24 | RT-01 | 新增 npm 依赖 `pinyin-pro@3.29.5`（MIT，约 0.91 MiB 解压）进 `desktop/package.json` | 本地意图用拼音比对解决 ASR 同音误识，替代手工错字表 | 待用户在审阅本计划时确认（`DEC-R07`） |
+| 2026-12-24 | RT-01 | 新增 npm 依赖 `pinyin-pro@3.29.5`（MIT，约 0.91 MiB 解压）进 `desktop/package.json` | 本地意图用拼音比对解决 ASR 同音误识，替代手工错字表 | **已批准**（用户原话：「第二点你觉得合适你就加，能提升效果就行」） |
 | 2026-12-24 | RT-01 / RT-07 | 暂无 `dev_docs/token-budget-baseline.json` 上调申请 | 默认方案通过精简 schema 与专用会话隔离保持基线不变 | 未申请（若后续必须上调另行填表） |
 
 ---
@@ -597,4 +598,4 @@ node scripts/verify-desktop-agent-vp04.mjs --mode=packaged
 
 | 日期 | 阶段 | 变更摘要与决策 | 执行者 | 证据/PR 链接 |
 |---|---|---|---|---|
-| 2026-12-24 | 立项与调研 | 完成 GitHub 第二轮开源调研（核实 `openai/codex` Apache-2.0 工具契约源码、`sbroenne/mcp-windows` MIT `SnapshotDiffEngine`/`StructureChangeSignal` 源码与公开基准数据、`sherpa-onnx` C API 函数签名与三档模型精确字节体积、`piper --output_raw` 本机实测、`pinyin-pro` npm 体积等）；将 M1–M4 路线细化为 RT-00～RT-08 共 9 个可追踪阶段（52 项验收标准）；确立默认基础 ZIP 不新增大模型、拼音同音路由、事件辅助唤醒等关键取舍 | 主 Agent | 本文件首次入库（https://github.com/Libai-88/Maxma/pull/56） |
+| 2026-12-24 | 立项拍板 → RT-00 启动 | 用户批准整体方案并明确四项拍板：① 模型开发期配齐、正式包走国内可达源一键下载（`DEC-R06` 修订）；② `pinyin-pro` 批准引入（`DEC-R07`）；③ 云实时语音做成默认关闭可选档，用户暂无 API Key，仅做开发与 mock 验证、真机云端项留待 Key 不伪造（`DEC-R08`）；④ 稳定性第一、严禁破坏现有 Maxma（`DEC-R04/R05/R09/R10` 授权按推荐默认执行）。RT-00 状态置为 `进行中` | 主 Agent | 本 PR || 2026-12-24 | 立项与调研 | 完成 GitHub 第二轮开源调研（核实 `openai/codex` Apache-2.0 工具契约源码、`sbroenne/mcp-windows` MIT `SnapshotDiffEngine`/`StructureChangeSignal` 源码与公开基准数据、`sherpa-onnx` C API 函数签名与三档模型精确字节体积、`piper --output_raw` 本机实测、`pinyin-pro` npm 体积等）；将 M1–M4 路线细化为 RT-00～RT-08 共 9 个可追踪阶段（52 项验收标准）；确立默认基础 ZIP 不新增大模型、拼音同音路由、事件辅助唤醒等关键取舍 | 主 Agent | 本文件首次入库（https://github.com/Libai-88/Maxma/pull/56） |
