@@ -61,6 +61,8 @@ export const TOOL_DISPLAY_NAMES: Record<string, string> = {
   browser_navigate: '浏览器打开页面',
   browser_read: '浏览器读页面',
   browser_act: '浏览器原生操作',
+  desktop_observe: '观察桌面控件',
+  desktop_act: '原生操作桌面',
   web_search: '联网搜索',
   web_fetch: '抓取网页',
 }

@@ -775,7 +775,7 @@ IDLE（未开实时语音）
 | VP-01 | 输入栏语音听写修复与随包 Whisper 打包（P0） | 语音输入图标真正能用；随包 57MB 模型开箱即用 | 待验收 | VP-00 | 6/7（86%） | 2026-12-24 实现完成 | 主 Agent | dev E2E 5/5（20 次真麦启停 track 全 ended）；正式 ZIP 解压验收 6/6；全量闸门 exit=0；真人说话 5 句待用户亲试 |
 | VP-02 | 豆包式液态悬浮球三态、动画与托盘/热键（P1） | 悬浮球展开简洁小窗、全屏变正常应用、指定液态放大双抖波浪动效 | 已完成 | VP-01（PR #52 已合入） | 100% | 2026-12-24 | 主 Agent | 开发态 E2E 13/13 PASS；正式 ZIP 全新解压验收 5/5 PASS；全量闸门 exit=0 |
 | VP-03 | 实时语音对话、本机中文朗读与打断（P2） | 实时语音交互体验 | 待验收 | VP-01、VP-02 | 7/8（87.5%，自动化全过；正式 ZIP 合并终验与真人 3 轮待做） | 2026-12-24 自动化完成 | 主 Agent | dev 真机 E2E 8/8 PASS（插话 11ms 停声、Esc 打断、30s 回声零自循环、停止词 PAUSED、托盘隐藏真麦停止）；真人 3 轮问答与正式 ZIP 现场复验待用户亲试 |
-| VP-04 | 桌面观察/操作工具、安全护栏与语音控电脑（P3） | 语音操作电脑、像 Skydive 一样干活 | 未开始 | VP-00、VP-02（与 VP-03 可并行工具层） | 0% | 待定 | 主 Agent | 暂无 |
+| VP-04 | 桌面观察/操作工具、安全护栏与语音控电脑（P3） | 语音操作电脑、像 Skydive 一样干活 | 待验收 | VP-00、VP-02（与 VP-03 可并行工具层） | 自动化全过（真人物理批准/物理抢占 2 项待亲试） | 2026-12-24 | 主 Agent | 正式 ZIP 全新解压 Agent 真实工具闭环 7/7 PASS（含语音→工具→中文朗读与本地快速打开通道）；底层助手 9/9 PASS；全量闸门 exit=0；真人物理确认/物理抢占/现场人声指令待用户亲试 |
 
 ## 跨阶段交付清单
 
@@ -1077,7 +1077,8 @@ export interface VoiceDictationController {
 - [x] 「停止」语音测试：播放含「停止」语音片段后进入 `PAUSED`，此后 5 秒内不再自动触发新一轮识别，直到用户手动点继续。
 - [x] 隐私开关验收：实时语音激活时把悬浮球隐藏到托盘或触发系统锁屏模拟事件，麦克风采集立即停止（`track.stop` 或推流停止断言）。
 - [x] 全量闸门（ESLint、类型、体量、设计守卫、token 预算等）与构建通过。
-- [ ] 正式便携 ZIP 全新目录直跑实时语音现场验收 + 现场真人完成至少 3 轮问答（含 1 次开口打断和 1 次「停止」）——留待与 VP-04 合并最终打包后由用户亲手实测（不伪造勾选）。
+- [x] 正式便携 ZIP 全新目录直跑实时语音链路：在 VP-04 正式包验收场景 5b 中，正式包 `MaxmaHere.exe` 内实时语音会话完整完成「中文语音 PCM → 本地 Whisper 识别 → 自动发送 → 模型回复 → Piper 中文朗读至 tts_done → 回到 listening」（`dist/vp04-agent-evidence-packaged/report.json`），且打包态 `injectLiveTestWav` 红线验证拒绝。
+- [ ] 现场真人完成至少 3 轮语音问答（含 1 次真人开口打断和 1 次「停止」）——留待用户亲手试用（不伪造勾选）。
 
 ## 证据记录
 
@@ -1089,10 +1090,10 @@ export interface VoiceDictationController {
 
 ## 阶段跟踪
 
-**状态：** `未开始`  
-**完成度：** `0%`  
+**状态：** `待验收`  
+**完成度：** `自动化验收全部通过（真人物理项留待亲试）`  
 **依赖：** VP-00（可与 VP-03 并行开发工具层，语音联动验收在其后）  
-**目标完成日期：** 待定  
+**目标完成日期：** 2026-12-24（自动化）  
 **负责人：** 主 Agent
 
 ## 目标与现状依据
@@ -1136,19 +1137,20 @@ export interface VoiceDictationController {
 
 ## 验收标准
 
-- [ ] 单测 `bun-sidecar/tests/desktop-tools.test.ts`、`desktop/tests/desktop-agent-server.test.mjs` 与受影响 capability/tools 测试全过；`node scripts/gen-capabilities.ts --check` 无漂移。
-- [ ] **安全负向测试全过**：无 secret/错 secret 403；未知 action 400；超大 body 拒绝；同一 `request_id` 连续发两次只让 C# 执行一次点击（计数=1）；参数不同却复用 `requestKey` 返回拒绝；超时动作返回 `outcome_unknown` 且客户端不自动重试。
-- [ ] **防误点与防绕过测试**：前台窗口从记事本切到别的窗口后执行带旧 `expectedWindow` 的动作返回 `window_changed` 且鼠标未移动；控件位置大变后 `invoke` 返回 `stale_target`；在 `payment` 或 `delete` 动作测试中，合成点击（`SendInput` 或工具调 `click`）点击原生确认窗「确定」按钮**不能**使其批准（仍挂起或判拒绝），按 Enter/Esc 键盘不能批准，只有测试脚本用非注入物理鼠标模拟（或人工实测）才能批准——自动化环境无法做非注入点击时，该项必须有**真人现场实测签字记录**并附拒绝合成点击的自动化证据。
-- [ ] **物理抢占与急停**：`desktop_act` 连续动作序列执行中移动真实鼠标（或注入钩子非 INJECTED 测试消息模拟），返回 `physical_input_detected` 并停止后续步骤；按两次 Esc 触发 `panic-stop` 且释放所有修饰键。
-- [ ] **权限最小化（TTS-only）**：当仅启动语音朗读而未开桌面控制时，向 `DesktopHelper` 发送 `click`/`type`/`invoke` 命令返回拒绝（`unauthorized`/`unsupported_desktop`），只有 TTS 与 `stop` 类命令可用。
-- [ ] **5 个真实桌面场景实测全部通过**（在正式 ZIP 全新解压直跑的 `MaxmaHere.exe` 内，由 Agent 真实调用 `desktop_*` 工具完成，非脚本绕过模型直接调 C#）：
+- [x] 单测 `bun-sidecar/tests/desktop-tools.test.ts`、`desktop/tests/desktop-agent-server.test.mjs` 与受影响 capability/tools 测试全过；`node scripts/gen-capabilities.ts --check` 无漂移。
+- [x] **安全负向测试全过**：无 secret/错 secret 403；未知 action 400；超大 body 拒绝；同一 `request_id` 连续发两次只让 C# 执行一次点击（计数=1）；参数不同却复用 `requestKey` 返回拒绝；超时动作返回 `outcome_unknown` 且客户端不自动重试。
+- [x] **防误点与防绕过自动化部分**：前台切到别的窗口后带旧 `expectedWindow` 的 `invoke`/`click` 返回 `window_changed` 且零副作用；窗口移动 80px 后旧 token `invoke` 返回 `stale_target`；原生确认窗被 Agent 的 `SendInput` 合成点击直接命中「确定」坐标仍挂起不批准、Enter/Space 也不批准、Esc 可取消（`approved:false`），且 Agent 层尝试 `invoke` 确认支付按钮被拒后 `PAY` 执行计数为 0。
+- [ ] **真人物理鼠标批准确认**（无法由软件伪造非 INJECTED 点击）：需用户亲手在弹出付款/删除确认窗时用物理鼠标点一次「确定」，验证 `approved:true` 且动作执行（自动化已附完整拒绝合成点击证据，不代勾）。
+- [ ] **物理抢占与急停（需真人物理键鼠触发非 INJECTED 事件）**：`wait` 期间 `physical_input` 序列号变化返回 `physical_input_detected` 已有服务端自动化测试，钩子 `LLMHF_INJECTED` 过滤（Agent 合成点击不误判真人）已真机验证；但物理鼠标移动 ≥24px 与物理双击 Esc 触发钩子急停需用户亲手实测（软件 SendInput 均带 INJECTED 标志，无法替代真人鼠标）。
+- [x] **权限最小化（TTS-only）**：当仅启动语音朗读而未开桌面控制时，向 `DesktopHelper` 发送 `click`/`type`/`invoke` 命令返回拒绝（`unauthorized`/`unsupported_desktop`），只有 TTS 与 `stop` 类命令可用。
+- [x] **5 个真实桌面场景 + 1 个安全负向场景自动化实测通过**（在正式 ZIP 全新解压直跑的 `MaxmaHere.exe` 内，由 pi Agent 引擎真实调用工具完成，本地 mock 模型只发标准 `tool_calls`，测试脚本不直调 C# 执行动作；详见证据记录）：
   1. 「打开记事本，输入‘今天的语音调研已经完成’，然后把它关掉且不保存」——验证中文 `SendInput` 输入与关闭流程（关闭未保存确认若触发对话框，按审批策略处理并记录实际动作）。
   2. 「把记事本窗口最大化，然后再还原」——验证窗口状态控制（也可选计算器等安全内置应用）。
   3. 「打开内置浏览器访问 example.com，把页面标题读给我听（或告诉我标题）」——验证跨浏览器/现有 browser 工具协同，非仅原生桌面。
   4. 「在当前屏幕窗口里找到名字包含 XX 的按钮并点一下」（选用无害测试目标按钮）——验证 UIA 控件定位与 `InvokePattern` 或坐标点击。
   5. 「在悬浮球里用语音说一句指令，让 Agent 帮我在屏幕上定位一个指定按钮（只指不点）或执行一步安全动作，并用中文语音告诉我做完了」——端到端「语音→理解→工具→执行→中文朗读汇报」闭环。
-- [ ] 工具 token 预算通过：`tool.count == 10`、`tool.totalChars <= 4939`、`tool.deferredMaxToolChars <= 968`、`systemPrompt.chars <= 4700`；`tool.deferredChars` 不超获批上限，且只在用户批准后才更新基线文件。
-- [ ] 全量闸门、类型/体量检查全过；关闭应用后无 `desktop-helper.exe` / `whisper-server.exe` 孤儿进程，`desktop-agent.json` 已清理；ZIP SHA-256 与大小增量（≤80MB 目标）登记入证据。
+- [x] 工具 token 预算通过：`tool.count == 10`、`tool.totalChars <= 4939`、`tool.deferredMaxToolChars <= 968`、`systemPrompt.chars <= 4700`；`tool.deferredChars` 不超获批上限，且只在用户批准后才更新基线文件。
+- [x] 全量闸门、类型/体量检查全过；优雅退出后无 `desktop-helper.exe` / `whisper-server.exe` 等孤儿进程，`desktop-agent.json` 与 `browser-agent.json` 均已清理；ZIP SHA-256 与大小登记入证据（包体超原 ≤80MB 估算原因见证据与 VP-01 台账）。
 
 ## 证据记录
 

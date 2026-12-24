@@ -239,7 +239,8 @@ export interface VoiceTranscribeEvent {
   message?: string
   tag?: string
   live?: boolean
-  liveAction?: 'send' | 'stop' | 'ignore'
+  liveAction?: 'send' | 'stop' | 'ignore' | 'local-handled'
+  confirmText?: string
   liveInterrupt?: boolean
   reason?: string
 }
@@ -252,7 +253,7 @@ export interface MaxmaDesktopVoiceBridge {
   startLiveVoice?: (opts: { sessionKey: string; lang?: string; sampleRate?: number }) => Promise<{ ok: boolean; message?: string; code?: string }>
   stopLiveVoice?: (sessionKey: string) => Promise<{ ok: boolean }> | void
   setLiveBusy?: (sessionKey: string, busy: 'thinking' | 'speaking' | 'idle') => void
-  getLiveState?: (sessionKey?: string) => Promise<{ ok: boolean; active: boolean; envEnabled?: boolean; sessionKey?: string; state?: string; paused?: boolean; ttsInHelper?: number; lastSpokenText?: string; stats?: { sentCount: number; echoIgnoredCount: number; bargeInCount: number; ttsSpokenCount: number; ttsDoneCount: number; lastBargeCancelMs: number; stopWordCount: number } | null }>
+  getLiveState?: (sessionKey?: string) => Promise<{ ok: boolean; active: boolean; envEnabled?: boolean; sessionKey?: string; state?: string; paused?: boolean; ttsInHelper?: number; lastSpokenText?: string; stats?: { sentCount: number; echoIgnoredCount: number; bargeInCount: number; ttsSpokenCount: number; ttsDoneCount: number; lastBargeCancelMs: number; stopWordCount: number; localFastPathCount?: number; lastLocalExecMs?: number } | null }>
   resumeLiveVoice?: (sessionKey: string) => Promise<{ ok: boolean; message?: string }>
   injectLiveTestWav?: (sessionKey: string, wavPath: string) => Promise<{ ok: boolean; approxMs?: number; code?: string; message?: string }>
   injectLiveTestTranscript?: (sessionKey: string, text: string) => Promise<{ ok: boolean; action?: string; reason?: string; code?: string }>

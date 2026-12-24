@@ -6,6 +6,10 @@ import type { VoiceTranscribeEvent } from '../types/desktop'
 
 export type LivePhase = 'idle' | 'listening' | 'transcribing' | 'thinking' | 'speaking' | 'paused'
 
+declare global {
+  interface Window { __MAXMA_VOICE_EXTERNAL_PCM__?: boolean }
+}
+
 interface TurnLike {
   id: string
   finalAnswer?: string | null
@@ -40,6 +44,7 @@ export function useLiveVoice({ chat }: { sessionId?: string; chat: LiveChatPort 
   const phaseRef = useRef(phase)
   phaseRef.current = phase
   const [lastUserText, setLastUserText] = useState('')
+  const [localReplyText, setLocalReplyText] = useState('')
   const [errorMessage, setErrorMessage] = useState('')
   const [privacyAck, setPrivacyAck] = useState(() => {
     try { return localStorage.getItem('maxma_live_privacy_ack') === '1' } catch { return false }
@@ -72,7 +77,7 @@ export function useLiveVoice({ chat }: { sessionId?: string; chat: LiveChatPort 
   }, [])
 
   const openMicOnCtx = useCallback(async (ctx: AudioContext, key: string): Promise<boolean> => {
-    if (window.__MAXMA_VOICE_TEST_INJECT__) { micOpenRef.current = true; return true }
+    if (window.__MAXMA_VOICE_TEST_INJECT__ || window.__MAXMA_VOICE_EXTERNAL_PCM__) { micOpenRef.current = true; return true }
     let stream: MediaStream
     try {
       stream = await navigator.mediaDevices.getUserMedia({
@@ -204,7 +209,14 @@ export function useLiveVoice({ chat }: { sessionId?: string; chat: LiveChatPort 
         return
       }
       if (ev.kind === 'final' && ev.live) {
+        if (ev.liveAction === 'local-handled') {
+          setLastUserText(ev.text || '');
+          setLocalReplyText(ev.confirmText || '');
+          setPhase('speaking');
+          return;
+        }
         if (ev.liveAction === 'send' && ev.text) {
+          setLocalReplyText('');
           setLastUserText(ev.text)
           bufRef.current.clear()
           bufRef.current = new SpeechSentenceBuffer()
@@ -325,5 +337,5 @@ export function useLiveVoice({ chat }: { sessionId?: string; chat: LiveChatPort 
     }
   }, [stop])
 
-  return { phase, active: activeRef.current, lastUserText, currentReplyText: activeAnswer, errorMessage, privacyAck, toggle, startFresh, stop, interrupt, resume }
+  return { phase, active: activeRef.current, lastUserText, currentReplyText: localReplyText || activeAnswer, errorMessage, privacyAck, toggle, startFresh, stop, interrupt, resume }
 }

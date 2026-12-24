@@ -220,6 +220,8 @@ export const MAXMA_CUSTOM_TOOLS = [
   "browser_navigate",
   "browser_read",
   "browser_act",
+  "desktop_observe",
+  "desktop_act",
   "web_search",
   "web_fetch",
   "send_meme",

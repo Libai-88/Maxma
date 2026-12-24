@@ -71,12 +71,12 @@ test('防自循环：播报中返回与朗读句高相似文本判回声忽略�
   const { live, s, events } = setup();
   await live.start({}, { sessionKey: 'live-t1' }, (_evt, o) => { s.sessionKey = o.sessionKey; return { ok: true }; });
   live.onSpeakText('live-t1', '今天天气晴朗，适合出去散步。');
-  const echo = live.handleTranscript(s, '今天天气晴朗适合出去散步', true, '');
+  const echo = await live.handleTranscript(s, '今天天气晴朗适合出去散步', true, '');
   assert.equal(echo.action, 'ignore');
   assert.equal(echo.reason, 'echo');
   assert.equal(live.getState('live-t1').state, 'speaking', '回声丢弃后原朗读状态不被打断');
 
-  const fresh = live.handleTranscript(s, '帮我查一下明天的会议安排', true, '');
+  const fresh = await live.handleTranscript(s, '帮我查一下明天的会议安排', true, '');
   assert.equal(fresh.action, 'send');
   assert.equal(live.getState('live-t1').state, 'thinking');
   assert.ok(events.some((e) => e.kind === 'final' && e.liveAction === 'ignore' && e.reason === 'echo'));
@@ -107,7 +107,7 @@ test('停止词同音容错：「请立集停止播放」判停止，人名「�
 test('「停止」词进入 paused 并停止 VAD 输入，resumePaused 后恢复聆听', async () => {
   const { live, s, ttsCalls } = setup();
   await live.start({}, { sessionKey: 'live-t1' }, (_evt, o) => { s.sessionKey = o.sessionKey; return { ok: true }; });
-  live.handleTranscript(s, '停止。', true, '');
+  await live.handleTranscript(s, '停止。', true, '');
   assert.equal(live.getState('live-t1').state, 'paused');
   assert.equal(live.getState('live-t1').paused, true);
   live.pushPcm(s, loudBlock());

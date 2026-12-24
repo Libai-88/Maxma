@@ -110,6 +110,8 @@ export const CUSTOM_TOOL_SPECS: readonly CapabilityToolSpec[] = [
   { name: 'browser_navigate', label: '打开网页', summary: '在桌面内置浏览器中打开 URL', category: 'web', capabilityId: 'browser', permissions: ['browser', 'network'], approval: 'write', deferred: true, requiresDesktop: true },
   { name: 'browser_read', label: '浏览器读页面', summary: '读取桌面浏览器正文或截图入库', category: 'web', capabilityId: 'browser', permissions: ['browser', 'read'], approval: 'read', deferred: true, requiresDesktop: true },
   { name: 'browser_act', label: '浏览器原生操作', summary: '点击、输入或滚动桌面原生网页', category: 'web', capabilityId: 'browser', permissions: ['browser', 'write'], approval: 'write', deferred: true, requiresDesktop: true },
+  { name: 'desktop_observe', label: '观察桌面控件', summary: '读取前台应用原生控件树（默认不截图）', category: 'desktop', capabilityId: 'desktop', permissions: ['read'], approval: 'read', deferred: true, requiresDesktop: true },
+  { name: 'desktop_act', label: '原生操作桌面', summary: '按原生控件 token 点击/输入/启动应用', category: 'desktop', capabilityId: 'desktop', permissions: ['write'], approval: 'write', deferred: true, requiresDesktop: true },
   { name: 'capability_list', label: '查询能力列表', summary: '列出当前会话能力与可用性、审批要求', category: 'system', capabilityId: 'runtime', permissions: ['read'], approval: 'read', deferred: true },
   { name: 'capability_get', label: '查询能力详情', summary: '查看单个能力或工具的可用性与文档', category: 'system', capabilityId: 'runtime', permissions: ['read'], approval: 'read', deferred: true },
   { name: 'object_search', label: '搜索会话对象', summary: '搜索本会话材料、研究、文档与对象', category: 'system', capabilityId: 'runtime', permissions: ['read'], approval: 'read', deferred: true },
@@ -142,6 +144,7 @@ const EXTRA_CAPABILITIES: readonly ExtraCapabilitySeed[] = [
   { id: 'office', title: 'Office 文档读写', description: '读取、生成或按选区修改工作区 Office 文件。', scope: 'session', tools: ['read_office_file', 'write_office_file', 'edit_office_file'], objectTypes: ['file'], permissions: ['read', 'write', 'filesystem'], docsSkill: 'office-starter' },
   { id: 'code', title: '代码检索与修改', description: '检索代码符号与引用、诊断语法并事务式应用补丁。', scope: 'session', tools: ['code_search', 'code_symbols', 'code_definition', 'code_references', 'code_diagnostics', 'code_apply_patch'], objectTypes: ['file'], permissions: ['read', 'write', 'filesystem', 'execute'], docsSkill: 'coding-starter' },
   { id: 'memory', title: '长期记忆', description: '检索、保存与合并跨会话长期记忆。', scope: 'global', tools: ['remember_memory', 'search_memories', 'merge_memories'], objectTypes: ['memory'], permissions: ['read', 'write'], docsSkill: 'maxma-runtime' },
+  { id: 'desktop', title: '桌面原生操控', description: '通过 Windows UIA 原生控件模式与名称直接观察和操作桌面应用，默认不截图，高危操作原生确认。', scope: 'session', tools: ['desktop_observe', 'desktop_act'], objectTypes: [], permissions: ['read', 'write'], docsSkill: 'maxma-runtime' },
 ];
 
 export interface CapabilityRuntimeEnv {
@@ -149,6 +152,8 @@ export interface CapabilityRuntimeEnv {
   browserAvailable: boolean;
   /** 桌面 preload 桥是否可用（纯 Web 模式为 false）。 */
   desktopAvailable: boolean;
+  /** 桌面控制 loopback 服务是否存活（不填时回落 browserAvailable 兼容旧调用方）。 */
+  desktopControlAvailable?: boolean;
   /** 会话权限档位；未知时按 ask 保守处理写入审批。 */
   permissionMode?: string;
   /** 当前会话实际注册的工具名；未提供时不按会话白名单裁剪。 */
@@ -180,12 +185,16 @@ export interface ResolvedCapability {
 
 function toolStateOf(spec: CapabilityToolSpec, env: CapabilityRuntimeEnv): ResolvedToolCapability {
   const mode = env.permissionMode ?? 'ask';
-  const registered = env.knownTools ? env.knownTools.includes(spec.name) : !(spec.requiresDesktop && !env.browserAvailable);
+  const isDesktopTool = spec.capabilityId === 'desktop';
+  const bridgeOk = isDesktopTool ? (env.desktopControlAvailable ?? env.browserAvailable) : env.browserAvailable;
+  const registered = env.knownTools ? env.knownTools.includes(spec.name) : !(spec.requiresDesktop && !bridgeOk);
   let availability: CapabilityAvailability = 'available';
   let reason: string | undefined;
-  if (spec.requiresDesktop && !env.browserAvailable) {
+  if (spec.requiresDesktop && !bridgeOk) {
     availability = 'requires_desktop';
-    reason = '内置浏览器工具需要桌面端浏览器桥；未就绪时可改用 material_research / web_search / web_fetch。';
+    reason = isDesktopTool
+      ? '桌面控制助手未运行（desktop_required）：仅在 Maxma 桌面端开启桌面控制（且未设 MAXMA_DESKTOP_CONTROL=off）时可用。'
+      : '内置浏览器工具需要桌面端浏览器桥；未就绪时可改用 material_research / web_search / web_fetch。';
   } else if (!registered) {
     availability = 'disabled';
     reason = '当前会话未注册该工具。';

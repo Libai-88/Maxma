@@ -21,6 +21,11 @@ public static class UiaControls {
   [DllImport("user32.dll")] static extern bool EnumWindows(EnumWindowsProc cb, IntPtr lParam);
   [DllImport("user32.dll")] static extern int GetWindowTextLength(IntPtr hWnd);
   [DllImport("user32.dll")] static extern int GetWindowText(IntPtr hWnd, StringBuilder sb, int maxCount);
+  [DllImport("user32.dll")] static extern bool BringWindowToTop(IntPtr hWnd);
+  [DllImport("user32.dll")] static extern IntPtr SetActiveWindow(IntPtr hWnd);
+  [DllImport("user32.dll")] static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);
+  [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
+  [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
   delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
 
   [StructLayout(LayoutKind.Sequential)]
@@ -95,10 +100,30 @@ public static class UiaControls {
     if (h == IntPtr.Zero) throw new HelperError("window_not_found", "未找到目标窗口");
     if (IsIconic(h)) ShowWindow(h, 9); // SW_RESTORE
     ShowWindow(h, 5); // SW_SHOW
-    SetForegroundWindow(h);
-    Thread.Sleep(60);
+
+    // Windows 前台锁会静默拒绝后台进程的 SetForegroundWindow：附加到前台/目标线程输入队列并置顶到 Z 序顶端再激活。
+    IntPtr curFg = GetForegroundWindow();
+    int fgPidOut, targetPidOut;
+    uint fgTid = curFg != IntPtr.Zero ? (uint)GetWindowThreadProcessId(curFg, out fgPidOut) : 0;
+    uint targetTid = (uint)GetWindowThreadProcessId(h, out targetPidOut);
+    uint selfTid = GetCurrentThreadId();
+    bool attachedFg = fgTid != 0 && fgTid != selfTid && AttachThreadInput(selfTid, fgTid, true);
+    bool attachedTg = targetTid != selfTid && AttachThreadInput(selfTid, targetTid, true);
+    try {
+      SetWindowPos(h, IntPtr.Zero, 0, 0, 0, 0, 0x0043); // SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW
+      BringWindowToTop(h);
+      SetForegroundWindow(h);
+      SetActiveWindow(h);
+    } finally {
+      if (attachedFg) AttachThreadInput(selfTid, fgTid, false);
+      if (attachedTg) AttachThreadInput(selfTid, targetTid, false);
+    }
+    Thread.Sleep(90);
     IntPtr fg = GetForegroundWindow();
-    return DescribeWindow(fg);
+    var info = DescribeWindow(h);
+    info["focused"] = fg == h;
+    info["foregroundHwnd"] = fg.ToInt64();
+    return info;
   }
 
   static string RoleName(ControlType type) {
@@ -173,6 +198,15 @@ public static class UiaControls {
                 }
               }
               if (state.HasValue) row["state"] = state.Value;
+              if (role == "edit") {
+                object vpObj;
+                if (node.TryGetCurrentPattern(ValuePattern.Pattern, out vpObj)) {
+                  string val = "";
+                  try { val = ((ValuePattern)vpObj).Current.Value ?? ""; } catch { }
+                  if (val.Length > 120) val = val.Substring(0, 120);
+                  row["value"] = val;
+                }
+              }
               controls.Add(row);
               lock (tokenLock) {
                 Tokens[id] = new TokenEntry {

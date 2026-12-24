@@ -14,6 +14,7 @@ const { createWorkerPoolClient } = require("./worker-supervisor-client.cjs");
 const { createWindowResizeSync } = require("./window-sync.cjs");
 const { createVoiceService } = require("./voice-service.cjs");
 const { createCompanionDesktop } = require("./companion-desktop.cjs");
+const { createDesktopControl } = require("./desktop-control.cjs"), { startDesktopAgentServer } = require("./desktop-agent-server.cjs"), { resolveOpenApp } = require("./desktop-policy.cjs");
 
 const isWindows = process.platform === "win32";
 const executableDir = app.isPackaged
@@ -58,7 +59,7 @@ let appOrigin = null;
 let browserController = null;
 let browserAgentServer = null;
 let runtimeSupervisor = null;
-let voiceService = null, companionDesktop = null;
+let voiceService = null, companionDesktop = null, desktopAgentRuntime = null;
 const backendExitListeners = new Set();
 let isQuitting = false;
 const backendBootNonce = crypto.randomBytes(32).toString("hex");
@@ -367,19 +368,14 @@ function createDesktopSupervisor() {
       browser: {
         start: async () => {
           if (!browserController) throw new Error("浏览器控制器尚未初始化");
-          if (browserAgentServer) {
-            try { browserAgentServer.stop(); } catch { /* 忽略重复停止 */ }
-          }
+          if (browserAgentServer) try { browserAgentServer.stop(); } catch { /* 忽略 */ }
           const server = startBrowserAgentServer({ controller: browserController, dataDir, logger: console });
           browserAgentServer = server;
           await server.start();
           return { pid: process.pid };
         },
         stop: async () => {
-          if (browserAgentServer) {
-            browserAgentServer.stop();
-            browserAgentServer = null;
-          }
+          if (browserAgentServer) { browserAgentServer.stop(); browserAgentServer = null; }
         },
       },
       ...(workerClient ? { worker: workerClient.controller } : {}),
@@ -624,6 +620,12 @@ if (lockAcquired) {
       voiceService = createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, powerMonitor, getWindows: () => BrowserWindow.getAllWindows() });
       companionDesktop = createCompanionDesktop({ app, BrowserWindow, Menu: require("electron").Menu, Tray: require("electron").Tray, nativeImage: require("electron").nativeImage, globalShortcut: require("electron").globalShortcut, ipcMain, screen, bundleDir, dataDir, preloadPath: path.join(__dirname, "preload.cjs"), isTrustedSender, getMainWindow: () => mainWindow, isQuitting: () => isQuitting, getAppOrigin: () => appOrigin });
       createWindow();
+      if (process.env.MAXMA_DESKTOP_CONTROL !== "off") {
+        const dcControl = createDesktopControl({ bundleDir, logger: console });
+        desktopAgentRuntime = { control: dcControl, server: startDesktopAgentServer({ control: dcControl, dataDir, logger: console }) };
+        voiceService?.live?.setDesktopOpener?.(async (key) => { const r = resolveOpenApp(key); if (!r.ok) return { ok: false }; return dcControl.execute("open_app", { exeName: r.target }, 10_000); });
+        void desktopAgentRuntime.server.start().catch((err) => writeBackendLog(`[desktop-agent] start failed: ${err.message}\n`, "stderr"));
+      }
       // 随包 Magpie 的桌面端就绪：不阻塞主窗口显示，失败也只降级为「无 magpie 渠道」。
       // 用 MAXMA_NO_MAGPIE=1 可整机关闭（企业部署或用户不想用时）。
       if (process.env.MAXMA_NO_MAGPIE !== "1") {
@@ -658,12 +660,9 @@ app.on("before-quit", () => {
   companionDesktop?.dispose();
   void voiceService?.stop().catch(() => {});
   void runtimeSupervisor?.stopAll();
-  browserAgentServer?.stop();
+  browserAgentServer?.stop(); desktopAgentRuntime?.server?.stop(); desktopAgentRuntime?.control?.stopSync?.();
   if (backend && backend.exitCode === null) backend.kill();
-  if (backendLog) {
-    backendLog.end();
-    backendLog = null;
-  }
+  if (backendLog) { backendLog.end(); backendLog = null; }
 });
 
 app.on("window-all-closed", () => {

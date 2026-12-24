@@ -1,0 +1,169 @@
+import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import * as fs from "node:fs";
+import * as http from "node:http";
+import * as os from "node:os";
+import * as path from "node:path";
+
+import { buildDesktopToolDescriptors, isDesktopAgentAvailable } from "../src/tools/desktop";
+import { evaluateCapabilities } from "../src/kernel/capability-registry";
+import { buildSessionCustomTools } from "../src/kernel/tools";
+
+let tmpDir = "";
+let server: http.Server | null = null;
+let port = 0;
+let received: Array<{ action: string; args: Record<string, unknown>; request_id: string }> = [];
+let modeForNext: "normal" | "timeout" | "window_changed" = "normal";
+const prevDataDir = process.env.MAXMA_DATA_DIR;
+const prevSwitch = process.env.MAXMA_DESKTOP_CONTROL;
+
+function writeCfg(pid = process.pid) {
+  const dir = path.join(tmpDir, "api", "data");
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, "desktop-agent.json"), JSON.stringify({ version: 1, port, secret: "s".repeat(64), pid }));
+}
+
+beforeEach(async () => {
+  tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "desktop-tools-"));
+  process.env.MAXMA_DATA_DIR = tmpDir;
+  delete process.env.MAXMA_DESKTOP_CONTROL;
+  received = [];
+  modeForNext = "normal";
+  server = http.createServer((req, res) => {
+    let body = "";
+    req.on("data", (d) => { body += d; });
+    req.on("end", () => {
+      const b = JSON.parse(body || "{}");
+      received.push({ action: b.action, args: b.args, request_id: b.request_id });
+      if (modeForNext === "window_changed") {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({ ok: false, code: "window_changed", error: "前台窗口不符" }));
+        return;
+      }
+      if (modeForNext === "timeout") {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({ ok: false, code: "outcome_unknown", error: "命令超时" }));
+        return;
+      }
+      if (b.action === "snapshot") {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({ ok: true, data: { window: { hwnd: 123, pid: 456, title: "记事本", processName: "notepad" }, epoch: 7, controls: [{ id: "abc123def4567890", name: "保存", role: "button", centerX: 120, centerY: 60 }] } }));
+        return;
+      }
+      if (b.action === "screenshot") {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({ ok: true, data: { data: Buffer.from("fake-jpeg").toString("base64"), width: 100, height: 80, originX: 0, originY: 0 } }));
+        return;
+      }
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ ok: true, data: { clicked: true, invoked: b.action === "invoke", method: "uia-value-set" } }));
+    });
+  });
+  await new Promise<void>((r) => server!.listen(0, "127.0.0.1", () => r()));
+  port = (server.address() as { port: number }).port;
+  writeCfg();
+});
+
+afterEach(async () => {
+  if (server) { server.close(); server = null; }
+  if (prevDataDir === undefined) delete process.env.MAXMA_DATA_DIR; else process.env.MAXMA_DATA_DIR = prevDataDir;
+  if (prevSwitch === undefined) delete process.env.MAXMA_DESKTOP_CONTROL; else process.env.MAXMA_DESKTOP_CONTROL = prevSwitch;
+  fs.rmSync(tmpDir, { recursive: true, force: true });
+});
+
+describe("desktop_observe / desktop_act 工具契约", () => {
+  it("isDesktopAgentAvailable 校验 pid 存活、端口与 MAXMA_DESKTOP_CONTROL=off", () => {
+    expect(isDesktopAgentAvailable()).toBe(true);
+    writeCfg(99999999);
+    expect(isDesktopAgentAvailable()).toBe(false);
+    writeCfg(process.pid);
+    process.env.MAXMA_DESKTOP_CONTROL = "off";
+    expect(isDesktopAgentAvailable()).toBe(false);
+    delete process.env.MAXMA_DESKTOP_CONTROL;
+    fs.rmSync(path.join(tmpDir, "api", "data", "desktop-agent.json"));
+    expect(isDesktopAgentAvailable()).toBe(false);
+  });
+
+  it("默认观察只读 UIA 控件文本表：绝不调用 screenshot、不含图片块、文本受 2400 预算约束", async () => {
+    const [obs] = buildDesktopToolDescriptors({ sessionId: "s1" });
+    expect(obs.approval).toBe("read");
+    expect(obs.resultBudget?.maxChars).toBe(2400);
+    const res = await obs.execute("t1", {}, undefined);
+    expect(received.map((r) => r.action)).toEqual(["snapshot"]);
+    expect(res.content.some((b) => b.type === "image")).toBe(false);
+    const text = (res.content[0] as { text: string }).text;
+    expect(text).toContain("abc123def4567890|button|保存");
+    expect(text.length).toBeLessThanOrEqual(2400);
+
+    received = [];
+    const shotRes = await obs.execute("t2", { mode: "screenshot" }, undefined);
+    expect(received.map((r) => r.action)).toEqual(["screenshot"]);
+    expect(shotRes.content.some((b) => b.type === "image")).toBe(true);
+  });
+
+  it("request_id 稳定幂等：同 requestKey 同参数复用同一 request_id；同 requestKey 异参数拒绝且不发请求", async () => {
+    const [, act] = buildDesktopToolDescriptors({ sessionId: "s1" });
+    expect(act.approval).toBe("write");
+    const p = { action: "click", requestKey: "click-save-1", x: 10, y: 20 };
+    const r1 = await act.execute("c1", p, undefined);
+    const r2 = await act.execute("c2", p, undefined);
+    expect((r1.details as { ok?: boolean }).ok).toBe(true);
+    expect((r2.details as { ok?: boolean }).ok).toBe(true);
+    expect(received.length).toBe(2);
+    expect(received[0].request_id).toBe(received[1].request_id);
+    expect(received[0].request_id).toMatch(/^[A-Za-z0-9_-]{8,128}$/);
+
+    const conflict = await act.execute("c3", { ...p, x: 99 }, undefined);
+    const payload = JSON.parse((conflict.content[0] as { text: string }).text);
+    expect(payload.ok).toBe(false);
+    expect(payload.code).toBe("invalid_input");
+    expect(received.length).toBe(2);
+  });
+
+  it("参数校验、只读权限模式拦截、outcome_unknown 不自动重试、超时窗口变化提示重新观察", async () => {
+    const [, act] = buildDesktopToolDescriptors({ sessionId: "s1", getPermissionMode: () => "read-only" });
+    const ro = await act.execute("c1", { action: "click", requestKey: "ro-click-01", x: 1, y: 2 }, undefined);
+    expect(JSON.parse((ro.content[0] as { text: string }).text).code).toBe("approval_denied");
+    expect(received.length).toBe(0);
+
+    const [, actNormal] = buildDesktopToolDescriptors({ sessionId: "s1", getPermissionMode: () => "auto" });
+    const badKey = await actNormal.execute("c2", { action: "click", requestKey: "abc", x: 1, y: 2 }, undefined);
+    expect(JSON.parse((badKey.content[0] as { text: string }).text).code).toBe("invalid_args");
+
+    modeForNext = "timeout";
+    const tOut = await actNormal.execute("c3", { action: "click", requestKey: "timeout-key1", x: 5, y: 5 }, undefined);
+    const pOut = JSON.parse((tOut.content[0] as { text: string }).text);
+    expect(pOut.code).toBe("outcome_unknown");
+    expect(pOut.hint).toContain("禁止自动重试");
+    expect(received.length).toBe(1);
+
+    modeForNext = "window_changed";
+    const wc = await actNormal.execute("c4", { action: "invoke", requestKey: "invoke-key1", targetId: "abc" }, undefined);
+    expect(JSON.parse((wc.content[0] as { text: string }).text).code).toBe("window_changed");
+    expect(received.length).toBe(2);
+  });
+
+  it("MAXMA_DESKTOP_CONTROL=off 时 buildSessionCustomTools 不装配两个工具，开启可用时按条件装配；能力不可用文案为桌面而非浏览器", () => {
+    const fakeSession = { sessionId: "s1", sendEvent: () => {} } as never;
+    writeCfg();
+    const namesOn = buildSessionCustomTools(undefined, undefined, fakeSession, {}).map((t) => t.name);
+    expect(namesOn).toContain("desktop_observe");
+    expect(namesOn).toContain("desktop_act");
+
+    process.env.MAXMA_DESKTOP_CONTROL = "off";
+    const namesOff = buildSessionCustomTools(undefined, undefined, fakeSession, {}).map((t) => t.name);
+    expect(namesOff).not.toContain("desktop_observe");
+    expect(namesOff).not.toContain("desktop_act");
+    process.env.MAXMA_DESKTOP_CONTROL = undefined;
+    delete process.env.MAXMA_DESKTOP_CONTROL;
+
+    const offCaps = evaluateCapabilities({ browserAvailable: false, desktopAvailable: false, desktopControlAvailable: false });
+    const desktopCap = offCaps.find((c) => c.descriptor.id === "desktop");
+    const dtTool = desktopCap?.toolStates.find((t) => t.name === "desktop_act");
+    expect(dtTool?.availability).toBe("requires_desktop");
+    expect(dtTool?.reason).toContain("桌面");
+    expect(dtTool?.reason).not.toContain("内置浏览器工具需要");
+
+    const browserOnly = offCaps.find((c) => c.descriptor.id === "browser")?.toolStates[0];
+    expect(browserOnly?.reason).toContain("内置浏览器工具需要桌面端浏览器桥");
+  });
+});

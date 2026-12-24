@@ -266,7 +266,7 @@ function createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, logger =
       if (app?.isPackaged) return { ok: false, code: 'unauthorized', message: '打包态禁止测试文本注入' };
       const s = sessions.get(String(sessionKey || ''));
       if (!s || !s.isLive) return { ok: false, code: 'invalid_args', message: '实时语音会话未开启' };
-      const r = live.handleTranscript(s, String(text || ''), true, '');
+      const r = await live.handleTranscript(s, String(text || ''), true, '');
       return { ok: true, action: r.action || 'ignore', reason: r.reason || '' };
     }));
 

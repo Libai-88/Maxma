@@ -24,6 +24,7 @@ import { memeListTool, memeManageTool, sendMemeTool } from "../tools/stickers";
 import { searchMemoriesTool } from "../tools/memory";
 import { mergeMemoriesTool } from "../tools/merge-memory";
 import { browserActTool, browserNavigateTool, browserReadTool, isBrowserAgentAvailable } from "../tools/browser";
+import { buildDesktopToolDescriptors, isDesktopAgentAvailable } from "../tools/desktop";
 import { registerRememberMemoryTool } from "../tools/remember-memory";
 import { editOfficeFileTool, readOfficeFileTool, writeOfficeFileTool } from "../tools/office";
 import { canvasApplyTool, canvasExportTool, canvasReadTool, type CanvasToolContext } from "../tools/canvas";
@@ -132,6 +133,7 @@ export function buildPiCustomTools(
     ...(isBrowserAgentAvailable()
       ? [browserNavigateTool(), browserReadTool({ cwd, sessionId: canvas?.sessionId, pathPolicy: canvas?.pathPolicy }), browserActTool()]
       : []),
+    ...(isDesktopAgentAvailable() ? buildDesktopToolDescriptors({ sessionId: canvas?.sessionId, getPermissionMode: canvas?.getPermissionMode }) : []),
     webSearchTool(canvas ? { sessionId: canvas.sessionId } : undefined),
     webFetchTool(canvas ? { sessionId: canvas.sessionId } : undefined),
     ...(canvas ? [askUserTool(canvas)] : []),
@@ -144,9 +146,7 @@ export function buildPiCustomTools(
     codeReferencesTool(),
     ...(cwd ? [codeSymbolsTool(cwd), codeDiagnosticsTool(cwd), applyPatchTool(cwd)] : []),
     ...(cwd ? [docSearchTool(cwd), docReadTool(cwd)] : []),
-    ...(cwd ? [readOfficeFileTool(cwd, options?.writeRoots)] : []),
-    ...(cwd ? [writeOfficeFileTool(cwd, options?.writeRoots)] : []),
-    ...(cwd ? [editOfficeFileTool(cwd, options?.writeRoots)] : []),
+    ...(cwd ? [readOfficeFileTool(cwd, options?.writeRoots), writeOfficeFileTool(cwd, options?.writeRoots), editOfficeFileTool(cwd, options?.writeRoots)] : []),
     ...(options?.cowork ? [coworkUpdateStepsTool(options.cowork)] : []),
     ...(canvas ? [
       canvasReadTool(canvas),
