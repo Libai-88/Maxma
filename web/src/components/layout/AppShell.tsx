@@ -9,6 +9,8 @@ import { Sidebar } from '@/components/layout/Sidebar'
 import { KannaSidebar } from '@/components/layout/KannaSidebar'
 import { Skeleton } from '@/components/ui/skeleton'
 import { startNewSession } from '@/lib/sessionIntent'
+import { readStoredTheme, setTheme } from '@/lib/theme'
+import { nextFamilyTheme } from '@/lib/themeGallery'
 import { useExtensionUpdateNotice } from '@/hooks/useExtensionUpdateNotice'
 import { useMediaViewer } from '@/components/common/MediaViewer'
 import { useFrontendStore } from '@/stores/frontend'
@@ -108,11 +110,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     if (currentSessionId && window.maxmaDesktop?.companion) void window.maxmaDesktop.companion.broadcastSession(currentSessionId)
   }, [currentSessionId])
 
-  // 全局键都在这一处：Ctrl+K 开命令面板、Ctrl+N 新会话、Ctrl+L 回到输入框。
-  // 三个都要导航，所以放在 Router 内层，而不是启动编排里。
+  // 全局键都在这一处：Ctrl+K 开命令面板、Ctrl+N 新会话、Ctrl+L 回到输入框、Alt+T 换下一套主题。
+  // 前三个都要导航，所以放在 Router 内层，而不是启动编排里。
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.repeat) return
+      if (e.repeat) return
+      if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 't') {
+        e.preventDefault()
+        setTheme(nextFamilyTheme(readStoredTheme()))
+        return
+      }
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return
       const key = e.key.toLowerCase()
       if (key === 'k') {
         e.preventDefault()

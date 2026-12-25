@@ -66,10 +66,21 @@ describe('theme-boot.js 与外观模块', () => {
   })
 
   test('后加的浅色主题在首帧就得到浅色引导色', () => {
-    const { attrs, classes } = runBoot('camellia-light')
-    expect(attrs['data-theme']).toBe('camellia-light')
-    expect(attrs['data-boot-tone']).toBe('light')
-    expect(classes.has('dark')).toBe(false)
+    for (const id of ['camellia-light', 'soda-light', 'sunset-light', 'peach-light', 'tide-light']) {
+      const { attrs, classes } = runBoot(id)
+      expect(attrs['data-theme']).toBe(id)
+      expect(attrs['data-boot-tone']).toBe('light')
+      expect(classes.has('dark')).toBe(false)
+    }
+  })
+
+  test('年轻向深色主题在首帧前保留 dark class', () => {
+    for (const id of ['soda-dark', 'sunset-dark', 'peach-dark', 'tide-dark']) {
+      const { attrs, classes } = runBoot(id)
+      expect(attrs['data-theme']).toBe(id)
+      expect(attrs['data-boot-tone']).toBe('dark')
+      expect(classes.has('dark')).toBe(true)
+    }
   })
 
   test('旧主题 ID 在首帧前迁移并保留明暗模式', () => {

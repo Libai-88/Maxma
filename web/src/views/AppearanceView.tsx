@@ -1,17 +1,29 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { Link } from 'react-router-dom'
-import { Check, Moon, Sun } from 'lucide-react'
+import { Check, Eye, Moon, Palette, Shuffle, Sparkles, Sun, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import {
-  applyTheme,
+  applyThemeTransition,
   getThemeFamily,
+  isThemeId,
   readStoredTheme,
   setTheme,
   themeId,
+  THEME_CHANGED_EVENT,
   THEME_FAMILIES,
+  type ThemeCategory,
+  type ThemeFamilyId,
   type ThemeId,
   type ThemeMode,
 } from '@/lib/theme'
+import {
+  filterThemeFamilies,
+  nextFamilyTheme,
+  pickRandomTheme,
+  THEME_FILTERS,
+  type ThemeFilterId,
+} from '@/lib/themeGallery'
 import { readDensity, setDensity, type DensityId } from '@/lib/density'
 import { readMaterial, setMaterial, type MaterialId } from '@/lib/material'
 import {
@@ -23,7 +35,7 @@ import {
   type TypographyScale,
 } from '@/lib/typography'
 import { Button } from '@/components/ui/button'
-import { PageFrame, PageHeader, PageSection } from '@/components/layout/PageFrame'
+import { PageFrame, PageHeader } from '@/components/layout/PageFrame'
 import { FrontendPicker } from '@/components/layout/FrontendPicker'
 import { surfaceCard } from '@/components/ui/surface'
 
@@ -58,9 +70,10 @@ const SCALE_LABELS: Record<TypographyScale, string> = {
 
 const MODES: ThemeMode[] = ['light', 'dark']
 
-type SpecimenScenario = 'prose' | 'code' | 'trace' | 'table' | 'edge'
+type SpecimenScenario = 'campus' | 'prose' | 'code' | 'trace' | 'table' | 'edge'
 
 const SPECIMEN_SCENARIOS: Array<{ id: SpecimenScenario; label: string }> = [
+  { id: 'campus', label: '学习' },
   { id: 'prose', label: '正文' },
   { id: 'code', label: '代码' },
   { id: 'trace', label: '执行' },
@@ -111,10 +124,93 @@ function ScalePicker({
 
 function themeDisplayName(theme: ThemeId): string {
   const family = THEME_FAMILIES.find((item) => item.id === getThemeFamily(theme))
-  return `${family?.name ?? '主题'} · ${getThemeFamily(theme)} · ${modeOf(theme) === 'dark' ? '深色' : '浅色'}`
+  return `${family?.name ?? '主题'} · ${modeLabel(modeOf(theme))}`
+}
+
+function ThemeMiniPreview({ theme }: { theme: ThemeId }) {
+  return (
+    <div
+      className={cn('skin-mini', modeOf(theme) === 'dark' && 'dark')}
+      data-theme={theme}
+      aria-hidden="true"
+    >
+      <div className="skin-mini__bar">
+        <span className="skin-mini__dot is-brand" />
+        <span className="skin-mini__dot is-clash" />
+        <span className="skin-mini__bar-title">Maxma · 今日学习</span>
+      </div>
+      <div className="skin-mini__body">
+        <div className="skin-mini__side">
+          <span className="skin-mini__nav is-active" />
+          <span className="skin-mini__nav" />
+          <span className="skin-mini__nav" />
+          <span className="skin-mini__nav is-short" />
+        </div>
+        <div className="skin-mini__main">
+          <div className="skin-mini__bubble"><i /><i className="is-short" /></div>
+          <div className="skin-mini__reply">
+            <div className="skin-mini__line is-strong" />
+            <div className="skin-mini__line" />
+            <div className="skin-mini__foot">
+              <span className="skin-mini__chip" />
+              <span className="skin-mini__cta" />
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
 }
 
 function SpecimenContent({ scenario }: { scenario: SpecimenScenario }) {
+  if (scenario === 'campus') {
+    return (
+      <div className="specimen-campus">
+        <div className="campus-card">
+          <div className="campus-card__copy">
+            <span className="specimen-kicker">大三 · 期末周计划</span>
+            <h3>今晚搞定信号与系统第 5 章</h3>
+            <p>把傅里叶变换、拉普拉斯变换拆成两轮：先串知识框架，再用真题检验。其余时间交给错题复盘。</p>
+          </div>
+          <div className="campus-stat">
+            <strong>4.5h</strong>
+            <span>今日专注</span>
+          </div>
+        </div>
+        <div className="campus-list">
+          <div className="campus-row">
+            <span className="campus-row__index is-one">01</span>
+            <div className="campus-row__body">
+              <div className="campus-row__head"><strong>信号与系统</strong><span>76%</span></div>
+              <div className="campus-progress"><i style={{ width: '76%' }} /></div>
+            </div>
+            <em className="campus-tag is-accent">进行中</em>
+          </div>
+          <div className="campus-row">
+            <span className="campus-row__index">02</span>
+            <div className="campus-row__body">
+              <div className="campus-row__head"><strong>数据结构</strong><span>92%</span></div>
+              <div className="campus-progress"><i className="is-alt" style={{ width: '92%' }} /></div>
+            </div>
+            <em className="campus-tag">已过半</em>
+          </div>
+          <div className="campus-row">
+            <span className="campus-row__index">03</span>
+            <div className="campus-row__body">
+              <div className="campus-row__head"><strong>机器学习导论</strong><span>45%</span></div>
+              <div className="campus-progress"><i style={{ width: '45%' }} /></div>
+            </div>
+            <em className="campus-tag is-muted">待冲刺</em>
+          </div>
+        </div>
+        <div className="campus-tip">
+          <Sparkles className="size-3.5 shrink-0" aria-hidden />
+          <span>建议先用 25 分钟过一遍特征值与卷积例题，再让 Maxma 出 3 道变式题检验。</span>
+        </div>
+      </div>
+    )
+  }
+
   if (scenario === 'prose') {
     return (
       <div className="specimen-prose">
@@ -219,7 +315,7 @@ function SpecimenContent({ scenario }: { scenario: SpecimenScenario }) {
 
 /** 使用真实主题变量的排版样张，用于检查主题在真实内容里的阅读表现。 */
 function ThemeSpecimen({ theme, scenario }: { theme: ThemeId; scenario: SpecimenScenario }) {
-  const scenarioLabel = SPECIMEN_SCENARIOS.find((item) => item.id === scenario)?.label ?? '正文'
+  const scenarioLabel = SPECIMEN_SCENARIOS.find((item) => item.id === scenario)?.label ?? '学习'
   return (
     <div
       className={cn('nd-preview appearance-specimen', modeOf(theme) === 'dark' && 'dark')}
@@ -239,41 +335,102 @@ function ThemeSpecimen({ theme, scenario }: { theme: ThemeId; scenario: Specimen
   )
 }
 
-function nextThemeCandidate(theme: ThemeId): ThemeId {
-  const currentFamily = getThemeFamily(theme)
-  const currentIndex = THEME_FAMILIES.findIndex((item) => item.id === currentFamily)
-  const nextFamily = THEME_FAMILIES[(currentIndex + 1) % THEME_FAMILIES.length]?.id ?? THEME_FAMILIES[0].id
-  return themeId(nextFamily, modeOf(theme))
-}
-
 export default function AppearanceView() {
-  const [theme, setThemeState] = useState<ThemeId>(readStoredTheme)
+  const [committed, setCommitted] = useState<ThemeId>(readStoredTheme)
+  const [preview, setPreview] = useState<ThemeId | null>(null)
+  const [galleryMode, setGalleryMode] = useState<ThemeMode>(() => modeOf(committed))
+  const [filter, setFilter] = useState<ThemeFilterId>('all')
   const [uiScale, setUiScaleState] = useState<TypographyScale>(readUiScale)
   const [codeScale, setCodeScaleState] = useState<TypographyScale>(readCodeScale)
   const [density, setDensityState] = useState<DensityId>(readDensity)
   const [material, setMaterialState] = useState<MaterialId>(readMaterial)
-  const [scenario, setScenario] = useState<SpecimenScenario>('prose')
+  const [scenario, setScenario] = useState<SpecimenScenario>('campus')
   const [compare, setCompare] = useState(false)
-  const [compareTheme, setCompareTheme] = useState<ThemeId>(() => nextThemeCandidate(readStoredTheme()))
-  const currentMode = modeOf(theme)
-  const currentFamily = getThemeFamily(theme)
-  const currentFamilyMeta = THEME_FAMILIES.find((family) => family.id === currentFamily)
-  const candidateTheme = getThemeFamily(compareTheme) === currentFamily
-    ? nextThemeCandidate(theme)
-    : themeId(getThemeFamily(compareTheme), currentMode)
-  const candidateFamilyMeta = THEME_FAMILIES.find((family) => family.id === getThemeFamily(candidateTheme))
+  const [compareTheme, setCompareTheme] = useState<ThemeId>(() => nextFamilyTheme(readStoredTheme()))
+  // 离开外观页时若还挂着未保存的试穿，必须还原成本机已保存的主题，不能把临时皮肤带走。
+  const previewActiveRef = useRef(false)
+  previewActiveRef.current = preview !== null
 
   useEffect(() => {
-    applyTheme(theme)
-  }, [theme])
+    return () => {
+      if (previewActiveRef.current) applyThemeTransition(readStoredTheme())
+    }
+  }, [])
+
+  useEffect(() => {
+    const onExternalTheme = (event: Event) => {
+      const next = (event as CustomEvent<unknown>).detail
+      if (isThemeId(next)) {
+        setCommitted(next)
+        setPreview(null)
+        setGalleryMode(modeOf(next))
+      }
+    }
+    window.addEventListener(THEME_CHANGED_EVENT, onExternalTheme)
+    return () => window.removeEventListener(THEME_CHANGED_EVENT, onExternalTheme)
+  }, [])
+
+  useEffect(() => {
+    if (!preview) return
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      setPreview(null)
+      applyThemeTransition(committed)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [preview, committed])
+
+  const activeTheme = preview ?? committed
+  const currentMode = modeOf(activeTheme)
+  const currentFamily = getThemeFamily(activeTheme)
+  const currentFamilyMeta = THEME_FAMILIES.find((family) => family.id === currentFamily)
+  const committedFamily = getThemeFamily(committed)
+  const candidateTheme = getThemeFamily(compareTheme) === currentFamily
+    ? nextFamilyTheme(themeId(currentFamily, currentMode))
+    : themeId(getThemeFamily(compareTheme), currentMode)
+  const candidateFamilyMeta = THEME_FAMILIES.find((family) => family.id === getThemeFamily(candidateTheme))
+  const visibleFamilies = filterThemeFamilies(filter)
 
   function selectTheme(next: ThemeId) {
     setTheme(next)
-    setThemeState(next)
+    setCommitted(next)
+    setPreview(null)
+  }
+
+  function startPreview(next: ThemeId) {
+    if (next === committed && !preview) return
+    applyThemeTransition(next)
+    setPreview(next)
+  }
+
+  function commitPreview() {
+    if (preview) selectTheme(preview)
+  }
+
+  function cancelPreview() {
+    setPreview(null)
+    applyThemeTransition(committed)
   }
 
   function selectMode(next: ThemeMode) {
-    selectTheme(themeId(currentFamily, next))
+    setGalleryMode(next)
+    if (preview) startPreview(themeId(getThemeFamily(preview), next))
+    else selectTheme(themeId(getThemeFamily(committed), next))
+  }
+
+  function selectGalleryMode(next: ThemeMode) {
+    setGalleryMode(next)
+    // 只换画廊预览明暗，不改动当前已应用主题；试穿中则同步切换试穿明暗（依然不落盘）。
+    if (preview) startPreview(themeId(getThemeFamily(preview), next))
+  }
+
+  function randomCommit() {
+    selectTheme(pickRandomTheme(committed))
+  }
+
+  function randomPreview() {
+    startPreview(pickRandomTheme(activeTheme))
   }
 
   function selectUiScale(next: TypographyScale) {
@@ -300,15 +457,136 @@ export default function AppearanceView() {
     <PageFrame>
       <PageHeader
         title="外观"
-        description="选择界面风格、明暗、字号与配色。更改即时生效，偏好保存在本机。"
+        description="先挑一套合眼缘的主题，再慢慢调字号、密度与材质。改动只保存在本机。"
         actions={
           <>
             <Button nativeButton={false} variant="ghost" size="sm" render={<Link to="/settings" />}>设置</Button>
             <Button nativeButton={false} variant="ghost" size="sm" render={<Link to="/" />}>返回对话</Button>
-            <span className="nd-meta">{currentFamilyMeta?.name ?? 'Flexoki'} · {modeLabel(currentMode)}</span>
+            <span className="nd-meta">{themeDisplayName(committed)}</span>
           </>
         }
       />
+
+      <section className="theme-studio" aria-labelledby="theme-gallery-title">
+        <div className="theme-studio__toolbar">
+          <div className="theme-studio__heading">
+            <span className="theme-studio__icon" aria-hidden><Palette className="size-4" /></span>
+            <div>
+              <h2 id="theme-gallery-title" className="font-heading text-section font-semibold text-foreground">主题画廊</h2>
+              <p className="mt-0.5 text-caption text-muted-foreground">
+                {THEME_FAMILIES.length} 套家族 · {THEME_FAMILIES.length * 2} 组明暗配色，点卡片立即应用，或先「试穿」看看整体效果。
+              </p>
+            </div>
+          </div>
+          <div className="theme-studio__tools">
+            <div className="theme-mode-segment" role="group" aria-label="画廊预览明暗">
+              {MODES.map((mode) => {
+                const active = (preview ? currentMode : galleryMode) === mode
+                return (
+                  <button
+                    key={mode}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => selectGalleryMode(mode)}
+                    className={cn('theme-mode-btn', active && 'is-active')}
+                  >
+                    {mode === 'light' ? <Sun className="size-3.5" aria-hidden /> : <Moon className="size-3.5" aria-hidden />}
+                    {modeLabel(mode)}
+                  </button>
+                )
+              })}
+            </div>
+            <Button variant="outline" size="sm" onClick={randomCommit} title="随机应用一套新主题（快捷键 Alt+T 顺序切换下一套）">
+              <Shuffle className="size-3.5" aria-hidden />随机灵感
+            </Button>
+            <span className="theme-shortcut-hint" title="全局快捷键：按住 Alt 再按 T，保持明暗切换下一套主题">
+              <kbd>Alt</kbd> + <kbd>T</kbd> 换肤
+            </span>
+          </div>
+        </div>
+
+        <div className="theme-filter-row" role="group" aria-label="按风格筛选主题">
+          {THEME_FILTERS.map((item) => {
+            const active = filter === item.id
+            const count = item.id === 'all' ? THEME_FAMILIES.length : THEME_FAMILIES.filter((f) => f.category === (item.id as ThemeCategory)).length
+            return (
+              <button
+                key={item.id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => setFilter(item.id)}
+                className={cn('theme-filter-btn', active && 'is-active')}
+              >
+                {item.label}<span>{count}</span>
+              </button>
+            )
+          })}
+        </div>
+
+        <div className="theme-studio-grid">
+          {visibleFamilies.map((family) => {
+            const sampleMode = preview ? currentMode : galleryMode
+            const sampleTheme = themeId(family.id, sampleMode)
+            const activeFamily = committedFamily === family.id
+            const previewingThis = preview !== null && getThemeFamily(preview) === family.id
+            return (
+              <article
+                key={family.id}
+                className={cn('theme-skin-card', activeFamily && 'is-active', previewingThis && 'is-previewing')}
+                data-testid={`theme-card-${family.id}`}
+              >
+                <button
+                  type="button"
+                  className="theme-skin-preview"
+                  aria-label={`应用主题：${family.name} · ${modeLabel(sampleMode)}`}
+                  onClick={() => selectTheme(sampleTheme)}
+                >
+                  <ThemeMiniPreview theme={sampleTheme} />
+                  <span className="theme-skin-preview__hint" aria-hidden>点击应用这套</span>
+                </button>
+                <div className="theme-skin-body">
+                  <div className="theme-skin-title">
+                    <div className="theme-skin-name">
+                      <strong>{family.name}</strong>
+                      <span>{family.en}</span>
+                    </div>
+                    {activeFamily && !previewingThis ? (
+                      <span className="theme-skin-badge is-current"><Check className="size-3" aria-hidden />当前</span>
+                    ) : previewingThis ? (
+                      <span className="theme-skin-badge is-preview">试穿中</span>
+                    ) : (
+                      <span className="theme-skin-vibe">{family.vibe}</span>
+                    )}
+                  </div>
+                  <p className="theme-skin-desc">{family.desc}</p>
+                  <div className="theme-skin-actions">
+                    <Button
+                      size="sm"
+                      variant={activeFamily && sampleTheme === committed ? 'secondary' : 'default'}
+                      className="flex-1"
+                      onClick={() => selectTheme(sampleTheme)}
+                    >
+                      {activeFamily && sampleTheme === committed ? <Check className="size-3.5" aria-hidden /> : null}
+                      {activeFamily && sampleTheme === committed ? '正在使用' : `应用${modeLabel(sampleMode)}`}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => (previewingThis ? cancelPreview() : startPreview(sampleTheme))}
+                      aria-pressed={previewingThis}
+                      disabled={!preview && sampleTheme === committed}
+                      title={!preview && sampleTheme === committed ? '这已经是当前正在使用的主题' : '只在界面上试穿，不写存储；随时一键应用或取消'}
+                    >
+                      {previewingThis ? <X className="size-3.5" aria-hidden /> : <Eye className="size-3.5" aria-hidden />}
+                      {previewingThis ? '取消' : '试穿'}
+                    </Button>
+                  </div>
+                </div>
+              </article>
+            )
+          })}
+        </div>
+      </section>
 
       <div className="appearance-grid">
         <div className="appearance-controls">
@@ -430,14 +708,14 @@ export default function AppearanceView() {
           <div className="appearance-preview__bar">
             <div>
               <span className="nd-eyebrow">主题样张</span>
-              <span className="nd-meta">{currentFamilyMeta?.name ?? 'Flexoki'} · {modeLabel(currentMode)}</span>
+              <span className="nd-meta">{currentFamilyMeta?.name ?? '石墨'} · {modeLabel(currentMode)}</span>
             </div>
             <div className="appearance-preview__compare">
               {compare && (
                 <select
                   value={getThemeFamily(candidateTheme)}
                   aria-label="选择对比主题"
-                  onChange={(event) => setCompareTheme(themeId(event.target.value as typeof currentFamily, currentMode))}
+                  onChange={(event) => setCompareTheme(themeId(event.target.value as ThemeFamilyId, currentMode))}
                 >
                   {THEME_FAMILIES.map((family) => (
                     <option key={family.id} value={family.id}>{family.name}</option>
@@ -477,7 +755,7 @@ export default function AppearanceView() {
                   A · {currentFamilyMeta?.name ?? '当前主题'}
                 </span>
               )}
-              <ThemeSpecimen theme={theme} scenario={scenario} />
+              <ThemeSpecimen theme={activeTheme} scenario={scenario} />
             </div>
             {compare && (
               <div className="appearance-specimen-card">
@@ -491,41 +769,25 @@ export default function AppearanceView() {
         </aside>
       </div>
 
-      <PageSection
-        title="主题配色"
-        description={`${THEME_FAMILIES.length} 套家族共用同一套表面、字体与层级规则，每套包含浅色与深色。`}
-      >
-        <div className="theme-palette-grid">
-          {THEME_FAMILIES.map((family) => {
-            const activeFamily = currentFamily === family.id
-            const sampleTheme = themeId(family.id, currentMode)
-            return (
-              <button
-                key={family.id}
-                type="button"
-                aria-pressed={activeFamily}
-                onClick={() => selectTheme(sampleTheme)}
-                className={cn('theme-palette-choice', activeFamily && 'is-active')}
-              >
-                <span className="theme-palette-swatches" data-theme={sampleTheme} aria-hidden="true">
-                  <span className="theme-palette-canvas" />
-                  <span className="theme-palette-surface" />
-                  <span className="theme-palette-ink" />
-                  <span className="theme-palette-accent" />
-                </span>
-                <span className="theme-palette-copy">
-                  <span className="theme-palette-name">
-                    {family.name}
-                    <span>{family.en}</span>
-                  </span>
-                  <span className="theme-palette-desc">{family.desc}</span>
-                </span>
-                {activeFamily ? <Check className="theme-palette-check size-3.5" aria-hidden /> : null}
-              </button>
-            )
-          })}
-        </div>
-      </PageSection>
+      {preview && typeof document !== 'undefined' ? createPortal(
+        <div className="theme-trybar" role="region" aria-label="主题试穿操作栏" aria-live="polite">
+          <span className="theme-trybar__dots" data-theme={preview} aria-hidden="true"><i /><i /><i /></span>
+          <div className="theme-trybar__text">
+            <strong>正在试穿：{themeDisplayName(preview)}</strong>
+            <span>还没有保存，可以放心看看整页效果</span>
+          </div>
+          <div className="theme-trybar__actions">
+            <Button size="sm" variant="ghost" onClick={randomPreview} title="继续随机试穿另一套（不保存）">
+              <Shuffle className="size-3.5" aria-hidden />换一套
+            </Button>
+            <Button size="sm" variant="outline" onClick={cancelPreview}>取消</Button>
+            <Button size="sm" onClick={commitPreview} data-testid="theme-trybar-apply">
+              <Check className="size-3.5" aria-hidden />应用这套
+            </Button>
+          </div>
+        </div>,
+        document.body,
+      ) : null}
     </PageFrame>
   )
 }

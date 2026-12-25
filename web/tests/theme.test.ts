@@ -1,26 +1,42 @@
 import { describe, expect, test } from 'bun:test'
 import {
+  applyThemeTransition,
   getThemeFamily,
   getThemeMode,
   isThemeId,
   readStoredTheme,
   resolveStoredTheme,
+  setTheme,
   themeId,
+  THEME_CHANGED_EVENT,
   THEME_FAMILIES,
   THEME_FAMILY_IDS,
   THEME_STORAGE_KEY,
 } from '../src/lib/theme.ts'
 
 describe('theme ids', () => {
-  test('恰好六套家族，每套都有浅色与深色', () => {
-    expect(THEME_FAMILIES).toHaveLength(6)
-    expect(THEME_FAMILY_IDS).toEqual(['graphite', 'flexoki', 'mono', 'everforest', 'kanagawa', 'camellia'])
+  test('恰好十套家族，每套都有浅色与深色', () => {
+    expect(THEME_FAMILIES).toHaveLength(10)
+    expect(THEME_FAMILY_IDS).toEqual([
+      'graphite', 'soda', 'sunset', 'peach', 'tide',
+      'flexoki', 'mono', 'everforest', 'kanagawa', 'camellia',
+    ])
     for (const family of THEME_FAMILIES) {
       expect(isThemeId(themeId(family.id, 'light'))).toBe(true)
       expect(isThemeId(themeId(family.id, 'dark'))).toBe(true)
       expect(getThemeFamily(themeId(family.id, 'dark'))).toBe(family.id)
       expect(getThemeMode(themeId(family.id, 'dark'))).toBe('dark')
+      expect(family.category === 'youth' || family.category === 'classic').toBe(true)
+      expect(family.vibe.length).toBeGreaterThan(0)
     }
+    expect(THEME_FAMILIES.filter((f) => f.category === 'youth').map((f) => f.id)).toEqual(['soda', 'sunset', 'peach', 'tide'])
+  })
+
+  test('年轻向新家族可直接解析并持久化', () => {
+    expect(resolveStoredTheme('soda-light')).toBe('soda-light')
+    expect(resolveStoredTheme('sunset-dark')).toBe('sunset-dark')
+    expect(resolveStoredTheme('peach-light')).toBe('peach-light')
+    expect(resolveStoredTheme('tide-dark')).toBe('tide-dark')
   })
 
   test('旧两态值不是新 ID，由读取层迁移', () => {
@@ -59,6 +75,66 @@ describe('theme ids', () => {
     } finally {
       if (descriptor) Object.defineProperty(globalThis, 'localStorage', descriptor)
       else delete (globalThis as { localStorage?: unknown }).localStorage
+    }
+  })
+
+  test('View Transition 回调被跳过未执行时，兜底把最新一次主题落到 DOM', async () => {
+    const root = { dataset: {} as Record<string, string>, classList: { toggle() {} }, style: {}, setAttribute(k: string, v: string) { this.dataset[k] = v }, getAttribute(k: string) { return this.dataset[k] } }
+    const doc = { documentElement: root, startViewTransition: undefined as unknown }
+    const resolvers: Array<() => void> = []
+    const callbacks: Array<() => void> = []
+    doc.startViewTransition = (cb: () => void) => {
+      callbacks.push(cb)
+      const p = new Promise<void>((r) => resolvers.push(r))
+      return { finished: p }
+    }
+    const oldDoc = Object.getOwnPropertyDescriptor(globalThis, 'document')
+    const oldMatch = globalThis.matchMedia
+    Object.defineProperty(globalThis, 'document', { configurable: true, value: doc })
+    globalThis.matchMedia = (() => ({ matches: false })) as unknown as typeof matchMedia
+    try {
+      applyThemeTransition('soda-dark')
+      applyThemeTransition('peach-dark')
+      // 两个过渡的回调都没被浏览器调用（模拟跳过/超时），先把最新的 finished resolve
+      resolvers[0]?.()
+      await Promise.resolve()
+      // 第一次请求绝不能覆盖第二次
+      expect(root.getAttribute('data-theme')).not.toBe('soda-dark')
+      resolvers[1]?.()
+      await Promise.resolve()
+      await new Promise((r) => setTimeout(r, 0))
+      expect(root.getAttribute('data-theme')).toBe('peach-dark')
+    } finally {
+      if (oldDoc) Object.defineProperty(globalThis, 'document', oldDoc)
+      else delete (globalThis as { document?: unknown }).document
+      globalThis.matchMedia = oldMatch
+    }
+  })
+
+  test('setTheme 落盘后广播 THEME_CHANGED_EVENT 让外观页同步', () => {
+    const events: string[] = []
+    const store = new Map<string, string>()
+    const descLS = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+    const descWin = Object.getOwnPropertyDescriptor(globalThis, 'window')
+    Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v) } })
+    Object.defineProperty(globalThis, 'window', {
+      configurable: true,
+      value: { dispatchEvent: (e: { type: string; detail?: string }) => { events.push(e.type + ':' + e.detail); return true }, addEventListener() {}, removeEventListener() {} },
+    })
+    const root = { dataset: {} as Record<string, string>, classList: { toggle() {} }, style: {}, setAttribute() {}, getAttribute() { return '' } }
+    const oldDoc = Object.getOwnPropertyDescriptor(globalThis, 'document')
+    Object.defineProperty(globalThis, 'document', { configurable: true, value: { documentElement: root } })
+    try {
+      setTheme('tide-dark')
+      expect(store.get(THEME_STORAGE_KEY)).toBe('tide-dark')
+      expect(events).toEqual([THEME_CHANGED_EVENT + ':tide-dark'])
+    } finally {
+      if (descLS) Object.defineProperty(globalThis, 'localStorage', descLS)
+      else delete (globalThis as { localStorage?: unknown }).localStorage
+      if (descWin) Object.defineProperty(globalThis, 'window', descWin)
+      else delete (globalThis as { window?: unknown }).window
+      if (oldDoc) Object.defineProperty(globalThis, 'document', oldDoc)
+      else delete (globalThis as { document?: unknown }).document
     }
   })
 })

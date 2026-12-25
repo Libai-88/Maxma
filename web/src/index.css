@@ -19,6 +19,7 @@
    放在 night-desk 之后，才能覆盖它的浮层变量。 */
 @import "./liquid-glass.css";
 @import "./page-shell.css";
+@import "./appearance-studio.css";
 @import "./cowork-handoff.css";
 @import "./plan-approval.css";
 @import "./settings-shell.css";

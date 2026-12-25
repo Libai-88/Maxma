@@ -1,5 +1,5 @@
 /**
- * 主题（六套内置配色 × 浅色 / 深色）的唯一入口。
+ * 主题（十套内置配色 × 浅色 / 深色）的唯一入口。
  *
  * 读写、应用与启动恢复都收在这里，组件只调用 `setTheme`。旧版本保存的
  * 两态值或已停用家族 ID 会在读取时映射到当前家族，并保留原来的明暗模式。
@@ -7,6 +7,10 @@
 
 export const THEME_FAMILY_IDS = [
   'graphite',
+  'soda',
+  'sunset',
+  'peach',
+  'tide',
   'flexoki',
   'mono',
   'everforest',
@@ -17,12 +21,17 @@ export const THEME_FAMILY_IDS = [
 export type ThemeFamilyId = (typeof THEME_FAMILY_IDS)[number]
 export type ThemeMode = 'light' | 'dark'
 export type ThemeId = `${ThemeFamilyId}-${ThemeMode}`
+/** 主题风格分类：youth = 年轻元气/个性向，classic = 低干扰经典阅读向。 */
+export type ThemeCategory = 'youth' | 'classic'
 
 export interface ThemeFamilyMeta {
   id: ThemeFamilyId
   name: string
   en: string
   desc: string
+  category: ThemeCategory
+  /** 卡片上的一句话场景标签（如「清爽自习」）。 */
+  vibe: string
 }
 
 export const THEME_FAMILIES: readonly ThemeFamilyMeta[] = [
@@ -31,36 +40,80 @@ export const THEME_FAMILIES: readonly ThemeFamilyMeta[] = [
     name: '石墨',
     en: 'Graphite',
     desc: '冷调石墨底与清亮蓝主色，靠明暗阶梯和发丝线建立利落的深浅层次。',
+    category: 'classic',
+    vibe: '百搭专注',
+  },
+  {
+    id: 'soda',
+    name: '薄荷苏打',
+    en: 'Mint Soda',
+    desc: '冰镇薄荷气泡配海盐青绿，像刚推开的自习室窗户，清爽不犯困。',
+    category: 'youth',
+    vibe: '清爽自习',
+  },
+  {
+    id: 'sunset',
+    name: '落日橘子',
+    en: 'Sunset Pop',
+    desc: '暖橘珊瑚撞上冰海青，像傍晚天台的落日余温，热烈又松弛。',
+    category: 'youth',
+    vibe: '落日散步',
+  },
+  {
+    id: 'peach',
+    name: '蜜桃电波',
+    en: 'Peach Wave',
+    desc: '蜜桃粉与莓果红的甜酷信号，配一抹青玉薄荷，甜而不腻。',
+    category: 'youth',
+    vibe: '甜酷电台',
+  },
+  {
+    id: 'tide',
+    name: '深海荧光',
+    en: 'Neon Tide',
+    desc: '深海蓝底托住电光青与荧光青柠，写代码和跑实验时的极客能量。',
+    category: 'youth',
+    vibe: '极客夜机',
   },
   {
     id: 'flexoki',
     name: '暖纸',
     en: 'Flexoki',
     desc: '暖白纸底与深墨文字，铜青主色适合长时间阅读和写作。',
+    category: 'classic',
+    vibe: '纸感阅读',
   },
   {
     id: 'mono',
     name: '墨白',
     en: 'Monochrome',
     desc: '纯白底黑字与纯黑底白字，只用明暗建立清晰层级。',
+    category: 'classic',
+    vibe: '纯粹黑白',
   },
   {
     id: 'everforest',
     name: '苔原',
     en: 'Everforest',
     desc: '米白与灰绿林荫，低饱和苔绿配陶土色点缀。',
+    category: 'classic',
+    vibe: '森林漫步',
   },
   {
     id: 'kanagawa',
     name: '墨浪',
     en: 'Kanagawa',
     desc: '砂纸与墨蓝夜海，群青主色配秋赭色小面积点缀。',
+    category: 'classic',
+    vibe: '浮世夜色',
   },
   {
     id: 'camellia',
     name: '茶花',
     en: 'Camellia',
     desc: '浅绯纸底与深绛红，青玉色撞色带来克制的辨识度。',
+    category: 'classic',
+    vibe: '复古胶片',
   },
 ]
 
@@ -146,21 +199,53 @@ export function persistTheme(theme: ThemeId): void {
  * 支持 View Transition 的浏览器把切换包进一次快照淡入（240ms，与 --motion-base 同档）；
  * 不支持的、或用户开了"减少动态效果"，就直接切——宁可硬切也不给晕动症添麻烦。
  */
-export function setTheme(theme: ThemeId): void {
-  persistTheme(theme)
+let transitionSeq = 0
+let appliedSeq = 0
+let activeViewTransition: { skipTransition?: () => void; finished: Promise<unknown> } | null = null
+
+export function applyThemeTransition(theme: ThemeId): void {
+  if (typeof document === 'undefined') return
   const doc = document as Document & {
-    startViewTransition?: (cb: () => void) => { finished: Promise<void> }
+    startViewTransition?: (cb: () => void) => { finished: Promise<void>; ready?: Promise<void> }
   }
   const reduce = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
   if (typeof doc.startViewTransition !== 'function' || reduce) {
     applyTheme(theme)
     return
   }
+  const seq = ++transitionSeq
   try {
-    doc.startViewTransition(() => applyTheme(theme))
+    // 快速连点（Alt+T / 画廊「换一套」）时主动让上一次过渡退场，避免快照互相打断堆积。
+    activeViewTransition?.skipTransition?.()
+    const transition = doc.startViewTransition(() => {
+      appliedSeq = seq
+      applyTheme(theme)
+    })
+    activeViewTransition = transition
+    transition.ready?.catch(() => {})
+    void transition.finished.then(() => onSettled(), () => onSettled())
+    function onSettled() {
+      if (activeViewTransition === transition) activeViewTransition = null
+      // 过渡若被跳过且回调尚未执行（隐藏窗口/打断），兜底把最新一次主题切到位，
+      // 但绝不覆盖更新一次的主题请求。
+      if (appliedSeq < seq && seq === transitionSeq) applyTheme(theme)
+    }
   } catch {
     // 快照被前一次未结束的过渡占着时 startViewTransition 会抛：退回硬切，别让主题切不动。
+    appliedSeq = seq
     applyTheme(theme)
+  }
+}
+
+/** 正式切换并落盘（View Transition 交叉淡入）。 */
+export const THEME_CHANGED_EVENT = 'maxma:theme-changed'
+
+export function setTheme(theme: ThemeId): void {
+  persistTheme(theme)
+  applyThemeTransition(theme)
+  // 让已挂载的外观页同步「已保存主题」状态（Alt+T / 命令面板换肤不经过外观页内部 state）。
+  if (typeof window !== 'undefined' && typeof CustomEvent !== 'undefined' && typeof window.dispatchEvent === 'function') {
+    window.dispatchEvent(new CustomEvent(THEME_CHANGED_EVENT, { detail: theme }))
   }
 }
 

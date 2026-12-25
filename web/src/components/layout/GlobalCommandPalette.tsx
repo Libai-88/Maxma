@@ -14,10 +14,12 @@ import {
   MessageSquare,
   Moon,
   PanelLeft,
+  Palette,
   Plus,
   Puzzle,
   Search,
   Settings2,
+  Shuffle,
   SquarePen,
   ClipboardList,
   Share2,
@@ -32,6 +34,8 @@ import { parseRecents, pushRecent, withRecents } from '@/lib/commandRecents'
 import { focusComposer } from '@/lib/newSession'
 import { startNewSession } from '@/lib/sessionIntent'
 import { safeGetItem, safeSetItem } from '@/lib/storage'
+import { readStoredTheme, setTheme, themeId, getThemeFamily } from '@/lib/theme'
+import { buildThemeCommands, nextFamilyTheme, pickRandomTheme } from '@/lib/themeGallery'
 import { cn } from '@/lib/utils'
 
 /** 最近用过的命令存在本机：面板重新打开时，先给出去过的地方。 */
@@ -139,10 +143,45 @@ export function GlobalCommandPalette({
         void useFrontendStore.getState().setFrontend(frontend === 'kanna' ? 'classic' : 'kanna')
       },
     },
+    {
+      id: 'cycle-theme',
+      label: '切换下一套主题',
+      hint: 'Alt T · 保持明暗',
+      group: '快捷操作',
+      icon: Palette,
+      run: () => setTheme(nextFamilyTheme(readStoredTheme())),
+    },
+    {
+      id: 'toggle-theme-mode',
+      label: '切换浅色 / 深色模式',
+      hint: '保留当前配色家族',
+      group: '快捷操作',
+      icon: Moon,
+      run: () => {
+        const current = readStoredTheme()
+        setTheme(themeId(getThemeFamily(current), current.endsWith('-dark') ? 'light' : 'dark'))
+      },
+    },
+    {
+      id: 'random-theme',
+      label: '随机抽一套新主题',
+      hint: '避开当前家族 · 保持明暗',
+      group: '快捷操作',
+      icon: Shuffle,
+      run: () => setTheme(pickRandomTheme(readStoredTheme())),
+    },
     ...PAGE_COMMANDS.filter((command) => isFeatureAvailable(command.feature, capabilities)).map((command) => ({
       ...command,
       group: command.group,
       run: () => { void navigate(command.to) },
+    })),
+    ...buildThemeCommands().map((command) => ({
+      id: command.id,
+      label: command.label,
+      hint: command.hint,
+      group: command.group,
+      icon: Palette,
+      run: () => setTheme(command.theme),
     })),
   ]
 

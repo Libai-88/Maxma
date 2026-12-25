@@ -16,7 +16,7 @@
   function read(key) {
     try { return localStorage.getItem(key); } catch (e) { return null; }
   }
-  var FAMILIES = ['graphite', 'flexoki', 'mono', 'everforest', 'kanagawa', 'camellia'];
+  var FAMILIES = ['graphite', 'soda', 'sunset', 'peach', 'tide', 'flexoki', 'mono', 'everforest', 'kanagawa', 'camellia'];
   var LEGACY_FAMILIES = {
     primrose: 'camellia',
     sakura: 'camellia',

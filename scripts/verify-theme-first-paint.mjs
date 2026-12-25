@@ -1,7 +1,7 @@
 /**
- * scripts/verify-theme-first-paint.mjs — 六套主题首帧与最终态验收。
+ * scripts/verify-theme-first-paint.mjs — 十套主题首帧与最终态验收。
  *
- * 从 `web/src/lib/theme.ts` 的 THEME_FAMILY_IDS 取家族清单，生成 10 个
+ * 从 `web/src/lib/theme.ts` 的 THEME_FAMILY_IDS 取家族清单，生成 20 个
  * `<family>-light` / `<family>-dark` 主题 id。每个主题都：
  *   1. 在页面脚本之前注入观察器，记录 theme-boot.js 首次贴上 data-theme 的瞬间
  *   2. 断言首帧 data-theme / data-boot-tone / dark class 都正确
