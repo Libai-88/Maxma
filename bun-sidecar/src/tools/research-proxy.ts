@@ -138,5 +138,7 @@ export const researchFetch: typeof fetch = Object.assign(
     if (!proxy) return fetch(input, init);
     return fetch(input, { ...init, proxy } as RequestInit & { proxy: string });
   },
+  // 条件挂载后 Object.assign 的返回类型是两个分支的并集，TS 无法直接证成
+  // `typeof fetch`（`preconnect` 可选）；运行期语义与全局 fetch 一致，故断言。
   typeof fetch.preconnect === "function" ? { preconnect: fetch.preconnect.bind(fetch) } : {},
-);
+) as typeof fetch;
