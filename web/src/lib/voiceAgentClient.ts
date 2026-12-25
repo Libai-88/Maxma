@@ -1,5 +1,6 @@
 import { ensureTokenLoaded, getToken } from '@/api'
 import { getApiBase, getWsBase } from '@/utils/env'
+import { classifyVoiceTurn } from '@/lib/voice-intent-class'
 
 /** 纯状态机：处理服务端下行 WS 帧，只产出可朗读的正文 token/answer（绝不朗读 thinking）。 */
 export interface AgentStreamState {
@@ -181,10 +182,12 @@ export class VoiceAgentClient {
             client_msg_id: id,
             ...(providerId ? { provider_id: providerId } : {}),
             ...(modelName ? { model_name: modelName } : {}),
-            // VOICE-THINKING-OFF：语音是「说完就要听结果」的通道，思考链只会把首字延迟推到 5~20s。
-            // 恒定传 'off'：后端 client-messages 读 payload.thinking → thinking_level → pi setThinkingLevel('off')，
-            // 不支持关思考的模型由 sidecar 自行归一化，不必前端分辨模型能力。
-            thinking: 'off',
+            // VOICE-LANE：思考档位按这一句的形态给，不再恒定 off。
+            // 恒定 off 的代价是模型在控件表里选不中目标（跨应用、要校验的任务基本做不了），
+            // 省下来的首字延迟还不够它多试错两轮的。判定见 lib/voice-intent-class.ts：
+            // 确定性短指令仍走 off（开麦就说，零思考），复合/校验/跨应用给 medium，
+            // 其余默认 minimal。后端读 payload.thinking → pi setThinkingLevel，不支持思考的模型由 sidecar 归一化。
+            thinking: classifyVoiceTurn(text).thinking,
             auto_approve: true,
           },
         }))

@@ -66,21 +66,29 @@ function makeHarness(onSendFactory: (ws: FakeWs, getCount: () => number) => (raw
 }
 
 describe('VoiceAgentClient 稳定性与资源生命周期', () => {
-  test('语音通道恒定携带 thinking=off，模型选择照常透传', async () => {
+  test('语音通道按句子形态给思考档位（短指令 off、复合任务 medium），模型选择照常透传', async () => {
     const h = makeHarness((ws) => () => {
       setTimeout(() => {
         ws.frame({ type: 'token', payload: { token: '好' } })
         ws.frame({ type: 'done', payload: {} })
       }, 5)
     })
-    await h.client.sendTurn('帮我看下今天日程', 'deepseek', 'deepseek-chat')
-    const chat = h.sockets[0]!.sent
-      .map((raw) => JSON.parse(raw) as { type?: string; payload?: Record<string, unknown> })
-      .find((f) => f.type === 'chat')
-    // 语音链路是「说完就要听结果」，思考链只会把首字推到十几秒；后端据 payload.thinking 关档。
-    expect(chat?.payload?.thinking).toBe('off')
-    expect(chat?.payload?.provider_id).toBe('deepseek')
-    expect(chat?.payload?.model_name).toBe('deepseek-chat')
+    const sentThinking = async (text: string) => {
+      await h.client.sendTurn(text, 'deepseek', 'deepseek-chat')
+      const chat = h.sockets[0]!.sent
+        .map((raw) => JSON.parse(raw) as { type?: string; payload?: Record<string, unknown> })
+        .filter((f) => f.type === 'chat')
+        .pop()
+      return chat?.payload
+    }
+    // 确定性短指令：开麦就说，思考没有增量信息，仍然关档。
+    const fast = await sentThinking('打开记事本')
+    expect(fast?.thinking).toBe('off')
+    expect(fast?.provider_id).toBe('deepseek')
+    expect(fast?.model_name).toBe('deepseek-chat')
+    // 跨应用 + 核对：关思考时模型选不中控件，这里必须给思考余量（VOICE-LANE）。
+    const plan = await sentThinking('把群里的申请填进表格再核对一遍')
+    expect(plan?.thinking).toBe('medium')
     h.client.close()
   })
 
