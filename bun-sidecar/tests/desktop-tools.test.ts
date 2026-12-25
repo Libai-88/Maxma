@@ -16,6 +16,7 @@ let modeForNext: "normal" | "timeout" | "window_changed" = "normal";
 let deltaModeNext: "none" | "delta" | "unchanged" = "none";
 let verifyNext: { changed: boolean; by: string; ms: number } | null = null;
 let prefetchNext: { fromPrefetch: boolean; prefetchAgeMs: number } | null = null;
+let numberedNext = false;
 const prevDataDir = process.env.MAXMA_DATA_DIR;
 const prevSwitch = process.env.MAXMA_DESKTOP_CONTROL;
 
@@ -60,12 +61,12 @@ beforeEach(async () => {
           return;
         }
         res.writeHead(200, { "content-type": "application/json" });
-        res.end(JSON.stringify({ ok: true, data: { window: { hwnd: 123, pid: 456, title: "记事本", processName: "notepad" }, epoch: 7, controls: [{ id: "abc123def4567890", name: "保存", role: "button", centerX: 120, centerY: 60 }], ...(prefetchNext ?? {}) } }));
+        res.end(JSON.stringify({ ok: true, data: { window: { hwnd: 123, pid: 456, title: "记事本", processName: "notepad" }, epoch: 7, controls: [{ id: "abc123def4567890", name: "保存", role: "button", centerX: 120, centerY: 60, ...(numberedNext ? { n: 12 } : {}) }], ...(prefetchNext ?? {}) } }));
         return;
       }
       if (b.action === "screenshot") {
         res.writeHead(200, { "content-type": "application/json" });
-        res.end(JSON.stringify({ ok: true, data: { data: Buffer.from("fake-jpeg").toString("base64"), width: 100, height: 80, originX: 0, originY: 0 } }));
+        res.end(JSON.stringify({ ok: true, data: { data: Buffer.from("fake-jpeg").toString("base64"), width: 100, height: 80, originX: 0, originY: 0, annotated: numberedNext, marked: numberedNext ? 3 : 0 } }));
         return;
       }
       res.writeHead(200, { "content-type": "application/json" });
@@ -110,7 +111,9 @@ describe("desktop_observe / desktop_act 工具契约", () => {
 
     received = [];
     const shotRes = await obs.execute("t2", { mode: "screenshot" }, undefined);
-    expect(received.map((r) => r.action)).toEqual(["screenshot"]);
+    // 截图也要先快照一次：桌面控制层据此登记编号→控件，且截图标注复用这次控件行
+    expect(received.map((r) => r.action)).toEqual(["snapshot", "screenshot"]);
+    expect((received[1].args as Record<string, unknown>).annotate).toBe(true);
     expect(shotRes.content.some((b) => b.type === "image")).toBe(true);
   });
 
@@ -230,5 +233,35 @@ describe("desktop_observe / desktop_act 工具契约", () => {
     expect((rObs.details as { fromPrefetch?: boolean }).fromPrefetch).toBe(true);
     expect((rObs.details as { prefetchAgeMs?: number }).prefetchAgeMs).toBe(420);
     expect((rObs.content[0] as { text: string }).text).toContain("abc123def4567890|button|保存");
+  });
+
+  it("控件编号（SoM）：有编号时表首列用编号、无编号回退语义 id；截图带标注编号提示；点击可只给编号", async () => {
+    numberedNext = true;
+    const [obs, act] = buildDesktopToolDescriptors({ sessionId: "s-num" });
+    const r = await obs.execute("n1", {}, undefined);
+    const text = (r.content[0] as { text: string }).text;
+    expect(text).toContain("\n12|button|保存|120,60");
+    expect(text).toContain("targetId 填首列编号");
+    expect(text).not.toContain("abc123def4567890", "表里不应再出现 16 位 id（省 token、少抄错）");
+
+    // 只截图：提示里告诉模型图上是编号，可直接 targetId=编号
+    const shot = await obs.execute("n2", { mode: "screenshot" }, undefined);
+    expect((shot.content[0] as { type: string; text: string }).text).toContain("控件编号");
+    expect((received[received.length - 1].args as Record<string, unknown>).annotate).toBe(true);
+
+    // click 只给编号（无坐标）：原样下发给桌面控制层，由助手解析控件中心
+    received = [];
+    const clicked = await act.execute("n3", { action: "click", requestKey: "som-click-0001", targetId: "12" }, undefined);
+    expect((clicked.details as { ok?: boolean }).ok).toBe(true);
+    expect(received[0].action).toBe("click");
+    expect((received[0].args as Record<string, unknown>).targetId).toBe("12");
+    expect((received[0].args as Record<string, unknown>).x).toBeUndefined();
+
+    // 无编号（旧助手）退回 16 位 id，表头也随之写 id，不说谎
+    numberedNext = false;
+    const legacy = await obs.execute("n4", {}, undefined);
+    const legacyText = (legacy.content[0] as { text: string }).text;
+    expect(legacyText).toContain("abc123def4567890|button|保存");
+    expect(legacyText).toContain("targetId 填首列id");
   });
 });

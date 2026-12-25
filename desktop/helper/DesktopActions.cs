@@ -71,9 +71,8 @@ public static class DesktopActions {
 
   static AutomationElement ResolveElement(string targetId, out UiaControls.TokenEntry entry) {
     if (string.IsNullOrEmpty(targetId)) throw new HelperError("invalid_args", "缺少 targetId");
-    lock (UiaControls.Tokens) {
-      if (!UiaControls.Tokens.TryGetValue(targetId, out entry)) throw new HelperError("stale_target", "控件 token 不存在或助手已重启，请重新 desktop_observe");
-    }
+    // targetId 既可以是 16 位语义 id，也可以是 observe 表/截图上的控件编号（编号→语义 id 由 UiaControls 统一解析）
+    if (!UiaControls.TryLookupToken(targetId, out entry)) throw new HelperError("stale_target", "控件编号/令牌不存在或助手已重启，请重新 desktop_observe");
     if ((DateTime.UtcNow.Ticks - entry.createdAt) > TimeSpan.FromMinutes(15).Ticks) throw new HelperError("stale_target", "控件 token 已过期，请重新 desktop_observe");
     AutomationElement root = AutomationElement.FromHandle(new IntPtr(entry.hwnd));
     if (root == null) throw new HelperError("stale_target", "控件所属窗口句柄已失效");
@@ -165,6 +164,21 @@ public static class DesktopActions {
     Thread.Sleep(18);
     SendInput(1, new[] { MouseInput(up, 0) }, Marshal.SizeOf(typeof(INPUT)));
     return new Dictionary<string, object> { { "clicked", true }, { "x", x }, { "y", y }, { "button", button == "right" ? "right" : "left" } };
+  }
+
+  // 按控件编号/token 点中心（截图标注 SoM 的主用法：只给编号，不让模型换算坐标）。
+  // 走和 invoke 同一套 ResolveElement 校验（名称/位置漂移即 stale_target），真实鼠标点中心，仍是坐标类写操作。
+  public static Dictionary<string, object> ClickByTarget(string targetId, string button, long expectedWindow) {
+    EnsureForeground(expectedWindow);
+    UiaControls.TokenEntry entry;
+    AutomationElement el = ResolveElement(targetId, out entry);
+    System.Windows.Rect box = el.Current.BoundingRectangle;
+    if (box.IsEmpty || box.Width < 1 || box.Height < 1) throw new HelperError("stale_target", "控件已不可见，请重新 desktop_observe");
+    double cx = box.X + box.Width / 2, cy = box.Y + box.Height / 2;
+    var r = Click(cx, cy, button, expectedWindow);
+    r["targetId"] = targetId;
+    r["method"] = "uia-center";
+    return r;
   }
 
   public static Dictionary<string, object> Scroll(double? x, double? y, int delta, long expectedWindow) {
@@ -333,7 +347,7 @@ public static class DesktopActions {
     return new Dictionary<string, object> { { "opened", resolved }, { "window", UiaControls.DescribeWindow(fg) } };
   }
 
-  public static Dictionary<string, object> Screenshot(string target, int maxWidth, long hwnd) {
+  public static Dictionary<string, object> Screenshot(string target, int maxWidth, long hwnd, bool annotate = false) {
     UiaControls.EnableDpiAwareness();
     Rectangle rect;
     if (target == "window") {
@@ -356,6 +370,11 @@ public static class DesktopActions {
         using (var g2 = Graphics.FromImage(outBmp)) { g2.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic; g2.DrawImage(bmp, 0, 0, mw, oh); }
       }
       try {
+        // 截图标注（SoM）：在压缩后的图上按控件编号画牌，编号与文本表同源；只标快照里有的控件
+        int marked = 0;
+        if (annotate) {
+          try { marked = UiaControls.AnnotateScreenshot(outBmp, rect, hwnd, 64); } catch { marked = 0; }
+        }
         using (var ms = new System.IO.MemoryStream()) {
           var enc = ImageCodecInfo.GetImageEncoders();
           ImageCodecInfo jpeg = null;
@@ -372,7 +391,8 @@ public static class DesktopActions {
           }
           return new Dictionary<string, object> {
             { "data", Convert.ToBase64String(bytes) }, { "width", outBmp.Width }, { "height", outBmp.Height },
-            { "originX", rect.X }, { "originY", rect.Y }, { "mimeType", "image/jpeg" }
+            { "originX", rect.X }, { "originY", rect.Y }, { "mimeType", "image/jpeg" },
+            { "annotated", annotate }, { "marked", marked }
           };
         }
       } finally {

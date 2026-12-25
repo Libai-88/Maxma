@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Drawing;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
@@ -25,6 +26,7 @@ public static class UiaControls {
   [DllImport("user32.dll")] static extern IntPtr SetActiveWindow(IntPtr hWnd);
   [DllImport("user32.dll")] static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);
   [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
+  [DllImport("user32.dll")] static extern void SwitchToThisWindow(IntPtr hWnd, bool fAltTab);
   [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
   delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
 
@@ -43,6 +45,68 @@ public static class UiaControls {
   public static readonly Dictionary<string, TokenEntry> Tokens = new Dictionary<string, TokenEntry>();
   static readonly object tokenLock = new object();
   public static int SnapshotEpoch { get; private set; }
+
+  // ---- 控件编号（SoM 的文本侧）：每个控件首次出现时分配「全局递增、永不复用」的短编号 ----
+  // 为什么不每拍快照从 1 重排：模型手里可能还攥着上一拍/增量的编号，重排会让同一个数字在不同拍指向不同控件（误点）。
+  // 全局递增后同一控件编号恒定、跨窗口也不冲突；旧编号对应的控件若已消失，解析时 Token 校验会返回 stale_target 而不是点到别的控件。
+  const int MaxControlNo = 9999;
+  static int nextControlNo = 0;
+  static readonly Dictionary<string, int> NoByHwndId = new Dictionary<string, int>(StringComparer.Ordinal);
+  static readonly Dictionary<int, string> IdByNo = new Dictionary<int, string>();
+  static readonly object noLock = new object();
+
+  public static int NumberFor(long hwnd, string id) {
+    string key = hwnd.ToString() + ":" + id;
+    lock (noLock) {
+      int n;
+      if (NoByHwndId.TryGetValue(key, out n)) return n;
+      if (nextControlNo >= MaxControlNo) return 0; // 编号池用尽：该控件不编号，退回 16 位语义 id（老格式仍可用）
+      n = ++nextControlNo;
+      NoByHwndId[key] = n;
+      IdByNo[n] = id;
+      return n;
+    }
+  }
+
+  public static bool TryResolveNumber(string s, out string id) {
+    id = null;
+    if (string.IsNullOrEmpty(s) || s.Length > 4) return false;
+    for (int i = 0; i < s.Length; i++) if (s[i] < '0' || s[i] > '9') return false;
+    int n;
+    if (!int.TryParse(s, out n)) return false;
+    lock (noLock) { return IdByNo.TryGetValue(n, out id); }
+  }
+
+  // targetId 既接受语义 id，也接受控件编号（桌面端与助手两侧都按这个规则解析）
+  public static bool TryLookupToken(string targetId, out TokenEntry entry) {
+    entry = null;
+    if (string.IsNullOrEmpty(targetId)) return false;
+    lock (tokenLock) { if (Tokens.TryGetValue(targetId, out entry)) return true; }
+    string realId;
+    if (!TryResolveNumber(targetId, out realId)) return false;
+    lock (tokenLock) { return Tokens.TryGetValue(realId, out entry); }
+  }
+
+  // 最近一次快照的控件行（按窗口记，给截图标注复用：同一次 observe 的 snapshot 刚跑完，截图不必再采一遍 UIA 树）
+  static long lastRowsHwnd = 0;
+  static long lastRowsAtMs = 0;
+  static List<Dictionary<string, object>> lastRows = null;
+  static readonly object lastRowsLock = new object();
+
+  static void RememberRows(long hwnd, Dictionary<string, object> snapshotResult) {
+    var rows = snapshotResult != null && snapshotResult.ContainsKey("controls") ? snapshotResult["controls"] as List<Dictionary<string, object>> : null;
+    if (rows == null) return;
+    lock (lastRowsLock) { lastRowsHwnd = hwnd; lastRowsAtMs = PrefetchClock.ElapsedMilliseconds; lastRows = rows; }
+  }
+
+  public static List<Dictionary<string, object>> RecentRows(long hwnd, long maxAgeMs) {
+    lock (lastRowsLock) {
+      if (lastRows == null || lastRowsHwnd != hwnd) return null;
+      long age = PrefetchClock.ElapsedMilliseconds - lastRowsAtMs;
+      if (age < 0 || age > maxAgeMs) return null;
+      return lastRows;
+    }
+  }
 
   public static void EnableDpiAwareness() {
     try { SetThreadDpiAwarenessContext(new IntPtr(-4)); } catch { }
@@ -120,9 +184,19 @@ public static class UiaControls {
     }
     Thread.Sleep(90);
     IntPtr fg = GetForegroundWindow();
+    // 兜底：AttachThreadInput 在前台是 IME 壳窗（TextInputHost）或刚隐藏启动的窗体时会被前台锁静默拒绝，
+    // 此时退回 user32 的 SwitchToThisWindow（系统接管置前）——只在常规路径失败时走，并如实上报 focusFallback。
+    bool usedFallback = false;
+    if (fg != h) {
+      try { SwitchToThisWindow(h, true); } catch { }
+      usedFallback = true;
+      Thread.Sleep(70);
+      fg = GetForegroundWindow();
+    }
     var info = DescribeWindow(h);
     info["focused"] = fg == h;
     info["foregroundHwnd"] = fg.ToInt64();
+    if (usedFallback) info["focusFallback"] = true;
     return info;
   }
 
@@ -200,11 +274,13 @@ public static class UiaControls {
             bool offscreen = false;
             try { offscreen = node.Current.IsOffscreen; } catch { }
             string id = MakeId("sem:" + h.ToInt64() + ":" + semKey);
+            int ctrlNo = NumberFor(h.ToInt64(), id);
             var row = new Dictionary<string, object> {
               { "id", id }, { "name", name }, { "role", role },
               { "x", box.X }, { "y", box.Y }, { "width", box.Width }, { "height", box.Height },
               { "centerX", box.X + box.Width / 2 }, { "centerY", box.Y + box.Height / 2 }
             };
+            if (ctrlNo > 0) row["n"] = ctrlNo;
             if (offscreen) row["offscreen"] = true;
             bool? state = null;
             string valForDiff = "";
@@ -226,7 +302,7 @@ public static class UiaControls {
               }
             }
             rows.Add(row);
-            diffRows.Add(new DesktopDiff.DiffRow { Id = id, Name = name, Role = role, Value = valForDiff, DiffKey = childDiff, SemKey = semKey, CenterX = box.X + box.Width / 2, CenterY = box.Y + box.Height / 2 });
+            diffRows.Add(new DesktopDiff.DiffRow { Id = id, No = ctrlNo, Name = name, Role = role, Value = valForDiff, DiffKey = childDiff, SemKey = semKey, CenterX = box.X + box.Width / 2, CenterY = box.Y + box.Height / 2 });
             lock (tokenLock) {
               Tokens[id] = new TokenEntry {
                 runtimeId = node.GetRuntimeId(), name = name, role = role, hwnd = h.ToInt32(),
@@ -338,7 +414,7 @@ public static class UiaControls {
     return checks;
   }
 
-  public static Dictionary<string, object> Snapshot(long hwndArg, int selfPid, int maxControls, bool sinceSnapshot = true, bool usePrefetch = false) {
+  public static Dictionary<string, object> Snapshot(long hwndArg, int selfPid, int maxControls, bool sinceSnapshot = true, bool usePrefetch = false, bool recordHistory = true) {
     EnableDpiAwareness();
     IntPtr h = hwndArg > 0 ? new IntPtr(hwndArg) : GetForegroundWindow();
     if (h == IntPtr.Zero) throw new HelperError("window_not_found", "当前没有前台窗口");
@@ -349,7 +425,7 @@ public static class UiaControls {
     if (maxControls > 128) maxControls = 128;
     if (usePrefetch) {
       var cached = TryTakePrefetch(h, maxControls);
-      if (cached != null) return cached;
+      if (cached != null) { RememberRows(h.ToInt64(), cached); return cached; }
     }
     int epoch = ++SnapshotEpoch;
     var controls = new List<Dictionary<string, object>>();
@@ -381,7 +457,7 @@ public static class UiaControls {
 
     SnapshotHistory prev = null;
     bool hasPrev = History.TryGetValue(hKey, out prev);
-    bool full = !sinceSnapshot || !hasPrev || prev.ConsecutiveDeltas >= 8;
+    bool full = !recordHistory || !sinceSnapshot || !hasPrev || prev.ConsecutiveDeltas >= 8;
 
     var res = new Dictionary<string, object> {
       { "window", winInfo }, { "epoch", epoch }, { "controls", controls },
@@ -389,9 +465,12 @@ public static class UiaControls {
     };
 
     if (full) {
-      lock (History) {
-        if (History.Count > 32) History.Clear();
-        History[hKey] = new SnapshotHistory { Rows = diffRows, ConsecutiveDeltas = 0, Title = title, Bounds = boundsStr };
+      // recordHistory=false（截图标注这类内部采集）不改写增量基线：否则模型下次拿增量会漏掉它没见过的变化
+      if (recordHistory) {
+        lock (History) {
+          if (History.Count > 32) History.Clear();
+          History[hKey] = new SnapshotHistory { Rows = diffRows, ConsecutiveDeltas = 0, Title = title, Bounds = boundsStr };
+        }
       }
       res["fullSnapshot"] = true;
     } else {
@@ -412,7 +491,83 @@ public static class UiaControls {
       if (!string.IsNullOrEmpty(docSum)) res["docText"] = docSum;
     } catch { }
     res["elapsedMs"] = watch.ElapsedMilliseconds; // 更新为含 pattern 摘要的最终快照总耗时
+    RememberRows(hKey, res);
     return res;
+  }
+
+  // ---- SoM 截图标注：把控件编号画到截图上（琥珀底黑字小牌，钉在控件左上角，不压住标题文字） ----
+  // 编号与文本表同源（同一个 NumberFor），模型看字选控件、用号下指令。返回实际画上去的编号数。
+  // 只标最近这次快照里的控件（优先复用刚采的行，没有才补采一次且不改增量基线）。
+  public static int AnnotateScreenshot(Bitmap bmp, Rectangle capture, long hwnd, int maxControls) {
+    int selfPid = Process.GetCurrentProcess().Id;
+    IntPtr h = hwnd > 0 ? new IntPtr(hwnd) : GetForegroundWindow();
+    if (h == IntPtr.Zero || capture.Width < 1 || capture.Height < 1) return 0;
+    int wpid;
+    GetWindowThreadProcessId(h, out wpid);
+    if (wpid == selfPid) return 0;
+    List<Dictionary<string, object>> rows = RecentRows(h.ToInt64(), 1500);
+    if (rows == null) {
+      try {
+        var snap = Snapshot(h.ToInt64(), selfPid, maxControls > 0 ? maxControls : 64, false, false, false);
+        rows = snap["controls"] as List<Dictionary<string, object>>;
+      } catch { rows = null; }
+    }
+    if (rows == null || rows.Count == 0) return 0;
+    float sx = bmp.Width / (float)capture.Width, sy = bmp.Height / (float)capture.Height;
+    int marked = 0;
+    using (var g = Graphics.FromImage(bmp)) {
+      g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+      g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+      using (var bg = new SolidBrush(Color.FromArgb(255, 208, 0)))
+      using (var fg = new SolidBrush(Color.FromArgb(18, 18, 18)))
+      using (var ring = new Pen(Color.FromArgb(18, 18, 18), 1.5f))
+      using (var font = new Font("Segoe UI", 12f, FontStyle.Bold, GraphicsUnit.Pixel))
+      using (var fmt = new StringFormat()) {
+        fmt.Alignment = StringAlignment.Center;
+        fmt.LineAlignment = StringAlignment.Center;
+        foreach (var c in rows) {
+          if (!c.ContainsKey("n") || !c.ContainsKey("x") || !c.ContainsKey("y")) continue;
+          int n = Convert.ToInt32(c["n"]);
+          if (n <= 0) continue;
+          double left = Convert.ToDouble(c["x"]), top = Convert.ToDouble(c["y"]);
+          if (left + 1 < capture.Left || left > capture.Right || top + 1 < capture.Top || top > capture.Bottom) continue;
+          string label = n.ToString();
+          SizeF ts = g.MeasureString(label, font);
+          float w = Math.Max(17f, ts.Width + 5f), hh = 16f;
+          // 牌子中心钉在控件左上角：一半压边、一半在外，控件自己的文字（按钮名/输入内容）完整可读
+          float x = (float)((left - capture.Left) * sx), y = (float)((top - capture.Top) * sy);
+          x = Math.Max(w / 2f + 1f, Math.Min(bmp.Width - w / 2f - 1f, x));
+          y = Math.Max(hh / 2f + 1f, Math.Min(bmp.Height - hh / 2f - 1f, y));
+          RectangleF box = new RectangleF(x - w / 2f, y - hh / 2f, w, hh);
+          g.FillRectangle(bg, box);
+          g.DrawRectangle(ring, box.X, box.Y, box.Width, box.Height);
+          g.DrawString(label, font, fg, box, fmt);
+          marked++;
+        }
+      }
+    }
+    return marked;
+  }
+
+  // --self-test-som：编号分配的纯逻辑自检（稳定/唯一/不误解析）
+  public static Dictionary<string, object> SelfTestNumbers() {
+    var checks = new Dictionary<string, object>();
+    int a = NumberFor(424242L, "selftest-id-alpha");
+    int a2 = NumberFor(424242L, "selftest-id-alpha");
+    int b = NumberFor(424242L, "selftest-id-beta");
+    string back;
+    bool okStable = a > 0 && a == a2;
+    bool okUnique = b > a;
+    bool okResolve = TryResolveNumber(a.ToString(), out back) && back == "selftest-id-alpha";
+    bool okOther = TryResolveNumber(b.ToString(), out back) && back == "selftest-id-beta";
+    bool okReject = !TryResolveNumber("abc", out back) && !TryResolveNumber("12345", out back) && !TryResolveNumber("", out back) && !TryResolveNumber("9x", out back);
+    bool okUnknownMiss = !TryResolveNumber("99999999", out back);
+    bool ok = okStable && okUnique && okResolve && okOther && okReject && okUnknownMiss;
+    checks["ok"] = ok;
+    checks["stable"] = okStable; checks["unique"] = okUnique;
+    checks["resolve"] = okResolve && okOther; checks["rejectInvalid"] = okReject; checks["unknownMiss"] = okUnknownMiss;
+    checks["sample"] = new Dictionary<string, object> { { "alpha", a }, { "beta", b } };
+    return checks;
   }
 }
 

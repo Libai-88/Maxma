@@ -110,19 +110,26 @@ function describeServerFailure(r: ServerReply, action: string): MaxmaToolResult 
   return fail(code, msg, "invalid_input", "参数或目标不合法：修正参数后重试，或换用 desktop_observe 查看可用控件。");
 }
 
+function controlRef(c: Record<string, unknown>): string {
+  const n = Number(c.n);
+  return Number.isInteger(n) && n > 0 ? String(n) : String(c.id);
+}
+
 function compactControlTable(data: Record<string, unknown>, maxControls: number, filter?: string): string {
   const win = (data.window || {}) as Record<string, unknown>;
   const controls = Array.isArray(data.controls) ? data.controls as Array<Record<string, unknown>> : [];
   const needle = (filter || "").trim().toLowerCase();
+  const numbered = controls.some((c) => Number(c.n) > 0);
   const lines: string[] = [];
   for (const c of controls) {
     if (needle && !String(c.name || "").toLowerCase().includes(needle)) continue;
     const name = String(c.name || "").replace(/[|\r\n]/g, " ").slice(0, 44);
     const cx = Math.round(Number(c.centerX) || 0), cy = Math.round(Number(c.centerY) || 0);
-    lines.push(`${String(c.id)}|${String(c.role)}|${name}|${cx},${cy}`);
+    lines.push(`${controlRef(c)}|${String(c.role)}|${name}|${cx},${cy}`);
     if (lines.length >= maxControls) break;
   }
-  const header = `hwnd=${String(win.hwnd || "")} proc=${String(win.processName || "")} title=${String(win.title || "").replace(/[\r\n]/g, " ").slice(0, 36)} epoch=${String(data.epoch || "")} truncated=${String(Boolean(data.truncated))} (格式 id|role|name|centerXY 物理像素；优先 invoke targetId 原生触发，勿为确认按钮反复截图)`;
+  const refCol = numbered ? "编号" : "id";
+  const header = `hwnd=${String(win.hwnd || "")} proc=${String(win.processName || "")} title=${String(win.title || "").replace(/[\r\n]/g, " ").slice(0, 36)} epoch=${String(data.epoch || "")} truncated=${String(Boolean(data.truncated))} (格式 ${refCol}|role|name|centerXY 物理像素；targetId 填首列${numbered ? "编号" : "id"}；优先 invoke 原生触发，勿为确认按钮反复截图)`;
   let body = lines.length ? lines.join("\n") : "(未匹配到可交互控件，可换关键词 filter 或指定其它窗口)";
   const out = `${header}\n${body}`;
   return out.length > 2320 ? `${out.slice(0, 2300)}\n…(已按预算截断，请用 filter 缩小范围)` : out;
@@ -132,7 +139,7 @@ const OBSERVE_PARAMS = {
   type: "object",
   additionalProperties: false,
   properties: {
-    mode: { type: "string", enum: ["controls", "screenshot", "both"], description: "默认 controls（纯文本控件表，最省 token）" },
+    mode: { type: "string", enum: ["controls", "screenshot", "both"], description: "默认 controls（纯文本控件表，最省 token）；screenshot 会在图上标控件编号" },
     maxControls: { type: "integer", minimum: 1, maximum: 128, description: "最多返回控件数，默认 64" },
     filter: { type: "string", maxLength: 60, description: "可选控件名称过滤子串" },
     sinceSnapshot: { type: "boolean", description: "默认 true：同窗口重复观察只回变化增量，省 token" },
@@ -177,8 +184,8 @@ const ACT_PARAMS = {
   properties: {
     action: { type: "string", enum: ["focus", "invoke", "click", "scroll", "type", "press", "wait", "stop", "open_app", "maximize", "restore"] },
     requestKey: { type: "string", minLength: 6, maxLength: 80 },
-    targetId: { type: "string" },
-    x: { type: "number" }, y: { type: "number" },
+    targetId: { type: "string", description: "observe 表首列的控件编号（或旧 id）；click/invoke/type 通用" },
+    x: { type: "number", description: "click 坐标；给了 targetId 可省" }, y: { type: "number" },
     button: { type: "string", enum: ["left", "right"] },
     delta: { type: "number" },
     text: { type: "string", maxLength: 4000 },
@@ -197,7 +204,7 @@ export function buildDesktopToolDescriptors(context: DesktopToolContext = {}): M
   const desktopObserve: MaxmaToolDescriptor = {
     name: "desktop_observe",
     label: "观察桌面控件",
-    description: "用 Windows UIA 原生接口读取前台应用可交互控件（id/角色/名称/坐标），默认纯文本不截图（省 token）。操作前先观察；仅看不到控件时才显式用 mode=screenshot。",
+    description: "用 Windows UIA 读取前台应用可交互控件（编号/角色/名称/坐标），默认纯文本不截图（省 token）。操作前先观察；控件表看不出才用 mode=screenshot（图上标编号）。",
     parameters: OBSERVE_PARAMS as unknown as Record<string, unknown>,
     approval: "read",
     resultBudget: { maxChars: 2400 },
@@ -213,21 +220,27 @@ export function buildDesktopToolDescriptors(context: DesktopToolContext = {}): M
         let text = "";
         let winInfo: Record<string, unknown> = {};
         let prefetchHit: { fromPrefetch: true; prefetchAgeMs: number } | null = null;
-        if (wantText) {
-          const useDelta = params.sinceSnapshot !== false && !params.filter;
-          const r = await callServer(cfg, "snapshot", { maxControls: params.filter ? 128 : maxControls, sinceSnapshot: useDelta, ...(typeof params.hwnd === "number" && params.hwnd > 0 ? { hwnd: params.hwnd } : {}) }, rid, 12_000, signal);
-          if (!r.ok || !r.data) return describeServerFailure(r, "snapshot");
-          text = formatObserveText(r.data, maxControls, typeof params.filter === "string" ? params.filter : undefined);
-          winInfo = (r.data.window || {}) as Record<string, unknown>;
-          if (r.data.fromPrefetch === true) prefetchHit = { fromPrefetch: true, prefetchAgeMs: Number(r.data.prefetchAgeMs || 0) };
-        }
+        const useDelta = params.sinceSnapshot !== false && !params.filter;
+        // 想读文本要快照；只截图也要快照：① 桌面控制层据此登记「编号→控件」（下一步 act 用编号时才过得了缓存校验）
+        // ② 截图标注复用这次刚采的控件行（编号与文本表同源），不用再重复采一遍 UIA 树。
+        const r = await callServer(cfg, "snapshot", { maxControls: params.filter ? 128 : maxControls, sinceSnapshot: useDelta, ...(typeof params.hwnd === "number" && params.hwnd > 0 ? { hwnd: params.hwnd } : {}) }, rid, 12_000, signal);
+        if (!r.ok || !r.data) return describeServerFailure(r, "snapshot");
+        winInfo = (r.data.window || {}) as Record<string, unknown>;
+        if (r.data.fromPrefetch === true) prefetchHit = { fromPrefetch: true, prefetchAgeMs: Number(r.data.prefetchAgeMs || 0) };
+        if (wantText) text = formatObserveText(r.data, maxControls, typeof params.filter === "string" ? params.filter : undefined);
         const blocks: MaxmaToolContent[] = [];
         if (wantShot) {
-          const sr = await callServer(cfg, "screenshot", { target: "screen" }, `${rid}-s`, 15_000, signal);
+          const shotHwnd = Number(winInfo.hwnd || 0);
+          const sr = await callServer(cfg, "screenshot", { target: "screen", annotate: true, ...(shotHwnd > 0 ? { hwnd: shotHwnd } : {}) }, `${rid}-s`, 15_000, signal);
           if (!sr.ok || !sr.data) return describeServerFailure(sr, "screenshot");
           const d = sr.data;
+          const marked = Number(d.marked || 0);
           blocks.push({ type: "image", data: String(d.data || ""), mimeType: "image/jpeg" });
-          if (!text) text = `截图完成（物理像素 ${d.width}x${d.height}，起点 ${d.originX},${d.originY}）。仅视觉场景使用；有控件时优先 desktop_act 的 invoke。`;
+          if (!text) {
+            text = marked > 0
+              ? `截图完成（物理像素 ${d.width}x${d.height}，起点 ${d.originX},${d.originY}）：图上琥珀色数字 = 控件编号（已标 ${marked} 个，与文本表同号），直接 desktop_act 用 invoke 或 click（targetId=编号）。`
+              : `截图完成（物理像素 ${d.width}x${d.height}，起点 ${d.originX},${d.originY}）。仅视觉场景使用；有控件时优先 desktop_act 的 invoke。`;
+          }
         }
         blocks.unshift({ type: "text", text });
         return { content: blocks, details: { ok: true, windowHwnd: Number(winInfo.hwnd || 0), mode, ...(prefetchHit ?? {}) } };
@@ -241,7 +254,7 @@ export function buildDesktopToolDescriptors(context: DesktopToolContext = {}): M
   const desktopAct: MaxmaToolDescriptor = {
     name: "desktop_act",
     label: "原生操作桌面",
-    description: "原生桌面动作或 steps 宏：优先 invoke/原生设值，requestKey 幂等",
+    description: "原生桌面动作或 steps 宏：优先 invoke/原生设值；targetId 填控件编号；requestKey 幂等",
     parameters: ACT_PARAMS as unknown as Record<string, unknown>,
     approval: "write",
     resultBudget: { maxChars: 1600 },

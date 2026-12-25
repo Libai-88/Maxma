@@ -37,7 +37,14 @@ function createDesktopControl(opts) {
     const hwnd = Number(snap.window?.hwnd || 0);
     const epoch = Number(snap.epoch || 0);
     for (const c of snap.controls) {
-      if (c && c.id) labels.set(c.id, { name: String(c.name || ''), role: String(c.role || ''), hwnd, epoch });
+      if (c && c.id) {
+        const entry = { id: String(c.id), name: String(c.name || ''), role: String(c.role || ''), hwnd, epoch };
+        labels.set(c.id, entry);
+        // 控件编号（SoM）：模型用编号当 targetId 时，同样要能在缓存里查到风险标签与所属窗口；
+        // 16 位语义 id 是十六进制串，纯数字键不会与它冲突；编号全局递增不复用，旧编号不会指到别的控件。
+        const n = Number(c.n);
+        if (Number.isInteger(n) && n > 0) labels.set(String(n), entry);
+      }
     }
     while (labels.size > 1200) {
       const oldest = labels.keys().next().value;

@@ -79,6 +79,7 @@ public static class DesktopHelper {
         if (a == "--self-test-signal") return RunSelfTestSignal();
         if (a == "--self-test-verify") return RunSelfTestVerify();
         if (a == "--self-test-prefetch") return RunSelfTestPrefetch();
+        if (a == "--self-test-som") return RunSelfTestSom();
         if (a == "--tts-only") ttsOnly = true;
       }
     }
@@ -151,6 +152,15 @@ public static class DesktopHelper {
   static int RunSelfTestPrefetch() {
     writer = new StreamWriter(Console.OpenStandardOutput(), new System.Text.UTF8Encoding(false)) { AutoFlush = true };
     var res = UiaControls.SelfTestPrefetch();
+    Send(res);
+    object okObj = null;
+    bool ok = res.TryGetValue("ok", out okObj) && okObj is bool && (bool)okObj;
+    return ok ? 0 : 1;
+  }
+
+  static int RunSelfTestSom() {
+    writer = new StreamWriter(Console.OpenStandardOutput(), new System.Text.UTF8Encoding(false)) { AutoFlush = true };
+    var res = UiaControls.SelfTestNumbers();
     Send(res);
     object okObj = null;
     bool ok = res.TryGetValue("ok", out okObj) && okObj is bool && (bool)okObj;
@@ -323,8 +333,13 @@ public static class DesktopHelper {
         return UiaSignalHub.WaitForChange(IntArg(req, "ms", 200));
       case "invoke":
         return DesktopActions.Invoke(StrArg(req, "targetId"), LongArg(req, "expectedWindow"));
-      case "click":
+      case "click": {
+        string ctid = StrArg(req, "targetId");
+        bool hasPoint = req.ContainsKey("x") && req.ContainsKey("y") && req["x"] != null && req["y"] != null;
+        // 带控件编号（targetId）且没给坐标：直接按编号解析控件中心去点（截图标注/SOM 用法）；老路径给 x,y 不变
+        if (!string.IsNullOrEmpty(ctid) && !hasPoint) return DesktopActions.ClickByTarget(ctid, StrArg(req, "button"), LongArg(req, "expectedWindow"));
         return DesktopActions.Click(DoubleArg(req, "x"), DoubleArg(req, "y"), StrArg(req, "button"), LongArg(req, "expectedWindow"));
+      }
       case "scroll":
         return DesktopActions.Scroll(NullableDoubleArg(req, "x"), NullableDoubleArg(req, "y"), IntArg(req, "delta", 120), LongArg(req, "expectedWindow"));
       case "type":
@@ -342,7 +357,7 @@ public static class DesktopHelper {
       case "open_app":
         return DesktopActions.OpenApp(StrArg(req, "exeName"));
       case "screenshot":
-        return DesktopActions.Screenshot(StrArg(req, "target"), IntArg(req, "maxWidth", 1400), LongArg(req, "hwnd"));
+        return DesktopActions.Screenshot(StrArg(req, "target"), IntArg(req, "maxWidth", 1400), LongArg(req, "hwnd"), BoolArg(req, "annotate", false));
       case "confirm-native":
         return DesktopSecurity.ConfirmNative(StrArg(req, "title"), StrArg(req, "actionSummary"), StrArg(req, "kind"));
       case "speak":

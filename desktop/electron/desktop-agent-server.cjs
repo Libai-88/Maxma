@@ -41,6 +41,7 @@ function cleanArgs(action, args) {
   str('text', 4000);
   if (typeof args.sinceSnapshot === 'boolean') out.sinceSnapshot = args.sinceSnapshot;
   if (typeof args.usePrefetch === 'boolean') out.usePrefetch = args.usePrefetch;
+  if (typeof args.annotate === 'boolean') out.annotate = args.annotate;
   if (action === 'macro' && Array.isArray(args.steps)) {
     out.steps = args.steps.slice(0, 6).map((s) => { const sa = s && typeof s.action === 'string' ? s.action : ''; const c = cleanArgs(sa, s && typeof s === 'object' ? s : {}); c.action = sa; return c; });
   }
@@ -177,7 +178,7 @@ function startDesktopAgentServer({ control, dataDir, logger = console, now = () 
           data = await control.execute('snapshot', { hwnd: clean.hwnd || 0, maxControls: clean.maxControls || 96, excludePid: process.pid, sinceSnapshot: clean.sinceSnapshot !== false, usePrefetch: clean.usePrefetch !== false }, 10_000);
           break;
         case 'screenshot':
-          data = await control.execute('screenshot', { target: clean.target || 'screen', maxWidth: clean.maxWidth || 1400, hwnd: clean.hwnd || clean.expectedWindow || 0 }, 12_000);
+          data = await control.execute('screenshot', { target: clean.target || 'screen', maxWidth: clean.maxWidth || 1400, hwnd: clean.hwnd || clean.expectedWindow || 0, annotate: clean.annotate === true }, 12_000);
           break;
         case 'focus':
           data = await control.execute('focus', { processName: clean.processName || '', title: clean.title || '', hwnd: clean.hwnd || clean.expectedWindow || 0 }, 8000);
@@ -185,10 +186,18 @@ function startDesktopAgentServer({ control, dataDir, logger = console, now = () 
         case 'invoke':
           data = await control.execute('invoke', { targetId: clean.targetId, expectedWindow: clean.expectedWindow || cached?.hwnd || 0 }, 10_000);
           break;
-        case 'click':
-          if (!Number.isFinite(clean.x) || !Number.isFinite(clean.y)) return { ok: false, code: 'invalid_args', error: 'click 必须提供有限数值 x、y（物理像素）', retryable: false };
-          data = await control.execute('click', { x: clean.x, y: clean.y, button: clean.button === 'right' ? 'right' : 'left', expectedWindow: clean.expectedWindow || 0 }, 10_000);
+        case 'click': {
+          // 两种用法：① 给 x、y（物理像素，老路径）② 只给 targetId（控件编号/id），由助手解析控件中心去点（截图标注 SoM 用法）
+          const hasPoint = Number.isFinite(clean.x) && Number.isFinite(clean.y);
+          if (!hasPoint && !clean.targetId) return { ok: false, code: 'invalid_args', error: 'click 必须提供有限数值 x、y（物理像素），或提供 targetId（用控件编号点中心）', retryable: false };
+          data = await control.execute('click', {
+            ...(hasPoint ? { x: clean.x, y: clean.y } : {}),
+            ...(clean.targetId ? { targetId: clean.targetId } : {}),
+            button: clean.button === 'right' ? 'right' : 'left',
+            expectedWindow: clean.expectedWindow || (clean.targetId ? (cached?.hwnd || 0) : 0),
+          }, 10_000);
           break;
+        }
         case 'scroll':
           data = await control.execute('scroll', { ...(Number.isFinite(clean.x) ? { x: clean.x } : {}), ...(Number.isFinite(clean.y) ? { y: clean.y } : {}), delta: clean.delta || 120, expectedWindow: clean.expectedWindow || 0 }, 10_000);
           break;

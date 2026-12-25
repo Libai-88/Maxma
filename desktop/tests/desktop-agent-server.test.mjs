@@ -7,7 +7,7 @@ import { startDesktopAgentServer } from '../electron/desktop-agent-server.cjs';
 
 function makeFakeControl() {
   const calls = [];
-  const labels = new Map([['t-pay', { name: '确认支付', role: 'button', hwnd: 555, epoch: 1 }], ['t-del', { name: '立即删除', role: 'button', hwnd: 555, epoch: 1 }], ['t-ok', { name: '确定', role: 'button', hwnd: 555, epoch: 1 }]]);
+  const labels = new Map([['t-pay', { name: '确认支付', role: 'button', hwnd: 555, epoch: 1 }], ['t-del', { name: '立即删除', role: 'button', hwnd: 555, epoch: 1 }], ['t-ok', { name: '确定', role: 'button', hwnd: 555, epoch: 1 }], ['7', { id: 't-ok', name: '确定', role: 'button', hwnd: 555, epoch: 1 }]]);
   let physSeq = 0;
   let confirmApproved = false;
   return {
@@ -129,6 +129,34 @@ test('observe 预取默认开：snapshot 下发 usePrefetch=true，显式 false 
   const act = await (await req({ action: 'click', args: { x: 10, y: 20, expectedWindow: 555 }, request_id: 'req_verify_pass1' })).json();
   assert.equal(act.ok, true);
   assert.deepEqual(act.data.verify, { changed: false, by: '', ms: 151 });
+});
+
+test('控件编号（SoM）：click 只给编号也能点（助手解析中心）；既无坐标又无编号拒绝；screenshot annotate 透传', async (t) => {
+  const { tmp, srv, control, req } = await setup();
+  t.after(async () => { srv.stop(); fs.rmSync(tmp, { recursive: true, force: true }); });
+
+  const byNo = await (await req({ action: 'click', args: { targetId: '7' }, request_id: 'req_click_alt_01' })).json();
+  assert.equal(byNo.ok, true);
+  const call = control.calls.filter((c) => c.cmd === 'click').slice(-1)[0];
+  assert.equal(call.args.targetId, '7', '编号原样下发给助手解析');
+  assert.equal(call.args.x, undefined, '按编号点不该带坐标');
+  assert.equal(call.args.expectedWindow, 555, '编号在缓存里有归属窗口，expectedWindow 自动带上');
+
+  const beforeBad = control.calls.length;
+  const bad = await (await req({ action: 'click', args: { button: 'left' }, request_id: 'req_click_bad_01' })).json();
+  assert.equal(bad.ok, false);
+  assert.equal(bad.code, 'invalid_args');
+  assert.equal(control.calls.length, beforeBad, '无效 click 不得下发到助手');
+
+  const shot = await (await req({ action: 'screenshot', args: { target: 'screen', annotate: true, hwnd: 555 }, request_id: 'req_shot_anno_1' })).json();
+  assert.equal(shot.ok, true);
+  const sc = control.calls.filter((c) => c.cmd === 'screenshot').slice(-1)[0];
+  assert.equal(sc.args.annotate, true);
+  assert.equal(sc.args.hwnd, 555);
+
+  const shotOff = await (await req({ action: 'screenshot', args: { target: 'screen' }, request_id: 'req_shot_plain1' })).json();
+  assert.equal(shotOff.ok, true);
+  assert.equal(control.calls.filter((c) => c.cmd === 'screenshot').slice(-1)[0].args.annotate, false, '未要求标注时 annotate=false');
 });
 
 test('物理输入抢占：wait 期间出现 physical_input 返回 physical_input_detected；stop 调 panicStop', async (t) => {

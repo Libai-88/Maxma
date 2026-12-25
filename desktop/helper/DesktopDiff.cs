@@ -18,6 +18,7 @@ public static class DesktopDiff {
   public sealed class DiffRow {
     public string Id, Name, Role, Value, DiffKey, SemKey;
     public double CenterX, CenterY;
+    public int No; // 控件编号（0=未编号，行里退回语义 id）
   }
 
   public sealed class DeltaResult {
@@ -41,6 +42,9 @@ public static class DesktopDiff {
     string v = r.Value ?? "";
     return v.Length > 40 ? v.Substring(0, 40) : v;
   }
+
+  // 行首引用：有控件编号就用编号（短、和文本表/截图标注同号），没有就退回 16 位语义 id
+  static string RefOf(DiffRow r) { return r.No > 0 ? r.No.ToString() : r.Id; }
 
   public static DeltaResult Compute(List<DiffRow> prev, List<DiffRow> curr, bool winChanged, int maxLinesChars = 1400) {
     var res = new DeltaResult { WinChanged = winChanged };
@@ -66,7 +70,7 @@ public static class DesktopDiff {
       if (!string.IsNullOrEmpty(c.DiffKey)) oldByKey.TryGetValue(c.DiffKey, out oldRow);
       if (oldRow == null || usedOld.Contains(oldRow)) {
         res.Added++;
-        addLine("+ " + c.Id + "|" + c.Role + "|" + Clean(c.Name, 40) + "|" + ((int)System.Math.Round(c.CenterX)) + "," + ((int)System.Math.Round(c.CenterY)));
+        addLine("+ " + RefOf(c) + "|" + c.Role + "|" + Clean(c.Name, 40) + "|" + ((int)System.Math.Round(c.CenterX)) + "," + ((int)System.Math.Round(c.CenterY)));
         continue;
       }
       usedOld.Add(oldRow);
@@ -76,7 +80,7 @@ public static class DesktopDiff {
       if (nameChanged || valChanged) {
         res.Changed++;
         string detail = nameChanged ? (Clean(oldRow.Name, 24) + "->" + Clean(c.Name, 24)) : ("val=" + ValOf(c));
-        addLine("~ " + c.Id + "|" + c.Role + "|" + Clean(c.Name, 36) + "|" + detail);
+        addLine("~ " + RefOf(c) + "|" + c.Role + "|" + Clean(c.Name, 36) + "|" + detail);
       }
     }
 
@@ -85,7 +89,7 @@ public static class DesktopDiff {
       // 同名同 DiffKey 已匹配但对象引用不等时（例如 c.DiffKey 为空退化场景）跳过
       if (usedOld.Contains(o)) continue;
       res.Removed++;
-      addLine("- " + o.Id + "|" + o.Role + "|" + Clean(o.Name, 40));
+      addLine("- " + RefOf(o) + "|" + o.Role + "|" + Clean(o.Name, 40));
     }
 
     if (omitted > 0) lines.Add("…(另有 " + omitted.ToString() + " 处增量按预算省略，可传 sinceSnapshot=false 取全量)");
@@ -137,6 +141,13 @@ public static class DesktopDiff {
     string s1 = Sha16("sem:123:" + "r/b:打开#1"), s2 = Sha16("sem:123:" + "r/b:打开#1"), s3 = Sha16("sem:123:" + "r/b:打开#1");
     bool idStable = s1 == s2 && s2 == s3 && s1.Length == 16 && s1 != Sha16("sem:123:r/b:打开#2");
     scenarios["semanticIdStable3x"] = new Dictionary<string, object> { { "ok", idStable } }; allOk &= idStable;
+
+    // 6. 控件编号优先：有编号的行用编号引用（与文本表/截图同号），无编号退回语义 id
+    var numA = new DiffRow { DiffKey = "k1", SemKey = "k1", Id = "idA", No = 7, Role = "button", Name = "保存", Value = "" };
+    var numB = new DiffRow { DiffKey = "k2", SemKey = "k2", Id = "idB", No = 12, Role = "button", Name = "取消", Value = "", CenterX = 10, CenterY = 20 };
+    var numR = Compute(new List<DiffRow> { numA }, new List<DiffRow> { numA, numB }, false);
+    bool okNum = numR.Lines.Count == 1 && numR.Lines[0] == "+ 12|button|取消|10,20";
+    scenarios["numberedRef"] = new Dictionary<string, object> { { "ok", okNum }, { "lines", numR.Lines } }; allOk &= okNum;
 
     return new Dictionary<string, object> { { "ok", allOk }, { "scenarios", scenarios } };
   }
