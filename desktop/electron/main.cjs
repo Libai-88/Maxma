@@ -627,6 +627,49 @@ if (lockAcquired) {
         desktopAgentRuntime = { control: dcControl, server: startDesktopAgentServer({ control: dcControl, dataDir, logger: console }) };
         voiceService?.live?.setDesktopOpener?.(async (key) => { const r = resolveOpenApp(key); if (!r.ok) return { ok: false }; return dcControl.execute("open_app", { exeName: r.target }, 10_000); });
         void desktopAgentRuntime.server.start().catch((err) => writeBackendLog(`[desktop-agent] start failed: ${err.message}\n`, "stderr"));
+        // 按住说话：走 helper 的原生 WH_KEYBOARD_LL 钩子（能拿到 up，松手即收尾一句）。
+        // 钩子挂不上（安全软件拦、非 Windows）时退回 Electron 全局热键，只能「按一次开语音」。
+        void (async () => {
+          try {
+            const cfg = await dcControl.setHotkey({ enabled: true, vk: 0x20, ctrl: true, alt: true });
+            const ready = cfg.hooksActive ? cfg : await dcControl.probeHotkeyHooks();
+            if (!ready.hooksActive) throw new Error("hooks inactive");
+            dcControl.onHotkey(({ phase }) => {
+              if (phase === "down") companionDesktop?.triggerPttStart?.();
+              else if (phase === "up") companionDesktop?.triggerPttStop?.();
+            });
+            writeBackendLog(`[hotkey] native ptt ready combo=${ready.combo || "ctrl+alt+space"}\n`, "stdout");
+          } catch (err) {
+            const gs = require("electron").globalShortcut;
+            let registered = false;
+            try { registered = gs.register("Control+Alt+Space", () => companionDesktop?.triggerPttStart?.()); } catch { }
+            writeBackendLog(`[hotkey] native unavailable (${err && err.message}); fallback=${registered}\n`, "stderr");
+            if (!registered) {
+              for (const w of BrowserWindow.getAllWindows()) {
+                if (!w.isDestroyed()) w.webContents.send("maxma:companion-notice", { type: "hotkey-error", message: "按住说话热键不可用（可能被其他软件占用）" });
+              }
+            }
+          }
+        })();
+        // 设置页要能看见「按住说话」到底挂上没有：原生钩子 / 全局热键降级 / 被占用。
+        ipcMain.handle("maxma:voice:get-hotkey", async (evt) => {
+          if (!isTrustedSender(evt)) throw new Error("拒绝非应用页面读取热键状态");
+          try {
+            const r = await dcControl.probeHotkeyHooks();
+            return { ok: true, combo: r.combo || "ctrl+alt+space", hooksActive: Boolean(r.hooksActive) };
+          } catch (err) {
+            return { ok: false, message: err && err.message ? err.message : "读取失败" };
+          }
+        });
+        ipcMain.handle("maxma:voice:set-hotkey", async (evt, cfg) => {
+          if (!isTrustedSender(evt)) throw new Error("拒绝非应用页面修改热键");
+          try {
+            const r = await dcControl.setHotkey(cfg || {});
+            return { ok: true, combo: r.combo, hooksActive: Boolean(r.hooksActive) };
+          } catch (err) {
+            return { ok: false, message: err && err.message ? err.message : "设置失败" };
+          }
+        });
       }
       // 随包 Magpie 的桌面端就绪：不阻塞主窗口显示，失败也只降级为「无 magpie 渠道」。
       // 用 MAXMA_NO_MAGPIE=1 可整机关闭（企业部署或用户不想用时）。

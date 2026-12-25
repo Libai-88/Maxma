@@ -268,8 +268,23 @@ function createLiveController({ tts, emitSession, closeSession, getSession = () 
     return { ok: true };
   }
 
-  function resumePaused(sessionKey) {
-    const ctx = byKey.get(sessionKey);
+  /**
+   * 按住说话松手时的「立刻收尾」：不等 760ms 判停窗，直接把当前这一句交给识别。
+   * 没在说话（active=false）时返回 finished=false，属于"按了没说"，不算错误。
+   */
+  function flushNow(sessionKey) {
+    const key = String(sessionKey || '');
+    const ctx = key ? byKey.get(key) : [...byKey.values()][0];
+    if (!ctx || ctx.stopped) return { ok: false, code: 'no_live_session' };
+    const state = ctx.live.state;
+    if (state === 'speaking' || state === 'thinking') return { ok: false, code: 'busy', state };
+    const vad = ctx.s && ctx.s.vad;
+    if (!vad || typeof vad.finish !== 'function') return { ok: false, code: 'no_vad' };
+    const res = vad.finish('manual');
+    return { ok: true, finished: Boolean(res), durationMs: res ? res.durationMs : 0 };
+  }
+
+  function resumePaused(sessionKey) {    const ctx = byKey.get(sessionKey);
     if (!ctx || !ctx.pausedByLive) return { ok: false, code: 'invalid_args', message: '会话未处于暂停态，请重新开启实时语音' };
     ctx.pausedByLive = false;
     if (ctx.s) { ctx.s.pausedByLive = false; ctx.s.vad?.resetSegment?.(); ctx.s.liveRing = []; }
@@ -306,6 +321,7 @@ function createLiveController({ tts, emitSession, closeSession, getSession = () 
     stopByKey,
     stopAll,
     resumePaused,
+    flushNow,
     isActiveKey: (key) => byKey.has(key),
     getState: (key) => {
       const ctx = key ? byKey.get(key) : [...byKey.values()][0];

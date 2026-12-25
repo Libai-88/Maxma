@@ -54,6 +54,9 @@ export function useLiveVoice({ chat }: { sessionId?: string; chat: LiveChatPort 
   })
 
   const activeRef = useRef(false)
+  // 隐私确认的同步副本：快捷键/长按是「外部触发」，回调里读不到最新 state，
+  // 用它挡在开麦之前，避免首次使用在没有任何说明的情况下直接启动麦克风。
+  const privacyAckRef = useRef(privacyAck)
   const sessionKeyRef = useRef('')
   const ctxRef = useRef<AudioContext | null>(null)
   const streamRef = useRef<MediaStream | null>(null)
@@ -216,6 +219,7 @@ export function useLiveVoice({ chat }: { sessionId?: string; chat: LiveChatPort 
     ctxRef.current = ctx
     try { localStorage.setItem('maxma_live_privacy_ack', '1') } catch { /* 隐私模式忽略 */ }
     setPrivacyAck(true)
+    privacyAckRef.current = true
     setPhase('listening')
     const ok = await openMicOnCtx(ctx, key)
     if (!ok && !window.__MAXMA_VOICE_TEST_INJECT__) {
@@ -403,7 +407,18 @@ export function useLiveVoice({ chat }: { sessionId?: string; chat: LiveChatPort 
     // 长按悬浮球直达：只负责「开」，已经开着就什么都不做，避免误按把正在进行的对话关掉。
     const onExternalStart = () => {
       if (activeRef.current || phaseRef.current !== 'idle') return
+      if (!privacyAckRef.current) {
+        setErrorMessage('第一次用快捷键/长按开麦前，请先在小窗点一次「开启实时语音」，确认麦克风会做什么')
+        return
+      }
       void startFresh()
+    }
+    // 按住说话（PTT）松手：立刻收尾这一句送去识别，不等 760ms 自然判停窗。
+    const onExternalRelease = () => {
+      if (!activeRef.current) return
+      const key = sessionKeyRef.current
+      if (!key) return
+      void Promise.resolve(bridge?.flushLiveVoice?.(key)).catch(() => {})
     }
     const onKeyCapture = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return
@@ -416,14 +431,16 @@ export function useLiveVoice({ chat }: { sessionId?: string; chat: LiveChatPort 
     window.addEventListener('maxma:voice-stop-dictation', onExternalStop)
     window.addEventListener('maxma:companion-toggle-live', onToggleLive)
     window.addEventListener('maxma:companion-start-live', onExternalStart)
+    window.addEventListener('maxma:companion-voice-release', onExternalRelease)
     window.addEventListener('keydown', onKeyCapture, true)
     return () => {
       window.removeEventListener('maxma:voice-stop-dictation', onExternalStop)
       window.removeEventListener('maxma:companion-toggle-live', onToggleLive)
       window.removeEventListener('maxma:companion-start-live', onExternalStart)
+      window.removeEventListener('maxma:companion-voice-release', onExternalRelease)
       window.removeEventListener('keydown', onKeyCapture, true)
     }
-  }, [interrupt, startFresh, stop])
+  }, [bridge, interrupt, startFresh, stop])
 
   useEffect(() => {
     mountedRef.current = true

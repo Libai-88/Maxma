@@ -139,7 +139,8 @@ function createCompanionDesktop(deps) {
       setTimeout(() => notifyWindows('maxma:companion-notice', { type: 'start-live' }), 1200);
       return { ok: true };
     });
-    handle('maxma:companion:set-interactive-region', (_e, rect) => { manager.setInteractiveRegion(rect); return { ok: true }; });    handle('maxma:companion:set-transition-active', (_e, active) => { manager.setTransitionActive(active); return { ok: true }; });
+    handle('maxma:companion:set-interactive-region', (_e, rect) => { manager.setInteractiveRegion(rect); return { ok: true }; });
+    handle('maxma:companion:set-transition-active', (_e, active) => { manager.setTransitionActive(active); return { ok: true }; });
     handle('maxma:companion:set-bg-color', (_e, color) => { manager.setBackgroundColor(color); return { ok: true }; });
     handle('maxma:companion:set-enabled', (_e, flag) => {
       const want = Boolean(flag);
@@ -178,6 +179,45 @@ function createCompanionDesktop(deps) {
   // 默认入口开启（不自动弹球，只创建托盘与热键）；在 app ready 后启动。
   startTrayOnce();
 
+  // ---- 按住说话（PTT）：按下 → 开小窗 + 起实时语音；松开 → 立刻收尾这一句 ----
+  // 小窗是新建的时候渲染层还没挂好监听，所以等 did-finish-load 再发；期间若已松手，补一次 release。
+  let pttAwaitingReady = false;
+  let pttReleasePending = false;
+
+  function triggerPttStart() {
+    const win = manager.getWindow();
+    const existed = Boolean(win && !win.isDestroyed());
+    manager.open('compact');
+    const send = () => notifyWindows('maxma:companion-notice', { type: 'start-live' });
+    const w = manager.getWindow();
+    if (existed && w && !w.isDestroyed() && !w.webContents.isLoading()) {
+      pttAwaitingReady = false;
+      send();
+      return { ok: true, reused: true };
+    }
+    pttAwaitingReady = true;
+    if (w && !w.isDestroyed()) {
+      w.webContents.once('did-finish-load', () => {
+        pttAwaitingReady = false;
+        send();
+        setTimeout(send, 260);
+        if (pttReleasePending) {
+          pttReleasePending = false;
+          setTimeout(() => notifyWindows('maxma:companion-notice', { type: 'voice-release' }), 700);
+        }
+      });
+      return { ok: true, reused: false };
+    }
+    pttAwaitingReady = false;
+    return { ok: false, reason: 'no_window' };
+  }
+
+  function triggerPttStop() {
+    if (pttAwaitingReady) { pttReleasePending = true; return { ok: true, deferred: true }; }
+    notifyWindows('maxma:companion-notice', { type: 'voice-release' });
+    return { ok: true };
+  }
+
   return {
     manager,
     tray,
@@ -186,6 +226,8 @@ function createCompanionDesktop(deps) {
     isEnabled: () => manager.isFeatureEnabled(),
     isRunningInTray: () => manager.isFeatureEnabled(),
     getWindow: () => manager.getWindow(),
+    triggerPttStart,
+    triggerPttStop,
     dispose() {
       tray.dispose();
       manager.dispose();

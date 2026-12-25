@@ -19,11 +19,17 @@ function createDesktopControl(opts) {
   let physicalSeq = 0;
   let emergencyStopped = false;
   let disposed = false;
+  const hotkeySubs = new Set();
+  let hooksActive = false;
 
   const offEvent = helper.onEvent((ev) => {
     if (ev.event === 'helper_down') { labels.clear(); physicalSeq++; }
     else if (ev.event === 'physical_input') { physicalSeq++; }
     else if (ev.event === 'emergency_stopped') { emergencyStopped = true; physicalSeq++; }
+    else if (ev.event === 'hotkey') {
+      const payload = { phase: String(ev.phase || ''), combo: String(ev.combo || ''), vk: Number(ev.vk || 0) };
+      for (const fn of hotkeySubs) { try { fn(payload); } catch (err) { logger.warn?.('[hotkey] 订阅回调异常', err && err.message); } }
+    }
   });
 
   function rememberSnapshot(snap) {
@@ -60,6 +66,33 @@ function createDesktopControl(opts) {
     return { stopped: true };
   }
 
+  /** 订阅「按住说话」热键事件；返回退订函数。helper 不可用时不会收到任何事件。 */
+  function onHotkey(fn) {
+    if (typeof fn !== 'function') return () => {};
+    hotkeySubs.add(fn);
+    return () => hotkeySubs.delete(fn);
+  }
+
+  /** 配置热键；同时刷新 hooksActive（钩子是否真的挂上，决定要不要退回 Electron 全局热键）。 */
+  async function setHotkey(cfg = {}) {
+    const data = await helper.request('hotkey-set', {
+      enabled: cfg.enabled !== false,
+      vk: Number(cfg.vk) > 0 ? Number(cfg.vk) : 0x20,
+      ctrl: cfg.ctrl !== false,
+      alt: cfg.alt !== false,
+      shift: cfg.shift === true,
+      win: cfg.win === true,
+    }, 3000);
+    hooksActive = Boolean(data && data.hooksActive);
+    return { ok: true, combo: data && data.combo ? data.combo : '', hooksActive };
+  }
+
+  async function probeHotkeyHooks() {
+    const data = await helper.request('ping', {}, 3000);
+    hooksActive = Boolean(data && data.hotkeyHooks);
+    return { hooksActive, combo: data && data.hotkeyCombo ? data.hotkeyCombo : '' };
+  }
+
   async function stop() {
     disposed = true;
     try { offEvent?.(); } catch { }
@@ -79,6 +112,10 @@ function createDesktopControl(opts) {
     panicStop,
     stop,
     stopSync,
+    onHotkey,
+    setHotkey,
+    probeHotkeyHooks,
+    isHotkeyHooksActive: () => hooksActive,
     isRunning: () => !disposed && helper.isRunning(),
     getCachedControl: (targetId) => labels.get(targetId) || null,
     labelForTarget: (targetId) => labels.get(targetId)?.name || '',

@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react'
-import { Hand, Mic, MicOff, Play, Square } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { Hand, Maximize, Mic, MicOff, Play, Square } from 'lucide-react'
 import { useLiveVoice, type LiveChatPort } from '../../hooks/useLiveVoice'
+import { VoiceStage } from './VoiceStage'
 
 const PHASE_TEXT: Record<string, string> = {
   idle: '实时语音未开启',
@@ -15,6 +16,9 @@ export function LiveVoiceBar({ chat, sessionId }: { chat: LiveChatPort; sessionI
   const live = useLiveVoice({ chat, sessionId })
   const [showPrivacy, setShowPrivacy] = useState(false)
   const [envEnabled, setEnvEnabled] = useState(true)
+  // 声场默认在"真正开麦之后"自动进入一次；用户手动收起后不再自动弹，避免打断正在看的内容。
+  const [stage, setStage] = useState(false)
+  const autoStagedRef = useRef(false)
 
   useEffect(() => {
     let alive = true
@@ -22,14 +26,23 @@ export function LiveVoiceBar({ chat, sessionId }: { chat: LiveChatPort; sessionI
     return () => { alive = false }
   }, [])
 
+  const running = live.phase !== 'idle' && live.phase !== 'paused'
+
+  // 第一次进入 listening 时自动打开声场（"参与感"要在开口那一刻给到），之后尊重用户的手动收起。
+  useEffect(() => {
+    if (!autoStagedRef.current && live.phase === 'listening') {
+      autoStagedRef.current = true
+      setStage(true)
+    }
+    if (live.phase === 'idle') autoStagedRef.current = false
+  }, [live.phase])
+
   if (!envEnabled) return null
 
   const onMainButton = () => {
     if (!live.privacyAck && live.phase === 'idle') { setShowPrivacy(true); return }
     live.toggle()
   }
-
-  const running = live.phase !== 'idle' && live.phase !== 'paused'
 
   // idle 时不该占一张卡片：420×680 里它要吃掉约 100px，把对话区压掉一大块，
   // 而"实时语音未开启"并不是用户此刻要做的事。收成一行标签，点开才展开隐私说明。
@@ -51,6 +64,7 @@ export function LiveVoiceBar({ chat, sessionId }: { chat: LiveChatPort; sessionI
   }
 
   return (
+    <>
     <div className="mx-1 mt-1 rounded-md border border-border bg-card p-2" data-live-voice-bar="true" data-live-phase={live.phase}>
       {showPrivacy && (
         <div className="rounded-md border border-border bg-background p-2 text-caption" role="region" aria-label="实时语音数据边界说明">
@@ -94,6 +108,11 @@ export function LiveVoiceBar({ chat, sessionId }: { chat: LiveChatPort; sessionI
           <button type="button" aria-label="继续实时聆听" onClick={() => { void live.resume() }} className="rounded-md border border-border px-2.5 py-1.5 text-caption text-foreground">继续</button>
         )}
         {running && (
+          <button type="button" aria-label="打开全屏语音声场" title="打开声场（说话时的全屏动效）" onClick={() => setStage(true)} className="flex size-7 items-center justify-center text-muted-foreground hover:text-foreground">
+            <Maximize className="size-3.5" />
+          </button>
+        )}
+        {running && (
           <button type="button" aria-label="关闭实时语音并停麦" onClick={live.stop} title="完全关闭实时语音与麦克风" className="flex size-7 items-center justify-center text-muted-foreground hover:text-foreground">
             <Square className="size-3.5" />
           </button>
@@ -108,5 +127,18 @@ export function LiveVoiceBar({ chat, sessionId }: { chat: LiveChatPort; sessionI
       )}
       {live.errorMessage && <div role="status" className="mt-1 text-caption text-destructive">{live.errorMessage}</div>}
     </div>
+    {running && stage && (
+      <VoiceStage
+        phase={live.phase}
+        inputLevel={live.inputLevel}
+        lastUserText={live.lastUserText}
+        currentReplyText={live.currentReplyText}
+        errorMessage={live.errorMessage}
+        onCollapse={() => setStage(false)}
+        onStop={() => { setStage(false); live.stop() }}
+        onInterrupt={live.interrupt}
+      />
+    )}
+    </>
   )
 }

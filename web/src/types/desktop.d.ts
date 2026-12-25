@@ -254,6 +254,9 @@ export interface MaxmaDesktopVoiceBridge {
   cancelDictation: (sessionKey: string) => Promise<{ ok: boolean }>
   startLiveVoice?: (opts: { sessionKey: string; lang?: string; sampleRate?: number }) => Promise<{ ok: boolean; message?: string; code?: string }>
   stopLiveVoice?: (sessionKey: string) => Promise<{ ok: boolean }> | void
+  flushLiveVoice?: (sessionKey: string) => Promise<{ ok: boolean; code?: string; finished?: boolean; durationMs?: number }> | void
+  getHotkey?: () => Promise<{ ok: boolean; combo?: string; hooksActive?: boolean; message?: string }>
+  setHotkey?: (cfg: { enabled?: boolean; vk?: number; ctrl?: boolean; alt?: boolean; shift?: boolean; win?: boolean }) => Promise<{ ok: boolean; combo?: string; hooksActive?: boolean; message?: string }>
   setLiveBusy?: (sessionKey: string, busy: 'thinking' | 'speaking' | 'idle') => void
   getLiveState?: (sessionKey?: string) => Promise<{ ok: boolean; active: boolean; envEnabled?: boolean; sessionKey?: string; state?: string; paused?: boolean; ttsInHelper?: number; lastSpokenText?: string; stats?: { sentCount: number; echoIgnoredCount: number; bargeInCount: number; ttsSpokenCount: number; ttsDoneCount: number; lastBargeCancelMs: number; stopWordCount: number; localFastPathCount?: number; lastLocalExecMs?: number } | null }>
   resumeLiveVoice?: (sessionKey: string) => Promise<{ ok: boolean; message?: string }>
@@ -303,6 +306,7 @@ export interface AsrConfigResponse {
   ok: boolean
   models: AsrModelStatusItem[]
   savedEngine: string
+  savedEngineRaw?: string
   effectiveEngine: string
   activeModelId: string
   fallbackReason?: string

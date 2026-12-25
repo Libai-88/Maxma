@@ -30,7 +30,7 @@ public static class DesktopSecurity {
   delegate IntPtr HookProc(int nCode, IntPtr wParam, IntPtr lParam);
 
   const int WH_KEYBOARD_LL = 13, WH_MOUSE_LL = 14;
-  const uint WM_KEYDOWN = 0x100, WM_SYSKEYDOWN = 0x104, WM_LBUTTONDOWN = 0x201, WM_MOUSEMOVE = 0x200;
+  const uint WM_KEYDOWN = 0x100, WM_SYSKEYDOWN = 0x104, WM_KEYUP = 0x101, WM_SYSKEYUP = 0x105, WM_LBUTTONDOWN = 0x201, WM_MOUSEMOVE = 0x200;
   const uint WM_QUIT = 0x12;
   const int LLKHF_INJECTED = 0x10, LLKHF_LOWER_IL_INJECTED = 0x02;
   const int LLMHF_INJECTED = 0x01, LLMHF_LOWER_IL_INJECTED = 0x02;
@@ -53,6 +53,15 @@ public static class DesktopSecurity {
   static int lastMoveX = -1, lastMoveY = -1, moveAccum;
   static Action<string> onEventCallback;
 
+  // —— 按住说话热键（默认 Ctrl+Alt+Space）——
+  // 安全红线：只上报「目标组合键」自身的按下/松开，绝不上报其他按键的码值或文本。
+  static bool hotkeyEnabled = true;
+  static bool hotkeyActive;
+  static int hotkeyVk = 0x20;
+  static bool hotkeyNeedCtrl = true, hotkeyNeedAlt = true, hotkeyNeedShift = false, hotkeyNeedWin = false;
+  static bool modCtrl, modAlt, modShift, modWin;
+  static long lastHotkeyDownTick;
+
   public static void RegisterEventSink(Action<string> cb) { onEventCallback = cb; }
 
   static void Emit(string jsonLine) {
@@ -67,8 +76,19 @@ public static class DesktopSecurity {
     try {
       if (nCode >= 0) {
         var s = (KBDLLHOOKSTRUCT)Marshal.PtrToStructure(lParam, typeof(KBDLLHOOKSTRUCT));
-        bool injected = (s.flags & (LLKHF_INJECTED | LLKHF_LOWER_IL_INJECTED)) != 0;
-        if (!injected && (wParam.ToInt32() == WM_KEYDOWN || wParam.ToInt32() == WM_SYSKEYDOWN)) {
+        bool injected = IsInjected(s.flags);
+        int msg = wParam.ToInt32();
+        bool isDown = msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN;
+        bool isUp = msg == WM_KEYUP || msg == WM_SYSKEYUP;
+        if (!injected && (isDown || isUp)) {
+          // 修饰键状态必须无条件维护（否则热键组合永远判不准）；注入事件已在上面挡掉。
+          TrackModifier((int)s.vkCode, isDown);
+          if (HandleHotkeyKey((int)s.vkCode, isDown)) {
+            // 命中热键即吞掉该键，避免空格/回车漏进前台应用（例如正在输入框里打字）。
+            return (IntPtr)1;
+          }
+        }
+        if (!injected && isDown) {
           long now = Environment.TickCount;
           if (!confirmOpen) {
             if (s.vkCode == 0x1B) {
@@ -89,6 +109,144 @@ public static class DesktopSecurity {
       }
     } catch { }
     return CallNextHookEx(kbHook, nCode, wParam, lParam);
+  }
+
+  // 注入标记判定独立成函数：自检必须能直接断言，而不是"看着像"。
+  static bool IsInjected(uint flags) {
+    return (flags & (uint)(LLKHF_INJECTED | LLKHF_LOWER_IL_INJECTED)) != 0;
+  }
+
+  static void TrackModifier(int vk, bool isDown) {
+    if (vk == 0x11) modCtrl = isDown;
+    else if (vk == 0x12) modAlt = isDown;
+    else if (vk == 0x10) modShift = isDown;
+    else if (vk == 0x5B || vk == 0x5C) modWin = isDown;
+  }
+
+  static bool ModifiersMatch() {
+    return modCtrl == hotkeyNeedCtrl && modAlt == hotkeyNeedAlt && modShift == hotkeyNeedShift && modWin == hotkeyNeedWin;
+  }
+
+  // 返回 true 表示该按键已被热键消费（调用方不再放行给前台）。
+  static bool HandleHotkeyKey(int vk, bool isDown) {
+    if (!hotkeyEnabled || confirmOpen) return false;
+    if (isDown) {
+      if (vk != hotkeyVk || !ModifiersMatch()) return false;
+      if (!hotkeyActive) {
+        long now = Environment.TickCount;
+        // 一键连发去抖：按住不放时系统会重复送 keydown，不能再发第二个 down。
+        if (now - lastHotkeyDownTick < 30) { hotkeyActive = true; return true; }
+        lastHotkeyDownTick = now;
+        hotkeyActive = true;
+        EmitHotkey("down");
+      }
+      return true;
+    }
+    if (hotkeyActive && vk == hotkeyVk) {
+      hotkeyActive = false;
+      EmitHotkey("up");
+      return true;
+    }
+    // 先松开 Ctrl/Alt/Shift/Win 也算结束：否则状态机会一直卡在"按住"。
+    bool isModifier = vk == 0x11 || vk == 0x12 || vk == 0x10 || vk == 0x5B || vk == 0x5C;
+    if (hotkeyActive && isModifier && !ModifiersMatch()) {
+      hotkeyActive = false;
+      EmitHotkey("up");
+    }
+    return false;
+  }
+
+  static string KeyName(int vk) {
+    if (vk >= 0x30 && vk <= 0x39) return ((char)vk).ToString();
+    if (vk >= 0x41 && vk <= 0x5A) return ((char)(vk + 32)).ToString();
+    if (vk >= 0x70 && vk <= 0x7B) return "f" + (vk - 0x6F);
+    switch (vk) {
+      case 0x20: return "space";
+      case 0x0D: return "enter";
+      case 0x09: return "tab";
+      case 0x1B: return "escape";
+      case 0xC0: return "`";
+      default: return "vk" + vk;
+    }
+  }
+
+  static void EmitHotkey(string phase) {
+    Emit("{\"event\":\"hotkey\",\"phase\":\"" + phase + "\",\"combo\":\"" + HotkeyComboName() + "\",\"vk\":" + hotkeyVk + "}");
+  }
+
+  public static string HotkeyComboName() {
+    var parts = new List<string>();
+    if (hotkeyNeedCtrl) parts.Add("ctrl");
+    if (hotkeyNeedAlt) parts.Add("alt");
+    if (hotkeyNeedShift) parts.Add("shift");
+    if (hotkeyNeedWin) parts.Add("win");
+    parts.Add(KeyName(hotkeyVk));
+    return string.Join("+", parts.ToArray());
+  }
+
+  public static void ConfigureHotkey(bool enabled, int vk, bool ctrl, bool alt, bool shift, bool win) {
+    lock (HookLock) {
+      hotkeyEnabled = enabled;
+      hotkeyVk = vk > 0 ? vk : 0x20;
+      hotkeyNeedCtrl = ctrl; hotkeyNeedAlt = alt; hotkeyNeedShift = shift; hotkeyNeedWin = win;
+      hotkeyActive = false;
+    }
+  }
+
+  public static bool HooksActive { get { return kbHook != IntPtr.Zero; } }
+
+  // 自检：状态机 + 注入过滤两条都能被构建期闸门断言（失败返回 ok=false，构建直接红）。
+  public static Dictionary<string, object> HotkeySelfTest() {
+    var log = new List<string>();
+    Action<string> prevSink = onEventCallback;
+    bool pEnabled = hotkeyEnabled, pActive = hotkeyActive;
+    int pVk = hotkeyVk;
+    bool pCtrl = hotkeyNeedCtrl, pAlt = hotkeyNeedAlt, pShift = hotkeyNeedShift, pWin = hotkeyNeedWin;
+    try {
+      onEventCallback = delegate(string line) { log.Add(line); };
+      ConfigureHotkey(true, 0x20, true, true, false, false);
+      modCtrl = true; TrackModifier(0x11, true);
+      modAlt = true; TrackModifier(0x12, true);
+      bool consumed = HandleHotkeyKey(0x20, true);
+      bool downOk = consumed && log.Count == 1 && log[0].IndexOf("\"phase\":\"down\"", StringComparison.Ordinal) >= 0
+        && log[0].IndexOf("\"combo\":\"ctrl+alt+space\"", StringComparison.Ordinal) >= 0;
+      HandleHotkeyKey(0x20, false);
+      bool upOk = log.Count == 2 && log[1].IndexOf("\"phase\":\"up\"", StringComparison.Ordinal) >= 0;
+
+      // 仅按空格（无修饰）不得触发，也不得被吞
+      int before = log.Count;
+      modCtrl = false; modAlt = false;
+      bool plainConsumed = HandleHotkeyKey(0x20, true);
+      HandleHotkeyKey(0x20, false);
+      bool plainOk = log.Count == before && !plainConsumed;
+
+      // 修饰键先松：必须补一条 up，避免状态机卡死
+      modCtrl = true; modAlt = true; TrackModifier(0x11, true); TrackModifier(0x12, true);
+      HandleHotkeyKey(0x20, true);
+      int afterDown = log.Count;
+      TrackModifier(0x11, false);
+      HandleHotkeyKey(0x11, false);
+      bool modReleaseOk = log.Count == afterDown + 1 && !hotkeyActive;
+
+      // 注入过滤：这是"不把程序模拟按键当真人"的红线
+      bool injectOk = IsInjected(0x10) && IsInjected(0x02) && !IsInjected(0);
+
+      bool ok = downOk && upOk && plainOk && modReleaseOk && injectOk;
+      var res = new Dictionary<string, object>();
+      res["ok"] = ok;
+      res["down"] = downOk;
+      res["up"] = upOk;
+      res["plainSpaceIgnored"] = plainOk;
+      res["modifierRelease"] = modReleaseOk;
+      res["injectedFiltered"] = injectOk;
+      res["combo"] = HotkeyComboName();
+      res["events"] = log;
+      return res;
+    } finally {
+      onEventCallback = prevSink;
+      ConfigureHotkey(pEnabled, pVk, pCtrl, pAlt, pShift, pWin);
+      hotkeyActive = pActive;
+    }
   }
 
   static IntPtr MsHook(int nCode, IntPtr wParam, IntPtr lParam) {

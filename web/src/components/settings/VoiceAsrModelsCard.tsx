@@ -63,10 +63,18 @@ export function VoiceAsrModelsCard() {
     if (!bridge?.downloadAsrModel) return
     setNotice('')
     setBusyId(m.id)
+    // 立刻把 0% 画出来：237MB 在慢网下要几十秒，不能等第一个进度事件才告诉用户"开始了"。
+    setProgress((prev) => ({ ...prev, [m.id]: 0 }))
     const r = await bridge.downloadAsrModel(m.id)
     setBusyId('')
-    if (!r.ok && r.message) setNotice(r.message)
-    else if (r.ok) setNotice(`${m.title} 已下载并通过 SHA-256 校验，点击「设为默认」即可启用`)
+    if (!r.ok && r.message) {
+      setProgress((prev) => { const next = { ...prev }; delete next[m.id]; return next })
+      setNotice(r.message)
+    } else if (r.ok) {
+      // 下载完直接启用：用户点「一键下载」就是想用它，不该再多点一次「设为默认」。
+      const en = await bridge.setAsrEngine?.({ engine: engineForModel(m), modelId: m.id })
+      setNotice(en?.ok ? `${m.title} 已下载并通过 SHA-256 校验，已自动切换启用` : `${m.title} 已下载，但启用失败（${en?.message || '未知原因'}），仍保持原引擎`)
+    }
     await load()
   }
 
@@ -90,7 +98,7 @@ export function VoiceAsrModelsCard() {
         <div>
           <h3 className="text-body font-medium text-foreground">语音识别引擎（本地离线）</h3>
           <p className="text-caption text-muted-foreground">
-            默认 Whisper 随包开箱即用；下载增强模型后可在本地流式出字幕、更快判停。下载源国内 ModelScope 优先，校验 SHA-256，模型存在数据目录（升级不丢、断网可用）。
+            默认优先本地流式 Paraformer（准确率与延迟都明显优于随包 Whisper，且能边讲边出字）；未下载时自动回退随包 Whisper，保证开麦就能用。下载源国内 ModelScope 优先，校验 SHA-256，模型存在数据目录（升级不丢、断网可用）。
           </p>
         </div>
         <span className="text-caption text-muted-foreground" data-testid="asr-effective-engine">
@@ -101,8 +109,8 @@ export function VoiceAsrModelsCard() {
       <div className="rounded-md border border-border p-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <div className="text-ui font-medium text-foreground">Whisper 随包离线（57MB，开箱默认）</div>
-            <div className="text-caption text-muted-foreground">无需下载任何东西，隐私完全本地识别；句尾停顿与整段转写相对较慢。</div>
+            <div className="text-ui font-medium text-foreground">Whisper 随包离线（57MB，兜底）</div>
+            <div className="text-caption text-muted-foreground">无需下载，隐私完全本地；实测同句准确率低于 Paraformer、单句约 1.1s，只在增强模型缺失时使用。</div>
           </div>
           <button
             type="button"
@@ -168,8 +176,10 @@ export function VoiceAsrModelsCard() {
         })}
       </div>
 
-      {config?.fallbackReason ? (
-        <p className="mt-3 text-caption text-muted-foreground">提示：已保存的增强模型当前未就绪（{config.fallbackReason}），已自动回退 Whisper 保证语音可用。</p>
+      {config?.fallbackReason && !config?.savedEngineRaw ? (
+        <p className="mt-3 text-caption text-muted-foreground">提示：增强模型还没下载，当前用随包 Whisper 顶着（开麦就能用）。点上面任一「一键下载」，下载并通过校验后会自动切换到更准的本地引擎。</p>
+      ) : config?.fallbackReason ? (
+        <p className="mt-3 text-caption text-muted-foreground">提示：你之前选的增强模型当前未就绪（{config.fallbackReason}），已自动回退 Whisper 保证语音可用。</p>
       ) : null}
       {notice ? <p className="mt-3 text-caption text-foreground" role="status" aria-label="语音识别引擎操作结果">{notice}</p> : null}
     </section>

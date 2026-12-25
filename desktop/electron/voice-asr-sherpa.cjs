@@ -47,22 +47,40 @@ function modelMatchesEngine(model, engine) {
   return engine === 'whisper';
 }
 
+/**
+ * 引擎解析顺序（默认值改动 2.8.21）：
+ *   用户/环境变量指定 → 按指定；未指定 → 先流式 sherpa（paraformer），没装再看 sensevoice，最后 whisper。
+ * 为什么默认不再是 whisper：同一批 fixture 实测（scripts/dev-asr-compare.mjs），
+ * base-q5_1 把「打开记事本」听成「打开机试本」、「会议纪要」听成「会议职要」，单句 1.1~1.2s；
+ * paraformer-zh-en-stream 全对，单句 100~260ms，且能出 partial。默认给准确率与延迟都更好的那个，
+ * whisper 仍作为"模型没下、下载失败、引擎起不来"时的兜底，绝不让用户说话没反应。
+ */
 function resolveActiveEngine({ settingsFile, modelsRoot, catalog }) {
   const envEngine = String(process.env.MAXMA_VOICE_ASR_ENGINE || '').trim();
   const saved = safeJsonRead(settingsFile);
-  let engine = ['whisper', 'sherpa-stream', 'sherpa-sensevoice'].includes(envEngine) ? envEngine : (saved.asrEngine || 'whisper');
-  if (!['whisper', 'sherpa-stream', 'sherpa-sensevoice'].includes(engine)) engine = 'whisper';
-  if (engine === 'whisper') return { engine: 'whisper', model: null, modelDir: null, savedEngine: saved.asrEngine || 'whisper' };
+  const savedEngine = saved.asrEngine || '';
+  const valid = ['whisper', 'sherpa-stream', 'sherpa-sensevoice'];
+  const wanted = valid.includes(envEngine) ? envEngine : (valid.includes(savedEngine) ? savedEngine : 'sherpa-stream');
 
-  const modelId = process.env.MAXMA_VOICE_MODEL_ID || saved.sherpaModelId || null;
-  const candidates = (catalog.models || []).filter((m) => modelMatchesEngine(m, engine));
-  let model = (modelId && candidates.find((m) => m.id === modelId)) || candidates.find((m) => m.recommended) || candidates[0] || null;
-  if (!model) return { engine: 'whisper', model: null, modelDir: null, requestedEngine: engine, fallbackReason: 'no_catalog_model' };
-  const modelDir = path.join(modelsRoot, model.id);
-  if (!filesPresentQuick(model, modelDir)) {
-    return { engine: 'whisper', model: null, modelDir: null, requestedEngine: engine, requestedModelId: model.id, fallbackReason: 'model_not_installed' };
-  }
-  return { engine, model, modelDir, savedEngine: saved.asrEngine || 'whisper' };
+  const resolveOne = (engine) => {
+    if (engine === 'whisper') return { engine: 'whisper', model: null, modelDir: null, savedEngine };
+    const modelId = process.env.MAXMA_VOICE_MODEL_ID || saved.sherpaModelId || null;
+    const candidates = (catalog.models || []).filter((m) => modelMatchesEngine(m, engine));
+    const model = (modelId && candidates.find((m) => m.id === modelId)) || candidates.find((m) => m.recommended) || candidates[0] || null;
+    if (!model) return { engine: 'whisper', model: null, modelDir: null, requestedEngine: engine, fallbackReason: 'no_catalog_model' };
+    const modelDir = path.join(modelsRoot, model.id);
+    if (!filesPresentQuick(model, modelDir)) {
+      return { engine: 'whisper', model: null, modelDir: null, requestedEngine: engine, requestedModelId: model.id, fallbackReason: 'model_not_installed' };
+    }
+    return { engine, model, modelDir, savedEngine };
+  };
+
+  const first = resolveOne(wanted);
+  if (first.engine !== 'whisper' || wanted === 'whisper' || envEngine) return first;
+  // 用户没明确选、默认引擎的模型又没装：看一眼另一个本地引擎装没装，装了就先用起来。
+  const alt = wanted === 'sherpa-stream' ? 'sherpa-sensevoice' : 'sherpa-stream';
+  const second = resolveOne(alt);
+  return second.engine !== 'whisper' ? second : first;
 }
 
 function createSherpaBridge({ bundleDir, dataDir, logger = console }) {

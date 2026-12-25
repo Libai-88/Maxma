@@ -380,6 +380,8 @@ function createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, logger =
 
     ipcMain.handle('maxma:voice:start-live-voice', trusted(async (evt, opts) => live.start(evt, opts || {}, startSession)));
     ipcMain.handle('maxma:voice:stop-live-voice', trusted(async (_evt, sessionKey) => live.stopByKey(String(sessionKey || ''), 'user-stop')));
+    // 按住说话松手：立即结束当前一句送去识别，不等自然判停窗。
+    ipcMain.handle('maxma:voice:flush-live', trusted(async (_evt, sessionKey) => live.flushNow(String(sessionKey || ''))));
     ipcMain.on('maxma:voice:set-live-busy', (evt, sessionKey, busy) => {
       if (isTrustedSender && !isTrustedSender(evt)) return;
       live.setBusy(String(sessionKey || ''), busy);
@@ -439,6 +441,9 @@ function createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, logger =
       return {
         ok: true, models,
         savedEngine: sherpaBridge.readSaved().asrEngine || 'whisper',
+        // 用户到底有没有主动选过引擎：没选过时回退是"默认值的模型没下"，不是"你选的模型丢了"，
+        // 文案必须分开，否则全新安装的用户会看到一句与自己无关的"已保存的模型未就绪"。
+        savedEngineRaw: sherpaBridge.readSaved().asrEngine || '',
         effectiveEngine: active.engine, activeModelId: active.model?.id || '',
         fallbackReason: active.fallbackReason || '', envOverride: process.env.MAXMA_VOICE_ASR_ENGINE || '',
         modelsRoot: sherpaBridge.modelsRoot,

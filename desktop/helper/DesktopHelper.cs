@@ -58,6 +58,12 @@ public static class DesktopHelper {
     try { return Convert.ToDouble(v); } catch { throw new HelperError("invalid_args", "非法数值参数 " + key); }
   }
 
+  static bool BoolArg(IDictionary<string, object> req, string key, bool fallback) {
+    var v = Arg(req, key);
+    if (v == null) return fallback;
+    try { return Convert.ToBoolean(v); } catch { return fallback; }
+  }
+
   static double? NullableDoubleArg(IDictionary<string, object> req, string key) {
     var v = Arg(req, key);
     if (v == null) return null;
@@ -157,7 +163,18 @@ public static class DesktopHelper {
         }
       }
     } catch { }
+    bool hotkeyOk = true;
+    try {
+      var hk = DesktopSecurity.HotkeySelfTest();
+      info["hotkey"] = hk;
+      object hkOkObj;
+      hotkeyOk = hk.TryGetValue("ok", out hkOkObj) && hkOkObj is bool && (bool)hkOkObj;
+    } catch (Exception ex2) {
+      hotkeyOk = false;
+      info["hotkey"] = new Dictionary<string, object> { { "ok", false }, { "error", ex2.Message } };
+    }
     info["ok"] = true;
+    info["hotkeySelfTest"] = hotkeyOk;
     info["version"] = 1;
     info["ttsOnly"] = ttsOnly;
     info["systemSpeechTokens"] = tokens;
@@ -165,7 +182,7 @@ public static class DesktopHelper {
     info["activeTtsEngine"] = "piper-wav-winmm";
     info["sapiDesktopReady"] = info["systemSpeechEngineDirExists"];
     Send(info);
-    return 0;
+    return hotkeyOk ? 0 : 1;
   }
 
   static void HandleLine(string line) {
@@ -220,7 +237,10 @@ public static class DesktopHelper {
   static object Execute(string cmd, IDictionary<string, object> req) {
     switch (cmd) {
       case "ping":
-        return new Dictionary<string, object> { { "pidsafe", true }, { "version", 1 }, { "ttsOnly", ttsOnly }, { "pid", Process.GetCurrentProcess().Id } };
+        return new Dictionary<string, object> { { "pidsafe", true }, { "version", 1 }, { "ttsOnly", ttsOnly }, { "pid", Process.GetCurrentProcess().Id }, { "hotkeyHooks", DesktopSecurity.HooksActive }, { "hotkeyCombo", DesktopSecurity.HotkeyComboName() } };
+      case "hotkey-set":
+        DesktopSecurity.ConfigureHotkey(BoolArg(req, "enabled", true), IntArg(req, "vk", 0x20), BoolArg(req, "ctrl", true), BoolArg(req, "alt", true), BoolArg(req, "shift", false), BoolArg(req, "win", false));
+        return new Dictionary<string, object> { { "combo", DesktopSecurity.HotkeyComboName() }, { "hooksActive", DesktopSecurity.HooksActive } };
       case "focus":
         return UiaControls.Focus(StrArg(req, "processName"), StrArg(req, "title"), LongArg(req, "hwnd"));
       case "snapshot": {
