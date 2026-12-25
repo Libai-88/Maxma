@@ -24,6 +24,10 @@ jobs:
 
       - name: Set up Bun
         uses: oven-sh/setup-bun@v1
+        with:
+          # 钉死版本：打包与测试必须用同一 Bun，避免运行时行为漂移
+          # （Bun 1.5.0 移除了 fetch.preconnect 即为已知漂移点）。
+          bun-version: "1.3.14"
 
       - name: Verify versions agree (version.py = web = desktop)
         shell: powershell
@@ -77,6 +81,10 @@ jobs:
 
       - name: Set up Bun
         uses: oven-sh/setup-bun@v1
+        with:
+          # 钉死版本：打包与测试必须用同一 Bun，避免运行时行为漂移
+          # （Bun 1.5.0 移除了 fetch.preconnect 即为已知漂移点）。
+          bun-version: "1.3.14"
 
       - name: Install dependencies
         shell: powershell
@@ -144,6 +152,10 @@ jobs:
 
       - name: Set up Bun
         uses: oven-sh/setup-bun@v1
+        with:
+          # 钉死版本：打包与测试必须用同一 Bun，避免运行时行为漂移
+          # （Bun 1.5.0 移除了 fetch.preconnect 即为已知漂移点）。
+          bun-version: "1.3.14"
 
       - name: Build web portable bundle
         shell: cmd

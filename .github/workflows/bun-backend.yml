@@ -15,6 +15,11 @@ jobs:
 
       - name: Set up Bun
         uses: oven-sh/setup-bun@v1
+        with:
+          # 必须钉死：Bun 1.5.0 移除了 fetch.preconnect，而测试里对 fetch 的
+          # mock 会复制该属性（fetch.preconnect.bind），未钉版本时整套测试
+          # 会以 TypeError 成片失败。版本与本地开发机保持一致。
+          bun-version: "1.3.14"
 
       # bun-backend tests import bun-sidecar/src/kernel/* by relative path;
       # those files resolve @earendil-works/* from bun-sidecar/node_modules,

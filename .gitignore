@@ -150,6 +150,14 @@ dev_docs/security/
 !/resources/xz/SOURCE.json
 !/resources/xz/README.md
 
+# 语音运行时清单必须入库：manifest.json 是 2.3KB 的纯文本锁定表（模型与
+# 二进制的 SHA-256 与下载地址），构建期 prepare-voice-runtime 直接读它；
+# 只在本地存在会让 CI 全新 clone 的桌面构建 ENOENT 中断。模型与 exe 本体
+# 仍走下载，缓存在 resources/whisper/cache/，不入库。
+!/resources/whisper/
+/resources/whisper/*
+!/resources/whisper/manifest.json
+
 # Magpie 第三方声明必须入库（MIT 署名义务）；安装包本体是下载产物，不入库。
 # /resources/* 会连目录一起排除，所以先放开目录本身，再逐个放开声明文件。
 !/resources/magpie/
