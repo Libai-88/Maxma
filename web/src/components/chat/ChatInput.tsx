@@ -71,10 +71,16 @@ export interface ChatInputProps extends Pick<CollaborationControlsProps, 'queued
   onShellCommand?: (command: string, excludeFromContext: boolean) => Promise<string | void>
   /** 私密会话不落草稿（localStorage 里不该留私密对话的内容）。 */
   draftEnabled?: boolean
+  /**
+   * 小窗紧凑态（420×680）：只保留附件、语音、输入、发送与模型下拉，
+   * 收起工作区选择、模型循环、自动路由提示与权限选择器。
+   * 理由：这四项在半屏宽里既挤又低频，展开全屏后随时可用——渐进式披露，不是砍功能。
+   */
+  compact?: boolean
 }
 
 export function ChatInput(props: ChatInputProps) {
-  const { sessionId, isStreaming, shellRunning = false, connected, canSend, models, initialProviderId, initialModelName, onSend, onStop, onModelChange, onSlashCommand, onShellCommand, draftEnabled = true } = props
+  const { sessionId, isStreaming, shellRunning = false, connected, canSend, models, initialProviderId, initialModelName, onSend, onStop, onModelChange, onSlashCommand, onShellCommand, draftEnabled = true, compact = false } = props
   const busy = isStreaming || shellRunning
   const permission = useSessionPermissionMode(sessionId)
   // R5：当前会话的模型范围以设置页最新值为准；设置页保存后派发
@@ -744,7 +750,7 @@ export function ChatInput(props: ChatInputProps) {
           />
         )}
         <ComposerFooter>
-          {sessionId ? <WorkspacePicker sessionId={sessionId} align="start" /> : null}
+          {compact ? null : sessionId ? <WorkspacePicker sessionId={sessionId} align="start" /> : null}
           <ModelPick
             providerId={providerId}
             modelName={modelName}
@@ -754,19 +760,21 @@ export function ChatInput(props: ChatInputProps) {
             onThinkingChange={setThinkingLevel}
             onPick={(pid, name) => { setProviderId(pid); setModelName(name); onModelChange?.(pid, name) }}
           />
-          <button
-            type="button"
-            aria-label="切换到下一个模型"
-            title="切换到下一个可用模型（配置了模型范围时只在范围内循环）"
-            disabled={!sessionId || cyclingModel}
-            onClick={() => void cycleModel()}
-            className={cn('inline-flex size-7 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors duration-fast ease-standard hover:text-foreground disabled:opacity-40', focusRing)}
-          >
-            <ChevronsUpDown className={cyclingModel ? 'size-3.5 animate-pulse' : 'size-3.5'} />
-          </button>
+          {compact ? null : (
+            <button
+              type="button"
+              aria-label="切换到下一个模型"
+              title="切换到下一个可用模型（配置了模型范围时只在范围内循环）"
+              disabled={!sessionId || cyclingModel}
+              onClick={() => void cycleModel()}
+              className={cn('inline-flex size-7 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors duration-fast ease-standard hover:text-foreground disabled:opacity-40', focusRing)}
+            >
+              <ChevronsUpDown className={cyclingModel ? 'size-3.5 animate-pulse' : 'size-3.5'} />
+            </button>
+          )}
           {/* STATE-001：虚拟模型被选中时，显示**实际应答的物理模型**。
               不显示的话，用户永远不知道自动路由把他发给了谁。 */}
-          {routedModel && routedModel.id !== modelName ? (
+          {!compact && routedModel && routedModel.id !== modelName ? (
             <span
               className="shrink-0 text-caption text-muted-foreground"
               title={`自动路由：实际由 ${routedModel.provider}/${routedModel.id} 应答`}
@@ -774,7 +782,7 @@ export function ChatInput(props: ChatInputProps) {
               → {routedModel.name || routedModel.id}
             </span>
           ) : null}
-          {sessionId && (
+          {!compact && sessionId && (
             <ComposerPick
               label="权限"
               shown={MODE_SHORT_LABELS[permission.current ?? 'ask']}

@@ -1,9 +1,15 @@
 import { useCallback, useEffect } from 'react'
-import { Maximize2, Minus, Pin, PinOff, Sparkles } from 'lucide-react'
+import { Maximize2, MoreHorizontal, Sparkles } from 'lucide-react'
 import { ChatWindow } from '@/components/chat/ChatWindow'
 import { ChatInput } from '@/components/chat/ChatInput'
 import { PendingInteractionDock } from '@/components/chat/PendingInteractionDock'
 import { LiveVoiceBar } from '@/views/companion/LiveVoiceBar'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { useChat } from '@/hooks/useChat'
 import { useSessionStore } from '@/stores/session'
 import { useChatStore } from '@/stores/chat'
@@ -25,6 +31,11 @@ export interface CompactViewProps {
   liveSlot?: React.ReactNode
 }
 
+/**
+ * 小窗（420×680）只有一条主路径：选会话 → 说事 → 展开去干。
+ * 头部只留「展开全屏」一个主操作，其余窗口动作收进 ⋯；
+ * 原先五个同等重量的按钮挤在 44px 里、以及双击头部收球这种误触陷阱都已移除。
+ */
 export function CompactView({ pinned, onTogglePin, onExpandFull, onCollapseOrb, onSessionChange, liveSlot }: CompactViewProps) {
   const sessionId = useSessionStore((s) => s.sessionId)
   const sessions = useSessionStore((s) => s.sessions)
@@ -103,18 +114,13 @@ export function CompactView({ pinned, onTogglePin, onExpandFull, onCollapseOrb, 
     return chat.send(text, refs, providerId, modelName, clientMsgId)
   }, [chat])
 
-  const currentSessionName = sessions.find((s) => s.session_id === sessionId)?.name || ''
-
   return (
     <div
       data-companion-view="compact"
       className="flex h-full w-full flex-col border border-border"
       style={{ background: 'var(--background)' }}
     >
-      <header
-        className="flex h-11 shrink-0 items-center gap-1.5 border-b border-border px-2.5"
-        onDoubleClick={(e) => { if ((e.target as HTMLElement).tagName !== 'SELECT' && !(e.target as HTMLElement).closest('button')) onCollapseOrb() }}
-      >
+      <header className="flex h-10 shrink-0 items-center gap-1 border-b border-border px-2">
         <Sparkles className="size-4 shrink-0" style={{ color: 'var(--brand)' }} />
         <select
           aria-label="切换会话"
@@ -127,22 +133,32 @@ export function CompactView({ pinned, onTogglePin, onExpandFull, onCollapseOrb, 
             <option key={s.session_id} value={s.session_id}>{s.name || `${s.session_id.slice(0, 8)}`}</option>
           ))}
         </select>
-        <button type="button" title={pinned ? '取消置顶' : '置顶小窗'} aria-label={pinned ? '取消置顶' : '置顶小窗'} onClick={onTogglePin} className="flex size-7 items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground">
-          {pinned ? <PinOff className="size-3.5" /> : <Pin className="size-3.5" />}
-        </button>
-        <button type="button" title="展开为完整应用（一键全屏）" aria-label="展开为完整应用" onClick={onExpandFull} className="flex size-7 items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground">
+        <button
+          type="button"
+          title="展开为完整应用（一键全屏）"
+          aria-label="展开为完整应用"
+          onClick={onExpandFull}
+          className="flex size-7 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground"
+        >
           <Maximize2 className="size-3.5" />
         </button>
-        <button type="button" title="收成悬浮球" aria-label="收成悬浮球" onClick={onCollapseOrb} className="flex size-7 items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground">
-          <Minus className="size-3.5" />
-        </button>
-        <button type="button" title="隐藏到托盘" aria-label="隐藏悬浮窗到托盘" onClick={() => { void window.maxmaDesktop?.companion?.hideToTray() }} className="flex size-7 items-center justify-center text-caption text-muted-foreground hover:bg-accent hover:text-foreground">
-          ×
-        </button>
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            aria-label="更多窗口操作"
+            title="置顶、收成球、隐藏到托盘"
+            className="flex size-7 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground"
+          >
+            <MoreHorizontal className="size-3.5" />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="min-w-44">
+            <DropdownMenuItem onClick={onTogglePin}>{pinned ? '取消置顶' : '置顶小窗'}</DropdownMenuItem>
+            <DropdownMenuItem onClick={onCollapseOrb}>收成悬浮球</DropdownMenuItem>
+            <DropdownMenuItem onClick={() => { void window.maxmaDesktop?.companion?.hideToTray() }}>隐藏到托盘</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       </header>
 
       {liveSlot ?? <LiveVoiceBar chat={chat} sessionId={sessionId} />}
-      <div className="px-2 pt-1 text-micro text-muted-foreground">{currentSessionName || '当前会话'}</div>
 
       <div className="relative flex min-h-0 flex-1 flex-col px-1">
         {hasMessages ? (
@@ -174,7 +190,7 @@ export function CompactView({ pinned, onTogglePin, onExpandFull, onCollapseOrb, 
         ) : (
           <div className="flex flex-1 flex-col items-center justify-center gap-2 px-6 text-center">
             <p className="text-ui font-medium">有什么想让我帮你做的？</p>
-            <p className="text-caption text-muted-foreground">功能与主窗口一致，界面更轻；点右上角展开即可切回完整应用。</p>
+            <p className="text-caption text-muted-foreground">右上角 ⤢ 展开完整应用；置顶、收起、托盘在 ⋯ 里。</p>
           </div>
         )}
       </div>
@@ -185,6 +201,7 @@ export function CompactView({ pinned, onTogglePin, onExpandFull, onCollapseOrb, 
 
       <div className="shrink-0 px-1 pb-1">
         <ChatInput
+          compact
           sessionId={sessionId || undefined}
           isStreaming={isStreaming}
           shellRunning={Boolean(shellRunning)}

@@ -31,6 +31,25 @@ export function LiveVoiceBar({ chat, sessionId }: { chat: LiveChatPort; sessionI
 
   const running = live.phase !== 'idle' && live.phase !== 'paused'
 
+  // idle 时不该占一张卡片：420×680 里它要吃掉约 100px，把对话区压掉一大块，
+  // 而"实时语音未开启"并不是用户此刻要做的事。收成一行标签，点开才展开隐私说明。
+  if (!running && live.phase === 'idle' && !showPrivacy && !live.errorMessage) {
+    return (
+      <div className="mx-1 mt-1 flex items-center" data-live-voice-bar="true" data-live-phase="idle">
+        <button
+          type="button"
+          aria-label="开启实时语音"
+          title="实时语音对话：说话自动发送并朗读回复（与输入框里的语音输入不同，那是听写）"
+          onClick={onMainButton}
+          className="flex items-center gap-1.5 rounded-md px-1.5 py-1 text-micro text-muted-foreground hover:bg-accent hover:text-foreground"
+        >
+          <MicOff className="size-3.5" />
+          实时语音
+        </button>
+      </div>
+    )
+  }
+
   return (
     <div className="mx-1 mt-1 rounded-md border border-border bg-card p-2" data-live-voice-bar="true" data-live-phase={live.phase}>
       {showPrivacy && (
