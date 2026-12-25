@@ -392,6 +392,11 @@ export function useLiveVoice({ chat }: { sessionId?: string; chat: LiveChatPort 
       if (phaseRef.current !== 'idle' && activeRef.current) stop()
       else void startFresh()
     }
+    // 长按悬浮球直达：只负责「开」，已经开着就什么都不做，避免误按把正在进行的对话关掉。
+    const onExternalStart = () => {
+      if (activeRef.current || phaseRef.current !== 'idle') return
+      void startFresh()
+    }
     const onKeyCapture = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return
       if (activeRef.current && (phaseRef.current === 'speaking' || phaseRef.current === 'thinking')) {
@@ -402,10 +407,12 @@ export function useLiveVoice({ chat }: { sessionId?: string; chat: LiveChatPort 
     }
     window.addEventListener('maxma:voice-stop-dictation', onExternalStop)
     window.addEventListener('maxma:companion-toggle-live', onToggleLive)
+    window.addEventListener('maxma:companion-start-live', onExternalStart)
     window.addEventListener('keydown', onKeyCapture, true)
     return () => {
       window.removeEventListener('maxma:voice-stop-dictation', onExternalStop)
       window.removeEventListener('maxma:companion-toggle-live', onToggleLive)
+      window.removeEventListener('maxma:companion-start-live', onExternalStart)
       window.removeEventListener('keydown', onKeyCapture, true)
     }
   }, [interrupt, startFresh, stop])

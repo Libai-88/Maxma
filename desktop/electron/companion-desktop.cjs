@@ -128,8 +128,15 @@ function createCompanionDesktop(deps) {
       menu.popup({ ...(w && !w.isDestroyed() ? { window: w } : {}), x: manager.getState().orbAnchor.x + 40, y: manager.getState().orbAnchor.y + 20 });
       return { ok: true };
     });
-    handle('maxma:companion:set-interactive-region', (_e, rect) => { manager.setInteractiveRegion(rect); return { ok: true }; });
-    handle('maxma:companion:set-transition-active', (_e, active) => { manager.setTransitionActive(active); return { ok: true }; });
+    // 长按悬浮球直达实时语音：一步把「球 → 小窗 → 点语音」压成「球 → 说话」。
+    // 小窗首次创建时渲染层还没挂监听，所以补发一次；前端 start 逻辑幂等（已激活就忽略），双发安全。
+    handle('maxma:companion:start-live', () => {
+      manager.open('compact');
+      notifyWindows('maxma:companion-notice', { type: 'start-live' });
+      setTimeout(() => notifyWindows('maxma:companion-notice', { type: 'start-live' }), 1200);
+      return { ok: true };
+    });
+    handle('maxma:companion:set-interactive-region', (_e, rect) => { manager.setInteractiveRegion(rect); return { ok: true }; });    handle('maxma:companion:set-transition-active', (_e, active) => { manager.setTransitionActive(active); return { ok: true }; });
     handle('maxma:companion:set-bg-color', (_e, color) => { manager.setBackgroundColor(color); return { ok: true }; });
     handle('maxma:companion:set-enabled', (_e, flag) => {
       const want = Boolean(flag);

@@ -1,10 +1,12 @@
-import { useRef } from 'react'
+import { useRef, useState } from 'react'
 
 export interface OrbViewProps {
   status?: 'idle' | 'listening' | 'thinking' | 'speaking'
   orbAnchor?: { x: number; y: number }
   onExpand: () => void
   onMenu: () => void
+  /** 长按直达实时语音：不经过小窗再点按钮，按住 550ms 直接开口说话。 */
+  onHoldLive?: () => void
   onDragStart?: () => void
   onDragMoveNative?: (screenX: number, screenY: number) => void
   onDragEnd?: (screenX: number, screenY: number, moved: boolean) => void
@@ -12,8 +14,19 @@ export interface OrbViewProps {
 
 // 由莫比乌斯带参数方程 x=(R+v cos(u/2))cos(u), z=v sin(u/2) 离线生成：倾斜投影、深度排序、双面银灰金属光照。
 // 面片外接半径 27.2/64（最大边界距球心严格受限），绕中心 50% 50% 旋转 360° 不会戳出或偏心。
-export function OrbView({ status = 'idle', orbAnchor = { x: 0, y: 0 }, onExpand, onMenu, onDragStart, onDragMoveNative, onDragEnd }: OrbViewProps) {
+export function OrbView({ status = 'idle', orbAnchor = { x: 0, y: 0 }, onExpand, onMenu, onHoldLive, onDragStart, onDragMoveNative, onDragEnd }: OrbViewProps) {
   const dragRef = useRef<{ startX: number; startY: number; baseX: number; baseY: number; moved: boolean } | null>(null)
+  const holdTimerRef = useRef<number | null>(null)
+  const holdFiredRef = useRef(false)
+  const [holding, setHolding] = useState(false)
+
+  const cancelHold = () => {
+    if (holdTimerRef.current !== null) {
+      window.clearTimeout(holdTimerRef.current)
+      holdTimerRef.current = null
+    }
+    setHolding(false)
+  }
 
   return (
     <div className="relative flex select-none items-center justify-center" style={{ width: 72, height: 72 }}>
@@ -21,8 +34,9 @@ export function OrbView({ status = 'idle', orbAnchor = { x: 0, y: 0 }, onExpand,
         type="button"
         data-companion-hitbox="orb"
         data-voice-active={status === 'listening' || status === 'speaking' ? '1' : '0'}
+        data-holding={holding ? '1' : '0'}
         aria-label="Maxma 悬浮球"
-        title="Maxma 悬浮球：单击展开小窗，拖动换位，右键打开菜单"
+        title="Maxma 悬浮球：单击展开小窗，长按直接说话，拖动换位，右键打开菜单"
         className="companion-orb-button"
         style={{ width: 64, height: 64 }}
         onContextMenu={(e) => { e.preventDefault(); onMenu() }}
@@ -30,23 +44,43 @@ export function OrbView({ status = 'idle', orbAnchor = { x: 0, y: 0 }, onExpand,
           if (e.button !== 0) return
           e.currentTarget.setPointerCapture(e.pointerId)
           dragRef.current = { startX: e.screenX, startY: e.screenY, baseX: orbAnchor.x, baseY: orbAnchor.y, moved: false }
+          holdFiredRef.current = false
           onDragStart?.()
+          // 长按 550ms 直达实时语音：单击仍是展开小窗，按住在原地不动才触发，一移动就取消。
+          if (onHoldLive) {
+            setHolding(true)
+            holdTimerRef.current = window.setTimeout(() => {
+              holdTimerRef.current = null
+              holdFiredRef.current = true
+              setHolding(false)
+              onHoldLive()
+            }, 550)
+          }
         }}
         onPointerMove={(e) => {
           const d = dragRef.current
           if (!d) return
           const dx = e.screenX - d.startX
           const dy = e.screenY - d.startY
-          if (!d.moved && Math.hypot(dx, dy) > 5) d.moved = true
+          if (!d.moved && Math.hypot(dx, dy) > 5) {
+            d.moved = true
+            cancelHold()
+          }
           if (d.moved) onDragMoveNative?.(d.baseX + dx, d.baseY + dy)
+        }}
+        onPointerCancel={() => {
+          cancelHold()
+          dragRef.current = null
         }}
         onPointerUp={(e) => {
           const d = dragRef.current
           dragRef.current = null
+          cancelHold()
           try { e.currentTarget.releasePointerCapture(e.pointerId) } catch { /* 已释放 */ }
           if (!d) return
           const dx = e.screenX - d.startX
           const dy = e.screenY - d.startY
+          if (holdFiredRef.current) { holdFiredRef.current = false; return }
           if (d.moved) onDragEnd?.(d.baseX + dx, d.baseY + dy, true)
           else onExpand()
         }}

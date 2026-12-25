@@ -87,6 +87,7 @@ contextBridge.exposeInMainWorld("maxmaDesktop", {
     setOrbAnchor: (anchor) => invoke("maxma:companion:set-orb-anchor", anchor),
     hideToTray: () => invoke("maxma:companion:hide-to-tray"),
     showOrbMenu: () => invoke("maxma:companion:show-orb-menu"),
+    startLive: () => invoke("maxma:companion:start-live"),
     setInteractiveRegion: (rect) => invoke("maxma:companion:set-interactive-region", rect || null),
     setTransitionActive: (active) => invoke("maxma:companion:set-transition-active", Boolean(active)),
     setBackgroundColor: (color) => invoke("maxma:companion:set-bg-color", color),

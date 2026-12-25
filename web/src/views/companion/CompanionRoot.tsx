@@ -115,6 +115,7 @@ export function CompanionRoot() {
     const onCompNotice = (p: { type: string; message?: string }) => {
       if (p.type === 'hotkey-error' && p.message) showToast(p.message, 'warning')
       if (p.type === 'toggle-live') window.dispatchEvent(new CustomEvent('maxma:companion-toggle-live'))
+      if (p.type === 'start-live') window.dispatchEvent(new CustomEvent('maxma:companion-start-live'))
     }
     const onCompSession = (sid: string) => {
       if (!sid || sid === useSessionStore.getState().sessionId) return

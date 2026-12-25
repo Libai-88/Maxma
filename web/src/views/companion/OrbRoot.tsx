@@ -60,6 +60,7 @@ export function OrbRoot() {
         status={voiceStatus}
         orbAnchor={orbAnchor}
         onExpand={() => { void bridge.setMode('compact') }}
+        onHoldLive={() => { void bridge.startLive?.() }}
         onMenu={() => { void bridge.showOrbMenu?.() }}
         onDragMoveNative={(x, y) => {
           const now = Date.now()

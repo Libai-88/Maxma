@@ -350,6 +350,8 @@ export interface MaxmaDesktopCompanionBridge {
   setTransitionActive: (active: boolean) => Promise<{ ok: boolean }>
   setBackgroundColor?: (color: string) => Promise<{ ok: boolean }>
   showOrbMenu?: () => Promise<{ ok: boolean }>
+  /** 长按悬浮球直达：展开小窗并通知渲染层开麦（已开着则忽略）。 */
+  startLive?: () => Promise<{ ok: boolean }>
   setBackgroundColor?: (color: string) => Promise<{ ok: boolean }>
   setEnabled: (flag: boolean) => Promise<{ featureEnabled: boolean }>
   captureFrame: () => Promise<{ bgra: Uint8Array; width: number; height: number; previewUrl?: string } | null>
