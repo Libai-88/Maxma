@@ -120,7 +120,14 @@ export function resetResearchProxyCacheForTests(): void {
   inflight = null;
 }
 
-/** 与 fetch 同签名，自动补 Windows 系统代理且异步读取注册表，不阻塞工具执行。 */
+/**
+ * 与 fetch 同签名，自动补 Windows 系统代理且异步读取注册表，不阻塞工具执行。
+ *
+ * ⚠️ `fetch.preconnect` 不是所有平台都有（Bun 1.3.14 的 Linux 构建没有该属性，
+ * macOS/Windows 有）。这里**不能**无条件 `.bind()`：模块加载期就会抛
+ * `TypeError: undefined is not an object`，让整条 import 链（含 189 个后端用例）
+ * 在 CI 上成片失败，看起来像"功能回归"。没有该属性时就不挂，按普通 fetch 用。
+ */
 export const researchFetch: typeof fetch = Object.assign(
   async function researchFetchImpl(input: Parameters<typeof fetch>[0], init?: RequestInit) {
     const rawUrl = typeof input === "string" || input instanceof URL ? String(input) : input.url;
@@ -131,5 +138,5 @@ export const researchFetch: typeof fetch = Object.assign(
     if (!proxy) return fetch(input, init);
     return fetch(input, { ...init, proxy } as RequestInit & { proxy: string });
   },
-  { preconnect: fetch.preconnect.bind(fetch) },
+  typeof fetch.preconnect === "function" ? { preconnect: fetch.preconnect.bind(fetch) } : {},
 );

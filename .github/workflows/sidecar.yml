@@ -19,8 +19,8 @@ jobs:
       - name: Set up Bun
         uses: oven-sh/setup-bun@v1
         with:
-          # 与本地及 bun-backend workflow 一致：Bun 1.5.0 移除了
-          # fetch.preconnect，未钉版本会让 fetch mock 成片 TypeError。
+          # 与本地及 bun-backend workflow 一致；fetch.preconnect 的可用性随平台
+          # 变化（Linux 构建没有），包装 fetch 的代码不能假设它存在。
           bun-version: "1.3.14"
 
       - name: Install dependencies

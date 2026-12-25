@@ -97,8 +97,33 @@
 4. `measurePersonaSections()` 与 `buildPersonaSystemPrompt()` 共用 `collectPersonaTexts()`，杜绝"账本和真实请求各写一套"。
 
 ### 6.5 诚实结论
-
 - 没有发现可以"免费删掉"的大块冗余：当前平台级提示词（3,145）已接近"能力索引 + 触发条件"的信息下限，再压就要牺牲能力发现。
 - 真正让成本变高的三件事——**人格、用户档案、18 个工具**——都是用户可见的体验本体或产品差异，不是浪费；其中人格与用户档案完全由用户自己掌控开关。
 - 还留一个待观察项：grep/find/ls 与 bash 的重叠。按用户标准，这块要么持续产生"少一轮失败往返"的收益，要么就该改 deferred。建议下次拿真实会话统计验证，而不是现在拍脑袋删。
+
+## 7. 纠错记录：CI 红的真因不是"Bun 升版"，是"平台 + 无条件 .bind()"
+
+**当时怎么判断错的**：看到 CI 日志 `bun install v1.5.0` 与 `TypeError: undefined is not an object (evaluating 'fetch.preconnect.bind')` 同屏，就把根因归为"Bun 1.5.0 移除了 `fetch.preconnect`"，并把修法定成"三条 workflow 钉 1.3.14"。这条改动本身没错（CI 不该取 latest），但**不是真因**。
+
+**证据推翻了判断**：钉死 1.3.14 后重跑，CI 日志出现
+
+```
+Set up Bun → 1.3.14+0d9b296af
+bun install v1.3.14 (0d9b296a)
+TypeError: undefined is not an object (evaluating 'fetch.preconnect.bind')
+```
+
+同一个 Bun 版本，Windows 本地 `typeof fetch.preconnect === "function"`，Linux runner 上却是 `undefined`。所以变量是**平台**，不是版本。
+
+**真因**：`bun-sidecar/src/tools/research-proxy.ts` 在**模块顶层**写 `{ preconnect: fetch.preconnect.bind(fetch) }`。Linux 上 `fetch.preconnect` 不存在 → 模块加载期抛错 → 任何 import 了 `research-proxy`（`web.ts`、`material-research.ts` 乃至内核）的用例**在 import 阶段就死**，于是后端 189 例成片失败，看着像大面积功能回归。
+
+**修法**：改成条件挂载
+
+```ts
+typeof fetch.preconnect === "function" ? { preconnect: fetch.preconnect.bind(fetch) } : {}
+```
+
+并用一个没有 `preconnect` 的 fetch 替身实测：模块可正常加载、`researchFetch.preconnect` 为 `undefined` 而不抛错。
+
+**教训（写进下次的判据）**：①"两个变量同时出现"不等于因果，钉死一个变量后复跑才是验证；②跨平台项目里，**平台差异**和版本差异长得一模一样，日志里要专门找 Bun/Node 版本号与平台三要素；③包装有状态的内置 API（`fetch`）时，只能按"能力探测"挂载，不能假设属性存在。
 
