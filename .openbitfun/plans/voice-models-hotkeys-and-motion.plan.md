@@ -464,3 +464,8 @@ v2.8.19 里 `voiceAgentClient` 恒定发 `thinking: 'off'`（注释写着「思�
 - UIA 反直觉命名（「小幅度前滚/后滚」）在观察表里补方向提示（如「前滚=内容往上/往回翻」）；
 - 「名称」列头 role=edit 的定位加固（资源管理器列表头）；
 - 观察表拿到执行编号解析统一（click/invoke/type 已通，scroll/focus 按编号未加）。
+### 12.6 收口时顺手修掉的 CI 红
+
+- 推送后 `Frontend` workflow 在「Brand color guard」挂了：`web/src/components/companion/OrbView.tsx` 里云体径向渐变 3 个 `stopColor`（#FFFFFF/#E8E9E4/#B9C6C2）和长按进度环 `stroke="rgba(91, 201, 190, 0.9)"` 是硬编码色（上一轮悬浮球云体上线时漏跑守卫）。修法：`web/src/companion-orb.css` 的 `:root` 新增 `--orb-cloud-hi/mid/low` 与 `--orb-ring`，OrbView 只引用变量；`check-hardcoded-colors.mjs` 222 个 TSX 全过、间距守卫过、web typecheck 0 错。外观不变（同一组色值），只是挪到 CSS 变量。
+- CI 最终 5 项全绿（Frontend / Sidecar (Bun) / Bun Backend / Build Verify / Security Checks，HEAD `2e893703`）。
+- 重搭 2.8.26 便携版（含该修复）：`MaxmaHere-2.8.26-portable-x64.zip` 462,390,256 字节，sha256 `e025874a…`，19101 条目、0 voice-models；便携冒烟 PASS（v2.8.26 / news 115 条 / externals 139 项 0 缺失）；冒烟后已把 `D:\Maxma\voice-models`（16 文件 502,119,421 字节）重新拷回 `win-unpacked\resources\maxma\data\voice-models` 供开发机直接体验。
