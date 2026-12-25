@@ -186,7 +186,7 @@ function capabilitiesBlock(): string {
     "",
     `需按需加载的场景工具（先用 tool_search 搜到并加载后再调用，未加载前不要直接点名调用）：${GENERATED_DEFERRED_TOOLS.join(",")}`,
     "",
-    "直接可用工具以系统工具声明为准；tool_search 的 query 写具体工具名或领域词、limit 设 2–4 以免多载工具占上下文；查能力/材料/任务用 capability_list 等。",
+    "tool_search 的 query 写具体工具名或领域词、limit 设 2–4 以免多载工具占上下文；查能力/材料/任务用 capability_list 等。",
   ].join("\n");
 }
 
@@ -271,6 +271,67 @@ function readPersonaComponent(dataDir: string, bundleDir: string, name: string):
  */
 const personaPromptCache = new Map<string, { sig: string; text: string }>();
 
+/** 段标识：与 `collectPersonaTexts()` 的返回顺序一一对应。 */
+const PERSONA_SECTION_IDS = [
+  "maxma.md",
+  "capabilities",
+  "agents.md",
+  "soul",
+  "user.md",
+  "stickers",
+  "research",
+  "genui",
+  "canvas",
+  "deck",
+] as const;
+
+/** 展示名（用户问"这轮钱花在哪"时用中文标签）：展示名与段标识分离，避免测试被本地化措辞绑架。 */
+function resolveUserName(dataDir: string): string {
+  try {
+    const onboarding = JSON.parse(readText(path.join(dataDir, "config", "onboarding.json"))) as { preferences?: { displayName?: unknown } };
+    if (typeof onboarding.preferences?.displayName === "string" && onboarding.preferences.displayName.trim()) {
+      return onboarding.preferences.displayName.trim();
+    }
+  } catch {
+    // Keep a neutral name when onboarding preferences are absent or invalid.
+  }
+  return "用户";
+}
+
+/** 按拼接顺序收集各段原文（未做 {{USER_NAME}} 替换），build 与 measure 共用同一份来源。 */
+function collectPersonaTexts(options: { dataDir: string; bundleDir?: string }): string[] {
+  const bundleDir = options.bundleDir ?? options.dataDir;
+  const soulFile = activePersonaFile(options.dataDir, bundleDir);
+  const user = readPersonaComponent(options.dataDir, bundleDir, "USER.md");
+  return [
+    readPersonaComponent(options.dataDir, bundleDir, "MAXMA.md"),
+    capabilitiesBlock(),
+    readPersonaComponent(options.dataDir, bundleDir, "AGENTS.md"),
+    readText(soulFile),
+    user ? `## 用户档案\n${user}` : "",
+    stickerPrompt(options.dataDir, bundleDir),
+    researchPrompt(),
+    genUiPrompt(),
+    canvasPrompt(),
+    deckPrompt(),
+  ];
+}
+
+/**
+ * 逐段测量追加系统提示词的字符数（成本价值审计用）。
+ *
+ * 为什么要有这个导出：提示词是**每轮都付**的固定成本，而"哪一段值这笔钱"
+ * 不能靠注释自我宣称，必须能被脚本/测试量化与守护。返回的段顺序与
+ * `buildPersonaSystemPrompt` 的拼接顺序完全一致，空段也照实返回 0，
+ * 便于 `tests/persona-budget.test.ts` 断言「各段之和 + 连接符 == 总长」，
+ * 防止今后新增段落时偷偷绕过预算。
+ */
+export function measurePersonaSections(options: { dataDir: string; bundleDir?: string }): Array<{ id: string; chars: number }> {
+  const userName = resolveUserName(options.dataDir);
+  const texts = collectPersonaTexts(options);
+  return PERSONA_SECTION_IDS.map((id, i) => ({ id, chars: texts[i]!.replaceAll("{{USER_NAME}}", userName).length }));
+}
+
 export function buildPersonaSystemPrompt(options: { dataDir: string; bundleDir?: string }): string {
   const bundleDir = options.bundleDir ?? options.dataDir;
   const cacheKey = `${options.dataDir}\u0000${bundleDir}`;
@@ -287,31 +348,11 @@ export function buildPersonaSystemPrompt(options: { dataDir: string; bundleDir?:
   const sig = watched.map(statSig).join("|") + `|${stickerSection}`;
   const cached = personaPromptCache.get(cacheKey);
   if (cached?.sig === sig) return cached.text;
-  const soul = readText(soulFile);
-  const maxmaIdentity = readPersonaComponent(options.dataDir, bundleDir, "MAXMA.md");
-  const behaviorRules = readPersonaComponent(options.dataDir, bundleDir, "AGENTS.md");
-  const user = readPersonaComponent(options.dataDir, bundleDir, "USER.md");
-  let userName = "用户";
-  try {
-    const onboarding = JSON.parse(readText(path.join(options.dataDir, "config", "onboarding.json"))) as { preferences?: { displayName?: unknown } };
-    if (typeof onboarding.preferences?.displayName === "string" && onboarding.preferences.displayName.trim()) {
-      userName = onboarding.preferences.displayName.trim();
-    }
-  } catch {
-    // Keep a neutral name when onboarding preferences are absent or invalid.
-  }
-  const text = [
-    maxmaIdentity,
-    capabilitiesBlock(),
-    behaviorRules,
-    soul,
-    user ? `## 用户档案\n${user}` : "",
-    stickerSection,
-    researchPrompt(),
-    genUiPrompt(),
-    canvasPrompt(),
-    deckPrompt(),
-  ]
+  const userName = resolveUserName(options.dataDir);
+  // 各段来源与 measurePersonaSections() 共用 collectPersonaTexts()：两处不再各写
+  // 一份拼接清单，避免"预算账本"和"真实请求"悄悄走偏。
+  const texts = collectPersonaTexts(options);
+  const text = texts
     .filter(Boolean)
     .join("\n\n")
     .replaceAll("{{USER_NAME}}", userName);
