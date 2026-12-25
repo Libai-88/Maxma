@@ -108,10 +108,35 @@ export class TerminalSessionManager {
   private sessions = new Map<number, TermSession>();
   private nextSessionId = 1;
   private readonly decoders = new Map<number, TextDecoder>();
+  private idleTimer: ReturnType<typeof setTimeout> | null = null;
+  private readonly idleHostMs: number;
 
-  constructor(private readonly opts: { exePath?: string | null; cwd?: string; now?: () => number } = {}) {}
+  constructor(private readonly opts: { exePath?: string | null; cwd?: string; now?: () => number; idleHostMs?: number; onIdleEmpty?: () => void } = {}) {
+    this.idleHostMs = Math.max(0, opts.idleHostMs ?? 60_000);
+  }
+
+  isHostRunning(): boolean { return Boolean(this.client?.isAlive()); }
+
+  private clearIdleTimer(): void {
+    if (this.idleTimer) { clearTimeout(this.idleTimer); this.idleTimer = null; }
+  }
+
+  /** 会话表为空后空闲一段时间自动关闭 pty-host.exe 并回调从注册表移除，避免每个会话常驻一个孤儿宿主进程。 */
+  private scheduleIdleHostClose(): void {
+    if (this.idleTimer || this.sessions.size > 0 || !this.client) return;
+    this.idleTimer = setTimeout(() => {
+      this.idleTimer = null;
+      if (this.sessions.size > 0) return;
+      const c = this.client;
+      this.client = null;
+      this.clientStart = null;
+      void (c ? c.dispose().catch(() => {}) : Promise.resolve()).then(() => this.opts.onIdleEmpty?.());
+    }, this.idleHostMs);
+    this.idleTimer.unref?.();
+  }
 
   private async ensureClient(): Promise<PtyHostClient> {
+    this.clearIdleTimer();
     const exe = this.opts.exePath !== undefined ? this.opts.exePath : resolvePtyHostExe();
     if (!exe || !fs.existsSync(exe)) throw Object.assign(new Error("未找到 pty-host.exe（请先运行 node scripts/build-pty-host.mjs 或使用完整桌面运行时）"), { code: "PTY_HOST_MISSING" });
     if (this.client && this.client.isAlive()) return this.client;
@@ -321,6 +346,7 @@ export class TerminalSessionManager {
         const code = s.exitCode ?? 0;
         this.sessions.delete(sessionId);
         this.decoders.delete(sessionId);
+        if (this.sessions.size === 0) this.scheduleIdleHostClose();
         return textResult(output, { ok: true, session_id: sessionId, output, exit_code: code });
       }
       return textResult(output, { ok: true, session_id: sessionId, output });
@@ -340,12 +366,15 @@ export class TerminalSessionManager {
     this.sessions.delete(sessionId);
     this.decoders.delete(sessionId);
     try { if (this.client?.isAlive()) await this.client.request("kill", { sessionId }, 3000); } catch { /* 忽略 */ }
+    if (this.sessions.size === 0) this.scheduleIdleHostClose();
     return true;
   }
 
   async dispose(): Promise<void> {
+    this.clearIdleTimer();
     const ids = [...this.sessions.keys()];
     for (const id of ids) await this.killSession(id);
+    this.clearIdleTimer();
     const c = this.client;
     this.client = null;
     this.clientStart = null;
@@ -361,10 +390,30 @@ function getSharedManager(): TerminalSessionManager {
   return sharedManager;
 }
 
+function defaultIdleHostMs(): number {
+  const n = Number(process.env.MAXMA_TERMINAL_IDLE_HOST_MS);
+  return Number.isFinite(n) && n >= 0 ? n : 60_000;
+}
+
 export function getSessionTerminalManager(sessionKey: string, cwd?: string): TerminalSessionManager {
   const key = sessionKey || "__default__";
   let m = sessionManagers.get(key);
-  if (!m) { m = new TerminalSessionManager({ cwd }); sessionManagers.set(key, m); }
+  if (!m) {
+    // 上限 8 个常驻管理器：满员时优先回收已经没有终端会话的最老空闲管理器。
+    while (sessionManagers.size >= 8) {
+      const idleEntry = [...sessionManagers.entries()].find(([, mgr]) => mgr.activeCount() === 0);
+      if (!idleEntry) break;
+      sessionManagers.delete(idleEntry[0]);
+      void idleEntry[1].dispose().catch(() => {});
+    }
+    const created = new TerminalSessionManager({
+      cwd,
+      idleHostMs: defaultIdleHostMs(),
+      onIdleEmpty: () => { if (sessionManagers.get(key) === created) sessionManagers.delete(key); },
+    });
+    m = created;
+    sessionManagers.set(key, created);
+  }
   return m;
 }
 

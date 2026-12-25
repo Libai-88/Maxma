@@ -43,8 +43,9 @@ export function parseVoiceAgentFrame(state: AgentStreamState, msg: unknown): Par
   if (m.type === 'error') {
     const code = String(p.code || 'AGENT_ERROR')
     const message = String(p.message || '语音模型调用失败')
-    if (code === 'BUSY') return { error: { code, message } } // BUSY 不立刻关闭流，由调用方重试处理
-    state.active = false
+    // 纯函数保留 BUSY 流状态标记（兼容既有纯函数契约）；真正结算 Promise 与清空 activeTurn 由 handleFrame 对一切 error 统一执行，
+    // 修复此前 handleFrame 只对非 BUSY reject 导致 BUSY 帧 Promise 永久悬挂、重试代码成为死代码的根因。
+    if (code !== 'BUSY') state.active = false
     return { error: { code, message } }
   }
   return null
@@ -67,6 +68,8 @@ interface ActiveTurn {
   resolve: (text: string) => void
   reject: (err: Error & { code?: string; streamedAny?: boolean }) => void
 }
+
+const BUSY_RETRY_DELAYS_MS = [250, 600]
 
 /** 独立 desktop-voice 会话的轻量 WS 客户端：复用一条连接与固定工具前缀缓存，打断/停止可即时取消。 */
 export class VoiceAgentClient {
@@ -125,10 +128,21 @@ export class VoiceAgentClient {
       })
       ws.addEventListener('close', () => {
         if (this.ws === ws) { this.ws = null; this.sessionId = '' }
+        // 意外断线必须结算挂起中的回合 Promise，不能让语音状态卡死在 thinking/speaking。
+        this.rejectActiveOnDisconnect()
       })
       return ws
     })().finally(() => { this.opening = null })
     return this.opening
+  }
+
+  private rejectActiveOnDisconnect(): void {
+    if (this.closed) return
+    const turn = this.activeTurn
+    if (!turn) return
+    this.activeTurn = null
+    turn.state.active = false
+    turn.reject(Object.assign(new Error('语音连接已断开'), { code: 'ws_closed', streamedAny: turn.state.emittedAny }))
   }
 
   private handleFrame(msg: unknown): void {
@@ -138,12 +152,10 @@ export class VoiceAgentClient {
     if (!parsed) return
     if (parsed.delta) this.opts.onDelta(parsed.fullText || turn.state.buf, parsed.delta)
     if (parsed.error) {
-      if (turn.state.active === false || parsed.error.code !== 'BUSY') {
-        this.activeTurn = null
-        const err = Object.assign(new Error(parsed.error.message), { code: parsed.error.code, streamedAny: turn.state.emittedAny }) as Error & { code?: string; streamedAny?: boolean }
-        turn.reject(err)
-        if (parsed.error.code !== 'BUSY') this.opts.onError(parsed.error.message)
-      }
+      this.activeTurn = null
+      const err = Object.assign(new Error(parsed.error.message), { code: parsed.error.code, streamedAny: turn.state.emittedAny }) as Error & { code?: string; streamedAny?: boolean }
+      turn.reject(err)
+      if (parsed.error.code !== 'BUSY') this.opts.onError(parsed.error.message)
       return
     }
     if (parsed.finished) {
@@ -179,19 +191,19 @@ export class VoiceAgentClient {
     })
   }
 
-  /** 发送一轮语音指令；遇 BUSY（上一轮取消尚未收尾）自动短暂等待重试一次。 */
+  /** 发送一轮语音指令；遇 BUSY（上一轮取消尚未收尾）按退避间隔有界重试，绝不无限等待或串入主聊天。 */
   async sendTurn(text: string, providerId?: string, modelName?: string): Promise<string> {
     if (this.activeTurn) this.cancel()
-    try {
-      return await this.sendOnce(text, providerId, modelName)
-    } catch (err) {
-      const e = err as Error & { code?: string; streamedAny?: boolean }
-      if (e.code === 'BUSY' && !e.streamedAny && !this.closed) {
-        await new Promise((r) => setTimeout(r, 220))
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await this.sendOnce(text, providerId, modelName)
+      } catch (err) {
+        const e = err as Error & { code?: string; streamedAny?: boolean }
+        const delay = BUSY_RETRY_DELAYS_MS[attempt]
+        if (e.code !== 'BUSY' || delay === undefined || e.streamedAny || this.closed) throw err
+        await new Promise((r) => setTimeout(r, delay))
         if (this.closed) throw err
-        return this.sendOnce(text, providerId, modelName)
       }
-      throw err
     }
   }
 
@@ -208,9 +220,24 @@ export class VoiceAgentClient {
   }
 
   close(): void {
+    if (this.closed) return
+    this.cancel()
     this.closed = true
-    this.activeTurn = null
+    const sid = this.sessionId
+    this.sessionId = ''
     try { this.ws?.close() } catch { /* socket 已关闭 */ }
     this.ws = null
+    // 释放后端内存会话（语音专用会话为内存态，删除时不留磁盘文件、不进用户会话列表）。
+    if (sid) {
+      const f = this.opts.fetchImpl || fetch
+      const baseHttp = this.opts.baseHttp || getApiBase()
+      void this.authToken()
+        .then((token) => f(`${baseHttp}/sessions/${sid}`, {
+          method: 'DELETE',
+          headers: { 'X-Maxma-Token': token },
+          signal: AbortSignal.timeout(5_000),
+        }))
+        .catch(() => { /* 后端会话稍后由会话淘汰兜底回收 */ })
+    }
   }
 }

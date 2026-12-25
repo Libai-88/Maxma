@@ -70,7 +70,10 @@ export function registerSessionRead(ctx: SessionsRouteCtx): void {
 
   // ── 列表 ──
   app.get("/api/sessions", (c) => {
-    const sessions = [...deps.hub.sessions.entries()].map(([sid, record]) => sessionListRow(record, sid));
+    // 语音专用 desktop-voice 会话属于内部临时会话，不混入用户侧边栏会话列表。
+    const sessions = [...deps.hub.sessions.entries()]
+      .filter(([, record]) => (record as { runtimeMode?: string }).runtimeMode !== 'desktop-voice')
+      .map(([sid, record]) => sessionListRow(record, sid));
     return c.json({ sessions, default_cwd: maxmaDataRoot() });
   });
 

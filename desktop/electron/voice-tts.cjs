@@ -53,6 +53,23 @@ class PiperTtsService {
     this._itemMeta = new Map();
     this._dropDoneTags = new Set();
     this._offHelper = this.helper ? this.helper.onEvent((ev) => this._onHelperEvent(ev)) : null;
+    // 常驻 piper worker 空闲自动卸载：对话期间保持热进程（首声 ~170ms），长时间闲置后回收 ~100MB 内存，下次朗读自动热拉起。
+    this.workerIdleMs = Number.isFinite(Number(opts.workerIdleMs))
+      ? Math.max(0, Number(opts.workerIdleMs))
+      : (Number(process.env.MAXMA_VOICE_TTS_WORKER_IDLE_MS) >= 0 && process.env.MAXMA_VOICE_TTS_WORKER_IDLE_MS !== undefined
+          ? Number(process.env.MAXMA_VOICE_TTS_WORKER_IDLE_MS) : 5 * 60_000);
+    this._idleTimer = null;
+  }
+
+  _resetWorkerIdleTimer() {
+    if (this._idleTimer) { clearTimeout(this._idleTimer); this._idleTimer = null; }
+    if (this.closed || !(this.workerIdleMs > 0) || !this.worker) return;
+    this._idleTimer = setTimeout(() => {
+      this._idleTimer = null;
+      const busy = this.pumping || this.queue.length > 0 || this.inHelper > 0 || Boolean(this.workerState && this.workerState.collect);
+      if (!busy) this._killWorker();
+    }, this.workerIdleMs);
+    if (this._idleTimer.unref) this._idleTimer.unref();
   }
 
   _readSampleRate() {
@@ -81,6 +98,7 @@ class PiperTtsService {
     }
     if (ev.event === 'tts_done' || ev.event === 'tts_error') {
       if (this.inHelper > 0) this.inHelper--;
+      this._resetWorkerIdleTimer();
       this._itemMeta.delete(ev.tag);
       if (this._dropDoneTags.has(ev.tag)) {
         this._dropDoneTags.delete(ev.tag);
@@ -158,6 +176,7 @@ class PiperTtsService {
   }
 
   _killWorker() {
+    if (this._idleTimer) { clearTimeout(this._idleTimer); this._idleTimer = null; }
     const w = this.worker;
     this.worker = null;
     this.workerReady = null;
@@ -178,6 +197,7 @@ class PiperTtsService {
         if (timer) clearInterval(timer);
         if (hardTimer) clearTimeout(hardTimer);
         state.collect = null;
+        this._resetWorkerIdleTimer();
         if (ok) resolve({ bytes, synthMs: firstAt ? lastAt - firstAt : 0 });
         else reject(Object.assign(new Error(msg || 'piper worker 提前退出'), { code: 'tts_worker_exit' }));
       };

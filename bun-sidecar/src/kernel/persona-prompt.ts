@@ -3,10 +3,7 @@ import * as path from "node:path";
 
 import { MemesStore, scanPacks } from "../../../bun-shared/dsh-meme/memes";
 import {
-  GENERATED_CONDITIONAL_TOOLS,
-  GENERATED_CUSTOM_TOOLS,
-  GENERATED_ENABLED_TOOLS,
-  GENERATED_EXTRA_TOOLS,
+  GENERATED_DEFERRED_TOOLS,
   GENERATED_PANES,
 } from "./capabilities.generated";
 
@@ -181,21 +178,15 @@ function stickerPrompt(dataDir: string, bundleDir: string): string {
  */
 function capabilitiesBlock(): string {
   const panes = GENERATED_PANES.map((p) => `- ${p.label}：${p.summary}`).join("\n");
-  const tools = [
-    ...GENERATED_ENABLED_TOOLS,
-    ...GENERATED_CUSTOM_TOOLS,
-    ...GENERATED_CONDITIONAL_TOOLS,
-    ...GENERATED_EXTRA_TOOLS,
-  ].join(",");
   return [
     "## 本机实际能力",
     "",
     "工作台面板：",
     panes,
     "",
-    `工具：${tools}`,
+    `需按需加载的场景工具（先用 tool_search 搜到并加载后再调用，未加载前不要直接点名调用）：${GENERATED_DEFERRED_TOOLS.join(",")}`,
     "",
-    "场景工具用 tool_search 加载；查能力/材料/任务用 capability_list 等（以清单为准）。",
+    "直接可用工具以系统工具声明为准；tool_search 的 query 写具体工具名或领域词、limit 设 2–4 以免多载工具占上下文；查能力/材料/任务用 capability_list 等。",
   ].join("\n");
 }
 

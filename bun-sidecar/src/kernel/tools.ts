@@ -126,6 +126,7 @@ export function buildPiCustomTools(
     cowork?: { sessionId: string; sendEvent: CanvasToolContext["sendEvent"] };
   },
 ): ToolDefinition[] {
+  const desktopAvailable = isDesktopAgentAvailable();
   const descriptors: MaxmaToolDescriptor[] = [
     registerRememberMemoryTool(canvas),
     searchMemoriesTool(),
@@ -135,13 +136,13 @@ export function buildPiCustomTools(
     ...(isBrowserAgentAvailable()
       ? [browserNavigateTool(), browserReadTool({ cwd, sessionId: canvas?.sessionId, pathPolicy: canvas?.pathPolicy }), browserActTool()]
       : []),
-    ...(isDesktopAgentAvailable() ? buildDesktopToolDescriptors({ sessionId: canvas?.sessionId, getPermissionMode: canvas?.getPermissionMode }) : []),
+    ...(desktopAvailable ? buildDesktopToolDescriptors({ sessionId: canvas?.sessionId, getPermissionMode: canvas?.getPermissionMode }) : []),
     // Codex 编码对标扩展：deferred 按需加载（不进默认活动工具列表），桌面会话注册且受独立开关控制；
     // 未连接桌面桥（如 token 预算探针纯临时数据目录）时不注册，避免顶破既有 deferred 预算棘轮。
-    ...(isDesktopAgentAvailable() && process.env.MAXMA_TERMINAL_PTY !== "off"
+    ...(desktopAvailable && process.env.MAXMA_TERMINAL_PTY !== "off"
       ? [execCommandTool(getSessionTerminalManager(canvas?.sessionId || "__default__", cwd), cwd), writeStdinTool(getSessionTerminalManager(canvas?.sessionId || "__default__", cwd))]
       : []),
-    ...(isDesktopAgentAvailable() && cwd && process.env.MAXMA_APPLY_PATCH !== "off" && process.env.MAXMA_PATCH_PARSER !== "legacy" ? [codexApplyPatchTool(cwd)] : []),
+    ...(desktopAvailable && cwd && process.env.MAXMA_APPLY_PATCH !== "off" && process.env.MAXMA_PATCH_PARSER !== "legacy" ? [codexApplyPatchTool(cwd)] : []),
     webSearchTool(canvas ? { sessionId: canvas.sessionId } : undefined),
     webFetchTool(canvas ? { sessionId: canvas.sessionId } : undefined),
     ...(canvas ? [askUserTool(canvas)] : []),

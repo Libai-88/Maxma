@@ -59,6 +59,8 @@ export interface PiSessionRecord {
   agentDir?: string;
   /** create_session 的 skills_enabled；M4 信任后热追加项目技能时据此跳过禁用会话。 */
   skillsEnabled?: boolean;
+  /** 会话运行模式（如 'desktop-voice' 语音专用内部会话：不展示在普通会话列表、不落盘）。 */
+  runtimeMode?: string;
   unsubscribe: () => void;
   promptQueue: Promise<void>;
   /** 取消/会话替换时递增，用于跳过尚未开始的排队 prompt。 */

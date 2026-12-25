@@ -130,6 +130,7 @@ export async function handlePiCreateSession(
     cwd,
     agentDir: getAgentDir(),
     skillsEnabled: params?.skills_enabled !== false,
+    ...(params?.runtime_mode === "desktop-voice" ? { runtimeMode: "desktop-voice" } : {}),
     session: undefined as unknown as PiAgentSession,
     unsubscribe: () => {},
     promptQueue: Promise.resolve(),
