@@ -1,16 +1,13 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Composer, ComposerFooter, ComposerPick } from '@/components/ui/composer'
+import { Composer } from '@/components/ui/composer'
 import { CollaborationControls, type CollaborationControlsProps } from './CollaborationControls'
-import { ModelPick } from '@/components/chat/ModelPick'
-import { WorkspacePicker } from '@/components/chat/WorkspacePicker'
 import type { ModelInfo } from '@/types/chat'
 import type { ParsedRef } from '@/utils/references'
 import { safeCopyText } from '@/lib/clipboard'
 import { readDraft, writeDraft } from '@/lib/composerDraft'
 import { api } from '@/api'
-import { MODE_LABELS, MODE_SHORT_LABELS, useSessionPermissionMode } from '@/hooks/useSessionPermissionMode'
 import { useSetting } from '@/hooks/useSetting'
-import { Paperclip, Mic, ChevronsUpDown } from 'lucide-react'
+import { Paperclip, Mic } from 'lucide-react'
 import { StickerPicker, type Sticker as StickerItem } from '@/components/chat/StickerPicker'
 import { StickerManagerDialog } from '@/components/chat/StickerManagerDialog'
 import { useChatStore } from '@/stores/chat'
@@ -46,6 +43,7 @@ import type { WorkspaceTreeEntry } from '@/types/workspace'
 import { useComposerAttachments } from './useComposerAttachments'
 import { useVoiceDictation } from './useVoiceDictation'
 import { ComposerTags } from './ComposerTags'
+import { ComposerFooterBar } from './ComposerFooterBar'
 import { SLASH_COMMANDS, STANDARD_THINKING_VALUES, type SlashCommandDef } from './slashCommandDefs'
 
 export interface ChatInputProps extends Pick<CollaborationControlsProps, 'queued' | 'onClearQueue'> {
@@ -82,7 +80,6 @@ export interface ChatInputProps extends Pick<CollaborationControlsProps, 'queued
 export function ChatInput(props: ChatInputProps) {
   const { sessionId, isStreaming, shellRunning = false, connected, canSend, models, initialProviderId, initialModelName, onSend, onStop, onModelChange, onSlashCommand, onShellCommand, draftEnabled = true, compact = false } = props
   const busy = isStreaming || shellRunning
-  const permission = useSessionPermissionMode(sessionId)
   // R5：当前会话的模型范围以设置页最新值为准；设置页保存后派发
   // maxma:setting-changed，useSetting 会跟着更新，下一次点“下一个模型”就生效，
   // 不必等新建会话。
@@ -749,53 +746,20 @@ export function ChatInput(props: ChatInputProps) {
             onAdjust={adjust}
           />
         )}
-        <ComposerFooter>
-          {compact ? null : sessionId ? <WorkspacePicker sessionId={sessionId} align="start" /> : null}
-          <ModelPick
-            providerId={providerId}
-            modelName={modelName}
-            models={models}
-            thinkingLevel={thinkingLevel}
-            thinkingOptions={thinkingMenuOptions}
-            onThinkingChange={setThinkingLevel}
-            onPick={(pid, name) => { setProviderId(pid); setModelName(name); onModelChange?.(pid, name) }}
-          />
-          {compact ? null : (
-            <button
-              type="button"
-              aria-label="切换到下一个模型"
-              title="切换到下一个可用模型（配置了模型范围时只在范围内循环）"
-              disabled={!sessionId || cyclingModel}
-              onClick={() => void cycleModel()}
-              className={cn('inline-flex size-7 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors duration-fast ease-standard hover:text-foreground disabled:opacity-40', focusRing)}
-            >
-              <ChevronsUpDown className={cyclingModel ? 'size-3.5 animate-pulse' : 'size-3.5'} />
-            </button>
-          )}
-          {/* STATE-001：虚拟模型被选中时，显示**实际应答的物理模型**。
-              不显示的话，用户永远不知道自动路由把他发给了谁。 */}
-          {!compact && routedModel && routedModel.id !== modelName ? (
-            <span
-              className="shrink-0 text-caption text-muted-foreground"
-              title={`自动路由：实际由 ${routedModel.provider}/${routedModel.id} 应答`}
-            >
-              → {routedModel.name || routedModel.id}
-            </span>
-          ) : null}
-          {!compact && sessionId && (
-            <ComposerPick
-              label="权限"
-              shown={MODE_SHORT_LABELS[permission.current ?? 'ask']}
-              value={permission.current ?? 'ask'}
-              options={permission.modes.map((mode) => ({
-                value: mode,
-                label: MODE_SHORT_LABELS[mode],
-                hint: MODE_LABELS[mode],
-              }))}
-              onValueChange={(v) => void permission.change(v as Parameters<typeof permission.change>[0])}
-            />
-          )}
-        </ComposerFooter>
+        <ComposerFooterBar
+          compact={compact}
+          sessionId={sessionId}
+          providerId={providerId}
+          modelName={modelName}
+          models={models}
+          thinkingLevel={thinkingLevel}
+          thinkingOptions={thinkingMenuOptions}
+          onThinkingChange={setThinkingLevel}
+          onPick={(pid, name) => { setProviderId(pid); setModelName(name); onModelChange?.(pid, name) }}
+          cyclingModel={cyclingModel}
+          onCycleModel={() => void cycleModel()}
+          routedModel={routedModel}
+        />
       </div>
     </div>
   )
