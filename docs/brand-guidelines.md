@@ -2,7 +2,7 @@
 
 > **唯一事实源**：本文档定义 Maxma 的品牌身份、视觉规范与声音准则。
 > 代码侧的活规范是 `web/src/night-desk.css`（材质、排版、`nd-*` 结构原语）、
-> `web/src/index.css`（字号与基座）、`web/src/theme-palettes.css`（五套主题）、
+> `web/src/index.css`（字号与基座）、`web/src/theme-palettes.css`（六套主题）、
 > `web/src/solid-glass.css`（语义 token 与浮层材质）。本文档与代码不一致时，以代码为准并回头修订本文档。
 >
 > **v3.0（2026-11-23）**：视觉身份由 Solid Glass 整站玻璃切换为 **Night Desk 夜色工作台**：
@@ -88,19 +88,19 @@ AI 感的根源不是紫色、Inter 或玻璃本身，而是**每一个选择都
 
 ### 2.3 颜色
 
-House palette 是 **Flexoki**，默认 `flexoki-dark`。五套家族为 Flexoki 暖纸、Monochrome 墨白、Everforest 苔原、Kanagawa 墨浪、Camellia 茶花，统一收在 `/appearance`。Monochrome 的浅色为纯白底黑字，深色为纯黑底白字。
+House palette 是 **Graphite 石墨**，默认 `graphite-dark`。六套家族为 Graphite 石墨、Flexoki 暖纸、Monochrome 墨白、Everforest 苔原、Kanagawa 墨浪、Camellia 茶花，统一收在 `/appearance`。石墨用冷中性灰阶拉开「页面 → 纸面 → 浮层」的亮度阶梯（页面 `#0B0D11`，卡片 `#151A22` 约 1.10:1，浮层 `#1C222D` 约 1.20:1），强调色是一枚清亮的蓝；暖纸保留原样。Monochrome 的浅色为纯白底黑字，深色为纯黑底白字。
 
 | 角色 | Dark | Light | 用途 |
 | --- | --- | --- | --- |
-| Ink / background | `#100F0F` | `#FFFCF0` | 页面底、侧栏、顶栏 |
+| Ink / background | `#0B0D11` | `#F5F7FA` | 页面底、侧栏、顶栏 |
 | Paper / surface | `color-mix(background 92%, foreground 8%)` | 同式 | 任务卷宗、表单、列表 |
 | Paper raised | `color-mix(background 87%, foreground 13%)` | 同式 | 浮起的纸、输入底 |
-| Text | `#CECDC3` | `#100F0F` | 主文字 |
-| Muted | `#878580` | `#66655F` | 次级文字，最低 4.5:1 |
-| Brand / action | `#3AA99F` | `#217A72` | 主操作、当前、聚焦 |
-| Success | `#9BB05A` | `#5C741A` | 完成、通过 |
-| Attention | `#D9AE4A` | `#8A6900` | 等待、暂停、警示 |
-| Failure | `#D96C62` | `#AF3029` | 失败、拒绝、破坏性操作 |
+| Text | `#F2F4F8`（17.7:1） | `#0F1218`（17.5:1） | 主文字 |
+| Muted | `#9BA6B5`（7.9:1） | `#55606E`（6.0:1） | 次级文字，最低 4.5:1 |
+| Brand / action | `#4F8FF7`（压字 `#08101E`，6.0:1） | `#2563EB`（压白 5.2:1） | 主操作、当前、聚焦；只做填充，可读强调走 `--link` |
+| Success | `#86D29B` | `#2E7D32` | 完成、通过 |
+| Attention | `#F2B45C` | `#B45309` | 等待、暂停、警示 |
+| Failure | `#F27878` | `#C7352F` | 失败、拒绝、破坏性操作 |
 
 规则：
 
@@ -108,7 +108,7 @@ House palette 是 **Flexoki**，默认 `flexoki-dark`。五套家族为 Flexoki 
 - **禁止紫色、蓝紫渐变、环境径向光晕**；禁止硬编码 `#hex` / `oklch()` / `rgb()`，颜色只从语义 token 来。
 - **强调色彩度上限**：OKLCH chroma ≤ 0.12（暗态彩度高亮件另计）。颜色靠色相区分，不靠饱和度堆亮度——荧光橄榄（`#8DA101`，S 99%）、霓虹粉（`#F15FB4`，S 84%）这类"太鲜艳"的值一律压到 S ≤ 45% 再进 token；改色只降 chroma、不动色相与明度，对比度由 `check-contrast.mjs` 兜底。
 - 状态是 **6px 语义圆点 + 12px 文字**：圆点带颜色，文字用 `--foreground`；不铺状态底色，不做多色胶囊。
-- 语义色文字必须可读：11px 与正文阈值 4.5:1，大字号 3:1；五套家族各自定义状态、语法、图表与撞色 token。
+- 语义色文字必须可读：11px 与正文阈值 4.5:1，大字号 3:1；六套家族各自定义状态、语法、图表与撞色 token。
 - 各套主题的 `--nd-quiet` 与 `--nd-faint` 按各自墨/纸亮度单独定标。
 
 ### 2.4 字体
@@ -216,7 +216,7 @@ House palette 是 **Flexoki**，默认 `flexoki-dark`。五套家族为 Flexoki 
 ### 3.5 外观：材料样本册
 
 - 左侧依次是前端壳层、明暗模式、界面/代码字号、密度与材质控件；右侧是实时对话预览。
-- 五套主题家族全部以卡片平铺展示，每张卡有主色与撞色双色块、名称、英文名和一句说明；奇数末卡横向铺满。
+- 六套主题家族全部以卡片平铺展示（两列三行），每张卡有主色与撞色双色块、名称、英文名和一句说明。
 - 所有预览与色块使用真实 `data-theme` token，不另抄色值。
 
 ### 3.6 长尾页面
@@ -319,3 +319,4 @@ House palette 是 **Flexoki**，默认 `flexoki-dark`。五套家族为 Flexoki 
 | v2.0 | 2026-11-11 | 重写为 React 19 + Tailwind 4 + shadcn(base-nova) + Solid Glass；视觉身份为烟熏玻璃；6 主题收敛 light/dark；Geist |
 | v3.0 | 2026-11-23 | Night Desk：Ink/Paper/Glass 三层，玻璃只给浮层；Newsreader/Noto Serif SC + Geist/Noto Sans SC + Geist Mono；4/6/12 圆角；状态点+词；五套主题改为阅读皮肤；27 Tell 全绿；对比度 0 失败 |
 | v3.1 | 2026-11-23 | P4 收口：106 张矩阵 0 溢出；10/10 Tell 0.0；84/84 键盘；720×450 @2× 无裁切；reduced motion 0 动画、reduced transparency 无 blur；页面级 blur 9→0，cold -8.2%；便携包 244.1MB 冒烟 PASS |
+| v3.2 | 2026-12-26 | 新增 Graphite 石墨家族并设为默认（2.8.28）：冷中性灰阶拉开页面/纸面/浮层层次，强调色改清亮蓝，发丝线 13%→15%、卡片边框不再二次衰减，解决「一整块发糊的黑」与暖棕旧气；生成式 UI 组件卡面化；其余五套家族不变 |

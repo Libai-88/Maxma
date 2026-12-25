@@ -72,13 +72,13 @@ web/src/main.tsx
 - 生成式 UI：`genui/` 包含 `library.tsx`（组件/动作白名单与 schema 提示词）、`segments.ts`（围栏切分与存在性判断）、`ChatGenUiBlock.tsx`、`actionHandler.ts`、`dataSources.ts`、`ChartView.tsx`、`chartGeometry.ts`。
 - 样式层顺序在 `index.css` 固定：
   1. `solid-glass.css` — 基础 token、材质、动效、层级
-  2. `theme-palettes.css` — 五套主题家族 × 浅/深共 10 组语义 token
+  2. `theme-palettes.css` — 六套主题家族 × 浅/深共 12 组语义 token
   3. `night-desk.css` — 默认纸面材质覆盖，浮层保留玻璃
   4. `kanna.css` — Kanna 壳层（`.kanna-shell`）与共享界面风格选择器
   5. `liquid-glass.css` — 可选液态材质，仅 `<html data-material="liquid">` 命中
   6. `page-shell.css`、`markdown.css` — 页面壳与正文排版
 - 界面壳层：`lib/frontend.ts` 管理 `kanna`（默认）/ `classic` 两套壳层，写入 `<html data-frontend>`；`stores/frontend.ts` 同步本地缓存并通过 `/api/ui-preferences` 保存到数据目录。两套壳层共享同一后端、会话与主题 token；外观页 `FrontendPicker`、侧栏底部入口与命令面板均可切换。
-- 主题：`lib/theme.ts` 是唯一入口，支持五套家族与浅/深两态，默认 `flexoki-dark`，存储键 `maxma.theme`。
+- 主题：`lib/theme.ts` 是唯一入口，支持六套家族与浅/深两态，默认 `graphite-dark`（2.8.28 起），存储键 `maxma.theme`。
 - 材质：`lib/material.ts` 管理 `paper`（默认）/ `liquid`，与主题正交。
 - 密度：`lib/density.ts` 管理 `comfortable` / `compact`，只影响纵向节奏。
 - 字号：`lib/typography.ts` 管理界面与代码各四档缩放，写入 `data-ui-scale` / `data-code-scale`；首帧由 `public/theme-boot.js` 同步。

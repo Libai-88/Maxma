@@ -528,3 +528,57 @@ v2.8.19 里 `voiceAgentClient` 恒定发 `thinking: 'off'`（注释写着「思�
 1. **Linux CI 路径假设**：新单测里写死 `C:\...` 路径，Linux 上 `path.dirname` 按 POSIX 语义解析，标准路径判定失效、3 条断言误报。测试路径一律用 `path.join(path.resolve(os.tmpdir(), ...))` 构造。
 2. **覆盖率闸门要求 kernel 新模块必须分类**：新增 `kernel/skills-prompt.ts` 未进 `scripts/check-core-coverage.sh` 的 CORE/DEBT 名单，CI 直接红（`kernel 下有未分类模块`）。实测该模块行覆盖 100%，已加入 CORE（现 58 项）。
 3. **github.com:443 临时不通时的替代通道**：本机 `github.com:443` 连接超时/重置（`api.github.com`、`ssh.github.com`、`github.com:22` 可达但无已注册 SSH key），`git push` 连续失败。改用 `gh api -X PUT contents/...` 直接提交；首次把工作区 CRLF 内容原样提交导致 shell 脚本变 CRLF（bash 逐词解析名单会把 `\r` 粘在名字上），随即按仓库 autocrlf 规范化后的 LF 内容重提。远程提交对象在本地按 tree/parent/author(+0800 时区)/committer/message 字节级重建后校验 SHA 完全一致，再 `git update-ref` 对齐，最终 `main` 与 `origin/main` 同为 `fbaf9d7a`、`git status --short` 为空。
+
+---
+
+## 14. 前端视觉、生成式 UI 与抽屉聚焦修复（v2.8.28）
+
+### 14.1 需求与体检（先量，再改）
+
+用户反馈：生成式 UI 显得劣质；前端颜色层次差、有「模糊感」；主题配色老旧，不如主流 agent 桌面端；同时继续抓前端 GUI 稳定性。本轮先用真实 Electron 探针 + 视觉回归取证，避免凭感觉换皮：
+
+| 疑点 | 实测 | 结论 |
+|---|---|---|
+| 字体回落导致中文发糊？ | `document.fonts` 含 `Noto Sans SC Variable` 且已 loaded；`font-family` 为 `"Geist Variable", "Noto Sans SC Variable", …`；明暗两套实测一致 | **排除**，字体链路正常 |
+| 层次为什么糊？ | 旧默认 `flexoki-dark`：页面 `#100F0F` vs 卡片 `#171614` 仅 **1.06:1**、vs 侧栏纸面 1.03:1、vs 浮层 1.15:1；发丝线 = 前景 13% 透明（≈1.55:1），卡片边框还二次衰减到 76% | **主因**：一整块近同色的暖黑，边界靠一条几乎看不见的线 |
+| 为什么显得老旧？ | 暖棕黑底 + 全侧栏青绿图标的组合偏终端旧感；主流桌面端多为冷中性灰阶 + 单一清亮强调色 | 色相与明度策略问题，不是单个色值问题 |
+| 生成式 UI 为什么劣质？ | `genui/library.tsx`：Metric 是 `border-y` 裸行、Table 只有上下两条线无卡片无悬停、Title 就是一行普通字、List 用默认圆点、ChoiceGroup 是小胶囊；ChartView 无网格无卡片 | **实锤**：组件本身没有设计语言 |
+| 稳定性硬伤 | 视觉回归 `focusedOnOpen:false`、窄窗 `focused:false`：会话抽屉打开后键盘进不去搜索框 | 真 bug，见 14.4 |
+
+### 14.2 落地方案
+
+1. **新增并默认「石墨 Graphite」家族**（`theme-palettes.css` 两组、`theme.ts` 入 `THEME_FAMILY_IDS` 首位、`DEFAULT_THEME='graphite-dark'`、`theme-boot.js` 同步白名单与兜底；旧两态值 `light/dark` 迁移到 `graphite-*`；其余五套家族原样保留）。
+   - 深色层次：页面 `#0B0D11` → 侧栏 `#0E1116` → 纸面 `#151A22`（1.10:1）→ 浮层 `#1C222D`（1.20:1）。
+   - 文字：主文 `#F2F4F8`（17.7:1）、次文 `#9BA6B5`（7.9:1，与卡片 7.2:1）；`--nd-quiet/--nd-faint` 单独定标（76/70%；浅色 70/64%）。
+   - 强调色：深 `#4F8FF7`（压字 `#08101E`，6.0:1）/ 浅 `#2563EB`（压白 5.2:1），正文强调走 `--link` `#7FB1FF` / `#1D4ED8`；OKLCH chroma 0.169/0.215 ≤ 0.22，HSL 色相约 220° 不触紫线。
+2. **层次与材质收口**：发丝线 13%→15%、强线 22%→26%；`.bg-card/.bg-sidebar/.glass-panel` 边框用完整 `--nd-rule`（不再二次衰减）；侧栏右边线、当前导航项主色淡染 + 主色图标、新对话按钮发丝边、用户气泡主色淡染 + 同色发丝线、输入框内描边 0.5px/18% → 1px/14%；弹层模糊不新增。
+3. **生成式 UI 卡片化**（`genui/library.tsx` + `genui/ChartView.tsx`，schema 与提示词零变动）：
+   - Metric：纸面 KPI 卡（caption 标签 / `text-display` 等宽粗数字 / 说明）；Title：左侧 3px 主色书签条 + `subtitle` 600；Table：圆角纸面卡 + sunken 表头 + 行悬停 + 数字列等宽右感；List：无序主色圆点、有序数字徽章；ChoiceGroup：纵向选项卡（序号 + 右箭头，悬停箭头轻推）；BarChart：卡片 + 四条参考线 + 双向留白 + 圆角柱 + 峰值摘要；LineChart：卡片 + 虚线网格 + 渐变面积 + 最低/最高注脚；全部卡片 `animate-in fade-in slide-in-bottom`（全局 reduced-motion 已有 `animation:none !important` 兜底）。
+   - `GenUiSpikeView` 增加「离线样张」按钮与 `?sample=1`，不连模型就能预览全套组件，也作为视觉验收固定输入。
+4. **抽屉聚焦修复**：见 14.4。
+
+### 14.3 验证（实机 + 守卫）
+
+| 项 | 结果 |
+|---|---|
+| 颜色守卫 | `check-contrast` 136/136（12 组主题）；`check-no-purple` 21 个 CSS 0 命中；`check-chroma` 208 个强调色全 ≤0.22；`check-accent-text` 244 文件 0 命中 |
+| 前端守卫 | `check-hardcoded-colors` 222 TSX 0；`check-spacing` 222 TSX 全过；`check-motion-guard` 通过；`check-type-scale` 无新增（仅历史 companion-panel/sky-steps/voice-stage 存量） |
+| `web` | `tsc --noEmit` 0 错；`bun test` 782 pass / 0 fail |
+| Electron 探针（真实渲染） | `data-theme=graphite-dark` 生效；token 读回 `#0b0d11/#f2f4f8/#151a22/#4f8ff7`；字体栈含 Noto Sans SC Variable；抽屉聚焦探针 `focused:true`、`activeElement=input[aria-label="搜索会话"]`、`state=open` |
+| 截图取证 | `dist/probe-new/`：旧 `artifacts/visual/2026-12-25/chat-empty.png`（暖纸旧观感）vs 新 `home-dark.png`、`appearance-dark-full.png`、`appearance-light-full.png`、`genui-dark-full.png`、`genui-light-full.png`（全组件离线样张） |
+| 视觉回归（Electron 真窗） | 第二次 `verify-ui-visual.mjs`：**会话抽屉键盘自检通过**（打开即聚焦、匹配 1/2、回车收起；窄窗「打开即聚焦、Esc 两级」），斜杠菜单 / 命令面板键盘路径全过；唯一失败项为离线连不上 Smithery 的 `/mcp/registry` 2 条 console error（环境噪声，基线已有） |
+| 其余套件 | `bun-sidecar` 823 pass / 1 skip、`tsc --noEmit` 0 错；`bun-backend` 839 pass；`desktop` node 84 pass + bun 专项 23 pass；`verify-theme-first-paint.mjs` 六套家族（12 组明暗）首帧与最终态全通过 |
+
+### 14.4 纠错（写下来避免重犯）
+
+1. **首版抽屉焦点修复无效**：第一版只补了 `mounted` 依赖，实机视觉回归仍 `focusedOnOpen:false`。真因有两层：① 抽屉懒加载，首开时 `open` 已为 true 而组件尚未挂载；② `usePresence` 首次渲染以 `state='closed'` 挂载（容器带 `inert`），下一帧才翻 `open`。`setTimeout(0)` 抢在翻状态前调 `focus()`，`inert` 容器里的输入框收不到焦点，且之后没有依赖变化重试。第二版改为 `state === 'open'` 才聚焦并保留 `mounted`，Electron 探针与视觉回归均通过。
+2. **无头探针里 `window.scrollTo` 无效**：页面滚动在内部 `.app-scroll` 容器上；取长页截图应直接把窗口调高（`size:[1440,2350]`），不是滚 `window`。
+3. **文档脚本替换要核对 CRLF**：`design-system.md` 的表格行替换因换行符不一致静默未生效，需用 `Edit` 精确替换后复查（已补 `| Graphite | 石墨 |` 行）。
+4. **视觉回归的 `console error` 含离线噪声**：本机访问不到 Smithery 时 `[api] /mcp/registry` 会按预期 `console.warn`（插件市场页面已有内联错误态），属环境现象、非本轮代码缺陷；抽屉键盘路径是本轮唯一真实失败项。
+5. **`verify-theme-first-paint.mjs` 的日志变量作用域**：把固定的「5 套」改成动态后，汇总行误用了 `readThemeIds()` 内的局部变量 `families`，导致真实 12 组全部通过却以 `families is not defined` 报错退出；改为 `themes.length / 2` 后退出码 0，输出「6 套主题首帧与最终态全部通过」。改脚本也要实跑一次再宣称通过。
+
+### 14.5 收口
+
+- 代码提交：`feat(ui): 新增默认石墨主题、卡片化生成式 UI 并修抽屉聚焦`；文档/升版提交：`docs(release): 升版 v2.8.28（石墨主题与生成式 UI）并记录收口`。
+- 版本：`version.py` / `web/package.json` / `desktop/package.json` 2.8.28；`api/data/news.yaml` 117 条（顶部新增 `graphite-theme-genui-cards-and-drawer-focus-fix`）。
+- 便携版：`pwsh -File .\build-desktop-portable.ps1` → `dist/electron-portable/MaxmaHere-2.8.28-portable-x64.zip`；冒烟后用 `D:\Maxma\voice-models` 拷回 `win-unpacked\resources\maxma\data\voice-models`（冒烟会清空该目录）。
