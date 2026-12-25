@@ -115,9 +115,9 @@ export function OrbView({ status = 'idle', orbAnchor = { x: 0, y: 0 }, onExpand,
               </filter>
               {/* 云体不是纯白：顶部偏暖、底部收进一点青，深色桌面上才有"受光"的方向 */}
               <radialGradient id="companion-cloud-fill" cx="38%" cy="26%" r="82%">
-                <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.98" />
-                <stop offset="52%" stopColor="#E8E9E4" stopOpacity="0.94" />
-                <stop offset="100%" stopColor="#B9C6C2" stopOpacity="0.9" />
+                <stop offset="0%" stopColor="var(--orb-cloud-hi)" stopOpacity="0.98" />
+                <stop offset="52%" stopColor="var(--orb-cloud-mid)" stopOpacity="0.94" />
+                <stop offset="100%" stopColor="var(--orb-cloud-low)" stopOpacity="0.9" />
               </radialGradient>
             </defs>
             <g filter="url(#companion-cloud-goo)" fill="url(#companion-cloud-fill)">
@@ -135,7 +135,7 @@ export function OrbView({ status = 'idle', orbAnchor = { x: 0, y: 0 }, onExpand,
         <svg className="companion-orb-hold-ring" viewBox="0 0 64 64" aria-hidden="true">
           <circle
             cx="32" cy="32" r="29" fill="none"
-            stroke="rgba(91, 201, 190, 0.9)" strokeWidth="2" strokeLinecap="round"
+            stroke="var(--orb-ring)" strokeWidth="2" strokeLinecap="round"
             strokeDasharray={RING_CIRCUMFERENCE}
             strokeDashoffset={holding ? 0 : RING_CIRCUMFERENCE}
             style={{ transition: holding ? `stroke-dashoffset ${ORB_HOLD_MS}ms linear` : 'stroke-dashoffset 160ms ease-out' }}

@@ -3,6 +3,11 @@
   /* 语音态品牌光：一处定义，云与语音条共用同一色相，避免"两个青"。 */
   --orb-voice: 91, 201, 190;
   --orb-voice-strong: 58, 169, 159;
+  /* 云体受光渐变与长按进度环：颜色只在这里定义，OrbView.tsx 只引用变量（硬编码色守卫要求） */
+  --orb-cloud-hi: #ffffff;
+  --orb-cloud-mid: #e8e9e4;
+  --orb-cloud-low: #b9c6c2;
+  --orb-ring: rgba(91, 201, 190, 0.9);
 }
 
 /* 悬浮球态必须把 html/body 背景清透明：否则不透明 body 会在圆窗外四角铺出深色方块 */
