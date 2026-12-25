@@ -2,12 +2,13 @@
 
 > 本文件是项目唯一索引，记录现行结构、入口、契约与命令，不记录历史验收或发布流水。
 > 改动触及目录结构、入口、契约、命令、版本或文档清单时，同步更新本文。
-> 当前版本：`v2.8.16`（`version.py`）。架构总览见 [docs/00-当前架构.md](docs/00-当前架构.md)，构建与产物位置见 [dev_docs/build-and-artifacts.md](dev_docs/build-and-artifacts.md)。
+> 当前版本：`v2.8.17`（`version.py`）。架构总览见 [docs/00-当前架构.md](docs/00-当前架构.md)，构建与产物位置见 [dev_docs/build-and-artifacts.md](dev_docs/build-and-artifacts.md)。
 
 ## 入口
 
 - [CONTEXT.md](CONTEXT.md) — 已拍板的领域词汇（资料/本会话/已收藏、工作区、项目任务）
 - [语音输入、液态悬浮球与桌面语音控制工程计划](.openbitfun/plans/voice-companion-and-desktop-control.plan.md) — VP-00～VP-04 进度台账、接口契约、动效与打包规范
+- [成本与效率审计（含提示词价值账本）](.openbitfun/plans/cost-and-efficiency-audit-2026-12-25.md) — 每轮固定开销的逐段/逐工具拆账、与上游 Pi 的逐字对照、可关闭项与待验证清单
 - [README.md](README.md) — 安装、启动与使用入口
 - [docs/00-当前架构.md](docs/00-当前架构.md) — 当前架构与数据流
 - [docs/security-contract.md](docs/security-contract.md) — 安全边界
