@@ -469,3 +469,50 @@ v2.8.19 里 `voiceAgentClient` 恒定发 `thinking: 'off'`（注释写着「思�
 - 推送后 `Frontend` workflow 在「Brand color guard」挂了：`web/src/components/companion/OrbView.tsx` 里云体径向渐变 3 个 `stopColor`（#FFFFFF/#E8E9E4/#B9C6C2）和长按进度环 `stroke="rgba(91, 201, 190, 0.9)"` 是硬编码色（上一轮悬浮球云体上线时漏跑守卫）。修法：`web/src/companion-orb.css` 的 `:root` 新增 `--orb-cloud-hi/mid/low` 与 `--orb-ring`，OrbView 只引用变量；`check-hardcoded-colors.mjs` 222 个 TSX 全过、间距守卫过、web typecheck 0 错。外观不变（同一组色值），只是挪到 CSS 变量。
 - CI 最终 5 项全绿（Frontend / Sidecar (Bun) / Bun Backend / Build Verify / Security Checks，HEAD `2e893703`）。
 - 重搭 2.8.26 便携版（含该修复）：`MaxmaHere-2.8.26-portable-x64.zip` 462,390,256 字节，sha256 `e025874a…`，19101 条目、0 voice-models；便携冒烟 PASS（v2.8.26 / news 115 条 / externals 139 项 0 缺失）；冒烟后已把 `D:\Maxma\voice-models`（16 文件 502,119,421 字节）重新拷回 `win-unpacked\resources\maxma\data\voice-models` 供开发机直接体验。
+---
+
+## 13. 云朵悬浮球 + 控件状态表 + 提示词成本审计（v2.8.27，2026-12-25）
+
+### 13.1 Task#35 悬浮球云朵（声压联动）
+
+- `web/src/components/companion/OrbView.tsx` 重写为云朵 SVG（goo 滤镜 `#companion-cloud-goo`、三层云体 fill、高光外层 `<g>`），新增 `level` prop；`web/src/companion-orb.css` 用 `--orb-level` 驱动鼓起 `scale(1+lvl*0.09)`、波速 `calc(2.1s - lvl*0.7s)`、aura/gloss 透明度；`OrbRoot.tsx` 把语音事件 `rms` 传入。长按 550ms 蓄力环、拖拽、右键菜单、`ORB_HOLD_MS` 导出均不变。
+- 验证：无头 Edge 渲染 `dist/orb-preview/orb-states-{dark,light}.png`（idle / listening 0.16 / speaking 0.62 / holding 四态），肉眼确认云体明暗层次、发声点亮与蓄力环；web 守卫（硬编码色/间距/动效）222 TSX 通过，web 782 项全过、tsc 0 错。
+
+### 13.2 Task#36 控件表信息升级（SoM A/B 拉出真实差距）
+
+- `desktop/helper/UiaControls.cs`：补 `HeaderItem→header`、`SplitButton→splitbtn`（Win11 资源管理器列头实测为 SplitButton）；整棵 `ScrollBar` 子树跳过（滚动小按钮名字与方向相反，滚动统一走 `desktop_act scroll`）；采集 `disabled/focus/selected/expanded/readonly`，`DiffRow.State` 固定顺序 `on/off, sel, exp, dis, ro, foc, out`。
+- `bun-sidecar/src/tools/desktop.ts`：控件表第 5 列 `|v=`（只读 edit 不输出值），表头补状态图例与滚动方向；`desktop-helper.exe` 重编 sha256 `92250878…`，6 项自检全 ok。
+- A/B（`auto/deepseek-v4.1-flash`，17 题真窗口 fixture × 3 次）：旧表 **45/51=88.2%**（6 错全在列头附近）→ 新表 **51/51=100%**；单次 promptTokens ≈ 1057→1168（+10.5%），tableChars 1186→1407；一次错误点击省掉的是一整轮模型调用，净赚。报告 `dist/som-pilot/report-{old,new}.json`。
+
+### 13.3 Task#37 成本审计补盲 + 去冗余（本轮最大发现）
+
+**盲区**：之前 `real-request-budget.test.ts` 抓真实请求时传了 `skills_enabled:false`，而真实桌面会话默认开技能。实测（干净随包 bundle + 空 home，skills 开启）默认请求系统提示词 **12,045 字符**，其中 Pi 原生技能 XML 块 **4,923 字符（41%）**——每个技能 5 行 `<skill>/<name>/<description>/<location>/</skill>`，绝对路径逐条重复。上游 Pi 默认同样渲染技能，但「随包 20 个技能」是 Maxma 自己的增量，这笔钱此前完全没记账。
+
+**修法（零能力删减、上游源码零改动）**：新增 `bun-sidecar/src/kernel/skills-prompt.ts`，用官方 `before_agent_start` 钩子原地改 `systemPromptOptions`：`skills=[]` + 自定义 section `maxma_skill_catalog`（`hidden:true` 内联扩展）。目录按根目录分组、一条技能一行 `- 名字：描述`，路径按 `<根>\<名字>\SKILL.md` 还原（嵌套才单列相对路径），超长描述按从句边界截断到 220 字符；20 个随包技能全部保留、按名排序稳定。
+
+| 口径（系统提示词字符数） | 修前 | 修后 | 变化 |
+|---|---|---|---|
+| 随包干净环境（20 随包技能） | 12,045 | **8,212** | −3,833（−31.8%）；技能块 4,923→1,409 |
+| 本开发机（额外 30 个 `~/.agents/skills`） | 30,359 | **15,088** | −15,271（−50.3%）；技能块 ~21,300→6,397 |
+| 干净人格提示词（`buildPersonaSystemPrompt`） | 4,531 | **4,212** | −319（MAXMA/AGENTS/research/genui/canvas/deck 重复句合并） |
+| 真实请求工具 | 18 个 / 10,758 | 18 个 / 10,758 | 不变（10 个直挂工具描述逐条审过，已是信息下限，未删） |
+
+- 守卫：`real-request-budget.test.ts` 新增「skills 开启」真实请求用例（系统提示词 ≤8,300；`<available_skills>` 不出现、20 个技能名全在），原用例人格上限 4,545→4,300；新增 `tests/skills-prompt.test.ts` 7 条；`token-budget-baseline.json` 已 `--write` 收紧（systemPrompt 4,700→4,212）。
+- 审计口径纠偏：模块级提示词（不含 SOUL 与随包技能目录）约 2,075 字符，与上游 2,714 相比并未更贵；倍数来自 ①用户自选人格 ②随包技能目录（已压到 1,409）③18 个工具中的 14 个新动作。
+
+### 13.4 收口验证（v2.8.27）
+
+| 项 | 结果 |
+|---|---|
+| `bun-sidecar` `bun test` + `tsc --noEmit` | 823 pass / 1 skip / 0 fail（+8）；tsc 0 错 |
+| `bun-backend` `bun test` | 839 pass / 0 fail |
+| `web` `bun test` + `tsc --noEmit` + 3 项守卫 | 782 pass / 0 fail；tsc 0 错；守卫全过 |
+| `desktop` `node --test`（22 文件）+ `bun test` 专项 | 84 pass / 23 pass / 0 fail |
+| 消息抓包复测 | 随包 8,212 字符、开发机 15,088 字符，均无 `<available_skills>` |
+
+### 13.5 纠错（写下来避免重犯）
+
+1. 成本审计只抓「关技能」的请求会漏掉默认请求 41% 的体量——守卫必须按**用户默认设置**抓包，特例（关技能/语音会话）才另测。
+2. `buildExtensionFactories(opts, mcpScope)` 的 `projectTrusted` 在 `mcpScope` 参数里，不在函数作用域；直接写 `projectTrusted` 会 ReferenceError，导致所有真实建会话失败（单测立刻红）。
+3. Pi 技能跳过判断按根目录做：非标准嵌套路径（`<根>/pack/<name>/SKILL.md`）必须先匹配已知根目录再算相对路径，否则会被拆成两个根。
+4. 同名技能跨根目录会各出现一次，目录里需要全局按名字去重。
