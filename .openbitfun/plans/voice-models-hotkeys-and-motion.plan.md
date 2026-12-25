@@ -516,3 +516,15 @@ v2.8.19 里 `voiceAgentClient` 恒定发 `thinking: 'off'`（注释写着「思�
 2. `buildExtensionFactories(opts, mcpScope)` 的 `projectTrusted` 在 `mcpScope` 参数里，不在函数作用域；直接写 `projectTrusted` 会 ReferenceError，导致所有真实建会话失败（单测立刻红）。
 3. Pi 技能跳过判断按根目录做：非标准嵌套路径（`<根>/pack/<name>/SKILL.md`）必须先匹配已知根目录再算相对路径，否则会被拆成两个根。
 4. 同名技能跨根目录会各出现一次，目录里需要全局按名字去重。
+
+### 13.6 收口产物
+
+- 提交链：`2142f937`（代码）→ `c316526f`（文档+升版）→ `7d38d171`（单测跨平台）→ `e0d3b467`/`fbaf9d7a`（新增 kernel 模块进 CORE 覆盖率名单，经 REST API 提交，原因见 13.7）。
+- CI 五项全绿于 `fbaf9d7a`：Frontend / Sidecar (Bun) / Bun Backend / Build Verify / Security Checks。
+- 便携版：`dist/electron-portable/MaxmaHere-2.8.27-portable-x64.zip`，468,764,018 字节，19,101 条目，0 voice-models；sha256 `ef2cde0f925803c549f558d26c6b9696c92b4b02bb8ed99cfe6f8e98988a7347`；便携冒烟 PASS（v2.8.27 / news 116 条 / externals 139 项 0 缺失 / 内置免费模型 5 个 / 贴纸 328）。冒烟后已把 `D:\Maxma\voice-models`（16 文件 502,119,421 字节）拷回 `win-unpacked\resources\maxma\data\voice-models` 供开发机直接体验。
+
+### 13.7 纠错（收口途中的新鲜坑）
+
+1. **Linux CI 路径假设**：新单测里写死 `C:\...` 路径，Linux 上 `path.dirname` 按 POSIX 语义解析，标准路径判定失效、3 条断言误报。测试路径一律用 `path.join(path.resolve(os.tmpdir(), ...))` 构造。
+2. **覆盖率闸门要求 kernel 新模块必须分类**：新增 `kernel/skills-prompt.ts` 未进 `scripts/check-core-coverage.sh` 的 CORE/DEBT 名单，CI 直接红（`kernel 下有未分类模块`）。实测该模块行覆盖 100%，已加入 CORE（现 58 项）。
+3. **github.com:443 临时不通时的替代通道**：本机 `github.com:443` 连接超时/重置（`api.github.com`、`ssh.github.com`、`github.com:22` 可达但无已注册 SSH key），`git push` 连续失败。改用 `gh api -X PUT contents/...` 直接提交；首次把工作区 CRLF 内容原样提交导致 shell 脚本变 CRLF（bash 逐词解析名单会把 `\r` 粘在名字上），随即按仓库 autocrlf 规范化后的 LF 内容重提。远程提交对象在本地按 tree/parent/author(+0800 时区)/committer/message 字节级重建后校验 SHA 完全一致，再 `git update-ref` 对齐，最终 `main` 与 `origin/main` 同为 `fbaf9d7a`、`git status --short` 为空。
