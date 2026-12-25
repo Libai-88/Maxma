@@ -57,6 +57,7 @@ export function useLiveVoice({ chat }: { sessionId?: string; chat: LiveChatPort 
   const streamRef = useRef<MediaStream | null>(null)
   const nodeRef = useRef<AudioWorkletNode | null>(null)
   const micOpenRef = useRef(false)
+  const captureWatchdogRef = useRef<number | null>(null)
   const bufRef = useRef(new SpeechSentenceBuffer())
   const turnIdRef = useRef('')
   const spokenLenRef = useRef(0)
@@ -99,6 +100,10 @@ export function useLiveVoice({ chat }: { sessionId?: string; chat: LiveChatPort 
 
   const releaseMic = useCallback(() => {
     micOpenRef.current = false
+    if (captureWatchdogRef.current !== null) {
+      window.clearTimeout(captureWatchdogRef.current)
+      captureWatchdogRef.current = null
+    }
     nodeRef.current?.disconnect()
     nodeRef.current = null
     streamRef.current?.getTracks().forEach((t) => { try { t.stop() } catch { /* 已停 */ } })
@@ -137,7 +142,9 @@ export function useLiveVoice({ chat }: { sessionId?: string; chat: LiveChatPort 
     const node = new AudioWorkletNode(ctx, 'maxma-pcm')
     const mute = ctx.createGain()
     mute.gain.value = 0
+    let heardChunks = 0
     node.port.onmessage = (e: MessageEvent<ArrayBuffer>) => {
+      heardChunks++
       if (micOpenRef.current && sessionKeyRef.current === key) bridge?.pushAudio(key, e.data)
     }
     source.connect(node)
@@ -148,8 +155,21 @@ export function useLiveVoice({ chat }: { sessionId?: string; chat: LiveChatPort 
     nodeRef.current = node
     micOpenRef.current = true
     void ctx.resume().catch(() => {})
+    // 采集自检：麦克风即使没人说话也会持续产帧，1.8 秒零帧只可能是采集链路失效。
+    // 宁可明确报错，也不要留一个「话筒亮着、说话没反应」的静默空转状态。
+    captureWatchdogRef.current = window.setTimeout(() => {
+      captureWatchdogRef.current = null
+      if (heardChunks > 0 || !mountedRef.current) return
+      if (!micOpenRef.current || sessionKeyRef.current !== key) return
+      releaseMic()
+      void bridge?.stopLiveVoice?.(key)
+      if (mountedRef.current) {
+        setPhase('idle')
+        setErrorMessage('麦克风已打开，但 1.8 秒内没有采集到任何音频。请确认系统默认输入设备是你要用的麦克风、没有被其他程序独占，然后重新开启实时语音。')
+      }
+    }, 1800)
     return true
-  }, [bridge])
+  }, [bridge, releaseMic])
 
   const stop = useCallback(() => {
     const key = sessionKeyRef.current
