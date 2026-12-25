@@ -16,7 +16,7 @@
   function read(key) {
     try { return localStorage.getItem(key); } catch (e) { return null; }
   }
-  var FAMILIES = ['flexoki', 'mono', 'everforest', 'kanagawa', 'camellia'];
+  var FAMILIES = ['graphite', 'flexoki', 'mono', 'everforest', 'kanagawa', 'camellia'];
   var LEGACY_FAMILIES = {
     primrose: 'camellia',
     sakura: 'camellia',
@@ -30,10 +30,10 @@
   var mode = '';
   // 与 lib/theme.ts 的 resolveStoredTheme 同规则。
   if (storedTheme === 'light') {
-    family = 'flexoki';
+    family = 'graphite';
     mode = 'light';
   } else if (storedTheme === 'dark') {
-    family = 'flexoki';
+    family = 'graphite';
     mode = 'dark';
   } else {
     var match = String(storedTheme).match(/^([a-z]+)-(light|dark)$/);
@@ -43,7 +43,7 @@
     }
   }
   if (FAMILIES.indexOf(family) < 0 || !mode) {
-    family = 'flexoki';
+    family = 'graphite';
     mode = 'dark';
   }
   var theme = family + '-' + mode;

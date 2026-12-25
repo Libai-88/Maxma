@@ -1,5 +1,5 @@
 /*
- * Maxma 内置主题调色板：五套家族 × 浅色 / 深色。
+ * Maxma 内置主题调色板：六套家族 × 浅色 / 深色。
  *
  * 每一套都定义完整的语义层：纸面、浮层、边框、正文与次要文字、主色、
  * 链接、状态、代码语法、图表、撞色与 Solid Glass 材质 token。组件只读语义变量，
@@ -8,6 +8,212 @@
  * 对比度目标：正文 ≥ 7:1，次要文字、链接、按钮字、状态与语法文字 ≥ 4.5:1。
  * 撞色与主色分离，只在徽章、状态点、图表第二系列等小面积出现。
  */
+
+/* 石墨 · 浅色 — Graphite
+ *
+ * 2.8.28 新增的默认家族。上一代默认「暖纸」的层次差距只有 1.03–1.15:1
+ * （页面 #100F0F 与卡片 #171614 几乎同色），整屏靠一条 13% 白的发丝线分隔，
+ * 看起来就是一整块发灰的黑。这一套用冷中性灰阶把「页面 / 纸面 / 浮层」
+ * 拉开成清楚的亮度阶梯，强调色只留一枚清亮的蓝：主色只做填充，可读强调走 --link。 */
+[data-theme="graphite-light"] {
+  --color-scheme: light;
+  --background: #F5F7FA;
+  --foreground: #0F1218;
+  --panel: #FFFFFF;
+  --card: #FFFFFF;
+  --card-foreground: #0F1218;
+  --popover: #FFFFFF;
+  --popover-foreground: #0F1218;
+  --primary: #2563EB;
+  --primary-foreground: #FFFFFF;
+  --secondary: #EAEDF2;
+  --secondary-foreground: #0F1218;
+  --muted: #EEF1F5;
+  --muted-foreground: #55606E;
+  --accent: #EAEEF4;
+  --accent-foreground: #0F1218;
+  --destructive: #C7352F;
+  --border: rgba(15, 18, 24, 0.10);
+  --input: rgba(15, 18, 24, 0.16);
+  --ring: #2563EB;
+
+  --glass-rim: oklch(1 0 0 / 90%);
+  --glass-inner: oklch(1 0 0 / 35%);
+  --glass-edge: oklch(0.18 0.01 264 / 10%);
+  --popover-edge: oklch(0.18 0.01 264 / 20%);
+  --popover-under: oklch(0.18 0.01 264 / 16%);
+  --glass-shade: oklch(0 0 0 / 24%);
+  --glass-contact: oklch(0 0 0 / 5%);
+  --glass-lift: oklch(0 0 0 / 12%);
+  --glass-control: oklch(1 0 0 / 62%);
+  --glass-control-rim: oklch(1 0 0 / 85%);
+  --glass-state: oklch(0.5461 0.2152 262.9 / 8%);
+  --glass-state-rim: oklch(1 0 0 / 85%);
+  --glass-state-edge: oklch(0.18 0.01 264 / 12%);
+  --glass-state-armed: oklch(0.5461 0.2152 262.9 / 20%);
+  --hover: oklch(0.18 0.01 264 / 8%);
+  --hover-faint: oklch(0.18 0.01 264 / 4.5%);
+  --primary-solid: 88%;
+  --primary-rim: oklch(1 0 0 / 30%);
+  --primary-under: oklch(0 0 0 / 40%);
+  --primary-inner: oklch(1 0 0 / 8%);
+  --primary-edge: oklch(0.5461 0.2152 262.9 / 30%);
+  --field: oklch(1 0 0 / 70%);
+  --field-rim: oklch(1 0 0);
+  --field-edge: oklch(0.18 0.01 264 / 12%);
+  --well-shade: oklch(0 0 0 / 12%);
+  --well-rim: oklch(1 0 0 / 85%);
+  --focus-line: oklch(0.5461 0.2152 262.9 / 50%);
+  --knob: oklch(1 0 0);
+  --knob-shade: oklch(0 0 0 / 30%);
+  --mark-solid: 84%;
+  --mark-rim: oklch(1 0 0);
+  --mark-edge: oklch(0.18 0.01 264 / 20%);
+  --mark-line: oklch(0.18 0.01 264 / 30%);
+  --light-1: oklch(0.5461 0.2152 262.9 / 6%);
+  --light-2: oklch(0.5553 0.1455 49.0 / 8%);
+  --light-3: oklch(0.5461 0.2152 262.9 / 4%);
+
+  --brand: #2563EB;
+  --brand-foreground: #FFFFFF;
+  --brand-muted: oklch(0.5461 0.2152 262.9 / 12%);
+
+  --link: #1D4ED8;
+  --code-inline: #B4441F;
+  --syn-keyword: #1D5FC4;
+  --syn-string: #4E7415;
+  --syn-number: #A14A18;
+  --syn-name: #1F5FA8;
+
+  --success: #2E7D32;
+  --status-running: #55606E;
+  --status-done: #1D4ED8;
+  --status-interrupted: var(--clash);
+  --status-warn: #8A5A00;
+
+  --chart-1: #2563EB;
+  --chart-2: #C2662B;
+  --chart-3: #0F8A7E;
+  --chart-4: #8A6D1D;
+  --chart-5: #B04A6E;
+
+  --sidebar: #EDF0F4;
+  --sidebar-foreground: #0F1218;
+  --sidebar-primary: #2563EB;
+  --sidebar-primary-foreground: #FFFFFF;
+  --sidebar-accent: #E1E6ED;
+  --sidebar-accent-foreground: #0F1218;
+  --sidebar-border: #D8DEE7;
+  --sidebar-ring: #2563EB;
+
+  --clash: #B45309;
+  --clash-foreground: #FFFFFF;
+  --clash-muted: oklch(0.5553 0.1455 49.0 / 12%);
+  --clash-rule: oklch(0.5553 0.1455 49.0 / 45%);
+}
+
+/* 石墨 · 深色 — Graphite（默认）
+ *
+ * 层次阶梯（WCAG 对比）：页面 #0B0D11 → 侧栏 #0E1116 → 纸面 #151A22（1.10:1）
+ * → 浮层 #1C222D（1.20:1）。旧默认暖纸是 1.03 / 1.06 / 1.15，卡片几乎沉进背景。
+ * 文字三级：主文 #F2F4F8（17.7:1）、次文 #9BA6B5（7.9:1，与卡片 7.2:1）。
+ * 蓝 #4F8FF7 只做填充（压字 #08101E，6.0:1）；正文里的强调走 --link #7FB1FF（8.9:1）。 */
+[data-theme="graphite-dark"] {
+  --color-scheme: dark;
+  --background: #0B0D11;
+  --foreground: #F2F4F8;
+  --panel: #10141A;
+  --card: #151A22;
+  --card-foreground: #F2F4F8;
+  --popover: #1C222D;
+  --popover-foreground: #F2F4F8;
+  --primary: #4F8FF7;
+  --primary-foreground: #08101E;
+  --secondary: #1A2029;
+  --secondary-foreground: #F2F4F8;
+  --muted: #141920;
+  --muted-foreground: #9BA6B5;
+  --accent: #1A212C;
+  --accent-foreground: #F2F4F8;
+  --destructive: #F27878;
+  --border: rgba(242, 244, 248, 0.10);
+  --input: rgba(242, 244, 248, 0.14);
+  --ring: #4F8FF7;
+
+  --glass-rim: oklch(1 0 0 / 14%);
+  --glass-inner: oklch(1 0 0 / 4%);
+  --glass-edge: oklch(1 0 0 / 7%);
+  --popover-edge: var(--glass-edge);
+  --popover-under: oklch(0 0 0 / 0%);
+  --glass-shade: oklch(0 0 0 / 60%);
+  --glass-contact: oklch(0 0 0 / 10%);
+  --glass-lift: oklch(0 0 0 / 22%);
+  --glass-control: oklch(1 0 0 / 7%);
+  --glass-control-rim: oklch(1 0 0 / 12%);
+  --glass-state: var(--glass-control);
+  --glass-state-rim: var(--glass-control-rim);
+  --glass-state-edge: var(--glass-edge);
+  --glass-state-armed: var(--glass-control-rim);
+  --hover: oklch(1 0 0 / 8%);
+  --hover-faint: oklch(1 0 0 / 4%);
+  --primary-solid: 86%;
+  --primary-rim: oklch(1 0 0);
+  --primary-under: oklch(0 0 0 / 22%);
+  --primary-inner: oklch(0 0 0 / 7%);
+  --primary-edge: oklch(1 0 0 / 26%);
+  --field: oklch(1 0 0 / 6%);
+  --field-rim: oklch(1 0 0 / 15%);
+  --field-edge: oklch(1 0 0 / 8%);
+  --well-shade: oklch(0 0 0 / 38%);
+  --well-rim: oklch(1 0 0 / 9%);
+  --focus-line: oklch(1 0 0 / 40%);
+  --knob: oklch(0.97 0 0);
+  --knob-shade: oklch(0 0 0 / 55%);
+  --mark-solid: 68%;
+  --mark-rim: oklch(1 0 0);
+  --mark-edge: oklch(1 0 0 / 22%);
+  --mark-line: oklch(1 0 0 / 46%);
+  --light-1: transparent;
+  --light-2: transparent;
+  --light-3: transparent;
+
+  --brand: #4F8FF7;
+  --brand-foreground: #08101E;
+  --brand-muted: oklch(0.6582 0.1686 259.6 / 16%);
+
+  --link: #7FB1FF;
+  --code-inline: #F0A875;
+  --syn-keyword: #6FB2FF;
+  --syn-string: #9ECD7A;
+  --syn-number: #F0B072;
+  --syn-name: #E7C37A;
+
+  --success: #86D29B;
+  --status-running: #8C97A8;
+  --status-done: #7FB1FF;
+  --status-interrupted: var(--clash);
+  --status-warn: #F0C36D;
+
+  --chart-1: #4F8FF7;
+  --chart-2: #F2A65A;
+  --chart-3: #5FC8B0;
+  --chart-4: #C6A15B;
+  --chart-5: #E07A9B;
+
+  --sidebar: #0E1116;
+  --sidebar-foreground: #E7EBF2;
+  --sidebar-primary: #4F8FF7;
+  --sidebar-primary-foreground: #08101E;
+  --sidebar-accent: #1A2029;
+  --sidebar-accent-foreground: #E7EBF2;
+  --sidebar-border: #222A36;
+  --sidebar-ring: #4F8FF7;
+
+  --clash: #F2B45C;
+  --clash-foreground: #1A1206;
+  --clash-muted: oklch(0.8107 0.1271 73.9 / 14%);
+  --clash-rule: oklch(0.8107 0.1271 73.9 / 45%);
+}
 
 /* 暖纸 · 浅色 — Flexoki */
 [data-theme="flexoki-light"] {

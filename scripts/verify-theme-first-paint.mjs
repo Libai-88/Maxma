@@ -1,5 +1,5 @@
 /**
- * scripts/verify-theme-first-paint.mjs — 五套主题首帧与最终态验收。
+ * scripts/verify-theme-first-paint.mjs — 六套主题首帧与最终态验收。
  *
  * 从 `web/src/lib/theme.ts` 的 THEME_FAMILY_IDS 取家族清单，生成 10 个
  * `<family>-light` / `<family>-dark` 主题 id。每个主题都：
@@ -61,7 +61,7 @@ function readThemeIds() {
   const block = source.match(/THEME_FAMILY_IDS\s*=\s*\[([\s\S]*?)\]\s*as const/);
   if (!block) throw new Error("theme.ts 里找不到 THEME_FAMILY_IDS");
   const families = [...block[1].matchAll(/'([^']+)'/g)].map((m) => m[1]);
-  if (families.length !== 5) throw new Error(`THEME_FAMILY_IDS 不是 5 个：${families.length}`);
+  if (families.length < 2) throw new Error(`THEME_FAMILY_IDS 解析异常：${families.length} 个`);
   return families.flatMap((family) => [`${family}-light`, `${family}-dark`]);
 }
 
@@ -139,7 +139,7 @@ try {
       fail(`主题首帧未通过：${result.error ?? "存在失败主题"}`);
       if (result.pageText) console.error("页面片段：\n" + tail(result.pageText, 1000));
     } else {
-      console.log("✅ 5 套主题首帧与最终态全部通过");
+      console.log(`✅ ${themes.length / 2} 套主题首帧与最终态全部通过`);
     }
     if (result.consoleErrorSample?.length) {
       fail("出现非预期 console 错误：\n" + result.consoleErrorSample.join("\n"));

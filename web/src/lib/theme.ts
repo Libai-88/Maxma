@@ -1,11 +1,12 @@
 /**
- * 主题（五套内置配色 × 浅色 / 深色）的唯一入口。
+ * 主题（六套内置配色 × 浅色 / 深色）的唯一入口。
  *
  * 读写、应用与启动恢复都收在这里，组件只调用 `setTheme`。旧版本保存的
  * 两态值或已停用家族 ID 会在读取时映射到当前家族，并保留原来的明暗模式。
  */
 
 export const THEME_FAMILY_IDS = [
+  'graphite',
   'flexoki',
   'mono',
   'everforest',
@@ -25,6 +26,12 @@ export interface ThemeFamilyMeta {
 }
 
 export const THEME_FAMILIES: readonly ThemeFamilyMeta[] = [
+  {
+    id: 'graphite',
+    name: '石墨',
+    en: 'Graphite',
+    desc: '冷调石墨底与清亮蓝主色，靠明暗阶梯和发丝线建立利落的深浅层次。',
+  },
   {
     id: 'flexoki',
     name: '暖纸',
@@ -60,7 +67,7 @@ export const THEME_FAMILIES: readonly ThemeFamilyMeta[] = [
 /** 沿用旧外观页的持久化键，保证升级后已保存的偏好不丢（COMPAT-STORAGE-001）。 */
 export const THEME_STORAGE_KEY = 'maxma.theme'
 
-export const DEFAULT_THEME: ThemeId = 'flexoki-dark'
+export const DEFAULT_THEME: ThemeId = 'graphite-dark'
 
 const LEGACY_THEME_FAMILIES: Readonly<Record<string, ThemeFamilyId>> = {
   primrose: 'camellia',
@@ -89,8 +96,9 @@ export function isThemeId(value: unknown): value is ThemeId {
 }
 
 export function resolveStoredTheme(value: unknown): ThemeId {
-  if (value === 'light') return 'flexoki-light'
-  if (value === 'dark') return 'flexoki-dark'
+  // 两态旧值没有记录家族：迁移到当前默认家族，而不是把用户钉在上一代默认上。
+  if (value === 'light') return 'graphite-light'
+  if (value === 'dark') return 'graphite-dark'
   if (isThemeId(value)) return value
 
   if (typeof value === 'string') {

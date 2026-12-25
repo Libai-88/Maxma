@@ -25,10 +25,12 @@ import {
   useTriggerAction,
   type ActionPlan,
 } from '@openuidev/react-lang'
+import { ChevronRight } from 'lucide-react'
 import { z } from 'zod/v4'
 
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
+import { focusRing } from '@/lib/ui'
 import { genUiToolPromptSpecs } from '@/genui/dataSources'
 import { ChartView } from '@/genui/ChartView'
 import { resolveChartConfig } from '@/genui/chartGeometry'
@@ -106,10 +108,14 @@ const Metric = defineComponent({
     hint: z.string().optional().describe('补充说明，例如同比变化'),
   }),
   component: ({ props }) => (
-    <div className="border-y border-[var(--nd-rule)] bg-[var(--nd-paper-sunken)] px-3 py-2">
-      <div className="text-meta font-medium text-muted-foreground">{props.label}</div>
-      <div className="mt-1 font-mono text-title leading-tight text-foreground">{props.value}</div>
-      {props.hint ? <div className="mt-0.5 text-meta text-muted-foreground">{props.hint}</div> : null}
+    // 2.8.28：从「两条横线的裸行」改成一张 KPI 小卡：纸面底 + 发丝边 + 圆角，
+    // 标签在上、等宽大数字居中主导、补充说明垫底，和图表卡同一套语言。
+    <div className="animate-in fade-in-0 slide-in-from-bottom-1 flex flex-col gap-1.5 rounded-md border border-[var(--nd-rule)] bg-[var(--nd-paper)] px-4 py-3 duration-300 ease-out">
+      <div className="text-caption font-medium tracking-wide text-muted-foreground">{props.label}</div>
+      <div className="font-mono text-display font-semibold leading-none tracking-tight tabular-nums text-foreground">
+        {props.value}
+      </div>
+      {props.hint ? <div className="text-caption leading-snug text-muted-foreground">{props.hint}</div> : null}
     </div>
   ),
 })
@@ -130,8 +136,12 @@ const Title = defineComponent({
   component: ({ props }) => (
     // 早先是「带底边线 + px-3 py-1.5」的横条，在真机上被压成一条细缝：
     // 上下各 6px 内边距 + 一条竖线，视觉重量全被旁边的按钮吃掉。
-    // 标题只需要「比正文重一点、和下面的块拉开一点」，不要框。
-    <p className="pt-1 text-ui font-medium leading-snug text-foreground">{props.text}</p>
+    // 2.8.28：左侧加一枚 3px 的主色书签条，标题升到 subtitle 字重 600——
+    // 不需要外框，分组关系一眼可见。
+    <div className="flex items-center gap-2.5 pt-1">
+      <span aria-hidden className="h-3.5 w-[3px] shrink-0 rounded-full bg-[var(--brand)]" />
+      <p className="text-subtitle font-semibold leading-snug tracking-tight text-foreground">{props.text}</p>
+    </div>
   ),
 })
 
@@ -145,32 +155,47 @@ const Table = defineComponent({
     caption: z.string().optional().describe('表格说明'),
   }),
   component: ({ props }) => (
-    <div className="overflow-x-auto border-y border-[var(--nd-rule)]">
-      <table className="w-full border-collapse text-ui">
-        {props.caption ? (
-          <caption className="nd-eyebrow px-2 py-1 text-left">{props.caption}</caption>
-        ) : null}
-        <thead>
-          <tr className="border-b border-[var(--nd-rule-strong)]">
-            {props.headers.map((h, i) => (
-              <th key={i} className="px-2 py-1 text-left font-mono text-micro text-muted-foreground">
-                {h}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {props.rows.map((row, ri) => (
-            <tr key={ri} className="border-b border-[var(--nd-rule)] last:border-0">
-              {row.map((cell, ci) => (
-                <td key={ci} className="px-2 py-1 text-foreground">
-                  {cell}
-                </td>
+    // 2.8.28：表格收进圆角纸面卡；表头用 sunken 底 + caption 字重，行间用发丝线，
+    // 悬停整行淡亮，数字列右对齐更利落——不再是两条横线夹一张裸表。
+    <div className="animate-in fade-in-0 slide-in-from-bottom-1 overflow-hidden rounded-lg border border-[var(--nd-rule)] bg-[var(--nd-paper)] duration-300 ease-out">
+      {props.caption ? (
+        <div className="border-b border-[var(--nd-rule)] px-4 py-2.5 text-caption font-medium text-muted-foreground">
+          {props.caption}
+        </div>
+      ) : null}
+      <div className="overflow-x-auto">
+        <table className="w-full border-collapse text-ui">
+          <thead className="bg-[var(--nd-paper-sunken)]">
+            <tr>
+              {props.headers.map((h, i) => (
+                <th key={i} className="whitespace-nowrap px-4 py-2 text-left text-caption font-medium text-muted-foreground">
+                  {h}
+                </th>
               ))}
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {props.rows.map((row, ri) => (
+              <tr
+                key={ri}
+                className="border-t border-[var(--nd-rule)] transition-colors duration-fast ease-standard last:border-b-0 hover:bg-[var(--hover-faint)]"
+              >
+                {row.map((cell, ci) => (
+                  <td
+                    key={ci}
+                    className={cn(
+                      'px-4 py-2.5 align-top text-foreground',
+                      /^[-+¥$€£]?[\d.,%\s]+$/.test(cell.trim()) && 'tabular-nums',
+                    )}
+                  >
+                    {cell}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   ),
 })
@@ -184,13 +209,31 @@ const List = defineComponent({
     ordered: z.boolean().optional().describe('是否有序号'),
   }),
   component: ({ props }) => {
-    const Tag = props.ordered ? 'ol' : 'ul'
+    // 2.8.28：告别 markdown 默认圆点。无序用主色小圆点，有序用等宽数字徽章，
+    // 条目之间留出呼吸，读起来像一份排版过的清单。
+    if (props.ordered) {
+      return (
+        <ol className="flex flex-col gap-2 py-0.5">
+          {props.items.map((item, i) => (
+            <li key={i} className="flex items-start gap-3 text-body leading-relaxed text-foreground">
+              <span className="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full border border-[var(--nd-rule)] bg-[var(--nd-paper)] font-mono text-micro tabular-nums text-muted-foreground">
+                {i + 1}
+              </span>
+              <span className="min-w-0">{item}</span>
+            </li>
+          ))}
+        </ol>
+      )
+    }
     return (
-      <Tag className={cn('nd-prose ml-4 space-y-0.5 text-body', props.ordered ? 'list-decimal' : 'list-disc')}>
+      <ul className="flex flex-col gap-2 py-0.5">
         {props.items.map((item, i) => (
-          <li key={i}>{item}</li>
+          <li key={i} className="flex items-start gap-3 text-body leading-relaxed text-foreground">
+            <span aria-hidden className="mt-[0.62em] size-1.5 shrink-0 rounded-full bg-[var(--brand)]" />
+            <span className="min-w-0">{item}</span>
+          </li>
         ))}
-      </Tag>
+      </ul>
     )
   },
 })
@@ -232,20 +275,33 @@ function ActionButtonView({
 /** 选择组的渲染体。同上，Hook 必须在具名组件里。 */
 function ChoiceGroupView({ prompt, options }: { prompt: string; options: string[] }) {
   const triggerAction = useTriggerAction()
+  // 2.8.28：选项从一排小胶囊改成纵向选项卡——整行可点、左侧序号、右侧箭头，
+  // 悬停时箭头轻推 2px，像一份真正等用户挑选的菜单，而不是挤在一起的标签。
   return (
-    <div className="border-y border-[var(--nd-rule)] px-3 py-2">
-      <p className="text-ui text-foreground">{prompt}</p>
-      <div className="mt-2 flex flex-wrap gap-1.5">
+    <div className="animate-in fade-in-0 slide-in-from-bottom-1 flex flex-col gap-3 rounded-lg border border-[var(--nd-rule)] bg-[var(--nd-paper)] p-4 duration-300 ease-out">
+      <p className="text-ui font-medium leading-snug text-foreground">{prompt}</p>
+      <div className="flex flex-col gap-2">
         {options.map((option, i) => (
-          <Button
+          <button
             key={i}
             type="button"
-            size="xs"
-            variant="outline"
             onClick={() => triggerAction(option)}
+            className={cn(
+              'group flex w-full items-center justify-between gap-3 rounded-md border border-[var(--nd-rule)] bg-[var(--nd-paper-raised)] px-3.5 py-2.5 text-left text-ui text-foreground transition-colors duration-fast ease-standard hover:border-[var(--nd-rule-strong)] hover:bg-[var(--hover-faint)] active:translate-y-px',
+              focusRing,
+            )}
           >
-            {option}
-          </Button>
+            <span className="flex min-w-0 items-center gap-2.5">
+              <span className="flex size-5 shrink-0 items-center justify-center rounded-full border border-[var(--nd-rule-strong)] font-mono text-micro tabular-nums text-muted-foreground">
+                {i + 1}
+              </span>
+              <span className="truncate">{option}</span>
+            </span>
+            <ChevronRight
+              aria-hidden
+              className="size-4 shrink-0 text-muted-foreground transition-transform duration-fast ease-standard group-hover:translate-x-0.5"
+            />
+          </button>
         ))}
       </div>
     </div>
@@ -441,7 +497,7 @@ const Stack = defineComponent({
     gap: z.enum(['sm', 'md']).optional().describe('块间距'),
   }),
   component: ({ props, renderNode }) => (
-    <div className={cn('flex flex-col', props.gap === 'sm' ? 'gap-1' : 'gap-3')}>
+    <div className={cn('flex flex-col', props.gap === 'sm' ? 'gap-2' : 'gap-3')}>
       {renderNode(props.children)}
     </div>
   ),

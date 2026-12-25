@@ -68,7 +68,7 @@ export const ChatGenUiBlock = memo(function ChatGenUiBlock({ content, streaming 
           return <StickerRichText key={i} content={text} streaming={streaming} />
         }
         return (
-          <div key={i} className="my-2">
+          <div key={i} className="my-3">
             <Renderer
               response={seg.content}
               library={genUiLibrary}

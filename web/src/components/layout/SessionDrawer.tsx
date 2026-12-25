@@ -76,11 +76,24 @@ export function SessionDrawer({ open, onClose }: { open: boolean; onClose: () =>
 
   // 打开就把光标放进搜索框：↑↓ 选行、回车打开这些键盘路径，此前得先用鼠标点进去
   // 才能用；对一抽屉会话来说，先点一下等于白给了一套快捷键。
+  //
+  // 2.8.28 修复：依赖里漏了 mounted。第一次 open 翻转时组件还没挂载（usePresence
+  // 在下一帧才挂上 DOM），定时器回调跑到时 searchRef 还是 null，之后再没有任何
+  // 依赖变化来重跑这个 effect——抽屉能开、键盘却始终进不去搜索框。真实 Electron
+  // 视觉回归里正是 `focusedOnOpen:false` 把它抓了出来。
+  // 2.8.28 修复：焦点被两件事挡住——
+  //   1. 抽屉首次是懒加载：open 变 true 时组件还没挂载，依赖里漏了 mounted；
+  //   2. usePresence 先以 closed 状态挂上 DOM（容器带 inert），要等下一帧才翻到
+  //      open。以前 setTimeout(0) 抢在翻状态之前 focus，inert 容器里的输入框根本
+  //      收不到焦点，之后再无重试。现在等 state === 'open' 再聚焦。
   useEffect(() => {
-    if (!open) return
-    const timer = window.setTimeout(() => searchRef.current?.focus(), 0)
+    if (!open || !mounted || state !== 'open') return
+    const timer = window.setTimeout(() => {
+      const target = searchRef.current ?? rootRef.current
+      target?.focus()
+    }, 0)
     return () => window.clearTimeout(timer)
-  }, [open, sessions.length])
+  }, [open, mounted, state, sessions.length])
 
   // 换了搜索词、或刚打开时，游标回到第一行；行数变少时也不能停在不存在的那一行。
   useEffect(() => {
@@ -160,6 +173,7 @@ export function SessionDrawer({ open, onClose }: { open: boolean; onClose: () =>
       data-presence-state={state}
       aria-hidden={state !== 'open' ? true : undefined}
       inert={state !== 'open'}
+      tabIndex={-1}
       className={cn(
         'motion-presence shrink-0 overflow-hidden transition-[width] duration-base ease-out-quint',
         state === 'open' ? 'w-64' : 'w-0',

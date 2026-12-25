@@ -81,9 +81,9 @@ describe('theme-boot.js 与外观模块', () => {
       'data-theme': 'kanagawa-dark',
       'data-boot-tone': 'dark',
     })
-    expect(runBoot('light').attrs['data-theme']).toBe('flexoki-light')
-    expect(runBoot('dark').attrs['data-theme']).toBe('flexoki-dark')
-    expect(runBoot('retired-purple-dark').attrs['data-theme']).toBe('flexoki-dark')
+    expect(runBoot('light').attrs['data-theme']).toBe('graphite-light')
+    expect(runBoot('dark').attrs['data-theme']).toBe('graphite-dark')
+    expect(runBoot('retired-purple-dark').attrs['data-theme']).toBe('graphite-dark')
   })
 
   test('index.html 在 bundle 之前同步加载它', () => {

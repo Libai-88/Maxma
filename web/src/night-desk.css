@@ -32,8 +32,10 @@
   --nd-paper: var(--nd-surface);
   --nd-paper-raised: var(--nd-surface-raised);
   --nd-paper-sunken: var(--nd-surface-sunken);
-  --nd-rule: color-mix(in oklab, var(--foreground) 13%, transparent);
-  --nd-rule-strong: color-mix(in oklab, var(--foreground) 22%, transparent);
+  /* 2.8.28：发丝线 13%→15%、强线 22%→26%。旧值在默认暖纸深色上只有 1.5:1，
+     卡片边界和分隔线一起糊掉；略抬高透明度后仍是不抢眼的细线，但边界可辨。 */
+  --nd-rule: color-mix(in oklab, var(--foreground) 15%, transparent);
+  --nd-rule-strong: color-mix(in oklab, var(--foreground) 26%, transparent);
   /* Quiet metadata and faint annotations still have to pass AA at 11px.
      Each palette and mode sets its own mix against the paper surface. */
   --nd-quiet-strength: 68%;
@@ -70,6 +72,10 @@
 
 /* Ink does not have the same weight on every ground. Quiet metadata keeps a
    readable margin above 4.5:1; faint annotations stay subtler and still pass. */
+/* 读数上下文的对比度余量：文内 quiet 用在侧栏条目、会话时间等 11–13px 小字上，
+   必须在各自纸面上稳过 AA。石墨按冷灰重算过，quiet/faint 比暖纸更亮一档。 */
+[data-theme="graphite-light"] { --nd-quiet-strength: 70%; --nd-faint-strength: 64%; }
+[data-theme="graphite-dark"] { --nd-quiet-strength: 76%; --nd-faint-strength: 70%; }
 [data-theme="flexoki-light"] { --nd-quiet-strength: 63%; --nd-faint-strength: 58%; }
 [data-theme="flexoki-dark"] { --nd-quiet-strength: 69%; --nd-faint-strength: 65%; }
 [data-theme="mono-light"] { --nd-quiet-strength: 53%; --nd-faint-strength: 48%; }
@@ -97,7 +103,7 @@ body {
   background-color: var(--nd-paper) !important;
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
-  border: 1px solid color-mix(in oklab, var(--nd-rule) 76%, transparent) !important;
+  border: 1px solid var(--nd-rule) !important;
   box-shadow: var(--nd-shadow-soft) !important;
 }
 
@@ -105,7 +111,7 @@ body {
   background-color: var(--nd-paper) !important;
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
-  border: 1px solid color-mix(in oklab, var(--nd-rule) 76%, transparent) !important;
+  border: 1px solid var(--nd-rule) !important;
   box-shadow: var(--nd-shadow-soft) !important;
   border-radius: 16px;
 }

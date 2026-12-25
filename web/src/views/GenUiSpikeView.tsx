@@ -32,6 +32,24 @@ const log = createLogger('genui-spike')
 const UPSTREAM_BASE = 'http://127.0.0.1:3425/v1'
 const SPIKE_MODEL = 'auto/deepseek-v4.1-flash'
 
+/**
+ * 离线样张：不经过模型，直接把一份手写的 OpenUI Lang 交给渲染器。
+ * 用来在开发/验收时看全组件套（指标、表格、柱/折线、列表、选择组、按钮）的观感，
+ * 也可以给视觉回归当固定输入（`/genui-spike?sample=1`）。
+ */
+const GENUI_SAMPLE = [
+  'root = Stack([m1, m2, m3, t1, c1, c2, l1, g1, b1])',
+  'm1 = Metric("本周提交", "128", "+12% 较上周")',
+  'm2 = Metric("平均首字延迟", "0.84s", "语音直通车道")',
+  'm3 = Metric("缓存命中率", "93.5%", "KV 前缀复用")',
+  't1 = Table(["文件", "变更", "行数", "状态"], [["App.tsx", "+42", "1820", "已通过"], ["theme.ts", "+18 / -6", "276", "已通过"], ["orb.css", "-9", "412", "待复核"], ["genui.tsx", "+64", "540", "已通过"]], "本轮改动统计")',
+  'c1 = BarChart({title: "一周提交", data: [{day: "周一", n: 12}, {day: "周二", n: 18}, {day: "周三", n: 9}, {day: "周四", n: 24}, {day: "周五", n: 15}], xKey: "day", series: [{key: "n", label: "提交数"}]})',
+  'c2 = LineChart({title: "响应延迟趋势", data: [{day: "周一", ms: 420}, {day: "周二", ms: 380}, {day: "周三", ms: 510}, {day: "周四", ms: 300}, {day: "周五", ms: 260}], xKey: "day", series: [{key: "ms", label: "毫秒"}]})',
+  'l1 = List(["悬浮球改用云朵形，声压联动", "控件表补齐禁用与屏外状态", "系统提示词去冗余 31.8%"], true)',
+  'g1 = ChoiceGroup("接下来先做哪一项？", ["主题与层次升级", "生成式 UI 卡片化", "前端稳定性排查"])',
+  'b1 = ActionButton("复制本轮摘要", @CopyText("Maxma 2.8.28 前端视觉升级"))',
+].join('\n')
+
 const PRESETS = [
   '用指标卡和表格，展示一个前端项目的构建统计：3 个指标 + 5 行文件改动，最后加一个「复制改动摘要」按钮。',
   '把「引入生成式 UI 的收益」列成要点列表，4 条，带序号。',
@@ -40,7 +58,9 @@ const PRESETS = [
 ]
 
 export default function GenUiSpikeView() {
-  const [output, setOutput] = useState('')
+  const [output, setOutput] = useState(() => (
+    typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('sample') ? GENUI_SAMPLE : ''
+  ))
   const [streaming, setStreaming] = useState(false)
   const [error, setError] = useState('')
   const [prompt, setPrompt] = useState(PRESETS[0]!)
@@ -164,6 +184,14 @@ export default function GenUiSpikeView() {
                 预设 {i + 1}
               </Button>
             ))}
+            <Button
+              size="xs"
+              variant="outline"
+              onClick={() => { setError(''); setOutput(GENUI_SAMPLE) }}
+              disabled={streaming}
+            >
+              离线样张
+            </Button>
           </div>
           <textarea
             value={prompt}
