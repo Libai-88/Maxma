@@ -371,3 +371,96 @@ v2.8.19 里 `voiceAgentClient` 恒定发 `thinking: 'off'`（注释写着「思�
 - 控件标注（SoM/编号，§9.4 第 4 项）；
 - 真实前台切换下「open_app → 自动预取 → observe 命中」端到端正样本（需桌面空闲）；
 - SkyStep 行内显示车道（目前只在声场与小窗阶段行可见；SkyStep 的入参来自工具调用，车道信息需要前端通道带过去，单独排期）。
+
+## 12. 控件编号（SoM）+ 真实前台预取正样本 + 对照实验（v2.8.26，2026-12-25）
+
+本轮还 §11.4 的两笔 UX/证据债：① 真机「前台切换 → 自动预取 → observe 命中」端到端正样本；② 控件编号（SoM）。顺带补一个 SoM 小样本对照实验回答「编号是不是真的比 16 位 id 好、要不要默认开」。SkyStep 行内车道继续顺延。
+
+### 12.1 真机前台切换 → 自动预取 → observe 命中（还 §11.4 债 2）
+
+- 新增 `scripts/desktop-e2e-form.ps1`：受控 WinForms 窗体（两个同名「发送」+「取消」+ 输入框「草稿框」+ 复选「记住我」+ 状态 Label；脚本自己把控制台 `ShowWindow(0)` 藏掉、到点自关、stdout 打一行窗口句柄）。
+- 新增 `scripts/desktop-prefetch-e2e.mjs`：真链路 `desktop-agent-server(HTTP) → desktop-control → desktop-helper.exe`。起两个受控窗体（Park 560,80 / Target 80,80），先 `focus(Target)` 制造一次真实前台切换 → 下一拍 `snapshot {usePrefetch:true}` 必须 `fromPrefetch:true`、`age<2500ms`、含 2 个「发送」→ 再下一拍必须不再命中（单次消费）。
+- 实测（PASS，2026-12-25）：
+  - `focus`：`focused:true`，`verify:{changed:true,by:"foreground",ms:0,polls:1,budgetMs:150}`，`focusFallback:false`，wallMs 199；
+  - `snapshot-hit`：`fromPrefetch:true`，`prefetchAgeMs:5`，`controls:9`，wallMs 523（含等 helper 把预取采完的排队时间，真实场景这段被模型思考覆盖）；
+  - `snapshot-live`：`fromPrefetch:false`，`controls:9`，wallMs 195；
+  - checks 全 true（formFocused / focusVerifiedForeground / hitAfterSwitch / hitFresh / hasSendButtons / secondMiss）。
+- 纠错（写下来避免重犯）：
+  1. `desktop-e2e-form.ps1` 必须带 UTF-8 BOM：Windows PowerShell 5.1 按 ANSI 读中文，窗体标题/按钮解析直接失败。改完用 `[IO.File]::ReadAllBytes` 查前 3 字节是 239,187,191。
+  2. Node `spawn` 不能开 `windowsHide: true`：STARTUPINFO 带 SW_HIDE 会让 WinForms 首窗被隐藏，UIA 采不到子控件、focus 也失败；必须 `windowsHide:false`，控制台由 ps1 自己藏。
+  3. 前台被 `TextInputHost.exe`「Windows 输入体验」占着时，`AttachThreadInput + SetForegroundWindow` 会被前台锁静默拒绝（`focused:false`）→ `UiaControls.Focus` 加兜底：常规路径后 `fg != h` 就 `SwitchToThisWindow(h, true)`，sleep 70ms 重读 `GetForegroundWindow`，返回体加 `focusFallback:true` 如实上报。
+
+### 12.2 控件编号（SoM）
+
+设计原则（写进代码注释）：编号**全局递增、永不复用**（不做每拍 1..N 重排——避免模型手里的旧编号在下一拍指向别的控件；旧编号对应控件消失就走 `stale_target`，不会误点）；编号池上限 9999，用尽退回 16 位 id；id 与编号并存，旧 id 仍可解析（向后兼容 + 回退）。
+
+实现：
+
+- `desktop/helper/UiaControls.cs`：`MaxControlNo=9999`、`NumberFor / TryResolveNumber / TryLookupToken`（先查 id 再数字→id）、`CollectChildren` 行里带 `n`、最近行缓存 `RememberRows/RecentRows`、`Snapshot(..., bool recordHistory=true)`（截图标注内部采集传 false：强制全量且不写增量基线）、`AnnotateScreenshot`、`SelfTestNumbers`（`--self-test-som`）。
+- `desktop/helper/DesktopDiff.cs`：`DiffRow.No` + `RefOf`（`+`/`~`/`-` 行首列统一用编号）；自检场景 `numberedRef`。
+- `desktop/helper/DesktopActions.cs`：`ResolveElement` 走 `TryLookupToken`；新增 `ClickByTarget`（UIA 取当前 BoundingRectangle 中心再点，返回 `method:"uia-center"`）；`Screenshot(..., annotate)` 先标号再编码，返回 `annotated/marked`。
+- `desktop/helper/DesktopHelper.cs`：`--self-test-som`；`click` 只给 `targetId` 走 `ClickByTarget`；`screenshot` 支持 `annotate`。
+- `desktop/electron/desktop-control.cjs`：`rememberSnapshot` 给 `labels` 加数字别名（entry 带 id）。`desktop-agent-server.cjs`：`click` 可只给 targetId（`expectedWindow` 默认当前缓存窗口）；`screenshot` 透传 `annotate`。
+- `bun-sidecar/src/tools/desktop.ts`：`compactControlTable` 首列 `controlRef`（有 `n` 用编号否则 id）、表头写「targetId 填首列编号」；`desktop_observe` 无论纯文本还是纯截图都先 `snapshot`（注册编号 + 标注复用同一次采集），纯截图文案注明「图上琥珀色数字 = 控件编号（已标 N 个，与文本表同号）」；`ACT_PARAMS.targetId` 说明补「编号或旧 id」。工具 JSON 体积：`desktop_observe` 584（≤968 硬预算）、`desktop_act` 1070。
+- `bun-sidecar/src/kernel/persona-prompt.ts` 语音系统提示词：第 3/4 条改成「默认 mode='controls' 读控件表（首列是控件编号）…看不出布局用 screenshot：图上琥珀色数字即编号」「invoke/type(targetId=编号)，不支持才 click」；压缩后常量 768 字符，真实 `session.systemPrompt` 887（≤900 硬预算）。
+- 截图标注版式：琥珀底黑字 12px 小牌，**钉在控件左上角**（牌中心=控件左上角，半压边），不挡控件自己的文字。
+
+验证：
+
+| 项 | 结果 |
+|---|---|
+| `bun-sidecar` `tsc --noEmit` | 0 错 |
+| `bun-sidecar` `bun test`（全量） | 814 pass / 1 skip（既有 POSIX 项）/ 0 fail（新增 SoM 用例：编号首列、无编号回退 id、纯截图提示、click 只给编号） |
+| `desktop` `node --test`（22 文件） | 84 pass / 0 fail（新增 click-by-number 只下发 targetId、screenshot annotate 透传；新建 `desktop-control-numbers.test.mjs`） |
+| 助手自检 6 项 | `--self-test` / `-diff` / `-prefetch` / `-verify` / `-signal` / `-som` 全 `ok:true`（som: stable/unique/resolve/rejectInvalid/unknownMiss） |
+| 真机 `scripts/desktop-som-e2e.mjs` | PASS：snapshot 9 控件 maxNo 13 → `invoke-by-number`(8) pattern=toggle state 变 true、编号不变(8)，227ms → `click-by-number`(7) `method:uia-center` clickedAt[438,285] `verify:{changed:true,by:"focus",ms:30}`，173ms → `screenshot-annotated` marked 9、684×539、26658B、108ms |
+
+肉眼复核 `dist/som-annotated-sample.jpg`：第一版把牌子画在控件中心，挡住了「发送」按钮文字（模型要靠读字在两个同名「发送」里二选一）→ 改成左上角挂牌后重编（`desktop-helper.exe` sha256 `78f21b55…`）重跑，文字全部可读。
+
+### 12.3 SoM 小样本对照实验（编号 vs 16 位 id，默认开不开）
+
+方法（`scripts/som-pilot-capture.mjs` 采 fixture → `scripts/som-pilot-tasks.json` 题目 → `scripts/som-pilot.mjs` 跑批）：
+
+- fixture 是真实系统窗口的 UIA 快照：记事本(空白) 15 控件、资源管理器(docs) 64 控件（截断）、设置(显示) 33 控件。本机没有计算器 Appx（点了只弹「选取应用」）所以没采。
+- 17 道中文语音式指令，含真实歧义：两个同名「名称」类列单元、12 个同名「名称」edit 里选最上面那行。
+- 唯一变量是首列引用写法：`hex` = 现状 16 位 id 表；`num` = 编号表。两套表喂**同一批控件**（按 hex 表在 2320 字真实预算内能放下的行取子集：explorer 前 55 行），脚本断言每题目标必须在这个共有子集里，避免截断偏差。
+- system 用语音车道真实提示词 + 「本轮只输出 JSON {\"targetId\":\"...\"}」；每模型每题每格式 3 次（temp 0.6、max_tokens 2048）；走本机网关 `http://127.0.0.1:3425/v1`。
+
+| 模型 | 格式 | 选对 | 选错控件 | 抄错/无效 | 网关错 | 平均 prompt_tokens | 平均表字符 |
+|---|---|---|---|---|---|---|---|
+| deepseek-v4.1-flash | hex | 48/51（94.1%） | 3 | 0 | 0 | 1283 | 1525 |
+| deepseek-v4.1-flash | num | 47/51（92.2%） | 4 | 0 | 0 | **988（−23.0%）** | 1039 |
+| glm-5.3-flash | hex | 48/51（94.1%） | 2 | 0 | 1 | 1378 | 1525 |
+| glm-5.3-flash | num | 48/51（94.1%） | 3 | 0 | 0 | **1061（−23.0%）** | 1039 |
+
+结论：
+
+1. **准确率没有统计差异**（±1/51 ≈ ±2% 属噪声）；两模型剩下的错题都是 UIA 原生命名反直觉——「把文档往回滚一屏」选成了「小幅度后滚」（真实语义应是前滚），以及一次把资源管理器的「名称」列头（UIA 里 role 是 edit）错选成旁边的「筛选器下拉列表」。都与引用写法无关，列入后续候选。
+2. **编号表稳定省 23% 输入 token**（1283→988 / 1378→1061），输出也更短更不容易抄断。
+3. **同预算装得下更多控件**：2320 字预算下编号表能放 55 行，hex 表只放得下 34 行（资源管理器 64 个控件 hex 表丢了快一半）。语音场景「表越全、模型越不容易要求二次观察」——这是编号比省 token 更值钱的地方。
+4. 决定：**SoM 默认开启，不加开关**；旧 16 位 id 仍能解析，兼容任何旧习惯/旧记录。
+
+纠错（写下来避免重犯）：
+
+- 第一次跑批 `max_tokens=80` 时思考型模型（glm-5.3-flash）回了一堆空内容，差点误判成格式问题；查 `usage.completion_tokens_details.reasoning_tokens`（一次推理就 740 token 才吐 1 行 JSON）→ 提到 2048 重跑，空答清零。评测思考型模型必须给足输出预算，否则把「模型慢/预算不够」算到格式头上。
+- `opencode-zen-free/mimo-v2.6-flash-free` 跑到一半 HTTP 429 `insufficient_quota`，免费通道结果不完整，只作旁证、不当主证据。
+- 模拟表头时曾用 hex 表预算切了 34 行，导致原题 `ex-sec(n=80)` 在 hex 表外、会造成「hex 没得选」的假偏差 → 换题为 `ex-ext(n=60)` 并在脚本里断言目标必须在共有子集内。
+- 一次性跑 102 次调用在前台 2 分钟会超时，改后台任务 + 脚本内单次请求超时重试；网络超时不能让整组跑批崩掉（`callModel` 吞掉并记 `error` 结果）。
+
+### 12.4 收口验证（v2.8.26）
+
+| 项 | 结果 |
+|---|---|
+| `desktop` `node --test`（22 文件，排除 magpie-boot/worker-supervisor-client） | 84 pass / 0 fail |
+| `desktop` `bun test` 专项（magpie-boot、worker-supervisor-client） | 23 pass / 0 fail |
+| `bun-sidecar` `bun test` + `tsc --noEmit` | 814 pass / 1 skip（既有 POSIX 项）/ 0 fail；tsc 0 错 |
+| `web` `bun test` + `tsc --noEmit` | 782 pass / 0 fail；tsc 0 错 |
+| 助手 6 项自检 | 全 `ok:true` |
+| `scripts/desktop-prefetch-e2e.mjs` / `scripts/desktop-som-e2e.mjs` | PASS / PASS |
+
+### 12.5 顺延
+
+- SkyStep 行内显示车道（§11.4 第 3 项）；
+- UIA 反直觉命名（「小幅度前滚/后滚」）在观察表里补方向提示（如「前滚=内容往上/往回翻」）；
+- 「名称」列头 role=edit 的定位加固（资源管理器列表头）；
+- 观察表拿到执行编号解析统一（click/invoke/type 已通，scroll/focus 按编号未加）。
