@@ -193,9 +193,13 @@ describe("后端打包契约", () => {
     const desktopPs1 = fs.readFileSync(path.join(repoRoot, "build-desktop-portable.ps1"), "utf8");
     const idx = desktopPs1.indexOf("web\\dist\\*");
     expect(idx, "桌面链应当拷贝 web\\dist").toBeGreaterThan(0);
-    // 在拷贝语句**之前**必须先删除运行目录里的旧 web\dist
+    // 在拷贝语句**之前**必须先删除运行目录里的旧 web\dist。
+    // 2026-12-25 起这一步统一走 Remove-TreeStrict：Windows 上 Remove-Item -Recurse -Force
+    // 会对"目录项仍处于 delete-pending"的空目录误报"目录不是空的"（实测把打包最后一步
+    // 直接打红）。Remove-TreeStrict 内部先试 Remove-Item、失败再 `rmdir /s /q` 兜底，
+    // 镜像清理语义不变、强度更高，故断言改为要求这个入口。
     const before = desktopPs1.slice(0, idx);
-    expect(before).toContain('Remove-Item -LiteralPath $resolvedWebDist -Recurse -Force');
+    expect(before).toMatch(/Remove-TreeStrict -LiteralPath \$resolvedWebDist/);
   });
 
   test("前端构建必须先清空 dist（clean-dist 接入 build 脚本）", () => {
@@ -335,7 +339,7 @@ describe("后端打包契约", () => {
     // 构建残留的 dist\electron-runtime。产物看起来完全正常（大小、结构都对），
     // 只是多装了已经不属于这个版本的东西。
     const ps1 = fs.readFileSync(path.join(repoRoot, "build-desktop-portable.ps1"), "utf8");
-    const purge = ps1.search(/Remove-Item\s+-LiteralPath\s+\$RuntimeDir\s+-Recurse\s+-Force/);
+    const purge = ps1.search(/Remove-TreeStrict\s+-LiteralPath\s+\$RuntimeDir/);
     const stage = ps1.search(/Copy-Item\s+-Path\s+\(Join-Path\s+\$BackendBundle\s+"\*"\)\s+-Destination\s+\$RuntimeDir/);
 
     expect(purge, "桌面链没有清空 runtime 暂存目录就拷贝").not.toBe(-1);
@@ -350,6 +354,27 @@ describe("后端打包契约", () => {
     const guard = ps1.search(/拒绝写入 dist 目录以外的构建路径/);
     expect(guard, "缺少 dist 路径护栏").not.toBe(-1);
     expect(guard < purge, "路径护栏必须先于删除生效").toBe(true);
+  });
+
+  test("清理暂存目录必须带 rmdir 兜底，且兜底后仍存在就得抛错", () => {
+    // Windows 上 Remove-Item -Recurse -Force 会对"子项已删完、目录项仍处于
+    // delete-pending 状态"的空目录误报"目录不是空的"（cmd dir 显示 0 文件，
+    // Attributes=Directory，无重解析点）。实测两次命中：
+    //   dist\electron-runtime\.maxma\skills —— 让 [1/5] 直接退出整轮构建；
+    //   dist\electron-portable\win-unpacked\data\plugins\dsh\jet-hub —— 让 [5/5]
+    //   在打完包的最后一步失败，白跑十几分钟。
+    // 允许兜底，但**绝不允许静默跳过清理**：残留会按镜像语义的反面复活进产物。
+    const ps1 = fs.readFileSync(path.join(repoRoot, "build-desktop-portable.ps1"), "utf8");
+    expect(ps1, "缺少 Remove-TreeStrict 清理函数").toContain("function Remove-TreeStrict");
+    expect(ps1, "兜底必须走 cmd 的 rmdir /s /q").toMatch(/cmd \/c "rmdir \/s \/q/);
+    expect(
+      ps1,
+      "兜底后必须复查目录是否真的消失，仍在就抛错（不许静默继续）",
+    ).toMatch(/if \(Test-Path -LiteralPath \$LiteralPath\) \{\s*throw/);
+    // 首选路径仍是 Remove-Item：兜底只是后备，不是把原逻辑换掉。
+    expect(ps1, "首选路径应当仍是 Remove-Item -Recurse -Force").toMatch(
+      /Remove-Item -LiteralPath \$LiteralPath -Recurse -Force -ErrorAction Stop/,
+    );
   });
 
   test("electron-builder 配置从清单派生 extraResources（否则会被 filter 过滤掉）", () => {

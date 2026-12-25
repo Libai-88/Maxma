@@ -30,6 +30,30 @@ foreach ($path in @($DistRoot, $CacheRoot, $BuildTemp, $RuntimeDir, $OutputDir))
         throw "拒绝写入 dist 目录以外的构建路径：$resolved"
     }
 }
+# Windows 上 Remove-Item -Recurse -Force 会对"子项已删完、目录项仍处于 delete-pending
+# 状态"的空目录误报"目录不是空的"，即使 cmd dir 明确显示 0 文件。本构建链踩过两次，
+# 形态完全一致（空目录、Attributes=Directory、无重解析点）：
+#   dist\electron-runtime\.maxma\skills
+#   dist\electron-portable\win-unpacked\data\plugins\dsh\jet-hub
+# 后一次直接让 [5/5] 打包失败（2026-12-25）。cmd 的 rmdir 走 Win32 API 能删净，故做兜底；
+# 兜底后仍存在就如实抛错——绝不允许残留进包（见第 34-41 行的镜像清理理由）。
+function Remove-TreeStrict {
+    param([Parameter(Mandatory = $true)][string]$LiteralPath)
+    if (-not (Test-Path -LiteralPath $LiteralPath)) { return }
+    $reason = ""
+    try {
+        Remove-Item -LiteralPath $LiteralPath -Recurse -Force -ErrorAction Stop
+        return
+    } catch {
+        $reason = $_.Exception.Message
+    }
+    cmd /c "rmdir /s /q `"$LiteralPath`"" 2>&1 | Out-Null
+    if (Test-Path -LiteralPath $LiteralPath) {
+        throw "无法清理构建目录：$LiteralPath（Remove-Item 报：$reason；rmdir 兜底后仍存在）"
+    }
+    Write-Host "      [清理] Remove-Item 失败，已用 rmdir 兜底：$LiteralPath（原因：$reason）"
+}
+
 if (-not (Test-Path $BunExe)) {
     throw "D 盘缺少已准备好的 Bun 运行时，已停止构建以避免触发其他缓存路径：$BunExe"
 }
@@ -40,7 +64,7 @@ if (-not (Test-Path $BunExe)) {
 # .omp/skills/*.md，来源就是上一轮构建残留的 dist\electron-runtime。
 # 上方路径护栏已保证 $RuntimeDir 落在 $DistRoot 之内。
 if (Test-Path -LiteralPath $RuntimeDir) {
-    Remove-Item -LiteralPath $RuntimeDir -Recurse -Force
+    Remove-TreeStrict -LiteralPath $RuntimeDir
 }
 New-Item -ItemType Directory -Force -Path $CacheRoot, $BuildTemp, $RuntimeDir, $OutputDir | Out-Null
 $env:TEMP = $BuildTemp
@@ -94,7 +118,7 @@ if (Test-Path -LiteralPath $BackendBundleDir) {
     if (-not $resolvedBundleDir.StartsWith([System.IO.Path]::GetFullPath($DistRoot), [System.StringComparison]::OrdinalIgnoreCase)) {
         throw "拒绝清理 dist 之外的暂存目录：$resolvedBundleDir"
     }
-    Remove-Item -LiteralPath $resolvedBundleDir -Recurse -Force
+    Remove-TreeStrict -LiteralPath $resolvedBundleDir
 }
 $BackendDir = Join-Path $ProjectRoot "bun-backend"
 $SidecarDir = Join-Path $ProjectRoot "bun-sidecar"
@@ -156,7 +180,7 @@ foreach ($package in $ExternalPackages) {
     # 目标已存在时 Copy-Item 会把源目录拷进目标**里面**，形成多一层同名嵌套，
     # 而外层旧版本会原地保留。先删后拷才能保证"包目录 = 源码树里的那一份"。
     if (Test-Path -LiteralPath $destination) {
-        Remove-Item -LiteralPath $destination -Recurse -Force
+        Remove-TreeStrict -LiteralPath $destination
     }
     Copy-Item -LiteralPath $source -Destination $destination -Recurse -Force
 }
@@ -273,7 +297,7 @@ if (Test-Path $CustomStickerDir) {
     if (-not $resolvedCustom.StartsWith([System.IO.Path]::GetFullPath($StickersDir), [System.StringComparison]::OrdinalIgnoreCase)) {
         throw "拒绝清理目标资源目录之外的路径：$resolvedCustom"
     }
-    Remove-Item -LiteralPath $resolvedCustom -Recurse -Force
+    Remove-TreeStrict -LiteralPath $resolvedCustom
 }
 Copy-Item -LiteralPath (Join-Path $ProjectRoot "version.py") -Destination $RuntimeDir -Force
 New-Item -ItemType Directory -Force -Path (Join-Path $RuntimeDir "bun-sidecar") | Out-Null
@@ -413,7 +437,7 @@ if (-not $resolvedWebDist.StartsWith([System.IO.Path]::GetFullPath($RuntimeDir),
     throw "拒绝清理运行目录之外的 web\dist：$resolvedWebDist"
 }
 if (Test-Path -LiteralPath $resolvedWebDist) {
-    Remove-Item -LiteralPath $resolvedWebDist -Recurse -Force
+    Remove-TreeStrict -LiteralPath $resolvedWebDist
 }
 New-Item -ItemType Directory -Force -Path $resolvedWebDist | Out-Null
 Copy-Item -Path (Join-Path $ProjectRoot "web\dist\*") -Destination $resolvedWebDist -Recurse -Force
@@ -492,7 +516,7 @@ if (Test-Path -LiteralPath $unpackedRoot) {
     if (-not $resolvedUnpacked.StartsWith([System.IO.Path]::GetFullPath($OutputDir), [System.StringComparison]::OrdinalIgnoreCase)) {
         throw "拒绝清理输出目录之外的运行目录：$resolvedUnpacked"
     }
-    Remove-Item -LiteralPath $resolvedUnpacked -Recurse -Force
+    Remove-TreeStrict -LiteralPath $resolvedUnpacked
 }
 Push-Location $ElectronPackage
 try {
