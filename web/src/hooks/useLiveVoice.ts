@@ -161,7 +161,9 @@ export function useLiveVoice({ chat }: { sessionId?: string; chat: LiveChatPort 
     turnIdRef.current = ''
     expectingTurnRef.current = false
     dedicatedActiveRef.current = false
-    agentRef.current?.cancel()
+    // 关闭并释放专用会话后端资源；下次开启全新会话，避免跨多次语音对话无限累积上下文与 token 开销。
+    agentRef.current?.close()
+    agentRef.current = null
     if (key) void bridge?.stopLiveVoice?.(key)
     void bridge?.stopSpeaking()
     setPhase('idle')
@@ -273,6 +275,12 @@ export function useLiveVoice({ chat }: { sessionId?: string; chat: LiveChatPort 
               // 用户主动打断/停止触发的取消绝不重发，也不改当前相位
               if ((err as { code?: string })?.code === 'cancelled') return
               if (!activeRef.current || phaseRef.current === 'paused') return
+              // 连续 BUSY（上一轮尚未收尾）只回到聆听态，绝不回退主聊天造成上下文污染或重复发送
+              if ((err as { code?: string })?.code === 'BUSY') {
+                bridge?.setLiveBusy?.(sessionKeyRef.current, 'idle')
+                setPhase('listening')
+                return
+              }
               // 专用会话尚未吐出任何内容即失败（如无渠道/WS不可用）时无缝回退原 chat.send
               if (!(err as { streamedAny?: boolean })?.streamedAny) {
                 chatRef.current.send(...sendArgs)

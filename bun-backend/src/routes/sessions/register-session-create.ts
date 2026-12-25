@@ -51,7 +51,8 @@ export function registerSessionCreate(ctx: SessionsRouteCtx): void {
     // 面板改完对新会话生效，与「归引擎消费」的设置同一套时序。
     const created = await createSessionViaKernel({
       ...(explicitCwd ? { cwd: explicitCwd } : {}),
-      ...(body?.runtime_mode === 'desktop-voice' ? { runtime_mode: 'desktop-voice' } : {}),
+      // 语音专用会话走内存态（不写磁盘 JSONL，不进 /sessions/history）并在列表与退出时清理。
+      ...(body?.runtime_mode === 'desktop-voice' ? { runtime_mode: 'desktop-voice', in_memory: true } : {}),
     });
     if (!created.ok) return c.json({ detail: created.error }, 500);
     const record = deps.hub.sessions.get(created.result.session_id);
