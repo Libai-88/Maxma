@@ -52,6 +52,7 @@ overview: 在现有 Electron 桌面壳、Bun Sidecar ReAct 工具循环与权限
 | `DEC-03-R1` | 形态切换动效（取代 `DEC-03`） | **窗口一步到位，内容像液体灌进新容器**：圆角膜弹簧展开到贴满、内容 `scale 0.94→1`、一次过冲 ≤5%、透明度前 55% 即满；每档 220/260/180/160ms，reduced-motion 120ms 纯淡入；**零位移、零全屏波浪、零抓屏、零音效、零压暗**。判据：动效解释变化，不表演变化（完整证据见 §7.0） |
 | `DEC-04` | 语音与桌面权限默认策略 | 输入栏语音听写**默认手动确认后再发送**；悬浮球/实时语音模式**自动发送语音内容**；桌面控制**普通查看与普通点击自动执行，发消息/删除/付款/改配置先确认**，其中**付款与删除必须真人鼠标亲手点击原生确认窗** |
 | `DEC-05` | 实时语音开源替代上游 | 选用 `saadkamal/opensky`（MIT）作为零件级源码上游；借鉴其模块而非运行第二个独立应用 |
+| `DEC-06` | 语音「开着却毫无反应」的定性与验收（2026-12-25） | 定性为**采集链路静默断流**，非麦克风、非模型缺失、非云端短路；修复后必须由 `_probe-voice.mjs` 阶段 B 在真机跑出 `partial → final → thinking` 才可交付，并新增采集零帧自检兜底（详见 §8.1.1） |
 
 ## 总体架构目标与非目标
 
@@ -642,6 +643,27 @@ void main() {
 | `endPauseBlocks` | 40 块（0.8s） | 句尾停顿达到 0.8s 且已有有效人声则触发最终识别（实时模式默认；听写模式 `pushToTalk=true` 时只靠手动松开） |
 | `previewInterval` | 75 块（1.5s） | 说话过程中临时预览识别间隔（前一条预览未完成则跳过，不排队） |
 | `maxUtteranceMs` | 30,000ms（30s） | 单句最长录音上限（whisper 30s 窗口上限），到时强制切一段识别 |
+
+### 8.1.1 采集断流事故与修复（2026-12-25，`DEC-06`）
+
+**症状**：实时语音开启后话筒常开、界面停在聆听，说话完全没有反应，也没有任何错误提示。
+
+**根因**：`web/public/pcm-worklet.js` 交出第一块后会用 `new Int16Array(this.chunk.length)` 重新分配缓冲。但 `port.postMessage(this.chunk.buffer, [this.chunk.buffer])` 的 transfer 已把原 `ArrayBuffer` detach，原 view 的 `length` 立刻变 `0`，于是新缓冲长度为 0；此后 `this.offset === this.chunk.length` 永不成立，采集永久静默且不抛异常。主进程侧因此一块 PCM 都收不到，VAD 不起音、无 partial、无 final、无报错。
+
+**证据链（可复跑）**：
+
+| 环节 | 方法与结果 |
+|---|---|
+| 渲染进程 detach 语义 | `artifacts/_probe-worklet-detach.mjs`：转移前 `length 960 / byteLength 1920`，转移后 `length 0 / byteLength 0`，`new Int16Array(view.length)` 长度 0 |
+| 旧 vs 新 worklet | `artifacts/_probe-worklet-regression.mjs`：喂 8×20ms 音频，旧版交 1 块、修复版交 8 块 |
+| 主进程链路是否健康 | `artifacts/_probe-voice.mjs` 阶段 A（`injectLiveTestWav` 绕开采集）：`partial:帮我看一下今天的日长。` → `final:帮我看一下今天的日程安排。` → `state:thinking` |
+| 真机端到端 | 同探针阶段 B（真实 `AudioWorkletNode('maxma-pcm')` + `decodeAudioData` + 尾部 1.6s 静音）：修复前 `chunks: 1` 且只有 `listening`；修复后 `chunks: 214`（4.377s）并完整产出 `partial → final → thinking` |
+
+**修复**：分块长度改存 `this.chunkSize`（构造时按 `sampleRate/50` 算一次），重分配不再回读已 detach 的 view；新增 `web/tests/pcmWorklet.test.ts`（5 用例，用 `structuredClone` 真实 transfer 语义复现 detach，修复前首条回归用例必失败）。
+
+**加固**：`useLiveVoice.openMicOnCtx` 增加采集自检——开麦后 1.8 秒仍零块（麦克风即使无人说话也应持续产帧）即释放采集、停会话并明示「麦克风已打开但没采集到音频，请检查默认输入设备或被独占」。静默空转不再可能发生。
+
+**边界**：本轮只覆盖采集链路断流；`getUserMedia` 硬件/权限失败原本就有明确文案。轨道中途 `ended`（拔麦/掉线）时 VAD 可能停在「说话中」等不到判停，未在本轮处理，列入后续。
 
 ### 8.2 输入栏听写草稿合成状态机（消灭重复拼接）
 
