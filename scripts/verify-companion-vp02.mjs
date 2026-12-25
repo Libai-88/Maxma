@@ -282,29 +282,29 @@ try {
   await settledPanel('full', 25_000);
   await waitForEval(panelCdp, `Boolean(window.__maxmaCompanionLastMorph)`, 10_000, '动效 metrics 生成');
   const m1 = await panelCdp.ev(`window.__maxmaCompanionLastMorph`);
-  if (!(m1 && m1.kind === 'toFull' && m1.dropletPhaseSeen && m1.overshootRatio > 1.02 && m1.shakeMaxX > 4 && m1.shakeMinX < -4 && m1.waveActiveFrames >= 18 && m1.frameMedianMs <= 25 && m1.finalTransform === 'none')) {
-    throw new Error(`一键直达动效指标不达标：${JSON.stringify(m1)}`);
+  const revealOk = m1 && m1.kind === 'compactToFull' && m1.cancelled === false
+    && m1.durationMs === 260 && m1.actualDurationMs > 0 && m1.actualDurationMs <= 360
+    && m1.overshootRatio > 1.0005 && m1.overshootRatio <= 1.05
+    && m1.translateMaxPx === 0 && m1.frameMedianMs <= 25
+  if (!revealOk) {
+    throw new Error(`液体灌注动效指标不达标：${JSON.stringify(m1)}`);
   }
-  await sleep(150);
-  const shellAfter = await panelCdp.ev(`(() => { const sh = document.querySelector('[data-companion-shell]'); const cs = getComputedStyle(sh); const full = document.querySelector('[data-companion-full-surface]'); const r = full.querySelector('.app-shell').getBoundingClientRect(); return { shellOpacity: cs.opacity, shellVisibility: cs.visibility, shellTransform: cs.transform, fullW: r.width, fullH: r.height, innerW: window.innerWidth, innerH: window.innerHeight }; })()`);
-  if (shellAfter.shellOpacity !== '0' || shellAfter.shellVisibility !== 'hidden' || shellAfter.fullW < shellAfter.innerW - 2) throw new Error('动效落定后覆盖壳未隐藏或图像不完整：' + JSON.stringify(shellAfter));
-  report.evidence.fullSettledDom = shellAfter;
-  pass('6. orb→full 一键直达三段动效：液滴蠕动、>1.02 过冲、正负双抖与全屏波浪，落定后覆盖壳完全隐藏且图像完整', {
-    overshootRatio: m1.overshootRatio.toFixed(4), shakeRange: [m1.shakeMinX.toFixed(2), m1.shakeMaxX.toFixed(2)], waveActiveFrames: m1.waveActiveFrames, frameMedianMs: m1.frameMedianMs, frameP95Ms: m1.frameP95Ms, textureReadyMs: m1.textureReadyMs, actualDurationMs: m1.actualDurationMs,
+  await sleep(120);
+  const settledDom = await panelCdp.ev(`(() => { const b = document.querySelector('[data-companion-base-layer]'); const cs = getComputedStyle(b); const full = document.querySelector('[data-companion-full-surface]'); const r = full.querySelector('.app-shell').getBoundingClientRect(); return { opacity: cs.opacity, transform: cs.transform, clipPath: cs.clipPath, fullW: r.width, fullH: r.height, innerW: window.innerWidth, innerH: window.innerHeight }; })()`);
+  if (settledDom.opacity !== '1' || settledDom.transform !== 'none' || settledDom.clipPath !== 'none' || settledDom.fullW < settledDom.innerW - 2) throw new Error('动效落定后内容层未归位或画面不完整：' + JSON.stringify(settledDom));
+  report.evidence.fullSettledDom = settledDom;
+  pass('6. orb→full 一键直达：260ms 液体灌注（一次过冲≤5%、零位移、零抖动），落定后内容层严格归位且画面完整', {
+    durationMs: m1.durationMs, actualDurationMs: m1.actualDurationMs, overshootRatio: m1.overshootRatio, translateMaxPx: m1.translateMaxPx, frameMedianMs: m1.frameMedianMs, frameP95Ms: m1.frameP95Ms,
   });
   await panelCdp.shot(path.join(OUT_DIR, 'after-full-settled.png'));
 
-  // 拍 3 张过渡中途帧供人工审查视觉质感
+  // 拍 1 张过渡中途帧供人工审查"液体灌注"的质感（旧契约的 goo/pop/wave 三拍已退役）
   await panelCdp.ev(`document.querySelector('button[aria-label="返回紧凑小窗"]').click()`);
   await settledPanel('compact', 15_000);
   await sleep(200);
   await panelCdp.ev(`document.querySelector('button[aria-label="展开为完整应用"]').click()`);
-  await sleep(150);
-  await panelCdp.shot(path.join(OUT_DIR, 'morph-mid-goo.png')).catch(() => {});
-  await sleep(260);
-  await panelCdp.shot(path.join(OUT_DIR, 'morph-mid-pop.png')).catch(() => {});
-  await sleep(320);
-  await panelCdp.shot(path.join(OUT_DIR, 'morph-mid-wave.png')).catch(() => {});
+  await sleep(110);
+  await panelCdp.shot(path.join(OUT_DIR, 'reveal-mid.png')).catch(() => {});
   await settledPanel('full', 15_000);
 
   await panelCdp.ev(`document.querySelector('button[aria-label="收起为悬浮球"]').click()`);
@@ -321,11 +321,11 @@ try {
   await settledPanel('full', 10_000);
   await waitForEval(panelCdp, `Boolean(window.__maxmaCompanionLastMorph)`, 10_000);
   const mReduced = await panelCdp.ev(`window.__maxmaCompanionLastMorph`);
-  if (!(mReduced.reduced && mReduced.waveActiveFrames === 0 && mReduced.shakeMaxX === 0 && mReduced.overshootRatio === 1 && mReduced.durationMs <= 200)) throw new Error(`reduced-motion 未降级：${JSON.stringify(mReduced)}`);
+  if (!(mReduced && mReduced.reduced && mReduced.translateMaxPx === 0 && mReduced.overshootRatio === 1 && mReduced.durationMs <= 120 && mReduced.actualDurationMs <= 200)) throw new Error(`reduced-motion 未降级：${JSON.stringify(mReduced)}`);
   await panelCdp.ev(`localStorage.setItem('maxma_companion_reduced_motion', '0')`);
   await mainCdp.ev(`window.maxmaDesktop.companion.setMode('orb')`);
   await settledAppState('orb', true);
-  pass('8. reduced-motion 下仅做 160ms 淡入缩放（无蠕动、无抖动、无波浪、无过冲）', { durationMs: mReduced.durationMs });
+  pass('8. reduced-motion 下仅做 120ms 淡入（无缩放过冲、无展开、零位移）', { durationMs: mReduced.durationMs, actualDurationMs: mReduced.actualDurationMs });
 
   await sleep(300);
   const stForClick = await compManagerState(mainCdp);

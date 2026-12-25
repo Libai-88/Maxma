@@ -1,12 +1,13 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { BrowserRouter } from 'react-router-dom'
 import { AppContent } from '../../router'
 import { ErrorBoundary } from '../../components/common/ErrorBoundary'
-import { LiquidMorphStage, type LiquidMorphHandle, type MorphKind, type MorphMetrics } from '../../components/companion/LiquidMorphStage'
 import { CompactView } from '../../components/companion/CompactView'
+import { useLiquidReveal, type RevealMetrics } from '../../hooks/useLiquidReveal'
+import type { RevealKind } from '../../lib/liquid-reveal'
 import { useSessionStore } from '../../stores/session'
 import { showToast } from '../../lib/toast'
-import type { CompanionMode, CompanionRect, CompanionState } from '../../types/desktop'
+import type { CompanionMode, CompanionState } from '../../types/desktop'
 
 type PanelMode = 'compact' | 'full'
 
@@ -26,13 +27,24 @@ export function CompanionRoot() {
   const [fullVisited, setFullVisited] = useState(false)
   const [pinned, setPinned] = useState(false)
 
-  const stageRef = useRef<LiquidMorphHandle>(null)
   const baseLayerRef = useRef<HTMLDivElement>(null)
+  const { play: playReveal } = useLiquidReveal(baseLayerRef)
   const animatingRef = useRef(false)
   const nextModeRef = useRef<PanelMode>('compact')
   const handledMorphSeqRef = useRef(0)
   const seqCounterRef = useRef(0)
   const applyingRemoteSession = useRef(false)
+
+  const settleMorph = useCallback((m: RevealMetrics) => {
+    if (m.cancelled || m.seq !== seqCounterRef.current) return
+    ;(window as unknown as Record<string, unknown>).__maxmaCompanionLastMorph = m
+    animatingRef.current = false
+    const target = nextModeRef.current
+    viewModeRef.current = target
+    setViewMode(target)
+    document.documentElement.dataset.companionSettledMode = target
+    document.documentElement.dataset.companionMode = target
+  }, [])
 
   const applyMorphFromState = useCallback((s: CompanionState) => {
     const m = s.morph
@@ -50,30 +62,18 @@ export function CompanionRoot() {
     document.documentElement.dataset.companionSettledMode = 'morphing'
     document.documentElement.dataset.companionMode = target
 
-    const fromRect: CompanionRect = {
-      x: m.fromScreen.x - m.toScreen.x,
-      y: m.fromScreen.y - m.toScreen.y,
-      width: m.fromScreen.width,
-      height: m.fromScreen.height,
-    }
-    const toRect: CompanionRect = { x: 0, y: 0, width: m.toScreen.width, height: m.toScreen.height }
-    const kind: MorphKind = target === 'full'
-      ? 'toFull'
+    // 判定依据只看"从哪来"，不再用 fromScreen 坐标去算液体起点：
+    // 原生窗口已经一步跳到目标尺寸，旧坐标在新坐标系里常常落在窗口外，
+    // 那正是"液体从屏幕外面冲进来"这种莫名其妙观感的来源。
+    const kind: RevealKind = target === 'full'
+      ? 'compactToFull'
       : m.fromMode === 'full' || m.fromScreen.width >= 800
-        ? 'fromFullToCompact'
-        : 'light'
+        ? 'fullToCompact'
+        : 'orbToCompact'
 
     seqCounterRef.current = m.seq
-    if (baseLayerRef.current) baseLayerRef.current.style.opacity = '0.5'
-    stageRef.current?.startTransition({
-      seq: m.seq,
-      kind,
-      fromRect,
-      toRect,
-      reduced,
-      captureFrame: () => bridge?.captureFrame() ?? Promise.resolve(null),
-    })
-  }, [bridge])
+    playReveal({ seq: m.seq, kind, reduced, onMetrics: settleMorph })
+  }, [playReveal, settleMorph])
 
   useEffect(() => {
     let alive = true
@@ -138,26 +138,6 @@ export function CompanionRoot() {
     await bridge.setMode(target)
   }, [bridge])
 
-  const onPhaseChange = useCallback((phase: string) => {
-    const base = baseLayerRef.current
-    if (!base) return
-    if (phase === 'goo') base.style.opacity = '0.5'
-    else if (phase === 'pop' || phase === 'shake' || phase === 'done') base.style.opacity = '1'
-  }, [])
-
-  const onMetrics = useCallback(async (m: MorphMetrics) => {
-    if (m.cancelled || m.seq !== seqCounterRef.current) return
-    ;(window as unknown as Record<string, unknown>).__maxmaCompanionLastMorph = m
-    animatingRef.current = false
-    const target = nextModeRef.current
-    viewModeRef.current = target
-    setViewMode(target)
-    stageRef.current?.setIdleRect({ x: 0, y: 0, width: window.innerWidth, height: window.innerHeight }, 0, false)
-    if (baseLayerRef.current) baseLayerRef.current.style.opacity = '1'
-    document.documentElement.dataset.companionSettledMode = target
-    document.documentElement.dataset.companionMode = target
-  }, [])
-
   useEffect(() => {
     if (viewMode !== 'full') document.title = 'Maxma 悬浮球'
   }, [viewMode])
@@ -168,11 +148,6 @@ export function CompanionRoot() {
     const timer = setTimeout(() => setFullVisited(true), 60)
     return () => clearTimeout(timer)
   }, [fullVisited])
-
-  useLayoutEffect(() => {
-    if (animatingRef.current) return
-    stageRef.current?.setIdleRect({ x: 0, y: 0, width: window.innerWidth, height: window.innerHeight }, 0, false)
-  }, [viewMode])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -200,7 +175,7 @@ export function CompanionRoot() {
         <BrowserRouter>
           <div
             ref={baseLayerRef}
-            style={{ position: 'absolute', inset: 0, zIndex: 1, overflow: 'hidden', opacity: 1, transition: 'opacity 200ms ease-out' }}
+            style={{ position: 'absolute', inset: 0, zIndex: 1, overflow: 'hidden', opacity: 1, transformOrigin: '50% 50%' }}
             data-companion-base-layer="true"
           >
             {compactVisited && (
@@ -225,12 +200,7 @@ export function CompanionRoot() {
             )}
           </div>
         </BrowserRouter>
-        <LiquidMorphStage ref={stageRef} soundEnabled={readSoundPref()} onPhaseChange={onPhaseChange} onMetrics={(m) => { void onMetrics(m) }} />
       </ErrorBoundary>
     </div>
   )
-}
-
-function readSoundPref(): boolean {
-  try { return localStorage.getItem('maxma_companion_sound') !== '0' } catch { return true }
 }
