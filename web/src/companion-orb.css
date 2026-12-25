@@ -1,14 +1,8 @@
-/* 悬浮球：液态金属球体（DEC-11）。集中在此文件，组件只引用类名。 */
+/* 悬浮球：一朵会呼吸的云（DEC-12）。集中在此文件，组件只引用类名。 */
 :root {
-  --mob-orb-a: #f2f4f8;
-  --mob-orb-b: #c9d0da;
-  --mob-orb-c: #9aa4b2;
-  --mob-hi: #ffffff;
-  --mob-liquid-a: #f3f5f8;
-  --mob-liquid-b: #c6cdd7;
-  --mob-liquid-c: #8e98a6;
-  /* 语音态品牌光：一处定义，球与语音条共用同一色相，避免"两个青"。 */
-  --orb-voice: 122, 214, 255;
+  /* 语音态品牌光：一处定义，云与语音条共用同一色相，避免"两个青"。 */
+  --orb-voice: 91, 201, 190;
+  --orb-voice-strong: 58, 169, 159;
 }
 
 /* 悬浮球态必须把 html/body 背景清透明：否则不透明 body 会在圆窗外四角铺出深色方块 */
@@ -18,6 +12,8 @@ html[data-companion-mode='orb'] body {
   background-image: none !important;
 }
 
+/* 命中区：仍是 64×64 圆形按钮（拖拽、长按、右键都靠它），但不画任何背景，
+   视觉全部交给里面的云。云不是圆的，所以按钮留 4px 余量给呼吸与声波。 */
 .companion-orb-button {
   position: relative;
   display: flex;
@@ -28,52 +24,86 @@ html[data-companion-mode='orb'] body {
   outline: none;
   border-radius: 50%;
   overflow: visible;
-  /* 三层：左上冷高光 → 球体主体 → 底部吸光。单一径向渐变会让球"平"，看不出体积。 */
-  background:
-    radial-gradient(60% 52% at 34% 24%, rgba(255, 255, 255, 0.6) 0%, rgba(255, 255, 255, 0) 62%),
-    radial-gradient(120% 110% at 34% 26%, #5a6675 0%, #3a4451 34%, #232a33 66%, #14181e 100%);
-  box-shadow:
-    inset 0 1px 1.5px rgba(255, 255, 255, 0.34),
-    inset 0 -10px 18px rgba(0, 0, 0, 0.58),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.1),
-    0 6px 18px rgba(0, 0, 0, 0.46),
-    0 1px 2px rgba(0, 0, 0, 0.55);
+  background: transparent;
   user-select: none;
   -webkit-user-drag: none;
-  animation: companion-orb-pop 320ms cubic-bezier(0.2, 1.35, 0.35, 1);
-  transition: box-shadow 180ms ease, filter 180ms ease;
+  animation: companion-cloud-in 420ms cubic-bezier(0.22, 1.2, 0.36, 1);
+  transition: filter 180ms ease;
 }
-@keyframes companion-orb-pop {
-  from { transform: scale(0.72); opacity: 0; }
-  to { transform: scale(1); opacity: 1; }
+@keyframes companion-cloud-in {
+  from { transform: scale(0.62); opacity: 0; filter: blur(3px); }
+  to { transform: scale(1); opacity: 1; filter: blur(0); }
 }
 .companion-orb-button:active { cursor: grabbing; }
 
-/* 顶部镜面高光斑：一个横向压扁的柔光，位置偏左上，制造"光源在上方"的统一假设。 */
-.companion-orb-sheen {
+/* 云本体：52×36 的横向软体，居中略偏上，底部留出投影空间 */
+.companion-cloud {
+  position: relative;
+  display: block;
+  width: 56px;
+  height: 44px;
+  animation: companion-cloud-breathe 5.2s ease-in-out infinite;
+  transform-origin: 50% 58%;
+  pointer-events: none;
+  will-change: transform;
+}
+@keyframes companion-cloud-breathe {
+  0%, 100% { transform: translateY(0.5px) scale(1); }
+  50% { transform: translateY(-1.2px) scale(1.028); }
+}
+.companion-cloud-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  /* 柔投影：云要有"离桌面一点点"的存在感，但不能是硬黑边 */
+  filter: drop-shadow(0 5px 10px rgba(0, 0, 0, 0.34));
+}
+/* 顶部受光：一层极淡的暖白，让云的上缘不是纯平的亮边 */
+.companion-cloud-sheen {
   position: absolute;
-  left: 9px;
-  top: 5px;
-  width: 34px;
-  height: 20px;
+  left: 16%;
+  top: 12%;
+  width: 46%;
+  height: 26%;
   border-radius: 50%;
-  background: linear-gradient(178deg, rgba(255, 255, 255, 0.62) 0%, rgba(255, 255, 255, 0.12) 58%, rgba(255, 255, 255, 0) 100%);
-  filter: blur(1.6px);
+  background: linear-gradient(178deg, rgba(255, 255, 255, 0.55) 0%, rgba(255, 255, 255, 0.08) 70%, rgba(255, 255, 255, 0) 100%);
+  filter: blur(2.4px);
   pointer-events: none;
 }
 
-/* 底部品牌反光：让球在深色桌面上"接住"一点环境色，不至于像一块灰铁。 */
+/* 底部品牌反光：云底接住一点青色环境光，深色桌面上才不是一块白纸 */
 .companion-orb-gloss {
   position: absolute;
   left: 50%;
-  bottom: 7px;
-  width: 32px;
-  height: 11px;
+  bottom: 2px;
+  width: 34px;
+  height: 9px;
   transform: translateX(-50%);
   border-radius: 50%;
-  background: radial-gradient(closest-side, rgba(var(--orb-voice), 0.32), rgba(var(--orb-voice), 0) 72%);
-  filter: blur(2px);
+  background: radial-gradient(closest-side, rgba(var(--orb-voice), 0.3), rgba(var(--orb-voice), 0) 72%);
+  filter: blur(2.4px);
   pointer-events: none;
+}
+
+/* 语音态：两道细声波从云底扩散出去（不是霓虹光圈），第二道延迟半个周期 */
+.companion-cloud-wave {
+  position: absolute;
+  left: 50%;
+  bottom: 6px;
+  width: 30px;
+  height: 12px;
+  transform: translateX(-50%);
+  border-radius: 50%;
+  border: 1px solid rgba(var(--orb-voice), 0.5);
+  opacity: 0;
+  animation: cloud-wave 2.2s ease-out infinite;
+  pointer-events: none;
+}
+.companion-cloud-wave-delay { animation-delay: 1.1s; }
+@keyframes cloud-wave {
+  0% { opacity: 0.55; transform: translateX(-50%) scale(0.7); }
+  70% { opacity: 0.12; }
+  100% { opacity: 0; transform: translateX(-50%) scale(2.1); }
 }
 
 /* 长按蓄力环：550ms 绕一圈即开麦，环走完 = 手已经松不松都一样会触发。 */
@@ -89,41 +119,29 @@ html[data-companion-mode='orb'] body {
 }
 .companion-orb-button[data-holding='1'] .companion-orb-hold-ring { opacity: 1; }
 
-/* 语音激活：外圈呼吸，只有 listening / speaking 才出现，idle 时球是静的。 */
-.companion-orb-pulse {
-  position: absolute;
-  inset: -6px;
-  border-radius: 50%;
-  box-shadow:
-    0 0 0 1px rgba(var(--orb-voice), 0.45),
-    0 0 22px rgba(var(--orb-voice), 0.32);
-  animation: orb-breathe 1.6s ease-in-out infinite;
-  pointer-events: none;
+/* 按住时云体微微提亮（不是加光圈）：反馈落在本体上，读起来是"它注意到了你" */
+.companion-orb-button[data-holding='1'] .companion-cloud {
+  filter: brightness(1.06) saturate(1.04);
+  animation-play-state: paused;
 }
-@keyframes orb-breathe {
-  0%, 100% { opacity: 0.34; transform: scale(0.965); }
-  50% { opacity: 0.92; transform: scale(1.04); }
+/* 语音激活：云换一点青，呼吸变快 */
+.companion-orb-button[data-voice-active='1'] .companion-cloud {
+  animation-duration: 2.6s;
+  filter: drop-shadow(0 0 10px rgba(var(--orb-voice), 0.28));
 }
 
-.companion-orb-button[data-holding='1'] {
-  filter: brightness(1.06);
-  box-shadow:
-    inset 0 1px 1.5px rgba(255, 255, 255, 0.34),
-    inset 0 -10px 18px rgba(0, 0, 0, 0.5),
-    0 0 0 3px rgba(var(--orb-voice), 0.28),
-    0 0 20px rgba(var(--orb-voice), 0.36);
-}
 .companion-orb-button:focus-visible {
-  box-shadow:
-    inset 0 1px 1.5px rgba(255, 255, 255, 0.34),
-    0 0 0 3px var(--brand-muted);
+  box-shadow: 0 0 0 2px rgba(var(--orb-voice-strong), 0.55);
+  border-radius: 50%;
 }
 
 .companion-liquid-cover {
-  background: linear-gradient(150deg, var(--mob-liquid-a) 0%, var(--mob-liquid-b) 58%, var(--mob-liquid-c) 100%);
+  background: linear-gradient(150deg, #F2F4F8 0%, #C6CDD7 58%, #8E98A6 100%);
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .companion-orb-button { animation: none; }
-  .companion-orb-pulse { animation: none; opacity: 0.7; }
+  .companion-orb-button,
+  .companion-cloud,
+  .companion-cloud-wave { animation: none; }
+  .companion-cloud-wave { opacity: 0.3; }
 }

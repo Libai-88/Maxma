@@ -15,9 +15,11 @@ export interface OrbViewProps {
 /** 长按多久直接开麦；与蓄力环的 CSS 过渡时长必须一致，否则环走完了还没触发。 */
 export const ORB_HOLD_MS = 550
 
-// 悬浮球：液态金属球体（CSS 径向渐变 + 顶部高光斑），不再是 72 个手绘面片的莫比乌斯带。
-// 旧实现是一个灰色带子在 22s 内匀速自转，观感接近"加载图标"，且没有任何操作反馈；
-// 现在球体静止，反馈只给真正需要反馈的时刻：长按蓄力（550ms 环形进度）与语音激活（外圈呼吸）。
+// 悬浮球 = 一朵云（DEC-12）。
+// 为什么不再是液态金属球：球体只有"体积"，没有"呼吸"；云是软体，边缘可以缓慢起伏，
+// 语音态可以整朵亮起来，读起来是"活的"，而不是一个会闪光的按钮。
+// 三块圆 + 一条底边在 goo 滤镜里融成一朵，feTurbulence 提供柔和毛边，整个 SVG 只渲染一次滤镜，
+// 动效全部走 CSS transform（不重算滤镜），常驻悬浮球不会持续吃 CPU。
 export function OrbView({ status = 'idle', orbAnchor = { x: 0, y: 0 }, onExpand, onMenu, onHoldLive, onDragStart, onDragMoveNative, onDragEnd }: OrbViewProps) {
   const dragRef = useRef<{ startX: number; startY: number; baseX: number; baseY: number; moved: boolean } | null>(null)
   const holdTimerRef = useRef<number | null>(null)
@@ -94,13 +96,46 @@ export function OrbView({ status = 'idle', orbAnchor = { x: 0, y: 0 }, onExpand,
           else onExpand()
         }}
       >
-        <span className="companion-orb-sheen" aria-hidden="true" />
+        <span className="companion-cloud" aria-hidden="true">
+          <svg viewBox="0 0 72 72" className="companion-cloud-svg" focusable="false">
+            <defs>
+              {/* goo：模糊 → 拉高 alpha 对比，三块形状的边会互相"粘"成一朵，而不是三个圆 */}
+              <filter id="companion-cloud-goo" x="-30%" y="-30%" width="160%" height="160%">
+                <feGaussianBlur in="SourceGraphic" stdDeviation="3.6" result="blur" />
+                <feColorMatrix
+                  in="blur"
+                  mode="matrix"
+                  values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 22 -9"
+                  result="goo"
+                />
+                {/* 柔边：只在大轮廓外侧做一点噪声位移，云边不是数学圆 */}
+                <feTurbulence type="fractalNoise" baseFrequency="0.032" numOctaves="2" seed="11" result="noise" />
+                <feDisplacementMap in="goo" in2="noise" scale="2.4" xChannelSelector="R" yChannelSelector="G" result="soft" />
+                <feColorMatrix in="soft" mode="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 24 -10" />
+              </filter>
+              {/* 云体不是纯白：顶部偏暖、底部收进一点青，深色桌面上才有"受光"的方向 */}
+              <radialGradient id="companion-cloud-fill" cx="38%" cy="26%" r="82%">
+                <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.98" />
+                <stop offset="52%" stopColor="#E8E9E4" stopOpacity="0.94" />
+                <stop offset="100%" stopColor="#B9C6C2" stopOpacity="0.9" />
+              </radialGradient>
+            </defs>
+            <g filter="url(#companion-cloud-goo)" fill="url(#companion-cloud-fill)">
+              <circle cx="28" cy="38" r="12.5" />
+              <circle cx="41" cy="31" r="14.5" />
+              <circle cx="52" cy="38" r="10.5" />
+              <rect x="17" y="36" width="38" height="14" rx="7" />
+            </g>
+          </svg>
+          <span className="companion-cloud-sheen" aria-hidden="true" />
+        </span>
         <span className="companion-orb-gloss" aria-hidden="true" />
-        {voiceActive && <span className="companion-orb-pulse" aria-hidden="true" />}
+        {voiceActive && <span className="companion-cloud-wave" aria-hidden="true" />}
+        {voiceActive && <span className="companion-cloud-wave companion-cloud-wave-delay" aria-hidden="true" />}
         <svg className="companion-orb-hold-ring" viewBox="0 0 64 64" aria-hidden="true">
           <circle
             cx="32" cy="32" r="29" fill="none"
-            stroke="rgba(122, 214, 255, 0.9)" strokeWidth="2" strokeLinecap="round"
+            stroke="rgba(91, 201, 190, 0.9)" strokeWidth="2" strokeLinecap="round"
             strokeDasharray={RING_CIRCUMFERENCE}
             strokeDashoffset={holding ? 0 : RING_CIRCUMFERENCE}
             style={{ transition: holding ? `stroke-dashoffset ${ORB_HOLD_MS}ms linear` : 'stroke-dashoffset 160ms ease-out' }}

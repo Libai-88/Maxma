@@ -75,14 +75,29 @@ function easeOutQuint(t) {
   return 1 - Math.pow(1 - Math.max(0, Math.min(1, t)), 5);
 }
 
+/**
+ * 液体弹性曲线（2.8.21）：easeOutBack 的克制版，峰值约 +1.2% 再回位。
+ * 为什么换：easeOutQuint 起步极快、段末趋零，观感是"啪地蹿出去、最后一段慢慢蹭"，
+ * 没有"物体落位"的手感。带一点过冲后，窗口落定像一个有质量的东西轻轻撞了下边界，
+ * 这就是用户要的"液态 + 适当弹性"。
+ * 全屏目标不过冲（贴边时过冲会短暂超出屏幕），由调用方传 liquid:false 关掉。
+ */
+function easeOutLiquid(t) {
+  const clamped = Math.max(0, Math.min(1, t));
+  const c1 = 0.62;
+  const c3 = c1 + 1;
+  const u = clamped - 1;
+  return 1 + c3 * u * u * u + c1 * u * u;
+}
+
 /** 主进程可注入的窗口补间器；测试不注入则退化为同步到位（保持既有断言）。 */
 function createBoundsAnimator(options = {}) {
   const frameMs = options.frameMs || 16;
-  const easing = options.easing || easeOutQuint;
   const timers = { setInterval: options.setInterval || setInterval, clearInterval: options.clearInterval || clearInterval, now: options.now || Date.now };
 
   return function animateBounds(win, from, to, opts = {}) {
     const durationMs = Math.max(0, opts.durationMs ?? 240);
+    const ease = opts.easing || (opts.liquid === false ? easeOutQuint : easeOutLiquid);
     const startAt = timers.now();
     let handle = null;
 
@@ -115,7 +130,7 @@ function createBoundsAnimator(options = {}) {
     const timer = timers.setInterval(() => {
       const t = (timers.now() - startAt) / durationMs;
       if (t >= 1) finish();
-      else writeAt(easing(t));
+      else writeAt(ease(t));
     }, frameMs);
     handle = { timer, finish };
 
@@ -336,6 +351,8 @@ function createCompanionManager(deps) {
         pendingMorph = { seq: transitionSeq, at: Date.now(), fromMode: prevMode, fromScreen: fromBounds, toScreen: targetBounds, toMode: 'orb', durationMs: shrinkMs };
         activeAnim = animateBounds(panelWin, fromBounds, targetBounds, {
           durationMs: shrinkMs,
+          // 收回球时也带回弹：窗收成球那一下轻轻"吸住"，比纯减速更像有质量。
+          liquid: true,
           onDone: () => {
             activeAnim = null;
             if (panelWin && !panelWin.isDestroyed()) panelWin.hide();
@@ -372,6 +389,8 @@ function createCompanionManager(deps) {
         pendingMorph = { seq: transitionSeq, at: Date.now(), fromMode: prevMode, fromScreen: fromBounds, toScreen: targetBounds, toMode: mode, durationMs };
         activeAnim = animateBounds(panelWin, fromBounds, targetBounds, {
           durationMs,
+          // 目标是贴满工作区时不允许过冲（会短暂超出屏幕），其余方向走液体回弹。
+          liquid: mode !== 'full',
           onDone: () => { activeAnim = null; emitState(); },
         });
       } else {

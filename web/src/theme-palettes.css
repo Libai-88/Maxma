@@ -111,23 +111,29 @@
 [data-theme="flexoki-dark"] {
   --color-scheme: dark;
   --background: #100F0F;
-  --foreground: #CECDC3;
-  --panel: oklch(0.2228 0.0040 70.0 / 32%);
-  --card: oklch(0.2734 0.0045 70.0 / 46%);
-  --card-foreground: #CECDC3;
-  --popover: oklch(0.2228 0.0040 70.0 / 96%);
-  --popover-foreground: #CECDC3;
+  /* 文字三级（2.8.21）：EDEAE3 / A8A49B / 6F6B63。原先 #CECDC3 + #878580 两级偏灰，
+     长段中文在暗底上只有"糊"和"更糊"的区别，看久了发闷。 */
+  --foreground: #EDEAE3;
+  --panel: #141312;
+  /* 面层改为两级实体（#171614 / #1F1E1C），不再用 46% 透明叠在背景上：
+     半透明叠层会把底下的一切混成脏灰，同一张卡在不同背景上颜色都不一样，
+     这是界面"说不上来的讨厌"的第二个主因（第一个是字体）。 */
+  --card: #171614;
+  --card-foreground: #EDEAE3;
+  --popover: #1F1E1C;
+  --popover-foreground: #EDEAE3;
   --primary: #3AA99F;
-  --primary-foreground: #16181A;
+  --primary-foreground: #101010;
   --secondary: oklch(0.3300 0.0050 70.0 / 18%);
-  --secondary-foreground: #CECDC3;
+  --secondary-foreground: #EDEAE3;
   --muted: oklch(0.3300 0.0050 70.0 / 10%);
-  --muted-foreground: #878580;
+  --muted-foreground: #A8A49B;
   --accent: oklch(0.3300 0.0050 70.0 / 10%);
-  --accent-foreground: #CECDC3;
-  --destructive: #D96C62;
-  --border: oklch(0.3651 0.0055 70.0 / 45%);
-  --input: oklch(0.3900 0.0055 70.0 / 60%);
+  --accent-foreground: #EDEAE3;
+  --destructive: #E5847E;
+  /* 描边从 45% 灰降到 8% 白：结构靠亮度差与留白表达，不靠满屏灰线 */
+  --border: rgba(255, 255, 255, 0.08);
+  --input: rgba(255, 255, 255, 0.1);
   --ring: #3AA99F;
 
   --glass-rim: oklch(1 0 0 / 16%);

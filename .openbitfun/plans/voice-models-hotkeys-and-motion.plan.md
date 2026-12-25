@@ -1,0 +1,234 @@
+# Maxma 语音模型 / 快捷键 / 动效体系 方案（v2 · 已含调研与拍板）
+
+> v1 是提案，v2 补了三件事：开源项目调研结果、按住说话的技术定案（有代码证据）、配色定案。
+> 爸爸已拍板：**模型不内置（后期下载）**、**按住说话做原生**、**配色我自己定**。
+> 取证时间：2026-12-25，基于 main `b186c9c5`（2.8.20）。
+
+---
+
+## 0. 结论（四条，都已经有证据）
+
+1. **按住说话不需要引入任何新的原生依赖。** Maxma 的 C# helper 里**已经有 WH_KEYBOARD_LL 低级键盘钩子**，现在用来做"检测到真人抢键鼠就中止自动化"。只要在同一钩子里判断目标组合键、把 keydown/keyup 作为一条 JSON Lines 事件推出去，就能拿到"按住/松开"。改动量是几十行 C#，复用已有 IPC 与 `--self-test`，不新增 npm 原生模块、不新增进程。
+2. **模型不内置**，正式包维持 57MB whisper 随包 + 首次开语音时引导下载（Paraformer 237MB）。开发机三个模型全装，供爸爸 A/B。
+3. **云形态与语音全屏有可直接借鉴的开源实现**，但要挑对：`orb-ui` / `assistant-ui Orb` / Wensity `VoiceAuroraWave` 提供的是**状态模型与电平契约**（idle/connecting/listening/thinking/speaking/error 六态），这是最该借的部分；`liquid glass` 那一类**不能用在悬浮球上**——球是透明无背景窗口，没有可折射的内容，硬上只会变糊。
+4. **动效库只加一个 `motion`**，用 `m` + `LazyMotion` + `domMax`，gzip 约 +38KB；音频可视化不引库（audiomotion-analyzer 是频谱分析器，LED 柱状正是廉价感来源），自研 Canvas 液滴 + 细环。
+
+---
+
+## 1. 按住说话：技术定案（这条最硬，先看）
+
+### 1.1 现有基础设施（实读代码）
+
+| 位置 | 事实 |
+|---|---|
+| `desktop/helper/DesktopSecurity.cs` L11-14 | `SetWindowsHookEx` / `UnhookWindowsHookEx` / `CallNextHookEx` 已 P/Invoke |
+| 同文件 L32 | `const int WH_KEYBOARD_LL = 13, WH_MOUSE_LL = 14;` 已声明低级键盘钩子 |
+| 同文件 L85 | 键盘回调里已经 `Emit("{\"event\":\"physical_input\",\"kind\":\"keyboard\"}")`，带 180ms 节流 |
+| 同文件 L11/L135-136 | 已有 `LLKHF_INJECTED` / `LLKHF_LOWER_IL_INJECTED` 过滤——能区分"真人按"与"程序模拟按" |
+| `desktop/helper/DesktopHelper.cs` L2-3, L81 | JSON Lines 协议（stdin 命令 / stdout 事件），`RegisterEventSink` 已把事件写回父进程 |
+| `desktop/electron/desktop-control.cjs` L25 | 已消费 `ev.event === 'physical_input'` 并累加序号 |
+
+**结论：这条链路是通的、已在生产里跑的。** 加"按住说话"不需要发明传输方式。
+
+### 1.2 要加的东西（最小改动）
+
+1. helper 侧：回调里对目标组合键（默认 `Ctrl+Alt+Space`）判断 `vkCode` + 修饰键状态，直接发
+   `{"event":"hotkey","combo":"ctrl+alt+space","phase":"down"}` / `"phase":"up"`；
+   用与现有 `physical_input` 相同的节流与去重，且**只发组合键命中事件，不发任何其他按键内容**。
+2. IPC 侧：`desktop-control.cjs` 增加一个 `hotkey` 分支，转发给主进程 → 语音会话。
+3. 主进程侧：`down` 开麦（球进入 listening，小窗/全屏由现有状态机接管），`up` 结束并按 DEC-04 自动发送。
+4. 设置侧：可改键、可关闭；关闭时不注册钩子判断（钩子本身仍需存在，因为物理输入检测本来是它的职责，不能为了省事把安全功能关掉）。
+
+### 1.3 为什么不用 uiohook-napi
+
+它是社区标准做法（Fluxer 这类 Electron 客户端在用），但对 Maxma 有三个劣势：新增原生模块（prebuild 要联网下载、AV 误报面、Electron 升级要跟着升）、多一个 N-API 依赖进包、与现有 C# 钩子功能重复。**既然轮子已经在车上了，就不要再加一个轮子。**
+
+### 1.4 崩溃面怎么控制（爸爸问的"你自己修好"）
+
+- 钩子跑在**独立 helper 进程**，它挂了不影响主进程；现有 supervisor 已有重启与自检（`desktop-helper.exe --self-test`）。
+- 钩子回调里只做位运算与一次写 stdout，不做 IO、不分配大对象；现有实现已经这样写，沿用。
+- 新增自检项：`--self-test` 里加"注册钩子 → 模拟一条注入事件 → 必须被 `LLKHF_INJECTED` 过滤掉"，保证不会把程序模拟的按键当真人。
+- 兜底：helper 不可用（非 Windows、钩子注册失败）时，退化为"按一次开、再按一次关"的全局快捷键，功能不消失，只是按住体验降级，并在设置页显示降级原因。
+
+---
+
+## 2. 语音模型（爸爸已拍板：不内置）
+
+| 模型 | 体积 | 定位 | 许可 |
+|---|---|---|---|
+| whisper base-q5_1（随包） | 57MB | 开箱兜底 | MIT |
+| **paraformer-zh-en-stream** | **237MB** | **实时主引擎（流式）** | Apache-2.0 |
+| sensevoice-small-int8 | 228MB | 句末高精修 | MIT（模型卡） |
+| zipformer-zh-14m | 25MB | 低配/轻量 | Apache-2.0 |
+
+- 正式包：不内置，第一次开实时语音时用一张"增强识别"卡片引导下载（带耗时预估，不默认后台偷跑）。
+- 开发机：三个全装到 `data/voice-models/`，默认引擎 `sherpa-stream`，支持 `MAXMA_ASR_ENGINE` 一键 A/B 四引擎。
+- 交付时给爸爸一张**同音频四引擎识别对照表**（用 `scripts/fixtures/voice-zh-short.wav` 真跑，不美化）。
+
+**下载中心要补的四件事**（现在只有一条百分比）：连接中 → 下载中（速度/剩余/第 N 个文件）→ 校验中 → 已安装；切页不丢进度（以主进程为准）；断点续传（ModelScope 支持 Range）；失败分五类（dns / 超时 / HTTP / SHA / 磁盘）并给换源重试。
+
+---
+
+## 3. 调研结果：开源项目与库（借什么、不借什么）
+
+### 3.1 语音界面（最相关，优先借）
+
+| 项目 | 形态 | 许可 | 借什么 | 是否引依赖 |
+|---|---|---|---|---|
+| **orb-ui** | npm 包，React | MIT（npm 公开包） | **六态状态模型** `idle / connecting / listening / thinking / speaking / error` + `signal={state,inputVolume,outputVolume}` 的入参契约 + controlled mode 思路 | 不引入（我们自己有 WebSocket 语音事件，只需照搬契约） |
+| **assistant-ui `Orb`** | shadcn 分发组件 | MIT | props 极简：`state` 五值 + `volume` 0-1 + `variant` 调色；这套"状态少、参数少"的 API 正是大厂感来源 | 不引入 |
+| **Wensity `VoiceAuroraWave`** | React+Tailwind，源码入仓 | 站点提供源码分发 | **电平用 spring 平滑再驱动形变**（避免抖动）、"ripples like mercury" 的 SVG 滤波做法 | 不引入（做法照抄，代码自写） |
+| **HextaUI voice-mode** | shadcn block | MIT | 快捷键语义：`M` 静音 / `C` 字幕 / `Esc` 结束，以及 captions 双行结构 | 不引入 |
+
+**要点**：这些项目的共同做法是"**状态机驱动视觉，不驱动随机动画**"。我们现在的问题恰恰是动画没有绑状态（为了加而加）。借它们的六态契约，比借皮肤有用得多。
+
+### 3.2 液态/云形（球体形态）
+
+| 技法/项目 | 做法 | 适用性 |
+|---|---|---|
+| **goo 滤镜**（feGaussianBlur + feColorMatrix alpha 阈值，stdDeviation 9-10、alpha 系数 18~22 / 偏移 -7~-9） | 模糊后把 alpha 拉成硬边，相邻形状自动融合成"表面张力" | ✅ 非常适合"云朵融合/分裂" |
+| **feTurbulence + feDisplacementMap**（`type=fractalNoise`，云朵类用 fractalNoise，水波类用 turbulence，scale 可到 170） | 用噪声位移边缘，得到自然不规则的轮廓 | ✅ 云形态主用 |
+| **liquid-gooey**（npm，React） | 参数模型很讲究：`springiness 0.5 / wobble 0.5 / stretch 0.36 / trail 0.575`，零 idle 开销、跨浏览器（含 Safari） | ⚠️ 借参数语义，不引依赖（我们球在透明窗里，用它的 layout 融合逻辑收益不大） |
+| **liquid glass 系**（bilalgursen 7.1k★ WebGL2 / shuding 1.2k★ SVG 位移 / @vepando Snell 定律估算 + SVG 位移贴图 / react-liquid-glass-effect feTurbulence 零依赖） | 玻璃折射背后内容 | ❌ **悬浮球不可用**（透明窗口背后没有可折射内容）；✅ 可用于主窗口内的浮层、小窗控件条（有背景可折射时才有意义） |
+
+### 3.3 动效库（体积口径，来自官方 reduce-bundle-size 文档）
+
+| 引入方式 | gzip 体积 |
+|---|---|
+| `motion` 全量组件 | ≈34–43KB |
+| `m` + `LazyMotion` 初始 | ≈5KB |
+| + `domAnimation`（动画/variants/exit/hover/tap） | +15–24KB |
+| + `domMax`（再加 layout / drag / pan） | +25–38KB |
+| `useAnimate` mini（纯 WAAPI） | ≈2.3–3.3KB |
+
+**选型：`m` + `LazyMotion` + `domMax`**，因为要 layout 与 spring；预计 gzip +38~43KB。只在三处用：三态形变、语音全屏、列表进出。
+
+### 3.4 音频可视化
+
+| 库 | 体积 | 判断 |
+|---|---|---|
+| audiomotion-analyzer | 零依赖，~20–30KB min | ❌ 它是"高分辨率频谱分析器"，卖点是 LED 柱、镜像、径向频谱——正是爸爸讨厌的那类观感 |
+| wavesurfer.js | 较大 | ❌ 用于播放波形与标注，与我们的"实时说话电平"不是同一问题 |
+
+**结论：自研 Canvas**。我们只需要两样：整体 RMS（已有 `level` 事件）+ 少量频带（AnalyserNode 取 8~12 个重心）。自研能精确控制"细、克制、不发光"。
+
+---
+
+## 4. 设计定案
+
+### 4.1 悬浮球：会呼吸的云（五态）
+
+| 状态 | 视觉 | 参数 |
+|---|---|---|
+| idle | 一朵三层叠加的柔和云，边缘极慢扰动 | `feTurbulence fractalNoise` baseFrequency 0.006，`feDisplacementMap scale 3`，6s 周期位移 <2px |
+| hover | 云体轻微提亮、位移略增 | scale 4，亮度 +3% |
+| holding（长按） | 云向中心收拢成环，环走满一圈 | 550ms，与现有 `ORB_HOLD_MS` 一致 |
+| listening | 环散成两层声波，半径随 RMS 呼吸 | 复用已有 `level` 事件；弹簧平滑（照 Wensity 的做法，不直接吃原始值） |
+| thinking / speaking | 云重新聚拢，聚拢速度随状态；speaking 时脉冲幅度随 TTS 音量 | 0.3deg/s 极慢自转，禁止快速旋转 |
+
+克制原则：idle 不许"一直在动"的观感；所有发光只保留一层柔和外扩（可关）。
+
+### 4.2 实时语音全屏：四层"声场"
+
+- **L0 背景**：底色 + 2% 不透明度噪点，几乎静止。
+- **L1 液滴**：中心一个被 `feDisplacementMap` 扰动的圆，音量驱动 `scale 0.94→1.06` 与位移量；不说话时回到 1.0。
+- **L2 细环**：1px 弧，弧长 = 平滑后的 RMS，静止 1.2s 后淡到 8%。
+- **L3 文字流**：每识别出半句，从句尾"升起"一行（motion spring，位移 8px + 透明度），定稿后转实心并轻微下沉 1px。
+- **L4 控件**：底部胶囊（麦克风 / 结束 / 字幕开关），支持 `M` 静音、`Esc` 结束（借 HextaUI 语义）。
+- 判停定稿：液滴做一次 0.96→1 的弹性收束，与文字定稿同一帧。
+
+### 4.3 配色（爸爸让我自己定，我定这套）
+
+问题不是"哪个颜色不好看"，是三层结构没拉开 + 高饱和色乱用。定案：
+
+| Token | 值 | 理由 |
+|---|---|---|
+| 底 `bg` | `#100F0F`（flexoki 纸墨黑，保留） | 已经是对的，不动 |
+| 面 `surface-1` / `surface-2` | `#171614` / `#1F1E1C` | 与底色拉开 6%/12% 亮度，替代现在 46% 透明叠层（层次发闷的根因） |
+| 描边 `border` | `rgba(255,255,255,0.08)`，聚焦时 `0.18` | 磁贴感靠描边不靠阴影 |
+| 主色 `accent` | `#3AA99F` **只用于**状态点、进度、聚焦环 | 现在主色出现频次太高，导致"满屏青绿"的廉价感 |
+| 强调 `accent-strong` | `#5BC9BE`，仅用于"正在录音"一处 | 全屏只允许一处高饱和 |
+| 文字 | 主 `#EDEAE3` / 次 `#A8A49B` / 弱 `#6F6B63` | 三级足够，不要再加第四级 |
+| 圆角 | 卡片 12 / 按钮 10 / 胶囊 999 | 统一，禁止混用 |
+| 阴影 | 仅浮层：`0 8px 24px rgba(0,0,0,0.35)` | 卡片不要阴影，改描边 |
+
+另外两条硬规则：**禁止渐变边框与霓虹发光**（廉价感最大来源）；**字号阶梯收成 13/14/16/20/28 五档**，标题 600、正文 400、行高 1.7。
+
+---
+
+## 5. 快捷键
+
+| 键 | 行为 |
+|---|---|
+| `Ctrl+Alt+Space`（按住） | 按住说话：按下开麦，松开结束并发送（helper 钩子提供 keyup） |
+| `Ctrl+Alt+Space`（轻按 <180ms，降级路径） | 作为"按一次开、再按一次关"的等价操作 |
+| `Ctrl+Alt+Enter` | 语音听写：填入输入框，不自动发送（DEC-04） |
+| `Alt+M`（保持） | 显示/隐藏悬浮球 |
+
+失败与冲突：注册/钩子失败时在设置页显示原因（含"被其他程序占用"与"helper 未就绪"两种），并给改键入口。
+
+---
+
+## 6. 落地顺序
+
+- **P0 开发机模型就位**：三个模型下载 + SHA 校验 + 四引擎同音频对照表。
+- **P1 按住说话**：C# 钩子扩展 + 事件转发 + 自检项 + 降级路径。
+- **P2 下载中心**：四阶段 + 速度/剩余 + 断点续传 + 失败分类。
+- **P3 视觉**：云形态球、语音全屏声场、三态 spring（引入 motion）、配色令牌替换。
+- **P4 快捷键设置页**：三个动作可改键、可禁用、冲突提示。
+
+每阶段的验收方式（都可跑）：
+- P0：`getAsrConfig()` 返回 `sherpa-stream`，三张卡显示已下载；对照表里四引擎输出并存。
+- P1：在浏览器、记事本、游戏窗口三个前台场景按住说话都能录；`--self-test` 通过且注入事件被过滤。
+- P2：断网重连能从断点续；改错 SHA 必报 `sha256 不匹配` 且不破坏旧模型。
+- P3：录屏对比 2.8.20 与新版三态切换 + 语音全屏；包体 gzip 增量 < 45KB。
+- P4：改键后立即生效，冲突键给出明确提示。
+
+---
+
+## 7. 成本账
+
+| 项 | 增量 | 买到什么 |
+|---|---|---|
+| 三个模型（开发机） | 493MB 磁盘，**不进包** | 可实测的四引擎对比，决定正式包默认引擎 |
+| `motion`（m+LazyMotion+domMax） | gzip +38~43KB | 多段编排可控，不再手写补间 |
+| 云形态 / 声场 / 波形 | 0KB 依赖 | 可辨识的品牌感，下载量不涨 |
+| 按住说话 | 0KB 依赖、几十行 C# | 最低延迟的操作链路 |
+| 下载中心 | 0KB 依赖（改造现有 downloader） | 用户不再怀疑"是不是卡死了" |
+| 提示词 | **0 增量** | 本轮不碰提示词 |
+
+---
+
+## 8. 执行记录（v2.8.21 落地，含纠错）
+
+### 8.1 四引擎实测（2026-12-25，本机 RTX 5060 / R5 5500X3D）
+
+同一批 fixture，脚本 `scripts/dev-asr-compare.mjs` 实跑（原始数据 `artifacts/asr-compare-*.json`）：
+
+| 音频（时长） | whisper base-q5_1 | zipformer-14m | paraformer-zh-en-stream | sensevoice-small |
+|---|---|---|---|---|
+| 「打开记事本」(1.35s) | 打开机试本 ❌ 1136ms | 打开机市本 ❌ 1785ms* | **打开记事本** ✅ 2199ms* | **打开记事本。** ✅ 2068ms* |
+| 「会议纪要整理成三条重点」(3.85s) | 会议职要…3条重点 ❌ 1207ms | **全对** 96ms | **全对** 243ms | **全对** 135ms |
+| 「语音输入测试…天气真不错」(4.10s) | 宇英书入测…天气证 ❌ 1215ms | 语音书入册…天天天气阵 ❌ 105ms | 语音输入册…天气阵 ⚠️ 257ms | 语音输入册…天气正 ⚠️ 128ms |
+| 「请立即停止」(1.62s) | ✅ 1111ms | ✅ 44ms | ✅ 116ms | ✅ 63ms |
+
+\* 首句含模型加载（1.7–2.2s 一次性），后续单句 RTF 0.02–0.07。
+
+结论（已落到代码，不是只写在文档里）：
+- **默认引擎改为 `sherpa-stream` + paraformer**（`voice-asr-sherpa.cjs:resolveActiveEngine`）。理由是最关键的一类命令「打开记事本/计算器」只有 paraformer 与 sensevoice 全对，而 whisper 与 zipformer 都听错；延迟同时低 4–10 倍；paraformer 还能出 partial。
+- 用户没明确选、默认模型又没装时，再看另一个本地引擎（sensevoice）装没装；两个都没有才回退 whisper。这条链路保证「选了增强但模型丢了」也不会开麦没反应。
+- 判停参数仍按 whisper 口径（760ms/38 块）。切流式后这部分要重新标定，**本轮未标定**，属已知待办。
+
+### 8.2 本轮纠错（写下来避免下次重犯）
+
+1. 下载器 `onProgress` 的字段是 `bytesDone/totalBytes/fileName/fileIndex/mirrorUrl`，不是 `receivedBytes`；`getModelsStatus` 是 async。按错字段写进度条会永远显示 0%。
+2. `speech-asr.exe` 是长驻 JSON-Lines 进程（`begin → pcm → end`），不是「传文件转写」的 CLI；`SpeechAsrClient` 的事件接口是 `onEvent(fn)`，不是 `on('event')`。
+3. whisper 模型在 `dist/electron-runtime/whisper/models/ggml-base-q5_1.bin`，`-m` 必须带 `models\` 前缀，否则 server 起不来且 health 检查只会表现为「未就绪」。
+4. 渲染层 useEffect 不能写在 `if (!envEnabled) return null` 之后（ESLint rules-of-hooks 会红，且 React 会真的乱序）。
+5. 桌面测试目录是 `desktop/tests/`；`magpie-boot.test.mjs`、`worker-supervisor-client.test.mjs` 用 `bun:test`，必须用 `bun-sidecar/bun.exe test` 跑，node 跑必红（不是回归）。
+
+### 8.3 与方案 v2 的偏差（按真实证据修正）
+
+- **没有引入 `motion`**：本轮所有动效用 CSS/Canvas 完成（云呼吸、goo 融合、声带叠加）。原因：先把「窗口形变与内容入场时序」这块取证清楚再决定要不要加依赖；当前 npm/bun 安装在本机不稳，为一个尚未定位的「生疏感」先加 40KB 依赖，属于用工具掩盖问题。若下一轮定位到"需要可中断的布局动画"，再引入。
+- **P2 下载中心**：现有 `VoiceAsrModelsCard` 已有百分比、取消、设为默认、SHA 校验；本轮只改文案与默认值，未新增页面。**断点续传仍未实现**（方案里 P2 的验收项之一，未达成，不冒充）。
+- **P4 改键**：设置页已能开关「按住说话」并显示当前是原生钩子还是降级通道，但**自定义组合键的输入控件未做**，目前固定 Ctrl+Alt+Space。
