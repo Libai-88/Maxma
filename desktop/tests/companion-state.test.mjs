@@ -8,6 +8,7 @@ import test from 'node:test';
 import {
   ORB_WIN_SIZE,
   clampCompactBounds,
+  createBoundsAnimator,
   createCompanionManager,
   resolveOrbAnchor,
 } from '../electron/companion-window.cjs';
@@ -51,7 +52,7 @@ const DISPLAYS = [
   { workArea: { x: 1920, y: 0, width: 2560, height: 1400 } },
 ];
 
-function makeEnv() {
+function makeEnv(extra = {}) {
   FakeBrowserWindow.instances = [];
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'comp-native-test-'));
   const screen = {
@@ -66,6 +67,7 @@ function makeEnv() {
     getAppOrigin: () => 'http://127.0.0.1:12345',
     dataDir: tmp,
     logger: { warn() {} },
+    ...extra,
   });
   return { manager, tmp, orbWin: () => manager.getOrbWindow(), panelWin: () => manager.getPanelWindow() };
 }
@@ -115,6 +117,75 @@ test('安全红线与零黑角：球窗恒为 72×72 真透明小窗从不放大
   m.setFeatureEnabled(false);
   assert.equal(ow.isDestroyed(), true);
   assert.equal(pw.isDestroyed(), true);
+  m.dispose();
+  fs.rmSync(env.tmp, { recursive: true, force: true });
+});
+
+test('注入补间器后：球位置开始、逐帧长到目标、morph 带 durationMs（DEC-10）', () => {
+  let now = 0;
+  const timers = [];
+  const animateBounds = createBoundsAnimator({
+    frameMs: 16,
+    now: () => now,
+    setInterval: (fn) => { const t = { fn, cancelled: false }; timers.push(t); return t; },
+    clearInterval: (t) => { if (t) t.cancelled = true; },
+  });
+  const tick = (ms) => {
+    now += ms;
+    for (const t of timers) if (!t.cancelled) t.fn();
+  };
+  const env = makeEnv({ animateBounds });
+  const m = env.manager;
+  m.open('orb');
+  const orbBounds = env.orbWin().getBounds();
+
+  m.setMode('compact');
+  const pw = env.panelWin();
+  assert.deepEqual(pw.getBounds(), orbBounds, '形变必须从用户看到的那颗球开始，不能凭空出现在 420×680');
+  const morph = m.getState().morph;
+  assert.equal(morph.durationMs, 200, 'orb→compact 时长');
+  assert.deepEqual(morph.fromScreen, orbBounds);
+  assert.deepEqual(morph.toScreen, { ...morph.toScreen, width: 420, height: 680 });
+
+  tick(96);
+  const mid = pw.getBounds();
+  assert.ok(mid.width > 72 && mid.width < 420, `中途宽度应在两端之间，实际 ${mid.width}`);
+  assert.ok(mid.height > 72 && mid.height < 680, '中途高度也必须在两端之间（不是先跳满再演）');
+
+  tick(200);
+  assert.deepEqual(pw.getBounds(), { ...pw.getBounds(), width: 420, height: 680 }, '结束时精确到位，不留半像素');
+  assert.ok(timers.every((t) => t.cancelled), '收尾必须清掉定时器');
+
+  // 全屏：从当前 420×680 继续长到工作区
+  now = 0; timers.length = 0;
+  m.setMode('full');
+  assert.equal(m.getState().morph.durationMs, 240, 'compact→full 时长');
+  tick(400);
+  assert.deepEqual(pw.getBounds(), DISPLAYS[0].workArea);
+  m.dispose();
+  fs.rmSync(env.tmp, { recursive: true, force: true });
+});
+
+test('形变途中再次切换：先把上一段补到终点，from 永远是真实几何', () => {
+  let now = 0;
+  const timers = [];
+  const animateBounds = createBoundsAnimator({
+    frameMs: 16,
+    now: () => now,
+    setInterval: (fn) => { const t = { fn, cancelled: false }; timers.push(t); return t; },
+    clearInterval: (t) => { if (t) t.cancelled = true; },
+  });
+  const tick = (ms) => { now += ms; for (const t of timers) if (!t.cancelled) t.fn(); };
+  const env = makeEnv({ animateBounds });
+  const m = env.manager;
+  m.open('orb');
+  m.setMode('compact');
+  tick(64);
+  const midWidth = env.panelWin().getBounds().width;
+  m.setMode('full');
+  assert.ok(env.panelWin().getBounds().width >= midWidth, '新形变起点不得早于上一段已完成的位置');
+  tick(400);
+  assert.deepEqual(env.panelWin().getBounds(), DISPLAYS[0].workArea);
   m.dispose();
   fs.rmSync(env.tmp, { recursive: true, force: true });
 });

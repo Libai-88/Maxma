@@ -5,7 +5,7 @@
 'use strict';
 
 const path = require('node:path');
-const { createCompanionManager } = require('./companion-window.cjs');
+const { createCompanionManager, createBoundsAnimator } = require('./companion-window.cjs');
 const { createCompanionTray } = require('./companion-tray.cjs');
 
 function createCompanionDesktop(deps) {
@@ -29,6 +29,9 @@ function createCompanionDesktop(deps) {
     BrowserWindow,
     screen,
     preloadPath,
+    // 三态切换由主进程驱动窗口形变：球→小窗→全屏是同一块矩形在长大/收回，
+    // 不再是"窗口一帧跳到位、渲染层再补演一层遮罩"。
+    animateBounds: createBoundsAnimator(),
     helperExePath: path.join(bundleDir, 'helper', 'desktop-helper.exe'),
     getAppOrigin: () => deps.getAppOrigin?.() || (getMainWindow()?.webContents.getURL() || '').split('/').slice(0, 3).join('/'),
     dataDir,

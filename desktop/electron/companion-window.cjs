@@ -58,8 +58,89 @@ function boundsEqual(a, b) {
   return !!a && !!b && a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
 }
 
+/**
+ * 形态切换的原生窗口形变（DEC-10）。
+ *
+ * 旧实现的问题（2026-12-25 复盘确认）：`setBounds(target, false)` 一帧硬跳，
+ * 渲染层随后在"已经到位的窗口"里补演一层 clip 遮罩。用户先看到结果、再看一遍
+ * 结果被解释，观感是"为了加而加"；从球到小窗再到全屏时尤其像"窗口凭空闪现"。
+ *
+ * 现在改成窗口自己长大/收回：主进程按时间驱动插值 setBounds（60fps），
+ * 渲染层只负责内容交叉淡入，不再演遮罩。窗口几何本身即动效，四向都从
+ * 用户当前看到的那块矩形出发，不存在"从屏幕外冲进来"的错位。
+ */
+const MORPH_DURATION_MS = { orbToCompact: 200, compactToFull: 240, fullToCompact: 200, compactToOrb: 180 };
+
+function easeOutQuint(t) {
+  return 1 - Math.pow(1 - Math.max(0, Math.min(1, t)), 5);
+}
+
+/** 主进程可注入的窗口补间器；测试不注入则退化为同步到位（保持既有断言）。 */
+function createBoundsAnimator(options = {}) {
+  const frameMs = options.frameMs || 16;
+  const easing = options.easing || easeOutQuint;
+  const timers = { setInterval: options.setInterval || setInterval, clearInterval: options.clearInterval || clearInterval, now: options.now || Date.now };
+
+  return function animateBounds(win, from, to, opts = {}) {
+    const durationMs = Math.max(0, opts.durationMs ?? 240);
+    const startAt = timers.now();
+    let handle = null;
+
+    const writeAt = (k) => {
+      try {
+        win.setBounds({
+          x: Math.round(from.x + (to.x - from.x) * k),
+          y: Math.round(from.y + (to.y - from.y) * k),
+          width: Math.round(from.width + (to.width - from.width) * k),
+          height: Math.round(from.height + (to.height - from.height) * k),
+        }, false);
+      } catch { /* 窗口在动画中被销毁：忽略，收尾由 setMode 自己兜 */ }
+    };
+
+    const finish = () => {
+      if (!handle) return;
+      timers.clearInterval(handle.timer);
+      handle = null;
+      writeAt(1);
+      opts.onDone?.();
+    };
+
+    writeAt(0);
+    if (durationMs <= 0) {
+      writeAt(1);
+      opts.onDone?.();
+      return { finish: () => {}, cancel: () => {} };
+    }
+
+    const timer = timers.setInterval(() => {
+      const t = (timers.now() - startAt) / durationMs;
+      if (t >= 1) finish();
+      else writeAt(easing(t));
+    }, frameMs);
+    handle = { timer, finish };
+
+    return {
+      finish,
+      cancel: () => { if (handle) { timers.clearInterval(handle.timer); handle = null; } },
+    };
+  };
+}
+
+function morphKeyFor(fromMode, toMode) {
+  if (fromMode === 'orb' && toMode === 'compact') return 'orbToCompact';
+  if (fromMode === 'compact' && toMode === 'full') return 'compactToFull';
+  if (fromMode === 'full' && toMode === 'compact') return 'fullToCompact';
+  if (fromMode === 'compact' && toMode === 'orb') return 'compactToOrb';
+  if (fromMode === 'orb' && toMode === 'full') return 'compactToFull';
+  if (fromMode === 'full' && toMode === 'orb') return 'fullToCompact';
+  return null;
+}
+
+
 function createCompanionManager(deps) {
   const { BrowserWindow, screen, preloadPath, getAppOrigin, dataDir, logger = console, onState } = deps;
+  // 原生窗口补间器由 main 注入（真实运行），测试不注入即同步到位。
+  const animateBounds = typeof deps.animateBounds === 'function' ? deps.animateBounds : null;
   const envEnabled = process.env.MAXMA_COMPANION !== 'off';
   const stateFile = process.env.MAXMA_COMPANION_STATE_FILE || path.join(dataDir, 'api', 'data', 'companion-state.json');
   let saved = null;
@@ -77,6 +158,7 @@ function createCompanionManager(deps) {
   let destroyed = false;
   let transitionSeq = 0;
   let pendingMorph = null;
+  let activeAnim = null;
 
   function workAreaForAnchor(anchor = orbAnchor) {
     const pt = { x: Math.round(anchor.x + ORB_WIN_SIZE / 2), y: Math.round(anchor.y + ORB_WIN_SIZE / 2) };
@@ -241,8 +323,32 @@ function createCompanionManager(deps) {
     mode = nextMode;
     transitionSeq++;
 
+    // 上一次形变还没走完就来了新切换：先把它一次性补到终点，保证 from 永远是"真实当前几何"。
+    if (activeAnim) { activeAnim.finish(); activeAnim = null; }
+
     if (nextMode === 'orb') {
       if (!orbWin || orbWin.isDestroyed()) createOrbWindow();
+      const fromBounds = panelWin && !panelWin.isDestroyed() && panelWin.isVisible?.() ? panelWin.getBounds() : null;
+      const shrinkKey = morphKeyFor(prevMode, 'orb');
+      const shrinkMs = opts.reduced || opts.animate === false ? 0 : (MORPH_DURATION_MS[shrinkKey] ?? 0);
+      if (fromBounds && animateBounds && shrinkMs > 0) {
+        // 面板先缩回球的位置与尺寸，再露出球：视觉上是"窗收成球"，不是"窗消失、球出现"。
+        pendingMorph = { seq: transitionSeq, at: Date.now(), fromMode: prevMode, fromScreen: fromBounds, toScreen: targetBounds, toMode: 'orb', durationMs: shrinkMs };
+        activeAnim = animateBounds(panelWin, fromBounds, targetBounds, {
+          durationMs: shrinkMs,
+          onDone: () => {
+            activeAnim = null;
+            if (panelWin && !panelWin.isDestroyed()) panelWin.hide();
+            if (orbWin && !orbWin.isDestroyed()) { orbWin.setBounds(targetBounds, false); orbWin.show(); }
+            emitState();
+          },
+        });
+        syncNativeFlags();
+        visible = true;
+        pendingMorph = null;
+        persist();
+        return emitState();
+      }
       if (!boundsEqual(orbWin.getBounds(), targetBounds)) orbWin.setBounds(targetBounds, false);
       syncNativeFlags();
       orbWin.show();
@@ -250,18 +356,35 @@ function createCompanionManager(deps) {
       if (panelWin && !panelWin.isDestroyed()) panelWin.hide();
       pendingMorph = null;
     } else {
-      if (!panelWin || panelWin.isDestroyed()) createPanelWindow();
-      if (!boundsEqual(panelWin.getBounds(), targetBounds)) panelWin.setBounds(targetBounds, false);
+      const existed = panelWin && !panelWin.isDestroyed();
+      if (!existed) createPanelWindow();
+      const key = morphKeyFor(prevMode, nextMode);
+      const durationMs = opts.reduced || opts.animate === false ? 0 : (MORPH_DURATION_MS[key] ?? 0);
+      // 起点取"用户此刻看到的那块矩形"：从球来就是 72×72 的球，从全屏来就是整块工作区。
+      const fromBounds = existed
+        ? panelWin.getBounds()
+        : (prevMode === 'orb' && orbWin && !orbWin.isDestroyed()
+          ? orbWin.getBounds()
+          : (prevMode === 'full' ? { ...workAreaForAnchor() } : boundsForMode('compact')));
+      const canAnimate = durationMs > 0 && !!animateBounds && !boundsEqual(fromBounds, targetBounds);
+      if (canAnimate) {
+        if (!existed) panelWin.setBounds(fromBounds, false);
+        pendingMorph = { seq: transitionSeq, at: Date.now(), fromMode: prevMode, fromScreen: fromBounds, toScreen: targetBounds, toMode: mode, durationMs };
+        activeAnim = animateBounds(panelWin, fromBounds, targetBounds, {
+          durationMs,
+          onDone: () => { activeAnim = null; emitState(); },
+        });
+      } else {
+        if (!boundsEqual(panelWin.getBounds(), targetBounds)) panelWin.setBounds(targetBounds, false);
+        pendingMorph = opts.animate === false || opts.reduced
+          ? null
+          : { seq: transitionSeq, at: Date.now(), fromMode: prevMode, fromScreen: prevBounds, toScreen: targetBounds, toMode: mode, durationMs: 0 };
+      }
       syncNativeFlags();
       panelWin.show();
       visible = true;
       if (orbWin && !orbWin.isDestroyed()) orbWin.hide();
       if (nextMode === 'compact' || nextMode === 'full') { try { panelWin.focus?.(); } catch { } }
-      if (opts.animate !== false && !opts.reduced) {
-        pendingMorph = { seq: transitionSeq, at: Date.now(), fromMode: prevMode, fromScreen: prevBounds, toScreen: targetBounds, toMode: mode };
-      } else {
-        pendingMorph = null;
-      }
     }
 
     persist();
@@ -306,6 +429,7 @@ function createCompanionManager(deps) {
   }
 
   function hideToTray() {
+    if (activeAnim) { activeAnim.cancel(); activeAnim = null; }
     pendingMorph = null;
     if (orbWin && !orbWin.isDestroyed()) orbWin.hide();
     if (panelWin && !panelWin.isDestroyed()) panelWin.hide();
@@ -338,6 +462,7 @@ function createCompanionManager(deps) {
   function setFeatureEnabled(flag) {
     featureEnabled = Boolean(flag) && envEnabled;
     persist();
+    if (activeAnim) { activeAnim.cancel(); activeAnim = null; }
     pendingMorph = null;
     if (!featureEnabled) {
       destroyBothWindows();
@@ -362,11 +487,14 @@ function createCompanionManager(deps) {
 module.exports = {
   COMPACT_HEIGHT,
   COMPACT_WIDTH,
+  MORPH_DURATION_MS,
   ORB_SIZE,
   ORB_WIN_SIZE,
   boundsEqual,
   clampCompactBounds,
+  createBoundsAnimator,
   createCompanionManager,
   defaultOrbAnchor,
+  morphKeyFor,
   resolveOrbAnchor,
 };
