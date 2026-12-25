@@ -1,4 +1,12 @@
 news:
+  - id: "pi-engine-1-11-upgrade-and-swap-engine-hardening"
+    title: "后端跟上上游：Pi 引擎升到 1.11.0，已部署产物也能单独换引擎（附完整升级手册）"
+    description: "上游 @earendil-works/pi-* 发了 1.11.0（修了 Windows 上每条 shell 命令先跑 where.exe 多花 100–250ms、长对话流式渲染 CPU 偏高、OAuth 刷新途中切会话丢登录等），这版把整条「后端跟着上游走」的流程真跑了一遍并补上了缺口。① 仓库内受控升级 scripts/upgrade-pi.mjs：统一改 bun-sidecar 与 bun-backend 两个 workspace 的引擎版本声明、pi-contract.ts 的版本号与两把锁，随后跑类型检查、契约/边界测试、sidecar 813 项 + backend 839 项全量测试、本地假模型下的真实前端消息往返；任一步失败自动回滚。这次 1.10.0→1.11.0 全绿，上游 CHANGELOG 无 Breaking 段。② 已部署产物热替换 scripts/swap-engine.mjs：这次实测时发现它按「@earendil-works 目录下有什么」判引擎家族版本，而一个从 v2.6.12 起就没人依赖的遗留 override（@earendil-works/chord）在开发目录里留下的旧目录会让它误报「家族版本不一致」。现已改为按两个 workspace 的声明 ∪ 产物 externals.json 判家族，未声明的遗留目录只警告不拷贝；同时删掉这个死 override（引擎声明 9 项→8 项）。修完后对 2.8.24 的便携产物实测热替换：8 个引擎包全部验为 1.11.0，便携冒烟通过（auth / health / news 113 条 / externals 139 项 0 缺失 / plugins / providers / stickers），冒烟不过会自动换回旧引擎（第一次因未启动过的产物缺 news.yaml 触发过，回滚生效后才补种子重跑）。③ 新增 docs/pi-engine-upgrade.md：上游发新版时该跑什么命令、看什么、踩过的三个坑（PATH 上 npm 指向残缺副本、死 override、未播种数据目录）、以及 1.11.0 里对我们有用的上游修复。"
+    type: "enhance"
+    date: "2026-12-25"
+    tags: ["后端", "引擎升级", "Pi", "稳定性"]
+    version: "v2.8.25"
+    pr_number: null
   - id: "short-utterance-endpoint-session-warmup-key-fastpath-and-lane-visible"
     title: "短指令少等 160ms、说话前会话已备好、单步按键 0 模型直通，还能看见这句走了哪条车道"
     description: "还是同一条原则：延迟从等待里省，不从模型思考里省。这版五件事全是纯本地、零额外模型调用。① 流式引擎下判停本来就是 400ms（760ms 只在回退 Whisper 时），实测生成本句 partial 约 430ms 一次、收尾只要 60–90ms，所以对「累计不到 2 秒、partial 不到 12 个字、结尾不是悬垂词/动词原形」的短句把暂停窗收到 240ms，其余一分不动，宁可多等也不把一句话切两半。② 开麦成功就后台把语音专用会话与 WS 握手建好，首句不再付建会话延迟；预热失败静默，首句会自己重试。③ 动作后原生校验确认「前台窗口换了」（拉起应用、Alt+Tab）时，先把动作结果发出去，再趁模型思考把新窗口控件表预取好，下一步 observe 直接命中。④ 往下/往上翻页、滚到底/回到顶部、切窗口、复制、粘贴、全选、保存、撤销、回到桌面这些一句话一个动作的单步说法直接原生执行并朗读确认，0 token、0 模型往返；「关闭当前窗口」这类高危动作刻意不收录，继续走审批。⑤ 声场顶栏与小窗会显示本句车道（快车道/标准/规划），复合任务首字超过 450ms 还没出来才补一句「我看一下」遮住空白，快模型 450ms 内出字时不加任何延迟。"

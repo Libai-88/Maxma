@@ -36,7 +36,7 @@
  * `engine-info.ts` 回落到本值。测试会断言它与两个 workspace 的锁定版本一致，
  * `scripts/upgrade-pi.mjs` 升级时同步改写。
  */
-export const PI_ENGINE_VERSION = "1.10.0";
+export const PI_ENGINE_VERSION = "1.11.0";
 
 /** Maxma 直接依赖的 pi 包。两处 workspace 必须同版本（engine-boundary 校验）。 */
 export const PI_PACKAGES = [

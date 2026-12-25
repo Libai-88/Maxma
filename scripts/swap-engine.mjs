@@ -87,12 +87,17 @@ if (!srcVersion) {
   console.error("✗ 源引擎缺少 @earendil-works/pi-coding-agent");
   process.exit(1);
 }
-const sourceDrift = [...sourceVersions]
-  .filter(([, version]) => version !== srcVersion)
-  .map(([pkg, version]) => `${pkg}=${version}`);
-if (sourceDrift.length > 0) {
-  console.error(`✗ 源引擎家族版本不一致（基准 ${srcVersion}）：\n  ${sourceDrift.join("\n  ")}`);
-  process.exit(1);
+
+// 引擎家族集合以「源 workspace 的声明」为准（package.json 的 dependencies + overrides 里的 @earendil-works/*），
+// 不是「node_modules/@earendil-works 下有几个目录」。bun install 会把历史遗留的孤儿目录留在原处：
+// 实测升到 1.11.0 后，workspace 里还躺着一个谁都不依赖的 @earendil-works/chord@1.0.4（backend 是 0.99.0），
+// 拿目录全集做家族版本校验会把一次干净的升级误判成「混合版本」。未声明的目录只警告、不拷贝。
+const sourceManifest = JSON.parse(fs.readFileSync(path.join(ROOT, sourceWs, "package.json"), "utf8"));
+const declaredPackages = new Set();
+for (const section of ["dependencies", "overrides"]) {
+  for (const name of Object.keys(sourceManifest[section] ?? {})) {
+    if (name.startsWith(`${ENGINE_SCOPE}/`)) declaredPackages.add(name);
+  }
 }
 
 const manifestPath = path.join(target, "externals.json");
@@ -101,13 +106,33 @@ if (fs.existsSync(manifestPath)) {
   const packages = JSON.parse(fs.readFileSync(manifestPath, "utf8")).packages ?? [];
   manifestEnginePackages = packages.filter((pkg) => typeof pkg === "string" && pkg.startsWith(`${ENGINE_SCOPE}/`));
 }
-const missingSource = manifestEnginePackages.filter((pkg) => !sourceVersions.has(pkg));
-if (missingSource.length > 0) {
-  console.error(`✗ 源引擎缺少产物声明包，拒绝混合版本：\n  ${missingSource.join("\n  ")}`);
+
+const familyPackages = new Set([...declaredPackages, ...manifestEnginePackages]);
+if (familyPackages.size === 0) {
+  console.error(`✗ 源 workspace（${sourceWs}）与产物 externals.json 都没有声明任何 ${ENGINE_SCOPE}/* 引擎包`);
   process.exit(1);
 }
+const missingSource = [...familyPackages].filter((pkg) => !sourceVersions.has(pkg)).sort();
+if (missingSource.length > 0) {
+  console.error(`✗ 源引擎缺少声明包，拒绝混合版本：\n  ${missingSource.join("\n  ")}`);
+  process.exit(1);
+}
+const sourceDrift = [...familyPackages]
+  .filter((pkg) => sourceVersions.get(pkg) !== srcVersion)
+  .sort()
+  .map((pkg) => `${pkg}=${sourceVersions.get(pkg)}`);
+if (sourceDrift.length > 0) {
+  console.error(`✗ 源引擎家族版本不一致（基准 ${srcVersion}）：\n  ${sourceDrift.join("\n  ")}`);
+  process.exit(1);
+}
+const strayPackages = [...sourceVersions]
+  .filter(([pkg]) => !familyPackages.has(pkg))
+  .map(([pkg, version]) => `${pkg}=${version}`);
+if (strayPackages.length > 0) {
+  console.warn(`⚠ 忽略源目录里未声明的遗留包（不会拷进产物）：${strayPackages.join("、")}`);
+}
 
-const enginePackages = [...sourceVersions.keys()].sort();
+const enginePackages = [...familyPackages].sort();
 console.log(`源：${sourceWs}/node_modules（pi-coding-agent ${srcVersion}，${enginePackages.length} 个引擎包）`);
 console.log(`目标：${target}`);
 console.log(`将替换 ${enginePackages.length} 个引擎包`);
@@ -140,9 +165,9 @@ try {
   }
 
   const installed = readScopeVersions(destScope);
-  const missing = manifestEnginePackages.filter((pkg) => !installed.has(pkg));
+  const missing = [...familyPackages].filter((pkg) => !installed.has(pkg));
   if (missing.length > 0) throw new Error(`替换后缺少声明包：${missing.join(", ")}`);
-  const drift = [...installed].filter(([, version]) => version !== srcVersion);
+  const drift = [...installed].filter(([pkg, version]) => !familyPackages.has(pkg) || version !== srcVersion);
   if (drift.length > 0) {
     throw new Error(`替换后家族版本不一致：${drift.map(([pkg, version]) => `${pkg}=${version}`).join(", ")}`);
   }
