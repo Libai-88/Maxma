@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "whisperCpp": {
+    "tag": "b5907",
+    "zipFile": "whisper-bin-x64-b5907.zip",
+    "url": "https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-x64.zip",
+    "mirrors": ["https://ghfast.top/https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-x64.zip"],
+    "size": 9168428,
+    "sha256": "ecca07b277d943e9b9f4712856a144b857271a6b333104e511e1988e80db582b",
+    "licenseCache": "whisper-LICENSE",
+    "licenseUrl": "https://cdn.jsdelivr.net/gh/ggml-org/whisper.cpp@b5907/LICENSE"
+  },
+  "model": {
+    "file": "ggml-base-q5_1.bin",
+    "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-base-q5_1.bin",
+    "mirrors": ["https://hf-mirror.com/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-base-q5_1.bin"],
+    "size": 59707625,
+    "sha256": "422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898"
+  },
+  "piper": {
+    "tag": "2023.11.14-2",
+    "zipFile": "piper-windows-amd64-2023.11.14-2.zip",
+    "url": "https://github.com/rhasspy/piper/releases/download/2023.11.14-2/piper_windows_amd64.zip",
+    "mirrors": ["https://ghfast.top/https://github.com/rhasspy/piper/releases/download/2023.11.14-2/piper_windows_amd64.zip"],
+    "size": 22477236,
+    "sha256": "f3c58906402b24f3a96d92145f58acba6d86c9b5db896d207f78dc80811efcea",
+    "licenseCache": "piper-LICENSE.md",
+    "licenseUrl": "https://cdn.jsdelivr.net/gh/rhasspy/piper@2023.11.14-2/LICENSE.md"
+  },
+  "ttsVoice": {
+    "file": "zh_CN-huayan-medium.onnx",
+    "configFile": "zh_CN-huayan-medium.onnx.json",
+    "url": "https://hf-mirror.com/rhasspy/piper-voices/resolve/main/zh/zh_CN/huayan/medium/zh_CN-huayan-medium.onnx",
+    "mirrors": ["https://huggingface.co/rhasspy/piper-voices/resolve/main/zh/zh_CN/huayan/medium/zh_CN-huayan-medium.onnx"],
+    "configUrl": "https://hf-mirror.com/rhasspy/piper-voices/resolve/main/zh/zh_CN/huayan/medium/zh_CN-huayan-medium.onnx.json",
+    "configMirrors": ["https://huggingface.co/rhasspy/piper-voices/resolve/main/zh/zh_CN/huayan/medium/zh_CN-huayan-medium.onnx.json"],
+    "size": 63201294,
+    "sha256": "9929917bf8cabb26fd528ea44d3a6699c11e87317a14765312420be230be0f3d",
+    "configSize": 4822,
+    "configSha256": "d521dc45504a8ccc99e325822b35946dd701840bfb07e3dbb31a40929ed6a82b"
+  }
+}
