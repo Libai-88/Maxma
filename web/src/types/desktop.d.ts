@@ -232,8 +232,10 @@ export type VoiceErrorCode =
 
 export interface VoiceTranscribeEvent {
   sessionKey?: string
-  kind: 'state' | 'partial' | 'final' | 'error' | 'tts'
+  kind: 'state' | 'partial' | 'final' | 'error' | 'tts' | 'level'
   state?: 'idle' | 'starting' | 'listening' | 'transcribing' | 'speaking' | 'paused' | string
+  /** kind === 'level' 时的归一化输入电平（0..1），只用于输入条，不参与判停。 */
+  rms?: number
   text?: string
   code?: VoiceErrorCode | string
   message?: string

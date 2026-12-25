@@ -147,6 +147,25 @@ function createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, logger =
     if (emitIdle) emitSession(s, { kind: 'state', state: 'idle' });
   }
 
+  /**
+   * 归一化输入电平（0..1）。只为让前端画出"它确实听到我了"的输入条：
+   * 之前语音条在 listening 态完全静止，用户无法判断麦克风有没有收到声音，
+   * 一旦识别不准就只剩"它没反应"这一种解释。此函数不参与任何 VAD 判定。
+   */
+  function pcmRms16(block) {
+    if (!block || block.length < 2) return 0;
+    const total = block.length >> 1;
+    const step = Math.max(1, Math.floor(total / 1200));
+    let sum = 0;
+    let count = 0;
+    for (let i = 0; i < total; i += step) {
+      const v = block.readInt16LE(i * 2) / 32768;
+      sum += v * v;
+      count++;
+    }
+    return count ? Math.sqrt(sum / count) : 0;
+  }
+
   function startSession(evt, opts = {}) {
     const sessionKey = typeof opts.sessionKey === 'string' ? opts.sessionKey.slice(0, 128) : '';
     if (!sessionKey) return { ok: false, code: 'asr_failed', message: '缺少会话标识 sessionKey' };
@@ -239,6 +258,18 @@ function createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, logger =
       };
     }
     sessions.set(sessionKey, s);
+    // 电平旁路：最外层包一次 push（流式包装之后），每 100ms 推一条归一化 RMS。
+    // 只读观察，不改判停、不改流式行为。
+    const pushWithLevel = s.vad.push.bind(s.vad);
+    let levelAt = 0;
+    s.vad.push = (block) => {
+      const now = Date.now();
+      if (!s.closed && now - levelAt >= 100) {
+        levelAt = now;
+        emitSession(s, { kind: 'level', rms: pcmRms16(block), live: Boolean(s.isLive) });
+      }
+      return pushWithLevel(block);
+    };
     if (s.isLive) attachRealtimeRunner(s);
 
     // 开发/测试环境确定性音频注入（打包态 resolveTestWav 强制返回 null）。

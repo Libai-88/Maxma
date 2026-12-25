@@ -1,5 +1,5 @@
 import { useCallback, useEffect } from 'react'
-import { Maximize2, MoreHorizontal, Sparkles } from 'lucide-react'
+import { ListChecks, Maximize2, Mic, Monitor, MoreHorizontal } from 'lucide-react'
 import { ChatWindow } from '@/components/chat/ChatWindow'
 import { ChatInput } from '@/components/chat/ChatInput'
 import { PendingInteractionDock } from '@/components/chat/PendingInteractionDock'
@@ -36,6 +36,16 @@ export interface CompactViewProps {
  * 头部只留「展开全屏」一个主操作，其余窗口动作收进 ⋯；
  * 原先五个同等重量的按钮挤在 44px 里、以及双击头部收球这种误触陷阱都已移除。
  */
+/**
+ * 空态的起手式：三条真实可发送的指令，覆盖"整理 / 语音 / 看屏操作"三条主路径。
+ * 空态不是展示文案的地方，它应该替用户把第一句话写出来。
+ */
+const QUICK_STARTS = [
+  { icon: ListChecks, label: '帮我整理今天要处理的事，按优先级排', text: '帮我整理今天要处理的事，按优先级列出来' },
+  { icon: Mic, label: '打开语音，我直接说', text: '打开实时语音，我直接说' },
+  { icon: Monitor, label: '看一下我屏幕上的窗口，帮我操作', text: '看一下我屏幕上的窗口，帮我完成接下来的操作' },
+] as const
+
 export function CompactView({ pinned, onTogglePin, onExpandFull, onCollapseOrb, onSessionChange, liveSlot }: CompactViewProps) {
   const sessionId = useSessionStore((s) => s.sessionId)
   const sessions = useSessionStore((s) => s.sessions)
@@ -120,13 +130,13 @@ export function CompactView({ pinned, onTogglePin, onExpandFull, onCollapseOrb, 
       className="flex h-full w-full flex-col border border-border"
       style={{ background: 'var(--background)' }}
     >
-      <header className="flex h-10 shrink-0 items-center gap-1 border-b border-border px-2">
-        <Sparkles className="size-4 shrink-0" style={{ color: 'var(--brand)' }} />
+      <header className="companion-compact-header flex h-11 shrink-0 items-center gap-2 px-2.5">
+        <span className="companion-brand-dot" aria-hidden="true" />
         <select
           aria-label="切换会话"
           value={sessionId || ''}
           onChange={(e) => onSessionChange(e.target.value)}
-          className="min-w-0 flex-1 bg-transparent px-1 py-1 text-caption text-foreground outline-none"
+          className="companion-session-pill"
         >
           {!sessionId && <option value="">新会话</option>}
           {sessions.map((s) => (
@@ -138,7 +148,7 @@ export function CompactView({ pinned, onTogglePin, onExpandFull, onCollapseOrb, 
           title="展开为完整应用（一键全屏）"
           aria-label="展开为完整应用"
           onClick={onExpandFull}
-          className="flex size-7 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground"
+          className="companion-icon-button"
         >
           <Maximize2 className="size-3.5" />
         </button>
@@ -146,7 +156,7 @@ export function CompactView({ pinned, onTogglePin, onExpandFull, onCollapseOrb, 
           <DropdownMenuTrigger
             aria-label="更多窗口操作"
             title="置顶、收成球、隐藏到托盘"
-            className="flex size-7 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground"
+            className="companion-icon-button"
           >
             <MoreHorizontal className="size-3.5" />
           </DropdownMenuTrigger>
@@ -188,9 +198,22 @@ export function CompactView({ pinned, onTogglePin, onExpandFull, onCollapseOrb, 
             dockedPlanId={dockedPlanId}
           />
         ) : (
-          <div className="flex flex-1 flex-col items-center justify-center gap-2 px-6 text-center">
-            <p className="text-ui font-medium">有什么想让我帮你做的？</p>
-            <p className="text-caption text-muted-foreground">右上角 ⤢ 展开完整应用；置顶、收起、托盘在 ⋯ 里。</p>
+          <div className="flex flex-1 flex-col items-center justify-center gap-2.5 px-5 text-center">
+            <p className="companion-empty-title">想让我做点什么？</p>
+            <p className="text-caption text-muted-foreground">短按球开小窗，长按球直接说话；右上角 ⤢ 展开完整应用。</p>
+            <div className="companion-quick-list">
+              {QUICK_STARTS.map((q) => (
+                <button
+                  key={q.label}
+                  type="button"
+                  className="companion-quick-row"
+                  onClick={() => { void onSend(q.text, []) }}
+                >
+                  <q.icon className="size-3.5 shrink-0" />
+                  <span className="min-w-0 flex-1 truncate">{q.label}</span>
+                </button>
+              ))}
+            </div>
           </div>
         )}
       </div>

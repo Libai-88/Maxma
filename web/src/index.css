@@ -2,8 +2,15 @@
 @import "tw-animate-css";
 @import "@fontsource-variable/geist";
 @import "@fontsource-variable/geist-mono";
+/* 中文可变字体随包（Noto Sans SC，OFL-1.1，101 个 unicode-range 分片共 4.29MB）。
+   此前中文一律回落到 Windows 的 Microsoft YaHei UI：西文 Geist 与雅黑的字面骨架、
+   字重插值完全不同，同一行里中英混排会出现"字重忽粗忽细、标题发糊"的观感，
+   这是界面"说不上来的丑"的主因之一。接入后中英文共享 100–900 的可变字重轴。 */
+@import "./assets/fonts/noto-sans-sc/index.css";
 @import "./solid-glass.css";
 @import "./companion-orb.css";
+@import "./companion-panel.css";
+@import "./sky-steps.css";
 @import "./theme-palettes.css";
 @import "./night-desk.css";
 @import "./kanna.css";
@@ -26,9 +33,9 @@
    faces, not another row of body copy. `text-micro` exists because 72 places
    already asked for it while the token itself was missing. */
 @theme {
-  --font-heading: "Geist Variable", "Noto Sans SC", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
-  --font-sans: "Geist Variable", "Noto Sans SC", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
-  --font-mono: "Geist Mono Variable", "Noto Sans Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, "Noto Sans SC", "PingFang SC", "Microsoft YaHei UI", monospace;
+  --font-heading: "Geist Variable", "Noto Sans SC Variable", "Noto Sans SC", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+  --font-sans: "Geist Variable", "Noto Sans SC Variable", "Noto Sans SC", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+  --font-mono: "Geist Mono Variable", "Noto Sans Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, "Noto Sans SC Variable", "Noto Sans SC", "PingFang SC", "Microsoft YaHei UI", monospace;
 
   --text-micro: calc(0.6875rem * var(--fs-ui-scale));
   --text-micro--line-height: 1.4;

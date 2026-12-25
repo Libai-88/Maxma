@@ -1,0 +1,145 @@
+/* 小窗 / 全屏态的形态级视觉（DEC-11）。
+   面板窗是非透明矩形窗口（安全红线），所以这里不追求"圆角悬浮卡片"——
+   圆角在矩形窗里只会漏出窗口底色。改为用顶光、内阴影和明确的三层表面
+   把直角做成一套有意的设计语言，而不是半吊子圆角。 */
+
+.companion-compact-header {
+  position: relative;
+  background: linear-gradient(
+    180deg,
+    color-mix(in oklab, var(--foreground) 7%, var(--background)) 0%,
+    var(--background) 100%
+  );
+  border-bottom: 1px solid color-mix(in oklab, var(--foreground) 9%, transparent);
+  box-shadow: inset 0 1px 0 color-mix(in oklab, var(--foreground) 10%, transparent);
+}
+
+.companion-brand-dot {
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--brand, #3aa99f);
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--brand, #3aa99f) 16%, transparent);
+}
+
+.companion-icon-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  flex: none;
+  border-radius: 9px;
+  color: var(--muted-foreground);
+  transition: background 140ms ease, color 140ms ease, transform 140ms ease;
+}
+.companion-icon-button:hover {
+  background: color-mix(in oklab, var(--foreground) 8%, transparent);
+  color: var(--foreground);
+}
+.companion-icon-button:active { transform: scale(0.94); }
+
+.companion-session-pill {
+  appearance: none;
+  min-width: 0;
+  flex: 1;
+  padding: 5px 8px;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--foreground);
+  font-size: var(--text-caption);
+  outline: none;
+  transition: background 140ms ease;
+}
+.companion-session-pill:hover {
+  background: color-mix(in oklab, var(--foreground) 6%, transparent);
+}
+
+/* 空态：给出三条真实能发出去的起手式，而不是一句"有什么想让我帮你做的"。
+   点了就发，用户不需要先学会怎么描述需求。 */
+.companion-empty-title {
+  font-size: var(--text-subtitle);
+  font-weight: 500;
+  letter-spacing: -0.01em;
+}
+.companion-quick-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  max-width: 300px;
+  margin-top: 4px;
+}
+.companion-quick-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 10px;
+  text-align: left;
+  font-size: var(--text-caption);
+  color: var(--muted-foreground);
+  background: color-mix(in oklab, var(--foreground) 4%, transparent);
+  border: 1px solid transparent;
+  transition: background 140ms ease, border-color 140ms ease, color 140ms ease, transform 140ms ease;
+}
+.companion-quick-row:hover {
+  background: color-mix(in oklab, var(--foreground) 8%, transparent);
+  border-color: color-mix(in oklab, var(--brand, #3aa99f) 34%, transparent);
+  color: var(--foreground);
+}
+.companion-quick-row:active { transform: scale(0.985); }
+
+/* 全屏态的返回入口：胶囊浮在内容上，不抢布局，也不再用裸按钮拼一段"工具条"。 */
+.companion-full-controls {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in oklab, var(--foreground) 12%, transparent);
+  background: color-mix(in oklab, var(--background) 82%, transparent);
+  backdrop-filter: blur(14px) saturate(120%);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.32);
+}
+.companion-full-controls button {
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: var(--text-caption);
+  color: var(--muted-foreground);
+  transition: background 140ms ease, color 140ms ease;
+}
+.companion-full-controls button:hover {
+  background: color-mix(in oklab, var(--foreground) 10%, transparent);
+  color: var(--foreground);
+}
+
+/* 语音输入电平（DEC-13）：说话时麦克风按钮外围随电平呼吸。
+   之前 listening 态的界面完全静止，用户无法判断麦克风到底有没有收到声音，
+   识别不准时也只能归因为"它没反应"。这里只做反馈，不改变任何判停行为。 */
+.live-mic-shell {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  border-radius: 999px;
+}
+.live-mic-shell::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border-radius: 999px;
+  box-shadow: 0 0 calc(2px + var(--mic-level, 0) * 16px) rgba(var(--orb-voice), calc(0.16 + var(--mic-level, 0) * 0.6));
+  opacity: calc(0.3 + var(--mic-level, 0) * 0.7);
+  transition: box-shadow 90ms linear, opacity 90ms linear;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .live-mic-shell::after { transition: none; }
+}
+
+/* 形变进行中：抑制内部一切 transition，避免"窗口在长大、内容还在自己动"的叠加抖动。 */
+html[data-companion-morphing] * {
+  transition-duration: 0ms !important;
+}

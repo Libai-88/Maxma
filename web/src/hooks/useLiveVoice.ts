@@ -47,6 +47,8 @@ export function useLiveVoice({ chat }: { sessionId?: string; chat: LiveChatPort 
   const [lastUserText, setLastUserText] = useState('')
   const [localReplyText, setLocalReplyText] = useState('')
   const [errorMessage, setErrorMessage] = useState('')
+  /** 麦克风输入电平（0..1，已按人声典型 RMS 归一化），只用于画输入条，不参与判定。 */
+  const [inputLevel, setInputLevel] = useState(0)
   const [privacyAck, setPrivacyAck] = useState(() => {
     try { return localStorage.getItem('maxma_live_privacy_ack') === '1' } catch { return false }
   })
@@ -266,6 +268,12 @@ export function useLiveVoice({ chat }: { sessionId?: string; chat: LiveChatPort 
     if (!bridge) return
     const handler = (ev: VoiceTranscribeEvent) => {
       if (!ev.sessionKey || ev.sessionKey !== sessionKeyRef.current) return
+      if (ev.kind === 'level') {
+        // 人声 RMS 多在 0.02~0.12；除以 0.14 再开方，安静环境不抖、大声不顶格。
+        const rms = typeof ev.rms === 'number' && Number.isFinite(ev.rms) ? ev.rms : 0
+        setInputLevel(Math.min(1, Math.sqrt(Math.max(0, Math.min(1, rms / 0.14)))))
+        return
+      }
       if (ev.kind === 'partial' && ev.live) {
         setLastUserText(ev.text || '')
         return
@@ -432,5 +440,5 @@ export function useLiveVoice({ chat }: { sessionId?: string; chat: LiveChatPort 
     }
   }, [stop])
 
-  return { phase, active: activeRef.current, lastUserText, currentReplyText: localReplyText || activeAnswer, errorMessage, privacyAck, toggle, startFresh, stop, interrupt, resume }
+  return { phase, active: activeRef.current, lastUserText, currentReplyText: localReplyText || activeAnswer, errorMessage, privacyAck, inputLevel, toggle, startFresh, stop, interrupt, resume }
 }

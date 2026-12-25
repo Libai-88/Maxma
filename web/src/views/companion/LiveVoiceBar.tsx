@@ -64,19 +64,26 @@ export function LiveVoiceBar({ chat, sessionId }: { chat: LiveChatPort; sessionI
       )}
 
       <div className="flex items-center gap-2">
-        <button
-          type="button"
-          aria-label={live.phase === 'paused' ? '继续实时语音' : running ? '停止实时语音' : '开启实时语音'}
-          title="开启后说话会自动发送并朗读回复；说「停止」或按 Esc 可打断"
-          onClick={onMainButton}
-          className={`flex size-9 shrink-0 items-center justify-center rounded-full ${running ? 'bg-primary text-primary-foreground' : 'bg-muted text-foreground'}`}
-          data-live-main-button="true"
+        <span
+          className="live-mic-shell"
+          style={{ ['--mic-level' as string]: running && live.phase === 'listening' ? String(live.inputLevel) : '0' }}
         >
-          {running ? <Mic className="size-4" /> : live.phase === 'paused' ? <Play className="size-4" /> : <MicOff className="size-4" />}
-        </button>
+          <button
+            type="button"
+            aria-label={live.phase === 'paused' ? '继续实时语音' : running ? '停止实时语音' : '开启实时语音'}
+            title="开启后说话会自动发送并朗读回复；说「停止」或按 Esc 可打断"
+            onClick={onMainButton}
+            className={`flex size-9 shrink-0 items-center justify-center rounded-full ${running ? 'bg-primary text-primary-foreground' : 'bg-muted text-foreground'}`}
+            data-live-main-button="true"
+          >
+            {running ? <Mic className="size-4" /> : live.phase === 'paused' ? <Play className="size-4" /> : <MicOff className="size-4" />}
+          </button>
+        </span>
         <div className="min-w-0 flex-1">
           <div className="text-caption font-medium text-foreground">{PHASE_TEXT[live.phase] || live.phase}</div>
-          <div className="text-micro text-muted-foreground">本地离线识别 · 云端模型时文字/按需截图由服务商处理</div>
+          <div className="text-micro text-muted-foreground">
+            {running && live.phase === 'listening' && live.inputLevel > 0.02 ? '听到了，继续说' : '本地离线识别 · 云端模型时文字/按需截图由服务商处理'}
+          </div>
         </div>
         {(live.phase === 'speaking' || live.phase === 'thinking') && (
           <button type="button" aria-label="打断当前朗读与回复" onClick={live.interrupt} className="flex items-center gap-1 rounded-md border border-border px-2.5 py-1.5 text-caption text-foreground">
