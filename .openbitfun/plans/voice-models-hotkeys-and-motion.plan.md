@@ -285,9 +285,9 @@ v2.8.19 里 `voiceAgentClient` 恒定发 `thinking: 'off'`（注释写着「思�
 
 1. ~~**动作后验证（verify-after-act）**~~ → §10.1
 2. ~~**说话时预取**~~ → §10.1
-3. **plan 车道的口语先行确认**：命中 medium 时先让 TTS 说一句「我看一下」，把 1~2s 思考藏进这句话里，体感延迟不增加。
+3. ~~**plan 车道的口语先行确认**~~ → §11.1（P5）
 4. **控件标注（SoM/编号）**：`desktop_observe` 给控件编号并在截图模式下画标记，让模型点编号而不是复述控件名——open-skydive 的双模型校验也是建立在「位置可独立定位」之上的。
-5. **思考档位可见**：SkyStep 行显示本次走了哪条车道，用户能区分「它没听懂」和「它在想」。
+5. ~~**思考档位可见**~~ → §11.1（P5，声场/小窗显示车道，未上 SkyStep 行）
 
 
 
@@ -325,3 +325,49 @@ v2.8.19 里 `voiceAgentClient` 恒定发 `thinking: 'off'`（注释写着「思�
 3. plan 车道口语先行确认（medium 时先 TTS 一句「我看一下」，把思考藏进这句话）；
 4. 控件标注（SoM/编号），截图模式点编号而非复述控件名；
 5. 思考档位在 SkyStep 行可见（区分「没听懂」和「在想」）。
+
+## 11. 延迟从等待里省（v2.8.24，2026-12-25）
+
+原则不变：**不从模型思考里省，从「等」里省**。这一轮五个改动，全部是纯本地、零额外模型调用。
+
+### 11.1 落地
+
+1. **P1 自适应判停**（`voice-vad.cjs` 的 `pauseBlocksFn` + `voice-service.cjs` 的 `pickPauseBlocks`）
+   - 读码纠错：原以为 live 判停是 760ms，实际 `pauseBlocks` 在流式引擎下**已经是 20 块 = 400ms**，760ms（38 块）只在回退 whisper 时生效。所以这轮做的是「短句再收紧」而不是「从 760 降下来」。
+   - 实测依据（`SpeechAsrClient` paraformer-zh-en-stream，逐 20ms 块喂 `scripts/fixtures/voice-zh-*.wav`）：partial 约每 430ms 更新一次，`end()` 收尾只要 57–80ms；1.35s 的「打开机事本」在 1370ms 已是最终 partial。真正在等的是 VAD 暂停窗。
+   - 规则：仅 `s.isLive && useSherpaStream`、句中累计 ≤2s、partial 去标点后 1–12 字、且结尾不是悬垂词/悬垂动词（`的/了/把/然后/…`，以及 `打开/关掉/切换到/…` 这类宾语还没说的动词原形）→ 12 块 = 240ms；其余一律保持 20 块。短指令预计省约 **160ms/句**。`pauseBlocksFn` 返回非法值时回退固定 `pauseBlocks`。
+2. **P2 会话预热**（`web/src/lib/voiceAgentClient.ts` 新增 `warmup()`；`useLiveVoice.startFresh` 开麦成功后后台调用）
+   - 把首句才付的「`POST /sessions {runtime_mode:'desktop-voice'}` + WS 握手 + sidecar 会话初始化」挪到开麦那一刻，和用户说话并行。预热失败静默，首句 `ensureReady()` 会自行重试（有单测覆盖「预热 503 → sendTurn 仍成功」）。
+3. **P3 动作后自动预取**（`DesktopHelper.cs` 的 `MaybePrefetchAfterWindowChange` + `UiaControls.SelfTestPrefetch`）
+   - 复用 §10 的 verify：动作的响应**先发出去**，如果 `verify.changed && verify.by === "foreground"`（open_app 起窗口、Alt+Tab 切窗口），立刻在新前台窗口上 `Prefetch(96)`，与模型思考时间重叠。就是「已发出去的包不改、只多做一件后台事」，任何失败吞掉。
+   - 新增 `--self-test-prefetch`：`{"ok":true,"hitOnce":true,"singleUseMiss":true,"capMiss":true,"controls":57}`（命中一次 / 单次消费 / 上限不足不命中 三条全过）。
+   - 未做：真实前台切换的端到端冒烟——上次冒烟发现爸爸正在用电脑，这轮不再抢前台；等桌面空闲再补 `open_app notepad → snapshot 命中 fromPrefetch:true` 的正样本。
+4. **P4 本地按键直通**（`voice-local-intent.cjs` 的 `PRESS_INTENTS`；`voice-live-controller.cjs` 新增 `setDesktopKeyRunner`；`main.cjs` 接 `dcControl.execute("press", {keys}, 10_000)`）
+   - 12 条整句锚定说法：往下/往上翻页（PageDown/PageUp）、滚到底部/回到顶部（Ctrl+End/Home）、切换窗口（Alt+Tab）、复制/粘贴/全选/保存/撤销（Ctrl+C/V/A/S/Z）、回到桌面（Win+D）。命中即 0 token 执行并本地朗读确认；执行器没接或抛错就回退 Agent（单测覆盖：缺 runner → `action:'send'`；执行器 `{ok:false}` → 说「这个操作没成功，请再说一次」而不谎报成功）。
+   - **被测试拦下的设计**：原本还想收「关闭当前窗口」（Alt+F4），RT-01 对抗样本里它属于明确不得本地直通的高危动作（可能丢未保存内容）→ 已删除，关闭窗口继续走 Agent 审批链。带宾语/去处/连接词的说法（「复制这个文件到桌面」「保存并关闭」「切换到微信」）全部不命中。
+5. **P5 plan 车道口语先行 + 档位可见**（`useLiveVoice.ts`、`VoiceStage.tsx`、`voice-stage.css`、`LiveVoiceBar.tsx`）
+   - 仅 `lane === 'plan'`（medium 档）时挂 450ms 定时器：到点仍处 thinking 且没有任何 token（`replyStartedRef` 兜底）才 `bridge.speak('我看一下', {live:true})`；450ms 内出字的快模型会被首字取消，**不给快模型加任何延迟**。打断 / 停止 / 错误 / 本地直通都会清掉定时器。
+   - 声场顶栏与小窗阶段行显示车道小签「快车道 / 标准 / 规划」（带 title 说明），本地直通标记为「快车道」。用的是语义 token（`bg-secondary` 等），不写死色值，避免明暗主题下对比度翻车。
+
+### 11.2 验证（本机）
+
+| 项 | 结果 |
+|---|---|
+| Electron 主进程 `node --test desktop\tests\*.test.mjs` | **82 pass / 0 fail**（新增 `voice-adaptive-endpoint.test.mjs` 4 例；VAD 动态窗 2 例；本地按键 2 例；按键接线 1 例） |
+| 主进程 bun 专项（magpie-boot、worker-supervisor） | 23 pass / 0 fail |
+| `bun-sidecar` `bun test` + `bunx tsc --noEmit` | 813 pass / 1 skip（既有 POSIX 项）/ 0 fail；tsc 0 错 |
+| `web` `bun test`（voice-agent-client / voiceIntentClass / live-fast-model） | 22 pass / 0 fail；`bun run typecheck` 0 错 |
+| `desktop-helper.exe --self-test-prefetch / --self-test-verify / --self-test-signal` | 全 `ok:true`（57 controls; prefetch hitOnce/singleUseMiss/capMiss；verify zeroBudget 2ms / sixtyMs 73ms；signal 0 句柄泄漏） |
+
+### 11.3 本轮纠错（写下来避免重犯）
+
+- 假设「live 判停 760ms」是错的：760 只在回退 whisper 时生效，流式下已是 400ms。改前先读代码，不要照抄上一轮笔记里的数字。
+- 「关闭当前窗口」不该本地直通：现有 RT-01 对抗测试直接拦截，证明安全边界用例是有效的，新增本地意图前先跑它。
+- 悬垂词表第一版只有语气/连接词，漏了动词原形（「帮我打开」结尾是 开，不在表里）→ 增加 `HANGING_VERB` 与「个」，并加测试固定这些结尾不得收紧判停窗。
+- 小窗车道签一开始写死亮色（`#7FD1C8`），浅色卡片上对比度会很低，改成 `bg-secondary/text-foreground/70` 语义 token。
+
+### 11.4 还没做（顺延）
+
+- 控件标注（SoM/编号，§9.4 第 4 项）；
+- 真实前台切换下「open_app → 自动预取 → observe 命中」端到端正样本（需桌面空闲）；
+- SkyStep 行内显示车道（目前只在声场与小窗阶段行可见；SkyStep 的入参来自工具调用，车道信息需要前端通道带过去，单独排期）。
