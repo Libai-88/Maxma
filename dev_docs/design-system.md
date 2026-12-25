@@ -1,6 +1,6 @@
 # 设计系统（尺度、材质、状态）
 
-> 事实源：`web/src/index.css`（字号、圆角、密度）、`web/src/solid-glass.css`（材质、动效、层级）、`web/src/theme-palettes.css`（六套主题 × 浅/深）、`web/src/night-desk.css`（纸面材质覆盖）、`web/src/kanna.css`（Kanna 壳层）、`web/src/liquid-glass.css`（可选液态材质）、`docs/brand-guidelines.md`（品牌）。
+> 事实源：`web/src/index.css`（字号、圆角、密度）、`web/src/solid-glass.css`（材质、动效、层级）、`web/src/theme-palettes.css`（十套主题 × 浅/深）、`web/src/night-desk.css`（纸面材质覆盖）、`web/src/kanna.css`（Kanna 壳层）、`web/src/liquid-glass.css`（可选液态材质）、`docs/brand-guidelines.md`（品牌）。
 
 ## 一、材质规则
 
@@ -81,7 +81,7 @@ interactive     // transition-colors duration-fast ease-standard
 | `web/scripts/check-hardcoded-colors.mjs` | `.tsx` 不含硬编码颜色与非语义调色板类 |
 | `scripts/check-accent-text.mjs` | 主色只做填充，不用于文字/边框/焦点 |
 | `scripts/check-contrast.mjs` | 直接读取 CSS token 计算 WCAG 对比度；正文与次要文字、按钮、链接达到门槛 |
-| `scripts/check-no-purple.mjs` | 270°–325° 紫色相禁用，覆盖全部 CSS 与六套主题块 |
+| `scripts/check-no-purple.mjs` | 270°–325° 紫色相禁用，覆盖全部 CSS 与十套主题块 |
 | `scripts/check-chroma.mjs` | 强调色 OKLCH chroma ≤ 0.22（含 `--clash`） |
 
 守卫失败时修改 token 或实现，不放宽守卫。
@@ -92,18 +92,24 @@ interactive     // transition-colors duration-fast ease-standard
 
 `web/src/lib/theme.ts` 是主题读写的唯一入口，组件只调用 `setTheme`。启动时由 `restoreTheme()` 恢复；`maxma.theme` 保存完整的 `family-mode` ID。旧的 `light` / `dark` 自动迁移到当前默认家族 `graphite-light` / `graphite-dark`，已停用家族迁移到相近家族并保留明暗模式。
 
-六套家族，每套都有 `light` / `dark`：
+十套家族（4 套新潮 `youth` + 6 套经典 `classic`），每套都有 `light` / `dark`：
 
-| 家族 | 中文名 | ID 前缀 |
-| --- | --- | --- |
-| Graphite | 石墨 | `graphite-` |
-| Flexoki | 暖纸 | `flexoki-` |
-| Monochrome | 墨白 | `mono-` |
-| Everforest | 苔原 | `everforest-` |
-| Kanagawa | 墨浪 | `kanagawa-` |
-| Camellia | 茶花 | `camellia-` |
+| 家族 | 中文名 | ID 前缀 | 分类与场景标签 |
+| --- | --- | --- | --- |
+| Mint Soda | 薄荷苏打 | `soda-` | youth · 清爽自习 |
+| Sunset Pop | 落日橘子 | `sunset-` | youth · 落日散步 |
+| Peach Wave | 蜜桃电波 | `peach-` | youth · 甜酷电台（不用 `sakura` 以免撞首帧脚本旧迁移键） |
+| Neon Tide | 深海荧光 | `tide-` | youth · 极客夜机 |
+| Graphite | 石墨 | `graphite-` | classic · 百搭专注（默认家族） |
+| Flexoki | 暖纸 | `flexoki-` | classic · 纸感阅读 |
+| Monochrome | 墨白 | `mono-` | classic · 纯粹黑白 |
+| Everforest | 苔原 | `everforest-` | classic · 森林漫步 |
+| Kanagawa | 墨浪 | `kanagawa-` | classic · 浮世夜色 |
+| Camellia | 茶花 | `camellia-` | classic · 复古胶片 |
 
-默认 `graphite-dark`（2.8.28 起；此前默认是 `flexoki-dark`）。外观页的家族卡使用真实 `data-theme` token 预览，不在 TSX 中复制色值。
+默认 `graphite-dark`（2.8.28 起；此前默认是 `flexoki-dark`）。`THEME_FAMILY_IDS` 顺序同时决定 `Alt+T` 的轮转顺序；`theme-boot.js` 白名单必须同步维护，新家族 `--nd-surface*` 覆盖写在 `night-desk.css`（因其晚于 `theme-palettes.css` 导入且会覆盖 `--nd-surface`）。
+
+外观页（2.8.29 起）为「主题画廊优先」：卡片主预览用嵌套 `data-theme` 渲染缩略界面；画廊 `浅色/深色` 分段只切预览明暗不改已保存主题；「试穿」只调 `applyThemeTransition` 不落盘，`Esc`、取消或离开路由恢复原主题，「应用这套」才走 `setTheme`。纯逻辑筛选/轮转/随机/20 条换肤命令集中在 `web/src/lib/themeGallery.ts`；`setTheme` 广播 `THEME_CHANGED_EVENT` 供外观页与 `Alt+T`、命令面板跨入口同步。`applyThemeTransition` 对被打断的 View Transition 会跳过旧过渡、抑制拒绝并在回调未执行时兜底应用最新主题。
 
 ### 6.2 材质
 

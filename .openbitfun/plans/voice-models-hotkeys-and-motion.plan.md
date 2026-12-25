@@ -582,3 +582,49 @@ v2.8.19 里 `voiceAgentClient` 恒定发 `thinking: 'off'`（注释写着「思�
 - 代码提交：`feat(ui): 新增默认石墨主题、卡片化生成式 UI 并修抽屉聚焦`；文档/升版提交：`docs(release): 升版 v2.8.28（石墨主题与生成式 UI）并记录收口`。
 - 版本：`version.py` / `web/package.json` / `desktop/package.json` 2.8.28；`api/data/news.yaml` 117 条（顶部新增 `graphite-theme-genui-cards-and-drawer-focus-fix`）。
 - 便携版：`pwsh -File .\build-desktop-portable.ps1` → `dist/electron-portable/MaxmaHere-2.8.28-portable-x64.zip`；冒烟后用 `D:\Maxma\voice-models` 拷回 `win-unpacked\resources\maxma\data\voice-models`（冒烟会清空该目录）。
+
+---
+
+## §15 年轻向主题画廊与试穿换肤（v2.8.29，2026-12-26）
+
+### 15.1 目标与方向
+
+用户要求继续优化前端，设计新颖好看、面向年轻大学生的新主题，重点在 UI/UX 与前端功能。方向定为：不推翻现有「石墨默认 + 克制高级感」底座，而是新增有性格的 4 套年轻向家族（浅色淡染不刺眼、深色带色相底色拉层次、主色高辨识低滥用），同时把外观页从「参数在前、色块在后」改成「主题画廊优先 + 先试穿再保存」的渐进式体验。
+
+### 15.2 落地内容
+
+1. **4 套新潮家族（8 组配色，`category: 'youth'`）**：薄荷苏打 Mint Soda（清爽自习，`soda`）、落日橘子 Sunset Pop（落日散步，`sunset`）、蜜桃电波 Peach Wave（甜酷电台，`peach`，避开旧迁移键 `sakura`）、深海荧光 Neon Tide（极客夜机，`tide`）。家族扩至 10 套 20 组明暗（4 youth + 6 classic），默认仍 `graphite-dark`；`theme-boot.js` 白名单同步为 10 项，首帧不变。
+2. **外观页主题画廊**：画廊置于参数区上方；卡片内嵌套 `data-theme` 渲染真实侧栏/用户气泡/回复卡/CTA 缩略界面，带中文名、英文名、`vibe` 场景标签与描述；筛选 `全部 10 / 元气新潮 4 / 经典纸墨 6`；保留 `.appearance-grid` 容器兼容 `scripts/_ui-theme-driver.cjs`。
+3. **不落盘试穿模式**：「试穿」只调 `applyThemeTransition` 写 DOM 不写 `localStorage`；底部悬浮试穿栏通过 `createPortal(document.body)` 挂载（避免祖先 transform 破坏 fixed 居中），支持「换一套 / 取消 / 应用这套」；`Esc` 取消；未保存离开路由时卸载清理还原已保存主题。
+4. **画廊预览明暗与设置明暗解耦**：画廊顶部 `浅色 / 深色` 只切换卡片预览明暗（`galleryMode`），试穿中切预览明暗则改试穿主题明暗，均不直接落盘；下方设置区「明暗模式」保持立即生效。
+5. **快捷换肤**：`Alt+T` 全局保持明暗顺序切下一套家族（刻意避开浏览器 Ctrl+Shift+T）；命令面板新增 3 条快捷换肤（下一套/切明暗/随机）+ 20 条「主题：<中文名>（浅色/深色）」（放在 `PAGE_COMMANDS` 之后避免挤压页面入口）；「随机灵感」立即应用随机主题。纯逻辑集中在 `lib/themeGallery.ts` 并有单测。
+6. **样张与样式**：新增默认 `campus`「学习」样张（大三期末周信号与系统复习计划卡 + 进度条 + 建议气泡），保留正文/代码/执行/数据/异常与 A/B 对比；样式独立 `appearance-studio.css`（全 token 颜色、零 backdrop-filter、圆角/字号走阶梯、reduced-motion 与窄屏降级）。
+
+### 15.3 验证（真实命令与实测数字）
+
+| 项 | 实测结果 |
+|---|---|
+| 颜色守卫 | `check-contrast` 10 家族 **216/216**；`check-no-purple` 22 个 CSS 0 命中；`check-chroma` 328 个强调色全 ≤0.22；`check-accent-text` 245 文件 0 命中 |
+| TSX 守卫与 CI 对齐 | `check-hardcoded-colors` 222 TSX 0；`check-spacing` 通过；`check-motion-guard` 通过；`lint-changed.mjs` **0 error**；`check-file-size-budget.mjs` 与 `check-type-budget.mjs` 全过 |
+| 单测 | `web` **790 pass / 0 fail**（新增 `themeGallery` 4 项 + `theme` View Transition 兜底与 `THEME_CHANGED_EVENT` 2 项等）；`bun-sidecar` **823 pass / 1 skip** 且 `tsc --noEmit` 0；`bun-backend` **839 pass / 0 fail**；`desktop` node **84 pass** + bun 专项 **23 pass** |
+| 首帧与最终态 | `bun scripts/verify-theme-first-paint.mjs`（须用 bun 跑，`import.meta.dir`）**10 套 20 组全部通过** |
+| Electron 交互探针（临时 `dist/studio-driver.cjs` + `run-studio-probe.mjs`） | 24 项检查全过、`consoleErrors: []`、exit 0：8 组新配色点卡片应用并落盘、画廊切明暗不落盘（4 组）、试穿不落盘/悬浮栏居中/Esc 还原/应用这套落盘/离开页面自动还原、`Alt+T` 轮转、命令面板搜「薄荷苏打」精确出 2 项并回车应用 |
+| 截图取证 | `dist/studio-shots/`：`01-gallery-all-dark.png`、`02-gallery-youth-dark.png`、8 张 `chat-<theme>.png`（真实对话首页）、5 张 `specimen-<theme>.png`（学习样张）、`trybar-peach-preview.png` |
+| 便携版 | `MaxmaHere-2.8.29-portable-x64.zip`（447.1 MB，SHA-256 `44c479634504a7e91a5f2e62080d0070a102b2413a4c21a6e23f5b109d0d27c4`），zip 内 `voice-models` 条目 **0**；冒烟 `PASS`：`version=v2.8.29`、`news: 118 entries`、`externals: 139 declared, 0 missing`、5 个内置免费模型、`stickers: 328`；冒烟后已从 `D:\Maxma\voice-models` 拷回 `win-unpacked\resources\maxma\data\voice-models`（16 文件 / 502,119,421 字节核对一致） |
+
+### 15.4 实机纠错与推翻记录（真实踩坑，避免重犯）
+
+1. **`--nd-surface` 被 `night-desk.css` 覆盖**：`night-desk.css` 在 `index.css` 中晚于 `theme-palettes.css` 导入，其 `:root, [data-theme]` 规则同优先级覆盖新主题 `--nd-surface`。已将 4 家族 8 组的 `--nd-surface*` 与 quiet/faint 比例显式写在 `night-desk.css` 后面。
+2. **禁紫线与撞色对比度预检自救**：`peach-dark` 初版卡片色 HSL 色相 324°（离禁紫 325° 只差 1°），整套换暖莓果调（OKLCH ~350–355°）；`soda-light` 撞色初值对比度 3.86:1 不达标，改为 `#A85112`（5.03/5.45:1）后才过守卫。
+3. **隐藏窗口（`show: false`）探针产生假阴性**：第一轮探针深色切换全失败且报 `Transition was aborted because of timeout in DOM update`，多张首页截图右侧主内容整块空白。查清原因：`.route-enter` 是 `opacity: 0→1` 入场动画，隐藏窗口里 CSS 动画与 View Transition 时间轴不推进/不产帧，回调迟迟不执行或超时，与配色本身无关。改 `show: true` + `showInactive()`（不抢焦点）并隔离全新 `userData` 后全部恢复。
+4. **借隐藏窗口探针修掉真实换肤健壮性缺陷**：即便在真窗口，快速连按 `Alt+T` 或连点「换一套」也会让多个 View Transition 互相打断，产生未捕获 `AbortError` 且回调被跳过时 DOM 不更新。`applyThemeTransition` 现主动 `skipTransition()` 旧过渡、捕获 `finished` 拒绝，并在回调未执行时兜底把**最新一次**主题落 DOM（序号守卫保证不覆盖更新请求）；实测打断拒绝归零。
+5. **推翻两处原设计**：
+   - 原画廊「浅色/深色」分段按钮直接调 `selectTheme`（用户只想看浅色卡片却被直接改掉当前主题），已改为只切画廊预览明暗。
+   - 原 `AppearanceView` 只持有本地 `committed` state，若用户开着外观页按 `Alt+T` 或用命令面板换肤，「正在使用」角标与试穿栏会显示过期状态；`setTheme` 现广播 `THEME_CHANGED_EVENT`，外观页订阅同步并结束旧试穿。
+6. **不可重复执行临时生成脚本**：`dist/emit-palettes.mjs` 非幂等，已执行过一次把 8 块写入 `theme-palettes.css`，后续只改 CSS 不可再跑它。
+
+### 15.5 收口
+
+- 代码提交：`feat(ui): 新增四套年轻向主题与外观页主题画廊试穿模式`；文档/升版提交：`docs(release): 升版 v2.8.29 并同步主题画廊与设计规范文档`。
+- 版本：`version.py` / `web/package.json` / `desktop/package.json` 2.8.29；`api/data/news.yaml` 118 条（顶部 `youth-theme-studio-four-new-palettes-and-gallery-try-on`）。
+- 文档同步：`docs/brand-guidelines.md`（v3.3）、`dev_docs/design-system.md` §6.1、`PROJECT_INDEX.md` 主题段已更新为 10 家族与新画廊交互。
