@@ -122,8 +122,10 @@ function createLiveController({ tts, emitSession, closeSession, getSession = () 
       s.liveRing = s.liveRing || [];
       s.liveRing.push(Buffer.from(bytes));
       if (s.liveRing.length > 18) s.liveRing.shift();
+      // 播报/思考期的人声判定必须比普通起音更严：音箱回放、键盘、椅子、旁人说话都会连续「有声」。
+      // 阈值抬到 max(900², 底噪×3)（≈ -31dBFS 以上的持续能量）+ 300ms 滞回，只认「真的开口」。
       const roomLimit = s.vad?.room?.limit || 380 * 380;
-      const loudLimit = Math.max(600 * 600, roomLimit * 2.2);
+      const loudLimit = Math.max(900 * 900, roomLimit * 3);
       const isLoud = blockPower(bytes) > loudLimit;
       if (ctx.live.pushBargeInFrame(isLoud, 20)) {
         const b0 = now();

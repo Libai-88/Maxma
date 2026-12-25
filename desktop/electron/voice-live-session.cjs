@@ -1,7 +1,8 @@
 /**
  * voice-live-session.cjs — 实时语音对话状态机（纯逻辑，供主进程或渲染层驱动）。
  *
- * 防误打断：朗读/思考期必须连续有声 ≥180ms（9 个 20ms 块）才确认真人插话。
+ * 防误打断：朗读/思考期必须连续有声 ≥300ms（15 个 20ms 块）才确认真人插话。
+ * 180ms 时键盘敲击、椅子摩擦、环境噪音常被当成插话，把正在播报的回答打断成半句。
  * 防自循环：当前播放句/刚播完句与识别结果去标点后相似度 >0.75 判为回声丢弃。
  * 「停止」词：进入 paused，不再自动开麦，直到用户显式 resume/start。
  */
@@ -41,7 +42,7 @@ function textSimilarity(a, b) {
 class LiveVoiceSession {
   constructor(opts = {}) {
     this.opts = {
-      bargeInMinMs: opts.bargeInMinMs ?? 180,
+      bargeInMinMs: opts.bargeInMinMs ?? 300,
       echoThreshold: opts.echoThreshold ?? 0.75,
       echoWindowMs: opts.echoWindowMs ?? 1500,
       strictStopPhrase: opts.strictStopPhrase ?? true,

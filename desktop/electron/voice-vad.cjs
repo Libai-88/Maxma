@@ -9,7 +9,7 @@ const AUDIBLE_POWER = 380 ** 2;
 const DEFAULTS = {
   blockMs: 20,
   roomWindowBlocks: 150,
-  onsetBlocks: 4,          // 80ms 连续有声才判起音
+  onsetBlocks: 5,          // 100ms 连续有声才判起音（80ms 时键盘/椅子/咳嗽可单独触发一次空段）
   pauseBlocks: 40,         // 0.8s 句尾停顿判停（实时/自动分段）
   endPauseBlocks: 40,
   thinkingBlocks: 60,      // 句中 1.2s 容忍（供手动延长）

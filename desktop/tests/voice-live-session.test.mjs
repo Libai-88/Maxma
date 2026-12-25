@@ -3,17 +3,17 @@ import test from 'node:test';
 
 import { LiveVoiceSession, textSimilarity } from '../electron/voice-live-session.cjs';
 
-test('播报期 <180ms 短噪声不打断，≥180ms 持续人声立即打断并回到 listening', () => {
+test('播报期 <300ms 短噪声不打断，≥300ms 持续人声立即打断并回到 listening', () => {
   const events = [];
   const s = new LiveVoiceSession({ onEvent: (e) => events.push(e) });
   s.start();
   s.onTtsStartedSentence('今天我们来聊一聊天气');
-  for (let i = 0; i < 8; i++) assert.equal(s.pushBargeInFrame(true, 20), false); // 160ms
+  for (let i = 0; i < 14; i++) assert.equal(s.pushBargeInFrame(true, 20), false); // 280ms
   assert.equal(s.state, 'speaking');
   s.pushBargeInFrame(false, 20); // 中断有声清零
-  for (let i = 0; i < 8; i++) s.pushBargeInFrame(true, 20);
+  for (let i = 0; i < 14; i++) s.pushBargeInFrame(true, 20);
   assert.equal(s.state, 'speaking');
-  assert.equal(s.pushBargeInFrame(true, 20), true); // 第 9 块 = 180ms
+  assert.equal(s.pushBargeInFrame(true, 20), true); // 第 15 块 = 300ms
   assert.equal(s.state, 'listening');
   assert.ok(events.some((e) => e.type === 'interrupt' && e.reason === 'barge-in'));
 });

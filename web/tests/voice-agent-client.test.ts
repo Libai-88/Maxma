@@ -66,6 +66,24 @@ function makeHarness(onSendFactory: (ws: FakeWs, getCount: () => number) => (raw
 }
 
 describe('VoiceAgentClient 稳定性与资源生命周期', () => {
+  test('语音通道恒定携带 thinking=off，模型选择照常透传', async () => {
+    const h = makeHarness((ws) => () => {
+      setTimeout(() => {
+        ws.frame({ type: 'token', payload: { token: '好' } })
+        ws.frame({ type: 'done', payload: {} })
+      }, 5)
+    })
+    await h.client.sendTurn('帮我看下今天日程', 'deepseek', 'deepseek-chat')
+    const chat = h.sockets[0]!.sent
+      .map((raw) => JSON.parse(raw) as { type?: string; payload?: Record<string, unknown> })
+      .find((f) => f.type === 'chat')
+    // 语音链路是「说完就要听结果」，思考链只会把首字推到十几秒；后端据 payload.thinking 关档。
+    expect(chat?.payload?.thinking).toBe('off')
+    expect(chat?.payload?.provider_id).toBe('deepseek')
+    expect(chat?.payload?.model_name).toBe('deepseek-chat')
+    h.client.close()
+  })
+
   test('BUSY 帧立即拒绝挂起 Promise 并按退避重试成功（原实现永久死等）', async () => {
     const h = makeHarness((ws) => {
       let replied = false

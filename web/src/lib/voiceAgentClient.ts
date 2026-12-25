@@ -181,6 +181,10 @@ export class VoiceAgentClient {
             client_msg_id: id,
             ...(providerId ? { provider_id: providerId } : {}),
             ...(modelName ? { model_name: modelName } : {}),
+            // VOICE-THINKING-OFF：语音是「说完就要听结果」的通道，思考链只会把首字延迟推到 5~20s。
+            // 恒定传 'off'：后端 client-messages 读 payload.thinking → thinking_level → pi setThinkingLevel('off')，
+            // 不支持关思考的模型由 sidecar 自行归一化，不必前端分辨模型能力。
+            thinking: 'off',
             auto_approve: true,
           },
         }))

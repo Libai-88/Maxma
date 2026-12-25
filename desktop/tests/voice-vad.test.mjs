@@ -13,17 +13,18 @@ function toneBlock(amp, n = Math.sin) {
   return buf;
 }
 
-test('VAD 默认参数对应 80ms 起音、0.8s 停顿与 30s 上限', () => {
-  assert.equal(DEFAULTS.onsetBlocks * 20, 80);
+test('VAD 默认参数对应 100ms 起音、0.8s 停顿与 30s 上限', () => {
+  // 起音从 80ms 抬到 100ms：80ms 时一声咳嗽/一次键盘都能单独起一段，空段占了很大比例的误识别。
+  assert.equal(DEFAULTS.onsetBlocks * 20, 100);
   assert.equal(DEFAULTS.pauseBlocks * 20, 800);
   assert.equal(DEFAULTS.maxBlocks * 20, 30000);
 });
 
-test('连续 3 块尖峰不触发说话，第 4 块触发起音且保留预滚缓冲', () => {
+test('连续 4 块尖峰不触发说话，第 5 块才起音且保留预滚缓冲', () => {
   let starts = 0;
   const vad = new SpeechVad({ sampleRate: RATE, onSpeechStart: () => { starts++; } });
   for (let i = 0; i < 20; i++) vad.push(toneBlock(20));
-  for (let i = 0; i < 3; i++) vad.push(toneBlock(6000));
+  for (let i = 0; i < 4; i++) vad.push(toneBlock(6000));
   assert.equal(starts, 0);
   vad.push(toneBlock(6000));
   assert.equal(starts, 1);

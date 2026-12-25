@@ -165,7 +165,17 @@ class WhisperService {
           form.append('temperature', '0');
           form.append('response_format', 'json');
           form.append('language', language || 'zh');
-          if ((language || 'zh').startsWith('zh')) form.append('prompt', '以下是清晰的普通话简体中文语音输入。');
+          // beam_size 默认 1 是贪心解码，base 量化模型对同音词（"日程/日常"、"发送/发"）很容易走偏；
+          // 2 束只多约 20~30% 推理时间（base-q5_1 单句仍在 1s 内），换来的是整句更少改字。
+          form.append('beam_size', '2');
+          if ((language || 'zh').startsWith('zh')) {
+            // 领域偏置：只对 ≥1s 的整句生效。短音频（"好""停止"）挂长 prompt 会诱发幻觉文本，
+            // 而 whisper 的 initial prompt 对专有词与书面化收敛明显，故按时长分档。
+            const durationSec = Math.max(0, (wavBuffer.length - 44) / 2 / 16000);
+            if (durationSec >= 1) {
+              form.append('prompt', '以下是一段普通话简体中文口述，内容多为日常提问与电脑操作指令，请用简体中文书面表达输出。');
+            }
+          }
           const budgetMs = timeoutMs || this.inferenceTimeoutMs;
           let timer = null;
           const hardTimeout = new Promise((_, reject) => {

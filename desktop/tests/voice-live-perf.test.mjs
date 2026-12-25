@@ -43,7 +43,8 @@ test('实时语音 perf：ASR/VAD/本地执行/首声/打断字段与快照落�
   live.onSpeakText('live-perf', '正在朗读一段长文本用于触发打断逻辑');
   const loud = Buffer.alloc(960 * 2, 0x20);
   for (let i = 0; i < loud.length; i += 2) loud.writeInt16LE(9000, i);
-  for (let i = 0; i < 10; i++) live.pushPcm(s, loud);
+  // 16 块 = 320ms，越过 300ms 的插话确认门槛（180ms 时环境噪音常被误判成插话）
+  for (let i = 0; i < 16; i++) live.pushPcm(s, loud);
   await new Promise((r) => setTimeout(r, 10));
   st = live.getState('live-perf');
   assert.equal(typeof st.perf.lastBargeCancelMs, 'number');

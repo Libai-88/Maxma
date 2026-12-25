@@ -44,20 +44,20 @@ function setup() {
 const loudBlock = () => { const b = Buffer.alloc(960 * 2); for (let i = 0; i < 960; i++) b.writeInt16LE(8000, i * 2); return b; };
 const quietBlock = () => Buffer.alloc(960 * 2);
 
-test('实时 barge-in：播报期 <180ms 噪声不打断，≥180ms 人声打断且主进程直接停 TTS 并带打断事件', async () => {
+test('实时 barge-in：播报期 <300ms 噪声不打断，≥300ms 人声打断且主进程直接停 TTS 并带打断事件', async () => {
   const { live, s, events, ttsCalls } = setup();
   const r = await live.start({}, { sessionKey: 'live-t1', sampleRate: 48000 }, (_evt, o) => { s.sessionKey = o.sessionKey; return { ok: true }; });
   assert.equal(r.ok, true);
   ttsCalls.stop = 0; // 清零启动清理时的旧朗读停声调用，只统计本次播报期打断
   live.onSpeakText('live-t1', '这是一句正在朗读的长回复。');
 
-  for (let i = 0; i < 8; i++) live.pushPcm(s, loudBlock()); // 160ms
-  assert.equal(ttsCalls.stop, 0, '160ms 噪声不得打断');
+  for (let i = 0; i < 14; i++) live.pushPcm(s, loudBlock()); // 280ms
+  assert.equal(ttsCalls.stop, 0, '280ms 噪声不得打断');
   assert.equal(s.vad.pushes.length, 0, '播报期未确认插话前不向主 VAD 灌入回声');
   live.pushPcm(s, quietBlock());
-  for (let i = 0; i < 5; i++) live.pushPcm(s, loudBlock()); // 重置后再累计 100ms
+  for (let i = 0; i < 14; i++) live.pushPcm(s, loudBlock()); // 重置后再累计 280ms
   assert.equal(ttsCalls.stop, 0);
-  for (let i = 0; i < 5; i++) live.pushPcm(s, loudBlock()); // 累计 200ms ≥180ms
+  live.pushPcm(s, loudBlock()); // 累计 300ms ≥300ms
 
   assert.equal(ttsCalls.stop, 1, '确认真人插话后主进程立即停 TTS');
   assert.equal(live.getState('live-t1').state, 'listening');

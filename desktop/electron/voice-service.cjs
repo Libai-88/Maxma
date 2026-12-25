@@ -179,7 +179,10 @@ function createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, logger =
     };
     s.vad = new SpeechVad({
       sampleRate,
-      pauseBlocks: Number(opts.pauseBlocks) > 0 ? Number(opts.pauseBlocks) : (useSherpaStream ? 20 : (opts.mode === 'live' ? 28 : 40)),
+      // 判停：中文长句换气常有 500~700ms 静默，560ms（28 块）会把一句话切成两半再各自送 ASR，
+      // 表现就是「我说了整句，它只认出半句」。实时链路取 760ms（38 块）：多等 200ms 换整句完整，
+      // 流式引擎自己会出字，仍保持 400ms（20 块）快速段。
+      pauseBlocks: Number(opts.pauseBlocks) > 0 ? Number(opts.pauseBlocks) : (useSherpaStream ? 20 : (opts.mode === 'live' ? 38 : 40)),
       onPreview: (wav) => {
         if (s.closed || s.previewBusy || useSherpaStream || useSherpaOffline) return;
         s.previewBusy = true;
