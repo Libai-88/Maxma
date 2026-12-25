@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { SpeechSentenceBuffer } from '../lib/speech-tts'
 import { currentLiveSendArgs, isLiveDedicatedEnabled } from '../lib/liveFastModel'
 import { VoiceAgentClient } from '../lib/voiceAgentClient'
+import { classifyVoiceTurn, type VoiceLane } from '../lib/voice-intent-class'
 import type { ParsedRef } from '../utils/references'
 import type { VoiceTranscribeEvent } from '../types/desktop'
 
@@ -47,6 +48,8 @@ export function useLiveVoice({ chat }: { sessionId?: string; chat: LiveChatPort 
   const [lastUserText, setLastUserText] = useState('')
   const [localReplyText, setLocalReplyText] = useState('')
   const [errorMessage, setErrorMessage] = useState('')
+  /** 本句走的车道（fast/balanced/plan）：声场与小窗把它露出来，用户能看懂"为什么这句快/慢"。 */
+  const [lane, setLane] = useState<VoiceLane | null>(null)
   /** 麦克风输入电平（0..1，已按人声典型 RMS 归一化），只用于画输入条，不参与判定。 */
   const [inputLevel, setInputLevel] = useState(0)
   const [privacyAck, setPrivacyAck] = useState(() => {
@@ -72,6 +75,17 @@ export function useLiveVoice({ chat }: { sessionId?: string; chat: LiveChatPort 
   chatRef.current = chat
   const agentRef = useRef<VoiceAgentClient | null>(null)
   const dedicatedActiveRef = useRef(false)
+  /** plan 车道「口语先行」定时器：thinking 超过 ~450ms 还没有第一个 token 才补一句垫话，见下方 send 分支。 */
+  const laneTimerRef = useRef<number | null>(null)
+  /** 本轮是否已开始吐出回复（任一通道）；已开始就绝不补垫话，避免和真实回答撞车。 */
+  const replyStartedRef = useRef(false)
+
+  const clearLaneFiller = useCallback(() => {
+    if (laneTimerRef.current !== null) {
+      window.clearTimeout(laneTimerRef.current)
+      laneTimerRef.current = null
+    }
+  }, [])
 
   const getOrCreateAgent = useCallback(() => {
     if (!agentRef.current) {
@@ -79,6 +93,8 @@ export function useLiveVoice({ chat }: { sessionId?: string; chat: LiveChatPort 
         onDelta: (full, delta) => {
           const key = sessionKeyRef.current
           if (!activeRef.current || !key || phaseRef.current === 'paused') return
+          replyStartedRef.current = true
+          clearLaneFiller()
           setLocalReplyText(full)
           const sents = bufRef.current.pushDelta(delta)
           for (const s of sents) void bridge?.speak(s, { live: true, sessionKey: key })
@@ -86,6 +102,7 @@ export function useLiveVoice({ chat }: { sessionId?: string; chat: LiveChatPort 
         },
         onDone: (full) => {
           dedicatedActiveRef.current = false
+          clearLaneFiller()
           const key = sessionKeyRef.current
           if (!activeRef.current || !key || phaseRef.current === 'paused') return
           if (full) setLocalReplyText(full)
@@ -96,11 +113,12 @@ export function useLiveVoice({ chat }: { sessionId?: string; chat: LiveChatPort 
         onError: () => {
           // sendTurn catch 中负责回退/恢复 listening，此处仅清理专用标志
           dedicatedActiveRef.current = false
+          clearLaneFiller()
         },
       })
     }
     return agentRef.current
-  }, [bridge])
+  }, [bridge, clearLaneFiller])
   const mountedRef = useRef(true)
 
   const releaseMic = useCallback(() => {
@@ -178,6 +196,9 @@ export function useLiveVoice({ chat }: { sessionId?: string; chat: LiveChatPort 
 
   const stop = useCallback(() => {
     const key = sessionKeyRef.current
+    clearLaneFiller()
+    replyStartedRef.current = false
+    setLane(null)
     activeRef.current = false
     sessionKeyRef.current = ''
     releaseMic()
@@ -192,7 +213,7 @@ export function useLiveVoice({ chat }: { sessionId?: string; chat: LiveChatPort 
     if (key) void bridge?.stopLiveVoice?.(key)
     void bridge?.stopSpeaking()
     setPhase('idle')
-  }, [bridge, releaseMic])
+  }, [bridge, releaseMic, clearLaneFiller])
 
   const startFresh = useCallback(async () => {
     if (!bridge?.startLiveVoice) { setErrorMessage('当前环境不支持实时语音'); return }
@@ -222,6 +243,10 @@ export function useLiveVoice({ chat }: { sessionId?: string; chat: LiveChatPort 
     privacyAckRef.current = true
     setPhase('listening')
     const ok = await openMicOnCtx(ctx, key)
+    if (ok && isLiveDedicatedEnabled()) {
+      // 开麦即预热：后台把 desktop-voice 会话与 WS 握手做掉，首句不再付建连延迟；失败静默，首句会重试。
+      try { getOrCreateAgent().warmup() } catch { /* 预热失败不影响语音主链路 */ }
+    }
     if (!ok && !window.__MAXMA_VOICE_TEST_INJECT__) {
       activeRef.current = false
       sessionKeyRef.current = ''
@@ -229,7 +254,7 @@ export function useLiveVoice({ chat }: { sessionId?: string; chat: LiveChatPort 
       void bridge.stopLiveVoice?.(key)
       setPhase('idle')
     }
-  }, [bridge, openMicOnCtx, stop])
+  }, [bridge, openMicOnCtx, stop, getOrCreateAgent])
 
   const resume = useCallback(async () => {
     const key = sessionKeyRef.current
@@ -257,6 +282,8 @@ export function useLiveVoice({ chat }: { sessionId?: string; chat: LiveChatPort 
 
   const interrupt = useCallback(() => {
     const key = sessionKeyRef.current
+    clearLaneFiller()
+    replyStartedRef.current = false
     bufRef.current.clear()
     bufRef.current = new SpeechSentenceBuffer()
     turnIdRef.current = ''
@@ -266,7 +293,7 @@ export function useLiveVoice({ chat }: { sessionId?: string; chat: LiveChatPort 
     void bridge?.stopSpeaking()
     if (key) bridge?.setLiveBusy?.(key, 'idle')
     if (activeRef.current) setPhase('listening')
-  }, [bridge, cancelTurnStreams])
+  }, [bridge, cancelTurnStreams, clearLaneFiller])
 
   useEffect(() => {
     if (!bridge) return
@@ -284,12 +311,20 @@ export function useLiveVoice({ chat }: { sessionId?: string; chat: LiveChatPort 
       }
       if (ev.kind === 'final' && ev.live) {
         if (ev.liveAction === 'local-handled') {
+          clearLaneFiller()
+          replyStartedRef.current = true
+          setLane('fast')
           setLastUserText(ev.text || '');
           setLocalReplyText(ev.confirmText || '');
           setPhase('speaking');
           return;
         }
         if (ev.liveAction === 'send' && ev.text) {
+          clearLaneFiller()
+          replyStartedRef.current = false
+          // 与 voiceAgentClient.sendOnce 用同一个纯函数判定，保证"展示的车道"就是"实际发的思考档位"。
+          const profile = classifyVoiceTurn(ev.text)
+          setLane(profile.lane)
           setLocalReplyText('');
           setLastUserText(ev.text)
           bufRef.current.clear()
@@ -324,8 +359,21 @@ export function useLiveVoice({ chat }: { sessionId?: string; chat: LiveChatPort 
           } else {
             chatRef.current.send(...sendArgs)
           }
+          // plan 车道「口语先行」：medium 档首字可能 1~2s 才到；到 450ms 仍无任何 token 才补一句短垫话遮住空白。
+          // 快模型 450ms 内出字时定时器会被首字取消，不给快模型额外加任何延迟。
+          if (profile.lane === 'plan') {
+            laneTimerRef.current = window.setTimeout(() => {
+              laneTimerRef.current = null
+              const k = sessionKeyRef.current
+              if (!k || !activeRef.current || replyStartedRef.current) return
+              if (phaseRef.current !== 'thinking') return
+              void bridge?.speak('我看一下', { live: true, sessionKey: k })
+            }, 450)
+          }
           setPhase('thinking')
         } else if (ev.liveAction === 'stop') {
+          clearLaneFiller()
+          replyStartedRef.current = false
           bufRef.current.clear()
           turnIdRef.current = ''
           expectingTurnRef.current = false
@@ -337,6 +385,8 @@ export function useLiveVoice({ chat }: { sessionId?: string; chat: LiveChatPort 
       }
       if (ev.kind === 'state' && ev.live) {
         if (ev.liveInterrupt) {
+          clearLaneFiller()
+          replyStartedRef.current = false
           bufRef.current.clear()
           bufRef.current = new SpeechSentenceBuffer()
           turnIdRef.current = ''
@@ -364,7 +414,7 @@ export function useLiveVoice({ chat }: { sessionId?: string; chat: LiveChatPort 
     }
     bridge.onEvent(handler)
     return () => bridge.offEvent(handler)
-  }, [bridge, releaseMic, getOrCreateAgent, cancelTurnStreams])
+  }, [bridge, releaseMic, getOrCreateAgent, cancelTurnStreams, clearLaneFiller])
 
   const curTurn = chat.currentTurn
   const userTurns = chat.turns || []
@@ -384,6 +434,8 @@ export function useLiveVoice({ chat }: { sessionId?: string; chat: LiveChatPort 
     if (turnIdRef.current !== activeTurn.id) return
     const full = activeAnswer || ''
     if (full.length > spokenLenRef.current) {
+      replyStartedRef.current = true
+      clearLaneFiller()
       const delta = full.slice(spokenLenRef.current)
       spokenLenRef.current = full.length
       const sents = bufRef.current.pushDelta(delta)
@@ -396,7 +448,7 @@ export function useLiveVoice({ chat }: { sessionId?: string; chat: LiveChatPort 
       for (const s of rest) void bridge.speak(s, { live: true, sessionKey: key })
       bridge.setLiveBusy?.(key, 'idle')
     }
-  }, [activeAnswer, chat.isStreaming, activeTurn, bridge])
+  }, [activeAnswer, chat.isStreaming, activeTurn, bridge, clearLaneFiller])
 
   useEffect(() => {
     const onExternalStop = () => stop()
@@ -457,5 +509,5 @@ export function useLiveVoice({ chat }: { sessionId?: string; chat: LiveChatPort 
     }
   }, [stop])
 
-  return { phase, active: activeRef.current, lastUserText, currentReplyText: localReplyText || activeAnswer, errorMessage, privacyAck, inputLevel, toggle, startFresh, stop, interrupt, resume }
+  return { phase, active: activeRef.current, lastUserText, currentReplyText: localReplyText || activeAnswer, errorMessage, privacyAck, inputLevel, lane, toggle, startFresh, stop, interrupt, resume }
 }

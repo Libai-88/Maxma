@@ -52,6 +52,28 @@ const PREFIX_RE = /^(?:帮我|请|麻烦你|麻烦|给我)?(?:打开一下|打�
 const SUFFIX_RE = /(?:软件|程序|应用|一下)$/;
 const FORBIDDEN_CONNECTOR_RE = /[并再和跟把]|然后/;
 
+/**
+ * 单步按键类本地指令（Opensky 式「不用模型也能办」的扩展）：
+ * 整句锚定正则，一条说法只对应一个按键组合，不含宾语/连接词；命中即由主进程直接派发原生 press。
+ * 「往下翻「下一章」」这类带后文、或「复制到桌面」这类带去处的话都不会命中，仍走 Agent 审批链。
+ */
+const PRESS_INTENTS = [
+  { re: /^(?:帮我|请|麻烦你?|给我)?(?:往下|向下)(?:翻|滚|滑)(?:动)?(?:一?页|一?下|一?屏)?$/, keys: ['pagedown'], label: '往下翻页', confirm: '已往下翻页' },
+  { re: /^(?:帮我|请|麻烦你?|给我)?(?:往上|向上)(?:翻|滚|滑)(?:动)?(?:一?页|一?下|一?屏)?$/, keys: ['pageup'], label: '往上翻页', confirm: '已往上翻页' },
+  { re: /^(?:帮我|请|麻烦你?|给我)?(?:滚|翻|滑)(?:到|去)(?:最)?(?:底|底部|下面)$/, keys: ['ctrl', 'end'], label: '滚到页面底部', confirm: '已滚到最底部' },
+  { re: /^(?:帮我|请|麻烦你?|给我)?(?:滚|翻|滑|回)(?:到|去)(?:最)?(?:顶|顶部|上面)$/, keys: ['ctrl', 'home'], label: '回到页面顶部', confirm: '已回到最顶部' },
+  { re: /^(?:帮我|请|麻烦你?|给我)?(?:切换|换|切)(?:一下|下)?(?:一个)?窗口$/, keys: ['alt', 'tab'], label: '切换窗口', confirm: '已切换窗口' },
+  { re: /^(?:帮我|请|麻烦你?|给我)?切换到?(?:下一个|下个)窗口$/, keys: ['alt', 'tab'], label: '切换窗口', confirm: '已切换窗口' },
+  { re: /^(?:帮我|请|麻烦你?|给我)?(?:复制|拷贝)(?:一下)?$/, keys: ['ctrl', 'c'], label: '复制', confirm: '已复制' },
+  { re: /^(?:帮我|请|麻烦你?|给我)?粘贴(?:一下)?$/, keys: ['ctrl', 'v'], label: '粘贴', confirm: '已粘贴' },
+  { re: /^(?:帮我|请|麻烦你?|给我)?全选(?:一下)?$/, keys: ['ctrl', 'a'], label: '全选', confirm: '已全选' },
+  { re: /^(?:帮我|请|麻烦你?|给我)?保存(?:一下|当前文件|文件)?$/, keys: ['ctrl', 's'], label: '保存', confirm: '已保存' },
+  { re: /^(?:帮我|请|麻烦你?|给我)?(?:撤销|撤回)(?:一下|上一步|刚才那步)?$/, keys: ['ctrl', 'z'], label: '撤销', confirm: '已撤销' },
+  // 注意：刻意不收录「关闭当前窗口」（Alt+F4）——关闭前台窗口可能丢未保存内容，属高危动作，
+  // 必须走 Agent 审批链（RT-01 对抗样本里「关闭当前窗口」明确要求不得本地直通）。
+  { re: /^(?:帮我|请|麻烦你?|给我)?(?:回到|回|返回)桌面$/, keys: ['win', 'd'], label: '回到桌面', confirm: '已回到桌面' },
+];
+
 let cachedPinyinMod = null;
 function defaultPinyin(text) {
   if (!cachedPinyinMod) cachedPinyinMod = require('./vendor/pinyin-pro.cjs');
@@ -71,6 +93,9 @@ function createLocalIntentMatcher({ pinyinFn = defaultPinyin } = {}) {
   return function matchLocalVoiceCommand(text) {
     const n = normalizeForCompare(text);
     if (!n || n.length > 16) return null;
+    for (const it of PRESS_INTENTS) {
+      if (it.re.test(n)) return { kind: 'press', keys: it.keys.slice(), label: it.label, confirm: it.confirm };
+    }
     const m = n.match(PREFIX_RE);
     if (!m) return null;
     let rest = n.slice(m[0].length);

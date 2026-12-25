@@ -92,6 +92,64 @@ describe('VoiceAgentClient 稳定性与资源生命周期', () => {
     h.client.close()
   })
 
+  test('warmup() 开麦即提前建会握手：首句复用同一条连接，不再付出建会延迟', async () => {
+    const h = makeHarness((ws) => () => {
+      setTimeout(() => {
+        ws.frame({ type: 'token', payload: { token: '好' } })
+        ws.frame({ type: 'done', payload: {} })
+      }, 5)
+    })
+    h.client.warmup()
+    await sleep(20)
+    expect(h.fetches.filter((f) => f.method === 'POST' && f.url.endsWith('/sessions')).length).toBe(1)
+    expect(h.sockets.length).toBe(1)
+    const res = await h.client.sendTurn('打开记事本')
+    expect(res).toBe('好')
+    expect(h.sockets.length).toBe(1)
+    expect(h.sockets[0]!.chatCount()).toBe(1)
+    h.client.close()
+  })
+
+  test('warmup() 失败静默不抛，不污染后续 sendTurn（首句会自己重试建会）', async () => {
+    let calls = 0
+    const sockets: FakeWs[] = []
+    const client = new VoiceAgentClient({
+      fetchImpl: (async (input: RequestInfo | URL, init?: RequestInit) => {
+        calls++
+        if (init?.method === 'POST' && String(input).endsWith('/sessions')) {
+          if (calls === 1) return new Response('boom', { status: 503 })
+          return new Response(JSON.stringify({ session_id: 'voice-sess-2' }), { status: 200 })
+        }
+        return new Response(JSON.stringify({ status: 'deleted' }), { status: 200 })
+      }) as unknown as typeof fetch,
+      baseHttp: 'http://127.0.0.1:19001',
+      baseWs: 'ws://127.0.0.1:19001',
+      getTokenFn: async () => 'tok',
+      onDelta: () => {},
+      onDone: () => {},
+      onError: () => {},
+      wsFactory: () => {
+        const w = new FakeWs()
+        sockets.push(w)
+        w.onSend = () => {
+          setTimeout(() => {
+            w.frame({ type: 'token', payload: { token: '好' } })
+            w.frame({ type: 'done', payload: {} })
+          }, 5)
+        }
+        queueMicrotask(() => { w.readyState = 1; w.emit('open', {}) })
+        return w as unknown as WebSocket
+      },
+    })
+    client.warmup()
+    await sleep(20)
+    expect(sockets.length).toBe(0)
+    const res = await client.sendTurn('打开记事本')
+    expect(res).toBe('好')
+    expect(calls).toBe(2)
+    client.close()
+  })
+
   test('BUSY 帧立即拒绝挂起 Promise 并按退避重试成功（原实现永久死等）', async () => {
     const h = makeHarness((ws) => {
       let replied = false

@@ -138,7 +138,8 @@ class SpeechVad {
     this.parts.push(data);
     this.loudCount = loud ? this.loudCount + 1 : 0;
     if (loud) this.soundBlocks++;
-    const talking = loud && (this.quiet < this.opts.pauseBlocks || this.loudCount >= this.opts.onsetBlocks || this.quiet >= this.opts.pauseBlocks - this.opts.onsetBlocks);
+    const pause = this.pauseBlocksNow();
+    const talking = loud && (this.quiet < pause || this.loudCount >= this.opts.onsetBlocks || this.quiet >= pause - this.opts.onsetBlocks);
     this.quiet = talking ? 0 : this.quiet + 1;
     if (talking) {
       this.sincePreview++;
@@ -147,10 +148,23 @@ class SpeechVad {
         this.opts.onPreview(this.buildWav());
       }
     }
-    if ((!talking && this.quiet >= this.opts.pauseBlocks) || this.parts.length >= this.opts.maxBlocks) {
+    if ((!talking && this.quiet >= pause) || this.parts.length >= this.opts.maxBlocks) {
       this.finish('vad');
     }
     return true;
+  }
+
+  /**
+   * 这一拍生效的判停窗（块数）。`opts.pauseBlocksFn(vad)` 可以按句中形态动态给
+   * （例如流式引擎下短句用更短的窗），缺失或非法时退回固定 `opts.pauseBlocks`。
+   */
+  pauseBlocksNow() {
+    const fn = this.opts.pauseBlocksFn;
+    if (typeof fn === 'function') {
+      const v = Number(fn(this));
+      if (Number.isFinite(v) && v > 0) return v;
+    }
+    return this.opts.pauseBlocks;
   }
 
   buildWav() {

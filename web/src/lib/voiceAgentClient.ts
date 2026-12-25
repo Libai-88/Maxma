@@ -90,6 +90,16 @@ export class VoiceAgentClient {
     return this.sessionId
   }
 
+  /**
+   * 预热：开麦成功后立刻在后台把 desktop-voice 会话与 WS 握手建好，
+   * 让用户说第一句话时不再承担「建会话 POST + WS 握手 + sidecar 会话初始化」这段固定延迟。
+   * 静默失败：真正的首句发送会经 ensureReady() 再试一次，预热失败不影响任何行为。
+   */
+  warmup(): void {
+    if (this.closed) return
+    void this.ensureReady().catch(() => { /* 预热失败静默；sendTurn 时会重试 */ })
+  }
+
   private async authToken(): Promise<string> {
     if (this.opts.getTokenFn) return this.opts.getTokenFn()
     await ensureTokenLoaded()

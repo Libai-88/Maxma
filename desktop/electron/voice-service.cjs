@@ -56,6 +56,35 @@ function upsamplePcm(pcm, fromRate, toRate) {
   return out;
 }
 
+// —— 流式短句判停（P1）——
+// 实测（本机 paraformer-zh-en-stream，逐 20ms 块喂真实 wav，见 .tmp-asr-endpoint-probe 记录）：
+// partial 约每 430ms 更新一次，end() 收尾只要 60~90ms；live 里真正在等的是 VAD 的 400ms 暂停窗。
+// 对「短句、partial 已短到能看出说完了」的句子把它收到 240ms（省约 160ms/句）；
+// 条件不满足（长句、partial 很少、结尾像没说完）一律不动，宁可多等也不把一句话切成两半。
+const SHORT_PAUSE_BLOCKS = 12;       // 240ms
+const SHORT_MAX_SPEECH_MS = 2000;    // 句中累计时长上限
+const SHORT_MAX_PARTIAL_CHARS = 12;  // partial 去标点后的字数上限
+// 悬垂词：中文里这些字/词收尾，下一拍大概率还有后文（"打开机"可能是"打开机事本"）。
+const HANGING_TAIL = /(的|了|和|跟|与|及|把|被|对|向|给|在|到|从|是|就是|然后|但是|不过|而且|因为|所以|如果|要是|那个|这个|一个|个|一|两|三|请|帮我|将|再|先|我|你|他|她|它|们|这|那|哪|什么|怎么|为什么|能|要|会|可|应该|想|让|叫|下|上|里|着|过|得|地)$/;
+// 以动词原形收尾（"帮我打开"、"把它关掉"…）：动作已经说了、宾语还没说，绝不能当作句尾。
+const HANGING_VERB = /(打开|开启|关闭|关掉|切到|切换到|切回|移动到|复制到|粘贴到|搜索|查找|输入|删除|卸载|安装|滚动|翻到|回到|下载|上传|播放|暂停)$/;
+
+/**
+ * 判停窗自适应（纯函数，便于单测）：返回当前这一拍该用的暂停块数。
+ * 只有「流式引擎 + live + 短句 + partial 短且不是悬垂词」才缩短；其余原样返回 baseBlocks。
+ */
+function pickPauseBlocks({ vad, baseBlocks, streamLive, partialText }) {
+  const base = Number(baseBlocks) > 0 ? Number(baseBlocks) : 20;
+  if (!streamLive) return base;
+  const partsLen = vad && Array.isArray(vad.parts) ? vad.parts.length : 0;
+  const blockMs = vad && vad.opts && Number(vad.opts.blockMs) > 0 ? Number(vad.opts.blockMs) : 20;
+  if (partsLen * blockMs > SHORT_MAX_SPEECH_MS) return base;
+  const text = String(partialText || '').replace(/[\s，。！？、；：,.!?;:"'“”‘’（）()【】\[\]《》<>…—\-]/g, '');
+  if (!text || text.length > SHORT_MAX_PARTIAL_CHARS) return base;
+  if (HANGING_TAIL.test(text) || HANGING_VERB.test(text)) return base;
+  return Math.min(base, SHORT_PAUSE_BLOCKS);
+}
+
 function createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, logger = console, powerMonitor = null, getWindows = () => [], dataDir = null, perfLogFile = null, realtimeDeps = {} }) {
   const perfFile = resolvePerfLogFile({ dataDir, perfLogFile });
   const appendPerf = (entry) => appendRealtimePerfFile(perfFile, entry);
@@ -196,14 +225,24 @@ function createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, logger =
       liveRing: [],
       vad: null,
     };
+    const basePauseBlocks = Number(opts.pauseBlocks) > 0 ? Number(opts.pauseBlocks) : (useSherpaStream ? 20 : (opts.mode === 'live' ? 38 : 40));
+    // 流式引擎当前的 partial 文本：只用于「这句话看起来说完了没有」的判停收紧，不参与别的逻辑。
+    let latestPartialText = '';
     s.vad = new SpeechVad({
       sampleRate,
       // 判停：中文长句换气常有 500~700ms 静默，560ms（28 块）会把一句话切成两半再各自送 ASR，
       // 表现就是「我说了整句，它只认出半句」。实时链路取 760ms（38 块）：多等 200ms 换整句完整，
-      // 流式引擎自己会出字，仍保持 400ms（20 块）快速段。
-      pauseBlocks: Number(opts.pauseBlocks) > 0 ? Number(opts.pauseBlocks) : (useSherpaStream ? 20 : (opts.mode === 'live' ? 38 : 40)),
+      // 流式引擎自己会出字，仍保持 400ms（20 块）快速段；短句再由 pauseBlocksFn 收到 240ms。
+      pauseBlocks: basePauseBlocks,
+      pauseBlocksFn: (vad) => pickPauseBlocks({
+        vad,
+        baseBlocks: basePauseBlocks,
+        streamLive: Boolean(s.isLive && useSherpaStream),
+        partialText: latestPartialText,
+      }),
       // 语音起说即预取前台窗口 UIA 快照：等用户说完、模型想完，observe 直接命中缓存（单次消费，helper 侧做时效/结构校验）
       onSpeechStart: () => {
+        latestPartialText = '';
         if (s.closed || !s.isLive || s.pausedByLive) return;
         try { live?.prefetchDesktop?.(); } catch { }
       },
@@ -253,6 +292,7 @@ function createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, logger =
           if (!wasActive && s.vad.active) {
             const prePcm = Buffer.concat(s.vad.parts || []);
             sherpaBridge.beginStreamUtterance(s, resamplePcmTo16k(prePcm, sampleRate), (text) => {
+              latestPartialText = text || '';
               if (!s.closed && s.vad.active) emitSession(s, { kind: 'partial', text, sherpa: true, asrEngine: 'sherpa-stream', ...(s.isLive ? { live: true } : {}) });
             }).catch(() => { s._sherpaFailed = true; });
           } else if (wasActive && s.vad.active) {
@@ -565,4 +605,4 @@ function createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, logger =
   };
 }
 
-module.exports = { createVoiceService, resolveTestWav, extractPcmFromWav, upsamplePcm };
+module.exports = { createVoiceService, resolveTestWav, extractPcmFromWav, upsamplePcm, pickPauseBlocks };

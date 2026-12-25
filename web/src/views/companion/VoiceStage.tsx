@@ -1,7 +1,17 @@
 import { useEffect, useRef } from 'react'
 import { ChevronDown, Hand, Square } from 'lucide-react'
 
+import type { VoiceLane } from '../../lib/voice-intent-class'
+
 export type VoiceStagePhase = 'idle' | 'listening' | 'transcribing' | 'thinking' | 'speaking' | 'paused'
+
+/** 思考档位的用户话术：不出现 fast/medium 这类内部词，只讲「这句会多想还是直接做」。 */
+const LANE_LABEL: Record<VoiceLane, string> = { fast: '快车道', balanced: '标准', plan: '规划' }
+const LANE_TITLE: Record<VoiceLane, string> = {
+  fast: '快车道：动作明确的短指令，跳过深度思考，延迟最低',
+  balanced: '标准：留一点推理余量，兼顾速度与准确',
+  plan: '规划：复合或少见指令，多花一点思考时间换一次做对',
+}
 
 const PHASE_LABEL: Record<string, string> = {
   listening: '在听你说',
@@ -25,6 +35,7 @@ export function VoiceStage({
   lastUserText,
   currentReplyText,
   errorMessage,
+  lane,
   onCollapse,
   onStop,
   onInterrupt,
@@ -34,6 +45,8 @@ export function VoiceStage({
   lastUserText?: string
   currentReplyText?: string
   errorMessage?: string
+  /** 本句走的车道；只在有判定结果时展示，避免开麦前出现空标签。 */
+  lane?: VoiceLane | null
   onCollapse: () => void
   onStop: () => void
   onInterrupt: () => void
@@ -128,6 +141,11 @@ export function VoiceStage({
       <div className="voice-stage-top">
         <span className="voice-stage-dot" data-phase={phase} aria-hidden="true" />
         <span className="voice-stage-label">{PHASE_LABEL[phase] || phase}</span>
+        {lane && (
+          <span className="voice-stage-lane" data-lane={lane} title={LANE_TITLE[lane]}>
+            {LANE_LABEL[lane]}
+          </span>
+        )}
         <button type="button" className="voice-stage-icon" onClick={onCollapse} title="收起声场（语音继续）" aria-label="收起声场">
           <ChevronDown className="size-4" />
         </button>

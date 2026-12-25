@@ -72,3 +72,30 @@ test('wave 头与 16kHz 重采样字节数正确', () => {
   const down = resamplePcmTo16k(pcm, 48000);
   assert.ok(Math.abs(down.length / 2 - RATE) <= 2);
 });
+
+test('pauseBlocksFn 动态判停：短句窗 12 块时句尾 240ms 即收尾', () => {
+  const utts = [];
+  let pause = 40;
+  const vad = new SpeechVad({ sampleRate: RATE, pauseBlocks: 40, pauseBlocksFn: () => pause, onUtterance: (u) => utts.push(u) });
+  for (let i = 0; i < 40; i++) vad.push(toneBlock(15));
+  pause = 12;
+  for (let i = 0; i < 20; i++) vad.push(toneBlock(5000));
+  for (let i = 0; i < 11; i++) vad.push(toneBlock(15));
+  assert.equal(utts.length, 0, '11 块静音（220ms）还不够 12 块窗');
+  vad.push(toneBlock(15));
+  assert.equal(utts.length, 1, '第 12 块静音（240ms）应判停');
+  assert.equal(utts[0].reason, 'vad');
+});
+
+test('pauseBlocksFn 返回非法值时回退固定 pauseBlocks，不改变旧行为', () => {
+  const utts = [];
+  let ret = NaN;
+  const vad = new SpeechVad({ sampleRate: RATE, pauseBlocks: 40, pauseBlocksFn: () => ret, onUtterance: (u) => utts.push(u) });
+  for (let i = 0; i < 40; i++) vad.push(toneBlock(15));
+  for (let i = 0; i < 20; i++) vad.push(toneBlock(5000));
+  for (let i = 0; i < 39; i++) vad.push(toneBlock(15));
+  assert.equal(utts.length, 0, '非法返回值必须回退 40 块');
+  ret = 0;
+  vad.push(toneBlock(15));
+  assert.equal(utts.length, 1);
+});

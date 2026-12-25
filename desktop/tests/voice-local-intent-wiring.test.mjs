@@ -54,3 +54,32 @@ test('MAXMA_VOICE_FAST_INTENT=off 关闭本地快速通道并回退 LLM；无桌
   }
   await live.stopAll();
 });
+
+test('本地按键直通：「往下翻页」「复制」直接走原生 press 并朗读确认，0 模型回合；缺执行器回退 Agent', async () => {
+  const { live, s, events, ttsCalls } = setup();
+  await live.start({}, { sessionKey: 'live-fi' }, (_e, o) => ({ ok: true, sessionKey: o.sessionKey }));
+  // 没接 keyRunner：按键类意图必须回退 Agent，不能静默丢弃
+  const noRunner = await live.handleTranscript(s, '往下翻页', true, '');
+  assert.equal(noRunner.action, 'send');
+
+  const pressed = [];
+  live.setDesktopKeyRunner(async (keys) => { pressed.push(keys); return { pressed: keys.join('+') }; });
+  const r = await live.handleTranscript(s, '往下翻页。', true, '');
+  assert.equal(r.action, 'local-handled');
+  assert.deepEqual(pressed, [['pagedown']]);
+  assert.equal(r.confirmText, '已往下翻页');
+  assert.equal(live.getState('live-fi').stats.sentCount, 1, '只有无执行器那次走了 send');
+  assert.ok(ttsCalls.speak.includes('已往下翻页'));
+  assert.ok(events.some((e) => e.liveAction === 'local-handled' && e.confirmText === '已往下翻页'));
+
+  // 执行器报失败 → 说失败话术，而不是谎报成功
+  const { live: live2, s: s2, ttsCalls: tts2 } = setup();
+  await live2.start({}, { sessionKey: 'live-fi' }, (_e, o) => ({ ok: true, sessionKey: o.sessionKey }));
+  live2.setDesktopKeyRunner(async () => ({ ok: false }));
+  const bad = await live2.handleTranscript(s2, '复制', true, '');
+  assert.equal(bad.action, 'local-handled');
+  assert.equal(bad.confirmText, '这个操作没成功，请再说一次');
+  assert.ok(tts2.speak.includes('这个操作没成功，请再说一次'));
+  await live.stopAll();
+  await live2.stopAll();
+});

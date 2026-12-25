@@ -44,6 +44,22 @@
   color: #EDEAE3;
   opacity: 0.82;
 }
+.voice-stage-lane {
+  font-size: 11px;
+  line-height: 1;
+  padding: 3px 7px;
+  border-radius: 999px;
+  border: 1px solid rgba(91, 201, 190, 0.28);
+  color: #9FD9D2;
+  background: rgba(91, 201, 190, 0.08);
+  letter-spacing: 0.04em;
+  cursor: default;
+}
+.voice-stage-lane[data-lane='plan'] {
+  border-color: rgba(210, 176, 122, 0.32);
+  color: #D9C29A;
+  background: rgba(210, 176, 122, 0.08);
+}
 .voice-stage-icon {
   margin-left: auto;
   display: flex;

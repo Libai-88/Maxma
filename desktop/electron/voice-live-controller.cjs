@@ -23,6 +23,7 @@ function createLiveController({ tts, emitSession, closeSession, getSession = () 
   const byKey = new Map();
   const lastPerf = { lastAsrMs: null, lastVadPauseMs: null, lastFirstTtsChunkMs: null, lastBargeCancelMs: null, localExecMs: null };
   let desktopOpener = null;
+  let desktopKeyRunner = null;
   let desktopPrefetcher = null;
 
   function emitPerfSnapshot(ctx, source) {
@@ -183,28 +184,30 @@ function createLiveController({ tts, emitSession, closeSession, getSession = () 
       emitSession(s, { kind: 'final', text: clean, live: true, liveAction: 'ignore', reason: 'echo' });
       return { action: 'ignore', reason: 'echo' };
     }
-    // 本地快速通道：明确的「打开记事本/计算器/浏览器」单步白名单指令零模型 token、零 LLM 往返直接原生执行并本地朗读确认
-    if (desktopOpener && isFastIntentEnabled()) {
-      const local = matchLocalVoiceCommand(clean);
-      if (local) {
-        const t0 = now();
-        try {
-          const r = await desktopOpener(local.appKey);
-          const execMs = now() - t0;
-          ctx.stats.localFastPathCount = (ctx.stats.localFastPathCount || 0) + 1;
-          ctx.stats.lastLocalExecMs = execMs;
-          ctx.perf.localExecMs = execMs;
-          lastPerf.localExecMs = execMs;
-          ctx.perfDirty = true;
-          ctx.replyDone = true;
-          const confirmText = r?.ok === false ? `打开${local.label}失败，请稍后重试` : `已为你打开${local.label}`;
-          ctx.firstTtsPending = true;
-          emitSession(s, { kind: 'final', text: clean, live: true, liveAction: 'local-handled', confirmText });
-          onSpeakText(s.sessionKey, confirmText);
-          void tts.speak(confirmText).catch(() => {});
-          return { action: 'local-handled', text: clean, confirmText };
-        } catch (err) { logger.warn?.('[live-fast-intent] 本地快速执行失败，回退 Agent：' + (err?.message || err)); }
-      }
+    // 本地快速通道：明确的「打开记事本 / 往下翻页 / 复制」单步白名单指令零模型 token、零 LLM 往返，
+    // 直接原生执行并本地朗读确认。打开应用走 desktopOpener，按键走 desktopKeyRunner；缺对应执行器就回退 Agent。
+    const local = (desktopOpener || desktopKeyRunner) && isFastIntentEnabled() ? matchLocalVoiceCommand(clean) : null;
+    const localRunner = local ? (local.kind === 'press' ? desktopKeyRunner : desktopOpener) : null;
+    if (local && localRunner) {
+      const t0 = now();
+      try {
+        const r = local.kind === 'press' ? await localRunner(local.keys) : await localRunner(local.appKey);
+        const execMs = now() - t0;
+        ctx.stats.localFastPathCount = (ctx.stats.localFastPathCount || 0) + 1;
+        ctx.stats.lastLocalExecMs = execMs;
+        ctx.perf.localExecMs = execMs;
+        lastPerf.localExecMs = execMs;
+        ctx.perfDirty = true;
+        ctx.replyDone = true;
+        const okText = local.kind === 'press' ? (local.confirm || '好了') : `已为你打开${local.label}`;
+        const failText = local.kind === 'press' ? '这个操作没成功，请再说一次' : `打开${local.label}失败，请稍后重试`;
+        const confirmText = r?.ok === false ? failText : okText;
+        ctx.firstTtsPending = true;
+        emitSession(s, { kind: 'final', text: clean, live: true, liveAction: 'local-handled', confirmText });
+        onSpeakText(s.sessionKey, confirmText);
+        void tts.speak(confirmText).catch(() => {});
+        return { action: 'local-handled', text: clean, confirmText };
+      } catch (err) { logger.warn?.('[live-fast-intent] 本地快速执行失败，回退 Agent：' + (err?.message || err)); }
     }
     const decision = ctx.live.onTranscript(clean);
     if (decision.action === 'send') {
@@ -297,6 +300,7 @@ function createLiveController({ tts, emitSession, closeSession, getSession = () 
   return {
     isEnvEnabled,
     setDesktopOpener: (fn) => { desktopOpener = typeof fn === 'function' ? fn : null; },
+    setDesktopKeyRunner: (fn) => { desktopKeyRunner = typeof fn === 'function' ? fn : null; },
     setDesktopPrefetcher: (fn) => { desktopPrefetcher = typeof fn === 'function' ? fn : null; },
     // 语音起说时预热前台窗口快照：用户还在说话，模型还没开始想，这几十毫秒是免费的
     prefetchDesktop: () => {

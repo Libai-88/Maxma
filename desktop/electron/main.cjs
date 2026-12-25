@@ -626,6 +626,8 @@ if (lockAcquired) {
         const dcControl = createDesktopControl({ bundleDir, logger: console });
         desktopAgentRuntime = { control: dcControl, server: startDesktopAgentServer({ control: dcControl, dataDir, logger: console }) };
         voiceService?.live?.setDesktopOpener?.(async (key) => { const r = resolveOpenApp(key); if (!r.ok) return { ok: false }; return dcControl.execute("open_app", { exeName: r.target }, 10_000); });
+        // 单步按键本地直通（「往下翻页/复制/保存…」）：0 模型 token，直接走 helper 原生 press
+        voiceService?.live?.setDesktopKeyRunner?.((keys) => dcControl.execute("press", { keys }, 10_000));
         // 语音起说预取：helper 提前采一次前台窗口 UIA 快照（失败静默，绝不干扰语音主链路）
         voiceService?.live?.setDesktopPrefetcher?.(() => dcControl.execute("prefetch", { maxControls: 96 }, 1500));
         void desktopAgentRuntime.server.start().catch((err) => writeBackendLog(`[desktop-agent] start failed: ${err.message}\n`, "stderr"));

@@ -12,6 +12,8 @@ const PHASE_TEXT: Record<string, string> = {
   paused: '已暂停（说了“停止”）',
 }
 
+const LANE_TEXT: Record<string, string> = { fast: '快车道', balanced: '标准', plan: '规划' }
+
 export function LiveVoiceBar({ chat, sessionId }: { chat: LiveChatPort; sessionId?: string }) {
   const live = useLiveVoice({ chat, sessionId })
   const [showPrivacy, setShowPrivacy] = useState(false)
@@ -94,7 +96,14 @@ export function LiveVoiceBar({ chat, sessionId }: { chat: LiveChatPort; sessionI
           </button>
         </span>
         <div className="min-w-0 flex-1">
-          <div className="text-caption font-medium text-foreground">{PHASE_TEXT[live.phase] || live.phase}</div>
+          <div className="text-caption font-medium text-foreground">
+            {PHASE_TEXT[live.phase] || live.phase}
+            {live.lane && (live.phase === 'thinking' || live.phase === 'speaking') && (
+              <span className="voice-lane-chip ml-1.5 rounded bg-secondary px-1 py-px text-micro text-foreground/70" data-lane={live.lane} title={`本句车道：${LANE_TEXT[live.lane]}`}>
+                {LANE_TEXT[live.lane]}
+              </span>
+            )}
+          </div>
           <div className="text-micro text-muted-foreground">
             {running && live.phase === 'listening' && live.inputLevel > 0.02 ? '听到了，继续说' : '本地离线识别 · 云端模型时文字/按需截图由服务商处理'}
           </div>
@@ -134,6 +143,7 @@ export function LiveVoiceBar({ chat, sessionId }: { chat: LiveChatPort; sessionI
         lastUserText={live.lastUserText}
         currentReplyText={live.currentReplyText}
         errorMessage={live.errorMessage}
+        lane={live.lane}
         onCollapse={() => setStage(false)}
         onStop={() => { setStage(false); live.stop() }}
         onInterrupt={live.interrupt}

@@ -304,6 +304,40 @@ public static class UiaControls {
     };
   }
 
+  // 自检（单独进程跑，状态是干净的）：预取 → 命中一次 → 第二次必须未命中（单次消费）→ 上限不足必须未命中。
+  public static Dictionary<string, object> SelfTestPrefetch() {
+    var checks = new Dictionary<string, object>();
+    bool ok = true;
+    string err = "";
+    bool hit1 = false, miss2 = false, missCap = false;
+    int controls = 0;
+    try {
+      IntPtr h = GetForegroundWindow();
+      if (h == IntPtr.Zero) throw new HelperError("window_not_found", "当前没有前台窗口");
+      int selfPid = Process.GetCurrentProcess().Id;
+      var p1 = Prefetch(96);
+      controls = p1.ContainsKey("controls") ? Convert.ToInt32(p1["controls"]) : 0;
+      var s1 = Snapshot(h.ToInt64(), selfPid, 96, true, true);
+      hit1 = s1.ContainsKey("fromPrefetch") && Convert.ToBoolean(s1["fromPrefetch"]);
+      var s2 = Snapshot(h.ToInt64(), selfPid, 96, true, true);
+      miss2 = !(s2.ContainsKey("fromPrefetch") && Convert.ToBoolean(s2["fromPrefetch"]));
+      Prefetch(48);
+      var s3 = Snapshot(h.ToInt64(), selfPid, 96, true, true);
+      missCap = !(s3.ContainsKey("fromPrefetch") && Convert.ToBoolean(s3["fromPrefetch"]));
+      ok = hit1 && miss2 && missCap;
+    } catch (Exception ex) {
+      ok = false;
+      err = ex.Message;
+    }
+    checks["ok"] = ok;
+    checks["hitOnce"] = hit1;
+    checks["singleUseMiss"] = miss2;
+    checks["capMiss"] = missCap;
+    checks["controls"] = controls;
+    if (err.Length > 0) checks["error"] = err;
+    return checks;
+  }
+
   public static Dictionary<string, object> Snapshot(long hwndArg, int selfPid, int maxControls, bool sinceSnapshot = true, bool usePrefetch = false) {
     EnableDpiAwareness();
     IntPtr h = hwndArg > 0 ? new IntPtr(hwndArg) : GetForegroundWindow();

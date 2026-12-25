@@ -78,6 +78,7 @@ public static class DesktopHelper {
         if (a == "--self-test-diff") return RunSelfTestDiff();
         if (a == "--self-test-signal") return RunSelfTestSignal();
         if (a == "--self-test-verify") return RunSelfTestVerify();
+        if (a == "--self-test-prefetch") return RunSelfTestPrefetch();
         if (a == "--tts-only") ttsOnly = true;
       }
     }
@@ -141,6 +142,15 @@ public static class DesktopHelper {
   static int RunSelfTestVerify() {
     writer = new StreamWriter(Console.OpenStandardOutput(), new System.Text.UTF8Encoding(false)) { AutoFlush = true };
     var res = UiaVerify.SelfTest();
+    Send(res);
+    object okObj = null;
+    bool ok = res.TryGetValue("ok", out okObj) && okObj is bool && (bool)okObj;
+    return ok ? 0 : 1;
+  }
+
+  static int RunSelfTestPrefetch() {
+    writer = new StreamWriter(Console.OpenStandardOutput(), new System.Text.UTF8Encoding(false)) { AutoFlush = true };
+    var res = UiaControls.SelfTestPrefetch();
     Send(res);
     object okObj = null;
     bool ok = res.TryGetValue("ok", out okObj) && okObj is bool && (bool)okObj;
@@ -237,6 +247,7 @@ public static class DesktopHelper {
         return;
       }
       Send(new Dictionary<string, object> { { "id", idObj }, { "ok", true }, { "data", data } });
+      MaybePrefetchAfterWindowChange(data);
     } catch (HelperError he) {
       Send(new Dictionary<string, object> { { "id", idObj }, { "ok", false }, { "code", he.Code }, { "error", he.Message } });
     } catch (Exception ex) {
@@ -254,6 +265,23 @@ public static class DesktopHelper {
       case "invoke": return 260;
       default: return 150;
     }
+  }
+
+  // 动作后自动预取（P3）：如果这一拍的原生校验确认「前台窗口换了」（如 open_app 起窗口、alt+tab 切窗口），
+  // 说明下一步大概率要在新窗口上找控件；先回包给调用方，再趁模型思考的这段时间把新前台窗口的控件表抓好。
+  // 只在 verify.changed && verify.by=="foreground" 时做，其它情况（控件/焦点变化）窗口没换、预取没有意义。
+  // 任何失败都吞掉：预取是加速手段，绝不能改变动作本身的成败或拖慢回包（回包已在调用前发出）。
+  static void MaybePrefetchAfterWindowChange(object data) {
+    var d = data as Dictionary<string, object>;
+    if (d == null) return;
+    object vObj;
+    if (!d.TryGetValue("verify", out vObj)) return;
+    var v = vObj as Dictionary<string, object>;
+    if (v == null) return;
+    object changedObj, byObj;
+    if (!v.TryGetValue("changed", out changedObj) || !(changedObj is bool) || !(bool)changedObj) return;
+    if (!v.TryGetValue("by", out byObj) || Convert.ToString(byObj) != "foreground") return;
+    try { UiaControls.Prefetch(96); } catch { }
   }
 
   static object Execute(string cmd, IDictionary<string, object> req) {
