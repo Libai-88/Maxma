@@ -1,12 +1,19 @@
-/* 悬浮球：一朵会呼吸的云（DEC-12）。集中在此文件，组件只引用类名。 */
+/* 悬浮球：一朵会呼吸、会被声音鼓起来的云（v2.8.27 重做）。集中在此文件，组件只引用类名。 */
 :root {
   /* 语音态品牌光：一处定义，云与语音条共用同一色相，避免"两个青"。 */
   --orb-voice: 91, 201, 190;
   --orb-voice-strong: 58, 169, 159;
-  /* 云体受光渐变与长按进度环：颜色只在这里定义，OrbView.tsx 只引用变量（硬编码色守卫要求） */
+  /* 云体受光渐变、暗面、语音点亮层与长按进度环：颜色只在这里定义，OrbView.tsx 只引用变量（硬编码色守卫要求） */
   --orb-cloud-hi: #ffffff;
-  --orb-cloud-mid: #e8e9e4;
-  --orb-cloud-low: #b9c6c2;
+  --orb-cloud-mid: #edf2f1;
+  --orb-cloud-low: #b3c4c6;
+  --orb-cloud-shade-clear: rgba(38, 78, 84, 0);
+  --orb-cloud-shade-soft: rgba(38, 78, 84, 0.2);
+  --orb-cloud-shade-deep: rgba(24, 58, 66, 0.46);
+  --orb-cloud-tint-hi: #f2fffb;
+  --orb-cloud-tint-mid: #a9ece2;
+  --orb-cloud-tint-low: #4fbcae;
+  --orb-cloud-specular: rgba(255, 255, 255, 0.92);
   --orb-ring: rgba(91, 201, 190, 0.9);
 }
 
@@ -32,65 +39,146 @@ html[data-companion-mode='orb'] body {
   background: transparent;
   user-select: none;
   -webkit-user-drag: none;
-  animation: companion-cloud-in 420ms cubic-bezier(0.22, 1.2, 0.36, 1);
-  transition: filter 180ms ease;
+  animation: companion-cloud-in 460ms cubic-bezier(0.22, 1.35, 0.36, 1);
+  transition: transform 160ms cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 @keyframes companion-cloud-in {
-  from { transform: scale(0.62); opacity: 0; filter: blur(3px); }
+  from { transform: scale(0.58); opacity: 0; filter: blur(3px); }
   to { transform: scale(1); opacity: 1; filter: blur(0); }
 }
-.companion-orb-button:active { cursor: grabbing; }
+.companion-orb-button:hover { transform: translateY(-1px) scale(1.035); }
+.companion-orb-button:active { cursor: grabbing; transform: scale(0.95); }
 
-/* 云本体：52×36 的横向软体，居中略偏上，底部留出投影空间 */
+/* 环境光晕：云背后的青色柔光，语音态才亮起，随声压放大（在 72px 透明窗内，不会裁边） */
+.companion-orb-aura {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 58px;
+  height: 46px;
+  transform: translate(-50%, -52%) scale(calc(0.86 + var(--orb-level, 0) * 0.3));
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(var(--orb-voice), 0.55), rgba(var(--orb-voice), 0.18) 58%, rgba(var(--orb-voice), 0) 100%);
+  filter: blur(5px);
+  opacity: 0;
+  transition: opacity 260ms ease, transform 120ms ease-out;
+  pointer-events: none;
+  z-index: 0;
+}
+.companion-orb-button[data-voice-active='1'] .companion-orb-aura {
+  opacity: calc(0.34 + var(--orb-level, 0) * 0.5);
+}
+.companion-orb-button[data-speaking='1'] .companion-orb-aura {
+  opacity: calc(0.42 + var(--orb-level, 0) * 0.5);
+}
+
+/* 云体容器：负责声压鼓起（transform 由 --orb-level 驱动），呼吸动画在内层，两者不打架 */
 .companion-cloud {
   position: relative;
   display: block;
   width: 56px;
   height: 44px;
-  animation: companion-cloud-breathe 5.2s ease-in-out infinite;
-  transform-origin: 50% 58%;
+  transform: translateY(calc(var(--orb-level, 0) * -1px)) scale(calc(1 + var(--orb-level, 0) * 0.09));
+  transition: transform 120ms ease-out;
   pointer-events: none;
+  will-change: transform;
+  z-index: 1;
+}
+.companion-cloud-breathe {
+  position: absolute;
+  inset: 0;
+  display: block;
+  transform-origin: 50% 58%;
+  animation: companion-cloud-breathe 5.2s ease-in-out infinite;
   will-change: transform;
 }
 @keyframes companion-cloud-breathe {
   0%, 100% { transform: translateY(0.5px) scale(1); }
-  50% { transform: translateY(-1.2px) scale(1.028); }
+  50% { transform: translateY(-1.3px) scale(1.03); }
 }
 .companion-cloud-svg {
   display: block;
   width: 100%;
   height: 100%;
   /* 柔投影：云要有"离桌面一点点"的存在感，但不能是硬黑边 */
-  filter: drop-shadow(0 5px 10px rgba(0, 0, 0, 0.34));
+  filter: drop-shadow(0 5px 9px rgba(0, 0, 0, 0.34));
+  transition: filter 180ms ease;
 }
-/* 顶部受光：一层极淡的暖白，让云的上缘不是纯平的亮边 */
+
+/* 三层云体：受光面常驻；暗面底部压冷色；语音点亮层从透明过渡到青色（同一组形状，goo 滤镜同一条轮廓） */
+.companion-cloud-layer { pointer-events: none; }
+.companion-cloud-tint { opacity: 0; transition: opacity 320ms ease; }
+.companion-orb-button[data-voice-active='1'] .companion-cloud-tint { opacity: 0.66; }
+.companion-orb-button[data-speaking='1'] .companion-cloud-tint { opacity: 0.8; }
+
+/* 云体高光：呼吸时轻微游移（位移很小，只让"表面有光在动"） */
+.companion-cloud-hi {
+  opacity: 0.86;
+  transition: opacity 240ms ease;
+  animation: companion-hi-drift 3.6s ease-in-out infinite;
+}
+.companion-cloud-hi-soft { opacity: 0.6; animation-delay: 1.2s; }
+@keyframes companion-hi-drift {
+  0%, 100% { transform: translate(0, 0); }
+  50% { transform: translate(0.8px, -0.6px); }
+}
+.companion-orb-button[data-voice-active='1'] .companion-cloud-hi { opacity: 1; }
+
+/* 顶部受光纱：贴着云的上缘（viewBox 11 11 52 42 下云顶约在容器 10% 处），一层极淡的暖白，
+   让云的上缘不是纯平的亮边。位置以云体实际占位为基准：left 20% / top 16%。 */
 .companion-cloud-sheen {
   position: absolute;
-  left: 16%;
-  top: 12%;
-  width: 46%;
-  height: 26%;
+  left: 20%;
+  top: 16%;
+  width: 42%;
+  height: 24%;
   border-radius: 50%;
-  background: linear-gradient(178deg, rgba(255, 255, 255, 0.55) 0%, rgba(255, 255, 255, 0.08) 70%, rgba(255, 255, 255, 0) 100%);
-  filter: blur(2.4px);
+  background: linear-gradient(178deg, rgba(255, 255, 255, 0.6) 0%, rgba(255, 255, 255, 0.1) 68%, rgba(255, 255, 255, 0) 100%);
+  filter: blur(2.2px);
+  opacity: calc(0.72 + var(--orb-level, 0) * 0.28);
   pointer-events: none;
 }
 
-/* 底部品牌反光：云底接住一点青色环境光，深色桌面上才不是一块白纸 */
+/* 语音态的云絮：两颗小光点从云底升起再散开，只在说话/聆听时出现 */
+.companion-cloud-wisp {
+  position: absolute;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(226, 255, 250, 0.95), rgba(var(--orb-voice), 0) 100%);
+  opacity: 0;
+  pointer-events: none;
+}
+.companion-cloud-wisp-a { left: 13px; bottom: 7px; }
+.companion-cloud-wisp-b { right: 12px; bottom: 9px; width: 3px; height: 3px; }
+.companion-orb-button[data-voice-active='1'] .companion-cloud-wisp {
+  animation: companion-wisp-rise 2.6s ease-out infinite;
+}
+.companion-orb-button[data-voice-active='1'] .companion-cloud-wisp-b {
+  animation-delay: 1.2s;
+}
+@keyframes companion-wisp-rise {
+  0% { opacity: 0; transform: translateY(2px) scale(0.6); }
+  22% { opacity: calc(0.5 + var(--orb-level, 0) * 0.4); }
+  100% { opacity: 0; transform: translateY(-13px) scale(1.15); }
+}
+
+/* 底部品牌反光：云底接住一点青色环境光，深色桌面上才不是一块白纸；声压越大越亮 */
 .companion-orb-gloss {
   position: absolute;
   left: 50%;
   bottom: 2px;
-  width: 34px;
-  height: 9px;
-  transform: translateX(-50%);
+  width: 36px;
+  height: 10px;
+  transform: translateX(-50%) scaleX(calc(1 + var(--orb-level, 0) * 0.28));
   border-radius: 50%;
-  background: radial-gradient(closest-side, rgba(var(--orb-voice), 0.3), rgba(var(--orb-voice), 0) 72%);
+  background: radial-gradient(closest-side, rgba(var(--orb-voice), calc(0.26 + var(--orb-level, 0) * 0.3)), rgba(var(--orb-voice), 0) 72%);
   filter: blur(2.4px);
   pointer-events: none;
+  z-index: 2;
 }
 
-/* 语音态：两道细声波从云底扩散出去（不是霓虹光圈），第二道延迟半个周期 */
+/* 语音态：三道细声波从云底扩散出去（不是霓虹光圈），声压越大扩散越快 */
 .companion-cloud-wave {
   position: absolute;
   left: 50%;
@@ -99,16 +187,18 @@ html[data-companion-mode='orb'] body {
   height: 12px;
   transform: translateX(-50%);
   border-radius: 50%;
-  border: 1px solid rgba(var(--orb-voice), 0.5);
+  border: 1px solid rgba(var(--orb-voice), 0.55);
   opacity: 0;
-  animation: cloud-wave 2.2s ease-out infinite;
+  animation: cloud-wave calc(2.1s - var(--orb-level, 0) * 0.7s) ease-out infinite;
   pointer-events: none;
+  z-index: 0;
 }
-.companion-cloud-wave-delay { animation-delay: 1.1s; }
+.companion-cloud-wave-mid { animation-delay: 0.7s; }
+.companion-cloud-wave-delay { animation-delay: 1.4s; }
 @keyframes cloud-wave {
-  0% { opacity: 0.55; transform: translateX(-50%) scale(0.7); }
-  70% { opacity: 0.12; }
-  100% { opacity: 0; transform: translateX(-50%) scale(2.1); }
+  0% { opacity: 0.6; transform: translateX(-50%) scale(0.66); }
+  65% { opacity: 0.14; }
+  100% { opacity: 0; transform: translateX(-50%) scale(2.15); }
 }
 
 /* 长按蓄力环：550ms 绕一圈即开麦，环走完 = 手已经松不松都一样会触发。 */
@@ -120,19 +210,41 @@ html[data-companion-mode='orb'] body {
   transform: rotate(-90deg);
   opacity: 0;
   transition: opacity 120ms linear;
+  filter: drop-shadow(0 0 3px rgba(var(--orb-voice), 0.55));
   pointer-events: none;
+  z-index: 3;
 }
 .companion-orb-button[data-holding='1'] .companion-orb-hold-ring { opacity: 1; }
 
-/* 按住时云体微微提亮（不是加光圈）：反馈落在本体上，读起来是"它注意到了你" */
+/* 按住时云体微微提亮并停住呼吸（反馈落在本体上，读起来是"它注意到了你"） */
 .companion-orb-button[data-holding='1'] .companion-cloud {
-  filter: brightness(1.06) saturate(1.04);
+  transform: translateY(-1px) scale(1.04);
+  transition: transform 200ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.companion-orb-button[data-holding='1'] .companion-cloud-breathe {
   animation-play-state: paused;
 }
-/* 语音激活：云换一点青，呼吸变快 */
-.companion-orb-button[data-voice-active='1'] .companion-cloud {
+.companion-orb-button[data-holding='1'] .companion-cloud-svg {
+  filter: brightness(1.07) saturate(1.05) drop-shadow(0 4px 10px rgba(var(--orb-voice), 0.35));
+}
+
+/* 悬停：轻轻抬起，阴影深一点；按住/语音态优先 */
+.companion-orb-button:hover .companion-cloud {
+  transform: translateY(calc(-1.5px + var(--orb-level, 0) * -1px)) scale(calc(1.03 + var(--orb-level, 0) * 0.09));
+}
+.companion-orb-button:hover .companion-cloud-svg {
+  filter: drop-shadow(0 7px 12px rgba(0, 0, 0, 0.4));
+}
+.companion-orb-button[data-holding='1']:hover .companion-cloud {
+  transform: translateY(-1px) scale(1.04);
+}
+
+/* 语音激活：呼吸变快，投影带上声压相关的青光 */
+.companion-orb-button[data-voice-active='1'] .companion-cloud-breathe {
   animation-duration: 2.6s;
-  filter: drop-shadow(0 0 10px rgba(var(--orb-voice), 0.28));
+}
+.companion-orb-button[data-voice-active='1'] .companion-cloud-svg {
+  filter: drop-shadow(0 5px 9px rgba(0, 0, 0, 0.3)) drop-shadow(0 0 calc(4px + var(--orb-level, 0) * 8px) rgba(var(--orb-voice), calc(0.34 + var(--orb-level, 0) * 0.34)));
 }
 
 .companion-orb-button:focus-visible {
@@ -147,6 +259,10 @@ html[data-companion-mode='orb'] body {
 @media (prefers-reduced-motion: reduce) {
   .companion-orb-button,
   .companion-cloud,
-  .companion-cloud-wave { animation: none; }
+  .companion-cloud-breathe,
+  .companion-cloud-hi,
+  .companion-cloud-wave,
+  .companion-cloud-wisp { animation: none; }
   .companion-cloud-wave { opacity: 0.3; }
+  .companion-cloud { transition: none; }
 }

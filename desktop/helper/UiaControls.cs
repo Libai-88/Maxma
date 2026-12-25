@@ -211,6 +211,8 @@ public static class UiaControls {
     if (type == ControlType.ComboBox) return "combobox";
     if (type == ControlType.ListItem) return "listitem";
     if (type == ControlType.TreeItem) return "treeitem";
+    if (type == ControlType.HeaderItem) return "header"; // 列标题（DataGrid 等用 HeaderItem；Win11 资源管理器用 SplitButton，见下）
+    if (type == ControlType.SplitButton) return "splitbtn"; // Win11 资源管理器列头「名称/修改日期」：以前没映射，列头消失只剩 4 个无主语的「筛选器下拉列表」按钮
     return null;
   }
 
@@ -251,7 +253,11 @@ public static class UiaControls {
           if (firstText == null && (node.Current.ControlType == ControlType.Edit || node.Current.ControlType == ControlType.Document)) {
             object tpCheck; if (node.TryGetCurrentPattern(TextPattern.Pattern, out tpCheck)) firstText = node;
           }
-          string role = RoleName(node.Current.ControlType);
+          // 滚动条内部按钮（「小幅度后滚/前滚」等）的本地化名字常和实际方向相反、而且只滚一行，是选错重灾区；
+          // 滚动统一走 desktop_act scroll（delta±120×n），整棵滚动条子树跳过：不编号、不进增量、不占表预算。
+          ControlType ctype = node.Current.ControlType;
+          if (ctype == ControlType.ScrollBar) { node = next; continue; }
+          string role = RoleName(ctype);
           string name = node.Current.Name ?? "";
           if (name.Length > 96) name = name.Substring(0, 96);
           var box = node.Current.BoundingRectangle;
@@ -273,6 +279,10 @@ public static class UiaControls {
           if (role != null && name.Length > 0 && !box.IsEmpty && box.Width >= 1 && box.Height >= 1) {
             bool offscreen = false;
             try { offscreen = node.Current.IsOffscreen; } catch { }
+            bool disabled = false;
+            try { disabled = !node.Current.IsEnabled; } catch { }
+            bool focusedFlag = false;
+            try { focusedFlag = node.Current.HasKeyboardFocus; } catch { }
             string id = MakeId("sem:" + h.ToInt64() + ":" + semKey);
             int ctrlNo = NumberFor(h.ToInt64(), id);
             var row = new Dictionary<string, object> {
@@ -282,27 +292,59 @@ public static class UiaControls {
             };
             if (ctrlNo > 0) row["n"] = ctrlNo;
             if (offscreen) row["offscreen"] = true;
+            if (disabled) row["disabled"] = true;
+            if (focusedFlag) row["focus"] = true;
             bool? state = null;
-            string valForDiff = "";
+            bool selected = false, expanded = false, readOnly = false;
+            string editVal = null;
             if (role == "checkbox") {
               object tog;
               if (node.TryGetCurrentPattern(TogglePattern.Pattern, out tog)) {
-                state = ((TogglePattern)tog).Current.ToggleState == ToggleState.On;
+                try { state = ((TogglePattern)tog).Current.ToggleState == ToggleState.On; } catch { }
               }
             }
-            if (state.HasValue) { row["state"] = state.Value; valForDiff = "state=" + (state.Value ? "on" : "off"); }
+            // 选中态：单选/标签页/列表项/树项（如资源管理器当前视图、设置当前页）——已选中的不用再点
+            if (role == "radio" || role == "tab" || role == "listitem" || role == "treeitem") {
+              object sip;
+              if (node.TryGetCurrentPattern(SelectionItemPattern.Pattern, out sip)) {
+                try { selected = ((SelectionItemPattern)sip).Current.IsSelected; } catch { }
+              }
+            }
+            // 展开态：下拉框/树项/菜单项
+            if (role == "combobox" || role == "treeitem" || role == "menuitem") {
+              object ecp;
+              if (node.TryGetCurrentPattern(ExpandCollapsePattern.Pattern, out ecp)) {
+                try { expanded = ((ExpandCollapsePattern)ecp).Current.ExpandCollapseState == ExpandCollapseState.Expanded; } catch { }
+              }
+            }
             if (role == "edit") {
               object vpObj;
               if (node.TryGetCurrentPattern(ValuePattern.Pattern, out vpObj)) {
                 string val = "";
-                try { val = ((ValuePattern)vpObj).Current.Value ?? ""; } catch { }
+                try { val = ((ValuePattern)vpObj).Current.Value ?? ""; readOnly = ((ValuePattern)vpObj).Current.IsReadOnly; } catch { }
                 if (val.Length > 120) val = val.Substring(0, 120);
+                editVal = val;
                 row["value"] = val;
-                if (valForDiff.Length == 0) valForDiff = val;
               }
             }
+            if (state.HasValue) row["state"] = state.Value;
+            if (selected) row["selected"] = true;
+            if (expanded) row["expanded"] = true;
+            if (readOnly) row["readonly"] = true;
+            // 状态摘要：文本表第 5 列、增量新增行共用同一套标记（顺序固定：勾选/选中/展开/禁用/只读/焦点/屏外）
+            var flags = new List<string>();
+            if (state.HasValue) flags.Add(state.Value ? "on" : "off");
+            if (selected) flags.Add("sel");
+            if (expanded) flags.Add("exp");
+            if (disabled) flags.Add("dis");
+            if (readOnly) flags.Add("ro");
+            if (focusedFlag) flags.Add("foc");
+            if (offscreen) flags.Add("out");
+            string stateSummary = string.Join(",", flags.ToArray());
+            string valForDiff = editVal != null ? editVal : "";
+            if (stateSummary.Length > 0) valForDiff = valForDiff.Length > 0 ? (valForDiff + " [" + stateSummary + "]") : stateSummary;
             rows.Add(row);
-            diffRows.Add(new DesktopDiff.DiffRow { Id = id, No = ctrlNo, Name = name, Role = role, Value = valForDiff, DiffKey = childDiff, SemKey = semKey, CenterX = box.X + box.Width / 2, CenterY = box.Y + box.Height / 2 });
+            diffRows.Add(new DesktopDiff.DiffRow { Id = id, No = ctrlNo, Name = name, Role = role, Value = valForDiff, State = stateSummary, DiffKey = childDiff, SemKey = semKey, CenterX = box.X + box.Width / 2, CenterY = box.Y + box.Height / 2 });
             lock (tokenLock) {
               Tokens[id] = new TokenEntry {
                 runtimeId = node.GetRuntimeId(), name = name, role = role, hwnd = h.ToInt32(),
@@ -311,7 +353,8 @@ public static class UiaControls {
               };
             }
           }
-          if (rows.Count < maxControls) CollectChildren(node, semKey, childDiff, h, selfPid, maxControls, rows, diffRows, ref visited, ref truncated, watch, depth + 1, ref firstGrid, ref firstText);
+          // 拆分类按钮（列头、带下拉箭头的主按钮）本身入表；其内部下拉箭头子按钮（「筛选器下拉列表」）不单独入表，避免无主语的重复噪音
+          if (rows.Count < maxControls && ctype != ControlType.SplitButton) CollectChildren(node, semKey, childDiff, h, selfPid, maxControls, rows, diffRows, ref visited, ref truncated, watch, depth + 1, ref firstGrid, ref firstText);
         }
       } catch { }
       node = next;

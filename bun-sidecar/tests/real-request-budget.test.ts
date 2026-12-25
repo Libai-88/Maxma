@@ -95,7 +95,8 @@ describe("真实出站模型请求预算（非仅自定义描述符探针）", (
     expect(sysText).not.toContain("不在其中的名字就是不存在");
     expect(sysText).toContain("需按需加载的场景工具");
     expect(sysText.includes(personaPrompt)).toBe(true);
-    expect(personaPrompt.length).toBeLessThanOrEqual(4_545);
+    // 2026-12-25 成本审计去冗余后：干净人格 4,531 → 4,212（压掉重复句），上限同步收紧
+    expect(personaPrompt.length).toBeLessThanOrEqual(4_300);
 
     // 3) desktop-voice 会话记录打标（后端列表据此过滤）
     const sid2 = "b".repeat(32);
@@ -105,5 +106,83 @@ describe("真实出站模型请求预算（非仅自定义描述符探针）", (
     }, 2);
     cleanups.push(() => { try { (sessions.get(sid2) as unknown as { session?: { dispose?: () => void } })?.session?.dispose?.(); } catch { } });
     expect((sessions.get(sid2) as unknown as { runtimeMode?: string }).runtimeMode).toBe("desktop-voice");
+  }, 60_000);
+
+  /**
+   * 2026-12-25 成本审计 Task#37 补的盲区：上一个用例 `skills_enabled:false`，而真实桌面
+   * 会话默认开启技能。修复前实测：干净随包环境（20 个随包技能）系统提示词 12,045 字符
+   * ——Pi 原生把每个技能渲染成 5 行 XML 并逐条铺绝对 location，技能目录一家就 4,923 字符
+   * （占 41%），而此前的真实请求守卫完全看不到这块。现在改为紧凑目录（根目录一行 +
+   * 技能一行），12,045 → 8,212（-31.8%），20 个技能一个不少。上限锁在 8,300。
+   */
+  test("skills 开启的真实请求：技能目录紧凑、20 个随包技能一条不丢、系统提示词 ≤ 8,300 字符", async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "maxma-real-req-skills-"));
+    const dataDir = path.join(tmp, "data");
+    const bundleDir = path.join(tmp, "bundle");
+    const agentDir = path.join(tmp, "agent");
+    const fakeHome = path.join(tmp, "home");
+    const savedHome = { USERPROFILE: process.env.USERPROFILE, HOME: process.env.HOME };
+    for (const k of ["MAXMA_DATA_DIR", "MAXMA_BUNDLE_DIR", "PI_CODING_AGENT_DIR"]) savedEnv[k] = process.env[k];
+    fs.mkdirSync(path.join(dataDir, "api", "data"), { recursive: true });
+    fs.mkdirSync(path.join(bundleDir, "config", "personas"), { recursive: true });
+    fs.mkdirSync(agentDir, { recursive: true });
+    fs.mkdirSync(fakeHome, { recursive: true });
+    for (const name of ["MAXMA.md", "AGENTS.md"]) {
+      fs.copyFileSync(path.join(ROOT, "config", "personas", name), path.join(bundleDir, "config", "personas", name));
+    }
+    fs.copyFileSync(path.join(ROOT, "config", "personas", "SOUL.example.md"), path.join(bundleDir, "config", "personas", "SOUL.md"));
+    fs.cpSync(path.join(ROOT, ".maxma"), path.join(bundleDir, ".maxma"), { recursive: true });
+    fs.writeFileSync(path.join(agentDir, "settings.json"), JSON.stringify({ packages: [], retry: { enabled: false, maxRetries: 0 } }), "utf8");
+    process.env.MAXMA_DATA_DIR = dataDir;
+    process.env.MAXMA_BUNDLE_DIR = bundleDir;
+    process.env.PI_CODING_AGENT_DIR = agentDir;
+    // 隔离用户级 ~/.agents/skills：本用例量的是「随包干净环境」的默认请求体，跨机器可复现。
+    process.env.USERPROFILE = fakeHome;
+    process.env.HOME = fakeHome;
+    cleanups.push(() => {
+      for (const [k, v] of Object.entries(savedHome)) {
+        if (v === undefined) delete process.env[k]; else process.env[k] = v;
+      }
+      fs.rmSync(tmp, { recursive: true, force: true });
+    });
+
+    const bodies: Array<{ messages?: Array<{ role?: string; content?: unknown }> }> = [];
+    const server = http.createServer((req, res) => {
+      let raw = "";
+      req.on("data", (d) => { raw += String(d); });
+      req.on("end", () => {
+        if (!req.url?.endsWith("/chat/completions")) { res.writeHead(404); res.end("{}"); return; }
+        bodies.push(JSON.parse(raw));
+        res.writeHead(200, { "content-type": "text/event-stream" });
+        res.write(sse({ id: "c1", object: "chat.completion.chunk", created: 1700000000, model: "m1", choices: [{ index: 0, delta: { role: "assistant", content: "OK" }, finish_reason: null }] }));
+        res.write(sse({ id: "c1", object: "chat.completion.chunk", created: 1700000000, model: "m1", choices: [{ index: 0, delta: {}, finish_reason: "stop" }], usage: { prompt_tokens: 50, completion_tokens: 2 } }));
+        res.end("data: [DONE]\n\n");
+      });
+    });
+    const port = await new Promise<number>((r) => server.listen(0, "127.0.0.1", () => r((server.address() as AddressInfo).port)));
+    cleanups.push(() => new Promise<void>((r) => { server.closeAllConnections(); server.close(() => r()); }));
+
+    const sessions = new Map<string, never>();
+    const io = { send() {}, sendError(_id: number | null, m: string) { throw new Error(m); }, sendEvent() {} };
+    const sid = "c".repeat(32);
+    await handlePiCreateSession({ io, sessions, pendingPlans: new Map() } as never, {
+      session_id: sid, in_memory: true, cwd: tmp, permission_mode: "auto", skills_enabled: true,
+      model: "m1", provider: "reqbudget", base_url: `http://127.0.0.1:${port}/v1`, api_key: "sk-test", provider_type: "openai-completions",
+    }, 1);
+    const rec = sessions.get(sid) as unknown as { session: { prompt(t: string): Promise<unknown>; dispose?: () => void } };
+    cleanups.push(() => { try { (sessions.get(sid) as unknown as { session?: { dispose?: () => void } })?.session?.dispose?.(); } catch { } });
+    await rec.session.prompt("你好");
+
+    const sysText = String((bodies[0]?.messages ?? []).filter((m) => m.role === "system").map((m) => String(m.content || "")).join("\n"));
+    expect(sysText.length).toBeLessThanOrEqual(8_300);
+    // Pi 原生 XML 技能块被替换为紧凑目录 section
+    expect(sysText).not.toContain("<available_skills>");
+    expect(sysText).not.toContain("</skill>");
+    expect(sysText).toContain("<maxma_skill_catalog>");
+    expect(sysText).toContain("## 技能目录");
+    const bundled = fs.readdirSync(path.join(ROOT, ".maxma", "skills"), { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name);
+    expect(bundled.length).toBeGreaterThanOrEqual(20);
+    for (const name of bundled) expect(sysText).toContain(`- ${name}：`);
+    expect(sysText).toContain("SKILL.md");
   }, 60_000);
 });

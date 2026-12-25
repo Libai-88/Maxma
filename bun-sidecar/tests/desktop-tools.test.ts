@@ -17,6 +17,7 @@ let deltaModeNext: "none" | "delta" | "unchanged" = "none";
 let verifyNext: { changed: boolean; by: string; ms: number } | null = null;
 let prefetchNext: { fromPrefetch: boolean; prefetchAgeMs: number } | null = null;
 let numberedNext = false;
+let controlsNext: Array<Record<string, unknown>> | null = null;
 const prevDataDir = process.env.MAXMA_DATA_DIR;
 const prevSwitch = process.env.MAXMA_DESKTOP_CONTROL;
 
@@ -35,6 +36,7 @@ beforeEach(async () => {
   deltaModeNext = "none";
   verifyNext = null;
   prefetchNext = null;
+  controlsNext = null;
   server = http.createServer((req, res) => {
     let body = "";
     req.on("data", (d) => { body += d; });
@@ -61,7 +63,7 @@ beforeEach(async () => {
           return;
         }
         res.writeHead(200, { "content-type": "application/json" });
-        res.end(JSON.stringify({ ok: true, data: { window: { hwnd: 123, pid: 456, title: "记事本", processName: "notepad" }, epoch: 7, controls: [{ id: "abc123def4567890", name: "保存", role: "button", centerX: 120, centerY: 60, ...(numberedNext ? { n: 12 } : {}) }], ...(prefetchNext ?? {}) } }));
+        res.end(JSON.stringify({ ok: true, data: { window: { hwnd: 123, pid: 456, title: "记事本", processName: "notepad" }, epoch: 7, controls: controlsNext ?? [{ id: "abc123def4567890", name: "保存", role: "button", centerX: 120, centerY: 60, ...(numberedNext ? { n: 12 } : {}) }], ...(prefetchNext ?? {}) } }));
         return;
       }
       if (b.action === "screenshot") {
@@ -263,5 +265,36 @@ describe("desktop_observe / desktop_act 工具契约", () => {
     const legacyText = (legacy.content[0] as { text: string }).text;
     expect(legacyText).toContain("abc123def4567890|button|保存");
     expect(legacyText).toContain("targetId 填首列id");
+  });
+
+  it("控件表第 5 列状态摘要：勾选/选中/展开/禁用/只读/焦点/屏外与编辑值按固定词表输出，无状态行保持旧格式", async () => {
+    controlsNext = [
+      { id: "a1", n: 41, name: "自动保存", role: "checkbox", centerX: 10, centerY: 20, state: true },
+      { id: "a2", n: 42, name: "详细信息", role: "radio", centerX: 10, centerY: 20, selected: true },
+      { id: "a3", n: 43, name: "保存", role: "button", centerX: 10, centerY: 20, disabled: true },
+      { id: "a4", n: 44, name: "名称", role: "edit", centerX: 10, centerY: 20, value: "报告.docx", focus: true },
+      { id: "a5", n: 45, name: "缩放", role: "combobox", centerX: 10, centerY: 20, expanded: true },
+      { id: "a6", n: 46, name: "桌面", role: "listitem", centerX: 10, centerY: 20, offscreen: true },
+      { id: "a7", n: 47, name: "名称", role: "header", centerX: 10, centerY: 20 },
+      // 只读编辑框（资源管理器单元格日期/类型/大小）：只标 ro，不输出 v（省 token，只读内容不影响选控件）
+      { id: "a8", n: 48, name: "修改日期", role: "edit", centerX: 10, centerY: 20, value: "2026/12/25", readonly: true },
+    ];
+    const [obs] = buildDesktopToolDescriptors({ sessionId: "s-state" });
+    const res = await obs.execute("st1", {}, undefined);
+    const text = (res.content[0] as { text: string }).text;
+    expect(text).toContain("\n41|checkbox|自动保存|10,20|on");
+    expect(text).toContain("\n42|radio|详细信息|10,20|sel");
+    expect(text).toContain("\n43|button|保存|10,20|dis");
+    expect(text).toContain("\n44|edit|名称|10,20|v=报告.docx,foc");
+    expect(text).toContain("\n45|combobox|缩放|10,20|exp");
+    expect(text).toContain("\n46|listitem|桌面|10,20|out");
+    // 列标题（header）无状态时保持四列旧格式，不多花 token
+    expect(text).toContain("\n47|header|名称|10,20");
+    expect(text).not.toContain("47|header|名称|10,20|");
+    expect(text).toContain("\n48|edit|修改日期|10,20|ro");
+    expect(text).not.toContain("v=2026/12/25");
+    // 表头词表里能找到滚动动作的口径（防止再被滚动条小按钮带偏）
+    expect(text).toContain("勿点滚动条");
+    expect(text.length).toBeLessThanOrEqual(2400);
   });
 });

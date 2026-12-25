@@ -49,6 +49,7 @@ import {
 } from "./extensions";
 import { bundledSkillsRoot, maxmaSkillPaths } from "./skills";
 import { createRequestTelemetryExtension } from "./request-telemetry";
+import { createSkillCatalogExtension } from "./skills-prompt";
 import type { ApprovalGate, MaxmaPermissionMode, MaxmaSessionOptions } from "./types";
 
 export type { MaxmaPermissionMode } from "./types";
@@ -139,6 +140,12 @@ export function buildExtensionFactories(
   // 工具发现是常驻能力：即使没有 MCP，插件/用户扩展也可以注册 `deferred`
   // 工具；`tool_search` 本身由 defaultTools 里点名激活，不占默认内置工具位。
   extensionFactories.push(createToolSearchExtension());
+  // 技能目录紧凑渲染（成本审计 2026-12-25）：去掉 Pi XML 块里的重复绝对路径与缩进，
+  // 20 个随包技能从 4,923 字符/轮压到约 1,300；没有可见技能时（skills 关闭 /
+  // desktop-voice）不改提示词。不删任何技能。
+  extensionFactories.push(createSkillCatalogExtension({
+    roots: maxmaSkillPaths(mcpScope?.cwd ?? cwd, true, mcpScope?.projectTrusted === true),
+  }));
   const mode = opts.permissionMode ?? "ask";
   const loadMcpSnapshot = (): LoadedMcpConfig => {
     if (opts.mcpServers !== undefined) {

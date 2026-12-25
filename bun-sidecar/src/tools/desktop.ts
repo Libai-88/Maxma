@@ -125,11 +125,28 @@ function compactControlTable(data: Record<string, unknown>, maxControls: number,
     if (needle && !String(c.name || "").toLowerCase().includes(needle)) continue;
     const name = String(c.name || "").replace(/[|\r\n]/g, " ").slice(0, 44);
     const cx = Math.round(Number(c.centerX) || 0), cy = Math.round(Number(c.centerY) || 0);
-    lines.push(`${controlRef(c)}|${String(c.role)}|${name}|${cx},${cy}`);
+    // 第 5 列（可选，只在有信息时出现，省 token）：
+    // v=编辑框当前内容；on/off=勾选；sel=已选中；exp=已展开；dis=禁用；ro=只读；foc=键盘焦点；out=屏外（编号仍可 invoke，助手会自动滚入）
+    // 标记顺序与 UiaControls.cs 的 stateSummary 一致，增量行与全量表同词表。
+    const flags: string[] = [];
+    if (c.state === true) flags.push("on");
+    else if (c.state === false) flags.push("off");
+    if (c.selected === true) flags.push("sel");
+    if (c.expanded === true) flags.push("exp");
+    if (c.disabled === true) flags.push("dis");
+    if (c.readonly === true) flags.push("ro");
+    if (c.focus === true) flags.push("foc");
+    if (c.offscreen === true) flags.push("out");
+    // 只读编辑框（资源管理器单元格的日期/类型/大小、记事本状态栏）内容不影响选控件，不输出 v 省 token
+    const val = typeof c.value === "string" && c.readonly !== true ? c.value.replace(/[|\r\n]/g, " ").trim().slice(0, 40) : "";
+    const tail: string[] = [];
+    if (val) tail.push(`v=${val}`);
+    if (flags.length) tail.push(...flags);
+    lines.push(`${controlRef(c)}|${String(c.role)}|${name}|${cx},${cy}${tail.length ? `|${tail.join(",")}` : ""}`);
     if (lines.length >= maxControls) break;
   }
   const refCol = numbered ? "编号" : "id";
-  const header = `hwnd=${String(win.hwnd || "")} proc=${String(win.processName || "")} title=${String(win.title || "").replace(/[\r\n]/g, " ").slice(0, 36)} epoch=${String(data.epoch || "")} truncated=${String(Boolean(data.truncated))} (格式 ${refCol}|role|name|centerXY 物理像素；targetId 填首列${numbered ? "编号" : "id"}；优先 invoke 原生触发，勿为确认按钮反复截图)`;
+  const header = `hwnd=${String(win.hwnd || "")} proc=${String(win.processName || "")} title=${String(win.title || "").replace(/[\r\n]/g, " ").slice(0, 36)} epoch=${String(data.epoch || "")} truncated=${String(Boolean(data.truncated))} (格式 ${refCol}|role|name|centerXY物理像素[|v=编辑值 on/off勾选 sel选中 exp展开 dis禁用 ro只读 foc焦点 out屏外]；targetId 填首列${numbered ? "编号" : "id"}；优先 invoke 原生触发，勿为确认按钮反复截图；滚动用 desktop_act scroll：delta>0 向上/前、delta<0 向下/后，一屏≈±720，勿点滚动条)`;
   let body = lines.length ? lines.join("\n") : "(未匹配到可交互控件，可换关键词 filter 或指定其它窗口)";
   const out = `${header}\n${body}`;
   return out.length > 2320 ? `${out.slice(0, 2300)}\n…(已按预算截断，请用 filter 缩小范围)` : out;

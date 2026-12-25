@@ -5,6 +5,8 @@ export function OrbRoot() {
   const bridge = window.maxmaDesktop?.companion
   const [orbAnchor, setOrbAnchor] = useState<{ x: number; y: number }>({ x: 0, y: 0 })
   const [voiceStatus, setVoiceStatus] = useState<'idle' | 'listening' | 'speaking'>('idle')
+  // 实时声压（0..1）：由 voice-service 每 100ms 广播的 level 事件驱动，直接喂给云体做鼓起/光晕度量。
+  const [voiceLevel, setVoiceLevel] = useState(0)
   const anchorRef = useRef(orbAnchor)
   anchorRef.current = orbAnchor
   const lastEmitRef = useRef(0)
@@ -24,11 +26,18 @@ export function OrbRoot() {
     }
     bridge?.onState(onState)
     const voiceBridge = window.maxmaDesktop?.voice
-    const onVoice = (ev: { live?: boolean; kind?: string; state?: string }) => {
+    const onVoice = (ev: { live?: boolean; kind?: string; state?: string; rms?: number }) => {
       if (!ev.live) return
+      if (ev.kind === 'level') {
+        setVoiceLevel(typeof ev.rms === 'number' && Number.isFinite(ev.rms) ? Math.max(0, Math.min(1, ev.rms)) : 0)
+        return
+      }
       if (ev.state === 'speaking') setVoiceStatus('speaking')
       else if (ev.state === 'listening') setVoiceStatus('listening')
-      else if (ev.state === 'idle' || ev.state === 'paused') setVoiceStatus('idle')
+      else if (ev.state === 'idle' || ev.state === 'paused') {
+        setVoiceStatus('idle')
+        setVoiceLevel(0)
+      }
     }
     voiceBridge?.onEvent(onVoice)
     const onKey = (e: KeyboardEvent) => {
@@ -58,6 +67,7 @@ export function OrbRoot() {
     <div style={{ position: 'fixed', inset: 0, background: 'transparent', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }} data-companion-orb-root="true">
       <OrbView
         status={voiceStatus}
+        level={voiceLevel}
         orbAnchor={orbAnchor}
         onExpand={() => { void bridge.setMode('compact') }}
         onHoldLive={() => { void bridge.startLive?.() }}

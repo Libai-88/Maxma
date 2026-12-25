@@ -18,8 +18,7 @@ import {
 function researchPrompt(): string {
   return [
     "## 检索与研究",
-    "用 `material_research` 查材料，缺才联网；截图用 `browser_read` 的 `saveMaterial`，引用 materialId。",
-    "需要外部事实、近期数据、行业做法、优秀范例或视觉参考时，优先走 `material_research`（它会复用材料并按需调用公开网页研究），不要凭记忆写；结论保留来源 URL。",
+    "需要外部事实、近期数据、行业做法、范例或视觉参考时，先 `material_research` 查本会话材料与公开网页研究（截图可经 `browser_read` 存档后引 materialId），不要凭记忆写；结论保留来源 URL。",
     "内部草稿、纯观点或材料已齐时不检索；同一问题不反复搜，≤3 次仍没有就按已有材料写并说明查不到。",
     "引用只能来自本会话真正抓到的页面、工作区文件或用户提供，不要编来源。",
   ].join("\n");
@@ -36,8 +35,8 @@ function researchPrompt(): string {
 function genUiPrompt(): string {
   return [
     "## 生成式界面",
-    "要给出数据、对照、清单或选项时，优先用结构化形式（表格或界面）一次给完，不要拆成多条短句。",
-    "界面适合三项以上比较、有数量级差异或要用户点选时：先 `read` 技能 `genui`（只读技能直接读，不要问用户）拿组件与动作清单，再用 ```openui 围栏写 OpenUI Lang 源码（如 `root = Stack([...])`，不是 JSON）。",
+    "数据、对照、清单或选项优先用结构化形式（表格或界面）一次给完，不要拆成多条短句。",
+    "界面适合三项以上比较、有数量级差异或要用户点选时：先 `read` 技能 `genui` 拿组件与动作清单，再用 ```openui 围栏写 OpenUI Lang（如 `root = Stack([...])`，不是 JSON）。",
     "两列以内简单对照用文字或表格即可。",
   ].join("\n");
 }
@@ -57,7 +56,7 @@ function canvasPrompt(): string {
   return [
     "## 设计画布",
     "用户要做**一张图**（海报、封面、配图、banner、社媒图、视觉稿）时，右侧画布就是交付物，不要只在聊天里描述。",
-    "先 `tool_search` 搜 `canvas` 并 `read` 技能 `canvas`；制作前先 `material_research` 查会话材料，不足联网入库拿 materialId；再 `canvas_read`、一次 `canvas_apply`、`canvas_export` 收尾。",
+    "先 `tool_search` 搜 `canvas`、`read` 技能 `canvas`；制作前用 `material_research` 查材料，不足联网入库拿 materialId；再 `canvas_read` → 一次 `canvas_apply` → `canvas_export` 收尾。",
     "只是解释概念、流程或数据图表时不要用画布：流程用 mermaid，数据图表用生成式界面。"
   ].join("\n");
 }
@@ -75,9 +74,8 @@ function deckPrompt(): string {
   return [
     "## 工作台演示文稿",
     "用户要**做 PPT / 演示文稿 / 汇报材料**时，右侧「演示」面板就是交付物，不要只在聊天里给大纲，也不要直接写 .pptx 文件。",
-    "先 `tool_search` 搜 `deck`，再 `read` 技能 `deck`（只读直接读，不要问用户）；流程、版式与闸门都在里面。",
-    "对外或需事实支撑的材料先调 `material_research` 查本会话材料；不足则联网存摘录、图片与来源后直接制作。模板只是排版工具，非内容来源。",
-    "做完用 `deck_export` 导出；用户已有 PPT 用 `deck_import`。只是解释概念、写大纲或做流程图时不要占用演示面板。"
+    "先 `tool_search` 搜 `deck`、`read` 技能 `deck`（流程、版式与闸门都在里面）。对外或需事实支撑的材料先用 `material_research` 查材料，不足联网存摘录、图片与来源；模板只是排版工具，非内容来源。",
+    "做完用 `deck_export` 导出；已有 PPT 用 `deck_import`。只是解释概念、写大纲或做流程图时不要占用演示面板。"
   ].join("\n");
 }
 
@@ -186,7 +184,7 @@ function capabilitiesBlock(): string {
     "",
     `需按需加载的场景工具（先用 tool_search 搜到并加载后再调用，未加载前不要直接点名调用）：${GENERATED_DEFERRED_TOOLS.join(",")}`,
     "",
-    "tool_search 的 query 写具体工具名或领域词、limit 设 2–4 以免多载工具占上下文；查能力/材料/任务用 capability_list 等。",
+    "tool_search 的 query 写具体工具名或领域词、limit 设 2–4 以免多载工具占上下文。",
   ].join("\n");
 }
 

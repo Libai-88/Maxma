@@ -86,17 +86,20 @@ async function main() {
         }
         if (!win) throw new Error('未找到窗口：' + app.match);
         // 切到前台（也顺带触发一次真实的「前台切换 → 自动预取」），稍等一下让窗口完成激活/首帧排版
+        // 某些前台环境（如浏览器/远程桌面占焦点）下 SetForegroundWindow 会被前台锁拒绝：此时不放弃取样，
+        // 改为按 hwnd 直接快照该窗口（UIA 快照本来就支持指定 hwnd），并在报告里如实记 focusOk=false。
         const f = await post('focus', { hwnd: win.hwnd });
-        if (!f.ok || f.data?.focused !== true) throw new Error('聚焦失败：' + JSON.stringify(f.data?.verify || f));
+        const focusOk = Boolean(f.ok && f.data?.focused === true);
+        if (!focusOk) console.log('[capture] focus 未确认：' + JSON.stringify(f.data?.verify || f.error || f.code || f));
         await sleep(650);
-        const r = await post('snapshot', { maxControls: 64, sinceSnapshot: false, usePrefetch: false }, 30_000);
+        const r = await post('snapshot', { maxControls: 64, sinceSnapshot: false, usePrefetch: false, hwnd: win.hwnd }, 30_000);
         if (!r.ok) throw new Error('snapshot 失败:' + (r.error || r.code));
         const snap = r.data; const w = snap.window || {};
         const controls = Array.isArray(snap.controls) ? snap.controls : [];
         if (controls.length === 0) throw new Error('控件表为空（title=' + w.title + '）');
-        const fixture = { key: app.key, label: app.label, capturedAt: new Date().toISOString(), window: { title: w.title, cls: w.cls, hwnd: w.hwnd, w: w.w, h: w.h }, controls, truncated: controls.length >= 64, wallMs: r.wallMs };
+        const fixture = { key: app.key, label: app.label, capturedAt: new Date().toISOString(), focusOk, window: { title: w.title, cls: w.cls, hwnd: w.hwnd, w: w.w, h: w.h }, controls, truncated: controls.length >= 64, wallMs: r.wallMs };
         fs.writeFileSync(path.join(outDir, `${app.key}.json`), JSON.stringify(fixture, null, 2));
-        entry.ok = true; entry.title = w.title; entry.controls = controls.length; entry.wallMs = r.wallMs;
+        entry.ok = true; entry.title = w.title; entry.controls = controls.length; entry.wallMs = r.wallMs; entry.focusOk = focusOk;
         await sleep(250);
         try { if (app.key === 'explorer') closeExplorer('MaxmaHere'); else closeByHwnd(win.hwnd); } catch { /* ignore */ }
         await sleep(450);

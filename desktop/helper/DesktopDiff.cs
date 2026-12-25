@@ -17,6 +17,7 @@ using System.Text;
 public static class DesktopDiff {
   public sealed class DiffRow {
     public string Id, Name, Role, Value, DiffKey, SemKey;
+    public string State; // 控件状态摘要（on/sel/exp/dis/ro/foc，逗号分隔；无状态为空），新增行会带在行尾，让模型第一眼就知道新按钮能不能点
     public double CenterX, CenterY;
     public int No; // 控件编号（0=未编号，行里退回语义 id）
   }
@@ -70,7 +71,10 @@ public static class DesktopDiff {
       if (!string.IsNullOrEmpty(c.DiffKey)) oldByKey.TryGetValue(c.DiffKey, out oldRow);
       if (oldRow == null || usedOld.Contains(oldRow)) {
         res.Added++;
-        addLine("+ " + RefOf(c) + "|" + c.Role + "|" + Clean(c.Name, 40) + "|" + ((int)System.Math.Round(c.CenterX)) + "," + ((int)System.Math.Round(c.CenterY)));
+        string added = "+ " + RefOf(c) + "|" + c.Role + "|" + Clean(c.Name, 40) + "|" + ((int)System.Math.Round(c.CenterX)) + "," + ((int)System.Math.Round(c.CenterY));
+        // 状态摘要与文本表第 5 列同源：新出现的控件若被禁用/已勾选/已选中，行尾直接带上
+        if (!string.IsNullOrEmpty(c.State)) added += "|" + c.State;
+        addLine(added);
         continue;
       }
       usedOld.Add(oldRow);
@@ -148,6 +152,12 @@ public static class DesktopDiff {
     var numR = Compute(new List<DiffRow> { numA }, new List<DiffRow> { numA, numB }, false);
     bool okNum = numR.Lines.Count == 1 && numR.Lines[0] == "+ 12|button|取消|10,20";
     scenarios["numberedRef"] = new Dictionary<string, object> { { "ok", okNum }, { "lines", numR.Lines } }; allOk &= okNum;
+
+    // 7. 新增行带状态摘要：新出现的勾选框/禁用按钮在增量里也能一眼看出来，状态为空时行格式与旧版完全一致
+    var stateRow = new DiffRow { DiffKey = "k3", SemKey = "k3", Id = "idS", No = 15, Role = "checkbox", Name = "自动保存", State = "on", CenterX = 10, CenterY = 20 };
+    var stateR = Compute(new List<DiffRow>(), new List<DiffRow> { stateRow }, false);
+    bool okState = stateR.Lines.Count == 1 && stateR.Lines[0] == "+ 15|checkbox|自动保存|10,20|on";
+    scenarios["stateOnAdded"] = new Dictionary<string, object> { { "ok", okState }, { "lines", stateR.Lines } }; allOk &= okState;
 
     return new Dictionary<string, object> { { "ok", allOk }, { "scenarios", scenarios } };
   }
