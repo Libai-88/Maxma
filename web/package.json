@@ -1,7 +1,7 @@
 {
   "name": "maxmahere-web",
   "private": true,
-  "version": "2.8.17",
+  "version": "2.8.18",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -70,3 +70,4 @@
     "vite": "^6.0.0"
   }
 }
+
