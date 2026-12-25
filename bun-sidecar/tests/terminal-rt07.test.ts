@@ -5,6 +5,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 
 import { TerminalSessionManager, execCommandTool, writeStdinTool } from "../src/tools/terminal";
+import { isConPtyUnavailable, ptyHostEnvReason, warnPtySkip } from "./support/pty-env";
 import { codexApplyPatchTool } from "../src/tools/apply-patch";
 import { buildSessionCustomTools } from "../src/kernel/tools";
 import { MAXMA_DEFERRED_TOOLS } from "../src/kernel/tools";
@@ -21,6 +22,11 @@ afterAll(async () => {
 });
 
 describe("持久 PTY 工具（exec_command / write_stdin）与注册开关", () => {
+  // 真机用例需要 Windows + csc.exe + 可用的 ConPTY；环境不满足时显式 skip
+  // 并打印原因（详见 tests/support/pty-env.ts），不让 CI 的 Ubuntu runner
+  // 把"环境不匹配"报成功能回归。
+  const ptyEnv = ptyHostEnvReason();
+  const ptyTest = ptyEnv ? test.skip : test;
   test("schema 参数与 approval=write 校验、JSON 尺寸 ≤968、deferred 归属正确", () => {
     const ex = execCommandTool();
     const wi = writeStdinTool();
@@ -88,7 +94,8 @@ describe("持久 PTY 工具（exec_command / write_stdin）与注册开关", () 
     }
   });
 
-  test("真机持久 PTY：HELLO_PTY 返回输出与 session_id、cd 与环境变量跨命令保留、tty:true 交互输入可写", async () => {
+  ptyTest("真机持久 PTY：HELLO_PTY 返回输出与 session_id、cd 与环境变量跨命令保留、tty:true 交互输入可写", async () => {
+    if (ptyEnv) { warnPtySkip("真机持久 PTY", ptyEnv); return; }
     const built = spawnSync("node", [path.join(ROOT, "scripts", "build-pty-host.mjs")], { cwd: ROOT, encoding: "utf8", timeout: 60_000 });
     expect(built.status, built.stderr).toBe(0);
     expect(built.stdout).toContain('"warnings":0');
@@ -99,6 +106,8 @@ describe("持久 PTY 工具（exec_command / write_stdin）与注册开关", () 
     const mgr = new TerminalSessionManager({ cwd: tmp });
     try {
       const r1 = await mgr.execCommand({ cmd: "Write-Output HELLO_PTY", workdir: tmp, tty: true, yield_time_ms: 10_000 });
+      const r1Text = String(r1.content[0]?.text ?? "");
+      if (isConPtyUnavailable(r1Text)) { warnPtySkip("真机持久 PTY", r1Text.trim()); return; }
       const sid = r1.details?.session_id as number;
       expect(Number.isInteger(sid) && sid > 0).toBe(true);
       expect(r1.content[0]!.text).toContain("HELLO_PTY");
@@ -123,18 +132,23 @@ describe("持久 PTY 工具（exec_command / write_stdin）与注册开关", () 
     }
   }, 90_000);
 
-  test("tty:false 管道模式、yield 超时返回 session_id 不卡死、64KB 截断、参数校验与关闭后 Job Object 0 子 shell 残留", async () => {
+  ptyTest("tty:false 管道模式、yield 超时返回 session_id 不卡死、64KB 截断、参数校验与关闭后 Job Object 0 子 shell 残留", async () => {
+    if (ptyEnv) { warnPtySkip("PTY 管道模式", ptyEnv); return; }
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "rt07-pty-safe-"));
     const mgr = new TerminalSessionManager({ cwd: tmp });
     const toolCtx = { cwd: tmp, sendEvent() {} };
     try {
       const pipe = await mgr.execCommand({ cmd: "Write-Output PIPE_OK", tty: false, yield_time_ms: 8000 });
+      const pipeText = String(pipe.content[0]?.text ?? "");
+      if (isConPtyUnavailable(pipeText)) { warnPtySkip("PTY 管道模式", pipeText.trim()); return; }
       expect(pipe.details?.exit_code).toBe(0);
       expect(pipe.content[0]!.text).toContain("PIPE_OK");
 
       // 超长命令在短 yield_time_ms 后按时返回 session_id（不卡死调用方），随后可 kill
       const t0 = Date.now();
       const longRun = await mgr.execCommand({ cmd: "Start-Sleep -Seconds 20", tty: true, yield_time_ms: 600 });
+      const longText = String(longRun.content[0]?.text ?? "");
+      if (isConPtyUnavailable(longText)) { warnPtySkip("PTY 管道模式", longText.trim()); return; }
       expect(Date.now() - t0).toBeLessThan(6000);
       expect(longRun.details?.running).toBe(true);
       const longSid = longRun.details?.session_id as number;
@@ -166,13 +180,16 @@ describe("持久 PTY 工具（exec_command / write_stdin）与注册开关", () 
     }
   }, 90_000);
 
-  test("独立强杀 pty-host（模拟宿主崩溃）时 Job Object KILL_ON_JOB_CLOSE 自动回收整棵子 shell 树", async () => {
+  ptyTest("独立强杀 pty-host（模拟宿主崩溃）时 Job Object KILL_ON_JOB_CLOSE 自动回收整棵子 shell 树", async () => {
+    if (ptyEnv) { warnPtySkip("pty-host 崩溃回收", ptyEnv); return; }
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "rt07-pty-job-"));
     const mgr = new TerminalSessionManager({ cwd: tmp });
     let hostPid = 0;
     let descendantsBefore: number[] = [];
     try {
-      await mgr.execCommand({ cmd: "Write-Output READY_1", tty: true, yield_time_ms: 8000 });
+      const ready = await mgr.execCommand({ cmd: "Write-Output READY_1", tty: true, yield_time_ms: 8000 });
+      const readyText = String(ready.content[0]?.text ?? "");
+      if (isConPtyUnavailable(readyText)) { warnPtySkip("pty-host 崩溃回收", readyText.trim()); return; }
       await mgr.execCommand({ cmd: "Write-Output READY_2", tty: false, yield_time_ms: 8000 });
       const client = mgr["client"]!;
       hostPid = client.getPid()!;

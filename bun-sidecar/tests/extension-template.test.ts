@@ -23,7 +23,13 @@ import {
 const TMP_ROOT = fs.mkdtempSync(path.join(import.meta.dir, ".tmp-ext-template-"));
 
 afterAll(() => {
-  fs.rmSync(TMP_ROOT, { recursive: true, force: true });
+  // Windows 上被 import 过的临时文件句柄可能尚未释放，rmSync 会抛 EACCES；
+  // 清理失败不该把已通过的断言判红（残留由 scripts/reap-test-tmp.mjs 兜底回收）。
+  try {
+    fs.rmSync(TMP_ROOT, { recursive: true, force: true });
+  } catch (err) {
+    console.warn(`[tests] 临时目录清理失败（不影响断言）：${(err as Error).message}`);
+  }
 });
 
 describe("kernel: extension template", () => {

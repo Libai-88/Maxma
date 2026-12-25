@@ -36,8 +36,15 @@ afterEach(() => {
   else process.env.MAXMA_DATA_DIR = prevDataDir;
   if (prevAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
   else process.env.PI_CODING_AGENT_DIR = prevAgentDir;
-  fs.rmSync(dataDir, { recursive: true, force: true });
-  fs.rmSync(agentDir, { recursive: true, force: true });
+  // Windows 上脚手架产出的 index.ts 会被 import 缓存持有句柄，rmSync 可能 EACCES。
+  // 清理失败不该把已通过的断言判红（残留由 scripts/reap-test-tmp.mjs 兜底）。
+  for (const dir of [dataDir, agentDir]) {
+    try {
+      fs.rmSync(dir, { recursive: true, force: true });
+    } catch (err) {
+      console.warn(`[tests] 临时目录清理失败（不影响断言）：${(err as Error).message}`);
+    }
+  }
 });
 
 async function makeApp() {
