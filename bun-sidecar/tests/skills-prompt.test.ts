@@ -6,6 +6,8 @@
  * 本文件锁住三件事：所有可见技能都在、路径可还原、长描述按上限截断且顺序稳定。
  */
 import { describe, expect, test } from "bun:test";
+import * as os from "node:os";
+import * as path from "node:path";
 
 import {
   MAX_CATALOG_DESCRIPTION_CHARS,
@@ -15,11 +17,11 @@ import {
   type CatalogSkill,
 } from "../src/kernel/skills-prompt";
 
-const ROOT_A = "C:\\bundle\\.maxma\\skills";
-const ROOT_B = "C:\\Users\\me\\.agents\\skills";
+const ROOT_A = path.join(path.resolve(os.tmpdir(), "maxma-skill-catalog-test"), "bundle", ".maxma", "skills");
+const ROOT_B = path.join(path.resolve(os.tmpdir(), "maxma-skill-catalog-test"), "home", ".agents", "skills");
 
 function skill(name: string, description: string, root = ROOT_A): CatalogSkill {
-  return { name, description, filePath: `${root}\\${name}\\SKILL.md` };
+  return { name, description, filePath: path.join(root, name, "SKILL.md") };
 }
 
 describe("compactSkillCatalog", () => {
@@ -35,16 +37,16 @@ describe("compactSkillCatalog", () => {
     expect(text).toContain("- canvas：做海报时必读。");
     expect(text).toContain("- deck：在做演示文稿时使用。");
     expect(text).toContain("- nature-writing：Draft Nature-style sections.");
-    // 标准位置（<根>\<名字>\SKILL.md）不再逐条铺绝对路径，这是省字符的主要来源
-    expect(text).not.toContain("SKILL.md</location>");
-    expect(text).not.toContain(`${ROOT_A}\\deck\\SKILL.md`);
+    // 标准位置（<根>/<名字>/SKILL.md）不再逐条铺绝对路径，这是省字符的主要来源
+    expect(text).not.toContain("<location>");
+    expect(text).not.toContain(path.join(ROOT_A, "deck", "SKILL.md"));
     // 组内按名字排序，跨次渲染稳定（提示词前缀缓存友好）
     expect(text.indexOf("- canvas：")).toBeLessThan(text.indexOf("- deck："));
   });
 
   test("非标准嵌套的技能单列相对路径，保证仍然读得到", () => {
     const text = compactSkillCatalog([
-      { name: "nested", description: "嵌套技能。", filePath: `${ROOT_A}\\pack\\nested\\SKILL.md` },
+      { name: "nested", description: "嵌套技能。", filePath: path.join(ROOT_A, "pack", "nested", "SKILL.md") },
     ], { roots: [ROOT_A] })!;
     expect(text).toContain(`根目录 ${ROOT_A}：`);
     expect(text).toContain("- nested：嵌套技能。（文件：pack/nested/SKILL.md）");
