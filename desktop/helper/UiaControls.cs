@@ -244,7 +244,67 @@ public static class UiaControls {
 
   static bool controlsFull(int count, int max) { return count >= max; }
 
-  public static Dictionary<string, object> Snapshot(long hwndArg, int selfPid, int maxControls, bool sinceSnapshot = true) {
+  // ---- observe 预取：语音起说时先采一次前台窗口快照；下一句 desktop_observe 若窗口未变/未超时/之后无结构变化则直接命中 ----
+  sealed class PrefetchSlot {
+    public Dictionary<string, object> Result;
+    public long Hwnd;
+    public string Title;
+    public string Bounds;
+    public long AtMs;
+    public long SigCount;
+    public int MaxControls;
+  }
+  const long PrefetchMaxAgeMs = 2500;
+  static readonly Stopwatch PrefetchClock = Stopwatch.StartNew();
+  static PrefetchSlot prefetched;
+  static readonly object prefetchLock = new object();
+
+  static string BoundsKey(IntPtr h) {
+    RECT r;
+    if (!GetWindowRect(h, out r)) return "";
+    return r.Left + "," + r.Top + "," + r.Right + "," + r.Bottom;
+  }
+
+  // 单次消费：无论命中与否都清空，绝不把旧快照留给后续观察
+  static Dictionary<string, object> TryTakePrefetch(IntPtr h, int wantMax) {
+    PrefetchSlot slot;
+    lock (prefetchLock) { slot = prefetched; prefetched = null; }
+    if (slot == null || slot.Hwnd != h.ToInt64()) return null;
+    if (slot.MaxControls < wantMax) return null;
+    long age = PrefetchClock.ElapsedMilliseconds - slot.AtMs;
+    if (age < 0 || age > PrefetchMaxAgeMs) return null;
+    // 标题/位置变了、或预取之后又发生过结构变化 → 已过时，走实时采集
+    if (!string.Equals(slot.Title, WindowTitle(h), StringComparison.Ordinal)) return null;
+    if (!string.Equals(slot.Bounds, BoundsKey(h), StringComparison.Ordinal)) return null;
+    long sigNow = UiaSignalHub.ChangeCount();
+    if (slot.SigCount >= 0 && sigNow >= 0 && sigNow > slot.SigCount) return null;
+    var res = slot.Result;
+    res["fromPrefetch"] = true;
+    res["prefetchAgeMs"] = age;
+    return res;
+  }
+
+  public static Dictionary<string, object> Prefetch(int maxControls) {
+    int selfPid = Process.GetCurrentProcess().Id;
+    IntPtr h = GetForegroundWindow();
+    if (h == IntPtr.Zero) throw new HelperError("window_not_found", "当前没有前台窗口");
+    int pid;
+    GetWindowThreadProcessId(h, out pid);
+    if (pid == selfPid) throw new HelperError("window_changed", "前台窗口属于桌面助手自身，拒绝预取");
+    var res = Snapshot(h.ToInt64(), selfPid, maxControls, false, false);
+    var slot = new PrefetchSlot {
+      Result = res, Hwnd = h.ToInt64(), Title = WindowTitle(h), Bounds = BoundsKey(h),
+      AtMs = PrefetchClock.ElapsedMilliseconds, SigCount = UiaSignalHub.ChangeCount(), MaxControls = maxControls > 0 ? Math.Min(maxControls, 128) : 96
+    };
+    lock (prefetchLock) { prefetched = slot; }
+    var ctrls = res["controls"] as List<Dictionary<string, object>>;
+    return new Dictionary<string, object> {
+      { "prefetched", true }, { "hwnd", slot.Hwnd }, { "controls", ctrls != null ? ctrls.Count : 0 },
+      { "elapsedMs", res["elapsedMs"] }, { "sigCount", slot.SigCount }
+    };
+  }
+
+  public static Dictionary<string, object> Snapshot(long hwndArg, int selfPid, int maxControls, bool sinceSnapshot = true, bool usePrefetch = false) {
     EnableDpiAwareness();
     IntPtr h = hwndArg > 0 ? new IntPtr(hwndArg) : GetForegroundWindow();
     if (h == IntPtr.Zero) throw new HelperError("window_not_found", "当前没有前台窗口");
@@ -253,6 +313,10 @@ public static class UiaControls {
     if (pid == selfPid) throw new HelperError("window_changed", "前台窗口属于桌面助手自身，拒绝采集");
     if (maxControls <= 0) maxControls = 96;
     if (maxControls > 128) maxControls = 128;
+    if (usePrefetch) {
+      var cached = TryTakePrefetch(h, maxControls);
+      if (cached != null) return cached;
+    }
     int epoch = ++SnapshotEpoch;
     var controls = new List<Dictionary<string, object>>();
     var diffRows = new List<DesktopDiff.DiffRow>();

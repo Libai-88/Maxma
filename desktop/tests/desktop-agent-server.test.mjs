@@ -110,6 +110,27 @@ test('防洗白与原生确认：缓存 label 优先于伪造 targetLabel；paym
   assert.equal(winCh.code, 'window_changed');
 });
 
+test('observe 预取默认开：snapshot 下发 usePrefetch=true，显式 false 才关闭；动作结果里的 verify 原样透传', async (t) => {
+  const { tmp, srv, control, req } = await setup();
+  t.after(async () => { srv.stop(); fs.rmSync(tmp, { recursive: true, force: true }); });
+  await (await req({ action: 'snapshot', args: {}, request_id: 'req_prefetch_on1' })).json();
+  const on = control.calls.filter((c) => c.cmd === 'snapshot').slice(-1)[0];
+  assert.equal(on.args.usePrefetch, true, '默认应让 helper 尝试命中预取快照');
+  await (await req({ action: 'snapshot', args: { usePrefetch: false, hwnd: 555 }, request_id: 'req_prefetch_off' })).json();
+  const off = control.calls.filter((c) => c.cmd === 'snapshot').slice(-1)[0];
+  assert.equal(off.args.usePrefetch, false);
+  assert.equal(off.args.hwnd, 555);
+
+  // fake control 的 click 返回里带 verify 时，服务端不得吞掉该字段（模型要靠它判断动作是否生效）
+  control.execute = ((orig) => async (cmd, args) => {
+    const r = await orig(cmd, args);
+    return cmd === 'click' ? { ...r, verify: { changed: false, by: '', ms: 151 } } : r;
+  })(control.execute.bind(control));
+  const act = await (await req({ action: 'click', args: { x: 10, y: 20, expectedWindow: 555 }, request_id: 'req_verify_pass1' })).json();
+  assert.equal(act.ok, true);
+  assert.deepEqual(act.data.verify, { changed: false, by: '', ms: 151 });
+});
+
 test('物理输入抢占：wait 期间出现 physical_input 返回 physical_input_detected；stop 调 panicStop', async (t) => {
   const { tmp, srv, control, req } = await setup();
   t.after(async () => { srv.stop(); fs.rmSync(tmp, { recursive: true, force: true }); });

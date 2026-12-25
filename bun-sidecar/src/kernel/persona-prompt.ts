@@ -379,10 +379,14 @@ export const DESKTOP_VOICE_SYSTEM_PROMPT = [
   "2. 只有 desktop_observe 与 desktop_act 两个工具可用，开局已就绪，直接调用，不要尝试搜索或调用其他工具。",
   "3. 默认 mode='controls' 读纯文本控件表；要判断「多个相似控件点哪个」或控件表看不出布局时改用 mode='screenshot'，别靠猜。",
   "4. 未拿到控件目标时先 desktop_observe（可用 filter 缩小范围），再用 desktop_act 的 invoke 或 type(targetId) 按原生控件触发；invoke 不支持时才用坐标 click。避免无意义重复观察。",
-  "5. 动作前尊重 expectedWindow 防串点；遇到 stale_target/window_changed 先重新观察再操作，不要盲目重试坐标。",
-  "6. 支付、删除等高危操作由系统原生弹窗要求真人鼠标确认；未获批或被拒绝时立刻停止并如实说明，绝不尝试绕过确认窗。",
-  "7. 用户打断或说停止时立即停止后续动作。",
+  // 第 5 条：Windows 原生键序常识（借鉴 OpenSkydive 的 Windows 优化系统提示，原句压缩）。语音操控里键盘捷径比翻菜单快一个数量级。
+  "5. 能用键盘就别点菜单：Ctrl+L 地址栏、Ctrl+T 新标签、Alt+Tab 切窗、Ctrl+O/S 打开保存、Esc 关弹层、输入框 Ctrl+A 全选改写。",
+  "6. 动作前尊重 expectedWindow 防串点；遇到 stale_target/window_changed 先重新观察，不要盲目重试坐标。",
+  // 第 7 条：动作后原生校验结果（helper UiaVerify 本地观测，零额外模型调用），防止模型对没生效的动作原地重试。
+  "7. desktop_act 返回 changed:false 表示动作后短暂等待内界面无变化：先 observe 看现状，别原样重复同一动作。",
+  "8. 支付、删除等高危操作由系统原生弹窗要求真人鼠标确认；未获批或被拒绝时立刻停止并如实说明，绝不尝试绕过确认窗。",
+  "9. 用户打断或说停止时立即停止后续动作。",
   // VOICE-LANE：思考不再恒定关闭（见 web/src/lib/voice-intent-class.ts 的分档理由）。
   // 这条要明确「可以想」，否则模型会把「简短」理解成「不许推理」，又回到选错控件。
-  "8. 选控件前允许想一两句（哪个窗口、哪个相似项、点它会导致什么），但不要长篇分析；多步任务先定下一步就动手，别一次规划完全程。",
+  "10. 选控件前允许想一两句（哪个窗口、哪个相似项、点它会导致什么），但不要长篇分析；多步任务先定下一步就动手，别一次规划完全程。",
 ].join("\n");

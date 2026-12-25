@@ -212,12 +212,14 @@ export function buildDesktopToolDescriptors(context: DesktopToolContext = {}): M
       try {
         let text = "";
         let winInfo: Record<string, unknown> = {};
+        let prefetchHit: { fromPrefetch: true; prefetchAgeMs: number } | null = null;
         if (wantText) {
           const useDelta = params.sinceSnapshot !== false && !params.filter;
           const r = await callServer(cfg, "snapshot", { maxControls: params.filter ? 128 : maxControls, sinceSnapshot: useDelta, ...(typeof params.hwnd === "number" && params.hwnd > 0 ? { hwnd: params.hwnd } : {}) }, rid, 12_000, signal);
           if (!r.ok || !r.data) return describeServerFailure(r, "snapshot");
           text = formatObserveText(r.data, maxControls, typeof params.filter === "string" ? params.filter : undefined);
           winInfo = (r.data.window || {}) as Record<string, unknown>;
+          if (r.data.fromPrefetch === true) prefetchHit = { fromPrefetch: true, prefetchAgeMs: Number(r.data.prefetchAgeMs || 0) };
         }
         const blocks: MaxmaToolContent[] = [];
         if (wantShot) {
@@ -228,7 +230,7 @@ export function buildDesktopToolDescriptors(context: DesktopToolContext = {}): M
           if (!text) text = `截图完成（物理像素 ${d.width}x${d.height}，起点 ${d.originX},${d.originY}）。仅视觉场景使用；有控件时优先 desktop_act 的 invoke。`;
         }
         blocks.unshift({ type: "text", text });
-        return { content: blocks, details: { ok: true, windowHwnd: Number(winInfo.hwnd || 0), mode } };
+        return { content: blocks, details: { ok: true, windowHwnd: Number(winInfo.hwnd || 0), mode, ...(prefetchHit ?? {}) } };
       } catch (err) {
         if (signal?.aborted) return fail("emergency_stopped", "观察已被会话中止", "invalid_input", "会话已停止。");
         return fail("outcome_unknown", `观察请求未返回确定结果：${(err as Error)?.message || err}`, "retryable", "先用只读 desktop_observe 重试一次观察（只读无副作用），不要直接盲写。");
@@ -283,9 +285,14 @@ export function buildDesktopToolDescriptors(context: DesktopToolContext = {}): M
         const r = await callServer(cfg, action, args, reqId, isMacro ? 40_000 : action === "type" ? 25_000 : 18_000, signal);
         if (!r.ok) return isMacro ? { content: [{ type: "text" as const, text: JSON.stringify({ ok: false, code: r.code || "macro_failed", error: r.error || "宏未完整执行" }) }], details: { ok: false, action: "macro", requestId: reqId, code: r.code || "macro_failed" } } : describeServerFailure(r, action);
         const d = r.data || {};
-        const summary = isMacro ? JSON.stringify({ ok: true, macroDone: d.macroDone, completedSteps: d.completedSteps, results: d.results }) : JSON.stringify({ ok: true, action, ...summarizeData(d) });
+        const verify = d.verify as { changed?: boolean; by?: string; ms?: number } | undefined;
+        const summary = isMacro ? JSON.stringify({ ok: true, macroDone: d.macroDone, completedSteps: d.completedSteps, results: d.results }) : JSON.stringify({ ok: true, action, ...summarizeData(d), ...(verify ? { changed: verify.changed, changedBy: verify.by || undefined } : {}) });
+        // 原生动作后校验（本地 UIA 观测，零额外模型调用）：把「有没有变化」作为事实交给模型决定下一步
+        let tail = '提示：普通按钮结果已返回，无需截图确认；继续下一步前若目标区域可能变化再 desktop_observe。';
+        if (!isMacro && verify && verify.changed === true) tail = `已确认生效：${verify.ms ?? 0}ms 内检测到 ${verify.by || '界面'} 变化。继续下一步前若目标区域可能变化再 desktop_observe。`;
+        else if (!isMacro && verify && verify.changed === false) tail = `未检测到变化（${verify.ms ?? 0}ms 内前台窗口/焦点/控件结构均未变）：若预期此动作会开关窗口或切换页面，先 desktop_observe 确认现状，不要原样重复同一动作；若只是勾选/输入类静默生效则忽略本提示继续。`;
         return {
-          content: [{ type: "text", text: summary.slice(0, 1500) + '\n提示：普通按钮结果已返回，无需截图确认；继续下一步前若目标区域可能变化再 desktop_observe。' }],
+          content: [{ type: 'text', text: summary.slice(0, 1380) + '\n' + tail }],
           details: { ok: true, action, requestId: reqId },
         };
       } catch (err) {

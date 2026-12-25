@@ -67,6 +67,23 @@ public static class UiaSignalHub {
     }
   }
 
+  // 当前订阅的结构变化计数；-1 表示尚未订阅（无法用结构事件判断变化）
+  public static long ChangeCount() {
+    lock (gate) { return current != null ? current.ChangeCount : -1; }
+  }
+
+  // 等一个短切片：有订阅走信号（到达即提前返回），无订阅直接 Sleep 兜底；返回 true 表示收到结构变化信号
+  public static bool SleepSlice(int sliceMs) {
+    StructureChangeSignal sig;
+    lock (gate) { sig = current; }
+    if (sig == null) { Thread.Sleep(sliceMs); return false; }
+    try {
+      bool hit = sig.WaitSlice(sliceMs);
+      if (hit) sig.Drain();
+      return hit;
+    } catch { try { Thread.Sleep(sliceMs); } catch { } return false; }
+  }
+
   public static Dictionary<string, object> WaitForChange(int timeoutMs) {
     int ms = Math.Max(10, Math.Min(3000, timeoutMs));
     var sw = Stopwatch.StartNew();

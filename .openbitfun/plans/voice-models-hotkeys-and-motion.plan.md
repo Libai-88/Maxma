@@ -279,12 +279,49 @@ v2.8.19 里 `voiceAgentClient` 恒定发 `thinking: 'off'`（注释写着「思�
 
 ### 9.4 还没做的（下一轮优先级）
 
+（1、2 已在 §10 落地，此处保留原始排序供回看。）
+
 按收益排序，都是上面那些项目里已验证有效的机制：
 
-1. **动作后验证（verify-after-act）**：`desktop_act` 返回后附「屏幕是否变化」（对比前后 UIA 快照哈希），提示词加一条「changed=false 先 observe 再继续」。localdive 靠这条把瞎试收敛掉，我们目前只有 `stale_target/window_changed` 的事后报错。
-2. **说话时预取**：VAD 检测到起音就后台抓一次 UIA 控件表，话说完时快照已在手（SlimSkydive 的 0ms extra wait）。当前每次都是说完才开始读。
+1. ~~**动作后验证（verify-after-act）**~~ → §10.1
+2. ~~**说话时预取**~~ → §10.1
 3. **plan 车道的口语先行确认**：命中 medium 时先让 TTS 说一句「我看一下」，把 1~2s 思考藏进这句话里，体感延迟不增加。
 4. **控件标注（SoM/编号）**：`desktop_observe` 给控件编号并在截图模式下画标记，让模型点编号而不是复述控件名——open-skydive 的双模型校验也是建立在「位置可独立定位」之上的。
 5. **思考档位可见**：SkyStep 行显示本次走了哪条车道，用户能区分「它没听懂」和「它在想」。
 
 
+
+
+## 10. 动作后原生校验 + 说话时预取（v2.8.23，2026-12-25）
+
+### 10.1 落地
+
+1. **新增 `desktop/helper/UiaVerify.cs`**（`build-desktop-helper.mjs` 自动编进 desktop-helper.exe，无新依赖）：动作前捕获「前台窗口句柄 / 结构变化计数 / 焦点元素 RuntimeId」，动作后等任一维度变化即返回 `{changed, by: foreground|structure|focus, ms, polls, budgetMs}`，超时兜底。校验白名单：`invoke / click / press / open_app / focus`；**不校验 `type / scroll / maximize`**——它们的生效维度 UIA 未必发事件，宁可不说也不误报失败。等待切成 ≤20ms 的 `UiaSignalHub.SleepSlice`（有订阅走 StructureChanged 信号，无订阅 Sleep 兜底，与 `WaitForChange` 同一套轮询兜底原则）。`--self-test-verify`：0ms 预算 3ms 内返回、60ms 预算实花 69ms（3 次轮询）、预算钳制 800ms。
+   - 零额外模型调用：**没有**照搬 MiniSkydive 的 reflector（动作后再发一轮低思考 LLM 判断成败，每次动作多 1 轮，方向反了）。这里只做本地 UIA/User32 观测，把「有没有变化」作为事实交给主循环里的模型。
+2. **透传**：`desktop-agent-server.cjs` 不吞动作返回里的 `verify`；`bun-sidecar/src/tools/desktop.ts` 把 `changed` 折进结果 JSON，尾行提示按事实分两支——`changed=true` → 「已确认生效：N ms 内检测到 ×× 变化」；`changed=false` → 「未检测到变化：先 observe 看现状，不要原样重复同一动作（勾选/输入类静默生效可忽略）」。结果仍 ≤1600 字符预算。
+3. **说话时预取**：`SpeechVad.onSpeechStart` → `live.prefetchDesktop()` → helper `prefetch`（main.cjs 用同一个 `dcControl` 下发，失败静默）采集一次前台窗口快照入单槽缓存。下一次 `snapshot` 同时满足 ① 同一 hwnd ② 年龄 ≤2500ms ③ 标题与窗口矩形未变 ④ 预取之后结构变化计数没涨 ⑤ 缓存控件上限 ≥ 请求上限 → 直接返回并带 `fromPrefetch:true / prefetchAgeMs`；**单次消费**，取走即清空，绝不复用旧快照。`usePrefetch` 由服务端默认 true，模型不可关。
+4. **提示词**（`DESKTOP_VOICE_SYSTEM_PROMPT`）：加一条 Windows 键盘捷径常识（Ctrl+L / Ctrl+T / Alt+Tab / Ctrl+O/S / Esc / Ctrl+A，取自 OpenSkydive 的 Windows 优化提示并压缩）+ 一条 verify 语义说明。整段 systemPrompt 实测 **886** 字符（预算 ≤900；加之前 730），工具仍是 `desktop_observe / desktop_act` 两个、前缀保持稳定。
+
+### 10.2 实机测量（本机 Windows，desktop-helper.exe 直连，Node 往返计时）
+
+| 场景 | 结果 |
+|---|---|
+| 冷采集前台记事本（15 个控件） | 210ms（helper 内部 195ms） |
+| 预取同一窗口 | 20ms（helper 内部 18ms） |
+| 命中预取后的 snapshot | **6ms**，`fromPrefetch:true, prefetchAgeMs:6`（比冷采集省 ~200ms，约 35×） |
+| 预取单次消费 | 紧接着再 snapshot 未命中，走实时采集 |
+| 桌面（explorer，38 控件） | 冷 137ms / 预取 37ms / 命中 6ms |
+| `open_app notepad` 的 verify | `changed:true, by:foreground, ms:0` |
+| `focus` 已在最前的记事本 | `changed:false, ms:151`（如实：本就在前台；返回体另有 `focused:true`） |
+| `click` 状态栏静默区 | `changed:false, ms:156`（如实：点了没反应 → 提示模型 observe 而不是再点一次） |
+
+### 10.3 实机暴露的纠错
+
+- 第一版所有命令统一 150ms 预算：实测 `open_app notepad` 从启动到抢到前台**超过 150ms**（首轮拿到 `changed:false`，但窗口随后确实出现了）。改为按命令给预算：**open_app 700ms / invoke 260ms / 其余 150ms**。有变化就提前返回，预算只决定「什么都没发生」时等多久，正常路径不增延迟（上表 open_app 的 ms=0 即为证）。
+- 冒烟脚本会切前台（focus / open_app）。跑第二次时发现爸爸正在用电脑（ego 浏览器在前台），已关闭冒烟留下的两个「无标题 - 记事本」进程、清掉临时脚本，并停止继续抢占桌面的冒烟；后续再补「点菜单→结构变化」的正样本要挑爸爸不用电脑的时段。
+
+### 10.4 还没做（9.4 剩余）
+
+3. plan 车道口语先行确认（medium 时先 TTS 一句「我看一下」，把思考藏进这句话）；
+4. 控件标注（SoM/编号），截图模式点编号而非复述控件名；
+5. 思考档位在 SkyStep 行可见（区分「没听懂」和「在想」）。

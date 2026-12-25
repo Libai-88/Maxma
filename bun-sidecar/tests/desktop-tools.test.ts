@@ -14,6 +14,8 @@ let port = 0;
 let received: Array<{ action: string; args: Record<string, unknown>; request_id: string }> = [];
 let modeForNext: "normal" | "timeout" | "window_changed" = "normal";
 let deltaModeNext: "none" | "delta" | "unchanged" = "none";
+let verifyNext: { changed: boolean; by: string; ms: number } | null = null;
+let prefetchNext: { fromPrefetch: boolean; prefetchAgeMs: number } | null = null;
 const prevDataDir = process.env.MAXMA_DATA_DIR;
 const prevSwitch = process.env.MAXMA_DESKTOP_CONTROL;
 
@@ -30,6 +32,8 @@ beforeEach(async () => {
   received = [];
   modeForNext = "normal";
   deltaModeNext = "none";
+  verifyNext = null;
+  prefetchNext = null;
   server = http.createServer((req, res) => {
     let body = "";
     req.on("data", (d) => { body += d; });
@@ -56,7 +60,7 @@ beforeEach(async () => {
           return;
         }
         res.writeHead(200, { "content-type": "application/json" });
-        res.end(JSON.stringify({ ok: true, data: { window: { hwnd: 123, pid: 456, title: "记事本", processName: "notepad" }, epoch: 7, controls: [{ id: "abc123def4567890", name: "保存", role: "button", centerX: 120, centerY: 60 }] } }));
+        res.end(JSON.stringify({ ok: true, data: { window: { hwnd: 123, pid: 456, title: "记事本", processName: "notepad" }, epoch: 7, controls: [{ id: "abc123def4567890", name: "保存", role: "button", centerX: 120, centerY: 60 }], ...(prefetchNext ?? {}) } }));
         return;
       }
       if (b.action === "screenshot") {
@@ -65,7 +69,7 @@ beforeEach(async () => {
         return;
       }
       res.writeHead(200, { "content-type": "application/json" });
-      res.end(JSON.stringify({ ok: true, data: { clicked: true, invoked: b.action === "invoke", method: "uia-value-set" } }));
+      res.end(JSON.stringify({ ok: true, data: { clicked: true, invoked: b.action === "invoke", method: "uia-value-set", ...(verifyNext ? { verify: verifyNext } : {}) } }));
     });
   });
   await new Promise<void>((r) => server!.listen(0, "127.0.0.1", () => r()));
@@ -200,5 +204,31 @@ describe("desktop_observe / desktop_act 工具契约", () => {
     received = [];
     await obs.execute("d3", { sinceSnapshot: false }, undefined);
     expect((received[0].args as Record<string, unknown>).sinceSnapshot).toBe(false);
+  });
+
+  it("原生校验 verify 透传：changed=false 提示先重观察、changed=true 提示已确认；预算内；prefetch 命中写入 details", async () => {
+    const [, act] = buildDesktopToolDescriptors({ sessionId: "s-verify" });
+    verifyNext = { changed: false, by: "", ms: 151 };
+    const rFalse = await act.execute("v1", { action: "invoke", requestKey: "verify-false-1", targetId: "abc" }, undefined);
+    const tFalse = (rFalse.content[0] as { text: string }).text;
+    expect(tFalse).toContain('"changed":false');
+    expect(tFalse).toContain("未检测到变化");
+    expect(tFalse).toContain("不要原样重复同一动作");
+    expect(tFalse.length).toBeLessThanOrEqual(1600);
+
+    verifyNext = { changed: true, by: "foreground", ms: 37 };
+    const rTrue = await act.execute("v2", { action: "invoke", requestKey: "verify-true-01", targetId: "abc" }, undefined);
+    const tTrue = (rTrue.content[0] as { text: string }).text;
+    expect(tTrue).toContain('"changed":true');
+    expect(tTrue).toContain("已确认生效");
+    expect(tTrue).toContain("foreground");
+
+    verifyNext = null;
+    prefetchNext = { fromPrefetch: true, prefetchAgeMs: 420 };
+    const [obs] = buildDesktopToolDescriptors({ sessionId: "s-verify" });
+    const rObs = await obs.execute("v3", {}, undefined);
+    expect((rObs.details as { fromPrefetch?: boolean }).fromPrefetch).toBe(true);
+    expect((rObs.details as { prefetchAgeMs?: number }).prefetchAgeMs).toBe(420);
+    expect((rObs.content[0] as { text: string }).text).toContain("abc123def4567890|button|保存");
   });
 });

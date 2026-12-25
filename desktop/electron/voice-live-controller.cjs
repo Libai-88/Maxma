@@ -23,6 +23,7 @@ function createLiveController({ tts, emitSession, closeSession, getSession = () 
   const byKey = new Map();
   const lastPerf = { lastAsrMs: null, lastVadPauseMs: null, lastFirstTtsChunkMs: null, lastBargeCancelMs: null, localExecMs: null };
   let desktopOpener = null;
+  let desktopPrefetcher = null;
 
   function emitPerfSnapshot(ctx, source) {
     if (!ctx || !ctx.perfDirty) return;
@@ -296,6 +297,12 @@ function createLiveController({ tts, emitSession, closeSession, getSession = () 
   return {
     isEnvEnabled,
     setDesktopOpener: (fn) => { desktopOpener = typeof fn === 'function' ? fn : null; },
+    setDesktopPrefetcher: (fn) => { desktopPrefetcher = typeof fn === 'function' ? fn : null; },
+    // 语音起说时预热前台窗口快照：用户还在说话，模型还没开始想，这几十毫秒是免费的
+    prefetchDesktop: () => {
+      if (!desktopPrefetcher) return;
+      try { const p = desktopPrefetcher(); if (p && typeof p.catch === 'function') p.catch(() => {}); } catch { }
+    },
     byKey,
     start,
     attachSession,

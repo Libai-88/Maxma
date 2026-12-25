@@ -40,6 +40,7 @@ function cleanArgs(action, args) {
   str('appName', 100);
   str('text', 4000);
   if (typeof args.sinceSnapshot === 'boolean') out.sinceSnapshot = args.sinceSnapshot;
+  if (typeof args.usePrefetch === 'boolean') out.usePrefetch = args.usePrefetch;
   if (action === 'macro' && Array.isArray(args.steps)) {
     out.steps = args.steps.slice(0, 6).map((s) => { const sa = s && typeof s.action === 'string' ? s.action : ''; const c = cleanArgs(sa, s && typeof s === 'object' ? s : {}); c.action = sa; return c; });
   }
@@ -172,7 +173,8 @@ function startDesktopAgentServer({ control, dataDir, logger = console, now = () 
       let data;
       switch (action) {
         case 'snapshot':
-          data = await control.execute('snapshot', { hwnd: clean.hwnd || 0, maxControls: clean.maxControls || 96, excludePid: process.pid, sinceSnapshot: clean.sinceSnapshot !== false }, 10_000);
+          // usePrefetch 默认开：语音起说时 helper 已预取过前台快照，这里命中就直接复用（helper 侧做单次消费+时效/结构校验）
+          data = await control.execute('snapshot', { hwnd: clean.hwnd || 0, maxControls: clean.maxControls || 96, excludePid: process.pid, sinceSnapshot: clean.sinceSnapshot !== false, usePrefetch: clean.usePrefetch !== false }, 10_000);
           break;
         case 'screenshot':
           data = await control.execute('screenshot', { target: clean.target || 'screen', maxWidth: clean.maxWidth || 1400, hwnd: clean.hwnd || clean.expectedWindow || 0 }, 12_000);

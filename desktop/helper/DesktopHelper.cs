@@ -77,6 +77,7 @@ public static class DesktopHelper {
         if (a == "--self-test") return RunSelfTest();
         if (a == "--self-test-diff") return RunSelfTestDiff();
         if (a == "--self-test-signal") return RunSelfTestSignal();
+        if (a == "--self-test-verify") return RunSelfTestVerify();
         if (a == "--tts-only") ttsOnly = true;
       }
     }
@@ -134,6 +135,15 @@ public static class DesktopHelper {
     Send(res);
     object okObj2 = null;
     bool ok = res.TryGetValue("ok", out okObj2) && okObj2 is bool && (bool)okObj2;
+    return ok ? 0 : 1;
+  }
+
+  static int RunSelfTestVerify() {
+    writer = new StreamWriter(Console.OpenStandardOutput(), new System.Text.UTF8Encoding(false)) { AutoFlush = true };
+    var res = UiaVerify.SelfTest();
+    Send(res);
+    object okObj = null;
+    bool ok = res.TryGetValue("ok", out okObj) && okObj is bool && (bool)okObj;
     return ok ? 0 : 1;
   }
 
@@ -234,7 +244,30 @@ public static class DesktopHelper {
     }
   }
 
+  // 可校验动作：执行后等首个可观测量变化（前台窗口 / 焦点 / 结构变化计数）。type/scroll/maximize 的生效维度 UIA 未必发事件，不入列避免误报。
+  static readonly string[] VerifyCmds = new string[] { "invoke", "click", "press", "open_app", "focus" };
+
+  // 实机测得：启动应用到窗口抢到前台常超 150ms，弹窗类 invoke 约 200-400ms；有变化会提前返回，预算只影响「什么都没发生」时的等待。
+  static int DefaultVerifyMs(string cmd) {
+    switch (cmd) {
+      case "open_app": return 700;
+      case "invoke": return 260;
+      default: return 150;
+    }
+  }
+
   static object Execute(string cmd, IDictionary<string, object> req) {
+    int verifyMs = Array.IndexOf(VerifyCmds, cmd) >= 0 ? IntArg(req, "verifyMs", DefaultVerifyMs(cmd)) : 0;
+    UiaVerify.State before = verifyMs > 0 ? UiaVerify.Capture() : null;
+    object result = ExecuteRaw(cmd, req);
+    if (before != null) {
+      var d = result as Dictionary<string, object>;
+      if (d != null) d["verify"] = UiaVerify.WaitChanged(before, verifyMs);
+    }
+    return result;
+  }
+
+  static object ExecuteRaw(string cmd, IDictionary<string, object> req) {
     switch (cmd) {
       case "ping":
         return new Dictionary<string, object> { { "pidsafe", true }, { "version", 1 }, { "ttsOnly", ttsOnly }, { "pid", Process.GetCurrentProcess().Id }, { "hotkeyHooks", DesktopSecurity.HooksActive }, { "hotkeyCombo", DesktopSecurity.HotkeyComboName() } };
@@ -243,12 +276,17 @@ public static class DesktopHelper {
         return new Dictionary<string, object> { { "combo", DesktopSecurity.HotkeyComboName() }, { "hooksActive", DesktopSecurity.HooksActive } };
       case "focus":
         return UiaControls.Focus(StrArg(req, "processName"), StrArg(req, "title"), LongArg(req, "hwnd"));
+      case "prefetch":
+        // 语音起说时预热：提前采集一次前台窗口快照放进缓存，下一句语音的 desktop_observe 直接用（单次消费 + 时效校验）
+        return UiaControls.Prefetch(IntArg(req, "maxControls", 96));
       case "snapshot": {
         int excludePid = IntArg(req, "excludePid", Process.GetCurrentProcess().Id);
         IntPtr targetH = DesktopActions.ResolveTargetWindow(LongArg(req, "hwnd"), excludePid);
         bool sinceSnap = true;
         if (req.ContainsKey("sinceSnapshot") && req["sinceSnapshot"] != null) { try { sinceSnap = Convert.ToBoolean(req["sinceSnapshot"]); } catch { } }
-        return UiaControls.Snapshot(targetH.ToInt64(), excludePid, IntArg(req, "maxControls", 96), sinceSnap);
+        bool usePrefetch = false;
+        if (req.ContainsKey("usePrefetch") && req["usePrefetch"] != null) { try { usePrefetch = Convert.ToBoolean(req["usePrefetch"]); } catch { } }
+        return UiaControls.Snapshot(targetH.ToInt64(), excludePid, IntArg(req, "maxControls", 96), sinceSnap, usePrefetch);
       }
       case "signal-cleanup":
         UiaSignalHub.Cleanup();

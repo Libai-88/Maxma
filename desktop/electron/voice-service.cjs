@@ -202,6 +202,11 @@ function createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, logger =
       // 表现就是「我说了整句，它只认出半句」。实时链路取 760ms（38 块）：多等 200ms 换整句完整，
       // 流式引擎自己会出字，仍保持 400ms（20 块）快速段。
       pauseBlocks: Number(opts.pauseBlocks) > 0 ? Number(opts.pauseBlocks) : (useSherpaStream ? 20 : (opts.mode === 'live' ? 38 : 40)),
+      // 语音起说即预取前台窗口 UIA 快照：等用户说完、模型想完，observe 直接命中缓存（单次消费，helper 侧做时效/结构校验）
+      onSpeechStart: () => {
+        if (s.closed || !s.isLive || s.pausedByLive) return;
+        try { live?.prefetchDesktop?.(); } catch { }
+      },
       onPreview: (wav) => {
         if (s.closed || s.previewBusy || useSherpaStream || useSherpaOffline) return;
         s.previewBusy = true;
