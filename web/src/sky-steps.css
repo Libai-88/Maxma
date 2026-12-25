@@ -1,0 +1,93 @@
+/* 桌面操控步骤行（DEC-12）：让语音控电脑的过程在聊天里可读、可追。 */
+
+.sky-step {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 6px 8px;
+  border-radius: 9px;
+  border: 1px solid color-mix(in oklab, var(--foreground) 10%, transparent);
+  background: color-mix(in oklab, var(--foreground) 3%, transparent);
+  transition: border-color 160ms ease, background 160ms ease;
+}
+.sky-step[data-status='running'] {
+  border-color: color-mix(in oklab, var(--brand, #3aa99f) 42%, transparent);
+  background: color-mix(in oklab, var(--brand, #3aa99f) 8%, transparent);
+}
+.sky-step[data-status='error'] {
+  border-color: color-mix(in oklab, var(--destructive, #e5484d) 42%, transparent);
+}
+
+.sky-step-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  flex: none;
+  border-radius: 7px;
+  color: var(--foreground);
+  background: color-mix(in oklab, var(--foreground) 8%, transparent);
+}
+.sky-step[data-tone='observe'] .sky-step-icon {
+  color: color-mix(in oklab, #5aa9ff 88%, var(--foreground));
+}
+.sky-step[data-tone='act'] .sky-step-icon {
+  color: color-mix(in oklab, var(--brand, #3aa99f) 92%, var(--foreground));
+}
+.sky-step[data-tone='stop'] .sky-step-icon {
+  color: var(--destructive, #e5484d);
+}
+
+.sky-step-main {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 1px;
+}
+.sky-step-text {
+  font-size: var(--text-caption);
+  color: var(--foreground);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sky-step-detail {
+  font-size: var(--text-micro);
+  color: var(--muted-foreground);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 高危动作只在行内提示"需确认"，真正的确认必须发生在原生确认窗，绝不由这里代点。 */
+.sky-step-risk {
+  align-self: flex-start;
+  padding: 0 5px;
+  border-radius: 5px;
+  font-size: var(--text-micro);
+  color: color-mix(in oklab, #e0a34a 90%, var(--foreground));
+  background: color-mix(in oklab, #e0a34a 16%, transparent);
+}
+
+.sky-step-elapsed {
+  font-family: var(--font-mono);
+  font-size: var(--text-micro);
+  font-variant-numeric: tabular-nums;
+  color: var(--muted-foreground);
+  flex: none;
+}
+.sky-step-status {
+  display: flex;
+  align-items: center;
+  flex: none;
+  color: var(--muted-foreground);
+}
+.sky-step[data-status='done'] .sky-step-status {
+  color: color-mix(in oklab, var(--brand, #3aa99f) 90%, var(--foreground));
+}
+.sky-step[data-status='error'] .sky-step-status {
+  color: var(--destructive, #e5484d);
+}

@@ -1,8 +1,14 @@
 import { DiffStats, patchStats } from '@/components/ui/diff-view'
 import { StepRow, type Step } from '@/components/ui/tool-steps'
+import { SkyStepRow, isSkyStep } from '@/components/tools/SkyStepRow'
 import { TraceCollapsible, TraceLine, useTraceOpen, type TraceStatus } from '@/components/ui/trace'
 import { formatDuration } from '@/lib/datetime'
 import { summarizeActivity, type TurnActivityGroup, type TurnActivityItem } from '@/lib/turnActivity'
+
+/** 桌面操控步骤用专用行渲染：普通步骤行说不出"点了哪个按钮、耗时多久"。 */
+function renderStep(step: Step, key?: string) {
+  return isSkyStep(step) ? <SkyStepRow key={key} step={step} /> : <StepRow key={key} step={step} />
+}
 
 function elapsedSeconds(items: TurnActivityItem[], steps: Map<number, Step>): number {
   let total = 0
@@ -50,7 +56,7 @@ export function ActivityGroup({
 
   if (items.length === 1 && items[0].kind === 'tool') {
     const step = stepsByEventIndex.get(items[0].eventIndex)
-    if (step) return <StepRow step={step} />
+    if (step) return renderStep(step)
   }
 
   const patches = toolSteps.flatMap((step) => (step.patch ? [patchStats(step.patch)] : []))
@@ -80,7 +86,7 @@ export function ActivityGroup({
           {items.map((item) => {
             if (item.kind === 'tool') {
               const step = stepsByEventIndex.get(item.eventIndex)
-              return step ? <StepRow key={item.id} step={step} /> : null
+              return step ? renderStep(step, item.id) : null
             }
             const elapsed = typeof item.block.elapsed === 'number' && item.block.elapsed > 0
               ? formatDuration(item.block.elapsed * 1000)
