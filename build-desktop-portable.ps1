@@ -100,7 +100,19 @@ if (-not (Test-Path (Join-Path $ProjectRoot "web\node_modules"))) {
         if ($LASTEXITCODE -ne 0) { throw "安装前端依赖失败。" }
     } finally { Pop-Location }
 }
-Push-Location (Join-Path $ProjectRoot "web")
+# 每次构建前先清掉历史残留的 web\dist_old_*（clean-dist.mjs 隔离旧 chunk 的暂存目录），
+# 避免上一次构建中断或未满 60 秒的隔离目录堆积在 web\ 下。
+$WebDir = Join-Path $ProjectRoot "web"
+foreach ($oldDistDir in @(Get-ChildItem -LiteralPath $WebDir -Directory -Force -ErrorAction SilentlyContinue |
+    Where-Object { $_.Name -like "dist_old_*" })) {
+    $resolvedOldDist = [System.IO.Path]::GetFullPath($oldDistDir.FullName)
+    if (-not $resolvedOldDist.StartsWith($WebDir + [System.IO.Path]::DirectorySeparatorChar, [System.StringComparison]::OrdinalIgnoreCase)) {
+        throw "拒绝清理 web 目录之外的隔离产物：$resolvedOldDist"
+    }
+    Remove-TreeStrict -LiteralPath $resolvedOldDist
+    Write-Host "      [清理] 移除历史隔离产物：$($oldDistDir.Name)"
+}
+Push-Location $WebDir
 try {
     npm run build
     if ($LASTEXITCODE -ne 0) { throw "前端构建失败。" }
@@ -693,6 +705,39 @@ try {
 } finally {
     $zip.Dispose()
 }
+
+# ZIP 与 .sha256 均校验通过后才清理构建暂存：产物全部收在固定输出目录 $OutputDir 内，
+# dist\ 下只保留 cache\ 与 $OutputDir（符合 build-and-artifacts.md §9），不留 bun-server /
+# electron-runtime / temp 或 builder-debug.yml，也不留本轮 web\dist_old_* 隔离目录。
+foreach ($stagingDir in @(
+    @{ Path = $RuntimeDir; Name = "electron-runtime" },
+    @{ Path = (Join-Path $DistRoot "bun-server"); Name = "bun-server" },
+    @{ Path = $BuildTemp; Name = "temp" }
+)) {
+    $expectedStaging = Join-Path $DistRoot $stagingDir.Name
+    $resolvedStaging = [System.IO.Path]::GetFullPath($stagingDir.Path)
+    if ($resolvedStaging -ne [System.IO.Path]::GetFullPath($expectedStaging)) {
+        throw "拒绝清理非预期暂存目录：$resolvedStaging"
+    }
+    if (Test-Path -LiteralPath $resolvedStaging) {
+        Remove-TreeStrict -LiteralPath $resolvedStaging
+        Write-Host "      [清理] 移除构建暂存目录：dist\$($stagingDir.Name)"
+    }
+}
+$builderDebugYml = Join-Path $OutputDir "builder-debug.yml"
+if (Test-Path -LiteralPath $builderDebugYml -PathType Leaf) {
+    Remove-Item -LiteralPath $builderDebugYml -Force
+}
+foreach ($oldDistDir in @(Get-ChildItem -LiteralPath $WebDir -Directory -Force -ErrorAction SilentlyContinue |
+    Where-Object { $_.Name -like "dist_old_*" })) {
+    $resolvedOldDist = [System.IO.Path]::GetFullPath($oldDistDir.FullName)
+    if (-not $resolvedOldDist.StartsWith($WebDir + [System.IO.Path]::DirectorySeparatorChar, [System.StringComparison]::OrdinalIgnoreCase)) {
+        throw "拒绝清理 web 目录之外的隔离产物：$resolvedOldDist"
+    }
+    Remove-TreeStrict -LiteralPath $resolvedOldDist
+}
+Write-Host "      [清理] 构建后暂存与 dist_old_* 隔离目录已清空（保留 dist\cache 与 $OutputDirName）"
+
 Write-Host "[完成] $($artifact.FullName) ($([math]::Round($artifact.Length / 1MB, 1)) MB)"
 Write-Host "[校验] $checksumPath (SHA-256: $hash)"
 Write-Host "[数据] 启动后用户数据和 Chromium 缓存保存在程序旁的 data\ 目录。"
