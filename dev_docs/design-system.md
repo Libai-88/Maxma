@@ -17,16 +17,16 @@
 
 | token | 值 / 行高 | 用途 |
 | --- | --- | --- |
-| `text-micro` | 12px / 1.4 | 品牌字标、最小辅助标签（全站下限 12px） |
+| `text-micro` | max(12px, 12px × scale) / 1.4 | 品牌字标、最小辅助标签（compact 缩放也不低于 12px） |
 | `text-caption` | 13px / 1.45 | 起步卡说明、副文案、时间与计数 |
-| `text-meta` | 13px / 1.45 | 时间戳、标签、表格与行内信息 |
-| `text-ui` | 14px / 1.5 | 导航项、起步卡标题、按钮、菜单项、composer 底栏 |
-| `text-body` | 16px / 1.7 | 消息正文、用户气泡、输入框 textarea |
+| `text-meta` | 13px / 1.45 | 页分区说明、行内说明、标签、表格与行内信息 |
+| `text-ui` | 14px / 1.5 | 页面副标题 `.page-lede`、导航项、起步卡标题、按钮、菜单项、composer 底栏 |
+| `text-body` | 16px / 1.7 | 消息正文、统计值、用户气泡、输入框 textarea |
 | `text-code` | 13px / 1.6 | 代码块与行内代码（跟随 `--fs-code-scale`） |
-| `text-subtitle` | 17px / 1.35 | 面板内小节标题、卡片标题 |
-| `text-display` | 22px / 1.2 | 指标大数、紧凑标题 |
-| `text-section` | 18px / 1.25 | 页面分区标题 |
-| `text-title` | 32px / 1.18 | 页面级标题 |
+| `text-subtitle` | 17px / 1.35 | 空态副标题、面板内小节标题、卡片标题 |
+| `text-display` | 22px / 1.2 | 页面主章节标题 `.page-section-title`、指标/次级强调数 |
+| `text-section` | 18px / 1.25 | 卡片级小节标题（`.settings-block-title`）、扩展工具分组标题、指标诊断句 |
+| `text-title` | 32px / 1.18 | 页面级标题 `.page-title`、空态 Hero 主标题（跨视口不漂移）、KPI 大数 |
 | `text-hero` | 44px / 1.02 | 欢迎页与主视觉标题 |
 
 规则：
@@ -34,8 +34,8 @@
 - 不写 `text-[13.5px]` 等任意字号；确需新尺寸时先确认能否用现有档位或通过字重、间距解决。
 - Tailwind 内置 `text-xs` / `text-sm` 保留给 shadcn 基础组件。
 - 数字列、耗时、Token 数使用 `tabular-nums`。
-- **最小可读字号 12px**（`--text-micro` 即 12px）；`text-micro` 以下不得再出现低于 12px 的可见文字，`night-desk.css` 一律使用 `var(--text-*)` 而不写死 `0.6875rem/0.75rem/0.9375rem`。
-- **首页空态对齐契约**（v2.8.32）：`.kanna-shell .chat-column[data-empty="true"]` 定义 `--empty-content-max: clamp(680px, 48vw, 980px)` 与 `--empty-pad: clamp(20px, 4vw, 56px)`，Hero（含模型徽章 `EmptyContext`）、Composer 内盒（`.chat-input-inner`）与起步网格（`.welcome-screen`）共享同一内容盒宽度与水平内边距，三件套左右边缘像素级对齐；有消息时对话流 `.chat-thread`、输入框 `.chat-input-inner` 与下一步建议统一 `max-width: min(960px, 100%)`。
+- **最小可读字号 12px**（`--text-micro: max(12px, calc(0.75rem * var(--fs-ui-scale)))`，compact 下 `0.75rem×0.94=11.28px` 被地板托回 12px）；全站 CSS 的 `font-size` 一律写 `var(--text-*)`，禁止 `px`/`rem`/`calc`/`clamp` 字面量及 `var(--text-*, <rem fallback>)` 绕过写法（仅放行 `inherit` 与 markdown 内部相对 `em`）；`.page-title` 与空态 Hero `h2` 统一用 `var(--text-title)`，不写随视口宽度漂移的 `clamp()`。
+- **空态与会话共享几何契约**：`.kanna-shell .chat-column` 定义 `--chat-measure: 960px` 与 `--chat-gutter: clamp(16px, 4vw, 36px)`（视口 ≤900px 时 `--chat-gutter: 12px`）。Hero（`.empty-hero-heading`）、起步卡容器（`.kanna-shell .welcome-screen`）、对话流（`.chat-thread`）与输入框内盒（`.chat-input-inner`）统一 `max-width: var(--chat-measure)`，Hero/起步卡宽 `calc(100% - 2 * var(--chat-gutter))`，输入框水平 padding 同为 `var(--chat-gutter)`，空态→会话态输入框与标题容器左缘和宽度零跳变。`.chat-scroll` 使用 `scrollbar-gutter: stable both-edges` 预留滚动条槽位：宽屏/笔记本三容器完全像素重合，窄窗滚动条出现后对话流与输入框中心线保持重合（对话流让出两侧滚动条槽位，不得为消除槽位给输入框加 `overflow: hidden` 裁掉弹出菜单）。移动端 `.empty-context` 在 Hero 内宽 `100%`，不再二次内缩。
 - **起步卡规范**：`.welcome-screen` 使用 `.welcome-card`（图标徽章 + `.welcome-card-title` `--text-ui` 14px/600 + `.welcome-card-desc` `--text-caption` 13px 且 ≤14 字单行防孤字），宽屏 4 列、`max-width:1540px` 退为 2×2、`max-height:740px` 紧凑高度收敛；点击保持 `onStart(prompt)` 填入输入框并聚焦，不自动代发。
 - **三形态可读性**：紧凑小窗空态标题用 `text-display`（22px）、快捷行 `--text-ui`（14px）/`min-height:44px`；全屏 `.companion-full-controls` 固定在顶栏 `top:8px; right:210px`（避开「导入/+」右侧操作组与左下侧栏底部），纸面实体背景不加 `backdrop-filter`（全局 `backdrop-filter` 预算保持 10/10 内）。
 - 圆角只用 `--radius-sm/md/lg/xl/2xl/3xl/4xl`（6/10/16/24/32/40/48px）、守卫允许的小尺寸字面量 3/4/12 与胶囊值 999px；守卫的圆角判定集是 3/4/6/12/16/24/32/999/9999，其余一律走 token。
@@ -89,7 +89,7 @@ interactive     // transition-colors duration-fast ease-standard
 
 | 脚本 | 断言 |
 | --- | --- |
-| `web/scripts/check-type-scale.mjs` | 无任意字号/圆角字面量、`transition` 必须带时长、无 `shadow-*`；存量记在 `web/scripts/type-scale-baseline.json`，只准降 |
+| `web/scripts/check-type-scale.mjs` | TSX 无任意字号/圆角字面量，CSS `font-size` 必须 `var(--text-*)`（查 px/rem/calc/clamp 与 fallback 绕过），CSS 圆角归阶梯、`transition` 必须带时长、无 `shadow-*`；存量记在 `web/scripts/type-scale-baseline.json`，只准降 |
 | `web/scripts/check-css-weight.mjs` | 生效的 `backdrop-filter` 声明不超过 10 组 |
 | `web/scripts/check-spacing.mjs` | 自绘边框/底色容器的内边距下限 |
 | `web/scripts/check-hardcoded-colors.mjs` | `.tsx` 不含硬编码颜色与非语义调色板类 |

@@ -49,7 +49,7 @@ web/src/main.tsx
   -> pi AgentSession
 ```
 
-辅入口：`web/src/quick-chat/main.tsx` 是独立挂载的轻量聊天页，与主应用共享 store、主题与后端 API。
+辅入口：`web/src/quick-chat/main.tsx` 是独立挂载的轻量聊天页（根组件在 `web/src/quick-chat/QuickChatApp.tsx`，不经过主路由 `router.tsx`），与主应用共享 store、主题与后端 API。`MediaViewer` 弹窗保持 `React.lazy` 按需挂载，其状态由 `web/src/components/common/mediaViewerStore.ts` 独立持有；画布/演示 Agent 桥在 `sessionConnection.ts` 中改为事件触发时动态 `import()`。
 
 生成式 UI：模型回复中的 ` ```openui ` 围栏由 `web/src/genui/ChatGenUiBlock.tsx` 切分；文本段走 `StickerRichText`，围栏段走 OpenUI `Renderer`；`Query` 直连本机只读端点，按钮动作经 `actionHandler.ts` 白名单分发，写操作经 `@RequestWrite` 回到消息链路与审批门。
 
@@ -81,7 +81,7 @@ web/src/main.tsx
 - 动效体系：`motion` 15 提供共享布局胶囊（`KannaSidebar`、`components/ui/segmented-control.tsx`），弹簧参数集中在 `lib/motion-springs.ts`；全局按压回弹在 `lib/press-spring.ts`；三形态固定舞台形变数学在 `lib/surface-morph.ts`（与主进程 `desktop/electron/companion-window.cjs` 共用零初速弹簧曲线）与 `views/companion/CompanionRoot.tsx`。
 - 材质：`lib/material.ts` 管理 `paper`（默认）/ `liquid`，与主题正交。
 - 密度：`lib/density.ts` 管理 `comfortable` / `compact`，只影响纵向节奏。
-- 字号：`lib/typography.ts` 管理界面与代码各四档缩放，写入 `data-ui-scale` / `data-code-scale`；首帧由 `public/theme-boot.js` 同步。
+- 字号：`lib/typography.ts` 管理界面与代码各四档缩放，写入 `data-ui-scale` / `data-code-scale`；首帧由 `public/theme-boot.js` 同步。全站 CSS `font-size` 只用 `var(--text-*)`（`--text-micro` 有 12px 硬地板），页标题 `.page-title` 与空态主标题统一 `--text-title`(32px)；空态与会话共用 `--chat-measure`(960px) 与 `--chat-gutter`，防退化契约见 `web/tests/empty-state-layout.test.ts`。
 - 对话交互：`lib/turnActivity.ts` 把相邻思考与工具调用归组为可折叠活动；`lib/pendingInteractions.ts` 派生待处理审批、询问与计划，Kanna 壳层在输入器上方停靠并保留历史回执。
 - 设计守卫：`web/scripts/check-type-scale.mjs`、`check-css-weight.mjs`、`check-spacing.mjs`、`check-hardcoded-colors.mjs`；根脚本 `scripts/check-contrast.mjs`、`check-no-purple.mjs`、`check-chroma.mjs`、`check-accent-text.mjs`。规则见 [dev_docs/design-system.md](dev_docs/design-system.md)。
 
