@@ -5,9 +5,11 @@
  */
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { createHash } from "node:crypto";
 import { strToU8, zipSync } from "fflate";
 
 import { coworkArtifactSnapshotPath, type CoworkArtifact, type CoworkTask } from "./cowork-store";
+import { CoworkConflictError } from "./cowork-errors";
 import { renderCoworkPassportMarkdown, type CoworkTaskPassport } from "./cowork-passport";
 import {
   COWORK_PASSPORT_VERIFIER_FILENAME,
@@ -87,7 +89,9 @@ function readme(
     ...(sources.length ? sources.map((source) => `- ${source.label ?? source.path}（${source.kind}）：${source.path}`) : ["- 未记录外部来源"]),
     "",
     "## 说明",
-    "- 产物由 Maxma Cowork 在任务 staging 内生成；此包是只读快照。",
+    passport?.deck_review
+      ? "- 演示文稿来自工作台送审快照。"
+      : "- 产物由 Maxma Cowork 在任务 staging 内生成；此包是只读快照。",
     "- 需要回到原始任务时，请保留任务 ID 与源工作区路径。",
   ].join("\n");
 }
@@ -102,6 +106,7 @@ export function buildDeliveryPackage(
   task: CoworkTask,
   artifacts: CoworkArtifact[],
   passport?: CoworkTaskPassport,
+  acceptedArtifactId?: string,
 ): DeliveryPackage {
   if (artifacts.length === 0) throw new Error("任务还没有交付物，无法打包");
   const entries: Record<string, Uint8Array> = {};
@@ -110,21 +115,27 @@ export function buildDeliveryPackage(
   const latestByPath = new Map<string, CoworkArtifact>();
   for (const artifact of artifacts) {
     if (artifact.status === "deleted") continue;
+    if (acceptedArtifactId && artifact.id !== acceptedArtifactId) continue;
     const current = latestByPath.get(artifact.path);
     if (!current || artifact.version > current.version) latestByPath.set(artifact.path, artifact);
   }
   let index = 1;
   for (const artifact of latestByPath.values()) {
     const snapshot = coworkArtifactSnapshotPath(task.id, artifact.id, artifact.path);
-    const source = fs.existsSync(snapshot) ? snapshot : artifact.path;
+    const source = acceptedArtifactId || fs.existsSync(snapshot) ? snapshot : artifact.path;
     if (!fs.existsSync(source) || !fs.statSync(source).isFile()) continue;
     let name = path.basename(artifact.path);
     if (used.has(name)) name = `${index}-${name}`;
     index += 1;
     used.add(name);
-    entries[`artifacts/${name}`] = new Uint8Array(fs.readFileSync(source));
+    const bytes = fs.readFileSync(source);
+    if (acceptedArtifactId && createHash('sha256').update(bytes).digest('hex') !== artifact.sha256) {
+      throw new CoworkConflictError('已验收的演示文件校验失败');
+    }
+    entries[`artifacts/${name}`] = new Uint8Array(bytes);
     files.push(`artifacts/${name}`);
   }
+  if (acceptedArtifactId && files.length === 0) throw new CoworkConflictError('已验收的演示文件不可用');
   const sources = collectSources(task);
   entries["sources.json"] = strToU8(JSON.stringify({
     task_id: task.id,

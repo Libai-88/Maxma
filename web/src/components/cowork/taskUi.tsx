@@ -60,7 +60,7 @@ function statusDotTone(status: string): DotTone {
   if (status === 'completed' || status === 'review') return 'success'
   if (status === 'running' || status === 'planning') return 'primary'
   if (status === 'failed') return 'error'
-  if (status === 'awaiting_plan' || status === 'awaiting_approval') return 'warning'
+  if (status === 'awaiting_plan' || status === 'awaiting_approval' || status === 'changes_requested') return 'warning'
   return 'muted'
 }
 
@@ -108,6 +108,7 @@ export function ConnectBadge({ connection }: { connection: string }) {
 }
 
 export function TaskListItem({ task, active, onSelect }: { task: CoworkTask; active: boolean; onSelect: () => void }) {
+  const status = task.deck_changes_requested ? 'changes_requested' : task.status
   return (
     <button
       type="button"
@@ -119,8 +120,8 @@ export function TaskListItem({ task, active, onSelect }: { task: CoworkTask; act
       <div className="flex items-start justify-between gap-3">
         <span className="line-clamp-2 pr-1 text-ui font-medium leading-snug text-foreground">{task.title}</span>
         <span className="mt-0.5 flex shrink-0 items-center gap-1.5 font-mono text-micro text-muted-foreground">
-          <StatusDot tone={statusDotTone(task.status)} pulse={task.status === 'running' || task.status === 'planning'} />
-          {coworkStatusLabel(task.status)}
+          <StatusDot tone={statusDotTone(status)} pulse={status === 'running' || status === 'planning'} />
+          {coworkStatusLabel(status)}
         </span>
       </div>
       <div className="mt-1.5 flex items-center gap-2 font-mono text-micro text-muted-foreground">

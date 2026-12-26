@@ -32,6 +32,7 @@ import { deckToTemplatePack, saveCustomTemplatePack } from '@/lib/deckTemplateSt
 import { runbookSummary } from '@/lib/runbook'
 import { renderDeckSlide } from '@/lib/deckSnapshot'
 import { saveImageToLibrary, saveReferenceToLibrary } from '@/lib/assetActions'
+import { readFileAsDataUrl } from '@/lib/assetImage'
 import { buildDeckMaterialDraft } from './deckMaterial'
 import { isDeliverableImage } from '@/lib/assetLibrary'
 import { useTaskRunbooksStore } from '@/stores/taskRunbooks'; import { useRuntimeRunsStore } from '@/stores/runtimeRuns'
@@ -42,6 +43,7 @@ import { DeckInspector } from './DeckInspector'
 import { DeckStage } from './DeckStage'
 import { DeckSlideView } from './DeckSlideView'
 import { DeckPresenceBar } from './DeckPresenceBar'
+import { DeckReviewAction, DeckReviewNote, useDeckReview } from './DeckReviewAction'
 import { DeckSyncIndicator } from './DeckSyncIndicator'
 import { DeckTemplateGallery } from './DeckTemplateGallery'
 import { useAssetDelivery } from '../useAssetDelivery'
@@ -57,19 +59,11 @@ import { cn } from '@/lib/utils'
 
 const DECK_ANNOTATION_FILTER = { surface: 'deck' as const }
 
-function readFileAsDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '')
-    reader.onerror = () => reject(reader.error ?? new Error('读取图片失败'))
-    reader.readAsDataURL(file)
-  })
-}
-
 export function DeckPane({ sessionId }: WorkbenchPaneProps) {
   const sessionKey = normalizeDeckSessionKey(sessionId)
   const deckState = useDeck(sessionKey)
   const deck = deckState.deck
+  const { sessionId: reviewSession, review: deckReview } = useDeckReview(sessionId, deck?.id)
   const [panel, setPanel] = useState<'inspector' | 'present' | 'templates' | 'preflight' | null>(null)
   const [templateMode, setTemplateMode] = useState<'deck' | 'page'>('page')
   const [busy, setBusy] = useState('')
@@ -551,8 +545,13 @@ export function DeckPane({ sessionId }: WorkbenchPaneProps) {
           <Button variant="ghost" size="icon-xs" aria-label="导出 PPTX" title="导出 PPTX" disabled={busy === 'export'} onClick={() => void exportDeck()}>
             {busy === 'export' ? <Loader2 className="size-3.5 animate-spin" /> : <Download className="size-3.5" />}
           </Button>
+          {reviewSession && <DeckReviewAction key={`${reviewSession}:${deck.id}`} sessionId={reviewSession} deck={deck}
+            review={deckReview} disabled={Boolean(busy)} flush={deckState.agentController.flushCanonical}
+            onBlocked={() => setPanel('preflight')} onError={setError} />}
         </div>
       </header>
+
+      <DeckReviewNote review={deckReview} />
 
       <input
         ref={importRef}

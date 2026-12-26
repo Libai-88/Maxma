@@ -25,8 +25,8 @@ export function ArtifactsList({ artifacts, onDownload, onPreview, onExport, onDe
   artifacts: CoworkArtifact[]
   onDownload: (artifact: CoworkArtifact) => void
   onPreview: (artifact: CoworkArtifact) => void
-  onExport: (artifact: CoworkArtifact) => void
-  onDelete: (artifact: CoworkArtifact) => void
+  onExport?: (artifact: CoworkArtifact) => void
+  onDelete?: (artifact: CoworkArtifact) => void
 }) {
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
   if (artifacts.length === 0) {
@@ -64,7 +64,7 @@ export function ArtifactsList({ artifacts, onDownload, onPreview, onExport, onDe
               {['docx', 'xlsx', 'pptx'].includes(current.kind) && (
                 <Button variant="ghost" size="sm" onClick={() => onPreview(current)}>
                   <PencilLine className="size-3.5" aria-hidden />
-                  预览 / 选改
+                  {onExport ? '预览 / 选改' : '预览'}
                 </Button>
               )}
               {older.length > 0 && (
@@ -76,13 +76,13 @@ export function ArtifactsList({ artifacts, onDownload, onPreview, onExport, onDe
                 <Download className="size-3.5" aria-hidden />
                 下载
               </Button>
-              <Button variant="ghost" size="sm" onClick={() => onExport(current)} title="复制到源工作区，必须审批">
+              {onExport && <Button variant="ghost" size="sm" onClick={() => onExport(current)} title="复制到源工作区，必须审批">
                 <ShieldCheck className="size-3.5" aria-hidden />
                 导出
-              </Button>
-              <Button variant="ghost" size="icon-sm" aria-label={`删除 ${baseName(current.path)}`} onClick={() => onDelete(current)}>
+              </Button>}
+              {onDelete && <Button variant="ghost" size="icon-sm" aria-label={`删除 ${baseName(current.path)}`} onClick={() => onDelete(current)}>
                 <Trash2 className="size-3.5" aria-hidden />
-              </Button>
+              </Button>}
             </div>
             {open && older.length > 0 && (
               <ul className="ml-5 mt-1.5 border-l border-[var(--nd-rule)]">

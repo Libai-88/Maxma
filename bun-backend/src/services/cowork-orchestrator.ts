@@ -204,6 +204,7 @@ export class CoworkOrchestrator {
 
   async startTask(taskId: string): Promise<{ task: CoworkTask; run_id: string }> {
     const task = this.store.getTask(taskId);
+    if (this.store.deckReviews.forTask(taskId)) throw new CoworkConflictError("演示送审任务在原工作台修改");
     if (!["draft", "failed", "cancelled", "completed"].includes(task.status)) {
       throw new CoworkConflictError(`当前状态 ${task.status} 不能启动新运行`);
     }
@@ -230,6 +231,7 @@ export class CoworkOrchestrator {
     instruction: string;
   }): Promise<{ task: CoworkTask; run_id: string }> {
     const task = this.store.getTask(taskId);
+    if (this.store.deckReviews.forTask(taskId)) throw new CoworkConflictError("请返回原工作台修改演示");
     if (!["review", "completed", "failed"].includes(task.status)) {
       throw new CoworkConflictError(`当前状态 ${task.status} 不能发起结构化选改`);
     }
@@ -425,6 +427,7 @@ export class CoworkOrchestrator {
 
   async acceptTask(taskId: string): Promise<CoworkTask> {
     const task = this.store.getTask(taskId);
+    if (this.store.deckReviews.forTask(taskId)) throw new CoworkConflictError("请选择验收的演示版本");
     if (task.status !== "review") throw new CoworkConflictError(`当前状态 ${task.status} 不能验收`);
     const accepted = this.store.transitionTask(taskId, "completed");
     this.store.appendEvent(taskId, this.store.getLatestRun(taskId)?.id ?? null, "cowork.task.completed", {

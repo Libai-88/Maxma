@@ -27,6 +27,7 @@ export interface CoworkTask {
   created_at: string;
   updated_at: string;
   completed_at: string | null;
+  deck_changes_requested?: boolean;
 }
 
 export interface CoworkRun {
@@ -97,6 +98,19 @@ export interface CoworkTaskDetail {
   approvals: CoworkApproval[];
   events: CoworkEvent[];
   latest_run: CoworkRun | null;
+  deck_review?: CoworkDeckReview;
+}
+
+export interface CoworkDeckReview {
+  task_id: string;
+  source_session_id: string;
+  deck_id: string;
+  deck_revision: number;
+  artifact_id: string;
+  artifact_version: number;
+  task_status: CoworkTaskStatus;
+  state: 'pending' | 'returned' | 'accepted';
+  return_reason: string | null;
 }
 
 export interface CoworkProject {

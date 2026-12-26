@@ -3,7 +3,6 @@ import {
   Archive,
   Check,
   HardDrive,
-  History,
   Loader2,
   Pause,
   Play,
@@ -33,6 +32,7 @@ import {
 } from '@/stores/cowork'
 import type {
   CoworkArtifact,
+  CoworkDeckReview,
   CoworkEvent,
   CoworkFileBackup,
   CoworkModelRouteSummary,
@@ -46,6 +46,8 @@ import {
   StepIcon,
 } from './taskUi'
 import { CoworkArtifactStudio } from './CoworkArtifactStudio'
+import { CoworkDeckReviewPanel } from './CoworkDeckReviewPanel'
+import { EventLog } from './TaskEventLog'
 import { ArtifactsList, FileBackupsSection } from './TaskDetailArtifacts'
 import { TaskPassportCard } from './TaskPassportCard'
 import { ToolApprovalCard } from './ApprovalCards'
@@ -112,67 +114,6 @@ function routeBadgeText(payload: Record<string, unknown>): string {
   return `${provider} · ${model} · ${location} · ${costText}`
 }
 
-function describeEvent(event: CoworkEvent): string {
-  const payload = event.payload ?? parseCoworkJson(event.payload_json)
-  switch (event.type) {
-    case 'cowork.task.created': return '任务已创建'
-    case 'cowork.task.inputs.updated': return '任务输入已更新'
-    case 'cowork.schedule.created': return '定时任务已创建'
-    case 'cowork.schedule.triggered': return '定时任务已触发'
-    case 'cowork.schedule.skipped': return `定时任务已跳过：${payload.reason ?? ''}`.trim()
-    case 'cowork.schedule.failed': return `定时任务失败：${payload.error ?? ''}`.trim()
-    case 'cowork.run.started': return `开始第 ${payload.attempt ?? '?'} 次运行`
-    case 'cowork.plan.requested': return '已请求计划，等待模型提交'
-    case 'cowork.plan.proposed': return '计划已提交，等待批准'
-    case 'cowork.plan.approved': return '计划已批准'
-    case 'cowork.plan.rejected': return '计划被拒绝'
-    case 'cowork.plan.completed': return '计划阶段完成'
-    case 'cowork.approval.requested': return `请求${payload.kind === 'plan' ? '计划' : '操作'}审批`
-    case 'cowork.approval.resolved': return `审批已处理：${payload.status ?? ''}`
-    case 'cowork.steps.updated': return `步骤更新${payload.count ? `（${payload.count} 项）` : ''}`
-    case 'cowork.tool.started': return `调用工具 ${payload.tool_name ?? ''}`.trim()
-    case 'cowork.tool.completed': return `工具完成 ${payload.tool_name ?? ''}`.trim()
-    case 'cowork.tool.failed': return `工具失败 ${payload.tool_name ?? ''}`.trim()
-    case 'cowork.tool.decided': return `工具审批：${payload.decision ?? payload.status ?? ''}`
-    case 'cowork.artifact.created': return `生成产物 ${payload.path ? baseName(String(payload.path)) : ''}`.trim()
-    case 'cowork.artifact.exported': return `产物已导出 ${payload.path ? baseName(String(payload.path)) : ''}`.trim()
-    case 'cowork.artifact.deleted': return `产物已移入回收站 ${payload.path ? baseName(String(payload.path)) : ''}`.trim()
-    case 'cowork.file.restored': return '文件已从备份恢复'
-    case 'cowork.model.routed': return `模型路由：${payload.provider_label ?? payload.provider_id ?? ''} · ${payload.model ?? ''}`.trim()
-    case 'cowork.approval.batch': return '低风险只读操作已批量批准'
-    case 'cowork.answer': return 'Agent 回复已记录'
-    case 'cowork.run.paused': return '任务已暂停'
-    case 'cowork.run.resumed': return '任务已恢复'
-    case 'cowork.run.interrupted': return '应用重启，任务已转为暂停'
-    case 'cowork.run.completed': return '运行完成，等待验收'
-    case 'cowork.run.failed': return `运行失败：${payload.error ?? ''}`.trim()
-    case 'cowork.run.cancelled': return '任务已取消'
-    case 'cowork.task.completed': return '任务已验收完成'
-    case 'cowork.agent.error': return `Agent 错误：${payload.message ?? ''}`.trim()
-    default: return event.type
-  }
-}
-
-function EventLog({ events }: { events: CoworkEvent[] }) {
-  if (events.length === 0) return <p className="px-4 py-5 text-sm text-muted-foreground">还没有运行事件。</p>
-  const last = events.slice(-20)
-  return (
-    <ul>
-      {last.map((event) => (
-        <li key={event.id} className="flex items-start gap-2.5 border-b border-[var(--nd-rule)] py-2.5 last:border-b-0">
-          <History className="mt-0.5 size-3 shrink-0 text-muted-foreground" aria-hidden />
-          <div className="min-w-0 flex-1">
-            <p className="text-meta leading-relaxed text-foreground">{describeEvent(event)}</p>
-            <p className="mt-0.5 font-mono text-micro text-muted-foreground">
-              #{event.id} <span aria-hidden>·</span> {new Date(event.created_at).toLocaleTimeString('zh-CN')}
-            </p>
-          </div>
-        </li>
-      ))}
-    </ul>
-  )
-}
-
 function DetailActions({ onAccept, onPackage, hasArtifacts, handoffRecovery, quiet = false }: {
   onAccept: () => void
   onPackage: () => void
@@ -181,6 +122,7 @@ function DetailActions({ onAccept, onPackage, hasArtifacts, handoffRecovery, qui
   quiet?: boolean
 }) {
   const task = useCoworkStore((state) => state.detail?.task ?? null)
+  const deckReview = useCoworkStore((state) => state.detail?.deck_review)
   const action = useCoworkStore((state) => state.action)
   const runTask = useCoworkStore((state) => state.runTask)
   const pauseTask = useCoworkStore((state) => state.pauseTask)
@@ -191,11 +133,11 @@ function DetailActions({ onAccept, onPackage, hasArtifacts, handoffRecovery, qui
   const [routeError, setRouteError] = useState('')
   if (!task) return null
   const busy = Boolean(action)
-  const canStart = ['draft', 'failed', 'cancelled'].includes(task.status)
+  const canStart = !deckReview && ['draft', 'failed', 'cancelled'].includes(task.status)
   const canPause = ['planning', 'awaiting_plan', 'running', 'awaiting_approval'].includes(task.status)
   const canResume = task.status === 'paused'
   const canCancel = !['completed', 'cancelled'].includes(task.status)
-  const canAccept = task.status === 'review'
+  const canAccept = task.status === 'review' && (!deckReview || deckReview.state === 'pending')
   const needsCloudConfirm = task.data_policy !== 'local_only'
   const taskId = task.id
   const objectiveChars = task.objective.length
@@ -344,6 +286,7 @@ export function TaskDetail({
   const [objectiveExpanded, setObjectiveExpanded] = useState(false)
   const [planDecision, setPlanDecision] = useState<LocalPlanDecision | null>(null)
   const titleRef = useRef<HTMLHeadingElement | null>(null)
+  const acceptTarget = useRef<{ taskId: string; deckReview?: CoworkDeckReview } | null>(null)
   const detailArtifacts = detail?.artifacts
 
   useEffect(() => {
@@ -356,13 +299,13 @@ export function TaskDetail({
   // 否则 Agent 写入新版本后，用户仍盯着旧字节。
   useEffect(() => {
     setStudio((current) => {
-      if (!current) return current
+      if (!current || detail?.deck_review) return current
       const latest = (detailArtifacts ?? [])
         .filter((artifact) => artifact.path === current.path)
         .sort((a, b) => b.version - a.version)[0]
       return latest && latest.id !== current.id ? latest : current
     })
-  }, [detailArtifacts])
+  }, [detailArtifacts, detail?.deck_review])
 
   // 产物弹层打开期间补一个低频对账：SSE 断线/重启后可能没有新事件可推；连接正常（open）
   // 时事件会到，不必每 2 秒问一次——轮询只在没连上时兜底。
@@ -375,6 +318,7 @@ export function TaskDetail({
   function openAccept(): void {
     if (!detail) return
     const { task } = detail
+    acceptTarget.current = { taskId: task.id, deckReview: detail.deck_review }
     setMemoryDraft(`${task.title}：${task.objective}`.slice(0, 2000))
     setWriteMemory(Boolean(task.project_id))
     setAcceptError('')
@@ -383,11 +327,12 @@ export function TaskDetail({
   }
 
   async function confirmAccept(): Promise<void> {
-    if (!detail || acceptBusy) return
+    const target = acceptTarget.current
+    if (!detail || !target || target.taskId !== detail.task.id || acceptBusy) return
     setAcceptBusy(true)
     setAcceptError('')
     try {
-      await acceptTask()
+      await acceptTask(target.taskId, target.deckReview?.artifact_id)
       let note = '任务已验收完成。'
       if (writeMemory && detail.task.project_id && memoryDraft.trim()) {
         try {
@@ -503,7 +448,8 @@ export function TaskDetail({
     )
   }
 
-  const { task, steps, artifacts, events, latest_run: latestRun } = detail
+  const { task, steps, artifacts, events, latest_run: latestRun, deck_review: deckReview } = detail
+  const reviewArtifact = artifacts.find((artifact) => artifact.id === deckReview?.artifact_id)
   const detailTab = selectedTab ?? (artifacts.length ? 'artifacts' : 'steps')
   const pending = pendingApprovals(detail)
   const routeEvent = parseRouteEvent(events)
@@ -521,7 +467,7 @@ export function TaskDetail({
       <header className={cn('nd-case', isPlanReview && 'plan-review-case')}>
         <div className="nd-case-head">
           <div className="nd-case-kicker">
-            <StatusPill status={task.status} />
+            <StatusPill status={task.status === 'review' && deckReview?.state === 'returned' ? 'changes_requested' : task.status} />
             <ConnectBadge connection={connection} />
             {!isPlanReview && (
               <span className="inline-flex items-center gap-1.5">
@@ -554,7 +500,7 @@ export function TaskDetail({
             <DetailActions
               onAccept={openAccept}
               onPackage={() => void downloadPackage()}
-              hasArtifacts={artifacts.length > 0 && !packageBusy}
+              hasArtifacts={artifacts.length > 0 && !packageBusy && (!deckReview || deckReview.state === 'accepted')}
               handoffRecovery={Boolean(recoveryNotice && task.status === 'draft')}
               quiet={isPlanReview}
             />
@@ -567,6 +513,9 @@ export function TaskDetail({
           </p>
         )}
       </header>
+
+      {deckReview && reviewArtifact && <CoworkDeckReviewPanel key={task.id} review={deckReview}
+        onPreview={() => setStudio(reviewArtifact)} onReturn={refreshDetail} />}
 
       {recoveryNotice && task.status === 'draft' && (
         <p role="status" className="handoff-recovery-note">
@@ -692,8 +641,8 @@ export function TaskDetail({
             artifacts={artifacts}
             onDownload={onDownload}
             onPreview={setStudio}
-            onExport={(artifact) => void exportArtifact(artifact)}
-            onDelete={(artifact) => void deleteArtifact(artifact)}
+            onExport={deckReview ? undefined : (artifact) => void exportArtifact(artifact)}
+            onDelete={deckReview ? undefined : (artifact) => void deleteArtifact(artifact)}
           />
         )}
         {detailTab === 'backups' && (
@@ -745,9 +694,11 @@ export function TaskDetail({
       <Dialog open={acceptOpen} onOpenChange={setAcceptOpen}>
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>
-            <DialogTitle>验收并写入项目记忆</DialogTitle>
+            <DialogTitle>{acceptTarget.current?.deckReview ? '验收演示文稿' : '验收并写入项目记忆'}</DialogTitle>
             <DialogDescription>
-              {task.project_id
+              {acceptTarget.current?.deckReview
+                ? `确认验收文稿修订 ${acceptTarget.current.deckReview.deck_revision} 的产物 v${acceptTarget.current.deckReview.artifact_version}。`
+                : task.project_id
                 ? '验收会把任务标记为完成；只有你勾选并确认，摘要才会写入项目记忆。'
                 : '这个任务不属于项目，验收后不会写入项目记忆。'}
             </DialogDescription>
@@ -792,6 +743,7 @@ export function TaskDetail({
         <CoworkArtifactStudio
           taskId={task.id}
           artifact={studio}
+          readOnly={Boolean(deckReview)}
           onClose={() => setStudio(null)}
         />
       )}

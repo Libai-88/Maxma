@@ -9,6 +9,8 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import type { Hono } from "hono";
+import type { CoworkDeckReview } from "../src/services/cowork-store-types";
+import { strFromU8, unzipSync } from "fflate";
 
 import { makeTempDataDir, removeTempDataDir } from "./_helpers/tmp";
 import { authHeaderFor } from "./_helpers/auth";
@@ -57,6 +59,89 @@ async function makeApp(): Promise<Hono> {
 }
 
 describe("Cowork REST", () => {
+  test("工作台演示送审、退回、重新提交和验收都绑定到原修订的 PPTX", async () => {
+    const { createCoworkRoutes } = await import("../src/routes/cowork");
+    const { CoworkStore, coworkArtifactSnapshotPath } = await import("../src/services/cowork-store");
+    const { initializeDatabase } = await import("../src/db/core");
+    const { loadDeckDocument, saveDocument, deleteSessionDocuments } = await import("../../bun-sidecar/src/store/doc-store");
+    const { closeAgentStoreDbs } = await import("../../bun-sidecar/src/store/agent-store");
+    const { runDeckHeadless } = await import("../../bun-sidecar/src/deck/headless");
+    initializeDatabase();
+    let store = new CoworkStore();
+    let sessionAvailable = true;
+    const sessionId = "deck-review-test";
+    const routes = createCoworkRoutes({ store: () => store, enabled: () => true,
+      deckSourceSession: (id) => id === sessionId && sessionAvailable ? { cwd: workspace } : undefined,
+      orchestrator: () => { throw new Error("演示验收不能创建 Cowork 运行"); },
+    });
+    const env = { server: { requestIP: () => ({ address: '127.0.0.1' }) } };
+    const request = (url: string, body?: object) => routes.request(url, body ? { method: 'POST', body: JSON.stringify(body) } : undefined, env);
+    try {
+      expect((await runDeckHeadless({ sessionId, sendEvent: () => {} }, 'create', {
+        title: '项目周报', slides: [{ layout: 'bullets', title: '第一版结论', bullets: ['按期交付'] }],
+      })).ok).toBe(true);
+      const doc = loadDeckDocument(sessionId)!;
+      expect(doc.id).not.toBe(doc.payload.id);
+      const packet = { session_id: sessionId, deck_id: doc.payload.id, deck_revision: doc.revision };
+      const submit = '/api/cowork/deck-submissions';
+      const remote = { server: { requestIP: () => ({ address: '192.0.2.1' }) } };
+      expect((await routes.request(submit, { method: 'POST', body: JSON.stringify(packet) }, remote)).status).toBe(403);
+      expect((await request(submit, { ...packet, deck_revision: doc.revision + 1 })).status).toBe(409);
+      expect(store.listTasks()).toHaveLength(0);
+      const results = await Promise.all([request(submit, packet), request(submit, packet)]);
+      const readReview = async (response: Response) => (await response.json() as { review: CoworkDeckReview }).review;
+      const [first, retry] = (await Promise.all(results.map(readReview))) as [CoworkDeckReview, CoworkDeckReview];
+      expect(first).toEqual(retry);
+      expect(first).toMatchObject({ state: 'pending', artifact_version: 1, deck_revision: doc.revision });
+      expect(store.listTasks()).toHaveLength(1);
+      const task = `/api/cowork/tasks/${first.task_id}`;
+      expect(store.getTaskDetail(first.task_id).runs).toHaveLength(0);
+      expect((await request(`${task}/package`)).status).toBe(409);
+      expect((await request(`${task}/accept`, {})).status).toBe(400);
+      const file = (id: string) => request(`${task}/artifacts/${id}/file`);
+      const oldBytes = new Uint8Array(await (await file(first.artifact_id)).arrayBuffer());
+      expect(strFromU8(unzipSync(oldBytes)['ppt/slides/slide1.xml']!)).toContain('第一版结论');
+      const changedPayload = JSON.parse(JSON.stringify(doc.payload).replace('第一版结论', '第二版结论'));
+      expect(saveDocument({ sessionId, kind: 'deck', payload: changedPayload, baseRevision: doc.revision }).saved).toBe(true);
+      const nextPacket = { ...packet, deck_revision: doc.revision + 1 };
+      expect((await request(submit, nextPacket)).status).toBe(409);
+      expect((await request(`${task}/deck-return`, { artifact_id: first.artifact_id, reason: '补上交付验证' })).status).toBe(200);
+      expect(store.listTasks()[0]?.deck_changes_requested).toBe(true);
+      expect((await request(`${task}/accept`, { artifact_id: first.artifact_id })).status).toBe(409);
+      const second = await readReview(await request(submit, nextPacket));
+      expect(second).toMatchObject({ task_id: first.task_id, artifact_version: 2, state: 'pending' });
+      const currentArtifact = store.getTaskDetail(first.task_id).artifacts.find((item) => item.id === second.artifact_id)!;
+      const snapshot = coworkArtifactSnapshotPath(first.task_id, second.artifact_id, currentArtifact.path);
+      const currentBytes = fs.readFileSync(snapshot);
+      fs.writeFileSync(snapshot, 'invalid PPTX');
+      expect((await request(`${task}/accept`, { artifact_id: second.artifact_id })).status).toBe(409);
+      expect(store.getTask(first.task_id).status).toBe('review');
+      fs.writeFileSync(snapshot, currentBytes);
+      expect((await request(`${task}/accept`, { artifact_id: first.artifact_id })).status).toBe(409);
+      const decisions = await Promise.all([
+        request(`${task}/accept`, { artifact_id: second.artifact_id }),
+        request(`${task}/deck-return`, { artifact_id: second.artifact_id, reason: '旧窗口再退回' }),
+      ]);
+      expect(decisions.map((res) => res.status)).toEqual([200, 409]);
+      store.close();
+      store = new CoworkStore();
+      sessionAvailable = false;
+      deleteSessionDocuments(sessionId);
+      const delivered = await request(`${task}/package`);
+      expect(delivered.status).toBe(200);
+      const zip = unzipSync(new Uint8Array(await delivered.arrayBuffer()));
+      const passport = JSON.parse(strFromU8(zip['MAXMA-PASSPORT.json']!));
+      expect(passport.deck_review).toEqual({ deck_revision: nextPacket.deck_revision, artifact_version: 2, state: 'accepted' });
+      expect(passport.artifacts.items).toHaveLength(1);
+      const pptx = zip['artifacts/演示文稿.pptx']!;
+      expect(strFromU8(unzipSync(pptx)['ppt/slides/slide1.xml']!)).toContain('第二版结论');
+      expect(new Uint8Array(await (await file(first.artifact_id)).arrayBuffer())).toEqual(oldBytes);
+    } finally {
+      store.close();
+      closeAgentStoreDbs();
+    }
+  });
+
   test("通知流跨任务推送、重连按游标补发且不透传事件原始参数", async () => {
     const { createCoworkRoutes } = await import("../src/routes/cowork");
     const { CoworkStore } = await import("../src/services/cowork-store");

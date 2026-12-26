@@ -32,10 +32,11 @@ function selectionLabel(selection: OfficeSelection | null): string {
   return `选中 ${selection.text.length} 字`
 }
 
-export function CoworkArtifactStudio({ taskId, artifact, onClose }: {
+export function CoworkArtifactStudio({ taskId, artifact, onClose, readOnly = false }: {
   taskId: string
   artifact: CoworkArtifact
   onClose: () => void
+  readOnly?: boolean
 }) {
   const reviseTask = useCoworkStore((state) => state.reviseTask)
   const action = useCoworkStore((state) => state.action)
@@ -96,23 +97,23 @@ export function CoworkArtifactStudio({ taskId, artifact, onClose }: {
             <span className="text-caption font-normal text-muted-foreground">v{artifact.version}</span>
           </DialogTitle>
           <DialogDescription>
-            只读预览。选中一段文字或点一个单元格，写下要改什么；提交后 Agent 先给计划，批准后才写入，旧版本会保留。
+            {readOnly ? '送审版本的只读预览。' : '只读预览。选中一段文字或点一个单元格，写下要改什么；提交后 Agent 先给计划，批准后才写入，旧版本会保留。'}
           </DialogDescription>
         </DialogHeader>
 
-        <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 px-5 pb-4 lg:grid-cols-[minmax(0,1fr)_320px]">
+        <div className={`grid min-h-0 flex-1 grid-cols-1 gap-4 px-5 pb-4 ${readOnly ? '' : 'lg:grid-cols-[minmax(0,1fr)_320px]'}`}>
           <div className="flex min-h-0 flex-col border-y border-[var(--nd-rule-strong)] bg-[var(--nd-paper)] p-3">
             {loading && <div className="flex flex-1 items-center justify-center gap-2 font-mono text-micro text-muted-foreground"><Loader2 className="size-3.5 animate-spin" />正在读取产物预览…</div>}
             {error && <div className="flex flex-1 items-center justify-center p-4 font-mono text-micro text-destructive">{error}</div>}
             {!loading && !error && blob && format && (
-              <OfficePreview format={format} blob={blob} name={baseName(artifact.path)} onSelection={setSelection} />
+              <OfficePreview format={format} blob={blob} name={baseName(artifact.path)} onSelection={readOnly ? undefined : setSelection} />
             )}
             {!loading && !error && (!format || !blob) && (
               <div className="flex flex-1 items-center justify-center text-caption text-muted-foreground">这个产物类型暂不支持可视化选改。</div>
             )}
           </div>
 
-          <div className="flex min-h-0 flex-col gap-3 border-l border-[var(--nd-rule)] pl-4">
+          {!readOnly && <div className="flex min-h-0 flex-col gap-3 border-l border-[var(--nd-rule)] pl-4">
             <div className="border-b border-[var(--nd-rule)] pb-3">
               <p className="flex items-center gap-1.5 font-mono text-micro text-muted-foreground">
                 <MousePointer2 className="size-3.5 text-link" aria-hidden />
@@ -143,15 +144,15 @@ export function CoworkArtifactStudio({ taskId, artifact, onClose }: {
             <div className="rounded-md bg-muted/45 px-3 py-2 text-caption text-muted-foreground">
               选改只替换选区，不重写整份文件；DOCX/PPTX 会保留其余段落、版式和项目符号。选区在当前版本中必须唯一，否则 Agent 会要求收窄选区。
             </div>
-          </div>
+          </div>}
         </div>
 
         <DialogFooter className="shrink-0">
-          <Button variant="outline" onClick={onClose} disabled={busy}>取消</Button>
-          <Button onClick={() => void submit()} disabled={!canSubmit}>
+          <Button variant="outline" onClick={onClose} disabled={busy}>{readOnly ? '关闭' : '取消'}</Button>
+          {!readOnly && <Button onClick={() => void submit()} disabled={!canSubmit}>
             {busy ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : <Send className="size-3.5" aria-hidden />}
             发起选改
-          </Button>
+          </Button>}
         </DialogFooter>
       </DialogContent>
     </Dialog>

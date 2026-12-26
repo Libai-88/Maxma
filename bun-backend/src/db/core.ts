@@ -21,7 +21,7 @@ export function dbPath(): string {
   return path.join(getApiDataDir(), "maxma.db");
 }
 
-export const SCHEMA_VERSION = 16;
+export const SCHEMA_VERSION = 17;
 
 type Migration = string | ((conn: Database) => void);
 
@@ -492,6 +492,19 @@ export const SCHEMA_MIGRATIONS: Migration[] = [
   migrateV15MetricsSnapshots,
   // v16: 渠道健康状态与活动事件落库。两者此前都只在内存里，重启即失。
   migrateV16PersistentObservability,
+  `CREATE TABLE IF NOT EXISTS cowork_deck_submissions (
+    artifact_id TEXT PRIMARY KEY REFERENCES cowork_artifacts(id) ON DELETE CASCADE,
+    task_id TEXT NOT NULL REFERENCES cowork_tasks(id) ON DELETE CASCADE,
+    source_session_id TEXT NOT NULL,
+    deck_id TEXT NOT NULL,
+    deck_revision INTEGER NOT NULL,
+    state TEXT NOT NULL CHECK (state IN ('pending', 'returned', 'accepted')),
+    return_reason TEXT,
+    UNIQUE (source_session_id, deck_id, deck_revision)
+  );
+  CREATE INDEX IF NOT EXISTS idx_cowork_deck_submissions_task
+    ON cowork_deck_submissions(task_id, deck_revision DESC);
+  INSERT OR IGNORE INTO schema_version (version, applied_at) VALUES (17, julianday('now'));`,
 ];
 
 let initializedForPath: string | null = null;

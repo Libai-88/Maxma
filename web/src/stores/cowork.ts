@@ -39,6 +39,7 @@ export const COWORK_STATUS_LABELS: Record<string, string> = {
   awaiting_approval: '待批准操作',
   paused: '已暂停',
   review: '待验收',
+  changes_requested: '待修改',
   completed: '已完成',
   failed: '失败',
   cancelled: '已取消',
@@ -134,7 +135,7 @@ interface CoworkState {
   pauseTask: () => Promise<void>
   resumeTask: () => Promise<void>
   cancelTask: () => Promise<void>
-  acceptTask: () => Promise<void>
+  acceptTask: (taskId: string, artifactId?: string) => Promise<void>
   reviseTask: (input: {
     artifact_id: string
     instruction: string
@@ -485,13 +486,15 @@ export const useCoworkStore = create<CoworkState>()((set, get) => {
       await get().fetchTasks()
     }),
 
-    acceptTask: () => withAction('accept', async () => {
-      const id = get().selectedId
-      if (!id) return
-      await api.acceptCoworkTask(id)
-      await get().refreshDetail()
-      await get().fetchTasks()
-    }),
+    acceptTask: async (taskId, artifactId) => {
+      if (get().action || get().selectedId !== taskId) throw new Error('验收任务已变化，请重新打开确认')
+      set({ action: 'accept', error: '' })
+      try {
+        await api.acceptCoworkTask(taskId, artifactId)
+        await get().refreshDetail()
+        await get().fetchTasks()
+      } finally { set({ action: '' }) }
+    },
 
     reviseTask: (input) => withAction('revise', async () => {
       const id = get().selectedId

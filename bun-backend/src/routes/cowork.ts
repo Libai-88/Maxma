@@ -35,12 +35,15 @@ import { CoworkOrchestrator } from "../services/cowork-orchestrator";
 import { normalizeModelProfile, resolveCoworkModelRoute, type CoworkModelRoute } from "../services/cowork-model";
 import { trimText } from "../services/cowork-store-support";
 import type { CoworkNotice } from "../services/cowork-activity-store";
+import { createCoworkDeckReviewRoutes } from "./cowork-deck-reviews";
+import { requestIsLoopback } from "../middleware/loopback";
 
 export interface CoworkRoutesDeps {
   /** 懒加载：只有真正访问 Cowork 路由时才打开任务库连接。 */
   store: () => CoworkStore;
   orchestrator: () => CoworkOrchestrator;
   enabled: () => boolean;
+  deckSourceSession?: (sessionId: string) => { cwd?: string } | undefined;
 }
 
 interface EventView extends CoworkEvent {
@@ -80,6 +83,7 @@ export function createCoworkRoutes(deps: CoworkRoutesDeps): Hono {
   const enabled = () => deps.enabled();
   const getStore = () => deps.store();
   const getOrchestrator = () => deps.orchestrator();
+  app.route('/', createCoworkDeckReviewRoutes(deps));
 
   app.get("/api/cowork/health", (c) => {
     const isEnabled = enabled();
@@ -301,7 +305,16 @@ export function createCoworkRoutes(deps: CoworkRoutesDeps): Hono {
 
   app.post("/api/cowork/tasks/:id/accept", async (c) => {
     try {
-      const task = await getOrchestrator().acceptTask(c.req.param("id"));
+      const taskId = c.req.param("id");
+      const reviews = getStore().deckReviews;
+      if (reviews.forTask(taskId)) {
+        if (!requestIsLoopback(c)) return c.json({ detail: '演示验收仅允许本机访问' }, 403);
+        const body = await c.req.json().catch(() => null);
+        const artifactId = trimText(body?.artifact_id, 200);
+        if (!artifactId) throw new CoworkValidationError('请选择验收的演示版本');
+        return c.json({ task: reviews.accept(taskId, artifactId) });
+      }
+      const task = await getOrchestrator().acceptTask(taskId);
       return c.json({ task });
     } catch (err) {
       return coworkErrorResponse(c, err, 500);
@@ -367,7 +380,7 @@ export function createCoworkRoutes(deps: CoworkRoutesDeps): Hono {
         throw new CoworkNotFoundError("交付物不在任务 staging 内");
       }
       const snapshot = coworkArtifactSnapshotPath(task.id, artifact.id, artifact.path);
-      const filePath = fs.existsSync(snapshot) ? snapshot : artifact.path;
+      const filePath = getStore().deckReviews.forTask(task.id) || fs.existsSync(snapshot) ? snapshot : artifact.path;
       if (!fs.existsSync(filePath) || !fs.statSync(filePath).isFile()) {
         throw new CoworkNotFoundError("交付物文件已不存在");
       }
@@ -394,6 +407,7 @@ export function createCoworkRoutes(deps: CoworkRoutesDeps): Hono {
   app.post("/api/cowork/tasks/:id/artifacts/:artifactId/export", async (c) => {
     try {
       const task = getStore().getTask(c.req.param("id"));
+      if (getStore().deckReviews.forTask(task.id)) throw new CoworkConflictError('请从演示验收任务下载交付包');
       const artifact = getStore().getTaskDetail(task.id).artifacts
         .find((item: CoworkArtifact) => item.id === c.req.param("artifactId"));
       if (!artifact) throw new CoworkNotFoundError("交付物不存在");
@@ -422,6 +436,7 @@ export function createCoworkRoutes(deps: CoworkRoutesDeps): Hono {
   app.post("/api/cowork/tasks/:id/artifacts/:artifactId/delete", async (c) => {
     try {
       const task = getStore().getTask(c.req.param("id"));
+      if (getStore().deckReviews.forTask(task.id)) throw new CoworkConflictError('演示送审版本需保留用于验收');
       const artifact = getStore().getTaskDetail(task.id).artifacts
         .find((item: CoworkArtifact) => item.id === c.req.param("artifactId"));
       if (!artifact) throw new CoworkNotFoundError("交付物不存在");
@@ -446,8 +461,10 @@ export function createCoworkRoutes(deps: CoworkRoutesDeps): Hono {
     try {
       const task = getStore().getTask(c.req.param("id"));
       const detail = getStore().getTaskDetail(task.id);
+      const review = detail.deck_review;
+      if (review && review.state !== 'accepted') throw new CoworkConflictError('请先验收演示文稿');
       const passport = buildCoworkTaskPassportBundle(detail).passport;
-      const pkg = buildDeliveryPackage(task, detail.artifacts, passport);
+      const pkg = buildDeliveryPackage(task, detail.artifacts, passport, review?.artifact_id);
       const encoded = encodeURIComponent(pkg.filename);
       return new Response(pkg.bytes, {
         headers: {

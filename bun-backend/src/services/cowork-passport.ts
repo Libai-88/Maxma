@@ -124,6 +124,11 @@ export interface CoworkTaskPassport {
   };
   route: CoworkPassportRoute | null;
   approvals: CoworkPassportApprovals;
+  deck_review?: {
+    deck_revision: number;
+    artifact_version: number;
+    state: 'pending' | 'returned' | 'accepted';
+  };
   artifacts: {
     count: number;
     total_bytes: number;
@@ -348,7 +353,8 @@ export function buildCoworkTaskPassport(detail: CoworkTaskDetail): CoworkTaskPas
   const task = detail.task;
   const modelPolicy = parseObject(task.model_policy_json);
   const latestRun = detail.latest_run ?? detail.runs[detail.runs.length - 1] ?? null;
-  const currentArtifacts = latestArtifacts(detail.artifacts);
+  const review = detail.deck_review;
+  const currentArtifacts = review ? detail.artifacts.filter((artifact) => artifact.id === review.artifact_id) : latestArtifacts(detail.artifacts);
   const artifactItems = currentArtifacts.map((artifact) => ({
     name: path.basename(artifact.path),
     path: artifact.path,
@@ -394,6 +400,9 @@ export function buildCoworkTaskPassport(detail: CoworkTaskDetail): CoworkTaskPas
     },
     route: routeFromPayload(latestRoutePayload(detail.events), task.data_policy),
     approvals: approvalSummary(detail.approvals),
+    ...(review ? { deck_review: {
+      deck_revision: review.deck_revision, artifact_version: review.artifact_version, state: review.state,
+    } } : {}),
     artifacts: {
       count: artifactItems.length,
       total_bytes: artifactItems.reduce((total, item) => total + item.size_bytes, 0),
@@ -471,6 +480,11 @@ export function renderCoworkPassportMarkdown(passport: CoworkTaskPassport): stri
     "",
     "## 交付物",
     "",
+    ...(passport.deck_review ? [
+      `- 演示文稿修订 ${passport.deck_review.deck_revision} · 产物 v${passport.deck_review.artifact_version} · ${
+        { pending: '待验收', returned: '已退回', accepted: '已验收' }[passport.deck_review.state]}`,
+      "",
+    ] : []),
     ...(artifacts.length
       ? [
           "| 文件 | 版本 | 大小 | SHA-256 |",

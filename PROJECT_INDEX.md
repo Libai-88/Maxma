@@ -120,6 +120,7 @@ web/src/main.tsx
 - 表情：`routes/stickers.ts`、`sticker-upload.ts`、`sticker-favorites.ts`、`stickers/`（服务 `service.ts`、统一解析与在线缓存飞轮 `resolve.ts`、构建、市场、迁移、兼容层）。在线源为 memecub，接口 `POST /api/stickers/resolve` 与 `/api/stickers/online/{status,search,import}`；详见 [dev_docs/sticker-system.md](dev_docs/sticker-system.md)。
 - Cowork：`routes/cowork.ts`、`cowork-projects.ts`、`cowork-schedules.ts`、`cowork-connectors.ts` 与 `services/cowork-*`。
 - Cowork 通知：`GET /api/cowork/notifications/events` 提供跨任务 SSE，`CoworkNotifications.tsx` 在应用壳订阅并按事件去重，通知进入 `/cowork?task=<id>`。
+- 演示验收：工作台通过 `routes/cowork-deck-reviews.ts` 提交已同步的文稿修订，`cowork-deck-review-store.ts` 将送审状态与 PPTX 快照绑定。退回后回原会话共编，交付包引用已验收的产物版本。
 - 工作台：`routes/workspace.ts`、`routes/git.ts`、`routes/files.ts`、`routes/decks.ts`、`routes/code-index.ts`、`routes/doc-index.ts` 与 `services/workspace-*`、`services/git-service.ts`、`services/command-runner.ts`。
 - 可观测与安全：`routes/activity.ts`、`metrics-route.ts`、`metrics.ts`、`diagnostics.ts`（含只读 `GET /api/diagnostics/realtime-perf` 聚合最近 50 条实时链路性能记录，沿用 token 鉴权）、`error-collector.ts`、`health.ts`、`runtime-status.ts`、`audit-log.ts`、`transcripts.ts`、`auth.ts`、`middleware/{auth,rate-limit,request-log,loopback}.ts`、`security/credential-envelope.ts`。
 - 其他：`routes/upload.ts`、`collab.ts`、`deferred-runs.ts`、`restart.ts`、`maxma-blocker.ts`、`rules.ts`、`tools.ts`、`news.ts`、`onboarding.ts`、`genui-spike.ts`、`core.ts`。

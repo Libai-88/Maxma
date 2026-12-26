@@ -18,6 +18,7 @@ import { getApiDataDir } from "../app-paths";
 import { getConnection } from "../db/core";
 import { listActivity as queryActivity, listNotices, COWORK_NOTICE_TYPES, type CoworkNotice } from "./cowork-activity-store";
 import { CoworkConflictError, CoworkNotFoundError, CoworkValidationError } from "./cowork-errors";
+import { CoworkDeckReviewStore } from "./cowork-deck-review-store";
 import {
   addProjectAsset as addProjectAssetRow,
   attachAssetToTask as attachProjectAssetToTask,
@@ -114,10 +115,26 @@ export class CoworkStore {
   private readonly ownsDb: boolean;
   private readonly listeners = new Map<string, Set<(event: CoworkEvent) => void>>();
   private readonly noticeListeners = new Set<(notice: CoworkNotice) => void>();
+  private pendingEvents: CoworkEvent[] | null = null;
+  readonly deckReviews: CoworkDeckReviewStore;
 
   constructor(opts: CoworkStoreOptions = {}) {
     this.db = opts.db ?? getConnection();
     this.ownsDb = opts.ownsDb ?? !opts.db;
+    this.deckReviews = new CoworkDeckReviewStore(this.db, this, (work) => this.atomic(work));
+  }
+
+  private atomic<T>(work: () => T): T {
+    const events: CoworkEvent[] = [];
+    this.pendingEvents = events;
+    let result: T;
+    try {
+      result = this.db.transaction(work).immediate();
+    } finally {
+      this.pendingEvents = null;
+    }
+    for (const event of events) this.publish(event);
+    return result;
   }
 
   close(): void {
@@ -188,7 +205,8 @@ export class CoworkStore {
       payload_json: JSON.stringify(payload),
       created_at: createdAt,
     };
-    this.publish(event);
+    if (this.pendingEvents) this.pendingEvents.push(event);
+    else this.publish(event);
     return event;
   }
 
@@ -220,6 +238,7 @@ export class CoworkStore {
     data_policy?: string;
     model_policy?: Record<string, unknown>;
     inputs?: Record<string, unknown>;
+    initialStatus?: 'review';
   }): CoworkTask {
     const title = input.title.trim();
     const objective = input.objective.trim();
@@ -269,13 +288,14 @@ export class CoworkStore {
         `INSERT INTO cowork_tasks
           (id, project_id, title, objective, status, workspace_root, staging_root,
            permission_mode, model_policy_json, data_policy, inputs_json, created_at, updated_at)
-         VALUES (?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         id,
         project?.id ?? null,
         title,
         objective,
+        input.initialStatus ?? 'draft',
         workspaceRoot,
         stagingRoot,
         permissionMode,
@@ -301,14 +321,11 @@ export class CoworkStore {
   }
 
   listTasks(projectId?: string): CoworkTask[] {
-    if (projectId) {
-      return this.db
-        .query("SELECT * FROM cowork_tasks WHERE project_id = ? ORDER BY updated_at DESC")
-        .all(projectId) as CoworkTask[];
-    }
-    return this.db
-      .query("SELECT * FROM cowork_tasks ORDER BY updated_at DESC")
-      .all() as CoworkTask[];
+    const rows = this.db.query(`SELECT t.*, CASE WHEN t.status = 'review' THEN (
+      SELECT state FROM cowork_deck_submissions WHERE task_id = t.id ORDER BY deck_revision DESC LIMIT 1
+    ) END AS deck_state FROM cowork_tasks t ${projectId ? 'WHERE t.project_id = ?' : ''} ORDER BY t.updated_at DESC`)
+      .all(...(projectId ? [projectId] : [])) as Array<CoworkTask & { deck_state: string | null }>;
+    return rows.map(({ deck_state, ...task }) => deck_state === 'returned' ? { ...task, deck_changes_requested: true } : task);
   }
 
   // ── 项目与资产（M3-B，实现在 cowork-project-store）──
@@ -391,7 +408,8 @@ export class CoworkStore {
       .query("SELECT * FROM cowork_approvals WHERE task_id = ? ORDER BY created_at DESC")
       .all(taskId) as CoworkApproval[];
     const events = this.listEvents(taskId, 0, 200);
-    return { task, runs, steps, artifacts, approvals, events, latest_run: latestRun };
+    const deckReview = this.deckReviews.forTask(taskId);
+    return { task, runs, steps, artifacts, approvals, events, latest_run: latestRun, ...(deckReview && { deck_review: deckReview }) };
   }
 
   transitionTask(
@@ -554,11 +572,13 @@ export class CoworkStore {
     templateId?: string | null;
     sources?: string[];
     status?: string;
+    preparedFile?: string;
   }): CoworkArtifact {
     const absPath = path.resolve(input.path);
+    const sourcePath = input.preparedFile ?? absPath;
     let stat: fs.Stats;
     try {
-      stat = fs.statSync(absPath);
+      stat = fs.statSync(sourcePath);
     } catch {
       throw new CoworkValidationError(`交付物不存在：${absPath}`);
     }
@@ -579,7 +599,7 @@ export class CoworkStore {
       kind: input.kind,
       path: absPath,
       version,
-      sha256: sha256File(absPath),
+      sha256: sha256File(sourcePath),
       size_bytes: stat.size,
       template_id: input.templateId ?? null,
       status: input.status ?? "staged",
@@ -588,7 +608,7 @@ export class CoworkStore {
     };
     const snapshot = coworkArtifactSnapshotPath(input.taskId, artifact.id, absPath);
     fs.mkdirSync(path.dirname(snapshot), { recursive: true });
-    fs.copyFileSync(absPath, snapshot);
+    fs.copyFileSync(sourcePath, snapshot);
     this.db
       .query(
         `INSERT INTO cowork_artifacts

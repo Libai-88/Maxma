@@ -10,6 +10,7 @@ import type {
   CoworkActivityEvent,
   CoworkApprovalList,
   CoworkConnectorList,
+  CoworkDeckReview,
   CoworkFileBackup,
   CoworkHealth,
   CoworkMemoryFact,
@@ -69,6 +70,21 @@ export function createCoworkApi({ request, getToken, ensureTokenLoaded }: Cowork
     getCoworkTask: (id: string) =>
       request<CoworkTaskDetail>(`/cowork/tasks/${encodeURIComponent(id)}`),
 
+    getCoworkDeckReview: (sessionId: string, deckId: string) =>
+      request<{ review: CoworkDeckReview | null }>(`/cowork/deck-submissions?${new URLSearchParams({ session_id: sessionId, deck_id: deckId })}`),
+
+    submitCoworkDeck: (sessionId: string, deckId: string, revision: number) =>
+      request<{ review: CoworkDeckReview }>('/cowork/deck-submissions', {
+        method: 'POST',
+        body: JSON.stringify({ session_id: sessionId, deck_id: deckId, deck_revision: revision }),
+      }),
+
+    returnCoworkDeck: (taskId: string, artifactId: string, reason: string) =>
+      request<{ review: CoworkDeckReview }>(`/cowork/tasks/${encodeURIComponent(taskId)}/deck-return`, {
+        method: 'POST',
+        body: JSON.stringify({ artifact_id: artifactId, reason }),
+      }),
+
     getCoworkTaskPassport: (id: string) =>
       request<CoworkTaskPassportBundle>(`/cowork/tasks/${encodeURIComponent(id)}/passport`),
 
@@ -92,9 +108,10 @@ export function createCoworkApi({ request, getToken, ensureTokenLoaded }: Cowork
         method: 'POST',
       }),
 
-    acceptCoworkTask: (id: string) =>
+    acceptCoworkTask: (id: string, artifactId?: string) =>
       request<{ task: CoworkTask }>(`/cowork/tasks/${encodeURIComponent(id)}/accept`, {
         method: 'POST',
+        ...(artifactId ? { body: JSON.stringify({ artifact_id: artifactId }) } : {}),
       }),
 
     reviseCoworkTask: (id: string, input: {

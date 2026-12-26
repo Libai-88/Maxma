@@ -39,6 +39,7 @@ export interface CoworkTask {
   created_at: string
   updated_at: string
   completed_at: string | null
+  deck_changes_requested?: boolean
 }
 
 export interface CoworkRun {
@@ -111,6 +112,19 @@ export interface CoworkTaskDetail {
   approvals: CoworkApproval[]
   events: CoworkEvent[]
   latest_run: CoworkRun | null
+  deck_review?: CoworkDeckReview
+}
+
+export interface CoworkDeckReview {
+  task_id: string
+  source_session_id: string
+  deck_id: string
+  deck_revision: number
+  artifact_id: string
+  artifact_version: number
+  task_status: CoworkTaskStatus
+  state: 'pending' | 'returned' | 'accepted'
+  return_reason: string | null
 }
 
 /** Maxma 任务护照：路由、审批、产物指纹与数据边界的本地凭证。 */
@@ -141,6 +155,7 @@ export interface CoworkTaskPassport {
   brand: string
   product: string
   passport_id: string
+  deck_review?: Pick<CoworkDeckReview, 'deck_revision' | 'artifact_version' | 'state'>
   issued_at: string
   task: {
     id: string

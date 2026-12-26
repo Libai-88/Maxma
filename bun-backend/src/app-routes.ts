@@ -215,6 +215,7 @@ app.route("/", createExtensionMarketRoutes());
     store: ensureCoworkStore,
     orchestrator: ensureCoworkOrchestrator,
     enabled: coworkEnabled,
+    deckSourceSession: (sessionId) => hubSessions.get(sessionId),
   }));
   app.route("/", createCoworkProjectRoutes({
     store: ensureCoworkStore,
