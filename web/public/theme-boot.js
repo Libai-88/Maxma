@@ -16,7 +16,7 @@
   function read(key) {
     try { return localStorage.getItem(key); } catch (e) { return null; }
   }
-  var FAMILIES = ['graphite', 'soda', 'sunset', 'peach', 'tide', 'flexoki', 'mono', 'everforest', 'kanagawa', 'camellia'];
+  var FAMILIES = ['graphite', 'catppuccin', 'rosepine', 'ayu', 'vitesse', 'flexoki', 'mono', 'everforest', 'kanagawa', 'camellia'];
   var LEGACY_FAMILIES = {
     primrose: 'camellia',
     sakura: 'camellia',
@@ -24,6 +24,10 @@
     deepsea: 'kanagawa',
     wisteria: 'kanagawa',
     azure: 'kanagawa',
+    soda: 'catppuccin',
+    sunset: 'ayu',
+    peach: 'rosepine',
+    tide: 'vitesse',
   };
   var storedTheme = read('maxma.theme');
   var family = '';

@@ -66,7 +66,7 @@ describe('theme-boot.js 与外观模块', () => {
   })
 
   test('后加的浅色主题在首帧就得到浅色引导色', () => {
-    for (const id of ['camellia-light', 'soda-light', 'sunset-light', 'peach-light', 'tide-light']) {
+    for (const id of ['camellia-light', 'catppuccin-light', 'rosepine-light', 'ayu-light', 'vitesse-light']) {
       const { attrs, classes } = runBoot(id)
       expect(attrs['data-theme']).toBe(id)
       expect(attrs['data-boot-tone']).toBe('light')
@@ -75,7 +75,7 @@ describe('theme-boot.js 与外观模块', () => {
   })
 
   test('年轻向深色主题在首帧前保留 dark class', () => {
-    for (const id of ['soda-dark', 'sunset-dark', 'peach-dark', 'tide-dark']) {
+    for (const id of ['catppuccin-dark', 'rosepine-dark', 'ayu-dark', 'vitesse-dark']) {
       const { attrs, classes } = runBoot(id)
       expect(attrs['data-theme']).toBe(id)
       expect(attrs['data-boot-tone']).toBe('dark')
@@ -92,6 +92,15 @@ describe('theme-boot.js 与外观模块', () => {
       'data-theme': 'kanagawa-dark',
       'data-boot-tone': 'dark',
     })
+    for (const [oldId, nextId, tone] of [
+      ['soda-light', 'catppuccin-light', 'light'],
+      ['sunset-dark', 'ayu-dark', 'dark'],
+      ['peach-light', 'rosepine-light', 'light'],
+      ['tide-dark', 'vitesse-dark', 'dark'],
+    ]) {
+      expect(runBoot(oldId).attrs['data-theme']).toBe(nextId)
+      expect(runBoot(oldId).attrs['data-boot-tone']).toBe(tone)
+    }
     expect(runBoot('light').attrs['data-theme']).toBe('graphite-light')
     expect(runBoot('dark').attrs['data-theme']).toBe('graphite-dark')
     expect(runBoot('retired-purple-dark').attrs['data-theme']).toBe('graphite-dark')

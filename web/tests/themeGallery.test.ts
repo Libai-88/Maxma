@@ -12,18 +12,18 @@ describe('主题画廊逻辑', () => {
     const all = filterThemeFamilies('all')
     expect(all).toHaveLength(10)
     expect(all).not.toBe(THEME_FAMILIES)
-    expect(filterThemeFamilies('youth').map((f) => f.id)).toEqual(['soda', 'sunset', 'peach', 'tide'])
+    expect(filterThemeFamilies('youth').map((f) => f.id)).toEqual(['catppuccin', 'rosepine', 'ayu', 'vitesse'])
     expect(filterThemeFamilies('classic')).toHaveLength(6)
   })
 
   test('Alt+T 顺序换肤：保留明暗、在末尾回绕且不重复自身', () => {
-    expect(nextFamilyTheme('graphite-light')).toBe('soda-light')
-    expect(nextFamilyTheme('tide-dark')).toBe('flexoki-dark')
+    expect(nextFamilyTheme('graphite-light')).toBe('catppuccin-light')
+    expect(nextFamilyTheme('vitesse-dark')).toBe('flexoki-dark')
     expect(nextFamilyTheme('camellia-dark')).toBe('graphite-dark')
   })
 
   test('随机灵感：绝不抽中当前家族、保留明暗、处理随机数边界', () => {
-    for (const current of ['graphite-dark', 'peach-light'] as const) {
+    for (const current of ['graphite-dark', 'rosepine-light'] as const) {
       for (const r of [0, 0.13, 0.5, 0.999999, -0.2, 1.5]) {
         const next = pickRandomTheme(current, () => r)
         expect(isThemeId(next)).toBe(true)
@@ -42,10 +42,10 @@ describe('主题画廊逻辑', () => {
       const needle = q.toLowerCase()
       return commands.filter((c) => `${c.label} ${c.hint} ${c.group}`.toLowerCase().includes(needle))
     }
-    expect(match('薄荷苏打').some((c) => c.theme === 'soda-light')).toBe(true)
-    expect(match('Mint Soda').some((c) => c.theme === 'soda-dark')).toBe(true)
-    expect(match('极客夜机').some((c) => c.theme === 'tide-dark')).toBe(true)
-    expect(match('蜜桃电波（深色）').some((c) => c.theme === 'peach-dark')).toBe(true)
-    expect(match('落日橘子').every((c) => c.theme.startsWith('sunset-'))).toBe(true)
+    expect(match('猫咖奶泡').some((c) => c.theme === 'catppuccin-light')).toBe(true)
+    expect(match('Catppuccin').some((c) => c.theme === 'catppuccin-dark')).toBe(true)
+    expect(match('森屿留白').some((c) => c.theme === 'vitesse-dark')).toBe(true)
+    expect(match('雾玫瑰（深色）').some((c) => c.theme === 'rosepine-dark')).toBe(true)
+    expect(match('焦糖午后').every((c) => c.theme.startsWith('ayu-'))).toBe(true)
   })
 })

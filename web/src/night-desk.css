@@ -86,16 +86,16 @@
 [data-theme="kanagawa-dark"] { --nd-quiet-strength: 69%; --nd-faint-strength: 65%; }
 [data-theme="camellia-light"] { --nd-quiet-strength: 70%; --nd-faint-strength: 66%; }
 [data-theme="camellia-dark"] { --nd-quiet-strength: 62%; --nd-faint-strength: 58%; }
-/* 新四家族把 --nd-surface 钉回调色板里设计好的纸面/浮层（而非 4% 混色近似值），
- * 让卡片真正踩在设计好的亮度阶梯上；放在本文件默认值之后，避免被后置的 :root 规则覆盖。 */
-[data-theme="soda-light"] { --nd-surface: var(--card); --nd-surface-raised: var(--card); --nd-surface-sunken: var(--secondary); --nd-quiet-strength: 90%; --nd-faint-strength: 86%; }
-[data-theme="soda-dark"] { --nd-surface: var(--card); --nd-surface-raised: var(--popover); --nd-surface-sunken: var(--muted); --nd-quiet-strength: 46%; --nd-faint-strength: 36%; }
-[data-theme="sunset-light"] { --nd-surface: var(--card); --nd-surface-raised: var(--card); --nd-surface-sunken: var(--secondary); --nd-quiet-strength: 90%; --nd-faint-strength: 86%; }
-[data-theme="sunset-dark"] { --nd-surface: var(--card); --nd-surface-raised: var(--popover); --nd-surface-sunken: var(--muted); --nd-quiet-strength: 46%; --nd-faint-strength: 36%; }
-[data-theme="peach-light"] { --nd-surface: var(--card); --nd-surface-raised: var(--card); --nd-surface-sunken: var(--secondary); --nd-quiet-strength: 90%; --nd-faint-strength: 86%; }
-[data-theme="peach-dark"] { --nd-surface: var(--card); --nd-surface-raised: var(--popover); --nd-surface-sunken: var(--muted); --nd-quiet-strength: 46%; --nd-faint-strength: 36%; }
-[data-theme="tide-light"] { --nd-surface: var(--card); --nd-surface-raised: var(--card); --nd-surface-sunken: var(--secondary); --nd-quiet-strength: 90%; --nd-faint-strength: 86%; }
-[data-theme="tide-dark"] { --nd-surface: var(--card); --nd-surface-raised: var(--popover); --nd-surface-sunken: var(--muted); --nd-quiet-strength: 46%; --nd-faint-strength: 36%; }
+/* 成熟开源四家族色板分布覆盖：把纸面/侧栏 --nd-surface 钉回各家族设计好的实体 --card（不半透明叠灰），
+ * --nd-quiet / --nd-faint 与 --grad-a/--grad-b 均经真实纸面合成对比度与 OKLab 中点色相验证。 */
+[data-theme="catppuccin-light"] { --nd-surface: var(--card); --nd-surface-raised: var(--popover); --nd-surface-sunken: #DCE0E8; --nd-quiet-strength: 90%; --nd-faint-strength: 88%; --grad-a: linear-gradient(135deg, var(--brand), var(--clash)); --grad-b: linear-gradient(135deg, var(--clash), var(--brand)); }
+[data-theme="catppuccin-dark"] { --nd-surface: var(--card); --nd-surface-raised: var(--popover); --nd-surface-sunken: #11111B; --nd-quiet-strength: 90%; --nd-faint-strength: 88%; --grad-a: linear-gradient(135deg, var(--brand), var(--syn-string)); --grad-b: linear-gradient(135deg, var(--syn-string), var(--brand)); }
+[data-theme="rosepine-light"] { --nd-surface: var(--card); --nd-surface-raised: var(--popover); --nd-surface-sunken: #F2E9E1; --nd-quiet-strength: 90%; --nd-faint-strength: 88%; --grad-a: linear-gradient(135deg, var(--brand), var(--clash)); --grad-b: linear-gradient(135deg, var(--clash), var(--brand)); }
+[data-theme="rosepine-dark"] { --nd-surface: var(--card); --nd-surface-raised: var(--popover); --nd-surface-sunken: #232136; --nd-quiet-strength: 90%; --nd-faint-strength: 88%; --grad-a: linear-gradient(135deg, var(--brand), var(--clash)); --grad-b: linear-gradient(135deg, var(--clash), var(--brand)); }
+[data-theme="ayu-light"] { --nd-surface: var(--card); --nd-surface-raised: var(--popover); --nd-surface-sunken: #EBEEF0; --nd-quiet-strength: 90%; --nd-faint-strength: 88%; --grad-a: linear-gradient(135deg, var(--primary), var(--syn-keyword)); --grad-b: linear-gradient(135deg, var(--syn-keyword), var(--primary)); }
+[data-theme="ayu-dark"] { --nd-surface: var(--card); --nd-surface-raised: var(--popover); --nd-surface-sunken: #181C26; --nd-quiet-strength: 90%; --nd-faint-strength: 88%; --grad-a: linear-gradient(135deg, var(--primary), var(--syn-keyword)); --grad-b: linear-gradient(135deg, var(--syn-keyword), var(--primary)); }
+[data-theme="vitesse-light"] { --nd-surface: var(--card); --nd-surface-raised: var(--popover); --nd-surface-sunken: #F7F7F7; --nd-quiet-strength: 90%; --nd-faint-strength: 88%; --grad-a: linear-gradient(135deg, var(--brand), var(--clash)); --grad-b: linear-gradient(135deg, var(--clash), var(--brand)); }
+[data-theme="vitesse-dark"] { --nd-surface: var(--card); --nd-surface-raised: var(--popover); --nd-surface-sunken: #20201F; --nd-quiet-strength: 90%; --nd-faint-strength: 88%; --grad-a: linear-gradient(135deg, var(--brand), var(--clash)); --grad-b: linear-gradient(135deg, var(--clash), var(--brand)); }
 
 /* ---- Ground and material -------------------------------------------------- */
 
