@@ -1,4 +1,12 @@
 news:
+  - id: "mature-open-source-palettes-for-youth-themes"
+    title: "四套年轻主题换用 Catppuccin、Rosé Pine、Ayu、Vitesse 官方色板，主按钮颜色与图标颜色各归其位"
+    description: "① 把 2.8.29 纯自研推算的薄荷苏打/落日橘子/蜜桃电波/深海荧光替换为四套社区高人气开源色板：猫咖奶泡 Catppuccin（Latte/Mocha）、雾玫瑰 Rosé Pine（Dawn/Moon）、琥珀暖阳 Ayu（Light/Mirage）、森屿极简 Vitesse（Light/Dark），仍为「元气新潮」4 套 + 经典 6 套共 10 家族 20 组，默认仍是石墨深色；老用户已存的 soda/sunset/peach/tide 首帧前自动迁移为对应新 ID 且保留明暗模式。② 颜色用在合适的位置：实心按钮填充 --primary 与小图标/徽章文字 --brand 解耦——浅色主按钮用官方亮琥珀金（#F29718 配深咖字 7.36:1）、亮蓝（#1D63ED）与玫瑰（#A65B70）原色或仅微调 1.5–4 级明度，不再被图标淡色底对比要求压成砖棕色；--brand 单独解算保证在 11% 淡色底上 ≥4.6:1。真实侧栏/卡片材质走 night-desk.css 的 --nd-surface/-raised/-sunken 覆盖，暗色次要文字强度从旧的 46%/36% 修正到经对比度解算的 ≥5.2/≥4.65 区间，彻底消除侧栏与元信息发灰发糊。蓝与酒红/粉撞出的紫渐变中点已逐族改道（蓝→青、蓝→薄荷绿、琥珀→暖橙等，OKLab 中点实测零紫），Rosé Pine 粉雾 hover 底色改用中性薄叠避免混入蓝紫。③ 验收证据：对比度守卫 216/216、禁紫 0 命中（22 个 CSS）、强调色饱和度 328 个全部 ≤0.22、硬编码色与间距守卫通过、无 backdrop-filter 预算新增；web 单测 790/790 通过，生产构建通过；20 组首帧与最终态全过；真实 Electron 探针 20 项检查全过、consoleErrors 0（含旧 soda-dark 真启动迁移、画廊明暗预览不落盘、8 组应用与截图、试穿预览/不落盘/Esc 还原/应用保存/离开页面还原、Alt+T 轮转、命令面板搜「猫咖奶泡」精确 2 条并回车应用）。四套色板均为 MIT 许可，出处记录于 assets/vendor-themes/LICENSES.md。"
+    type: "enhance"
+    date: "2026-12-26"
+    tags: ["UI", "主题", "配色", "开源色板"]
+    version: "v2.8.30"
+    pr_number: null
   - id: "youth-theme-studio-four-new-palettes-and-gallery-try-on"
     title: "新增薄荷苏打、落日橘子、蜜桃电波、深海荧光四套年轻主题，外观页改成可先试穿再保存的主题画廊"
     description: "① 面向大学生与学习/创作场景新增 4 套年轻向主题家族（共 8 组明暗配色）：薄荷苏打 Mint Soda（清爽自习）、落日橘子 Sunset Pop（落日散步）、蜜桃电波 Peach Wave（甜酷电台）、深海荧光 Neon Tide（极客夜机），家族总数从 6 套扩到 10 套（20 组明暗）。默认仍为石墨深色，不打乱老用户习惯；10 家族对比度 216/216、禁紫、强调色饱和度 ≤0.22、主色只做填充守卫全绿。② 外观页改为「主题画廊优先」：卡片内嵌真实 data-theme 渲染侧栏/气泡/回复/主按钮缩略界面；支持元气新潮/经典纸墨筛选、画廊明暗预览（只换预览不改当前主题）；新增不落盘的「试穿模式」，底部悬浮栏可换一套/取消（Esc）/应用这套，直接离开外观页自动还原已保存主题；新增「随机灵感」、Alt+T 顺序换肤、命令面板 20 条主题换肤命令与 3 条快捷换肤操作；新增默认「学习」样张（期末周复习计划卡），保留原 A/B 对比。③ 实机验收修掉的真问题：快速连切主题时 View Transition 互相打断会产生未捕获 Promise 拒绝且回调可能不执行，现已主动退场旧过渡、吞掉打断拒绝并兜底把最新主题落 DOM；setTheme 广播 THEME_CHANGED_EVENT 让外观页与 Alt+T/命令面板换肤实时同步；试穿栏 Portal 到 body 保证视口居中。web 790 项、sidecar 823 项、backend 839 项、desktop 84+23 项测试全绿，10 套 20 组首帧与最终态实机验证全过，试穿/取消/离开还原/Alt+T/命令面板换肤 24 项 Electron 交互探针全过。"

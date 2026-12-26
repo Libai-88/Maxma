@@ -78,7 +78,7 @@ web/src/main.tsx
   5. `liquid-glass.css` — 可选液态材质，仅 `<html data-material="liquid">` 命中
   6. `page-shell.css`、`markdown.css` — 页面壳与正文排版
 - 界面壳层：`lib/frontend.ts` 管理 `kanna`（默认）/ `classic` 两套壳层，写入 `<html data-frontend>`；`stores/frontend.ts` 同步本地缓存并通过 `/api/ui-preferences` 保存到数据目录。两套壳层共享同一后端、会话与主题 token；外观页 `FrontendPicker`、侧栏底部入口与命令面板均可切换。
-- 主题：`lib/theme.ts` 是唯一入口，支持十套家族与浅/深两态（20 组），默认 `graphite-dark`（2.8.28 起），存储键 `maxma.theme`；`Alt+T` 顺序换肤、命令面板 20 条换肤命令。外观页（`views/AppearanceView.tsx` + `appearance-studio.css` + `lib/themeGallery.ts`）为主题画廊优先：嵌套 `data-theme` 缩略预览、元气新潮/经典纸墨筛选、不落盘试穿模式（Esc/取消/离开页面自动还原）、随机灵感与默认「学习」样张。
+- 主题：`lib/theme.ts` 是唯一入口，支持十套家族与浅/深两态（20 组；其中 4 套 youth 家族为 Catppuccin 猫咖奶泡、Rosé Pine 雾玫瑰、Ayu 琥珀暖阳、Vitesse 森屿极简官方开源色板，2.8.30 起替换自研 soda/sunset/peach/tide 并自动迁移旧 ID），默认 `graphite-dark`（2.8.28 起），存储键 `maxma.theme`；`Alt+T` 顺序换肤、命令面板 20 条换肤命令。外观页（`views/AppearanceView.tsx` + `appearance-studio.css` + `lib/themeGallery.ts`）为主题画廊优先：嵌套 `data-theme` 缩略预览、元气新潮/经典纸墨筛选、不落盘试穿模式（Esc/取消/离开页面自动还原）、随机灵感与默认「学习」样张。
 - 材质：`lib/material.ts` 管理 `paper`（默认）/ `liquid`，与主题正交。
 - 密度：`lib/density.ts` 管理 `comfortable` / `compact`，只影响纵向节奏。
 - 字号：`lib/typography.ts` 管理界面与代码各四档缩放，写入 `data-ui-scale` / `data-code-scale`；首帧由 `public/theme-boot.js` 同步。

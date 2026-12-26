@@ -88,7 +88,7 @@ AI 感的根源不是紫色、Inter 或玻璃本身，而是**每一个选择都
 
 ### 2.3 颜色
 
-House palette 是 **Graphite 石墨**，默认 `graphite-dark`。共十套家族：6 套经典家族（Graphite 石墨、Flexoki 暖纸、Monochrome 墨白、Everforest 苔原、Kanagawa 墨浪、Camellia 茶花，`category: classic`）+ 4 套年轻向新潮家族（Mint Soda 薄荷苏打、Sunset Pop 落日橘子、Peach Wave 蜜桃电波、Neon Tide 深海荧光，`category: youth`），统一收在 `/appearance` 主题画廊。石墨用冷中性灰阶拉开「页面 → 纸面 → 浮层」的亮度阶梯（页面 `#0B0D11`，卡片 `#151A22` 约 1.10:1，浮层 `#1C222D` 约 1.20:1），强调色是一枚清亮的蓝；四套新潮家族分别用薄荷青绿、暖橘珊瑚 + 冰海青、蜜桃粉 + 青玉薄荷、深海蓝 + 电光青，浅色底均为高明度淡染而非纯白刺眼，深色底均为带色相倾向的低明度底色以拉开卡片层次。
+House palette 是 **Graphite 石墨**，默认 `graphite-dark`。共十套家族：6 套经典家族（Graphite 石墨、Flexoki 暖纸、Monochrome 墨白、Everforest 苔原、Kanagawa 墨浪、Camellia 茶花，`category: classic`）+ 4 套年轻向新潮家族——自 2.8.30 起换用社区成熟开源色板（均为 MIT）：Catppuccin **猫咖奶泡**（Latte 奶灰蓝 / Mocha 柔蓝 + 蜜桃橙）、Rosé Pine **雾玫瑰**（Dawn 奶油玫瑰纸 / Moon 暮玫瑰粉 + 松青与暖金）、Ayu **琥珀暖阳**（Light 琥珀金 + 青蓝翠绿 / Mirage 暖琥珀金 + 冰青）、Vitesse **森屿极简**（森林绿 + 焦糖点缀 / 墨黑 + 鼠尾草绿），`category: youth`，统一收在 `/appearance` 主题画廊（官方色板来源与许可见 `assets/vendor-themes/LICENSES.md`）。石墨用冷中性灰阶拉开「页面 → 纸面 → 浮层」的亮度阶梯（页面 `#0B0D11`，卡片 `#151A22` 约 1.10:1，浮层 `#1C222D` 约 1.20:1），强调色是一枚清亮的蓝；四套新潮家族遵循「实心填充与图标文字分色、大面积底色保持纸面质感、强调色只做小面积点睛」的分布原则，主按钮亮色配深字或微压暗配白字，次文字在纸面上实测 ≥5.2:1 不发糊。
 
 | 角色 | Dark | Light | 用途 |
 | --- | --- | --- | --- |
@@ -324,3 +324,4 @@ House palette 是 **Graphite 石墨**，默认 `graphite-dark`。共十套家族
 | v3.1 | 2026-11-23 | P4 收口：106 张矩阵 0 溢出；10/10 Tell 0.0；84/84 键盘；720×450 @2× 无裁切；reduced motion 0 动画、reduced transparency 无 blur；页面级 blur 9→0，cold -8.2%；便携包 244.1MB 冒烟 PASS |
 | v3.2 | 2026-12-26 | 新增 Graphite 石墨家族并设为默认（2.8.28）：冷中性灰阶拉开页面/纸面/浮层层次，强调色改清亮蓝，发丝线 13%→15%、卡片边框不再二次衰减，解决「一整块发糊的黑」与暖棕旧气；生成式 UI 组件卡面化；其余五套家族不变 |
 | v3.3 | 2026-12-26 | 新增 4 套年轻向新潮家族（薄荷苏打/落日橘子/蜜桃电波/深海荧光）共 8 组配色，家族扩至 10 套 20 组（默认仍石墨深色）；外观页改为画廊优先 + 真界面缩略卡 + 不落盘试穿栏（Esc/离开还原）+ 筛选与随机灵感 + Alt+T 与命令面板换肤 + 默认学习样张；主题切换加 View Transition 打断兜底与跨入口状态广播 |
+| v3.4 | 2026-12-26 | 方案 A 落地（2.8.30）：4 套自研 youth 色板替换为 Catppuccin（猫咖奶泡）、Rosé Pine（雾玫瑰）、Ayu（琥珀暖阳，深色取 Mirage）、Vitesse（森屿极简）官方 MIT 色板，旧 ID 保留明暗自动迁移；实心按钮 `--primary` 与图标文字 `--brand` 解耦，Ayu Light 主按钮恢复官方亮琥珀金 `#F29718` 配深咖字；逐族覆盖 `--nd-surface` 三层纸面并解算 quiet/faint 对比，修正暗色小字发糊；逐族指定无紫中点渐变 |

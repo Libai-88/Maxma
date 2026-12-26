@@ -90,16 +90,16 @@ interactive     // transition-colors duration-fast ease-standard
 
 ### 6.1 主题
 
-`web/src/lib/theme.ts` 是主题读写的唯一入口，组件只调用 `setTheme`。启动时由 `restoreTheme()` 恢复；`maxma.theme` 保存完整的 `family-mode` ID。旧的 `light` / `dark` 自动迁移到当前默认家族 `graphite-light` / `graphite-dark`，已停用家族迁移到相近家族并保留明暗模式。
+`web/src/lib/theme.ts` 是主题读写的唯一入口，组件只调用 `setTheme`。启动时由 `restoreTheme()` 恢复；`maxma.theme` 保存完整的 `family-mode` ID。旧的 `light` / `dark` 自动迁移到当前默认家族 `graphite-light` / `graphite-dark`，已停用家族经 `LEGACY_THEME_FAMILIES`（`theme.ts` 与 `theme-boot.js` 同步维护）迁移到相近家族并保留明暗模式；当前映射含 `soda→catppuccin`、`sunset→ayu`、`peach→rosepine`、`tide→vitesse`，另有历史迁移 `sakura` 等。
 
-十套家族（4 套新潮 `youth` + 6 套经典 `classic`），每套都有 `light` / `dark`：
+十套家族（4 套新潮 `youth` + 6 套经典 `classic`），每套都有 `light` / `dark`。4 套新潮家族自 2.8.30 起采用成熟开源官方色板（MIT，出处 `assets/vendor-themes/LICENSES.md`），产品 ID 仅限纯字母（`theme-boot.js` 与 `theme.ts` 正则 `/^([a-z]+)-(light|dark)$/`）：
 
-| 家族 | 中文名 | ID 前缀 | 分类与场景标签 |
+| 家族 | 中文名 | ID 前缀 | 官方色板来源与场景标签 |
 | --- | --- | --- | --- |
-| Mint Soda | 薄荷苏打 | `soda-` | youth · 清爽自习 |
-| Sunset Pop | 落日橘子 | `sunset-` | youth · 落日散步 |
-| Peach Wave | 蜜桃电波 | `peach-` | youth · 甜酷电台（不用 `sakura` 以免撞首帧脚本旧迁移键） |
-| Neon Tide | 深海荧光 | `tide-` | youth · 极客夜机 |
+| Catppuccin | 猫咖奶泡 | `catppuccin-` | Catppuccin Latte / Mocha · youth · 奶泡自习 |
+| Rosé Pine | 雾玫瑰 | `rosepine-` | Rosé Pine Dawn / Moon · youth · 玫瑰信笺（ID 无连字符） |
+| Ayu | 琥珀暖阳 | `ayu-` | Ayu Light / **Mirage**（深色选 Mirage，非 Ayu Dark `#0D1017`）· youth · 焦糖午后 |
+| Vitesse | 森屿极简 | `vitesse-` | antfu Vitesse Light / Dark · youth · 森屿留白 |
 | Graphite | 石墨 | `graphite-` | classic · 百搭专注（默认家族） |
 | Flexoki | 暖纸 | `flexoki-` | classic · 纸感阅读 |
 | Monochrome | 墨白 | `mono-` | classic · 纯粹黑白 |
@@ -107,7 +107,12 @@ interactive     // transition-colors duration-fast ease-standard
 | Kanagawa | 墨浪 | `kanagawa-` | classic · 浮世夜色 |
 | Camellia | 茶花 | `camellia-` | classic · 复古胶片 |
 
-默认 `graphite-dark`（2.8.28 起；此前默认是 `flexoki-dark`）。`THEME_FAMILY_IDS` 顺序同时决定 `Alt+T` 的轮转顺序；`theme-boot.js` 白名单必须同步维护，新家族 `--nd-surface*` 覆盖写在 `night-desk.css`（因其晚于 `theme-palettes.css` 导入且会覆盖 `--nd-surface`）。
+默认 `graphite-dark`（2.8.28 起；此前默认是 `flexoki-dark`）。`THEME_FAMILY_IDS` 顺序同时决定 `Alt+T` 的轮转顺序；`theme-boot.js` 白名单必须同步维护，新家族 `--nd-surface*` 覆盖写在 `night-desk.css`（因其晚于 `theme-palettes.css` 导入：`--nd-surface` 默认是 `color-mix(background 96%, foreground 4%)`，而侧栏 `.kanna-sidebar`、`.bg-card`、`.bg-sidebar` 都吃 `--nd-surface`/`--nd-paper`，只改 `--card` 不会改真实侧栏与卡片底色）。
+
+**颜色分布硬规则（2.8.30 起）**：
+- **`--primary`（实心按钮填充/大统计卡/缩略 CTA）与 `--brand`（`color: var(--brand)` 的激活图标、徽章文字、进度条）解耦**：`--primary` 只需满足 `primary-foreground` 对比 ≥4.6；亮底配深字（如 Ayu Light `#F29718` 配 `#2B1A05`）不强求按钮填充与浅画布比 4:1（边界交给描边与阴影），白字按钮则要求与画布 ≥4.0。--brand 必须单独满足在 bg/card/paper/side 及自身 11% 淡色底（`--brand-muted`）上对比 ≥4.6，禁止直接把浅亮 `--primary` 复制给 `--brand`。
+- **禁紫看渐变中点与 hover 叠色，不只看单色 token**：Chromium 默认在 OKLab 插值，蓝 brand 与酒红/粉 clash 混色中点可能变紫；每族在 `night-desk.css` 显式指定安全的 `--grad-a`/`--grad-b`（如蓝→青、蓝→薄荷绿、琥珀→暖橙、玫瑰→暖金），并用 OKLab 50% 中点校验非紫。--accent 等大面积 hover 底色用「中性前景薄叠纸面」，不用粉色/彩色混色以免撞禁紫守卫。CSS 实体色统一 6 位大写 hex，带透明度的 token 用 `rgba(r, g, b, a)`（禁紫守卫只扫字面 hex 与 oklch）。
+- **次文字对比不靠拍脑袋百分比**：`--nd-quiet-strength` / `--nd-faint-strength` 必须按「合成色在实际纸面/卡片上 ≥5.2 / ≥4.65」解算（旧自研暗色 46%/36% 会发灰发糊，禁用）；强调色 OKLCH chroma ≤0.22 且禁止荧光。
 
 外观页（2.8.29 起）为「主题画廊优先」：卡片主预览用嵌套 `data-theme` 渲染缩略界面；画廊 `浅色/深色` 分段只切预览明暗不改已保存主题；「试穿」只调 `applyThemeTransition` 不落盘，`Esc`、取消或离开路由恢复原主题，「应用这套」才走 `setTheme`。纯逻辑筛选/轮转/随机/20 条换肤命令集中在 `web/src/lib/themeGallery.ts`；`setTheme` 广播 `THEME_CHANGED_EVENT` 供外观页与 `Alt+T`、命令面板跨入口同步。`applyThemeTransition` 对被打断的 View Transition 会跳过旧过渡、抑制拒绝并在回调未执行时兜底应用最新主题。
 

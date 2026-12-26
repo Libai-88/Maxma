@@ -682,3 +682,57 @@ v2.8.19 里 `voiceAgentClient` 恒定发 `thinking: 'off'`（注释写着「思�
   4. MSYS `tar` 把 `-C D:\...` 的盘符当远程主机名；npm tgz 用 `bun add` 最稳。
 - 待用户决策：4 换 4（推荐 `Catppuccin / Rosé Pine / Ayu / Vitesse` 替换自研 `soda/sunset/peach/tide`，保持 10 家族结构，为新 ID 配 `theme-boot.js` 迁移映射）还是 5 套全收（含 Tokyo Night，家族扩为 11 或再指定替换槽位）；确认后走 v2.8.30 完整守卫 + 首帧验证 + Electron 实机探针 + 便携版构建闭环。
 
+---
+
+## 17. 方案 A 落地：四套自研年轻色板替换为官方开源色板（v2.8.30）
+
+用户拍板方案 A（4 换 4，保持 10 家族 / 20 组结构与 `youth` 分类不变），并给出核心审美警告：「虽然人家的配色方案比较出众，但是具体效果还是得看你把颜色用在哪里，如果瞎搭配色彩分布，表现效果依旧很丑；把颜色用在合适的地方，效果可能会出奇的好。」本节记录真实壳层用色侦察结论、最终分布映射、踩坑修正与实机证据。
+
+### 17.1 替换与迁移映射
+
+| 中文名（vibe） | 产品 ID（仅纯字母） | 英文来源 | 浅色口味 | 深色口味 | 旧 ID 迁移（保留明暗） |
+|---|---|---|---|---|---|
+| 猫咖奶泡（奶泡自习） | `catppuccin` | Catppuccin（MIT） | Latte | Mocha | `soda-*` → `catppuccin-*` |
+| 雾玫瑰（玫瑰信笺） | `rosepine` | Rosé Pine（MIT） | Dawn | Moon | `peach-*` → `rosepine-*` |
+| 琥珀暖阳（焦糖午后） | `ayu` | Ayu（MIT） | Light | **Mirage**（非 Ayu Dark `#0D1017`） | `sunset-*` → `ayu-*` |
+| 森屿极简（森屿留白） | `vitesse` | antfu Vitesse（MIT） | Light | Dark | `tide-*` → `vitesse-*` |
+
+- 迁移双入口同步：`web/src/lib/theme.ts` 的 `LEGACY_THEME_FAMILIES` 与 `web/public/theme-boot.js` 的 `LEGACY_FAMILIES`（首帧脚本在 bundle 前完成迁移，避免闪色）；`LEGACY_FAMILIES` 同时接收已废弃的 `sakura-*` 等历史映射，家族 ID 正则严格 `/^[a-z]+$/`，因此 Rosé Pine 产品 ID 用 `rosepine`。
+- 家族顺序：`['graphite', 'catppuccin', 'rosepine', 'ayu', 'vitesse', 'flexoki', 'mono', 'everforest', 'kanagawa', 'camellia']`，`Alt+T` 顺序随之更新（实机验证 `rosepine-dark` → `ayu-dark`）。
+- 语法色取自官方源（Catppuccin token、Rosé Pine love/pine/foam/gold、Ayu `ayu-full.json` 的 `syntax.*` 但排除官方紫 `#A37ACC`、Vitesse `tokenColors` 按 scope 提取），修正了早期 `adapt.mjs` 把 Ayu `syn-keyword` 误用 accent 杏色再压棕的瑕疵。
+- 四套官方色板许可均为 MIT，署名与出处文件 `assets/vendor-themes/LICENSES.md` 随仓库入库（`f684d37f`）。
+
+### 17.2 真实壳层用色侦察（为什么只改 `--card` 不够）
+
+- `night-desk.css` 晚于 `theme-palettes.css` 导入：`--nd-surface` 默认 `color-mix(background 96%, foreground 4%)`、`--nd-paper = var(--nd-surface)`，且 `.bg-card, .bg-sidebar { background-color: var(--nd-paper) !important }`、`.glass-panel` 与 `.kanna-sidebar`（`background: var(--nd-surface)`）全部吃 `--nd-surface`。因此必须逐族在 `night-desk.css` 显式覆盖 `--nd-surface`（卡面/侧栏纸面）、`--nd-surface-raised`（浮层）与 `--nd-surface-sunken`（输入井实体 hex）。
+- `kanna.css` 里 `--brand` 大量用作 `color: var(--brand)`（激活图标、徽章字、进度条）叠在 11%–15% brand 淡色底上；`--primary` 用于 `.bg-primary` 实心按钮与画廊缩略 CTA 胶囊。若令 `brand = primary` 耦合，浅色 `primary` 为过「11% 淡色底文字对比」被迫压暗：Ayu Light 一度压成砖棕 `#A34F0A`（缩略 CTA 像棕色小胶囊）。
+- 渐变 `--grad-a` / `--grad-b`（`linear-gradient(135deg, brand, clash)`）虽只用在 1px 描边、22×2px 眉线、2px 选中竖线与进度条，但 Chromium 在 OKLab 插值时蓝 + 酒红中点会变紫（如 `#61458A`）。
+- 旧自研 youth 暗色把 `--nd-quiet-strength` / `--nd-faint-strength` 设成 46% / 36%（经典暗色家族为 69%–80%），直接压暗侧栏与元信息小字，是「发灰发糊、层次差」的实测根因之一。
+
+### 17.3 最终分布规则（解耦 `primary` 与 `brand`）
+
+1. **`--primary`（实心按钮填充 / 大统计卡 / 画廊缩略 CTA）**：只要求 `primary-foreground` 对比 ≥4.6、chroma ≤0.22、非紫；白字（亮字）按钮额外要求与画布对比 ≥4.0；深字亮底按钮（Ayu Light `#F29718` 配 `#2B1A05`）不强求与浅画布比 4:1（由描边/阴影给边界）。结果：
+   - Latte `primary` `#1D63ED`（官方 blue 仅 L−1.5，白字 5.17），Mocha `#89B4FA`（官方原值 0 调）。
+   - Dawn `primary` `#A65B70`（love 仅 L−4 配奶油字 4.65），Moon `#EB6F92`（官方 love 0 调配深字）。
+   - Ayu Light `primary` **`#F29718`（官方 `common.accent.tint` 亮琥珀金 0 调，深咖字 7.36:1）**；Ayu Mirage `#FFD17E`（tint L+1.5 配官方 `accent.on` 棕字）。
+   - Vitesse Light `primary` **`#1C6B48`（官方森林绿 0 调配白字）**；Vitesse Dark `#4D9375`（官方绿 0 调配 `#121212` 字 5.13:1）。
+2. **`--brand`（图标/徽章字/进度条/ring）**：从同一官方主色色相独立解算，保证在 bg/card/paper/side 及自身 11% 淡色底上对比均 ≥4.6（例如 Ayu Light 的 `--brand` 用深琥珀 `#A34F0A` 负责浅底图标可读，亮琥珀金留给实心填充，各归其位）。`--brand-muted` 统一为 brand 的 11% `rgba`。`--accent`（中性 hover 底色）统一用「前景薄叠纸面」（暗色 6%、浅色 5% 混合），避免玫瑰粉混蓝紫卡面产生 HSL 288° 紫底色。
+3. **`--nd-quiet-strength` / `--nd-faint-strength`**：逐族按合成色在实际纸面/卡片上 ≥5.2 / ≥4.65 解算，彻底淘汰 46%/36% 的糊字值。
+4. **`--grad-a` / `--grad-b` 逐族指定 + OKLab 50% 中点非紫校验**：Latte 蓝→teal 青（中点 `#04629E` 海蓝）、Mocha 蓝→mint 薄荷绿（`#96CDD2`）、Dawn love→gold 暖焦糖（`#8E5646` 暖陶棕）、Moon love→gold（`#F2A08C` 珊瑚粉橙）、Ayu 亮琥珀→暖橙（`#CB751B` / `#FFBC6C`）、Vitesse 森林绿系同族渐变（`#686339` / `#9B9A74`）。
+5. **格式与守卫兼容**：实体色全部 6 位大写 hex，带 alpha 的描边/玻璃/wash token 用 `rgba()`；不新增 `--clash-fill` 与任何新 `backdrop-filter` 声明，确保对比度（216/216）、禁紫（22 个 CSS 0 命中）、chroma（328 个 ≤0.22）、玻璃层数预算四道守卫全绿。
+
+### 17.4 可复现脚本链与踩坑记录（勿用旧非幂等脚本）
+
+- 严禁重跑一次性旧脚本 `dist/emit-palettes.mjs`（非幂等，会把已删的 soda 等旧块插回仓库）。正确幂等链：
+  1. `node dist/palette-research/generate-mature-palettes.mjs`：以 `catppuccin-light` 的 87 个 token 顺序为模板生成 8 块并全量自检（ratio、brand 11% wash、徽章 wash、OKLab 渐变中点、双禁紫、chroma），输出 `mature-blocks.json`。
+  2. `node dist/palette-research/apply-mature-css.mjs`：替换 8 个 `[data-theme]` 块并断言总数恰为 20，替换 `night-desk.css` 对应覆盖段为 8 条新覆盖行。
+- 实机探针脚本（位于 gitignored 的 `dist/`）：`dist/run-theme30-probe.mjs`（起独立临时数据目录 Bun 后端 + 随机空闲端口 + 独立临时 userData 的 Electron）驱动 `dist/theme30-driver.cjs`，截图输出到 `dist/theme30-shots/`。运行前必须 `Remove-Item Env:ELECTRON_RUN_AS_NODE`。
+- 探针踩坑（已定位为探针自身竞态而非主题代码缺陷）：
+  1. `location.reload()` 后只等 `dataset.theme`（10ms 在 HTML 解析阶段即满足，React 尚未挂载）便再次 reload/loadURL，连续打断导航会把首屏 `/api/session` 请求打断成 `Failed to fetch`，并在合成器切换瞬间触发 `capturePage` 的 `UnknownVizError`。修复：旧 ID 迁移测试改为单次干净 `win.loadURL` 并同时等 `dataset.theme` 与 10 张画廊卡挂载完成；每步点击画廊明暗分段后等卡片 `aria-label` 变为目标明暗再点卡片；截图带最多 6 次 `capturePage` 重试；外层 JSON 结果单行输出防 stderr 警告穿插。
+
+### 17.5 最终验收证据（v2.8.30）
+
+- 守卫：对比度 216/216 通过、禁紫 22 个 CSS 0 命中、chroma 328 个强调色全 ≤0.22、accent-text 245 文件通过、硬编码色 222 TSX 0、间距 222 TSX 通过、文件大小/类型/动效预算守卫通过；`bun run build`（clean-dist + tsc + vite）18.29s 成功；web 单测 `bun test` **790 pass / 0 fail**（122 文件、5576 断言）。
+- 首帧：解耦后最终色板重跑 `scripts/verify-theme-first-paint.mjs`，10 家族 20 组首帧与最终态 **全部通过，consoleErrorSample 为空**（截图与拼图在 `dist/first-paint-30/`）。
+- 真实 Electron 探针（解耦后最终色板）：**20 项 checks 全 true（paletteThemeSearchCount=2）、consoleErrors=[]**——覆盖 `soda-dark` 真实启动迁移为 `catppuccin-dark`、画廊明暗切换不落盘、8 组新配色画廊应用与 localStorage 持久化、8 组对话首页与学习样张真实截图、试穿视觉生效/不落盘/试穿栏居中/Esc 还原/应用保存/SPA 离开页面还原、`Alt+T`（`rosepine-dark` → `ayu-dark`）、命令面板搜「猫咖奶泡」精确返回 2 条（浅色+深色）且回车应用为 `catppuccin-dark`。
+- 像素级目检确认：Ayu Light 亮琥珀金仅用于 Logo 方块与 CTA 胶囊（配深咖字清晰），导航激活态为柔和琥珀薄雾；Latte 侧栏 crust / 画布 base / 输入井三层真实分离；深色 Mirage 琥珀金统计卡 + 冰青进度条层次清晰、次文字锐利；四组深色主色全为官方原值，无紫无荧光无廉价感。
