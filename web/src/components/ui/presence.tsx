@@ -12,7 +12,7 @@ export function prefersReducedMotion(): boolean {
     && window.matchMedia('(prefers-reduced-motion: reduce)').matches
 }
 
-export function usePresence(open: boolean, duration = 140): { mounted: boolean; state: PresenceState } {
+export function usePresence(open: boolean, duration = 200): { mounted: boolean; state: PresenceState } {
   const [presence, setPresence] = useState<{ mounted: boolean; state: PresenceState }>(() => ({
     mounted: open,
     state: 'closed',
@@ -75,7 +75,7 @@ export function usePresence(open: boolean, duration = 140): { mounted: boolean; 
 
 export function Presence({
   open,
-  duration = 140,
+  duration = 200,
   className,
   children,
 }: {

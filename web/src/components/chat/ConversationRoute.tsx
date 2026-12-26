@@ -16,7 +16,7 @@ export function ConversationRoute({ turns, scrollRef }: ConversationRouteProps) 
   const [announcement, setAnnouncement] = useState('')
   const rootRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
-  const panel = usePresence(open, 140)
+  const panel = usePresence(open, 200)
 
   const landmarks = useMemo(() => buildConversationLandmarks(turns), [turns])
   const railLandmarks = useMemo(() => sampleRailLandmarks(landmarks), [landmarks])

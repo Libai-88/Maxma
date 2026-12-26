@@ -8,6 +8,7 @@ import { restoreFrontend } from '@/lib/frontend'
 import { restoreDensity } from '@/lib/density'
 import { restoreMaterial } from '@/lib/material'
 import { restoreTypography } from '@/lib/typography'
+import { initPressSpring } from '@/lib/press-spring'
 import { useFrontendStore } from '@/stores/frontend'
 import { bootHintText, bootStatusText } from '@/lib/bootStatus'
 import { showToast } from '@/lib/toast'
@@ -100,6 +101,7 @@ async function boot() {
   restoreDensity()
   restoreMaterial()
   restoreTypography()
+  initPressSpring()
   const splash = document.getElementById('app-loading')
   const setBootStatus = (text: string) => {
     const el = document.getElementById('boot-status-text')

@@ -35,6 +35,7 @@ import {
   type TypographyScale,
 } from '@/lib/typography'
 import { Button } from '@/components/ui/button'
+import { SegmentedControl } from '@/components/ui/segmented-control'
 import { PageFrame, PageHeader } from '@/components/layout/PageFrame'
 import { FrontendPicker } from '@/components/layout/FrontendPicker'
 import { surfaceCard } from '@/components/ui/surface'
@@ -479,23 +480,19 @@ export default function AppearanceView() {
             </div>
           </div>
           <div className="theme-studio__tools">
-            <div className="theme-mode-segment" role="group" aria-label="画廊预览明暗">
-              {MODES.map((mode) => {
-                const active = (preview ? currentMode : galleryMode) === mode
-                return (
-                  <button
-                    key={mode}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => selectGalleryMode(mode)}
-                    className={cn('theme-mode-btn', active && 'is-active')}
-                  >
-                    {mode === 'light' ? <Sun className="size-3.5" aria-hidden /> : <Moon className="size-3.5" aria-hidden />}
-                    {modeLabel(mode)}
-                  </button>
-                )
-              })}
-            </div>
+            <SegmentedControl
+              className="theme-mode-segment"
+              buttonClassName="theme-mode-btn"
+              pillClassName="theme-mode-active-pill"
+              layoutId="theme-mode-gallery-pill"
+              ariaLabel="画廊预览明暗"
+              value={(preview ? currentMode : galleryMode) as 'light' | 'dark'}
+              onChange={selectGalleryMode}
+              options={MODES.map((m) => ({
+                value: m as 'light' | 'dark',
+                label: <>{m === 'light' ? <Sun className="size-3.5" aria-hidden /> : <Moon className="size-3.5" aria-hidden />}{modeLabel(m)}</>,
+              }))}
+            />
             <Button variant="outline" size="sm" onClick={randomCommit} title="随机应用一套新主题（快捷键 Alt+T 顺序切换下一套）">
               <Shuffle className="size-3.5" aria-hidden />随机灵感
             </Button>

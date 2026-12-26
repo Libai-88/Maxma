@@ -1,7 +1,7 @@
 {
   "name": "maxmahere-web",
   "private": true,
-  "version": "2.8.30",
+  "version": "2.8.31",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -40,6 +40,7 @@
     "markdown-it": "^14.1.0",
     "markdown-it-task-lists": "^2.1.1",
     "markdown-it-texmath": "^1.0.0",
+    "motion": "^15.0.3",
     "pdfjs-dist": "^4.10.38",
     "pptx-preview": "^1.0.7",
     "react": "^19.0.0",
@@ -70,4 +71,3 @@
     "vite": "^6.0.0"
   }
 }
-

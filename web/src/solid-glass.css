@@ -117,20 +117,35 @@
      it leaves quickly and arrives without a bounce. */
   --ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  /* 解析弹簧预采样曲线（原生 CSS linear()，跑在合成器，不占主线程）：
+     gentle 阻尼比 0.92（零超调，适合面板/抽屉位移），snappy 阻尼比 0.72（首峰 +3.8%），
+     bounce 阻尼比 0.58（首峰 +10.7%，适合小件弹性反馈）。 */
+  --ease-spring-gentle: linear(0, 0.0225, 0.0785, 0.1541, 0.2395, 0.3277, 0.4141, 0.4955, 0.5704, 0.6377, 0.6973, 0.7492, 0.794, 0.8321, 0.8642, 0.8911, 0.9134, 0.9316, 0.9466, 0.9586, 0.9683, 0.976, 0.9821, 0.9868, 0.9905, 0.9934, 0.9955, 0.9971, 0.9983, 0.9991, 0.9997, 1, 1);
+  --ease-spring-snappy: linear(0, 0.0435, 0.1482, 0.2833, 0.4265, 0.5633, 0.6851, 0.7875, 0.8693, 0.9316, 0.9765, 1.0068, 1.0253, 1.035, 1.0383, 1.0373, 1.0337, 1.0286, 1.0231, 1.0178, 1.013, 1.0089, 1.0056, 1.0031, 1.0012, 0.9999, 0.9991, 0.9987, 0.9985, 0.9985, 0.9987, 0.9989, 1);
+  --ease-spring-bounce: linear(0, 0.0619, 0.21, 0.3965, 0.5861, 0.7559, 0.8933, 0.9941, 1.0596, 1.0949, 1.1066, 1.1019, 1.0871, 1.0675, 1.0471, 1.0286, 1.0133, 1.002, 0.9945, 0.9903, 0.9887, 0.989, 0.9904, 0.9925, 0.9946, 0.9967, 0.9984, 0.9996, 1.0005, 1.001, 1.0012, 1.0012, 1);
   --motion-fast: 120ms;
   --motion-base: 200ms;
   --motion-slow: 320ms;
 }
 
 /* Durations to pair with the curves above. Without one of these a transition
-   runs at Tailwind's default and the page has two speeds in the same corner. */
+   runs at Tailwind's default and the page has two speeds in the same corner.
+   同步写入 --tw-duration 与 --tw-animation-duration：tw-animate-css 的 enter/exit
+   动画读的是 --tw-animation-duration，以前只写 transition-duration 导致挂 duration-fast
+   的浮层动画一直退回默认 150ms（v2.8.31 修复）。 */
 @utility duration-fast {
+  --tw-duration: var(--motion-fast);
+  --tw-animation-duration: var(--motion-fast);
   transition-duration: var(--motion-fast);
 }
 @utility duration-base {
+  --tw-duration: var(--motion-base);
+  --tw-animation-duration: var(--motion-base);
   transition-duration: var(--motion-base);
 }
 @utility duration-slow {
+  --tw-duration: var(--motion-slow);
+  --tw-animation-duration: var(--motion-slow);
   transition-duration: var(--motion-slow);
 }
 

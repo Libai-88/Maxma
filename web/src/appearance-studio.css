@@ -61,6 +61,8 @@
 }
 
 .theme-mode-btn {
+  position: relative;
+  isolation: isolate;
   display: inline-flex;
   height: 28px;
   align-items: center;
@@ -78,10 +80,23 @@
 }
 
 .theme-mode-btn.is-active {
-  background: var(--nd-paper);
+  background: transparent;
   color: var(--foreground);
-  font-weight: 600;
+  font-weight: 500;
+}
+
+.theme-mode-btn {
+  font-weight: 500;
+}
+
+.theme-mode-active-pill {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--nd-paper);
   box-shadow: var(--nd-shadow-soft);
+  pointer-events: none;
 }
 
 .theme-shortcut-hint {

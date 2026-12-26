@@ -69,46 +69,63 @@ function boundsEqual(a, b) {
  * 渲染层只负责内容交叉淡入，不再演遮罩。窗口几何本身即动效，四向都从
  * 用户当前看到的那块矩形出发，不存在"从屏幕外冲进来"的错位。
  */
-const MORPH_DURATION_MS = { orbToCompact: 200, compactToFull: 240, fullToCompact: 200, compactToOrb: 180 };
+const MORPH_DURATION_MS = { orbToCompact: 280, compactToFull: 320, fullToCompact: 300, compactToOrb: 240 };
 
+/**
+ * 阻尼谐振子阶跃响应（零初速起步、平滑加速、温柔落位），区间归一化到 [0,1]：
+ * 旧 easeOutBack/easeOutQuint 起点斜率 3.62 / 5.0，前 10% 时间跑掉 32% 行程，观感是"弹弓猛蹿再慢蹭"。
+ * 换成零初速物理曲线后，窗口与内容共享同一函数，相位逐帧锁死。
+ */
+function springStep(t, zeta, uEnd) {
+  const clamped = Math.max(0, Math.min(1, t));
+  if (clamped <= 0) return 0;
+  if (clamped >= 1) return 1;
+  if (zeta >= 1) {
+    // 临界/过阻尼极限：避免 wd=0 导致 zeta/wd = Infinity 与 sin(0)=0 相乘出 NaN
+    const rc = (u) => 1 - Math.exp(-u) * (1 + u);
+    return rc(clamped * uEnd) / rc(uEnd);
+  }
+  const wd = Math.sqrt(1 - zeta * zeta);
+  const response = (u) => 1 - Math.exp(-zeta * u) * (Math.cos(wd * u) + (zeta / wd) * Math.sin(wd * u));
+  return response(clamped * uEnd) / response(uEnd);
+}
+
+/** 临界阻尼（ζ=1）零初速无过冲：目标贴屏幕边缘时绝不超出工作区（函数名保留兼容）。 */
 function easeOutQuint(t) {
-  return 1 - Math.pow(1 - Math.max(0, Math.min(1, t)), 5);
+  return springStep(t, 1, 5.6);
+}
+
+/** 轻欠阻尼（ζ=0.8）零初速液体弹簧：峰值约 +0.79% 在 t≈0.77 轻吸一下再归位。 */
+function easeOutLiquid(t) {
+  return springStep(t, 0.8, 6.8);
 }
 
 /**
- * 液体弹性曲线（2.8.21）：easeOutBack 的克制版，峰值约 +1.2% 再回位。
- * 为什么换：easeOutQuint 起步极快、段末趋零，观感是"啪地蹿出去、最后一段慢慢蹭"，
- * 没有"物体落位"的手感。带一点过冲后，窗口落定像一个有质量的东西轻轻撞了下边界，
- * 这就是用户要的"液态 + 适当弹性"。
- * 全屏目标不过冲（贴边时过冲会短暂超出屏幕），由调用方传 liquid:false 关掉。
+ * 主进程可注入的窗口补间器；测试不注入则退化为同步到位（保持既有断言）。
+ * v2.8.31：默认帧调度 8ms（对齐 120/165Hz 高刷屏的约 125fps，原 16ms 在高刷屏上只有 62fps 明显发跳）；
+ * 使用单调时钟 performance.now()，记录最后一帧实际写入的插值矩形 currentBounds()。
  */
-function easeOutLiquid(t) {
-  const clamped = Math.max(0, Math.min(1, t));
-  const c1 = 0.62;
-  const c3 = c1 + 1;
-  const u = clamped - 1;
-  return 1 + c3 * u * u * u + c1 * u * u;
-}
-
-/** 主进程可注入的窗口补间器；测试不注入则退化为同步到位（保持既有断言）。 */
 function createBoundsAnimator(options = {}) {
-  const frameMs = options.frameMs || 16;
-  const timers = { setInterval: options.setInterval || setInterval, clearInterval: options.clearInterval || clearInterval, now: options.now || Date.now };
+  const frameMs = options.frameMs || 8;
+  const defaultNow = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now());
+  const timers = { setInterval: options.setInterval || setInterval, clearInterval: options.clearInterval || clearInterval, now: options.now || defaultNow };
 
   return function animateBounds(win, from, to, opts = {}) {
     const durationMs = Math.max(0, opts.durationMs ?? 240);
     const ease = opts.easing || (opts.liquid === false ? easeOutQuint : easeOutLiquid);
     const startAt = timers.now();
     let handle = null;
+    let lastBounds = { x: Math.round(from.x), y: Math.round(from.y), width: Math.round(from.width), height: Math.round(from.height) };
 
     const writeAt = (k) => {
+      lastBounds = {
+        x: Math.round(from.x + (to.x - from.x) * k),
+        y: Math.round(from.y + (to.y - from.y) * k),
+        width: Math.round(from.width + (to.width - from.width) * k),
+        height: Math.round(from.height + (to.height - from.height) * k),
+      };
       try {
-        win.setBounds({
-          x: Math.round(from.x + (to.x - from.x) * k),
-          y: Math.round(from.y + (to.y - from.y) * k),
-          width: Math.round(from.width + (to.width - from.width) * k),
-          height: Math.round(from.height + (to.height - from.height) * k),
-        }, false);
+        win.setBounds(lastBounds, false);
       } catch { /* 窗口在动画中被销毁：忽略，收尾由 setMode 自己兜 */ }
     };
 
@@ -124,7 +141,7 @@ function createBoundsAnimator(options = {}) {
     if (durationMs <= 0) {
       writeAt(1);
       opts.onDone?.();
-      return { finish: () => {}, cancel: () => {} };
+      return { finish: () => {}, cancel: () => {}, currentBounds: () => ({ ...lastBounds }) };
     }
 
     const timer = timers.setInterval(() => {
@@ -137,6 +154,7 @@ function createBoundsAnimator(options = {}) {
     return {
       finish,
       cancel: () => { if (handle) { timers.clearInterval(handle.timer); handle = null; } },
+      currentBounds: () => ({ ...lastBounds }),
     };
   };
 }
@@ -173,7 +191,8 @@ function createCompanionManager(deps) {
   let destroyed = false;
   let transitionSeq = 0;
   let pendingMorph = null;
-  let activeAnim = null;
+  let activeAnim = null
+  let orbHandoffTimer = null;
 
   function workAreaForAnchor(anchor = orbAnchor) {
     const pt = { x: Math.round(anchor.x + ORB_WIN_SIZE / 2), y: Math.round(anchor.y + ORB_WIN_SIZE / 2) };
@@ -338,8 +357,11 @@ function createCompanionManager(deps) {
     mode = nextMode;
     transitionSeq++;
 
-    // 上一次形变还没走完就来了新切换：先把它一次性补到终点，保证 from 永远是"真实当前几何"。
-    if (activeAnim) { activeAnim.finish(); activeAnim = null; }
+    // 上一次形变还没走完就来了新切换：原地停在当前插值位置（绝不跳到旧终点再反向瞬移），
+    // from 直接取用户此刻屏幕上看到的真实窗口位置，实现零瞬移接管。
+    if (orbHandoffTimer) { clearTimeout(orbHandoffTimer); orbHandoffTimer = null; }
+    if (activeAnim) { activeAnim.cancel(); activeAnim = null; }
+    if (orbWin && !orbWin.isDestroyed()) { try { orbWin.setOpacity?.(1); } catch { } }
 
     if (nextMode === 'orb') {
       if (!orbWin || orbWin.isDestroyed()) createOrbWindow();
@@ -355,6 +377,7 @@ function createCompanionManager(deps) {
           liquid: true,
           onDone: () => {
             activeAnim = null;
+            pendingMorph = null;
             if (panelWin && !panelWin.isDestroyed()) panelWin.hide();
             if (orbWin && !orbWin.isDestroyed()) { orbWin.setBounds(targetBounds, false); orbWin.show(); }
             emitState();
@@ -362,7 +385,6 @@ function createCompanionManager(deps) {
         });
         syncNativeFlags();
         visible = true;
-        pendingMorph = null;
         persist();
         return emitState();
       }
@@ -378,14 +400,14 @@ function createCompanionManager(deps) {
       const key = morphKeyFor(prevMode, nextMode);
       const durationMs = opts.reduced || opts.animate === false ? 0 : (MORPH_DURATION_MS[key] ?? 0);
       // 起点取"用户此刻看到的那块矩形"：从球来就是 72×72 的球，从全屏来就是整块工作区。
-      const fromBounds = existed
-        ? panelWin.getBounds()
-        : (prevMode === 'orb' && orbWin && !orbWin.isDestroyed()
-          ? orbWin.getBounds()
+      const fromBounds = prevMode === 'orb' && orbWin && !orbWin.isDestroyed()
+        ? orbWin.getBounds()
+        : (existed
+          ? panelWin.getBounds()
           : (prevMode === 'full' ? { ...workAreaForAnchor() } : boundsForMode('compact')));
       const canAnimate = durationMs > 0 && !!animateBounds && !boundsEqual(fromBounds, targetBounds);
       if (canAnimate) {
-        if (!existed) panelWin.setBounds(fromBounds, false);
+        if (!boundsEqual(panelWin.getBounds(), fromBounds)) panelWin.setBounds(fromBounds, false);
         pendingMorph = { seq: transitionSeq, at: Date.now(), fromMode: prevMode, fromScreen: fromBounds, toScreen: targetBounds, toMode: mode, durationMs };
         activeAnim = animateBounds(panelWin, fromBounds, targetBounds, {
           durationMs,
@@ -402,7 +424,17 @@ function createCompanionManager(deps) {
       syncNativeFlags();
       panelWin.show();
       visible = true;
-      if (orbWin && !orbWin.isDestroyed()) orbWin.hide();
+      if (canAnimate && orbWin && !orbWin.isDestroyed() && orbWin.isVisible?.() && prevMode === 'orb') {
+        // 球窗在面板长大途中再退场（前 45% 由球窗盖在面板上方），避免「球先消失、方框后冒出来」的断裂感。
+        orbHandoffTimer = setTimeout(() => {
+          orbHandoffTimer = null;
+          if (!orbWin || orbWin.isDestroyed()) return;
+          if (mode === 'orb') return;
+          orbWin.hide();
+        }, Math.round(durationMs * 0.45));
+      } else if (orbWin && !orbWin.isDestroyed()) {
+        orbWin.hide();
+      }
       if (nextMode === 'compact' || nextMode === 'full') { try { panelWin.focus?.(); } catch { } }
     }
 
@@ -493,6 +525,8 @@ function createCompanionManager(deps) {
 
   function dispose() {
     destroyed = true;
+    if (orbHandoffTimer) { clearTimeout(orbHandoffTimer); orbHandoffTimer = null; }
+    if (activeAnim) { activeAnim.cancel(); activeAnim = null; }
     destroyBothWindows();
   }
 

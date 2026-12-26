@@ -50,7 +50,7 @@ function OverlaySkeleton({ side }: { side: 'center' | 'left' }) {
 
   return (
     <div
-      className="fixed inset-0 z-[90] flex items-start justify-center bg-black/30 px-4 pt-[12vh] backdrop-blur-md"
+      className="fixed inset-0 z-[90] flex items-start justify-center bg-black/30 px-4 pt-[12vh]"
       aria-busy="true"
       aria-label="正在打开命令面板"
     >

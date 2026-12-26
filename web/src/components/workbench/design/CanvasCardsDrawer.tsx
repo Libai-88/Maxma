@@ -41,7 +41,7 @@ export function CanvasCardsDrawer({
   onPlaceCard,
 }: CanvasCardsDrawerProps) {
   const rootRef = useRef<HTMLDivElement>(null)
-  const { mounted, state } = usePresence(open, 140)
+  const { mounted, state } = usePresence(open, 200)
   useFocusReturn(open, rootRef)
   if (!mounted) return null
   return (

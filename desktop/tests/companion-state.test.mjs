@@ -143,7 +143,7 @@ test('注入补间器后：球位置开始、逐帧长到目标、morph 带 dura
   const pw = env.panelWin();
   assert.deepEqual(pw.getBounds(), orbBounds, '形变必须从用户看到的那颗球开始，不能凭空出现在 420×680');
   const morph = m.getState().morph;
-  assert.equal(morph.durationMs, 200, 'orb→compact 时长');
+  assert.equal(morph.durationMs, 280, 'orb→compact 时长');
   assert.deepEqual(morph.fromScreen, orbBounds);
   assert.deepEqual(morph.toScreen, { ...morph.toScreen, width: 420, height: 680 });
 
@@ -159,18 +159,18 @@ test('注入补间器后：球位置开始、逐帧长到目标、morph 带 dura
   // 全屏：从当前 420×680 继续长到工作区
   now = 0; timers.length = 0;
   m.setMode('full');
-  assert.equal(m.getState().morph.durationMs, 240, 'compact→full 时长');
+  assert.equal(m.getState().morph.durationMs, 320, 'compact→full 时长');
   tick(400);
   assert.deepEqual(pw.getBounds(), DISPLAYS[0].workArea);
   m.dispose();
   fs.rmSync(env.tmp, { recursive: true, force: true });
 });
 
-test('形变途中再次切换：先把上一段补到终点，from 永远是真实几何', () => {
+test('形变途中再次切换：原地停在当前插值位置，不跳上一段终点、不瞬移（v2.8.31 C0 连续契约）', () => {
   let now = 0;
   const timers = [];
   const animateBounds = createBoundsAnimator({
-    frameMs: 16,
+    frameMs: 8,
     now: () => now,
     setInterval: (fn) => { const t = { fn, cancelled: false }; timers.push(t); return t; },
     clearInterval: (t) => { if (t) t.cancelled = true; },
@@ -181,11 +181,28 @@ test('形变途中再次切换：先把上一段补到终点，from 永远是真
   m.open('orb');
   m.setMode('compact');
   tick(64);
-  const midWidth = env.panelWin().getBounds().width;
+  const mid = env.panelWin().getBounds();
+  assert.ok(mid.width > 72 && mid.width < 420, '确认此刻确实处于形变中途');
   m.setMode('full');
-  assert.ok(env.panelWin().getBounds().width >= midWidth, '新形变起点不得早于上一段已完成的位置');
+  const atSwitch = env.panelWin().getBounds();
+  assert.deepEqual(atSwitch, mid, '切换瞬间窗口几何必须与上一段中断帧完全相等（零瞬移）');
+  assert.equal(m.getState().morph.fromScreen.width, mid.width, '新 morph 提示的 fromScreen 也必须从中断点开始');
+  tick(64);
+  const mid2 = env.panelWin().getBounds();
+  assert.ok(mid2.width > mid.width && mid2.width < DISPLAYS[0].workArea.width, '接管后继续平滑长大');
+  // 连续快速反向打断回 compact，再收回球
+  m.setMode('compact');
+  assert.deepEqual(env.panelWin().getBounds(), mid2, '第二次反向打断同样原地接续');
+  tick(40);
+  const mid3 = env.panelWin().getBounds();
+  m.setMode('orb');
+  assert.equal(m.getState().morph?.toMode, 'orb', '收球动画进行中必须向渲染层下发 toMode:orb 形变提示');
   tick(400);
-  assert.deepEqual(env.panelWin().getBounds(), DISPLAYS[0].workArea);
+  assert.equal(m.getState().morph, null, '收球动画完成后 morph 提示必须归零');
+  assert.ok(mid3.width > 72, '第三次打断前位置有效');
+  assert.equal(env.orbWin().isVisible(), true, '收球动画结束球窗落定可见');
+  assert.equal(env.panelWin().isVisible(), false, '面板窗隐藏保活');
+  assert.ok(timers.every((t) => t.cancelled), '所有旧补间定时器全部清理，无后台残留定时器');
   m.dispose();
   fs.rmSync(env.tmp, { recursive: true, force: true });
 });

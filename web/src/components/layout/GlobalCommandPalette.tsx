@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   Activity,
@@ -29,6 +29,7 @@ import {
 import { useCapabilitiesStore } from '@/stores/capabilities'
 import { useFrontendStore } from '@/stores/frontend'
 import { useFocusReturn, usePresence } from '@/components/ui/presence'
+import { useAutoAnimate } from '@formkit/auto-animate/react'
 import { moveCursor } from '@/lib/listCursor'
 import { parseRecents, pushRecent, withRecents } from '@/lib/commandRecents'
 import { focusComposer } from '@/lib/newSession'
@@ -81,6 +82,76 @@ function isFeatureAvailable(
   return !cfg || cfg.enabled !== false
 }
 
+const CommandOptionRow = memo(function CommandOptionRow({
+  command,
+  commandIndex,
+  selected,
+  onHover,
+  onChoose,
+}: {
+  command: LauncherCommand
+  commandIndex: number
+  selected: boolean
+  onHover: (index: number) => void
+  onChoose: (command: LauncherCommand) => void
+}) {
+  const Icon = command.icon
+  return (
+    <button
+      key={command.id}
+      type="button"
+      role="option"
+      id={`command-${command.id}`}
+      aria-selected={selected}
+      data-command-index={commandIndex}
+      onMouseEnter={() => onHover(commandIndex)}
+      onClick={() => onChoose(command)}
+      className={cn(
+        'flex w-full items-center gap-2.5 rounded-md px-2 py-2 text-left text-ui transition-[background-color,color] duration-fast ease-spring-gentle',
+        selected ? 'bg-foreground/[0.07] text-foreground' : 'text-muted-foreground hover:bg-foreground/[0.04] hover:text-foreground',
+      )}
+    >
+      <Icon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+      <span className="min-w-0 flex-1 truncate">{command.label}</span>
+      <span className={cn('shrink-0 font-mono text-micro', selected ? 'text-muted-foreground' : 'text-muted-foreground/70')}>
+        {command.hint}
+      </span>
+    </button>
+  )
+})
+
+const CommandGroup = memo(function CommandGroup({
+  group,
+  entries,
+  activeIndex,
+  onHover,
+  onChoose,
+}: {
+  group: string
+  entries: Array<{ command: LauncherCommand; commandIndex: number }>
+  activeIndex: number
+  onHover: (index: number) => void
+  onChoose: (command: LauncherCommand) => void
+}) {
+  const [groupRef, setGroupAnimate] = useAutoAnimate<HTMLDivElement>({ duration: 150, easing: 'cubic-bezier(0.2, 0, 0, 1)' })
+  useEffect(() => { setGroupAnimate(!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) }, [setGroupAnimate])
+  return (
+    <div ref={groupRef} role="group" aria-label={group}>
+      <div className="px-2 pb-1 pt-2 font-mono text-micro text-muted-foreground first:pt-1">{group}</div>
+      {entries.map(({ command, commandIndex }) => (
+        <CommandOptionRow
+          key={command.id}
+          command={command}
+          commandIndex={commandIndex}
+          selected={commandIndex === activeIndex}
+          onHover={onHover}
+          onChoose={onChoose}
+        />
+      ))}
+    </div>
+  )
+})
+
 export function GlobalCommandPalette({
   open,
   onClose,
@@ -98,11 +169,17 @@ export function GlobalCommandPalette({
   const [recents, setRecents] = useState<string[]>(() => parseRecents(safeGetItem(RECENTS_KEY)))
   const inputRef = useRef<HTMLInputElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
+  const [autoListRef, setAutoListEnabled] = useAutoAnimate<HTMLDivElement>({ duration: 150, easing: 'cubic-bezier(0.2, 0, 0, 1)' })
+  const setListRefs = useCallback((node: HTMLDivElement | null) => {
+    listRef.current = node
+    autoListRef(node)
+  }, [autoListRef])
+  useEffect(() => { setAutoListEnabled(!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) }, [setAutoListEnabled])
   const rootRef = useRef<HTMLDivElement>(null)
-  const { mounted, state } = usePresence(open, 140)
+  const { mounted, state } = usePresence(open, 200)
   useFocusReturn(open, rootRef)
 
-  const commands: LauncherCommand[] = [
+  const commands: LauncherCommand[] = useMemo(() => [
     {
       id: 'new-session',
       label: '新建会话',
@@ -183,15 +260,18 @@ export function GlobalCommandPalette({
       icon: Palette,
       run: () => setTheme(command.theme),
     })),
-  ]
+  ], [capabilities, frontend, navigate, onOpenSessions])
 
-  const normalized = query.trim().toLowerCase()
-  const filtered = commands.filter((command) =>
-    `${command.label} ${command.hint} ${command.group}`.toLowerCase().includes(normalized),
-  )
-  // 空查询时把最近用过的三次提到最前；一旦开始打字，就让位给搜索结果。
-  const display = normalized ? filtered : withRecents(filtered, recents)
-  const visibleGroups = Array.from(new Set(display.map((command) => command.group)))
+  // 输入框走紧急更新（即时上字），列表过滤走 deferredQuery 非阻塞并发渲染：消除打字时的 100ms+ 长帧。
+  const deferredQuery = useDeferredValue(query)
+  const normalized = deferredQuery.trim().toLowerCase()
+  const display = useMemo(() => {
+    const filtered = commands.filter((command) =>
+      `${command.label} ${command.hint} ${command.group}`.toLowerCase().includes(normalized),
+    )
+    return normalized ? filtered : withRecents(filtered, recents)
+  }, [commands, normalized, recents])
+  const visibleGroups = useMemo(() => Array.from(new Set(display.map((command) => command.group))), [display])
 
   useEffect(() => {
     if (!open) return
@@ -213,21 +293,22 @@ export function GlobalCommandPalette({
     item?.scrollIntoView({ block: 'nearest' })
   }, [index])
 
-  const choose = (command: LauncherCommand | undefined) => {
+  const choose = useCallback((command: LauncherCommand | undefined) => {
     if (!command) return
     const next = pushRecent(recents, command.id)
     setRecents(next)
     safeSetItem(RECENTS_KEY, JSON.stringify(next))
     onClose()
     command.run()
-  }
+  }, [recents, onClose])
+  const handleHover = useCallback((i: number) => setIndex(i), [])
 
   if (!mounted) return null
 
   return (
     <div
       ref={rootRef}
-      className="motion-presence fixed inset-0 z-[90] flex items-start justify-center bg-black/30 px-4 pt-[12vh] backdrop-blur-md"
+      className="motion-presence fixed inset-0 z-[90] flex items-start justify-center bg-black/35 px-4 pt-[12vh]"
       data-presence-state={state}
       onPointerDown={onClose}
       role="presentation"
@@ -282,41 +363,21 @@ export function GlobalCommandPalette({
           <kbd className="rounded-sm border border-[var(--nd-rule)] px-2 py-1.5 font-mono text-micro text-muted-foreground">Esc</kbd>
         </div>
 
-        <div ref={listRef} id="global-command-list" role="listbox" className="max-h-[min(440px,58vh)] overflow-y-auto scrollbar-thin p-1.5">
+        <div ref={setListRefs} id="global-command-list" role="listbox" className="max-h-[min(440px,58vh)] overflow-y-auto scrollbar-thin p-1.5">
           {display.length === 0 ? (
             <p className="px-3 py-8 text-center text-meta text-muted-foreground">没有匹配的页面或操作</p>
           ) : (
             visibleGroups.map((group) => (
-              <div key={group} role="group" aria-label={group}>
-                <div className="px-2 pb-1 pt-2 font-mono text-micro text-muted-foreground first:pt-1">{group}</div>
-                {display.filter((command) => command.group === group).map((command) => {
-                  const commandIndex = display.indexOf(command)
-                  const selected = commandIndex === index
-                  const Icon = command.icon
-                  return (
-                    <button
-                      key={command.id}
-                      type="button"
-                      role="option"
-                      id={`command-${command.id}`}
-                      aria-selected={selected}
-                      data-command-index={commandIndex}
-                      onMouseEnter={() => setIndex(commandIndex)}
-                      onClick={() => choose(command)}
-                      className={cn(
-                        'flex w-full items-center gap-2.5 rounded-md px-2 py-2 text-left text-ui',
-                        selected ? 'bg-foreground/[0.07] text-foreground' : 'text-muted-foreground hover:bg-foreground/[0.04] hover:text-foreground',
-                      )}
-                    >
-                      <Icon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
-                      <span className="min-w-0 flex-1 truncate">{command.label}</span>
-                      <span className={cn('shrink-0 font-mono text-micro', selected ? 'text-muted-foreground' : 'text-muted-foreground/70')}>
-                        {command.hint}
-                      </span>
-                    </button>
-                  )
-                })}
-              </div>
+              <CommandGroup
+                key={group}
+                group={group}
+                entries={display
+                  .map((command, commandIndex) => ({ command, commandIndex }))
+                  .filter((entry) => entry.command.group === group)}
+                activeIndex={index}
+                onHover={handleHover}
+                onChoose={choose}
+              />
             ))
           )}
         </div>

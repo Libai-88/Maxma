@@ -297,7 +297,7 @@
   background: transparent;
   color: var(--nd-quiet);
   cursor: pointer;
-  transition: background-color 120ms var(--nd-ease), color 120ms var(--nd-ease), scale 90ms var(--nd-ease);
+  transition: background-color 120ms var(--nd-ease), color 120ms var(--nd-ease), scale 200ms var(--ease-spring-bounce, cubic-bezier(0.2, 0, 0, 1));
 }
 
 .kanna-icon-btn:hover {
@@ -370,7 +370,7 @@
   font-size: var(--text-ui);
   text-align: left;
   cursor: pointer;
-  transition: background-color 120ms var(--nd-ease), color 120ms var(--nd-ease), scale 90ms var(--nd-ease);
+  transition: background-color 120ms var(--nd-ease), color 120ms var(--nd-ease), scale 200ms var(--ease-spring-bounce, cubic-bezier(0.2, 0, 0, 1));
 }
 
 .kanna-search:hover {
@@ -418,7 +418,7 @@
   color: var(--nd-quiet);
   font-size: var(--text-caption);
   cursor: pointer;
-  transition: background-color 120ms var(--nd-ease), color 120ms var(--nd-ease), scale 90ms var(--nd-ease);
+  transition: background-color 120ms var(--nd-ease), color 120ms var(--nd-ease), scale 200ms var(--ease-spring-bounce, cubic-bezier(0.2, 0, 0, 1));
 }
 
 .kanna-section-link:hover {
@@ -446,7 +446,7 @@
   font-size: var(--text-ui);
   text-align: left;
   cursor: pointer;
-  transition: background-color 120ms var(--nd-ease), color 120ms var(--nd-ease), scale 90ms var(--nd-ease);
+  transition: background-color 120ms var(--nd-ease), color 120ms var(--nd-ease), scale 200ms var(--ease-spring-bounce, cubic-bezier(0.2, 0, 0, 1));
 }
 
 .kanna-session-row:hover {
@@ -496,6 +496,8 @@
 }
 
 .kanna-nav-row {
+  position: relative;
+  isolation: isolate;
   display: flex;
   width: 100%;
   min-height: 32px;
@@ -510,7 +512,7 @@
   text-align: left;
   text-decoration: none;
   cursor: pointer;
-  transition: background-color 120ms var(--nd-ease), color 120ms var(--nd-ease), scale 90ms var(--nd-ease);
+  transition: background-color 120ms var(--nd-ease), color 120ms var(--nd-ease), scale 200ms var(--ease-spring-bounce, cubic-bezier(0.2, 0, 0, 1));
 }
 
 .kanna-nav-row:hover {
@@ -519,10 +521,22 @@
 }
 
 .kanna-nav-row.is-active {
-  /* 当前项带主色淡染 + 主色图标：不再是一块灰底加一颗孤零零的彩色图标。 */
-  background: color-mix(in oklab, var(--brand) 14%, transparent);
+  /* 底色由共享 layoutId 滑动胶囊绘制；字重保持固定，避免切换时文字宽度跳动。 */
+  background: transparent;
   color: var(--foreground);
-  font-weight: 500;
+}
+
+.kanna-nav-row:hover.is-active {
+  background: color-mix(in oklab, var(--brand) 8%, transparent);
+}
+
+.kanna-nav-active-pill {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: color-mix(in oklab, var(--brand) 14%, transparent);
+  pointer-events: none;
 }
 
 .kanna-nav-row.is-active svg {

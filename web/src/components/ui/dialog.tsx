@@ -29,7 +29,7 @@ function DialogOverlay({
     <DialogPrimitive.Backdrop
       data-slot="dialog-overlay"
       className={cn(
-        "fixed inset-0 isolate z-[70] bg-black/10 duration-150 ease-out-quint supports-backdrop-filter:backdrop-blur-xs data-open:animate-in data-open:fade-in-0 data-closed:opacity-0 data-closed:animate-out data-closed:fade-out-0",
+        "fixed inset-0 isolate z-[70] bg-black/10 duration-150 ease-spring-gentle data-open:animate-in data-open:fade-in-0 data-closed:opacity-0 data-closed:animate-out data-closed:fade-out-0",
         className
       )}
       {...props}
@@ -48,8 +48,8 @@ function DialogContent({
   motionVariant?: "default" | "drawer-left"
 }) {
   const motionClass = motionVariant === "drawer-left"
-    ? "duration-180 ease-out-quint data-open:animate-in data-open:fade-in-0 data-open:slide-in-from-left-8 data-closed:opacity-0 data-closed:animate-out data-closed:fade-out-0 data-closed:slide-out-to-left-8"
-    : "duration-180 ease-out-quint data-open:animate-in data-open:fade-in-0 data-open:zoom-in-97 data-closed:opacity-0 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-97"
+    ? "duration-180 ease-spring-gentle data-open:animate-in data-open:fade-in-0 data-open:slide-in-from-left-8 data-closed:opacity-0 data-closed:animate-out data-closed:fade-out-0 data-closed:slide-out-to-left-8"
+    : "duration-180 ease-spring-gentle data-open:animate-in data-open:fade-in-0 data-open:zoom-in-97 data-closed:opacity-0 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-97"
   return (
     <DialogPortal>
       <DialogOverlay />

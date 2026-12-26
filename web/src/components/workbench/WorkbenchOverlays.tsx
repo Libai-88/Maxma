@@ -29,7 +29,7 @@ export function CommandPalette({
   const [index, setIndex] = useState(0)
   const inputRef = useRef<HTMLInputElement>(null)
   const rootRef = useRef<HTMLDivElement>(null)
-  const { mounted, state } = usePresence(open, 140)
+  const { mounted, state } = usePresence(open, 200)
   useFocusReturn(open, rootRef)
   const filtered = commands.filter((command) =>
     `${command.label} ${command.hint}`.toLowerCase().includes(query.trim().toLowerCase()),
@@ -84,7 +84,7 @@ export function CommandPalette({
   return (
     <div
       ref={rootRef}
-      className="motion-presence fixed inset-0 z-[80] flex items-start justify-center bg-background/60 px-4 pt-[16vh] backdrop-blur-sm"
+      className="motion-presence fixed inset-0 z-[80] flex items-start justify-center bg-background/60 px-4 pt-[16vh]"
       data-presence-state={state}
       onPointerDown={onClose}
       onKeyDown={(event) => {
@@ -175,7 +175,7 @@ export function PanePicker({
 }) {
   const firstItemRef = useRef<HTMLButtonElement>(null)
   const dialogRef = useRef<HTMLDivElement>(null)
-  const { mounted, state } = usePresence(open, 140)
+  const { mounted, state } = usePresence(open, 200)
   useFocusReturn(open, dialogRef)
 
   useEffect(() => {

@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { NavLink, useLocation, useNavigate } from 'react-router-dom'
+import { LayoutGroup, motion, useReducedMotion } from 'motion/react'
+import { useAutoAnimate } from '@formkit/auto-animate/react'
 import {
   Blocks,
   Brain,
@@ -28,6 +30,7 @@ import { formatSessionWhen, sessionTitle, sessionWhen } from '@/lib/sessionMeta'
 import { sessionTabSignal } from '@/lib/sessionTabSignal'
 import { startNewSession } from '@/lib/sessionIntent'
 import { cn } from '@/lib/utils'
+import { SPRING_LAYOUT } from '@/lib/motion-springs'
 
 const COLLAPSE_KEY = 'maxma.kanna_sidebar_collapsed'
 const MOBILE_QUERY = '(max-width: 900px)'
@@ -58,6 +61,7 @@ function KannaNavRow({
   active: boolean
   collapsed: boolean
 }) {
+  const reduceMotion = useReducedMotion()
   return (
     <NavLink
       to={to}
@@ -66,6 +70,14 @@ function KannaNavRow({
       title={collapsed ? label : undefined}
       className={cn('kanna-nav-row', active && 'is-active')}
     >
+      {active && (
+        <motion.span
+          aria-hidden="true"
+          className="kanna-nav-active-pill"
+          layoutId="kanna-nav-active-pill"
+          transition={reduceMotion ? { duration: 0 } : SPRING_LAYOUT}
+        />
+      )}
       <Icon className="size-4 shrink-0" aria-hidden />
       {!collapsed && <span className="truncate">{label}</span>}
     </NavLink>
@@ -113,6 +125,9 @@ export function KannaSidebar({
     to === '/' ? location.pathname === '/' : location.pathname === to || location.pathname.startsWith(`${to}/`)
 
   const recentSessions = useMemo(() => sessions.slice(0, 14), [sessions])
+  const reduceMotion = useReducedMotion()
+  const [recentListRef, setRecentAnimate] = useAutoAnimate<HTMLDivElement>({ duration: 170, easing: 'cubic-bezier(0.2, 0, 0, 1)' })
+  useEffect(() => { setRecentAnimate(!reduceMotion) }, [reduceMotion, setRecentAnimate])
   const anyStreaming = useMemo(
     () => Object.values(statuses).some((status) => status.isStreaming),
     [statuses],
@@ -147,6 +162,7 @@ export function KannaSidebar({
   }
 
   return (
+    <LayoutGroup id="kanna-sidebar-pill">
     <div className="kanna-sidebar-root">
       <button
         type="button"
@@ -254,7 +270,7 @@ export function KannaSidebar({
                 </button>
               </div>
               {recentSessions.length === 0 && <p className="kanna-empty-note">还没有对话</p>}
-              <div className="kanna-session-list">
+              <div ref={recentListRef} className="kanna-session-list">
                 {recentSessions.map((session) => {
                   const active = session.session_id === sessionId
                   const status = statuses[session.session_id]
@@ -350,5 +366,6 @@ export function KannaSidebar({
         </footer>
       </aside>
     </div>
+    </LayoutGroup>
   )
 }
