@@ -9,7 +9,7 @@
  *    迫使提交者先说清这段为什么值这笔每轮成本。
  *
  * 每段的存在理由见 `bun-sidecar/src/kernel/persona-prompt.ts` 各函数注释，
- * 以及 `.openbitfun/plans/cost-and-efficiency-audit-2026-12-25.md` 的价值账本表。
+ * 以及 `scripts/check-token-budget.mjs` 与 `dev_docs/token-budget-baseline.json` 的预算棘轮基线。
  */
 
 import { describe, expect, test } from "bun:test";
