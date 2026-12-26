@@ -465,7 +465,7 @@ export function PlanApprovalWorkbench({
             </div>
             {approval.expires_at && (
               <div className="plan-timer-track" aria-hidden>
-                <span style={{ width: `${fraction * 100}%` }} />
+                <span style={{ transform: `scaleX(${fraction})` }} />
               </div>
             )}
           </div>

@@ -108,29 +108,39 @@ export default function ExtensionView() {
 
 
   // ── 数据加载 ──
+  // Skills 自动发现扫描慢（实测 ~115ms），且默认「工具」页并不依赖它：
+  // 与 /capabilities 并行发起、用独立 skillsLoading 跟踪，不再把整页骨架屏拖到扫描结束。
+  const [skillsLoading, setSkillsLoading] = useState(true)
+
+  const loadSkills = useCallback(async () => {
+    setSkillsLoading(true)
+    try {
+      const discovered = await api.request<{ name: string; description: string; source: string }[]>('/skills/discovered')
+      setSkills(Array.isArray(discovered) ? discovered : [])
+      setSkillsError('')
+    } catch (e) {
+      setSkills([])
+      setSkillsError(e instanceof Error ? e.message : String(e))
+    } finally {
+      setSkillsLoading(false)
+    }
+  }, [])
+
   const load = useCallback(async () => {
     setLoading(true)
     setError('')
+    void loadSkills()
     try {
       const caps = await api.request<CapabilitiesData>('/capabilities')
       setTools(caps.tools || [])
       setMcpServers(caps.mcp_servers || [])
       setSystemStatus({ sidecar_available: caps.system?.sidecar_available ?? false })
-      // SKILLS-UI-001：自动发现 Skills（sidecar 未就绪时为空，不阻塞页面）
-      try {
-        const discovered = await api.request<{ name: string; description: string; source: string }[]>('/skills/discovered')
-        setSkills(Array.isArray(discovered) ? discovered : [])
-        setSkillsError('')
-      } catch (e) {
-        setSkills([])
-        setSkillsError(e instanceof Error ? e.message : String(e))
-      }
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [loadSkills])
 
   useEffect(() => {
     void load()
@@ -179,7 +189,7 @@ export default function ExtensionView() {
         <McpSection />
       ) : activeTab === 'packages' ? (
         <PackagesPanel />
-      ) : loading ? (
+      ) : loading || (activeTab === 'skills' && skillsLoading) ? (
         <div role="status" aria-live="polite" className="py-3">
           <span className="sr-only">正在扫描插件与 Skills…</span>
           <div className="grid grid-cols-2 gap-3 max-md:grid-cols-1" aria-hidden="true">

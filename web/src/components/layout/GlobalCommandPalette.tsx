@@ -271,7 +271,11 @@ export function GlobalCommandPalette({
     )
     return normalized ? filtered : withRecents(filtered, recents)
   }, [commands, normalized, recents])
-  const visibleGroups = useMemo(() => Array.from(new Set(display.map((command) => command.group))), [display])
+  // 未输入关键词时按 Spotlight 习惯只挂载头部候选（默认 24 条），减少首次挂载与每次状态更新的 DOM 规模；
+  // 一旦输入关键词仍在全量 commands 中过滤，键盘索引统一基于 visibleDisplay。
+  const visibleDisplay = useMemo(() => (normalized ? display : display.slice(0, 24)), [display, normalized])
+  const activeIndex = visibleDisplay.length ? Math.min(index, visibleDisplay.length - 1) : 0
+  const visibleGroups = useMemo(() => Array.from(new Set(visibleDisplay.map((command) => command.group))), [visibleDisplay])
 
   useEffect(() => {
     if (!open) return
@@ -340,23 +344,23 @@ export function GlobalCommandPalette({
                 onClose()
               } else if (event.key === 'ArrowDown') {
                 event.preventDefault()
-                if (display.length) setIndex((current) => (current + 1) % display.length)
+                if (visibleDisplay.length) setIndex((activeIndex + 1) % visibleDisplay.length)
               } else if (event.key === 'ArrowUp') {
                 event.preventDefault()
-                if (display.length) setIndex((current) => (current - 1 + display.length) % display.length)
+                if (visibleDisplay.length) setIndex((activeIndex - 1 + visibleDisplay.length) % visibleDisplay.length)
               } else if (event.key === 'Tab') {
                 // 模态面板里的 Tab 不再把人带出面板：它和 ↑↓ 一样在候选之间走。
                 // 以前 Tab 会一路跑到底下的页面，面板还开着、焦点已经跑到后面去了。
                 event.preventDefault()
-                if (display.length) setIndex((current) => moveCursor(current, event.shiftKey ? -1 : 1, display.length))
+                if (visibleDisplay.length) setIndex(moveCursor(activeIndex, event.shiftKey ? -1 : 1, visibleDisplay.length))
               } else if (event.key === 'Enter') {
                 event.preventDefault()
-                choose(display[index])
+                choose(visibleDisplay[activeIndex])
               }
             }}
             aria-label="搜索页面或操作"
             aria-controls="global-command-list"
-            aria-activedescendant={display[index] ? `command-${display[index].id}` : undefined}
+            aria-activedescendant={visibleDisplay[activeIndex] ? `command-${visibleDisplay[activeIndex].id}` : undefined}
             placeholder="搜索页面或操作…"
             className="h-7 min-w-0 flex-1 bg-transparent text-ui outline-none placeholder:text-muted-foreground"
           />
@@ -364,17 +368,17 @@ export function GlobalCommandPalette({
         </div>
 
         <div ref={setListRefs} id="global-command-list" role="listbox" className="max-h-[min(440px,58vh)] overflow-y-auto scrollbar-thin p-1.5">
-          {display.length === 0 ? (
+          {visibleDisplay.length === 0 ? (
             <p className="px-3 py-8 text-center text-meta text-muted-foreground">没有匹配的页面或操作</p>
           ) : (
             visibleGroups.map((group) => (
               <CommandGroup
                 key={group}
                 group={group}
-                entries={display
+                entries={visibleDisplay
                   .map((command, commandIndex) => ({ command, commandIndex }))
                   .filter((entry) => entry.command.group === group)}
-                activeIndex={index}
+                activeIndex={activeIndex}
                 onHover={handleHover}
                 onChoose={choose}
               />

@@ -16,10 +16,17 @@ import { useMediaViewer } from '@/components/common/mediaViewerStore'
 import { useFrontendStore } from '@/stores/frontend'
 import { useSessionStore } from '@/stores/session'
 import { cn } from '@/lib/utils'
+import {
+  loadGlobalCommandPalette,
+  loadSessionDrawer,
+  preloadGlobalCommandPalette,
+  preloadSessionDrawer,
+} from '@/lib/overlay-preload'
 
-// P4：这三件全局浮层连同其图标/命令表是首屏 chunk 的最大头，只在用到时再加载。
-const SessionDrawer = lazy(() => import('@/components/layout/SessionDrawer').then((module) => ({ default: module.SessionDrawer })))
-const GlobalCommandPalette = lazy(() => import('@/components/layout/GlobalCommandPalette').then((module) => ({ default: module.GlobalCommandPalette })))
+// P4：这三件全局浮层连同其图标/命令表是首屏 chunk 的最大头，只在用到时再加载；
+// 加载器与预热共用缓存 Promise，空闲预热后首次打开零 chunk 等待。
+const SessionDrawer = lazy(loadSessionDrawer)
+const GlobalCommandPalette = lazy(loadGlobalCommandPalette)
 const MediaViewer = lazy(() => import('@/components/common/MediaViewer').then((module) => ({ default: module.MediaViewer })))
 
 /** 懒加载浮层的占位：外壳尺寸与真实面板一致，chunk 到位时不跳。 */
@@ -78,11 +85,31 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [paletteEverOpened, setPaletteEverOpened] = useState(false)
   const mediaOpen = useMediaViewer((s) => s.currentIndex >= 0)
   const [mediaEverOpened, setMediaEverOpened] = useState(false)
+  // 派生“已挂载”条件：open 当帧即满足挂载条件（省掉 effect 二次 render），
+  // everOpened 在 effect 置位后保持常驻以保留卸载动画/局部状态。
+  const drawerMounted = drawerEverOpened || sessionDrawerOpen
+  const paletteMounted = paletteEverOpened || paletteOpen
+  const mediaMounted = mediaEverOpened || mediaOpen
   useEffect(() => {
     if (sessionDrawerOpen) setDrawerEverOpened(true)
     if (paletteOpen) setPaletteEverOpened(true)
     if (mediaOpen) setMediaEverOpened(true)
   }, [sessionDrawerOpen, paletteOpen, mediaOpen])
+
+  // 空闲时提前把命令面板与会话抽屉模块拉入缓存，首次 Ctrl+K 直接命中已加载模块。
+  useEffect(() => {
+    let cancelled = false
+    const w = window as Window & { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number }
+    const run = () => {
+      if (cancelled) return
+      void preloadGlobalCommandPalette().then(() => { if (!cancelled) return preloadSessionDrawer() })
+    }
+    const timer = window.setTimeout(() => {
+      if (typeof w.requestIdleCallback === 'function') w.requestIdleCallback(run, { timeout: 1200 })
+      else run()
+    }, 220)
+    return () => { cancelled = true; window.clearTimeout(timer) }
+  }, [])
   const location = useLocation()
   const frontend = useFrontendStore((state) => state.frontend)
   const hideKannaSidebar = frontend === 'kanna' && location.pathname === '/settings'
@@ -168,7 +195,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             onOpenPalette={() => setPaletteOpen(true)}
           />
         ) : null}
-        {drawerEverOpened && (
+        {drawerMounted && (
           <Suspense fallback={sessionDrawerOpen ? <OverlaySkeleton side="left" /> : null}>
             <SessionDrawer open={sessionDrawerOpen} onClose={() => setSessionDrawerOpen(false)} />
           </Suspense>
@@ -182,7 +209,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <ErrorBoundary resetKey={location.pathname}>{children}</ErrorBoundary>
         </main>
       </div>
-      {paletteEverOpened && (
+      {paletteMounted && (
         <div className="relative z-[90]">
           <Suspense fallback={paletteOpen ? <OverlaySkeleton side="center" /> : null}>
             <GlobalCommandPalette
@@ -196,7 +223,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <Toaster position="bottom-right" />
       <ConfirmDialog />
       <PromptDialog />
-      {mediaEverOpened && (
+      {mediaMounted && (
         <Suspense fallback={null}>
           <MediaViewer />
         </Suspense>

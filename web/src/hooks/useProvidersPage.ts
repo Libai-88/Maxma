@@ -155,12 +155,14 @@ export function useProvidersPage() {
 
   const load = useCallback(async (withAux = true) => {
     setLoading(true)
+    // 辅助请求与 listProviders 同拍并行发起（原先等 listProviders 回来才发，制造两波错峰回填提交）；
+    // loading 仍在渠道列表就绪时立即解锁，辅助数据在后台陆续到位，不延长首屏等待。
+    void api.magpieStatus().then((r) => setMagpieRunning(r.running)).catch(() => setMagpieRunning(false))
+    if (withAux) void loadAux()
     try {
       const res = await api.listProviders()
       setProviders(res.providers ?? [])
       setLoadError('')
-      void api.magpieStatus().then((r) => setMagpieRunning(r.running)).catch(() => setMagpieRunning(false))
-      if (withAux) void loadAux()
     } catch (e) {
       setLoadError(e instanceof Error ? e.message : String(e))
       showToast('读取模型渠道失败: ' + (e instanceof Error ? e.message : String(e)), 'error')

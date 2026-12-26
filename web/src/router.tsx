@@ -5,34 +5,36 @@ import { useOnboardingStore } from '@/stores/onboarding'
 import { Skeleton } from '@/components/ui/skeleton'
 import { AppShell } from '@/components/layout/AppShell'
 import { useAppInit } from '@/hooks/useAppInit'
+import { ROUTE_LOADERS, scheduleRoutePreload } from '@/lib/route-preload'
+
 const V = {
-  Chat: lazy(() => import('@/views/ChatView')),
-  Cowork: lazy(() => import('@/views/CoworkView')),
-  Memory: lazy(() => import('@/views/MemoryView')),
-  Evolution: lazy(() => import('@/views/EvolutionView')),
-  News: lazy(() => import('@/views/NewsView')),
-  Appearance: lazy(() => import('@/views/AppearanceView')),
-  Help: lazy(() => import('@/views/HelpView')),
-  GenUiSpike: lazy(() => import('@/views/GenUiSpikeView')),
-  Providers: lazy(() => import('@/views/ProvidersView')),
-  Soul: lazy(() => import('@/views/SoulView')),
-  User: lazy(() => import('@/views/UserView')),
-  MaxmaBlocker: lazy(() => import('@/views/MaxmaBlockerView')),
-  Privacy: lazy(() => import('@/views/PrivacyView')),
-  Metrics: lazy(() => import('@/views/MetricsView')),
-  Settings: lazy(() => import('@/views/SettingsView')),
-  PluginList: lazy(() => import('@/views/PluginListView')),
-  PluginDetail: lazy(() => import('@/views/PluginDetailView')),
-  JetHub: lazy(() => import('@/views/JetHubView')),
-  Extension: lazy(() => import('@/views/ExtensionView')),
-  Capabilities: lazy(() => import('@/views/CapabilitiesView')),
-  Activity: lazy(() => import('@/views/ActivityView')),
-  Collab: lazy(() => import('@/views/CollabView')),
-  Share: lazy(() => import('@/views/ShareView')),
-  Rules: lazy(() => import('@/views/RulesView')),
-  FeatureUnavailable: lazy(() => import('@/views/FeatureUnavailableView')),
-  NotFound: lazy(() => import('@/views/NotFoundView')),
-  Onboarding: lazy(() => import('@/views/OnboardingView')),
+  Chat: lazy(ROUTE_LOADERS.Chat),
+  Cowork: lazy(ROUTE_LOADERS.Cowork),
+  Memory: lazy(ROUTE_LOADERS.Memory),
+  Evolution: lazy(ROUTE_LOADERS.Evolution),
+  News: lazy(ROUTE_LOADERS.News),
+  Appearance: lazy(ROUTE_LOADERS.Appearance),
+  Help: lazy(ROUTE_LOADERS.Help),
+  GenUiSpike: lazy(ROUTE_LOADERS.GenUiSpike),
+  Providers: lazy(ROUTE_LOADERS.Providers),
+  Soul: lazy(ROUTE_LOADERS.Soul),
+  User: lazy(ROUTE_LOADERS.User),
+  MaxmaBlocker: lazy(ROUTE_LOADERS.MaxmaBlocker),
+  Privacy: lazy(ROUTE_LOADERS.Privacy),
+  Metrics: lazy(ROUTE_LOADERS.Metrics),
+  Settings: lazy(ROUTE_LOADERS.Settings),
+  PluginList: lazy(ROUTE_LOADERS.PluginList),
+  PluginDetail: lazy(ROUTE_LOADERS.PluginDetail),
+  JetHub: lazy(ROUTE_LOADERS.JetHub),
+  Extension: lazy(ROUTE_LOADERS.Extension),
+  Capabilities: lazy(ROUTE_LOADERS.Capabilities),
+  Activity: lazy(ROUTE_LOADERS.Activity),
+  Collab: lazy(ROUTE_LOADERS.Collab),
+  Share: lazy(ROUTE_LOADERS.Share),
+  Rules: lazy(ROUTE_LOADERS.Rules),
+  FeatureUnavailable: lazy(ROUTE_LOADERS.FeatureUnavailable),
+  NotFound: lazy(ROUTE_LOADERS.NotFound),
+  Onboarding: lazy(ROUTE_LOADERS.Onboarding),
 }
 
 interface RouteDef {
@@ -126,6 +128,10 @@ function RouteFrame({ def }: { def: RouteDef }) {
 }
 
 function AppRoutes() {
+  useEffect(() => {
+    // 首屏挂载后利用空闲时段预热高频路由；悬停/聚焦侧栏时另有即时意图预热。
+    scheduleRoutePreload()
+  }, [])
   return (
     <Suspense fallback={<RouteSkeleton />}>
       <Routes>

@@ -210,6 +210,7 @@
 /* ---- Sidebar ------------------------------------------------------------- */
 
 .kanna-sidebar {
+  position: relative;
   display: flex;
   width: 268px;
   height: 100%;
@@ -537,6 +538,22 @@
   border-radius: inherit;
   background: color-mix(in oklab, var(--brand) 14%, transparent);
   pointer-events: none;
+}
+
+/* 自研共享胶囊：置于 <aside> 底层，滚动区与底栏（position:relative, DOM 在其后）自然盖在胶囊上方。 */
+.kanna-shared-pill {
+  inset: auto;
+  left: 0;
+  top: 0;
+  z-index: 0;
+  border-radius: var(--radius-md);
+  transform-origin: 0 0;
+}
+
+.kanna-sidebar-head,
+.kanna-sidebar-scroll,
+.kanna-sidebar-foot {
+  position: relative;
 }
 
 .kanna-nav-row.is-active svg {

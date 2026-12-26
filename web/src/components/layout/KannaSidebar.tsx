@@ -1,7 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { NavLink, useLocation, useNavigate } from 'react-router-dom'
-import { LayoutGroup, motion, useReducedMotion } from 'motion/react'
-import { useAutoAnimate } from '@formkit/auto-animate/react'
 import {
   Blocks,
   Brain,
@@ -30,7 +28,9 @@ import { formatSessionWhen, sessionTitle, sessionWhen } from '@/lib/sessionMeta'
 import { sessionTabSignal } from '@/lib/sessionTabSignal'
 import { startNewSession } from '@/lib/sessionIntent'
 import { cn } from '@/lib/utils'
-import { SPRING_LAYOUT } from '@/lib/motion-springs'
+import { preloadRoute } from '@/lib/route-preload'
+import { preloadGlobalCommandPalette } from '@/lib/overlay-preload'
+import { createNavPillController, type NavPillController } from '@/lib/nav-pill-spring'
 
 const COLLAPSE_KEY = 'maxma.kanna_sidebar_collapsed'
 const MOBILE_QUERY = '(max-width: 900px)'
@@ -61,7 +61,6 @@ function KannaNavRow({
   active: boolean
   collapsed: boolean
 }) {
-  const reduceMotion = useReducedMotion()
   return (
     <NavLink
       to={to}
@@ -69,15 +68,10 @@ function KannaNavRow({
       aria-current={active ? 'page' : undefined}
       title={collapsed ? label : undefined}
       className={cn('kanna-nav-row', active && 'is-active')}
+      onPointerEnter={() => { void preloadRoute(to) }}
+      onFocus={() => { void preloadRoute(to) }}
+      onTouchStart={() => { void preloadRoute(to) }}
     >
-      {active && (
-        <motion.span
-          aria-hidden="true"
-          className="kanna-nav-active-pill"
-          layoutId="kanna-nav-active-pill"
-          transition={reduceMotion ? { duration: 0 } : SPRING_LAYOUT}
-        />
-      )}
       <Icon className="size-4 shrink-0" aria-hidden />
       {!collapsed && <span className="truncate">{label}</span>}
     </NavLink>
@@ -125,9 +119,20 @@ export function KannaSidebar({
     to === '/' ? location.pathname === '/' : location.pathname === to || location.pathname.startsWith(`${to}/`)
 
   const recentSessions = useMemo(() => sessions.slice(0, 14), [sessions])
-  const reduceMotion = useReducedMotion()
-  const [recentListRef, setRecentAnimate] = useAutoAnimate<HTMLDivElement>({ duration: 170, easing: 'cubic-bezier(0.2, 0, 0, 1)' })
-  useEffect(() => { setRecentAnimate(!reduceMotion) }, [reduceMotion, setRecentAnimate])
+  const asideRef = useRef<HTMLElement | null>(null)
+  const pillRef = useRef<HTMLSpanElement | null>(null)
+  const pillCtrlRef = useRef<NavPillController | null>(null)
+
+  useLayoutEffect(() => {
+    if (!asideRef.current || !pillRef.current) return
+    const ctrl = createNavPillController(asideRef.current, pillRef.current)
+    pillCtrlRef.current = ctrl
+    return () => { ctrl.dispose(); pillCtrlRef.current = null }
+  }, [])
+
+  useLayoutEffect(() => {
+    pillCtrlRef.current?.sync(true)
+  }, [location.pathname, collapsed])
   const anyStreaming = useMemo(
     () => Object.values(statuses).some((status) => status.isStreaming),
     [statuses],
@@ -162,7 +167,6 @@ export function KannaSidebar({
   }
 
   return (
-    <LayoutGroup id="kanna-sidebar-pill">
     <div className="kanna-sidebar-root">
       <button
         type="button"
@@ -181,6 +185,7 @@ export function KannaSidebar({
       />
 
       <aside
+        ref={asideRef}
         className="kanna-sidebar"
         data-collapsed={collapsed ? 'true' : 'false'}
         data-mobile-open={mobileOpen ? 'true' : 'false'}
@@ -236,6 +241,8 @@ export function KannaSidebar({
           )}
         </header>
 
+        <span ref={pillRef} className="kanna-nav-active-pill kanna-shared-pill" aria-hidden="true" />
+
         <div className="kanna-sidebar-scroll">
           <button
             type="button"
@@ -254,7 +261,14 @@ export function KannaSidebar({
           </button>
 
           {!collapsed && (
-            <button type="button" className="kanna-search" onClick={openPalette} aria-label="打开命令面板">
+            <button
+              type="button"
+              className="kanna-search"
+              onClick={openPalette}
+              onPointerEnter={() => { void preloadGlobalCommandPalette() }}
+              onFocus={() => { void preloadGlobalCommandPalette() }}
+              aria-label="打开命令面板"
+            >
               <Search className="size-3.5 shrink-0" aria-hidden />
               <span>搜索或跳转</span>
               <kbd>Ctrl K</kbd>
@@ -270,7 +284,7 @@ export function KannaSidebar({
                 </button>
               </div>
               {recentSessions.length === 0 && <p className="kanna-empty-note">还没有对话</p>}
-              <div ref={recentListRef} className="kanna-session-list">
+              <div className="kanna-session-list">
                 {recentSessions.map((session) => {
                   const active = session.session_id === sessionId
                   const status = statuses[session.session_id]
@@ -366,6 +380,5 @@ export function KannaSidebar({
         </footer>
       </aside>
     </div>
-    </LayoutGroup>
   )
 }

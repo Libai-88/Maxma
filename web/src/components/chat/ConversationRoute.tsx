@@ -116,7 +116,7 @@ export function ConversationRoute({ turns, scrollRef }: ConversationRouteProps) 
       >
         <Route className="size-3.5" aria-hidden />
         <span className="conversation-route__progress" aria-hidden>
-          <span style={{ height: `${Math.round(progress * 100)}%` }} />
+          <span style={{ transform: `scaleY(${progress})` }} />
         </span>
       </button>
 

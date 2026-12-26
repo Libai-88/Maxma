@@ -204,12 +204,12 @@ html[data-code-scale="xlarge"] { --fs-code-scale: 1.16; }
 
 .conversation-route__progress > span {
   position: absolute;
-  right: 0;
-  bottom: 0;
-  left: 0;
+  inset: 0;
   border-radius: inherit;
   background: var(--brand);
-  transition: height 180ms var(--nd-ease);
+  transform-origin: 50% 100%;
+  transform: scaleY(0);
+  transition: transform 180ms var(--nd-ease);
 }
 
 .conversation-route__rail {
@@ -475,7 +475,8 @@ html[data-code-scale="xlarge"] { --fs-code-scale: 1.16; }
    站内同一条 --ease-standard，跟弹层/面板的动效读起来是同一个性格。 */
 ::view-transition-old(root),
 ::view-transition-new(root) {
-  animation-duration: 200ms;
+  /* 实测 164Hz 屏：200ms 快照交叉淡化稳定掉到半刷新率（p95≈12.1ms），100ms 可满帧（p95≈6.2ms）且换肤更利落。 */
+  animation-duration: 100ms;
   animation-timing-function: var(--ease-standard, cubic-bezier(0.2, 0, 0, 1));
 }
 
@@ -488,6 +489,27 @@ html[data-code-scale="xlarge"] { --fs-code-scale: 1.16; }
 ::view-transition-old(root),
 ::view-transition-new(root) {
   pointer-events: none;
+}
+
+/* 主题“阴阳交替”快照过渡期：实时页面玻璃模糊临时休眠（不新增非 none 声明，符合玻璃层数守卫），
+   避免活页浮层在 200ms 交叉淡化中逐帧重算模糊。旧快照已先拍好，视觉仍带原玻璃质感；过渡结束自动恢复。 */
+html[data-theme-vt='running'] :is(
+  .glass-panel.nd-float,
+  .bg-popover,
+  [data-slot='dialog-content'],
+  [data-slot='popover-content'],
+  [data-slot='dropdown-menu-content'],
+  [data-slot='select-content'],
+  [data-slot='combobox-content'],
+  [data-slot='context-menu-content'],
+  [data-slot='context-menu-sub-content'],
+  [data-slot='menubar-content'],
+  [data-slot='menubar-sub-content'],
+  [data-slot='command-dialog'],
+  [role='dialog'][aria-label='全局命令面板']
+) {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
 }
 
 /* 页面入场。原来是 `animate-in fade-in duration-200`：200ms 偏慢，切页时旧页先

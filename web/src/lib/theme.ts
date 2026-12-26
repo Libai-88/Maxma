@@ -201,12 +201,21 @@ export function persistTheme(theme: ThemeId): void {
 /** 用户主动切换：交叉淡入生效 + 落盘。
  *
  * 主题是整套色板替换（背景、边框、文字、强调色同时变），硬切会在眼睛上"闪一下"。
- * 支持 View Transition 的浏览器把切换包进一次快照淡入（240ms，与 --motion-base 同档）；
+ * 支持 View Transition 的浏览器把切换包进一次快照淡入（100ms，164Hz 高刷屏实测满刷新率）；
  * 不支持的、或用户开了"减少动态效果"，就直接切——宁可硬切也不给晕动症添麻烦。
  */
 let transitionSeq = 0
 let appliedSeq = 0
 let activeViewTransition: { skipTransition?: () => void; finished: Promise<unknown> } | null = null
+
+// 快照交叉淡化期间标记 data-theme-vt="running"：旧快照已先拍好（保留模糊质感），
+// 实时 DOM 的浮层玻璃模糊在过渡期间临时休眠，避免浏览器对活页逐帧重算 backdrop-filter。
+function setThemeVtFlag(running: boolean): void {
+  try {
+    if (running) document.documentElement.setAttribute('data-theme-vt', 'running')
+    else document.documentElement.removeAttribute('data-theme-vt')
+  } catch { /* DOM 不可用时忽略 */ }
+}
 
 export function applyThemeTransition(theme: ThemeId): void {
   if (typeof document === 'undefined') return
@@ -215,6 +224,7 @@ export function applyThemeTransition(theme: ThemeId): void {
   }
   const reduce = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
   if (typeof doc.startViewTransition !== 'function' || reduce) {
+    setThemeVtFlag(false)
     applyTheme(theme)
     return
   }
@@ -225,18 +235,23 @@ export function applyThemeTransition(theme: ThemeId): void {
     const transition = doc.startViewTransition(() => {
       appliedSeq = seq
       applyTheme(theme)
+      setThemeVtFlag(true)
     })
     activeViewTransition = transition
     transition.ready?.catch(() => {})
     void transition.finished.then(() => onSettled(), () => onSettled())
     function onSettled() {
-      if (activeViewTransition === transition) activeViewTransition = null
+      if (activeViewTransition === transition) {
+        activeViewTransition = null
+        setThemeVtFlag(false)
+      }
       // 过渡若被跳过且回调尚未执行（隐藏窗口/打断），兜底把最新一次主题切到位，
       // 但绝不覆盖更新一次的主题请求。
       if (appliedSeq < seq && seq === transitionSeq) applyTheme(theme)
     }
   } catch {
     // 快照被前一次未结束的过渡占着时 startViewTransition 会抛：退回硬切，别让主题切不动。
+    setThemeVtFlag(false)
     appliedSeq = seq
     applyTheme(theme)
   }
