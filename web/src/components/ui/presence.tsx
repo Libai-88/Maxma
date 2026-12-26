@@ -2,7 +2,7 @@
  * 浮层与面板的统一在场状态：挂载后从 closed 翻到 open 产生进入过渡，
  * 关闭时先停在 closed 等过渡结束再卸载。配合 motion.css 的 .motion-presence 使用。
  */
-import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from 'react'
 
 export type PresenceState = 'open' | 'closed'
 
@@ -13,62 +13,59 @@ export function prefersReducedMotion(): boolean {
 }
 
 export function usePresence(open: boolean, duration = 200): { mounted: boolean; state: PresenceState } {
+  return usePresenceState(open, duration)
+}
+
+function usePresenceState(
+  open: boolean,
+  duration: number,
+  nodeRef?: RefObject<HTMLDivElement | null>,
+): { mounted: boolean; state: PresenceState } {
   const [presence, setPresence] = useState<{ mounted: boolean; state: PresenceState }>(() => ({
     mounted: open,
     state: 'closed',
   }))
-  const mountedRef = useRef(open)
+  // render 阶段同步派生挂载态：open 翻 true 的第一次 DOM 提交就是 mounted:true + closed，
+  // 不再先渲染 null 再等被动 effect 补挂载，从根上消除「新节点与 open 状态同代样式解析」导致的入场跳过。
+  const [prevOpen, setPrevOpen] = useState(open)
+  if (open !== prevOpen) {
+    setPrevOpen(open)
+    if (open) setPresence({ mounted: true, state: 'closed' })
+  }
 
   useEffect(() => {
-    let frame = 0
-    let fallback = 0
     let timer = 0
-    const update = (mounted: boolean, state: PresenceState) => {
-      mountedRef.current = mounted
-      setPresence({ mounted, state })
-    }
-    const reduce = prefersReducedMotion()
     if (open) {
-      if (reduce) {
-        update(true, 'open')
-        return
-      }
-      update(true, 'closed')
-      let flipped = false
-      const flip = () => {
-        if (flipped) return
-        flipped = true
-        setPresence((current) => (current.mounted ? { ...current, state: 'open' } : current))
-      }
-      frame = window.requestAnimationFrame(() => {
-        frame = 0
-        flip()
-      })
-      fallback = window.setTimeout(() => {
-        fallback = 0
-        if (frame) {
-          window.cancelAnimationFrame(frame)
-          frame = 0
-        }
-        flip()
-      }, 50)
-    } else if (mountedRef.current) {
-      setPresence((current) => ({ ...current, state: 'closed' }))
-      if (reduce) {
-        update(false, 'closed')
-        return
-      }
+      setPresence((current) => (current.mounted ? current : { mounted: true, state: 'closed' }))
+    } else if (prefersReducedMotion()) {
+      setPresence({ mounted: false, state: 'closed' })
+      return
+    } else {
+      setPresence((current) => (current.mounted && current.state !== 'closed' ? { ...current, state: 'closed' } : current))
       timer = window.setTimeout(() => {
         timer = 0
-        update(false, 'closed')
+        setPresence({ mounted: false, state: 'closed' })
       }, Math.max(0, duration))
     }
     return () => {
-      if (frame) window.cancelAnimationFrame(frame)
-      if (fallback) window.clearTimeout(fallback)
       if (timer) window.clearTimeout(timer)
     }
   }, [open, duration])
+
+  // 当 DOM 已经处于 closed 状态时（首帧或刚从 open 切到 closed 的提交后），在目标节点自身上强制解析一次计算样式，
+  // 再在同一 layout 阶段翻成 open：浏览器在首次绘制前就能以已解析的 closed 值为起点建立 CSS 过渡。
+  useLayoutEffect(() => {
+    if (!open || !presence.mounted || presence.state !== 'closed') return
+    if (prefersReducedMotion()) {
+      setPresence({ mounted: true, state: 'open' })
+      return
+    }
+    const node = nodeRef?.current
+    if (typeof window !== 'undefined') {
+      void (node ? window.getComputedStyle(node).opacity : window.getComputedStyle(document.body).opacity)
+    }
+    setPresence({ mounted: true, state: 'open' })
+  }, [open, presence.mounted, presence.state, nodeRef])
 
   return presence
 }
@@ -84,12 +81,17 @@ export function Presence({
   className?: string
   children: ReactNode
 }) {
-  const { mounted, state } = usePresence(open, duration)
+  const rootRef = useRef<HTMLDivElement>(null)
+  const openedOnceRef = useRef(false)
+  const { mounted, state } = usePresenceState(open, duration, rootRef)
+  if (state === 'open') openedOnceRef.current = true
   if (!mounted) return null
   return (
     <div
+      ref={rootRef}
       className={className ? `motion-presence ${className}` : 'motion-presence'}
       data-presence-state={state}
+      inert={state === 'closed' && openedOnceRef.current}
     >
       {children}
     </div>

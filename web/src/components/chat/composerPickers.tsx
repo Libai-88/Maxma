@@ -58,7 +58,7 @@ export function AttachMenu({
     { key: 'sticker', icon: Sticker, label: '表情', run: onPickSticker },
   ]
   return (
-    <div role="menu" aria-label="附件类型" className="absolute bottom-full left-0 z-30 mb-2 w-44 rounded-xl bg-popover p-2">
+    <div role="menu" aria-label="附件类型" className="composer-popover-panel absolute bottom-full left-0 z-30 mb-2 w-44 rounded-xl bg-popover p-2 ring-1 ring-foreground/10 shadow-popover">
       {items.map(({ key, icon: Icon, label, run }) => (
         <button
           key={key}
@@ -119,7 +119,7 @@ export function AtMentionList({
   onPick: (mention: ToolMention) => void
 }) {
   return (
-    <div role="listbox" id={AT_LIST_ID} aria-label="文件与工具提及" className="absolute bottom-full left-0 right-0 z-30 mb-2 max-h-56 overflow-y-auto scrollbar-thin rounded-xl bg-popover p-2">
+    <div role="listbox" id={AT_LIST_ID} aria-label="文件与工具提及" className="composer-list-enter absolute bottom-full left-0 right-0 z-30 mb-2 max-h-56 overflow-y-auto scrollbar-thin rounded-xl bg-popover p-2 ring-1 ring-foreground/10 shadow-popover">
       {matches.map((tool, index) => (
         <button
           key={`${tool.kind ?? 'tool'}:${tool.path ?? tool.name}`}
@@ -129,7 +129,7 @@ export function AtMentionList({
           aria-selected={index === active}
           data-active={index === active ? 'true' : undefined}
           className={cn('flex w-full items-baseline gap-2 rounded-lg px-2.5 py-1.5 text-left text-ui', interactive, focusRing, 'hover:bg-accent/50 aria-selected:bg-accent')}
-          onMouseEnter={() => onHover(index)}
+          onMouseEnter={() => { if (index !== active) onHover(index) }}
           onClick={() => onPick(tool)}
         >
           <span className="font-mono text-meta">@{tool.name}</span>
@@ -156,7 +156,7 @@ export function SlashCommandList({
   onPick: (name: string) => void
 }) {
   return (
-    <div role="listbox" id={SLASH_LIST_ID} aria-label="斜杠命令" className="absolute bottom-full left-0 right-0 z-30 mb-2 max-h-64 overflow-y-auto scrollbar-thin rounded-xl bg-popover p-2">
+    <div role="listbox" id={SLASH_LIST_ID} aria-label="斜杠命令" className="composer-list-enter absolute bottom-full left-0 right-0 z-30 mb-2 max-h-64 overflow-y-auto scrollbar-thin rounded-xl bg-popover p-2 ring-1 ring-foreground/10 shadow-popover">
       {matches.map((command, index) => (
         <button
           key={command.name}
@@ -165,7 +165,7 @@ export function SlashCommandList({
           id={slashOptionId(index)}
           aria-selected={index === active}
           className={cn('flex w-full items-baseline gap-2 rounded-lg px-2.5 py-1.5 text-left text-ui', interactive, focusRing, 'hover:bg-accent/50 aria-selected:bg-accent')}
-          onMouseEnter={() => onHover(index)}
+          onMouseEnter={() => { if (index !== active) onHover(index) }}
           onClick={() => onPick(command.name)}
         >
           <span className="font-mono text-meta">/{command.name}</span>

@@ -78,7 +78,7 @@ export function initPressSpring(): void {
     const v0Norm = Math.max(-80, Math.min(80, delta !== 0 ? cur.velocity / delta : 0))
     const seg: PressSegment = { fromScale: cur.scale, targetScale, v0Norm, zeta, omega, startTime: now, durationMs }
     segments.set(el, seg)
-    const frames = sampleSpringProgress(zeta, omega, durationMs, v0Norm, 40)
+    const frames = sampleSpringProgress(zeta, omega, durationMs, v0Norm, 64)
       .map((p) => ({ scale: String(Math.round((cur.scale + delta * p) * 10000) / 10000) }))
     const anim = el.animate(frames, { duration: durationMs, easing: 'linear', fill: 'forwards' })
     activeAnims.set(el, anim)
@@ -106,7 +106,9 @@ export function initPressSpring(): void {
   const release = (el: HTMLElement | null) => {
     if (!el) return
     if (pressedEl === el) pressedEl = null
-    runSegment(el, 1, 0.62, 38, 360)
+    // 松手轻快弹起：zeta=0.34 产生约 1.2%–1.6% 的可感回弹峰值（原 0.62 只有 0.3% 近乎无感），
+    // 高 omega 让回弹在 ~90ms 内冲到峰顶再迅速收稳，不打断下一次按下。
+    runSegment(el, 1, 0.34, 54, 280)
   }
 
   const onDown = (event: PointerEvent) => {
@@ -115,8 +117,8 @@ export function initPressSpring(): void {
     if (!target || target.matches(':disabled, [disabled], [aria-disabled="true"]')) return
     if (pressedEl && pressedEl !== target) release(pressedEl)
     pressedEl = target
-    // 按下快、略过冲：zeta=0.86 阻尼比 + 目标 0.96，打断时继承松手回弹的速度自然下潜。
-    runSegment(target, 0.96, 0.86, 46, 260)
+    // 按下快速收紧：omega=68 使 30ms 左右即可压至 0.96（原 omega=46 要约 80ms），反馈更跟手。
+    runSegment(target, 0.95, 0.8, 68, 190)
   }
 
   window.addEventListener('pointerdown', onDown, { passive: true })

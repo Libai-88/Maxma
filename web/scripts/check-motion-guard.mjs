@@ -70,6 +70,12 @@ const filePreview = read('src/components/workbench/FilePreview.tsx')
 require('文件预览缺少内容切换过渡', filePreview.includes('content-swap-in'))
 require('文件预览加载态未做延迟显示', filePreview.includes('useDelayedFlag'))
 
+// tw-animate-css 的 exit keyframes 没有显式 0% 帧：若同挂 data-closed:opacity-0，会把隐式起点压成 0 导致关闭淡出失效（0→0）并残留隐形遮挡。
+for (const f of ['dialog.tsx', 'alert-dialog.tsx', 'popover.tsx', 'tooltip.tsx', 'dropdown-menu.tsx']) {
+  const src = read(`src/components/ui/${f}`)
+  require(`${f} 不得将 data-closed:opacity-0 与 fade-out 同挂导致关闭淡出起点为 0`, !src.includes('data-closed:opacity-0'))
+}
+
 if (failures.length > 0) {
   console.error(`✗ 动效守卫失败（${failures.length} 项）：`)
   for (const item of failures) console.error(`  - ${item}`)

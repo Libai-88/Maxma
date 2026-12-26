@@ -101,7 +101,34 @@
   }
 
   /* 按下即时收紧，松手由全局 press-spring 接管物理回弹；无 JS 时也有利落过渡。 */
-  .press-scale {
+  /* 输入框向上弹出的浮层（附件菜单、表情选择器）：从触发按钮处向上生长并轻微回稳，
+   退场走 110ms 快速淡出 + 回收位移，pointer-events 立即关闭，绝不残留隐形点击遮挡。 */
+.motion-presence.composer-popover-presence {
+  transition: opacity 150ms var(--ease-out-quint, cubic-bezier(0.22, 1, 0.36, 1));
+}
+.motion-presence.composer-popover-presence[data-presence-state="closed"] {
+  transition-duration: 110ms;
+}
+.composer-popover-panel {
+  transform-origin: bottom left;
+  transition: transform 180ms var(--ease-spring-gentle, cubic-bezier(0.2, 0, 0, 1));
+}
+.motion-presence.composer-popover-presence[data-presence-state="closed"] .composer-popover-panel {
+  transform: translateY(6px) scale(0.96);
+  transition-duration: 130ms;
+}
+
+/* 列表补全浮层（@ 提及 / 斜杠命令）：仅挂载时轻量弹入，active 索引变化不重播。 */
+@media (prefers-reduced-motion: no-preference) {
+  .composer-list-enter {
+    animation: composer-list-enter 150ms var(--ease-spring-gentle, cubic-bezier(0.2, 0, 0, 1));
+  }
+  @keyframes composer-list-enter {
+    from { opacity: 0; transform: translateY(4px) scale(0.98); }
+  }
+}
+
+.press-scale {
     transition-property: scale, background-color, border-color, color, box-shadow, opacity;
   }
   .press-scale:active {

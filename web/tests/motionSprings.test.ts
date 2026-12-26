@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { SPRING_LAYOUT, SPRING_POP, springStepValue } from '../src/lib/motion-springs'
+import { SPRING_LAYOUT, SPRING_POP, springProgressAt, springStepValue } from '../src/lib/motion-springs'
 import { pressReleaseScaleSamples } from '../src/lib/press-spring'
 
 describe('物理弹簧曲线与按压回弹采样（v2.8.31）', () => {
@@ -36,5 +36,28 @@ describe('物理弹簧曲线与按压回弹采样（v2.8.31）', () => {
     expect(Math.max(...samples)).toBeGreaterThan(1.0005)
     expect(Math.max(...samples)).toBeLessThan(1.04)
     expect(Math.min(...samples)).toBe(0.96)
+  })
+
+  test('按压弹簧参数（zeta=0.8, omega=68）快速压至 0.96 目标区间', () => {
+    // 从 1 按向 0.95：进度达到 0.8 即 scale 到 0.96，需 37ms（旧 0.86/46 参数为 57ms，快 1.54×）。
+    let reach80At = Infinity
+    for (let ms = 0; ms <= 190; ms += 1) {
+      const v = springProgressAt(0.8, 68, ms / 1000).progress
+      if (v >= 0.8 && reach80At === Infinity) reach80At = ms
+    }
+    expect(reach80At).toBeLessThanOrEqual(40)
+    expect(springProgressAt(0.8, 68, 0.19).progress).toBeCloseTo(1, 2)
+  })
+
+  test('松手弹簧参数（zeta=0.34, omega=54）提供可感回弹峰值且不超安全上限', () => {
+    // 从按下态 0.95 松手回 1：超调目标为 1.004–1.03（约 0.8%–3% 回弹），肉眼可感但不夸张。
+    let peak = 0
+    for (let i = 0; i <= 280; i += 1) {
+      const p = springProgressAt(0.34, 54, i / 1000).progress
+      const scale = 0.95 + 0.05 * p
+      peak = Math.max(peak, scale)
+    }
+    expect(peak).toBeGreaterThan(1.004)
+    expect(peak).toBeLessThan(1.03)
   })
 })

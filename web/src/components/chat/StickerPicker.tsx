@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { memo, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { Download, Search, Send, Settings2, X } from 'lucide-react'
@@ -67,6 +67,57 @@ function localScore(m: StickerMeme, q: string): number {
 
 const HOT_WORDS = ['摸鱼', '笑死', '无语', '委屈', '猫猫', '震惊', '摆烂', '想你']
 const LOCAL_RENDER_CAP = 120
+/** 首帧只挂首屏可见的 6 列 × 6 行，随后 2 帧分片补齐到 120，避免单次 120 卡同步插入阻塞点击帧。 */
+const INITIAL_RENDER_COUNT = 36
+
+const StickerGridTile = memo(function StickerGridTile({
+  m,
+  s,
+  sendOnClick,
+  onChoose,
+  onPreview,
+}: {
+  m: StickerMeme
+  s: Sticker
+  sendOnClick: boolean
+  onChoose: (m: StickerMeme) => void
+  onPreview: (s: Sticker | null) => void
+}) {
+  return (
+    <div className="group relative">
+      <button
+        type="button"
+        onClick={() => onChoose(m)}
+        onKeyDown={(e) => {
+          // 中文输入法选字回车不能误触发表情；Space/Enter 显式触发并拦截重复默认 click。
+          if (e.nativeEvent.isComposing || e.keyCode === 229) return
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault()
+            e.stopPropagation()
+            onChoose(m)
+          }
+        }}
+        onMouseEnter={() => onPreview(s)}
+        onFocus={() => onPreview(s)}
+        onMouseLeave={() => onPreview(null)}
+        onBlur={() => onPreview(null)}
+        className={cn(
+          'flex aspect-square w-full items-center justify-center rounded-md transition-colors duration-fast ease-standard hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60',
+          sendOnClick && 'hover:ring-2 hover:ring-ring/40',
+        )}
+        aria-label={s.label}
+        title={sendOnClick ? `点击直接发送：${s.label}` : `插入：${s.label}`}
+      >
+        <img src={s.url} alt={s.label} className="size-10 rounded-md object-contain" loading="lazy" decoding="async" />
+      </button>
+      {sendOnClick && (
+        <span className="pointer-events-none absolute right-1 top-1 rounded-full bg-primary/90 p-0.5 text-primary-foreground opacity-0 transition-opacity duration-fast group-hover:opacity-100">
+          <Send className="size-2.5" />
+        </span>
+      )}
+    </div>
+  )
+})
 const MOOD_LABELS: Record<string, string> = {
   happy: '开心', angry: '生气', sad: '委屈', shy: '害羞', confused: '无语', daily: '日常',
 }
@@ -111,7 +162,7 @@ export function StickerPicker({ onSelect, onSendNow, onManage, onClose }: Sticke
   // 碰撞检测定位：上方空间不足（如居中空态页）且下方更宽时改为向下展开，高度严格限制在可视区内。
   useLayoutEffect(() => {
     const computePos = () => {
-      const anchor = rootRef.current?.parentElement || document.querySelector('[data-slot="composer"]')
+      const anchor = rootRef.current?.closest('.chat-input-inner') || document.querySelector('[data-slot="composer"]') || rootRef.current?.parentElement
       const rect = anchor?.getBoundingClientRect()
       const anchorTop = rect ? rect.top : window.innerHeight - 200
       const anchorBottom = rect ? rect.bottom : anchorTop + 120
@@ -221,6 +272,22 @@ export function StickerPicker({ onSelect, onSendNow, onManage, onClose }: Sticke
     return { shown: scored.slice(0, LOCAL_RENDER_CAP).map((x) => x.m), totalMatches: scored.length }
   }, [memes, packId, tag, query])
 
+  // 分片只在选择器首次挂载时执行一次（36→72→120），把首次打开的大提交拆成 3 小帧；
+  // 切标签/图包不再重置 renderLimit（避免卸载重挂 84 个格子造成 3 倍 DOM 变更），改用 startTransition 渲染列表更新。
+  const [renderLimit, setRenderLimit] = useState(INITIAL_RENDER_COUNT)
+  useEffect(() => {
+    let raf2 = 0
+    const raf1 = window.requestAnimationFrame(() => {
+      setRenderLimit(Math.min(LOCAL_RENDER_CAP, 72))
+      raf2 = window.requestAnimationFrame(() => setRenderLimit(LOCAL_RENDER_CAP))
+    })
+    return () => {
+      window.cancelAnimationFrame(raf1)
+      if (raf2) window.cancelAnimationFrame(raf2)
+    }
+  }, [])
+  const pickerItems = useMemo(() => shown.map((m) => ({ m, s: toPickerSticker(m) })), [shown])
+
   // 在线搜索：350ms 防抖 + AbortController 取消上一次请求 + 序号防乱序覆盖
   useEffect(() => {
     if (tab !== 'online' || onlineMode === 'local') return
@@ -257,11 +324,15 @@ export function StickerPicker({ onSelect, onSendNow, onManage, onClose }: Sticke
     return () => clearTimeout(timer)
   }, [tab, query, onlineMode])
 
-  const choose = (m: StickerMeme) => {
+  const choose = useCallback((m: StickerMeme) => {
     const sticker = toPickerSticker(m)
     if (settings?.pickerSendOnClick && onSendNow) onSendNow(sticker)
     else onSelect(sticker)
-  }
+  }, [settings?.pickerSendOnClick, onSendNow, onSelect])
+
+  const handlePreview = useCallback((s: Sticker | null) => {
+    setPreview(s)
+  }, [])
 
   const chooseOnline = async (item: OnlineStickerResult) => {
     if (importingUrl) return
@@ -306,7 +377,7 @@ export function StickerPicker({ onSelect, onSendNow, onManage, onClose }: Sticke
       onKeyDown={onDialogKeyDown}
       style={{ maxHeight: pos.maxH }}
       className={cn(
-        'absolute left-0 z-30 flex w-[min(520px,calc(100vw-2rem))] flex-col overflow-hidden rounded-xl border border-border bg-popover shadow-popover',
+        'composer-popover-panel absolute left-0 z-30 flex w-[min(520px,calc(100vw-2rem))] flex-col overflow-hidden rounded-xl border border-border bg-popover shadow-popover',
         pos.placement === 'bottom' ? 'top-full mt-2' : 'bottom-full mb-2',
       )}
       role="dialog"
@@ -357,7 +428,7 @@ export function StickerPicker({ onSelect, onSendNow, onManage, onClose }: Sticke
             <select
               aria-label="选择图库"
               value={packId}
-              onChange={(e) => setPackId(e.target.value)}
+              onChange={(e) => { const next = e.target.value; startTransition(() => setPackId(next)) }}
               className="max-w-[42%] shrink-0 truncate rounded-md border border-border bg-background px-2.5 py-1.5 text-micro text-foreground outline-none"
             >
               <option value="all">全部图库</option>
@@ -367,9 +438,9 @@ export function StickerPicker({ onSelect, onSendNow, onManage, onClose }: Sticke
             </select>
             {tags.length > 0 && (
               <div className="scrollbar-thin flex min-w-0 flex-1 flex-nowrap items-center gap-1 overflow-x-auto">
-                <Button size="xs" variant={tag === '' ? 'secondary' : 'ghost'} onClick={() => setTag('')}>全部</Button>
+                <Button size="xs" variant={tag === '' ? 'secondary' : 'ghost'} onClick={() => startTransition(() => setTag(''))}>全部</Button>
                 {tags.slice(0, 10).map((t) => (
-                  <Button key={t.tag} size="xs" variant={tag === t.tag ? 'secondary' : 'ghost'} onClick={() => setTag(t.tag)}>
+                  <Button key={t.tag} size="xs" variant={tag === t.tag ? 'secondary' : 'ghost'} onClick={() => { const next = t.tag; startTransition(() => setTag(next)) }}>
                     {MOOD_LABELS[t.tag] || t.tag}
                   </Button>
                 ))}
@@ -395,43 +466,16 @@ export function StickerPicker({ onSelect, onSendNow, onManage, onClose }: Sticke
           ) : (
             <>
               <div className="scrollbar-thin grid min-h-0 flex-1 grid-cols-6 content-start gap-1 overflow-x-hidden overflow-y-auto px-2.5 pb-2">
-                {shown.map((m) => {
-                  const s = toPickerSticker(m)
-                  return (
-                    <div key={`${m.packId}:${m.path}`} className="group relative">
-                      <button
-                        type="button"
-                        onClick={() => choose(m)}
-                        onKeyDown={(e) => {
-                          // 中文输入法选字回车不能误触发表情；Space/Enter 显式触发并拦截重复默认 click。
-                          if (e.nativeEvent.isComposing || e.keyCode === 229) return
-                          if (e.key === 'Enter' || e.key === ' ') {
-                            e.preventDefault()
-                            e.stopPropagation()
-                            choose(m)
-                          }
-                        }}
-                        onMouseEnter={() => setPreview(s)}
-                        onFocus={() => setPreview(s)}
-                        onMouseLeave={() => setPreview(null)}
-                        onBlur={() => setPreview(null)}
-                        className={cn(
-                          'flex aspect-square w-full items-center justify-center rounded-md transition-colors duration-fast ease-standard hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/60',
-                          settings?.pickerSendOnClick && 'hover:ring-2 hover:ring-ring/40',
-                        )}
-                        aria-label={s.label}
-                        title={settings?.pickerSendOnClick ? `点击直接发送：${s.label}` : `插入：${s.label}`}
-                      >
-                        <img src={s.url} alt={s.label} className="size-10 rounded-md object-contain" loading="lazy" decoding="async" />
-                      </button>
-                      {settings?.pickerSendOnClick && (
-                        <span className="pointer-events-none absolute right-1 top-1 rounded-full bg-primary/90 p-0.5 text-primary-foreground opacity-0 transition-opacity duration-fast group-hover:opacity-100">
-                          <Send className="size-2.5" />
-                        </span>
-                      )}
-                    </div>
-                  )
-                })}
+                {pickerItems.slice(0, renderLimit).map(({ m, s }) => (
+                  <StickerGridTile
+                    key={`${m.packId}:${m.path}`}
+                    m={m}
+                    s={s}
+                    sendOnClick={Boolean(settings?.pickerSendOnClick)}
+                    onChoose={choose}
+                    onPreview={handlePreview}
+                  />
+                ))}
               </div>
               {totalMatches > shown.length && (
                 <p className="shrink-0 border-t border-border/60 px-2.5 py-1.5 text-center text-micro text-muted-foreground">

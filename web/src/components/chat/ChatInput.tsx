@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Composer } from '@/components/ui/composer'
+import { Presence } from '@/components/ui/presence'
 import { CollaborationControls, type CollaborationControlsProps } from './CollaborationControls'
 import type { ModelInfo } from '@/types/chat'
 import type { ParsedRef } from '@/utils/references'
@@ -604,7 +605,7 @@ export function ChatInput(props: ChatInputProps) {
         </div>
       )}
       <div className="chat-input-inner relative mx-auto w-full">
-        {attachMenu && (
+        <Presence open={attachMenu} duration={160} className="composer-popover-presence">
           <AttachMenu
             onPickImage={() => { setAttachMenu(false); fileRef.current?.click() }}
             onPickFile={() => { setAttachMenu(false); void tip(attachments.addPathRefs('file')) }}
@@ -612,15 +613,15 @@ export function ChatInput(props: ChatInputProps) {
             onAddLink={() => { setAttachMenu(false); setLinkMode(true) }}
             onPickSticker={() => { setAttachMenu(false); setStickerOpen(true) }}
           />
-        )}
-        {stickerOpen && (
+        </Presence>
+        <Presence open={stickerOpen} duration={170} className="composer-popover-presence">
           <StickerPicker
             onSelect={insertSticker}
             onSendNow={sendStickerNow}
             onManage={() => { setStickerOpen(false); setStickerManagerOpen(true) }}
             onClose={closeStickerPicker}
           />
-        )}
+        </Presence>
         <StickerManagerDialog open={stickerManagerOpen} onOpenChange={setStickerManagerOpen} />
         {linkMode && (
           <LinkInputPopover
@@ -701,7 +702,7 @@ export function ChatInput(props: ChatInputProps) {
               />
               <button
                 type="button"
-                className={cn('flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground', interactive, focusRing, 'hover:bg-accent hover:text-foreground disabled:opacity-50')}
+                className={cn('press-scale flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground', interactive, focusRing, 'hover:bg-accent hover:text-foreground disabled:opacity-50')}
                 onClick={() => setAttachMenu((v) => !v)}
                 disabled={uploading || busy}
                 aria-label="添加附件：文件、文件夹、链接或表情"
