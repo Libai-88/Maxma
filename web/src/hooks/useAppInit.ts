@@ -4,7 +4,7 @@ import { useSessionStore } from '@/stores/session'
 import { useOnboardingStore } from '@/stores/onboarding'
 import { useCapabilitiesStore } from '@/stores/capabilities'
 import { useHealthStore } from '@/stores/health'
-import { flushAllTurnsOnPageLeave } from '@/hooks/useChat'
+import { flushAllTurnsOnPageLeave } from '@/hooks/chat/turnStore'
 import { CAPABILITIES_REFRESH_INTERVAL_MS } from '@/stores/capabilities'
 import { createLogger } from '@/utils/logger'
 

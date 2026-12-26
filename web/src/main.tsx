@@ -140,14 +140,12 @@ async function boot() {
   // 后端保存的壳层选择是跨端口/重启的权威值；渲染前恢复可避免先闪错界面。
   await useFrontendStore.getState().hydrate()
 
-  {
-    // 诊断：在控制台/自动化里直接检查 store 与 WS 状态（只读 UI 状态，不含凭据）。
-    const [{ useChatStore }, { useSessionStore }] = await Promise.all([
-      import('@/stores/chat'),
-      import('@/stores/session'),
-    ])
-    ;(window as unknown as Record<string, unknown>).__maxma = { chat: useChatStore, session: useSessionStore }
-  }
+  // 诊断句柄在挂载后异步补齐，不让仅供调试的 store 动态导入阻塞首帧渲染。
+  void Promise.all([import('@/stores/chat'), import('@/stores/session')])
+    .then(([{ useChatStore }, { useSessionStore }]) => {
+      ;(window as unknown as Record<string, unknown>).__maxma = { chat: useChatStore, session: useSessionStore }
+    })
+    .catch(() => { /* 调试句柄加载失败不影响正常使用 */ })
   setBootStatus('后端服务已就绪')
   if (splash) splash.remove()
   const root = document.getElementById('app')

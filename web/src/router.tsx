@@ -4,7 +4,6 @@ import { useCapabilitiesStore } from '@/stores/capabilities'
 import { useOnboardingStore } from '@/stores/onboarding'
 import { Skeleton } from '@/components/ui/skeleton'
 import { AppShell } from '@/components/layout/AppShell'
-import { QuickChatView } from '@/views/QuickChatView'
 import { useAppInit } from '@/hooks/useAppInit'
 const V = {
   Chat: lazy(() => import('@/views/ChatView')),
@@ -165,10 +164,4 @@ function OnboardingOverlay() {
   const completed = useOnboardingStore((s) => s.snapshot?.completed)
   if (!initialized || completed) return null
   return <Suspense fallback={null}><V.Onboarding /></Suspense>
-}
-
-/** Quick Chat 独立入口，与主应用共享 store/主题/API。 */
-export function QuickChatApp() {
-  useAppInit()
-  return <QuickChatView />
 }

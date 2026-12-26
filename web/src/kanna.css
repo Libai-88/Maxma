@@ -662,7 +662,7 @@
   background: color-mix(in oklab, var(--foreground) 6%, transparent);
   color: var(--nd-quiet);
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: var(--text-micro);
   font-variant-numeric: tabular-nums;
   line-height: 1.2;
   white-space: nowrap;
@@ -760,8 +760,14 @@
   }
 }
 
+.kanna-shell .chat-column {
+  --chat-measure: 960px;
+  --chat-gutter: clamp(16px, 4vw, 36px);
+}
+
 .kanna-shell .chat-scroll {
-  padding: 28px clamp(16px, 4vw, 36px) 22px;
+  padding: 28px var(--chat-gutter) 22px;
+  scrollbar-gutter: stable both-edges;
 }
 
 .kanna-shell .chat-thread {
@@ -858,7 +864,7 @@
 .turn-receipt-eyebrow {
   color: var(--nd-faint);
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: var(--text-micro);
   letter-spacing: 0.08em;
 }
 
@@ -934,29 +940,26 @@
   letter-spacing: -0.01em;
 }
 
-/* 空态对齐契约：Hero 内容盒、Composer 内盒、起步卡网格共享同一
-   --empty-content-max 与 --empty-pad，左边缘精确到同一像素，宽度随视口阶梯放大，
-   不再在 2.5K 屏上缩成 760px（主区仅 33.5% 宽）的窄带。 */
+/* 空态与对话态共享同一把尺子：Hero、起步卡、对话流与输入框共用 --chat-measure
+   与 --chat-gutter，发出首条消息后左边缘与宽度零跳变。 */
 .kanna-shell .chat-column[data-empty="true"] {
-  --empty-content-max: clamp(680px, 48vw, 980px);
-  --empty-pad: clamp(20px, 4vw, 56px);
   justify-content: safe center;
   gap: 0;
   padding-bottom: min(4vh, 36px);
 }
 
 .kanna-shell .empty-hero-heading {
-  width: 100%;
-  max-width: calc(var(--empty-content-max) + 2 * var(--empty-pad));
+  width: calc(100% - 2 * var(--chat-gutter));
+  max-width: var(--chat-measure);
   box-sizing: border-box;
   margin: 0 auto 24px;
-  padding-inline: var(--empty-pad);
+  padding: 0;
   text-align: left;
 }
 
 .kanna-shell .empty-hero-heading h2 {
   font-family: var(--font-sans);
-  font-size: clamp(2rem, 2.4vw, 3rem);
+  font-size: var(--text-title);
   font-weight: 600;
   line-height: 1.15;
   letter-spacing: -0.025em;
@@ -1004,10 +1007,16 @@
 /* 起步灵感卡：宽屏 4 列、窄屏 2×2、矮屏紧凑；配色全走语义 token，两套壳层共用。 */
 .welcome-screen {
   width: 100%;
-  max-width: calc(var(--empty-content-max, 960px) + 2 * var(--empty-pad, 24px));
+  max-width: 1008px;
   box-sizing: border-box;
   margin: 20px auto 0;
-  padding: 2px var(--empty-pad, 24px) 8px;
+  padding: 2px 24px 8px;
+}
+
+.kanna-shell .welcome-screen {
+  width: calc(100% - 2 * var(--chat-gutter));
+  max-width: var(--chat-measure);
+  padding: 2px 0 8px;
 }
 
 .welcome-screen-head {
@@ -1075,7 +1084,7 @@
   height: 30px;
   align-items: center;
   justify-content: center;
-  border-radius: 9px;
+  border-radius: var(--radius-md);
   background: color-mix(in oklab, var(--brand) 11%, transparent);
   color: var(--brand);
   transition: background-color 140ms ease;
@@ -1135,7 +1144,7 @@
     margin-bottom: 16px;
   }
   .kanna-shell .empty-hero-heading h2 {
-    font-size: clamp(2rem, 4.5vh, 2.4rem);
+    font-size: var(--text-title);
   }
   .kanna-shell .empty-hero-heading p {
     margin-top: 6px;
@@ -1153,25 +1162,17 @@
 
 /* ---- Composer ------------------------------------------------------------ */
 
- .kanna-shell .chat-thread {
-  max-width: min(960px, 100%);
+.kanna-shell .chat-thread {
+  max-width: var(--chat-measure);
 }
 
 .kanna-shell .chat-input {
-  padding: 0 clamp(16px, 4vw, 36px) 16px;
+  padding: 0 var(--chat-gutter) 16px;
   background: var(--background);
 }
 
 .kanna-shell .chat-input-inner {
-  max-width: min(960px, 100%);
-}
-
-.kanna-shell .chat-column[data-empty="true"] .chat-input {
-  padding-inline: var(--empty-pad);
-}
-
-.kanna-shell .chat-column[data-empty="true"] .chat-input-inner {
-  max-width: var(--empty-content-max);
+  max-width: var(--chat-measure);
 }
 
 .kanna-shell .chat-input-notice {
@@ -1695,7 +1696,7 @@
 }
 
 .kanna-shell .page-title {
-  font-size: clamp(1.65rem, 2.6vw, 2.15rem);
+  font-size: var(--text-title);
   font-weight: 600;
   line-height: 1.15;
 }
@@ -1704,7 +1705,7 @@
   margin-top: 8px;
   max-width: 62ch;
   color: var(--nd-quiet);
-  font-size: var(--text-meta);
+  font-size: var(--text-ui);
   line-height: 1.65;
 }
 
@@ -1804,19 +1805,15 @@
   }
 
   .kanna-shell .chat-scroll {
-    padding: 20px 16px 18px;
-  }
-
-  .kanna-shell .empty-hero-heading {
-    width: calc(100% - 1.5rem);
+    padding: 20px var(--chat-gutter) 18px;
   }
 
   .kanna-shell .empty-context {
-    width: calc(100% - 1.5rem);
+    width: 100%;
   }
 
   .kanna-shell .chat-input {
-    padding: 0 12px 12px;
+    padding: 0 var(--chat-gutter) 12px;
   }
 
   .kanna-shell .pending-dock {
@@ -1834,16 +1831,11 @@
 }
 
 @media (max-width: 900px) {
-  .kanna-shell .chat-column[data-empty="true"] {
-    --empty-content-max: 100%;
-    --empty-pad: 16px;
+  .kanna-shell .chat-column {
+    --chat-gutter: 12px;
   }
-  .welcome-screen {
-    --empty-pad: 16px;
-    max-width: 100%;
+  .kanna-shell .welcome-screen {
     margin-top: 12px;
-    margin-left: auto;
-    margin-right: auto;
   }
   .welcome-card-desc {
     font-size: var(--text-caption);

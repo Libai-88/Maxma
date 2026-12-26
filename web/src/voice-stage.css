@@ -39,13 +39,13 @@
   50% { box-shadow: 0 0 0 6px rgba(91, 201, 190, 0.08); }
 }
 .voice-stage-label {
-  font-size: 13px;
+  font-size: var(--text-meta);
   letter-spacing: 0.02em;
   color: #EDEAE3;
   opacity: 0.82;
 }
 .voice-stage-lane {
-  font-size: 11px;
+  font-size: var(--text-micro);
   line-height: 1;
   padding: 3px 7px;
   border-radius: 999px;
@@ -67,7 +67,7 @@
   justify-content: center;
   width: 28px;
   height: 28px;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   color: #A8A49B;
   border: none;
   background: transparent;
@@ -88,7 +88,7 @@
   text-align: center;
 }
 .voice-stage-user {
-  font-size: 13px;
+  font-size: var(--text-meta);
   color: #A8A49B;
   overflow: hidden;
   display: -webkit-box;
@@ -97,7 +97,7 @@
 }
 .voice-stage-reply {
   margin-top: 4px;
-  font-size: 14px;
+  font-size: var(--text-ui);
   line-height: 1.6;
   color: #EDEAE3;
   overflow: hidden;
@@ -106,12 +106,12 @@
   -webkit-box-orient: vertical;
 }
 .voice-stage-hint {
-  font-size: 12px;
+  font-size: var(--text-micro);
   color: #6F6B63;
 }
 .voice-stage-error {
   margin-top: 6px;
-  font-size: 12px;
+  font-size: var(--text-micro);
   color: #E5847E;
 }
 
@@ -129,8 +129,8 @@
   gap: 6px;
   height: 30px;
   padding: 0 12px;
-  border-radius: 10px;
-  font-size: 12px;
+  border-radius: var(--radius-md);
+  font-size: var(--text-micro);
   color: #EDEAE3;
   border: 1px solid rgba(255, 255, 255, 0.1);
   background: rgba(255, 255, 255, 0.04);

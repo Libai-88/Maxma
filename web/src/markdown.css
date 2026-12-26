@@ -8,7 +8,7 @@
 .markdown-body {
   /* 0.95rem = 15.2px 是孤儿档：正文必须落在 --text-body（15px）上，
      否则同一屏会同时出现 15 与 15.2 两种“正文字号”。 */
-  font-size: var(--text-body, 0.9375rem);
+  font-size: var(--text-body);
   line-height: 1.8;
   overflow-wrap: anywhere;
   color: var(--foreground);
@@ -181,5 +181,5 @@
   border-radius: 0.375rem;
   background: color-mix(in srgb, var(--destructive) 10%, var(--card));
   color: var(--destructive);
-  font-size: var(--text-micro, 0.75rem);
+  font-size: var(--text-micro);
 }

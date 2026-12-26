@@ -1,3 +1,5 @@
+import '@/cowork-handoff.css'
+import '@/plan-approval.css'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { AlertTriangle, Bell, BellOff, Loader2, Plus, RefreshCw } from 'lucide-react'
 

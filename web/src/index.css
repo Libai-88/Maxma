@@ -19,14 +19,6 @@
    放在 night-desk 之后，才能覆盖它的浮层变量。 */
 @import "./liquid-glass.css";
 @import "./page-shell.css";
-@import "./appearance-studio.css";
-@import "./cowork-handoff.css";
-@import "./plan-approval.css";
-@import "./settings-shell.css";
-@import "./settings-controls.css";
-@import "./settings-conversation.css";
-@import "./settings-work.css";
-@import "./settings-feedback.css";
 @import "./markdown.css";
 @import "./code-block.css";
 @import "./motion.css";
@@ -39,7 +31,7 @@
   --font-sans: "Geist Variable", "Noto Sans SC Variable", "Noto Sans SC", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
   --font-mono: "Geist Mono Variable", "Noto Sans Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, "Noto Sans SC Variable", "Noto Sans SC", "PingFang SC", "Microsoft YaHei UI", monospace;
 
-  --text-micro: calc(0.75rem * var(--fs-ui-scale));
+  --text-micro: max(12px, calc(0.75rem * var(--fs-ui-scale)));
   --text-micro--line-height: 1.4;
   --text-caption: calc(0.8125rem * var(--fs-ui-scale));
   --text-caption--line-height: 1.45;

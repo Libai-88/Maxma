@@ -1,6 +1,6 @@
 import { createRoot } from 'react-dom/client'
 import '@/index.css'
-import { QuickChatApp } from '../router'
+import { QuickChatApp } from './QuickChatApp'
 import { waitForBackend } from '@/utils/env'
 import { restoreTheme } from '@/lib/theme'
 

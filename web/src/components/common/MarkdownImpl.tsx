@@ -7,7 +7,7 @@ import {
   isMathRendererReady,
   subscribeMathRenderer,
 } from '@/utils/markdown'
-import { useMediaViewer } from '@/components/common/MediaViewer'
+import { useMediaViewer } from '@/components/common/mediaViewerStore'
 import { HtmlSandbox } from '@/components/common/HtmlSandbox'
 import { CodeBlock } from '@/components/ui/code-block'
 import { createLogger } from '@/utils/logger'

@@ -126,7 +126,7 @@
   margin-top: 0.25rem;
   color: var(--foreground);
   font-family: var(--font-heading);
-  font-size: 1.05rem;
+  font-size: var(--text-subtitle);
   font-weight: 600;
   letter-spacing: -0.015em;
   line-height: 1.35;

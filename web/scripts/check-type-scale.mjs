@@ -40,18 +40,12 @@ import path from "node:path";
 const ROOT = path.resolve(process.cwd(), "src");
 const BASELINE = path.resolve(process.cwd(), "scripts", "type-scale-baseline.json");
 
-/** 字号阶梯。任意字号按最近的档位归并（与 index.css 的 @theme 一致）。 */
+/** 字号阶梯（px 对应 index.css @theme 标准缩放值）。 */
 const SCALE = {
-  10: "micro",
-  "10.5": "micro",
-  11: "micro",
-  "11.5": "caption",
-  12: "caption",
-  "12.5": "ui",
-  13: "ui",
-  14: "body",
-  15: "body",
-  16: "subtitle",
+  12: "micro",
+  13: "caption",
+  14: "ui",
+  16: "body",
   17: "subtitle",
   18: "section",
   22: "display",
@@ -84,20 +78,28 @@ for (const file of files) {
   const rel = path.relative(ROOT, file).split(path.sep).join("/");
   const lines = fs.readFileSync(file, "utf8").split("\n");
   const isCss = file.endsWith(".css");
+  if (isCss) {
+    // CSS 层：font-size 统一走 var(--text-*)（允许 inherit 与相对 em，禁止带 rem fallback 绕过），
+    // px/rem/calc/clamp 字面量一律视为违规；跨行声明与 rem/clamp 也不能漏检。
+    const rawCss = lines.join("\n");
+    const cleanCss = rawCss.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, " "));
+    for (const m of cleanCss.matchAll(/font-size\s*:\s*([^;{}]+)/g)) {
+      const value = m[1].trim().replace(/\s+/g, " ");
+      const isToken = /^var\(--text-[a-z-]+\)$/.test(value);
+      if (isToken || value === "inherit" || /^\d*\.?\d+em$/.test(value)) continue;
+      const n = cleanCss.slice(0, m.index).split("\n").length;
+      add("cssFontToken", rel, n, `font-size: ${value}`, "→ 使用 var(--text-*) 阶梯 token（见 index.css @theme）");
+    }
+    for (const m of cleanCss.matchAll(/border-radius\s*:\s*([0-9.]+)px/g)) {
+      if (![3, 4, 6, 12, 16, 24, 32, 999, 9999].includes(Number(m[1]))) {
+        const n = cleanCss.slice(0, m.index).split("\n").length;
+        add("cssRadius", rel, n, m[0], "→ 并回 3/4/6/12/16/24/32 阶梯或 var(--radius-*)");
+      }
+    }
+    continue;
+  }
   lines.forEach((line, i) => {
     const n = i + 1;
-    if (isCss) {
-      // CSS 层是第二套尺度：字号与圆角字面量同样受档位约束。
-      for (const m of line.matchAll(/font-size:\s*([0-9.]+)px/g)) {
-        if (!SCALE[m[1]]) add("cssFontSize", rel, n, m[0], "→ 用 --text-* token 或阶梯字号");
-      }
-      for (const m of line.matchAll(/border-radius:\s*([0-9.]+)px/g)) {
-        if (![3, 4, 6, 12, 16, 24, 32, 999, 9999].includes(Number(m[1]))) {
-          add("cssRadius", rel, n, m[0], "→ 并回 3/4/6/12/16/24/32 阶梯或 var(--radius-*)");
-        }
-      }
-      return;
-    }
     // 只看类名字符串所在的行。
     if (!/className=|\bclass=/.test(line)) return;
 
@@ -196,6 +198,6 @@ for (const v of violations) {
     : `${v.file}:${v.lines.slice(v.allowed).slice(0, 3).join(",")}`;
   console.error(`  ${where}  ${v.token}  ${v.hint}`);
 }
-console.error("\n档位：micro 11 / caption 12 / meta 12 / ui 13 / body 15 / subtitle 17 / section 18 / display 22 / title 32 / hero 44");
+console.error("\n档位：micro 12 / caption 13 / meta 13 / ui 14 / body 16 / subtitle 17 / section 18 / display 22 / title 32 / hero 44（CSS 统一用 var(--text-*)）");
 console.error("高度：elev-1（贴在页面上）/ elev-2（页面由它铺开）/ elev-3（浮在上面）");
 process.exit(1);

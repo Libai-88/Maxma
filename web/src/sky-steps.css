@@ -6,7 +6,7 @@
   gap: 8px;
   min-width: 0;
   padding: 6px 8px;
-  border-radius: 9px;
+  border-radius: var(--radius-md);
   border: 1px solid color-mix(in oklab, var(--foreground) 10%, transparent);
   background: color-mix(in oklab, var(--foreground) 3%, transparent);
   transition: border-color 160ms ease, background 160ms ease;
@@ -26,7 +26,7 @@
   width: 22px;
   height: 22px;
   flex: none;
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   color: var(--foreground);
   background: color-mix(in oklab, var(--foreground) 8%, transparent);
 }
@@ -66,7 +66,7 @@
 .sky-step-risk {
   align-self: flex-start;
   padding: 0 5px;
-  border-radius: 5px;
+  border-radius: var(--radius-sm);
   font-size: var(--text-micro);
   color: color-mix(in oklab, #e0a34a 90%, var(--foreground));
   background: color-mix(in oklab, #e0a34a 16%, transparent);

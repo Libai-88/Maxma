@@ -1,3 +1,8 @@
+import '@/settings-shell.css'
+import '@/settings-controls.css'
+import '@/settings-conversation.css'
+import '@/settings-work.css'
+import '@/settings-feedback.css'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { ArrowLeft } from 'lucide-react'
 import { useChatStore } from '@/stores/chat'

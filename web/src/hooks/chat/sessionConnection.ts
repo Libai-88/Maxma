@@ -25,10 +25,6 @@ import { applySessionDeletion } from '@/api/sessions'
 import { waitForBackend, getWsBase } from '@/utils/env'
 import { getReconnectDelay, interruptedFinalAnswer, isValidSessionId } from '@/hooks/chatTurns'
 import { reconnectHealthBudget } from '@/lib/connectionNotice'
-import { applyRemoteCanvasPatch, handleCanvasAgentCommand } from '@/components/workbench/design/designCanvasAgentBridge'
-import { applyRemoteDeckPatch, handleDeckAgentCommand } from '@/components/workbench/deck/deckAgentBridge'
-import { notifyDeckSyncConflict } from '@/components/workbench/deck/deckSync'
-import { retryPendingCanvasWrites } from '@/components/workbench/design/designCanvasStorage'
 import { createLogger } from '@/utils/logger'
 import { useSessionRuntimeStore } from '@/stores/sessionRuntime'
 import { useRuntimeRunsStore } from '@/stores/runtimeRuns'
@@ -58,12 +54,27 @@ export type EventSink = (sid: string, event: ServerEvent) => void
 // R15：sessionConnection 只接收和路由。高频 hint、诊断事件与远程 patch 统一进入缓冲层合并。
 const turnStartedAtBySession = new Map<string, number>()
 
+// 画布/演示桥及其模板、图标渲染器只在真正收到对应 WS 消息时才加载；
+// 串行队列保证首次加载 chunk 期间到达的多个补丁仍按到达顺序落盘，不打乱 revision。
+let canvasPatchChain: Promise<unknown> = Promise.resolve()
+let deckPatchChain: Promise<unknown> = Promise.resolve()
+
 function applyCanvasPatchBuffered(sid: string, payload: unknown): void {
-  applyRemoteCanvasPatch(sid, payload)
+  canvasPatchChain = canvasPatchChain
+    .then(async () => {
+      const { applyRemoteCanvasPatch } = await import('@/components/workbench/design/designCanvasAgentBridge')
+      applyRemoteCanvasPatch(sid, payload)
+    })
+    .catch((error) => log.warn('Canvas patch apply failed:', error))
 }
 
 function applyDeckPatchBuffered(sid: string, payload: unknown): void {
-  applyRemoteDeckPatch(sid, payload)
+  deckPatchChain = deckPatchChain
+    .then(async () => {
+      const { applyRemoteDeckPatch } = await import('@/components/workbench/deck/deckAgentBridge')
+      applyRemoteDeckPatch(sid, payload)
+    })
+    .catch((error) => log.warn('Deck patch apply failed:', error))
 }
 
 const workbenchEventBuffer = new WorkbenchEventBuffer({
@@ -318,7 +329,9 @@ export async function connectSession(sid: string, onEvent: EventSink, receiveOnl
     void useSessionRuntimeStore.getState().recover(sid).catch((error) => {
       log.debug(`Runtime recovery failed (sid=${sid}):`, error)
     })
-    void retryPendingCanvasWrites(sid)
+    void import('@/components/workbench/design/designCanvasStorage')
+      .then(({ retryPendingCanvasWrites }) => retryPendingCanvasWrites(sid))
+      .catch((error) => log.warn('Canvas offline write retry failed:', error))
     useRuntimeRunsStore.getState().requestRunsRefresh(sid, 120)
   }
 
@@ -441,17 +454,28 @@ export async function connectSession(sid: string, onEvent: EventSink, receiveOnl
       }
       if (rawType === 'canvas_command') {
         const payload = (msg as { payload?: unknown }).payload
-        void handleCanvasAgentCommand(
-          sid,
-          payload && typeof payload === 'object' ? payload as Record<string, unknown> : {},
-          (result) => sendClientMessage(ws, { type: 'canvas_agent_result', payload: result }),
-          (patch) => sendClientMessage(ws, { type: 'canvas_project_patch', payload: patch }),
-        )
+        const commandPayload = payload && typeof payload === 'object' ? payload as Record<string, unknown> : {}
+        void import('@/components/workbench/design/designCanvasAgentBridge')
+          .then(({ handleCanvasAgentCommand }) => handleCanvasAgentCommand(
+            sid,
+            commandPayload,
+            (result) => sendClientMessage(ws, { type: 'canvas_agent_result', payload: result }),
+            (patch) => sendClientMessage(ws, { type: 'canvas_project_patch', payload: patch }),
+          ))
+          .catch((error) => {
+            log.error('Canvas command failed to load/run:', error)
+            const requestId = typeof commandPayload.request_id === 'string' ? commandPayload.request_id : ''
+            if (requestId && getChatStore().channels.get(sid)?.ws === ws && ws.readyState === 1) {
+              sendClientMessage(ws, { type: 'canvas_agent_result', payload: { request_id: requestId, error: '画布执行模块暂不可用，请重试' } })
+            }
+          })
         return
       }
       if (rawType === 'deck_sync_conflict') {
         if (getChatStore().channels.get(sid)?.ws === ws) {
-          void notifyDeckSyncConflict(sid)
+          void import('@/components/workbench/deck/deckSync')
+            .then(({ notifyDeckSyncConflict }) => notifyDeckSyncConflict(sid))
+            .catch((error) => log.warn('Deck conflict notice failed:', error))
           useRuntimeRunsStore.getState().setSyncStatus('deck', sid, 'conflict')
         }
         return
@@ -469,15 +493,24 @@ export async function connectSession(sid: string, onEvent: EventSink, receiveOnl
       }
       if (rawType === 'deck_command') {
         const payload = (msg as { payload?: unknown }).payload
-        void handleDeckAgentCommand(
-          sid,
-          payload && typeof payload === 'object' ? payload as Record<string, unknown> : {},
-          (result) => {
-            if (getChatStore().channels.get(sid)?.ws === ws && ws.readyState === 1) {
-              sendClientMessage(ws, { type: 'deck_agent_result', payload: result })
+        const commandPayload = payload && typeof payload === 'object' ? payload as Record<string, unknown> : {}
+        void import('@/components/workbench/deck/deckAgentBridge')
+          .then(({ handleDeckAgentCommand }) => handleDeckAgentCommand(
+            sid,
+            commandPayload,
+            (result) => {
+              if (getChatStore().channels.get(sid)?.ws === ws && ws.readyState === 1) {
+                sendClientMessage(ws, { type: 'deck_agent_result', payload: result })
+              }
+            },
+          ))
+          .catch((error) => {
+            log.error('Deck command failed to load/run:', error)
+            const requestId = typeof commandPayload.request_id === 'string' ? commandPayload.request_id : ''
+            if (requestId && getChatStore().channels.get(sid)?.ws === ws && ws.readyState === 1) {
+              sendClientMessage(ws, { type: 'deck_agent_result', payload: { request_id: requestId, error: '演示执行模块暂不可用，请重试' } })
             }
-          },
-        )
+          })
         return
       }
       if (!receiveOnly) observeChatStreamEvent(sid, rawType, (msg as { payload?: unknown }).payload)

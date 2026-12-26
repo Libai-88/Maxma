@@ -30,7 +30,7 @@
   width: 28px;
   height: 28px;
   flex: none;
-  border-radius: 9px;
+  border-radius: var(--radius-md);
   color: var(--muted-foreground);
   transition: background 140ms ease, color 140ms ease, transform 140ms ease;
 }
@@ -45,7 +45,7 @@
   min-width: 0;
   flex: 1;
   padding: 5px 8px;
-  border-radius: 9px;
+  border-radius: var(--radius-md);
   background: transparent;
   color: var(--foreground);
   font-size: var(--text-ui);
