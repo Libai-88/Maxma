@@ -628,3 +628,57 @@ v2.8.19 里 `voiceAgentClient` 恒定发 `thinking: 'off'`（注释写着「思�
 - 代码提交：`feat(ui): 新增四套年轻向主题与外观页主题画廊试穿模式`；文档/升版提交：`docs(release): 升版 v2.8.29 并同步主题画廊与设计规范文档`。
 - 版本：`version.py` / `web/package.json` / `desktop/package.json` 2.8.29；`api/data/news.yaml` 118 条（顶部 `youth-theme-studio-four-new-palettes-and-gallery-try-on`）。
 - 文档同步：`docs/brand-guidelines.md`（v3.3）、`dev_docs/design-system.md` §6.1、`PROJECT_INDEX.md` 主题段已更新为 10 家族与新画廊交互。
+
+## 16. 成熟开源主题配色真实调研与候选适配（2026-12-26，v2.8.29 后调研，未改产品代码）
+
+### 16.1 背景与原则
+
+- 用户对 v2.8.29 自研的 4 套 youth 家族（soda / sunset / peach / tide）来源追问，得知为纯 OKLCH 自推算后明确要求「借鉴别人成熟的方案，提高大众欢迎度」。本轮仅做真实调研与候选验证，**未改动 `web/src` 产品代码**，工作区无未提交代码改动。
+- 适配原则：**骨架与色相 100% 来自官方开源调色板**；禁紫（pink/mauve/iris/magenta/purple）剔除，强调色取同家族官方非紫 accent；先在同口味官方 token 里按优先级挑原生达标的色（如 muted 用 `subtext1`/`gray.l2`），没有达标的才**只调 HSLuv 明度 L**（H 与 S% 不动，双向找最小 |ΔL|），逐条留原值→新值台账。
+
+### 16.2 数据源与热度/许可证（GitHub API 实测）
+
+- `catppuccin/catppuccin`：主仓 **20,058 ★**、VS Code 仓 2,290 ★，MIT；色板取 `catppuccin/palette` 官方 `palette.json`（Latte / Mocha）。
+- `rose-pine/neovim`：3,122 ★、总主题仓 `rose-pine/rose-pine-theme` 1,644 ★，MIT；色板取 `lua/rose-pine/palette.lua`（Dawn / Moon）。社区口碑：Catppuccin 胜在 26 色/9 表面色层级丰富（Cmux Themes 浅色人气前二为 Latte 与 Rosé Pine Dawn），Rosé Pine 胜在 15 色克制与纸感。
+- `folke/tokyonight.nvim`：**8,367 ★**，Apache-2.0；取 Storm/Night 静态表 + 官方 Day 算法（`day.lua` 对 night 做 `invert`：`day_brightness=0.3`，HSLuv `L->100-L`（<40 再加 `(100-L)*0.3`）后 `bg_dark=blend(bg,0.9,fg)`）。JS 一比一移植官方 `hsluv.lua`，往返精度误差 0/255，复现 Day `bg #e1e2e7`、`fg #3760bf`、`blue #2e7de9`。
+- `ayu-theme/ayu-colors`：色板仓 866 ★ / `vscode-ayu` 696 ★，MIT；TS 源码 `src/generated/*` 不入库，改用官方 npm 发布包 `ayu@9.1.0` 编译产物精确解析 hex（发现官方 UI 按钮对 `common.accent.tint` + `common.accent.on`）。
+- `antfu/vscode-theme-vitesse`：主题仓 708 ★、`antfu-collective/vitesse` 脚手架 **9,424 ★**，MIT；直接读官方 VS Code 主题 JSON（`button.background`、括号高亮色、overlay alpha 合成值）。
+- 参照：Maxma 已有 Flexoki（`kepano/flexoki` 3,974 ★）、Everforest（4,310 ★）、Kanagawa（6,485 ★）本就有开源出处；本轮调研补齐 5 个新家族候选。
+
+### 16.3 原板 1:1 映射体检发现（为什么不能无脑照搬）
+
+1. **「隐形紫」比仓库 hex 守卫更严**：仓库 `check-no-purple.mjs` 对 hex 查 HSL 色相 [270,325°) 且 S≥10%。Rosé Pine `iris`（`#907AA9` HSL 268.1° / `#C4A7E7` 267.2°）、Tokyo Night `magenta/purple`（HSL 261°-265°）能漏过 hex 守卫，但 OKLCH 色相在 299°–305°（视觉紫）；Catppuccin `pink`（HSL 316°）直接命中 hex 禁紫，`mauve` OKLCH 297° 且 Latte 版 chroma 0.25>0.22。全部剔除，并在调研脚本里额外加 OKLCH 270–325° 视觉紫扫描。
+2. **成熟色板原生 1:1 塞进 UI 槽位的真实短板**：
+   - Catppuccin Latte 原样映射 8 项对比度不达标（`overlay0` muted 2.83:1、blue `#1E66F5` chroma 0.226 且白字 4.34:1、`peach` 撞色 2.64:1；且 Latte `crust #DCE0E8` 比 `base` 更浅，不能当深色按钮字）。Mocha 主强调色映射 **12 项原生全过**。
+   - Rosé Pine Dawn `subtle` 4.02:1、`love` 白字 4.04:1；Moon `subtle` 在 `overlay` 上 3.61:1。底色 `#FAF4ED / #FFFaf3` 与 `#232136 / #2A273F` 骨架质量极高，问题集中在 muted 与填充按钮字比。
+   - Tokyo Night **Storm 原生映射 12 项全过、chroma 全过**；**Day 浅色偏弱**（官方反相后 `fg #3760BF` 对 `bg #E1E2E7` 仅 4.52:1，`comment #848CB5` 2.54:1），说明 Day 更偏代码语法配色而非界面层级。
+   - Ayu 若自作主张用「白字压橙按钮」会失败；用官方 `accent.tint` 对 `accent.on`（Mirage `#FFCC66`/`#735923` 4.42 微调 L+1 即过；Light `#F29718`/`#7E4B01` 仅 3.18，提亮 tint L+12 为杏色 `#FEC091` 后通过）则全过。
+   - Vitesse Dark 主强调色 12 项全过；Light 仅 `muted` 不足（`tab.inactiveForeground #6A737D` 微调 L-0.5 至 `#69727C` 即过）。
+   - 额外发现：**Catppuccin Mocha 与 Rosé Pine Moon 的深色底**带蓝灰冷调（HSL 235–248°，仓库 hex 守卫通过），但严格 OKLCH 色相落 280–290°（C≈0.03–0.05）；若用户对这类蓝灰紫底也敏感，Ayu Mirage 与 Vitesse Dark 连底色都 0 视觉紫。
+
+### 16.4 5 组已适配候选与验证结果
+
+- 统计槽位（剔除 syntax/code-inline 后的 108 个表面与强调 token 槽）：**84/108（77.8%）直接使用官方原 hex 零改动**，24 个仅做 HSLuv L 微调。其中 **Catppuccin Mocha、Tokyo Night Storm、Vitesse Dark 三套深色的 primary / link / clash / muted 100% 官方原值**（Storm 最低对比 6.18:1，Mocha 5.65:1，Vitesse Dark 5.13:1）。
+- 10 组（5 家族 × 明暗）全部通过：**WCAG 10/10（另 fg/bg 均 ≥7:1）、仓库 hex 禁紫 0 命中、chroma 全部 ≤0.22（含 `check-chroma` 覆盖的 `syn-*` 等全部 token），且 9 个强调色 token 的 OKLCH 视觉紫检查也 0 命中**；`code-inline` 与 `syn-*` 额外强制在 card/sidebar 上 ≥4.5 可读。
+
+| 候选家族（中文暂定） | 浅色 / 深色口味 | 核心观感 | 主要微调（HSLuv ΔL） | 最低对比 |
+|---|---|---|---|---|
+| 猫咖奶泡 Catppuccin | Latte / Mocha | 奶油蓝灰粉彩 vs 经典蓝+蜜桃橙 | Latte: text -2、subtext1→muted -3、blue primary -1.5 / link -5.5、maroon clash -9.5；Mocha 主强调 0 调 | 4.52 / 5.65 |
+| 雾玫瑰 Rosé Pine | Dawn / Moon | 奶油玫瑰纸感+松蓝 vs 雾紫粉主色+冰青/暖金 | Dawn: subtle -6、love primary -3.5；Moon: subtle +7（其余 primary `love #EB6F92`、link `foam`、clash `gold` 0 调） | 4.54 / 4.54 |
+| 东京夜色 Tokyo Night | Day(反相+适配) / Storm | 冷蓝纸面 vs 矢车菊蓝+青+橙高对比 | Storm 主强调 0 调；Day 需较多明度适配（fg -12、comment -23.5） | 4.55 / 6.18 |
+| 琥珀暖阳 Ayu | Light / Mirage | 杏色棕字按钮+深青链接+翠绿 vs 琥珀黄+靛青 | Light: gray.l1 muted -11、tint 杏色 +12；Mirage: tint +1、muted 直接用官方 `gray.l2`；两口味底色视觉紫=0 | 4.53 / 4.54 |
+| 森屿极简 Vitesse | Light / Dark | 鼠尾草绿+暖白极简 vs 墨黑+鼠尾草绿+焦糖 | Light 仅 muted -0.5；Dark primary/link/clash/muted 全官方 0 调；全组（含底色）视觉紫=0 | 4.56 / 5.13 |
+
+- 许可注意：Tokyo Night 为 **Apache-2.0**（若随仓库分发衍生配置，保留来源署名/许可说明），其余 4 家为 **MIT**；色值本身为事实数据，但注明出处仍是好习惯。
+
+### 16.5 产物位置与渲染踩坑记录
+
+- 原始下载色板：`dist/palette-research/raw/`（另 `ayu-npm/` 为 `bun add ayu@9.1.0` 官方包）；分析脚本 `analyze.mjs`、`color-utils.mjs`、`adapt.mjs`；结果 `raw-analysis.json`、`candidates.json`（含每 token 原值/新值/ΔL 台账）。
+- 高清预览 PNG（Electron 离屏像素级 1:1 截图，模拟 Maxma 对话/GenUI/代码块/按钮界面）：`dist/palette-research/shots/{master,catppuccin,rose-pine,tokyo-night,ayu,vitesse}.png`。
+- 踩坑与纠错：
+  1. 环境变量 `ELECTRON_RUN_AS_NODE` 若被设为 `""` 空串，Electron 仍按纯 Node 运行（报 `bad option: --no-sandbox`）；必须 `Remove-Item Env:ELECTRON_RUN_AS_NODE`。
+  2. `BrowserWindow` 放在 `x: -20000` 屏幕外坐标会导致合成器 `UnknownVizError`（`capturePage` 拒绝且 Promise 挂起）；应放在屏幕内 `x:40,y:40` + `focusable:false` + `showInactive()`。
+  3. 连建多窗口在 150% DPI 下遇到 GPU 崩溃且 PNG 尺寸被 DPI 放大；改 `app.disableHardwareAcceleration()` + `--disable-gpu --force-device-scale-factor=1` + 单窗口 `setContentSize` 复用，6 张全部精确尺寸 EXIT 0。
+  4. MSYS `tar` 把 `-C D:\...` 的盘符当远程主机名；npm tgz 用 `bun add` 最稳。
+- 待用户决策：4 换 4（推荐 `Catppuccin / Rosé Pine / Ayu / Vitesse` 替换自研 `soda/sunset/peach/tide`，保持 10 家族结构，为新 ID 配 `theme-boot.js` 迁移映射）还是 5 套全收（含 Tokyo Night，家族扩为 11 或再指定替换槽位）；确认后走 v2.8.30 完整守卫 + 首帧验证 + Electron 实机探针 + 便携版构建闭环。
+
