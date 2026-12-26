@@ -258,7 +258,8 @@ git tag
 
 ## 9. 工作区与证据产物清理规范
 
-- `dist/` 仅保留构建输入、构建缓存（`cache/`）与当前基线成品（`electron-portable/`）；`electron-runtime/`、`bun-server/`、`temp/` 等暂存目录可由打包脚本自动重建，历史截图、旧构建日志与一次性探针脚本不得长期堆积在 `dist/`。
+- `dist/` 仅保留构建缓存（`cache/`）与当前基线成品（`electron-portable/`）；历史截图、旧构建日志与一次性探针脚本不得长期堆积在 `dist/`。
+- 桌面便携链自动执行前后清理：`build-desktop-portable.ps1` 在前端构建前删除历史 `web\dist_old_*`，打包前镜像清空 `dist\electron-runtime`、`dist\bun-server` 与输出目录内的旧 `win-unpacked`、跨版本旧 zip/sha256；在 ZIP 与 `.sha256` 校验通过后，自动删除 `dist\electron-runtime`、`dist\bun-server`、`dist\temp`、输出目录内的 `builder-debug.yml` 以及本轮产生的 `web\dist_old_*`。因此打包结束后 `dist\` 下只剩 `cache\` 与 `electron-portable\`（`MaxmaHere-<版本>-portable-x64.zip`、`.sha256` 与可直接运行的 `win-unpacked\`），无需手工清理。
 - `artifacts/` 为临时验收与像素回归工作目录（已 gitignore），用完可整体清空；像素基线需要时用 `scripts/verify-ui-visual.mjs --update-baseline` 重建。
 - 本地探针脚本与截图证据优先写入系统临时目录并在验证后删除，不提交进 Git，也不在 `dev_docs/` 堆积一次性阶段验收流水账（历史回溯走 Git 提交记录）。
 - `.openbitfun/plans/` 只维护 `current-baseline.plan.md` 一份活跃基线规划，原地更新，不逐轮新建长文档。

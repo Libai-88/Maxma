@@ -37,7 +37,7 @@
 ## 3. 工作区整洁规范（2026-12-26 整理后生效）
 
 1. 截图、量尺 JSON、探针脚本和验收中间产物**不放进仓库工作区长期留存**：临时验证输出放系统 `%TEMP%` 下独立目录，验证完即清理。
-2. `dist/` 只用于构建输入、缓存和当前基线成品（`electron-portable/`），不在其中堆积历史截图目录或跨版本构建日志。
+2. `dist/` 只保留构建缓存（`cache/`）和当前基线成品（`electron-portable/`）；桌面打包脚本自动在构建前后清理旧产物与暂存目录。
 3. `artifacts/` 为临时产物目录，用完可整体清空；像素基线需要时用 `scripts/verify-ui-visual.mjs --update-baseline` 重建。
 4. `dev_docs/` 只保留现行规范、ADR、模板源资产与守卫基线 JSON；不提交一次性阶段验收流水账和过期变更清单。
 5. 提交与交付：代码与文档分开规范 commit；推送前跑 lint/类型检查/测试/体积与 token 预算守卫；涉及 GUI 改动必须实测窗口排版并留防退化单测。
@@ -170,3 +170,16 @@
 - `tsc --noEmit` exit 0（不生成 `tsbuildinfo`）；`bun test` **812 pass / 0 fail**（125 文件，较第一轮净增 7 条弹簧数学/连续性测试）；`lint-changed.mjs` ESLint 0 error；11 项设计与预算守卫全部 exit 0（玻璃层数 10/10）。
 - 21 场景排版审计（`D:\Temp\maxma-ui-audit\runtime-extreme-after`）：`below12Total=0`、`offScaleTotal=0`、`overflowX=0` 全 0；与第一轮 `runtime-after` 逐场景重叠数差异为 `none`（合计均为 6 处设置页 `legend.sr-only` 假阳性）——验证空闲预载 `/settings`、`/appearance` 等路由 CSS 未污染其它页面排版。已肉眼核对首页、模型页胶囊、折叠侧栏、命令面板 4 张实机截图。
 - 运行态降级契约（`final-extra3`）：`prefers-reduced-motion: reduce` 下胶囊 `pillAnimCalls=0`、主题 `vtCalls=0`、胶囊落点偏差 0；普通模式首页与 `/providers` 胶囊四边偏差 `[0, 0, 0.01, 0]`、胶囊节点数恒 1。
+
+### 6.7 便携版打包流程与旧产物自动清理收口（2026-12-26 晚）
+
+- **纠错起因**：第二轮提交后首次重打便携版只跑了 `build-desktop-portable.ps1` 默认流程，事后发现 `dist/` 下仍残留 `bun-server`（172.2MB）、`electron-runtime`（522.0MB）、`temp`（3.4MB）与 `electron-portable/builder-debug.yml`，`web/dist_old_*` 也需手动删除——不符合 `build-and-artifacts.md` §9「`dist/` 只留 `cache/` 与 `electron-portable/`」的约定。
+- **流程修正（固化进 `build-desktop-portable.ps1`，不靠人工补删）**：
+  1. 前端 `npm run build` 前自动清空历史 `web\dist_old_*`（带 `web` 目录边界护栏）；
+  2. 保留原有构建前镜像清理（`electron-runtime`、`bun-server`、旧 `win-unpacked`、跨版本旧 zip/sha256、运行日志剔除）与固定输出目录 `dist\electron-portable\`；
+  3. 仅在 ZIP 与 `.sha256` 生成且 ZIP 条目校验全部通过后，自动删除 `dist\electron-runtime`、`dist\bun-server`、`dist\temp`（严格等值路径校验）、`builder-debug.yml` 及本轮产生的 `web\dist_old_*`，全程保留 `dist\cache`。
+- **实机验证（用修改后的脚本完整重跑一次，构建后零人工清理）**：
+  - `dist\` 顶层实测仅剩 `cache`、`electron-portable`；`electron-portable\` 内仅剩 `win-unpacked\`、`MaxmaHere-2.8.32-portable-x64.zip`、`.sha256`；`web\dist_old_*` 数量为 0，`builder-debug.yml` 不存在。
+  - 新 ZIP 441.1 MB（462,487,188 B），SHA-256 `1c6961289e76901b2bc4792a54e388f1502ffd08dd9b645d838da88e0ef4d692`（与 `.sha256` 一致）；包内入口 chunk 为 `main-CmXYsHP7.js`（本轮前端优化产物）。
+  - 清掉暂存目录后对 `win-unpacked\resources\maxma` 跑官方 `build\portable-smoke-test.ps1`（端口 8020）两次均 `SMOKE_EXIT=0`（PASS），证明便携产物自包含运行不依赖 `dist\` 暂存目录。
+  - 边界提醒：`win-unpacked` 每次整目录镜像重建，放在其 `data\` 内的本地语音模型缓存不会保留；外层 `D:\Maxma\voice-models` 不受影响，软件内支持一键下载语音模型。
