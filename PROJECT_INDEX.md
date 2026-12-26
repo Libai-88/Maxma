@@ -57,7 +57,7 @@ web/src/main.tsx
 
 ## 前端（`web/src/`）
 
-- 路由：`router.tsx`，`FeatureGate` 按 `/api/capabilities` 控制功能入口，不可用时进入 `FeatureUnavailableView`。页面覆盖对话、Cowork、记忆/角色/用户、提供商、设置/外观/隐私/阻止/能力、扩展/插件/Jet Hub/规则/协作、动态/活动/指标/帮助/偏好演化、引导与分享。
+- 路由：`router.tsx` 与 `lib/route-preload.ts`（`ROUTE_LOADERS` 单一缓存加载器注册表）共用懒加载 loader；`preloadRoute(to)` 支持导航项悬停/聚焦/触屏意图预热，`scheduleRoutePreload()` 在首帧提交后立即预载 `/providers`、其余高频路由与常用汉字字体子集走串行 idle 队列（`saveData` 下关闭，不预载 `/cowork`）。`lib/overlay-preload.ts` 统一管理 `GlobalCommandPalette` 与 `SessionDrawer` 的共享懒加载 Promise，配合 `AppShell` 空闲预热（220ms 定时 + `requestIdleCallback`）消除首开 chunk 等待。`FeatureGate` 按 `/api/capabilities` 控制功能入口，不可用时进入 `FeatureUnavailableView`。页面覆盖对话、Cowork、记忆/角色/用户、提供商、设置/外观/隐私/阻止/能力、扩展/插件/Jet Hub/规则/协作、动态/活动/指标/帮助/偏好演化、引导与分享。
 - API 与 WS：`api/` 按领域拆分；`hooks/useChat.ts` 为门面，事件层拆为 `hooks/chat/`：
   - `eventRegistry.ts`：`SERVER_EVENT_HANDLER_TYPES` 编译期登记表
   - `turnStore.ts`：轮次缓存与持久化
@@ -78,7 +78,7 @@ web/src/main.tsx
   6. `page-shell.css`、`markdown.css` — 页面壳与正文排版
 - 界面壳层：`lib/frontend.ts` 管理 `kanna`（默认）/ `classic` 两套壳层，写入 `<html data-frontend>`；`stores/frontend.ts` 同步本地缓存并通过 `/api/ui-preferences` 保存到数据目录。两套壳层共享同一后端、会话与主题 token；外观页 `FrontendPicker`、侧栏底部入口与命令面板均可切换。
 - 主题：`lib/theme.ts` 是唯一入口，支持十套家族与浅/深两态（20 组；其中 4 套 youth 家族为 Catppuccin 猫咖奶泡、Rosé Pine 雾玫瑰、Ayu 琥珀暖阳、Vitesse 森屿极简官方开源色板，2.8.30 起替换自研 soda/sunset/peach/tide 并自动迁移旧 ID），默认 `graphite-dark`（2.8.28 起），存储键 `maxma.theme`；`Alt+T` 顺序换肤、命令面板 20 条换肤命令。外观页（`views/AppearanceView.tsx` + `appearance-studio.css` + `lib/themeGallery.ts`）为主题画廊优先：嵌套 `data-theme` 缩略预览、元气新潮/经典纸墨筛选、不落盘试穿模式（Esc/取消/离开页面自动还原）、随机灵感与默认「学习」样张。
-- 动效体系：`motion` 15 提供共享布局胶囊（`KannaSidebar`、`components/ui/segmented-control.tsx`），弹簧参数集中在 `lib/motion-springs.ts`；全局按压回弹在 `lib/press-spring.ts`；三形态固定舞台形变数学在 `lib/surface-morph.ts`（与主进程 `desktop/electron/companion-window.cjs` 共用零初速弹簧曲线）与 `views/companion/CompanionRoot.tsx`。
+- 动效体系：Kanna 侧栏激活胶囊由自研 `lib/nav-pill-spring.ts` 提供（`KannaSidebar` 已移出 `motion/react` 与 `@formkit/auto-animate` 首屏静态链，外部 motion/framer/auto-animate 模块均不进 `main` chunk）；解析弹簧数学（`springProgressAt` / `springDecayValue` / `springDecayVelocity` / `sampleSpringProgress`，支持欠/临界/过阻尼精确解与速度导数）集中在 `lib/motion-springs.ts`；全局按压回弹在 `lib/press-spring.ts`；`motion` 仅保留在按需懒加载的 `components/ui/segmented-control.tsx` 等组件；三形态固定舞台形变数学在 `lib/surface-morph.ts`（与主进程 `desktop/electron/companion-window.cjs` 共用零初速弹簧曲线）与 `views/companion/CompanionRoot.tsx`。主题切换 `lib/theme.ts` 使用 `startViewTransition` 交叉淡化（`index.css` 中 `::view-transition-old/new(root)` 时长 100ms，过渡期间 `data-theme-vt="running"` 下浮层毛玻璃临时休眠兜底）。
 - 材质：`lib/material.ts` 管理 `paper`（默认）/ `liquid`，与主题正交。
 - 密度：`lib/density.ts` 管理 `comfortable` / `compact`，只影响纵向节奏。
 - 字号：`lib/typography.ts` 管理界面与代码各四档缩放，写入 `data-ui-scale` / `data-code-scale`；首帧由 `public/theme-boot.js` 同步。全站 CSS `font-size` 只用 `var(--text-*)`（`--text-micro` 有 12px 硬地板），页标题 `.page-title` 与空态主标题统一 `--text-title`(32px)；空态与会话共用 `--chat-measure`(960px) 与 `--chat-gutter`，防退化契约见 `web/tests/empty-state-layout.test.ts`。

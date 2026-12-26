@@ -53,8 +53,8 @@
 
 物理弹簧与共享布局补充规则（v2.8.31 起）：
 
-- **共享滑动胶囊优先**：同一容器内的「当前项指示背景」用 `motion/react` 的 `LayoutGroup` + `layoutId`（弹簧参数 `SPRING_LAYOUT = { stiffness: 360, damping: 34, mass: 0.9 }`），不要再用两个 DOM 背景互淡或 `font-weight` 变化强调选中（字重 400↔500 跳变会让文字宽度微抖）。指示胶囊放 `z-index: -1` 并给父行 `position: relative; isolation: isolate`。已落地：`KannaSidebar`（`layoutId="kanna-nav-active-pill"`）与通用组件 `components/ui/segmented-control.tsx`。
-- **按压回弹走全局 WAAPI 弹簧**：`lib/press-spring.ts` 对 `.press-scale`、`.kanna-icon-btn`、`.kanna-new-chat`、`.kanna-search` 统一处理，松手超调曲线驱动独立 CSS `scale` 属性（不碰 `transform`）；注意 `release()` 必须先读 `getComputedStyle(el).scale`（仍被按下 `fill:forwards` 保持的 0.96）再取消按下动画。
+- **共享滑动胶囊优先**：同一容器内的「当前项指示背景」必须只有**一个共享胶囊 DOM** 跟随激活项移动，不要再用两个 DOM 背景互淡或 `font-weight` 变化强调选中（字重 400↔500 跳变会让文字宽度微抖）。已落地：`KannaSidebar` 使用自研共享胶囊 `lib/nav-pill-spring.ts`（整栏唯一 `.kanna-shared-pill` 节点，`layoutId`/`motion.span` 已移出首屏静态链；静止态写 `left/top/width/height` 且不挂 `transform` 残留，路由运动态用 WAAPI `translate3d + scale` 合成器动画，打断时从解析弹簧时钟位置与速度携带动量交接，阻尼比 ζ=0.86、ω=32、时长 300ms；侧栏宽度变化/滚动/子树 DOM 增删只走带差量守卫的 `sync(false)` 几何跟随，弹簧飞行中不被 MutationObserver 打断）。通用小组件 `components/ui/segmented-control.tsx` 仍保留 `motion/react`（仅被懒加载页面引用，不进首屏 `main`）。胶囊在列表里的层叠放在行背景之上、文字之下（`.kanna-sidebar-head/.kanna-sidebar-scroll/.kanna-sidebar-foot` 均为 `position: relative` 且背景透明），不得用负 `z-index` 掉到不透明父背景后面。
+- **按压回弹走全局 WAAPI 弹簧**：`lib/press-spring.ts` 对 `.press-scale`、`.kanna-icon-btn`、`.kanna-new-chat`、`.kanna-search` 统一处理，驱动独立 CSS `scale` 属性（不碰 `transform`）；按下（ζ=0.86, ω=46）与松手回弹（ζ=0.62, ω=38）采用分段解析弹簧采样（`springProgressAt` 位置与速度导数），新一段从上一段解析时钟的瞬时 `scale` 与进度速度计算 `v0Norm` 交接（不依赖 `getComputedStyle` 字符串解析做打断），终态残余锁定为精确 1；`prefers-reduced-motion` 下直接落位不挂动画。
 - **退场时长契约**：`motion-presence` CSS 退场动画 150ms、transform 180ms，必须小于 `usePresence` 默认卸载时长 `200ms`，禁止再把卸载时间写成 140ms 砍掉尾段；弹窗遮罩不再叠 `backdrop-blur-*` 跑 opacity，避免每帧全屏毛玻璃重采样。
 - **三形态形变**：主进程原生窗口补间（默认 8ms 帧间隔、`performance.now()` 单调时钟）与渲染层固定舞台缩放（`lib/surface-morph.ts` 的 `morphStageFrameAt`）共用零初速阻尼谐振子函数 `springStep`（非全屏 ζ=0.8、uEnd=6.8；全屏 ζ=1、uEnd=5.6，ζ≥1 必须走极限式 `1-e^(-u)(1+u)` 防 NaN）。舞台 CSS 宽度恒定目标宽、`scale = min(1, ...)` 永不超过 1，打断时原生 `cancel()` 原地停住而非 `finish()` 跳终点。
 

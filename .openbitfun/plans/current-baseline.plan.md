@@ -113,3 +113,60 @@
 - `tsc --noEmit` 0 error；web 全量 `bun test` **805 pass / 0 fail**（124 文件，改前基线 803 pass，新增 2 条净增测试断言组）；`lint-changed.mjs`（14 个改动/新增 TS/TSX）与显式 ESLint 全部 0 error。
 - 11 项前端/根目录守卫全部 exit 0：颜色、间距（224 TSX）、排版（修正后 `check-type-scale.mjs` 全 CSS 查 `font-size` token，基线内仅预存 1 条 `tooltip.tsx` 圆角）、动效、玻璃层数（10/10）、对比度、无紫（22 CSS）、饱和度（22 CSS）、主色文字锁（247 文件）、文件体量棘轮、类型预算棘轮。8 处预存 CSS `border-radius`（9/7/5/8/10px）已归并为 `var(--radius-md)` / `var(--radius-sm)`（属预存问题清理，非排版主线），守卫在干净 HEAD 上的历史红灯也随之消除。
 - 探针产物、截图与临时分析脚本均留在仓库外的 `D:\Temp\maxma-ui-audit\`（`runtime-before-v2/` 与 `runtime-after/` 截图齐全），仓库 `git status` 不含任何临时截图或 `dist_old_*`/`tsbuildinfo` 中间产物。
+
+## 6. 第二轮：系统级帧预算、打断连续性与首屏外依赖剥离（2026-12-26）
+
+> 目标：以本机 164Hz 屏（单帧预算 6.1ms，Electron 44.5.1 / Chromium 152，1440×900，RTX 3060 Laptop GPU，16 核）为标尺，逼近系统级丝滑动效与极速交互；所有结论以同一 `motion-driver.cjs` 改前基线（`motion-baseline3/`）与最终改后实测（`motion-extreme-final3/`）对比，不承诺脱离硬件的绝对“碾压某 OS”口号。
+
+### 6.1 核心指标同口径对照（改前 `motion-baseline3` vs 最终改后 `motion-extreme-final3`）
+
+| 场景 | 指标（164Hz 满帧间隔约 6.1ms） | 改前基线 | 最终改后 | 结论 |
+| --- | --- | --- | --- | --- |
+| 启动后 120ms 即点 `/providers`（n=3） | 点击→真实内容双 rAF 绘制 ms | `[157.9, 161.7, 167.3]`（中位 161.7） | `[36, 38, 26]`（中位 **35.9**，最大 38.2） | **中位 -77.8%**，消除看 idle 脸色的 160ms 档 |
+| 2.5s 空闲后冷切页（n=12） | 点击→真实内容绘制 ms | 中位 29.4（p95 52.1，max 99.5） | 中位 **19.9**（p95 **30.7**，min 14.3），骨架屏 **0** | 中位 -32%，p95 -41% |
+| 冷切页窗口帧间隔 p95（n=12） | 各样本 `p95Ms` | 中位 6.2ms | 中位 **6.2ms**，且 12/12 样本最大 p95 **≤6.2ms** | 切换过程锁定 164Hz 满帧 |
+| 冷切页窗口最大帧间隔 | max 中位 / p95 ms | 53.7 / 66.8 | **42.5 / 54.6**（>13.1ms 帧占比中位 1.8%→0.9%） | 有改善但残余单帧仍在（见 6.4） |
+| 侧栏折叠/展开含 90ms 反向打断（n=8） | p95 中位 / max 中位 / >10.15ms 帧占比中位 | 6.6ms / 12.2ms / 5.2% | **6.2ms / 8.9ms / 0%**，longTask 全 0 | 明显优于基线 |
+| 胶囊高速连切打断（n=3） | p95 中位 / max 中位 / 单步位移中位 px | 6.6ms / 24.3ms / 21.6px | **6.6ms / 18.3ms / 25.3px**，终态 `aligned` 全 true、胶囊数恒 1 | 弹簧轨迹连续（非瞬移），尾帧缩短 |
+| 命令面板冷开（300ms Ctrl+K） | `openPaintMs` 中位 ms | 360.8（`[358.6, 360.8, 365.4]`） | 多次实测中位稳定在 **45.2–58.9ms**（`final3` 为 51.5，`[41,89,52]`） | **约 -85%**（含 220ms 空闲预热命中，见注） |
+| 命令面板热态连按 burst | p95 中位 / longTask | 6.2ms / 0 | 6.2ms / 0 | 保持满帧；首屏无关键词候选截断前 24 条（实测 DOM `optionCount=24`） |
+| 主题切换（真实 Alt+T） | p95 / max 中位 / >10.15ms 帧占比中位 | 12.1ms / 36.4ms / 11.2%（4 次合并中位） | 12.1–12.2ms / 36.4ms（80ms 连按）/ 9.1% | **仅部分改善，未达满帧锁定**（见 6.4） |
+| 空闲基准 | p50 / p95 ms | 6.1 / 6.2 | 6.1 / 6.2 | 无节流 |
+
+注：命令面板冷开测试在页面就绪后 sleep(300ms) 触发，而 `AppShell` 在 220ms 定时器 + idle 预热了面板 chunk，因此该收益包含“空闲预热命中”与“首屏闭包变轻、去二次提交”两部分贡献；未单独把“禁用预热的绝对冷开”拆成独立结论。
+
+### 6.2 入口包体实测（`bundle-extreme-before` vs `bundle-extreme-after`，manifest 静态闭包）
+
+- 主入口 `index.html` 静态闭包 JS：**728,471 → 623,147 B**（-14.5%），gzip **242,029 → 204,986 B**（-15.3%）；对比第一轮前的 1,506,523 B 累计下降 **58.6%**。
+- `main` chunk 单文件：**232,743 → 127,245 B**（gzip 82.0 → 43.4KB，-47.1%）；其中外部 `motion` / `framer` / `@formkit/auto-animate` 模块从 **228 个（渲染源码 374,301B）降为 0**（正则唯一剩余匹配是自家 `src/lib/motion-springs.ts` 2,055B）。`motion` 与 `auto-animate` 仅随懒加载组件（如命令面板、分段控件）按需加载。
+
+### 6.3 落地改动清单
+
+1. **解析弹簧与速度交接（`lib/motion-springs.ts`、`lib/press-spring.ts`）**：新增欠/临界/过阻尼精确解 `springDecayValue`、导数 `springDecayVelocity`、携带归一化初速度的 `springProgressAt(zeta, omega, tSec, v0Norm)` 与 WAAPI 采样 `sampleSpringProgress`（末点严格锁 1）。按压/松手分段驱动独立 CSS `scale` 属性，打断时从解析时钟直接读取位置和速度交接，不再反复解析 CSS 字符串；保留 `pressReleaseScaleSamples` 旧签名兼容。新增 `web/tests/motionVelocity.test.ts`（7 条单测覆盖三种阻尼比导数、速度连续性误差 `<1e-10`、未按到底松手与回弹中再按、胶囊换向与末端 `<0.05px` 残余）。
+2. **自研共享导航胶囊（`lib/nav-pill-spring.ts` + `KannaSidebar.tsx` + `kanna.css`）**：整栏唯一 `.kanna-shared-pill` DOM；`KannaSidebar` 移除 `motion/react`、`LayoutGroup`、`useAutoAnimate`，保留全部原有 props 回调与 store 契约（基于 HEAD 原文精确 Edit，修正了曾凭摘要重写导致的 store/props 偏差）；静止态无 transform 残留；ResizeObserver（仅观察 `<aside>`）/滚动/resize 走 `sync(false)` 差量几何跟随；`MutationObserver`（不监听 `style`）处理“最近对话”异步插行或能力门控插行，弹簧飞行中只排 320ms 落点后校准不打断动画，另用 `document.fonts.ready` 兜底。
+3. **路由与浮层预热（`lib/route-preload.ts`、`lib/overlay-preload.ts`、`router.tsx`、`AppShell.tsx`）**：`React.lazy` 与预热共用同一 Promise 缓存 loader（reject 清缓存允许重试）；导航项 `onPointerEnter/onFocus/onTouchStart` 意图预热；首条 `/providers` 首帧提交后立即预载，其余串行 idle（`saveData` 关闭，`/cowork` 不自动预载）；面板与抽屉共享懒加载 loader，`AppShell` 用 `open || everOpened` 派生挂载态（open 当帧挂载，省一次 effect 往返），220ms + idle 预热面板/抽屉。
+4. **请求与绘制解耦（`ExtensionView.tsx`、`useProvidersPage.ts`、`GlobalCommandPalette.tsx`）**：`/skills/discovered` 慢扫描从主 `loading` 链拆出并行独立 `loadSkills`（骨架条件保留 skills tab 自身加载态）；提供商 `magpieStatus` 与 `loadAux()` 与 `listProviders` 同拍并行发起，`loading` 仍只由主渠道请求结束解锁；命令面板未输入关键词时候选截断 24 条，`activeIndex` 与键盘/ARIA 全用截断后的 `visibleDisplay`。
+5. **合成器属性与非阻塞过渡（`ConversationRoute.tsx`、`index.css`、`PlanApprovalWorkbench.tsx`、`plan-approval.css`、`theme.ts`）**：会话进度条改 `transform: scaleY()`，计划倒计时进度改 `transform: scaleX()`（均保留 reduced-motion 分支）；主题 `::view-transition-old/new(root)` 交叉淡化 200ms→**100ms**，`data-theme-vt="running"` 期间 13 个浮层选择器 `backdrop-filter: none !important` 兜底液态玻璃材质（不计入玻璃层数预算，当前 10/10）。
+
+### 6.4 被证伪的假设、回退与纠错记录（防止以后重蹈）
+
+- **“玻璃模糊导致主题切换掉帧”被证伪**：实测 `data-material=null`（默认纸材质），静止与 `data-theme-vt=running` 期间 `getComputedStyle(el).backdropFilter !== 'none'` 的元素数为 **0**；加全局 `backdrop-filter:none !important` 覆盖仍 p95=12.1ms。真正单变量是交叉淡化时长：200ms p95=12.0ms、100ms 在专项 `trace-first` 口径 p95=6.2ms（over9msPct 2.1%）。模糊休眠规则仅作为液态玻璃兜底保留。
+- **侧栏 RO 重启弹簧回退（after1 p95 12.2ms）**：v2 胶囊在 `ResizeObserver` 里对侧栏 160ms 宽度动画每帧调 `sync(true)`，每帧取消动画并重解析 45 个 transform 关键帧；改为 RO 只走 `sync(false)` 后 p95 回落到 6.1–6.2ms。
+- **主题 80ms 连按“跳过交叉淡化直接硬切”负优化（after3）**：试验后 `spacing 80` max 帧中位反而从 42.8ms 恶化到 **52.5ms**（整页瞬时硬切重绘比交叉淡化更贵），已按单变量纪律回退到 `skipTransition() + startViewTransition` 语义。
+- **胶囊 `MutationObserver` 误打断弹簧造成“瞬移假平滑”（final2）**：初版 MO 在路由 `class` 变化时直接调 `sync(false)`，导致胶囊连切 `maxStepPx` 从 ~25px 变成整跳 **144px**（一帧瞬移、maxMs 看似降到 18.2ms）。通过轨迹步长指标识别后改为弹簧在飞只排落点后校准，final3 `maxStepPx` 回到 25.3px 且首页异步插行对齐保持 0 误差。
+- **离屏 canvas `fillText` 字形预热否决**：预热本身耗时 ~1052–1113ms，并把首页 `maxRaf` 推高到 36.5ms，对 `/extensions` 还有负收益，未入库。仅保留 `document.fonts.load` 纯字体子集预载（~27–32ms，实测消除 `/providers` 第二段字体 swap 长帧）。
+- **`content-visibility: auto` 禁用**：仓库 `index.css` 已记录其在聊天双层容器内误判视口内轮次离屏导致 `innerText` 为空的问题，不再尝试。
+- **测量基础设施坑**：Electron 窗口 `setOpacity(0)` 时 `capturePage` 在本机报 `UnknownVizError`（21 场景截图改为不透明度 1 + `invalidate()` 后新帧，21/21 通过）；rAF 帧率测量必须带齐三个 `disable-*background*` 开关且帧率探针运行期间绝不并发跑构建。
+
+### 6.5 尚未达成 / 残余边界（如实披露）
+
+- **主题切换满帧锁定未达成**：`motion-driver` 主口径下 450ms 间隔 p95 仍为 12.1ms（>10.15ms 半速率帧占比从 9.7–10.6% 降至约 5.8–7.1%，尾部 `over25msPct` 合并中位 11.2%→9.1%），剩余成本与 View Transition 整页快照捕获/GPU 合成有关；`prefers-reduced-motion` 下已实测 `vtCalls=0` 直接换肤。
+- **大页面首次重挂载仍有单帧 ~42–55ms 样式布局尾帧**：`/providers` 与 `/extensions` 每次离开再进入会完整重挂载组件树（点击→首屏内容已在 ~15–20ms 上屏、骨架屏 0，但随后一次文字 shaping/样式布局大帧 max 中位 42.5ms）。Arial 诊断覆盖可把该段清零，指向 CJK 可变字体首次 shaping/栅格化，但破坏中文视觉不入库；`content-visibility` 与 canvas 预热均已证伪/否决。切页 `maxMs` 中位在多次运行间有 42.5–54.4ms 环境波动。
+- **120ms 即点的残余 26–38ms**：在本地回环下已逼近挂载渲染本身的开销；非本机/慢盘网络下首条预载未完成的极端冷点击仍取决于模块拉取时间。
+- 已知非本轮问题保持原边界：960 窄窗 `scrollbar-gutter` 槽位差、窄窗底部预存横向滚动条、设置页 `legend.sr-only` 假重叠（21 场景重叠总数与第一轮一致均为 6，无新增差异）、`/settings` 经 `hideKannaSidebar` 卸载全局侧栏。
+
+### 6.6 静态、单测、守卫与回归证据（最终提交前）
+
+- `tsc --noEmit` exit 0（不生成 `tsbuildinfo`）；`bun test` **812 pass / 0 fail**（125 文件，较第一轮净增 7 条弹簧数学/连续性测试）；`lint-changed.mjs` ESLint 0 error；11 项设计与预算守卫全部 exit 0（玻璃层数 10/10）。
+- 21 场景排版审计（`D:\Temp\maxma-ui-audit\runtime-extreme-after`）：`below12Total=0`、`offScaleTotal=0`、`overflowX=0` 全 0；与第一轮 `runtime-after` 逐场景重叠数差异为 `none`（合计均为 6 处设置页 `legend.sr-only` 假阳性）——验证空闲预载 `/settings`、`/appearance` 等路由 CSS 未污染其它页面排版。已肉眼核对首页、模型页胶囊、折叠侧栏、命令面板 4 张实机截图。
+- 运行态降级契约（`final-extra3`）：`prefers-reduced-motion: reduce` 下胶囊 `pillAnimCalls=0`、主题 `vtCalls=0`、胶囊落点偏差 0；普通模式首页与 `/providers` 胶囊四边偏差 `[0, 0, 0.01, 0]`、胶囊节点数恒 1。
