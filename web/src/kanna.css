@@ -495,12 +495,12 @@
   font-size: var(--text-caption);
 }
 
-.kanna-nav-row {
+ .kanna-nav-row {
   position: relative;
   isolation: isolate;
   display: flex;
   width: 100%;
-  min-height: 32px;
+  min-height: 35px;
   align-items: center;
   gap: 9px;
   padding: 0 9px;
@@ -934,45 +934,51 @@
   letter-spacing: -0.01em;
 }
 
+/* 空态对齐契约：Hero 内容盒、Composer 内盒、起步卡网格共享同一
+   --empty-content-max 与 --empty-pad，左边缘精确到同一像素，宽度随视口阶梯放大，
+   不再在 2.5K 屏上缩成 760px（主区仅 33.5% 宽）的窄带。 */
 .kanna-shell .chat-column[data-empty="true"] {
+  --empty-content-max: clamp(680px, 48vw, 980px);
+  --empty-pad: clamp(20px, 4vw, 56px);
   justify-content: safe center;
   gap: 0;
-  padding-bottom: min(8vh, 72px);
+  padding-bottom: min(4vh, 36px);
 }
 
 .kanna-shell .empty-hero-heading {
-  width: calc(100% - 2 * clamp(16px, 4vw, 36px));
-  max-width: 760px;
-  margin: 0 auto 22px;
+  width: 100%;
+  max-width: calc(var(--empty-content-max) + 2 * var(--empty-pad));
+  box-sizing: border-box;
+  margin: 0 auto 24px;
+  padding-inline: var(--empty-pad);
   text-align: left;
 }
 
 .kanna-shell .empty-hero-heading h2 {
   font-family: var(--font-sans);
-  font-size: clamp(1.7rem, 2.7vw, 2.2rem);
+  font-size: clamp(2rem, 2.4vw, 3rem);
   font-weight: 600;
-  line-height: 1.18;
-  letter-spacing: -0.02em;
+  line-height: 1.15;
+  letter-spacing: -0.025em;
   color: var(--foreground);
 }
 
 .kanna-shell .empty-hero-heading p {
-  max-width: 46ch;
-  margin-top: 8px;
+  max-width: 58ch;
+  margin-top: 10px;
   color: var(--nd-quiet);
-  font-size: var(--text-ui);
-  line-height: 1.65;
+  font-size: var(--text-subtitle);
+  line-height: 1.55;
 }
 
 .kanna-shell .empty-context {
   display: flex;
-  width: calc(100% - 2 * clamp(16px, 4vw, 36px));
-  max-width: 760px;
+  width: 100%;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: center;
-  gap: 6px 14px;
-  margin: 10px auto 0;
+  justify-content: flex-start;
+  gap: 8px;
+  margin: 12px 0 0;
   color: var(--nd-quiet);
   font-size: var(--text-caption);
 }
@@ -981,7 +987,12 @@
   display: inline-flex;
   max-width: 100%;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
+  padding: 4px 11px;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--brand) 10%, transparent);
+  color: var(--foreground);
+  font-weight: 500;
 }
 
 .kanna-shell .empty-context-item span {
@@ -990,29 +1001,161 @@
   white-space: nowrap;
 }
 
-.kanna-shell .welcome-screen {
-  gap: 8px;
-  margin-top: 14px;
-  padding-inline: 8px;
+/* 起步灵感卡：宽屏 4 列、窄屏 2×2、矮屏紧凑；配色全走语义 token，两套壳层共用。 */
+.welcome-screen {
+  width: 100%;
+  max-width: calc(var(--empty-content-max, 960px) + 2 * var(--empty-pad, 24px));
+  box-sizing: border-box;
+  margin: 20px auto 0;
+  padding: 2px var(--empty-pad, 24px) 8px;
 }
 
-.kanna-shell .welcome-screen button {
-  min-height: 32px;
-  padding: 5px 12px;
-  border: 0;
-  border-radius: 999px;
-  background: color-mix(in oklab, var(--foreground) 4%, transparent);
-  color: var(--nd-quiet);
-  font-size: var(--text-caption);
-  transition: border-color 120ms var(--nd-ease), background-color 120ms var(--nd-ease), color 120ms var(--nd-ease);
+.welcome-screen-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
 }
 
-.kanna-shell .welcome-screen button:hover {
-  background: color-mix(in oklab, var(--foreground) 8%, transparent);
+.welcome-screen-label {
   color: var(--foreground);
+  font-size: var(--text-ui);
+  font-weight: 600;
+}
+
+.welcome-screen-hint {
+  color: var(--nd-quiet, var(--muted-foreground));
+  font-size: var(--text-caption);
+}
+
+.welcome-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.welcome-card {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 14px 15px 13px;
+  border: 1px solid color-mix(in oklab, var(--foreground) 10%, transparent);
+  border-radius: var(--radius-lg);
+  background: var(--nd-surface, var(--nd-paper, var(--background)));
+  box-shadow: var(--nd-shadow-soft, none);
+  text-align: left;
+  cursor: pointer;
+  transition: transform 200ms var(--ease-spring-gentle, cubic-bezier(0.2, 0, 0, 1)), border-color 140ms ease, background-color 140ms ease;
+}
+
+.welcome-card:hover {
+  border-color: color-mix(in oklab, var(--brand) 42%, transparent);
+  transform: translateY(-2px);
+}
+
+.welcome-card:focus-visible {
+  outline: 2px solid color-mix(in oklab, var(--brand) 65%, transparent);
+  outline-offset: 2px;
+}
+
+.welcome-card-top {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 2px;
+}
+
+.welcome-card-icon {
+  display: inline-flex;
+  width: 30px;
+  height: 30px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9px;
+  background: color-mix(in oklab, var(--brand) 11%, transparent);
+  color: var(--brand);
+  transition: background-color 140ms ease;
+}
+
+.welcome-card:hover .welcome-card-icon {
+  background: color-mix(in oklab, var(--brand) 18%, transparent);
+}
+
+.welcome-card-arrow {
+  color: var(--nd-quiet, var(--muted-foreground));
+  opacity: 0.55;
+  transition: transform 180ms var(--ease-spring-gentle, cubic-bezier(0.2, 0, 0, 1)), opacity 140ms ease;
+}
+
+.welcome-card:hover .welcome-card-arrow {
+  opacity: 1;
+  transform: translate(2px, -2px);
+}
+
+.welcome-card-title {
+  color: var(--foreground);
+  font-size: var(--text-ui);
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.welcome-card-desc {
+  color: var(--nd-quiet, var(--muted-foreground));
+  font-size: var(--text-caption);
+  line-height: 1.48;
+  text-wrap: pretty;
+}
+
+@media (max-width: 1540px) {
+  .welcome-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .welcome-card {
+    padding: 11px 14px;
+  }
+  .welcome-card-top {
+    margin-bottom: 0;
+  }
+  .welcome-card-icon {
+    width: 26px;
+    height: 26px;
+  }
+}
+
+@media (max-height: 740px) and (min-width: 641px) {
+  .kanna-shell .chat-column[data-empty="true"] {
+    padding-bottom: 8px;
+  }
+  .kanna-shell .empty-hero-heading {
+    margin-bottom: 16px;
+  }
+  .kanna-shell .empty-hero-heading h2 {
+    font-size: clamp(2rem, 4.5vh, 2.4rem);
+  }
+  .kanna-shell .empty-hero-heading p {
+    margin-top: 6px;
+  }
+  .kanna-shell .empty-context {
+    margin-top: 8px;
+  }
+  .welcome-screen {
+    margin-top: 12px;
+  }
+  .welcome-screen-head {
+    margin-bottom: 8px;
+  }
 }
 
 /* ---- Composer ------------------------------------------------------------ */
+
+ .kanna-shell .chat-thread {
+  max-width: min(960px, 100%);
+}
 
 .kanna-shell .chat-input {
   padding: 0 clamp(16px, 4vw, 36px) 16px;
@@ -1020,7 +1163,15 @@
 }
 
 .kanna-shell .chat-input-inner {
-  max-width: 760px;
+  max-width: min(960px, 100%);
+}
+
+.kanna-shell .chat-column[data-empty="true"] .chat-input {
+  padding-inline: var(--empty-pad);
+}
+
+.kanna-shell .chat-column[data-empty="true"] .chat-input-inner {
+  max-width: var(--empty-content-max);
 }
 
 .kanna-shell .chat-input-notice {
@@ -1028,8 +1179,8 @@
   border-radius: var(--radius-md);
 }
 
-.kanna-shell .chat-input [data-slot="composer"] {
-  padding: 14px 16px 12px;
+ .kanna-shell .chat-input [data-slot="composer"] {
+  padding: 16px 20px 12px;
   border-radius: 24px;
   border-color: transparent !important;
   background: var(--nd-surface) !important;
@@ -1045,15 +1196,15 @@
     var(--nd-shadow-soft) !important;
 }
 
-.kanna-shell .chat-input [data-slot="composer"] textarea {
-  min-height: 44px;
-  padding: 4px 6px;
+ .kanna-shell .chat-input [data-slot="composer"] textarea {
+  min-height: 46px;
+  padding: 4px 4px;
   font-size: var(--text-body);
   line-height: 1.65;
 }
 
 .kanna-shell .chat-column[data-empty="true"] [data-slot="composer"] textarea {
-  min-height: 52px;
+  min-height: 58px;
 }
 
 .kanna-shell [data-slot="composer-bar"] {
@@ -1072,22 +1223,25 @@
   border-radius: var(--radius-md);
 }
 
-.kanna-shell [data-slot="composer-send"] {
-  width: 30px;
-  height: 30px;
+ .kanna-shell [data-slot="composer-send"] {
+  width: 34px;
+  height: 34px;
   border-radius: 999px;
 }
 
 .kanna-shell [data-slot="composer-footer"] {
-  gap: 6px 7px;
-  margin-top: 8px;
-  padding: 0 6px;
+  gap: 6px 8px;
+  margin-top: 9px;
+  padding: 0 4px;
   color: var(--nd-quiet);
-  font-size: var(--text-caption);
+  font-size: var(--text-ui);
 }
 
 .kanna-shell [data-slot="composer-footer"] button {
+  height: auto;
+  min-height: 30px;
   border-radius: var(--radius-md);
+  font-size: var(--text-ui);
 }
 
 .thinking-control {
@@ -1212,10 +1366,10 @@
   outline: none;
 }
 
-.kanna-shell .pending-dock-card {
+ .kanna-shell .pending-dock-card {
   position: relative;
   width: 100%;
-  max-width: 760px;
+  max-width: min(960px, 100%);
   margin: 0 auto;
   padding: 14px 16px 10px;
   border: 0;
@@ -1676,6 +1830,23 @@
 
   .kanna-shell .page-frame {
     padding: 24px 18px 64px;
+  }
+}
+
+@media (max-width: 900px) {
+  .kanna-shell .chat-column[data-empty="true"] {
+    --empty-content-max: 100%;
+    --empty-pad: 16px;
+  }
+  .welcome-screen {
+    --empty-pad: 16px;
+    max-width: 100%;
+    margin-top: 12px;
+    margin-left: auto;
+    margin-right: auto;
+  }
+  .welcome-card-desc {
+    font-size: var(--text-caption);
   }
 }
 

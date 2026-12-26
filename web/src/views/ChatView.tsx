@@ -18,7 +18,7 @@ import { ChatInput } from '@/components/chat/ChatInput'
 import { PendingInteractionDock } from '@/components/chat/PendingInteractionDock'
 import { ModelSettings, contextWindowOf } from '@/components/chat/ChatModelSettings'
 import { NoProviderGuide, ProviderLoadFailure } from '@/components/chat/ChatSetupGate'
-import { EmptyContext, EmptyHeroHeading } from '@/components/chat/KannaEmptyState'
+import { EmptyHeroHeading } from '@/components/chat/KannaEmptyState'
 import { ExtensionUiChrome } from '@/components/chat/ExtensionUiChrome'
 import { ConnectionNoticeBar } from '@/components/chat/ConnectionNoticeBar'
 import { WelcomeScreen } from '@/components/chat/WelcomeScreen'
@@ -767,10 +767,6 @@ export default function ChatView() {
                 />
               </>
             )}
-
-          {!hasMessages && !isSubagent && frontend === 'kanna' && (
-            <EmptyContext />
-          )}
 
           {!hasMessages && !isSubagent && (
             <>

@@ -10,11 +10,12 @@ export function EmptyHeroHeading({ kanna }: { kanna: boolean }) {
       <div className="empty-hero-heading shrink-0">
         <h2>今天想弄清楚什么？</h2>
         <p>把目标、约束和验收标准说清楚，Maxma 会陪你一步步完成。</p>
+        <EmptyContext />
       </div>
     )
   }
   return (
-    <h2 className="mx-auto mb-5 w-[calc(100%-2rem)] max-w-[760px] shrink-0 text-left font-heading text-title font-semibold tracking-[-0.01em] max-sm:text-display">今天想弄清楚什么？</h2>
+    <h2 className="mx-auto mb-5 w-[calc(100%-2rem)] max-w-[min(960px,calc(100%-2rem))] shrink-0 text-left font-heading text-title font-semibold tracking-[-0.01em] max-sm:text-display">今天想弄清楚什么？</h2>
   )
 }
 

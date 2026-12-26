@@ -48,7 +48,7 @@
   border-radius: 9px;
   background: transparent;
   color: var(--foreground);
-  font-size: var(--text-caption);
+  font-size: var(--text-ui);
   outline: none;
   transition: background 140ms ease;
 }
@@ -59,28 +59,29 @@
 /* 空态：给出三条真实能发出去的起手式，而不是一句"有什么想让我帮你做的"。
    点了就发，用户不需要先学会怎么描述需求。 */
 .companion-empty-title {
-  font-size: var(--text-subtitle);
-  font-weight: 500;
+  font-size: var(--text-display);
+  font-weight: 600;
   letter-spacing: -0.01em;
 }
 .companion-quick-list {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
   width: 100%;
-  max-width: 300px;
-  margin-top: 4px;
+  max-width: 336px;
+  margin-top: 8px;
 }
 .companion-quick-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   width: 100%;
-  padding: 8px 10px;
-  border-radius: 10px;
+  min-height: 44px;
+  padding: 10px 12px;
+  border-radius: 12px;
   text-align: left;
-  font-size: var(--text-caption);
-  color: var(--muted-foreground);
+  font-size: var(--text-ui);
+  color: var(--foreground);
   background: color-mix(in oklab, var(--foreground) 4%, transparent);
   border: 1px solid transparent;
   transition: background 140ms ease, border-color 140ms ease, color 140ms ease, transform 140ms ease;
@@ -99,13 +100,13 @@
   gap: 2px;
   padding: 4px;
   border-radius: 999px;
-  border: 1px solid color-mix(in oklab, var(--foreground) 12%, transparent);
-  background: color-mix(in oklab, var(--background) 82%, transparent);
-  backdrop-filter: blur(14px) saturate(120%);
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.32);
+  border: 1px solid color-mix(in oklab, var(--foreground) 14%, transparent);
+  background: var(--nd-surface, var(--popover));
+  box-shadow: var(--nd-shadow-soft, 0 4px 12px rgba(0, 0, 0, 0.14));
 }
 .companion-full-controls button {
-  padding: 4px 10px;
+  min-height: 28px;
+  padding: 4px 12px;
   border-radius: 999px;
   font-size: var(--text-caption);
   color: var(--muted-foreground);

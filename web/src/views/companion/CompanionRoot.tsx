@@ -252,7 +252,7 @@ export function CompanionRoot() {
               {fullVisited && (
                 <div style={{ display: viewMode === 'full' ? 'block' : 'none', position: 'absolute', inset: 0 }} data-companion-full-surface="true">
                   <AppContent />
-                  <div className="companion-full-controls fixed" style={{ left: 12, bottom: 10, zIndex: 9999 }} data-companion-full-controls="true">
+                  <div className="companion-full-controls fixed" style={{ top: 8, right: 210, zIndex: 40 }} data-companion-full-controls="true">
                     <button type="button" aria-label="返回紧凑小窗" onClick={() => { void runTo('compact') }}>返回小窗</button>
                     <button type="button" aria-label="收起为悬浮球" onClick={() => { void bridge?.setMode('orb') }}>收成球</button>
                   </div>

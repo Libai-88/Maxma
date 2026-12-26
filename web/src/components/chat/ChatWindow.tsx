@@ -679,7 +679,7 @@ export function ChatWindow(props: ChatWindowProps) {  const { sessionId, turns, 
         aria-label="对话消息"
         aria-relevant="additions"
       >
-        <div ref={contentRef} className="chat-thread mx-auto flex max-w-[760px] flex-col gap-6">
+        <div ref={contentRef} className="chat-thread mx-auto flex w-full flex-col gap-6">
           {historyHasMore && (
             <div className="flex justify-center">
               <Button

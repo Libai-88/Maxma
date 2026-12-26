@@ -65,7 +65,7 @@ export function NextPromptChips({
   }
 
   return (
-    <div className="mx-auto mb-1.5 w-[calc(100%-2rem)] max-w-[760px] shrink-0" data-slot="next-prompts">
+    <div className="mx-auto mb-1.5 w-[calc(100%-2rem)] max-w-[min(960px,100%)] shrink-0" data-slot="next-prompts">
       {revising ? (
         <div className="flex items-end gap-2">
           <textarea

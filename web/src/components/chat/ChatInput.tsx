@@ -603,7 +603,7 @@ export function ChatInput(props: ChatInputProps) {
           </div>
         </div>
       )}
-      <div className="chat-input-inner relative mx-auto max-w-[760px]">
+      <div className="chat-input-inner relative mx-auto w-full">
         {attachMenu && (
           <AttachMenu
             onPickImage={() => { setAttachMenu(false); fileRef.current?.click() }}

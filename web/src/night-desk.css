@@ -254,7 +254,7 @@ body {
 
 .nd-eyebrow {
   font-family: var(--font-mono);
-  font-size: 0.75rem;
+  font-size: var(--text-caption);
   font-weight: 500;
   line-height: 1.4;
   letter-spacing: 0.04em;
@@ -297,7 +297,7 @@ body {
 
 .nd-meta {
   font-family: var(--font-mono);
-  font-size: 0.75rem;
+  font-size: var(--text-caption);
   line-height: 1.5;
   letter-spacing: 0.02em;
   color: var(--nd-quiet);
@@ -348,7 +348,7 @@ body {
   background-color: var(--clash-muted, var(--brand-muted));
   color: var(--clash, var(--primary));
   font-family: var(--font-mono);
-  font-size: 0.6875rem;
+  font-size: var(--text-micro);
   line-height: 1.4;
   font-variant-numeric: tabular-nums;
 }
@@ -383,7 +383,7 @@ body {
 
 .nd-prose {
   max-width: 68ch;
-  font-size: 0.9375rem;
+  font-size: var(--text-body);
   line-height: 1.7;
 }
 
@@ -425,7 +425,7 @@ body {
   align-items: center;
   gap: 0.5rem 0.875rem;
   font-family: var(--font-mono);
-  font-size: 0.6875rem;
+  font-size: var(--text-micro);
   letter-spacing: 0.035em;
   color: var(--nd-quiet);
 }
@@ -435,7 +435,7 @@ body {
   align-items: center;
   gap: 0.45rem;
   font-family: var(--font-mono);
-  font-size: 0.6875rem;
+  font-size: var(--text-micro);
   line-height: 1.4;
   letter-spacing: 0.03em;
   color: var(--foreground);
@@ -443,7 +443,7 @@ body {
 
 .nd-index {
   font-family: var(--font-mono);
-  font-size: 0.6875rem;
+  font-size: var(--text-micro);
   line-height: 1;
   color: var(--nd-quiet);
   font-variant-numeric: tabular-nums;
@@ -459,7 +459,7 @@ body {
   border-radius: var(--radius-sm);
   color: var(--nd-quiet);
   font-family: var(--font-mono);
-  font-size: 0.6875rem;
+  font-size: var(--text-micro);
   line-height: 1.3;
   font-variant-numeric: tabular-nums;
 }

@@ -200,7 +200,7 @@ export function CompactView({ pinned, onTogglePin, onExpandFull, onCollapseOrb, 
         ) : (
           <div className="flex flex-1 flex-col items-center justify-center gap-2.5 px-5 text-center">
             <p className="companion-empty-title">想让我做点什么？</p>
-            <p className="text-caption text-muted-foreground">短按球开小窗，长按球直接说话；右上角 ⤢ 展开完整应用。</p>
+            <p className="max-w-[19rem] text-ui leading-relaxed text-muted-foreground">短按球开小窗，长按球直接说话；右上角 ⤢ 展开完整应用。</p>
             <div className="companion-quick-list">
               {QUICK_STARTS.map((q) => (
                 <button
@@ -209,7 +209,7 @@ export function CompactView({ pinned, onTogglePin, onExpandFull, onCollapseOrb, 
                   className="companion-quick-row"
                   onClick={() => { void onSend(q.text, []) }}
                 >
-                  <q.icon className="size-3.5 shrink-0" />
+                  <q.icon className="size-4 shrink-0 text-brand" />
                   <span className="min-w-0 flex-1 truncate">{q.label}</span>
                 </button>
               ))}
