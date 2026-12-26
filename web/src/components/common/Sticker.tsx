@@ -15,12 +15,14 @@ import { cn } from '@/lib/utils'
  * shadcn 没有裸图片原语，尺寸纪律由本组件统一（类全部来自设计系统，
  * 颜色/圆角走 token，不写死值）。
  */
-export function Sticker({ path, src, alt = '贴纸', className }: {
+export function Sticker({ path, src, alt = '贴纸', size = 'large', className }: {
   /** 贴纸路径：旧 `category/file.webp` 或新 `<packId>/<path>`。 */
   path?: string
   /** 已带 `/api/stickers/...` 前缀的完整地址（例如通道回传的 stickerUrl）。 */
   src?: string
   alt?: string
+  /** `large`：独占一行的 96px 大贴纸（默认）；`inline`：句中穿插的 32px 行内大表情，不撑行高拆句。 */
+  size?: 'large' | 'inline'
   className?: string
 }) {
   const resolved = path
@@ -29,6 +31,18 @@ export function Sticker({ path, src, alt = '贴纸', className }: {
       : `/api/stickers/${path}`
     : src
   if (!resolved) return null
+  if (size === 'inline') {
+    return (
+      <img
+        src={resolved}
+        alt={alt}
+        loading="lazy"
+        decoding="async"
+        style={{ verticalAlign: '-0.35em' }}
+        className={cn('mx-0.5 inline-block h-8 w-auto max-w-12 rounded object-contain', className)}
+      />
+    )
+  }
   return (
     <img
       src={resolved}

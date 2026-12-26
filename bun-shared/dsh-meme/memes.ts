@@ -11,6 +11,7 @@
  */
 import { Database } from "bun:sqlite";
 import { moodForWord } from "../sticker-moods";
+import { searchRows as hybridSearchRows } from "./search-hybrid";
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import {
   copyFileSync,
@@ -357,39 +358,14 @@ export function pruneCommonKeywords(
 const rowHay = (row: MemeRow) =>
   `${row.tag || ""} ${row.caption || ""} ${row.keywords || ""} ${row.file_name || ""}`.toLowerCase();
 
-/** 关键词搜图（纯函数：面板/工具/跨图库合并共用）。 */
-export function searchRows(
-  rows: MemeRow[],
+/** 关键词搜图（L1–L3 混合检索；向后兼容旧 `searchRows(rows, query, limit)` 签名）。 */
+export function searchRows<T extends import("./search-hybrid").SearchableRow>(
+  rows: T[],
   query: string,
   limit = 8,
-): { query: string; tokens: string[]; memes: MemeRow[] } {
-  const tokens = keywordTokens(query);
-  if (tokens.length === 0) return { query: "", tokens: [], memes: [] };
-  const scan = (words: string[]) => {
-    const hits: Array<{ row: MemeRow; score: number }> = [];
-    for (const row of rows) {
-      const hay = rowHay(row);
-      let score = 0;
-      for (const w of words) if (hay.includes(w)) score++;
-      if (score > 0) hits.push({ row, score });
-    }
-    return hits;
-  };
-  let hits = scan(tokens);
-  if (hits.length === 0) {
-    const grams = biGrams(tokens);
-    if (grams.length) hits = scan(grams);
-  }
-  if (hits.length === 0) return { query: tokens.join(" "), tokens, memes: [] };
-  const best = Math.max(...hits.map((h) => h.score));
-  return {
-    query: tokens.join(" "),
-    tokens,
-    memes: pickRandom(
-      hits.filter((h) => h.score === best).map((h) => h.row),
-      limit,
-    ),
-  };
+  options?: import("./search-hybrid").SearchOptions,
+): { query: string; tokens: string[]; memes: T[] } {
+  return hybridSearchRows(rows, query, limit, options);
 }
 
 const SELECT_ROWS =

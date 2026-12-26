@@ -18,6 +18,16 @@ import {
   scanPacks,
 } from "../../../bun-shared/dsh-meme/memes";
 import { MOOD_DICT, normalizeSendMode, type PackMeta, resolveMood } from "../../../bun-shared/dsh-meme/memes";
+import {
+  ExposureTracker,
+  rankRowsLexical,
+  sampleWithDiversity,
+  type LexicalHit,
+} from "../../../bun-shared/dsh-meme/search-hybrid";
+import { ensureOnlineMatches } from "../../../bun-shared/dsh-meme/online";
+import { recordToolCandidates } from "../../../bun-shared/dsh-meme/candidate-ledger";
+
+const sendExposure = new ExposureTracker({ windowSize: 32, recentDecay: 0.25, coldBoost: 1.15 });
 
 const BUILTIN_PACK_ID = "maxma_builtin";
 const USER_PACK_ID = "dsh-meme-user";
@@ -40,6 +50,11 @@ function userPackDir(): string {
 
 function settingsPath(): string {
   return path.join(maxmaDataRoot(), "stickers", "settings.json");
+}
+
+/** AI 主动表情（提示词 + 工具注入）总开关；关闭时模型上下文 0 表情 Token。 */
+export function isStickerAiEnabled(): boolean {
+  return loadSettings().promptEnabled !== false;
 }
 
 function loadSettings(): Record<string, unknown> {
@@ -141,98 +156,208 @@ function sendToolResult(
   };
 }
 
+function stickersStateDir(): string {
+  return path.join(maxmaDataRoot(), "stickers");
+}
+
 const sendMemeSchema = {
   type: "object",
   properties: {
-    tag: {
-      type: "string",
-      // 情绪词表只写在 description 里一份：两处各抄一遍时，光这一项就多付 70 余字符常驻预算。
-      description: "情绪（可选），取值见工具描述",
-    },
-    query: {
-      type: "string",
-      description: "关键词（可选）：按描述/关键词/图名搜，空格分隔多个词。",
-    },
-    limit: { type: "number", description: "候选数(1-20,默认 8)" },
+    tag: { type: "string", description: "情绪标签" },
+    query: { type: "string", description: "场景短语，如摸鱼" },
+    limit: { type: "number" },
   },
   additionalProperties: false,
 } as const;
+
+type SidecarRow = { pack: PackMeta; row: { path: string; tag: string; caption?: string; file_name?: string; keywords?: string } };
+
+function noteCandidates(items: Array<{ caption: string; packId: string; path: string }>): void {
+  recordToolCandidates(stickersStateDir(), items);
+}
+
+export interface SendMemeDeps {
+  ensureOnline?: typeof ensureOnlineMatches;
+}
+
+export async function runSendMeme(
+  params: Record<string, unknown>,
+  deps: SendMemeDeps = {},
+): Promise<MaxmaToolResult> {
+  const query = typeof params.query === "string" ? params.query.trim() : "";
+  const tag = typeof params.tag === "string" ? params.tag.trim().toLowerCase() : "";
+  const limit = clampLimit(params.limit);
+  const settings = loadSettings();
+  if (settings.promptEnabled === false) {
+    return {
+      content: [{ type: "text", text: "AI 表情已关闭（0 Token 纯手动模式），可用界面表情选择器手动发送" }],
+      details: { ok: false, disabled: true },
+    };
+  }
+  const sendMode = normalizeSendMode(settings.sendMode);
+  const textMode = sendMode === "text";
+  const onlineMode =
+    settings.onlineMode === "local" || settings.onlineMode === "online" || settings.onlineMode === "hybrid"
+      ? settings.onlineMode
+      : "hybrid";
+  const stores = enabledStores();
+  if (stores.length === 0) {
+    return {
+      content: [{ type: "text", text: "当前没有启用的图库，先在后端表情设置里启用一个图库。" }],
+      details: { ok: false, reason: "no-pack" },
+    };
+  }
+
+  // 跨全部启用图库扁平化后统一跑一次 L1–L3 排序（旧版逐库 topN 拼接会导致前几个库占满名额）。
+  const flat: Array<{ row: SidecarRow["row"] & Record<string, unknown>; pack: PackMeta }> = [];
+  for (const { pack, store } of stores) {
+    for (const row of store.rows) flat.push({ row: { ...row, packId: pack.id }, pack });
+  }
+  const packOf = new Map<object, PackMeta>(flat.map((f) => [f.row, f.pack]));
+
+  const formatCandidates = (cands: SidecarRow[]) => {
+    sendExposure.recordShown(cands.map((c) => ({ ...c.row, packId: c.pack.id })));
+    noteCandidates(cands.map((c) => ({ caption: captionOf(c.row), packId: c.pack.id, path: c.row.path })));
+    const lines = cands.map((c, i) => lineFor(c.pack, c.row, i, textMode)).join("\n");
+    const how = textMode
+      ? "发图:当前发送方式是「纯文字」，不发图片；把下面某行「描述=」原文用进文字回复里。"
+      : "发图:把下面某一行的 [表情: ...] 整段原样写进回复(描述抄候选原文;冒号用半角 :)。候选 path 只是出处信息，不要贴进回复。";
+    return {
+      content: [
+        {
+          type: "text",
+          text: `命中 ${cands.length} 张候选。\n${how}\n${lines}`,
+        },
+      ],
+      details: {
+        ok: true,
+        mode: query ? "keyword" : tag ? "mood" : "random",
+        source: "local",
+        sendMode,
+        tags: tagStats(),
+        hits: cands.map((c) => sendToolResult(c.pack, c.row, textMode)),
+      },
+    } satisfies MaxmaToolResult;
+  };
+
+  if (query) {
+    let scoped = flat;
+    if (tag) {
+      const mood = resolveMood(tag, null);
+      if (mood) {
+        const allowed = new Set(MOODS[mood] as readonly string[]);
+        scoped = flat.filter((f) => allowed.has(f.row.tag) || f.row.tag === tag);
+      }
+    }
+    const ranked = rankRowsLexical(
+      scoped.map((f) => f.row),
+      query,
+      Math.min(limit, 12),
+      { exposureTracker: sendExposure },
+    );
+    if (ranked.pool.length > 0) {
+      const top = ranked.hits[0]!;
+      const bestPerToken = Math.max(...top.perToken);
+      // 本地有好结果（直接命中或有效同义词桥接）就直接抽样；纯 2-gram 碎片不算好结果，交给在线兜底。
+      if (top.directHits > 0 || (top.synonymHits || 0) > 0 || bestPerToken >= 1.5) {
+        const picked = sampleWithDiversity(ranked.pool, Math.min(limit, 6), {
+          exposureTracker: sendExposure,
+          diversify: true,
+        });
+        return formatCandidates(picked.map((r) => ({ row: r, pack: packOf.get(r)! })));
+      }
+    }
+  } else if (tag) {
+    const mood = resolveMood(tag, null);
+    const rows = flat.filter((f) => (mood ? (MOODS[mood] as readonly string[]).includes(f.row.tag) : f.row.tag === tag));
+    if (rows.length > 0) {
+      const pool: Array<LexicalHit<(typeof flat)[number]["row"]>> = rows.map((r) => ({
+        row: r.row,
+        perToken: [1],
+        directHits: 1,
+        expandedHits: 1,
+        score: 1,
+      }));
+      const picked = sampleWithDiversity(pool, Math.min(limit, 6), { exposureTracker: sendExposure });
+      return formatCandidates(picked.map((r) => ({ row: r, pack: packOf.get(r)! })));
+    }
+  } else {
+    const pool: Array<LexicalHit<(typeof flat)[number]["row"]>> = flat.map((r) => ({
+      row: r.row,
+      perToken: [1],
+      directHits: 1,
+      expandedHits: 1,
+      score: 1,
+    }));
+    const picked = sampleWithDiversity(pool, Math.min(limit, 6), { exposureTracker: sendExposure });
+    if (picked.length > 0) {
+      return formatCandidates(picked.map((r) => ({ row: r, pack: packOf.get(r)! })));
+    }
+  }
+
+  // 本地无好图 → 在线补图并落盘进离线缓存库（纯离线模式跳过）。
+  if (query && onlineMode !== "local") {
+    const ensure = deps.ensureOnline || ensureOnlineMatches;
+    const res = await ensure(query, {
+      stateDir: stickersStateDir(),
+      settings,
+      maxDownloads: onlineMode === "online" ? 3 : 2,
+    }).catch(() => null);
+    if (res && res.ok && res.items.length > 0) {
+      const onlinePackId = res.items[0]!.packId;
+      const cands: SidecarRow[] = res.items.map((it) => ({
+        pack: {
+          id: it.packId,
+          name: "在线缓存",
+          description: "在线搜索自动缓存图库",
+          version: "1.0",
+          count: res.items.length,
+          cover: "",
+          size: 0,
+          path: path.join(packsDir(), it.packId),
+          source: "custom",
+        } as PackMeta,
+        row: { path: it.path, tag: it.tag, caption: it.caption, keywords: it.keywords, file_name: it.file_name },
+      }));
+      noteCandidates(cands.map((c) => ({ caption: captionOf(c.row), packId: c.pack.id, path: c.row.path })));
+      const lines = cands.map((c, i) => lineFor(c.pack, c.row, i, textMode)).join("\n");
+      const prefix = `在线找到并缓存了 ${cands.length} 张（库 ${onlinePackId}，之后断网也能用）。`;
+      const how = textMode
+        ? "发图:当前发送方式是「纯文字」，把某行「描述=」用进文字回复。"
+        : "发图:把下面某一行 [表情: ...] 整段原样写进回复（描述原样抄，冒号用半角 :），不要贴路径。";
+      return {
+        content: [{ type: "text", text: `${prefix}\n${how}\n${lines}` }],
+        details: {
+          ok: true,
+          mode: "online",
+          source: "online",
+          sendMode,
+          hits: cands.map((c) => sendToolResult(c.pack, c.row, textMode)),
+        },
+      };
+    }
+  }
+
+  return {
+    content: [
+      {
+        type: "text",
+        text: `没有找到合适的表情。${query ? `关键词「${query}」没命中。` : ""}换一个更常见的词，或给一个情绪 tag。${tagHint()}`,
+      },
+    ],
+    details: { ok: false, tags: tagStats() },
+  };
+}
 
 export function sendMemeTool(): MaxmaToolDescriptor {
   return {
     name: "send_meme",
     label: "发表情",
-    description:
-      "发一张表情包。按 tag（情绪）随机，或按 query 关键词检索；返回带描述的候选。" +
-      `情绪：${MOOD_DICT}。Web 聊天把 [表情: 描述] 写进回复，不要带路径。`,
+    description: "按语境找表情包，把返回的 [表情: 描述] 写进回复。",
     parameters: sendMemeSchema as unknown as MaxmaToolDescriptor["parameters"],
     approval: "read",
     async execute(_id, params) {
-      const query = typeof params.query === "string" ? params.query.trim() : "";
-      const tag = typeof params.tag === "string" ? params.tag.trim().toLowerCase() : "";
-      const limit = clampLimit(params.limit);
-      const sendMode = normalizeSendMode(loadSettings().sendMode);
-      const textMode = sendMode === "text";
-      const stores = enabledStores();
-      if (stores.length === 0) {
-        return {
-          content: [{ type: "text", text: "当前没有启用的图库，先在后端表情设置里启用一个图库。" }],
-          details: { ok: false, reason: "no-pack" },
-        };
-      }
-
-      let candidates: Array<{ pack: PackMeta; row: { path: string; tag: string; caption?: string; file_name?: string } }> = [];
-      if (query) {
-        for (const { pack, store } of stores) {
-          for (const row of store.search(query, limit, tag).memes) candidates.push({ pack, row });
-        }
-        if (candidates.length > 0) {
-          const dedup = new Map<string, { pack: PackMeta; row: typeof candidates[number]["row"] }>();
-          for (const c of candidates) dedup.set(`${c.pack.id}:${c.row.path}`, c);
-          candidates = [...dedup.values()].slice(0, limit);
-        }
-      } else if (tag) {
-        for (const { pack, store } of stores) {
-          const mood = resolveMood(tag, null);
-          if (!mood) continue;
-          for (const row of store.sampleMood(mood, null, limit).memes) candidates.push({ pack, row });
-        }
-      } else {
-        // 没关键词/情绪：给全库随机候选，便于模型先看有什么。
-        const rows = allRows();
-        const shuffled = rows.sort(() => Math.random() - 0.5).slice(0, limit);
-        candidates = shuffled;
-      }
-      if (candidates.length === 0) {
-        return {
-          content: [
-            {
-              type: "text",
-              text: `没有找到合适的表情。${query ? `关键词「${query}」没命中。` : ""}换一个更常见的词，或给一个情绪 tag。${tagHint()}`,
-            },
-          ],
-          details: { ok: false, tags: tagStats() },
-        };
-      }
-      const lines = candidates.map((c, i) => lineFor(c.pack, c.row, i, textMode)).join("\n");
-      const how = textMode
-        ? "发图:当前发送方式是「纯文字」，不发图片；把下面某行「描述=」原文用进文字回复里。"
-        : "发图:把下面某一行的 [表情: ...] 整段原样写进回复(描述抄候选原文;冒号用半角 :)。候选 path 只是出处信息，不要贴进回复。";
-      return {
-        content: [
-          {
-            type: "text",
-            text: `${query ? `关键词「${query}」命中 ${candidates.length} 张。` : `按情绪/全库取 ${candidates.length} 张。`}\n${how}\n${lines}`,
-          },
-        ],
-        details: {
-          ok: true,
-          mode: query ? "keyword" : tag ? "mood" : "random",
-          sendMode,
-          tags: tagStats(),
-          hits: candidates.map((c) => sendToolResult(c.pack, c.row, textMode)),
-        },
-      };
+      return runSendMeme(params);
     },
   };
 }

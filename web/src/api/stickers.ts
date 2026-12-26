@@ -1,6 +1,13 @@
 import { ensureTokenLoaded, getToken, request } from '@/api'
 import { getApiBase } from '@/utils/env'
-import type { StickerIndexPayload, StickerPack, StickerSettings } from '@/types/sticker'
+import type {
+  OnlineStickerResult,
+  StickerIndexPayload,
+  StickerMeme,
+  StickerOnlineStatus,
+  StickerPack,
+  StickerSettings,
+} from '@/types/sticker'
 
 export interface StickerMarketPack {
   id: string
@@ -90,5 +97,45 @@ export function saveStickerSettings(patch: Partial<StickerSettings>) {
 export function scanStickerPack(packId: string) {
   return request<{ ok: boolean; pack?: StickerPack }>(`/stickers/packs/${encodeURIComponent(packId)}/scan`, {
     method: 'POST',
+  })
+}
+
+export function getStickerOnlineStatus() {
+  return request<{ ok: boolean; status: StickerOnlineStatus }>('/stickers/online/status')
+}
+
+export function searchOnlineStickers(q: string, limit = 12, signal?: AbortSignal) {
+  const qs = new URLSearchParams({ q, limit: String(limit) })
+  return request<{ ok: boolean; items: OnlineStickerResult[]; quota: StickerOnlineStatus['quota']; fromCache?: boolean }>(
+    `/stickers/online/search?${qs.toString()}`,
+    signal ? { signal } : {},
+  )
+}
+
+export function importOnlineSticker(item: {
+  url: string
+  title?: string
+  query?: string
+  pageUrl?: string
+  licenseCode?: string
+  licenseName?: string
+}) {
+  return request<{ ok: boolean; cachedLocal: boolean; packId: string; path: string; meme: StickerMeme }>(
+    '/stickers/online/import',
+    { method: 'POST', body: JSON.stringify(item) },
+  )
+}
+
+export interface BackendResolvedSticker {
+  token: string
+  found: boolean
+  meme: (StickerMeme & { origin: 'local' | 'online-cache' }) | null
+}
+
+export function resolveStickersBatch(tokens: string[], signal?: AbortSignal) {
+  return request<{ ok: boolean; results: BackendResolvedSticker[] }>('/stickers/resolve', {
+    method: 'POST',
+    body: JSON.stringify({ tokens }),
+    ...(signal ? { signal } : {}),
   })
 }

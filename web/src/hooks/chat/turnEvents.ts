@@ -31,7 +31,7 @@ import type {
   ToolCall,
 } from '@/types'
 import { showSystemNotification } from '@/lib/notify'
-import { replaceStickerDirectives } from '@/utils/stickerUtils'
+import { scheduleTurnStickerResolve } from '@/utils/stickerTurnSync'
 import { autoReadIfEnabled } from '@/hooks/useTts'
 import { userFacingModelError } from '@/utils/modelErrors'
 import { readModelFallback } from '@/lib/modelFallback'
@@ -388,15 +388,9 @@ switch (event.type) {
         warmCalls: 0,
       }
     }
-    // 显式表情指令 → 稳定贴纸标记（不做情绪随机附加）
+    // 显式表情指令 → 精确贴纸标记（混合检索/在线补图统一走后端，原位替换不丢流式正文）
     if (event.payload?.content) {
-      void replaceStickerDirectives(turn.finalAnswer).then((withDirectives) => {
-        if (!turn.finalAnswer || withDirectives === turn.finalAnswer) return
-        turn.finalAnswer = withDirectives
-        // 同步更新正在显示的 thinking block，避免流式阶段露出明文标记
-        const lastThink = findLastThinking(turn.events)
-        if (lastThink) lastThink.tokens = withDirectives
-      })
+      scheduleTurnStickerResolve(turn, sid)
     }
     break
   }
@@ -452,6 +446,7 @@ switch (event.type) {
       }
       log.debug(`会话 ${sid}: becameAnswer=${trackBecame}, events=${turnToFinalize.events.length}, finalAnswer=${turnToFinalize.finalAnswer?.slice(0, 50) ?? 'null'}`)
       ch.turns.push(turnToFinalize)
+      scheduleTurnStickerResolve(turnToFinalize, sid, true)
       // GAP-A3-001：任务完成系统通知（仅后台窗口时弹出）
       notifyTurnDone(turnToFinalize.finalAnswer)
       // GAP-A2-001：自动朗读回复（配置启用 auto_read 时）

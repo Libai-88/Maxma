@@ -25,6 +25,8 @@ export interface StickerPack {
   updatedAt?: number
 }
 
+export type StickerOnlineMode = 'local' | 'hybrid' | 'online'
+
 export interface StickerSettings {
   packId: string
   enabledPacks: string[]
@@ -36,8 +38,41 @@ export interface StickerSettings {
   promptEnabled: boolean
   remoteDirUrl: string
   remoteSubs: string[]
+  onlineMode?: StickerOnlineMode
+  onlineApiKey?: string
+  onlineDailyBudget?: number
   opacity: number
   scale: number
+}
+
+export interface StickerOnlineQuota {
+  budget: number
+  used: number
+  remaining: number
+  date: string
+}
+
+export interface StickerOnlineStatus {
+  mode: StickerOnlineMode
+  hasApiKey: boolean
+  quota: StickerOnlineQuota
+  cacheCount: number
+  onlinePackEnabled: boolean
+}
+
+export interface OnlineStickerResult {
+  id: string
+  title: string
+  url: string
+  thumbUrl: string
+  pageUrl: string
+  format: string
+  licenseCode: string
+  licenseName: string
+  commercialUse: boolean
+  attributionRequired: boolean
+  cachedLocal: boolean
+  localMeme?: { packId: string; path: string; caption?: string; tag?: string }
 }
 
 export interface StickerIndexPayload {

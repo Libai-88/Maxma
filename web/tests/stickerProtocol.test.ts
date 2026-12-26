@@ -44,6 +44,12 @@ describe('sticker protocol', () => {
     expect(resolveStickerToken('<sticker:nope/nope.webp>', memes)).toBeNull()
   })
 
+  test('选择器精确内文 [表情: packId/rel] 直解对应图片，不被同 caption 或同前缀抢中', () => {
+    expect(resolveStickerToken('[表情: dsh-meme-user/memes/daily/c.png]', memes)?.path).toBe('memes/daily/c.png')
+    expect(resolveStickerDirectiveSync('[表情: maxma_builtin/委屈/b.webp]', memes)).toBe('<sticker:maxma_builtin/委屈/b.webp>')
+    expect(resolveStickerMeme('maxma_builtin/委屈/b.webp', memes)?.packId).toBe('maxma_builtin')
+  })
+
   test('检测与移除指令', () => {
     expect(hasStickerDirective('hi [表情: 猫]')).toBe(true)
     expect(hasStickerDirective('hi [表情包: 开心]')).toBe(true)

@@ -20,7 +20,7 @@ import { Type } from "typebox";
 import type { MaxmaToolDescriptor } from "../tools/descriptor";
 import { projectToolResult } from "../tools/result-projection";
 import { listRulesTool } from "../tools/rules";
-import { memeListTool, memeManageTool, sendMemeTool } from "../tools/stickers";
+import { isStickerAiEnabled, memeListTool, memeManageTool, sendMemeTool } from "../tools/stickers";
 import { searchMemoriesTool } from "../tools/memory";
 import { mergeMemoriesTool } from "../tools/merge-memory";
 import { browserActTool, browserNavigateTool, browserReadTool, isBrowserAgentAvailable } from "../tools/browser";
@@ -146,9 +146,9 @@ export function buildPiCustomTools(
     webSearchTool(canvas ? { sessionId: canvas.sessionId } : undefined),
     webFetchTool(canvas ? { sessionId: canvas.sessionId } : undefined),
     ...(canvas ? [askUserTool(canvas)] : []),
-    sendMemeTool(),
-    memeListTool(),
-    memeManageTool(),
+    // 0 Token 纯手动模式：promptEnabled=false 时三个表情工具连注册都不注册，
+    // 既不占活动工具 schema，也不进 tool_search 目录；用户仍可手动点选择器发图。
+    ...(isStickerAiEnabled() ? [sendMemeTool(), memeListTool(), memeManageTool()] : []),
     listRulesTool(),
     codeSearchTool(),
     codeDefinitionTool(),

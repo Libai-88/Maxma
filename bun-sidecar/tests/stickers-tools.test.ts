@@ -44,7 +44,7 @@ beforeEach(() => {
   fs.mkdirSync(path.join(root, "stickers"), { recursive: true });
   fs.writeFileSync(
     path.join(root, "stickers", "settings.json"),
-    JSON.stringify({ enabledPacks: ["maxma_builtin", "dsh-meme-user"], sendMode: "auto" }, null, 2),
+    JSON.stringify({ enabledPacks: ["maxma_builtin", "dsh-meme-user"], sendMode: "auto", onlineMode: "local" }, null, 2),
   );
 });
 

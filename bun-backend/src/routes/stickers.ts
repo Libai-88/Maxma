@@ -35,6 +35,15 @@ import {
   uploadSticker,
 } from "../stickers/service";
 import {
+  findCachedByUrl,
+  importOnlineMemeToCache,
+  noteOnlinePackIndexed,
+  onlineStatusPayload,
+  resolveStickerTokens,
+  searchOnlineMemes,
+} from "../stickers/resolve";
+import { stickersDataRoot } from "../stickers/paths";
+import {
   legacyCategories,
   legacyFavorites,
   legacyIndex,
@@ -207,6 +216,25 @@ export function createStickerRoutes(): Hono {
     for (const key of ["layoutMode", "pickerSendOnClick", "pickerAttachImage", "sendGear", "sendMode", "promptEnabled", "remoteDirUrl"]) {
       if (body[key] !== undefined) patch[key] = body[key];
     }
+    if (body.onlineMode !== undefined) {
+      if (body.onlineMode !== "local" && body.onlineMode !== "hybrid" && body.onlineMode !== "online") {
+        return c.json({ detail: "onlineMode 仅支持 local / hybrid / online" }, 400);
+      }
+      patch.onlineMode = body.onlineMode;
+    }
+    if (body.onlineApiKey !== undefined) {
+      if (typeof body.onlineApiKey !== "string" || body.onlineApiKey.length > 200) {
+        return c.json({ detail: "onlineApiKey 格式非法" }, 400);
+      }
+      patch.onlineApiKey = body.onlineApiKey;
+    }
+    if (body.onlineDailyBudget !== undefined) {
+      const n = Number(body.onlineDailyBudget);
+      if (!Number.isFinite(n) || n < 0 || n > 10000) {
+        return c.json({ detail: "onlineDailyBudget 必须是 0..10000 的数字（0=自动）" }, 400);
+      }
+      patch.onlineDailyBudget = n;
+    }
     const settings = saveSettings(patch as never);
     // 当前选中的图库被停用时自动落到仍启用的图库，避免选择器默认打开空库。
     if (
@@ -217,6 +245,88 @@ export function createStickerRoutes(): Hono {
       return c.json({ ok: true, settings: saveSettings({ packId: settings.enabledPacks[0]! }) });
     }
     return c.json({ ok: true, settings });
+  });
+
+  // 批量解析模型写的 `[表情: ...]`：后端统一走 L1–L3 混合检索 + 在线补图缓存（在线缓存落盘后永久离线可用）。
+  app.post("/api/stickers/resolve", async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as { tokens?: unknown; online?: unknown };
+    if (!Array.isArray(body.tokens) || body.tokens.length > 64) {
+      return c.json({ detail: "tokens 必须是不超过 64 个的字符串数组" }, 400);
+    }
+    const results = await resolveStickerTokens(body.tokens, {
+      online: typeof body.online === "boolean" ? body.online : undefined,
+    });
+    return c.json({ ok: true, results });
+  });
+
+  app.get("/api/stickers/online/status", (c) => {
+    return c.json({ ok: true, status: onlineStatusPayload() });
+  });
+
+  app.get("/api/stickers/online/search", async (c) => {
+    const settings = loadSettings();
+    if (settings.onlineMode === "local") {
+      return c.json({ detail: "当前是纯离线模式，可在图库管理中切换为「离线+在线」混合模式后再搜在线表情", code: "online_disabled" }, 400);
+    }
+    const q = String(c.req.query("q") || "").trim();
+    if (!q) return c.json({ detail: "缺少搜索词 q" }, 400);
+    const limit = Math.max(1, Math.min(16, Number(c.req.query("limit") || 10) || 10));
+    const res = await searchOnlineMemes(q, {
+      stateDir: stickersDataRoot(),
+      settings,
+      limit,
+    });
+    if (!res.ok) {
+      const status = res.code === "quota_exceeded" || res.code === "rate_limited" ? 429 : 502;
+      return c.json({ ok: false, detail: res.error, code: res.code, quota: res.quota }, status);
+    }
+    const items = res.items.map((it) => {
+      const local = findCachedByUrl(it.url);
+      return { ...it, cachedLocal: Boolean(local), localMeme: local || undefined };
+    });
+    return c.json({ ok: true, items, quota: res.quota, fromCache: res.fromCache });
+  });
+
+  app.post("/api/stickers/online/import", async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
+    const url = String(body.url || "").trim();
+    if (!url) return c.json({ detail: "缺少图片 url" }, 400);
+    const title = String(body.title || "").trim().slice(0, 80);
+    const query = String(body.query || title || "表情").trim().slice(0, 60);
+    const item = {
+      title: title || query,
+      url,
+      thumbUrl: url,
+      pageUrl: String(body.pageUrl || "https://memecub.com/").slice(0, 300),
+      format: "",
+      licenseCode: String(body.licenseCode || "web").slice(0, 60),
+      licenseName: String(body.licenseName || "Web collected").slice(0, 120),
+      attribution: String(body.attribution || "").slice(0, 200),
+      commercialUse: body.commercialUse === true,
+      attributionRequired: body.attributionRequired === true,
+    };
+    const res = await importOnlineMemeToCache(item, query, {
+      stateDir: stickersDataRoot(),
+      onIndexed: noteOnlinePackIndexed,
+    });
+    if (!res.ok || !res.meme) return c.json({ detail: res.error || "在线表情入库失败" }, 400);
+    const m = res.meme;
+    return c.json({
+      ok: true,
+      cachedLocal: Boolean(res.cachedLocal),
+      packId: m.packId,
+      path: m.path,
+      meme: {
+        packId: m.packId,
+        packName: "在线缓存",
+        path: m.path,
+        url: `/api/stickers/file/${encodeURIComponent(m.packId)}/${m.path.split("/").map((s) => encodeURIComponent(s)).join("/")}`,
+        tag: m.tag,
+        caption: m.caption,
+        keywords: m.keywords,
+        file_name: m.file_name,
+      },
+    });
   });
 
   app.patch("/api/stickers/packs/:id", async (c) => {

@@ -40,6 +40,10 @@ import {
   walkPackImages,
 } from "../../../bun-shared/dsh-meme/memes";
 import * as shared from "../../../bun-shared/dsh-meme/memes";
+import {
+  normalizeOnlineMode,
+  type OnlineMode,
+} from "../../../bun-shared/dsh-meme/online";
 
 const IMAGE_EXTS = new Set([".webp", ".png", ".jpg", ".jpeg", ".gif"]);
 const MAX_UPLOAD = 8 * 1024 * 1024;
@@ -57,6 +61,11 @@ export interface StickerSettings {
   promptEnabled: boolean;
   remoteDirUrl: string;
   remoteSubs: string[];
+  /** local=纯离线；hybrid=本地优先缺好图在线补并缓存（默认）；online=优先在线新鲜梗、离线缓存兜底 */
+  onlineMode: OnlineMode;
+  onlineApiKey: string;
+  /** 0 表示按有无 API Key 自动（免 Key 18/天，带 Key 150/天）；>0 为自定义上限 */
+  onlineDailyBudget: number;
   updatedAt: number;
 }
 
@@ -71,8 +80,16 @@ const DEFAULT_SETTINGS: StickerSettings = {
   promptEnabled: true,
   remoteDirUrl: "",
   remoteSubs: [],
+  onlineMode: "hybrid",
+  onlineApiKey: "",
+  onlineDailyBudget: 0,
   updatedAt: 0,
 };
+
+function normalizeOnlineBudget(value: unknown, fallback = 0): number {
+  const n = Number(value);
+  return Number.isFinite(n) && n >= 0 ? Math.min(10000, Math.floor(n)) : fallback;
+}
 
 const storeCache = new Map<string, { mtimeMs: number; store: MemesStore }>();
 
@@ -130,6 +147,9 @@ export function loadSettings(): StickerSettings {
       typeof raw.promptEnabled === "boolean" ? raw.promptEnabled : DEFAULT_SETTINGS.promptEnabled,
     remoteDirUrl: typeof raw.remoteDirUrl === "string" ? raw.remoteDirUrl : "",
     remoteSubs: Array.isArray(raw.remoteSubs) ? raw.remoteSubs.map(String) : [],
+    onlineMode: normalizeOnlineMode(raw.onlineMode),
+    onlineApiKey: typeof raw.onlineApiKey === "string" ? raw.onlineApiKey.trim().slice(0, 200) : "",
+    onlineDailyBudget: normalizeOnlineBudget(raw.onlineDailyBudget),
     updatedAt: Number(raw.updatedAt) || 0,
   };
 }
@@ -146,6 +166,11 @@ export function saveSettings(patch: Partial<StickerSettings>): StickerSettings {
     layoutMode: patch.layoutMode ? normalizeLayoutMode(patch.layoutMode) : current.layoutMode,
     sendGear: patch.sendGear ? normalizeSendGear(patch.sendGear) : current.sendGear,
     sendMode: patch.sendMode ? normalizeSendMode(patch.sendMode) : current.sendMode,
+    onlineMode: patch.onlineMode !== undefined ? normalizeOnlineMode(patch.onlineMode) : current.onlineMode,
+    onlineApiKey: patch.onlineApiKey !== undefined ? String(patch.onlineApiKey).trim().slice(0, 200) : current.onlineApiKey,
+    onlineDailyBudget: patch.onlineDailyBudget !== undefined
+      ? normalizeOnlineBudget(patch.onlineDailyBudget, current.onlineDailyBudget)
+      : current.onlineDailyBudget,
     updatedAt: Date.now(),
   };
   writeJsonAtomic(settingsPath(), next);
@@ -556,3 +581,4 @@ export function addRecent(item: Record<string, unknown>): void {
   const next = [item, ...current.filter((x) => String(x.path || "") !== key)].slice(0, 50);
   writeJsonAtomic(recentPath(), { recent: next });
 }
+

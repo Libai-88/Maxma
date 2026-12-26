@@ -1,7 +1,6 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 
-import { MemesStore, scanPacks } from "../../../bun-shared/dsh-meme/memes";
 import {
   GENERATED_DEFERRED_TOOLS,
   GENERATED_PANES,
@@ -97,70 +96,37 @@ function stickerPrompt(dataDir: string, bundleDir: string): string {
     promptEnabled?: boolean;
     enabledPacks?: string[];
     sendGear?: string;
+    onlineMode?: string;
   } = {};
   try {
     settings = JSON.parse(fs.readFileSync(settingsPath, "utf8")) as typeof settings;
   } catch {
-    /* 首次启动还没写 settings：按默认开启、全部图库处理 */
+    /* 首次启动还没写 settings：按默认开启处理 */
   }
   if (settings.promptEnabled === false) return "";
 
-  let packs: Array<{ id: string; name: string; path: string }> = [];
-  try {
-    packs = scanPacks(
-      path.join(bundleDir, "config", "stickers"),
-      path.join(dataDir, "stickers", "packs"),
-    ).map((p) =>
-      path.resolve(p.path) === path.resolve(path.join(bundleDir, "config", "stickers"))
-        ? { ...p, id: "maxma_builtin" }
-        : p,
-    );
-  } catch {
-    /* 索引尚未生成时仍注入协议说明，避免模型完全不知道表情能力 */
-  }
-  const enabled = Array.isArray(settings.enabledPacks)
-    ? settings.enabledPacks
-    : packs.map((p) => p.id);
   const cacheKey = `${dataDir}\u0000${bundleDir}`;
+  // 提示词内容只随 settings 变化（不再把图库内部分类名塞给模型），无需每次建会话开 N 个 SQLite 统计标签。
   const sig = [
     statSig(settingsPath),
-    ...packs.map((pack) => statSig(path.join(pack.path, "index.db"))),
     settings.promptEnabled === true ? "on" : "default",
-    [...enabled].sort().join(","),
     settings.sendGear ?? "auto",
+    settings.onlineMode ?? "hybrid",
   ].join("|");
   const cached = stickerPromptCache.get(cacheKey);
   if (cached?.sig === sig) return cached.text;
-  const counts = new Map<string, number>();
-  for (const pack of packs) {
-    if (!enabled.includes(pack.id)) continue;
-    try {
-      const store = new MemesStore(pack.path);
-      for (const row of store.rows) counts.set(row.tag, (counts.get(row.tag) ?? 0) + 1);
-    } catch {
-      /* 坏库跳过 */
-    }
-  }
-  const tags = [...counts.entries()]
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, 15)
-    .map(([tag, count]) => `${tag}(${count})`)
-    .join(" ");
   const gear = settings.sendGear || "auto";
-  const gearLine =
+  const gearHint =
     gear === "off"
-      ? "主动发图档位：关闭。只有用户明确要求发表情/发图/斗图时才发。"
+      ? "仅点名时发"
       : gear === "always"
-        ? "主动发图档位：每轮都发。没有合适候选才允许纯文字。"
+        ? "每轮最多1个"
         : gear === "active"
-          ? "主动发图档位：积极。气氛合适就发，但别每条机械加。"
-          : "主动发图档位：自动。看气氛，正事/严肃话题克制。";
-  const text = [
-    "## 表情贴纸",
-    `默认写情绪标签 \`[表情: 开心]\`，系统按情绪稳定挑一张；需要特定图时才 send_meme 拿候选并原样抄回。不要把图片路径贴进回复。`,
-    `可用分类：${tags || "happy angry sad shy confused daily"}`,
-    gearLine,
-  ].join("\n");
+          ? "气氛到位多发"
+          : "严肃话题少发";
+  // 极省 Token 档（≤70 字符）：直接写内联 [表情: 短语]，由本地解析器出图，
+  // 不引导模型调 send_meme（一次工具往返会额外烧整轮输入+输出 Token）。
+  const text = `## 表情\n直写[表情: 摸鱼中]等短语（[表情: 开心]会轮换），勿写路径；${gearHint}。`;
   if (stickerPromptCache.size >= 32) stickerPromptCache.delete(stickerPromptCache.keys().next().value!);
   stickerPromptCache.set(cacheKey, { sig, text });
   return text;
@@ -174,15 +140,18 @@ function stickerPrompt(dataDir: string, bundleDir: string): string {
  * `capabilities.generated.ts` 读，与 `panes.ts` / `pi-contract.ts` 同源，
  * 由 tests/capabilities.test.ts 守住漂移。
  */
-function capabilitiesBlock(): string {
+function capabilitiesBlock(dataDir?: string): string {
   const panes = GENERATED_PANES.map((p) => `- ${p.label}：${p.summary}`).join("\n");
+  const deferred = dataDir && stickerPrompt(dataDir, dataDir) === ""
+    ? GENERATED_DEFERRED_TOOLS.filter((n) => n !== "meme_list" && n !== "meme_manage")
+    : GENERATED_DEFERRED_TOOLS;
   return [
     "## 本机实际能力",
     "",
     "工作台面板：",
     panes,
     "",
-    `需按需加载的场景工具（先用 tool_search 搜到并加载后再调用，未加载前不要直接点名调用）：${GENERATED_DEFERRED_TOOLS.join(",")}`,
+    `需按需加载的场景工具（先用 tool_search 搜到并加载后再调用，未加载前不要直接点名调用）：${deferred.join(",")}`,
     "",
     "tool_search 的 query 写具体工具名或领域词、limit 设 2–4 以免多载工具占上下文。",
   ].join("\n");
@@ -303,7 +272,7 @@ function collectPersonaTexts(options: { dataDir: string; bundleDir?: string }): 
   const user = readPersonaComponent(options.dataDir, bundleDir, "USER.md");
   return [
     readPersonaComponent(options.dataDir, bundleDir, "MAXMA.md"),
-    capabilitiesBlock(),
+    capabilitiesBlock(options.dataDir),
     readPersonaComponent(options.dataDir, bundleDir, "AGENTS.md"),
     readText(soulFile),
     user ? `## 用户档案\n${user}` : "",
