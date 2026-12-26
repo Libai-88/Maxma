@@ -15,6 +15,7 @@ const DB_VERSION = 2
 export const CANVAS_CACHE_SCHEMA_VERSION = 1
 const PROJECT_STORE = 'projects'
 const ASSET_STORE = 'assets'
+export const canvasBackupStores = { projects: PROJECT_STORE, assets: ASSET_STORE, open: openDatabase }
 const FALLBACK_PREFIX = 'maxmahere.design-canvas.v1:'
 
 let databasePromise: Promise<IDBDatabase | null> | null = null

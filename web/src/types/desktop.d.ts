@@ -201,6 +201,7 @@ export interface MaxmaBrowserBridge {
 export interface DesktopNotifyPayload {
   title: string
   body: string
+  coworkTaskId?: string
 }
 
 export interface DesktopPopoutPayload {
@@ -370,12 +371,32 @@ export interface MaxmaDesktopCompanionBridge {
   offNotice: (callback?: (payload: { type: string; message?: string }) => void) => void
 }
 
+export interface PortableBackupPreview {
+  id: string
+  version: string
+  createdAt: string
+  files: number
+  credentials: boolean
+}
+
+export interface PortableBackupBridge {
+  export(options: { includeCredentials: boolean; browserState: string }): Promise<{ path: string; files: number } | null>
+  inspect(): Promise<PortableBackupPreview | null>
+  discard(id: string): Promise<void>
+  restore(id: string, previousBrowserState: string): Promise<void>
+  restoredBrowser(): Promise<{ id: string; state: string } | null>
+  acknowledgeBrowser(id: string): Promise<void>
+}
+
 export interface MaxmaDesktopBridge {
   platform?: string
   pickPath: (kind: 'file' | 'folder') => Promise<DesktopPickResult>
   revealPath: (path: string) => Promise<void>
   openPath: (path: string) => Promise<void>
   notify?: (payload: DesktopNotifyPayload) => Promise<{ shown: boolean; reason?: string }>
+  onCoworkNotification?: (callback: (taskId: string) => void) => void
+  offCoworkNotification?: (callback: (taskId: string) => void) => void
+  backup?: PortableBackupBridge
   openPopout?: (payload: DesktopPopoutPayload) => Promise<{ ok: boolean }>
   browser?: MaxmaBrowserBridge
   supervisor?: DesktopSupervisorBridge

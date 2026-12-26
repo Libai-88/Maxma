@@ -40,6 +40,7 @@ const asrModelListeners = makeBridgeListeners("maxma:voice-asr-model-event");
 const companionStateListeners = makeBridgeListeners(COMPANION_STATE_CHANNEL);
 const companionSessionListeners = makeBridgeListeners(COMPANION_SESSION_CHANNEL, (payload) => payload?.sessionId || "");
 const companionNoticeListeners = makeBridgeListeners(COMPANION_NOTICE_CHANNEL);
+const coworkNotificationListeners = makeBridgeListeners("maxma:cowork-notification");
 
 contextBridge.exposeInMainWorld("maxmaDesktop", {
   platform: process.platform,
@@ -47,6 +48,16 @@ contextBridge.exposeInMainWorld("maxmaDesktop", {
   revealPath: (pathValue) => invoke("maxma:reveal-path", pathValue),
   openPath: (pathValue) => invoke("maxma:open-path", pathValue),
   notify: (payload) => invoke("maxma:notify", payload),
+  onCoworkNotification: coworkNotificationListeners.on,
+  offCoworkNotification: coworkNotificationListeners.off,
+  backup: {
+    export: (options) => invoke("maxma:backup:export", options),
+    inspect: () => invoke("maxma:backup:inspect"),
+    discard: (id) => invoke("maxma:backup:discard", id),
+    restore: (id, previousBrowserState) => invoke("maxma:backup:restore", { id, previousBrowserState }),
+    restoredBrowser: () => invoke("maxma:backup:restored-browser"),
+    acknowledgeBrowser: (id) => invoke("maxma:backup:ack-browser", id),
+  },
   openPopout: (payload) => invoke("maxma:open-popout", payload),
   voice: {
     startDictation: (opts) => invoke("maxma:voice:start-dictation", opts),

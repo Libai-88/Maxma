@@ -13,6 +13,7 @@ import { deckTokenColors } from './deckTokens'
 const DB_NAME = 'maxma-deck-templates'
 const DB_VERSION = 1
 const STORE = 'packs'
+export const templateBackupStore = { name: STORE, open: openDb }
 const FALLBACK_PREFIX = 'maxma.deck.template.'
 const MAX_CUSTOM_PACKS = 40
 

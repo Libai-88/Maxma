@@ -9,7 +9,6 @@ import { create } from 'zustand'
 
 import { api } from '@/api'
 import { createLogger } from '@/utils/logger'
-import { maybeNotifyCowork } from '@/utils/coworkNotify'
 import type {
   CoworkApproval,
   CoworkApprovalView,
@@ -199,7 +198,6 @@ export const useCoworkStore = create<CoworkState>()((set, get) => {
         try {
           const parsed = JSON.parse((event as MessageEvent).data) as CoworkEvent
           if (typeof parsed.id === 'number') set({ lastEventId: Math.max(get().lastEventId, parsed.id) })
-          maybeNotifyCowork(parsed)
         } catch {
           // 事件体损坏不阻断流；详情刷新仍会读 DB
         }

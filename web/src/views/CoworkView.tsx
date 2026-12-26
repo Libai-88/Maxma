@@ -1,6 +1,7 @@
 import '@/cowork-handoff.css'
 import '@/plan-approval.css'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { AlertTriangle, Bell, BellOff, Loader2, Plus, RefreshCw } from 'lucide-react'
 
 import { api } from '@/api'
@@ -20,6 +21,8 @@ import { notifyEnabled, setNotifyEnabled } from '@/utils/coworkNotify'
 import type { CoworkArtifact, CoworkProject, CoworkTask } from '@/types/cowork'
 
 export default function CoworkView() {
+  const [searchParams, setSearchParams] = useSearchParams()
+  const requestedTask = searchParams.get('task')
   const tasks = useCoworkStore((state) => state.tasks)
   const selectedId = useCoworkStore((state) => state.selectedId)
   const loading = useCoworkStore((state) => state.loading)
@@ -108,13 +111,37 @@ export default function CoworkView() {
   const project = projectId ? projects.find((item) => item.id === projectId) ?? null : null
   const visibleTasks = projectId ? tasks.filter((task) => task.project_id === projectId) : tasks
 
+  useEffect(() => {
+    if (!requestedTask) return
+    let active = true
+    void (async () => {
+      if (!useCoworkStore.getState().tasks.some((task) => task.id === requestedTask)) await fetchTasks()
+      if (!active) return
+      const target = useCoworkStore.getState().tasks.find((task) => task.id === requestedTask)
+      if (target) {
+        setProjectId(target.project_id ?? null)
+        setProjectTab('tasks')
+        setCreatingTask(false)
+        void selectTask(target.id)
+      } else {
+        setNotice('找不到通知对应的任务。')
+      }
+      setSearchParams((current) => {
+        const next = new URLSearchParams(current)
+        if (next.get('task') === requestedTask) next.delete('task')
+        return next
+      }, { replace: true })
+    })()
+    return () => { active = false }
+  }, [requestedTask, fetchTasks, selectTask, setSearchParams])
+
   // 切换项目后，旧选择不属于当前项目；只在新项目确有任务时自动选第一个。
   useEffect(() => {
-    if (visibleTasks.length === 0) return
+    if (requestedTask || visibleTasks.length === 0) return
     if (!selectedId || !visibleTasks.some((task) => task.id === selectedId)) {
       void selectTask(visibleTasks[0]?.id ?? null)
     }
-  }, [visibleTasks, selectedId, selectTask])
+  }, [requestedTask, visibleTasks, selectedId, selectTask])
 
   // 选中的项目被删除或列表尚未加载时，回到全部任务；避免空白项目页。
   useEffect(() => {
@@ -227,7 +254,7 @@ export default function CoworkView() {
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
             <header className="flex items-center gap-2 border-b border-[var(--nd-rule)] px-4 py-2">
               {projectSwitcher}
-              <Button className="ml-auto" variant="ghost" size="icon-sm" aria-label={notifyOn ? '关闭桌面通知' : '开启桌面通知'} onClick={toggleNotify}>
+              <Button className="ml-auto" variant="ghost" size="icon-sm" aria-label={notifyOn ? '关闭任务通知' : '开启任务通知'} onClick={toggleNotify}>
                 {notifyOn ? <Bell /> : <BellOff />}
               </Button>
               <Button variant="ghost" size="sm" onClick={() => { void fetchTasks(); void fetchHealth() }}><RefreshCw />刷新</Button>
@@ -297,7 +324,7 @@ export default function CoworkView() {
                 </p>
               </div>
               <div className="flex items-center gap-1">
-                <Button variant="ghost" size="icon-sm" aria-label={notifyOn ? '关闭桌面通知' : '开启桌面通知'} onClick={toggleNotify}>
+                <Button variant="ghost" size="icon-sm" aria-label={notifyOn ? '关闭任务通知' : '开启任务通知'} onClick={toggleNotify}>
                   {notifyOn ? <Bell className="size-4" aria-hidden /> : <BellOff className="size-4 text-muted-foreground" aria-hidden />}
                 </Button>
                 <Button variant="ghost" size="sm" onClick={() => { void fetchTasks(); void fetchHealth() }} disabled={loading}>

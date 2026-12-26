@@ -57,9 +57,51 @@ async function makeApp(): Promise<Hono> {
 }
 
 describe("Cowork REST", () => {
+  test("通知流跨任务推送、重连按游标补发且不透传事件原始参数", async () => {
+    const { createCoworkRoutes } = await import("../src/routes/cowork");
+    const { CoworkStore } = await import("../src/services/cowork-store");
+    const { initializeDatabase, getConnection } = await import("../src/db/core");
+    initializeDatabase();
+    const store = new CoworkStore({ db: getConnection() });
+    const routes = createCoworkRoutes({ store: () => store, enabled: () => true, orchestrator: () => { throw new Error("unused"); } });
+    const a = store.createTask({ title: "任务 A", objective: "制定计划", workspace_root: workspace });
+    const b = store.createTask({ title: "任务 B", objective: "交付资料", workspace_root: workspace });
+    const old = store.appendEvent(a.id, null, "cowork.run.failed", {});
+    const stream = (await routes.request("/api/cowork/notifications/events")).body!.getReader();
+    const decoder = new TextDecoder();
+    const read = async (reader: typeof stream) => decoder.decode((await reader.read()).value);
+    let replay: typeof stream | undefined;
+    try {
+      expect(await read(stream)).toContain(`id: ${old.id}\nevent: cursor`);
+      store.appendEvent(a.id, null, "cowork.step.updated", { secret: "not sent" });
+      const approval = store.appendEvent(a.id, null, "cowork.approval.requested", { command: "private details" });
+      const done = store.appendEvent(b.id, null, "cowork.run.completed", {});
+      const first = await read(stream);
+      expect(first).toContain(`id: ${approval.id}\nevent: notice`);
+      expect(first).toContain(a.id);
+      expect(first).not.toContain("private details");
+      expect(await read(stream)).toContain(b.id);
+      replay = (await routes.request("/api/cowork/notifications/events", {
+        headers: { "Last-Event-ID": String(approval.id) },
+      })).body!.getReader();
+      expect(await read(replay)).toContain(`id: ${approval.id}\nevent: cursor`);
+      expect(await read(replay)).toContain(`id: ${done.id}\nevent: notice`);
+    } finally {
+      await stream.cancel();
+      await replay?.cancel();
+      store.close();
+    }
+  });
+
   test("health 可读；创建任务 201，详情/事件历史可回放", async () => {
     const instance = await makeApp();
     const h = headers();
+
+    const noticesPath = "/api/cowork/notifications/events";
+    expect((await instance.request(noticesPath)).status).toBe(401);
+    const notices = await instance.request(`${noticesPath}?${new URLSearchParams({ token: h["x-maxma-token"] ?? "" })}`);
+    expect(notices.headers.get("content-type")).toBe("text/event-stream");
+    await notices.body?.cancel();
 
     const health = await instance.request("/api/cowork/health", { headers: h });
     expect(health.status).toBe(200);

@@ -10,6 +10,7 @@ import { normalizeAssetRecord } from './assetLibrary'
 const DB_NAME = 'maxma-asset-library'
 const DB_VERSION = 1
 const STORE = 'assets'
+export const libraryBackupStore = { name: STORE, open: openDatabase }
 
 let databasePromise: Promise<IDBDatabase | null> | null = null
 

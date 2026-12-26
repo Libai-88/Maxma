@@ -1,86 +1,51 @@
-/**
- * Cowork 桌面通知：只在应用在后台时发系统通知，前台由活动流/任务详情就地展示。
- * 事件 id 去重，避免 SSE 回放或断线重连重复弹同一条。
- */
+export const COWORK_NOTIFY_KEY = 'maxma.cowork.notify'
+export const COWORK_NOTIFY_CHANGED = 'maxma:cowork-notify-changed'
+const SEEN_KEY = 'maxma.cowork.notice-receipts'
 
-import type { CoworkEvent } from '@/types/cowork'
+const titles = {
+  'cowork.approval.requested': '任务需要审批',
+  'cowork.run.completed': '任务等待验收',
+  'cowork.run.failed': '任务执行失败',
+  'cowork.schedule.triggered': '定时任务已启动',
+  'cowork.schedule.failed': '定时任务启动失败',
+} as const
 
-const ENABLED_KEY = 'maxma.cowork.notify'
-const SEEN_KEY = 'maxma.cowork.notified'
-
-const NOTIFY_TYPES: Record<string, (event: CoworkEvent) => { title: string; body: string }> = {
-  'cowork.approval.requested': (event) => ({
-    title: '任务需要你的批准',
-    body: String(event.payload?.question ?? event.payload?.tool_name ?? '打开 Maxma 查看待审批操作。'),
-  }),
-  'cowork.run.completed': (event) => ({
-    title: '任务等待验收',
-    body: String(event.payload?.message ?? '运行完成，产物可以验收。'),
-  }),
-  'cowork.run.failed': (event) => ({
-    title: '任务失败',
-    body: String(event.payload?.error ?? '打开 Maxma 查看失败原因。'),
-  }),
-  'cowork.schedule.triggered': () => ({
-    title: '定时任务已启动',
-    body: '到点触发一次；应用关闭时不会运行。',
-  }),
-  'cowork.schedule.failed': (event) => ({
-    title: '定时任务触发失败',
-    body: String(event.payload?.error ?? '打开 Maxma 查看调度记录。'),
-  }),
+export interface CoworkNotice {
+  id: number
+  task_id: string
+  task_title: string
+  type: keyof typeof titles
+  created_at: string
 }
 
 export function notifyEnabled(): boolean {
-  try {
-    return localStorage.getItem(ENABLED_KEY) !== 'off'
-  } catch {
-    return true
-  }
+  try { return localStorage.getItem(COWORK_NOTIFY_KEY) !== 'off' } catch { return true }
 }
 
 export function setNotifyEnabled(enabled: boolean): void {
-  try {
-    localStorage.setItem(ENABLED_KEY, enabled ? 'on' : 'off')
-  } catch {
-    // 隐私模式下 localStorage 可能不可用；不影响任务本身。
+  try { localStorage.setItem(COWORK_NOTIFY_KEY, enabled ? 'on' : 'off') } catch { /* unavailable storage */ }
+  window.dispatchEvent(new Event(COWORK_NOTIFY_CHANGED))
+}
+
+export function noticeTitle(notice: CoworkNotice): string | undefined {
+  return Object.hasOwn(titles, notice.type) ? titles[notice.type] : undefined
+}
+
+const delivered = new Set<string>()
+
+export function claimCoworkNotice(notice: CoworkNotice): Promise<boolean> {
+  const key = `${notice.id}:${notice.created_at}`
+  const claim = () => {
+    if (delivered.has(key)) return false
+    try {
+      const parsed: unknown = JSON.parse(localStorage.getItem(SEEN_KEY) ?? '[]')
+      const seen = Array.isArray(parsed) ? parsed : []
+      if (seen.includes(key)) return false
+      localStorage.setItem(SEEN_KEY, JSON.stringify([...seen, key].slice(-300)))
+    } catch { /* use the in-window receipt */ }
+    delivered.add(key)
+    if (delivered.size > 300) delivered.delete(delivered.values().next().value!)
+    return true
   }
+  return navigator.locks ? navigator.locks.request(SEEN_KEY, claim) : Promise.resolve(claim())
 }
-
-function seenIds(): number[] {
-  try {
-    const raw = localStorage.getItem(SEEN_KEY)
-    const parsed = raw ? JSON.parse(raw) : []
-    return Array.isArray(parsed) ? parsed.filter((id): id is number => typeof id === 'number') : []
-  } catch {
-    return []
-  }
-}
-
-function remember(id: number): void {
-  try {
-    const next = [...seenIds().filter((item) => item !== id), id].slice(-300)
-    localStorage.setItem(SEEN_KEY, JSON.stringify(next))
-  } catch {
-    // 去重失败只会多一次通知，不阻断。
-  }
-}
-
-export function maybeNotifyCowork(event: CoworkEvent): void {
-  if (!notifyEnabled()) return
-  const build = NOTIFY_TYPES[event.type]
-  if (!build) return
-  if (seenIds().includes(event.id)) return
-  remember(event.id)
-  const createdAt = Date.parse(event.created_at ?? '')
-  if (!Number.isFinite(createdAt) || Date.now() - createdAt > 5 * 60_000) return
-  if (!document.hidden && document.hasFocus()) return
-  const bridge = window.maxmaDesktop?.notify
-  if (!bridge) return
-  const payload = build(event)
-  void bridge(payload).catch(() => {
-    // 系统通知被系统设置拒绝时不打扰任务流。
-  })
-}
-
-/** 测试/诊断用：查看哪些事件类型会触发通知。 */

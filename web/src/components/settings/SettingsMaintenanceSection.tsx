@@ -18,6 +18,7 @@ import { Spinner } from '@/components/ui/spinner'
 import { StatusDot } from '@/components/ui/status-dot'
 import { SettingsPanelError, SettingsSheet } from './SettingsPrimitives'
 import { RemoteAccessSection } from './RemoteAccessSection'
+import { PortableBackupSection } from './PortableBackupSection'
 import { sectionState, type SettingsController } from './settingsSectionState'
 
 interface LogsSnapshot {
@@ -204,6 +205,7 @@ export function MaintenanceSection({ controller }: { controller: SettingsControl
 
   return (
     <SettingsSheet section={section} {...sectionState(controller, 'maintenance')}>
+      <PortableBackupSection />
       <div className="settings-ops-card">
         <div className="settings-ops-head">
           <div>

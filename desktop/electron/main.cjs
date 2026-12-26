@@ -13,6 +13,7 @@ const { createRuntimeSupervisor, SUPERVISOR_IPC_CHANNELS } = require("./runtime-
 const { createWorkerPoolClient } = require("./worker-supervisor-client.cjs");
 const { createWindowResizeSync } = require("./window-sync.cjs");
 const { createVoiceService } = require("./voice-service.cjs");
+const { registerPortableBackup } = require("./portable-backup-ipc.cjs");
 const { createCompanionDesktop } = require("./companion-desktop.cjs");
 const { createDesktopControl } = require("./desktop-control.cjs"), { startDesktopAgentServer } = require("./desktop-agent-server.cjs"), { resolveOpenApp } = require("./desktop-policy.cjs");
 
@@ -52,6 +53,7 @@ let backendLog = null;
 let mainWindow = null;
 const popoutWindows = new Set();
 const popoutByKey = new Map();
+const desktopNotifications = new Set();
 const windowResizeSync = createWindowResizeSync({ screen });
 const POPOUT_PANES = new Set(["files", "changes", "commands", "reasoning", "tasks", "deck"]);
 let backendPort = null;
@@ -86,11 +88,11 @@ function getConfiguredPort() {
   return value;
 }
 
-function getAvailablePort() {
+function getAvailablePort(preferred = 0) {
   return new Promise((resolve, reject) => {
     const server = net.createServer();
     server.once("error", reject);
-    server.listen(0, "127.0.0.1", () => {
+    server.listen(preferred, "127.0.0.1", () => {
       const address = server.address();
       if (!address || typeof address === "string") {
         server.close(() => reject(new Error("无法分配本地服务端口")));
@@ -100,6 +102,16 @@ function getAvailablePort() {
       server.close((error) => error ? reject(error) : resolve(port));
     });
   });
+}
+
+async function getProfilePort() {
+  const marker = path.join(dataDir, "electron", "backend-port");
+  let preferred = 0;
+  try { preferred = Number(fs.readFileSync(marker, "utf8")); } catch { /* first launch */ }
+  const valid = Number.isInteger(preferred) && preferred >= 1024 && preferred <= 65535 ? preferred : 0;
+  const port = await getAvailablePort(valid).catch(() => getAvailablePort());
+  try { fs.writeFileSync(marker, String(port)); } catch { /* a free port remains usable */ }
+  return port;
 }
 
 function checkHealth(port, expectedNonce) {
@@ -280,7 +292,7 @@ async function startBackend() {
   // MAXMA_API_PORT，把用户值静默覆盖掉。只有未设置/非法值才回退到随机空闲口。
   // 重启时复用同一端口：窗口 origin 已固定为该端口，换端口会让已打开的窗口失联。
   const configuredPort = getConfiguredPort();
-  if (backendPort === null) backendPort = configuredPort ?? (await getAvailablePort());
+  if (backendPort === null) backendPort = configuredPort ?? (await getProfilePort());
   backendSpawnError = null;
   backendLog = fs.createWriteStream(path.join(backendLogDir, "desktop-backend.log"), { flags: "a" });
   backend = spawn(backendExe, ["run", backendScript], {
@@ -463,17 +475,32 @@ function registerDesktopIpc() {
     const payload = payloadValue && typeof payloadValue === "object" ? payloadValue : {};
     const title = typeof payload.title === "string" ? payload.title.slice(0, 120) : "Maxma";
     const body = typeof payload.body === "string" ? payload.body.slice(0, 600) : "";
+    const taskId = typeof payload.coworkTaskId === "string" && /^[a-z0-9_-]{1,160}$/i.test(payload.coworkTaskId) ? payload.coworkTaskId : null;
     if (!body) throw new Error("通知正文不能为空");
     const notification = new Notification({ title, body, silent: false });
+    desktopNotifications.add(notification);
+    const release = () => desktopNotifications.delete(notification);
+    notification.once("close", release);
     notification.on("click", () => {
+      release();
       if (mainWindow && !mainWindow.isDestroyed()) {
         if (mainWindow.isMinimized()) mainWindow.restore();
         mainWindow.show();
         mainWindow.focus();
+        if (taskId) mainWindow.webContents.send("maxma:cowork-notification", taskId);
       }
     });
-    notification.show();
-    return { shown: true };
+    return new Promise((resolve) => {
+      const finish = (shown, reason) => {
+        clearTimeout(timer);
+        if (!shown) release();
+        resolve({ shown, reason });
+      };
+      const timer = setTimeout(() => finish(false, "unconfirmed"), 2500);
+      notification.once("show", () => finish(true));
+      notification.once("failed", () => finish(false, "failed"));
+      try { notification.show(); } catch { finish(false, "failed"); }
+    });
   });
 
   ipcMain.handle("maxma:open-popout", async (event, payloadValue) => {
@@ -562,8 +589,16 @@ function registerDesktopIpc() {
 runtimeSupervisor = createDesktopSupervisor();
 runtimeSupervisor.registerIpc(ipcMain, isTrustedSender);
 registerDesktopIpc();
+const recoverPortableBackup = registerPortableBackup({
+  app, dialog, ipcMain, dataDir, isTrustedSender, getMainWindow: () => mainWindow,
+  restart: async () => {
+    await runtimeSupervisor.stopAll();
+    app.relaunch();
+    app.quit();
+  },
+});
 
-function createWindow() {
+function createWindow(route = "") {
   mainWindow = new BrowserWindow({
     icon: path.join(bundleDir, "MaxmaHere.png"),
     width: 1440,
@@ -605,7 +640,7 @@ function createWindow() {
     popoutByKey.clear();
     mainWindow = null;
   });
-  void mainWindow.loadURL(appOrigin);
+  void mainWindow.loadURL(`${appOrigin}${route}`);
 }
 
 if (lockAcquired) {
@@ -618,10 +653,12 @@ if (lockAcquired) {
 
   app.whenReady().then(async () => {
     try {
+      const restore = await recoverPortableBackup();
+      if (restore?.error) dialog.showErrorBox("MaxmaHere 恢复未完成", restore.error);
       await runtimeSupervisor.start("backend");
       voiceService = createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, powerMonitor, dataDir, getWindows: () => BrowserWindow.getAllWindows() });
       companionDesktop = createCompanionDesktop({ app, BrowserWindow, Menu: require("electron").Menu, Tray: require("electron").Tray, nativeImage: require("electron").nativeImage, globalShortcut: require("electron").globalShortcut, ipcMain, screen, bundleDir, dataDir, preloadPath: path.join(__dirname, "preload.cjs"), isTrustedSender, getMainWindow: () => mainWindow, isQuitting: () => isQuitting, getAppOrigin: () => appOrigin });
-      createWindow();
+      createWindow(restore?.browser ? "/settings?section=maintenance" : "");
       if (process.env.MAXMA_DESKTOP_CONTROL !== "off") {
         const dcControl = createDesktopControl({ bundleDir, logger: console });
         desktopAgentRuntime = { control: dcControl, server: startDesktopAgentServer({ control: dcControl, dataDir, logger: console }) };

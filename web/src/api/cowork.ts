@@ -253,6 +253,13 @@ export function createCoworkApi({ request, getToken, ensureTokenLoaded }: Cowork
     coworkActivity: (limit = 60) =>
       request<{ activity: CoworkActivityEvent[] }>(`/cowork/activity?limit=${limit}`),
 
+    prepareCoworkNotifications: async (after?: number): Promise<string> => {
+      await ensureTokenLoaded()
+      const params = new URLSearchParams({ token: getToken() })
+      if (after !== undefined) params.set('after', String(after))
+      return `${getApiBase()}/cowork/notifications/events?${params}`
+    },
+
     /** 交给组件创建 EventSource；token 必须先 ensureTokenLoaded。 */
     prepareCoworkEvents: async (taskId: string, after = 0): Promise<string> => {
       await ensureTokenLoaded()

@@ -16,7 +16,7 @@ import { Database } from "bun:sqlite";
 
 import { getApiDataDir } from "../app-paths";
 import { getConnection } from "../db/core";
-import { listActivity as queryActivity } from "./cowork-activity-store";
+import { listActivity as queryActivity, listNotices, COWORK_NOTICE_TYPES, type CoworkNotice } from "./cowork-activity-store";
 import { CoworkConflictError, CoworkNotFoundError, CoworkValidationError } from "./cowork-errors";
 import {
   addProjectAsset as addProjectAssetRow,
@@ -113,6 +113,7 @@ export class CoworkStore {
   private readonly db: Database;
   private readonly ownsDb: boolean;
   private readonly listeners = new Map<string, Set<(event: CoworkEvent) => void>>();
+  private readonly noticeListeners = new Set<(notice: CoworkNotice) => void>();
 
   constructor(opts: CoworkStoreOptions = {}) {
     this.db = opts.db ?? getConnection();
@@ -141,14 +142,34 @@ export class CoworkStore {
 
   private publish(event: CoworkEvent): void {
     const set = this.listeners.get(event.task_id);
-    if (!set) return;
-    for (const listener of set) {
+    for (const listener of set ?? []) {
       try {
         listener(event);
       } catch {
         // SSE 连接断开时 listener 自己清理；不能因为一个消费者影响任务状态写入。
       }
     }
+    if (!this.noticeListeners.size || !COWORK_NOTICE_TYPES.some((type) => type === event.type)) return;
+    try {
+      for (const notice of listNotices(this.db, event.id - 1, event.id)) {
+        for (const listener of this.noticeListeners) {
+          try { listener(notice); } catch { /* disconnected consumer */ }
+        }
+      }
+    } catch { /* notifications cannot interrupt a stored task event */ }
+  }
+
+  subscribeNotices(listener: (notice: CoworkNotice) => void): () => void {
+    this.noticeListeners.add(listener);
+    return () => { this.noticeListeners.delete(listener); };
+  }
+
+  latestEventId(): number {
+    return (this.db.query("SELECT COALESCE(MAX(id), 0) AS id FROM cowork_task_events").get() as { id: number }).id;
+  }
+
+  listNotices(after: number): CoworkNotice[] {
+    return listNotices(this.db, after);
   }
 
   appendEvent(taskId: string, runId: string | null, type: string, payload: Record<string, unknown>): CoworkEvent {

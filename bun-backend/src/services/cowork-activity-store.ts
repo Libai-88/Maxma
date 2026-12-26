@@ -3,6 +3,24 @@ import type { Database } from "bun:sqlite";
 
 import type { CoworkEvent } from "./cowork-store";
 
+export const COWORK_NOTICE_TYPES = [
+  "cowork.approval.requested", "cowork.run.completed", "cowork.run.failed",
+  "cowork.schedule.triggered", "cowork.schedule.failed",
+] as const;
+
+export type CoworkNotice = Pick<CoworkEvent, "id" | "task_id" | "type" | "created_at"> & { task_title: string };
+
+export function listNotices(db: Database, after: number, through?: number): CoworkNotice[] {
+  const placeholders = COWORK_NOTICE_TYPES.map(() => "?").join(",");
+  return db.query(
+    `SELECT e.id, e.task_id, e.type, e.created_at, t.title AS task_title
+       FROM cowork_task_events e JOIN cowork_tasks t ON t.id = e.task_id
+      WHERE e.id > ? AND e.id <= ? AND e.type IN (${placeholders})
+        AND e.created_at >= ? ORDER BY e.id ASC LIMIT 200`,
+  ).all(after, through ?? Number.MAX_SAFE_INTEGER, ...COWORK_NOTICE_TYPES,
+    new Date(Date.now() - 300_000).toISOString()) as CoworkNotice[];
+}
+
 export function listActivity(
   db: Database,
   limit = 60,

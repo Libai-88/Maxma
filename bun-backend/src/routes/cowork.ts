@@ -34,6 +34,7 @@ import { withConnection } from "../db/core";
 import { CoworkOrchestrator } from "../services/cowork-orchestrator";
 import { normalizeModelProfile, resolveCoworkModelRoute, type CoworkModelRoute } from "../services/cowork-model";
 import { trimText } from "../services/cowork-store-support";
+import type { CoworkNotice } from "../services/cowork-activity-store";
 
 export interface CoworkRoutesDeps {
   /** 懒加载：只有真正访问 Cowork 路由时才打开任务库连接。 */
@@ -166,6 +167,42 @@ export function createCoworkRoutes(deps: CoworkRoutesDeps): Hono {
     if (!enabled()) return c.json({ detail: "Cowork 任务层未启用" }, 503);
     const limit = Number(c.req.query("limit") ?? 60);
     return c.json({ activity: getStore().listActivity(Number.isFinite(limit) ? limit : 60) });
+  });
+
+  app.get("/api/cowork/notifications/events", (c) => {
+    if (!enabled()) return c.json({ detail: "Cowork 任务层未启用" }, 503);
+    const store = getStore();
+    const last = c.req.header("last-event-id") ?? c.req.query("after");
+    const parsed = Number(last);
+    let cursor = last !== undefined && Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : store.latestEventId();
+    const encoder = new TextEncoder();
+    let unsubscribe: (() => void) | undefined;
+    let heartbeat: ReturnType<typeof setInterval> | undefined;
+    const stop = () => { unsubscribe?.(); clearInterval(heartbeat); };
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        const push = (notice: CoworkNotice) => {
+          if (notice.id <= cursor) return;
+          cursor = notice.id;
+          try {
+            controller.enqueue(encoder.encode(`id: ${notice.id}\nevent: notice\ndata: ${JSON.stringify(notice)}\n\n`));
+          } catch { stop(); }
+        };
+        controller.enqueue(encoder.encode(`id: ${cursor}\nevent: cursor\ndata: ${cursor}\n\n`));
+        unsubscribe = store.subscribeNotices(push);
+        for (let batch = store.listNotices(cursor); batch.length; batch = store.listNotices(cursor)) {
+          for (const notice of batch) push(notice);
+        }
+        heartbeat = setInterval(() => {
+          try { controller.enqueue(encoder.encode(": keepalive\n\n")); } catch { stop(); }
+        }, 15_000);
+        heartbeat.unref?.();
+      },
+      cancel: stop,
+    });
+    return new Response(stream, { headers: {
+      "content-type": "text/event-stream", "cache-control": "no-cache", "x-accel-buffering": "no",
+    } });
   });
 
   app.use("/api/cowork/tasks/*", async (c, next) => {

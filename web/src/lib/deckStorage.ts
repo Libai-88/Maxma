@@ -9,6 +9,7 @@ const DB_NAME = 'maxma-decks'
 const DB_VERSION = 2
 export const DECK_CACHE_SCHEMA_VERSION = 1
 const STORE = 'decks'
+export const deckBackupStore = { name: STORE, open: openDb }
 const FALLBACK_PREFIX = 'maxma.deck.fallback.'
 const ACTIVE_PREFIX = 'maxma.deck.active.'
 const OWNER_PREFIX = 'maxma.deck.owner.'

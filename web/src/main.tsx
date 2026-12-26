@@ -94,6 +94,23 @@ window.addEventListener('unhandledrejection', (e) => {
 const bootStartedAt = Date.now()
 
 async function boot() {
+  const backup = window.maxmaDesktop?.backup
+  const page = new URLSearchParams(window.location.search)
+  if (backup && !page.has('companion') && !page.has('popout') && !page.has('quick-chat')) {
+    let receipt = ''
+    try {
+      const pending = await backup.restoredBrowser()
+      if (pending) {
+        const { restorePortableBrowserState } = await import('@/lib/portableBackupStorage')
+        await restorePortableBrowserState(pending.state)
+        await backup.acknowledgeBrowser(pending.id)
+        receipt = '备份已恢复。请检查工作区路径和定时任务。'
+      }
+    } catch (error) {
+      receipt = `本地文档恢复未完成：${error instanceof Error ? error.message : String(error)}`
+    }
+    if (receipt) try { sessionStorage.setItem('maxma.backup.restore-receipt', receipt) } catch { /* storage unavailable */ }
+  }
   // 先把上次保存的主题与密度贴上再等后端：否则选了浅色/紧凑的人每次启动
   // 都会先看到一屏默认外观（等后端就绪的这段时间不短，闪烁很明显）。
   restoreTheme()

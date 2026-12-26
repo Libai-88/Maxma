@@ -150,9 +150,9 @@ export const SETTINGS_SECTIONS: readonly SettingsSectionMeta[] = [
     key: 'maintenance',
     label: '维护',
     group: '系统',
-    desc: '查看运行环境、诊断日志与上传缓存，并控制后端服务。',
+    desc: '备份和恢复本地数据，查看运行环境、诊断日志与上传缓存。',
     scope: '立即执行',
-    aliases: ['日志', '缓存', '命令环境', 'bash', '重启', '诊断'],
+    aliases: ['日志', '缓存', '命令环境', 'bash', '重启', '诊断', '备份', '恢复', '迁移'],
   },
 ] as const
 

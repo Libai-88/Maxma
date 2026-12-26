@@ -28,6 +28,7 @@ import {
 const SessionDrawer = lazy(loadSessionDrawer)
 const GlobalCommandPalette = lazy(loadGlobalCommandPalette)
 const MediaViewer = lazy(() => import('@/components/common/MediaViewer').then((module) => ({ default: module.MediaViewer })))
+const CoworkNotifications = lazy(() => import('@/components/cowork/CoworkNotifications'))
 
 /** 懒加载浮层的占位：外壳尺寸与真实面板一致，chunk 到位时不跳。 */
 function OverlaySkeleton({ side }: { side: 'center' | 'left' }) {
@@ -209,6 +210,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <ErrorBoundary resetKey={location.pathname}>{children}</ErrorBoundary>
         </main>
       </div>
+      <Suspense fallback={null}><CoworkNotifications /></Suspense>
       {paletteMounted && (
         <div className="relative z-[90]">
           <Suspense fallback={paletteOpen ? <OverlaySkeleton side="center" /> : null}>

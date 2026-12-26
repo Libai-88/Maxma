@@ -119,6 +119,7 @@ web/src/main.tsx
 - 能力与扩展：`routes/capabilities.ts`、`routes/plugins.ts` + `plugins/`、`routes/extensions.ts`、`extensions-config.ts`、`routes/extension-market.ts`。
 - 表情：`routes/stickers.ts`、`sticker-upload.ts`、`sticker-favorites.ts`、`stickers/`（服务 `service.ts`、统一解析与在线缓存飞轮 `resolve.ts`、构建、市场、迁移、兼容层）。在线源为 memecub，接口 `POST /api/stickers/resolve` 与 `/api/stickers/online/{status,search,import}`；详见 [dev_docs/sticker-system.md](dev_docs/sticker-system.md)。
 - Cowork：`routes/cowork.ts`、`cowork-projects.ts`、`cowork-schedules.ts`、`cowork-connectors.ts` 与 `services/cowork-*`。
+- Cowork 通知：`GET /api/cowork/notifications/events` 提供跨任务 SSE，`CoworkNotifications.tsx` 在应用壳订阅并按事件去重，通知进入 `/cowork?task=<id>`。
 - 工作台：`routes/workspace.ts`、`routes/git.ts`、`routes/files.ts`、`routes/decks.ts`、`routes/code-index.ts`、`routes/doc-index.ts` 与 `services/workspace-*`、`services/git-service.ts`、`services/command-runner.ts`。
 - 可观测与安全：`routes/activity.ts`、`metrics-route.ts`、`metrics.ts`、`diagnostics.ts`（含只读 `GET /api/diagnostics/realtime-perf` 聚合最近 50 条实时链路性能记录，沿用 token 鉴权）、`error-collector.ts`、`health.ts`、`runtime-status.ts`、`audit-log.ts`、`transcripts.ts`、`auth.ts`、`middleware/{auth,rate-limit,request-log,loopback}.ts`、`security/credential-envelope.ts`。
 - 其他：`routes/upload.ts`、`collab.ts`、`deferred-runs.ts`、`restart.ts`、`maxma-blocker.ts`、`rules.ts`、`tools.ts`、`news.ts`、`onboarding.ts`、`genui-spike.ts`、`core.ts`。
@@ -140,6 +141,8 @@ web/src/main.tsx
 Bun 在 Windows 上，`db.prepare(sql)` 会让文件句柄存活到进程结束，`db.close()` 后删除或重命名仍可能 `EBUSY` / `EPERM`；`db.query(sql)` 的缓存语句会在 `close()` 时释放。需要删除或改名所在目录的数据库一律使用 `db.query()`，不要使用 `db.prepare()`。主库 `maxma.db` 只读写、不删除/改名。测试临时目录由 `scripts/reap-test-tmp.mjs` 兜底回收。
 
 ## 桌面（`desktop/`）
+
+- 本地备份与迁移：「设置 → 维护」通过 `portable-backup-ipc.cjs` 选择目录，`portable-backup.cjs` 创建或校验带清单的备份。恢复于后端启动前落盘，`portableBackupStorage.ts` 恢复前端本地文档与偏好。备份选项独立控制模型凭据。
 
 - `electron/main.cjs`、`preload.cjs`：窗口生命周期、原生选择器、资源管理器定位、窄接口 bridge（含 `window.maxmaDesktop.voice` 本地离线听写与朗读桥）。
 - `electron/browser-view.cjs`：多页签 `WebContentsView`（最多 8 个）、独立 CDP、共享隔离会话、导航历史、下载与网络策略。
