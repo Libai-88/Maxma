@@ -27,6 +27,7 @@
 | `web/` | `src/main.tsx`、`src/quick-chat/main.tsx` | React 19 + Vite 6 + Tailwind 4 + shadcn/ui（Base UI）前端；react-router、zustand、REST/WS、主题与材质、生成式 UI、工作台 |
 | `bun-backend/` | `src/server.ts`、`src/app-routes.ts`、`src/http-static.ts` | Bun + Hono 后端：鉴权、限流、CORS、REST、聊天 WS、kernel 装配、静态托管 |
 | `bun-sidecar/` | `src/kernel/bridge-pi.ts` | pi 引擎桥：会话、模型、工具、MCP、审批、计划、目标、检查点、事件映射 |
+| `bun-shared/` | `dsh-meme/` | 前后端/侧车共享纯 TS 逻辑；表情 vendored 上游 `dsh-meme`（`memes.ts`、`search-hybrid.ts`、`synonyms.ts`、`denoise.ts`、`online.ts`、`candidate-ledger.ts`） |
 | `desktop/` | `electron/main.cjs`、`electron/preload.cjs`、`electron-builder.config.cjs` | Electron 桌面壳、内置浏览器、原生 IPC、桌面包配置 |
 | `config/` | — | 内置模板、人设、规则、贴纸与默认配置 |
 | `build/` | `build-server.bat`、`portable-smoke-test.ps1` | 后端 bundle、便携启动器模板与冒烟脚本 |
@@ -62,11 +63,11 @@ web/src/main.tsx
   - `eventRegistry.ts`：`SERVER_EVENT_HANDLER_TYPES` 编译期登记表
   - `turnStore.ts`：轮次缓存与持久化
   - `sessionConnection.ts`：WS 连接、心跳、重连
-  - `sessionEvents.ts` / `turnEvents.ts`：会话级与回合级事件处理
+  - `sessionEvents.ts` / `turnEvents.ts`：会话级与回合级事件处理（正文表情标记经 `utils/stickerTurnSync.ts` 150ms 节流原位替换，避免旧快照覆盖新 token）
   - `chatCommands.ts`：发送、协作、验收、取消与命令
   - `recap.ts`：闲置回顾
 - Store：`stores/` 包含 `activity`、`capabilities`、`chat`、`cowork`、`extensionUi`、`frontend`、`health`、`jetHub`、`metrics`、`onboarding`、`plugin`、`provider`、`session`、`sessionTabs`、`workbench`。
-- 组件：`components/layout/`（AppShell、KannaSidebar、Sidebar、FrontendPicker、SessionDrawer、命令面板）、`components/chat/`（对话、输入、模型选择、权限、协作、验收建议、会话树、贴纸）、`components/workbench/`（工作台宿主与各 Pane、Konva 设计画布）、`components/cowork/`、`components/extensions/`、`components/providers/`、`components/mcp/`、`components/jetHub/`、`components/common/`、`components/ui/`、`components/tools/_shared/`。
+- 组件：`components/layout/`（AppShell、KannaSidebar、Sidebar、FrontendPicker、SessionDrawer、命令面板）、`components/chat/`（对话、输入、模型选择、权限、协作、验收建议、会话树、`StickerPicker` 与 `StickerManagerDialog` 混合在线/离线表情选择与管理面板）、`components/common/`（`StickerRichText` 句内 32px `inline` vs 独占行 96px `large` 分流与 `Sticker`、`Markdown` 等）、`components/workbench/`（工作台宿主与各 Pane、Konva 设计画布）、`components/cowork/`、`components/extensions/`、`components/providers/`、`components/mcp/`、`components/jetHub/`、`components/ui/`、`components/tools/_shared/`。
 - 模型页：`views/ProvidersView.tsx` 只做拼装；状态与请求在 `hooks/useProvidersPage.ts`；展示组件在 `components/providers/`（Runway 行、添加来源、创建表单、授权、高级设置）；预设与模型范围纯函数在 `lib/providerPresets.ts`、`lib/providerScope.ts`。
 - 生成式 UI：`genui/` 包含 `library.tsx`（组件/动作白名单与 schema 提示词）、`segments.ts`（围栏切分与存在性判断）、`ChatGenUiBlock.tsx`、`actionHandler.ts`、`dataSources.ts`、`ChartView.tsx`、`chartGeometry.ts`。
 - 样式层顺序在 `index.css` 固定：
@@ -116,7 +117,7 @@ web/src/main.tsx
 - 设置：`routes/settings.ts`、`settings-panels.ts`、`settings-global.ts`、`config-settings.ts`、`routes/ui-preferences.ts`（界面壳层偏好）。
 - 记忆与人设：`routes/memory.ts`、`routes/persona.ts`、`routes/evolution.ts`、`evolution-ledger.ts`。
 - 能力与扩展：`routes/capabilities.ts`、`routes/plugins.ts` + `plugins/`、`routes/extensions.ts`、`extensions-config.ts`、`routes/extension-market.ts`。
-- 表情：`routes/stickers.ts`、`sticker-upload.ts`、`sticker-favorites.ts`、`stickers/`（服务、构建、市场、迁移、兼容层）。
+- 表情：`routes/stickers.ts`、`sticker-upload.ts`、`sticker-favorites.ts`、`stickers/`（服务 `service.ts`、统一解析与在线缓存飞轮 `resolve.ts`、构建、市场、迁移、兼容层）。在线源为 memecub，接口 `POST /api/stickers/resolve` 与 `/api/stickers/online/{status,search,import}`；详见 [dev_docs/sticker-system.md](dev_docs/sticker-system.md)。
 - Cowork：`routes/cowork.ts`、`cowork-projects.ts`、`cowork-schedules.ts`、`cowork-connectors.ts` 与 `services/cowork-*`。
 - 工作台：`routes/workspace.ts`、`routes/git.ts`、`routes/files.ts`、`routes/decks.ts`、`routes/code-index.ts`、`routes/doc-index.ts` 与 `services/workspace-*`、`services/git-service.ts`、`services/command-runner.ts`。
 - 可观测与安全：`routes/activity.ts`、`metrics-route.ts`、`metrics.ts`、`diagnostics.ts`（含只读 `GET /api/diagnostics/realtime-perf` 聚合最近 50 条实时链路性能记录，沿用 token 鉴权）、`error-collector.ts`、`health.ts`、`runtime-status.ts`、`audit-log.ts`、`transcripts.ts`、`auth.ts`、`middleware/{auth,rate-limit,request-log,loopback}.ts`、`security/credential-envelope.ts`。
@@ -129,7 +130,7 @@ web/src/main.tsx
   - `shared.ts`、`permission-write.ts`、`session-lifecycle.ts`、`interaction.ts`、`settings-permission.ts`、`plan-goal.ts`、`session-tree.ts`、`context-export.ts`
   - `create-session.ts`、`subscribe.ts`、`session-rpc.ts`、`runtime-host.ts`、`model-auth.ts`、`model-scope.ts`、`packages.ts`
 - Kernel：`pi-session`、`prompt`、`events`、`approval-gate`、`permission-decision`、`plan`、`goal`、`task-graph`、`mcp`、`model`、`tools`、`skills`、`subagent`、`extensions`、`plugin-models`、`opencode-zen`、`kilo-free`、`persona-prompt`、`engine-info`、`shell-availability`、`shell-health`、`path-policy`、`command-policy`、`at-files`、`project-paths`、`project-trust`、`agent-audit`、`session-catalog`、`session-import` 等。
-- 工具：`tools/` 包含 `browser`、`canvas`、`canvas-broker`、`deck`、`deck-broker`、`deck-pptx`、`deck-import`、`deck-templates.json`、`code`、`cowork`、`doc`、`memory`、`memory-doc`、`merge-memory`、`remember-memory`、`office`、`office-edit`、`ooxml`、`pptx`、`patch`、`rules`、`stickers`、`web`。
+- 工具：`tools/` 包含 `browser`、`canvas`、`canvas-broker`、`deck`、`deck-broker`、`deck-pptx`、`deck-import`、`deck-templates.json`、`code`、`cowork`、`doc`、`memory`、`memory-doc`、`merge-memory`、`remember-memory`、`office`、`office-edit`、`ooxml`、`pptx`、`patch`、`rules`、`stickers`（`send_meme` 极省常驻 schema；`promptEnabled:false` 时三表情工具不注册且 `stickerPrompt` 零注入，契约见 `kernel/persona-prompt.ts` 与 `kernel/tools.ts`）、`web`。
 - 引擎契约：`kernel/pi-contract.ts` 是 Maxma 引用 pi 名称的单一来源（导出符号、事件、工具、ThinkingLevel、provider api、settings 路径、RPC 方法、事件登记）。
 - 契约校验：`tests/pi-contract.test.ts`（对账已安装引擎）、`tests/engine-boundary.test.ts`（边界与版本/锁一致）、`tests/contract-snapshot.test.ts`（我方映射快照）。
 - 权限：四档 `read_only` / `ask` / `operate` / `auto` 在 kernel 内生效，语义见 [dev_docs/permission-modes.md](dev_docs/permission-modes.md)。
@@ -161,7 +162,7 @@ Bun 在 Windows 上，`db.prepare(sql)` 会让文件句柄存活到进程结束�
 
 - [dev_docs/build-and-artifacts.md](dev_docs/build-and-artifacts.md) — 构建流程、固定产物位置与验证（唯一事实源）
 - [dev_docs/design-system.md](dev_docs/design-system.md) — 材质、字号、动效、主题、守卫与交互约定
-- [dev_docs/sticker-system.md](dev_docs/sticker-system.md) — 表情存储、路由、工具、市场与迁移
+- [dev_docs/sticker-system.md](dev_docs/sticker-system.md) — 表情存储、L1–L3 混合检索、memecub 在线缓存飞轮、0 Token 开关、路由、工具、市场与迁移
 - [dev_docs/sticker-captions.md](dev_docs/sticker-captions.md) — 内置表情语义标注
 - [dev_docs/permission-modes.md](dev_docs/permission-modes.md) — 四档权限模式
 - [dev_docs/realtime-human-agent-collaboration.md](dev_docs/realtime-human-agent-collaboration.md) — Brief / Live steering / Review 协作协议

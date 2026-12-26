@@ -1,7 +1,7 @@
 # Maxma 表情系统
 
-> 基座：`yyh-001/dsh-meme` 0.1.85（MIT）。本仓为 **vendored source port**，不是 npm 依赖；
-> `bun-shared/dsh-meme/memes.ts` 保留上游核心逻辑，DSH 宿主绑定改为 Maxma adapter。
+> 基座：`yyh-001/dsh-meme`（MIT，存储格式 0.1.85；L1–L3 混合检索、同义词与曝光衰减移植自上游 v0.2.x 思路，MIT）。本仓为 **vendored source port**，不是 npm 依赖；
+> 在线梗图源接入 `liyupi/memecub`（代码 MIT，REST 免 Key 可用）；补充图库市场为 `yyh-001/dsh-meme-packs`。
 
 ## 1. 存储模型
 
@@ -23,6 +23,9 @@
 | `dsh-meme-user` | `<data>/stickers/packs/dsh-meme-user` | 上传/学图/收藏；市场更新不会碰它 |
 | `maxma_legacy_custom` | `<data>/stickers/packs/maxma_legacy_custom` | 旧 `data/config/stickers/custom` 的副本，`path=custom/<file>` |
 | 市场 pack | `<data>/stickers/packs/<id>` | 带 `.dsh-remote.json`，可整目录删除/更新 |
+| `maxma_online_cache` | `<data>/stickers/packs/maxma_online_cache` | 在线搜图自动落盘缓存库（含 `.online-cache.json` 缓存元数据与 `ATTRIBUTION.md` 来源/许可记录），首次入库自动加入 `settings.enabledPacks`，之后离线可搜 |
+
+检索与在线共享纯逻辑在 `bun-shared/dsh-meme/`：`search-hybrid.ts`（L1–L3 混合检索、softmax 无放回多样性采样、`ExposureTracker` 曝光追踪）、`synonyms.ts`（同义词组、`SCENE_BRIDGES` 场景桥与中文黑话桥）、`denoise.ts`（高频模板词剔除）、`candidate-ledger.ts`（`send_meme` 工具候选账本，原子 tmp+rename 写 `<data>/stickers/candidate-ledger.json`）、`online.ts`（memecub 搜索、每日额度、安全校验、去重落盘缓存飞轮）。
 
 内置索引由 `scripts/build-sticker-pack.ts` 生成：`bun run scripts/build-sticker-pack.ts`。构建器读取 `config/stickers/captions.json` 的 328 条离线语义标注；`captions.json` 比 `index.db` 新时自动重建。便携构建在复制 `config/stickers` 前强制重建，避免旧 `index.db` 进包。索引已存在时构建器在同一个 SQLite 文件里 `DELETE + INSERT` 复用文件，避免 Windows 上 `close()` 后立即 `rm` 的 `EBUSY`；只有文件缺失/损坏才删除重建。
 
@@ -47,6 +50,10 @@
 | POST | `/api/stickers/market/update` | 同上，用于已安装条目 |
 | POST | `/api/stickers/packs/install` | 兼容入口，语义同上 |
 | POST | `/api/stickers/packs/import` | multipart ZIP 导入 |
+| POST | `/api/stickers/resolve` | 统一批量解析标记：`{tokens, online?}` → 每 token `{found, packId, path, url, caption, ...}` |
+| GET | `/api/stickers/online/status` | 在线模式、额度 `{budget, used, remaining, date}`、缓存张数、是否已配 Key（不回传明文 Key） |
+| GET | `/api/stickers/online/search?q=&limit=` | 手动在线搜图（返回 memecub 结果与本地缓存状态；`onlineMode==='local'` 拒绝） |
+| POST | `/api/stickers/online/import` | 把选中的在线图下载落盘进 `maxma_online_cache`（同 URL 命中已有缓存返回 `cachedLocal:true` 并复用原路径） |
 | GET | `/api/stickers/packs/:id/export` | ZIP 下载；保留 index/manifest/图片 |
 | DELETE | `/api/stickers/packs/:id` | 只删带 `.dsh-remote.json` 的市场 pack |
 | POST | `/api/stickers/packs/:id/delete` | 同上（旧客户端别名） |
@@ -60,17 +67,46 @@
 
 管理接口必须 Token；`GET/HEAD` 图片和 `random/:category` 才免 Token。旧两段路由用保留前缀集合防止把 `packs/settings/market` 当分类泄露。
 
-## 3. Agent 工具与协议
+## 3. Agent 工具、混合检索与 Token 开关
 
-- `send_meme`：`tag/query/limit`，返回候选 `[表情: 描述]` 与 `details.hits`（绝对路径、pack、tag、caption）。无命中返回 `ok:false + tags`，不随机塞图。
-- `learn_meme`：`attachmentId/imageUrl/sourcePath`，≤8MB，魔数嗅探 jpg/png/gif/webp，写 `dsh-meme-user`；未给 tag 默认 `daily` 并提示改分类。语义描述由调用方通过 `caption/keywords` 提供；不内置视觉模型，避免未配置时偷偷调用外部服务。
-- `meme_list`：只读清单，`q/tag/packId/limit`。
-- `meme_update`：`path/tag/caption/keywords`；内置 pack 拒绝编辑；只改 `index.db`。
-- `get_sticker`：保留旧分类语义，仅扫描旧 `config/stickers`；不再进系统提示词。
+### 3.1 工具面与开关（`promptEnabled`）
 
-提示词由 `persona-prompt.ts` 的 `stickerPrompt` 动态注入：从 `data/stickers/settings.json` 读 `promptEnabled/enabledPacks/sendGear`，协议为半角 `[表情: 描述]`，并列出启用图库的真实 tag。
+`promptEnabled`（默认 `true`）是「AI 主动发表情总开关」，在侧车同时控制工具注册与提示词注入：
 
-前端渲染：`StickerRichText` 把正文按 `[表情: ...]` / `<sticker:...>` 切分；`stickerUtils` 先 caption 精确、再 tag/中文映射、再 keywords、最后 caption 子串；未命中保留原文。旧 `<sticker:...>` 与旧 `[表情包:分类]` 双读。
+- **关闭（0 Token 注入纯手动模式）**：`buildPiCustomTools`（`kernel/tools.ts` 经 `isStickerAiEnabled()` 判断）**完全不注册** `send_meme`/`meme_list`/`meme_manage`——既不进默认活动工具 schema，也不进 `tool_search` 的 `getToolDefinition` 目录；`stickerPrompt` 返回 `""`（0 专属提示词），`capabilitiesBlock` 的 deferred 名单同步剔除 `meme_list,meme_manage`；`runSendMeme` 防御性返回 `details:{ok:false, disabled:true}`；后端 `/api/stickers/resolve` 的 `allowOnline` 强制为 `false`（模型正文若仍出现标记，只做本地离线解析，**0 外部请求、0 自动下载**）。
+- **开启（默认极省 Token 档）**：
+  - `stickerPrompt` 压成一段极省文本（实测正文约 47 字，含档位短语与分隔预算 ≤70 字符）：`## 表情` + `直写[表情: 摸鱼中]等短语（[表情: 开心]会轮换），勿写路径；${gearHint}。`（`gearHint`：`off`→`仅点名时发`、`always`→`每轮最多1个`、`active`→`气氛到位多发`、默认→`严肃话题少发`）。教模型**直接写内联 `[表情: 短语]`** 交给本地解析器出图，不再引导「先调 send_meme 抄候选描述」，省掉一次工具往返带来的整轮输入重发 + 工具结果输出 Token（这才是大头）。保留字面量 `[表情: 开心]` 契约。
+  - `send_meme` 是唯一常驻（非 deferred）的表情工具，description 精简为「按语境找表情包，把返回的 [表情: 描述] 写进回复。」，`parameters` 只含短描述（`tag`「情绪标签」、`query`「场景短语，如摸鱼」、`limit`），实测 `{name,description,parameters}` JSON 为 **261 字符**。它走 `searchLocalHybrid`（L1–L3 跨库混合检索 + 温度多样性采样）→ 本地无好图且允许在线时走 memecub 在线搜图与落盘缓存；返回 `details.ok`（未命中 `ok:false`，不乱塞图），候选展示时写 `sendExposure` 曝光并记录候选账本 `recordToolCandidates`。
+  - `meme_list` 与 `meme_manage` 在 `capability-registry.ts` 标 `deferred:true`（不进默认常驻工具 schema，仅由 `tool_search` 按需加载，`kernel-bridge.test.ts` 锁定该契约）。`meme_update` 与 `learn_meme` 是 `meme_manage` 的 action。
+- **Token 预算实测（`scripts/token-budget-probe.mjs`）**：`tool.totalChars` 由 4876 降至 **4738**，`systemPrompt.chars` 由 4205 降至 **4116**，已用 `scripts/check-token-budget.mjs --write` 收紧基线。独立同环境 A/B（同一 `dataDir` 切换 `promptEnabled`）实测：关闭相比开启，系统提示词再少 **70 字符**（表情段及分隔 + deferred 名单中的 `,meme_list,meme_manage`），常驻工具 schema 再少 **261 字符**（`send_meme`），合计每轮减少 **331 字符** 表情专属上下文注入。
+- **生效边界（诚实口径）**：侧车 `customTools` 与 `appendSystemPromptOverride` 只在 `createMaxmaSession` 建会话时装配一次。刻意**不做每轮动态切换**，否则会打穿 KV 前缀缓存导致缓存未命中按全价计费（反而更贵）。因此开关**在新开会话/重开会话后生效**（设置本身立即持久化到 `<data>/stickers/settings.json`）。用户自选人格文件（如 `SOUL.饱饱.md` 中自带的「表情包按气氛穿插」台词）属于用户人格设定，不强行篡改；模型自发写几个 `[表情:…]` 字只产生极少输出 token 且本地直接出图，不调用工具。
+- **手动与在线图片来源互不烧模型 Token**：
+  - 手动表情选择器插入标记、手动在线搜图与气泡内出图**任何开关状态下都不消耗模型 Token**。选择器「在线搜图」只消耗 memecub 搜索额度；`onlineMode:'local'`（纯离线）时选择器隐藏在线 tab。
+  - `onlineMode`（`local` 纯离线 / `hybrid` 离线+在线（默认）/ `online` 优先在线）只是**图片来源策略**，不额外增加模型 Token。`StickerSettings` 新增可选字段 `onlineApiKey`（默认空，免 Key 可用）、`onlineDailyBudget`（默认 0=自动：免 Key 保守 18 次/天，配 Key 默认 150 次/天）。
+- `get_sticker`：保留旧分类语义，仅扫描旧 `config/stickers`；不进系统提示词。
+
+### 3.2 混合检索与「真人感」来源
+
+- **L1–L3 混合检索（`search-hybrid.ts`）**：多字段 BM25 式加权（`caption:3.0, ocrText:2.6, fileName:2.5, useWhen:2.2, keywords:1.5, tag:0.8`）+ dis_max + IDF 逆文档频率 + `synonyms.ts` 同义词扩展（权重 0.55，含场景桥 `SCENE_BRIDGES` 与中文黑话桥如「蚌埠住了」映射笑梗/无语语境）+ `denoise.ts` 高频模板词降噪 + 2-gram 软回退；`sampleWithDiversity` 用温度 0.28 softmax 无放回采样并做跨库多样性，`ExposureTracker` 追踪曝光衰减冷门图/防连发同图。质量门要求 `directHits>0 || synonymHits>0 || bestPerToken>=1.5`（`LexicalHit.synonymHits` 字段让「关键词同义词桥接」得分约 0.825 的词不被误杀）。
+- **统一解析链（`bun-backend/src/stickers/resolve.ts` `resolveStickerTokens`）**：① 精确 `packId/rel`（含 `memes/...` 相对路径）直解 → ② `onlineMode==='online'` 且非纯情绪词优先在线 → ③ `candidate-ledger.json` 工具候选账本消歧（同名 caption 找到模型看到的那一张）→ ④ caption 精确匹配（避开近期已发）→ ⑤ 本地 L1–L3 混合检索（过质量门）→ ⑥ `allowOnline` 时 memecub 在线搜并下载落盘进 `maxma_online_cache` → ⑦ 仅已知纯情绪词给同桶非近期兜底；完全未知短语离线返回 `found:false`，不乱塞 daily 图。实测 `开心` 连抽 6 次返回 6 张不同图。
+
+### 3.3 在线源（memecub）安全、额度与缓存飞轮
+
+- 接口 `https://memecub.com/api/v1/search`（JSON 顶层键为 **`data` 数组**）；可选 Bearer API Key；CDN 图片域 `gpic.code-nav.cn`。
+- 额度：24h 正缓存 / 15min 负缓存命中不扣当日额度；缓存未命中先预扣 `usage.searches` 并原子写盘再发请求，防并发超扣；记录于 `.online-cache.json`。
+- 内容与网络安全：过滤 `profane===true`；图片请求仅 HTTPS、空端口或 443、无 userinfo，主机白名单 `code-nav.cn`/`.code-nav.cn`/`memecub.com`/`.memecub.com`；手动跟随重定向 ≤2 跳且每跳重新校验白名单；`dns.lookup` 要求全部解析结果为公网 IP（结果缓存 5 分钟，`skipDnsCheck:true` 仅供单测）；下载上限 8MB；校验 PNG/JPG/GIF/WebP 魔数与图片尺寸 ≤4096。`license.code==='web'` 的条目 `commercial_use:false`，因此缓存包写 `ATTRIBUTION.md` 记录来源 URL 与许可字段供核对。
+- 飞轮：首次下载落盘调用 `noteOnlinePackIndexed()` 失效本地 store 缓存，并把 `maxma_online_cache` 并入 `settings.enabledPacks`——在线梗图从此作为本地离线图参与 L1–L3 检索与手动选择。
+
+### 3.4 前端选择、流式解析与气泡渲染
+
+- **协议双格式兼容**：模型正文写半角 `[表情: 短语]` 或 `<sticker:...>`；选择器点击插入**精确路径标记** `[表情: packId/rel]`（兼容官方驱动 `[表情:` 计数断言与 TTS 剥离正则），`stickerUtils` 与后端 `/resolve` 顶部对精确路径快路径直解，彻底避免「点 A 发 B」。图片 URL 统一由 `stickerImageSrc(meme)` 拼 `/api/stickers/file/<encPackId>/<encRel>`（修复含斜杠 `path` 的三段路径被旧组件当 category 拼错 404）。
+- **流式原位解析（`web/src/utils/stickerTurnSync.ts`）**：`scheduleTurnStickerResolve(turn, sid, force)` 150ms 节流，只在当前 `turn.finalAnswer` 上按正则原位替换已解析 marker（不再用异步旧快照覆盖新流入 token），有变化才触发 store `touch` 与 `flushPersistTurns`；`turnEvents.ts` 的 token 事件与 `done` 共用该入口。
+- **行内与独立行分流（`Sticker.tsx` / `StickerRichText.tsx`）**：`Sticker` 新增可选 `size?: 'large' | 'inline'`（默认 `'large'` 96px，保持公共默认值不变）；`StickerRichText` 计算 token 所在行 `prevTail`/`nextHead`：独占整行用 `<span className="block w-fit py-1">` 包 `large`，夹在句中则用 `size="inline"`（`h-8` 32px 高、`w-auto`、`max-w-12`、`verticalAlign:-0.35em`）紧贴文字，避免 96px 大图把「再送你一个」拦腰拆断句。保留 `resolveStickerToken` 导出与 `web/tests/stickerProtocol.test.ts` 断言。
+- **选择器（`StickerPicker.tsx`）**：
+  - 紧凑三行 chrome：搜索行（自动聚焦 `input[aria-label="搜索表情"]`）；本地/在线 tab 行（右侧显示 `今日剩余 X/Y 次`，`onlineMode==='local'` 隐藏在线 tab）；图库 `<select aria-label="选择图库">` + 单行横滑中文情绪标签（`MOOD_LABELS` happy→开心 等，中文键值与 `bun-shared/sticker-moods.ts` 由 `sticker-moods.test.ts` 锁定一致，前端不 import `bun-shared`）。
+  - 视口自动翻转定位：`useLayoutEffect` 以定位父容器（输入器上方容器）`getBoundingClientRect()` 计算上下可用空间（上方 <380 且下方更大则向下弹，否则向上弹），根容器 inline `maxHeight` 夹在 `220–440`，结果网格 `min-h-0 flex-1 overflow-y-auto` 内部滚动——修复空会话 hero 居中时向上弹到 `top≈-198px` 遮挡顶栏「关闭会话」按钮、导致真实触控点击失败的问题。
+  - 键盘契约：本地表情按钮显式 `onKeyDown` 处理 Enter/Space（`e.nativeEvent.isComposing || e.keyCode === 229` 直接忽略）——既让 Electron `sendInputEvent` 下 Enter 可靠插入，也防止中文输入法候选窗按回车误发表情。侧向预览 `sideRight` 时贴右侧不遮搜索框。空态无英文 tag/热词墙，热词仅留在在线 tab 空态。
+- **管理面板（`StickerManagerDialog.tsx`）**：标题 `表情图库管理`，顶部显眼「AI 主动发表情」Switch（`aria-label="AI 主动发表情开关"`，`aria-checked` 可测）+「极省 Token 档」/「0 Token 注入 · 纯手动」徽标 + 一键预设「一键 0 Token 纯手动」（`promptEnabled:false, onlineMode:'local'`）与「恢复极省混合模式」（`promptEnabled:true, onlineMode:'hybrid'`）+ KV 前缀缓存生效说明。下方「表情来源模式（不增加模型 Token）」三模式按钮、memecub Key/额度配置、图库列表、市场（打开自动加载；preview 优先改写 `cdn.jsdelivr.net/gh/<owner>/<repo>@<branch>/<path>` 规避本机 `raw.githubusercontent.com` 503，失败回退原 raw URL 再回首字占位；「一键推荐图库」`RECOMMENDED_PACK_IDS`）与底部「发送与显示」（不再重复 `promptEnabled` Switch，`sendGear` 在 AI 关闭时禁用）。布局全部 `grid-cols-[minmax(0,1fr)]` + `min-w-0` 防 Grid 默认 auto 轨道被 nowrap 文本撑破，只保留外层 `max-h-[65vh]` 单一纵向滚动。
 
 ## 4. 市场与 ZIP
 
@@ -140,15 +176,19 @@ ZIP 边界：≤200MB、解压≤300MB、条目≤5000、压缩比≤100、拒�
 ## 7. 测试入口
 
 ```powershell
-cd bun-backend; bun test
+cd bun-backend; bun test; bun x tsc --noEmit
 cd bun-sidecar; bun test; bun x tsc --noEmit
-cd web; bun run typecheck; bun test; bun run build; bun run lint:colors; bun run lint:spacing
-cd ..; bun run scripts/build-sticker-pack.ts
+cd web; npx tsc --noEmit; bun test; npm run build; npm run lint; npm run lint:colors; npm run lint:spacing
+cd ..; node scripts/check-file-size-budget.mjs; node scripts/check-type-budget.mjs
+node scripts/check-no-purple.mjs; node scripts/check-contrast.mjs; node scripts/check-accent-text.mjs
+bun scripts/check-token-budget.mjs          # 基线收紧才用 --write，绝不因超支而抬基线
+bun scripts/verify-ui-stickers.mjs          # 更新本地像素基线加 --update-baseline（仅确认视觉改动属预期后）
 bun scripts/audit-sticker-licenses.ts --strict
-bun scripts/verify-ui-stickers.mjs
-cmd /c build-portable.bat
-.\build\portable-smoke-test.ps1 -PortableDir 'dist\web-portable' -SeedDefaults -Port 8012
-.\build\portable-smoke-test.ps1 -PortableDir 'dist\electron-portable\win-unpacked\resources\maxma' -SeedDefaults -Port 8011
 ```
 
-界面截图输出到 `artifacts/visual/sticker-current/`（设置 `UI_KEEP_SHOTS=1`），基线在 `artifacts/visual/sticker-baseline/`，两者都在 `.gitignore` 忽略的 `artifacts/` 下。
+专项测试文件：
+- `bun-shared` / 侧车：`sticker-hybrid-search.test.ts`（混合检索/多样性/黑话桥）、`sticker-online-cache.test.ts`（缓存额度与安全校验）、`stickers-send-online.test.ts`（`send_meme` 在线兜底）、`sticker-ai-toggle.test.ts`（0 Token 开关工具零注册/零提示词/极省字符断言）。
+- 后端：`stickers-resolve-online.test.ts`（统一解析链/在线额度设置路由）、`stickers-ai-toggle.test.ts`（`promptEnabled:false` 时 `/resolve` 0 外部请求且本地仍可解）。
+- 前端：`tests/stickerProtocol.test.ts`（含 `packId/rel` 精确标记解析）、官方 `scripts/verify-ui-stickers.mjs` + `scripts/_ui-sticker-driver.cjs` 真实 Electron 驱动（焦点/Tab/Escape、≥4 图加载、触控插入、Enter 插入、双指捏合、IME 组合输入、管理面板、dark/light/narrow 像素回归，2% 阈值）。
+
+最近一轮实测：侧车 `bun test` **838 pass / 0 fail**（1 项 POSIX 权限用例按平台跳过）、后端 **845 pass / 0 fail**、前端 **813 pass / 0 fail**，三端 `tsc --noEmit` 全 0，上述守卫全 0，`verify-ui-stickers.mjs` 严格像素回归 exit 0。真实 memecub 端到端另在临时 `MAXMA_DATA_DIR` 下实测通过（搜索 ~467ms HTTP 200、落盘 GIF/JPG 200、二次导入去重、`maxma_online_cache` 自动进启用图库、气泡与在线 tab 真实出图，`consoleErrors=[]`）。
