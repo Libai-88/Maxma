@@ -386,6 +386,7 @@ ipcMain.handle("maxma:pick-path", async (_event, kind) => {
   return { path: WORKSPACE };
 });
 ipcMain.handle("maxma:reveal-path", async () => undefined);
+ipcMain.handle("maxma:companion:broadcast-session", async () => ({ ok: true }));
 ipcMain.handle("maxma:open-path", async (_event, pathValue) => {
   assertOpenableHtml(pathValue);
   return undefined;
@@ -1474,10 +1475,12 @@ app.whenReady().then(async () => {
     await waitFor(win, `document.querySelector('[data-workbench-pane="files"] [data-split-frame="true"]')?.dataset.splitMode === "split"`, "Esc 退出预览专注");
     result.checks.filesLayout = { before: splitBefore, focus: previewFocusState };
 
-    // 键盘调整宽度（分隔条聚焦后 ← 加宽 24）
-    const widthBefore = await js(win, `document.querySelector('aside[aria-label="工作台"]').offsetWidth`);
-    await pressKeyOn(win, '[aria-label="调整工作台宽度"]', "ArrowLeft");
-    const widthAfter = await js(win, `document.querySelector('aside[aria-label="工作台"]').offsetWidth`);
+    const resizeHandle = '[aria-label="调整工作台宽度"]';
+    const widthValue = `Number(document.querySelector('${resizeHandle}').getAttribute('aria-valuenow'))`;
+    await pressKeyOn(win, resizeHandle, "Home");
+    const widthBefore = await js(win, widthValue);
+    await pressKeyOn(win, resizeHandle, "ArrowLeft");
+    const widthAfter = await js(win, widthValue);
     if (widthAfter <= widthBefore) throw new Error(`键盘调宽失败：${widthBefore} → ${widthAfter}`);
     result.checks.resize = { before: widthBefore, after: widthAfter };
 
@@ -2049,6 +2052,26 @@ app.whenReady().then(async () => {
     await clickTab(win, "文件");
     await waitBrowser((state) => state.visible === false, "切换 tab 隐藏浏览器");
     result.checks.tabHidesBrowser = true;
+
+    win.setContentSize(1024, 900);
+    const workbench = `document.querySelector('aside[aria-label="工作台"]')`;
+    const overlay = `${workbench}?.dataset.narrowOverlay === "true" && document.querySelector('.chat-column')?.inert`;
+    await waitFor(win, overlay, "1024 宽窗口展开侧栏时工作台覆盖对话");
+    await js(win, `document.querySelector('button[aria-label="收起侧栏"]').focus()`);
+    await clickButton(win, `(button) => button.getAttribute("aria-label") === "收起侧栏"`);
+    await waitFor(
+      win,
+      `${workbench}?.dataset.narrowOverlay === "false" && document.querySelector('.chat-column')?.clientWidth >= 620 && ` +
+        `!document.querySelector('.chat-column')?.inert && document.activeElement?.getAttribute("aria-label") === "展开侧栏"`,
+      "1024 宽窗口收起侧栏后恢复并排，保留对话宽度和侧栏焦点",
+    );
+    await clickButton(win, `(button) => button.getAttribute("aria-label") === "展开侧栏"`);
+    await waitFor(
+      win,
+      `${overlay} && document.activeElement?.getAttribute("aria-label") === "收起侧栏"`,
+      "重新展开侧栏时工作台恢复覆盖，侧栏保留焦点",
+    );
+    result.checks.sidebarAwareWorkbench = true;
 
     // 768 窄窗不横向溢出
     win.setSize(768, 900);

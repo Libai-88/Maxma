@@ -59,6 +59,7 @@ const PANE_COMPONENTS = new Map(
   WORKBENCH_PANES.map((pane) => [pane.id, memo(lazy(pane.load))] as const),
 )
 const POPOUT_SUPPORTED: ReadonlySet<WorkbenchTab> = POPOUT_PANE_SET
+const MIN_DOCKED_CHAT_WIDTH = 620
 
 const dockFloatingAction = () => useWorkbenchStore.getState().dockFloatingPane()
 
@@ -141,8 +142,8 @@ interface WorkbenchHostProps {
   onDecisionAction?: (payload: WorkbenchDecisionPayload) => boolean | void
 }
 
-function clampWidth(value: number): number {
-  return Math.min(WORKBENCH_MAX_WIDTH, Math.max(WORKBENCH_MIN_WIDTH, Math.round(value)))
+function clampWidth(value: number, maxWidth: number): number {
+  return Math.min(maxWidth, Math.max(WORKBENCH_MIN_WIDTH, Math.round(value)))
 }
 
 function prefersReducedMotion(): boolean {
@@ -172,8 +173,10 @@ export const WorkbenchHost = memo(function WorkbenchHost({ isOpen, onArtifactAct
   const [viewport, setViewport] = useState<ViewportSize>(() => (
     typeof window === 'undefined' ? { width: 1440, height: 960 } : { width: window.innerWidth, height: window.innerHeight }
   ))
+  const [layoutWidth, setLayoutWidth] = useState<number | null>(null)
   const paneRef = useRef<HTMLElement>(null)
-  const dragRef = useRef<{ startX: number; startWidth: number; current: number; maxIntent: boolean } | null>(null)
+  const wasOpenRef = useRef(false)
+  const dragRef = useRef<{ startX: number; startWidth: number; current: number } | null>(null)
   const flipRef = useRef<DOMRect | null>(null)
   const hasDesktopBridge = typeof window !== 'undefined' && Boolean(window.maxmaDesktop?.pickPath)
   const hasBrowser = typeof window !== 'undefined' && Boolean(window.maxmaDesktop?.browser)
@@ -217,23 +220,58 @@ export const WorkbenchHost = memo(function WorkbenchHost({ isOpen, onArtifactAct
   const mountedTabs = isOpen
     ? (openTabs.includes(activeTab) ? openTabs : [...openTabs, activeTab])
     : []
-  const maxDockWidth = Math.min(WORKBENCH_MAX_WIDTH, Math.max(WORKBENCH_MIN_WIDTH, viewport.width - 620))
+  const availableDockWidth = (layoutWidth ?? viewport.width) - MIN_DOCKED_CHAT_WIDTH
+  const maxDockWidth = clampWidth(availableDockWidth, WORKBENCH_MAX_WIDTH)
   const width = Math.min(dragWidth ?? storedWidth, maxDockWidth)
-  const narrowOverlay = viewport.width < 1000
+  const narrowOverlay = viewport.width < 1000 || availableDockWidth < WORKBENCH_MIN_WIDTH
   const fullBleed = maximized || narrowOverlay
   const canPopout = canPopoutBridge && POPOUT_SUPPORTED.has(activeTab)
   const dragging = dragWidth !== null
 
+  useLayoutEffect(() => {
+    const layout = paneRef.current?.parentElement
+    if (!layout) return
+    const measure = () => setLayoutWidth(layout.clientWidth)
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(layout)
+    return () => observer.disconnect()
+  }, [])
+
+  const clearResize = useCallback(() => {
+    dragRef.current = null
+    if (resizeFrameRef.current) window.cancelAnimationFrame(resizeFrameRef.current)
+    resizeFrameRef.current = 0
+    pendingWidthRef.current = null
+    setDragWidth(null)
+    setDragMaxIntent(false)
+    document.body.style.cursor = ''
+  }, [])
+
+  useLayoutEffect(() => {
+    if ((!isOpen || fullBleed) && dragRef.current) clearResize()
+  }, [isOpen, fullBleed, clearResize])
+
   useEffect(() => {
+    const wasOpen = wasOpenRef.current
+    wasOpenRef.current = isOpen
     if (!isOpen || !fullBleed) return
-    const chat = paneRef.current?.previousElementSibling
-    if (!(chat instanceof HTMLElement)) return
+    const pane = paneRef.current
+    const chat = pane?.previousElementSibling
+    if (!pane || !(chat instanceof HTMLElement)) return
     const previous = document.activeElement
     chat.inert = true
-    paneRef.current?.querySelector('button')?.focus()
+    const needsFocus = !wasOpen || chat.contains(previous) || previous === document.body
+    if (needsFocus && !pane.contains(previous)) pane.querySelector('button')?.focus({ preventScroll: true })
     return () => {
       chat.inert = false
-      if (previous instanceof HTMLElement && previous.isConnected) previous.focus({ preventScroll: true })
+      const focus = document.activeElement
+      if (focus !== document.body && (!pane.inert || !pane.contains(focus))) return
+      if (previous instanceof HTMLElement && previous !== document.body && previous.isConnected && !pane.contains(previous)) {
+        previous.focus({ preventScroll: true })
+      } else if (!pane.inert) {
+        pane.querySelector<HTMLButtonElement>('button[aria-label="命令面板"]')?.focus({ preventScroll: true })
+      }
     }
   }, [isOpen, fullBleed])
 
@@ -296,10 +334,7 @@ export const WorkbenchHost = memo(function WorkbenchHost({ isOpen, onArtifactAct
       if (event.key !== 'Escape') return
       if (dragRef.current) {
         event.preventDefault()
-        dragRef.current = null
-        setDragWidth(null)
-        setDragMaxIntent(false)
-        document.body.style.cursor = ''
+        clearResize()
         return
       }
       if (paletteOpen || pickerOpen) return
@@ -342,7 +377,7 @@ export const WorkbenchHost = memo(function WorkbenchHost({ isOpen, onArtifactAct
     }
     window.addEventListener('keydown', keyDown)
     return () => window.removeEventListener('keydown', keyDown)
-  }, [isOpen, paletteOpen, pickerOpen, activeTab, narrowOverlay])
+  }, [isOpen, paletteOpen, pickerOpen, activeTab, narrowOverlay, clearResize])
 
   useEffect(() => {
     return () => {
@@ -399,7 +434,7 @@ export const WorkbenchHost = memo(function WorkbenchHost({ isOpen, onArtifactAct
     if (maximized || narrowOverlay || dragging) return
     event.preventDefault()
     event.currentTarget.setPointerCapture(event.pointerId)
-    dragRef.current = { startX: event.clientX, startWidth: width, current: width, maxIntent: false }
+    dragRef.current = { startX: event.clientX, startWidth: width, current: width }
     document.body.style.cursor = 'col-resize'
     setDragWidth(width)
     setDragMaxIntent(false)
@@ -410,8 +445,7 @@ export const WorkbenchHost = memo(function WorkbenchHost({ isOpen, onArtifactAct
     if (!drag) return
     const raw = drag.startWidth + (drag.startX - event.clientX)
     const intent = raw >= maxDockWidth + WORKBENCH_MAXIMIZE_PULL
-    drag.maxIntent = intent
-    const snapped = snapWorkbenchWidth(clampWidth(raw))
+    const snapped = clampWidth(snapWorkbenchWidth(raw), maxDockWidth)
     drag.current = snapped
     setDragMaxIntent((current) => (current === intent ? current : intent))
     pendingWidthRef.current = snapped
@@ -426,25 +460,14 @@ export const WorkbenchHost = memo(function WorkbenchHost({ isOpen, onArtifactAct
   function endResize(event: ReactPointerEvent<HTMLDivElement>, cancelled = false) {
     const drag = dragRef.current
     if (!drag) return
-    dragRef.current = null
-    if (resizeFrameRef.current) {
-      window.cancelAnimationFrame(resizeFrameRef.current)
-      resizeFrameRef.current = 0
-    }
-    pendingWidthRef.current = null
+    clearResize()
     if (event.currentTarget.hasPointerCapture(event.pointerId)) {
       event.currentTarget.releasePointerCapture(event.pointerId)
     }
-    setDragWidth(null)
-    setDragMaxIntent(false)
-    document.body.style.cursor = ''
     if (cancelled) return
-    if (drag.maxIntent) {
-      useWorkbenchStore.getState().setWidth(drag.current)
-      toggleMaximizedAnimated()
-      return
-    }
-    useWorkbenchStore.getState().setWidth(drag.current)
+    useWorkbenchStore.getState().setWidth(Math.min(drag.current, maxDockWidth))
+    const raw = drag.startWidth + (drag.startX - event.clientX)
+    if (raw >= maxDockWidth + WORKBENCH_MAXIMIZE_PULL) toggleMaximizedAnimated()
   }
 
   const commands: PaletteCommand[] = useMemo(() => [
@@ -554,7 +577,7 @@ export const WorkbenchHost = memo(function WorkbenchHost({ isOpen, onArtifactAct
           dragging && 'select-none',
           fullBleed && !narrowOverlay && !isOpen && 'hidden',
         )}
-        style={fullBleed ? undefined : { width: isOpen ? width : 0 }}
+        style={fullBleed ? undefined : { width: isOpen ? width : 0, maxWidth: `calc(100% - ${MIN_DOCKED_CHAT_WIDTH}px)` }}
         aria-label="工作台"
         inert={!isOpen}
         data-maximized={maximized ? 'true' : 'false'}
@@ -569,7 +592,7 @@ export const WorkbenchHost = memo(function WorkbenchHost({ isOpen, onArtifactAct
             aria-orientation="vertical"
             aria-label="调整工作台宽度"
             aria-valuemin={WORKBENCH_MIN_WIDTH}
-            aria-valuemax={WORKBENCH_MAX_WIDTH}
+            aria-valuemax={maxDockWidth}
             aria-valuenow={Math.round(width)}
             tabIndex={0}
             title="拖动调整宽度，双击最大化；聚焦后可用 ←/→ 调整，Esc 取消拖动"
@@ -577,18 +600,20 @@ export const WorkbenchHost = memo(function WorkbenchHost({ isOpen, onArtifactAct
             onPointerMove={moveResize}
             onPointerUp={(event) => endResize(event, false)}
             onPointerCancel={(event) => endResize(event, true)}
+            onLostPointerCapture={(event) => endResize(event, true)}
             onDoubleClick={toggleMaximizedAnimated}
             onKeyDown={(event) => {
               if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
                 event.preventDefault()
                 const delta = event.key === 'ArrowLeft' ? 24 : -24
-                useWorkbenchStore.getState().setWidth(width + delta)
+                const nextWidth = clampWidth(width + delta, maxDockWidth)
+                if (nextWidth !== width) useWorkbenchStore.getState().setWidth(nextWidth)
               } else if (event.key === 'Home') {
                 event.preventDefault()
                 useWorkbenchStore.getState().setWidth(WORKBENCH_MIN_WIDTH)
               } else if (event.key === 'End') {
                 event.preventDefault()
-                useWorkbenchStore.getState().setWidth(WORKBENCH_MAX_WIDTH)
+                useWorkbenchStore.getState().setWidth(maxDockWidth)
               } else if (event.key === 'Enter' || event.key === ' ') {
                 event.preventDefault()
                 toggleMaximizedAnimated()
