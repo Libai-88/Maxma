@@ -164,11 +164,12 @@ House palette 是 **Graphite 石墨**，默认 `graphite-dark`。共十套家族
 
 ### 2.7 动效
 
-- 时长：120ms 颜色，180ms 小位移，240ms 浮层进入。
-- 只动 `transform` 与 `opacity`；不做整页 fade-up、不做 section 级入场。
-- 必须尊重 `prefers-reduced-motion: reduce`（全局 kill switch）。
+- 时长：120ms 颜色，180ms 小位移退场，240ms 浮层进入；按压回弹与共享胶囊走阻尼谐振子弹簧（零初速起步、轻吸归位，不猛蹿）。
+- 位置/缩放与透明度优先走 `transform`/`opacity`（按压回弹用独立 `scale` 属性）；同一列表/分段内的当前项高亮用共享 `layoutId` 胶囊真滑动，字重保持恒定不跳 400↔500；不做整页 fade-up、不做 section 级入场。
+- 浮层进退场 CSS 时长 ≤180ms 且小于 Presence 卸载时长 200ms；全屏弹窗遮罩不做 blur 与 opacity 叠加动画。
+- 必须尊重 `prefers-reduced-motion: reduce`（全局 kill switch；`useReducedMotion` 下胶囊退化 duration:0）。
 - 必须尊重 `prefers-reduced-transparency: reduce`：玻璃退回不透明纸/墨，层级不丢。
-- 过渡统一 `--nd-ease: cubic-bezier(0.2, 0, 0, 1)`。
+- 常规颜色/位移过渡仍可用 `--nd-ease: cubic-bezier(0.2, 0, 0, 1)`，弹性场景统一用 `--ease-spring-*`。
 
 ### 2.8 密度
 
@@ -325,3 +326,4 @@ House palette 是 **Graphite 石墨**，默认 `graphite-dark`。共十套家族
 | v3.2 | 2026-12-26 | 新增 Graphite 石墨家族并设为默认（2.8.28）：冷中性灰阶拉开页面/纸面/浮层层次，强调色改清亮蓝，发丝线 13%→15%、卡片边框不再二次衰减，解决「一整块发糊的黑」与暖棕旧气；生成式 UI 组件卡面化；其余五套家族不变 |
 | v3.3 | 2026-12-26 | 新增 4 套年轻向新潮家族（薄荷苏打/落日橘子/蜜桃电波/深海荧光）共 8 组配色，家族扩至 10 套 20 组（默认仍石墨深色）；外观页改为画廊优先 + 真界面缩略卡 + 不落盘试穿栏（Esc/离开还原）+ 筛选与随机灵感 + Alt+T 与命令面板换肤 + 默认学习样张；主题切换加 View Transition 打断兜底与跨入口状态广播 |
 | v3.4 | 2026-12-26 | 方案 A 落地（2.8.30）：4 套自研 youth 色板替换为 Catppuccin（猫咖奶泡）、Rosé Pine（雾玫瑰）、Ayu（琥珀暖阳，深色取 Mirage）、Vitesse（森屿极简）官方 MIT 色板，旧 ID 保留明暗自动迁移；实心按钮 `--primary` 与图标文字 `--brand` 解耦，Ayu Light 主按钮恢复官方亮琥珀金 `#F29718` 配深咖字；逐族覆盖 `--nd-surface` 三层纸面并解算 quiet/faint 对比，修正暗色小字发糊；逐族指定无紫中点渐变 |
+| v3.5 | 2026-12-26 | 动效物理化与形态丝滑收口（2.8.31）：引入 motion 共享布局胶囊（侧栏/分段控件）与全局 WAAPI 按压弹簧，弹簧曲线 `--ease-spring-*` 接入 Presence；三形态改固定舞台等比缩放 + 零初速阻尼谐振子曲线（修掉弹弓猛蹿与 ζ=1 NaN 瞬跳），中途打断原地接管零瞬移 |

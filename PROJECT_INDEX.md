@@ -2,7 +2,7 @@
 
 > 本文件是项目唯一索引，记录现行结构、入口、契约与命令，不记录历史验收或发布流水。
 > 改动触及目录结构、入口、契约、命令、版本或文档清单时，同步更新本文。
-> 当前版本：`v2.8.17`（`version.py`）。架构总览见 [docs/00-当前架构.md](docs/00-当前架构.md)，构建与产物位置见 [dev_docs/build-and-artifacts.md](dev_docs/build-and-artifacts.md)。
+> 当前版本：`v2.8.31`（`version.py`）。架构总览见 [docs/00-当前架构.md](docs/00-当前架构.md)，构建与产物位置见 [dev_docs/build-and-artifacts.md](dev_docs/build-and-artifacts.md)。
 
 ## 入口
 
@@ -71,7 +71,7 @@ web/src/main.tsx
 - 模型页：`views/ProvidersView.tsx` 只做拼装；状态与请求在 `hooks/useProvidersPage.ts`；展示组件在 `components/providers/`（Runway 行、添加来源、创建表单、授权、高级设置）；预设与模型范围纯函数在 `lib/providerPresets.ts`、`lib/providerScope.ts`。
 - 生成式 UI：`genui/` 包含 `library.tsx`（组件/动作白名单与 schema 提示词）、`segments.ts`（围栏切分与存在性判断）、`ChatGenUiBlock.tsx`、`actionHandler.ts`、`dataSources.ts`、`ChartView.tsx`、`chartGeometry.ts`。
 - 样式层顺序在 `index.css` 固定：
-  1. `solid-glass.css` — 基础 token、材质、动效、层级
+  1. `solid-glass.css` — 基础 token、材质、动效（含 `--ease-spring-gentle/snappy/bounce` 弹簧曲线 token）、层级
   2. `theme-palettes.css` — 十套主题家族（4 youth + 6 classic）× 浅/深共 20 组语义 token
   3. `night-desk.css` — 默认纸面材质覆盖，浮层保留玻璃
   4. `kanna.css` — Kanna 壳层（`.kanna-shell`）与共享界面风格选择器
@@ -79,6 +79,7 @@ web/src/main.tsx
   6. `page-shell.css`、`markdown.css` — 页面壳与正文排版
 - 界面壳层：`lib/frontend.ts` 管理 `kanna`（默认）/ `classic` 两套壳层，写入 `<html data-frontend>`；`stores/frontend.ts` 同步本地缓存并通过 `/api/ui-preferences` 保存到数据目录。两套壳层共享同一后端、会话与主题 token；外观页 `FrontendPicker`、侧栏底部入口与命令面板均可切换。
 - 主题：`lib/theme.ts` 是唯一入口，支持十套家族与浅/深两态（20 组；其中 4 套 youth 家族为 Catppuccin 猫咖奶泡、Rosé Pine 雾玫瑰、Ayu 琥珀暖阳、Vitesse 森屿极简官方开源色板，2.8.30 起替换自研 soda/sunset/peach/tide 并自动迁移旧 ID），默认 `graphite-dark`（2.8.28 起），存储键 `maxma.theme`；`Alt+T` 顺序换肤、命令面板 20 条换肤命令。外观页（`views/AppearanceView.tsx` + `appearance-studio.css` + `lib/themeGallery.ts`）为主题画廊优先：嵌套 `data-theme` 缩略预览、元气新潮/经典纸墨筛选、不落盘试穿模式（Esc/取消/离开页面自动还原）、随机灵感与默认「学习」样张。
+- 动效体系：`motion` 15 提供共享布局胶囊（`KannaSidebar`、`components/ui/segmented-control.tsx`），弹簧参数集中在 `lib/motion-springs.ts`；全局按压回弹在 `lib/press-spring.ts`；三形态固定舞台形变数学在 `lib/surface-morph.ts`（与主进程 `desktop/electron/companion-window.cjs` 共用零初速弹簧曲线）与 `views/companion/CompanionRoot.tsx`。
 - 材质：`lib/material.ts` 管理 `paper`（默认）/ `liquid`，与主题正交。
 - 密度：`lib/density.ts` 管理 `comfortable` / `compact`，只影响纵向节奏。
 - 字号：`lib/typography.ts` 管理界面与代码各四档缩放，写入 `data-ui-scale` / `data-code-scale`；首帧由 `public/theme-boot.js` 同步。

@@ -1,4 +1,12 @@
 news:
+  - id: "silky-spring-motion-fixed-stage-and-shared-pills"
+    title: "全链路动效换成物理弹簧与共享滑动胶囊：三形态打断瞬移归零，命令面板最长卡顿帧砍掉一半"
+    description: "① 第一性原理修动效：定位出 6 个真实卡顿根因（duration-fast 未写动画时长变量、usePresence 140ms 砍掉 180ms 退场尾段、全屏 backdrop-blur 叠加 opacity、命令面板每次按键全量过滤并 80 项全表重渲染、侧栏双背景互淡+字重 400↔500 跳变引起文字微抖、三形态切窗先强制 finish 跳终点再反向导致瞬移）。② 借鉴 motion.dev 共享布局与成熟弹簧参数引入 motion 15（本地包体 +42.32KB gzip），侧栏导航与外观明暗分段改成共享 layoutId 物理胶囊真滑动、字重恒定 400；新增全局 WAAPI 按压弹簧（85ms 压到 0.96，松手阻尼振荡超调约 1.006 精确回 1，不碰 transform）。③ 三形态重写为固定舞台等比缩放 + 零初速弹簧曲线：窗口与内容共用同一阻尼谐振子函数（非全屏 ζ=0.8 峰值仅 +0.79% 轻吸、全屏临界阻尼零初速不过冲），修掉旧曲线起点斜率 3.62 的弹弓猛蹿，以及 ζ=1 极限公式除零产生 NaN 导致全屏形变被吞直接瞬跳的隐藏 bug；补间帧率 16ms 提至 8ms、orb→compact 前 45% 延迟球窗退场交接、收球补发渲染层 toMode:orb 折叠指令（旧版提前清空永远收不到）。④ 实机证据（165Hz vsync 6.1ms）：命令面板最长帧 115.2→54.5ms（-52.7%）、超预算帧 1.2%→0.4%；主题过渡 p95 18.2→12.2ms（-33%）、超预算帧 6.2%→2.8%；路由最长帧 97→78.9ms；真 Electron 探针验证形变中途反向打断窗口宽度瞬移 = 0px、连续三次快速打断后舞台内联样式干净清空、关浮层 155ms 时仍在场不被提前砍尾；web 单测 798 pass、desktop 107 pass、全部 CI 守卫通过。"
+    type: "enhance"
+    date: "2026-12-26"
+    tags: ["UI", "动效", "弹簧物理", "三形态"]
+    version: "v2.8.31"
+    pr_number: null
   - id: "mature-open-source-palettes-for-youth-themes"
     title: "四套年轻主题换用 Catppuccin、Rosé Pine、Ayu、Vitesse 官方色板，主按钮颜色与图标颜色各归其位"
     description: "① 把 2.8.29 纯自研推算的薄荷苏打/落日橘子/蜜桃电波/深海荧光替换为四套社区高人气开源色板：猫咖奶泡 Catppuccin（Latte/Mocha）、雾玫瑰 Rosé Pine（Dawn/Moon）、琥珀暖阳 Ayu（Light/Mirage）、森屿极简 Vitesse（Light/Dark），仍为「元气新潮」4 套 + 经典 6 套共 10 家族 20 组，默认仍是石墨深色；老用户已存的 soda/sunset/peach/tide 首帧前自动迁移为对应新 ID 且保留明暗模式。② 颜色用在合适的位置：实心按钮填充 --primary 与小图标/徽章文字 --brand 解耦——浅色主按钮用官方亮琥珀金（#F29718 配深咖字 7.36:1）、亮蓝（#1D63ED）与玫瑰（#A65B70）原色或仅微调 1.5–4 级明度，不再被图标淡色底对比要求压成砖棕色；--brand 单独解算保证在 11% 淡色底上 ≥4.6:1。真实侧栏/卡片材质走 night-desk.css 的 --nd-surface/-raised/-sunken 覆盖，暗色次要文字强度从旧的 46%/36% 修正到经对比度解算的 ≥5.2/≥4.65 区间，彻底消除侧栏与元信息发灰发糊。蓝与酒红/粉撞出的紫渐变中点已逐族改道（蓝→青、蓝→薄荷绿、琥珀→暖橙等，OKLab 中点实测零紫），Rosé Pine 粉雾 hover 底色改用中性薄叠避免混入蓝紫。③ 验收证据：对比度守卫 216/216、禁紫 0 命中（22 个 CSS）、强调色饱和度 328 个全部 ≤0.22、硬编码色与间距守卫通过、无 backdrop-filter 预算新增；web 单测 790/790 通过，生产构建通过；20 组首帧与最终态全过；真实 Electron 探针 20 项检查全过、consoleErrors 0（含旧 soda-dark 真启动迁移、画廊明暗预览不落盘、8 组应用与截图、试穿预览/不落盘/Esc 还原/应用保存/离开页面还原、Alt+T 轮转、命令面板搜「猫咖奶泡」精确 2 条并回车应用）。四套色板均为 MIT 许可，出处记录于 assets/vendor-themes/LICENSES.md。"

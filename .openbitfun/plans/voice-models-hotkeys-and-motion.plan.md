@@ -736,3 +736,65 @@ v2.8.19 里 `voiceAgentClient` 恒定发 `thinking: 'off'`（注释写着「思�
 - 首帧：解耦后最终色板重跑 `scripts/verify-theme-first-paint.mjs`，10 家族 20 组首帧与最终态 **全部通过，consoleErrorSample 为空**（截图与拼图在 `dist/first-paint-30/`）。
 - 真实 Electron 探针（解耦后最终色板）：**20 项 checks 全 true（paletteThemeSearchCount=2）、consoleErrors=[]**——覆盖 `soda-dark` 真实启动迁移为 `catppuccin-dark`、画廊明暗切换不落盘、8 组新配色画廊应用与 localStorage 持久化、8 组对话首页与学习样张真实截图、试穿视觉生效/不落盘/试穿栏居中/Esc 还原/应用保存/SPA 离开页面还原、`Alt+T`（`rosepine-dark` → `ayu-dark`）、命令面板搜「猫咖奶泡」精确返回 2 条（浅色+深色）且回车应用为 `catppuccin-dark`。
 - 像素级目检确认：Ayu Light 亮琥珀金仅用于 Logo 方块与 CTA 胶囊（配深咖字清晰），导航激活态为柔和琥珀薄雾；Latte 侧栏 crust / 画布 base / 输入井三层真实分离；深色 Mirage 琥珀金统计卡 + 冰青进度条层次清晰、次文字锐利；四组深色主色全为官方原值，无紫无荧光无廉价感。
+---
+
+## 18. 全界面丝滑动效重构（v2.8.31）——根因取证、借鉴落地、物理纠错与实机验收
+
+### 18.1 静态审计 + 基线帧率定位到的 6 个真实根因
+
+1. **`duration-fast/base/slow` 自定义 utility 只写 `transition-duration`**，不写 `--tw-duration` 与 `--tw-animation-duration`，导致 `tw-animate-css` 的浮层进入/退出动画永远退回默认 150ms（外观分段、弹窗时长参数改了也白改）。已在 `solid-glass.css` 三处 utility 补齐两个变量。
+2. **退场被 JS 提前腰斩**：`usePresence` 默认卸载 140ms，而 `.motion-presence-pop` transform 过渡 180ms——每次关闭最后 40ms 被硬切卸载；抽屉退场位移只有 8~10px 像原地消失。已将 `usePresence` 默认与各处显式 `140` 统一改为 `200ms`（CSS 退场 150ms / transform 180ms < 200ms），抽屉退场位移改 ±22/24px。
+3. **全屏毛玻璃 + opacity 叠加**：`motion-presence`、Dialog/AlertDialog/命令面板遮罩挂 `backdrop-blur-*` 同时跑 opacity，每帧全屏毛玻璃重采样。本次只删未加，命令面板与经典壳全屏遮罩移除 `backdrop-blur-md`，Dialog/AlertDialog/Workbench 遮罩移除 `backdrop-blur-xs/sm`。
+4. **命令面板每次按键全表重渲染**：现场 `new` 命令数组、同步全量过滤、全部 ~80 个 option 每次按键/鼠标划过都重渲染——基线最长帧 115.2ms 的主因。改为 `useMemo`（commands）+ `useDeferredValue(query)` 非阻塞过滤 + `memo` 行/组 + `@formkit/auto-animate`（装而闲置后正式接入，行重排 150ms 内弹性重排）+ 去掉全屏 blur。
+5. **侧栏/分段选中态「假切换」**：Kanna 侧栏靠两个 DOM 背景互淡 + `font-weight: 400↔500` 跳变（字重变化引起文字宽度微抖），观感「没什么体感」。改为 `LayoutGroup` + `motion.span` 共享 `layoutId` 真滑动胶囊（字重恒定 400、背景透明、胶囊 `z-index:-1`），并抽出通用 `SegmentedControl` 接入外观画廊明暗分段；最近会话列表接 `useAutoAnimate`（reduced-motion 关闭）。
+6. **三形态窗口形变四个硬伤**：`setMode` 开头 `if (activeAnim) activeAnim.finish()` 先把上一段强制补到终点（快速反向瞬移根源）；`setInterval(16)` 在 165Hz 屏上只有 ~62fps 更新；`runTo` 与 Escape 在 `animatingRef.current` 时直接 return 吞掉用户打断；形变时目标 DOM 随窗口尺寸逐帧重排、穿过 `<900px` 断点、文字折行挤压；且隐藏过的 `panelWin` 起点取陈旧 `getBounds()` 而不是球的位置。
+
+### 18.2 借鉴来源与引入 `motion` 的成本账（用户要求「成本高必须有意义」）
+
+- **真实借鉴资料**：
+  - motion.dev 官方 layout animations / layoutId 共享布局投影文档（`https://motion.dev/docs/react-layout-animations?platform=react&search=layout`）；
+  - SmoothUI 动画 Tab 实现文章（`https://smoothui.dev/blog/building-animated-tabs`：共享 `layoutId` 胶囊、弹簧 stiffness/damping 组合、reduced-motion 退化 `duration: 0`）；
+  - 开源动效模式汇总（`https://lobehub.com/skills/dylanfeltus-skills-motion-design-patterns`：stiffness 460~500、damping 30~38 利落弹簧区间参考）。
+- **包体与成本实测**（`motion@^15.0.3`，`npm ci` 锁文件净增 69 行无其它依赖漂移）：
+  - 最大 JS chunk `router-*.js`：1,095.12 kB（gzip 326.15 kB）→ 1,206.12 kB（gzip 368.47 kB），**+111.0 kB raw / +42.32 kB gzip**；最大 CSS **+0.95 kB raw / +0.52 kB gzip**。
+  - 为什么不能只用更轻的 `LazyMotion` `domAnimation`：`layoutId` 共享布局投影必须完整 projection 引擎。
+  - 这笔钱买到的真实收益：①本地 Electron 磁盘加载，无网络流量成本、仅一次性解析成本，换侧栏与所有分段控件真正的共享布局物理位移（不再手搓 FLIP 投影或双背景互淡）；②`useReducedMotion` 一致降级。已记入文档作为「增量开销必须对应真实体验」的成本审计依据。
+
+### 18.3 物理曲线纠错：从「弹弓猛蹿」到零初速阻尼谐振子，并抓出两个实机级隐藏 bug
+
+- **零初速物理曲线（原生窗口与渲染层共用 `springStep`）**：
+  - 旧 `easeOutLiquid`（c1=0.62）起点导数 = **3.62**，前 10% 时间跑掉 32% 行程、前 25% 跑掉 62%，就是用户吐槽的「生硬猛蹿再慢蹭」；旧 `easeOutQuint` 起点斜率 5.0。
+  - 新曲线：非全屏 `springStep(t, 0.8, 6.8)`（零初速起步、峰值约 +0.79% 在 t≈0.77 轻吸一下再归位）；全屏临界阻尼 `springStep(t, 1, 5.6)`（零初速、严格单调不过冲、绝不超屏幕工作区）。`MORPH_DURATION_MS` 调为 `orbToCompact: 280, compactToFull: 320, fullToCompact: 300, compactToOrb: 240`，补间默认 `frameMs: 16→8ms`、`performance.now()` 单调时钟。
+- **实机验证过程中揪出并修复的 3 个真 bug（否则会带病交付）**：
+  1. **`ζ=1` 临界阻尼除零 NaN**：标准谐振子公式含 `zeta / wd`（`wd = sqrt(1-ζ²)`），`ζ=1` 时 `wd=0` 导致 `Infinity * sin(0) = NaN`——让全屏形变每一帧 `setBounds` 收到 NaN 后被 `try/catch` 静默吞掉，最后一帧直接瞬跳到全屏！已加 `ζ>=1` 极限分支 `1 - e^(-u)(1+u)` 并写入有限数单测。
+  2. **收球 `pendingMorph` 提前置空**：`setMode('orb')` 动画分支在 `emitState()` 之前把 `pendingMorph = null`，导致渲染层**永远收不到 `toMode:'orb'`**、收球时 DOM 被原生缩窗硬挤。已改为动画 `onDone` 里再清零，并加单测与实机断言。
+  3. **按压松手先取消动画再读值**：`press-spring.ts` 的 `release()` 原先先 `stopAnim(activeDown)`（取消 `fill:forwards`）再读 `getComputedStyle(el).scale`，而 mouseUp 后 CSS `:active` 已移除 → 读到 1 → 误判「无需回弹」直接跳 1。已改为**先读 0.96 再取消**，实测松手峰值 scale = **1.00635**、45 帧采样后精确回 **1**。
+- **orb→compact 球窗交接**：非球分支 `prevMode === 'orb'` 时起点强制取 `orbWin.getBounds()`（不再用陈旧 panel bounds）；有动画时 `orbHandoffTimer` 让球窗延迟到 45% 时长再 hide（球盖在长大的面板上，无「球先消失方框后冒出来」的断裂空洞），打断/dispose 时清理定时器并恢复 `orbWin` 不透明度。
+- **渲染层固定舞台**：`CompanionRoot` 新增 `data-companion-stage` 内层舞台，包裹常驻 compact/full 双面板（`fullVisited` 预热保活不中断 WS）；形变期舞台 inline `width/height` 恒为 `toScreen` 目标宽高，`scale = min(1, winW/stageW, winH/stageH)` 永不超过 1（GPU 只做降采样不发糊、DOM 不逐帧 reflow、不穿移动端断点）；收球方向舞台保持面板尺寸、scale 1→0.58 折叠并在后段淡出；`t>=1` 或 reduced-motion 严格归位并清空全部 inline 样式。`runTo` 与 Escape 移除 `animatingRef.current` 阻断；`bridge.getState()` 补 `.catch` 防止单次 IPC reject 阻塞初始化。`window.__maxmaCompanionLastMorph` 暴露实测形变耗时供探针核验。
+
+### 18.4 验收证据（同口径实测，不吹「零掉帧」）
+
+- **自动化测试与守卫**：
+  - `web` `bun test`：**798 pass / 0 fail**（基线 790 + 新增 8 条舞台/弹簧/按压测试）；`tsc --noEmit` 通过。
+  - `desktop` `bun test`（注意：不能用 `node --test` 跑 bun 专用测试文件）：**107 pass / 0 fail**（24 文件）。
+  - CI 内守卫本地全过：hardcoded-colors、spacing、motion-guard、contrast、no-purple、chroma、accent-text、file-size-budget、type-budget、`lint-changed.mjs`。
+  - 诚实备注：本地 `web/scripts/check-css-weight.mjs` 报 `backdrop-filter` **11/10**——已用 `git show HEAD:...` 核对 **v2.8.30 HEAD 本来就是 11 组历史遗留**，本次只删未加，且 CI `frontend.yml` 不调用该脚本；未擅自改 LIMIT 造假。
+- **帧率 before / after 对比**（165Hz 显示器，vsync 6.1ms；同脚本 `dist/motion-bench/run-bench.mjs`，改后基准加了 `disable-backgrounding-occluded-windows` 防 Chromium 遮挡停 rAF）：
+
+  | 场景 | 平均帧间隔 before → after | 最长帧 before → after | p95 before → after | >预算帧占比 before → after |
+  | --- | --- | --- | --- | --- |
+  | `sidebarCollapse` | 6.07 → 6.06 ms | 12 → 12.2 ms | — | 0% → 0% |
+  | `navRouteSwitch` | 6.35 → 6.29 ms | **97 → 78.9 ms（-18.7%）** | — | 0.8% → 0.3% |
+  | `commandPaletteOpenTypeClose` | 6.43 → 6.20 ms | **115.2 → 54.5 ms（-52.7%）** | — | **1.2% → 0.4%** |
+  | `themeViewTransition` | 8.0 → 7.63 ms（fps 125→131） | 66.7 → 66.6 ms | **18.2 → 12.2 ms（-33.0%）** | **6.2% → 2.8%（-55%）** |
+
+  注：`themeViewTransition` 的 >33ms 极端帧数在复跑中为 7→8 帧（单次抖动级差异），p95 与超预算占比显著改善；`popoverOrMenuOpenClose` 平均 6.3ms 稳定、max 84.9→85.4ms（单帧噪声级），不宣称零掉帧。`navRouteSwitch` 残留个别长帧来自重路由页（如 ProvidersView）首次挂载本身。
+- **真实 Electron 专属交互与三形态探针**（`dist/motion-bench/run-verify-interactions.mjs` + `verify-interactions.cjs`，结果 `verify-results.json`，截图 `dist/motion-shots/*.png`）：
+  - `navSharedPill`：侧栏点「模型」胶囊从 248.8px 经中间点（273.69/290.22 等）平滑滑到 314.8px，切换前后 `fontWeight` 恒为 `400`。
+  - `pressSpring`：按下 scale 0.96，松手峰值 1.00635，终值 1（44~45 帧采样）。
+  - `presenceExit`：命令面板关闭 155ms 时仍挂载且 `data-presence-state="closed"`，275ms 时正常卸载；按钮 transition-duration 实测 `0.12s`（120ms 生效）。
+  - `segmentedPill`：外观明暗胶囊 68px 真实横滑（1052.19 → 984.20），67 帧全量采样含多个中间点，终点误差 0.014px。
+  - `orbShrinkFold`：`panelWin` 冷启动 1.29s 干净落定；收球 `toMode:'orb'` 形变真实到达舞台（`durationMs` 180ms 指令实测 185.9ms 完成），结束后舞台 inline 样式清空。
+  - `orbToCompactStage`：展开期舞台 `style.width` 全程恒为 `420px`（落定后清空），`maxScale = 1`，原生窗口宽度多中间帧（8 帧严格在 80~405 之间）。
+  - `morphInterruptC0`：形变到宽 1406px 时反向切回 compact，**打断前后原生窗口 bounds 差值 `jumpDeltaPx = 0`**（零瞬移）；连续三次 35ms 间隔快速切换 spam 后干净落定 `full`、`data-companion-morphing` 已删、`stageTf` 清空；console 错误 `[]`。
+  - 探针环境踩坑备忘：测试用裸 Electron 必须自行 `ipcMain.handle('maxma:companion:get-state', ...)` 等 companion 通道（否则 `bridge.getState()` 的 invoke 无 handler reject，且现在有了 `.catch` 也不会崩；`broadcast-session` 同理）；`panelWin` 冷启动需轮询就绪后再测舞台内联样式，预热后再测中途帧；分段探针点击必须挑非当前激活的按钮，且区间判断用 `min/max` 兼容向左/向右两个方向。

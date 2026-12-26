@@ -41,8 +41,18 @@
 | token | 值 | 用途 |
 | --- | --- | --- |
 | `duration-fast` + `ease-standard` | 120ms / `cubic-bezier(0.2,0,0,1)` | 只变颜色或背景（hover、选中、禁用） |
-| `duration-base` + `ease-out-quint` | 200ms / `cubic-bezier(0.22,1,0.36,1)` | 有位移或尺寸变化（展开、旋转箭头、气泡出现） |
-| `duration-slow` | 320ms | 整块进出（抽屉、浮层、页面切换） |
+| `duration-base` | 200ms | 通用过渡；`@utility duration-fast/base/slow` 必须同时写 `--tw-duration` 与 `--tw-animation-duration`，确保 tw-animate-css 浮层动画也吃到自定义时长 |
+| `duration-slow` | 320ms | 整块进出 |
+| `--ease-spring-gentle` | `linear()` 解析预采样（阻尼比 ζ=0.92，无超调） | 弹窗/浮层进退场（`ease-spring-gentle` 工具类） |
+| `--ease-spring-snappy` | `linear()` 预采样（ζ=0.72，首峰约 +3.8%） | 轻弹反馈、按压类过渡 |
+| `--ease-spring-bounce` | `linear()` 预采样（ζ=0.58，首峰约 +10.7%） | 活泼按压、小元素回弹 |
+
+物理弹簧与共享布局补充规则（v2.8.31 起）：
+
+- **共享滑动胶囊优先**：同一容器内的「当前项指示背景」用 `motion/react` 的 `LayoutGroup` + `layoutId`（弹簧参数 `SPRING_LAYOUT = { stiffness: 360, damping: 34, mass: 0.9 }`），不要再用两个 DOM 背景互淡或 `font-weight` 变化强调选中（字重 400↔500 跳变会让文字宽度微抖）。指示胶囊放 `z-index: -1` 并给父行 `position: relative; isolation: isolate`。已落地：`KannaSidebar`（`layoutId="kanna-nav-active-pill"`）与通用组件 `components/ui/segmented-control.tsx`。
+- **按压回弹走全局 WAAPI 弹簧**：`lib/press-spring.ts` 对 `.press-scale`、`.kanna-icon-btn`、`.kanna-new-chat`、`.kanna-search` 统一处理，松手超调曲线驱动独立 CSS `scale` 属性（不碰 `transform`）；注意 `release()` 必须先读 `getComputedStyle(el).scale`（仍被按下 `fill:forwards` 保持的 0.96）再取消按下动画。
+- **退场时长契约**：`motion-presence` CSS 退场动画 150ms、transform 180ms，必须小于 `usePresence` 默认卸载时长 `200ms`，禁止再把卸载时间写成 140ms 砍掉尾段；弹窗遮罩不再叠 `backdrop-blur-*` 跑 opacity，避免每帧全屏毛玻璃重采样。
+- **三形态形变**：主进程原生窗口补间（默认 8ms 帧间隔、`performance.now()` 单调时钟）与渲染层固定舞台缩放（`lib/surface-morph.ts` 的 `morphStageFrameAt`）共用零初速阻尼谐振子函数 `springStep`（非全屏 ζ=0.8、uEnd=6.8；全屏 ζ=1、uEnd=5.6，ζ≥1 必须走极限式 `1-e^(-u)(1+u)` 防 NaN）。舞台 CSS 宽度恒定目标宽、`scale = min(1, ...)` 永不超过 1，打断时原生 `cancel()` 原地停住而非 `finish()` 跳终点。
 
 `prefers-reduced-motion` 在全局样式中降级，不逐组件重复实现。公共交互类在 `web/src/lib/ui.ts`：
 
