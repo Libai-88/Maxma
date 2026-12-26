@@ -229,3 +229,81 @@
 - **官方实机驱动 `scripts/verify-ui-stickers.mjs`**：新增管理面板开关卡后 `--update-baseline` 更新本地 gitignored 基线 → 再不带参严格像素回归 **exit 0**（`OFFICIAL_UI_EXIT=0`），覆盖焦点/Tab/Escape、触控、Enter、捏合、IME、明暗/窄屏，`consoleErrors=[]`。
 - **真实 memecub 在线端到端**（独立临时 `MAXMA_DATA_DIR`，端口独立）：`online/search?q=摸鱼` HTTP 200 **467ms** 返回 8 条、额度 18→17；Electron 内搜「无语」后显示「今日剩余 16/18 次」；导入 GIF 6599B 与 JPG 9551B 均落盘且 `/api/stickers/file/...` 200（`image/gif`/`image/jpeg`），二次导入 `cachedLocal:true, samePath:true`；`cacheCount:2` 且自动进 `enabledPacks`；`开心` 连抽 6 次 **6 张不同图**；「蚌埠住了」`found:true` 命中「无语：企鹅『申请失败』」；精确在线路径 `found:true`；Electron 气泡 4+ 图全部加载、在线 tab **12/12** 张出图，`consoleErrors:[]`（截图 `artifacts/visual/sticker-online-e2e/bubble-rendered.png`、`picker-online-tab.png`）。
 - **开关真鼠标实机验证**（CDP `sendInputEvent` 点 `[role="switch"][aria-label="AI 主动发表情开关"]`）：`true→false` 后端持久化核对为 `false`，徽标变为「0 Token 注入 · 纯手动」；点「一键 0 Token 纯手动」后端落盘 `{promptEnabled:false, onlineMode:'local'}`；关闭态手动选择器仍加载 **114 张**本地表情；再点「恢复极省混合模式」后端恢复 `{promptEnabled:true, onlineMode:'hybrid'}`，`consoleErrors:[]`（截图在 `artifacts/visual/sticker-ai-toggle/`）。
+
+
+## 8. 第三轮交互丝滑专项（「再丝滑 1.5 倍」，2026-12-26）
+
+> 分支 `perf/frontend-scale-bundle`，基线 HEAD `420ac366`。本轮未 push、未合 main、未重打便携版。
+> 测量环境：164Hz 真实 Electron 窗口（1440×900，另含 768×900 窄屏），`refreshMs ≈ 6.1ms`（单帧预算约 6.1ms），`webContents.sendInputEvent` 真鼠标点击/移动与真实键盘事件；临时 Bun 后端 + 独立临时 `MAXMA_DATA_DIR` + OpenAI 兼容假模型 SSE stub（不烧真实 API）。全部探针/汇总脚本在仓库外 `D:\Temp\maxma-ui-audit\`，不入库。
+
+### 8.1 改前根因（均有逐帧 trace 坐实）
+
+1. **全站 5 个基础浮层组件关闭淡出失效（0→0）且留隐形遮挡**：`dialog.tsx`（3 处）、`alert-dialog.tsx`（2 处）、`popover.tsx`（1 处）、`tooltip.tsx`（1 处）、`dropdown-menu.tsx`（2 处）共 **9 处**同时挂了 `data-closed:opacity-0` 与 `data-closed:fade-out-0`。`tw-animate-css` 的 `@keyframes exit` 没有显式 `0%` 帧，隐式起点读元素当前计算样式，而 `data-closed:opacity-0` 已把当前 opacity 设为 0 → 动画变 0→0。实测 `dialogClose` trace：t=0 已 `opacity=0`，之后在 DOM 里以 `opacity:0` 存活约 **165ms**。before2 关闭窗口 `p95` 中位 30.3ms、`max` 39.4ms、掉帧占比中位 16.05%。
+2. **`usePresence` 热开进入动画被同帧合并跳过**：`GlobalCommandPalette` 的 `div.motion-presence` 热开 4 次中 3 次 `firstOpacity=1`、`midOpacityFrames=0`（直接瞬开）。原因：初始 `state:'closed'` 挂在 `useEffect` 里又立刻 `update(true,'closed')` 并只排单次 rAF 翻 `'open'`，React 在绘制前把 `open` 合进同一帧。另当组件常驻但 `open=false`（`mounted=false`）时，若先渲染 `null` 再在被动 effect 补挂节点，挂载与 `open` 翻转会落在同一代样式解析里。
+3. **表情选择器 / 附件菜单硬开硬关、附件菜单缺层级**：`ChatInput` 直接条件挂载 `StickerPicker`、`AttachMenu`，实测 `pickerOpen` / `attachMenuOpen` `midOpacityFrames=0`；`pickerClose` 改前有效样本 `lifespanMs=0ms`、0 帧过渡（before1 一条 found:true life=0/mid=0；before2 三次录制前已不在 DOM `found:false`）。`AttachMenu`/`AtMentionList`/`SlashCommandList` 无阴影 ring，`onMouseEnter` 未过滤当前 active 重复触发 `onHover`；回形针按钮无 `press-scale`。
+4. **表情选择器网格冗余重算与悬停重渲染**：每次 render 对最多 120 项调 `toPickerSticker` 新建对象；`preview` 悬停 state 在根组件，鼠标扫动重渲染全部 120 个未 memo 的 tile。改前桌面 hover 扫动 `max` 中位 11.5ms、掉帧 0.5%。
+5. **按压弹簧偏肉、回弹几乎不可感**：`press-spring.ts` press 段 `zeta=0.86, omega=46, target=0.96`，release 段 `zeta=0.62, omega=38`。实测按住 90ms 内 4/4 次 `minScale` 仅到 0.96–0.961、**从未达到 ≤0.96（downTo096Ms 全 null）**，松手回弹峰值 `releasePeakScale` 只有 **1.003**（0.3% 超调）。
+
+### 8.2 本轮证伪与被拦截的错误（诚实记录，未混入成果）
+
+- **REJECT 1：关闭 `.route-enter` 路由淡入**。非交错首轮看似 /providers max 33.4→8.05ms（4×），但预热后 ABBA 交错对照（5 blocks × ABBA × 3 路由）实测 `/providers` maxAvg **9.5 vs 8.61ms**、dropSum 4 vs 4、longTask 均 0，`/` 关掉反而 dropSum **14 vs 18** 更差 → 判定首轮差异为冷缓存混淆，保留 `router.tsx` 的 `route-enter` 与 CSS 原动画。
+- **REJECT 2：换肤 View Transition 压到 50ms 自定义普通 alpha 淡变**。早期注入实验曾测得 450ms p95 12.13→9.35ms，但源码落地后在同一构建内用 Electron `insertCSS` 正逆交替 ABBA（4 blocks × [100ms,50ms,50ms,100ms]）实测：100ms 组 p95_450 **11.39ms**、p95_80 **12.99ms**；50ms 组 p95_450 **12.73ms**、p95_80 **15.98ms**、max_450 也更差（45.19 vs 34.89ms）→ **不可复现，果断 REJECT**，`index.css` 已完整还原（`git diff` 中 `index.css` 零改动）。
+- **REJECT 3：Switch 滑块改 `ease-spring-snappy`**。无帧率提升且微探针本身带一次预热点击造成两次切换互相打断，无证据支持改变共享组件默认曲线 → `switch.tsx` 已还原为 `ease-out-quint`（`git diff` 零改动）。
+- **自我纠错 A（分片位置放错导致 DOM 变更放大 3 倍）**：首版把 `renderLimit` 36→72→120 的重置放在 `[tag, packId]` effect 上，切标签先卸载 84 个旧 tile 再分 3 帧挂回，窄屏心情连击 p95 从基线 6.2–7.2ms 恶化到 11.2–12.1ms → 改为**仅首次挂载分片一次（deps `[]`）**，切标签/图包用 `startTransition` 包裹且不再重置 `renderLimit`。修正后窄屏 p95 回落并优于基线。
+- **自我纠错 B（Presence 首帧 null 导致同代样式合并）**：`usePresence` 初版未在 render 阶段派生 `mounted`，`open=false` 常驻的 `Presence` 首次打开先渲染 `null`，被动 effect 补挂与 `open` 翻转同代完成，附件菜单 3/3 次仍瞬开 → 改为 React 官方 render 阶段 `if (open !== prevOpen)` 同步派生 `{ mounted:true, state:'closed' }`，并在 `Presence` 根节点自身 `getComputedStyle(node).opacity` 强制解析后于 `useLayoutEffect` 翻 `open`；保留关闭 `setTimeout(duration)` 延迟卸载、`prefers-reduced-motion` 立即完成与 `{ mounted, state }` 返回契约。修正后附件菜单开 3/3 次完整淡入。
+- **自我纠错 C（官方回归揪出的 autoFocus 无障碍 bug）**：给 `Presence` 直接挂 `inert={state === 'closed'}` 时，首挂载帧的 `closed` 态触发 `inert` 禁止聚焦，导致 `StickerPicker` 搜索框 `autoFocus` 失败（官方脚本 `searchFocused=false` → Tab 逃到回形针外 → Escape 失效）。改为仅在「已经打开过之后进入退场 closed」时 `inert`（`openedOnceRef` 记录）→ 官方三组场景 `searchFocused`/`tabFocusInDialog`/`escapeClosed`/`focusRestored` 全部恢复 true。
+
+### 8.3 最终代码改动（13 个文件）
+
+- **浮层原语**：5 个 UI 组件去除全部 9 处 `data-closed:opacity-0`（保留 `animate-out fade-out-0` 与 zoom/slide 类）；`dialog.tsx` 遮罩 `data-closed:duration-120`、内容 `data-closed:duration-140`（保留 `slide-in-from-left-8` 等守卫字符串），动画结束由 Base UI 正常卸载。
+- **Presence**：`usePresence` 采用 render 阶段派生挂载 + 节点级 `useLayoutEffect` 强制样式解析同步翻 `open`；`<Presence>` 仅退场期挂 `inert`。
+- **composer 浮层**：新增 `.composer-popover-presence` / `.composer-popover-panel`（开 150ms 淡入 + 180ms 从 `translateY(6px) scale(0.96)`、左下 origin 长出；关 110ms 淡出 + 120ms 收回，`closed` 立即 `pointer-events:none`；CSS 出场时长严格小于 `Presence` 卸载时长 attach 160ms / picker 170ms）；`@`/`/` 列表补 `shadow-popover ring-1 ring-foreground/10` 与仅挂载一次的轻动画类 `.composer-list-enter`（置于 `no-preference` media 内）及 active hover 去重；回形针按钮补 `press-scale`。
+- **`StickerPicker.tsx`**：首次挂载分片 36→72→120（`LOCAL_RENDER_CAP=120`、`shown` 与页脚文案完全不变；`computePos` 锚点改为 `closest('.chat-input-inner')` 防 wrapper 高度为 0）；`pickerItems` useMemo 缓存 `toPickerSticker` 结果；抽 `memo` 的 `StickerGridTile`（稳定 props + `useCallback` 的 `choose`/`handlePreview`），隔离悬停 `preview` 变化引发的 120 卡重渲染。
+- **`press-spring.ts`**：保留 WAAPI 独立 `scale` 属性、`is-press-springing` 与位置/速度连续交接机制不动；press 段 `target=0.95, zeta=0.8, omega=68, duration=190ms`，release 段 `target=1, zeta=0.34, omega=54, duration=280ms`，采样步数 40→64；`pressReleaseScaleSamples` 导出契约未改。新增 2 个参数级单测锁定按压速度与松手超调上限。
+- **`check-motion-guard.mjs`**：新增硬断言禁止 5 个基础浮层组件再次包含 `data-closed:opacity-0`。
+- **测量公平性**：改后探针对 picker/附件开关优先测外层 `.motion-presence.composer-popover-presence`（无 wrapper 回退原内层选择器），`closedAttr` 补识别 `data-presence-state="closed"`；点击序列、间隔、录制窗口完全未改。
+
+### 8.4 最终定稿同口径实测结果（改前 before2 / before1 / micro-before4 vs 最终构建 polish-final / micro-final）
+
+中位数口径（过滤 null），刷新率 `refreshMs≈6.1ms`：
+
+| 场景 / 指标 | 改前 | 改后最终 | 判定与说明 |
+| --- | --- | --- | --- |
+| `usePresence` 浮层热开 `firstOpacity` / `midOpacityFrames` 中位 | 1 / **0**（4 次里 3 次瞬开） | 0 / **16**（4/4 次完整淡入） | 结构性修复：热开 0 帧 → 完整 16 帧曲线 |
+| 附件菜单打开 `firstOpacity` / `midOpacityFrames` 中位 | 1 / **0** | 0 / **13** | 0 帧瞬开 → 13 帧平滑淡入（p95 6.2→6.2ms） |
+| 附件菜单关闭 `midOpacityFrames` / p95 / max / 掉帧占比 | 录制前已不在 DOM（瞬关 0 帧） | **9** 帧 / **6.2ms** / **6.2ms** / **0%** | 恢复完整退场且全程满 164Hz 帧预算 |
+| 表情选择器打开 `midOpacityFrames` 中位 | **0**（硬开） | **13**（after1/after2 为 11/11） | 0 帧 → 11–13 帧平滑进入（开启挂载峰见残余项） |
+| 表情选择器关闭 | 有效样本 `lifespan=0ms`、0 帧（before1） | `lifespan` 中位 ~181ms、`midOpacityFrames` **9** 帧 | 瞬灭 → 完整淡出；closed 即 `pointer-events:none`+inert 不挡鼠标/Tab |
+| Dialog 关闭 `firstOpacity` / `midOpacityFrames` 中位 | **0** / **0**（0→0 硬消失） | **1** / **6.5** | 从完全无淡出恢复为真实 1→0 淡出轨迹 |
+| Dialog 关闭不可见残留窗口（opacity≤0.03 到卸载）中位 | **164.95ms** | **48.4ms** | **缩短 3.41×（≥1.5× 目标达成）** |
+| Dialog 关闭帧间隔 p95 / max 中位 | **30.3ms** / 39.4ms | **21.25ms** / 36.25ms | **p95 改善 1.43×**（降低 29.8%），三轮改后均优于改前 |
+| Dialog 关闭掉帧占比中位 | **16.05%** | **11.6%** | 降低 27.7%（1.38×），三轮改后均优于改前 |
+| 桌面表情悬停扫动 `maxMs` / 掉帧占比中位 | **11.5ms** / 0.5% | **6.5ms** / **0%** | **max 帧耗时改善 1.77×（≥1.5×）且掉帧清零**（p95 6.2→6.1ms） |
+| 按压到达 0.96 时间 / 按住最深 minScale | 按住 90ms 内 **4/4 次达不到 0.96** / 0.961 | **4/4 次达到，36.3–49.1ms（中位 48.3ms）** / **0.95** | 跟手收紧大幅加快 |
+| 松手回弹峰值 `releasePeakScale` 中位 | **1.003（实测）** | **1.02** | 超调幅度约 **0.3% → 2%**（约 6 倍可感回弹）；按压 p95 6.15→6.2ms 满帧 |
+| 窄屏 768px 心情连击 p95 / max 中位 | **6.75ms** / **26.35ms** | **6.25ms** / **18.25ms** | **max 峰值帧耗时改善 1.44×**，p95 满预算 |
+| 桌面心情连击 p95 / max 中位 | 6.3ms / 24.3ms | 6.2ms / 30.3ms | p95 略好，max 中位偏高（单帧 30ms 级抖动），不宣称提升 |
+
+**「再丝滑 1.5 倍」口径诚实结论**：
+- 「丝滑度」无单一物理量，按可核查代理指标分项判定：**已达成 ≥1.5× 的项目**：Dialog 关闭隐形残留窗口缩短 **3.41×**、桌面表情悬停峰值帧耗时改善 **1.77×** 且掉帧清零、按压回弹超调幅度约 **6×**（按压到 0.96 从 >90ms 达不到缩短至 ~48ms）；以及多项 **0 帧 → 完整过渡曲线**的结构性修复。
+- **接近但未达到 1.5× 的项目**：Dialog 关闭 p95 改善 1.43×、Dialog 关闭掉帧占比减少 1.38×、窄屏心情峰值 max 改善 1.44×，不包装成全部 1.5×；不声称「绝对碾压 macOS/iOS」这类无法在本机测证的口号。
+
+**残余问题（未掩盖）**：
+1. `dialogOpen`（打开「管理图库」弹窗）首样本在改前改后均存在 ~170ms 冷挂载尖峰（管理弹窗自身一次性挂载大量缩略图网格），本轮未处理其网格分片；`p95` 中位波动大（before1 24.2 / before2 9.75 / after2 15.25 / final 16.1ms），不列为提升项。
+2. 表情选择器首次打开仍有挂载小峰（改前 max 24.2ms，最终中位 30.3ms、掉帧 2.5%→3.7% 左右），进入淡入已恢复但挂载本身未零峰；picker 关闭尾段有少量帧波动（p95 仍 6.2–6.5ms）。
+3. 换肤交叉淡化维持原 100ms（REJECT 50ms），80ms 极限连按仍受 GPU 快照合成限制（同机 p95 ~12ms 级）。
+
+### 8.5 验证与回归证据汇总
+
+- **构建与类型**：`web` 下 `npm run build`（含 clean-dist + `tsc --noEmit` + vite）exit 0（末次 23.4s），`web/dist_old_*` 已清理。
+- **静态与守卫**：`check-motion-guard.mjs`（含新增 5 文件禁配断言）、ESLint（0 error）、`lint:colors`、`lint:spacing`、根守卫 file-size / type-budget / no-purple / contrast（216/216）/ accent-text / `check-token-budget.mjs`（工具 4738、提示词 4116 字符持平）**全部 exit 0**。
+- **单元测试**：`web` 全量 `bun test` **815 pass / 0 fail**（125 文件，6787 expect，含新增 2 个按压弹簧测试）。
+- **官方实机回归 `scripts/verify-ui-stickers.mjs`**（未修改脚本与基线）：
+  - **三组场景全部功能断言通过**：`pickerOpened/searchFocused/tabFocusInDialog/escapeClosed/focusRestored/imagesLoaded/searchHit/touchInserted/keyboardInserted/markerInserted/imeCommitted/multiTouchStable/managerOpened` 全 true，`consoleErrors=[]`。
+  - 像素回归：6 张中 **5 张达标**（管理 3 张 0.03%/0.03%/0.24%，选择器亮色 0.90%、窄屏 0.42%，均 <2%）；仅 `desktop-dark` 选择器官方口径 2.69% 超 2%。
+  - desktop-dark 差异像素区域拆解（Electron `nativeImage` 逐像素，1899×1257）：上半屏 y=126–756 差异像素为 **0**，差异主要来自 (a) 基线 PNG 右下角残留「最多 3 个并行会话」toast（排除该区域后整图差仅 **0.635%**）与 (b) 网格中个别内置表情缩略图顺序差异；选择器位置/尺寸/边框/标签与基线一致。按要求**未擅自覆盖官方基线**。
+- **实机截图**（gitignored）：`artifacts/visual/sticker-current/sticker-picker.png`、`sticker-picker-light.png`、`sticker-picker-narrow.png`。
+- **原始数据**（仓库外 `D:\Temp\maxma-ui-audit\`）：基线 `polish-before2\`、`micro-before4\`；最终改后 `polish-final\polish-audit.json`、`micro-final\micro-audit.json`；汇总 `final-comparison.json`；换肤同机 AB `theme-inbuild-ab2\theme-inbuild-ab.json`；预热交错 A/B `interleave-ab1\interleave-ab.json`。
+- **重跑命令**（需保留 `D:\Temp\maxma-ui-audit` 探针）：在 `web` 构建后执行
+  `$env:POLISH_DRIVER='polish-driver.cjs'; & 'D:\Maxma\MaxmaHere\bun-sidecar\bun.exe' 'D:\Temp\maxma-ui-audit\run-micro.mjs' 'check' 'D:\Temp\maxma-ui-audit\polish-check'`（micro 把驱动换为 `micro-driver.cjs`）。
+
