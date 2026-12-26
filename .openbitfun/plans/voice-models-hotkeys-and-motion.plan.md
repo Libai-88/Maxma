@@ -798,3 +798,41 @@ v2.8.19 里 `voiceAgentClient` 恒定发 `thinking: 'off'`（注释写着「思�
   - `orbToCompactStage`：展开期舞台 `style.width` 全程恒为 `420px`（落定后清空），`maxScale = 1`，原生窗口宽度多中间帧（8 帧严格在 80~405 之间）。
   - `morphInterruptC0`：形变到宽 1406px 时反向切回 compact，**打断前后原生窗口 bounds 差值 `jumpDeltaPx = 0`**（零瞬移）；连续三次 35ms 间隔快速切换 spam 后干净落定 `full`、`data-companion-morphing` 已删、`stageTf` 清空；console 错误 `[]`。
   - 探针环境踩坑备忘：测试用裸 Electron 必须自行 `ipcMain.handle('maxma:companion:get-state', ...)` 等 companion 通道（否则 `bridge.getState()` 的 invoke 无 handler reject，且现在有了 `.catch` 也不会崩；`broadcast-session` 同理）；`panelWin` 冷启动需轮询就绪后再测舞台内联样式，预热后再测中途帧；分段探针点击必须挑非当前激活的按钮，且区间判断用 `min/max` 兼容向左/向右两个方向。
+
+---
+
+## §19 v2.8.32 首页空态窄带/蚂蚁字重排与全局可读字号契约（2026-12-26）
+
+### 1. 用户反馈与第一性原理根因
+- 爸爸验收 v2.8.31 动效后发 `06-companion-full.png`（2560 宽全屏对话空态）批评：「布局很烂、整个页面这么大空白、中间这么小一点点位置有东西、字体跟蚂蚁一样小、能不能验证一下布局排版」。
+- 改前量尺基线（`dist/motion-bench/layout-results-before.json` 与 `dist/layout-shots/before/`）实锤根因：
+  - `.empty-hero-heading`、`.chat-input-inner`、`.chat-thread` 全焊死 `max-width: 760px` → 2560 主区下仅占列宽 **33.5%**；
+  - 字号阶梯本身偏低且多处硬编码绕过 token：副标题 `--text-ui` **13px**、textarea **15px**、起步胶囊 `--text-caption` **12px/高 32px**（还被 `kanna.css` 高特异性覆盖掉 TSX 里的 `text-ui`）、composer 底栏 **12px/高 28px**；`night-desk.css` 另写死 7 处 `0.6875rem(11px)`/`0.75rem(12px)`/`0.9375rem(15px)`，模型页出现 **38 个 `<12px`** 可见文本节点；
+  - DOM 碎片化：`Hero → ChatInput → EmptyContext(12px 模型小字) → WelcomeScreen(4 个灰胶囊)` 四层无组织堆叠；
+  - 三形态全屏 `.companion-full-controls` 固定 `{ left: 12, bottom: 10 }` 直接压在左下侧栏底部按钮区，且自带一条多余 `backdrop-filter` 导致 `check-css-weight` 长期 11/10 超 1。
+
+### 2. 落地改动（零新增依赖、提示词与工具预算零增长）
+- **字号 token 阶梯抬一档**（`web/src/index.css`）：`--text-micro` 11→12px、`--text-caption`/`--text-meta` 12→13px、`--text-ui` 13→14px、`--text-body` 15→16px、`--text-code` 12.5→13px；`night-desk.css` 写死 rem 全部改 `var(--text-micro/caption/body)`。侧栏行高 `.kanna-nav-row` `min-height` 32→35px 配套呼吸。
+- **空态对齐契约**：`.chat-column[data-empty="true"]` 定义 `--empty-content-max: clamp(680px, 48vw, 980px)` 与 `--empty-pad: clamp(20px, 4vw, 56px)`，Hero、Composer 内盒、起步卡网格三件套共享内容盒宽度与水平内边距；非空态 `.chat-thread` 与 `.chat-input-inner` 与 `NextPromptChips` 统一放宽到 `min(960px, 100%)`（移除 TSX 里写死的 `max-w-[760px]`）。
+- **结构与卡片**：`EmptyContext` 从输入框下方移入 `EmptyHeroHeading` 并做成 13px 品牌色胶囊徽章；`WelcomeScreen` 重写为 4 张带 Lucide 图标的起步卡（14px/600 标题 + 13px ≤14 字单行短说明 + `text-wrap: pretty` 防孤字；宽屏 4 列、≤1540px 2×2、`max-height:740px` 紧凑收敛），点击仍走 `onStart(prompt)` 填入输入框并聚焦，头栏如实写「点一下填入输入框」。卡片加 `.press-scale` 接入全局按压弹簧，hover `translateY(-2px)` 走 `--ease-spring-gentle`。
+- **三形态**：`CompactView` 空态标题升至 `text-display`（22px）、副文案 `text-ui`（14px）、三条快捷行 14px 字/44px 高/336px 宽；`.companion-full-controls` 移到 `{ top: 8, right: 210 }`、去 `backdrop-filter` 改纸面实体与软阴影（`backdrop-filter` 总数 11→10，css-weight 守卫回到 **10/10**）。
+
+### 3. 实机量尺验证与探针纠错记录（都写进了防退化单测）
+- 新建 `dist/motion-bench/run-layout-probe.mjs` + `layout-probe-driver.cjs`（gitignored `dist/` 探针，不进仓库）：真实 Bun 后端 + 真实 Electron 主窗与 `createCompanionManager` 三形态窗口。
+- **探针踩坑与纠错**：
+  1. 探针驱动中途 `executeJavaScript` 抛错时启动器曾把上一轮残留 `layout-results-after.json` 打印出来——改为**每次跑前删除旧结果文件**，并在驱动挂 `unhandledRejection`/`uncaughtException` 写 `probe-crash-<tag>.log`（含 `CUR_STEP` 步骤标记）立即退出。
+  2. 三形态 `CompactView` 在切到 `full` 后通过 `compactVisited` + `display:none` 保留挂载且 DOM 顺序在前，导致 `document.querySelector('[data-slot="composer"]')` 命中 0×0 的隐藏紧凑面板——探针统一改为「取第一个 `vis()` 可见实例」。
+  3. 全屏控制胶囊首试 `right:184px` 被探针抓到与「导入」按钮重叠 **126px²**，改 `right:210px` 后复测 `maxOverlap: 0`。
+  4. Python `write_text(newline='\r\n')` 对含 CRLF 的文本会叠出 `\r\r\n`——改用字节级统一换行并断言无 `\r\r\n`。
+- **最终改后数据（`layout-results-after.json`，33/33 项断言全过，`passed: true`、`errors: []`）**：
+  - 2560×1528（inner 2538×1446）：h2 **48px**、副标题 **17px**、textarea **16px**（min-height 58）、composer 宽 **980px（主区 43.2%）**、起步卡标题 **14px**/说明 **13px**（单行 h=19px 无孤字）、底栏按钮 **14px/高 30px**、三件套左右对齐误差 **0 / 0 / 0px**、卡片与 composer 重叠 0、距底边余量 455px、全页 `<12px` 可见文本 **0 个**（最小 12px）。
+  - 1920×1040（inner 1898×958）：h2 **45.55px**、composer **911px（主区 55.9%）**、其余字号同档、对齐误差 0、`<12px` 为 0、距底余量 212px。
+  - 1280×800（inner 1258×718）：h2 **32.31px**（矮屏媒体查询保留 ≥2rem，首轮 28px 已上调修正）、composer **680px（主区 68.7%）**、2×2 卡片、对齐误差 0、`<12px` 为 0、距底余量 50px、无横向溢出。
+  - 琥珀暖阳 `ayu-light` 浅色 1920/2560 实机截图确认浅色卡片边界、阴影与对比层次干净。
+  - 交互闭环：点击首张「周报起草」卡后 textarea 值变为对应完整 prompt（长度 >10），清空后值为空串。
+  - 有消息态：`.chat-thread` 宽 **960px**，用户气泡字号 **16px**。
+  - 模型页 2560：`minFs: 12`、`below12: 0`（改前 `minFs: 11`、38 个 `<12px`）。
+  - 紧凑小窗 420×680：空态标题 **22px**、快捷行 **14px / 44px 高**、副文案 **14px**，`scrollX=0`、`scrollY=0`。
+  - 三形态全屏 2560：composer 实测 **980px**、三件套对齐误差 **0px**、主区占比 **42.8%**、控制胶囊与全部按钮/页签最大重叠面积 **0px²**。
+- **回归与成本**：web `bun test` **803 pass / 0 fail**（含新增 `web/tests/empty-state-layout.test.ts` 5 条契约单测）、desktop `bun test` **107 pass / 0 fail**；v2.8.31 动效交互探针 `run-verify-interactions.mjs` 重跑 `passed: true`（`jumpDeltaPx=0` 等不变量未退化）；tsc、ESLint（0 error）、硬编码色、间距、动效守卫、对比度 216/216、禁紫 0、chroma 328、accent-text、type/token 预算（工具 4,939 字符、系统提示词 4,212 字符持平基线）、体量棘轮、css-weight **10/10** 全绿。
+- **便携版与交付**：dist/electron-portable/MaxmaHere-2.8.32-portable-x64.zip，大小 **468,827,255** 字节，SHA-256 **5fbc72ab7841c20e0f75cbc178abc76adc8886ae821332223f55ac948158b5fb**（与 .sha256 一致，zip 内 oice-models 条目 0 个、内含 ersion.py 为 2.8.32）；官方冒烟 uild/portable-smoke-test.ps1 PASS（v2.8.32、news 121、externals 139/0 缺失、5 免费模型、328 贴纸）；本地解压目录已补回 16 个语音模型（16 文件 / 502,119,421 字节）。

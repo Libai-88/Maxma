@@ -17,12 +17,12 @@
 
 | token | 值 / 行高 | 用途 |
 | --- | --- | --- |
-| `text-micro` | 11px / 1.4 | 极小的辅助标签、trace、代码注记 |
-| `text-caption` | 12px / 1.45 | 分组标签、脚注、代码块、时间与计数 |
-| `text-meta` | 12px / 1.45 | 时间戳、标签、副文案、表格与行内信息 |
-| `text-ui` | 13px / 1.5 | 导航项、面板行、按钮、菜单项、表单 |
-| `text-body` | 15px / 1.7 | 消息正文、说明段落 |
-| `text-code` | 12.5px / 1.6 | 代码块与行内代码（跟随 `--fs-code-scale`） |
+| `text-micro` | 12px / 1.4 | 品牌字标、最小辅助标签（全站下限 12px） |
+| `text-caption` | 13px / 1.45 | 起步卡说明、副文案、时间与计数 |
+| `text-meta` | 13px / 1.45 | 时间戳、标签、表格与行内信息 |
+| `text-ui` | 14px / 1.5 | 导航项、起步卡标题、按钮、菜单项、composer 底栏 |
+| `text-body` | 16px / 1.7 | 消息正文、用户气泡、输入框 textarea |
+| `text-code` | 13px / 1.6 | 代码块与行内代码（跟随 `--fs-code-scale`） |
 | `text-subtitle` | 17px / 1.35 | 面板内小节标题、卡片标题 |
 | `text-display` | 22px / 1.2 | 指标大数、紧凑标题 |
 | `text-section` | 18px / 1.25 | 页面分区标题 |
@@ -34,6 +34,10 @@
 - 不写 `text-[13.5px]` 等任意字号；确需新尺寸时先确认能否用现有档位或通过字重、间距解决。
 - Tailwind 内置 `text-xs` / `text-sm` 保留给 shadcn 基础组件。
 - 数字列、耗时、Token 数使用 `tabular-nums`。
+- **最小可读字号 12px**（`--text-micro` 即 12px）；`text-micro` 以下不得再出现低于 12px 的可见文字，`night-desk.css` 一律使用 `var(--text-*)` 而不写死 `0.6875rem/0.75rem/0.9375rem`。
+- **首页空态对齐契约**（v2.8.32）：`.kanna-shell .chat-column[data-empty="true"]` 定义 `--empty-content-max: clamp(680px, 48vw, 980px)` 与 `--empty-pad: clamp(20px, 4vw, 56px)`，Hero（含模型徽章 `EmptyContext`）、Composer 内盒（`.chat-input-inner`）与起步网格（`.welcome-screen`）共享同一内容盒宽度与水平内边距，三件套左右边缘像素级对齐；有消息时对话流 `.chat-thread`、输入框 `.chat-input-inner` 与下一步建议统一 `max-width: min(960px, 100%)`。
+- **起步卡规范**：`.welcome-screen` 使用 `.welcome-card`（图标徽章 + `.welcome-card-title` `--text-ui` 14px/600 + `.welcome-card-desc` `--text-caption` 13px 且 ≤14 字单行防孤字），宽屏 4 列、`max-width:1540px` 退为 2×2、`max-height:740px` 紧凑高度收敛；点击保持 `onStart(prompt)` 填入输入框并聚焦，不自动代发。
+- **三形态可读性**：紧凑小窗空态标题用 `text-display`（22px）、快捷行 `--text-ui`（14px）/`min-height:44px`；全屏 `.companion-full-controls` 固定在顶栏 `top:8px; right:210px`（避开「导入/+」右侧操作组与左下侧栏底部），纸面实体背景不加 `backdrop-filter`（全局 `backdrop-filter` 预算保持 10/10 内）。
 - 圆角只用 `--radius-sm/md/lg/xl/2xl/3xl/4xl`（6/10/16/24/32/40/48px）、守卫允许的小尺寸字面量 3/4/12 与胶囊值 999px；守卫的圆角判定集是 3/4/6/12/16/24/32/999/9999，其余一律走 token。
 
 ## 三、动效
