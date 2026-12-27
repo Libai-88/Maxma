@@ -44,7 +44,7 @@ function replaceRunText(
     const body = capture(runs[index]!, 1);
     const withoutText = body.replace(textPattern, "");
     const textXml = nextText.length > 0 ? `<${textTag} xml:space="preserve">${escapeXml(nextText)}</${textTag}>` : "";
-    const nextRunXml = runXml.replace(body, `${withoutText}${textXml}`);
+    const nextRunXml = runXml.replace(body, () => `${withoutText}${textXml}`);
     const at = xml.indexOf(runXml, shift);
     if (at < 0) continue;
     xml = `${xml.slice(0, at)}${nextRunXml}${xml.slice(at + runXml.length)}`;
@@ -53,17 +53,25 @@ function replaceRunText(
   return { xml, replaced: !first };
 }
 
-export function editDocx(bytes: Uint8Array, find: string, replacement: string): Uint8Array {
+const WORD_PARAGRAPH = /<w:p\b[^>]*>.*?<\/w:p>/gs;
+
+export function readDocxParagraphs(bytes: Uint8Array): string[] {
+  const document = unzipSync(bytes, { filter: ({ name }) => name === 'word/document.xml' })['word/document.xml'];
+  if (!document) throw new Error('DOCX 缺少正文。');
+  return [...strFromU8(document).matchAll(WORD_PARAGRAPH)].map((entry) => docxPlainText(entry[0]));
+}
+
+export function editDocx(bytes: Uint8Array, find: string, replacement: string, anchor?: string): Uint8Array {
   const files = unzipSync(bytes);
   const document = files["word/document.xml"];
   if (!document) throw new Error("DOCX 缺少 word/document.xml。");
   const xml = strFromU8(document);
-  const paragraphs = [...xml.matchAll(/<w:p\b[^>]*>.*?<\/w:p>/gs)];
+  const paragraphs = [...xml.matchAll(WORD_PARAGRAPH)];
   let hit: RegExpMatchArray | null = null;
   let matches = 0;
   for (const paragraph of paragraphs) {
     const text = docxPlainText(capture(paragraph, 0));
-    if (text.includes(find)) {
+    if (text.includes(find) && (anchor === undefined || anchor === text)) {
       matches += 1;
       hit = paragraph;
     }

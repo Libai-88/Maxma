@@ -4,10 +4,11 @@ import type { BigIntStats } from "node:fs";
 import { extname } from "node:path";
 import { readWorkbookRows } from "../docintel/extract";
 import { columnName } from "../tools/ooxml";
+import { readDocxParagraphs } from '../tools/office-edit';
 
 export type Locator =
   | { kind: "pdf"; page: number }
-  | { kind: "text"; start: number; end: number }
+  | { kind: "text" | "docx"; start: number; end: number }
   | { kind: "xlsx"; sheet: string; range: string; headerRow: number; keyColumn: string };
 
 export interface Passage {
@@ -79,8 +80,8 @@ export function cellWindow(range: string) {
 export function parseLocator(value: unknown): Locator {
   const loc = (value ?? {}) as Record<string, unknown>;
   if (loc.kind === "pdf" && positive(loc.page, 2000)) return { kind: "pdf", page: loc.page };
-  if (loc.kind === "text" && positive(loc.start, 2000000) && positive(loc.end, 2000000)
-      && loc.end >= loc.start && loc.end - loc.start < 30) return { kind: "text", start: loc.start, end: loc.end };
+  if ((loc.kind === "text" || loc.kind === 'docx') && positive(loc.start, 2000000) && positive(loc.end, 2000000)
+      && loc.end >= loc.start && loc.end - loc.start < 30) return { kind: loc.kind, start: loc.start, end: loc.end };
   if (loc.kind === "xlsx" && typeof loc.sheet === "string" && loc.sheet.trim() && loc.sheet.length <= 31
       && typeof loc.range === "string" && positive(loc.headerRow, 1048576) && typeof loc.keyColumn === "string"
       && columnIndex(loc.keyColumn) >= 0 && columnIndex(loc.keyColumn) < 16384) {
@@ -93,12 +94,13 @@ export function parseLocator(value: unknown): Locator {
 type Workbook = ReturnType<typeof readWorkbookRows>;
 export type SourceContent =
   | { kind: "pdf"; pages: string[] }
-  | { kind: "text"; lines: string[] }
+  | { kind: "text" | "docx"; lines: string[] }
   | { kind: "xlsx"; workbook: Workbook };
 
 export async function parseSource(file: string, bytes: Uint8Array): Promise<SourceContent> {
   const extension = extname(file).toLowerCase();
   if (extension === ".xlsx") return { kind: "xlsx", workbook: readWorkbookRows(bytes) };
+  if (extension === '.docx') return { kind: 'docx', lines: readDocxParagraphs(bytes) };
   if (extension === ".pdf") {
     const { getDocumentProxy, extractText } = await import("unpdf");
     const pdf = await getDocumentProxy(new Uint8Array(bytes));
@@ -181,7 +183,7 @@ export function capturePassage(source: SourceContent, locator: Locator, quote?: 
       },
     };
   }
-  if (source.kind === "text" && locator.kind === "text" && locator.end <= source.lines.length) {
+  if ((source.kind === "text" || source.kind === 'docx') && locator.kind === source.kind && (locator.kind === 'text' || locator.kind === 'docx') && locator.end <= source.lines.length) {
     return {
       ...passage(locator, source.lines.slice(locator.start - 1, locator.end).join("\n")),
       textContext: {
@@ -213,7 +215,8 @@ function changedTextPassage(lines: string[], previous: Passage): Recheck {
   const end = ends[0];
   if (start === undefined || end === undefined || end <= start || end - start > 30) return { current: null, reason: "changed" };
   try {
-    return { current: capturePassage({ kind: "text", lines }, { kind: "text", start: start + 1, end }), reason: "changed" };
+    const kind = previous.locator.kind === 'docx' ? 'docx' : 'text';
+    return { current: capturePassage({ kind, lines }, { kind, start: start + 1, end }), reason: "changed" };
   } catch {
     return { current: null, reason: "changed" };
   }
@@ -251,13 +254,13 @@ export function comparePassage(source: SourceContent, previous: Passage): Rechec
     }
     if (duplicate) return { current: null, reason: "ambiguous" };
     current = null; // 无法定位时不能把旧页码当成当前原文。
-  } else if (source.kind === "text" && locator.kind === "text") {
+  } else if ((source.kind === "text" || source.kind === 'docx') && locator.kind === source.kind && (locator.kind === 'text' || locator.kind === 'docx')) {
     const length = locator.end - locator.start + 1;
     const first = previous.excerpt.split("\n")[0];
     for (let i = 0; i <= source.lines.length - length; i++) {
       if (source.lines[i] !== first) continue;
       if (source.lines.slice(i, i + length).join("\n") === previous.signature) {
-        matches.push(capturePassage(source, { kind: "text", start: i + 1, end: i + length }));
+        matches.push(capturePassage(source, { kind: locator.kind, start: i + 1, end: i + length }));
         if (matches.length > 1) break;
       }
     }

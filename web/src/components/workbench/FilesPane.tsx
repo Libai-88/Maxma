@@ -89,6 +89,7 @@ export function FilesPane({ sessionId }: WorkbenchPaneProps) {
 
   const activeRoot = useMemo(() => roots.find((root) => root.id === rootId) ?? roots[0] ?? null, [roots, rootId])
   const activeRootId = activeRoot?.id ?? ''
+  const previewEpoch = rootEpochRef.current
   const activeTab = tabs.find((tab) => tab.path === activePath) ?? null
 
   useEffect(() => { draftsRef.current = drafts }, [drafts])
@@ -331,10 +332,17 @@ export function FilesPane({ sessionId }: WorkbenchPaneProps) {
         patchTabStat(entry.path, blob.size)
         return
       }
+      if (ext === 'xlsx') {
+        const sheet = await api.workspaceSheet(root.id, entry.path)
+        if (stale()) return
+        previewsRef.current = { ...previewsRef.current, [entry.path]: { kind: 'xlsx', sheet } }
+        setPreviews(previewsRef.current)
+        return
+      }
       if (OFFICE_EXT.has(ext)) {
         const blob = await api.workspaceBlob(root.id, entry.path)
         if (stale()) return
-        const preview: PreviewData = { kind: 'office', format: ext as OfficeFormat, blob }
+        const preview: PreviewData = { kind: 'office', format: ext as Exclude<OfficeFormat, 'xlsx'>, blob }
         previewsRef.current = { ...previewsRef.current, [entry.path]: preview }
         setPreviews(previewsRef.current)
         patchTabStat(entry.path, blob.size)
@@ -773,6 +781,7 @@ export function FilesPane({ sessionId }: WorkbenchPaneProps) {
             onAddToChat={addToChat}
             onSaveAsset={(tab) => void saveToLibrary(tab)}
             onOfficeSelection={addOfficeSelection}
+            onRefreshPreview={(tab) => { if (previewEpoch === rootEpochRef.current) loadPreviewRef.current(tab, true) }}
             onReveal={reveal}
             onCopyPath={copyPath}
             onOpenExternal={openExternal}

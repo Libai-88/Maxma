@@ -18,6 +18,7 @@ import type {
   GitRemoteStatus,
   GitStatusResult,
   WorkspaceRoot,
+  WorkspaceSheetPreview,
   WorkspaceTextFile,
   WorkspaceTreeEntry,
   WorkspaceTreeResult,
@@ -58,6 +59,16 @@ export function createWorkspaceApi({ request, getToken, ensureTokenLoaded }: Wor
       const params = new URLSearchParams({ root_id: rootId, path })
       if (showIgnored) params.set('show_ignored', '1')
       return request<WorkspaceTreeResult>(`/workspace/tree?${params.toString()}`)
+    },
+
+    workspaceSheet: (rootId: string, path: string, options?: { sheet: string; start: number; version: string }) => {
+      const query = new URLSearchParams({ root_id: rootId, path })
+      if (options) {
+        query.set('sheet', options.sheet)
+        query.set('start', String(options.start))
+        query.set('version', options.version)
+      }
+      return request<WorkspaceSheetPreview>(`/workspace/xlsx?${query}`)
     },
 
     workspaceWrite: (rootId: string, path: string, content: string, baseHash: string) =>

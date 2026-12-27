@@ -3,8 +3,9 @@ import { requestIsLoopback } from "../middleware/loopback";
 import { locatePersistedSession } from "../services/agent-workspace";
 import { getWorkspaceRoot } from "../services/workspace-store";
 import { evidenceFile, reconcileEvidence } from "../services/evidence";
-import { confirmEvidenceClaim, dismissEvidenceNotice, listEvidenceClaims, listEvidenceNotices } from "../../../bun-sidecar/src/evidence/store";
-import { cellWindow, evidenceCellValue, parseSource, readSnapshot } from "../../../bun-sidecar/src/evidence/source";
+import { confirmEvidenceClaim, dismissEvidenceNotice, listEvidenceClaims, listEvidenceNotices, saveEvidenceClaims } from "../../../bun-sidecar/src/evidence/store";
+import { capturePassage, cellWindow, evidenceCellValue, parseLocator, parseSource, readSnapshot } from "../../../bun-sidecar/src/evidence/source";
+import { evidenceDigest } from '../../../bun-sidecar/src/evidence/deck';
 import { columnName } from "../../../bun-sidecar/src/tools/ooxml";
 import { openAgentStoreDb } from "../../../bun-sidecar/src/store/agent-store";
 import { saveDeckSourceReview } from "../../../bun-sidecar/src/evidence/store";
@@ -28,6 +29,29 @@ export function createEvidenceRoutes(hasLiveSession: (id: string) => boolean) {
     const session = c.get("evidenceSession");
     await reconcileEvidence(session, c.req.query("reconcile") === "1");
     return c.json({ claims: listEvidenceClaims(session), notices: listEvidenceNotices(session) });
+  });
+
+  app.post('/api/evidence/capture-pdf', async (c) => {
+    const body = await c.req.json().catch(() => null);
+    if (typeof body?.rootId !== 'string' || typeof body.path !== 'string' || typeof body.quote !== 'string'
+      || !body.quote.trim() || body.quote.length > 4000 || !body.path.toLowerCase().endsWith('.pdf')) {
+      return c.json({ detail: '请选择一段 PDF 原文。' }, 400);
+    }
+    try {
+      const file = evidenceFile(getWorkspaceRoot(body.rootId), body.path);
+      const snapshot = await readSnapshot(file);
+      if (snapshot.version !== body.version) return c.json({ detail: 'PDF 已变更，请重新打开后选择原文。' }, 409);
+      const locator = parseLocator({ kind: 'pdf', page: body.page });
+      const passage = capturePassage(await parseSource(file, snapshot.bytes), locator, body.quote);
+      const id = evidenceDigest(JSON.stringify([body.rootId, body.path, body.page, passage.signature])).slice(0, 24);
+      saveEvidenceClaims(c.get('evidenceSession'), [{ id, text: passage.excerpt, confirmed: false, references: [{
+        id, rootId: body.rootId, path: body.path, baseline: passage, current: passage,
+        baselineVersion: snapshot.version, version: snapshot.version, reason: null,
+      }] }]);
+      return c.json({ id });
+    } catch (error) {
+      return c.json({ detail: (error as Error).message }, 422);
+    }
   });
 
   app.post("/api/evidence/confirm", async (c) => {
@@ -104,7 +128,7 @@ export function createEvidenceRoutes(hasLiveSession: (id: string) => boolean) {
         return new Response(new Uint8Array(snapshot.bytes), { headers: { "Content-Type": "application/pdf", "Cache-Control": "no-store" } });
       }
       const source = await parseSource(file, snapshot.bytes);
-      if (loc.kind === "text" && source.kind === "text") {
+      if ((loc.kind === "text" || loc.kind === 'docx') && source.kind === loc.kind) {
         const first = Math.max(1, loc.start - 4);
         return c.json({ first, lines: source.lines.slice(first - 1, loc.end + 4) });
       }

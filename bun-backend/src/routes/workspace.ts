@@ -12,6 +12,9 @@ import { Hono } from "hono";
 import { requestIsLoopback } from "../middleware/loopback";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { readWorkbookRows } from '../../../bun-sidecar/src/docintel/extract';
+import { evidenceCellValue, readSnapshot } from '../../../bun-sidecar/src/evidence/source';
+import { evidenceFile } from '../services/evidence';
 
 import {
   addWorkspaceRoot,
@@ -74,6 +77,35 @@ export function createWorkspaceRoutes(): Hono {
       );
     }
     return await next();
+  });
+
+  app.get('/api/workspace/xlsx', async (c) => {
+    const relative = c.req.query('path') ?? '';
+    const start = Number(c.req.query('start') ?? 1);
+    const requested = c.req.query('sheet');
+    if (!relative.toLowerCase().endsWith('.xlsx') || !Number.isSafeInteger(start) || start < 1 || start > 1048576) {
+      return c.json({ detail: '工作表坐标无效。' }, 400);
+    }
+    try {
+      const file = evidenceFile(rootFor(c, c.req.query('root_id') ?? ''), relative);
+      const snapshot = await readSnapshot(file);
+      const version = c.req.query('version');
+      if (version && version !== snapshot.version) return c.json({ detail: '表格已在外部修改，请重新加载。' }, 409);
+      const workbook = readWorkbookRows(snapshot.bytes);
+      const sheet = requested === undefined ? workbook[0] : workbook.find(({ name }) => name === requested);
+      if (!sheet) return c.json({ detail: '工作表不存在。' }, 404);
+      const rows = sheet.rows.filter(({ number }) => number >= start && number < start + 100).map(({ number, cells }) => ({
+        number, cells: cells.filter(({ reference }) => /^[A-Z]\d|^A[A-D]\d/.test(reference)).map((entry) => ({
+          reference: entry.reference, text: evidenceCellValue(entry.value, entry.style).slice(0, 4000), editable: !entry.formula && !entry.error,
+        })),
+      }));
+      c.header('Cache-Control', 'no-store');
+      return c.json({ version: snapshot.version, sheet: sheet.name, sheets: workbook.map(({ name }) => name), start,
+        lastRow: sheet.rows.reduce((last, row) => Math.max(last, row.number), 0), rows });
+    } catch (error) {
+      if (error instanceof WorkspaceError) return workspaceError(c, error);
+      return c.json({ detail: (error as Error).message }, 422);
+    }
   });
 
   app.get("/api/workspace/roots", (c) => {

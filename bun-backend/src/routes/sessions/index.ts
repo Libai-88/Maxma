@@ -21,6 +21,7 @@ import { registerEntriesName } from "./register-entries-name";
 import { registerRuntimeControls } from "./register-runtime-controls";
 import { registerNextPrompts } from "./register-next-prompts";
 import { registerDeckReflow } from "./register-deck-reflow";
+import { registerOfficeSelection } from './register-office-selection';
 import { registerIntrospection } from "./register-introspection";
 
 export type { SessionHub, SessionsDeps } from "./shared";
@@ -47,6 +48,7 @@ export function createSessionsRoutes(deps: SessionsDeps): Hono {
   registerRuntimeControls(ctx);
   registerNextPrompts(ctx);
   registerDeckReflow(ctx);
+  registerOfficeSelection(ctx);
   registerIntrospection(ctx);
 
   return app;

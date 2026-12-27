@@ -4,6 +4,7 @@
  * 只负责收集评论并交给调用方创建批注；不会自动发送到对话，也不会修改文件。
  */
 import { useEffect, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
 import { MessageSquarePlus, Quote, X } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
@@ -20,6 +21,7 @@ export function AnnotationComposer({
   onCancel,
   onSubmit,
   onReference,
+  extraActions,
 }: {
   title: string
   location?: string
@@ -31,6 +33,7 @@ export function AnnotationComposer({
   onCancel: () => void
   onSubmit: (comment: string) => void
   onReference?: () => void
+  extraActions?: ReactNode
 }) {
   const [comment, setComment] = useState('')
   const inputRef = useRef<HTMLTextAreaElement | null>(null)
@@ -87,6 +90,7 @@ export function AnnotationComposer({
         }}
       />
       <div className="mt-2 flex items-center justify-end gap-1.5">
+        {extraActions}
         {onReference && (
           <Button variant="ghost" size="xs" onClick={onReference}>
             <Quote className="mr-1 size-3.5" />仅引用

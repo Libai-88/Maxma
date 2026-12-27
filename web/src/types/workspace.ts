@@ -26,6 +26,15 @@ export interface WorkspaceTreeResult {
   truncated: boolean
 }
 
+export interface WorkspaceSheetPreview {
+  version: string
+  sheet: string
+  sheets: string[]
+  start: number
+  lastRow: number
+  rows: Array<{ number: number; cells: Array<{ reference: string; text: string; editable: boolean }> }>
+}
+
 export interface WorkspaceTextFile {
   path: string
   content: string

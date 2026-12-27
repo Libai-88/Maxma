@@ -58,7 +58,12 @@ function assertSingleLine(find: string, replacement: string): void {
   if (/[\r\n]/.test(find)) throw new Error("选区不能跨段或跨行，请一次只选一个段落/幻灯片文本。");
   if (/[\r\n]/.test(replacement)) throw new Error("替换文本不能包含换行；多段修改请拆成多次 edits。");
 }
-function editXlsx(bytes: Uint8Array, sheetName: string, cell: string, rawValue: unknown): Uint8Array {
+function xlsxCoordinate(reference: string) {
+  const [, letters = '', row] = /^([A-Z]+)(\d+)$/.exec(reference) ?? [];
+  return { column: [...letters].reduce((sum, letter) => sum * 26 + letter.charCodeAt(0) - 64, 0), row: Number(row) };
+}
+
+export function editXlsx(bytes: Uint8Array, sheetName: string, cell: string, rawValue: unknown, preserveFormula = false): Uint8Array {
   const files = unzipSync(bytes);
   const sheets = workbookSheets(files);
   const fallbackSheets = Object.keys(files)
@@ -72,16 +77,29 @@ function editXlsx(bytes: Uint8Array, sheetName: string, cell: string, rawValue: 
   const reference = cell.trim().toUpperCase();
   if (!/^[A-Z]{1,3}[1-9]\d*$/.test(reference)) throw new Error(`单元格引用不合法：${cell}`);
   const xml = strFromU8(worksheet);
-  const cellPattern = new RegExp(`<c\\b([^>]*\\br="${reference}"[^>]*)>.*?<\\/c>`, "s");
+  const cellPattern = new RegExp(`<c\\b([^>]*\\br="${reference}"[^>]*?)(?:\\/>|>[\\s\\S]*?<\\/c>)`);
   const target = cellPattern.exec(xml);
   if (!target) throw new Error(`单元格 ${reference} 不存在；选改只修改已有单元格。`);
+  if (preserveFormula && (/<f\b/.test(target[0]) || /\bt="(?:b|e|d)"/.test(target[1] ?? ''))) {
+    throw new Error('当前选区是公式、日期、布尔值或错误值，请选择普通文本或数值。');
+  }
+  if (preserveFormula) {
+    const type = /\bt="([^"]+)"/.exec(target[1] ?? '')?.[1];
+    if ((type === undefined || type === 'n') !== (typeof rawValue === 'number')) throw new Error('请保留原来的单元格类型（数值或文本）。');
+    const { row, column } = xlsxCoordinate(reference);
+    for (const [, first, last] of xml.matchAll(/<f\b[^>]*\bref="([A-Z]+\d+):([A-Z]+\d+)"[^>]*>/g)) {
+      const a = xlsxCoordinate(first!);
+      const b = xlsxCoordinate(last!);
+      if (row >= a.row && row <= b.row && column >= a.column && column <= b.column) throw new Error('所选单元格属于公式结果区域。');
+    }
+  }
   const attributes = (target[1] ?? "").replace(/\s+t="[^"]*"/g, "");
   const text = String(rawValue ?? "");
-  const numeric = text.trim() !== "" && Number.isFinite(Number(text));
+  const numeric = preserveFormula ? typeof rawValue === 'number' : text.trim() !== "" && Number.isFinite(Number(text));
   const nextCell = numeric
     ? `<c${attributes}><v>${escapeXml(text)}</v></c>`
     : `<c${attributes} t="inlineStr"><is><t xml:space="preserve">${escapeXml(text)}</t></is></c>`;
-  files[sheet.path] = strToU8(xml.replace(target[0], nextCell));
+  files[sheet.path] = strToU8(xml.replace(target[0], () => nextCell));
   return zipSync(files);
 }
 

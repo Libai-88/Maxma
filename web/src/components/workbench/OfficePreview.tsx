@@ -10,14 +10,9 @@ import { ChevronLeft, ChevronRight, FileWarning, Loader2 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 
 import { Button } from '@/components/ui/button'
+import type { WorkspaceSheetPreview } from '@/types/workspace'
 
 export type OfficeFormat = 'docx' | 'xlsx' | 'pptx'
-
-interface SheetPreview {
-  name: string
-  rows: unknown[][]
-  truncated: boolean
-}
 
 export type OfficeSelection = {
   text: string
@@ -25,6 +20,8 @@ export type OfficeSelection = {
   sheet?: string
   cell?: string
   paragraph?: number
+  paragraphText?: string
+  readOnly?: boolean
 }
 
 interface OfficePreviewProps {
@@ -33,15 +30,6 @@ interface OfficePreviewProps {
   name: string
   /** 用户在当前只读预览里选了一段文本/点了一个单元格；用于结构化选改，不直接修改文件。 */
   onSelection?: (selection: OfficeSelection) => void
-}
-
-const MAX_PREVIEW_ROWS = 100
-const MAX_PREVIEW_COLS = 30
-
-function cellText(value: unknown): string {
-  if (value === null || value === undefined) return ''
-  if (value instanceof Date) return value.toLocaleString()
-  return String(value)
 }
 
 function columnLetter(index: number): string {
@@ -65,109 +53,102 @@ function docxParagraphIndex(host: HTMLElement, node: Node | null): number | unde
   return index >= 0 ? index + 1 : undefined
 }
 
-function SheetTable({ sheet, onSelection }: { sheet: SheetPreview; onSelection?: (selection: OfficeSelection) => void }) {
-  const rows = sheet.rows.slice(0, MAX_PREVIEW_ROWS)
-  const colCount = Math.min(MAX_PREVIEW_COLS, Math.max(1, ...rows.map((row) => row.length)))
+export function XlsxPreview({ initial, loadSheet, onSelection, onSelectionClear }: {
+  initial: WorkspaceSheetPreview; loadSheet: (sheet: string, start: number) => Promise<WorkspaceSheetPreview>
+  onSelection?: (selection: OfficeSelection) => void; onSelectionClear?: () => void
+}) {
+  const [view, setView] = useState(initial)
   const [selected, setSelected] = useState('')
-  return (
-    <div className="min-h-0 flex-1 overflow-auto scrollbar-thin border-y border-[var(--nd-rule)] bg-[var(--nd-paper)]">
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const scroll = useRef<HTMLDivElement>(null)
+  const records = new Map(view.rows.map((row) => [row.number, row.cells]))
+  const count = Math.max(0, Math.min(100, view.lastRow - view.start + 1))
+  const columns = Math.max(1, ...view.rows.flatMap(({ cells }) => cells.map(({ reference }) =>
+    [...reference.replace(/\d/g, '')].reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0))))
+
+  async function load(sheet: string, start: number) {
+    if (busy) return
+    onSelectionClear?.()
+    setBusy(true)
+    setError('')
+    try {
+      setView(await loadSheet(sheet, start))
+      setSelected('')
+      scroll.current?.scrollTo(0, 0)
+    } catch (error) { setError((error as Error).message) }
+    finally { setBusy(false) }
+  }
+
+  return <div className="flex min-h-0 flex-1 flex-col gap-1">
+    {view.sheets.length > 1 && <div className="flex flex-wrap gap-1">
+      {view.sheets.map((sheet) => <Button key={sheet} size="xs" variant={view.sheet === sheet ? 'secondary' : 'ghost'}
+        disabled={busy} onClick={() => void load(sheet, 1)}>{sheet}</Button>)}
+    </div>}
+    {error && <p role="alert" className="text-caption text-destructive">{error}</p>}
+    <div ref={scroll} className="min-h-0 flex-1 overflow-auto scrollbar-thin border-y border-border bg-[var(--nd-paper)]">
       <table className="min-w-max border-collapse text-caption">
-        <thead className="sticky top-0 z-10 bg-[var(--nd-paper)]">
-          <tr>
-            <th className="sticky left-0 z-20 w-10 border-b border-r border-border bg-[var(--nd-paper)] px-2 py-1.5 text-right font-normal text-muted-foreground">#</th>
-            {Array.from({ length: colCount }, (_, index) => (
-              <th key={index} className="min-w-24 border-b border-r border-border bg-[var(--nd-paper)] px-2 py-1.5 text-left font-normal text-muted-foreground">
-                {columnLetter(index)}
-              </th>
-            ))}
+        <thead className="sticky top-0 z-10 bg-[var(--nd-paper)]"><tr><th>#</th>
+          {Array.from({ length: columns }, (_, index) => <th key={index} className="min-w-24 border-b border-r px-2 py-1 text-left">{columnLetter(index)}</th>)}
+        </tr></thead>
+        <tbody>{Array.from({ length: count }, (_, offset) => {
+          const number = view.start + offset
+          const cells = new Map(records.get(number)?.map((cell) => [cell.reference, cell]))
+          return <tr key={number} className="even:bg-accent/20">
+            <th scope="row" className="sticky left-0 min-w-10 border-b border-r bg-background px-2 py-1 text-right font-normal">{number}</th>
+            {Array.from({ length: columns }, (_, index) => {
+              const reference = columnLetter(index) + number
+              const cell = cells.get(reference)
+              return <td key={reference} data-office-cell={reference} title={cell?.text}
+                className={'max-w-72 truncate border-b border-r px-2 py-1.5 ' + (selected === reference ? 'bg-primary/15' : '')}
+                onClick={() => {
+                  if (!cell?.text) return
+                  setSelected(reference)
+                  onSelection?.({ text: cell.text, sheet: view.sheet, cell: reference, readOnly: !cell.editable })
+                }}>{cell?.text}</td>
+            })}
           </tr>
-        </thead>
-        <tbody>
-          {rows.map((row, rowIndex) => (
-            <tr key={rowIndex} className="even:bg-accent/20">
-              <td className="sticky left-0 z-10 border-b border-r border-border bg-[var(--nd-paper)] px-2 py-1.5 text-right tabular-nums text-muted-foreground">{rowIndex + 1}</td>
-              {Array.from({ length: colCount }, (_, colIndex) => {
-                const reference = `${columnLetter(colIndex)}${rowIndex + 1}`
-                const text = cellText(row[colIndex])
-                return (
-                  <td
-                    key={colIndex}
-                    className={`max-w-72 cursor-text truncate border-b border-r border-border px-2 py-1.5 ${selected === reference ? 'bg-primary/15 outline outline-1 outline-link/40' : ''}`}
-                    title={text}
-                    onClick={() => {
-                      setSelected(reference)
-                      onSelection?.({ text, sheet: sheet.name, cell: reference })
-                    }}
-                  >
-                    {text}
-                  </td>
-                )
-              })}
-            </tr>
-          ))}
-        </tbody>
+        })}</tbody>
       </table>
-      {sheet.truncated && (
-        <p className="border-t border-border px-2 py-1.5 text-caption text-muted-foreground">
-          仅显示前 {MAX_PREVIEW_ROWS} 行 / {MAX_PREVIEW_COLS} 列。
-        </p>
-      )}
+      {!count && <p className="p-2 text-caption text-muted-foreground">工作表为空</p>}
     </div>
-  )
+    {view.lastRow > 100 && <div className="flex shrink-0 items-center gap-1 text-caption">
+      <Button size="icon-xs" variant="ghost" aria-label="上一组行" disabled={busy || view.start === 1}
+        onClick={() => void load(view.sheet, view.start - 100)}><ChevronLeft /></Button>
+      <span>{view.start}–{view.start + count - 1} / {view.lastRow} 行</span>
+      <Button size="icon-xs" variant="ghost" aria-label="下一组行" disabled={busy || view.start + count > view.lastRow}
+        onClick={() => void load(view.sheet, view.start + 100)}><ChevronRight /></Button>
+    </div>}
+  </div>
 }
 
-function XlsxPreview({ blob, onSelection }: { blob: Blob; onSelection?: (selection: OfficeSelection) => void }) {
-  const [sheets, setSheets] = useState<SheetPreview[]>([])
-  const [active, setActive] = useState(0)
-  const [loading, setLoading] = useState(true)
+function BlobXlsxPreview({ blob, onSelection }: { blob: Blob; onSelection?: (selection: OfficeSelection) => void }) {
+  const [state, setState] = useState<{ blob: Blob; initial: WorkspaceSheetPreview; load: (sheet: string, start: number) => Promise<WorkspaceSheetPreview> }>()
   const [error, setError] = useState('')
-
   useEffect(() => {
-    let cancelled = false
-    setLoading(true)
+    let active = true
     setError('')
-    void (async () => {
-      try {
-        const { default: readXlsxFile } = await import('read-excel-file/browser')
-        const parsed = await readXlsxFile(blob)
-        if (cancelled) return
-        setSheets(parsed.map((sheet) => ({
-          name: sheet.sheet,
-          rows: sheet.data as unknown[][],
-          truncated: sheet.data.length > MAX_PREVIEW_ROWS,
-        })))
-        setActive(0)
-      } catch (err) {
-        if (!cancelled) setError(err instanceof Error ? err.message : '表格解析失败')
-      } finally {
-        if (!cancelled) setLoading(false)
+    void import('read-excel-file/browser').then(async ({ default: read }) => {
+      const workbook = await read(blob)
+      if (!active) return
+      const first = workbook[0]
+      if (!first) throw Error('工作表为空')
+      const slice = (name: string, start: number): WorkspaceSheetPreview => {
+        const rows = workbook.find(({ sheet }) => sheet === name)!.data
+        const display = rows.slice(start - 1, start + 99).map((row, offset) => ({
+          number: start + offset,
+          cells: row.slice(0, 30).map((cell, index) => ({ reference: `${columnLetter(index)}${start + offset}`,
+            text: cell instanceof Date ? cell.toLocaleString() : String(cell ?? ''), editable: true })),
+        }))
+        return { version: '', sheet: name, sheets: workbook.map(({ sheet }) => sheet), start, lastRow: rows.length, rows: display }
       }
-    })()
-    return () => { cancelled = true }
+      setState({ blob, initial: slice(first.sheet, 1), load: async (name, start) => slice(name, start) })
+    }).catch((error) => { if (active) setError((error as Error).message) })
+    return () => { active = false }
   }, [blob])
-
-  if (loading) return <div className="flex flex-1 items-center justify-center gap-2 text-caption text-muted-foreground"><Loader2 className="size-3.5 animate-spin" />正在解析表格…</div>
-  if (error) return <div className="flex flex-1 items-center gap-2 p-4 text-caption text-destructive"><FileWarning className="size-4" />{error}</div>
-  if (sheets.length === 0) return <div className="flex flex-1 items-center justify-center text-caption text-muted-foreground">工作表为空</div>
-  return (
-    <div className="flex min-h-0 flex-1 flex-col gap-2">
-      {sheets.length > 1 && (
-        <div className="flex flex-wrap items-center gap-1">
-          {sheets.map((sheet, index) => (
-            <button
-              key={sheet.name}
-              type="button"
-              className={`border-b-2 px-2 py-1.5 text-caption ${index === active ? 'border-brand text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'}`}
-              onClick={() => setActive(index)}
-            >
-              {sheet.name}
-            </button>
-          ))}
-        </div>
-      )}
-      <SheetTable sheet={sheets[active]!} onSelection={onSelection} />
-    </div>
-  )
+  if (error) return <p className="p-3 text-caption text-destructive">{error}</p>
+  if (state?.blob !== blob) return <p className="p-3 text-caption text-muted-foreground">正在解析表格…</p>
+  return <XlsxPreview initial={state.initial} loadSheet={state.load} onSelection={onSelection} />
 }
 
 function DocxPreview({ blob, onSelection }: { blob: Blob; onSelection?: (selection: OfficeSelection) => void }) {
@@ -222,7 +203,9 @@ function DocxPreview({ blob, onSelection }: { blob: Blob; onSelection?: (selecti
           const host = hostRef.current
           if (!host || !text || !host.contains(selection.anchorNode)) return
           const paragraph = docxParagraphIndex(host, selection.anchorNode)
-          onSelection?.({ text, ...(paragraph ? { paragraph } : {}) })
+          const sameParagraph = paragraph && paragraph === docxParagraphIndex(host, selection.focusNode)
+          const paragraphText = sameParagraph ? host.querySelectorAll('p')[paragraph - 1]?.textContent ?? undefined : undefined
+          onSelection?.({ text, ...(paragraph ? { paragraph } : {}), ...(paragraphText ? { paragraphText } : {}) })
         }}
       />
     </div>
@@ -340,6 +323,6 @@ function PptxPreview({ blob, name, onSelection }: { blob: Blob; name: string; on
 
 export function OfficePreview({ format, blob, name, onSelection }: OfficePreviewProps) {
   if (format === 'docx') return <DocxPreview blob={blob} onSelection={onSelection} />
-  if (format === 'xlsx') return <XlsxPreview blob={blob} onSelection={onSelection} />
+  if (format === 'xlsx') return <BlobXlsxPreview blob={blob} onSelection={onSelection} />
   return <PptxPreview blob={blob} name={name} onSelection={onSelection} />
 }

@@ -239,6 +239,7 @@ export function PdfPreview({
       <div className="relative min-h-0 flex-1 overflow-auto scrollbar-thin border-y border-[var(--nd-rule)] bg-[var(--nd-paper-sunken)] p-3">
         {loading && <div className="absolute inset-0 z-10 flex items-center justify-center gap-2 text-caption text-muted-foreground"><Loader2 className="size-3.5 animate-spin" />正在解析 PDF…</div>}
         {error && <div className="flex items-center gap-2 p-4 text-caption text-destructive"><FileWarning className="size-4 shrink-0" />{error}</div>}
+        {!loading && !error && canvasSize.width > 0 && !textItems.length && <p className="mb-2 text-caption text-muted-foreground">本页没有可选取的文字层。</p>}
         <div className="mx-auto" style={{ width: canvasSize.width > 0 ? canvasSize.width : undefined }}>
           <div
             className="relative mx-auto select-text"

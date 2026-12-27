@@ -251,7 +251,7 @@ interface SheetInfo {
 
 interface SheetRow {
   number: number;
-  cells: Array<{ reference: string; value: string; formula?: string; style?: string; error?: boolean }>;
+  cells: Array<{ reference: string; value: string; formula?: string; style?: string; error?: boolean; type?: string }>;
 }
 
 export function readWorkbookRows(bytes: Uint8Array): Array<{ name: string; rows: SheetRow[] }> {
@@ -392,6 +392,7 @@ function xlsxRows(xml: string, sharedStrings: string[], formats: string[]): Shee
       const style = formats[Number(/\bs="(\d+)"/.exec(tag)?.[1] ?? "0")];
       cells.push({
         reference, value: type === "s" ? (sharedStrings[Number(value)] ?? "") : value,
+        ...(type ? { type } : {}),
         ...(formula ? { formula: decodeHtmlEntities(formula) } : {}),
         ...(style ? { style } : {}),
         ...(type === "e" || (formula && !value.trim()) ? { error: true } : {}),

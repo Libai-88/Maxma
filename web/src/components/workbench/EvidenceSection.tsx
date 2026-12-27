@@ -14,6 +14,7 @@ const pending = (claim: EvidenceClaim) => claim.references.some((ref) => ref.rea
 export function evidenceLocationLabel(location: EvidenceLocation) {
   if (location.kind === 'pdf') return `第 ${location.page} 页`
   if (location.kind === 'xlsx') return `${location.sheet}!${location.range}`
+  if (location.kind === 'docx') return location.start === location.end ? `第 ${location.start} 段` : `第 ${location.start}–${location.end} 段`
   return location.start === location.end ? `第 ${location.start} 行` : `第 ${location.start}–${location.end} 行`
 }
 
@@ -45,8 +46,8 @@ function SourcePreview({ sessionId, target, refresh }: { sessionId: string; targ
       <PdfPreview blob={source.blob} name={target.ref.path} focus={{ page: location.page, quote: passage.excerpt }} />
     </Suspense>
   )
-  if (source.kind === 'text' && location.kind === 'text') return (
-    <div className="min-h-0 overflow-auto rounded border font-mono text-sm" aria-label="原文行">
+  if ((source.kind === 'text' || source.kind === 'docx') && (location.kind === 'text' || location.kind === 'docx')) return (
+    <div className="min-h-0 overflow-auto rounded border font-mono text-sm" aria-label={location.kind === 'docx' ? '原文段落' : '原文行'}>
       {source.lines.map((line, index) => {
         const number = source.first + index
         const highlighted = number >= location.start && number <= location.end

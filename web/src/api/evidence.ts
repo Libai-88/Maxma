@@ -2,7 +2,7 @@ import { request } from './index'
 
 export type EvidenceLocation =
   | { kind: 'pdf'; page: number }
-  | { kind: 'text'; start: number; end: number }
+  | { kind: 'text' | 'docx'; start: number; end: number }
   | { kind: 'xlsx'; sheet: string; range: string; headerRow: number; keyColumn: string }
 
 interface Passage { locator: EvidenceLocation; excerpt: string }
@@ -36,7 +36,7 @@ export interface EvidenceNotice {
 
 export type OriginalSource =
   | { kind: 'pdf'; blob: Blob }
-  | { kind: 'text'; first: number; lines: string[] }
+  | { kind: 'text' | 'docx'; first: number; lines: string[] }
   | { kind: 'xlsx'; columns: string[]; rows: { row: number; cells: string[] }[]; bounds: { left: number; right: number; top: number; bottom: number } }
 
 function route(sessionId: string, suffix = '', extra: Record<string, string> = {}) {
@@ -46,6 +46,8 @@ function route(sessionId: string, suffix = '', extra: Record<string, string> = {
 export const evidenceApi = {
   list: (sessionId: string, force = false) =>
     request<{ claims: EvidenceClaim[]; notices: EvidenceNotice[] }>(route(sessionId, '', force ? { reconcile: '1' } : {})),
+  capturePdf: (sessionId: string, source: { rootId: string; path: string; page: number; quote: string; version: string }) =>
+    request<{ id: string }>(route(sessionId, '/capture-pdf'), { method: 'POST', body: JSON.stringify(source) }),
   confirm: (sessionId: string, claim: EvidenceClaim) => request(route(sessionId, '/confirm'), {
     method: 'POST', body: JSON.stringify({ id: claim.id, versions: claim.references.map((ref) => ref.version) }),
   }),

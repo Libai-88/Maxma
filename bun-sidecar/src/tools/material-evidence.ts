@@ -14,10 +14,10 @@ const inside = (relative: string) => !!relative && !path.isAbsolute(relative) &&
 const locationSchema = {
   type: "object", required: ["kind"],
   properties: {
-    kind: { type: "string", enum: ["pdf", "text", "xlsx"], description: "Markdown 与纯文本都用 text" },
+    kind: { type: "string", enum: ["pdf", "text", "docx", "xlsx"], description: "Markdown 与纯文本都用 text" },
     page: { type: "integer", minimum: 1 },
-    start: { type: "integer", minimum: 1, description: "text 的起始行，从 1 开始" },
-    end: { type: "integer", minimum: 1, description: "text 的结束行，单行与 start 相同" },
+    start: { type: "integer", minimum: 1, description: "text 的起始行或 docx 的起始段落，从 1 开始" },
+    end: { type: "integer", minimum: 1, description: "结束行或段，单个位置与 start 相同" },
     sheet: { type: "string" }, range: { type: "string" },
     headerRow: { type: "integer", minimum: 1 }, keyColumn: { type: "string" },
   },

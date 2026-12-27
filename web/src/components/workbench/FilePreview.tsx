@@ -17,9 +17,9 @@ import { formatDate } from '@/lib/datetime'
 import { Markdown } from '@/components/common/Markdown'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
-import type { WorkspaceTreeEntry } from '@/types/workspace'
+import type { WorkspaceTreeEntry, WorkspaceSheetPreview } from '@/types/workspace'
 import { breadcrumbSegments, windowRange } from './fileTreeModel'
-import { OfficePreview, type OfficeFormat, type OfficeSelection } from './OfficePreview'
+import { OfficePreview, XlsxPreview, type OfficeFormat, type OfficeSelection } from './OfficePreview'
 import { PdfPreview, type PdfSelection } from './PdfPreview'
 import { AnnotationComposer } from './AnnotationComposer'
 import { AnnotationTray } from './AnnotationTray'
@@ -28,6 +28,9 @@ import { normalizeContextItem } from '@/context/contextItems'
 import { emitContextItem } from '@/context/contextBus'
 import { useAnnotationStore } from '@/stores/annotations'
 import { joinAbsolute } from './workspaceFiles'
+import { OfficeSelectionEdit } from './OfficeSelectionEdit'
+import { evidenceApi } from '@/api/evidence'
+import { api } from '@/api'
 
 // CodeMirror 只在进入编辑态才加载，避免拖慢聊天主包。
 const FileEditor = lazy(() => import('./FileEditor').then((module) => ({ default: module.FileEditor })))
@@ -46,7 +49,8 @@ export type PreviewData =
   | { kind: 'markdown'; content: string; hash?: string; truncated?: boolean }
   | { kind: 'image'; url: string; size: number; mime: string }
   | { kind: 'pdf'; url: string; blob: Blob; size: number }
-  | { kind: 'office'; format: OfficeFormat; blob: Blob }
+  | { kind: 'office'; format: Exclude<OfficeFormat, 'xlsx'>; blob: Blob }
+  | { kind: 'xlsx'; sheet: WorkspaceSheetPreview }
   | { kind: 'binary'; message: string }
   | { kind: 'error'; message: string }
 
@@ -82,6 +86,7 @@ interface FilePreviewProps {
   onCopyPath: (tab: PreviewTab) => void
   onOpenExternal?: (tab: PreviewTab) => void
   onOfficeSelection?: (selection: OfficeSelection) => void
+  onRefreshPreview: (tab: PreviewTab) => void
   onToggleEdit: () => void
   onChangeDraft: (content: string) => void
   onSave: () => void
@@ -201,6 +206,7 @@ function CodeView({ content, name }: { content: string; name: string }) {
 
 function PreviewBody({
   tab,
+  rootId,
   preview,
   editing,
   draft,
@@ -208,9 +214,11 @@ function PreviewBody({
   onSave,
   onOpenExternal,
   onOfficeSelection,
+  onOfficeSelectionClear,
   onPdfSelection,
 }: {
   tab: PreviewTab
+  rootId?: string
   preview: PreviewData | null
   editing: boolean
   draft: EditorDraft | null
@@ -218,6 +226,7 @@ function PreviewBody({
   onSave: () => void
   onOpenExternal?: (tab: PreviewTab) => void
   onOfficeSelection?: (selection: OfficeSelection) => void
+  onOfficeSelectionClear?: () => void
   onPdfSelection?: (selection: PdfSelection) => void
 }) {
   const loading = !preview || preview.kind === 'loading'
@@ -248,6 +257,10 @@ function PreviewBody({
   if (preview.kind === 'office') {
     return <OfficePreview format={preview.format} blob={preview.blob} name={tab.name} onSelection={onOfficeSelection} />
   }
+  if (preview.kind === 'xlsx' && rootId) return <XlsxPreview key={preview.sheet.version} initial={preview.sheet}
+    loadSheet={(sheet, start) => api.workspaceSheet(rootId, tab.path, { sheet, start, version: preview.sheet.version })}
+    onSelection={onOfficeSelection} onSelectionClear={onOfficeSelectionClear} />
+  if (preview.kind === 'xlsx') return null
   if (editing && draft && !preview.truncated) {
     return (
       <div className="flex min-h-0 flex-1 flex-col gap-1">
@@ -298,7 +311,7 @@ async function blobHash(blob: Blob): Promise<string | undefined> {
     const view = new DataView(digest)
     let hex = ''
     for (let index = 0; index < view.byteLength; index += 1) hex += view.getUint8(index).toString(16).padStart(2, '0')
-    return hex.slice(0, 32)
+    return hex
   } catch {
     return undefined
   }
@@ -342,6 +355,7 @@ export function FilePreview({
   onCopyPath,
   onOpenExternal,
   onOfficeSelection,
+  onRefreshPreview,
   onToggleEdit,
   onChangeDraft,
   onSave,
@@ -350,36 +364,46 @@ export function FilePreview({
   const active = tabs.find((tab) => tab.path === activePath) ?? null
   const [annotationDraft, setAnnotationDraft] = useState<AnnotationDraft | null>(null)
   const [rebindingId, setRebindingId] = useState<string | null>(null)
+  const [blobVersion, setBlobVersion] = useState('')
+  const [officeEditing, setOfficeEditing] = useState(false)
+  const [selectionNotice, setSelectionNotice] = useState('')
   const fileHashRef = useRef<string | undefined>(undefined)
   const blob = preview?.kind === 'office' || preview?.kind === 'pdf' ? preview.blob : null
+  const sheetVersion = preview?.kind === 'xlsx' ? preview.sheet.version : ''
+  const version = sheetVersion || blobVersion
   const annotationFilter = useMemo(() => ({ path: activePath, rootId }), [activePath, rootId])
 
   useEffect(() => {
     let alive = true
-    fileHashRef.current = undefined
+    fileHashRef.current = sheetVersion ? sheetVersion.slice(0, 32) : undefined
+    setBlobVersion('')
+    if (sheetVersion && rootId && activePath) useAnnotationStore.getState().markFileChanged(rootId, activePath, sheetVersion.slice(0, 32))
     if (!blob) return
     void blobHash(blob).then((hash) => {
       if (!alive || !hash) return
-      fileHashRef.current = hash
-      if (rootId && activePath) useAnnotationStore.getState().markFileChanged(rootId, activePath, hash)
+      fileHashRef.current = hash.slice(0, 32)
+      setBlobVersion(hash)
+      if (rootId && activePath) useAnnotationStore.getState().markFileChanged(rootId, activePath, hash.slice(0, 32))
     })
     return () => { alive = false }
-  }, [blob, rootId, activePath])
+  }, [blob, sheetVersion, rootId, activePath])
 
   useEffect(() => {
     setAnnotationDraft(null)
     setRebindingId(null)
-  }, [activePath])
+    setOfficeEditing(false)
+    setSelectionNotice('')
+  }, [activePath, rootId, sessionId, blob, sheetVersion])
 
   function buildOfficeDraft(selection: OfficeSelection): AnnotationDraft | null {
-    if (!active || preview?.kind !== 'office' || !selection.text.trim()) return null
+    if (!active || (preview?.kind !== 'office' && preview?.kind !== 'xlsx') || !selection.text.trim()) return null
     const location = officeSelectionLocation(selection)
     return {
       target: {
         surface: 'office',
         label: `${active.name}${location ? ` · ${location}` : ' · 选区'}`,
         path: active.path,
-        format: preview.format,
+        format: preview.kind === 'xlsx' ? 'xlsx' : preview.format,
         ...(rootId ? { rootId } : {}),
         ...(fileHashRef.current ? { fileHash: fileHashRef.current } : {}),
         quote: selection.text,
@@ -427,6 +451,7 @@ export function FilePreview({
   }
 
   function beginOfficeAnnotation(selection: OfficeSelection) {
+    setOfficeEditing(false)
     applyOrRebind(buildOfficeDraft(selection))
   }
 
@@ -461,6 +486,16 @@ export function FilePreview({
     setAnnotationDraft(null)
   }
 
+  async function capturePdf() {
+    const reference = annotationDraft?.reference
+    if (!active || !rootId || !sessionId || !version || reference?.kind !== 'pdf') return
+    try {
+      await evidenceApi.capturePdf(sessionId, { rootId, path: active.path, version, page: reference.selection.page, quote: reference.selection.text })
+      setAnnotationDraft(null)
+      setSelectionNotice('原文已加入本会话证据')
+    } catch (error) { setSelectionNotice((error as Error).message) }
+  }
+
   if (!active) {
     return (
       <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 border-y border-dashed border-[var(--nd-rule)] p-6 text-center">
@@ -470,6 +505,10 @@ export function FilePreview({
     )
   }
   const editable = Boolean(preview && (preview.kind === 'text' || preview.kind === 'markdown') && !preview.truncated)
+  const reference = annotationDraft?.reference
+  const canEditSelection = reference?.kind === 'office' && !reference.selection.readOnly
+    && (preview?.kind === 'office' && preview.format === 'docx' && Boolean(reference.selection.paragraphText)
+      || preview?.kind === 'xlsx' && Boolean(reference.selection.cell))
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-1.5">
       <div className="flex min-h-8 items-center gap-1 overflow-x-auto scrollbar-thin border-b border-border pb-2">
@@ -548,7 +587,8 @@ export function FilePreview({
           <Button variant="ghost" size="xs" onClick={() => setRebindingId(null)}>取消</Button>
         </div>
       )}
-      {annotationDraft && (
+      {selectionNotice && <p role="status" className="text-caption text-muted-foreground">{selectionNotice}</p>}
+      {annotationDraft && !officeEditing && (
         <AnnotationComposer
           title={annotationDraft.target.label}
           location={annotationDraft.location}
@@ -556,7 +596,15 @@ export function FilePreview({
           onCancel={() => setAnnotationDraft(null)}
           onSubmit={submitAnnotation}
           onReference={referenceCurrentSelection}
+          extraActions={sessionId && rootId && version && (canEditSelection
+            ? <Button size="xs" variant="outline" onClick={() => setOfficeEditing(true)}>Pi 局部改稿</Button>
+            : reference?.kind === 'pdf' ? <Button size="xs" variant="outline" onClick={() => void capturePdf()}>保存 PDF 原文</Button> : null)}
         />
+      )}
+      {officeEditing && canEditSelection && reference?.kind === 'office' && sessionId && rootId && version && (
+        <OfficeSelectionEdit sessionId={sessionId} rootId={rootId} path={active.path} version={version} selection={reference.selection}
+          word={preview?.kind === 'office' && preview.format === 'docx'} close={() => setOfficeEditing(false)}
+          saved={() => { setOfficeEditing(false); setAnnotationDraft(null); onRefreshPreview(active) }} />
       )}
       <AnnotationTray
         sessionId={sessionId}
@@ -573,6 +621,7 @@ export function FilePreview({
       >
         <PreviewBody
           tab={active}
+          rootId={rootId}
           preview={preview}
           editing={editing}
           draft={draft}
@@ -580,6 +629,7 @@ export function FilePreview({
           onSave={onSave}
           onOpenExternal={onOpenExternal}
           onOfficeSelection={beginOfficeAnnotation}
+          onOfficeSelectionClear={() => { setAnnotationDraft(null); setOfficeEditing(false) }}
           onPdfSelection={beginPdfAnnotation}
         />
       </div>
