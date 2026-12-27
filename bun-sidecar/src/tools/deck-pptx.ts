@@ -250,6 +250,7 @@ function addChartElement(pptx: PptxGenJS, slide: PptxGenJS.Slide, element: DeckE
   const y = inch(clamp(element.y, 180, -2000, 6000));
   const w = inch(clamp(element.width, 1104, 40, 4000));
   const h = inch(clamp(element.height, 420, 40, 4000));
+  const gapChart = element.role === "gap-chart";
   slide.addChart(chartType, chartType === "pie" ? [series[0]!] : series, {
     x, y, w, h,
     chartColors: colors,
@@ -258,8 +259,9 @@ function addChartElement(pptx: PptxGenJS, slide: PptxGenJS.Slide, element: DeckE
     legendPos: "b",
     catAxisLabelColor: "475569",
     valAxisLabelColor: "475569",
-    catAxisLabelFontSize: 10,
+    catAxisLabelFontSize: gapChart ? 13 : 10,
     valAxisLabelFontSize: 10,
+    ...(gapChart ? { showValue: true, showLegend: false, dataLabelPosition: "outEnd", dataLabelFormatCode: "General", dataLabelColor: "1E293B", dataLabelFontSize: 13 } : {}),
   } as never);
 }
 

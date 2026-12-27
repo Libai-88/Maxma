@@ -30,6 +30,13 @@ export interface DeckEvidenceBinding extends DeckEvidencePointer {
   point?: string
 }
 
+export interface DeckGap {
+  actualLabel: string
+  target: number
+  metric: string
+  unit: string
+}
+
 interface DeckElementBase {
   id: string
   type: string
@@ -123,6 +130,7 @@ export interface DeckSlide {
   /** 排版时的降级提醒（缺图回退、槽位内容超限已移到备注等）。 */
   layoutWarnings?: string[]
   chartEvidence?: string
+  gap?: DeckGap
 }
 
 export interface DeckDoc {
@@ -174,6 +182,7 @@ export interface DeckSlideSeed {
     labels: string[]
     series: DeckChartSeries[]
   }
+  gap?: DeckGap
 }
 
 export interface DeckSummary {

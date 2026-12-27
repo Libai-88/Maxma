@@ -1,6 +1,8 @@
 import { expect, test } from 'bun:test'
-import { compileDeckBrief, deckDeliveryCheck, type DeckBrief, type DeckPoint } from '../src/lib/deckComposition'
+import { compileDeckBrief, deckDeliveryCheck, type DeckBrief, type DeckEvidenceResolver, type DeckPoint } from '../src/lib/deckComposition'
 import { normalizeDeckDoc } from '../src/lib/deckLayouts'
+import { applyDeckOperations } from '../src/lib/deckOperations'
+import { explicitThreshold, gapText } from '../src/lib/deckEvidenceLayouts'
 
 const makePoint = (label: string, value: number, unit = '%'): DeckPoint => ({
   label, value, unit, materialId: 'notes', excerpt: `${label} 活跃率 ${value}${unit}`,
@@ -59,4 +61,57 @@ test('数据点拒绝异口径、估算值和另一条记录的数字', () => {
     expect(result.deck.slides[0]?.layout).toBe('bullets')
     expect(result.diagnostics).toHaveLength(1)
   }
+})
+
+test('差值和证据页保留可编辑对象与来源，更新图表后重新计算差值', () => {
+  const pointer = (id: string) => ({ claimId: id.repeat(24), referenceId: id.repeat(24) })
+  const actual = pointer('1')
+  const control = pointer('2')
+  const policy = pointer('3')
+  const resolve: DeckEvidenceResolver = (source) => {
+    const id = source.claimId[0]!
+    const values = id === '1' ? ['试点', 86] as const : ['对照组', 96] as const
+    const binding = { ...source, signature: id.repeat(64), excerpt: id === '3'
+      ? 'Expansion requires at least 90 confirmed orders.' : `${values[0]} ${values[1]} 单` }
+    return { binding, currentBinding: binding, claimText: id === '3' ? '扩大试点至少要 90 单' : binding.excerpt,
+      measure: id === '3' ? null : { label: values[0], header: '已确认订单（单）', value: values[1] } }
+  }
+  const page: DeckBrief['pages'][number] = {
+    title: '订单尚未达到门槛', metric: '已确认订单', kind: 'comparison',
+    points: [{ source: actual, label: '试点', value: 86, unit: '单' }, { source: control, label: '对照组', value: 96, unit: '单' }],
+    gap: { actualLabel: '试点', target: 90, targetSource: policy },
+  }
+  const input: DeckBrief = { ...brief, pages: [
+    page, { title: '建议暂缓扩大', kind: 'closing', evidence: [{ source: actual }, { source: policy }] },
+  ] }
+  const deck = normalizeDeckDoc(compileDeckBrief(input, lookup, resolve).deck)
+  const [gap, conclusion] = deck.slides
+  expect(gap?.layout).toBe('key-gap')
+  expect(gap?.elements.find((item) => item.role === 'title')).toMatchObject({ text: '试点 · 已确认订单' })
+  expect(gap?.elements.find((item) => item.role === 'gap-hero')).toMatchObject({ text: '差 4 单' })
+  expect(gap?.elements.find((item) => item.role === 'gap-hero')?.evidence?.map(({ referenceId }) => referenceId))
+    .toEqual([actual.referenceId, policy.referenceId])
+  expect(gap?.elements.find((item) => item.role === 'gap-target')?.evidence?.[0]?.referenceId).toBe(policy.referenceId)
+  expect(conclusion?.layout).toBe('conclusion-evidence')
+  expect(conclusion?.elements.find((item) => item.role === 'evidence-2')).toMatchObject({ text: '扩大试点至少要 90 单' })
+  expect(conclusion?.notes).toBe('')
+  expect(deckDeliveryCheck(deck).blockers).toHaveLength(0)
+  const chart = gap?.elements.find((item) => item.type === 'chart')
+  const changed = applyDeckOperations(deck, [{ op: 'update_element', slideId: gap?.id, elementId: chart?.id,
+    patch: { series: [{ name: '已确认订单（单）', values: [94, 96] }] } }]).deck
+  expect(changed.slides[0]?.elements.find((item) => item.role === 'gap-hero')).toMatchObject({ text: '超 4 单' })
+  const largeNumber = applyDeckOperations(deck, [{ op: 'update_element', slideId: gap?.id, elementId: chart?.id,
+    patch: { series: [{ name: '已确认订单（单）', values: [123456789012, 96] }] } }]).deck
+  const hero = largeNumber.slides[0]?.elements.find((item) => item.role === 'gap-hero')
+  expect(hero).toMatchObject({ text: '超 123456788922 单' })
+  if (hero?.type !== 'text') throw new Error('缺少差值文本')
+  expect(hero.fontSize).toBeLessThan(86)
+  expect(() => compileDeckBrief({ ...input, pages: [{ ...page, gap: { ...page.gap!, target: 96 } }] }, lookup, resolve)).toThrow('门槛值')
+})
+
+test('阈值核对拒绝别的指标或相似单位，微小非零差值仍保留方向', () => {
+  expect(explicitThreshold('已确认订单至少90单。', '已确认订单', '单')).toBe(90)
+  expect(explicitThreshold('已确认订单，库存至少90单。', '已确认订单', '单')).toBeNull()
+  expect(explicitThreshold('已确认订单至少90单价。', '已确认订单', '单')).toBeNull()
+  expect(gapText({ actualLabel: '当前值', metric: '比值', unit: '%', target: 1.000000001 }, 1).hero).toStartWith('差 ')
 })

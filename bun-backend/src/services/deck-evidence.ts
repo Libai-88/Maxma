@@ -1,6 +1,7 @@
-import type { DeckDoc, DeckElement } from "../../../web/src/types/deck";
+import type { DeckDoc, DeckSlide } from "../../../web/src/types/deck";
 import { normalizeDeckDoc } from "../../../web/src/lib/deckLayouts";
 import { chartEvidenceKey } from "../../../web/src/lib/deckComposition";
+import { verifiedThreshold } from "../../../web/src/lib/deckEvidenceLayouts";
 import { deckPointMeasure, evidenceDigest } from "../../../bun-sidecar/src/evidence/deck";
 import { listEvidenceClaims, readDeckSourceReviews, type DeckSourceReview } from "../../../bun-sidecar/src/evidence/store";
 import { loadDeckSnapshot } from "../../../bun-sidecar/src/store/agent-store";
@@ -17,11 +18,12 @@ export function deckEvidenceStatus(sessionId: string, deck: DeckDoc) {
   const claims = new Map(listEvidenceClaims(sessionId).map((claim) => [claim.id, claim]));
   const reviews = readDeckSourceReviews(sessionId, deck.id);
   const notices = new Map<string, { key: string; path: string; slideIds: string[] }>();
-  function inspect(slideId: string, elements: DeckElement[]) {
+  function inspect(slide: DeckSlide) {
+    const slideId = slide.id;
     const acknowledged = reviews.get(slideId) ?? {};
     const review: DeckSourceReview = {};
     const fingerprint: unknown[] = [];
-    const items = elements.flatMap((element) => {
+    const items = slide.elements.flatMap((element) => {
       if (!element.evidence?.length || (element.type !== "text" && element.type !== "chart")) return [];
       const contents = element.type === "text" ? element.text : chartEvidenceKey(element);
       fingerprint.push([element.id, contents]);
@@ -33,12 +35,15 @@ export function deckEvidenceStatus(sessionId: string, deck: DeckDoc) {
         const signature = ref?.current ? evidenceDigest(ref.current.signature) : null;
         if (signature && ref?.current) review[key] = { signature, excerpt: ref.current.excerpt };
         const reason = !ref?.current ? (ref?.reason ?? "unavailable") : signature !== previous.signature ? "changed" : null;
-        const measure = point && ref?.current ? deckPointMeasure(ref.current) : null;
+        const gap = element.role === "gap-target" ? slide.gap : undefined;
+        const measure = (point || gap) && ref?.current ? deckPointMeasure(ref.current) : null;
         const pointIndex = element.type === "chart" && point ? element.labels.indexOf(point) : -1;
-        const candidate = element.type === "chart" && element.series.length === 1 && pointIndex >= 0 &&
-          measure && measure.label === point && measure.header === element.series[0]?.name ? measure.value : null;
-        const chartValue = element.type === "chart" && pointIndex >= 0 ? element.series[0]?.values[pointIndex] ?? null : null;
-        const chartMismatch = element.type === "chart" && (candidate === null || candidate !== chartValue);
+        const value = gap && ref?.current ? verifiedThreshold(ref.current.excerpt, measure, gap.metric, gap.unit)
+          : element.type === "chart" && element.series.length === 1 && pointIndex >= 0 &&
+            measure && measure.label === point && measure.header === element.series[0]?.name ? measure.value : null;
+        const candidate = (gap || element.role === "gap-chart") && value !== null && value < 0 ? null : value;
+        const chartValue = gap ? gap.target : element.type === "chart" && pointIndex >= 0 ? element.series[0]?.values[pointIndex] ?? null : null;
+        const chartMismatch = (element.type === "chart" || !!gap) && (candidate === null || candidate !== chartValue);
         fingerprint.push([key, ref?.version, signature, reason]);
         const noticeKey = reason && ref ? JSON.stringify([ref.rootId, ref.path, ref.contentVersion ?? ref.noticeVersion ?? ref.version]) : null;
         if (noticeKey && ref) {
@@ -48,7 +53,7 @@ export function deckEvidenceStatus(sessionId: string, deck: DeckDoc) {
         }
         return {
           key, elementId: element.id, elementLabel: element.type === "text" ? element.text : (element.series[0]?.name ?? ""),
-          claimId, referenceId, point, reason, noticeKey, previousExcerpt: previous.excerpt, chartMismatch, chartValue, candidate,
+          claimId, referenceId, point, reason, noticeKey, previousExcerpt: previous.excerpt, chartMismatch, chartValue, candidate, gapTarget: !!gap,
           ref: ref && { id: ref.id, path: ref.path, version: ref.version,
             current: ref.current && { locator: ref.current.locator, excerpt: ref.current.excerpt } },
         };
@@ -66,6 +71,6 @@ export function deckEvidenceStatus(sessionId: string, deck: DeckDoc) {
     const canConfirm = pending && items.every(({ ref, chartMismatch }) => !!ref?.current && !chartMismatch);
     return { slideId, items, pending, canConfirm, token: evidenceDigest(JSON.stringify(fingerprint)), review };
   }
-  const slides = deck.slides.map((slide) => inspect(slide.id, slide.elements)).filter(({ items }) => items.length > 0);
+  const slides = deck.slides.map(inspect).filter(({ items }) => items.length > 0);
   return { revision: deck.revision, slides, notices: [...notices.values()] };
 }

@@ -47,7 +47,7 @@ export function useDeckEvidence(sessionId: string | undefined, deck: DeckDoc | n
 
 const messageOf = (error: unknown) => error instanceof Error ? error.message : String(error)
 
-export function DeckEvidenceControls({ sessionId, deck, slide, element, review, opened, setOpened, refresh, flush, patchElement, onChartVerified }: {
+export function DeckEvidenceControls({ sessionId, deck, slide, element, review, opened, setOpened, noticeElementId, refresh, flush, patchElement, patchGapTarget, onChartVerified }: {
   sessionId: string
   deck: DeckDoc
   slide: DeckSlide
@@ -55,9 +55,11 @@ export function DeckEvidenceControls({ sessionId, deck, slide, element, review, 
   review?: DeckEvidenceSlide
   opened: boolean
   setOpened: (open: boolean) => void
+  noticeElementId: string | null
   refresh: () => Promise<DeckEvidenceStatus | undefined>
   flush: (deck: DeckDoc) => Promise<void>
   patchElement: (id: string, patch: Record<string, unknown>) => void
+  patchGapTarget: (target: number) => void
   onChartVerified: (chartId: string, chartKey: string) => void
 }) {
   const [target, setTarget] = useState<EvidenceSourceTarget | null>(null)
@@ -75,7 +77,8 @@ export function DeckEvidenceControls({ sessionId, deck, slide, element, review, 
   }, [])
   const items = review?.items ?? []
   const selectedItems = items.filter(({ elementId }) => elementId === element?.id)
-  const fields = items.filter(({ elementId }) => !selected || elementId === selected)
+  const scope = noticeElementId ?? selected
+  const fields = items.filter(({ elementId }) => !scope || elementId === scope)
   const refreshSource = useCallback(() => { void refresh().catch(() => {}) }, [refresh])
 
   function openSource(item: DeckEvidenceItem) {
@@ -137,6 +140,11 @@ export function DeckEvidenceControls({ sessionId, deck, slide, element, review, 
 
   function adopt(item: DeckEvidenceItem) {
     if (item.candidate === null) return
+    if (item.gapTarget) {
+      patchGapTarget(item.candidate)
+      refreshSource()
+      return
+    }
     const chart = slide.elements.find((entry) => entry.id === item.elementId)
     if (chart?.type !== 'chart' || chart.series.length !== 1 || !item.point) return
     const series = chart.series[0]!
@@ -175,7 +183,7 @@ export function DeckEvidenceControls({ sessionId, deck, slide, element, review, 
                 </div>)}
               </div>) : <p className="text-caption text-muted-foreground">本会话暂无可绑定的证据。</p>
           ) : <>
-            {selected && <Button size="xs" variant="ghost" onClick={() => setSelected(null)}>查看本页全部证据</Button>}
+            {scope && <Button size="xs" variant="ghost" onClick={() => { setSelected(null); setOpened(true) }}>查看本页全部证据</Button>}
             {!fields.length && <p className="text-caption text-muted-foreground">正在同步证据…</p>}
             {fields.map((item) => <div key={item.key} className="space-y-1.5 rounded border p-2" data-deck-evidence-item={item.point ?? 'statement'}>
               <p className="break-words text-sm">{item.elementLabel}{item.point && ` · ${item.point}`}</p>
@@ -192,7 +200,7 @@ export function DeckEvidenceControls({ sessionId, deck, slide, element, review, 
                   <pre className="whitespace-pre-wrap break-words text-caption">{item.ref?.current?.excerpt ?? '无法定位'}</pre></div>
               </div>}
               {item.chartMismatch && <div className="flex flex-wrap items-center gap-2">
-                {item.chartValue !== null && <span className="text-caption">图表当前值 {item.chartValue}</span>}
+                {item.chartValue !== null && <span className="text-caption">{item.gapTarget ? '当前门槛' : '图表当前值'} {item.chartValue}</span>}
                 {item.candidate !== null ? <Button variant="outline" size="xs" onClick={() => adopt(item)}>采用当前值 {item.candidate}</Button>
                   : <span className="text-caption text-muted-foreground">请核对图表的标签、指标和单位</span>}
               </div>}

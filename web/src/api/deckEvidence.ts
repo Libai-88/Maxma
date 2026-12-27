@@ -14,6 +14,7 @@ export interface DeckEvidenceItem extends DeckEvidencePointer {
   chartMismatch: boolean
   chartValue: number | null
   candidate: number | null
+  gapTarget?: boolean
 }
 
 export interface DeckEvidenceSlide {

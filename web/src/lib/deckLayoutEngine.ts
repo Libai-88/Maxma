@@ -20,6 +20,7 @@ import {
   type DeckTheme,
 } from '@/types/deck'
 import { fitTextToBox, type DeckTextStyle } from './deckTextMetrics'
+import { gapActual, layoutConclusionEvidence, layoutGap, readDeckGap } from './deckEvidenceLayouts'
 import {
   DECK_GRID,
   bulletsText,
@@ -67,6 +68,8 @@ export const DECK_SLIDE_LAYOUTS = [
   'closing',
   'table',
   'chart',
+  'key-gap',
+  'conclusion-evidence',
   'blank',
   ...DECK_IMAGE_LAYOUTS,
 ] as const
@@ -562,7 +565,15 @@ export function layoutSlide(seed: DeckSlideSeed, theme: DeckTheme, aspect: DeckA
   }
 
   let elements: DeckElement[]
-  if (layout === 'cover') {
+  const gap = readDeckGap(seed.gap)
+  if (layout === 'key-gap' && gap && cleaned.chart) {
+    const header = contentHeader(ctx, `${gap.actualLabel} · ${gap.metric}`, '')
+    const box = { x: DECK_GRID.marginX, y: header.bodyTop, width: 402, height: ctx.H - header.bodyTop - DECK_GRID.marginBottom }
+    const chart = chartElement(cleaned.chart, { x: box.x + 454, y: box.y + 24, width: ctx.CW - 454, height: box.height - 48 }, theme)
+    elements = [...header.elements, ...layoutGap(ctx, gap, gapActual(chart, gap), box), { ...chart, role: 'gap-chart', colors: [theme.muted] }]
+  } else if (layout === 'conclusion-evidence') {
+    elements = layoutConclusionEvidence(ctx, cleaned.title, cleaned.bullets)
+  } else if (layout === 'cover') {
     elements = layoutCover(ctx, cleaned)
   } else if (layout === 'section') {
     elements = layoutSection(ctx, cleaned)

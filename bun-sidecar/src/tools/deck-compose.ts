@@ -15,11 +15,14 @@ const page = {
   type: "object",
   properties: {
     title: string,
-    kind: { type: "string", enum: ["cover", "explanation", "process", "trend", "comparison", "lookup", "image", "closing"] },
+    kind: { type: "string", description: "决策结论与两个以上出处并排用 conclusion-evidence", enum: ["cover", "explanation", "process", "trend", "comparison", "lookup", "image", "closing", "conclusion-evidence"] },
     bullets: { type: "array", items: string, maxItems: 12 },
     evidence: { type: "array", items: evidence, maxItems: 8 },
     metric: { type: "string", description: "每条数据摘录原文中逐字出现的指标名，例如活跃率。口径与时间写到要点和 evidence。" },
     points: { type: "array", items: point, maxItems: 8 },
+    gap: { type: "object", description: "关键差值页。actualLabel 对应一个 points 标签，target 是原文中的门槛，targetSource 是门槛的证据指针。程序计算差值。",
+      properties: { actualLabel: string, target: { type: "number" }, targetSource: source },
+      required: ["actualLabel", "target", "targetSource"] },
     image: { type: "object", properties: { materialId: string, caption: string }, required: ["materialId", "caption"] },
   },
   required: ["title"],
@@ -86,8 +89,9 @@ export function deckComposeTools(context: DeckToolContext, command: Command): Ma
             themeId: args.themeId, pages: args.pages };
           const compiled = compile(brief);
           const report = findings(compiled);
+          const designPages = compiled.deck.slides.flatMap(({ layout }, index) => layout === "key-gap" || layout === "conclusion-evidence" ? [index] : []);
           const priorityPages = [...new Set([...report.blockers.map((issue) => issue.slideIndex),
-            ...compiled.diagnostics.map(({ page }) => page - 1), 0, 1])].slice(0, 2);
+            ...designPages, ...compiled.diagnostics.map(({ page }) => page - 1), 0, 1])].slice(0, 2);
           const preview = await command("compose-preview", { deck: compiled.deck, images: args.visual ? priorityPages : [] }, 12_000) as Preview;
           const id = randomUUID();
           const sampled = preview.images.map(({ index }) => index + 1);

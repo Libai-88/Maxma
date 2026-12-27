@@ -14,6 +14,8 @@ description: 在工作台「演示」面板里制作演示文稿：逐页生成�
 
 需要从幻灯片打开原文时，先用 `material_evidence` 读取并保存本地证据。把保存返回的结论 `id` 和对应的 `referenceIds` 放进 `deck_compose` 的 `source: {claimId, referenceId}`。逐页结论在 `evidence` 声明实际用到的出处。可核验的单系列图表在 `points` 为每个数据点声明一个 XLSX 单元格出处，行标识对应标签，列标题含指标和单位（例如「已确认订单（单）」）。
 
+要回答「距门槛还有多远」，在对比页的 `gap` 指明实际值标签、门槛与对应出处，差值由工作台计算。要用几条证据支撑一个决策，用 `conclusion-evidence` 和一个明确的结论标题，在 `evidence` 绑定该页采用的出处。
+
 下文的分步工作流用于用 `deck_create` 和 `deck_apply` 手动搭建或维护的演示。批量生成沿用上一段的两步工具，已有演示的选区修改使用 `deck_apply`。分步文稿自带工作流状态 `runbook`，`deck_read` / `deck_apply` 返回当前阶段与 `blockers`。
 按「对齐 → 研究 → 大纲 → 制作 → 视觉审阅 → 导出」推进，不要跳步。统一工作协议（完整规则与 `failureKind` 表见技能 `maxma-runtime`）：读目标与产物状态 → 查会话材料/对象 → 判断资料 → 缺口才研究并记 `researchId`/`materialIds` → `capability_get` 查能力可用性与文档 → 最小计划 → 修改 → 核对 revision 与成功回执 → 审阅 → 只在成功回执后报告完成。失败先看返回 JSON 的 `failureKind`，`needs_confirmation` 不要盲重试，浏览器显示 `requires_desktop` 时不要调用。
 

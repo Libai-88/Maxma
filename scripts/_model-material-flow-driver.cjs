@@ -149,7 +149,7 @@ async function verifyDeckEvidence(win, command) {
     `[...document.querySelectorAll(${JSON.stringify(query)})].find((node) => node.textContent.trim() === ${JSON.stringify(label)})`;
   const close = () => click(selector('[role="dialog"] [data-slot="dialog-close"]'), "关闭对话框");
   const dialogTitle = (text) => `document.querySelector('[role="dialog"] [data-slot="dialog-title"]')?.textContent.includes(${JSON.stringify(text)})`;
-  if (command.stage === "open") {
+  if (command.stage === "open" || command.stage === "capture") {
     if (!(await js(win, `!!document.querySelector('[data-workbench-pane-switcher="true"]')`))) {
       await click(selector('button[aria-label="工作台"]'), "打开工作台");
     }
@@ -157,13 +157,33 @@ async function verifyDeckEvidence(win, command) {
       await click(selector('[data-workbench-pane-switcher="true"]'), "面板菜单");
       await click(selector('[role="dialog"] [data-workbench-pane="deck"]'), "演示工作台");
     }
-    for (const page of command.pages) {
+    const captures = [];
+    for (const page of command.pages ?? command.slides.map((slideId, index) => ({ slideId, number: index + 1 }))) {
       const thumbnail = `document.querySelector('[role="option"] [data-deck-slide="${page.slideId}"]')?.closest('[role="option"]')`;
       await click(thumbnail, "打开第 " + page.number + " 页");
+      if (page.elementId) {
+        const element = `document.querySelector('[data-deck-stage] [data-deck-element="${page.elementId}"]') ??
+          document.querySelector('[data-deck-element="${page.elementId}"]:not([role="option"] *)')`;
+        await until(`(() => {
+          const node = ${element};
+          if (!node) return false;
+          node.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+          return true;
+        })()`, "选中差值对象");
+      }
+      if (command.stage === "capture") {
+        const node = `document.querySelector('[data-deck-pane=true] [data-deck-slide="${page.slideId}"]:not([role="option"] *)')`;
+        await until(`${node}?.getBoundingClientRect().width >= 200`, "等待舞台");
+        const rect = await js(win, `(() => { const r = ${node}.getBoundingClientRect(); return { x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) }; })()`);
+        captures.push((await win.webContents.capturePage(rect)).toPNG().toString("base64"));
+        continue;
+      }
       await click(button("查看原文", '[data-deck-pane="true"] button'), "打开本页证据");
       for (const item of page.items) {
         const row = `[data-deck-evidence-item=${JSON.stringify(item.point ?? "statement")}]`;
-        await click(selector(row + " button"), "跳回原文 " + (item.point ?? page.number));
+        const link = item.path ? `[...document.querySelectorAll(${JSON.stringify(row + " button")})]
+          .find((node) => node.textContent.includes(${JSON.stringify(item.path)}))` : selector(row + " button");
+        await click(link, "跳回原文 " + (item.point ?? page.number));
         const expected = item.expected.replace(/\s/g, "");
         await until(`[...document.querySelectorAll('[role="dialog"] [data-evidence-highlight="true"]')].map((n) => n.textContent).join('').replace(/\\s/g, '').includes(${JSON.stringify(expected)})`, "高亮原文 " + expected);
         await close();
@@ -171,15 +191,21 @@ async function verifyDeckEvidence(win, command) {
       }
       await close();
     }
+    if (command.stage === "capture") return captures;
   } else {
     const marks = `[...document.querySelectorAll('[data-deck-evidence-pending]')].map((node) => node.dataset.deckEvidencePending).join(',')`;
     await until(`${marks} === '2,4' && document.querySelectorAll('[data-deck-evidence-notice]').length === 1`, "只标记第 2、4 页且合并提醒");
+    const pendingImage = command.capture ? (await win.webContents.capturePage()).toPNG().toString("base64") : undefined;
     await click(button("第 2 页待重查", "[data-deck-evidence-notice] button"), "从提醒进入第 2 页");
     const row = `document.querySelector('[data-deck-evidence-item="试点"]')`;
     await until(`${row}?.textContent.includes('86') && ${row}?.textContent.includes('94')`, "显示 86 与 94");
+    await click(`${row}.querySelector('button')`, "打开更新后的 XLSX 原文");
+    await until(`document.querySelector('[role="dialog"] [data-evidence-highlight="true"]')?.textContent.includes('94')`, "原文单元格高亮 94");
+    await close();
     await click(button("采用当前值 94", '[role="dialog"] button'), "更新图表数据点");
     await click(button("确认本页已重查", '[role="dialog"] button'), "确认第 2 页已重查");
     await until(`${marks} === '4'`, "只清除第 2 页的重查");
+    return pendingImage;
   }
 }
 
@@ -253,7 +279,8 @@ app.whenReady().then(async () => {
         if (command.action === "send_prompt") data = await sendPrompt(win, command.text);
         else if (command.action === "collect") data = { ...(await collect(win)), consoleErrors: [...consoleErrors], consoleWarnings: [...consoleWarnings] };
         else if (command.action === "evidence_verify") await verifyEvidence(win, command);
-        else if (command.action === "deck_evidence_verify") await verifyDeckEvidence(win, command);
+        else if (command.action === "deck_evidence_verify") data = await verifyDeckEvidence(win, command);
+        else if (command.action === "deck_draft_capture") data = await verifyDeckEvidence(win, { ...command, stage: "capture" });
         await ctrl("/result", { method: "POST", body: JSON.stringify({ seq: command.seq, ok: true, data }) });
         if (command.action === "finish") {
           clearInterval(clicker);

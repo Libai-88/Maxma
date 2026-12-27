@@ -29,6 +29,7 @@ import { deckTheme } from '@/lib/deckThemes'
 import { deckStageSize, slideTitle } from '@/lib/deckLayouts'
 import { autoFixDeck } from '@/lib/deckPreflight'
 import { chartEvidenceKey, deckDeliveryCheck } from '@/lib/deckComposition'
+import { refreshGapText } from '@/lib/deckEvidenceLayouts'
 import { deckToTemplatePack, saveCustomTemplatePack } from '@/lib/deckTemplateStore'
 import { runbookSummary } from '@/lib/runbook'
 import { renderDeckSlide } from '@/lib/deckSnapshot'
@@ -72,6 +73,7 @@ export function DeckPane({ sessionId, visible }: WorkbenchPaneProps) {
   const [notice, setNotice] = useState<string | null>(null)
   const [error, setError] = useState('')
   const [evidenceOpen, setEvidenceOpen] = useState(false)
+  const [noticeElementId, setNoticeElementId] = useState<string | null>(null)
   const [annotationTarget, setAnnotationTarget] = useState<AnnotationTarget | null>(null)
   const [layoutMode, setLayoutMode] = useState<'wide' | 'medium' | 'narrow'>('wide')
   const hostRef = useRef<HTMLDivElement>(null)
@@ -91,7 +93,11 @@ export function DeckPane({ sessionId, visible }: WorkbenchPaneProps) {
   const { status: evidenceStatus, refresh: refreshEvidence } = useDeckEvidence(sessionId, deck, visible)
   const evidencePages = useMemo(() => new Map(evidenceStatus?.slides.map((page) => [page.slideId, page])), [evidenceStatus])
   const pendingEvidencePages = useMemo(() => new Set(evidenceStatus?.slides.filter((page) => page.pending).map((page) => page.slideId)), [evidenceStatus])
-  useEffect(() => { setEvidenceOpen(false) }, [sessionId, deck?.id, visible])
+  const openEvidence = (open: boolean) => {
+    setNoticeElementId(null)
+    setEvidenceOpen(open)
+  }
+  useEffect(() => { setEvidenceOpen(false); setNoticeElementId(null) }, [sessionId, deck?.id, visible])
   const stage = deck ? deckStageSize(deck.aspect) : deckStageSize('16:9')
   /** 预检跟随文档实时计算：面板、工具条徽标与导出前的判断用同一份结果。 */
   const livePreflight = useMemo(() => (deck ? deckDeliveryCheck(deck) : null), [deck])
@@ -567,7 +573,10 @@ export function DeckPane({ sessionId, visible }: WorkbenchPaneProps) {
           {affected.map(({ page, index }) => <Button key={page.id} variant="ghost" size="xs" onClick={() => {
             setPanel(null)
             deckState.selectSlide(page.id)
-            deckState.selectElement(evidencePages.get(page.id)?.items.find((item) => item.noticeKey === notice.key)?.elementId ?? null)
+            const affectedItems = evidencePages.get(page.id)?.items.filter((item) => item.noticeKey === notice.key)
+            const first = affectedItems?.find((item) => item.chartMismatch) ?? affectedItems?.[0]
+            deckState.selectElement(first?.elementId ?? null)
+            setNoticeElementId(first?.elementId ?? null)
             setEvidenceOpen(true)
           }}>第 {index + 1} 页待重查</Button>)}
         </div>
@@ -731,8 +740,19 @@ export function DeckPane({ sessionId, visible }: WorkbenchPaneProps) {
               <div className="flex flex-wrap items-center gap-1">
                 {sessionId && slide && <DeckEvidenceControls key={slide.id} sessionId={sessionId} deck={deck}
                   slide={slide} element={element} review={evidencePages.get(slide.id)} opened={evidenceOpen}
-                  setOpened={setEvidenceOpen} refresh={refreshEvidence} flush={deckState.agentController.flushCanonical}
+                  setOpened={openEvidence} noticeElementId={noticeElementId} refresh={refreshEvidence} flush={deckState.agentController.flushCanonical}
                   patchElement={(id, patch) => deckState.updateElement(id, patch, slide.id)}
+                  patchGapTarget={(target) => {
+                    deckState.commit((current) => {
+                      if (current.id !== deck.id) return null
+                      return { ...current, slides: current.slides.map((entry) => {
+                        if (entry.id !== slide.id || !entry.gap) return entry
+                        const next = { ...entry, gap: { ...entry.gap, target }, elements: entry.elements.map((item) => ({ ...item })) }
+                        refreshGapText(next)
+                        return next
+                      }) }
+                    })
+                  }}
                   onChartVerified={(chartId, key) => {
                     deckState.commit((current) => {
                       if (current.id !== deck.id) return null

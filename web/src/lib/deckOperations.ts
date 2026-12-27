@@ -16,6 +16,7 @@ import {
   type DeckTextElement,
 } from '@/types/deck'
 import { deckTheme, deckColor } from './deckThemes'
+import { refreshGapText } from './deckEvidenceLayouts'
 import {
   DECK_IMAGE_LAYOUTS,
   fitTextElement,
@@ -751,6 +752,7 @@ export function applyDeckOperations(
     }
   }
   deck.revision = current.revision + 1
+  for (const slide of deck.slides) if (touchedSlideIds.has(slide.id)) refreshGapText(slide)
   deck.updatedAt = Date.now()
   return {
     deck,

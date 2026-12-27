@@ -27,6 +27,7 @@ import {
 import { deckColor, deckTheme, isDeckThemeId, stripHash } from './deckThemes'
 import { normalizeRunbookState } from './runbook'
 import { isValidDeckImageSrc, layoutSlide } from './deckLayoutEngine'
+import { readDeckGap, refreshGapText } from './deckEvidenceLayouts'
 
 const ALIGN_SET = new Set<DeckTextAlign>(['left', 'center', 'right'])
 const VALIGN_SET = new Set<DeckVerticalAlign>(['top', 'middle', 'bottom'])
@@ -233,7 +234,8 @@ function normalizeSlide(raw: unknown, theme: DeckTheme): DeckSlide | null {
       .slice(0, 12)
       .map((item) => item.slice(0, 300))
     : []
-  return {
+  const gap = record.layout === 'key-gap' ? readDeckGap(record.gap) : undefined
+  const slide: DeckSlide = {
     id: typeof record.id === 'string' && /^[A-Za-z0-9_-]{3,80}$/.test(record.id) ? record.id : newId('slide'),
     layout: clip(record.layout, 40, 'blank'),
     background: deckColor(record.background, theme.background),
@@ -242,7 +244,10 @@ function normalizeSlide(raw: unknown, theme: DeckTheme): DeckSlide | null {
     ...(typeof record.chartEvidence === 'string' && record.chartEvidence.length <= 4000 ? { chartEvidence: record.chartEvidence } : {}),
     ...(record.hidden === true ? { hidden: true } : {}),
     ...(layoutWarnings.length > 0 ? { layoutWarnings } : {}),
+    ...(gap ? { gap } : {}),
   }
+  refreshGapText(slide)
+  return slide
 }
 
 export function normalizeDeckDoc(raw: unknown): DeckDoc {
@@ -284,12 +289,14 @@ export function normalizeDeckDoc(raw: unknown): DeckDoc {
  */
 export function createSlideFromSeed(seed: DeckSlideSeed, theme: DeckTheme, aspect: DeckAspect): DeckSlide {
   const { layout, elements, warnings } = layoutSlide(seed, theme, aspect)
+  const gap = layout === 'key-gap' ? readDeckGap(seed.gap) : undefined
   return {
     id: newId('slide'),
     layout,
     background: deckColor(seed.background, theme.background),
     elements,
     notes: clip(seed.notes, 5000),
+    ...(gap ? { gap } : {}),
     ...(warnings.length > 0 ? { layoutWarnings: warnings } : {}),
   }
 }

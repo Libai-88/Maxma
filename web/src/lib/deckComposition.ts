@@ -2,6 +2,7 @@ import type { DeckChartElement, DeckDoc, DeckEvidenceBinding, DeckEvidencePointe
 import { buildDeckFromCreate } from './deckCreate'
 import { preflightDeck } from './deckPreflight'
 import { extractClaimNumbers } from './deckRubric'
+import { readDeckGap, verifiedThreshold } from './deckEvidenceLayouts'
 
 export interface DeckEvidence {
   materialId?: string
@@ -17,11 +18,12 @@ export interface DeckPoint extends DeckEvidence {
 
 export interface DeckPageBrief {
   title: string
-  kind?: 'cover' | 'explanation' | 'process' | 'trend' | 'comparison' | 'lookup' | 'image' | 'closing'
+  kind?: 'cover' | 'explanation' | 'process' | 'trend' | 'comparison' | 'lookup' | 'image' | 'closing' | 'conclusion-evidence'
   bullets?: string[]
   evidence?: DeckEvidence[]
   metric?: string
   points?: DeckPoint[]
+  gap?: { actualLabel: string; target: number; targetSource: DeckEvidencePointer }
   image?: { materialId: string; caption: string }
 }
 
@@ -46,6 +48,7 @@ export interface DeckSourceMeasure { label: string; header: string; value: numbe
 export type DeckEvidenceResolver = (pointer: DeckEvidencePointer) => {
   binding: DeckEvidenceBinding
   currentBinding: DeckEvidenceBinding
+  claimText?: string
   measure: DeckSourceMeasure | null
 }
 
@@ -82,7 +85,7 @@ function period(label: string): number | undefined {
 
 export function compileDeckBrief(brief: DeckBrief, lookup: (id: string) => Material | null, resolve?: DeckEvidenceResolver) {
   const diagnostics: Array<{ page: number; message: string }> = []
-  const links: Array<{ title: DeckEvidenceBinding[]; chart: DeckEvidenceBinding[] }> = []
+  const links: Array<{ title: DeckEvidenceBinding[]; chart: DeckEvidenceBinding[]; extras: Map<string, DeckEvidenceBinding[]> }> = []
   const titles = new Set<string>()
   let previousImage = ''
   const seeds = brief.pages.map((page, index): DeckSlideSeed => {
@@ -95,7 +98,7 @@ export function compileDeckBrief(brief: DeckBrief, lookup: (id: string) => Mater
     if (rawBullets.length > 4 || rawBullets.some((bullet) => bullet.length > 64)) warn('文字密度偏高，请删减至四条简短要点')
     const bullets = rawBullets.slice(0, 4)
     const references = new Set<string>()
-    const bindings = { title: [] as DeckEvidenceBinding[], chart: [] as DeckEvidenceBinding[] }
+    const bindings = { title: [] as DeckEvidenceBinding[], chart: [] as DeckEvidenceBinding[], extras: new Map<string, DeckEvidenceBinding[]>() }
     links.push(bindings)
     const fromSource = (evidence: DeckEvidence) => {
       if (!evidence.source || !resolve) throw new Error('无法读取所选资料证据')
@@ -110,8 +113,18 @@ export function compileDeckBrief(brief: DeckBrief, lookup: (id: string) => Mater
       return true
     }
     let missingEvidence = false
+    const proof = new Map<string, { text: string; evidence: DeckEvidenceBinding[] }>()
     for (const item of page.evidence ?? []) {
-      if (item.source) bindings.title.push(fromSource(item).binding)
+      if (item.source) {
+        const source = fromSource(item)
+        if (bindings.title.some((link) => link.claimId === source.binding.claimId && link.referenceId === source.binding.referenceId)) continue
+        bindings.title.push(source.binding)
+        if (source.claimText) {
+          const entry = proof.get(source.binding.claimId) ?? { text: tidy(source.claimText), evidence: [] }
+          entry.evidence.push(source.binding)
+          proof.set(source.binding.claimId, entry)
+        }
+      }
       else if (!validEvidence(item)) missingEvidence = true
     }
     if (missingEvidence) warn('部分结论的摘录无法在引用材料里找到')
@@ -140,6 +153,31 @@ export function compileDeckBrief(brief: DeckBrief, lookup: (id: string) => Mater
         (point.source || (hasMeasure(point.excerpt ?? '', point, metric) && validEvidence(point))))
     const base: DeckSlideSeed = { title, bullets }
     const finish = (seed: DeckSlideSeed) => ({ ...base, ...seed, notes: [...references].map((ref) => `来源 · ${ref}`).join('\n') })
+    if (page.gap) {
+      const gap = readDeckGap({ actualLabel: page.gap.actualLabel, target: page.gap.target, metric, unit })
+      const actual = bindings.chart.find((item) => item.point === gap?.actualLabel)
+      if (!gap || !matched || !actual || sourcedPoints.length < 2 || !page.gap.targetSource) {
+        throw new Error(`第 ${index + 1} 页：关键差值页需要已核验的对比数据、实际值标签和门槛出处`)
+      }
+      if (gap.target < 0 || points.some((point) => point.value < 0)) throw new Error(`第 ${index + 1} 页：关键差值页只接受非负数据`)
+      const target = fromSource({ source: page.gap.targetSource })
+      if (verifiedThreshold(target.currentBinding.excerpt, target.measure, gap.metric, gap.unit) !== gap.target) {
+        throw new Error(`第 ${index + 1} 页：门槛值、指标和单位须在选定出处中明确出现`)
+      }
+      const actualSource = { ...actual, point: undefined }
+      bindings.extras.set('gap-hero', [actualSource, target.currentBinding])
+      bindings.extras.set('gap-actual', [actualSource])
+      bindings.extras.set('gap-target', [target.currentBinding])
+      return finish({ layout: 'key-gap', gap, chart: { chartType: 'bar',
+        labels: points.map(({ label }) => tidy(label)), series: [{ name: `${metric}（${unit}）`, values: points.map(({ value }) => value) }],
+      } })
+    }
+    if (!points.length && (page.kind === 'conclusion-evidence' || (page.kind === 'closing' && !bullets.length)) && proof.size >= 2) {
+      const displayed = [...proof.values()].slice(0, 3)
+      displayed.forEach(({ evidence }, i) => bindings.extras.set(`evidence-${i + 1}`, evidence))
+      return finish({ layout: 'conclusion-evidence', bullets: displayed.map(({ text }) => text) })
+    }
+    if (page.kind === 'conclusion-evidence' && proof.size < 2) warn('结论与证据页需要至少两条可定位的结论')
     if (points.length > 0 && !matched) {
       const sample = points.find((point) => !metric || !hasMeasure(point.excerpt ?? '', point, metric)) ?? points[0]!
       warn(`已省去数据图形。请核对「${sample.label}」的原文「${(sample.excerpt ?? '').slice(0, 90)}」，指标「${metric || '未填写'}」须与原文一致，且每条只包含一个同单位的精确值。`)
@@ -178,7 +216,8 @@ export function compileDeckBrief(brief: DeckBrief, lookup: (id: string) => Mater
     const binding = links[index]!
     if (!chart && binding.chart.length) binding.title.push(...binding.chart.map(({ point: _point, ...source }) => source))
     const elements = slide.elements.map((element) => {
-      const evidence = element.type === 'chart' ? binding.chart : element.type === 'text' && element.role === 'title' ? binding.title : []
+      const evidence = element.type === 'chart' ? binding.chart : element.type === 'text' && element.role === 'title' ? binding.title
+        : binding.extras.get(element.role ?? '') ?? []
       return evidence.length ? { ...element, evidence } : element
     })
     const warnings = diagnostics.filter(({ page }) => page === index + 1).map(({ message }) => message)

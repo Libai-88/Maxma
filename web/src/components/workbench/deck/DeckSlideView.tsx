@@ -82,6 +82,7 @@ function ChartContent({ element, theme }: { element: Extract<DeckElement, { type
     )
   }
   const rects = computeBarRects(element.series, box)
+  const gapChart = element.role === 'gap-chart' && element.series.length === 1
   const groupCount = element.series[0]?.values.length ?? 1
   const groupWidth = (element.width - 62) / Math.max(1, groupCount)
   return (
@@ -91,7 +92,7 @@ function ChartContent({ element, theme }: { element: Extract<DeckElement, { type
         return (
           <g key={index}>
             <line x1={46} y1={y} x2={element.width - 16} y2={y} stroke={theme.border} strokeWidth={1} strokeDasharray={index === 0 ? undefined : '3 4'} />
-            <text x={38} y={y + 4} textAnchor="end" fontSize={10} fill={theme.muted}>{formatAxisValue(tick)}</text>
+            <text x={38} y={y + 4} textAnchor="end" fontSize={gapChart ? 15 : 10} fill={theme.muted}>{formatAxisValue(tick)}</text>
           </g>
         )
       })}
@@ -106,13 +107,19 @@ function ChartContent({ element, theme }: { element: Extract<DeckElement, { type
           rx={2}
         />
       ))}
+      {gapChart && rects.map((rect) => {
+        const value = element.series[0]?.values[rect.pointIndex]
+        if (value === undefined) return null
+        return <text key={rect.pointIndex} x={rect.x + rect.width / 2} y={Math.max(18, rect.y - 9)}
+          textAnchor="middle" fontSize={22} fontWeight={600} fill={theme.text}>{value}</text>
+      })}
       {element.labels.map((label, index) => (
         <text
           key={index}
           x={46 + groupWidth * index + groupWidth / 2}
           y={element.height - 14}
           textAnchor="middle"
-          fontSize={10}
+          fontSize={gapChart ? 20 : 10}
           fill={theme.muted}
         >
           {label.length > 8 ? `${label.slice(0, 8)}…` : label}

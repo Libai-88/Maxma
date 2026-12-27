@@ -19,6 +19,9 @@ fs.mkdirSync(apiData, { recursive: true });
 const provider = "magpie";
 const model = "group/never-stuck";
 const deckMode = process.argv.includes("--deck");
+const draft = process.argv.find((arg) => /^--draft=(before|after)$/.test(arg))?.split("=")[1];
+const verifyOnly = process.argv.includes("--verify-only");
+const artifactDir = path.join(repo, "artifacts", "ppt-first-drafts");
 const port = Number(process.env.EVIDENCE_TEST_PORT || 8273);
 const origin = "http://127.0.0.1:" + port;
 const env = { ...process.env, MAXMA_DATA_DIR: data, MAXMA_BUNDLE_DIR: repo, MAXMA_EXE_DIR: repo,
@@ -157,14 +160,44 @@ async function verifyDeckIntegration(id) {
     .map((page) => saved.slides.findIndex(({ id }) => id === page.slideId) + 1);
   const first = await review();
   assert.deepEqual(first.slides.map((page) => [...new Set(page.items.map(({ ref }) => ref.current.locator.kind))].sort()),
-    [["pdf"], ["xlsx"], ["text"], ["pdf", "xlsx"]]);
+    [["pdf"], draft ? ["pdf", "xlsx"] : ["xlsx"], ["text"], ["pdf", "xlsx"]]);
   assert.deepEqual(pageNumbers(first), []);
   assert.ok(first.slides[1].items.some((item) => item.point === "试点" && item.chartValue === 86));
+  if (draft === "after") {
+    assert.equal(saved.slides[1].layout, "key-gap");
+    assert.equal(saved.slides[3].layout, "conclusion-evidence");
+    assert.ok(saved.slides[1].elements.some((item) => item.role === "gap-hero" && item.text === "差 4 单"));
+  }
+  if (draft && !verifyOnly) {
+    fs.mkdirSync(artifactDir, { recursive: true });
+    const images = await command("deck_draft_capture", { slides: saved.slides.map(({ id }) => id) });
+    for (const [index, bytes] of images.entries()) fs.writeFileSync(path.join(artifactDir, draft + "-" + (index + 1) + ".png"), Buffer.from(bytes, "base64"));
+    const result = await api("/api/decks/export", "POST", { deck: saved, session_id: id, root_id: rootId, path: draft + ".pptx" });
+    fs.copyFileSync(result.path, path.join(artifactDir, draft + ".pptx"));
+    console.log("[deck-draft] Saved " + draft + ": " + saved.slides.map(({ layout }) => layout).join(", "));
+    if (draft === "before") {
+      await command("finish");
+      return;
+    }
+  }
+  if (draft === "after") {
+    const hero = saved.slides[1].elements.find(({ role }) => role === "gap-hero");
+    assert.equal(hero.evidence.length, 2);
+    await command("deck_evidence_verify", { stage: "open", pages: [{
+      number: 2, slideId: saved.slides[1].id, elementId: hero.id,
+      items: first.slides[1].items.filter(({ elementId }) => elementId === hero.id).map(({ ref }) => ({
+        path: ref.path, expected: ref.current.locator.kind === "pdf" ? clause : "86",
+      })),
+    }] });
+  }
   await command("deck_evidence_verify", { stage: "open", pages: first.slides.map((page, index) => ({
     number: index + 1, slideId: page.slideId,
-    items: page.items.filter((item) => index !== 1 || item.point).map((item) => ({ point: item.point, expected: item.point === "试点" ? "86"
-      : item.point === "对照组" ? "96" : item.ref.current.locator.kind === "pdf" ? item.ref.current.excerpt : "暂缓扩大试点" })),
-  })).slice(0, 3) });
+    items: [...new Map(page.items.filter((item) => index !== 1 || item.point || (draft && item.gapTarget))
+      .map((item) => [item.point ?? item.ref.path, item])).values()].map((item) => ({
+      point: item.point, path: item.ref.path, expected: item.point === "对照组" ? "96"
+        : item.ref.current.locator.kind === "xlsx" ? "86" : item.ref.current.locator.kind === "pdf" ? item.ref.current.excerpt : "暂缓扩大试点",
+    })),
+  })).slice(0, draft ? 4 : 3) });
 
   fs.writeFileSync(sheetPath, workbook(86, 42, 126));
   fs.writeFileSync(pdfPath, pdf(["Inserted cover", "Pilot expansion policy", clause]));
@@ -187,10 +220,15 @@ async function verifyDeckIntegration(id) {
   const changedClaim = materials.claims.find((claim) => claim.references.some((ref) => ref.reason));
   await api("/api/evidence/confirm" + query, "POST", { id: changedClaim.id, versions: changedClaim.references.map(({ version }) => version) });
   assert.deepEqual(pageNumbers(await review()), [2, 4], "资料核对不能代替演示重查");
-  await command("deck_evidence_verify", { stage: "changed" });
+  const pendingImage = await command("deck_evidence_verify", { stage: "changed", capture: draft === "after" && !verifyOnly });
+  if (pendingImage) fs.writeFileSync(path.join(artifactDir, "recheck.png"), Buffer.from(pendingImage, "base64"));
   const reconciled = await review();
   assert.deepEqual(pageNumbers(reconciled), [4]);
   assert.equal(reconciled.slides[1].items.find(({ point }) => point === "试点").chartValue, 94);
+  if (draft === "after") {
+    const updated = await api("/api/docs/deck" + query);
+    assert.ok(updated.document.payload.slides[1].elements.some((item) => item.role === "gap-hero" && item.text === "超 4 单"));
+  }
   console.log("[deck-evidence] 三类原文与两个图表点已在 Electron 高亮；86 → 94 只标记第 2、4 页，确认第 2 页后仅剩第 4 页");
 
   observer.close();
@@ -232,10 +270,12 @@ async function seedDeckEvidence(sessionId) {
   }
 }
 
+let rootId;
 try {
   await startBackend();
   await api("/api/onboarding/state", "PUT", { completed: true, preferences: { displayName: "证据验收", language: "zh-CN", workspace: "personal" } });
   const { root } = await api("/api/workspace/roots", "POST", { path: workspace });
+  rootId = root.id;
   await api("/api/doc-index/build", "POST", { root_id: root.id });
   await waitFor(async () => (await api("/api/doc-index/search?q=Expansion&root_id=" + root.id)).hits.length > 0, "文档索引");
   const { session_id: id } = await api("/api/sessions", "POST", { cwd: workspace });
@@ -279,7 +319,9 @@ try {
     "用本会话的三份已核验资料制作四页可编辑 PPT，主题是「是否扩大试点」。通过 tool_search 加载 deck_compose 和 deck_compose_finish。资料工作台已逐条保存证据，下面是精确的 source 对象，直接用于演示。不要联网、不要导出。",
     ...sources.map((source, index) => ["政策至少90单", "试点86单", "对照组96单", "运营组建议暂缓"][index] + " " + JSON.stringify({ source })),
     "deck_compose 的 evidence 和 points 每条使用上述 source 对象，不要加 materialId。",
-    "共四页，严格按顺序：第1页政策门槛 90 单，只有政策 PDF 引用；第2页单系列对比图，只有表格两个数据点，label 依次为试点、对照组，metric 为已确认订单，unit 为单，kind 为 comparison；第3页运营组建议，只有纪要引用；第4页先暂缓扩大，引用政策 PDF 和试点 F125（此顺序）。",
+    draft
+      ? "严格四页：第1页政策门槛90单，只引政策PDF；第2页比较试点86单、对照组96单，重点说明试点距政策门槛90单还差4单。用 comparison，points 依次试点、对照组，metric 为已确认订单，unit 为单，evidence 引政策；若工具提供 gap 参数，填 actualLabel=试点、target=90、targetSource=政策的 source 对象。第3页写运营组建议，仅引用纪要。第4页明确建议暂缓扩大，标题写结论，引用政策PDF和试点F125。"
+      : "共四页，严格按顺序：第1页政策门槛 90 单，只有政策 PDF 引用；第2页单系列对比图，只有表格两个数据点，label 依次为试点、对照组，metric 为已确认订单，unit 为单，kind 为 comparison；第3页运营组建议，只有纪要引用；第4页先暂缓扩大，引用政策 PDF 和试点 F125（此顺序）。",
     "为第2页使用短标题，数据通过 points 传入。请在同一回合调用 deck_compose_finish 保存，最后汇报页数。",
   ] : [
     "根据这个工作区的政策 PDF、销售 Excel 和 Markdown 纪要判断试点能否扩大。仅用本地文件，先通过 doc_search 获取来源。",

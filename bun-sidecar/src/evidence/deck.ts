@@ -32,8 +32,10 @@ export function resolveDeckEvidence(sessionId: string): DeckEvidenceResolver {
   let claims: ReturnType<typeof listEvidenceClaims> | undefined;
   return (pointer) => {
     claims ??= listEvidenceClaims(sessionId);
-    const ref = claims.find(({ id }) => id === pointer.claimId)?.references.find(({ id }) => id === pointer.referenceId);
-    if (!ref) throw new Error("出处不属于当前会话。请使用 material_evidence 保存后返回的 claimId 和 referenceId");
-    return { binding: makeDeckBinding(pointer, ref), currentBinding: makeDeckBinding(pointer, ref, true), measure: deckPointMeasure(ref.current) };
+    const claim = claims.find(({ id }) => id === pointer.claimId);
+    const ref = claim?.references.find(({ id }) => id === pointer.referenceId);
+    if (!claim || !ref) throw new Error("出处不属于当前会话。请使用 material_evidence 保存后返回的 claimId 和 referenceId");
+    return { binding: makeDeckBinding(pointer, ref), currentBinding: makeDeckBinding(pointer, ref, true),
+      measure: deckPointMeasure(ref.current), claimText: claim.text };
   };
 }
