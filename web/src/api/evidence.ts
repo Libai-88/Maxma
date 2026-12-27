@@ -17,6 +17,8 @@ export interface EvidenceReference {
   noticeVersion?: string
 }
 
+export type EvidencePreviewReference = Pick<EvidenceReference, 'id' | 'path' | 'version' | 'current'>
+
 export interface EvidenceClaim {
   id: string
   text: string
@@ -50,7 +52,7 @@ export const evidenceApi = {
   dismiss: (sessionId: string, key: string) => request(route(sessionId, '/dismiss'), {
     method: 'POST', body: JSON.stringify({ key }),
   }),
-  source: (sessionId: string, claimId: string, ref: EvidenceReference, signal: AbortSignal) => {
+  source: (sessionId: string, claimId: string, ref: EvidencePreviewReference, signal: AbortSignal) => {
     const location = ref.current?.locator
     if (!location) throw new Error('来源无法定位')
     const url = route(sessionId, `/source/${encodeURIComponent(claimId)}/${encodeURIComponent(ref.id)}`, { version: ref.version })

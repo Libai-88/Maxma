@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { ArrowLeft, FileCheck2, Loader2, X } from 'lucide-react'
-import { evidenceApi, type EvidenceClaim, type EvidenceLocation, type EvidenceNotice, type EvidenceReference, type OriginalSource } from '@/api/evidence'
+import { evidenceApi, type EvidenceClaim, type EvidenceLocation, type EvidenceNotice, type EvidencePreviewReference, type OriginalSource } from '@/api/evidence'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { cn } from '@/lib/utils'
@@ -11,15 +11,15 @@ const reasonLabel = { changed: '原文已变更', ambiguous: '存在多处匹配
 const messageOf = (error: unknown) => error instanceof Error ? error.message : String(error)
 const pending = (claim: EvidenceClaim) => claim.references.some((ref) => ref.reason)
 
-function locationLabel(location: EvidenceLocation) {
+export function evidenceLocationLabel(location: EvidenceLocation) {
   if (location.kind === 'pdf') return `第 ${location.page} 页`
   if (location.kind === 'xlsx') return `${location.sheet}!${location.range}`
   return location.start === location.end ? `第 ${location.start} 行` : `第 ${location.start}–${location.end} 行`
 }
 
-type Target = { claimId: string; ref: EvidenceReference }
+export type EvidenceSourceTarget = { claimId: string; ref: EvidencePreviewReference }
 
-function SourcePreview({ sessionId, target, refresh }: { sessionId: string; target: Target; refresh: () => void }) {
+function SourcePreview({ sessionId, target, refresh }: { sessionId: string; target: EvidenceSourceTarget; refresh: () => void }) {
   const [source, setSource] = useState<OriginalSource>()
   const [error, setError] = useState('')
   const passage = target.ref.current
@@ -77,12 +77,26 @@ function SourcePreview({ sessionId, target, refresh }: { sessionId: string; targ
   return <p role="alert">来源格式与引用不匹配。</p>
 }
 
+export function EvidenceSourceDialog({ sessionId, target, close, refresh }: {
+  sessionId: string
+  target: EvidenceSourceTarget | null
+  close: () => void
+  refresh: () => void
+}) {
+  return <Dialog open={!!target} onOpenChange={(open) => { if (!open) close() }}>
+    <DialogContent className="flex h-[min(85vh,800px)] max-w-[min(96vw,960px)] flex-col sm:max-w-[min(96vw,960px)]">
+      <DialogTitle className="shrink-0 break-all pr-8 text-sm">{target?.ref.path}{target?.ref.current && ` · ${evidenceLocationLabel(target.ref.current.locator)}`}</DialogTitle>
+      {target && <SourcePreview key={target.ref.id + target.ref.version} sessionId={sessionId} target={target} refresh={refresh} />}
+    </DialogContent>
+  </Dialog>
+}
+
 export function EvidenceSection({ sessionId, active, children }: { sessionId: string; active: boolean; children: React.ReactNode }) {
   const [claims, setClaims] = useState<EvidenceClaim[]>([])
   const [notices, setNotices] = useState<EvidenceNotice[]>([])
   const [visible, setVisible] = useState(false)
   const [filter, setFilter] = useState<'all-pending' | EvidenceNotice | null>(null)
-  const [target, setTarget] = useState<Target | null>(null)
+  const [target, setTarget] = useState<EvidenceSourceTarget | null>(null)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState('')
@@ -172,7 +186,7 @@ export function EvidenceSection({ sessionId, active, children }: { sessionId: st
             </div>
             {claim.references.map((ref) => <div key={ref.id} className="space-y-1 rounded border p-2">
               {ref.current ? <button type="button" className="break-all text-left text-caption text-primary underline underline-offset-2"
-                onClick={() => setTarget({ claimId: claim.id, ref })}>{ref.path} · {locationLabel(ref.current.locator)}</button>
+                onClick={() => setTarget({ claimId: claim.id, ref })}>{ref.path} · {evidenceLocationLabel(ref.current.locator)}</button>
                 : <p className="break-all text-caption">{ref.path}</p>}
               {ref.reason && <p className="text-caption text-muted-foreground">
                 {reasonLabel[ref.reason]}{!ref.current && ref.reason === 'changed' ? '，无法重新定位摘录' : ''}
@@ -189,12 +203,7 @@ export function EvidenceSection({ sessionId, active, children }: { sessionId: st
           </article>
         })}
       </div>}
-      <Dialog open={active && !!target} onOpenChange={(open) => { if (!open) setTarget(null) }}>
-        <DialogContent className="flex h-[min(85vh,800px)] max-w-[min(96vw,960px)] flex-col sm:max-w-[min(96vw,960px)]">
-          <DialogTitle className="shrink-0 break-all pr-8 text-sm">{target?.ref.path}{target?.ref.current && ` · ${locationLabel(target.ref.current.locator)}`}</DialogTitle>
-          {target && <SourcePreview key={target.ref.id + target.ref.version} sessionId={sessionId} target={target} refresh={refresh} />}
-        </DialogContent>
-      </Dialog>
+      <EvidenceSourceDialog sessionId={sessionId} target={active ? target : null} close={() => setTarget(null)} refresh={refresh} />
     </div>
   )
 }

@@ -9,6 +9,7 @@ import {
   type DeckAspect,
   type DeckChartElement,
   type DeckDoc,
+  type DeckEvidenceBinding,
   type DeckElement,
   type DeckFontFamily,
   type DeckFontWeight,
@@ -92,10 +93,24 @@ function baseElement(raw: Record<string, unknown>, type: DeckElement['type'], in
   }
 }
 
+function normalizeEvidence(input: unknown): DeckEvidenceBinding[] {
+  if (!Array.isArray(input)) return []
+  return input.slice(0, 16).flatMap((item) => {
+    if (!item || typeof item !== 'object') return []
+    const { claimId, referenceId, signature, excerpt, point } = item as Partial<DeckEvidenceBinding>
+    if (typeof claimId !== 'string' || !/^[0-9a-f]{24}$/.test(claimId) ||
+        typeof referenceId !== 'string' || !/^[0-9a-f]{24}$/.test(referenceId) ||
+        typeof signature !== 'string' || !/^[0-9a-f]{64}$/.test(signature) ||
+        typeof excerpt !== 'string' || !excerpt || excerpt.length > 8000) return []
+    return [{ claimId, referenceId, signature, excerpt, ...(typeof point === 'string' && point ? { point: point.slice(0, 60) } : {}) }]
+  })
+}
+
 export function normalizeDeckElement(raw: unknown, theme: DeckTheme, index = 0): DeckElement | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
   const record = raw as Record<string, unknown>
   const type = record.type
+  const evidence = type === 'text' || type === 'chart' ? normalizeEvidence(record.evidence) : []
   if (type === 'text') {
     const base = baseElement(record, 'text', index)
     const fill = typeof record.fill === 'string' && record.fill.trim() ? deckColor(record.fill, '') : ''
@@ -103,6 +118,7 @@ export function normalizeDeckElement(raw: unknown, theme: DeckTheme, index = 0):
     const text: DeckTextElement = {
       ...base,
       type: 'text',
+      ...(evidence.length ? { evidence } : {}),
       text: clip(record.text, 8000),
       fontSize: num(record.fontSize, 24, 8, 200),
       fontWeight: WEIGHT_SET.has(record.fontWeight as DeckFontWeight) ? record.fontWeight as DeckFontWeight : 400,
@@ -191,6 +207,7 @@ export function normalizeDeckElement(raw: unknown, theme: DeckTheme, index = 0):
     const chart: DeckChartElement = {
       ...base,
       type: 'chart',
+      ...(evidence.length ? { evidence } : {}),
       chartType: CHART_SET.has(String(record.chartType)) ? record.chartType as DeckChartElement['chartType'] : 'bar',
       labels,
       series,

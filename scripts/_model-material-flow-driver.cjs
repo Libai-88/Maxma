@@ -131,6 +131,58 @@ async function verifyEvidence(win, command) {
   }
 }
 
+async function verifyDeckEvidence(win, command) {
+  async function until(code, label) {
+    const deadline = Date.now() + 20_000;
+    while (Date.now() < deadline) {
+      if (await js(win, code).catch(() => false)) return;
+      await sleep(250);
+    }
+    const detail = await js(win, `document.body.innerText.slice(-950)`).catch(() => "");
+    throw new Error("演示证据：" + label + "。当前内容：" + detail);
+  }
+  const click = (code, label) => until(
+    `(() => { const node = ${code}; if (!node || node.disabled || !node.getClientRects().length) return false; node.click(); return true; })()`, label,
+  );
+  const selector = (query) => `document.querySelector(${JSON.stringify(query)})`;
+  const button = (label, query = "button") =>
+    `[...document.querySelectorAll(${JSON.stringify(query)})].find((node) => node.textContent.trim() === ${JSON.stringify(label)})`;
+  const close = () => click(selector('[role="dialog"] [data-slot="dialog-close"]'), "关闭对话框");
+  const dialogTitle = (text) => `document.querySelector('[role="dialog"] [data-slot="dialog-title"]')?.textContent.includes(${JSON.stringify(text)})`;
+  if (command.stage === "open") {
+    if (!(await js(win, `!!document.querySelector('[data-workbench-pane-switcher="true"]')`))) {
+      await click(selector('button[aria-label="工作台"]'), "打开工作台");
+    }
+    if (!(await js(win, `!!document.querySelector('[data-deck-pane=true]')?.getClientRects().length`))) {
+      await click(selector('[data-workbench-pane-switcher="true"]'), "面板菜单");
+      await click(selector('[role="dialog"] [data-workbench-pane="deck"]'), "演示工作台");
+    }
+    for (const page of command.pages) {
+      const thumbnail = `document.querySelector('[role="option"] [data-deck-slide="${page.slideId}"]')?.closest('[role="option"]')`;
+      await click(thumbnail, "打开第 " + page.number + " 页");
+      await click(button("查看原文", '[data-deck-pane="true"] button'), "打开本页证据");
+      for (const item of page.items) {
+        const row = `[data-deck-evidence-item=${JSON.stringify(item.point ?? "statement")}]`;
+        await click(selector(row + " button"), "跳回原文 " + (item.point ?? page.number));
+        const expected = item.expected.replace(/\s/g, "");
+        await until(`[...document.querySelectorAll('[role="dialog"] [data-evidence-highlight="true"]')].map((n) => n.textContent).join('').replace(/\\s/g, '').includes(${JSON.stringify(expected)})`, "高亮原文 " + expected);
+        await close();
+        await until(dialogTitle("本页证据"), "返回本页证据");
+      }
+      await close();
+    }
+  } else {
+    const marks = `[...document.querySelectorAll('[data-deck-evidence-pending]')].map((node) => node.dataset.deckEvidencePending).join(',')`;
+    await until(`${marks} === '2,4' && document.querySelectorAll('[data-deck-evidence-notice]').length === 1`, "只标记第 2、4 页且合并提醒");
+    await click(button("第 2 页待重查", "[data-deck-evidence-notice] button"), "从提醒进入第 2 页");
+    const row = `document.querySelector('[data-deck-evidence-item="试点"]')`;
+    await until(`${row}?.textContent.includes('86') && ${row}?.textContent.includes('94')`, "显示 86 与 94");
+    await click(button("采用当前值 94", '[role="dialog"] button'), "更新图表数据点");
+    await click(button("确认本页已重查", '[role="dialog"] button'), "确认第 2 页已重查");
+    await until(`${marks} === '4'`, "只清除第 2 页的重查");
+  }
+}
+
 app.whenReady().then(async () => {
   const win = new BrowserWindow({
     show: true,
@@ -201,6 +253,7 @@ app.whenReady().then(async () => {
         if (command.action === "send_prompt") data = await sendPrompt(win, command.text);
         else if (command.action === "collect") data = { ...(await collect(win)), consoleErrors: [...consoleErrors], consoleWarnings: [...consoleWarnings] };
         else if (command.action === "evidence_verify") await verifyEvidence(win, command);
+        else if (command.action === "deck_evidence_verify") await verifyDeckEvidence(win, command);
         await ctrl("/result", { method: "POST", body: JSON.stringify({ seq: command.seq, ok: true, data }) });
         if (command.action === "finish") {
           clearInterval(clicker);

@@ -8,11 +8,13 @@ export interface EvidenceReference {
   rootId: string;
   path: string;
   baseline: Passage;
+  original?: Passage;
   baselineVersion: string;
   current: Passage | null;
   version: string;
   reason: Recheck["reason"];
   noticeVersion?: string;
+  contentVersion?: string;
 }
 
 export interface EvidenceClaim {
@@ -47,6 +49,10 @@ function store() {
       session_id TEXT NOT NULL, key TEXT NOT NULL, path TEXT NOT NULL,
       claims TEXT NOT NULL, dismissed INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (session_id, key)
     );
+    CREATE TABLE IF NOT EXISTS deck_evidence_reviews (
+      session_id TEXT NOT NULL, deck_id TEXT NOT NULL, slide_id TEXT NOT NULL,
+      sources TEXT NOT NULL, PRIMARY KEY (session_id, deck_id, slide_id)
+    );
   `);
   initialized.add(db);
   return db;
@@ -70,7 +76,7 @@ export function listEvidenceSessions(): string[] {
 
 export function saveEvidenceClaims(sessionId: string, claims: EvidenceClaim[]) {
   const db = store();
-  const insert = db.prepare("INSERT OR IGNORE INTO evidence_claims VALUES (?, ?, ?, 0, ?)");
+  const insert = db.query("INSERT OR IGNORE INTO evidence_claims VALUES (?, ?, ?, 0, ?)");
   db.transaction(() => {
     const count = db.query<{ count: number }, [string]>("SELECT count(*) AS count FROM evidence_claims WHERE session_id=?").get(sessionId)?.count ?? 0;
     const exists = db.query("SELECT 1 FROM evidence_claims WHERE session_id=? AND id=?");
@@ -94,6 +100,9 @@ export function updateEvidenceSource(
         if (ref.rootId !== rootId || ref.path !== path || ref.version === version) continue;
         const next = compare(ref);
         modified = true;
+        if (next.current?.signature !== ref.current?.signature || (!next.current && next.reason !== ref.reason)) {
+          ref.contentVersion = version;
+        }
         if (next.reason && (next.reason !== ref.reason || next.current?.signature !== ref.current?.signature)) {
           requiresReview = true;
           ref.noticeVersion = version;
@@ -138,6 +147,7 @@ export function confirmEvidenceClaim(sessionId: string, id: string, versions: st
     if (!claim || !claim.references.length || claim.references.length !== versions.length
         || claim.references.some((ref, index) => !ref.current || ref.version !== versions[index])) return false;
     for (const ref of claim.references) {
+      if (!ref.original && ref.baseline.signature !== ref.current!.signature) ref.original = ref.baseline;
       ref.baseline = ref.current!;
       ref.baselineVersion = ref.version;
       ref.reason = null;
@@ -153,6 +163,21 @@ export function deleteSessionEvidence(sessionId: string): number {
   const db = store();
   return db.transaction(() => {
     db.run("DELETE FROM evidence_notices WHERE session_id=?", [sessionId]);
+    db.run("DELETE FROM deck_evidence_reviews WHERE session_id=?", [sessionId]);
     return db.run("DELETE FROM evidence_claims WHERE session_id=?", [sessionId]).changes;
   }).immediate();
+}
+
+export type DeckSourceReview = Record<string, { signature: string; excerpt: string }>;
+
+export function readDeckSourceReviews(sessionId: string, deckId: string): Map<string, DeckSourceReview> {
+  const rows = store().query<{ slide_id: string; sources: string }, [string, string]>(
+    "SELECT slide_id, sources FROM deck_evidence_reviews WHERE session_id=? AND deck_id=?",
+  ).all(sessionId, deckId);
+  return new Map(rows.map(({ slide_id, sources }) => [slide_id, JSON.parse(sources)]));
+}
+
+export function saveDeckSourceReview(sessionId: string, deckId: string, slideId: string, review: DeckSourceReview) {
+  store().run(`INSERT INTO deck_evidence_reviews (session_id, deck_id, slide_id, sources) VALUES (?, ?, ?, ?)
+    ON CONFLICT(session_id, deck_id, slide_id) DO UPDATE SET sources=excluded.sources`, [sessionId, deckId, slideId, JSON.stringify(review)]);
 }

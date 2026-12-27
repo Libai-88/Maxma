@@ -19,6 +19,17 @@ export type DeckVerticalAlign = 'top' | 'middle' | 'bottom'
 export type DeckShapeKind = 'rect' | 'roundRect' | 'ellipse' | 'line'
 export type DeckChartType = 'bar' | 'line' | 'pie'
 
+export interface DeckEvidencePointer {
+  claimId: string
+  referenceId: string
+}
+
+export interface DeckEvidenceBinding extends DeckEvidencePointer {
+  signature: string
+  excerpt: string
+  point?: string
+}
+
 interface DeckElementBase {
   id: string
   type: string
@@ -32,6 +43,7 @@ interface DeckElementBase {
   opacity: number
   locked?: boolean
   hidden?: boolean
+  evidence?: DeckEvidenceBinding[]
 }
 
 export interface DeckTextElement extends DeckElementBase {

@@ -18,8 +18,9 @@ export function evidenceFile(root: WorkspaceRoot | null, relative: string) {
   return file;
 }
 
-export function reconcileEvidence(sessionId?: string, force = false, claimId?: string): Promise<boolean> {
-  const job = pending.then(() => reconcile(sessionId, force, claimId));
+export function reconcileEvidence(sessionId?: string, force = false, claimId?: string | ReadonlySet<string>): Promise<boolean> {
+  const targets = typeof claimId === "string" ? new Set([claimId]) : claimId;
+  const job = pending.then(() => reconcile(sessionId, force, targets));
   pending = job.then(() => {}, () => {});
   return job;
 }
@@ -27,11 +28,11 @@ export function reconcileEvidence(sessionId?: string, force = false, claimId?: s
 const stamps = new Map<string, string>();
 let debounce: ReturnType<typeof setTimeout> | undefined;
 
-async function reconcile(sessionId: string | undefined, force: boolean, claimId: string | undefined) {
+async function reconcile(sessionId: string | undefined, force: boolean, targets: ReadonlySet<string> | undefined) {
   const sources = new Map<string, { root: WorkspaceRoot | null; rootId: string; path: string; sessions: Map<string, Set<string>> }>();
   for (const id of sessionId ? [sessionId] : listEvidenceSessions()) {
     for (const claim of listEvidenceClaims(id)) {
-      if (claimId && claim.id !== claimId) continue;
+      if (targets && !targets.has(claim.id)) continue;
       for (const ref of claim.references) {
         const key = JSON.stringify([ref.rootId, ref.path]);
         let source = sources.get(key);
@@ -68,7 +69,7 @@ async function reconcile(sessionId: string | undefined, force: boolean, claimId:
       if (!force && seen?.startsWith(stamp + ":") && [...source.sessions.values()].every((versions) =>
         versions.size === 1 && versions.has(seen.slice(stamp.length + 1)))) continue;
       snapshot = await readSnapshot(file);
-      if (claimId) confirmationStamps.set(file, stamp);
+      if (targets) confirmationStamps.set(file, stamp);
     } catch (error) {
       stamps.delete(key);
       if (error instanceof Error && error.message === "文件正在写入") {

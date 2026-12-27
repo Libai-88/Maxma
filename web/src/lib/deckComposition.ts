@@ -1,11 +1,12 @@
-import type { DeckChartElement, DeckDoc, DeckSlideSeed } from '@/types/deck'
+import type { DeckChartElement, DeckDoc, DeckEvidenceBinding, DeckEvidencePointer, DeckSlideSeed } from '@/types/deck'
 import { buildDeckFromCreate } from './deckCreate'
 import { preflightDeck } from './deckPreflight'
 import { extractClaimNumbers } from './deckRubric'
 
 export interface DeckEvidence {
-  materialId: string
-  excerpt: string
+  materialId?: string
+  excerpt?: string
+  source?: DeckEvidencePointer
 }
 
 export interface DeckPoint extends DeckEvidence {
@@ -41,6 +42,13 @@ interface Material {
 
 const tidy = (text: string) => text.trim().replace(/\s+/g, ' ')
 
+export interface DeckSourceMeasure { label: string; header: string; value: number }
+export type DeckEvidenceResolver = (pointer: DeckEvidencePointer) => {
+  binding: DeckEvidenceBinding
+  currentBinding: DeckEvidenceBinding
+  measure: DeckSourceMeasure | null
+}
+
 export function chartEvidenceKey(chart: Pick<DeckChartElement, 'labels' | 'series' | 'chartType'>) {
   return JSON.stringify([chart.chartType, chart.labels, chart.series.map(({ name, values }) => [name, values])])
 }
@@ -72,8 +80,9 @@ function period(label: string): number | undefined {
   return undefined
 }
 
-export function compileDeckBrief(brief: DeckBrief, lookup: (id: string) => Material | null) {
+export function compileDeckBrief(brief: DeckBrief, lookup: (id: string) => Material | null, resolve?: DeckEvidenceResolver) {
   const diagnostics: Array<{ page: number; message: string }> = []
+  const links: Array<{ title: DeckEvidenceBinding[]; chart: DeckEvidenceBinding[] }> = []
   const titles = new Set<string>()
   let previousImage = ''
   const seeds = brief.pages.map((page, index): DeckSlideSeed => {
@@ -86,29 +95,54 @@ export function compileDeckBrief(brief: DeckBrief, lookup: (id: string) => Mater
     if (rawBullets.length > 4 || rawBullets.some((bullet) => bullet.length > 64)) warn('文字密度偏高，请删减至四条简短要点')
     const bullets = rawBullets.slice(0, 4)
     const references = new Set<string>()
+    const bindings = { title: [] as DeckEvidenceBinding[], chart: [] as DeckEvidenceBinding[] }
+    links.push(bindings)
+    const fromSource = (evidence: DeckEvidence) => {
+      if (!evidence.source || !resolve) throw new Error('无法读取所选资料证据')
+      return resolve(evidence.source)
+    }
     const validEvidence = (evidence: DeckEvidence): boolean => {
+      if (!evidence.materialId || typeof evidence.excerpt !== 'string') return false
       const material = lookup(evidence.materialId)
       const excerpt = tidy(evidence.excerpt)
       if (material?.kind !== 'text' || !excerpt || !tidy(material.content).includes(excerpt)) return false
       references.add(`${material.source || material.title || evidence.materialId} · ${excerpt}`)
       return true
     }
-    if ((page.evidence ?? []).some((item) => !validEvidence(item))) warn('部分结论的摘录无法在引用材料里找到')
-    if (!references.size && !(page.points?.length) && extractClaimNumbers([title, ...bullets].join(' ')).length > 0) {
+    let missingEvidence = false
+    for (const item of page.evidence ?? []) {
+      if (item.source) bindings.title.push(fromSource(item).binding)
+      else if (!validEvidence(item)) missingEvidence = true
+    }
+    if (missingEvidence) warn('部分结论的摘录无法在引用材料里找到')
+    if (!references.size && !bindings.title.length && !(page.points?.length) && extractClaimNumbers([title, ...bullets].join(' ')).length > 0) {
       warn('本页数值结论缺少原文摘录，请补充证据或删掉未确认的数字')
     }
     const points = page.points ?? []
     const unit = points[0]?.unit?.trim()
     const metric = page.metric?.trim()
+    const sourcedPoints = points.filter((point) => point.source)
+    if (sourcedPoints.length && (sourcedPoints.length !== points.length || !unit || !metric)) {
+      throw new Error(`第 ${index + 1} 页需要为所有数据点提供 XLSX 证据、指标与单位`)
+    }
+    for (const point of sourcedPoints) {
+      const result = fromSource(point)
+      const label = tidy(point.label)
+      if (!result.measure || result.measure.label !== label || result.measure.value !== point.value ||
+          result.measure.header !== `${metric}（${unit}）`) {
+        throw new Error(`第 ${index + 1} 页「${label}」与单元格的标签、数值、指标或单位不一致`)
+      }
+      bindings.chart.push({ ...result.currentBinding, point: label })
+    }
     const matched = points.length > 0 && points.length <= 8 && unit && metric &&
       new Set(points.map(({ label }) => tidy(label))).size === points.length &&
       points.every((point) => Number.isFinite(point.value) && point.unit.trim() === unit && tidy(point.label) &&
-        hasMeasure(point.excerpt, point, metric) && validEvidence(point))
+        (point.source || (hasMeasure(point.excerpt ?? '', point, metric) && validEvidence(point))))
     const base: DeckSlideSeed = { title, bullets }
     const finish = (seed: DeckSlideSeed) => ({ ...base, ...seed, notes: [...references].map((ref) => `来源 · ${ref}`).join('\n') })
     if (points.length > 0 && !matched) {
-      const sample = points.find((point) => !metric || !hasMeasure(point.excerpt, point, metric)) ?? points[0]!
-      warn(`已省去数据图形。请核对「${sample.label}」的原文「${sample.excerpt.slice(0, 90)}」，指标「${metric || '未填写'}」须与原文一致，且每条只包含一个同单位的精确值。`)
+      const sample = points.find((point) => !metric || !hasMeasure(point.excerpt ?? '', point, metric)) ?? points[0]!
+      warn(`已省去数据图形。请核对「${sample.label}」的原文「${(sample.excerpt ?? '').slice(0, 90)}」，指标「${metric || '未填写'}」须与原文一致，且每条只包含一个同单位的精确值。`)
     }
     if (matched && metric && unit) {
       const labels = points.map(({ label }) => tidy(label))
@@ -141,8 +175,14 @@ export function compileDeckBrief(brief: DeckBrief, lookup: (id: string) => Mater
   const base = buildDeckFromCreate({ title: brief.title, themeId: brief.themeId ?? 'paper', slides: seeds })
   const deck: DeckDoc = { ...base, composed: true, slides: base.slides.map((slide, index) => {
     const chart = slide.elements.find((item) => item.type === 'chart')
+    const binding = links[index]!
+    if (!chart && binding.chart.length) binding.title.push(...binding.chart.map(({ point: _point, ...source }) => source))
+    const elements = slide.elements.map((element) => {
+      const evidence = element.type === 'chart' ? binding.chart : element.type === 'text' && element.role === 'title' ? binding.title : []
+      return evidence.length ? { ...element, evidence } : element
+    })
     const warnings = diagnostics.filter(({ page }) => page === index + 1).map(({ message }) => message)
-    return { ...slide, ...(chart ? { chartEvidence: chartEvidenceKey(chart) } : {}),
+    return { ...slide, elements, ...(chart ? { chartEvidence: chartEvidenceKey(chart) } : {}),
       ...(warnings.length ? { layoutWarnings: [...(slide.layoutWarnings ?? []), ...warnings] } : {}) }
   }) }
   return { deck, diagnostics }

@@ -22,6 +22,7 @@ interface DeckSlideRailProps {
   onMove: (slideId: string, toIndex: number) => void
   orientation?: 'vertical' | 'horizontal'
   thumbnailWidth?: number
+  pendingSlides?: ReadonlySet<string>
 }
 
 export function DeckSlideRail({
@@ -34,6 +35,7 @@ export function DeckSlideRail({
   onMove,
   orientation = 'vertical',
   thumbnailWidth = 168,
+  pendingSlides,
 }: DeckSlideRailProps) {
   const theme = deckTheme(deck.themeId)
   const [dragId, setDragId] = useState<string | null>(null)
@@ -75,6 +77,7 @@ export function DeckSlideRail({
           return (
             <div
               key={slide.id}
+              data-deck-evidence-pending={pendingSlides?.has(slide.id) ? index + 1 : undefined}
               role="option"
               aria-selected={active}
               tabIndex={0}
@@ -107,6 +110,7 @@ export function DeckSlideRail({
             >
               <div className="flex items-center justify-between gap-1 px-0.5 pb-1">
                 <span className="text-micro tabular-nums text-muted-foreground">{index + 1}</span>
+                {pendingSlides?.has(slide.id) && <span className="text-micro font-medium text-amber-700 dark:text-amber-300">待重查</span>}
                 <span className="flex items-center gap-0.5 opacity-0 transition-opacity duration-fast group-hover:opacity-100 group-focus-within:opacity-100 max-sm:opacity-100">
                   <button
                     type="button"

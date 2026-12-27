@@ -6,6 +6,10 @@ import { evidenceFile, reconcileEvidence } from "../services/evidence";
 import { confirmEvidenceClaim, dismissEvidenceNotice, listEvidenceClaims, listEvidenceNotices } from "../../../bun-sidecar/src/evidence/store";
 import { cellWindow, evidenceCellValue, parseSource, readSnapshot } from "../../../bun-sidecar/src/evidence/source";
 import { columnName } from "../../../bun-sidecar/src/tools/ooxml";
+import { openAgentStoreDb } from "../../../bun-sidecar/src/store/agent-store";
+import { saveDeckSourceReview } from "../../../bun-sidecar/src/evidence/store";
+import { resolveDeckEvidence } from "../../../bun-sidecar/src/evidence/deck";
+import { deckEvidenceStatus, sessionEvidenceDeck } from "../services/deck-evidence";
 
 export function createEvidenceRoutes(hasLiveSession: (id: string) => boolean) {
   const app = new Hono<{ Variables: { evidenceSession: string } }>();
@@ -39,6 +43,50 @@ export function createEvidenceRoutes(hasLiveSession: (id: string) => boolean) {
     const body = await c.req.json<{ key: string }>().catch(() => null);
     if (typeof body?.key !== "string") return c.json({ message: "提醒请求无效" }, 400);
     dismissEvidenceNotice(c.get("evidenceSession"), body.key);
+    return c.json({ ok: true });
+  });
+
+  app.get("/api/evidence/deck/:deck", (c) => {
+    const session = c.get("evidenceSession");
+    const deck = sessionEvidenceDeck(session, c.req.param("deck"));
+    if (!deck) return c.json({ detail: "演示快照尚未同步" }, 404);
+    const { revision, slides, notices } = deckEvidenceStatus(session, deck);
+    return c.json({ revision, slides: slides.map(({ review: _review, ...slide }) => slide), notices });
+  });
+
+  app.post("/api/evidence/deck-binding", async (c) => {
+    const session = c.get("evidenceSession");
+    const pointer = await c.req.json<{ claimId: string; referenceId: string }>().catch(() => null);
+    if (typeof pointer?.claimId !== "string" || typeof pointer.referenceId !== "string") return c.json({ detail: "出处无效" }, 400);
+    if (!await reconcileEvidence(session, true, pointer.claimId)) return c.json({ detail: "来源正在更新，请重试" }, 409);
+    try {
+      return c.json({ binding: resolveDeckEvidence(session)(pointer).binding });
+    } catch (error) {
+      return c.json({ detail: error instanceof Error ? error.message : "出处无法定位" }, 409);
+    }
+  });
+
+  app.post("/api/evidence/deck/:deck/confirm", async (c) => {
+    const session = c.get("evidenceSession");
+    const deckId = c.req.param("deck");
+    const body = await c.req.json<{ slideId: string; revision: number; token: string }>().catch(() => null);
+    if (!body || typeof body.slideId !== "string" || typeof body.token !== "string" || typeof body.revision !== "number") {
+      return c.json({ detail: "核对请求无效" }, 400);
+    }
+    const deck = sessionEvidenceDeck(session, deckId);
+    const slide = deck?.slides.find(({ id }) => id === body.slideId);
+    if (!slide || deck?.revision !== body.revision) return c.json({ detail: "演示已更新，请重新检查本页" }, 409);
+    const targets = new Set(slide.elements.flatMap(({ evidence }) => evidence?.map(({ claimId }) => claimId) ?? []));
+    const stable = await reconcileEvidence(session, true, targets);
+    const saved = stable && openAgentStoreDb().transaction(() => {
+      const latest = sessionEvidenceDeck(session, deckId);
+      if (!latest || latest.revision !== body.revision) return false;
+      const verified = deckEvidenceStatus(session, latest).slides.find(({ slideId }) => slideId === body.slideId);
+      if (!verified?.canConfirm || verified.token !== body.token) return false;
+      saveDeckSourceReview(session, deckId, body.slideId, verified.review);
+      return true;
+    }).immediate();
+    if (!saved) return c.json({ detail: "页面或资料已更新，请重新查看差异" }, 409);
     return c.json({ ok: true });
   });
 

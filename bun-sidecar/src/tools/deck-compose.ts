@@ -2,13 +2,15 @@ import { randomUUID } from "node:crypto";
 import { auditDeck } from "../../../web/src/lib/deckAudit";
 import { compileDeckBrief, deckDeliveryCheck, type DeckBrief, type DeckPageBrief } from "../../../web/src/lib/deckComposition";
 import { getMaterial } from "../store/agent-store";
+import { resolveDeckEvidence } from "../evidence/deck";
 import type { DeckToolContext } from "./deck";
 import type { MaxmaToolDescriptor, MaxmaToolResult } from "./descriptor";
 
 const string = { type: "string" } as const;
-const evidence = { type: "object", properties: { materialId: string, excerpt: string }, required: ["materialId", "excerpt"] };
+const source = { type: "object", properties: { claimId: string, referenceId: string }, required: ["claimId", "referenceId"] };
+const evidence = { type: "object", properties: { materialId: string, excerpt: string, source } };
 const point = { type: "object", properties: { ...evidence.properties, label: string, unit: string, value: { type: "number" } },
-  required: [...evidence.required, "label", "unit", "value"] };
+  required: ["label", "unit", "value"] };
 const page = {
   type: "object",
   properties: {
@@ -34,7 +36,7 @@ const text = (payload: unknown): MaxmaToolResult => ({ content: [{ type: "text",
 export function deckComposeTools(context: DeckToolContext, command: Command): MaxmaToolDescriptor[] {
   let candidate: { id: string; brief: DeckBrief; compiled: ReturnType<typeof compileDeckBrief>; preview: Preview;
     sampled: number[]; expires: number; finishing: boolean } | undefined;
-  const compile = (brief: DeckBrief) => compileDeckBrief(brief, (id) => getMaterial(id, context.sessionId));
+  const compile = (brief: DeckBrief) => compileDeckBrief(brief, (id) => getMaterial(id, context.sessionId), resolveDeckEvidence(context.sessionId));
   function findings(compiled: ReturnType<typeof compile>) {
     const report = deckDeliveryCheck(compiled.deck);
     return {
@@ -47,7 +49,7 @@ export function deckComposeTools(context: DeckToolContext, command: Command): Ma
 
   const prepare: MaxmaToolDescriptor = {
     name: "deck_compose", label: "规划并检查演示初稿", approval: "read",
-    description: "传逐页结论、证据和数据，系统统一排版并检查；随后调用 deck_compose_finish。明确支持读图时才传 visual=true。趋势要时间点，对比要同口径。每个数据点引用一条包含标签、指标、精确值及单位的原文记录。使用材料库图片时给出说明证据价值的图注。",
+    description: "按页传结论、证据和数据，调用 deck_compose_finish 保存。可跳回原文的引用使用 material_evidence.save 返回的 source={claimId,referenceId}，结论写入 evidence，图表每点写入 points 并引用 XLSX 单元格；其它研究摘录用 materialId+excerpt。趋势用有序时间点，对比同口径。具备读图能力才传 visual=true。图片附证据图注。",
     parameters: {
       type: "object",
       properties: {

@@ -255,8 +255,20 @@ function applySlideImage(
   }
   const rebuilt = createSlideFromSeed(seed, deckTheme(deck.themeId), deck.aspect)
   slide.layout = rebuilt.layout
-  slide.elements = rebuilt.elements
+  slide.elements = preserveEvidence(slide.elements, rebuilt.elements)
   return true
+}
+
+function preserveEvidence(current: DeckElement[], rebuilt: DeckElement[]): DeckElement[] {
+  const used = new Set<string>()
+  return rebuilt.map((element) => {
+    if (element.type !== 'text') return element
+    const existing = current.find((entry) => entry.type === 'text' && entry.evidence?.length &&
+      entry.role === element.role && entry.text === element.text && !used.has(entry.id))
+    if (!existing) return element
+    used.add(existing.id)
+    return { ...element, id: existing.id, evidence: existing.evidence }
+  })
 }
 
 function slideSeedFromRecord(raw: Record<string, unknown>): DeckSlideSeed {
@@ -399,7 +411,7 @@ function updateSlideContent(slide: DeckSlide, deck: DeckDoc, patch: Record<strin
         subtitle: readTextRole(slide, 'subtitle'),
         bullets,
       }, deckTheme(deck.themeId), deck.aspect)
-      slide.elements = rebuilt.elements
+      slide.elements = preserveEvidence(slide.elements, rebuilt.elements)
       slide.layout = rebuilt.layout
     } else {
       const left = slide.elements.find((element) => element.type === 'text' && element.role === 'body-left')

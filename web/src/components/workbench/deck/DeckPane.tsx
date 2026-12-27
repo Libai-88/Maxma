@@ -28,7 +28,7 @@ import { useSaveSessionMaterial } from '@/hooks/useSaveSessionMaterial'
 import { deckTheme } from '@/lib/deckThemes'
 import { deckStageSize, slideTitle } from '@/lib/deckLayouts'
 import { autoFixDeck } from '@/lib/deckPreflight'
-import { deckDeliveryCheck } from '@/lib/deckComposition'
+import { chartEvidenceKey, deckDeliveryCheck } from '@/lib/deckComposition'
 import { deckToTemplatePack, saveCustomTemplatePack } from '@/lib/deckTemplateStore'
 import { runbookSummary } from '@/lib/runbook'
 import { renderDeckSlide } from '@/lib/deckSnapshot'
@@ -47,6 +47,7 @@ import { DeckPresenceBar } from './DeckPresenceBar'
 import { DeckReviewAction, DeckReviewNote, useDeckReview } from './DeckReviewAction'
 import { DeckSyncIndicator } from './DeckSyncIndicator'
 import { DeckTemplateGallery } from './DeckTemplateGallery'
+import { DeckEvidenceControls, useDeckEvidence } from './DeckEvidenceControls'
 import { useAssetDelivery } from '../useAssetDelivery'
 import { Button } from '@/components/ui/button'
 import { api } from '@/api'
@@ -60,7 +61,7 @@ import { cn } from '@/lib/utils'
 
 const DECK_ANNOTATION_FILTER = { surface: 'deck' as const }
 
-export function DeckPane({ sessionId }: WorkbenchPaneProps) {
+export function DeckPane({ sessionId, visible }: WorkbenchPaneProps) {
   const sessionKey = normalizeDeckSessionKey(sessionId)
   const deckState = useDeck(sessionKey)
   const deck = deckState.deck
@@ -70,6 +71,7 @@ export function DeckPane({ sessionId }: WorkbenchPaneProps) {
   const [busy, setBusy] = useState('')
   const [notice, setNotice] = useState<string | null>(null)
   const [error, setError] = useState('')
+  const [evidenceOpen, setEvidenceOpen] = useState(false)
   const [annotationTarget, setAnnotationTarget] = useState<AnnotationTarget | null>(null)
   const [layoutMode, setLayoutMode] = useState<'wide' | 'medium' | 'narrow'>('wide')
   const hostRef = useRef<HTMLDivElement>(null)
@@ -86,6 +88,10 @@ export function DeckPane({ sessionId }: WorkbenchPaneProps) {
   const theme = deck ? deckTheme(deck.themeId) : deckTheme('midnight')
   const slide = deck?.slides.find((item) => item.id === deckState.selectedSlideId) ?? deck?.slides[0] ?? null
   const element = slide?.elements.find((item) => item.id === deckState.selectedElementId) ?? null
+  const { status: evidenceStatus, refresh: refreshEvidence } = useDeckEvidence(sessionId, deck, visible)
+  const evidencePages = useMemo(() => new Map(evidenceStatus?.slides.map((page) => [page.slideId, page])), [evidenceStatus])
+  const pendingEvidencePages = useMemo(() => new Set(evidenceStatus?.slides.filter((page) => page.pending).map((page) => page.slideId)), [evidenceStatus])
+  useEffect(() => { setEvidenceOpen(false) }, [sessionId, deck?.id, visible])
   const stage = deck ? deckStageSize(deck.aspect) : deckStageSize('16:9')
   /** 预检跟随文档实时计算：面板、工具条徽标与导出前的判断用同一份结果。 */
   const livePreflight = useMemo(() => (deck ? deckDeliveryCheck(deck) : null), [deck])
@@ -553,6 +559,19 @@ export function DeckPane({ sessionId }: WorkbenchPaneProps) {
       </header>
 
       <DeckReviewNote review={deckReview} />
+      {!!evidenceStatus?.notices.length && evidenceStatus.notices.map((notice) => {
+        const affected = deck.slides.flatMap((page, index) => notice.slideIds.includes(page.id) ? [{ page, index }] : [])
+        return affected.length > 0 && <div role="status" key={notice.key} data-deck-evidence-notice
+          className="mx-2 mt-1 flex shrink-0 flex-wrap items-center gap-1 rounded border bg-muted/30 px-2 py-1 text-caption">
+          <span className="min-w-0 break-all">{notice.path} 已更新</span>
+          {affected.map(({ page, index }) => <Button key={page.id} variant="ghost" size="xs" onClick={() => {
+            setPanel(null)
+            deckState.selectSlide(page.id)
+            deckState.selectElement(evidencePages.get(page.id)?.items.find((item) => item.noticeKey === notice.key)?.elementId ?? null)
+            setEvidenceOpen(true)
+          }}>第 {index + 1} 页待重查</Button>)}
+        </div>
+      })}
 
       <input
         ref={importRef}
@@ -694,6 +713,7 @@ export function DeckPane({ sessionId }: WorkbenchPaneProps) {
               onMove={deckState.moveSlide}
               orientation={layoutMode === 'narrow' ? 'horizontal' : 'vertical'}
               thumbnailWidth={layoutMode === 'narrow' ? 120 : layoutMode === 'medium' ? 104 : 152}
+              pendingSlides={pendingEvidencePages}
             />
           </div>
           <div className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -709,6 +729,19 @@ export function DeckPane({ sessionId }: WorkbenchPaneProps) {
             )}
             <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-border px-2 py-1.5">
               <div className="flex flex-wrap items-center gap-1">
+                {sessionId && slide && <DeckEvidenceControls key={slide.id} sessionId={sessionId} deck={deck}
+                  slide={slide} element={element} review={evidencePages.get(slide.id)} opened={evidenceOpen}
+                  setOpened={setEvidenceOpen} refresh={refreshEvidence} flush={deckState.agentController.flushCanonical}
+                  patchElement={(id, patch) => deckState.updateElement(id, patch, slide.id)}
+                  onChartVerified={(chartId, key) => {
+                    deckState.commit((current) => {
+                      if (current.id !== deck.id) return null
+                      const page = current.slides.find(({ id }) => id === slide.id)
+                      const chart = page?.elements.find(({ id }) => id === chartId)
+                      if (chart?.type !== 'chart' || page?.chartEvidence === key || chartEvidenceKey(chart) !== key) return null
+                      return { ...current, slides: current.slides.map((entry) => entry === page ? { ...entry, chartEvidence: key } : entry) }
+                    }, { history: false })
+                  }} />}
                 <Button variant="ghost" size="xs" onClick={addAnnotationFromSelection}>
                   批注本页
                 </Button>

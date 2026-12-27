@@ -5,6 +5,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { zipSync, strToU8 } from "../bun-sidecar/node_modules/fflate";
+import { materialEvidenceTool } from "../bun-sidecar/src/tools/material-evidence";
+import { closeAgentStoreDbs } from "../bun-sidecar/src/store/agent-store";
 
 const repo = path.resolve(import.meta.dir, "..");
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), "maxma-evidence-model-"));
@@ -16,9 +18,11 @@ fs.mkdirSync(apiData, { recursive: true });
 
 const provider = "magpie";
 const model = "group/never-stuck";
+const deckMode = process.argv.includes("--deck");
 const port = Number(process.env.EVIDENCE_TEST_PORT || 8273);
 const origin = "http://127.0.0.1:" + port;
 const env = { ...process.env, MAXMA_DATA_DIR: data, MAXMA_BUNDLE_DIR: repo, MAXMA_EXE_DIR: repo,
+  MAXMA_AGENT_STORE_DB: path.join(apiData, "agent-store.db"),
   PI_CODING_AGENT_DIR: path.join(data, "pi"), MAXMA_USER_SKILLS_DIR: path.join(temp, "skills"),
   MAXMA_TEST_NO_BOOTSTRAP: "1",
   MAXMA_BUN_PORT: String(port), MAXMA_API_PORT: String(port), MAXMA_BUN_HOST: "127.0.0.1" };
@@ -71,6 +75,7 @@ function workbook(value, unrelated, row = 125) {
     "xl/worksheets/sheet1.xml": strToU8('<worksheet><sheetData>'
       + rowXml(1, str("A1", "项目") + str("F1", "已确认订单（单）") + str("G1", "备注"))
       + rowXml(2, str("A2", "无关记录") + number("F2", unrelated))
+      + (deckMode ? rowXml(120, str("A120", "对照组") + number("F120", 96)) : "")
       + rowXml(row, str("A" + row, "试点") + number("F" + row, value) + str("G" + row, "核实"))
       + '</sheetData></worksheet>'),
   });
@@ -80,6 +85,7 @@ fs.writeFileSync(sheetPath, workbook(86, 5));
 let child, electron, observer, control, token;
 let backendLog = "";
 const tools = [];
+const deckToolResults = [];
 let finished = false;
 let modelError = "";
 let answer = "";
@@ -131,6 +137,101 @@ async function startBackend() {
   token = (await api("/api/auth/token")).token;
 }
 
+async function verifyDeckIntegration(id) {
+  const query = "?session_id=" + encodeURIComponent(id);
+  const saved = await waitFor(async () => {
+    if (modelError) throw new Error(modelError);
+    try {
+      const { document } = await api("/api/docs/deck" + query);
+      return document?.payload?.slides?.length === 4 && document.payload;
+    } catch {
+      if (finished) throw new Error("模型结束但未保存四页演示，工具：" + tools.join(", "));
+      return false;
+    }
+  }, "模型保存可编辑演示", 240_000);
+  await waitFor(() => finished, "模型完成演示", 60_000);
+  assert.ok(["deck_compose", "deck_compose_finish"].every((name) => tools.includes(name)));
+  const endpoint = "/api/evidence/deck/" + encodeURIComponent(saved.id);
+  const review = () => api(endpoint + query);
+  const pageNumbers = (status) => status.slides.filter((page) => page.pending)
+    .map((page) => saved.slides.findIndex(({ id }) => id === page.slideId) + 1);
+  const first = await review();
+  assert.deepEqual(first.slides.map((page) => [...new Set(page.items.map(({ ref }) => ref.current.locator.kind))].sort()),
+    [["pdf"], ["xlsx"], ["text"], ["pdf", "xlsx"]]);
+  assert.deepEqual(pageNumbers(first), []);
+  assert.ok(first.slides[1].items.some((item) => item.point === "试点" && item.chartValue === 86));
+  await command("deck_evidence_verify", { stage: "open", pages: first.slides.map((page, index) => ({
+    number: index + 1, slideId: page.slideId,
+    items: page.items.filter((item) => index !== 1 || item.point).map((item) => ({ point: item.point, expected: item.point === "试点" ? "86"
+      : item.point === "对照组" ? "96" : item.ref.current.locator.kind === "pdf" ? item.ref.current.excerpt : "暂缓扩大试点" })),
+  })).slice(0, 3) });
+
+  fs.writeFileSync(sheetPath, workbook(86, 42, 126));
+  fs.writeFileSync(pdfPath, pdf(["Inserted cover", "Pilot expansion policy", clause]));
+  await api("/api/evidence" + query + "&reconcile=1");
+  assert.deepEqual(pageNumbers(await review()), []);
+  const replacement = sheetPath + ".tmp";
+  fs.writeFileSync(replacement, workbook(94, 42, 126));
+  fs.renameSync(replacement, sheetPath);
+  const changed = await waitFor(async () => {
+    const state = await review();
+    return state.notices.length ? state : false;
+  }, "后台文件监听产生页级提醒");
+  assert.deepEqual(pageNumbers(changed), [2, 4]);
+  assert.equal(changed.notices.length, 1);
+  assert.deepEqual(changed.notices[0].slideIds, [saved.slides[1].id, saved.slides[3].id]);
+  assert.equal(changed.slides[1].items.find(({ point }) => point === "试点").candidate, 94);
+  assert.equal(changed.slides[1].items.find(({ point }) => point === "对照组").reason, null);
+
+  const materials = await api("/api/evidence" + query);
+  const changedClaim = materials.claims.find((claim) => claim.references.some((ref) => ref.reason));
+  await api("/api/evidence/confirm" + query, "POST", { id: changedClaim.id, versions: changedClaim.references.map(({ version }) => version) });
+  assert.deepEqual(pageNumbers(await review()), [2, 4], "资料核对不能代替演示重查");
+  await command("deck_evidence_verify", { stage: "changed" });
+  const reconciled = await review();
+  assert.deepEqual(pageNumbers(reconciled), [4]);
+  assert.equal(reconciled.slides[1].items.find(({ point }) => point === "试点").chartValue, 94);
+  console.log("[deck-evidence] 三类原文与两个图表点已在 Electron 高亮；86 → 94 只标记第 2、4 页，确认第 2 页后仅剩第 4 页");
+
+  observer.close();
+  await command("finish");
+  kill(child);
+  await startBackend();
+  assert.deepEqual(pageNumbers(await review()), [4]);
+  console.log("[deck-evidence] 后端重启后保留逐页确认结果");
+}
+
+async function seedDeckEvidence(sessionId) {
+  const oldData = process.env.MAXMA_DATA_DIR;
+  const oldDb = process.env.MAXMA_AGENT_STORE_DB;
+  process.env.MAXMA_DATA_DIR = data;
+  process.env.MAXMA_AGENT_STORE_DB = env.MAXMA_AGENT_STORE_DB;
+  try {
+    const evidence = materialEvidenceTool(sessionId, workspace);
+    const sheet = (range) => ({ kind: "xlsx", sheet: "华东", range, headerRow: 1, keyColumn: "A" });
+    const fixtures = [
+      { text: "政策要求至少 90 单已确认订单", path: "policy.pdf", locator: { kind: "pdf", page: 2 }, quote: clause },
+      { text: "试点有 86 单已确认订单", path: "sales.xlsx", locator: sheet("F125") },
+      { text: "对照组有 96 单已确认订单", path: "sales.xlsx", locator: sheet("F120") },
+      { text: "运营组认为样本量偏小，建议暂缓扩大", path: "meeting.md", locator: { kind: "text", start: 3, end: 3 } },
+    ];
+    const claims = [];
+    for (const { text, quote, ...source } of fixtures) {
+      const read = await evidence.execute(randomUUID(), { action: "read", source });
+      assert.ok(read.details?.ok, read.content[0]?.text);
+      const { path, locator, version } = read.details.source;
+      claims.push({ text, references: [{ path, locator, version, ...(quote ? { quote } : {}) }] });
+    }
+    const result = await evidence.execute(randomUUID(), { action: "save", claims });
+    assert.ok(result.details?.ok, result.content[0]?.text);
+    return result.details.saved.map(({ id, referenceIds }) => ({ claimId: id, referenceId: referenceIds[0] }));
+  } finally {
+    closeAgentStoreDbs();
+    if (oldData === undefined) delete process.env.MAXMA_DATA_DIR; else process.env.MAXMA_DATA_DIR = oldData;
+    if (oldDb === undefined) delete process.env.MAXMA_AGENT_STORE_DB; else process.env.MAXMA_AGENT_STORE_DB = oldDb;
+  }
+}
+
 try {
   await startBackend();
   await api("/api/onboarding/state", "PUT", { completed: true, preferences: { displayName: "证据验收", language: "zh-CN", workspace: "personal" } });
@@ -139,12 +240,16 @@ try {
   await waitFor(async () => (await api("/api/doc-index/search?q=Expansion&root_id=" + root.id)).hits.length > 0, "文档索引");
   const { session_id: id } = await api("/api/sessions", "POST", { cwd: workspace });
   await api("/api/sessions/" + id + "/permission-mode", "PUT", { permission_mode: "auto" });
+  const sources = deckMode ? await seedDeckEvidence(id) : [];
   observer = new WebSocket(origin.replace(/^http/, "ws") + "/ws/chat/" + encodeURIComponent(id), token);
   let ready = false;
   observer.addEventListener("message", ({ data }) => {
     const event = JSON.parse(String(data));
     if (event.type === "hello") ready = true;
     if (event.type === "tool_start") tools.push(event.payload.tool_name);
+    if (event.type === "tool_end" && /^deck_compose/.test(event.payload?.tool_name)) {
+      deckToolResults.push(String(event.payload.output ?? "").slice(0, 2500));
+    }
     if (event.type === "answer") answer = String(event.payload?.content ?? event.payload?.text ?? "");
     if (event.type === "error") modelError = String(event.payload?.message ?? event.payload?.error ?? "");
     if (event.type === "done" || event.type === "response_end") finished = true;
@@ -170,12 +275,22 @@ try {
   });
 
   console.log("[evidence] 使用 Magpie " + model + " 生成试点决策简报");
-  await command("send_prompt", { text: [
+  await command("send_prompt", { text: (deckMode ? [
+    "用本会话的三份已核验资料制作四页可编辑 PPT，主题是「是否扩大试点」。通过 tool_search 加载 deck_compose 和 deck_compose_finish。资料工作台已逐条保存证据，下面是精确的 source 对象，直接用于演示。不要联网、不要导出。",
+    ...sources.map((source, index) => ["政策至少90单", "试点86单", "对照组96单", "运营组建议暂缓"][index] + " " + JSON.stringify({ source })),
+    "deck_compose 的 evidence 和 points 每条使用上述 source 对象，不要加 materialId。",
+    "共四页，严格按顺序：第1页政策门槛 90 单，只有政策 PDF 引用；第2页单系列对比图，只有表格两个数据点，label 依次为试点、对照组，metric 为已确认订单，unit 为单，kind 为 comparison；第3页运营组建议，只有纪要引用；第4页先暂缓扩大，引用政策 PDF 和试点 F125（此顺序）。",
+    "为第2页使用短标题，数据通过 points 传入。请在同一回合调用 deck_compose_finish 保存，最后汇报页数。",
+  ] : [
     "根据这个工作区的政策 PDF、销售 Excel 和 Markdown 纪要判断试点能否扩大。仅用本地文件，先通过 doc_search 获取来源。",
     "务必用 tool_search 查找 material_evidence，然后用 action=read 读取精确坐标并用 action=save 保存三条相互独立的可核验结论：政策门槛、已确认订单、运营组意见。",
     "政策 policy.pdf 第2页；销售 sales.xlsx 读华东 F125，headerRow=1，keyColumn=A；纪要 meeting.md 第3行。PDF 保存时 quote 写确切原句。每条结论只挂支撑它的来源，不要用混合来源合并三条结论。",
     "最后用两句正式的评审意见给出试点建议和依据，无需确认或写其他文件。",
-  ].join("\n") });
+  ]).join("\n") });
+
+  if (deckMode) {
+    await verifyDeckIntegration(id);
+  } else {
 
   const route = "/api/evidence?session_id=" + encodeURIComponent(id);
   const saved = await waitFor(async () => {
@@ -262,14 +377,18 @@ try {
   assert.equal(pdfRef.reason, "ambiguous");
   assert.equal(pdfRef.current, null);
   console.log("[evidence] 重启后保留已核对版本，来源删失和重复 PDF 原句均准确提醒");
+  }
 } catch (error) {
   console.error("[evidence]", error.message, "工具：", tools.join(", "));
-  console.error(backendLog.replace(/Bearer\s+\S+|encv1:\S+|sk-[A-Za-z0-9_-]{8,}/g, "[redacted]"));
+  if (deckToolResults.length) console.error("[deck-evidence]", deckToolResults.slice(-3).join("\n"));
+  console.error(backendLog.split(/\r?\n/).filter((line) => !line.includes("GET /api/docs/deck 404")).slice(-35)
+    .join("\n").replace(/Bearer\s+\S+|encv1:\S+|sk-[A-Za-z0-9_-]{8,}/g, "[redacted]"));
   process.exitCode = 1;
 } finally {
   observer?.close();
   control?.stop(true);
   kill(electron);
   kill(child);
-  fs.rmSync(temp, { recursive: true, force: true, maxRetries: 5 });
+  try { fs.rmSync(temp, { recursive: true, force: true, maxRetries: 7, retryDelay: 250 }); }
+  catch (error) { console.warn("[evidence] 临时验收目录尚未释放：" + error.code); }
 }

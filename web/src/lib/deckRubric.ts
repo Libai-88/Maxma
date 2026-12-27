@@ -163,7 +163,8 @@ export function evaluateDeckRubric(deck: DeckDoc, runbook?: RunbookState): Rubri
     const numbers = slideNumbers(slide)
     if (numbers.length === 0) return
     factualPages += 1
-    const missing = numbers.filter((number) => !provided.has(number))
+    const local = new Set(visible(slide).flatMap(({ evidence }) => evidence?.flatMap(({ excerpt }) => extractClaimNumbers(excerpt)) ?? []))
+    const missing = numbers.filter((number) => !provided.has(number) && !local.has(number))
     if (missing.length === 0) {
       sourcedPages += 1
       return
@@ -195,7 +196,7 @@ export function evaluateDeckRubric(deck: DeckDoc, runbook?: RunbookState): Rubri
     })
   }
 
-  if (factualPages > 0 && research.length === 0) {
+  if (factualPages > sourcedPages && research.length === 0) {
     findings.push({
       code: 'RESEARCH_LINK',
       level: 'warning',

@@ -11,6 +11,17 @@ import { textResult, type MaxmaToolDescriptor } from "./descriptor";
 
 const idFor = (text: string) => createHash("sha256").update(text).digest("hex").slice(0, 24);
 const inside = (relative: string) => !!relative && !path.isAbsolute(relative) && relative !== ".." && !relative.startsWith(".." + path.sep);
+const locationSchema = {
+  type: "object", required: ["kind"],
+  properties: {
+    kind: { type: "string", enum: ["pdf", "text", "xlsx"], description: "Markdown 与纯文本都用 text" },
+    page: { type: "integer", minimum: 1 },
+    start: { type: "integer", minimum: 1, description: "text 的起始行，从 1 开始" },
+    end: { type: "integer", minimum: 1, description: "text 的结束行，单行与 start 相同" },
+    sheet: { type: "string" }, range: { type: "string" },
+    headerRow: { type: "integer", minimum: 1 }, keyColumn: { type: "string" },
+  },
+};
 
 export function materialEvidenceTool(sessionId: string, cwd: string, policy = new PathPolicy({ cwd, roots: [cwd] })): MaxmaToolDescriptor {
   return {
@@ -21,13 +32,18 @@ export function materialEvidenceTool(sessionId: string, cwd: string, policy = ne
       type: "object",
       properties: {
         action: { type: "string", enum: ["read", "save"] },
-        source: { type: "object", description: '读取用：{path,locator}。locator 为 {kind:"pdf",page}、{kind:"text",start,end} 或 {kind:"xlsx",sheet,range,headerRow,keyColumn}。表格行标识列用字母（如 A）。' },
+        source: { type: "object", required: ["path", "locator"], properties: {
+          path: { type: "string" }, locator: locationSchema,
+        } },
         claims: { type: "array", maxItems: 12, items: {
           type: "object", required: ["text", "references"],
           properties: {
             text: { type: "string" },
             references: { type: "array", maxItems: 6, items: {
-              type: "object", description: "引用字段 path、locator、version 来自 read，PDF 另加 quote。",
+              type: "object", required: ["path", "locator", "version"], properties: {
+                path: { type: "string" }, locator: locationSchema, version: { type: "string" },
+                quote: { type: "string", description: "PDF 原句" },
+              },
             } },
           },
         } },
@@ -95,7 +111,8 @@ export function materialEvidenceTool(sessionId: string, cwd: string, policy = ne
         }
         signal?.throwIfAborted();
         saveEvidenceClaims(sessionId, claims);
-        const saved = claims.map(({ id, references }) => ({ id, references: references.length }));
+        const saved = claims.map(({ id, references }) => ({ id, references: references.length,
+          referenceIds: references.map((reference) => reference.id) }));
         return textResult(JSON.stringify({ saved }), { ok: true, saved });
       } catch (error) {
         return textResult(error instanceof Error ? error.message : String(error), { ok: false });
