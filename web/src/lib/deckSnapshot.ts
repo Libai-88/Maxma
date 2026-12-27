@@ -133,9 +133,12 @@ async function loadImage(src: string): Promise<HTMLImageElement | null> {
   })
 }
 
-async function drawImageElement(ctx: CanvasRenderingContext2D, element: DeckImageElement): Promise<void> {
+async function drawImageElement(ctx: CanvasRenderingContext2D, element: DeckImageElement, strict: boolean): Promise<void> {
   const image = await loadImage(element.src)
-  if (!image) return
+  if (!image) {
+    if (strict) throw new Error('图片不可用，无法完成此页预览')
+    return
+  }
   ctx.save()
   if (element.radius && element.radius > 0) {
     ctx.beginPath()
@@ -314,7 +317,7 @@ function drawChart(ctx: CanvasRenderingContext2D, element: DeckChartElement): vo
   ctx.restore()
 }
 
-async function drawElement(ctx: CanvasRenderingContext2D, element: DeckElement): Promise<void> {
+async function drawElement(ctx: CanvasRenderingContext2D, element: DeckElement, strict: boolean): Promise<void> {
   if (element.hidden) return
   ctx.save()
   ctx.globalAlpha = element.opacity
@@ -325,7 +328,7 @@ async function drawElement(ctx: CanvasRenderingContext2D, element: DeckElement):
   }
   if (element.type === 'text') drawText(ctx, element)
   else if (element.type === 'shape') drawShape(ctx, element)
-  else if (element.type === 'image') await drawImageElement(ctx, element)
+  else if (element.type === 'image') await drawImageElement(ctx, element, strict)
   else if (element.type === 'table') drawTable(ctx, element)
   else drawChart(ctx, element)
   ctx.restore()
@@ -358,7 +361,7 @@ export async function renderDeckSlide(
     ctx.fillStyle = slide.background || theme.background
     ctx.fillRect(0, 0, stage.width, stage.height)
   }
-  for (const element of slide.elements) await drawElement(ctx, element)
+  for (const element of slide.elements) await drawElement(ctx, element, deck.composed === true)
   const title = slide.elements.find((element) => element.type === 'text' && element.role === 'title')
   return {
     index,

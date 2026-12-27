@@ -10,7 +10,7 @@ export interface DeckCommandReply {
   error?: string;
 }
 
-export type DeckCommandAction = "create" | "read" | "apply" | "export" | "import" | "render" | "icons";
+export type DeckCommandAction = "create" | "read" | "apply" | "export" | "import" | "render" | "icons" | "compose-preview" | "compose-publish";
 
 interface PendingDeckCommand {
   sessionId: string;

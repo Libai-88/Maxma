@@ -10,7 +10,9 @@ description: 在工作台「演示」面板里制作演示文稿：逐页生成�
 
 ## 工作流（默认引导模式）
 
-新建的演示文稿自带工作流状态 `runbook`，`deck_read` / `deck_apply` 返回当前阶段与 `blockers`。
+从零生成一份演示时，先使用会话材料，有事实或视觉证据缺口再按权限检索。用 `tool_search` 加载 `deck_compose` 和 `deck_compose_finish`，先提交受众、目的和逐页结论，收到检查后在本回合保存。需要返修时用 `replacements` 指定页码和新内容。工作台负责版式、色彩和图表选型。没有可核对数据时用文字或流程页。保存遵循会话的写入权限。
+
+下文的分步工作流用于用 `deck_create` 和 `deck_apply` 手动搭建或维护的演示。批量生成沿用上一段的两步工具，已有演示的选区修改使用 `deck_apply`。分步文稿自带工作流状态 `runbook`，`deck_read` / `deck_apply` 返回当前阶段与 `blockers`。
 按「对齐 → 研究 → 大纲 → 制作 → 视觉审阅 → 导出」推进，不要跳步。统一工作协议（完整规则与 `failureKind` 表见技能 `maxma-runtime`）：读目标与产物状态 → 查会话材料/对象 → 判断资料 → 缺口才研究并记 `researchId`/`materialIds` → `capability_get` 查能力可用性与文档 → 最小计划 → 修改 → 核对 revision 与成功回执 → 审阅 → 只在成功回执后报告完成。失败先看返回 JSON 的 `failureKind`，`needs_confirmation` 不要盲重试，浏览器显示 `requires_desktop` 时不要调用。
 
 1. **brief**：读用户给的资料；缺关键信息时用 `ask_user` 问 1–3 个选择题（受众、使用场景、页数、风格），

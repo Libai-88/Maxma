@@ -3,7 +3,7 @@ import { useInRouterContext, useNavigate } from 'react-router-dom'
 import { ClipboardCheck, Loader2 } from 'lucide-react'
 import { api } from '@/api'
 import { Button } from '@/components/ui/button'
-import { preflightDeck } from '@/lib/deckPreflight'
+import { deckDeliveryCheck } from '@/lib/deckComposition'
 import { useCapabilitiesStore } from '@/stores/capabilities'
 import type { CoworkDeckReview } from '@/types/cowork'
 import type { DeckDoc } from '@/types/deck'
@@ -64,7 +64,7 @@ export function DeckReviewAction({ sessionId, deck, review, disabled, flush, onB
     setBusy(true)
     onError('')
     try {
-      const [blocker] = preflightDeck(deck).blockers
+      const [blocker] = deckDeliveryCheck(deck).blockers
       if (blocker) {
         onBlocked()
         onError(`预检未通过：第 ${blocker.slideIndex + 1} 页${blocker.message}`)

@@ -15,7 +15,7 @@ import { summarizeDeck } from '@/lib/deckOperations'
 import { applyDeckOperations, type DeckApplyResult } from '@/lib/deckOperations'
 import { auditDeck } from '@/lib/deckAudit'
 import { exportRubricBlockers } from '@/lib/deckRubric'
-import { preflightDeck } from '@/lib/deckPreflight'
+import { deckDeliveryCheck } from '@/lib/deckComposition'
 import { renderDeckSlides } from '@/lib/deckSnapshot'
 import { iconPngDataUrl, searchDeckIcons } from '@/lib/deckIcons'
 import { deckTheme } from '@/lib/deckThemes'
@@ -181,13 +181,19 @@ function nextFrame(): Promise<void> {
   })
 }
 
+const visualCoverage = new WeakMap<DeckAgentController, { deck: DeckDoc; pages: Set<string> }>()
+
+function compositionBase(deck: DeckDoc | null) {
+  return deck ? [deck.id, deck.revision, deck.updatedAt] : null
+}
+
 async function executeDeckAgentAction(
   action: unknown,
   args: unknown,
   sessionKeyInput?: unknown,
 ): Promise<DeckAgentResponse> {
   const sessionKey = normalizeDeckSessionKey(sessionKeyInput ?? currentSessionKey())
-  if (typeof action !== 'string' || !['create', 'read', 'apply', 'export', 'import', 'render', 'icons'].includes(action)) {
+  if (typeof action !== 'string' || !['create', 'read', 'apply', 'export', 'import', 'render', 'icons', 'compose-preview', 'compose-publish'].includes(action)) {
     return { ok: false, error: `未知演示动作 ${String(action)}` }
   }
   try {
@@ -195,6 +201,25 @@ async function executeDeckAgentAction(
     const rawArgs = args && typeof args === 'object' && !Array.isArray(args)
       ? args as Record<string, unknown>
       : {}
+    if (action === 'compose-preview') {
+      const base = compositionBase(controller.getDeck())
+      const candidate = normalizeDeckDoc(rawArgs.deck)
+      const indexes = candidate.slides.flatMap((slide, index) => slide.hidden ? [] : [index])
+      const preferred = new Set(Array.isArray(rawArgs.images) ? rawArgs.images.slice(0, 2) : [])
+      const rendered: number[] = []
+      const images: Awaited<ReturnType<typeof renderDeckSlides>> = []
+      for (let i = 0; i < indexes.length; i += 6) {
+        try {
+          const batch = await renderDeckSlides(candidate, indexes.slice(i, i + 6), 0.5)
+          rendered.push(...batch.map(({ index }) => index + 1))
+          images.push(...batch.filter(({ index }) => preferred.has(index)))
+        } catch { /* the report still contains static findings and the actual render coverage */ }
+      }
+      return { ok: true, result: { base, rendered, images } }
+    }
+    if (action === 'compose-publish' && JSON.stringify(compositionBase(controller.getDeck())) !== JSON.stringify(rawArgs.base)) {
+      return { ok: false, error: '生成期间演示已修改，已保留原稿' }
+    }
     if (action === 'create') {
       const created = controller.createDeck(rawArgs)
       return {
@@ -241,13 +266,13 @@ async function executeDeckAgentAction(
           nextRunbook = applyRunbookOperation(nextRunbook, operation as Record<string, unknown>)
         }
         // 先用候选 runbook 做闸门判断，失败时不把研究记录半提交到真实面板。
-        if (contentOps.some((item) => CONTENT_OPS.has(String((item as { op?: unknown } | null)?.op ?? '')))) {
+        if (!before.composed && contentOps.some((item) => CONTENT_OPS.has(String((item as { op?: unknown } | null)?.op ?? '')))) {
           const blockers = buildBlockers(nextRunbook)
           if (blockers.length > 0) throw new Error(blockers.map((item) => item.message).join('；'))
         }
         before = controller.updaterunbook(nextRunbook!)
       }
-      if (contentOps.some((item) => CONTENT_OPS.has(String((item as { op?: unknown } | null)?.op ?? '')))) {
+      if (!before.composed && contentOps.some((item) => CONTENT_OPS.has(String((item as { op?: unknown } | null)?.op ?? '')))) {
         const blockers = buildBlockers(before.runbook)
         if (blockers.length > 0) {
           throw new Error(blockers.map((item) => item.message).join('；'))
@@ -350,25 +375,34 @@ async function executeDeckAgentAction(
         ? Math.min(2, Math.max(0.5, rawArgs.scale))
         : 1.25
       const slides = await renderDeckSlides(deck, rawArgs.indexes, scale)
-      const latest = controller.getDeck() ?? deck
-      const reviewed = controller.updaterunbook(markRunbookReviewed(latest.runbook, deck.revision))
+      const prior = visualCoverage.get(controller)
+      const pages = prior?.deck === deck ? prior.pages : new Set<string>()
+      let reviewed: DeckDoc | undefined
+      if (controller.getDeck() === deck) {
+        for (const slide of slides) pages.add(slide.slideId)
+        visualCoverage.set(controller, { deck, pages })
+        if (deck.slides.every((slide) => slide.hidden || pages.has(slide.id)) && deck.runbook?.reviewedRevision !== deck.revision) {
+          reviewed = controller.updaterunbook(markRunbookReviewed(deck.runbook, deck.revision + 1))
+        }
+      }
       return {
         ok: true,
         result: {
           deckId: deck.id,
           revision: deck.revision,
           slides,
-          runbook: runbookOf(reviewed),
-          deck: reviewed,
+          runbook: runbookOf(reviewed ?? deck),
+          reviewedPages: pages.size,
+          ...(reviewed ? { deck: reviewed } : {}),
         },
       }
     }
     if (action === 'export') {
       const snapshot = controller.exportSnapshot()
-      const report = preflightDeck(snapshot.deck)
+      const report = deckDeliveryCheck(snapshot.deck)
       const designReview = auditDeck(snapshot.deck)
       const rubricBlockers = exportRubricBlockers(designReview.issues)
-      const RunbookBlockers = exportBlockers(snapshot.deck.runbook, snapshot.deck.revision, rubricBlockers)
+      const RunbookBlockers = snapshot.deck.composed ? [] : exportBlockers(snapshot.deck.runbook, snapshot.deck.revision, rubricBlockers)
       return {
         ok: true,
         result: {
@@ -562,7 +596,8 @@ export async function handleDeckAgentCommand(
   try {
     const result = await runInOneWindow(requestId, async () => {
       const executed = await executeDeckAgentAction(action, payload.args, sessionId)
-      if (executed.ok && ['create', 'import', 'apply', 'render'].includes(action)) {
+      if (executed.ok && (['create', 'import', 'apply', 'compose-publish'].includes(action) ||
+        (action === 'render' && (executed.result as { deck?: DeckDoc } | null)?.deck))) {
         const deck = (executed.result as { deck?: DeckDoc } | null)?.deck
         const sessionKey = normalizeDeckSessionKey(sessionId)
         const controller = controllers.get(sessionKey)

@@ -104,7 +104,7 @@ export interface RuntimeEntryDeps {
   applyPromptModel?: typeof applyPromptModelSelection;
 }
 
-const DECK_ACTIONS = new Set(["create", "read", "apply", "export", "import", "render", "icons"]);
+const DECK_ACTIONS = new Set(["create", "read", "apply", "export", "import", "render", "icons", "compose-preview", "compose-publish"]);
 const CANVAS_ACTIONS = new Set(["read", "apply", "export"]);
 
 export function isRuntimeCommandInputKind(value: unknown): value is RuntimeCommandInputKind {

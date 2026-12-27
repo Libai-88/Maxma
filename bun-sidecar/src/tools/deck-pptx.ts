@@ -163,6 +163,7 @@ async function addImageElement(
   slide: PptxGenJS.Slide,
   element: DeckElementLike,
   sessionId?: string,
+  strict = false,
 ): Promise<void> {
   let src = typeof element.src === "string" ? element.src : "";
   if (!src.startsWith("data:image/") && sessionId && typeof element.materialId === "string") {
@@ -171,11 +172,15 @@ async function addImageElement(
       try {
         src = loadMaterialImage(sessionId, match[1]).dataUrl;
       } catch {
+        if (strict) throw new Error("演示引用的图片材料不可用，请补充图片后再导出");
         return;
       }
     }
   }
-  if (!src.startsWith("data:image/") || src.length > MAX_IMAGE_CHARS) return;
+  if (!src.startsWith("data:image/") || src.length > MAX_IMAGE_CHARS) {
+    if (strict) throw new Error("演示图片缺失或超出导出限制");
+    return;
+  }
   const x = inch(clamp(element.x, 0, -2000, 6000));
   const y = inch(clamp(element.y, 0, -2000, 6000));
   const w = inch(clamp(element.width, 300, 8, 4000));
@@ -285,7 +290,7 @@ export async function exportDeckToPptx(rawDeck: unknown, sessionId?: string): Pr
       if (!element || typeof element !== "object" || element.hidden === true) continue;
       if (element.type === "text") addTextElement(pptx, slide, element, theme);
       else if (element.type === "shape") addShapeElement(pptx, slide, element);
-      else if (element.type === "image") await addImageElement(pptx, slide, element, sessionId);
+      else if (element.type === "image") await addImageElement(pptx, slide, element, sessionId, (rawDeck as { composed?: boolean }).composed === true);
       else if (element.type === "table") addTableElement(pptx, slide, element);
       else if (element.type === "chart") addChartElement(pptx, slide, element, theme);
     }

@@ -110,6 +110,7 @@ export interface DeckSlide {
   hidden?: boolean
   /** 排版时的降级提醒（缺图回退、槽位内容超限已移到备注等）。 */
   layoutWarnings?: string[]
+  chartEvidence?: string
 }
 
 export interface DeckDoc {
@@ -126,6 +127,7 @@ export interface DeckDoc {
   sourcePath?: string
   importWarnings?: string[]
   runbook?: RunbookState
+  composed?: true
 }
 
 /** 图文版式的图片种子：只给语义，槽位由布局引擎算。 */

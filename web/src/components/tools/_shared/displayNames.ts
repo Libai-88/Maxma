@@ -34,6 +34,8 @@ export const TOOL_DISPLAY_NAMES: Record<string, string> = {
   canvas_apply: '编辑设计画布',
   canvas_export: '导出设计画布',
   deck_create: '新建演示文稿',
+  deck_compose: '规划并检查演示初稿',
+  deck_compose_finish: '保存可编辑演示',
   deck_read: '读取演示文稿',
   deck_apply: '编辑演示文稿',
   deck_export: '导出演示文稿',

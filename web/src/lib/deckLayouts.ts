@@ -222,6 +222,7 @@ function normalizeSlide(raw: unknown, theme: DeckTheme): DeckSlide | null {
     background: deckColor(record.background, theme.background),
     elements,
     notes: clip(record.notes, 5000),
+    ...(typeof record.chartEvidence === 'string' && record.chartEvidence.length <= 4000 ? { chartEvidence: record.chartEvidence } : {}),
     ...(record.hidden === true ? { hidden: true } : {}),
     ...(layoutWarnings.length > 0 ? { layoutWarnings } : {}),
   }
@@ -250,6 +251,7 @@ export function normalizeDeckDoc(raw: unknown): DeckDoc {
     revision: Math.max(0, Math.floor(typeof record.revision === 'number' && Number.isFinite(record.revision) ? record.revision : 0)),
     createdAt,
     updatedAt,
+    ...(record.composed === true ? { composed: true } : {}),
     ...(typeof record.sourcePath === 'string' && record.sourcePath.trim() ? { sourcePath: record.sourcePath.slice(0, 1024) } : {}),
     ...(Array.isArray(record.importWarnings)
       ? { importWarnings: record.importWarnings.filter((item): item is string => typeof item === 'string').slice(0, 20).map((item) => item.slice(0, 300)) }

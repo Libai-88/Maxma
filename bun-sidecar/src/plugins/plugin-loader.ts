@@ -84,7 +84,7 @@ const BUILTIN_SEEDS: BuiltinSeed[] = [
     title: "演示文稿",
     description: "制作、读取、修改与导出原生 PPTX 演示文稿，并管理演示素材。",
     capabilities: ["deck"],
-    tools: ["deck_create", "deck_templates", "deck_read", "deck_apply", "deck_export", "deck_import", "deck_assets"],
+    tools: ["deck_create", "deck_compose", "deck_compose_finish", "deck_templates", "deck_read", "deck_apply", "deck_export", "deck_import", "deck_assets"],
     panes: ["deck"],
     objectTypes: ["deck"],
     permissions: ["write", "read", "filesystem", "network"],

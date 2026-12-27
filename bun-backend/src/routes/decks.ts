@@ -14,6 +14,8 @@ import { requestIsLoopback } from "../middleware/loopback";
 import { getWorkspaceRoot, listWorkspaceRoots, touchWorkspaceRoot } from "../services/workspace-store";
 import { exportDeckToPptx } from "../../../bun-sidecar/src/tools/deck-pptx";
 import { importPptxToDeck } from "../../../bun-sidecar/src/tools/deck-import";
+import { normalizeDeckDoc } from "../../../bun-sidecar/src/deck/rules";
+import { deckDeliveryCheck } from "../../../web/src/lib/deckComposition";
 
 const MAX_DECK_JSON = 20 * 1024 * 1024;
 const MAX_PPTX_BYTES = 20 * 1024 * 1024;
@@ -115,8 +117,13 @@ export function createDeckRoutes(): Hono {
       return errorResponse(c, 413, "DECK_TOO_LARGE", "演示文稿超过 20 MB 限制");
     }
     try {
+      const candidate = body.deck.composed === true ? normalizeDeckDoc(body.deck) : null;
+      if (candidate) {
+        const [blocker] = deckDeliveryCheck(candidate).blockers;
+        if (blocker) return errorResponse(c, 400, "DECK_PREFLIGHT", `第 ${blocker.slideIndex + 1} 页 · ${blocker.message}`);
+      }
       const bytes = await exportDeckToPptx(
-        body.deck,
+        candidate ?? body.deck,
         typeof body.session_id === "string" ? body.session_id : undefined,
       );
       const resolved = resolveExportTarget(

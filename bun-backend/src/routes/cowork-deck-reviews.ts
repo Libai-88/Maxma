@@ -1,7 +1,8 @@
 import { Hono } from "hono";
 import { isPluginActiveById, pluginIdForDocumentKind } from "../../../bun-sidecar/src/plugins/plugin-registry";
 import { docStoreEnabled, loadDeckDocument } from "../../../bun-sidecar/src/store/doc-store";
-import { normalizeDeckDoc, preflightDeck } from "../../../bun-sidecar/src/deck/rules";
+import { normalizeDeckDoc } from "../../../bun-sidecar/src/deck/rules";
+import { deckDeliveryCheck } from "../../../web/src/lib/deckComposition";
 import { exportDeckToPptx } from "../../../bun-sidecar/src/tools/deck-pptx";
 import { dataDir } from "../app-paths";
 import { requestIsLoopback } from "../middleware/loopback";
@@ -65,7 +66,7 @@ export function createCoworkDeckReviewRoutes(deps: CoworkRoutesDeps): Hono {
         throw new CoworkValidationError('演示文稿至少需要一张幻灯片');
       }
       const deck = normalizeDeckDoc(doc.payload);
-      const [blocker] = preflightDeck(deck).blockers;
+      const [blocker] = deckDeliveryCheck(deck).blockers;
       if (blocker) throw new CoworkValidationError(`演示预检未通过，第 ${blocker.slideIndex + 1} 页${blocker.message}`);
       const cwd = resolveExplicitWorkspaceRoot(live?.cwd ?? persisted?.root ?? dataDir());
       if (!cwd.ok) throw new CoworkConflictError(cwd.detail);

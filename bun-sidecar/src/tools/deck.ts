@@ -12,6 +12,7 @@ import { documentReceipt } from "./tool-receipt";
 import { PathPolicy } from "../kernel/path-policy";
 import { deckCommandBroker, type DeckCommandAction } from "./deck-broker";
 import { runDeckHeadless } from "../deck/headless";
+import { deckComposeTools } from "./deck-compose";
 import { loadMaterialImage } from "./material";
 import {
   acknowledgeMaterialResearch,
@@ -106,6 +107,10 @@ async function deckCommandRaw(
   const fallback = await runDeckHeadless(context, action, args);
   if (fallback.ok) return fallback.result;
   throw new Error(fallback.error || "演示命令失败");
+}
+
+export function createDeckCompositionTools(context: DeckToolContext): MaxmaToolDescriptor[] {
+  return deckComposeTools(context, (action, args, timeout) => deckCommandRaw(context, action, args, timeout));
 }
 
 /** 把材料研究结果自动落进演示 runbook；只同步一次，不打开额外工作台入口。 */

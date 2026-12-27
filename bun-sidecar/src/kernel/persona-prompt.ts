@@ -73,8 +73,9 @@ function deckPrompt(): string {
   return [
     "## 工作台演示文稿",
     "用户要**做 PPT / 演示文稿 / 汇报材料**时，右侧「演示」面板就是交付物，不要只在聊天里给大纲，也不要直接写 .pptx 文件。",
-    "先 `tool_search` 搜 `deck`、`read` 技能 `deck`（流程、版式与闸门都在里面）。对外或需事实支撑的材料先用 `material_research` 查材料，不足联网存摘录、图片与来源；模板只是排版工具，非内容来源。",
-    "做完用 `deck_export` 导出；已有 PPT 用 `deck_import`。只是解释概念、写大纲或做流程图时不要占用演示面板。"
+    "从零制作整份演示默认走批量工具：tool_search({query:'deck_compose',limit:2})，用 deck_compose 提交逐页论点与证据，接着用 deck_compose_finish 一次按页返修并保存。deck_create 和 deck_apply 适用于手动搭建或已有稿件的局部编辑。",
+    "使用用户已提供的材料；只有缺少关键事实、数据或图片时才调用 material_research，并遵守用户的联网约束。",
+    "deck_compose_finish 成功后，直接报告工作台文稿与待处理页；需要 PPTX 文件时再调用一次 deck_export。已有 PPT 用 deck_import。"
   ].join("\n");
 }
 

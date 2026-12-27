@@ -27,7 +27,8 @@ import type { DeckTemplatePack } from '@/types/deckTemplate'
 import { useSaveSessionMaterial } from '@/hooks/useSaveSessionMaterial'
 import { deckTheme } from '@/lib/deckThemes'
 import { deckStageSize, slideTitle } from '@/lib/deckLayouts'
-import { autoFixDeck, preflightDeck } from '@/lib/deckPreflight'
+import { autoFixDeck } from '@/lib/deckPreflight'
+import { deckDeliveryCheck } from '@/lib/deckComposition'
 import { deckToTemplatePack, saveCustomTemplatePack } from '@/lib/deckTemplateStore'
 import { runbookSummary } from '@/lib/runbook'
 import { renderDeckSlide } from '@/lib/deckSnapshot'
@@ -87,7 +88,7 @@ export function DeckPane({ sessionId }: WorkbenchPaneProps) {
   const element = slide?.elements.find((item) => item.id === deckState.selectedElementId) ?? null
   const stage = deck ? deckStageSize(deck.aspect) : deckStageSize('16:9')
   /** 预检跟随文档实时计算：面板、工具条徽标与导出前的判断用同一份结果。 */
-  const livePreflight = useMemo(() => (deck ? preflightDeck(deck) : null), [deck])
+  const livePreflight = useMemo(() => (deck ? deckDeliveryCheck(deck) : null), [deck])
   const runbook = useMemo(() => (deck ? runbookSummary(deck.runbook, deck.revision) : null), [deck])
 
   useAssetDelivery('deck', sessionKey, Boolean(deck) && deckState.deckKey === sessionKey && !deckState.loading, (content) => {
@@ -207,12 +208,12 @@ export function DeckPane({ sessionId }: WorkbenchPaneProps) {
     try {
       // 预检：先自动收起溢出文字的字号，再有阻断项就明确停下（附原因与页号）。
       let ready = deck
-      const fixed = autoFixDeck(deck)
+      const fixed = deck.composed ? { deck, fixed: 0 } : autoFixDeck(deck)
       if (fixed.fixed > 0) {
         const committed = deckState.commit(() => ({ ...fixed.deck, updatedAt: Date.now() }))
         ready = committed ?? fixed.deck
       }
-      const report = preflightDeck(ready)
+      const report = deckDeliveryCheck(ready)
       if (report.blockers.length > 0) {
         const first = report.blockers[0]!
         setPanel('preflight')

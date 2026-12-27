@@ -18,7 +18,6 @@ import {
   exportBlockers,
   exportRubricBlockers,
   normalizeDeckDoc,
-  preflightDeck,
   runbookSummary,
   summarizeDeck,
   RUNBOOK_OPERATIONS,
@@ -26,6 +25,7 @@ import {
 import type { DeckDoc, DeckSummary, RunbookState } from "./rules";
 import { loadSessionDeck, saveDeckSnapshot } from "../store/agent-store";
 import { docStoreEnabled, loadDeckDocument, saveDocument } from "../store/doc-store";
+import { deckDeliveryCheck } from "../../../web/src/lib/deckComposition";
 import type { DeckCommandAction, DeckCommandReply } from "../tools/deck-broker";
 
 export interface DeckHeadlessContext {
@@ -138,7 +138,7 @@ function applyAction(context: DeckHeadlessContext, args: Record<string, unknown>
   if (contentOps.some((item) => opName(item) === "add_icon")) {
     throw new Error("add_icon 要把图标画成 PNG（依赖浏览器画布），面板不在线时无法执行；请先打开演示面板后重试，或改用 add_image 配 imagePath");
   }
-  if (contentOps.some((item) => CONTENT_OPS.has(opName(item)))) {
+  if (!deck.composed && contentOps.some((item) => CONTENT_OPS.has(opName(item)))) {
     const blockers = buildBlockers(deck.runbook);
     if (blockers.length > 0) throw new Error(blockers.map((item) => item.message).join("；"));
   }
@@ -209,10 +209,10 @@ function importAction(context: DeckHeadlessContext, args: Record<string, unknown
 
 function exportAction(context: DeckHeadlessContext): Record<string, unknown> {
   const deck = loadDeck(context.sessionId);
-  const report = preflightDeck(deck);
+  const report = deckDeliveryCheck(deck);
   const designReview = auditDeck(deck);
   const rubricBlockers = exportRubricBlockers(designReview.issues);
-  const runbookBlockers = exportBlockers(deck.runbook, deck.revision, rubricBlockers);
+  const runbookBlockers = deck.composed ? [] : exportBlockers(deck.runbook, deck.revision, rubricBlockers);
   return {
     deck,
     slides: deck.slides.length,
@@ -245,8 +245,19 @@ function dispatch(
   if (action === "read") return readAction(context);
   if (action === "apply") return applyAction(context, args);
   if (action === "import") return importAction(context, args);
+  if (action === "compose-preview") return { base: compositionBase(currentDeck(context.sessionId)), rendered: [], images: [] };
+  if (action === "compose-publish") {
+    if (JSON.stringify(compositionBase(currentDeck(context.sessionId))) !== JSON.stringify(args.base)) {
+      throw new Error("生成期间演示已修改，已保留原稿");
+    }
+    return importAction(context, args);
+  }
   if (action === "export") return exportAction(context);
   throw new Error(`无面板通路不支持演示动作 ${action}`);
+}
+
+function compositionBase(deck: DeckDoc | null) {
+  return deck ? [deck.id, deck.revision, deck.updatedAt] : null;
 }
 
 export async function runDeckHeadless(

@@ -235,6 +235,8 @@ export const MAXMA_CUSTOM_TOOLS = [
   "canvas_apply",
   "canvas_export",
   "deck_create",
+  "deck_compose",
+  "deck_compose_finish",
   "deck_read",
   "deck_apply",
   "deck_export",
