@@ -15,6 +15,7 @@ import {
   Loader2,
   Play,
   Plus,
+  ScanLine,
   Redo2,
   Square,
   TriangleAlert,
@@ -43,6 +44,7 @@ import { normalizeDeckSessionKey, registerDeckAgent } from './deckAgentBridge'
 import { DeckSlideRail } from './DeckSlideRail'
 import { DeckInspector } from './DeckInspector'
 import { DeckStage } from './DeckStage'
+import { useDeckReflow } from './useDeckReflow'
 import { DeckSlideView } from './DeckSlideView'
 import { DeckPresenceBar } from './DeckPresenceBar'
 import { DeckReviewAction, DeckReviewNote, useDeckReview } from './DeckReviewAction'
@@ -90,6 +92,8 @@ export function DeckPane({ sessionId, visible }: WorkbenchPaneProps) {
   const theme = deck ? deckTheme(deck.themeId) : deckTheme('midnight')
   const slide = deck?.slides.find((item) => item.id === deckState.selectedSlideId) ?? deck?.slides[0] ?? null
   const element = slide?.elements.find((item) => item.id === deckState.selectedElementId) ?? null
+  const reflow = useDeckReflow(sessionId ?? undefined, deck, slide, visible, deckState.agentController.flushCanonical,
+    deckState.commitCanonicalEdit, () => setNotice('排版已应用，可一键撤销'))
   const { status: evidenceStatus, refresh: refreshEvidence } = useDeckEvidence(sessionId, deck, visible)
   const evidencePages = useMemo(() => new Map(evidenceStatus?.slides.map((page) => [page.slideId, page])), [evidenceStatus])
   const pendingEvidencePages = useMemo(() => new Set(evidenceStatus?.slides.filter((page) => page.pending).map((page) => page.slideId)), [evidenceStatus])
@@ -488,11 +492,14 @@ export function DeckPane({ sessionId, visible }: WorkbenchPaneProps) {
   const presenting = panel === 'present'
 
   return (
-    <div ref={hostRef} className="relative flex min-h-0 flex-1 flex-col" data-deck-pane="true" data-deck-sync={deckState.syncStatus} data-deck-revision={deck.revision}>
+    <div ref={hostRef} className="relative flex min-h-0 flex-1 flex-col" data-deck-pane="true" data-deck-sync={deckState.syncStatus} data-deck-revision={deck.revision}
+      aria-busy={reflow.phase === 'apply'}
+      onClickCapture={(event) => { if (reflow.phase === 'apply') { event.preventDefault(); event.stopPropagation() } }}>
       <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border px-2 pb-2">
         <div className="flex min-w-0 items-center gap-1.5">
           <input
             value={deck.title}
+            readOnly={reflow.phase === 'apply'}
             aria-label="演示标题"
             maxLength={160}
             onChange={(event) => deckState.setTitle(event.target.value)}
@@ -509,6 +516,11 @@ export function DeckPane({ sessionId, visible }: WorkbenchPaneProps) {
           </Button>
           <Button variant="ghost" size="icon-xs" aria-label="重做" title="重做（Ctrl+Shift+Z）" disabled={!deckState.canRedo} onClick={deckState.redo}>
             <Redo2 className="size-3.5" />
+          </Button>
+          <Button variant={reflow.active ? 'secondary' : 'ghost'} size="icon-xs" aria-label="局部改稿" title="框选对象交给 Pi 排版"
+            aria-pressed={reflow.active} disabled={!sessionId || !slide || presenting || reflow.phase === 'apply'}
+            onClick={() => reflow.toggle(element && !element.locked && !element.hidden ? element.id : null)}>
+            <ScanLine className="size-3.5" />
           </Button>
           <Button variant="ghost" size="icon-xs" aria-label="添加文字" title="添加文字" onClick={addTextToSlide}>
             <Plus className="size-3.5" />
@@ -734,8 +746,36 @@ export function DeckPane({ sessionId, visible }: WorkbenchPaneProps) {
                 onSelectElement={deckState.selectElement}
                 onUpdateElement={(elementId, patch) => deckState.updateElement(elementId, patch, slide.id)}
                 onNotice={setNotice}
+                reflow={reflow.active ? { selected: reflow.selected, onChange: reflow.changeSelection, onExit: reflow.toggle,
+                  readOnly: reflow.phase !== 'select', proposedSlide: reflow.proposedSlide } : undefined}
               />
             )}
+            {reflow.active && <div className="shrink-0 space-y-1.5 border-t border-border px-2 py-1.5"
+              onKeyDown={(event) => { if (event.key === 'Escape') reflow.toggle() }}>
+              {reflow.phase === 'select' || reflow.phase === 'generate' ? <form className="flex flex-wrap items-center gap-1.5"
+                onSubmit={(event) => { event.preventDefault(); void reflow.generate() }}>
+                <span className="shrink-0 text-micro text-muted-foreground" aria-live="polite">已选 {reflow.selected.length} 个对象</span>
+                <input value={reflow.instruction} onChange={(event) => reflow.setInstruction(event.target.value)} maxLength={1000}
+                  disabled={reflow.phase === 'generate'} aria-label="排版要求" placeholder="例如：图表和数字顶对齐，拉开间距"
+                  className="min-w-28 flex-1 rounded-md border border-border bg-background px-2 py-1 text-ui outline-none focus:border-link" />
+                <Button type="submit" size="xs" disabled={reflow.phase === 'generate' || !reflow.selected.length || !reflow.instruction.trim()}>
+                  {reflow.phase === 'generate' ? 'Pi 排版中…' : '交给 Pi 排版'}
+                </Button>
+                <Button type="button" variant="ghost" size="xs" onClick={() => reflow.toggle()}>取消</Button>
+              </form> : <div className="flex flex-wrap items-center gap-1.5">
+                <Button size="xs" variant={!reflow.showProposed ? 'secondary' : 'ghost'} aria-pressed={!reflow.showProposed}
+                  onClick={() => reflow.setShowProposed(false)}>原稿</Button>
+                <Button size="xs" variant={reflow.showProposed ? 'secondary' : 'ghost'} aria-pressed={reflow.showProposed} disabled={reflow.stale}
+                  onClick={() => reflow.setShowProposed(true)}>改稿预览</Button>
+                <Button size="xs" disabled={reflow.phase === 'apply' || reflow.stale} onClick={() => void reflow.apply()}>
+                  {reflow.phase === 'apply' ? '应用中…' : '应用改稿'}
+                </Button>
+                <Button variant="ghost" size="xs" disabled={reflow.phase === 'apply'} onClick={reflow.discard}>放弃预览</Button>
+              </div>}
+              {(reflow.error || reflow.stale) && <p role="alert" className="text-micro text-destructive">
+                {reflow.error || '演示文稿已变更，请放弃预览后重新生成。'}
+              </p>}
+            </div>}
             <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-border px-2 py-1.5">
               <div className="flex flex-wrap items-center gap-1">
                 {sessionId && slide && <DeckEvidenceControls key={slide.id} sessionId={sessionId} deck={deck}

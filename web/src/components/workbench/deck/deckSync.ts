@@ -263,6 +263,20 @@ export function createDeckSync(sessionKey: string, storage: DeckSyncStorage, che
       return status
     },
 
+    commitCanonical(base: DeckDoc, next: DeckDoc, isCurrent: () => boolean, publish: (deck: DeckDoc) => void) {
+      const write = remoteWork.then(async () => {
+        if (!isCurrent() || deleted() || pending || blocked || !canonicalDecks.has(base) || baseRevision !== base.revision) return false
+        const { document } = await storage.put(next, baseRevision)
+        if (deleted() || document.kind !== 'deck' || document.sessionId !== sessionKey || document.revision !== next.revision) return false
+        const canonical = { ...next, updatedAt: document.updatedAt }
+        accept(canonical, document.revision)
+        if (isCurrent()) publish(canonical)
+        return true
+      })
+      remoteWork = write.then(() => undefined, () => undefined)
+      return write
+    },
+
     discard(deck: DeckDoc) {
       if (pending === deck) pending = null
       localWrites.delete(deck.id)
@@ -272,6 +286,8 @@ export function createDeckSync(sessionKey: string, storage: DeckSyncStorage, che
 
     async follow(candidate: DeckDoc, isCurrent: () => boolean, apply?: (deck: DeckDoc) => void) {
       if (!remote) return null
+      await remoteWork
+      if (!isCurrent() || pending) return null
       const result = await readRemote()
       if (!isCurrent() || pending || !result?.deck) return null
       if (result.deck.updatedAt < candidate.updatedAt) return null

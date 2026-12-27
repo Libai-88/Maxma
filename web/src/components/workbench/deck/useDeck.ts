@@ -102,6 +102,7 @@ export interface DeckController {
   updateElement: (elementId: string, patch: Record<string, unknown>, slideId?: string) => void
   removeElement: (elementId: string, slideId?: string) => void
   applyOperations: (operations: unknown, options?: { history?: boolean; baseRevision?: number }) => DeckApplyResult | null
+  commitCanonicalEdit: (base: DeckDoc, result: DeckDoc) => Promise<boolean>
   commit: (
     recipe: (current: DeckDoc) => DeckDoc | null,
     options?: { history?: boolean },
@@ -152,6 +153,8 @@ export function useDeck(sessionKey: string): DeckController {
 
   const deckRef = useRef<DeckDoc | null>(null)
   const scopeRef = useRef<{ key: string; sync: ReturnType<typeof deckSyncFor> } | null>(null)
+  const confirmingScope = useRef<typeof scopeRef.current>(null)
+  const isConfirming = useCallback(() => confirmingScope.current !== null && confirmingScope.current === scopeRef.current, [])
   const selectedSlideRef = useRef<string | null>(null)
   const selectedElementRef = useRef<string | null>(null)
   const historyRef = useRef<HistoryState>({ undo: [], redo: [] })
@@ -192,12 +195,12 @@ export function useDeck(sessionKey: string): DeckController {
 
   const selectSlide = useCallback((slideId: string) => {
     const current = deckRef.current
-    if (!current || !current.slides.some((slide) => slide.id === slideId)) return
+    if (isConfirming() || !current || !current.slides.some((slide) => slide.id === slideId)) return
     selectedSlideRef.current = slideId
     setSelectedSlideId(slideId)
     selectedElementRef.current = null
     setSelectedElementId(null)
-  }, [])
+  }, [isConfirming])
 
   const selectElement = useCallback((elementId: string | null) => {
     selectedElementRef.current = elementId
@@ -213,15 +216,15 @@ export function useDeck(sessionKey: string): DeckController {
   }, [setHistoryState])
 
   const beginHistory = useCallback(() => {
-    if (deckRef.current) pushHistory(deckRef.current)
-  }, [pushHistory])
+    if (!isConfirming() && deckRef.current) pushHistory(deckRef.current)
+  }, [isConfirming, pushHistory])
 
   const mutate = useCallback((
     recipe: (current: DeckDoc) => DeckDoc | null,
     options?: { history?: boolean; revisioned?: boolean },
   ): DeckDoc | null => {
     const current = deckRef.current
-    if (!current) return null
+    if (!current || isConfirming()) return null
     const produced = recipe(current)
     if (!produced || produced === current) return null
     const next = options?.revisioned
@@ -234,7 +237,7 @@ export function useDeck(sessionKey: string): DeckController {
     if (options?.history !== false) pushHistory(current)
     publish(next)
     return next
-  }, [publish, pushHistory])
+  }, [isConfirming, publish, pushHistory])
 
   const commit = useCallback((
     recipe: (current: DeckDoc) => DeckDoc | null,
@@ -375,7 +378,7 @@ export function useDeck(sessionKey: string): DeckController {
     options?: { history?: boolean; baseRevision?: number },
   ): DeckApplyResult | null => {
     const current = deckRef.current
-    if (!current) return null
+    if (!current || isConfirming()) return null
     const result = applyDeckOperations(current, operations, {
       ...(typeof options?.baseRevision === 'number' ? { baseRevision: options.baseRevision } : {}),
       defaultSlideId: selectedSlideRef.current,
@@ -394,7 +397,7 @@ export function useDeck(sessionKey: string): DeckController {
     }
     publish(next)
     return { ...result, deck: next }
-  }, [publish, pushHistory])
+  }, [isConfirming, publish, pushHistory])
 
   const addSlide = useCallback((seed?: Record<string, unknown>, afterSlideId?: string): DeckSlide | null => {
     const current = deckRef.current
@@ -464,23 +467,24 @@ export function useDeck(sessionKey: string): DeckController {
     const current = deckRef.current
     const state = historyRef.current
     const previous = state.undo[state.undo.length - 1]
-    if (!current || !previous) return
+    if (!current || !previous || isConfirming()) return
     setHistoryState({ undo: state.undo.slice(0, -1), redo: [...state.redo.slice(-(MAX_HISTORY - 1)), current] })
     publish({ ...previous, revision: current.revision + 1, updatedAt: Date.now() })
-  }, [publish, setHistoryState])
+  }, [isConfirming, publish, setHistoryState])
 
   const redo = useCallback(() => {
     const current = deckRef.current
     const state = historyRef.current
     const next = state.redo[state.redo.length - 1]
-    if (!current || !next) return
+    if (!current || !next || isConfirming()) return
     setHistoryState({ undo: [...state.undo.slice(-(MAX_HISTORY - 1)), current], redo: state.redo.slice(0, -1) })
     publish({ ...next, revision: current.revision + 1, updatedAt: Date.now() })
-  }, [publish, setHistoryState])
+  }, [isConfirming, publish, setHistoryState])
 
   const activateDeck = useCallback((next: DeckDoc): DeckDoc => {
     const scope = scopeRef.current
     if (!scope) return next
+    if (isConfirming()) throw new Error('正在应用排版，请稍候。')
     const current = deckRef.current
     const replacement = advanceDeckReplacement(current, next)
     if (current) void scope.sync.save(current)
@@ -488,16 +492,16 @@ export function useDeck(sessionKey: string): DeckController {
     loadDeckIntoState(replacement)
     void scope.sync.save(replacement)
     return replacement
-  }, [loadDeckIntoState])
+  }, [isConfirming, loadDeckIntoState])
 
   const switchDeck = useCallback(async (deckId: string) => {
     const scope = scopeRef.current
     const currentId = deckRef.current?.id
     if (!scope || !deckId || deckId === currentId) return
     const loaded = await loadDeck(deckId)
-    if (!loaded || scopeRef.current !== scope || deckRef.current?.id !== currentId) return
+    if (!loaded || isConfirming() || scopeRef.current !== scope || deckRef.current?.id !== currentId) return
     activateDeck(loaded)
-  }, [activateDeck])
+  }, [activateDeck, isConfirming])
 
   const newDeck = useCallback((params?: {
     title?: string
@@ -567,7 +571,7 @@ export function useDeck(sessionKey: string): DeckController {
   const deleteCurrentDeck = useCallback(async () => {
     const scope = scopeRef.current
     const current = deckRef.current
-    if (!scope || !current) return
+    if (!scope || !current || isConfirming()) return
     const localWrites = scope.sync.discard(current)
     deckRef.current = null
     deckCache.delete(scope.key)
@@ -585,7 +589,7 @@ export function useDeck(sessionKey: string): DeckController {
       activateDeck(loaded ?? createDeckDoc())
     }
     setDecks((items) => items.filter((item) => item.deckId !== current.id))
-  }, [activateDeck])
+  }, [activateDeck, isConfirming])
 
   const refreshDecks = useCallback(async () => {
     const scope = scopeRef.current
@@ -608,6 +612,21 @@ export function useDeck(sessionKey: string): DeckController {
       case 'disabled': throw new Error('演示文稿未启用统一文档写入')
     }
   }, [key])
+
+  const commitCanonicalEdit = useCallback(async (base: DeckDoc, result: DeckDoc) => {
+    const scope = scopeRef.current
+    if (!scope || scope.key !== key || isConfirming()) return false
+    const next = { ...result, revision: base.revision + 1, updatedAt: Date.now() }
+    confirmingScope.current = scope
+    try {
+      return await scope.sync.commitCanonical(base, next, () => scopeRef.current === scope && deckRef.current === base, (canonical) => {
+        pushHistory(base)
+        publish(canonical, { remote: true })
+      })
+    } finally {
+      if (confirmingScope.current === scope) confirmingScope.current = null
+    }
+  }, [isConfirming, key, publish, pushHistory])
 
   // Agent 控制器：始终读取 ref，避免异步命令拿到旧 React 闭包。
   const controllerRef = useRef<DeckAgentController>({
@@ -637,6 +656,7 @@ export function useDeck(sessionKey: string): DeckController {
     updaterunbook: (runbook) => {
       const current = deckRef.current
       if (!current) throw new Error('演示文稿尚未加载')
+      if (isConfirming()) throw new Error('正在应用排版，请稍候。')
       if (!hasRunbookChange(current.runbook, runbook)) return current
       const updated: DeckDoc = {
         ...current,
@@ -713,6 +733,7 @@ export function useDeck(sessionKey: string): DeckController {
     removeElement,
     applyOperations,
     commit,
+    commitCanonicalEdit,
     beginHistory,
     undo,
     redo,

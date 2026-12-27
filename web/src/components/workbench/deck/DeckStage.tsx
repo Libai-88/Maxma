@@ -9,6 +9,7 @@ import type { DeckAspect, DeckDoc, DeckSlide } from '@/types/deck'
 import { deckTheme } from '@/lib/deckThemes'
 import { deckStageSize } from '@/lib/deckLayouts'
 import { DeckSlideView } from './DeckSlideView'
+import { DeckReflowSelection } from './DeckReflowSelection'
 
 interface DeckStageProps {
   deck: DeckDoc
@@ -17,6 +18,13 @@ interface DeckStageProps {
   onSelectElement: (elementId: string | null) => void
   onUpdateElement: (elementId: string, patch: Record<string, unknown>) => void
   onNotice?: (message: string) => void
+  reflow?: {
+    selected: string[]
+    onChange: (ids: string[]) => void
+    onExit: () => void
+    readOnly: boolean
+    proposedSlide?: DeckSlide
+  }
 }
 
 type DragMode = 'move' | 'resize'
@@ -46,6 +54,7 @@ export function DeckStage({
   onSelectElement,
   onUpdateElement,
   onNotice,
+  reflow,
 }: DeckStageProps) {
   const theme = deckTheme(deck.themeId)
   const stage = deckStageSize(deck.aspect as DeckAspect)
@@ -81,15 +90,15 @@ export function DeckStage({
     if (previewFrameRef.current) window.cancelAnimationFrame(previewFrameRef.current)
   }, [])
 
-  const shownSlide = preview
+  const shownSlide = reflow?.proposedSlide ?? (preview
     ? {
         ...slide,
         elements: slide.elements.map((element) => (
           element.id === preview.elementId ? { ...element, ...preview.patch } : element
         )),
       }
-    : slide
-  const selected = shownSlide.elements.find((element) => element.id === selectedElementId) ?? null
+    : slide)
+  const selected = reflow ? null : shownSlide.elements.find((element) => element.id === selectedElementId) ?? null
   const scale = width > 0 ? width / stage.width : 1
 
   const startDrag = useCallback((
@@ -178,8 +187,9 @@ export function DeckStage({
       <div
         ref={hostRef}
         className="flex min-h-0 flex-1 items-center justify-center overflow-auto scrollbar-thin p-4"
-        onPointerDown={() => onSelectElement(null)}
+        onPointerDown={() => { if (!reflow) onSelectElement(null) }}
         onKeyDown={(event) => {
+          if (reflow && event.key === 'Escape') { event.preventDefault(); reflow.onExit(); return }
           if (!selected) return
           const step = event.shiftKey ? 10 : 1
           if (event.key === 'ArrowLeft') { event.preventDefault(); nudge(-step, 0) }
@@ -206,10 +216,12 @@ export function DeckStage({
               aspect={deck.aspect}
               theme={theme}
               width={width}
-              selectedElementId={selectedElementId}
+              selectedElementId={reflow ? null : selectedElementId}
               onSelectElement={onSelectElement}
-              interactive
+              interactive={!reflow}
             />
+            {reflow && <DeckReflowSelection key={slide.id} elements={shownSlide.elements} selected={reflow.readOnly ? [] : reflow.selected}
+              onChange={reflow.onChange} scale={scale} enabled={!reflow.readOnly} />}
             {selected && (
               <div
                 aria-hidden
@@ -253,7 +265,7 @@ export function DeckStage({
         )}
       </div>
       <p className="shrink-0 border-t border-border px-3 py-1.5 text-micro text-muted-foreground">
-        {selected
+        {reflow ? (reflow.readOnly ? ' ' : '拖框选择对象，按住 Shift 可追加或取消点选') : selected
           ? `${selected.name || selected.type} · x=${Math.round(selected.x)} y=${Math.round(selected.y)} · ${Math.round(selected.width)}×${Math.round(selected.height)} · 方向键微调，Shift 步进 10`
           : '点选元素可拖动；双击左侧缩略图切换页面'}
       </p>

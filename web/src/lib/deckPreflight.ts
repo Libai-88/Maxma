@@ -71,7 +71,7 @@ function elementLabel(element: DeckElement): string {
   return element.type
 }
 
-function overflowAtCurrentFont(element: Extract<DeckElement, { type: 'text' }>): boolean {
+export function overflowAtCurrentFont(element: Extract<DeckElement, { type: 'text' }>): boolean {
   const fit = fitTextToBox(
     element.text,
     textStyleOf(element),

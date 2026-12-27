@@ -43,6 +43,43 @@ function fixture(sessionKey: string, initial: DeckDoc | null, revision = 0) {
 const active = () => true
 const edited = (deck: DeckDoc, title: string): DeckDoc => ({ ...deck, title, revision: deck.revision + 1, updatedAt: deck.updatedAt + 1 })
 
+test('publishes confirmed layout only after canonical CAS and leaves the competing revision intact', async () => {
+  const { storage, sync } = fixture('deck-sync-layout-cas', { ...createDeckDoc(), revision: 12 }, 12)
+  const base = (await sync.load(null, active))!
+  const confirmed = edited(base, 'Confirmed layout')
+  const published: DeckDoc[] = []
+  expect(await sync.commitCanonical(base, confirmed, active, (canonical) => published.push(canonical))).toBe(true)
+  expect(published).toEqual([confirmed])
+
+  const winner = edited(confirmed, 'Other window')
+  await storage.put(winner, 13)
+  const stale = edited(confirmed, 'Stale preview')
+  await expect(sync.commitCanonical(published[0]!, stale, active, () => published.push(stale))).rejects.toThrow('DOCUMENT_CONFLICT')
+  expect(published).toEqual([confirmed])
+  expect((await storage.get()).document.payload).toEqual(winner)
+})
+
+test('applies the canonical timestamp and keeps the save broadcast from replacing the undoable edit', async () => {
+  const { storage } = fixture('deck-sync-layout-broadcast', createDeckDoc(), 0)
+  const key = 'deck-sync-layout-broadcast'
+  const originalPut = storage.put
+  let current = (await storage.get()).document.payload
+  const baseUpdatedAt = current.updatedAt
+  let following: Promise<unknown> | undefined
+  const sync = createDeckSync(key, { ...storage, put: async (deck, base) => {
+    const stamped = { ...deck, updatedAt: deck.updatedAt + 50 }
+    const response = await originalPut(stamped, base)
+    following = sync.follow(stamped, () => current.updatedAt === baseUpdatedAt, () => { throw Error('Own broadcast replaced confirmed commit') })
+    return response
+  } })
+  const base = (await sync.load(null, active))!
+  current = base
+  const next = edited(base, 'Local confirmation')
+  expect(await sync.commitCanonical(base, next, () => current === base, (confirmed) => { current = confirmed })).toBe(true)
+  expect(current.updatedAt).toBe(next.updatedAt + 50)
+  expect(await following).toBeNull()
+})
+
 test('uses the canonical payload, not local timestamps, and advances the envelope CAS revision', async () => {
   const canonical = createDeckDoc({ title: 'Canonical' })
   const { sync, puts } = fixture('deck-sync-cas', canonical, 23)
