@@ -36,6 +36,7 @@ import { askUserTool } from "../tools/ask-user";
 import { coworkUpdateStepsTool } from "../tools/cowork";
 import { codeDefinitionTool, codeDiagnosticsTool, codeReferencesTool, codeSearchTool, codeSymbolsTool } from "../tools/code";
 import { docReadTool, docSearchTool } from "../tools/doc";
+import { materialEvidenceTool } from "../tools/material-evidence";
 import { applyPatchTool } from "../tools/patch";
 import { codexApplyPatchTool } from "../tools/apply-patch";
 import { execCommandTool, writeStdinTool, getSessionTerminalManager } from "../tools/terminal";
@@ -155,6 +156,7 @@ export function buildPiCustomTools(
     codeReferencesTool(),
     ...(cwd ? [codeSymbolsTool(cwd), codeDiagnosticsTool(cwd), applyPatchTool(cwd)] : []),
     ...(cwd ? [docSearchTool(cwd), docReadTool(cwd)] : []),
+    ...(canvas && cwd ? [materialEvidenceTool(canvas.sessionId, cwd, canvas.pathPolicy)] : []),
     ...(cwd ? [readOfficeFileTool(cwd, options?.writeRoots), writeOfficeFileTool(cwd, options?.writeRoots), editOfficeFileTool(cwd, options?.writeRoots)] : []),
     ...(options?.cowork ? [coworkUpdateStepsTool(options.cowork)] : []),
     ...(canvas ? [

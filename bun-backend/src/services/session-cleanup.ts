@@ -11,6 +11,7 @@ import { clearSessionExperienceMemories } from "../../../bun-sidecar/src/tools/e
 import { canvasCommandBroker } from "../../../bun-sidecar/src/tools/canvas-broker";
 import { deckCommandBroker } from "../../../bun-sidecar/src/tools/deck-broker";
 import { deleteSessionDeckSnapshots, deleteSessionMaterials, openAgentStoreDb } from "../../../bun-sidecar/src/store/agent-store";
+import { deleteSessionEvidence } from "../../../bun-sidecar/src/evidence/store";
 import { deleteSessionDocuments } from "../../../bun-sidecar/src/store/doc-store";
 import { deleteSessionObjects, forgetSessionEvents } from "../../../bun-sidecar/src/store/object-store";
 import { deleteSessionRuns } from "../../../bun-sidecar/src/store/run-store";
@@ -84,6 +85,7 @@ export function cleanupSessionData(sessionId: string, options?: { stepOverrides?
   step("presence", () => { workbenchPresenceStore.clear(sessionId); });
   step("worker-process", () => { void getExistingSessionWorkerRunner()?.stopWorker(sessionId, "session-cleanup"); });
   step("research-ledger", () => { clearMaterialResearch(sessionId); });
+  step("evidence", () => deleteSessionEvidence(sessionId));
   step("web-ledger", () => { if (sessionId) clearResearchLedger(sessionId); });
   step("annotations", () => deleteAnnotations(dbPath(), sessionId));
   step("annotations-db", () => deleteAnnotations(join(getApiDataDir(), "annotations.db"), sessionId));

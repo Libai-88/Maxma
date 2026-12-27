@@ -21,6 +21,8 @@ app.setPath("userData", path.join(DATA_DIR, "electron"));
 ipcMain.handle("maxma:pick-path", async () => null);
 ipcMain.handle("maxma:reveal-path", async () => undefined);
 ipcMain.handle("maxma:notify", async () => undefined);
+ipcMain.handle("maxma:backup:restored-browser", async () => null);
+ipcMain.handle("maxma:companion:broadcast-session", async () => undefined);
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -85,6 +87,48 @@ async function collect(win) {
       pageExcerpt: (document.body.innerText || '').slice(-1800),
     };
   })()`);
+}
+
+async function verifyEvidence(win, command) {
+  async function until(expression, label) {
+    const deadline = Date.now() + 15_000;
+    while (Date.now() < deadline) {
+      if (await js(win, expression)) return;
+      await sleep(250);
+    }
+    const current = await js(win, `document.querySelector('[role="dialog"]')?.textContent.trim().slice(0, 250) ?? ""`).catch(() => "");
+    throw new Error("证据界面验证失败：" + label + (current ? "。当前预览：" + current : ""));
+  }
+  const click = (expression, label) => until(
+    `(() => { const button = ${expression}; if (!button || button.disabled || !button.getClientRects().length) return false; button.click(); return true; })()`,
+    label,
+  );
+  const button = (text, root = "document") =>
+    `[...${root}.querySelectorAll('button')].find((node) => node.textContent.trim() === ${JSON.stringify(text)})`;
+  if (command.stage === "open") {
+    if (!(await js(win, `!!document.querySelector('[data-workbench-pane-switcher="true"]')`))) {
+      await click(`document.querySelector('button[aria-label="工作台"]')`, "打开工作台");
+    }
+    await click(`document.querySelector('[data-workbench-pane-switcher="true"]')`, "面板菜单");
+    await click(`document.querySelector('[role="dialog"] [data-workbench-pane="materials"]')`, "资料工作台");
+    await click(button("证据核验"), "打开证据核验");
+  } else {
+    const notice = `[...document.querySelectorAll('[role="status"] button')].find((node) => node.textContent.includes("sales.xlsx 已更新 · 1 条结论待重查"))`;
+    await click(notice, "表格重查提醒");
+    await until(`document.querySelectorAll('[data-evidence-claim]').length === 1`, "仅显示受影响结论");
+  }
+  for (const { id, kind, quote } of command.claims) {
+    const claim = `document.querySelector('[data-evidence-claim="${id}"]')`;
+    await click(`${claim}?.querySelector('button.underline')`, "打开 " + kind + " 引用");
+    const highlight = `[...document.querySelectorAll('[role="dialog"] [data-evidence-highlight="true"]')].map((node) => node.textContent).join('').replace(/\\s/g, '')`;
+    const expected = command.stage === "changed" ? "94" : kind === "xlsx" ? "86" : kind === "pdf" ? quote.replace(/\s/g, "") : "暂缓扩大试点";
+    await until(`(${highlight}).includes(${JSON.stringify(expected)})`, "高亮原文：" + kind);
+    await click(`document.querySelector('[role="dialog"] [data-slot="dialog-close"]')`, "关闭原文");
+    if (command.stage === "changed") {
+      await until(`${claim}?.innerText.includes("86") && ${claim}?.innerText.includes("94")`, "对照旧值和当前值");
+    }
+    await click(button("确认已核对", `(${claim} ?? document.createElement('div'))`), "确认已核对");
+  }
 }
 
 app.whenReady().then(async () => {
@@ -156,6 +200,7 @@ app.whenReady().then(async () => {
         let data = null;
         if (command.action === "send_prompt") data = await sendPrompt(win, command.text);
         else if (command.action === "collect") data = { ...(await collect(win)), consoleErrors: [...consoleErrors], consoleWarnings: [...consoleWarnings] };
+        else if (command.action === "evidence_verify") await verifyEvidence(win, command);
         await ctrl("/result", { method: "POST", body: JSON.stringify({ seq: command.seq, ok: true, data }) });
         if (command.action === "finish") {
           clearInterval(clicker);

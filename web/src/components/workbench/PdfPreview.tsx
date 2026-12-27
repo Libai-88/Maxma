@@ -54,10 +54,12 @@ export function PdfPreview({
   blob,
   name,
   onSelection,
+  focus,
 }: {
   blob: Blob
   name: string
   onSelection?: (selection: PdfSelection) => void
+  focus?: { page: number; quote: string }
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null)
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
@@ -72,6 +74,12 @@ export function PdfPreview({
   const [textItems, setTextItems] = useState<PositionedText[]>([])
   const [canvasSize, setCanvasSize] = useState({ width: 0, height: 0 })
   const [noTextLayer, setNoTextLayer] = useState(false)
+  const focusPage = focus?.page ?? 1
+  const quote = focus?.quote.replace(/\s/gu, '') ?? ''
+  const pageText = page === focusPage && quote ? textItems.map(({ text }) => text.replace(/\s/gu, '')).join('') : ''
+  const match = quote ? pageText.indexOf(quote) : -1
+  let textOffset = 0
+  const highlightStart = match >= 0 && pageText.indexOf(quote, match + 1) < 0 ? match : -1
 
   useEffect(() => {
     const parent = containerRef.current?.parentElement
@@ -93,7 +101,7 @@ export function PdfPreview({
     setError('')
     setDoc(null)
     setPageCount(0)
-    setPage(1)
+    setPage(focusPage)
     setTextItems([])
     setNoTextLayer(false)
     void (async () => {
@@ -109,6 +117,7 @@ export function PdfPreview({
         }
         setDoc(loaded)
         setPageCount(loaded.numPages)
+        setPage(Math.min(focusPage, loaded.numPages))
         setLoading(false)
       } catch (reason) {
         if (disposed) return
@@ -120,7 +129,7 @@ export function PdfPreview({
       disposed = true
       if (loaded) void loaded.destroy()
     }
-  }, [blob])
+  }, [blob, focusPage])
 
   useEffect(() => {
     if (!doc || viewportWidth === 0) return
@@ -128,6 +137,7 @@ export function PdfPreview({
     let renderTask: { cancel: () => void; promise: Promise<void> } | null = null
     setRendering(true)
     setError('')
+    setTextItems([])
     void (async () => {
       try {
         const pdfPage = await doc.getPage(page)
@@ -181,6 +191,11 @@ export function PdfPreview({
     }
   }, [doc, page, viewportWidth])
 
+  useEffect(() => {
+    if (highlightStart < 0) return
+    textLayerRef.current?.querySelector('[data-evidence-highlight="true"]')?.scrollIntoView({ block: 'nearest' })
+  }, [highlightStart, textItems])
+
   function captureSelection() {
     const host = textLayerRef.current
     if (!host) return
@@ -232,9 +247,16 @@ export function PdfPreview({
           >
             <canvas ref={canvasRef} className="block max-w-none" style={{ width: canvasSize.width > 0 ? canvasSize.width : undefined, height: canvasSize.height > 0 ? canvasSize.height : undefined }} aria-label={name} />
             <div ref={textLayerRef} className="absolute inset-0 overflow-hidden" style={{ userSelect: 'text' }} aria-hidden={textItems.length === 0}>
-              {textItems.map((item, index) => (
+              {textItems.map((item, index) => {
+                const length = item.text.replace(/\s/gu, '').length
+                const start = Math.max(0, highlightStart - textOffset)
+                const end = Math.min(length, highlightStart + quote.length - textOffset)
+                const highlighted = highlightStart >= 0 && start < end
+                textOffset += length
+                return (
                 <span
                   key={index}
+                  data-evidence-highlight={highlighted || undefined}
                   style={{
                     position: 'absolute',
                     left: item.left,
@@ -244,6 +266,7 @@ export function PdfPreview({
                     lineHeight: 1,
                     whiteSpace: 'pre',
                     color: 'transparent',
+                    background: highlighted ? `linear-gradient(to right, transparent ${start / length * 100}%, rgb(250 204 21 / 45%) ${start / length * 100}%, rgb(250 204 21 / 45%) ${end / length * 100}%, transparent ${end / length * 100}%)` : undefined,
                     transformOrigin: '0 0',
                     transform: `rotate(${item.angle}rad)`,
                     userSelect: 'text',
@@ -252,12 +275,16 @@ export function PdfPreview({
                 >
                   {item.text}
                 </span>
-              ))}
+                )
+              })}
             </div>
           </div>
         </div>
         {!loading && !error && noTextLayer && (
           <p className="mt-2 text-center text-caption text-muted-foreground">此 PDF 没有文本层，无法选中文本或添加批注。</p>
+        )}
+        {!!quote && page === focusPage && !loading && !rendering && !error && highlightStart < 0 && (
+          <p role="status" className="mt-2 text-center text-caption text-muted-foreground">该页无法唯一高亮摘录。请在页面中核对原句。</p>
         )}
         {rendering && !loading && (
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-background/40">

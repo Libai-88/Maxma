@@ -251,23 +251,32 @@ interface SheetInfo {
 
 interface SheetRow {
   number: number;
-  cells: Array<{ reference: string; value: string }>;
+  cells: Array<{ reference: string; value: string; formula?: string; style?: string; error?: boolean }>;
+}
+
+export function readWorkbookRows(bytes: Uint8Array): Array<{ name: string; rows: SheetRow[] }> {
+  const files = unzipSync(bytes);
+  const workbook = files["xl/workbook.xml"];
+  if (!workbook) throw new Error("XLSX 缺少 xl/workbook.xml");
+  const sharedStrings = workbookSharedStrings(files);
+  const formats = workbookNumberFormats(files["xl/styles.xml"]);
+  return xlsxSheets(files, workbook).flatMap(({ name, path: sheetPath }) => {
+    const worksheet = files[sheetPath];
+    return worksheet ? [{ name, rows: xlsxRows(strFromU8(worksheet), sharedStrings, formats) }] : [];
+  });
 }
 
 function extractXlsx(bytes: Uint8Array): ExtractResult {
-  const files = unzipSync(bytes);
-  const workbook = files["xl/workbook.xml"];
-  if (!workbook) {
-    return { format: "xlsx", blocks: [], unsupported: true, warning: "XLSX 缺少 xl/workbook.xml" };
+  let sheets: ReturnType<typeof readWorkbookRows>;
+  try {
+    sheets = readWorkbookRows(bytes);
+  } catch (error) {
+    return { format: "xlsx", blocks: [], unsupported: true, warning: String(error) };
   }
-  const sharedStrings = workbookSharedStrings(files);
-  const sheets = xlsxSheets(files, workbook);
   const blocks: DocSourceBlock[] = [];
 
   for (const sheet of sheets) {
-    const worksheet = files[sheet.path];
-    if (!worksheet) continue;
-    const rows = xlsxRows(strFromU8(worksheet), sharedStrings);
+    const rows = sheet.rows;
     if (rows.length === 0) continue;
     let buffer: SheetRow[] = [];
     let bufferChars = 0;
@@ -346,25 +355,47 @@ function xlsxSheets(files: Record<string, Uint8Array>, workbook: Uint8Array): Sh
     .map((filePath, index) => ({ name: `Sheet${index + 1}`, path: filePath }));
 }
 
-function xlsxRows(xml: string, sharedStrings: string[]): SheetRow[] {
+function workbookNumberFormats(bytes: Uint8Array | undefined): string[] {
+  if (!bytes) return [];
+  const xml = strFromU8(bytes);
+  const custom = new Map([...xml.matchAll(/<numFmt\s[^>]*>/g)].map(([tag]) => [
+    /\bnumFmtId="(\d+)"/.exec(tag)?.[1],
+    decodeHtmlEntities(/\bformatCode="([^"]*)"/.exec(tag)?.[1] ?? ""),
+  ]));
+  const formats = /<cellXfs(?:\s[^>]*)?>([\s\S]*?)<\/cellXfs>/.exec(xml)?.[1] ?? "";
+  return [...formats.matchAll(/<xf\s[^>]*>/g)].map(([tag]) => {
+    const id = /\bnumFmtId="(\d+)"/.exec(tag)?.[1];
+    return !id || id === "0" ? "" : custom.get(id) ?? (id === "9" ? "0%" : id === "10" ? "0.00%" : `Excel #${id}`);
+  });
+}
+
+function xlsxRows(xml: string, sharedStrings: string[], formats: string[]): SheetRow[] {
   const rows: SheetRow[] = [];
-  const rowMatches = [...xml.matchAll(/<row(?:\s[^>]*)?>([\s\S]*?)<\/row>/g)];
+  const rowMatches = [...xml.matchAll(/<row\b([^>]*?)(?:\/>|>([\s\S]*?)<\/row>)/g)];
   rowMatches.forEach((rowMatch, rowIndex) => {
-    const rowTag = /<row\s+[^>]*>/.exec(rowMatch[0])?.[0] ?? "";
+    const rowTag = rowMatch[1] ?? "";
     const number = Number.parseInt(/\br="(\d+)"/.exec(rowTag)?.[1] ?? `${rowIndex + 1}`, 10);
-    const cells: Array<{ reference: string; value: string }> = [];
-    const cellMatches = [...(rowMatch[1] ?? "").matchAll(/<c(?:\s[^>]*)?>([\s\S]*?)<\/c>/g)];
+    const cells: SheetRow["cells"] = [];
+    const cellMatches = [...(rowMatch[2] ?? "").matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)];
     cellMatches.forEach((cellMatch, cellIndex) => {
-      const cellXml = cellMatch[0];
-      const reference = /\br="([^"]+)"/.exec(cellXml)?.[1] ?? `${columnName(cellIndex)}${number}`;
-      const type = /\bt="([^"']+)"/.exec(cellXml)?.[1];
-      const inline = [...(cellMatch[1] ?? "").matchAll(/<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/g)]
+      const tag = cellMatch[1] ?? "";
+      const content = cellMatch[2] ?? "";
+      const reference = /\br="([^"]+)"/.exec(tag)?.[1] ?? `${columnName(cellIndex)}${number}`;
+      const type = /\bt="([^"']+)"/.exec(tag)?.[1];
+      const inline = [...content.matchAll(/<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/g)]
         .map((item) => decodeXml(item[1] ?? ""))
         .join("");
-      const raw = /<v(?:\s[^>]*)?>([\s\S]*?)<\/v>/.exec(cellMatch[1] ?? "")?.[1] ?? inline;
+      const raw = /<v(?:\s[^>]*)?>([\s\S]*?)<\/v>/.exec(content)?.[1] ?? inline;
       const value = decodeXml(raw);
-      if (!value.trim()) return;
-      cells.push({ reference, value: type === "s" ? (sharedStrings[Number(value)] ?? "") : value });
+      const formula = /<f\b[^>]*?(?:\/>|>[\s\S]*?<\/f>)/.exec(content)?.[0];
+      if (!value.trim() && !formula) return;
+      const style = formats[Number(/\bs="(\d+)"/.exec(tag)?.[1] ?? "0")];
+      cells.push({
+        reference, value: type === "s" ? (sharedStrings[Number(value)] ?? "") : value,
+        ...(formula ? { formula: decodeHtmlEntities(formula) } : {}),
+        ...(style ? { style } : {}),
+        ...(type === "e" || (formula && !value.trim()) ? { error: true } : {}),
+      });
     });
     if (cells.length > 0) rows.push({ number, cells });
   });

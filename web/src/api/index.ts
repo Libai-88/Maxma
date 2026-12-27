@@ -140,6 +140,7 @@ async function request<T>(
   url: string,
   options?: RequestInit,
   isExpectedError?: (status: number, body: unknown) => boolean,
+  parseResponse: (response: Response) => Promise<T> = (response) => response.json(),
 ): Promise<T> {
   // 桌面端始终以运行时 Token 为准，避免构建期 token 过期或串台。
   if (!tokenFetchedAtRuntime) {
@@ -231,7 +232,7 @@ async function request<T>(
         : {}),
     })
   }
-  return res.json()
+  return parseResponse(res)
 }
 
 /** 上传图片文件（multipart/form-data），返回服务端路径 */

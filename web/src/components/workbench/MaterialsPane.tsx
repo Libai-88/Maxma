@@ -31,6 +31,7 @@ import { useSessionStore } from '@/stores/session'
 import { useRuntimeRunsStore } from '@/stores/runtimeRuns'
 import { useTaskRunbooksStore } from '@/stores/taskRunbooks'
 import type { WorkbenchPaneProps } from './paneProps'
+import { EvidenceSection } from './EvidenceSection'
 
 const SCOPE_FILTERS: ReadonlyArray<{ id: LibraryScope; label: string }> = [
   { id: 'all', label: '全部' },
@@ -90,7 +91,8 @@ type MaterialPreview =
   | { key: string; status: 'error'; message: string }
 
 export function MaterialsPane({ sessionId, visible }: WorkbenchPaneProps) {
-  return <LibraryContent key={sessionId} sessionId={sessionId} active={visible} />
+  const library = <LibraryContent key={sessionId} sessionId={sessionId} active={visible} />
+  return sessionId ? <EvidenceSection key={sessionId} sessionId={sessionId} active={visible}>{library}</EvidenceSection> : library
 }
 
 function LibraryContent({ sessionId, active }: { sessionId?: string; active: boolean }) {

@@ -16,6 +16,7 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 
 import { mountAppRoutes } from "./app-routes";
+import { startEvidenceWatch, stopEvidenceWatch } from "./services/evidence";
 import { dataDir } from "./app-paths";
 import { appVersion } from "./app-version";
 import { serveFrontend } from "./http-static";
@@ -584,6 +585,7 @@ export async function gracefulShutdown(reason: string): Promise<void> {
   stopBackgroundSync();
   stopKiloBackgroundSync();
   stopTurnWatchdog();
+  await stopEvidenceWatch();
   if (workerBridgeRuntime) {
     try { await workerBridgeRuntime.runner.dispose(); } catch { /* best effort */ }
     workerBridgeRuntime = null;
@@ -684,6 +686,7 @@ export function startServer() {
 
   activeServer = server;
   startTurnWatchdog(chatHub);
+  startEvidenceWatch();
   return server;
 }
 

@@ -246,6 +246,7 @@ export const MAXMA_CUSTOM_TOOLS = [
   "material_list",
   "material_get",
   "material_research",
+  "material_evidence",
   "code_search",
   "code_symbols",
   "code_definition",

@@ -45,6 +45,7 @@ export const TOOL_DISPLAY_NAMES: Record<string, string> = {
   material_list: '列出材料',
   material_get: '读取材料',
   material_research: '材料优先研究',
+  material_evidence: '资料证据核验',
   deck_assets: '检索演示素材',
   capability_list: '查询能力列表',
   capability_get: '查询能力详情',

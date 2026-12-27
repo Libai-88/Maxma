@@ -48,6 +48,7 @@ import { createGitRoutes } from "./routes/git";
 import { createHardwareRoutes } from "./routes/hardware";
 import { createMaxmaBlockerRoutes } from "./routes/maxma-blocker";
 import { createMaterialRoutes } from "./routes/materials";
+import { createEvidenceRoutes } from "./routes/evidence";
 import { createMcpRoutes } from "./routes/mcp";
 import { collectMcpTools } from "./routes/mcp/probe";
 import { createMcpTestRoutes } from "./routes/mcp-test";
@@ -188,6 +189,7 @@ app.route("/", createExtensionMarketRoutes());
   app.route("/", createWorkspaceRoutes());
   app.route("/", createDeckRoutes());
   app.route("/", createMaterialRoutes({ hasLiveSession: (sessionId) => hubSessions.has(sessionId) }));
+  app.route("/", createEvidenceRoutes((sessionId) => hubSessions.has(sessionId)));
   app.route("/", createResearchRoutes({ hasLiveSession: (sessionId) => hubSessions.has(sessionId) }));
   app.route("/", createDocumentRoutes({
     hasLiveSession: (sessionId) => hubSessions.has(sessionId),
