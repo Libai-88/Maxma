@@ -39,12 +39,11 @@ export function registerOfficeSelection({ app, deps }: SessionsRouteCtx) {
       try {
         const { rootId, path, version, target, after, format, reference } = proposal;
         const file = evidenceFile(getWorkspaceRoot(rootId), path);
-        if (reference && !await reconcileEvidence(sid, true, reference.claimId)) return c.json({ detail: expired }, 409);
         const pdf = reference && listEvidenceClaims(sid).find(({ id }) => id === reference.claimId)?.references.find(({ id }) => id === reference.id);
         if (reference && (!pdf?.current || pdf.reason || pdf.version !== reference.version)) return c.json({ detail: expired }, 409);
         const snapshot = await readSnapshot(file);
         if (version !== snapshot.version) return c.json({ detail: expired }, 409);
-        const selection = inspectOfficeSelection(snapshot.bytes, format, target);
+        const selection = inspectOfficeSelection(snapshot.bytes, format, target, 'apply');
         const bytes = selection.patch(after);
         if (pdf) {
           let passage: Passage | undefined;
@@ -83,7 +82,7 @@ export function registerOfficeSelection({ app, deps }: SessionsRouteCtx) {
       const file = evidenceFile(getWorkspaceRoot(rootId), path);
       const snapshot = await readSnapshot(file);
       if (version !== snapshot.version) return c.json({ detail: expired }, 409);
-      const selection = inspectOfficeSelection(snapshot.bytes, format, target);
+      const selection = inspectOfficeSelection(snapshot.bytes, format, target, 'preview');
       let reference: Proposal['reference'];
       let source: string | undefined;
       if (typeof claimId === 'string' && typeof referenceId === 'string') {

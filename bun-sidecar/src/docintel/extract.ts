@@ -266,6 +266,27 @@ export function readWorkbookRows(bytes: Uint8Array): Array<{ name: string; rows:
   });
 }
 
+export function readWorkbookSheet(bytes: Uint8Array, requested?: string) {
+  const entries = new Set<string>();
+  const metadata = unzipSync(bytes, { filter: ({ name }) => {
+    entries.add(name);
+    return name === 'xl/workbook.xml' || name === 'xl/_rels/workbook.xml.rels'
+      || name === 'xl/sharedStrings.xml' || name === 'xl/styles.xml';
+  } });
+  const workbook = metadata['xl/workbook.xml'];
+  if (!workbook) throw new Error('XLSX 缺少 xl/workbook.xml');
+  const sheets = xlsxSheets(metadata, workbook, entries).filter(({ path }) => entries.has(path));
+  const selected = requested === undefined ? sheets[0] : sheets.find(({ name }) => name === requested);
+  if (!selected) return null;
+  const worksheet = unzipSync(bytes, { filter: ({ name }) => name === selected.path })[selected.path];
+  if (!worksheet) return null;
+  return {
+    name: selected.name,
+    sheets: sheets.map(({ name }) => name),
+    rows: xlsxRows(strFromU8(worksheet), workbookSharedStrings(metadata), workbookNumberFormats(metadata['xl/styles.xml'])),
+  };
+}
+
 function extractXlsx(bytes: Uint8Array): ExtractResult {
   let sheets: ReturnType<typeof readWorkbookRows>;
   try {
@@ -330,7 +351,7 @@ function workbookSharedStrings(files: Record<string, Uint8Array>): string[] {
   });
 }
 
-function xlsxSheets(files: Record<string, Uint8Array>, workbook: Uint8Array): SheetInfo[] {
+function xlsxSheets(files: Record<string, Uint8Array>, workbook: Uint8Array, entries: Iterable<string> = Object.keys(files)): SheetInfo[] {
   const workbookXml = strFromU8(workbook);
   const rels = files["xl/_rels/workbook.xml.rels"];
   const relMap = new Map<string, string>();
@@ -349,7 +370,7 @@ function xlsxSheets(files: Record<string, Uint8Array>, workbook: Uint8Array): Sh
     return { name, path: (relId ? relMap.get(relId) : undefined) ?? `xl/worksheets/sheet${index + 1}.xml` };
   });
   if (declared.length > 0) return declared;
-  return Object.keys(files)
+  return [...entries]
     .filter((name) => /^xl\/worksheets\/sheet\d+\.xml$/.test(name))
     .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
     .map((filePath, index) => ({ name: `Sheet${index + 1}`, path: filePath }));

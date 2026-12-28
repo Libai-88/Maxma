@@ -12,7 +12,7 @@ import { Hono } from "hono";
 import { requestIsLoopback } from "../middleware/loopback";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { readWorkbookRows } from '../../../bun-sidecar/src/docintel/extract';
+import { readWorkbookSheet } from '../../../bun-sidecar/src/docintel/extract';
 import { evidenceCellValue, readSnapshot } from '../../../bun-sidecar/src/evidence/source';
 import { evidenceFile } from '../services/evidence';
 
@@ -91,8 +91,7 @@ export function createWorkspaceRoutes(): Hono {
       const snapshot = await readSnapshot(file);
       const version = c.req.query('version');
       if (version && version !== snapshot.version) return c.json({ detail: '表格已在外部修改，请重新加载。' }, 409);
-      const workbook = readWorkbookRows(snapshot.bytes);
-      const sheet = requested === undefined ? workbook[0] : workbook.find(({ name }) => name === requested);
+      const sheet = readWorkbookSheet(snapshot.bytes, requested);
       if (!sheet) return c.json({ detail: '工作表不存在。' }, 404);
       const rows = sheet.rows.filter(({ number }) => number >= start && number < start + 100).map(({ number, cells }) => ({
         number, cells: cells.filter(({ reference }) => /^[A-Z]\d|^A[A-D]\d/.test(reference)).map((entry) => ({
@@ -100,7 +99,7 @@ export function createWorkspaceRoutes(): Hono {
         })),
       }));
       c.header('Cache-Control', 'no-store');
-      return c.json({ version: snapshot.version, sheet: sheet.name, sheets: workbook.map(({ name }) => name), start,
+      return c.json({ version: snapshot.version, sheet: sheet.name, sheets: sheet.sheets, start,
         lastRow: sheet.rows.reduce((last, row) => Math.max(last, row.number), 0), rows });
     } catch (error) {
       if (error instanceof WorkspaceError) return workspaceError(c, error);

@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
-import { readWorkbookRows } from '../../../bun-sidecar/src/docintel/extract';
+import { readWorkbookRows, readWorkbookSheet } from '../../../bun-sidecar/src/docintel/extract';
 import { editDocx, readDocxParagraphs } from '../../../bun-sidecar/src/tools/office-edit';
 import { editXlsx } from '../../../bun-sidecar/src/tools/office';
 import { columnName } from '../../../bun-sidecar/src/tools/ooxml';
@@ -37,11 +37,12 @@ function formulaImpact(workbook: ReturnType<typeof readWorkbookRows>, sheetName:
   return { affected, count };
 }
 
-export function inspectOfficeSelection(bytes: Uint8Array, format: 'docx' | 'xlsx', target: OfficeTarget) {
+export function inspectOfficeSelection(bytes: Uint8Array, format: 'docx' | 'xlsx', target: OfficeTarget, mode: 'preview' | 'apply') {
   if (format === 'docx') {
     const paragraphs = readDocxParagraphs(bytes);
+    const anchor = target.paragraphText ? normalizeQuote(target.paragraphText) : null;
     const hits = paragraphs.flatMap((text, index) => text.includes(target.text)
-      && (!target.paragraphText || normalizeQuote(text) === normalizeQuote(target.paragraphText)) ? [index] : []);
+      && (anchor === null || normalizeQuote(text) === anchor) ? [index] : []);
     if (hits.length !== 1) throw new Error('无法唯一定位 Word 选区，请选择包含更多上下文的同一段文字。');
     const index = hits[0]!;
     const paragraph = paragraphs[index]!;
@@ -50,8 +51,8 @@ export function inspectOfficeSelection(bytes: Uint8Array, format: 'docx' | 'xlsx
   }
   const cell = target.cell?.toUpperCase() ?? '';
   if (!target.sheet || !/^[A-Z]{1,3}[1-9]\d{0,6}$/.test(cell)) throw new Error('请选择一个已有单元格。');
-  const workbook = readWorkbookRows(bytes);
-  const sheet = workbook.find(({name}) => name === target.sheet);
+  const workbook = mode === 'preview' ? readWorkbookRows(bytes) : null;
+  const sheet = workbook ? workbook.find(({name}) => name === target.sheet) : readWorkbookSheet(bytes, target.sheet);
   const { row, column } = coordinate(cell);
   const contents = sheet?.rows.find(({number}) => number === row)?.cells;
   const selected = contents?.find(({ reference }) => reference === cell);
@@ -64,8 +65,12 @@ export function inspectOfficeSelection(bytes: Uint8Array, format: 'docx' | 'xlsx
   return { location: `${sheet!.name}!${cell}`, before: selected.value, paragraph: null, display,
     context: { header: header?.slice(0, 250), rowLabel: contents?.find(({ reference }) => reference === `A${row}`)?.value.slice(0, 250),
       valueType: selected.type === undefined || selected.type === 'n' ? 'number' : 'string', displayValue: display(selected.value) },
-    locate: (data: Uint8Array) => capturePassage({ kind: 'xlsx', workbook: readWorkbookRows(data) }, locator),
-    impact: formulaImpact(workbook, sheet!.name, cell), patch: (value: OfficeValue) => editXlsx(bytes, sheet!.name, cell, value, true) };
+    locate: (data: Uint8Array) => {
+      const updated = readWorkbookSheet(data, locator.sheet);
+      return capturePassage({ kind: 'xlsx', workbook: updated ? [updated] : [] }, locator);
+    },
+    get impact() { return workbook ? formulaImpact(workbook, sheet!.name, cell) : null; },
+    patch: (value: OfficeValue) => editXlsx(bytes, sheet!.name, cell, value, true) };
 }
 
 export function saveOfficeSelection(file: string, version: string, bytes: Uint8Array) {
