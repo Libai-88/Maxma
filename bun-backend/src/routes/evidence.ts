@@ -28,7 +28,10 @@ export function createEvidenceRoutes(hasLiveSession: (id: string) => boolean) {
   app.get("/api/evidence", async (c) => {
     const session = c.get("evidenceSession");
     await reconcileEvidence(session, c.req.query("reconcile") === "1");
-    return c.json({ claims: listEvidenceClaims(session), notices: listEvidenceNotices(session) });
+    const notices = listEvidenceNotices(session);
+    const deck = c.req.query("include_deck") === "1" && notices.length ? sessionEvidenceDeck(session) : null;
+    const deckReview = deck && { deckId: deck.id, noticeKeys: deckEvidenceStatus(session, deck).notices.map(({ key }) => key) };
+    return c.json({ claims: listEvidenceClaims(session), notices, deckReview });
   });
 
   app.post('/api/evidence/capture-pdf', async (c) => {
@@ -90,11 +93,14 @@ export function createEvidenceRoutes(hasLiveSession: (id: string) => boolean) {
     }
   });
 
-  app.post("/api/evidence/deck/:deck/confirm", async (c) => {
+  app.post("/api/evidence/deck/:deck/:action", async (c) => {
     const session = c.get("evidenceSession");
     const deckId = c.req.param("deck");
-    const body = await c.req.json<{ slideId: string; revision: number; token: string }>().catch(() => null);
-    if (!body || typeof body.slideId !== "string" || typeof body.token !== "string" || typeof body.revision !== "number") {
+    const action = c.req.param("action");
+    if (action !== "confirm" && action !== "check-value") return c.notFound();
+    const body = await c.req.json<{ slideId: string; revision: number; token: string; itemKey?: string }>().catch(() => null);
+    if (!body || typeof body.slideId !== "string" || typeof body.token !== "string" || typeof body.revision !== "number"
+      || (action === "check-value" && typeof body.itemKey !== "string")) {
       return c.json({ detail: "核对请求无效" }, 400);
     }
     const deck = sessionEvidenceDeck(session, deckId);
@@ -106,7 +112,10 @@ export function createEvidenceRoutes(hasLiveSession: (id: string) => boolean) {
       const latest = sessionEvidenceDeck(session, deckId);
       if (!latest || latest.revision !== body.revision) return false;
       const verified = deckEvidenceStatus(session, latest).slides.find(({ slideId }) => slideId === body.slideId);
-      if (!verified?.canConfirm || verified.token !== body.token) return false;
+      if (!verified || verified.token !== body.token) return false;
+      if (action === "check-value") return verified.items.some((item) =>
+        item.key === body.itemKey && item.chartMismatch && item.candidate !== null);
+      if (!verified.canConfirm) return false;
       saveDeckSourceReview(session, deckId, body.slideId, verified.review);
       return true;
     }).immediate();

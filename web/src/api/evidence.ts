@@ -44,8 +44,9 @@ function route(sessionId: string, suffix = '', extra: Record<string, string> = {
 }
 
 export const evidenceApi = {
-  list: (sessionId: string, force = false) =>
-    request<{ claims: EvidenceClaim[]; notices: EvidenceNotice[] }>(route(sessionId, '', force ? { reconcile: '1' } : {})),
+  list: (sessionId: string, force = false, includeDeck = false) =>
+    request<{ claims: EvidenceClaim[]; notices: EvidenceNotice[]; deckReview: { deckId: string; noticeKeys: string[] } | null }>(
+      route(sessionId, '', { ...(force ? { reconcile: '1' } : {}), ...(includeDeck ? { include_deck: '1' } : {}) })),
   capturePdf: (sessionId: string, source: { rootId: string; path: string; page: number; quote: string; version: string }) =>
     request<{ id: string }>(route(sessionId, '/capture-pdf'), { method: 'POST', body: JSON.stringify(source) }),
   confirm: (sessionId: string, claim: EvidenceClaim) => request(route(sessionId, '/confirm'), {

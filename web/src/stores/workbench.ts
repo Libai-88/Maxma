@@ -80,6 +80,7 @@ interface WorkbenchState extends WorkbenchDerived {
   cards: CanvasCard[]
   activeCardId: string | null
   artifactResults: Map<string, { content: string; error?: string }>
+  deckEvidenceTarget?: { sessionId: string; deckId: string; slideId: string; itemKey: string; noticeKey: string }
   open: () => void
   close: () => void
   toggle: () => void

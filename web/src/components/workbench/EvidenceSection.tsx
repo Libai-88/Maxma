@@ -1,6 +1,9 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { ArrowLeft, FileCheck2, Loader2, X } from 'lucide-react'
 import { evidenceApi, type EvidenceClaim, type EvidenceLocation, type EvidenceNotice, type EvidencePreviewReference, type OriginalSource } from '@/api/evidence'
+import { deckEvidenceApi } from '@/api/deckEvidence'
+import { loadActiveDeckId } from '@/lib/deckStorage'
+import { useWorkbenchStore } from '@/stores/workbench'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { cn } from '@/lib/utils'
@@ -95,6 +98,10 @@ export function EvidenceSourceDialog({ sessionId, target, close, refresh }: {
 export function EvidenceSection({ sessionId, active, children }: { sessionId: string; active: boolean; children: React.ReactNode }) {
   const [claims, setClaims] = useState<EvidenceClaim[]>([])
   const [notices, setNotices] = useState<EvidenceNotice[]>([])
+  const [deckReview, setDeckReview] = useState<{ deckId: string; noticeKeys: string[] } | null>(null)
+  const [openingDeck, setOpeningDeck] = useState(false)
+  const [deckError, setDeckError] = useState('')
+  const deckRequest = useRef<AbortController | null>(null)
   const [visible, setVisible] = useState(false)
   const [filter, setFilter] = useState<'all-pending' | EvidenceNotice | null>(null)
   const [target, setTarget] = useState<EvidenceSourceTarget | null>(null)
@@ -105,10 +112,11 @@ export function EvidenceSection({ sessionId, active, children }: { sessionId: st
   const load = useCallback(async (force = false) => {
     const id = ++requestId.current
     try {
-      const data = await evidenceApi.list(sessionId, force)
+      const data = await evidenceApi.list(sessionId, force, true)
       if (id !== requestId.current) return
       setClaims(data.claims)
       setNotices(data.notices)
+      setDeckReview(data.deckReview)
       setError('')
     } catch (error) {
       if (id === requestId.current) setError(messageOf(error))
@@ -119,9 +127,14 @@ export function EvidenceSection({ sessionId, active, children }: { sessionId: st
   const refresh = useCallback(() => { void load(true) }, [load])
   useEffect(() => {
     if (!active) return
+    setOpeningDeck(false)
     refresh()
     const timer = window.setInterval(() => { void load() }, 4000)
-    return () => window.clearInterval(timer)
+    return () => {
+      window.clearInterval(timer)
+      deckRequest.current?.abort()
+      deckRequest.current = null
+    }
   }, [active, load, refresh])
 
   const review = claims.filter(pending)
@@ -130,6 +143,39 @@ export function EvidenceSection({ sessionId, active, children }: { sessionId: st
   const shown = filter === 'all-pending' ? review : filter ? matchingClaims(filter) : claims
   const liveNotices = notices.map((notice) => ({ ...notice, claimIds: matchingClaims(notice).map(({ id }) => id) }))
     .filter(({ claimIds }) => claimIds.length > 0)
+  const activeDeckId = active ? loadActiveDeckId(sessionId) : null
+  const linkedDeck = deckReview && (!activeDeckId || deckReview.deckId === activeDeckId) ? deckReview : null
+
+  async function openAffectedPage(notice: EvidenceNotice) {
+    if (!linkedDeck || deckRequest.current) return
+    const controller = new AbortController()
+    deckRequest.current = controller
+    const { deckId } = linkedDeck
+    setOpeningDeck(true)
+    setDeckError('')
+    try {
+      const status = await deckEvidenceApi.status(sessionId, deckId, controller.signal)
+      if (controller.signal.aborted) return
+      const page = status.slides.find(({ items }) => items.some((item) => item.noticeKey === notice.key))
+      const items = page?.items.filter((item) => item.noticeKey === notice.key) ?? []
+      const item = items.find((entry) => entry.chartMismatch) ?? items[0]
+      const currentDeckId = loadActiveDeckId(sessionId)
+      if (!page || !item || (currentDeckId && currentDeckId !== deckId)) {
+        throw new Error('演示或受影响页已变化，请重新查看资料提醒。')
+      }
+      useWorkbenchStore.setState({ deckEvidenceTarget: { sessionId, deckId, slideId: page.slideId, itemKey: item.key, noticeKey: notice.key } })
+      useWorkbenchStore.getState().setTab('deck', sessionId)
+    } catch (failure) {
+      if (controller.signal.aborted) return
+      setDeckError(messageOf(failure))
+      refresh()
+    } finally {
+      if (deckRequest.current === controller) {
+        deckRequest.current = null
+        setOpeningDeck(false)
+      }
+    }
+  }
 
   async function confirm(claim: EvidenceClaim) {
     setSaving(claim.id)
@@ -169,8 +215,11 @@ export function EvidenceSection({ sessionId, active, children }: { sessionId: st
         <Button variant="ghost" size="sm" className="min-w-0 flex-1 justify-start" onClick={() => { setFilter(notice); setVisible(true) }}>
           <span className="truncate">{notice.path} 已更新 · {notice.claimIds.length} 条结论待重查</span>
         </Button>
+        {linkedDeck?.noticeKeys.includes(notice.key) && <Button variant="ghost" size="sm" disabled={openingDeck}
+          onClick={() => void openAffectedPage(notice)}>查看受影响页</Button>}
         <Button variant="ghost" size="icon-xs" aria-label={`关闭 ${notice.path} 的重查提醒`} onClick={() => void dismiss(notice.key)}><X className="size-3" /></Button>
       </div>)}
+      {deckError && <p role="alert" className="px-2 py-1 text-caption text-destructive">{deckError}</p>}
       <div className={cn('min-h-0 flex-1', visible ? 'hidden' : 'flex flex-col')}>{children}</div>
       {visible && <div className="min-h-0 flex-1 overflow-auto">
         {filter && <Button variant="ghost" size="sm" onClick={() => setFilter(null)}>查看全部结论</Button>}

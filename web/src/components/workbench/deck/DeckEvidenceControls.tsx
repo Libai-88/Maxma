@@ -69,8 +69,8 @@ export function DeckEvidenceControls({ sessionId, deck, slide, element, review, 
   const [busy, setBusy] = useState(false)
   const [selected, setSelected] = useState<string | null>(null)
   const active = useRef(true)
-  const live = useRef({ slide, element })
-  live.current = { slide, element }
+  const live = useRef({ deck, slide })
+  live.current = { deck, slide }
   useEffect(() => {
     active.current = true
     return () => { active.current = false }
@@ -132,25 +132,38 @@ export function DeckEvidenceControls({ sessionId, deck, slide, element, review, 
       const chart = slide.elements.find((item) => item.type === 'chart' && page.items.some(({ elementId }) => elementId === item.id))
       if (chart?.type === 'chart') onChartVerified(chart.id, chartEvidenceKey(chart))
       await refresh()
+      if (active.current) setOpened(false)
     } catch (error) {
       setError(messageOf(error))
       refreshSource()
     } finally { setBusy(false) }
   }
 
-  function adopt(item: DeckEvidenceItem) {
-    if (item.candidate === null) return
-    if (item.gapTarget) {
-      patchGapTarget(item.candidate)
+  async function adopt(item: DeckEvidenceItem) {
+    const value = item.candidate
+    if (!review || value === null || busy) return
+    setBusy(true)
+    setError('')
+    try {
+      await flush(deck)
+      await deckEvidenceApi.checkValue(sessionId, deck.id, review, deck.revision, item.key)
+      if (!active.current) return
+      if (live.current.deck !== deck) throw new Error('页面已变化，请重新查看差异')
+      if (item.gapTarget) {
+        patchGapTarget(value)
+        return
+      }
+      const chart = slide.elements.find((entry) => entry.id === item.elementId)
+      if (chart?.type !== 'chart' || chart.series.length !== 1 || !item.point) return
+      const series = chart.series[0]!
+      const values = series.values.map((current, index) => chart.labels[index] === item.point ? value : current)
+      patchElement(chart.id, { series: [{ ...series, values }] })
+    } catch (failure) {
+      if (active.current) setError(messageOf(failure))
       refreshSource()
-      return
+    } finally {
+      if (active.current) setBusy(false)
     }
-    const chart = slide.elements.find((entry) => entry.id === item.elementId)
-    if (chart?.type !== 'chart' || chart.series.length !== 1 || !item.point) return
-    const series = chart.series[0]!
-    const values = series.values.map((value, index) => chart.labels[index] === item.point ? item.candidate! : value)
-    patchElement(chart.id, { series: [{ ...series, values }] })
-    refreshSource()
   }
 
   return <>
@@ -201,7 +214,7 @@ export function DeckEvidenceControls({ sessionId, deck, slide, element, review, 
               </div>}
               {item.chartMismatch && <div className="flex flex-wrap items-center gap-2">
                 {item.chartValue !== null && <span className="text-caption">{item.gapTarget ? '当前门槛' : '图表当前值'} {item.chartValue}</span>}
-                {item.candidate !== null ? <Button variant="outline" size="xs" onClick={() => adopt(item)}>采用当前值 {item.candidate}</Button>
+                {item.candidate !== null ? <Button variant="outline" size="xs" disabled={busy} onClick={() => void adopt(item)}>采用当前值 {item.candidate}</Button>
                   : <span className="text-caption text-muted-foreground">请核对图表的标签、指标和单位</span>}
               </div>}
             </div>)}

@@ -44,4 +44,8 @@ export const deckEvidenceApi = {
     request<{ ok: true }>(route(sessionId, `deck/${encodeURIComponent(deckId)}/confirm`), {
       method: 'POST', body: JSON.stringify({ slideId: slide.slideId, token: slide.token, revision }),
     }),
+  checkValue: (sessionId: string, deckId: string, slide: DeckEvidenceSlide, revision: number, itemKey: string) =>
+    request<{ ok: true }>(route(sessionId, `deck/${encodeURIComponent(deckId)}/check-value`), {
+      method: 'POST', body: JSON.stringify({ slideId: slide.slideId, token: slide.token, revision, itemKey }),
+    }),
 }

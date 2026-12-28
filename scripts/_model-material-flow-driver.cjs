@@ -183,20 +183,42 @@ async function verifyDeckEvidence(win, command) {
         const row = `[data-deck-evidence-item=${JSON.stringify(item.point ?? "statement")}]`;
         const link = item.path ? `[...document.querySelectorAll(${JSON.stringify(row + " button")})]
           .find((node) => node.textContent.includes(${JSON.stringify(item.path)}))` : selector(row + " button");
-        await click(link, "跳回原文 " + (item.point ?? page.number));
         const expected = item.expected.replace(/\s/g, "");
-        await until(`[...document.querySelectorAll('[role="dialog"] [data-evidence-highlight="true"]')].map((n) => n.textContent).join('').replace(/\\s/g, '').includes(${JSON.stringify(expected)})`, "高亮原文 " + expected);
-        await close();
-        await until(dialogTitle("本页证据"), "返回本页证据");
+        const pdf = item.path?.endsWith(".pdf");
+        const repeat = pdf && page.number === 1 ? command.pdfRepeat ?? 1 : 1;
+        for (let attempt = 0; attempt < repeat; attempt++) {
+          await click(link, "跳回原文 " + (item.point ?? page.number));
+          await until(`[...document.querySelectorAll('[role="dialog"] [data-evidence-highlight="true"]')].map((n) => n.textContent).join('').replace(/\\s/g, '').includes(${JSON.stringify(expected)})`, "高亮原文 " + expected);
+          if (pdf) await until(`(() => {
+            const canvas = document.querySelector('[role="dialog"] canvas');
+            if (!canvas || !canvas.width || !canvas.height) return false;
+            const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
+            return data.some((value, index) => index % 4 === 0 && value < 200 && data[index + 3] > 0);
+          })()`, "PDF 画布像素可见");
+          await close();
+          await until(dialogTitle("本页证据"), "返回本页证据");
+        }
       }
       await close();
     }
     if (command.stage === "capture") return captures;
   } else {
     const marks = `[...document.querySelectorAll('[data-deck-evidence-pending]')].map((node) => node.dataset.deckEvidencePending).join(',')`;
+    if (command.stage === "undo" || command.stage === "redo") {
+      const undo = command.stage === "undo";
+      await click(selector(`button[aria-label="${undo ? "撤销" : "重做"}"]`), undo ? "撤销图表更新" : "重做图表更新");
+      await until(`${marks} === '${undo ? "2,4" : "4"}'`, "更新待重查页");
+      return;
+    }
+    if (command.stage === "materials") {
+      await click(selector('[data-workbench-pane-switcher="true"]'), "面板菜单");
+      await click(selector('[role="dialog"] [data-workbench-pane="materials"]'), "打开资料");
+      await click(button("查看受影响页", '[role="status"] button'), "从资料提醒直达受影响页");
+      await until(dialogTitle("本页证据"), "直接打开本页证据");
+    }
     await until(`${marks} === '2,4' && document.querySelectorAll('[data-deck-evidence-notice]').length === 1`, "只标记第 2、4 页且合并提醒");
     const pendingImage = command.capture ? (await win.webContents.capturePage()).toPNG().toString("base64") : undefined;
-    await click(button("第 2 页待重查", "[data-deck-evidence-notice] button"), "从提醒进入第 2 页");
+    if (command.stage !== "materials") await click(button("第 2 页待重查", "[data-deck-evidence-notice] button"), "从提醒进入第 2 页");
     const row = `document.querySelector('[data-deck-evidence-item="试点"]')`;
     await until(`${row}?.textContent.includes('86') && ${row}?.textContent.includes('94')`, "显示 86 与 94");
     await click(`${row}.querySelector('button')`, "打开更新后的 XLSX 原文");

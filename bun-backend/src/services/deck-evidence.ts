@@ -7,9 +7,10 @@ import { listEvidenceClaims, readDeckSourceReviews, type DeckSourceReview } from
 import { loadDeckSnapshot } from "../../../bun-sidecar/src/store/agent-store";
 import { loadDeckDocument } from "../../../bun-sidecar/src/store/doc-store";
 
-export function sessionEvidenceDeck(sessionId: string, id: string): DeckDoc | null {
+export function sessionEvidenceDeck(sessionId: string, id?: string): DeckDoc | null {
   const document = loadDeckDocument(sessionId);
-  if (document) return document.payload.id === id ? normalizeDeckDoc(document.payload) : null;
+  if (document) return !id || document.payload.id === id ? normalizeDeckDoc(document.payload) : null;
+  if (!id) return null;
   const stored = loadDeckSnapshot(id);
   return stored?.sessionId === sessionId ? normalizeDeckDoc(stored.deck) : null;
 }

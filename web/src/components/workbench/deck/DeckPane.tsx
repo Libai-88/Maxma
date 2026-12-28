@@ -57,6 +57,7 @@ import { api } from '@/api'
 import { emitContextItem } from '@/context/contextBus'
 import { normalizeContextItem } from '@/context/contextItems'
 import { useAnnotationStore } from '@/stores/annotations'
+import { useWorkbenchStore } from '@/stores/workbench'
 import { AnnotationComposer } from '../AnnotationComposer'
 import { AnnotationTray } from '../AnnotationTray'
 import type { AnnotationTarget } from '@/context/annotations'
@@ -95,6 +96,7 @@ export function DeckPane({ sessionId, visible }: WorkbenchPaneProps) {
   const reflow = useDeckReflow(sessionId ?? undefined, deck, slide, visible, deckState.agentController.flushCanonical,
     deckState.commitCanonicalEdit, () => setNotice('排版已应用，可一键撤销'))
   const { status: evidenceStatus, refresh: refreshEvidence } = useDeckEvidence(sessionId, deck, visible)
+  const evidenceTarget = useWorkbenchStore((state) => state.deckEvidenceTarget?.sessionId === sessionId ? state.deckEvidenceTarget : undefined)
   const evidencePages = useMemo(() => new Map(evidenceStatus?.slides.map((page) => [page.slideId, page])), [evidenceStatus])
   const pendingEvidencePages = useMemo(() => new Set(evidenceStatus?.slides.filter((page) => page.pending).map((page) => page.slideId)), [evidenceStatus])
   const openEvidence = (open: boolean) => {
@@ -102,6 +104,37 @@ export function DeckPane({ sessionId, visible }: WorkbenchPaneProps) {
     setEvidenceOpen(open)
   }
   useEffect(() => { setEvidenceOpen(false); setNoticeElementId(null) }, [sessionId, deck?.id, visible])
+  useEffect(() => {
+    if (!visible || !evidenceTarget || deckState.loading) return
+    const controller = new AbortController()
+    const { deckId, slideId, itemKey, noticeKey } = evidenceTarget
+    void (async () => {
+      try {
+        const status = await refreshEvidence(controller.signal)
+        if (controller.signal.aborted) return
+        const current = deckRef.current
+        const item = status?.slides.find((page) => page.slideId === slideId)?.items
+          .find((entry) => entry.key === itemKey && entry.noticeKey === noticeKey)
+        const page = current.deck?.slides.find((entry) => entry.id === slideId)
+        if (current.deck?.id !== deckId || !item || !page?.elements.some(({ id }) => id === item.elementId)) {
+          throw new Error('演示或受影响页已变化，请重新查看资料提醒。')
+        }
+        setError('')
+        setPanel(null)
+        current.selectSlide(slideId)
+        current.selectElement(item.elementId)
+        setNoticeElementId(item.elementId)
+        setEvidenceOpen(true)
+      } catch (failure) {
+        if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : String(failure))
+      } finally {
+        if (!controller.signal.aborted && useWorkbenchStore.getState().deckEvidenceTarget === evidenceTarget) {
+          useWorkbenchStore.setState({ deckEvidenceTarget: undefined })
+        }
+      }
+    })()
+    return () => controller.abort()
+  }, [deckState.loading, evidenceTarget, refreshEvidence, visible])
   const stage = deck ? deckStageSize(deck.aspect) : deckStageSize('16:9')
   /** 预检跟随文档实时计算：面板、工具条徽标与导出前的判断用同一份结果。 */
   const livePreflight = useMemo(() => (deck ? deckDeliveryCheck(deck) : null), [deck])

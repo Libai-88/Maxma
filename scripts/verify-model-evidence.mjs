@@ -7,6 +7,8 @@ import path from "node:path";
 import { zipSync, strToU8 } from "../bun-sidecar/node_modules/fflate";
 import { materialEvidenceTool } from "../bun-sidecar/src/tools/material-evidence";
 import { closeAgentStoreDbs } from "../bun-sidecar/src/store/agent-store";
+import { resolveDeckEvidence } from "../bun-sidecar/src/evidence/deck";
+import { compileDeckBrief } from "../web/src/lib/deckComposition";
 
 const repo = path.resolve(import.meta.dir, "..");
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), "maxma-evidence-model-"));
@@ -18,7 +20,8 @@ fs.mkdirSync(apiData, { recursive: true });
 
 const provider = "magpie";
 const model = "group/never-stuck";
-const deckMode = process.argv.includes("--deck");
+const deckRecheck = process.argv.includes("--deck-recheck");
+const deckMode = deckRecheck || process.argv.includes("--deck");
 const draft = process.argv.find((arg) => /^--draft=(before|after)$/.test(arg))?.split("=")[1];
 const verifyOnly = process.argv.includes("--verify-only");
 const artifactDir = path.join(repo, "artifacts", "ppt-first-drafts");
@@ -30,13 +33,15 @@ const env = { ...process.env, MAXMA_DATA_DIR: data, MAXMA_BUNDLE_DIR: repo, MAXM
   MAXMA_TEST_NO_BOOTSTRAP: "1",
   MAXMA_BUN_PORT: String(port), MAXMA_API_PORT: String(port), MAXMA_BUN_HOST: "127.0.0.1" };
 
-const providerFile = path.join(repo, "api", "data", "providers.yaml");
-const configured = Bun.YAML.parse(fs.readFileSync(providerFile, "utf8")).providers.find((item) => item.id === provider && item.enabled !== false);
-assert.ok(configured, "本地需要已启用的 Magpie 渠道");
-fs.copyFileSync(path.join(repo, "api", "data", "credential.key"), path.join(apiData, "credential.key"));
-fs.writeFileSync(path.join(apiData, "providers.yaml"), Bun.YAML.stringify({ providers: [{
-  ...configured, base_url: "http://127.0.0.1:3425/v1", models: [model],
-}] }));
+if (!deckRecheck) {
+  const providerFile = path.join(repo, "api", "data", "providers.yaml");
+  const configured = Bun.YAML.parse(fs.readFileSync(providerFile, "utf8")).providers.find((item) => item.id === provider && item.enabled !== false);
+  assert.ok(configured, "本地需要已启用的 Magpie 渠道");
+  fs.copyFileSync(path.join(repo, "api", "data", "credential.key"), path.join(apiData, "credential.key"));
+  fs.writeFileSync(path.join(apiData, "providers.yaml"), Bun.YAML.stringify({ providers: [{
+    ...configured, base_url: "http://127.0.0.1:3425/v1", models: [model],
+  }] }));
+}
 
 function pdf(lines) {
   const entries = ["<< /Type /Catalog /Pages 2 0 R >>", "", "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"];
@@ -142,7 +147,7 @@ async function startBackend() {
 
 async function verifyDeckIntegration(id) {
   const query = "?session_id=" + encodeURIComponent(id);
-  const saved = await waitFor(async () => {
+  const saved = deckRecheck ? (await api("/api/docs/deck" + query)).document.payload : await waitFor(async () => {
     if (modelError) throw new Error(modelError);
     try {
       const { document } = await api("/api/docs/deck" + query);
@@ -152,8 +157,10 @@ async function verifyDeckIntegration(id) {
       return false;
     }
   }, "模型保存可编辑演示", 240_000);
-  await waitFor(() => finished, "模型完成演示", 60_000);
-  assert.ok(["deck_compose", "deck_compose_finish"].every((name) => tools.includes(name)));
+  if (!deckRecheck) {
+    await waitFor(() => finished, "模型完成演示", 60_000);
+    assert.ok(["deck_compose", "deck_compose_finish"].every((name) => tools.includes(name)));
+  }
   const endpoint = "/api/evidence/deck/" + encodeURIComponent(saved.id);
   const review = () => api(endpoint + query);
   const pageNumbers = (status) => status.slides.filter((page) => page.pending)
@@ -190,7 +197,7 @@ async function verifyDeckIntegration(id) {
       })),
     }] });
   }
-  await command("deck_evidence_verify", { stage: "open", pages: first.slides.map((page, index) => ({
+  await command("deck_evidence_verify", { stage: "open", pdfRepeat: deckRecheck ? 20 : 1, pages: first.slides.map((page, index) => ({
     number: index + 1, slideId: page.slideId,
     items: [...new Map(page.items.filter((item) => index !== 1 || item.point || (draft && item.gapTarget))
       .map((item) => [item.point ?? item.ref.path, item])).values()].map((item) => ({
@@ -218,9 +225,13 @@ async function verifyDeckIntegration(id) {
 
   const materials = await api("/api/evidence" + query);
   const changedClaim = materials.claims.find((claim) => claim.references.some((ref) => ref.reason));
-  await api("/api/evidence/confirm" + query, "POST", { id: changedClaim.id, versions: changedClaim.references.map(({ version }) => version) });
-  assert.deepEqual(pageNumbers(await review()), [2, 4], "资料核对不能代替演示重查");
-  const pendingImage = await command("deck_evidence_verify", { stage: "changed", capture: draft === "after" && !verifyOnly });
+  if (!deckRecheck) {
+    await api("/api/evidence/confirm" + query, "POST", { id: changedClaim.id, versions: changedClaim.references.map(({ version }) => version) });
+    assert.deepEqual(pageNumbers(await review()), [2, 4], "资料核对不能代替演示重查");
+  }
+  const pendingImage = await command("deck_evidence_verify", {
+    stage: deckRecheck ? "materials" : "changed", capture: draft === "after" && !verifyOnly,
+  });
   if (pendingImage) fs.writeFileSync(path.join(artifactDir, "recheck.png"), Buffer.from(pendingImage, "base64"));
   const reconciled = await review();
   assert.deepEqual(pageNumbers(reconciled), [4]);
@@ -230,6 +241,25 @@ async function verifyDeckIntegration(id) {
     assert.ok(updated.document.payload.slides[1].elements.some((item) => item.role === "gap-hero" && item.text === "超 4 单"));
   }
   console.log("[deck-evidence] 三类原文与两个图表点已在 Electron 高亮；86 → 94 只标记第 2、4 页，确认第 2 页后仅剩第 4 页");
+  if (deckRecheck) {
+    await command("deck_evidence_verify", { stage: "undo" });
+    const undone = await review();
+    assert.deepEqual(pageNumbers(undone), [2, 4]);
+    assert.equal(undone.slides[1].items.find(({ point }) => point === "试点").chartValue, 86);
+    const item = undone.slides[1].items.find(({ point }) => point === "试点");
+    fs.writeFileSync(sheetPath, workbook(95, 42, 126));
+    await assert.rejects(api(endpoint + "/check-value" + query, "POST", {
+      slideId: undone.slides[1].slideId, revision: undone.revision, token: undone.slides[1].token, itemKey: item.key,
+    }), /HTTP 409/);
+    assert.equal((await review()).slides[1].items.find(({ point }) => point === "试点").chartValue, 86);
+    fs.writeFileSync(sheetPath, workbook(94, 42, 126));
+    await api("/api/evidence" + query + "&reconcile=1");
+    await command("deck_evidence_verify", { stage: "redo" });
+    assert.deepEqual(pageNumbers(await review()), [4]);
+    assert.deepEqual(tools, []);
+    assert.equal(finished, false);
+    console.log("[deck-evidence] 资料提醒直达第 2 页；撤销恢复 86 和待重查，过期采用返回 409，重做恢复 94；无模型回合");
+  }
 
   observer.close();
   await command("finish");
@@ -262,7 +292,20 @@ async function seedDeckEvidence(sessionId) {
     }
     const result = await evidence.execute(randomUUID(), { action: "save", claims });
     assert.ok(result.details?.ok, result.content[0]?.text);
-    return result.details.saved.map(({ id, referenceIds }) => ({ claimId: id, referenceId: referenceIds[0] }));
+    const sources = result.details.saved.map(({ id, referenceIds }) => ({ claimId: id, referenceId: referenceIds[0] }));
+    if (deckRecheck) {
+      const [policy, pilot, control, meeting] = sources;
+      const { deck } = compileDeckBrief({ title: "试点评审", audience: "评审", objective: "决定是否扩大试点", pages: [
+        { title: "政策门槛", evidence: [{ source: policy }] },
+        { title: "试点订单仍低于对照组", kind: "comparison", metric: "已确认订单", points: [
+          { label: "试点", unit: "单", value: 86, source: pilot }, { label: "对照组", unit: "单", value: 96, source: control },
+        ] },
+        { title: "会议纪要", evidence: [{ source: meeting }] },
+        { title: "建议暂缓扩大", evidence: [{ source: policy }, { source: pilot }] },
+      ] }, () => null, resolveDeckEvidence(sessionId));
+      await api("/api/docs/deck?session_id=" + encodeURIComponent(sessionId), "PUT", { payload: deck, revision: deck.revision });
+    }
+    return sources;
   } finally {
     closeAgentStoreDbs();
     if (oldData === undefined) delete process.env.MAXMA_DATA_DIR; else process.env.MAXMA_DATA_DIR = oldData;
@@ -278,7 +321,12 @@ try {
   rootId = root.id;
   await api("/api/doc-index/build", "POST", { root_id: root.id });
   await waitFor(async () => (await api("/api/doc-index/search?q=Expansion&root_id=" + root.id)).hits.length > 0, "文档索引");
-  const { session_id: id } = await api("/api/sessions", "POST", { cwd: workspace });
+  const { session_id: id } = deckRecheck
+    ? await api("/api/sessions/import", "POST", { cwd: workspace, name: "演示重查验收", content: JSON.stringify({
+      type: "message", id: "fixture", parentId: null, timestamp: new Date().toISOString(),
+      message: { role: "user", content: "试点评审资料", timestamp: Date.now() },
+    }) })
+    : await api("/api/sessions", "POST", { cwd: workspace });
   await api("/api/sessions/" + id + "/permission-mode", "PUT", { permission_mode: "auto" });
   const sources = deckMode ? await seedDeckEvidence(id) : [];
   observer = new WebSocket(origin.replace(/^http/, "ws") + "/ws/chat/" + encodeURIComponent(id), token);
@@ -314,8 +362,8 @@ try {
     stdio: ["ignore", "ignore", "inherit"],
   });
 
-  console.log("[evidence] 使用 Magpie " + model + " 生成试点决策简报");
-  await command("send_prompt", { text: (deckMode ? [
+  if (!deckRecheck) console.log("[evidence] 使用 Magpie " + model + " 生成试点决策简报");
+  if (!deckRecheck) await command("send_prompt", { text: (deckMode ? [
     "用本会话的三份已核验资料制作四页可编辑 PPT，主题是「是否扩大试点」。通过 tool_search 加载 deck_compose 和 deck_compose_finish。资料工作台已逐条保存证据，下面是精确的 source 对象，直接用于演示。不要联网、不要导出。",
     ...sources.map((source, index) => ["政策至少90单", "试点86单", "对照组96单", "运营组建议暂缓"][index] + " " + JSON.stringify({ source })),
     "deck_compose 的 evidence 和 points 每条使用上述 source 对象，不要加 materialId。",
