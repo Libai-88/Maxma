@@ -6,6 +6,7 @@ import { textResult, type MaxmaToolDescriptor, type MaxmaToolResult } from "./de
 import { capture, columnName, decodeXmlText, docxPlainText, escapeXml } from "./ooxml";
 import { editDocx, editPptx } from "./office-edit";
 import { pptxGenerate, pptxText, type PptxSlide } from "./pptx";
+import { commitOfficeFile, officeFileVersion, snapshotOfficeFile } from "./office-file";
 
 const MAX_FILE_BYTES = 20 * 1024 * 1024;
 const DEFAULT_MAX_CHARS = 50_000;
@@ -308,18 +309,49 @@ function xlsxText(bytes: Uint8Array): string {
   }).join("\n\n");
 }
 
-function docxArchive(content: string): Uint8Array {
-  const paragraphs = content.split(/\r?\n/).map((line) => {
+function docxBody(content: string): string {
+  const parts: string[] = [];
+  const lines = content.split(/\r?\n/);
+  const cells = (line: string) => line.trim().replace(/^\||\|$/g, "").split("|").map((cell) => cell.trim());
+  for (let index = 0; index < lines.length; index++) {
+    const line = lines[index]!;
+    if (line.includes("|") && lines[index + 1]?.includes("|")) {
+      const header = cells(line);
+      const separator = cells(lines[index + 1]!);
+      if (header.length > 1 && header.length === separator.length && separator.every((cell) => /^:?-{3,}:?$/.test(cell))) {
+        const rows = [header];
+        index++;
+        while (lines[index + 1]?.includes("|")) {
+          const row = cells(lines[index + 1]!);
+          if (row.length !== header.length) break;
+          rows.push(row);
+          index++;
+        }
+        const columns = header.map(() => "<w:gridCol/>").join("");
+        const border = ["top", "left", "bottom", "right", "insideH", "insideV"].map((edge) => `<w:${edge} w:val="single" w:sz="4" w:color="D1D5DB"/>`).join("");
+        const table = rows.map((row, rowIndex) => `<w:tr>${rowIndex === 0 ? "<w:trPr><w:tblHeader/></w:trPr>" : ""}${row.map((value) =>
+          `<w:tc><w:p><w:r>${rowIndex === 0 ? "<w:rPr><w:b/></w:rPr>" : ""}<w:t xml:space="preserve">${escapeXml(value)}</w:t></w:r></w:p></w:tc>`,
+        ).join("")}</w:tr>`).join("");
+        parts.push(`<w:tbl><w:tblPr><w:tblBorders>${border}</w:tblBorders></w:tblPr><w:tblGrid>${columns}</w:tblGrid>${table}</w:tbl>`);
+        continue;
+      }
+    }
     const headingMatch = /^(#{1,3})\s+(.*)$/.exec(line);
     if (headingMatch) {
       const level = headingMatch[1]!.length;
       const text = headingMatch[2]!;
-      return `<w:p><w:pPr><w:pStyle w:val="Heading${level}"/></w:pPr><w:r><w:rPr><w:b/></w:rPr><w:t xml:space="preserve">${escapeXml(text)}</w:t></w:r></w:p>`;
+      parts.push(`<w:p><w:pPr><w:pStyle w:val="Heading${level}"/></w:pPr><w:r><w:rPr><w:b/></w:rPr><w:t xml:space="preserve">${escapeXml(text)}</w:t></w:r></w:p>`);
+      continue;
     }
     const bullet = /^\s*[-*]\s+(.*)$/.exec(line);
     const text = bullet ? `• ${bullet[1]}` : line;
-    return `<w:p><w:r><w:t xml:space="preserve">${escapeXml(text)}</w:t></w:r></w:p>`;
-  }).join("");
+    parts.push(`<w:p><w:r><w:t xml:space="preserve">${escapeXml(text)}</w:t></w:r></w:p>`);
+  }
+  return parts.join("");
+}
+
+function docxArchive(content: string): Uint8Array {
+  const paragraphs = docxBody(content);
   const stylesXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">` +
     `<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>` +
     [1, 2, 3].map((level) =>
@@ -352,13 +384,52 @@ function normalizedSheets(rows: unknown[][], sheets: unknown): XlsxSheetInput[] 
   return [{ name: "Sheet1", rows }];
 }
 
-function sheetXml(rows: unknown[][]): string {
-  const rowXml = rows.slice(0, 10000).map((row, rowIndex) => {
+const xlsxRowLimit = 10_000;
+const xlsxColumnLimit = 16_384;
+const xlsxRowsDescription = 'XLSX 二维行数组。汇总单元格可用 {"formula":{"operation":"SUM","sheet":"明细","range":"B2:B10"}}，operation 为 SUM 或 COUNT，范围只引用同一工作簿里的原始单元格。';
+
+function xlsxFormulaXml(input: unknown, targets: Map<string, XlsxSheetInput>, location: string): string {
+  const formula = input as { operation?: unknown; sheet?: unknown; range?: unknown } | null | undefined;
+  const operation = formula?.operation;
+  const sheet = typeof formula?.sheet === "string" ? targets.get(formula.sheet.toLowerCase()) : undefined;
+  const range = typeof formula?.range === "string" ? formula.range : "";
+  const [, start, end] = /^([A-Z]{1,3}[1-9]\d{0,4}):([A-Z]{1,3}[1-9]\d{0,4})$/.exec(range) ?? [];
+  if ((operation !== "SUM" && operation !== "COUNT") || !sheet || !start || !end) {
+    throw new Error(`XLSX ${location} 的汇总公式需要 SUM 或 COUNT、有效工作表名及 A1:B2 格式的区域。`);
+  }
+  const firstRow = Number(start.replace(/^[A-Z]+/, "")) - 1;
+  const lastRow = Number(end.replace(/^[A-Z]+/, "")) - 1;
+  const firstColumn = columnIndex(start, -1);
+  const lastColumn = columnIndex(end, -1);
+  if (firstRow > lastRow || lastRow >= xlsxRowLimit || firstColumn > lastColumn || lastColumn >= xlsxColumnLimit) {
+    throw new Error(`XLSX ${location} 的汇总区域超出工作表范围。`);
+  }
+  let result = 0;
+  for (let row = firstRow; row <= lastRow && row < sheet.rows.length; row++) {
+    const values = sheet.rows[row] ?? [];
+    for (let column = firstColumn; column <= lastColumn && column < values.length; column++) {
+      const value = values[column];
+      if (value && typeof value === "object" && "formula" in value) {
+        throw new Error(`XLSX ${location} 的汇总区域包含公式，请引用原始单元格。`);
+      }
+      if (typeof value === "number" && Number.isFinite(value)) result += operation === "SUM" ? value : 1;
+    }
+  }
+  if (!Number.isFinite(result)) throw new Error(`XLSX ${location} 的汇总值超出数值范围。`);
+  const sheetRef = sheet.name.replaceAll("'", "''");
+  return `<f>${escapeXml(`${operation}('${sheetRef}'!${range})`)}</f><v>${result}</v>`;
+}
+
+function sheetXml(sheet: XlsxSheetInput, targets: Map<string, XlsxSheetInput>): string {
+  const rowXml = sheet.rows.slice(0, xlsxRowLimit).map((row, rowIndex) => {
     const cells = row.map((value, columnIndex) => {
       const reference = `${columnName(columnIndex)}${rowIndex + 1}`;
+      if (value && typeof value === "object" && "formula" in value) {
+        return `<c r="${reference}">${xlsxFormulaXml(value.formula, targets, `${sheet.name}!${reference}`)}</c>`;
+      }
       const text = String(value ?? "");
-      const numeric = text.trim() !== "" && Number.isFinite(Number(text));
-      return numeric
+      if (typeof value === "boolean") return `<c r="${reference}" t="b"><v>${value ? 1 : 0}</v></c>`;
+      return typeof value === "number" && Number.isFinite(value)
         ? `<c r="${reference}"><v>${escapeXml(text)}</v></c>`
         : `<c r="${reference}" t="inlineStr"><is><t xml:space="preserve">${escapeXml(text)}</t></is></c>`;
     }).join("");
@@ -369,21 +440,21 @@ function sheetXml(rows: unknown[][]): string {
 
 function xlsxArchive(rows: unknown[][], sheets?: unknown): Uint8Array {
   const targets = normalizedSheets(rows, sheets);
-  const used = new Set<string>();
+  const used = new Map<string, XlsxSheetInput>();
   for (const sheet of targets) {
     const base = sheet.name;
     let name = base;
     let suffix = 2;
-    while (used.has(name)) {
+    while (used.has(name.toLowerCase())) {
       name = `${base.slice(0, 27)}_${suffix}`;
       suffix += 1;
     }
     sheet.name = name;
-    used.add(name);
+    used.set(name.toLowerCase(), sheet);
   }
   const sheetEntries = targets.map((sheet, index) => [
     `xl/worksheets/sheet${index + 1}.xml`,
-    strToU8(sheetXml(sheet.rows)),
+    strToU8(sheetXml(sheet, used)),
   ] as const);
   const overrides = targets.map((_sheet, index) =>
     `<Override PartName="/xl/worksheets/sheet${index + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`,
@@ -397,7 +468,7 @@ function xlsxArchive(rows: unknown[][], sheets?: unknown): Uint8Array {
   return zipSync({
     "[Content_Types].xml": strToU8(`<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>${overrides}</Types>`),
     "_rels/.rels": strToU8("<?xml version=\"1.0\" encoding=\"UTF-8\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"xl/workbook.xml\"/></Relationships>"),
-    "xl/workbook.xml": strToU8(`<?xml version="1.0" encoding="UTF-8"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>${workbookSheetsXml}</sheets></workbook>`),
+    "xl/workbook.xml": strToU8(`<?xml version="1.0" encoding="UTF-8"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>${workbookSheetsXml}</sheets><calcPr fullCalcOnLoad="1"/></workbook>`),
     "xl/_rels/workbook.xml.rels": strToU8(`<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${workbookRels}</Relationships>`),
     ...Object.fromEntries(sheetEntries),
   });
@@ -507,20 +578,21 @@ async function pdfText(bytes: Parameters<typeof unzipSync>[0]): Promise<string> 
   }
 }
 
-async function readFileContent(cwd: string, requestedPath: string, writeRoots?: string[]): Promise<{ text: string; format: string; path: string }> {
+async function readFileContent(cwd: string, requestedPath: string, writeRoots?: string[]): Promise<{ text: string; format: string; path: string; version: string }> {
   const absolutePath = resolveReadableFile(cwd, requestedPath, writeRoots);
   const stat = await fs.stat(absolutePath);
   if (!stat.isFile()) throw new Error("目标路径不是文件。");
   if (stat.size > MAX_FILE_BYTES) throw new Error(`文件超过 ${MAX_FILE_BYTES / 1024 / 1024} MB 限制。`);
   const extension = path.extname(absolutePath).toLowerCase();
-  if (TEXT_EXTENSIONS.has(extension)) {
-    return { text: await fs.readFile(absolutePath, "utf8"), format: extension.slice(1), path: absolutePath };
-  }
   const bytes = new Uint8Array(await fs.readFile(absolutePath));
-  if (extension === ".docx") return { text: docxText(bytes), format: "docx", path: absolutePath };
-  if (extension === ".xlsx") return { text: xlsxText(bytes), format: "xlsx", path: absolutePath };
-  if (extension === ".pptx") return { text: pptxText(bytes), format: "pptx", path: absolutePath };
-  if (extension === ".pdf") return { text: await pdfText(bytes), format: "pdf", path: absolutePath };
+  const metadata = { format: extension.slice(1), path: absolutePath, version: officeFileVersion(bytes) };
+  if (TEXT_EXTENSIONS.has(extension)) {
+    return { ...metadata, text: strFromU8(bytes) };
+  }
+  if (extension === ".docx") return { ...metadata, text: docxText(bytes) };
+  if (extension === ".xlsx") return { ...metadata, text: xlsxText(bytes) };
+  if (extension === ".pptx") return { ...metadata, text: pptxText(bytes) };
+  if (extension === ".pdf") return { ...metadata, text: await pdfText(bytes) };
   throw new Error("支持的格式：DOCX、XLSX、PPTX、PDF、CSV、TSV、TXT、Markdown、JSON、YAML。");
 }
 
@@ -545,11 +617,12 @@ export function readOfficeFileTool(cwd: string, writeRoots?: string[]): MaxmaToo
         if (!requestedPath) return textResult("path 不能为空。", { ok: false });
         const maxChars = Math.min(Math.max(Number(params.max_chars ?? DEFAULT_MAX_CHARS), 1000), 200000);
         const file = await readFileContent(cwd, requestedPath, writeRoots);
-        return textResult(limitText(file.text, maxChars), {
+        return textResult(`文件版本：${file.version}\n${limitText(file.text, maxChars)}`, {
           ok: true,
           format: file.format,
           path: path.relative(cwd, file.path),
           truncated: file.text.length > maxChars,
+          version: file.version,
         });
       } catch (error) {
         return textResult(`读取失败：${error instanceof Error ? error.message : String(error)}`, { ok: false });
@@ -567,6 +640,7 @@ export function editOfficeFileTool(cwd: string, writeRoots?: string[]): MaxmaToo
       type: "object",
       properties: {
         path: { type: "string", description: "相对于当前工作区的文件路径，或任务 staging 内的绝对路径" },
+        expected_version: { type: "string", description: "改稿前读取文件得到的版本值。版本不同则重新读取。" },
         edits: {
           type: "array",
           description: "结构化编辑列表；每项只改一个段落/幻灯片文本或一个单元格",
@@ -589,7 +663,7 @@ export function editOfficeFileTool(cwd: string, writeRoots?: string[]): MaxmaToo
       additionalProperties: false,
     },
     approval: "write",
-    async execute(_toolCallId, params) {
+    async execute(_toolCallId, params, signal) {
       try {
         const requestedPath = String(params.path ?? "").trim();
         if (!requestedPath) return textResult("path 不能为空。", { ok: false });
@@ -601,7 +675,12 @@ export function editOfficeFileTool(cwd: string, writeRoots?: string[]): MaxmaToo
         const stat = await fs.stat(absolutePath);
         if (!stat.isFile()) return textResult("目标不是文件。", { ok: false });
         if (stat.size > MAX_FILE_BYTES) return textResult("文件超过 20 MB 限制。", { ok: false });
-        let bytes: Uint8Array<ArrayBufferLike> = new Uint8Array(await fs.readFile(absolutePath));
+        const original = snapshotOfficeFile(absolutePath);
+        if (!original) throw new Error("文件已移除，请重新打开。");
+        if (params.expected_version !== undefined && params.expected_version !== original.version) {
+          throw new Error("文件已在外部修改，请重新读取后再改稿。");
+        }
+        let bytes: Uint8Array<ArrayBufferLike> = original.bytes;
         let applied = 0;
         for (const [index, raw] of edits.entries()) {
           const edit = (raw ?? {}) as Record<string, unknown>;
@@ -631,8 +710,9 @@ export function editOfficeFileTool(cwd: string, writeRoots?: string[]): MaxmaToo
           }
           applied += 1;
         }
-        await fs.writeFile(absolutePath, bytes);
-        return textResult(`已对 ${applied} 处选区完成编辑：${absolutePath}`, { ok: true, path: absolutePath, edits: applied });
+        const receipt = commitOfficeFile(absolutePath, original.version, bytes, signal);
+        const backup = receipt.backupPath ? `\n原件副本：${receipt.backupPath}` : "";
+        return textResult(`已核对 ${applied} 处选区编辑：${absolutePath}${backup}`, { ok: true, edits: applied, ...receipt });
       } catch (error) {
         return textResult(`编辑失败：${error instanceof Error ? error.message : String(error)}`, { ok: false });
       }
@@ -650,7 +730,7 @@ export function writeOfficeFileTool(cwd: string, writeRoots?: string[]): MaxmaTo
       properties: {
         path: { type: "string", description: "工作区输出路径" },
         content: { type: "string", description: "正文（PPTX 无 slides 时按 Markdown）；XLSX 用 rows/sheets" },
-        rows: { type: "array", description: "XLSX 单表行数组" },
+        rows: { type: "array", description: xlsxRowsDescription },
         sheets: {
           type: "array",
           description: "XLSX 多表 [{name,rows}]，最多20个",
@@ -658,7 +738,7 @@ export function writeOfficeFileTool(cwd: string, writeRoots?: string[]): MaxmaTo
             type: "object",
             properties: {
               name: { type: "string" },
-              rows: { type: "array" },
+              rows: { type: "array", description: xlsxRowsDescription },
             },
             required: ["name", "rows"],
           },
@@ -681,20 +761,25 @@ export function writeOfficeFileTool(cwd: string, writeRoots?: string[]): MaxmaTo
           },
         },
         overwrite: { type: "boolean", description: "默认 false" },
+        expected_version: { type: "string", description: "覆盖已有文件时使用读取工具返回的版本。" },
       },
       required: ["path"],
       additionalProperties: false,
     },
     approval: "write",
-    async execute(_toolCallId, params) {
+    async execute(_toolCallId, params, signal) {
       try {
         const requestedPath = String(params.path ?? "").trim();
         if (!requestedPath) return textResult("path 不能为空。", { ok: false });
         const absolutePath = resolveWritableFile(cwd, requestedPath, writeRoots);
         const extension = path.extname(absolutePath).toLowerCase();
         const overwrite = params.overwrite === true;
-        if (!overwrite && await fs.stat(absolutePath).then(() => true).catch(() => false)) {
+        const previous = snapshotOfficeFile(absolutePath);
+        if (!overwrite && previous) {
           return textResult("目标文件已存在；如需覆盖，请明确传入 overwrite=true。", { ok: false });
+        }
+        if (params.expected_version !== undefined && params.expected_version !== previous?.version) {
+          throw new Error("文件已在外部修改，请重新读取后再覆盖。");
         }
         let bytes: Uint8Array;
         if (extension === ".docx") {
@@ -715,8 +800,9 @@ export function writeOfficeFileTool(cwd: string, writeRoots?: string[]): MaxmaTo
         } else {
           return textResult("支持的输出格式：DOCX、XLSX、PPTX、CSV、TSV、TXT、Markdown、JSON、YAML。", { ok: false });
         }
-        await fs.writeFile(absolutePath, bytes);
-        return textResult(`已写入 ${absolutePath}`, { ok: true, path: absolutePath, format: extension.slice(1) });
+        const receipt = commitOfficeFile(absolutePath, previous?.version ?? null, bytes, signal);
+        const backup = receipt.backupPath ? `\n原件副本：${receipt.backupPath}` : "";
+        return textResult(`已写入并回读校验 ${absolutePath}${backup}`, { ok: true, format: extension.slice(1), ...receipt });
       } catch (error) {
         return textResult(`写入失败：${error instanceof Error ? error.message : String(error)}`, { ok: false });
       }

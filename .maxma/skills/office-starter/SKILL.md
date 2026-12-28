@@ -5,7 +5,7 @@ description: 面向办公新手的本地文件整理与文档处理流程：先�
 
 # 办公入门
 
-适用于整理文本、Markdown、CSV、TSV、JSON、YAML 文件，起草文档或把资料转换成可交付结果的场景。DOCX、XLSX、PDF 等二进制格式只有在本机已有解析工具或用户主动配置 MCP 时才处理。
+适用于整理文本、Markdown、CSV、TSV、JSON、YAML 文件，起草文档或把资料转换成可交付结果的场景。DOCX、XLSX 和 PDF 通过内置的 `read_office_file` 读取，无法提取正文时报告具体缺口。
 
 ## 工作方式
 
@@ -22,8 +22,9 @@ description: 面向办公新手的本地文件整理与文档处理流程：先�
 1. 先确认输入文件、输出位置、目标格式和是否允许覆盖原文件。
 2. 用 `find` 查找文件，用 `read` 读取内容；先保留原文件，不直接覆盖。
 3. 处理大量内容前先给出简短结构或字段确认，避免误改整批文件。
-4. 使用 `write_office_file` 生成 DOCX/XLSX/CSV/TSV，使用 `write` 或 `edit` 生成其他文本结果，并核对文件是否存在、内容是否完整。
-5. 交付时只给出最终文件位置与关键结果，不把中间草稿当成正式文件。
+4. 使用 `write_office_file` 生成 DOCX/XLSX/CSV/TSV。Word 报告用标题和原生表格，表格输入使用 Markdown 表格语法；Excel 的编号用 JSON 字符串，金额和数量用 JSON 数字。修改或覆盖原件前读取 `read_office_file` 的版本并传入 `expected_version`；写入后核对回执、关键内容和恢复副本。
+5. Excel 需要合计或统计数值项数时，使用 `{"formula":{"operation":"SUM","sheet":"明细","range":"B2:B10"}}` 写入原生公式；统计数值项数时用 `COUNT`。区域引用明细中的原始值，核对区域与计算结果。
+6. 交付时只给出最终文件位置与关键结果，不把中间草稿当成正式文件。
 
 ## 安全边界
 - 不为 DOCX、XLSX、PDF 或其他二进制格式臆造解析结果；缺少本地工具时明确说明限制。

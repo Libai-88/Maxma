@@ -163,7 +163,8 @@ function DeckImageContent({ element }: { element: DeckImageElement }) {
           src={resolvedSrc}
           alt={element.alt}
           draggable={false}
-          style={{ width: '100%', height: '100%', objectFit: element.fit, display: 'block' }}
+          style={{ width: '100%', height: '100%', objectFit: element.fit, display: 'block',
+            objectPosition: element.fit === 'cover' && element.position ? `${element.position.x * 100}% ${element.position.y * 100}%` : undefined }}
         />
       ) : (
         <div aria-label="图片材料加载中" style={{ ...FILL, background: 'var(--nd-paper-sunken)' }} />

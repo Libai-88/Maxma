@@ -33,7 +33,7 @@ import { chartEvidenceKey, deckDeliveryCheck } from '@/lib/deckComposition'
 import { refreshGapText } from '@/lib/deckEvidenceLayouts'
 import { deckToTemplatePack, saveCustomTemplatePack } from '@/lib/deckTemplateStore'
 import { runbookSummary } from '@/lib/runbook'
-import { renderDeckSlide } from '@/lib/deckSnapshot'
+import { renderDeckSlide, verifyPromotionRender } from '@/lib/deckSnapshot'
 import { saveImageToLibrary, saveReferenceToLibrary } from '@/lib/assetActions'
 import { readFileAsDataUrl } from '@/lib/assetImage'
 import { buildDeckMaterialDraft } from './deckMaterial'
@@ -271,6 +271,7 @@ export function DeckPane({ sessionId, visible }: WorkbenchPaneProps) {
       }
       const roots = await api.listWorkspaceRoots()
       const root = roots.roots.find((item) => item.available !== false)
+      await verifyPromotionRender(ready)
       const result = await api.exportDeck({
         deck: ready,
         ...(sessionId ? { sessionId } : {}),
@@ -279,6 +280,7 @@ export function DeckPane({ sessionId, visible }: WorkbenchPaneProps) {
       const notes = [
         report.warnings.length > 0 ? `预检提醒 ${report.warnings.length} 项` : '',
         fixed.fixed > 0 ? `已自动收起 ${fixed.fixed} 处溢出文字` : '',
+        result.backupPath ? '已保留原文件副本' : '',
       ].filter(Boolean)
       try {
         await saveReferenceToLibrary({

@@ -5,6 +5,7 @@ import { zipSync, strToU8, unzipSync, strFromU8 } from "fflate";
 import { afterEach, describe, expect, test } from "bun:test";
 
 import { editOfficeFileTool, readOfficeFileTool, writeOfficeFileTool } from "../src/tools/office";
+import { commitOfficeFile, restoreOfficeFile, type OfficeFileReceipt } from "../src/tools/office-file";
 
 async function writeZip(root: string, name: string, files: Record<string, string>): Promise<string> {
   const archive = zipSync(Object.fromEntries(Object.entries(files).map(([file, content]) => [file, strToU8(content)])));
@@ -58,6 +59,83 @@ function makeSimplePdf(text: string) {
 }
 
 describe("office tools", () => {
+  test("confirms generated files, does not overwrite stale content, and restores the exact previous bytes", async () => {
+    const root = await makeTemp();
+    const target = path.join(root, "memo.docx");
+    const write = writeOfficeFileTool(root);
+    const original = await write.execute("write", { path: "memo.docx", content: "# 会议纪要\n项目仍在核对" });
+    const baseline = await fs.readFile(target);
+    const { version } = original.details as OfficeFileReceipt;
+    const edited = await editOfficeFileTool(root).execute("edit", { path: "memo.docx", expected_version: version,
+      edits: [{ kind: "docx", find: "项目仍在核对", replace: "项目已核对" }] });
+    expect(edited.details).toMatchObject({ ok: true, verified: true, previousVersion: version });
+    const receipt = edited.details as OfficeFileReceipt;
+    const latest = await fs.readFile(target);
+    const stale = await write.execute("stale", { path: "memo.docx", content: "旧方案", overwrite: true, expected_version: version });
+    expect(stale.details).toMatchObject({ ok: false });
+    expect(await fs.readFile(target)).toEqual(latest);
+    expect(() => commitOfficeFile(target, receipt.version, strToU8("invalid office package"))).toThrow();
+    expect(await fs.readFile(target)).toEqual(latest);
+    const aborted = AbortSignal.abort(new Error("用户已取消"));
+    expect(() => commitOfficeFile(target, receipt.version, baseline, aborted)).toThrow("用户已取消");
+    expect(await fs.readFile(target)).toEqual(latest);
+    const replay = commitOfficeFile(target, version, latest);
+    expect(replay).toMatchObject({ changed: false, backupPath: null, verified: true });
+    expect(await fs.readFile(receipt.backupPath!)).toEqual(baseline);
+    const external = await write.execute("external", { path: "memo.docx", content: "# 外部修改", overwrite: true, expected_version: receipt.version });
+    const externalBytes = await fs.readFile(target);
+    expect(() => restoreOfficeFile(receipt)).toThrow("外部修改");
+    expect(await fs.readFile(target)).toEqual(externalBytes);
+    restoreOfficeFile(external.details as OfficeFileReceipt);
+    expect(restoreOfficeFile(receipt).version).toBe(version);
+    expect(await fs.readFile(target)).toEqual(baseline);
+    expect((await fs.readdir(root)).some((name) => name.endsWith(".tmp"))).toBe(false);
+  });
+
+  test("exports editable Word tables and preserves explicit Excel cell types", async () => {
+    const root = await makeTemp();
+    const write = writeOfficeFileTool(root);
+    const memo = await write.execute("memo", { path: "memo.docx", content: "# 会议纪要\n\n| 待办 | 负责人 |\n| --- | --- |\n| 核对预算 | 王工 |\n\n确认后提交。" });
+    expect(memo.details).toMatchObject({ ok: true, verified: true });
+    const doc = strFromU8(unzipSync(await fs.readFile(path.join(root, "memo.docx")))["word/document.xml"]!);
+    expect(doc).toContain("<w:tblHeader/>");
+    expect(doc).not.toContain("| 待办 |");
+    const workbook = await write.execute("book", { path: "summary.xlsx", rows: [["编号", "金额", "通过"], ["0012", 42, true]] });
+    expect(workbook.details).toMatchObject({ ok: true, verified: true });
+    const sheet = strFromU8(unzipSync(await fs.readFile(path.join(root, "summary.xlsx")))["xl/worksheets/sheet1.xml"]!);
+    expect(sheet).toContain('<c r="A2" t="inlineStr"><is><t xml:space="preserve">0012');
+    expect(sheet).toContain('<c r="B2"><v>42</v>');
+    expect(sheet).toContain('<c r="C2" t="b"><v>1</v>');
+  });
+  test("writes native Excel summary formulas and rejects unsupported references", async () => {
+    const root = await makeTemp();
+    const write = writeOfficeFileTool(root);
+    const summary = (operation: string, sheet: string, range = "B2:B5") => ({ formula: { operation, sheet, range } });
+    const sheets = [
+      { name: "总览", rows: [[summary("SUM", "O'Brien"), summary("COUNT", "O'Brien"), "=SUM(1,2)"]] },
+      { name: "O'Brien", rows: [["编号", "金额"], ["001", 12], ["002", 3.5], ["003", "5"], ["004", true]] },
+    ];
+    const result = await write.execute("formulas", { path: "summary.xlsx", sheets });
+    expect(result.details).toMatchObject({ ok: true, verified: true });
+    const files = unzipSync(await fs.readFile(path.join(root, "summary.xlsx")));
+    const workbook = strFromU8(files["xl/workbook.xml"]!);
+    const sheet = strFromU8(files["xl/worksheets/sheet1.xml"]!);
+    expect(workbook).toContain('<calcPr fullCalcOnLoad="1"/>');
+    expect(sheet).toContain('<f>SUM(&apos;O&apos;&apos;Brien&apos;!B2:B5)</f><v>15.5</v>');
+    expect(sheet).toContain('<f>COUNT(&apos;O&apos;&apos;Brien&apos;!B2:B5)</f><v>2</v>');
+    expect(sheet).toContain('<c r="C1" t="inlineStr"><is><t xml:space="preserve">=SUM(1,2)</t>');
+    for (const cell of [
+      summary("INDIRECT", "O'Brien"),
+      summary("SUM", "[external.xlsx]Sheet1"),
+      summary("SUM", "总览", "A1:B1"),
+      summary("SUM", "O'Brien", "B2:XFE10"),
+    ]) {
+      const bad = await write.execute("invalid", { path: "invalid.xlsx", sheets: [{ name: "总览", rows: [[cell]] }, sheets[1]] });
+      expect(bad.details).toMatchObject({ ok: false });
+    }
+    expect(await fs.readdir(root)).toEqual(["summary.xlsx"]);
+  });
+
   test("reads DOCX paragraph text inside the workspace", async () => {
     const root = await makeTemp();
     await writeZip(root, "brief.docx", {

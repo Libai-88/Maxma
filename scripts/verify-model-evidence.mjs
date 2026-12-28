@@ -8,7 +8,10 @@ import { zipSync, strToU8 } from "../bun-sidecar/node_modules/fflate";
 import { materialEvidenceTool } from "../bun-sidecar/src/tools/material-evidence";
 import { closeAgentStoreDbs } from "../bun-sidecar/src/store/agent-store";
 import { resolveDeckEvidence } from "../bun-sidecar/src/evidence/deck";
-import { compileDeckBrief } from "../web/src/lib/deckComposition";
+import { compileDeckBrief, deckDeliveryCheck } from "../web/src/lib/deckComposition";
+import { readOfficeFileTool, writeOfficeFileTool } from "../bun-sidecar/src/tools/office";
+import { readWorkbookSheet } from "../bun-sidecar/src/docintel/extract";
+import { verifyPromotionPackage } from "../bun-sidecar/src/tools/deck-promotion-package";
 
 const repo = path.resolve(import.meta.dir, "..");
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), "maxma-evidence-model-"));
@@ -18,8 +21,10 @@ const apiData = path.join(data, "api", "data");
 fs.mkdirSync(workspace);
 fs.mkdirSync(apiData, { recursive: true });
 
-const provider = "magpie";
-const model = "group/never-stuck";
+const officeUndo = process.argv.includes("--office-undo");
+const wuhanPromotion = process.argv.includes("--wuhan-promotion");
+const provider = officeUndo ? "office-test" : "magpie";
+const model = officeUndo ? "office-test-model" : wuhanPromotion ? "workbuddy/hy4.1-flash" : "group/never-stuck";
 const deckRecheck = process.argv.includes("--deck-recheck");
 const deckMode = deckRecheck || process.argv.includes("--deck");
 const draft = process.argv.find((arg) => /^--draft=(before|after)$/.test(arg))?.split("=")[1];
@@ -33,11 +38,34 @@ const env = { ...process.env, MAXMA_DATA_DIR: data, MAXMA_BUNDLE_DIR: repo, MAXM
   MAXMA_TEST_NO_BOOTSTRAP: "1",
   MAXMA_BUN_PORT: String(port), MAXMA_API_PORT: String(port), MAXMA_BUN_HOST: "127.0.0.1" };
 
-if (!deckRecheck) {
-  const providerFile = path.join(repo, "api", "data", "providers.yaml");
+let modelFixture;
+let modelCalls = 0;
+if (officeUndo) {
+  modelFixture = Bun.serve({ hostname: "127.0.0.1", port: 0, async fetch(req) {
+    if (new URL(req.url).pathname !== "/v1/chat/completions") return new Response(null, { status: 404 });
+    const input = await req.json();
+    const { content } = input.messages.at(-1);
+    const selection = JSON.parse(typeof content === "string" ? content : content.map((part) => part.text).join(""));
+    modelCalls++;
+    if (selection.format === "docx" && !selection.source?.includes(clause)) {
+      return new Response("Expected the selected PDF excerpt", { status: 400 });
+    }
+    const result = JSON.stringify({ value: selection.format === "xlsx" ? 94 : "决议已核对" });
+    const chunk = (delta, stop) => JSON.stringify({ id: "office-fixture", object: "chat.completion.chunk", model,
+      choices: [{ index: 0, delta, finish_reason: stop }] });
+    return new Response(`data: ${chunk({ role: "assistant", content: result }, null)}\n\ndata: ${chunk({}, "stop")}\n\ndata: [DONE]\n\n`,
+      { headers: { "content-type": "text/event-stream" } });
+  } });
+  fs.writeFileSync(path.join(apiData, "providers.yaml"), Bun.YAML.stringify({ providers: [{ id: provider, label: "Office 验收",
+    enabled: true, api_key: "local-office-fixture", base_url: modelFixture.url.origin + "/v1", provider_type: "openai-completions", models: [model] }] }));
+} else if (!deckRecheck) {
+  const providerDir = wuhanPromotion
+    ? path.join(repo, "dist", "electron-portable", "win-unpacked", "data", "api", "data")
+    : path.join(repo, "api", "data");
+  const providerFile = path.join(providerDir, "providers.yaml");
   const configured = Bun.YAML.parse(fs.readFileSync(providerFile, "utf8")).providers.find((item) => item.id === provider && item.enabled !== false);
   assert.ok(configured, "本地需要已启用的 Magpie 渠道");
-  fs.copyFileSync(path.join(repo, "api", "data", "credential.key"), path.join(apiData, "credential.key"));
+  fs.copyFileSync(path.join(providerDir, "credential.key"), path.join(apiData, "credential.key"));
   fs.writeFileSync(path.join(apiData, "providers.yaml"), Bun.YAML.stringify({ providers: [{
     ...configured, base_url: "http://127.0.0.1:3425/v1", models: [model],
   }] }));
@@ -70,8 +98,10 @@ const clause = "Expansion requires at least 90 confirmed orders.";
 const pdfPath = path.join(workspace, "policy.pdf");
 const sheetPath = path.join(workspace, "sales.xlsx");
 const notesPath = path.join(workspace, "meeting.md");
-fs.writeFileSync(pdfPath, pdf(["Pilot expansion policy", clause]));
-fs.writeFileSync(notesPath, "# 会议纪要\n\n运营组认为样本量偏小，建议暂缓扩大试点。\n");
+if (!wuhanPromotion) {
+  fs.writeFileSync(pdfPath, pdf(["Pilot expansion policy", clause]));
+  fs.writeFileSync(notesPath, "# 会议纪要\n\n运营组认为样本量偏小，建议暂缓扩大试点。\n");
+}
 
 function workbook(value, unrelated, row = 125) {
   const str = (ref, cell) => '<c r="' + ref + '" t="inlineStr"><is><t>' + cell + '</t></is></c>';
@@ -88,7 +118,7 @@ function workbook(value, unrelated, row = 125) {
       + '</sheetData></worksheet>'),
   });
 }
-fs.writeFileSync(sheetPath, workbook(86, 5));
+if (!wuhanPromotion) fs.writeFileSync(sheetPath, workbook(86, 5));
 
 let child, electron, observer, control, token;
 let backendLog = "";
@@ -319,8 +349,10 @@ try {
   await api("/api/onboarding/state", "PUT", { completed: true, preferences: { displayName: "证据验收", language: "zh-CN", workspace: "personal" } });
   const { root } = await api("/api/workspace/roots", "POST", { path: workspace });
   rootId = root.id;
-  await api("/api/doc-index/build", "POST", { root_id: root.id });
-  await waitFor(async () => (await api("/api/doc-index/search?q=Expansion&root_id=" + root.id)).hits.length > 0, "文档索引");
+  if (!officeUndo && !wuhanPromotion) {
+    await api("/api/doc-index/build", "POST", { root_id: root.id });
+    await waitFor(async () => (await api("/api/doc-index/search?q=Expansion&root_id=" + root.id)).hits.length > 0, "文档索引");
+  }
   const { session_id: id } = deckRecheck
     ? await api("/api/sessions/import", "POST", { cwd: workspace, name: "演示重查验收", content: JSON.stringify({
       type: "message", id: "fixture", parentId: null, timestamp: new Date().toISOString(),
@@ -334,7 +366,10 @@ try {
   observer.addEventListener("message", ({ data }) => {
     const event = JSON.parse(String(data));
     if (event.type === "hello") ready = true;
-    if (event.type === "tool_start") tools.push(event.payload.tool_name);
+    if (event.type === "tool_start") {
+      tools.push(event.payload.tool_name);
+      if (wuhanPromotion) console.log("[promotion]", event.payload.tool_name);
+    }
     if (event.type === "tool_end" && /^deck_compose/.test(event.payload?.tool_name)) {
       deckToolResults.push(String(event.payload.output ?? "").slice(0, 2500));
     }
@@ -362,8 +397,8 @@ try {
     stdio: ["ignore", "ignore", "inherit"],
   });
 
-  if (!deckRecheck) console.log("[evidence] 使用 Magpie " + model + " 生成试点决策简报");
-  if (!deckRecheck) await command("send_prompt", { text: (deckMode ? [
+  if (!deckRecheck && !officeUndo && !wuhanPromotion) console.log("[evidence] 使用 Magpie " + model + " 生成试点决策简报");
+  if (!deckRecheck && !officeUndo && !wuhanPromotion) await command("send_prompt", { text: (deckMode ? [
     "用本会话的三份已核验资料制作四页可编辑 PPT，主题是「是否扩大试点」。通过 tool_search 加载 deck_compose 和 deck_compose_finish。资料工作台已逐条保存证据，下面是精确的 source 对象，直接用于演示。不要联网、不要导出。",
     ...sources.map((source, index) => ["政策至少90单", "试点86单", "对照组96单", "运营组建议暂缓"][index] + " " + JSON.stringify({ source })),
     "deck_compose 的 evidence 和 points 每条使用上述 source 对象，不要加 materialId。",
@@ -378,7 +413,73 @@ try {
     "最后用两句正式的评审意见给出试点建议和依据，无需确认或写其他文件。",
   ]).join("\n") });
 
-  if (deckMode) {
+  if (wuhanPromotion) {
+    finished = false;
+    await command("send_prompt", { text: "做一个PPT宣传武汉理工大学" });
+    const exported = await waitFor(() => {
+      if (modelError) throw new Error(modelError);
+      if (!finished) return false;
+      const files = fs.readdirSync(workspace, { recursive: true }).filter((file) =>
+        file.endsWith(".pptx") && !path.basename(file).includes(".maxma-backup-"));
+      if (files.length !== 1) throw new Error(`预期一份实际导出，收到 ${files.length} 份`);
+      return path.join(workspace, files[0]);
+    }, "Workbuddy 完成宣传稿并导出", 720_000);
+    const { document } = await api("/api/docs/deck?session_id=" + encodeURIComponent(id));
+    const deck = document.payload;
+    assert.equal(deck.promotion, true, "自然需求必须进入宣传出稿链路");
+    assert.equal(deck.universityPromotion, true, "大学宣传必须经过地标题图和办学证据检查");
+    assert.deepEqual(deckDeliveryCheck(deck).blockers, []);
+    assert.ok(deck.slides[0]?.promotionDesign?.materialId, "封面必须有通过检查的题图");
+    assert.ok(new Set(deck.slides.flatMap((slide) => slide.promotionDesign ? [slide.promotionDesign.layout] : [])).size >= 3, "构图至少三种");
+    const bytes = fs.readFileSync(exported);
+    verifyPromotionPackage(bytes, deck);
+    const outputDir = path.join(repo, "artifacts", "wuhan-promotion-review");
+    const stableName = "武汉理工大学-Workbuddy.pptx";
+    const target = path.join(outputDir, fs.existsSync(path.join(outputDir, stableName))
+      ? `武汉理工大学-Workbuddy-${Date.now()}.pptx`
+      : stableName);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(target, bytes, { flag: "wx" });
+    await command("finish");
+    console.log(`[promotion] ${deck.slides.length} 页已通过实际 PPTX 导出检查 ${target}`);
+    console.log("[promotion] 封面主体：" + deck.slides[0].promotionDesign.subject + "；办学证据：" +
+      deck.slides.flatMap((slide) => slide.promotionDesign?.verifiedFact ?? []).join("、"));
+  } else if (officeUndo) {
+    const evidenceRoute = "/api/evidence?session_id=" + encodeURIComponent(id);
+    const pdfVersion = new Bun.CryptoHasher("sha256").update(fs.readFileSync(pdfPath)).digest("hex");
+    const originalClaim = await api("/api/evidence/capture-pdf?session_id=" + encodeURIComponent(id), "POST", {
+      rootId, path: "policy.pdf", page: 2, quote: clause, version: pdfVersion,
+    });
+    const office = writeOfficeFileTool(workspace);
+    assert.equal((await office.execute("fixture", { path: "memo.docx", content: "# 会议纪要\n决议待核对" })).details.ok, true);
+    const memo = path.join(workspace, "memo.docx");
+    const beforeMemo = fs.readFileSync(memo);
+    const beforeSheet = fs.readFileSync(sheetPath);
+    const sheetValue = () => readWorkbookSheet(fs.readFileSync(sheetPath), "华东")
+      ?.rows.find(({ number }) => number === 125)?.cells.find(({ reference }) => reference === "F125")?.value;
+    await command("office_edit", { format: "docx", file: "memo.docx", before: "决议待核对", after: "决议已核对", source: "policy.pdf" });
+    const editedMemo = await readOfficeFileTool(workspace).execute("verify", { path: "memo.docx" });
+    assert.match(editedMemo.content[0].text, /决议已核对/);
+    const linked = (await api(evidenceRoute)).claims.find(({ id }) => id !== originalClaim.id);
+    assert.deepEqual(linked?.references.map(({ path }) => path).sort(), ["memo.docx", "policy.pdf"]);
+    await command("office_undo", { format: "docx", before: "决议待核对" });
+    assert.deepEqual(fs.readFileSync(memo), beforeMemo);
+    assert.deepEqual((await api(evidenceRoute)).claims.map(({ id }) => id), [originalClaim.id]);
+    const excelEdit = { format: "xlsx", file: "sales.xlsx", before: "86", after: "94", cell: "F125", nextRows: true };
+    await command("office_edit", excelEdit);
+    assert.equal(sheetValue(), "94");
+    await command("office_undo", { format: "xlsx", before: "86", cell: "F125" });
+    assert.deepEqual(fs.readFileSync(sheetPath), beforeSheet);
+    await command("office_edit", excelEdit);
+    assert.equal(sheetValue(), "94");
+    const external = Buffer.from(workbook(101, 5));
+    fs.writeFileSync(sheetPath, external);
+    await command("office_undo", { conflict: true });
+    assert.deepEqual(fs.readFileSync(sheetPath), external);
+    assert.equal(modelCalls, 3, "只在生成三次预览时请求模型，确认和撤销不调用模型");
+    await command("finish");
+    console.log("[office-undo] Electron Word、Excel 可恢复精确原件；Word 撤销同步撤回改稿证据；外部更新后阻止撤销；应用和撤销零模型调用");
+  } else if (deckMode) {
     await verifyDeckIntegration(id);
   } else {
 
@@ -476,6 +577,7 @@ try {
   process.exitCode = 1;
 } finally {
   observer?.close();
+  modelFixture?.stop(true);
   control?.stop(true);
   kill(electron);
   kill(child);

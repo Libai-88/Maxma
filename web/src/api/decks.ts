@@ -13,6 +13,7 @@ export interface DeckExportResponse {
   bytes: number
   slides: number
   rootId: string | null
+  backupPath?: string | null
 }
 
 export interface DeckImportResponse {

@@ -30,7 +30,7 @@ import { useAnnotationStore } from '@/stores/annotations'
 import { joinAbsolute } from './workspaceFiles'
 import { OfficeSelectionEdit } from './OfficeSelectionEdit'
 import { evidenceApi } from '@/api/evidence'
-import { api } from '@/api'
+import { api, request } from '@/api'
 
 // CodeMirror 只在进入编辑态才加载，避免拖慢聊天主包。
 const FileEditor = lazy(() => import('./FileEditor').then((module) => ({ default: module.FileEditor })))
@@ -367,6 +367,10 @@ export function FilePreview({
   const [blobVersion, setBlobVersion] = useState('')
   const [officeEditing, setOfficeEditing] = useState(false)
   const [selectionNotice, setSelectionNotice] = useState<{ text: string; error?: boolean } | null>(null)
+  const [officeUndo, setOfficeUndo] = useState<{ sessionId: string; rootId: string; path: string; token: string; selection: OfficeSelection } | null>(null)
+  const [undoingOffice, setUndoingOffice] = useState(false)
+  const currentFile = useRef({ sessionId, rootId, activePath })
+  currentFile.current = { sessionId, rootId, activePath }
   const [savingPdf, setSavingPdf] = useState<AnnotationDraft | null>(null)
   const pdfRequest = useRef<AnnotationDraft | null>(null)
   const selectionRef = useRef(annotationDraft)
@@ -399,6 +403,25 @@ export function FilePreview({
   }, [activePath, rootId, sessionId, blob, sheetVersion])
 
   useEffect(() => { setSelectionNotice(null) }, [activePath, rootId, sessionId])
+
+  async function undoOfficeEdit() {
+    if (!officeUndo || undoingOffice || !active) return
+    const { token, sessionId: sid, rootId: root, path, selection } = officeUndo
+    const stillOpen = () => currentFile.current.sessionId === sid && currentFile.current.rootId === root && currentFile.current.activePath === path
+    setUndoingOffice(true)
+    try {
+      await request(`/sessions/${encodeURIComponent(sid)}/office-selection/restore`, {
+        method: 'POST', body: JSON.stringify({ token }),
+      })
+      setOfficeUndo((undo) => undo?.token === token ? null : undo)
+      onRefreshPreview(active, selection)
+      if (stillOpen()) setSelectionNotice({ text: '已恢复修改前的文件版本' })
+    } catch (error) {
+      if (stillOpen()) setSelectionNotice({ text: (error as Error).message, error: true })
+    } finally {
+      setUndoingOffice(false)
+    }
+  }
 
   function buildOfficeDraft(selection: OfficeSelection): AnnotationDraft | null {
     if (!active || (preview?.kind !== 'office' && preview?.kind !== 'xlsx') || !selection.text.trim()) return null
@@ -610,6 +633,10 @@ export function FilePreview({
         {!selectionNotice.error && <Check className="size-3.5 shrink-0 text-link" aria-hidden />}
         {selectionNotice.text}
       </p>}
+      {officeUndo && officeUndo.sessionId === sessionId && officeUndo.rootId === rootId && officeUndo.path === active.path &&
+        <Button size="xs" variant="ghost" disabled={undoingOffice} onClick={() => void undoOfficeEdit()}>
+          {undoingOffice ? '恢复中…' : '撤销本次 Office 改稿'}
+        </Button>}
       {annotationDraft && !officeEditing && (
         <AnnotationComposer
           title={annotationDraft.target.label}
@@ -628,7 +655,8 @@ export function FilePreview({
       {officeEditing && canEditSelection && reference?.kind === 'office' && sessionId && rootId && version && (
         <OfficeSelectionEdit sessionId={sessionId} rootId={rootId} path={active.path} version={version} selection={reference.selection}
           word={preview?.kind === 'office' && preview.format === 'docx'} close={() => setOfficeEditing(false)}
-          saved={() => {
+          saved={(token) => {
+            setOfficeUndo(token ? { sessionId, rootId, path: active.path, token, selection: reference.selection } : null)
             const sameSelection = selectionRef.current === annotationDraft
             if (sameSelection) {
               setOfficeEditing(false)

@@ -16,6 +16,7 @@ import { exportDeckToPptx } from "../../../bun-sidecar/src/tools/deck-pptx";
 import { importPptxToDeck } from "../../../bun-sidecar/src/tools/deck-import";
 import { normalizeDeckDoc } from "../../../bun-sidecar/src/deck/rules";
 import { deckDeliveryCheck } from "../../../web/src/lib/deckComposition";
+import { commitOfficeFile, snapshotOfficeFile } from "../../../bun-sidecar/src/tools/office-file";
 
 const MAX_DECK_JSON = 20 * 1024 * 1024;
 const MAX_PPTX_BYTES = 20 * 1024 * 1024;
@@ -122,27 +123,21 @@ export function createDeckRoutes(): Hono {
         const [blocker] = deckDeliveryCheck(candidate).blockers;
         if (blocker) return errorResponse(c, 400, "DECK_PREFLIGHT", `第 ${blocker.slideIndex + 1} 页 · ${blocker.message}`);
       }
-      const bytes = await exportDeckToPptx(
-        candidate ?? body.deck,
-        typeof body.session_id === "string" ? body.session_id : undefined,
-      );
       const resolved = resolveExportTarget(
         typeof body.root_id === "string" ? body.root_id : undefined,
         typeof body.path === "string" ? body.path : undefined,
         String(body.deck.title),
       );
+      const version = snapshotOfficeFile(resolved.target)?.version ?? null;
+      const bytes = await exportDeckToPptx(
+        candidate ?? body.deck,
+        typeof body.session_id === "string" ? body.session_id : undefined,
+      );
       fs.mkdirSync(path.dirname(resolved.target), { recursive: true });
-      const temp = `${resolved.target}.tmp-${process.pid}-${Date.now()}`;
-      fs.writeFileSync(temp, bytes);
-      try {
-        fs.renameSync(temp, resolved.target);
-      } catch (error) {
-        try { fs.rmSync(temp, { force: true }) } catch { /* best effort */ }
-        throw error;
-      }
+      const receipt = commitOfficeFile(resolved.target, version, bytes, c.req.raw.signal);
       return c.json({
         ok: true,
-        path: resolved.target,
+        ...receipt,
         filename: path.basename(resolved.target),
         bytes: bytes.length,
         slides: Array.isArray(body.deck.slides) ? body.deck.slides.length : 0,

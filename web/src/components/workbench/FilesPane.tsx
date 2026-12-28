@@ -303,7 +303,7 @@ export function FilesPane({ sessionId }: WorkbenchPaneProps) {
       : tab))
   }
 
-  async function loadPreview(entry: WorkspaceTreeEntry, force = false, selection?: OfficeSelection) {
+  async function loadPreview(entry: WorkspaceTreeEntry, force = false, selection?: OfficeSelection, fromWatch = false) {
     if (!force && previewsRef.current[entry.path]) return
     const root = activeRoot
     if (!root) return
@@ -312,10 +312,13 @@ export function FilesPane({ sessionId }: WorkbenchPaneProps) {
     previewSeqRef.current[entry.path] = seq
     const stale = () => epoch !== rootEpochRef.current || seq !== previewSeqRef.current[entry.path]
     const ext = extOf(entry.name)
-    if (force) disposePreview(previewsRef.current[entry.path])
-    const loading: PreviewData = { kind: 'loading' }
-    previewsRef.current = { ...previewsRef.current, [entry.path]: loading }
-    setPreviews(previewsRef.current)
+    const previous = previewsRef.current[entry.path]
+    if (!(fromWatch && previous?.kind === 'xlsx')) {
+      if (force) disposePreview(previous)
+      const loading: PreviewData = { kind: 'loading' }
+      previewsRef.current = { ...previewsRef.current, [entry.path]: loading }
+      setPreviews(previewsRef.current)
+    }
     try {
       if (IMAGE_EXT.has(ext) || ext === 'pdf') {
         const blob = await api.workspaceBlob(root.id, entry.path)
@@ -333,13 +336,17 @@ export function FilesPane({ sessionId }: WorkbenchPaneProps) {
         return
       }
       if (ext === 'xlsx') {
-        const row = Number(selection?.cell?.match(/\d+$/)?.[0])
-        const target = selection?.sheet && Number.isInteger(row) && row > 0
-          ? { sheet: selection.sheet, start: Math.floor((row - 1) / 100) * 100 + 1 }
+        const watchedSheet = fromWatch && previous?.kind === 'xlsx' ? previous : undefined
+        const focusedCell = selection?.cell ?? watchedSheet?.focusedCell
+        const sheetName = selection?.sheet ?? watchedSheet?.sheet.sheet
+        const row = Number(focusedCell?.match(/\d+$/)?.[0])
+        const target = sheetName && Number.isInteger(row) && row > 0
+          ? { sheet: sheetName, start: Math.floor((row - 1) / 100) * 100 + 1 }
           : undefined
         const sheet = await api.workspaceSheet(root.id, entry.path, target)
         if (stale()) return
-        previewsRef.current = { ...previewsRef.current, [entry.path]: { kind: 'xlsx', sheet, focusedCell: selection?.cell } }
+        if (fromWatch && previous?.kind === 'xlsx' && previous.sheet.version === sheet.version) return
+        previewsRef.current = { ...previewsRef.current, [entry.path]: { kind: 'xlsx', sheet, focusedCell } }
         setPreviews(previewsRef.current)
         return
       }
@@ -387,7 +394,7 @@ export function FilesPane({ sessionId }: WorkbenchPaneProps) {
     const nextTab: WorkspaceTreeEntry = { ...activeTab, size, mtime }
     setTabs((current) => current.map((tab) => tab.path === nextTab.path ? { ...tab, size, mtime } : tab))
     setStatPatch({ path: nextTab.path, size, mtime, token: Date.now() })
-    void loadPreview(nextTab, true)
+    void loadPreview(nextTab, true, undefined, true)
   }
 
   // 订阅键只取「根 + 文件路径」这两样：activeTab 是对象，size/mtime 一变就是新对象，

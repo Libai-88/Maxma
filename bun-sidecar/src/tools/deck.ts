@@ -5,6 +5,7 @@
  * DeckPane 执行，保证用户看到的页面、撤销栈与 Agent 操作天然一致。
  */
 import * as fs from "node:fs";
+import { commitOfficeFile, snapshotOfficeFile } from "./office-file";
 import * as path from "node:path";
 
 import type { MaxmaToolDescriptor, MaxmaToolResult } from "./descriptor";
@@ -53,6 +54,7 @@ export interface DeckToolContext {
   sessionId: string;
   cwd?: string;
   pathPolicy?: PathPolicy;
+  getSessionMessages?: () => unknown[];
   sendEvent: (sessionId: string, event: { type: string; payload: Record<string, unknown> }) => void;
 }
 
@@ -685,7 +687,7 @@ export function deckExportTool(context: DeckToolContext): MaxmaToolDescriptor {
       additionalProperties: false,
     },
     approval: "write",
-    async execute(_toolCallId, rawParams): Promise<MaxmaToolResult> {
+    async execute(_toolCallId, rawParams, signal): Promise<MaxmaToolResult> {
       const params = parseArgs(rawParams);
       try {
         const result = await deckCommand(context, "export", {}) as {
@@ -709,7 +711,6 @@ export function deckExportTool(context: DeckToolContext): MaxmaToolDescriptor {
             blockers,
           });
         }
-        const bytes = await exportDeckToPptx(result.deck, context.sessionId);
         const base = context.cwd || process.cwd();
         const fileName = `${safeExportName(result.suggestedName ?? result.deck.title)}.pptx`;
         const requested = typeof params.outputPath === "string" && params.outputPath.trim()
@@ -717,18 +718,13 @@ export function deckExportTool(context: DeckToolContext): MaxmaToolDescriptor {
           : path.join("deck-exports", fileName);
         const resolved = checkDeckPath(requested, base, "write", context.pathPolicy);
         const target = resolved.toLowerCase().endsWith(".pptx") ? resolved : `${resolved}.pptx`;
+        const version = snapshotOfficeFile(target)?.version ?? null;
+        const bytes = await exportDeckToPptx(result.deck, context.sessionId);
         fs.mkdirSync(path.dirname(target), { recursive: true });
-        const temp = `${target}.tmp-${process.pid}-${Date.now()}`;
-        fs.writeFileSync(temp, bytes);
-        try {
-          fs.renameSync(temp, target);
-        } catch (error) {
-          try { fs.rmSync(temp, { force: true }) } catch { /* ignore */ }
-          throw error;
-        }
+        const receipt = commitOfficeFile(target, version, bytes, signal);
         return text({
           ok: true,
-          path: target,
+          ...receipt,
           filename: path.basename(target),
           bytes: bytes.length,
           slides: Array.isArray(result.deck.slides) ? result.deck.slides.length : 0,

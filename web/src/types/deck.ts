@@ -79,11 +79,14 @@ export interface DeckShapeElement extends DeckElementBase {
   radius?: number
 }
 
+export interface DeckPhotoPosition { x: number; y: number }
+
 export interface DeckImageElement extends DeckElementBase {
   type: 'image'
   src: string
   alt: string
   fit: 'cover' | 'contain'
+  position?: DeckPhotoPosition
   radius?: number
   materialId?: string
 }
@@ -131,6 +134,7 @@ export interface DeckSlide {
   layoutWarnings?: string[]
   chartEvidence?: string
   gap?: DeckGap
+  promotionDesign?: { layout: 'poster' | 'editorial' | 'milestones' | 'statement'; subject?: string; materialId?: string; topic?: string; verifiedFact?: string }
 }
 
 export interface DeckDoc {
@@ -148,6 +152,9 @@ export interface DeckDoc {
   importWarnings?: string[]
   runbook?: RunbookState
   composed?: true
+  promotion?: true
+  universityPromotion?: true
+  promotionCoverage?: string[]
 }
 
 /** 图文版式的图片种子：只给语义，槽位由布局引擎算。 */

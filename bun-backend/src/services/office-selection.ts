@@ -1,14 +1,13 @@
-import { createHash, randomUUID } from 'node:crypto';
-import { readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { readWorkbookRows, readWorkbookSheet } from '../../../bun-sidecar/src/docintel/extract';
 import { editDocx, readDocxParagraphs } from '../../../bun-sidecar/src/tools/office-edit';
 import { editXlsx } from '../../../bun-sidecar/src/tools/office';
 import { columnName } from '../../../bun-sidecar/src/tools/ooxml';
 import { capturePassage, evidenceCellValue, normalizeQuote } from '../../../bun-sidecar/src/evidence/source';
+import { commitOfficeFile, officeFileVersion } from '../../../bun-sidecar/src/tools/office-file';
 
 export type OfficeTarget = { text: string; paragraphText?: string; sheet?: string; cell?: string };
 export type OfficeValue = string | number;
-export const officeVersion = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
+export const officeVersion = officeFileVersion;
 
 function coordinate(value: string) {
   const match = /^([A-Z]+)(\d+)$/.exec(value)!;
@@ -73,13 +72,6 @@ export function inspectOfficeSelection(bytes: Uint8Array, format: 'docx' | 'xlsx
     patch: (value: OfficeValue) => editXlsx(bytes, sheet!.name, cell, value, true) };
 }
 
-export function saveOfficeSelection(file: string, version: string, bytes: Uint8Array) {
-  const temp = `${file}.maxma-${randomUUID()}.tmp`;
-  try {
-    writeFileSync(temp, bytes, { flag: 'wx', mode: statSync(file).mode });
-    if (officeVersion(readFileSync(file)) !== version) throw new Error('文件已在外部修改，请重新打开文件后再改。');
-    renameSync(temp, file);
-  } finally {
-    try { unlinkSync(temp); } catch { /* renamed or no temporary file */ }
-  }
+export function saveOfficeSelection(file: string, version: string, bytes: Uint8Array, signal?: AbortSignal) {
+  return commitOfficeFile(file, version, bytes, signal);
 }

@@ -231,6 +231,77 @@ async function verifyDeckEvidence(win, command) {
   }
 }
 
+async function verifyOfficeEdit(win, command) {
+  const selector = (query) => `document.querySelector(${JSON.stringify(query)})`;
+  const label = (value, query = 'button') => `[...document.querySelectorAll(${JSON.stringify(query)})].find(node => node.textContent.trim() === ${JSON.stringify(value)})`;
+  async function until(expression, name) {
+    const deadline = Date.now() + 18000;
+    while (Date.now() < deadline) {
+      if (await js(win, expression).catch(() => false)) return;
+      await sleep(200);
+    }
+    const message = await js(win, `[...document.querySelectorAll('[role="alert"], [aria-label="Pi 局部改稿"]')].map(node => node.innerText).join(' | ') || document.body.innerText.slice(0, 950)`).catch(() => '');
+    throw new Error(`Office ${name}: ${message}`);
+  }
+  function click(expression, name) {
+    return until(`(() => { const node = ${expression}; if (!node || node.disabled || !node.getClientRects().length) return false; node.click(); return true; })()`, name);
+  }
+  const cell = selector(`[data-office-cell="${command.cell}"]`);
+  const content = command.format === 'docx' ? `${selector('.office-docx')}?.innerText` : `${cell}?.textContent`;
+  const has = (value) => `${content}?.includes(${JSON.stringify(value)})`;
+  const undo = label('撤销本次 Office 改稿');
+  if (command.action === 'office_undo') {
+    await click(undo, '撤销');
+    await until(command.conflict ? `document.querySelector('p[role="alert"]')?.textContent.includes('外部修改')` : has(command.before),
+      command.conflict ? '外部修改冲突' : '原稿回读');
+    return;
+  }
+  const pane = selector('[data-workbench-pane-switcher="true"]');
+  if (!(await js(win, `!!${pane}`))) await click(selector('button[aria-label="工作台"]'), '打开工作台');
+  if (!(await js(win, `!!document.querySelector('[role="tree"]')?.getClientRects().length`))) {
+    await click(pane, '面板菜单');
+    await click(selector('[role="dialog"] [data-workbench-pane="files"]'), '文件面板');
+  }
+  const file = `[...document.querySelectorAll('[role="treeitem"]')].find(node => [...node.children].some(child => child.textContent.trim() === ${JSON.stringify(command.file)}))`;
+  await click(file, '打开 ' + command.file);
+  if (command.nextRows && !(await js(win, `!!${cell}`))) {
+    await click(selector('button[aria-label="下一组行"]'), '下一组行');
+  }
+  await until(has(command.before), '读到原文');
+  if (command.format === 'docx') {
+    await until(`(() => {
+      const host = ${selector('.office-docx')};
+      const target = [...host.querySelectorAll('p')].find(node => node.textContent.includes(${JSON.stringify(command.before)}));
+      if (!target) return false;
+      const range = document.createRange(); range.selectNodeContents(target);
+      const selection = window.getSelection(); selection.removeAllRanges(); selection.addRange(range);
+      host.dispatchEvent(new MouseEvent('mouseup', { bubbles: true })); return true;
+    })()`, 'Word 选区');
+  } else await click(cell, 'Excel 单元格');
+  await click(label('Pi 局部改稿'), '打开改稿');
+  if (command.source) {
+    const source = selector('select[aria-label="选用 PDF 原文"]');
+    await until(`(() => {
+      const select = ${source};
+      const option = [...(select?.options ?? [])].find(item => item.textContent.startsWith(${JSON.stringify(command.source)} + ' · '));
+      if (!option) return false;
+      select.value = option.value;
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+      return true;
+    })()`, '选择 PDF 原文');
+  }
+  const instruction = selector('textarea[aria-label="Office 改稿要求"]');
+  await until(`(() => {
+    const box = ${instruction}; if (!box) return false;
+    Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype,'value').set.call(box,'改为指定值');
+    box.dispatchEvent(new Event('input',{bubbles:true})); return true;
+  })()`, '填入改稿要求');
+  await click(label('生成改稿预览'), '生成预览');
+  await click(label('确认写入'), '确认写入 ' + command.format);
+  await until(has(command.after), '改稿回读');
+  await until(`!!${undo}`, '撤销入口');
+}
+
 app.whenReady().then(async () => {
   const win = new BrowserWindow({
     show: true,
@@ -302,6 +373,7 @@ app.whenReady().then(async () => {
         else if (command.action === "collect") data = { ...(await collect(win)), consoleErrors: [...consoleErrors], consoleWarnings: [...consoleWarnings] };
         else if (command.action === "evidence_verify") await verifyEvidence(win, command);
         else if (command.action === "deck_evidence_verify") data = await verifyDeckEvidence(win, command);
+        else if (command.action === "office_edit" || command.action === "office_undo") await verifyOfficeEdit(win, command);
         else if (command.action === "deck_draft_capture") data = await verifyDeckEvidence(win, { ...command, stage: "capture" });
         await ctrl("/result", { method: "POST", body: JSON.stringify({ seq: command.seq, ok: true, data }) });
         if (command.action === "finish") {

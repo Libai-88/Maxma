@@ -125,6 +125,16 @@ describe("演示文稿导出/导入路由", () => {
     const media = Object.entries(unzipSync(bytes)).filter(([name]) => /^ppt\/media\/.+\.png$/.test(name));
     expect(media).toHaveLength(1);
     expect(Buffer.from(media[0]![1]).equals(png)).toBe(true);
+    const replacement = await call(app, "/api/decks/export", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ deck: deckPayload("更新后的复盘"), root_id: root.id, path: path.relative(workspaceDir, body.path) }),
+    });
+    expect(replacement.status).toBe(200);
+    const receipt = await replacement.json() as { backupPath: string; verified: boolean };
+    expect(receipt.verified).toBe(true);
+    expect(fs.readFileSync(receipt.backupPath)).toEqual(bytes);
+    expect(fs.readFileSync(body.path)).not.toEqual(bytes);
   });
 
   test("拒绝路径穿越到工作区外", async () => {

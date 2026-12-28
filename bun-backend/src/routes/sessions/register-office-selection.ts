@@ -3,7 +3,8 @@ import { extname } from 'node:path';
 import { resolvePiModel } from '../../../../bun-sidecar/src/kernel/model';
 import { capturePassage, parseSource, readSnapshot } from '../../../../bun-sidecar/src/evidence/source';
 import type { Passage } from '../../../../bun-sidecar/src/evidence/source';
-import { listEvidenceClaims, saveEvidenceClaims } from '../../../../bun-sidecar/src/evidence/store';
+import { deleteEvidenceClaim, listEvidenceClaims, saveEvidenceClaims } from '../../../../bun-sidecar/src/evidence/store';
+import { restoreOfficeFile, type OfficeFileReceipt } from '../../../../bun-sidecar/src/tools/office-file';
 import { openAgentStoreDb } from '../../../../bun-sidecar/src/store/agent-store';
 import { requestIsLoopback } from '../../middleware/loopback';
 import { evidenceFile, reconcileEvidence } from '../../services/evidence';
@@ -24,6 +25,8 @@ const newEvidenceId = () => randomUUID().replaceAll('-', '').slice(0, 24);
 
 export function registerOfficeSelection({ app, deps }: SessionsRouteCtx) {
   const proposals = new Map<string, Proposal>();
+  const writing = new Set<string>();
+  const applied = new Map<string, { proposal: Proposal; receipt: OfficeFileReceipt; restored?: OfficeFileReceipt }>();
   app.post('/api/sessions/:sessionId/office-selection/:action', async (c) => {
     if (!requestIsLoopback(c)) return c.json({ detail: '文件改稿仅支持本机操作。' }, 403);
     const sid = c.req.param('sessionId');
@@ -31,11 +34,32 @@ export function registerOfficeSelection({ app, deps }: SessionsRouteCtx) {
     if (!session) return c.json({ detail: '会话不存在。' }, 404);
     const body = await c.req.json().catch(() => null);
     const action = c.req.param('action');
+    if (action === 'restore') {
+      const token = typeof body?.token === 'string' ? body.token : '';
+      const record = applied.get(token);
+      if (!record || record.proposal.sid !== sid) return c.json({ detail: '无法识别这次文件修改。' }, 404);
+      try {
+        const { rootId, path, reference } = record.proposal;
+        if (evidenceFile(getWorkspaceRoot(rootId), path) !== record.receipt.path) return c.json({ detail: expired }, 409);
+        if (!record.restored) {
+          record.restored = restoreOfficeFile(record.receipt);
+        }
+        if (reference) deleteEvidenceClaim(sid, token);
+        void reconcileEvidence(sid).catch(() => {});
+        return c.json({ ok: true, version: record.restored.version });
+      } catch (error) {
+        return c.json({ detail: (error as Error).message }, 409);
+      }
+    }
     if (action === 'apply') {
       const token = typeof body?.token === 'string' ? body.token : '';
+      const prior = applied.get(token);
+      if (prior?.proposal.sid === sid && !prior.restored) return c.json({ ok: true, version: prior.receipt.version,
+        ...(prior.receipt.backupPath ? { undoToken: token } : {}) });
       const proposal = proposals.get(token);
       if (!proposal || proposal.sid !== sid || proposal.expires < Date.now()) return c.json({ detail: expired }, 409);
-      proposals.delete(token);
+      if (writing.has(token)) return c.json({ detail: '这次改稿正在写入，请稍后重试。' }, 409);
+      writing.add(token);
       try {
         const { rootId, path, version, target, after, format, reference } = proposal;
         const file = evidenceFile(getWorkspaceRoot(rootId), path);
@@ -45,6 +69,7 @@ export function registerOfficeSelection({ app, deps }: SessionsRouteCtx) {
         if (version !== snapshot.version) return c.json({ detail: expired }, 409);
         const selection = inspectOfficeSelection(snapshot.bytes, format, target, 'apply');
         const bytes = selection.patch(after);
+        let receipt: OfficeFileReceipt;
         if (pdf) {
           let passage: Passage | undefined;
           if (selection.paragraph) {
@@ -55,19 +80,24 @@ export function registerOfficeSelection({ app, deps }: SessionsRouteCtx) {
           const nextVersion = officeVersion(bytes);
           const pdfFile = evidenceFile(getWorkspaceRoot(pdf.rootId), pdf.path);
           if ((await readSnapshot(pdfFile)).version !== pdf.version) return c.json({ detail: expired }, 409);
-          openAgentStoreDb().transaction(() => {
+          receipt = openAgentStoreDb().transaction(() => {
             saveEvidenceClaims(sid, [{ id: token, text: (format === 'docx' && passage ? passage.excerpt : `${path} · ${selection.location} · ${selection.display(after)}`).slice(0, 1000), confirmed: false, references: [
               { id: newEvidenceId(), rootId: pdf.rootId, path: pdf.path, baseline: pdf.current!, current: pdf.current,
                 baselineVersion: pdf.version, version: pdf.version, reason: null },
               ...(passage ? [{ id: newEvidenceId(), rootId, path, baseline: passage, current: passage, baselineVersion: nextVersion, version: nextVersion, reason: null }] : []),
             ] }]);
-            saveOfficeSelection(file, version, bytes);
+            return saveOfficeSelection(file, version, bytes, c.req.raw.signal);
           }).immediate();
-        } else saveOfficeSelection(file, version, bytes);
+        } else receipt = saveOfficeSelection(file, version, bytes, c.req.raw.signal);
+        proposals.delete(token);
+        applied.set(token, { proposal, receipt });
+        if (applied.size > 64) applied.delete(applied.keys().next().value!);
         void reconcileEvidence(sid).catch(() => {});
-        return c.json({ ok: true });
+        return c.json({ ok: true, version: receipt.version, ...(receipt.backupPath ? { undoToken: token } : {}) });
       } catch (error) {
         return c.json({ detail: (error as Error).message }, 409);
+      } finally {
+        writing.delete(token);
       }
     }
     if (action !== 'propose') return c.json({ detail: '未知操作。' }, 404);

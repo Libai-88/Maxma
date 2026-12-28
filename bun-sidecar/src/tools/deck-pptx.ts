@@ -5,6 +5,10 @@
  * 文本框、形状、图片、表格、图表都落成 PowerPoint 原生对象，文字可继续编辑。
  */
 import PptxGenJS from "pptxgenjs";
+import { normalizePhotoPosition, photoCrop, photoSize } from "../../../web/src/lib/deckPhoto";
+import { normalizeDeckDoc } from "../../../web/src/lib/deckLayouts";
+import { deckDeliveryCheck } from "../../../web/src/lib/deckComposition";
+import { verifyPromotionPackage } from "./deck-promotion-package";
 
 import { sanitizePptxPackage } from "./pptx";
 import { loadMaterialImage } from "./material";
@@ -186,6 +190,18 @@ async function addImageElement(
   const w = inch(clamp(element.width, 300, 8, 4000));
   const h = inch(clamp(element.height, 180, 8, 4000));
   const fit = element.fit === "contain" ? "contain" : "cover";
+  const position = fit === "cover" ? normalizePhotoPosition(element.position) : undefined;
+  const size = position && photoSize(src);
+  const crop = size && size.width && size.height && position ? photoCrop(size.width, size.height, w, h, position) : null;
+  if (crop && size) {
+    const scale = w / crop.width;
+    slide.addImage({
+      data: src.slice(5), x, y, w: size.width * scale, h: size.height * scale,
+      sizing: { type: "crop", x: crop.x * scale, y: crop.y * scale, w, h },
+      ...(element.rotation ? { rotate: clamp(element.rotation, 0, -360, 360) } : {}),
+    } as never);
+    return;
+  }
   slide.addImage({
     data: src.slice(5),
     x, y, w, h,
@@ -269,6 +285,11 @@ function addChartElement(pptx: PptxGenJS, slide: PptxGenJS.Slide, element: DeckE
 export async function exportDeckToPptx(rawDeck: unknown, sessionId?: string): Promise<Buffer> {
   if (!rawDeck || typeof rawDeck !== "object" || Array.isArray(rawDeck)) throw new Error("演示文稿数据格式不正确");
   const deck = rawDeck as DeckLike;
+  const promotion = (rawDeck as { promotion?: boolean }).promotion === true ? normalizeDeckDoc(rawDeck) : undefined;
+  if (promotion) {
+    const [issue] = deckDeliveryCheck(promotion).blockers;
+    if (issue) throw new Error(`第 ${issue.slideIndex + 1} 页：${issue.message}`);
+  }
   const slides = Array.isArray(deck.slides) ? deck.slides.slice(0, MAX_SLIDES) : [];
   if (slides.length === 0) throw new Error("演示文稿至少需要一张幻灯片");
   const aspect = deck.aspect === "4:3" ? "4:3" : "16:9";
@@ -299,5 +320,7 @@ export async function exportDeckToPptx(rawDeck: unknown, sessionId?: string): Pr
     if (typeof rawSlide.notes === "string" && rawSlide.notes.trim()) slide.addNotes(rawSlide.notes.slice(0, 5000));
   }
   const data = await pptx.write({ outputType: "nodebuffer" }) as Buffer;
-  return Buffer.from(sanitizePptxPackage(new Uint8Array(data)));
+  const bytes = sanitizePptxPackage(new Uint8Array(data));
+  if (promotion) verifyPromotionPackage(bytes, promotion);
+  return Buffer.from(bytes);
 }

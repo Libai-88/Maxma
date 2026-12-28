@@ -32,7 +32,7 @@ function changedText(before: string, after: string) {
 
 export function OfficeSelectionEdit({ sessionId, rootId, path, version, selection, word, close, saved }: {
   sessionId: string; rootId: string; path: string; version: string; selection: OfficeSelection; word: boolean
-  close: () => void; saved: () => void
+  close: () => void; saved: (undoToken?: string) => void
 }) {
   const [instruction, setInstruction] = useState('')
   const [busy, setBusy] = useState<'generate' | 'apply' | null>(null)
@@ -97,12 +97,11 @@ export function OfficeSelectionEdit({ sessionId, rootId, path, version, selectio
     if (!proposal || busy) return
     setBusy('apply'); setError('')
     try {
-      await request(`/sessions/${encodeURIComponent(sessionId)}/office-selection/apply`, {
+      const result = await request<{ undoToken?: string }>(`/sessions/${encodeURIComponent(sessionId)}/office-selection/apply`, {
         method: 'POST', body: JSON.stringify({ token: proposal.token }),
       })
-      saved()
+      saved(result.undoToken)
     } catch (error) {
-      setProposal(null)
       setError((error as Error).message)
     } finally { setBusy(null) }
   }

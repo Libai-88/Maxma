@@ -16,7 +16,7 @@ import { applyDeckOperations, type DeckApplyResult } from '@/lib/deckOperations'
 import { auditDeck } from '@/lib/deckAudit'
 import { exportRubricBlockers } from '@/lib/deckRubric'
 import { deckDeliveryCheck } from '@/lib/deckComposition'
-import { renderDeckSlides } from '@/lib/deckSnapshot'
+import { inspectDeckPhoto, renderDeckSlides, verifyPromotionRender } from '@/lib/deckSnapshot'
 import { iconPngDataUrl, searchDeckIcons } from '@/lib/deckIcons'
 import { deckTheme } from '@/lib/deckThemes'
 import {
@@ -203,19 +203,29 @@ async function executeDeckAgentAction(
       : {}
     if (action === 'compose-preview') {
       const base = compositionBase(controller.getDeck())
+      if (Array.isArray(rawArgs.assetIds)) {
+        const ids = [...new Set(rawArgs.assetIds.filter((id): id is string => typeof id === 'string' && /^mat_[a-z0-9]{1,32}$/.test(id)))].slice(0, 48)
+        const profiles: Record<string, Awaited<ReturnType<typeof inspectDeckPhoto>>> = {}
+        for (let i = 0; i < ids.length; i += 4) await Promise.all(ids.slice(i, i + 4).map(async (id) => {
+          profiles[id] = await inspectDeckPhoto(id).catch(() => ({ unavailable: true }))
+        }))
+        return { ok: true, result: { base, profiles } }
+      }
       const candidate = normalizeDeckDoc(rawArgs.deck)
       const indexes = candidate.slides.flatMap((slide, index) => slide.hidden ? [] : [index])
       const preferred = new Set(Array.isArray(rawArgs.images) ? rawArgs.images.slice(0, 2) : [])
       const rendered: number[] = []
+      const blank: number[] = []
       const images: Awaited<ReturnType<typeof renderDeckSlides>> = []
       for (let i = 0; i < indexes.length; i += 6) {
         try {
-          const batch = await renderDeckSlides(candidate, indexes.slice(i, i + 6), 0.5)
+          const batch = await renderDeckSlides(candidate, indexes.slice(i, i + 6), 0.5, { inspect: candidate.promotion })
           rendered.push(...batch.map(({ index }) => index + 1))
+          blank.push(...batch.filter((page) => page.blank).map(({ index }) => index + 1))
           images.push(...batch.filter(({ index }) => preferred.has(index)))
         } catch { /* the report still contains static findings and the actual render coverage */ }
       }
-      return { ok: true, result: { base, rendered, images } }
+      return { ok: true, result: { base, rendered, blank, images } }
     }
     if (action === 'compose-publish' && JSON.stringify(compositionBase(controller.getDeck())) !== JSON.stringify(rawArgs.base)) {
       return { ok: false, error: '生成期间演示已修改，已保留原稿' }
@@ -400,6 +410,7 @@ async function executeDeckAgentAction(
     if (action === 'export') {
       const snapshot = controller.exportSnapshot()
       const report = deckDeliveryCheck(snapshot.deck)
+      if (!report.blockers.length) await verifyPromotionRender(snapshot.deck)
       const designReview = auditDeck(snapshot.deck)
       const rubricBlockers = exportRubricBlockers(designReview.issues)
       const RunbookBlockers = snapshot.deck.composed ? [] : exportBlockers(snapshot.deck.runbook, snapshot.deck.revision, rubricBlockers)

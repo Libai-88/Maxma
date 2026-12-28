@@ -27,6 +27,8 @@ import {
 import { deckColor, deckTheme, isDeckThemeId, stripHash } from './deckThemes'
 import { normalizeRunbookState } from './runbook'
 import { isValidDeckImageSrc, layoutSlide } from './deckLayoutEngine'
+import { normalizePhotoPosition } from './deckPhoto'
+import { promotionLayouts, type PromotionLayout } from './deckPromotion'
 import { readDeckGap, refreshGapText } from './deckEvidenceLayouts'
 
 const ALIGN_SET = new Set<DeckTextAlign>(['left', 'center', 'right'])
@@ -159,6 +161,7 @@ export function normalizeDeckElement(raw: unknown, theme: DeckTheme, index = 0):
       src,
       alt: clip(record.alt, 200),
       fit: record.fit === 'contain' ? 'contain' : 'cover',
+      position: normalizePhotoPosition(record.position),
       ...(typeof record.radius === 'number' ? { radius: num(record.radius, 0, 0, 200) } : {}),
       ...(typeof record.materialId === 'string' && record.materialId.trim() ? { materialId: record.materialId.trim().slice(0, 160) } : {}),
     }
@@ -235,6 +238,7 @@ function normalizeSlide(raw: unknown, theme: DeckTheme): DeckSlide | null {
       .map((item) => item.slice(0, 300))
     : []
   const gap = record.layout === 'key-gap' ? readDeckGap(record.gap) : undefined
+  const design = record.promotionDesign as { layout?: PromotionLayout; subject?: unknown; materialId?: unknown; topic?: unknown; verifiedFact?: unknown } | undefined
   const slide: DeckSlide = {
     id: typeof record.id === 'string' && /^[A-Za-z0-9_-]{3,80}$/.test(record.id) ? record.id : newId('slide'),
     layout: clip(record.layout, 40, 'blank'),
@@ -243,6 +247,10 @@ function normalizeSlide(raw: unknown, theme: DeckTheme): DeckSlide | null {
     notes: clip(record.notes, 5000),
     ...(typeof record.chartEvidence === 'string' && record.chartEvidence.length <= 4000 ? { chartEvidence: record.chartEvidence } : {}),
     ...(record.hidden === true ? { hidden: true } : {}),
+    ...(design?.layout && promotionLayouts.includes(design.layout) ? { promotionDesign: {
+      layout: design.layout, subject: clip(design.subject, 120), materialId: clip(design.materialId, 80), topic: clip(design.topic, 120),
+      ...(typeof design.verifiedFact === 'string' ? { verifiedFact: clip(design.verifiedFact, 120) } : {}),
+    } } : {}),
     ...(layoutWarnings.length > 0 ? { layoutWarnings } : {}),
     ...(gap ? { gap } : {}),
   }
@@ -274,6 +282,11 @@ export function normalizeDeckDoc(raw: unknown): DeckDoc {
     createdAt,
     updatedAt,
     ...(record.composed === true ? { composed: true } : {}),
+    ...(record.promotion === true ? { promotion: true } : {}),
+    ...(record.promotion === true && record.universityPromotion === true ? { universityPromotion: true } : {}),
+    ...(record.promotion === true && Array.isArray(record.promotionCoverage) ? {
+      promotionCoverage: record.promotionCoverage.slice(0, 4).map((topic) => clip(topic, 120)).filter(Boolean),
+    } : {}),
     ...(typeof record.sourcePath === 'string' && record.sourcePath.trim() ? { sourcePath: record.sourcePath.slice(0, 1024) } : {}),
     ...(Array.isArray(record.importWarnings)
       ? { importWarnings: record.importWarnings.filter((item): item is string => typeof item === 'string').slice(0, 20).map((item) => item.slice(0, 300)) }

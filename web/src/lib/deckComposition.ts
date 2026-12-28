@@ -1,8 +1,12 @@
-import type { DeckChartElement, DeckDoc, DeckEvidenceBinding, DeckEvidencePointer, DeckSlideSeed } from '@/types/deck'
+import type { DeckChartElement, DeckDoc, DeckEvidenceBinding, DeckEvidencePointer, DeckPhotoPosition, DeckSlideSeed } from '@/types/deck'
 import { buildDeckFromCreate } from './deckCreate'
-import { preflightDeck } from './deckPreflight'
+import { preflightDeck, type DeckPreflightIssue } from './deckPreflight'
 import { extractClaimNumbers } from './deckRubric'
 import { readDeckGap, verifiedThreshold } from './deckEvidenceLayouts'
+import { deckPhotoElements, normalizePhotoPosition, photoSize, pickDeckPhoto, type PhotoAsset } from './deckPhoto'
+import { deckTheme } from './deckThemes'
+import { hasUniversityCoverIdentity, isUniversityPromotion, promotionIssues, promotionLayouts, promotionMilestones,
+  promotionStatement, promotionSubjectMatches, universityAcademicFact, type PromotionLayout } from './deckPromotion'
 
 export interface DeckEvidence {
   materialId?: string
@@ -24,7 +28,8 @@ export interface DeckPageBrief {
   metric?: string
   points?: DeckPoint[]
   gap?: { actualLabel: string; target: number; targetSource: DeckEvidencePointer }
-  image?: { materialId: string; caption: string }
+  image?: { materialId: string; caption: string; focus?: DeckPhotoPosition; alternatives?: Array<{ materialId: string; caption: string }> }
+  design?: { layout: PromotionLayout; subject?: string; topic?: string }
 }
 
 export interface DeckBrief {
@@ -32,6 +37,8 @@ export interface DeckBrief {
   audience: string
   objective: string
   themeId?: string
+  profile?: 'promotion'
+  coverage?: string[]
   pages: DeckPageBrief[]
 }
 
@@ -40,6 +47,7 @@ interface Material {
   title: string
   content: string
   source: string
+  summary?: string
 }
 
 const tidy = (text: string) => text.trim().replace(/\s+/g, ' ')
@@ -83,10 +91,16 @@ function period(label: string): number | undefined {
   return undefined
 }
 
-export function compileDeckBrief(brief: DeckBrief, lookup: (id: string) => Material | null, resolve?: DeckEvidenceResolver) {
+export function compileDeckBrief(brief: DeckBrief, lookup: (id: string) => Material | null, resolve?: DeckEvidenceResolver,
+  profiles?: Readonly<Record<string, Partial<PhotoAsset>>>) {
   const diagnostics: Array<{ page: number; message: string }> = []
   const links: Array<{ title: DeckEvidenceBinding[]; chart: DeckEvidenceBinding[]; extras: Map<string, DeckEvidenceBinding[]> }> = []
   const titles = new Set<string>()
+  const photos = new Map<number, { pick: NonNullable<ReturnType<typeof pickDeckPhoto>>; caption: string; focus?: DeckPhotoPosition; cover: boolean }>()
+  const promotion = brief.profile === 'promotion'
+  const university = promotion && isUniversityPromotion(brief.title)
+  const usedPromotionPhotos = new Set<string>()
+  const academicFacts = new Map<number, string>()
   let previousImage = ''
   const seeds = brief.pages.map((page, index): DeckSlideSeed => {
     const warn = (message: string) => diagnostics.push({ page: index + 1, message })
@@ -98,6 +112,7 @@ export function compileDeckBrief(brief: DeckBrief, lookup: (id: string) => Mater
     if (rawBullets.length > 4 || rawBullets.some((bullet) => bullet.length > 64)) warn('文字密度偏高，请删减至四条简短要点')
     const bullets = rawBullets.slice(0, 4)
     const references = new Set<string>()
+    const verifiedExcerpts: string[] = []
     const bindings = { title: [] as DeckEvidenceBinding[], chart: [] as DeckEvidenceBinding[], extras: new Map<string, DeckEvidenceBinding[]>() }
     links.push(bindings)
     const fromSource = (evidence: DeckEvidence) => {
@@ -110,6 +125,7 @@ export function compileDeckBrief(brief: DeckBrief, lookup: (id: string) => Mater
       const excerpt = tidy(evidence.excerpt)
       if (material?.kind !== 'text' || !excerpt || !tidy(material.content).includes(excerpt)) return false
       references.add(`${material.source || material.title || evidence.materialId} · ${excerpt}`)
+      verifiedExcerpts.push(excerpt)
       return true
     }
     let missingEvidence = false
@@ -117,8 +133,14 @@ export function compileDeckBrief(brief: DeckBrief, lookup: (id: string) => Mater
     for (const item of page.evidence ?? []) {
       if (item.source) {
         const source = fromSource(item)
+        if (university && item.excerpt && !tidy(source.currentBinding.excerpt).includes(tidy(item.excerpt))) {
+          // An exact excerpt in the session material can stand on its own as a source note.
+          if (!validEvidence(item)) warn('引用定位的原文与给定摘录不一致，请重新定位并引用实际原文')
+          continue
+        }
         if (bindings.title.some((link) => link.claimId === source.binding.claimId && link.referenceId === source.binding.referenceId)) continue
         bindings.title.push(source.binding)
+        verifiedExcerpts.push(source.currentBinding.excerpt)
         if (source.claimText) {
           const entry = proof.get(source.binding.claimId) ?? { text: tidy(source.claimText), evidence: [] }
           entry.evidence.push(source.binding)
@@ -153,6 +175,50 @@ export function compileDeckBrief(brief: DeckBrief, lookup: (id: string) => Mater
         (point.source || (hasMeasure(point.excerpt ?? '', point, metric) && validEvidence(point))))
     const base: DeckSlideSeed = { title, bullets }
     const finish = (seed: DeckSlideSeed) => ({ ...base, ...seed, notes: [...references].map((ref) => `来源 · ${ref}`).join('\n') })
+    const design = promotion ? page.design : undefined
+    if (university && index > 0 && index < brief.pages.length - 1) {
+      const fact = universityAcademicFact([title, ...bullets], verifiedExcerpts)
+      if (fact) academicFacts.set(index, fact)
+    }
+    if (design?.layout === 'statement') return finish({ layout: index === brief.pages.length - 1 ? 'closing' : 'blank' })
+    if (design?.layout === 'milestones' && !page.image) return finish({ layout: 'steps' })
+    if ((!points.length && !page.gap && page.image && (page.kind === 'cover' || page.kind === 'image')) ||
+      (page.image && design && ['poster', 'editorial', 'milestones'].includes(design.layout))) {
+      const cover = design ? design.layout === 'poster' : page.kind === 'cover'
+      const focus = normalizePhotoPosition(page.image.focus)
+      const choices = [page.image, ...(page.image.alternatives ?? []).slice(0, 7)].flatMap(({ materialId, caption }) => {
+        const material = lookup(materialId)
+        const size = material?.kind === 'image' && photoSize(material.content)
+        const scan = profiles?.[materialId]
+        return size && /^mat_[a-z0-9]{1,32}$/.test(materialId) && caption?.trim() &&
+          (!promotion || (scan && !scan.unavailable && (!cover || !scan.darkField) &&
+            promotionSubjectMatches(design?.subject ?? '', [title, ...bullets, ...(cover ? [caption] : [])].join(' '), material)))
+          ? [{ ...scan, id: materialId, ...size, caption: tidy(caption), source: material.source, content: material.content }] : []
+      })
+      const recent = [...photos.entries()].filter(([pageIndex]) => index - pageIndex <= 2).map(([, { pick }]) => ({
+        id: pick.asset.id, heading: pick.heading,
+      }))
+      const distinct = promotion ? choices.filter(({ content }) => !usedPromotionPhotos.has(content)) : choices
+      const eligible = university && cover ? distinct.filter(({ id }) => {
+        const material = lookup(id)
+        return material && hasUniversityCoverIdentity(material)
+      }) : distinct
+      const pick = pickDeckPhoto(eligible, recent, eligible.length === 1 && eligible[0]?.id === page.image.materialId ? focus : undefined, false, cover ? 16 / 9 : 550 / 526)
+      const selected = eligible.find(({ id }) => id === pick?.asset.id)
+      if (pick && selected) {
+        if (promotion) usedPromotionPhotos.add(selected.content)
+        if (selected.source) references.add(`${selected.caption} · ${selected.source}（版面裁切）`)
+        photos.set(index, { pick, caption: selected.caption, focus: selected.id === page.image.materialId ? focus : undefined, cover })
+        previousImage = selected.id
+        return finish({ layout: cover ? 'image-cover' : 'image-right',
+          image: { src: `material://${selected.id}`, materialId: selected.id, caption: selected.caption, fit: 'cover' } })
+      }
+      if (university && cover) warn('大学封面须选用资料标题或摘要明确标出校门、广场、图书馆等可辨识主体的清晰照片。')
+      else if (promotion && choices.length > eligible.length) warn('候选主图与前页重复，请改用同题材的其他照片或换成有证据的文字页。')
+      else warn(promotion ? '主图未通过构图或素材核对。使用清晰原图，题图主题须同时出现在页面文字和材料的标题或摘要中，封面使用曝光充足的照片。' :
+        '候选主图不可用或分辨率不足，请提供至少 960 × 540 的清晰原图')
+      return finish({ layout: cover ? 'cover' : 'bullets' })
+    }
     if (page.gap) {
       const gap = readDeckGap({ actualLabel: page.gap.actualLabel, target: page.gap.target, metric, unit })
       const actual = bindings.chart.find((item) => item.point === gap?.actualLabel)
@@ -211,17 +277,32 @@ export function compileDeckBrief(brief: DeckBrief, lookup: (id: string) => Mater
     return finish({ layout, ...(layout === 'cover' ? { subtitle: brief.audience } : {}) })
   })
   const base = buildDeckFromCreate({ title: brief.title, themeId: brief.themeId ?? 'paper', slides: seeds })
-  const deck: DeckDoc = { ...base, composed: true, slides: base.slides.map((slide, index) => {
+  const deck: DeckDoc = { ...base, composed: true, ...(promotion ? { promotion: true, promotionCoverage: brief.coverage?.slice(0, 4) } : {}),
+    ...(university ? { universityPromotion: true } : {}), slides: base.slides.map((slide, index) => {
     const chart = slide.elements.find((item) => item.type === 'chart')
     const binding = links[index]!
     if (!chart && binding.chart.length) binding.title.push(...binding.chart.map(({ point: _point, ...source }) => source))
-    const elements = slide.elements.map((element) => {
+    const photo = photos.get(index)
+    const design = promotion ? brief.pages[index]?.design : undefined
+    const { title = '', bullets = [] } = seeds[index]!
+    const theme = deckTheme(base.themeId)
+    const composed = design?.layout === 'milestones' ? promotionMilestones(title, bullets.slice(0, 3), theme,
+      photo ? { asset: photo.pick.asset, caption: photo.caption } : undefined)
+      : design?.layout === 'statement' ? promotionStatement(title, bullets[0] ?? '', theme)
+      : photo ? deckPhotoElements({ ...photo, title, subtitle: bullets[0] ?? '', bullets, theme,
+        ...(design?.layout === 'poster' && design.subject ? { coverCredit: photo.caption.includes(design.subject) ? photo.caption : `${design.subject} · ${photo.caption}` } : {}),
+      }) : slide.elements
+    const elements = composed.map((element) => {
       const evidence = element.type === 'chart' ? binding.chart : element.type === 'text' && element.role === 'title' ? binding.title
         : binding.extras.get(element.role ?? '') ?? []
       return evidence.length ? { ...element, evidence } : element
     })
     const warnings = diagnostics.filter(({ page }) => page === index + 1).map(({ message }) => message)
-    return { ...slide, elements, ...(chart ? { chartEvidence: chartEvidenceKey(chart) } : {}),
+    return { ...slide, elements, ...(design && promotionLayouts.includes(design.layout) ? { promotionDesign: {
+      layout: design.layout, subject: design.subject, materialId: photo?.pick.asset.id, topic: design.topic,
+      ...(academicFacts.has(index) ? { verifiedFact: academicFacts.get(index) } : {}),
+    } } : {}), ...(photo && !photo.cover && photo.pick.heading.x > .6 ? { layout: 'image-left' } : {}),
+      ...(chart ? { chartEvidence: chartEvidenceKey(chart) } : {}),
       ...(warnings.length ? { layoutWarnings: [...(slide.layoutWarnings ?? []), ...warnings] } : {}) }
   }) }
   return { deck, diagnostics }
@@ -230,6 +311,9 @@ export function compileDeckBrief(brief: DeckBrief, lookup: (id: string) => Mater
 export function deckDeliveryCheck(deck: DeckDoc) {
   const report = preflightDeck(deck)
   if (!deck.composed) return report
+  const promotion: DeckPreflightIssue[] = deck.promotion ? promotionIssues(deck.slides, deck.promotionCoverage, deck.universityPromotion).map(({ slide, message }) => ({
+    code: 'PROMOTION_DESIGN', severity: 'block' as const, slideIndex: deck.slides.indexOf(slide), slideId: slide.id, message,
+  })) : []
   const unsupported = deck.slides.flatMap((slide, slideIndex) => {
     const charts = slide.elements.filter((element) => element.type === 'chart')
     return charts.filter((chart) => charts.length > 1 || slide.chartEvidence !== chartEvidenceKey(chart))
@@ -242,5 +326,5 @@ export function deckDeliveryCheck(deck: DeckDoc) {
     return element.fontSize >= floor ? [] : [{ code: 'COMPOSITION_TEXT_TOO_SMALL', severity: 'block' as const,
       slideIndex, slideId: slide.id, elementId: element.id, message: `字号低于 ${floor}px，请缩短文字或调整版式` }]
   }))
-  return { ...report, issues: [...report.issues, ...unsupported, ...illegible], blockers: [...report.blockers, ...unsupported, ...illegible] }
+  return { ...report, issues: [...report.issues, ...promotion, ...unsupported, ...illegible], blockers: [...report.blockers, ...promotion, ...unsupported, ...illegible] }
 }

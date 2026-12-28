@@ -74,6 +74,10 @@ export function listEvidenceSessions(): string[] {
     .all().map(({ session_id }) => session_id);
 }
 
+export function deleteEvidenceClaim(sessionId: string, id: string): void {
+  store().run("DELETE FROM evidence_claims WHERE session_id=? AND id=?", [sessionId, id]);
+}
+
 export function saveEvidenceClaims(sessionId: string, claims: EvidenceClaim[]) {
   const db = store();
   const insert = db.query("INSERT OR IGNORE INTO evidence_claims VALUES (?, ?, ?, 0, ?)");

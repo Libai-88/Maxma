@@ -6,6 +6,9 @@
  */
 import { api } from '@/api'
 import { useSessionStore } from '@/stores/session'
+import { photoCrop } from './deckPhoto'
+import type { PhotoAsset } from './deckPhoto'
+import { deckRenderIsBlank, profileDeckPhoto } from './deckVisualReview'
 import type {
   DeckAspect,
   DeckChartElement,
@@ -30,6 +33,7 @@ import {
 } from '../components/workbench/deck/deckCharts'
 
 export interface DeckSnapshot {
+  blank?: boolean
   index: number
   slideId: string
   title: string
@@ -39,6 +43,7 @@ export interface DeckSnapshot {
 }
 
 export interface DeckSnapshotOptions {
+  inspect?: boolean
   /** Skip the slide background so a derived selected-element slide remains transparent. */
   transparent?: boolean
   bounds?: { x: number; y: number; width: number; height: number }
@@ -133,6 +138,18 @@ async function loadImage(src: string): Promise<HTMLImageElement | null> {
   })
 }
 
+export async function inspectDeckPhoto(id: string): Promise<Partial<PhotoAsset>> {
+  const image = await loadImage('material://' + id)
+  if (!image || image.naturalWidth * image.naturalHeight > 40_000_000) return { unavailable: true }
+  const canvas = document.createElement('canvas')
+  canvas.width = 240
+  canvas.height = 135
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })
+  if (!ctx) return { unavailable: true }
+  ctx.drawImage(image, 0, 0, canvas.width, canvas.height)
+  return profileDeckPhoto(ctx.getImageData(0, 0, canvas.width, canvas.height))
+}
+
 async function drawImageElement(ctx: CanvasRenderingContext2D, element: DeckImageElement, strict: boolean): Promise<void> {
   const image = await loadImage(element.src)
   if (!image) {
@@ -144,6 +161,12 @@ async function drawImageElement(ctx: CanvasRenderingContext2D, element: DeckImag
     ctx.beginPath()
     ctx.roundRect(element.x, element.y, element.width, element.height, element.radius)
     ctx.clip()
+  }
+  if (element.fit === 'cover' && element.position) {
+    const crop = photoCrop(image.naturalWidth, image.naturalHeight, element.width, element.height, element.position)
+    ctx.drawImage(image, crop.x, crop.y, crop.width, crop.height, element.x, element.y, element.width, element.height)
+    ctx.restore()
+    return
   }
   const imageRatio = image.width / Math.max(1, image.height)
   const boxRatio = element.width / Math.max(1, element.height)
@@ -368,6 +391,7 @@ export async function renderDeckSlide(
     slideId: slide.id,
     title: title && title.type === 'text' ? title.text : '',
     dataUrl: canvas.toDataURL('image/png'),
+    ...(options.inspect ? { blank: deckRenderIsBlank(ctx.getImageData(0, 0, canvas.width, canvas.height)) } : {}),
     width: canvas.width,
     height: canvas.height,
   }
@@ -387,6 +411,7 @@ export async function renderDeckSlides(
   deck: DeckDoc,
   requested: unknown,
   scale = 1.5,
+  options?: DeckSnapshotOptions,
 ): Promise<DeckSnapshot[]> {
   try {
     await document.fonts?.ready
@@ -396,7 +421,17 @@ export async function renderDeckSlides(
   const indexes = selectSnapshotIndexes(requested, deck.slides.length)
   const out: DeckSnapshot[] = []
   for (const index of indexes) {
-    out.push(await renderDeckSlide(deck, deck.slides[index]!, index, scale))
+    out.push(await renderDeckSlide(deck, deck.slides[index]!, index, scale, options))
   }
   return out
+}
+
+export async function verifyPromotionRender(deck: DeckDoc): Promise<void> {
+  if (!deck.promotion) return
+  const indexes = deck.slides.flatMap((slide, index) => slide.hidden ? [] : [index])
+  for (let start = 0; start < indexes.length; start += 6) {
+    const pages = await renderDeckSlides(deck, indexes.slice(start, start + 6), .5, { inspect: true })
+    const blank = pages.find((page) => page.blank)
+    if (blank) throw new Error(`第 ${blank.index + 1} 页为近乎空白的渲染，请核对并重新导出`)
+  }
 }
