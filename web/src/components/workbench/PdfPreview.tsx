@@ -6,6 +6,7 @@
  */
 import { useEffect, useRef, useState } from 'react'
 import { ChevronLeft, ChevronRight, FileWarning, Loader2 } from 'lucide-react'
+import type { PDFDocumentLoadingTask, PDFDocumentProxy, RenderTask } from 'pdfjs-dist'
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 
 import { Button } from '@/components/ui/button'
@@ -25,29 +26,8 @@ interface PositionedText {
   angle: number
 }
 
-interface PdfPageLike {
-  getViewport: (params: { scale: number }) => { width: number; height: number; transform: number[] }
-  render: (params: { canvasContext: CanvasRenderingContext2D; viewport: unknown; transform?: number[] }) => { cancel: () => void; promise: Promise<void> }
-  getTextContent: () => Promise<{ items: Array<Record<string, unknown>> }>
-}
-
-interface PdfDocumentLike {
-  numPages: number
-  getPage: (page: number) => Promise<PdfPageLike>
-  destroy: () => Promise<void>
-}
-
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value))
-}
-
-function isTextItem(item: Record<string, unknown>): item is Record<string, unknown> & {
-  str: string
-  transform: number[]
-  width?: number
-  height?: number
-} {
-  return typeof item.str === 'string' && item.str.length > 0 && Array.isArray(item.transform)
 }
 
 export function PdfPreview({
@@ -64,7 +44,7 @@ export function PdfPreview({
   const containerRef = useRef<HTMLDivElement | null>(null)
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const textLayerRef = useRef<HTMLDivElement | null>(null)
-  const [doc, setDoc] = useState<PdfDocumentLike | null>(null)
+  const [doc, setDoc] = useState<PDFDocumentProxy | null>(null)
   const [pageCount, setPageCount] = useState(0)
   const [page, setPage] = useState(1)
   const [viewportWidth, setViewportWidth] = useState(0)
@@ -96,7 +76,7 @@ export function PdfPreview({
 
   useEffect(() => {
     let disposed = false
-    let loaded: PdfDocumentLike | null = null
+    let task: PDFDocumentLoadingTask | undefined
     setLoading(true)
     setError('')
     setDoc(null)
@@ -109,12 +89,10 @@ export function PdfPreview({
         const pdfjs = await import('pdfjs-dist')
         pdfjs.GlobalWorkerOptions.workerSrc = workerUrl
         const bytes = await blob.arrayBuffer()
-        const task = pdfjs.getDocument({ data: bytes })
-        loaded = await task.promise as unknown as PdfDocumentLike
-        if (disposed) {
-          void loaded.destroy()
-          return
-        }
+        if (disposed) return
+        task = pdfjs.getDocument({ data: bytes })
+        const loaded = await task.promise
+        if (disposed) return
         setDoc(loaded)
         setPageCount(loaded.numPages)
         setPage(Math.min(focusPage, loaded.numPages))
@@ -127,14 +105,15 @@ export function PdfPreview({
     })()
     return () => {
       disposed = true
-      if (loaded) void loaded.destroy()
+      void task?.destroy().catch(() => {})
     }
   }, [blob, focusPage])
 
   useEffect(() => {
     if (!doc || viewportWidth === 0) return
     let cancelled = false
-    let renderTask: { cancel: () => void; promise: Promise<void> } | null = null
+    let renderTask: RenderTask | undefined
+    let continuation: number | undefined
     setRendering(true)
     setError('')
     setTextItems([])
@@ -157,13 +136,18 @@ export function PdfPreview({
           viewport,
           transform: outputScale !== 1 ? [outputScale, 0, 0, outputScale, 0, 0] : undefined,
         })
-        await renderTask.promise
+        renderTask.onContinue = (resume: () => void) => {
+          continuation = window.setTimeout(() => {
+            continuation = undefined
+            if (!cancelled) resume()
+          }, 0)
+        }
+        const paint = renderTask.promise.finally(() => { renderTask = undefined })
+        const [, content, pdfjs] = await Promise.all([paint, pdfPage.getTextContent(), import('pdfjs-dist')])
         if (cancelled) return
-        const content = await pdfPage.getTextContent()
-        const pdfjs = await import('pdfjs-dist')
         const positions: PositionedText[] = []
         for (const raw of content.items) {
-          if (!isTextItem(raw)) continue
+          if (!('str' in raw) || !raw.str) continue
           const transformed = pdfjs.Util.transform(viewport.transform, raw.transform)
           const fontSize = Math.hypot(transformed[2]!, transformed[3]!) || (Number(raw.height) || 10) * scale
           if (fontSize <= 0) continue
@@ -180,13 +164,18 @@ export function PdfPreview({
         setTextItems(positions)
         setNoTextLayer(positions.length === 0)
       } catch (reason) {
-        if (!cancelled) setError(reason instanceof Error ? reason.message : 'PDF 渲染失败')
+        if (!cancelled) {
+          if (continuation !== undefined) window.clearTimeout(continuation)
+          renderTask?.cancel()
+          setError(reason instanceof Error ? reason.message : 'PDF 渲染失败')
+        }
       } finally {
         if (!cancelled) setRendering(false)
       }
     })()
     return () => {
       cancelled = true
+      if (continuation !== undefined) window.clearTimeout(continuation)
       renderTask?.cancel()
     }
   }, [doc, page, viewportWidth])
@@ -239,14 +228,13 @@ export function PdfPreview({
       <div className="relative min-h-0 flex-1 overflow-auto scrollbar-thin border-y border-[var(--nd-rule)] bg-[var(--nd-paper-sunken)] p-3">
         {loading && <div className="absolute inset-0 z-10 flex items-center justify-center gap-2 text-caption text-muted-foreground"><Loader2 className="size-3.5 animate-spin" />正在解析 PDF…</div>}
         {error && <div className="flex items-center gap-2 p-4 text-caption text-destructive"><FileWarning className="size-4 shrink-0" />{error}</div>}
-        {!loading && !error && canvasSize.width > 0 && !textItems.length && <p className="mb-2 text-caption text-muted-foreground">本页没有可选取的文字层。</p>}
         <div className="mx-auto" style={{ width: canvasSize.width > 0 ? canvasSize.width : undefined }}>
           <div
             className="relative mx-auto select-text"
             style={{ width: canvasSize.width > 0 ? canvasSize.width : 480, height: canvasSize.height > 0 ? canvasSize.height : 320 }}
             onMouseUp={captureSelection}
           >
-            <canvas ref={canvasRef} className="block max-w-none" style={{ width: canvasSize.width > 0 ? canvasSize.width : undefined, height: canvasSize.height > 0 ? canvasSize.height : undefined }} aria-label={name} />
+            <canvas ref={canvasRef} className="block size-full" aria-label={name} />
             <div ref={textLayerRef} className="absolute inset-0 overflow-hidden" style={{ userSelect: 'text' }} aria-hidden={textItems.length === 0}>
               {textItems.map((item, index) => {
                 const length = item.text.replace(/\s/gu, '').length
@@ -281,8 +269,8 @@ export function PdfPreview({
             </div>
           </div>
         </div>
-        {!loading && !error && noTextLayer && (
-          <p className="mt-2 text-center text-caption text-muted-foreground">此 PDF 没有文本层，无法选中文本或添加批注。</p>
+        {!loading && !rendering && !error && noTextLayer && (
+          <p className="mt-2 text-center text-caption text-muted-foreground">本页没有可选取的文字层。</p>
         )}
         {!!quote && page === focusPage && !loading && !rendering && !error && highlightStart < 0 && (
           <p role="status" className="mt-2 text-center text-caption text-muted-foreground">该页无法唯一高亮摘录。请在页面中核对原句。</p>

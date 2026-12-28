@@ -84,7 +84,7 @@ export function FilesPane({ sessionId }: WorkbenchPaneProps) {
   const editingPathRef = useRef('')
   const rootEpochRef = useRef(0)
   const refreshRef = useRef<(payload: unknown) => void>(() => {})
-  const loadPreviewRef = useRef<(entry: WorkspaceTreeEntry, force?: boolean) => void>(() => {})
+  const loadPreviewRef = useRef<(entry: WorkspaceTreeEntry, force?: boolean, selection?: OfficeSelection) => void>(() => {})
   const previewSeqRef = useRef<Record<string, number>>({})
 
   const activeRoot = useMemo(() => roots.find((root) => root.id === rootId) ?? roots[0] ?? null, [roots, rootId])
@@ -303,7 +303,7 @@ export function FilesPane({ sessionId }: WorkbenchPaneProps) {
       : tab))
   }
 
-  async function loadPreview(entry: WorkspaceTreeEntry, force = false) {
+  async function loadPreview(entry: WorkspaceTreeEntry, force = false, selection?: OfficeSelection) {
     if (!force && previewsRef.current[entry.path]) return
     const root = activeRoot
     if (!root) return
@@ -333,9 +333,13 @@ export function FilesPane({ sessionId }: WorkbenchPaneProps) {
         return
       }
       if (ext === 'xlsx') {
-        const sheet = await api.workspaceSheet(root.id, entry.path)
+        const row = Number(selection?.cell?.match(/\d+$/)?.[0])
+        const target = selection?.sheet && Number.isInteger(row) && row > 0
+          ? { sheet: selection.sheet, start: Math.floor((row - 1) / 100) * 100 + 1 }
+          : undefined
+        const sheet = await api.workspaceSheet(root.id, entry.path, target)
         if (stale()) return
-        previewsRef.current = { ...previewsRef.current, [entry.path]: { kind: 'xlsx', sheet } }
+        previewsRef.current = { ...previewsRef.current, [entry.path]: { kind: 'xlsx', sheet, focusedCell: selection?.cell } }
         setPreviews(previewsRef.current)
         return
       }
@@ -365,8 +369,8 @@ export function FilesPane({ sessionId }: WorkbenchPaneProps) {
     }
   }
 
-  loadPreviewRef.current = (entry, force) => {
-    void loadPreview(entry, force)
+  loadPreviewRef.current = (entry, force, selection) => {
+    void loadPreview(entry, force, selection)
   }
 
   refreshRef.current = (payload) => {
@@ -781,7 +785,7 @@ export function FilesPane({ sessionId }: WorkbenchPaneProps) {
             onAddToChat={addToChat}
             onSaveAsset={(tab) => void saveToLibrary(tab)}
             onOfficeSelection={addOfficeSelection}
-            onRefreshPreview={(tab) => { if (previewEpoch === rootEpochRef.current) loadPreviewRef.current(tab, true) }}
+            onRefreshPreview={(tab, selection) => { if (previewEpoch === rootEpochRef.current) loadPreviewRef.current(tab, true, selection) }}
             onReveal={reveal}
             onCopyPath={copyPath}
             onOpenExternal={openExternal}

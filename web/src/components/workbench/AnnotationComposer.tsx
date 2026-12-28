@@ -89,7 +89,7 @@ export function AnnotationComposer({
           }
         }}
       />
-      <div className="mt-2 flex items-center justify-end gap-1.5">
+      <div className="mt-2 flex flex-wrap items-center justify-end gap-1.5">
         {extraActions}
         {onReference && (
           <Button variant="ghost" size="xs" onClick={onReference}>

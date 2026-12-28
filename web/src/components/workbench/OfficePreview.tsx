@@ -53,15 +53,25 @@ function docxParagraphIndex(host: HTMLElement, node: Node | null): number | unde
   return index >= 0 ? index + 1 : undefined
 }
 
-export function XlsxPreview({ initial, loadSheet, onSelection, onSelectionClear }: {
+export function XlsxPreview({ initial, initialCell, loadSheet, onSelection, onSelectionClear }: {
   initial: WorkspaceSheetPreview; loadSheet: (sheet: string, start: number) => Promise<WorkspaceSheetPreview>
+  initialCell?: string
   onSelection?: (selection: OfficeSelection) => void; onSelectionClear?: () => void
 }) {
   const [view, setView] = useState(initial)
-  const [selected, setSelected] = useState('')
+  const [selected, setSelected] = useState(initialCell ?? '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const scroll = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const host = scroll.current
+    if (!host || !initialCell || !/^[A-Z]{1,3}\d+$/.test(initialCell)) return
+    const cell = host.querySelector(`[data-office-cell="${initialCell}"]`)
+    if (!cell) return
+    const area = host.getBoundingClientRect()
+    const target = cell.getBoundingClientRect()
+    host.scrollTo(target.left - area.left - area.width / 2, target.top - area.top - area.height / 2)
+  }, [initialCell])
   const records = new Map(view.rows.map((row) => [row.number, row.cells]))
   const count = Math.max(0, Math.min(100, view.lastRow - view.start + 1))
   const columns = Math.max(1, ...view.rows.flatMap(({ cells }) => cells.map(({ reference }) =>
@@ -100,7 +110,9 @@ export function XlsxPreview({ initial, loadSheet, onSelection, onSelectionClear 
               const reference = columnLetter(index) + number
               const cell = cells.get(reference)
               return <td key={reference} data-office-cell={reference} title={cell?.text}
-                className={'max-w-72 truncate border-b border-r px-2 py-1.5 ' + (selected === reference ? 'bg-primary/15' : '')}
+                data-office-selected={selected === reference || undefined}
+                className={'max-w-72 truncate border-b border-r px-2 py-1.5 ' + (selected === reference ? 'bg-primary/15 outline -outline-offset-1 outline-link/60 ' : '')
+                  + (cell?.text ? 'cursor-pointer hover:bg-accent/50' : '')}
                 onClick={() => {
                   if (!cell?.text) return
                   setSelected(reference)

@@ -47,6 +47,24 @@ function shimTexmathKatexFallback(): PluginOption {
   }
 }
 
+function schedulePdfCanvasWithoutFrames(): PluginOption {
+  const frameSetting = 'useRequestAnimationFrame: !intentPrint,'
+  return {
+    name: 'maxma:pdf-canvas-scheduler',
+    enforce: 'pre',
+    config: () => ({ optimizeDeps: { exclude: ['pdfjs-dist'] } }),
+    transform(code, id) {
+      if (!id.replace(/\\/g, '/').endsWith('/pdfjs-dist/build/pdf.mjs')) return
+      if (code.split(frameSetting).length !== 2) {
+        this.error('PDF.js canvas scheduler changed. Recheck the preview scheduler before updating PDF.js.')
+      }
+      // Electron can stop delivering animation frames to an occluded window. Keep display intent
+      // and let PdfPreview yield between PDF.js operator batches using RenderTask.onContinue.
+      return code.replace(frameSetting, 'useRequestAnimationFrame: false,')
+    },
+  }
+}
+
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '')
   const apiPort = Number(process.env.MAXMA_API_PORT) || Number(env.MAXMA_API_PORT) || 8000
@@ -55,7 +73,7 @@ export default defineConfig(({ mode }) => {
   return {
     // 相对 base 让产物与挂载点无关（后端托管 / 子路径反代 / file:// 检查）。
     base: mode === 'production' ? './' : '/',
-    plugins: [react(), tailwindcss(), relaxDevCsp(), shimTexmathKatexFallback()],
+    plugins: [react(), tailwindcss(), relaxDevCsp(), shimTexmathKatexFallback(), schedulePdfCanvasWithoutFrames()],
     resolve: {
       // 2026-11-17：`dedupe` 原本钉着 @codemirror/*，而 src 里没有任何 import——
       // 这 7 个包（含 codemirror 本体）连同下面的 manualChunks 一起移除后，

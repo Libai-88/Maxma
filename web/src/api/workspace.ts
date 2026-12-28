@@ -61,12 +61,12 @@ export function createWorkspaceApi({ request, getToken, ensureTokenLoaded }: Wor
       return request<WorkspaceTreeResult>(`/workspace/tree?${params.toString()}`)
     },
 
-    workspaceSheet: (rootId: string, path: string, options?: { sheet: string; start: number; version: string }) => {
+    workspaceSheet: (rootId: string, path: string, options?: { sheet: string; start: number; version?: string }) => {
       const query = new URLSearchParams({ root_id: rootId, path })
       if (options) {
         query.set('sheet', options.sheet)
         query.set('start', String(options.start))
-        query.set('version', options.version)
+        if (options.version) query.set('version', options.version)
       }
       return request<WorkspaceSheetPreview>(`/workspace/xlsx?${query}`)
     },

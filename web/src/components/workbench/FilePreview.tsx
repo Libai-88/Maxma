@@ -7,7 +7,7 @@
  */
 
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
-import { Copy, ExternalLink, FileWarning, FolderOpen, LibraryBig, Maximize2, Minimize2, Pencil, Plus, Save, X } from 'lucide-react'
+import { Check, Copy, ExternalLink, FileWarning, FolderOpen, LibraryBig, Loader2, Maximize2, Minimize2, Pencil, Plus, Save, X } from 'lucide-react'
 
 import { LoadingState } from '@/components/ui/surface'
 import { useDelayedFlag } from '@/hooks/useDelayedFlag'
@@ -50,7 +50,7 @@ export type PreviewData =
   | { kind: 'image'; url: string; size: number; mime: string }
   | { kind: 'pdf'; url: string; blob: Blob; size: number }
   | { kind: 'office'; format: Exclude<OfficeFormat, 'xlsx'>; blob: Blob }
-  | { kind: 'xlsx'; sheet: WorkspaceSheetPreview }
+  | { kind: 'xlsx'; sheet: WorkspaceSheetPreview; focusedCell?: string }
   | { kind: 'binary'; message: string }
   | { kind: 'error'; message: string }
 
@@ -86,7 +86,7 @@ interface FilePreviewProps {
   onCopyPath: (tab: PreviewTab) => void
   onOpenExternal?: (tab: PreviewTab) => void
   onOfficeSelection?: (selection: OfficeSelection) => void
-  onRefreshPreview: (tab: PreviewTab) => void
+  onRefreshPreview: (tab: PreviewTab, selection?: OfficeSelection) => void
   onToggleEdit: () => void
   onChangeDraft: (content: string) => void
   onSave: () => void
@@ -257,7 +257,7 @@ function PreviewBody({
   if (preview.kind === 'office') {
     return <OfficePreview format={preview.format} blob={preview.blob} name={tab.name} onSelection={onOfficeSelection} />
   }
-  if (preview.kind === 'xlsx' && rootId) return <XlsxPreview key={preview.sheet.version} initial={preview.sheet}
+  if (preview.kind === 'xlsx' && rootId) return <XlsxPreview key={preview.sheet.version} initial={preview.sheet} initialCell={preview.focusedCell}
     loadSheet={(sheet, start) => api.workspaceSheet(rootId, tab.path, { sheet, start, version: preview.sheet.version })}
     onSelection={onOfficeSelection} onSelectionClear={onOfficeSelectionClear} />
   if (preview.kind === 'xlsx') return null
@@ -366,7 +366,11 @@ export function FilePreview({
   const [rebindingId, setRebindingId] = useState<string | null>(null)
   const [blobVersion, setBlobVersion] = useState('')
   const [officeEditing, setOfficeEditing] = useState(false)
-  const [selectionNotice, setSelectionNotice] = useState('')
+  const [selectionNotice, setSelectionNotice] = useState<{ text: string; error?: boolean } | null>(null)
+  const [savingPdf, setSavingPdf] = useState<AnnotationDraft | null>(null)
+  const pdfRequest = useRef<AnnotationDraft | null>(null)
+  const selectionRef = useRef(annotationDraft)
+  selectionRef.current = annotationDraft
   const fileHashRef = useRef<string | undefined>(undefined)
   const blob = preview?.kind === 'office' || preview?.kind === 'pdf' ? preview.blob : null
   const sheetVersion = preview?.kind === 'xlsx' ? preview.sheet.version : ''
@@ -392,8 +396,9 @@ export function FilePreview({
     setAnnotationDraft(null)
     setRebindingId(null)
     setOfficeEditing(false)
-    setSelectionNotice('')
   }, [activePath, rootId, sessionId, blob, sheetVersion])
+
+  useEffect(() => { setSelectionNotice(null) }, [activePath, rootId, sessionId])
 
   function buildOfficeDraft(selection: OfficeSelection): AnnotationDraft | null {
     if (!active || (preview?.kind !== 'office' && preview?.kind !== 'xlsx') || !selection.text.trim()) return null
@@ -441,6 +446,7 @@ export function FilePreview({
 
   function applyOrRebind(draft: AnnotationDraft | null) {
     if (!draft) return
+    setSelectionNotice(null)
     if (rebindingId) {
       useAnnotationStore.getState().rebindAnnotation(sessionId, rebindingId, draft.target)
       setRebindingId(null)
@@ -487,13 +493,26 @@ export function FilePreview({
   }
 
   async function capturePdf() {
-    const reference = annotationDraft?.reference
-    if (!active || !rootId || !sessionId || !version || reference?.kind !== 'pdf') return
+    const draft = annotationDraft
+    const reference = draft?.reference
+    if (!active || !rootId || !sessionId || !version || !draft || reference?.kind !== 'pdf' || pdfRequest.current === draft) return
+    pdfRequest.current = draft
+    setSavingPdf(draft)
+    setSelectionNotice(null)
     try {
       await evidenceApi.capturePdf(sessionId, { rootId, path: active.path, version, page: reference.selection.page, quote: reference.selection.text })
-      setAnnotationDraft(null)
-      setSelectionNotice('原文已加入本会话证据')
-    } catch (error) { setSelectionNotice((error as Error).message) }
+      if (selectionRef.current === draft) {
+        setAnnotationDraft(null)
+        setSelectionNotice({ text: '原文已加入本会话证据' })
+      }
+    } catch (error) {
+      if (selectionRef.current === draft) setSelectionNotice({ text: (error as Error).message, error: true })
+    } finally {
+      if (pdfRequest.current === draft) {
+        pdfRequest.current = null
+        setSavingPdf(null)
+      }
+    }
   }
 
   if (!active) {
@@ -587,24 +606,37 @@ export function FilePreview({
           <Button variant="ghost" size="xs" onClick={() => setRebindingId(null)}>取消</Button>
         </div>
       )}
-      {selectionNotice && <p role="status" className="text-caption text-muted-foreground">{selectionNotice}</p>}
+      {selectionNotice && <p role={selectionNotice.error ? 'alert' : 'status'} className={cn('flex min-w-0 items-start gap-1.5 px-1 text-caption', selectionNotice.error ? 'text-destructive' : 'text-muted-foreground')}>
+        {!selectionNotice.error && <Check className="size-3.5 shrink-0 text-link" aria-hidden />}
+        {selectionNotice.text}
+      </p>}
       {annotationDraft && !officeEditing && (
         <AnnotationComposer
           title={annotationDraft.target.label}
-          location={annotationDraft.location}
+          location={reference?.kind === 'office' && reference.selection.readOnly ? `${annotationDraft.location} · 只读单元格` : undefined}
           quote={annotationDraft.target.quote}
           onCancel={() => setAnnotationDraft(null)}
           onSubmit={submitAnnotation}
           onReference={referenceCurrentSelection}
           extraActions={sessionId && rootId && version && (canEditSelection
             ? <Button size="xs" variant="outline" onClick={() => setOfficeEditing(true)}>Pi 局部改稿</Button>
-            : reference?.kind === 'pdf' ? <Button size="xs" variant="outline" onClick={() => void capturePdf()}>保存 PDF 原文</Button> : null)}
+            : reference?.kind === 'pdf' ? <Button size="xs" variant="outline" disabled={savingPdf === annotationDraft} onClick={() => void capturePdf()}>
+              {savingPdf === annotationDraft ? <><Loader2 className="size-3 animate-spin" aria-hidden />正在保存原文…</> : '保存 PDF 原文'}
+            </Button> : null)}
         />
       )}
       {officeEditing && canEditSelection && reference?.kind === 'office' && sessionId && rootId && version && (
         <OfficeSelectionEdit sessionId={sessionId} rootId={rootId} path={active.path} version={version} selection={reference.selection}
           word={preview?.kind === 'office' && preview.format === 'docx'} close={() => setOfficeEditing(false)}
-          saved={() => { setOfficeEditing(false); setAnnotationDraft(null); onRefreshPreview(active) }} />
+          saved={() => {
+            const sameSelection = selectionRef.current === annotationDraft
+            if (sameSelection) {
+              setOfficeEditing(false)
+              setAnnotationDraft(null)
+              setSelectionNotice({ text: preview?.kind === 'xlsx' && annotationDraft?.location ? `已写入 ${annotationDraft.location}` : '选中段落已写入' })
+            }
+            onRefreshPreview(active, sameSelection ? reference.selection : undefined)
+          }} />
       )}
       <AnnotationTray
         sessionId={sessionId}
