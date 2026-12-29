@@ -1,0 +1,254 @@
+/* The cover shares the reading column's grid and leaves with its heading. */
+.kanna-shell .empty-hero-heading {
+  position: relative;
+  isolation: isolate;
+  container: conversation-cover / inline-size;
+}
+
+.kanna-shell .empty-hero-copy {
+  position: relative;
+  z-index: 1;
+  box-sizing: border-box;
+  padding-block: 8px 4px;
+}
+
+.kanna-shell .empty-hero-copy > h2 {
+  --text-cover-title: clamp(
+    calc(2.3rem * var(--fs-ui-scale)),
+    calc(5.8cqi * var(--fs-ui-scale)),
+    calc(3.6rem * var(--fs-ui-scale))
+  );
+  width: fit-content;
+  max-width: 100%;
+  font-family: var(--font-editorial);
+  font-size: var(--text-cover-title);
+  font-weight: 600;
+  line-height: 1.11;
+  letter-spacing: -0.054em;
+}
+
+.kanna-shell .empty-hero-copy > p {
+  max-width: 30ch;
+  margin-top: 15px;
+  font-size: var(--text-body);
+  line-height: 1.6;
+}
+
+.kanna-shell .empty-hero-copy .empty-context {
+  width: fit-content;
+  max-width: 100%;
+  margin-top: 15px;
+}
+
+.kanna-shell .empty-hero-copy .empty-context-item {
+  padding: 3px 8px;
+  border: 1px solid var(--nd-rule);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--nd-quiet);
+  font-weight: 400;
+}
+
+.kanna-shell .empty-hero-copy .empty-context-item svg {
+  color: var(--brand);
+}
+
+.empty-hero-art {
+  position: absolute;
+  z-index: 0;
+  inset: -49px 0 -20px auto;
+  width: 56%;
+  pointer-events: none;
+  background:
+    url('./assets/maxma-fold-paper.webp') center / contain no-repeat,
+    radial-gradient(ellipse at 57% 51%, color-mix(in oklab, var(--brand) 8%, transparent), transparent 66%);
+}
+
+.dark .empty-hero-art {
+  background-image:
+    url('./assets/maxma-fold-ink.webp'),
+    radial-gradient(ellipse at 57% 51%, color-mix(in oklab, var(--brand) 13%, transparent), transparent 67%);
+}
+
+.kanna-shell .chat-column[data-empty="true"] [data-slot="composer"] {
+  background:
+    radial-gradient(ellipse at 88% 0, color-mix(in oklab, var(--brand) 5%, transparent), transparent 53%),
+    var(--nd-paper);
+  box-shadow:
+    inset 0 1px color-mix(in oklab, var(--foreground) 9%, transparent),
+    0 18px 36px -28px color-mix(in oklab, var(--foreground) 25%, transparent);
+}
+
+.kanna-shell .chat-column[data-empty="true"] [data-slot="composer"]:focus-within {
+  box-shadow:
+    inset 0 1px color-mix(in oklab, var(--brand) 30%, transparent),
+    0 0 0 3px var(--nd-brand-wash),
+    0 18px 36px -25px color-mix(in oklab, var(--brand) 35%, transparent);
+}
+
+.kanna-shell .welcome-screen {
+  container: welcome-shortcuts / inline-size;
+  margin-top: 16px;
+}
+
+.kanna-shell .welcome-screen-head {
+  margin-bottom: 0;
+  padding-bottom: 9px;
+  border-bottom: 1px solid var(--nd-rule-strong);
+}
+
+.kanna-shell .welcome-screen-label {
+  font-size: var(--text-caption);
+  font-weight: 500;
+}
+
+.kanna-shell .welcome-screen-hint {
+  color: var(--nd-quiet);
+}
+
+.kanna-shell .welcome-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0;
+}
+
+.kanna-shell .welcome-card {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) 15px;
+  grid-template-rows: auto auto;
+  align-items: center;
+  column-gap: 8px;
+  row-gap: 3px;
+  min-height: 64px;
+  padding: 10px 10px 11px;
+  border: 0;
+  border-radius: 0;
+  border-bottom: 1px solid var(--nd-rule);
+  background: transparent;
+  box-shadow: inset -1px 0 var(--nd-rule);
+  transform: none;
+}
+
+.kanna-shell .welcome-card:last-child {
+  box-shadow: none;
+}
+
+.kanna-shell .welcome-card:is(:hover, :focus-visible) {
+  background: color-mix(in oklab, var(--brand) 6%, transparent);
+  outline-offset: -2px;
+}
+
+.kanna-shell .welcome-card-top {
+  display: contents;
+}
+
+.kanna-shell .welcome-card-icon {
+  grid-area: 1 / 1 / 3;
+  width: 24px;
+  height: 28px;
+  align-self: start;
+  border-radius: 0;
+  background: transparent;
+}
+
+.kanna-shell .welcome-card-title { grid-area: 1 / 2; }
+.kanna-shell .welcome-card-desc { grid-area: 2 / 2 / 3 / 4; }
+.kanna-shell .welcome-card-arrow { grid-area: 1 / 3; }
+
+.kanna-shell .welcome-card-desc {
+  text-wrap: balance;
+}
+
+@container conversation-cover (max-width: 710px) {
+  .empty-hero-art {
+    inset-block: -30px -18px;
+    width: 52%;
+  }
+
+  .kanna-shell .empty-hero-copy > p {
+    max-width: 23ch;
+  }
+}
+
+@container conversation-cover (max-width: 540px) {
+  .empty-hero-art {
+    inset: -15px 0 auto auto;
+    width: 42%;
+    aspect-ratio: 1.82;
+    opacity: 0.56;
+    mask-image: linear-gradient(to right, transparent 1%, black 36%);
+  }
+
+  .kanna-shell .empty-hero-copy > p {
+    max-width: 31ch;
+  }
+}
+
+@container conversation-cover (max-width: 350px) {
+  .empty-hero-art { display: none; }
+}
+
+@container welcome-shortcuts (max-width: 850px) {
+  .kanna-shell .welcome-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .kanna-shell .welcome-card:nth-child(2n) {
+    box-shadow: none;
+  }
+}
+
+@container welcome-shortcuts (max-width: 480px) {
+  .kanna-shell .welcome-card {
+    min-height: 48px;
+    grid-template-rows: auto;
+  }
+
+  .kanna-shell .welcome-card-icon {
+    grid-area: 1 / 1;
+    align-self: center;
+  }
+
+  .kanna-shell .welcome-card-desc { display: none; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .empty-hero-art {
+    scale: 1;
+    translate: 0;
+    transition:
+      scale 390ms var(--ease-spring-gentle),
+      translate 390ms var(--ease-spring-gentle),
+      opacity 360ms var(--ease-standard);
+  }
+
+  @starting-style {
+    .empty-hero-art {
+      opacity: 0.45;
+      translate: 0 7px;
+    }
+  }
+
+  .kanna-shell .chat-column:has([data-slot="composer"]:focus-within) .empty-hero-art {
+    scale: 1.026;
+    translate: 0 -4px;
+  }
+}
+
+@media (max-height: 720px) {
+  .kanna-shell .empty-hero-copy > h2 {
+    --text-cover-title: clamp(
+      calc(2rem * var(--fs-ui-scale)),
+      calc(5.25cqi * var(--fs-ui-scale)),
+      calc(3rem * var(--fs-ui-scale))
+    );
+  }
+
+  .kanna-shell .empty-hero-copy > p,
+  .kanna-shell .empty-hero-copy .empty-context {
+    margin-top: 9px;
+  }
+}
+
+@media (forced-colors: active) {
+  .empty-hero-art { display: none; }
+}

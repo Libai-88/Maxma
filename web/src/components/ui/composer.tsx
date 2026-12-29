@@ -73,7 +73,6 @@ function Composer({
   const textarea = React.useRef<HTMLTextAreaElement>(null)
   const ready = canSubmit ?? value.trim().length > 0
   const stops = running
-  const Icon = stops ? Square : ArrowUp
 
   const resize = React.useCallback(() => {
     const el = textarea.current
@@ -183,20 +182,23 @@ function Composer({
         {leading ? <div className="flex min-w-0 flex-wrap items-center gap-1.5">{leading}</div> : <span aria-hidden />}
         <Button
           data-slot="composer-send"
+          data-running={stops ? "true" : undefined}
           size="icon"
           aria-label={stops ? stopLabel : sendLabel}
           disabled={!stops && !ready}
           onClick={stops ? onStop : submit}
           className={cn(
-            "size-8 shrink-0 rounded-md bg-transparent hover:bg-accent",
+            "composer-action relative isolate size-8 shrink-0 rounded-md bg-transparent hover:bg-accent",
             stops
-              ? "text-muted-foreground hover:text-foreground"
+              ? "bg-[var(--nd-brand-wash)] text-brand hover:bg-accent hover:text-foreground"
               : ready
                 ? "bg-primary text-primary-foreground hover:bg-primary/90"
                 : "text-muted-foreground/50 hover:bg-transparent disabled:opacity-100"
           )}
         >
-          <Icon key={stops ? "stop" : "send"} className={cn("trace-icon-enter size-4", stops && "size-2.5 fill-current")} />
+          <span className="composer-action-meter" aria-hidden />
+          <ArrowUp className="composer-action-send size-4" aria-hidden />
+          <Square className="composer-action-stop size-2.5 fill-current" aria-hidden />
         </Button>
       </div>
     </div>

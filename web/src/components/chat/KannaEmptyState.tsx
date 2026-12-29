@@ -8,9 +8,12 @@ export function EmptyHeroHeading({ kanna }: { kanna: boolean }) {
   if (kanna) {
     return (
       <div className="empty-hero-heading shrink-0">
-        <h2>今天想弄清楚什么？</h2>
-        <p>把目标、约束和验收标准说清楚，Maxma 会陪你一步步完成。</p>
-        <EmptyContext />
+        <div className="empty-hero-art" aria-hidden="true" />
+        <div className="empty-hero-copy">
+          <h2>今天，<br />想弄清楚什么？</h2>
+          <p>写下目标和约束，Maxma 会与你一起梳理。</p>
+          <EmptyContext />
+        </div>
       </div>
     )
   }

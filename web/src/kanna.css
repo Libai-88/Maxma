@@ -220,7 +220,7 @@
   border-right: 1px solid var(--nd-rule);
   background: var(--nd-surface);
   color: var(--foreground);
-  transition: width 160ms var(--nd-ease), background-color 160ms var(--nd-ease);
+  transition: width var(--motion-layout-duration) var(--ease-out-quint), background-color 160ms var(--nd-ease);
 }
 
 .kanna-sidebar[data-collapsed="true"] {
@@ -570,6 +570,17 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
+  .kanna-sidebar :is(.kanna-brand-word, .kanna-nav-row > span, .kanna-search > span, .kanna-new-chat > span) {
+    transition: opacity 135ms var(--ease-standard), translate 180ms var(--ease-spring-gentle);
+  }
+
+  @starting-style {
+    .kanna-sidebar :is(.kanna-brand-word, .kanna-nav-row > span, .kanna-search > span, .kanna-new-chat > span) {
+      opacity: 0;
+      translate: -5px 0;
+    }
+  }
+
   :is(.kanna-brand, .kanna-icon-btn, .kanna-new-chat, .kanna-search, .kanna-section-link):active {
     scale: 0.96;
   }
@@ -746,10 +757,17 @@
 }
 
 .kanna-shell .kanna-session-tab.is-active {
-  max-width: 15rem;
-  flex-grow: 1.4;
-  background: color-mix(in oklab, var(--foreground) 8%, transparent);
   color: var(--foreground);
+}
+
+.session-tab-indicator {
+  background: color-mix(in oklab, var(--brand) 12%, var(--background));
+  box-shadow: inset 0 -2px var(--brand);
+}
+
+.kanna-session-tab .session-tab-indicator {
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--brand) 20%, transparent);
 }
 
 .kanna-shell .kanna-session-tab .session-name-input {
@@ -1068,6 +1086,9 @@
 
 .welcome-card {
   display: flex;
+  position: relative;
+  isolation: isolate;
+  overflow: clip;
   min-width: 0;
   flex-direction: column;
   align-items: flex-start;
@@ -1085,6 +1106,29 @@
 .welcome-card:hover {
   border-color: color-mix(in oklab, var(--brand) 42%, transparent);
   transform: translateY(-2px);
+}
+
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .welcome-card > * {
+    pointer-events: none;
+  }
+  .welcome-card::before {
+    content: '';
+    position: absolute;
+    z-index: -1;
+    top: 0;
+    left: 0;
+    width: 220px;
+    height: 220px;
+    pointer-events: none;
+    background: radial-gradient(circle, color-mix(in oklab, var(--brand) 22%, transparent), transparent 69%);
+    opacity: 0;
+    transform: translate3d(calc(var(--welcome-pointer-x, 0px) - 110px), calc(var(--welcome-pointer-y, 0px) - 110px), 0);
+    transition: opacity 150ms var(--ease-standard);
+  }
+  .welcome-card:hover::before {
+    opacity: 1;
+  }
 }
 
 .welcome-card:focus-visible {
@@ -1798,7 +1842,7 @@
     background: var(--nd-paper);
     box-shadow: 18px 0 48px -34px color-mix(in oklab, var(--foreground) 50%, transparent);
     transform: translateX(-102%);
-    transition: transform 200ms var(--nd-ease);
+    transition: transform var(--motion-layout-duration) var(--ease-spring-gentle);
   }
 
   .kanna-sidebar[data-mobile-open="true"] {

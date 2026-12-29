@@ -106,7 +106,7 @@ function Navigation({ onToggleSessions, onOpenPalette, mode, collapsed, toggleCo
         // 不加 overflow-hidden：焦点环画在行外侧，会被裁成一条边。
         // 收窄时文字本来就已卸载，没有需要裁的东西。
         'flex h-full shrink-0 flex-col border-r border-[var(--nd-rule)] bg-background',
-        'transition-[width] duration-base ease-out-quint',
+        'transition-[width] duration-(--motion-layout-duration) ease-out-quint motion-reduce:transition-none',
         mode === 'drawer' ? 'w-full' : collapsed ? 'w-16' : 'w-[204px]',
       )}
       aria-label="主导航"

@@ -1,4 +1,6 @@
 import { ArrowUpRight, Code2, FileText, GitCompareArrows, Languages } from 'lucide-react'
+import { useReducedMotion } from 'motion/react'
+import type { PointerEvent } from 'react'
 
 const SUGGESTIONS = [
   {
@@ -27,11 +29,20 @@ const SUGGESTIONS = [
   },
 ]
 
+function trackSpotlight(event: PointerEvent<HTMLButtonElement>) {
+  if (event.pointerType !== 'mouse') return
+  const { offsetX, offsetY } = event.nativeEvent
+  event.currentTarget.style.setProperty('--welcome-pointer-x', `${offsetX}px`)
+  event.currentTarget.style.setProperty('--welcome-pointer-y', `${offsetY}px`)
+}
+
 export function WelcomeScreen({ onStart }: { onStart: (message: string) => void }) {
+  const reducedMotion = useReducedMotion()
+
   return (
     <section className="welcome-screen shrink-0" aria-label="快速开始">
       <div className="welcome-screen-head">
-        <span className="welcome-screen-label">试试这样开始</span>
+        <span className="welcome-screen-label">快速开始</span>
         <span className="welcome-screen-hint">点一下填入输入框</span>
       </div>
       <div className="welcome-grid">
@@ -41,6 +52,8 @@ export function WelcomeScreen({ onStart }: { onStart: (message: string) => void 
             type="button"
             title={prompt}
             onClick={() => onStart(prompt)}
+            onPointerEnter={reducedMotion ? undefined : trackSpotlight}
+            onPointerMove={reducedMotion ? undefined : trackSpotlight}
             className="welcome-card press-scale"
           >
             <span className="welcome-card-top">

@@ -1,8 +1,10 @@
-import { useMemo, useState } from 'react'
+import { useId, useMemo, useState } from 'react'
 import type { DragEvent as ReactDragEvent, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent } from 'react'
 import { Plus, X } from 'lucide-react'
+import { motion, useReducedMotion } from 'motion/react'
 
 import { Button } from '@/components/ui/button'
+import { SPRING_LAYOUT } from '@/lib/motion-springs'
 import { cn } from '@/lib/utils'
 import type { WorkbenchTab } from '@/types/workbench'
 import { useWorkbenchStore } from '@/stores/workbench'
@@ -29,6 +31,8 @@ export function PaneOrderStrip({
   const reorderPane = useWorkbenchStore((state) => state.reorderPane)
   const [dragging, setDragging] = useState<WorkbenchTab | null>(null)
   const [over, setOver] = useState<WorkbenchTab | null>(null)
+  const stripId = useId()
+  const reducedMotion = useReducedMotion()
   const ordered = useMemo(
     () => [...tabs].sort((a, b) => paneOrder.indexOf(a) - paneOrder.indexOf(b)),
     [tabs, paneOrder],
@@ -77,7 +81,7 @@ export function PaneOrderStrip({
 
   return (
     <div className="flex min-w-0 items-center gap-1">
-      <div role="tablist" aria-label="当前工作台面板" className="flex min-w-0 items-center gap-1 overflow-x-auto px-0.5 py-1 scrollbar-thin">
+      <motion.div layoutScroll role="tablist" aria-label="当前工作台面板" className="flex min-w-0 items-center gap-1 overflow-x-auto px-0.5 py-1 scrollbar-thin">
         {ordered.map((tab) => {
           const meta = PANE_META.get(tab)
           const Icon = meta?.icon
@@ -128,11 +132,20 @@ export function PaneOrderStrip({
                 onKeyDown={(event) => navigateTabs(event, tab)}
                 onClick={() => onSelect(tab)}
                 className={cn(
-                  'flex h-7 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-2 text-caption transition-colors duration-fast hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                  active ? 'bg-secondary font-medium text-secondary-foreground' : 'text-muted-foreground',
+                  'relative isolate flex h-7 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-2 text-caption font-medium transition-colors duration-fast hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                  active ? 'text-secondary-foreground' : 'text-muted-foreground',
                   dragClass,
                 )}
               >
+                {active && (
+                  <motion.span
+                    aria-hidden
+                    data-pane-indicator
+                    className="pointer-events-none absolute inset-0 -z-10 rounded-md bg-secondary"
+                    layoutId={reducedMotion ? undefined : stripId}
+                    transition={SPRING_LAYOUT}
+                  />
+                )}
                 <Icon className="size-3.5" aria-hidden="true" />
                 <span>{label}</span>
               </button>
@@ -140,7 +153,7 @@ export function PaneOrderStrip({
             </div>
           )
         })}
-      </div>
+      </motion.div>
       <Button
         variant="ghost"
         size="icon-sm"

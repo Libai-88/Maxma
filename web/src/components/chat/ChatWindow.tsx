@@ -5,13 +5,13 @@ import { Button } from '@/components/ui/button'
 import type { Step } from '@/components/ui/tool-steps'
 import { TaskNotice, type Notice } from '@/components/ui/task-notice'
 import { ModelFallbackNotice, readModelFallback, type ModelFallbackData } from '@/components/chat/ModelFallbackNotice'
-import { DotLoader } from '@/components/ui/dot-loader'
 import { StatusGlyph, type Activity } from '@/components/ui/status-glyph'
 import { safeCopyText } from '@/lib/clipboard'
 import { LOST_STREAM_PLACEHOLDER } from '@/lib/streamReconcile'
 import { useTtsRuntime, stopSpeaking, speakText } from '@/hooks/useTts'
 import { useSetting } from '@/hooks/useSetting'
 import { chatSessionAliveCache, type ScrollAnchor } from '@/hooks/sessionAliveCache'
+import { findTurnAtLine } from '@/lib/conversationScroll'
 import type { ChatTurn, ToolCall, TurnEvent } from '@/types'
 import type { ParsedRef } from '@/utils/references'
 import { cn } from '@/lib/utils'
@@ -92,9 +92,18 @@ function activityOf(events: TurnEvent[]): Activity {
   return 'running'
 }
 
+const activityLabels: Record<Activity, string> = {
+  thinking: '正在思考',
+  searching: '正在查找',
+  running: '正在执行',
+  writing: '正在回复',
+  compacting: '正在整理上下文',
+}
+
 function TurnBlock({
   turn,
   isLast,
+  live,
   hideThinking,
   onAction,
   onCite,
@@ -106,6 +115,7 @@ function TurnBlock({
 }: {
   turn: ChatTurn
   isLast: boolean
+  live: boolean
   /** hideThinkingBlock 设置：只隐藏思考块，becameAnswer 的答案正文不受影响。 */
   hideThinking: boolean
   onAction: ChatWindowProps['onAction']
@@ -154,16 +164,17 @@ function TurnBlock({
     <article
       data-message-id={turn.id}
       data-scroll-anchor={turn.userMessage ? 'true' : 'false'}
-      className={cn('group/turn flex flex-col gap-2', !isLast && 'turn-virtual', isLast && 'turn-enter')}
+      className={cn('group/turn flex flex-col gap-2', !isLast && 'turn-virtual')}
       aria-label={turn.userMessage ? '对话轮次' : undefined}
       tabIndex={-1}
     >
       {turn.userMessage && (
-        <div className="flex items-start justify-end gap-2">
+        <div data-conversation-landmark="prompt" tabIndex={-1} className="flex items-start justify-end gap-2">
           <div
             className={cn(
               'max-w-[78%] break-words rounded-lg border border-[var(--nd-rule)] px-4 py-3 text-body leading-relaxed text-foreground',
               isKanna ? 'kanna-user-bubble bg-[var(--nd-paper)] py-2.5' : 'bg-[var(--nd-paper-raised)]',
+              live && 'conversation-message-enter',
             )}
           >
             {!isKanna && <p className="nd-eyebrow mb-1.5">你</p>}
@@ -193,19 +204,24 @@ function TurnBlock({
       )}
 
       {activityGroups.map((group) => (
-        <div key={group.id} className="max-w-full">
+        <div key={group.id} data-conversation-landmark="activity" tabIndex={-1} className="max-w-full">
           <ActivityGroup group={group} stepsByEventIndex={stepsByEventIndex} />
         </div>
       ))}
 
       {askBlocks.map((tc) => tc.interaction && (
-        <AskUserBlock
+        <div
           key={tc.interaction.interactionId}
-          interaction={tc.interaction}
-          onAction={onAction}
-          docked={isKanna && tc.interaction.interactionId === dockedInteractionId}
-          compactReceipt={isKanna}
-        />
+          data-conversation-landmark={tc.interaction.mode === 'approval' ? 'approval' : undefined}
+          tabIndex={tc.interaction.mode === 'approval' ? -1 : undefined}
+        >
+          <AskUserBlock
+            interaction={tc.interaction}
+            onAction={onAction}
+            docked={isKanna && tc.interaction.interactionId === dockedInteractionId}
+            compactReceipt={isKanna}
+          />
+        </div>
       ))}
 
       {fallbacks.map((fb, i) => (
@@ -215,12 +231,14 @@ function TurnBlock({
       {systemNotes.length > 0 && <TaskNotice notices={systemNotes} />}
 
       {planCard && (
-        <PlanCardView
-          plan={planCard}
-          onRespond={onPlanRespond}
-          docked={isKanna && planCard.planId === dockedPlanId}
-          compactReceipt={isKanna}
-        />
+        <div data-conversation-landmark="plan" tabIndex={-1}>
+          <PlanCardView
+            plan={planCard}
+            onRespond={onPlanRespond}
+            docked={isKanna && planCard.planId === dockedPlanId}
+            compactReceipt={isKanna}
+          />
+        </div>
       )}
 
       {turn.memoryEvents && turn.memoryEvents.length > 0 && (
@@ -242,7 +260,7 @@ function TurnBlock({
       )}
 
       {answerText && placeholderAnswer && (
-        <div className="flex w-full max-w-[92%] items-center gap-2 border-t border-[var(--nd-rule)] pt-2">
+        <div data-conversation-landmark="reply" tabIndex={-1} className="flex w-full max-w-[92%] items-center gap-2 border-t border-[var(--nd-rule)] pt-2">
           <p data-slot="turn-placeholder" className="min-w-0 text-caption text-muted-foreground">{answerText}</p>
           {isLast && (
             <Button variant="ghost" size="sm" onClick={() => onAction({ action: 'regenerate', data: { index: -1 } })}>
@@ -254,6 +272,8 @@ function TurnBlock({
 
       {answerText && !placeholderAnswer && (
         <div
+          data-conversation-landmark="reply"
+          tabIndex={-1}
           className={cn(
             'group/answer flex w-full min-w-0 flex-col',
             isKanna ? 'kanna-answer gap-1.5' : 'gap-2 border-t border-[var(--nd-rule)] pt-2',
@@ -265,10 +285,14 @@ function TurnBlock({
               {/* 停止/取消也是"这一轮结束了"，但内容是半句——不标出来会被读成模型只说了几个字。 */}
               {turn.cancelled && <span data-slot="turn-cancelled" className="ml-2 font-mono text-micro text-muted-foreground">已停止</span>}
             </p>
-          ) : turn.cancelled ? (
-            <span data-slot="turn-cancelled" className="font-mono text-micro text-muted-foreground">已停止</span>
-          ) : null}
-          <div className="nd-prose text-body leading-relaxed">
+          ) : (
+            <div className="reply-masthead">
+              <span className="reply-masthead__fold" aria-hidden="true" />
+              <span>Maxma</span>
+              {turn.cancelled && <span data-slot="turn-cancelled" className="text-muted-foreground">已停止</span>}
+            </div>
+          )}
+          <div className={cn('nd-prose text-body leading-relaxed', live && 'conversation-answer-enter')}>
             {hasGenUiSegment(answerText) ? (
               <Suspense fallback={null}>
                 <ChatGenUiBlock content={answerText} streaming={!turn.finalAnswer} onSendToChat={onSendToChat} />
@@ -327,53 +351,13 @@ function TurnBlock({
   )
 }
 
-/**
- * 滚到底部。为什么要连续校正几帧：离屏轮次用 `content-visibility: auto` 跳过渲染，
- * 高度先按 `contain-intrinsic-size` 估算（600px），真正落进视口后才换成实测值
- * （实测一轮常在 700–900px）。第一次 scrollTop = scrollHeight 之后页面会"变高"，
- * 于是停在新消息上方；再校两帧才稳定。只有贴底（pinned）时才走这里，不会抢用户手势。
- *
- * 2026-12 起改成 rAF 渐近：每帧取一次当前 scrollHeight 作为目标、走 34% 的差值。
- * 硬赋值时文字是"被顶上去"的，渐近才是"滑上去"；同时它天然跟踪 content-visibility
- * 的高度修正，不需要额外的固定帧数。差值 < 1px 收口，`prefers-reduced-motion` 直接跳。
- */
-function scrollToBottom(el: HTMLDivElement, immediate = false) {
-  const reduced = typeof window.matchMedia === 'function'
-    && window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  if (immediate || reduced) {
-    el.scrollTop = el.scrollHeight
-    return
-  }
-  let frames = 0
-  const step = () => {
-    const target = el.scrollHeight
-    const gap = target - el.scrollTop
-    if (gap <= 1) { el.scrollTop = target; return }
-    // 一次跳很远（加载历史 / 切会话）时不演滑行动画，直接到位。
-    if (gap > 1200) { el.scrollTop = target; return }
-    el.scrollTop = el.scrollTop + gap * 0.34
-    if (frames < 12) { frames += 1; requestAnimationFrame(step) }
-  }
-  step()
-}
+const bottomOf = (el: HTMLElement) => Math.max(0, el.scrollHeight - el.clientHeight)
 
 /** 取当前视口顶部第一条可见消息，作为切换会话后恢复阅读位置的锚点。 */
 function readScrollAnchor(el: HTMLDivElement): ScrollAnchor | null {
-  const items = Array.from(el.querySelectorAll<HTMLElement>('[data-message-id]'))
-  if (items.length === 0) return null
+  const items = el.querySelectorAll<HTMLElement>('[data-message-id]')
   const viewportTop = el.getBoundingClientRect().top
-  let low = 0
-  let high = items.length - 1
-  let index = items.length - 1
-  while (low <= high) {
-    const mid = (low + high) >> 1
-    if (items[mid].getBoundingClientRect().bottom > viewportTop + 1) {
-      index = mid
-      high = mid - 1
-    } else {
-      low = mid + 1
-    }
-  }
+  const index = findTurnAtLine(items, viewportTop + 1)
   const item = items[index]
   const id = item?.dataset.messageId
   if (!id) return null
@@ -393,19 +377,16 @@ export function ChatWindow(props: ChatWindowProps) {  const { sessionId, turns, 
   const contentRef = useRef<HTMLDivElement>(null)
   const pinnedRef = useRef(true)
   const scrollRaf = useRef(0)
-  // 渐近滚动期间自己写 scrollTop 会触发 onScroll；不设这个标记，滑行途中会被
-  // 判成"用户离开了底部"，滑到一半自己停下。用户真滚动（wheel/touch）才清掉。
-  const glidingRef = useRef(false)
+  const followFrame = useRef(0)
+  const followedTop = useRef<number | null>(null)
   const [pinned, setPinned] = useState(true)
   const merged = useMemo(() => [...turns, ...(currentTurn ? [currentTurn] : [])], [turns, currentTurn])
   /** 离开底部那一刻的条数。之后变多，说明脚下还有用户没看见的内容。 */
   const leftAtRef = useRef(merged.length)
-  const prevPinnedRef = useRef(true)
-  useEffect(() => {
-    // 只在"从贴底变成不贴底"这一拍记账；之后再滚不再改写，否则点永远不亮。
-    if (prevPinnedRef.current && !pinned) leftAtRef.current = merged.length
-    prevPinnedRef.current = pinned
-  }, [pinned, merged.length])
+  const setFollowing = useCallback((next: boolean) => {
+    pinnedRef.current = next
+    setPinned(next)
+  }, [])
   /** 待落位的视口：切会话时登记，按锚点消息恢复，静态像素位置仅作回退。 */
   const restoreRef = useRef<{ sid: string; top: number | null; anchor: ScrollAnchor | null; deadline: number } | null>(null)
   /** 跟随 effect 认一下当前会话：切换那一拍由恢复逻辑定位，不要抢着贴底。 */
@@ -415,14 +396,22 @@ export function ChatWindow(props: ChatWindowProps) {  const { sessionId, turns, 
   /** 会话切换后等待缓存位置落地的超时守卫，保证隐藏态一定会解除。 */
   const pendingScrollTimerRef = useRef<number | null>(null)
 
-  useEffect(() => { pinnedRef.current = pinned }, [pinned])
+  const stopGlide = useCallback(() => {
+    cancelAnimationFrame(followFrame.current)
+    followFrame.current = 0
+    cancelAnimationFrame(scrollRaf.current)
+    scrollRaf.current = 0
+    followedTop.current = null
+  }, [])
 
   useLayoutEffect(() => {
+    stopGlide()
     if (pendingScrollTimerRef.current !== null) {
       window.clearTimeout(pendingScrollTimerRef.current)
       pendingScrollTimerRef.current = null
     }
     const el = scrollRef.current
+    setFollowing(true)
     if (!sessionId) {
       restoreRef.current = null
       el?.removeAttribute('data-pending-scroll')
@@ -448,7 +437,8 @@ export function ChatWindow(props: ChatWindowProps) {  const { sessionId, turns, 
         scrollRef.current?.removeAttribute('data-pending-scroll')
       }, 1500)
     }
-  }, [sessionId])
+    return stopGlide
+  }, [sessionId, setFollowing, stopGlide])
 
   useEffect(() => () => {
     if (pendingScrollTimerRef.current !== null) window.clearTimeout(pendingScrollTimerRef.current)
@@ -487,9 +477,7 @@ export function ChatWindow(props: ChatWindowProps) {  const { sessionId, turns, 
         const targetOffset = target.getBoundingClientRect().top - el.getBoundingClientRect().top
         const max = el.scrollHeight - el.clientHeight
         el.scrollTop = Math.max(0, Math.min(max, el.scrollTop + targetOffset - pending.anchor.offset))
-        const atBottom = max - el.scrollTop < 80
-        pinnedRef.current = atBottom
-        setPinned(atBottom)
+        setFollowing(max - el.scrollTop <= 2)
         justRestoredRef.current = true
         finishRestore()
         return
@@ -497,8 +485,7 @@ export function ChatWindow(props: ChatWindowProps) {  const { sessionId, turns, 
     }
     if (pending.top === null || pending.top <= 0) {
       el.scrollTop = el.scrollHeight
-      pinnedRef.current = true
-      setPinned(true)
+      setFollowing(true)
       justRestoredRef.current = true
       finishRestore()
       return
@@ -508,26 +495,41 @@ export function ChatWindow(props: ChatWindowProps) {  const { sessionId, turns, 
       return
     }
     el.scrollTop = Math.min(pending.top, max)
-    const atBottom = max - el.scrollTop < 80
-    pinnedRef.current = atBottom
-    setPinned(atBottom)
+    setFollowing(max - el.scrollTop <= 2)
     justRestoredRef.current = true
     if (Math.abs(el.scrollTop - pending.top) <= 8) {
       finishRestore()
     }
-  }, [sessionId, merged.length])
+  }, [sessionId, merged.length, setFollowing])
 
-  const glideToBottom = useCallback((el: HTMLDivElement, immediate = false) => {
-    glidingRef.current = !immediate
-    if (immediate) el.removeAttribute('data-autoscrolling')
-    else el.setAttribute('data-autoscrolling', 'true')
-    scrollToBottom(el, immediate)
-    // 收口后解除；12 帧上限与 scrollToBottom 内部一致。
-    window.setTimeout(() => {
-      glidingRef.current = false
-      el.removeAttribute('data-autoscrolling')
-    }, 240)
-  }, [])
+  const glideToBottom = useCallback((el: HTMLDivElement) => {
+    if (followFrame.current || restoreRef.current) return
+    const preference = window.matchMedia('(prefers-reduced-motion: reduce)')
+    let previousTime: number | undefined
+    const step = (time: number) => {
+      followFrame.current = 0
+      if (!pinnedRef.current || restoreRef.current) return
+      const bottom = bottomOf(el)
+      const top = el.scrollTop
+      const gap = bottom - top
+      if (gap <= 2 || gap > 1200 || preference.matches) {
+        if (gap > 0) {
+          el.scrollTop = bottom
+          followedTop.current = bottom
+        }
+        if (sessionId) chatSessionAliveCache.rememberScroll(sessionId, 0, null)
+        return
+      }
+      const elapsed = previousTime === undefined ? 16 : Math.max(1, time - previousTime)
+      previousTime = time
+      // Time-based damping keeps the same feel on 60 Hz and high-refresh displays.
+      const next = top + Math.max(1, gap * -Math.expm1(-elapsed / 44))
+      el.scrollTop = next
+      followedTop.current = next
+      followFrame.current = requestAnimationFrame(step)
+    }
+    followFrame.current = requestAnimationFrame(step)
+  }, [sessionId])
 
   // 流式跟随：仅当用户停在底部时自动滚
   useEffect(() => {
@@ -537,52 +539,58 @@ export function ChatWindow(props: ChatWindowProps) {  const { sessionId, turns, 
     if (justRestoredRef.current) { justRestoredRef.current = false; return }
     // 切会话的第一拍同样让位给恢复逻辑（冷会话还要等轮次到齐）。
     if (followedSidRef.current !== sessionId) { followedSidRef.current = sessionId; return }
-    if (pinned) glideToBottom(el)
-  }, [merged.length, currentTurn?.events.length, currentTurn?.finalAnswer, pinned, glideToBottom, sessionId])
+    if (pinnedRef.current) glideToBottom(el)
+  }, [merged.length, currentTurn?.events.length, currentTurn?.finalAnswer, glideToBottom, sessionId])
 
   // token 增长不一定改变 merged/events 引用：内容高度变化时再校正一次，替代 500ms 轮询。
   useEffect(() => {
     const el = scrollRef.current
     const content = contentRef.current
-    if (!el || !content) return
+    if (!el || !content || typeof ResizeObserver === 'undefined') return
     const observer = new ResizeObserver(() => {
       if (pinnedRef.current) glideToBottom(el)
     })
     observer.observe(content)
+    observer.observe(el)
     return () => observer.disconnect()
   }, [glideToBottom])
 
-  useEffect(() => () => { if (scrollRaf.current) cancelAnimationFrame(scrollRaf.current) }, [])
-
   const onScroll = () => {
-    // 每帧都跟手记一次：切走时不必再找时机保存，回来就能落回原处。
-    const now = scrollRef.current
-    if (now && sessionId) chatSessionAliveCache.rememberScroll(sessionId, now.scrollTop, readScrollAnchor(now))
-    // 自己滑到底部时的 onScroll 不代表用户意图。
-    if (glidingRef.current) return
-    if (scrollRaf.current) return
+    if (followFrame.current || scrollRaf.current || restoreRef.current) return
     scrollRaf.current = requestAnimationFrame(() => {
       scrollRaf.current = 0
       const el = scrollRef.current
-      if (!el) return
-      setPinned(el.scrollHeight - el.scrollTop - el.clientHeight < 80)
+      if (!el || followFrame.current || restoreRef.current) return
+      const top = el.scrollTop
+      // A scroll event from our last write can arrive after new tokens have
+      // moved the bottom. Compare the position written, not the new gap.
+      if (followedTop.current !== null && Math.abs(top - followedTop.current) <= 1) return
+      followedTop.current = null
+      const atBottom = bottomOf(el) - top <= 2
+      if (pinnedRef.current && !atBottom) leftAtRef.current = merged.length
+      setFollowing(atBottom)
+      if (sessionId) {
+        chatSessionAliveCache.rememberScroll(sessionId, atBottom ? 0 : top, atBottom ? null : readScrollAnchor(el))
+      }
     })
   }
 
   const jumpToLatest = () => {
     const el = scrollRef.current
     restoreRef.current = null
-    pinnedRef.current = true
-    if (el) { glideToBottom(el, true); setPinned(true) }
+    if (!el) return
+    el.removeAttribute('data-pending-scroll')
+    setFollowing(true)
+    el.focus({ preventScroll: true })
+    glideToBottom(el)
   }
 
-  const releaseFollow = (el: HTMLDivElement | null) => {
-    glidingRef.current = false
+  const releaseFollow = () => {
+    if (pinnedRef.current) leftAtRef.current = merged.length
+    stopGlide()
     restoreRef.current = null
-    el?.removeAttribute('data-autoscrolling')
-    el?.removeAttribute('data-pending-scroll')
-    pinnedRef.current = false
-    setPinned(false)
+    scrollRef.current?.removeAttribute('data-pending-scroll')
+    setFollowing(false)
   }
 
   const handleScrollKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
@@ -622,8 +630,13 @@ export function ChatWindow(props: ChatWindowProps) {  const { sessionId, turns, 
         return
     }
     event.preventDefault()
-    releaseFollow(el)
-    el.scrollTop = Math.max(0, Math.min(el.scrollHeight - el.clientHeight, next))
+    const bottom = bottomOf(el)
+    if (next >= bottom) {
+      jumpToLatest()
+    } else {
+      releaseFollow()
+      el.scrollTop = Math.max(0, next)
+    }
   }
 
   const handleLoadEarlier = async () => {
@@ -662,6 +675,7 @@ export function ChatWindow(props: ChatWindowProps) {  const { sessionId, turns, 
   const errCls = errorCategory === 'rate_limit'
     ? 'border-destructive/40 bg-destructive/10 text-destructive'
     : 'border-destructive/40 bg-destructive/10 text-destructive'
+  const activity = activityOf(currentTurn?.events ?? [])
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
@@ -669,10 +683,20 @@ export function ChatWindow(props: ChatWindowProps) {  const { sessionId, turns, 
         ref={scrollRef}
         onScroll={onScroll}
         onKeyDown={handleScrollKeyDown}
-        /* 用户一动滚轮/一摸屏幕，渐近滑行立刻让位给手势——不能让"自动跟随"
-           和手动上滑对撞。 */
-        onWheel={() => releaseFollow(scrollRef.current)}
-        onTouchStart={() => releaseFollow(scrollRef.current)}
+        onWheel={(event) => {
+          if (event.ctrlKey || event.deltaY === 0) return
+          const el = event.currentTarget
+          if (bottomOf(el) > 0 && (event.deltaY < 0 || followFrame.current)) releaseFollow()
+        }}
+        onTouchMove={(event) => {
+          if (followFrame.current && bottomOf(event.currentTarget) > 0) releaseFollow()
+        }}
+        onPointerDown={(event) => {
+          const el = event.currentTarget
+          if (event.target === el && el.offsetWidth > el.clientWidth && event.clientX >= el.getBoundingClientRect().left + el.clientWidth) {
+            releaseFollow()
+          }
+        }}
         className="app-scroll chat-scroll px-4 py-4"
         role="log"
         tabIndex={0}
@@ -697,6 +721,7 @@ export function ChatWindow(props: ChatWindowProps) {  const { sessionId, turns, 
               key={turn.id}
               turn={turn}
               isLast={i === merged.length - 1}
+              live={turn.id === currentTurn?.id}
               hideThinking={hideThinking}
               onAction={(payload) => onAction({
                 ...payload,
@@ -711,15 +736,15 @@ export function ChatWindow(props: ChatWindowProps) {  const { sessionId, turns, 
             />
           ))}
           {isStreaming && !currentTurn?.finalAnswer && (
-            <div role="status" className="content-swap-in -mt-3 flex items-center gap-2 text-muted-foreground" aria-label="正在生成">
-              <StatusGlyph activity={activityOf(currentTurn?.events ?? [])} className="size-4" />
-              <DotLoader />
+            <div role="status" className="conversation-activity -mt-3 flex w-fit items-center gap-2 text-caption text-muted-foreground">
+              <StatusGlyph activity={activity} className="size-4 shrink-0 text-brand" />
+              <span key={activity} className="conversation-activity-label">{activityLabels[activity]}</span>
             </div>
           )}
         </div>
       </div>
 
-      <ConversationRoute turns={merged} scrollRef={scrollRef} />
+      <ConversationRoute turns={merged} sessionId={sessionId} scrollRef={scrollRef} onNavigate={releaseFollow} />
 
       {!pinned && (() => {
         // 光有个箭头，用户不知道"下面到底有没有新东西"：自己在看历史、模型
@@ -728,13 +753,14 @@ export function ChatWindow(props: ChatWindowProps) {  const { sessionId, turns, 
         return (
           <Button
             variant="outline"
-            size="icon-sm"
-            className="absolute bottom-4 left-1/2 -translate-x-1/2 elev-1 animate-in fade-in slide-in-from-bottom-1 duration-150"
+            size="sm"
+            className="conversation-return absolute bottom-4 left-1/2 -translate-x-1/2 gap-1.5 rounded-full bg-popover px-3 text-caption elev-1"
             onClick={jumpToLatest}
             aria-label={unseen ? '跳到最新（有新内容）' : '跳到最新'}
             data-unseen={unseen ? 'true' : undefined}
           >
-            <ArrowDown />
+            <ArrowDown aria-hidden />
+            {unseen ? '查看新内容' : '回到最新'}
             {unseen && (
               <span aria-hidden className="absolute -top-0.5 -right-0.5 size-1.5 rounded-full bg-[var(--brand)] ring-2 ring-background" />
             )}

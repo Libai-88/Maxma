@@ -29,7 +29,7 @@ function DialogOverlay({
     <DialogPrimitive.Backdrop
       data-slot="dialog-overlay"
       className={cn(
-        "fixed inset-0 isolate z-[70] bg-black/10 duration-150 ease-spring-gentle data-open:animate-in data-open:fade-in-0 data-closed:duration-120 data-closed:animate-out data-closed:fade-out-0",
+        "motion-surface-backdrop fixed inset-0 isolate z-[70] bg-black/10",
         className
       )}
       {...props}
@@ -47,9 +47,7 @@ function DialogContent({
   showCloseButton?: boolean
   motionVariant?: "default" | "drawer-left"
 }) {
-  const motionClass = motionVariant === "drawer-left"
-    ? "duration-180 ease-spring-gentle data-open:animate-in data-open:fade-in-0 data-open:slide-in-from-left-8 data-closed:duration-140 data-closed:animate-out data-closed:fade-out-0 data-closed:slide-out-to-left-8"
-    : "duration-180 ease-spring-gentle data-open:animate-in data-open:fade-in-0 data-open:zoom-in-97 data-closed:duration-140 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-97"
+  const motionClass = motionVariant === "drawer-left" ? "motion-surface-drawer" : "motion-surface-dialog"
   return (
     <DialogPortal>
       <DialogOverlay />
@@ -57,6 +55,7 @@ function DialogContent({
         data-slot="dialog-content"
         className={cn(
           "fixed top-1/2 left-1/2 z-[70] grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-xl bg-popover p-4 text-sm text-popover-foreground ring-1 ring-foreground/10 outline-none sm:max-w-sm",
+          "motion-surface",
           motionClass,
           className
         )}

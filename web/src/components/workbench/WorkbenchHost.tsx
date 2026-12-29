@@ -181,6 +181,7 @@ export const WorkbenchHost = memo(function WorkbenchHost({ isOpen, onArtifactAct
   const wasOpenRef = useRef(false)
   const dragRef = useRef<{ startX: number; startWidth: number; current: number } | null>(null)
   const flipRef = useRef<DOMRect | null>(null)
+  const geometryAnimationRef = useRef<Animation | null>(null)
   const hasDesktopBridge = typeof window !== 'undefined' && Boolean(window.maxmaDesktop?.pickPath)
   const hasBrowser = typeof window !== 'undefined' && Boolean(window.maxmaDesktop?.browser)
   const canPopoutBridge = typeof window !== 'undefined' && Boolean(window.maxmaDesktop?.openPopout)
@@ -241,7 +242,7 @@ export const WorkbenchHost = memo(function WorkbenchHost({ isOpen, onArtifactAct
     const el = paneRef.current
     if (!el || prefersReducedMotion()) return
     if (!useWorkbenchStore.getState().floatingPane) flipRef.current = el.getBoundingClientRect()
-    void window.maxmaDesktop?.browser?.hide()
+    void window.maxmaDesktop?.browser?.hide().catch(() => {})
   }, [])
   const prepareReadingTransition = useCallback(() => {
     if (canCompareDocument) prepareGeometryTransition()
@@ -389,11 +390,7 @@ export const WorkbenchHost = memo(function WorkbenchHost({ isOpen, onArtifactAct
       }
       if (state.maximized && !reading) {
         event.preventDefault()
-        const el = paneRef.current
-        if (el && !prefersReducedMotion()) {
-          flipRef.current = el.getBoundingClientRect()
-          void window.maxmaDesktop?.browser?.hide()
-        }
+        prepareGeometryTransition()
         state.toggleMaximized()
         return
       }
@@ -410,7 +407,7 @@ export const WorkbenchHost = memo(function WorkbenchHost({ isOpen, onArtifactAct
     }
     window.addEventListener('keydown', keyDown)
     return () => window.removeEventListener('keydown', keyDown)
-  }, [isOpen, paletteOpen, pickerOpen, toolsOpen, activeTab, narrowOverlay, reading, documentFocus, revealChat, clearResize])
+  }, [isOpen, paletteOpen, pickerOpen, toolsOpen, activeTab, narrowOverlay, reading, documentFocus, revealChat, clearResize, prepareGeometryTransition])
 
   useEffect(() => {
     return () => {
@@ -437,18 +434,29 @@ export const WorkbenchHost = memo(function WorkbenchHost({ isOpen, onArtifactAct
     const sy = before.height / after.height
     if (Math.abs(dx) + Math.abs(dy) + Math.abs(1 - sx) + Math.abs(1 - sy) < 0.01) return
     setAnimating(true)
+    const preference = window.matchMedia('(prefers-reduced-motion: reduce)')
     const animation = el.animate([
       { transform: `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})`, transformOrigin: 'top left' },
       { transform: 'translate(0, 0) scale(1, 1)', transformOrigin: 'top left' },
-    ], { duration: 220, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' })
-    const finish = () => setAnimating(false)
-    animation.addEventListener('finish', finish, { once: true })
-    return () => {
-      animation.removeEventListener('finish', finish)
-      animation.cancel()
+    ], { duration: 285, easing: 'cubic-bezier(0.28, 0.05, 0.2, 1)' })
+    geometryAnimationRef.current = animation
+    const finish = () => {
+      if (geometryAnimationRef.current !== animation) return
+      geometryAnimationRef.current = null
       setAnimating(false)
     }
-  }, [maximized, narrowOverlay, documentFocus, isOpen, activeTab])
+    const cancel = () => animation.cancel()
+    animation.addEventListener('finish', finish, { once: true })
+    animation.addEventListener('cancel', finish, { once: true })
+    preference.addEventListener('change', cancel)
+    return () => {
+      animation.removeEventListener('finish', finish)
+      animation.removeEventListener('cancel', finish)
+      preference.removeEventListener('change', cancel)
+      cancel()
+      finish()
+    }
+  }, [maximized, narrowOverlay, documentFocus, isOpen, reading])
 
   const toggleMaximizedAnimated = useCallback(() => {
     prepareGeometryTransition()
@@ -554,7 +562,7 @@ export const WorkbenchHost = memo(function WorkbenchHost({ isOpen, onArtifactAct
       useWorkbenchStore.getState().dockFloatingPane()
       return
     }
-    paneRef.current?.getAnimations().forEach((animation) => animation.cancel())
+    geometryAnimationRef.current?.cancel()
     const rect: FloatingRect = defaultFloatingRect(viewport)
     useWorkbenchStore.getState().floatPane(activeTab, rect)
   }
@@ -594,13 +602,12 @@ export const WorkbenchHost = memo(function WorkbenchHost({ isOpen, onArtifactAct
       <aside
         ref={paneRef}
         className={cn(
-          'flex min-w-0 flex-col overflow-hidden',
+          'workbench-surface flex min-w-0 flex-col overflow-hidden',
           isOpen && 'border-l border-border',
           fullBleed ? 'absolute inset-0 z-20 w-auto bg-background' : 'relative shrink-0 bg-[var(--nd-paper-sunken)]',
-          !reading && !fullBleed && !dragging && 'transition-[width] duration-base ease-out-quint motion-reduce:transition-none',
-          narrowOverlay && 'transition-[transform,opacity] duration-base ease-out-quint motion-reduce:transition-none',
-          narrowOverlay && isOpen && 'workbench-sheet-in motion-reduce:animate-none',
-          narrowOverlay && !isOpen && 'pointer-events-none translate-x-8 opacity-0',
+          !reading && !fullBleed && !dragging && 'workbench-surface-dock',
+          narrowOverlay && 'workbench-surface-sheet',
+          narrowOverlay && !isOpen && 'pointer-events-none',
           !reading && fullBleed && !narrowOverlay && isOpen && 'animate-fade-in motion-reduce:animate-none',
           dragging && 'select-none',
           fullBleed && !narrowOverlay && !isOpen && 'hidden',
@@ -608,6 +615,7 @@ export const WorkbenchHost = memo(function WorkbenchHost({ isOpen, onArtifactAct
         style={fullBleed ? undefined : { width: isOpen ? width : 0, maxWidth: `calc(100% - ${MIN_DOCKED_CHAT_WIDTH}px)` }}
         aria-label="工作台"
         inert={!isOpen}
+        data-workbench-open={isOpen ? 'true' : 'false'}
         data-maximized={maximized ? 'true' : 'false'}
         data-narrow-overlay={narrowOverlay ? 'true' : 'false'}
         data-reading-mode={documentFocus ? 'focus' : reading === 'compare' ? 'compare' : undefined}

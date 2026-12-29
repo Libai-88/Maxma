@@ -25,12 +25,12 @@ const STATUS_TEXT: Record<TraceStatus, string> = {
 
 function StatusIcon({ status }: { status: TraceStatus }) {
   const cls = 'size-3.5'
-  if (status === 'running') return <LoaderCircle className={cn(cls, 'animate-spin text-muted-foreground')} />
+  if (status === 'running') return <LoaderCircle className={cn(cls, 'animate-spin text-brand motion-reduce:animate-none')} />
   if (status === 'error') return <X className={cn(cls, 'text-destructive')} />
   if (status === 'denied') return <CircleDashed className={cn(cls, 'text-[var(--clash,var(--primary))]')} />
   if (status === 'skipped') return <Minus className={cn(cls, 'text-muted-foreground/55')} />
   if (status === 'pending') return <Circle className={cn(cls, 'text-muted-foreground/65')} />
-  return <Check className={cn(cls, 'text-success')} />
+  return <Check className={cn(cls, 'trace-check-mark text-success')} />
 }
 
 export function Trace({ className, ...props }: React.ComponentProps<'div'>) {
@@ -85,7 +85,6 @@ export function TraceLine({
         className={cn(
           'min-w-0 text-ui',
           wrapTitle ? 'whitespace-normal break-words' : 'truncate',
-          status === 'running' && 'status-shimmer',
           titleClassName,
         )}
       >
@@ -162,7 +161,7 @@ export function TraceCollapsible({
         title={triggerTitle}
         onClick={() => onOpenChange(!open)}
         className={cn(
-          'group/trace-trigger flex w-fit max-w-full cursor-pointer items-center gap-1.5 rounded-lg text-left outline-none transition-colors duration-fast ease-standard hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/45',
+          'press-scale group/trace-trigger flex w-fit max-w-full cursor-pointer items-center gap-1.5 rounded-lg text-left outline-none transition-colors duration-fast ease-standard hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/45',
           triggerClassName,
         )}
       >
@@ -178,7 +177,7 @@ export function TraceCollapsible({
       <Disclosure open={open}>
         <div
           data-slot="trace-collapsible-content"
-          className={cn('ml-2 min-w-0 border-l border-[var(--nd-rule)] pr-1 pl-3.5', contentClassName)}
+          className={cn('trace-details ml-2 min-w-0 pr-1 pl-3.5', contentClassName)}
         >
           {children}
         </div>

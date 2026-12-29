@@ -4,8 +4,9 @@
  * 切 tab 只切 sessionId，不断开旧通道；后台流式输出继续写入各自 channel。
  */
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { CircleDot, Plus, Upload, X } from 'lucide-react'
+import { motion, useReducedMotion } from 'motion/react'
 import { useNavigate } from 'react-router-dom'
 
 import { api } from '@/api'
@@ -18,6 +19,7 @@ import { useSessionStore } from '@/stores/session'
 import { MAX_SESSION_TABS, useSessionTabs } from '@/stores/sessionTabs'
 import { useFrontendStore } from '@/stores/frontend'
 import { sessionTitle, tabLabel } from '@/lib/sessionMeta'
+import { SPRING_LAYOUT } from '@/lib/motion-springs'
 import { sessionTabSignal } from '@/lib/sessionTabSignal'
 import { startNewSession } from '@/lib/sessionIntent'
 import { showToast } from '@/lib/toast'
@@ -85,6 +87,8 @@ export function SessionTabs({ children }: { children?: ReactNode }) {
   const statuses = useChatStore((state) => state.allSessionStatuses)
   const frontend = useFrontendStore((state) => state.frontend)
   const isKanna = frontend === 'kanna'
+  const indicatorId = useId()
+  const reducedMotion = useReducedMotion()
   const [draggingId, setDraggingId] = useState<string | null>(null)
   const [dropTargetId, setDropTargetId] = useState<string | null>(null)
   const importRef = useRef<HTMLInputElement>(null)
@@ -172,6 +176,7 @@ export function SessionTabs({ children }: { children?: ReactNode }) {
     if (!sessionId) return
     // 打开第 4 个会话时，最早的那个标签会被悄悄挤掉。不解释一句，人会以为它崩了。
     const before = useSessionTabs.getState().ids
+    if (before.includes(sessionId)) return
     openTab(sessionId)
     const after = useSessionTabs.getState().ids
     if (before.length >= MAX_SESSION_TABS && !before.includes(sessionId) && after.includes(sessionId)) {
@@ -309,7 +314,7 @@ export function SessionTabs({ children }: { children?: ReactNode }) {
           />
         )
       )}
-      <div ref={listRef} className={cn('min-w-0 flex-1 items-center gap-1 overflow-x-auto scrollbar-none', ids.length > 1 ? 'flex' : 'hidden')} role="tablist" aria-label="并行会话">
+      <motion.div layoutScroll ref={listRef} className={cn('min-w-0 flex-1 items-center gap-1 overflow-x-auto scrollbar-none', ids.length > 1 ? 'flex' : 'hidden')} role="tablist" aria-label="并行会话">
         {ids.map((id) => {
           const active = id === sessionId
           const status = statuses[id]
@@ -344,16 +349,25 @@ export function SessionTabs({ children }: { children?: ReactNode }) {
                 setDropTargetId(null)
               }}
               className={cn(
-                'group flex min-w-28 max-w-52 flex-1 items-center text-meta',
+                'group relative isolate flex min-w-28 max-w-52 flex-1 items-center text-meta',
                 isKanna
                   ? 'kanna-session-tab'
-                  : 'border-b-2',
-                !isKanna && (active ? 'border-brand bg-accent text-foreground' : 'border-transparent text-muted-foreground hover:bg-accent/30'),
+                  : 'border-b-2 border-transparent',
+                !isKanna && (active ? 'text-foreground' : 'text-muted-foreground hover:bg-accent/30'),
                 isKanna && active && 'is-active',
                 draggingId === id && 'is-dragging',
                 dropTargetId === id && draggingId !== id && 'is-drop-target',
               )}
             >
+              {active && ids.length > 1 && (
+                <motion.span
+                  aria-hidden
+                  data-session-indicator
+                  className="session-tab-indicator pointer-events-none absolute inset-0 -z-10"
+                  layoutId={reducedMotion ? undefined : indicatorId}
+                  transition={SPRING_LAYOUT}
+                />
+              )}
               {editingId === id ? (
                 <SessionNameEditor
                   value={nameDraft}
@@ -369,6 +383,7 @@ export function SessionTabs({ children }: { children?: ReactNode }) {
                     type="button"
                     role="tab"
                     aria-selected={active}
+                    tabIndex={active ? 0 : -1}
                     data-session-id={id}
                     className={cn(
                       'flex min-w-0 flex-1 items-center gap-1.5 text-left',
@@ -388,12 +403,25 @@ export function SessionTabs({ children }: { children?: ReactNode }) {
                         beginRename(id)
                         return
                       }
-                      if (!event.altKey || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return
                       const index = ids.indexOf(id)
-                      const target = ids[index + (event.key === 'ArrowLeft' ? -1 : 1)]
+                      const offset = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0
+                      if (event.altKey && offset) {
+                        const target = ids[index + offset]
+                        if (target) {
+                          event.preventDefault()
+                          reorderTab(id, target)
+                        }
+                        return
+                      }
+                      if (event.altKey || event.ctrlKey || event.metaKey) return
+                      const target = event.key === 'Home' ? ids[0]
+                        : event.key === 'End' ? ids.at(-1)
+                        : offset ? ids[(index + offset + ids.length) % ids.length] : undefined
                       if (!target) return
                       event.preventDefault()
-                      reorderTab(id, target)
+                      const buttons = listRef.current?.querySelectorAll<HTMLButtonElement>('[role="tab"]')
+                      Array.from(buttons ?? []).find((button) => button.dataset.sessionId === target)?.focus()
+                      if (target !== sessionId) void switchSession(target)
                     }}
                   >
                     {signal.statusLabel && (
@@ -429,7 +457,7 @@ export function SessionTabs({ children }: { children?: ReactNode }) {
             </span>
           )
         })}
-      </div>
+      </motion.div>
       {/* 导入 / 新会话固定在右侧，不进滚动区：否则标签一多，它们就被推到视口外。 */}
       <div className={cn(
         'ml-auto flex shrink-0 items-center gap-1',

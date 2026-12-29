@@ -1,26 +1,48 @@
-import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
-import { ChevronRight, Route } from 'lucide-react'
+import { useEffect, useId, useMemo, useRef, useState, type RefObject } from 'react'
+import { ArrowDownRight, BookOpen, X } from 'lucide-react'
 import { usePresence } from '@/components/ui/presence'
 import type { ChatTurn } from '@/types'
-import { cn } from '@/lib/utils'
 import { buildConversationLandmarks, sampleRailLandmarks, type ConversationLandmark } from '@/lib/conversationRoute'
+import { findTurnAtLine } from '@/lib/conversationScroll'
 
 interface ConversationRouteProps {
   turns: readonly ChatTurn[]
+  sessionId?: string
   scrollRef: RefObject<HTMLDivElement | null>
+  onNavigate: () => void
 }
 
-export function ConversationRoute({ turns, scrollRef }: ConversationRouteProps) {
+export function ConversationRoute({ turns, sessionId, scrollRef, onNavigate }: ConversationRouteProps) {
   const [open, setOpen] = useState(false)
   const [activeTurnId, setActiveTurnId] = useState<string | null>(null)
   const [announcement, setAnnouncement] = useState('')
   const rootRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
+  const panelRef = useRef<HTMLElement>(null)
+  const panelId = useId()
   const panel = usePresence(open, 200)
 
-  const landmarks = useMemo(() => buildConversationLandmarks(turns), [turns])
-  const railLandmarks = useMemo(() => sampleRailLandmarks(landmarks), [landmarks])
-  const visible = turns.length >= 2 && landmarks.length >= 3
+  const sections = useMemo(() => {
+    const grouped = new Map<string, ConversationLandmark[]>()
+    for (const landmark of buildConversationLandmarks(turns)) {
+      const group = grouped.get(landmark.turnId)
+      if (group) group.push(landmark)
+      else grouped.set(landmark.turnId, [landmark])
+    }
+    return [...grouped.values()]
+  }, [turns])
+  const rail = useMemo(() => sampleRailLandmarks(sections.map((section) =>
+    section.find((item) => item.kind === 'approval' || item.kind === 'plan') ?? section[0],
+  ), 18), [sections])
+  const visible = sections.length >= 2
+  const firstTurnId = turns[0]?.id
+  const activeIndex = sections.find((section) => section[0].turnId === activeTurnId)?.[0].turnIndex ?? 0
+  const progress = activeIndex / Math.max(1, turns.length - 1)
+
+  useEffect(() => {
+    setOpen(false)
+    setAnnouncement('')
+  }, [sessionId])
 
   useEffect(() => {
     if (!visible) return
@@ -30,20 +52,9 @@ export function ConversationRoute({ turns, scrollRef }: ConversationRouteProps) 
     let frame = 0
     const measure = () => {
       frame = 0
-      const items = Array.from(
-        container.querySelectorAll<HTMLElement>(':scope [data-message-id]'),
-      )
+      const items = container.querySelectorAll<HTMLElement>('[data-message-id]')
       const probe = container.getBoundingClientRect().top + Math.min(120, container.clientHeight * 0.24)
-      let current: HTMLElement | null = null
-
-      for (const item of items) {
-        const rect = item.getBoundingClientRect()
-        if (rect.bottom >= probe) {
-          current = item
-          break
-        }
-      }
-      if (!current && items.length > 0) current = items[items.length - 1]
+      const current = items[findTurnAtLine(items, probe)]
       setActiveTurnId(current?.dataset.messageId ?? null)
     }
 
@@ -60,129 +71,143 @@ export function ConversationRoute({ turns, scrollRef }: ConversationRouteProps) 
       resize.disconnect()
       if (frame) window.cancelAnimationFrame(frame)
     }
-  }, [scrollRef, turns.length, visible])
+  }, [scrollRef, firstTurnId, turns.length, visible])
 
   useEffect(() => {
     if (!open) return
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return
-      event.stopPropagation()
-      setOpen(false)
-      triggerRef.current?.focus()
+    const closeOutside = (event: PointerEvent) => {
+      if (event.target instanceof Node && !rootRef.current?.contains(event.target)) setOpen(false)
     }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
+    document.addEventListener('pointerdown', closeOutside)
+    return () => document.removeEventListener('pointerdown', closeOutside)
   }, [open])
 
+  useEffect(() => {
+    if (!open || panel.state !== 'open') return
+    const preferred = panelRef.current?.querySelector<HTMLButtonElement>('[aria-current="location"]')
+    const first = panelRef.current?.querySelector<HTMLButtonElement>('[data-directory-section]')
+    const initial = preferred ?? first
+    initial?.focus()
+  }, [open, panel.state])
+
   if (!visible) return null
+
+  const closePanel = () => {
+    setOpen(false)
+    triggerRef.current?.focus({ preventScroll: true })
+  }
 
   const jumpTo = (landmark: ConversationLandmark) => {
     const container = scrollRef.current
     if (!container) return
-    const target = Array.from(
-      container.querySelectorAll<HTMLElement>('[data-message-id]'),
-    ).find((item) => item.dataset.messageId === landmark.turnId)
-    if (!target) return
+    const turn = Array.from(container.querySelectorAll<HTMLElement>('[data-message-id]'))
+      .find((item) => item.dataset.messageId === landmark.turnId)
+    if (!turn) return
 
-    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
-    target.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' })
+    const target = turn.querySelector<HTMLElement>(`[data-conversation-landmark="${landmark.kind}"]`) ?? turn
+    onNavigate()
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    target.scrollIntoView({ behavior: reduced ? 'instant' : 'smooth', block: 'start' })
     target.focus({ preventScroll: true })
     setActiveTurnId(landmark.turnId)
     setAnnouncement(`已定位到第 ${landmark.turnIndex + 1} 轮的${landmark.label}`)
     setOpen(false)
-    window.requestAnimationFrame(() => triggerRef.current?.focus({ preventScroll: true }))
   }
-
-  const progress = turns.length > 1
-    ? Math.max(0, Math.min(1, (Math.max(0, landmarks.find((item) => item.turnId === activeTurnId)?.turnIndex ?? 0)) / (turns.length - 1)))
-    : 0
 
   return (
     <div
       ref={rootRef}
-      className={cn('conversation-route', open && 'is-open')}
-      onMouseEnter={() => setOpen(true)}
-      onMouseLeave={() => setOpen(false)}
+      className="conversation-route"
+      onKeyDown={(event) => {
+        if (open && event.key === 'Escape') {
+          event.preventDefault()
+          event.stopPropagation()
+          closePanel()
+        }
+      }}
     >
       <span className="sr-only" aria-live="polite" aria-atomic="true">{announcement}</span>
 
       <button
         ref={triggerRef}
         type="button"
-        className="conversation-route__trigger"
-        aria-label={`打开对话航迹，共 ${landmarks.length} 个地标`}
+        className="conversation-route__trigger press-scale"
+        aria-label={`打开对话目录，共 ${turns.length} 轮`}
+        aria-controls={panel.mounted ? panelId : undefined}
         aria-expanded={open}
-        onClick={() => setOpen(true)}
+        title="对话目录"
+        onClick={() => open ? closePanel() : setOpen(true)}
       >
-        <Route className="size-3.5" aria-hidden />
-        <span className="conversation-route__progress" aria-hidden>
-          <span style={{ transform: `scaleY(${progress})` }} />
-        </span>
+        <BookOpen className="size-4" aria-hidden />
       </button>
 
       <div className="conversation-route__rail" aria-hidden="true">
-        {railLandmarks.map((landmark) => {
-          const top = turns.length > 1 ? (landmark.turnIndex / (turns.length - 1)) * 100 : 0
-          return (
-            <button
-              key={landmark.id}
-              type="button"
-              tabIndex={-1}
-              title={`${landmark.label} · ${landmark.preview}`}
-              data-kind={landmark.kind}
-              className={cn('conversation-route__tick', activeTurnId === landmark.turnId && 'is-active')}
-              style={{ top: `${top}%` }}
-              onClick={() => jumpTo(landmark)}
-            />
-          )
-        })}
+        <span className="conversation-route__progress" style={{ scale: `1 ${progress}` }} />
+        {rail.map((landmark) => (
+          <button
+            key={landmark.turnId}
+            type="button"
+            tabIndex={-1}
+            title={`第 ${landmark.turnIndex + 1} 轮 · ${landmark.preview}`}
+            className="conversation-route__tick"
+            data-kind={landmark.kind}
+            data-current={activeTurnId === landmark.turnId ? 'true' : undefined}
+            style={{ top: `${landmark.turnIndex / (turns.length - 1) * 100}%` }}
+            onClick={() => jumpTo(landmark)}
+          />
+        ))}
       </div>
 
       {panel.mounted && (
-        <aside
+        <nav
+          id={panelId}
+          ref={panelRef}
           className="conversation-route__panel motion-presence"
           data-presence-state={panel.state}
-          aria-label="对话航迹目录"
+          aria-label="对话目录"
+          inert={!open}
         >
           <header className="conversation-route__head">
             <div>
-              <span className="nd-eyebrow">对话航迹</span>
-              <p>{turns.length} 轮 · {landmarks.length} 个地标</p>
+              <h2>对话目录</h2>
+              <p>{turns.length} 轮对话</p>
             </div>
-            <button
-              type="button"
-              className="conversation-route__close"
-              aria-label="收起对话航迹"
-              onClick={() => {
-                setOpen(false)
-                triggerRef.current?.focus()
-              }}
-            >
-              <ChevronRight className="size-3.5" aria-hidden />
+            <button type="button" className="conversation-route__close" aria-label="收起对话目录" onClick={closePanel}>
+              <X className="size-4" aria-hidden />
             </button>
           </header>
-          <div className="conversation-route__list">
-            {landmarks.map((landmark, index) => (
-              <button
-                key={landmark.id}
-                type="button"
-                className={cn(
-                  'conversation-route__item',
-                  activeTurnId === landmark.turnId && 'is-active',
-                )}
-                aria-current={activeTurnId === landmark.turnId ? 'location' : undefined}
-                onClick={() => jumpTo(landmark)}
-              >
-                <span className="conversation-route__index">{String(landmark.turnIndex + 1).padStart(2, '0')}</span>
-                <span className="conversation-route__copy">
-                  <span className="conversation-route__kind">{landmark.label}</span>
-                  <span className="conversation-route__preview">{landmark.preview || '—'}</span>
-                </span>
-                <span className="sr-only">第 {index + 1} 个地标</span>
-              </button>
-            ))}
-          </div>
-        </aside>
+          <ol className="conversation-route__list">
+            {sections.map((section) => {
+              const start = section[0]
+              const current = activeTurnId === start.turnId
+              const prompt = section.find((item) => item.kind === 'prompt')
+              return (
+                <li key={start.turnId} className="conversation-route__section" data-current={current || undefined}>
+                  <button
+                    type="button"
+                    className="conversation-route__item"
+                    data-directory-section
+                    aria-current={current ? 'location' : undefined}
+                    onClick={() => jumpTo(prompt ?? start)}
+                  >
+                    <span className="conversation-route__index">{String(start.turnIndex + 1).padStart(2, '0')}</span>
+                    <span className="conversation-route__title">{prompt?.preview || `第 ${start.turnIndex + 1} 轮`}</span>
+                    <ArrowDownRight className="size-4" aria-hidden />
+                  </button>
+                  {section.some((item) => item.kind !== 'prompt') && (
+                    <div className="conversation-route__links">
+                      {section.filter((item) => item.kind !== 'prompt').map((item) => (
+                        <button key={item.id} type="button" data-kind={item.kind} title={item.preview} onClick={() => jumpTo(item)}>
+                          {item.label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </li>
+              )
+            })}
+          </ol>
+        </nav>
       )}
     </div>
   )

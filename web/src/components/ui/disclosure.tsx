@@ -72,6 +72,7 @@ export function CollapsePanel({
   return (
     <div
       data-slot="disclosure"
+      data-expanded={expanded ? 'true' : 'false'}
       className={cn(
         "grid transition-[grid-template-rows,opacity] duration-fast ease-out-quint",
         expanded ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0",

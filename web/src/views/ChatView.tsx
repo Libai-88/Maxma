@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Presence } from '@/components/ui/presence'
 import { Spinner } from '@/components/ui/spinner'
 import { StatusDot } from '@/components/ui/status-dot'
 import { PermissionModeControl } from '@/components/chat/PermissionModeControl'
@@ -18,14 +19,14 @@ import { ChatInput } from '@/components/chat/ChatInput'
 import { PendingInteractionDock } from '@/components/chat/PendingInteractionDock'
 import { ModelSettings, contextWindowOf } from '@/components/chat/ChatModelSettings'
 import { NoProviderGuide, ProviderLoadFailure } from '@/components/chat/ChatSetupGate'
-import { EmptyHeroHeading } from '@/components/chat/KannaEmptyState'
 import { ExtensionUiChrome } from '@/components/chat/ExtensionUiChrome'
 import { ConnectionNoticeBar } from '@/components/chat/ConnectionNoticeBar'
-import { WelcomeScreen } from '@/components/chat/WelcomeScreen'
+import { ConversationHeading, ConversationSuggestions } from '@/components/chat/ConversationIntro'
 import { WorkbenchHost } from '@/components/workbench/WorkbenchHost'
 import type { WorkbenchDecisionPayload } from '@/components/workbench/paneProps'
 import type { ModelInfo } from '@/types/chat'
 import { useChat } from '@/hooks/useChat'
+import { useConversationLaunch } from '@/hooks/useConversationLaunch'
 import { useChatStore } from '@/stores/chat'
 import { useSessionStore } from '@/stores/session'
 import { useProviderStore } from '@/stores/provider'
@@ -173,7 +174,7 @@ export default function ChatView() {
   const [taskBriefPrompt, setTaskBriefPrompt] = useState('')
   const [planMode, setPlanMode] = useState(false)
   const [quotes, setQuotes] = useState<Array<{ label: string; preview: string }>>([])
-  const rootRef = useRef<HTMLDivElement>(null)
+  const chatColumnRef = useRef<HTMLDivElement>(null)
   const regenInFlight = useRef(false)
   const undoInFlight = useRef(false)
 
@@ -181,6 +182,7 @@ export default function ChatView() {
   const taskBrief = channel?.taskBrief ?? null
   const taskReview = channel?.taskReview ?? null
   const hasMessages = turns.length > 0 || !!currentTurn
+  const launch = useConversationLaunch(chatColumnRef, sessionId, hasMessages)
   const noUsableModels = providerLoaded && availableModels.length === 0
   const isSubagent = sessions.some((s) => s.session_id === sessionId && s.is_subagent)
   const allTurns = useMemo(() => [...turns, ...(currentTurn ? [currentTurn] : [])], [turns, currentTurn])
@@ -260,8 +262,12 @@ export default function ChatView() {
   const onSend = (text: string, refs: ParsedRef[], providerId?: string, modelName?: string, clientMsgId?: string): boolean => {
     // 选区引用作为 refs 的一部分发出（与旧 ChatView 一致）；发送成功才清空。
     const quoteRefs = quotes.map((q) => ({ type: 'selection', label: q.label, preview: q.preview }) as ParsedRef)
+    const origin = launch.capture()
     const sent = send(text, [...refs, ...quoteRefs], providerId, modelName, clientMsgId)
-    if (sent) setQuotes([])
+    if (sent) {
+      launch.start(origin)
+      setQuotes([])
+    }
     return sent
   }
 
@@ -482,7 +488,7 @@ export default function ChatView() {
   const models: ModelInfo[] = availableModels
 
   return (
-    <div ref={rootRef} className="chat-view relative flex h-full min-h-0 flex-col">
+    <div className="chat-view relative flex h-full min-h-0 flex-col">
       <SessionTabs>
         {contextWindowOf(contextUsage).window > 0 && (
           <ContextRing
@@ -503,8 +509,8 @@ export default function ChatView() {
           }
         }}>
           <Button variant="ghost" size="icon-sm" aria-label="更多会话操作" aria-expanded={moreMenuOpen} onClick={() => { setMoreMenuOpen((v) => !v); setNameDraft(currentSession?.name ?? '') }}>···</Button>
-          {moreMenuOpen && (
-            <div role="menu" aria-label="更多会话操作" className="absolute right-0 top-9 z-40 max-h-[calc(100dvh-4rem)] w-72 max-w-[calc(100vw-1rem)] overflow-y-auto scrollbar-thin rounded-lg border border-[var(--nd-rule-strong)] bg-popover p-4 elev-3">
+          <Presence open={moreMenuOpen} className="absolute right-0 top-9 z-40 w-72 max-w-[calc(100vw-1rem)]">
+            <div role="menu" aria-label="更多会话操作" className="motion-presence-pop max-h-[calc(100dvh-4rem)] origin-top-right overflow-y-auto scrollbar-thin rounded-lg border border-[var(--nd-rule-strong)] bg-popover p-4 elev-3">
               <p className="mb-2 text-meta font-medium">会话设置</p>
               {/* 会话名此前只有 API、没有入口：每个会话的标题都是「会话 e941c2cb」。 */}
               <label className="mb-1 block text-caption text-muted-foreground" htmlFor="session-name-input">会话名称</label>
@@ -619,13 +625,14 @@ export default function ChatView() {
                 <PermissionModeControl sessionId={sessionId} />
               </div>
             </div>
-          )}
+          </Presence>
         </div>
       </SessionTabs>
 
       <div className="relative flex min-h-0 flex-1">
-        <div className="chat-column flex min-h-0 min-w-0 flex-1 flex-col" data-empty={!hasMessages}>
-          {hasMessages ? (
+        <div ref={chatColumnRef} className="chat-column relative flex min-h-0 min-w-0 flex-1 flex-col" data-empty={!hasMessages}>
+          <ConversationHeading sessionId={sessionId} show={!hasMessages} launching={launch.launching} kanna={frontend === 'kanna'} />
+          {hasMessages && (
             <ChatWindow
               sessionId={sessionId}
               turns={turns}
@@ -660,8 +667,6 @@ export default function ChatView() {
               dockedInteractionId={dockedInteractionId}
               dockedPlanId={dockedPlanId}
             />
-          ) : (
-            <EmptyHeroHeading kanna={frontend === 'kanna'} />
           )}
 
           {taskBrief && (
@@ -764,15 +769,12 @@ export default function ChatView() {
                   onSlashCommand={onSlashCommand}
                   onShellCommand={(command, exclude) => runShellCommand(command, exclude, sessionId)}
                   draftEnabled={!privateMode}
+                  landing={frontend === 'kanna' && !hasMessages}
                 />
               </>
             )}
 
-          {!hasMessages && !isSubagent && (
-            <>
-              <WelcomeScreen onStart={handleQuickStart} />
-            </>
-          )}
+          <ConversationSuggestions sessionId={sessionId} show={!hasMessages && !isSubagent} launching={launch.launching} onStart={handleQuickStart} />
           <ExtensionUiChrome sessionId={sessionId} placement="below" />
         </div>
 

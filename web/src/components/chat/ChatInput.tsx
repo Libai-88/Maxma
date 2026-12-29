@@ -73,6 +73,8 @@ export interface ChatInputProps extends Pick<CollaborationControlsProps, 'queued
   onShellCommand?: (command: string, excludeFromContext: boolean) => Promise<string | void>
   /** 私密会话不落草稿（localStorage 里不该留私密对话的内容）。 */
   draftEnabled?: boolean
+  /** 新对话封面的简短输入提示。 */
+  landing?: boolean
   /**
    * 小窗紧凑态（420×680）：只保留附件、语音、输入、发送与模型下拉，
    * 收起工作区选择、模型循环、自动路由提示与权限选择器。
@@ -685,7 +687,7 @@ export function ChatInput(props: ChatInputProps) {
           sendLabel="发送消息"
           stopLabel={shellRunning ? '停止命令' : '停止生成'}
           canSubmit={canSend && connected && !shellRunning && (text.trim().length > 0 || allRefs.length > 0)}
-          placeholder={!connected ? '连接已断开…' : isStreaming ? '补充要求，Enter 立即调整' : '输入消息…（Enter 发送，Shift+Enter 换行）'}
+          placeholder={!connected ? '连接已断开…' : isStreaming ? '补充要求，Enter 立即调整' : props.landing ? '写下你的问题或任务…' : '输入消息…（Enter 发送，Shift+Enter 换行）'}
           className="bg-card"
           textareaProps={{
             'aria-label': '消息输入框',
