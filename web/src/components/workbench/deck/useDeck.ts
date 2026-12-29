@@ -45,7 +45,11 @@ import {
 
 const MAX_HISTORY = 40
 const deckCache = new Map<string, DeckDoc>()
-onDeckSessionDeleted((sessionKey) => { deckCache.delete(sessionKey) })
+const slideSelections = new Map<string, { deckId: string; slideId: string }>()
+onDeckSessionDeleted((sessionKey) => {
+  deckCache.delete(sessionKey)
+  slideSelections.delete(sessionKey)
+})
 
 function deckSyncFor(key: string) {
   return sessionDeckSync(key, {
@@ -167,6 +171,15 @@ export function useDeck(sessionKey: string): DeckController {
     setHistory(next)
   }, [])
 
+  const rememberSlide = useCallback((deckId: string, slideId: string | null) => {
+    const scope = scopeRef.current
+    if (!scope) return
+    if (slideId) slideSelections.set(scope.key, { deckId, slideId })
+    else slideSelections.delete(scope.key)
+    selectedSlideRef.current = slideId
+    setSelectedSlideId(slideId)
+  }, [])
+
   const publish = useCallback((next: DeckDoc, options?: { keepSelection?: boolean; remote?: boolean }) => {
     const scope = scopeRef.current
     if (!scope) return
@@ -179,8 +192,7 @@ export function useDeck(sessionKey: string): DeckController {
       const exists = slideId && next.slides.some((slide) => slide.id === slideId)
       const nextSlideId = exists ? slideId : next.slides[0]?.id ?? null
       if (nextSlideId !== selectedSlideRef.current) {
-        selectedSlideRef.current = nextSlideId
-        setSelectedSlideId(nextSlideId)
+        rememberSlide(next.id, nextSlideId)
       }
       const elementId = selectedElementRef.current
       const slide = next.slides.find((item) => item.id === nextSlideId)
@@ -191,16 +203,15 @@ export function useDeck(sessionKey: string): DeckController {
       }
     }
     setDecks((current) => upsertSummary(current, next))
-  }, [])
+  }, [rememberSlide])
 
   const selectSlide = useCallback((slideId: string) => {
     const current = deckRef.current
     if (isConfirming() || !current || !current.slides.some((slide) => slide.id === slideId)) return
-    selectedSlideRef.current = slideId
-    setSelectedSlideId(slideId)
+    rememberSlide(current.id, slideId)
     selectedElementRef.current = null
     setSelectedElementId(null)
-  }, [isConfirming])
+  }, [isConfirming, rememberSlide])
 
   const selectElement = useCallback((elementId: string | null) => {
     selectedElementRef.current = elementId
@@ -253,22 +264,24 @@ export function useDeck(sessionKey: string): DeckController {
     setDeck(next)
     setDeckKey(scope.key)
     setLoading(false)
-    const slideId = selection && next.slides.some((slide) => slide.id === selection)
-      ? selection
+    const remembered = slideSelections.get(scope.key)
+    const preferred = selection ?? (remembered?.deckId === next.id ? remembered.slideId : null)
+    const slideId = preferred && next.slides.some((slide) => slide.id === preferred)
+      ? preferred
       : next.slides[0]?.id ?? null
-    selectedSlideRef.current = slideId
+    rememberSlide(next.id, slideId)
     selectedElementRef.current = null
-    setSelectedSlideId(slideId)
     setSelectedElementId(null)
     setHistoryState({ undo: [], redo: [] })
     setDecks((current) => upsertSummary(current, next))
-  }, [setHistoryState])
+  }, [rememberSlide, setHistoryState])
 
   useEffect(() => {
     const scope = { key, sync: deckSyncFor(key) }
     scopeRef.current = scope
     const isCurrent = () => scopeRef.current === scope && !isDeckSessionDeleted(key)
     deckRef.current = null
+    selectedSlideRef.current = null
     setDeck(null)
     setDeckKey('')
     setLoading(true)
@@ -387,8 +400,7 @@ export function useDeck(sessionKey: string): DeckController {
     if (options?.history !== false) pushHistory(current)
     const next = { ...result.deck, updatedAt: Date.now() }
     if (result.selectedSlideId && next.slides.some((slide) => slide.id === result.selectedSlideId)) {
-      selectedSlideRef.current = result.selectedSlideId
-      setSelectedSlideId(result.selectedSlideId)
+      rememberSlide(next.id, result.selectedSlideId)
     }
     const addedElementId = result.addedElementIds[result.addedElementIds.length - 1]
     if (addedElementId) {
@@ -397,7 +409,7 @@ export function useDeck(sessionKey: string): DeckController {
     }
     publish(next)
     return { ...result, deck: next }
-  }, [isConfirming, publish, pushHistory])
+  }, [isConfirming, publish, pushHistory, rememberSlide])
 
   const addSlide = useCallback((seed?: Record<string, unknown>, afterSlideId?: string): DeckSlide | null => {
     const current = deckRef.current
@@ -575,6 +587,7 @@ export function useDeck(sessionKey: string): DeckController {
     const localWrites = scope.sync.discard(current)
     deckRef.current = null
     deckCache.delete(scope.key)
+    slideSelections.delete(scope.key)
     setDeck(null)
     saveActiveDeckId(scope.key, '')
     // A session must not replace its deleted deck with another session's local deck.

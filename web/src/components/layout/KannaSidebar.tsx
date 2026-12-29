@@ -23,7 +23,8 @@ import { useChatStore } from '@/stores/chat'
 import { useFrontendStore } from '@/stores/frontend'
 import { useHealthStore } from '@/stores/health'
 import { useSessionStore } from '@/stores/session'
-import { safeGetItem, safeSetItem } from '@/lib/storage'
+import { useSidebarLayout } from './useSidebarLayout'
+import { useSidebarWorkspace } from './sidebarWorkspace'
 import { formatSessionWhen, sessionTitle, sessionWhen } from '@/lib/sessionMeta'
 import { sessionTabSignal } from '@/lib/sessionTabSignal'
 import { startNewSession } from '@/lib/sessionIntent'
@@ -33,20 +34,6 @@ import { preloadGlobalCommandPalette } from '@/lib/overlay-preload'
 import { createNavPillController, type NavPillController } from '@/lib/nav-pill-spring'
 
 const COLLAPSE_KEY = 'maxma.kanna_sidebar_collapsed'
-const MOBILE_QUERY = '(max-width: 900px)'
-
-function useMobileViewport(): boolean {
-  const [mobile, setMobile] = useState(() =>
-    typeof window === 'undefined' ? false : window.matchMedia(MOBILE_QUERY).matches,
-  )
-  useEffect(() => {
-    const query = window.matchMedia(MOBILE_QUERY)
-    const update = () => setMobile(query.matches)
-    query.addEventListener('change', update)
-    return () => query.removeEventListener('change', update)
-  }, [])
-  return mobile
-}
 
 function KannaNavRow({
   to,
@@ -85,10 +72,10 @@ export function KannaSidebar({
   onToggleSessions: () => void
   onOpenPalette: () => void
 }) {
-  const isMobile = useMobileViewport()
+  const { mode, collapsed, toggleCollapsed } = useSidebarLayout(COLLAPSE_KEY, 900, 1180)
+  const isMobile = mode === 'drawer'
   const [mobileOpen, setMobileOpen] = useState(false)
-  const [collapsedStored, setCollapsedStored] = useState(() => safeGetItem(COLLAPSE_KEY) === '1')
-  const collapsed = !isMobile && collapsedStored
+  const workspace = useSidebarWorkspace()
   const location = useLocation()
   const navigate = useNavigate()
 
@@ -102,7 +89,7 @@ export function KannaSidebar({
 
   useEffect(() => {
     setMobileOpen(false)
-  }, [location.pathname])
+  }, [location.key])
 
   useEffect(() => {
     if (!isMobile) setMobileOpen(false)
@@ -122,6 +109,34 @@ export function KannaSidebar({
   const asideRef = useRef<HTMLElement | null>(null)
   const pillRef = useRef<HTMLSpanElement | null>(null)
   const pillCtrlRef = useRef<NavPillController | null>(null)
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  const closeRef = useRef<HTMLButtonElement>(null)
+
+  useEffect(() => {
+    if (!isMobile || !mobileOpen) return
+    closeRef.current?.focus()
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        event.stopPropagation()
+        setMobileOpen(false)
+        triggerRef.current?.focus()
+      }
+      if (event.key !== 'Tab') return
+      const buttons = Array.from(asideRef.current?.querySelectorAll<HTMLElement>('a[href],button:not(:disabled)') ?? [])
+      const first = buttons[0]
+      const last = buttons.at(-1)
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault()
+        last?.focus()
+      } else if (!asideRef.current?.contains(document.activeElement) || (!event.shiftKey && document.activeElement === last)) {
+        event.preventDefault()
+        first?.focus()
+      }
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [isMobile, mobileOpen])
 
   useLayoutEffect(() => {
     if (!asideRef.current || !pillRef.current) return
@@ -132,46 +147,50 @@ export function KannaSidebar({
 
   useLayoutEffect(() => {
     pillCtrlRef.current?.sync(true)
-  }, [location.pathname, collapsed])
+  }, [location.pathname])
+  useLayoutEffect(() => { pillCtrlRef.current?.sync(false) }, [collapsed, mode])
   const anyStreaming = useMemo(
     () => Object.values(statuses).some((status) => status.isStreaming),
     [statuses],
   )
 
-  const toggleCollapsed = () => {
-    const next = !collapsedStored
-    setCollapsedStored(next)
-    safeSetItem(COLLAPSE_KEY, next ? '1' : '0')
+  const dismissNavigation = () => {
+    setMobileOpen(false)
+    if (isMobile && mobileOpen) triggerRef.current?.focus()
   }
 
   const createChat = async () => {
     await startNewSession()
-    setMobileOpen(false)
-    void navigate('/')
+    dismissNavigation()
+    if (location.pathname !== '/') void navigate('/')
   }
 
   const openSession = async (id: string) => {
     if (id !== sessionId) await switchSession(id)
-    setMobileOpen(false)
-    void navigate('/')
+    if (useSessionStore.getState().sessionId !== id) return
+    dismissNavigation()
+    if (location.pathname !== '/') void navigate('/')
   }
 
   const openDrawer = () => {
-    setMobileOpen(false)
+    dismissNavigation()
     onToggleSessions()
   }
 
   const openPalette = () => {
-    setMobileOpen(false)
+    dismissNavigation()
     onOpenPalette()
   }
 
   return (
     <div className="kanna-sidebar-root">
       <button
+        ref={triggerRef}
         type="button"
         className="kanna-mobile-trigger"
         aria-label="打开导航"
+        aria-controls="kanna-primary-navigation"
+        aria-expanded={mobileOpen}
         onClick={() => setMobileOpen(true)}
       >
         <PanelLeftOpen className="size-4" aria-hidden />
@@ -181,24 +200,30 @@ export function KannaSidebar({
         className="kanna-mobile-backdrop"
         data-open={mobileOpen ? 'true' : 'false'}
         aria-hidden="true"
-        onClick={() => setMobileOpen(false)}
+        onClick={dismissNavigation}
       />
 
       <aside
         ref={asideRef}
+        id="kanna-primary-navigation"
         className="kanna-sidebar"
+        role={isMobile ? 'dialog' : undefined}
+        aria-modal={isMobile && mobileOpen ? true : undefined}
         data-collapsed={collapsed ? 'true' : 'false'}
         data-mobile-open={mobileOpen ? 'true' : 'false'}
         aria-hidden={isMobile && !mobileOpen ? true : undefined}
         aria-label="主导航"
         inert={isMobile && !mobileOpen ? true : undefined}
+        onClick={(event) => {
+          if (isMobile && (event.target as Element).closest('a')) dismissNavigation()
+        }}
       >
         <header className="kanna-sidebar-head">
           <NavLink
             to="/"
             className="kanna-brand"
             aria-label="Maxma 首页"
-            onClick={() => setMobileOpen(false)}
+            onClick={dismissNavigation}
           >
             <span className="kanna-brand-mark" aria-hidden="true">
               <svg viewBox="0 0 16 16" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
@@ -207,34 +232,13 @@ export function KannaSidebar({
             </span>
             {!collapsed && <span className="kanna-brand-word">MAXMA</span>}
           </NavLink>
-          {!collapsed && (
-            <div className="kanna-head-actions">
-              <button
-                type="button"
-                className="kanna-icon-btn"
-                aria-label="会话列表"
-                title="全部会话"
-                onClick={openDrawer}
-              >
-                <History className="size-4" aria-hidden />
-              </button>
-              <button
-                type="button"
-                className="kanna-icon-btn"
-                aria-label="新对话"
-                title="新对话（Ctrl/⌘+N）"
-                onClick={() => void createChat()}
-              >
-                <Plus className="size-4" aria-hidden />
-              </button>
-            </div>
-          )}
           {isMobile && (
             <button
+              ref={closeRef}
               type="button"
               className="kanna-icon-btn"
               aria-label="关闭导航"
-              onClick={() => setMobileOpen(false)}
+              onClick={dismissNavigation}
             >
               <X className="size-4" aria-hidden />
             </button>
@@ -260,28 +264,46 @@ export function KannaSidebar({
             )}
           </button>
 
-          {!collapsed && (
-            <button
-              type="button"
-              className="kanna-search"
-              onClick={openPalette}
-              onPointerEnter={() => { void preloadGlobalCommandPalette() }}
-              onFocus={() => { void preloadGlobalCommandPalette() }}
-              aria-label="打开命令面板"
-            >
-              <Search className="size-3.5 shrink-0" aria-hidden />
-              <span>搜索或跳转</span>
-              <kbd>Ctrl K</kbd>
+          <button
+            type="button"
+            className="kanna-search kanna-nav-row"
+            onClick={openPalette}
+            onPointerEnter={() => { void preloadGlobalCommandPalette() }}
+            onFocus={() => { void preloadGlobalCommandPalette() }}
+            aria-label="打开命令面板"
+            title={collapsed ? '搜索或跳转' : undefined}
+          >
+            <Search className="size-3.5 shrink-0" aria-hidden />
+            {!collapsed && <><span>搜索或跳转</span><kbd>Ctrl K</kbd></>}
+          </button>
+
+          <nav className="kanna-section" aria-label="会话与任务">
+            {!collapsed && <span className="kanna-section-label" aria-hidden>会话与任务</span>}
+            <KannaNavRow to="/" label="当前会话" icon={MessageSquare} active={isActive('/')} collapsed={collapsed} />
+            <button type="button" className="kanna-nav-row" aria-label="会话列表" title="全部会话" onClick={openDrawer}>
+              <History className="size-4 shrink-0" aria-hidden />
+              {!collapsed && <span className="truncate">全部会话</span>}
             </button>
-          )}
+            {hasFeature('cowork') && (
+              <KannaNavRow to="/cowork" label="项目任务" icon={ClipboardList} active={isActive('/cowork')} collapsed={collapsed} />
+            )}
+            {workspace.map(({ id, label, icon: Icon, active, activate, preload }) => (
+              <button
+                key={id} type="button" className={cn('kanna-nav-row', active && 'is-workspace-active')}
+                aria-label={label} aria-current={active ? 'location' : undefined} title={collapsed ? label : undefined}
+                onFocus={preload} onPointerEnter={preload}
+                onClick={() => { dismissNavigation(); activate() }}
+              >
+                <Icon className="size-4 shrink-0" aria-hidden />
+                {!collapsed && <span className="truncate">{label}</span>}
+              </button>
+            ))}
+          </nav>
 
           {!collapsed && (
             <section className="kanna-section" aria-label="最近对话">
               <div className="kanna-section-head">
                 <span className="kanna-section-label">最近对话</span>
-                <button type="button" className="kanna-section-link" onClick={openDrawer}>
-                  全部
-                </button>
               </div>
               {recentSessions.length === 0 && <p className="kanna-empty-note">还没有对话</p>}
               <div className="kanna-session-list">
@@ -296,7 +318,7 @@ export function KannaSidebar({
                       key={session.session_id}
                       type="button"
                       className={cn('kanna-session-row', active && 'is-active')}
-                      aria-current={active ? 'page' : undefined}
+                      aria-current={active && isActive('/') ? 'true' : undefined}
                       title={[title, signal.dotLabel].filter(Boolean).join(' · ')}
                       onClick={() => void openSession(session.session_id)}
                     >
@@ -318,12 +340,8 @@ export function KannaSidebar({
             </section>
           )}
 
-          <nav className="kanna-section" aria-label="页面导航">
-            {!collapsed && <span className="kanna-section-label">导航</span>}
-            <KannaNavRow to="/" label="对话" icon={MessageSquare} active={isActive('/')} collapsed={collapsed} />
-            {hasFeature('cowork') && (
-              <KannaNavRow to="/cowork" label="项目任务" icon={ClipboardList} active={isActive('/cowork')} collapsed={collapsed} />
-            )}
+          <nav className="kanna-section" aria-label="模型与工具">
+            {!collapsed && <span className="kanna-section-label" aria-hidden>模型与工具</span>}
             <KannaNavRow to="/providers" label="模型" icon={Cpu} active={isActive('/providers')} collapsed={collapsed} />
             {hasFeature('memory') && (
               <KannaNavRow
@@ -369,6 +387,7 @@ export function KannaSidebar({
             <button
               type="button"
               className="kanna-nav-row kanna-collapse-row"
+              aria-expanded={!collapsed}
               aria-label={collapsed ? '展开侧栏' : '收起侧栏'}
               title={collapsed ? '展开侧栏' : '收起侧栏'}
               onClick={toggleCollapsed}

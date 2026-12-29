@@ -17,6 +17,7 @@ import type {
   CoworkFileBackup,
   CoworkHealth,
   CoworkModelPolicy,
+  CoworkProjectTab,
   CoworkTask,
   CoworkTaskDetail,
 } from '@/types/cowork'
@@ -97,6 +98,10 @@ interface CoworkState {
   tasks: CoworkTask[]
   detail: CoworkTaskDetail | null
   selectedId: string | null
+  projectId: string | null
+  projectTab: CoworkProjectTab
+  setProjectId: (id: string | null) => void
+  setProjectTab: (tab: CoworkProjectTab) => void
   approvals: CoworkApprovalView[]
   approvalsLoading: boolean
   /** 审批中心独立错误：共享 error 会被其它动作覆盖，读取失败不能伪装成空队列。 */
@@ -311,6 +316,10 @@ export const useCoworkStore = create<CoworkState>()((set, get) => {
     tasks: [],
     detail: null,
     selectedId: null,
+    projectId: null,
+    projectTab: 'tasks',
+    setProjectId: (projectId) => set({ projectId, projectTab: 'tasks' }),
+    setProjectTab: (projectTab) => set({ projectTab }),
     approvals: [],
     approvalsLoading: false,
     approvalsError: '',

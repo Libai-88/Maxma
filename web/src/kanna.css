@@ -227,6 +227,11 @@
   width: 64px;
 }
 
+.kanna-nav-row.is-workspace-active {
+  background: var(--accent);
+  color: var(--foreground);
+}
+
 .kanna-sidebar :where(button, a):focus-visible {
   outline-offset: -2px;
 }

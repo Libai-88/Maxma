@@ -199,24 +199,17 @@ export const WorkbenchHost = memo(function WorkbenchHost({ isOpen, onArtifactAct
   )
   const activeLabel = WORKBENCH_PANE_LABELS[activeTab]
   const sessionKey = sessionId ?? 'global'
-  const [openBySession, setOpenBySession] = useState<Record<string, WorkbenchTab[]>>({})
+  const openedPanes = useWorkbenchStore((state) => state.openedPanes.get(sessionKey))
   useEffect(() => {
-    if (!isOpen) {
-      setOpenBySession({})
-      return
-    }
-    setOpenBySession((current) => {
-      const stored = current[sessionKey]
-      if (stored?.includes(activeTab)) return current
-      return { ...current, [sessionKey]: rememberVisitedPane(stored ?? [], activeTab) }
-    })
-  }, [activeTab, isOpen, sessionKey])
+    if (!isOpen || openedPanes?.includes(activeTab)) return
+    useWorkbenchStore.getState().setOpenedPanes(sessionKey, rememberVisitedPane(openedPanes ?? [], activeTab))
+  }, [activeTab, isOpen, openedPanes, sessionKey])
 
   useEffect(() => {
     setDiagnosticsOpen(false)
   }, [sessionId, isOpen])
 
-  const openTabs = isOpen ? (openBySession[sessionKey] ?? []) : []
+  const openTabs = isOpen ? (openedPanes?.filter((tab) => tabs.includes(tab)) ?? []) : []
   const mountedTabs = isOpen
     ? (openTabs.includes(activeTab) ? openTabs : [...openTabs, activeTab])
     : []
@@ -414,7 +407,7 @@ export const WorkbenchHost = memo(function WorkbenchHost({ isOpen, onArtifactAct
     return () => animation.cancel()
   }, [maximized, narrowOverlay])
 
-  function prepareGeometryTransition() {
+  const prepareGeometryTransition = useCallback(() => {
     const el = paneRef.current
     if (!el || prefersReducedMotion()) return
     if (useWorkbenchStore.getState().floatingPane) {
@@ -423,12 +416,12 @@ export const WorkbenchHost = memo(function WorkbenchHost({ isOpen, onArtifactAct
     }
     flipRef.current = el.getBoundingClientRect()
     void window.maxmaDesktop?.browser?.hide()
-  }
+  }, [])
 
-  function toggleMaximizedAnimated() {
+  const toggleMaximizedAnimated = useCallback(() => {
     prepareGeometryTransition()
     useWorkbenchStore.getState().toggleMaximized()
-  }
+  }, [prepareGeometryTransition])
 
   function startResize(event: ReactPointerEvent<HTMLDivElement>) {
     if (maximized || narrowOverlay || dragging) return
@@ -492,7 +485,7 @@ export const WorkbenchHost = memo(function WorkbenchHost({ isOpen, onArtifactAct
       icon: X,
       run: () => useWorkbenchStore.getState().close(),
     },
-  ].filter((command) => !(narrowOverlay && command.id === 'maximize')), [tabs, sessionId, maximized, narrowOverlay])
+  ].filter((command) => !(narrowOverlay && command.id === 'maximize')), [tabs, sessionId, maximized, narrowOverlay, toggleMaximizedAnimated])
 
   const openPicker = (source: PickerSource, trigger: HTMLButtonElement) => {
     pickerTriggerRef.current = trigger
@@ -513,7 +506,7 @@ export const WorkbenchHost = memo(function WorkbenchHost({ isOpen, onArtifactAct
   function closePane(tab: WorkbenchTab) {
     const { openTabs: nextOpen, nextActive } = closeOpenPane(mountedTabs, tab, activeTab)
     if (floating?.tab === tab) useWorkbenchStore.getState().dockFloatingPane()
-    setOpenBySession((current) => ({ ...current, [sessionKey]: nextOpen }))
+    useWorkbenchStore.getState().setOpenedPanes(sessionKey, nextOpen)
     if (nextActive === null) {
       useWorkbenchStore.getState().close()
     } else if (nextActive !== activeTab) {

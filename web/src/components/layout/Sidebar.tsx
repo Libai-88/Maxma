@@ -7,16 +7,12 @@ import { useCapabilitiesStore } from '@/stores/capabilities'
 import { useChatStore } from '@/stores/chat'
 import { cn } from '@/lib/utils'
 import { focusRing, interactive } from '@/lib/ui'
-import { safeGetItem, safeSetItem } from '@/lib/storage'
 import { StatusDot } from '@/components/ui/status-dot'
 import { useScrollFade } from '@/lib/useScrollFade'
+import { useSidebarLayout } from './useSidebarLayout'
+import { useSidebarWorkspace } from './sidebarWorkspace'
 
 const COLLAPSE_KEY = 'maxma_sidebar_collapsed'
-
-function navigationMode(): 'desktop' | 'drawer' | 'rail' {
-  if (window.innerWidth < 768) return 'drawer'
-  return window.innerWidth < 1100 ? 'rail' : 'desktop'
-}
 
 /** 一行导航。三处（工作/工具/系统）原本各手写一遍同样的类串，改一次要改三处。 */
 function NavRow({ to, label, icon: Icon, active, collapsed }: {
@@ -61,17 +57,13 @@ function NavRow({ to, label, icon: Icon, active, collapsed }: {
 type SidebarProps = { onToggleSessions: () => void; onOpenPalette: () => void }
 
 export function Sidebar(props: SidebarProps) {
-  const [mode, setMode] = useState<ReturnType<typeof navigationMode>>(navigationMode)
+  const layout = useSidebarLayout(COLLAPSE_KEY, 767, 1099)
+  const { mode } = layout
   const [open, setOpen] = useState(false)
   const location = useLocation()
-  useEffect(() => {
-    const resize = () => setMode(navigationMode())
-    window.addEventListener('resize', resize)
-    return () => window.removeEventListener('resize', resize)
-  }, [])
   useEffect(() => setOpen(false), [location, mode])
 
-  if (mode !== 'drawer') return <Navigation key={mode} {...props} mode={mode} />
+  if (mode !== 'drawer') return <Navigation {...props} {...layout} />
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger aria-label="打开导航" className={cn('absolute top-1.5 left-1.5 z-30 grid size-9 place-items-center rounded-md hover:bg-accent', focusRing)}>
@@ -79,14 +71,13 @@ export function Sidebar(props: SidebarProps) {
       </DialogTrigger>
       <DialogContent motionVariant="drawer-left" className="top-0 left-0 h-dvh w-[min(280px,84vw)] translate-x-0 translate-y-0 gap-0 rounded-none p-0">
         <DialogTitle className="sr-only">导航</DialogTitle>
-        <Navigation {...props} mode={mode} onDismiss={() => setOpen(false)} />
+        <Navigation {...props} {...layout} onDismiss={() => setOpen(false)} />
       </DialogContent>
     </Dialog>
   )
 }
 
-function Navigation({ onToggleSessions, onOpenPalette, mode, onDismiss }: SidebarProps & {
-  mode: ReturnType<typeof navigationMode>
+function Navigation({ onToggleSessions, onOpenPalette, mode, collapsed, toggleCollapsed, onDismiss }: SidebarProps & ReturnType<typeof useSidebarLayout> & {
   onDismiss?: () => void
 }) {
   const capabilities = useCapabilitiesStore((s) => s.capabilities)
@@ -94,11 +85,7 @@ function Navigation({ onToggleSessions, onOpenPalette, mode, onDismiss }: Sideba
   const location = useLocation()
   const navigate = useNavigate()
   const navScrollRef = useScrollFade<HTMLElement>()
-  const [collapsed, setCollapsed] = useState(() => mode === 'rail' || (mode === 'desktop' && safeGetItem(COLLAPSE_KEY) === '1'))
-  const toggleCollapsed = () => {
-    if (mode === 'desktop') safeSetItem(COLLAPSE_KEY, collapsed ? '0' : '1')
-    setCollapsed(!collapsed)
-  }
+  const workspace = useSidebarWorkspace()
 
   const hasFeature = (name?: string) => {
     if (!name) return true
@@ -148,7 +135,16 @@ function Navigation({ onToggleSessions, onOpenPalette, mode, onDismiss }: Sideba
             {!collapsed && '会话'}
             {hasStreaming && <StatusDot tone="primary" pulse label="正在生成" />}
           </button>
+          <NavRow to="/" label="当前会话" icon={MessageSquare} active={isActive('/')} collapsed={collapsed} />
           {hasFeature('cowork') && <NavRow to="/cowork" label="项目任务" icon={ClipboardList} active={isActive('/cowork')} collapsed={collapsed} />}
+          {workspace.map(({ id, label, icon: Icon, active, activate, preload }) => (
+            <button key={id} type="button" aria-label={label} title={collapsed ? label : undefined}
+              aria-current={active ? 'location' : undefined} onClick={activate} onFocus={preload} onPointerEnter={preload}
+              className={cn(action, 'mx-2 hover:bg-accent', active && 'bg-accent text-link')}>
+              <Icon className="size-4 shrink-0" aria-hidden />
+              {!collapsed && <span className="truncate">{label}</span>}
+            </button>
+          ))}
         </div>
         <div className="flex flex-col border-t border-[var(--nd-rule)] pt-3" role="group" aria-label="模型与工具">
           <NavRow to="/providers" label="模型" icon={Cpu} active={isActive('/providers')} collapsed={collapsed} />
@@ -181,6 +177,7 @@ function Navigation({ onToggleSessions, onOpenPalette, mode, onDismiss }: Sideba
         <button
           type="button"
           onClick={toggleCollapsed}
+          aria-expanded={!collapsed}
           aria-label={collapsed ? '展开侧栏' : '收起侧栏'}
           title={collapsed ? '展开侧栏' : '收起侧栏'}
           className={cn(

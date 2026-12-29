@@ -72,6 +72,8 @@ interface WorkbenchState extends WorkbenchDerived {
   activeTab: WorkbenchTab
   /** 每个会话最后停留的工作台 tab（并行会话切回来时不串台）。 */
   sessionTabs: Record<string, WorkbenchTab>
+  openedPanes: ReadonlyMap<string, readonly WorkbenchTab[]>
+  setOpenedPanes: (sessionId: string, tabs: readonly WorkbenchTab[]) => void
   width: number
   maximized: boolean
   splitLayouts: SplitLayouts
@@ -623,6 +625,17 @@ export const useWorkbenchStore = create<WorkbenchState>()((set, get) => {
     isOpen: _uiState.isOpen,
     activeTab: _uiState.activeTab,
     sessionTabs: _uiState.sessionTabs ?? {},
+    openedPanes: new Map(),
+    setOpenedPanes: (sessionId, tabs) => set((state) => {
+      const openedPanes = new Map(state.openedPanes)
+      openedPanes.delete(sessionId)
+      if (tabs.length) openedPanes.set(sessionId, tabs)
+      if (openedPanes.size > MAX_SESSION_TABS) {
+        const oldest = openedPanes.keys().next().value
+        if (oldest !== undefined) openedPanes.delete(oldest)
+      }
+      return { openedPanes }
+    }),
     width: _uiState.width,
     maximized: _uiState.maximized,
     splitLayouts: _uiState.splitLayouts,

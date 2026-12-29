@@ -148,8 +148,9 @@ export function SessionDrawer({ open, onClose }: { open: boolean; onClose: () =>
     onClose()
     void navigate('/')
   }
-  const handleSwitch = (id: string) => {
-    void switchSession(id)
+  const handleSwitch = async (id: string) => {
+    if (id !== sessionId) await switchSession(id)
+    if (useSessionStore.getState().sessionId !== id) return
     onClose()
     void navigate('/')
   }
@@ -214,7 +215,7 @@ export function SessionDrawer({ open, onClose }: { open: boolean; onClose: () =>
                   const target = visible[cursor]
                   if (!target) return
                   e.preventDefault()
-                  handleSwitch(target.session_id)
+                  void handleSwitch(target.session_id)
                   return
                 }
                 if (e.key !== 'Escape') return

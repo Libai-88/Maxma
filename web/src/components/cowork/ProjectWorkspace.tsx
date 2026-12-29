@@ -8,9 +8,7 @@ import { cn } from '@/lib/utils'
 import { ProjectAssetsPane } from '@/components/cowork/ProjectAssetsPane'
 import { ProjectSchedulesPane } from '@/components/cowork/ProjectSchedulesPane'
 import { ProjectSettingsPane } from '@/components/cowork/ProjectSettingsPane'
-import type { CoworkProject, CoworkTask } from '@/types/cowork'
-
-export type ProjectTab = 'tasks' | 'assets' | 'schedules' | 'settings'
+import type { CoworkProject, CoworkProjectTab as ProjectTab, CoworkTask } from '@/types/cowork'
 
 const TAB_LABELS: Record<ProjectTab, string> = {
   tasks: '任务',

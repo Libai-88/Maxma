@@ -112,6 +112,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     return () => { cancelled = true; window.clearTimeout(timer) }
   }, [])
   const location = useLocation()
+  useEffect(() => setSessionDrawerOpen(false), [location.pathname])
   const frontend = useFrontendStore((state) => state.frontend)
   const hideKannaSidebar = frontend === 'kanna' && location.pathname === '/settings'
   useExtensionUpdateNotice()

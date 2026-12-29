@@ -12,7 +12,7 @@ import { CoworkProjectsRail } from '@/components/cowork/CoworkProjectsRail'
 import { NewProjectDialog } from '@/components/cowork/NewProjectDialog'
 import { ProjectTasksPane } from '@/components/cowork/ProjectTasksPane'
 import { ProjectSwitcher } from '@/components/cowork/ProjectSwitcher'
-import { ProjectWorkspace, type ProjectTab } from '@/components/cowork/ProjectWorkspace'
+import { ProjectWorkspace } from '@/components/cowork/ProjectWorkspace'
 import { TaskHandoff } from '@/components/cowork/TaskHandoff'
 import { baseName, TaskListItem, parseRoots } from '@/components/cowork/taskUi'
 import { TaskDetail } from '@/components/cowork/TaskDetailPane'
@@ -36,8 +36,10 @@ export default function CoworkView() {
   const [projects, setProjects] = useState<CoworkProject[]>([])
   const [projectsLoading, setProjectsLoading] = useState(true)
   const [projectsError, setProjectsError] = useState('')
-  const [projectId, setProjectId] = useState<string | null>(null)
-  const [projectTab, setProjectTab] = useState<ProjectTab>('tasks')
+  const projectId = useCoworkStore((state) => state.projectId)
+  const projectTab = useCoworkStore((state) => state.projectTab)
+  const setProjectId = useCoworkStore((state) => state.setProjectId)
+  const setProjectTab = useCoworkStore((state) => state.setProjectTab)
   const [notice, setNotice] = useState('')
   const [creatingTask, setCreatingTask] = useState(false)
   const [focusCreatedTaskId, setFocusCreatedTaskId] = useState<string | null>(null)
@@ -120,9 +122,8 @@ export default function CoworkView() {
       const target = useCoworkStore.getState().tasks.find((task) => task.id === requestedTask)
       if (target) {
         setProjectId(target.project_id ?? null)
-        setProjectTab('tasks')
         setCreatingTask(false)
-        void selectTask(target.id)
+        if (useCoworkStore.getState().selectedId !== target.id) void selectTask(target.id)
       } else {
         setNotice('找不到通知对应的任务。')
       }
@@ -133,7 +134,7 @@ export default function CoworkView() {
       }, { replace: true })
     })()
     return () => { active = false }
-  }, [requestedTask, fetchTasks, selectTask, setSearchParams])
+  }, [requestedTask, fetchTasks, selectTask, setProjectId, setSearchParams])
 
   // 切换项目后，旧选择不属于当前项目；只在新项目确有任务时自动选第一个。
   useEffect(() => {
@@ -145,12 +146,11 @@ export default function CoworkView() {
 
   // 选中的项目被删除或列表尚未加载时，回到全部任务；避免空白项目页。
   useEffect(() => {
-    if (!projectId || projectsLoading) return
+    if (!projectId || projectsLoading || projectsError) return
     if (!projects.some((item) => item.id === projectId)) {
       setProjectId(null)
-      setProjectTab('tasks')
     }
-  }, [projectId, projects, projectsLoading])
+  }, [projectId, projects, projectsError, projectsLoading, setProjectId])
 
   function toggleNotify(): void {
     const next = !notifyOn
@@ -160,7 +160,6 @@ export default function CoworkView() {
 
   function selectProject(id: string): void {
     setProjectId(id)
-    setProjectTab('tasks')
     setNotice('')
     void selectTask(null)
     void api.getCoworkProject(id).then((detail) => {
@@ -179,7 +178,6 @@ export default function CoworkView() {
       }
     }
     setProjectId(id)
-    setProjectTab('tasks')
     setNotice('项目已创建。先添加资产或建任务。')
   }
 
@@ -229,7 +227,7 @@ export default function CoworkView() {
       tasks={tasks}
       projectId={projectId}
       onSelectProject={selectProject}
-      onSelectAll={() => { setProjectId(null); setProjectTab('tasks'); setNotice(''); void selectTask(null) }}
+      onSelectAll={() => { setProjectId(null); setNotice(''); void selectTask(null) }}
       onCreateProject={() => setCreatingProject(true)}
       onOpenActivity={() => setActivityOpen(true)}
       activityCount={activityCount}
@@ -270,7 +268,7 @@ export default function CoworkView() {
           tasks={tasks}
           projectId={projectId}
           onSelectProject={selectProject}
-          onSelectAll={() => { setProjectId(null); setProjectTab('tasks'); setNotice('') }}
+          onSelectAll={() => { setProjectId(null); setNotice('') }}
           onCreateProject={() => setCreatingProject(true)}
           onOpenActivity={() => setActivityOpen(true)}
           activityCount={activityCount}

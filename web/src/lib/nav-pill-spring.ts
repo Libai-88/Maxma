@@ -61,8 +61,7 @@ export function createNavPillController(aside: HTMLElement, pill: HTMLElement): 
   const written: Partial<PillRect> = {}
   let transformWritten = ''
 
-  const reduced = () =>
-    typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  const motionPreference = window.matchMedia?.('(prefers-reduced-motion: reduce)')
 
   const readTarget = (): PillRect | null => {
     const row = aside.querySelector<HTMLElement>('a.kanna-nav-row[aria-current="page"]')
@@ -101,9 +100,16 @@ export function createNavPillController(aside: HTMLElement, pill: HTMLElement): 
   const sync = (animate: boolean) => {
     if (disposed) return
     const target = readTarget()
-    if (!target) return
+    if (!target) {
+      cancelAnim()
+      seg = null
+      initialized = false
+      pill.hidden = true
+      return
+    }
+    pill.hidden = false
 
-    if (!animate || reduced() || typeof pill.animate !== 'function') {
+    if (!animate || motionPreference?.matches || typeof pill.animate !== 'function') {
       if (initialized && !seg && resting && rectNear(resting, target, 0.25)) return
       cancelAnim()
       seg = null
@@ -169,6 +175,8 @@ export function createNavPillController(aside: HTMLElement, pill: HTMLElement): 
   const scrollEl = aside.querySelector<HTMLElement>('.kanna-sidebar-scroll')
   scrollEl?.addEventListener('scroll', onViewportChange, { passive: true })
   window.addEventListener('resize', onViewportChange, { passive: true })
+  const syncMotionPreference = () => sync(false)
+  motionPreference?.addEventListener('change', syncMotionPreference)
 
   // 折叠/展开时 CSS width 过渡驱动行宽逐帧变化，直接跟随其真实几何（sync(false) 内部有差量守卫，无冗余写样式）。
   const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => sync(false)) : null
@@ -212,6 +220,7 @@ export function createNavPillController(aside: HTMLElement, pill: HTMLElement): 
       if (settleTimer) window.clearTimeout(settleTimer)
       scrollEl?.removeEventListener('scroll', onViewportChange)
       window.removeEventListener('resize', onViewportChange)
+      motionPreference?.removeEventListener('change', syncMotionPreference)
       mo?.disconnect()
       ro?.disconnect()
     },

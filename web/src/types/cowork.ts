@@ -430,3 +430,4 @@ export interface CoworkFileBackup {
   created_at: string
   restored_at: string | null
 }
+export type CoworkProjectTab = 'tasks' | 'assets' | 'schedules' | 'settings'
