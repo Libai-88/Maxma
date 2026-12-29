@@ -3,9 +3,7 @@
     # CI（GitHub windows-latest）没有 D: 盘。默认仍只允许 D: 工作区：这条护栏
     # 是给本地构建的（缓存/临时目录固定落在 D:）。CI 显式声明自己例外，
     # 其余路径边界检查（dist 内写、拒绝覆盖外部文件）照旧生效。
-    [switch]$AllowAnyDrive,
-    # 可选隔离输出子目录名（仅限 dist 下），用于测试打包不影响正在运行的默认产物
-    [string]$OutputDirName = "electron-portable"
+    [switch]$AllowAnyDrive
 )
 
 $ErrorActionPreference = "Stop"
@@ -20,40 +18,42 @@ $CacheRoot = Join-Path $DistRoot "cache"
 $BuildTemp = Join-Path $DistRoot "temp"
 $ElectronPackage = Join-Path $ProjectRoot "desktop"
 $RuntimeDir = Join-Path $DistRoot "electron-runtime"
-if ($OutputDirName -notmatch "^[A-Za-z0-9_-]+$") { throw "OutputDirName 仅允许字母数字连字符下划线：$OutputDirName" }
-$OutputDir = Join-Path $DistRoot $OutputDirName
+$OutputDir = Join-Path $DistRoot "electron-portable"
+$PackageStage = Join-Path $CacheRoot "portable-build"
 $BunExe = Join-Path $ProjectRoot "bun-sidecar\bun.exe"
 
-foreach ($path in @($DistRoot, $CacheRoot, $BuildTemp, $RuntimeDir, $OutputDir)) {
+foreach ($path in @($DistRoot, $CacheRoot, $BuildTemp, $RuntimeDir, $OutputDir, $PackageStage)) {
     $resolved = [System.IO.Path]::GetFullPath($path)
-    if (-not $resolved.StartsWith($DistRoot, [System.StringComparison]::OrdinalIgnoreCase)) {
+    if ($resolved -ne $DistRoot -and -not $resolved.StartsWith("$DistRoot\", [System.StringComparison]::OrdinalIgnoreCase)) {
         throw "拒绝写入 dist 目录以外的构建路径：$resolved"
     }
 }
-# Windows 上 Remove-Item -Recurse -Force 会对"子项已删完、目录项仍处于 delete-pending
-# 状态"的空目录误报"目录不是空的"，即使 cmd dir 明确显示 0 文件。本构建链踩过两次，
-# 形态完全一致（空目录、Attributes=Directory、无重解析点）：
-#   dist\electron-runtime\.maxma\skills
-#   dist\electron-portable\win-unpacked\data\plugins\dsh\jet-hub
-# 后一次直接让 [5/5] 打包失败（2026-12-25）。cmd 的 rmdir 走 Win32 API 能删净，故做兜底；
-# 兜底后仍存在就如实抛错——绝不允许残留进包（见第 34-41 行的镜像清理理由）。
 function Remove-TreeStrict {
     param([Parameter(Mandatory = $true)][string]$LiteralPath)
     if (-not (Test-Path -LiteralPath $LiteralPath)) { return }
-    $reason = ""
+    $item = Get-Item -LiteralPath $LiteralPath -Force
+    if ($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) {
+        throw "拒绝清理链接目录：$LiteralPath"
+    }
     try {
         Remove-Item -LiteralPath $LiteralPath -Recurse -Force -ErrorAction Stop
-        return
     } catch {
-        $reason = $_.Exception.Message
+        if (Test-Path -LiteralPath $LiteralPath) { [System.IO.Directory]::Delete($LiteralPath, $true) }
     }
-    cmd /c "rmdir /s /q `"$LiteralPath`"" 2>&1 | Out-Null
     if (Test-Path -LiteralPath $LiteralPath) {
-        throw "无法清理构建目录：$LiteralPath（Remove-Item 报：$reason；rmdir 兜底后仍存在）"
+        throw "无法清理构建目录：$LiteralPath"
     }
-    Write-Host "      [清理] Remove-Item 失败，已用 rmdir 兜底：$LiteralPath（原因：$reason）"
 }
 
+foreach ($folder in @($DistRoot, $CacheRoot, $OutputDir)) {
+    if ((Test-Path -LiteralPath $folder) -and ((Get-Item -LiteralPath $folder -Force).Attributes -band [System.IO.FileAttributes]::ReparsePoint)) {
+        throw "拒绝通过链接写入构建目录：$folder"
+    }
+}
+New-Item -ItemType Directory -Force -Path $CacheRoot | Out-Null
+# 同一工作区的构建共用前端和后端暂存，同时只允许一个打包进程。
+$buildLock = [System.IO.File]::Open((Join-Path $CacheRoot "portable-build.lock"), "OpenOrCreate", "ReadWrite", "None")
+try {
 if (-not (Test-Path $BunExe)) {
     throw "D 盘缺少已准备好的 Bun 运行时，已停止构建以避免触发其他缓存路径：$BunExe"
 }
@@ -66,7 +66,8 @@ if (-not (Test-Path $BunExe)) {
 if (Test-Path -LiteralPath $RuntimeDir) {
     Remove-TreeStrict -LiteralPath $RuntimeDir
 }
-New-Item -ItemType Directory -Force -Path $CacheRoot, $BuildTemp, $RuntimeDir, $OutputDir | Out-Null
+Remove-TreeStrict -LiteralPath $PackageStage
+New-Item -ItemType Directory -Force -Path $BuildTemp, $RuntimeDir, $PackageStage, $OutputDir | Out-Null
 $env:TEMP = $BuildTemp
 $env:TMP = $BuildTemp
 $env:npm_config_cache = Join-Path $CacheRoot "npm"
@@ -74,7 +75,7 @@ $env:ELECTRON_CACHE = Join-Path $CacheRoot "electron"
 $env:ELECTRON_BUILDER_CACHE = Join-Path $CacheRoot "electron-builder"
 $env:BUN_INSTALL_CACHE_DIR = Join-Path $CacheRoot "bun"
 $env:MAXMA_ELECTRON_RUNTIME_DIR = $RuntimeDir
-$env:MAXMA_ELECTRON_OUTPUT_DIR = $OutputDir
+$env:MAXMA_ELECTRON_OUTPUT_DIR = $PackageStage
 
 Write-Host "[1/5] 检查 D 盘构建缓存和桌面依赖..."
 if (-not (Test-Path (Join-Path $ElectronPackage "package-lock.json"))) {
@@ -320,9 +321,7 @@ Copy-Item -LiteralPath $BunExe -Destination (Join-Path $RuntimeDir "bun.exe") -F
 if (-not (Test-Path (Join-Path $RuntimeDir "bun.exe"))) {
     throw "桌面运行目录缺少 Bun 运行时：$(Join-Path $RuntimeDir 'bun.exe')"
 }
-# 桌面运行目录也要带上使用说明与停止入口。这些文件平时只在 Web 便携链
-# (build-portable.bat) 里出现；这里写进 $RuntimeDir，electron-builder 的
-# extraResources 会把它们原样落到 win-unpacked\resources\maxma\。
+# electron-builder 将随包使用说明和工具放入 resources\maxma。
 $toolsDir = Join-Path $RuntimeDir "tools"
 New-Item -ItemType Directory -Force -Path $toolsDir | Out-Null
 foreach ($doc in @(
@@ -334,8 +333,7 @@ foreach ($doc in @(
     }
     Copy-Item -LiteralPath $doc.Source -Destination $doc.Destination -Force
 }
-# Web 链的 Stop MaxmaHere.bat 由 build-portable.bat 现场生成，没有模板文件；
-# 桌面链写同一份内容，保证强杀控制台后也有干净的停止入口。
+# 随包停止入口可以关闭本目录启动的运行进程。
 $stopScript = Join-Path $RuntimeDir "Stop MaxmaHere.bat"
 @'
 @echo off
@@ -498,45 +496,13 @@ $webPackage = Get-Content -LiteralPath (Join-Path $ProjectRoot "web\package.json
 if ([string]$webPackage.version -ne $canonicalVersion) {
     throw "版本不一致：web/package.json=$($webPackage.version)，version.py=$canonicalVersion。"
 }
-$unpackedRoot = Join-Path $OutputDir "win-unpacked"
-# ⚠️ 清理前先检测运行中的桌面实例：win-unpacked 被 MaxmaHere.exe（或它拉起的
-# bun 后端）占用时，Remove-Item 会抛 IOException（lockfile 不可删），原始报错完全
-# 看不出原因 —— 真机踩过两次（冒烟测试残留实例 / 用户正在测试旧构建时重建）。
-# 给出可操作的报错，而不是一个裸堆栈。
-$runningApp = Get-Process -ErrorAction SilentlyContinue | Where-Object {
-    if ($_.ProcessName -ne 'MaxmaHere' -and $_.ProcessName -ne 'bun') { return $false }
-    # 读取其他用户的进程 Path 会抛 Access denied；脚本全局 Stop，必须兜住，
-    # 否则一次无关进程就能让构建失败。
-    try {
-        $procPath = $_.Path
-        return $procPath -and $procPath.StartsWith($unpackedRoot, [System.StringComparison]::OrdinalIgnoreCase)
-    } catch {
-        return $false
-    }
-}
-if ($runningApp) {
-    $pids = ($runningApp | Select-Object -ExpandProperty Id) -join ', '
-    throw ("桌面便携版正在运行（PID $pids），占用 win-unpacked，无法清理。请先关闭应用再重新构建。")
-}
-
-# ⚠️ 必须整目录清空，不能只删 data。
-# 实测 2026-11-18：win-unpacked 根目录留着上一轮运行产生的 debug.log（19:49），
-# electron-builder 只覆盖自己的分发文件、不会删它，随后手工 CreateFromDirectory
-# 把它原样打进了 zip。构建产物目录按“镜像”语义处理：这一轮没有的，就不该留下。
-if (Test-Path -LiteralPath $unpackedRoot) {
-    $resolvedUnpacked = [System.IO.Path]::GetFullPath($unpackedRoot)
-    if (-not $resolvedUnpacked.StartsWith([System.IO.Path]::GetFullPath($OutputDir), [System.StringComparison]::OrdinalIgnoreCase)) {
-        throw "拒绝清理输出目录之外的运行目录：$resolvedUnpacked"
-    }
-    Remove-TreeStrict -LiteralPath $resolvedUnpacked
-}
 Push-Location $ElectronPackage
 try {
     npm run pack:portable
     if ($LASTEXITCODE -ne 0) { throw "Electron 便携桌面打包失败。" }
 } finally { Pop-Location }
 
-$unpackedDir = Join-Path $OutputDir "win-unpacked"
+$unpackedDir = Join-Path $PackageStage "win-unpacked"
 if (-not (Test-Path (Join-Path $unpackedDir "MaxmaHere.exe")) -or
     -not (Test-Path (Join-Path $unpackedDir "resources\maxma\server.js")) -or
     -not (Test-Path (Join-Path $unpackedDir "resources\maxma\bun.exe"))) {
@@ -591,20 +557,8 @@ $BundledSkillNames | ForEach-Object {
         throw "桌面运行目录缺少随包技能：$_"
     }
 }
-$artifactPath = Join-Path $OutputDir ("MaxmaHere-{0}-portable-x64.zip" -f $desktopPackage.version)
+$artifactPath = Join-Path $PackageStage ("MaxmaHere-{0}-portable-x64.zip" -f $desktopPackage.version)
 $checksumPath = "$artifactPath.sha256"
-
-# 跨版本也要清：版本号一变，上一版 zip 的文件名就不同，只删“当前名字”
-# 会把旧版本永久留在输出目录里。这里按产品命名模式统一收口，且逐个做路径护栏。
-$oldArtifacts = @(Get-ChildItem -LiteralPath $OutputDir -File -Force -ErrorAction SilentlyContinue |
-    Where-Object { $_.Name -match '^MaxmaHere-.*-portable-x64\.zip(\.sha256)?$' })
-foreach ($old in $oldArtifacts) {
-    $resolvedOld = [System.IO.Path]::GetFullPath($old.FullName)
-    if (-not $resolvedOld.StartsWith([System.IO.Path]::GetFullPath($OutputDir), [System.StringComparison]::OrdinalIgnoreCase)) {
-        throw "拒绝覆盖输出目录之外的文件：$resolvedOld"
-    }
-    Remove-Item -LiteralPath $old.FullName -Force
-}
 
 # 打包前最后一道卫生检查：electron-builder 用的是自定义 Electron 分发
 # （desktop\node_modules\electron\dist），会**原样整目录复制**；而界面测试
@@ -706,9 +660,43 @@ try {
     $zip.Dispose()
 }
 
-# ZIP 与 .sha256 均校验通过后才清理构建暂存：产物全部收在固定输出目录 $OutputDir 内，
-# dist\ 下只保留 cache\ 与 $OutputDir（符合 build-and-artifacts.md §9），不留 bun-server /
-# electron-runtime / temp 或 builder-debug.yml，也不留本轮 web\dist_old_* 隔离目录。
+# 校验完成后才替换成品。若发布一半失败，恢复之前的两个文件。
+$releaseZip = Join-Path $OutputDir $artifact.Name
+$releaseChecksum = "$releaseZip.sha256"
+$publications = @(
+    @{ Source = $artifactPath; Destination = $releaseZip },
+    @{ Source = $checksumPath; Destination = $releaseChecksum }
+)
+foreach ($publication in $publications) {
+    if (Test-Path -LiteralPath $publication.Destination) {
+        $destination = Get-Item -LiteralPath $publication.Destination -Force
+        if ($destination.PSIsContainer -or ($destination.Attributes -band [System.IO.FileAttributes]::ReparsePoint)) {
+            throw "拒绝覆盖非普通发布文件：$($publication.Destination)"
+        }
+    }
+}
+
+$published = @()
+$backups = @()
+try {
+    foreach ($publication in $publications) {
+        if (Test-Path -LiteralPath $publication.Destination) {
+            $backup = "$($publication.Source).previous"
+            [System.IO.File]::Move($publication.Destination, $backup)
+            $backups += @{ Source = $backup; Destination = $publication.Destination }
+        }
+        [System.IO.File]::Move($publication.Source, $publication.Destination)
+        $published += $publication.Destination
+    }
+} catch {
+    foreach ($publishedFile in $published) { [System.IO.File]::Delete($publishedFile) }
+    foreach ($backup in $backups) { [System.IO.File]::Move($backup.Source, $backup.Destination) }
+    throw
+}
+$artifact = Get-Item -LiteralPath $releaseZip
+
+# 成品就位后清理派生目录。发布目录内既有的解包副本可能存有用户数据。
+Remove-TreeStrict -LiteralPath $PackageStage
 foreach ($stagingDir in @(
     @{ Path = $RuntimeDir; Name = "electron-runtime" },
     @{ Path = (Join-Path $DistRoot "bun-server"); Name = "bun-server" },
@@ -724,10 +712,6 @@ foreach ($stagingDir in @(
         Write-Host "      [清理] 移除构建暂存目录：dist\$($stagingDir.Name)"
     }
 }
-$builderDebugYml = Join-Path $OutputDir "builder-debug.yml"
-if (Test-Path -LiteralPath $builderDebugYml -PathType Leaf) {
-    Remove-Item -LiteralPath $builderDebugYml -Force
-}
 foreach ($oldDistDir in @(Get-ChildItem -LiteralPath $WebDir -Directory -Force -ErrorAction SilentlyContinue |
     Where-Object { $_.Name -like "dist_old_*" })) {
     $resolvedOldDist = [System.IO.Path]::GetFullPath($oldDistDir.FullName)
@@ -736,8 +720,11 @@ foreach ($oldDistDir in @(Get-ChildItem -LiteralPath $WebDir -Directory -Force -
     }
     Remove-TreeStrict -LiteralPath $resolvedOldDist
 }
-Write-Host "      [清理] 构建后暂存与 dist_old_* 隔离目录已清空（保留 dist\cache 与 $OutputDirName）"
+Write-Host "      [清理] 构建后暂存与 dist_old_* 隔离目录已清空（成品目录：dist\electron-portable）"
 
 Write-Host "[完成] $($artifact.FullName) ($([math]::Round($artifact.Length / 1MB, 1)) MB)"
-Write-Host "[校验] $checksumPath (SHA-256: $hash)"
+Write-Host "[校验] $releaseChecksum (SHA-256: $hash)"
 Write-Host "[数据] 启动后用户数据和 Chromium 缓存保存在程序旁的 data\ 目录。"
+} finally {
+    $buildLock.Dispose()
+}

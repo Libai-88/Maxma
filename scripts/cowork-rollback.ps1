@@ -120,24 +120,20 @@ if (-not $NoGit) {
     $checkedOut = (& git -C $RepoRoot rev-parse HEAD | Out-String).Trim()
 }
 
-if ($Build) {
-    Write-Host "[cowork-rollback] rebuilding Web portable from checked-out source..."
-    & (Join-Path $RepoRoot "build-portable.bat")
-    if ($LASTEXITCODE -ne 0) { throw "便携包重建失败。" }
-}
-if ($BuildDesktop) {
-    Write-Host "[cowork-rollback] rebuilding desktop portable from checked-out source..."
+if ($Build -or $BuildDesktop) {
+    Write-Host "[cowork-rollback] rebuilding Windows portable from checked-out source..."
     & (Join-Path $RepoRoot "build-desktop-portable.ps1")
-    if ($LASTEXITCODE -ne 0) { throw "桌面便携包重建失败。" }
 }
 
-$portableDir = Join-Path $RepoRoot "dist\web-portable"
 if ($Smoke) {
-    if (-not (Test-Path -LiteralPath (Join-Path $portableDir "server.js"))) {
-        throw "找不到可冒烟的便携包：$portableDir；请先加 -Build 或手工恢复旧包。"
-    }
-    & (Join-Path $RepoRoot "build\portable-smoke-test.ps1") -PortableDir $portableDir
-    if ($LASTEXITCODE -ne 0) { throw "便携包冒烟失败。" }
+    $releaseDir = Join-Path $RepoRoot "dist\electron-portable"
+    $zip = Get-ChildItem -LiteralPath $releaseDir -Filter "MaxmaHere-*-portable-x64.zip" -File |
+        Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1
+    if (-not $zip) { throw "找不到可冒烟的桌面 ZIP：$releaseDir" }
+    $smokeRoot = Join-Path (Join-Path $RepoRoot "dist\cache") ("rollback-smoke-" + [guid]::NewGuid().ToString("N"))
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    [System.IO.Compression.ZipFile]::ExtractToDirectory($zip.FullName, $smokeRoot)
+    & (Join-Path $RepoRoot "build\portable-smoke-test.ps1") -PortableDir (Join-Path $smokeRoot "resources\maxma") -SeedDefaults
 }
 
 $report = [ordered]@{

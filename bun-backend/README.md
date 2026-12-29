@@ -26,4 +26,4 @@ bun test
 bun run build-server.mjs # 产出 ../dist/bun-server/server.js（bundle 路线）
 ```
 
-打包形态为 `bun.exe run server.js` + 随包携带 sharp 原生件（`bun build --compile` 单文件与 sharp/libvips 不兼容）。完整便携包组装见根目录 `build-portable.bat`。
+打包形态为 `bun.exe run server.js` + 随包携带 sharp 原生件（`bun build --compile` 单文件与 sharp/libvips 不兼容）。完整便携包组装见根目录 `build-desktop-portable.ps1`。

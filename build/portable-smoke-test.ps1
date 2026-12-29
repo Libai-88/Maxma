@@ -1,5 +1,5 @@
 ﻿param(
-    [string]$PortableDir = (Resolve-Path (Join-Path $PSScriptRoot "..\dist\web-portable")).Path,
+    [Parameter(Mandatory = $true)][string]$PortableDir,
     [int]$Port = 8010,
     [int]$TimeoutSec = 120,
     # 预设数据目录：桌面便携版首次启动前 news.yaml 还没播种，

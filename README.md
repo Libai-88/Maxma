@@ -79,30 +79,15 @@ start.bat
 引擎测试：cd bun-sidecar && bun test
 ```
 
-## 构建
-
-> 构建流程、**产物固定位置**、验证方式与构建约束统一见
-> [dev_docs/build-and-artifacts.md](dev_docs/build-and-artifacts.md)。
-
-```bat
-cd web && npm run build   REM 前端构建 → web\dist（固定）
-build\build-server.bat    REM 产出 web\dist 与 dist\bun-server（server.js + bun.exe + sharp 原生件 + 插件栈）
-build-portable.bat        REM 组装 Web 便携包到 dist\web-portable
-```
-
-Windows 桌面便携版：
+## Windows 便携版构建
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File build-desktop-portable.ps1 -SkipDependencyInstall
 ```
 
-输出 `dist\electron-portable\MaxmaHere-<版本>-portable-x64.zip` 及同名 `.sha256` 校验文件。
+发布目录固定为 `dist\electron-portable`。分发 ZIP 和同名 `.sha256`，解压后启动 `MaxmaHere.exe`。
 
-便携包冒烟检查：
-
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File build\portable-smoke-test.ps1
-```
+[构建流程与打包验证](dev_docs/build-and-artifacts.md)
 
 ## 当前实现边界
 
@@ -111,7 +96,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File build\portable-smoke-test.ps
 - MCP 配置变更后，新建 session 或调用 `reload_mcp_for_session` 才能保证使用最新配置。
 - 自动化功能随旧后端下线（capabilities 清单 `automation.enabled=false`）；`/kb` 知识库路由已移除。
 - 插件子系统已落地（真实注册表 + Jet Hub 管理页 + 渠道模型接入 pi 模型选择器），但网络安装面保持拒绝。
-- 分发形态有两种：Web 便携包，以及 Electron 桌面便携包（同一套后端产物的桌面壳）。
+- Windows 便携版统一使用 Electron 桌面壳和内置 Bun 后端。
 
 ## License
 

@@ -239,14 +239,7 @@ describe("后端打包契约", () => {
     }
   });
 
-  test("两条便携构建链都在构建期拦住缺失的插件栈", () => {
-    // Web 便携包（build-portable.bat）
-    const portableBat = fs.readFileSync(path.join(repoRoot, "build-portable.bat"), "utf8");
-    expect(portableBat).toContain("externals.json");
-    expect(portableBat).toContain("dsh-codearts-auth");
-    expect(portableBat).toContain("@deepseek-ai\\dsh-llm");
-
-    // Electron 桌面便携包（build-desktop-portable.ps1）
+  test("桌面便携构建在构建期拦住缺失的插件栈", () => {
     const desktopPs1 = fs.readFileSync(path.join(repoRoot, "build-desktop-portable.ps1"), "utf8");
     expect(desktopPs1).toContain("externals.json");
     expect(desktopPs1).toContain("dsh-codearts-auth");
@@ -258,78 +251,15 @@ describe("后端打包契约", () => {
     expect(desktopPs1).toContain("Copy-Item -LiteralPath $source");
   });
 
-  test("Web 便携包启动器必须把后端跑在同一控制台里（关了窗口就不留后台进程）", () => {
-    // 事故形状：启动器用
-    //   start "MaxmaHere" bun.exe run server.js
-    // 把后端**脱离**成独立控制台。关启动器窗口、关浏览器标签页都杀不到它，
-    // 于是每次开关都留一个 bun.exe 在后台（用户实测报障）。
-    //
-    // 判据：启动器模板里不许出现 `start ... bun.exe` 这种脱离式启动，
-    // 且必须存在前台执行的 bun 行。用户改回去就会红。
-    // 2026-12-07 起启动器来自模板文件而非 echo 生成：解压逻辑有 goto 标签和
-    // 嵌套块，用 echo 转义既难写又容易静默坏掉。断言因此指向模板本身，
-    // 强度不变（仍查脱离式 start、前台执行、单实例、Stop 出口）。
-    const launcher = fs.readFileSync(
-      path.join(repoRoot, "build/templates/MaxmaHere.bat"),
-      "utf8",
-    );
-    // 健康探测已下沉到 precheck.ps1（启动器只调用它），断言跟着契约走。
-    const precheck = fs.readFileSync(
-      path.join(repoRoot, "build/templates/tools/precheck.ps1"),
-      "utf8",
-    );
-    // 构建脚本必须真的用这个模板，否则模板再对也没意义。
-    const buildBat = fs.readFileSync(path.join(repoRoot, "build-portable.bat"), "utf8");
-    expect(buildBat).toContain("build\\templates\\MaxmaHere.bat");
-
-    // 脱离式启动：start "xxx" bun.exe —— 关窗口会留后台进程。
-    // 匹配 `start "标题" <任意含 bun.exe 的命令行>`：标题可省，路径变量
-    // 可能是 %SCRIPT_DIR%bun.exe 也可能是 %BUN_EXE%，所以按 bun.exe 出现
-    // 在同一行且前面有 start 来判断，比逐字匹配路径稳。
-    expect(
-      launcher
-        .split(/\r?\n/)
-        .some(
-          (line) =>
-            /^\s*start\b/i.test(line) && /bun\.exe|%BUN_EXE%/i.test(line),
-        ),
-      "启动器又把 bun.exe 用 start 脱离了——关窗口会留后台进程",
-    ).toBe(false);
-    // 前台启动：不带 start，直接在当前控制台执行。
-    expect(launcher).toMatch(/"%BUN_EXE%"\s+run\s+"%SCRIPT_DIR%server\.js"/);
-    // 单实例复用：已有健康后端时只开浏览器，不再叠一个进程。
-    expect(launcher).toContain("tools\\precheck.ps1");
-    expect(precheck).toContain("/api/health");
-    expect(launcher).toContain("already running");
-    // 强杀控制台后的兜底出口。Stop 脚本是独立文件，由构建脚本生成，
-    // 不在启动器模板里——所以这条查构建脚本。
-    expect(buildBat).toContain("Stop MaxmaHere.bat");
-    // 运行时解压：bun 以 .xz 分发，首启解出来再跑。xz.exe 动态链接
-    // liblzma-5.dll，两者必须同目录；只验 exe 会在干净 Windows 上漏掉 0xC0000139。
-    expect(launcher).toContain("bun.exe.xz");
-    expect(launcher).toContain("tools\\xz.exe");
-    expect(launcher).toContain("tools\\liblzma-5.dll");
-    expect(buildBat).toContain("tools\\liblzma-5.dll");
-  });
-
-  test("Stop 脚本在端口空闲时必须明确报告，而不是抛参数绑定错误", () => {
-    // 事故形状（用户报障）：正常关闭应用后后端已随控制台退出，用户再点一次
-    // Stop MaxmaHere.bat 确认干净 —— 旧模板把空集合的 .OwningProcess 直接内联
-    // 进 Stop-Process 的 -Id 实参，PowerShell 在**参数绑定阶段**抛
-    // NullNotAllowed。绑定错误发生在 cmdlet 运行之前，-ErrorAction
-    // SilentlyContinue 拦不住，用户白看一段红字。
-    //
-    // 判据：PID 必须先取到变量里判空，不许把表达式直接内联进 -Id；端口空闲时
-    // 要有"无需停止"的明确输出；只杀 bun，避免误杀占着同一端口的其他程序。
-    const bat = fs.readFileSync(path.join(repoRoot, "build-portable.bat"), "utf8");
-    expect(
-      /Stop-Process\s+-Id\s+\(Get-NetTCPConnection/.test(bat),
-      "Stop 脚本又把空的 OwningProcess 直接内联进 Stop-Process -Id 了",
-    ).toBe(false);
-    expect(bat).toContain("if (-not $p)");
-    expect(bat).toContain("No MaxmaHere backend is running on port");
-    expect(bat).toContain("ProcessName -eq 'bun'");
-    expect(bat).toContain("not stopping it");
+  test("便携发布使用单一入口，先检查暂存 ZIP，再更新固定输出", () => {
+    const launcher = fs.readFileSync(path.join(repoRoot, "build-portable.bat"), "utf8");
+    expect(launcher).toContain("build-desktop-portable.ps1");
+    expect(launcher).not.toContain("web-portable");
+    const ps1 = fs.readFileSync(path.join(repoRoot, "build-desktop-portable.ps1"), "utf8");
+    expect(ps1).not.toContain("$OutputDirName");
+    expect(ps1).toContain('$OutputDir = Join-Path $DistRoot "electron-portable"');
+    expect(ps1).toContain('$unpackedDir = Join-Path $PackageStage "win-unpacked"');
+    expect(ps1.indexOf("[System.IO.Compression.ZipFile]::OpenRead")).toBeLessThan(ps1.indexOf("[System.IO.File]::Move($publication.Source"));
   });
 
   test("桌面链暂存前必须清空 runtime 目录（否则删掉的资源会复活进包里）", () => {
@@ -356,7 +286,7 @@ describe("后端打包契约", () => {
     expect(guard < purge, "路径护栏必须先于删除生效").toBe(true);
   });
 
-  test("清理暂存目录必须带 rmdir 兜底，且兜底后仍存在就得抛错", () => {
+  test("清理暂存目录拒绝链接，失败后必须检查目录是否消失", () => {
     // Windows 上 Remove-Item -Recurse -Force 会对"子项已删完、目录项仍处于
     // delete-pending 状态"的空目录误报"目录不是空的"（cmd dir 显示 0 文件，
     // Attributes=Directory，无重解析点）。实测两次命中：
@@ -366,7 +296,8 @@ describe("后端打包契约", () => {
     // 允许兜底，但**绝不允许静默跳过清理**：残留会按镜像语义的反面复活进产物。
     const ps1 = fs.readFileSync(path.join(repoRoot, "build-desktop-portable.ps1"), "utf8");
     expect(ps1, "缺少 Remove-TreeStrict 清理函数").toContain("function Remove-TreeStrict");
-    expect(ps1, "兜底必须走 cmd 的 rmdir /s /q").toMatch(/cmd \/c "rmdir \/s \/q/);
+    expect(ps1).toContain("[System.IO.FileAttributes]::ReparsePoint");
+    expect(ps1).toContain("[System.IO.Directory]::Delete($LiteralPath, $true)");
     expect(
       ps1,
       "兜底后必须复查目录是否真的消失，仍在就抛错（不许静默继续）",

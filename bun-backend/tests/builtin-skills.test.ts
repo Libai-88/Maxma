@@ -65,17 +65,9 @@ describe("随包技能：格式", () => {
 describe("随包技能：打包清单一致", () => {
   const dirs = skillDirs();
   const desktopScript = fs.readFileSync(path.join(REPO, "build-desktop-portable.ps1"), "utf8");
-  const webScript = fs.readFileSync(path.join(REPO, "build-portable.bat"), "utf8");
 
   test("build-desktop-portable.ps1 的 $BundledSkillNames 覆盖全部技能", () => {
     for (const dir of dirs) expect(desktopScript).toContain(`"${dir}"`);
-  });
-
-  test("build-portable.bat 的校验清单覆盖全部技能", () => {
-    for (const dir of dirs) {
-      // 批处理里是空格分隔的裸名字；用词边界避免 "coding-starter" 命中 "coding-starter-x"。
-      expect(webScript).toMatch(new RegExp(`(^|[\\s(])${dir}([\\s)]|$)`, "m"));
-    }
   });
 
   test("新增技能后，README / 开发文档的入口仍然有效", () => {

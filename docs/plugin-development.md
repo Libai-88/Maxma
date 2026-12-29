@@ -170,7 +170,7 @@ description: 一句话说清"什么时候用"，模型据此选择技能。
 
 要求：`name` 与目录名一致；`description` 控制在 60 字内、写"场景"而不是"功能列表"；
 正文给**可执行步骤**与**停止条件**，不要写成一篇文章。随包技能还要求：出现在
-`build-desktop-portable.ps1` / `build-portable.bat` 的技能清单里，并通过
+`build-desktop-portable.ps1` 的技能清单里，并通过
 `bun-backend/tests/builtin-skills.test.ts` 的对账（frontmatter 名字等于目录名、
 描述非空且 ≤90 字、至少两个小节、正文 ≥250 字）。新技能建议写到三个小节以上。
 

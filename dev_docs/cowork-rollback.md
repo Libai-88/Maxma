@@ -74,7 +74,7 @@ pwsh -NoProfile -File scripts\cowork-rollback.ps1 -BackupPath <backup> -NoGit -B
 pwsh -NoProfile -File scripts\cowork-rollback.ps1 -BackupPath <backup> -NoGit -BuildDesktop
 ```
 
-`-Build` 重建 `dist\web-portable\`，`-BuildDesktop` 重建桌面便携包，`-Smoke` 运行 `build\portable-smoke-test.ps1`。
+`-Build` 和 `-BuildDesktop` 均通过固定入口重建 Windows 便携版。`-Smoke` 验证新解压的 ZIP 副本。
 
 ## 4. 边界
 

@@ -4,7 +4,7 @@
  * 背景（上一代技能目录遗留问题）：上一代引擎把技能放在 `.omp/skills/`，引擎换代到
  * pi 后，`maxmaSkillPaths()` 只加载 `.agents/skills`（工作区 + 用户）与
  * `.maxma/skills`（随包），`.omp/skills` 再没有任何读取方——但两种便携包脚本
- * （build-portable.bat、build-desktop-portable.ps1）仍在拷贝它，`health.ts` 还在
+ * （build-desktop-portable.ps1）仍在拷贝它，`health.ts` 还在
  * 把它计成 `anthropic_skills_count` 给前端一个显示错误数字的死组件。
  *
  * 本锁用源码文本（先剥注释）对账两件事，任一条被破坏都会变红：
@@ -82,7 +82,7 @@ function packagedSkillRoots(src: string): Set<string> {
   return roots;
 }
 
-const PACKAGING_SCRIPTS = ["build-portable.bat", "build-desktop-portable.ps1"] as const;
+const PACKAGING_SCRIPTS = ["build-desktop-portable.ps1"] as const;
 const BUNDLE_SKILL_DIR = ".maxma/skills";
 const DEAD_SKILL_DIR = ".omp/skills";
 

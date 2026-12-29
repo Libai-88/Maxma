@@ -214,7 +214,6 @@ bash scripts/verify-all-gates.sh               # 交付前全部闸门
 | `upgrade-pi.mjs` / `swap-engine.mjs` | 仓库内受控升级 pi 引擎 / 已部署产物替换外置引擎并运行便携冒烟 |
 | `fetch-magpie-installer.mjs` | 下载官方 Magpie 安装包到 `resources/magpie/` |
 | `build-sticker-pack.ts` / `audit-sticker-licenses.ts` | 重建内置表情索引 / 审计市场目录字段 |
-| `pack-portable-zip.py` | 把 `dist/web-portable` 打成顶层目录为 `MaxmaHere` 的发布 zip 并生成 `.sha256` |
 | `cowork-backup.ps1` / `cowork-rollback.ps1` | 备份与恢复 `api/data`、配置与 Cowork 产物 |
 | `smoke-e2e-roundtrip.mjs` | 直连 WS 的回合冒烟（本地假服务，零额度） |
 | `verify-free-models.mjs` | 免费模型渠道可用性检查 |
@@ -239,7 +238,6 @@ bash scripts/verify-all-gates.sh               # 交付前全部闸门
 | --- | --- | --- |
 | 前端静态文件 | `cd web && npm run build` | `web\dist\` |
 | 后端 bundle | `build\build-server.bat` | `dist\bun-server\` |
-| Web 便携包 | `build-portable.bat` | `dist\web-portable\` |
 | Electron 桌面包 | `powershell -File build-desktop-portable.ps1` | `dist\electron-portable\MaxmaHere-<版本>-portable-x64.zip` + `.sha256` |
 
 产物不进版本控制，交付通过重建与拷贝完成。`web\dist` 由 `web/scripts/clean-dist.mjs` 在每次构建前清理旧条目，Vite 忽略 `dist` 与 `dist_old_*`；桌面链暂存 `web\dist` 前同样先清后拷。详细结构、依赖顺序、验证命令与编码约束见 [dev_docs/build-and-artifacts.md](dev_docs/build-and-artifacts.md)。
@@ -248,4 +246,4 @@ bash scripts/verify-all-gates.sh               # 交付前全部闸门
 
 - `version.py` 是版本号单一数据源；`web/package.json`、`desktop/package.json` 必须与它一致。
 - 发布版本 tag 使用 `v<版本>`，且与对应提交的 `version.py` 一致。非版本锚点使用 `checkpoint-<日期>`、`milestone-<名>`、`stage-<号>-<名>`，不使用版本号形式。
-- 发布流程：通过全量闸门 → 重建 Web/桌面便携包 → 运行冒烟与用户路径验证 → 用 `scripts/pack-portable-zip.py` 生成发布 zip 与 `.sha256` → 上传 GitHub Release 并核对资产摘要。
+- 发布流程使用固定 Windows 便携版入口。解压 ZIP 验证后分发 ZIP 和校验文件。

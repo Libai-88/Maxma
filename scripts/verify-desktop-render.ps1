@@ -5,7 +5,7 @@
 # `build/portable-smoke-test.ps1` 验的是**包内 Bun 后端**能否起来（直接跑
 # `bun.exe run server.js`），它绕过了 Electron 壳、也绕过了渲染进程。
 # 而"双击图标能不能打开应用"这件事由另外三层决定：
-#   ① Electron 壳启动；② 壳拉起后端；③ **渲染进程加载 Vue 应用**。
+#   ① Electron 壳启动；② 壳拉起后端；③ **渲染进程加载 React 应用**。
 # 类型检查、单测、打包成功都证明不了这三层（打包产物在、但窗口白屏是完全可能的）。
 #
 # ## 判据（全部是"真的在跑"的直接后果，不是间接猜测）
@@ -13,7 +13,7 @@
 #   - 后端被拉起：`data/logs/desktop-backend.log` 出现 `listening on ...`
 #     （对应 `desktop/electron/main.cjs` 的 startBackend）。
 #   - 渲染层真的加载了：同一日志里出现 **`[ws] connected session=<id>`**。
-#     这条最硬——只有 Vue 应用跑起来并连上 `/ws/chat/{sid}` 才会产生。
+#     只有渲染进程启动并连上 `/ws/chat/{sid}` 才会产生。
 #
 # ## 为什么不用"请求了首页/静态资源"当判据（曾经的错误）
 #
@@ -29,38 +29,45 @@
 # 这不是产物缺陷，是调用环境问题——但会让你误判成"桌面包坏了"。
 #
 # 用法：
-#   powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-desktop-render.ps1
-#   （可选参数 -PortableRoot 指向解包目录；默认取仓库 dist 下的构建产物）
+#   powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-desktop-render.ps1 -PortableRoot <临时解包目录>
 
 param(
-  [string]$PortableRoot = "",
+  [Parameter(Mandatory = $true)][string]$PortableRoot,
   [int]$WaitSeconds = 45
 )
 
 $ErrorActionPreference = "Stop"
 
-$repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
-if (-not $PortableRoot) {
-  $PortableRoot = Join-Path $repoRoot "dist\electron-portable\win-unpacked"
-}
+$PortableRoot = (Resolve-Path -LiteralPath $PortableRoot).Path
 
 $exe = Join-Path $PortableRoot "MaxmaHere.exe"
-$logDir = Join-Path $PortableRoot "data\logs"
-$backendLog = Join-Path $logDir "desktop-backend.log"
 
 if (-not (Test-Path $exe)) {
   throw "找不到桌面包可执行文件: $exe`n先运行 build-desktop-portable.ps1 生成产物。"
 }
 
-Remove-Item $backendLog -ErrorAction SilentlyContinue
-
-# 清除继承环境里的 ELECTRON_RUN_AS_NODE（见文件头注释）
-Remove-Item Env:\ELECTRON_RUN_AS_NODE -ErrorAction SilentlyContinue
-Remove-Item Env:\ELECTRON_NO_ATTACH_CONSOLE -ErrorAction SilentlyContinue
-
-Write-Host "[desktop-render] 启动 $exe"
-$proc = Start-Process -FilePath $exe -PassThru
+$cacheDir = Join-Path $PSScriptRoot "..\dist\cache"
+$testData = New-Item -ItemType Directory -Force -Path (Join-Path $cacheDir ("desktop-render-" + [guid]::NewGuid().ToString("N")))
+$backendLog = Join-Path $testData.FullName "logs\desktop-backend.log"
+$overrides = @{
+  MAXMA_DATA_DIR = $testData.FullName
+  MAXMA_NO_MAGPIE = "1"
+  ELECTRON_RUN_AS_NODE = $null
+  ELECTRON_NO_ATTACH_CONSOLE = $null
+}
+$previousEnv = @{}
+$proc = $null
 try {
+  foreach ($name in $overrides.Keys) {
+    $previousEnv[$name] = [Environment]::GetEnvironmentVariable($name)
+    if ($null -eq $overrides[$name]) {
+      Remove-Item -LiteralPath "Env:$name" -ErrorAction SilentlyContinue
+    } else {
+      Set-Item -LiteralPath "Env:$name" -Value $overrides[$name]
+    }
+  }
+  Write-Host "[desktop-render] 启动 $exe"
+  $proc = Start-Process -FilePath $exe -WorkingDirectory $PortableRoot -WindowStyle Hidden -PassThru
   $deadline = (Get-Date).AddSeconds($WaitSeconds)
   $sawListening = $false
   $sawWs = $false
@@ -68,6 +75,7 @@ try {
 
   while ((Get-Date) -lt $deadline) {
     Start-Sleep -Milliseconds 750
+    if ($proc.HasExited) { break }
     if (-not (Test-Path $backendLog)) { continue }
     # 显式按 UTF-8 读 + FileShare.ReadWrite：后端进程正占着这个文件，
     # 且 Windows PowerShell 5.1 的 Get-Content 默认按 ANSI/GBK 解码（中文会乱码）。
@@ -93,7 +101,7 @@ try {
 
   $fail = @()
   if (-not $sawListening) { $fail += "Electron 壳没有拉起后端" }
-  if (-not $sawWs) { $fail += "渲染进程没有建立 WS 连接（Vue 应用可能没加载成功）" }
+  if (-not $sawWs) { $fail += "渲染进程没有建立 WS 连接" }
   if ($proc.HasExited) { $fail += "主进程提前退出（code=$($proc.ExitCode)）" }
 
   if ($fail.Count) {
@@ -102,9 +110,15 @@ try {
   }
   Write-Host "DESKTOP-RENDER-VERIFY: PASS"
 } finally {
-  try { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue } catch {}
-  Get-Process -Name MaxmaHere -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-  Start-Sleep -Seconds 2
-  $left = (Get-Process -Name MaxmaHere -ErrorAction SilentlyContinue | Measure-Object).Count
-  Write-Host "[desktop-render] 已关闭（残留进程: $left）"
+  if ($proc -and -not $proc.HasExited) {
+    & taskkill.exe /PID $proc.Id /T /F | Out-Null
+  }
+  foreach ($name in $previousEnv.Keys) {
+    if ($null -eq $previousEnv[$name]) {
+      Remove-Item -LiteralPath "Env:$name" -ErrorAction SilentlyContinue
+    } else {
+      Set-Item -LiteralPath "Env:$name" -Value $previousEnv[$name]
+    }
+  }
+  Write-Host "[desktop-render] 验收日志：$backendLog"
 }
