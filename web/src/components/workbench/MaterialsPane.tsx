@@ -4,14 +4,15 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ExternalLink, FileText, FolderOpen, Frame, Image as ImageIcon, ImagePlus, LibraryBig, Loader2, MessageSquarePlus, Presentation, RefreshCw, Search, Trash2, X } from 'lucide-react'
+import { ArrowLeft, ExternalLink, FileText, FolderOpen, Frame, Image as ImageIcon, ImagePlus, LibraryBig, Loader2, MessageSquarePlus, Presentation, RefreshCw, Search, Trash2, X } from 'lucide-react'
 
 import { api } from '@/api'
 import type { SessionMaterial, SessionMaterialIndex } from '@/api/materials'
 import { confirmAction } from '@/components/common/ConfirmDialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { saveImageFileToLibrary, sendAssetToChat, sendAssetToPane } from '@/lib/assetActions'
+import { saveImageFileToLibrary, sendAssetToChat, sendAssetToPane, workspaceAssetSourceKey } from '@/lib/assetActions'
+import { showFileJourney, useFileJourney } from '@/stores/fileJourney'
 import {
   assetSendTargets,
   assetSourceShort,
@@ -96,6 +97,9 @@ export function MaterialsPane({ sessionId, visible }: WorkbenchPaneProps) {
 }
 
 function LibraryContent({ sessionId, active }: { sessionId?: string; active: boolean }) {
+  const journey = useFileJourney((state) => state.journey?.sessionId === sessionId && state.journey?.destination === 'materials' ? state.journey : null)
+  const journeyAssetRef = useRef<HTMLElement>(null)
+  const returnToFileRef = useRef<HTMLButtonElement>(null)
   const assetItems = useAssetStore((state) => state.items)
   const assetsLoaded = useAssetStore((state) => state.loaded)
   const assetsLoading = useAssetStore((state) => state.loading)
@@ -194,10 +198,18 @@ function LibraryContent({ sessionId, active }: { sessionId?: string; active: boo
     () => filterUnifiedLibraryItems(allItems, scope, 'all', ''),
     [allItems, scope],
   )
-  const visibleItems = useMemo(
-    () => filterUnifiedLibraryItems(scopedItems, 'all', kindFilter, query),
-    [scopedItems, kindFilter, query],
-  )
+  const journeyItem = journey && allItems.find((item) => item.asset?.sourceKey === workspaceAssetSourceKey(journey.root.id, journey.file.path))
+  const visibleItems = useMemo(() => {
+    const filtered = filterUnifiedLibraryItems(scopedItems, 'all', kindFilter, query)
+    return journeyItem ? [journeyItem, ...filtered.filter((item) => item.key !== journeyItem.key)] : filtered
+  }, [scopedItems, kindFilter, query, journeyItem])
+
+  const journeyItemKey = journeyItem ? journeyItem.key : null
+  useEffect(() => {
+    if (!active || !journey) return
+    returnToFileRef.current?.focus({ preventScroll: true })
+    journeyAssetRef.current?.scrollIntoView({ block: 'nearest' })
+  }, [active, journey, journeyItemKey])
   const scopeCounts = useMemo(() => ({
     all: allItems.length,
     session: matItems.length,
@@ -366,6 +378,16 @@ function LibraryContent({ sessionId, active }: { sessionId?: string; active: boo
           <RefreshCw className={cn('size-3.5', matLoading && 'animate-spin')} />
         </Button>
       </header>
+      {journey && (
+        <div className="flex shrink-0 items-center gap-2 rounded-md bg-accent/60 px-2 py-1" data-library-file-journey>
+          <span className="min-w-0 flex-1 truncate text-caption" title={journey.file.name}>
+            {journeyItem ? '已收藏' : '来源文件'} · {journey.file.name}
+          </span>
+          <Button ref={returnToFileRef} variant="ghost" size="xs" onClick={() => showFileJourney({ ...journey, destination: 'files' })}>
+            <ArrowLeft aria-hidden />返回文件
+          </Button>
+        </div>
+      )}
 
       <input
         ref={fileRef}
@@ -507,7 +529,9 @@ function LibraryContent({ sessionId, active }: { sessionId?: string; active: boo
               return (
                 <article
                   key={item.key}
-                  className={cn('overflow-hidden rounded-lg border bg-background', open ? 'border-border' : 'border-border/70')}
+                  ref={item === journeyItem ? journeyAssetRef : undefined}
+                  className={cn('overflow-hidden rounded-lg border bg-background', item === journeyItem ? 'border-primary' : open ? 'border-border' : 'border-border/70')}
+                  data-library-journey-item={item === journeyItem || undefined}
                   data-library-scope={item.origin === 'material' ? 'session' : 'saved'}
                   {...(item.origin === 'material'
                     ? { 'data-material-id': item.id, 'data-material-refs': refs, 'data-material-source': item.source }

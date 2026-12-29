@@ -8,13 +8,13 @@
 
 import { Suspense, lazy, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
-import { AppWindow, ArrowLeft, Maximize2, Minimize2, PictureInPicture2, Search, X } from 'lucide-react'
+import { Activity, AppWindow, ArrowLeft, Ellipsis, Maximize2, Minimize2, PictureInPicture2, Search, X } from 'lucide-react'
 
 import type { ChatTurn } from '@/types'
 import type { GoalChannelState } from '@/stores/chat'
 import type { WorkbenchTab } from '@/types/workbench'
 import { Button } from '@/components/ui/button'
-import { Tag } from '@/components/ui/tag'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { cn } from '@/lib/utils'
 import { pluginRegistryStore, usePluginRegistryState } from '@/lib/pluginRegistry'
 import { useWorkbenchStore, WORKBENCH_MAX_WIDTH, WORKBENCH_MIN_WIDTH } from '@/stores/workbench'
@@ -44,7 +44,7 @@ import { PaneOrderStrip } from './PaneOrderStrip'
 import { createWorkbenchPresenceReporter } from '@/lib/workbenchPresence'
 import { RuntimeStatusStrip } from './RuntimeStatusStrip'
 import { RuntimeDiagnosticsDrawer } from './RuntimeDiagnosticsDrawer'
-import { CommandPalette, PanePicker, type PaletteCommand, type PaneGroup, type PickerSource } from './WorkbenchOverlays'
+import { CommandPalette, PanePicker, type PaletteCommand, type PaneGroup } from './WorkbenchOverlays'
 import {
   WORKBENCH_PANES,
   WORKBENCH_PANE_LABELS,
@@ -165,8 +165,8 @@ export const WorkbenchHost = memo(function WorkbenchHost({ isOpen, onArtifactAct
   const activeCardId = useWorkbenchStore((state) => state.activeCardId)
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [pickerOpen, setPickerOpen] = useState(false)
-  const [pickerSource, setPickerSource] = useState<PickerSource>('switch')
   const [diagnosticsOpen, setDiagnosticsOpen] = useState(false)
+  const [toolsOpen, setToolsOpen] = useState(false)
   const pickerTriggerRef = useRef<HTMLButtonElement>(null)
   const [dragWidth, setDragWidth] = useState<number | null>(null)
   const [dragMaxIntent, setDragMaxIntent] = useState(false)
@@ -237,11 +237,21 @@ export const WorkbenchHost = memo(function WorkbenchHost({ isOpen, onArtifactAct
     if (fullBleed) useWorkbenchStore.getState().close()
     requestAnimationFrame(() => window.dispatchEvent(new CustomEvent('maxma:focus-composer')))
   }, [fullBleed])
+  const prepareGeometryTransition = useCallback(() => {
+    const el = paneRef.current
+    if (!el || prefersReducedMotion()) return
+    if (!useWorkbenchStore.getState().floatingPane) flipRef.current = el.getBoundingClientRect()
+    void window.maxmaDesktop?.browser?.hide()
+  }, [])
+  const prepareReadingTransition = useCallback(() => {
+    if (canCompareDocument) prepareGeometryTransition()
+  }, [canCompareDocument, prepareGeometryTransition])
   const fileLayout = useMemo(() => ({
     canCompare: canCompareDocument && floating?.tab !== 'files',
     setReading: setFileReading,
     revealChat,
-  }), [canCompareDocument, floating?.tab, revealChat])
+    prepareReadingTransition,
+  }), [canCompareDocument, floating?.tab, revealChat, prepareReadingTransition])
   const canPopout = canPopoutBridge && POPOUT_SUPPORTED.has(activeTab)
   const dragging = dragWidth !== null
 
@@ -344,6 +354,7 @@ export const WorkbenchHost = memo(function WorkbenchHost({ isOpen, onArtifactAct
       const key = event.key.toLowerCase()
       if ((event.ctrlKey || event.metaKey) && key === 'p') {
         event.preventDefault()
+        setToolsOpen(false)
         setPickerOpen(false)
         setPaletteOpen(true)
         return
@@ -354,7 +365,7 @@ export const WorkbenchHost = memo(function WorkbenchHost({ isOpen, onArtifactAct
         clearResize()
         return
       }
-      if (paletteOpen || pickerOpen) return
+      if (paletteOpen || pickerOpen || toolsOpen) return
       if (document.querySelector('[role="alertdialog"], [role="dialog"][aria-modal="true"], [data-slot="dialog-content"]')) return
       if (event.target instanceof Element && event.target.closest('input, textarea, select, [contenteditable="true"]')) return
       const state = useWorkbenchStore.getState()
@@ -399,7 +410,7 @@ export const WorkbenchHost = memo(function WorkbenchHost({ isOpen, onArtifactAct
     }
     window.addEventListener('keydown', keyDown)
     return () => window.removeEventListener('keydown', keyDown)
-  }, [isOpen, paletteOpen, pickerOpen, activeTab, narrowOverlay, reading, documentFocus, revealChat, clearResize])
+  }, [isOpen, paletteOpen, pickerOpen, toolsOpen, activeTab, narrowOverlay, reading, documentFocus, revealChat, clearResize])
 
   useEffect(() => {
     return () => {
@@ -432,20 +443,12 @@ export const WorkbenchHost = memo(function WorkbenchHost({ isOpen, onArtifactAct
     ], { duration: 220, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' })
     const finish = () => setAnimating(false)
     animation.addEventListener('finish', finish, { once: true })
-    animation.addEventListener('cancel', finish, { once: true })
-    return () => animation.cancel()
-  }, [maximized, narrowOverlay])
-
-  const prepareGeometryTransition = useCallback(() => {
-    const el = paneRef.current
-    if (!el || prefersReducedMotion()) return
-    if (useWorkbenchStore.getState().floatingPane) {
-      void window.maxmaDesktop?.browser?.hide()
-      return
+    return () => {
+      animation.removeEventListener('finish', finish)
+      animation.cancel()
+      setAnimating(false)
     }
-    flipRef.current = el.getBoundingClientRect()
-    void window.maxmaDesktop?.browser?.hide()
-  }, [])
+  }, [maximized, narrowOverlay, documentFocus, isOpen, activeTab])
 
   const toggleMaximizedAnimated = useCallback(() => {
     prepareGeometryTransition()
@@ -516,9 +519,8 @@ export const WorkbenchHost = memo(function WorkbenchHost({ isOpen, onArtifactAct
     },
   ].filter((command) => !((narrowOverlay || reading) && command.id === 'maximize')), [tabs, sessionId, maximized, narrowOverlay, reading, toggleMaximizedAnimated])
 
-  const openPicker = (source: PickerSource, trigger: HTMLButtonElement) => {
+  const openPicker = (trigger: HTMLButtonElement) => {
     pickerTriggerRef.current = trigger
-    setPickerSource(source)
     setPickerOpen(true)
   }
 
@@ -529,8 +531,12 @@ export const WorkbenchHost = memo(function WorkbenchHost({ isOpen, onArtifactAct
 
   const selectPane = useCallback((tab: WorkbenchTab) => {
     useWorkbenchStore.getState().setTab(tab, sessionId)
+  }, [sessionId])
+
+  const selectFromPicker = useCallback((tab: WorkbenchTab) => {
+    selectPane(tab)
     closePicker()
-  }, [sessionId, closePicker])
+  }, [selectPane, closePicker])
 
   function closePane(tab: WorkbenchTab) {
     const { openTabs: nextOpen, nextActive } = closeOpenPane(mountedTabs, tab, activeTab)
@@ -581,7 +587,7 @@ export const WorkbenchHost = memo(function WorkbenchHost({ isOpen, onArtifactAct
   }), [isOpen, sessionId, cards, onArtifactAction, handleRemoveCard, onDecisionAction])
 
   const liveData = useMemo(() => ({ allTurns, taskTrackerData, goalState }), [allTurns, taskTrackerData, goalState])
-  const browserOverlayOpen = paletteOpen || pickerOpen || animating
+  const browserOverlayOpen = paletteOpen || pickerOpen || toolsOpen || animating
 
   return (
     <>
@@ -591,11 +597,11 @@ export const WorkbenchHost = memo(function WorkbenchHost({ isOpen, onArtifactAct
           'flex min-w-0 flex-col overflow-hidden',
           isOpen && 'border-l border-border',
           fullBleed ? 'absolute inset-0 z-20 w-auto bg-background' : 'relative shrink-0 bg-[var(--nd-paper-sunken)]',
-          !fullBleed && !dragging && 'transition-[width] duration-base ease-out-quint',
-          narrowOverlay && 'transition-[transform,opacity] duration-base ease-out-quint',
-          narrowOverlay && isOpen && 'workbench-sheet-in',
+          !reading && !fullBleed && !dragging && 'transition-[width] duration-base ease-out-quint motion-reduce:transition-none',
+          narrowOverlay && 'transition-[transform,opacity] duration-base ease-out-quint motion-reduce:transition-none',
+          narrowOverlay && isOpen && 'workbench-sheet-in motion-reduce:animate-none',
           narrowOverlay && !isOpen && 'pointer-events-none translate-x-8 opacity-0',
-          fullBleed && !narrowOverlay && isOpen && 'animate-fade-in',
+          !reading && fullBleed && !narrowOverlay && isOpen && 'animate-fade-in motion-reduce:animate-none',
           dragging && 'select-none',
           fullBleed && !narrowOverlay && !isOpen && 'hidden',
         )}
@@ -664,90 +670,56 @@ export const WorkbenchHost = memo(function WorkbenchHost({ isOpen, onArtifactAct
             </span>
           </div>
         )}
-        <div className="flex items-center justify-between gap-2 border-b border-border px-3 py-2.5">
-          <span className="flex min-w-0 items-center gap-2 text-sm font-medium">
-            {narrowOverlay || documentFocus ? (
-              <Button variant="ghost" size="sm" onClick={revealChat}><ArrowLeft /> 返回对话</Button>
-            ) : '工作台'}
-            {!narrowOverlay && !reading && maximized && <span className="text-micro font-normal text-muted-foreground">已最大化</span>}
-          </span>
-          <div className="flex items-center gap-1">
-            {cards.length > 0 && <Tag title="画布卡片">{cards.length}</Tag>}
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              onClick={() => {
-                setPickerOpen(false)
-                setPaletteOpen(true)
-              }}
-              aria-label="命令面板"
-              title="命令面板（Ctrl/⌘+P）"
-            >
-              <Search className="size-3.5" />
-            </Button>
-            <Button
-              variant={floating?.tab === activeTab ? 'secondary' : 'ghost'}
-              size="icon-sm"
-              onClick={toggleFloating}
-              aria-label={floating?.tab === activeTab ? '停靠回工作台' : '浮出为应用内窗口'}
-              title={floating?.tab === activeTab ? '停靠回工作台' : '浮出为应用内窗口'}
-              aria-pressed={floating?.tab === activeTab}
-            >
-              <PictureInPicture2 className="size-3.5" />
-            </Button>
-            {canPopout && (
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                onClick={popoutActivePane}
-                aria-label="独立窗口打开"
-                title="独立窗口打开"
-              >
-                <AppWindow className="size-3.5" />
-              </Button>
-            )}
-            {!narrowOverlay && !reading && (
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                onClick={toggleMaximizedAnimated}
-                aria-label={maximized ? '还原工作台' : '最大化工作台'}
-                title={maximized ? '还原工作台' : '最大化工作台'}
-              >
-                {maximized ? <Minimize2 className="size-3.5" /> : <Maximize2 className="size-3.5" />}
-              </Button>
-            )}
-            {!narrowOverlay && (
-              <Button variant="ghost" size="icon-sm" onClick={() => useWorkbenchStore.getState().close()} aria-label="关闭工作台">
-                <X className="size-3.5" />
-              </Button>
-            )}
-          </div>
-        </div>
-        {!documentFocus && <RuntimeStatusStrip
-          sessionId={sessionId}
-          isOpen={isOpen}
-          onOpenDiagnostics={() => setDiagnosticsOpen(true)}
-        />}
-        <div className="relative shrink-0 border-b border-border px-2 py-1.5">
+        <div className="relative flex shrink-0 items-center gap-1.5 border-b border-border px-2 py-1.5">
+          {(narrowOverlay || documentFocus) && (
+            <Button variant="ghost" size="xs" className="shrink-0" onClick={revealChat}><ArrowLeft />返回对话</Button>
+          )}
           <PaneOrderStrip
             tabs={mountedTabs.filter((tab) => tabs.includes(tab))}
             activeTab={activeTab}
             pickerOpen={pickerOpen}
-            onOpenPicker={(trigger) => openPicker('switch', trigger)}
-            onAdd={(trigger) => openPicker('add', trigger)}
+            onAdd={openPicker}
             onSelect={selectPane}
             onClose={closePane}
           />
+          <DropdownMenu open={toolsOpen} onOpenChange={setToolsOpen}>
+            <DropdownMenuTrigger render={<Button variant="ghost" size="icon-sm" className="ml-auto shrink-0" aria-label="更多工作台操作" title="更多工作台操作" />}>
+              <Ellipsis aria-hidden />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-auto min-w-44 motion-reduce:animate-none">
+              <DropdownMenuItem onClick={() => { setPickerOpen(false); setPaletteOpen(true) }}>
+                <Search aria-hidden />命令面板
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={toggleFloating}>
+                <PictureInPicture2 aria-hidden />{floating?.tab === activeTab ? '停靠回工作台' : '浮出为应用内窗口'}
+              </DropdownMenuItem>
+              {canPopout && <DropdownMenuItem onClick={popoutActivePane}><AppWindow aria-hidden />独立窗口打开</DropdownMenuItem>}
+              {!narrowOverlay && !reading && (
+                <DropdownMenuItem onClick={toggleMaximizedAnimated}>
+                  {maximized ? <Minimize2 aria-hidden /> : <Maximize2 aria-hidden />}{maximized ? '还原工作台' : '最大化工作台'}
+                </DropdownMenuItem>
+              )}
+              <DropdownMenuItem onClick={() => setDiagnosticsOpen(true)}><Activity aria-hidden />工作台诊断</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          {!narrowOverlay && !documentFocus && (
+            <Button variant="ghost" size="icon-sm" className="shrink-0" onClick={() => useWorkbenchStore.getState().close()} aria-label="关闭工作台">
+              <X className="size-3.5" />
+            </Button>
+          )}
           <PanePicker
             open={pickerOpen}
             groups={paneGroups}
             activeTab={activeTab}
-            source={pickerSource}
-            onSelect={selectPane}
+            onSelect={selectFromPicker}
             onClose={closePicker}
           />
         </div>
+        {!reading && <RuntimeStatusStrip
+          sessionId={sessionId}
+          isOpen={isOpen}
+          onOpenDiagnostics={() => setDiagnosticsOpen(true)}
+        />}
         <div
           className={cn(
             'flex min-h-0 flex-1 flex-col',

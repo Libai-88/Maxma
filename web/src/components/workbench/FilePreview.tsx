@@ -7,7 +7,7 @@
  */
 
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowLeft, Check, Copy, ExternalLink, FileWarning, FolderOpen, LibraryBig, Loader2, Maximize2, PanelRight, Pencil, Plus, Save, X } from 'lucide-react'
+import { ArrowLeft, Check, Copy, Ellipsis, ExternalLink, FileWarning, FolderOpen, LibraryBig, Loader2, Maximize2, PanelRight, Pencil, Plus, Save, X } from 'lucide-react'
 
 import { LoadingState } from '@/components/ui/surface'
 import { useDelayedFlag } from '@/hooks/useDelayedFlag'
@@ -16,6 +16,7 @@ import { extOf, formatBytes } from '@/lib/fileMeta'
 import { formatDate } from '@/lib/datetime'
 import { Markdown } from '@/components/common/Markdown'
 import { Button } from '@/components/ui/button'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { cn } from '@/lib/utils'
 import type { WorkspaceTreeEntry, WorkspaceSheetPreview } from '@/types/workspace'
 import { breadcrumbSegments, windowRange } from './fileTreeModel'
@@ -565,7 +566,11 @@ export function FilePreview({
     && (preview?.kind === 'office' && preview.format === 'docx' && Boolean(reference.selection.paragraphText)
       || preview?.kind === 'xlsx' && Boolean(reference.selection.cell))
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-1.5">
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-1.5" onKeyDown={(event) => {
+      if (event.defaultPrevented || event.repeat || !onToggleReading || !event.altKey || !event.shiftKey || event.ctrlKey || event.metaKey || event.code !== 'KeyR') return
+      event.preventDefault()
+      onToggleReading()
+    }}>
       <div className="flex min-h-8 shrink-0 items-center gap-2 border-b border-border pb-1.5">
         {reading && onBackToFiles && (
           <Button variant="secondary" size="xs" className="shrink-0" data-back-to-files onClick={onBackToFiles}>
@@ -575,7 +580,7 @@ export function FilePreview({
         <div aria-label="已打开文件" className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto scrollbar-thin">
           {tabs.map((tab) => (
             <span key={tab.path} className={cn('flex shrink-0 items-center border-b-2 border-transparent text-caption', tab.path === activePath ? 'border-brand text-foreground' : 'text-muted-foreground')}>
-              <button type="button" className="max-w-40 truncate px-2 py-1 text-left" title={tab.path} onClick={() => onSelect(tab.path)}>
+              <button type="button" data-file-preview-tab aria-current={tab.path === activePath} className="max-w-40 truncate px-2 py-1 text-left" title={tab.path} onClick={() => onSelect(tab.path)}>
                 {dirtyPaths.has(tab.path) && <StatusDot className="mr-1" tone="primary" label="有未保存修改" />}
                 {tab.name}
               </button>
@@ -605,10 +610,14 @@ export function FilePreview({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-1">
-          {onToggleReading && (!reading || comparing || canCompare) && (
+          {onToggleReading && (
             <Button
               variant="outline"
               size="xs"
+              aria-keyshortcuts="Alt+Shift+R"
+              aria-disabled={reading && !comparing && !canCompare}
+              className="aria-disabled:opacity-50"
+              title={reading && !comparing && !canCompare ? '扩大窗口后可与对话并排' : '切换阅读布局（Alt+Shift+R）'}
               onClick={onToggleReading}
             >
               {reading && !comparing ? <><PanelRight aria-hidden /> 与对话并排</> : <><Maximize2 aria-hidden /> 专注阅读</>}
@@ -629,13 +638,20 @@ export function FilePreview({
               <LibraryBig aria-hidden /> 查看资料
             </Button>
           ) : onSaveAsset && (
-            <Button variant="ghost" size={reading ? 'xs' : 'icon-xs'} aria-label="收藏到资料" title="收藏到资料（跨会话可用）" onClick={() => onSaveAsset(active)}>
-              <LibraryBig className="size-3.5" />{reading && '收藏到资料'}
+            <Button variant="ghost" size="xs" title="收藏到资料（跨会话可用）" onClick={() => onSaveAsset(active)}>
+              <LibraryBig aria-hidden />收藏到资料
             </Button>
           )}
-          <Button variant={reading ? 'secondary' : 'ghost'} size={reading ? 'xs' : 'icon-xs'} aria-label="加入对话" title="引用此文件，不会自动发送消息" onClick={() => onAddToChat(active)}><Plus className="size-3.5" />{reading && '加入对话'}</Button>
-          <Button variant="ghost" size="icon-xs" aria-label="复制相对路径" title="复制相对路径" onClick={() => onCopyPath(active)}><Copy className="size-3.5" /></Button>
-          <Button variant="ghost" size="icon-xs" aria-label="在资源管理器显示" title="在资源管理器显示" onClick={() => onReveal(active)}><FolderOpen className="size-3.5" /></Button>
+          <Button variant="secondary" size="xs" title="把文件引用放入输入框" onClick={() => onAddToChat(active)}><Plus aria-hidden />加入对话</Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger render={<Button variant="ghost" size="icon-xs" aria-label="更多文件操作" title="更多文件操作" />}>
+              <Ellipsis aria-hidden />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-auto min-w-36 motion-reduce:animate-none">
+              <DropdownMenuItem onClick={() => onCopyPath(active)}><Copy aria-hidden />复制相对路径</DropdownMenuItem>
+              <DropdownMenuItem onClick={() => onReveal(active)}><FolderOpen aria-hidden />在资源管理器显示</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
       </div>
       {draft?.error && (

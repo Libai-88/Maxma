@@ -29,6 +29,9 @@ import {
 } from '@/context/contextItems'
 import { subscribeContextItems } from '@/context/contextBus'
 import { markContextAnnotationsSent } from '@/stores/annotations'
+import { useFileJourney } from '@/stores/fileJourney'
+import { FileJourneyActions } from '@/components/workbench/FileJourneyActions'
+import { joinAbsolute } from '@/components/workbench/workspaceFiles'
 import {
   AT_LIST_ID,
   SLASH_LIST_ID,
@@ -183,7 +186,10 @@ export function ChatInput(props: ChatInputProps) {
         if (storage) saveContextSnapshot(storage, sessionId, next)
         return next
       })
-      setNotice(`已引用：${item.label}`)
+      const journey = useFileJourney.getState().journey
+      const fileHandoff = journey?.destination === 'chat' && journey.sessionId === sessionId
+        && item.kind === 'file' && item.path === joinAbsolute(journey.root.path, journey.file.path)
+      setNotice(fileHandoff ? '' : `已引用：${item.label}`)
     })
     return unsubscribe
   }, [sessionId])
@@ -605,6 +611,7 @@ export function ChatInput(props: ChatInputProps) {
         </div>
       )}
       <div className="chat-input-inner relative mx-auto w-full">
+        <FileJourneyActions sessionId={sessionId} />
         <Presence open={attachMenu} duration={160} className="composer-popover-presence">
           <AttachMenu
             onPickImage={() => { setAttachMenu(false); fileRef.current?.click() }}

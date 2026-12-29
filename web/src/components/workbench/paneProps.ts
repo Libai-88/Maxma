@@ -73,6 +73,7 @@ export type FileReadingMode = 'focus' | 'compare'
 export const FileReadingLayoutContext = createContext<{
   canCompare: boolean
   setReading: (mode: FileReadingMode | null) => void
+  prepareReadingTransition: () => void
   revealChat: () => void
 } | null>(null)
 

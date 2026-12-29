@@ -156,20 +156,16 @@ export type PaneGroup = {
   panes: WorkbenchPaneMeta[]
 }
 
-export type PickerSource = 'switch' | 'add'
-
 export function PanePicker({
   open,
   groups,
   activeTab,
-  source,
   onSelect,
   onClose,
 }: {
   open: boolean
   groups: PaneGroup[]
   activeTab: WorkbenchTab
-  source: PickerSource
   onSelect: (tab: WorkbenchTab) => void
   onClose: () => void
 }) {
@@ -216,7 +212,7 @@ export function PanePicker({
         <div className="border-b border-border px-3 py-2.5">
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
-              <p className="text-caption font-medium">{source === 'add' ? '打开面板' : '切换面板'}</p>
+              <p className="text-caption font-medium">打开面板</p>
               <p className="mt-0.5 text-micro text-muted-foreground">按用途分组；关闭页签图标即停止并卸载面板</p>
             </div>
             <Button variant="ghost" size="icon-sm" className="-mr-1 -mt-1 shrink-0" aria-label="关闭面板列表" onClick={onClose}>

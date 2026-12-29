@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
-import type { DragEvent as ReactDragEvent, MouseEvent as ReactMouseEvent } from 'react'
-import { ChevronDown, Plus, X } from 'lucide-react'
+import type { DragEvent as ReactDragEvent, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent } from 'react'
+import { Plus, X } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
@@ -14,7 +14,6 @@ export function PaneOrderStrip({
   tabs,
   activeTab,
   pickerOpen,
-  onOpenPicker,
   onAdd,
   onSelect,
   onClose,
@@ -22,7 +21,6 @@ export function PaneOrderStrip({
   tabs: WorkbenchTab[]
   activeTab: WorkbenchTab
   pickerOpen: boolean
-  onOpenPicker: (trigger: HTMLButtonElement) => void
   onAdd: (trigger: HTMLButtonElement) => void
   onSelect: (tab: WorkbenchTab) => void
   onClose: (tab: WorkbenchTab) => void
@@ -35,9 +33,20 @@ export function PaneOrderStrip({
     () => [...tabs].sort((a, b) => paneOrder.indexOf(a) - paneOrder.indexOf(b)),
     [tabs, paneOrder],
   )
-  const activeMeta = PANE_META.get(activeTab)
-  const ActiveIcon = activeMeta?.icon
-  const activeLabel = WORKBENCH_PANE_LABELS[activeTab]
+  function navigateTabs(event: ReactKeyboardEvent<HTMLButtonElement>, tab: WorkbenchTab) {
+    const index = ordered.indexOf(tab)
+    let next: WorkbenchTab
+    switch (event.key) {
+      case 'ArrowRight': next = ordered[(index + 1) % ordered.length]; break
+      case 'ArrowLeft': next = ordered[(index - 1 + ordered.length) % ordered.length]; break
+      case 'Home': next = ordered[0]; break
+      case 'End': next = ordered[ordered.length - 1]; break
+      default: return
+    }
+    event.preventDefault()
+    onSelect(next)
+    event.currentTarget.closest('[role="tablist"]')?.querySelector<HTMLElement>(`[data-pane-chip="${next}"]`)?.focus()
+  }
 
   function onDragStart(event: ReactDragEvent<HTMLElement>, tab: WorkbenchTab) {
     event.dataTransfer.effectAllowed = 'move'
@@ -68,7 +77,7 @@ export function PaneOrderStrip({
 
   return (
     <div className="flex min-w-0 items-center gap-1">
-      <div role="tablist" aria-label="当前工作台面板" className="flex min-w-0 items-center gap-1 overflow-x-auto scrollbar-thin">
+      <div role="tablist" aria-label="当前工作台面板" className="flex min-w-0 items-center gap-1 overflow-x-auto px-0.5 py-1 scrollbar-thin">
         {ordered.map((tab) => {
           const meta = PANE_META.get(tab)
           const Icon = meta?.icon
@@ -99,52 +108,13 @@ export function PaneOrderStrip({
               onClose(tab)
             }
           }
-          if (active) {
-            return (
-              <div key={tab} className="group relative shrink-0">
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected="true"
-                  aria-haspopup="dialog"
-                  aria-expanded={pickerOpen}
-                  aria-controls="workbench-pane-picker"
-                  aria-label={`${activeLabel}，展开面板列表`}
-                  data-workbench-pane-switcher="true"
-                  data-pane-chip={tab}
-                  draggable
-                  onDragStart={(event) => onDragStart(event, tab)}
-                  onDragOver={(event) => onDragOver(event, tab)}
-                  onDrop={(event) => onDrop(event, tab)}
-                  onDragEnd={endDrag}
-                  className={cn(
-                    'inline-flex h-7 min-w-0 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md bg-secondary px-2 text-ui font-medium text-secondary-foreground transition-colors duration-fast hover:bg-foreground/[0.08] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                    dragClass,
-                  )}
-                  title={`${label} · 拖动可调整顺序，点击展开面板列表；中键关闭`}
-                  onPointerEnter={() => void meta.load()}
-                  onFocus={() => void meta.load()}
-                  onAuxClick={middleClickClose}
-                  onClick={(event) => onOpenPicker(event.currentTarget)}
-                >
-                  {ActiveIcon && <ActiveIcon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />}
-                  <span className="truncate">{activeLabel}</span>
-                  <ChevronDown
-                    className={cn('size-3 shrink-0 text-muted-foreground transition-transform duration-base ease-out-quint', pickerOpen && 'rotate-180')}
-                    aria-hidden="true"
-                  />
-                </button>
-                {closeButton}
-              </div>
-            )
-          }
           return (
             <div key={tab} className="group relative shrink-0">
               <button
                 type="button"
                 role="tab"
-                aria-selected="false"
-                aria-label={`切换到${label}`}
+                aria-selected={active}
+                tabIndex={active ? 0 : -1}
                 data-pane-chip={tab}
                 draggable
                 onDragStart={(event) => onDragStart(event, tab)}
@@ -155,14 +125,16 @@ export function PaneOrderStrip({
                 onPointerEnter={() => void meta.load()}
                 onFocus={() => void meta.load()}
                 onAuxClick={middleClickClose}
+                onKeyDown={(event) => navigateTabs(event, tab)}
                 onClick={() => onSelect(tab)}
                 className={cn(
-                  'flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors duration-fast hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                  'flex h-7 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-2 text-caption transition-colors duration-fast hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                  active ? 'bg-secondary font-medium text-secondary-foreground' : 'text-muted-foreground',
                   dragClass,
                 )}
               >
                 <Icon className="size-3.5" aria-hidden="true" />
-                <span className="sr-only">{label}</span>
+                <span>{label}</span>
               </button>
               {closeButton}
             </div>
@@ -173,7 +145,10 @@ export function PaneOrderStrip({
         variant="ghost"
         size="icon-sm"
         className="shrink-0"
-        aria-label="添加工作台面板"
+        aria-label="打开更多面板"
+        aria-haspopup="dialog"
+        aria-expanded={pickerOpen}
+        aria-controls="workbench-pane-picker"
         title="打开更多面板"
         onClick={(event) => onAdd(event.currentTarget)}
       >

@@ -145,8 +145,12 @@ export async function saveReferenceToLibrary(meta: AssetReferenceMeta): Promise<
   return persistAsset(record)
 }
 
+export function workspaceAssetSourceKey(rootId: string, relativePath: string): string {
+  return `files:${rootId}:${relativePath}`
+}
+
 export async function saveWorkspaceFileToLibrary(input: WorkspaceAssetInput): Promise<WorkbenchAsset> {
-  const sourceKey = `files:${input.rootId}:${input.relativePath}`
+  const sourceKey = workspaceAssetSourceKey(input.rootId, input.relativePath)
   const path = joinAbsolutePath(input.rootPath, input.relativePath)
   const sourceLabel = `文件 · ${input.rootLabel}`.slice(0, 200)
   const ext = assetExtension(input.name)

@@ -33,7 +33,9 @@ import {
   saveWorkspaceSnapshot,
 } from './workspaceDraftCache'
 import { confirmAction } from '@/components/common/ConfirmDialog'
-import { saveWorkspaceEntryToLibrary } from '@/lib/assetActions'
+import { saveWorkspaceEntryToLibrary, workspaceAssetSourceKey } from '@/lib/assetActions'
+import { useAssetStore } from '@/stores/assets'
+import { showFileJourney, useFileJourney } from '@/stores/fileJourney'
 import { usePluginRegistryState } from '@/lib/pluginRegistry'
 import { FilesNoticeBar } from './FilesNoticeBar'
 import { useFileMutations } from './useFileMutations'
@@ -65,7 +67,7 @@ export function FilesPane({ sessionId, visible }: WorkbenchPaneProps) {
   const [tabs, setTabs] = useState<PreviewTab[]>([])
   const [activePath, setActivePath] = useState('')
   const [fileView, setFileView] = useState<{ rootId: string; path: string; mode: FileReadingMode | 'files' } | null>(null)
-  const [savedAssetKey, setSavedAssetKey] = useState('')
+  const journey = useFileJourney((state) => state.journey)
   const paneBody = useRef<HTMLDivElement>(null)
   const [previews, setPreviews] = useState<Record<string, PreviewData>>({})
   const [drafts, setDrafts] = useState<Record<string, EditorDraft>>({})
@@ -99,6 +101,22 @@ export function FilesPane({ sessionId, visible }: WorkbenchPaneProps) {
   const activeRootId = activeRoot?.id ?? ''
   const previewEpoch = rootEpochRef.current
   const activeTab = tabs.find((tab) => tab.path === activePath) ?? null
+  const savedAsset = useAssetStore((state) => Boolean(activePath && state.items.some(
+    (item) => item.sourceKey === workspaceAssetSourceKey(activeRootId, activePath),
+  )))
+
+  useLayoutEffect(() => {
+    if (!visible || !journey || journey.destination !== 'files' || journey.sessionId !== sessionId
+      || journey.root.id !== activeRootId || !tabs.some((tab) => tab.path === journey.file.path)) return
+    setActivePath(journey.file.path)
+    setFileView((current) => current?.mode === 'files' ? null : current)
+    const frame = requestAnimationFrame(() => {
+      if (useFileJourney.getState().journey !== journey) return
+      paneBody.current?.querySelector<HTMLElement>('[data-file-preview-tab][aria-current="true"]')?.focus({ preventScroll: true })
+      useFileJourney.setState({ journey: null })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [visible, journey, sessionId, activeRootId, tabs])
 
   useEffect(() => { draftsRef.current = drafts }, [drafts])
   useEffect(() => { editingPathRef.current = editingPath }, [editingPath])
@@ -112,6 +130,8 @@ export function FilesPane({ sessionId, visible }: WorkbenchPaneProps) {
     : null
   const splitMode = documentMode === 'files' ? 'primary' : documentMode ? 'secondary' : activeTab ? filesLayout.mode : 'primary'
   const reading = documentMode === 'focus' || documentMode === 'compare' ? documentMode : null
+  const canCompare = Boolean(readingLayout?.canCompare)
+  const comparing = reading === 'compare' && canCompare
   useLayoutEffect(() => {
     if (!visible || !reportReading) return
     reportReading(reading)
@@ -233,6 +253,10 @@ export function FilesPane({ sessionId, visible }: WorkbenchPaneProps) {
   }
 
   function resetFiles() {
+    const currentJourney = useFileJourney.getState().journey
+    if (currentJourney?.sessionId === sessionId && currentJourney?.root.id === activeRootId) {
+      useFileJourney.setState({ journey: null })
+    }
     rootEpochRef.current += 1
     for (const preview of Object.values(previewsRef.current)) disposePreview(preview)
     previewsRef.current = {}
@@ -468,6 +492,12 @@ export function FilesPane({ sessionId, visible }: WorkbenchPaneProps) {
     }
   }
 
+  function toggleReading() {
+    if (reading && !canCompare) return
+    readingLayout?.prepareReadingTransition()
+    showFileView(reading && !comparing ? 'compare' : 'focus')
+  }
+
   function toggleEdit() {
     if (!activeTab) return
     if (editingPath === activeTab.path) {
@@ -568,6 +598,10 @@ export function FilesPane({ sessionId, visible }: WorkbenchPaneProps) {
 
   async function closeTab(path: string) {
     if (drafts[path]?.dirty && !(await confirmAction({ message: `「${tabs.find((tab) => tab.path === path)?.name ?? path}」有未保存修改，关闭会丢弃。确定？`, danger: true, confirmText: '关闭' }))) return
+    const currentJourney = useFileJourney.getState().journey
+    if (currentJourney?.sessionId === sessionId && currentJourney?.root.id === activeRootId && currentJourney?.file.path === path) {
+      useFileJourney.setState({ journey: null })
+    }
     const preview = previewsRef.current[path]
     disposePreview(preview)
     const nextPreviews = { ...previewsRef.current }
@@ -586,6 +620,7 @@ export function FilesPane({ sessionId, visible }: WorkbenchPaneProps) {
   function addToChat(tab: PreviewTab) {
     if (!activeRoot) return
     const absolute = joinAbsolute(activeRoot.path, tab.path)
+    if (sessionId && readingLayout) showFileJourney({ sessionId, root: activeRoot, file: tab, destination: 'chat' })
     emitFileContext(absolute, tab.name, sessionId)
     notify('已加入对话引用')
     readingLayout?.revealChat()
@@ -594,6 +629,7 @@ export function FilesPane({ sessionId, visible }: WorkbenchPaneProps) {
   function addOfficeSelection(selection: OfficeSelection) {
     if (!activeRoot || !activeTab) return
     if (emitOfficeSelectionContext(activeRoot.path, activeTab.path, activeTab.name, selection, sessionId)) {
+      if (sessionId && readingLayout) showFileJourney({ sessionId, root: activeRoot, file: activeTab, destination: 'chat' })
       notify('已引用 Office 选区，可在输入框移除')
       readingLayout?.revealChat()
     } else {
@@ -693,7 +729,6 @@ export function FilesPane({ sessionId, visible }: WorkbenchPaneProps) {
     if (!activeRoot) return
     try {
       await saveWorkspaceEntryToLibrary(activeRoot, entry)
-      setSavedAssetKey(`${activeRoot.id}:${entry.path}`)
       notify('已收藏，可在会话资料中复用')
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
@@ -717,9 +752,9 @@ export function FilesPane({ sessionId, visible }: WorkbenchPaneProps) {
       )
       return
     }
-    const absolute = joinAbsolute(activeRoot.path, entry.path)
-    emitFileContext(absolute, entry.name, sessionId)
-    notify('已加入对话引用')
+    const tab = { path: entry.path, name: entry.name, size: entry.size, mtime: entry.mtime, type: entry.type }
+    openFile(entry)
+    addToChat(tab)
   }
 
   if (loadingRoots) {
@@ -827,9 +862,9 @@ export function FilesPane({ sessionId, visible }: WorkbenchPaneProps) {
             dirtyPaths={dirtyPaths}
             reading={Boolean(reading)}
             onBackToFiles={() => showFileView('files')}
-            onToggleReading={() => showFileView(reading === 'focus' ? 'compare' : 'focus')}
-            canCompare={Boolean(readingLayout?.canCompare)}
-            comparing={reading === 'compare'}
+            onToggleReading={readingLayout ? toggleReading : undefined}
+            canCompare={canCompare}
+            comparing={comparing}
             onSelect={selectFile}
             onClose={(path) => void closeTab(path)}
             onNavigate={(path) => {
@@ -839,8 +874,8 @@ export function FilesPane({ sessionId, visible }: WorkbenchPaneProps) {
             }}
             onAddToChat={addToChat}
             onSaveAsset={(tab) => void saveToLibrary(tab)}
-            onViewSavedAsset={readingLayout && !disabledPanes.includes('materials') && savedAssetKey === `${activeRootId}:${activePath}`
-              ? () => useWorkbenchStore.getState().setTab('materials', sessionId)
+            onViewSavedAsset={readingLayout && sessionId && activeTab && !disabledPanes.includes('materials') && savedAsset
+              ? () => showFileJourney({ sessionId, root: activeRoot, file: activeTab, destination: 'materials' })
               : undefined}
             onOfficeSelection={addOfficeSelection}
             onRevealChat={readingLayout?.revealChat}
