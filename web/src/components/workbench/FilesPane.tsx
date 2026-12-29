@@ -5,7 +5,7 @@
  * 所有文件内容来自后端 workspace API，预览组件不直接读取本地路径。
  */
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { MouseEvent as ReactMouseEvent } from 'react'
 import { FolderOpen, FolderPlus } from 'lucide-react'
 
@@ -13,7 +13,7 @@ import { extOf } from '@/lib/fileMeta'
 import { api } from '@/api'
 import { Button } from '@/components/ui/button'
 import type { DocIndexRootStatus, DocSearchHit, WorkspaceRoot, WorkspaceTreeEntry } from '@/types/workspace'
-import type { WorkbenchPaneProps } from './paneProps'
+import { FileReadingLayoutContext, type FileReadingMode, type WorkbenchPaneProps } from './paneProps'
 import { FilePreview, type EditorDraft, type PreviewData, type PreviewTab } from './FilePreview'
 import type { OfficeFormat, OfficeSelection } from './OfficePreview'
 import { FileTree } from './FileTree'
@@ -34,6 +34,7 @@ import {
 } from './workspaceDraftCache'
 import { confirmAction } from '@/components/common/ConfirmDialog'
 import { saveWorkspaceEntryToLibrary } from '@/lib/assetActions'
+import { usePluginRegistryState } from '@/lib/pluginRegistry'
 import { FilesNoticeBar } from './FilesNoticeBar'
 import { useFileMutations } from './useFileMutations'
 import { useTransientNotice } from './useTransientNotice'
@@ -47,11 +48,15 @@ import {
   isBinaryMessage,
   isConflictMessage,
   joinAbsolute,
+  opensInReadingView,
   textPreviewOf,
 } from './workspaceFiles'
 
-export function FilesPane({ sessionId }: WorkbenchPaneProps) {
+export function FilesPane({ sessionId, visible }: WorkbenchPaneProps) {
   const bridge = window.maxmaDesktop
+  const readingLayout = useContext(FileReadingLayoutContext)
+  const reportReading = readingLayout?.setReading
+  const { disabledPanes } = usePluginRegistryState()
   const [roots, setRoots] = useState<WorkspaceRoot[]>([])
   const [rootId, setRootId] = useState('')
   const [showIgnored, setShowIgnored] = useState(false)
@@ -59,6 +64,9 @@ export function FilesPane({ sessionId }: WorkbenchPaneProps) {
   const [refreshToken, setRefreshToken] = useState(0)
   const [tabs, setTabs] = useState<PreviewTab[]>([])
   const [activePath, setActivePath] = useState('')
+  const [fileView, setFileView] = useState<{ rootId: string; path: string; mode: FileReadingMode | 'files' } | null>(null)
+  const [savedAssetKey, setSavedAssetKey] = useState('')
+  const paneBody = useRef<HTMLDivElement>(null)
   const [previews, setPreviews] = useState<Record<string, PreviewData>>({})
   const [drafts, setDrafts] = useState<Record<string, EditorDraft>>({})
   const [statPatch, setStatPatch] = useState<{ path: string; size: number; mtime: number; token: number } | null>(null)
@@ -97,6 +105,18 @@ export function FilesPane({ sessionId }: WorkbenchPaneProps) {
   const activePreview = activeTab ? previews[activeTab.path] ?? { kind: 'loading' as const } : null
   const activeDraft = activeTab ? drafts[activeTab.path] ?? null : null
   const filesLayout = useWorkbenchStore((state) => state.splitLayouts.files)
+  const documentMode = activeTab
+    ? fileView?.rootId === activeRootId && fileView.path === activePath
+      ? fileView.mode
+      : opensInReadingView(activePath) ? 'focus' : null
+    : null
+  const splitMode = documentMode === 'files' ? 'primary' : documentMode ? 'secondary' : activeTab ? filesLayout.mode : 'primary'
+  const reading = documentMode === 'focus' || documentMode === 'compare' ? documentMode : null
+  useLayoutEffect(() => {
+    if (!visible || !reportReading) return
+    reportReading(reading)
+    return () => reportReading(null)
+  }, [visible, reading, reportReading])
   const setSplitMode = useWorkbenchStore((state) => state.setSplitMode)
   const setSplitRatio = useWorkbenchStore((state) => state.setSplitRatio)
   const dirtyPaths = useMemo(
@@ -403,7 +423,7 @@ export function FilesPane({ sessionId }: WorkbenchPaneProps) {
   const watchFilePath = activeTab && activeTab.type === 'file' ? activeTab.path : ''
 
   useEffect(() => {
-    if (!watchRootId || !watchFilePath) return
+    if (!visible || !watchRootId || !watchFilePath) return
     let source: EventSource | null = null
     let disposed = false
     void api.prepareWorkspaceWatch(watchRootId, watchFilePath).then((url) => {
@@ -421,15 +441,31 @@ export function FilesPane({ sessionId }: WorkbenchPaneProps) {
       disposed = true
       source?.close()
     }
-  }, [watchRootId, watchFilePath])
+  }, [visible, watchRootId, watchFilePath])
 
   function openFile(entry: WorkspaceTreeEntry) {
     if (!activeRoot || entry.type !== 'file') return
-    setActivePath(entry.path)
+    selectFile(entry.path)
     setTabs((current) => current.some((tab) => tab.path === entry.path)
       ? current
       : [...current, { path: entry.path, name: entry.name, size: entry.size, mtime: entry.mtime, type: entry.type }])
     void loadPreview(entry)
+  }
+
+  function selectFile(path: string) {
+    setActivePath(path)
+    setFileView((current) => current?.mode === 'files' || current?.path !== path ? null : current)
+    if (filesLayout.mode === 'primary') setSplitMode('files', 'split')
+    if (opensInReadingView(path)) {
+      requestAnimationFrame(() => paneBody.current?.querySelector<HTMLElement>('[data-back-to-files]')?.focus({ preventScroll: true }))
+    }
+  }
+
+  function showFileView(mode: FileReadingMode | 'files') {
+    setFileView({ rootId: activeRootId, path: activePath, mode })
+    if (mode === 'files') {
+      requestAnimationFrame(() => paneBody.current?.querySelector<HTMLElement>('[aria-label="筛选文件"]')?.focus({ preventScroll: true }))
+    }
   }
 
   function toggleEdit() {
@@ -552,12 +588,14 @@ export function FilesPane({ sessionId }: WorkbenchPaneProps) {
     const absolute = joinAbsolute(activeRoot.path, tab.path)
     emitFileContext(absolute, tab.name, sessionId)
     notify('已加入对话引用')
+    readingLayout?.revealChat()
   }
 
   function addOfficeSelection(selection: OfficeSelection) {
     if (!activeRoot || !activeTab) return
     if (emitOfficeSelectionContext(activeRoot.path, activeTab.path, activeTab.name, selection, sessionId)) {
       notify('已引用 Office 选区，可在输入框移除')
+      readingLayout?.revealChat()
     } else {
       setError('选区内容为空，无法加入引用')
     }
@@ -655,7 +693,8 @@ export function FilesPane({ sessionId }: WorkbenchPaneProps) {
     if (!activeRoot) return
     try {
       await saveWorkspaceEntryToLibrary(activeRoot, entry)
-      notify('已收藏到「资料」面板（跨会话可用），可发送到对话、画布或演示')
+      setSavedAssetKey(`${activeRoot.id}:${entry.path}`)
+      notify('已收藏，可在会话资料中复用')
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
     }
@@ -702,8 +741,8 @@ export function FilesPane({ sessionId }: WorkbenchPaneProps) {
   }
 
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col gap-2">
-      {filesLayout.mode !== 'secondary' && (
+    <div ref={paneBody} className="relative flex min-h-0 flex-1 flex-col gap-2">
+      {splitMode !== 'secondary' && (
       <FilesToolbar
         roots={roots}
         activeRoot={activeRoot}
@@ -739,10 +778,15 @@ export function FilesPane({ sessionId }: WorkbenchPaneProps) {
       )}
 
       <FilesNoticeBar error={error} notice={notice} onClose={() => { setError(''); clearNotice() }} />
+      {splitMode === 'primary' && activeTab && (
+        <Button variant="secondary" size="xs" className="max-w-full self-start" onClick={() => selectFile(activePath)}>
+          <span className="truncate">返回 {activeTab.name}</span>
+        </Button>
+      )}
 
       <SplitFrame
         className="flex-1"
-        mode={filesLayout.mode}
+        mode={splitMode}
         ratio={filesLayout.ratio}
         defaultRatio={SPLIT_DEFAULTS.files.ratio}
         minRatio={SPLIT_BOUNDS.files.min}
@@ -781,17 +825,25 @@ export function FilesPane({ sessionId }: WorkbenchPaneProps) {
             editing={editingPath === activePath}
             draft={activeDraft}
             dirtyPaths={dirtyPaths}
-            previewFocused={filesLayout.mode === 'secondary'}
-            onTogglePreviewFocus={() => setSplitMode('files', filesLayout.mode === 'secondary' ? 'split' : 'secondary')}
-            onSelect={(path) => setActivePath(path)}
+            reading={Boolean(reading)}
+            onBackToFiles={() => showFileView('files')}
+            onToggleReading={() => showFileView(reading === 'focus' ? 'compare' : 'focus')}
+            canCompare={Boolean(readingLayout?.canCompare)}
+            comparing={reading === 'compare'}
+            onSelect={selectFile}
             onClose={(path) => void closeTab(path)}
             onNavigate={(path) => {
+              showFileView('files')
               setFilter('')
               setRevealPath({ path, token: Date.now() })
             }}
             onAddToChat={addToChat}
             onSaveAsset={(tab) => void saveToLibrary(tab)}
+            onViewSavedAsset={readingLayout && !disabledPanes.includes('materials') && savedAssetKey === `${activeRootId}:${activePath}`
+              ? () => useWorkbenchStore.getState().setTab('materials', sessionId)
+              : undefined}
             onOfficeSelection={addOfficeSelection}
+            onRevealChat={readingLayout?.revealChat}
             onRefreshPreview={(tab, selection) => { if (previewEpoch === rootEpochRef.current) loadPreviewRef.current(tab, true, selection) }}
             onReveal={reveal}
             onCopyPath={copyPath}
@@ -803,17 +855,6 @@ export function FilesPane({ sessionId }: WorkbenchPaneProps) {
           />
         )}
       />
-
-      {filesLayout.mode === 'primary' && (
-        <Button
-          variant="secondary"
-          size="xs"
-          className="absolute right-2 top-2 z-10"
-          onClick={() => setSplitMode('files', 'split')}
-        >
-          返回分栏
-        </Button>
-      )}
 
       {menu && <FilesContextMenu entry={menu.entry} x={menu.x} y={menu.y} onAction={contextAction} />}
     </div>

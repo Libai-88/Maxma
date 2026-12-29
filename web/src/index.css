@@ -545,6 +545,12 @@ html[data-theme-vt='running'] :is(
   border-radius: 6px;
   box-shadow: 0 8px 28px rgb(0 0 0 / 0.18);
 }
+.office-docx .docx-wrapper > section.docx:not([style*="width:"]) {
+  box-sizing: border-box;
+  width: min(100%, 48rem);
+  min-height: min(54dvh, 36rem);
+  padding: clamp(1rem, 5vw, 3.5rem);
+}
 .office-pptx .pptx-preview-wrapper {
   background: transparent !important;
   margin: 0 auto !important;

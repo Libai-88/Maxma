@@ -29,12 +29,14 @@ import {
   type ViewportSize,
 } from '@/lib/windowLayout'
 import {
+  FileReadingLayoutContext,
   WorkbenchLiveDataContext,
   paneConsumesTurnStream,
   selectPanePropsForTab,
   type WorkbenchBasePaneProps,
   type WorkbenchDecisionPayload,
   type WorkbenchPaneProps,
+  type FileReadingMode,
 } from './paneProps'
 import { WorkbenchPaneSkeleton } from './WorkbenchPaneSkeleton'
 import { WorkbenchPaneShell } from './WorkbenchPaneShell'
@@ -60,6 +62,7 @@ const PANE_COMPONENTS = new Map(
 )
 const POPOUT_SUPPORTED: ReadonlySet<WorkbenchTab> = POPOUT_PANE_SET
 const MIN_DOCKED_CHAT_WIDTH = 620
+const MIN_DOCKED_DOCUMENT_WIDTH = 660
 
 const dockFloatingAction = () => useWorkbenchStore.getState().dockFloatingPane()
 
@@ -108,7 +111,7 @@ const WorkbenchPaneSlot = memo(function WorkbenchPaneSlot({
   const Pane = PANE_COMPONENTS.get(tab)!
   const meta = PANE_BY_ID.get(tab)!
   const localProps = useMemo(
-    () => selectPanePropsForTab(baseProps, tab, { active: active || (isFloating && (tab === 'browser' || tab === 'materials')), browserActiveTab, browserOverlayOpen }),
+    () => selectPanePropsForTab(baseProps, tab, { active: active || (isFloating && (tab === 'browser' || tab === 'materials' || tab === 'files')), browserActiveTab, browserOverlayOpen }),
     [baseProps, tab, active, isFloating, browserActiveTab, browserOverlayOpen],
   )
   return (
@@ -200,6 +203,10 @@ export const WorkbenchHost = memo(function WorkbenchHost({ isOpen, onArtifactAct
   const activeLabel = WORKBENCH_PANE_LABELS[activeTab]
   const sessionKey = sessionId ?? 'global'
   const openedPanes = useWorkbenchStore((state) => state.openedPanes.get(sessionKey))
+  const [filePaneSession, setFilePaneSession] = useState<string | null>(null)
+  useEffect(() => {
+    if (isOpen && activeTab === 'files') setFilePaneSession(sessionKey)
+  }, [activeTab, isOpen, sessionKey])
   useEffect(() => {
     if (!isOpen || openedPanes?.includes(activeTab)) return
     useWorkbenchStore.getState().setOpenedPanes(sessionKey, rememberVisitedPane(openedPanes ?? [], activeTab))
@@ -213,11 +220,28 @@ export const WorkbenchHost = memo(function WorkbenchHost({ isOpen, onArtifactAct
   const mountedTabs = isOpen
     ? (openTabs.includes(activeTab) ? openTabs : [...openTabs, activeTab])
     : []
+  const renderedTabs: readonly WorkbenchTab[] = !isOpen && filePaneSession === sessionKey && openedPanes?.includes('files')
+    ? ['files']
+    : mountedTabs
   const availableDockWidth = (layoutWidth ?? viewport.width) - MIN_DOCKED_CHAT_WIDTH
   const maxDockWidth = clampWidth(availableDockWidth, WORKBENCH_MAX_WIDTH)
-  const width = Math.min(dragWidth ?? storedWidth, maxDockWidth)
+  const [fileReading, setFileReading] = useState<FileReadingMode | null>(null)
+  const reading = isOpen && activeTab === 'files' && floating?.tab !== 'files' ? fileReading : null
+  const canCompareDocument = availableDockWidth >= MIN_DOCKED_DOCUMENT_WIDTH
+  const documentFocus = reading !== null && (reading === 'focus' || !canCompareDocument)
+  const minDockWidth = reading === 'compare' ? MIN_DOCKED_DOCUMENT_WIDTH : WORKBENCH_MIN_WIDTH
+  const width = Math.min(Math.max(dragWidth ?? storedWidth, minDockWidth), maxDockWidth)
   const narrowOverlay = viewport.width < 1000 || availableDockWidth < WORKBENCH_MIN_WIDTH
-  const fullBleed = maximized || narrowOverlay
+  const fullBleed = documentFocus || narrowOverlay || (reading === null && maximized)
+  const revealChat = useCallback(() => {
+    if (fullBleed) useWorkbenchStore.getState().close()
+    requestAnimationFrame(() => window.dispatchEvent(new CustomEvent('maxma:focus-composer')))
+  }, [fullBleed])
+  const fileLayout = useMemo(() => ({
+    canCompare: canCompareDocument && floating?.tab !== 'files',
+    setReading: setFileReading,
+    revealChat,
+  }), [canCompareDocument, floating?.tab, revealChat])
   const canPopout = canPopoutBridge && POPOUT_SUPPORTED.has(activeTab)
   const dragging = dragWidth !== null
 
@@ -245,7 +269,7 @@ export const WorkbenchHost = memo(function WorkbenchHost({ isOpen, onArtifactAct
     if ((!isOpen || fullBleed) && dragRef.current) clearResize()
   }, [isOpen, fullBleed, clearResize])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const wasOpen = wasOpenRef.current
     wasOpenRef.current = isOpen
     if (!isOpen || !fullBleed) return
@@ -342,12 +366,17 @@ export const WorkbenchHost = memo(function WorkbenchHost({ isOpen, onArtifactAct
       const split = SPLIT_PANE_IDS.includes(activeTab as typeof SPLIT_PANE_IDS[number])
         ? state.splitLayouts[activeTab as typeof SPLIT_PANE_IDS[number]]
         : null
-      if (split && split.mode !== 'split') {
+      if (!reading && split && split.mode !== 'split') {
         event.preventDefault()
         state.setSplitMode(activeTab as typeof SPLIT_PANE_IDS[number], 'split')
         return
       }
-      if (state.maximized) {
+      if (documentFocus) {
+        event.preventDefault()
+        revealChat()
+        return
+      }
+      if (state.maximized && !reading) {
         event.preventDefault()
         const el = paneRef.current
         if (el && !prefersReducedMotion()) {
@@ -370,7 +399,7 @@ export const WorkbenchHost = memo(function WorkbenchHost({ isOpen, onArtifactAct
     }
     window.addEventListener('keydown', keyDown)
     return () => window.removeEventListener('keydown', keyDown)
-  }, [isOpen, paletteOpen, pickerOpen, activeTab, narrowOverlay, clearResize])
+  }, [isOpen, paletteOpen, pickerOpen, activeTab, narrowOverlay, reading, documentFocus, revealChat, clearResize])
 
   useEffect(() => {
     return () => {
@@ -424,7 +453,7 @@ export const WorkbenchHost = memo(function WorkbenchHost({ isOpen, onArtifactAct
   }, [prepareGeometryTransition])
 
   function startResize(event: ReactPointerEvent<HTMLDivElement>) {
-    if (maximized || narrowOverlay || dragging) return
+    if (fullBleed || reading || dragging) return
     event.preventDefault()
     event.currentTarget.setPointerCapture(event.pointerId)
     dragRef.current = { startX: event.clientX, startWidth: width, current: width }
@@ -485,7 +514,7 @@ export const WorkbenchHost = memo(function WorkbenchHost({ isOpen, onArtifactAct
       icon: X,
       run: () => useWorkbenchStore.getState().close(),
     },
-  ].filter((command) => !(narrowOverlay && command.id === 'maximize')), [tabs, sessionId, maximized, narrowOverlay, toggleMaximizedAnimated])
+  ].filter((command) => !((narrowOverlay || reading) && command.id === 'maximize')), [tabs, sessionId, maximized, narrowOverlay, reading, toggleMaximizedAnimated])
 
   const openPicker = (source: PickerSource, trigger: HTMLButtonElement) => {
     pickerTriggerRef.current = trigger
@@ -575,11 +604,12 @@ export const WorkbenchHost = memo(function WorkbenchHost({ isOpen, onArtifactAct
         inert={!isOpen}
         data-maximized={maximized ? 'true' : 'false'}
         data-narrow-overlay={narrowOverlay ? 'true' : 'false'}
+        data-reading-mode={documentFocus ? 'focus' : reading === 'compare' ? 'compare' : undefined}
         data-workbench-dragging={dragging ? 'true' : 'false'}
         data-workbench-animating={animating ? 'true' : 'false'}
         data-has-floating={floating ? 'true' : 'false'}
       >
-        {!fullBleed && isOpen && (
+        {!fullBleed && !reading && isOpen && (
           <div
             role="separator"
             aria-orientation="vertical"
@@ -636,10 +666,10 @@ export const WorkbenchHost = memo(function WorkbenchHost({ isOpen, onArtifactAct
         )}
         <div className="flex items-center justify-between gap-2 border-b border-border px-3 py-2.5">
           <span className="flex min-w-0 items-center gap-2 text-sm font-medium">
-            {narrowOverlay ? (
-              <Button variant="ghost" size="sm" onClick={() => useWorkbenchStore.getState().close()}><ArrowLeft /> 返回对话</Button>
+            {narrowOverlay || documentFocus ? (
+              <Button variant="ghost" size="sm" onClick={revealChat}><ArrowLeft /> 返回对话</Button>
             ) : '工作台'}
-            {!narrowOverlay && maximized && <span className="text-micro font-normal text-muted-foreground">已最大化</span>}
+            {!narrowOverlay && !reading && maximized && <span className="text-micro font-normal text-muted-foreground">已最大化</span>}
           </span>
           <div className="flex items-center gap-1">
             {cards.length > 0 && <Tag title="画布卡片">{cards.length}</Tag>}
@@ -676,7 +706,7 @@ export const WorkbenchHost = memo(function WorkbenchHost({ isOpen, onArtifactAct
                 <AppWindow className="size-3.5" />
               </Button>
             )}
-            {!narrowOverlay && (
+            {!narrowOverlay && !reading && (
               <Button
                 variant="ghost"
                 size="icon-sm"
@@ -694,11 +724,11 @@ export const WorkbenchHost = memo(function WorkbenchHost({ isOpen, onArtifactAct
             )}
           </div>
         </div>
-        <RuntimeStatusStrip
+        {!documentFocus && <RuntimeStatusStrip
           sessionId={sessionId}
           isOpen={isOpen}
           onOpenDiagnostics={() => setDiagnosticsOpen(true)}
-        />
+        />}
         <div className="relative shrink-0 border-b border-border px-2 py-1.5">
           <PaneOrderStrip
             tabs={mountedTabs.filter((tab) => tabs.includes(tab))}
@@ -730,27 +760,29 @@ export const WorkbenchHost = memo(function WorkbenchHost({ isOpen, onArtifactAct
               <Button variant="secondary" size="xs" onClick={() => useWorkbenchStore.getState().dockFloatingPane()}>停靠回工作台</Button>
             </div>
           )}
-          <WorkbenchLiveDataContext.Provider value={liveData}>
-            {mountedTabs.filter((tab) => tabs.includes(tab)).map((tab) => {
-              if (!PANE_BY_ID.has(tab)) return null
-              const isFloating = floating?.tab === tab
-              return (
-                <WorkbenchPaneSlot
-                  key={tab}
-                  tab={tab}
-                  active={activeTab === tab}
-                  isFloating={isFloating}
-                  floatingRect={isFloating ? floating.rect : null}
-                  viewport={viewport}
-                  baseProps={basePaneProps}
-                  browserActiveTab={activeTab}
-                  browserOverlayOpen={browserOverlayOpen}
-                  onFloatingRectChange={moveFloatingRect}
-                  onFloatingPreview={notifyWorkbenchMove}
-                />
-              )
-            })}
-          </WorkbenchLiveDataContext.Provider>
+          <FileReadingLayoutContext.Provider value={fileLayout}>
+            <WorkbenchLiveDataContext.Provider value={liveData}>
+              {renderedTabs.filter((tab) => tabs.includes(tab)).map((tab) => {
+                if (!PANE_BY_ID.has(tab)) return null
+                const isFloating = floating?.tab === tab
+                return (
+                  <WorkbenchPaneSlot
+                    key={tab}
+                    tab={tab}
+                    active={isOpen && activeTab === tab}
+                    isFloating={isFloating}
+                    floatingRect={isFloating ? floating.rect : null}
+                    viewport={viewport}
+                    baseProps={basePaneProps}
+                    browserActiveTab={activeTab}
+                    browserOverlayOpen={browserOverlayOpen}
+                    onFloatingRectChange={moveFloatingRect}
+                    onFloatingPreview={notifyWorkbenchMove}
+                  />
+                )
+              })}
+            </WorkbenchLiveDataContext.Provider>
+          </FileReadingLayoutContext.Provider>
         </div>
         <RuntimeDiagnosticsDrawer
           open={diagnosticsOpen}

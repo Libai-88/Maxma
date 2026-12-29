@@ -67,6 +67,15 @@ export const DEFAULT_LIVE_DATA: WorkbenchLiveData = {
 
 export const WorkbenchLiveDataContext = createContext<WorkbenchLiveData>(DEFAULT_LIVE_DATA)
 
+export type FileReadingMode = 'focus' | 'compare'
+
+/** 展开同一个文件面板，不重新挂载编辑器或文档。 */
+export const FileReadingLayoutContext = createContext<{
+  canCompare: boolean
+  setReading: (mode: FileReadingMode | null) => void
+  revealChat: () => void
+} | null>(null)
+
 export type WorkbenchBasePaneProps = Omit<
   WorkbenchPaneProps,
   'activeTab' | 'visible' | 'overlayOpen' | 'allTurns' | 'taskTrackerData' | 'goalState'

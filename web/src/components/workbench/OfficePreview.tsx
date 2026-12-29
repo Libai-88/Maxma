@@ -97,7 +97,7 @@ export function XlsxPreview({ initial, initialCell, loadSheet, onSelection, onSe
     </div>}
     {error && <p role="alert" className="text-caption text-destructive">{error}</p>}
     <div ref={scroll} className="min-h-0 flex-1 overflow-auto scrollbar-thin border-y border-border bg-[var(--nd-paper)]">
-      <table className="min-w-max border-collapse text-caption">
+      <table className="min-w-max border-collapse text-ui">
         <thead className="sticky top-0 z-10 bg-[var(--nd-paper)]"><tr><th>#</th>
           {Array.from({ length: columns }, (_, index) => <th key={index} className="min-w-24 border-b border-r px-2 py-1 text-left">{columnLetter(index)}</th>)}
         </tr></thead>
@@ -230,6 +230,7 @@ function PptxPreview({ blob, name, onSelection }: { blob: Blob; name: string; on
   const [viewportWidth, setViewportWidth] = useState(0)
   const [total, setTotal] = useState(0)
   const [index, setIndex] = useState(0)
+  const selectedPage = useRef({ blob, index: 0 })
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
 
@@ -258,7 +259,7 @@ function PptxPreview({ blob, name, onSelection }: { blob: Blob; name: string; on
     setLoading(true)
     setError('')
     setTotal(0)
-    setIndex(0)
+    if (selectedPage.current.blob !== blob) selectedPage.current = { blob, index: 0 }
     host.replaceChildren()
     void (async () => {
       try {
@@ -276,6 +277,8 @@ function PptxPreview({ blob, name, onSelection }: { blob: Blob; name: string; on
           return
         }
         setTotal(instance.slideCount)
+        const page = Math.min(selectedPage.current.index, instance.slideCount - 1)
+        if (page > 0) instance.renderSingleSlide(page)
         setIndex(instance.currentIndex)
       } catch (err) {
         console.error('[OfficePreview] pptx parse failed', err)
@@ -297,6 +300,7 @@ function PptxPreview({ blob, name, onSelection }: { blob: Blob; name: string; on
     if (!previewer) return
     if (delta > 0) previewer.renderNextSlide()
     else previewer.renderPreSlide()
+    selectedPage.current = { blob, index: previewer.currentIndex }
     setIndex(previewer.currentIndex)
   }
 

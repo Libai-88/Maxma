@@ -6,12 +6,18 @@
  */
 import { normalizeContextItem } from '@/context/contextItems'
 import { emitContextItem } from '@/context/contextBus'
+import { extOf } from '@/lib/fileMeta'
 import type { PreviewData } from './FilePreview'
 import type { OfficeSelection } from './OfficePreview'
 
 export const IMAGE_EXT = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'avif', 'svg'])
 export const MARKDOWN_EXT = new Set(['md', 'markdown'])
 export const OFFICE_EXT = new Set(['docx', 'xlsx', 'pptx'])
+
+export function opensInReadingView(path: string): boolean {
+  const ext = extOf(path)
+  return ext === 'pdf' || ext === 'txt' || MARKDOWN_EXT.has(ext) || OFFICE_EXT.has(ext)
+}
 
 /**
  * 把相对路径拼到根目录上，分隔符跟随根目录本身。

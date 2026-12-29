@@ -7,7 +7,7 @@
  */
 
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
-import { Check, Copy, ExternalLink, FileWarning, FolderOpen, LibraryBig, Loader2, Maximize2, Minimize2, Pencil, Plus, Save, X } from 'lucide-react'
+import { ArrowLeft, Check, Copy, ExternalLink, FileWarning, FolderOpen, LibraryBig, Loader2, Maximize2, PanelRight, Pencil, Plus, Save, X } from 'lucide-react'
 
 import { LoadingState } from '@/components/ui/surface'
 import { useDelayedFlag } from '@/hooks/useDelayedFlag'
@@ -75,17 +75,22 @@ interface FilePreviewProps {
   editing: boolean
   draft: EditorDraft | null
   dirtyPaths: Set<string>
-  previewFocused?: boolean
-  onTogglePreviewFocus?: () => void
+  reading?: boolean
+  comparing?: boolean
+  canCompare?: boolean
+  onBackToFiles?: () => void
+  onToggleReading?: () => void
   onSelect: (path: string) => void
   onClose: (path: string) => void
   onNavigate: (path: string) => void
   onAddToChat: (tab: PreviewTab) => void
   onSaveAsset?: (tab: PreviewTab) => void
+  onViewSavedAsset?: () => void
   onReveal: (tab: PreviewTab) => void
   onCopyPath: (tab: PreviewTab) => void
   onOpenExternal?: (tab: PreviewTab) => void
   onOfficeSelection?: (selection: OfficeSelection) => void
+  onRevealChat?: () => void
   onRefreshPreview: (tab: PreviewTab, selection?: OfficeSelection) => void
   onToggleEdit: () => void
   onChangeDraft: (content: string) => void
@@ -344,17 +349,22 @@ export function FilePreview({
   editing,
   draft,
   dirtyPaths,
-  previewFocused = false,
-  onTogglePreviewFocus,
+  reading,
+  comparing,
+  canCompare,
+  onBackToFiles,
+  onToggleReading,
   onSelect,
   onClose,
   onNavigate,
   onAddToChat,
   onSaveAsset,
+  onViewSavedAsset,
   onReveal,
   onCopyPath,
   onOpenExternal,
   onOfficeSelection,
+  onRevealChat,
   onRefreshPreview,
   onToggleEdit,
   onChangeDraft,
@@ -510,7 +520,10 @@ export function FilePreview({
         text: reference.selection.text,
         meta: { 页码: `第 ${reference.selection.page} 页` },
       }, sessionId ?? '')
-      if (item) emitContextItem(item)
+      if (item) {
+        emitContextItem(item)
+        onRevealChat?.()
+      }
     }
     setAnnotationDraft(null)
   }
@@ -552,20 +565,27 @@ export function FilePreview({
     && (preview?.kind === 'office' && preview.format === 'docx' && Boolean(reference.selection.paragraphText)
       || preview?.kind === 'xlsx' && Boolean(reference.selection.cell))
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-1.5">
-      <div className="flex min-h-8 items-center gap-1 overflow-x-auto scrollbar-thin border-b border-border pb-2">
-        {tabs.map((tab) => (
-          <span key={tab.path} className={cn('flex shrink-0 items-center border-b-2 border-transparent text-caption', tab.path === activePath ? 'border-brand text-foreground' : 'text-muted-foreground')}>
-            <button type="button" className="max-w-40 truncate px-2 py-1 text-left" title={tab.path} onClick={() => onSelect(tab.path)}>
-              {dirtyPaths.has(tab.path) && <StatusDot className="mr-1" tone="primary" label="有未保存修改" />}
-              {tab.name}
-            </button>
-            <button type="button" className="px-1 py-1 hover:text-foreground" aria-label={`关闭 ${tab.name}`} onClick={() => onClose(tab.path)}><X className="size-3" /></button>
-          </span>
-        ))}
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-1.5">
+      <div className="flex min-h-8 shrink-0 items-center gap-2 border-b border-border pb-1.5">
+        {reading && onBackToFiles && (
+          <Button variant="secondary" size="xs" className="shrink-0" data-back-to-files onClick={onBackToFiles}>
+            <ArrowLeft aria-hidden /> 文件列表
+          </Button>
+        )}
+        <div aria-label="已打开文件" className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto scrollbar-thin">
+          {tabs.map((tab) => (
+            <span key={tab.path} className={cn('flex shrink-0 items-center border-b-2 border-transparent text-caption', tab.path === activePath ? 'border-brand text-foreground' : 'text-muted-foreground')}>
+              <button type="button" className="max-w-40 truncate px-2 py-1 text-left" title={tab.path} onClick={() => onSelect(tab.path)}>
+                {dirtyPaths.has(tab.path) && <StatusDot className="mr-1" tone="primary" label="有未保存修改" />}
+                {tab.name}
+              </button>
+              <button type="button" className="px-1 py-1 hover:text-foreground" aria-label={`关闭 ${tab.name}`} onClick={() => onClose(tab.path)}><X className="size-3" /></button>
+            </span>
+          ))}
+        </div>
       </div>
-      <div className="flex items-center justify-between gap-2">
-        <div className="min-w-0">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
+        <div className="min-w-0 flex-[1_0_9rem]">
           <nav aria-label="文件路径" title={active.path} className="flex min-w-0 items-center gap-1 overflow-hidden text-micro text-muted-foreground">
             <button type="button" className="shrink-0 hover:text-foreground" onClick={() => onNavigate('')}>{rootLabel}</button>
             {breadcrumbSegments(active.path).map((segment) => (
@@ -584,17 +604,14 @@ export function FilePreview({
             {draft?.dirty ? ' · 未保存' : ''}
           </p>
         </div>
-        <div className="flex shrink-0 items-center gap-0.5">
-          {onTogglePreviewFocus && (
+        <div className="flex flex-wrap items-center gap-1">
+          {onToggleReading && (!reading || comparing || canCompare) && (
             <Button
-              variant={previewFocused ? 'secondary' : 'ghost'}
-              size="icon-xs"
-              aria-label={previewFocused ? '返回文件树' : '独占文件面板'}
-              title={previewFocused ? '返回文件树' : '独占文件面板'}
-              aria-pressed={previewFocused}
-              onClick={onTogglePreviewFocus}
+              variant="outline"
+              size="xs"
+              onClick={onToggleReading}
             >
-              {previewFocused ? <Minimize2 className="size-3.5" /> : <Maximize2 className="size-3.5" />}
+              {reading && !comparing ? <><PanelRight aria-hidden /> 与对话并排</> : <><Maximize2 aria-hidden /> 专注阅读</>}
             </Button>
           )}
           {editable && (
@@ -607,12 +624,16 @@ export function FilePreview({
               <Save className="size-3.5" />
             </Button>
           )}
-          {onSaveAsset && (
-            <Button variant="ghost" size="icon-xs" aria-label="收藏到资料" title="收藏到资料（跨会话可用）" onClick={() => onSaveAsset(active)}>
-              <LibraryBig className="size-3.5" />
+          {onViewSavedAsset ? (
+            <Button variant="ghost" size="xs" onClick={onViewSavedAsset}>
+              <LibraryBig aria-hidden /> 查看资料
+            </Button>
+          ) : onSaveAsset && (
+            <Button variant="ghost" size={reading ? 'xs' : 'icon-xs'} aria-label="收藏到资料" title="收藏到资料（跨会话可用）" onClick={() => onSaveAsset(active)}>
+              <LibraryBig className="size-3.5" />{reading && '收藏到资料'}
             </Button>
           )}
-          <Button variant="ghost" size="icon-xs" aria-label="加入对话" title="加入对话" onClick={() => onAddToChat(active)}><Plus className="size-3.5" /></Button>
+          <Button variant={reading ? 'secondary' : 'ghost'} size={reading ? 'xs' : 'icon-xs'} aria-label="加入对话" title="引用此文件，不会自动发送消息" onClick={() => onAddToChat(active)}><Plus className="size-3.5" />{reading && '加入对话'}</Button>
           <Button variant="ghost" size="icon-xs" aria-label="复制相对路径" title="复制相对路径" onClick={() => onCopyPath(active)}><Copy className="size-3.5" /></Button>
           <Button variant="ghost" size="icon-xs" aria-label="在资源管理器显示" title="在资源管理器显示" onClick={() => onReveal(active)}><FolderOpen className="size-3.5" /></Button>
         </div>
@@ -651,6 +672,17 @@ export function FilePreview({
               {savingPdf === annotationDraft ? <><Loader2 className="size-3 animate-spin" aria-hidden />正在保存原文…</> : '保存 PDF 原文'}
             </Button> : null)}
         />
+      )}
+      {reading && sessionId && rootId && !annotationDraft && !selectionNotice && !officeUndo && !rebindingId && (
+        preview?.kind === 'xlsx' || preview?.kind === 'pdf' || preview?.kind === 'office' ? (
+          <p className="px-1 text-caption text-muted-foreground">
+            {preview.kind === 'xlsx'
+              ? '点击单元格可引用或局部改稿。'
+              : preview.kind === 'office' && preview.format === 'docx'
+                ? '选中文字可引用，选中段落可局部改稿。'
+                : '选中文字可引用到对话。'}
+          </p>
+        ) : null
       )}
       {officeEditing && canEditSelection && reference?.kind === 'office' && sessionId && rootId && version && (
         <OfficeSelectionEdit sessionId={sessionId} rootId={rootId} path={active.path} version={version} selection={reference.selection}

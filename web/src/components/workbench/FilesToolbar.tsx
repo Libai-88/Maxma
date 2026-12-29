@@ -145,7 +145,7 @@ export function FilesToolbar({
       <div className="flex items-center gap-1">
         <div className="relative min-w-0 flex-1">
           <Search className="pointer-events-none absolute left-2 top-1.5 size-3.5 text-muted-foreground" />
-          <Input value={filter} onChange={(event) => onFilter(event.target.value)} placeholder="按文件名过滤…" className="h-7 pl-7 text-caption" />
+          <Input value={filter} onChange={(event) => onFilter(event.target.value)} aria-label="筛选文件" placeholder="按文件名过滤…" className="h-7 pl-7 text-caption" />
         </div>
         <Button size="icon-xs" variant="ghost" onClick={onRefresh} aria-label="刷新文件树" title="刷新"><RefreshCw className="size-3.5" /></Button>
         <Button size="icon-xs" variant="ghost" disabled={indexing} onClick={onBuildCodeIndex} aria-label="重建代码索引" title="重建代码索引（供代码检索/符号工具使用）">

@@ -47,6 +47,7 @@ export function PdfPreview({
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null)
   const [pageCount, setPageCount] = useState(0)
   const [page, setPage] = useState(1)
+  const [zoom, setZoom] = useState('fit')
   const [viewportWidth, setViewportWidth] = useState(0)
   const [loading, setLoading] = useState(true)
   const [rendering, setRendering] = useState(false)
@@ -122,7 +123,7 @@ export function PdfPreview({
         const pdfPage = await doc.getPage(page)
         if (cancelled) return
         const base = pdfPage.getViewport({ scale: 1 })
-        const scale = clamp((viewportWidth - 24) / base.width, 0.45, 1.8)
+        const scale = zoom === 'fit' ? clamp((viewportWidth - 24) / base.width, 0.45, 1.8) : Number(zoom) / 100
         const viewport = pdfPage.getViewport({ scale })
         const canvas = canvasRef.current
         if (!canvas) return
@@ -178,7 +179,7 @@ export function PdfPreview({
       if (continuation !== undefined) window.clearTimeout(continuation)
       renderTask?.cancel()
     }
-  }, [doc, page, viewportWidth])
+  }, [doc, page, viewportWidth, zoom])
 
   useEffect(() => {
     if (highlightStart < 0) return
@@ -213,9 +214,21 @@ export function PdfPreview({
 
   return (
     <div ref={containerRef} className="flex min-h-0 flex-1 flex-col gap-1.5">
-      <div className="flex shrink-0 items-center justify-between gap-2">
-        <p className="min-w-0 truncate text-caption text-muted-foreground" title={name}>{name}</p>
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
+        <p className="min-w-0 flex-[1_0_7rem] truncate text-caption text-muted-foreground" title={name}>{name}</p>
         <div className="flex shrink-0 items-center gap-1">
+          <select
+            aria-label="PDF 缩放"
+            className="h-7 rounded-md border border-border bg-background px-1.5 text-caption text-foreground"
+            value={zoom}
+            onChange={(event) => setZoom(event.target.value)}
+          >
+            <option value="fit">适合宽度</option>
+            <option value="75">75%</option>
+            <option value="100">100%</option>
+            <option value="125">125%</option>
+            <option value="150">150%</option>
+          </select>
           <Button variant="ghost" size="icon-xs" aria-label="上一页" disabled={page <= 1 || loading} onClick={() => setPage((value) => Math.max(1, value - 1))}>
             <ChevronLeft className="size-3.5" />
           </Button>
