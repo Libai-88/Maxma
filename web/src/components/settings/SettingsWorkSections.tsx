@@ -3,7 +3,6 @@ import { api } from '@/api'
 import { RealtimePerfCard } from './RealtimePerfCard'
 import { VoiceAsrModelsCard } from './VoiceAsrModelsCard'
 import { LiveFastModelCard } from './LiveFastModelCard'
-import { RealtimeVoiceApiCard } from './RealtimeVoiceApiCard'
 import {
   effectiveSetting,
   formatIdleDuration,
@@ -511,7 +510,6 @@ export function VoiceSection({ controller }: { controller: SettingsController })
       />
       <CompanionSettingsRows />
       <LiveFastModelCard />
-      <RealtimeVoiceApiCard />
       <VoiceAsrModelsCard />
       <RealtimePerfCard />
     </SettingsSheet>

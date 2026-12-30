@@ -242,7 +242,9 @@ export interface VoiceTranscribeEvent {
   message?: string
   tag?: string
   live?: boolean
-  liveAction?: 'send' | 'stop' | 'ignore' | 'local-handled'
+  liveAction?: 'send' | 'stop' | 'ignore' | 'local-start' | 'local-handled'
+  actionLabel?: string
+  actionOk?: boolean
   confirmText?: string
   liveInterrupt?: boolean
   reason?: string

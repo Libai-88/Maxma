@@ -9,6 +9,7 @@ const path = require('node:path');
 const { spawn, spawnSync } = require('node:child_process');
 const { SpeechAsrClient } = require('./speech-asr-client.cjs');
 const { loadCatalog } = require('./voice-model-downloader.cjs');
+const LIVE_ASR_MODEL_ID = 'paraformer-zh-en-stream';
 
 function safeJsonRead(file) {
   try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return {}; }
@@ -94,6 +95,11 @@ function createSherpaBridge({ bundleDir, dataDir, logger = console }) {
   let ownerSession = null, ownerPartialCb = null;
 
   const getActive = () => resolveActiveEngine({ settingsFile, modelsRoot, catalog });
+  const getLiveModel = () => {
+    const model = catalog.models?.find((candidate) => candidate.id === LIVE_ASR_MODEL_ID && candidate.kind === 'online-paraformer');
+    const modelDir = path.join(modelsRoot, LIVE_ASR_MODEL_ID);
+    return model && filesPresentQuick(model, modelDir) ? { engine: 'sherpa-stream', model, modelDir } : null;
+  };
 
   async function ensureClient(model, modelDir) {
     const key = `${model.id}|${model.kind}`;
@@ -132,16 +138,34 @@ function createSherpaBridge({ bundleDir, dataDir, logger = console }) {
     settingsFile,
     catalog,
     getActive,
+    getLiveModel,
     readSaved: () => safeJsonRead(settingsFile),
     writeSaved: (obj) => writeJsonAtomic(settingsFile, { ...safeJsonRead(settingsFile), ...(obj || {}) }),
     prewarm: () => {
       const a = getActive();
       if (a.engine === 'whisper' || !fs.existsSync(exePath)) return Promise.resolve(false);
-      return ensureClient(a.model, a.modelDir).then(() => true).catch(() => false);
+      return enqueue(async () => {
+        if (ownerSession) return false;
+        await ensureClient(a.model, a.modelDir);
+        return true;
+      }).catch(() => false);
     },
+    prewarmLive: (a) => enqueue(async () => {
+      if (ownerSession) throw Object.assign(new Error('语音识别正处理另一段录音'), { code: 'asr_busy' });
+      const c = await ensureClient(a.model, a.modelDir);
+      if (c.liveWarmed) return;
+      await c.begin();
+      c.pushPcm(Buffer.alloc(16000));
+      await c.end();
+      c.liveWarmed = true;
+    }),
     beginStreamUtterance: (session, prerollPcm16k, onPartial) => enqueue(async () => {
-      const a = getActive();
+      const a = session.activeAsr || getActive();
       if (a.engine !== 'sherpa-stream' || session.closed) return false;
+      if (ownerSession && ownerSession !== session) {
+        session._sherpaFailed = true;
+        return false;
+      }
       const c = await ensureClient(a.model, a.modelDir);
       await c.begin();
       if (session.closed) return false;
@@ -167,6 +191,7 @@ function createSherpaBridge({ bundleDir, dataDir, logger = console }) {
     }),
     transcribeOfflinePcm16k: (session, pcm16k) => enqueue(async () => {
       try {
+        if (ownerSession) return '';
         const a = getActive();
         if (a.engine !== 'sherpa-sensevoice' || session.closed) return '';
         const c = await ensureClient(a.model, a.modelDir);

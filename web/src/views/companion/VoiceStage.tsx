@@ -1,180 +1,248 @@
-import { useEffect, useRef } from 'react'
-import { ChevronDown, Hand, Square } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { ArrowDownRight, Check, ChevronDown, Hand, Mic, MicOff, Play, Square } from 'lucide-react'
+import type { LiveAction, LivePhase } from '../../hooks/useLiveVoice'
 
-import type { VoiceLane } from '../../lib/voice-intent-class'
-
-export type VoiceStagePhase = 'idle' | 'listening' | 'transcribing' | 'thinking' | 'speaking' | 'paused'
-
-/** 思考档位的用户话术：不出现 fast/medium 这类内部词，只讲「这句会多想还是直接做」。 */
-const LANE_LABEL: Record<VoiceLane, string> = { fast: '快车道', balanced: '标准', plan: '规划' }
-const LANE_TITLE: Record<VoiceLane, string> = {
-  fast: '快车道：动作明确的短指令，跳过深度思考，延迟最低',
-  balanced: '标准：留一点推理余量，兼顾速度与准确',
-  plan: '规划：复合或少见指令，多花一点思考时间换一次做对',
+const PHASE_LABEL: Record<LivePhase, string> = {
+  idle: '已关闭',
+  warming: '准备麦克风',
+  listening: '正在聆听',
+  transcribing: '确认听写',
+  executing: '执行桌面操作',
+  thinking: '处理请求',
+  speaking: '正在播报',
+  paused: '聆听已暂停',
 }
 
-const PHASE_LABEL: Record<string, string> = {
-  listening: '在听你说',
-  transcribing: '正在识别',
-  thinking: '在思考',
-  speaking: '在回答',
-  paused: '已暂停',
-  idle: '已停止',
+function InputTrack({ level, enabled }: { level: number; enabled: boolean }) {
+  const canvasRef = useRef<HTMLCanvasElement>(null)
+  const signalRef = useRef({ enabled: false, level: 0, at: 0 })
+  const wakeRef = useRef<(() => void) | null>(null)
+
+  useEffect(() => {
+    const captureChanged = signalRef.current.enabled !== enabled
+    signalRef.current = { enabled, level: enabled ? level : 0, at: performance.now() }
+    if (level > 0 || captureChanged) wakeRef.current?.()
+  }, [enabled, level])
+
+  useEffect(() => {
+    const canvas = canvasRef.current
+    const context = canvas?.getContext('2d')
+    if (!canvas || !context) return
+
+    const media = window.matchMedia('(prefers-reduced-motion: reduce)')
+    const history = new Float32Array(144)
+    let cursor = 0
+    let frame = 0
+    let width = 0
+    let height = 0
+    let lastSampleAt = 0
+    let lastSignalAt = 0
+    let smooth = 0
+    let wasEnabled = false
+
+    const draw = (now: number) => {
+      frame = 0
+      const input = signalRef.current
+      const target = input.enabled && now - input.at < 120 ? input.level : 0
+      const reduced = media.matches
+      if (input.enabled && !wasEnabled) {
+        history.fill(0)
+        smooth = 0
+      }
+      wasEnabled = input.enabled
+      smooth += (target - smooth) * (target > smooth ? 0.62 : 0.28)
+      if (target > 0.015) lastSignalAt = now
+      if (input.enabled && now - lastSampleAt >= 32) {
+        history[cursor] = smooth
+        cursor = (cursor + 1) % history.length
+        lastSampleAt = now
+      }
+
+      context.clearRect(0, 0, width, height)
+      const slots = Math.max(2, Math.min(history.length, Math.floor(width / 4)))
+      const pitch = width / (slots - 1)
+      const axis = height / 2
+      const amplitudeAt = (slot: number) => {
+        if (reduced) return slot >= Math.floor(slots * (1 - target)) ? target : 0
+        return history[(cursor - slots + slot + history.length) % history.length]
+      }
+
+      context.beginPath()
+      for (let slot = 0; slot < slots; slot++) {
+        const apex = axis - amplitudeAt(slot) * height * 0.46
+        if (slot === 0) context.moveTo(0, apex)
+        else context.lineTo(slot * pitch, apex)
+      }
+      for (let slot = slots - 1; slot >= 0; slot--) {
+        context.lineTo(slot * pitch, axis + amplitudeAt(slot) * height * 0.36)
+      }
+      context.closePath()
+      context.fillStyle = input.enabled ? '#2444ad36' : '#655f8430'
+      context.strokeStyle = input.enabled ? '#2444ad' : '#686181'
+      context.lineWidth = 1.25
+      context.fill()
+      context.stroke()
+      if (input.enabled && ((reduced && target > 0) || (!reduced && now - lastSignalAt < slots * 36 + 300))) wake()
+    }
+
+    const wake = () => {
+      if (!frame) frame = requestAnimationFrame(draw)
+    }
+    wakeRef.current = wake
+    const resize = () => {
+      const rect = canvas.getBoundingClientRect()
+      const ratio = Math.min(window.devicePixelRatio || 1, 2)
+      width = rect.width
+      height = rect.height
+      canvas.width = Math.max(1, Math.round(width * ratio))
+      canvas.height = Math.max(1, Math.round(height * ratio))
+      context.setTransform(ratio, 0, 0, ratio, 0, 0)
+      wake()
+    }
+    const observer = new ResizeObserver(resize)
+    observer.observe(canvas)
+    media.addEventListener('change', wake)
+    resize()
+    return () => {
+      observer.disconnect()
+      media.removeEventListener('change', wake)
+      cancelAnimationFrame(frame)
+      wakeRef.current = null
+    }
+  }, [])
+
+  return <canvas ref={canvasRef} className="voice-stage-canvas" aria-hidden="true" />
 }
 
-/**
- * 全屏语音声场（DEC-13）。
- * 设计取向：不做频谱柱（那是"音响设备"的语汇，廉价且与助手无关），
- * 只做一条会随声音起伏的细线 + 两道外扩细环；
- * 说话时线的振幅来自真实麦克风电平，回答时振幅来自人声包络的近似曲线。
- * 交互必须留后路：右上收起、底部停止、Esc 打断，任何时刻都能一键退出沉浸。
- */
 export function VoiceStage({
   phase,
   inputLevel,
   lastUserText,
+  partialText,
+  transcriptId,
   currentReplyText,
+  action,
+  interruptCount,
   errorMessage,
-  lane,
   onCollapse,
   onStop,
   onInterrupt,
+  onResume,
 }: {
-  phase: VoiceStagePhase
+  phase: LivePhase
   inputLevel: number
-  lastUserText?: string
-  currentReplyText?: string
-  errorMessage?: string
-  /** 本句走的车道；只在有判定结果时展示，避免开麦前出现空标签。 */
-  lane?: VoiceLane | null
+  lastUserText: string
+  partialText: string
+  transcriptId: number
+  currentReplyText: string
+  action: LiveAction | null
+  interruptCount: number
+  errorMessage: string
   onCollapse: () => void
   onStop: () => void
   onInterrupt: () => void
+  onResume: () => void
 }) {
-  const canvasRef = useRef<HTMLCanvasElement | null>(null)
-  const phaseRef = useRef(phase)
-  const levelRef = useRef(inputLevel)
-  phaseRef.current = phase
-  levelRef.current = inputLevel
+  const busy = phase === 'speaking' || phase === 'thinking'
+  const micOn = phase !== 'warming' && phase !== 'paused' && phase !== 'idle'
+  const interruptFlash = useInterruptFeedback(interruptCount)
+  const collapseRef = useRef<HTMLButtonElement>(null)
 
   useEffect(() => {
-    const canvas = canvasRef.current
-    if (!canvas) return
-    const ctx = canvas.getContext('2d')
-    if (!ctx) return
-    const dpr = Math.min(window.devicePixelRatio || 1, 2)
-    let raf = 0
-    let alive = true
-    let smooth = 0
-    const resize = () => {
-      const r = canvas.getBoundingClientRect()
-      canvas.width = Math.max(1, Math.round(r.width * dpr))
-      canvas.height = Math.max(1, Math.round(r.height * dpr))
-    }
-    resize()
-    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(resize) : null
-    ro?.observe(canvas)
-
-    const draw = () => {
-      if (!alive) return
-      const w = canvas.width
-      const h = canvas.height
-      ctx.clearRect(0, 0, w, h)
-      const ph = phaseRef.current
-      const now = performance.now() / 1000
-      // 目标电平：听的时候用真实麦克风电平；说的时候用一条人声包络近似（有起伏但不刺）
-      const target = ph === 'listening'
-        ? Math.min(1, levelRef.current * 1.6)
-        : ph === 'speaking'
-          ? 0.34 + 0.26 * Math.abs(Math.sin(now * 2.1) * Math.sin(now * 0.7 + 1.3))
-          : ph === 'thinking' || ph === 'transcribing' ? 0.14 + 0.05 * Math.sin(now * 1.4) : 0
-      // 弹回平滑：往上跟得快、往下落得慢，像真实空气压力，不是数值抖动
-      smooth += (target - smooth) * (target > smooth ? 0.34 : 0.09)
-
-      const cy = h * 0.52
-      const accent = ph === 'speaking' ? '91, 201, 190' : '58, 169, 159'
-      // 主声带：三组不同频率的正弦叠在一起，避免"一条规则曲线"的机械感
-      for (let layer = 0; layer < 3; layer++) {
-        const amp = (h * 0.06 + h * 0.16 * smooth) * (1 - layer * 0.26)
-        const speed = 1.1 + layer * 0.45
-        const widthScale = 0.36 + layer * 0.14
-        ctx.beginPath()
-        for (let x = 0; x <= w; x += 3) {
-          const t = x / w
-          const env = Math.sin(Math.PI * t) ** 1.4
-          const wave = Math.sin(t * Math.PI * 6 * (1 + layer * 0.4) + now * speed) * Math.sin(t * Math.PI * 2.3 - now * speed * 0.6)
-          const y = cy + wave * amp * env * widthScale * 2.4
-          if (x === 0) ctx.moveTo(x, y)
-          else ctx.lineTo(x, y)
-        }
-        ctx.strokeStyle = `rgba(${accent}, ${0.5 - layer * 0.13})`
-        ctx.lineWidth = (2.2 - layer * 0.6) * dpr
-        ctx.lineCap = 'round'
-        ctx.stroke()
-      }
-      // 外扩细环：只在有电平时出现，半径跟着电平走，像声音推开的空气
-      if (smooth > 0.02) {
-        for (let i = 0; i < 2; i++) {
-          const p = (now * 0.34 + i * 0.5) % 1
-          const r = (h * 0.12 + p * h * 0.3) * (0.8 + smooth * 0.7)
-          ctx.beginPath()
-          ctx.arc(w / 2, cy, r, 0, Math.PI * 2)
-          ctx.strokeStyle = `rgba(${accent}, ${(1 - p) * 0.16 * smooth})`
-          ctx.lineWidth = 1 * dpr
-          ctx.stroke()
-        }
-      }
-      raf = requestAnimationFrame(draw)
-    }
-    raf = requestAnimationFrame(draw)
+    const previousFocus = document.activeElement
+    collapseRef.current?.focus({ preventScroll: true })
     return () => {
-      alive = false
-      cancelAnimationFrame(raf)
-      ro?.disconnect()
+      if (previousFocus instanceof HTMLElement && previousFocus.isConnected) previousFocus.focus({ preventScroll: true })
     }
   }, [])
 
-  const busy = phase === 'speaking' || phase === 'thinking'
-
   return (
-    <div className="voice-stage" data-voice-stage={phase} role="dialog" aria-label="实时语音声场">
-      <div className="voice-stage-top">
-        <span className="voice-stage-dot" data-phase={phase} aria-hidden="true" />
-        <span className="voice-stage-label">{PHASE_LABEL[phase] || phase}</span>
-        {lane && (
-          <span className="voice-stage-lane" data-lane={lane} title={LANE_TITLE[lane]}>
-            {LANE_LABEL[lane]}
-          </span>
-        )}
-        <button type="button" className="voice-stage-icon" onClick={onCollapse} title="收起声场（语音继续）" aria-label="收起声场">
-          <ChevronDown className="size-4" />
-        </button>
-      </div>
-
-      <canvas ref={canvasRef} className="voice-stage-canvas" aria-hidden="true" />
-
-      <div className="voice-stage-captions">
-        {lastUserText && <p className="voice-stage-user">你：{lastUserText}</p>}
-        {currentReplyText ? (
-          <p className="voice-stage-reply">{currentReplyText}</p>
-        ) : (
-          <p className="voice-stage-hint">
-            {phase === 'listening' ? '直接说，停一下我会接上；说「停止」可以打断' : phase === 'thinking' ? '正在组织回答，可以随时插话' : phase === 'speaking' ? '开口说话即可打断' : ''}
-          </p>
-        )}
-        {errorMessage && <p className="voice-stage-error">{errorMessage}</p>}
-      </div>
-
-      <div className="voice-stage-actions">
-        {busy && (
-          <button type="button" className="voice-stage-button" onClick={onInterrupt}>
-            <Hand className="size-3.5" />打断
+    <section
+      className="voice-stage"
+      data-voice-stage={phase}
+      aria-label="语音控制台"
+      onKeyDown={(event) => { if (event.key === 'Escape') onCollapse() }}
+    >
+      <div className="voice-stage-content">
+        <header className="voice-stage-top">
+          <div>
+            <p className="voice-stage-source">本地语音 <span aria-hidden="true">/</span> Paraformer</p>
+            <h2>语音控制台</h2>
+          </div>
+          <button ref={collapseRef} type="button" className="voice-stage-icon" onClick={onCollapse} title="收起声场（语音继续）" aria-label="收起声场">
+            <ChevronDown size={18} />
           </button>
-        )}
-        <button type="button" className="voice-stage-button voice-stage-stop" onClick={onStop}>
-          <Square className="size-3.5" />结束语音
-        </button>
+        </header>
+
+        <div className="voice-stage-tape">
+          <div className="voice-stage-tape-header">
+            <span className="voice-stage-input" data-open={micOn}>
+              {micOn ? <Mic size={14} aria-hidden="true" /> : <MicOff size={14} aria-hidden="true" />}
+              {micOn ? '麦克风已开启' : '麦克风已关闭'}
+            </span>
+            <span className="voice-stage-scale" aria-hidden="true">数秒前 <i /> 现在</span>
+          </div>
+          <div className="voice-stage-track">
+            <div className="voice-stage-score">
+              <InputTrack level={inputLevel} enabled={micOn} />
+              <i className="voice-stage-playhead" aria-hidden="true" />
+            </div>
+            {interruptCount > 0 && <i key={interruptCount} className="voice-stage-cut" aria-hidden="true" />}
+          </div>
+        </div>
+
+        <div className="voice-stage-readout">
+          <div className="voice-stage-status" role="status">
+            <i aria-hidden="true" />
+            <span>{PHASE_LABEL[phase]}</span>
+            {interruptFlash && (
+              <span key={interruptCount} className="voice-stage-interrupted">
+                {phase === 'paused' ? '收到停止指令' : '已打断当前回复'}
+              </span>
+            )}
+          </div>
+          <div className="voice-stage-transcript">
+            {partialText ? (
+              <p className="voice-stage-draft" data-voice-partial>{partialText}</p>
+            ) : lastUserText ? (
+              <p key={transcriptId} className="voice-stage-final" data-voice-final>{lastUserText}</p>
+            ) : (
+              <p className="voice-stage-hint">{phase === 'warming' ? '正在预热本地识别模型…' : '直接开口，停顿后发送。'}</p>
+            )}
+          </div>
+
+          <div className="voice-stage-output">
+            {action && !partialText && (
+              <div key={`${transcriptId}-${action.status}`} data-voice-action={action.status} className="voice-stage-action">
+                {action.status === 'done' ? <Check size={15} /> : action.status === 'failed' ? <Square size={13} /> : <ArrowDownRight size={15} />}
+                <span>{action.label}</span>
+                <small>{action.status === 'done' ? '已执行' : action.status === 'failed' ? '执行失败' : '执行中'}</small>
+              </div>
+            )}
+            {currentReplyText && !partialText && <p className="voice-stage-reply">{currentReplyText}</p>}
+            {errorMessage && <p className="voice-stage-error" role="status">{errorMessage}</p>}
+          </div>
+        </div>
       </div>
-    </div>
+
+      <footer className="voice-stage-actions">
+        {busy && <button type="button" className="voice-stage-button" onClick={onInterrupt}><Hand size={15} />打断 <kbd>Esc</kbd></button>}
+        {phase === 'paused' && <button type="button" className="voice-stage-button" onClick={onResume}><Play size={15} />继续聆听</button>}
+        <button type="button" className="voice-stage-button voice-stage-stop" onClick={onStop}>
+          <Square size={13} />{phase === 'warming' ? '取消启动' : '结束语音'}
+        </button>
+      </footer>
+    </section>
   )
+}
+
+function useInterruptFeedback(count: number) {
+  const [visibleCount, setVisibleCount] = useState(0)
+  useEffect(() => {
+    if (!count) return
+    setVisibleCount(count)
+    const timeout = window.setTimeout(() => setVisibleCount(0), 1800)
+    return () => window.clearTimeout(timeout)
+  }, [count])
+  return count > 0 && visibleCount === count
 }

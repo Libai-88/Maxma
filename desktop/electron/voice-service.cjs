@@ -85,7 +85,7 @@ function pickPauseBlocks({ vad, baseBlocks, streamLive, partialText }) {
   return Math.min(base, SHORT_PAUSE_BLOCKS);
 }
 
-function createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, logger = console, powerMonitor = null, getWindows = () => [], dataDir = null, perfLogFile = null, realtimeDeps = {} }) {
+function createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, logger = console, powerMonitor = null, getWindows = () => [], dataDir = null, perfLogFile = null }) {
   const perfFile = resolvePerfLogFile({ dataDir, perfLogFile });
   const appendPerf = (entry) => appendRealtimePerfFile(perfFile, entry);
   let lastTtsSpeakAt = 0;
@@ -103,6 +103,7 @@ function createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, logger =
   const sessions = new Map();
   const senders = new Set();
   let live = null; // VP-03 实时语音会话实例（由 attachLive 挂载）
+  let pendingLiveStart = null;
 
   function broadcast(payload) {
     for (const w of getWindows()) {
@@ -124,50 +125,10 @@ function createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, logger =
     return { code: 'asr_failed', message: msg.slice(0, 160) || '语音处理失败' };
   }
 
-  function disposeRealtimeRunner(s) {
-    if (!s || !s.rtApiRunner) return;
-    const r = s.rtApiRunner;
-    s.rtApiRunner = null;
-    try { r.dispose(); } catch { }
-  }
-
-  function attachRealtimeRunner(s) {
-    if (!s || s.closed || !s.isLive || s.rtApiRunner) return false;
-    const { isRealtimeApiEnabled } = require('./realtime-voice-gateway.cjs');
-    const saved = sherpaBridge.readSaved();
-    if (!isRealtimeApiEnabled(saved.realtimeApi || {})) return false;
-    const { createRealtimeVoiceSessionRunner } = require('./realtime-voice-session.cjs');
-    const dataRoot = dataDir || path.dirname(path.dirname(sherpaBridge.settingsFile));
-    let runner = null;
-    const fallbackToLocal = (reason) => {
-      if (s.closed || s.rtApiRunner !== runner) return;
-      disposeRealtimeRunner(s);
-      try { live?.setBusy?.(s.sessionKey, 'idle'); } catch { }
-      emitSession(s, { kind: 'state', state: 'listening', live: true, reason: 'realtime-api-fallback', message: `极速云语音不可用（${String(reason || '').slice(0, 80)}），已自动切回本地语音管线` });
-    };
-    runner = createRealtimeVoiceSessionRunner({
-      cfg: { ...(saved.realtimeApi || {}) },
-      dataDir: dataRoot,
-      ttsHelper: realtimeDeps.ttsHelper || ttsHelper,
-      logger,
-      wsFactory: realtimeDeps.wsFactory,
-      fetchImpl: realtimeDeps.fetchImpl,
-      onFallback: fallbackToLocal,
-      onNotice: (n) => {
-        if (s.closed) return;
-        emitSession(s, { kind: 'realtime-transcript', role: n.kind === 'realtime-user-transcript' ? 'user' : 'assistant', text: n.text, live: true });
-      },
-    });
-    s.rtApiRunner = runner;
-    runner.start().catch((err) => fallbackToLocal(err?.message || err));
-    return true;
-  }
-
   function closeSession(key, { emitIdle = true } = {}) {
     const s = sessions.get(key);
     if (!s) return;
     s.closed = true;
-    disposeRealtimeRunner(s);
     sherpaBridge.releaseSession(s);
     s.vad.cancel();
     if (s.injectTimer) clearInterval(s.injectTimer);
@@ -199,17 +160,18 @@ function createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, logger =
     const sessionKey = typeof opts.sessionKey === 'string' ? opts.sessionKey.slice(0, 128) : '';
     if (!sessionKey) return { ok: false, code: 'asr_failed', message: '缺少会话标识 sessionKey' };
     if (!enabled) return { ok: false, code: 'asr_failed', message: '语音功能已被配置关闭' };
-    if (!whisper.available()) return { ok: false, code: 'model_missing', message: '随包本地语音识别模型或服务缺失，请重新安装完整便携包' };
+    if (opts.mode !== 'live' && !whisper.available()) return { ok: false, code: 'model_missing', message: '随包本地语音识别模型或服务缺失，请重新安装完整便携包' };
 
     closeSession(sessionKey, { emitIdle: false });
     const sampleRate = Number(opts.sampleRate) > 0 ? Number(opts.sampleRate) : 48000;
     const lang = typeof opts.lang === 'string' && opts.lang ? opts.lang : 'zh';
-    const activeAsr = sherpaBridge.getActive();
+    const activeAsr = opts.activeAsr || sherpaBridge.getActive();
     const asrMode = activeAsr.engine; // whisper | sherpa-stream | sherpa-sensevoice（模型未就绪时已回退 whisper）
     const useSherpaStream = asrMode === 'sherpa-stream';
     const useSherpaOffline = asrMode === 'sherpa-sensevoice';
     const s = {
       sessionKey,
+      activeAsr,
       asrMode,
       sampleRate,
       lang,
@@ -223,6 +185,7 @@ function createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, logger =
       isLive: opts.mode === 'live',
       pausedByLive: false,
       liveRing: [],
+      levelAt: -Infinity,
       vad: null,
     };
     const basePauseBlocks = Number(opts.pauseBlocks) > 0 ? Number(opts.pauseBlocks) : (useSherpaStream ? 20 : (opts.mode === 'live' ? 38 : 40));
@@ -254,6 +217,7 @@ function createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, logger =
         }).catch(() => {}).finally(() => { s.previewBusy = false; });
       },
       onUtterance: (u) => {
+        if (s.isLive && !s.closed) emitSession(s, { kind: 'state', state: 'transcribing', live: true });
         s.finalChain = s.finalChain.then(async () => {
           if (s.closed) return;
           const asrT0 = Date.now();
@@ -262,6 +226,11 @@ function createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, logger =
           if (useSherpaStream) {
             const txt = await sherpaBridge.endStreamUtterance(s);
             if (txt && !s.closed) { r = { ok: true, text: txt }; usedEngine = 'sherpa-stream'; }
+            else if (s.isLive) {
+              r = s._sherpaFailed
+                ? { ok: false, message: 'Paraformer 识别中断，请再说一次' }
+                : { ok: true, text: '' };
+            }
           } else if (useSherpaOffline) {
             const { pcm, sampleRate: wavRate } = extractPcmFromWav(u.wav);
             const txt = await sherpaBridge.transcribeOfflinePcm16k(s, resamplePcmTo16k(pcm, wavRate));
@@ -272,7 +241,7 @@ function createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, logger =
           const timings = { asrMs, vadPauseMs: typeof u.pauseMs === 'number' ? u.pauseMs : null };
           if (s.closed) return;
           if (s.isLive) {
-            live?.handleTranscript(s, r.text || '', Boolean(r.ok && r.text), r.message, timings);
+            await live?.handleTranscript(s, r.text || '', r.ok, r.message, timings);
           } else if (r.ok && r.text) {
             s.finalCount++;
             emitSession(s, { kind: 'final', text: r.text, asrEngine: usedEngine });
@@ -303,19 +272,6 @@ function createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, logger =
       };
     }
     sessions.set(sessionKey, s);
-    // 电平旁路：最外层包一次 push（流式包装之后），每 100ms 推一条归一化 RMS。
-    // 只读观察，不改判停、不改流式行为。
-    const pushWithLevel = s.vad.push.bind(s.vad);
-    let levelAt = 0;
-    s.vad.push = (block) => {
-      const now = Date.now();
-      if (!s.closed && now - levelAt >= 100) {
-        levelAt = now;
-        emitSession(s, { kind: 'level', rms: pcmRms16(block), live: Boolean(s.isLive) });
-      }
-      return pushWithLevel(block);
-    };
-    if (s.isLive) attachRealtimeRunner(s);
 
     // 开发/测试环境确定性音频注入（打包态 resolveTestWav 强制返回 null）。
     const testWav = resolveTestWav({ isPackaged: !!app?.isPackaged, envValue: process.env.MAXMA_VOICE_TEST_WAV });
@@ -339,7 +295,7 @@ function createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, logger =
 
     emitSession(s, { kind: 'state', state: 'listening' });
     // 点开听写即预热本地模型（健康检查 + 0.3s 静音预热），第一句说话不必等冷启动。
-    void whisper.start(lang).catch((err) => {
+    if (!s.isLive) void whisper.start(lang).catch((err) => {
       if (s.closed) return;
       emitSession(s, { kind: 'error', code: err?.voiceCode || 'whisper_start_failed', message: err?.voiceMessage || err?.message || '本地语音识别启动失败' });
     });
@@ -347,6 +303,16 @@ function createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, logger =
   }
 
   live = createLiveController({ tts, emitSession, closeSession, getSession: (key) => sessions.get(key) || null, logger, appendPerf });
+
+  function pushLivePcm(s, bytes) {
+    if (s.closed || s.pausedByLive) return;
+    const now = performance.now();
+    if (now - s.levelAt >= 32) {
+      s.levelAt = now;
+      emitSession(s, { kind: 'level', rms: pcmRms16(bytes), live: true });
+    }
+    live.pushPcm(s, bytes);
+  }
 
   function feedLiveTestWav(s, wavPath) {
     const resolved = resolveTestWav({ isPackaged: !!app?.isPackaged, envValue: wavPath });
@@ -366,7 +332,7 @@ function createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, logger =
       const block = stream.subarray(offset, Math.min(stream.length, offset + blockBytes));
       offset += blockBytes;
       const full = block.length === blockBytes ? block : Buffer.concat([block, Buffer.alloc(blockBytes - block.length)]);
-      live.pushPcm(s, full);
+      pushLivePcm(s, full);
     }, 20);
     return { ok: true, injectedBytes: up.length, approxMs: Math.round((up.length / 2 / s.sampleRate) * 1000) };
   }
@@ -384,7 +350,10 @@ function createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, logger =
       fn(evt, ...args);
     };
 
-    ipcMain.handle('maxma:voice:start-dictation', trusted((evt, opts) => startSession(evt, opts || {})));
+    ipcMain.handle('maxma:voice:start-dictation', trusted((evt, opts) => {
+      const { sessionKey, lang, sampleRate, pauseBlocks, injectTestWav } = opts || {};
+      return startSession(evt, { sessionKey, lang, sampleRate, pauseBlocks, injectTestWav });
+    }));
     ipcMain.on('maxma:voice:push-audio', trustedSync((evt, sessionKey, pcmBuf) => {
       const s = typeof sessionKey === 'string' ? sessions.get(sessionKey) : null;
       if (!s || s.closed) return;
@@ -392,11 +361,7 @@ function createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, logger =
       if (pcmBuf instanceof ArrayBuffer) bytes = Buffer.from(pcmBuf);
       else if (ArrayBuffer.isView(pcmBuf)) bytes = Buffer.from(pcmBuf.buffer, pcmBuf.byteOffset, pcmBuf.byteLength);
       if (!bytes || bytes.length > 8192) return;
-      if (s.rtApiRunner && s.rtApiRunner.isReady()) {
-        s.rtApiRunner.pushPcmInput(bytes, s.sampleRate);
-        return;
-      }
-      if (s.isLive) live.pushPcm(s, bytes);
+      if (s.isLive) pushLivePcm(s, bytes);
       else s.vad.push(bytes);
     }));
     ipcMain.handle('maxma:voice:stop-dictation', trusted(async (_evt, sessionKey) => {
@@ -423,20 +388,50 @@ function createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, logger =
     }));
     ipcMain.handle('maxma:voice:stop-speaking', trusted(async () => tts.stopSpeaking()));
 
-    ipcMain.handle('maxma:voice:start-live-voice', trusted(async (evt, opts) => live.start(evt, opts || {}, startSession)));
-    ipcMain.handle('maxma:voice:stop-live-voice', trusted(async (_evt, sessionKey) => live.stopByKey(String(sessionKey || ''), 'user-stop')));
+    ipcMain.handle('maxma:voice:start-live-voice', trusted(async (evt, opts = {}) => {
+      const key = typeof opts?.sessionKey === 'string' ? opts.sessionKey.slice(0, 128) : '';
+      if (!key || !enabled || process.env.MAXMA_LIVE_VOICE === 'off') {
+        return { ok: false, code: 'asr_failed', message: '实时语音不可用' };
+      }
+      const activeAsr = sherpaBridge.getLiveModel();
+      if (!activeAsr) {
+        return { ok: false, code: 'model_missing', message: '请在设置的「语音识别引擎」中下载流式中英 Paraformer 后重试。' };
+      }
+      const request = { key };
+      pendingLiveStart = request;
+      try {
+        try {
+          await sherpaBridge.prewarmLive(activeAsr);
+        } catch (err) {
+          if (err?.code === 'asr_busy') {
+            return { ok: false, code: err.code, message: '本地识别引擎正在处理另一段录音，请稍后开启实时语音。' };
+          }
+          logger.warn?.('[live-asr] Paraformer 预热失败', err?.message);
+          return { ok: false, code: 'asr_failed', message: 'Paraformer 预热失败，请检查语音模型和本地运行时后重试。' };
+        }
+        if (pendingLiveStart !== request || evt.sender?.isDestroyed?.()) return { ok: false, code: 'cancelled' };
+        return await live.start(evt, { ...opts, sessionKey: key }, (event, options) => {
+          if (pendingLiveStart !== request) return { ok: false, code: 'cancelled' };
+          return startSession(event, { ...options, activeAsr });
+        });
+      } finally {
+        if (pendingLiveStart === request) pendingLiveStart = null;
+      }
+    }));
+    ipcMain.handle('maxma:voice:stop-live-voice', trusted(async (_evt, sessionKey) => {
+      const key = String(sessionKey || '');
+      if (pendingLiveStart?.key === key) pendingLiveStart = null;
+      return live.stopByKey(key, 'user-stop');
+    }));
     // 按住说话松手：立即结束当前一句送去识别，不等自然判停窗。
     ipcMain.handle('maxma:voice:flush-live', trusted(async (_evt, sessionKey) => live.flushNow(String(sessionKey || ''))));
     ipcMain.on('maxma:voice:set-live-busy', (evt, sessionKey, busy) => {
       if (isTrustedSender && !isTrustedSender(evt)) return;
       live.setBusy(String(sessionKey || ''), busy);
     });
-    ipcMain.handle('maxma:voice:get-live-state', trusted(async (_evt, sessionKey) => {
-      const st = await live.getState(sessionKey);
-      const sk = sessionKey ? String(sessionKey) : (st && st.sessionKey) || '';
-      const s = sk ? sessions.get(sk) : null;
-      return { ...(st || {}), realtimeApiActive: Boolean(s?.rtApiRunner?.isReady?.()), realtimeApiAttached: Boolean(s?.rtApiRunner) };
-    }));
+    ipcMain.handle('maxma:voice:get-live-state', trusted(async (_evt, sessionKey) => ({
+      ...await live.getState(sessionKey), realtimeApiActive: false, realtimeApiAttached: false,
+    })));
     ipcMain.handle('maxma:voice:get-realtime-api-config', trusted(async () => {
       const { isRealtimeApiEnabled } = require('./realtime-voice-gateway.cjs');
       const rt = sherpaBridge.readSaved().realtimeApi || {};
@@ -573,6 +568,7 @@ function createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, logger =
   }
 
   const suspendHandler = () => {
+    pendingLiveStart = null;
     for (const key of [...sessions.keys()]) closeSession(key, { emitIdle: true });
     void tts.stopSpeaking();
     void live?.stopAll?.('suspend');
@@ -591,6 +587,7 @@ function createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, logger =
     startSession,
     closeSession,
     async stop() {
+      pendingLiveStart = null;
       for (const key of [...sessions.keys()]) closeSession(key, { emitIdle: false });
       await live?.stopAll?.('shutdown', { emitIdle: false });
       powerMonitor?.off?.('suspend', suspendHandler);

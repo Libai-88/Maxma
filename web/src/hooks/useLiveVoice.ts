@@ -6,7 +6,8 @@ import { classifyVoiceTurn, type VoiceLane } from '../lib/voice-intent-class'
 import type { ParsedRef } from '../utils/references'
 import type { VoiceTranscribeEvent } from '../types/desktop'
 
-export type LivePhase = 'idle' | 'listening' | 'transcribing' | 'thinking' | 'speaking' | 'paused'
+export type LivePhase = 'idle' | 'warming' | 'listening' | 'transcribing' | 'executing' | 'thinking' | 'speaking' | 'paused'
+export type LiveAction = { label: string; status: 'running' | 'done' | 'failed' }
 
 declare global {
   interface Window { __MAXMA_VOICE_EXTERNAL_PCM__?: boolean }
@@ -46,6 +47,10 @@ export function useLiveVoice({ chat }: { sessionId?: string; chat: LiveChatPort 
   const phaseRef = useRef(phase)
   phaseRef.current = phase
   const [lastUserText, setLastUserText] = useState('')
+  const [partialText, setPartialText] = useState('')
+  const [transcriptId, setTranscriptId] = useState(0)
+  const [interruptCount, setInterruptCount] = useState(0)
+  const [action, setAction] = useState<LiveAction | null>(null)
   const [localReplyText, setLocalReplyText] = useState('')
   const [errorMessage, setErrorMessage] = useState('')
   /** 本句走的车道（fast/balanced/plan）：声场与小窗把它露出来，用户能看懂"为什么这句快/慢"。 */
@@ -144,7 +149,7 @@ export function useLiveVoice({ chat }: { sessionId?: string; chat: LiveChatPort 
         audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
       })
     } catch (err) {
-      if (mountedRef.current) setErrorMessage(micErrorText(err))
+      if (mountedRef.current && sessionKeyRef.current === key) setErrorMessage(micErrorText(err))
       void ctx.close().catch(() => {})
       return false
     }
@@ -153,7 +158,7 @@ export function useLiveVoice({ chat }: { sessionId?: string; chat: LiveChatPort 
     } catch (err) {
       stream.getTracks().forEach((t) => t.stop())
       void ctx.close().catch(() => {})
-      if (mountedRef.current) setErrorMessage('音频处理模块加载失败：' + ((err as Error)?.message || ''))
+      if (mountedRef.current && sessionKeyRef.current === key) setErrorMessage('音频处理模块加载失败：' + ((err as Error)?.message || ''))
       return false
     }
     if (!activeRef.current || sessionKeyRef.current !== key || !mountedRef.current) {
@@ -184,6 +189,8 @@ export function useLiveVoice({ chat }: { sessionId?: string; chat: LiveChatPort 
       captureWatchdogRef.current = null
       if (heardChunks > 0 || !mountedRef.current) return
       if (!micOpenRef.current || sessionKeyRef.current !== key) return
+      activeRef.current = false
+      sessionKeyRef.current = ''
       releaseMic()
       void bridge?.stopLiveVoice?.(key)
       if (mountedRef.current) {
@@ -199,6 +206,12 @@ export function useLiveVoice({ chat }: { sessionId?: string; chat: LiveChatPort 
     clearLaneFiller()
     replyStartedRef.current = false
     setLane(null)
+    setInputLevel(0)
+    setPartialText('')
+    setLastUserText('')
+    setLocalReplyText('')
+    setAction(null)
+    setInterruptCount(0)
     activeRef.current = false
     sessionKeyRef.current = ''
     releaseMic()
@@ -220,57 +233,60 @@ export function useLiveVoice({ chat }: { sessionId?: string; chat: LiveChatPort 
     setErrorMessage('')
     stop()
     const key = `live-${crypto.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`}`
-    const ctx = new AudioContext()
-    const sampleRate = ctx.sampleRate
-    const res = await bridge.startLiveVoice({ sessionKey: key, lang: 'zh', sampleRate })
-    if (!res.ok) {
-      void ctx.close().catch(() => {})
-      setErrorMessage(res.message || '实时语音启动失败')
-      return
-    }
-    if (!mountedRef.current || activeRef.current || sessionKeyRef.current) {
-      void ctx.close().catch(() => {})
-      void bridge.stopLiveVoice?.(key)
-      return
-    }
     sessionKeyRef.current = key
-    activeRef.current = true
-    turnIdRef.current = ''
-    bufRef.current = new SpeechSentenceBuffer()
-    ctxRef.current = ctx
     try { localStorage.setItem('maxma_live_privacy_ack', '1') } catch { /* 隐私模式忽略 */ }
     setPrivacyAck(true)
     privacyAckRef.current = true
-    setPhase('listening')
-    const ok = await openMicOnCtx(ctx, key)
-    if (ok && isLiveDedicatedEnabled()) {
-      // 开麦即预热：后台把 desktop-voice 会话与 WS 握手做掉，首句不再付建连延迟；失败静默，首句会重试。
-      try { getOrCreateAgent().warmup() } catch { /* 预热失败不影响语音主链路 */ }
-    }
-    if (!ok && !window.__MAXMA_VOICE_TEST_INJECT__) {
-      activeRef.current = false
-      sessionKeyRef.current = ''
-      ctxRef.current = null
-      void bridge.stopLiveVoice?.(key)
-      setPhase('idle')
+    setPhase('warming')
+    try {
+      const ctx = new AudioContext()
+      ctxRef.current = ctx
+      const res = await bridge.startLiveVoice({ sessionKey: key, lang: 'zh', sampleRate: ctx.sampleRate })
+      if (!mountedRef.current || sessionKeyRef.current !== key) return
+      if (!res.ok) {
+        stop()
+        setErrorMessage(res.message || '实时语音启动失败')
+        return
+      }
+      activeRef.current = true
+      const ok = await openMicOnCtx(ctx, key)
+      if (!mountedRef.current || sessionKeyRef.current !== key) return
+      if (!ok) { stop(); return }
+      setPhase('listening')
+      if (isLiveDedicatedEnabled()) {
+        try { getOrCreateAgent().warmup() } catch { /* 首次语音对话仍可重试 */ }
+      }
+    } catch (err) {
+      if (!mountedRef.current || sessionKeyRef.current !== key) return
+      stop()
+      setErrorMessage(err instanceof Error ? err.message : '实时语音启动失败')
     }
   }, [bridge, openMicOnCtx, stop, getOrCreateAgent])
 
   const resume = useCallback(async () => {
     const key = sessionKeyRef.current
     if (!key || !bridge?.resumeLiveVoice) { void startFresh(); return }
-    const r = await bridge.resumeLiveVoice(key)
-    if (!r.ok) { void startFresh(); return }
-    activeRef.current = true
-    const ctx = new AudioContext()
-    ctxRef.current = ctx
-    setPhase('listening')
-    await openMicOnCtx(ctx, key)
-  }, [bridge, openMicOnCtx, startFresh])
+    if (ctxRef.current) return
+    try {
+      const ctx = new AudioContext()
+      ctxRef.current = ctx
+      const r = await bridge.resumeLiveVoice(key)
+      if (!mountedRef.current || sessionKeyRef.current !== key) return
+      if (!r.ok) { void startFresh(); return }
+      const ok = await openMicOnCtx(ctx, key)
+      if (!mountedRef.current || sessionKeyRef.current !== key) return
+      if (ok) setPhase('listening')
+      else stop()
+    } catch (err) {
+      if (!mountedRef.current || sessionKeyRef.current !== key) return
+      stop()
+      setErrorMessage(micErrorText(err))
+    }
+  }, [bridge, openMicOnCtx, startFresh, stop])
 
   const toggle = useCallback(() => {
     if (phaseRef.current === 'paused') { void resume(); return }
-    if (activeRef.current) stop()
+    if (sessionKeyRef.current) stop()
     else void startFresh()
   }, [resume, startFresh, stop])
 
@@ -290,6 +306,9 @@ export function useLiveVoice({ chat }: { sessionId?: string; chat: LiveChatPort 
     spokenLenRef.current = 0
     expectingTurnRef.current = false
     cancelTurnStreams()
+    setPartialText('')
+    setLocalReplyText('')
+    setInterruptCount((count) => count + 1)
     void bridge?.stopSpeaking()
     if (key) bridge?.setLiveBusy?.(key, 'idle')
     if (activeRef.current) setPhase('listening')
@@ -300,21 +319,36 @@ export function useLiveVoice({ chat }: { sessionId?: string; chat: LiveChatPort 
     const handler = (ev: VoiceTranscribeEvent) => {
       if (!ev.sessionKey || ev.sessionKey !== sessionKeyRef.current) return
       if (ev.kind === 'level') {
-        // 人声 RMS 多在 0.02~0.12；除以 0.14 再开方，安静环境不抖、大声不顶格。
         const rms = typeof ev.rms === 'number' && Number.isFinite(ev.rms) ? ev.rms : 0
-        setInputLevel(Math.min(1, Math.sqrt(Math.max(0, Math.min(1, rms / 0.14)))))
+        // 让轻声可见，同时给自动增益后的重音留出量程。
+        const signal = Math.max(0, rms - 0.003)
+        setInputLevel(Math.min(1, Math.log1p(signal / 0.018) / Math.log1p(0.38 / 0.018)))
         return
       }
       if (ev.kind === 'partial' && ev.live) {
-        setLastUserText(ev.text || '')
+        setErrorMessage('')
+        setPartialText(ev.text || '')
         return
       }
       if (ev.kind === 'final' && ev.live) {
+        setPartialText('')
+        if (ev.liveAction === 'local-start' || ev.liveAction === 'send' || ev.liveAction === 'stop') {
+          setLastUserText(ev.text || '')
+          setLocalReplyText('')
+          setErrorMessage('')
+          setTranscriptId((id) => id + 1)
+        }
+        if (ev.liveAction === 'local-start') {
+          setLane('fast')
+          setAction({ label: ev.actionLabel || '桌面操作', status: 'running' })
+          setPhase('executing')
+          return
+        }
         if (ev.liveAction === 'local-handled') {
           clearLaneFiller()
           replyStartedRef.current = true
           setLane('fast')
-          setLastUserText(ev.text || '');
+          setAction({ label: ev.actionLabel || '桌面操作', status: ev.actionOk === false ? 'failed' : 'done' })
           setLocalReplyText(ev.confirmText || '');
           setPhase('speaking');
           return;
@@ -325,8 +359,7 @@ export function useLiveVoice({ chat }: { sessionId?: string; chat: LiveChatPort 
           // 与 voiceAgentClient.sendOnce 用同一个纯函数判定，保证"展示的车道"就是"实际发的思考档位"。
           const profile = classifyVoiceTurn(ev.text)
           setLane(profile.lane)
-          setLocalReplyText('');
-          setLastUserText(ev.text)
+          setAction(null)
           bufRef.current.clear()
           bufRef.current = new SpeechSentenceBuffer()
           turnIdRef.current = ''
@@ -379,6 +412,9 @@ export function useLiveVoice({ chat }: { sessionId?: string; chat: LiveChatPort 
           expectingTurnRef.current = false
           cancelTurnStreams()
           releaseMic()
+          setAction(null)
+          setInputLevel(0)
+          setInterruptCount((count) => count + 1)
           setPhase('paused')
         }
         return
@@ -393,28 +429,35 @@ export function useLiveVoice({ chat }: { sessionId?: string; chat: LiveChatPort 
           spokenLenRef.current = 0
           expectingTurnRef.current = false
           cancelTurnStreams()
+          setPartialText('')
+          setLocalReplyText('')
+          setInterruptCount((count) => count + 1)
           setPhase('listening')
           return
         }
         if (ev.state === 'paused') {
           releaseMic()
-          cancelTurnStreams()
+          setInputLevel(0)
           setPhase('paused')
-        } else if (ev.state === 'listening' || ev.state === 'idle') {
-          if (activeRef.current) setPhase('listening')
-          else setPhase('idle')
+        } else if (ev.state === 'idle') {
+          stop()
+        } else if (ev.state === 'listening') {
+          if (micOpenRef.current) setPhase('listening')
+          if (ev.reason === 'empty-transcript') setPartialText('')
         } else if (ev.state === 'speaking') setPhase('speaking')
         else if (ev.state === 'thinking') setPhase('thinking')
+        else if (ev.state === 'transcribing') setPhase('transcribing')
         return
       }
       if (ev.kind === 'error' && ev.live) {
         setErrorMessage(ev.message || '语音识别失败')
+        setPartialText('')
         if (activeRef.current) setPhase('listening')
       }
     }
     bridge.onEvent(handler)
     return () => bridge.offEvent(handler)
-  }, [bridge, releaseMic, getOrCreateAgent, cancelTurnStreams, clearLaneFiller])
+  }, [bridge, releaseMic, getOrCreateAgent, cancelTurnStreams, clearLaneFiller, stop])
 
   const curTurn = chat.currentTurn
   const userTurns = chat.turns || []
@@ -453,8 +496,8 @@ export function useLiveVoice({ chat }: { sessionId?: string; chat: LiveChatPort 
   useEffect(() => {
     const onExternalStop = () => stop()
     const onToggleLive = () => {
-      if (phaseRef.current !== 'idle' && activeRef.current) stop()
-      else void startFresh()
+      if (sessionKeyRef.current) stop()
+      else onExternalStart()
     }
     // 长按悬浮球直达：只负责「开」，已经开着就什么都不做，避免误按把正在进行的对话关掉。
     const onExternalStart = () => {
@@ -509,5 +552,6 @@ export function useLiveVoice({ chat }: { sessionId?: string; chat: LiveChatPort 
     }
   }, [stop])
 
-  return { phase, active: activeRef.current, lastUserText, currentReplyText: localReplyText || activeAnswer, errorMessage, privacyAck, inputLevel, lane, toggle, startFresh, stop, interrupt, resume }
+  const currentReplyText = localReplyText || (activeTurn?.id === turnIdRef.current ? activeAnswer : '')
+  return { phase, lastUserText, partialText, transcriptId, currentReplyText, errorMessage, privacyAck, inputLevel, lane, action, interruptCount, toggle, startFresh, stop, interrupt, resume }
 }

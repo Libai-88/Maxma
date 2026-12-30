@@ -98,11 +98,11 @@ export function VoiceAsrModelsCard() {
         <div>
           <h3 className="text-body font-medium text-foreground">语音识别引擎（本地离线）</h3>
           <p className="text-caption text-muted-foreground">
-            默认优先本地流式 Paraformer（准确率与延迟都明显优于随包 Whisper，且能边讲边出字）；未下载时自动回退随包 Whisper，保证开麦就能用。下载源国内 ModelScope 优先，校验 SHA-256，模型存在数据目录（升级不丢、断网可用）。
+            实时语音控制台固定使用流式中英 Paraformer，开麦前预热。下方引擎选择适用于输入框听写。模型下载后存放在数据目录，可离线使用。
           </p>
         </div>
         <span className="text-caption text-muted-foreground" data-testid="asr-effective-engine">
-          当前生效：{config?.effectiveEngine === 'sherpa-stream' ? '流式增强引擎' : config?.effectiveEngine === 'sherpa-sensevoice' ? 'SenseVoice 高精度' : 'Whisper 随包'}
+          听写引擎：{config?.effectiveEngine === 'sherpa-stream' ? '流式增强引擎' : config?.effectiveEngine === 'sherpa-sensevoice' ? 'SenseVoice 高精度' : 'Whisper 随包'}
         </span>
       </div>
 

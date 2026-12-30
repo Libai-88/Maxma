@@ -163,7 +163,10 @@ function createLiveController({ tts, emitSession, closeSession, getSession = () 
     }
     const clean = String(text || '').trim();
     if (!clean) {
-      if (ctx.live.state === 'thinking') { ctx.live.setBusy('idle'); emitState(ctx, 'listening'); }
+      if (ctx.live.state === 'listening' || ctx.live.state === 'thinking') {
+        ctx.live.setBusy('idle');
+        emitState(ctx, 'listening', { reason: 'empty-transcript' });
+      }
       return { action: 'ignore', reason: 'empty' };
     }
     if (ctx.live.isStopPhrase(clean)) {
@@ -190,8 +193,10 @@ function createLiveController({ tts, emitSession, closeSession, getSession = () 
     const localRunner = local ? (local.kind === 'press' ? desktopKeyRunner : desktopOpener) : null;
     if (local && localRunner) {
       const t0 = now();
+      emitSession(s, { kind: 'final', text: clean, live: true, liveAction: 'local-start', actionLabel: local.label });
       try {
         const r = local.kind === 'press' ? await localRunner(local.keys) : await localRunner(local.appKey);
+        if (ctx.stopped || s.closed) return { action: 'ignore' };
         const execMs = now() - t0;
         ctx.stats.localFastPathCount = (ctx.stats.localFastPathCount || 0) + 1;
         ctx.stats.lastLocalExecMs = execMs;
@@ -203,11 +208,14 @@ function createLiveController({ tts, emitSession, closeSession, getSession = () 
         const failText = local.kind === 'press' ? '这个操作没成功，请再说一次' : `打开${local.label}失败，请稍后重试`;
         const confirmText = r?.ok === false ? failText : okText;
         ctx.firstTtsPending = true;
-        emitSession(s, { kind: 'final', text: clean, live: true, liveAction: 'local-handled', confirmText });
+        emitSession(s, { kind: 'final', text: clean, live: true, liveAction: 'local-handled', actionLabel: local.label, actionOk: r?.ok !== false, confirmText });
         onSpeakText(s.sessionKey, confirmText);
         void tts.speak(confirmText).catch(() => {});
         return { action: 'local-handled', text: clean, confirmText };
-      } catch (err) { logger.warn?.('[live-fast-intent] 本地快速执行失败，回退 Agent：' + (err?.message || err)); }
+      } catch (err) {
+        if (ctx.stopped || s.closed) return { action: 'ignore' };
+        logger.warn?.('[live-fast-intent] 本地快速执行失败，回退 Agent：' + (err?.message || err));
+      }
     }
     const decision = ctx.live.onTranscript(clean);
     if (decision.action === 'send') {

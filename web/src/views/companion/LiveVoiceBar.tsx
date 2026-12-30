@@ -5,8 +5,10 @@ import { VoiceStage } from './VoiceStage'
 
 const PHASE_TEXT: Record<string, string> = {
   idle: '实时语音未开启',
+  warming: '正在预热 Paraformer',
   listening: '正在聆听，请直接说话',
   transcribing: '正在识别…',
+  executing: '正在执行桌面操作',
   thinking: '正在思考，可随时插话',
   speaking: '正在朗读，开口或点按钮可打断',
   paused: '已暂停（说了“停止”）',
@@ -18,7 +20,7 @@ export function LiveVoiceBar({ chat, sessionId }: { chat: LiveChatPort; sessionI
   const live = useLiveVoice({ chat, sessionId })
   const [showPrivacy, setShowPrivacy] = useState(false)
   const [envEnabled, setEnvEnabled] = useState(true)
-  // 声场默认在"真正开麦之后"自动进入一次；用户手动收起后不再自动弹，避免打断正在看的内容。
+  // 启动时打开一次控制台；收起后语音继续。
   const [stage, setStage] = useState(false)
   const autoStagedRef = useRef(false)
 
@@ -30,13 +32,15 @@ export function LiveVoiceBar({ chat, sessionId }: { chat: LiveChatPort; sessionI
 
   const running = live.phase !== 'idle' && live.phase !== 'paused'
 
-  // 第一次进入 listening 时自动打开声场（"参与感"要在开口那一刻给到），之后尊重用户的手动收起。
   useEffect(() => {
-    if (!autoStagedRef.current && live.phase === 'listening') {
+    if (!autoStagedRef.current && (live.phase === 'warming' || live.phase === 'listening')) {
       autoStagedRef.current = true
       setStage(true)
     }
-    if (live.phase === 'idle') autoStagedRef.current = false
+    if (live.phase === 'idle') {
+      autoStagedRef.current = false
+      setStage(false)
+    }
   }, [live.phase])
 
   if (!envEnabled) return null
@@ -92,7 +96,7 @@ export function LiveVoiceBar({ chat, sessionId }: { chat: LiveChatPort; sessionI
             className={`flex size-9 shrink-0 items-center justify-center rounded-full ${running ? 'bg-primary text-primary-foreground' : 'bg-muted text-foreground'}`}
             data-live-main-button="true"
           >
-            {running ? <Mic className="size-4" /> : live.phase === 'paused' ? <Play className="size-4" /> : <MicOff className="size-4" />}
+            {live.phase === 'paused' ? <Play className="size-4" /> : running && live.phase !== 'warming' ? <Mic className="size-4" /> : <MicOff className="size-4" />}
           </button>
         </span>
         <div className="min-w-0 flex-1">
@@ -116,37 +120,41 @@ export function LiveVoiceBar({ chat, sessionId }: { chat: LiveChatPort; sessionI
         {live.phase === 'paused' && (
           <button type="button" aria-label="继续实时聆听" onClick={() => { void live.resume() }} className="rounded-md border border-border px-2.5 py-1.5 text-caption text-foreground">继续</button>
         )}
-        {running && (
+        {(running || live.phase === 'paused') && (
           <button type="button" aria-label="打开全屏语音声场" title="打开声场（说话时的全屏动效）" onClick={() => setStage(true)} className="flex size-7 items-center justify-center text-muted-foreground hover:text-foreground">
             <Maximize className="size-3.5" />
           </button>
         )}
-        {running && (
+        {(running || live.phase === 'paused') && (
           <button type="button" aria-label="关闭实时语音并停麦" onClick={live.stop} title="完全关闭实时语音与麦克风" className="flex size-7 items-center justify-center text-muted-foreground hover:text-foreground">
             <Square className="size-3.5" />
           </button>
         )}
       </div>
 
-      {(live.lastUserText || live.currentReplyText) && (
+      {(live.partialText || live.lastUserText || live.currentReplyText) && (
         <div className="mt-1 space-y-0.5 text-micro text-muted-foreground" data-live-subtitles="true">
-          {live.lastUserText && <div className="truncate">你：{live.lastUserText}</div>}
+          {(live.partialText || live.lastUserText) && <div className="truncate">你：{live.partialText || live.lastUserText}</div>}
           {live.currentReplyText && <div className="line-clamp-2 text-foreground">AI：{live.currentReplyText}</div>}
         </div>
       )}
       {live.errorMessage && <div role="status" className="mt-1 text-caption text-destructive">{live.errorMessage}</div>}
     </div>
-    {running && stage && (
+    {live.phase !== 'idle' && stage && (
       <VoiceStage
         phase={live.phase}
         inputLevel={live.inputLevel}
         lastUserText={live.lastUserText}
+        partialText={live.partialText}
+        transcriptId={live.transcriptId}
         currentReplyText={live.currentReplyText}
         errorMessage={live.errorMessage}
-        lane={live.lane}
+        action={live.action}
+        interruptCount={live.interruptCount}
         onCollapse={() => setStage(false)}
         onStop={() => { setStage(false); live.stop() }}
         onInterrupt={live.interrupt}
+        onResume={() => { void live.resume() }}
       />
     )}
     </>
