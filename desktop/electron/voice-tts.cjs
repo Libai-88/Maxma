@@ -17,6 +17,7 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { PlaybackEchoReference } = require('./voice-playback-echo.cjs');
 
 const CHUNK_BYTES = 8 * 1024;
 const LINE_QUIET_MS = 30;
@@ -28,6 +29,8 @@ class PiperTtsService {
     this.modelPath = opts.modelPath || path.join(this.ttsDir || '', 'models', 'zh_CN-huayan-medium.onnx');
     this.configPath = opts.configPath || `${this.modelPath}.json`;
     this.helper = opts.helperClient;
+    this.serena = opts.serena || null;
+    this.playbackEcho = new PlaybackEchoReference();
     this.logger = opts.logger || console;
     this.spawnImpl = opts.spawnImpl || spawn;
     this.tempDir = opts.tempDir || fs.mkdtempSync(path.join(os.tmpdir(), 'maxma-tts-'));
@@ -91,12 +94,14 @@ class PiperTtsService {
   _onHelperEvent(ev) {
     if (String(ev.tag || '').startsWith('__warmup_audio_')) return;
     if (ev.event === 'tts_first_chunk') {
+      this.playbackEcho.start(ev.tag);
       const meta = this._itemMeta.get(ev.tag);
       const firstSoundMs = meta ? Date.now() - meta.t0 : Number(ev.playStartMs) || 0;
       this.emit({ type: 'first_chunk', tag: ev.tag, firstSoundMs });
       return;
     }
     if (ev.event === 'tts_done' || ev.event === 'tts_error') {
+      this.playbackEcho.done(ev.tag);
       if (this.inHelper > 0) this.inHelper--;
       this._resetWorkerIdleTimer();
       this._itemMeta.delete(ev.tag);
@@ -110,10 +115,12 @@ class PiperTtsService {
       }
       this._wake();
     } else if (ev.event === 'tts_stopped') {
+      this.playbackEcho.stop();
       this.inHelper = 0;
       this._itemMeta.clear();
       this._wake();
     } else if (ev.event === 'helper_down') {
+      this.playbackEcho.stop();
       this.inHelper = 0;
       this._wake();
     }
@@ -267,20 +274,31 @@ class PiperTtsService {
   async _synthesizeOneStream(item, gen) {
     if (!this.helper) return 'fallback';
     const tSynth0 = Date.now();
+    // Preserve Piper's configurable speech rate until Serena has an equivalent control.
+    const serena = item.rate === 1 ? this.serena : null;
     try {
-      await this._ensureWorker(item.rate);
+      if (serena) await serena.prime();
+      else await this._ensureWorker(item.rate);
     } catch (err) {
+      if (serena) {
+        this.logger.warn?.(`[tts-serena] ${err?.message || err}`);
+        return 'fallback';
+      }
       this.logger.warn?.(`[tts-stream] 常驻 piper 预热失败，回退整句 WAV：${err?.message || err}`);
       this.streamMode = false;
       return 'fallback';
     }
-    if (gen !== this.generation || this.stopped || !this.workerState) return 'cancelled';
+    if (gen !== this.generation || this.stopped || (!serena && !this.workerState)) return 'cancelled';
 
     const streamId = `s-${item.tag}`;
     const state = this.workerState;
+    const abort = serena ? new AbortController() : null;
+    this.serenaAbort = abort;
+    const sampleRate = serena?.sampleRate ?? this.sampleRate;
     let startedHelper = false, sentSlices = 0, endedHelper = false, sendChain = Promise.resolve();
 
     const sendSlices = (buf) => {
+      if (gen === this.generation && !this.stopped) this.playbackEcho.append(item.tag, buf, sampleRate);
       for (let off = 0; off < buf.length; off += CHUNK_BYTES) {
         const slice = buf.subarray(off, Math.min(buf.length, off + CHUNK_BYTES));
         sendChain = sendChain.then(() => {
@@ -292,18 +310,36 @@ class PiperTtsService {
     };
 
     sendChain = this.helper.request('speak-pcm-start', {
-      streamId, tag: item.tag, sampleRate: this.sampleRate, channels: 1, bits: 16,
+      streamId, tag: item.tag, sampleRate, channels: 1, bits: 16,
     }, 5000).then(() => { startedHelper = true; this.inHelper++; });
     sendChain.catch(() => {});
 
     let pcmBytes = 0;
     try {
-      const pcmP = this._armLineCollector(state, { quietMs: LINE_QUIET_MS, timeoutMs: Math.min(30_000, 5_000 + item.text.length * 150), onChunk: sendSlices });
-      state.child.stdin.write(item.text + '\n');
-      const r = await pcmP;
-      pcmBytes = r.bytes;
+      if (serena) {
+        // The first model event covers only 80 ms. Buffer 200 ms to absorb early inference gaps.
+        let head = Buffer.alloc(0);
+        const headBytes = sampleRate * 2 / 5;
+        pcmBytes = await serena.stream(item.text, abort.signal, async (chunk) => {
+          if (head) {
+            head = Buffer.concat([head, chunk]);
+            if (head.length < headBytes) return;
+            sendSlices(head);
+            head = null;
+          } else {
+            sendSlices(chunk);
+          }
+          await sendChain;
+        });
+        if (head?.length) sendSlices(head);
+      } else {
+        const pcmP = this._armLineCollector(state, { quietMs: LINE_QUIET_MS, timeoutMs: Math.min(30_000, 5_000 + item.text.length * 150), onChunk: sendSlices });
+        state.child.stdin.write(item.text + '\n');
+        pcmBytes = (await pcmP).bytes;
+      }
       await sendChain;
     } catch (err) {
+      await sendChain.catch(() => {});
       if (gen !== this.generation || this.stopped) return 'cancelled';
       if (!startedHelper) {
         // start 尚未成功（或旧 helper 不支持流式）：用 end 兜底清理并回退 WAV
@@ -316,6 +352,11 @@ class PiperTtsService {
         return 'fallback';
       }
       // start 已成功：尽量用 end 把 C# 会话收尾
+      if (sentSlices === 0) {
+        // Suppress completion for the empty stream before the helper can report it.
+        this._dropDoneTags.add(item.tag);
+        this.logger.warn?.(`[tts-stream] PCM 未播放，回退整句 WAV：${err?.message || err}`);
+      }
       if (!endedHelper) {
         endedHelper = true;
         await this.helper.request('speak-pcm-end', { streamId }, 2000).catch(() => {});
@@ -324,9 +365,9 @@ class PiperTtsService {
         this.logger.warn?.(`[tts-stream] 流式发送中途异常已用 end 收尾：${err?.message || err}`);
         return 'streamed';
       }
-      // 0 字节进入播放器：丢弃这次空会话的 tts_done 事件（inHelper 计数仍由其正常递减），重走整句 WAV
-      this._dropDoneTags.add(item.tag);
       return 'fallback';
+    } finally {
+      this.serenaAbort = null;
     }
 
     if (gen !== this.generation || this.stopped) {
@@ -353,7 +394,11 @@ class PiperTtsService {
     if (this.streamMode) {
       try {
         const helperWarm = this.helper && typeof this.helper.ensureStarted === 'function' ? this.helper.ensureStarted().catch(() => {}) : Promise.resolve();
-        await Promise.all([this._ensureWorker(this.rate), helperWarm]);
+        const engineWarm = this.serena ? this.serena.prime().catch((err) => {
+          this.logger.warn?.(`[tts-serena] ${err?.message || err}`);
+          return this._ensureWorker(this.rate);
+        }) : this._ensureWorker(this.rate);
+        await Promise.all([engineWarm, helperWarm]);
         // 预热 WinMM 音频驱动/会话：走一遍真实 PCM 流链路播 50ms 静音，首句用户语音不再付冷设备初始化
         if (this.helper && this.helper.isRunning && this.helper.isRunning()) {
           const warmTag = '__warmup_audio_' + process.pid;
@@ -433,6 +478,7 @@ class PiperTtsService {
       }
     } finally {
       this.pumping = false;
+      if (this.queue.length && !this.stopped && this.helper) void this._pump();
     }
   }
 
@@ -449,6 +495,7 @@ class PiperTtsService {
     const t0 = Date.now();
     this.generation++;
     this.stopped = true;
+    this.serenaAbort?.abort();
     this.queue.length = 0;
     this._itemMeta.clear();
     const stopTasks = [];
@@ -484,6 +531,7 @@ class PiperTtsService {
 
   async dispose() {
     this.closed = true;
+    this.serena?.dispose();
     await this.stopSpeaking();
     this._killWorker();
     if (this._offHelper) this._offHelper();

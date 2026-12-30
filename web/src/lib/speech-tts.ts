@@ -15,12 +15,15 @@ export function stripMarkdownForSpeech(input: string): string {
   if (!input) return ''
   let text = String(input)
   // 围栏代码块整段略过（不念代码符号）
-  text = text.replace(/```[\s\S]*?```/g, ' ')
+  text = text.replace(/```[\s\S]*?(?:```|$)/g, ' ')
   // 图片转短提示，普通链接保留链接文字丢弃 URL
   text = text.replace(/!\[([^\]]*)\]\([^)]+\)/g, (_m, alt: string) => (alt.trim() ? `图片：${alt.trim()}，` : ''))
   text = text.replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
   // 裸 URL 替换为域名（不念完整路径参数）
-  text = text.replace(/https?:\/\/[^\s<>()]+/g, (u) => hostOf(u) || '')
+  text = text.replace(/https?:\/\/[^\s<>()。，！？；：、]+/g, (url) => {
+    const address = url.replace(/[.!?;,]+$/, '')
+    return hostOf(address) + url.slice(address.length)
+  })
   // 贴纸与 HTML 标签、emoji
   text = text.replace(/\[表情:[^\]]*\]/g, ' ').replace(/<sticker:[^>]*>/gi, ' ').replace(/<\/?[a-zA-Z][^>]*>/g, ' ')
   text = text.replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}]|\u{FE0F}/gu, '')
@@ -56,33 +59,78 @@ function splitLongPiece(piece: string): string[] {
   return out.filter((s) => s.trim().length > 0)
 }
 
-/** 按强句末标点切句，保留切点标点供 TTS 自然停顿；保护小数点与常见英文缩写。 */
+const QUOTE_END = new Map([['“', '”'], ['‘', '’'], ['「', '」'], ['『', '』']])
+const SENTENCE_END = /[。！？!?]/
+const STRUCTURAL_LINE = /^\n[ \t]*(?:\n|#{1,6}\s|[-*+]\s|\d+[.)]\s)/
+const INNER_PAUSE = /[，、；;,：:]/
+const ABBREVIATION_END = /\b(?:e\.g|i\.e|etc|vs|Mr|Ms|Dr|Prof)$/i
+const HIDDEN_MARKDOWN = /```[\s\S]*?(?:```|$)|`[^`\n]*(?:`|(?=\n)|$)|!?\[[^\]\n]*\]\([^\n)]*(?:\)|(?=\n)|$)|https?:\/\/[^\s<>()。，！？；：、]+/g
+
+function speechScanText(raw: string) {
+  // Keep offsets in the original buffer. Markdown stripping can remove arbitrarily many characters.
+  return raw.replace(HIDDEN_MARKDOWN, (match) => {
+    if (/^https?:\/\//.test(match)) {
+      const address = match.replace(/[.!?;,]+$/, '')
+      return ' '.repeat(address.length) + match.slice(address.length)
+    }
+    return ' '.repeat(match.length)
+  })
+}
+
+function isSentenceEnd(text: string, index: number, finished: boolean) {
+  const char = text[index]
+  if (SENTENCE_END.test(char)) return true
+  if (char !== '.' || (!finished && index === text.length - 1)) return false
+  if (index + 1 < text.length && !/[\s”’」』]/.test(text[index + 1])) return false
+  const before = text.slice(Math.max(0, index - 16), index)
+  return !ABBREVIATION_END.test(before) && !/(?:^|\n)[ \t]*\d+$/.test(before)
+}
+
+function speechBreaks(raw: string, finished: boolean) {
+  const text = speechScanText(raw)
+  const cuts: Array<{ end: number; paragraph: boolean }> = []
+  const quotes: string[] = []
+  for (let index = 0; index < text.length; index++) {
+    const char = text[index]
+    const closing = QUOTE_END.get(char)
+    if (closing) quotes.push(closing)
+    if (char === quotes.at(-1)) quotes.pop()
+    if (char === '\n' && quotes.length === 0 && STRUCTURAL_LINE.test(text.slice(index))) {
+      cuts.push({ end: index + 1, paragraph: true })
+      continue
+    }
+    if (!isSentenceEnd(text, index, finished)) continue
+    let end = index + 1
+    while (SENTENCE_END.test(text[end] ?? '')) end++
+    while (quotes.length > 0 && text[end] === quotes.at(-1)) {
+      quotes.pop()
+      end++
+    }
+    if (quotes.length === 0) cuts.push({ end, paragraph: false })
+    index = end - 1
+  }
+  return cuts
+}
+
+function readySpeech(raw: string, paragraph = false) {
+  const clean = stripMarkdownForSpeech(raw).replace(/\n+/g, ' ')
+  return paragraph && clean && !/[。！？.!?；;：:，,][”’」』]*$/.test(clean) ? clean + '。' : clean
+}
+
+function speechChunks(clean: string) {
+  return splitLongPiece(clean).map((part) => part.trim()).filter(Boolean)
+}
+
+/** 在强句末或段落切开，保持句内停顿和原来的标点。 */
 export function splitSpeechSentences(rawText: string): string[] {
-  const cleaned = stripMarkdownForSpeech(rawText).replace(/\n+/g, ' ')
-  if (!cleaned) return []
-  const protectedText = cleaned
-    .replace(/\b(e\.g|i\.e|etc|vs|Mr|Ms|Dr|Prof)\./gi, (m) => m.replace(/\./g, '∯'))
-    .replace(/(\d)\.(\d)/g, '$1∯$2')
-
-  const pieces: string[] = []
-  let start = 0
-  const strong = /[。！？!?；;]|\.(?:\s+|$)/g
-  let m: RegExpExecArray | null
-  while ((m = strong.exec(protectedText))) {
-    const end = m.index + m[0].length
-    pieces.push(protectedText.slice(start, end))
-    start = end
-    while (start < protectedText.length && protectedText[start] === ' ') start++
-    strong.lastIndex = start
+  const result: string[] = []
+  let offset = 0
+  for (const cut of speechBreaks(rawText, true)) {
+    result.push(...speechChunks(readySpeech(rawText.slice(offset, cut.end), cut.paragraph)))
+    offset = cut.end
   }
-  if (start < protectedText.length) pieces.push(protectedText.slice(start))
-
-  const out: string[] = []
-  for (const p of pieces) {
-    const restored = p.replace(/∯/g, '.').trim()
-    if (restored) out.push(...splitLongPiece(restored).map((s) => s.trim()).filter(Boolean))
-  }
-  return out
+  result.push(...speechChunks(readySpeech(rawText.slice(offset))))
+  return result
 }
 
 /** 流式回复增量分句缓冲：攒够最小字数且遇到句末标点才 emit；回复结束时 flush 剩余尾巴。 */
@@ -93,26 +141,28 @@ export class SpeechSentenceBuffer {
   pushDelta(delta: string): string[] {
     if (!this.enabled || !delta) return []
     this.buf += delta
-    // 攒到换行或句末标点且文本够长再切，避免半句被早读
     const emitted: string[] = []
-    for (;;) {
-      const probe = this.buf.slice(0, 600)
-      const re = /[。！？!?；;\n]/g
-      let end = -1
-      let m: RegExpExecArray | null
-      while ((m = re.exec(probe))) {
-        const candEnd = m.index + 1
-        if (probe.slice(0, candEnd).replace(/\s+/g, '').length >= MIN_STREAM_SENTENCE_LEN) { end = candEnd; break }
-      }
-      if (end < 0) break
-      const candidate = this.buf.slice(0, end)
-      this.buf = this.buf.slice(end)
-      emitted.push(...splitLongPiece(stripMarkdownForSpeech(candidate)).map((s) => s.trim()).filter(Boolean))
+    let offset = 0
+    for (const cut of speechBreaks(this.buf, false)) {
+      const clean = readySpeech(this.buf.slice(offset, cut.end), cut.paragraph)
+      if (clean.replace(/\s/g, '').length < MIN_STREAM_SENTENCE_LEN) continue
+      emitted.push(...speechChunks(clean))
+      offset = cut.end
     }
-    // 超长未遇标点（如长列表项）按 120 字切一段先读，防首句等太久
-    if (this.buf.length >= MAX_SENTENCE_LEN * 1.5) {
-      const chunks = splitLongPiece(stripMarkdownForSpeech(this.buf).slice(0, MAX_SENTENCE_LEN))
-      if (chunks[0]) { this.buf = this.buf.slice(chunks[0].length); emitted.push(chunks[0]) }
+    this.buf = this.buf.slice(offset)
+    if (this.buf.length >= MAX_SENTENCE_LEN * 1.5 && readySpeech(this.buf).length >= MAX_SENTENCE_LEN * 1.5) {
+      const visible = speechScanText(this.buf)
+      let boundary = -1
+      for (let index = 0; index < visible.length; index++) {
+        if (!INNER_PAUSE.test(visible[index])) continue
+        const clean = readySpeech(this.buf.slice(0, index + 1))
+        if (clean.length > MAX_SENTENCE_LEN) break
+        if (clean.length >= MAX_SENTENCE_LEN / 2) boundary = index + 1
+      }
+      if (boundary > 0) {
+        emitted.push(readySpeech(this.buf.slice(0, boundary)))
+        this.buf = this.buf.slice(boundary)
+      }
     }
     return emitted
   }
@@ -120,9 +170,7 @@ export class SpeechSentenceBuffer {
   flush(): string[] {
     const rest = this.buf
     this.buf = ''
-    const sentences = splitSpeechSentences(rest)
-    if (sentences.length === 0 && rest.replace(/\s+/g, '').length > 0) return [stripMarkdownForSpeech(rest)].filter(Boolean)
-    return sentences
+    return splitSpeechSentences(rest)
   }
 
   clear(): void {

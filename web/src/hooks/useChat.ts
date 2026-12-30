@@ -16,6 +16,7 @@ import { chatSessionAliveCache } from '@/hooks/sessionAliveCache'
 import { handleSessionEvent } from './chat/sessionEvents'
 import { handleTurnEvent } from './chat/turnEvents'
 import { useExtensionUiStore } from '@/stores/extensionUi'
+import { useSessionStore } from '@/stores/session'
 import {
   flushPersistTurns,
   getChatStore,
@@ -71,6 +72,34 @@ export function handleEventForChannel(sid: string, event: ServerEvent) {
 
   if (handleSessionEvent(sid, event, ch)) return
   handleTurnEvent(sid, event, ch)
+}
+
+/** 分镜接入分支的实时通道，无需切换主窗口的活动会话。 */
+export function useStoryboardChat(sessionId: string) {
+  const sidRef = useRef(sessionId)
+  useChatStore((s) => s.version)
+  const channel = useChatStore.getState().getChannel(sessionId)
+  const activeChannel = { get value() { return getOrCreateChannel(sessionId) } }
+  const commands = createChatCommands({ sidRef, activeChannel, touch, onEvent: handleEventForChannel })
+
+  useEffect(() => {
+    cancelPendingDisconnect(sessionId)
+    connectChannel(sessionId, handleEventForChannel)
+    return () => {
+      if (useSessionStore.getState().sessionId !== sessionId) scheduleDisconnect(sessionId)
+    }
+  }, [sessionId])
+
+  return {
+    currentTurn: channel?.currentTurn ?? null,
+    connected: channel?.connected ?? false,
+    streaming: channel?.isStreaming ?? false,
+    awaitingUser: channel?.isAwaitingUser ?? false,
+    error: channel?.error ?? null,
+    send: commands.send,
+    cancel: commands.cancel,
+    reconnect: commands.reconnect,
+  }
 }
 
 // ── useChat hook ───────────────────────────────────────────

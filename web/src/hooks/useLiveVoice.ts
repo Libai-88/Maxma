@@ -146,7 +146,7 @@ export function useLiveVoice({ chat }: { sessionId?: string; chat: LiveChatPort 
     let stream: MediaStream
     try {
       stream = await navigator.mediaDevices.getUserMedia({
-        audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+        audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: false },
       })
     } catch (err) {
       if (mountedRef.current && sessionKeyRef.current === key) setErrorMessage(micErrorText(err))
@@ -443,7 +443,7 @@ export function useLiveVoice({ chat }: { sessionId?: string; chat: LiveChatPort 
           stop()
         } else if (ev.state === 'listening') {
           if (micOpenRef.current) setPhase('listening')
-          if (ev.reason === 'empty-transcript') setPartialText('')
+          if (ev.reason === 'empty-transcript' || ev.reason === 'echo') setPartialText('')
         } else if (ev.state === 'speaking') setPhase('speaking')
         else if (ev.state === 'thinking') setPhase('thinking')
         else if (ev.state === 'transcribing') setPhase('transcribing')

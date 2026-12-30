@@ -3,7 +3,7 @@ import test from 'node:test';
 
 import { LiveVoiceSession, textSimilarity } from '../electron/voice-live-session.cjs';
 
-test('播报期 <300ms 短噪声不打断，≥300ms 持续人声立即打断并回到 listening', () => {
+test('音量只开启识别，确认插话以后才离开播报态', () => {
   const events = [];
   const s = new LiveVoiceSession({ onEvent: (e) => events.push(e) });
   s.start();
@@ -14,6 +14,9 @@ test('播报期 <300ms 短噪声不打断，≥300ms 持续人声立即打断并
   for (let i = 0; i < 14; i++) s.pushBargeInFrame(true, 20);
   assert.equal(s.state, 'speaking');
   assert.equal(s.pushBargeInFrame(true, 20), true); // 第 15 块 = 300ms
+  assert.equal(s.state, 'speaking');
+  assert.equal(events.some((e) => e.type === 'interrupt'), false);
+  assert.equal(s.confirmBargeIn(), true);
   assert.equal(s.state, 'listening');
   assert.ok(events.some((e) => e.type === 'interrupt' && e.reason === 'barge-in'));
 });

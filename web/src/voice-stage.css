@@ -1,3 +1,17 @@
+.voice-stage-host {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+}
+
+.voice-stage-host[data-presence-state=closed] {
+  pointer-events: none;
+}
+
+.voice-stage-host[data-presence-state=closed] .voice-stage {
+  animation: voice-console-out 170ms cubic-bezier(.42,0,.62,1) both;
+}
+
 .voice-stage {
   --voice-paper: #f5f0e6;
   --voice-sheet: #fcf9f0;
@@ -202,6 +216,18 @@
   clip-path: polygon(0 0, 100% 0, 50% 100%);
 }
 
+.voice-stage-registration {
+  position: absolute;
+  right: -4px;
+  top: calc(50% - 3px);
+  width: 7px;
+  height: 7px;
+  background: var(--voice-red);
+  opacity: 0;
+  pointer-events: none;
+  animation: voice-register 420ms cubic-bezier(.18,.83,.25,1) both;
+}
+
 .voice-stage-cut {
   position: absolute;
   z-index: 1;
@@ -271,7 +297,18 @@
 }
 
 .voice-stage-final {
-  animation: voice-type-settle 250ms cubic-bezier(.2, .78, .25, 1) both;
+  animation: voice-type-settle 270ms cubic-bezier(.2, .78, .25, 1) both;
+}
+
+.voice-stage-transcript:has(.voice-stage-final)::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 -1px;
+  height: 1px;
+  background: var(--voice-blue);
+  transform-origin: left;
+  opacity: 0;
+  animation: voice-ink-lock 360ms cubic-bezier(.17,.81,.22,1) both;
 }
 
 .voice-stage-hint {
@@ -381,14 +418,23 @@
   background: #182d7a;
 }
 
+.voice-stage-context-action {
+  animation: voice-context-in 210ms cubic-bezier(.18,.78,.25,1) both;
+}
+
 @keyframes voice-console-in {
   from { opacity: 0; transform: translateY(7px); }
   to { opacity: 1; transform: translateY(0); }
 }
 
+@keyframes voice-console-out {
+  from { transform: translateY(0); }
+  to { transform: translateY(6px); }
+}
+
 @keyframes voice-type-settle {
-  from { opacity: .52; transform: translateY(3px); }
-  to { opacity: 1; transform: translateY(0); }
+  from { opacity: .55; transform: translateY(.11em); clip-path: inset(0 0 .1em); }
+  to { opacity: 1; transform: translateY(0); clip-path: inset(0); }
 }
 
 @keyframes voice-action-seat {
@@ -402,8 +448,25 @@
   100% { opacity: 0; transform: scaleX(1.4); }
 }
 
+@keyframes voice-register {
+  0% { opacity: 0; transform: rotate(45deg) scale(.4); }
+  28% { opacity: 1; transform: rotate(45deg) scale(1); }
+  100% { opacity: 0; transform: rotate(45deg) scale(.85); }
+}
+
+@keyframes voice-ink-lock {
+  0% { opacity: .8; transform: scaleX(.08); }
+  70% { opacity: .72; transform: scaleX(1); }
+  100% { opacity: 0; transform: scaleX(1); }
+}
+
+@keyframes voice-context-in {
+  from { opacity: 0; transform: translateX(-4px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .voice-stage, .voice-stage * {
+  .voice-stage, .voice-stage *, .voice-stage-host, .voice-stage-host[data-presence-state=closed] .voice-stage {
     animation: none;
     transition: none;
   }

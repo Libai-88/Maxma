@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, useCallback, useLayoutEffect, type KeyboardEvent as ReactKeyboardEvent } from 'react'
-import { ArrowDown, Copy, Pencil, Pin, RefreshCw, Undo2, Volume2, Square, MessageSquareQuote } from 'lucide-react'
+import { ArrowDown, Copy, Film, Pencil, Pin, RefreshCw, Undo2, Volume2, Square, MessageSquareQuote } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
 import type { Step } from '@/components/ui/tool-steps'
@@ -12,6 +12,7 @@ import { useTtsRuntime, stopSpeaking, speakText } from '@/hooks/useTts'
 import { useSetting } from '@/hooks/useSetting'
 import { chatSessionAliveCache, type ScrollAnchor } from '@/hooks/sessionAliveCache'
 import { findTurnAtLine } from '@/lib/conversationScroll'
+import type { StoryboardSeed } from '@/lib/conversationStoryboard'
 import type { ChatTurn, ToolCall, TurnEvent } from '@/types'
 import type { ParsedRef } from '@/utils/references'
 import { cn } from '@/lib/utils'
@@ -80,6 +81,7 @@ export interface ChatWindowProps {
   onLoadEarlier?: () => void | Promise<void>
   dockedInteractionId?: string | null
   dockedPlanId?: string | null
+  onStoryboard?: (seed: StoryboardSeed) => void
 }
 
 function activityOf(events: TurnEvent[]): Activity {
@@ -112,6 +114,7 @@ function TurnBlock({
   onPlanRespond,
   dockedInteractionId,
   dockedPlanId,
+  onStoryboard,
 }: {
   turn: ChatTurn
   isLast: boolean
@@ -125,6 +128,7 @@ function TurnBlock({
   onPlanRespond?: ChatWindowProps['onPlanRespond']
   dockedInteractionId?: string | null
   dockedPlanId?: string | null
+  onStoryboard?: () => void
 }) {  const speaking = useTtsRuntime((s) => s.speaking)
   const isKanna = useFrontendStore((state) => state.frontend === 'kanna')
   const activityGroups = groupTurnActivity(turn.events, { hideThinking })
@@ -170,6 +174,11 @@ function TurnBlock({
     >
       {turn.userMessage && (
         <div data-conversation-landmark="prompt" tabIndex={-1} className="flex items-start justify-end gap-2">
+          {onStoryboard && !live && (
+            <Button variant="ghost" size="icon-sm" aria-label="从此消息打开分镜" title="从此消息打开分镜" onClick={onStoryboard} className="shrink-0 opacity-0 group-hover/turn:opacity-100 focus-visible:opacity-100 max-sm:opacity-100">
+              <Film />
+            </Button>
+          )}
           <div
             className={cn(
               'max-w-[78%] break-words rounded-lg border border-[var(--nd-rule)] px-4 py-3 text-body leading-relaxed text-foreground',
@@ -381,6 +390,7 @@ export function ChatWindow(props: ChatWindowProps) {  const { sessionId, turns, 
   const followedTop = useRef<number | null>(null)
   const [pinned, setPinned] = useState(true)
   const merged = useMemo(() => [...turns, ...(currentTurn ? [currentTurn] : [])], [turns, currentTurn])
+  const promptCount = useMemo(() => merged.reduce((count, turn) => count + Number(Boolean(turn.userMessage)), 0), [merged])
   /** 离开底部那一刻的条数。之后变多，说明脚下还有用户没看见的内容。 */
   const leftAtRef = useRef(merged.length)
   const setFollowing = useCallback((next: boolean) => {
@@ -733,6 +743,10 @@ export function ChatWindow(props: ChatWindowProps) {  const { sessionId, turns, 
               onPlanRespond={onPlanRespond}
               dockedInteractionId={dockedInteractionId}
               dockedPlanId={dockedPlanId}
+              onStoryboard={props.onStoryboard ? () => {
+                const laterPrompts = i === merged.length - 1 ? 0 : promptCount - merged.slice(0, i + 1).filter((item) => item.userMessage).length
+                props.onStoryboard?.({ text: turn.userMessage, laterPrompts })
+              } : undefined}
             />
           ))}
           {isStreaming && !currentTurn?.finalAnswer && (

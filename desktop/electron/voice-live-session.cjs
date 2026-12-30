@@ -1,14 +1,13 @@
 /**
  * voice-live-session.cjs — 实时语音对话状态机（纯逻辑，供主进程或渲染层驱动）。
  *
- * 防误打断：朗读/思考期必须连续有声 ≥300ms（15 个 20ms 块）才确认真人插话。
- * 180ms 时键盘敲击、椅子摩擦、环境噪音常被当成插话，把正在播报的回答打断成半句。
+ * 播报期的音量门槛只开启试听；主进程在识别并排除回声后才确认打断。
  * 防自循环：当前播放句/刚播完句与识别结果去标点后相似度 >0.75 判为回声丢弃。
  * 「停止」词：进入 paused，不再自动开麦，直到用户显式 resume/start。
  */
 'use strict';
 
-const STOP_WORD_RE = /^(停止|请停止|请立即停止|请立即停止播放|立即停止播放|停止播放|停止朗读|停下来|停下|别说了|暂停|暂停播放|取消播放|stop)[。！!.，,，\s]*$/i;
+const STOP_WORD_RE = /^(停|停止|请停止|请立即停止|请立即停止播放|立即停止播放|停止播放|停止朗读|停下来|停下|别说了|暂停|暂停播放|取消播放|stop)[。！!.，,，\s]*$/i;
 const DEFAULT_STOP_SET = /(停止|停下来|停下|别说了)/;
 const STOP_CANONICAL = ['停止', '请停止', '请立即停止', '请立即停止播放', '立即停止播放', '停止播放', '停止朗读', '停下来', '停下', '暂停', '暂停播放', '别说了'];
 
@@ -43,6 +42,7 @@ class LiveVoiceSession {
   constructor(opts = {}) {
     this.opts = {
       bargeInMinMs: opts.bargeInMinMs ?? 300,
+      bargeInDecayMs: opts.bargeInDecayMs ?? Infinity,
       echoThreshold: opts.echoThreshold ?? 0.75,
       echoWindowMs: opts.echoWindowMs ?? 1500,
       strictStopPhrase: opts.strictStopPhrase ?? true,
@@ -86,17 +86,23 @@ class LiveVoiceSession {
     this._setState('listening');
   }
 
-  /** 播报/思考期喂入人声能量判断（每个音频块调用一次，blockMs 默认 20ms）。返回是否触发打断。 */
+  /** 音量门槛只决定何时把一段音频交给识别。 */
   pushBargeInFrame(isLoud, blockMs = 20) {
     if (this.state !== 'speaking' && this.state !== 'thinking') { this.bargeMs = 0; return false; }
-    this.bargeMs = isLoud ? this.bargeMs + blockMs : 0;
+    this.bargeMs = isLoud ? this.bargeMs + blockMs : Math.max(0, this.bargeMs - this.opts.bargeInDecayMs);
     if (this.bargeMs >= this.opts.bargeInMinMs) {
       this.bargeMs = 0;
-      this.emit({ type: 'interrupt', reason: 'barge-in' });
-      this._setState('listening');
       return true;
     }
     return false;
+  }
+
+  confirmBargeIn() {
+    if (this.state !== 'speaking' && this.state !== 'thinking') return false;
+    this.bargeMs = 0;
+    this.emit({ type: 'interrupt', reason: 'barge-in' });
+    this._setState('listening');
+    return true;
   }
 
   setBusy(busy) {
@@ -143,15 +149,14 @@ class LiveVoiceSession {
     const t = String(text || '').trim();
     if (!t) return { action: 'ignore', reason: 'empty' };
 
+    if (this.isEcho(t)) {
+      return { action: 'ignore', text: t, reason: 'echo' };
+    }
     if (this.isStopPhrase(t)) {
       this.bargeMs = 0;
       this.emit({ type: 'interrupt', reason: 'stop-word' });
       this._setState('paused');
       return { action: 'stop', text: t, reason: 'stop-word' };
-    }
-    if (this.isEcho(t)) {
-      // 丢弃回声后保持原状态（若正在朗读则继续朗读，若刚播完回到 listening）
-      return { action: 'ignore', text: t, reason: 'echo' };
     }
     this.bargeMs = 0;
     this._setState('thinking');

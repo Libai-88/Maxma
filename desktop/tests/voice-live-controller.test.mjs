@@ -14,8 +14,8 @@ function makeFakeSession(sessionKey) {
     vad: {
       pushes: [],
       room: { limit: 380 * 380 },
-      push(b) { this.pushes.push(b.length); },
-      resetSegment() { this.resetCount = (this.resetCount || 0) + 1; },
+      push(b) { this.pushes.push(b.length); this.active = true; },
+      resetSegment() { this.resetCount = (this.resetCount || 0) + 1; this.active = false; },
       cancel() {},
     },
     pushed,
@@ -44,27 +44,72 @@ function setup() {
 const loudBlock = () => { const b = Buffer.alloc(960 * 2); for (let i = 0; i < 960; i++) b.writeInt16LE(8000, i * 2); return b; };
 const quietBlock = () => Buffer.alloc(960 * 2);
 
-test('实时 barge-in：播报期 <300ms 噪声不打断，≥300ms 人声打断且主进程直接停 TTS 并带打断事件', async () => {
+test('实时插话：持续有声只启动识别，回声保留播报，真人句子使主进程停 TTS', async () => {
   const { live, s, events, ttsCalls } = setup();
   const r = await live.start({}, { sessionKey: 'live-t1', sampleRate: 48000 }, (_evt, o) => { s.sessionKey = o.sessionKey; return { ok: true }; });
   assert.equal(r.ok, true);
   ttsCalls.stop = 0; // 清零启动清理时的旧朗读停声调用，只统计本次播报期打断
   live.onSpeakText('live-t1', '这是一句正在朗读的长回复。');
 
-  for (let i = 0; i < 14; i++) live.pushPcm(s, loudBlock()); // 280ms
-  assert.equal(ttsCalls.stop, 0, '280ms 噪声不得打断');
+  for (let i = 0; i < 5; i++) live.pushPcm(s, loudBlock());
+  assert.equal(ttsCalls.stop, 0, '短促噪声不得打断');
   assert.equal(s.vad.pushes.length, 0, '播报期未确认插话前不向主 VAD 灌入回声');
-  live.pushPcm(s, quietBlock());
-  for (let i = 0; i < 14; i++) live.pushPcm(s, loudBlock()); // 重置后再累计 280ms
+  for (let i = 0; i < 5; i++) live.pushPcm(s, quietBlock());
+  for (let i = 0; i < 5; i++) live.pushPcm(s, loudBlock());
   assert.equal(ttsCalls.stop, 0);
-  live.pushPcm(s, loudBlock()); // 累计 300ms ≥300ms
+  live.pushPcm(s, loudBlock()); // 120ms 持续有声仅开启识别
 
+  assert.equal(ttsCalls.stop, 0, '连续有声仍可能来自扬声器');
+  assert.equal(live.getState('live-t1').state, 'speaking');
+  assert.ok(s.vad.pushes.length >= 6, '候选音频保留开头');
+  const candidate = s.bargeCandidate;
+  for (const [sample, usable, reason] of [['正在朗读', true, 'echo'], ['嗯', true, 'probe'], ['', false, 'probe']]) {
+    const result = await live.handleTranscript(s, sample, usable, '', { bargeCandidate: candidate });
+    assert.equal(result.reason, reason);
+    assert.equal(ttsCalls.stop, 0);
+    assert.equal(live.getState('live-t1').state, 'speaking');
+  }
+  const actual = await live.handleTranscript(s, '换一个例子吧', true, '', { bargeCandidate: candidate });
+  assert.equal(actual.action, 'send');
   assert.equal(ttsCalls.stop, 1, '确认真人插话后主进程立即停 TTS');
-  assert.equal(live.getState('live-t1').state, 'listening');
+  assert.equal(live.getState('live-t1').state, 'thinking');
   assert.equal(live.getState('live-t1').stats.bargeInCount, 1);
   assert.ok(events.some((e) => e.liveInterrupt === true && e.state === 'listening'), '广播打断事件供渲染层 cancel 旧回合');
-  assert.ok(s.vad.pushes.length >= 10, '插话环形缓冲回灌给主 VAD 防吞首字');
   await live.stopAll();
+});
+
+test('插话在流式识别期间停播一次，句中停顿保持拾音，只有完整句才发送', async () => {
+  const { live, s, events, ttsCalls } = setup();
+  await live.start({}, { sessionKey: 'live-t1' }, () => ({ ok: true }));
+  ttsCalls.stop = 0;
+  live.onSpeakText('live-t1', '接下来把这份材料分成三个部分，先回顾背景。');
+  for (let i = 0; i < 6; i++) live.pushPcm(s, loudBlock());
+  for (const partial of ['嗯啊', '这份才料', '分成三个部分', '请帮']) live.handleBargePartial(s, partial);
+  assert.equal(ttsCalls.stop, 0);
+  live.handleBargePartial(s, '请帮我换');
+  assert.equal(ttsCalls.stop, 1);
+  assert.equal(live.getState('live-t1').state, 'listening');
+  assert.equal(s.bargeCandidate.confirmed, true);
+  for (let i = 0; i < 27; i++) live.pushPcm(s, quietBlock());
+  live.handleBargePartial(s, '请帮我换一个例子');
+  assert.equal(events.filter(e => e.liveAction === 'send').length, 0);
+  assert.equal(ttsCalls.stop, 1);
+  const final = await live.handleTranscript(s, '请帮我换一个例子。', true, '', { bargeCandidate: s.bargeCandidate });
+  assert.equal(final.action, 'send');
+  assert.equal(events.filter(e => e.liveAction === 'send').length, 1);
+  assert.equal(ttsCalls.stop, 1);
+});
+
+test('匹配到扬声器且没有前景人声时，不把带错字的回声当作插话', async () => {
+  const { live, s, events, ttsCalls } = setup();
+  await live.start({}, { sessionKey: 'live-t1' }, () => ({ ok: true }));
+  ttsCalls.stop = 0;
+  live.onSpeakText('live-t1', '等一下会有字幕。接下来先看左边。');
+  s.bargeCandidate = { spoken: ['等一下会有字幕。接下来先看左边。'], heardPlayback: true };
+  for (const text of ['等一下', '重心', '重心那个脑袋', '重心那个脑袋不停']) live.handleBargePartial(s, text);
+  assert.equal((await live.handleTranscript(s, '重心那个脑袋不停', true, '', { bargeCandidate: s.bargeCandidate })).reason, 'probe');
+  assert.equal(ttsCalls.stop, 0);
+  assert.ok(!events.some(event => event.liveAction === 'send'));
 });
 
 test('防自循环：播报中返回与朗读句高相似文本判回声忽略且不发送；普通新指令正常 send', async () => {
@@ -80,6 +125,34 @@ test('防自循环：播报中返回与朗读句高相似文本判回声忽略�
   assert.equal(fresh.action, 'send');
   assert.equal(live.getState('live-t1').state, 'thinking');
   assert.ok(events.some((e) => e.kind === 'final' && e.liveAction === 'ignore' && e.reason === 'echo'));
+  await live.stopAll();
+});
+
+test('播报里读到「停止」以及跨句回声时保持播报；真实停止指令才关麦', async () => {
+  const { live, s, ttsCalls } = setup();
+  await live.start({}, { sessionKey: 'live-t1' }, () => ({ ok: true }));
+  ttsCalls.stop = 0;
+  live.onSpeakText('live-t1', '先按暂停再检查设置。');
+  live.onSpeakText('live-t1', '最后按保存确认。');
+  for (const echo of ['暂停', '检查设置最后按保存']) {
+    assert.equal((await live.handleTranscript(s, echo, true, '')).reason, 'echo');
+    assert.equal(ttsCalls.stop, 0);
+  }
+  assert.equal((await live.handleTranscript(s, '请立即停止', true, '')).action, 'stop');
+  assert.equal(live.getState('live-t1').state, 'paused');
+  assert.equal(ttsCalls.stop, 1);
+  await live.stopAll();
+});
+
+test('积压的朗读队列不会覆盖正在播放的回声参照', async () => {
+  const { live, s, ttsCalls } = setup();
+  await live.start({}, { sessionKey: 'live-t1' }, () => ({ ok: true }));
+  ttsCalls.stop = 0;
+  live.onSpeakText('live-t1', '本句正在从扬声器播放', 'audible');
+  for (let i = 0; i < 10; i++) live.onSpeakText('live-t1', `后续句子 ${i}`, `pending-${i}`);
+  live.onTtsEvent({ type: 'first_chunk', tag: 'audible' });
+  assert.equal((await live.handleTranscript(s, '正在从扬声器播放', true, '')).reason, 'echo');
+  assert.equal(ttsCalls.stop, 0);
   await live.stopAll();
 });
 

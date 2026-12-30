@@ -30,6 +30,7 @@ function InputTrack({ level, enabled }: { level: number; enabled: boolean }) {
     if (!canvas || !context) return
 
     const media = window.matchMedia('(prefers-reduced-motion: reduce)')
+    const sampleMs = 32
     const history = new Float32Array(144)
     let cursor = 0
     let frame = 0
@@ -37,6 +38,8 @@ function InputTrack({ level, enabled }: { level: number; enabled: boolean }) {
     let height = 0
     let lastSampleAt = 0
     let lastSignalAt = 0
+    let lastFrameAt = 0
+    let travel = 0
     let smooth = 0
     let wasEnabled = false
 
@@ -48,14 +51,28 @@ function InputTrack({ level, enabled }: { level: number; enabled: boolean }) {
       if (input.enabled && !wasEnabled) {
         history.fill(0)
         smooth = 0
+        lastSampleAt = now
+        travel = 0
       }
       wasEnabled = input.enabled
-      smooth += (target - smooth) * (target > smooth ? 0.62 : 0.28)
+      const step = Math.min(64, now - lastFrameAt)
+      lastFrameAt = now
+      smooth += (target - smooth) * (1 - Math.exp(-step / (target > smooth ? 28 : 70)))
       if (target > 0.015) lastSignalAt = now
-      if (input.enabled && now - lastSampleAt >= 32) {
-        history[cursor] = smooth
-        cursor = (cursor + 1) % history.length
-        lastSampleAt = now
+      if (input.enabled) {
+        const elapsed = now - lastSampleAt
+        if (elapsed >= sampleMs) {
+          // If painting slept during silence, zero-fill the gap rather than stretching the last sound.
+          const advances = Math.min(history.length, Math.floor(elapsed / sampleMs))
+          for (let i = 1; i < advances; i++) {
+            history[cursor] = 0
+            cursor = (cursor + 1) % history.length
+          }
+          history[cursor] = smooth
+          cursor = (cursor + 1) % history.length
+          lastSampleAt = now - elapsed % sampleMs
+        }
+        travel = (now - lastSampleAt) / sampleMs
       }
 
       context.clearRect(0, 0, width, height)
@@ -64,7 +81,10 @@ function InputTrack({ level, enabled }: { level: number; enabled: boolean }) {
       const axis = height / 2
       const amplitudeAt = (slot: number) => {
         if (reduced) return slot >= Math.floor(slots * (1 - target)) ? target : 0
-        return history[(cursor - slots + slot + history.length) % history.length]
+        if (slot === slots - 1 && input.enabled) return smooth
+        const index = (cursor - slots + slot + history.length) % history.length
+        const previous = history[(index - 1 + history.length) % history.length]
+        return history[index] + (previous - history[index]) * travel
       }
 
       context.beginPath()
@@ -186,6 +206,7 @@ export function VoiceStage({
             <div className="voice-stage-score">
               <InputTrack level={inputLevel} enabled={micOn} />
               <i className="voice-stage-playhead" aria-hidden="true" />
+              {transcriptId > 0 && !partialText && <i key={transcriptId} className="voice-stage-registration" aria-hidden="true" />}
             </div>
             {interruptCount > 0 && <i key={interruptCount} className="voice-stage-cut" aria-hidden="true" />}
           </div>
@@ -226,8 +247,8 @@ export function VoiceStage({
       </div>
 
       <footer className="voice-stage-actions">
-        {busy && <button type="button" className="voice-stage-button" onClick={onInterrupt}><Hand size={15} />打断 <kbd>Esc</kbd></button>}
-        {phase === 'paused' && <button type="button" className="voice-stage-button" onClick={onResume}><Play size={15} />继续聆听</button>}
+        {busy && <button type="button" className="voice-stage-button voice-stage-context-action" onClick={onInterrupt}><Hand size={15} />打断 <kbd>Esc</kbd></button>}
+        {phase === 'paused' && <button type="button" className="voice-stage-button voice-stage-context-action" onClick={onResume}><Play size={15} />继续聆听</button>}
         <button type="button" className="voice-stage-button voice-stage-stop" onClick={onStop}>
           <Square size={13} />{phase === 'warming' ? '取消启动' : '结束语音'}
         </button>

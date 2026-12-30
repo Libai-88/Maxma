@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Hand, Maximize, Mic, MicOff, Play, Square } from 'lucide-react'
 import { useLiveVoice, type LiveChatPort } from '../../hooks/useLiveVoice'
 import { VoiceStage } from './VoiceStage'
+import { Presence } from '@/components/ui/presence'
 
 const PHASE_TEXT: Record<string, string> = {
   idle: '实时语音未开启',
@@ -10,7 +11,7 @@ const PHASE_TEXT: Record<string, string> = {
   transcribing: '正在识别…',
   executing: '正在执行桌面操作',
   thinking: '正在思考，可随时插话',
-  speaking: '正在朗读，开口或点按钮可打断',
+  speaking: '正在朗读，识别到插话后会让出',
   paused: '已暂停（说了“停止”）',
 }
 
@@ -140,7 +141,7 @@ export function LiveVoiceBar({ chat, sessionId }: { chat: LiveChatPort; sessionI
       )}
       {live.errorMessage && <div role="status" className="mt-1 text-caption text-destructive">{live.errorMessage}</div>}
     </div>
-    {live.phase !== 'idle' && stage && (
+    <Presence open={live.phase !== 'idle' && stage} duration={170} className="voice-stage-host">
       <VoiceStage
         phase={live.phase}
         inputLevel={live.inputLevel}
@@ -156,7 +157,7 @@ export function LiveVoiceBar({ chat, sessionId }: { chat: LiveChatPort; sessionI
         onInterrupt={live.interrupt}
         onResume={() => { void live.resume() }}
       />
-    )}
+    </Presence>
     </>
   )
 }

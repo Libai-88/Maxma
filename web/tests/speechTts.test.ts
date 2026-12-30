@@ -46,4 +46,34 @@ describe('朗读 Markdown 清洗与分句', () => {
     expect(b2.clear()).toBeUndefined()
     expect(b2.pushDelta('不再输出。')).toEqual([])
   })
+
+  it('流式排版换行与分号不截断一句话，等引号合拢再读', () => {
+    const buffer = new SpeechSentenceBuffer()
+    expect(buffer.pushDelta('我先核对这个版本，\n再告诉你具体哪里有变化；')).toEqual([])
+    expect(buffer.pushDelta('最后补一句：“你可以随时停下来问我。')).toEqual([])
+    expect(buffer.pushDelta('”')).toEqual(['我先核对这个版本，再告诉你具体哪里有变化；最后补一句：“你可以随时停下来问我。”'])
+  })
+
+  it('代码围栏跨增量时不会念出其中的句号、问号或命令', () => {
+    const buffer = new SpeechSentenceBuffer()
+    expect(buffer.pushDelta('我准备先看一下。\n```js\nconsole.log("要念代码吗？");')).toEqual(['我准备先看一下。'])
+    expect(buffer.pushDelta('\n```\n检查完我再告诉你结果。')).toEqual(['检查完我再告诉你结果。'])
+    expect(buffer.flush()).toEqual([])
+  })
+
+  it('数字、缩写与链接不切错，段落自己有停顿', () => {
+    expect(splitSpeechSentences('请访问 https://example.com/help。版本是 3.14。\n\n还有一件事'))
+      .toEqual(['请访问 example.com。', '版本是 3.14。', '还有一件事'])
+    expect(splitSpeechSentences('先看这里的第一点\n\n再看另外一件事'))
+      .toEqual(['先看这里的第一点。', '再看另外一件事'])
+  })
+
+  it('超长增量在清洗后仍按原始位置消费，避免重复朗读或吞掉尾巴', () => {
+    const buffer = new SpeechSentenceBuffer()
+    const prefix = '这是一段可以连贯朗读的中文内容'.repeat(6)
+    const suffix = '这是后面应该只读一次的内容'.repeat(8)
+    const first = buffer.pushDelta(`**${prefix}**，${suffix}`)
+    expect(first).toEqual([`${prefix}，`])
+    expect(buffer.flush()).toEqual([suffix])
+  })
 })

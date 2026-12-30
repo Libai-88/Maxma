@@ -10,7 +10,9 @@ const { SpeechVad, wave, resamplePcmTo16k } = require('./voice-vad.cjs');
 const { WhisperService } = require('./voice-whisper.cjs');
 const { HelperClient } = require('./desktop-helper-client.cjs');
 const { PiperTtsService } = require('./voice-tts.cjs');
+const { createSerenaSource } = require('./voice-serena.cjs');
 const { createLiveController } = require('./voice-live-controller.cjs');
+const { STOP_WORD_RE } = require('./voice-live-session.cjs');
 const { resolvePerfLogFile, appendRealtimePerfFile } = require('./realtime-perf-log.cjs');
 const { createSherpaBridge, selfTestSherpaModel, modelMatchesEngine } = require('./voice-asr-sherpa.cjs');
 const { getModelsStatus, verifyModelIntegrity, downloadModel } = require('./voice-model-downloader.cjs');
@@ -56,33 +58,14 @@ function upsamplePcm(pcm, fromRate, toRate) {
   return out;
 }
 
-// —— 流式短句判停（P1）——
-// 实测（本机 paraformer-zh-en-stream，逐 20ms 块喂真实 wav，见 .tmp-asr-endpoint-probe 记录）：
-// partial 约每 430ms 更新一次，end() 收尾只要 60~90ms；live 里真正在等的是 VAD 的 400ms 暂停窗。
-// 对「短句、partial 已短到能看出说完了」的句子把它收到 240ms（省约 160ms/句）；
-// 条件不满足（长句、partial 很少、结尾像没说完）一律不动，宁可多等也不把一句话切成两半。
-const SHORT_PAUSE_BLOCKS = 12;       // 240ms
-const SHORT_MAX_SPEECH_MS = 2000;    // 句中累计时长上限
-const SHORT_MAX_PARTIAL_CHARS = 12;  // partial 去标点后的字数上限
-// 悬垂词：中文里这些字/词收尾，下一拍大概率还有后文（"打开机"可能是"打开机事本"）。
-const HANGING_TAIL = /(的|了|和|跟|与|及|把|被|对|向|给|在|到|从|是|就是|然后|但是|不过|而且|因为|所以|如果|要是|那个|这个|一个|个|一|两|三|请|帮我|将|再|先|我|你|他|她|它|们|这|那|哪|什么|怎么|为什么|能|要|会|可|应该|想|让|叫|下|上|里|着|过|得|地)$/;
-// 以动词原形收尾（"帮我打开"、"把它关掉"…）：动作已经说了、宾语还没说，绝不能当作句尾。
-const HANGING_VERB = /(打开|开启|关闭|关掉|切到|切换到|切回|移动到|复制到|粘贴到|搜索|查找|输入|删除|卸载|安装|滚动|翻到|回到|下载|上传|播放|暂停)$/;
-
-/**
- * 判停窗自适应（纯函数，便于单测）：返回当前这一拍该用的暂停块数。
- * 只有「流式引擎 + live + 短句 + partial 短且不是悬垂词」才缩短；其余原样返回 baseBlocks。
- */
-function pickPauseBlocks({ vad, baseBlocks, streamLive, partialText }) {
-  const base = Number(baseBlocks) > 0 ? Number(baseBlocks) : 20;
-  if (!streamLive) return base;
-  const partsLen = vad && Array.isArray(vad.parts) ? vad.parts.length : 0;
-  const blockMs = vad && vad.opts && Number(vad.opts.blockMs) > 0 ? Number(vad.opts.blockMs) : 20;
-  if (partsLen * blockMs > SHORT_MAX_SPEECH_MS) return base;
-  const text = String(partialText || '').replace(/[\s，。！？、；：,.!?;:"'“”‘’（）()【】\[\]《》<>…—\-]/g, '');
-  if (!text || text.length > SHORT_MAX_PARTIAL_CHARS) return base;
-  if (HANGING_TAIL.test(text) || HANGING_VERB.test(text)) return base;
-  return Math.min(base, SHORT_PAUSE_BLOCKS);
+// Normal conversation gets a full second to resume after a natural pause.
+const LIVE_PAUSE_BLOCKS = 50;
+const BARGE_CONTINUATION_BLOCKS = 80;
+function pickPauseBlocks({ baseBlocks, streamLive, partialText, probing, yielded }) {
+  const base = Number(baseBlocks) > 0 ? Number(baseBlocks) : LIVE_PAUSE_BLOCKS;
+  if (yielded) return Math.max(base, BARGE_CONTINUATION_BLOCKS);
+  if (!streamLive || probing || !STOP_WORD_RE.test(String(partialText || '').trim())) return base;
+  return Math.min(base, 34);
 }
 
 function createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, logger = console, powerMonitor = null, getWindows = () => [], dataDir = null, perfLogFile = null }) {
@@ -95,7 +78,8 @@ function createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, logger =
   const helperExe = path.join(bundleDir, 'helper', 'desktop-helper.exe');
   const whisper = new WhisperService({ whisperDir, logger });
   const ttsHelper = new HelperClient({ exePath: helperExe, ttsOnly: true, logger });
-  const tts = new PiperTtsService({ ttsDir, helperClient: ttsHelper, logger });
+  const serena = enabled ? createSerenaSource(dataDir, logger) : null;
+  const tts = new PiperTtsService({ ttsDir, helperClient: ttsHelper, serena, logger });
   if (enabled && tts.available()) void tts.warmup().catch(() => {});
   const sherpaBridge = createSherpaBridge({ bundleDir, dataDir, logger });
   void sherpaBridge.prewarm().catch(() => {});
@@ -188,25 +172,26 @@ function createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, logger =
       levelAt: -Infinity,
       vad: null,
     };
-    const basePauseBlocks = Number(opts.pauseBlocks) > 0 ? Number(opts.pauseBlocks) : (useSherpaStream ? 20 : (opts.mode === 'live' ? 38 : 40));
-    // 流式引擎当前的 partial 文本：只用于「这句话看起来说完了没有」的判停收紧，不参与别的逻辑。
+    const basePauseBlocks = Number(opts.pauseBlocks) > 0 ? Number(opts.pauseBlocks) : (s.isLive ? LIVE_PAUSE_BLOCKS : useSherpaStream ? 20 : 40);
     let latestPartialText = '';
+    let activeStream = null;
     s.vad = new SpeechVad({
       sampleRate,
-      // 判停：中文长句换气常有 500~700ms 静默，560ms（28 块）会把一句话切成两半再各自送 ASR，
-      // 表现就是「我说了整句，它只认出半句」。实时链路取 760ms（38 块）：多等 200ms 换整句完整，
-      // 流式引擎自己会出字，仍保持 400ms（20 块）快速段；短句再由 pauseBlocksFn 收到 240ms。
+      ...(s.isLive && useSherpaStream ? { onsetBlocks: 3 } : {}),
       pauseBlocks: basePauseBlocks,
-      pauseBlocksFn: (vad) => pickPauseBlocks({
-        vad,
+      pauseBlocksFn: () => pickPauseBlocks({
         baseBlocks: basePauseBlocks,
         streamLive: Boolean(s.isLive && useSherpaStream),
         partialText: latestPartialText,
+        probing: !!s.bargeCandidate,
+        yielded: s.bargeCandidate?.confirmed,
       }),
       // 语音起说即预取前台窗口 UIA 快照：等用户说完、模型想完，observe 直接命中缓存（单次消费，helper 侧做时效/结构校验）
       onSpeechStart: () => {
         latestPartialText = '';
         if (s.closed || !s.isLive || s.pausedByLive) return;
+        s.playbackReference = live?.playbackReference(s) || [];
+        if (s.bargeCandidate) return;
         try { live?.prefetchDesktop?.(); } catch { }
       },
       onPreview: (wav) => {
@@ -217,14 +202,20 @@ function createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, logger =
         }).catch(() => {}).finally(() => { s.previewBusy = false; });
       },
       onUtterance: (u) => {
-        if (s.isLive && !s.closed) emitSession(s, { kind: 'state', state: 'transcribing', live: true });
+        activeStream = null;
+        const bargeCandidate = s.bargeCandidate;
+        const playbackReference = s.playbackReference;
+        s.bargeCandidate = null;
+        s.playbackReference = null;
+        const streamResult = useSherpaStream ? sherpaBridge.endStreamUtterance(s) : null;
+        if (s.isLive && !s.closed && !bargeCandidate) emitSession(s, { kind: 'state', state: 'transcribing', live: true });
         s.finalChain = s.finalChain.then(async () => {
           if (s.closed) return;
           const asrT0 = Date.now();
           let r = null;
           let usedEngine = 'whisper';
           if (useSherpaStream) {
-            const txt = await sherpaBridge.endStreamUtterance(s);
+            const txt = await streamResult;
             if (txt && !s.closed) { r = { ok: true, text: txt }; usedEngine = 'sherpa-stream'; }
             else if (s.isLive) {
               r = s._sherpaFailed
@@ -238,7 +229,7 @@ function createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, logger =
           }
           if (!r) r = await whisper.transcribe(u.wav, { language: lang });
           const asrMs = Date.now() - asrT0;
-          const timings = { asrMs, vadPauseMs: typeof u.pauseMs === 'number' ? u.pauseMs : null };
+          const timings = { asrMs, bargeCandidate, playbackReference, vadPauseMs: typeof u.pauseMs === 'number' ? u.pauseMs : null };
           if (s.closed) return;
           if (s.isLive) {
             await live?.handleTranscript(s, r.text || '', r.ok, r.message, timings);
@@ -260,9 +251,13 @@ function createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, logger =
         if (!s.closed && !s.pausedByLive) {
           if (!wasActive && s.vad.active) {
             const prePcm = Buffer.concat(s.vad.parts || []);
+            const stream = {};
+            activeStream = stream;
             sherpaBridge.beginStreamUtterance(s, resamplePcmTo16k(prePcm, sampleRate), (text) => {
+              if (s.closed || activeStream !== stream || !s.vad.active) return;
               latestPartialText = text || '';
-              if (!s.closed && s.vad.active) emitSession(s, { kind: 'partial', text, sherpa: true, asrEngine: 'sherpa-stream', ...(s.isLive ? { live: true } : {}) });
+              if (s.bargeCandidate && s.isLive) live?.handleBargePartial(s, text);
+              if (!s.bargeCandidate || s.bargeCandidate.confirmed) emitSession(s, { kind: 'partial', text, sherpa: true, asrEngine: 'sherpa-stream', ...(s.isLive ? { live: true } : {}) });
             }).catch(() => { s._sherpaFailed = true; });
           } else if (wasActive && s.vad.active) {
             sherpaBridge.pushStreamFrame(s, resamplePcmTo16k(block, sampleRate));
@@ -321,7 +316,7 @@ function createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, logger =
     const { pcm, sampleRate: wavRate } = extractPcmFromWav(fs.readFileSync(resolved));
     const up = upsamplePcm(pcm, wavRate, s.sampleRate);
     const blockBytes = Math.round(s.sampleRate / 50) * 2;
-    const tailSilence = Buffer.alloc(blockBytes * 38);
+    const tailSilence = Buffer.alloc(blockBytes * (LIVE_PAUSE_BLOCKS + 8));
     const stream = Buffer.concat([up, tailSilence]);
     let offset = 0;
     s.liveInjectTimer = setInterval(() => {
@@ -383,10 +378,13 @@ function createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, logger =
       if (opts?.sessionKey) live.markTtsRequested(opts.sessionKey);
       else for (const key of live.byKey.keys()) live.markTtsRequested(key);
       const r = await tts.speak(text, opts || {});
-      if (opts?.live) live.onSpeakText(opts.sessionKey, text);
+      if (opts?.live) live.onSpeakText(opts.sessionKey, text, r.tag);
       return r;
     }));
-    ipcMain.handle('maxma:voice:stop-speaking', trusted(async () => tts.stopSpeaking()));
+    ipcMain.handle('maxma:voice:stop-speaking', trusted(async () => {
+      live.clearPendingSpeech();
+      return tts.stopSpeaking();
+    }));
 
     ipcMain.handle('maxma:voice:start-live-voice', trusted(async (evt, opts = {}) => {
       const key = typeof opts?.sessionKey === 'string' ? opts.sessionKey.slice(0, 128) : '';
@@ -587,6 +585,7 @@ function createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, logger =
     startSession,
     closeSession,
     async stop() {
+      serena?.dispose(); // before-quit may exit before the asynchronous session cleanup finishes.
       pendingLiveStart = null;
       for (const key of [...sessions.keys()]) closeSession(key, { emitIdle: false });
       await live?.stopAll?.('shutdown', { emitIdle: false });

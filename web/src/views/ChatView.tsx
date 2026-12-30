@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Presence } from '@/components/ui/presence'
@@ -43,7 +43,10 @@ import { pendingInteractionsFromTurns, pendingPlanFromTurns } from '@/lib/pendin
 import { showToast } from '@/lib/toast'
 import { runRollbackBeforeTurn } from '@/lib/rollbackTurn'
 import type { ParsedRef } from '@/utils/references'
-import { PanelRight, RotateCcw, GitBranch, Lock, Copy, FileDown, BarChart3 } from 'lucide-react'
+import type { StoryboardSeed } from '@/lib/conversationStoryboard'
+import { PanelRight, RotateCcw, GitBranch, Lock, Copy, FileDown, BarChart3, Film } from 'lucide-react'
+
+const ConversationStoryboard = lazy(() => import('@/components/chat/ConversationStoryboard').then(({ ConversationStoryboard }) => ({ default: ConversationStoryboard })))
 
 export default function ChatView() {
   const sessionId = useSessionStore((s) => s.sessionId)
@@ -169,6 +172,7 @@ export default function ChatView() {
     }
   }
   const [treeOpen, setTreeOpen] = useState(false)
+  const [storyboard, setStoryboard] = useState<{ sessionId: string; seed?: StoryboardSeed } | null>(null)
   const [modelSettingsOpen, setModelSettingsOpen] = useState(false)
   const [taskBriefAnswer, setTaskBriefAnswer] = useState('')
   const [taskBriefPrompt, setTaskBriefPrompt] = useState('')
@@ -500,6 +504,7 @@ export default function ChatView() {
           />
         )}
         {planMode && <span className="shrink-0 text-caption text-muted-foreground max-sm:sr-only">计划模式</span>}
+        {hasMessages && sessionId && <Button variant="ghost" size="icon-sm" aria-label="会话分镜" title="会话分镜" onClick={() => setStoryboard({ sessionId })}><Film /></Button>}
         <Button variant="ghost" size="icon-sm" aria-label="工作台" aria-expanded={workbenchOpen} onClick={() => workbenchActions.current.toggle()}><PanelRight /></Button>
         <div className="relative" ref={menuRef} onKeyDown={(event) => {
           if (event.key === 'Escape' && moreMenuOpen) {
@@ -666,6 +671,7 @@ export default function ChatView() {
               onLoadEarlier={loadEarlierHistory}
               dockedInteractionId={dockedInteractionId}
               dockedPlanId={dockedPlanId}
+              onStoryboard={sessionId ? (seed) => setStoryboard({ sessionId, seed }) : undefined}
             />
           )}
 
@@ -792,6 +798,23 @@ export default function ChatView() {
           onNavigated={() => void reloadTurnsFromBackend()}
           onForked={(newId) => { setTreeOpen(false); void switchSession(newId) }}
         />
+        {storyboard && (
+          <Suspense fallback={null}>
+            <ConversationStoryboard
+              key={storyboard.sessionId}
+              sessionId={storyboard.sessionId}
+              seed={storyboard.seed}
+              cwd={sessions.find((session) => session.session_id === storyboard.sessionId)?.cwd}
+              sourceBusy={isStreaming || foreignTurnActive}
+              onClose={() => setStoryboard(null)}
+              openSession={async (id) => {
+                await switchSession(id)
+                return useSessionStore.getState().sessionId === id
+              }}
+              onCreated={() => { void refreshSessions() }}
+            />
+          </Suspense>
+        )}
       </div>
     </div>
   )
