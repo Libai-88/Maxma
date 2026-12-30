@@ -2,6 +2,7 @@ import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useSta
 import { useNavigate } from 'react-router-dom'
 import {
   Activity,
+  ArrowDownLeft,
   BarChart3,
   Blocks,
   Brain,
@@ -24,6 +25,7 @@ import {
   ClipboardList,
   Share2,
   UserRound,
+  X,
 } from 'lucide-react'
 
 import { useCapabilitiesStore } from '@/stores/capabilities'
@@ -37,7 +39,6 @@ import { startNewSession } from '@/lib/sessionIntent'
 import { safeGetItem, safeSetItem } from '@/lib/storage'
 import { readStoredTheme, setTheme, themeId, getThemeFamily } from '@/lib/theme'
 import { buildThemeCommands, nextFamilyTheme, pickRandomTheme } from '@/lib/themeGallery'
-import { cn } from '@/lib/utils'
 
 /** 最近用过的命令存在本机：面板重新打开时，先给出去过的地方。 */
 const RECENTS_KEY = 'maxmahere.command-recents.v1'
@@ -50,6 +51,12 @@ interface LauncherCommand {
   icon: typeof Search
   feature?: string
   run: () => void
+}
+
+function ticketTone(command: LauncherCommand | undefined) {
+  if (command?.icon === Palette || command?.icon === Moon || command?.icon === Shuffle) return 'coral'
+  if (command && PAGE_COMMANDS.some((page) => page.id === command.id)) return 'blue'
+  return 'amber'
 }
 
 const PAGE_COMMANDS: Array<Omit<LauncherCommand, 'run'> & { to: string }> = [
@@ -101,21 +108,18 @@ const CommandOptionRow = memo(function CommandOptionRow({
       key={command.id}
       type="button"
       role="option"
+      tabIndex={-1}
       id={`command-${command.id}`}
       aria-selected={selected}
       data-command-index={commandIndex}
       onMouseEnter={() => onHover(commandIndex)}
       onClick={() => onChoose(command)}
-      className={cn(
-        'flex w-full items-center gap-2.5 rounded-md px-2 py-2 text-left text-ui transition-[background-color,color] duration-fast ease-spring-gentle',
-        selected ? 'bg-foreground/[0.07] text-foreground' : 'text-muted-foreground hover:bg-foreground/[0.04] hover:text-foreground',
-      )}
+      className="command-index-option"
     >
-      <Icon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
-      <span className="min-w-0 flex-1 truncate">{command.label}</span>
-      <span className={cn('shrink-0 font-mono text-micro', selected ? 'text-muted-foreground' : 'text-muted-foreground/70')}>
-        {command.hint}
-      </span>
+      <Icon className="size-4" aria-hidden />
+      <span className="command-index-option-label">{command.label}</span>
+      <span className="command-index-option-hint">{command.hint}</span>
+      <ArrowDownLeft className="command-index-option-arrow size-3.5" aria-hidden />
     </button>
   )
 })
@@ -137,7 +141,7 @@ const CommandGroup = memo(function CommandGroup({
   useEffect(() => { setGroupAnimate(!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) }, [setGroupAnimate])
   return (
     <div ref={groupRef} role="group" aria-label={group}>
-      <div className="px-2 pb-1 pt-2 font-mono text-micro text-muted-foreground first:pt-1">{group}</div>
+      <div className="command-index-group">{group}</div>
       {entries.map(({ command, commandIndex }) => (
         <CommandOptionRow
           key={command.id}
@@ -275,6 +279,9 @@ export function GlobalCommandPalette({
   // 一旦输入关键词仍在全量 commands 中过滤，键盘索引统一基于 visibleDisplay。
   const visibleDisplay = useMemo(() => (normalized ? display : display.slice(0, 24)), [display, normalized])
   const activeIndex = visibleDisplay.length ? Math.min(index, visibleDisplay.length - 1) : 0
+  const selected = visibleDisplay[activeIndex]
+  const SelectedIcon = selected?.icon
+  const pendingQuery = query.trim().toLowerCase() !== normalized
   const visibleGroups = useMemo(() => Array.from(new Set(visibleDisplay.map((command) => command.group))), [visibleDisplay])
 
   useEffect(() => {
@@ -284,9 +291,9 @@ export function GlobalCommandPalette({
   }, [open])
 
   useEffect(() => {
-    if (!open || !mounted) return
-    inputRef.current?.focus()
-  }, [open, mounted])
+    if (!open || state !== 'open') return
+    inputRef.current?.focus({ preventScroll: true })
+  }, [open, state])
 
   useEffect(() => {
     setIndex(0)
@@ -312,37 +319,42 @@ export function GlobalCommandPalette({
   return (
     <div
       ref={rootRef}
-      className="motion-presence fixed inset-0 z-[90] flex items-start justify-center bg-black/35 px-4 pt-[12vh]"
+      className="command-index-overlay motion-presence"
       data-presence-state={state}
       onPointerDown={onClose}
+      inert={!open || state !== 'open'}
       role="presentation"
     >
       <div
         role="dialog"
         aria-modal="true"
         aria-label="全局命令面板"
-        className="motion-presence-pop w-[min(560px,calc(100vw-2rem))] overflow-hidden rounded-xl border border-[var(--nd-rule-strong)] bg-popover/95 text-foreground elev-3"
+        className="command-index motion-presence-pop"
+        data-ticket-tone={ticketTone(selected)}
         onPointerDown={(event) => event.stopPropagation()}
         onKeyDown={(event) => {
-          if (event.key === 'Escape') {
+          if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
             event.preventDefault()
             event.stopPropagation()
             onClose()
           }
         }}
       >
-        <div className="flex items-center gap-2.5 border-b border-[var(--nd-rule)] px-4 py-3">
-          <Search className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+        <header className="command-index-header">
+          <h2>命令面板</h2>
+          <button type="button" tabIndex={-1} className="command-index-close" aria-label="关闭命令面板" onClick={onClose}>
+            <kbd>Esc</kbd><X className="size-4" aria-hidden />
+          </button>
+        </header>
+        <div className="command-index-search">
+          <Search className="size-5 shrink-0" aria-hidden />
           <input
             ref={inputRef}
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             onKeyDown={(event) => {
-              if (event.key === 'Escape') {
-                event.preventDefault()
-                event.stopPropagation()
-                onClose()
-              } else if (event.key === 'ArrowDown') {
+              if (event.nativeEvent.isComposing || event.keyCode === 229) return
+              if (event.key === 'ArrowDown') {
                 event.preventDefault()
                 if (visibleDisplay.length) setIndex((activeIndex + 1) % visibleDisplay.length)
               } else if (event.key === 'ArrowUp') {
@@ -355,40 +367,64 @@ export function GlobalCommandPalette({
                 if (visibleDisplay.length) setIndex(moveCursor(activeIndex, event.shiftKey ? -1 : 1, visibleDisplay.length))
               } else if (event.key === 'Enter') {
                 event.preventDefault()
-                choose(visibleDisplay[activeIndex])
+                if (!pendingQuery) choose(selected)
               }
             }}
             aria-label="搜索页面或操作"
+            role="combobox"
+            aria-expanded="true"
             aria-controls="global-command-list"
             aria-activedescendant={visibleDisplay[activeIndex] ? `command-${visibleDisplay[activeIndex].id}` : undefined}
             placeholder="搜索页面或操作…"
-            className="h-7 min-w-0 flex-1 bg-transparent text-ui outline-none placeholder:text-muted-foreground"
+            className="command-index-input"
           />
-          <kbd className="rounded-sm border border-[var(--nd-rule)] px-2 py-1.5 font-mono text-micro text-muted-foreground">Esc</kbd>
         </div>
 
-        <div ref={setListRefs} id="global-command-list" role="listbox" className="max-h-[min(440px,58vh)] overflow-y-auto scrollbar-thin p-1.5">
-          {visibleDisplay.length === 0 ? (
-            <p className="px-3 py-8 text-center text-meta text-muted-foreground">没有匹配的页面或操作</p>
-          ) : (
-            visibleGroups.map((group) => (
-              <CommandGroup
-                key={group}
-                group={group}
-                entries={visibleDisplay
-                  .map((command, commandIndex) => ({ command, commandIndex }))
-                  .filter((entry) => entry.command.group === group)}
-                activeIndex={activeIndex}
-                onHover={handleHover}
-                onChoose={choose}
-              />
-            ))
-          )}
+        <div className="command-index-body">
+          <div ref={setListRefs} id="global-command-list" role="listbox" aria-label="可用命令" aria-busy={pendingQuery} className="command-index-list scrollbar-thin">
+            {visibleDisplay.length === 0 ? (
+              <p className="px-3 py-8 text-center text-meta text-muted-foreground">没有匹配的页面或操作</p>
+            ) : (
+              visibleGroups.map((group) => (
+                <CommandGroup
+                  key={group}
+                  group={group}
+                  entries={visibleDisplay
+                    .map((command, commandIndex) => ({ command, commandIndex }))
+                    .filter((entry) => entry.command.group === group)}
+                  activeIndex={activeIndex}
+                  onHover={handleHover}
+                  onChoose={choose}
+                />
+              ))
+            )}
+          </div>
+          <aside className="command-index-ticket" aria-label="选中的命令">
+            {selected && SelectedIcon && (
+              <div key={selected.id} className="command-index-ticket-content">
+                <div className="command-index-ticket-symbol" aria-hidden="true"><SelectedIcon strokeWidth={1.45} /></div>
+                <div className="command-index-ticket-copy">
+                  <span>{selected.group}</span>
+                  <h3>{selected.label}</h3>
+                  <p>{selected.hint}</p>
+                </div>
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  disabled={pendingQuery}
+                  className="command-index-ticket-enter"
+                  onClick={() => choose(selected)}
+                >
+                  执行 <kbd>Enter</kbd>
+                </button>
+              </div>
+            )}
+          </aside>
         </div>
 
-        <div className="flex items-center justify-between gap-3 border-t border-[var(--nd-rule)] px-3 py-2 font-mono text-micro text-muted-foreground">
-          <span>↑↓ 或 Tab 选择 · Enter 执行</span>
-          <span>Ctrl K 切换 · Esc 关闭</span>
+        <div className="command-index-footer">
+          <span><kbd>↑↓</kbd> 或 <kbd>Tab</kbd> 选择 <kbd>Enter</kbd> 执行</span>
+          <span>{normalized ? `匹配 ${visibleDisplay.length} 条` : `${commands.length} 条可搜索命令`}</span>
         </div>
       </div>
     </div>

@@ -1,4 +1,6 @@
 import { Suspense, lazy, useState, useEffect } from 'react'
+import './session-archive.css'
+import './command-index.css'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { Toaster } from '@/components/ui/sonner'
@@ -35,22 +37,24 @@ function OverlaySkeleton({ side }: { side: 'center' | 'left' }) {
   if (side === 'left') {
     return (
       <div
-        className="motion-drawer-left-in flex h-full w-64 shrink-0 flex-col border-r border-[var(--nd-rule-strong)] bg-background"
+        className="session-archive-host"
         aria-busy="true"
         aria-label="正在打开会话列表"
       >
-        <div className="flex h-14 shrink-0 items-center justify-between border-b border-[var(--nd-rule-strong)] px-4">
-          <Skeleton className="h-3 w-16" />
-          <div className="flex gap-1">
-            <Skeleton className="size-7 rounded-md" />
-            <Skeleton className="size-7 rounded-md" />
+        <div className="session-archive-veil" />
+        <div className="session-archive">
+          <div className="session-archive-cover">
+            <Skeleton className="h-10 w-40" />
+            <Skeleton className="h-8 w-20 rounded-md" />
           </div>
-        </div>
-        <div className="flex flex-col gap-1.5 p-3">
-          <Skeleton className="h-8 w-full rounded-md" />
-          {[0, 1, 2, 3, 4].map((row) => (
-            <Skeleton key={row} className="h-8 w-full rounded-md" />
-          ))}
+          <div className="session-archive-body">
+            <div className="flex flex-col gap-3 p-4">
+              {[0, 1, 2, 3, 4].map((row) => <Skeleton key={row} className="h-11 w-full rounded-sm" />)}
+            </div>
+            <div className="session-archive-preview">
+              <Skeleton className="h-5 w-full" />
+            </div>
+          </div>
         </div>
       </div>
     )
@@ -58,19 +62,23 @@ function OverlaySkeleton({ side }: { side: 'center' | 'left' }) {
 
   return (
     <div
-      className="fixed inset-0 z-[90] flex items-start justify-center bg-black/30 px-4 pt-[12vh]"
+      className="command-index-overlay"
       aria-busy="true"
       aria-label="正在打开命令面板"
     >
-      <div className="motion-pop-in w-[min(560px,calc(100vw-2rem))] overflow-hidden rounded-xl border border-[var(--nd-rule-strong)] bg-popover/95 text-foreground elev-3">
-        <div className="flex items-center gap-2.5 border-b border-[var(--nd-rule)] px-4 py-3">
-          <Skeleton className="size-4 rounded-md" />
-          <Skeleton className="h-3.5 w-32" />
+      <div className="command-index">
+        <div className="command-index-header"><Skeleton className="h-7 w-28" /></div>
+        <div className="command-index-search">
+          <Skeleton className="size-5 rounded-sm" />
+          <Skeleton className="h-5 w-36" />
         </div>
-        <div className="flex flex-col gap-1 p-1.5">
-          {[0, 1, 2, 3, 4].map((row) => (
-            <Skeleton key={row} className="h-8 w-full rounded-md" />
-          ))}
+        <div className="command-index-body">
+          <div className="command-index-list">
+            {[0, 1, 2, 3, 4].map((row) => (
+              <Skeleton key={row} className="my-2 h-8 w-full rounded-sm" />
+            ))}
+          </div>
+          <div className="command-index-ticket" />
         </div>
       </div>
     </div>
