@@ -131,6 +131,14 @@ function createSherpaBridge({ bundleDir, dataDir, logger = console }) {
     return next;
   }
 
+  async function warmLiveClient(c) {
+    if (c.liveWarmed) return;
+    await c.begin();
+    c.pushPcm(Buffer.alloc(16000));
+    await c.end();
+    c.liveWarmed = true;
+  }
+
   return {
     engineDir,
     exePath,
@@ -146,18 +154,15 @@ function createSherpaBridge({ bundleDir, dataDir, logger = console }) {
       if (a.engine === 'whisper' || !fs.existsSync(exePath)) return Promise.resolve(false);
       return enqueue(async () => {
         if (ownerSession) return false;
-        await ensureClient(a.model, a.modelDir);
+        const c = await ensureClient(a.model, a.modelDir);
+        if (a.model.id === LIVE_ASR_MODEL_ID) await warmLiveClient(c);
         return true;
       }).catch(() => false);
     },
     prewarmLive: (a) => enqueue(async () => {
       if (ownerSession) throw Object.assign(new Error('语音识别正处理另一段录音'), { code: 'asr_busy' });
       const c = await ensureClient(a.model, a.modelDir);
-      if (c.liveWarmed) return;
-      await c.begin();
-      c.pushPcm(Buffer.alloc(16000));
-      await c.end();
-      c.liveWarmed = true;
+      await warmLiveClient(c);
     }),
     beginStreamUtterance: (session, prerollPcm16k, onPartial) => enqueue(async () => {
       const a = session.activeAsr || getActive();

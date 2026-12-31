@@ -27,6 +27,14 @@ test('known playback is detected with device delay and gain, unrelated and mixed
   reference.append('test', speaker, sampleRate);
   reference.start('test');
   now += 310;
+  assert.equal(reference.isEcho(echo, sampleRate), false, 'one matching frame is ambiguous');
+  now += 20;
+  assert.equal(reference.isEcho(echo, sampleRate), false, 'a repeated match at the same offset does not advance');
+  const frameOffset = sampleRate / 5 * 2 + echo.length;
+  for (let i = 0; i < echo.length; i += 2) {
+    echo.writeInt16LE(Math.round(speaker.readInt16LE(frameOffset + i) * 0.6), i);
+  }
+  now += 20;
   assert.equal(reference.isEcho(echo, sampleRate), true);
   assert.equal(reference.isEcho(input, sampleRate), false);
   assert.equal(reference.isEcho(mixed, sampleRate), false);

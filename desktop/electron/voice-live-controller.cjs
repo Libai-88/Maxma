@@ -82,6 +82,11 @@ function createLiveController({ tts, emitSession, closeSession, getSession = () 
   const isFastIntentEnabled = () => process.env.MAXMA_VOICE_FAST_INTENT !== 'off';
   const isEnvEnabled = () => process.env.MAXMA_LIVE_VOICE !== 'off';
 
+  function prefetchDesktop() {
+    if (!desktopPrefetcher) return;
+    try { void Promise.resolve(desktopPrefetcher()).catch(() => {}); } catch { }
+  }
+
   function emitState(ctx, state, extra = {}) {
     emitSession(ctx.s, { kind: 'state', state, live: true, ...extra });
   }
@@ -267,6 +272,7 @@ function createLiveController({ tts, emitSession, closeSession, getSession = () 
     // Yield the floor while keeping the same input segment open for the user's full thought.
     candidate.confirmed = true;
     confirmBargeIn(ctx);
+    if (!stopRequest) prefetchDesktop();
   }
 
   async function handleTranscript(s, text, ok, errorMessage, timings = {}) {
@@ -450,11 +456,7 @@ function createLiveController({ tts, emitSession, closeSession, getSession = () 
     setDesktopOpener: (fn) => { desktopOpener = typeof fn === 'function' ? fn : null; },
     setDesktopKeyRunner: (fn) => { desktopKeyRunner = typeof fn === 'function' ? fn : null; },
     setDesktopPrefetcher: (fn) => { desktopPrefetcher = typeof fn === 'function' ? fn : null; },
-    // 语音起说时预热前台窗口快照：用户还在说话，模型还没开始想，这几十毫秒是免费的
-    prefetchDesktop: () => {
-      if (!desktopPrefetcher) return;
-      try { const p = desktopPrefetcher(); if (p && typeof p.catch === 'function') p.catch(() => {}); } catch { }
-    },
+    prefetchDesktop,
     byKey,
     start,
     attachSession,

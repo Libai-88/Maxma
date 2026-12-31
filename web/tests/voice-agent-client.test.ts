@@ -201,7 +201,28 @@ describe('VoiceAgentClient 稳定性与资源生命周期', () => {
     const pending = h.client.sendTurn('断线中的指令')
     await sleep(20)
     h.sockets[0]!.close()
-    await expect(pending).rejects.toMatchObject({ code: 'ws_closed' })
+    await expect(pending).rejects.toMatchObject({ code: 'ws_closed', submitted: true })
+    h.client.close()
+  })
+
+  test('在建立连接期间取消，旧指令不会随后发出', async () => {
+    const h = makeHarness(() => () => {})
+    const pending = h.client.sendTurn('旧指令')
+    h.client.cancel()
+    await expect(pending).rejects.toMatchObject({ code: 'cancelled' })
+    expect(h.sockets[0]?.chatCount()).toBe(0)
+    h.client.close()
+  })
+
+  test('在 BUSY 退避期间取消，旧轮次不会再次发送', async () => {
+    const h = makeHarness((ws) => () => {
+      queueMicrotask(() => ws.frame({ type: 'error', payload: { code: 'BUSY' } }))
+    })
+    const pending = h.client.sendTurn('旧指令')
+    await sleep(25)
+    h.client.cancel()
+    await expect(pending).rejects.toMatchObject({ code: 'cancelled' })
+    expect(h.sockets[0]?.chatCount()).toBe(1)
     h.client.close()
   })
 })

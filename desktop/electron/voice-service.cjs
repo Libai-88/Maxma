@@ -88,6 +88,16 @@ function createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, logger =
   const senders = new Set();
   let live = null; // VP-03 实时语音会话实例（由 attachLive 挂载）
   let pendingLiveStart = null;
+  let nativeCapture = null;
+  let captureSequence = 0;
+
+  function stopNativeCapture(s) {
+    if (!nativeCapture || nativeCapture.session !== s) return;
+    const { id, detach } = nativeCapture;
+    nativeCapture = null;
+    detach();
+    if (ttsHelper.isRunning()) void ttsHelper.request('capture-stop', { captureId: id }, 3000).catch(() => {});
+  }
 
   function broadcast(payload) {
     for (const w of getWindows()) {
@@ -96,6 +106,7 @@ function createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, logger =
   }
 
   function emitSession(s, payload) {
+    if (payload.kind === 'state' && payload.state === 'paused') stopNativeCapture(s);
     const msg = { sessionKey: s.sessionKey, ...payload };
     if (s.sender && !s.sender.isDestroyed?.()) s.sender.send(VOICE_EVENTS, msg);
     else broadcast(msg);
@@ -113,6 +124,7 @@ function createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, logger =
     const s = sessions.get(key);
     if (!s) return;
     s.closed = true;
+    stopNativeCapture(s);
     sherpaBridge.releaseSession(s);
     s.vad.cancel();
     if (s.injectTimer) clearInterval(s.injectTimer);
@@ -309,6 +321,22 @@ function createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, logger =
     live.pushPcm(s, bytes);
   }
 
+  ttsHelper.onEvent((event) => {
+    const capture = nativeCapture;
+    if (!capture) return;
+    if (event.event !== 'helper_down' && event.captureId !== capture.id) return;
+    if (event.event === 'capture-pcm' && typeof event.pcm === 'string' && event.pcm.length === 856) {
+      const bytes = Buffer.from(event.pcm, 'base64');
+      if (bytes.length === 640) pushLivePcm(capture.session, bytes);
+    } else if (event.event === 'capture-error' || event.event === 'helper_down') {
+      stopNativeCapture(capture.session);
+      emitSession(capture.session, {
+        kind: 'error', live: true, code: 'mic_disconnected',
+        message: 'Windows 麦克风采集已中断，请检查默认输入设备后重新开启语音。',
+      });
+    }
+  });
+
   function feedLiveTestWav(s, wavPath) {
     const resolved = resolveTestWav({ isPackaged: !!app?.isPackaged, envValue: wavPath });
     if (!resolved) return { ok: false, code: 'unauthorized', message: '测试音频注入仅在非打包开发态可用，或 WAV 文件不存在' };
@@ -351,7 +379,7 @@ function createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, logger =
     }));
     ipcMain.on('maxma:voice:push-audio', trustedSync((evt, sessionKey, pcmBuf) => {
       const s = typeof sessionKey === 'string' ? sessions.get(sessionKey) : null;
-      if (!s || s.closed) return;
+      if (!s || s.closed || s.sender !== evt.sender || nativeCapture?.session === s) return;
       let bytes = null;
       if (pcmBuf instanceof ArrayBuffer) bytes = Buffer.from(pcmBuf);
       else if (ArrayBuffer.isView(pcmBuf)) bytes = Buffer.from(pcmBuf.buffer, pcmBuf.byteOffset, pcmBuf.byteLength);
@@ -420,6 +448,46 @@ function createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, logger =
       const key = String(sessionKey || '');
       if (pendingLiveStart?.key === key) pendingLiveStart = null;
       return live.stopByKey(key, 'user-stop');
+    }));
+    ipcMain.handle('maxma:voice:open-native-capture', trusted(async (evt, sessionKey) => {
+      const s = sessions.get(String(sessionKey || ''));
+      if (process.platform !== 'win32' || !s?.isLive || s.sender !== evt.sender || s.closed ||
+          s.pausedByLive || s.sampleRate !== 16000) {
+        return { ok: false, code: 'mic_unavailable', message: 'Windows 麦克风会话未准备好' };
+      }
+      if (nativeCapture?.session === s) return { ok: false, code: 'mic_in_use', message: '麦克风正在开启' };
+      const id = String(++captureSequence);
+      const close = () => {
+        if (nativeCapture?.id !== id) return;
+        stopNativeCapture(s);
+        void live.stopByKey(s.sessionKey, 'window-closed');
+      };
+      const navigate = (_event, _url, inPlace, isMainFrame) => {
+        if (!inPlace && isMainFrame) close();
+      };
+      s.sender.once('destroyed', close);
+      s.sender.on('did-start-navigation', navigate);
+      nativeCapture = { id, session: s, detach: () => {
+        s.sender.removeListener('destroyed', close);
+        s.sender.removeListener('did-start-navigation', navigate);
+      } };
+      try {
+        // Start the command only while this session owns capture. Helper startup can
+        // outlive a window close, a pause, or a newer live session.
+        await ttsHelper.ensureStarted();
+        if (nativeCapture?.id !== id) return { ok: false, code: 'cancelled' };
+        await ttsHelper.request('capture-start', { captureId: id }, 3500);
+        if (nativeCapture?.id !== id) return { ok: false, code: 'cancelled' };
+        return { ok: true };
+      } catch (error) {
+        if (nativeCapture?.id === id) stopNativeCapture(s);
+        const message = {
+          mic_denied: '请在 Windows 设置 → 隐私和安全性 → 麦克风中允许桌面应用访问麦克风。',
+          mic_not_found: '未找到 Windows 默认麦克风，请连接设备后重试。',
+          mic_in_use: 'Windows 麦克风正被独占使用，请关闭占用后重试。',
+        }[error.code] || 'Windows 麦克风开启失败：' + error.message;
+        return { ok: false, code: error.code || 'mic_unavailable', message };
+      }
     }));
     // 按住说话松手：立即结束当前一句送去识别，不等自然判停窗。
     ipcMain.handle('maxma:voice:flush-live', trusted(async (_evt, sessionKey) => live.flushNow(String(sessionKey || ''))));

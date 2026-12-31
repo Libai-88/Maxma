@@ -125,6 +125,8 @@ export function useLiveVoice({ chat }: { sessionId?: string; chat: LiveChatPort 
     return agentRef.current
   }, [bridge, clearLaneFiller])
   const mountedRef = useRef(true)
+  const useNativeMic = Boolean(bridge?.openNativeCapture &&
+    !window.__MAXMA_VOICE_TEST_INJECT__ && !window.__MAXMA_VOICE_EXTERNAL_PCM__)
 
   const releaseMic = useCallback(() => {
     micOpenRef.current = false
@@ -239,9 +241,10 @@ export function useLiveVoice({ chat }: { sessionId?: string; chat: LiveChatPort 
     privacyAckRef.current = true
     setPhase('warming')
     try {
-      const ctx = new AudioContext()
+      if (isLiveDedicatedEnabled()) getOrCreateAgent().warmup()
+      const ctx = useNativeMic ? null : new AudioContext()
       ctxRef.current = ctx
-      const res = await bridge.startLiveVoice({ sessionKey: key, lang: 'zh', sampleRate: ctx.sampleRate })
+      const res = await bridge.startLiveVoice({ sessionKey: key, lang: 'zh', sampleRate: ctx?.sampleRate ?? 16000 })
       if (!mountedRef.current || sessionKeyRef.current !== key) return
       if (!res.ok) {
         stop()
@@ -249,40 +252,48 @@ export function useLiveVoice({ chat }: { sessionId?: string; chat: LiveChatPort 
         return
       }
       activeRef.current = true
-      const ok = await openMicOnCtx(ctx, key)
+      const native = ctx ? null : await bridge.openNativeCapture!(key)
+      const ok = ctx ? await openMicOnCtx(ctx, key) : native?.ok
       if (!mountedRef.current || sessionKeyRef.current !== key) return
-      if (!ok) { stop(); return }
-      setPhase('listening')
-      if (isLiveDedicatedEnabled()) {
-        try { getOrCreateAgent().warmup() } catch { /* 首次语音对话仍可重试 */ }
+      if (!ok) {
+        stop()
+        if (native?.message) setErrorMessage(native.message)
+        return
       }
+      micOpenRef.current = true
+      setPhase('listening')
     } catch (err) {
       if (!mountedRef.current || sessionKeyRef.current !== key) return
       stop()
       setErrorMessage(err instanceof Error ? err.message : '实时语音启动失败')
     }
-  }, [bridge, openMicOnCtx, stop, getOrCreateAgent])
+  }, [bridge, openMicOnCtx, stop, getOrCreateAgent, useNativeMic])
 
   const resume = useCallback(async () => {
     const key = sessionKeyRef.current
     if (!key || !bridge?.resumeLiveVoice) { void startFresh(); return }
-    if (ctxRef.current) return
+    if (ctxRef.current || micOpenRef.current) return
     try {
-      const ctx = new AudioContext()
+      const ctx = useNativeMic ? null : new AudioContext()
       ctxRef.current = ctx
+      if (!ctx) micOpenRef.current = true
       const r = await bridge.resumeLiveVoice(key)
       if (!mountedRef.current || sessionKeyRef.current !== key) return
       if (!r.ok) { void startFresh(); return }
-      const ok = await openMicOnCtx(ctx, key)
+      const native = ctx ? null : await bridge.openNativeCapture!(key)
+      const ok = ctx ? await openMicOnCtx(ctx, key) : native?.ok
       if (!mountedRef.current || sessionKeyRef.current !== key) return
       if (ok) setPhase('listening')
-      else stop()
+      else {
+        stop()
+        if (native?.message) setErrorMessage(native.message)
+      }
     } catch (err) {
       if (!mountedRef.current || sessionKeyRef.current !== key) return
       stop()
       setErrorMessage(micErrorText(err))
     }
-  }, [bridge, openMicOnCtx, startFresh, stop])
+  }, [bridge, openMicOnCtx, startFresh, stop, useNativeMic])
 
   const toggle = useCallback(() => {
     if (phaseRef.current === 'paused') { void resume(); return }
@@ -371,9 +382,9 @@ export function useLiveVoice({ chat }: { sessionId?: string; chat: LiveChatPort 
             dedicatedActiveRef.current = true
             const client = getOrCreateAgent()
             void client.sendTurn(sendArgs[0], sendArgs[2], sendArgs[3]).catch((err) => {
-              dedicatedActiveRef.current = false
               // 用户主动打断/停止触发的取消绝不重发，也不改当前相位
               if ((err as { code?: string })?.code === 'cancelled') return
+              dedicatedActiveRef.current = false
               if (!activeRef.current || phaseRef.current === 'paused') return
               // 连续 BUSY（上一轮尚未收尾）只回到聆听态，绝不回退主聊天造成上下文污染或重复发送
               if ((err as { code?: string })?.code === 'BUSY') {
@@ -382,9 +393,11 @@ export function useLiveVoice({ chat }: { sessionId?: string; chat: LiveChatPort 
                 return
               }
               // 专用会话尚未吐出任何内容即失败（如无渠道/WS不可用）时无缝回退原 chat.send
-              if (!(err as { streamedAny?: boolean })?.streamedAny) {
+              const outcome = err as { message?: string; streamedAny?: boolean; submitted?: boolean }
+              if (!outcome.streamedAny && !outcome.submitted) {
                 chatRef.current.send(...sendArgs)
               } else {
+                if (outcome.submitted) setErrorMessage(outcome.message || '语音连接断开，指令执行结果未知')
                 bridge?.setLiveBusy?.(sessionKeyRef.current, 'idle')
                 setPhase('listening')
               }
@@ -450,6 +463,11 @@ export function useLiveVoice({ chat }: { sessionId?: string; chat: LiveChatPort 
         return
       }
       if (ev.kind === 'error' && ev.live) {
+        if (ev.code === 'mic_disconnected') {
+          stop()
+          setErrorMessage(ev.message || '麦克风采集已中断')
+          return
+        }
         setErrorMessage(ev.message || '语音识别失败')
         setPartialText('')
         if (activeRef.current) setPhase('listening')

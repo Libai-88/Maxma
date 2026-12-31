@@ -256,6 +256,7 @@ export interface MaxmaDesktopVoiceBridge {
   stopDictation: (sessionKey: string) => Promise<{ ok: boolean }>
   cancelDictation: (sessionKey: string) => Promise<{ ok: boolean }>
   startLiveVoice?: (opts: { sessionKey: string; lang?: string; sampleRate?: number }) => Promise<{ ok: boolean; message?: string; code?: string }>
+  openNativeCapture?: (sessionKey: string) => Promise<{ ok: boolean; message?: string; code?: string }>
   stopLiveVoice?: (sessionKey: string) => Promise<{ ok: boolean }> | void
   flushLiveVoice?: (sessionKey: string) => Promise<{ ok: boolean; code?: string; finished?: boolean; durationMs?: number }> | void
   getHotkey?: () => Promise<{ ok: boolean; combo?: string; hooksActive?: boolean; message?: string }>

@@ -64,7 +64,7 @@ export interface VoiceAgentClientOptions {
 }
 
 interface ActiveTurn {
-  seq: number
+  id: string
   state: AgentStreamState
   resolve: (text: string) => void
   reject: (err: Error & { code?: string; streamedAny?: boolean }) => void
@@ -80,6 +80,7 @@ export class VoiceAgentClient {
   private opening: Promise<WebSocket> | null = null
   private activeTurn: ActiveTurn | null = null
   private seq = 0
+  private generation = 0
   private closed = false
 
   constructor(opts: VoiceAgentClientOptions) {
@@ -123,6 +124,10 @@ export class VoiceAgentClient {
       if (!res.ok) throw new Error(`创建语音专用会话失败 HTTP ${res.status}`)
       const data = (await res.json()) as { session_id?: string }
       if (!data.session_id) throw new Error('创建语音专用会话未返回 session_id')
+      if (this.closed) {
+        this.releaseSession(data.session_id)
+        throw new Error('语音会话客户端已关闭')
+      }
       this.sessionId = data.session_id
 
       const ws = (this.opts.wsFactory || ((u: string, pr: string[]) => new WebSocket(u, pr)))(`${baseWs}/ws/chat/${this.sessionId}`, [token])
@@ -133,12 +138,15 @@ export class VoiceAgentClient {
         ws.addEventListener('error', () => { clearTimeout(timer); reject(new Error('语音专用会话 WS 握手失败')) }, { once: true })
       })
       ws.addEventListener('message', (ev: MessageEvent) => {
+        if (this.ws !== ws) return
         let msg: unknown
         try { msg = JSON.parse(typeof ev.data === 'string' ? ev.data : String(ev.data)) } catch { return }
         this.handleFrame(msg)
       })
       ws.addEventListener('close', () => {
-        if (this.ws === ws) { this.ws = null; this.sessionId = '' }
+        if (this.ws !== ws) return
+        this.ws = null
+        this.sessionId = ''
         // 意外断线必须结算挂起中的回合 Promise，不能让语音状态卡死在 thinking/speaking。
         this.rejectActiveOnDisconnect()
       })
@@ -153,12 +161,16 @@ export class VoiceAgentClient {
     if (!turn) return
     this.activeTurn = null
     turn.state.active = false
-    turn.reject(Object.assign(new Error('语音连接已断开'), { code: 'ws_closed', streamedAny: turn.state.emittedAny }))
+    turn.reject(Object.assign(new Error('语音连接已断开，上一条指令的执行结果未知'), {
+      code: 'ws_closed', submitted: true, streamedAny: turn.state.emittedAny,
+    }))
   }
 
   private handleFrame(msg: unknown): void {
     const turn = this.activeTurn
     if (!turn || this.closed) return
+    const id = (msg as { payload?: { turn_id?: unknown } } | null)?.payload?.turn_id
+    if (typeof id === 'string' && id !== turn.id) return
     const parsed = parseVoiceAgentFrame(turn.state, msg)
     if (!parsed) return
     if (parsed.delta) this.opts.onDelta(parsed.fullText || turn.state.buf, parsed.delta)
@@ -176,13 +188,20 @@ export class VoiceAgentClient {
     }
   }
 
-  private async sendOnce(text: string, providerId?: string, modelName?: string): Promise<string> {
+  private assertCurrent(generation: number): void {
+    if (this.closed || generation !== this.generation) {
+      throw Object.assign(new Error('语音轮次已取消'), { code: 'cancelled', cancelled: true })
+    }
+  }
+
+  private async sendOnce(generation: number, text: string, providerId?: string, modelName?: string): Promise<string> {
+    this.assertCurrent(generation)
     const ws = await this.ensureReady()
-    if (this.closed) throw new Error('语音会话客户端已关闭')
+    this.assertCurrent(generation)
     const seq = ++this.seq
     const id = `vt-${Date.now().toString(36)}-${seq}`
     return new Promise<string>((resolve, reject) => {
-      this.activeTurn = { seq, state: { active: true, buf: '', emittedAny: false }, resolve, reject }
+      this.activeTurn = { id, state: { active: true, buf: '', emittedAny: false }, resolve, reject }
       try {
         ws.send(JSON.stringify({
           type: 'chat',
@@ -211,10 +230,12 @@ export class VoiceAgentClient {
   /** 发送一轮语音指令；遇 BUSY（上一轮取消尚未收尾）按退避间隔有界重试，绝不无限等待或串入主聊天。 */
   async sendTurn(text: string, providerId?: string, modelName?: string): Promise<string> {
     if (this.activeTurn) this.cancel()
+    const generation = ++this.generation
     for (let attempt = 0; ; attempt++) {
       try {
-        return await this.sendOnce(text, providerId, modelName)
+        return await this.sendOnce(generation, text, providerId, modelName)
       } catch (err) {
+        this.assertCurrent(generation)
         const e = err as Error & { code?: string; streamedAny?: boolean }
         const delay = BUSY_RETRY_DELAYS_MS[attempt]
         if (e.code !== 'BUSY' || delay === undefined || e.streamedAny || this.closed) throw err
@@ -225,6 +246,7 @@ export class VoiceAgentClient {
   }
 
   cancel(): void {
+    ++this.generation
     const turn = this.activeTurn
     this.activeTurn = null
     if (turn) {
@@ -244,17 +266,18 @@ export class VoiceAgentClient {
     this.sessionId = ''
     try { this.ws?.close() } catch { /* socket 已关闭 */ }
     this.ws = null
-    // 释放后端内存会话（语音专用会话为内存态，删除时不留磁盘文件、不进用户会话列表）。
-    if (sid) {
-      const f = this.opts.fetchImpl || fetch
-      const baseHttp = this.opts.baseHttp || getApiBase()
-      void this.authToken()
-        .then((token) => f(`${baseHttp}/sessions/${sid}`, {
-          method: 'DELETE',
-          headers: { 'X-Maxma-Token': token },
-          signal: AbortSignal.timeout(5_000),
-        }))
-        .catch(() => { /* 后端会话稍后由会话淘汰兜底回收 */ })
-    }
+    if (sid) this.releaseSession(sid)
+  }
+
+  private releaseSession(sid: string): void {
+    const f = this.opts.fetchImpl || fetch
+    const baseHttp = this.opts.baseHttp || getApiBase()
+    void this.authToken()
+      .then((token) => f(`${baseHttp}/sessions/${sid}`, {
+        method: 'DELETE',
+        headers: { 'X-Maxma-Token': token },
+        signal: AbortSignal.timeout(5_000),
+      }))
+      .catch(() => { /* 后端会话稍后由会话淘汰兜底回收 */ })
   }
 }

@@ -3,6 +3,7 @@
 const RATE = 4000;
 const FRAME = RATE / 50;
 const MAX_DELAY = RATE * 0.26;
+const OFFSET_TOLERANCE = RATE * 0.008;
 
 function downsample(pcm, sampleRate) {
   const samples = pcm.length / 2;
@@ -26,6 +27,7 @@ class PlaybackEchoReference {
     this.now = now;
     this.queued = new Map();
     this.playing = null;
+    this.previousMatch = null;
   }
 
   append(tag, pcm, sampleRate) {
@@ -46,6 +48,7 @@ class PlaybackEchoReference {
   }
 
   start(tag) {
+    this.previousMatch = null;
     this.playing = this.queued.get(tag) || null;
     if (this.playing) this.playing.at = this.now();
   }
@@ -59,9 +62,12 @@ class PlaybackEchoReference {
   stop() {
     this.queued.clear();
     this.playing = null;
+    this.previousMatch = null;
   }
 
   isEcho(pcm, sampleRate) {
+    const previous = this.previousMatch;
+    this.previousMatch = null;
     const track = this.playing;
     if (!track || !sampleRate) return false;
     const expected = Math.round((this.now() - track.at) * RATE / 1000);
@@ -79,9 +85,12 @@ class PlaybackEchoReference {
     for (let i = 1; i < FRAME; i++) micEnergy += mic[i] * mic[i];
     if (micEnergy < 20_000) return false;
 
-    // WinMM and the microphone have separate buffers. Look for a strong waveform match
-    // across plausible delay offsets and leave ambiguous or mixed frames with the recognizer.
+    // A short voiced frame can correlate with unrelated speech somewhere in the
+    // wide delay window. Require the match to advance with the next input frame.
     const reference = track.samples;
+    let best = 0.72;
+    let bestMatch = null;
+    let consistent = false;
     for (let offset = left; offset <= right; offset++) {
       let dot = 0;
       let energy = 0;
@@ -90,9 +99,22 @@ class PlaybackEchoReference {
         energy += sample * sample;
         dot += sample * mic[i];
       }
-      if (energy > 20_000 && dot * dot > 0.72 * micEnergy * energy) return true;
+      if (energy <= 20_000) continue;
+      const strength = dot * dot / (micEnergy * energy);
+      if (strength <= 0.72) continue;
+      const sign = Math.sign(dot);
+      if (previous?.sign === sign && Math.abs(offset - previous.offset - FRAME) <= OFFSET_TOLERANCE) {
+        bestMatch = { offset, sign };
+        consistent = true;
+        break;
+      }
+      if (strength > best) {
+        best = strength;
+        bestMatch = { offset, sign };
+      }
     }
-    return false;
+    this.previousMatch = bestMatch;
+    return consistent;
   }
 }
 

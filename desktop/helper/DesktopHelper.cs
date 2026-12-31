@@ -10,11 +10,13 @@ using System.Threading;
 using System.Web.Script.Serialization;
 
 public static class DesktopHelper {
-  const string TtsOnlyAllowed = "ping|speak|speak-pcm-start|speak-pcm-chunk|speak-pcm-end|stop-speak|panic-stop|exit";
+  const string TtsOnlyAllowed = "ping|speak|speak-pcm-start|speak-pcm-chunk|speak-pcm-end|stop-speak|capture-start|capture-stop|panic-stop|exit";
   static readonly JavaScriptSerializer Json = new JavaScriptSerializer { MaxJsonLength = 16 * 1024 * 1024 };
   static readonly object WriteLock = new object();
   static StreamWriter writer;
   static TtsPlayer tts;
+  static WasapiCapture capture;
+  static string captureId;
   static volatile bool stopping;
   static bool ttsOnly;
   static readonly ManualResetEventSlim StdinClosed = new ManualResetEventSlim(false);
@@ -116,10 +118,42 @@ public static class DesktopHelper {
     stdinThread.Start();
 
     StdinClosed.Wait();
+    StopCapture(captureId);
     try { UiaControls.CleanupSubscriptions(); } catch { }
     try { DesktopSecurity.StopHooks(); } catch { }
     try { if (tts != null) tts.Dispose(); } catch { }
     return 0;
+  }
+
+  static void StopCapture(string id) {
+    if (capture == null || id != captureId) return;
+    capture.Dispose();
+    capture = null;
+    captureId = null;
+  }
+
+  static object StartCapture(string id) {
+    if (string.IsNullOrEmpty(id)) throw new HelperError("invalid_args", "缺少麦克风会话标识");
+    StopCapture(captureId);
+    captureId = id;
+    capture = new WasapiCapture(
+      pcm => EmitEvent("capture-pcm", new Dictionary<string, object> {
+        { "captureId", id }, { "pcm", Convert.ToBase64String(pcm) }
+      }),
+      error => EmitEvent("capture-error", new Dictionary<string, object> {
+        { "captureId", id }, { "error", error.Message }
+      }));
+    try { capture.WaitForInput(); }
+    catch (Exception error) {
+      StopCapture(id);
+      string code = "mic_unavailable";
+      uint hr = unchecked((uint)error.HResult);
+      if (hr == 0x80070005) code = "mic_denied";
+      else if (hr == 0x80070490) code = "mic_not_found";
+      else if (hr == 0x8889000A) code = "mic_in_use";
+      throw new HelperError(code, error.Message);
+    }
+    return new Dictionary<string, object> { { "sampleRate", WasapiCapture.SampleRate } };
   }
 
   static int RunSelfTestDiff() {
@@ -375,7 +409,15 @@ public static class DesktopHelper {
         return tts.EndStream(StrArg(req, "streamId"));
       case "stop-speak":
         return tts.StopAll();
+      case "capture-start":
+        if (!ttsOnly) throw new HelperError("invalid_action", "麦克风需由语音助手管理");
+        return StartCapture(StrArg(req, "captureId"));
+      case "capture-stop":
+        if (!ttsOnly) throw new HelperError("invalid_action", "麦克风需由语音助手管理");
+        StopCapture(StrArg(req, "captureId"));
+        return new Dictionary<string, object> { { "stopped", true } };
       case "panic-stop":
+        StopCapture(captureId);
         tts.StopAll();
         return DesktopSecurity.PanicRelease();
       case "exit":

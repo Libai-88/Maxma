@@ -73,6 +73,9 @@ contextBridge.exposeInMainWorld("maxmaDesktop", {
     speak: (text, opts) => invoke("maxma:voice:speak", text, opts),
     stopSpeaking: () => invoke("maxma:voice:stop-speaking"),
     startLiveVoice: (opts) => invoke("maxma:voice:start-live-voice", opts),
+    ...(process.platform === "win32" ? {
+      openNativeCapture: (sessionKey) => invoke("maxma:voice:open-native-capture", sessionKey),
+    } : {}),
     stopLiveVoice: (sessionKey) => invoke("maxma:voice:stop-live-voice", sessionKey),
     flushLiveVoice: (sessionKey) => invoke("maxma:voice:flush-live", sessionKey),
     getHotkey: () => invoke("maxma:voice:get-hotkey"),
