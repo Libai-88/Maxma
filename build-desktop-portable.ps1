@@ -1,5 +1,7 @@
 ﻿param(
     [switch]$SkipDependencyInstall,
+    # 前端开发产物被占用时，直接在便携包暂存目录构建，保留开发侧 web/dist。
+    [switch]$IsolateWebBuild,
     # CI（GitHub windows-latest）没有 D: 盘。默认仍只允许 D: 工作区：这条护栏
     # 是给本地构建的（缓存/临时目录固定落在 D:）。CI 显式声明自己例外，
     # 其余路径边界检查（dist 内写、拒绝覆盖外部文件）照旧生效。
@@ -104,6 +106,7 @@ if (-not (Test-Path (Join-Path $ProjectRoot "web\node_modules"))) {
 # 每次构建前先清掉历史残留的 web\dist_old_*（clean-dist.mjs 隔离旧 chunk 的暂存目录），
 # 避免上一次构建中断或未满 60 秒的隔离目录堆积在 web\ 下。
 $WebDir = Join-Path $ProjectRoot "web"
+$WebOutput = Join-Path $WebDir "dist"
 foreach ($oldDistDir in @(Get-ChildItem -LiteralPath $WebDir -Directory -Force -ErrorAction SilentlyContinue |
     Where-Object { $_.Name -like "dist_old_*" })) {
     $resolvedOldDist = [System.IO.Path]::GetFullPath($oldDistDir.FullName)
@@ -115,7 +118,14 @@ foreach ($oldDistDir in @(Get-ChildItem -LiteralPath $WebDir -Directory -Force -
 }
 Push-Location $WebDir
 try {
-    npm run build
+    if ($IsolateWebBuild) {
+        $WebOutput = Join-Path $PackageStage "web-dist"
+        node (Join-Path $WebDir "node_modules\typescript\bin\tsc") --noEmit
+        if ($LASTEXITCODE -ne 0) { throw "前端类型检查失败。" }
+        node (Join-Path $WebDir "node_modules\vite\bin\vite.js") build --outDir $WebOutput
+    } else {
+        npm run build
+    }
     if ($LASTEXITCODE -ne 0) { throw "前端构建失败。" }
 } finally { Pop-Location }
 
@@ -450,7 +460,7 @@ if (Test-Path -LiteralPath $resolvedWebDist) {
     Remove-TreeStrict -LiteralPath $resolvedWebDist
 }
 New-Item -ItemType Directory -Force -Path $resolvedWebDist | Out-Null
-Copy-Item -Path (Join-Path $ProjectRoot "web\dist\*") -Destination $resolvedWebDist -Recurse -Force
+Copy-Item -Path (Join-Path $WebOutput "*") -Destination $resolvedWebDist -Recurse -Force
 
 # 本地离线语音（whisper.cpp + 57MB base-q5_1 模型）、Piper 朗读与 C# 桌面助手：
 # 下载/哈希校验/安全解压全在 scripts/prepare-voice-runtime.mjs（带本地持久缓存），这里只做调用与验收。
