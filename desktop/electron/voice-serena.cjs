@@ -58,12 +58,27 @@ class SerenaSource {
     return this.ready;
   }
 
+  createRuntimeDirectory() {
+    const modelDir = path.dirname(this.modelPath);
+    // audio.cpp extracts embedded GGUF metadata below its process temp directory.
+    // Keep that path short on Windows while keeping writes on the profile volume.
+    if (path.parse(modelDir).root.toLowerCase() === path.parse(this.tempDir).root.toLowerCase() &&
+        modelDir.length < this.tempDir.length) {
+      try {
+        return fs.mkdtempSync(path.join(modelDir, 'maxma-tts-'));
+      } catch (error) {
+        if (!['EACCES', 'EPERM', 'EROFS'].includes(error.code)) throw error;
+      }
+    }
+    fs.mkdirSync(this.tempDir, { recursive: true });
+    return fs.mkdtempSync(path.join(this.tempDir, 'serena-'));
+  }
+
   async start() {
     const port = await allocatePort();
     const { signal } = this.lifecycle;
     signal.throwIfAborted();
-    fs.mkdirSync(this.tempDir, { recursive: true });
-    const dir = fs.mkdtempSync(path.join(this.tempDir, 'serena-'));
+    const dir = this.createRuntimeDirectory();
     const file = path.join(dir, 'server.json');
     const cleanup = () => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
     const url = `http://${HOST}:${port}`;
@@ -146,7 +161,12 @@ class SerenaSource {
         if (!data) continue;
         if (data === '[DONE]') { done = true; continue; }
         const event = JSON.parse(data);
-        if (event.error || event.type === 'error') throw new Error('Serena synthesis failed');
+        if (event.error || event.type === 'error') {
+          const detail = typeof event.error?.message === 'string'
+            ? event.error.message.replace(/[\x00-\x1f\x7f]/g, ' ').slice(0, 300)
+            : '';
+          throw new Error(detail ? `Serena synthesis failed: ${detail}` : 'Serena synthesis failed');
+        }
         if (event.type === 'speech.audio.done') done = true;
         const audio = event.delta ?? event.audio ?? event.pcm;
         if (typeof audio !== 'string' || !audio) continue;
