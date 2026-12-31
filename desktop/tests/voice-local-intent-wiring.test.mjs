@@ -11,6 +11,22 @@ function setup() {
   return { live, s, events, ttsCalls };
 }
 
+test('本地动作等待期间仍接收下一句，晚到的旧动作结果不触发播报或模型重发', async () => {
+  const { live, s, events, ttsCalls } = setup();
+  await live.start({}, { sessionKey: s.sessionKey }, (_e, o) => ({ ok: true, sessionKey: o.sessionKey }));
+  let resolveAction;
+  live.setDesktopOpener(() => new Promise((resolve) => { resolveAction = resolve; }));
+  const privateAction = live.handleTranscript(s, '打开记事本', true, '');
+  assert.ok(events.some((event) => event.liveAction === 'local-start'));
+  const next = await live.handleTranscript(s, '现在帮我整理一下会议纪要', true, '');
+  assert.equal(next.action, 'send');
+  resolveAction({ opened: 'notepad.exe' });
+  assert.equal((await privateAction).action, 'ignore');
+  assert.deepEqual(ttsCalls.speak, []);
+  assert.equal(events.filter((event) => event.liveAction === 'send').length, 1);
+  await live.stopAll();
+});
+
 test('本地快速打开应用：「打开记事本」直接走原生 open_app 并朗读确认，0 模型回合（sentCount=0、不走 send）', async () => {
   const { live, s, events, ttsCalls } = setup();
   await live.start({}, { sessionKey: 'live-fi' }, (_e, o) => ({ ok: true, sessionKey: o.sessionKey }));

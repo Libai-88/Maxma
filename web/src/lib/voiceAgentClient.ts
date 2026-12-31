@@ -56,6 +56,8 @@ export interface VoiceAgentClientOptions {
   onDelta: (fullText: string, delta: string) => void
   onDone: (fullText: string) => void
   onError: (message: string) => void
+  onToolProgress?: (running: boolean, name: string) => void
+  idleTimeoutMs?: number
   fetchImpl?: typeof fetch
   wsFactory?: (url: string, protocols: string[]) => WebSocket
   baseHttp?: string
@@ -68,9 +70,11 @@ interface ActiveTurn {
   state: AgentStreamState
   resolve: (text: string) => void
   reject: (err: Error & { code?: string; streamedAny?: boolean }) => void
+  idleTimer?: ReturnType<typeof setTimeout>
 }
 
 const BUSY_RETRY_DELAYS_MS = [250, 600]
+const TURN_PROGRESS = new Set(['token', 'answer', 'thinking_start', 'thinking_delta', 'thinking_end', 'tool_start', 'tool_update', 'tool_end', 'tool_error'])
 
 /** 独立 desktop-voice 会话的轻量 WS 客户端：复用一条连接与固定工具前缀缓存，打断/停止可即时取消。 */
 export class VoiceAgentClient {
@@ -118,6 +122,7 @@ export class VoiceAgentClient {
       const f = this.opts.fetchImpl || fetch
       const res = await f(`${baseHttp}/sessions`, {
         method: 'POST',
+        signal: AbortSignal.timeout(6_000),
         headers: { 'Content-Type': 'application/json', 'X-Maxma-Token': token },
         body: JSON.stringify({ runtime_mode: 'desktop-voice' }),
       })
@@ -132,11 +137,22 @@ export class VoiceAgentClient {
 
       const ws = (this.opts.wsFactory || ((u: string, pr: string[]) => new WebSocket(u, pr)))(`${baseWs}/ws/chat/${this.sessionId}`, [token])
       this.ws = ws
-      await new Promise<void>((resolve, reject) => {
-        const timer = setTimeout(() => reject(new Error('语音专用会话 WS 连接超时')), 15_000)
-        ws.addEventListener('open', () => { clearTimeout(timer); resolve() }, { once: true })
-        ws.addEventListener('error', () => { clearTimeout(timer); reject(new Error('语音专用会话 WS 握手失败')) }, { once: true })
-      })
+      try {
+        await new Promise<void>((resolve, reject) => {
+          const timer = setTimeout(() => reject(new Error('语音专用会话 WS 连接超时')), 5_000)
+          ws.addEventListener('open', () => { clearTimeout(timer); resolve() }, { once: true })
+          ws.addEventListener('error', () => { clearTimeout(timer); reject(new Error('语音专用会话 WS 握手失败')) }, { once: true })
+          ws.addEventListener('close', () => { clearTimeout(timer); reject(new Error('语音专用会话握手时断开')) }, { once: true })
+        })
+      } catch (error) {
+        if (this.ws === ws) {
+          this.ws = null
+          this.sessionId = ''
+          try { ws.close() } catch { /* 已断开 */ }
+          this.releaseSession(data.session_id)
+        }
+        throw error
+      }
       ws.addEventListener('message', (ev: MessageEvent) => {
         if (this.ws !== ws) return
         let msg: unknown
@@ -155,11 +171,25 @@ export class VoiceAgentClient {
     return this.opening
   }
 
+  private resetIdleDeadline(turn: ActiveTurn): void {
+    clearTimeout(turn.idleTimer)
+    turn.idleTimer = setTimeout(() => {
+      if (this.activeTurn !== turn) return
+      this.activeTurn = null
+      turn.state.active = false
+      try { this.ws?.send(JSON.stringify({ type: 'cancel', payload: {} })) } catch { /* 已断开 */ }
+      turn.reject(Object.assign(new Error('本轮语音指令长时间没有进展，请先确认操作状态再重试'), {
+        code: 'turn_stalled', submitted: true, streamedAny: turn.state.emittedAny,
+      }))
+    }, this.opts.idleTimeoutMs ?? 40_000)
+  }
+
   private rejectActiveOnDisconnect(): void {
     if (this.closed) return
     const turn = this.activeTurn
     if (!turn) return
     this.activeTurn = null
+    clearTimeout(turn.idleTimer)
     turn.state.active = false
     turn.reject(Object.assign(new Error('语音连接已断开，上一条指令的执行结果未知'), {
       code: 'ws_closed', submitted: true, streamedAny: turn.state.emittedAny,
@@ -169,20 +199,30 @@ export class VoiceAgentClient {
   private handleFrame(msg: unknown): void {
     const turn = this.activeTurn
     if (!turn || this.closed) return
-    const id = (msg as { payload?: { turn_id?: unknown } } | null)?.payload?.turn_id
+    const frame = msg as { type?: string; payload?: { turn_id?: unknown; tool_name?: unknown } } | null
+    const id = frame?.payload?.turn_id
     if (typeof id === 'string' && id !== turn.id) return
+    const type = frame?.type || ''
+    if (TURN_PROGRESS.has(type)) this.resetIdleDeadline(turn)
+    if (type === 'tool_start' || type === 'tool_end' || type === 'tool_error') {
+      this.opts.onToolProgress?.(type === 'tool_start', String(frame?.payload?.tool_name || ''))
+    }
     const parsed = parseVoiceAgentFrame(turn.state, msg)
     if (!parsed) return
     if (parsed.delta) this.opts.onDelta(parsed.fullText || turn.state.buf, parsed.delta)
     if (parsed.error) {
       this.activeTurn = null
-      const err = Object.assign(new Error(parsed.error.message), { code: parsed.error.code, streamedAny: turn.state.emittedAny }) as Error & { code?: string; streamedAny?: boolean }
+      clearTimeout(turn.idleTimer)
+      const err = Object.assign(new Error(parsed.error.message), {
+        code: parsed.error.code, submitted: parsed.error.code !== 'BUSY', streamedAny: turn.state.emittedAny,
+      })
       turn.reject(err)
       if (parsed.error.code !== 'BUSY') this.opts.onError(parsed.error.message)
       return
     }
     if (parsed.finished) {
       this.activeTurn = null
+      clearTimeout(turn.idleTimer)
       this.opts.onDone(parsed.fullText ?? turn.state.buf)
       turn.resolve(parsed.fullText ?? turn.state.buf)
     }
@@ -201,7 +241,9 @@ export class VoiceAgentClient {
     const seq = ++this.seq
     const id = `vt-${Date.now().toString(36)}-${seq}`
     return new Promise<string>((resolve, reject) => {
-      this.activeTurn = { id, state: { active: true, buf: '', emittedAny: false }, resolve, reject }
+      const turn: ActiveTurn = { id, state: { active: true, buf: '', emittedAny: false }, resolve, reject }
+      this.activeTurn = turn
+      this.resetIdleDeadline(turn)
       try {
         ws.send(JSON.stringify({
           type: 'chat',
@@ -222,6 +264,7 @@ export class VoiceAgentClient {
         }))
       } catch (e) {
         this.activeTurn = null
+        clearTimeout(turn.idleTimer)
         reject(e instanceof Error ? e : new Error(String(e)))
       }
     })
@@ -250,6 +293,7 @@ export class VoiceAgentClient {
     const turn = this.activeTurn
     this.activeTurn = null
     if (turn) {
+      clearTimeout(turn.idleTimer)
       turn.state.active = false
       turn.reject(Object.assign(new Error('语音轮次已取消'), { code: 'cancelled', cancelled: true, streamedAny: turn.state.emittedAny }))
     }

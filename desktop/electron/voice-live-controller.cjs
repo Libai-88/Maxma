@@ -65,7 +65,6 @@ function createLiveController({ tts, emitSession, closeSession, getSession = () 
   const lastPerf = { lastAsrMs: null, lastVadPauseMs: null, lastFirstTtsChunkMs: null, lastBargeCancelMs: null, localExecMs: null };
   let desktopOpener = null;
   let desktopKeyRunner = null;
-  let desktopPrefetcher = null;
 
   function emitPerfSnapshot(ctx, source) {
     if (!ctx || !ctx.perfDirty) return;
@@ -82,11 +81,6 @@ function createLiveController({ tts, emitSession, closeSession, getSession = () 
   const isFastIntentEnabled = () => process.env.MAXMA_VOICE_FAST_INTENT !== 'off';
   const isEnvEnabled = () => process.env.MAXMA_LIVE_VOICE !== 'off';
 
-  function prefetchDesktop() {
-    if (!desktopPrefetcher) return;
-    try { void Promise.resolve(desktopPrefetcher()).catch(() => {}); } catch { }
-  }
-
   function emitState(ctx, state, extra = {}) {
     emitSession(ctx.s, { kind: 'state', state, live: true, ...extra });
   }
@@ -99,15 +93,18 @@ function createLiveController({ tts, emitSession, closeSession, getSession = () 
     if (!ctx || ctx.stopped) return;
     if (!ctx.replyDone || ctx.live.state === 'paused' || ctx.live.state === 'idle') return;
     if (ttsIdle()) {
+      clearTimeout(ctx.resumeTimer);
+      ctx.resumeTimer = null;
+      ctx.resumeRetries = 0;
       ctx.live.setBusy('idle');
       ctx.live.lastTtsEndedAt = now();
       emitState(ctx, 'listening', { reason: 'tts-done' });
       return;
     }
-    if ((ctx.resumeRetries || 0) < 4) {
-      ctx.resumeRetries = (ctx.resumeRetries || 0) + 1;
-      const timer = setTimeout(() => { ctx.resumeRetries = 0; checkResumeListening(ctx); }, 120);
-      timer.unref?.();
+    if (!ctx.resumeTimer && ctx.resumeRetries < 4) {
+      ctx.resumeRetries++;
+      ctx.resumeTimer = setTimeout(() => { ctx.resumeTimer = null; checkResumeListening(ctx); }, 120);
+      ctx.resumeTimer.unref?.();
     }
   }
 
@@ -127,9 +124,9 @@ function createLiveController({ tts, emitSession, closeSession, getSession = () 
         if (ctx.live.state === 'speaking') checkResumeListening(ctx);
         emitPerfSnapshot(ctx, 'tts-done');
       }
-    } else if (ev.type === 'error' && ev.tag) {
+    } else if (ev.type === 'error') {
       for (const ctx of byKey.values()) {
-        ctx.pendingSpoken.delete(ev.tag);
+        if (ev.tag) ctx.pendingSpoken.delete(ev.tag);
         if (ctx.live.state === 'speaking') checkResumeListening(ctx);
       }
     }
@@ -160,6 +157,10 @@ function createLiveController({ tts, emitSession, closeSession, getSession = () 
       replyDone: true,
       pausedByLive: false,
       stopped: false,
+      localTurn: 0,
+      localPending: false,
+      resumeRetries: 0,
+      resumeTimer: null,
       stats: { sentCount: 0, echoIgnoredCount: 0, bargeInCount: 0, ttsSpokenCount: 0, ttsDoneCount: 0, lastBargeCancelMs: -1, stopWordCount: 0, localFastPathCount: 0, lastLocalExecMs: -1 },
       perf: { ...lastPerf },
       firstTtsPending: false,
@@ -181,7 +182,9 @@ function createLiveController({ tts, emitSession, closeSession, getSession = () 
     if (!ctx || ctx.stopped || s.closed || ctx.pausedByLive || !bytes || bytes.length < 2) return;
     const st = ctx.live.state;
     if (st === 'paused' || st === 'idle') return;
-    if (st === 'speaking' || st === 'thinking') {
+    // 原生桌面动作可以在用户说下一句话时继续收尾。没有正在播报的音频时，直接进正常听写。
+    const quietNativeAction = st === 'thinking' && ctx.localPending && ttsIdle();
+    if (!quietNativeAction && (st === 'speaking' || st === 'thinking')) {
       const power = blockPower(bytes);
       const isEcho = tts.playbackEcho?.isEcho(bytes, s.sampleRate);
       if (isEcho) {
@@ -229,6 +232,8 @@ function createLiveController({ tts, emitSession, closeSession, getSession = () 
     if (!ctx.live.confirmBargeIn()) return;
     const b0 = now();
     ctx.stats.bargeInCount++;
+    ctx.localTurn++;
+    ctx.localPending = false;
     ctx.replyDone = true;
     ctx.pendingSpoken.clear();
     if (wasSpeaking) ctx.live.lastTtsEndedAt = b0;
@@ -272,7 +277,6 @@ function createLiveController({ tts, emitSession, closeSession, getSession = () 
     // Yield the floor while keeping the same input segment open for the user's full thought.
     candidate.confirmed = true;
     confirmBargeIn(ctx);
-    if (!stopRequest) prefetchDesktop();
   }
 
   async function handleTranscript(s, text, ok, errorMessage, timings = {}) {
@@ -283,7 +287,7 @@ function createLiveController({ tts, emitSession, closeSession, getSession = () 
     if (timings && typeof timings.asrMs === 'number') { ctx.perf.lastAsrMs = timings.asrMs; lastPerf.lastAsrMs = timings.asrMs; ctx.perfDirty = true; }
     if (timings && typeof timings.vadPauseMs === 'number') { ctx.perf.lastVadPauseMs = timings.vadPauseMs; lastPerf.lastVadPauseMs = timings.vadPauseMs; ctx.perfDirty = true; }
     if (!ok) {
-      if (candidate || busy) return { action: 'ignore', reason: 'probe' };
+      if (candidate ? !candidate.confirmed : busy) return { action: 'ignore', reason: 'probe' };
       emitSession(s, { kind: 'error', code: 'asr_failed', message: errorMessage || '本地语音识别失败', live: true });
       if (ctx.live.state !== 'paused') { ctx.live.setBusy('idle'); emitState(ctx, 'listening'); }
       return { action: 'ignore' };
@@ -313,6 +317,8 @@ function createLiveController({ tts, emitSession, closeSession, getSession = () 
     if (ctx.live.isStopPhrase(clean)) {
       ctx.live.onTranscript(clean);
       ctx.pausedByLive = true;
+      ctx.localTurn++;
+      ctx.localPending = false;
       s.pausedByLive = true;
       ctx.replyDone = true;
       ctx.pendingSpoken.clear();
@@ -332,10 +338,16 @@ function createLiveController({ tts, emitSession, closeSession, getSession = () 
     const localRunner = local ? (local.kind === 'press' ? desktopKeyRunner : desktopOpener) : null;
     if (local && localRunner) {
       const t0 = now();
+      const turn = ++ctx.localTurn;
+      const current = () => !ctx.stopped && !s.closed && !ctx.pausedByLive && ctx.localTurn === turn;
+      ctx.localPending = true;
+      ctx.replyDone = false;
+      ctx.live.setBusy('thinking');
       emitSession(s, { kind: 'final', text: clean, live: true, liveAction: 'local-start', actionLabel: local.label });
       try {
         const r = local.kind === 'press' ? await localRunner(local.keys) : await localRunner(local.appKey);
-        if (ctx.stopped || s.closed) return { action: 'ignore' };
+        if (!current()) return { action: 'ignore' };
+        ctx.localPending = false;
         const execMs = now() - t0;
         ctx.stats.localFastPathCount = (ctx.stats.localFastPathCount || 0) + 1;
         ctx.stats.lastLocalExecMs = execMs;
@@ -349,17 +361,26 @@ function createLiveController({ tts, emitSession, closeSession, getSession = () 
         ctx.firstTtsPending = true;
         emitSession(s, { kind: 'final', text: clean, live: true, liveAction: 'local-handled', actionLabel: local.label, actionOk: r?.ok !== false, confirmText });
         const queued = await tts.speak(confirmText, { live: true, sessionKey: s.sessionKey }).catch(() => null);
-        if (queued) onSpeakText(s.sessionKey, confirmText, queued.tag);
-        else emitState(ctx, 'listening');
+        if (current()) {
+          if (queued?.ok && queued.tag) onSpeakText(s.sessionKey, confirmText, queued.tag);
+          else checkResumeListening(ctx);
+        }
         return { action: 'local-handled', text: clean, confirmText };
       } catch (err) {
-        if (ctx.stopped || s.closed) return { action: 'ignore' };
-        logger.warn?.('[live-fast-intent] 本地快速执行失败，回退 Agent：' + (err?.message || err));
+        if (!current()) return { action: 'ignore' };
+        ctx.localPending = false;
+        logger.warn?.('[live-fast-intent] 本地执行未确认：' + (err?.code || 'command_failed'));
+        const confirmText = '操作结果未确认，请先查看当前窗口';
+        ctx.replyDone = true;
+        emitSession(s, { kind: 'final', text: clean, live: true, liveAction: 'local-handled', actionLabel: local.label, actionOk: false, confirmText });
+        checkResumeListening(ctx);
+        return { action: 'local-handled', text: clean, confirmText };
       }
     }
     const decision = ctx.live.onTranscript(clean);
     if (decision.action === 'send') {
       ctx.replyDone = false;
+      ctx.resumeRetries = 0;
       ctx.recentSpoken = [];
       ctx.stats.sentCount++;
       emitSession(s, { kind: 'final', text: decision.text, live: true, liveAction: 'send' });
@@ -383,6 +404,7 @@ function createLiveController({ tts, emitSession, closeSession, getSession = () 
     if (tag) ctx.pendingSpoken.set(tag, clean);
     else rememberSpokenText(ctx, clean);
     ctx.live.setBusy('speaking');
+    ctx.resumeRetries = 0;
     ctx.stats.ttsSpokenCount++;
     emitState(ctx, 'speaking');
   }
@@ -391,6 +413,10 @@ function createLiveController({ tts, emitSession, closeSession, getSession = () 
     const ctx = byKey.get(sessionKey);
     if (!ctx || ctx.stopped) return;
     if (busy === 'idle') {
+      if (ctx.localPending) {
+        ctx.localTurn++;
+        ctx.localPending = false;
+      }
       ctx.replyDone = true;
       checkResumeListening(ctx);
       if (ctx.live.state === 'thinking' && ttsIdle()) { ctx.live.setBusy('idle'); emitState(ctx, 'listening'); }
@@ -404,6 +430,7 @@ function createLiveController({ tts, emitSession, closeSession, getSession = () 
     const ctx = byKey.get(sessionKey);
     if (!ctx) return { ok: true, empty: true };
     ctx.stopped = true;
+    clearTimeout(ctx.resumeTimer);
     ctx.live.stop();
     ctx.pausedByLive = true;
     if (ctx.s) ctx.s.pausedByLive = true;
@@ -419,7 +446,7 @@ function createLiveController({ tts, emitSession, closeSession, getSession = () 
       if (emitIdle) stopByKey(key, reason);
       else {
         const ctx = byKey.get(key);
-        if (ctx) { ctx.stopped = true; closeSession(key, { emitIdle: false }); byKey.delete(key); }
+        if (ctx) { ctx.stopped = true; clearTimeout(ctx.resumeTimer); closeSession(key, { emitIdle: false }); byKey.delete(key); }
       }
     }
     if (tts) await tts.stopSpeaking().catch(() => {});
@@ -435,9 +462,9 @@ function createLiveController({ tts, emitSession, closeSession, getSession = () 
     const ctx = key ? byKey.get(key) : [...byKey.values()][0];
     if (!ctx || ctx.stopped) return { ok: false, code: 'no_live_session' };
     const state = ctx.live.state;
-    if (state === 'speaking' || state === 'thinking') return { ok: false, code: 'busy', state };
     const vad = ctx.s && ctx.s.vad;
     if (!vad || typeof vad.finish !== 'function') return { ok: false, code: 'no_vad' };
+    if (!vad.active && (state === 'speaking' || state === 'thinking')) return { ok: false, code: 'busy', state };
     const res = vad.finish('manual');
     return { ok: true, finished: Boolean(res), durationMs: res ? res.durationMs : 0 };
   }
@@ -455,8 +482,6 @@ function createLiveController({ tts, emitSession, closeSession, getSession = () 
     isEnvEnabled,
     setDesktopOpener: (fn) => { desktopOpener = typeof fn === 'function' ? fn : null; },
     setDesktopKeyRunner: (fn) => { desktopKeyRunner = typeof fn === 'function' ? fn : null; },
-    setDesktopPrefetcher: (fn) => { desktopPrefetcher = typeof fn === 'function' ? fn : null; },
-    prefetchDesktop,
     byKey,
     start,
     attachSession,

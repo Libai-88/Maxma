@@ -93,8 +93,9 @@ function createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, logger =
 
   function stopNativeCapture(s) {
     if (!nativeCapture || nativeCapture.session !== s) return;
-    const { id, detach } = nativeCapture;
+    const { id, detach, watchdog } = nativeCapture;
     nativeCapture = null;
+    clearInterval(watchdog);
     detach();
     if (ttsHelper.isRunning()) void ttsHelper.request('capture-stop', { captureId: id }, 3000).catch(() => {});
   }
@@ -190,6 +191,7 @@ function createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, logger =
     s.vad = new SpeechVad({
       sampleRate,
       ...(s.isLive && useSherpaStream ? { onsetBlocks: 3 } : {}),
+      includeWave: !(s.isLive && useSherpaStream),
       pauseBlocks: basePauseBlocks,
       pauseBlocksFn: () => pickPauseBlocks({
         baseBlocks: basePauseBlocks,
@@ -198,21 +200,26 @@ function createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, logger =
         probing: !!s.bargeCandidate,
         yielded: s.bargeCandidate?.confirmed,
       }),
-      // 语音起说即预取前台窗口 UIA 快照：等用户说完、模型想完，observe 直接命中缓存（单次消费，helper 侧做时效/结构校验）
       onSpeechStart: () => {
         latestPartialText = '';
         if (s.closed || !s.isLive || s.pausedByLive) return;
         s.playbackReference = live?.playbackReference(s) || [];
-        if (s.bargeCandidate) return;
-        try { live?.prefetchDesktop?.(); } catch { }
+        if (!s.bargeCandidate) emitSession(s, { kind: 'state', state: 'transcribing', live: true });
       },
-      onPreview: (wav) => {
-        if (s.closed || s.previewBusy || useSherpaStream || useSherpaOffline) return;
+      onPreview: useSherpaStream || useSherpaOffline ? undefined : (wav) => {
+        if (s.closed || s.previewBusy) return;
         s.previewBusy = true;
         whisper.transcribePreview(wav, { language: lang }).then((r) => {
           if (!s.closed && r.ok && r.text) emitSession(s, { kind: 'partial', text: r.text, ...(s.isLive ? { live: true } : {}) });
         }).catch(() => {}).finally(() => { s.previewBusy = false; });
       },
+      onDiscard: useSherpaStream ? () => {
+        activeStream = null;
+        latestPartialText = '';
+        s.playbackReference = null;
+        void sherpaBridge.endStreamUtterance(s).catch(() => {});
+        if (s.isLive && !s.bargeCandidate) emitSession(s, { kind: 'state', state: 'listening', reason: 'empty-transcript', live: true });
+      } : undefined,
       onUtterance: (u) => {
         activeStream = null;
         const bargeCandidate = s.bargeCandidate;
@@ -244,7 +251,10 @@ function createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, logger =
           const timings = { asrMs, bargeCandidate, playbackReference, vadPauseMs: typeof u.pauseMs === 'number' ? u.pauseMs : null };
           if (s.closed) return;
           if (s.isLive) {
-            await live?.handleTranscript(s, r.text || '', r.ok, r.message, timings);
+            // 原生操作的结果等待不占用 ASR 定稿队列。
+            void live?.handleTranscript(s, r.text || '', r.ok, r.message, timings).catch(() => {
+              if (!s.closed) emitSession(s, { kind: 'error', code: 'live_turn_failed', message: '这句语音处理失败，请先确认当前操作结果', live: true });
+            });
           } else if (r.ok && r.text) {
             s.finalCount++;
             emitSession(s, { kind: 'final', text: r.text, asrEngine: usedEngine });
@@ -252,6 +262,8 @@ function createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, logger =
           } else if (!r.ok) {
             emitSession(s, { kind: 'error', code: r.code, message: r.message });
           }
+        }).catch(() => {
+          if (!s.closed) emitSession(s, { kind: 'error', code: 'asr_failed', message: '这句识别失败，麦克风仍在聆听', ...(s.isLive ? { live: true } : {}) });
         });
       },
     });
@@ -314,7 +326,7 @@ function createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, logger =
   function pushLivePcm(s, bytes) {
     if (s.closed || s.pausedByLive) return;
     const now = performance.now();
-    if (now - s.levelAt >= 32) {
+    if (now - s.levelAt >= 60) {
       s.levelAt = now;
       emitSession(s, { kind: 'level', rms: pcmRms16(bytes), live: true });
     }
@@ -327,7 +339,10 @@ function createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, logger =
     if (event.event !== 'helper_down' && event.captureId !== capture.id) return;
     if (event.event === 'capture-pcm' && typeof event.pcm === 'string' && event.pcm.length === 856) {
       const bytes = Buffer.from(event.pcm, 'base64');
-      if (bytes.length === 640) pushLivePcm(capture.session, bytes);
+      if (bytes.length === 640) {
+        capture.lastFrameAt = performance.now();
+        pushLivePcm(capture.session, bytes);
+      }
     } else if (event.event === 'capture-error' || event.event === 'helper_down') {
       stopNativeCapture(capture.session);
       emitSession(capture.session, {
@@ -467,10 +482,11 @@ function createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, logger =
       };
       s.sender.once('destroyed', close);
       s.sender.on('did-start-navigation', navigate);
-      nativeCapture = { id, session: s, detach: () => {
+      const capture = { id, session: s, lastFrameAt: 0, watchdog: null, detach: () => {
         s.sender.removeListener('destroyed', close);
         s.sender.removeListener('did-start-navigation', navigate);
       } };
+      nativeCapture = capture;
       try {
         // Start the command only while this session owns capture. Helper startup can
         // outlive a window close, a pause, or a newer live session.
@@ -478,6 +494,13 @@ function createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, logger =
         if (nativeCapture?.id !== id) return { ok: false, code: 'cancelled' };
         await ttsHelper.request('capture-start', { captureId: id }, 3500);
         if (nativeCapture?.id !== id) return { ok: false, code: 'cancelled' };
+        capture.lastFrameAt = performance.now();
+        capture.watchdog = setInterval(() => {
+          if (nativeCapture !== capture || performance.now() - capture.lastFrameAt < 3_000) return;
+          stopNativeCapture(s);
+          emitSession(s, { kind: 'error', live: true, code: 'mic_disconnected', message: 'Windows 麦克风已停止送入音频，请检查输入设备后重新开启语音。' });
+        }, 500);
+        capture.watchdog.unref?.();
         return { ok: true };
       } catch (error) {
         if (nativeCapture?.id === id) stopNativeCapture(s);

@@ -96,6 +96,14 @@ export function useLiveVoice({ chat }: { sessionId?: string; chat: LiveChatPort 
   const getOrCreateAgent = useCallback(() => {
     if (!agentRef.current) {
       agentRef.current = new VoiceAgentClient({
+        onToolProgress: (running, name) => {
+          if (!activeRef.current || !dedicatedActiveRef.current || phaseRef.current === 'paused') return
+          if (phaseRef.current === 'speaking') return
+          const label = name === 'desktop_act' ? '操作桌面' : name === 'desktop_observe' ? '读取窗口控件' : '执行工具'
+          setAction(running ? { label, status: 'running' } : null)
+          setPhase(running ? 'executing' : 'thinking')
+          if (running) clearLaneFiller()
+        },
         onDelta: (full, delta) => {
           const key = sessionKeyRef.current
           if (!activeRef.current || !key || phaseRef.current === 'paused') return
@@ -108,6 +116,7 @@ export function useLiveVoice({ chat }: { sessionId?: string; chat: LiveChatPort 
         },
         onDone: (full) => {
           dedicatedActiveRef.current = false
+          setAction(null)
           clearLaneFiller()
           const key = sessionKeyRef.current
           if (!activeRef.current || !key || phaseRef.current === 'paused') return
@@ -227,8 +236,10 @@ export function useLiveVoice({ chat }: { sessionId?: string; chat: LiveChatPort 
     // 关闭并释放专用会话后端资源；下次开启全新会话，避免跨多次语音对话无限累积上下文与 token 开销。
     agentRef.current?.close()
     agentRef.current = null
-    if (key) void bridge?.stopLiveVoice?.(key)
-    void bridge?.stopSpeaking()
+    if (key) {
+      void bridge?.stopLiveVoice?.(key)
+      void bridge?.stopSpeaking()
+    }
     setPhase('idle')
   }, [bridge, releaseMic, clearLaneFiller])
 
@@ -398,6 +409,8 @@ export function useLiveVoice({ chat }: { sessionId?: string; chat: LiveChatPort 
               if (!activeRef.current || phaseRef.current === 'paused') return
               // 连续 BUSY（上一轮尚未收尾）只回到聆听态，绝不回退主聊天造成上下文污染或重复发送
               if ((err as { code?: string })?.code === 'BUSY') {
+                setAction(null)
+                setErrorMessage('上一条语音指令还在结束，请稍后再说一次')
                 bridge?.setLiveBusy?.(sessionKeyRef.current, 'idle')
                 setPhase('listening')
                 return
@@ -408,6 +421,7 @@ export function useLiveVoice({ chat }: { sessionId?: string; chat: LiveChatPort 
                 chatRef.current.send(...sendArgs)
               } else {
                 if (outcome.submitted) setErrorMessage(outcome.message || '语音连接断开，指令执行结果未知')
+                setAction(null)
                 bridge?.setLiveBusy?.(sessionKeyRef.current, 'idle')
                 setPhase('listening')
               }
@@ -546,7 +560,7 @@ export function useLiveVoice({ chat }: { sessionId?: string; chat: LiveChatPort 
     }
     const onKeyCapture = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return
-      if (activeRef.current && (phaseRef.current === 'speaking' || phaseRef.current === 'thinking')) {
+      if (activeRef.current && ['speaking', 'thinking', 'executing'].includes(phaseRef.current)) {
         e.preventDefault()
         e.stopPropagation()
         interrupt()

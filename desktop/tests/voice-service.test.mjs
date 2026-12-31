@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -7,9 +8,34 @@ import { fileURLToPath } from 'node:url';
 import { extractPcmFromWav, resolveTestWav, upsamplePcm } from '../electron/voice-service.cjs';
 import { wave } from '../electron/voice-vad.cjs';
 import { WhisperService } from '../electron/voice-whisper.cjs';
+import { PiperTtsService } from '../electron/voice-tts.cjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const FIXTURE = path.join(ROOT, 'scripts', 'fixtures', 'voice-zh-short.wav');
+
+test('停止播放能唤醒占满播放槽的旧队列，下一句不等旧槽位超时', async (t) => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'maxma-tts-stop-'));
+  let acknowledgeStop;
+  const helperClient = {
+    onEvent: () => () => {},
+    request: () => new Promise(resolve => { acknowledgeStop = resolve; }),
+  };
+  const tts = new PiperTtsService({ ttsDir: tempDir, tempDir, helperClient, stream: false });
+  t.after(() => { fs.rmSync(tempDir, { recursive: true, force: true }); });
+  tts.available = () => true;
+  const played = [];
+  tts._pumpWavItem = async (item) => { played.push(item.text); };
+  tts.inHelper = 2;
+  await tts.speak('旧句');
+  assert.equal(tts._slotWaiters.length, 1);
+  const stopping = tts.stopSpeaking();
+  await tts.speak('新句');
+  assert.deepEqual(played, []);
+  acknowledgeStop({ ok: true });
+  await stopping;
+  assert.deepEqual(played, ['新句']);
+  assert.equal(tts._slotWaiters.length, 0);
+});
 
 test('resolveTestWav 在打包态强制忽略环境变量（安全红线）', () => {
   assert.equal(resolveTestWav({ isPackaged: true, envValue: FIXTURE }), null);

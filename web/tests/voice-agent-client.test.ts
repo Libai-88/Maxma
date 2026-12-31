@@ -32,7 +32,7 @@ class FakeWs {
   }
 }
 
-function makeHarness(onSendFactory: (ws: FakeWs, getCount: () => number) => (raw: string) => void) {
+function makeHarness(onSendFactory: (ws: FakeWs, getCount: () => number) => (raw: string) => void, idleTimeoutMs?: number) {
   const sockets: FakeWs[] = []
   const fetches: Array<{ url: string; method: string }> = []
   const errors: string[] = []
@@ -47,6 +47,7 @@ function makeHarness(onSendFactory: (ws: FakeWs, getCount: () => number) => (raw
     return new Response(JSON.stringify({ status: 'deleted' }), { status: 200 })
   }) as unknown as typeof fetch
   const client = new VoiceAgentClient({
+    idleTimeoutMs,
     fetchImpl,
     baseHttp: 'http://127.0.0.1:19001',
     baseWs: 'ws://127.0.0.1:19001',
@@ -66,6 +67,31 @@ function makeHarness(onSendFactory: (ws: FakeWs, getCount: () => number) => (raw
 }
 
 describe('VoiceAgentClient 稳定性与资源生命周期', () => {
+  test('无进展回合明确超时并取消，已提交指令不重发，后续新请求可执行', async () => {
+    const h = makeHarness((ws, count) => (raw) => {
+      if (JSON.parse(raw).type === 'chat' && count() === 2) {
+        ws.frame({ type: 'token', payload: { token: '收到' } })
+        ws.frame({ type: 'done', payload: {} })
+      }
+    }, 60)
+    try {
+      await expect(h.client.sendTurn('打开工作区')).rejects.toMatchObject({ code: 'turn_stalled', submitted: true })
+      expect(h.sockets[0]!.chatCount()).toBe(1)
+      expect(h.sockets[0]!.sent.filter(raw => JSON.parse(raw).type === 'cancel')).toHaveLength(1)
+      expect(await h.client.sendTurn('回到本次会话')).toBe('收到')
+    } finally { h.client.close() }
+  })
+
+  test('执行已提交后收到无正文错误时保留提交事实，避免重复执行', async () => {
+    const h = makeHarness((ws) => (raw) => {
+      if (JSON.parse(raw).type === 'chat') ws.frame({ type: 'error', payload: { code: 'UPSTREAM_ERROR', message: '网络错误' } })
+    })
+    try {
+      await expect(h.client.sendTurn('切换窗口')).rejects.toMatchObject({ code: 'UPSTREAM_ERROR', submitted: true, streamedAny: false })
+      expect(h.sockets[0]!.chatCount()).toBe(1)
+    } finally { h.client.close() }
+  })
+
   test('语音通道按句子形态给思考档位（短指令 off、复合任务 medium），模型选择照常透传', async () => {
     const h = makeHarness((ws) => () => {
       setTimeout(() => {

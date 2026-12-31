@@ -113,7 +113,7 @@ export function LiveVoiceBar({ chat, sessionId }: { chat: LiveChatPort; sessionI
             {running && live.phase === 'listening' && live.inputLevel > 0.02 ? '听到了，继续说' : '本地离线识别 · 云端模型时文字/按需截图由服务商处理'}
           </div>
         </div>
-        {(live.phase === 'speaking' || live.phase === 'thinking') && (
+        {(live.phase === 'speaking' || live.phase === 'thinking' || live.phase === 'executing') && (
           <button type="button" aria-label="打断当前朗读与回复" onClick={live.interrupt} className="flex items-center gap-1 rounded-md border border-border px-2.5 py-1.5 text-caption text-foreground">
             <Hand className="size-3" />打断
           </button>

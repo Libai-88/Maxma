@@ -124,12 +124,12 @@ class SpeechAsrClient {
     });
   }
 
-  async begin() { await this.start(); return this._request({ cmd: 'begin' }, 10_000); }
+  async begin(timeoutMs = 10_000) { await this.start(); return this._request({ cmd: 'begin' }, timeoutMs); }
   pushPcm(pcm16kBuf) {
     if (!Buffer.isBuffer(pcm16kBuf) || pcm16kBuf.length < 2 || !this.isRunning()) return;
     this._write({ cmd: 'pcm', pcmBase64: pcm16kBuf.toString('base64') });
   }
-  async end() { return this._request({ cmd: 'end' }, 20_000); }
+  async end(timeoutMs = 20_000) { return this._request({ cmd: 'end' }, timeoutMs); }
 
   _killTree(child) {
     try { child.kill(); } catch { }
@@ -143,7 +143,8 @@ class SpeechAsrClient {
     try { await this._request({ cmd: 'quit' }, 1500); } catch { }
     if (child.exitCode === null) {
       await new Promise((resolve) => {
-        const t = setTimeout(() => { this._killTree(child); resolve(); }, 1000);
+        // speech-asr 是单个原生子进程；超时处避免在 Electron 主线程同步起 taskkill。
+        const t = setTimeout(() => { try { child.kill(); } catch { } resolve(); }, 1000);
         child.once('exit', () => { clearTimeout(t); resolve(); });
       });
     }

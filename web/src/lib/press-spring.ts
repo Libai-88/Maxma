@@ -51,8 +51,7 @@ export function initPressSpring(): void {
   const activeAnims = new WeakMap<HTMLElement, Animation>()
   let pressedEl: HTMLElement | null = null
 
-  const reduced = () =>
-    typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)')
 
   const cancelAnim = (el: HTMLElement) => {
     const prev = activeAnims.get(el)
@@ -66,10 +65,11 @@ export function initPressSpring(): void {
     cancelAnim(el)
     const now = performance.now()
     const prev = segments.get(el)
-    const cur = prev ? segmentStateAt(prev, now) : { scale: Number.parseFloat(getComputedStyle(el).scale) || 1, velocity: 0 }
+    // 连按发生在样式尚未提交的一帧内时，不在输入事件里强制刷新样式。
+    const cur = prev ? segmentStateAt(prev, now) : { scale: Number.parseFloat(el.style.scale) || 1, velocity: 0 }
     el.classList.add('is-press-springing')
     const delta = targetScale - cur.scale
-    if (reduced() || (Math.abs(delta) < 0.0002 && Math.abs(cur.velocity) < 0.02)) {
+    if (reduceMotion?.matches || (Math.abs(delta) < 0.0002 && Math.abs(cur.velocity) < 0.02)) {
       el.style.scale = String(targetScale)
       el.classList.remove('is-press-springing')
       segments.delete(el)
@@ -78,7 +78,7 @@ export function initPressSpring(): void {
     const v0Norm = Math.max(-80, Math.min(80, delta !== 0 ? cur.velocity / delta : 0))
     const seg: PressSegment = { fromScale: cur.scale, targetScale, v0Norm, zeta, omega, startTime: now, durationMs }
     segments.set(el, seg)
-    const frames = sampleSpringProgress(zeta, omega, durationMs, v0Norm, 64)
+    const frames = sampleSpringProgress(zeta, omega, durationMs, v0Norm, Math.ceil(durationMs / 10))
       .map((p) => ({ scale: String(Math.round((cur.scale + delta * p) * 10000) / 10000) }))
     const anim = el.animate(frames, { duration: durationMs, easing: 'linear', fill: 'forwards' })
     activeAnims.set(el, anim)
@@ -92,7 +92,7 @@ export function initPressSpring(): void {
       // 松手后交还给 CSS 原有 scale 规则（松开态 scale:1 由 inline 保持到下次按下清理）。
       if (targetScale === 1) {
         requestAnimationFrame(() => {
-          if (!activeAnims.has(el) && !pressedEl) {
+          if (!activeAnims.has(el) && pressedEl !== el) {
             el.style.scale = ''
             el.classList.remove('is-press-springing')
           }
@@ -112,7 +112,7 @@ export function initPressSpring(): void {
   }
 
   const onDown = (event: PointerEvent) => {
-    if (event.button !== 0 || reduced()) return
+    if (event.button !== 0 || reduceMotion?.matches) return
     const target = event.target instanceof Element ? event.target.closest<HTMLElement>(PRESS_SELECTOR) : null
     if (!target || target.matches(':disabled, [disabled], [aria-disabled="true"]')) return
     if (pressedEl && pressedEl !== target) release(pressedEl)

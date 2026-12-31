@@ -10,6 +10,7 @@ const { spawn, spawnSync } = require('node:child_process');
 const { SpeechAsrClient } = require('./speech-asr-client.cjs');
 const { loadCatalog } = require('./voice-model-downloader.cjs');
 const LIVE_ASR_MODEL_ID = 'paraformer-zh-en-stream';
+const LIVE_ASR_COMMAND_MS = 1_800;
 
 function safeJsonRead(file) {
   try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return {}; }
@@ -131,6 +132,13 @@ function createSherpaBridge({ bundleDir, dataDir, logger = console }) {
     return next;
   }
 
+  function discardClient(c) {
+    if (client !== c || !c) return;
+    client = null;
+    clientModelKey = '';
+    void c.dispose().catch(() => {});
+  }
+
   async function warmLiveClient(c) {
     if (c.liveWarmed) return;
     await c.begin();
@@ -172,7 +180,8 @@ function createSherpaBridge({ bundleDir, dataDir, logger = console }) {
         return false;
       }
       const c = await ensureClient(a.model, a.modelDir);
-      await c.begin();
+      try { await c.begin(session.isLive ? LIVE_ASR_COMMAND_MS : undefined); }
+      catch (err) { discardClient(c); throw err; }
       if (session.closed) return false;
       session._sherpaFailed = false;
       ownerSession = session;
@@ -187,7 +196,10 @@ function createSherpaBridge({ bundleDir, dataDir, logger = console }) {
     endStreamUtterance: (session) => enqueue(async () => {
       try {
         if (ownerSession !== session || session._sherpaFailed || !client) return '';
-        const fin = await client.end();
+        const c = client;
+        let fin;
+        try { fin = await c.end(session.isLive ? LIVE_ASR_COMMAND_MS : undefined); }
+        catch (err) { discardClient(c); throw err; }
         return String(fin?.text || '');
       } catch { session._sherpaFailed = true; return ''; }
       finally {

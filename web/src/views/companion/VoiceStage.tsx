@@ -162,7 +162,7 @@ export function VoiceStage({
   onInterrupt: () => void
   onResume: () => void
 }) {
-  const busy = phase === 'speaking' || phase === 'thinking'
+  const busy = phase === 'speaking' || phase === 'thinking' || phase === 'executing'
   const micOn = phase !== 'warming' && phase !== 'paused' && phase !== 'idle'
   const expression: PortraitExpression = playing ? 'speaking'
     : phase === 'listening' ? 'listening'

@@ -16,6 +16,7 @@ const DEFAULTS = {
   previewBlocks: 75,       // 1.5s 触发一次临时预览识别
   maxBlocks: 1500,         // 30s 强制切段（Whisper 窗口上限）
   prerollBlocks: 14,
+  includeWave: true,
 };
 
 function power(buf, ceiling = Infinity) {
@@ -176,13 +177,14 @@ class SpeechVad {
   finish(reason = 'manual') {
     if (this.cancelled || !this.active) return null;
     const minBlocks = Math.max(6, Math.round(120 / this.opts.blockMs));
-    const wav = this.buildWav();
     const durationMs = this.parts.length * this.opts.blockMs;
     const meaningful = this.soundBlocks >= Math.max(3, this.opts.onsetBlocks) && this.parts.length >= minBlocks;
+    const wav = meaningful && this.opts.includeWave ? this.buildWav() : null;
     const pauseMs = this.lastLoudAt !== null ? Math.max(0, Date.now() - this.lastLoudAt) : null;
     const result = { wav, durationMs, reason, meaningful, pauseMs };
     this.resetSegment();
     if (meaningful && this.opts.onUtterance) this.opts.onUtterance(result);
+    if (!meaningful) this.opts.onDiscard?.();
     return meaningful ? result : null;
   }
 

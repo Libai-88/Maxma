@@ -40,6 +40,7 @@ class PiperTtsService {
     this.activeChild = null;
     this.generation = 0;
     this.stopped = false;
+    this.stopPending = null;
     this.pumping = false;
     this.listeners = new Set();
     this.stats = { synthesized: 0, played: 0, lastSynthMs: 0, lastCancelMs: 0 };
@@ -118,7 +119,7 @@ class PiperTtsService {
     } else if (ev.event === 'tts_stopped') {
       this.playbackEcho.stop();
       this.inHelper = 0;
-      this._itemMeta.clear();
+      if (this.stopPending === null) this._itemMeta.clear();
       this._wake();
     } else if (ev.event === 'helper_down') {
       this.playbackEcho.stop();
@@ -460,7 +461,7 @@ class PiperTtsService {
   }
 
   async _pump() {
-    if (this.pumping) return;
+    if (this.pumping || this.stopPending !== null) return;
     this.pumping = true;
     const gen = this.generation;
     try {
@@ -494,11 +495,14 @@ class PiperTtsService {
 
   async stopSpeaking() {
     const t0 = Date.now();
-    this.generation++;
+    const generation = ++this.generation;
+    this.stopPending = generation;
     this.stopped = true;
     this.serenaAbort?.abort();
     this.queue.length = 0;
     this._itemMeta.clear();
+    // 取消这一轮后立即释放排队的合成器。部分停止路径不会收到 tts_done。
+    this._wake();
     const stopTasks = [];
     if (this.activeChild) {
       const child = this.activeChild;
@@ -521,12 +525,15 @@ class PiperTtsService {
       stopTasks.push(this.helper.request('stop-speak', {}, 2000).catch(() => {}));
     }
     await Promise.all(stopTasks);
+    if (this.stopPending !== generation) return { ok: true, ms: Date.now() - t0 };
     this.inHelper = 0;
     this.stats.lastCancelMs = Date.now() - t0;
     this.emit({ type: 'stopped' });
     try {
       for (const f of fs.readdirSync(this.tempDir)) if (f.startsWith('tts-') && f.endsWith('.wav')) fs.rmSync(path.join(this.tempDir, f), { force: true });
     } catch { }
+    this.stopPending = null;
+    if (!this.stopped && this.queue.length) void this._pump();
     return { ok: true, ms: this.stats.lastCancelMs };
   }
 
