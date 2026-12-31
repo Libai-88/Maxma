@@ -34,15 +34,8 @@
   background: linear-gradient(to right, var(--nd-rule-strong), var(--nd-rule) 48%, transparent);
 }
 
-.reply-masthead__fold {
-  width: 36px;
-  height: 23px;
-  flex: none;
-  background: url('./assets/maxma-fold-paper.webp') center / contain no-repeat;
-}
-
-.dark .reply-masthead__fold {
-  background-image: url('./assets/maxma-fold-ink.webp');
+.reply-masthead--plain::after {
+  content: none;
 }
 
 .kanna-shell .kanna-answer .nd-prose :is(h1, h2) {

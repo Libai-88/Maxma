@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, useCallback, useLayoutEffect, type KeyboardEvent as ReactKeyboardEvent } from 'react'
+import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState, useCallback, useLayoutEffect, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { ArrowDown, Copy, Film, Pencil, Pin, RefreshCw, Undo2, Volume2, Square, MessageSquareQuote } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
@@ -17,6 +17,7 @@ import type { ChatTurn, ToolCall, TurnEvent } from '@/types'
 import type { ParsedRef } from '@/utils/references'
 import { cn } from '@/lib/utils'
 import { StickerRichText } from '@/components/common/StickerRichText'
+import { AssistantPortrait } from '@/components/common/AssistantPortrait'
 import { hasGenUiSegment } from '@/genui/segments'
 import { Sticker } from '@/components/common/Sticker'
 import { HistoryImage } from '@/components/chat/HistoryImage'
@@ -129,7 +130,10 @@ function TurnBlock({
   dockedInteractionId?: string | null
   dockedPlanId?: string | null
   onStoryboard?: () => void
-}) {  const speaking = useTtsRuntime((s) => s.speaking)
+}) {
+  const readSource = useId()
+  const speaking = useTtsRuntime((s) => s.speaking)
+  const readingThisReply = useTtsRuntime((s) => s.playingSource === readSource)
   const isKanna = useFrontendStore((state) => state.frontend === 'kanna')
   const activityGroups = groupTurnActivity(turn.events, { hideThinking })
   const stepsByEventIndex = new Map<number, Step>()
@@ -288,19 +292,11 @@ function TurnBlock({
             isKanna ? 'kanna-answer gap-1.5' : 'gap-2 border-t border-[var(--nd-rule)] pt-2',
           )}
         >
-          {!isKanna ? (
-            <p className="nd-eyebrow">
-              Maxma
-              {/* 停止/取消也是"这一轮结束了"，但内容是半句——不标出来会被读成模型只说了几个字。 */}
-              {turn.cancelled && <span data-slot="turn-cancelled" className="ml-2 font-mono text-micro text-muted-foreground">已停止</span>}
-            </p>
-          ) : (
-            <div className="reply-masthead">
-              <span className="reply-masthead__fold" aria-hidden="true" />
-              <span>Maxma</span>
-              {turn.cancelled && <span data-slot="turn-cancelled" className="text-muted-foreground">已停止</span>}
-            </div>
-          )}
+          <div className={cn('reply-masthead', !isKanna && 'reply-masthead--plain')}>
+            <AssistantPortrait expression={readingThisReply ? 'speaking' : 'still'} />
+            <span className={isKanna ? undefined : 'nd-eyebrow'}>Maxma</span>
+            {turn.cancelled && <span data-slot="turn-cancelled" className="text-muted-foreground">已停止</span>}
+          </div>
           <div className={cn('nd-prose text-body leading-relaxed', live && 'conversation-answer-enter')}>
             {hasGenUiSegment(answerText) ? (
               <Suspense fallback={null}>
@@ -330,7 +326,7 @@ function TurnBlock({
             >
               <Button
                 variant="ghost" size="icon-sm" aria-label={speaking ? '停止朗读' : '朗读回复'}
-                onClick={() => { if (speaking) stopSpeaking(); else void speakText(answerText) }}
+                onClick={() => { if (speaking) stopSpeaking(); else void speakText(answerText, readSource) }}
               >
                 {speaking ? <Square /> : <Volume2 />}
               </Button>
@@ -751,7 +747,9 @@ export function ChatWindow(props: ChatWindowProps) {  const { sessionId, turns, 
           ))}
           {isStreaming && !currentTurn?.finalAnswer && (
             <div role="status" className="conversation-activity -mt-3 flex w-fit items-center gap-2 text-caption text-muted-foreground">
-              <StatusGlyph activity={activity} className="size-4 shrink-0 text-brand" />
+              {activity === 'thinking'
+                ? <AssistantPortrait expression="thinking" />
+                : <StatusGlyph activity={activity} className="size-4 shrink-0 text-brand" />}
               <span key={activity} className="conversation-activity-label">{activityLabels[activity]}</span>
             </div>
           )}

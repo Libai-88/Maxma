@@ -35,6 +35,8 @@ let cachedAt = 0
 const CONFIG_TTL_MS = 60_000
 let configPromise: Promise<TtsConfig> | null = null
 let piperListenerInstalled = false
+let desktopRead: { tag: string | undefined; source: string | null } | null = null
+let browserRead: SpeechSynthesisUtterance | null = null
 
 /** 加载 TTS 配置（60s TTL + in-flight 去重；失败回退默认值，不阻塞朗读入口） */
 export async function loadTtsConfig(): Promise<TtsConfig> {
@@ -87,8 +89,8 @@ export function waitVoicesReady(timeoutMs = 500): Promise<SpeechSynthesisVoice[]
 }
 
 /** 全局朗读状态（消息气泡"朗读/停止"按钮的响应式标签来源）。 */
-interface TtsRuntimeState { speaking: boolean; lastError: string }
-export const useTtsRuntime = create<TtsRuntimeState>(() => ({ speaking: false, lastError: '' }))
+interface TtsRuntimeState { speaking: boolean; lastError: string; playingSource: string | null }
+export const useTtsRuntime = create<TtsRuntimeState>(() => ({ speaking: false, lastError: '', playingSource: null }))
 
 /** 朗读结果枚举——调用方据此给用户精确反馈（不再盲猜"未启用"） */
 export type SpeakResult =
@@ -107,25 +109,36 @@ export type SpeakResult =
  *   speakingState 反映；调用方可在 3-4s 后复查）
  * - 'disabled' / 'unsupported' / 'error'：未启动，调用方直接提示
  */
-export async function speakText(text: string): Promise<SpeakResult> {
+export async function speakText(text: string, source?: string): Promise<SpeakResult> {
   if (!text) return 'unsupported'
   const piper = piperVoiceBridge()
   if (piper) {
     let cfg: TtsConfig
     try { cfg = await loadTtsConfig() } catch { return 'load-config-failed' }
     if (!cfg.enabled) return 'disabled'
+    if (!piperListenerInstalled && piper.onEvent) {
+      piperListenerInstalled = true
+      piper.onEvent((ev) => {
+        if (ev.kind !== 'tts' || !desktopRead) return
+        if (ev.state === 'stopped' || (ev.state === 'idle' && ev.tag === desktopRead.tag)) {
+          desktopRead = null
+          useTtsRuntime.setState({ speaking: false, playingSource: null })
+        } else if (ev.state === 'playing' && ev.tag && ev.tag === desktopRead.tag) {
+          useTtsRuntime.setState({ playingSource: desktopRead.source })
+        }
+      })
+    }
     await piper.stopSpeaking().catch(() => {})
     const clean = stripMarkdownForSpeech(text)
     if (!clean) return 'error'
     const r = await piper.speak(clean, { rate: cfg.speed ?? 1.0 }).catch(() => null)
-    if (!r?.ok) { useTtsRuntime.setState({ speaking: false, lastError: r?.message || 'piper-speak-failed' }); return 'error' }
-    useTtsRuntime.setState({ speaking: true, lastError: '' })
-    if (!piperListenerInstalled && piper.onEvent) {
-      piperListenerInstalled = true
-      piper.onEvent((ev) => {
-        if (ev.kind === 'tts' && (ev.state === 'idle' || ev.state === 'stopped')) useTtsRuntime.setState({ speaking: false })
-      })
+    if (!r?.ok) {
+      desktopRead = null
+      useTtsRuntime.setState({ speaking: false, playingSource: null, lastError: r?.message || 'piper-speak-failed' })
+      return 'error'
     }
+    desktopRead = { tag: r.tag, source: source ?? null }
+    useTtsRuntime.setState({ speaking: true, playingSource: null, lastError: '' })
     return 'ok'
   }
   if (!isSpeechSupported()) return 'unsupported'
@@ -145,11 +158,16 @@ export async function speakText(text: string): Promise<SpeakResult> {
   const voices = await waitVoicesReady()
 
   const utterance = new SpeechSynthesisUtterance(text.replace(/```[\s\S]*?```/g, '（代码块）'))
-  utterance.onstart = () => { useTtsRuntime.setState({ speaking: true }) }
-  utterance.onend = () => { useTtsRuntime.setState({ speaking: false, lastError: '' }) }
-  utterance.onerror = (e) => {
-    useTtsRuntime.setState({ speaking: false, lastError: String((e as SpeechSynthesisErrorEvent)?.error ?? 'unknown') })
+  utterance.onstart = () => {
+    if (browserRead === utterance) useTtsRuntime.setState({ speaking: true, playingSource: source ?? null })
   }
+  const finish = (lastError: string) => {
+    if (browserRead !== utterance) return
+    browserRead = null
+    useTtsRuntime.setState({ speaking: false, playingSource: null, lastError })
+  }
+  utterance.onend = () => finish('')
+  utterance.onerror = (e) => finish(String(e.error ?? 'unknown'))
   if (cfg.voice) {
     const match = voices.find((v) => v.name === cfg.voice || v.voiceURI === cfg.voice)
     if (match) utterance.voice = match
@@ -163,21 +181,23 @@ export async function speakText(text: string): Promise<SpeakResult> {
   utterance.rate = cfg.speed ?? 1.0
   utterance.pitch = cfg.pitch ?? 1.0
   try {
+    browserRead = utterance
     synth.speak(utterance)
     return 'ok'
   } catch (err) {
     log.warn('speak 失败:', err)
-    useTtsRuntime.setState({ lastError: String(err) })
+    finish(String(err))
     return 'error'
   }
 }
 
 /** 停止当前朗读 */
 export function stopSpeaking(): void {
+  desktopRead = null
+  browserRead = null
   void piperVoiceBridge()?.stopSpeaking()
-  if (!('speechSynthesis' in window)) { useTtsRuntime.setState({ speaking: false, lastError: '' }); return }
-  window.speechSynthesis.cancel()
-  useTtsRuntime.setState({ speaking: false, lastError: '' })
+  if ('speechSynthesis' in window) window.speechSynthesis.cancel()
+  useTtsRuntime.setState({ speaking: false, playingSource: null, lastError: '' })
 }
 
 /**

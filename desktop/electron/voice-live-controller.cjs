@@ -348,7 +348,7 @@ function createLiveController({ tts, emitSession, closeSession, getSession = () 
         const confirmText = r?.ok === false ? failText : okText;
         ctx.firstTtsPending = true;
         emitSession(s, { kind: 'final', text: clean, live: true, liveAction: 'local-handled', actionLabel: local.label, actionOk: r?.ok !== false, confirmText });
-        const queued = await tts.speak(confirmText).catch(() => null);
+        const queued = await tts.speak(confirmText, { live: true, sessionKey: s.sessionKey }).catch(() => null);
         if (queued) onSpeakText(s.sessionKey, confirmText, queued.tag);
         else emitState(ctx, 'listening');
         return { action: 'local-handled', text: clean, confirmText };

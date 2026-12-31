@@ -266,7 +266,7 @@ export interface MaxmaDesktopVoiceBridge {
   resumeLiveVoice?: (sessionKey: string) => Promise<{ ok: boolean; message?: string }>
   injectLiveTestWav?: (sessionKey: string, wavPath: string) => Promise<{ ok: boolean; approxMs?: number; code?: string; message?: string }>
   injectLiveTestTranscript?: (sessionKey: string, text: string) => Promise<{ ok: boolean; action?: string; reason?: string; code?: string }>
-  speak: (text: string, opts?: { rate?: number; live?: boolean; sessionKey?: string }) => Promise<{ ok: boolean; message?: string; code?: string }>
+  speak: (text: string, opts?: { rate?: number; live?: boolean; sessionKey?: string }) => Promise<{ ok: boolean; message?: string; code?: string; tag?: string }>
   stopSpeaking: () => Promise<{ ok: boolean }>
   onEvent: (callback: (event: VoiceTranscribeEvent) => void) => void
   offEvent: (callback?: (event: VoiceTranscribeEvent) => void) => void

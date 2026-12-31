@@ -52,6 +52,7 @@ export function useLiveVoice({ chat }: { sessionId?: string; chat: LiveChatPort 
   const [interruptCount, setInterruptCount] = useState(0)
   const [action, setAction] = useState<LiveAction | null>(null)
   const [localReplyText, setLocalReplyText] = useState('')
+  const [playbackTag, setPlaybackTag] = useState<string | null>(null)
   const [errorMessage, setErrorMessage] = useState('')
   /** 本句走的车道（fast/balanced/plan）：声场与小窗把它露出来，用户能看懂"为什么这句快/慢"。 */
   const [lane, setLane] = useState<VoiceLane | null>(null)
@@ -212,6 +213,7 @@ export function useLiveVoice({ chat }: { sessionId?: string; chat: LiveChatPort 
     setPartialText('')
     setLastUserText('')
     setLocalReplyText('')
+    setPlaybackTag(null)
     setAction(null)
     setInterruptCount(0)
     activeRef.current = false
@@ -319,6 +321,7 @@ export function useLiveVoice({ chat }: { sessionId?: string; chat: LiveChatPort 
     cancelTurnStreams()
     setPartialText('')
     setLocalReplyText('')
+    setPlaybackTag(null)
     setInterruptCount((count) => count + 1)
     void bridge?.stopSpeaking()
     if (key) bridge?.setLiveBusy?.(key, 'idle')
@@ -328,6 +331,13 @@ export function useLiveVoice({ chat }: { sessionId?: string; chat: LiveChatPort 
   useEffect(() => {
     if (!bridge) return
     const handler = (ev: VoiceTranscribeEvent) => {
+      if (ev.kind === 'tts') {
+        if (ev.state === 'stopped') setPlaybackTag(null)
+        if (!ev.sessionKey || ev.sessionKey !== sessionKeyRef.current) return
+        if (ev.state === 'playing' && ev.tag) setPlaybackTag(ev.tag)
+        if (ev.state === 'idle') setPlaybackTag((tag) => tag === ev.tag ? null : tag)
+        return
+      }
       if (!ev.sessionKey || ev.sessionKey !== sessionKeyRef.current) return
       if (ev.kind === 'level') {
         const rms = typeof ev.rms === 'number' && Number.isFinite(ev.rms) ? ev.rms : 0
@@ -444,6 +454,7 @@ export function useLiveVoice({ chat }: { sessionId?: string; chat: LiveChatPort 
           cancelTurnStreams()
           setPartialText('')
           setLocalReplyText('')
+          setPlaybackTag(null)
           setInterruptCount((count) => count + 1)
           setPhase('listening')
           return
@@ -571,5 +582,5 @@ export function useLiveVoice({ chat }: { sessionId?: string; chat: LiveChatPort 
   }, [stop])
 
   const currentReplyText = localReplyText || (activeTurn?.id === turnIdRef.current ? activeAnswer : '')
-  return { phase, lastUserText, partialText, transcriptId, currentReplyText, errorMessage, privacyAck, inputLevel, lane, action, interruptCount, toggle, startFresh, stop, interrupt, resume }
+  return { phase, playing: phase === 'speaking' && playbackTag !== null, lastUserText, partialText, transcriptId, currentReplyText, errorMessage, privacyAck, inputLevel, lane, action, interruptCount, toggle, startFresh, stop, interrupt, resume }
 }

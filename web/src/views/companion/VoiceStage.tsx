@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowDownRight, Check, ChevronDown, Hand, Mic, MicOff, Play, Square } from 'lucide-react'
+import { AssistantPortrait, type PortraitExpression } from '@/components/common/AssistantPortrait'
 import type { LiveAction, LivePhase } from '../../hooks/useLiveVoice'
 
 const PHASE_LABEL: Record<LivePhase, string> = {
@@ -77,7 +78,7 @@ function InputTrack({ level, enabled }: { level: number; enabled: boolean }) {
 
       context.clearRect(0, 0, width, height)
       const slots = Math.max(2, Math.min(history.length, Math.floor(width / 4)))
-      const pitch = width / (slots - 1)
+      const pitch = width / slots
       const axis = height / 2
       const amplitudeAt = (slot: number) => {
         if (reduced) return slot >= Math.floor(slots * (1 - target)) ? target : 0
@@ -87,21 +88,17 @@ function InputTrack({ level, enabled }: { level: number; enabled: boolean }) {
         return history[index] + (previous - history[index]) * travel
       }
 
-      context.beginPath()
+      context.fillStyle = input.enabled ? '#287463' : '#79847b'
       for (let slot = 0; slot < slots; slot++) {
-        const apex = axis - amplitudeAt(slot) * height * 0.46
-        if (slot === 0) context.moveTo(0, apex)
-        else context.lineTo(slot * pitch, apex)
+        const amplitude = Math.min(1, Math.max(0, amplitudeAt(slot)))
+        const peak = Math.max(1.2, amplitude ** .72 * height * .84)
+        const barWidth = Math.min(3, pitch * .58)
+        context.globalAlpha = .36 + .64 * (slot + 1) / slots
+        context.beginPath()
+        context.roundRect((slot + .5) * pitch - barWidth / 2, axis - peak / 2, barWidth, peak, Math.min(barWidth / 2, peak / 2))
+        context.fill()
       }
-      for (let slot = slots - 1; slot >= 0; slot--) {
-        context.lineTo(slot * pitch, axis + amplitudeAt(slot) * height * 0.36)
-      }
-      context.closePath()
-      context.fillStyle = input.enabled ? '#2444ad36' : '#655f8430'
-      context.strokeStyle = input.enabled ? '#2444ad' : '#686181'
-      context.lineWidth = 1.25
-      context.fill()
-      context.stroke()
+      context.globalAlpha = 1
       if (input.enabled && ((reduced && target > 0) || (!reduced && now - lastSignalAt < slots * 36 + 300))) wake()
     }
 
@@ -136,6 +133,7 @@ function InputTrack({ level, enabled }: { level: number; enabled: boolean }) {
 
 export function VoiceStage({
   phase,
+  playing,
   inputLevel,
   lastUserText,
   partialText,
@@ -150,6 +148,7 @@ export function VoiceStage({
   onResume,
 }: {
   phase: LivePhase
+  playing: boolean
   inputLevel: number
   lastUserText: string
   partialText: string
@@ -165,7 +164,11 @@ export function VoiceStage({
 }) {
   const busy = phase === 'speaking' || phase === 'thinking'
   const micOn = phase !== 'warming' && phase !== 'paused' && phase !== 'idle'
-  const interruptFlash = useInterruptFeedback(interruptCount)
+  const expression: PortraitExpression = playing ? 'speaking'
+    : phase === 'listening' ? 'listening'
+    : phase === 'thinking' || phase === 'transcribing' || phase === 'executing' ? 'thinking'
+    : 'still'
+  const interruptFlash = useInterruptFeedback(interruptCount) && !playing
   const collapseRef = useRef<HTMLButtonElement>(null)
 
   useEffect(() => {
@@ -180,13 +183,20 @@ export function VoiceStage({
     <section
       className="voice-stage"
       data-voice-stage={phase}
+      data-voice-playing={playing}
       aria-label="语音控制台"
-      onKeyDown={(event) => { if (event.key === 'Escape') onCollapse() }}
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape' || event.defaultPrevented) return
+        event.preventDefault()
+        if (event.repeat) return
+        if (busy) onInterrupt()
+        else onCollapse()
+      }}
     >
       <div className="voice-stage-content">
         <header className="voice-stage-top">
           <div>
-            <p className="voice-stage-source">本地语音 <span aria-hidden="true">/</span> Paraformer</p>
+            <p className="voice-stage-source"><span aria-hidden="true" />本地识别 · Paraformer</p>
             <h2>语音控制台</h2>
           </div>
           <button ref={collapseRef} type="button" className="voice-stage-icon" onClick={onCollapse} title="收起声场（语音继续）" aria-label="收起声场">
@@ -194,10 +204,59 @@ export function VoiceStage({
           </button>
         </header>
 
+        <div className="voice-stage-desk">
+          <figure className="voice-stage-monitor" aria-hidden="true">
+            <div className="voice-stage-portrait">
+              <AssistantPortrait surface="voice" expression={expression} />
+            </div>
+            <figcaption>Maxma</figcaption>
+          </figure>
+
+          <div className="voice-stage-readout">
+            <div className="voice-stage-readout-top">
+              <div className="voice-stage-status" role="status">
+                <i aria-hidden="true" />
+                <span>{PHASE_LABEL[phase]}</span>
+              </div>
+              {interruptFlash && (
+                <span key={interruptCount} className="voice-stage-interrupted" role="status">
+                  {phase === 'paused' ? '收到停止指令' : '已打断当前回复'}
+                </span>
+              )}
+            </div>
+            <div className="voice-stage-transcript">
+              {partialText ? (
+                <p className="voice-stage-draft" data-voice-partial>{partialText}</p>
+              ) : lastUserText ? (
+                <p key={transcriptId} className="voice-stage-final" data-voice-final>{lastUserText}</p>
+              ) : (
+                <p className="voice-stage-hint">{phase === 'warming' ? '正在预热本地识别模型…' : phase === 'paused' ? '继续聆听后，可以接着说。' : '直接开口，停顿后发送。'}</p>
+              )}
+            </div>
+
+            <div className="voice-stage-output">
+              {action && !partialText && (
+                <div key={`${transcriptId}-${action.status}`} data-voice-action={action.status} className="voice-stage-action">
+                  {action.status === 'done' ? <Check size={15} /> : action.status === 'failed' ? <Square size={13} /> : <ArrowDownRight size={15} />}
+                  <span>{action.label}</span>
+                  <small>{action.status === 'done' ? '已执行' : action.status === 'failed' ? '执行失败' : '执行中'}</small>
+                </div>
+              )}
+              {currentReplyText && !partialText && (
+                <div className="voice-stage-reply">
+                  <span>Maxma</span>
+                  <p>{currentReplyText}</p>
+                </div>
+              )}
+              {errorMessage && <p className="voice-stage-error" role="status">{errorMessage}</p>}
+            </div>
+          </div>
+        </div>
+
         <div className="voice-stage-tape">
           <div className="voice-stage-tape-header">
             <span className="voice-stage-input" data-open={micOn}>
-              {micOn ? <Mic size={14} aria-hidden="true" /> : <MicOff size={14} aria-hidden="true" />}
+              {micOn ? <Mic size={13} aria-hidden="true" /> : <MicOff size={13} aria-hidden="true" />}
               {micOn ? '麦克风已开启' : '麦克风已关闭'}
             </span>
             <span className="voice-stage-scale" aria-hidden="true">数秒前 <i /> 现在</span>
@@ -209,39 +268,6 @@ export function VoiceStage({
               {transcriptId > 0 && !partialText && <i key={transcriptId} className="voice-stage-registration" aria-hidden="true" />}
             </div>
             {interruptCount > 0 && <i key={interruptCount} className="voice-stage-cut" aria-hidden="true" />}
-          </div>
-        </div>
-
-        <div className="voice-stage-readout">
-          <div className="voice-stage-status" role="status">
-            <i aria-hidden="true" />
-            <span>{PHASE_LABEL[phase]}</span>
-            {interruptFlash && (
-              <span key={interruptCount} className="voice-stage-interrupted">
-                {phase === 'paused' ? '收到停止指令' : '已打断当前回复'}
-              </span>
-            )}
-          </div>
-          <div className="voice-stage-transcript">
-            {partialText ? (
-              <p className="voice-stage-draft" data-voice-partial>{partialText}</p>
-            ) : lastUserText ? (
-              <p key={transcriptId} className="voice-stage-final" data-voice-final>{lastUserText}</p>
-            ) : (
-              <p className="voice-stage-hint">{phase === 'warming' ? '正在预热本地识别模型…' : '直接开口，停顿后发送。'}</p>
-            )}
-          </div>
-
-          <div className="voice-stage-output">
-            {action && !partialText && (
-              <div key={`${transcriptId}-${action.status}`} data-voice-action={action.status} className="voice-stage-action">
-                {action.status === 'done' ? <Check size={15} /> : action.status === 'failed' ? <Square size={13} /> : <ArrowDownRight size={15} />}
-                <span>{action.label}</span>
-                <small>{action.status === 'done' ? '已执行' : action.status === 'failed' ? '执行失败' : '执行中'}</small>
-              </div>
-            )}
-            {currentReplyText && !partialText && <p className="voice-stage-reply">{currentReplyText}</p>}
-            {errorMessage && <p className="voice-stage-error" role="status">{errorMessage}</p>}
           </div>
         </div>
       </div>

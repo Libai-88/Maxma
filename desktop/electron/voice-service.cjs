@@ -627,9 +627,11 @@ function createVoiceService({ ipcMain, isTrustedSender, bundleDir, app, logger =
         live.noteFirstTtsMs(ms);
       }
       live.onTtsEvent(ev);
-      if (ev.type === 'done' || ev.type === 'stopped' || ev.type === 'speaking') {
-        broadcast({ kind: 'tts', state: ev.type === 'done' ? 'idle' : ev.type === 'speaking' || ev.type === 'queued' ? 'speaking' : ev.type, tag: ev.tag });
-      }
+      const playbackState = ev.type === 'first_chunk' ? 'playing'
+        : ev.type === 'done' ? 'idle'
+        : ev.type === 'error' && ev.tag ? 'idle'
+        : ev.type === 'stopped' || ev.type === 'speaking' ? ev.type : null;
+      if (playbackState) broadcast({ kind: 'tts', state: playbackState, tag: ev.tag, sessionKey: ev.sessionKey });
     });
   }
 

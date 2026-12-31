@@ -97,21 +97,22 @@ class PiperTtsService {
       this.playbackEcho.start(ev.tag);
       const meta = this._itemMeta.get(ev.tag);
       const firstSoundMs = meta ? Date.now() - meta.t0 : Number(ev.playStartMs) || 0;
-      this.emit({ type: 'first_chunk', tag: ev.tag, firstSoundMs });
+      this.emit({ type: 'first_chunk', tag: ev.tag, firstSoundMs, sessionKey: meta?.sessionKey });
       return;
     }
     if (ev.event === 'tts_done' || ev.event === 'tts_error') {
       this.playbackEcho.done(ev.tag);
       if (this.inHelper > 0) this.inHelper--;
       this._resetWorkerIdleTimer();
+      const sessionKey = this._itemMeta.get(ev.tag)?.sessionKey;
       this._itemMeta.delete(ev.tag);
       if (this._dropDoneTags.has(ev.tag)) {
         this._dropDoneTags.delete(ev.tag);
       } else if (ev.event === 'tts_done') {
         this.stats.played++;
-        this.emit({ type: 'done', tag: ev.tag, playMs: ev.playMs });
+        this.emit({ type: 'done', tag: ev.tag, playMs: ev.playMs, sessionKey });
       } else {
-        this.emit({ type: 'error', tag: ev.tag, message: ev.error });
+        this.emit({ type: 'error', tag: ev.tag, message: ev.error, sessionKey });
       }
       this._wake();
     } else if (ev.event === 'tts_stopped') {
@@ -430,7 +431,7 @@ class PiperTtsService {
     } catch { /* 预热失败不影响后续按需合成 */ }
   }
 
-  async speak(text, { rate } = {}) {
+  async speak(text, { rate, live, sessionKey } = {}) {
     if (!this.available()) throw Object.assign(new Error('随包 Piper 朗读引擎未就绪'), { code: 'tts_unavailable' });
     const clean = String(text || '').trim();
     if (!clean) return { ok: true, skipped: 'empty' };
@@ -439,7 +440,7 @@ class PiperTtsService {
     const tag = crypto.randomBytes(6).toString('hex');
     const now = Date.now();
     this.queue.push({ text: clean.slice(0, 1200), tag, rate: this.rate, t0: now });
-    this._itemMeta.set(tag, { t0: now });
+    this._itemMeta.set(tag, { t0: now, sessionKey: live && typeof sessionKey === 'string' ? sessionKey : undefined });
     if (!this.pumping) this._pump();
     return { ok: true, tag, queued: this.queue.length };
   }

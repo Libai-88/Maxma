@@ -144,6 +144,7 @@ export function LiveVoiceBar({ chat, sessionId }: { chat: LiveChatPort; sessionI
     <Presence open={live.phase !== 'idle' && stage} duration={170} className="voice-stage-host">
       <VoiceStage
         phase={live.phase}
+        playing={live.playing}
         inputLevel={live.inputLevel}
         lastUserText={live.lastUserText}
         partialText={live.partialText}
