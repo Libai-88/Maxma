@@ -85,7 +85,7 @@ async function main() {
           win = findWindow(app.match.source);
         }
         if (!win) throw new Error('未找到窗口：' + app.match);
-        // 切到前台（也顺带触发一次真实的「前台切换 → 自动预取」），稍等一下让窗口完成激活/首帧排版
+        // 切到前台，稍等一下让窗口完成激活和首帧排版
         // 某些前台环境（如浏览器/远程桌面占焦点）下 SetForegroundWindow 会被前台锁拒绝：此时不放弃取样，
         // 改为按 hwnd 直接快照该窗口（UIA 快照本来就支持指定 hwnd），并在报告里如实记 focusOk=false。
         const f = await post('focus', { hwnd: win.hwnd });

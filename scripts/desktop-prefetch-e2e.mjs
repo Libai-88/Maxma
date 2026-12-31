@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * desktop-prefetch-e2e.mjs — 真机端端正样本：换前台 → 自动预取 → 下一次 observe 命中。
+ * desktop-prefetch-e2e.mjs — 真机验证：换前台 → 实时观察 → 显式预取 → 单次命中。
  *
  * 走的是真实链路：desktop-agent-server(HTTP) → desktop-control → desktop-helper.exe(UIA/Win32)。
  * 目标窗口用 scripts/desktop-e2e-form.ps1 起的受控 WinForms 小窗（两个同名「发送」按钮 + 输入框 + 复选），
@@ -8,8 +8,8 @@
  * 全程 ~2 秒，结束两个窗体进程一起杀掉。
  *
  * 用法：node scripts/desktop-prefetch-e2e.mjs [--bundle-dir dist/electron-runtime] [--json]
- * 断言：focus 的 verify 必须是 changed=true / by=foreground（自动预取唯一的触发条件）；
- *       紧接着的 snapshot 必须 fromPrefetch=true 且 age<2500ms；再下一次 snapshot 必须不再命中（单次消费）。
+ * 断言：focus 必须校验前台变化，首个 snapshot 走实时采集；
+ *       显式 prefetch 后 snapshot 必须命中且 age<2500ms；之后再次走实时采集。
  */
 import * as fs from 'node:fs';
 import * as os from 'node:os';
@@ -88,34 +88,29 @@ async function main() {
     await sleep(350);
     result.steps.push({ step: 'forms-ready', parkHwnd, targetHwnd });
 
-    const fgNow = await post('snapshot', { maxControls: 8, sinceSnapshot: false, usePrefetch: false });
-    if (!fgNow.ok) throw new Error('起始 snapshot 失败：' + (fgNow.error || fgNow.code));
-    const fgHwnd = Number(fgNow.data?.window?.hwnd || 0);
-    result.steps.push({ step: 'initial-foreground', hwnd: fgHwnd, title: fgNow.data?.window?.title || '', wallMs: fgNow.wallMs });
+    const park = await post('focus', { hwnd: parkHwnd });
+    if (!park.ok || park.data?.focused !== true) throw new Error('无法切到测试停车窗');
+    result.steps.push({ step: 'park', verify: park.data?.verify || null, wallMs: park.wallMs });
 
-    // 1) 让前台停在「非目标窗」上，确保后面 focus 是一次真实的前台切换（目标窗自己抢到前台时先停到停车窗）
-    let needPark = fgHwnd === targetHwnd;
-    let parked = false;
-    if (needPark) {
-      const back = await post('focus', { hwnd: parkHwnd });
-      parked = !!back.ok && back.data?.focused === true;
-      result.steps.push({ step: 'park', parked, verify: back.data?.verify || null, wallMs: back.wallMs });
-      await sleep(80);
-    }
-
-    // 2) focus 到目标窗：verify 必须报 foreground 变化 → helper 自己触发自动预取
+    // 2) focus 必须报告前台变化。切窗后不在命令线程插入控件扫描。
     const focus = await post('focus', { hwnd: targetHwnd });
     if (!focus.ok) throw new Error('focus 失败：' + (focus.error || focus.code));
     const v = focus.data?.verify || {};
     result.checks.formFocused = focus.data?.focused === true;
     result.checks.focusVerifiedForeground = v.changed === true && v.by === 'foreground';
-    result.steps.push({ step: 'focus', needPark, focused: focus.data?.focused, verify: v, focusFallback: focus.data?.focusFallback === true, wallMs: focus.wallMs });
+    result.steps.push({ step: 'focus', focused: focus.data?.focused, verify: v, focusFallback: focus.data?.focusFallback === true, wallMs: focus.wallMs });
 
-    // 3) 下一拍观察：应命中自动预取（helper 已经趁模型思考时把新前台窗口的控件表抓完）
+    const afterSwitch = await post('snapshot', { maxControls: 48, sinceSnapshot: false, usePrefetch: true });
+    if (!afterSwitch.ok) throw new Error('切窗后 snapshot 失败：' + (afterSwitch.error || afterSwitch.code));
+    result.checks.noImplicitPrefetch = afterSwitch.data?.fromPrefetch !== true;
+
+    // 3) 显式预取仍然能被 observe 单次消费。
+    const prefetch = await control.execute('prefetch', { maxControls: 48 }, 10_000);
+    result.checks.prefetched = prefetch.prefetched === true && prefetch.hwnd === targetHwnd;
     const snap1 = await post('snapshot', { maxControls: 48, sinceSnapshot: false, usePrefetch: true });
     if (!snap1.ok) throw new Error('snapshot#1 失败：' + (snap1.error || snap1.code));
     const names = Array.isArray(snap1.data?.controls) ? snap1.data.controls.map((c) => c.name) : [];
-    result.checks.hitAfterSwitch = snap1.data?.fromPrefetch === true;
+    result.checks.hitAfterExplicitPrefetch = snap1.data?.fromPrefetch === true;
     result.checks.hitAgeMs = Number(snap1.data?.prefetchAgeMs ?? -1);
     result.checks.hitFresh = result.checks.hitAgeMs >= 0 && result.checks.hitAgeMs < 2500;
     result.checks.controls = names.length;
@@ -127,6 +122,13 @@ async function main() {
     if (!snap2.ok) throw new Error('snapshot#2 失败：' + (snap2.error || snap2.code));
     result.checks.secondMiss = !(snap2.data?.fromPrefetch === true);
     result.steps.push({ step: 'snapshot-live', fromPrefetch: snap2.data?.fromPrefetch === true, controls: Array.isArray(snap2.data?.controls) ? snap2.data.controls.length : 0, wallMs: snap2.wallMs });
+
+    const exact = await post('snapshot', { hwnd: targetHwnd, exactName: '发送' });
+    const exactRows = exact.data?.controls || [];
+    result.checks.exactPreservesDuplicates = exact.ok && exactRows.length === 2 &&
+      exactRows.every((row) => row.name === '发送') && exactRows[0].id !== exactRows[1].id;
+    const missing = await post('snapshot', { hwnd: targetHwnd, exactName: 'Maxma fixture has no such control' });
+    result.checks.exactMissIsEmpty = missing.ok && missing.data?.controls?.length === 0;
 
     result.ok = Object.entries(result.checks)
       .filter(([k]) => typeof result.checks[k] === 'boolean')

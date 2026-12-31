@@ -39,6 +39,9 @@ function cleanArgs(action, args) {
   str('riskLevel', 20);
   str('appName', 100);
   str('text', 4000);
+  if (action === 'navigate_folder' && typeof args.folderPath === 'string') out.folderPath = args.folderPath;
+  if (action === 'invoke' && typeof args.expectVisible === 'string') out.expectVisible = args.expectVisible;
+  if (action === 'snapshot' && typeof args.exactName === 'string') out.exactName = args.exactName;
   if (typeof args.sinceSnapshot === 'boolean') out.sinceSnapshot = args.sinceSnapshot;
   if (typeof args.usePrefetch === 'boolean') out.usePrefetch = args.usePrefetch;
   if (typeof args.annotate === 'boolean') out.annotate = args.annotate;
@@ -175,7 +178,7 @@ function startDesktopAgentServer({ control, dataDir, logger = console, now = () 
       switch (action) {
         case 'snapshot':
           // usePrefetch 默认开：语音起说时 helper 已预取过前台快照，这里命中就直接复用（helper 侧做单次消费+时效/结构校验）
-          data = await control.execute('snapshot', { hwnd: clean.hwnd || 0, maxControls: clean.maxControls || 96, excludePid: process.pid, sinceSnapshot: clean.sinceSnapshot !== false, usePrefetch: clean.usePrefetch !== false }, 10_000);
+          data = await control.execute('snapshot', { hwnd: clean.hwnd || 0, maxControls: clean.maxControls || 96, excludePid: process.pid, sinceSnapshot: clean.sinceSnapshot !== false, usePrefetch: clean.usePrefetch !== false, ...(clean.exactName !== undefined ? { exactName: clean.exactName } : {}) }, 10_000);
           break;
         case 'screenshot':
           data = await control.execute('screenshot', { target: clean.target || 'screen', maxWidth: clean.maxWidth || 1400, hwnd: clean.hwnd || clean.expectedWindow || 0, annotate: clean.annotate === true }, 12_000);
@@ -183,8 +186,14 @@ function startDesktopAgentServer({ control, dataDir, logger = console, now = () 
         case 'focus':
           data = await control.execute('focus', { processName: clean.processName || '', title: clean.title || '', hwnd: clean.hwnd || clean.expectedWindow || 0 }, 8000);
           break;
+        case 'navigate_folder':
+          if (!clean.folderPath || clean.folderPath.length > 1024 || !Number.isSafeInteger(clean.expectedWindow) || clean.expectedWindow <= 0) {
+            return { ok: false, code: 'invalid_args', error: 'navigate_folder 需要本地文件夹路径和有效的资源管理器窗口句柄', retryable: false };
+          }
+          data = await control.execute('navigate_folder', { folderPath: clean.folderPath, expectedWindow: clean.expectedWindow }, 8000);
+          break;
         case 'invoke':
-          data = await control.execute('invoke', { targetId: clean.targetId, expectedWindow: clean.expectedWindow || cached?.hwnd || 0 }, 10_000);
+          data = await control.execute('invoke', { targetId: clean.targetId, expectedWindow: clean.expectedWindow || cached?.hwnd || 0, ...(clean.expectVisible !== undefined ? { expectVisible: clean.expectVisible } : {}) }, 10_000);
           break;
         case 'click': {
           // 两种用法：① 给 x、y（物理像素，老路径）② 只给 targetId（控件编号/id），由助手解析控件中心去点（截图标注 SoM 用法）

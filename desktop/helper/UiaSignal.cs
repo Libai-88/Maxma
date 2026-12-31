@@ -30,6 +30,7 @@ public sealed class StructureChangeSignal : IDisposable {
 
   void OnChanged(object sender, StructureChangedEventArgs e) {
     Interlocked.Increment(ref changeCount);
+    UiaVerify.Notify();
     try { sem.Release(); } catch (SemaphoreFullException) { } catch (ObjectDisposedException) { }
   }
 
@@ -56,32 +57,54 @@ public static class UiaSignalHub {
   static readonly object gate = new object();
   static StructureChangeSignal current;
   static long currentHwnd = 0;
+  static long desiredHwnd;
+  static long revision;
+  static long publishedRevision;
+  static Thread worker;
 
-  public static void EnsureSubscription(IntPtr hwnd, AutomationElement root) {
-    if (root == null) return;
+  // UIA 注册和退订可能被 provider 阻塞。用同一个 MTA 线程管理订阅，命令通道只提交最新窗口。
+  public static void EnsureSubscription(IntPtr hwnd) {
     lock (gate) {
-      if (current != null && currentHwnd == hwnd.ToInt64()) return;
-      if (current != null) { try { current.Dispose(); } catch { } current = null; }
-      try { current = new StructureChangeSignal(root); currentHwnd = hwnd.ToInt64(); }
-      catch { current = null; currentHwnd = 0; }
+      if (desiredHwnd == hwnd.ToInt64() && (current != null || publishedRevision != revision)) return;
+      desiredHwnd = hwnd.ToInt64();
+      revision++;
+      if (worker == null) {
+        worker = new Thread(UpdateSubscriptions) { IsBackground = true, Name = "maxma-uia-events" };
+        worker.SetApartmentState(ApartmentState.MTA);
+        worker.Start();
+      }
+      Monitor.Pulse(gate);
     }
   }
 
-  // 当前订阅的结构变化计数；-1 表示尚未订阅（无法用结构事件判断变化）
-  public static long ChangeCount() {
-    lock (gate) { return current != null ? current.ChangeCount : -1; }
+  static void UpdateSubscriptions() {
+    for (;;) {
+      long hwnd, version;
+      lock (gate) {
+        while (publishedRevision == revision) Monitor.Wait(gate);
+        hwnd = desiredHwnd;
+        version = revision;
+      }
+      StructureChangeSignal next = null;
+      if (hwnd != 0) {
+        try { next = new StructureChangeSignal(AutomationElement.FromHandle(new IntPtr(hwnd))); } catch { }
+      }
+      StructureChangeSignal retire;
+      lock (gate) {
+        retire = next;
+        if (revision == version) {
+          retire = current;
+          current = next;
+          currentHwnd = hwnd;
+          publishedRevision = version;
+        }
+      }
+      if (retire != null) retire.Dispose();
+    }
   }
 
-  // 等一个短切片：有订阅走信号（到达即提前返回），无订阅直接 Sleep 兜底；返回 true 表示收到结构变化信号
-  public static bool SleepSlice(int sliceMs) {
-    StructureChangeSignal sig;
-    lock (gate) { sig = current; }
-    if (sig == null) { Thread.Sleep(sliceMs); return false; }
-    try {
-      bool hit = sig.WaitSlice(sliceMs);
-      if (hit) sig.Drain();
-      return hit;
-    } catch { try { Thread.Sleep(sliceMs); } catch { } return false; }
+  public static StructureChangeSignal SubscriptionFor(long hwnd) {
+    lock (gate) { return revision == publishedRevision && currentHwnd == hwnd ? current : null; }
   }
 
   public static Dictionary<string, object> WaitForChange(int timeoutMs) {
@@ -90,7 +113,7 @@ public static class UiaSignalHub {
     bool signaled = false;
     int slices = 0;
     StructureChangeSignal sig;
-    lock (gate) { sig = current; }
+    lock (gate) { sig = revision == publishedRevision ? current : null; }
     // 50ms 短轮询切片：即使 provider 完全不发事件，每 50ms 也能自然到期返回（超时兜底 <2s）
     while (sw.ElapsedMilliseconds < ms) {
       int rem = (int)(ms - sw.ElapsedMilliseconds);
@@ -112,8 +135,10 @@ public static class UiaSignalHub {
 
   public static void Cleanup() {
     lock (gate) {
-      if (current != null) { try { current.Dispose(); } catch { } current = null; }
-      currentHwnd = 0;
+      if (desiredHwnd == 0) return;
+      desiredHwnd = 0;
+      revision++;
+      Monitor.Pulse(gate);
     }
   }
 

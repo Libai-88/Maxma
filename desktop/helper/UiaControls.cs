@@ -163,7 +163,12 @@ public static class UiaControls {
     IntPtr h = FindWindow(processName, title, hwnd);
     if (h == IntPtr.Zero) throw new HelperError("window_not_found", "未找到目标窗口");
     if (IsIconic(h)) ShowWindow(h, 9); // SW_RESTORE
-    ShowWindow(h, 5); // SW_SHOW
+    if (!IsWindowVisible(h)) ShowWindow(h, 5); // SW_SHOW
+
+    IntPtr fg = GetForegroundWindow();
+    if (fg == h || (SetForegroundWindow(h) && GetForegroundWindow() == h)) {
+      return FocusResult(h, h, false);
+    }
 
     // Windows 前台锁会静默拒绝后台进程的 SetForegroundWindow：附加到前台/目标线程输入队列并置顶到 Z 序顶端再激活。
     IntPtr curFg = GetForegroundWindow();
@@ -182,17 +187,19 @@ public static class UiaControls {
       if (attachedFg) AttachThreadInput(selfTid, fgTid, false);
       if (attachedTg) AttachThreadInput(selfTid, targetTid, false);
     }
-    Thread.Sleep(90);
-    IntPtr fg = GetForegroundWindow();
+    fg = UiaVerify.WaitForForeground(h, 90);
     // 兜底：AttachThreadInput 在前台是 IME 壳窗（TextInputHost）或刚隐藏启动的窗体时会被前台锁静默拒绝，
     // 此时退回 user32 的 SwitchToThisWindow（系统接管置前）——只在常规路径失败时走，并如实上报 focusFallback。
     bool usedFallback = false;
     if (fg != h) {
       try { SwitchToThisWindow(h, true); } catch { }
       usedFallback = true;
-      Thread.Sleep(70);
-      fg = GetForegroundWindow();
+      fg = UiaVerify.WaitForForeground(h, 70);
     }
+    return FocusResult(h, fg, usedFallback);
+  }
+
+  static Dictionary<string, object> FocusResult(IntPtr h, IntPtr fg, bool usedFallback) {
     var info = DescribeWindow(h);
     info["focused"] = fg == h;
     info["foregroundHwnd"] = fg.ToInt64();
@@ -231,36 +238,144 @@ public static class UiaControls {
 
   public static void CleanupSubscriptions() { UiaSignalHub.Cleanup(); }
 
+  static readonly CacheRequest ObservationProperties = CreateObservationProperties(TreeScope.Children);
+  static readonly CacheRequest ExactProperties = CreateObservationProperties(TreeScope.Element);
+
+  public static Func<bool> VisibleControlProbe(long hwnd, string name) {
+    var condition = new AndCondition(Automation.ControlViewCondition,
+      new PropertyCondition(AutomationElement.NameProperty, name),
+      new PropertyCondition(AutomationElement.IsOffscreenProperty, false));
+    AutomationElement root = null;
+    return delegate {
+      try {
+        if (root == null) root = AutomationElement.FromHandle(new IntPtr(hwnd));
+        return root.FindFirst(TreeScope.Descendants, condition) != null;
+      } catch (ElementNotAvailableException) { return false; }
+    };
+  }
+
+  static CacheRequest CreateObservationProperties(TreeScope scope) {
+    var request = new CacheRequest { TreeScope = scope, TreeFilter = Automation.ControlViewCondition };
+    request.Add(AutomationElement.ProcessIdProperty);
+    request.Add(AutomationElement.ControlTypeProperty);
+    request.Add(AutomationElement.NameProperty);
+    request.Add(AutomationElement.BoundingRectangleProperty);
+    request.Add(AutomationElement.IsOffscreenProperty);
+    request.Add(AutomationElement.IsEnabledProperty);
+    request.Add(AutomationElement.HasKeyboardFocusProperty);
+    return request;
+  }
+
+  public static Dictionary<string, object> SnapshotExact(IntPtr hwnd, string name, int selfPid, int maxControls) {
+    EnableDpiAwareness();
+    if (string.IsNullOrWhiteSpace(name) || name.Length > 96) throw new HelperError("invalid_args", "exactName 需为 1–96 个字符的完整控件名称");
+    long window = hwnd.ToInt64();
+    int pid;
+    GetWindowThreadProcessId(hwnd, out pid);
+    if (pid == 0) throw new HelperError("window_not_found", "目标窗口已关闭");
+    if (pid == selfPid) throw new HelperError("window_changed", "目标窗口属于桌面助手自身");
+    int limit = maxControls <= 0 ? 96 : Math.Min(128, maxControls);
+    var watch = Stopwatch.StartNew();
+    var root = AutomationElement.FromHandle(hwnd);
+    AutomationElementCollection matches;
+    var condition = new AndCondition(Automation.ControlViewCondition, new PropertyCondition(AutomationElement.NameProperty, name));
+    using (ExactProperties.Activate()) matches = root.FindAll(TreeScope.Descendants, condition);
+    var rows = new List<Dictionary<string, object>>();
+    bool truncated = false;
+    foreach (AutomationElement element in matches) {
+      if (rows.Count >= limit || watch.ElapsedMilliseconds > 1500) { truncated = true; break; }
+      try {
+        var properties = element.Cached;
+        string role = RoleName(properties.ControlType);
+        var box = properties.BoundingRectangle;
+        if (role == null || properties.ProcessId == selfPid || box.IsEmpty || box.Width < 1 || box.Height < 1) continue;
+        if (!string.Equals(properties.Name, name, StringComparison.Ordinal)) continue;
+        int[] runtimeId = element.GetRuntimeId();
+        if (runtimeId == null || runtimeId.Length == 0) continue;
+        string id = MakeId("exact:" + window + ":" + string.Join(",", runtimeId));
+        var row = new Dictionary<string, object> {
+          { "id", id }, { "name", name }, { "role", role },
+          { "x", box.X }, { "y", box.Y }, { "width", box.Width }, { "height", box.Height },
+          { "centerX", box.X + box.Width / 2 }, { "centerY", box.Y + box.Height / 2 }
+        };
+        int number = NumberFor(window, id);
+        if (number > 0) row["n"] = number;
+        if (properties.IsOffscreen) row["offscreen"] = true;
+        if (!properties.IsEnabled) row["disabled"] = true;
+        if (properties.HasKeyboardFocus) row["focus"] = true;
+        lock (tokenLock) {
+          Tokens[id] = new TokenEntry {
+            runtimeId = runtimeId, name = name, role = role, hwnd = hwnd.ToInt32(),
+            x = box.X, y = box.Y, width = box.Width, height = box.Height, createdAt = DateTime.UtcNow.Ticks
+          };
+        }
+        rows.Add(row);
+      } catch (ElementNotAvailableException) { }
+    }
+    PruneTokens();
+    return new Dictionary<string, object> {
+      { "window", DescribeWindow(hwnd) }, { "epoch", ++SnapshotEpoch }, { "controls", rows },
+      { "exactName", name }, { "truncated", truncated }, { "elapsedMs", watch.ElapsedMilliseconds }
+    };
+  }
+
+  static void PruneTokens() {
+    lock (tokenLock) {
+      if (Tokens.Count <= 2000) return;
+      var old = new List<string>();
+      long cutoff = DateTime.UtcNow.AddMinutes(-10).Ticks;
+      foreach (var kv in Tokens) if (kv.Value.createdAt < cutoff) old.Add(kv.Key);
+      foreach (string id in old) Tokens.Remove(id);
+    }
+  }
+
+  static AutomationElementCollection ReadChildren(AutomationElement parent) {
+    try { return parent.GetUpdatedCache(ObservationProperties).CachedChildren; }
+    catch { return null; }
+  }
+
+  static IEnumerable<AutomationElement> WalkChildren(AutomationElement parent) {
+    var walker = TreeWalker.ControlViewWalker;
+    AutomationElement node = null;
+    try { node = walker.GetFirstChild(parent); } catch { }
+    while (node != null) {
+      yield return node;
+      AutomationElement next = null;
+      try { next = walker.GetNextSibling(node); } catch { }
+      node = next;
+    }
+  }
+
   static void CollectChildren(AutomationElement parent, string parentSem, string parentDiff, IntPtr h, int selfPid, int maxControls,
       List<Dictionary<string, object>> rows, List<DesktopDiff.DiffRow> diffRows, ref int visited, ref bool truncated, Stopwatch watch, int depth,
-      ref AutomationElement firstGrid, ref AutomationElement firstText) {
+      ref AutomationElement firstGrid, ref TextPattern firstText) {
     if (depth > 32 || controlsFull(rows.Count, maxControls) || watch.ElapsedMilliseconds > 1500) { truncated = true; return; }
-    var walker = TreeWalker.ControlViewWalker;
     var nameCounts = new Dictionary<string, int>(StringComparer.Ordinal);
     var roleCounts = new Dictionary<string, int>(StringComparer.Ordinal);
 
-    AutomationElement node = null;
-    try { node = walker.GetFirstChild(parent); } catch { }
+    // 只缓存当前层，保留逐层遍历、控件视图和预算；下一次快照重新向 provider 读取。
+    var children = ReadChildren(parent);
+    IEnumerable<AutomationElement> nodes = children != null ? CachedChildren(children) : WalkChildren(parent);
     int sibGuard = 0;
-    while (node != null && sibGuard++ < 300) {
-      AutomationElement next = null;
-      try { next = walker.GetNextSibling(node); } catch { }
-      if (rows.Count >= maxControls || visited >= 900 || watch.ElapsedMilliseconds > 1500) { truncated = true; break; }
+    foreach (var node in nodes) {
+      if (sibGuard++ >= 300 || rows.Count >= maxControls || visited >= 900 || watch.ElapsedMilliseconds > 1500) { truncated = true; break; }
       visited++;
       try {
-        if (node.Current.ProcessId != selfPid) {
-          if (firstGrid == null && (node.Current.ControlType == ControlType.DataGrid || node.Current.ControlType == ControlType.Table)) firstGrid = node;
-          if (firstText == null && (node.Current.ControlType == ControlType.Edit || node.Current.ControlType == ControlType.Document)) {
-            object tpCheck; if (node.TryGetCurrentPattern(TextPattern.Pattern, out tpCheck)) firstText = node;
+        var properties = children != null ? node.Cached : node.Current;
+        if (properties.ProcessId != selfPid) {
+          ControlType ctype = properties.ControlType;
+          if (firstGrid == null && (ctype == ControlType.DataGrid || ctype == ControlType.Table)) firstGrid = node;
+          if (firstText == null && (ctype == ControlType.Edit || ctype == ControlType.Document)) {
+            object pattern;
+            if (node.TryGetCurrentPattern(TextPattern.Pattern, out pattern)) firstText = (TextPattern)pattern;
           }
           // 滚动条内部按钮（「小幅度后滚/前滚」等）的本地化名字常和实际方向相反、而且只滚一行，是选错重灾区；
           // 滚动统一走 desktop_act scroll（delta±120×n），整棵滚动条子树跳过：不编号、不进增量、不占表预算。
-          ControlType ctype = node.Current.ControlType;
-          if (ctype == ControlType.ScrollBar) { node = next; continue; }
+          if (ctype == ControlType.ScrollBar) continue;
           string role = RoleName(ctype);
-          string name = node.Current.Name ?? "";
+          string name = properties.Name ?? "";
           if (name.Length > 96) name = name.Substring(0, 96);
-          var box = node.Current.BoundingRectangle;
+          var box = properties.BoundingRectangle;
           string roleOccKey = role ?? "other";
           int rOcc = roleCounts.ContainsKey(roleOccKey) ? roleCounts[roleOccKey] + 1 : 1;
           roleCounts[roleOccKey] = rOcc;
@@ -278,11 +393,11 @@ public static class UiaControls {
 
           if (role != null && name.Length > 0 && !box.IsEmpty && box.Width >= 1 && box.Height >= 1) {
             bool offscreen = false;
-            try { offscreen = node.Current.IsOffscreen; } catch { }
+            try { offscreen = properties.IsOffscreen; } catch { }
             bool disabled = false;
-            try { disabled = !node.Current.IsEnabled; } catch { }
+            try { disabled = !properties.IsEnabled; } catch { }
             bool focusedFlag = false;
-            try { focusedFlag = node.Current.HasKeyboardFocus; } catch { }
+            try { focusedFlag = properties.HasKeyboardFocus; } catch { }
             string id = MakeId("sem:" + h.ToInt64() + ":" + semKey);
             int ctrlNo = NumberFor(h.ToInt64(), id);
             var row = new Dictionary<string, object> {
@@ -357,8 +472,11 @@ public static class UiaControls {
           if (rows.Count < maxControls && ctype != ControlType.SplitButton) CollectChildren(node, semKey, childDiff, h, selfPid, maxControls, rows, diffRows, ref visited, ref truncated, watch, depth + 1, ref firstGrid, ref firstText);
         }
       } catch { }
-      node = next;
     }
+  }
+
+  static IEnumerable<AutomationElement> CachedChildren(AutomationElementCollection children) {
+    foreach (AutomationElement child in children) yield return child;
   }
 
   static bool controlsFull(int count, int max) { return count >= max; }
@@ -370,6 +488,7 @@ public static class UiaControls {
     public string Title;
     public string Bounds;
     public long AtMs;
+    public StructureChangeSignal Signal;
     public long SigCount;
     public int MaxControls;
   }
@@ -395,8 +514,9 @@ public static class UiaControls {
     // 标题/位置变了、或预取之后又发生过结构变化 → 已过时，走实时采集
     if (!string.Equals(slot.Title, WindowTitle(h), StringComparison.Ordinal)) return null;
     if (!string.Equals(slot.Bounds, BoundsKey(h), StringComparison.Ordinal)) return null;
-    long sigNow = UiaSignalHub.ChangeCount();
-    if (slot.SigCount >= 0 && sigNow >= 0 && sigNow > slot.SigCount) return null;
+    var signal = UiaSignalHub.SubscriptionFor(slot.Hwnd);
+    if (slot.Signal != null && !ReferenceEquals(signal, slot.Signal)) return null;
+    if (signal != null && signal.ChangeCount > Math.Max(0, slot.SigCount)) return null;
     var res = slot.Result;
     res["fromPrefetch"] = true;
     res["prefetchAgeMs"] = age;
@@ -411,9 +531,11 @@ public static class UiaControls {
     GetWindowThreadProcessId(h, out pid);
     if (pid == selfPid) throw new HelperError("window_changed", "前台窗口属于桌面助手自身，拒绝预取");
     var res = Snapshot(h.ToInt64(), selfPid, maxControls, false, false);
+    var signal = UiaSignalHub.SubscriptionFor(h.ToInt64());
     var slot = new PrefetchSlot {
       Result = res, Hwnd = h.ToInt64(), Title = WindowTitle(h), Bounds = BoundsKey(h),
-      AtMs = PrefetchClock.ElapsedMilliseconds, SigCount = UiaSignalHub.ChangeCount(), MaxControls = maxControls > 0 ? Math.Min(maxControls, 128) : 96
+      AtMs = PrefetchClock.ElapsedMilliseconds, Signal = signal, SigCount = signal == null ? -1 : signal.ChangeCount,
+      MaxControls = maxControls > 0 ? Math.Min(maxControls, 128) : 96
     };
     lock (prefetchLock) { prefetched = slot; }
     var ctrls = res["controls"] as List<Dictionary<string, object>>;
@@ -478,19 +600,13 @@ public static class UiaControls {
     var watch = Stopwatch.StartNew();
 
     var root = AutomationElement.FromHandle(h);
-    AutomationElement firstGrid = null, firstText = null;
+    AutomationElement firstGrid = null;
+    TextPattern firstText = null;
     CollectChildren(root, "r", "r", h, selfPid, maxControls, controls, diffRows, ref visited, ref truncated, watch, 0, ref firstGrid, ref firstText);
 
-    lock (tokenLock) {
-      if (Tokens.Count > 2000) {
-        var old = new List<string>();
-        long cutoff = DateTime.UtcNow.AddMinutes(-10).Ticks;
-        foreach (var kv in Tokens) if (kv.Value.createdAt < cutoff) old.Add(kv.Key);
-        foreach (string k in old) Tokens.Remove(k);
-      }
-    }
+    PruneTokens();
 
-    try { if (Environment.GetEnvironmentVariable("MAXMA_UIA_NO_SIGNAL") != "1") UiaSignalHub.EnsureSubscription(h, root); } catch { }
+    if (Environment.GetEnvironmentVariable("MAXMA_UIA_NO_SIGNAL") != "1") UiaSignalHub.EnsureSubscription(h);
 
     var winInfo = DescribeWindow(h);
     var bDict = winInfo["bounds"] as Dictionary<string, object>;

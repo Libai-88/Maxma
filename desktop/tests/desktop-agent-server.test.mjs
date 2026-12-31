@@ -171,3 +171,23 @@ test('物理输入抢占：wait 期间出现 physical_input 返回 physical_inpu
   assert.equal(s.ok, true);
   assert.ok(control.calls.some((c) => c.cmd === 'panic-stop'));
 });
+
+test('资源管理器导航受权限和目标窗口约束，后置条件不能绕过确认', async (t) => {
+  const { tmp, srv, req, control } = await setup();
+  t.after(async () => { srv.stop(); fs.rmSync(tmp, { recursive: true, force: true }); });
+  const folderPath = 'D:\\Maxma\\fixture';
+  const navigate = (request_id, args) => req({ action: 'navigate_folder', request_id, args }).then(r => r.json());
+  assert.equal((await navigate('navigate-read', { folderPath, expectedWindow: 555, permissionMode: 'read-only' })).code, 'approval_denied');
+  assert.equal((await navigate('navigate-no-window', { folderPath })).code, 'invalid_args');
+  assert.equal(control.calls.length, 0);
+  assert.equal((await navigate('navigate-ok', { folderPath, expectedWindow: 555 })).ok, true);
+  assert.deepEqual(control.calls[0], { cmd: 'navigate_folder', args: { folderPath, expectedWindow: 555 } });
+
+  const invoke = (request_id, args) => req({ action: 'invoke', request_id, args }).then(r => r.json());
+  assert.equal((await invoke('invoke-pay-with-condition', { targetId: 't-pay', expectVisible: '完成' })).code, 'approval_denied');
+  assert.equal(control.calls.some(call => call.cmd === 'invoke'), false);
+  assert.equal((await invoke('invoke-ok-with-condition', { targetId: 't-ok', expectVisible: '面板就绪' })).ok, true);
+  assert.deepEqual(control.calls.at(-1), {
+    cmd: 'invoke', args: { targetId: 't-ok', expectedWindow: 555, expectVisible: '面板就绪' },
+  });
+});

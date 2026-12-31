@@ -94,7 +94,7 @@ class HelperClient {
   requestOn(child, cmd, args, timeoutMs) {
     const id = this.nextId++;
     const payload = { id, cmd, ...(args || {}) };
-    const isWrite = ['click', 'type', 'press', 'invoke', 'focus', 'open_app'].includes(cmd);
+    const isWrite = ['click', 'type', 'press', 'invoke', 'focus', 'open_app', 'navigate_folder'].includes(cmd);
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         if (this.pending.has(id)) {
@@ -149,7 +149,7 @@ class HelperClient {
     this.buffer = '';
     for (const [, p] of this.pending) {
       clearTimeout(p.timer);
-      const isWrite = ['click', 'type', 'press', 'invoke', 'focus', 'open_app'].includes(p.cmd);
+      const isWrite = ['click', 'type', 'press', 'invoke', 'focus', 'open_app', 'navigate_folder'].includes(p.cmd);
       p.reject(Object.assign(new Error('桌面助手连接中断，动作结果未知'), { code: isWrite ? 'outcome_unknown' : 'desktop_not_running', cause: err }));
     }
     this.pending.clear();

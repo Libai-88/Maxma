@@ -158,7 +158,9 @@ const OBSERVE_PARAMS = {
   properties: {
     mode: { type: "string", enum: ["controls", "screenshot", "both"], description: "默认 controls（纯文本控件表，最省 token）；screenshot 会在图上标控件编号" },
     maxControls: { type: "integer", minimum: 1, maximum: 128, description: "最多返回控件数，默认 64" },
+    hwnd: { type: "integer", minimum: 1, description: "已知目标窗口句柄时可直接观察该窗口" },
     filter: { type: "string", maxLength: 60, description: "可选控件名称过滤子串" },
+    exactName: { type: "string", minLength: 1, maxLength: 96, description: "已知完整控件名称时走 Windows 原生定向查找。返回同名控件的编号，用于后续原生操作或确认是否出现。" },
     sinceSnapshot: { type: "boolean", description: "默认 true：同窗口重复观察只回变化增量，省 token" },
   },
 } as const;
@@ -199,7 +201,7 @@ const ACT_PARAMS = {
   additionalProperties: false,
   required: ["requestKey"],
   properties: {
-    action: { type: "string", enum: ["focus", "invoke", "click", "scroll", "type", "press", "wait", "stop", "open_app", "maximize", "restore"] },
+    action: { type: "string", enum: ["focus", "invoke", "click", "scroll", "type", "press", "wait", "stop", "open_app", "navigate_folder", "maximize", "restore"] },
     requestKey: { type: "string", minLength: 6, maxLength: 80 },
     targetId: { type: "string", description: "observe 表首列的控件编号（或旧 id）；click/invoke/type 通用" },
     x: { type: "number", description: "click 坐标；给了 targetId 可省" }, y: { type: "number" },
@@ -210,6 +212,8 @@ const ACT_PARAMS = {
     ms: { type: "integer", minimum: 50, maximum: 3000 },
     appName: { type: "string", maxLength: 60 },
     expectedWindow: { type: "integer" },
+    folderPath: { type: "string", maxLength: 1024, description: "navigate_folder 使用的绝对本地文件夹路径，同时指定现有资源管理器 expectedWindow" },
+    expectVisible: { type: "string", minLength: 1, maxLength: 96, description: "invoke 后需在同一窗口确认可见的控件完整名称" },
     riskLevel: { type: "string", enum: ["normal", "send", "delete", "payment"] },
     steps: { type: "array", maxItems: 4, description: "宏2-4步,每项{action,targetId,text,keys,ms}", items: { type: "object" } },
   },
@@ -221,7 +225,7 @@ export function buildDesktopToolDescriptors(context: DesktopToolContext = {}): M
   const desktopObserve: MaxmaToolDescriptor = {
     name: "desktop_observe",
     label: "观察桌面控件",
-    description: "用 Windows UIA 读取前台应用可交互控件（编号/角色/名称/坐标），默认纯文本不截图（省 token）。操作前先观察；控件表看不出才用 mode=screenshot（图上标编号）。",
+    description: "用 Windows UIA 读取可交互控件（编号/角色/名称/坐标）。已知完整控件名时优先用 exactName 定向查找。默认纯文本；控件表看不出才用 mode=screenshot（图上标编号）。",
     parameters: OBSERVE_PARAMS as unknown as Record<string, unknown>,
     approval: "read",
     resultBudget: { maxChars: 2400 },
@@ -229,6 +233,10 @@ export function buildDesktopToolDescriptors(context: DesktopToolContext = {}): M
       const cfg = await readConfig();
       if (!cfg) return fail("desktop_required", "desktop_required：未检测到桌面助手配置（需在 Maxma 桌面端开启桌面控制）", "unavailable", "桌面控制仅在桌面端开启时可用。");
       const mode = params.mode === "screenshot" || params.mode === "both" ? params.mode : "controls";
+      const exactName = typeof params.exactName === "string" ? params.exactName : undefined;
+      if (exactName !== undefined && (mode !== "controls" || params.filter || !exactName.trim() || exactName.length > 96)) {
+        return fail("invalid_args", "exactName 需为 1–96 个字符的完整名称，仅可用于纯控件观察，不能同时指定 filter。", "invalid_input", "用 exactName 定向查找，或单独使用 filter 过滤控件表。");
+      }
       const maxControls = Math.min(128, Math.max(1, Math.floor(Number(params.maxControls) || 64)));
       const wantText = mode !== "screenshot";
       const wantShot = mode !== "controls";
@@ -240,7 +248,7 @@ export function buildDesktopToolDescriptors(context: DesktopToolContext = {}): M
         const useDelta = params.sinceSnapshot !== false && !params.filter;
         // 想读文本要快照；只截图也要快照：① 桌面控制层据此登记「编号→控件」（下一步 act 用编号时才过得了缓存校验）
         // ② 截图标注复用这次刚采的控件行（编号与文本表同源），不用再重复采一遍 UIA 树。
-        const r = await callServer(cfg, "snapshot", { maxControls: params.filter ? 128 : maxControls, sinceSnapshot: useDelta, ...(typeof params.hwnd === "number" && params.hwnd > 0 ? { hwnd: params.hwnd } : {}) }, rid, 12_000, signal);
+        const r = await callServer(cfg, "snapshot", { maxControls: params.filter ? 128 : maxControls, sinceSnapshot: useDelta, ...(exactName !== undefined ? { exactName } : {}), ...(typeof params.hwnd === "number" && params.hwnd > 0 ? { hwnd: params.hwnd } : {}) }, rid, 12_000, signal);
         if (!r.ok || !r.data) return describeServerFailure(r, "snapshot");
         winInfo = (r.data.window || {}) as Record<string, unknown>;
         if (r.data.fromPrefetch === true) prefetchHit = { fromPrefetch: true, prefetchAgeMs: Number(r.data.prefetchAgeMs || 0) };
@@ -271,14 +279,14 @@ export function buildDesktopToolDescriptors(context: DesktopToolContext = {}): M
   const desktopAct: MaxmaToolDescriptor = {
     name: "desktop_act",
     label: "原生操作桌面",
-    description: "原生桌面动作或 steps 宏：优先 invoke/原生设值；targetId 填控件编号；requestKey 幂等",
+    description: "原生桌面动作或 steps 宏。已知本地路径时用 navigate_folder 导航现有资源管理器窗口。控件优先用 invoke/原生设值，targetId 填控件编号。requestKey 幂等。",
     parameters: ACT_PARAMS as unknown as Record<string, unknown>,
     approval: "write",
     resultBudget: { maxChars: 1600 },
     async execute(_toolCallId, params, signal) {
       const isMacro = Array.isArray(params.steps) && params.steps.length > 0;
       const action = isMacro ? 'macro' : String(params.action || "");
-      const allowed = new Set(["focus", "invoke", "click", "scroll", "type", "press", "wait", "stop", "open_app", "maximize", "restore"]);
+      const allowed = new Set(["focus", "invoke", "click", "scroll", "type", "press", "wait", "stop", "open_app", "navigate_folder", "maximize", "restore"]);
       if (!isMacro && !allowed.has(action)) return fail("invalid_action", `非法 action: ${action}`, "invalid_input", "action 只能是白名单内动作，或改用 steps 宏。");
       const requestKey = typeof params.requestKey === "string" ? params.requestKey.trim() : "";
       if (requestKey.length < 6 || requestKey.length > 80) return fail("invalid_args", "requestKey 长度需 6–80 字符", "invalid_input", "为本次意图提供稳定唯一的 requestKey。");
@@ -306,7 +314,7 @@ export function buildDesktopToolDescriptors(context: DesktopToolContext = {}): M
 
       const args: Record<string, unknown> = { permissionMode: mode };
       if (isMacro) args.steps = params.steps;
-      for (const k of ["targetId", "x", "y", "button", "delta", "text", "keys", "ms", "appName", "expectedWindow", "hwnd", "riskLevel", "targetLabel"] as const) {
+      for (const k of ["targetId", "x", "y", "button", "delta", "text", "keys", "ms", "appName", "expectedWindow", "hwnd", "riskLevel", "targetLabel", "folderPath", "expectVisible"] as const) {
         if (params[k] !== undefined) args[k] = params[k];
       }
       const reqId = `da-${sha(`${context.sessionId || "anon"}|${requestKey}`).slice(0, 32)}`;
@@ -321,6 +329,11 @@ export function buildDesktopToolDescriptors(context: DesktopToolContext = {}): M
         let tail = '提示：普通按钮结果已返回，无需截图确认；继续下一步前若目标区域可能变化再 desktop_observe。';
         if (!isMacro && verify && verify.changed === true) tail = `已确认生效：${verify.ms ?? 0}ms 内检测到 ${verify.by || '界面'} 变化。继续下一步前若目标区域可能变化再 desktop_observe。`;
         else if (!isMacro && verify && verify.changed === false) tail = `未检测到变化（${verify.ms ?? 0}ms 内前台窗口/焦点/控件结构均未变）：若预期此动作会开关窗口或切换页面，先 desktop_observe 确认现状，不要原样重复同一动作；若只是勾选/输入类静默生效则忽略本提示继续。`;
+        if (action === "navigate_folder") tail = "资源管理器已收到导航请求。需要确认当前位置时，请先观察再决定下一步。";
+        const postcondition = d.postcondition as { visible: boolean; name: string; ms: number } | undefined;
+        if (postcondition) tail = postcondition.visible
+          ? `已在目标窗口确认控件「${postcondition.name}」可见。`
+          : `尚未确认控件「${postcondition.name}」可见，请先重新观察，避免重复执行。`;
         return {
           content: [{ type: 'text', text: summary.slice(0, 1380) + '\n' + tail }],
           details: { ok: true, action, requestId: reqId },
@@ -340,7 +353,7 @@ export function buildDesktopToolDescriptors(context: DesktopToolContext = {}): M
 
 function summarizeData(d: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = {};
-  for (const k of ["invoked", "pattern", "method", "typed", "pressed", "clicked", "x", "y", "scrolled", "delta", "opened", "stopped", "waited", "hwnd", "title", "processName"]) {
+  for (const k of ["invoked", "pattern", "method", "typed", "pressed", "clicked", "x", "y", "scrolled", "delta", "opened", "stopped", "waited", "hwnd", "title", "processName", "navigationRequested", "postcondition"]) {
     if (d[k] !== undefined) out[k] = typeof d[k] === "string" ? d[k].slice(0, 60) : d[k];
   }
   const w = d.window as Record<string, unknown> | undefined;

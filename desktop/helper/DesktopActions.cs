@@ -13,6 +13,8 @@ public static class DesktopActions {
   [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] static extern uint SendInput(uint nInputs, INPUT[] pInputs, int cbSize);
   [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(POINT point);
+  [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
   [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
   [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hWnd);
   [DllImport("user32.dll")] static extern int GetWindowThreadProcessId(IntPtr hWnd, out int lpdwProcessId);
@@ -30,6 +32,15 @@ public static class DesktopActions {
   const uint MOUSEEVENTF_LEFTDOWN = 0x02, MOUSEEVENTF_LEFTUP = 0x04, MOUSEEVENTF_RIGHTDOWN = 0x08, MOUSEEVENTF_RIGHTUP = 0x10;
   const uint MOUSEEVENTF_WHEEL = 0x0800, KEYEVENTF_UNICODE = 0x0004, KEYEVENTF_KEYUP = 0x0002;
   static readonly UIntPtr ExtraInfoTag = new UIntPtr(0x4D58554D);
+  static readonly CacheRequest TargetProperties = MakeTargetProperties();
+
+  static CacheRequest MakeTargetProperties() {
+    var cache = new CacheRequest();
+    cache.Add(AutomationElement.NameProperty);
+    cache.Add(AutomationElement.BoundingRectangleProperty);
+    cache.Add(AutomationElement.IsOffscreenProperty);
+    return cache;
+  }
 
   public static IntPtr ResolveTargetWindow(long hwndArg, int excludePid) {
     UiaControls.EnableDpiAwareness();
@@ -69,19 +80,56 @@ public static class DesktopActions {
     }
   }
 
+  public static Dictionary<string, object> NavigateFolder(long hwnd, string folderPath) {
+    return ExplorerNavigation.Navigate(hwnd, folderPath, delegate { EnsureForeground(hwnd); });
+  }
+
+  static AutomationElement MatchAtObservedPoint(UiaControls.TokenEntry entry) {
+    IntPtr hwnd = new IntPtr(entry.hwnd);
+    if (GetForegroundWindow() != hwnd) return null;
+    var point = new POINT { X = (int)Math.Round(entry.x + entry.width / 2), Y = (int)Math.Round(entry.y + entry.height / 2) };
+    try {
+      if (GetAncestor(WindowFromPoint(point), 2) != hwnd) return null;
+      AutomationElement hit;
+      using (TargetProperties.Activate()) hit = AutomationElement.FromPoint(new System.Windows.Point(point.X, point.Y));
+      if (hit == null || !SameRuntimeId(hit.GetRuntimeId(), entry.runtimeId) ||
+          GetAncestor(WindowFromPoint(point), 2) != hwnd) return null;
+      return hit;
+    } catch { return null; }
+  }
+
+  static bool SameRuntimeId(int[] left, int[] right) {
+    if (left == null || right == null || left.Length != right.Length) return false;
+    for (int i = 0; i < left.Length; i++) if (left[i] != right[i]) return false;
+    return true;
+  }
+
   static AutomationElement ResolveElement(string targetId, out UiaControls.TokenEntry entry) {
     if (string.IsNullOrEmpty(targetId)) throw new HelperError("invalid_args", "缺少 targetId");
     // targetId 既可以是 16 位语义 id，也可以是 observe 表/截图上的控件编号（编号→语义 id 由 UiaControls 统一解析）
     if (!UiaControls.TryLookupToken(targetId, out entry)) throw new HelperError("stale_target", "控件编号/令牌不存在或助手已重启，请重新 desktop_observe");
     if ((DateTime.UtcNow.Ticks - entry.createdAt) > TimeSpan.FromMinutes(15).Ticks) throw new HelperError("stale_target", "控件 token 已过期，请重新 desktop_observe");
-    AutomationElement root = AutomationElement.FromHandle(new IntPtr(entry.hwnd));
-    if (root == null) throw new HelperError("stale_target", "控件所属窗口句柄已失效");
-    AutomationElement el = root.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.RuntimeIdProperty, entry.runtimeId));
+    UiaControls.EnableDpiAwareness();
+    AutomationElement root = null;
+    var condition = new PropertyCondition(AutomationElement.RuntimeIdProperty, entry.runtimeId);
+    AutomationElement el = MatchAtObservedPoint(entry);
+    bool cached = true;
+    if (el == null) {
+      root = AutomationElement.FromHandle(new IntPtr(entry.hwnd));
+      if (root == null) throw new HelperError("stale_target", "控件所属窗口句柄已失效");
+      try {
+        using (TargetProperties.Activate()) el = root.FindFirst(TreeScope.Descendants, condition);
+      } catch {
+        cached = false;
+        el = root.FindFirst(TreeScope.Descendants, condition);
+      }
+    }
     if (el == null) throw new HelperError("stale_target", "UIA 控件已消失，请重新观察");
-    string curName = el.Current.Name ?? "";
-    System.Windows.Rect box = el.Current.BoundingRectangle;
+    var props = cached ? el.Cached : el.Current;
+    string curName = props.Name ?? "";
+    System.Windows.Rect box = props.BoundingRectangle;
     bool wasOffscreen = false;
-    try { wasOffscreen = el.Current.IsOffscreen; } catch { }
+    try { wasOffscreen = props.IsOffscreen; } catch { }
     if (box.IsEmpty || box.Width < 1) wasOffscreen = true;
     if (wasOffscreen) {
       // 离屏/滚动折叠控件先用 UIA ScrollItemPattern 滚入可视区，不盲移鼠标滚轮
@@ -89,8 +137,11 @@ public static class DesktopActions {
       if (el.TryGetCurrentPattern(ScrollItemPattern.Pattern, out spObj)) {
         try { ((ScrollItemPattern)spObj).ScrollIntoView(); } catch { }
         Thread.Sleep(80);
-        try { el = root.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.RuntimeIdProperty, entry.runtimeId)); } catch { }
-        if (el != null) { curName = el.Current.Name ?? ""; box = el.Current.BoundingRectangle; }
+        try { el = (root ?? AutomationElement.FromHandle(new IntPtr(entry.hwnd))).FindFirst(TreeScope.Descendants, condition); }
+        catch (ElementNotAvailableException) { el = null; }
+        if (el == null) throw new HelperError("stale_target", "控件滚入视野后已失效，请重新观察");
+        curName = el.Current.Name ?? "";
+        box = el.Current.BoundingRectangle;
       }
     }
     double cx = box.X + box.Width / 2, cy = box.Y + box.Height / 2;
@@ -128,13 +179,9 @@ public static class DesktopActions {
       patternUsed = "expand-collapse";
     } else throw new HelperError("unsupported_desktop", "该控件不支持 Invoke/Toggle/Select 原生模式，可改用 click 坐标兜底");
 
-    // 动作后等待界面响应：事件信号提前唤醒，无事件时超时兜底
-    var swWait = System.Diagnostics.Stopwatch.StartNew();
-    try { UiaSignalHub.WaitForChange(80); } catch { Thread.Sleep(40); }
-    long waitMs = swWait.ElapsedMilliseconds;
     return new Dictionary<string, object> {
       { "invoked", true }, { "pattern", patternUsed }, { "targetId", targetId },
-      { "resolveMs", resolveMs }, { "getPatMs", getPatMs }, { "invokeCallMs", invokeCallMs }, { "waitMs", waitMs },
+      { "resolveMs", resolveMs }, { "getPatMs", getPatMs }, { "invokeCallMs", invokeCallMs }, { "waitMs", 0L },
       { "window", UiaControls.DescribeWindow(new IntPtr(entry.hwnd)) }
     };
   }
@@ -282,6 +329,24 @@ public static class DesktopActions {
       ushort vk = VkOf(raw);
       if (vk == 0x2E && hasCtrl && hasAlt) throw new HelperError("invalid_args", "禁止组合 Ctrl+Alt+Delete");
       vks.Add(vk);
+    }
+    if (vks.Count > 1 && vks.Exists(vk => vk == 0x10 || vk == 0x11 || vk == 0x12 || vk == 0x5B || vk == 0x5C)) {
+      var chord = new INPUT[vks.Count * 2];
+      for (int i = 0; i < vks.Count; i++) {
+        chord[i] = KeyInput(vks[i], 0, 0);
+        chord[chord.Length - 1 - i] = KeyInput(vks[i], 0, KEYEVENTF_KEYUP);
+      }
+      int inputSize = Marshal.SizeOf(typeof(INPUT));
+      uint sent = SendInput((uint)chord.Length, chord, inputSize);
+      if (sent != chord.Length) {
+        if (sent > 0) {
+          var releases = new INPUT[vks.Count];
+          Array.Copy(chord, vks.Count, releases, 0, releases.Length);
+          SendInput((uint)releases.Length, releases, inputSize);
+        }
+        throw new HelperError(sent == 0 ? "command_failed" : "outcome_unknown", "快捷键未完整发送，请检查当前界面");
+      }
+      return new Dictionary<string, object> { { "pressed", string.Join("+", keys) } };
     }
     for (int i = 0; i < vks.Count; i++) SendInput(1, new[] { KeyInput(vks[i], 0, 0) }, Marshal.SizeOf(typeof(INPUT)));
     Thread.Sleep(20);

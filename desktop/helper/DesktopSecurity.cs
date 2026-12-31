@@ -293,8 +293,13 @@ public static class DesktopSecurity {
         kbHook = SetWindowsHookEx(WH_KEYBOARD_LL, KbDelegate, hmod, 0);
         msHook = SetWindowsHookEx(WH_MOUSE_LL, MsDelegate, hmod, 0);
         hookThreadId = GetCurrentThreadId();
-        MSG msg;
-        while (GetMessage(out msg, IntPtr.Zero, 0, 0)) { TranslateMessage(ref msg); DispatchMessage(ref msg); }
+        IntPtr[] events = UiaVerify.SubscribeWinEvents();
+        try {
+          MSG msg;
+          while (GetMessage(out msg, IntPtr.Zero, 0, 0)) { TranslateMessage(ref msg); DispatchMessage(ref msg); }
+        } finally {
+          UiaVerify.UnsubscribeWinEvents(events);
+        }
       });
       hookThread.IsBackground = true;
       hookThread.Name = "maxma-desktop-hooks";

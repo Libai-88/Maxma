@@ -40,14 +40,11 @@ public static class UiaPatterns {
     } catch { return ""; }
   }
 
-  public static string ReadTextSummary(AutomationElement textEl, int budget) {
-    if (textEl == null) return "";
+  public static string ReadTextSummary(TextPattern pattern, int budget) {
+    if (pattern == null) return "";
     try {
-      object tpObj;
-      if (!textEl.TryGetCurrentPattern(TextPattern.Pattern, out tpObj)) return "";
-      var tp = (TextPattern)tpObj;
       int cap = Math.Max(64, budget > 0 ? budget : 500);
-      string txt = tp.DocumentRange.GetText(cap) ?? "";
+      string txt = pattern.DocumentRange.GetText(cap) ?? "";
       txt = txt.Replace("\r\n", " ").Replace("\r", " ").Replace("\n", " ");
       while (txt.Contains("  ")) txt = txt.Replace("  ", " ");
       txt = txt.Trim();

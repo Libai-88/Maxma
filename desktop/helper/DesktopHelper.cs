@@ -291,7 +291,6 @@ public static class DesktopHelper {
         return;
       }
       Send(new Dictionary<string, object> { { "id", idObj }, { "ok", true }, { "data", data } });
-      MaybePrefetchAfterWindowChange(data);
     } catch (HelperError he) {
       Send(new Dictionary<string, object> { { "id", idObj }, { "ok", false }, { "code", he.Code }, { "error", he.Message } });
     } catch (Exception ex) {
@@ -302,39 +301,47 @@ public static class DesktopHelper {
   // 可校验动作：执行后等首个可观测量变化（前台窗口 / 焦点 / 结构变化计数）。type/scroll/maximize 的生效维度 UIA 未必发事件，不入列避免误报。
   static readonly string[] VerifyCmds = new string[] { "invoke", "click", "press", "open_app", "focus" };
 
-  // 实机测得：启动应用到窗口抢到前台常超 150ms，弹窗类 invoke 约 200-400ms；有变化会提前返回，预算只影响「什么都没发生」时的等待。
+  // 保留 invoke 原来两段等待的总预算，合并为一次事件驱动校验。
   static int DefaultVerifyMs(string cmd) {
     switch (cmd) {
       case "open_app": return 700;
-      case "invoke": return 260;
+      case "invoke": return 340;
       default: return 150;
     }
   }
 
-  // 动作后自动预取（P3）：如果这一拍的原生校验确认「前台窗口换了」（如 open_app 起窗口、alt+tab 切窗口），
-  // 说明下一步大概率要在新窗口上找控件；先回包给调用方，再趁模型思考的这段时间把新前台窗口的控件表抓好。
-  // 只在 verify.changed && verify.by=="foreground" 时做，其它情况（控件/焦点变化）窗口没换、预取没有意义。
-  // 任何失败都吞掉：预取是加速手段，绝不能改变动作本身的成败或拖慢回包（回包已在调用前发出）。
-  static void MaybePrefetchAfterWindowChange(object data) {
-    var d = data as Dictionary<string, object>;
-    if (d == null) return;
-    object vObj;
-    if (!d.TryGetValue("verify", out vObj)) return;
-    var v = vObj as Dictionary<string, object>;
-    if (v == null) return;
-    object changedObj, byObj;
-    if (!v.TryGetValue("changed", out changedObj) || !(changedObj is bool) || !(bool)changedObj) return;
-    if (!v.TryGetValue("by", out byObj) || Convert.ToString(byObj) != "foreground") return;
-    try { UiaControls.Prefetch(96); } catch { }
-  }
-
   static object Execute(string cmd, IDictionary<string, object> req) {
     int verifyMs = Array.IndexOf(VerifyCmds, cmd) >= 0 ? IntArg(req, "verifyMs", DefaultVerifyMs(cmd)) : 0;
-    UiaVerify.State before = verifyMs > 0 ? UiaVerify.Capture() : null;
+    long expectedWindow = LongArg(req, "expectedWindow");
+    string expectVisible = cmd == "invoke" ? StrArg(req, "expectVisible") : null;
+    bool waitForControl = !string.IsNullOrWhiteSpace(expectVisible);
+    UiaVerify.State before = null;
+    if (waitForControl) {
+      UiaControls.TokenEntry token;
+      if (expectVisible.Length > 96) throw new HelperError("invalid_args", "expectVisible 不能超过 96 字符");
+      if (!UiaControls.TryLookupToken(StrArg(req, "targetId"), out token)) throw new HelperError("stale_target", "控件编号已失效");
+      if (expectedWindow > 0 && expectedWindow != token.hwnd) throw new HelperError("window_changed", "目标控件不在预期窗口");
+      expectedWindow = token.hwnd;
+      if (Environment.GetEnvironmentVariable("MAXMA_UIA_NO_SIGNAL") != "1") UiaSignalHub.EnsureSubscription(new IntPtr(expectedWindow));
+      before = UiaVerify.Capture(expectedWindow, false);
+    } else if (verifyMs > 0) {
+      before = UiaVerify.Capture(expectedWindow, cmd != "focus" && cmd != "open_app");
+    }
     object result = ExecuteRaw(cmd, req);
-    if (before != null) {
+    if (waitForControl) {
+      var action = (Dictionary<string, object>)result;
+      var postcondition = UiaVerify.WaitForVisibleControl(before, expectVisible, Math.Max(1, Math.Min(800, verifyMs)));
+      action["postcondition"] = postcondition;
+      action["waitMs"] = postcondition["ms"];
+    } else if (before != null) {
       var d = result as Dictionary<string, object>;
-      if (d != null) d["verify"] = UiaVerify.WaitChanged(before, verifyMs);
+      if (d != null) {
+        // Focus 已用 Win32 核对目标 HWND，同一个前台窗口无需再等一次变化。
+        bool focused = cmd == "focus" && d.ContainsKey("focused") && (bool)d["focused"];
+        var verification = UiaVerify.WaitChanged(before, focused ? 0 : verifyMs);
+        d["verify"] = verification;
+        if (cmd == "invoke") d["waitMs"] = verification["ms"];
+      }
     }
     return result;
   }
@@ -348,17 +355,21 @@ public static class DesktopHelper {
         return new Dictionary<string, object> { { "combo", DesktopSecurity.HotkeyComboName() }, { "hooksActive", DesktopSecurity.HooksActive } };
       case "focus":
         return UiaControls.Focus(StrArg(req, "processName"), StrArg(req, "title"), LongArg(req, "hwnd"));
+      case "navigate_folder":
+        return DesktopActions.NavigateFolder(LongArg(req, "expectedWindow"), StrArg(req, "folderPath"));
       case "prefetch":
         // 语音起说时预热：提前采集一次前台窗口快照放进缓存，下一句语音的 desktop_observe 直接用（单次消费 + 时效校验）
         return UiaControls.Prefetch(IntArg(req, "maxControls", 96));
       case "snapshot": {
         int excludePid = IntArg(req, "excludePid", Process.GetCurrentProcess().Id);
         IntPtr targetH = DesktopActions.ResolveTargetWindow(LongArg(req, "hwnd"), excludePid);
+        int maxControls = IntArg(req, "maxControls", 96);
+        if (req.ContainsKey("exactName")) return UiaControls.SnapshotExact(targetH, StrArg(req, "exactName"), Process.GetCurrentProcess().Id, maxControls);
         bool sinceSnap = true;
         if (req.ContainsKey("sinceSnapshot") && req["sinceSnapshot"] != null) { try { sinceSnap = Convert.ToBoolean(req["sinceSnapshot"]); } catch { } }
         bool usePrefetch = false;
         if (req.ContainsKey("usePrefetch") && req["usePrefetch"] != null) { try { usePrefetch = Convert.ToBoolean(req["usePrefetch"]); } catch { } }
-        return UiaControls.Snapshot(targetH.ToInt64(), excludePid, IntArg(req, "maxControls", 96), sinceSnap, usePrefetch);
+        return UiaControls.Snapshot(targetH.ToInt64(), excludePid, maxControls, sinceSnap, usePrefetch);
       }
       case "signal-cleanup":
         UiaSignalHub.Cleanup();
