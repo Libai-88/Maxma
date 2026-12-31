@@ -69,6 +69,8 @@ Maxma 不只交出结果，也把“结果怎么来的”一起交出：模型�
 
 ## 2. 视觉体系：Night Desk
 
+应用图标采用原创动漫角色头像。角色以墨蓝短发、纸白挑染和琥珀色眼睛为主要辨识特征，额侧佩戴折页 M 发卡，背景使用青釉色。图标采用固定配色，以便在浅色和深色系统背景上保持辨识度。`build/templates/maxma-icon.svg` 是图标母版，运行 `node scripts/export-brand-icon.mjs` 可同步导出 Windows 可执行文件图标、窗口和托盘 PNG，以及网页 favicon。Windows ICO 包含 16 至 256 px 的尺寸。
+
 ### 2.1 命题
 
 AI 感的根源不是紫色、Inter 或玻璃本身，而是**每一个选择都是默认值，页面上没有作者意图**。Night Desk 用三件材料把意图写死：

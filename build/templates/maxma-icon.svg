@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <defs>
+    <clipPath id="tile"><rect x="8" y="8" width="240" height="240" rx="58"/></clipPath>
+    <linearGradient id="glaze" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#D0E7C5"/>
+      <stop offset="1" stop-color="#6EAEA5"/>
+    </linearGradient>
+    <linearGradient id="hair" x1="0" y1="0" x2=".8" y2="1">
+      <stop stop-color="#425769"/>
+      <stop offset="1" stop-color="#22333F"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#95603F"/>
+      <stop offset="1" stop-color="#E8AA57"/>
+    </linearGradient>
+  </defs>
+  <g clip-path="url(#tile)">
+    <rect x="8" y="8" width="240" height="240" fill="url(#glaze)"/>
+    <circle cx="124" cy="124" r="99" fill="#E2EFCA" opacity=".42"/>
+    <path d="M-12 205 260 61v36L-12 241Z" fill="#F2F2D5" opacity=".46"/>
+    <path d="M180 63h20m-10-10v20M48 147h13m-6.5-6.5v13" stroke="#F8F3D7" stroke-width="3" stroke-linecap="round"/>
+
+    <!-- The hair silhouette and shoulders frame the face at launcher sizes. -->
+    <path d="M64 173C43 153 45 111 51 84c3-21 14-34 30-45-7-4-13-4-19-2
+             10-13 26-15 38-11 33-16 76-7 97 22 18 23 26 57 17 94
+             -5 20-12 37-11 50-18-4-27-14-30-31l-77 12c-10 16-24 22-42 21
+             6-6 8-13 10-21Z" fill="url(#hair)" stroke="#172832" stroke-width="5" stroke-linejoin="round"/>
+    <path d="M69 148c5 14 2 26-4 36 15-5 24-18 27-31l-8-15Zm114 2
+             c3 18 10 26 19 31-1-13 5-27 8-41Z" fill="#1C2D39"/>
+    <path d="M54 252c4-28 19-44 40-52l30-10 24 1 31 11c23 8 39 25 44 50Z"
+      fill="#23736F" stroke="#172E37" stroke-width="5" stroke-linejoin="round"/>
+    <path d="M87 215c-9 10-13 24-14 37h-16c5-21 15-31 30-37Zm86-13c19 4 34 20 42 50h-19c-1-22-9-37-23-50Z" fill="#195657"/>
+    <path d="M112 172h44l1 22-21 20-25-20Z" fill="#EDB294" stroke="#492F38" stroke-width="3"/>
+    <path d="M114 180c13 12 27 13 41 2l1-7h-43Z" fill="#CB846C"/>
+
+    <!-- The face stays broad and graphic. Features are drawn as large color masses. -->
+    <path d="M76 120c-11-10-22-2-19 11 1 11 11 20 23 18l115-4c12-2 20-12 19-22
+             -1-12-11-15-21-8" fill="#E8A68E" stroke="#462E37" stroke-width="4" stroke-linecap="round"/>
+    <path d="M77 99c3-33 25-52 58-52 38 0 62 24 62 60l-3 28c-3 23-17 37-38 48
+             -13 7-24 9-37 4-29-12-46-33-44-64Z" fill="#FFDFC3" stroke="#462E37" stroke-width="4.5"/>
+    <path d="M81 103c1-25 14-43 39-49 35-9 62 9 70 27 7 13 5 26 3 36
+             -9-10-16-26-24-36-19 17-46 28-67 31l-4-10-17 11Z" fill="#EAB19B"/>
+    <path d="M89 154c7 11 17 20 31 26 12 5 22 4 35-2-12 9-23 12-36 8
+             -17-7-28-17-36-32Z" fill="#F2BA9E"/>
+    <path d="M95 111c7-5 14-6 22-4m35 0c8-5 16-5 24-1" fill="none" stroke="#533943" stroke-width="3.5" stroke-linecap="round"/>
+
+    <path d="M86 124c11-13 27-14 39-3-3 15-13 23-25 20-7-2-12-8-14-17Z" fill="#FFF7E7"/>
+    <path d="M147 121c11-12 27-13 40-2-3 15-13 22-25 21-8-1-13-8-15-19Z" fill="#FFF7E7"/>
+    <path d="M101 118c5-4 13-3 17 2 5 8 2 18-5 20-7 2-14-2-15-10-1-5 0-9 3-12Zm61-1
+             c5-4 14-3 18 3 4 8 0 17-7 19-7 2-14-3-15-11-1-5 1-9 4-11Z" fill="url(#gold)" stroke="#794B39" stroke-width="2"/>
+    <path d="M109 121c3 0 5 4 4 8-1 4-3 6-5 5-3-1-4-4-3-8 0-3 2-5 4-5Zm61-1
+             c3 0 5 4 4 8-1 4-3 6-5 5-3-1-4-4-3-8 0-3 2-5 4-5Z" fill="#49313C"/>
+    <path d="M85 123c11-13 27-15 40-3m22 0c11-13 28-15 41-3" fill="none" stroke="#2F2936" stroke-width="4.6" stroke-linecap="round"/>
+    <circle cx="105" cy="120" r="3.8" fill="#FFF5D5"/><circle cx="165" cy="119" r="3.8" fill="#FFF5D5"/>
+    <path d="M130 145c-1 3 0 4 3 3m-8 12c6 4 12 3 16-2" fill="none" stroke="#9B594F" stroke-width="2.7" stroke-linecap="round"/>
+    <path d="M91 150c5-2 9-2 14 0m62 0c5-2 9-2 14 0" fill="none" stroke="#EDAA95" stroke-width="4" stroke-linecap="round"/>
+
+    <!-- A paper-colored lock and the little folded M pin are the character's signature. -->
+    <path d="M66 130c-12-12-16-34-12-53 5-23 19-42 44-50 23-7 58-6 80 9
+             29 18 34 47 27 76l-11 26c-4-21-5-38-20-61-17 12-34 19-56 23l6-12
+             c-12 11-28 21-48 25l-5 14Z" fill="url(#hair)" stroke="#172832" stroke-width="4.5" stroke-linejoin="round"/>
+    <path d="M58 92c5-31 20-47 42-56 12-4 22-4 30-4-28 11-46 30-61 54l-9 18Z" fill="#62798A"/>
+    <path d="M106 42c20-11 52-12 73 4 13 9 20 22 24 33-19-20-39-29-65-30-10 0-21 1-32 4Z" fill="#536E7F"/>
+    <path d="M79 93c10-22 25-39 45-48 9-4 19-6 29-5-19 11-32 26-39 43-6 10-14 17-30 22l7-12Z"
+      fill="#F5E2B6" stroke="#263B45" stroke-width="2.7" stroke-linejoin="round"/>
+    <path d="M91 91c13-22 27-37 51-47-18 11-30 27-36 39-4 5-9 9-15 12Z" fill="#FFF0CF"/>
+    <path d="M173 83l6-7 7 5 7-6 5 7-4 13-5-2 2-8-5 4-6-4-4 8-5-2Z"
+      fill="#F7C776" stroke="#253D44" stroke-width="2" stroke-linejoin="round"/>
+
+    <path d="M108 194l28 17-15 18-21-27Z" fill="#F6E4BC" stroke="#25404A" stroke-width="3" stroke-linejoin="round"/>
+    <path d="M156 193l-20 18 14 17 17-25Z" fill="#DACBA4" stroke="#25404A" stroke-width="3" stroke-linejoin="round"/>
+    <path d="M136 212l10 10-11 24-10-25Z" fill="#DE9A56" stroke="#25404A" stroke-width="3" stroke-linejoin="round"/>
+    <path d="M177 229h13m-6.5-6.5v13" stroke="#DCCF9E" stroke-width="2" stroke-linecap="round"/>
+    <rect x="9.5" y="9.5" width="237" height="237" rx="56.5" fill="none" stroke="#F5F0D2" stroke-opacity=".72" stroke-width="3"/>
+  </g>
+</svg>
