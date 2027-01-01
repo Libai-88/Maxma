@@ -56,4 +56,12 @@ describe('sticker protocol', () => {
     expect(hasStickerDirective('hi')).toBe(false)
     expect(stripStickerDirectives('前[表情: 猫]后')).toBe('前后')
   })
+
+  test('代码里的协议样例不触发表情解析', () => {
+    const code = '```text\n示例一\n[表情: 无语猫]\n```\n行内示例 `[表情: 无语猫]`'
+    expect(hasStickerDirective(code)).toBe(false)
+    expect(resolveStickerDirectiveSync(code, memes)).toBe(code)
+    expect(resolveStickerDirectiveSync(code + '\n实际发送 [表情: 无语猫]', memes))
+      .toBe(code + '\n实际发送 <sticker:dsh-meme-user/memes/daily/c.png>')
+  })
 })

@@ -30,8 +30,10 @@ export interface EvolutionCandidate {
 
 const MAX_RULE_TEXT = 320;
 const MAX_ACTIVE_RULES = 128;
-const MAX_CONTEXT_RULES = 3;
-const MAX_CONTEXT_CHARS = 900;
+const MAX_CONTEXT_CHARS = 360;
+const TOPICAL_PAIRS = new Set(["代码", "周报", "邮件", "简报", "纪要", "脚本", "翻译", "文档", "论文", "录音", "音频", "插图", "表格", "日历", "发票"]);
+const GENERIC_TERMS = new Set(["please", "with", "always", "when", "that", "this", "the", "and", "first", "use"]);
+const RULE_PREFIX = /^(?:遵循用户长期要求|以后按用户偏好执行|用户偏好|避免)[：:]\s*/u;
 
 function clamp(value: number): number {
   return Math.max(0, Math.min(1, Number.isFinite(value) ? value : 0));
@@ -66,7 +68,7 @@ export function extractEvolutionCandidate(message: string, scope = "global"): Ev
   if (!text || text.length > 4000) return null;
   const patterns: Array<{ re: RegExp; format: (value: string) => string }> = [
     { re: /^(?:请记住|记住|记一下)[：:,，\s]*(.+)$/u, format: (value) => `遵循用户长期要求：${value}` },
-    { re: /^(?:以后|今后|接下来)[：:,，\s]*(.+)$/u, format: (value) => `以后按用户偏好执行：${value}` },
+    { re: /^(?:从今往后|从今以后|以后|今后)[：:,，\s]*(.+)$/u, format: (value) => `以后按用户偏好执行：${value}` },
     { re: /^(?:我喜欢|我偏好|我的偏好是)[：:,，\s]*(.+)$/u, format: (value) => `用户偏好：${value}` },
     { re: /^(?:不要|别再|请不要)[：:,，\s]*(.+)$/u, format: (value) => `避免：${value}` },
   ];
@@ -228,24 +230,35 @@ export interface EvolutionMatch {
 /** 纯函数：给定一条用户消息，返回会被注入的规则（不写 last_used_at）。 */
 export function selectEvolutionRules(query: string): EvolutionMatch[] {
   const queryText = query.toLowerCase();
+  if (queryText.trim().length < 4) return [];
+  const words = new Set(queryText.match(/[a-z0-9_]{3,}/gu) ?? []);
+  // Common directions are poor evidence by themselves: "please answer" or
+  // "请帮我" should not drag old preferences into a new topic.
   const rules = listEvolutionRules("active");
   return rules
     .map((rule) => {
-      const matches = rule.keywords.filter((keyword) => keyword.length >= 2 && queryText.includes(keyword.toLowerCase()));
+      const topic = rule.rule_text.replace(RULE_PREFIX, "")
+        .split(/[，,。；;]|(?:的时候|时)(?=先|就|再|请|要|用|给|记得)/u, 1)[0]!
+        .replace(/(?:以后|今后|麻烦你|每一次|请帮我|帮我|先给出|回答时|回复时|一律|默认|记住|不要|用一下)/g, " ");
+      const matches = keywordsFor(topic).filter((keyword) =>
+        /^[a-z0-9_]+$/u.test(keyword)
+          ? words.has(keyword) && !GENERIC_TERMS.has(keyword)
+          : (keyword.length >= 3 || TOPICAL_PAIRS.has(keyword)) && queryText.includes(keyword),
+      );
       const scopeMatch = rule.scope !== "global" && queryText.includes(rule.scope.toLowerCase());
       return {
         rule,
-        score: matches.length * 3 + (scopeMatch ? 2 : 0) + rule.confidence,
+        score: (matches.length ? 3 + Math.min(3, matches[0]!.length) : 0) + (scopeMatch ? 2 : 0) + rule.confidence,
         matched_keywords: matches.slice(0, 8),
         scope_matched: scopeMatch,
       };
     })
-    .filter((item) => item.score >= 1.7)
+    .filter((item) => item.matched_keywords.length > 0)
     .sort((a, b) => b.score - a.score || b.rule.updated_at.localeCompare(a.rule.updated_at))
-    .slice(0, MAX_CONTEXT_RULES);
+    .slice(0, 1);
 }
 
-const CONTEXT_HEADER = "\n\n[Maxma 行为偏好：仅以下与本次请求相关的长期偏好适用]\n";
+const CONTEXT_HEADER = "\n\n[Maxma 行为偏好：当下要求优先]\n";
 
 /** 把选中的规则拼成注入文本（长度上限内），顺带记录 last_used_at。 */
 export function renderEvolutionContext(matches: EvolutionMatch[], touchUsage = true): string {

@@ -1,8 +1,5 @@
 /**
- * 表情 AI 开关与极省 Token 模式测试：
- * - promptEnabled=false → 三个表情工具完全不注册、专属提示词 0 注入、runSendMeme 拒绝执行；
- * - promptEnabled=true → send_meme 常驻但 schema ≤280 字符，meme_list/meme_manage 仅 deferred，
- *   专属表情提示词增量 ≤80 字符且含 [表情: 开心]。
+ * AI 开关不影响手动表情。默认上下文保持安静，已有会话仍可按新设置发送。
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import * as fs from "node:fs";
@@ -38,11 +35,13 @@ function setup(promptEnabled: boolean): string {
 }
 
 describe("表情 AI 开关", () => {
-  test("promptEnabled=false：0 表情工具注册 + 0 专属提示词 + 工具直接拒绝执行", async () => {
+  test("promptEnabled=false：无管理工具，发送工具不进入默认上下文且拒绝执行", async () => {
     const dir = setup(false);
     const session = { sessionId: "t-off", sendEvent() {} };
     const tools = buildPiCustomTools(undefined, [], session);
-    expect(tools.some((t) => STICKER_TOOLS.has(t.name))).toBe(false);
+    const stickerTools = tools.filter((tool) => STICKER_TOOLS.has(tool.name));
+    expect(stickerTools.map((tool) => tool.name)).toEqual(["send_meme"]);
+    expect(stickerTools[0]?.defaultActive).toBe(false);
 
     const promptOff = buildPersonaSystemPrompt({ dataDir: dir, bundleDir: dir });
     expect(promptOff).not.toContain("## 表情");
@@ -54,7 +53,7 @@ describe("表情 AI 开关", () => {
     expect(res.details?.disabled).toBe(true);
   });
 
-  test("promptEnabled=true：极省提示词与常驻工具 schema，管理类工具仅 deferred", () => {
+  test("promptEnabled=true：所有贴纸工具默认低打扰，开启和关闭共用常驻提示词", () => {
     const onDir = setup(true);
     const session = { sessionId: "t-on", sendEvent() {} };
     const tools = buildPiCustomTools(undefined, [], session);
@@ -62,18 +61,16 @@ describe("表情 AI 开关", () => {
     expect(send).toBeDefined();
     const sendChars = JSON.stringify({ name: send.name, description: send.description, parameters: send.parameters }).length;
     expect(sendChars).toBeLessThanOrEqual(280);
-    expect((send as { exposure?: string }).exposure).not.toBe("deferred");
+    expect(send.defaultActive).toBe(false);
     for (const name of ["meme_list", "meme_manage"]) {
       const t = tools.find((x) => x.name === name) as { exposure?: string } | undefined;
       expect(t?.exposure).toBe("deferred");
     }
     const promptOn = buildPersonaSystemPrompt({ dataDir: onDir, bundleDir: onDir });
-    expect(promptOn).toContain("[表情: 开心]");
+    expect(promptOn).not.toContain("[表情:");
 
     fs.writeFileSync(path.join(onDir, "stickers", "settings.json"), JSON.stringify({ promptEnabled: false }), "utf8");
     const promptOff = buildPersonaSystemPrompt({ dataDir: onDir, bundleDir: onDir });
-    const delta = promptOn.length - promptOff.length;
-    expect(delta).toBeGreaterThan(20);
-    expect(delta).toBeLessThanOrEqual(80);
+    expect(promptOn).toBe(promptOff);
   });
 });

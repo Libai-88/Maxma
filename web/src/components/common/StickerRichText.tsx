@@ -3,6 +3,7 @@ import { Markdown } from '@/components/common/Markdown'
 import { Sticker } from '@/components/common/Sticker'
 import type { StickerMeme } from '@/types/sticker'
 import { cn } from '@/lib/utils'
+import { stickerMarkers } from '../../../../bun-shared/conversation-intent'
 import {
   STICKER_INDEX_EVENT,
   loadStickerIndex,
@@ -12,7 +13,6 @@ import {
   stickerImageSrc,
 } from '@/utils/stickerUtils'
 
-const TOKEN_RE = /(\[表情(?:包)?[:：]\s*[^\]\n]+\]|<sticker:[^<>\s]+>)/g
 
 interface TextPart {
   key: string
@@ -50,11 +50,11 @@ export function StickerRichText({
   const [remoteMarks, setRemoteMarks] = useState<Record<string, StickerMeme | 'none'>>({})
   const localChoiceRef = useRef(new Map<string, StickerMeme>())
   const inflightRef = useRef(new Set<string>())
-  const hasToken = TOKEN_RE.test(content)
-  TOKEN_RE.lastIndex = 0
+  const markers = useMemo(() => stickerMarkers(content), [content])
+  const hasToken = markers.length > 0
 
   useEffect(() => {
-    if (!hasToken) return
+    if (!hasToken || streaming) return
     let cancelled = false
     const refresh = () => {
       void loadStickerIndex().then((next) => {
@@ -67,7 +67,7 @@ export function StickerRichText({
       cancelled = true
       window.removeEventListener(STICKER_INDEX_EVENT, refresh)
     }
-  }, [hasToken])
+  }, [hasToken, streaming])
 
   const byPackPath = useMemo(() => {
     const map = new Map<string, StickerMeme>()
@@ -81,7 +81,7 @@ export function StickerRichText({
     const out: RenderPart[] = []
     let last = 0
     let index = 0
-    for (const match of content.matchAll(TOKEN_RE)) {
+    for (const match of markers) {
       const at = match.index ?? 0
       if (at > last) out.push({ key: `t${index++}`, token: null, text: content.slice(last, at) })
       out.push({ key: `s${at}:${match[0]}`, token: match[0], text: '' })
@@ -89,7 +89,7 @@ export function StickerRichText({
     }
     if (last < content.length) out.push({ key: `t${index++}`, token: null, text: content.slice(last) })
     return out
-  }, [content])
+  }, [content, markers])
 
   /** 为每个 token 位置固定一次选择结果（组件实例内不随重渲染/流式追加换图）。 */
   const tokenView = useMemo(() => {
@@ -143,7 +143,7 @@ export function StickerRichText({
 
   const unresolvedSig = tokenView.unresolved.map((u) => `${u.key}=${u.inner}`).join('\u0001')
   useEffect(() => {
-    if (tokenView.unresolved.length === 0) return
+    if (streaming || tokenView.unresolved.length === 0) return
     let cancelled = false
     for (const item of tokenView.unresolved) {
       if (remoteMarks[item.key] !== undefined || inflightRef.current.has(item.key)) continue
@@ -174,7 +174,7 @@ export function StickerRichText({
     }
     return () => { cancelled = true }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [unresolvedSig])
+  }, [unresolvedSig, streaming])
 
   return (
     <div className={cn('sticker-rich', className)}>
@@ -184,6 +184,7 @@ export function StickerRichText({
             ? <Markdown key={i} content={part.text} className={blockMarkdown && !hasToken ? undefined : 'md-inline'} streaming={streaming} />
             : <span key={i}>{part.text}</span>
         }
+        if (streaming) return null
         const sticker = tokenView.resolved.get(part.key) || null
         if (!sticker) return <span key={i}>{part.token}</span>
         // 所在行除空白外只有这一张表情 → 独占行大贴纸；夹在句子中间 → 行内大表情（不打散中文词组）。

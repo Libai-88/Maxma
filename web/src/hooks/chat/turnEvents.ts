@@ -389,10 +389,6 @@ switch (event.type) {
         warmCalls: 0,
       }
     }
-    // 显式表情指令 → 精确贴纸标记（混合检索/在线补图统一走后端，原位替换不丢流式正文）
-    if (event.payload?.content) {
-      scheduleTurnStickerResolve(turn, sid)
-    }
     break
   }
 
@@ -447,7 +443,7 @@ switch (event.type) {
       }
       log.debug(`会话 ${sid}: becameAnswer=${trackBecame}, events=${turnToFinalize.events.length}, finalAnswer=${turnToFinalize.finalAnswer?.slice(0, 50) ?? 'null'}`)
       ch.turns.push(turnToFinalize)
-      scheduleTurnStickerResolve(turnToFinalize, sid, true)
+      if (!turnToFinalize.cancelled) scheduleTurnStickerResolve(turnToFinalize, sid)
       // GAP-A3-001：任务完成系统通知（仅后台窗口时弹出）
       if (donePayload.cancelled !== true && donePayload.empty !== true) {
         notifyTurnDone(turnToFinalize.finalAnswer)

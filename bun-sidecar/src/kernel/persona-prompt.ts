@@ -89,50 +89,6 @@ function statSig(file: string): string {
   }
 }
 
-const stickerPromptCache = new Map<string, { sig: string; text: string }>();
-
-function stickerPrompt(dataDir: string, bundleDir: string): string {
-  const settingsPath = path.join(dataDir, "stickers", "settings.json");
-  let settings: {
-    promptEnabled?: boolean;
-    enabledPacks?: string[];
-    sendGear?: string;
-    onlineMode?: string;
-  } = {};
-  try {
-    settings = JSON.parse(fs.readFileSync(settingsPath, "utf8")) as typeof settings;
-  } catch {
-    /* 首次启动还没写 settings：按默认开启处理 */
-  }
-  if (settings.promptEnabled === false) return "";
-
-  const cacheKey = `${dataDir}\u0000${bundleDir}`;
-  // 提示词内容只随 settings 变化（不再把图库内部分类名塞给模型），无需每次建会话开 N 个 SQLite 统计标签。
-  const sig = [
-    statSig(settingsPath),
-    settings.promptEnabled === true ? "on" : "default",
-    settings.sendGear ?? "auto",
-    settings.onlineMode ?? "hybrid",
-  ].join("|");
-  const cached = stickerPromptCache.get(cacheKey);
-  if (cached?.sig === sig) return cached.text;
-  const gear = settings.sendGear || "auto";
-  const gearHint =
-    gear === "off"
-      ? "仅点名时发"
-      : gear === "always"
-        ? "每轮最多1个"
-        : gear === "active"
-          ? "气氛到位多发"
-          : "严肃话题少发";
-  // 极省 Token 档（≤70 字符）：直接写内联 [表情: 短语]，由本地解析器出图，
-  // 不引导模型调 send_meme（一次工具往返会额外烧整轮输入+输出 Token）。
-  const text = `## 表情\n直写[表情: 摸鱼中]等短语（[表情: 开心]会轮换），勿写路径；${gearHint}。`;
-  if (stickerPromptCache.size >= 32) stickerPromptCache.delete(stickerPromptCache.keys().next().value!);
-  stickerPromptCache.set(cacheKey, { sig, text });
-  return text;
-}
-
 /**
  * 由代码生成的能力清单。
  *
@@ -141,11 +97,9 @@ function stickerPrompt(dataDir: string, bundleDir: string): string {
  * `capabilities.generated.ts` 读，与 `panes.ts` / `pi-contract.ts` 同源，
  * 由 tests/capabilities.test.ts 守住漂移。
  */
-function capabilitiesBlock(dataDir?: string): string {
+function capabilitiesBlock(): string {
   const panes = GENERATED_PANES.map((p) => `- ${p.label}：${p.summary}`).join("\n");
-  const deferred = dataDir && stickerPrompt(dataDir, dataDir) === ""
-    ? GENERATED_DEFERRED_TOOLS.filter((n) => n !== "meme_list" && n !== "meme_manage")
-    : GENERATED_DEFERRED_TOOLS;
+  const deferred = GENERATED_DEFERRED_TOOLS.filter((name) => name !== "meme_list" && name !== "meme_manage");
   return [
     "## 本机实际能力",
     "",
@@ -222,7 +176,6 @@ function readPersonaComponent(dataDir: string, bundleDir: string, name: string):
  * | 行为启发式 | `AGENTS.md` | 半年一次 |
  * | 人设 | `SOUL*.md` | 用户可改 |
  * | 用户档案 | `USER.md` + onboarding | 用户可改 |
- * | 贴纸协议 | 由图库现场生成 | 随图库 |
  * | 生成式 UI 触发索引 | 本文件 `genUiPrompt()` | 随能力 |
  *
  * ## 为什么不把组件清单、技能细节写进来
@@ -246,7 +199,6 @@ const PERSONA_SECTION_IDS = [
   "agents.md",
   "soul",
   "user.md",
-  "stickers",
   "research",
   "genui",
   "canvas",
@@ -273,11 +225,10 @@ function collectPersonaTexts(options: { dataDir: string; bundleDir?: string }): 
   const user = readPersonaComponent(options.dataDir, bundleDir, "USER.md");
   return [
     readPersonaComponent(options.dataDir, bundleDir, "MAXMA.md"),
-    capabilitiesBlock(options.dataDir),
+    capabilitiesBlock(),
     readPersonaComponent(options.dataDir, bundleDir, "AGENTS.md"),
     readText(soulFile),
     user ? `## 用户档案\n${user}` : "",
-    stickerPrompt(options.dataDir, bundleDir),
     researchPrompt(),
     genUiPrompt(),
     canvasPrompt(),
@@ -304,7 +255,6 @@ export function buildPersonaSystemPrompt(options: { dataDir: string; bundleDir?:
   const bundleDir = options.bundleDir ?? options.dataDir;
   const cacheKey = `${options.dataDir}\u0000${bundleDir}`;
   const soulFile = activePersonaFile(options.dataDir, bundleDir);
-  const stickerSection = stickerPrompt(options.dataDir, bundleDir);
   const personaDirs = [options.dataDir, bundleDir].map((dir) => path.join(dir, "config", "personas"));
   const watched = [
     ...personaDirs.map((dir) => path.join(dir, "active_persona.yaml")),
@@ -313,7 +263,7 @@ export function buildPersonaSystemPrompt(options: { dataDir: string; bundleDir?:
     ...personaDirs.flatMap((dir) => ["MAXMA.md", "AGENTS.md", "USER.md"].map((name) => path.join(dir, name))),
     path.join(options.dataDir, "config", "onboarding.json"),
   ];
-  const sig = watched.map(statSig).join("|") + `|${stickerSection}`;
+  const sig = watched.map(statSig).join("|");
   const cached = personaPromptCache.get(cacheKey);
   if (cached?.sig === sig) return cached.text;
   const userName = resolveUserName(options.dataDir);

@@ -50,6 +50,7 @@ import {
 import { bundledSkillsRoot, maxmaSkillPaths } from "./skills";
 import { createRequestTelemetryExtension } from "./request-telemetry";
 import { createSkillCatalogExtension } from "./skills-prompt";
+import { createConversationExtrasExtension } from "./conversation-extras";
 import type { ApprovalGate, MaxmaPermissionMode, MaxmaSessionOptions } from "./types";
 
 export type { MaxmaPermissionMode } from "./types";
@@ -104,6 +105,9 @@ export function buildExtensionFactories(
     }));
   }
   extensionFactories.push(createMaxmaBlockerExtension());
+  if (opts.runtimeMode !== "desktop-voice" && opts.tools === undefined) {
+    extensionFactories.push(createConversationExtrasExtension());
+  }
   const rootPaths = opts.allowedRoots && opts.allowedRoots.length > 0 ? opts.allowedRoots : [cwd];
   const pathPolicy = new PathPolicy({
     cwd,

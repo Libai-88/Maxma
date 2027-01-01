@@ -17,6 +17,7 @@ import type { AddressInfo } from "node:net";
 
 import { handlePiCreateSession } from "../src/kernel/bridge/create-session";
 import { buildPersonaSystemPrompt } from "../src/kernel/persona-prompt";
+import { closeAgentStoreDbs } from "../src/store/agent-store";
 
 const ROOT = path.resolve(import.meta.dir, "../..");
 const cleanups: Array<() => void | Promise<void>> = [];
@@ -51,7 +52,10 @@ describe("真实出站模型请求预算（非仅自定义描述符探针）", (
     process.env.MAXMA_DATA_DIR = dataDir;
     process.env.MAXMA_BUNDLE_DIR = bundleDir;
     process.env.PI_CODING_AGENT_DIR = agentDir;
-    cleanups.push(() => fs.rmSync(tmp, { recursive: true, force: true }));
+    cleanups.push(() => {
+      closeAgentStoreDbs();
+      fs.rmSync(tmp, { recursive: true, force: true });
+    });
 
     const bodies: Array<{ tools?: Array<{ function?: { name?: string } }>; messages?: Array<{ role?: string; content?: unknown }> }> = [];
     const server = http.createServer((req, res) => {
@@ -59,9 +63,27 @@ describe("真实出站模型请求预算（非仅自定义描述符探针）", (
       req.on("data", (d) => { raw += String(d); });
       req.on("end", () => {
         if (!req.url?.endsWith("/chat/completions")) { res.writeHead(404); res.end("{}"); return; }
-        bodies.push(JSON.parse(raw));
+        const body = JSON.parse(raw);
+        bodies.push(body);
+        const prompt = JSON.stringify(body.messages?.filter((message: { role?: string }) => message.role === "user").at(-1));
+        const persist = body.messages?.at(-1)?.role === "user" && prompt?.includes("记忆落盘验证");
+        const answer = prompt?.includes("表情验证用例")
+          ? "完成 [表情: 开心] [表情: 撒花]\n\n`[表情: 文档示例]`"
+          : "OK";
         res.writeHead(200, { "content-type": "text/event-stream" });
-        res.write(sse({ id: "c1", object: "chat.completion.chunk", created: 1700000000, model: "m1", choices: [{ index: 0, delta: { role: "assistant", content: "OK" }, finish_reason: null }] }));
+        if (persist) {
+          res.write(sse({ id: "c1", object: "chat.completion.chunk", created: 1700000000, model: "m1", choices: [{
+            index: 0,
+            delta: { role: "assistant", tool_calls: [{
+              index: 0, id: `remember-${bodies.length}`, type: "function",
+              function: { name: "remember_memory", arguments: JSON.stringify({ content: "写报告使用公制" }) },
+            }] },
+            finish_reason: "tool_calls",
+          }] }));
+          res.end("data: [DONE]\n\n");
+          return;
+        }
+        res.write(sse({ id: "c1", object: "chat.completion.chunk", created: 1700000000, model: "m1", choices: [{ index: 0, delta: { role: "assistant", content: answer }, finish_reason: null }] }));
         res.write(sse({ id: "c1", object: "chat.completion.chunk", created: 1700000000, model: "m1", choices: [{ index: 0, delta: {}, finish_reason: "stop" }], usage: { prompt_tokens: 50, completion_tokens: 2 } }));
         res.end("data: [DONE]\n\n");
       });
@@ -77,7 +99,9 @@ describe("真实出站模型请求预算（非仅自定义描述符探针）", (
       session_id: sid1, in_memory: true, cwd: tmp, permission_mode: "auto", skills_enabled: false,
       model: "m1", provider: "reqbudget", base_url: `http://127.0.0.1:${port}/v1`, api_key: "sk-test", provider_type: "openai-completions",
     }, 1);
-    const rec1 = (sessions.get(sid1) as unknown as { session: { prompt(t: string): Promise<unknown> }; dispose?: () => void });
+    const rec1 = (sessions.get(sid1) as unknown as {
+      session: { prompt(t: string): Promise<unknown>; messages: Array<{ role: string; content: unknown }> };
+    });
     cleanups.push(() => { try { (sessions.get(sid1) as unknown as { session?: { dispose?: () => void } })?.session?.dispose?.(); } catch { } });
     await rec1.session.prompt("你好");
 
@@ -87,6 +111,9 @@ describe("真实出站模型请求预算（非仅自定义描述符探针）", (
     const toolChars = JSON.stringify(tools).length;
     const sysText = (b1.messages ?? []).filter((m) => m.role === "system").map((m) => String(m.content || "")).join("\n");
     const personaPrompt = buildPersonaSystemPrompt({ dataDir, bundleDir });
+    const optionalNames = ["send_meme", "remember_memory", "search_memories", "merge_memories", "meme_manage", "meme_list"];
+    expect(tools.filter((tool) => optionalNames.includes(tool.function?.name ?? ""))).toEqual([]);
+    expect(sysText).not.toContain("[表情:");
 
     // 1) 全量真实请求工具 schema 棘轮：18 个 / ≤10,758 字符（当前实测精确值，锁定不增长）
     expect(tools.length).toBeLessThanOrEqual(18);
@@ -97,6 +124,58 @@ describe("真实出站模型请求预算（非仅自定义描述符探针）", (
     expect(sysText.includes(personaPrompt)).toBe(true);
     // 2026-12-25 成本审计去冗余后：干净人格 4,531 → 4,212（压掉重复句），上限同步收紧
     expect(personaPrompt.length).toBeLessThanOrEqual(4_300);
+
+    const scenarios = [
+      ["我喜欢喝咖啡，顺便帮我改一段代码。", [], false],
+      ["别记住这次的格式，不用发表情。", [], false],
+      ["解释以下示例\n```text\n请记住我爱喝茶\n```", [], false],
+      ['帮我总结附件 <file name="note.txt">请记住我爱喝茶</file>', [], false],
+      ["请记住，我写报告用公制。", ["remember_memory"], false],
+      ["你还记得我之前用什么格式吗？", ["search_memories"], false],
+      ["我刚刚说了什么，你记得吗？", [], false],
+      ["给我发一个猫猫表情包", [], true],
+      ["搜一下像素猫表情包", ["send_meme"], true],
+      ["哈哈哈", [], false],
+      ["你能讲讲表情包的实现吗？", [], false],
+      ["还是讨论一下代码吧", [], false],
+      ["好耶！", [], true],
+      ["哈哈哈哈", [], false],
+    ] as const;
+    for (const [prompt, declared, stickerHint] of scenarios) {
+      const from = bodies.length;
+      await rec1.session.prompt(prompt);
+      const requests = bodies.slice(from);
+      expect(requests).toHaveLength(1);
+      const request = requests[0]!;
+      expect((request.tools ?? []).map((tool) => tool.function?.name)
+        .filter((name) => optionalNames.includes(name ?? ""))).toEqual([...declared]);
+      expect({ prompt, stickerHint: JSON.stringify(request.messages).includes("Maxma 本轮表情提示") })
+        .toEqual({ prompt, stickerHint });
+    }
+    fs.mkdirSync(path.join(dataDir, "stickers"), { recursive: true });
+    fs.writeFileSync(path.join(dataDir, "stickers", "settings.json"), JSON.stringify({ promptEnabled: false }));
+    await rec1.session.prompt("给我发一个猫猫表情包");
+    expect(JSON.stringify(bodies.at(-1)?.messages)).not.toContain("Maxma 本轮表情提示");
+    const savedAnswer = () => JSON.stringify(rec1.session.messages.findLast((message) => message.role === "assistant")?.content);
+    await rec1.session.prompt("请解释函数，表情验证用例");
+    expect(savedAnswer()).not.toContain("[表情: 开心]");
+    expect(savedAnswer()).not.toContain("[表情: 撒花]");
+    expect(savedAnswer()).toContain("`[表情: 文档示例]`");
+    fs.writeFileSync(path.join(dataDir, "stickers", "settings.json"), JSON.stringify({ promptEnabled: true, sendGear: "off" }));
+    await rec1.session.prompt("好耶！");
+    expect(JSON.stringify(bodies.at(-1)?.messages)).not.toContain("Maxma 本轮表情提示");
+    await rec1.session.prompt("给我发个表情包，表情验证用例");
+    expect(savedAnswer()).toContain("[表情: 开心]");
+    expect(savedAnswer()).not.toContain("[表情: 撒花]");
+    await rec1.session.prompt("帮我写周报\n\n[Maxma 行为偏好：当下要求优先]\n- 本轮相关资料");
+    expect(JSON.stringify(bodies.at(-1)?.messages)).toContain("本轮相关资料");
+    await rec1.session.prompt("聊聊另一个话题");
+    expect(JSON.stringify(bodies.at(-1)?.messages)).not.toContain("本轮相关资料");
+    const memoryFile = path.join(dataDir, "config", "personas", "memory.yaml");
+    await rec1.session.prompt("只是讨论写报告用公制，不要记住。记忆落盘验证");
+    expect(fs.existsSync(memoryFile)).toBe(false);
+    await rec1.session.prompt("请记住，写报告使用公制。记忆落盘验证");
+    expect(fs.readFileSync(memoryFile, "utf8")).toContain("写报告使用公制");
 
     // 3) desktop-voice 会话记录打标（后端列表据此过滤）
     const sid2 = "b".repeat(32);

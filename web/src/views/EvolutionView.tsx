@@ -37,13 +37,6 @@ interface PreviewMatch {
 }
 
 /** 自动提炼只认这四种句式——页面上逐字写出来，别让用户猜。 */
-const TRIGGER_PATTERNS = [
-  '请记住…… / 记住…… / 记一下……',
-  '以后…… / 今后…… / 接下来……',
-  '我喜欢…… / 我偏好…… / 我的偏好是……',
-  '不要…… / 别再…… / 请不要……',
-]
-
 function asRule(value: Record<string, unknown>): RuleRecord {
   return {
     id: String(value.id ?? ''),
@@ -205,7 +198,7 @@ export default function EvolutionView() {
 
       <PageSection
         title="加一条长期偏好"
-        description="与自动提炼使用同一套句式：写清楚动作与边界，避免「尽量好一点」这种无法验证的描述。"
+        description="写清楚希望以后怎么做，比如「以后写周报时先说进展」。"
       >
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
           <Input
@@ -227,12 +220,11 @@ export default function EvolutionView() {
           <Button size="sm" className="sm:shrink-0" onClick={() => void learn()} disabled={!learnText.trim() || saving}>{saving ? '保存中…' : '记录'}</Button>
         </div>
         {notice && <p role="status" className="mt-3 border-l-2 border-brand py-0.5 pl-3 font-mono text-micro text-foreground">{notice}</p>}
-        <Disclosure title="允许的四种句式与注入边界" summary="明确说出的长期要求才会被提炼；字符串匹配，不额外调用模型" className="mt-4">
+        <Disclosure title="什么时候会用到" summary="聊天时说清楚希望以后怎么做，相关任务才会带上这条偏好。" className="mt-4">
           <ul className="evolution-explainer">
-            {TRIGGER_PATTERNS.map((p) => <li key={p}><code>{p}</code></li>)}
-            <li>每条规则由「一句话 + 作用域 + 关键词」组成；命中判断是字符串包含，不是模型判断。</li>
-            <li>只有 <code>active</code> 且关键词命中的规则进入上下文，一次最多 3 条、总长不超过 900 字符。</li>
-            <li>「有效 / 降低权重」改变置信度；低于 0.25 会自动暂停。全程不产生额外模型调用。</li>
+            <li>聊天时可以说「以后写周报时先说进展」。如果只想调整一条回复，可以说「这次先说进展」。</li>
+            <li>每轮最多带入一条相关偏好。你在当前消息里的要求优先。</li>
+            <li>可以暂停偏好，也可以在上面试一句话，看看会用上哪条。</li>
           </ul>
         </Disclosure>
       </PageSection>
@@ -250,7 +242,7 @@ export default function EvolutionView() {
             <Button variant="outline" size="sm" className="mt-2" onClick={() => void load()}>重试</Button>
           </div>
         ) : rules.length === 0 ? (
-          <p className="evolution-empty">还没有行为偏好。说一句「以后……」或「请记住……」即可开始。</p>
+          <p className="evolution-empty">还没有行为偏好。可以在上面添加一条，或在聊天里说明希望以后怎么做。</p>
         ) : (
           <div className="memory-list">
             {rules.map((rule) => (

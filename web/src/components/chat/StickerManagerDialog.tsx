@@ -315,15 +315,15 @@ export function StickerManagerDialog({
                   <div className="flex flex-wrap items-center gap-2">
                     <h3 className="text-sm font-semibold">AI 主动发表情</h3>
                     <span className={cn('rounded-full px-2 py-0.5 text-micro font-medium', settings.promptEnabled ? 'bg-primary/10 text-link' : 'bg-muted text-muted-foreground')}>
-                      {settings.promptEnabled ? '极省 Token 档' : '0 Token 注入 · 纯手动'}
+                      {settings.promptEnabled ? '按场合' : '仅手动'}
                     </span>
                   </div>
                   <Switch checked={settings.promptEnabled} onCheckedChange={(v) => void persist({ promptEnabled: v })} aria-label="AI 主动发表情开关" />
                 </div>
                 <p className="text-micro leading-relaxed text-muted-foreground">
                   {settings.promptEnabled
-                    ? '专属提示词仅约 47 字，直写 [表情: 短语] 本地解析出图、免工具往返；只留 1 个精简 send_meme 兜底（261 字符），meme_list/meme_manage 按需加载。'
-                    : '表情工具不注册、专属提示词 0 注入、正文解析 0 联网。手动发图与气泡表情照常可用，不花模型 Token。'}
+                    ? '你开口要，或聊天气氛合适时，AI 才会考虑回一张。日常问答会保持清爽。'
+                    : '聊天里的表情由你来发。表情选择器和气泡表情照常可用。'}
                 </p>
                 <div className="flex flex-wrap gap-1.5">
                   <Button
@@ -332,7 +332,7 @@ export function StickerManagerDialog({
                     disabled={!settings.promptEnabled && activeMode === 'local'}
                     onClick={() => void persist({ promptEnabled: false, onlineMode: 'local' })}
                   >
-                    一键 0 Token 纯手动
+                    只用本地表情，手动发
                   </Button>
                   <Button
                     size="xs"
@@ -340,10 +340,10 @@ export function StickerManagerDialog({
                     disabled={settings.promptEnabled && activeMode === 'hybrid'}
                     onClick={() => void persist({ promptEnabled: true, onlineMode: 'hybrid' })}
                   >
-                    恢复极省混合模式
+                    允许 AI 按需用表情
                   </Button>
                 </div>
-                <p className="text-micro text-muted-foreground">开关在新开会话后生效（避免改当前会话工具表/提示词打穿 KV 前缀缓存反而多扣费）；人格文件自带的台词设定不强行篡改。</p>
+                <p className="text-micro text-muted-foreground">开关从下一条回复生效。</p>
               </section>
             )}
             {settings && (
@@ -566,17 +566,17 @@ export function StickerManagerDialog({
                   </select>
                 </label>
                 <label className="flex items-center justify-between gap-3 text-sm">
-                  <span>主动发图频率{settings.promptEnabled ? '' : '（AI 开启后生效）'}</span>
+                  <span>AI 什么时候用表情</span>
                   <select
                     value={settings.sendGear}
                     disabled={!settings.promptEnabled}
                     onChange={(e) => void persist({ sendGear: e.target.value as StickerSettings['sendGear'] })}
                     className="rounded-md border border-border bg-background px-2 py-1.5 text-xs"
                   >
-                    <option value="auto">自动</option>
-                    <option value="active">积极</option>
-                    <option value="always">每轮</option>
-                    <option value="off">关闭</option>
+                    <option value="auto">看场合</option>
+                    <option value="active">轻松时多一点</option>
+                    {settings.sendGear === 'always' && <option value="always">轻松时多一点（原每轮）</option>}
+                    <option value="off">我开口时</option>
                   </select>
                 </label>
                 <label className="flex items-center justify-between gap-3 text-sm">

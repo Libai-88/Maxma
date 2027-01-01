@@ -147,7 +147,7 @@ const searchMemoriesSchema = {
   properties: {
     query: {
       type: "string",
-      description: "检索关键词（留空返回全部）",
+      description: "缺失信息的具体关键词",
     },
     category: {
       type: "string",
@@ -160,7 +160,7 @@ const searchMemoriesSchema = {
     },
     limit: {
       type: "number",
-      description: "条数上限（默认 10，最大 50）",
+      description: "默认 3，最多 8",
     },
   },
   additionalProperties: false,
@@ -177,15 +177,17 @@ export function searchMemoriesTool(): MaxmaToolDescriptor {
     name: "search_memories",
     label: "检索记忆",
     description:
-      "检索长期记忆。默认同时搜三层：人格记忆（跨项目事实/偏好）、项目知识（按项目 key 分文件）、会话事件（按会话 key 记录）。返回匹配条目并标注层与来源。",
+      "当前对话不足以回答用户要找的旧偏好或事实时查一次。优先使用当前对话。只有用户明确要查看记忆清单时才留空关键词。",
     parameters: searchMemoriesSchema as unknown as MaxmaToolDescriptor["parameters"],
     approval: "read",
+    resultBudget: { maxChars: 2200 },
     async execute(_id: string, params: { query?: string; category?: string; scope?: MemoryScope | "all"; limit?: number }) {
       const memories = await readMemories(params.scope ?? "all");
       const filtered = params.category
         ? memories.filter((entry) => entry.category === params.category)
         : memories;
-      const result = searchMemoryEntries(filtered, { ...params, category: undefined });
+      const limit = Number.isFinite(params.limit) ? Math.max(1, Math.min(8, Math.floor(params.limit!))) : 3;
+      const result = searchMemoryEntries(filtered, { ...params, limit, category: undefined });
       if (result.returned.length === 0) {
         return {
           content: [{ type: "text", text: "没有找到匹配的记忆。" }],
@@ -198,11 +200,8 @@ export function searchMemoriesTool(): MaxmaToolDescriptor {
         return `- [${scopeLabel(entry.scope, entry.source)}] [${m.id}] (${m.category}) ${m.description}${m.updatedAt ? ` [更新于 ${m.updatedAt}]` : ""}`
       });
       const notes: string[] = [];
-      if (result.duplicateGroups.length > 0) {
-        notes.push(`注意：${result.duplicateGroups.length} 组记忆内容高度重复，可考虑用 merge_memories 合并（${result.duplicateGroups.map((g) => g.ids.join("/")).join("；")}）。`);
-      }
       if (result.possibleConflicts.length > 0) {
-        notes.push(`注意：${result.possibleConflicts.length} 组记忆可能冲突，请以最新时间和用户当前表述为准；裁决后可把结论写入 merge_memories 的 reason（${result.possibleConflicts.map((g) => g.ids.join("/")).join("；")}）。`);
+        notes.push("有记录可能冲突，以用户当前表述为准；仍不确定就询问。");
       }
       return {
         content: [{

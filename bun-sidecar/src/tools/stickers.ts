@@ -54,7 +54,12 @@ function settingsPath(): string {
 
 /** AI 主动表情（提示词 + 工具注入）总开关；关闭时模型上下文 0 表情 Token。 */
 export function isStickerAiEnabled(): boolean {
-  return loadSettings().promptEnabled !== false;
+  return getStickerAiPreferences().enabled;
+}
+
+export function getStickerAiPreferences() {
+  const settings = loadSettings();
+  return { enabled: settings.promptEnabled !== false, gear: settings.sendGear, textOnly: settings.sendMode === "text" };
 }
 
 function loadSettings(): Record<string, unknown> {

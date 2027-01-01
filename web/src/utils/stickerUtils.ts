@@ -9,6 +9,7 @@
 import { request } from '@/api'
 import { resolveStickersBatch } from '@/api/stickers'
 import type { StickerMeme } from '@/types/sticker'
+import { replaceStickerMarkers, stickerMarkers } from '../../../bun-shared/conversation-intent'
 
 const STICKER_DIRECTIVE_RE = /\[表情(?:包)?[:：]\s*([^\]\n]+)\]/g
 const directiveRe = () => new RegExp(STICKER_DIRECTIVE_RE.source, 'g')
@@ -233,7 +234,7 @@ export async function resolveStickerMarkerAsync(rawToken: string, memes?: Sticke
 export async function resolveDirectiveMarkerMap(text: string): Promise<Map<string, string>> {
   const out = new Map<string, string>()
   if (!text) return out
-  const rawMatches = [...new Set([...text.matchAll(directiveRe())].map((m) => m[0]))]
+  const rawMatches = [...new Set(stickerMarkers(text).map((m) => m[0]).filter((raw) => raw.startsWith('[')))]
   if (rawMatches.length === 0) return out
   const innerTokens = rawMatches.map((raw) => raw.replace(/^\[表情(?:包)?[:：]\s*/, '').replace(/\]$/, ''))
   const resolved = await Promise.all(innerTokens.map((t) => resolveStickerMarkerAsync(t)))
@@ -249,21 +250,25 @@ export async function replaceStickerDirectives(text: string): Promise<string> {
   if (!text) return text
   const map = await resolveDirectiveMarkerMap(text)
   if (map.size === 0) return text
-  return text.replace(directiveRe(), (matched) => map.get(matched) || matched)
+  return replaceStickerMarkers(text, map)
 }
 
 /** 同步版本，供已加载索引的渲染组件或测试用。 */
 export function resolveStickerDirectiveSync(text: string, memes: StickerMeme[]): string {
-  if (!text) return text
-  return text.replace(directiveRe(), (matched, token: string) => {
-    const hit = resolveOne(token, memes)
-    return hit ? `<sticker:${hit.packId}/${hit.path}>` : matched
-  })
+  const map = new Map<string, string>()
+  for (const match of stickerMarkers(text)) {
+    const raw = match[0]
+    if (!raw.startsWith('[') || map.has(raw)) continue
+    const token = raw.replace(/^\[表情(?:包)?[:：]\s*/, '').replace(/\]$/, '')
+    const marker = toMarker(resolveOne(token, memes))
+    if (marker) map.set(raw, marker)
+  }
+  return map.size ? replaceStickerMarkers(text, map) : text
 }
 
 /** 判断文本中是否含表情指令（新协议或旧协议）。 */
 export function hasStickerDirective(text: string): boolean {
-  return /\[表情(?:包)?[:：][^\]]+\]/.test(text)
+  return text.includes('[表情') && stickerMarkers(text).some((match) => match[0].startsWith('['))
 }
 
 export const EMOTION_TAG_RE = new RegExp(`\\[(${Object.keys(EMOTION_TAG_ALIASES).join('|')})\\]`, 'g')

@@ -47,6 +47,7 @@ import type { MaxmaToolResult } from "../tools/descriptor";
 import { capabilityGetTool, capabilityListTool } from "../tools/capability-tools";
 import { objectSearchTool, runStatusTool } from "../tools/object-search";
 import { activePluginToolRegistrations, isToolDisabledByPlugin } from "../plugins/plugin-registry";
+import { TURN_SCOPED_TOOLS } from "./conversation-extras";
 
 /** OMP approval 字段 → 官方 ToolAnnotations（审批门 needsApprovalForMode 消费）。 */
 function annotationsFor(approval: MaxmaToolDescriptor["approval"]): ToolDefinition["annotations"] {
@@ -71,6 +72,7 @@ export function adaptDescriptorToPi(
     description: descriptor.description,
     parameters: Type.Unsafe(descriptor.parameters) as ToolDefinition["parameters"],
     annotations: annotationsFor(descriptor.approval),
+    ...(TURN_SCOPED_TOOLS.has(descriptor.name) ? { defaultActive: false } : {}),
     ...(exposure ? { exposure } : {}),
     async execute(toolCallId, params, signal) {
       // 插件禁用后，已存在的会话无需重建也会在此出口被拦截，统一走结果投影。
@@ -147,9 +149,9 @@ export function buildPiCustomTools(
     webSearchTool(canvas ? { sessionId: canvas.sessionId } : undefined),
     webFetchTool(canvas ? { sessionId: canvas.sessionId } : undefined),
     ...(canvas ? [askUserTool(canvas)] : []),
-    // 0 Token 纯手动模式：promptEnabled=false 时三个表情工具连注册都不注册，
-    // 既不占活动工具 schema，也不进 tool_search 目录；用户仍可手动点选择器发图。
-    ...(isStickerAiEnabled() ? [sendMemeTool(), memeListTool(), memeManageTool()] : []),
+    // 发表情按轮激活，已有会话也能实时响应 AI 开关。
+    sendMemeTool(),
+    ...(isStickerAiEnabled() ? [memeListTool(), memeManageTool()] : []),
     listRulesTool(),
     codeSearchTool(),
     codeDefinitionTool(),

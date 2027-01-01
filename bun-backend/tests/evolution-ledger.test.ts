@@ -22,6 +22,21 @@ afterEach(async () => {
 });
 
 describe("EvoCore behavior ledger", () => {
+  test("普通喜好、临时要求和明确记忆请求都不会从对话另写一份偏好", async () => {
+    const { enrichWithEvolutionContext } = await import("../src/routes/chat-evolution");
+    const evolution = await import("../src/evolution-ledger");
+    for (const text of ["我喜欢咖啡", "接下来请把格式改一下", "以后这次先输出摘要", "请记住我习惯用公制", "不要记住这条"]) {
+      expect(enrichWithEvolutionContext(text, "s", "t")).toBe(text);
+    }
+    expect(evolution.listEvolutionRules()).toEqual([]);
+    const request = "以后写周报时先说进度";
+    expect(enrichWithEvolutionContext(request, "s", "t")).toBe(request);
+    expect(evolution.listEvolutionRules()).toHaveLength(1);
+    expect(enrichWithEvolutionContext("帮我写个周报", "s", "t")).toContain("先说进度");
+    expect(enrichWithEvolutionContext("请回答一个问题", "s", "t")).toBe("请回答一个问题");
+    expect(enrichWithEvolutionContext("这次写周报先说风险", "s", "t")).toBe("这次写周报先说风险");
+    expect(enrichWithEvolutionContext("不用记忆，帮我写周报", "s", "t")).toBe("不用记忆，帮我写周报");
+  });
   test("learns explicit preferences and injects only matching compact context", async () => {
     const evolution = await import("../src/evolution-ledger");
     const rule = evolution.learnFromUserMessage("以后回答代码时先给出最小可运行示例", "session-1", "turn-1");
