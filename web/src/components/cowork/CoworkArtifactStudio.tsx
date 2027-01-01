@@ -19,6 +19,7 @@ import { OfficePreview, type OfficeFormat, type OfficeSelection } from '@/compon
 import { useCoworkStore } from '@/stores/cowork'
 import type { CoworkArtifact } from '@/types/cowork'
 import { baseName } from './taskUi'
+import { DeliveryRecord } from './DeliveryRecord'
 
 function extensionOf(name: string): OfficeFormat | null {
   const extension = name.split('.').pop()?.toLowerCase()
@@ -32,8 +33,9 @@ function selectionLabel(selection: OfficeSelection | null): string {
   return `选中 ${selection.text.length} 字`
 }
 
-export function CoworkArtifactStudio({ taskId, artifact, onClose, readOnly = false }: {
+export function CoworkArtifactStudio({ taskId, taskTitle, artifact, onClose, readOnly = false }: {
   taskId: string
+  taskTitle: string
   artifact: CoworkArtifact
   onClose: () => void
   readOnly?: boolean
@@ -99,6 +101,7 @@ export function CoworkArtifactStudio({ taskId, artifact, onClose, readOnly = fal
           <DialogDescription>
             {readOnly ? '送审版本的只读预览。' : '只读预览。选中一段文字或点一个单元格，写下要改什么；提交后 Agent 先给计划，批准后才写入，旧版本会保留。'}
           </DialogDescription>
+          <DeliveryRecord taskId={taskId} taskTitle={taskTitle} createdAt={artifact.created_at} />
         </DialogHeader>
 
         <div className={`grid min-h-0 flex-1 grid-cols-1 gap-4 px-5 pb-4 ${readOnly ? '' : 'lg:grid-cols-[minmax(0,1fr)_320px]'}`}>

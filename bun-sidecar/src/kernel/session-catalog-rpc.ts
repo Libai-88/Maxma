@@ -24,11 +24,11 @@ function workspaceRootsFromParams(params: Record<string, unknown>): string[] | n
   return roots.length > 0 ? roots : null;
 }
 
-export function handleListPersistedSessions(
+export async function handleListPersistedSessions(
   deps: { io: PiBridgeIo },
   params: Record<string, unknown>,
   id: number | null,
-): void {
+): Promise<void> {
   const rawLimit = Number(params?.limit);
   const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(Math.trunc(rawLimit), 1), 200) : 50;
   const rawOffset = Number(params?.offset);
@@ -36,15 +36,19 @@ export function handleListPersistedSessions(
   const query = typeof params?.query === "string" ? params.query.trim().slice(0, 200) : "";
   // file 是后端内部用于 resume 的路径，不给前端（也不给 REST 响应）。
   const cwds = workspaceRootsFromParams(params);
-  const { sessions, hasMore } = cwds
-    ? listPersistedSessionsAcross(limit, cwds, query, offset)
-    : listPersistedSessions(limit, undefined, query, offset);
-  deps.io.send(id, {
-    sessions: sessions.map(({ file: _file, ...rest }) => rest),
-    has_more: hasMore,
-    offset,
-    query,
-  });
+  try {
+    const { sessions, hasMore } = cwds
+      ? await listPersistedSessionsAcross(limit, cwds, query, offset)
+      : listPersistedSessions(limit, undefined, query, offset);
+    deps.io.send(id, {
+      sessions: sessions.map(({ file: _file, ...rest }) => rest),
+      has_more: hasMore,
+      offset,
+      query,
+    });
+  } catch (error) {
+    deps.io.sendError(id, error instanceof Error ? error.message : String(error));
+  }
 }
 
 /** `delete_persisted_session`：只删磁盘文件，hub 里活着的会话由 destroy_session 管。 */

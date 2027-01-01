@@ -231,55 +231,62 @@ export interface SearchResult {
  * 逐段拒绝符号链接；跳过默认忽略目录；最多返回 200 条、扫描 5000 个条目，
  * 防止在工作区根上把磁盘扫穿。
  */
-export function searchWorkspaceFiles(
+export async function searchWorkspaceFiles(
   root: WorkspaceRoot,
   query: string,
   showIgnored = false,
-): SearchResult {
+  signal?: AbortSignal,
+): Promise<SearchResult> {
   const needle = query.trim().toLowerCase();
   if (!needle) fail("PATH_INVALID", 400, "搜索词不能为空");
   if (needle.length > 120) fail("PATH_INVALID", 400, "搜索词过长");
 
+  signal?.throwIfAborted();
   const rootPath = resolveWorkspacePath(root, "", true);
   const entries: TreeEntry[] = [];
   let scanned = 0;
   let truncated = false;
   const dirs: string[] = [rootPath];
 
-  while (dirs.length > 0 && !truncated) {
-    const dir = dirs.shift() as string;
+  for (const dir of dirs) {
+    signal?.throwIfAborted();
     let list: fs.Dirent[];
     try {
-      list = fs.readdirSync(dir, { withFileTypes: true });
+      list = await fs.promises.readdir(dir, { withFileTypes: true });
     } catch {
       continue;
     }
+    signal?.throwIfAborted();
+    const dirPath = relativeDisplay(root, dir);
+    const prefix = dirPath ? dirPath + "/" : "";
+    const lowerPrefix = prefix.toLowerCase();
     for (const item of list) {
       scanned += 1;
       if (scanned >= 5000) {
         truncated = true;
         break;
       }
-      if (!showIgnored && IGNORED_NAMES.has(item.name.toLowerCase())) continue;
+      const lowerName = item.name.toLowerCase();
+      if (!showIgnored && IGNORED_NAMES.has(lowerName)) continue;
       if (item.isSymbolicLink()) continue;
-      const child = path.join(dir, item.name);
       if (item.isDirectory()) {
-        dirs.push(child);
+        dirs.push(path.join(dir, item.name));
         continue;
       }
       if (!item.isFile()) continue;
-      const lowerName = item.name.toLowerCase();
-      const lowerPath = relativeDisplay(root, child).toLowerCase();
-      if (!lowerName.includes(needle) && !lowerPath.includes(needle)) continue;
+      if (!(lowerPrefix + lowerName).includes(needle)) continue;
       let childStat: fs.Stats;
       try {
-        childStat = fs.lstatSync(child);
+        childStat = await fs.promises.lstat(path.join(dir, item.name));
       } catch {
+        signal?.throwIfAborted();
         continue;
       }
+      signal?.throwIfAborted();
+      if (!childStat.isFile()) continue;
       entries.push({
         name: item.name,
-        path: relativeDisplay(root, child),
+        path: prefix + item.name,
         type: "file",
         size: childStat.size,
         mtime: childStat.mtimeMs,
@@ -289,6 +296,7 @@ export function searchWorkspaceFiles(
         break;
       }
     }
+    if (truncated) break;
   }
 
   entries.sort((a, b) => a.path.localeCompare(b.path, "zh-CN"));

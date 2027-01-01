@@ -10,10 +10,11 @@
 import { describe, expect, test } from 'bun:test'
 
 import { readFileSync } from 'node:fs'
+import { readTurnReply } from '../src/components/chat/GenerationFeedback'
+import type { ChatTurn } from '../src/types'
 
 // R13：ChatTurn 定义已从 chat-events.ts 搬到 chatEvents/ui.ts，源文本断言跟着搬。
 const typeFile = readFileSync(new URL('../src/types/chatEvents/ui.ts', import.meta.url), 'utf8')
-const windowFile = readFileSync(new URL('../src/components/chat/ChatWindow.tsx', import.meta.url), 'utf8')
 const eventsFile = readFileSync(new URL('../src/hooks/chat/turnEvents.ts', import.meta.url), 'utf8')
 
 describe('cancelled turn', () => {
@@ -26,8 +27,15 @@ describe('cancelled turn', () => {
     expect(eventsFile).toContain('turnToFinalize.cancelled = true')
   })
 
-  test('答案区渲染「已停止」标记（否则短回复会被误读成完整回答）', () => {
-    expect(windowFile).toContain('data-slot="turn-cancelled"')
-    expect(windowFile).toContain('已停止')
+  test('已停止轮次保留已收到的正文并返回停止提示', () => {
+    const turn: ChatTurn = {
+      id: 'turn', userMessage: '问题', refs: [], cancelled: true, finalAnswer: null,
+      events: [
+        { kind: 'thinking', tokens: '思考', done: true, becameAnswer: false },
+        { kind: 'thinking', tokens: '收到的半句', done: true, becameAnswer: true },
+      ],
+    }
+    expect(readTurnReply(turn)).toEqual({ body: '收到的半句', label: '已停止。' })
+    expect(readTurnReply({ ...turn, events: [] })).toEqual({ body: null, label: '已停止。' })
   })
 })

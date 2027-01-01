@@ -37,12 +37,14 @@ export function StickerRichText({
   markdown = true,
   className,
   streaming = false,
+  blockMarkdown = false,
 }: {
   content: string
   markdown?: boolean
   className?: string
   /** 流式接收中：正文走内联渲染，不用 iframe 沙箱（避免逐 token 重载）。 */
   streaming?: boolean
+  blockMarkdown?: boolean
 }) {
   const [memes, setMemes] = useState<StickerMeme[]>([])
   const [remoteMarks, setRemoteMarks] = useState<Record<string, StickerMeme | 'none'>>({})
@@ -179,7 +181,7 @@ export function StickerRichText({
       {parts.map((part, i) => {
         if (!part.token) {
           return markdown
-            ? <Markdown key={i} content={part.text} className="md-inline" streaming={streaming} />
+            ? <Markdown key={i} content={part.text} className={blockMarkdown && !hasToken ? undefined : 'md-inline'} streaming={streaming} />
             : <span key={i}>{part.text}</span>
         }
         const sticker = tokenView.resolved.get(part.key) || null

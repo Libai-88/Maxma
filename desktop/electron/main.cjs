@@ -477,7 +477,7 @@ function registerDesktopIpc() {
     const body = typeof payload.body === "string" ? payload.body.slice(0, 600) : "";
     const taskId = typeof payload.coworkTaskId === "string" && /^[a-z0-9_-]{1,160}$/i.test(payload.coworkTaskId) ? payload.coworkTaskId : null;
     if (!body) throw new Error("通知正文不能为空");
-    const notification = new Notification({ title, body, silent: false });
+    const notification = new Notification({ title, body, silent: payload.silent === true });
     desktopNotifications.add(notification);
     const release = () => desktopNotifications.delete(notification);
     notification.once("close", release);

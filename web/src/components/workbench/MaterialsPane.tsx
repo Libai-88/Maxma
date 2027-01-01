@@ -4,7 +4,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowLeft, ExternalLink, FileText, FolderOpen, Frame, Image as ImageIcon, ImagePlus, LibraryBig, Loader2, MessageSquarePlus, Presentation, RefreshCw, Search, Trash2, X } from 'lucide-react'
+import { ExternalLink, FileText, FolderOpen, Frame, Image as ImageIcon, ImagePlus, LibraryBig, Loader2, MessageSquarePlus, Presentation, RefreshCw, Search, Trash2, X } from 'lucide-react'
 
 import { api } from '@/api'
 import type { SessionMaterial, SessionMaterialIndex } from '@/api/materials'
@@ -12,7 +12,8 @@ import { confirmAction } from '@/components/common/ConfirmDialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { saveImageFileToLibrary, sendAssetToChat, sendAssetToPane, workspaceAssetSourceKey } from '@/lib/assetActions'
-import { showFileJourney, useFileJourney } from '@/stores/fileJourney'
+import { useFileJourney } from '@/stores/fileJourney'
+import { FileSourceSlip, ReturnToOriginal } from './FileSourceSlip'
 import {
   assetSendTargets,
   assetSourceShort,
@@ -199,16 +200,19 @@ function LibraryContent({ sessionId, active }: { sessionId?: string; active: boo
     [allItems, scope],
   )
   const journeyItem = journey && allItems.find((item) => item.asset?.sourceKey === workspaceAssetSourceKey(journey.root.id, journey.file.path))
-  const visibleItems = useMemo(() => {
-    const filtered = filterUnifiedLibraryItems(scopedItems, 'all', kindFilter, query)
-    return journeyItem ? [journeyItem, ...filtered.filter((item) => item.key !== journeyItem.key)] : filtered
-  }, [scopedItems, kindFilter, query, journeyItem])
+  const filteredItems = useMemo(() => filterUnifiedLibraryItems(scopedItems, 'all', kindFilter, query), [scopedItems, kindFilter, query])
+  const visibleItems = useMemo(() => journeyItem ? [journeyItem, ...filteredItems.filter((item) => item.key !== journeyItem.key)] : filteredItems, [filteredItems, journeyItem])
+  const journeyOutsideFilter = journeyItem && !filteredItems.some((item) => item.key === journeyItem.key)
 
   const journeyItemKey = journeyItem ? journeyItem.key : null
   useEffect(() => {
     if (!active || !journey) return
     returnToFileRef.current?.focus({ preventScroll: true })
-    journeyAssetRef.current?.scrollIntoView({ block: 'nearest' })
+  }, [active, journey])
+  useEffect(() => {
+    if (active && journeyItemKey && document.activeElement === returnToFileRef.current) {
+      journeyAssetRef.current?.scrollIntoView({ block: 'nearest' })
+    }
   }, [active, journey, journeyItemKey])
   const scopeCounts = useMemo(() => ({
     all: allItems.length,
@@ -379,14 +383,13 @@ function LibraryContent({ sessionId, active }: { sessionId?: string; active: boo
         </Button>
       </header>
       {journey && (
-        <div className="flex shrink-0 items-center gap-2 rounded-md bg-accent/60 px-2 py-1" data-library-file-journey>
-          <span className="min-w-0 flex-1 truncate text-caption" title={journey.file.name}>
-            {journeyItem ? '已收藏' : '来源文件'} · {journey.file.name}
-          </span>
-          <Button ref={returnToFileRef} variant="ghost" size="xs" onClick={() => showFileJourney({ ...journey, destination: 'files' })}>
-            <ArrowLeft aria-hidden />返回文件
-          </Button>
-        </div>
+        <FileSourceSlip
+          data-library-file-journey
+          journey={journey}
+          label={journeyItem ? '资料库收藏' : '来自原件'}
+          actions={<ReturnToOriginal ref={returnToFileRef} journey={journey} />}
+          detail={journeyOutsideFilter ? '这份收藏单独保留在列表顶部，你的筛选还在。' : undefined}
+        />
       )}
 
       <input

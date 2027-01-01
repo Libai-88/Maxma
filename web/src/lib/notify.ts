@@ -36,7 +36,7 @@ export function isNotificationSupported(): boolean {
  * force=true 时忽略窗口前台限制（设置页"测试通知"使用——用户正主动操作，
  * 需要即时可见的反馈）。
  */
-export function showSystemNotification(title: string, body: string, force = false): boolean {
+export function showSystemNotification(title: string, body: string, force = false, silent = true): boolean {
   try {
     if (!isNotifyEnabled()) return false
     if (!isNotificationSupported()) return false
@@ -45,7 +45,7 @@ export function showSystemNotification(title: string, body: string, force = fals
     const notification = new Notification(title, {
       body,
       tag: 'maxma-notify',
-      silent: true,
+      silent,
     })
     // 用户点击通知 → 聚焦窗口
     notification.onclick = () => {

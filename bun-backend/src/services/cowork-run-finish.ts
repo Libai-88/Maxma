@@ -51,9 +51,11 @@ export function finishCoworkRun(input: {
         checkpoint: { completed_at: new Date().toISOString() },
       });
     }
+    const { artifacts } = input.store.getTaskDetail(taskId);
     input.store.appendEvent(taskId, runId, "cowork.run.completed", {
       message: "本轮执行结束，等待验收",
-      artifacts: input.store.getTaskDetail(taskId).artifacts.length,
+      artifacts: artifacts.length,
+      delivery_count: artifacts.filter((artifact) => artifact.run_id === runId).length,
     });
   } catch {
     // 状态已由用户改变（暂停/取消）时不再强推 review

@@ -19,10 +19,14 @@ import {
 
 import { Button } from '@/components/ui/button'
 import { baseName, formatBytes, SectionCard } from './taskUi'
+import { DeliveryRecord, DeliveryTime } from './DeliveryRecord'
 import type { CoworkArtifact, CoworkFileBackup } from '@/types/cowork'
 
-export function ArtifactsList({ artifacts, onDownload, onPreview, onExport, onDelete }: {
+export function ArtifactsList({ artifacts, taskId, taskTitle, sourceSessionId, onDownload, onPreview, onExport, onDelete }: {
   artifacts: CoworkArtifact[]
+  taskId: string
+  taskTitle: string
+  sourceSessionId?: string | null
   onDownload: (artifact: CoworkArtifact) => void
   onPreview: (artifact: CoworkArtifact) => void
   onExport?: (artifact: CoworkArtifact) => void
@@ -43,69 +47,72 @@ export function ArtifactsList({ artifacts, onDownload, onPreview, onExport, onDe
     .sort((a, b) => (b[0]?.created_at ?? '').localeCompare(a[0]?.created_at ?? ''))
 
   return (
-    <ul className="divide-y divide-border">
-      {ordered.map((versions) => {
-        const current = versions[0]!
-        const older = versions.slice(1)
-        const open = Boolean(expanded[current.path])
-        return (
-          <li key={current.path} className="border-b border-[var(--nd-rule)] py-2.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <FileText className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-ui font-medium text-foreground">{baseName(current.path)}</p>
-                <p className="mt-0.5 font-mono text-micro text-muted-foreground">
-                  v{current.version} <span aria-hidden>·</span> {formatBytes(current.size_bytes)}
-                  <span className="mx-1.5" aria-hidden>·</span>
-                  <code>{current.sha256.slice(0, 10)}</code>
-                  {older.length > 0 && <span className="ml-1.5">· {older.length} 个历史版本</span>}
-                </p>
+    <>
+      <DeliveryRecord taskId={taskId} taskTitle={taskTitle} sourceSessionId={sourceSessionId} />
+      <ul className="divide-y divide-border">
+        {ordered.map((versions) => {
+          const current = versions[0]!
+          const older = versions.slice(1)
+          const open = Boolean(expanded[current.path])
+          return (
+            <li key={current.path} className="border-b border-[var(--nd-rule)] py-2.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <FileText className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-ui font-medium text-foreground">{baseName(current.path)}</p>
+                  <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-caption text-muted-foreground">
+                    <span>v{current.version} · {formatBytes(current.size_bytes)}</span>
+                    <DeliveryTime value={current.created_at} />
+                    <code className="text-micro" title="文件指纹">{current.sha256.slice(0, 10)}</code>
+                    {older.length > 0 && <span className="ml-1.5">· {older.length} 个历史版本</span>}
+                  </p>
+                </div>
+                {['docx', 'xlsx', 'pptx'].includes(current.kind) && (
+                  <Button variant="ghost" size="sm" onClick={() => onPreview(current)}>
+                    <PencilLine className="size-3.5" aria-hidden />
+                    {onExport ? '预览 / 选改' : '预览'}
+                  </Button>
+                )}
+                {older.length > 0 && (
+                  <Button variant="ghost" size="icon-sm" aria-label="历史版本" onClick={() => setExpanded((state) => ({ ...state, [current.path]: !open }))}>
+                    {open ? <ChevronDown className="size-3.5" aria-hidden /> : <ChevronRight className="size-3.5" aria-hidden />}
+                  </Button>
+                )}
+                <Button variant="outline" size="sm" onClick={() => onDownload(current)}>
+                  <Download className="size-3.5" aria-hidden />
+                  下载
+                </Button>
+                {onExport && <Button variant="ghost" size="sm" onClick={() => onExport(current)} title="复制到源工作区，必须审批">
+                  <ShieldCheck className="size-3.5" aria-hidden />
+                  导出
+                </Button>}
+                {onDelete && <Button variant="ghost" size="icon-sm" aria-label={`删除 ${baseName(current.path)}`} onClick={() => onDelete(current)}>
+                  <Trash2 className="size-3.5" aria-hidden />
+                </Button>}
               </div>
-              {['docx', 'xlsx', 'pptx'].includes(current.kind) && (
-                <Button variant="ghost" size="sm" onClick={() => onPreview(current)}>
-                  <PencilLine className="size-3.5" aria-hidden />
-                  {onExport ? '预览 / 选改' : '预览'}
-                </Button>
+              {open && older.length > 0 && (
+                <ul className="ml-5 mt-1.5 border-l border-[var(--nd-rule)]">
+                  {older.map((version) => (
+                    <li key={version.id} className="flex items-center gap-2 border-b border-[var(--nd-rule)] py-1.5 pl-3">
+                      <span className="shrink-0 font-mono text-micro text-muted-foreground">v{version.version}</span>
+                      <span className="min-w-0 flex-1 truncate font-mono text-micro text-muted-foreground">
+                        {formatBytes(version.size_bytes)} <span aria-hidden>·</span> <DeliveryTime value={version.created_at} />
+                      </span>
+                      <Button variant="ghost" size="icon-xs" aria-label={`预览 v${version.version}`} onClick={() => onPreview(version)}>
+                        <Eye className="size-3.5" aria-hidden />
+                      </Button>
+                      <Button variant="ghost" size="icon-xs" aria-label={`下载 v${version.version}`} onClick={() => onDownload(version)}>
+                        <Download className="size-3.5" aria-hidden />
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
               )}
-              {older.length > 0 && (
-                <Button variant="ghost" size="icon-sm" aria-label="历史版本" onClick={() => setExpanded((state) => ({ ...state, [current.path]: !open }))}>
-                  {open ? <ChevronDown className="size-3.5" aria-hidden /> : <ChevronRight className="size-3.5" aria-hidden />}
-                </Button>
-              )}
-              <Button variant="outline" size="sm" onClick={() => onDownload(current)}>
-                <Download className="size-3.5" aria-hidden />
-                下载
-              </Button>
-              {onExport && <Button variant="ghost" size="sm" onClick={() => onExport(current)} title="复制到源工作区，必须审批">
-                <ShieldCheck className="size-3.5" aria-hidden />
-                导出
-              </Button>}
-              {onDelete && <Button variant="ghost" size="icon-sm" aria-label={`删除 ${baseName(current.path)}`} onClick={() => onDelete(current)}>
-                <Trash2 className="size-3.5" aria-hidden />
-              </Button>}
-            </div>
-            {open && older.length > 0 && (
-              <ul className="ml-5 mt-1.5 border-l border-[var(--nd-rule)]">
-                {older.map((version) => (
-                  <li key={version.id} className="flex items-center gap-2 border-b border-[var(--nd-rule)] py-1.5 pl-3">
-                    <span className="shrink-0 font-mono text-micro text-muted-foreground">v{version.version}</span>
-                    <span className="min-w-0 flex-1 truncate font-mono text-micro text-muted-foreground">
-                      {formatBytes(version.size_bytes)} <span aria-hidden>·</span> {new Date(version.created_at).toLocaleString('zh-CN')}
-                    </span>
-                    <Button variant="ghost" size="icon-xs" aria-label={`预览 v${version.version}`} onClick={() => onPreview(version)}>
-                      <Eye className="size-3.5" aria-hidden />
-                    </Button>
-                    <Button variant="ghost" size="icon-xs" aria-label={`下载 v${version.version}`} onClick={() => onDownload(version)}>
-                      <Download className="size-3.5" aria-hidden />
-                    </Button>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </li>
-        )
-      })}
-    </ul>
+            </li>
+          )
+        })}
+      </ul>
+    </>
   )
 }
 

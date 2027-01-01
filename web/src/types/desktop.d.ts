@@ -202,6 +202,7 @@ export interface DesktopNotifyPayload {
   title: string
   body: string
   coworkTaskId?: string
+  silent?: boolean
 }
 
 export interface DesktopPopoutPayload {

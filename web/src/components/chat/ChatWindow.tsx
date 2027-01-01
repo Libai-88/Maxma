@@ -1,13 +1,12 @@
-import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState, useCallback, useLayoutEffect, type KeyboardEvent as ReactKeyboardEvent } from 'react'
+import { lazy, memo, Suspense, useEffect, useId, useMemo, useRef, useState, useCallback, useLayoutEffect, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { ArrowDown, Copy, Film, Pencil, Pin, RefreshCw, Undo2, Volume2, Square, MessageSquareQuote } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
+import { shallow } from 'zustand/shallow'
 import { Button } from '@/components/ui/button'
 import type { Step } from '@/components/ui/tool-steps'
 import { TaskNotice, type Notice } from '@/components/ui/task-notice'
 import { ModelFallbackNotice, readModelFallback, type ModelFallbackData } from '@/components/chat/ModelFallbackNotice'
-import { StatusGlyph, type Activity } from '@/components/ui/status-glyph'
 import { safeCopyText } from '@/lib/clipboard'
-import { LOST_STREAM_PLACEHOLDER } from '@/lib/streamReconcile'
 import { useTtsRuntime, stopSpeaking, speakText } from '@/hooks/useTts'
 import { useSetting } from '@/hooks/useSetting'
 import { chatSessionAliveCache, type ScrollAnchor } from '@/hooks/sessionAliveCache'
@@ -25,6 +24,8 @@ import { useFrontendStore } from '@/stores/frontend'
 import { ActivityGroup } from '@/components/chat/ActivityGroup'
 import { groupTurnActivity } from '@/lib/turnActivity'
 import { AskUserBlock, CopyButton, PlanCardView, toolToStep } from './ChatTurnParts'
+import { ResumeHint } from './ResumeHint'
+import { GenerationStatus, InterruptedReply, generationStage, readTurnReply } from './GenerationFeedback'
 import { TurnReceipt } from './TurnReceipt'
 import { ConversationRoute } from './ConversationRoute'
 
@@ -41,11 +42,6 @@ const ChatGenUiBlock = lazy(() => import('@/genui/ChatGenUiBlock').then((module)
 const EMPTY_ANSWER_PLACEHOLDERS = new Set([
   '（这一轮处理未生成文字回复，请查看工具执行结果或重新提问。）',
   '（本轮没有生成回复内容，请重试或换一种问法）',
-  '（发生错误，回复未完成）',
-  '（任务超时，回复未完成）',
-  '（连接中断，回复未完成）',
-  '（已请求停止，后端未确认；本条回复可能仍在服务端继续）',
-  LOST_STREAM_PLACEHOLDER,
 ])
 
 export interface ChatWindowProps {
@@ -85,52 +81,48 @@ export interface ChatWindowProps {
   onStoryboard?: (seed: StoryboardSeed) => void
 }
 
-function activityOf(events: TurnEvent[]): Activity {
-  const running = events.find((e) => e.kind === 'tool' && e.status === 'running') as ToolCall | undefined
-  if (!running) return events.some((e) => e.kind === 'thinking' && e.becameAnswer) ? 'writing' : 'thinking'
-  const n = running.name
-  if (n === 'grep' || n === 'find' || n === 'glob' || n === 'web_search' || n === 'tavily_search') return 'searching'
-  if (n === 'bash' || n === 'python' || n === 'run_python') return 'running'
-  if (n === 'edit' || n === 'write') return 'writing'
-  return 'running'
+type TurnActions = Pick<ChatWindowProps, 'onAction' | 'onCite' | 'onPin' | 'onSendToChat' | 'onPlanRespond'> & {
+  onStoryboard?: (index: number) => void
 }
 
-const activityLabels: Record<Activity, string> = {
-  thinking: '正在思考',
-  searching: '正在查找',
-  running: '正在执行',
-  writing: '正在回复',
-  compacting: '正在整理上下文',
+function snapshotTurn(turn: ChatTurn) {
+  // A completed turn can still be changed in place by delayed receipts or interactive tools.
+  return {
+    ...turn,
+    eventCount: turn.events.length,
+    dynamic: Boolean(turn.planCard || turn.memoryEvents?.length || turn.events.some((event) =>
+      event.kind === 'tool' && (event.status === 'running' || event.interaction)
+      || event.kind === 'system' && event.detail === 'shell_running')),
+  }
 }
 
-function TurnBlock({
+const TurnBlock = memo(function TurnBlock({
   turn,
+  index,
   isLast,
   live,
+  inlineRetry,
   hideThinking,
-  onAction,
-  onCite,
-  onPin,
-  onSendToChat,
-  onPlanRespond,
+  actions,
   dockedInteractionId,
   dockedPlanId,
-  onStoryboard,
 }: {
-  turn: ChatTurn
+  turn: ReturnType<typeof snapshotTurn>
+  index: number
   isLast: boolean
   live: boolean
+  inlineRetry: boolean
   /** hideThinkingBlock 设置：只隐藏思考块，becameAnswer 的答案正文不受影响。 */
   hideThinking: boolean
-  onAction: ChatWindowProps['onAction']
-  onCite: ChatWindowProps['onCite']
-  onPin: ChatWindowProps['onPin']
-  onSendToChat?: ChatWindowProps['onSendToChat']
-  onPlanRespond?: ChatWindowProps['onPlanRespond']
+  actions: TurnActions
   dockedInteractionId?: string | null
   dockedPlanId?: string | null
-  onStoryboard?: () => void
 }) {
+  const { onCite, onPin, onSendToChat, onPlanRespond, onStoryboard } = actions
+  const onAction: ChatWindowProps['onAction'] = (payload) => actions.onAction({
+    ...payload,
+    data: { ...((payload.data && typeof payload.data === 'object' ? payload.data : {}) as Record<string, unknown>), index },
+  })
   const readSource = useId()
   const speaking = useTtsRuntime((s) => s.speaking)
   const readingThisReply = useTtsRuntime((s) => s.playingSource === readSource)
@@ -158,12 +150,7 @@ function TurnBlock({
       status: e.detail === 'retry_start' || e.detail === 'context_compressing' ? 'failed' : 'completed',
     })
   })
-  const thinkingEvents = turn.events.filter((e): e is Extract<TurnEvent, { kind: 'thinking' }> => e.kind === 'thinking')
-  // 非推理模型的流式回复复用 becameAnswer 的 thinking block：它就是答案正文。
-  const streamingAnswer = !turn.finalAnswer
-    ? thinkingEvents.filter((e) => e.becameAnswer).map((e) => e.tokens).join('')
-    : ''
-  const answerText = turn.finalAnswer ?? (streamingAnswer || null)
+  const { body: answerText, label: interruption } = readTurnReply(turn)
   // PLACEHOLDER-QUIET-001：系统写的占位句子降权成提示行，不占"模型回复"的位置。
   const placeholderAnswer = !!answerText && EMPTY_ANSWER_PLACEHOLDERS.has(answerText.trim())
   const planCard = turn.planCard
@@ -179,7 +166,7 @@ function TurnBlock({
       {turn.userMessage && (
         <div data-conversation-landmark="prompt" tabIndex={-1} className="flex items-start justify-end gap-2">
           {onStoryboard && !live && (
-            <Button variant="ghost" size="icon-sm" aria-label="从此消息打开分镜" title="从此消息打开分镜" onClick={onStoryboard} className="shrink-0 opacity-0 group-hover/turn:opacity-100 focus-visible:opacity-100 max-sm:opacity-100">
+            <Button variant="ghost" size="icon-sm" aria-label="从此消息打开分镜" title="从此消息打开分镜" onClick={() => onStoryboard(index)} className="shrink-0 opacity-0 group-hover/turn:opacity-100 focus-visible:opacity-100 max-sm:opacity-100">
               <Film />
             </Button>
           )}
@@ -191,7 +178,7 @@ function TurnBlock({
             )}
           >
             {!isKanna && <p className="nd-eyebrow mb-1.5">你</p>}
-            <StickerRichText content={turn.userMessage} markdown={false} />
+            <StickerRichText className="chat-prompt-text" content={turn.userMessage} markdown={false} />
             {turn.images && turn.images.length > 0 && (
               <div className="mt-2 flex flex-wrap gap-2">
                 {turn.images.map((src, i) => (
@@ -258,20 +245,6 @@ function TurnBlock({
         <TaskNotice notices={turn.memoryEvents.map((m, i) => ({ id: `${turn.id}-mem-${i}`, title: `记忆：${m.name}`, status: m.status === 'error' ? 'failed' : 'completed', note: m.status === 'running' ? '处理中' : undefined }))} />
       )}
 
-      {/* 一个字都没流出来就被停止：没有 answerText，答案块不渲染，
-          标记必须单独给，否则这一轮在界面上完全消失（只剩用户那句话）。 */}
-      {turn.cancelled && !answerText && (
-        <div
-          className={cn(
-            'flex w-full items-center gap-2',
-            !isKanna && 'max-w-[92%] border-t border-[var(--nd-rule)] pt-2',
-          )}
-        >
-          {!isKanna && <p className="nd-eyebrow">Maxma</p>}
-          <span data-slot="turn-cancelled" className="font-mono text-micro text-muted-foreground">已停止</span>
-        </div>
-      )}
-
       {answerText && placeholderAnswer && (
         <div data-conversation-landmark="reply" tabIndex={-1} className="flex w-full max-w-[92%] items-center gap-2 border-t border-[var(--nd-rule)] pt-2">
           <p data-slot="turn-placeholder" className="min-w-0 text-caption text-muted-foreground">{answerText}</p>
@@ -295,15 +268,14 @@ function TurnBlock({
           <div className={cn('reply-masthead', !isKanna && 'reply-masthead--plain')}>
             <AssistantPortrait expression={readingThisReply ? 'speaking' : 'still'} />
             <span className={isKanna ? undefined : 'nd-eyebrow'}>Maxma</span>
-            {turn.cancelled && <span data-slot="turn-cancelled" className="text-muted-foreground">已停止</span>}
           </div>
-          <div className={cn('nd-prose text-body leading-relaxed', live && 'conversation-answer-enter')}>
+          <div className={cn('chat-answer-prose nd-prose text-body leading-relaxed', live && 'conversation-answer-enter')}>
             {hasGenUiSegment(answerText) ? (
               <Suspense fallback={null}>
-                <ChatGenUiBlock content={answerText} streaming={!turn.finalAnswer} onSendToChat={onSendToChat} />
+                <ChatGenUiBlock content={answerText} streaming={live && !turn.finalAnswer} onSendToChat={onSendToChat} />
               </Suspense>
             ) : (
-              <StickerRichText content={answerText} streaming={!turn.finalAnswer} />
+              <StickerRichText content={answerText} streaming={live && !turn.finalAnswer} blockMarkdown />
             )}
           </div>
           {turn.stickerUrl && <Sticker src={turn.stickerUrl} className="mt-1" />}
@@ -315,7 +287,7 @@ function TurnBlock({
               )}
             >
               <CopyButton text={answerText} />
-              {isLast && (
+              {isLast && (!interruption || turn.cancelled) && (
                 <Button variant="ghost" size="icon-sm" aria-label="重新生成" onClick={() => onAction({ action: 'regenerate', data: { index: -1 } })}>
                   <RefreshCw />
                 </Button>
@@ -352,15 +324,28 @@ function TurnBlock({
           </div>
         </div>
       )}
+      {interruption && (
+        <InterruptedReply label={interruption} cancelled={turn.cancelled} hasReply={Boolean(answerText && !placeholderAnswer)}>
+          {inlineRetry && !turn.cancelled && (
+            <Button variant="ghost" size="xs" onClick={() => onAction({ action: 'regenerate', data: { index: -1 } })}>
+              重试这条
+            </Button>
+          )}
+        </InterruptedReply>
+      )}
     </article>
   )
-}
+}, (prev, next) => {
+  if (prev.live || next.live || prev.turn.dynamic || next.turn.dynamic) return false
+  const { turn: previousTurn, ...previousProps } = prev
+  const { turn: nextTurn, ...nextProps } = next
+  return shallow(previousProps, nextProps) && shallow(previousTurn, nextTurn)
+})
 
 const bottomOf = (el: HTMLElement) => Math.max(0, el.scrollHeight - el.clientHeight)
 
 /** 取当前视口顶部第一条可见消息，作为切换会话后恢复阅读位置的锚点。 */
-function readScrollAnchor(el: HTMLDivElement): ScrollAnchor | null {
-  const items = el.querySelectorAll<HTMLElement>('[data-message-id]')
+function readScrollAnchor(el: HTMLDivElement, items: readonly HTMLElement[]): ScrollAnchor | null {
   const viewportTop = el.getBoundingClientRect().top
   const index = findTurnAtLine(items, viewportTop + 1)
   const item = items[index]
@@ -374,19 +359,44 @@ function readScrollAnchor(el: HTMLDivElement): ScrollAnchor | null {
 }
 
 /** 对话窗口：轮次渲染 + 错误横幅 + 自动滚动/跳到最新。 */
-export function ChatWindow(props: ChatWindowProps) {  const { sessionId, turns, currentTurn, isStreaming, error, errorCategory, errorTraceId, onAction, onRetry, onDismissError, onCite, onPin, onSendToChat, retryFailedVisible, onRetryFailed, historyHasMore, historyLoading, onLoadEarlier, dockedInteractionId, dockedPlanId } = props
-  const onPlanRespond = props.onPlanRespond
+export function ChatWindow(props: ChatWindowProps) {
+  const { sessionId, turns, currentTurn, isStreaming, error, errorCategory, errorTraceId, onRetry, onDismissError, retryFailedVisible, onRetryFailed, historyHasMore, historyLoading, onLoadEarlier, dockedInteractionId, dockedPlanId } = props
   const navigate = useNavigate()
   const hideThinking = useSetting('hideThinkingBlock', false)
   const scrollRef = useRef<HTMLDivElement>(null)
   const contentRef = useRef<HTMLDivElement>(null)
+  const turnNodesRef = useRef<readonly HTMLElement[]>([])
   const pinnedRef = useRef(true)
   const scrollRaf = useRef(0)
   const followFrame = useRef(0)
   const followedTop = useRef<number | null>(null)
   const [pinned, setPinned] = useState(true)
   const merged = useMemo(() => [...turns, ...(currentTurn ? [currentTurn] : [])], [turns, currentTurn])
-  const promptCount = useMemo(() => merged.reduce((count, turn) => count + Number(Boolean(turn.userMessage)), 0), [merged])
+  const latest = useRef({ props, merged })
+  latest.current = { props, merged }
+  const canSendToChat = Boolean(props.onSendToChat)
+  const canRespondToPlan = Boolean(props.onPlanRespond)
+  const canOpenStoryboard = Boolean(props.onStoryboard)
+  const turnActions = useMemo<TurnActions>(() => ({
+    onAction: (payload) => latest.current.props.onAction(payload),
+    onCite: (ref) => latest.current.props.onCite(ref),
+    onPin: (payload) => latest.current.props.onPin(payload),
+    onSendToChat: canSendToChat ? (message) => latest.current.props.onSendToChat?.(message) ?? false : undefined,
+    onPlanRespond: canRespondToPlan ? (payload) => latest.current.props.onPlanRespond?.(payload) : undefined,
+    onStoryboard: canOpenStoryboard ? (index) => {
+      const { merged, props } = latest.current
+      const turn = merged[index]
+      if (turn) props.onStoryboard?.({
+        text: turn.userMessage,
+        laterPrompts: merged.slice(index + 1).filter((item) => item.userMessage).length,
+      })
+    } : undefined,
+  }), [canSendToChat, canRespondToPlan, canOpenStoryboard])
+
+  useLayoutEffect(() => {
+    const content = contentRef.current
+    turnNodesRef.current = content ? Array.from(content.querySelectorAll<HTMLElement>(':scope > [data-message-id]')) : []
+  }, [merged])
   /** 离开底部那一刻的条数。之后变多，说明脚下还有用户没看见的内容。 */
   const leftAtRef = useRef(merged.length)
   const setFollowing = useCallback((next: boolean) => {
@@ -395,6 +405,8 @@ export function ChatWindow(props: ChatWindowProps) {  const { sessionId, turns, 
   }, [])
   /** 待落位的视口：切会话时登记，按锚点消息恢复，静态像素位置仅作回退。 */
   const restoreRef = useRef<{ sid: string; top: number | null; anchor: ScrollAnchor | null; deadline: number } | null>(null)
+  const [resumedReading, setResumedReading] = useState(false)
+  const clearReadingHint = useCallback(() => setResumedReading(false), [])
   /** 跟随 effect 认一下当前会话：切换那一拍由恢复逻辑定位，不要抢着贴底。 */
   const followedSidRef = useRef<string | undefined>(undefined)
   /** 恢复刚落地：同一次提交里的跟随 effect 要让位一帧。 */
@@ -418,6 +430,7 @@ export function ChatWindow(props: ChatWindowProps) {  const { sessionId, turns, 
     }
     const el = scrollRef.current
     setFollowing(true)
+    setResumedReading(false)
     if (!sessionId) {
       restoreRef.current = null
       el?.removeAttribute('data-pending-scroll')
@@ -475,7 +488,7 @@ export function ChatWindow(props: ChatWindowProps) {  const { sessionId, turns, 
       }
     }
     if (pending.anchor) {
-      const items = Array.from(el.querySelectorAll<HTMLElement>('[data-message-id]'))
+      const items = turnNodesRef.current
       const byId = items.find((item) => item.dataset.messageId === pending.anchor?.id)
       const fallbackIndex = items.length - 1 - pending.anchor.fromEnd
       const target = byId ?? (fallbackIndex >= 0 && fallbackIndex < items.length ? items[fallbackIndex] : undefined)
@@ -484,6 +497,10 @@ export function ChatWindow(props: ChatWindowProps) {  const { sessionId, turns, 
         const max = el.scrollHeight - el.clientHeight
         el.scrollTop = Math.max(0, Math.min(max, el.scrollTop + targetOffset - pending.anchor.offset))
         setFollowing(max - el.scrollTop <= 2)
+        if (byId && max - el.scrollTop > 2) {
+          const offset = byId.getBoundingClientRect().top - el.getBoundingClientRect().top
+          setResumedReading(Math.abs(offset - pending.anchor.offset) <= 2)
+        }
         justRestoredRef.current = true
         finishRestore()
         return
@@ -504,6 +521,7 @@ export function ChatWindow(props: ChatWindowProps) {  const { sessionId, turns, 
     setFollowing(max - el.scrollTop <= 2)
     justRestoredRef.current = true
     if (Math.abs(el.scrollTop - pending.top) <= 8) {
+      if (!pending.anchor && el.scrollTop > 0 && max - el.scrollTop > 2) setResumedReading(true)
       finishRestore()
     }
   }, [sessionId, merged.length, setFollowing])
@@ -576,12 +594,13 @@ export function ChatWindow(props: ChatWindowProps) {  const { sessionId, turns, 
       if (pinnedRef.current && !atBottom) leftAtRef.current = merged.length
       setFollowing(atBottom)
       if (sessionId) {
-        chatSessionAliveCache.rememberScroll(sessionId, atBottom ? 0 : top, atBottom ? null : readScrollAnchor(el))
+        chatSessionAliveCache.rememberScroll(sessionId, atBottom ? 0 : top, atBottom ? null : readScrollAnchor(el, turnNodesRef.current))
       }
     })
   }
 
   const jumpToLatest = () => {
+    setResumedReading(false)
     const el = scrollRef.current
     restoreRef.current = null
     if (!el) return
@@ -591,13 +610,14 @@ export function ChatWindow(props: ChatWindowProps) {  const { sessionId, turns, 
     glideToBottom(el)
   }
 
-  const releaseFollow = () => {
+  const releaseFollow = useCallback(() => {
+    setResumedReading(false)
     if (pinnedRef.current) leftAtRef.current = merged.length
     stopGlide()
     restoreRef.current = null
     scrollRef.current?.removeAttribute('data-pending-scroll')
     setFollowing(false)
-  }
+  }, [merged.length, setFollowing, stopGlide])
 
   const handleScrollKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     const el = scrollRef.current
@@ -650,9 +670,9 @@ export function ChatWindow(props: ChatWindowProps) {  const { sessionId, turns, 
     if (!el || !onLoadEarlier || historyLoading) return
     // 先记第一条可见消息及其在视口内的位置；重建后按同一消息恢复。
     // 轮次 id 在完整重建时会重排，因此再记一个“距末尾第几条”作为稳定回退。
-    const items = Array.from(el.querySelectorAll<HTMLElement>('[data-message-id]'))
+    const items = turnNodesRef.current
     const viewportTop = el.getBoundingClientRect().top
-    const visibleIndex = items.findIndex((item) => item.getBoundingClientRect().bottom > viewportTop + 1)
+    const visibleIndex = findTurnAtLine(items, viewportTop + 1)
     const anchorIndex = visibleIndex >= 0 ? visibleIndex : 0
     const anchor = items[anchorIndex]
     const anchorId = anchor?.dataset.messageId ?? null
@@ -663,8 +683,8 @@ export function ChatWindow(props: ChatWindowProps) {  const { sessionId, turns, 
     await onLoadEarlier()
     const restore = () => {
       const next = scrollRef.current
-      if (!next) return
-      const nextItems = Array.from(next.querySelectorAll<HTMLElement>('[data-message-id]'))
+      if (!next || latest.current.props.sessionId !== sessionId) return
+      const nextItems = turnNodesRef.current
       const byId = anchorId ? nextItems.find((item) => item.dataset.messageId === anchorId) : undefined
       const fallbackIndex = nextItems.length - 1 - fromEnd
       const target = byId ?? (fallbackIndex >= 0 ? nextItems[fallbackIndex] : undefined)
@@ -681,7 +701,7 @@ export function ChatWindow(props: ChatWindowProps) {  const { sessionId, turns, 
   const errCls = errorCategory === 'rate_limit'
     ? 'border-destructive/40 bg-destructive/10 text-destructive'
     : 'border-destructive/40 bg-destructive/10 text-destructive'
-  const activity = activityOf(currentTurn?.events ?? [])
+  const showGeneration = isStreaming && !currentTurn?.finalAnswer
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
@@ -725,58 +745,52 @@ export function ChatWindow(props: ChatWindowProps) {  const { sessionId, turns, 
           {merged.map((turn, i) => (
             <TurnBlock
               key={turn.id}
-              turn={turn}
+              turn={snapshotTurn(turn)}
+              index={i}
               isLast={i === merged.length - 1}
               live={turn.id === currentTurn?.id}
+              inlineRetry={i === merged.length - 1 && !isStreaming && !error && !(retryFailedVisible && onRetryFailed)}
               hideThinking={hideThinking}
-              onAction={(payload) => onAction({
-                ...payload,
-                data: { ...((payload.data && typeof payload.data === 'object' ? payload.data : {}) as Record<string, unknown>), index: i },
-              })}
-              onCite={onCite}
-              onPin={onPin}
-              onSendToChat={onSendToChat}
-              onPlanRespond={onPlanRespond}
+              actions={turnActions}
               dockedInteractionId={dockedInteractionId}
               dockedPlanId={dockedPlanId}
-              onStoryboard={props.onStoryboard ? () => {
-                const laterPrompts = i === merged.length - 1 ? 0 : promptCount - merged.slice(0, i + 1).filter((item) => item.userMessage).length
-                props.onStoryboard?.({ text: turn.userMessage, laterPrompts })
-              } : undefined}
             />
           ))}
-          {isStreaming && !currentTurn?.finalAnswer && (
-            <div role="status" className="conversation-activity -mt-3 flex w-fit items-center gap-2 text-caption text-muted-foreground">
-              {activity === 'thinking'
-                ? <AssistantPortrait expression="thinking" />
-                : <StatusGlyph activity={activity} className="size-4 shrink-0 text-brand" />}
-              <span key={activity} className="conversation-activity-label">{activityLabels[activity]}</span>
-            </div>
+          {showGeneration && (
+            <GenerationStatus key={sessionId} stage={generationStage(currentTurn?.events ?? [], currentTurn?.planCard?.status === 'pending')} />
           )}
         </div>
       </div>
 
-      <ConversationRoute turns={merged} sessionId={sessionId} scrollRef={scrollRef} onNavigate={releaseFollow} />
+      <ConversationRoute turns={merged} sessionId={sessionId} scrollRef={scrollRef} turnNodesRef={turnNodesRef} onNavigate={releaseFollow} />
 
       {!pinned && (() => {
         // 光有个箭头，用户不知道"下面到底有没有新东西"：自己在看历史、模型
         // 还在写，此时按下去可能只是回到一段没变化的旧位置。有新增才点一颗点。
         const unseen = merged.length > leftAtRef.current || Boolean(isStreaming)
         return (
-          <Button
-            variant="outline"
-            size="sm"
-            className="conversation-return absolute bottom-4 left-1/2 -translate-x-1/2 gap-1.5 rounded-full bg-popover px-3 text-caption elev-1"
-            onClick={jumpToLatest}
-            aria-label={unseen ? '跳到最新（有新内容）' : '跳到最新'}
-            data-unseen={unseen ? 'true' : undefined}
+          <div className={resumedReading
+            ? 'flex shrink-0 flex-wrap items-center justify-center gap-2 px-3 pb-2'
+            : 'absolute bottom-4 left-1/2 -translate-x-1/2'}
           >
-            <ArrowDown aria-hidden />
-            {unseen ? '查看新内容' : '回到最新'}
-            {unseen && (
-              <span aria-hidden className="absolute -top-0.5 -right-0.5 size-1.5 rounded-full bg-[var(--brand)] ring-2 ring-background" />
+            {resumedReading && (
+              <ResumeHint key={sessionId} kind="reading" onExpire={clearReadingHint} />
             )}
-          </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              className="conversation-return relative gap-1.5 rounded-full bg-popover px-3 text-caption elev-1"
+              onClick={jumpToLatest}
+              aria-label={unseen ? '跳到最新（有新内容）' : '跳到最新'}
+              data-unseen={unseen ? 'true' : undefined}
+            >
+              <ArrowDown aria-hidden />
+              {unseen ? '查看新内容' : '回到最新'}
+              {unseen && (
+                <span aria-hidden className="absolute -top-0.5 -right-0.5 size-1.5 rounded-full bg-[var(--brand)] ring-2 ring-background" />
+              )}
+            </Button>
+          </div>
         )
       })()}
 
@@ -785,8 +799,8 @@ export function ChatWindow(props: ChatWindowProps) {  const { sessionId, turns, 
           data-slot="retry-failed-turn"
           className="mx-4 mb-3 flex items-center gap-2 border-l-2 border-[var(--nd-rule-strong)] px-3 py-2 text-caption text-muted-foreground"
         >
-          <span className="min-w-0 truncate">上一条回复未完成</span>
-          <Button variant="outline" size="sm" onClick={onRetryFailed}>重试</Button>
+          <span className="min-w-0">这条回复还可以重试。</span>
+          <Button variant="outline" size="sm" onClick={onRetryFailed}>重试上一条</Button>
         </div>
       )}
 

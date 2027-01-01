@@ -4,8 +4,10 @@ import { toast } from 'sonner'
 import { api } from '@/api'
 import { useCapabilitiesStore } from '@/stores/capabilities'
 import { useCoworkStore } from '@/stores/cowork'
+import { playInterfaceCue, soundSettings, userIsPresent } from '@/lib/interfaceSounds'
+import { showSystemNotification } from '@/lib/notify'
 import {
-  claimCoworkNotice, COWORK_NOTIFY_CHANGED, COWORK_NOTIFY_KEY, noticeTitle, notifyEnabled,
+  claimCoworkNotice, coworkNoticeCue, COWORK_NOTIFY_CHANGED, COWORK_NOTIFY_KEY, noticeTitle, notifyEnabled,
   type CoworkNotice,
 } from '@/utils/coworkNotify'
 
@@ -48,13 +50,12 @@ export default function CoworkNotifications() {
     let cursor: number | undefined
     const pending: Array<{ title: string; body: string; taskId: string }> = []
     const open = (taskId: string) => { void navigateRef.current(`/cowork?task=${encodeURIComponent(taskId)}`) }
-    const foreground = () => !document.hidden && document.hasFocus()
     const show = ({ title, body, taskId }: typeof pending[number]) => {
       if (location.pathname === '/cowork' && useCoworkStore.getState().selectedId === taskId) return
       toast.info(title, { description: body, action: { label: '查看任务', onClick: () => open(taskId) } })
     }
     const flush = () => {
-      if (foreground()) pending.splice(0).forEach(show)
+      if (userIsPresent()) pending.splice(0).forEach(show)
     }
 
     async function deliver(notice: CoworkNotice) {
@@ -62,8 +63,15 @@ export default function CoworkNotifications() {
       if (!title || !/^[a-z0-9_-]{1,160}$/i.test(notice.task_id)) return
       if (!await claimCoworkNotice(notice) || disposed) return
       const message = { title, body: notice.task_title || '打开 Maxma 查看任务', taskId: notice.task_id }
-      if (foreground()) return show(message)
-      const result = await window.maxmaDesktop?.notify?.({ title, body: message.body, coworkTaskId: notice.task_id }).catch(() => null)
+      const cue = coworkNoticeCue(notice)
+      if (userIsPresent()) {
+        if (cue) void playInterfaceCue(cue)
+        return show(message)
+      }
+      const silent = cue !== 'delivery' && (!cue || !soundSettings().attention)
+      const desktop = window.maxmaDesktop
+      if (!desktop?.notify && showSystemNotification(title, message.body, true, silent)) return
+      const result = await desktop?.notify?.({ title, body: message.body, coworkTaskId: notice.task_id, silent }).catch(() => null)
       if (result?.shown || disposed) return
       pending.push(message)
       if (pending.length > 30) pending.shift()

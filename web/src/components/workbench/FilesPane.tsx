@@ -15,6 +15,7 @@ import { Button } from '@/components/ui/button'
 import type { DocIndexRootStatus, DocSearchHit, WorkspaceRoot, WorkspaceTreeEntry } from '@/types/workspace'
 import { FileReadingLayoutContext, type FileReadingMode, type WorkbenchPaneProps } from './paneProps'
 import { FilePreview, type EditorDraft, type PreviewData, type PreviewTab } from './FilePreview'
+import type { PdfPageRequest } from './PdfPreview'
 import type { OfficeFormat, OfficeSelection } from './OfficePreview'
 import { FileTree } from './FileTree'
 import { FilesToolbar } from './FilesToolbar'
@@ -23,8 +24,8 @@ import { SplitFrame } from './SplitFrame'
 import {
   buildWorkspaceCodeIndex,
   buildWorkspaceDocIndex,
-  searchWorkspaceDocIndex,
 } from './workspaceIndexing'
+import { useWorkspaceDocSearch } from './useWorkspaceDocSearch'
 import { SPLIT_BOUNDS, SPLIT_DEFAULTS, SPLIT_SNAP_POINTS } from '@/lib/windowLayout'
 import { useWorkbenchStore } from '@/stores/workbench'
 import {
@@ -35,7 +36,7 @@ import {
 import { confirmAction } from '@/components/common/ConfirmDialog'
 import { saveWorkspaceEntryToLibrary, workspaceAssetSourceKey } from '@/lib/assetActions'
 import { useAssetStore } from '@/stores/assets'
-import { showFileJourney, useFileJourney } from '@/stores/fileJourney'
+import { showFileJourney, useFileJourney, type FileJourney } from '@/stores/fileJourney'
 import { usePluginRegistryState } from '@/lib/pluginRegistry'
 import { FilesNoticeBar } from './FilesNoticeBar'
 import { useFileMutations } from './useFileMutations'
@@ -54,6 +55,13 @@ import {
   textPreviewOf,
 } from './workspaceFiles'
 
+function readRenderedPdfPosition(pane: HTMLElement | null): FileJourney['pdfPosition'] {
+  const pdf = pane?.querySelector<HTMLElement>('[data-pdf-reading-page]')
+  const page = Number(pdf?.dataset.pdfReadingPage)
+  const zoom = pdf?.dataset.pdfReadingZoom
+  return Number.isSafeInteger(page) && page > 0 && zoom ? { page, zoom } : undefined
+}
+
 export function FilesPane({ sessionId, visible }: WorkbenchPaneProps) {
   const bridge = window.maxmaDesktop
   const readingLayout = useContext(FileReadingLayoutContext)
@@ -68,6 +76,7 @@ export function FilesPane({ sessionId, visible }: WorkbenchPaneProps) {
   const [activePath, setActivePath] = useState('')
   const [fileView, setFileView] = useState<{ rootId: string; path: string; mode: FileReadingMode | 'files' } | null>(null)
   const journey = useFileJourney((state) => state.journey)
+  const requestedJourney = useRef<FileJourney | null>(null)
   const paneBody = useRef<HTMLDivElement>(null)
   const [previews, setPreviews] = useState<Record<string, PreviewData>>({})
   const [drafts, setDrafts] = useState<Record<string, EditorDraft>>({})
@@ -86,9 +95,7 @@ export function FilesPane({ sessionId, visible }: WorkbenchPaneProps) {
   const [docIndexing, setDocIndexing] = useState(false)
   const [docStatus, setDocStatus] = useState<DocIndexRootStatus | null>(null)
   const [docSearchOpen, setDocSearchOpen] = useState(false)
-  const [docQuery, setDocQuery] = useState('')
-  const [docHits, setDocHits] = useState<DocSearchHit[]>([])
-  const [docSearching, setDocSearching] = useState(false)
+  const [pdfPageRequest, setPdfPageRequest] = useState<({ rootId: string; path: string } & PdfPageRequest)>()
   const previewsRef = useRef<Record<string, PreviewData>>({})
   const draftsRef = useRef<Record<string, EditorDraft>>({})
   const editingPathRef = useRef('')
@@ -99,6 +106,7 @@ export function FilesPane({ sessionId, visible }: WorkbenchPaneProps) {
 
   const activeRoot = useMemo(() => roots.find((root) => root.id === rootId) ?? roots[0] ?? null, [roots, rootId])
   const activeRootId = activeRoot?.id ?? ''
+  const docSearch = useWorkspaceDocSearch(activeRootId)
   const previewEpoch = rootEpochRef.current
   const activeTab = tabs.find((tab) => tab.path === activePath) ?? null
   const savedAsset = useAssetStore((state) => Boolean(activePath && state.items.some(
@@ -107,16 +115,35 @@ export function FilesPane({ sessionId, visible }: WorkbenchPaneProps) {
 
   useLayoutEffect(() => {
     if (!visible || !journey || journey.destination !== 'files' || journey.sessionId !== sessionId
-      || journey.root.id !== activeRootId || !tabs.some((tab) => tab.path === journey.file.path)) return
-    setActivePath(journey.file.path)
+      || journey.root.id !== activeRootId) return
+    const originalTab = tabs.find((tab) => tab.path === journey.file.path)
+    if (!originalTab) return
+    loadPreviewRef.current(originalTab)
+    setActivePath(originalTab.path)
     setFileView((current) => current?.mode === 'files' ? null : current)
+    const position = journey.pdfPosition
+    const rendered = activePath === journey.file.path ? readRenderedPdfPosition(paneBody.current) : undefined
+    if (position && requestedJourney.current !== journey && (rendered?.page !== position.page || rendered.zoom !== position.zoom)) {
+      requestedJourney.current = journey
+      setPdfPageRequest({ rootId: activeRootId, path: journey.file.path, ...position })
+    }
     const frame = requestAnimationFrame(() => {
       if (useFileJourney.getState().journey !== journey) return
-      paneBody.current?.querySelector<HTMLElement>('[data-file-preview-tab][aria-current="true"]')?.focus({ preventScroll: true })
+      const tab = paneBody.current?.querySelector<HTMLElement>('[data-file-preview-tab][aria-current="true"]')
+      if (!tab) return
+      tab.focus({ preventScroll: true })
+      const current = readRenderedPdfPosition(paneBody.current)
+      if (position && current?.page === position.page) {
+        notify(`接着读，第 ${position.page} 页。`, 3200)
+      } else if (draftsRef.current[journey.file.path]?.dirty) {
+        notify('已回到原文件，未保存的改动还在。', 3200)
+      } else {
+        notify('已回到原文件。')
+      }
       useFileJourney.setState({ journey: null })
     })
     return () => cancelAnimationFrame(frame)
-  }, [visible, journey, sessionId, activeRootId, tabs])
+  }, [visible, journey, sessionId, activeRootId, activePath, tabs, notify])
 
   useEffect(() => { draftsRef.current = drafts }, [drafts])
   useEffect(() => { editingPathRef.current = editingPath }, [editingPath])
@@ -156,9 +183,6 @@ export function FilesPane({ sessionId, visible }: WorkbenchPaneProps) {
     }
     let alive = true
     setDocStatus(null)
-    setDocHits([])
-    setDocQuery('')
-    setDocSearching(false)
     void api.docIndexStatus(rootId)
       .then((result) => {
         if (!alive) return
@@ -233,6 +257,7 @@ export function FilesPane({ sessionId, visible }: WorkbenchPaneProps) {
     setEditingPath(snapshot?.editingPath && nextTabs.some((tab) => tab.path === snapshot.editingPath) ? snapshot.editingPath : '')
     setFilter('')
     setRevealPath(null)
+    setPdfPageRequest(undefined)
     setHydratedRoot(activeRootId)
     const restored = nextTabs.find((tab) => tab.path === nextActive)
     if (restored) loadPreviewRef.current(restored)
@@ -271,7 +296,7 @@ export function FilesPane({ sessionId, visible }: WorkbenchPaneProps) {
     setRevealPath(null)
     setIndexing(false)
     setDocIndexing(false)
-    setDocSearching(false)
+    docSearch.clearResult()
     setDocStatus(null)
     setRefreshToken((token) => token + 1)
   }
@@ -477,7 +502,10 @@ export function FilesPane({ sessionId, visible }: WorkbenchPaneProps) {
   }
 
   function selectFile(path: string) {
+    const tab = tabs.find((item) => item.path === path)
+    if (tab) void loadPreview(tab)
     setActivePath(path)
+    setPdfPageRequest((current) => current?.path === path ? current : undefined)
     setFileView((current) => current?.mode === 'files' || current?.path !== path ? null : current)
     if (filesLayout.mode === 'primary') setSplitMode('files', 'split')
     if (opensInReadingView(path)) {
@@ -614,13 +642,23 @@ export function FilesPane({ sessionId, visible }: WorkbenchPaneProps) {
       return next
     })
     if (editingPath === path) setEditingPath('')
+    setPdfPageRequest((current) => current?.path === path ? undefined : current)
     setTabs((current) => current.filter((tab) => tab.path !== path))
+  }
+
+  function beginJourney(tab: PreviewTab, destination: 'chat' | 'materials') {
+    if (!sessionId || !readingLayout || !activeRoot) return
+    showFileJourney({
+      sessionId, root: activeRoot, file: tab, destination,
+      pdfPosition: tab.path === activePath && previews[tab.path]?.kind === 'pdf' ? readRenderedPdfPosition(paneBody.current) : undefined,
+      unsavedDraft: Boolean(drafts[tab.path]?.dirty),
+    })
   }
 
   function addToChat(tab: PreviewTab) {
     if (!activeRoot) return
     const absolute = joinAbsolute(activeRoot.path, tab.path)
-    if (sessionId && readingLayout) showFileJourney({ sessionId, root: activeRoot, file: tab, destination: 'chat' })
+    beginJourney(tab, 'chat')
     emitFileContext(absolute, tab.name, sessionId)
     notify('已加入对话引用')
     readingLayout?.revealChat()
@@ -629,7 +667,7 @@ export function FilesPane({ sessionId, visible }: WorkbenchPaneProps) {
   function addOfficeSelection(selection: OfficeSelection) {
     if (!activeRoot || !activeTab) return
     if (emitOfficeSelectionContext(activeRoot.path, activeTab.path, activeTab.name, selection, sessionId)) {
-      if (sessionId && readingLayout) showFileJourney({ sessionId, root: activeRoot, file: activeTab, destination: 'chat' })
+      beginJourney(activeTab, 'chat')
       notify('已引用 Office 选区，可在输入框移除')
       readingLayout?.revealChat()
     } else {
@@ -689,25 +727,19 @@ export function FilesPane({ sessionId, visible }: WorkbenchPaneProps) {
     })
   }
 
-  async function searchDocIndex() {
-    if (!activeRoot || docSearching) return
-    const query = docQuery.trim()
-    if (!query) { setDocHits([]); return }
-    await searchWorkspaceDocIndex({
-      rootId: activeRoot.id,
-      query,
-      epoch: rootEpochRef.current,
-      getEpoch: () => rootEpochRef.current,
-      notify,
-      setError,
-      setDocHits,
-      setDocSearching,
-    })
+  function closeDocSearch() {
+    docSearch.clearResult()
+    setDocSearchOpen(false)
   }
 
   function openDocHit(hit: DocSearchHit) {
+    if (!activeRoot) return
     const name = hit.relPath.split('/').pop() || hit.relPath
     openFile({ name, path: hit.relPath, type: 'file', size: 0, mtime: 0 })
+    const page = hit.locator.page
+    if (hit.format === 'pdf' && page !== undefined && Number.isInteger(page) && page > 0) {
+      setPdfPageRequest({ rootId: activeRoot.id, path: hit.relPath, page })
+    }
     setFilter('')
     setRevealPath({ path: hit.relPath, token: Date.now() })
   }
@@ -799,15 +831,14 @@ export function FilesPane({ sessionId, visible }: WorkbenchPaneProps) {
         onBuildDocIndex={() => void buildDocIndex()}
         docStatus={docStatus}
         docSearchOpen={docSearchOpen}
-        onToggleDocSearch={() => setDocSearchOpen((open) => !open)}
+        onToggleDocSearch={docSearchOpen ? closeDocSearch : () => setDocSearchOpen(true)}
         showIgnored={showIgnored}
         onToggleIgnored={() => setShowIgnored((value) => !value)}
-        docQuery={docQuery}
-        onDocQuery={setDocQuery}
-        docSearching={docSearching}
-        onSearchDocs={() => void searchDocIndex()}
-        onCloseDocSearch={() => { setDocSearchOpen(false); setDocHits([]) }}
-        docHits={docHits}
+        docQuery={docSearch.query}
+        onDocQuery={docSearch.changeQuery}
+        onSearchDocs={() => void docSearch.search()}
+        onCloseDocSearch={closeDocSearch}
+        docSearchResult={docSearch.result}
         onOpenDocHit={openDocHit}
       />
       )}
@@ -857,6 +888,7 @@ export function FilesPane({ sessionId, visible }: WorkbenchPaneProps) {
             rootId={activeRoot.id}
             rootPath={activeRoot.path}
             preview={activePreview}
+            pdfPageRequest={pdfPageRequest?.rootId === activeRoot.id && pdfPageRequest.path === activePath ? pdfPageRequest : undefined}
             editing={editingPath === activePath}
             draft={activeDraft}
             dirtyPaths={dirtyPaths}
@@ -875,7 +907,7 @@ export function FilesPane({ sessionId, visible }: WorkbenchPaneProps) {
             onAddToChat={addToChat}
             onSaveAsset={(tab) => void saveToLibrary(tab)}
             onViewSavedAsset={readingLayout && sessionId && activeTab && !disabledPanes.includes('materials') && savedAsset
-              ? () => showFileJourney({ sessionId, root: activeRoot, file: activeTab, destination: 'materials' })
+              ? () => beginJourney(activeTab, 'materials')
               : undefined}
             onOfficeSelection={addOfficeSelection}
             onRevealChat={readingLayout?.revealChat}

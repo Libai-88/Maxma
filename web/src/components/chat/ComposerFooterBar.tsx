@@ -1,3 +1,4 @@
+import { memo } from 'react'
 import { ChevronsUpDown } from 'lucide-react'
 import { ComposerFooter, ComposerPick } from '@/components/ui/composer'
 import { ModelPick } from '@/components/chat/ModelPick'
@@ -29,7 +30,7 @@ export interface ComposerFooterBarProps {
  * 从 ChatInput 抽出，原因一是它已经把这一个文件顶到 800 行体量上限之上，
  * 原因二是这几项统一属于"次级控件"，compact 时整组收起正好是一个边界。
  */
-export function ComposerFooterBar(props: ComposerFooterBarProps) {
+export const ComposerFooterBar = memo(function ComposerFooterBar(props: ComposerFooterBarProps) {
   const {
     compact, sessionId, providerId, modelName, models,
     thinkingLevel, thinkingOptions, onThinkingChange, onPick,
@@ -85,4 +86,4 @@ export function ComposerFooterBar(props: ComposerFooterBarProps) {
       )}
     </ComposerFooter>
   )
-}
+})

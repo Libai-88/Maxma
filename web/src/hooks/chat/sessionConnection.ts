@@ -24,6 +24,7 @@ import { getToken, ensureTokenLoaded, resetToken } from '@/api'
 import { applySessionDeletion } from '@/api/sessions'
 import { waitForBackend, getWsBase } from '@/utils/env'
 import { getReconnectDelay, interruptedFinalAnswer, isValidSessionId } from '@/hooks/chatTurns'
+import { notifyChatAttention } from '@/lib/chatAttention'
 import { reconnectHealthBudget } from '@/lib/connectionNotice'
 import { createLogger } from '@/utils/logger'
 import { useSessionRuntimeStore } from '@/stores/sessionRuntime'
@@ -172,9 +173,14 @@ function finalizeInterruptedTurn(
   sid: string,
   ch: SessionChannel,
   persist: (sid: string) => void,
+  warnUser = true,
 ): void {
   const interrupted = ch.currentTurn
   if (!interrupted) return
+  if (warnUser && !ch._cancelWatchdog) {
+    notifyChatAttention('interrupted', `${sid}:${interrupted.turnId || interrupted.id}`,
+      ch._privateAtSend ?? ch.privateMode, '连接中断了，打开 Maxma 可以重试这条回复。')
+  }
   interrupted.finalAnswer = interruptedFinalAnswer(interrupted)
   ch.turns.push(interrupted)
   // CANCEL-CONVERGE-001：断线已经收尾过一轮，停止看门狗不必再补一刀
@@ -357,7 +363,7 @@ export async function connectSession(sid: string, onEvent: EventSink, receiveOnl
     if (chFinal.isStreaming && chFinal.currentTurn) {
       log.warn(`WS 断开检测到中断的轮次 (turn.id=${chFinal.currentTurn.id}), 立即推入 turns 并重置状态`)
       // WS 断开是数据可能丢失的边界，同步落盘（PERF-002）
-      finalizeInterruptedTurn(sid, chFinal, flushPersistTurns)
+      finalizeInterruptedTurn(sid, chFinal, flushPersistTurns, event.code !== 1000 && !receiveOnly)
     }
     // 正常关闭（code 1000）— 不重连，视为有意断开
     if (event.code === 1000) {

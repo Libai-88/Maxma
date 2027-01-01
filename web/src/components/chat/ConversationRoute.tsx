@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, type RefObject } from 'react'
+import { memo, useEffect, useId, useMemo, useRef, useState, type RefObject } from 'react'
 import { ArrowDownRight, BookOpen, X } from 'lucide-react'
 import { usePresence } from '@/components/ui/presence'
 import type { ChatTurn } from '@/types'
@@ -9,10 +9,11 @@ interface ConversationRouteProps {
   turns: readonly ChatTurn[]
   sessionId?: string
   scrollRef: RefObject<HTMLDivElement | null>
+  turnNodesRef: RefObject<readonly HTMLElement[]>
   onNavigate: () => void
 }
 
-export function ConversationRoute({ turns, sessionId, scrollRef, onNavigate }: ConversationRouteProps) {
+export const ConversationRoute = memo(function ConversationRoute({ turns, sessionId, scrollRef, turnNodesRef, onNavigate }: ConversationRouteProps) {
   const [open, setOpen] = useState(false)
   const [activeTurnId, setActiveTurnId] = useState<string | null>(null)
   const [announcement, setAnnouncement] = useState('')
@@ -52,7 +53,7 @@ export function ConversationRoute({ turns, sessionId, scrollRef, onNavigate }: C
     let frame = 0
     const measure = () => {
       frame = 0
-      const items = container.querySelectorAll<HTMLElement>('[data-message-id]')
+      const items = turnNodesRef.current
       const probe = container.getBoundingClientRect().top + Math.min(120, container.clientHeight * 0.24)
       const current = items[findTurnAtLine(items, probe)]
       setActiveTurnId(current?.dataset.messageId ?? null)
@@ -71,7 +72,7 @@ export function ConversationRoute({ turns, sessionId, scrollRef, onNavigate }: C
       resize.disconnect()
       if (frame) window.cancelAnimationFrame(frame)
     }
-  }, [scrollRef, firstTurnId, turns.length, visible])
+  }, [scrollRef, turnNodesRef, firstTurnId, turns.length, visible])
 
   useEffect(() => {
     if (!open) return
@@ -100,8 +101,7 @@ export function ConversationRoute({ turns, sessionId, scrollRef, onNavigate }: C
   const jumpTo = (landmark: ConversationLandmark) => {
     const container = scrollRef.current
     if (!container) return
-    const turn = Array.from(container.querySelectorAll<HTMLElement>('[data-message-id]'))
-      .find((item) => item.dataset.messageId === landmark.turnId)
+    const turn = turnNodesRef.current.find((item) => item.dataset.messageId === landmark.turnId)
     if (!turn) return
 
     const target = turn.querySelector<HTMLElement>(`[data-conversation-landmark="${landmark.kind}"]`) ?? turn
@@ -211,4 +211,4 @@ export function ConversationRoute({ turns, sessionId, scrollRef, onNavigate }: C
       )}
     </div>
   )
-}
+})

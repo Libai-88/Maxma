@@ -131,7 +131,7 @@ export function callRpc<T>(
     };
     const sid = params.session_id as string | undefined;
     if (method === "list_sessions") {
-      handleListPersistedSessions({ io }, {
+      void handleListPersistedSessions({ io }, {
         ...params,
         cwds: Array.isArray(params.cwds) ? params.cwds : knownAgentWorkspaceRoots(),
       }, 0);

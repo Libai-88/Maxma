@@ -189,17 +189,18 @@ export function createWorkspaceApi({ request, getToken, ensureTokenLoaded }: Wor
         body: JSON.stringify({ root_id: rootId, force }),
       }),
 
-    docIndexSearch: (q: string, rootId?: string, limit = 20) => {
+    docIndexSearch: (q: string, rootId?: string, limit = 20, signal?: AbortSignal) => {
       const params = new URLSearchParams({ q, limit: String(limit) })
       if (rootId) params.set('root_id', rootId)
-      return request<{ hits: DocSearchHit[] }>(`/doc-index/search?${params.toString()}`)
+      return request<{ hits: DocSearchHit[] }>(`/doc-index/search?${params.toString()}`, { signal })
     },
 
-    workspaceSearch: (rootId: string, q: string, showIgnored = false) => {
+    workspaceSearch: (rootId: string, q: string, showIgnored = false, signal?: AbortSignal) => {
       const params = new URLSearchParams({ root_id: rootId, q })
       if (showIgnored) params.set('show_ignored', '1')
       return request<{ query: string; entries: WorkspaceTreeEntry[]; truncated: boolean; scanned: number }>(
         `/workspace/search?${params.toString()}`,
+        { signal },
       )
     },
 

@@ -77,7 +77,7 @@ export function Markdown({
   useLayoutEffect(() => {
     const root = ref.current
     if (!root) {
-      setCodeBlocks([])
+      setCodeBlocks((previous) => previous.length ? [] : previous)
       return
     }
     const hosts = Array.from(root.querySelectorAll<HTMLElement>('[data-md-code-block="true"]'))
@@ -88,8 +88,8 @@ export function Markdown({
       host.replaceChildren()
       return { host, code, language, title }
     })
-    setCodeBlocks(next)
-  }, [html])
+    setCodeBlocks((previous) => next.length || previous.length ? next : previous)
+  }, [html, useSandbox])
 
   const onClick = async (e: React.MouseEvent<HTMLDivElement>) => {
     const target = e.target as HTMLElement

@@ -333,6 +333,11 @@ describe("workspace P0", () => {
     ]);
     expect(body.truncated).toBe(false);
 
+    const pathMatch = await call(app, `/api/workspace/search?root_id=${root.id}&q=DEEP%2Fneedle`);
+    expect(((await pathMatch.json()) as { entries: Array<{ path: string }> }).entries.map((item) => item.path)).toEqual([
+      "src/deep/needle-notes.md",
+    ]);
+
     const ignored = await call(app, `/api/workspace/search?root_id=${encodeURIComponent(root.id)}&q=needle&show_ignored=1`);
     expect(ignored.status).toBe(200);
     expect(((await ignored.json()) as { entries: Array<{ path: string }> }).entries).toContainEqual(
@@ -341,6 +346,15 @@ describe("workspace P0", () => {
 
     const empty = await call(app, `/api/workspace/search?root_id=${encodeURIComponent(root.id)}&q=`);
     expect(empty.status).toBe(400);
+  });
+
+  test("search：已取消的请求不返回搜索结果", async () => {
+    const app = await makeApp();
+    const root = await addRoot(app, workspaceDir);
+    const controller = new AbortController();
+    controller.abort();
+    const response = await call(app, `/api/workspace/search?root_id=${root.id}&q=needle`, { signal: controller.signal });
+    expect(response.status).toBe(204);
   });
 
   test("write：base_hash 保护、原子保存与冲突拒绝", async () => {

@@ -1,5 +1,5 @@
 /** Find the first turn that crosses a reading line in the viewport. */
-export function findTurnAtLine(items: NodeListOf<HTMLElement>, line: number): number {
+export function findTurnAtLine(items: ArrayLike<HTMLElement>, line: number): number {
   let low = 0
   let high = items.length
   while (low < high) {

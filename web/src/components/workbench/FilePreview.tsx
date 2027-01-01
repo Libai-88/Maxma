@@ -21,7 +21,7 @@ import { cn } from '@/lib/utils'
 import type { WorkspaceTreeEntry, WorkspaceSheetPreview } from '@/types/workspace'
 import { breadcrumbSegments, windowRange } from './fileTreeModel'
 import { OfficePreview, XlsxPreview, type OfficeFormat, type OfficeSelection } from './OfficePreview'
-import { PdfPreview, type PdfSelection } from './PdfPreview'
+import { PdfPreview, type PdfPageRequest, type PdfSelection } from './PdfPreview'
 import { AnnotationComposer } from './AnnotationComposer'
 import { AnnotationTray } from './AnnotationTray'
 import { annotationToContextItem, type AnnotationTarget } from '@/context/annotations'
@@ -73,6 +73,7 @@ interface FilePreviewProps {
   rootId?: string
   rootPath?: string
   preview: PreviewData | null
+  pdfPageRequest?: PdfPageRequest
   editing: boolean
   draft: EditorDraft | null
   dirtyPaths: Set<string>
@@ -222,6 +223,7 @@ function PreviewBody({
   onOfficeSelection,
   onOfficeSelectionClear,
   onPdfSelection,
+  pdfPageRequest,
 }: {
   tab: PreviewTab
   rootId?: string
@@ -234,6 +236,7 @@ function PreviewBody({
   onOfficeSelection?: (selection: OfficeSelection) => void
   onOfficeSelectionClear?: () => void
   onPdfSelection?: (selection: PdfSelection) => void
+  pdfPageRequest?: PdfPageRequest
 }) {
   const loading = !preview || preview.kind === 'loading'
   const showLoading = useDelayedFlag(loading, 150)
@@ -258,7 +261,7 @@ function PreviewBody({
     return <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto scrollbar-thin p-3"><img src={preview.url} alt={tab.name} className="max-h-full max-w-full object-contain" /></div>
   }
   if (preview.kind === 'pdf') {
-    return <PdfPreview blob={preview.blob} name={tab.name} onSelection={onPdfSelection} />
+    return <PdfPreview blob={preview.blob} name={tab.name} onSelection={onPdfSelection} pageRequest={pdfPageRequest} />
   }
   if (preview.kind === 'office') {
     return <OfficePreview format={preview.format} blob={preview.blob} name={tab.name} onSelection={onOfficeSelection} />
@@ -347,6 +350,7 @@ export function FilePreview({
   rootId,
   rootPath,
   preview,
+  pdfPageRequest,
   editing,
   draft,
   dirtyPaths,
@@ -739,6 +743,7 @@ export function FilePreview({
           onOfficeSelection={beginOfficeAnnotation}
           onOfficeSelectionClear={() => { setAnnotationDraft(null); setOfficeEditing(false) }}
           onPdfSelection={beginPdfAnnotation}
+          pdfPageRequest={pdfPageRequest}
         />
       </div>
     </div>

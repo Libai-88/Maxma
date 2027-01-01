@@ -56,7 +56,7 @@ export const ChatGenUiBlock = memo(function ChatGenUiBlock({ content, streaming 
 
   // 没有任何 UI 段 → 走原路径，避免多包一层 DOM 改变排版。
   if (segments.length === 1 && segments[0]?.kind === 'text') {
-    return <StickerRichText content={content} className={className} streaming={streaming} />
+    return <StickerRichText content={content} className={className} streaming={streaming} blockMarkdown />
   }
 
   return (
@@ -65,7 +65,7 @@ export const ChatGenUiBlock = memo(function ChatGenUiBlock({ content, streaming 
         if (seg.kind === 'text') {
           const text = seg.content
           if (!text.trim()) return null
-          return <StickerRichText key={i} content={text} streaming={streaming} />
+          return <StickerRichText key={i} content={text} streaming={streaming} blockMarkdown />
         }
         return (
           <div key={i} className="my-3">

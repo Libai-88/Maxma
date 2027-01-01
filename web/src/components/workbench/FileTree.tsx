@@ -51,9 +51,6 @@ export function FileTree({ root, showIgnored, filter, refreshToken, currentPath,
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set())
   const [focusedPath, setFocusedPath] = useState('')
   const [activePath, setActivePath] = useState('')
-  const [remoteRows, setRemoteRows] = useState<TreeRow[] | null>(null)
-  const [searching, setSearching] = useState(false)
-  const [searchError, setSearchError] = useState('')
   const treeRef = useRef<HTMLDivElement>(null)
   const nodesRef = useRef(nodes)
   nodesRef.current = nodes
@@ -124,9 +121,18 @@ export function FileTree({ root, showIgnored, filter, refreshToken, currentPath,
   }, [loadDir, nodes])
 
   const rows = useMemo(() => buildTreeRows(nodes, expanded), [expanded, nodes])
-  const visibleRows = useMemo(() => filterTreeRows(rows, filter), [filter, rows])
+  const query = filter.trim()
+  const search = useMemo(() => ({ query, rootId: root.id, showIgnored, refreshToken }), [query, root.id, showIgnored, refreshToken])
+  const [searchResult, setSearchResult] = useState<
+    { search: typeof search; rows: TreeRow[]; truncated: boolean } | { search: typeof search; error: string } | null
+  >(null)
+  const currentResult = query.length >= 2 && searchResult?.search === search ? searchResult : null
+  const remoteRows = currentResult && 'rows' in currentResult ? currentResult.rows : null
+  const searching = query.length >= 2 && !currentResult
+  const searchError = currentResult && 'error' in currentResult ? currentResult.error : ''
+  const searchTruncated = currentResult && 'truncated' in currentResult && currentResult.truncated
+  const visibleRows = useMemo(() => filterTreeRows(rows, query), [query, rows])
   const displayRows = remoteRows ?? visibleRows
-  const [searchTruncated, setSearchTruncated] = useState(false)
 
   // ── 窗口化渲染：行高固定，超过阈值时只渲染视口附近的行 ──
   const ROW_HEIGHT = 28
@@ -174,39 +180,30 @@ export function FileTree({ root, showIgnored, filter, refreshToken, currentPath,
   }, [focusedPath, displayRows, useVirtual])
 
   useEffect(() => {
-    const query = filter.trim()
-    if (query.length < 2) {
-      setRemoteRows(null)
-      setSearching(false)
-      setSearchError('')
-      setSearchTruncated(false)
-      return
-    }
-    let cancelled = false
-    setSearching(true)
-    setSearchError('')
+    if (search.query.length < 2) return
+    const controller = new AbortController()
     const timer = setTimeout(() => {
-      void api.workspaceSearch(root.id, query, showIgnored)
+      const timeout = setTimeout(() => {
+        controller.abort()
+        setSearchResult({ search, error: '文件搜索超时，请重试' })
+      }, 30_000)
+      void api.workspaceSearch(search.rootId, search.query, search.showIgnored, controller.signal)
         .then((result) => {
-          if (cancelled) return
-          setRemoteRows(result.entries.map((entry) => ({ entry, depth: 0 })))
-          setSearchTruncated(result.truncated)
+          if (controller.signal.aborted) return
+          setSearchResult({ search, rows: result.entries.map((entry) => ({ entry, depth: 0 })), truncated: result.truncated })
         })
         .catch((error) => {
-          if (cancelled) return
-          setRemoteRows([])
-          setSearchTruncated(false)
-          setSearchError(error instanceof Error ? error.message : String(error))
+          if (controller.signal.aborted) return
+          setSearchResult({ search, error: error instanceof Error ? error.message : String(error) })
         })
-        .finally(() => {
-          if (!cancelled) setSearching(false)
-        })
+        .finally(() => clearTimeout(timeout))
+      controller.signal.addEventListener('abort', () => clearTimeout(timeout), { once: true })
     }, 220)
     return () => {
-      cancelled = true
       clearTimeout(timer)
+      controller.abort()
     }
-  }, [filter, refreshToken, root.id, showIgnored])
+  }, [search])
 
   useEffect(() => {
     if (!focusedPath && displayRows[0]) setFocusedPath(displayRows[0].entry.path)
@@ -322,7 +319,7 @@ export function FileTree({ root, showIgnored, filter, refreshToken, currentPath,
           {remoteRows.length > 0 ? `递归搜索：${remoteRows.length} 个文件${searchTruncated ? '（已截断）' : ''}` : '没有匹配的文件'}
         </p>
       )}
-      {!rootNode?.loading && !rootNode?.error && !searching && displayRows.length === 0 && (
+      {!rootNode?.loading && !rootNode?.error && !searching && !remoteRows && !searchError && displayRows.length === 0 && (
         <p className="px-3 py-4 text-center text-caption text-muted-foreground">{filter ? '没有匹配的文件' : '空文件夹'}</p>
       )}
       {useVirtual ? (

@@ -5,6 +5,8 @@ export type FileJourney = {
   sessionId: string
   root: { id: string; path: string; label: string }
   file: { path: string; name: string; size: number }
+  pdfPosition?: { page: number; zoom: string }
+  unsavedDraft?: boolean
   destination: 'chat' | 'materials' | 'files'
 }
 

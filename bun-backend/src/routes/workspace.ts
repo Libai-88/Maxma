@@ -153,13 +153,15 @@ export function createWorkspaceRoutes(): Hono {
     }
   });
 
-  app.get("/api/workspace/search", (c) => {
+  app.get("/api/workspace/search", async (c) => {
+    const { signal } = c.req.raw;
     try {
       const root = rootFor(c, c.req.query("root_id") ?? "");
       touchWorkspaceRoot(root.id);
-      const result = searchWorkspaceFiles(root, c.req.query("q") ?? "", c.req.query("show_ignored") === "1");
+      const result = await searchWorkspaceFiles(root, c.req.query("q") ?? "", c.req.query("show_ignored") === "1", signal);
       return c.json(result);
     } catch (error) {
+      if (signal.aborted) return c.body(null, 204);
       return workspaceError(c, error);
     }
   });

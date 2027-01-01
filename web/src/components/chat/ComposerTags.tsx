@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { memo, type ReactNode } from 'react'
 import {
   AlertCircle,
   FileText,
@@ -77,7 +77,7 @@ function TagShell({
       )}
     >
       {preview ? (
-        <img src={preview} alt="" className="size-7 shrink-0 rounded-lg border border-[var(--nd-rule)] object-cover" />
+        <img src={preview} alt="" decoding="async" className="size-7 shrink-0 rounded-lg border border-[var(--nd-rule)] object-cover" />
       ) : (
         <span
           aria-hidden
@@ -111,7 +111,7 @@ function TagShell({
   )
 }
 
-export function ComposerTags({
+export const ComposerTags = memo(function ComposerTags({
   refs,
   contextItems,
   pending = [],
@@ -124,27 +124,26 @@ export function ComposerTags({
   contextItems: ContextItem[]
   pending?: PendingAttachment[]
   refMeta?: WeakMap<ParsedRef, RefMeta>
-  onRemoveRef: (index: number) => void
+  onRemoveRef: (ref: ParsedRef) => void
   onRemovePending?: (id: string) => void
   onRemoveContext: (id: string) => void
 }) {
-  return (
-    <>
-      {refs.map((ref, index) => {
+  return [
+      ...refs.map((ref, index) => {
         const meta = refMeta?.get(ref)
         const Icon = refIcon(ref.type)
         return (
           <TagShell
-            key={`ref-${index}-${ref.type}-${ref.label}`}
+            key={meta?.attachmentId ?? `ref-${index}-${ref.type}-${ref.label}`}
             icon={<Icon className="size-3.5" />}
-            preview={ref.type === 'image' ? ref.preview : undefined}
+            preview={ref.type === 'image' ? meta?.preview ?? ref.preview : undefined}
             title={ref.label || '未命名'}
             subtitle={describeRef(ref, meta)}
-            onRemove={() => onRemoveRef(index)}
+            onRemove={() => onRemoveRef(ref)}
           />
         )
-      })}
-      {pending.map((item) => {
+      }),
+      ...pending.map((item) => {
         const uploading = item.status === 'uploading'
         const error = item.status === 'error'
         return (
@@ -162,8 +161,8 @@ export function ComposerTags({
             onRemove={error && onRemovePending ? () => onRemovePending(item.id) : undefined}
           />
         )
-      })}
-      {contextItems.map((item) => (
+      }),
+      ...contextItems.map((item) => (
         <TagShell
           key={item.id}
           icon={item.annotation ? <MessageSquareText className="size-3.5" /> : <Layers className="size-3.5" />}
@@ -171,7 +170,6 @@ export function ComposerTags({
           subtitle={item.annotation ? `批注 · ${item.annotation.comment.slice(0, 42)}` : item.kind}
           onRemove={() => onRemoveContext(item.id)}
         />
-      ))}
-    </>
-  )
-}
+      )),
+  ]
+})

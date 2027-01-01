@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { InterfaceSoundSettings } from './InterfaceSoundSettings'
 import { ArrowRight, Image as ImageIcon, Lock, Minimize2, Send } from 'lucide-react'
 import { api } from '@/api'
 import { useChatStore } from '@/stores/chat'
@@ -489,6 +490,7 @@ export function InteractionSection({ controller }: { controller: SettingsControl
           </div>
         }
       />
+      <InterfaceSoundSettings />
     </SettingsSheet>
   )
 }

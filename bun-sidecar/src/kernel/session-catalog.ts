@@ -7,7 +7,7 @@
  * 全部走 pi 官方 API：
  *   - `SessionManager.create(cwd).getSessionDir()` 取官方 session 目录
  *     （不自己拼 `sessions/<slug>`：编码规则属于引擎）。
- *   - `SessionManager.open(file)` 读 header/entries（不落盘、不改文件）。
+ *   - 会话列表只读取摘要字段；恢复仍交给 SessionManager。
  *
  * 会话 id 归一化：pi header 里的 id 是带连字符的 uuid，而 Maxma 的 WS/前端
  * 约定是 32 位小写 hex（`useChat.ts` 有校验）。两边统一用归一化后的 id。
@@ -16,7 +16,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 
-import { SessionManager } from "@earendil-works/pi-coding-agent";
+import { migrateSessionEntries, parseSessionEntries, SessionManager, type FileEntry } from "@earendil-works/pi-coding-agent";
 
 import { maxmaProjectRoot } from "./project-paths";
 
@@ -72,38 +72,124 @@ function previewOf(entries: Array<{ type?: string; message?: { role?: string; co
  * 解析结果按 (路径, mtime, size) 缓存：会话列表在启动与每次刷新都会调用，
  * 大目录里反复整文件解析会把 UI 卡住。文件一改，mtime/size 变化自然失效。
  */
-const metaCache = new Map<string, { mtimeMs: number; size: number; info: PersistedSessionInfo | null }>();
+interface SessionSummary {
+  mtime: number;
+  size: number;
+  info: PersistedSessionInfo | null;
+}
 
-function readOne(file: string): PersistedSessionInfo | null {
+const metaCache = new Map<string, SessionSummary>();
+
+interface SessionFile {
+  file: string;
+  mtime: number;
+  size: number;
+}
+
+const MAX_SUMMARY_READ_BYTES = 2 * 1024 * 1024;
+const MAX_READ_AHEAD_FILE_BYTES = 256 * 1024;
+const SUMMARY_BATCH_SIZE = 32;
+const READ_AHEAD_BATCH_SIZE = 64;
+
+function parseSummaryEntries(text: string): FileEntry[] {
+  const entries = parseSessionEntries(text).filter(Boolean);
+  if (entries[0]?.type !== "session") return [];
+  migrateSessionEntries(entries);
+  return entries;
+}
+
+function makeSummary({ file, mtime }: SessionFile, entries: FileEntry[], name?: string): PersistedSessionInfo | null {
+  const header = entries[0];
+  if (header?.type !== "session") return null;
+  const sessionId = normalizeSessionId(header.id);
+  if (!sessionId) return null;
+  return {
+    session_id: sessionId,
+    file,
+    message_count: entries.filter((entry) => entry.type === "message").length,
+    created_at: header.timestamp,
+    updated_at: new Date(mtime).toISOString(),
+    preview: previewOf(entries),
+    name: name ?? entries.findLast((entry) => entry.type === "session_info")?.name?.trim() ?? "",
+    cwd: header.cwd,
+  };
+}
+
+function cachedSummary({ file, mtime, size }: SessionFile): SessionSummary | undefined {
+  const cached = metaCache.get(file);
+  return cached?.mtime === mtime && cached.size === size ? cached : undefined;
+}
+
+function statSessionFile(file: string): SessionFile | null {
   try {
     const stat = fs.statSync(file);
-    const cached = metaCache.get(file);
-    if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) return cached.info;
-    const manager = SessionManager.open(file);
-    const header = manager.getHeader();
-    const sessionId = normalizeSessionId(header?.id);
-    if (!header || !sessionId) {
-      metaCache.set(file, { mtimeMs: stat.mtimeMs, size: stat.size, info: null });
-      return null;
+    return stat.isFile() ? { file, mtime: stat.mtimeMs, size: stat.size } : null;
+  } catch {
+    return null;
+  }
+}
+
+function readOne(file: string, snapshot = statSessionFile(file)): PersistedSessionInfo | null {
+  if (!snapshot) return null;
+  const cached = cachedSummary(snapshot);
+  if (cached) return cached.info;
+
+  try {
+    const { mtime, size } = snapshot;
+    let info: PersistedSessionInfo | null;
+    if (size <= MAX_SUMMARY_READ_BYTES) {
+      info = makeSummary(snapshot, parseSummaryEntries(fs.readFileSync(file, "utf8")));
+    } else {
+      const manager = SessionManager.open(file);
+      const header = manager.getHeader();
+      info = header ? makeSummary(snapshot, [header, ...manager.getEntries()], manager.getSessionName() ?? "") : null;
     }
-    const entries = manager.getEntries() as Array<{ type?: string; message?: { role?: string; content?: unknown } }>;
-    const info: PersistedSessionInfo = {
-      session_id: sessionId,
-      file,
-      message_count: entries.filter((entry) => entry.type === "message").length,
-      created_at: header.timestamp,
-      updated_at: new Date(stat.mtimeMs).toISOString(),
-      preview: previewOf(entries),
-      // 名字存在会话文件里（pi 的 session name），历史列表也要能看见它——
-      // 否则重命名过的会话在重启后又退回"会话 <id 前 8 位>"。
-      name: manager.getSessionName() ?? "",
-      cwd: header.cwd,
-    };
-    metaCache.set(file, { mtimeMs: stat.mtimeMs, size: stat.size, info });
+    metaCache.set(file, { mtime, size, info });
     return info;
   } catch {
     // 损坏/半截文件（崩溃写入）不阻断列表：跳过并在 UI 上自然消失。
     return null;
+  }
+}
+
+const pendingSummaries = new Map<string, { item: SessionFile; read: Promise<PersistedSessionInfo | null> }>();
+
+function readSummary(item: SessionFile): Promise<PersistedSessionInfo | null> {
+  const cached = cachedSummary(item);
+  if (cached) return Promise.resolve(cached.info);
+  const { file, mtime, size } = item;
+  if (size > MAX_SUMMARY_READ_BYTES) return Promise.resolve(readOne(file, item));
+  const pending = pendingSummaries.get(file);
+  if (pending?.item.mtime === mtime && pending.item.size === size) return pending.read;
+
+  const previous = metaCache.get(file);
+  const read = Bun.file(file).text().then((text) => {
+    const info = makeSummary(item, parseSummaryEntries(text));
+    if (pendingSummaries.get(file)?.read === read && metaCache.get(file) === previous) {
+      metaCache.set(file, { mtime, size, info });
+    }
+    return info;
+  }).catch(() => null).finally(() => {
+    if (pendingSummaries.get(file)?.read === read) pendingSummaries.delete(file);
+  });
+  pendingSummaries.set(file, { item, read });
+  return read;
+}
+
+let warmingSummaries = false;
+
+async function warmSummaries(files: SessionFile[]): Promise<void> {
+  if (warmingSummaries) return;
+  // Keep background I/O small even when a session contains large inline attachments.
+  const missing = files.filter((item) => item.size <= MAX_READ_AHEAD_FILE_BYTES && !cachedSummary(item));
+  if (!missing.length) return;
+  warmingSummaries = true;
+  try {
+    for (let start = 0; start < missing.length; start += READ_AHEAD_BATCH_SIZE) {
+      await Promise.all(missing.slice(start, start + READ_AHEAD_BATCH_SIZE).map(readSummary));
+    }
+  } finally {
+    warmingSummaries = false;
   }
 }
 
@@ -114,7 +200,7 @@ function readOne(file: string): PersistedSessionInfo | null {
  */
 interface DirScanCache {
   scannedAt: number;
-  files: Array<{ file: string; mtime: number }>;
+  files: SessionFile[];
 }
 
 const DIR_SCAN_TTL_MS = 5_000;
@@ -122,25 +208,20 @@ const DIR_SCAN_MAX_ENTRIES = 128;
 const dirScanCache = new Map<string, DirScanCache>();
 
 /** 扫描会话目录（带缓存）。导出供测试验证缓存命中与刷新。 */
-export function listSessionFiles(dir: string): Array<{ file: string; mtime: number }> | null {
+export function listSessionFiles(dir: string, refreshMetadata = false): SessionFile[] | null {
   try {
     fs.statSync(dir);
     const cached = dirScanCache.get(dir);
-    if (cached && Date.now() - cached.scannedAt < DIR_SCAN_TTL_MS) {
-      return cached.files;
-    }
-    const names = fs.readdirSync(dir).filter((name) => name.endsWith(".jsonl"));
-    const files = names
-      .map((name) => {
-        const file = path.join(dir, name);
-        try {
-          return { file, mtime: fs.statSync(file).mtimeMs };
-        } catch {
-          return null;
-        }
-      })
-      .filter((item): item is { file: string; mtime: number } => item !== null)
+    const reuseListing = cached && Date.now() - cached.scannedAt < DIR_SCAN_TTL_MS;
+    if (reuseListing && !refreshMetadata) return cached.files;
+    const paths = reuseListing
+      ? cached.files.map(({ file }) => file)
+      : fs.readdirSync(dir).filter((name) => name.endsWith(".jsonl")).map((name) => path.join(dir, name));
+    const files = paths
+      .map(statSessionFile)
+      .filter((item): item is SessionFile => item !== null)
       .sort((a, b) => b.mtime - a.mtime);
+    if (reuseListing) return files;
     if (dirScanCache.size >= DIR_SCAN_MAX_ENTRIES) {
       const oldest = [...dirScanCache.entries()].sort((a, b) => a[1].scannedAt - b[1].scannedAt)[0]!;
       dirScanCache.delete(oldest[0]);
@@ -178,10 +259,10 @@ export function listPersistedSessions(
   const wanted = safeOffset + safeLimit + 1;
   const sessions: PersistedSessionInfo[] = [];
 
-  for (const item of files) {
-    // 不带搜索词时，解析到足够判断 has_more 即可停；带搜索词时必须扫到
-    // 足够多的命中项，否则“加载更多”会被前面不匹配的文件挡住。
-    if (sessions.length >= wanted) break;
+  // 搜索要数足够多的命中，不能只看未过滤的前几页。
+  let cursor = 0;
+  for (; cursor < files.length && sessions.length < wanted; cursor++) {
+    const item = files[cursor]!;
     const info = readOne(item.file);
     if (!info) continue;
     if (needle) {
@@ -190,6 +271,7 @@ export function listPersistedSessions(
     }
     sessions.push(info);
   }
+  if (!needle && safeOffset === 0) void warmSummaries(files.slice(cursor));
 
   return {
     sessions: sessions.slice(safeOffset, safeOffset + safeLimit),
@@ -218,40 +300,64 @@ function uniqueSessionRoots(roots: string[]): string[] {
  * 在其他项目里产生的对话会从历史列表消失。这里把已知工作区根逐个扫描，
  * 以 session_id 去重，再按最近修改时间排序分页。
  */
-export function listPersistedSessionsAcross(
+export async function listPersistedSessionsAcross(
   limit = 50,
   roots: string[] = [maxmaProjectRoot()],
   query = "",
   offset = 0,
-): { sessions: PersistedSessionInfo[]; hasMore: boolean } {
+): Promise<{ sessions: PersistedSessionInfo[]; hasMore: boolean }> {
   const uniqueRoots = uniqueSessionRoots(roots);
   if (uniqueRoots.length === 0) return listPersistedSessions(limit, undefined, query, offset);
   if (uniqueRoots.length === 1) return listPersistedSessions(limit, uniqueRoots[0], query, offset);
 
   const needle = query.trim().toLowerCase();
+  const safeLimit = Math.max(1, Math.trunc(limit));
+  const safeOffset = Math.max(0, Math.trunc(offset));
+  const wanted = safeOffset + safeLimit + 1;
+  // Re-stat the cached filenames so a recently edited session can move onto the current page.
+  // ISO timestamps use whole milliseconds. Stable sorting preserves root priority for duplicate IDs at a tie.
+  const candidates = uniqueRoots.flatMap((root) =>
+    (listSessionFiles(sessionDir(root), true) ?? []).map((item) => ({ item, root })))
+    .sort((a, b) => Math.trunc(b.item.mtime) - Math.trunc(a.item.mtime));
   const byId = new Map<string, PersistedSessionInfo>();
-  for (const root of uniqueRoots) {
-    const files = listSessionFiles(sessionDir(root)) ?? [];
-    for (const item of files) {
-      const info = readOne(item.file);
-      if (!info) continue;
-      if (needle) {
-        const haystack = `${info.name}\n${info.preview}\n${info.session_id}`.toLowerCase();
-        if (!haystack.includes(needle)) continue;
-      }
-      const current = byId.get(info.session_id);
-      if (current && current.updated_at >= info.updated_at) continue;
-      // 便携包可能整体搬目录；列表展示与恢复都以实际命中的工作区根为准。
-      byId.set(info.session_id, { ...info, cwd: root });
+  let lastMatch = Infinity;
+  let batchStart = 0;
+  let batch: Array<PersistedSessionInfo | null> = [];
+  const readBatch = (start: number, count: number) => Promise.all(candidates.slice(start, start + count).map(({ item }) =>
+    item.size > MAX_SUMMARY_READ_BYTES ? null : readSummary(item)));
+  if (!needle && safeOffset === 0) {
+    // Enqueue the first page before warming older summaries and keep their results off the critical path.
+    const firstBatchSize = Math.min(wanted, READ_AHEAD_BATCH_SIZE);
+    const firstBatch = readBatch(0, firstBatchSize);
+    void warmSummaries(candidates.slice(firstBatchSize).map(({ item }) => item));
+    batch = await firstBatch;
+  }
+  for (let cursor = 0; cursor < candidates.length; cursor++) {
+    const { item, root } = candidates[cursor]!;
+    const timestamp = Math.trunc(item.mtime);
+    // Read through the entire boundary timestamp before sorting ties by session ID.
+    if (byId.size >= wanted && timestamp < lastMatch) break;
+    const cached = cachedSummary(item);
+    if (!cached && cursor >= batchStart + batch.length) {
+      batchStart = cursor;
+      batch = await readBatch(cursor, SUMMARY_BATCH_SIZE);
     }
+    const info = cached ? cached.info
+      : item.size > MAX_SUMMARY_READ_BYTES ? readOne(item.file, item) : batch[cursor - batchStart];
+    if (!info || byId.has(info.session_id)) continue;
+    if (needle) {
+      const haystack = `${info.name}\n${info.preview}\n${info.session_id}`.toLowerCase();
+      if (!haystack.includes(needle)) continue;
+    }
+    // 便携包可能整体搬目录；列表展示与恢复都以实际命中的工作区根为准。
+    byId.set(info.session_id, { ...info, cwd: root });
+    lastMatch = timestamp;
   }
 
   const sessions = [...byId.values()].sort((a, b) => {
     const delta = Date.parse(b.updated_at) - Date.parse(a.updated_at);
     return Number.isFinite(delta) && delta !== 0 ? delta : a.session_id.localeCompare(b.session_id);
   });
-  const safeLimit = Math.max(1, Math.trunc(limit));
-  const safeOffset = Math.max(0, Math.trunc(offset));
   return {
     sessions: sessions.slice(safeOffset, safeOffset + safeLimit),
     hasMore: sessions.length > safeOffset + safeLimit,

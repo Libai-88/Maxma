@@ -73,6 +73,7 @@ function Composer({
   const textarea = React.useRef<HTMLTextAreaElement>(null)
   const ready = canSubmit ?? value.trim().length > 0
   const stops = running
+  const nativeSizing = typeof CSS !== "undefined" && CSS.supports("field-sizing", "content")
 
   const resize = React.useCallback(() => {
     const el = textarea.current
@@ -80,10 +81,12 @@ function Composer({
     el.style.height = "auto"
     el.style.height = `${el.scrollHeight}px`
   }, [])
-  React.useLayoutEffect(resize, [value, resize])
+  React.useLayoutEffect(() => {
+    if (!nativeSizing) resize()
+  }, [nativeSizing, value, resize])
   React.useLayoutEffect(() => {
     const el = textarea.current
-    if (!el || typeof ResizeObserver === "undefined") return
+    if (nativeSizing || !el || typeof ResizeObserver === "undefined") return
     // Side panels and attachments change wrapping without changing the text.
     // Observe width alone so writing the new height cannot feed back into it.
     let width = -1
@@ -94,7 +97,7 @@ function Composer({
     })
     observer.observe(el)
     return () => observer.disconnect()
-  }, [resize])
+  }, [nativeSizing, resize])
 
   const submit = () => {
     if (!ready) return
@@ -154,12 +157,19 @@ function Composer({
               }
         }}
         onPaste={(event) => {
-              // 截图/复制的图片、从资源管理器复制的文件走这里；纯文本照常贴。
-              if (!onPasteFiles) return
-              const files = Array.from(event.clipboardData?.files ?? [])
-              if (files.length === 0) return
-              event.preventDefault()
-              onPasteFiles(files)
+          if (!onPasteFiles) return
+          const clipboard = event.clipboardData
+          const files = Array.from(clipboard.files)
+          if (files.length === 0) {
+            for (const item of clipboard.items) {
+              if (item.kind !== "file") continue
+              const file = item.getAsFile()
+              if (file) files.push(file)
+            }
+          }
+          if (files.length === 0) return
+          event.preventDefault()
+          onPasteFiles(files)
         }}
         onDragOver={(event) => {
               if (!onDropFiles) return
@@ -175,7 +185,7 @@ function Composer({
         }}
         className={cn(
           // The placeholder keeps to one line: wrapped, it makes an empty box two lines tall.
-          "scrollbar-thin block max-h-50 min-w-0 w-full resize-none bg-transparent px-0.5 py-0.5 text-sm leading-6 text-foreground outline-none placeholder:overflow-hidden placeholder:text-ellipsis placeholder:whitespace-nowrap placeholder:text-muted-foreground"
+          "scrollbar-thin block field-sizing-content min-h-7 max-h-50 min-w-0 w-full resize-none bg-transparent px-0.5 py-0.5 text-sm leading-6 text-foreground outline-none placeholder:overflow-hidden placeholder:text-ellipsis placeholder:whitespace-nowrap placeholder:text-muted-foreground"
         )}
       />
       <div data-slot="composer-bar" className="mt-2.5 flex min-h-8 items-center justify-between gap-3 border-t border-[var(--nd-rule)] pt-2.5">

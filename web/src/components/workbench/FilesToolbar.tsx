@@ -12,6 +12,7 @@ import { cn } from '@/lib/utils'
 import type { DocIndexRootStatus, WorkspaceRoot } from '@/types/workspace'
 import { DocSearchPanel } from './DocSearchPanel'
 import type { DocSearchHit } from '@/types/workspace'
+import type { DocSearchResult } from './useWorkspaceDocSearch'
 
 export interface FilesToolbarProps {
   roots: WorkspaceRoot[]
@@ -39,10 +40,9 @@ export interface FilesToolbarProps {
   onToggleIgnored: () => void
   docQuery: string
   onDocQuery: (value: string) => void
-  docSearching: boolean
   onSearchDocs: () => void
   onCloseDocSearch: () => void
-  docHits: DocSearchHit[]
+  docSearchResult: DocSearchResult
   onOpenDocHit: (hit: DocSearchHit) => void
 }
 
@@ -72,10 +72,9 @@ export function FilesToolbar({
   onToggleIgnored,
   docQuery,
   onDocQuery,
-  docSearching,
   onSearchDocs,
   onCloseDocSearch,
-  docHits,
+  docSearchResult,
   onOpenDocHit,
 }: FilesToolbarProps) {
   return (
@@ -166,10 +165,9 @@ export function FilesToolbar({
         <DocSearchPanel
           query={docQuery}
           onQueryChange={onDocQuery}
-          searching={docSearching}
           onSearch={onSearchDocs}
           onClose={onCloseDocSearch}
-          hits={docHits}
+          result={docSearchResult}
           onOpenHit={onOpenDocHit}
           status={docStatus}
         />

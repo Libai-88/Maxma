@@ -5,7 +5,7 @@ import { strToU8, zipSync } from "fflate";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { cancelDocIndex, getDocIndexStatus, startDocIndex } from "../src/docintel/index";
-import { resetDocIndexDbCacheForTest } from "../src/docintel/store";
+import { openDocIndexDb, resetDocIndexDbCacheForTest } from "../src/docintel/store";
 import { readDoc, searchDocs } from "../src/docintel/search";
 import { docReadTool, docSearchTool } from "../src/tools/doc";
 
@@ -157,6 +157,31 @@ describe("docintel", () => {
     expect(readTool.details).toMatchObject({ ok: true });
     expect(String(readTool.content[0]?.text)).toContain("new-marker");
     delete process.env.MAXMA_DOC_INDEX_DB;
+  });
+
+  test("替换和删除文档只清理自己的全文索引行", async () => {
+    const changed = path.join(root, "changed.pdf");
+    fs.writeFileSync(changed, makePdf(["obsolete passage", "obsolete passage"]));
+    fs.writeFileSync(path.join(root, "keep.md"), "stable passage");
+    startDocIndex(root, {}, dbPath);
+    await waitReady();
+    const before = searchDocs("obsolete", { root, dbPath });
+    expect(before).toHaveLength(2);
+    const kept = searchDocs("stable", { root, dbPath })[0];
+    expect(kept?.relPath).toBe("keep.md");
+
+    fs.writeFileSync(changed, makePdf(["replacement passage"]));
+    startDocIndex(root, {}, dbPath);
+    await waitReady();
+    expect(searchDocs("replacement", { root, dbPath })).toHaveLength(1);
+    fs.unlinkSync(changed);
+    startDocIndex(root, {}, dbPath);
+    await waitReady();
+
+    const rows = openDocIndexDb(dbPath).query("SELECT rowid AS id FROM doc_index_fts").all();
+    expect(rows).toEqual([{ id: kept?.chunkId }]);
+    expect(searchDocs("stable", { root, dbPath })[0]?.chunkId).toBe(kept?.chunkId);
+    expect(readDoc("changed.pdf", { root, dbPath })).toBeNull();
   });
 
   test("取消构建后状态为 cancelled，不删除既有索引", async () => {

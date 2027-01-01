@@ -320,7 +320,7 @@ function runInProcessRpc(
       return;
     }
     if (method === "list_sessions") {
-      handleListPersistedSessions({ io }, { ...params, cwds: Array.isArray(params.cwds) ? params.cwds : knownAgentWorkspaceRoots() }, 0);
+      void handleListPersistedSessions({ io }, { ...params, cwds: Array.isArray(params.cwds) ? params.cwds : knownAgentWorkspaceRoots() }, 0);
       return;
     }
     if (method === "delete_persisted_session") {

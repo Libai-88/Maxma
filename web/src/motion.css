@@ -156,8 +156,7 @@
     animation: conversation-message-enter 240ms var(--ease-spring-gentle);
     transform-origin: right bottom;
   }
-  .conversation-answer-enter,
-  .conversation-activity-label {
+  .conversation-answer-enter {
     animation: conversation-answer-enter 170ms var(--ease-standard);
   }
   .conversation-return {

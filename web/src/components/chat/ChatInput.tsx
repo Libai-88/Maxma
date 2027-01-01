@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Composer } from '@/components/ui/composer'
 import { Presence } from '@/components/ui/presence'
 import { CollaborationControls, type CollaborationControlsProps } from './CollaborationControls'
@@ -47,6 +47,7 @@ import type { WorkspaceTreeEntry } from '@/types/workspace'
 import { useComposerAttachments } from './useComposerAttachments'
 import { useVoiceDictation } from './useVoiceDictation'
 import { ComposerTags } from './ComposerTags'
+import { ResumeHint } from './ResumeHint'
 import { ComposerFooterBar } from './ComposerFooterBar'
 import { SLASH_COMMANDS, STANDARD_THINKING_VALUES, type SlashCommandDef } from './slashCommandDefs'
 
@@ -83,7 +84,7 @@ export interface ChatInputProps extends Pick<CollaborationControlsProps, 'queued
   compact?: boolean
 }
 
-export function ChatInput(props: ChatInputProps) {
+export const ChatInput = memo(function ChatInput(props: ChatInputProps) {
   const { sessionId, isStreaming, shellRunning = false, connected, canSend, models, initialProviderId, initialModelName, onSend, onStop, onModelChange, onSlashCommand, onShellCommand, draftEnabled = true, compact = false } = props
   const busy = isStreaming || shellRunning
   // R5：当前会话的模型范围以设置页最新值为准；设置页保存后派发
@@ -95,6 +96,7 @@ export function ChatInput(props: ChatInputProps) {
   // 首次挂载就从该会话的草稿起手：ChatInput 通常在会话已就绪后才挂载，
   // 那时 sessionId 不会"变化"，只靠下面的切换 effect 会把刷新后的草稿读丢。
   const [text, setText] = useState(() => (draftEnabled ? readDraft(sessionId) : ''))
+  const [restoredDraft, setRestoredDraft] = useState(() => /\S/.test(text) ? text : '')
   const [notice, setNotice] = useState('')
   // EXT-UI-002：扩展 set_editor_text 预填输入框。输入框可能比事件晚挂载，
   // 所以文本先存 store，挂载/切会话后在这里取走（取后清空，避免覆盖用户输入）。
@@ -104,6 +106,7 @@ export function ChatInput(props: ChatInputProps) {
   const consumeEditorText = useExtensionUiStore((s) => s.consumeEditorText)
   useEffect(() => {
     if (!sessionId || pendingEditorText === null) return
+    setRestoredDraft('')
     setText(pendingEditorText)
     consumeEditorText(sessionId)
     requestAnimationFrame(() => {
@@ -120,9 +123,14 @@ export function ChatInput(props: ChatInputProps) {
   textRef.current = text
   const draftSessionRef = useRef(sessionId)
   useLayoutEffect(() => {
-    if (draftSessionRef.current === sessionId) return
+    if (draftSessionRef.current === sessionId) {
+      if (!draftEnabled) setRestoredDraft('')
+      return
+    }
     draftSessionRef.current = sessionId
-    setText(draftEnabled ? readDraft(sessionId) : '')
+    const draft = draftEnabled ? readDraft(sessionId) : ''
+    setText(draft)
+    setRestoredDraft(/\S/.test(draft) ? draft : '')
     setNotice('')
   }, [draftEnabled, sessionId])
   useEffect(() => {
@@ -171,6 +179,7 @@ export function ChatInput(props: ChatInputProps) {
   }
   const dictation = useVoiceDictation({ text, onTextChange: setText, onNotice: setNotice, sessionId })
   const { refs, setRefs, uploading } = attachments
+  const hasText = /\S/.test(text)
 
   // C5：工作台上下文总线。面板只发 ContextItem，输入框按会话接收；
   // 快照存 localStorage（会话级 key），关掉工作台/刷新后引用还在。
@@ -196,7 +205,7 @@ export function ChatInput(props: ChatInputProps) {
     return unsubscribe
   }, [sessionId])
 
-  const dropContextItem = (id: string) => {
+  const dropContextItem = useCallback((id: string) => {
     setContextItems((prev) => {
       const next = removeContextItem(prev, id)
       try {
@@ -204,7 +213,10 @@ export function ChatInput(props: ChatInputProps) {
       } catch { /* 隐私模式 */ }
       return next
     })
-  }
+  }, [sessionId])
+  const removeRef = useCallback((item: ParsedRef) => {
+    setRefs((prev) => prev.filter((ref) => ref !== item))
+  }, [setRefs])
 
   const allRefs = useMemo(() => {
     const fromContext = contextItemsToRefs(contextItems)
@@ -308,7 +320,10 @@ export function ChatInput(props: ChatInputProps) {
     const fileToken = mention.kind === 'file' && mention.path
       ? (/\s/.test(mention.path) ? `@"${mention.path}"` : `@${mention.path}`) + (mention.path.endsWith('/') ? '' : ' ')
       : `@${mention.name} `
-    setText((prev) => prev.replace(/@(?:"[^"]*"?|\S*)$/, fileToken))
+    setText((prev) => {
+      const lineStart = prev.lastIndexOf('\n') + 1
+      return prev.slice(0, lineStart) + prev.slice(lineStart).replace(/@(?:"[^"]*"?|\S*)$/, fileToken)
+    })
     setAtOpen(false)
     requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('[data-slot="composer"] textarea')?.focus())
   }
@@ -402,8 +417,7 @@ export function ChatInput(props: ChatInputProps) {
   }, [liveModel, modelName, providerId, thinkingLevel, thinkingOptions])
 
   const slashMatches = useMemo(() => {
-    // 只按第一个词过滤：`/goal 完成周报` 仍应命中 goal（参数不算过滤文本）
-    const q = slashFilter.trim().split(/\s+/)[0]?.toLowerCase() ?? ''
+    const q = slashFilter.toLowerCase()
     const localNames = new Set(SLASH_COMMANDS.map((c) => c.name))
     // 本地命令优先，模板里同名的跳过（避免一条命令出现两次）。
     const extra = templates.filter((t) => !localNames.has(t.name))
@@ -483,6 +497,7 @@ export function ChatInput(props: ChatInputProps) {
 
   /** 点击即发送：把当前输入和表情标记一起发出，成功才清空。 */
   const sendStickerNow = (sticker: StickerItem) => {
+    if (uploading) return
     if (!connected || !canSend) {
       setNotice('连接尚未就绪，表情没有发出')
       return
@@ -503,7 +518,7 @@ export function ChatInput(props: ChatInputProps) {
   }
 
   const adjust = (mode: 'steer' | 'follow_up') => {
-    if (!text.trim() || !connected || !isStreaming) return
+    if (uploading || !hasText || !connected || !isStreaming) return
     if (allRefs.length) return setNotice('调整仅支持文字，请先移除附件和引用')
     if (text.trim().length > 4000) return setNotice('调整内容限 4000 字')
     if (!props.onCollaboration(mode, text.trim())) return setNotice('调整未送达，请重试')
@@ -574,7 +589,7 @@ export function ChatInput(props: ChatInputProps) {
   }
 
   const [cyclingModel, setCyclingModel] = useState(false)
-  const cycleModel = async () => {
+  const cycleModel = useCallback(async () => {
     if (!sessionId || cyclingModel) return
     setCyclingModel(true)
     try {
@@ -592,7 +607,12 @@ export function ChatInput(props: ChatInputProps) {
     } finally {
       setCyclingModel(false)
     }
-  }
+  }, [cyclingModel, enabledModels, onModelChange, sessionId])
+  const pickModel = useCallback((provider: string, name: string) => {
+    setProviderId(provider)
+    setModelName(name)
+    onModelChange?.(provider, name)
+  }, [onModelChange])
 
   // 同一时刻只认一个补全菜单：`/goal @xxx` 这种输入里两个都想开，
   // 叠在一起会挡住候选，谁也说不出 Tab 会选哪个。`@` 更具体，优先它。
@@ -613,6 +633,9 @@ export function ChatInput(props: ChatInputProps) {
         </div>
       )}
       <div className="chat-input-inner relative mx-auto w-full">
+        {draftEnabled && restoredDraft && text === restoredDraft && pendingEditorText === null && (
+          <ResumeHint key={sessionId} kind="draft" className="mb-1.5" />
+        )}
         <FileJourneyActions sessionId={sessionId} />
         <Presence open={attachMenu} duration={160} className="composer-popover-presence">
           <AttachMenu
@@ -663,10 +686,11 @@ export function ChatInput(props: ChatInputProps) {
         <Composer
           value={text}
           onValueChange={(next) => {
+            if (restoredDraft) setRestoredDraft('')
             setText(next)
             if (next.startsWith('/')) {
               setSlashOpen(true)
-              setSlashFilter(next.slice(1))
+              setSlashFilter(next.match(/^\/\s*(\S*)/)?.[1] ?? '')
               setSlashActive(0)
             } else if (slashOpen) {
               setSlashOpen(false)
@@ -674,7 +698,8 @@ export function ChatInput(props: ChatInputProps) {
             // @ 工具提及：光标前是 @ 开头的片段时打开补全。
             // R11-8：同时识别 `@"path with spaces"`，否则手动输入带引号路径
             // 时补全框永远不弹（insertAtMention 生成的就是这种形式）。
-            const at = next.match(/@(?:"([^"]*)"?|(\S*))$/)
+            const lastLine = next.slice(next.lastIndexOf('\n') + 1)
+            const at = lastLine.match(/@(?:"([^"]*)"?|(\S*))$/)
             if (at) void openAtMenu(at[1] ?? at[2] ?? '')
             else if (atOpen) setAtOpen(false)
           }}
@@ -686,7 +711,7 @@ export function ChatInput(props: ChatInputProps) {
           running={busy}
           sendLabel="发送消息"
           stopLabel={shellRunning ? '停止命令' : '停止生成'}
-          canSubmit={canSend && connected && !shellRunning && (text.trim().length > 0 || allRefs.length > 0)}
+          canSubmit={canSend && connected && !shellRunning && !uploading && (hasText || allRefs.length > 0)}
           placeholder={!connected ? '连接已断开…' : isStreaming ? '补充要求，Enter 立即调整' : props.landing ? '写下你的问题或任务…' : '输入消息…（Enter 发送，Shift+Enter 换行）'}
           className="bg-card"
           textareaProps={{
@@ -706,14 +731,17 @@ export function ChatInput(props: ChatInputProps) {
                 type="file"
                 multiple
                 className="hidden"
-                onChange={(e) => void tip(attachments.pickFiles(e.target.files))}
+                onChange={(e) => {
+                  void tip(attachments.pickFiles(e.currentTarget.files))
+                  e.currentTarget.value = ''
+                }}
                 aria-label="添加附件"
               />
               <button
                 type="button"
                 className={cn('press-scale flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground', interactive, focusRing, 'hover:bg-accent hover:text-foreground disabled:opacity-50')}
                 onClick={() => setAttachMenu((v) => !v)}
-                disabled={uploading || busy}
+                disabled={busy}
                 aria-label="添加附件：文件、文件夹、链接或表情"
                 title="添加附件（也可直接拖入或粘贴文件）"
               >
@@ -741,7 +769,7 @@ export function ChatInput(props: ChatInputProps) {
                   contextItems={contextItems}
                   pending={attachments.pending}
                   refMeta={attachments.refMeta}
-                  onRemoveRef={(index) => setRefs((prev) => prev.filter((_, j) => j !== index))}
+                  onRemoveRef={removeRef}
                   onRemovePending={attachments.removePending}
                   onRemoveContext={dropContextItem}
                 />
@@ -752,7 +780,7 @@ export function ChatInput(props: ChatInputProps) {
           <CollaborationControls
             queued={props.queued}
             onClearQueue={props.onClearQueue}
-            disabled={!connected || !text.trim()}
+            disabled={!connected || uploading || !hasText}
             onAdjust={adjust}
           />
         )}
@@ -765,12 +793,12 @@ export function ChatInput(props: ChatInputProps) {
           thinkingLevel={thinkingLevel}
           thinkingOptions={thinkingMenuOptions}
           onThinkingChange={setThinkingLevel}
-          onPick={(pid, name) => { setProviderId(pid); setModelName(name); onModelChange?.(pid, name) }}
+          onPick={pickModel}
           cyclingModel={cyclingModel}
-          onCycleModel={() => void cycleModel()}
+          onCycleModel={cycleModel}
           routedModel={routedModel}
         />
       </div>
     </div>
   )
-}
+})

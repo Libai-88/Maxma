@@ -144,7 +144,7 @@ describe("session-catalog（磁盘发现）", () => {
     expect(normalizeSessionId(undefined)).toBeNull();
   });
 
-  test("跨工作区列出、定位与删除磁盘会话", () => {
+  test("跨工作区列出、定位与删除磁盘会话", async () => {
     const workspaceA = path.join(root, "workspace-a");
     const workspaceB = path.join(root, "workspace-b");
     fs.mkdirSync(workspaceA, { recursive: true });
@@ -153,11 +153,11 @@ describe("session-catalog（磁盘发现）", () => {
     const fileA = writeSessionIn(workspaceA, SID, "A 工作区的对话");
     const fileB = writeSessionIn(workspaceB, otherId, "B 工作区的对话");
 
-    const listed = listPersistedSessionsAcross(50, [workspaceA, workspaceB]);
+    const listed = await listPersistedSessionsAcross(50, [workspaceA, workspaceB]);
     expect(listed.sessions.map((item) => item.session_id).sort()).toEqual([SID, otherId].sort());
     expect(listed.sessions.find((item) => item.session_id === SID)?.cwd).toBe(workspaceA);
     expect(listed.sessions.find((item) => item.session_id === otherId)?.cwd).toBe(workspaceB);
-    expect(listPersistedSessionsAcross(50, [workspaceA, workspaceB], "B 工作区").sessions).toHaveLength(1);
+    expect((await listPersistedSessionsAcross(50, [workspaceA, workspaceB], "B 工作区")).sessions).toHaveLength(1);
 
     const located = findPersistedSessionAcross(otherId, [workspaceA, workspaceB]);
     expect(located?.root).toBe(workspaceB);
@@ -166,6 +166,66 @@ describe("session-catalog（磁盘发现）", () => {
     expect(deletePersistedSessionAcross(SID, [workspaceA, workspaceB])).toBe(true);
     expect(fs.existsSync(fileA)).toBe(false);
     expect(fs.existsSync(fileB)).toBe(true);
+  });
+
+  test("跨工作区分页在相同时间戳下按 ID 排序，重复会话取最新的匹配", async () => {
+    const firstRoot = path.join(root, "first");
+    const secondRoot = path.join(root, "second");
+    const duplicate = "aaaa0000000000000000000000000000";
+    const lowerId = "bbbb0000000000000000000000000000";
+    const upperId = "cccc0000000000000000000000000000";
+    const lastId = "dddd0000000000000000000000000000";
+    const writeAt = (cwd: string, id: string, preview: string, timestamp: number) => {
+      const file = writeSessionIn(cwd, id, preview);
+      fs.utimesSync(file, timestamp, timestamp);
+    };
+    const base = 1_780_000_000;
+    writeAt(firstRoot, duplicate, "older copy", base);
+    writeAt(firstRoot, upperId, "upper ID", base + 1);
+    writeAt(firstRoot, lastId, "last ID", base + 1);
+    writeAt(secondRoot, lowerId, "lower ID", base + 1);
+    writeAt(secondRoot, duplicate, "newer copy", base + 2);
+
+    const roots = [firstRoot, secondRoot];
+    const first = await listPersistedSessionsAcross(2, roots);
+    expect(first.sessions.map((item) => item.session_id)).toEqual([duplicate, lowerId]);
+    expect(first.sessions[0]?.cwd).toBe(secondRoot);
+    expect(first.hasMore).toBe(true);
+    const next = await listPersistedSessionsAcross(2, roots, "", 2);
+    expect(next.sessions.map((item) => item.session_id)).toEqual([upperId, lastId]);
+    expect(next.hasMore).toBe(false);
+    expect((await listPersistedSessionsAcross(2, roots, "older copy")).sessions[0]?.cwd).toBe(firstRoot);
+  });
+
+  test("已有会话更新后立即进入归档首位，即使目录清单刚缓存", async () => {
+    const firstRoot = path.join(root, "first");
+    const secondRoot = path.join(root, "second");
+    const otherId = "bbbb0000000000000000000000000000";
+    const older = writeSessionIn(firstRoot, SID, "older");
+    const recent = writeSessionIn(secondRoot, otherId, "recent");
+    const base = 1_780_000_000;
+    fs.utimesSync(older, base, base);
+    fs.utimesSync(recent, base + 1, base + 1);
+    const roots = [firstRoot, secondRoot];
+    expect((await listPersistedSessionsAcross(1, roots)).sessions[0]?.session_id).toBe(otherId);
+
+    writeSessionIn(firstRoot, SID, "updated preview");
+    fs.utimesSync(older, base + 2, base + 2);
+    const next = await listPersistedSessionsAcross(1, roots);
+    expect(next.sessions[0]).toMatchObject({ session_id: SID, preview: "updated preview" });
+    expect(next.hasMore).toBe(true);
+  });
+
+  test("读取旧版会话摘要保持原文件内容，并识别清除后的空标题", async () => {
+    const file = writeSession({ name: "旧标题" });
+    const legacy = fs.readFileSync(file, "utf8").replace('"version":3', '"version":1')
+      + JSON.stringify({ type: "session_info", id: "m4", parentId: "m3", name: "  " })
+      + '\n{"type":"message"';
+    fs.writeFileSync(file, legacy);
+
+    const result = await listPersistedSessionsAcross(50, [root, path.join(root, "other")]);
+    expect(result.sessions[0]).toMatchObject({ session_id: SID, name: "", preview: "重启前的问题", message_count: 2 });
+    expect(fs.readFileSync(file, "utf8")).toBe(legacy);
   });
 });
 

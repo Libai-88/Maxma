@@ -226,8 +226,7 @@ export function getFileMeta(
 
 /** 单文件写入（调用方负责事务）；文件元信息、块与 FTS 一起替换。 */
 export function upsertFile(db: Database, file: DocFileRow, blocks: DocSourceBlock[]): number {
-  db.query("DELETE FROM doc_index_fts WHERE path = ?").run(file.path);
-  db.query("DELETE FROM doc_index_chunks WHERE path = ?").run(file.path);
+  deleteFileChunks(db, file.path);
   db.query(`
     INSERT INTO doc_index_files
       (path, root, rel_path, format, mtime_ms, size, sha256, indexed_at, chunk_count, status, error)
@@ -259,6 +258,7 @@ export function upsertFile(db: Database, file: DocFileRow, blocks: DocSourceBloc
   let count = 0;
   for (const block of blocks) {
     if (!block.text.trim()) continue;
+    const searchable = ftsText(block.text);
     const inserted = db.query(`
       INSERT INTO doc_index_chunks
         (path, root, rel_path, format, locator_json, locator_label, text, source_text, indexed_at)
@@ -270,7 +270,7 @@ export function upsertFile(db: Database, file: DocFileRow, blocks: DocSourceBloc
       file.format,
       JSON.stringify(block.locator),
       block.locatorLabel,
-      ftsText(block.text),
+      searchable,
       block.text,
       file.indexedAt,
     );
@@ -280,7 +280,7 @@ export function upsertFile(db: Database, file: DocFileRow, blocks: DocSourceBloc
       file.path,
       file.relPath,
       block.locatorLabel,
-      ftsText(block.text),
+      searchable,
     );
     count += 1;
   }
@@ -296,10 +296,17 @@ export function ftsText(text: string): string {
     .trim();
 }
 
-export function deleteFile(db: Database, absolutePath: string): void {
-  db.query("DELETE FROM doc_index_fts WHERE path = ?").run(absolutePath);
+function deleteFileChunks(db: Database, absolutePath: string): void {
+  // 块表的 path 有索引，FTS 的 path 没有。先取块 ID，再按 FTS rowid 删除。
+  db.query("DELETE FROM doc_index_fts WHERE rowid IN (SELECT id FROM doc_index_chunks WHERE path = ?)").run(absolutePath);
   db.query("DELETE FROM doc_index_chunks WHERE path = ?").run(absolutePath);
-  db.query("DELETE FROM doc_index_files WHERE path = ?").run(absolutePath);
+}
+
+export function deleteFile(db: Database, absolutePath: string): void {
+  db.transaction(() => {
+    deleteFileChunks(db, absolutePath);
+    db.query("DELETE FROM doc_index_files WHERE path = ?").run(absolutePath);
+  })();
 }
 
 export function knownPathsForRoot(db: Database, root: string): string[] {

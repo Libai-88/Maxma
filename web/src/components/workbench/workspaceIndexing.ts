@@ -1,10 +1,9 @@
 /**
- * 文件面板的索引构建与文档检索任务。
+ * 文件面板的索引构建任务。
  * 从 FilesPane 抽出，避免面板文件继续膨胀；调用方负责生命周期与状态提示。
  */
 
 import { api } from '@/api'
-import type { DocSearchHit } from '@/types/workspace'
 
 interface IndexTaskContext {
   rootId: string
@@ -89,33 +88,5 @@ export async function buildWorkspaceDocIndex({
     if (epoch === getEpoch()) setError(errorText(error))
   } finally {
     if (epoch === getEpoch()) setDocIndexing(false)
-  }
-}
-
-export async function searchWorkspaceDocIndex({
-  rootId,
-  query,
-  epoch,
-  getEpoch,
-  notify,
-  setError,
-  setDocHits,
-  setDocSearching,
-}: IndexTaskContext & {
-  query: string
-  setDocHits: (hits: DocSearchHit[]) => void
-  setDocSearching: (value: boolean) => void
-}): Promise<void> {
-  setDocSearching(true)
-  setError('')
-  try {
-    const { hits } = await api.docIndexSearch(query, rootId, 20)
-    if (epoch !== getEpoch()) return
-    setDocHits(hits)
-    if (hits.length === 0) notify('文档索引里没有匹配片段；如果文件是新加的，先重建索引。', 4000)
-  } catch (error) {
-    if (epoch === getEpoch()) setError(errorText(error))
-  } finally {
-    if (epoch === getEpoch()) setDocSearching(false)
   }
 }

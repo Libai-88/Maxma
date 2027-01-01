@@ -1,3 +1,21 @@
+.generation-crease {
+  background:
+    linear-gradient(163deg, transparent 44%, var(--brand) 49%, transparent 55%) left center / 55% 100% no-repeat,
+    linear-gradient(17deg, transparent 43%, var(--nd-rule-strong) 49%, transparent 56%) right center / 55% 100% no-repeat;
+  transform-origin: left center;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .generation-crease {
+    animation: generation-unfold 360ms var(--ease-standard) both;
+  }
+}
+
+@keyframes generation-unfold {
+  from { transform: scaleX(0.25); opacity: 0.3; }
+  to { transform: scaleX(1); opacity: 1; }
+}
+
 .chat-scroll :is([data-message-id], [data-conversation-landmark]) {
   scroll-margin-top: 22px;
 }
@@ -43,8 +61,40 @@
   letter-spacing: -0.025em;
 }
 
-.kanna-shell .kanna-answer .nd-prose .markdown-body > :is(p, blockquote, ul, ol) {
-  max-inline-size: 75ch;
+.chat-prompt-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.chat-answer-prose {
+  max-inline-size: min(100%, 48rem);
+}
+
+.chat-answer-prose .markdown-body > :is(p, blockquote, ul, ol) {
+  max-inline-size: 70ch;
+}
+
+.chat-answer-prose .markdown-body:not(.md-inline) {
+  line-height: 1.75;
+}
+
+.chat-answer-prose .markdown-body:not(.md-inline) > :is(h1, h2, h3):not(:first-child) {
+  margin-block-start: 1.2em;
+}
+
+.chat-answer-prose .markdown-body:not(.md-inline) > :is(ul, ol) {
+  padding-inline-start: 1.5em;
+}
+
+.chat-answer-prose .markdown-body:not(.md-inline) > blockquote {
+  padding: 0.45em 0.85em;
+  border-inline-start-color: var(--nd-rule-strong);
+  background: var(--nd-paper-sunken);
+}
+
+.chat-answer-prose .markdown-body :is(table, pre, .katex-display) {
+  scrollbar-width: thin;
+  overscroll-behavior-inline: contain;
 }
 
 .conversation-route {

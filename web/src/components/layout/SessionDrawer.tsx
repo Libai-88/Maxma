@@ -1,18 +1,17 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { ArrowUpRight, Plus, Search, Trash2, X } from 'lucide-react'
+import { ArrowUpRight, Plus, Search, X } from 'lucide-react'
+import { useShallow } from 'zustand/react/shallow'
 
 import { useSessionStore } from '@/stores/session'
-import { useChatStore } from '@/stores/chat'
 import { confirmAction } from '@/components/common/ConfirmDialog'
 import { Button } from '@/components/ui/button'
 import { trapTabKey, useFocusReturn, usePresence } from '@/components/ui/presence'
-import { filterSessions, formatSessionWhen, sessionPreview, sessionTitle, sessionWhen } from '@/lib/sessionMeta'
+import { filterSessions, sessionPreview, sessionTitle, sessionWhen } from '@/lib/sessionMeta'
 import { clampCursor, moveCursor } from '@/lib/listCursor'
-import { windowRange } from '@/components/workbench/fileTreeModel'
 import { startNewSession } from '@/lib/sessionIntent'
+import { SESSION_ROW_H, SessionArchiveRow } from './SessionArchiveRow'
 
-const SESSION_ROW_H = 56
 const SESSION_OVERSCAN = 8
 const SESSION_WINDOW_THRESHOLD = 200
 
@@ -20,13 +19,20 @@ const fullDate = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'long', timeStyle
 
 export function SessionDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
   const navigate = useNavigate()
-  const { sessions, sessionId, switchSession, deleteSession, historyHasMore, historyLoading, setHistoryQuery, loadMoreHistory } = useSessionStore()
-  const statuses = useChatStore((s) => s.allSessionStatuses)
+  const { sessions, sessionId, historyHasMore, historyLoading, setHistoryQuery, loadMoreHistory } = useSessionStore(useShallow((state) => ({
+    sessions: state.sessions,
+    sessionId: state.sessionId,
+    historyHasMore: state.historyHasMore,
+    historyLoading: state.historyLoading,
+    setHistoryQuery: state.setHistoryQuery,
+    loadMoreHistory: state.loadMoreHistory,
+  })))
   const [query, setQuery] = useState('')
   const [cursor, setCursor] = useState(0)
   const [previewId, setPreviewId] = useState<string | null>(null)
-  const [scrollTop, setScrollTop] = useState(0)
+  const [scrollRow, setScrollRow] = useState(0)
   const [viewportHeight, setViewportHeight] = useState(480)
+  const [now, setNow] = useState(Date.now)
   const listRef = useRef<HTMLDivElement>(null)
   const panelRef = useRef<HTMLDivElement>(null)
   const searchRef = useRef<HTMLInputElement>(null)
@@ -36,15 +42,32 @@ export function SessionDrawer({ open, onClose }: { open: boolean; onClose: () =>
   useFocusReturn(open, panelRef)
 
   const visible = useMemo(() => filterSessions(sessions, query), [sessions, query])
-  const windowed = useMemo(
-    () => windowRange(visible.length, scrollTop, viewportHeight, SESSION_ROW_H, SESSION_OVERSCAN, SESSION_WINDOW_THRESHOLD),
-    [visible.length, scrollTop, viewportHeight],
+  const virtual = visible.length > SESSION_WINDOW_THRESHOLD
+  const screenRows = Math.ceil(viewportHeight / SESSION_ROW_H) + 1
+  const firstVisible = Math.min(scrollRow, Math.max(0, visible.length - screenRows + 1))
+  const start = virtual ? Math.max(0, firstVisible - SESSION_OVERSCAN) : 0
+  const end = virtual ? Math.min(visible.length, firstVisible + screenRows + SESSION_OVERSCAN) : visible.length
+  const rows = useMemo(() => visible.slice(start, end), [visible, start, end])
+  const selected = useMemo(
+    () => (previewId ? visible.find((session) => session.session_id === previewId) : undefined) ?? visible[cursor],
+    [previewId, visible, cursor],
   )
-  const rows = windowed ? visible.slice(windowed.start, windowed.end) : visible
-  const selected = visible.find((session) => session.session_id === previewId) ?? visible[cursor]
   const selectedTime = sessionWhen(selected)
   const selectedTitle = sessionTitle(selected)
   const excerpt = sessionPreview(selected?.preview).replace(/\s*[（(]$/u, '')
+
+  useEffect(() => {
+    if (!open) return
+    setNow(Date.now())
+    const timer = window.setInterval(() => setNow(Date.now()), 60_000)
+    return () => window.clearInterval(timer)
+  }, [open])
+
+  useLayoutEffect(() => {
+    if (open && mounted && virtual && listRef.current) {
+      setScrollRow(Math.floor(listRef.current.scrollTop / SESSION_ROW_H))
+    }
+  }, [open, mounted, virtual])
 
   useEffect(() => {
     if (!open || !mounted) return
@@ -79,7 +102,7 @@ export function SessionDrawer({ open, onClose }: { open: boolean; onClose: () =>
     setQuery('')
     setCursor(0)
     setPreviewId(null)
-    setScrollTop(0)
+    setScrollRow(0)
     void setHistoryQuery('')
   }, [open, setHistoryQuery])
 
@@ -89,9 +112,22 @@ export function SessionDrawer({ open, onClose }: { open: boolean; onClose: () =>
     const top = cursor * SESSION_ROW_H
     if (top < el.scrollTop || top + SESSION_ROW_H > el.scrollTop + el.clientHeight) {
       el.scrollTop = Math.max(0, top - (top < el.scrollTop ? 0 : el.clientHeight - SESSION_ROW_H))
-      setScrollTop(el.scrollTop)
+      setScrollRow(Math.floor(el.scrollTop / SESSION_ROW_H))
     }
   }, [cursor, open])
+
+  const handleSwitch = useCallback(async (session: string) => {
+    const state = useSessionStore.getState()
+    if (session !== state.sessionId) await state.switchSession(session)
+    if (useSessionStore.getState().sessionId !== session) return
+    onClose()
+    void navigate('/')
+  }, [navigate, onClose])
+
+  const handleDelete = useCallback(async (session: string) => {
+    if (!await confirmAction({ message: '确定删除这个会话？此操作不可撤销。', danger: true, confirmText: '删除' })) return
+    await useSessionStore.getState().deleteSession(session)
+  }, [])
 
   if (!mounted) return null
 
@@ -99,7 +135,7 @@ export function SessionDrawer({ open, onClose }: { open: boolean; onClose: () =>
     setQuery(value)
     setCursor(0)
     setPreviewId(null)
-    setScrollTop(0)
+    setScrollRow(0)
     if (listRef.current) listRef.current.scrollTop = 0
   }
 
@@ -108,17 +144,6 @@ export function SessionDrawer({ open, onClose }: { open: boolean; onClose: () =>
     onClose()
     void navigate('/')
   }
-  const handleSwitch = async (session: string) => {
-    if (session !== sessionId) await switchSession(session)
-    if (useSessionStore.getState().sessionId !== session) return
-    onClose()
-    void navigate('/')
-  }
-  const handleDelete = async (session: string) => {
-    if (!await confirmAction({ message: '确定删除这个会话？此操作不可撤销。', danger: true, confirmText: '删除' })) return
-    await deleteSession(session)
-  }
-
   return (
     <div className="session-archive-host" data-presence-state={state} inert={!open || state !== 'open'}>
       <button className="session-archive-veil" type="button" tabIndex={-1} aria-label="关闭会话档案" onMouseDown={(event) => event.preventDefault()} onClick={onClose} />
@@ -146,7 +171,7 @@ export function SessionDrawer({ open, onClose }: { open: boolean; onClose: () =>
             <p>已载入 {sessions.length} 条会话</p>
           </div>
           <div className="session-archive-cover-actions">
-            <Button variant="outline" size="sm" onClick={() => void handleCreate()} aria-label="新建会话"><Plus />新会话</Button>
+            <Button size="sm" onClick={() => void handleCreate()} aria-label="新建会话"><Plus />新会话</Button>
             <Button variant="ghost" size="icon-sm" onClick={onClose} aria-label="关闭会话列表"><X /></Button>
           </div>
         </header>
@@ -191,10 +216,10 @@ export function SessionDrawer({ open, onClose }: { open: boolean; onClose: () =>
               className="session-archive-list"
               aria-label="会话列表"
               onScroll={(event) => {
-                if (!windowed) return
-                const top = event.currentTarget.scrollTop
+                if (!virtual) return
+                const row = Math.floor(event.currentTarget.scrollTop / SESSION_ROW_H)
                 cancelAnimationFrame(scrollRaf.current)
-                scrollRaf.current = requestAnimationFrame(() => setScrollTop(top))
+                scrollRaf.current = requestAnimationFrame(() => setScrollRow(row))
               }}
             >
               {visible.length === 0 && (
@@ -202,50 +227,22 @@ export function SessionDrawer({ open, onClose }: { open: boolean; onClose: () =>
                   {historyLoading ? '正在读取会话…' : query.trim() ? '没有匹配的会话。' : '还没有会话。'}
                 </p>
               )}
-              {windowed && windowed.start > 0 && <div aria-hidden style={{ height: windowed.start * SESSION_ROW_H }} />}
-              {rows.map((session, rowIndex) => {
-                const index = (windowed?.start ?? 0) + rowIndex
-                const time = sessionWhen(session)
-                const date = time === null ? null : new Date(time)
-                const when = formatSessionWhen(time)
-                const title = sessionTitle(session)
-                const status = statuses[session.session_id]
-                const live = status?.isStreaming ? '生成中'
-                  : status?.isAwaitingUser || status?.streamPhase === 'awaiting_user' ? '等待输入' : ''
-                return (
-                  <div
-                    key={session.session_id}
-                    className="session-archive-row"
-                    data-session-index={index}
-                    data-session-id={session.session_id}
-                    data-previewed={selected?.session_id === session.session_id || undefined}
-                    style={{ height: SESSION_ROW_H }}
-                    onPointerEnter={(event) => { if (event.pointerType === 'mouse') setPreviewId(session.session_id) }}
-                  >
-                    <button
-                      type="button"
-                      className="session-archive-row-link"
-                      title={title}
-                      aria-current={session.session_id === sessionId ? 'page' : undefined}
-                      onFocus={() => setPreviewId(session.session_id)}
-                      onClick={() => void handleSwitch(session.session_id)}
-                    >
-                      <span className="session-archive-date" aria-hidden="true">
-                        {date && <><span>{String(date.getDate()).padStart(2, '0')}</span><span>{date.getMonth() + 1}月</span></>}
-                      </span>
-                      <span className="session-archive-row-copy">
-                        <span className="session-archive-row-title">{title}</span>
-                        <span className="session-archive-row-detail">
-                          {live ? <span className="session-archive-live">{live}</span> : when}
-                        </span>
-                      </span>
-                    </button>
-                    <Button variant="ghost" size="icon-sm" className="session-archive-delete" onClick={() => void handleDelete(session.session_id)} aria-label={`删除会话 ${title}`}><Trash2 /></Button>
-                  </div>
-                )
-              })}
-              {windowed && windowed.end < visible.length && (
-                <div aria-hidden style={{ height: (visible.length - windowed.end) * SESSION_ROW_H }} />
+              {start > 0 && <div aria-hidden style={{ height: start * SESSION_ROW_H }} />}
+              {rows.map((session, rowIndex) => (
+                <SessionArchiveRow
+                  key={session.session_id}
+                  session={session}
+                  index={start + rowIndex}
+                  selected={selected?.session_id === session.session_id}
+                  current={session.session_id === sessionId}
+                  now={now}
+                  onPreview={setPreviewId}
+                  onOpen={handleSwitch}
+                  onDelete={handleDelete}
+                />
+              ))}
+              {end < visible.length && (
+                <div aria-hidden style={{ height: (visible.length - end) * SESSION_ROW_H }} />
               )}
               {historyHasMore && (
                 <Button variant="ghost" size="sm" className="session-archive-more" disabled={historyLoading} onClick={() => void loadMoreHistory()}>

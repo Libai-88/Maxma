@@ -4,14 +4,14 @@ import { FileSearch, RefreshCw, Search, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import type { DocIndexRootStatus, DocSearchHit } from '@/types/workspace'
+import type { DocSearchResult } from './useWorkspaceDocSearch'
 
 interface DocSearchPanelProps {
   query: string
   onQueryChange: (value: string) => void
-  searching: boolean
   onSearch: () => void
   onClose: () => void
-  hits: DocSearchHit[]
+  result: DocSearchResult
   onOpenHit: (hit: DocSearchHit) => void
   status: DocIndexRootStatus | null
 }
@@ -19,13 +19,15 @@ interface DocSearchPanelProps {
 export function DocSearchPanel({
   query,
   onQueryChange,
-  searching,
   onSearch,
   onClose,
-  hits,
+  result,
   onOpenHit,
   status,
 }: DocSearchPanelProps) {
+  const searching = result.status === 'searching'
+  const hits = result.status === 'ready' ? result.hits : null
+
   return (
     <div className="flex flex-col gap-1.5">
       <div className="flex items-center gap-1">
@@ -36,7 +38,11 @@ export function DocSearchPanel({
             onChange={(event) => onQueryChange(event.target.value)}
             placeholder="搜索文档内容，例如 热导率 或 marker-page-4"
             className="h-7 pl-7 text-caption"
-            onKeyDown={(event) => { if (event.key === 'Enter') onSearch() }}
+            onKeyDown={(event) => {
+              if (event.key !== 'Enter' || event.nativeEvent.isComposing) return
+              event.preventDefault()
+              onSearch()
+            }}
             aria-label="文档内容检索关键词"
           />
         </div>
@@ -57,7 +63,11 @@ export function DocSearchPanel({
       {status && status.status !== 'ready' && (
         <p className="text-micro text-muted-foreground">还没有可用索引；先点文档索引按钮建一次。</p>
       )}
-      {hits.length > 0 && (
+      {result.status === 'error' && <p role="alert" className="text-micro text-destructive">{result.message}</p>}
+      {hits?.length === 0 && (
+        <p role="status" className="text-micro text-muted-foreground">没有匹配的内容。新加入的文件需要先更新索引。</p>
+      )}
+      {hits && hits.length > 0 && (
         <ul className="max-h-44 overflow-y-auto border-y border-[var(--nd-rule)] bg-[var(--nd-paper)]">
           {hits.map((hit) => (
             <li key={`${hit.chunkId}-${hit.path}`} className="border-b border-border/60 last:border-b-0">

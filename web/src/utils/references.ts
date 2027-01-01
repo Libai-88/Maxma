@@ -44,8 +44,8 @@ export interface ImageRef {
   label: string
   /** 上传后的服务端路径 */
   path: string
-  /** 本地预览 URL（object URL 或 data URL） */
-  preview: string
+  /** 可选的预览 URL，上传后的文件可只凭 path 引用。 */
+  preview?: string
 }
 
 /** 选区引用（引用对话中已发送消息的文本片段） */

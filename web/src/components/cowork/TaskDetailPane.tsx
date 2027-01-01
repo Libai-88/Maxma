@@ -639,6 +639,9 @@ export function TaskDetail({
         {detailTab === 'artifacts' && (
           <ArtifactsList
             artifacts={artifacts}
+            taskId={task.id}
+            taskTitle={task.title}
+            sourceSessionId={deckReview?.source_session_id}
             onDownload={onDownload}
             onPreview={setStudio}
             onExport={deckReview ? undefined : (artifact) => void exportArtifact(artifact)}
@@ -742,6 +745,7 @@ export function TaskDetail({
       {studio && (
         <CoworkArtifactStudio
           taskId={task.id}
+          taskTitle={task.title}
           artifact={studio}
           readOnly={Boolean(deckReview)}
           onClose={() => setStudio(null)}

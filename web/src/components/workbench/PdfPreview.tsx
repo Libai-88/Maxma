@@ -17,6 +17,11 @@ export interface PdfSelection {
   rect?: { x: number; y: number; width: number; height: number }
 }
 
+export interface PdfPageRequest {
+  page: number
+  zoom?: string
+}
+
 interface PositionedText {
   text: string
   left: number
@@ -35,15 +40,18 @@ export function PdfPreview({
   name,
   onSelection,
   focus,
+  pageRequest,
 }: {
   blob: Blob
   name: string
   onSelection?: (selection: PdfSelection) => void
   focus?: { page: number; quote: string }
+  pageRequest?: PdfPageRequest
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null)
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const textLayerRef = useRef<HTMLDivElement | null>(null)
+  const docBlobRef = useRef<Blob | null>(null)
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null)
   const [pageCount, setPageCount] = useState(0)
   const [page, setPage] = useState(1)
@@ -53,9 +61,11 @@ export function PdfPreview({
   const [rendering, setRendering] = useState(false)
   const [error, setError] = useState('')
   const [textItems, setTextItems] = useState<PositionedText[]>([])
-  const [canvasSize, setCanvasSize] = useState({ width: 0, height: 0 })
+  const [canvasSize, setCanvasSize] = useState<{ width: number; height: number; page?: number; zoom?: string; blob?: Blob }>({ width: 0, height: 0 })
   const [noTextLayer, setNoTextLayer] = useState(false)
   const focusPage = focus?.page ?? 1
+  const pageRequestRef = useRef(pageRequest)
+  pageRequestRef.current = pageRequest
   const quote = focus?.quote.replace(/\s/gu, '') ?? ''
   const pageText = page === focusPage && quote ? textItems.map(({ text }) => text.replace(/\s/gu, '')).join('') : ''
   const match = quote ? pageText.indexOf(quote) : -1
@@ -81,6 +91,8 @@ export function PdfPreview({
     setLoading(true)
     setError('')
     setDoc(null)
+    docBlobRef.current = null
+    setCanvasSize({ width: 0, height: 0 })
     setPageCount(0)
     setPage(focusPage)
     setTextItems([])
@@ -94,9 +106,10 @@ export function PdfPreview({
         task = pdfjs.getDocument({ data: bytes })
         const loaded = await task.promise
         if (disposed) return
+        docBlobRef.current = blob
         setDoc(loaded)
         setPageCount(loaded.numPages)
-        setPage(Math.min(focusPage, loaded.numPages))
+        setPage(clamp(pageRequestRef.current?.page ?? focusPage, 1, loaded.numPages))
         setLoading(false)
       } catch (reason) {
         if (disposed) return
@@ -111,7 +124,13 @@ export function PdfPreview({
   }, [blob, focusPage])
 
   useEffect(() => {
-    if (!doc || viewportWidth === 0) return
+    if (!pageRequest || pageCount === 0) return
+    setPage(clamp(pageRequest.page, 1, pageCount))
+    if (pageRequest.zoom) setZoom(pageRequest.zoom)
+  }, [pageRequest, pageCount])
+
+  useEffect(() => {
+    if (!doc || docBlobRef.current !== blob || viewportWidth === 0) return
     let cancelled = false
     let renderTask: RenderTask | undefined
     let continuation: number | undefined
@@ -161,7 +180,7 @@ export function PdfPreview({
             angle: Math.atan2(transformed[1]!, transformed[0]!),
           })
         }
-        setCanvasSize({ width: viewport.width, height: viewport.height })
+        setCanvasSize({ width: viewport.width, height: viewport.height, page, zoom, blob })
         setTextItems(positions)
         setNoTextLayer(positions.length === 0)
       } catch (reason) {
@@ -179,7 +198,7 @@ export function PdfPreview({
       if (continuation !== undefined) window.clearTimeout(continuation)
       renderTask?.cancel()
     }
-  }, [doc, page, viewportWidth, zoom])
+  }, [blob, doc, page, viewportWidth, zoom])
 
   useEffect(() => {
     if (highlightStart < 0) return
@@ -213,7 +232,12 @@ export function PdfPreview({
   }
 
   return (
-    <div ref={containerRef} className="flex min-h-0 flex-1 flex-col gap-1.5">
+    <div
+      ref={containerRef}
+      className="flex min-h-0 flex-1 flex-col gap-1.5"
+      data-pdf-reading-page={!error && !loading && !rendering && canvasSize.blob === blob && canvasSize.page === page && canvasSize.zoom === zoom ? page : undefined}
+      data-pdf-reading-zoom={zoom}
+    >
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
         <p className="min-w-0 flex-[1_0_7rem] truncate text-caption text-muted-foreground" title={name}>{name}</p>
         <div className="flex shrink-0 items-center gap-1">

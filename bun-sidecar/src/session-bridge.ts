@@ -81,7 +81,7 @@ export async function handleRpcRequest(req: RpcRequest): Promise<void> {
 
   // 全局方法（不依赖会话上下文）：历史会话发现。
   if (method === "list_sessions") {
-    handleListPersistedSessions(bridgeDeps(), params, id);
+    await handleListPersistedSessions(bridgeDeps(), params, id);
     return;
   }
   if (method === "delete_persisted_session") {

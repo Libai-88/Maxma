@@ -15,7 +15,7 @@ import { ContextRing } from '@/components/ui/context-ring'
 import { Switch } from '@/components/ui/switch'
 import { ChatWindow } from '@/components/chat/ChatWindow'
 import { SessionTabs } from '@/components/chat/SessionTabs'
-import { ChatInput } from '@/components/chat/ChatInput'
+import { ChatInput, type ChatInputProps } from '@/components/chat/ChatInput'
 import { PendingInteractionDock } from '@/components/chat/PendingInteractionDock'
 import { ModelSettings, contextWindowOf } from '@/components/chat/ChatModelSettings'
 import { NoProviderGuide, ProviderLoadFailure } from '@/components/chat/ChatSetupGate'
@@ -258,11 +258,6 @@ export default function ChatView() {
     return () => window.removeEventListener('keydown', onKey)
   }, [isStreaming, shellRunning, cancel])
 
-  const onModelChange = (providerId: string, modelName: string) => {
-    // 单一写入点：降级卡与输入框共用同一份选择，避免两边各记一套。
-    setModelSelection(providerId, modelName)
-  }
-
   const onSend = (text: string, refs: ParsedRef[], providerId?: string, modelName?: string, clientMsgId?: string): boolean => {
     // 选区引用作为 refs 的一部分发出（与旧 ChatView 一致）；发送成功才清空。
     const quoteRefs = quotes.map((q) => ({ type: 'selection', label: q.label, preview: q.preview }) as ParsedRef)
@@ -294,6 +289,24 @@ export default function ChatView() {
     // EXT-UI-001 / PROMPT-TPL-001：未登记的命令透传给引擎（扩展命令 / prompt templates）
     sendRaw: (text: string) => send(text),
   })
+
+  // 流式事件频繁更新 ChatView，输入框的操作仍须使用当前会话的处理函数。
+  const composerActions = useRef({ onSlashCommand, stopCurrent, clearQueuedMessages, sendCollaborationMessage, runShellCommand, sessionId })
+  composerActions.current = { onSlashCommand, stopCurrent, clearQueuedMessages, sendCollaborationMessage, runShellCommand, sessionId }
+  const composerHandlers = useMemo(() => ({
+    onSend: ((...args) => onSendRef.current(...args)) as ChatInputProps['onSend'],
+    onStop: () => composerActions.current.stopCurrent(),
+    onClearQueue: () => composerActions.current.clearQueuedMessages(),
+    onSlashCommand: (name: string, args: string) => composerActions.current.onSlashCommand(name, args),
+    onShellCommand: (command: string, exclude: boolean) => {
+      const actions = composerActions.current
+      return actions.runShellCommand(command, exclude, actions.sessionId)
+    },
+    onCollaboration: (mode: 'steer' | 'follow_up', message: string) => {
+      const text = message.trim()
+      return Boolean(text && composerActions.current.sendCollaborationMessage(mode, text))
+    },
+  }), [])
 
   const handleQuickStart = (message: string) => {
     window.dispatchEvent(new CustomEvent('maxma:set-composer', { detail: message }))
@@ -454,11 +467,6 @@ export default function ChatView() {
   const submitTaskBriefAnswer = () => {
     const answer = taskBriefAnswer.trim()
     if (answer && answerTaskBrief(answer)) setTaskBriefAnswer('')
-  }
-  const sendCollaboration = (mode: 'steer' | 'follow_up', message: string): boolean => {
-    const text = message.trim()
-    if (!text) return false
-    return sendCollaborationMessage(mode, text)
   }
   /** 按反馈让 Agent 重做上一轮。返回 false 时不收用户输入（断线/空内容）。 */
   const reviseTask = (feedback: string): boolean => {
@@ -766,14 +774,9 @@ export default function ChatView() {
                   models={models}
                   initialProviderId={safeGetItem(SELECTED_PROVIDER_KEY) || ''}
                   initialModelName={safeGetItem(SELECTED_MODEL_KEY) || ''}
-                  onSend={onSend}
-                  onCollaboration={sendCollaboration}
+                  {...composerHandlers}
                   queued={queuedMessages}
-                  onClearQueue={clearQueuedMessages}
-                  onStop={stopCurrent}
-                  onModelChange={onModelChange}
-                  onSlashCommand={onSlashCommand}
-                  onShellCommand={(command, exclude) => runShellCommand(command, exclude, sessionId)}
+                  onModelChange={setModelSelection}
                   draftEnabled={!privateMode}
                   landing={frontend === 'kanna' && !hasMessages}
                 />

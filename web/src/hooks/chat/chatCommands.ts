@@ -19,6 +19,7 @@ import type { ParsedRef } from '@/utils/references'
 import { recapTouch } from './recap'
 import { shouldFinalizeLostStream, LOST_STREAM_PLACEHOLDER } from '@/lib/streamReconcile'
 import { ensureConnected, sendClientMessage, TURN_WATCHDOG_MS } from './sessionConnection'
+import { notifyChatAttention } from '@/lib/chatAttention'
 import {
   flushPersistTurns,
   getChatStore,
@@ -162,10 +163,11 @@ export function createChatCommands(rt: ChatRuntime) {
     // 发送后启动 10 分钟定时器（与后端 600s turn 超时对齐），超时强制
     // 复位流式状态并提示，用户可重新发送。
     if (ch._turnWatchdog) clearTimeout(ch._turnWatchdog)
+    const watchdogSid = sidRef.current
     ch._turnWatchdog = setTimeout(() => {
-      const c = getChatStore().channels.get(sidRef.current)
+      const c = getChatStore().channels.get(watchdogSid)
       if (!c || !c.isStreaming) return
-      log.warn(`轮次看门狗超时：强制复位 isStreaming (session=${sidRef.current})`)
+      log.warn(`轮次看门狗超时：强制复位 isStreaming (session=${watchdogSid})`)
       c.isStreaming = false
       c.streamPhase = 'error'
       c.streamStartedAt = null
@@ -177,10 +179,14 @@ export function createChatCommands(rt: ChatRuntime) {
         c.turns.push(stalled)
         // CHAT-UX-012：超时轮落库 → 绑定失败轮索引供重试定位
         markFailedTurn(c)
+        if (!c._cancelWatchdog) {
+          notifyChatAttention('interrupted', `${watchdogSid}:${stalled.turnId || stalled.id}`,
+            c._privateAtSend ?? c.privateMode, '这次等待超时了，打开 Maxma 可以重试。')
+        }
         c.currentTurn = null
         c.isAwaitingUser = false
         c._awaitingToolName = null
-        if (!c.privateMode) flushPersistTurns(sidRef.current)
+        if (!c.privateMode) flushPersistTurns(watchdogSid)
       }
       c.error = '任务执行超时，请重试'
       c.errorCategory = 'system_error'

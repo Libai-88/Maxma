@@ -160,12 +160,15 @@ describe("Cowork REST", () => {
       expect(await read(stream)).toContain(`id: ${old.id}\nevent: cursor`);
       store.appendEvent(a.id, null, "cowork.step.updated", { secret: "not sent" });
       const approval = store.appendEvent(a.id, null, "cowork.approval.requested", { command: "private details" });
-      const done = store.appendEvent(b.id, null, "cowork.run.completed", {});
+      const done = store.appendEvent(b.id, null, "cowork.run.completed", { delivery_count: 2, internal_path: "not public" });
       const first = await read(stream);
       expect(first).toContain(`id: ${approval.id}\nevent: notice`);
       expect(first).toContain(a.id);
       expect(first).not.toContain("private details");
-      expect(await read(stream)).toContain(b.id);
+      const delivery = await read(stream);
+      expect(delivery).toContain(b.id);
+      expect(delivery).toContain('"delivery_count":2');
+      expect(delivery).not.toContain("not public");
       replay = (await routes.request("/api/cowork/notifications/events", {
         headers: { "Last-Event-ID": String(approval.id) },
       })).body!.getReader();

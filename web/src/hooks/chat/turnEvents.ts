@@ -31,6 +31,7 @@ import type {
   ToolCall,
 } from '@/types'
 import { showSystemNotification } from '@/lib/notify'
+import { notifyChatAttention } from '@/lib/chatAttention'
 import { scheduleTurnStickerResolve } from '@/utils/stickerTurnSync'
 import { autoReadIfEnabled } from '@/hooks/useTts'
 import { userFacingModelError } from '@/utils/modelErrors'
@@ -448,7 +449,9 @@ switch (event.type) {
       ch.turns.push(turnToFinalize)
       scheduleTurnStickerResolve(turnToFinalize, sid, true)
       // GAP-A3-001：任务完成系统通知（仅后台窗口时弹出）
-      notifyTurnDone(turnToFinalize.finalAnswer)
+      if (donePayload.cancelled !== true && donePayload.empty !== true) {
+        notifyTurnDone(turnToFinalize.finalAnswer)
+      }
       // GAP-A2-001：自动朗读回复（配置启用 auto_read 时）
       if (turnToFinalize.finalAnswer) {
         autoReadIfEnabled(turnToFinalize.finalAnswer)
@@ -479,6 +482,7 @@ switch (event.type) {
   }
 
   case 'error': {
+    const stopRequested = Boolean(ch._cancelWatchdog)
     ch.streamPhase = 'error'
     ch.streamStartedAt = null
     useAnnotationStore.getState().clearPendingReply(sid)
@@ -519,6 +523,10 @@ switch (event.type) {
       ch.turns.push(interrupted)
       // CHAT-UX-012：失败轮落库 → 绑定失败轮索引供重试定位
       markFailedTurn(ch)
+      if (event.payload.category !== 'cancelled' && !stopRequested) {
+        notifyChatAttention('interrupted', `${sid}:${typeof errTurnId === 'string' && errTurnId || interrupted.turnId || interrupted.id}`,
+          ch._privateAtSend ?? ch.privateMode, '这次回复没能写完。打开 Maxma 查看或重试。')
+      }
       ch.currentTurn = null
       // ERR-PERSIST-001：失败轮必须立即落盘。此前只 push 不 flush，刷新后
       // 这一轮只剩历史里的"未生成文字回复"，降级卡与错误原因全丢——实测
@@ -615,16 +623,10 @@ switch (event.type) {
     ch.streamPhase = 'awaiting_user'
     ch.isAwaitingUser = true
     ch._awaitingToolName = ae.payload.tool_name
-    // GAP-A3-001：审批等待系统通知——用户切走窗口时（如长任务触发了写操作
-    // 审批），不通知则 Agent 会一直卡在等待上。仅后台窗口时弹出。
-    if (mode === 'approval') {
-      const toolName = ae.payload.tool_name || '工具'
-      const q = ae.payload.question?.replace(/\s+/g, ' ').trim() ?? ''
-      showSystemNotification(
-        'Maxma — 需要你的确认',
-        `Agent 请求执行 ${toolName}${q ? `：${q.slice(0, 60)}` : ''}`,
-      )
-    }
+    notifyChatAttention('attention',
+      `${sid}:${ae.payload.interaction_id || ae.payload.tool_call_id || `${turn.turnId || turn.id}:${ae.payload.tool_name}`}`,
+      ch._privateAtSend ?? ch.privateMode,
+      mode === 'approval' ? '有一步需要审批，打开 Maxma 查看。' : '有个问题等你回答，打开 Maxma 查看。')
     log.debug('received ask_user event:', {
       tool_name: ae.payload.tool_name,
       question: ae.payload.question?.slice(0, 50),
@@ -708,6 +710,8 @@ switch (event.type) {
     // 将计划卡片附加到当前正在执行的 turn（不是已完成的 turn）
     const targetTurn = ch.currentTurn
     if (targetTurn) {
+      notifyChatAttention('attention', `${sid}:plan:${pe.payload.plan_id}`,
+        ch._privateAtSend ?? ch.privateMode, '工作计划已经写好，等你确认。')
       targetTurn.planCard = {
         planId: pe.payload.plan_id,
         steps: pe.payload.steps,
