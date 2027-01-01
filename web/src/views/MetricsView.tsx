@@ -179,7 +179,7 @@ export default function MetricsView() {
     <PageFrame>
       <PageHeader
         title="运行指标"
-        description="查看请求、模型与工具调用的实时统计。"
+        description="这段时间用了哪些模型、调用了什么工具、花了多久，都可以在这里看。"
         actions={
           <>
             <span className="nd-meta">
@@ -264,7 +264,7 @@ export default function MetricsView() {
             <MetricKpi value={snapshot.llm.total_calls} label="模型请求" hint={`输出 ${formatTokens(snapshot.llm.total_tokens_out)} tokens`} />
           </div>
 
-          <PageSection title="运行明细" description="默认展开 HTTP 这一组；其余先给一行摘要，需要时再展开。">
+          <PageSection title="运行明细" description="HTTP 请求先展开给你看。其他项目点开就能看到明细。">
             <div className="flex flex-col gap-2.5">
               <Disclosure
                 id="metric-http"

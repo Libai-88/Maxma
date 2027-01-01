@@ -189,6 +189,7 @@ export default function ChatView() {
   const launch = useConversationLaunch(chatColumnRef, sessionId, hasMessages)
   const noUsableModels = providerLoaded && availableModels.length === 0
   const isSubagent = sessions.some((s) => s.session_id === sessionId && s.is_subagent)
+  const kannaDesk = frontend === 'kanna' && !isSubagent
   const allTurns = useMemo(() => [...turns, ...(currentTurn ? [currentTurn] : [])], [turns, currentTurn])
   // 通道里的轮次对象是原地更新的；每次渲染直接派生，确保实时到达与提交后的
   // 待处理状态都能立即反映到停靠区。
@@ -309,6 +310,10 @@ export default function ChatView() {
   }), [])
 
   const handleQuickStart = (message: string) => {
+    if (kannaDesk) {
+      window.dispatchEvent(new CustomEvent('maxma:append-composer', { detail: { sessionId, text: message, source: 'starter' } }))
+      return
+    }
     window.dispatchEvent(new CustomEvent('maxma:set-composer', { detail: message }))
     window.dispatchEvent(new CustomEvent('maxma:focus-composer'))
   }
@@ -643,148 +648,153 @@ export default function ChatView() {
       </SessionTabs>
 
       <div className="relative flex min-h-0 flex-1">
-        <div ref={chatColumnRef} className="chat-column relative flex min-h-0 min-w-0 flex-1 flex-col" data-empty={!hasMessages}>
-          <ConversationHeading sessionId={sessionId} show={!hasMessages} launching={launch.launching} kanna={frontend === 'kanna'} />
-          {hasMessages && (
-            <ChatWindow
-              sessionId={sessionId}
-              turns={turns}
-              currentTurn={currentTurn}
-              isStreaming={isStreaming}
-              error={error}
-              errorCategory={errorCategory}
-              errorTraceId={errorTraceId}
-              errorDiagnostic={errorDiagnostic}
-              privateMode={privateMode}
-              onAction={handleToolAction}
-              onRetry={handleRetryLast}
-              // 断线中断的轮次不会有 error 字段，靠这个入口给用户重试
-              retryFailedVisible={connected && !isStreaming && failedTurnIndex != null}
-              onRetryFailed={handleRetryLast}
-              onDismissError={dismissError}
-              onCite={(ref) => {
-                const sel = window.getSelection()?.toString().trim()
-                const preview = sel || ref.label
-                if (!preview) return
-                setQuotes((q) => (q.some((x) => x.preview === preview) ? q : [...q, { label: `引用 ${q.length + 1}`, preview }]))
-              }}
-              onPin={handlePin}
-              onPlanRespond={handleToolAction}
-              // 生成式界面的按钮点下去 = 一条真实用户消息。走 onSend 是为了
-              // 复用同一条发送链路：流式守卫、看门狗、轮次落库、重连全部一致，
-              // 不必为「从界面发消息」再写一套。
-              onSendToChat={handleSendToChat}
-              historyHasMore={historyHasMore}
-              historyLoading={historyLoading}
-              onLoadEarlier={loadEarlierHistory}
-              dockedInteractionId={dockedInteractionId}
-              dockedPlanId={dockedPlanId}
-              onStoryboard={sessionId ? (seed) => setStoryboard({ sessionId, seed }) : undefined}
-            />
-          )}
-
-          {taskBrief && (
-            <section aria-live="polite" className="mx-4 mb-3 max-h-[40dvh] shrink-0 overflow-y-auto border-l-2 border-brand bg-[var(--nd-paper)] py-3 pl-4 pr-3">
-              <div className="mb-2 flex items-center justify-between">
-                <div><span className="nd-eyebrow">需求确认</span><strong className="mt-0.5 block text-ui">把任务说清楚，Agent 才能一次做对</strong></div>
-                <Button variant="ghost" size="sm" onClick={cancelTaskBrief}>取消</Button>
-              </div>
-              {taskBrief.status === 'thinking' && <p className="flex items-center gap-2 text-ui text-muted-foreground"><Spinner /> 正在提取目标、约束和验收标准…</p>}
-              {taskBrief.status === 'clarify' && (
-                <div className="flex flex-col gap-2">
-                  <p className="text-caption text-muted-foreground">当前执行准备度 {Math.round((taskBrief.confidence ?? 0.5) * 100)}%</p>
-                  <ol className="list-decimal space-y-1 pl-5 text-ui">{taskBrief.questions?.map((q: string, i: number) => <li key={i}>{q}</li>)}</ol>
-                  <textarea value={taskBriefAnswer} onChange={(e) => setTaskBriefAnswer(e.target.value)} rows={4} maxLength={4000} aria-label="回答需求确认问题" placeholder="按问题编号回答即可，也可以写成一段话" className="w-full border-x-0 border-y border-[var(--nd-rule-strong)] bg-[var(--nd-paper)] px-2 py-2 text-ui outline-none focus-visible:border-brand focus-visible:ring-2 focus-visible:ring-ring/35" />
-                  <Button size="sm" disabled={!taskBriefAnswer.trim()} onClick={submitTaskBriefAnswer}>继续对齐 →</Button>
-                </div>
-              )}
-              {taskBrief.status === 'ready' && (
-                <div className="flex flex-col gap-2">
-                  <p className="text-caption text-muted-foreground">执行准备度 {Math.round((taskBrief.confidence ?? 0.9) * 100)}%</p>
-                  <textarea value={taskBriefPrompt} onChange={(e) => setTaskBriefPrompt(e.target.value)} rows={6} maxLength={20000} aria-label="确认后的执行指令" className="w-full border-x-0 border-y border-[var(--nd-rule-strong)] bg-[var(--nd-paper)] px-2 py-2 text-ui outline-none focus-visible:border-brand focus-visible:ring-2 focus-visible:ring-ring/35" />
-                  <Button size="sm" disabled={!taskBriefPrompt.trim()} onClick={() => executeTaskBrief(taskBriefPrompt.trim())}>确认并开始执行 →</Button>
-                </div>
-              )}
-              {taskBrief.status === 'fallback' && (
-                <div className="flex flex-col gap-2"><p className="text-ui text-destructive">需求对齐暂不可用：{taskBrief.error || '模型没有生成有效指令'}</p><Button size="sm" onClick={() => executeTaskBrief(undefined, true)}>使用原始请求执行</Button></div>
-              )}
-            </section>
-          )}
-
-          {/* 断线提示必须与 hasMessages 无关：欢迎屏原来什么都不显示，
-              用户只看到输入框变灰，还以为是自己点错了。 */}
-          {foreignTurnActive && (
-            <div
-              role="status"
-              data-slot="foreign-turn-notice"
-              className="mx-4 mb-2 flex items-center gap-2 rounded-md border border-border bg-card px-3 py-2 text-caption text-muted-foreground"
-            >
-              <StatusDot tone="primary" pulse />
-              <span className="min-w-0 font-mono text-micro">另一个窗口正在这个会话里生成回复，完成后会自动同步到这里</span>
-              {/* 停止是会话级的：另一个窗口发起的那一轮，这里也应该停得掉
-                  （真机验过 cancel 对非发起方同样生效，provider 流会被真的中止）。 */}
-              <button
-                type="button"
-                onClick={stopCurrent}
-                data-slot="foreign-turn-stop"
-                className="shrink-0 rounded-sm font-mono text-micro underline underline-offset-2 hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/55"
-              >
-                停止生成
-              </button>
-            </div>
-          )}
-
-          <ConnectionNoticeBar
-            connected={connected}
-            attempts={reconnectAttempts}
-            disconnectedAt={disconnectedAt}
-            exhausted={reconnectExhausted}
-            onRetry={reconnect}
-          />
-
-          <ExtensionUiChrome sessionId={sessionId} placement="above" />
-
-          {isSubagent
-            ? <div className="flex items-center justify-center gap-1.5 border-t border-[var(--nd-rule)] py-3 font-mono text-micro text-muted-foreground"><Lock className="size-3" />子 Agent 会话 — 只读</div>
-            : (
-              <>
-                {!dockActive && (
-                  <NextPromptChips
-                    state={channel?.nextPrompts ?? null}
-                    onPick={pickNextPrompt}
-                    onRevise={reviseTask}
-                  />
-                )}
-                {frontend === 'kanna' && (
-                  <PendingInteractionDock
-                    interactions={pendingInteractions}
-                    plan={pendingPlan}
-                    onAction={handleToolAction}
-                    onPlanRespond={handleToolAction}
-                  />
-                )}
-                <ChatInput
-                  sessionId={sessionId}
-                  isStreaming={isStreaming}
-                  shellRunning={Boolean(shellRunning)}
-                  connected={connected}
-                  // 模型列表可能暂时为空（provider 刷新/插件重载），但已选中的
-                  // provider/model 仍可发送；真正缺模型由 ChatInput 给出明确提示。
-                  canSend={connected}
-                  models={models}
-                  initialProviderId={safeGetItem(SELECTED_PROVIDER_KEY) || ''}
-                  initialModelName={safeGetItem(SELECTED_MODEL_KEY) || ''}
-                  {...composerHandlers}
-                  queued={queuedMessages}
-                  onModelChange={setModelSelection}
-                  draftEnabled={!privateMode}
-                  landing={frontend === 'kanna' && !hasMessages}
-                />
-              </>
+        <div className="conversation-layout flex min-h-0 min-w-0 flex-1 flex-col">
+          <div ref={chatColumnRef} className="chat-column relative flex min-h-0 min-w-0 flex-1 flex-col" data-empty={!hasMessages} data-conversation-desk={kannaDesk || undefined}>
+            <ConversationHeading sessionId={sessionId} show={!hasMessages} launching={launch.launching} kanna={kannaDesk} />
+            {hasMessages && (
+              <ChatWindow
+                sessionId={sessionId}
+                turns={turns}
+                currentTurn={currentTurn}
+                isStreaming={isStreaming}
+                error={error}
+                errorCategory={errorCategory}
+                errorTraceId={errorTraceId}
+                errorDiagnostic={errorDiagnostic}
+                privateMode={privateMode}
+                onAction={handleToolAction}
+                onRetry={handleRetryLast}
+                // 断线中断的轮次不会有 error 字段，靠这个入口给用户重试
+                retryFailedVisible={connected && !isStreaming && failedTurnIndex != null}
+                onRetryFailed={handleRetryLast}
+                onDismissError={dismissError}
+                onCite={(ref) => {
+                  const sel = window.getSelection()?.toString().trim()
+                  const preview = sel || ref.label
+                  if (!preview) return
+                  setQuotes((q) => (q.some((x) => x.preview === preview) ? q : [...q, { label: `引用 ${q.length + 1}`, preview }]))
+                }}
+                onPin={handlePin}
+                onPlanRespond={handleToolAction}
+                // 生成式界面的按钮点下去 = 一条真实用户消息。走 onSend 是为了
+                // 复用同一条发送链路：流式守卫、看门狗、轮次落库、重连全部一致，
+                // 不必为「从界面发消息」再写一套。
+                onSendToChat={handleSendToChat}
+                historyHasMore={historyHasMore}
+                historyLoading={historyLoading}
+                onLoadEarlier={loadEarlierHistory}
+                dockedInteractionId={dockedInteractionId}
+                dockedPlanId={dockedPlanId}
+                onStoryboard={sessionId ? (seed) => setStoryboard({ sessionId, seed }) : undefined}
+              />
             )}
 
-          <ConversationSuggestions sessionId={sessionId} show={!hasMessages && !isSubagent} launching={launch.launching} onStart={handleQuickStart} />
-          <ExtensionUiChrome sessionId={sessionId} placement="below" />
+            <div className="conversation-compose-area">
+              {taskBrief && (
+                <section aria-live="polite" className="mx-4 mb-3 max-h-[40dvh] shrink-0 overflow-y-auto border-l-2 border-brand bg-[var(--nd-paper)] py-3 pl-4 pr-3">
+                  <div className="mb-2 flex items-center justify-between">
+                    <div><span className="nd-eyebrow">需求确认</span><strong className="mt-0.5 block text-ui">把任务说清楚，Agent 才能一次做对</strong></div>
+                    <Button variant="ghost" size="sm" onClick={cancelTaskBrief}>取消</Button>
+                  </div>
+                  {taskBrief.status === 'thinking' && <p className="flex items-center gap-2 text-ui text-muted-foreground"><Spinner /> 正在提取目标、约束和验收标准…</p>}
+                  {taskBrief.status === 'clarify' && (
+                    <div className="flex flex-col gap-2">
+                      <p className="text-caption text-muted-foreground">当前执行准备度 {Math.round((taskBrief.confidence ?? 0.5) * 100)}%</p>
+                      <ol className="list-decimal space-y-1 pl-5 text-ui">{taskBrief.questions?.map((q: string, i: number) => <li key={i}>{q}</li>)}</ol>
+                      <textarea value={taskBriefAnswer} onChange={(e) => setTaskBriefAnswer(e.target.value)} rows={4} maxLength={4000} aria-label="回答需求确认问题" placeholder="按问题编号回答即可，也可以写成一段话" className="w-full border-x-0 border-y border-[var(--nd-rule-strong)] bg-[var(--nd-paper)] px-2 py-2 text-ui outline-none focus-visible:border-brand focus-visible:ring-2 focus-visible:ring-ring/35" />
+                      <Button size="sm" disabled={!taskBriefAnswer.trim()} onClick={submitTaskBriefAnswer}>继续对齐 →</Button>
+                    </div>
+                  )}
+                  {taskBrief.status === 'ready' && (
+                    <div className="flex flex-col gap-2">
+                      <p className="text-caption text-muted-foreground">执行准备度 {Math.round((taskBrief.confidence ?? 0.9) * 100)}%</p>
+                      <textarea value={taskBriefPrompt} onChange={(e) => setTaskBriefPrompt(e.target.value)} rows={6} maxLength={20000} aria-label="确认后的执行指令" className="w-full border-x-0 border-y border-[var(--nd-rule-strong)] bg-[var(--nd-paper)] px-2 py-2 text-ui outline-none focus-visible:border-brand focus-visible:ring-2 focus-visible:ring-ring/35" />
+                      <Button size="sm" disabled={!taskBriefPrompt.trim()} onClick={() => executeTaskBrief(taskBriefPrompt.trim())}>确认并开始执行 →</Button>
+                    </div>
+                  )}
+                  {taskBrief.status === 'fallback' && (
+                    <div className="flex flex-col gap-2"><p className="text-ui text-destructive">需求对齐暂不可用：{taskBrief.error || '模型没有生成有效指令'}</p><Button size="sm" onClick={() => executeTaskBrief(undefined, true)}>使用原始请求执行</Button></div>
+                  )}
+                </section>
+              )}
+
+              {/* 断线提示必须与 hasMessages 无关：欢迎屏原来什么都不显示，
+                  用户只看到输入框变灰，还以为是自己点错了。 */}
+              {foreignTurnActive && (
+                <div
+                  role="status"
+                  data-slot="foreign-turn-notice"
+                  className="mx-4 mb-2 flex items-center gap-2 rounded-md border border-border bg-card px-3 py-2 text-caption text-muted-foreground"
+                >
+                  <StatusDot tone="primary" pulse />
+                  <span className="min-w-0 font-mono text-micro">另一个窗口正在这个会话里生成回复，完成后会自动同步到这里</span>
+                  {/* 停止是会话级的：另一个窗口发起的那一轮，这里也应该停得掉
+                      （真机验过 cancel 对非发起方同样生效，provider 流会被真的中止）。 */}
+                  <button
+                    type="button"
+                    onClick={stopCurrent}
+                    data-slot="foreign-turn-stop"
+                    className="shrink-0 rounded-sm font-mono text-micro underline underline-offset-2 hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/55"
+                  >
+                    停止生成
+                  </button>
+                </div>
+              )}
+
+              <ConnectionNoticeBar
+                connected={connected}
+                attempts={reconnectAttempts}
+                disconnectedAt={disconnectedAt}
+                exhausted={reconnectExhausted}
+                onRetry={reconnect}
+              />
+
+              <ExtensionUiChrome sessionId={sessionId} placement="above" />
+
+              {isSubagent
+                ? <div className="flex items-center justify-center gap-1.5 border-t border-[var(--nd-rule)] py-3 font-mono text-micro text-muted-foreground"><Lock className="size-3" />子 Agent 会话 — 只读</div>
+                : (
+                  <>
+                    {!dockActive && (
+                      <NextPromptChips
+                        state={channel?.nextPrompts ?? null}
+                        onPick={pickNextPrompt}
+                        onRevise={reviseTask}
+                      />
+                    )}
+                    {frontend === 'kanna' && (
+                      <PendingInteractionDock
+                        key={sessionId}
+                        interactions={pendingInteractions}
+                        plan={pendingPlan}
+                        onAction={handleToolAction}
+                        onPlanRespond={handleToolAction}
+                      />
+                    )}
+                    <ChatInput
+                      sessionId={sessionId}
+                      isStreaming={isStreaming}
+                      shellRunning={Boolean(shellRunning)}
+                      connected={connected}
+                      // 模型列表可能暂时为空（provider 刷新/插件重载），但已选中的
+                      // provider/model 仍可发送；真正缺模型由 ChatInput 给出明确提示。
+                      canSend={connected}
+                      models={models}
+                      initialProviderId={safeGetItem(SELECTED_PROVIDER_KEY) || ''}
+                      initialModelName={safeGetItem(SELECTED_MODEL_KEY) || ''}
+                      {...composerHandlers}
+                      queued={queuedMessages}
+                      onModelChange={setModelSelection}
+                      draftEnabled={!privateMode}
+                      landing={kannaDesk && !hasMessages}
+                    />
+                  </>
+                )}
+
+              <ExtensionUiChrome sessionId={sessionId} placement="below" />
+            </div>
+            <ConversationSuggestions sessionId={sessionId} show={!hasMessages && !isSubagent} launching={launch.launching} desk={kannaDesk} onStart={handleQuickStart} />
+          </div>
         </div>
 
         <WorkbenchHost isOpen={workbenchOpen} onArtifactAction={handleArtifactAction} allTurns={allTurns} sessionId={sessionId} taskTrackerData={taskTrackerData} goalState={goalState} onDecisionAction={handleDecisionAction} />

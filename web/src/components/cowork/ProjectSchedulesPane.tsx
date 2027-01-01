@@ -153,7 +153,7 @@ export function ProjectSchedulesPane({ projectId, tasks, onNotice }: {
           正在读取定时任务
         </div>
       ) : schedules.length === 0 ? (
-        <div className="border-y border-[var(--nd-rule)] py-8 font-mono text-micro text-muted-foreground">还没有定时任务。</div>
+        <div className="border-y border-[var(--nd-rule)] py-8 font-mono text-micro text-muted-foreground">目前没有排好的定时任务。</div>
       ) : (
         <ul className="border-t border-[var(--nd-rule)]">
           {schedules.map((schedule) => (

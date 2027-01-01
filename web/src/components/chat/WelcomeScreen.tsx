@@ -1,4 +1,4 @@
-import { ArrowUpRight, Code2, FileText, GitCompareArrows, Languages } from 'lucide-react'
+import { ArrowUpRight, Code2, FileText, GitCompareArrows, Languages, Plus } from 'lucide-react'
 import { useReducedMotion } from 'motion/react'
 import type { PointerEvent } from 'react'
 
@@ -6,25 +6,25 @@ const SUGGESTIONS = [
   {
     icon: FileText,
     title: '周报起草',
-    desc: '进度、风险与下周计划一页说清',
+    desc: '这周做了啥、卡在哪、下周怎么走',
     prompt: '帮我起草本周工作周报：覆盖进度、风险与下周计划，语气克制、先结论后过程。',
   },
   {
     icon: Code2,
     title: '代码梳理',
-    desc: '目录结构与模块职责一目了然',
+    desc: '先看看这个项目是怎么搭起来的',
     prompt: '梳理当前项目的目录结构与核心模块职责，指出职责模糊或重复的部分。',
   },
   {
     icon: GitCompareArrows,
     title: '方案对比',
-    desc: '先定判断标准，再下结论',
+    desc: '把两条路摆一起，看看各有什么取舍',
     prompt: '对比两个技术方案的优劣，先给判断标准再下结论，不确定的地方如实标注。',
   },
   {
     icon: Languages,
     title: '翻译润色',
-    desc: '地道英文，保留原意与语气',
+    desc: '英文写顺一点，原来的意思还在',
     prompt: '把一段中文润色成自然的英文，保留原意与语气，术语保持一致。',
   },
 ]
@@ -36,14 +36,15 @@ function trackSpotlight(event: PointerEvent<HTMLButtonElement>) {
   event.currentTarget.style.setProperty('--welcome-pointer-y', `${offsetY}px`)
 }
 
-export function WelcomeScreen({ onStart }: { onStart: (message: string) => void }) {
+export function WelcomeScreen({ desk = false, onStart }: { desk?: boolean; onStart: (message: string) => void }) {
   const reducedMotion = useReducedMotion()
+  const Action = desk ? Plus : ArrowUpRight
 
   return (
-    <section className="welcome-screen shrink-0" aria-label="快速开始">
+    <section className="welcome-screen shrink-0" aria-label={desk ? '起步模板' : '快速开始'}>
       <div className="welcome-screen-head">
-        <span className="welcome-screen-label">快速开始</span>
-        <span className="welcome-screen-hint">点一下填入输入框</span>
+        {desk ? <h3 className="welcome-screen-label">起步模板</h3> : <span className="welcome-screen-label">快速开始</span>}
+        <span className="welcome-screen-hint">{desk ? '放进草稿，接着改' : '点一条，接着写'}</span>
       </div>
       <div className="welcome-grid">
         {SUGGESTIONS.map(({ icon: Icon, title, desc, prompt }) => (
@@ -52,13 +53,13 @@ export function WelcomeScreen({ onStart }: { onStart: (message: string) => void 
             type="button"
             title={prompt}
             onClick={() => onStart(prompt)}
-            onPointerEnter={reducedMotion ? undefined : trackSpotlight}
-            onPointerMove={reducedMotion ? undefined : trackSpotlight}
+            onPointerEnter={desk || reducedMotion ? undefined : trackSpotlight}
+            onPointerMove={desk || reducedMotion ? undefined : trackSpotlight}
             className="welcome-card press-scale"
           >
             <span className="welcome-card-top">
               <span className="welcome-card-icon"><Icon className="size-4" aria-hidden /></span>
-              <ArrowUpRight className="welcome-card-arrow size-4" aria-hidden />
+              <Action className="welcome-card-arrow size-4" aria-hidden />
             </span>
             <span className="welcome-card-title">{title}</span>
             <span className="welcome-card-desc">{desc}</span>

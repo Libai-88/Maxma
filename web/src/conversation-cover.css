@@ -1,254 +1,246 @@
-/* The cover shares the reading column's grid and leaves with its heading. */
-.kanna-shell .empty-hero-heading {
-  position: relative;
-  isolation: isolate;
-  container: conversation-cover / inline-size;
+.conversation-layout {
+  container: conversation-layout / inline-size;
 }
 
-.kanna-shell .empty-hero-copy {
-  position: relative;
-  z-index: 1;
-  box-sizing: border-box;
-  padding-block: 8px 4px;
-}
-
-.kanna-shell .empty-hero-copy > h2 {
-  --text-cover-title: clamp(
-    calc(2.3rem * var(--fs-ui-scale)),
-    calc(5.8cqi * var(--fs-ui-scale)),
-    calc(3.6rem * var(--fs-ui-scale))
-  );
-  width: fit-content;
-  max-width: 100%;
-  font-family: var(--font-editorial);
-  font-size: var(--text-cover-title);
-  font-weight: 600;
-  line-height: 1.11;
-  letter-spacing: -0.054em;
-}
-
-.kanna-shell .empty-hero-copy > p {
-  max-width: 30ch;
-  margin-top: 15px;
-  font-size: var(--text-body);
-  line-height: 1.6;
-}
-
-.kanna-shell .empty-hero-copy .empty-context {
-  width: fit-content;
-  max-width: 100%;
-  margin-top: 15px;
-}
-
-.kanna-shell .empty-hero-copy .empty-context-item {
-  padding: 3px 8px;
-  border: 1px solid var(--nd-rule);
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--nd-quiet);
-  font-weight: 400;
-}
-
-.kanna-shell .empty-hero-copy .empty-context-item svg {
-  color: var(--brand);
-}
-
-.empty-hero-art {
-  position: absolute;
-  z-index: 0;
-  inset: -49px 0 -20px auto;
-  width: 56%;
-  pointer-events: none;
-  background:
-    url('./assets/maxma-fold-paper.webp') center / contain no-repeat,
-    radial-gradient(ellipse at 57% 51%, color-mix(in oklab, var(--brand) 8%, transparent), transparent 66%);
-}
-
-.dark .empty-hero-art {
-  background-image:
-    url('./assets/maxma-fold-ink.webp'),
-    radial-gradient(ellipse at 57% 51%, color-mix(in oklab, var(--brand) 13%, transparent), transparent 67%);
-}
-
-.kanna-shell .chat-column[data-empty="true"] [data-slot="composer"] {
-  background:
-    radial-gradient(ellipse at 88% 0, color-mix(in oklab, var(--brand) 5%, transparent), transparent 53%),
-    var(--nd-paper);
-  box-shadow:
-    inset 0 1px color-mix(in oklab, var(--foreground) 9%, transparent),
-    0 18px 36px -28px color-mix(in oklab, var(--foreground) 25%, transparent);
-}
-
-.kanna-shell .chat-column[data-empty="true"] [data-slot="composer"]:focus-within {
-  box-shadow:
-    inset 0 1px color-mix(in oklab, var(--brand) 30%, transparent),
-    0 0 0 3px var(--nd-brand-wash),
-    0 18px 36px -25px color-mix(in oklab, var(--brand) 35%, transparent);
-}
-
-.kanna-shell .welcome-screen {
-  container: welcome-shortcuts / inline-size;
-  margin-top: 16px;
-}
-
-.kanna-shell .welcome-screen-head {
-  margin-bottom: 0;
-  padding-bottom: 9px;
-  border-bottom: 1px solid var(--nd-rule-strong);
-}
-
-.kanna-shell .welcome-screen-label {
-  font-size: var(--text-caption);
-  font-weight: 500;
-}
-
-.kanna-shell .welcome-screen-hint {
-  color: var(--nd-quiet);
-}
-
-.kanna-shell .welcome-grid {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 0;
-}
-
-.kanna-shell .welcome-card {
-  display: grid;
-  grid-template-columns: 24px minmax(0, 1fr) 15px;
-  grid-template-rows: auto auto;
-  align-items: center;
-  column-gap: 8px;
-  row-gap: 3px;
-  min-height: 64px;
-  padding: 10px 10px 11px;
-  border: 0;
-  border-radius: 0;
-  border-bottom: 1px solid var(--nd-rule);
-  background: transparent;
-  box-shadow: inset -1px 0 var(--nd-rule);
-  transform: none;
-}
-
-.kanna-shell .welcome-card:last-child {
-  box-shadow: none;
-}
-
-.kanna-shell .welcome-card:is(:hover, :focus-visible) {
-  background: color-mix(in oklab, var(--brand) 6%, transparent);
-  outline-offset: -2px;
-}
-
-.kanna-shell .welcome-card-top {
+.conversation-compose-area {
   display: contents;
 }
 
-.kanna-shell .welcome-card-icon {
-  grid-area: 1 / 1 / 3;
-  width: 24px;
-  height: 28px;
-  align-self: start;
-  border-radius: 0;
-  background: transparent;
+.kanna-shell .chat-column[data-conversation-desk][data-empty="true"] {
+  --desk-width: 1100px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(232px, 0.43fr);
+  grid-template-rows: auto auto;
+  align-content: safe center;
+  justify-content: stretch;
+  row-gap: clamp(12px, 2.4vh, 26px);
+  column-gap: clamp(24px, 4cqi, 56px);
+  padding: 26px max(var(--chat-gutter), calc((100% - var(--desk-width)) / 2)) min(8vh, 76px);
 }
 
-.kanna-shell .welcome-card-title { grid-area: 1 / 2; }
-.kanna-shell .welcome-card-desc { grid-area: 2 / 2 / 3 / 4; }
-.kanna-shell .welcome-card-arrow { grid-area: 1 / 3; }
+.kanna-shell .chat-column[data-conversation-desk][data-empty="true"] > [data-chat-intro="heading"] {
+  grid-column: 1;
+  grid-row: 1;
+  align-self: end;
+}
 
-.kanna-shell .welcome-card-desc {
+.kanna-shell .chat-column[data-conversation-desk][data-empty="true"] > .conversation-compose-area {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  grid-column: 1;
+  grid-row: 2;
+}
+
+.kanna-shell .chat-column[data-conversation-desk][data-empty="true"] > [data-chat-intro="suggestions"] {
+  grid-column: 2;
+  grid-row: 1 / 3;
+  align-self: center;
+  min-width: 0;
+}
+
+.kanna-shell .chat-column[data-conversation-desk] .empty-hero-heading {
+  container: desk-heading / inline-size;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 29%);
+  align-items: center;
+  column-gap: 10px;
+  width: 100%;
+  margin: 0;
+}
+
+.kanna-shell .chat-column[data-conversation-desk] .empty-hero-art {
+  justify-self: end;
+  width: 100%;
+  max-width: 225px;
+  aspect-ratio: 16 / 9;
+  background: url('./assets/maxma-fold-paper.webp') center / contain no-repeat;
+  pointer-events: none;
+}
+
+.dark .kanna-shell .chat-column[data-conversation-desk] .empty-hero-art {
+  background-image: url('./assets/maxma-fold-ink.webp');
+}
+
+.kanna-shell .chat-column[data-conversation-desk] .empty-hero-heading h2 {
+  margin: 0;
+  font-family: var(--font-editorial);
+  font-size: clamp(var(--text-title), 10.7cqi, calc(5rem * var(--fs-ui-scale)));
+  font-weight: 600;
+  letter-spacing: -0.058em;
+  line-height: 1.12;
   text-wrap: balance;
 }
 
-@container conversation-cover (max-width: 710px) {
-  .empty-hero-art {
-    inset-block: -30px -18px;
-    width: 52%;
-  }
-
-  .kanna-shell .empty-hero-copy > p {
-    max-width: 23ch;
-  }
+.kanna-shell .chat-column[data-conversation-desk] .empty-hero-heading h2 span {
+  color: var(--brand);
 }
 
-@container conversation-cover (max-width: 540px) {
-  .empty-hero-art {
-    inset: -15px 0 auto auto;
-    width: 42%;
-    aspect-ratio: 1.82;
-    opacity: 0.56;
-    mask-image: linear-gradient(to right, transparent 1%, black 36%);
-  }
-
-  .kanna-shell .empty-hero-copy > p {
-    max-width: 31ch;
-  }
+.kanna-shell .chat-column[data-conversation-desk] .empty-hero-heading p {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 10px 0 0;
+  color: var(--nd-quiet);
+  font-size: var(--text-body);
+  line-height: 1.55;
 }
 
-@container conversation-cover (max-width: 350px) {
-  .empty-hero-art { display: none; }
+.kanna-shell .chat-column[data-conversation-desk] .empty-hero-heading p img {
+  margin-block-start: 0.2em;
 }
 
-@container welcome-shortcuts (max-width: 850px) {
-  .kanna-shell .welcome-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .kanna-shell .welcome-card:nth-child(2n) {
-    box-shadow: none;
-  }
+.kanna-shell .chat-column[data-conversation-desk][data-empty="true"] .chat-input {
+  padding: 0 0 3px;
+  background: transparent;
 }
 
-@container welcome-shortcuts (max-width: 480px) {
-  .kanna-shell .welcome-card {
-    min-height: 48px;
+.kanna-shell .chat-column[data-conversation-desk][data-empty="true"] [data-slot="composer"] {
+  border-radius: 4px 14px 14px 4px;
+  background: var(--nd-paper) !important;
+  box-shadow: inset 3px 0 var(--brand), inset 0 0 0 1px var(--nd-rule),
+    0 18px 40px -27px color-mix(in oklab, var(--foreground) 35%, transparent) !important;
+}
+
+.kanna-shell .chat-column[data-conversation-desk][data-empty="true"] [data-slot="composer"]:focus-within {
+  box-shadow: inset 3px 0 var(--brand), inset 0 0 0 1px var(--nd-rule-strong),
+    0 0 0 3px var(--nd-brand-wash) !important;
+}
+
+.kanna-shell .chat-column[data-conversation-desk][data-empty="true"] [data-slot="composer"] textarea {
+  min-height: clamp(68px, 13vh, 124px);
+}
+
+.kanna-shell .chat-column[data-conversation-desk] .welcome-screen {
+  --index-paper: color-mix(in oklab, var(--brand) 24%, var(--nd-paper));
+  --index-ink: var(--foreground);
+  width: auto;
+  max-width: none;
+  margin: 0;
+  padding: 18px 16px 8px;
+  border-radius: 3px 17px 17px 3px;
+  border-inline-start: 3px solid var(--brand);
+  background: linear-gradient(155deg, var(--index-paper), var(--nd-paper));
+  color: var(--index-ink);
+}
+
+.kanna-shell .chat-column[data-conversation-desk] .welcome-screen-head {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0 6px 12px;
+}
+
+.kanna-shell .chat-column[data-conversation-desk] .welcome-screen-label {
+  margin: 0;
+  color: var(--index-ink);
+  font-family: var(--font-editorial);
+  font-size: var(--text-title);
+  font-weight: 600;
+}
+
+.kanna-shell .chat-column[data-conversation-desk] .welcome-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+.kanna-shell .chat-column[data-conversation-desk] .welcome-card {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr) 16px;
+  grid-template-rows: auto auto;
+  align-items: center;
+  gap: 2px 7px;
+  width: 100%;
+  min-height: 56px;
+  padding: 9px 6px;
+  border: 0;
+  border-top: 1px solid var(--nd-rule);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  transform: none;
+}
+
+.kanna-shell .chat-column[data-conversation-desk] .welcome-card::before { content: none; }
+.kanna-shell .chat-column[data-conversation-desk] .welcome-card:is(:hover, :focus-visible) {
+  background: color-mix(in oklab, var(--brand) 10%, transparent);
+  outline-offset: -2px;
+}
+.kanna-shell .chat-column[data-conversation-desk] .welcome-card-top { display: contents; }
+.kanna-shell .chat-column[data-conversation-desk] .welcome-card-icon {
+  grid-area: 1 / 1 / 3;
+  width: auto;
+  height: auto;
+  justify-content: start;
+  background: transparent;
+}
+.kanna-shell .chat-column[data-conversation-desk] .welcome-card-title { grid-area: 1 / 2; }
+.kanna-shell .chat-column[data-conversation-desk] .welcome-card-desc {
+  grid-area: 2 / 2;
+  margin: 0;
+  line-height: 1.35;
+}
+.kanna-shell .chat-column[data-conversation-desk] .welcome-card-arrow {
+  grid-area: 1 / 3 / 3 / 4;
+  color: var(--brand);
+  opacity: 1;
+  transform: none;
+}
+
+@container conversation-layout (max-width: 740px) {
+  .kanna-shell .chat-column[data-conversation-desk][data-empty="true"] {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto auto;
+    padding: 22px var(--chat-gutter) 18px;
+  }
+
+  .kanna-shell .chat-column[data-conversation-desk][data-empty="true"] > [data-chat-intro="suggestions"] {
+    grid-column: 1;
+    grid-row: 3;
+  }
+
+  .kanna-shell .chat-column[data-conversation-desk] .empty-hero-heading h2 {
+    font-size: clamp(var(--text-title), 9.3cqi, calc(3.25rem * var(--fs-ui-scale)));
+  }
+
+  .kanna-shell .chat-column[data-conversation-desk] .welcome-screen {
+    padding: 10px 12px 4px;
+  }
+
+  .kanna-shell .chat-column[data-conversation-desk] .welcome-screen-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 3px 10px;
+    padding-bottom: 7px;
+  }
+
+  .kanna-shell .chat-column[data-conversation-desk] .welcome-screen-label { font-size: var(--text-ui); }
+  .kanna-shell .chat-column[data-conversation-desk] .welcome-card {
     grid-template-rows: auto;
+    min-height: 44px;
   }
-
-  .kanna-shell .welcome-card-icon {
-    grid-area: 1 / 1;
-    align-self: center;
-  }
-
-  .kanna-shell .welcome-card-desc { display: none; }
+  .kanna-shell .chat-column[data-conversation-desk] .welcome-card-desc { display: none; }
+  .kanna-shell .chat-column[data-conversation-desk][data-empty="true"] [data-slot="composer"] textarea { min-height: 68px; }
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  .empty-hero-art {
-    scale: 1;
-    translate: 0;
-    transition:
-      scale 390ms var(--ease-spring-gentle),
-      translate 390ms var(--ease-spring-gentle),
-      opacity 360ms var(--ease-standard);
-  }
-
-  @starting-style {
-    .empty-hero-art {
-      opacity: 0.45;
-      translate: 0 7px;
-    }
-  }
-
-  .kanna-shell .chat-column:has([data-slot="composer"]:focus-within) .empty-hero-art {
-    scale: 1.026;
-    translate: 0 -4px;
-  }
-}
-
-@media (max-height: 720px) {
-  .kanna-shell .empty-hero-copy > h2 {
-    --text-cover-title: clamp(
-      calc(2rem * var(--fs-ui-scale)),
-      calc(5.25cqi * var(--fs-ui-scale)),
-      calc(3rem * var(--fs-ui-scale))
-    );
-  }
-
-  .kanna-shell .empty-hero-copy > p,
-  .kanna-shell .empty-hero-copy .empty-context {
-    margin-top: 9px;
-  }
+@media (max-height: 520px) {
+  .kanna-shell .chat-column[data-conversation-desk][data-empty="true"] { padding-block: 14px; }
+  .kanna-shell .chat-column[data-conversation-desk][data-empty="true"] [data-slot="composer"] textarea { min-height: 50px; }
+  .kanna-shell .chat-column[data-conversation-desk] .welcome-screen { padding-block: 10px 4px; }
+  .kanna-shell .chat-column[data-conversation-desk] .welcome-screen-head { padding-bottom: 8px; }
+  .kanna-shell .chat-column[data-conversation-desk] .welcome-screen-label { font-size: var(--text-subtitle); }
+  .kanna-shell .chat-column[data-conversation-desk] .welcome-card { min-height: 44px; padding-block: 5px; }
+  .kanna-shell .chat-column[data-conversation-desk] .welcome-card-desc { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 }
 
 @media (forced-colors: active) {
-  .empty-hero-art { display: none; }
+  .kanna-shell .chat-column[data-conversation-desk] .empty-hero-heading { grid-template-columns: minmax(0, 1fr); }
+  .kanna-shell .chat-column[data-conversation-desk] .empty-hero-art { display: none; }
+  .kanna-shell .chat-column[data-conversation-desk] .welcome-screen,
+  .kanna-shell .chat-column[data-conversation-desk][data-empty="true"] [data-slot="composer"] {
+    outline: 1px solid CanvasText;
+  }
 }

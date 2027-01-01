@@ -62,8 +62,8 @@ export function CompactView({ pinned, onTogglePin, onExpandFull, onCollapseOrb, 
   const hasMessages = allTurns.length > 0
   const pendingInteractions = pendingInteractionsFromTurns(allTurns)
   const pendingPlan = pendingPlanFromTurns(allTurns)
-  const dockedInteractionId = pendingInteractions[0]?.interaction.interactionId ?? null
-  const dockedPlanId = pendingPlan?.plan.planId ?? null
+  const dockedInteractionId = frontend === 'kanna' ? pendingInteractions[0]?.interaction.interactionId ?? null : null
+  const dockedPlanId = frontend === 'kanna' ? pendingPlan?.plan.planId ?? null : null
   const { sendUserResponse, sendPlanResponse, connected, isStreaming, privateMode, shellRunning } = chat
 
   const markFlag = (interactionId: string, field: 'submitted' | 'responded', value: unknown) => {
@@ -112,7 +112,12 @@ export function CompactView({ pinned, onTogglePin, onExpandFull, onCollapseOrb, 
     }
     if (payload.action === 'plan_respond') {
       const d = payload.data as { planId: string; action: 'approve' | 'modify' | 'reject'; modifiedPlan?: string }
-      return sendPlanResponse(d.planId, d.action, d.modifiedPlan)
+      if (!sendPlanResponse(d.planId, d.action, d.modifiedPlan)) return false
+      if (pendingPlan?.plan.planId === d.planId) {
+        pendingPlan.plan.status = d.action === 'approve' ? 'approved' : d.action === 'reject' ? 'rejected' : 'modified'
+        useChatStore.getState().bump()
+      }
+      return true
     }
     if (payload.action === 'undo') {
       void api.undoMessages(sessionId, 1).then((r) => { if (r.deleted_count > 0) chat.removeTurns(1) }).catch(() => {})
@@ -218,8 +223,8 @@ export function CompactView({ pinned, onTogglePin, onExpandFull, onCollapseOrb, 
         )}
       </div>
 
-      {frontend === 'kanna' && pendingInteractions.length > 0 && (
-        <div className="px-2"><PendingInteractionDock interactions={pendingInteractions} plan={pendingPlan} onAction={handleToolAction} onPlanRespond={handleToolAction} /></div>
+      {frontend === 'kanna' && (
+        <div className="px-2"><PendingInteractionDock key={sessionId} interactions={pendingInteractions} plan={pendingPlan} onAction={handleToolAction} onPlanRespond={handleToolAction} /></div>
       )}
 
       <div className="shrink-0 px-1 pb-1">

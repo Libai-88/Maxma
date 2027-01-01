@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
 import { Check, ListChecks, MessageCircleQuestion, ShieldAlert } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
@@ -28,14 +28,15 @@ function InteractionDock({
   entry,
   onAction,
   bodyRef,
-  primaryActionRef,
+  onSubmitted,
 }: {
   entry: PendingInteractionEntry
   onAction: DockAction
   bodyRef: RefObject<HTMLDivElement | null>
-  primaryActionRef: RefObject<() => void>
+  onSubmitted: () => void
 }) {
   const { interaction } = entry
+  const questionId = useId()
   const [picked, setPicked] = useState<string[]>([])
   const [answer, setAnswer] = useState('')
   const [sending, setSending] = useState(false)
@@ -59,7 +60,9 @@ function InteractionDock({
     if (result === false) {
       setSending(false)
       setSubmitError((current) => current ?? '提交失败，连接可能已断开。请恢复连接后重试。')
-    } else if (result !== true) {
+    } else if (result === true) {
+      onSubmitted()
+    } else {
       queueMicrotask(() => setSending(false))
     }
   }
@@ -69,22 +72,8 @@ function InteractionDock({
     data: { interactionId: interaction.interactionId, response },
   })
 
-  const primaryAction = () => {
-    if (approval) {
-      respond('yes')
-      return
-    }
-    if (multi) {
-      if (picked.length > 0) respond(picked)
-      return
-    }
-    if (options[0]) respond(options[0])
-    else if (answer.trim()) respond(answer.trim())
-  }
-  primaryActionRef.current = primaryAction
-
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (sending) return
+    if (sending || event.nativeEvent.isComposing || event.repeat || event.ctrlKey || event.metaKey || event.altKey) return
     if (isTypingTarget(event.target)) return
     if (!approval && !multi && /^[1-9]$/.test(event.key)) {
       const option = options[Number(event.key) - 1]
@@ -106,9 +95,11 @@ function InteractionDock({
       tabIndex={-1}
       data-slot={approval ? 'approval-dock' : 'ask-card'}
       data-interaction-id={interaction.interactionId}
+      role="group"
+      aria-labelledby={questionId}
       aria-busy={sending || undefined}
       onKeyDown={onKeyDown}
-      className="pending-dock-body outline-none"
+      className="pending-dock-body"
     >
       <header className="pending-dock-head">
         <span className={cn('pending-dock-eyebrow', approval && 'is-alert')}>
@@ -118,7 +109,7 @@ function InteractionDock({
         </span>
       </header>
 
-      <p className="pending-dock-question">{interaction.question}</p>
+      <p id={questionId} className="pending-dock-question">{interaction.question}</p>
 
       {details.length > 0 && (
         <Disclosure title="查看调用内容" className="pending-dock-details">
@@ -215,12 +206,12 @@ function PlanDock({
   entry,
   onRespond,
   bodyRef,
-  primaryActionRef,
+  onSubmitted,
 }: {
   entry: PendingPlanEntry
   onRespond: DockAction
   bodyRef: RefObject<HTMLDivElement | null>
-  primaryActionRef: RefObject<() => void>
+  onSubmitted: () => void
 }) {
   const { plan } = entry
   const [editing, setEditing] = useState(false)
@@ -248,17 +239,9 @@ function PlanDock({
       return
     }
     if (action === 'modify') setEditing(false)
-    if (ok !== true) queueMicrotask(() => setSending(false))
+    if (ok === true) onSubmitted()
+    else queueMicrotask(() => setSending(false))
   }
-
-  const primaryAction = () => {
-    if (editing) {
-      if (draft.trim()) submit('modify', draft.trim())
-      return
-    }
-    submit('approve')
-  }
-  primaryActionRef.current = primaryAction
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (sending) return
@@ -277,10 +260,11 @@ function PlanDock({
       data-slot="plan-card"
       data-status={plan.status}
       data-variant="dock"
+      role="group"
       aria-label={`执行计划，${plan.steps.length} 步`}
       aria-busy={sending || undefined}
       onKeyDown={onKeyDown}
-      className="pending-dock-body outline-none"
+      className="pending-dock-body"
     >
       <header className="pending-dock-head">
         <span className="pending-dock-eyebrow">
@@ -358,34 +342,38 @@ export function PendingInteractionDock({
   const activeInteraction = interactions[0] ?? null
   const showPlan = !activeInteraction && plan
   const queued = Math.max(0, interactions.length - (activeInteraction ? 1 : 0)) + (activeInteraction && plan ? 1 : 0)
-  const rootRef = useRef<HTMLElement>(null)
   const bodyRef = useRef<HTMLDivElement>(null)
-  const primaryActionRef = useRef<() => void>(() => {})
+  const restoreFocus = useRef(false)
+  const activeKey = activeInteraction ? `i:${activeInteraction.interaction.interactionId}` : plan ? `p:${plan.plan.planId}` : ''
 
-  const activeKey = useMemo(
-    () => activeInteraction ? `i:${activeInteraction.interaction.interactionId}` : plan ? `p:${plan.plan.planId}` : '',
-    [activeInteraction, plan],
-  )
-
-  useEffect(() => {
-    if (!activeKey) return
-    if (!isTypingTarget(document.activeElement)) bodyRef.current?.focus({ preventScroll: true })
+  useLayoutEffect(() => {
+    if (!restoreFocus.current) return
+    restoreFocus.current = false
+    if (document.activeElement !== document.body) return
+    if (activeKey) bodyRef.current?.focus()
+    else window.dispatchEvent(new Event('maxma:focus-composer'))
   }, [activeKey])
+
+  function rememberFocusAfterSubmit() {
+    const body = bodyRef.current
+    if (!body?.contains(document.activeElement)) return
+    restoreFocus.current = true
+    // Keep focus on an enabled element while the submitted controls disappear.
+    body.focus({ preventScroll: true })
+  }
 
   useEffect(() => {
     if (!activeKey) return
     const onWindowKeyDown = (event: globalThis.KeyboardEvent) => {
-      if (!(event.ctrlKey || event.metaKey)) return
+      if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return
       if (event.key !== 'Enter' && event.key !== 'NumpadEnter') return
       if (event.isComposing || event.defaultPrevented) return
       const target = event.target
-      if (target instanceof Element && target.closest('[role="dialog"], [role="alertdialog"]')) return
-      const insideDock = target instanceof Node && Boolean(rootRef.current?.contains(target))
-      const insideComposer = target instanceof Element && Boolean(target.closest('[data-slot="composer"]'))
-      if (!insideDock && !insideComposer) return
+      if (!(target instanceof HTMLTextAreaElement) || !target.closest('[data-slot="composer"]')) return
+      if (target.closest('[role="dialog"], [role="alertdialog"]')) return
       event.preventDefault()
       event.stopPropagation()
-      primaryActionRef.current()
+      bodyRef.current?.focus()
     }
     window.addEventListener('keydown', onWindowKeyDown, true)
     return () => window.removeEventListener('keydown', onWindowKeyDown, true)
@@ -395,7 +383,6 @@ export function PendingInteractionDock({
 
   return (
     <section
-      ref={rootRef}
       data-slot="pending-dock"
       aria-label="待处理事项"
       aria-live="polite"
@@ -409,7 +396,7 @@ export function PendingInteractionDock({
             entry={activeInteraction}
             onAction={onAction}
             bodyRef={bodyRef}
-            primaryActionRef={primaryActionRef}
+            onSubmitted={rememberFocusAfterSubmit}
           />
         ) : showPlan && plan ? (
           <PlanDock
@@ -417,11 +404,11 @@ export function PendingInteractionDock({
             entry={plan}
             onRespond={onPlanRespond ?? onAction}
             bodyRef={bodyRef}
-            primaryActionRef={primaryActionRef}
+            onSubmitted={rememberFocusAfterSubmit}
           />
         ) : null}
         <footer className="pending-dock-foot">
-          <span><kbd>Ctrl</kbd>/<kbd>⌘</kbd> + <kbd>Enter</kbd> 确认</span>
+          <span>从输入框按 <kbd>Ctrl</kbd>/<kbd>⌘</kbd> + <kbd>Enter</kbd> 跳到这里</span>
           {activeInteraction && activeInteraction.interaction.mode !== 'approval' && activeInteraction.interaction.mode !== 'multi_choice' && activeInteraction.interaction.options.length > 0 && (
             <span><kbd>1</kbd>–<kbd>{Math.min(activeInteraction.interaction.options.length, 9)}</kbd> 快速选择</span>
           )}

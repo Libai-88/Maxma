@@ -4,7 +4,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ExternalLink, FileText, FolderOpen, Frame, Image as ImageIcon, ImagePlus, LibraryBig, Loader2, MessageSquarePlus, Presentation, RefreshCw, Search, Trash2, X } from 'lucide-react'
+import { ChevronDown, ExternalLink, FileText, FolderOpen, Frame, Image as ImageIcon, ImagePlus, LibraryBig, Loader2, MessageSquarePlus, Presentation, RefreshCw, Search, Trash2, X } from 'lucide-react'
 
 import { api } from '@/api'
 import type { SessionMaterial, SessionMaterialIndex } from '@/api/materials'
@@ -27,6 +27,7 @@ import { deliverMaterial } from '@/lib/materialActions'
 import { subscribeMaterialAdded } from '@/lib/materialUpdates'
 import { formatDate } from '@/lib/datetime'
 import { formatBytes } from '@/lib/fileMeta'
+import { playInterfaceCue } from '@/lib/interfaceSounds'
 import { cn } from '@/lib/utils'
 import { useAssetStore } from '@/stores/assets'
 import { useSessionStore } from '@/stores/session'
@@ -55,6 +56,7 @@ const KIND_LABEL: Record<UnifiedLibraryItem['kind'], string> = {
 }
 
 const MAX_IMPORT_FILES = 20
+const libraryDate = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium' })
 
 /** 资料来源的紧凑标签：URL 取域名，非 URL 截短文本。 */
 export function materialSourceLabel(source: string): string {
@@ -124,10 +126,12 @@ function LibraryContent({ sessionId, active }: { sessionId?: string; active: boo
   const [sending, setSending] = useState<{ key: string; target: string } | null>(null)
 
   const fileRef = useRef<HTMLInputElement>(null)
+  const searchRef = useRef<HTMLInputElement>(null)
   const deliveryRef = useRef<{ key: string; target: string } | null>(null)
   const listRequest = useRef(0)
   const deletedIds = useRef(new Set<string>())
   const mounted = useRef(false)
+  const activeRef = useRef(active)
 
   const runbookEntries = useTaskRunbooksStore((state) => state.entries)
   const refCounts = useMemo(
@@ -143,8 +147,9 @@ function LibraryContent({ sessionId, active }: { sessionId?: string; active: boo
   }, [loadAssets])
 
   useEffect(() => {
+    activeRef.current = active
     if (active) deliveryRef.current = null
-    return () => { deliveryRef.current = null }
+    return () => { activeRef.current = false; deliveryRef.current = null }
   }, [active])
 
   const loadMaterials = useCallback(async (before?: string) => {
@@ -228,6 +233,17 @@ function LibraryContent({ sessionId, active }: { sessionId?: string; active: boo
 
   const busy = Boolean(sending || deletingKey || importing)
 
+  function clearSearch() {
+    setQuery('')
+    searchRef.current?.focus()
+  }
+
+  function reportActionError(message: string) {
+    if (!mounted.current) return
+    setError(message)
+    if (activeRef.current) void playInterfaceCue('interrupted')
+  }
+
   async function toggleItemPreview(item: UnifiedLibraryItem): Promise<void> {
     if (item.origin === 'asset') {
       setOpenAssetKey((current) => current === item.key ? null : item.key)
@@ -285,7 +301,7 @@ function LibraryContent({ sessionId, active }: { sessionId?: string; active: boo
         setNotice(material.kind === 'image' ? '已把图片发到对话输入框' : '已加入对话上下文，发送消息时一并提交')
       }
     } catch (reason) {
-      if (isCurrent()) setError(`无法使用这份资料：${messageOf(reason)}`)
+      if (isCurrent()) reportActionError(`无法使用这份资料：${messageOf(reason)}`)
     } finally {
       if (isCurrent()) {
         deliveryRef.current = null
@@ -319,7 +335,7 @@ function LibraryContent({ sessionId, active }: { sessionId?: string; active: boo
       setPreview((current) => current?.key === item.key ? null : current)
       setNotice('已删除本会话资料')
     } catch (reason) {
-      setError(messageOf(reason))
+      reportActionError(messageOf(reason))
     } finally {
       setDeletingKey(null)
     }
@@ -343,17 +359,17 @@ function LibraryContent({ sessionId, active }: { sessionId?: string; active: boo
     }
     setImporting(false)
     if (added > 0) setNotice(`已收藏 ${added} 张图片到资料库（跨会话可用）${list.length > selected.length ? '，超出部分已跳过' : ''}`)
-    if (failures.length > 0) setError(failures.join('；'))
+    if (failures.length > 0) reportActionError(failures.join('；'))
   }
 
   function openPath(path: string, mode: 'reveal' | 'external'): void {
     const bridge = window.maxmaDesktop
     const run = mode === 'external' ? bridge?.openPath : bridge?.revealPath
     if (!run) {
-      setError('系统打开只在 Maxma 桌面端可用')
+      reportActionError('要用系统打开这份文件，请切到 Maxma 桌面版。')
       return
     }
-    void run(path).catch((reason) => setError(messageOf(reason)))
+    void run(path).catch((reason) => reportActionError(messageOf(reason)))
   }
 
   function refreshAll(): void {
@@ -366,13 +382,9 @@ function LibraryContent({ sessionId, active }: { sessionId?: string; active: boo
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2" data-library-pane="true">
-      <header className="flex shrink-0 items-center gap-2" data-materials-sync={materialsSync ?? 'idle'}>
-        <LibraryBig className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+      <header className="flex shrink-0 flex-wrap items-center gap-2 border-b border-[var(--nd-rule)] pb-2" data-materials-sync={materialsSync ?? 'idle'}>
         <div className="min-w-0 flex-1">
-          <p className="text-ui font-medium text-foreground">资料</p>
-          <p className="truncate text-micro text-muted-foreground">
-            {scopeCounts.all} 份资料 · 本会话 {scopeCounts.session} · 已收藏 {scopeCounts.saved}
-          </p>
+          <h2 className="font-editorial text-title font-semibold text-foreground">资料</h2>
         </div>
         <Button variant="outline" size="xs" disabled={importing} onClick={() => fileRef.current?.click()}>
           {importing ? <Loader2 className="mr-1 size-3 animate-spin" /> : <ImagePlus className="mr-1 size-3" />}
@@ -408,18 +420,26 @@ function LibraryContent({ sessionId, active }: { sessionId?: string; active: boo
       <div className="relative shrink-0">
         <Search className="pointer-events-none absolute left-2 top-1/2 size-3 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
         <Input
+          ref={searchRef}
           value={query}
           onChange={(event) => setQuery(event.target.value)}
           placeholder="搜索名称、说明或来源"
           aria-label="搜索资料"
-          className="h-7 rounded-md pl-7 pr-7 text-caption"
+          className="h-9 rounded-md bg-[var(--nd-paper-sunken)] pl-7 pr-8 text-ui"
+          onKeyDown={(event) => {
+            if (event.key === 'Escape' && query && !event.nativeEvent.isComposing && event.keyCode !== 229) {
+              event.preventDefault()
+              event.stopPropagation()
+              clearSearch()
+            }
+          }}
         />
         {query && (
           <button
             type="button"
             aria-label="清空资料搜索"
             title="清空搜索"
-            onClick={() => setQuery('')}
+            onClick={clearSearch}
             className="absolute right-1.5 top-1/2 grid size-5 -translate-y-1/2 place-items-center rounded-sm text-muted-foreground hover:bg-accent hover:text-foreground"
           >
             <X className="size-3" />
@@ -427,53 +447,33 @@ function LibraryContent({ sessionId, active }: { sessionId?: string; active: boo
         )}
       </div>
 
-      <div role="tablist" aria-label="资料范围" className="flex shrink-0 items-center gap-1">
-        {SCOPE_FILTERS.map((item) => {
-          const selected = scope === item.id
-          return (
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-[var(--nd-rule)] pb-2">
+        <div role="group" aria-label="资料范围" className="flex flex-wrap items-center gap-0.5 rounded-md bg-[var(--nd-paper-sunken)] p-0.5">
+          {SCOPE_FILTERS.map((item) => (
             <button
               key={item.id}
               type="button"
-              role="tab"
-              aria-selected={selected}
+              aria-pressed={scope === item.id}
               onClick={() => setScope(item.id)}
-              className={cn(
-                'inline-flex h-7 items-center gap-1 rounded-md px-2 text-caption duration-fast',
-                selected
-                  ? 'bg-secondary font-medium text-secondary-foreground'
-                  : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground',
-              )}
+              className="inline-flex min-h-8 items-center gap-1 rounded-sm px-2 text-caption text-muted-foreground hover:text-foreground aria-pressed:bg-[var(--nd-paper)] aria-pressed:font-medium aria-pressed:text-foreground"
             >
               {item.label}
-              <span className="text-micro tabular-nums opacity-70">{scopeCounts[item.id]}</span>
+              <span className="text-micro tabular-nums text-muted-foreground">{scopeCounts[item.id]}</span>
             </button>
-          )
-        })}
+          ))}
+        </div>
+        <select
+          aria-label="资料类型"
+          className="h-8 max-w-full rounded-md border border-border bg-[var(--nd-paper)] px-2 text-caption text-foreground"
+          value={kindFilter}
+          onChange={(event) => setKindFilter(event.target.value as LibraryKindFilter)}
+        >
+          {KIND_FILTERS.map((item) => <option key={item.id} value={item.id}>{item.label} ({kindCounts[item.id]})</option>)}
+        </select>
       </div>
-
-      <div role="tablist" aria-label="资料类型" className="flex shrink-0 items-center gap-1 overflow-x-auto scrollbar-thin">
-        {KIND_FILTERS.map((item) => {
-          const selected = kindFilter === item.id
-          return (
-            <button
-              key={item.id}
-              type="button"
-              role="tab"
-              aria-selected={selected}
-              onClick={() => setKindFilter(item.id)}
-              className={cn(
-                'inline-flex h-7 shrink-0 items-center gap-1 rounded-md px-2 text-caption duration-fast',
-                selected
-                  ? 'bg-secondary font-medium text-secondary-foreground'
-                  : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground',
-              )}
-            >
-              {item.label}
-              <span className="text-micro tabular-nums opacity-70">{kindCounts[item.id]}</span>
-            </button>
-          )
-        })}
-      </div>
+      {(query.trim() || kindFilter !== 'all') && (
+        <p role="status" className="shrink-0 text-caption text-muted-foreground">匹配 {filteredItems.length} 份资料</p>
+      )}
 
       {bannerText && (
         <div role={error ? 'alert' : 'status'} className={cn(
@@ -502,9 +502,9 @@ function LibraryContent({ sessionId, active }: { sessionId?: string; active: boo
           <div className="flex h-full flex-col items-center justify-center gap-2 border-y border-dashed border-border/70 p-6 text-center">
             <LibraryBig className="size-7 text-muted-foreground" aria-hidden="true" />
             <div>
-              <p className="text-caption text-foreground">还没有资料</p>
+              <p className="text-caption text-foreground">手边还没有资料</p>
               <p className="mt-1 text-micro text-muted-foreground">
-                在文件、浏览器、画布或演示里点「收藏到资料」可跨会话复用；点「存到本会话」或让 Agent 用 material_add 存入的资料会带「本会话」标记并保留来源。
+                遇到想留着的文件或网页，就收藏到这里。图片也能直接导进来。
               </p>
             </div>
             <Button variant="outline" size="xs" disabled={importing} onClick={() => fileRef.current?.click()}>
@@ -513,8 +513,8 @@ function LibraryContent({ sessionId, active }: { sessionId?: string; active: boo
           </div>
         ) : visibleItems.length === 0 ? (
           <div className="flex flex-col items-center justify-center gap-2 py-10 text-center">
-            <p className="text-caption text-muted-foreground">没有匹配的资料</p>
-            <Button variant="ghost" size="xs" onClick={() => { setQuery(''); setScope('all'); setKindFilter('all') }}>
+            <p className="text-caption text-muted-foreground">没找到这份资料，试试换个词或放宽筛选。</p>
+            <Button variant="ghost" size="xs" onClick={() => { clearSearch(); setScope('all'); setKindFilter('all') }}>
               清除筛选
             </Button>
           </div>
@@ -528,24 +528,27 @@ function LibraryContent({ sessionId, active }: { sessionId?: string; active: boo
               const targets = asset ? assetSendTargets(asset) : null
               const canPane = item.origin === 'material' ? Boolean(sessionId) : Boolean(targets?.canvas)
               const refs = item.origin === 'material' ? (refCounts.get(item.id) ?? 0) : 0
+              const created = formatDate(item.createdAt)
+              const kindLabel = asset?.kind === 'file' && asset.url && !asset.path ? '网页链接' : KIND_LABEL[item.kind]
+              const source = item.origin === 'material' ? materialSourceLabel(item.source) : asset && assetSourceShort(asset.sourceKind)
 
               return (
                 <article
                   key={item.key}
                   ref={item === journeyItem ? journeyAssetRef : undefined}
-                  className={cn('overflow-hidden rounded-lg border bg-background', item === journeyItem ? 'border-primary' : open ? 'border-border' : 'border-border/70')}
+                  className={cn('rounded-lg border bg-[var(--nd-paper)]', item === journeyItem ? 'border-primary' : open ? 'border-[var(--nd-rule-strong)]' : 'border-[var(--nd-rule)]')}
                   data-library-journey-item={item === journeyItem || undefined}
                   data-library-scope={item.origin === 'material' ? 'session' : 'saved'}
                   {...(item.origin === 'material'
                     ? { 'data-material-id': item.id, 'data-material-refs': refs, 'data-material-source': item.source }
                     : { 'data-asset-id': item.id })}
                 >
-                  <div className="flex items-start gap-1.5 p-2">
+                  <div className="flex items-start gap-1.5 p-2.5">
                     <button
                       type="button"
                       aria-expanded={open}
                       onClick={() => void toggleItemPreview(item)}
-                      className="flex min-w-0 flex-1 items-start gap-2 text-left"
+                      className="flex min-h-9 min-w-0 flex-1 items-start gap-2 rounded-sm text-left"
                     >
                       {asset?.kind === 'image' && asset.dataUrl ? (
                         <img src={asset.dataUrl} alt="" loading="lazy" className="size-7 shrink-0 rounded-md object-cover" />
@@ -555,7 +558,7 @@ function LibraryContent({ sessionId, active }: { sessionId?: string; active: boo
                         </span>
                       )}
                       <span className="min-w-0 flex-1">
-                        <span className="block truncate text-caption font-medium text-foreground" title={item.title}>{item.title}</span>
+                        <span className="block truncate text-ui font-medium text-foreground" title={item.title}>{item.title}</span>
                         {item.origin === 'material' && item.summary && (
                           <span className="mt-0.5 block truncate text-micro text-muted-foreground" title={item.summary}>{item.summary}</span>
                         )}
@@ -564,26 +567,16 @@ function LibraryContent({ sessionId, active }: { sessionId?: string; active: boo
                             {item.origin === 'material' ? '本会话' : '已收藏'}
                           </span>
                           <span>
-                            {KIND_LABEL[item.kind]}
+                            {kindLabel}
                             {item.bytes > 0 && ` · ${formatBytes(item.bytes)}`}
-                            {' · '}{formatDate(item.createdAt)}
+                            {created && <> · <time dateTime={new Date(item.createdAt).toISOString()} title={created}>{libraryDate.format(item.createdAt)}</time></>}
                             {refs > 0 && ` · 引用 ${refs}`}
-                            {item.origin === 'material' && item.source && ` · ${materialSourceLabel(item.source)}`}
-                            {item.origin === 'asset' && asset && ` · ${assetSourceShort(asset.sourceKind)}`}
+                            {source && source !== kindLabel && !(kindLabel === '网页链接' && source === '网页') && ` · ${source}`}
                           </span>
                         </span>
                       </span>
+                      <ChevronDown className={cn('mt-1 size-3.5 shrink-0 text-muted-foreground', open && 'rotate-180')} aria-hidden />
                     </button>
-                    <Button
-                      variant="ghost"
-                      size="icon-xs"
-                      aria-label={item.origin === 'material' ? `删除材料 ${item.title}` : `从资料库移除 ${item.title}`}
-                      title={item.origin === 'material' ? '删除资料（不影响原始文件）' : '从资料库移除（不影响源文件）'}
-                      disabled={busy}
-                      onClick={() => void removeItem(item)}
-                    >
-                      {deletingKey === item.key ? <Loader2 className="size-3.5 animate-spin" /> : <Trash2 className="size-3.5" />}
-                    </Button>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-1 px-2 pb-2">
@@ -592,35 +585,33 @@ function LibraryContent({ sessionId, active }: { sessionId?: string; active: boo
                       size="xs"
                       aria-label={`加入对话：${item.title}`}
                       title="文字加入对话上下文，图片发到输入框，文件/链接作为引用"
-                      disabled={busy || (!item.asset && !sessionId)}
+                      disabled={busy || (targets ? !targets.chat : !sessionId)}
                       onClick={() => void sendItem(item, 'chat')}
                     >
                       {sending?.key === item.key && sending.target === 'chat' ? <Loader2 className="size-3 animate-spin" /> : <MessageSquarePlus className="size-3" />}
                       加入对话
                     </Button>
-                    <Button
+                    {open && canPane && <Button
                       variant="outline"
                       size="xs"
                       aria-label={`插入画布：${item.title}`}
-                      title={canPane ? undefined : '文件引用请加入对话，图片可直接插入画布'}
-                      disabled={busy || !canPane}
+                      disabled={busy}
                       onClick={() => void sendItem(item, 'canvas')}
                     >
                       {sending?.key === item.key && sending.target === 'canvas' ? <Loader2 className="size-3 animate-spin" /> : <Frame className="size-3" />}
                       插入画布
-                    </Button>
-                    <Button
+                    </Button>}
+                    {open && canPane && <Button
                       variant="outline"
                       size="xs"
                       aria-label={`插入演示：${item.title}`}
-                      title={canPane ? undefined : '文件引用请加入对话，图片可直接插入演示'}
-                      disabled={busy || !canPane}
+                      disabled={busy}
                       onClick={() => void sendItem(item, 'deck')}
                     >
                       {sending?.key === item.key && sending.target === 'deck' ? <Loader2 className="size-3 animate-spin" /> : <Presentation className="size-3" />}
                       插入演示
-                    </Button>
-                    {targets?.reveal && asset?.path && (
+                    </Button>}
+                    {open && targets?.reveal && asset?.path && (
                       <Button
                         variant="ghost"
                         size="icon-xs"
@@ -632,7 +623,7 @@ function LibraryContent({ sessionId, active }: { sessionId?: string; active: boo
                         <FolderOpen className="size-3.5" />
                       </Button>
                     )}
-                    {targets?.external && asset?.path && (
+                    {open && targets?.external && asset?.path && (
                       <Button
                         variant="ghost"
                         size="icon-xs"
@@ -642,6 +633,18 @@ function LibraryContent({ sessionId, active }: { sessionId?: string; active: boo
                         onClick={() => openPath(asset.path!, 'external')}
                       >
                         <ExternalLink className="size-3.5" />
+                      </Button>
+                    )}
+                    {open && (
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        aria-label={item.origin === 'material' ? `删除材料 ${item.title}` : `从资料库移除 ${item.title}`}
+                        title={item.origin === 'material' ? '删除资料（不影响原始文件）' : '从资料库移除（不影响源文件）'}
+                        disabled={busy}
+                        onClick={() => void removeItem(item)}
+                      >
+                        {deletingKey === item.key ? <Loader2 className="size-3.5 animate-spin" /> : <Trash2 className="size-3.5" />}
                       </Button>
                     )}
                   </div>

@@ -97,7 +97,7 @@ interface SessionState {
    * cwd=null 明确使用应用默认目录；省略/undefined 不由该入口使用。
    */
   bindWorkspace: (cwd: string | null) => Promise<WorkspaceBindResult | null>
-  switchSession: (id: string) => Promise<void>
+  switchSession: (id: string, onError?: (reason: string) => void) => Promise<void>
   deleteSession: (id: string) => Promise<void>
   batchDelete: (ids: string[]) => Promise<void>
   clearTempSessions: () => Promise<void>
@@ -354,7 +354,7 @@ export const useSessionStore = create<SessionState>()((set, get) => {
     }
   }
 
-  async function switchSession(id: string) {
+  async function switchSession(id: string, onError?: (reason: string) => void) {
     const target = get().sessions.find(s => s.session_id === id)
     if (target?.persisted) {
       try {
@@ -363,7 +363,9 @@ export const useSessionStore = create<SessionState>()((set, get) => {
         await refreshSessions()
       } catch (e) {
         log.warn('resumeSession failed:', e)
-        showError('恢复历史会话失败: ' + (e instanceof Error ? e.message : String(e)))
+        const reason = e instanceof Error ? e.message : String(e)
+        if (onError) onError(reason)
+        else showError('恢复历史会话失败: ' + reason)
         return
       }
     }

@@ -135,7 +135,7 @@ export default function CollabView() {
   }
 
   if (!sessionId) {
-    return <div className="flex h-full items-center justify-center text-ui text-muted-foreground">请选择一个会话</div>
+    return <div className="flex h-full items-center justify-center text-ui text-muted-foreground">先选一段想分享的对话</div>
   }
 
   return (
@@ -189,7 +189,7 @@ export default function CollabView() {
             </div>
             <div className="flex flex-col border-t border-[var(--nd-rule)]">
               {shares.length === 0 && (
-                <p className="border-b border-[var(--nd-rule)] py-6 text-caption text-muted-foreground">还没有分享链接。点右上角「创建分享」，把这段对话发给别人看。</p>
+                <p className="border-b border-[var(--nd-rule)] py-6 text-caption text-muted-foreground">想把这段话发给别人看？点右上角「创建分享」，拿一个链接。</p>
               )}
               {shares.map((share) => (
                 <div key={share.share_id} className="flex items-center gap-3 border-b border-[var(--nd-rule)] py-2.5">

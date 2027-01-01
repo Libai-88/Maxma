@@ -184,7 +184,7 @@ export function TasksPane({
       {empty && (
         <div className="flex flex-1 flex-col items-center justify-center gap-2 p-6 text-center">
           <ListTodo className="size-7 text-muted-foreground" />
-          <p className="text-caption text-foreground">还没有任务、阶段或待决定事项</p>
+          <p className="text-caption text-foreground">手头还没有要跟进的任务</p>
           <p className="text-micro text-muted-foreground">用 /goal 设置目标，或让 Agent 执行任务；计划、审批、提问与演示/画布的阶段会同步到这里。</p>
         </div>
       )}

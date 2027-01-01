@@ -15,11 +15,11 @@ export function generationStage(events: readonly TurnEvent[], awaitingPlan = fal
 }
 
 const stageLabel = {
-  thinking: '正在梳理你的问题',
-  searching: '正在查找资料',
-  running: '正在处理这一步',
-  writing: '正在写回复',
-  waiting: '等你回应后继续',
+  thinking: '我先理一理',
+  searching: '我去找找资料',
+  running: '我在处理这一步',
+  writing: '我在写回复',
+  waiting: '等你回一句，我再接着做',
 }
 
 export const GenerationStatus = memo(function GenerationStatus({ stage }: { stage: keyof typeof stageLabel }) {
@@ -33,11 +33,11 @@ export const GenerationStatus = memo(function GenerationStatus({ stage }: { stag
 })
 
 const interruptionMarkers = [
-  ['（连接中断，回复未完成）', '连接中断了，回复还没写完。'],
+  ['（连接中断，回复未完成）', '刚才断了一下，我还没写完。'],
   ['（发生错误，回复未完成）', '这次回复没能写完。'],
-  ['（任务超时，回复未完成）', '这次等待超时了，回复还没写完。'],
-  ['（已请求停止，后端未确认；本条回复可能仍在服务端继续）', '已请求停止，服务端尚未确认。'],
-  [LOST_STREAM_PLACEHOLDER, '回复状态还没同步，历史里可能已有结果。'],
+  ['（任务超时，回复未完成）', '等得太久了，这条回复没写完。'],
+  ['（已请求停止，后端未确认；本条回复可能仍在服务端继续）', '停止请求发出去了，还在等确认。'],
+  [LOST_STREAM_PLACEHOLDER, '这条回复还没同步，可以回历史里看看。'],
 ] as const
 
 export function readTurnReply(turn: ChatTurn) {
@@ -64,7 +64,7 @@ export function InterruptedReply({ label, hasReply, cancelled, children }: {
   return (
     <div data-generation-interruption data-slot={cancelled ? 'turn-cancelled' : undefined} className="flex w-fit max-w-full flex-wrap items-center gap-x-2 gap-y-1 rounded-md border border-[var(--nd-rule)] bg-[var(--nd-paper)] px-2.5 py-1.5 text-caption text-muted-foreground">
       <BrandMark />
-      <span>{label}{hasReply && ' 已收到的内容还在。'}</span>
+      <span>{label}{hasReply && ' 已经写出来的内容还在。'}</span>
       {children}
     </div>
   )

@@ -10,6 +10,7 @@ import { trapTabKey, useFocusReturn, usePresence } from '@/components/ui/presenc
 import { filterSessions, sessionPreview, sessionTitle, sessionWhen } from '@/lib/sessionMeta'
 import { clampCursor, moveCursor } from '@/lib/listCursor'
 import { startNewSession } from '@/lib/sessionIntent'
+import { playInterfaceCue } from '@/lib/interfaceSounds'
 import { SESSION_ROW_H, SessionArchiveRow } from './SessionArchiveRow'
 
 const SESSION_OVERSCAN = 8
@@ -30,6 +31,8 @@ export function SessionDrawer({ open, onClose }: { open: boolean; onClose: () =>
   const [query, setQuery] = useState('')
   const [cursor, setCursor] = useState(0)
   const [previewId, setPreviewId] = useState<string | null>(null)
+  const [opening, setOpening] = useState<string | null>(null)
+  const [failed, setFailed] = useState<{ session: string; reason: string } | null>(null)
   const [scrollRow, setScrollRow] = useState(0)
   const [viewportHeight, setViewportHeight] = useState(480)
   const [now, setNow] = useState(Date.now)
@@ -37,9 +40,16 @@ export function SessionDrawer({ open, onClose }: { open: boolean; onClose: () =>
   const panelRef = useRef<HTMLDivElement>(null)
   const searchRef = useRef<HTMLInputElement>(null)
   const scrollRaf = useRef(0)
+  const openingRef = useRef<string | null>(null)
+  const openRef = useRef(open)
   const id = useId()
   const { mounted, state } = usePresence(open, 200)
   useFocusReturn(open, panelRef)
+
+  useLayoutEffect(() => {
+    openRef.current = open
+    return () => { openRef.current = false }
+  }, [open])
 
   const visible = useMemo(() => filterSessions(sessions, query), [sessions, query])
   const virtual = visible.length > SESSION_WINDOW_THRESHOLD
@@ -103,6 +113,7 @@ export function SessionDrawer({ open, onClose }: { open: boolean; onClose: () =>
     setCursor(0)
     setPreviewId(null)
     setScrollRow(0)
+    setFailed(null)
     void setHistoryQuery('')
   }, [open, setHistoryQuery])
 
@@ -117,11 +128,29 @@ export function SessionDrawer({ open, onClose }: { open: boolean; onClose: () =>
   }, [cursor, open])
 
   const handleSwitch = useCallback(async (session: string) => {
+    if (openingRef.current) return
+    openingRef.current = session
+    setOpening(session)
+    setFailed((previous) => previous?.session === session ? previous : null)
     const state = useSessionStore.getState()
-    if (session !== state.sessionId) await state.switchSession(session)
-    if (useSessionStore.getState().sessionId !== session) return
-    onClose()
-    void navigate('/')
+    let reason = ''
+    try {
+      if (session !== state.sessionId) await state.switchSession(session, (message) => { reason = message })
+    } catch (error) {
+      reason = error instanceof Error ? error.message : ''
+    } finally {
+      openingRef.current = null
+      setOpening(null)
+    }
+    if (!openRef.current) return
+    if (useSessionStore.getState().sessionId === session) {
+      setFailed(null)
+      onClose()
+      void navigate('/')
+    } else {
+      setFailed({ session, reason })
+      void playInterfaceCue('interrupted')
+    }
   }, [navigate, onClose])
 
   const handleDelete = useCallback(async (session: string) => {
@@ -158,20 +187,22 @@ export function SessionDrawer({ open, onClose }: { open: boolean; onClose: () =>
         onKeyDown={(event) => {
           trapTabKey(event, panelRef.current)
           if (event.key !== 'Escape') return
+          if (event.nativeEvent.isComposing || event.keyCode === 229) return
           event.preventDefault()
           event.stopPropagation()
-          if (query) search('')
+          if (query) {
+            search('')
+            searchRef.current?.focus()
+          }
           else onClose()
         }}
       >
         <header className="session-archive-cover">
-          <div className="session-archive-art" aria-hidden="true" />
           <div className="session-archive-cover-copy">
             <h2 id={id}>会话档案</h2>
-            <p>已载入 {sessions.length} 条会话</p>
           </div>
           <div className="session-archive-cover-actions">
-            <Button size="sm" onClick={() => void handleCreate()} aria-label="新建会话"><Plus />新会话</Button>
+            <Button size="sm" disabled={Boolean(opening)} onClick={() => void handleCreate()} aria-label="新建会话"><Plus />新会话</Button>
             <Button variant="ghost" size="icon-sm" onClick={onClose} aria-label="关闭会话列表"><X /></Button>
           </div>
         </header>
@@ -210,7 +241,23 @@ export function SessionDrawer({ open, onClose }: { open: boolean; onClose: () =>
                 </Button>
               )}
             </div>
-            {query.trim() && <p className="session-archive-matches" role="status">匹配 {visible.length} 条{historyLoading ? ' · 正在搜索' : ''}</p>}
+            <div className="session-archive-index-caption">
+              <p className="session-archive-matches" role="status">
+                {opening ? '正在打开会话…' : query.trim() ? `匹配 ${visible.length} 条${historyLoading ? ' · 正在搜索' : ''}` : `这儿有 ${sessions.length} 段对话`}
+              </p>
+              <span className="session-archive-keys">↑ ↓ 浏览 · Enter 打开</span>
+            </div>
+            {failed && (
+              <div className="session-archive-error">
+                <p role="alert">
+                  「{sessionTitle(sessions.find((session) => session.session_id === failed.session))}」没打开。
+                  {failed.reason && <span className="block">{failed.reason}</span>}
+                </p>
+                <Button size="xs" variant="outline" aria-disabled={Boolean(opening)} onClick={() => void handleSwitch(failed.session)}>
+                  {opening === failed.session ? '正在重试…' : '重试'}
+                </Button>
+              </div>
+            )}
             <div
               ref={listRef}
               className="session-archive-list"
@@ -224,7 +271,7 @@ export function SessionDrawer({ open, onClose }: { open: boolean; onClose: () =>
             >
               {visible.length === 0 && (
                 <p className="session-archive-empty">
-                  {historyLoading ? '正在读取会话…' : query.trim() ? '没有匹配的会话。' : '还没有会话。'}
+                  {historyLoading ? '正在读取会话…' : query.trim() ? '没找到这段对话，换个词试试。' : '这里还空着，聊过的对话会留在这儿。'}
                 </p>
               )}
               {start > 0 && <div aria-hidden style={{ height: start * SESSION_ROW_H }} />}
@@ -235,6 +282,7 @@ export function SessionDrawer({ open, onClose }: { open: boolean; onClose: () =>
                   index={start + rowIndex}
                   selected={selected?.session_id === session.session_id}
                   current={session.session_id === sessionId}
+                  opening={session.session_id === opening}
                   now={now}
                   onPreview={setPreviewId}
                   onOpen={handleSwitch}
@@ -252,21 +300,21 @@ export function SessionDrawer({ open, onClose }: { open: boolean; onClose: () =>
             </div>
           </div>
 
-          <aside className="session-archive-preview" aria-label="会话预览">
-            {selected && (
+          {selected && (
+            <aside className="session-archive-preview" aria-label="会话预览">
               <div key={selected.session_id} className="session-archive-sheet">
                 {selectedTime !== null && <time dateTime={new Date(selectedTime).toISOString()}>{fullDate.format(selectedTime)}</time>}
                 <h3>{selectedTitle}</h3>
                 {excerpt && excerpt !== selectedTitle && <p className="session-archive-excerpt">{excerpt}</p>}
                 <div className="session-archive-sheet-foot">
                   <span>{selected.message_count ?? 0} 条消息</span>
-                  <Button variant="outline" size="sm" onClick={() => void handleSwitch(selected.session_id)}>
-                    {selected.session_id === sessionId ? '返回当前会话' : '打开会话'}<ArrowUpRight />
+                  <Button variant="outline" size="sm" aria-disabled={Boolean(opening)} onClick={() => void handleSwitch(selected.session_id)}>
+                    {selected.session_id === opening ? '正在打开…' : selected.session_id === sessionId ? '返回当前会话' : '打开会话'}<ArrowUpRight />
                   </Button>
                 </div>
               </div>
-            )}
-          </aside>
+            </aside>
+          )}
         </div>
       </div>
     </div>

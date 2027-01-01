@@ -18,6 +18,7 @@ import {
 } from 'lucide-react'
 
 import { StatusDot } from '@/components/ui/status-dot'
+import { BrandMark } from '@/components/common/BrandMark'
 import { useCapabilitiesStore } from '@/stores/capabilities'
 import { useChatStore } from '@/stores/chat'
 import { useFrontendStore } from '@/stores/frontend'
@@ -223,14 +224,10 @@ export function KannaSidebar({
             to="/"
             className="kanna-brand"
             aria-label="Maxma 首页"
+            title="Maxma 首页"
             onClick={dismissNavigation}
           >
-            <span className="kanna-brand-mark" aria-hidden="true">
-              <svg viewBox="0 0 16 16" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M3.5 12V4.5l4.5 4 4.5-4V12" />
-              </svg>
-            </span>
-            {!collapsed && <span className="kanna-brand-word">MAXMA</span>}
+            <BrandMark size={28} />
           </NavLink>
           {isMobile && (
             <button

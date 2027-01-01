@@ -133,7 +133,7 @@ export default function ShareView() {
         ) : (
           <>
             {data.messages.length === 0 && (
-              <p className="py-16 text-center text-body text-muted-foreground">该会话暂无消息</p>
+              <p className="py-16 text-center text-body text-muted-foreground">这段对话还没开始。</p>
             )}
             {data.messages.map((msg, idx) => (
               <div key={idx} className="border-b border-[var(--nd-rule)] py-4">

@@ -1,10 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
-import { Cpu } from 'lucide-react'
-
+import { useEffect, useRef } from 'react'
+import { BrandMark } from '@/components/common/BrandMark'
 import inkArtwork from '@/assets/maxma-fold-ink.webp'
 import paperArtwork from '@/assets/maxma-fold-paper.webp'
-import { getModelSelection, subscribeModelSelection, type ModelSelection } from '@/lib/modelSelection'
-import { useChatStore } from '@/stores/chat'
 
 function CoverArtwork() {
   const artwork = useRef<HTMLDivElement>(null)
@@ -72,40 +69,16 @@ function CoverArtwork() {
 export function EmptyHeroHeading({ kanna }: { kanna: boolean }) {
   if (kanna) {
     return (
-      <div className="empty-hero-heading shrink-0">
-        <CoverArtwork />
+      <header className="empty-hero-heading">
         <div className="empty-hero-copy">
-          <h2>今天，<br />想弄清楚什么？</h2>
-          <p>写下目标和约束，Maxma 会与你一起梳理。</p>
-          <EmptyContext />
+          <h2>哥们儿，你来了<span aria-hidden>。</span></h2>
+          <p><BrandMark />今天想聊点啥？手边有资料，也可以直接拖进来。</p>
         </div>
-      </div>
+        <CoverArtwork />
+      </header>
     )
   }
   return (
-    <h2 className="mx-auto mb-5 w-[calc(100%-2rem)] max-w-[min(960px,calc(100%-2rem))] shrink-0 text-left font-heading text-title font-semibold tracking-[-0.01em] max-sm:text-display">今天想弄清楚什么？</h2>
-  )
-}
-
-export function EmptyContext() {
-  const availableModels = useChatStore((s) => s.availableModels)
-  const [modelSelection, setModelSelection] = useState<ModelSelection>(getModelSelection)
-  useEffect(() => subscribeModelSelection(setModelSelection), [])
-
-  const model = availableModels.find(
-    (item) => item.provider === modelSelection.providerId && item.name === modelSelection.modelName,
-  ) ?? (!modelSelection.providerId ? availableModels[0] : undefined)
-  const rawLabel = model ? (model.displayName || model.name) : modelSelection.modelName
-  const selectedModelLabel = rawLabel ? rawLabel.split('/').pop()?.split('::').pop() || rawLabel : ''
-
-  return (
-    <div className="empty-context">
-      {selectedModelLabel ? (
-        <span className="empty-context-item" title="当前模型">
-          <Cpu className="size-3.5 shrink-0" aria-hidden />
-          <span>{selectedModelLabel}</span>
-        </span>
-      ) : null}
-    </div>
+    <h2 className="mx-auto mb-5 w-[calc(100%-2rem)] max-w-[min(960px,calc(100%-2rem))] shrink-0 text-left font-heading text-title font-semibold tracking-[-0.01em] max-sm:text-display">哥们儿，你来了。</h2>
   )
 }

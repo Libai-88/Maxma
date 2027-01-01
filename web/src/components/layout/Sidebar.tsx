@@ -8,6 +8,7 @@ import { useChatStore } from '@/stores/chat'
 import { cn } from '@/lib/utils'
 import { focusRing, interactive } from '@/lib/ui'
 import { StatusDot } from '@/components/ui/status-dot'
+import { BrandMark } from '@/components/common/BrandMark'
 import { useScrollFade } from '@/lib/useScrollFade'
 import { useSidebarLayout } from './useSidebarLayout'
 import { useSidebarWorkspace } from './sidebarWorkspace'
@@ -111,15 +112,8 @@ function Navigation({ onToggleSessions, onOpenPalette, mode, collapsed, toggleCo
       )}
       aria-label="主导航"
     >
-      <div className={cn('flex h-12 shrink-0 items-center border-b border-[var(--nd-rule)]', collapsed ? 'justify-center px-0' : 'gap-2.5 px-4')}>
-        {/* The mark, not a placeholder square: the ink of the brand, a stroke
-            that reads as an M at 24px and as a glyph at 16px. */}
-        <div className="nd-mark flex size-7 shrink-0 items-center justify-center" title={collapsed ? 'Maxma' : undefined}>
-          <svg viewBox="0 0 16 16" className="size-3.5 text-brand" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round">
-            <path d="M3.5 12V4.5l4.5 4 4.5-4V12" />
-          </svg>
-        </div>
-        {!collapsed && <span className="font-heading text-section font-semibold tracking-[-0.02em]">Maxma</span>}
+      <div className={cn('flex h-12 shrink-0 items-center border-b border-[var(--nd-rule)]', collapsed ? 'justify-center px-0' : 'px-4')}>
+        <span role="img" aria-label="Maxma" title="Maxma"><BrandMark size={28} /></span>
       </div>
 
       <nav ref={navScrollRef} className="flex flex-col flex-1 density-stack overflow-y-auto scrollbar-thin scroll-fade px-0 py-4" aria-label="页面导航">

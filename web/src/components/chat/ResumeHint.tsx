@@ -31,7 +31,7 @@ export function ResumeHint({ kind, className, onExpire }: {
       )}
     >
       <BrandMark />
-      <span>{kind === 'draft' ? '草稿已恢复，接着写吧。' : '回到上次读到的地方。'}</span>
+      <span>{kind === 'draft' ? '草稿已恢复，接着写吧。' : '上次读到这儿，接着看吧。'}</span>
     </div>
   )
 }

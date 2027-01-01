@@ -123,7 +123,7 @@ export function ProjectAssetsPane({ projectId, tasks, onNotice }: {
         </div>
       ) : assets.length === 0 ? (
         <div className="border-y border-[var(--nd-rule)] py-8 text-meta text-muted-foreground">
-          还没有资产。添加工作区里的文件，或让任务生成产物后再引用。
+          项目资料还空着。可以从工作区加文件，也可以等任务做完，把成果收进来。
         </div>
       ) : (
         <ul className="border-t border-[var(--nd-rule)]">

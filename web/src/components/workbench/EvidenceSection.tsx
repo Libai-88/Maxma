@@ -225,7 +225,7 @@ export function EvidenceSection({ sessionId, active, children }: { sessionId: st
         {filter && <Button variant="ghost" size="sm" onClick={() => setFilter(null)}>查看全部结论</Button>}
         {error && <p role="alert" className="px-2 py-1 text-caption text-destructive">{error}</p>}
         {shown.length === 0 && <p className="p-3 text-caption text-muted-foreground">
-          {loading ? '正在加载结论…' : filter ? '当前没有待重查的结论。' : '暂无结论。让 Pi 根据工作区资料生成可核验的结论。'}
+          {loading ? '正在加载结论…' : filter ? '眼下没有需要再核对的结论。' : '这里还没有结论。可以请 Pi 先读读资料，写下结论和出处。'}
         </p>}
         {shown.map((claim) => {
           const status = pending(claim) ? '待重查' : claim.confirmed ? '已核对' : claim.references.length ? '待核对' : '缺少可定位证据'

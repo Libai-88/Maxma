@@ -38,7 +38,7 @@ export function CoworkProjectsRail({ projects, tasks, projectId, onSelectProject
         </button>
 
         {projects.length === 0 && !loading ? (
-          <p className="px-4 py-4 text-caption leading-relaxed text-muted-foreground">还没有项目。建一个把资料、任务和定时收在一起。</p>
+          <p className="px-4 py-4 text-caption leading-relaxed text-muted-foreground">先建个项目吧，相关的资料、任务和定时安排都能放在一起。</p>
         ) : (
           <div>
             {projects.map((project) => {

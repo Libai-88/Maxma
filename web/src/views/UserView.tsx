@@ -79,7 +79,7 @@ export default function UserView() {
     <PageFrame width="reading">
       <PageHeader
         title="用户"
-        description="维护你的称呼、偏好与背景信息，供后续对话参考。"
+        description="你希望我怎么称呼你、有什么习惯、正在忙什么？可以记在这儿，以后聊起来更省事。"
         actions={
           <>
             {USER_TEMPLATES.map((t) => (
@@ -91,7 +91,7 @@ export default function UserView() {
 
       <PageSection
         title="档案内容"
-        description="建议写称呼 / 身份、偏好、正在做的事与禁忌；用 Markdown 书写，修改后记得保存。"
+        description="写你愿意让我知道的就好，支持 Markdown。写完记得保存。"
         actions={<span className="nd-meta">{content === saved ? '与已保存版本一致' : '有未保存的修改'}</span>}
       >
         {loading ? (

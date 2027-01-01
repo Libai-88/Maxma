@@ -798,8 +798,8 @@ export function FilesPane({ sessionId, visible }: WorkbenchPaneProps) {
       <div className="flex flex-1 flex-col items-center justify-center gap-3 border-y border-dashed border-[var(--nd-rule)] p-6 text-center">
         <FolderOpen className="size-7 text-muted-foreground" />
         <div>
-          <p className="text-caption text-foreground">还没有工作区</p>
-          <p className="mt-1 text-micro text-muted-foreground">选择一个本地文件夹后，就能在这里浏览文件；不会把整台机器的路径自动暴露给 Agent。</p>
+          <p className="text-caption text-foreground">先选个文件夹吧</p>
+          <p className="mt-1 text-micro text-muted-foreground">把这次要用的文件夹打开，就能在这里翻看里面的文件。你只需要选这次要用的地方。</p>
         </div>
         {error && <p className="text-micro text-destructive">{error}</p>}
         <Button size="sm" onClick={() => void chooseRoot()}><FolderPlus className="mr-1 size-3.5" />选择文件夹</Button>

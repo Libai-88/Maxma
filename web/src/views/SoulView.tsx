@@ -81,7 +81,7 @@ export default function SoulView() {
       <header className="mb-5 border-b border-[var(--nd-rule-strong)] pb-4">
         <span className="nd-eyebrow">角色设定</span>
         <h2 className="nd-title">角色设定</h2>
-        <p className="nd-prose mt-1 max-w-[64ch]">人设与语气主体。切换后对新会话生效。</p>
+        <p className="nd-prose mt-1 max-w-[64ch]">想让 Maxma 怎么跟你说话？挑个合适的角色，下次新开对话就会用上。</p>
       </header>
 
       {loading ? (

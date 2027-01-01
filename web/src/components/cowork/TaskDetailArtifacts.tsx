@@ -34,7 +34,7 @@ export function ArtifactsList({ artifacts, taskId, taskTitle, sourceSessionId, o
 }) {
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
   if (artifacts.length === 0) {
-    return <p className="px-4 py-6 text-ui text-muted-foreground">还没有交付物。产物只会落在任务 staging 目录。</p>
+    return <p className="px-4 py-6 text-ui text-muted-foreground">成果还没交过来。做好后会先放进这个任务的暂存目录。</p>
   }
   const groups = new Map<string, CoworkArtifact[]>()
   for (const artifact of artifacts) {

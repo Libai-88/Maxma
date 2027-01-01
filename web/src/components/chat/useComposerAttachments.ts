@@ -39,9 +39,10 @@ export interface UseComposerAttachmentsOptions {
   sessionId: string | undefined
   setText: React.Dispatch<React.SetStateAction<string>>
   onNotice: (message: string) => void
+  onStarter: (text: string) => void
 }
 
-export function useComposerAttachments({ sessionId, setText, onNotice }: UseComposerAttachmentsOptions) {
+export function useComposerAttachments({ sessionId, setText, onNotice, onStarter }: UseComposerAttachmentsOptions) {
   const [refs, setRefs] = useState<ParsedRef[]>([])
   const [pending, setPending] = useState<PendingAttachment[]>([])
   const [refMeta] = useState(() => new WeakMap<ParsedRef, RefMeta>())
@@ -190,6 +191,10 @@ export function useComposerAttachments({ sessionId, setText, onNotice }: UseComp
       const detail = (event as CustomEvent<{ text?: unknown; sessionId?: unknown; source?: unknown }>).detail
       if (!detail || typeof detail.text !== 'string') return
       if (!matchesComposerSession(detail.sessionId, sessionId)) return
+      if (detail.source === 'starter') {
+        onStarter(detail.text)
+        return
+      }
       setText((prev) => (prev ? `${prev}\n${detail.text}` : detail.text as string))
       if (detail.source === 'queue') notifyRef.current('排队内容已放回输入框')
       else if (detail.source === 'next-prompt') notifyRef.current('已填到输入框，可改完再发')
@@ -197,7 +202,7 @@ export function useComposerAttachments({ sessionId, setText, onNotice }: UseComp
     }
     window.addEventListener('maxma:append-composer', handler)
     return () => window.removeEventListener('maxma:append-composer', handler)
-  }, [sessionId, setText])
+  }, [onStarter, sessionId, setText])
 
   const addPathRefs = useCallback(async (kind: 'file' | 'folder'): Promise<string> => {
     const scope = uploadScope.current

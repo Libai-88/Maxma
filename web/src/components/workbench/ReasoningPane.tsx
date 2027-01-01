@@ -23,5 +23,5 @@ export function ReasoningPane({ allTurns }: WorkbenchPaneProps) {
       </div>,
     ]
   }))
-  return <div className="text-muted-foreground">{entries.length ? entries : <p className="p-3 text-meta">当前会话暂无推理记录</p>}</div>
+  return <div className="text-muted-foreground">{entries.length ? entries : <p className="p-3 text-meta">这段对话还没有可查看的推理记录。</p>}</div>
 }

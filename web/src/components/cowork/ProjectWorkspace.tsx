@@ -73,7 +73,7 @@ export function ProjectWorkspace({ project, tasks, tab, onTabChange, onProjectUp
             </div>
             <h1 className="nd-title-sm mt-1.5 truncate text-foreground">{project.title}</h1>
             <p className="mt-1.5 line-clamp-2 max-w-[68ch] text-meta leading-relaxed text-muted-foreground">
-              {project.instructions.trim() || '还没有项目指令；在设置里补上引用与交付约束。'}
+              {project.instructions.trim() || '还没写好这个项目的约定。可以去设置说说资料怎么引用、成果怎么交。'}
             </p>
             <p className="mt-2 font-mono text-micro text-muted-foreground">
               {roots.length > 0 ? `${roots.length} 个工作区根` : '未绑定工作区根'} · {project.data_policy === 'cloud' ? '允许云端模型（发送前确认）' : '仅本地模型 · 0 云端请求'}

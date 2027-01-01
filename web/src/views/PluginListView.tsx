@@ -150,7 +150,7 @@ export default function PluginListView() {
     <PageFrame>
       <PageHeader
         title="插件"
-        description="启用、配置或卸载 Maxma 插件。"
+        description="想多装点本领，或收起暂时用不到的插件？来这里。"
       />
 
       <PluginRestartNotice restartRequired={store.restartRequired} />

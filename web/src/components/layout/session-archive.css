@@ -36,30 +36,14 @@
 .session-archive-cover {
   position: relative;
   display: flex;
-  min-height: 112px;
+  min-height: 74px;
   flex: none;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 18px 22px;
-  overflow: hidden;
-  isolation: isolate;
+  padding: 14px 20px;
   border-bottom: 1px solid var(--nd-rule-strong);
-  background: radial-gradient(ellipse at 66% 28%, var(--nd-brand-wash), transparent 72%);
-}
-
-.session-archive-art {
-  position: absolute;
-  z-index: -1;
-  inset: -30px 120px -36px auto;
-  width: min(50%, 360px);
-  background: url('../../assets/maxma-fold-paper.webp') center / contain no-repeat;
-  opacity: 0.54;
-  pointer-events: none;
-}
-
-.dark .session-archive-art {
-  background-image: url('../../assets/maxma-fold-ink.webp');
+  background: var(--nd-paper);
 }
 
 .session-archive-cover-copy { min-width: 0; }
@@ -67,16 +51,10 @@
 .session-archive-cover h2 {
   margin: 0;
   font-family: var(--font-editorial);
-  font-size: var(--text-display);
+  font-size: var(--text-title);
   font-weight: 600;
   letter-spacing: -0.045em;
   line-height: 1.08;
-}
-
-.session-archive-cover p {
-  margin: 6px 0 0;
-  color: var(--nd-quiet);
-  font-size: var(--text-caption);
 }
 
 .session-archive-cover-actions {
@@ -99,6 +77,8 @@
   min-height: 0;
   flex-direction: column;
 }
+
+.session-archive-index:only-child { grid-column: 1 / -1; }
 
 .session-archive-search {
   display: flex;
@@ -138,7 +118,42 @@
 .session-archive-search label:focus-within > svg { color: var(--brand); }
 .session-archive-search input::placeholder { color: var(--nd-quiet); }
 
-.session-archive-matches,
+.session-archive-index-caption {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 2px 12px;
+  padding: 4px 17px 8px;
+  color: var(--nd-quiet);
+  font-size: var(--text-caption);
+}
+
+.session-archive-matches { margin: 0; }
+
+.session-archive-keys {
+  line-height: 1.45;
+  white-space: nowrap;
+}
+
+.session-archive-error {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  justify-content: space-between;
+  margin: 0 16px 8px;
+  padding: 6px 8px;
+  border-inline-start: 2px solid var(--destructive);
+  color: var(--destructive);
+  font-size: var(--text-caption);
+}
+
+.session-archive-error p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
 .session-archive-empty {
   margin: 0;
   padding: 6px 17px 8px;
@@ -247,7 +262,6 @@
 
 .session-archive-sheet {
   display: grid;
-  min-height: 191px;
   align-content: start;
   gap: 10px;
   padding: 17px;
@@ -301,11 +315,48 @@
 }
 
 @container session-archive (max-width: 580px) {
-  .session-archive-body { grid-template-columns: minmax(0, 1fr); }
-  .session-archive-preview { display: none; }
-  .session-archive-cover { min-height: 88px; padding: 14px 16px; }
-  .session-archive-cover h2 { font-size: var(--text-title); }
-  .session-archive-art { right: 76px; opacity: 0.42; }
+  .session-archive-body {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
+  }
+  .session-archive-cover { min-height: 62px; padding: 10px 16px; }
+  .session-archive-preview {
+    padding: 10px 16px;
+    border-block-start: 1px solid var(--nd-rule-strong);
+    border-inline-start: 0;
+  }
+  .session-archive-sheet {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 4px 10px;
+    padding: 0;
+    border: 0;
+    background: none;
+  }
+  .session-archive-sheet h3 {
+    order: -2;
+    font-size: var(--text-ui);
+    text-wrap: wrap;
+    -webkit-line-clamp: 2;
+  }
+  .session-archive-sheet time { display: none; }
+  .session-archive-excerpt {
+    grid-column: 1 / -1;
+    font-size: var(--text-caption);
+    -webkit-line-clamp: 2;
+  }
+  .session-archive-sheet-foot {
+    order: -1;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+  .session-archive-sheet-foot > span { display: none; }
+}
+
+@media (max-height: 450px) {
+  .session-archive-preview { padding-block: 6px; }
+  .session-archive-excerpt { display: none; }
 }
 
 @media (max-width: 900px) {
@@ -317,6 +368,7 @@
 
 @media (hover: none) {
   .session-archive-delete { opacity: 1; }
+  .session-archive-keys { display: none; }
 }
 
 @media (prefers-reduced-motion: no-preference) {

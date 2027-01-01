@@ -6,6 +6,7 @@ import type { ModelInfo } from '@/types/chat'
 import type { ParsedRef } from '@/utils/references'
 import { safeCopyText } from '@/lib/clipboard'
 import { readDraft, writeDraft } from '@/lib/composerDraft'
+import { playInterfaceCue } from '@/lib/interfaceSounds'
 import { api } from '@/api'
 import { useSetting } from '@/hooks/useSetting'
 import { Paperclip, Mic } from 'lucide-react'
@@ -97,6 +98,8 @@ export const ChatInput = memo(function ChatInput(props: ChatInputProps) {
   // 那时 sessionId 不会"变化"，只靠下面的切换 effect 会把刷新后的草稿读丢。
   const [text, setText] = useState(() => (draftEnabled ? readDraft(sessionId) : ''))
   const [restoredDraft, setRestoredDraft] = useState(() => /\S/.test(text) ? text : '')
+  const [starterInsertion, setStarterInsertion] = useState<{ before: string; after: string } | null>(null)
+  const composerRef = useRef<HTMLDivElement>(null)
   const [notice, setNotice] = useState('')
   // EXT-UI-002：扩展 set_editor_text 预填输入框。输入框可能比事件晚挂载，
   // 所以文本先存 store，挂载/切会话后在这里取走（取后清空，避免覆盖用户输入）。
@@ -131,6 +134,7 @@ export const ChatInput = memo(function ChatInput(props: ChatInputProps) {
     const draft = draftEnabled ? readDraft(sessionId) : ''
     setText(draft)
     setRestoredDraft(/\S/.test(draft) ? draft : '')
+    setStarterInsertion(null)
     setNotice('')
   }, [draftEnabled, sessionId])
   useEffect(() => {
@@ -144,6 +148,34 @@ export const ChatInput = memo(function ChatInput(props: ChatInputProps) {
       if (draftEnabled) writeDraft(sessionId, textRef.current)
     }
   }, [draftEnabled, sessionId])
+
+  const focusDraftEnd = useCallback((expected: string) => {
+    const editor = composerRef.current?.querySelector<HTMLTextAreaElement>('[data-slot="composer"] textarea')
+    if (!editor) return
+    editor.focus()
+    requestAnimationFrame(() => {
+      if (document.activeElement === editor && editor.value === expected) {
+        editor.setSelectionRange(expected.length, expected.length)
+      }
+    })
+  }, [])
+
+  const insertStarter = useCallback((message: string) => {
+    if (!props.landing || !message) return
+    const before = textRef.current
+    if (before === message || before.endsWith(`\n\n${message}`)) {
+      focusDraftEnd(before)
+      return
+    }
+    const separator = !before || before.endsWith('\n\n') ? '' : before.endsWith('\n') ? '\n' : '\n\n'
+    const after = before + separator + message
+    textRef.current = after
+    setText(after)
+    setRestoredDraft('')
+    setStarterInsertion({ before, after })
+    focusDraftEnd(after)
+    void playInterfaceCue('starter')
+  }, [focusDraftEnd, props.landing])
   const [attachMenu, setAttachMenu] = useState(false)
   const [stickerOpen, setStickerOpen] = useState(false)
   const [stickerManagerOpen, setStickerManagerOpen] = useState(false)
@@ -171,7 +203,7 @@ export const ChatInput = memo(function ChatInput(props: ChatInputProps) {
   const [slashOpen, setSlashOpen] = useState(false)
   const [slashFilter, setSlashFilter] = useState('')
   const [slashActive, setSlashActive] = useState(0)
-  const attachments = useComposerAttachments({ sessionId, setText, onNotice: setNotice })
+  const attachments = useComposerAttachments({ sessionId, setText, onNotice: setNotice, onStarter: insertStarter })
   /** hook 返回「需要提示给用户的话」，空串表示无事发生。 */
   const tip = async (pending: Promise<string> | string) => {
     const message = await pending
@@ -632,11 +664,28 @@ export const ChatInput = memo(function ChatInput(props: ChatInputProps) {
           </div>
         </div>
       )}
-      <div className="chat-input-inner relative mx-auto w-full">
+      <div ref={composerRef} className="chat-input-inner relative mx-auto w-full">
         {draftEnabled && restoredDraft && text === restoredDraft && pendingEditorText === null && (
           <ResumeHint key={sessionId} kind="draft" className="mb-1.5" />
         )}
         <FileJourneyActions sessionId={sessionId} />
+        {props.landing && starterInsertion && text === starterInsertion.after && (
+          <div className="mb-1.5 flex items-center justify-between gap-2 px-1 text-caption text-muted-foreground">
+            <span role="status">已经放进草稿了</span>
+            <button
+              type="button"
+              className="rounded-sm px-1.5 py-1 text-foreground underline decoration-[var(--nd-rule-strong)] underline-offset-2"
+              onClick={() => {
+                textRef.current = starterInsertion.before
+                setText(starterInsertion.before)
+                setStarterInsertion(null)
+                focusDraftEnd(starterInsertion.before)
+              }}
+            >
+              撤销添加
+            </button>
+          </div>
+        )}
         <Presence open={attachMenu} duration={160} className="composer-popover-presence">
           <AttachMenu
             onPickImage={() => { setAttachMenu(false); fileRef.current?.click() }}
@@ -687,6 +736,7 @@ export const ChatInput = memo(function ChatInput(props: ChatInputProps) {
           value={text}
           onValueChange={(next) => {
             if (restoredDraft) setRestoredDraft('')
+            if (starterInsertion) setStarterInsertion(null)
             setText(next)
             if (next.startsWith('/')) {
               setSlashOpen(true)
@@ -712,7 +762,7 @@ export const ChatInput = memo(function ChatInput(props: ChatInputProps) {
           sendLabel="发送消息"
           stopLabel={shellRunning ? '停止命令' : '停止生成'}
           canSubmit={canSend && connected && !shellRunning && !uploading && (hasText || allRefs.length > 0)}
-          placeholder={!connected ? '连接已断开…' : isStreaming ? '补充要求，Enter 立即调整' : props.landing ? '写下你的问题或任务…' : '输入消息…（Enter 发送，Shift+Enter 换行）'}
+          placeholder={!connected ? '连接已断开…' : isStreaming ? '补充要求，Enter 立即调整' : props.landing ? '想说什么，先写一句…' : '接着说…（Enter 发送，Shift+Enter 换行）'}
           className="bg-card"
           textareaProps={{
             'aria-label': '消息输入框',

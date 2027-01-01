@@ -307,7 +307,7 @@ function SpecimenContent({ scenario }: { scenario: SpecimenScenario }) {
       <div className="specimen-empty">
         <span className="specimen-empty__mark">○</span>
         <div>
-          <strong>还没有执行记录</strong>
+          <strong>这儿还没留下操作记录</strong>
           <p>发起一次任务后，工具调用和审批会按因果顺序出现在这里。</p>
         </div>
       </div>
@@ -459,7 +459,7 @@ export default function AppearanceView() {
     <PageFrame>
       <PageHeader
         title="外观"
-        description="先挑一套合眼缘的主题，再慢慢调字号、密度与材质。改动只保存在本机。"
+        description="先挑一套顺眼的，再把字调到舒服的大小。这些改动只存在你这台机器上。"
         actions={
           <>
             <Button nativeButton={false} variant="ghost" size="sm" render={<Link to="/settings" />}>设置</Button>

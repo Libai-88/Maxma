@@ -31,7 +31,7 @@ export default function ProvidersView() {
     <PageFrame>
       <PageHeader
         title="模型"
-        description={current || selected ? '当前模型 · ' + currentName + '（' + (current?.providerLabel || selected?.label || providerId) + '）' : '在对话输入框下方选择模型。'}
+        description={current || selected ? '当前模型 · ' + currentName + '（' + (current?.providerLabel || selected?.label || providerId) + '）' : '想换个模型？在输入框下面就能选。'}
         actions={
           <>
             {!page.loading ? <span className="nd-meta">{page.providers.length} 个渠道 · {page.pluginModels.length} 个插件模型</span> : null}
@@ -46,7 +46,7 @@ export default function ProvidersView() {
         <>
           <PageSection
             title="已接入渠道"
-            description="渠道按优先级参与路由；关闭只会停用，不会删除配置。"
+            description="有多个渠道时，排在前面的先尝试。临时关掉一个，设置会留着。"
             actions={<span className="nd-meta">{page.providers.filter((p) => p.enabled !== false).length} 个启用</span>}
           >
             {page.loadError ? (

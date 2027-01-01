@@ -330,7 +330,7 @@ export default function MemoryView() {
     <PageFrame>
       <PageHeader
         title="记忆"
-        description="按人格、项目与会话三层查看记忆，以及每一条事实的真实来源。"
+        description="Maxma 记住了什么、是从哪里知道的，都可以在这里翻一翻。"
         actions={
           <>
             <Button nativeButton={false} variant="outline" size="sm" render={<Link to="/evolution" />}>偏好</Button>
@@ -456,7 +456,7 @@ export default function MemoryView() {
           <div className="memory-empty memory-empty--first">
             <div className="memory-empty__intro">
               <span className="nd-eyebrow">三层记忆账本</span>
-              <div className="nd-title-sm">还没有写入任何记忆</div>
+              <div className="nd-title-sm">这里还没记下什么</div>
               <p className="memory-empty__copy">
                 记忆只会在你明确说出“请记住……”或 Agent 调用记忆工具时写入。每条记忆都保留所属层级、分类、更新时间和能核对的来源。
               </p>
@@ -610,7 +610,7 @@ export default function MemoryView() {
               </div>
             ) : conflicts.length === 0 ? (
               <div className="memory-ledger-drawer__state">
-                <p>还没有导入或裁决记录。</p>
+                <p>还没有导入记录，也没有需要核对的决定。</p>
                 <span>发生记忆合并或冲突处理后会出现在这里。</span>
               </div>
             ) : (

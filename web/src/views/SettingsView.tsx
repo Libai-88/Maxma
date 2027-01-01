@@ -137,7 +137,7 @@ export default function SettingsView() {
     <PageFrame className="settings-frame">
       <PageHeader
         title="设置"
-        description="按分区调整 Agent 的运行方式。改动自动保存，保存失败会恢复原值。"
+        description="按你的习惯调一调。改动会自动保存，没存成就回到原来的设置。"
         actions={
           <>
             <SettingsSaveReceipt

@@ -3,8 +3,8 @@ import { interfaceCueSamples, type InterfaceCue } from '../src/lib/interfaceSoun
 import { coworkNoticeCue, type CoworkNotice } from '../src/utils/coworkNotify'
 
 describe('短提示音', () => {
-  test('四种提示音有实际信号、衰减尾部与温和峰值', () => {
-    const waves = (['resume', 'attention', 'interrupted', 'delivery'] as InterfaceCue[]).map((cue) => {
+  test('五种提示音有实际信号、衰减尾部与温和峰值', () => {
+    const waves = (['resume', 'attention', 'interrupted', 'delivery', 'starter'] as InterfaceCue[]).map((cue) => {
       const samples = interfaceCueSamples(cue, 48_000)
       const peak = samples.reduce((max, value) => Math.max(max, Math.abs(value)), 0)
       expect(samples.length / 48_000).toBeLessThan(0.3)
@@ -14,7 +14,7 @@ describe('短提示音', () => {
       expect(peak).toBeLessThan(0.2)
       return samples.length
     })
-    expect(new Set(waves).size).toBe(4)
+    expect(new Set(waves).size).toBe(5)
   })
 
   test('普通完成不播放交付音，有新文件的批次和演示文稿送审才算交付', () => {

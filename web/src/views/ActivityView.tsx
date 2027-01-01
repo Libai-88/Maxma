@@ -163,7 +163,7 @@ export default function ActivityView() {
     <PageFrame className="activity-frame">
       <PageHeader
         title="活动中心"
-        description="按会话回合还原因果链，查看工具耗时、失败位置与系统事件。"
+        description="想知道刚才发生了什么？按对话往回看，哪一步花了多久、在哪儿卡住，都在这里。"
         actions={
           <>
             <span
@@ -383,7 +383,7 @@ export default function ActivityView() {
               <p className="activity-empty-title">
                 {activity.connectionState === 'connecting'
                   ? '正在建立实时连接'
-                  : activity.loadError ? '读取活动记录失败' : '还没有活动记录'}
+                  : activity.loadError ? '刚才没读到活动记录' : '还没有活动记录'}
               </p>
               <p className="activity-empty-copy">
                 {activity.connectionState === 'connecting'

@@ -202,7 +202,7 @@ export default function PrivacyView() {
     <PageFrame>
       <PageHeader
         title="隐私仪表盘"
-        description="查看本地数据位置、网络请求与清理选项。"
+        description="文件存在哪、发过哪些请求、哪些数据可以清理，都能在这儿查。"
         actions={<span className="nd-meta">本地优先 · 不上传云端</span>}
       />
 
@@ -242,7 +242,7 @@ export default function PrivacyView() {
       {!disabled && (
         <PageSection
           title="网络活动"
-          description="按事件类型聚合请求总数；需要逐条排查时，再展开最近审计日志。"
+          description="先看各类请求一共发生了多少次。想逐条核对，就打开最近的审计日志。"
           actions={<span className="nd-meta">{statsLoading ? '读取中…' : `${auditStats.total} 条记录`}</span>}
         >
           {auditStats.total === 0 ? (

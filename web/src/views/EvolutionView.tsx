@@ -149,7 +149,7 @@ export default function EvolutionView() {
     <PageFrame>
       <PageHeader
         title="行为偏好"
-        description="查看从反复要求中形成的规则，以及规则会在何时命中。"
+        description="有些事你交代过几次，Maxma 会把它们记成偏好。这里能看见它什么时候会想起。"
         actions={<Button variant="ghost" size="sm" onClick={() => void load()} disabled={loading}>{loading ? '读取中…' : '刷新'}</Button>}
       />
 
@@ -169,7 +169,7 @@ export default function EvolutionView() {
 
       <PageSection
         title="预览会带进什么"
-        description="先输入一句话，查看会命中哪些偏好、最终追加到消息末尾的内容。预览不会修改任何记录。"
+        description="随便写一句，看看 Maxma 会想起哪些偏好，又会补进什么。这里可以放心试。"
       >
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
           <Input
@@ -239,7 +239,7 @@ export default function EvolutionView() {
 
       <PageSection
         title="生效中的偏好"
-        description="只有 active 状态参与注入；可随时暂停或降低权重。"
+        description="启用的偏好才会用在对话里。你可以随时暂停，也可以让它少起点作用。"
         actions={<span className="nd-meta">{rules.length} 条生效</span>}
       >
         {loading ? (

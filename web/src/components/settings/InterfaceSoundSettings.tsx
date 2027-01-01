@@ -7,9 +7,10 @@ import {
 } from '@/lib/interfaceSounds'
 
 const rows: Array<{ key: SoundPreference; label: string; description: string }> = [
-  { key: 'resume', label: '恢复工作', description: '草稿或阅读位置确实恢复时，轻响一次。' },
-  { key: 'attention', label: '需要你处理', description: '审批、提问或需要重试的中断。关闭声音后仍可收到通知。' },
-  { key: 'delivery', label: '前台交付音', description: '在 Maxma 中工作时，新成果按批次响一次。后台由系统通知提醒。' },
+  { key: 'resume', label: '恢复工作', description: '回到上次写到或读到的地方时，轻响一声。' },
+  { key: 'starter', label: '模板加入草稿', description: '模板放进草稿时，轻响一声。' },
+  { key: 'attention', label: '需要你处理', description: '有事等你回一句，或回复、会话和资料卡住时提醒你。声音关掉后，通知照常。' },
+  { key: 'delivery', label: '前台交付音', description: '有新成果交过来时，同一批只响一声。Maxma 在后台时，用系统通知提醒你。' },
 ]
 
 export function InterfaceSoundSettings() {

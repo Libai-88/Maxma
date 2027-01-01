@@ -61,7 +61,7 @@ export function DocSearchPanel({
         </p>
       )}
       {status && status.status !== 'ready' && (
-        <p className="text-micro text-muted-foreground">还没有可用索引；先点文档索引按钮建一次。</p>
+        <p className="text-micro text-muted-foreground">先建一次文档索引，就能在这里搜正文。</p>
       )}
       {result.status === 'error' && <p role="alert" className="text-micro text-destructive">{result.message}</p>}
       {hits?.length === 0 && (

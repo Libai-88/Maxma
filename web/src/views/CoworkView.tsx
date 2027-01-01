@@ -349,7 +349,7 @@ export default function CoworkView() {
                       正在读取任务
                     </div>
                   ) : tasks.length === 0 ? (
-                    <p className="px-4 py-6 text-caption leading-relaxed text-muted-foreground">还没有任务。新建一个开始。</p>
+                    <p className="px-4 py-6 text-caption leading-relaxed text-muted-foreground">想交给 Maxma 什么活儿？先建个任务吧。</p>
                   ) : (
                     <div>
                       {tasks.map((task) => (

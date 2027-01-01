@@ -451,13 +451,13 @@ export default function HelpView() {
     <PageFrame width="reading">
       <PageHeader
         title="帮助与关于"
-        description="先核对当前接入状态，再按意图直达对应入口，最后查静态说明。"
+        description="卡在哪一步了？可以先看看连接状态，再找你要做的那件事。"
       />
 
         <PageSection
           id="setup-guide"
           title="实时接入台"
-          description="状态来自当前会话、渠道列表与能力清单；这里只读取，不会替你修改配置。"
+          description="这里显示当前会话、模型渠道和工具的状态，方便你排查。"
           actions={<span className="nd-meta">只读状态</span>}
         >
           {(capabilitiesError || providerError) && (

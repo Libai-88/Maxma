@@ -13,6 +13,7 @@ export const SessionArchiveRow = memo(function SessionArchiveRow({
   index,
   selected,
   current,
+  opening,
   now,
   onPreview,
   onOpen,
@@ -22,6 +23,7 @@ export const SessionArchiveRow = memo(function SessionArchiveRow({
   index: number
   selected: boolean
   current: boolean
+  opening: boolean
   now: number
   onPreview: (id: string) => void
   onOpen: (id: string) => Promise<void>
@@ -30,8 +32,8 @@ export const SessionArchiveRow = memo(function SessionArchiveRow({
   const id = session.session_id
   const live = useChatStore((state) => {
     const status = state.allSessionStatuses[id]
-    if (status?.isStreaming) return '生成中'
     if (status?.isAwaitingUser || status?.streamPhase === 'awaiting_user') return '等待输入'
+    if (status?.isStreaming) return '生成中'
     return ''
   })
   const { title, excerpt, time } = useMemo(() => {
@@ -56,6 +58,7 @@ export const SessionArchiveRow = memo(function SessionArchiveRow({
         className="session-archive-row-link"
         title={title}
         aria-current={current ? 'page' : undefined}
+        aria-busy={opening || undefined}
         onFocus={() => onPreview(id)}
         onClick={() => void onOpen(id)}
       >
@@ -65,10 +68,10 @@ export const SessionArchiveRow = memo(function SessionArchiveRow({
         </span>
         <span className="session-archive-row-meta">
           {when && <span>{when}</span>}
-          {live && <span className="session-archive-live">{live}</span>}
+          {opening || live || current ? <span className="session-archive-live">{opening ? '正在打开' : live || '当前会话'}</span> : null}
         </span>
       </button>
-      <Button variant="ghost" size="icon-sm" className="session-archive-delete" onClick={() => void onDelete(id)} aria-label={`删除会话 ${title}`}><Trash2 /></Button>
+      <Button variant="ghost" size="icon-sm" className="session-archive-delete" disabled={opening} onClick={() => void onDelete(id)} aria-label={`删除会话 ${title}`}><Trash2 /></Button>
     </div>
   )
 })

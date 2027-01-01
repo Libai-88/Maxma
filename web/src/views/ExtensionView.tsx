@@ -153,7 +153,7 @@ export default function ExtensionView() {
     <PageFrame>
       <PageHeader
         title="工具与扩展"
-        description="管理工具、技能、MCP 服务与用户扩展。"
+        description="在这里看看装了哪些工具和技能，也能管理 MCP 服务和你加的扩展。"
         actions={<Button variant="ghost" size="sm" onClick={() => void load()} disabled={loading}>{loading ? <RefreshCw className="size-3.5" /> : <RefreshCw className="size-3.5" />} {loading ? '刷新中…' : '刷新'}</Button>}
       />
 
@@ -239,7 +239,7 @@ export default function ExtensionView() {
           {activeTab === 'tools' && customTools.length > 0 && (
             <PageSection
               title="自定义工具"
-              description="按职责分组；搜索会同时匹配名称、描述与分类。"
+              description="记不住全名也没关系，搜用途或分类就行。"
               actions={<Input value={toolQuery} onChange={(e) => setToolQuery(e.target.value)} placeholder="搜索工具…" className="w-[220px] max-sm:w-full" aria-label="搜索自定义工具" />}
             >
               {customToolGroups.length === 0 ? (

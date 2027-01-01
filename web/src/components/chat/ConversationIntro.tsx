@@ -54,13 +54,14 @@ export function ConversationSuggestions({
   sessionId,
   show,
   launching,
+  desk,
   onStart,
-}: IntroProps & { onStart: (message: string) => void }) {
+}: IntroProps & { desk: boolean; onStart: (message: string) => void }) {
   if (!show && !launching) return null
 
   return (
     <AnimatePresence key={sessionId} initial={false} mode="popLayout">
-      {show && <IntroRegion key="suggestions" suggestions><WelcomeScreen onStart={onStart} /></IntroRegion>}
+      {show && <IntroRegion key="suggestions" suggestions><WelcomeScreen desk={desk} onStart={onStart} /></IntroRegion>}
     </AnimatePresence>
   )
 }

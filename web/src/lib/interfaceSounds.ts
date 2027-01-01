@@ -1,11 +1,11 @@
 import { safeGetItem, safeSetItem } from './storage'
 
-export type InterfaceCue = 'resume' | 'attention' | 'interrupted' | 'delivery'
+export type InterfaceCue = 'resume' | 'attention' | 'interrupted' | 'delivery' | 'starter'
 export type SoundPreference = Exclude<InterfaceCue, 'interrupted'>
 
 export const SOUND_SETTINGS_KEY = 'maxma.interface-sounds'
 export const SOUND_SETTINGS_CHANGED = 'maxma:interface-sounds-changed'
-const defaults: Record<SoundPreference, boolean> = { resume: false, attention: true, delivery: false }
+const defaults: Record<SoundPreference, boolean> = { resume: false, attention: true, delivery: false, starter: false }
 
 export function readSoundSettings(): Record<SoundPreference, boolean> {
   try {
@@ -14,6 +14,7 @@ export function readSoundSettings(): Record<SoundPreference, boolean> {
       resume: typeof value?.resume === 'boolean' ? value.resume : defaults.resume,
       attention: typeof value?.attention === 'boolean' ? value.attention : defaults.attention,
       delivery: typeof value?.delivery === 'boolean' ? value.delivery : defaults.delivery,
+      starter: typeof value?.starter === 'boolean' ? value.starter : defaults.starter,
     }
   } catch {
     return { ...defaults }
@@ -41,6 +42,7 @@ type Pulse = { start: number; duration: number; from: number; to: number; gain: 
 // 短促的纸面摩擦与轻敲。用同一组衰减和滤波轮廓区分状态。
 const cues: Record<InterfaceCue, Pulse[]> = {
   resume: [{ start: 0, duration: 0.12, from: 390, to: 320, gain: 0.11, dust: 0.78 }],
+  starter: [{ start: 0, duration: 0.095, from: 310, to: 410, gain: 0.11, dust: 0.65 }],
   attention: [{ start: 0, duration: 0.15, from: 665, to: 590, gain: 0.15, dust: 0.23 }],
   interrupted: [{ start: 0, duration: 0.21, from: 520, to: 300, gain: 0.14, dust: 0.3 }],
   delivery: [
@@ -74,21 +76,29 @@ export function interfaceCueSamples(kind: InterfaceCue, sampleRate: number): Flo
 }
 
 let context: AudioContext | undefined
-let requestedAt = -Infinity
+let lastCue: { requestedAt: number; endsAt: number; needsAttention: boolean } | undefined
 const buffers = new Map<InterfaceCue, AudioBuffer>()
 
 export async function playInterfaceCue(kind: InterfaceCue, preview = false): Promise<boolean> {
   if (typeof window === 'undefined' || !userIsPresent()) return false
-  if (!preview && !soundSettings()[kind === 'interrupted' ? 'attention' : kind]) return false
+  const preference = kind === 'interrupted' ? 'attention' : kind
+  if (!preview && !soundSettings()[preference]) return false
   if (navigator.userActivation?.hasBeenActive === false) return false
-  const requested = performance.now()
-  if (requested - requestedAt < 400) return false
-  requestedAt = requested
+  const requestedAt = performance.now()
+  const needsAttention = !preview && preference === 'attention'
+  const previous = lastCue
+  if (previous && requestedAt - previous.requestedAt < 400 && (!needsAttention || previous.needsAttention)) return false
+  // A decision or interruption can follow a routine cue without overlapping it.
+  const endsAt = previous?.endsAt ?? 0
+  const request = { requestedAt, endsAt, needsAttention }
+  lastCue = request
   try {
+    if (endsAt > requestedAt) await new Promise<void>((resolve) => window.setTimeout(resolve, Math.ceil(endsAt - requestedAt)))
     context ??= new AudioContext()
     const audio = context
     if (audio.state === 'suspended') await audio.resume()
-    if (audio.state !== 'running' || !userIsPresent() || performance.now() - requested > 700) return false
+    if (lastCue !== request || audio.state !== 'running' || !userIsPresent() || performance.now() - requestedAt > 700) return false
+    if (!preview && !soundSettings()[preference]) return false
     let buffer = buffers.get(kind)
     if (!buffer) {
       const samples = interfaceCueSamples(kind, audio.sampleRate)
@@ -100,6 +110,7 @@ export async function playInterfaceCue(kind: InterfaceCue, preview = false): Pro
     source.buffer = buffer
     source.connect(audio.destination)
     source.start()
+    request.endsAt = performance.now() + buffer.duration * 1000
     source.onended = () => source.disconnect()
     return true
   } catch {

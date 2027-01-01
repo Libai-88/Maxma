@@ -165,7 +165,7 @@ export default function CapabilitiesView() {
     <PageFrame>
       <PageHeader
         title="能力清单"
-        description="查看可用工具、模型渠道、MCP 与扩展的当前状态。"
+        description="看看 Maxma 现在能用哪些工具、模型、MCP 和扩展。"
         actions={
           <>
             {data ? <span className="nd-meta">{tools.length} 个工具 · {providers.length} 个提供商 · {mcpServers.length} 个 MCP</span> : null}
@@ -210,7 +210,7 @@ export default function CapabilitiesView() {
 
           <PageSection
             title={`工具能力${normalizedQuery ? ` · 匹配 ${filteredToolCount}` : ''}`}
-            description="按用途分组。搜索会匹配名称、标签和说明，悬停可查看详情。"
+            description="找不到就搜个关键词。想看某项的细节，把鼠标停在上面。"
             actions={
               <label className="relative block">
                 <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />

@@ -46,16 +46,16 @@ export function connectionNotice(input: ConnectionNoticeInput): ConnectionNotice
     return {
       visible: true,
       text: seconds > 0
-        ? `连接已断开，自动重连已放弃（已等 ${seconds} 秒）`
-        : '连接已断开，自动重连已放弃',
+        ? `试了几次还是没连上（已等 ${seconds} 秒）。可以再试一次。`
+        : '试了几次还是没连上，可以再试一次。',
       canRetry: true,
     }
   }
   const attempt = Math.max(0, Math.floor(input.attempts))
-  const progress = attempt > 0 ? `第 ${attempt + 1} 次尝试中` : '正在重连'
+  const progress = attempt > 0 ? `第 ${attempt + 1} 次试着接上` : '正在试着接上'
   return {
     visible: true,
-    text: seconds > 0 ? `连接已断开，${progress} · 已等 ${seconds} 秒` : `连接已断开，${progress}`,
+    text: seconds > 0 ? `刚才断开了，${progress}（已等 ${seconds} 秒）。` : `刚才断开了，${progress}。`,
     canRetry: true,
   }
 }
