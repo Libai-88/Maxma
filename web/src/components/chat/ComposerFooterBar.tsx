@@ -1,12 +1,9 @@
 import { memo } from 'react'
-import { ChevronsUpDown } from 'lucide-react'
 import { ComposerFooter, ComposerPick } from '@/components/ui/composer'
 import { ModelPick } from '@/components/chat/ModelPick'
 import { WorkspacePicker } from '@/components/chat/WorkspacePicker'
 import type { ModelInfo } from '@/types/chat'
 import { MODE_LABELS, MODE_SHORT_LABELS, useSessionPermissionMode } from '@/hooks/useSessionPermissionMode'
-import { cn } from '@/lib/utils'
-import { focusRing } from '@/lib/ui'
 
 export interface ComposerFooterBarProps {
   /** 小窗紧凑态：只留模型下拉，其余次级控件收起（渐进式披露）。 */
@@ -49,19 +46,8 @@ export const ComposerFooterBar = memo(function ComposerFooterBar(props: Composer
         thinkingOptions={thinkingOptions}
         onThinkingChange={onThinkingChange}
         onPick={onPick}
+        cycle={compact ? undefined : { disabled: !sessionId || cyclingModel, run: onCycleModel }}
       />
-      {compact ? null : (
-        <button
-          type="button"
-          aria-label="切换到下一个模型"
-          title="切换到下一个可用模型（配置了模型范围时只在范围内循环）"
-          disabled={!sessionId || cyclingModel}
-          onClick={onCycleModel}
-          className={cn('inline-flex size-7 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors duration-fast ease-standard hover:text-foreground disabled:opacity-40', focusRing)}
-        >
-          <ChevronsUpDown className={cyclingModel ? 'size-3.5 animate-pulse' : 'size-3.5'} />
-        </button>
-      )}
       {/* STATE-001：不显示的话，用户永远不知道自动路由把他发给了谁。 */}
       {!compact && routedModel && routedModel.id !== modelName ? (
         <span

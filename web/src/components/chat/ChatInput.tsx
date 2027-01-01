@@ -177,6 +177,7 @@ export const ChatInput = memo(function ChatInput(props: ChatInputProps) {
     void playInterfaceCue('starter')
   }, [focusDraftEnd, props.landing])
   const [attachMenu, setAttachMenu] = useState(false)
+  const attachTrigger = useRef<HTMLButtonElement>(null)
   const [stickerOpen, setStickerOpen] = useState(false)
   const [stickerManagerOpen, setStickerManagerOpen] = useState(false)
   const restoreStickerFocus = useRef(false)
@@ -688,6 +689,8 @@ export const ChatInput = memo(function ChatInput(props: ChatInputProps) {
         )}
         <Presence open={attachMenu} duration={160} className="composer-popover-presence">
           <AttachMenu
+            canReferenceLocal={Boolean(window.maxmaDesktop?.pickPath)}
+            onDismiss={() => { setAttachMenu(false); attachTrigger.current?.focus() }}
             onPickImage={() => { setAttachMenu(false); fileRef.current?.click() }}
             onPickFile={() => { setAttachMenu(false); void tip(attachments.addPathRefs('file')) }}
             onPickFolder={() => { setAttachMenu(false); void tip(attachments.addPathRefs('folder')) }}
@@ -788,11 +791,14 @@ export const ChatInput = memo(function ChatInput(props: ChatInputProps) {
                 aria-label="添加附件"
               />
               <button
+                ref={attachTrigger}
                 type="button"
                 className={cn('press-scale flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground', interactive, focusRing, 'hover:bg-accent hover:text-foreground disabled:opacity-50')}
                 onClick={() => setAttachMenu((v) => !v)}
                 disabled={busy}
                 aria-label="添加附件：文件、文件夹、链接或表情"
+                aria-haspopup="menu"
+                aria-expanded={attachMenu}
                 title="添加附件（也可直接拖入或粘贴文件）"
               >
                 <Paperclip className="size-4" />

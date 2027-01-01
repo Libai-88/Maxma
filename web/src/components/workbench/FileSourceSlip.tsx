@@ -25,14 +25,14 @@ export function FileSourceSlip({ journey, label, actions, detail, className, ...
   const source = [journey.root.label, ...directory].filter(Boolean).join(' / ')
   return (
     <div {...props} className={cn(
-      'flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-y border-[var(--nd-rule)] bg-[var(--nd-paper)] py-1.5 pr-2 pl-2.5',
+      'flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-s-2 border-y border-[var(--nd-rule)] border-s-[var(--nd-reference-color)] bg-[var(--nd-reference-paper)] py-1.5 pe-2 ps-2.5',
       className,
     )}>
       <div className="flex min-w-0 flex-[1_1_12rem] items-start gap-2">
         <BrandMark />
         <div className="min-w-0">
           <p className="flex min-w-0 flex-wrap items-baseline gap-x-2 text-caption">
-            <span className="shrink-0 text-muted-foreground">{label}</span>
+            <span className="shrink-0 font-medium text-[var(--nd-reference-ink)]">{label}</span>
             <span className="min-w-0 max-w-full truncate font-medium text-foreground" title={journey.file.name}>{journey.file.name}</span>
           </p>
           {(source || journey.pdfPosition) && (

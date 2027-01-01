@@ -2075,21 +2075,6 @@
   font-size: var(--text-micro);
 }
 
-.appearance-specimen__mark {
-  display: inline-grid;
-  width: 20px;
-  height: 20px;
-  place-items: center;
-  border-radius: 6px;
-  background: color-mix(in oklab, var(--brand) 15%, transparent);
-  color: var(--brand);
-  font-weight: 650;
-}
-
-.appearance-specimen__product {
-  font-weight: 600;
-}
-
 .appearance-specimen__scenario {
   margin-left: auto;
   color: var(--nd-quiet);

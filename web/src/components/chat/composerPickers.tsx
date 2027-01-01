@@ -9,6 +9,7 @@
  * 改 id 要同步改那边。
  */
 import { FileText, FolderOpen, Link2, Paperclip, Sticker, X } from 'lucide-react'
+import { useEffect, useRef } from 'react'
 
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
@@ -43,22 +44,49 @@ export function AttachMenu({
   onPickFolder,
   onAddLink,
   onPickSticker,
+  canReferenceLocal,
+  onDismiss,
 }: {
   onPickImage: () => void
   onPickFile: () => void
   onPickFolder: () => void
   onAddLink: () => void
   onPickSticker: () => void
+  canReferenceLocal: boolean
+  onDismiss: () => void
 }) {
+  const menuRef = useRef<HTMLDivElement>(null)
+  useEffect(() => { menuRef.current?.querySelector('button')?.focus() }, [])
   const items = [
-    { key: 'image', icon: Paperclip, label: '图片', run: onPickImage },
-    { key: 'file', icon: FileText, label: '文件', run: onPickFile },
-    { key: 'folder', icon: FolderOpen, label: '文件夹', run: onPickFolder },
+    { key: 'upload', icon: Paperclip, label: '上传文件或图片', run: onPickImage },
+    ...(canReferenceLocal ? [
+      { key: 'file', icon: FileText, label: '引用本地文件', run: onPickFile },
+      { key: 'folder', icon: FolderOpen, label: '引用文件夹', run: onPickFolder },
+    ] : []),
     { key: 'link', icon: Link2, label: '链接', run: onAddLink },
     { key: 'sticker', icon: Sticker, label: '表情', run: onPickSticker },
   ]
   return (
-    <div role="menu" aria-label="附件类型" className="composer-popover-panel absolute bottom-full left-0 z-30 mb-2 w-44 rounded-xl bg-popover p-2 ring-1 ring-foreground/10 shadow-popover">
+    <div
+      ref={menuRef}
+      role="menu"
+      aria-label="附件类型"
+      className="composer-popover-panel absolute bottom-full left-0 z-30 mb-2 w-48 rounded-xl bg-popover p-2 ring-1 ring-foreground/10 shadow-popover"
+      onKeyDown={(event) => {
+        if (event.nativeEvent.isComposing || event.keyCode === 229) return
+        if (event.key === 'Escape') {
+          event.preventDefault()
+          event.stopPropagation()
+          onDismiss()
+          return
+        }
+        if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return
+        const buttons = [...event.currentTarget.querySelectorAll('button')]
+        const index = buttons.findIndex((button) => button === document.activeElement)
+        event.preventDefault()
+        buttons[(index + (event.key === 'ArrowDown' ? 1 : -1) + buttons.length) % buttons.length]?.focus()
+      }}
+    >
       {items.map(({ key, icon: Icon, label, run }) => (
         <button
           key={key}

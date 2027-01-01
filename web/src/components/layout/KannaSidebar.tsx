@@ -6,7 +6,6 @@ import {
   ClipboardList,
   Cpu,
   History,
-  LayoutTemplate,
   MessageSquare,
   PanelLeftClose,
   PanelLeftOpen,
@@ -21,7 +20,6 @@ import { StatusDot } from '@/components/ui/status-dot'
 import { BrandMark } from '@/components/common/BrandMark'
 import { useCapabilitiesStore } from '@/stores/capabilities'
 import { useChatStore } from '@/stores/chat'
-import { useFrontendStore } from '@/stores/frontend'
 import { useHealthStore } from '@/stores/health'
 import { useSessionStore } from '@/stores/session'
 import { useSidebarLayout } from './useSidebarLayout'
@@ -42,12 +40,14 @@ function KannaNavRow({
   icon: Icon,
   active,
   collapsed,
+  area,
 }: {
   to: string
   label: string
   icon: typeof MessageSquare
   active: boolean
   collapsed: boolean
+  area?: 'delivery'
 }) {
   return (
     <NavLink
@@ -56,6 +56,7 @@ function KannaNavRow({
       aria-current={active ? 'page' : undefined}
       title={collapsed ? label : undefined}
       className={cn('kanna-nav-row', active && 'is-active')}
+      data-brand-area={area}
       onPointerEnter={() => { void preloadRoute(to) }}
       onFocus={() => { void preloadRoute(to) }}
       onTouchStart={() => { void preloadRoute(to) }}
@@ -86,7 +87,6 @@ export function KannaSidebar({
   const statuses = useChatStore((state) => state.allSessionStatuses)
   const capabilities = useCapabilitiesStore((state) => state.capabilities)
   const health = useHealthStore((state) => state.health)
-  const setFrontend = useFrontendStore((state) => state.setFrontend)
 
   useEffect(() => {
     setMobileOpen(false)
@@ -267,7 +267,8 @@ export function KannaSidebar({
             onClick={openPalette}
             onPointerEnter={() => { void preloadGlobalCommandPalette() }}
             onFocus={() => { void preloadGlobalCommandPalette() }}
-            aria-label="打开命令面板"
+            aria-label="搜索或跳转"
+            aria-keyshortcuts="Control+K Meta+K"
             title={collapsed ? '搜索或跳转' : undefined}
           >
             <Search className="size-3.5 shrink-0" aria-hidden />
@@ -282,11 +283,12 @@ export function KannaSidebar({
               {!collapsed && <span className="truncate">全部会话</span>}
             </button>
             {hasFeature('cowork') && (
-              <KannaNavRow to="/cowork" label="项目任务" icon={ClipboardList} active={isActive('/cowork')} collapsed={collapsed} />
+              <KannaNavRow to="/cowork" label="项目任务" icon={ClipboardList} active={isActive('/cowork')} collapsed={collapsed} area="delivery" />
             )}
             {workspace.map(({ id, label, icon: Icon, active, activate, preload }) => (
               <button
                 key={id} type="button" className={cn('kanna-nav-row', active && 'is-workspace-active')}
+                data-brand-area={id === 'files' || id === 'materials' ? 'reference' : undefined}
                 aria-label={label} aria-current={active ? 'location' : undefined} title={collapsed ? label : undefined}
                 onFocus={preload} onPointerEnter={preload}
                 onClick={() => { dismissNavigation(); activate() }}
@@ -365,21 +367,6 @@ export function KannaSidebar({
             </div>
           )}
           <KannaNavRow to="/settings" label="设置" icon={Settings2} active={isActive('/settings')} collapsed={collapsed} />
-          <button
-            type="button"
-            className="kanna-nav-row"
-            aria-label="切换到经典界面"
-            title={collapsed ? '经典界面' : undefined}
-            onClick={() => void setFrontend('classic')}
-          >
-            <LayoutTemplate className="size-4 shrink-0" aria-hidden />
-            {!collapsed && (
-              <>
-                <span className="truncate">经典界面</span>
-                <span className="kanna-short-tag">回退</span>
-              </>
-            )}
-          </button>
           {!isMobile && (
             <button
               type="button"

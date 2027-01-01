@@ -1,5 +1,5 @@
 /**
- * 主题（十套内置配色 × 浅色 / 深色）的唯一入口。
+ * 内置主题家族（浅色 / 深色）的唯一入口。
  *
  * 读写、应用与启动恢复都收在这里，组件只调用 `setTheme`。旧版本保存的
  * 两态值或已停用家族 ID 会在读取时映射到当前家族，并保留原来的明暗模式。
@@ -7,6 +7,7 @@
 
 export const THEME_FAMILY_IDS = [
   'graphite',
+  'letterpress',
   'catppuccin',
   'rosepine',
   'ayu',
@@ -42,6 +43,14 @@ export const THEME_FAMILIES: readonly ThemeFamilyMeta[] = [
     desc: '冷调石墨底与清亮蓝主色，靠明暗阶梯和发丝线建立利落的深浅层次。',
     category: 'classic',
     vibe: '百搭专注',
+  },
+  {
+    id: 'letterpress',
+    name: '蓝墨信笺',
+    en: 'Maxma Letterpress',
+    desc: '暖纸配钴蓝，深色像蓝墨水。翻找资料时认松石青，收到任务成果时认陶红。',
+    category: 'classic',
+    vibe: 'Maxma 原创配色',
   },
   {
     id: 'catppuccin',

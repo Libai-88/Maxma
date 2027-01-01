@@ -238,6 +238,13 @@ function LibraryContent({ sessionId, active }: { sessionId?: string; active: boo
     searchRef.current?.focus()
   }
 
+  const hasFilters = Boolean(query.trim() || scope !== 'all' || kindFilter !== 'all')
+  function clearFilters() {
+    setScope('all')
+    setKindFilter('all')
+    clearSearch()
+  }
+
   function reportActionError(message: string) {
     if (!mounted.current) return
     setError(message)
@@ -455,7 +462,7 @@ function LibraryContent({ sessionId, active }: { sessionId?: string; active: boo
               type="button"
               aria-pressed={scope === item.id}
               onClick={() => setScope(item.id)}
-              className="inline-flex min-h-8 items-center gap-1 rounded-sm px-2 text-caption text-muted-foreground hover:text-foreground aria-pressed:bg-[var(--nd-paper)] aria-pressed:font-medium aria-pressed:text-foreground"
+              className="inline-flex min-h-8 items-center gap-1 rounded-sm px-2 text-caption text-muted-foreground hover:text-foreground aria-pressed:bg-[var(--nd-reference-paper)] aria-pressed:font-medium aria-pressed:text-[var(--nd-reference-ink)]"
             >
               {item.label}
               <span className="text-micro tabular-nums text-muted-foreground">{scopeCounts[item.id]}</span>
@@ -471,8 +478,11 @@ function LibraryContent({ sessionId, active }: { sessionId?: string; active: boo
           {KIND_FILTERS.map((item) => <option key={item.id} value={item.id}>{item.label} ({kindCounts[item.id]})</option>)}
         </select>
       </div>
-      {(query.trim() || kindFilter !== 'all') && (
-        <p role="status" className="shrink-0 text-caption text-muted-foreground">匹配 {filteredItems.length} 份资料</p>
+      {hasFilters && (
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-1 text-caption text-muted-foreground">
+          <p role="status">匹配 {filteredItems.length} 份资料</p>
+          <Button variant="ghost" size="xs" onClick={clearFilters}>清除筛选</Button>
+        </div>
       )}
 
       {bannerText && (
@@ -514,9 +524,6 @@ function LibraryContent({ sessionId, active }: { sessionId?: string; active: boo
         ) : visibleItems.length === 0 ? (
           <div className="flex flex-col items-center justify-center gap-2 py-10 text-center">
             <p className="text-caption text-muted-foreground">没找到这份资料，试试换个词或放宽筛选。</p>
-            <Button variant="ghost" size="xs" onClick={() => { clearSearch(); setScope('all'); setKindFilter('all') }}>
-              清除筛选
-            </Button>
           </div>
         ) : (
           <div className="flex flex-col gap-1.5">
@@ -536,7 +543,7 @@ function LibraryContent({ sessionId, active }: { sessionId?: string; active: boo
                 <article
                   key={item.key}
                   ref={item === journeyItem ? journeyAssetRef : undefined}
-                  className={cn('rounded-lg border bg-[var(--nd-paper)]', item === journeyItem ? 'border-primary' : open ? 'border-[var(--nd-rule-strong)]' : 'border-[var(--nd-rule)]')}
+                  className={cn('rounded-lg border bg-[var(--nd-paper)]', item === journeyItem ? 'border-[var(--nd-reference-color)]' : open ? 'border-[var(--nd-rule-strong)]' : 'border-[var(--nd-rule)]')}
                   data-library-journey-item={item === journeyItem || undefined}
                   data-library-scope={item.origin === 'material' ? 'session' : 'saved'}
                   {...(item.origin === 'material'

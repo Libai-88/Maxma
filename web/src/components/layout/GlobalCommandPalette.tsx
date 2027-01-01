@@ -30,9 +30,8 @@ import {
 
 import { useCapabilitiesStore } from '@/stores/capabilities'
 import { useFrontendStore } from '@/stores/frontend'
-import { useFocusReturn, usePresence } from '@/components/ui/presence'
+import { trapTabKey, useFocusReturn, usePresence } from '@/components/ui/presence'
 import { useAutoAnimate } from '@formkit/auto-animate/react'
-import { moveCursor } from '@/lib/listCursor'
 import { parseRecents, pushRecent, withRecents } from '@/lib/commandRecents'
 import { focusComposer } from '@/lib/newSession'
 import { startNewSession } from '@/lib/sessionIntent'
@@ -42,6 +41,7 @@ import { buildThemeCommands, nextFamilyTheme, pickRandomTheme } from '@/lib/them
 
 /** 最近用过的命令存在本机：面板重新打开时，先给出去过的地方。 */
 const RECENTS_KEY = 'maxmahere.command-recents.v1'
+const FIRST_COMMANDS = ['new-session', 'sessions', 'chat', 'cowork', 'help']
 
 interface LauncherCommand {
   id: string
@@ -50,6 +50,7 @@ interface LauncherCommand {
   group: string
   icon: typeof Search
   feature?: string
+  keywords?: string
   run: () => void
 }
 
@@ -62,7 +63,7 @@ function ticketTone(command: LauncherCommand | undefined) {
 const PAGE_COMMANDS: Array<Omit<LauncherCommand, 'run'> & { to: string }> = [
   { id: 'chat', label: '对话', hint: '回到当前对话', group: '工作', icon: MessageSquare, to: '/' },
   { id: 'cowork', label: '项目任务', hint: '项目级任务与执行计划', group: '工作', icon: ClipboardList, to: '/cowork', feature: 'cowork' },
-  { id: 'providers', label: '模型', hint: '渠道、路由与密钥', group: '工作', icon: Cpu, to: '/providers' },
+  { id: 'providers', label: '模型', hint: '换模型或连接自己的服务', keywords: '渠道 路由 密钥 API Key', group: '工作', icon: Cpu, to: '/providers' },
   { id: 'memory', label: '记忆', hint: '人格、项目与会话事实', group: '工作', icon: Brain, to: '/memory', feature: 'memory' },
   { id: 'soul', label: '角色设定', hint: '人格档案与激活', group: '工作', icon: UserRound, to: '/soul', feature: 'memory' },
   { id: 'evolution', label: '偏好', hint: '行为规则与自进化', group: '工作', icon: Compass, to: '/evolution', feature: 'memory' },
@@ -75,7 +76,7 @@ const PAGE_COMMANDS: Array<Omit<LauncherCommand, 'run'> & { to: string }> = [
   { id: 'capabilities', label: '能力清单', hint: '系统规模与工具目录', group: '系统', icon: Layers, to: '/capabilities' },
   { id: 'privacy', label: '隐私', hint: '本地数据与审计', group: '系统', icon: Lock, to: '/privacy' },
   { id: 'settings', label: '设置', hint: '运行参数与维护', group: '系统', icon: Settings2, to: '/settings' },
-  { id: 'appearance', label: '外观', hint: '主题、密度与阅读皮肤', group: '系统', icon: Moon, to: '/appearance' },
+  { id: 'appearance', label: '外观', hint: '改颜色、字号或页面间距', keywords: '颜色主题 字体 显示 皮肤 密度', group: '系统', icon: Moon, to: '/appearance' },
   { id: 'help', label: '帮助', hint: '能力边界与对比', group: '系统', icon: HelpCircle, to: '/help' },
 ]
 
@@ -169,6 +170,7 @@ export function GlobalCommandPalette({
   const capabilities = useCapabilitiesStore((state) => state.capabilities)
   const frontend = useFrontendStore((state) => state.frontend)
   const [query, setQuery] = useState('')
+  const [browseAll, setBrowseAll] = useState(false)
   const [index, setIndex] = useState(0)
   const [recents, setRecents] = useState<string[]>(() => parseRecents(safeGetItem(RECENTS_KEY)))
   const inputRef = useRef<HTMLInputElement>(null)
@@ -180,6 +182,7 @@ export function GlobalCommandPalette({
   }, [autoListRef])
   useEffect(() => { setAutoListEnabled(!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) }, [setAutoListEnabled])
   const rootRef = useRef<HTMLDivElement>(null)
+  const dialogRef = useRef<HTMLDivElement>(null)
   const { mounted, state } = usePresence(open, 200)
   useFocusReturn(open, rootRef)
 
@@ -210,6 +213,7 @@ export function GlobalCommandPalette({
       id: 'sessions',
       label: '打开会话列表',
       hint: '浏览全部对话',
+      keywords: '聊天记录 历史 找回 归档',
       group: '快捷操作',
       icon: PanelLeft,
       run: onOpenSessions,
@@ -269,15 +273,17 @@ export function GlobalCommandPalette({
   // 输入框走紧急更新（即时上字），列表过滤走 deferredQuery 非阻塞并发渲染：消除打字时的 100ms+ 长帧。
   const deferredQuery = useDeferredValue(query)
   const normalized = deferredQuery.trim().toLowerCase()
-  const display = useMemo(() => {
-    const filtered = commands.filter((command) =>
-      `${command.label} ${command.hint} ${command.group}`.toLowerCase().includes(normalized),
-    )
-    return normalized ? filtered : withRecents(filtered, recents)
-  }, [commands, normalized, recents])
-  // 未输入关键词时按 Spotlight 习惯只挂载头部候选（默认 24 条），减少首次挂载与每次状态更新的 DOM 规模；
-  // 一旦输入关键词仍在全量 commands 中过滤，键盘索引统一基于 visibleDisplay。
-  const visibleDisplay = useMemo(() => (normalized ? display : display.slice(0, 24)), [display, normalized])
+  const visibleDisplay = useMemo(() => {
+    if (normalized) {
+      const terms = normalized.split(/\s+/)
+      return commands.filter(({ label, hint, group, keywords }) => {
+        const searchable = `${label} ${hint} ${group} ${keywords ?? ''}`.toLowerCase()
+        return terms.every((term) => searchable.includes(term))
+      })
+    }
+    const ordered = withRecents(commands, recents)
+    return browseAll ? ordered : ordered.filter(({ id }) => recents.includes(id) || FIRST_COMMANDS.includes(id))
+  }, [browseAll, commands, normalized, recents])
   const activeIndex = visibleDisplay.length ? Math.min(index, visibleDisplay.length - 1) : 0
   const selected = visibleDisplay[activeIndex]
   const SelectedIcon = selected?.icon
@@ -288,6 +294,7 @@ export function GlobalCommandPalette({
     if (!open) return
     setQuery('')
     setIndex(0)
+    setBrowseAll(false)
   }, [open])
 
   useEffect(() => {
@@ -326,14 +333,16 @@ export function GlobalCommandPalette({
       role="presentation"
     >
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
-        aria-label="全局命令面板"
+        aria-label="搜索或跳转"
         className="command-index motion-presence-pop"
         data-ticket-tone={ticketTone(selected)}
         onPointerDown={(event) => event.stopPropagation()}
         onKeyDown={(event) => {
-          if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
+          trapTabKey(event, dialogRef.current)
+          if (event.key === 'Escape' && !event.nativeEvent.isComposing && event.keyCode !== 229) {
             event.preventDefault()
             event.stopPropagation()
             onClose()
@@ -341,8 +350,8 @@ export function GlobalCommandPalette({
         }}
       >
         <header className="command-index-header">
-          <h2>命令面板</h2>
-          <button type="button" tabIndex={-1} className="command-index-close" aria-label="关闭命令面板" onClick={onClose}>
+          <h2>搜索或跳转</h2>
+          <button type="button" className="command-index-close" aria-label="关闭搜索" onClick={onClose}>
             <kbd>Esc</kbd><X className="size-4" aria-hidden />
           </button>
         </header>
@@ -360,11 +369,6 @@ export function GlobalCommandPalette({
               } else if (event.key === 'ArrowUp') {
                 event.preventDefault()
                 if (visibleDisplay.length) setIndex((activeIndex - 1 + visibleDisplay.length) % visibleDisplay.length)
-              } else if (event.key === 'Tab') {
-                // 模态面板里的 Tab 不再把人带出面板：它和 ↑↓ 一样在候选之间走。
-                // 以前 Tab 会一路跑到底下的页面，面板还开着、焦点已经跑到后面去了。
-                event.preventDefault()
-                if (visibleDisplay.length) setIndex(moveCursor(activeIndex, event.shiftKey ? -1 : 1, visibleDisplay.length))
               } else if (event.key === 'Enter') {
                 event.preventDefault()
                 if (!pendingQuery) choose(selected)
@@ -375,15 +379,16 @@ export function GlobalCommandPalette({
             aria-expanded="true"
             aria-controls="global-command-list"
             aria-activedescendant={visibleDisplay[activeIndex] ? `command-${visibleDisplay[activeIndex].id}` : undefined}
-            placeholder="搜索页面或操作…"
+            placeholder="想做什么？比如查历史、换模型"
             className="command-index-input"
           />
+          {query && <button type="button" className="command-index-close" aria-label="清空搜索" onClick={() => { setQuery(''); inputRef.current?.focus() }}><X className="size-4" aria-hidden /></button>}
         </div>
 
         <div className="command-index-body">
           <div ref={setListRefs} id="global-command-list" role="listbox" aria-label="可用命令" aria-busy={pendingQuery} className="command-index-list scrollbar-thin">
             {visibleDisplay.length === 0 ? (
-              <p className="px-3 py-8 text-center text-meta text-muted-foreground">没有匹配的页面或操作</p>
+              <p className="px-3 py-8 text-center text-meta text-muted-foreground">没找到，换个说法试试。</p>
             ) : (
               visibleGroups.map((group) => (
                 <CommandGroup
@@ -423,8 +428,13 @@ export function GlobalCommandPalette({
         </div>
 
         <div className="command-index-footer">
-          <span><kbd>↑↓</kbd> 或 <kbd>Tab</kbd> 选择 <kbd>Enter</kbd> 执行</span>
-          <span>{normalized ? `匹配 ${visibleDisplay.length} 条` : `${commands.length} 条可搜索命令`}</span>
+          <span><kbd>↑↓</kbd> 选择 <kbd>Enter</kbd> 打开</span>
+          {query.trim()
+            ? <span>{`匹配 ${visibleDisplay.length} 条`}</span>
+            : <button type="button" className="rounded px-1.5 py-1 hover:text-foreground" aria-expanded={browseAll}
+                onClick={() => { setBrowseAll((value) => !value); setIndex(0) }}>
+                {browseAll ? '只看常用' : '查看全部操作'}
+              </button>}
         </div>
       </div>
     </div>

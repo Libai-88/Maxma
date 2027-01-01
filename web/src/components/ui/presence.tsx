@@ -209,7 +209,7 @@ export function useRetainedItems<T>(
 export function trapTabKey(event: ReactKeyboardEvent<HTMLElement>, container: HTMLElement | null): void {
   if (event.key !== 'Tab' || !container) return
   const items = Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE))
-    .filter((item) => item.getClientRects().length > 0)
+    .filter((item) => item.tabIndex >= 0 && item.getClientRects().length > 0)
   if (items.length === 0) {
     event.preventDefault()
     return

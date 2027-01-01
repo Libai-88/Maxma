@@ -93,8 +93,9 @@ export function TaskHandoff({
   const previewTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const objectiveRef = useRef<HTMLTextAreaElement | null>(null)
   const titleRef = useRef<HTMLInputElement | null>(null)
+  const titleDetailsRef = useRef<HTMLDetailsElement>(null)
   const consentRef = useRef<HTMLInputElement | null>(null)
-  const workspaceInputRef = useRef<HTMLInputElement | null>(null)
+  const folderPickerRef = useRef<HTMLButtonElement | null>(null)
   const permissionFocusRef = useRef<HTMLInputElement | null>(null)
   const modelFocusRef = useRef<HTMLInputElement | null>(null)
   const panelFocusRequest = useRef<HandoffPanel | null>(null)
@@ -187,7 +188,7 @@ export function TaskHandoff({
     if (!openPanel || panelFocusRequest.current !== openPanel) return
     panelFocusRequest.current = null
     const frame = requestAnimationFrame(() => {
-      if (openPanel === 'workspace') workspaceInputRef.current?.focus()
+      if (openPanel === 'workspace') folderPickerRef.current?.focus()
       if (openPanel === 'permission') permissionFocusRef.current?.focus()
       if (openPanel === 'model') modelFocusRef.current?.focus()
     })
@@ -263,6 +264,7 @@ export function TaskHandoff({
       return
     }
     if (target === 'title') {
+      if (titleDetailsRef.current) titleDetailsRef.current.open = true
       titleRef.current?.focus()
       return
     }
@@ -310,7 +312,7 @@ export function TaskHandoff({
   }
 
   function handleRootKeyDown(event: React.KeyboardEvent<HTMLElement>): void {
-    if (event.nativeEvent.isComposing) return
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return
     if (event.key === 'Escape') {
       if (openPanel) {
         event.preventDefault()
@@ -380,32 +382,33 @@ export function TaskHandoff({
         <div className="handoff-sheet">
           <div className="handoff-writing">
             <div className="handoff-field-head">
-              <span className="handoff-kicker">交付目标</span>
-              <span className="handoff-field-note">Maxma 会先生成计划，确认后才开始执行</span>
+              <span className="handoff-kicker">你想拿到什么结果？</span>
             </div>
-            <input
-              ref={titleRef}
-              className="handoff-title-input"
-              value={title}
-              onChange={(event) => updateTitle(event.target.value)}
-              placeholder="为这项任务起个名字"
-              maxLength={200}
-              aria-label="任务标题"
-              disabled={Boolean(busyStage)}
-            />
             <textarea
               ref={objectiveRef}
               className="handoff-objective"
               value={objective}
               onChange={(event) => updateObjective(event.target.value)}
-              placeholder="说明要处理的材料、想要得到的结果，以及怎样才算完成。"
+              placeholder="比如：把三份访谈整理成一页纪要，末尾列出待确认的问题。"
               maxLength={20_000}
               aria-label="交付目标"
               disabled={Boolean(busyStage)}
             />
-            <p className="handoff-writing-note">
-              写清目标、交付物和完成标准。标题会先从首句提取，你随时可以修改。
-            </p>
+            {objective.trim() && (
+              <details ref={titleDetailsRef} className="mt-2 text-caption text-muted-foreground">
+                <summary className="cursor-pointer break-words py-1">{title.trim() ? `任务名：${title}` : '补一个任务名'}</summary>
+                <input
+                  ref={titleRef}
+                  className="handoff-title-input"
+                  value={title}
+                  onChange={(event) => updateTitle(event.target.value)}
+                  placeholder="任务名会先从目标里提取"
+                  maxLength={200}
+                  aria-label="任务标题"
+                  disabled={Boolean(busyStage)}
+                />
+              </details>
+            )}
 
             {!objective.trim() && (
               <div className="handoff-templates">
@@ -448,9 +451,15 @@ export function TaskHandoff({
                   </Button>
                 </div>
                 <div className="handoff-workspace-row">
+                  <Button ref={folderPickerRef} variant="outline" size="sm" onClick={() => void chooseFolder()} disabled={Boolean(busyStage)}>
+                    <FolderOpen aria-hidden />
+                    选择文件夹
+                  </Button>
+                </div>
+                <details className="mt-2 text-caption text-muted-foreground">
+                  <summary className="cursor-pointer">手动填写路径</summary>
                   <input
-                    ref={workspaceInputRef}
-                    className="handoff-workspace-input"
+                    className="handoff-workspace-input mt-2 w-full"
                     value={workspace}
                     onChange={(event) => {
                       setWorkspace(event.target.value)
@@ -463,11 +472,7 @@ export function TaskHandoff({
                     aria-invalid={Boolean(workspaceIssue)}
                     disabled={Boolean(busyStage)}
                   />
-                  <Button variant="outline" size="sm" onClick={() => void chooseFolder()} disabled={Boolean(busyStage)}>
-                    <FolderOpen aria-hidden />
-                    选择文件夹
-                  </Button>
-                </div>
+                </details>
                 <p
                   id="handoff-workspace-help"
                   className={workspaceInvalid ? 'handoff-field-error' : 'handoff-field-help'}
@@ -740,7 +745,7 @@ export function TaskHandoff({
                       ? '正在生成计划'
                       : busyStage === 'creating'
                         ? '正在创建任务'
-                        : '交给 Maxma'}
+                      : '生成计划'}
                   </Button>
                   <span>先生成计划，确认后执行</span>
                 </div>

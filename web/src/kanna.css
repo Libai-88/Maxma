@@ -232,6 +232,15 @@
   color: var(--foreground);
 }
 
+.kanna-nav-row.is-workspace-active[data-brand-area="reference"] {
+  background: var(--nd-reference-paper);
+  box-shadow: inset 2px 0 var(--nd-reference-color);
+}
+
+.kanna-nav-row.is-workspace-active[data-brand-area="reference"] svg {
+  color: var(--nd-reference-ink);
+}
+
 .kanna-sidebar :where(button, a):focus-visible {
   outline-offset: -2px;
 }
@@ -541,6 +550,19 @@
 
 .kanna-nav-row.is-active svg {
   color: var(--brand);
+}
+
+.kanna-nav-row.is-active[data-brand-area="delivery"] svg {
+  color: var(--nd-delivery-ink);
+}
+
+.kanna-sidebar:has(.kanna-nav-row[data-brand-area="delivery"][aria-current="page"]) .kanna-shared-pill {
+  background: color-mix(in oklab, var(--nd-delivery-color) 15%, transparent);
+  box-shadow: inset 2px 0 var(--nd-delivery-color);
+}
+
+.kanna-nav-row.is-active[data-brand-area="delivery"]:hover {
+  background: color-mix(in oklab, var(--nd-delivery-color) 8%, transparent);
 }
 
 .kanna-nav-row svg {

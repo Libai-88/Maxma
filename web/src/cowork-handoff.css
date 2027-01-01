@@ -114,7 +114,6 @@
   letter-spacing: 0.04em;
 }
 
-.handoff-field-note,
 .handoff-template-head > span:last-child {
   color: var(--nd-quiet);
   font-size: var(--text-micro);
@@ -158,7 +157,9 @@
 
 .handoff-objective {
   width: 100%;
-  min-height: clamp(11rem, 29vh, 17rem);
+  min-height: clamp(7rem, 21vh, 12rem);
+  max-height: min(42dvh, 24rem);
+  field-sizing: content;
   margin-top: 0.55rem;
   padding: 0.5rem 0;
   resize: vertical;
@@ -176,14 +177,6 @@
 .handoff-objective:focus-visible {
   outline: 2px solid color-mix(in oklab, var(--brand) 48%, transparent);
   outline-offset: 0.35rem;
-}
-
-.handoff-writing-note {
-  max-width: 68ch;
-  margin: 0.25rem 0 0;
-  color: var(--nd-quiet);
-  font-size: var(--text-meta);
-  line-height: 1.65;
 }
 
 .handoff-templates {
@@ -749,13 +742,12 @@ button.handoff-readiness:hover {
     gap: 0.25rem;
   }
 
-  .handoff-field-note,
   .handoff-template-head > span:last-child {
     text-align: left;
   }
 
   .handoff-objective {
-    min-height: 10rem;
+    min-height: 7rem;
   }
 
   .handoff-editor {

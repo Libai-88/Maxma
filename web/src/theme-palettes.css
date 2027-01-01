@@ -1,5 +1,5 @@
 /*
- * Maxma 内置主题调色板：十套家族 × 浅色 / 深色。
+ * Maxma 内置主题调色板：各家族的浅色 / 深色。
  *
  * 每一套都定义完整的语义层：纸面、浮层、边框、正文与次要文字、主色、
  * 链接、状态、代码语法、图表、撞色与 Solid Glass 材质 token。组件只读语义变量，
@@ -15,7 +15,8 @@
  * （页面 #100F0F 与卡片 #171614 几乎同色），整屏靠一条 13% 白的发丝线分隔，
  * 看起来就是一整块发灰的黑。这一套用冷中性灰阶把「页面 / 纸面 / 浮层」
  * 拉开成清楚的亮度阶梯，强调色只留一枚清亮的蓝：主色只做填充，可读强调走 --link。 */
-[data-theme="graphite-light"] {
+[data-theme="graphite-light"],
+[data-theme="letterpress-light"] {
   --color-scheme: light;
   --background: #F5F7FA;
   --foreground: #0F1218;
@@ -118,7 +119,8 @@
  * → 浮层 #1C222D（1.20:1）。旧默认暖纸是 1.03 / 1.06 / 1.15，卡片几乎沉进背景。
  * 文字三级：主文 #F2F4F8（17.7:1）、次文 #9BA6B5（7.9:1，与卡片 7.2:1）。
  * 蓝 #4F8FF7 只做填充（压字 #08101E，6.0:1）；正文里的强调走 --link #7FB1FF（8.9:1）。 */
-[data-theme="graphite-dark"] {
+[data-theme="graphite-dark"],
+[data-theme="letterpress-dark"] {
   --color-scheme: dark;
   --background: #0B0D11;
   --foreground: #F2F4F8;
@@ -213,6 +215,95 @@
   --clash-foreground: #1A1206;
   --clash-muted: oklch(0.8107 0.1271 73.9 / 14%);
   --clash-rule: oklch(0.8107 0.1271 73.9 / 45%);
+}
+
+/* 蓝墨信笺。材质与灰阶主题共用，纸色、墨色和色彩角色单独指定。 */
+[data-theme="letterpress-light"] {
+  --background: #F8F3EB;
+  --foreground: #21283A;
+  --panel: #FFF9F0;
+  --card: #FFFBF5;
+  --card-foreground: var(--foreground);
+  --popover: #FFFDF8;
+  --popover-foreground: var(--foreground);
+  --secondary: #EEE7DC;
+  --secondary-foreground: var(--foreground);
+  --muted: #F0E9DF;
+  --muted-foreground: #565C68;
+  --accent: #EFE9E1;
+  --accent-foreground: var(--foreground);
+  --sidebar: #F1E9DC;
+  --sidebar-foreground: var(--foreground);
+  --sidebar-accent: #EDE3D5;
+  --sidebar-accent-foreground: var(--foreground);
+  --sidebar-border: #DCD1BF;
+  --destructive: #9F302A;
+  --brand: #254DB9;
+  --brand-foreground: #FFFFFF;
+  --link: #234599;
+  --chart-2: #A44D36;
+  --chart-3: #1D756B;
+  --chart-4: #866321;
+  --chart-5: #874270;
+  --clash: #8C571E;
+  --clash-foreground: #FFFFFF;
+  --status-warn: var(--clash);
+  --success: #276747;
+}
+
+[data-theme="letterpress-dark"] {
+  --background: #101827;
+  --foreground: #F5EDE0;
+  --panel: #161E2D;
+  --card: #1B2639;
+  --card-foreground: var(--foreground);
+  --popover: #253247;
+  --popover-foreground: var(--foreground);
+  --secondary: #243045;
+  --secondary-foreground: var(--foreground);
+  --muted: #1B2637;
+  --muted-foreground: #BAB6AE;
+  --accent: #29344A;
+  --accent-foreground: var(--foreground);
+  --sidebar: #151E2D;
+  --sidebar-foreground: var(--foreground);
+  --sidebar-accent: #283449;
+  --sidebar-accent-foreground: var(--foreground);
+  --sidebar-border: #344057;
+  --destructive: #FF9690;
+  --brand: #94ADFF;
+  --brand-foreground: #141F38;
+  --link: #B5C6FF;
+  --chart-2: #EBA38F;
+  --chart-3: #76CDBD;
+  --chart-4: #E4BC77;
+  --chart-5: #DFADCE;
+  --clash: #E9BC73;
+  --clash-foreground: #251A0D;
+  --status-warn: var(--clash);
+  --success: #91D6A8;
+}
+
+[data-theme^="letterpress-"] {
+  --primary: var(--brand);
+  --primary-foreground: var(--brand-foreground);
+  --ring: var(--brand);
+  --sidebar-primary: var(--brand);
+  --sidebar-primary-foreground: var(--brand-foreground);
+  --sidebar-ring: var(--brand);
+  --chart-1: var(--brand);
+  --status-running: var(--muted-foreground);
+  --status-done: var(--link);
+  --brand-muted: color-mix(in oklab, var(--brand) 14%, transparent);
+  --clash-muted: color-mix(in oklab, var(--clash) 14%, transparent);
+  --clash-rule: color-mix(in oklab, var(--clash) 45%, transparent);
+  --glass-state: color-mix(in oklab, var(--brand) 11%, transparent);
+  --glass-state-armed: color-mix(in oklab, var(--brand) 22%, transparent);
+  --primary-edge: color-mix(in oklab, var(--brand) 32%, transparent);
+  --focus-line: color-mix(in oklab, var(--brand) 55%, transparent);
+  --light-1: color-mix(in oklab, var(--brand) 8%, transparent);
+  --light-2: color-mix(in oklab, var(--chart-2) 7%, transparent);
+  --light-3: color-mix(in oklab, var(--chart-3) 5%, transparent);
 }
 
 /* 暖纸 · 浅色 — Flexoki */

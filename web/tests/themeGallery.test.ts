@@ -8,16 +8,17 @@ import {
 import { isThemeId, THEME_FAMILIES } from '../src/lib/theme.ts'
 
 describe('主题画廊逻辑', () => {
-  test('风格筛选：all 返回十套且不改原数组，youth 恰好四套新潮主题', () => {
+  test('风格筛选保留所有主题，且不改原数组', () => {
     const all = filterThemeFamilies('all')
-    expect(all).toHaveLength(10)
+    expect(all).toHaveLength(11)
     expect(all).not.toBe(THEME_FAMILIES)
     expect(filterThemeFamilies('youth').map((f) => f.id)).toEqual(['catppuccin', 'rosepine', 'ayu', 'vitesse'])
-    expect(filterThemeFamilies('classic')).toHaveLength(6)
+    expect(filterThemeFamilies('classic')).toHaveLength(7)
   })
 
   test('Alt+T 顺序换肤：保留明暗、在末尾回绕且不重复自身', () => {
-    expect(nextFamilyTheme('graphite-light')).toBe('catppuccin-light')
+    expect(nextFamilyTheme('graphite-light')).toBe('letterpress-light')
+    expect(nextFamilyTheme('letterpress-light')).toBe('catppuccin-light')
     expect(nextFamilyTheme('vitesse-dark')).toBe('flexoki-dark')
     expect(nextFamilyTheme('camellia-dark')).toBe('graphite-dark')
   })
@@ -33,11 +34,11 @@ describe('主题画廊逻辑', () => {
     }
   })
 
-  test('命令面板换肤命令：20 条唯一命令，中文/英文/风格标签/明暗都能被搜索命中', () => {
+  test('命令面板可按中英文、风格和明暗找到唯一主题命令', () => {
     const commands = buildThemeCommands()
-    expect(commands).toHaveLength(20)
-    expect(new Set(commands.map((c) => c.id)).size).toBe(20)
-    expect(new Set(commands.map((c) => c.theme)).size).toBe(20)
+    expect(commands).toHaveLength(22)
+    expect(new Set(commands.map((c) => c.id)).size).toBe(commands.length)
+    expect(new Set(commands.map((c) => c.theme)).size).toBe(commands.length)
     const match = (q: string) => {
       const needle = q.toLowerCase()
       return commands.filter((c) => `${c.label} ${c.hint} ${c.group}`.toLowerCase().includes(needle))
@@ -46,6 +47,7 @@ describe('主题画廊逻辑', () => {
     expect(match('Catppuccin').some((c) => c.theme === 'catppuccin-dark')).toBe(true)
     expect(match('森屿留白').some((c) => c.theme === 'vitesse-dark')).toBe(true)
     expect(match('雾玫瑰（深色）').some((c) => c.theme === 'rosepine-dark')).toBe(true)
+    expect(match('蓝墨信笺（浅色）').some((c) => c.theme === 'letterpress-light')).toBe(true)
     expect(match('焦糖午后').every((c) => c.theme.startsWith('ayu-'))).toBe(true)
   })
 })

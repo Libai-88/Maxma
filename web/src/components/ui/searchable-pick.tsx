@@ -104,6 +104,7 @@ export function SearchablePick({
   }
 
   const onKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return
     if (event.key === 'ArrowDown') {
       event.preventDefault()
       setIndex((current) => (rows.length === 0 ? 0 : (current + 1) % rows.length))
@@ -158,7 +159,7 @@ export function SearchablePick({
             aria-autocomplete="list"
             aria-activedescendant={rows.length > 0 ? `${listboxId}-option-${index}` : undefined}
             value={query}
-            onChange={(event) => setQuery(event.target.value)}
+            onChange={(event) => { setQuery(event.target.value); setIndex(0) }}
             onKeyDown={onKeyDown}
             placeholder={placeholder}
             aria-label={placeholder}

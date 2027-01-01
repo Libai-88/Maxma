@@ -45,6 +45,12 @@
   --nd-accent: var(--brand);
   --nd-brand-wash: color-mix(in oklab, var(--brand) 11%, transparent);
   --nd-clash-wash: color-mix(in oklab, var(--clash, var(--primary)) 11%, transparent);
+  --nd-reference-color: var(--chart-3, var(--brand));
+  --nd-reference-ink: color-mix(in oklab, var(--foreground) 64%, var(--nd-reference-color));
+  --nd-reference-paper: color-mix(in oklab, var(--nd-reference-color) 8%, var(--nd-paper));
+  --nd-delivery-color: var(--chart-2, var(--brand));
+  --nd-delivery-ink: color-mix(in oklab, var(--foreground) 64%, var(--nd-delivery-color));
+  --nd-delivery-paper: color-mix(in oklab, var(--nd-delivery-color) 8%, var(--nd-paper));
   --grad-a: linear-gradient(135deg, var(--brand), var(--clash, var(--brand)));
   --grad-b: linear-gradient(135deg, var(--clash, var(--brand)), var(--brand));
   --nd-ease: cubic-bezier(0.2, 0, 0, 1);
@@ -74,8 +80,8 @@
    readable margin above 4.5:1; faint annotations stay subtler and still pass. */
 /* 读数上下文的对比度余量：文内 quiet 用在侧栏条目、会话时间等 11–13px 小字上，
    必须在各自纸面上稳过 AA。石墨按冷灰重算过，quiet/faint 比暖纸更亮一档。 */
-[data-theme="graphite-light"] { --nd-quiet-strength: 70%; --nd-faint-strength: 64%; }
-[data-theme="graphite-dark"] { --nd-quiet-strength: 76%; --nd-faint-strength: 70%; }
+[data-theme="graphite-light"], [data-theme="letterpress-light"] { --nd-quiet-strength: 70%; --nd-faint-strength: 64%; }
+[data-theme="graphite-dark"], [data-theme="letterpress-dark"] { --nd-quiet-strength: 76%; --nd-faint-strength: 70%; }
 [data-theme="flexoki-light"] { --nd-quiet-strength: 63%; --nd-faint-strength: 58%; }
 [data-theme="flexoki-dark"] { --nd-quiet-strength: 69%; --nd-faint-strength: 65%; }
 [data-theme="mono-light"] { --nd-quiet-strength: 53%; --nd-faint-strength: 48%; }

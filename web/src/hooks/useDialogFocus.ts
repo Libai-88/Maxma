@@ -6,6 +6,7 @@ const FOCUSABLE = [
   'input:not([disabled])',
   'select:not([disabled])',
   'textarea:not([disabled])',
+  'summary',
   '[tabindex]:not([tabindex="-1"])',
 ].join(',')
 
@@ -20,7 +21,11 @@ export function useDialogFocus(ref: RefObject<HTMLElement | null>, open: boolean
     if (!container) return
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null
     const focusables = () => Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE))
-      .filter((el) => el.offsetParent !== null || el === document.activeElement)
+      .filter((el) => {
+        const closedDetails = el.closest('details:not([open])')
+        return el.tabIndex >= 0 && (el.offsetParent !== null || el === document.activeElement)
+          && (!closedDetails || (el.tagName === 'SUMMARY' && el.parentElement === closedDetails))
+      })
     const first = focusables()[0]
     if (first) first.focus()
     else container.focus()

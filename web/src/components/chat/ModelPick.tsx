@@ -14,6 +14,7 @@ import type { ModelInfo } from '@/types/chat'
 import { buildModelOptions, modelTriggerLabels } from '@/lib/modelOptions'
 import { SearchablePick } from '@/components/ui/searchable-pick'
 import { thinkingLevelLabel } from '@/utils/thinkingLevels'
+import { Button } from '@/components/ui/button'
 
 function ThinkingSlider({
   options,
@@ -75,6 +76,7 @@ export function ModelPick({
   thinkingLevel,
   thinkingOptions,
   onThinkingChange,
+  cycle,
 }: {
   providerId: string
   modelName: string
@@ -83,32 +85,33 @@ export function ModelPick({
   thinkingLevel: string
   thinkingOptions: Array<{ value: string; label: string }>
   onThinkingChange: (value: string) => void
+  cycle?: { disabled: boolean; run: () => void }
 }) {
   const options = useMemo(() => buildModelOptions(models), [models])
   const value = providerId && modelName ? `${providerId}::${modelName}` : (options[0]?.value ?? '')
   const labels = modelTriggerLabels(value, options)
   const thinkingLabel = thinkingLevelLabel(thinkingLevel)
+  const showThinking = thinkingLevel !== 'off'
 
   return (
     <SearchablePick
-      label="模型与思考"
+      label="选择模型"
       value={value}
       options={options}
-      shown={`${labels.short} · ${thinkingLabel}`}
+      shown={showThinking ? `${labels.short} · ${thinkingLabel}` : labels.short}
       triggerContent={
         <>
           <span className="min-w-0 truncate">{labels.short}</span>
-          <span className="shrink-0 font-medium">· {thinkingLabel}</span>
+          {showThinking && <span className="shrink-0 font-medium">· {thinkingLabel}</span>}
         </>
       }
       title={`${labels.full} · 思考 ${thinkingLabel}`}
-      closeOnSelect={false}
       footer={
-        <ThinkingSlider
-          options={thinkingOptions}
-          value={thinkingLevel}
-          onChange={onThinkingChange}
-        />
+        <details className="px-2.5 py-2">
+          <summary className="cursor-pointer text-caption text-muted-foreground">思考强度与更多选项</summary>
+          <ThinkingSlider options={thinkingOptions} value={thinkingLevel} onChange={onThinkingChange} />
+          {cycle && <Button size="xs" variant="ghost" disabled={cycle.disabled} onClick={cycle.run}>切换到下一个模型</Button>}
+        </details>
       }
       onValueChange={(next) => {
         const [provider, name] = next.split('::')

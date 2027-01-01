@@ -1,5 +1,6 @@
 /** 文件面板的文档内容检索条：输入、索引状态与命中列表（M3 拆分）。 */
 import { FileSearch, RefreshCw, Search, X } from 'lucide-react'
+import { useEffect, useRef } from 'react'
 
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -14,6 +15,8 @@ interface DocSearchPanelProps {
   result: DocSearchResult
   onOpenHit: (hit: DocSearchHit) => void
   status: DocIndexRootStatus | null
+  preparing: boolean
+  onPrepare: () => void
 }
 
 export function DocSearchPanel({
@@ -24,44 +27,61 @@ export function DocSearchPanel({
   result,
   onOpenHit,
   status,
+  preparing,
+  onPrepare,
 }: DocSearchPanelProps) {
+  const inputRef = useRef<HTMLInputElement>(null)
   const searching = result.status === 'searching'
   const hits = result.status === 'ready' ? result.hits : null
+  const ready = status?.status === 'ready'
+  const busy = preparing
+  useEffect(() => { inputRef.current?.focus() }, [])
+  const action = ready ? onSearch : onPrepare
+  const disabled = busy || searching || (ready && !query.trim())
 
   return (
-    <div className="flex flex-col gap-1.5">
+    <div className="flex flex-col gap-1.5" onKeyDown={(event) => {
+      if (event.key !== 'Escape' || event.nativeEvent.isComposing || event.keyCode === 229) return
+      event.preventDefault()
+      event.stopPropagation()
+      onClose()
+    }}>
       <div className="flex items-center gap-1">
         <div className="relative min-w-0 flex-1">
           <Search className="pointer-events-none absolute left-2 top-1.5 size-3.5 text-muted-foreground" />
           <Input
+            ref={inputRef}
             value={query}
             onChange={(event) => onQueryChange(event.target.value)}
-            placeholder="搜索文档内容，例如 热导率 或 marker-page-4"
+            placeholder="输入正文里的一句话或关键词"
             className="h-7 pl-7 text-caption"
             onKeyDown={(event) => {
-              if (event.key !== 'Enter' || event.nativeEvent.isComposing) return
+              if (event.key !== 'Enter' || event.nativeEvent.isComposing || event.keyCode === 229) return
               event.preventDefault()
-              onSearch()
+              if (!disabled && query.trim()) action()
             }}
             aria-label="文档内容检索关键词"
           />
         </div>
-        <Button size="sm" variant="outline" disabled={searching || !query.trim()} onClick={onSearch}>
-          {searching ? <RefreshCw className="size-3.5 animate-spin" /> : <Search className="size-3.5" />}
-          检索
+        <Button size="sm" variant="outline" disabled={disabled} onClick={action}>
+          {searching || busy ? <RefreshCw className="size-3.5 animate-spin motion-reduce:animate-none" /> : <Search className="size-3.5" />}
+          {ready ? '搜索' : '准备搜索'}
         </Button>
         <Button size="icon-xs" variant="ghost" aria-label="关闭文档检索" onClick={onClose}>
           <X className="size-3.5" />
         </Button>
       </div>
-      {status?.status === 'ready' && (
-        <p className="text-micro text-muted-foreground">
-          索引 {status.fileCount} 文件 / {status.chunkCount} 块
-          {status.unsupportedCount > 0 ? ` · ${status.unsupportedCount} 个扫描件未识别` : ''}
+      {ready ? (
+        <div className="flex flex-wrap items-center justify-between gap-x-2 text-micro text-muted-foreground">
+          <p role="status">{busy ? '正在更新可搜索的文档…' : `可搜索 ${status.fileCount} 份文档`}
+            {status.unsupportedCount > 0 ? ` · ${status.unsupportedCount} 个扫描件未识别` : ''}
+          </p>
+          <Button size="xs" variant="ghost" disabled={busy || searching} onClick={onPrepare}>更新文档</Button>
+        </div>
+      ) : (
+        <p role="status" className="text-micro text-muted-foreground">
+          {busy ? '正在读取文档，关键词会留在这里。' : '第一次搜正文，先让 Maxma 读一遍这个文件夹里的文档。'}
         </p>
-      )}
-      {status && status.status !== 'ready' && (
-        <p className="text-micro text-muted-foreground">先建一次文档索引，就能在这里搜正文。</p>
       )}
       {result.status === 'error' && <p role="alert" className="text-micro text-destructive">{result.message}</p>}
       {hits?.length === 0 && (

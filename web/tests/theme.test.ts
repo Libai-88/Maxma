@@ -15,10 +15,10 @@ import {
 } from '../src/lib/theme.ts'
 
 describe('theme ids', () => {
-  test('恰好十套家族，每套都有浅色与深色', () => {
-    expect(THEME_FAMILIES).toHaveLength(10)
+  test('每套家族都有浅色与深色', () => {
+    expect(THEME_FAMILIES).toHaveLength(11)
     expect(THEME_FAMILY_IDS).toEqual([
-      'graphite', 'catppuccin', 'rosepine', 'ayu', 'vitesse',
+      'graphite', 'letterpress', 'catppuccin', 'rosepine', 'ayu', 'vitesse',
       'flexoki', 'mono', 'everforest', 'kanagawa', 'camellia',
     ])
     for (const family of THEME_FAMILIES) {

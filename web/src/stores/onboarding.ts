@@ -82,7 +82,7 @@ interface OnboardingState {
   initialized: boolean
   initialize: () => Promise<void>
   updatePreferences: (preferences: Partial<OnboardingPreferences>) => void
-  complete: () => void
+  complete: (preferences?: Partial<OnboardingPreferences>) => void
 }
 
 export const useOnboardingStore = create<OnboardingState>()((set, get) => {
@@ -128,9 +128,9 @@ export const useOnboardingStore = create<OnboardingState>()((set, get) => {
     persist()
   }
 
-  function complete() {
+  function complete(preferences?: Partial<OnboardingPreferences>) {
     const cur = get().snapshot
-    patch({ snapshot: { ...cur, completed: true } })
+    patch({ snapshot: { completed: true, preferences: { ...cur.preferences, ...preferences } } })
     persist()
   }
 

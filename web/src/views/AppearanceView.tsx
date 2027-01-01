@@ -1,5 +1,5 @@
 import '@/appearance-studio.css'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Link } from 'react-router-dom'
 import { Check, Eye, Moon, Palette, Shuffle, Sparkles, Sun, X } from 'lucide-react'
@@ -38,6 +38,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { SegmentedControl } from '@/components/ui/segmented-control'
 import { PageFrame, PageHeader } from '@/components/layout/PageFrame'
+import { BrandMark } from '@/components/common/BrandMark'
 import { FrontendPicker } from '@/components/layout/FrontendPicker'
 import { surfaceCard } from '@/components/ui/surface'
 
@@ -326,8 +327,7 @@ function ThemeSpecimen({ theme, scenario }: { theme: ThemeId; scenario: Specimen
       aria-label={`${themeDisplayName(theme)}的${scenarioLabel}样张`}
     >
       <div className="appearance-specimen__chrome" aria-hidden="true">
-        <span className="appearance-specimen__mark">M</span>
-        <span className="appearance-specimen__product">Maxma</span>
+        <BrandMark size={20} />
         <span className="appearance-specimen__scenario">{scenarioLabel}样张</span>
       </div>
       <div className="appearance-specimen__body" aria-hidden="true">
@@ -352,6 +352,19 @@ export default function AppearanceView() {
   // 离开外观页时若还挂着未保存的试穿，必须还原成本机已保存的主题，不能把临时皮肤带走。
   const previewActiveRef = useRef(false)
   previewActiveRef.current = preview !== null
+  const trybarRef = useRef<HTMLDivElement>(null)
+  const previewCardRef = useRef<HTMLButtonElement | null>(null)
+  const galleryTitleRef = useRef<HTMLHeadingElement>(null)
+
+  const restorePreviewFocus = useCallback(() => {
+    if (!trybarRef.current?.contains(document.activeElement)) return
+    requestAnimationFrame(() => {
+      if (document.activeElement !== document.body) return
+      const card = previewCardRef.current
+      const next = card?.isConnected ? card : galleryTitleRef.current
+      next?.focus()
+    })
+  }, [])
 
   useEffect(() => {
     return () => {
@@ -375,13 +388,15 @@ export default function AppearanceView() {
   useEffect(() => {
     if (!preview) return
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return
+      if (event.target instanceof Element && event.target.closest('[role="dialog"], [role="alertdialog"]')) return
+      restorePreviewFocus()
       setPreview(null)
       applyThemeTransition(committed)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [preview, committed])
+  }, [preview, committed, restorePreviewFocus])
 
   const activeTheme = preview ?? committed
   const currentMode = modeOf(activeTheme)
@@ -407,10 +422,13 @@ export default function AppearanceView() {
   }
 
   function commitPreview() {
-    if (preview) selectTheme(preview)
+    if (!preview) return
+    restorePreviewFocus()
+    selectTheme(preview)
   }
 
   function cancelPreview() {
+    restorePreviewFocus()
     setPreview(null)
     applyThemeTransition(committed)
   }
@@ -474,9 +492,9 @@ export default function AppearanceView() {
           <div className="theme-studio__heading">
             <span className="theme-studio__icon" aria-hidden><Palette className="size-4" /></span>
             <div>
-              <h2 id="theme-gallery-title" className="font-heading text-section font-semibold text-foreground">主题画廊</h2>
+              <h2 id="theme-gallery-title" ref={galleryTitleRef} tabIndex={-1} className="font-heading text-section font-semibold text-foreground">主题画廊</h2>
               <p className="mt-0.5 text-caption text-muted-foreground">
-                {THEME_FAMILIES.length} 套家族 · {THEME_FAMILIES.length * 2} 组明暗配色，点卡片立即应用，或先「试穿」看看整体效果。
+                点卡片就能换一套。想先看看整页效果，也可以试穿，再决定留不留。
               </p>
             </div>
           </div>
@@ -526,17 +544,19 @@ export default function AppearanceView() {
             const sampleMode = preview ? currentMode : galleryMode
             const sampleTheme = themeId(family.id, sampleMode)
             const activeFamily = committedFamily === family.id
-            const previewingThis = preview !== null && getThemeFamily(preview) === family.id
+            const applied = sampleTheme === committed
+            const previewingThis = sampleTheme === preview
             return (
               <article
                 key={family.id}
-                className={cn('theme-skin-card', activeFamily && 'is-active', previewingThis && 'is-previewing')}
+                className={cn('theme-skin-card', applied && 'is-active', previewingThis && 'is-previewing')}
                 data-testid={`theme-card-${family.id}`}
               >
                 <button
                   type="button"
                   className="theme-skin-preview"
                   aria-label={`应用主题：${family.name} · ${modeLabel(sampleMode)}`}
+                  aria-pressed={applied}
                   onClick={() => selectTheme(sampleTheme)}
                 >
                   <ThemeMiniPreview theme={sampleTheme} />
@@ -548,29 +568,35 @@ export default function AppearanceView() {
                       <strong>{family.name}</strong>
                       <span>{family.en}</span>
                     </div>
-                    {activeFamily && !previewingThis ? (
+                    {applied && !previewingThis ? (
                       <span className="theme-skin-badge is-current"><Check className="size-3" aria-hidden />当前</span>
                     ) : previewingThis ? (
                       <span className="theme-skin-badge is-preview">试穿中</span>
                     ) : (
-                      <span className="theme-skin-vibe">{family.vibe}</span>
+                      <span className="theme-skin-vibe">{activeFamily ? `已用${modeLabel(modeOf(committed))}` : family.vibe}</span>
                     )}
                   </div>
                   <p className="theme-skin-desc">{family.desc}</p>
                   <div className="theme-skin-actions">
                     <Button
                       size="sm"
-                      variant={activeFamily && sampleTheme === committed ? 'secondary' : 'default'}
+                      variant={applied ? 'secondary' : 'default'}
                       className="flex-1"
                       onClick={() => selectTheme(sampleTheme)}
                     >
-                      {activeFamily && sampleTheme === committed ? <Check className="size-3.5" aria-hidden /> : null}
-                      {activeFamily && sampleTheme === committed ? '正在使用' : `应用${modeLabel(sampleMode)}`}
+                      {applied ? <Check className="size-3.5" aria-hidden /> : null}
+                      {applied ? '正在使用' : `应用${modeLabel(sampleMode)}`}
                     </Button>
                     <Button
                       size="sm"
                       variant="outline"
-                      onClick={() => (previewingThis ? cancelPreview() : startPreview(sampleTheme))}
+                      onClick={(event) => {
+                        if (previewingThis) cancelPreview()
+                        else {
+                          previewCardRef.current = event.currentTarget.closest('article')?.querySelector<HTMLButtonElement>('.theme-skin-preview') ?? null
+                          startPreview(sampleTheme)
+                        }
+                      }}
                       aria-pressed={previewingThis}
                       disabled={!preview && sampleTheme === committed}
                       title={!preview && sampleTheme === committed ? '这已经是当前正在使用的主题' : '只在界面上试穿，不写存储；随时一键应用或取消'}
@@ -768,7 +794,7 @@ export default function AppearanceView() {
       </div>
 
       {preview && typeof document !== 'undefined' ? createPortal(
-        <div className="theme-trybar" role="region" aria-label="主题试穿操作栏" aria-live="polite">
+        <div ref={trybarRef} className="theme-trybar" role="region" aria-label="主题试穿操作栏" aria-live="polite">
           <span className="theme-trybar__dots" data-theme={preview} aria-hidden="true"><i /><i /><i /></span>
           <div className="theme-trybar__text">
             <strong>正在试穿：{themeDisplayName(preview)}</strong>
