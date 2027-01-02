@@ -47,7 +47,16 @@ export function explicitlyRemembers(text: string): boolean {
 
 export function asksToRecall(text: string): boolean {
   if (declinesMemory(text) || /刚才|刚刚|上面|本(?:轮|对话|会话)|这(?:条|轮|个对话)|\b(?:just said|above|this (?:chat|turn))\b/i.test(text)) return false;
-  return /(?:查(?:一下|查|找)?|翻(?:一下|翻)?|看看|调出|搜索|列出|用|按|照)[^，。！？\n]{0,8}(?:长期记忆|以前的记忆|我的记忆|你记住的|记忆里|上次存的)|(?:^|[。！\n])\s*(?:你)?(?:还)?记得(?:我|我们|上次|之前)|(?:按|照|沿用|接着|用)(?:我|我们)?(?:上次|之前|一贯|惯用|平时)(?:的)?(?:格式|习惯|要求|设置|约定|做法|风格|方案)|\b(?:recall|search (?:my |your )?memor(?:y|ies)|what do you (?:remember|know) about|do you (?:still )?remember|use (?:my|our) (?:usual|previous))\b/i.test(text);
+  return /(?:查(?:一下|查|找)?|翻(?:一下|翻)?|看看|调出|搜索|列出|用|按|照)[^，。！？\n]{0,8}(?:长期记忆|以前的记忆|我的记忆|你记住的|记忆里|上次存的)|(?:^|[。！\n])\s*(?:你)?(?:还)?记得(?:我|我们|上次|之前)|(?:按|照|沿用|接着|用)(?:我|我们)?(?:上次|之前|一贯|惯用|平时)[^，。！？\n]{0,16}(?:格式|模板|习惯|要求|设置|约定|做法|风格|方案|单位)|\b(?:recall|search (?:my |your )?memor(?:y|ies)|what do you (?:remember|know) about|do you (?:still )?remember|use (?:my|our) (?:usual|previous))\b/i.test(text);
+}
+
+/** A bare reference needs an antecedent. It is never a search across all memories. */
+export function isSameAsBefore(text: string): boolean {
+  return /^(?:(?:那(?:就)?|这次|这回|这轮)[，,]?\s*)?(?:还是)?(?:(?:按|照|用|就用|就按|沿用)(?:我|我们)?(?:上次|之前|刚才|刚刚|前面|原先)(?:的)?(?:那(?:个|套|版|种|份)(?:方案|版本|做法|模板|格式)?|原样)?(?:来|做|办|写)?|(?:和|跟)(?:上次|之前|刚才)(?:的)?一样|同上|照旧|same as (?:last time|before)|use the same one)[吧呀啊。！!？?\s]*$/i.test(text);
+}
+
+export function isStickerFollowUp(text: string): boolean {
+  return /^(?:那(?:就)?[，,]?\s*)?(?:(?:再(?:给我)?(?:来|发|回|给)(?:一)?[张个枚](?:别的|不一样的)?|换(?:一)?[张个]|(?:还有|再来)(?:别的|不一样的)(?:吗)?)|(?:one more|another one|send (?:me )?another))[吧呀啊。！!？?~～\s]*$/i.test(text);
 }
 
 export function stickerRequest(text: string): "send" | "search" | "manage" | null {

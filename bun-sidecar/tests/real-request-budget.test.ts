@@ -69,6 +69,8 @@ describe("真实出站模型请求预算（非仅自定义描述符探针）", (
         const persist = body.messages?.at(-1)?.role === "user" && prompt?.includes("记忆落盘验证");
         const answer = prompt?.includes("表情验证用例")
           ? "完成 [表情: 开心] [表情: 撒花]\n\n`[表情: 文档示例]`"
+          : prompt?.includes("再来一张！") ? "这张也行 [表情: 点赞]"
+          : prompt?.includes("再来一张") ? "这张怎么样 [表情: 撒花]"
           : "OK";
         res.writeHead(200, { "content-type": "text/event-stream" });
         if (persist) {
@@ -147,8 +149,8 @@ describe("真实出站模型请求预算（非仅自定义描述符探针）", (
       const requests = bodies.slice(from);
       expect(requests).toHaveLength(1);
       const request = requests[0]!;
-      expect((request.tools ?? []).map((tool) => tool.function?.name)
-        .filter((name) => optionalNames.includes(name ?? ""))).toEqual([...declared]);
+      expect({ prompt, tools: (request.tools ?? []).map((tool) => tool.function?.name)
+        .filter((name) => optionalNames.includes(name ?? "")) }).toEqual({ prompt, tools: [...declared] });
       expect({ prompt, stickerHint: JSON.stringify(request.messages).includes("Maxma 本轮表情提示") })
         .toEqual({ prompt, stickerHint });
     }
@@ -167,6 +169,44 @@ describe("真实出站模型请求预算（非仅自定义描述符探针）", (
     await rec1.session.prompt("给我发个表情包，表情验证用例");
     expect(savedAnswer()).toContain("[表情: 开心]");
     expect(savedAnswer()).not.toContain("[表情: 撒花]");
+    await rec1.session.prompt("再来一张");
+    expect(savedAnswer()).toContain("[表情: 撒花]");
+    expect(JSON.stringify(bodies.at(-1)?.messages)).toContain("接上一轮的表情语境");
+    await rec1.session.prompt("再来一张！");
+    expect(savedAnswer()).toContain("[表情: 点赞]");
+    await rec1.session.prompt("换个话题，解释一下闭包。");
+    expect(JSON.stringify(bodies.at(-1)?.messages)).not.toContain("Maxma 本轮表情提示");
+    await rec1.session.prompt("再来一张");
+    expect(savedAnswer()).not.toContain("[表情: 撒花]");
+    expect(JSON.stringify(bodies.at(-1)?.messages)).not.toContain("Maxma 本轮表情提示");
+
+    async function assertRecall(prompt: string, expose: boolean) {
+      const start = bodies.length;
+      await rec1.session.prompt(prompt);
+      expect(bodies).toHaveLength(start + 1);
+      expect({
+        prompt,
+        memoryTool: bodies.at(-1)?.tools?.some((tool) => tool.function?.name === "search_memories"),
+      }).toEqual({ prompt, memoryTool: expose });
+    }
+    await assertRecall("按上次那个来", false);
+    expect(JSON.stringify(bodies.at(-1)?.messages)).toContain("指代不清时");
+    await rec1.session.prompt("周报用什么格式？");
+    await assertRecall("按上次的周报格式来。", true);
+    await rec1.session.prompt("把周报做成 Markdown，先写进展，再列风险。");
+    await assertRecall("按上次那个来", false);
+    expect(JSON.stringify(bodies.at(-1)?.messages)).toContain("再列风险");
+    await assertRecall("按上次的周报格式来。", false);
+    expect(JSON.stringify(bodies.at(-1)?.messages)).not.toContain("Maxma 本轮指代提示");
+    await assertRecall("你还记得我之前定的周报格式吗？", false);
+    await assertRecall("你还记得我报告用什么单位吗？", false);
+    await assertRecall("你还记得我做测绘用什么单位吗？", true);
+    await rec1.session.prompt("做测绘时用公制，例如公里和千克。");
+    await assertRecall("你还记得我做测绘用什么单位吗？", false);
+    await rec1.session.prompt("我叫小周。");
+    await assertRecall("你还记得我叫什么吗？", false);
+    await assertRecall("换个话题，按上次的合同格式来。", true);
+    await assertRecall("现在讲讲合同怎么签。", false);
     await rec1.session.prompt("帮我写周报\n\n[Maxma 行为偏好：当下要求优先]\n- 本轮相关资料");
     expect(JSON.stringify(bodies.at(-1)?.messages)).toContain("本轮相关资料");
     await rec1.session.prompt("聊聊另一个话题");

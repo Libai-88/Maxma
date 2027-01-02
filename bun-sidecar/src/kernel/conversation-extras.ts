@@ -1,9 +1,10 @@
 import type { InlineExtension } from "@earendil-works/pi-coding-agent";
 import {
   asksToRecall, conversationalText, declinesMemory, explicitlyRemembers,
-  isSocialStickerMoment, limitStickerMarkers, stickerRequest, withoutEvolutionExcerpt,
+  isSameAsBefore, isSocialStickerMoment, isStickerFollowUp, limitStickerMarkers, stickerRequest, withoutEvolutionExcerpt,
 } from "../../../bun-shared/conversation-intent";
 import { getStickerAiPreferences } from "../tools/stickers";
+import { conversationAlreadyAnswers, previousTurnHasSticker } from "./conversation-references";
 
 export const TURN_SCOPED_TOOLS: ReadonlySet<string> = new Set([
   "remember_memory", "search_memories", "merge_memories", "send_meme", "meme_list", "meme_manage",
@@ -20,35 +21,44 @@ export function createConversationExtrasExtension(): InlineExtension {
       let turn = 0;
       let remainingStickers = 0;
       let stickerHint = "";
-      pi.on("before_agent_start", (event) => {
+      let reuseLast = false;
+      pi.on("before_agent_start", (event, ctx) => {
         allowed = new Set();
         used.clear();
         turn++;
         remainingStickers = 0;
         stickerHint = "";
         const text = conversationalText(event.messageType === "user" ? event.prompt : "");
+        reuseLast = isSameAsBefore(text);
         const available = new Set(pi.getAllTools().map((tool) => tool.name));
         const original = pi.getActiveTools();
         const keep = original.filter((name) => !TURN_SCOPED_TOOLS.has(name));
+        const projectHistory = () => ctx.sessionManager.buildSessionProjection().messages;
         if (available.has("remember_memory") && explicitlyRemembers(text)) allowed.add("remember_memory");
         const merge = !declinesMemory(text) && /(?:合并|去重|整理)[^，。！？\n]{0,12}(?:重复记忆|记忆)|\b(?:merge|deduplicate) (?:my )?memor/i.test(text);
-        if (available.has("search_memories") && (asksToRecall(text) || merge)) allowed.add("search_memories");
+        const namedRecall = asksToRecall(text) && !reuseLast;
+        if (available.has("search_memories") && (merge || (namedRecall && !conversationAlreadyAnswers(text, projectHistory())))) {
+          allowed.add("search_memories");
+        }
         if (available.has("merge_memories") && merge) allowed.add("merge_memories");
 
         if (available.has("send_meme") && text) {
           const settings = getStickerAiPreferences();
           const request = settings.enabled ? stickerRequest(text) : null;
+          const followUp = settings.enabled && isStickerFollowUp(text) && previousTurnHasSticker(projectHistory());
           const social = settings.enabled && settings.gear !== "off" && !request &&
             !(event.messageType === "user" && event.images?.length) &&
             turn - lastSocialStickerOpportunity >= 3 &&
             isSocialStickerMoment(text, settings.gear === "active" || settings.gear === "always");
           if (request === "manage" && available.has("meme_manage")) allowed.add("meme_manage");
           if (request === "search") allowed.add(/列出|\blist\b/i.test(text) && available.has("meme_list") ? "meme_list" : "send_meme");
-          if (request === "send" || request === "search" || social) {
+          if (request === "send" || request === "search" || followUp || social) {
             remainingStickers = settings.textOnly ? 0 : 1;
             stickerHint = settings.textOnly
               ? "可用一句自然的文字回应表情需求，不输出图片标记。"
-              : "合适时最多发一张贴纸，直写 [表情: 短描述]。贴纸只作回应或点缀；无需解释协议。";
+              : followUp
+                ? "接上一轮的表情语境，发一张不同的贴纸，直写 [表情: 短描述]。"
+                : "合适时最多发一张贴纸，直写 [表情: 短描述]。贴纸只作回应或点缀；无需解释协议。";
             lastSocialStickerOpportunity = turn;
           }
         }
@@ -83,9 +93,12 @@ export function createConversationExtrasExtension(): InlineExtension {
         const context = messages.map((message, index) => {
           if (message.role !== "user" || typeof message.content === "string") return message;
           if (index === latestUser) {
-            return stickerHint ? {
+            const note = stickerHint
+              ? `[Maxma 本轮表情提示] ${stickerHint}`
+              : reuseLast ? "[Maxma 本轮指代提示] 沿用当前话题最近明确的版本或做法。指代不清时，问一句是指哪一个。" : "";
+            return note ? {
               ...message,
-              content: [...message.content, { type: "text" as const, text: `[Maxma 本轮表情提示] ${stickerHint}` }],
+              content: [...message.content, { type: "text" as const, text: note }],
             } : message;
           }
           return {
